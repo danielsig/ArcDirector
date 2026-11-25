@@ -1,9 +1,11 @@
+import { closedHole } from './holes.js';
+
 export type TokKind =
 	| 'num' | 'str' | 'ident'
 	| 'true' | 'false' | 'null' | 'undefined'
 	| 'eq' | 'neq' | 'is' | 'in' | 'while'
 	| 'lt' | 'gt' | 'le' | 'ge'
-	| 'plus' | 'minus' | 'star' | 'slash'
+	| 'plus' | 'minus' | 'star' | 'slash' | 'percent'
 	| 'amp' | 'pipe' | 'qq' | 'not'
 	| 'dot' | 'qdot'
 	| 'lp' | 'rp' | 'lb' | 'rb' | 'lbrace' | 'rbrace' | 'comma' | 'semi' | 'colon' | 'q' | 'arrow'
@@ -32,6 +34,7 @@ const SINGLE:Record<string, TokKind> = {
 	'-': 'minus',
 	'*': 'star',
 	'/': 'slash',
+	'%': 'percent',
 	'!': 'not',
 	'.': 'dot',
 	'(': 'lp',
@@ -136,6 +139,19 @@ export function lexAt(src:string, i:number, after?:TokKind):Tok {
 		let s = '';
 		i += 1;
 		while (i < src.length && src[i] !== c) {
+			// A hole's code is kept as written, its quotes its own; `\{` stays as it is, a brace and no hole, till it is filled.
+			const hole = closedHole(src, i);
+			if (hole !== undefined) {
+				s += src.slice(i, hole);
+				i = hole;
+				continue;
+			}
+			// `\{`, and `\\` before a hole, are kept as written too: the filler reads them (a brace; a backslash).
+			if (src.startsWith('\\{', i) || (src.startsWith('\\\\', i) && closedHole(src, i + 2) !== undefined)) {
+				s += src.slice(i, i + 2);
+				i += 2;
+				continue;
+			}
 			const escaped = src[i] === '\\' && i + 1 < src.length;
 			s += src[escaped ? i + 1 : i];
 			i += escaped ? 2 : 1;

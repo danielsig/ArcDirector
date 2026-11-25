@@ -7,12 +7,13 @@ import { createArcSession } from '../arc/run.js';
 import { runArc } from '../arc/arc-machine.js';
 import { argKind, argOf } from '../arc/stock-verbs.js';
 import { arcArg } from '../arc/wire.js';
+import { callsItself, defOf, expandDef } from '../arc/arc-defs.js';
 import { bodiless, type ArcRunner } from '../character/arc-runner.js';
 import { Character } from '../character/Character.js';
 import { Collective } from '../collective/Collective.js';
 import { namingText, parseTextWithIDs, type NamingText } from '../character/text-with-ids.js';
 import { evaluateWho, idsInVal, noUnitReason } from '../collective/who.js';
-import { catalogEntities, evaluate } from '../expr/eval.js';
+import { catalogEntities, evaluate, sentenceWords } from '../expr/eval.js';
 import { ABSENT, SampleCache, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
 import { lambdaParams, lex } from '../expr/lex.js';
 import { internalsOf } from '../internals.js';
@@ -21,6 +22,7 @@ import { seenTag } from '../mind/MindMemory.js';
 import { bareName } from '../perception/lod.js';
 import { Mover, type Crowd, type MoveOpts } from '../world/mover.js';
 import { reachTo } from '../world/lookup.js';
+import { pay } from '../world/deal.js';
 import { distance } from '../world/vec.js';
 import type { HostWorld, Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
@@ -34,8 +36,8 @@ type Wait = { runnerID:string; verb:string; end:number; seconds:number; met?:()=
 /** Verbs the core runs as a runner's own laws: `script` is a law that loops for good. */
 const LAW_VERBS:ReadonlySet<string> = new Set(['law', 'unlaw', 'script', 'unscript']);
 
-/** Verbs the library handles itself, for any runner with a body or none: giving orders, and a collective's tags. */
-const OWN_VERBS:ReadonlySet<string> = new Set(['command', 'tell', 'tag', 'untag']);
+/** Verbs the library handles itself, for any runner with a body or none: giving orders, a collective's tags, and `def`. */
+const OWN_VERBS:ReadonlySet<string> = new Set(['command', 'tell', 'tag', 'untag', 'def', 'transfer']);
 
 /** What every entity can be asked, whatever fields it carries. */
 const ALWAYS_FIELDS = new Set(['id', 'name', 'tags', 'hp', 'maxHP']);
@@ -215,9 +217,14 @@ export class Dispatcher<TCtx> {
 		if (director.verbs.alias(step.verb)) {
 			return this.runAlias(runner, step);
 		}
+		// One of its own macros: its steps, as the kit grants them.
+		const macro = runner.defs[step.verb]?.arc ? runner.defs[step.verb] : undefined;
+		if (macro) {
+			return this.runInPlace(runner, step, expandDef(macro, step.args, director.verbs), false);
+		}
 		const own = OWN_VERBS.has(step.verb) ? this.call(runner, step, liveCtx, signal) : undefined;
 		if (own) {
-			return 'status' in own ? own : step.verb === 'command' ? this.issue(own) : step.verb === 'tell' ? this.tellTroops(own) : this.tag(own);
+			return 'status' in own ? own : step.verb === 'command' ? this.issue(own) : step.verb === 'tell' ? this.tellTroops(own) : step.verb === 'def' ? this.define(own) : step.verb === 'transfer' ? this.transfer(own) : this.tag(own);
 		}
 		const body = runner instanceof Character;
 		// No body to hand a host: only a verb on no channel runs for it, by a handler that takes any runner.
@@ -372,11 +379,54 @@ export class Dispatcher<TCtx> {
 		catch (err) {
 			return { status: 'failed', verb: step.verb, reason: err instanceof Error ? err.message : String(err) };
 		}
-		// Run inside a reaction, its arc follows that reaction's trigger as the reaction's own steps do.
-		const session = createArcSession({ verbs: director.verbs, catalog: () => runner.catalog?.(), now: () => director.time, watchedAt: internalsOf(director).watchedAt, nextTime: () => runner.nextTime(), reaction: runner.arcSession?.running.at(-1) });
 		// Granting the alias grants what it runs: a game may offer `advance` and never `attack_move`.
-		const result = await runArc(arc, (inner, signal) => runner.perform(inner, runner.context(), true, signal), { session });
+		return this.runInPlace(runner, step, arc, true);
+	}
+
+	/**
+	 * `arc` run by `runner` in place of `step`: an alias's or a macro's steps. Run inside a reaction, it follows that
+	 * reaction's trigger as the reaction's own steps do. `granted`: its steps run though the kit lacks them.
+	 */
+	private async runInPlace(runner:ArcRunner<TCtx>, step:Step, arc:Arc, granted:boolean):Promise<ArcResult> {
+		const director = this._director;
+		const session = createArcSession({ verbs: director.verbs, catalog: () => runner.catalog?.(), now: () => director.time, watchedAt: internalsOf(director).watchedAt, nextTime: () => runner.nextTime(), reaction: runner.arcSession?.running.at(-1) });
+		const result = await runArc(arc, (inner, signal) => runner.perform(inner, runner.context(), granted, signal), { session });
 		return { ...result, verb: step.verb };
+	}
+
+	/** `def`: its runner's own macro or named query, by name, in place of one so named; never one that calls itself, nor a verb's name. */
+	private define({ runner, verb, args }:RunnerCall<TCtx>):ArcResult {
+		const step = { verb, args: args as Step['args'] };
+		const def = defOf(step);
+		const name = typeof args.name === 'string' ? args.name : '';
+		const fail = (reason:string):ArcResult => ({ status: 'failed', verb, reason });
+		if (!def || !/^[A-Za-z_]\w*$/.test(name)) {
+			return fail('def needs a name, and its steps or a query: def fetch(item) { … }, def threats = …');
+		}
+		if (this._director.verbs.find(name)) {
+			return fail(`${name} is a verb already: give yours another name`);
+		}
+		// Its params are its verb's args, held to what every verb's are: a word, and no coordinate.
+		const bad = def.params.find((param) => !/^[a-z_]\w*$/.test(param) || ['x', 'y', 'z'].includes(param));
+		if (bad !== undefined) {
+			return fail(`def ${name}: '${bad}' is no name for a param: a lowercase word, not x, y or z`);
+		}
+		if (def.arc && callsItself(name, def.arc, runner.defs, this._director.verbs)) {
+			return fail(`${name} may not call itself`);
+		}
+		runner.defs = { ...runner.defs, [name]: def };
+		return { status: 'ok', verb };
+	}
+
+	/** `transfer`: a thing moved at once from anyone to anyone, refused only by the game (`pay`). */
+	private transfer({ verb, args }:RunnerCall<TCtx>):ArcResult {
+		const [thing, from, to] = [args.thing, args.from, args.to].map((value) => (typeof value === 'string' ? value : ''));
+		const quantity = typeof args.quantity === 'number' ? args.quantity : 1;
+		if (!thing || !from || !to || !(quantity > 0)) {
+			return { status: 'failed', verb, reason: 'transfer needs a thing, a quantity above 0, from and to' };
+		}
+		const out = pay(this._director.world, [{ thing, quantity, from, to }]);
+		return out.ok ? { status: 'ok', verb } : { status: 'failed', verb, reason: out.reason };
 	}
 
 	/** `tag` / `untag`: a collective's own tags on whom `who` picks of its characters. */
@@ -504,6 +554,10 @@ export class Dispatcher<TCtx> {
 			if (named) {
 				bound.add(named);
 			}
+			// A def's params are names in its steps.
+			if (step.verb === 'def' && Array.isArray(step.args.params)) {
+				step.args.params.forEach((param) => typeof param === 'string' && bound.add(param));
+			}
 		});
 		// A name its mind could not tell (`$Bram`) is a name all the same: who it is, the step finds as it runs.
 		const known = (name:string):boolean => (name.startsWith('$') ? known(name.slice(1)) : bound.has(name)) || name === currency || !!catalog?.names.has(name)
@@ -572,8 +626,9 @@ export class Dispatcher<TCtx> {
 				return `${expr}: no one has a field '${unread}'. What something is, its tag: u is "Witch"`;
 			}
 		}
+		const named = sentenceWords(expr, catalog);
 		const words = toks
-			.filter((tok, n) => tok.kind === 'ident' && !['dot', 'qdot'].includes(toks[n - 1]?.kind) && toks[n + 1]?.kind !== 'lp' && !params.has(tok.raw) && !WATCH_WORDS.has(tok.raw))
+			.filter((tok, n) => tok.kind === 'ident' && !named.has(tok.raw) && !['dot', 'qdot'].includes(toks[n - 1]?.kind) && toks[n + 1]?.kind !== 'lp' && !params.has(tok.raw) && !WATCH_WORDS.has(tok.raw))
 			.map((tok) => tok.raw);
 		const unknown = words.find((word) => !known(word) && evaluate(word, catalog).value.kind === 'absent');
 		return unknown ? `${expr}: there is no ${unknown}` : undefined;

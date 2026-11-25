@@ -1,4 +1,4 @@
-import type { GameObject, XZ } from '@arc-director/kindling';
+import { GameObject, type XZ } from '@arc-director/kindling';
 import { SpeechQueue } from './SpeechQueue';
 import { ThinkShow } from './ThinkShow';
 import {
@@ -251,10 +251,24 @@ export class GameHost {
 		const character = this.world.findByID(id) ?? findObject(this.world, id);
 		const npc = character?.getComponent(NPCInput);
 		if (!isLiving(character) || !npc) {
-			return undefined;
+			return this.arc?.gamemaster(id) ? this.bodiless(id) : undefined;
 		}
 		return { world: this.world, character: character, npc };
 	};
+
+	/** Each gamemaster's stand-in, by id: no body, mesh or collider, never in the world; its kernels see all of it. */
+	private readonly _bodiless = new Map<string, GameObject>();
+
+	/** A gamemaster's context (14 section 11): its stand-in, so its watches, holes and quests have a view of the world. */
+	private bodiless(id:string):CharacterCtx {
+		let character = this._bodiless.get(id);
+		if (!character) {
+			character = new GameObject(id);
+			character.addComponent(NPCInput);
+			this._bodiless.set(id, character);
+		}
+		return { world: this.world, character, npc: character.getComponent(NPCInput)! };
+	}
 
 	/** The scene's state as it runs, `S` the scene's own fields (each optional until set). The save holds it whole. */
 	public sceneState<S extends object = object>():SceneState & Partial<S> {

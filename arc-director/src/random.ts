@@ -8,3 +8,12 @@ export function seeded(seed:number):()=>number {
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
 }
+
+/** A seed made of `text` and `n` (FNV-1a): the same for the same pair, so each runner draws its own numbers at each moment. */
+export function seedOf(text:string, n = 0):number {
+	let hash = 0x811c9dc5 ^ n;
+	for (const char of text) {
+		hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+	}
+	return hash >>> 0;
+}

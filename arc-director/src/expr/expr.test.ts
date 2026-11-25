@@ -731,3 +731,68 @@ describe('lex', () => {
 		assert.deepEqual(kinds('x == /a b/'), ['ident:x', 'eq:==', 'str:a b', 'eof:']);
 	});
 });
+
+describe('sentences and the language of 14 section 2a', () => {
+	it('reads a function as a sentence, its first arg in front, the same as its call', () => {
+		for (const [sentence, call] of [
+			['me is hurt', 'isHurt(me)'],
+			['A is near me', 'isNear(A, me)'],
+			['me is near Lantern', 'isNear(me, Lantern)'],
+			['me is carrying Lantern', 'isCarrying(me, Lantern)'],
+			['me has sightline B', 'hasSightline(me, B)'],
+			['me is near others.filter("character").first()', 'isNear(me, others.filter("character").first())'],
+		]) {
+			const a = val(sentence);
+			assert.equal(a.error, undefined, `${sentence}: ${a.error?.message}`);
+			assert.deepEqual(a.value, val(call).value, sentence);
+		}
+		assert.equal(num('me distance A < 6 ? 1 : 0'), 1, 'a sentence binds tighter than a comparison');
+		assert.equal(bool('others.filter(u => u is near me).length == 2 || count(others.filter(u => u is near me)) == 2'), true);
+	});
+
+	it('negates a sentence with one not anywhere among its words', () => {
+		assert.equal(bool('me is not near B'), true);
+		assert.equal(bool('me not is near B'), true);
+		assert.equal(bool('me is near not B'), bool('!isNear(me, B)'));
+		assert.equal(bool('Lantern is not "key"'), false);
+	});
+
+	it('takes the longest name that is a function, and refuses words that name none', () => {
+		assert.equal(bool('me is near A'), true, 'isNear(me, A), not is(me, near…)');
+		assert.match(val('me is nearish A').error?.message ?? '', /names no function/);
+		assert.throws(() => evaluate('me is hurt is hurt', buildCatalog(world())).error === undefined || (() => { throw new Error(); })());
+	});
+
+	it('is is a function: a name, a tag, or the same thing', () => {
+		assert.equal(bool('is(Lantern, "key")'), true);
+		assert.equal(bool('Lantern is Lantern'), true);
+	});
+
+	it('joins text with +, and takes %, the bare Math names and a seeded random', () => {
+		const r = val('"Hello, " + A');
+		assert.deepEqual(r.value, { kind: 'string', value: 'Hello, A' });
+		assert.equal(num('7 % 3'), 1);
+		assert.equal(num('round(2.6) + floor(1.9) + abs(-2) + pow(2, 3)'), 3 + 1 + 2 + 8);
+		const draws = (seed:number):number[] => {
+			let s = seed;
+			const host = world({ random: () => ((s = (s * 16807) % 2147483647) / 2147483647) });
+			return [num('random()', host), num('random()', host)];
+		};
+		assert.deepEqual(draws(7), draws(7), 'the same seed draws the same');
+	});
+
+	it('stops && and || at the left side as JavaScript does; on numbers they stay min and max', () => {
+		let asked = 0;
+		const host = world({ functions: { ask: () => {
+			asked += 1;
+			return { kind: 'bool', value: true };
+		} } });
+		assert.equal(bool('false && ask()', host), false);
+		assert.equal(bool('true || ask()', host), true);
+		assert.equal(asked, 0);
+		assert.equal(bool('true && ask()', host), true);
+		assert.equal(asked, 1);
+		assert.equal(num('2 || 5'), 5);
+		assert.equal(num('0 && 5'), 0);
+	});
+});

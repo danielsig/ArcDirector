@@ -15,7 +15,7 @@ import type { ArcFormat, ConversationTurn, HeldEvent, HeldEventJSON, MindEvent, 
 import { DEFAULT_YOU_SYMBOL } from './map.js';
 import type { Feature, PromptPart } from '../director/Feature.js';
 import { jsonToolCall, toolFirstArgs, writtenToolCalls } from './tool-text.js';
-import { arcRepairHint, BESIDE_VERBS, failedPart, faultLine, heardMidThinkHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, thinkOnHint, thoughtCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, thinkLine, volatileBlock, type PromptStyle, type ThinkInstructions } from './prompt.js';
+import { arcRepairHint, BESIDE_VERBS, failedPart, faultLine, heardMidThinkHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, spanText, thinkOnHint, thoughtCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, thinkLine, volatileBlock, type PromptStyle, type ThinkInstructions } from './prompt.js';
 import type { SightClause } from '../perception/perception-types.js';
 import { idsOf, mapArc, mapExpr, mapLawName, namesOf } from './ids.js';
 import type { NameTarget } from '../character/NameBook.js';
@@ -100,6 +100,11 @@ export type MindSettings = {
 	 * it, and handing it over is remembered as paying. Without one, nothing is said about money.
 	 */
 	currency?:string;
+	/**
+	 * The game's unit of time, as minds read how long things took and how long ago (`withClock`): `second` (default) reads
+	 * `12s` and `20 minutes ago`, `turn` reads `3 turns` and `3 turns ago`. Game time counts in it.
+	 */
+	timeUnit?:string;
 	/** Tool rounds a think may spend before it must write the Arc. Default {@link DEFAULT_TOOL_ROUNDS}; 0 offers no tools. */
 	toolRounds?:number;
 	/**
@@ -299,6 +304,8 @@ export type MindDeps<TCtx = unknown> = {
 	hasFallen?:(id:string)=>boolean;
 	/** Its director's features, read live: what each puts in its prompt, and the tools each gives it. */
 	features?:readonly Feature<TCtx>[];
+	/** The game's own rules for it (`withRules`), read as it thinks. */
+	rules?:(mind:Mind<TCtx>)=>string[];
 };
 
 function asStringArray(v:unknown):string[] {
@@ -315,11 +322,17 @@ function asStringArray(v:unknown):string[] {
 export function mindTools<TCtx>():Record<string, ToolSpec<TCtx>> {
 	return {
 		recall: {
-			description: (mind) => `Search your own memory: what you know, were told, saw, or did. Query the names or keywords your goal needs (Bread, Gate). If it finds nothing, ${nothingFoundThen(mind.owner.activeVerbs())}.`,
+			// A feature that knows more than memory says so (`Feature.recallDescription`): the first that does.
+			description: (mind) => internalsOf(mind).features().map((feature) => feature.recallDescription(mind)).find(Boolean)
+				?? `Search your own memory: what you know, were told, saw, or did. Query the names or keywords your goal needs (Bread, Gate). If it finds nothing, ${nothingFoundThen(mind.owner.activeVerbs())}.`,
 			parameters: { type: 'object', additionalProperties: false, required: ['query'], properties: { query: { type: 'string' }, k: { type: 'number' } } },
 			handler: async (ctx, args, mind) => {
+				// Memory's rows, then what each feature finds (`Feature.recalled`), its notes each a line of its own.
 				const found = await mind.memory.recall(args);
-				return found.length > 0 ? listAnswer(found) : mind.memory.nothingMore(args);
+				const more = internalsOf(mind).features().flatMap((feature) => feature.recalled(mind, args, ctx) ?? []);
+				const rows = [...found, ...more.flatMap((part) => part.rows)];
+				const notes = more.flatMap((part) => (part.note ? [part.note] : []));
+				return rows.length > 0 ? [listAnswer(rows), ...notes].join('\n') : notes.join('\n') || mind.memory.nothingMore(args);
 			},
 		},
 		observe: {
@@ -392,6 +405,8 @@ export type MindFields<TCtx> = {
 	hold(event:HeldEvent):void;
 	/** The context its tools and articles look from: `MindDeps.worldContext`, else its voice's. */
 	worldContext():TCtx | undefined;
+	/** Its director's features (`MindDeps.features`): what its own tools ask beside it. */
+	features():readonly Feature<TCtx>[];
 	/** Game time, for the events and memories it stamps. The director stamps every tick. */
 	stamp(now:number):void;
 	/** Its voice began an arc. */
@@ -498,6 +513,7 @@ export class Mind<TCtx = unknown> {
 			},
 			hold: (event) => this.hold(event),
 			worldContext: () => this.worldContext(),
+			features: () => this._deps.features ?? [],
 			stamp: (now) => {
 				this._now = now;
 			},
@@ -554,6 +570,11 @@ export class Mind<TCtx = unknown> {
 	/** The runner that enacts this mind's arcs: the character itself, or a collective's commander. */
 	public get voice():ArcRunner<TCtx> {
 		return this.owner.voice;
+	}
+
+	/** `n` of its game's time unit as it reads it (`timeUnit`): `12s`, `3 turns`. */
+	public span(n:number):string {
+		return spanText(n, this.setting('timeUnit'));
 	}
 
 	/** The game time it was last stamped with. */
@@ -1136,6 +1157,7 @@ export class Mind<TCtx = unknown> {
 			parts.mentioned = join(parts.mentioned, part?.mentioned, '\n');
 			parts.lastResultArticles = join(parts.lastResultArticles, part?.lastResultArticles, '\n');
 			parts.offers = join(parts.offers, part?.offers, '\n');
+			parts.quests = join(parts.quests, part?.quests, '\n');
 			parts.section = join(parts.section, part?.section, '\n\n');
 			parts.youSymbol = part?.youSymbol ?? parts.youSymbol;
 			parts.recallKnows ||= part?.recallKnows;
@@ -1165,13 +1187,13 @@ export class Mind<TCtx = unknown> {
 		const marks = new Map<number, string>();
 		for (const mark of moving.length > 0 ? moving : state.marks) {
 			const { at } = this.programLines(state.arc, mark.step, voice.verbs);
-			const note = mark.heldBy ? `⏸ while ${this.holderText(mark.heldBy)} runs` : `← now, ${mark.seconds}s${mark.channel ? `, ${mark.channel}` : ''}`;
+			const note = mark.heldBy ? `⏸ while ${this.holderText(mark.heldBy)} runs` : `← now, ${this.span(mark.seconds)}${mark.channel ? `, ${mark.channel}` : ''}`;
 			if (at >= 0) {
 				marks.set(at, marks.has(at) ? `${marks.get(at)}; ${note}` : note);
 			}
 		}
 		const { lines } = this.programLines(state.arc, undefined, voice.verbs);
-		const file = { path: 'program.arc', who: '', lines, marks, running: true, seconds: state.seconds, endings: [] };
+		const file = { path: 'program.arc', who: '', lines, marks, running: true, seconds: state.seconds, unit: this.setting('timeUnit'), endings: [] };
 		const active = voice.activeVerbs();
 		const instead = active.has(INSTEAD_VERB) && active.has('go_to') ? this.shownSteps([{ verb: INSTEAD_VERB, args: { arc: [{ verb: 'go_to', args: { target: 'Gate' } }] } }], voice.verbs, this.arcFormat) : undefined;
 		// Arc text would write the `…` bare, as a name.
@@ -1282,6 +1304,7 @@ export class Mind<TCtx = unknown> {
 			lastResult: this.lastResult && { ...this.lastResult, reason: this.lastResult.reason && showNamingText(this.lastResult.reason, (id) => this.nameOf(id)) },
 			lastResultArticles: parts.lastResultArticles,
 			goals: this.persona.goals,
+			quests: parts.quests,
 			pinned: [...this.memory.pinned(), ...this._lawResults.map((line) => ({ text: showTextWithIDs(lawText(line), (id) => this.nameOf(id)) }))],
 			recalled,
 			watches: this.namedWatches(this.persona.watches),
@@ -1371,6 +1394,7 @@ export class Mind<TCtx = unknown> {
 		const fed:Arc = [];
 		const feed = this.feeder(reader, format, fed);
 		const system = stablePrefix(this.voice.id, this.voice.persona.identity, this.owner.promptVerbs?.() ?? verbs, {
+			rules: this._deps.rules?.(this),
 			includeWatches: this.persona.watchesWritable || watchCount(this.persona.watchList()) > 0,
 			watchesWritable: verbs.has('watch'),
 			canObserve: toolNames.includes('observe'),

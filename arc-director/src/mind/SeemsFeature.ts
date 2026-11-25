@@ -1,0 +1,132 @@
+import type { ArcRunner } from '../character/arc-runner.js';
+import { showNamingText } from '../character/text-with-ids.js';
+import { evaluate, textOf } from '../expr/eval.js';
+import { entityName, ExprError, type EvalCtx, type ExprVal } from '../expr/expr-types.js';
+import { fillTextHoles, needsFilling } from '../expr/holes.js';
+import { internalsOf } from '../internals.js';
+import { sightTier } from '../perception/sight.js';
+import { SightFeature } from '../perception/SightFeature.js';
+import { distance } from '../world/vec.js';
+import type { ArcDirector } from '../director/ArcDirector.js';
+import { AsyncWatchesFeature } from '../director/AsyncWatchesFeature.js';
+import { Feature, type WatchKernels } from '../director/Feature.js';
+import { sectionsOf, type PromptSections } from '../director/prompt-sections.js';
+import type { Mind } from './mind.js';
+
+/** Most memories `seems` reads for each name in its question, from the asking mind's own memory. */
+const RECALLED = 3;
+
+/** What `seems` is asked, and by whom: what `withSeems`' sections read. */
+export interface SeemsAsk<TCtx = unknown> {
+	runner:ArcRunner<TCtx>;
+	mind:Mind<TCtx> | null;
+	/** The question, its holes filled: `Cliff seems too high to climb`. */
+	question:string;
+	/** What it names, by id, with the asker's name for each. */
+	named:readonly { id:string; name:string }[];
+}
+
+/** What `seems` reads before it answers: each default a switch, `true` unless set `false`, then the game's own. */
+export interface SeemsOptions<TCtx = unknown> extends PromptSections<SeemsAsk<TCtx>> {
+	/** What the host says each named thing is (`getDescription`, what `examine` reads). */
+	examine?:boolean;
+	/** How the asker sees each named thing now. */
+	sight?:boolean;
+	/** Up to three of the asker's own memories of each named thing; never another's, so what a mind does not know never reaches it. */
+	recall?:boolean;
+}
+
+/**
+ * `seems`: a watch function that asks the System One a yes-or-no question about what is happening now, in either form:
+ * `seems(Cliff, "too high to climb")` (a subject and what it seems) and `seems("Bob can't climb Cliff")` (one
+ * sentence). Anyone may write it, game devs, a gamemaster and every mind. It is an async watch: it reads its last answer
+ * at once, false before the first, and asks again as `withAsyncWatches` lets it.
+ */
+export class SeemsFeature<TCtx = unknown> extends Feature<TCtx> {
+	private _options:SeemsOptions<TCtx> = {};
+
+	public configure(options:SeemsOptions<TCtx>):this {
+		this._options = { ...this._options, ...options };
+		return this;
+	}
+
+	public override install():void {
+		this.director.configureFeature(AsyncWatchesFeature<TCtx>, () => new AsyncWatchesFeature<TCtx>());
+	}
+
+	public override watchKernels(runner:ArcRunner<TCtx>):WatchKernels {
+		return { functions: { seems: (args, ctx) => this.seems(runner, args, ctx) } };
+	}
+
+	/** Its last answer to what `args` ask, as a bool; the question asked again once due. */
+	private seems(runner:ArcRunner<TCtx>, args:ExprVal[], ctx:EvalCtx):ExprVal {
+		const text = (value:ExprVal | undefined):string => {
+			const raw = value === undefined ? '' : textOf(value);
+			return needsFilling(raw) ? fillTextHoles(raw, (code) => textOf(evaluate(code, ctx.catalog).value)) : raw;
+		};
+		const question = (args.length >= 2 ? `${text(args[0])} seems ${text(args[1])}` : text(args[0])).trim();
+		if (!question) {
+			throw new ExprError('seems asks something: seems(Cliff, "too high to climb") or seems("Bob can\'t climb Cliff")', 'misuse');
+		}
+		const named = new Map<string, string>();
+		for (const word of question.match(/\b[A-Z][A-Za-z0-9]*\b/g) ?? []) {
+			const value = ctx.catalog.names.get(word);
+			const entity = value?.kind === 'entity' ? value.value : value?.kind === 'list' && value.value.length === 1 && value.value[0].kind === 'entity' ? value.value[0].value : undefined;
+			if (entity && !named.has(entity.id)) {
+				named.set(entity.id, entityName(entity));
+			}
+		}
+		const ask:SeemsAsk<TCtx> = { runner, mind: runner.mind, question, named: [...named].map(([id, name]) => ({ id, name })) };
+		const watches = this.director.getFeature(AsyncWatchesFeature<TCtx>)!;
+		return { kind: 'bool', value: watches.answer(`${runner.id}\n${question}`, () => this.ask(ask)) === true };
+	}
+
+	/** The System One's yes or no, from what the sections say; the asker's chat model where it has no System One. */
+	private async ask(ask:SeemsAsk<TCtx>):Promise<boolean> {
+		const { runner, question } = ask;
+		const director = this.director;
+		const own = internalsOf(director).systemOneOf(runner) ?? director.getModel(runner.mind?.setting('model'))?.name;
+		if (!own) {
+			return false;
+		}
+		const state = sectionsOf(await this.defaults(ask), this._options, ask).join('\n');
+		const { name } = await director.models.pick(own, state, question, { yes: 'yes, it seems so', no: 'no, it does not seem so' }, runner.mind?.setting('model'));
+		return name === 'yes';
+	}
+
+	/** The library's sections, each switched off `undefined`: what the host says each named thing is, how the asker sees it, what it remembers of it. */
+	private async defaults({ runner, mind, named }:SeemsAsk<TCtx>):Promise<Record<string, string | undefined>> {
+		const { examine = true, sight = true, recall = true } = this._options;
+		const world = this.director.world;
+		const self = world?.find(runner.voice.id);
+		const said = examine && world?.getDescription && self !== undefined
+			? named.flatMap(({ id, name }) => {
+				const text = world.getDescription!(self, id);
+				return text ? [`${name}: ${showNamingText(text, (other) => mind?.nameOf(other) ?? other)}`] : [];
+			})
+			: [];
+		const ctx = runner.context();
+		const look = sight && ctx !== undefined ? this.director.getFeature(SightFeature)?.seenBy(ctx as TCtx) : undefined;
+		const seen = look ? named.flatMap(({ id, name }) => {
+			const o = look.objects.find((object) => object.id === id);
+			return o ? [`${name}: seen ${sightTier(o.clarity) === 'clear' ? 'clearly' : sightTier(o.clarity) === 'dim' ? 'dimly' : 'vaguely'}, ${Math.round(distance(o.point, look.self.point))} paces away`] : [];
+		}) : [];
+		const memories = recall && mind ? (await Promise.all(named.map(({ name }) => mind.memory.recall({ query: name, k: RECALLED })))).flat() : [];
+		return {
+			examine: said.length > 0 ? `What they are:\n${said.join('\n')}` : undefined,
+			sight: seen.length > 0 ? `What you see:\n${seen.join('\n')}` : undefined,
+			recall: memories.length > 0 ? `What you remember:\n${[...new Set(memories)].join('\n')}` : undefined,
+		};
+	}
+}
+
+declare module '../director/ArcDirector.js' {
+	interface ArcDirector<TCtx, TEntity> {
+		/** {@link SeemsFeature}, on every director: `withSeems({ recall: false, add: { weather: (ask) => weather.now } })`. */
+		withSeems(options:SeemsOptions<TCtx>):this;
+		getSeems():SeemsFeature<TCtx> | undefined;
+	}
+}
+export function withSeems<TCtx>(this:ArcDirector<TCtx>, options:SeemsOptions<TCtx>):ArcDirector<TCtx> {
+	return this.configureFeature(SeemsFeature<TCtx>, () => new SeemsFeature<TCtx>(), (feature) => feature.configure(options));
+}

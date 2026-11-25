@@ -2548,6 +2548,37 @@ describe('choose', () => {
 		director.dispose();
 	});
 
+	it('adds a game\'s own rules to every mind\'s system prompt, after the library\'s', async () => {
+		const systems:string[] = [];
+		const director = await new ArcDirector<{ id:string }>()
+			.withMind({ arcFormat: 'text' })
+			.addFake({ chat: async (req) => {
+				systems.push(String(req.messages[0]?.content ?? ''));
+				return { content: 'wait()', toolCalls: [] };
+			} })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['wait'] })
+			.withContext((id) => ({ id }))
+			.withRules({ add: { economy: () => 'Bread never costs more than 6 gold', none: () => undefined } })
+			.addCharacter({ id: 'Mira', mind: {} })
+			.connect();
+		void director.character('Mira')!.mind!.tick(1);
+		await sleep(20);
+		assert.match(systems[0], /Rules of this game:\n- economy: Bread never costs more than 6 gold\n/);
+		assert.doesNotMatch(systems[0], /none:/);
+		director.dispose();
+	});
+
+	it('lets a game switch off what choose reads, and add its own after it', async () => {
+		const { director } = await guard(async () => 'hold');
+		director.withChoose({ state: false, add: { bell: () => 'The alarm bell rings', quiet: () => undefined } });
+		const asked = director.choiceQuestion('Guard', { hold: 'go_to(EastGate)', flee: 'go_to(Keep)' });
+		assert.equal(asked!.state, 'bell: The alarm bell rings');
+		director.withChoose({ replace: (ask, defaults) => [`Picking among ${Object.keys(ask.criteria).join(', ')}`, defaults.state] });
+		assert.match(director.choiceQuestion('Guard', { hold: 'go_to(EastGate)', flee: 'go_to(Keep)' })!.state, /^Picking among hold, flee\nYou are Guard\./);
+		director.dispose();
+	});
+
 	it('falls back to the chat model when the System One names no choice', async () => {
 		const { director, ran } = await guard(async () => 'charge', {}, { chat: 'B' });
 		await ticks(director, 1, 2);

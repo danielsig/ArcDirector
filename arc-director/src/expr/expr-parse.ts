@@ -32,6 +32,10 @@ export type Syntax = Span & (
 	| { type:'member'; recv:Syntax; name:string }
 	| { type:'call'; callee:Syntax; args:Arg[]; body?:Syntax; else?:Syntax }
 	| { type:'lambda'; params:string[]; body:Syntax }
+	/** A macro of steps, or a named query when it has a `value`: `def fetch(item) { … }`, `def threats = …`. */
+	| { type:'def'; name:string; params:string[]; body?:Syntax; value?:Syntax }
+	/** A function written as words, its first arg in front: `me is near Well`, `me has not sightline Bart`. */
+	| { type:'sentence'; subject:Syntax; words:string[]; object?:Syntax; negated:boolean }
 	| { type:'paren'; expr:Syntax }
 	/** `{ … }` where a statement goes. Empty: no body. */
 	| { type:'block'; body?:Syntax }
@@ -45,13 +49,20 @@ export type VerbHooks = {
 	argsOf(name:string):Readonly<Record<string, string>> | undefined;
 	/** Whether verb `name`, given `args`, still takes a body: an arc it has not been given. */
 	takesBody(name:string, args:readonly Arg[]):boolean;
+	/**
+	 * Whether verb `name`, given `args`, takes a `{ … }` on its call's line for an optional arc of its own (`ending(…) {
+	 * … }`, `spawn(Wolf) { … }`): only where it has no required arc left to fill.
+	 */
+	takesBlock(name:string, args:readonly Arg[]):boolean;
+	/** Whether verb `name`'s arc arg `key` is a condition, read as one (`if`'s `cond`), not as steps. */
+	isCondition(name:string, key:string):boolean;
 	/** Whether verb `name` takes named args of any name (`choose`'s choices), so any `, name=` ends its prose. */
 	anyNamed(name:string):boolean;
 	/** Whether `name` written alone, not called, is a verb: a name `argsOf` knows only as called (a shorthand, `sob(…)`) is a word. */
 	isVerb(name:string):boolean;
 };
 
-const NO_VERBS:VerbHooks = { argsOf: () => undefined, takesBody: () => false, anyNamed: () => false, isVerb: () => false };
+const NO_VERBS:VerbHooks = { argsOf: () => undefined, takesBody: () => false, takesBlock: () => false, isCondition: () => false, anyNamed: () => false, isVerb: () => false };
 
 /** Tokens that end a statement, or a body that was never written. */
 const CLOSERS = new Set<TokKind>(['eof', 'rp', 'rbrace', 'semi', 'comma', 'amp', 'pipe', 'while']);
@@ -62,6 +73,8 @@ class Parser {
 	/** Reading an arc, where a join a reply ends on is dropped; a watch that ends on one is cut off. */
 	private _program = false;
 	public nodes = 0;
+	/** How deep it is in what a verb is given, its args or its condition: in an arc, only there is a sentence read. */
+	private _given = 0;
 
 	constructor(private readonly _src:string, private readonly _verbs:VerbHooks) {}
 
@@ -171,13 +184,22 @@ class Parser {
 		const from = t.i;
 		if (t.kind === 'ident' && t.raw === 'let' && this.peek(1).kind === 'ident') {
 			this.eat();
-			const name = this.eat().raw;
+			let name = this.eat().raw;
+			// A value kept on any ID: `let Oakham.unrest = 3`.
+			while (this.peek().kind === 'dot' && this.peek(1).kind === 'ident') {
+				this.eat();
+				name += `.${this.eat().raw}`;
+			}
 			if (this.peek().kind !== 'eq' && this.peek().kind !== 'colon') {
 				throw new ExprError(`let ${name} needs = and a step: let ${name} = pick_up(Key)`);
 			}
 			this.eat();
-			const value = this.ternary();
+			// What it names is given to it: a sentence reads there (`let guard = Tom is "guard"`).
+			const value = this.given(() => this.ternary());
 			return this.node({ type: 'let', name, value, ...this.span(from) });
+		}
+		if (t.kind === 'ident' && t.raw === 'def' && this.peek(1).kind === 'ident' && this._verbs.isVerb('def')) {
+			return this.def(from);
 		}
 		if (t.kind === 'ident' && this.peek(1).kind === 'colon') {
 			this.eat();
@@ -191,10 +213,38 @@ class Parser {
 		return t.kind === 'lbrace' ? this.whileClause(this.block()) : this.ternary();
 	}
 
+	/** `def fetch(item) { go_to(item) && pick_up(item) }` or `def threats = others.filter(e => e.hostile)`. */
+	private def(from:number):Syntax {
+		this.eat();
+		const name = this.eat('ident').raw;
+		const params:string[] = [];
+		if (this.peek().kind === 'lp' && !this.peek().nl) {
+			this.eat();
+			while (this.peek().kind === 'ident') {
+				params.push(this.eat().raw);
+				if (this.peek().kind !== 'comma') {
+					break;
+				}
+				this.eat();
+			}
+			this.close('rp', false);
+		}
+		if (this.peek().kind === 'eq' || this.peek().kind === 'colon') {
+			this.eat();
+			const value = this.given(() => this.ternary());
+			return this.node({ type: 'def', name, params, value, ...this.span(from) });
+		}
+		const body = this.body();
+		if (!body) {
+			throw new ExprError(`def ${name} needs its steps: def ${name}(${params.join(', ')}) { … }, or a query: def ${name} = …`);
+		}
+		return this.node({ type: 'def', name, params, body, ...this.span(from) });
+	}
+
 	/** `{ statements }`. End of input stands for the `}` a model left off. */
 	private block():Syntax {
 		const from = this.eat('lbrace').i;
-		const body = this.sequence('rbrace');
+		const body = this.statements(() => this.sequence('rbrace'));
 		this.close('rbrace', true);
 		return this.node({ type: 'block', body, ...this.span(from) });
 	}
@@ -242,14 +292,8 @@ class Parser {
 				return this.whileClause(left);
 			}
 			this.eat();
-			// `a is not b` is `!(a is b)`, as models write it.
-			const negated = op === 'is' && this.peek().kind === 'not';
-			if (negated) {
-				this.eat();
-			}
 			const right = this.binary(level + 1);
-			const node = this.node({ type: 'binary', op, left, right, from: left.from, to: right.to });
-			left = negated ? this.node({ type: 'unary', op: '!', expr: node, from: node.from, to: node.to }) : node;
+			left = this.node({ type: 'binary', op, left, right, from: left.from, to: right.to });
 		}
 	}
 
@@ -271,7 +315,81 @@ class Parser {
 			const expr = this.unary();
 			return this.node({ type: 'unary', op, expr, from: t.i, to: expr.to });
 		}
-		return this.postfix();
+		return this.sentence(this.postfix());
+	}
+
+	/**
+	 * `subject` and the words after it on its line as a function written as a sentence (`me is near Well`): its words, a
+	 * `not` among them once, and what it takes last, a whole operand with its own chain (`others.filter("guard")`). A bare
+	 * last word may be that operand or the name's last word: evaluation decides. A verb call is no subject, and a verb no
+	 * word; in an arc it is read only in what a verb is given (`if me is hurt { … }`, `wait(until=me is safe)`).
+	 */
+	/** What `read` reads, as steps again, a verb's arc or a block: no condition of the verb it is in. */
+	private statements<T>(read:()=>T):T {
+		const given = this._given;
+		this._given = 0;
+		try {
+			return read();
+		}
+		finally {
+			this._given = given;
+		}
+	}
+
+	/** What `read` reads, as what a verb is given. */
+	private given<T>(read:()=>T):T {
+		this._given += 1;
+		try {
+			return read();
+		}
+		finally {
+			this._given -= 1;
+		}
+	}
+
+	private sentence(subject:Syntax):Syntax {
+		// A whole statement of an arc is never one: a model's prose there stays an error the repair turn names.
+		if ((this._program && this._given === 0) || hasVerbCall(subject, this._verbs) || (subject.type === 'ident' && subject.name === 'let')) {
+			return subject;
+		}
+		const words:string[] = [];
+		let negated = false;
+		let object:Syntax | undefined;
+		for (;;) {
+			const t = this.peek();
+			const next = this.peek(1);
+			// A value after its words is the operand the sentence ends on: `Tom is not "guard"`.
+			if (words.length > 0 && !t.nl && ['str', 'num', 'lp', 'lb', 'true', 'false'].includes(t.kind)) {
+				object = this.postfix();
+				break;
+			}
+			const word = (t.kind === 'ident' && t.raw !== 'else' && !this.isVerb(t.raw, next.kind === 'lp')) || t.kind === 'is';
+			if (t.nl || (!word && !(t.kind === 'not' && t.raw === 'not' && !negated))) {
+				break;
+			}
+			if (t.kind === 'not') {
+				negated = true;
+				this.eat();
+				continue;
+			}
+			// A name with a chain or a call after it is the operand the sentence ends on.
+			if (t.kind === 'ident' && words.length > 0 && ['dot', 'qdot', 'lp'].includes(next.kind) && !next.nl) {
+				object = this.postfix();
+				break;
+			}
+			words.push(t.raw);
+			this.eat();
+		}
+		if (words.length === 0) {
+			if (negated) {
+				throw new ExprError('not stands among a function\'s words: me is not near Well');
+			}
+			return subject;
+		}
+		if (subject.type === 'sentence') {
+			throw new ExprError('one sentence at a time: put brackets around the first');
+		}
+		return this.node({ type: 'sentence', subject, words, ...object ? { object } : {}, negated, ...this.span(subject.from) });
 	}
 
 	private postfix():Syntax {
@@ -280,11 +398,12 @@ class Parser {
 			const t = this.peek();
 			if (t.kind === 'dot' || t.kind === 'qdot') {
 				// `.` after a call on a new line, then a name: a method chain going on. Anything else: a stray period.
-				if (this.peek(1).kind !== 'ident') {
+				// `is` too, the function: `u.is("Witch")`.
+				if (this.peek(1).kind !== 'ident' && this.peek(1).kind !== 'is') {
 					return expr;
 				}
 				this.eat();
-				const name = this.eat('ident').raw;
+				const name = this.eat().raw;
 				expr = this.node({ type: 'member', recv: expr, name, ...this.span(expr.from) });
 				continue;
 			}
@@ -301,7 +420,7 @@ class Parser {
 	private call(callee:Syntax & { type:'ident' | 'member' }):Syntax {
 		this.eat('lp');
 		const name = callee.name;
-		const args = this.args(name);
+		const args = this.given(() => this.args(name));
 		this.close('rp', this.isVerb(name, true));
 		this.trailingArg(name, args);
 		return this.bodyOf(name, { type: 'call', callee, args, ...this.span(callee.from) });
@@ -402,7 +521,12 @@ class Parser {
 		if (!this.isVerb(name, true)) {
 			return this.node(call);
 		}
-		if (!this._verbs.takesBody(name, call.args) && this.peek().kind === 'lbrace' && !this.peek().nl) {
+		const block = this.peek().kind === 'lbrace' && !this.peek().nl;
+		if (block && !this._verbs.takesBody(name, call.args) && this._verbs.takesBlock(name, call.args)) {
+			const body = this.block();
+			return this.node({ ...call, body, to: body.to });
+		}
+		if (block && !this._verbs.takesBody(name, call.args)) {
 			const written = this._src.slice(call.from, call.to);
 			throw new ExprError(`to run steps during it, write ${written} while { … }; for after it, put the block on the next line`);
 		}
@@ -459,7 +583,7 @@ class Parser {
 			const kind = kinds && key !== undefined && key in kinds ? kinds[key] : kinds && this._verbs.anyNamed(callee) ? 'arc' : undefined;
 			const value = !kinds ? this.argValue(false)
 				: isText(kind) ? this.prose(callee, Object.keys(kinds).filter((other) => other !== key))
-					: this.verbArg(kind);
+					: this.verbArg(kind, key !== undefined && this._verbs.isCondition(callee, key));
 			args.push(name === undefined ? { value } : { name, value });
 			if (this.peek().kind === 'comma' || this.peek().kind === 'semi') {
 				this.eat();
@@ -483,9 +607,10 @@ class Parser {
 	 * A verb's arg as an expression; or, where it does not read as one up to its `,` or `)`, as written, as a model
 	 * writes a name with a space (`set_identity(role=Waterfall scout)`). An arc is always read.
 	 */
-	private verbArg(kind:string | undefined):Syntax {
+	private verbArg(kind:string | undefined, condition = false):Syntax {
+		// An arc is steps again, unless it is a condition (`if`'s `cond`): there a sentence (`Tom is "guard"`) reads.
 		if (kind === 'arc' || kind === 'arc?') {
-			return this.argValue(true);
+			return condition ? this.argValue(true) : this.statements(() => this.argValue(true));
 		}
 		const save = this._i;
 		try {
@@ -601,6 +726,12 @@ class Parser {
 				return lit(ABSENT);
 			case 'ident':
 				return this.name(t);
+			case 'is':
+				// The function `is`, called as one: `is(Tom, "guard")`.
+				if (this.peek(1).kind === 'lp') {
+					return this.name({ ...t, kind: 'ident' });
+				}
+				throw new ExprError('is needs something before it: Tom is "guard"');
 			case 'lp':
 				return this.paren(t);
 			case 'lb': {
@@ -643,7 +774,7 @@ class Parser {
 		const next = this.peek();
 		const args:Arg[] = [];
 		if (this._verbs.takesBody(t.raw, args) && next.kind !== 'lbrace' && !next.nl && !CLOSERS.has(next.kind)) {
-			args.push({ value: this.binary(0) });
+			args.push({ value: this.given(() => this.binary(0)) });
 		}
 		else if (next.kind === 'str' && !next.nl) {
 			this.eat();
@@ -711,10 +842,10 @@ const LEVELS:Partial<Record<TokKind, string>>[] = [
 	{ pipe: '||' },
 	{ amp: '&&' },
 	{ while: 'while' },
-	{ eq: '==', neq: '!=', is: 'is', in: 'in' },
+	{ eq: '==', neq: '!=', in: 'in' },
 	{ lt: '<', gt: '>', le: '<=', ge: '>=' },
 	{ plus: '+', minus: '-' },
-	{ star: '*', slash: '/' },
+	{ star: '*', slash: '/', percent: '%' },
 ];
 
 /** Where `while` binds: tighter than `&&`, looser than a comparison. */
@@ -806,6 +937,8 @@ export function toAst(node:Syntax):Ast {
 			return { type: 'member', recv: toAst(node.recv), name: node.name };
 		case 'lambda':
 			return { type: 'lambda', params: node.params, body: toAst(node.body) };
+		case 'sentence':
+			return { type: 'sentence', subject: toAst(node.subject), words: node.words, ...node.object ? { object: toAst(node.object) } : {}, negated: node.negated };
 		case 'paren':
 			return toAst(node.expr);
 		case 'call': {

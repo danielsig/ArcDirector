@@ -20,6 +20,8 @@ export type ChoiceStateInput = {
 export type ChoicePromptInput = Omit<ChoiceStateInput, 'names'> & {
 	choices:Record<string, Arc>;
 	verbs:VerbRegistry;
+	/** Whether each choice shows whom it is about now, with their health and distance. Default true. */
+	targets?:boolean;
 };
 
 /** What a System One is asked: the {@link choiceState} and each shown choice's arc beside whom it is about. */
@@ -31,7 +33,7 @@ export type ChoicePrompt = { state:string; criteria:Record<string, string> };
  * expression picks no one, or whose first verb is cooling down ({@link isReady}), is left out, and one that would do the same as an earlier choice is folded into it.
  * Undefined when no choice can run now.
  */
-export function choicePrompt({ choices, verbs, ...input }:ChoicePromptInput):ChoicePrompt | undefined {
+export function choicePrompt({ choices, verbs, targets = true, ...input }:ChoicePromptInput):ChoicePrompt | undefined {
 	const { catalog } = input;
 	const all = Object.entries(choices);
 	const able = all.flatMap(([name, arc]):[string, Arc][] => {
@@ -47,7 +49,7 @@ export function choicePrompt({ choices, verbs, ...input }:ChoicePromptInput):Cho
 		return !doing.has(text) && !!doing.add(text);
 	});
 	const arcs = shown.map(([, arc]) => arc);
-	const notes = catalog ? targetNotes(arcs, verbs, catalog) : [];
+	const notes = catalog && targets ? targetNotes(arcs, verbs, catalog) : [];
 	return {
 		state: choiceState({ ...input, names: namesIn(arcs, verbs) }),
 		criteria: Object.fromEntries(shown.map(([name, arc], i) => [name, `${formatArc(arc, verbs)}${notes[i] ? ` — ${notes[i]}` : ''}`])),

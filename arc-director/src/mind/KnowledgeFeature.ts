@@ -3,11 +3,10 @@ import { Feature, type PromptPart } from '../director/Feature.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { bagOf } from '../expr/prev.js';
 import { internalsOf } from '../internals.js';
-import { mindTools, type Mind } from './mind.js';
+import type { Mind } from './mind.js';
 import { recallQuery } from './MindMemory.js';
-import type { ToolSpec } from './mind-types.js';
 import { articlesNamedIn, isAboutItem, knowledgeFor, knowledgePages, mentionedArticles, receivedArticles, type KnowledgeSource } from './knowledge.js';
-import { listAnswer, nothingFoundThen } from './prompt.js';
+import { nothingFoundThen } from './prompt.js';
 
 /** Articles shown per think for names said or heard. */
 export const DEFAULT_MENTION_CAP = 2;
@@ -62,28 +61,15 @@ export class KnowledgeFeature<TCtx = unknown> extends Feature<TCtx> {
 		return knowledgePages(this._pages, internalsOf(mind).worldContext()).length > 0;
 	}
 
-	public override install():void {
-		this.director.withTools((t) => t.add('recall', this.tool));
+	/** `recall` searches what the world knows too, where the world `mind` looks from has articles. */
+	public override recallDescription(mind:Mind<TCtx>):string | undefined {
+		return this.hasPages(mind) ? knowledgeRecall(mind.owner.activeVerbs()) : undefined;
 	}
 
-	/**
-	 * `recall` with the articles: memory, and what the world knows, where the world has any; memory alone, as every mind
-	 * has it, where it has none. What `install` registers, and what a solo character is given.
-	 */
-	public get tool():ToolSpec<TCtx> {
-		const memory = mindTools<TCtx>().recall;
-		return {
-			...memory,
-			description: (mind) => (this.hasPages(mind) ? knowledgeRecall(mind.owner.activeVerbs()) : typeof memory.description === 'string' ? memory.description : memory.description(mind)),
-			handler: async (ctx, args, mind) => {
-				const remember = await mind.memory.recall(args);
-				const know = knowledgeFor(knowledgePages(this._pages, ctx), recallQuery(args), mind.owner.activeVerbs());
-				// Articles are rows as memories are; a note (topics, no such name) is a line of its own.
-				const rows = [...remember, ...typeof know === 'string' ? [] : know];
-				const note = typeof know === 'string' ? know : undefined;
-				return rows.length > 0 ? [listAnswer(rows), note].filter(Boolean).join('\n') : note ?? mind.memory.nothingMore(args);
-			},
-		};
+	/** The articles `recall` finds beside memory: rows as memories are; a note (its topics, no such name) apart. */
+	public override recalled(mind:Mind<TCtx>, args:unknown, ctx:TCtx):{ rows:readonly string[]; note?:string } | undefined {
+		const know = knowledgeFor(knowledgePages(this._pages, ctx), recallQuery(args), mind.owner.activeVerbs());
+		return typeof know === 'string' ? { rows: [], note: know } : { rows: know };
 	}
 
 	/**

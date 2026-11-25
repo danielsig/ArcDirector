@@ -37,7 +37,7 @@ type Ctx = { paragraph:string };
 
 /** A feature as a solo mind has it: what it puts in the prompt, and its tool. */
 function featured(feature:MapFeature<Ctx> | KnowledgeFeature<Ctx>):Pick<SoloOptions<Ctx>, 'features' | 'tools'> {
-	return { features: [feature], tools: { [feature instanceof MapFeature ? 'see_map' : 'recall']: feature.tool } };
+	return { features: [feature], tools: feature instanceof MapFeature ? { see_map: feature.tool } : { recall: mindTools<Ctx>().recall } };
 }
 
 /** Talk whose world says why there is no way to each id, as a director's world does. */

@@ -27,6 +27,8 @@ export type PromptStyle = 'full' | 'compact';
 export type ThinkInstructions = { on?:string; off?:string };
 
 export type StablePrefixOpts = {
+	/** The game's own rules (`withRules`), after the library's standing ones, which they cannot remove. */
+	rules?:readonly string[];
 	includeWatches?:boolean;
 	/** Name the watch / unwatch verbs in the cheat sheet. */
 	watchesWritable?:boolean;
@@ -73,7 +75,7 @@ export function stablePrefix(
 	opts:StablePrefixOpts = {},
 ):string {
 	if (opts.style === 'compact') {
-		return [...compactArcInstructions(verbs, opts), ...whoYouAre(id, identity, opts), ...orderLines(verbs, opts), ...slowLine(verbs, opts)].join('\n');
+		return [...compactArcInstructions(verbs, opts), ...gameRules(opts), ...whoYouAre(id, identity, opts), ...orderLines(verbs, opts), ...slowLine(verbs, opts)].join('\n');
 	}
 	// What every mind with this kit is told comes first, and who this one is last: then their prompts start alike, and
 	// a server that caches prompts reuses one for all of them.
@@ -101,7 +103,12 @@ export function stablePrefix(
 			recallKnows: opts.canRecallKnowledge,
 		}));
 	}
-	return [...lines, ...whoYouAre(id, identity, opts), ...orderLines(verbs, opts), ...slowLine(verbs, opts)].join('\n');
+	return [...lines, ...gameRules(opts), ...whoYouAre(id, identity, opts), ...orderLines(verbs, opts), ...slowLine(verbs, opts)].join('\n');
+}
+
+/** The game's own rules, a line each under one header; none when it gives none. */
+function gameRules({ rules = [] }:StablePrefixOpts):string[] {
+	return rules.length === 0 ? [] : ['Rules of this game:', ...rules.map((rule) => `- ${rule}`)];
 }
 
 /**
@@ -586,6 +593,8 @@ export function volatileBlock(opts:{
 	/** Articles for the names in a failed last result, shown under it. */
 	lastResultArticles?:string;
 	goals?:Pick<Goal, 'text' | 'priority'>[];
+	/** The quests it gives or is on, one per line (`withQuests`). */
+	quests?:string;
 	pinned?:(Partial<ShownMemory> & { text:string })[];
 	recalled?:ShownMemory[];
 	watches?:Watches;
@@ -632,6 +641,9 @@ export function volatileBlock(opts:{
 		const sorted = [...opts.goals].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
 		// A goal's later lines (an example in blocks) a tab in, under its bullet.
 		parts.push(`Goals (highest first):\n${sorted.map((g) => `- ${g.text.replaceAll('\n', '\n\t')}`).join('\n')}`);
+	}
+	if (opts.quests?.trim()) {
+		parts.push(`Quests:\n${opts.quests.trim()}`);
 	}
 	if (opts.pinned && opts.pinned.length > 0) {
 		parts.push(`Pinned memories:\n${opts.pinned.map((m) => `- ${m.text}`).join('\n')}`);
@@ -737,6 +749,8 @@ export type ProgramFile = {
 	marks:ReadonlyMap<number, string>;
 	running:boolean;
 	seconds:number;
+	/** The game's unit of time (`timeUnit`). Default `second`. */
+	unit?:string;
 	endings:readonly string[];
 };
 
@@ -748,7 +762,7 @@ export const PROGRAM_FILES_CAP = 1500;
  * a model leaves it be instead of re-issuing or rewriting it. Past {@link PROGRAM_FILES_CAP} letters, one line a file.
  */
 export function programFiles(files:readonly ProgramFile[]):string {
-	const header = (file:ProgramFile):string => `${file.path} (${file.who ? `${file.who}; ` : ''}${file.running ? `running ${file.seconds}s` : 'ended'})`;
+	const header = (file:ProgramFile):string => `${file.path} (${file.who ? `${file.who}; ` : ''}${file.running ? `running ${spanText(file.seconds, file.unit)}` : 'ended'})`;
 	const whole = files.map((file) => [
 		header(file),
 		...file.lines.map((line, i) => (file.marks.has(i) ? `${line} // ${file.marks.get(i)}` : line)),
@@ -934,8 +948,20 @@ function callText(name:string, rawArgs:string):string {
 	}
 }
 
-/** How long ago `seconds` of game time were, in words: `moments ago`, `a minute ago`, `20 minutes ago`, `an hour ago`, `3 days ago`. */
-export function ago(seconds:number):string {
+/** `n` of the game's unit of time (`timeUnit`) as a mind reads it: `12s` in seconds, `3 turns`, `1 turn`. */
+export function spanText(n:number, unit = 'second'):string {
+	return unit === 'second' ? `${n}s` : `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * How long ago `seconds` of game time were, in words: `moments ago`, `a minute ago`, `20 minutes ago`, `an hour ago`, `3
+ * days ago`; in another `unit` (`timeUnit`), counted in it: `a turn ago`, `3 turns ago`.
+ */
+export function ago(seconds:number, timeUnit = 'second'):string {
+	if (timeUnit !== 'second') {
+		const n = Math.round(seconds);
+		return n === 0 ? 'moments ago' : n === 1 ? `a ${timeUnit} ago` : `${n} ${timeUnit}s ago`;
+	}
 	const [n, unit] = seconds < 60 ? [0, ''] : seconds < 3600 ? [Math.round(seconds / 60), 'minute'] : seconds < 86400 ? [Math.round(seconds / 3600), 'hour'] : [Math.round(seconds / 86400), 'day'];
 	return n === 0 ? 'moments ago' : n === 1 ? `${unit === 'hour' ? 'an' : 'a'} ${unit} ago` : `${n} ${unit}s ago`;
 }

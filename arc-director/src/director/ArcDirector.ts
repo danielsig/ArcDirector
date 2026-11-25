@@ -15,7 +15,9 @@ import { hand, internalsOf } from '../internals.js';
 import { Mind, mindTools, type MindSettings } from '../mind/mind.js';
 import type { MindEvent, Sense, ThinkEvent, ToolSpec } from '../mind/mind-types.js';
 import { buildCatalog } from '../expr/natives.js';
-import { evaluate, type EvalResult } from '../expr/eval.js';
+import { evaluate, textOf, type EvalResult } from '../expr/eval.js';
+import { fillTextHoles, needsFilling } from '../expr/holes.js';
+import { sectionsOf, type PromptSections } from './prompt-sections.js';
 import { ABSENT, ExprError, SampleCache, type Catalog, type NativeFn, type Stringifiers } from '../expr/expr-types.js';
 import { evaluateWho, lawMatches } from '../collective/who.js';
 import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcPick, type ArcSession, type LastChoice } from '../arc/run.js';
@@ -31,12 +33,30 @@ import { OffersFeature } from '../world/OffersFeature.js';
 import type { HostWorld } from '../world/world-types.js';
 import type { Feature, FeatureTick } from './Feature.js';
 import { GoalsFeature } from '../character/GoalsFeature.js';
+import { SeemsFeature } from '../mind/SeemsFeature.js';
 import { Registry } from './Registry.js';
 import { Verbs } from './Verbs.js';
 import { WorldVerbsFeature } from '../world/WorldVerbsFeature.js';
 import { Cast, collectiveOf, ownMindOf, remove } from './Cast.js';
 import { Dispatcher } from './Dispatcher.js';
 import { fit, Watches } from './Watches.js';
+
+/** What `choose` is asking, and of whom: what `withChoose`'s sections read. */
+export interface ChooseAsk<TCtx = unknown> {
+	runner:ArcRunner<TCtx>;
+	/** Its goal, its holes filled. */
+	goal:string;
+	/** Each choice as the System One reads it, by name. */
+	criteria:Readonly<Record<string, string>>;
+}
+
+/** What a System One reads before `choose` picks: each default a switch, `true` unless set `false`, then the game's own. */
+export interface ChooseOptions<TCtx = unknown> extends PromptSections<ChooseAsk<TCtx>> {
+	/** Who chooses, what it is doing, how its last pick went, the nearest other. */
+	state?:boolean;
+	/** Whom each choice is about now, with their health and distance, beside it. */
+	targets?:boolean;
+}
 
 /** Game seconds between the tries `tick` makes to connect while the servers do not answer. */
 const RETRY_SECONDS = 3;
@@ -67,6 +87,10 @@ export type DirectorFields<TCtx> = {
 	thinkDue:(mindID:string, except?:ThinkReason)=>boolean;
 	/** A runner's System One pick, while it has one. */
 	pick:(runner:ArcRunner<TCtx>)=>ArcPick | undefined;
+	/** The model role a runner's System One is, or null for none. */
+	systemOneOf:(runner:ArcRunner<TCtx>)=>string | null;
+	/** The game's rules as `mind` reads them (`withRules`). */
+	rulesFor:(mind:Mind<TCtx>)=>string[];
 	/** What each `on*` added. */
 	listeners:Listeners<TCtx>;
 	/** Call every listener `on` added, each guarded ({@link callEach}). */
@@ -265,7 +289,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	private readonly _watches = new Watches<TCtx>(this);
 	private readonly _dispatcher = new Dispatcher<TCtx>(this);
 
-	/** Every director has every mind's own tools, goals reached, offers and the world verbs. */
+	/** Every director has every mind's own tools, goals reached, offers, the world verbs and `seems`. */
 	constructor() {
 		hand(this, {
 			features: this._features,
@@ -276,13 +300,15 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			readyThink: this._readyThink,
 			thinkDue: (mindID, except) => this.thinkDue(mindID, except),
 			pick: (runner) => this.pickFor(runner),
+			systemOneOf: (runner) => this.systemOneOf(runner),
+			rulesFor: (mind) => sectionsOf({}, this._rules, mind),
 			listeners: this._listeners,
 			tell: (on, ...args) => this.tell(on, ...args),
 			law: (runner, step) => this.handleLaw(runner, step),
 			watchedAt: () => this._watchedAt,
 		} satisfies DirectorFields<TCtx>);
 		Object.entries(mindTools<TCtx>()).forEach(([name, tool]) => this.tools.add(name, tool));
-		this.addFeature(new GoalsFeature<TCtx>()).addFeature(this.offers).addFeature(this._worldVerbs);
+		this.addFeature(new GoalsFeature<TCtx>()).addFeature(this.offers).addFeature(this._worldVerbs).addFeature(new SeemsFeature<TCtx>());
 	}
 
 	/**
@@ -415,9 +441,39 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this.choiceQuestionOf(runner, arcs, doing ?? runner.verb, last);
 	}
 
-	private choiceQuestionOf(runner:ArcRunner<TCtx>, choices:Record<string, Arc>, verb:string, last:LastChoice | undefined):ChoicePrompt | undefined {
-		return choicePrompt({ id: runner.id, verb, last, catalog: runner.catalog?.(), choices: withLoneWait(choices), verbs: this.verbs });
+	private choiceQuestionOf(runner:ArcRunner<TCtx>, choices:Record<string, Arc>, verb:string, last:LastChoice | undefined, goal = ''):ChoicePrompt | undefined {
+		const { state = true, targets = true, ...sections } = this._choose;
+		const prompt = choicePrompt({ id: runner.id, verb, last, catalog: runner.catalog?.(), choices: withLoneWait(choices), verbs: this.verbs, targets });
+		return prompt && { ...prompt, state: sectionsOf({ state: state ? prompt.state : undefined }, sections, { runner, goal, criteria: prompt.criteria }).join('\n') };
 	}
+
+	/** What a System One reads before `choose` picks (`withChoose`). */
+	private _choose:ChooseOptions<TCtx> = {};
+
+	/**
+	 * What a System One reads before `choose` picks, beside its goal and choices: `withChoose({ targets: false, add: { bell:
+	 * (ask) => (bell.ringing ? 'The alarm bell rings' : undefined) } })`. A second call replaces the first.
+	 */
+	public withChoose(options:ChooseOptions<TCtx>):this {
+		this._choose = options;
+		return this;
+	}
+
+	/** The game's own rules in every mind's Arc system prompt (`withRules`). */
+	private _rules:Pick<PromptSections<Mind<TCtx>>, 'add'> = {};
+
+	/**
+	 * The game's own rules, after the library's standing ones in the Arc system prompt: `withRules({ add: { economy: (mind)
+	 * => 'Bread never costs more than 6 gold' } })`, one line each, an entry that answers `undefined` left out. Each reads
+	 * only the mind, never what changes in play, so the cached part of the prompt stays the same; it adds rules and cannot
+	 * remove the library's, which are its contract with the trained models. A second call replaces the first.
+	 */
+	public withRules(rules:Pick<PromptSections<Mind<TCtx>>, 'add'>):this {
+		this._rules = rules;
+		return this;
+	}
+
+
 
 	/** Start a character's standing `choose` while it is idle, System One is on, and its `until` is not met. */
 	private tickStanding(character:Character<TCtx>):void {
@@ -472,12 +528,15 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * with none left the pick fails unasked. The runner's own System One answers first; when it fails or names no
 	 * choice, every other System One in turn, then the runner's chat model. One that failed rests a while.
 	 */
-	private async pick(runner:ArcRunner<TCtx>, goal:string, choices:Record<string, Arc>, last:LastChoice | undefined):Promise<string> {
+	private async pick(runner:ArcRunner<TCtx>, written:string, choices:Record<string, Arc>, last:LastChoice | undefined):Promise<string> {
 		const own = this.systemOneOf(runner);
 		if (!own) {
 			throw new Error('System One is off');
 		}
-		const prompt = this.choiceQuestionOf(runner, choices, runner.verb, last);
+		// Its goal's holes filled as it sees the world now: `choose("Is {Stranger} a threat?") { … }`.
+		const catalog = needsFilling(written) ? runner.catalog?.() : undefined;
+		const goal = catalog ? fillTextHoles(written, (code) => textOf(evaluate(code, catalog).value)) : written;
+		const prompt = this.choiceQuestionOf(runner, choices, runner.verb, last, goal);
 		if (!prompt) {
 			throw new Error('no choice can run now');
 		}
@@ -755,6 +814,15 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			this._cast.enqueue(mind);
 		}
 		return this;
+	}
+
+	/**
+	 * The game's unit of time, for a game that counts in turns or rounds: `withClock({ unit: 'turn' })`, a `tick(1)` a turn.
+	 * Every mind then reads how long things took and how long ago in it (`3 turns`, `3 turns ago`): the director's layer
+	 * of their `timeUnit`.
+	 */
+	public withClock({ unit }:{ unit:string }):this {
+		return this.withMind({ timeUnit: unit });
 	}
 
 	/** Configure the tools: `withTools((t) => t.add(name, spec))`; a look-ahead in a game is `t.add('chess_move', searchTool(spec))`. */

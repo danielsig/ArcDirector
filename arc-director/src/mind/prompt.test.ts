@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { parseArc } from '../arc/wire.js';
 import { VerbRegistry, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
-import { DEFAULT_THINK_INSTRUCTIONS, stablePrefix, thinkLine, volatileBlock, conversationBlock, conversationHeader, seeMapHint, arcRepairHint, failedPart } from './prompt.js';
+import { DEFAULT_THINK_INSTRUCTIONS, stablePrefix, thinkLine, volatileBlock, conversationBlock, conversationHeader, seeMapHint, arcRepairHint, failedPart, ago, spanText } from './prompt.js';
 import { docsFor } from '../arc/schema.js';
 
 describe('prompt split', () => {
@@ -480,7 +480,7 @@ describe('prompt split', () => {
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS, 'say', 'wait');
 		const system = stablePrefix('Guard', identity, verbs, { canSeeMap: true, canRecallKnowledge: true, tools: ['see_map', 'recall'] });
 		assert.match(system, /wait\(until\)/);
-		assert.match(system, /Available verbs: say\(text, to\?, as\?\) — one short sentence; as one of whisper\/sing\/laugh\/sob\/sigh\/scream\/shout, wait\(seconds\?, until\?\)/);
+		assert.match(system, /Available verbs: say\(text, to\?, as\?\) — one short sentence; \{code\} in its text is read when it is said: say\("I see \{count\(others\.filter\("Wolf"\)\)\} wolves"\); as one of whisper\/sing\/laugh\/sob\/sigh\/scream\/shout, wait\(seconds\?, until\?\)/);
 		assert.equal(system.includes('wander'), false);
 		assert.equal(system.includes('go_to'), false);
 		assert.equal(system.includes('pick_up'), false);
@@ -617,5 +617,16 @@ describe('constraints in help lines', () => {
 		assert.match(system, /law\(who\?, watch, arc, name\?, times\?, until\?, rearm\?\) — standing reaction until unlaw; no extra think; arc without law and at most 6 steps and with no arc inside/);
 		const solo = stablePrefix('Guard', identity, verbs.view(['go_to', 'wait']));
 		assert.match(solo, /wait\(seconds\?, until\?\) — until fails if not met within seconds \(default 20\); seconds a whole number and at least 1\./, 'no law, no word of one');
+	});
+});
+
+describe('the game\'s unit of time (withClock)', () => {
+	it('reads spans and ages in seconds by default, else counted in the unit', () => {
+		assert.equal(spanText(12), '12s');
+		assert.equal(ago(1200), '20 minutes ago');
+		assert.equal(spanText(3, 'turn'), '3 turns');
+		assert.equal(spanText(1, 'turn'), '1 turn');
+		assert.equal(ago(1, 'turn'), 'a turn ago');
+		assert.equal(ago(3, 'turn'), '3 turns ago');
 	});
 });

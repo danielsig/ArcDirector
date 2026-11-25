@@ -21,6 +21,9 @@ import { ArcDirector } from './ArcDirector.js';
 import { featureGetter } from './Feature.js';
 import { addRegions, RegionsFeature } from './RegionsFeature.js';
 import { withRequirements, RequirementsFeature } from './RequirementsFeature.js';
+import { withAsyncWatches, AsyncWatchesFeature } from './AsyncWatchesFeature.js';
+import { withSeems, SeemsFeature } from '../mind/SeemsFeature.js';
+import { withQuests, QuestsFeature } from '../character/QuestsFeature.js';
 
 /**
  * The one place the built-in features', queues' and providers' shortcuts go onto `ArcDirector`: each `with*` / `add*`
@@ -40,6 +43,12 @@ Object.assign(ArcDirector.prototype, {
 	getRegions: featureGetter(RegionsFeature),
 	withRequirements,
 	getRequirements: featureGetter(RequirementsFeature),
+	withAsyncWatches,
+	getAsyncWatches: featureGetter(AsyncWatchesFeature),
+	withSeems,
+	getSeems: featureGetter(SeemsFeature),
+	withQuests,
+	getQuests: featureGetter(QuestsFeature),
 	withSight,
 	getSight: featureGetter(SightFeature),
 	withInventory,

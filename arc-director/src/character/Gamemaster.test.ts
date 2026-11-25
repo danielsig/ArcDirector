@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseArcText } from '../arc/arc-parse.js';
+import { formatArc } from '../arc/arc-format.js';
+import { withDefs } from '../arc/arc-defs.js';
 import { Channel } from '../arc/Channel.js';
 import type { ArcResult } from '../arc/arc-types.js';
 import { ArcDirector } from '../director/ArcDirector.js';
@@ -8,6 +10,7 @@ import '../director/shortcuts.js';
 import type { GamemasterSpec, RunnerCall, VerbCall } from '../director/director-types.js';
 import { showNamingText } from './text-with-ids.js';
 import { dummyEntity } from '../expr/natives.js';
+import { evaluate } from '../expr/eval.js';
 import { sleep } from '../turn.js';
 
 type Ctx = { id:string };
@@ -122,6 +125,40 @@ describe('Gamemaster', () => {
 		assert.match(gamemaster.promptSection(gamemaster.mind), /Gauges: tension 7\./);
 		assert.match(gamemaster.promptSection(gamemaster.mind), /\| Mira \|/);
 		assert.doesNotMatch(gamemaster.promptSection(gamemaster.mind), /\| Player \|/);
+	});
+
+	it('keeps values on any ID with let, read by its watches and saved', async () => {
+		const director = await glen();
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		const ran = await gamemaster.enact(parseArcText('let Oakham.unrest = 3\nlet Mira.mood = "sour"', director.verbs));
+		assert.equal(ran.status, 'ok');
+		const read = (expr:string):unknown => {
+			const r = evaluate(expr, director.catalogOf(gamemaster, { id: 'Gamemaster' })!);
+			return r.error ? r.error.message : r.value.kind === 'absent' ? undefined : (r.value as { value:unknown }).value;
+		};
+		assert.equal(read('Oakham.unrest + 1'), 4);
+		assert.equal(read('Mira.mood'), 'sour');
+		assert.equal(director.isMet('Mira', 'Mira.mood == "sour"'), false, 'its own, not the cast\'s');
+		const again = await glen();
+		again.restoreCast(director.exportCast());
+		assert.deepEqual(again.gamemaster('Gamemaster')!.kept, { Oakham: { unrest: 3 }, Mira: { mood: 'sour' } });
+	});
+
+	it('defines macros and named queries of its own, calls one in the reply that defines it, and saves them', async () => {
+		const director = await glen();
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		const arc = parseArcText('def greet(who) {\n\tsay("Welcome to the glen", to=who)\n}\ngreet(Mira)\ndef many = count(others) > 1', withDefs(gamemaster.activeVerbs(), {}));
+		assert.equal(formatArc(arc.slice(0, 1), gamemaster.activeVerbs()), 'def greet(who) { say(text="Welcome to the glen", to=who) }');
+		assert.equal((await gamemaster.enact(arc)).status, 'ok');
+		assert.ok(director.character('Mira')!.mind!.events().some((e) => e.kind === 'HeardSpeech'));
+		assert.ok(gamemaster.activeVerbs().has('greet'));
+		assert.match(gamemaster.activeVerbs().get('greet')!.help ?? '', /yours: say/);
+		assert.equal(evaluate('many', director.catalogOf(gamemaster, { id: 'Gamemaster' })!).value.kind, 'bool');
+		assert.match(showNamingText((await run(director, 'def loop2(item) { loop2(item) }')).reason ?? ''), /may not call itself/);
+		assert.match(showNamingText((await run(director, 'def say(x) { wait() }')).reason ?? ''), /is a verb already/);
+		const again = await glen();
+		again.restoreCast(director.exportCast());
+		assert.deepEqual(Object.keys(again.gamemaster('Gamemaster')!.defs), ['greet', 'many']);
 	});
 
 	it('runs a script over and over until unscript', async () => {

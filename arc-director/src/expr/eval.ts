@@ -1,3 +1,4 @@
+import { seeded } from '../random.js';
 import { parse } from './expr-parse.js';
 import {
 	ABSENT,
@@ -59,7 +60,15 @@ function identLookup(name:string, ctx:EvalCtx):ExprVal {
 	if (leftover) {
 		throw new ExprError(leftover);
 	}
-	return inferTypeList(name, ctx) ?? ABSENT;
+	// An ID that is nothing in the world but has values kept on it: `Oakham.unrest`.
+	const kept = ctx.catalog.kept && Object.hasOwn(ctx.catalog.kept, name) ? { kind: 'entity' as const, value: { id: name, tags: [] } } : undefined;
+	return inferTypeList(name, ctx) ?? kept ?? ABSENT;
+}
+
+/** A value its runner keeps as `id`'s `name` (`let Oakham.unrest = 3`), if it keeps one. */
+function keptField(id:string, name:string, ctx:EvalCtx):ExprVal | undefined {
+	const value = ctx.catalog.kept?.[id]?.[name];
+	return value === undefined ? undefined : typeof value === 'number' ? { kind: 'number', value } : typeof value === 'boolean' ? { kind: 'bool', value } : { kind: 'string', value };
 }
 
 /**
@@ -190,7 +199,7 @@ function fieldOf(recv:ExprVal, name:string, ctx:EvalCtx):ExprVal {
 		return fieldOf(recv.value[0], name, ctx);
 	}
 	if (recv.kind === 'entity') {
-		const f = recv.value.fields?.[name];
+		const f = recv.value.fields?.[name] ?? keptField(recv.value.id, name, ctx);
 		if (f) {
 			return f;
 		}
@@ -217,48 +226,68 @@ function fieldOf(recv:ExprVal, name:string, ctx:EvalCtx):ExprVal {
 	return ABSENT;
 }
 
+/** Every node of `ast`, each before what it holds. */
+function eachNode(ast:Ast, visit:(node:Ast)=>void):void {
+	visit(ast);
+	const inner:Ast[] = ast.type === 'call' ? [ast.callee, ...ast.args]
+		: ast.type === 'array' ? ast.items
+			: ast.type === 'unary' ? [ast.expr]
+				: ast.type === 'binary' ? [ast.left, ast.right]
+					: ast.type === 'ternary' ? [ast.cond, ast.then, ast.else]
+						: ast.type === 'member' ? [ast.recv]
+							: ast.type === 'lambda' ? [ast.body]
+								: ast.type === 'sentence' ? [ast.subject, ...ast.object ? [ast.object] : []]
+									: [];
+	inner.forEach((node) => eachNode(node, visit));
+}
+
+/** `src` parsed, or undefined when it does not parse. */
+function parsed(src:string):Ast | undefined {
+	try {
+		return parse(src).ast;
+	}
+	catch {
+		return undefined;
+	}
+}
+
 /**
- * Functions `src` calls by name that `catalog` does not have. A call to one throws whenever it is reached, so a watch
- * containing one can never be true. Methods (`others.filter(...)`) are not names. `[]` when `src` does not parse.
+ * Functions `src` calls by name that `catalog` does not have, and sentences whose words name none. A call to one throws
+ * whenever it is reached, so a watch containing one can never be true. Methods (`others.filter(...)`) are not names. `[]`
+ * when `src` does not parse.
  */
 export function unboundCalls(src:string, catalog:Catalog):string[] {
 	const out = new Set<string>();
-	const walk = (ast:Ast):void => {
-		switch (ast.type) {
-			case 'call':
-				if (ast.callee.type === 'ident' && !catalog.fns.has(ast.callee.name)) {
-					out.add(ast.callee.name);
-				}
-				walk(ast.callee);
-				ast.args.forEach(walk);
-				return;
-			case 'array':
-				ast.items.forEach(walk);
-				return;
-			case 'unary':
-				walk(ast.expr);
-				return;
-			case 'binary':
-				walk(ast.left);
-				walk(ast.right);
-				return;
-			case 'ternary':
-				[ast.cond, ast.then, ast.else].forEach(walk);
-				return;
-			case 'member':
-				walk(ast.recv);
-				return;
-			case 'lambda':
-				walk(ast.body);
-		}
-	};
-	try {
-		walk(parse(src).ast);
-	}
-	catch {
-		return [];
+	const ast = parsed(src);
+	if (ast) {
+		eachNode(ast, (node) => {
+			if (node.type === 'call' && node.callee.type === 'ident' && !catalog.fns.has(node.callee.name)) {
+				out.add(node.callee.name);
+			}
+			if (node.type === 'sentence' && !sentenceFunction(node.words, !!node.object, (name) => catalog.fns.has(name))) {
+				out.add(node.words.join(' '));
+			}
+		});
 	}
 	return [...out];
+}
+
+/**
+ * The words that name a function in every sentence `src` writes, as `catalog` reads them (`me is near Well`: is, near;
+ * `Well` is a name to look up). All of a sentence's words where they name no function.
+ */
+export function sentenceWords(src:string, catalog:Catalog):Set<string> {
+	const out = new Set<string>();
+	const ast = parsed(src);
+	if (ast) {
+		eachNode(ast, (node) => {
+			if (node.type === 'sentence') {
+				const fn = sentenceFunction(node.words, !!node.object, (name) => catalog.fns.has(name));
+				(fn?.lastWord === undefined ? node.words : node.words.slice(0, -1)).forEach((word) => out.add(word));
+			}
+		});
+	}
+	return out;
 }
 
 function callFn(name:string, args:ExprVal[], ctx:EvalCtx):ExprVal {
@@ -270,8 +299,10 @@ function callFn(name:string, args:ExprVal[], ctx:EvalCtx):ExprVal {
 	if (RELATIONS.has(name) && args.length === 1) {
 		use = [args[0], { kind: 'entity', value: ctx.catalog.me }];
 	}
-	if (name === 'isCarrying' && args.length === 2 && asEntity(args[1])?.id === ctx.catalog.me.id) {
-		use = [args[0]];
+	// What `me` carries, `me` written on either side: `isCarrying(Lantern, me)`, `me is carrying Lantern`.
+	const mine = name === 'isCarrying' && args.length === 2 ? args.findIndex((arg) => asEntity(arg)?.id === ctx.catalog.me.id) : -1;
+	if (mine >= 0) {
+		use = [args[1 - mine]];
 	}
 	return fn(use, ctx);
 }
@@ -328,7 +359,38 @@ function evalAst(ast:Ast, ctx:EvalCtx):ExprVal {
 			}
 			throw new ExprError('not a function', 'misuse');
 		}
+		case 'sentence': {
+			const out = sentenceCall(ast, ctx);
+			return ast.negated ? { kind: 'bool', value: !asBool(out) } : out;
+		}
 	}
+}
+
+/**
+ * The function `words` name, written as a sentence: the camelCase of its words, the longest name that is a function
+ * first, and its args: with an operand written last, the whole name takes it; else the name of every word takes only
+ * the subject, or that of all but the last word takes the last word as its second arg. Undefined when none is a function.
+ */
+export function sentenceFunction(words:readonly string[], hasObject:boolean, isFn:(name:string)=>boolean):{ name:string; lastWord?:string } | undefined {
+	const camel = (some:readonly string[]):string => some.map((word, i) => (i === 0 ? word.charAt(0).toLowerCase() + word.slice(1) : word.charAt(0).toUpperCase() + word.slice(1))).join('');
+	if (hasObject) {
+		return isFn(camel(words)) ? { name: camel(words) } : undefined;
+	}
+	if (isFn(camel(words))) {
+		return { name: camel(words) };
+	}
+	const lead = words.slice(0, -1);
+	return lead.length > 0 && isFn(camel(lead)) ? { name: camel(lead), lastWord: words.at(-1) } : undefined;
+}
+
+/** A sentence's call: `me is near Well` is `isNear(me, Well)`, `me is hurt` is `isHurt(me)`. */
+function sentenceCall(ast:Extract<Ast, { type:'sentence' }>, ctx:EvalCtx):ExprVal {
+	const fn = sentenceFunction(ast.words, !!ast.object, (name) => ctx.catalog.fns.has(name));
+	if (!fn) {
+		throw new ExprError(`'${ast.words.join(' ')}' names no function`);
+	}
+	const object = ast.object ? evalAst(ast.object, ctx) : fn.lastWord !== undefined ? identLookup(fn.lastWord, ctx) : undefined;
+	return callFn(fn.name, [evalAst(ast.subject, ctx), ...object ? [object] : []], ctx);
 }
 
 function evalBinary(op:string, leftAst:Ast, rightAst:Ast, ctx:EvalCtx):ExprVal {
@@ -337,7 +399,15 @@ function evalBinary(op:string, leftAst:Ast, rightAst:Ast, ctx:EvalCtx):ExprVal {
 		return left.kind === 'absent' ? evalAst(rightAst, ctx) : left;
 	}
 	const left = evalAst(leftAst, ctx);
+	if (op === '&&' || op === '||') {
+		// As JavaScript does: the right side is not asked once the left decides (`some(x) && x.hp > 3`).
+		const decided = shortCircuit(op, asLogic(left));
+		return decided ?? logic(op, left, evalAst(rightAst, ctx));
+	}
 	const right = evalAst(rightAst, ctx);
+	if (op === '+' && (left.kind === 'string' || right.kind === 'string')) {
+		return { kind: 'string', value: `${textOf(left)}${textOf(right)}` };
+	}
 	if (op === '==') {
 		if (left.kind === 'absent' || right.kind === 'absent') {
 			return { kind: 'bool', value: left.kind === 'absent' && right.kind === 'absent' };
@@ -350,26 +420,18 @@ function evalBinary(op:string, leftAst:Ast, rightAst:Ast, ctx:EvalCtx):ExprVal {
 		}
 		return { kind: 'bool', value: !sameVal(left, right) };
 	}
-	if (op === 'is') {
-		// A name picks a list, so a list of one entity reads as that entity, as in `Tom.hp`: `Tom is "guard"`.
-		const e = asEntity(left.kind === 'list' && left.value.length === 1 ? left.value[0] : left);
-		if (!e) {
-			return { kind: 'bool', value: false };
-		}
-		return { kind: 'bool', value: isNeedle(e, right) };
-	}
-	if (op === '&&' || op === '||') {
-		return logic(op, left, right);
-	}
-	if (op === '+' || op === '-' || op === '*' || op === '/' || op === '<' || op === '>' || op === '<=' || op === '>=') {
+	if (op === '+' || op === '-' || op === '*' || op === '/' || op === '%' || op === '<' || op === '>' || op === '<=' || op === '>=') {
 		const a = asNum(left);
 		const b = asNum(right);
 		if (a === undefined || b === undefined) {
 			throw new ExprError('arithmetic needs numbers');
 		}
-		if (op === '/') {
+		if (op === '/' || op === '%') {
 			if (b === 0) {
 				throw new ExprError('division by zero');
+			}
+			if (op === '%') {
+				return { kind: 'number', value: a % b };
 			}
 			const q = a / b;
 			if (!Number.isFinite(q)) {
@@ -399,6 +461,41 @@ function evalBinary(op:string, leftAst:Ast, rightAst:Ast, ctx:EvalCtx):ExprVal {
 	}
 	throw new ExprError(`unknown op ${op}`);
 }
+
+/**
+ * What `op` comes to from its left side alone, if that decides it: `&&` on false or a number at 0, `||` on true (a
+ * thing found is true). Undefined when the right side must be asked.
+ */
+function shortCircuit(op:'&&' | '||', left:ExprVal):ExprVal | undefined {
+	if (left.kind === 'bool') {
+		return left.value === (op === '||') ? left : undefined;
+	}
+	// On numbers they are min and max: only a 0 decides `&&` alone, as a score of 0 does.
+	return op === '&&' && left.kind === 'number' && left.value === 0 ? left : undefined;
+}
+
+/** A value as `+` joins it into text: a thing by its name, a list item by item. */
+export function textOf(v:ExprVal):string {
+	if (v.kind === 'list') {
+		return v.value.map(textOf).join(', ');
+	}
+	return v.kind === 'absent' ? '' : v.kind === 'entity' ? entityName(v.value) : v.kind === 'lambda' || v.kind === 'fn' ? '' : String(v.value);
+}
+
+/** JavaScript's `Math` functions of numbers, by their bare names, as they are taught: `round(x)`, `atan2(y, x)`. */
+const MATH_NAMES = ['round', 'floor', 'ceil', 'abs', 'sqrt', 'cbrt', 'pow', 'sign', 'trunc', 'hypot', 'log', 'log2', 'log10', 'exp', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2'] as const;
+
+const MATH:Record<string, NativeFn> = Object.fromEntries(MATH_NAMES.map((name) => [name, (args:ExprVal[]):ExprVal => {
+	const nums = args.map(asNum);
+	if (nums.some((n) => n === undefined)) {
+		throw new ExprError(`${name} needs numbers`);
+	}
+	const value = (Math[name] as (...n:number[])=>number)(...nums as number[]);
+	if (!Number.isFinite(value)) {
+		throw new ExprError(`${name} is not a number there`);
+	}
+	return { kind: 'number', value };
+}]));
 
 /** A thing found is true, and nothing found is not (`some(others) && …`); any other value is itself. */
 function asLogic(v:ExprVal):ExprVal {
@@ -460,9 +557,23 @@ function picked(list:ExprVal[], arg:ExprVal | undefined, ctx:EvalCtx):ExprVal[] 
 }
 
 export const builtins:Record<string, NativeFn> = {
+	...MATH,
 	/** `!x`, for models that write it as a word. */
 	not(args) {
 		return { kind: 'bool', value: !asBool(args[0] ?? ABSENT) };
+	},
+	/**
+	 * Whether `a` is what `b` names: its id, a tag or name (`Tom is "guard"`), or the same thing. A name picks a list, so
+	 * a list of one entity reads as that entity, as in `Tom.hp`.
+	 */
+	is(args) {
+		const [a = ABSENT, b = ABSENT] = args;
+		const e = asEntity(a.kind === 'list' && a.value.length === 1 ? a.value[0] : a);
+		return { kind: 'bool', value: !!e && isNeedle(e, b) };
+	},
+	/** A number from 0 up to 1, from its director's seed: the same again on a replay. */
+	random(args, ctx) {
+		return { kind: 'number', value: (ctx.catalog.random ?? seeded(0))() };
 	},
 	clamp(args) {
 		const n = asNum(args[0]);
@@ -714,10 +825,11 @@ export type EvalResult = {
 	error?:ExprError;
 };
 
-export function evaluate(expr:string, catalog:Catalog):EvalResult {
+/** `expr` read over `catalog`; `env` binds names of its own over the catalog's (a step's own args, in a hole). */
+export function evaluate(expr:string, catalog:Catalog, env:ReadonlyMap<string, ExprVal> = new Map()):EvalResult {
 	try {
 		const { ast } = parse(expr);
-		const ctx:EvalCtx = { catalog, env: new Map(), nodes: 0 };
+		const ctx:EvalCtx = { catalog, env: new Map(env), nodes: 0 };
 		const value = evalAst(ast, ctx);
 		if (value.kind === 'list' && value.value.length > (catalog.listCap ?? LIST_CAP)) {
 			throw new ExprError('list cap', 'capTie');

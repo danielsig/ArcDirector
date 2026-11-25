@@ -16,6 +16,7 @@ import { SightFeature } from '../perception/SightFeature.js';
 import { geometryKernels } from '../world/geometry-kernels.js';
 import { blocksLines, inLineOfSight, poseOf } from '../world/lookup.js';
 import { centroid } from '../world/vec.js';
+import { seeded, seedOf } from '../random.js';
 import { RESERVED_TAGS, type Pose, type Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Cast.js';
@@ -170,10 +171,15 @@ export class Watches<TCtx> {
 			functions: Object.assign({}, ...parts.map((part) => part?.functions), this.functions),
 			stringifiers: this.stringifiers,
 			// Its watches by name, so `wait(until=fallen || idle)` reads them.
-			watches: listener?.persona.watchList(),
+			// Its own named queries (`def threats = …`) read as a watch's name does; its watches win a name both have.
+			watches: { ...Object.fromEntries(Object.entries(runner.defs).flatMap(([name, def]) => (def.query ? [[name, def.query]] : []))), ...listener?.persona.watchList() },
 			// A name its mind wrote of one it could not tell finds them once it can.
 			unmark: (word) => ((runner.owner ?? runner).mind?.persona.names ?? runner.persona.names).unmark(word),
 			cache,
+			// What `random()` draws, the same for this runner at this moment on a replay.
+			random: seeded(seedOf(runner.id, Math.round(director.time * 1000))),
+			// What it keeps on IDs, its mind's owner's too: what a collective's mind kept, its characters read.
+			kept: keptOf(runner.owner?.kept ?? {}, runner.kept),
 			hasHeard: mind?.hasHeard() ?? false,
 			prev: {
 				secondsAgo: ago,
@@ -292,4 +298,9 @@ export class Watches<TCtx> {
 			return known?.kind === 'entity' && known.value.id === id && known.value.name === name ? known : undefined;
 		};
 	}
+}
+
+/** What `own` keeps on each ID over what `owner` does, field by field: a unit's own value hides only that field. */
+function keptOf<T>(owner:Readonly<Record<string, Record<string, T>>>, own:Readonly<Record<string, Record<string, T>>>):Record<string, Record<string, T>> {
+	return Object.fromEntries([...new Set([...Object.keys(owner), ...Object.keys(own)])].map((id) => [id, { ...owner[id], ...own[id] }]));
 }

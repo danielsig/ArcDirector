@@ -874,7 +874,7 @@ export class MindMemory<TCtx = unknown> {
 	private aged(record:MemoryRecord):string {
 		const age = this.now - record.timestamp;
 		// A save keeps -Infinity as the most negative number: as long ago.
-		return age < Number.MAX_VALUE ? `${ago(age)}: ${this.recordText(record)}` : this.recordText(record);
+		return age < Number.MAX_VALUE ? `${ago(age, this._mind.setting('timeUnit'))}: ${this.recordText(record)}` : this.recordText(record);
 	}
 
 	/** What `recall` with `args` answers when it finds nothing its prompt does not show: so, and where else to look. */

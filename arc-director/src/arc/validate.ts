@@ -317,6 +317,11 @@ export function placesHelp(paths:readonly ArgPath[], kit?:{ has(verb:string):boo
 /** Names a `let` may not take: what every watch already reads by name. */
 const BOUND = new Set([...RESERVED, 'landmarks', 'events', 'allUnits']);
 
+/** Whether a `let` names a value kept on an ID, `Oakham.unrest`, not a result its arc reads. */
+export function isKeptName(name:string):boolean {
+	return /^[A-Za-z_$][\w$]*\.[a-z_]\w*$/.test(name);
+}
+
 /**
  * Each `let` name is given once: from its `let` to the end of its arc it is taken, in the arcs inside that arc too. A
  * name is a word, and not one a watch already reads (`me`, `fail`, …).
@@ -324,7 +329,8 @@ const BOUND = new Set([...RESERVED, 'landmarks', 'events', 'allUnits']);
 function checkLets(arc:Arc, outer:ReadonlySet<string>):void {
 	const scope = new Set(outer);
 	for (const step of arc) {
-		if (step.let !== undefined) {
+		// A value kept on an ID (`let Oakham.unrest = 3`) outlives its arc: it may be set again.
+		if (step.let !== undefined && !isKeptName(step.let)) {
 			if (!/^[a-z_]\w*$/.test(step.let) || BOUND.has(step.let)) {
 				throw new ArcError(`let ${step.let}: a name for a result is a new word starting in lowercase, not ${BOUND.has(step.let) ? 'one watches read' : 'that'}`);
 			}

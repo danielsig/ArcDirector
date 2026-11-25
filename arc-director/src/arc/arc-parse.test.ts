@@ -801,3 +801,28 @@ describe('constraints', () => {
 		assert.throws(() => read('loop { go_to(Keep, within=9) }', view), /go_to inside a loop: within is at most 5/);
 	});
 });
+
+describe('an optional arc as a block', () => {
+	const withEnding = ():VerbRegistry => verbs().add('ending', { args: { name: 'string', when: 'watch', arc: 'arc?' } });
+
+	it('takes a { } on its call\'s line for an optional arc, and an empty one as none', () => {
+		const arc = parseArcText('ending(won, when=isHurt(me)) { say("Well done") }', withEnding());
+		assert.deepEqual(arc[0].args.arc, [{ verb: 'say', args: { text: 'Well done' } }]);
+		assert.equal(parseArcText('ending(lost, when=isHurt(me)) {}', withEnding())[0].args.arc, undefined);
+	});
+
+	it('leaves a block on the next line a step of its own', () => {
+		const arc = parseArcText('ending(won, when=isHurt(me))\n{ say("Well done") }', withEnding());
+		assert.equal(arc.length, 2);
+		assert.equal(arc[0].args.arc, undefined);
+	});
+});
+
+describe('sentences in conditions', () => {
+	it('reads `is` in an if\'s condition and a let\'s value, and writes them back so they read the same', () => {
+		for (const text of ['if (Tom is "guard") { say("hi") }', 'if Tom is "guard" { say("hi") }', 'let guard = Tom is "guard"\nif (guard) { wait() }']) {
+			const arc = parseArcText(text, verbs());
+			assert.deepEqual(parseArcText(formatArc(arc, verbs()), verbs()), arc, text);
+		}
+	});
+});

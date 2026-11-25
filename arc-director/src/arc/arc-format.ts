@@ -1,6 +1,7 @@
 import { JOIN_SYMBOL, groupArc, isArc, isCountMap, verbsInside, type Arc, type Step, type StepArg } from './arc-types.js';
 import { argBase, argKinds, CHOOSE_VERB, IF_VERB, TEST_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
 import { choicesOf, deriveChoiceName } from './choose.js';
+import { needsFilling, quoteText } from '../expr/holes.js';
 
 /** Steps written back as Arc text that parses to the same steps (`arc-parse.ts` reads it): on one line, or in blocks. */
 
@@ -16,6 +17,9 @@ function isBareArg(formatted:string):boolean {
 		|| ((formatted.startsWith('"') || formatted.startsWith("'")) && formatted.endsWith(formatted[0]));
 }
 
+/** Kinds of text whose `{expr}` holes are filled as their step runs. */
+export const HOLE_KINDS:ReadonlySet<string> = new Set(['text', 'string']);
+
 /** `kind` is the arg's kind from the verb's spec: a `watch` or `expr` is written as it reads, never quoted. */
 function formatArg(v:StepArg, kind:string | undefined):string {
 	if (isCountMap(v)) {
@@ -25,6 +29,10 @@ function formatArg(v:StepArg, kind:string | undefined):string {
 		return argBase(kind) === 'string[]' ? JSON.stringify(v) : v.join(',');
 	}
 	if (typeof v === 'string') {
+		// Text with holes is quoted, the code in its holes as written, so it reads back the same.
+		if ((kind === undefined || HOLE_KINDS.has(argBase(kind))) && needsFilling(v)) {
+			return quoteText(v);
+		}
 		if (/[A-Za-z_][\w.]*\(/.test(v) || EXPR_KINDS.has(argBase(kind))) {
 			return v;
 		}
@@ -55,6 +63,13 @@ export function formatStep(step:Step, verbs?:VerbRegistry, depth?:number):string
 	}
 	if (step.verb === CHOOSE_VERB) {
 		return named + formatChoose(step, verbs, depth);
+	}
+	// `def fetch(item) { … }`, `def threats = …`: as it is taught.
+	if (step.verb === 'def' && typeof step.args.name === 'string') {
+		const params = Array.isArray(step.args.params) && step.args.params.length > 0 ? `(${step.args.params.join(', ')})` : '';
+		return isArc(step.args.arc)
+			? `def ${step.args.name}${params} ${body(step.args.arc, verbs, depth)}`
+			: `def ${step.args.name}${params} = ${String(step.args.query ?? '')}`;
 	}
 	const spec = verbs?.get(step.verb);
 	const kinds:Record<string, string> = spec ? argKinds(spec) : {};

@@ -30,10 +30,13 @@ export function namesOf(book:NameBook, vague = true):WordMap {
 }
 
 const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+/** A number, written in an expression as it is: a `def`'s param given 5 reads `me.hp > 5`. */
+const NUMBER = /^-?\d+(\.\d+)?$/;
 
 /**
  * `expr` with each identifier and string literal that `map` knows rewritten. Member names (`me.hp`) stay.
- * A word that is no identifier is written as a string literal. Text that does not lex is left alone.
+ * A word that is no identifier is written as a string literal, but a number in a name's place stays a number. Text
+ * that does not lex is left alone.
  */
 export function mapExpr(expr:string, map:WordMap):string {
 	let toks;
@@ -52,7 +55,7 @@ export function mapExpr(expr:string, map:WordMap):string {
 			return;
 		}
 		const quote = tok.kind === 'str' ? expr[tok.i] : '"';
-		const written = tok.kind === 'ident' && IDENT.test(word)
+		const written = tok.kind === 'ident' && (IDENT.test(word) || NUMBER.test(word))
 			? word
 			: quote + word.replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`) + quote;
 		out += expr.slice(at, tok.i) + written;

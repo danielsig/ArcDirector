@@ -29,7 +29,7 @@ const BADLY_HURT = 0.35;
  * functions and stringifiers (`withFunctions`, `withStringifiers`), each feature's, and the director's cache and
  * memory of the last think. Internal: hosts give its parts through those builder methods.
  */
-export type CatalogInputs = Pick<Catalog, 'unmark'> & {
+export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	me:ExprEntity;
 	others:ExprEntity[];
 	items:ExprEntity[];
@@ -246,6 +246,8 @@ export function buildCatalog(inputs:CatalogInputs):Catalog {
 		listCap: inputs.listCap,
 		...inputs.watches ? { watches: inputs.watches } : {},
 		...inputs.unmark ? { unmark: inputs.unmark } : {},
+		...inputs.random ? { random: inputs.random } : {},
+		...inputs.kept ? { kept: inputs.kept } : {},
 	};
 }
 

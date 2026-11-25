@@ -1,3 +1,4 @@
+import { isKeptName } from './validate.js';
 import { showNamingText, type NamingText } from '../character/text-with-ids.js';
 import { argKind, TEST_VERB, type VerbRegistry } from './stock-verbs.js';
 import { isArc, type Arc, type ArcResult, type Step, type StepArg } from './arc-types.js';
@@ -123,6 +124,8 @@ export type ArcSession = {
 	/** How whoever runs it names `id` in what its arc reads (`fail.reason`): its mind's name for it. Default: the id. */
 	nameOf?:(id:string)=>string;
 	bindings:Map<string, ExprVal>;
+	/** Keeps `value` as `id`'s `field` for whoever runs it, for good: `let Oakham.unrest = 3`. None: such a `let` keeps nothing. */
+	keep?:(id:string, field:string, value:ExprVal)=>void;
 	catalog?:()=>Catalog | undefined;
 	now:()=>number;
 	/** Resolves once `now` moves on. Without it, a loop of instant iterations yields a turn of the event loop instead. */
@@ -157,7 +160,7 @@ export type LastChoice = { name:string; result:ArcResult };
 export type ArcPick = (goal:string, choices:Record<string, Arc>, last:LastChoice | undefined)=>Promise<string>;
 
 /** What a new session is given: its hooks into the world and clock. */
-export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'extraHandlers' | 'pick' | 'extraLanes' | 'nameOf'>> & {
+export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'extraHandlers' | 'pick' | 'extraLanes' | 'nameOf' | 'keep'>> & {
 	/** The reaction this session's arc runs within (an alias's arc in a law): its loops and endless verbs follow its trigger. */
 	reaction?:ArcHandler;
 };
@@ -455,7 +458,11 @@ export function runTest(step:Step, session:ArcSession):ArcResult {
 	if (!r || r.error) {
 		return { status: 'failed', verb: TEST_VERB, reason: `${watch}: ${r?.error?.message ?? 'there is nothing to ask'}` };
 	}
-	if (step.let) {
+	if (step.let && isKeptName(step.let)) {
+		const [id, field] = step.let.split('.');
+		session.keep?.(id, field, r.value);
+	}
+	else if (step.let) {
 		session.bindings.set(step.let, r.value);
 	}
 	return isTruthy(r.value) ? { status: 'ok', verb: TEST_VERB } : { status: 'failed', verb: TEST_VERB, reason: `${watch} is false` };

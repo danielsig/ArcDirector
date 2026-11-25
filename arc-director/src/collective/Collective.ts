@@ -466,12 +466,12 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 				marks.set(line, marks.has(line) ? `${marks.get(line)}; ${mark}` : mark);
 			};
 			const named = (there:readonly { name:string; seconds:number }[]):string => (there.length > 4 ? `${there.length} units`
-				: there.length === 1 ? `${there[0].name}, ${there[0].seconds}s` : there.map((unit) => unit.name).join(', '));
+				: there.length === 1 ? `${there[0].name}, ${mind.span(there[0].seconds)}` : there.map((unit) => unit.name).join(', '));
 			const moving = on.filter((mark) => !mark.held);
 			for (const line of new Set(moving.map((mark) => mark.line))) {
 				const there = moving.filter((mark) => mark.line === line);
 				put(line, there.length === units.length && on.length === units.length
-					? `← now, ${Math.max(...there.map((mark) => mark.seconds))}s`
+					? `← now, ${mind.span(Math.max(...there.map((mark) => mark.seconds)))}`
 					: `← ${named(there)}`);
 			}
 			for (const key of new Set(on.filter((mark) => mark.held).map((mark) => `${mark.line}:${mark.held}`))) {
@@ -495,6 +495,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 				marks,
 				running: running.length > 0,
 				seconds: Math.max(0, ...running.map((unit) => unit.state.seconds)),
+				unit: mind.setting('timeUnit'),
 				endings: [...endings.values()].map(({ ending, names }) => endingText(ending, same ? undefined : names.join(', '))),
 			};
 		});

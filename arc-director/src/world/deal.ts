@@ -97,3 +97,30 @@ export function settleDeal<TEntity>(world:HostWorld<TEntity>, moves:readonly Tra
 	}
 	return { ok: true };
 }
+
+/** What `transfer` moves (`transfer(gold, 100, from=Sheriff, to=Player)`): a thing, how many, from whom, to whom, by id. */
+export interface Payment {
+	thing:string;
+	quantity:number;
+	from:string;
+	to:string;
+}
+
+/**
+ * `payments` made at once, as an offer accepted the moment it is made: whole or not at all, refused only by the game's
+ * `validateTransfer` (no such gold, the payer locked in a dungeon). The verb the game sees is `transfer`.
+ */
+export function pay<TEntity>(world:HostWorld<TEntity> | undefined, payments:readonly Payment[]):Outcome {
+	if (!world?.transfers) {
+		return { ok: false, reason: 'this world moves nothing (no withWorld transfers)' };
+	}
+	const moves:Transfer<TEntity>[] = [];
+	for (const { thing, quantity, from, to } of payments) {
+		const [holder, receiver] = [world.find(from), world.find(to)];
+		if (holder === undefined || receiver === undefined) {
+			return { ok: false, reason: (name) => `there is no ${name(holder === undefined ? from : to)}` };
+		}
+		moves.push({ verb: 'transfer', thing, from: holder, to: receiver, quantity });
+	}
+	return settleDeal(world, moves);
+}

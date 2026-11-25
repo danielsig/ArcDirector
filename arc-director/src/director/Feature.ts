@@ -43,6 +43,8 @@ export type PromptPart = {
 	lastResultArticles?:string;
 	/** Open offers, one per line. */
 	offers?:string;
+	/** Quests it gives or is on, one per line, under its goals. */
+	quests?:string;
 	/** A block after the rest, for a mind whose owner has no section of its own (a collective's roster). */
 	section?:string;
 	/** The mark the map shows the mind at, which the standing rules name. */
@@ -103,7 +105,8 @@ export abstract class Feature<TCtx = unknown> {
 
 	/**
 	 * Its state from a save, in place of what it holds: once `restoreCast` cleared the cast, before it is rebuilt.
-	 * Undefined when the save holds none for it (it had none, or was not there yet).
+	 * Undefined when the save holds none for it (it had none, was not there yet, or keeps nothing: no `saveKey`), or when
+	 * the cast was cleared: then it starts fresh, forgetting what came of the cast it had (`seems`' answers).
 	 */
 	public load(json:JsonValue | undefined):void {}
 
@@ -192,6 +195,19 @@ export abstract class Feature<TCtx = unknown> {
 
 	/** `mind` reached `goal`, by its `until` or its own word: it is a goal no more. */
 	public goalReached(mind:Mind<TCtx>, goal:Goal<never>):void {}
+
+	/**
+	 * What it knows that answers `args` (`recall`'s `{ query, k }`) for `mind`, looking from `ctx`, beside memory: rows `recall`
+	 * lists after memory's, and a note on a line of its own (its topics, no such name). Undefined: nothing to add.
+	 */
+	public recalled(mind:Mind<TCtx>, args:unknown, ctx:TCtx):{ rows:readonly string[]; note?:string } | undefined {
+		return undefined;
+	}
+
+	/** `recall`'s description for `mind` where this feature makes it search more than memory; undefined leaves it be. */
+	public recallDescription(mind:Mind<TCtx>):string | undefined {
+		return undefined;
+	}
 
 	/** Why `call`, a host verb about to start, may not (its reason), or nothing: the first feature that refuses ends it. */
 	public refuses(call:RunnerCall<TCtx>):ArcResult | undefined {

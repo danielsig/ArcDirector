@@ -307,6 +307,18 @@ export class VerbRegistry {
 		return next;
 	}
 
+	/** Copy with `defs` as verbs of its own too, nested arcs as well: a runner's own macros (`def`). */
+	public plus(defs:Readonly<Record<string, VerbDef>>):VerbRegistry {
+		const next = this.view(this.list().map((spec) => spec.name));
+		const nested = this.nested().view(this.nested().list().map((spec) => spec.name));
+		for (const [name, def] of Object.entries(defs)) {
+			next.define(name, def);
+			nested.define(name, def);
+		}
+		next._nestedSource = nested;
+		return next;
+	}
+
 	/** Copy with `key` dropped from `verb` (solo `law` has no `who`). */
 	public withoutArg(verb:string, key:string):VerbRegistry {
 		const next = new VerbRegistry();
@@ -458,7 +470,7 @@ export const STOCK_VERB_DEFS = {
 	drop: { args: { item: 'id', to: 'id?' }, impact: 0.8 },
 	give: { args: { item: 'id', to: 'id', quantity: 'number?' }, help: 'goes to them first. to buy or sell, use offer', reply: true, seen: 'giving {item} to {to}', impact: 0.8 },
 	examine: { args: { target: 'id' } },
-	say: { args: { text: 'text', to: 'id?', as: { kind: 'string?', names: Object.values(SayTone) } }, help: 'one short sentence', reply: true, channel: Channel.Voice, groupArg: 'to', shorthandArg: 'as', impact: 0.3 },
+	say: { args: { text: 'text', to: 'id?', as: { kind: 'string?', names: Object.values(SayTone) } }, help: 'one short sentence; {code} in its text is read when it is said: say("I see {count(others.filter("Wolf"))} wolves")', reply: true, channel: Channel.Voice, groupArg: 'to', shorthandArg: 'as', impact: 0.3 },
 	wait: { args: { seconds: { kind: 'number?', min: 0 }, until: 'watch?' }, help: 'until fails if not met within seconds (default 20)', channel: Channel.None, impact: 0.2 },
 	pass: { args: {}, help: 'keeps your current program; reply pass() when nothing needs to change', channel: Channel.None },
 	instead: { args: { arc: 'arc' }, help: 'drops your running program for these steps; at the root of a reply only' },

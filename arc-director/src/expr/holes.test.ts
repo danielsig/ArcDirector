@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { parseArcText } from '../arc/arc-parse.js';
+import { formatArc } from '../arc/arc-format.js';
+import { STOCK_VERB_DEFS, VerbRegistry } from '../arc/stock-verbs.js';
+import { ArcDirector } from '../director/ArcDirector.js';
+import '../director/shortcuts.js';
+import type { SpeechUtterance } from '../mind/talk.js';
+import { dummyEntity } from './natives.js';
+import { fillTextHoles, holeSpans, quoteText } from './holes.js';
+
+const verbs = ():VerbRegistry => new VerbRegistry().addAll(STOCK_VERB_DEFS);
+
+describe('holes in quoted text', () => {
+	it('reads a hole as code, its quotes its own, and keeps it as written', () => {
+		const text = 'say("I see {count(others.filter("Wolf"))} wolves")';
+		const arc = parseArcText(text, verbs());
+		assert.equal(arc[0].args.text, 'I see {count(others.filter("Wolf"))} wolves');
+		assert.equal(formatArc(arc, verbs()), text);
+		assert.deepEqual(parseArcText(formatArc(arc, verbs()), verbs()), arc);
+	});
+
+	it('keeps \\{ a brace and a $ before a hole plain text', () => {
+		assert.deepEqual(holeSpans('a \\{b} {c}').map((h) => h.code), ['c']);
+		assert.equal(fillTextHoles('That\'ll be ${cost}, \\{not}', () => '5'), 'That\'ll be $5, {not}');
+		assert.equal(quoteText('say "hi" {f("x")}'), '"say \\"hi\\" {f("x")}"');
+	});
+
+	it('reads a { that never closes on its line as text, and \\{ and \\\\ as their escapes', () => {
+		const said = (src:string):string => String(parseArcText(src, verbs())[0].args.text);
+		assert.equal(said('say("Oh no :{")'), 'Oh no :{');
+		assert.deepEqual(holeSpans('I am :{ sad'), []);
+		assert.equal(said('say("use \\{ brace")'), 'use \\{ brace');
+		assert.equal(fillTextHoles('use \\{ brace', () => ''), 'use { brace');
+		assert.equal(said('say("a \\\\{x}")'), 'a \\\\{x}');
+		assert.deepEqual(holeSpans('a \\\\{x}').map((h) => h.code), ['x']);
+		assert.equal(fillTextHoles('a \\\\{x}', (code) => code.toUpperCase()), 'a \\X');
+	});
+
+	it('fills holes as the step runs, in the speaker\'s names, its own args too', async () => {
+		const spoken:SpeechUtterance[] = [];
+		const director = await new ArcDirector<{ id:string }>()
+			.addFake()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['say', 'wait'] })
+			.withContext((id) => ({ id }))
+			.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: ['Bram', 'Wolf1', 'Wolf2'].filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: [id.startsWith('Wolf') ? 'Wolf' : 'character'] })), items: [] }))
+			.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bram'].filter((o) => o !== id), onSpoke: (u) => spoken.push(u) })
+			.addCharacter({ id: 'Ann', mind: {} })
+			.addCharacter({ id: 'Bram', mind: {} })
+			.connect();
+		const ann = director.character('Ann')!;
+		const result = await ann.perform(parseArcText('say("Greetings {to}, I see {count(others.filter("Wolf"))} wolves", to=Bram)', director.verbs)[0]);
+		assert.equal(result.status, 'ok');
+		assert.equal(spoken[0]?.text, 'Greetings Bram, I see 2 wolves');
+		const broken = await ann.perform(parseArcText('say("I see {count(nowhere.filter(}")', director.verbs)[0]);
+		assert.equal(broken.status, 'failed');
+	});
+});

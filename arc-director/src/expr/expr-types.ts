@@ -45,7 +45,12 @@ export type Ast =
 	| { type:'ternary'; cond:Ast; then:Ast; else:Ast }
 	| { type:'member'; recv:Ast; name:string }
 	| { type:'call'; callee:Ast; args:Ast[] }
-	| { type:'lambda'; params:string[]; body:Ast };
+	| { type:'lambda'; params:string[]; body:Ast }
+	/**
+	 * A function written as words, its first arg in front (`me is near Well`): which function the words name is found as
+	 * it is evaluated, the longest name first (`sentenceCall`). `negated`: a `not` stood among the words.
+	 */
+	| { type:'sentence'; subject:Ast; words:string[]; object?:Ast; negated:boolean };
 
 export const RESERVED = new Set([
 	'me', 'others', 'items', 'units', 'it', 'fail', 'prev',
@@ -116,6 +121,13 @@ export interface Catalog {
 	 * the catalog binds (a `let`, `me`, a host binding) or an entity's name wins over it.
 	 */
 	watches?:Readonly<Record<string, string>>;
+	/**
+	 * What `random()` draws, 0 up to 1: seeded by its director (`seeded`), never JavaScript's, so laws and quests draw
+	 * the same on a replay. None: `random()` draws from a seed of 0.
+	 */
+	random?:()=>number;
+	/** Values its runner keeps on IDs (`let Oakham.unrest = 3`), by id then name: read as that ID's fields. */
+	kept?:Readonly<Record<string, Readonly<Record<string, number | string | boolean>>>>;
 }
 
 export type EvalCtx = {

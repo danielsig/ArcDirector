@@ -755,7 +755,8 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** After `voice`'s arc, unless it was stopped, it waits for whoever it asked something of and is still in earshot. */
 	public async awaitReplies(voice:ArcRunner<TCtx>, result:ArcResult):Promise<void> {
 		const spoken = this.spoken(voice.mind!);
-		const asked = result.status === 'stopped' ? [] : spoken.replyTo;
+		// A narrator holds its arc for no one's answer.
+		const asked = result.status === 'stopped' || this.bodiless(voice.id) ? [] : spoken.replyTo;
 		const near = asked.length > 0 ? new Set(this.nearby(voice.id)) : undefined;
 		const who = asked.filter((id) => near!.has(id));
 		spoken.replyTo = [];

@@ -361,12 +361,10 @@ export class Cast<TCtx> {
 		this.loadFeatures(undefined);
 	}
 
-	/** Each feature with a `saveKey` loads its part of `saved`: none, its fresh state. */
+	/** Every feature loads its part of `saved`, by its `saveKey`: one with none, or none saved, its fresh state. */
 	private loadFeatures(saved:CastJSON['features']):void {
 		for (const feature of internalsOf(this._director).features) {
-			if (feature.saveKey !== undefined) {
-				feature.load(saved?.[feature.saveKey]);
-			}
+			feature.load(feature.saveKey === undefined ? undefined : saved?.[feature.saveKey]);
 		}
 	}
 
@@ -619,6 +617,7 @@ export class Cast<TCtx> {
 			seenAs: watches.seenAs(mind),
 			worldContext: () => director.contextOf(owner.voice.id) ?? (owner instanceof Collective ? watches.present(owner)?.ctx : undefined),
 			hasFallen: (id) => director.world?.hasFallen?.(id) ?? false,
+			rules: (thinking) => internalsOf(director).rulesFor(thinking),
 		};
 	}
 

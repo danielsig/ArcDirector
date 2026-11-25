@@ -1,10 +1,13 @@
 import { showNamingText } from './text-with-ids.js';
 import { Channel } from '../arc/Channel.js';
+import { withDefs, type Def } from '../arc/arc-defs.js';
 import { argKind, channelOf, CHOOSE_VERB, impactOf, FOCUS_EDIT_VERBS, groupTargets, INSTEAD_VERB, isFree, MIND_ONLY_VERBS, PASS_VERB, STOCK_MOVE_VERBS, WATCH_EDIT_VERBS, WHILE_ARG, type VerbRegistry } from '../arc/stock-verbs.js';
-import { formatStep } from '../arc/arc-format.js';
+import { formatStep, HOLE_KINDS } from '../arc/arc-format.js';
+import { evaluate, textOf } from '../expr/eval.js';
+import { ABSENT, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
+import { fillTextHoles, needsFilling } from '../expr/holes.js';
 import { arcSteps, insteadOf, isArc, resultFromJSON, resultToJSON, sameProgram, type Arc, type ArcResult, type ArcResultJSON, type Step } from '../arc/arc-types.js';
 import { hand, internalsOf } from '../internals.js';
-import type { Catalog, ExprEntity } from '../expr/expr-types.js';
 import { cloneEntity, prevMeFromJSON } from '../expr/prev.js';
 import {
 	DEFAULT_MAX_LAWS,
@@ -109,9 +112,16 @@ export type ArcRunnerJSON = {
 	maxLaws?:number;
 	cooldown?:number;
 	prevMe?:ExprEntity;
+	/** What it keeps on IDs (`let Oakham.unrest = 3`). */
+	kept?:Record<string, Record<string, KeptValue>>;
+	/** Its own macros and named queries (`def`). */
+	defs?:Record<string, Def>;
 	/** The program it ran when saved, and where in it: it goes on from there once loaded. */
 	program?:SavedProgram;
 };
+
+/** A value a runner keeps on an ID (`ArcRunner.kept`): a number, text or a yes or no; a thing is kept as its id. */
+export type KeptValue = number | string | boolean;
 
 /** A program saved as it ran: its arc, and its machine's state. */
 export type SavedProgram = Program & { machine:ArcMachineJSON };
@@ -191,6 +201,13 @@ export abstract class ArcRunner<TCtx = unknown> {
 	public liveArc = false;
 	/** The program its commander issued it, while that runs. */
 	public orders:Promise<ArcResult> | undefined;
+	/**
+	 * Values it keeps on any ID, by id and then by name (`let Oakham.unrest = 3`): its own, read by its own watches as
+	 * `Oakham.unrest`, and saved with it. Nothing the game must act on: that is a dial.
+	 */
+	public kept:Record<string, Record<string, KeptValue>> = {};
+	/** Its own macros and named queries (`def`), by name: its macros are verbs of its own, and saved with it. */
+	public defs:Record<string, Def> = {};
 	protected now = 0;
 	/** Game time its director last asked watches at: its programs' races and parked `when`s are asked then. */
 	protected watchedAt:number | undefined;
@@ -306,7 +323,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	/** Catalog filtered by the current kit, less `withheldVerbs`. */
 	public activeVerbs():VerbRegistry {
 		const off = this.withheldVerbs();
-		const view = this.verbs.view(this.refreshKit().verbs.filter((name) => !off.includes(name)));
+		const view = withDefs(this.verbs.view(this.refreshKit().verbs.filter((name) => !off.includes(name))), this.defs);
 		const laws = this.lawsTakeWho() || !view.has('law') ? view : view.withoutArg('law', 'who');
 		const recasts = this.recastsOthers() || !laws.has('set_identity') ? laws : laws.withoutArg('set_identity', 'who');
 		return this.mind?.setting('offerAppendedCommands') || !recasts.has('command') ? recasts : recasts.withoutArg('command', 'append');
@@ -845,6 +862,16 @@ export abstract class ArcRunner<TCtx = unknown> {
 		return heard?.() ? undefined : this._walkToGroup?.(step.verb, ids, heard && { check: heard });
 	}
 
+	/** `value` kept as `name`'s `field` (`let Oakham.unrest = 3`), by the id its mind knows `name` as; nothing for a value that is none of a number, text, yes or no, or a thing. */
+	private keep(name:string, field:string, value:ExprVal):void {
+		const kept = value.kind === 'entity' ? value.value.id : value.kind === 'number' || value.kind === 'string' || value.kind === 'bool' ? value.value : undefined;
+		if (kept === undefined) {
+			return;
+		}
+		const id = this.mind?.persona.names.resolve(name) ?? name;
+		this.kept[id] = { ...this.kept[id], [field]: kept };
+	}
+
 	/** A session on its own world and clock, with `opts`. */
 	private session(opts:ArcSessionOpts = {}):ArcSession {
 		return createArcSession({
@@ -855,6 +882,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 			catalog: () => this.catalog?.(),
 			extraLanes: (step, channel) => this.extraLanes(step, channel),
 			nameOf: (id) => this.mind?.nameOf(id) ?? id,
+			keep: (id, field, value) => this.keep(id, field, value),
 			...opts,
 		});
 	}
@@ -1008,6 +1036,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 			maxLaws: this.maxLaws,
 			cooldown: this.cooldown,
 			prevMe: this.prevMe ? cloneEntity(this.prevMe) : undefined,
+			...Object.keys(this.kept).length > 0 ? { kept: structuredClone(this.kept) } : {},
+			...Object.keys(this.defs).length > 0 ? { defs: structuredClone(this.defs) } : {},
 		};
 	}
 
@@ -1028,6 +1058,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 			this.cooldown = json.cooldown;
 		}
 		this.prevMe = prevMeFromJSON(json.prevMe);
+		this.kept = structuredClone(json.kept ?? {});
+		this.defs = structuredClone(json.defs ?? {});
 		if (json.laws) {
 			this.laws = json.laws.filter((law) => isArc(law.arc)).map((law) => structuredClone(law));
 		}
@@ -1067,9 +1099,10 @@ export abstract class ArcRunner<TCtx = unknown> {
 		// Failed, not waited out: a program goes on to what it can do, as `choose` passes over it.
 		const wait = this.readyIn(step.verb);
 		if (wait > 0) {
-			return { status: 'failed', verb: step.verb, reason: `ready again in ${Math.ceil(wait)}s` };
+			return { status: 'failed', verb: step.verb, reason: `ready again in ${this.mind?.span(Math.ceil(wait)) ?? `${Math.ceil(wait)}s`}` };
 		}
-		const named = this.unmarked(step);
+		const unmarked = this.unmarked(step);
+		const named = 'status' in unmarked ? unmarked : this.filled(unmarked);
 		if ('status' in named) {
 			return named;
 		}
@@ -1113,6 +1146,39 @@ export abstract class ArcRunner<TCtx = unknown> {
 				return { status: 'failed', verb: step.verb, reason: `you do not know which one is ${name} yet: ask who people are`, restsOn: { unknown: name } };
 			}
 			args[key] = id;
+		}
+		return { ...step, args };
+	}
+
+	/**
+	 * `step` with the `{expr}` holes of its text filled as this runner sees the world now (`say("I see {count(wolves)}
+	 * wolves")`), each thing in its mind's names; a hole may name one of the step's own args (`say("Hi {to}", to=Bram)`).
+	 * Else why a hole does not read.
+	 */
+	private filled(step:Step):Step | ArcResult {
+		const spec = this.verbs.find(step.verb);
+		const holed = Object.entries(step.args).filter(([key, value]) => typeof value === 'string' && HOLE_KINDS.has(argKind(spec, key)) && needsFilling(value));
+		if (holed.length === 0) {
+			return step;
+		}
+		const catalog = this.catalog?.();
+		const own = new Map(Object.entries(step.args).flatMap(([key, value]):[string, ExprVal][] => (typeof value === 'number' ? [[key, { kind: 'number', value }]]
+			: typeof value === 'string' ? [[key, catalog?.names.get(value) ?? { kind: 'string', value }]] : [])));
+		const args = { ...step.args };
+		try {
+			for (const [key, value] of holed) {
+				args[key] = fillTextHoles(value as string, (code) => {
+					const bound = own.get(code);
+					const read = bound ? { value: bound } : catalog ? evaluate(code, catalog, own) : { value: ABSENT, error: new Error('nothing to read it in') };
+					if (read.error) {
+						throw new Error(`{${code}} does not read: ${read.error.message}`);
+					}
+					return textOf(read.value);
+				});
+			}
+		}
+		catch (err) {
+			return { status: 'failed', verb: step.verb, reason: err instanceof Error ? err.message : String(err) };
 		}
 		return { ...step, args };
 	}

@@ -1,3 +1,4 @@
+import { withDefs } from './arc-defs.js';
 import { validateArc } from './validate.js';
 import { ArcError, isCountMap, verbsInside, type Arc, type CountMap, type Join, type Step, type StepArg } from './arc-types.js';
 import { argBase, argKinds, CHOOSE_VERB, GROUP_VERB, IF_VERB, TEST_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
@@ -46,6 +47,12 @@ function hooksOf(registry:VerbRegistry):VerbHooks {
 			const given = new Set(argKeys(kinds, args));
 			return Object.entries(kinds).some(([key, kind]) => kind === 'arc' && !given.has(key));
 		},
+		takesBlock: (name, args) => {
+			const kinds = writtenKinds(registry, name) ?? {};
+			const given = new Set(argKeys(kinds, args));
+			return Object.entries(kinds).some(([key, kind]) => kind === 'arc?' && key !== WHILE_ARG && !given.has(key));
+		},
+		isCondition: (name, key) => name === IF_VERB && key === 'cond',
 		anyNamed: (name) => name === CHOOSE_VERB,
 		isVerb: (name) => !!registry.find(name),
 	};
@@ -62,8 +69,17 @@ export function parseArcText(text:string, registry:VerbRegistry):Arc {
 	if (!syntax) {
 		throw new ArcError('expected verb');
 	}
-	const arc = new Reader(text).chain(syntax, registry);
-	validateArc(arc, registry);
+	// A reply may call a macro it defines: the rest of it reads with that one as a verb.
+	const defs = Object.fromEntries(statements(syntax).flatMap((node) => (node.type === 'def' && node.body ? [[node.name, { params: node.params, arc: [] }]] : [])));
+	let verbs:VerbRegistry;
+	try {
+		verbs = withDefs(registry, defs);
+	}
+	catch (err) {
+		throw new ArcError(err instanceof Error ? err.message.replace(/^verb /, 'def ') : String(err));
+	}
+	const arc = new Reader(text).chain(syntax, verbs);
+	validateArc(arc, verbs);
 	return arc;
 }
 
@@ -111,6 +127,8 @@ class Reader {
 				return this.let(node.name, node.value, verbs);
 			case 'label':
 				throw new ArcError(`${node.name}: names a choice, inside choose("goal") { … } only`);
+			case 'def':
+				return { verb: 'def', args: { name: node.name, ...node.params.length > 0 ? { params: node.params } : {}, ...node.value ? { query: this.text(node.value) } : { arc: this.chain(node.body!.type === 'block' ? node.body!.body ?? node.body! : node.body!, verbs) } } };
 			case 'call': {
 				const name = node.callee.type === 'ident' || node.callee.type === 'member' ? node.callee.name : '';
 				if (verbs.find(name)) {
@@ -163,7 +181,8 @@ class Reader {
 
 	/** `let name = step`: the step, named. A chain is one step, its group. */
 	private let(name:string, value:Syntax, verbs:VerbRegistry):Step {
-		const arc = this.chain(value, verbs);
+		// What it names may be any value, a literal too: `let Oakham.unrest = 3`.
+		const arc = this.chain(value, verbs, true);
 		const step = arc.length === 1 && !arc[0].let ? arc[0] : { verb: GROUP_VERB, args: { arc } };
 		return { ...step, let: name };
 	}
@@ -193,8 +212,8 @@ class Reader {
 			args[key] = this.value(value, kinds[key], key, verbsInside({ verb: name, args }, verbs, key), cond || (name === IF_VERB && key === 'cond'));
 		};
 		written.forEach((arg, n) => put(keys[n], arg.value));
-		// The body fills its first arc not given.
-		if (node.body) {
+		// The body fills its first arc not given; an empty `{}` is none (`ending(lost, when=…) {}`).
+		if (node.body && !(node.body.type === 'block' && !node.body.body)) {
 			const key = Object.keys(kinds).find((k) => argBase(kinds[k]) === 'arc' && !(k in args));
 			if (!key) {
 				throw new ArcError(`${name} has its arc already: give it no { } body`);
