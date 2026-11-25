@@ -30,6 +30,8 @@ import {
 import { drive, restoreArc, runArc, startArc, type ArcMachine, type ArcMachineJSON, type Program } from '../arc/arc-machine.js';
 import type { Mind } from '../mind/mind.js';
 import type { MindEvent } from '../mind/mind-types.js';
+import type { WatchKernels } from '../director/Feature.js';
+import type { Character } from './Character.js';
 import { ArcRecord } from './ArcRecord.js';
 import { Persona, type PersonaJSON } from './Persona.js';
 import { MemoryStore } from '../memory/store.js';
@@ -306,7 +308,13 @@ export abstract class ArcRunner<TCtx = unknown> {
 		const off = this.withheldVerbs();
 		const view = this.verbs.view(this.refreshKit().verbs.filter((name) => !off.includes(name)));
 		const laws = this.lawsTakeWho() || !view.has('law') ? view : view.withoutArg('law', 'who');
-		return this.mind?.setting('offerAppendedCommands') || !laws.has('command') ? laws : laws.withoutArg('command', 'append');
+		const recasts = this.recastsOthers() || !laws.has('set_identity') ? laws : laws.withoutArg('set_identity', 'who');
+		return this.mind?.setting('offerAppendedCommands') || !recasts.has('command') ? recasts : recasts.withoutArg('command', 'append');
+	}
+
+	/** Whether its `set_identity` takes a `who`, to change who another it commands is: only a gamemaster's does. */
+	protected recastsOthers():boolean {
+		return false;
 	}
 
 	/**
@@ -329,6 +337,35 @@ export abstract class ArcRunner<TCtx = unknown> {
 	/** Whether `law` takes a `who`: only a collective's laws pick whom they reach. */
 	public lawsTakeWho():boolean {
 		return false;
+	}
+
+	/**
+	 * Whether `character` takes its orders: `command`, `tell` and `set_identity(who=…)` reach it. A runner with authority
+	 * over others says whom (a collective its characters, a gamemaster the cast); any other commands no one.
+	 */
+	public commands(character:Character<TCtx>):boolean {
+		return false;
+	}
+
+	/** The character `id` names, if it takes this runner's orders ({@link commands}). */
+	public follower(id:string):Character<TCtx> | undefined {
+		return undefined;
+	}
+
+	/**
+	 * Give each of `characters` that takes its orders `arc` as its program, replacing what it ran, or, to `append`,
+	 * after it (`Character.obey`). A collective groups them under `group`; the group's name, if they are one.
+	 */
+	public command(characters:readonly Character<TCtx>[], arc:Arc, group?:string, append = false):string | undefined {
+		for (const character of characters.filter((c) => this.commands(c))) {
+			character.obey(arc, append);
+		}
+		return undefined;
+	}
+
+	/** What it adds to its own view in the watch language, beside the features' (a gamemaster's gauges). */
+	public watchKernels():WatchKernels | undefined {
+		return undefined;
 	}
 
 	public addLaw(spec:LawSpec, pinned = false):Law | undefined {

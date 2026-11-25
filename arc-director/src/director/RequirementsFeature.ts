@@ -6,7 +6,7 @@ import { catalogEntities } from '../expr/eval.js';
 import { needleMatch } from '../expr/expr-types.js';
 import { internalsOf } from '../internals.js';
 import type { ArcDirector } from './ArcDirector.js';
-import type { Requirement, VerbCall } from './director-types.js';
+import type { Requirement, RunnerCall } from './director-types.js';
 import { Feature } from './Feature.js';
 
 /** A requirement's fields that are not args of its verb. */
@@ -29,9 +29,9 @@ export class RequirementsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The first rule of the verb whose args all name what the step does, by id or tag, unmet: its reason in the doer's names. */
-	public override refuses(call:VerbCall<TCtx>):ArcResult | undefined {
+	public override refuses(call:RunnerCall<TCtx>):ArcResult | undefined {
 		const rules = this._rules.filter((r) => r.verb === call.verb);
-		const catalog = rules.length ? internalsOf(this.director).watches.catalog(call.character, call.ctx) : undefined;
+		const catalog = rules.length ? internalsOf(this.director).watches.catalog(call.runner, call.ctx) : undefined;
 		const named = (key:string, want:unknown):boolean => call.args[key] === want
 			|| (!!catalog && catalogEntities(catalog).some((e) => e.id === call.args[key] && needleMatch(e, String(want))));
 		const rule = rules.find((r) => Object.entries(r).every(([key, want]) => FIELDS.has(key) || named(key, want)) && !(catalog && watchIsTrue(r.condition, catalog)));

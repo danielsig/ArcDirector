@@ -231,7 +231,7 @@ describe('Collective chain', () => {
 		assert.equal(pike.collective, hive(director));
 		assert.ok(hive(director).laws.some((s) => s.name === 'follow'));
 		assert.deepEqual(pike.tags, ['Flank']);
-		assert.throws(() => hive(director).addCharacter({ id: 'Mira' }), /already a character or a collective/);
+		assert.throws(() => hive(director).addCharacter({ id: 'Mira' }), /already a character, a collective or a gamemaster/);
 		director.dispose();
 	});
 
@@ -2109,9 +2109,9 @@ describe('transfers', () => {
 
 	it('keeps one namespace for characters and collectives', async () => {
 		const { director, release } = await stage();
-		assert.throws(() => director.addCharacter({ id: 'DawnParty' }), /already a character or a collective/);
-		assert.throws(() => director.addCollective({ id: 'Tom' }), /already a character or a collective/);
-		assert.throws(() => director.addCollective({ id: 'Rivals', characters: [{ id: 'Wisp' }] }), /already a character or a collective/);
+		assert.throws(() => director.addCharacter({ id: 'DawnParty' }), /already a character, a collective or a gamemaster/);
+		assert.throws(() => director.addCollective({ id: 'Tom' }), /already a character, a collective or a gamemaster/);
+		assert.throws(() => director.addCollective({ id: 'Rivals', characters: [{ id: 'Wisp' }] }), /already a character, a collective or a gamemaster/);
 		release();
 		director.dispose();
 	});

@@ -269,33 +269,27 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * group: called `group`, else what {@link groupFor} names them, and tagged so; one sent alone leaves its group.
 	 * The group's name, if they are one.
 	 */
-	public command(characters:readonly Character<TCtx>[], arc:Arc, group?:string, append = false):string | undefined {
+	public override command(characters:readonly Character<TCtx>[], arc:Arc, group?:string, append = false):string | undefined {
 		const troops = characters.filter((character) => this.takesOrders(character));
 		const squad = troops.map((character) => character.id);
 		const name = troops.length >= 2 ? this.groupFor(troops, group?.trim() || undefined) : undefined;
 		for (const character of troops) {
 			this.joinGroup(character, name);
 			this._squads.set(character, squad);
-			// The program it runs already, however it was worded this time, goes on as it is.
-			if (character.runs(arc)) {
-				continue;
-			}
-			// Run beside what it does, or after it, this is no program of its own: the orders it is under stand.
-			const joins = character.liveArc && (append || character.takesNoBody(arc));
-			// Its own copy: what is appended to it later is not appended to the others'.
-			const orders = character.enact(structuredClone(arc), undefined, undefined, append ? 'append' : 'merge');
-			if (joins) {
-				continue;
-			}
-			character.orders = orders;
-			void orders.finally(() => {
-				// Parked on its `when`s, it is still under these orders.
-				if (character.orders === orders && !character.arcSession?.parked) {
-					character.orders = undefined;
-				}
-			});
+			character.obey(arc, append);
 		}
 		return name;
+	}
+
+	/** Its characters but the commander take its orders. */
+	public override commands(character:Character<TCtx>):boolean {
+		return this.character(character.id) === character && character !== this._commander;
+	}
+
+	/** The one of its characters `id` names, if it takes its orders. */
+	public override follower(id:string):Character<TCtx> | undefined {
+		const character = this.character(id);
+		return character && this.commands(character) ? character : undefined;
 	}
 
 	/**

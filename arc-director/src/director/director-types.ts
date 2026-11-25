@@ -2,6 +2,7 @@ import type { ArcResult } from '../arc/arc-types.js';
 import type { STOCK_VERB_DEFS, VerbArgMap } from '../arc/stock-verbs.js';
 import type { Arc, StepArg } from '../arc/arc-types.js';
 import type { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
+import type { ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { NameTarget } from '../character/NameBook.js';
@@ -100,7 +101,23 @@ export type CollectiveSpec<TCtx = unknown> = RunnerSpec<TCtx> & {
 	leaverKeepsMemory?:(record:MemoryRecord, character:Character<TCtx>)=>boolean;
 };
 
-type ArgValue<TArg> = ArgKindValue<TArg extends { kind:infer TKind } ? TKind : TArg>;
+/** A measure of the game a gamemaster keeps an eye on (tension, wealth), read when it is asked. */
+export type Gauge = ()=>number | string | boolean;
+
+/** Argument to `ArcDirector.addGamemaster`: a bodiless runner that runs the game and instructs its minds. */
+export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
+	/** Settings for its mind. A gamemaster always has one. */
+	mind?:MindSettings;
+	/**
+	 * Whom of the cast it may `command`, `tell` and recast (`set_identity(who=…)`): the host's say. It never reaches a
+	 * character without a mind (the Player). Default: every character with one.
+	 */
+	commands?:(character:Character<TCtx>)=>boolean;
+	/** What it keeps an eye on, by name: shown in its prompt each think, and read by its watches and laws (`tension > 5`). */
+	gauges?:Readonly<Record<string, Gauge>>;
+}
+
+type ArgValue<TArg> =ArgKindValue<TArg extends { kind:infer TKind } ? TKind : TArg>;
 
 type ArgKindValue<TKind> = TKind extends `number${'' | '?'}` ? number
 	: TKind extends `bool${'' | '?'}` ? boolean
@@ -128,24 +145,38 @@ export type StockVerbName = keyof StockDefs;
 /** Arg map of a stock verb. */
 export type StockVerbArgs<TVerb extends StockVerbName> = StockDefs[TVerb] extends { args:infer TArgMap extends VerbArgMap } ? TArgMap : Record<never, never>;
 
-export interface VerbCall<TCtx = unknown, TArgs = Record<string, unknown>> {
+/**
+ * A step as any runner runs it, with a body or none (a gamemaster, a collective with no commander): what the handler of
+ * a verb on no channel (`Channel.None`) is given, and what the gate, requirements and features see of every step.
+ */
+export interface RunnerCall<TCtx = unknown, TArgs = Record<string, unknown>> {
 	verb:string;
 	/** Checked against the verb's arg map before the handler runs. */
 	args:TArgs;
-	/** The character running the step. */
-	character:Character<TCtx>;
-	ctx:TCtx;
+	/** Who runs the step: a character, a collective or a gamemaster. */
+	runner:ArcRunner<TCtx>;
+	/** The runner's context (`withContext`); none for a bodiless one the host gave none. */
+	ctx:TCtx | undefined;
 	/**
 	 * Aborts when the step's `until` is met (reason `'until'`) or its `within` runs out (`'within'`). Its moves and waits
 	 * end then on their own; a verb that can still say how it went returns that (`wander`: what it saw).
 	 */
 	signal:AbortSignal;
-	/** How well a `watch` arg fits right now, 0–1, or as if this character stood at `point`. Missing arg: 0. */
+	/** How well a `watch` arg fits right now, 0–1, or as if the runner stood at `point`. Missing arg: 0. */
 	score(arg:keyof TArgs & string, point?:Vec):number;
-	/** Whether a `watch` arg is met now, or would be were this character at `point`: `score(arg, point) > 0`. */
+	/** Whether a `watch` arg is met now, or would be were the runner at `point`: `score(arg, point) > 0`. */
 	isMet(arg:keyof TArgs & string, point?:Vec):boolean;
 	/** `score(arg, point)` for a graded `watch` arg (a number here: a `count`, a `distance`); none for a yes/no one. */
 	grader(arg:keyof TArgs & string):((point:Vec)=>number) | undefined;
+	/** Let game time pass. Ends early, stopped, when the step is aborted. */
+	wait(seconds:number):Promise<ArcResult>;
+}
+
+/** A step a character runs with its body: what a host verb's handler is given. */
+export interface VerbCall<TCtx = unknown, TArgs = Record<string, unknown>> extends RunnerCall<TCtx, TArgs> {
+	/** The character running the step. */
+	character:Character<TCtx>;
+	ctx:TCtx;
 	/**
 	 * Move this character until in reach of `target` (`within`, default `withWorld` `getReach` with the step's `with`, else its verb), following it as it
 	 * moves, or sooner once `check` gives a reason. Fails only when there is no way there.
@@ -153,8 +184,6 @@ export interface VerbCall<TCtx = unknown, TArgs = Record<string, unknown>> {
 	goTo(target:string, opts?:MoveOpts):Promise<ArcResult>;
 	/** Move this character to a point. */
 	goToPoint(point:Vec, opts?:MoveOpts):Promise<ArcResult>;
-	/** Let game time pass. Ends early, stopped, when the step is aborted. */
-	wait(seconds:number):Promise<ArcResult>;
 }
 
 /** An alias verb's arc, watch or who: a template with `{arg}` holes, or made from its args. */
@@ -170,7 +199,12 @@ export type VerbHandler<TCtx = unknown, TArgs = Record<string, unknown>> = (
 	call:VerbCall<TCtx, TArgs>,
 )=>ArcResult | Promise<ArcResult>;
 
-/** Runs before every host verb. A result refuses the step; `undefined` lets it run. */
+/** What runs a verb on no channel for any runner, with a body or none: an incident a gamemaster sets off. */
+export type RunnerHandler<TCtx = unknown, TArgs = Record<string, unknown>> = (
+	call:RunnerCall<TCtx, TArgs>,
+)=>ArcResult | Promise<ArcResult>;
+
+/** Runs before every host verb a character runs. A result refuses the step; `undefined` lets it run. */
 export type VerbGate<TCtx = unknown> = (call:VerbCall<TCtx>)=>ArcResult | undefined;
 
 export type DirectorLog = {

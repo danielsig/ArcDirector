@@ -10,7 +10,7 @@ import type { Goal, KitSource } from '../character/character-types.js';
 import type { JsonValue } from '../json.js';
 import type { SeenObject } from '../perception/perception-types.js';
 import type { ArcDirector } from './ArcDirector.js';
-import type { VerbCall } from './director-types.js';
+import type { RunnerCall } from './director-types.js';
 
 /** What a feature's constructor hands the director that adds it: the one way to set its director. */
 export type FeatureFields<TCtx> = {
@@ -194,16 +194,16 @@ export abstract class Feature<TCtx = unknown> {
 	public goalReached(mind:Mind<TCtx>, goal:Goal<never>):void {}
 
 	/** Why `call`, a host verb about to start, may not (its reason), or nothing: the first feature that refuses ends it. */
-	public refuses(call:VerbCall<TCtx>):ArcResult | undefined {
+	public refuses(call:RunnerCall<TCtx>):ArcResult | undefined {
 		return undefined;
 	}
 
 	/** `runner` is about to run `step`, any verb (`say` and a mind's own too), its group aimed. */
 	public stepStarts(runner:ArcRunner<TCtx>, step:Step):void {}
 	/** A host verb passed the gate and its handler starts. */
-	public hostVerbStarted(call:VerbCall<TCtx>):void {}
+	public hostVerbStarted(call:RunnerCall<TCtx>):void {}
 	/** A host verb {@link hostVerbStarted} told of ended, how it went; a handler that threw ended `failed`. */
-	public hostVerbEnded(call:VerbCall<TCtx>, result:ArcResult):void {}
+	public hostVerbEnded(call:RunnerCall<TCtx>, result:ArcResult):void {}
 }
 
 /** Feature `type`'s `get*` shortcut, which its file declares on `ArcDirector` typed with the director's context and `shortcuts.ts` builds. */

@@ -1,6 +1,7 @@
 import type { Collective } from '../collective/Collective.js';
 import type { Mind, MindJSON, MindSettings } from '../mind/mind.js';
 import type { MindEvent } from '../mind/mind-types.js';
+import type { Arc } from '../arc/arc-types.js';
 import { lawGroup, type Law, type LawSpec } from '../arc/laws.js';
 import { hand } from '../internals.js';
 import { ArcRunner, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } from './arc-runner.js';
@@ -148,6 +149,30 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 		}
 		const own = home.laws.filter((law) => lawGroup(law.name) === this.id).length;
 		return home.addLaw({ ...spec, who: 'me', name: `${this.id}.${spec.name ?? `law_${own + 1}`}` }, pinned);
+	}
+
+	/**
+	 * Take `arc` as orders from whoever commands it (its collective's mind, a gamemaster): its program, replacing what
+	 * it ran, or, to `append`, after it (`ArcRunner.append`). The program it runs already goes on as it is, however it
+	 * was worded this time; orders that run beside what it does, or after it, leave the orders it is under standing.
+	 */
+	public obey(arc:Arc, append = false):void {
+		if (this.runs(arc)) {
+			return;
+		}
+		const joins = this.liveArc && (append || this.takesNoBody(arc));
+		// Its own copy: what is appended to it later is not appended to another's.
+		const orders = this.enact(structuredClone(arc), undefined, undefined, append ? 'append' : 'merge');
+		if (joins) {
+			return;
+		}
+		this.orders = orders;
+		void orders.finally(() => {
+			// Parked on its `when`s, it is still under these orders.
+			if (this.orders === orders && !this.arcSession?.parked) {
+				this.orders = undefined;
+			}
+		});
 	}
 
 	/** Its mind is told `event`, known by this character unless the event says who perceived it. */

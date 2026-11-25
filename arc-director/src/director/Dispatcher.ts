@@ -9,8 +9,8 @@ import { argKind, argOf } from '../arc/stock-verbs.js';
 import { arcArg } from '../arc/wire.js';
 import { bodiless, type ArcRunner } from '../character/arc-runner.js';
 import { Character } from '../character/Character.js';
-import type { Collective } from '../collective/Collective.js';
-import { isFormationVerb, STOCK_COLLECTIVE_VERBS } from '../collective/collective-verbs.js';
+import { Collective } from '../collective/Collective.js';
+import { namingText, parseTextWithIDs, type NamingText } from '../character/text-with-ids.js';
 import { evaluateWho, idsInVal, noUnitReason } from '../collective/who.js';
 import { catalogEntities, evaluate } from '../expr/eval.js';
 import { ABSENT, SampleCache, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
@@ -25,11 +25,17 @@ import { distance } from '../world/vec.js';
 import type { HostWorld, Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Cast.js';
-import type { VerbCall, VerbHandler } from './director-types.js';
+import type { RunnerCall, RunnerHandler, VerbCall, VerbHandler } from './director-types.js';
 import { fit, watchProblem } from './Watches.js';
 
 /** A wait under way. `unmet` is why it fails when its time runs out before `met`; without it, running out is how it ends. */
 type Wait = { runnerID:string; verb:string; end:number; seconds:number; met?:()=>boolean; unmet?:string; done:(result:ArcResult)=>void };
+
+/** Verbs the core runs as a runner's own laws: `script` is a law that loops for good. */
+const LAW_VERBS:ReadonlySet<string> = new Set(['law', 'unlaw', 'script', 'unscript']);
+
+/** Verbs the library handles itself, for any runner with a body or none: giving orders, and a collective's tags. */
+const OWN_VERBS:ReadonlySet<string> = new Set(['command', 'tell', 'tag', 'untag']);
 
 /** What every entity can be asked, whatever fields it carries. */
 const ALWAYS_FIELDS = new Set(['id', 'name', 'tags', 'hp', 'maxHP']);
@@ -203,67 +209,68 @@ export class Dispatcher<TCtx> {
 		const director = this._director;
 		const { features, worldVerbs, law } = internalsOf(director);
 		const liveCtx = director.contextOf(runner.id) ?? ctx;
-		if (step.verb === 'law' || step.verb === 'unlaw') {
+		if (LAW_VERBS.has(step.verb)) {
 			return law(runner, step);
 		}
 		if (director.verbs.alias(step.verb)) {
 			return this.runAlias(runner, step);
 		}
-		if ((STOCK_COLLECTIVE_VERBS as readonly string[]).includes(step.verb) && !isFormationVerb(step.verb)) {
-			const collective = collectiveOf(runner);
-			return collective
-				? this.handleCollectiveVerb(collective, runner, step, liveCtx)
-				: { status: 'failed', verb: step.verb, reason: `${step.verb} needs a collective` };
+		const own = OWN_VERBS.has(step.verb) ? this.call(runner, step, liveCtx, signal) : undefined;
+		if (own) {
+			return 'status' in own ? own : step.verb === 'command' ? this.issue(own) : step.verb === 'tell' ? this.tellTroops(own) : this.tag(own);
 		}
-		if (!(runner instanceof Character)) {
-			// No body to hand a host: only the director's own clock runs for it.
-			return step.verb === 'wait' ? this.stockWait(runner.id, step.args) : bodiless(step.verb);
-		}
-		const handler = director.verbs.handler(step.verb)
-			?? worldVerbs.handler(step.verb)
-			?? (step.verb === 'wait' ? (call:VerbCall<TCtx>) => this.stockWait(call.character.id, call.args) : this.catchAll);
+		const body = runner instanceof Character;
+		// No body to hand a host: only a verb on no channel runs for it, by a handler that takes any runner.
+		const wait = step.verb === 'wait' ? (call:RunnerCall<TCtx>) => this.stockWait(call.runner.id, call.args) : undefined;
+		const handler:RunnerHandler<TCtx> | VerbHandler<TCtx> | undefined = body
+			? director.verbs.handler(step.verb) ?? worldVerbs.handler(step.verb) ?? wait ?? this.catchAll
+			: director.verbs.runnerHandler(step.verb) ?? wait;
 		if (!handler) {
-			return { status: 'failed', verb: step.verb, reason: `unhandled ${step.verb}` };
+			return body ? { status: 'failed', verb: step.verb, reason: `unhandled ${step.verb}` } : bodiless(step.verb);
 		}
-		if (liveCtx === undefined) {
+		if (body && liveCtx === undefined) {
 			return { status: 'failed', verb: step.verb, reason: 'not in this scene' };
 		}
-		const call = this.verbCall(runner, step, liveCtx, signal);
-		if (!('character' in call)) {
+		const call = this.call(runner, step, liveCtx, signal);
+		if ('status' in call) {
 			return call;
 		}
-		const gated = this.unmet(call) ?? director.verbs.gate?.(call);
+		// The host's gate and its onStep hear only what a character's body does.
+		const bodily = 'character' in call ? call : undefined;
+		const gated = this.unmet(call) ?? (bodily && director.verbs.gate?.(bodily));
 		if (!gated) {
 			features.forEach((feature) => feature.hostVerbStarted(call));
 		}
-		const out = gated ?? handler(call);
+		// A body's call is a `VerbCall` (`call` builds one for a character), so a host handler gets what it was typed with.
+		const out = gated ?? (handler as RunnerHandler<TCtx>)(call);
 		if (!gated && features.length > 0) {
 			const ended = (result:ArcResult):void => {
 				features.forEach((feature) => feature.hostVerbEnded(call, result));
 			};
 			void Promise.resolve(out).then(ended, (err:unknown) => ended({ status: 'failed', verb: step.verb, reason: err instanceof Error ? err.message : String(err) }));
 		}
-		if (internalsOf(director).listeners.onStep.length === 0) {
+		if (!bodily || internalsOf(director).listeners.onStep.length === 0) {
 			return out;
 		}
 		return Promise.resolve(out).then((result) => {
-			internalsOf(director).tell('onStep', call, result);
+			internalsOf(director).tell('onStep', bodily, result);
 			return result;
 		});
 	}
 
 	/** Why `call` may not run: the first feature's refusal (`Feature.refuses`), such as an unmet requirement. */
-	public unmet(call:VerbCall<TCtx>):ArcResult | undefined {
+	public unmet(call:RunnerCall<TCtx>):ArcResult | undefined {
 		return internalsOf(this._director).features.reduce<ArcResult | undefined>((refused, feature) => refused ?? feature.refuses(call), undefined);
 	}
 
 	/**
-	 * The call a handler sees. `id` args are ids already; one written as an expression becomes the character it
-	 * picks (`others.filter("enemy").minBy(u => u.hp)`). `watch` args are checked before the host runs.
+	 * The call a handler sees: a {@link VerbCall} for a character in this scene, else a {@link RunnerCall}. `id` args are
+	 * ids already; one written as an expression becomes the character it picks (`others.filter("enemy").minBy(u =>
+	 * u.hp)`). `watch` args are checked before the host runs.
 	 */
-	private verbCall(character:Character<TCtx>, step:Step, ctx:TCtx, signal:AbortSignal):VerbCall<TCtx> | ArcResult {
+	private call(runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined, signal:AbortSignal):RunnerCall<TCtx> | VerbCall<TCtx> | ArcResult {
 		const fail = (reason:string):ArcResult => ({ status: 'failed', verb: step.verb, reason });
-		const catalogAt = (point?:Vec):Catalog | undefined => internalsOf(this._director).watches.catalog(character, ctx, point && new SampleCache(), point);
+		const catalogAt = (point?:Vec):Catalog | undefined => internalsOf(this._director).watches.catalog(runner, ctx, point && new SampleCache(), point);
 		const spec = this._director.verbs.get(step.verb);
 		const args:Record<string, unknown> = { ...step.args };
 		for (const [key, value] of Object.entries(args)) {
@@ -298,23 +305,31 @@ export class Dispatcher<TCtx> {
 			return r && !r.error ? r.value : ABSENT;
 		};
 		const score = (arg:string, point?:Vec):number => fit(valueOf(arg, point));
-		const stops = this._stops.get(character.id) ?? 0;
-		const stopped = ():ArcResult | undefined => ((this._stops.get(character.id) ?? 0) === stops && !signal.aborted ? undefined : { status: 'stopped', verb: step.verb });
-		// It reaches with what the step uses: its `with` (`strike(Wolf, with=Sword)`), else the verb (`steal`).
-		const using = typeof args.with === 'string' && args.with ? args.with : step.verb;
-		return {
+		const stops = this._stops.get(runner.id) ?? 0;
+		const stopped = ():ArcResult | undefined => ((this._stops.get(runner.id) ?? 0) === stops && !signal.aborted ? undefined : { status: 'stopped', verb: step.verb });
+		const call:RunnerCall<TCtx> = {
 			verb: step.verb,
 			args,
-			character,
+			runner,
 			ctx,
 			signal,
 			score,
 			isMet: (arg, point) => score(arg, point) > 0,
 			grader: (arg) => (valueOf(arg).kind === 'number' ? (point) => score(arg, point) : undefined),
-			goTo: async (target, opts) => stopped() ?? this.goTo(character.id, step.verb, { target }, { using, ...opts }),
-			goToPoint: async (point, opts) => stopped() ?? this.goTo(character.id, step.verb, { point }, opts),
-			wait: async (seconds) => stopped() ?? this.waitFor(character.id, seconds, step.verb),
+			wait: async (seconds) => stopped() ?? this.waitFor(runner.id, seconds, step.verb),
 		};
+		if (!(runner instanceof Character) || ctx === undefined) {
+			return call;
+		}
+		// It reaches with what the step uses: its `with` (`strike(Wolf, with=Sword)`), else the verb (`steal`).
+		const using = typeof args.with === 'string' && args.with ? args.with : step.verb;
+		return {
+			...call,
+			character: runner,
+			ctx,
+			goTo: async (target, opts) => stopped() ?? this.goTo(runner.id, step.verb, { target }, { using, ...opts }),
+			goToPoint: async (point, opts) => stopped() ?? this.goTo(runner.id, step.verb, { point }, opts),
+		} satisfies VerbCall<TCtx>;
 	}
 
 	private waitFor(runnerID:string, seconds:number, verb:string, met?:()=>boolean, unmet?:string):Promise<ArcResult> {
@@ -342,29 +357,6 @@ export class Dispatcher<TCtx> {
 		return this.waitFor(id, seconds, 'wait', replyTo.length > 0 ? met : undefined, unmet);
 	}
 
-	private handleCollectiveVerb(collective:Collective<TCtx>, runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined):ArcResult | Promise<ArcResult> {
-		if (step.verb === 'command') {
-			return this.handleIssue(collective, runner, step, ctx);
-		}
-		if (step.verb === 'tag' || step.verb === 'untag') {
-			const who = typeof step.args.who === 'string' ? step.args.who : '';
-			const name = typeof step.args.name === 'string' ? step.args.name : '';
-			if (!who || !name) {
-				return { status: 'failed', verb: step.verb, reason: `${step.verb} needs who and name` };
-			}
-			const cat = internalsOf(this._director).watches.catalog(runner, ctx);
-			const characters = cat ? evaluateWho(who, cat, collective) : [];
-			if (step.verb === 'tag') {
-				collective.tagCharacters(characters, name);
-			}
-			else {
-				collective.untagCharacters(characters, name);
-			}
-			return { status: 'ok', verb: step.verb };
-		}
-		return { status: 'failed', verb: step.verb, reason: `unhandled ${step.verb}` };
-	}
-
 	/** An alias step: its arc, filled from its args, run in its place by the same runner. */
 	private async runAlias(runner:ArcRunner<TCtx>, step:Step):Promise<ArcResult> {
 		const director = this._director;
@@ -387,36 +379,108 @@ export class Dispatcher<TCtx> {
 		return { ...result, verb: step.verb };
 	}
 
-	/** Handles the `command` verb produced by {@link Collective}s. */
-	private handleIssue(collective:Collective<TCtx>, issuer:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined):ArcResult | Promise<ArcResult> {
-		// Validation keeps command at an Arc's root; an alias or a host's law can still bring one to a unit, which takes orders.
-		if (issuer !== collective.voice) {
-			return { status: 'failed', verb: 'command', reason: 'only your commander issues orders' };
+	/** `tag` / `untag`: a collective's own tags on whom `who` picks of its characters. */
+	private tag({ runner, verb, args, ctx }:RunnerCall<TCtx>):ArcResult {
+		const collective = collectiveOf(runner);
+		const who = typeof args.who === 'string' ? args.who : '';
+		const name = typeof args.name === 'string' ? args.name : '';
+		if (!collective) {
+			return { status: 'failed', verb, reason: `${verb} needs a collective` };
 		}
+		if (!who || !name) {
+			return { status: 'failed', verb, reason: `${verb} needs who and name` };
+		}
+		const cat = internalsOf(this._director).watches.catalog(runner, ctx);
+		const characters = cat ? evaluateWho(who, cat, collective) : [];
+		if (verb === 'tag') {
+			collective.tagCharacters(characters, name);
+		}
+		else {
+			collective.untagCharacters(characters, name);
+		}
+		return { status: 'ok', verb };
+	}
+
+	/**
+	 * Whom `who` picks of those `runner` speaks for may order (`ArcRunner.commands`): its collective's characters, a
+	 * gamemaster's cast; else why none. Only the voice of that authority gives orders.
+	 */
+	private troopsOf({ runner, verb, args, ctx }:RunnerCall<TCtx>):Character<TCtx>[] | ArcResult {
+		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb, reason });
+		const authority = collectiveOf(runner) ?? runner;
+		// Validation keeps command at an Arc's root; an alias or a host's law can still bring one to a unit, which takes orders.
+		if (runner !== authority.voice) {
+			return fail('only your commander issues orders');
+		}
+		const who = typeof args.who === 'string' ? args.who.trim() : '';
+		if (!who) {
+			return fail(`${verb} needs who`);
+		}
+		const cat = internalsOf(this._director).watches.catalog(runner, ctx);
+		const named = authority instanceof Collective ? (cat ? evaluateWho(who, cat, authority) : []) : this.charactersIn(who, cat);
+		const troops = named.filter((c) => authority.commands(c));
+		if (troops.length > 0) {
+			return troops;
+		}
+		if (named.length === 0) {
+			return fail(noUnitReason(who, cat));
+		}
+		return fail(authority instanceof Collective ? `${verb} never lands on the commander` : (name) => `${named.map((c) => name(c.id)).join(', ')} takes no orders from you`);
+	}
+
+	/** The characters `who` picks: one by its id, or an expression read over `catalog`. */
+	private charactersIn(who:string, catalog:Catalog | undefined):Character<TCtx>[] {
+		const one = this._director.character(who);
+		if (one) {
+			return [one];
+		}
+		const r = catalog && evaluate(who, catalog);
+		return r && !r.error ? idsInVal(r.value).flatMap((id) => this._director.character(id) ?? []) : [];
+	}
+
+	/** `command`: whom `who` picks takes `arc` as its program, from a collective's voice or a gamemaster. */
+	private issue(call:RunnerCall<TCtx>):ArcResult {
 		const verbs = this._director.verbs;
-		const who = typeof step.args.who === 'string' ? step.args.who.trim() : '';
-		const arc = arcArg(step.args.arc, verbs);
-		if (!who || !arc) {
+		const arc = arcArg(call.args.arc, verbs);
+		if (!arc) {
 			return { status: 'failed', verb: 'command', reason: 'command needs who and arc' };
 		}
-		const cat = internalsOf(this._director).watches.catalog(issuer, ctx);
-		const named = cat ? evaluateWho(who, cat, collective) : [];
-		const troops = named.filter((c) => c !== collective.commander);
-		if (troops.length === 0) {
-			return { status: 'failed', verb: 'command', reason: named.length > 0 ? 'command never lands on the commander' : noUnitReason(who, cat) };
+		const troops = this.troopsOf(call);
+		if ('status' in troops) {
+			return troops;
 		}
-		const maxUnits = collective.maxUnitsPerCommand;
+		const authority = collectiveOf(call.runner) ?? call.runner;
+		const maxUnits = authority instanceof Collective ? authority.maxUnitsPerCommand : undefined;
 		if (maxUnits !== undefined && troops.length > maxUnits) {
 			return { status: 'failed', verb: 'command', reason: `that is ${troops.length} units; a command names ${maxUnits === 1 ? 'one' : `at most ${maxUnits}`}` };
 		}
-		const group = typeof step.args.group === 'string' ? step.args.group : undefined;
+		const group = typeof call.args.group === 'string' ? call.args.group : undefined;
 		const taking = troops.filter((c) => !c.runs(arc));
-		const name = collective.command(troops, arc, group, step.args.append === true);
+		const name = authority.command(troops, arc, group, call.args.append === true);
 		if (taking.length > 0) {
-			internalsOf(this._director).tell('onThink', { kind: 'command', who: issuer.voice.id, to: taking.map((c) => c.id), arc, text: formatArc(arc, verbs) });
+			internalsOf(this._director).tell('onThink', { kind: 'command', who: call.runner.voice.id, to: taking.map((c) => c.id), arc, text: formatArc(arc, verbs) });
 		}
 		// A group ordered without its name gets one, and is told it.
 		return name && !group?.trim() ? { status: 'ok', verb: 'command', reason: `no group= given: called them ${name}` } : { status: 'ok', verb: 'command' };
+	}
+
+	/**
+	 * `tell`: the minds of whom `who` picks learn `text`, a major event each decides on for itself, kept by id from the
+	 * teller's words so each reads it in its own names.
+	 */
+	private tellTroops(call:RunnerCall<TCtx>):ArcResult {
+		const text = typeof call.args.text === 'string' ? call.args.text.trim() : '';
+		if (!text) {
+			return { status: 'failed', verb: 'tell', reason: 'tell needs text' };
+		}
+		const troops = this.troopsOf(call);
+		if ('status' in troops) {
+			return troops;
+		}
+		const book = call.runner.mind?.persona.names;
+		const line = book ? parseTextWithIDs(text, (word) => book.idOf(word)) : [text];
+		this._director.pushEvent({ kind: 'Told', text: namingText(line), knownBy: troops.map((c) => c.id), major: true, remember: true });
+		return { status: 'ok', verb: 'tell' };
 	}
 
 	/**
@@ -541,25 +605,32 @@ export class Dispatcher<TCtx> {
 		return undefined;
 	}
 
-	/** An order that reaches no one right now, whom it asks for being a matter of who stands. Its own earlier groups count. */
+	/**
+	 * An order that reaches no one right now, whom it asks for being a matter of who stands: a `command` or `tell` whose
+	 * `who` picks none of those `owner` may order. Its own earlier groups count.
+	 */
 	private commandProblem(owner:ArcRunner<TCtx>, arc:Arc):string | undefined {
-		const collective = collectiveOf(owner);
-		const catalog = collective && internalsOf(this._director).watches.catalog(owner.voice);
-		if (!collective || !catalog) {
+		if (!arc.some((step) => step.verb === 'command' || step.verb === 'tell')) {
+			return undefined;
+		}
+		const authority = collectiveOf(owner) ?? owner;
+		const catalog = internalsOf(this._director).watches.catalog(owner.voice);
+		// A collective reads `who` over its view; a gamemaster finds a character by its id without one.
+		if (authority instanceof Collective && !catalog) {
 			return undefined;
 		}
 		const groups:string[] = [];
 		for (const step of arc) {
-			if (step.verb !== 'command' || typeof step.args.who !== 'string') {
+			if ((step.verb !== 'command' && step.verb !== 'tell') || typeof step.args.who !== 'string') {
 				continue;
 			}
 			const who = step.args.who;
-			const named = evaluateWho(who, catalog, collective);
+			const named = authority instanceof Collective ? evaluateWho(who, catalog!, authority) : this.charactersIn(who, catalog);
 			if (named.length === 0 && !groups.some((group) => who.includes(group))) {
 				return noUnitReason(who, catalog);
 			}
-			if (named.length > 0 && named.every((character) => character === collective.commander)) {
-				return 'command never lands on the commander';
+			if (named.length > 0 && !named.some((character) => authority.commands(character))) {
+				return authority instanceof Collective ? `${step.verb} never lands on the commander` : `${named.map((c) => owner.mind?.nameOf(c.id) ?? c.id).join(', ')} takes no orders from you`;
 			}
 			if (typeof step.args.group === 'string') {
 				groups.push(step.args.group);

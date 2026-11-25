@@ -332,7 +332,7 @@ export function mindTools<TCtx>():Record<string, ToolSpec<TCtx>> {
 }
 
 /** What a goal pass may write in `text`: only the verbs that edit goals and identity. */
-const GOAL_VERBS = new VerbRegistry().addAll(STOCK_VERB_DEFS, 'set_goal', 'drop_goal', 'finish_goal', 'set_identity');
+const GOAL_VERBS = new VerbRegistry().addAll(STOCK_VERB_DEFS, 'set_goal', 'drop_goal', 'finish_goal', 'set_identity').withoutArg('set_identity', 'who');
 
 /** What a goal pass replies under `schema`: the whole goal list (empty to keep it), and an identity patch if one is due. */
 const GOALS_SCHEMA:JsonSchema = {
@@ -1719,7 +1719,9 @@ export class Mind<TCtx = unknown> {
 
 	/** The schema the server must follow under `schema`; otherwise none, and the reply is parsed as written. */
 	private replyFormat(verbs:VerbRegistry, format:ArcFormat):JsonSchemaResponseFormat | undefined {
-		const catalog = this.setting('offerAppendedCommands') ? verbs.nested() : verbs.nested().withoutArg('command', 'append');
+		const appends = this.setting('offerAppendedCommands') ? verbs.nested() : verbs.nested().withoutArg('command', 'append');
+		// Only a runner that recasts others is offered set_identity(who): its own verbs say so.
+		const catalog = verbs.get('set_identity')?.args.who ? appends : appends.withoutArg('set_identity', 'who');
 		return format === 'schema' ? { name: 'reply', schema: replySchema(catalog, this.replyTools(), this.setting('explicitThinkAllowedInside')), strict: true } : undefined;
 	}
 
@@ -1941,7 +1943,13 @@ export class Mind<TCtx = unknown> {
 			return { status: 'ok', verb: 'drop_goal' };
 		}
 		if (step.verb === 'set_identity') {
-			const changed = by.persona.applyIdentityPatch(step.args, this._now);
+			// With a `who`, one it commands is recast: a gamemaster's way.
+			const who = typeof step.args.who === 'string' && step.args.who !== by.id ? step.args.who : undefined;
+			const target = who === undefined ? by : by.follower(who);
+			if (!target) {
+				return { status: 'failed', verb: 'set_identity', reason: (name) => `${name(who!)} takes no orders from you` };
+			}
+			const changed = target.persona.applyIdentityPatch(step.args, this._now);
 			return { status: changed ? 'ok' : 'failed', verb: 'set_identity', reason: changed ? undefined : 'nothing to change' };
 		}
 		return undefined;

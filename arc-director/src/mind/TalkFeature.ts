@@ -229,9 +229,20 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		return this.listenerFor(observerID)?.mind?.nameOf(id) ?? id;
 	}
 
-	/** Ids currently close enough to talk to `speakerID`. */
+	/** Ids currently close enough to talk to `speakerID`: every character, for one with no body. */
 	public nearby(speakerID:string):string[] {
+		if (this.bodiless(speakerID)) {
+			return this.director.characters().map((c) => c.id).filter((id) => id !== speakerID);
+		}
 		return this.sense.others(speakerID).filter((id) => id && id !== speakerID && this.sense.inRange(speakerID, id));
+	}
+
+	/**
+	 * Whether `id` speaks with no body (a gamemaster's narration): never out of range, its words reach whom it names, else
+	 * everyone the host lets hear it, and no one turns to it. How it is shown is the host's (`onSpoke`).
+	 */
+	private bodiless(id:string):boolean {
+		return this.attached && internalsOf(this.director).cast.rows.get(id)?.runner.embodied === false;
 	}
 
 	/** Whether `listenerID` would make out `speakerID`'s words said `as` a tone, not just hear them muffled. */
@@ -241,6 +252,9 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** How `listenerID` hears a line `speakerID` says `as` a tone: the host's `heardAs`, else hearing's, else every word. */
 	private heardAs(speakerID:string, listenerID:string, as?:SayTone):'words' | 'muffled' | undefined {
+		if (this.bodiless(speakerID)) {
+			return 'words';
+		}
 		const hearing = this.hearing();
 		return this.sense.heardAs ? this.sense.heardAs(speakerID, listenerID, as) : hearing ? hearing.speech(speakerID, listenerID, this.toneOf(as)) : 'words';
 	}
@@ -369,7 +383,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const mind = this.attached ? this.director.character(speakerID)?.mind : undefined;
 		for (const name of targets) {
-			if (!this.sense.inRange(speakerID, name)) {
+			if (!this.bodiless(speakerID) && !this.sense.inRange(speakerID, name)) {
 				return { ok: false, reason: (named) => `${named(name)} is not in earshot`, nearby };
 			}
 			if (mind && !this.canTell(mind.thinkThread(), name, mind)) {
@@ -400,7 +414,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		const feeling = this.feelingOf(speakerID);
 		const how = { ...tone ? { as } : {}, ...feeling ? { feeling } : {} };
 		// Kept by id from the speaker's words once: each listener hears its own names, a screen the speaker's.
-		const book = this.attached ? this.director.character(speakerID)?.mind?.persona.names : undefined;
+		const book = this.attached ? internalsOf(this.director).cast.rows.get(speakerID)?.runner.mind?.persona.names : undefined;
 		// A voice's name stays a word: said aloud, it names no one the listener could tell.
 		const line = book ? parseTextWithIDs(this.aloud(speakerID, spoken, book, targets), (word) => [book.idOf(word)].find((id) => id === undefined || personOf(id) === id)) : [spoken];
 		const display = (id:string):string => book?.display(id) ?? id;
@@ -641,7 +655,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	private oneWay(who:string, toward:string):void {
-		if (!who || !toward || who === toward) {
+		if (!who || !toward || who === toward || this.bodiless(who) || this.bodiless(toward)) {
 			return;
 		}
 		this.sense.face?.(who, toward);

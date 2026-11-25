@@ -3,7 +3,7 @@ import type { ArcRunner } from '../character/arc-runner.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { Feature, type FeatureTick } from '../director/Feature.js';
 import type { Mind } from '../mind/mind.js';
-import { callEach, type VerbCall } from '../director/director-types.js';
+import { callEach, type RunnerCall } from '../director/director-types.js';
 import { axesOf, clarityOf, poseOf } from '../world/lookup.js';
 import { add, distance, dot, sub } from '../world/vec.js';
 import { Medium, type Vec } from '../world/world-types.js';
@@ -66,7 +66,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** The sounds going on, by name and where. */
 	private readonly _sounds = new Map<string, Made<TCtx>>();
 	/** What ends each verb's own sound once the verb ends. */
-	private readonly _hushes = new WeakMap<VerbCall<TCtx>, ()=>void>();
+	private readonly _hushes = new WeakMap<RunnerCall<TCtx>, ()=>void>();
 	/** Each noisy verb's help as it was registered, before this added how far its sound carries. */
 	private readonly _baseHelp = new Map<string, string | undefined>();
 	private _polledAt = -Infinity;
@@ -161,18 +161,18 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A verb's sound goes on while it runs, unless it says how long it lasts itself. */
-	public override hostVerbStarted(call:VerbCall<TCtx>):void {
+	public override hostVerbStarted(call:RunnerCall<TCtx>):void {
 		const noise = this._noise.get(call.verb);
 		if (!noise) {
 			return;
 		}
-		const hush = this.emit(call.character.id, noise.seconds === undefined ? { ...noise, seconds: Infinity } : noise);
+		const hush = this.emit(call.runner.id, noise.seconds === undefined ? { ...noise, seconds: Infinity } : noise);
 		if (noise.seconds === undefined) {
 			this._hushes.set(call, hush);
 		}
 	}
 
-	public override hostVerbEnded(call:VerbCall<TCtx>):void {
+	public override hostVerbEnded(call:RunnerCall<TCtx>):void {
 		this._hushes.get(call)?.();
 	}
 

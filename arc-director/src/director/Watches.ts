@@ -142,7 +142,7 @@ export class Watches<TCtx> {
 		const ago = lastTimestamp !== undefined && Number.isFinite(lastTimestamp)
 			? Math.max(0, director.time - lastTimestamp)
 			: undefined;
-		const parts = internalsOf(director).features.map((feature) => feature.watchKernels(runner));
+		const parts = [...internalsOf(director).features.map((feature) => feature.watchKernels(runner)), runner.watchKernels()];
 		const sight = director.getFeature(SightFeature);
 		const added = Object.assign({}, ...parts) as Partial<CatalogInputs>;
 		// What happened since its mind last thought, as `events`: `events.filter("sound")`. A unit reads its collective's.

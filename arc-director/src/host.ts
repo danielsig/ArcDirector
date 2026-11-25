@@ -27,7 +27,7 @@ export type { TalkSense } from './mind/talk.js';
 export type { ExprEntity, ExprVal, NativeFn } from './expr/index.js';
 
 // Specs: who is in the cast, and what they may do.
-export type { CharacterSpec, CollectiveSpec, Requirement, StandingChoice } from './director/director-types.js';
+export type { CharacterSpec, CollectiveSpec, GamemasterSpec, Gauge, Requirement, StandingChoice } from './director/director-types.js';
 export type { Goal, Kit, KitSource } from './character/character-types.js';
 export type { LawSpec } from './arc/laws.js';
 export type { RegionSpec } from './director/RegionsFeature.js';
@@ -35,7 +35,7 @@ export type { ArgSpec, VerbArgKind, VerbDef, VerbSpec } from './arc/stock-verbs.
 export type { JsonValue } from './json.js';
 
 // What the director tells the host, and asks of it.
-export type { DirectorLog, NameObserver, SeenName, VerbCall, VerbHandler } from './director/director-types.js';
+export type { DirectorLog, NameObserver, SeenName, RunnerCall, RunnerHandler, VerbCall, VerbHandler } from './director/director-types.js';
 export type { ArcFormat, MindEvent, Sense, ThinkEvent, ToolSpec } from './mind/mind-types.js';
 export type { NameTarget } from './character/NameBook.js';
 export type { ArcResult, ArcStatus, Join } from './arc/arc-types.js';

@@ -1,5 +1,6 @@
 import type { Step, StepArg } from './arc-types.js';
 import { STOCK_COLLECTIVE_VERB_DEFS, type StockCollectiveVerb } from '../collective/collective-verbs.js';
+import { STOCK_GAMEMASTER_VERB_DEFS, type StockGamemasterVerb } from '../character/gamemaster-verbs.js';
 import { meet, type ArgConstraint, type ArgPath } from './constraints.js';
 import { SayTone } from '../mind/talk.js';
 import { Channel } from './Channel.js';
@@ -239,6 +240,11 @@ export class VerbRegistry {
 		return this.addAll(STOCK_COLLECTIVE_VERB_DEFS, ...verbs);
 	}
 
+	/** Schema only: a gamemaster's verbs (`tell`, `script`, `unscript`), and `command`, which it shares with a collective. */
+	public addStockGamemaster(...verbs:StockGamemasterVerb[]):this {
+		return this.addAll(STOCK_COLLECTIVE_VERB_DEFS, 'command').addAll(STOCK_GAMEMASTER_VERB_DEFS, ...verbs);
+	}
+
 	/** Told after each change but a {@link redefine}. */
 	protected changed():void {}
 
@@ -461,7 +467,7 @@ export const STOCK_VERB_DEFS = {
 	set_goal: { args: { goal: 'text', priority: 'number?' }, seen: 'thinking', channel: Channel.None },
 	drop_goal: { args: { goal: 'text?' }, seen: 'thinking', channel: Channel.None },
 	finish_goal: { args: { goal: 'text?' }, help: 'it is done', seen: 'thinking', channel: Channel.None },
-	set_identity: { args: { role: 'string?', traits: 'string[]?' }, seen: 'thinking', channel: Channel.None },
+	set_identity: { args: { role: 'string?', traits: 'string[]?', who: 'id?' }, seen: 'thinking', channel: Channel.None },
 	watch: { args: { name: 'string', expr: 'expr' }, channel: Channel.None },
 	unwatch: { args: { name: 'string' }, channel: Channel.None },
 	focus: { args: { expr: 'expr' }, channel: Channel.None },

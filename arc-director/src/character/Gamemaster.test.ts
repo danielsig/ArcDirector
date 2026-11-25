@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { parseArcText } from '../arc/arc-parse.js';
+import { Channel } from '../arc/Channel.js';
+import type { ArcResult } from '../arc/arc-types.js';
+import { ArcDirector } from '../director/ArcDirector.js';
+import '../director/shortcuts.js';
+import type { GamemasterSpec, RunnerCall, VerbCall } from '../director/director-types.js';
+import { showNamingText } from './text-with-ids.js';
+import { dummyEntity } from '../expr/natives.js';
+import { sleep } from '../turn.js';
+
+type Ctx = { id:string };
+
+const CAST = ['Mira', 'Rolf', 'Player'];
+
+/** A glen with Mira and Rolf, who think, the Player, who does not, and a gamemaster over them. */
+async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:VerbCall<Ctx>[]; reply?:string } = {}):Promise<ArcDirector<Ctx>> {
+	return new ArcDirector<Ctx>()
+		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+		.withIntervals({ watch: 0, think: 0 })
+		.addFake({ chat: async () => ({ content: opts.reply ?? 'wait()', toolCalls: [] }) })
+		.withVerbs((v) => v.addStock().addStockGamemaster())
+		.withDefaultKit({ verbs: ['go_to', 'say', 'wait', 'set_identity'] })
+		.withContext((id) => ({ id }))
+		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: CAST.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] })), items: [] }))
+		.withTalk({ inRange: () => false, others: (id) => CAST.filter((o) => o !== id) })
+		.onVerb((call) => {
+			opts.calls?.push(call);
+			return { status: 'ok', verb: call.verb };
+		})
+		.addCharacter({ id: 'Mira', mind: {}, identity: { role: 'a baker' } })
+		.addCharacter({ id: 'Rolf', mind: {} })
+		.addCharacter({ id: 'Player' })
+		.addGamemaster({ id: 'Gamemaster', identity: { role: 'the gamemaster of the glen' }, ...spec })
+		.connect();
+}
+
+/** Run `text` as the gamemaster's own step, as its arcs do. */
+function run(director:ArcDirector<Ctx>, text:string):Promise<ArcResult> {
+	const gamemaster = director.gamemaster('Gamemaster')!;
+	return gamemaster.perform(parseArcText(text, director.verbs)[0]);
+}
+
+describe('Gamemaster', () => {
+	it('is a bodiless runner with a mind of its own, in the cast and its saves', async () => {
+		const director = await glen();
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		assert.equal(gamemaster.embodied, false);
+		assert.equal(gamemaster.voice, gamemaster);
+		assert.ok(director.minds().includes(gamemaster.mind));
+		assert.ok(gamemaster.refreshKit().verbs.includes('tell') && gamemaster.activeVerbs().has('command'));
+		assert.throws(() => director.addCharacter({ id: 'Gamemaster' }), /already a character, a collective or a gamemaster/);
+		gamemaster.addLaw({ name: 'wolves', watch: 'true', arc: 'wait(5)' });
+		const saved = director.exportCast();
+		assert.ok(saved.gamemasters?.Gamemaster);
+		const again = await glen();
+		again.restoreCast(saved);
+		assert.deepEqual(again.gamemaster('Gamemaster')!.laws.map((law) => law.name), ['wolves']);
+		director.removeGamemaster('Gamemaster');
+		assert.equal(director.gamemaster('Gamemaster'), undefined);
+		assert.ok(!director.minds().some((mind) => mind.id === 'Gamemaster'));
+	});
+
+	it('thinks and runs what it writes, with nothing a body does', async () => {
+		const director = await glen({}, { reply: 'remember(content="The glen is quiet")' });
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		await gamemaster.mind.tick(1);
+		await sleep(10);
+		assert.equal(gamemaster.lastResult?.status, 'ok');
+		assert.match(gamemaster.persona.memory.all().map((m) => showNamingText(m.text)).join('\n'), /glen is quiet/);
+		const walk = await run(director, 'go_to(Mira)');
+		assert.equal(walk.status, 'failed');
+	});
+
+	it('commands a character with a mind, and is refused the Player', async () => {
+		const calls:VerbCall<Ctx>[] = [];
+		const director = await glen({}, { calls });
+		const ok = await run(director, 'command(who=Mira) { go_to(Well) }');
+		assert.equal(ok.status, 'ok');
+		await sleep(10);
+		assert.deepEqual(calls.map((call) => [call.character.id, call.verb]), [['Mira', 'go_to']]);
+		const refused = await run(director, 'command(who=Player) { go_to(Well) }');
+		assert.equal(refused.status, 'failed');
+		assert.match(showNamingText(refused.reason ?? ''), /Player takes no orders from you/);
+	});
+
+	it('commands only whom its host lets it', async () => {
+		const director = await glen({ commands: (character) => character.id !== 'Rolf' });
+		assert.equal((await run(director, 'command(who=Rolf) { go_to(Well) }')).status, 'failed');
+		assert.equal((await run(director, 'tell(who=Mira, text="The mill has flour")')).status, 'ok');
+	});
+
+	it('tells a mind something it decides on itself, and no other', async () => {
+		const director = await glen();
+		const result = await run(director, 'tell(who=Mira, text="Flour has come to the mill")');
+		assert.equal(result.status, 'ok');
+		const told = director.character('Mira')!.mind!.events().find((e) => e.kind === 'Told');
+		assert.ok(told?.major);
+		assert.match(showNamingText(told.text), /Flour has come to the mill/);
+		assert.ok(!director.character('Rolf')!.mind!.events().some((e) => e.kind === 'Told'));
+	});
+
+	it('recasts one it commands with set_identity(who), offered only to it', async () => {
+		const director = await glen();
+		const result = await run(director, 'set_identity(who=Mira, role="the hamlet\'s baker")');
+		assert.equal(result.status, 'ok');
+		assert.equal(director.character('Mira')!.persona.identity.role, 'the hamlet\'s baker');
+		assert.ok(director.gamemaster('Gamemaster')!.activeVerbs().get('set_identity')?.args.who);
+		assert.equal(director.character('Mira')!.activeVerbs().get('set_identity')?.args.who, undefined);
+	});
+
+	it('keeps gauges in its prompt and its watches', async () => {
+		let tension = 3;
+		const director = await glen({ gauges: { tension: () => tension } });
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		assert.equal(director.isMet('Mira', 'tension > 2'), false, 'no one else reads its gauges');
+		const catalog = director.catalogOf(gamemaster, { id: 'Gamemaster' })!;
+		assert.ok(catalog.names.has('tension'));
+		assert.match(gamemaster.promptSection(gamemaster.mind), /Gauges: tension 3\./);
+		tension = 7;
+		assert.match(gamemaster.promptSection(gamemaster.mind), /Gauges: tension 7\./);
+		assert.match(gamemaster.promptSection(gamemaster.mind), /\| Mira \|/);
+		assert.doesNotMatch(gamemaster.promptSection(gamemaster.mind), /\| Player \|/);
+	});
+
+	it('runs a script over and over until unscript', async () => {
+		const director = await glen();
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		assert.equal((await run(director, 'script(name=Waves) { wait(1) }')).status, 'ok');
+		assert.deepEqual(gamemaster.laws.map((law) => [law.name, law.watch]), [['Waves', 'true']]);
+		director.tick(0.1);
+		assert.ok(gamemaster.busy);
+		assert.equal((await run(director, 'unscript(name=Waves)')).status, 'ok');
+		assert.deepEqual(gamemaster.laws, []);
+	});
+
+	it('narrates with say: never out of range, to whom it names, with no walk', async () => {
+		const director = await glen();
+		const result = await run(director, 'say("A cold wind rises.", to=Mira)');
+		assert.equal(result.status, 'ok');
+		assert.ok(director.character('Mira')!.mind!.events().some((e) => e.kind === 'HeardSpeech'));
+	});
+
+	it('runs a host verb on no channel through a RunnerCall, and no body verb', async () => {
+		const seen:RunnerCall<Ctx>[] = [];
+		const director = await glen();
+		director.withVerbs((v) => v.add('storm', { channel: Channel.None, args: { at: 'id' }, handler: (call) => {
+			seen.push(call);
+			return { status: 'ok', verb: 'storm' };
+		} }));
+		director.gamemaster('Gamemaster')!.kit = { verbs: ['storm', 'go_to'] };
+		assert.equal((await run(director, 'storm(at=Mira)')).status, 'ok');
+		assert.equal(seen[0]?.runner.id, 'Gamemaster');
+		assert.ok(!('character' in seen[0]));
+		assert.match(showNamingText((await run(director, 'go_to(Mira)')).reason ?? ''), /not a character in this scene/);
+	});
+});

@@ -9,6 +9,7 @@ import { Character, type CharacterJSON } from '../character/Character.js';
 import type { KitSource } from '../character/character-types.js';
 import type { NameTarget } from '../character/NameBook.js';
 import { Collective, type CollectiveJSON } from '../collective/Collective.js';
+import { Gamemaster, type GamemasterJSON } from '../character/Gamemaster.js';
 import { idsIn, namedText } from '../character/text-with-ids.js';
 import { hand, internalsOf } from '../internals.js';
 import { Mind, mindTools, type MindSettings } from '../mind/mind.js';
@@ -20,7 +21,7 @@ import { evaluateWho, lawMatches } from '../collective/who.js';
 import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcPick, type ArcSession, type LastChoice } from '../arc/run.js';
 import { PriorityThinkQueue, type MindQueue, type ThinkReason, type ThinkRow } from '../think/queue.js';
 import { FAILED_ARC_SCORE } from '../think/scheduler.js';
-import { callEach, type CharacterSpec, type CollectiveSpec, type DirectorLog, type KernelSource, type SeenName, type VerbCall, type VerbHandler } from './director-types.js';
+import { callEach, type CharacterSpec, type CollectiveSpec, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type VerbCall, type VerbHandler } from './director-types.js';
 import { ModelRegistry, type LiveModel } from './model-registry.js';
 import type { ModelProvider } from './ModelProvider.js';
 import type { JsonValue } from '../json.js';
@@ -44,6 +45,7 @@ const RETRY_SECONDS = 3;
 export type CastJSON = {
 	characters:Record<string, CharacterJSON>;
 	collectives:Record<string, CollectiveJSON>;
+	gamemasters?:Record<string, GamemasterJSON>;
 	/** Every memory of the cast, once each, with who knows it. */
 	memories:MemoryJSON[];
 	/** Each feature's own state, by its `saveKey` (`Feature.toJSON`): the open offers, the feelings shown. */
@@ -346,6 +348,9 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			}
 			this.tickCollectiveLaws(runner);
 		}
+		for (const runner of this.gamemasters()) {
+			this.tickLaws(runner);
+		}
 	}
 
 	public dispose():void {
@@ -379,6 +384,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	private needsChat():boolean {
 		return this.models.roles.length === 0
 			|| this._cast.collectiveSpecs.length > 0
+			|| this._cast.gamemasterSpecs.length > 0
 			|| this._cast.solo.some((spec) => spec.mind)
 			|| Object.values(this._cast.stored?.characters ?? {}).some((json) => json.mind);
 	}
@@ -565,7 +571,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this;
 	}
 
-	/** After a host verb resolves. `say` does not come through here. Each call adds a listener. */
+	/** After a host verb a character runs resolves. `say` does not come through here. Each call adds a listener. */
 	public onStep(fn:(call:VerbCall<TCtx>, result:ArcResult)=>void):this {
 		this._listeners.onStep.push(fn);
 		return this;
@@ -583,12 +589,21 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	private handleLaw(runner:ArcRunner<TCtx>, step:Step):ArcResult {
 		const home = runner.isVoice ? collectiveOf(runner) ?? runner : runner;
 		const name = typeof step.args.name === 'string' && step.args.name ? step.args.name : undefined;
-		if (step.verb === 'unlaw') {
+		if (step.verb === 'script') {
+			// A script is a law that is always true and loops: what runs beside all else until it is stopped.
+			const arc = arcArg(step.args.arc, this.verbs);
+			if (!name || !arc) {
+				return { status: 'failed', verb: 'script', reason: 'script needs name and arc' };
+			}
+			const ran = this.handleLaw(runner, { verb: 'law', args: { name, watch: 'true', arc: [{ verb: 'loop', args: { arc } }] } });
+			return { ...ran, verb: 'script' };
+		}
+		if (step.verb === 'unlaw' || step.verb === 'unscript') {
 			if (!name) {
-				return { status: 'failed', verb: 'unlaw', reason: 'unlaw needs name' };
+				return { status: 'failed', verb: step.verb, reason: `${step.verb} needs name` };
 			}
 			home.removeLaw(name);
-			return { status: 'ok', verb: 'unlaw' };
+			return { status: 'ok', verb: step.verb };
 		}
 		const who = typeof step.args.who === 'string' ? step.args.who : undefined;
 		if (who && !home.lawsTakeWho()) {
@@ -837,6 +852,40 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this;
 	}
 
+	/**
+	 * A gamemaster: a bodiless runner with a mind of its own that runs the game, commands and tells the cast's minds
+	 * (`commands` says whom), and keeps its gauges in view. Its id must be new among the cast. A spec without a `kit`
+	 * gets the gamemaster verbs this director registers (`addStockGamemaster`).
+	 */
+	public addGamemaster(spec:GamemasterSpec<TCtx>):this {
+		const cast = this._cast;
+		cast.claimID(spec.id);
+		cast.gamemasterSpecs.push(spec);
+		if (this._wired) {
+			cast.reportMissingNames(spec.kit ? [spec] : []);
+			cast.wireGamemaster(spec);
+		}
+		return this;
+	}
+
+	/** Remove a gamemaster: its laws and scripts stop, and its mind thinks no more. */
+	public removeGamemaster(id:string):this {
+		remove(this._cast.gamemasterSpecs, id);
+		this._cast.dropGamemaster(id);
+		return this;
+	}
+
+	public gamemaster(id:string):Gamemaster<TCtx> | undefined {
+		this.wire();
+		const runner = this._cast.rows.get(id)?.runner;
+		return runner instanceof Gamemaster ? runner : undefined;
+	}
+
+	public gamemasters():Gamemaster<TCtx>[] {
+		this.wire();
+		return [...this._cast.rows.values()].flatMap(({ runner }) => (runner instanceof Gamemaster ? [runner] : []));
+	}
+
 	/** Character `id`, on its own or in a collective. Like every accessor of the cast, it wires the cast first. */
 	public character(id:string):Character<TCtx> | undefined {
 		this.wire();
@@ -861,7 +910,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return [...this._cast.rows.values()].flatMap(({ runner }) => (runner instanceof Collective ? [runner] : []));
 	}
 
-	/** Every mind that thinks: characters' own, then collectives'. */
+	/** Every mind that thinks: characters' own, then collectives', then gamemasters'. */
 	public minds():Mind<TCtx>[] {
 		this.wire();
 		return this._cast.minds();
@@ -885,8 +934,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * it: ±Infinity as the largest number (a memory that never fades still never fades), NaN as null (unset).
 	 */
 	public exportCast():CastJSON {
-		for (const runner of [...this.characters(), ...this.collectives()]) {
-			runner.mind?.pruneNames();
+		for (const mind of this.minds()) {
+			mind.pruneNames();
 		}
 		const characters:Record<string, CharacterJSON> = {};
 		for (const character of this.characters()) {
@@ -903,7 +952,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 				features[feature.saveKey!] = json;
 			}
 		}
-		const cast:CastJSON = { characters, collectives, memories: this._cast.pool.toJSON(), features, time: this._time };
+		const gamemasters = Object.fromEntries(this.gamemasters().map((gamemaster) => [gamemaster.id, gamemaster.toJSON()]));
+		const cast:CastJSON = { characters, collectives, gamemasters, memories: this._cast.pool.toJSON(), features, time: this._time };
 		return JSON.parse(JSON.stringify(cast, (key, value:unknown) => (value === Infinity ? Number.MAX_VALUE : value === -Infinity ? -Number.MAX_VALUE : value))) as CastJSON;
 	}
 
@@ -989,8 +1039,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this._queue;
 	}
 
-	/** Laws and the live arc session of a character on its own. */
-	private tickLaws(character:Character<TCtx>):void {
+	/** Laws and the live arc session of a runner on its own: a character in no collective, or a gamemaster. */
+	private tickLaws(character:Character<TCtx> | Gamemaster<TCtx>):void {
 		if (character.laws.length === 0 && !character.arcSession) {
 			return;
 		}
@@ -1063,7 +1113,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 
 	/** The mind the queue knows as `id`: a character's own, or a collective's. */
 	private mindByID(id:string):Mind<TCtx> | undefined {
-		return ownMindOf(this.character(id)) ?? this.collective(id)?.mind;
+		return ownMindOf(this.character(id)) ?? this.collective(id)?.mind ?? this.gamemaster(id)?.mind;
 	}
 
 	/** Start every ready think, best first: each waits for a slot of its model, ranked there by its score. */
