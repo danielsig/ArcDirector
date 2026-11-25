@@ -115,9 +115,12 @@ class Grid {
 			transfer: ({ thing, from, to }) => {
 				const before = { holder: this.carry.get(thing), point: this.point.get(thing) };
 				if (thing !== 'gold') {
-					if (to === undefined) {
+					if (!to) {
 						this.carry.delete(thing);
-						this.point.set(thing, this.point.get(from)!);
+						// Put down where its holder is; a null `to` deletes it.
+						if (to === undefined) {
+							this.point.set(thing, this.point.get(from!)!);
+						}
 					}
 					else {
 						this.carry.set(thing, to);

@@ -1,6 +1,6 @@
 import { Channel } from '../arc/Channel.js';
 import { watchIsTrue } from '../arc/run.js';
-import { isArc, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
+import { isArc, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
 import type { VerbArgMap, VerbDef } from '../arc/stock-verbs.js';
 import { callEach, type RunnerCall } from '../director/director-types.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
@@ -11,9 +11,10 @@ import { evaluate } from '../expr/eval.js';
 import { Names, type Catalog } from '../expr/expr-types.js';
 import { dummyEntity } from '../expr/natives.js';
 import type { JsonValue } from '../json.js';
+import { mapExpr, namesOf } from '../mind/ids.js';
 import type { Mind } from '../mind/mind.js';
-import { checkDeal, pay, type Payment } from '../world/deal.js';
-import type { Transfer } from '../world/world-types.js';
+import { pay } from '../world/deal.js';
+import { bundleText } from '../world/offers.js';
 import type { ArcRunner } from './arc-runner.js';
 import { Gamemaster } from './Gamemaster.js';
 import { showNamingText, type NamingText } from './text-with-ids.js';
@@ -141,10 +142,6 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		const byGamemaster = runner instanceof Gamemaster;
 		// Only a gamemaster pays from anyone; any other quest pays from its giver.
 		const stranger = byGamemaster ? undefined : endings.flatMap((ending) => this.payments(ending, giver)).find((p) => p.from !== giver);
-		const none = endings.flatMap((ending) => this.payments(ending, giver)).find((p) => !(p.quantity > 0));
-		if (none) {
-			return fail(`an ending pays ${none.quantity} ${none.thing}: pay more than 0, or pay nothing`);
-		}
 		if (stranger) {
 			return fail((show) => `a quest pays only from its giver, ${show(giver)}, not ${show(stranger.from)}`);
 		}
@@ -153,14 +150,17 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (broken) {
 			return fail(broken);
 		}
-		// What an escrowed ending pays must be there to set aside now (a dry run: it is checked again when paid).
-		const set = endings.filter((ending) => ending.args.escrow === true).flatMap((ending) => this.payments(ending, giver));
-		const short = set.length > 0 ? this.refusal(set) : undefined;
-		if (short) {
-			return fail((show) => `${show(giver)} cannot set the reward aside: ${showNamingText(short, show)}`);
-		}
 		const each = args.each === true ? holders.map((holder) => [holder]) : [holders];
-		this._quests = [...this._quests.filter((q) => !(q.name === name && !q.ended)), ...each.map((some) => ({ ...draft, holders: some, arc: structuredClone(arc), done: [] }))];
+		// What an escrowed ending pays leaves its payer now, into nothing, once per quest handed out; paid, it is made
+		// again. An open quest of the same name is replaced: what it set aside comes back first, in the same deal.
+		const replaced = this.open().filter((q) => q.name === name);
+		const set = this.escrowed(draft, () => true).map((p) => ({ ...p, to: null }));
+		const moves = [...replaced.flatMap((q) => this.returns(q, () => true)), ...each.flatMap(() => set)];
+		const taken = moves.length > 0 ? pay(this.director.world, moves) : { ok: true };
+		if (!taken.ok) {
+			return fail((show) => `the reward cannot be set aside: ${showNamingText(taken.reason ?? 'refused', show)}`);
+		}
+		this._quests = [...this._quests.filter((q) => !replaced.includes(q)), ...each.map((some) => ({ ...draft, holders: some, arc: structuredClone(arc), done: [] }))];
 		for (const quest of this._quests.slice(-each.length)) {
 			this.director.pushEvent({ kind: 'Quest', text: (show) => `${show(giver)} gave ${quest.holders.map(show).join(' and ')} the quest ${name}: ${text}`, knownBy: [giver, ...quest.holders], major: true, remember: true });
 			this.tell({ kind: 'posted', quest });
@@ -188,28 +188,29 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** What an ending pays, from its block: each `transfer`, and a `give` (as models write it) as its giver paying. */
-	private payments(ending:Step, giver:string):Payment[] {
-		return (isArc(ending.args.arc) ? ending.args.arc : []).flatMap((step):Payment[] => {
-			const { thing, item, quantity, from, to } = step.args;
-			const count = typeof quantity === 'number' ? quantity : 1;
-			if (step.verb === 'transfer' && typeof thing === 'string' && typeof to === 'string') {
-				return [{ thing, quantity: count, from: typeof from === 'string' ? from : giver, to }];
-			}
-			return step.verb === 'give' && typeof item === 'string' && typeof to === 'string' ? [{ thing: item, quantity: count, from: giver, to }] : [];
+	private payments(ending:Step, giver:string):{ from:string; to:string; give:CountMap }[] {
+		return (isArc(ending.args.arc) ? ending.args.arc : []).flatMap((step) => {
+			const { item, quantity, from, to, give } = step.args as { item?:string; quantity?:number; from:string; to:string; give:CountMap };
+			return step.verb === 'transfer' ? [{ from, to, give }] : step.verb === 'give' && item ? [{ from: giver, to, give: { [item]: quantity ?? 1 } }] : [];
 		});
 	}
 
-	/** Why `payments` could not be made now, or nothing: a dry run, moving none. */
-	private refusal(payments:readonly Payment[]):NamingText | undefined {
-		const world = this.director.world;
-		if (!world?.transfers) {
-			return 'this world moves nothing';
+	/** What the escrowed endings of `quest` that `which` picks pay: set aside when it was handed out. */
+	private escrowed(quest:QuestRecord, which:(ending:Step)=>boolean) {
+		return quest.arc.filter((step) => step.verb === 'ending' && step.args.escrow === true && which(step)).flatMap((ending) => this.payments(ending, quest.giver));
+	}
+
+	/** The moves that give back what the escrowed endings of `quest` that `which` picks set aside: made for whoever paid. */
+	private returns(quest:QuestRecord, which:(ending:Step)=>boolean) {
+		return this.escrowed(quest, which).map((p) => ({ ...p, from: null, to: p.from }));
+	}
+
+	/** Give back what the escrowed endings of `quest` that `which` picks set aside. */
+	private refund(quest:QuestRecord, which:(ending:Step)=>boolean):void {
+		const back = this.returns(quest, which);
+		if (back.length > 0) {
+			pay(this.director.world, back);
 		}
-		const moves = payments.map((p):Transfer<unknown> | undefined => {
-			const [from, to] = [world.find(p.from), world.find(p.to)];
-			return from === undefined || to === undefined ? undefined : { verb: 'transfer', thing: p.thing, quantity: p.quantity, from, to };
-		});
-		return moves.includes(undefined) ? 'no one there to pay or be paid' : checkDeal(world, moves as Transfer<unknown>[]);
 	}
 
 	/** Each open quest moves on as its holders see the world: steps done, and the first ending whose watch holds. */
@@ -283,20 +284,25 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** End `quest` at `ending`: what it pays, paid at once or refused by the game; its block's other steps run as its writer's. */
 	private end(quest:QuestRecord, ending:Step):void {
 		const payments = this.payments(ending, quest.giver);
-		const paid = payments.length > 0 ? pay(this.director.world, payments) : { ok: true };
+		// An escrowed reward left its payer when the quest was handed out: it is made for whom it pays.
+		const moves = ending.args.escrow === true ? payments.map((p) => ({ ...p, from: null })) : payments;
+		const paid = payments.length > 0 ? pay(this.director.world, moves) : { ok: true };
+		// What the other escrowed endings set aside goes back, and this one's too when the game refused to pay it.
+		this.refund(quest, (other) => other !== ending || !paid.ok);
 		quest.ended = { ending: String(ending.args.name ?? ''), at: this.director.time, ...paid.ok ? {} : { refused: paid.reason ?? 'refused' } };
 		const writer = this.director.gamemaster(quest.writer) ?? this.director.character(quest.writer) ?? this.director.collective(quest.writer);
 		for (const step of (isArc(ending.args.arc) ? ending.args.arc : []).filter((s) => s.verb !== 'transfer' && s.verb !== 'give')) {
 			void writer?.perform(step).catch(() => undefined);
 		}
 		const said = (show:(id:string)=>string):string => (paid.ok
-			? payments.map((p) => ` ${show(p.from)} paid ${show(p.to)} ${p.quantity} ${p.thing}.`).join('')
+			? payments.map((p) => ` ${show(p.from)} paid ${show(p.to)} ${bundleText(p.give)}.`).join('')
 			: ` ${show(quest.giver)} could not pay: ${showNamingText(paid.reason ?? 'refused', show)}.`);
 		this.director.pushEvent({ kind: 'QuestEnded', text: (show) => `${quest.name} ended: ${quest.ended!.ending}.${said(show)}`, knownBy: [quest.giver, ...quest.holders], major: true, remember: true });
 		this.tell({ kind: 'ended', quest, part: quest.ended.ending });
 	}
 
 	private drop(quest:QuestRecord):void {
+		this.refund(quest, () => true);
 		this._quests = this._quests.filter((q) => q !== quest);
 		this.director.pushEvent({ kind: 'QuestEnded', text: (show) => `${show(quest.giver)} took back the quest ${quest.name}.`, knownBy: [quest.giver, ...quest.holders], major: true, remember: true });
 		this.tell({ kind: 'dropped', quest });
@@ -313,14 +319,23 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		return lines.length > 0 ? { quests: lines.join('\n') } : undefined;
 	}
 
-	/** One quest as `mind` reads it: `- FetchFlour, from Mira: Bring two Flour. Next: Buy two Flour. Ends: done → Mira pays you 5 gold; late.` */
+	/**
+	 * One quest as `mind` reads it: `- FetchFlour, from Mira: Bring two Flour. Next: Buy two Flour. Ends: done when me is
+	 * near Mira → Mira pays you 5 gold; late when quest.seconds > 600.` Each ending shows its watch: a 12B model told
+	 * only the endings' names went the quest's way 2 times in 10, told their watches 10 in 10.
+	 */
 	private line(quest:QuestRecord, mind:Mind<TCtx>, ids:readonly string[]):string {
 		const show = (id:string):string => (ids.includes(id) ? 'you' : mind.nameOf(id));
-		const whose = quest.holders.some((id) => ids.includes(id)) ? `from ${show(quest.giver)}` : `for ${quest.holders.map(show).join(' and ')}`;
+		const holds = quest.holders.some((id) => ids.includes(id));
+		const whose = holds ? `from ${show(quest.giver)}` : `for ${quest.holders.map(show).join(' and ')}`;
 		const next = this.nextOf(quest, quest.arc.filter((step) => step.verb !== 'ending'), '');
+		// A watch reads from the first holder's view: its `me` is that holder, by name to anyone else.
+		const names = namesOf(mind.persona.names);
+		const watch = (when:unknown):string => mapExpr(String(when), (word) => (word === 'me' && !holds ? mind.nameOf(quest.holders[0]) : names(word)));
 		const ends = quest.arc.filter((step) => step.verb === 'ending').map((ending) => {
-			const pays = this.payments(ending, quest.giver).map((p) => `${show(p.from)} ${p.from === mind.id || ids.includes(p.from) ? 'pay' : 'pays'} ${show(p.to)} ${p.quantity} ${p.thing}`);
-			return pays.length > 0 ? `${String(ending.args.name)} → ${pays.join(', ')}` : String(ending.args.name);
+			const pays = this.payments(ending, quest.giver).map((p) => `${show(p.from)} ${p.from === mind.id || ids.includes(p.from) ? 'pay' : 'pays'} ${show(p.to)} ${bundleText(p.give)}`);
+			const end = `${String(ending.args.name)} when ${watch(ending.args.when)}`;
+			return pays.length > 0 ? `${end} → ${pays.join(', ')}` : end;
 		});
 		return `- ${quest.name}, ${whose}: ${quest.text}.${next ? ` Next: ${next}.` : ''} Ends: ${ends.join('; ')}.`;
 	}

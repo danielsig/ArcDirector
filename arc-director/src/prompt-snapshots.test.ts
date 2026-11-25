@@ -320,6 +320,37 @@ describe('prompt snapshots', () => {
 		matchesSnapshot('replace-schema', String(sent));
 	});
 
+	it('a quest: its holder thinks with its line under the goals', async () => {
+		const sent = new Sent();
+		const built = await director('text', ['go_to(target=EastGate)'], sent)
+			.withVerbs((v) => v.addStockGamemaster())
+			.withQuests()
+			.addCharacter({ id: 'Mira', kit: { verbs: ['quest', 'step', 'any', 'path', 'ending', 'transfer', 'say'] } })
+			.addCharacter({ id: 'Guard', mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Gate guard' } })
+			.connect();
+		const mira = built.character('Mira')!;
+		await mira.enact(parseArcText(`quest(FetchFlour, for=Guard, text="Bring Mira two Flour") {
+	step("Go to the Mill", until=me is near EastGate)
+	any {
+		path("Buy it") {
+			step("Buy two Flour", until=me has Flour)
+		}
+		path("Take it from the cart") {
+			step("Find the cart", until=me is near Well)
+		}
+	}
+	ending(done, when=me is near Mira) {
+		transfer(from=Mira, to=Guard, give={"gold":5})
+	}
+	ending(late, when=quest.seconds > 600)
+}`, mira.activeVerbs()));
+		built.queue!.enqueueMajor('Guard');
+		built.tick(1);
+		await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Guard'));
+		built.dispose();
+		matchesSnapshot('quest-text', String(sent));
+	});
+
 	it('System One: the choice question, and a chat model asked to pick', async () => {
 		const sent = new Sent();
 		const scene = director('text', ['wait(seconds=1)'], sent);

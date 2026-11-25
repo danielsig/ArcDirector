@@ -111,7 +111,6 @@ export { RequirementsFeature } from './director/RequirementsFeature.js';
 export { AsyncWatchesFeature, type AsyncWatchOptions } from './director/AsyncWatchesFeature.js';
 export { SeemsFeature, type SeemsAsk, type SeemsOptions } from './mind/SeemsFeature.js';
 export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestRecord } from './character/QuestsFeature.js';
-export { pay, type Payment } from './world/deal.js';
 export { sectionsOf, type PromptSections } from './director/prompt-sections.js';
 export { SightFeature, type SightOptions } from './perception/SightFeature.js';
 export { HearingFeature, type HearingOptions } from './perception/HearingFeature.js';

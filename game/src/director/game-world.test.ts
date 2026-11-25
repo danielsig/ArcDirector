@@ -1,10 +1,10 @@
 import { GameObject, Rigidbody } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ArcDirector, showNamingText, type ArcResult } from 'arc-director';
+import { ArcDirector, showNamingText, type ArcResult, type Transfer } from 'arc-director';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { NPCInput } from '../characters/NPCInput';
-import { BoxCollider, HumanBody, Lock, Named, lockedReason, idOf } from '../engine/components';
+import { BoxCollider, HumanBody, Lock, Named, Wallet, lockedReason, idOf } from '../engine/components';
 import { DemoWorld } from '../engine/demo-world';
 import { Container } from '../items/item-components';
 import { getDef } from '../items/defs';
@@ -13,6 +13,7 @@ import { itemMatchesName, listCarried, tryInsert } from '../items/inventory';
 import type { GameHost } from './adapter';
 import type { CharacterCtx } from './game-types';
 import { gameWorld } from './game-world';
+import { doTransfer, transferRefusal } from './items';
 import { kernelsOf } from './kernels';
 
 function body(world:DemoWorld, id:string, x:number):GameObject {
@@ -76,4 +77,33 @@ test('a marketplace thief steals what it sees in reach on someone, by the librar
 	assert.equal(showNamingText(lockedReason(world, lock, thief)), 'locked — needs BrassKey, carried by Bram');
 	assert.equal(showNamingText(lockedReason(world, lock, bram), aliases), 'locked — needs ShinyKey');
 	director.dispose();
+});
+
+test('a transfer from nothing makes gold or an item, one into nothing deletes it, and each is taken back by its undo', () => {
+	const world = new DemoWorld();
+	const bram = body(world, 'Bram', 0);
+	const mira = body(world, 'Mira', 1);
+	const host = { world, hooks: {} } as unknown as GameHost;
+	bram.addComponent(Wallet).coins = 10;
+	assert.equal(tryInsert(bram, instantiateDef(getDef('apple'))), true);
+	const has = (go:GameObject, name:string):boolean => listCarried(go).some((it) => itemMatchesName(it, name));
+	const move = (thing:string, quantity:number, from:GameObject | null, to:GameObject | null):Transfer<GameObject> => ({ verb: 'transfer', thing, quantity, from, to });
+	/** `m` made, as the game's rules allow it, or why not; how to take it back. */
+	const make = (m:Transfer<GameObject>):string | (()=>void) => {
+		const no = transferRefusal(m);
+		return no === undefined ? doTransfer(host, m) : showNamingText(no);
+	};
+	const undoGold = make(move('gold', 4, bram, null)) as ()=>void;
+	const undoApple = make(move('Apple', 1, bram, null)) as ()=>void;
+	assert.deepEqual([bram.getComponent(Wallet)!.coins, has(bram, 'Apple')], [6, false]);
+	undoApple();
+	undoGold();
+	assert.deepEqual([bram.getComponent(Wallet)!.coins, has(bram, 'Apple')], [10, true], 'given back');
+	const undoMade = make(move('Apple', 2, null, mira)) as ()=>void;
+	make(move('gold', 4, null, mira));
+	assert.deepEqual([mira.getComponent(Wallet)!.coins, listCarried(mira).filter((it) => itemMatchesName(it, 'Apple')).reduce((n, it) => n + it.count, 0)], [4, 2]);
+	undoMade();
+	assert.equal(has(mira, 'Apple'), false, 'what was made is taken back');
+	assert.equal(make(move('gold', 99, bram, null)), 'Bram has only 10 gold');
+	assert.match(String(make(move('Unicorn', 1, null, mira))), /no such thing as Unicorn/);
 });

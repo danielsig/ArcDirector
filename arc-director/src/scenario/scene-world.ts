@@ -517,7 +517,7 @@ export class SceneWorld implements HostWorld<string> {
 			}
 			return this.sees(to!, thing) ? undefined : `too dark to see ${thing}`;
 		}
-		if (this.count(from, thing) < quantity) {
+		if (from !== null && this.count(from, thing) < quantity) {
 			return verb === 'offer' ? `not enough ${thing}` : `you do not have ${quantity} ${thing}`;
 		}
 		return undefined;
@@ -533,13 +533,18 @@ export class SceneWorld implements HostWorld<string> {
 				this._points.set(thing, at);
 			};
 		}
-		this.add(from, thing, -quantity);
-		if (to) {
-			this.add(to, thing, quantity);
-			return () => {
-				this.add(to, thing, -quantity);
-				this.add(from, thing, quantity);
-			};
+		// A null end is nothing: the move makes the thing, or deletes it.
+		const move = (n:number):void => {
+			if (from !== null) {
+				this.add(from, thing, -n);
+			}
+			if (to) {
+				this.add(to, thing, n);
+			}
+		};
+		move(quantity);
+		if (to !== undefined || from === null) {
+			return () => move(-quantity);
 		}
 		this._points.set(thing, [...this._points.get(from)!]);
 		return () => {

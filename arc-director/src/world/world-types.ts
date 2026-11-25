@@ -72,11 +72,15 @@ export interface Transfer<TEntity> {
 	thing:string;
 	/**
 	 * What holds it now: a character, a chest, or the thing itself where it lies. For `pick_up`, the holder the model
-	 * named, else the one the character sees it in, else `find(thing)`.
+	 * named, else the one the character sees it in, else `find(thing)`. Null: nothing, so the move makes it (a quest's
+	 * escrowed reward, paid out).
 	 */
-	from:TEntity;
-	/** Who or what holds it after: a character, or a chest it is put in. Left out, it is put down where `from` is. */
-	to?:TEntity;
+	from:TEntity | null;
+	/**
+	 * Who or what holds it after: a character, or a chest it is put in. Left out, it is put down where `from` is. Null:
+	 * nothing, so the move deletes it (a quest's escrowed reward, set aside).
+	 */
+	to?:TEntity | null;
 	/** How many. Default 1. */
 	quantity?:number;
 }

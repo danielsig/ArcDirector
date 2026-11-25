@@ -132,7 +132,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 				const undo = doTransfer(host, move);
 				if (move.verb === 'steal') {
 					// A thief is wanted from then on; ArcDirector tells every mind of the theft.
-					markThief(host, move.to!, move.thing, idOf(move.from), 'stole without paying');
+					markThief(host, move.to!, move.thing, idOf(move.from!), 'stole without paying');
 				}
 				return undo;
 			},

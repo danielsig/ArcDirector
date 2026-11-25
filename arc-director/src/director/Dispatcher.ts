@@ -1,6 +1,6 @@
 import { formatArc } from '../arc/arc-format.js';
 import { parseArcText } from '../arc/arc-parse.js';
-import { ArcError, arcSteps, BlockedArcError, eachStep, firstStep, isCountMap, sameProgram, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
+import { ArcError, arcSteps, BlockedArcError, eachStep, firstStep, isCountMap, sameProgram, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
 import { lawGroup } from '../arc/laws.js';
 import type { ArgPath } from '../arc/constraints.js';
 import { createArcSession } from '../arc/run.js';
@@ -418,14 +418,9 @@ export class Dispatcher<TCtx> {
 		return { status: 'ok', verb };
 	}
 
-	/** `transfer`: a thing moved at once from anyone to anyone, refused only by the game (`pay`). */
+	/** `transfer`: an offer taken at once, from anyone to anyone, refused only by the game (`pay`). */
 	private transfer({ verb, args }:RunnerCall<TCtx>):ArcResult {
-		const [thing, from, to] = [args.thing, args.from, args.to].map((value) => (typeof value === 'string' ? value : ''));
-		const quantity = typeof args.quantity === 'number' ? args.quantity : 1;
-		if (!thing || !from || !to || !(quantity > 0)) {
-			return { status: 'failed', verb, reason: 'transfer needs a thing, a quantity above 0, from and to' };
-		}
-		const out = pay(this._director.world, [{ thing, quantity, from, to }]);
+		const out = pay(this._director.world, [args as { from:string; to:string; give:CountMap }]);
 		return out.ok ? { status: 'ok', verb } : { status: 'failed', verb, reason: out.reason };
 	}
 

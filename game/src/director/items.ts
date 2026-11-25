@@ -1,6 +1,6 @@
 import { Time, type GameObject } from '@arc-director/kindling';
 import { showNamingText, type Deal, type NamingText, type Outcome, type Transfer } from 'arc-director';
-import { BODY_SLOTS, Companion, HumanBody, Appearance, Lock, MarketplaceNPC, Named, idOf } from '../engine/components';
+import { BODY_SLOTS, Companion, HumanBody, Appearance, Lock, MarketplaceNPC, Named, Wallet, idOf } from '../engine/components';
 import { Pickupable } from '../items/item-components';
 import {
 	compactName,
@@ -11,7 +11,8 @@ import {
 	slotItem,
 	tryInsert,
 } from '../items/inventory';
-import { cloneItem, isBackpack, itemID, type ItemInstance } from '../items/instance';
+import { ITEM_DEFS, type ItemDef } from '../items/defs';
+import { cloneItem, instantiateDef, isBackpack, itemID, type ItemInstance } from '../items/instance';
 import { coinsOf, noteWant, transferCoins } from '../items/wallet';
 import { dropItem, pickup } from '../items/pickup';
 import { cueAt } from '../audio/cue';
@@ -114,6 +115,12 @@ function handOver(verb:string, from:GameObject, to:GameObject):void {
 
 const isGold = (name:string):boolean => compactName(name) === 'gold';
 
+/** The kind of item `thing` names (`BrassKey`, `Brass key`, `brass_key`), or none. */
+function defNamed(thing:string):ItemDef | undefined {
+	const want = compactName(thing);
+	return Object.values(ITEM_DEFS).find((def) => compactName(def.id) === want || compactName(def.name) === want);
+}
+
 /** Whether `to` keeps what it has no room for at its feet: the player, and whoever a companion follows, never refuse a gift. */
 function keepsAtFeet(from:GameObject, to:GameObject):boolean {
 	return to.id === 'Player' || idOf(to) === from.getComponent(Companion)?.targetID;
@@ -125,6 +132,10 @@ function keepsAtFeet(from:GameObject, to:GameObject):boolean {
  */
 export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject>):NamingText | undefined {
 	const { verb, thing, from, to } = move;
+	// From nothing it is made (a quest's escrowed reward paid out): gold, or any item the game knows.
+	if (from === null) {
+		return isGold(thing) || defNamed(thing) ? undefined : (name) => `there is no such thing as ${name(thing)}`;
+	}
 	if (verb === 'pick_up') {
 		return takeRefusal(to!, thing, from);
 	}
@@ -153,6 +164,10 @@ export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject
 	const unwanted = verb === 'drop' ? to?.getComponent(Chest)?.refuses(stock) : undefined;
 	if (unwanted) {
 		return unwanted;
+	}
+	// Into nothing it is deleted, and made again from its kind: what a container holds would be lost with it.
+	if (to === null && stock.Container?.contents.length) {
+		return (name) => `${name(thing)} holds things: empty it first`;
 	}
 	// A whole stack leaving `to` in the same trade frees its slot first.
 	const room = !to || hasRoom(to, stock, count) || keepsAtFeet(from, to) || !!deal?.leaving(to).some((m) => !isGold(m.thing));
@@ -203,12 +218,55 @@ function takeRefusal(character:GameObject, thing:string, from:GameObject):Naming
 	return (name) => `${name(fromID)} is ${from.getComponent(Door) ? 'a door' : from.getComponent(Bridge) ? 'a bridge' : 'not loot'}`;
 }
 
+/** `count` of `thing` made for `to`, from its kind (a quest's escrowed reward paid out); how to take it back. */
+function make(to:GameObject, thing:string, count:number):()=>void {
+	if (isGold(thing)) {
+		const wallet = to.getOrAddComponent(Wallet);
+		wallet.coins += count;
+		return () => void (wallet.coins -= count);
+	}
+	const def = defNamed(thing)!;
+	for (let i = 0; i < count; i++) {
+		const item = instantiateDef(def);
+		if (!tryInsert(to, item)) {
+			dropItem(to, item);
+		}
+	}
+	return () => {
+		for (let left = count, held = findItem(to, thing); left > 0 && held; held = findItem(to, thing)) {
+			left -= takeSome(to, held, Math.min(left, held.count)).count;
+		}
+	};
+}
+
+/** `count` of `thing` deleted from `from` (a quest's escrowed reward set aside); how to give it back. */
+function unmake(from:GameObject, thing:string, count:number):()=>void {
+	const stock = findItem(from, thing);
+	if (isGold(thing) && !stock) {
+		const wallet = from.getOrAddComponent(Wallet);
+		wallet.coins -= count;
+		return () => void (wallet.coins += count);
+	}
+	const gone = takeSome(from, stock!, count);
+	return () => {
+		if (!tryInsert(from, gone)) {
+			dropItem(from, gone);
+		}
+	};
+}
+
 /**
  * Makes `move`, which `transferRefusal` allowed: with its animation and what everyone hears of it. Returns how to
  * take it back. A pick-up or a drop is alone in its deal, so nothing after it can fail and its undo never runs.
  */
 export function doTransfer(host:GameHost, move:Transfer<GameObject>):()=>void {
 	const { verb, thing, from, to } = move;
+	if (from === null) {
+		return make(to!, thing, countOf(move));
+	}
+	if (to === null) {
+		return unmake(from, thing, countOf(move));
+	}
 	if (verb === 'pick_up') {
 		takeLoot(host, to!, thing, from);
 		return () => undefined;

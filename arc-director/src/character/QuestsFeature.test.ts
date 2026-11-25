@@ -28,11 +28,24 @@ async function glen(flags = new Set<string>(), gold:Record<string, number> = { M
 		.withWorld({
 			...OPEN_WORLD,
 			transfers: {
-				validateTransfer: (move) => ((gold[move.from] ?? 0) < (move.quantity ?? 1) ? (name) => `${name(move.from)} has only ${gold[move.from] ?? 0} gold` : undefined),
+				// A null end is nothing: gold made, or deleted.
+				validateTransfer: ({ from, quantity = 1 }) => {
+					const have = from === null ? Infinity : gold[from] ?? 0;
+					return have < quantity ? (name) => `${name(from!)} has only ${have} gold` : undefined;
+				},
 				transfer: (move) => {
+					const { from, to, quantity = 1 } = move;
+					const shift = (n:number):void => {
+						if (from !== null) {
+							gold[from] = (gold[from] ?? 0) - n;
+						}
+						if (to) {
+							gold[to] = (gold[to] ?? 0) + n;
+						}
+					};
 					moves.push(move);
-					gold[move.from] = (gold[move.from] ?? 0) - (move.quantity ?? 1);
-					return () => undefined;
+					shift(quantity);
+					return () => shift(-quantity);
 				},
 			},
 		})
@@ -65,8 +78,8 @@ const FLOUR = `quest(FetchFlour, giver=Mira, for=Player, text="Bring Mira two Fl
 		}
 	}
 	ending(done, when=flag("delivered")) {
-		transfer(gold, 5, from=Mira, to=Player)
-		say("Thank you, traveller!")
+		transfer(from=Mira, to=Player, give={"gold":5})
+		say("Thank you, traveler!")
 	}
 	ending(late, when=quest.seconds > 100)
 }`;
@@ -78,7 +91,7 @@ describe('QuestsFeature', () => {
 		assert.deepEqual(events.map((e) => e.kind), ['posted']);
 		const mira = director.character('Mira')!.mind!;
 		const line = director.getQuests()!.promptPart(mira)!.quests!;
-		assert.match(line, /^- FetchFlour, for Player: Bring Mira two Flour\. Next: Go to the Mill\. Ends: done → you pay Player 5 gold; late\.$/);
+		assert.match(line, /^- FetchFlour, for Player: Bring Mira two Flour\. Next: Go to the Mill\. Ends: done when flag\("delivered"\) → you pay Player 5 gold; late when quest\.seconds > 100\.$/);
 	});
 
 	it('moves its steps on as the holder sees the world, alternatives or-joined, and pays at once when an ending holds', async () => {
@@ -117,6 +130,43 @@ describe('QuestsFeature', () => {
 		assert.equal(late.moves.length, 0);
 	});
 
+	it('deletes an escrowed reward from its payer when handed out, makes it for the winner, and gives the rest back', async () => {
+		const flags = new Set<string>();
+		const ESCROW = `quest(FetchFlour, giver=Mira, for=Player, text="Bring Mira two Flour") {
+	ending(done, when=flag("delivered"), escrow=true) {
+		transfer(from=Mira, to=Player, give={"gold":2, "Bread":3})
+	}
+	ending(late, when=flag("late"), escrow=true) {
+		transfer(from=Mira, to=Bram, give={"gold":3})
+	}
+}`;
+		const { director, run, moves, gold } = await glen(flags);
+		assert.equal((await run(ESCROW)).status, 'ok');
+		// This purse counts gold and Bread alike.
+		assert.deepEqual(moves.map((m) => [m.thing, m.from, m.to, m.quantity]), [['gold', 'Mira', null, 2], ['Bread', 'Mira', null, 3], ['gold', 'Mira', null, 3]]);
+		assert.equal(gold.Mira, 12);
+		flags.add('delivered');
+		director.tick(0.1);
+		assert.deepEqual(moves.slice(3).map((m) => [m.thing, m.from, m.to, m.quantity]), [['gold', null, 'Player', 2], ['Bread', null, 'Player', 3], ['gold', null, 'Mira', 3]]);
+		assert.deepEqual([gold.Mira, gold.Player, gold.Bram], [15, 5, undefined]);
+
+		const poor = await glen(new Set(), { Mira: 6 });
+		assert.match(showNamingText((await poor.run(ESCROW)).reason ?? ''), /the reward cannot be set aside: Mira has only 1 gold/);
+		assert.deepEqual([poor.gold.Mira, poor.director.getQuests()!.quests.length], [6, 0], 'a refused escrow moves nothing');
+
+		const dropped = await glen();
+		await dropped.run(ESCROW);
+		await dropped.run(ESCROW);
+		assert.equal(dropped.gold.Mira, 12, 'a quest handed out again gives back what the one it replaces set aside');
+		await dropped.run('drop_quest(FetchFlour)');
+		assert.equal(dropped.gold.Mira, 20);
+
+		const tight = await glen(new Set(), { Mira: 10 });
+		await tight.run(ESCROW);
+		assert.equal((await tight.run(ESCROW)).status, 'ok', 'what the replaced quest set aside pays for the new one');
+		assert.equal(tight.gold.Mira, 2);
+	});
+
 	it('gives each holder of an each=true quest a copy of its own, its steps its own', async () => {
 		const flags = new Set<string>();
 		const { director, run } = await glen(flags);
@@ -127,11 +177,11 @@ describe('QuestsFeature', () => {
 		assert.deepEqual(b.done, []);
 	});
 
-	it('refuses a quest with a stray verb in its block, one that pays nothing, or one whose ending pays 0', async () => {
+	it('refuses a quest with a stray verb in its block, one that ends nowhere, or a transfer of 0', async () => {
 		const { run } = await glen();
 		assert.match(showNamingText((await run('quest(Q, for=Player, text="x") {\n\tsay("hi")\n\tending(done, when=false)\n}')).reason ?? ''), /say does not stand in a quest's block/);
 		assert.match(showNamingText((await run('quest(Q, for=Player, text="x") {\n\tstep("a", until=false)\n}')).reason ?? ''), /at least one/);
-		assert.match(showNamingText((await run('quest(Q, giver=Mira, for=Player, text="x") {\n\tending(done, when=false) {\n\t\ttransfer(gold, 0, from=Mira, to=Player)\n\t}\n}')).reason ?? ''), /pay more than 0/);
+		assert.throws(() => run('quest(Q, giver=Mira, for=Player, text="x") {\n\tending(done, when=false) {\n\t\ttransfer(from=Mira, to=Player, give={"gold":0})\n\t}\n}'), /whole number above 0/);
 	});
 
 	it('keeps its quests in a save, finds them with recall, and lets its giver drop one', async () => {

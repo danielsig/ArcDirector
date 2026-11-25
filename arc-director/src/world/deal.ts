@@ -1,4 +1,5 @@
 import type { NamingText } from '../character/text-with-ids.js';
+import type { CountMap } from '../arc/arc-types.js';
 import type { HostWorld, Outcome, Transfer } from './world-types.js';
 
 /**
@@ -98,29 +99,22 @@ export function settleDeal<TEntity>(world:HostWorld<TEntity>, moves:readonly Tra
 	return { ok: true };
 }
 
-/** What `transfer` moves (`transfer(gold, 100, from=Sheriff, to=Player)`): a thing, how many, from whom, to whom, by id. */
-export interface Payment {
-	thing:string;
-	quantity:number;
-	from:string;
-	to:string;
-}
-
 /**
- * `payments` made at once, as an offer accepted the moment it is made: whole or not at all, refused only by the game's
- * `validateTransfer` (no such gold, the payer locked in a dungeon). The verb the game sees is `transfer`.
+ * Each `transfer(from=Sheriff, to=Player, give={"gold":100})`, by id, made at once, as an offer accepted the moment it
+ * is made: whole or not at all, refused only by the game's `validateTransfer` (no such gold, the payer locked in a
+ * dungeon). A null `from` or `to` is nothing: the thing is made, or deleted.
  */
-export function pay<TEntity>(world:HostWorld<TEntity> | undefined, payments:readonly Payment[]):Outcome {
+export function pay<TEntity>(world:HostWorld<TEntity> | undefined, transfers:readonly { from:string | null; to:string | null; give:CountMap }[]):Outcome {
 	if (!world?.transfers) {
 		return { ok: false, reason: 'this world moves nothing (no withWorld transfers)' };
 	}
 	const moves:Transfer<TEntity>[] = [];
-	for (const { thing, quantity, from, to } of payments) {
-		const [holder, receiver] = [world.find(from), world.find(to)];
+	for (const { from, to, give } of transfers) {
+		const [holder, receiver] = [from === null ? null : world.find(from), to === null ? null : world.find(to)];
 		if (holder === undefined || receiver === undefined) {
-			return { ok: false, reason: (name) => `there is no ${name(holder === undefined ? from : to)}` };
+			return { ok: false, reason: (name) => `there is no ${name((holder === undefined ? from : to)!)}` };
 		}
-		moves.push({ verb: 'transfer', thing, from: holder, to: receiver, quantity });
+		moves.push(...Object.entries(give).map(([thing, quantity]) => ({ verb: 'transfer', thing, quantity, from: holder, to: receiver })));
 	}
 	return settleDeal(world, moves);
 }
