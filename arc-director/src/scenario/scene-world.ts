@@ -10,7 +10,7 @@ import type { KindSpec } from '../rts/rts-types.js';
 import { doingOf } from '../arc/stock-verbs.js';
 import type { Sight } from '../perception/perception-types.js';
 import { geometryKernels } from '../world/geometry-kernels.js';
-import { RESERVED_TAGS, type HostWorld, type Outcome, type Passage, type Pose, type Transfer, type Vec, type WorldGeometry, type WorldRoutes, type WorldTransfers } from '../world/world-types.js';
+import { RESERVED_TAGS, type HostWorld, type Outcome, type Passage, type Pose, type Shape, type Transfer, type Vec, type WorldGeometry, type WorldRoutes, type WorldTransfers } from '../world/world-types.js';
 import { Axes } from '../world/axes.js';
 import { distance } from '../world/vec.js';
 import { ABILITIES, FIGHTERS, Fighter, type Effect, type Tactic } from './combat.js';
@@ -209,6 +209,8 @@ export class SceneWorld implements HostWorld<string> {
 	public readonly geometry:WorldGeometry<string> = this;
 	public readonly routes:WorldRoutes<string> = this;
 	public readonly transfers:WorldTransfers<string> = this;
+	/** What things are made of, by ID, where a case says (a lot as wide as it is): the rest are boxes by what they are. */
+	public readonly shapes = new Map<string, Shape[]>();
 	/** Seconds since the arc started. */
 	public time = 0;
 	/** Whether a squad fighter, its commander too, is idle (or only waiting), so it strikes back at foes in reach on its own. Set by whoever stages it. */
@@ -326,6 +328,7 @@ export class SceneWorld implements HostWorld<string> {
 		this._points.delete(id);
 		this._characters.splice(this._characters.indexOf(id) >>> 0, 1);
 		this._commanded.delete(id);
+		this.shapes.delete(id);
 	}
 
 	/** A fighter for `id`, if it fights or has health. */
@@ -462,6 +465,10 @@ export class SceneWorld implements HostWorld<string> {
 			return undefined;
 		}
 		return this._points.has(id) ? id : this._characters.find((who) => this.count(who, id) > 0);
+	}
+
+	public getShapes(id:string):readonly Shape[] | undefined {
+		return this.shapes.get(id);
 	}
 
 	public getPose(id:string):Pose | undefined {

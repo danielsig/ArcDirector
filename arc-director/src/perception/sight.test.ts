@@ -419,6 +419,19 @@ describe('formatSight', () => {
 		assert.match(paragraph, /Forager and Angler on \*Bridge\* \(it is lowered\) 5 paces in front of you/);
 		assert.equal(paragraph.match(/Forager/g)?.length, 1, 'not again on their own');
 	});
+
+	it('names what is under a thing as beneath it, in one clause', () => {
+		const under = { attachedTo: 'Table', attachMode: 'under' as const, movable: true };
+		const paragraph = planeSight({
+			self: { id: 'Hilde', point: [0, 0], facing: [0, -1] },
+			objects: [
+				seen('Table', [0, -3], { tags: ['furniture'], movable: false }),
+				seen('Cat', [0, -3], { tags: ['item'], ...under }),
+				seen('Key', [0, -3], { tags: ['item'], ...under }),
+			],
+		});
+		assert.match(paragraph, /Cat and Key beneath \*Table\* 3 paces in front of you/);
+	});
 });
 
 function hypot(a:number[], b:number[]):number {

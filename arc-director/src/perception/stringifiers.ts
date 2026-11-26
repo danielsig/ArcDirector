@@ -26,6 +26,9 @@ function attachPhrase(ground:string, figure:string, mode:SeenObject['attachMode'
 			return `${ground} holding ${figure}`;
 		case 'in':
 			return `${figure} in ${ground}`;
+		case 'under':
+			// "beneath" over "under" in a trial of three small models reading sight (58 vs 52 of 90).
+			return `${figure} beneath ${ground}`;
 		default:
 			return `${figure} on ${ground}`;
 	}

@@ -1,0 +1,184 @@
+import type { NamingText } from '../character/text-with-ids.js';
+import { seeded } from '../random.js';
+import { checkAxes, groundAxes, rightOf, toLocal, type Axes } from './axes.js';
+import { wayToward } from './formation.js';
+import { axesOf, poseOf } from './lookup.js';
+import { add, distance, dot, unit } from './vec.js';
+import { Medium, type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
+
+/**
+ * What a step asks of where one thing goes, by IDs and words as written ({@link Placement} holds the same as entities):
+ * `against` a thing, a side, or both.
+ */
+export interface SpotAsk {
+	from?:string;
+	toward?:readonly string[];
+	distance?:number;
+	in?:string;
+	by?:string;
+	under?:string;
+	on?:string;
+	against?:{ thing?:string; side?:string };
+}
+
+/** Where the library puts what a step asks for, before its formation: the point, the way it slides to touch, and where a scatter may fall. */
+export interface BaseSpot {
+	point:Vec;
+	slide?:Vec;
+	/** Two ways along the ground and how far each reaches either side of `point`: the top of what it is on, the inside of what it is in. */
+	area?:{ ways:[Vec, Vec]; from:[number, number]; to:[number, number] };
+	/** Whether it stands on the ground under `point`, found by a cast down ({@link groundAt}); not what is on or in a thing. */
+	isGrounded:boolean;
+}
+
+/** What is asked of the world besides poses: each thing's shapes, and the crowd's spacing. */
+export interface ShapeSource {
+	shapesOf(id:string):readonly Shape[];
+	spacing:number;
+}
+
+/** How far a thing reaches beside what it is put by, in paces, when nothing says. */
+const BY_GAP = 1;
+/** How far a cast for the ground starts above a spot, and how deep below it it looks, in paces. */
+const GROUND_ABOVE = 1;
+const GROUND_BELOW = 100;
+
+/**
+ * How far `shapes` reach from `pose`'s pivot along the unit `way`, in world axes: the farthest any part comes, turned as
+ * the thing faces and each part within it. 0 for none.
+ */
+export function reachAlong(shapes:readonly Shape[], pose:Pick<Pose, 'facing' | 'up'>, way:Vec, axes:Axes):number {
+	const local = toLocal(way, pose.facing ?? axes.forward, axes, pose.up);
+	return shapes.reduce((most, part) => {
+		const own = part.facing ? toLocal(local, part.facing, axes, part.up) : local;
+		const reach = part.type === 'sphere' ? part.radius : own.reduce((sum, v, i) => sum + Math.abs(v) * (part.extent[i] ?? 0) / 2, 0);
+		return Math.max(most, dot(part.center ?? local.map(() => 0), local) + reach);
+	}, shapes.length > 0 ? -Infinity : 0);
+}
+
+/** What a thing is made of when nothing says: a box by what it is, scaled by the crowd's `spacing`, its pivot at its foot. */
+export function defaultShapes(given:Axes, spacing:number, what:'character' | 'item' | 'thing'):Shape[] {
+	const axes = checkAxes(given);
+	const [wide, high] = { character: [0.5, 1.8], item: [0.25, 0.25], thing: [1, 1] }[what].map((v) => v * spacing);
+	const abs = (way:Vec | undefined, size:number):Vec => (way ?? axes.forward.map(() => 0)).map((v) => Math.abs(v) * size);
+	const extent = add(add(abs(axes.right, wide), abs(axes.forward, wide)), abs(axes.up, high));
+	return [{ type: 'box', extent, ...axes.up ? { center: axes.up.map((v) => v * high / 2) } : {} }];
+}
+
+/**
+ * Where `ask` puts one thing made of `own` (facing `ownFacing`), or why it cannot be told: `on` a thing (on its top), `under`
+ * one (at its foot), `against` a thing or a side of it (touching it), or a side alone of what it is `in` (touching it from
+ * inside) or `from` (from outside), `by` a thing (a pace off it, or `distance`), `from` a thing `toward` sides and things
+ * `distance` paces, or `in` a place or thing (at its middle). A side is the compass, the game's own, or the thing's own
+ * front, back, left and right; beside or against a thing with no side said, on its east.
+ */
+export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Shape[], ownFacing:Pick<Pose, 'facing' | 'up'>, source:ShapeSource):BaseSpot | NamingText {
+	const axes = axesOf(world);
+	const anchor = ask.on ?? ask.under ?? ask.against?.thing ?? ask.by ?? ask.from ?? ask.in;
+	if (!axes || anchor === undefined) {
+		return axes ? 'say where: from=, in=, on= or by=' : 'this world has no places to put things (no withWorld geometry)';
+	}
+	const of = (id:string):Pose | NamingText => poseOf(world, id) ?? ((name) => `there is no ${name(id)}`);
+	const base = of(anchor);
+	if (typeof base !== 'object') {
+		return base;
+	}
+	const reach = (id:string, pose:Pose, way:Vec):number => reachAlong(source.shapesOf(id), pose, way, axes);
+	const mine = (way:Vec):number => reachAlong(own, ownFacing, way, axes);
+	const back = (way:Vec):Vec => way.map((v) => -v);
+	const { up } = axes;
+	if (ask.on !== undefined || ask.under !== undefined) {
+		const isOn = ask.on !== undefined;
+		const point = !up ? base.point : isOn ? add(base.point, up, reach(anchor, base, up) + mine(back(up))) : add(base.point, up, mine(back(up)) - reach(anchor, base, back(up)));
+		return { point, slide: up && (isOn ? back(up) : up), isGrounded: false, ...isOn ? { area: areaOf(axes, base, (way) => reach(anchor, base, way) - mine(way)) } : {} };
+	}
+	// The way out from the thing it is by or against, or from: a side of it, or `toward` sides and things from it.
+	const words = ask.against?.side !== undefined ? [ask.against.side] : ask.toward ?? [];
+	const way = words.length > 0 ? wayToward(world, words, base.point, base) : undefined;
+	const lost = words.length > 0 && !way ? words.join(', ') : undefined;
+	if (lost !== undefined) {
+		return `no side or place ${lost}`;
+	}
+	const [east] = groundAxes(axes);
+	if (ask.against !== undefined && ask.against.thing === undefined && anchor === ask.in) {
+		// A side of the place it is in: against it from inside.
+		return { point: add(base.point, way!, reach(anchor, base, way!) - mine(way!)), slide: way, isGrounded: true };
+	}
+	if (ask.against !== undefined || ask.by !== undefined) {
+		const out = way ?? east;
+		const gap = ask.against !== undefined ? 0 : ask.distance ?? BY_GAP;
+		return { point: add(base.point, out, reach(anchor, base, out) + gap + mine(back(out))), slide: back(out), isGrounded: true };
+	}
+	if (anchor === ask.from) {
+		return { point: way ? add(base.point, way, ask.distance ?? 1) : base.point, isGrounded: true };
+	}
+	return { point: base.point, area: areaOf(axes, base, (w) => reach(anchor, base, w) - mine(w)), isGrounded: false };
+}
+
+/** The ground footprint of what is at `pose`, as far as `room` says it reaches each way (less what is put there). */
+function areaOf(axes:Axes, pose:Pose, room:(way:Vec)=>number):BaseSpot['area'] {
+	const ahead = unit(pose.facing ?? axes.forward) ?? axes.forward;
+	const right = rightOf(ahead, axes, pose.up) ?? groundAxes(axes)[0];
+	const span = (way:Vec):[number, number] => [-Math.max(0, room(way.map((v) => -v))), Math.max(0, room(way))];
+	const [r, f] = [span(right), span(ahead)];
+	return { ways: [right, ahead], from: [r[0], f[0]], to: [r[1], f[1]] };
+}
+
+/**
+ * Where on the ground below `point` something made of `own` stands: a cast down through solid things
+ * (`castRay(Medium.Solid)`), from a pace above its top. `point` as it is where the world has no up or no `castRay`, or the
+ * cast meets nothing.
+ */
+export function groundAt(world:HostWorld<unknown>, point:Vec, own:readonly Shape[], ownFacing:Pick<Pose, 'facing' | 'up'>):Vec {
+	const axes = axesOf(world);
+	const up = axes?.up;
+	if (!up || !world.geometry?.castRay) {
+		return point;
+	}
+	const down = up.map((v) => -v);
+	const start = add(point, up, reachAlong(own, ownFacing, up, axes) + GROUND_ABOVE);
+	const hit = world.geometry.castRay(Medium.Solid, start, add(point, down, GROUND_BELOW));
+	return hit ? add(add(start, down, hit.distance), up, reachAlong(own, ownFacing, down, axes)) : point;
+}
+
+/** How far apart a scatter of things made of `own` falls when nothing says: three times as far as one reaches across the ground, a pace at least. */
+export function scatterGap(axes:Axes, own:readonly Shape[]):number {
+	return Math.max(1, 3 * Math.max(...groundAxes(axes).map((way) => reachAlong(own, {}, way, axes))));
+}
+
+/**
+ * Offsets from `spot` for a scatter of `count`, `spacing` apart where there is room: over its area (the top of what it is
+ * on, the inside of what it is in), else round it, wide enough for them all. Seeded, so a step lands them the same again;
+ * past `count`, spares to draw from when the game turns one down.
+ */
+export function scatterOffsets(world:HostWorld<unknown>, spot:BaseSpot, count:number, spacing:number, seed:number):Vec[] {
+	const axes = axesOf(world)!;
+	const rand = seeded(seed);
+	const [east, north] = groundAxes(axes);
+	const radius = spacing * Math.max(1, Math.sqrt(count));
+	const area = spot.area;
+	const sample = ():Vec => {
+		if (area) {
+			const along = (i:number):number => area.from[i] + rand() * (area.to[i] - area.from[i]);
+			return add(area.ways[0].map((v) => v * along(0)), area.ways[1], along(1));
+		}
+		const [angle, r] = [rand() * Math.PI * 2, radius * Math.sqrt(rand())];
+		return add(east.map((v) => v * Math.cos(angle) * r), north, Math.sin(angle) * r);
+	};
+	const out:Vec[] = [];
+	let gap = spacing;
+	for (let tries = 1; out.length < count * 3 && tries <= count * 90; tries++) {
+		const next = sample();
+		if (out.every((other) => distance(other, next) >= gap)) {
+			out.push(next);
+		}
+		// Too crowded to keep them all apart: closer, a little at a time.
+		if (tries % (count * 30) === 0) {
+			gap *= 0.7;
+		}
+	}
+	while (out.length < count) {
+		out.push(sample());
+	}
+	return out;
+}

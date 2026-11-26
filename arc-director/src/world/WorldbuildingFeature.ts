@@ -17,9 +17,10 @@ import { seedOf } from '../random.js';
 import { pay } from './deal.js';
 import { faceAt, FORMATION_PACES, formationOffsets, readFacing, type FaceSpec } from './formation.js';
 import { axesOf, poseOf } from './lookup.js';
-import { distance } from './vec.js';
-import { type HostWorld, type Vec } from './world-types.js';
-import { Formation, PersonaPart, type Against, type BuildStep, type CharacterKind, type Dial, type Made, type PlaceRow, type Placement, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
+import { baseSpot, defaultShapes, groundAt, scatterGap, scatterOffsets, type ShapeSource, type SpotAsk } from './placement.js';
+import { add, distance } from './vec.js';
+import { type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
+import { Formation, PersonaPart, type BuildStep, type CharacterKind, type Dial, type Facing, type Made, type PlaceRow, type Placement, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
 
 /** What a mind writes to place something by itself, which a runner without a body cannot be placed by. */
 const ME = 'me';
@@ -44,10 +45,10 @@ const PLACE_MEANINGS:Readonly<Record<keyof typeof PLACE_ARGS, string>> = {
 	toward: 'a side or a thing: the way from there',
 	distance: 'paces along that way (default 1)',
 	toward_amount: '0 to 1: instead of distance, the share of the way to a toward thing',
-	in: 'a place it is inside',
+	in: 'a place or thing it is inside',
 	by: 'a thing it is beside',
 	under: 'a thing it is beneath',
-	against: 'a thing it touches, or a side of the in/from thing, or [thing, side]: against=[Cart, north] touches the Cart on its north side',
+	against: 'a thing it touches, or a side of the in/from thing, or [thing, side]: against=[Cart, back] touches the Cart\x27s back; a side is north, south, east, west, or front, back, left or right by how the thing faces',
 	on: 'a thing it stands on',
 };
 
@@ -76,12 +77,15 @@ export const WORLDBUILDING_VERB_DEFS = {
 			role: 'string?', traits: 'string[]?', feeling: 'string?', backstory: 'text?', carrying: 'bundle?', arc: 'arc?',
 		},
 		help: 'puts something new down',
-		meanings: { ...PLACE_MEANINGS, formation: 'line, circle or block', paces: 'paces apart in a formation', ranks: 'rows of a block', ...FACE_MEANINGS, as: 'its name', count: 'how many', ...CHARACTER_MEANINGS },
+		meanings: { ...PLACE_MEANINGS, formation: 'line, circle, block or scatter (spread out at random over the in/on/from thing)', paces: 'paces apart in a formation', ranks: 'rows of a block', ...FACE_MEANINGS, as: 'its name', count: 'how many', ...CHARACTER_MEANINGS },
 		examples: [
 			'spawn(Bench, from=Well, toward=east, distance=3) is 3 paces east of the Well',
 			'spawn(Archer, count=2, on=Wall, back_to=Den)',
 			'spawn(Cart, in=Barn, facing=[Gate, bit_right])',
 			'spawn(Wolf, count=4, formation=circle, from=Camp, facing=outward)',
+			'spawn(Rock, count=6, formation=scatter, in=Field)',
+			'spawn(Ring, in=Box)',
+			'spawn(Guard, against=[Gate, front]) stands in front of the Gate',
 		],
 		channel: Channel.None,
 	},
@@ -114,6 +118,9 @@ export interface WorldbuildingOptions<TCtx = unknown> {
 
 /** A change to make: what the host did, and the IDs it made. */
 type Applied = Made & { ids?:string[] };
+
+/** Where the thing of a step at an index goes, or why it cannot. */
+type Placer = (i:number)=>Pose | NamingText;
 
 /**
  * The world-building verbs (`withWorldbuilding`): `spawn`, `move`, `copy`, `remove`, `dig`, `tune`, each there
@@ -296,45 +303,113 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			return { ok: false, reason: 'you have no body to place it by: name a place or a thing' };
 		}
 		const [from, on, thing, beside, under] = [args.from, args.on, args.thing, args.by, args.under].map(str);
-		const lost = saved ? undefined : [from, on, thing, beside, under].find((id) => id !== undefined && world.find(id) === undefined);
+		// A step replayed with its poses kept is put where it stood: nothing it named need still be there.
+		const isPlaced = replay && step.poses !== undefined;
+		const lost = saved || isPlaced ? undefined : [from, on, thing, beside, under].find((id) => id !== undefined && world.find(id) === undefined);
 		if (lost !== undefined) {
 			return { ok: false, reason: (name) => `there is no ${name(lost)}` };
 		}
-		const find = (id:string | undefined):unknown => (id === undefined ? undefined : world.find(id));
 		const words = args.toward as string[] | undefined;
-		// A word that names no thing is a side, the game's to know or refuse.
-		const toward = words?.map((word) => world.find(word) ?? word);
 		const paces = args.toward_amount === undefined ? num(args.distance) : shareOfWay(world, num(args.toward_amount) ?? 0, from, words, num(args.distance));
 		const against = readAgainst(world, args.against as string[] | undefined, from !== undefined || str(args.in) !== undefined);
-		const face = readFacing(world, args.facing as string[] | undefined, str(args.back_to), step.verb === 'spawn' && !!formationOf(args) && countOf(args) > 1);
-		if (isRefusal(paces) || isRefusal(against) || isRefusal(face)) {
+		const face = readFacing(world, args.facing as string[] | undefined, str(args.back_to), step.verb === 'spawn' && countOf(args) > 1);
+		if (!isPlaced && (isRefusal(paces) || isRefusal(against) || isRefusal(face))) {
 			return { ok: false, reason: [paces, against, face].find(isRefusal) };
 		}
-		const at:Placement<unknown> = { from: find(from), toward, distance: paces, in: str(args.in), by: find(beside), under: find(under), against, on: find(on), facing: facingFor(world, face, from) };
+		const ask:SpotAsk = { from, toward: words, distance: paces as number | undefined, in: str(args.in), by: beside, under, on, against: against as SpotAsk['against'] };
+		const place = (own:readonly Shape[], count = 1):Placer => this.placer(step, world, { ask, face: face as FaceSpec | undefined, own, count });
 		switch (step.verb) {
 			case 'spawn':
-				return this.spawn(step, world, at, face, replay, saved, by);
+				return this.spawn(step, world, place, replay, saved, by);
 			case 'move':
-				return host.move!(thing!, at);
+				return made(place(this.shapeSource(world).shapesOf(thing!))(0), (at) => host.move!(thing!, at));
 			case 'copy': {
 				const as = str(args.as) ?? this.freshID(String(args.thing).replace(/\d+$/, ''), world);
 				args.as = as;
-				return { ...host.copy!(thing!, as, at, step.seed), ids: [as] };
+				return { ...made(place(this.shapeSource(world).shapesOf(thing!))(0), (at) => host.copy!(thing!, as, at, step.seed)), ids: [as] };
 			}
 			case 'remove':
 				return this.remove(thing!, by);
-			case 'dig':
-				return { ...host.dig!({ id: String(args.name), width: num(args.width) ?? 1, depth: num(args.depth) ?? 1, at }, step.seed), ids: [String(args.name)] };
+			case 'dig': {
+				return { ...made(place([])(0), (at) => host.dig!({ id: String(args.name), width: num(args.width) ?? 1, depth: num(args.depth) ?? 1, at, asked: this.asked(world, ask) }, step.seed)), ids: [String(args.name)] };
+			}
 			default:
 				return this.tune(String(args.dial), String(args.to));
 		}
 	}
 
 	/**
+	 * Where each of `count` things of `step` goes, by its index: on a replay where it stood ({@link BuildStep.poses}); else
+	 * the spot `ask` names for one made of `own`, moved to its slot of the formation (a count with none is scattered),
+	 * turned as `face` says there, stood on the ground, and settled by the game, which keeps it in the step. A spot of a
+	 * scatter the game turns down is drawn again from its spares.
+	 */
+	private placer(step:BuildStep, world:HostWorld<unknown>, { ask, face, own, count }:{ ask:SpotAsk; face?:FaceSpec; own:readonly Shape[]; count:number }):Placer {
+		const source = this.shapeSource(world);
+		const start = ask.from === undefined ? undefined : poseOf(world, ask.from)?.point;
+		const turnedAt = (point:Vec, offset?:Vec):Facing | undefined => face && faceAt(world, face, point, start, offset);
+		const facingOf = (facing:Facing | undefined):Pick<Pose, 'facing' | 'up'> => (facing ? { facing: facing.forward, up: facing.up } : {});
+		// Where it lands as it stands at rest, then again as it turns there, so its own shape reaches the right way.
+		const rest = baseSpot(world, ask, own, {}, source);
+		const spot = isRefusal(rest) ? rest : baseSpot(world, ask, own, facingOf(turnedAt(rest.point)), source);
+		const shape = formationOf(step.args) ?? Formation.Scatter;
+		const offsets = isRefusal(spot) || count < 2 ? [] : shape === Formation.Scatter
+			? scatterOffsets(world, spot, count, num(step.args.paces) ?? scatterGap(axesOf(world)!, own), step.seed)
+			: this.slots(world, step.args, count, face, ask.distance);
+		let spare = count;
+		const asked = this.asked(world, ask);
+		return (i) => {
+			const kept = step.poses?.[i];
+			if (kept || isRefusal(spot)) {
+				return kept ?? spot;
+			}
+			if (isRefusal(offsets)) {
+				return offsets;
+			}
+			for (let slot = i; ; slot = spare++) {
+				const offset = offsets[slot];
+				const moved = offset ? add(spot.point, offset) : spot.point;
+				const facing = turnedAt(moved, offset);
+				const point = spot.isGrounded ? groundAt(world, moved, own, facingOf(facing)) : moved;
+				const settled = this._host.settle?.({ point, facing, slide: spot.slide, asked: offset ? { ...asked, offset } : asked }, step) ?? { point, ...facing && { facing: facing.forward } };
+				if (!isRefusal(settled) || shape !== Formation.Scatter || spare >= offsets.length) {
+					if (!isRefusal(settled)) {
+						(step.poses ??= [])[i] = settled;
+					}
+					return settled;
+				}
+			}
+		};
+	}
+
+	/** What `ask` names, as the host's entities. */
+	private asked(world:HostWorld<unknown>, ask:SpotAsk):Placement<unknown> {
+		const find = (id:string | undefined):unknown => (id === undefined ? undefined : world.find(id));
+		// A word that names no thing is a side.
+		const toward = ask.toward?.map((word) => world.find(word) ?? word);
+		const against = ask.against && { thing: find(ask.against.thing), side: ask.against.side };
+		return { from: find(ask.from), toward, distance: ask.distance, in: ask.in, by: find(ask.by), under: find(ask.under), against, on: find(ask.on) };
+	}
+
+	/** What each thing is made of (the game's shapes, else a box by what it is), and the crowd's spacing that scales those boxes. */
+	private shapeSource(world:HostWorld<unknown>):ShapeSource {
+		const spacing = internalsOf(this.director).worldVerbs.crowd?.spacing ?? 1;
+		return {
+			spacing,
+			shapesOf: (id) => {
+				const entity = world.find(id);
+				const own = entity === undefined ? undefined : world.geometry?.getShapes?.(entity);
+				const axes = axesOf(world);
+				return own?.length ? own : axes ? defaultShapes(axes, spacing, this.director.character(id) ? 'character' : world.isItem?.(id) ? 'item' : 'thing') : [];
+			},
+		};
+	}
+
+	/**
 	 * `count` of a kind: things and bodies through the host, and a character's kind then the director's, a block as each
 	 * one's program. `saved`: the game's save holds them, so only the characters are added.
 	 */
-	private spawn(step:BuildStep, world:HostWorld<unknown>, at:Placement<unknown>, face:FaceSpec | undefined, replay:boolean, saved:boolean, by?:ArcRunner<TCtx>):Applied {
+	private spawn(step:BuildStep, world:HostWorld<unknown>, place:(own:readonly Shape[], count:number)=>Placer, replay:boolean, saved:boolean, by?:ArcRunner<TCtx>):Applied {
 		const host = this._host;
 		const args = step.args;
 		const name = String(args.kind);
@@ -370,10 +445,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			ids.push(!as ? this.freshID(base, world) : count === 1 || (i === 0 && numbered) ? this.claimID(as) : this.freshID(numbered?.[1] ?? as, world));
 		}
 		args.ids = ids;
-		const slots = this.slots(world, args, count, face, at.distance);
-		if (!Array.isArray(slots)) {
-			return { ok: false, reason: slots };
-		}
+		const axes = axesOf(world);
+		const placer = place(kind.shapes ?? (axes ? defaultShapes(axes, this.shapeSource(world).spacing, kind.type === 'character' ? 'character' : 'thing') : []), count);
 		const params = Object.fromEntries(Object.keys(kind.params ?? {}).filter((key) => args[key] !== undefined).map((key) => [key, args[key] as StepArg]));
 		const undos:(()=>void)[] = [];
 		const undo = ():void => undos.reverse().forEach((u) => u());
@@ -381,7 +454,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const feeling = str(args.feeling);
 		for (const [i, id] of ids.entries()) {
 			if (!saved) {
-				const made = host.spawn!(name, id, slots[i] ? { ...at, offset: slots[i], facing: facingFor(world, face, str(args.from), slots[i]) } : at, step.seed + i, params);
+				const at = placer(i);
+				const made = isRefusal(at) ? { ok: false, reason: at } : host.spawn!(name, id, at, step.seed + i, params);
 				if (!made.ok) {
 					undo();
 					return made;
@@ -569,7 +643,7 @@ function shareOfWay(world:HostWorld<unknown>, amount:number, from:string | undef
  * What `against` says, read: a thing, a side, or a thing and its side. A side alone is of the place it is `in` or the thing it
  * is `from` (`isPlaced`), else it is a side of nothing, and refused.
  */
-function readAgainst(world:HostWorld<unknown>, words:readonly string[] | undefined, isPlaced:boolean):Against<unknown> | NamingText | undefined {
+function readAgainst(world:HostWorld<unknown>, words:readonly string[] | undefined, isPlaced:boolean):SpotAsk['against'] | NamingText | undefined {
 	if (!words?.length) {
 		return undefined;
 	}
@@ -581,13 +655,12 @@ function readAgainst(world:HostWorld<unknown>, words:readonly string[] | undefin
 	if (thing === undefined && !isPlaced) {
 		return `${first} is a side of what? give in= or from=, or against=[thing, ${first}]`;
 	}
-	return thing === undefined ? { side: first } : { thing, side: second };
+	return thing === undefined ? { side: first } : { thing: first, side: second };
 }
 
-/** Which way the one placed faces at a point, for `face`, or none. `from`: the thing it was placed from; `offset`: its slot in a formation. */
-function facingFor(world:HostWorld<unknown>, face:FaceSpec | undefined, from:string | undefined, offset?:Vec):Placement<unknown>['facing'] {
-	const start = from === undefined ? undefined : poseOf(world, from)?.point;
-	return face && ((point) => faceAt(world, face, point, start, offset));
+/** The pose `at` the game made something with, or the refusal of a place for it. */
+function made(at:Pose | NamingText, make:(at:Pose)=>Made):Made {
+	return isRefusal(at) ? { ok: false, reason: at } : make(at);
 }
 
 /** A kind's params, each as an arg spec. */

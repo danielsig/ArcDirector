@@ -2,7 +2,7 @@ import type { NamingText } from '../character/text-with-ids.js';
 import { groundAxes, rightOf, type Axes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
 import { add, dot, perpendiculars, sub, unit } from './vec.js';
-import { type HostWorld, type Vec } from './world-types.js';
+import { type HostWorld, type Pose, type Vec } from './world-types.js';
 import { Formation, Side, Turn, type Facing } from './worldbuilding-types.js';
 
 /** How far apart a formation stands, in paces, when nothing says. */
@@ -46,30 +46,40 @@ export function blockSlots(count:number, paces:number, ranks:number, ahead:Vec, 
 
 /**
  * The unit way from `from` to `word`: a thing, by where the world has it (none without `from`), or a side of the world's
- * axes, compound words too (`southwest`, `northnorthwest`), `above` and `below` where the axes have up. None for a word
- * that is neither, or a compound that cancels itself.
+ * axes, compound words too (`southwest`, `northnorthwest`), `above` and `below` where the axes have up, and the game's own
+ * ({@link Axes.sides}). `of`: the thing whose own `front`, `back`, `left` and `right` these are, by how it faces (north at
+ * rest). None for a word that is neither, or a compound that cancels itself.
  */
-export function stepToward(world:HostWorld<unknown>, word:string, from?:Vec):Vec | undefined {
+export function stepToward(world:HostWorld<unknown>, word:string, from?:Vec, of?:Pose):Vec | undefined {
 	const axes = axesOf(world);
 	const point = poseOf(world, word)?.point;
 	if (point || !axes) {
 		return point && from && unit(sub(point, from));
 	}
-	const [east, north] = groundAxes(axes);
 	const back = (way:Vec):Vec => way.map((v) => -v);
-	const ways:Record<string, Vec> = { [Side.North]: north, [Side.South]: back(north), [Side.East]: east, [Side.West]: back(east), ...axes.up ? { [Side.Above]: axes.up, [Side.Below]: back(axes.up) } : {} };
+	if (of && ([Side.Front, Side.Back, Side.Left, Side.Right] as string[]).includes(word)) {
+		const ahead = unit(of.facing ?? axes.forward) ?? axes.forward;
+		const right = rightOf(ahead, axes, of.up);
+		const way = { [Side.Front]: ahead, [Side.Back]: back(ahead), [Side.Right]: right, [Side.Left]: right && back(right) }[word];
+		return way && unit(way);
+	}
+	const [east, north] = groundAxes(axes);
+	const ways:Record<string, Vec> = { [Side.North]: north, [Side.South]: back(north), [Side.East]: east, [Side.West]: back(east), ...axes.up ? { [Side.Above]: axes.up, [Side.Below]: back(axes.up) } : {}, ...axes.sides };
+	if (axes.sides?.[word]) {
+		return unit(axes.sides[word]);
+	}
 	const parts = word.match(new RegExp(Object.keys(ways).join('|'), 'g'));
 	return parts?.join('') === word ? unit(parts.reduce((sum, part) => add(sum, ways[part]), ways[parts[0]].map(() => 0))) : undefined;
 }
 
 /**
  * The unit way from `from` toward every side and thing in `toward` ({@link stepToward}), their ways averaged. None when a
- * word is neither, or they cancel.
+ * word is neither, or they cancel. `of`: the thing whose own front, back, left and right are meant.
  */
-export function wayToward(world:HostWorld<unknown>, toward:readonly string[], from?:Vec):Vec | undefined {
+export function wayToward(world:HostWorld<unknown>, toward:readonly string[], from?:Vec, of?:Pose):Vec | undefined {
 	let sum:Vec | undefined;
 	for (const word of toward) {
-		const step = stepToward(world, word, from);
+		const step = stepToward(world, word, from, of);
 		if (!step) {
 			return undefined;
 		}
@@ -110,7 +120,7 @@ export function readFacing(world:HostWorld<unknown>, facing:readonly string[] | 
 	}
 	const around = turn === Turn.Inward || turn === Turn.Outward;
 	if (around && !isFormation) {
-		return `${turn} needs a formation: count of 2 or more with formation=line|circle|block`;
+		return `${turn} needs a formation: count of 2 or more`;
 	}
 	const ways = words.filter((word) => word !== turn);
 	const lost = ways.find((word) => !poseOf(world, word) && !stepToward(world, word));

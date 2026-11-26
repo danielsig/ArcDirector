@@ -7,7 +7,14 @@ import type { Vec } from './world-types.js';
  * `right` is `forward × up`; left-handed, `up × forward`); 2D gives `forward` and `right`; 1D `forward` alone. Checked as
  * the world is wired (`withWorld`): at right angles, or it throws. Presets for common engines: {@link Axes}.
  */
-export interface Axes { forward:Vec; right?:Vec; up?:Vec; handed?:'left' | 'right' }
+export interface Axes {
+	forward:Vec;
+	right?:Vec;
+	up?:Vec;
+	handed?:'left' | 'right';
+	/** The game's own side words, each a way in its coordinates (a hex's `northeast`, a side view's `left`), beside the compass. */
+	sides?:Readonly<Record<string, Vec>>;
+}
 
 /** Flat 2D: ahead down the second coordinate, right up the first. */
 const FLAT:Axes = { forward: [0, -1], right: [1, 0] };
@@ -39,7 +46,7 @@ export function checkAxes(axes:Axes | undefined):Axes {
 	if (!axes) {
 		throw new Error('withWorld: geometry needs axes: Axes.Unity, Axes.Unreal, Axes.Godot, Axes.ThreeJS, Axes.Plane, Axes.Screen, or your own');
 	}
-	return check(axes);
+	return { ...check(axes), ...axes.sides && { sides: axes.sides } };
 }
 
 function check({ forward, right, up, handed }:Axes):Axes {

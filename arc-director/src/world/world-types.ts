@@ -29,10 +29,35 @@ export interface Pose {
 }
 
 /**
- * What `getClarity` is asked about: the library asks `Medium.Light` (sight) and `Medium.Sound` (hearing). A game asks
- * its own for its own verbs (`'smell'`), and its `getClarity` answers them too.
+ * One part of a thing's shape ({@link WorldGeometry.getShapes}), in the thing's own axes as it faces at rest: `center`
+ * from its pivot ({@link Pose.point}), and the part's own `facing` and `up` where it is turned within the thing.
  */
-export const Medium = { Light: 'light', Sound: 'sound' } as const;
+export interface ShapePart {
+	center?:Vec;
+	facing?:Vec;
+	up?:Vec;
+}
+
+/** A box, `extent` its full size along each axis (Unity's `BoxCollider.size`). */
+export interface BoxShape extends ShapePart {
+	type:'box';
+	extent:Vec;
+}
+
+export interface SphereShape extends ShapePart {
+	type:'sphere';
+	radius:number;
+}
+
+/** What a thing is made of, part by part, for what is put against, on, under, by or in it. */
+export type Shape = BoxShape | SphereShape;
+
+/**
+ * What `getClarity` and `castRay` are asked about: the library asks `Medium.Light` (sight), `Medium.Sound` (hearing) and
+ * `Medium.Solid` (the ground a placed thing stands on, cast straight down). A game asks its own for its own verbs
+ * (`'smell'`), and its `getClarity` answers them too.
+ */
+export const Medium = { Light: 'light', Sound: 'sound', Solid: 'solid' } as const;
 export type Medium = (typeof Medium)[keyof typeof Medium] | (string & {});
 
 /** What `getPassage` says of a step it lets through, or of one something stops for now. */
@@ -118,6 +143,11 @@ export interface WorldGeometry<TEntity, THit extends RayHit = RayHit> {
 	 * @returns `undefined` when it has no place right now.
 	 */
 	getPose(entity:TEntity, from?:TEntity):Pose | undefined;
+	/**
+	 * What `entity` is made of, around its pivot, as it is now (a door on its hinge): asked only when something is put
+	 * against, on, under, by or in it, never cached. Left out, or none: a box by what it is and the crowd's spacing.
+	 */
+	getShapes?(entity:TEntity):readonly Shape[] | undefined;
 	/**
 	 * The first thing in the way of `what` (a {@link Medium}) going straight from `a` to `b` now, point to point as
 	 * engines cast (`Physics.Linecast`, `LineTraceSingleByChannel`); `undefined` when nothing is. The library reads

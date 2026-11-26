@@ -2,10 +2,14 @@ import type { StepArg } from '../arc/arc-types.js';
 import type { VerbArgMap } from '../arc/stock-verbs.js';
 import type { CharacterSpec } from '../director/director-types.js';
 import type { JsonValue, Scalar } from '../json.js';
-import type { Outcome, Transfer, Vec } from './world-types.js';
+import type { NamingText } from '../character/text-with-ids.js';
+import type { Outcome, Pose, Shape, Transfer, Vec } from './world-types.js';
 
-/** A side of a place or a thing: the compass, and above or below. A game adds its own (`left` in a side view, a hex's six). */
-export const Side = { North: 'north', South: 'south', East: 'east', West: 'west', Above: 'above', Below: 'below' } as const;
+/**
+ * A side of a place or a thing: the compass, above or below, and a thing's own `front`, `back`, `left` and `right` by
+ * how it faces. A game adds its own ({@link Axes.sides}: a hex's six).
+ */
+export const Side = { North: 'north', South: 'south', East: 'east', West: 'west', Above: 'above', Below: 'below', Front: 'front', Back: 'back', Left: 'left', Right: 'right' } as const;
 export type Side = (typeof Side)[keyof typeof Side] | (string & {});
 
 /**
@@ -30,35 +34,36 @@ export interface Against<TEntity> {
 }
 
 /**
- * Where something goes, never in numbers a model would see: `from` a thing, `toward` {@link Side}s and things (their
- * directions averaged), `distance` paces (`spawn(Bench, from=Well, toward=southwest, distance=3)`, the library turns a
- * `toward_amount` into one: half the way to a thing is half its distance from `from`); `by` a thing (beside it, on the
- * side `toward` says), `under` one; or `in` a place, `against` a side of it or a thing, `on` a thing (`in` may go with
- * `on`, `under` and `by`). The library finds the things named and refuses a name `find` has not; a `toward` word it
- * finds no thing for comes as written, a side the game knows or refuses. The host resolves it once, from `from` by its
- * routes (a raycast where none go), so nothing lands in a river or a wall, or says why it cannot.
+ * Where something was asked to go, never in numbers a model would see: `from` a thing, `toward` {@link Side}s and things
+ * (their directions averaged), `distance` paces (`spawn(Bench, from=Well, toward=southwest, distance=3)`, the library
+ * turns a `toward_amount` into one: half the way to a thing is half its distance from `from`); `by` a thing (beside it,
+ * on the side `toward` says), `under` one; or `in` a place or a thing, `against` a side of it or a thing, `on` a thing
+ * (`in` may go with `on`, `under` and `by`). The library finds the things named, refuses a name `find` has not, and
+ * works out the {@link Spot}; the host's `settle` sees this to correct it by the game's own rules.
  */
 export interface Placement<TEntity> {
 	from?:TEntity;
 	toward?:readonly (Side | TEntity)[];
 	distance?:number;
-	/**
-	 * Paces from where the rest land (or this one lands, with no one else to place it by), in the world's axes: one slot
-	 * of a `count`'s {@link Formation}, worked out by the library. Add it to the spot resolved.
-	 */
+	/** Paces from where the rest land, in the world's axes: one slot of a `count`'s {@link Formation}, already in the spot. */
 	offset?:Vec;
-	/**
-	 * Which way the one placed faces, asked at the point the host put it, so it can turn its body: the library works out the
-	 * sides, things, turn and formation the model gave from there. None when it said nothing, or nothing can be told there
-	 * (the thing it faces is where it stands).
-	 */
-	facing?:(point:Vec)=>Facing | undefined;
-	/** A place's id ({@link PlaceRow}): it may be just ground, no entity. */
+	/** A place's id ({@link PlaceRow}), which may be just ground with no entity, or a thing's (a chest). */
 	in?:string;
 	by?:TEntity;
 	under?:TEntity;
 	against?:Against<TEntity>;
 	on?:TEntity;
+}
+
+/**
+ * Where the library puts one thing, before the game has its say ({@link Worldbuilding.settle}): its pivot `point`, which
+ * way it faces when asked, and `slide`, the way toward what it is against, on or by (where it would slide to touch).
+ */
+export interface Spot<TEntity> {
+	point:Vec;
+	facing?:Facing;
+	slide?:Vec;
+	asked:Placement<TEntity>;
 }
 
 /** A change the game made, and how to take it back; without `undo` it stays, whatever else the arc does. */
@@ -85,7 +90,9 @@ export interface RoomSpec<TEntity> {
 	depth:number;
 	/** In cells, when the model gave one; else the game's own. */
 	height?:number;
-	at:Placement<TEntity>;
+	/** Where its middle is, settled. */
+	at:Pose;
+	asked:Placement<TEntity>;
 }
 
 /**
@@ -109,8 +116,11 @@ export interface Dial<T = Scalar> {
 	help?:string;
 }
 
-/** How `spawn`'s `count` stand: in a row, round a ring, or in ranks. Each is laid out by the library and handed to the host as {@link Placement.offset}. */
-export const Formation = { Line: 'line', Circle: 'circle', Block: 'block' } as const;
+/**
+ * How `spawn`'s `count` stand: in a row, round a ring, in ranks, or scattered at random over what they are in or on
+ * (round where they are put, with neither). A count with none is scattered.
+ */
+export const Formation = { Line: 'line', Circle: 'circle', Block: 'block', Scatter: 'scatter' } as const;
 export type Formation = (typeof Formation)[keyof typeof Formation];
 
 /** What of a new character `spawn` may vary, each an arg of the same name (`spawn(Villager, role=Baker, carrying={"Bread":3})`). A kind lists the ones it allows. */
@@ -127,6 +137,8 @@ export interface SpawnKind {
 	 * it again. A name `spawn` takes itself is no param (`withWorldbuilding` throws), and one name has one kind in all of them.
 	 */
 	params?:VerbArgMap;
+	/** What one of it is made of, before it is made (`WorldGeometry.getShapes` answers once it is). Default: a box by what it is. */
+	shapes?:readonly Shape[];
 }
 
 /**
@@ -155,13 +167,17 @@ export interface BuildStep {
 	verb:string;
 	args:Record<string, JsonValue>;
 	seed:number;
+	/** Where each thing it put down stood once settled, in the order made: a replay puts them there again, asking nothing. */
+	poses?:Pose[];
 }
 
 /**
  * What a game lets a gamemaster build in its world (`withWorldbuilding`): places to name, kinds to put down, and dials to
  * tune. All of it optional: a verb is there for each callback the game gives (`spawn` needs `spawn` and `getKinds`,
- * `tune` needs `getDials`). Things are named, never numbered: where a thing goes is a {@link Placement}. Every change is
- * journaled and replayed on load, but for what `isSavedByGame` says the game saves itself.
+ * `tune` needs `getDials`). Things are named, never numbered: the library works out where each goes from its
+ * {@link Placement} and the things' shapes, `settle` lets the game correct it, and `spawn`, `move`, `copy` and `dig` get
+ * the pose that stands. Every change is journaled and replayed on load, but for what `isSavedByGame` says the game saves
+ * itself.
  */
 export interface Worldbuilding<TEntity, TCtx = unknown> {
 	/** The values the game is balanced by, by name: what `tune` sets. */
@@ -171,14 +187,20 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	/** What `spawn` may put down, by name: a thing, or a character, whose spec is the library half of it. */
 	getKinds?():Readonly<Record<string, CharacterKind<TCtx> | ThingKind>>;
 	/**
+	 * Where one thing of `step` really goes, by the game's own rules, when the library's `spot` is not it: a `Pose` (on
+	 * a table's free corner, out of a wall, on the slope's ground), or why it cannot go there; nothing, and the spot stands
+	 * (facing as asked). Asked live only: a replay puts it where it settled.
+	 */
+	settle?(spot:Spot<TEntity>, step:BuildStep):Pose | NamingText | undefined;
+	/**
 	 * A `kind` called `id` at `at`: a thing, or a character's body. `seed`: for anything the game randomizes, so a replay
 	 * makes the same. `params`: the kind's own, as checked ({@link SpawnKind.params}); only the ones written.
 	 */
-	spawn?(kind:string, id:string, at:Placement<TEntity>, seed:number, params:Readonly<Record<string, StepArg>>):Made;
+	spawn?(kind:string, id:string, at:Pose, seed:number, params:Readonly<Record<string, StepArg>>):Made;
 	/** `thing` is a name, as in a {@link Transfer}: one in a pack is no entity of its own (`find` gives its holder). */
-	move?(thing:string, at:Placement<TEntity>):Made;
+	move?(thing:string, at:Pose):Made;
 	/** A copy of `thing`, with its contents, called `as`. */
-	copy?(thing:string, as:string, at:Placement<TEntity>, seed:number):Made;
+	copy?(thing:string, as:string, at:Pose, seed:number):Made;
 	/** Take `thing` away: a thing, or a character's body (the library removes the character once its body is gone). */
 	remove?(thing:string):Made;
 	/** Dig a room or open ground. */

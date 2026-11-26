@@ -221,7 +221,8 @@ describe('WorldbuildingFeature', () => {
 		const { run, at } = await meadow();
 		await run('spawn(Bench, from=Well, toward=north, distance=4)');
 		await run('spawn(Chest, by=Bench1)\nspawn(Chest, by=Bench1, toward=west)\nspawn(Chest, under=Bench1)\nspawn(Chest, in=Field, on=Bench1)');
-		assert.deepEqual(['Chest1', 'Chest2', 'Chest3', 'FieldChest1'].map(at), [[1, -4], [-1, -4], [0, -4], [0, -4]]);
+		// Beside it a pace off both edges (each a box a pace wide), under and on it where it stands (a flat world has no up).
+		assert.deepEqual(['Chest1', 'Chest2', 'Chest3', 'FieldChest1'].map(at), [[2, -4], [-2, -4], [0, -4], [0, -4]]);
 		await run('spawn(Tree, from=Well, toward=Bench1, toward_amount=0.5)\nspawn(Tree, from=Well, toward=Bench1, toward_amount=1.5)\nspawn(Tree, from=Well, toward=[Bench1, east], toward_amount=0)');
 		assert.deepEqual(['Tree1', 'Tree2', 'Tree3'].map(at), [[0, -2], [0, -6], [0, 0]]);
 		assert.match(reason(await run('spawn(Tree, from=Well, toward=north, toward_amount=0.5)')), /toward_amount is a share of the way to a thing/);
@@ -234,15 +235,37 @@ describe('WorldbuildingFeature', () => {
 		const { run, at } = await meadow();
 		await run('spawn(Bench, from=Well, toward=north, distance=4)');
 		await run('spawn(Chest, against=Bench1)\nspawn(Chest, from=Bench1, against=north)\nspawn(Chest, against=[Bench1, west])\nspawn(Chest, in=Field, against=south)');
-		assert.deepEqual(['Chest1', 'Chest2', 'Chest3', 'FieldChest1'].map(at), [[1, -4], [0, -5], [-1, -4], [0, 1]]);
+		// Touching the Bench's edge, and the Field's south edge from inside (20 paces deep).
+		assert.deepEqual(['Chest1', 'Chest2', 'Chest3', 'FieldChest1'].map(at), [[1, -4], [0, -5], [-1, -4], [0, 9.5]]);
 		assert.match(reason(await run('spawn(Chest, against=north)')), /north is a side of what/);
 		assert.match(reason(await run('spawn(Chest, against=[Bench1, Well])')), /against takes a thing, a side, or a thing and its side/);
 		assert.match(reason(await run('spawn(Chest, against=[north, Bench1])')), /against takes a thing, a side, or a thing and its side/);
 	});
 
+	it('scatters a count apart over what it is in, a count with no formation too, and draws again where the game refuses', async () => {
+		const { run, at, journal } = await meadow();
+		await run('spawn(Chest, count=4, formation=scatter, in=Field)\nspawn(Bench, count=3, from=Well)');
+		const points = [...journal()[0].args.ids as string[], ...journal()[1].args.ids as string[]].map((id) => at(id)!);
+		assert.equal(new Set(points.map(String)).size, 7, 'no two stand on one spot');
+		assert.ok(points.slice(0, 4).every(([x, z]) => Math.abs(x) <= 9.5 && Math.abs(z) <= 9.5), 'inside the Field');
+		// Round a bench by the Field's north edge, about half of where they could fall is outside it: each lands inside.
+		await run('spawn(Bench, as=Edge, from=Well, toward=north, distance=9)\nspawn(Chest, count=4, formation=scatter, paces=4, from=Edge)');
+		assert.equal(journal().at(-1)!.poses!.length, 4);
+		assert.ok(journal().at(-1)!.poses!.every(({ point: [, z] }) => z >= -10));
+	});
+
+	it('puts a thing where the game settles it, and a replay where it stood, though what it was put by is gone', async () => {
+		const { director, run, at, craft } = await meadow();
+		craft.settle = (spot) => (spot.asked.on !== undefined ? { point: [spot.point[0] + 0.25, spot.point[1]] } : undefined);
+		await run('spawn(Bench, from=Well, toward=north, distance=4)\nspawn(Chest, on=Bench1)\nspawn(Chest, against=[Bench1, south])\nremove(Bench1)');
+		assert.deepEqual([at('Chest1'), at('Chest2')], [[0.25, -4], [0, -3]]);
+		const again = await meadow(director.toJSON());
+		assert.deepEqual([again.at('Bench1'), again.at('Chest1'), again.at('Chest2')], [undefined, [0.25, -4], [0, -3]]);
+	});
+
 	it('turns what it puts down to face sides, things, a turn from them, or its back to a thing', async () => {
 		const { run, craft } = await meadow();
-		const way = (id:string) => craft.facings.get(id)?.forward.map((v) => Math.round(v * 100) / 100 + 0);
+		const way = (id:string) => craft.facings.get(id)?.map((v) => Math.round(v * 100) / 100 + 0);
 		// Each spawns at [0, -4], north of the Well.
 		const faced = async (facing:string):Promise<number[] | undefined> => {
 			const result = await run(`spawn(Chest, from=Well, toward=north, distance=4, ${facing})`);
@@ -280,7 +303,7 @@ describe('WorldbuildingFeature', () => {
 
 	it('turns a formation inward to its middle or outward from it, each from where it stands', async () => {
 		const { run, craft, at } = await meadow();
-		const way = (id:string) => craft.facings.get(id)?.forward.map((v) => Math.round(v * 100) / 100 + 0);
+		const way = (id:string) => craft.facings.get(id)?.map((v) => Math.round(v * 100) / 100 + 0);
 		await run('spawn(Chest, count=4, formation=circle, paces=2, from=Well, toward=south, distance=5, facing=inward)\nspawn(Bench, count=4, formation=circle, paces=2, from=Well, toward=south, distance=5, facing=outward)');
 		assert.deepEqual(['Chest1', 'Chest2', 'Chest3', 'Chest4'].map(at), [[2, 5], [0, 3], [-2, 5], [0, 7]]);
 		assert.deepEqual(['Chest1', 'Chest2', 'Chest3', 'Chest4'].map(way), [[-1, 0], [0, 1], [1, 0], [0, -1]]);

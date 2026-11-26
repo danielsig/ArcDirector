@@ -59,7 +59,7 @@ export interface SeenObject {
 	movable?:boolean;
 	landmarkTier?:number;
 	attachedTo?:string;
-	attachMode?:'on' | 'in' | 'worn' | 'held';
+	attachMode?:'on' | 'in' | 'under' | 'worn' | 'held';
 	/** Compound phrase from a reduce hit. Host snapshots omit this. */
 	label?:string;
 	/**
