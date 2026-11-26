@@ -1139,13 +1139,9 @@ export class Mind<TCtx = unknown> {
 		}
 	}
 
-	/** The owner's own block, or the laws and what features add after them. */
+	/** The owner's own block, or the laws, and what features add after it. */
 	private extraVolatile(parts:PromptPart):string {
-		const section = this.owner.promptSection?.(this);
-		if (section !== undefined) {
-			return section;
-		}
-		return [this.lawsSection(), parts.section].filter(Boolean).join('\n\n');
+		return [this.owner.promptSection?.(this) ?? this.lawsSection(), parts.section].filter(Boolean).join('\n\n');
 	}
 
 	/** What every feature puts in this think's prompt, each part joined across them. */
@@ -1245,7 +1241,7 @@ export class Mind<TCtx = unknown> {
 			return '';
 		}
 		const line = (law:Law):string => {
-			const who = this.owner.lawsTakeWho() && law.who !== 'me' ? ` (for ${this.named(law.who)})` : '';
+			const who = this.owner.canSetLawsForOthers() && law.who !== 'me' ? ` (for ${this.named(law.who)})` : '';
 			const times = law.times === undefined ? '' : `, times=${law.times}`;
 			const until = law.until ? `, until ${this.named(law.until)}` : '';
 			const name = mapLawName(law.name, namesOf(this.persona.names));
@@ -1744,7 +1740,7 @@ export class Mind<TCtx = unknown> {
 	/** The schema the server must follow under `schema`; otherwise none, and the reply is parsed as written. */
 	private replyFormat(verbs:VerbRegistry, format:ArcFormat):JsonSchemaResponseFormat | undefined {
 		const appends = this.setting('offerAppendedCommands') ? verbs.nested() : verbs.nested().withoutArg('command', 'append');
-		// Only a runner that recasts others is offered set_identity(who): its own verbs say so.
+		// Only a runner that sets others' identities is offered set_identity(who): its own verbs say so.
 		const catalog = verbs.get('set_identity')?.args.who ? appends : appends.withoutArg('set_identity', 'who');
 		return format === 'schema' ? { name: 'reply', schema: replySchema(catalog, this.replyTools(), this.setting('explicitThinkAllowedInside')), strict: true } : undefined;
 	}
@@ -1967,9 +1963,9 @@ export class Mind<TCtx = unknown> {
 			return { status: 'ok', verb: 'drop_goal' };
 		}
 		if (step.verb === 'set_identity') {
-			// With a `who`, one it commands is recast: a gamemaster's way.
+			// With a `who`, one it commands gets the new identity: a gamemaster's way.
 			const who = typeof step.args.who === 'string' && step.args.who !== by.id ? step.args.who : undefined;
-			const target = who === undefined ? by : by.follower(who);
+			const target = who === undefined ? by : by.getFollower(who);
 			if (!target) {
 				return { status: 'failed', verb: 'set_identity', reason: (name) => `${name(who!)} takes no orders from you` };
 			}

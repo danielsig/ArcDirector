@@ -74,7 +74,7 @@ export interface SeenObject {
 	/** Extra clause after the name, e.g. `Blade 3m away`. */
 	note?:string;
 	/**
-	 * What it is doing now, in a few words: `firing`, `reviving Bo`. Left out, a character in the cast shows the verb it
+	 * What it is doing now, in a few words: `firing`, `reviving Bo`. Left out, a character in the director shows the verb it
 	 * runs, in that verb's own words (`going to Cottage`). So a sound it makes, being seen, is not told again.
 	 */
 	doing?:string;

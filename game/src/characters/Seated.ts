@@ -30,7 +30,7 @@ const STEP_OUT_OF_BED = 0.8;
 const ROD_LENGTH = 2.2;
 const ROD_RISE = 0.55;
 /** Where the line meets the water, meters ahead. */
-const CAST = 2.7;
+const LINE_OUT = 2.7;
 /** Seconds between bites, and the chance of landing one before luck. */
 const BITE_SECONDS = 60;
 const CATCH_CHANCE = 0.5;
@@ -101,11 +101,11 @@ export function approachSpot(seat:GameObject, body:GameObject):XZ | undefined {
 	});
 }
 
-/** Whether someone in the chair `seat` looks out over water near enough to cast a line in. */
+/** Whether someone in the chair `seat` looks out over water near enough to throw a line in. */
 export function overWater(seat:GameObject):boolean {
 	const p = seat.transform.position;
 	const f = yawToForward(seat.transform.yaw + Math.PI);
-	const tile = seat.world?.terrain.tileAtWorld(p.x + f.x * CAST, p.z + f.z * CAST);
+	const tile = seat.world?.terrain.tileAtWorld(p.x + f.x * LINE_OUT, p.z + f.z * LINE_OUT);
 	return !!(tile && TERRAIN[tile.def].water);
 }
 
@@ -459,7 +459,7 @@ export class Seated extends Component {
 		}
 	}
 
-	/** The rod from `butt` along `dir`, and its line sagging from the tip to the float bobbing `CAST` m out. */
+	/** The rod from `butt` along `dir`, and its line sagging from the tip to the float bobbing `LINE_OUT` m out. */
 	private poseGear(butt:THREE.Vector3, dir:THREE.Vector3, ahead:THREE.Vector3):void {
 		const scene = this.gameObject.world?.native;
 		if (!scene) {
@@ -470,7 +470,7 @@ export class Seated extends Component {
 		gear.rod.quaternion.setFromUnitVectors(UP, dir);
 		const tip = butt.clone().addScaledVector(dir, ROD_LENGTH);
 		const p = this.gameObject.transform.position;
-		const float = new THREE.Vector3(p.x, 0.02 + Math.sin(this._time * 2.3) * 0.015, p.z).addScaledVector(ahead, CAST);
+		const float = new THREE.Vector3(p.x, 0.02 + Math.sin(this._time * 2.3) * 0.015, p.z).addScaledVector(ahead, LINE_OUT);
 		gear.float.position.copy(float);
 		const pos = gear.line.geometry.getAttribute('position') as THREE.BufferAttribute;
 		for (let i = 0; i < pos.count; i++) {

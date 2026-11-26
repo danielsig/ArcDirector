@@ -29,7 +29,7 @@ import {
  * What the host gives a persona. Pinned watches, sight focus and memories are the host's; the rest a mind may
  * edit. Watches and sight focus are written in ids.
  */
-export type PersonaSpec = {
+export interface PersonaSpec {
 	identity?:Identity;
 	/** Each `until` test takes the context of whoever owns the persona, which the persona itself never needs to know. */
 	goals?:Goal<never>[];
@@ -41,17 +41,6 @@ export type PersonaSpec = {
 	 * embedding model, memories like these come to mind unbidden more readily, as a mood's do. From the host's spec.
 	 */
 	interests?:readonly string[];
-	/**
-	 * What it feels whatever happens, 0 to 1 (`withFeelings`): its feelings never fade below these, which color what comes
-	 * to mind without showing on its face. A paranoid one `{ afraid: 0.3, stressed: 0.3 }`. From the host's spec.
-	 */
-	disposition?:FeelingLevels;
-	/**
-	 * How strongly it is stirred (`withFeelings`): what memories, sightings, verbs and `stir` do to it is multiplied by
-	 * this, per feeling (`{ angry: 2, loving: 0.3 }`: quick to anger, cold) or all at once (`0.3` stoic, `2` emotional); 1
-	 * by default. Not what it shows by `express`. From the host's spec.
-	 */
-	temperament?:number | FeelingLevels;
 	watches?:WatchInput;
 	pinnedWatches?:WatchInput;
 	watchesWritable?:boolean;
@@ -60,8 +49,6 @@ export type PersonaSpec = {
 	sightFocusWritable?:boolean;
 	maxSightFocus?:number;
 	sightLimit?:number;
-	/** How wide its look is, over the director's (`withSight({ fieldOfView })`); from the host's spec, never saved. */
-	fieldOfView?:SightField;
 	/**
 	 * Whom it knows from the start, and what of them: by a character's id, a collective's (its characters) or a tag; `true`
 	 * for all of it. `{ Bram: true, Hooded: [Knows.Look] }`. On top of what everyone knows (look and name by default, or
@@ -69,9 +56,9 @@ export type PersonaSpec = {
 	 * in play is saved with its names; this is from the host's spec, never saved.
 	 */
 	knows?:Readonly<Record<string, readonly Knows[] | true>>;
-};
+}
 
-/** A persona as a save keeps it. Its memories are the cast's (`CastJSON.memories`). */
+/** A persona as a save keeps it. Its memories are the runners' (`DirectorJSON.memories`). */
 export type PersonaJSON = {
 	identity:Identity;
 	/** Their `until` tests are not saved: a load takes them from the host's spec again, by the goal's text. */
@@ -122,8 +109,6 @@ export class Persona {
 		this.maxGoals = spec.maxGoals ?? 5;
 		this.memory = memory;
 		this.interests = spec.interests ?? [];
-		this.disposition = spec.disposition;
-		this.temperament = spec.temperament;
 		// Every caller with spec memories builds it fresh: a loaded persona adds its pinned ones itself (`fromJSON`).
 		this.addSpecMemories(spec.memories ?? [], true);
 		this.pinnedWatches = asWatches(spec.pinnedWatches);
@@ -134,7 +119,6 @@ export class Persona {
 		this.sightFocus = extrasWithoutPinnedFocus(asFocusList(spec.sightFocus, this.maxSightFocus), this.pinnedSightFocus);
 		this.sightFocusWritable = spec.sightFocusWritable ?? true;
 		this.sightLimit = spec.sightLimit;
-		this.fieldOfView = spec.fieldOfView;
 		this.knows = spec.knows;
 		if (spec.maxGoals !== undefined) {
 			this.trimGoals();
@@ -368,7 +352,7 @@ export class Persona {
 	}
 
 	/**
-	 * A saved persona under the host's current spec, with `memory` (its view of the cast's pool, read back): its pins
+	 * A saved persona under the host's current spec, with `memory` (its view of the runners' pool, read back): its pins
 	 * come first (saved pins that repeat them are dropped), its pinned memories are refreshed, and its writable flags
 	 * and sight limit win when set.
 	 */
@@ -378,7 +362,7 @@ export class Persona {
 			const until = test(goal);
 			return until ? { ...goal, until } : goal;
 		});
-		const persona = new Persona({ identity: json.identity, goals, interests: host.interests, disposition: host.disposition, temperament: host.temperament }, memory);
+		const persona = new Persona({ identity: json.identity, goals, interests: host.interests }, memory);
 		persona.addSpecMemories(host.memories ?? [], false);
 		persona.maxGoals = json.maxGoals;
 		persona.names.load(json.names);
@@ -396,7 +380,6 @@ export class Persona {
 		);
 		persona.sightFocusWritable = host.sightFocusWritable ?? json.sightFocusWritable ?? true;
 		persona.sightLimit = host.sightLimit ?? json.sightLimit;
-		persona.fieldOfView = host.fieldOfView;
 		persona.knows = host.knows;
 		persona.trimGoals();
 		return persona;

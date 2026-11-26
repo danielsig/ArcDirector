@@ -7,6 +7,9 @@ import type { Character } from '../character/Character.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { NameTarget } from '../character/NameBook.js';
 import type { PersonaSpec } from '../character/Persona.js';
+import type { FeelingLevels } from '../character/feeling.js';
+import type { SightField } from '../perception/sight.js';
+import type { Scalar } from '../json.js';
 import type { Goal, KitSource } from '../character/character-types.js';
 import type { LawSpec } from '../arc/laws.js';
 import type { MemoryRecord, MemorySharing } from '../memory/store.js';
@@ -17,36 +20,48 @@ import type { Crowd, MoveOpts, ServingSpot } from '../world/mover.js';
 import type { Offer } from '../world/offers.js';
 import type { Vec } from '../world/world-types.js';
 
-/** What both a character and a collective spec hold: an id, a kit, laws, and the persona fields. */
-type RunnerSpec<TCtx> = Omit<PersonaSpec, 'goals'> & {
-	id:string;
+/** What every runner's spec holds, whatever it is: a kit, laws and a mind, and the persona fields. Its id is the key it is added under. */
+export interface RunnerSpec<TCtx = unknown> extends PersonaSpec {
 	goals?:Goal<TCtx>[];
 	/**
 	 * Fetched every tick, so the host can mutate it in place. Omit = director `withDefaultKit`; with neither,
-	 * the cast cannot be wired. `senses` / `tools` omitted on the kit = all registered ones.
+	 * the runners cannot be wired. `senses` / `tools` omitted on the kit = all registered ones.
 	 */
 	kit?:KitSource<TCtx>;
 	laws?:LawSpec[];
 	maxLaws?:number;
-	/** Game seconds its standing `choose` rests after a failed pick; overrides `withCooldown`. */
-	cooldown?:number;
 	/**
 	 * The System One it picks `choose` with, by its model role on the director (`addJev`, any role); `null` for none.
 	 * Omit for the director's default. A collective's also picks for every character in it. Its kit must still
 	 * grant `choose`.
 	 */
 	systemOne?:string | null;
-};
+	/**
+	 * Settings for its mind (`{}` for the defaults). A collective and a gamemaster always have one; omit it for a character
+	 * the host drives. In a collective a character thinks with the collective's mind, and gets its own when it leaves.
+	 */
+	mind?:MindSettings;
+}
 
-/** Argument to `ArcDirector.addCharacter` and `Collective.addCharacter`. */
-export type CharacterSpec<TCtx = unknown> = RunnerSpec<TCtx> & {
+/** Argument to `ArcDirector.addCharacter(id, spec)` and `Collective.addCharacter(id, spec)`. */
+export interface CharacterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	/** Plain tags. A collective's `tag` adds its own, prefixed, on top. */
 	tags?:string[];
 	/**
-	 * Give it a mind of its own, with these settings (`{}` for the defaults). Omit for a character the host
-	 * drives. In a collective it thinks with the collective's mind, and gets its own when it leaves.
+	 * What it feels whatever happens, 0 to 1 (`withFeelings`): its feelings never fade below these, which color what comes
+	 * to mind without showing on its face. A paranoid one `{ afraid: 0.3, stressed: 0.3 }`.
 	 */
-	mind?:MindSettings;
+	disposition?:FeelingLevels;
+	/**
+	 * How strongly it is stirred (`withFeelings`): what memories, sightings, verbs and `stir` do to it is multiplied by
+	 * this, per feeling (`{ angry: 2, loving: 0.3 }`: quick to anger, cold) or all at once (`0.3` stoic, `2` emotional); 1
+	 * by default. Not what it shows by `express`.
+	 */
+	temperament?:number | FeelingLevels;
+	/** How wide its look is, over the director's (`withSight({ fieldOfView })`); never saved. */
+	fieldOfView?:SightField;
+	/** Game seconds its standing `choose` rests after a failed pick; overrides `withCooldown`. */
+	cooldown?:number;
 	/**
 	 * How it talks unasked, shown with who is in earshot (`withTalk`): `{ instructions: TalkInstructions.Banter, avoid:
 	 * ['the crown'] }`. Its instructions replace the director's (`withTalk({ instructions })`); `avoid` adds `Never
@@ -65,7 +80,7 @@ export type CharacterSpec<TCtx = unknown> = RunnerSpec<TCtx> & {
 	crowd?:Crowd;
 	/** Where the one it serves stands while others line up to it (a `line`), in its own frame. Default just clear of its edge. */
 	servingSpot?:ServingSpot;
-};
+}
 
 /**
  * What doing `verb` needs of whoever does it: other fields are its args, matched by id or tag; `condition` a watch on
@@ -82,12 +97,10 @@ export type StandingChoice = {
 	choices:Record<string, string>;
 };
 
-/** Argument to `ArcDirector.addCollective`: characters sharing one mind. */
-export type CollectiveSpec<TCtx = unknown> = RunnerSpec<TCtx> & {
-	/** Settings for its mind. A collective always has one. */
-	mind?:MindSettings;
-	/** Its characters. Each runs steps with its own kit, or the director's default. */
-	characters?:CharacterSpec<TCtx>[];
+/** Argument to `ArcDirector.addCollective(id, spec)`: characters sharing one mind. */
+export interface CollectiveSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
+	/** Its characters, by ID. Each runs steps with its own kit, or the director's default. */
+	characters?:Readonly<Record<string, CharacterSpec<TCtx>>>;
 	/** The character the mind acts through. Omit for a collective without one, like a marketplace hive. */
 	commander?:string;
 	/** Most units one `command` may address at once. Unset to allow command to address all units. */
@@ -99,20 +112,18 @@ export type CollectiveSpec<TCtx = unknown> = RunnerSpec<TCtx> & {
 	 * for good. Asked once a record. Default: it keeps only what it witnessed.
 	 */
 	leaverKeepsMemory?:(record:MemoryRecord, character:Character<TCtx>)=>boolean;
-};
+}
 
 /** A measure of the game a gamemaster keeps an eye on (tension, wealth), read when it is asked. */
-export type Gauge = ()=>number | string | boolean;
+export type Gauge = ()=>Scalar;
 
-/** Argument to `ArcDirector.addGamemaster`: a bodiless runner that runs the game and instructs its minds. */
+/** Argument to `ArcDirector.addGamemaster(id, spec)`: a bodiless runner that runs the game and instructs its minds. */
 export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
-	/** Settings for its mind. A gamemaster always has one. */
-	mind?:MindSettings;
 	/**
-	 * Whom of the cast it may `command`, `tell` and recast (`set_identity(who=…)`): the host's say. It never reaches a
+	 * Whom of the characters it may `command`, `tell` and re-identify (`set_identity(who=…)`): the host's say. It never reaches a
 	 * character without a mind (the Player). Default: every character with one.
 	 */
-	commands?:(character:Character<TCtx>)=>boolean;
+	canCommand?:(character:Character<TCtx>)=>boolean;
 	/** What it keeps an eye on, by name: shown in its prompt each think, and read by its watches and laws (`tension > 5`). */
 	gauges?:Readonly<Record<string, Gauge>>;
 }

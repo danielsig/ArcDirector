@@ -27,7 +27,7 @@ describe('withRPG and withMOBA', () => {
 				block: { help: 'guard up 2s', handler: () => ({ status: 'ok', verb: 'block' }) },
 				abilities: { hex: ({ args }) => ({ status: 'ok', verb: 'hex', reason: args.target }) },
 			})
-			.addCharacter({ id: 'Wren' })
+			.addCharacter('Wren')
 			.connect();
 		const verbs = d.character('Wren')!.activeVerbs();
 		assert.deepEqual(Object.keys(verbs.get('equip')!.args), ['item', 'slot']);
@@ -41,9 +41,9 @@ describe('withRPG and withMOBA', () => {
 
 	it('keeps an explicit default kit, given before or after, and a MOBA trades nothing', async () => {
 		const attack = { attack: () => ({ status: 'ok' as const, verb: 'attack' }) };
-		const before = await director().withDefaultKit({ verbs: ['wait'] }).withMOBA(attack).addCharacter({ id: 'A' }).connect();
-		const after = await director().withMOBA(attack).withDefaultKit({ verbs: ['wait'] }).addCharacter({ id: 'A' }).connect();
-		const moba = await director().withMOBA(attack).addCharacter({ id: 'A' }).connect();
+		const before = await director().withDefaultKit({ verbs: ['wait'] }).withMOBA(attack).addCharacter('A').connect();
+		const after = await director().withMOBA(attack).withDefaultKit({ verbs: ['wait'] }).addCharacter('A').connect();
+		const moba = await director().withMOBA(attack).addCharacter('A').connect();
 		assert.deepEqual(verbsOf(before, 'A'), ['wait']);
 		assert.deepEqual(verbsOf(after, 'A'), ['wait']);
 		assert.ok(verbsOf(moba, 'A').includes('attack'));

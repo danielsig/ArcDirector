@@ -704,14 +704,13 @@ describe('one grammar: arcs', () => {
 		assert.deepEqual(parseArcText('Keep.go_to()', verbs()), parseArcText('go_to(Keep)', verbs()));
 	});
 
-	it('names a step\'s result with let, once in its arc', () => {
+	it('names a step\'s result with let, and a later let of it renames it', () => {
 		const arc = parseArcText('let picked = pick_up(Key)\nif (picked) { go_to(Door) }', verbs());
 		assert.equal(arc[0].let, 'picked');
 		assert.deepEqual(arc[1].args.cond, [{ verb: 'test', args: { watch: 'picked' } }]);
 		assert.equal(parseArcText('let both = pick_up(Key) && go_to(Door)', verbs())[0].verb, 'group', 'a chain is one step');
-		assert.throws(() => parseArcText('let x = pick_up(Key) ; let x = go_to(Door)', verbs()), /let x twice/);
-		assert.throws(() => parseArcText('let x = pick_up(Key) ; loop { let x = wait() }', verbs()), /let x twice/, 'an inner arc sees the outer name');
-		assert.doesNotThrow(() => parseArcText('loop(times=2) { let x = wait() } ; let x = go_to(Door)', verbs()), 'a name ends with its arc');
+		assert.doesNotThrow(() => parseArcText('let x = pick_up(Key) ; let x = go_to(Door)', verbs()), 'a later let gives a new value');
+		assert.doesNotThrow(() => parseArcText('let x = pick_up(Key) ; loop { let x = wait() }', verbs()), 'in an inner arc too');
 		assert.throws(() => parseArcText('let me = wait()', verbs()), /let me/);
 	});
 

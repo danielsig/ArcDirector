@@ -32,7 +32,7 @@ function scene(points:Record<string, Vec> = { Ada: [0, 0], Bo: [0, -3], Cy: [0, 
 
 describe('what sight makes out', () => {
 	it('names and remembers by id only what it makes out; a vague figure goes by a label of its own and leaves no memory', async () => {
-		const director = await scene().addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } }).connect();
+		const director = await scene().addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const sight = String(director.senses.all.sight({ id: 'Ada' }, mind));
 		assert.match(sight, /Bo .*Cy|Cy .*Bo/s);
@@ -51,7 +51,7 @@ describe('what sight makes out', () => {
 		const points:Record<string, Vec> = { Ada: [0, 0], Ivo: [0, -45], Eda: [5, -45] };
 		const tome = { id: 'RedTome', point: [0, -46], tags: [], kind: 'Book' };
 		const crate = { id: 'Crate', point: [0, -47], tags: [] };
-		const director = await scene(points, [tome, crate]).addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } }).connect();
+		const director = await scene(points, [tome, crate]).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const look = ():string => String(director.senses.all.sight({ id: 'Ada' }, mind));
 		const first = look();
@@ -78,7 +78,7 @@ describe('what sight makes out', () => {
 			.withIntervals({ think: Infinity })
 			.withMind({ arcFormat: 'text' })
 			.withDefaultKit({ verbs: ['wait', 'say', 'go_to'] })
-			.addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } })
+			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		const arcs:unknown[] = [];
 		director.onThink((event) => event.kind === 'end' && arcs.push(event.arc));
@@ -96,8 +96,8 @@ describe('what sight makes out', () => {
 	it('keeps memories by id and shows each mind its own names, across a move into a collective', async () => {
 		const director = await scene()
 			.withNames((observer, target) => (target.id !== 'Bo' ? target.id : observer.id === 'Ada' ? 'Hooded' : 'Smith'))
-			.addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } })
-			.addCollective({ id: 'Watch', mind: { rethinkingThreshold: 0 }, characters: [{ id: 'Cy' }] })
+			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
+			.addCollective('Watch', { mind: { rethinkingThreshold: 0 }, characters: { Cy: {} } })
 			.connect();
 		const ada = director.character('Ada')!;
 		const own = ada.mind!;
@@ -120,7 +120,7 @@ describe('what sight makes out', () => {
 	it('teaches each character\'s own book what its collective\'s mind makes out through its eyes, as the rule names it for that character', async () => {
 		const director = await scene()
 			.withNames((observer, target) => (target.id !== 'Bo' ? target.id : observer.id === 'Cy' ? 'Smith' : 'Hooded'))
-			.addCollective({ id: 'Watch', mind: { rethinkingThreshold: 0 }, characters: [{ id: 'Cy' }] })
+			.addCollective('Watch', { mind: { rethinkingThreshold: 0 }, characters: { Cy: {} } })
 			.connect();
 		const watch = director.collective('Watch')!;
 		assert.match(String(director.senses.all.sight({ id: 'Cy' }, watch.mind)), /Hooded/);
@@ -131,7 +131,7 @@ describe('what sight makes out', () => {
 
 	it('remembers the state it saw a thing in, says once what changed, and changed() holds until it has seen it', async () => {
 		const bridge:SeenObject = { id: 'Bridge', point: [0, -5], tags: [], state: { position: 'raised' } };
-		const director = await scene(undefined, [bridge]).addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } }).connect();
+		const director = await scene(undefined, [bridge]).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const look = ():void => {
 			director.senses.all.sight({ id: 'Ada' }, mind);
@@ -167,7 +167,7 @@ describe('what sight makes out', () => {
 		const cart:SeenObject = { id: 'Cart', point: [0, -5], tags: [] };
 		const barrel:SeenObject = { id: 'Barrel', point: [0, -30], tags: [] };
 		const things = [cart, barrel];
-		const director = await scene(undefined, things).addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } }).connect();
+		const director = await scene(undefined, things).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const look = ():string[] => {
 			director.senses.all.sight({ id: 'Ada' }, mind);
@@ -192,7 +192,7 @@ describe('what sight makes out', () => {
 	it('finds nothing gone that it carries off itself', async () => {
 		const things:SeenObject[] = [{ id: 'Lute', point: [0, -2], tags: [] }];
 		const pockets:string[] = [];
-		const director = await scene(undefined, things).withInventory(() => ({ pockets })).addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } }).connect();
+		const director = await scene(undefined, things).withInventory(() => ({ pockets })).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const look = ():string[] => {
 			director.senses.all.sight({ id: 'Ada' }, mind);
@@ -210,9 +210,9 @@ describe('what sight makes out', () => {
 		const points:Record<string, Vec> = { Ada: [0, 0], Owl: [0.5, 0], Cat: [0, 0.2], Bo: [0, -3], Ivo: [3, 0], Kim: [-3, 0.8], Eda: [0, 3] };
 		const director = await scene(points)
 			.withSight({ fieldOfView: { clear: 120, dim: 180, vague: 220 } })
-			.addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } })
-			.addCharacter({ id: 'Owl', mind: { rethinkingThreshold: 0 }, fieldOfView: 360 })
-			.addCharacter({ id: 'Cat', mind: { rethinkingThreshold: 0 }, fieldOfView: 180 })
+			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
+			.addCharacter('Owl', { mind: { rethinkingThreshold: 0 }, fieldOfView: 360 })
+			.addCharacter('Cat', { mind: { rethinkingThreshold: 0 }, fieldOfView: 180 })
 			.connect();
 		const sight = (id:string):string => String(director.senses.all.sight({ id }, director.character(id)!.mind!));
 		assert.match(sight('Ada'), /Bo 3 paces/);
@@ -235,7 +235,7 @@ describe('what sight makes out', () => {
 			.withDefaultKit({ verbs: ['wait'] })
 			.withContext((id) => ({ id }))
 			.withSight({ fieldOfView: 180, look: ({ id }) => ({ self: { id, point: [0, 0], facing: way() }, objects: [{ id: 'Bo', point: [-way()[1] * 3, way()[0] * 3], tags: [] }] }) })
-			.addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } })
+			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		const missed = [...Array(360).keys()].filter((deg) => {
 			yaw = deg * Math.PI / 180;
@@ -247,8 +247,8 @@ describe('what sight makes out', () => {
 
 	it('says who perceives an event: whoever makes out one it is about, not one too far to', async () => {
 		const director = await scene()
-			.addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } })
-			.addCharacter({ id: 'Far', mind: { rethinkingThreshold: 0 } })
+			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
+			.addCharacter('Far', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		director.pushEvent({ kind: 'Theft', text: (who) => `${who('Bo')} stole a loaf` });
 		assert.equal(director.character('Ada')!.mind!.events().length, 1, 'Bo is 3 paces from Ada');
@@ -258,7 +258,7 @@ describe('what sight makes out', () => {
 
 	it('pools every unit\'s vague sightings in a collective, even of the same one', async () => {
 		const points:Record<string, Vec> = { Mira: [0, 0], Tomas: [80, 0], Stranger: [40, -3] };
-		const director = await scene(points).addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, characters: [{ id: 'Mira' }, { id: 'Tomas' }] }).connect();
+		const director = await scene(points).addCollective('Hive', { mind: { rethinkingThreshold: 0 }, characters: { Mira: {}, Tomas: {} } }).connect();
 		const sight = String(director.senses.all.sight({ id: 'Mira' }, director.collective('Hive')!.mind!));
 		assert.equal(sight.match(/FigureA/g)?.length, 2, sight);
 		assert.doesNotMatch(sight, /Stranger|\?/);
@@ -269,7 +269,7 @@ describe('what sight makes out', () => {
 describe('earshot by what a mind can tell', () => {
 	it('names whom it sees, and a voice it cannot place by a name of its own it can answer; seen speaking, the voice is theirs', async () => {
 		const points:Record<string, Vec> = { Ada: [0, 0], Bo: [0, -3], Cy: [0, -30], Ivo: [0, -45], Eda: [0, -80], Far: [0, -120] };
-		const director = await scene(points).addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } }).connect();
+		const director = await scene(points).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const talk = director.getTalk()!;
 		const earshot = ():string => String(director.senses.all.earshot({ id: 'Ada' }, mind));
@@ -302,7 +302,7 @@ describe('earshot by what a mind can tell', () => {
 
 describe('observe by sight\'s tiers', () => {
 	it('makes out twice as far as sight; dim says to get closer, and vague or farther is no one by that name', async () => {
-		const director = await scene().addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } }).connect();
+		const director = await scene().addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const observe = (expr:string) => director.tools.all.observe.handler({ id: 'Ada' }, { expr }, mind, null as never);
 		assert.equal(await observe('isNear(Cy, me, 40)'), 'true', 'dim at sight is clear at twice its range');
@@ -320,7 +320,7 @@ describe('observe by sight\'s tiers', () => {
 	});
 
 	it('keeps to its own range factor', async () => {
-		const director = await scene().withSight({ observeRangeFactor: 1 }).addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 } }).connect();
+		const director = await scene().withSight({ observeRangeFactor: 1 }).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const observe = (expr:string) => director.tools.all.observe.handler({ id: 'Ada' }, { expr }, director.character('Ada')!.mind!, null as never);
 		assert.equal(await observe('isNear(Cy, me, 40)'), 'true\nCy: too far to make out clearly; get closer to see');
 		assert.deepEqual(await observe('isNear(Ivo, me, 50)'), { error: 'Ivo: you make out no one by that name from here; get closer to see' });
@@ -334,7 +334,7 @@ describe('a range of the game\'s own', () => {
 		['a range function', () => 1],
 	] as const) {
 		it(`sees as far as ${what} says, in the sight text, the roster and sees`, async () => {
-			const director = await scene().withSight({ range }).addCollective({ id: 'Team', commander: 'Ada', characters: [{ id: 'Ada', mind: { rethinkingThreshold: 0 } }] }).connect();
+			const director = await scene().withSight({ range }).addCollective('Team', { commander: 'Ada', characters: { Ada: { mind: { rethinkingThreshold: 0 } } } }).connect();
 			const team = director.collective('Team')!;
 			const sight = String(director.senses.all.sight({ id: 'Ada' }, team.mind!));
 			assert.match(sight, /Eda 80 paces/);
@@ -368,7 +368,7 @@ describe('the roster\'s reach', () => {
 			.withContext((id) => (points[id] ? { id } : undefined))
 			// Seen whatever stands between, so sight asks no clarity of its own.
 			.withSight({ look: ({ id }) => ({ self: { id, point: points[id] }, objects: Object.keys(points).filter((o) => o !== id).map((o) => ({ id: o, point: points[o], tags: ['character'], always: true })) }) })
-			.addCollective({ id: 'Team', commander: 'Ada', characters: [{ id: 'Ada' }] });
+			.addCollective('Team', { commander: 'Ada', characters: { Ada: {} } });
 		director.tick(0);
 		const team = director.collective('Team')!;
 		const roster = director.getSight()!.othersSeenBy('Ada', team, team.mind!).map((o) => o.text);

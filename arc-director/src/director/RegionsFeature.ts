@@ -180,7 +180,7 @@ export class RegionsFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 			for (const [character, pinned] of inside) {
 				if (!present.has(character)) {
-					// Gone from the cast, or rebuilt by a restore: dropped quietly.
+					// Gone from the director, or rebuilt by a restore: dropped quietly.
 					inside.delete(character);
 				}
 				else if (!admitted.has(character)) {

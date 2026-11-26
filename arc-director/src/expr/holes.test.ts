@@ -46,8 +46,8 @@ describe('holes in quoted text', () => {
 			.withContext((id) => ({ id }))
 			.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: ['Bram', 'Wolf1', 'Wolf2'].filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: [id.startsWith('Wolf') ? 'Wolf' : 'character'] })), items: [] }))
 			.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bram'].filter((o) => o !== id), onSpoke: (u) => spoken.push(u) })
-			.addCharacter({ id: 'Ann', mind: {} })
-			.addCharacter({ id: 'Bram', mind: {} })
+			.addCharacter('Ann', { mind: {} })
+			.addCharacter('Bram', { mind: {} })
 			.connect();
 		const ann = director.character('Ann')!;
 		const result = await ann.perform(parseArcText('say("Greetings {to}, I see {count(others.filter("Wolf"))} wolves", to=Bram)', director.verbs)[0]);

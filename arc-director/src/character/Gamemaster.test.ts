@@ -15,7 +15,7 @@ import { sleep } from '../turn.js';
 
 type Ctx = { id:string };
 
-const CAST = ['Mira', 'Rolf', 'Player'];
+const CHARACTERS = ['Mira', 'Rolf', 'Player'];
 
 /** A glen with Mira and Rolf, who think, the Player, who does not, and a gamemaster over them. */
 async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:VerbCall<Ctx>[]; reply?:string } = {}):Promise<ArcDirector<Ctx>> {
@@ -26,16 +26,16 @@ async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:VerbCa
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withDefaultKit({ verbs: ['go_to', 'say', 'wait', 'set_identity'] })
 		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: CAST.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] })), items: [] }))
-		.withTalk({ inRange: () => false, others: (id) => CAST.filter((o) => o !== id) })
+		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: CHARACTERS.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] })), items: [] }))
+		.withTalk({ inRange: () => false, others: (id) => CHARACTERS.filter((o) => o !== id) })
 		.onVerb((call) => {
 			opts.calls?.push(call);
 			return { status: 'ok', verb: call.verb };
 		})
-		.addCharacter({ id: 'Mira', mind: {}, identity: { role: 'a baker' } })
-		.addCharacter({ id: 'Rolf', mind: {} })
-		.addCharacter({ id: 'Player' })
-		.addGamemaster({ id: 'Gamemaster', identity: { role: 'the gamemaster of the glen' }, ...spec })
+		.addCharacter('Mira', { mind: {}, identity: { role: 'a baker' } })
+		.addCharacter('Rolf', { mind: {} })
+		.addCharacter('Player')
+		.addGamemaster('Gamemaster', { identity: { role: 'the gamemaster of the glen' }, ...spec })
 		.connect();
 }
 
@@ -46,23 +46,29 @@ function run(director:ArcDirector<Ctx>, text:string):Promise<ArcResult> {
 }
 
 describe('Gamemaster', () => {
-	it('is a bodiless runner with a mind of its own, in the cast and its saves', async () => {
+	it('is a bodiless runner with a mind of its own, among the runners and in its saves', async () => {
 		const director = await glen();
 		const gamemaster = director.gamemaster('Gamemaster')!;
 		assert.equal(gamemaster.embodied, false);
 		assert.equal(gamemaster.voice, gamemaster);
 		assert.ok(director.minds().includes(gamemaster.mind));
 		assert.ok(gamemaster.refreshKit().verbs.includes('tell') && gamemaster.activeVerbs().has('command'));
-		assert.throws(() => director.addCharacter({ id: 'Gamemaster' }), /already a character, a collective or a gamemaster/);
+		assert.throws(() => director.addCharacter('Gamemaster'), /already a character, a collective or a gamemaster/);
 		gamemaster.addLaw({ name: 'wolves', watch: 'true', arc: 'wait(5)' });
-		const saved = director.exportCast();
+		const saved = director.toJSON();
 		assert.ok(saved.gamemasters?.Gamemaster);
 		const again = await glen();
-		again.restoreCast(saved);
+		again.load(saved);
 		assert.deepEqual(again.gamemaster('Gamemaster')!.laws.map((law) => law.name), ['wolves']);
 		director.removeGamemaster('Gamemaster');
 		assert.equal(director.gamemaster('Gamemaster'), undefined);
 		assert.ok(!director.minds().some((mind) => mind.id === 'Gamemaster'));
+	});
+
+	it('thinks without lookup tools unless its spec gives it a kit with them', async () => {
+		assert.deepEqual((await glen()).gamemaster('Gamemaster')!.refreshKit().tools, []);
+		const kit = { verbs: ['say', 'wait'], tools: ['recall'] };
+		assert.deepEqual((await glen({ kit })).gamemaster('Gamemaster')!.refreshKit().tools, ['recall']);
 	});
 
 	it('thinks and runs what it writes, with nothing a body does', async () => {
@@ -89,7 +95,7 @@ describe('Gamemaster', () => {
 	});
 
 	it('commands only whom its host lets it', async () => {
-		const director = await glen({ commands: (character) => character.id !== 'Rolf' });
+		const director = await glen({ canCommand: (character) => character.id !== 'Rolf' });
 		assert.equal((await run(director, 'command(who=Rolf) { go_to(Well) }')).status, 'failed');
 		assert.equal((await run(director, 'tell(who=Mira, text="The mill has flour")')).status, 'ok');
 	});
@@ -104,7 +110,7 @@ describe('Gamemaster', () => {
 		assert.ok(!director.character('Rolf')!.mind!.events().some((e) => e.kind === 'Told'));
 	});
 
-	it('recasts one it commands with set_identity(who), offered only to it', async () => {
+	it('re-identifies one it commands with set_identity(who), offered only to it', async () => {
 		const director = await glen();
 		const result = await run(director, 'set_identity(who=Mira, role="the hamlet\'s baker")');
 		assert.equal(result.status, 'ok');
@@ -121,6 +127,7 @@ describe('Gamemaster', () => {
 		const catalog = director.catalogOf(gamemaster, { id: 'Gamemaster' })!;
 		assert.ok(catalog.names.has('tension'));
 		assert.match(gamemaster.promptSection(gamemaster.mind), /Gauges: tension 3\./);
+		assert.ok(gamemaster.promptSection(gamemaster.mind).startsWith('You have no body: you cannot walk, carry or use things yourself; you build and direct the world.\n'));
 		tension = 7;
 		assert.match(gamemaster.promptSection(gamemaster.mind), /Gauges: tension 7\./);
 		assert.match(gamemaster.promptSection(gamemaster.mind), /\| Mira \|/);
@@ -138,9 +145,9 @@ describe('Gamemaster', () => {
 		};
 		assert.equal(read('Oakham.unrest + 1'), 4);
 		assert.equal(read('Mira.mood'), 'sour');
-		assert.equal(director.isMet('Mira', 'Mira.mood == "sour"'), false, 'its own, not the cast\'s');
+		assert.equal(director.isMet('Mira', 'Mira.mood == "sour"'), false, 'its own, not the others\'');
 		const again = await glen();
-		again.restoreCast(director.exportCast());
+		again.load(director.toJSON());
 		assert.deepEqual(again.gamemaster('Gamemaster')!.kept, { Oakham: { unrest: 3 }, Mira: { mood: 'sour' } });
 	});
 
@@ -157,7 +164,7 @@ describe('Gamemaster', () => {
 		assert.match(showNamingText((await run(director, 'def loop2(item) { loop2(item) }')).reason ?? ''), /may not call itself/);
 		assert.match(showNamingText((await run(director, 'def say(x) { wait() }')).reason ?? ''), /is a verb already/);
 		const again = await glen();
-		again.restoreCast(director.exportCast());
+		again.load(director.toJSON());
 		assert.deepEqual(Object.keys(again.gamemaster('Gamemaster')!.defs), ['greet', 'many']);
 	});
 

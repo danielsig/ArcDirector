@@ -17,7 +17,7 @@ export const stairLayer:ChunkLayer = ({ group, chunk, terrain }) => {
 	const ox = chunk.worldOriginX();
 	const oz = chunk.worldOriginZ();
 	/** Steps by the way they climb and whether they cast shadows: each a material and a draw. */
-	const flights = new Map<string, { mat:THREE.Material; cast:boolean; steps:Slab[] }>();
+	const flights = new Map<string, { mat:THREE.Material; castShadow:boolean; steps:Slab[] }>();
 	const ceilings:Slab[] = [];
 	chunk.forEachTile((tile, lx, lz) => {
 		if (!tile.climb) {
@@ -39,7 +39,7 @@ export const stairLayer:ChunkLayer = ({ group, chunk, terrain }) => {
 			const tread = Math.abs(dz === 0 ? dx : dz) / steps * CELL_SIZE;
 			// A stairwell's steps cast no shadow: light coming down them from far off would have each step shade the next.
 			const key = `${Math.sign(dx)},${Math.sign(dz)},${tile.blocked}`;
-			const flight = flights.get(key) ?? flights.set(key, { mat: stoneStairMat({ x: Math.sign(dx), z: Math.sign(dz) }), cast: !tile.blocked, steps: [] }).get(key)!;
+			const flight = flights.get(key) ?? flights.set(key, { mat: stoneStairMat({ x: Math.sign(dx), z: Math.sign(dz) }), castShadow: !tile.blocked, steps: [] }).get(key)!;
 			for (let i = 0; i < steps; i++) {
 				const [from, to] = [f.from ?? 0, f.to ?? 1];
 				const h = bottom + (from + (to - from) * (i + 1) / steps) * (top - bottom);
@@ -49,14 +49,14 @@ export const stairLayer:ChunkLayer = ({ group, chunk, terrain }) => {
 			}
 		}
 	});
-	for (const { mat, cast, steps } of flights.values()) {
-		addSlabs(group, mat, steps, cast);
+	for (const { mat, castShadow, steps } of flights.values()) {
+		addSlabs(group, mat, steps, castShadow);
 	}
 	addSlabs(group, stoneWallMat(), ceilings, true);
 };
 
 /** A smooth flight as a wedge solid from the ground: its side the shape of the rise, pushed out across its width. */
-function slope(f:Flight, x0:number, z0:number, bottom:number, top:number, cast:boolean):THREE.Mesh {
+function slope(f:Flight, x0:number, z0:number, bottom:number, top:number, castShadow:boolean):THREE.Mesh {
 	const [dx, dz] = [f.head.x - f.foot.x, f.head.z - f.foot.z];
 	const [run, width] = [Math.hypot(dx, dz) * CELL_SIZE, (f.width ?? 1) * CELL_SIZE];
 	const at = (share:number):number => bottom + share * (top - bottom);
@@ -65,7 +65,7 @@ function slope(f:Flight, x0:number, z0:number, bottom:number, top:number, cast:b
 	// The shape's X runs from the foot to the head.
 	mesh.rotation.y = Math.atan2(-dz, dx);
 	mesh.position.set(x0 + f.foot.x * CELL_SIZE, 0, z0 + f.foot.z * CELL_SIZE);
-	mesh.castShadow = cast;
+	mesh.castShadow = castShadow;
 	mesh.receiveShadow = true;
 	return mesh;
 }

@@ -1,5 +1,6 @@
 import { extractJson, isRecord } from '../json.js';
 import type { ToolDef } from '../inference/provider.js';
+import { splitTop } from '../arc/tool-syntax.js';
 
 /** A tool call a model wrote as text where the Arc goes, instead of calling the tool. */
 export type WrittenToolCall = { name:string; args:Record<string, unknown> };
@@ -143,40 +144,6 @@ function valueOf(raw:string):unknown {
 		return quoted[2];
 	}
 	return /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
-}
-
-/** `s` split on commas outside quotes and brackets. */
-function splitTop(s:string):string[] {
-	const parts:string[] = [];
-	let depth = 0;
-	let quote = '';
-	let from = 0;
-	for (let i = 0; i < s.length; i++) {
-		const c = s[i];
-		if (quote) {
-			if (c === '\\') {
-				i += 1;
-			}
-			else if (c === quote) {
-				quote = '';
-			}
-		}
-		else if (c === '"' || c === '\'') {
-			quote = c;
-		}
-		else if ('({['.includes(c)) {
-			depth += 1;
-		}
-		else if (')}]'.includes(c)) {
-			depth -= 1;
-		}
-		else if (c === ',' && depth === 0) {
-			parts.push(s.slice(from, i));
-			from = i + 1;
-		}
-	}
-	parts.push(s.slice(from));
-	return parts;
 }
 
 /** What is left once the calls are cut out: no join at either end, none doubled, no blank lines. */

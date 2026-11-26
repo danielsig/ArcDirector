@@ -451,9 +451,9 @@ describe('TalkFeature: whom a line is to, and whom it wakes', () => {
 			.withContext((id) => ({ id }))
 			.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => poses[String(id)] } })
 			.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bo', 'Cy'].filter((o) => o !== id), untargetedWakeCooldown: 60 })
-			.addCharacter({ id: 'Ann' })
-			.addCharacter({ id: 'Bo', mind: { rethinkingThreshold: 0, skipStrategic: true } })
-			.addCharacter({ id: 'Cy', mind: { rethinkingThreshold: 0, skipStrategic: true } })
+			.addCharacter('Ann')
+			.addCharacter('Bo', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
+			.addCharacter('Cy', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
 			.connect();
 		const woke = (id:string):boolean[] => director.character(id)!.mind!.events().filter((e) => e.kind === 'HeardSpeech').map((e) => !!e.major);
 		director.getTalk()!.say('Ann', 'Nice and quiet.', undefined, 0);
@@ -467,7 +467,7 @@ describe('TalkFeature: whom a line is to, and whom it wakes', () => {
 describe('withTalk onHeard', () => {
 	type Ctx = { id:string };
 	type Heard = { id:string; text:string; clarity:string; segments:{ text:string; id?:string }[] };
-	const CAST = ['Wolf', 'Ash', 'Player', 'Cy', 'Dee'];
+	const CHARACTERS = ['Wolf', 'Ash', 'Player', 'Cy', 'Dee'];
 	/** Wolf speaks; Ash, a mind, and Player, Cy and Dee, none, hear. Dee sees no one; Cy makes out no words. */
 	async function staged(heard?:Heard[], named?:string[]):Promise<ArcDirector<Ctx>> {
 		const director = await new ArcDirector<Ctx>()
@@ -475,11 +475,11 @@ describe('withTalk onHeard', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say', 'wait'] })
 			.withContext((id) => ({ id }))
-			.withKernels(({ id }) => ({ me: dummyEntity(id), others: CAST.filter((o) => o !== id).map((o) => dummyEntity(o)), items: [] }))
+			.withKernels(({ id }) => ({ me: dummyEntity(id), others: CHARACTERS.filter((o) => o !== id).map((o) => dummyEntity(o)), items: [] }))
 			.withSight({ look: ({ id }) => ({ self: { id, point: [0, 0] }, objects: id === 'Dee' ? [] : [{ id: 'Wolf', point: [3, 0], tags: ['character'] }] }) })
 			.withTalk({
 				inRange: () => true,
-				others: (id) => CAST.filter((o) => o !== id),
+				others: (id) => CHARACTERS.filter((o) => o !== id),
 				heardAs: (speaker, listener) => (listener === 'Cy' ? 'muffled' : 'words'),
 				names: (id) => {
 					named?.push(id);
@@ -487,11 +487,11 @@ describe('withTalk onHeard', () => {
 				},
 				...heard ? { onHeard: (id, line) => heard.push({ id, text: line.text, clarity: line.clarity, segments: line.segments() }) } : {},
 			})
-			.addCharacter({ id: 'Wolf' })
-			.addCharacter({ id: 'Ash', mind: { rethinkingThreshold: 0, skipStrategic: true } })
-			.addCharacter({ id: 'Player' })
-			.addCharacter({ id: 'Cy' })
-			.addCharacter({ id: 'Dee' })
+			.addCharacter('Wolf')
+			.addCharacter('Ash', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
+			.addCharacter('Player')
+			.addCharacter('Cy')
+			.addCharacter('Dee')
 			.connect();
 		director.character('Ash')!.persona.names.name('Wolf', 'GreyWolf', { character: true });
 		return director;
@@ -538,10 +538,10 @@ describe('talk instructions', () => {
 			.withDefaultKit({ verbs: ['say', 'wait'] })
 			.withContext((id) => ({ id }))
 			.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bo'].filter((o) => o !== id), ...instructions === undefined ? {} : { instructions } })
-			.addCharacter({ id: 'Ann', mind: QUIET })
-			.addCharacter({ id: 'Bo', mind: QUIET, talk: { instructions: TalkInstructions.Quiet } })
-			.addCharacter({ id: 'Cy', mind: QUIET, talk: { instructions: 'Hum while you work.', avoid: ['the crown', 'the treasure', 'the quest'] } })
-			.addCharacter({ id: 'Dee', mind: QUIET, talk: { avoid: ['the quest'] } })
+			.addCharacter('Ann', { mind: QUIET })
+			.addCharacter('Bo', { mind: QUIET, talk: { instructions: TalkInstructions.Quiet } })
+			.addCharacter('Cy', { mind: QUIET, talk: { instructions: 'Hum while you work.', avoid: ['the crown', 'the treasure', 'the quest'] } })
+			.addCharacter('Dee', { mind: QUIET, talk: { avoid: ['the quest'] } })
 			.connect();
 		const talk = director.getTalk()!;
 		const sensed = Object.fromEntries(['Ann', 'Bo', 'Cy', 'Dee'].map((id) => [id, String(talk.earshot({ id }, director.character(id)!.mind!))]));

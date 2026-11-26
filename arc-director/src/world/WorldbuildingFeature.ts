@@ -1,0 +1,687 @@
+import { Channel } from '../arc/Channel.js';
+import { isArc, isCountMap, type Arc, type ArcResult, type Step, type StepArg } from '../arc/arc-types.js';
+import { argProblem } from '../arc/constraints.js';
+import { argBase, type ArgSpec, type VerbArgKind, type VerbArgMap, type VerbDef } from '../arc/stock-verbs.js';
+import { Gamemaster } from '../character/Gamemaster.js';
+import type { ArcRunner } from '../character/arc-runner.js';
+import { namingText, parseTextWithIDs, readTextWithIDs, type NamingText } from '../character/text-with-ids.js';
+import type { ArcDirector } from '../director/ArcDirector.js';
+import type { CharacterSpec, RunnerCall } from '../director/director-types.js';
+import { Feature, type PromptPart } from '../director/Feature.js';
+import { internalsOf } from '../internals.js';
+import { BearingMode } from '../perception/perception-types.js';
+import { bearingOf } from '../perception/sight.js';
+import type { JsonValue, Scalar } from '../json.js';
+import type { Mind } from '../mind/mind.js';
+import { seedOf } from '../random.js';
+import { pay } from './deal.js';
+import { faceAt, FORMATION_PACES, formationOffsets, readFacing, type FaceSpec } from './formation.js';
+import { axesOf, poseOf } from './lookup.js';
+import { distance } from './vec.js';
+import { type HostWorld, type Vec } from './world-types.js';
+import { Formation, PersonaPart, type Against, type BuildStep, type CharacterKind, type Dial, type Made, type PlaceRow, type Placement, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
+
+/** What a mind writes to place something by itself, which a runner without a body cannot be placed by. */
+const ME = 'me';
+
+/** What a save keeps of world-building: the journal folded, and the highest number each base name has had. */
+export interface WorldbuildingJSON {
+	steps:BuildStep[];
+	last:Readonly<Record<string, number>>;
+}
+
+/** Where a world-making verb puts something: one placement syntax for all of them (`Placement`). */
+const PLACE_ARGS = {
+	from: 'id?', toward: 'string[]?', toward_amount: { kind: 'number?', min: 0 }, distance: 'number?', in: 'id?', by: 'id?', under: 'id?', against: 'string[]?', on: 'id?',
+} as const satisfies VerbArgMap;
+
+/** Which way the one placed faces, for what is placed and turned: `spawn`, `move` and `copy`. */
+const FACE_ARGS = { facing: 'string[]?', back_to: 'id?' } as const satisfies VerbArgMap;
+
+/** What each placement arg means: one wording for every verb that places. `toward_amount` and `distance` are two ways to say how far. */
+const PLACE_MEANINGS:Readonly<Record<keyof typeof PLACE_ARGS, string>> = {
+	from: 'a thing it starts from',
+	toward: 'a side or a thing: the way from there',
+	distance: 'paces along that way (default 1)',
+	toward_amount: '0 to 1: instead of distance, the share of the way to a toward thing',
+	in: 'a place it is inside',
+	by: 'a thing it is beside',
+	under: 'a thing it is beneath',
+	against: 'a thing it touches, or a side of the in/from thing, or [thing, side]: against=[Cart, north] touches the Cart on its north side',
+	on: 'a thing it stands on',
+};
+
+/** And which way it faces. */
+const FACE_MEANINGS:Readonly<Record<keyof typeof FACE_ARGS, string>> = {
+	facing: 'a side or a thing, or a list ending in one turn word: left, right, bit_left, bit_right (inward or outward in a formation)',
+	back_to: 'a thing: its back is to it',
+};
+
+/** What a character's kind may vary, as `spawn` says it. */
+const CHARACTER_MEANINGS = {
+	role: 'a character\'s role',
+	traits: 'a character\'s traits',
+	feeling: 'what a character feels at first',
+	backstory: 'what a character remembers of its past',
+	carrying: 'what a character carries, as {"Egg":12}',
+	arc: 'the steps a character takes first, written in { }',
+} as const;
+
+/** The world-building verbs (`withWorldbuilding`), each there when the host gives the callback it runs on. */
+export const WORLDBUILDING_VERB_DEFS = {
+	spawn: {
+		args: {
+			kind: 'string', as: 'string?', count: 'number?', ...PLACE_ARGS,
+			formation: { kind: 'string?', names: Object.values(Formation) }, paces: 'number?', ...FACE_ARGS, ranks: { kind: 'number?', min: 1, integer: true },
+			role: 'string?', traits: 'string[]?', feeling: 'string?', backstory: 'text?', carrying: 'bundle?', arc: 'arc?',
+		},
+		help: 'puts something new down',
+		meanings: { ...PLACE_MEANINGS, formation: 'line, circle or block', paces: 'paces apart in a formation', ranks: 'rows of a block', ...FACE_MEANINGS, as: 'its name', count: 'how many', ...CHARACTER_MEANINGS },
+		examples: [
+			'spawn(Bench, from=Well, toward=east, distance=3) is 3 paces east of the Well',
+			'spawn(Archer, count=2, on=Wall, back_to=Den)',
+			'spawn(Cart, in=Barn, facing=[Gate, bit_right])',
+			'spawn(Wolf, count=4, formation=circle, from=Camp, facing=outward)',
+		],
+		channel: Channel.None,
+	},
+	move: {
+		args: { thing: 'id', ...PLACE_ARGS, ...FACE_ARGS },
+		help: 'puts a thing somewhere else',
+		meanings: { ...PLACE_MEANINGS, ...FACE_MEANINGS },
+		examples: ['move(Chest1, from=Well, toward=north, distance=4)'],
+		channel: Channel.None,
+	},
+	copy: {
+		args: { thing: 'id', as: 'string?', ...PLACE_ARGS, ...FACE_ARGS },
+		help: 'a copy with what it holds',
+		meanings: { ...PLACE_MEANINGS, ...FACE_MEANINGS, as: 'its name' },
+		examples: ['copy(Chest1, as=Chest2, from=Chest1, toward=[south, east], distance=2)'],
+		channel: Channel.None,
+	},
+	remove: { args: { thing: 'id' }, help: 'takes a thing or a character away', channel: Channel.None },
+	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'a room or open ground, width by depth cells: dig(Bakery, width=5, depth=4, in=EastField)', channel: Channel.None },
+	tune: { args: { dial: 'string', to: 'string' }, help: 'sets a dial within its range, to one of its options, or true or false: tune(night_wolves, to=true)', channel: Channel.None },
+} as const satisfies Record<string, VerbDef>;
+
+/** {@link WorldbuildingFeature}'s settings. */
+export interface WorldbuildingOptions<TCtx = unknown> {
+	/** Who may change the world. Default: gamemasters. */
+	canBuild?:(runner:ArcRunner<TCtx>)=>boolean;
+	/** Most changes one runner makes per think; the rest are refused and it is told so. Default 24. */
+	steps?:number;
+}
+
+/** A change to make: what the host did, and the IDs it made. */
+type Applied = Made & { ids?:string[] };
+
+/**
+ * The world-building verbs (`withWorldbuilding`): `spawn`, `move`, `copy`, `remove`, `dig`, `tune`, each there
+ * when the host gives the callback it runs on ({@link Worldbuilding}), placed by names (`Placement`), never by numbers.
+ * Every change is journaled with the seed it was made with and replayed on load, but for what the game saves itself
+ * (`isSavedByGame`). A character's kind is a body the host makes and a character the library adds. Steps chained with
+ * `&&` stand or fall together: when one fails, the changes its chain already made are taken back.
+ */
+export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
+	public override readonly order = 60;
+	public override readonly saveKey = 'worldbuilding';
+	private _host:Worldbuilding<unknown, TCtx> = {};
+	private _options:WorldbuildingOptions<TCtx> = {};
+	private _journal:BuildStep[] = [];
+	/** The highest number each base name has had (`Wolf`: 3 once `Wolf3` was made), so a number never comes back. */
+	private _last:Record<string, number> = {};
+	/** Each runner's chain so far: how to take back each change it made, newest last. */
+	private readonly _chains = new Map<string, (()=>void)[]>();
+	/** Changes each mind's runner made since that mind last thought. */
+	private readonly _made = new Map<string, number>();
+	private _changed = false;
+
+	/** Every change still standing, oldest first. */
+	public get journal():readonly BuildStep[] {
+		return this._journal;
+	}
+
+	public configure(host:Worldbuilding<unknown, TCtx>, options:WorldbuildingOptions<TCtx>):this {
+		this._host = host;
+		this._options = { ...this._options, ...options };
+		return this;
+	}
+
+	public override install():void {
+		const host = this._host;
+		const given:Record<keyof typeof WORLDBUILDING_VERB_DEFS, unknown> = {
+			spawn: host.spawn && host.getKinds, move: host.move, copy: host.copy, remove: host.remove, dig: host.dig, tune: host.getDials,
+		};
+		const params = this.paramArgs();
+		this.director.withVerbs((v) => {
+			const defs:Readonly<Record<string, Omit<VerbDef, 'args' | 'channel'> & { args:VerbArgMap; channel:typeof Channel.None }>> = WORLDBUILDING_VERB_DEFS;
+			for (const [name, def] of Object.entries(defs)) {
+				if (given[name as keyof typeof given]) {
+					v.add(name, { ...def, args: name === 'spawn' ? { ...def.args, ...params } : def.args, handler: (call:RunnerCall<TCtx>) => this.run(call) });
+				}
+			}
+		});
+	}
+
+	/** What each kind's params are to `spawn`: one optional arg each name, of the kind they all give it. The values are checked per kind as it is spawned. */
+	private paramArgs():Record<string, VerbArgKind> {
+		const own = Object.keys(WORLDBUILDING_VERB_DEFS.spawn.args);
+		const out:Record<string, VerbArgKind> = {};
+		for (const [name, kind] of Object.entries(this._host.getKinds?.() ?? {})) {
+			for (const [key, spec] of Object.entries(paramsOf(kind))) {
+				const base = argBase(spec.kind);
+				if (own.includes(key) || (out[key] && argBase(out[key]) !== base)) {
+					throw new Error(`withWorldbuilding: ${name}'s param '${key}' ${own.includes(key) ? 'is an arg of spawn' : `is a ${argBase(out[key])} in another kind`}`);
+				}
+				out[key] = `${base}?` as VerbArgKind;
+			}
+		}
+		return out;
+	}
+
+	/** What `mind` reads of the places and of the kinds `spawn` puts down, and what each takes, when its runner may build. */
+	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+		const kinds = Object.entries(this._host.spawn ? this._host.getKinds?.() ?? {} : {});
+		const places = this._host.getPlaces?.() ?? [];
+		const lines = [
+			...places.length > 0 ? [placesRow(this.director.world, places)] : [],
+			...kinds.length > 0 ? ['Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind))] : [],
+		];
+		return lines.length > 0 && this.canBuild(mind.owner) ? { section: lines.join('\n') } : undefined;
+	}
+
+	private canBuild(runner:ArcRunner<TCtx>):boolean {
+		return (this._options.canBuild ?? ((r) => r instanceof Gamemaster))(runner);
+	}
+
+	public override thinkStarts(mind:Mind<TCtx>):void {
+		this._made.delete(mind.id);
+	}
+
+	/**
+	 * A chain ends with the last step of its block, or one not joined on by `&&` (or `||` after a failure): its changes
+	 * stand, or a failure takes them back.
+	 */
+	public override stepEnded(runner:ArcRunner<TCtx>, step:Step, result:ArcResult):void {
+		const chain = this._chains.get(runner.id);
+		const failed = result.status === 'failed';
+		const block = blockOf(runner.arc ?? [], step);
+		const then = !block || block.at(-1) === step ? 'always' : step.then ?? 'if_ok';
+		if (chain && (failed ? then !== 'if_failed' : then !== 'if_ok')) {
+			if (failed) {
+				chain.reverse().forEach((undo) => undo());
+			}
+			this._chains.delete(runner.id);
+		}
+	}
+
+	/** After the moves of a tick that changed the world: the game rebuilds what it must, once. */
+	public override afterMoves():void {
+		if (this._changed) {
+			this._changed = false;
+			this._host.commit?.();
+		}
+	}
+
+	public override toJSON():JsonValue {
+		const save:WorldbuildingJSON = { steps: this.folded(), last: { ...this._last } };
+		return save as unknown as JsonValue;
+	}
+
+	/** The journal of a save, replayed through the host but for what the game saves itself; then the game rebuilds once. */
+	public override load(json:JsonValue | undefined):void {
+		const save = json as unknown as WorldbuildingJSON | undefined;
+		this._journal = structuredClone(save?.steps ?? []);
+		this._last = { ...save?.last };
+		this._chains.clear();
+		const world = this.director.world;
+		if (!world || this._journal.length === 0) {
+			return;
+		}
+		for (const step of this._journal) {
+			this.apply(step, world, true);
+		}
+		this._host.commit?.();
+	}
+
+	/** One world-making step by `call.runner`: refused, or made, journaled and joined to its chain. */
+	private run(call:RunnerCall<TCtx>):ArcResult {
+		const { verb, runner } = call;
+		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb, reason });
+		const world = this.director.world;
+		if (!this.canBuild(runner)) {
+			return fail('only a gamemaster changes the world');
+		}
+		const made = this._made.get(runner.mind?.id ?? runner.id) ?? 0;
+		if (made >= (this._options.steps ?? 24)) {
+			return fail(`no more changes this think (${made} made): see what stands, then go on`);
+		}
+		if (!world) {
+			return fail('this world cannot be changed (no withWorld)');
+		}
+		const step:BuildStep = { verb, args: { ...call.args } as Record<string, JsonValue>, seed: seedOf(verb, this._journal.length) };
+		const done = this.apply(step, world, false, runner);
+		if (!done.ok) {
+			return fail(done.reason ?? 'refused');
+		}
+		this._journal.push(step);
+		this._made.set(runner.mind?.id ?? runner.id, made + 1);
+		this._changed = true;
+		if (done.undo) {
+			const chain = this._chains.get(runner.id) ?? [];
+			chain.push(() => {
+				done.undo!();
+				this._journal.splice(this._journal.indexOf(step), 1);
+			});
+			this._chains.set(runner.id, chain);
+		}
+		const ids = done.ids;
+		return { status: 'ok', verb, reason: ids?.length ? `made ${ids.join(', ')}` : undefined, ...ids?.length ? { value: ids.length > 1 ? ids : ids[0] } : {} };
+	}
+
+	/**
+	 * Make `step` through the host: the things it names are found here, and the args keep their names, so a replay finds
+	 * them again; new IDs are named and kept in its args, so a replay makes the same. `replay`: from a save, whose
+	 * characters' specs may stand already and whose blocks ran before. `by`: who asked, whose authority counts.
+	 */
+	private apply(step:BuildStep, world:HostWorld<unknown>, replay:boolean, by?:ArcRunner<TCtx>):Applied {
+		const host = this._host;
+		const args = step.args;
+		// What the game's own save holds is not made again; a spawned character is still the library's to add.
+		const saved = replay && !!host.isSavedByGame?.(step);
+		if (saved && step.verb !== 'spawn') {
+			return { ok: true };
+		}
+		if (by && !by.embodied && [args.from, args.on, args.by, args.under, args.in, ...Array.isArray(args.against) ? args.against : [args.against]].includes(ME)) {
+			return { ok: false, reason: 'you have no body to place it by: name a place or a thing' };
+		}
+		const [from, on, thing, beside, under] = [args.from, args.on, args.thing, args.by, args.under].map(str);
+		const lost = saved ? undefined : [from, on, thing, beside, under].find((id) => id !== undefined && world.find(id) === undefined);
+		if (lost !== undefined) {
+			return { ok: false, reason: (name) => `there is no ${name(lost)}` };
+		}
+		const find = (id:string | undefined):unknown => (id === undefined ? undefined : world.find(id));
+		const words = args.toward as string[] | undefined;
+		// A word that names no thing is a side, the game's to know or refuse.
+		const toward = words?.map((word) => world.find(word) ?? word);
+		const paces = args.toward_amount === undefined ? num(args.distance) : shareOfWay(world, num(args.toward_amount) ?? 0, from, words, num(args.distance));
+		const against = readAgainst(world, args.against as string[] | undefined, from !== undefined || str(args.in) !== undefined);
+		const face = readFacing(world, args.facing as string[] | undefined, str(args.back_to), step.verb === 'spawn' && !!formationOf(args) && countOf(args) > 1);
+		if (isRefusal(paces) || isRefusal(against) || isRefusal(face)) {
+			return { ok: false, reason: [paces, against, face].find(isRefusal) };
+		}
+		const at:Placement<unknown> = { from: find(from), toward, distance: paces, in: str(args.in), by: find(beside), under: find(under), against, on: find(on), facing: facingFor(world, face, from) };
+		switch (step.verb) {
+			case 'spawn':
+				return this.spawn(step, world, at, face, replay, saved, by);
+			case 'move':
+				return host.move!(thing!, at);
+			case 'copy': {
+				const as = str(args.as) ?? this.freshID(String(args.thing).replace(/\d+$/, ''), world);
+				args.as = as;
+				return { ...host.copy!(thing!, as, at, step.seed), ids: [as] };
+			}
+			case 'remove':
+				return this.remove(thing!, by);
+			case 'dig':
+				return { ...host.dig!({ id: String(args.name), width: num(args.width) ?? 1, depth: num(args.depth) ?? 1, at }, step.seed), ids: [String(args.name)] };
+			default:
+				return this.tune(String(args.dial), String(args.to));
+		}
+	}
+
+	/**
+	 * `count` of a kind: things and bodies through the host, and a character's kind then the director's, a block as each
+	 * one's program. `saved`: the game's save holds them, so only the characters are added.
+	 */
+	private spawn(step:BuildStep, world:HostWorld<unknown>, at:Placement<unknown>, face:FaceSpec | undefined, replay:boolean, saved:boolean, by?:ArcRunner<TCtx>):Applied {
+		const host = this._host;
+		const args = step.args;
+		const name = String(args.kind);
+		const kinds = host.getKinds?.() ?? {};
+		const kind = kinds[name];
+		if (!kind) {
+			const names = Object.keys(kinds);
+			return { ok: false, reason: names.length > 0 ? `no kind ${name}: ${names.join(', ')}` : 'this world has no kinds to spawn' };
+		}
+		if (kind.type !== 'character' && isArc(args.arc)) {
+			return { ok: false, reason: 'only a character\'s kind takes steps' };
+		}
+		const refused = this.refusal(name, kind, args, world);
+		if (refused) {
+			return { ok: false, reason: refused };
+		}
+		// A backstory in its writer's names, kept by ID so each mind reads it in its own (a replay reads it back as kept).
+		if (typeof args.backstory === 'string') {
+			// A name its writer knows, else the ID of a character or of something in the world.
+			const book = by?.mind?.persona.names;
+			const isID = (word:string):boolean => this.director.character(word) !== undefined || world.find(word) !== undefined;
+			args.backstory = parseTextWithIDs(args.backstory, (word) => book?.idOf(word) ?? (isID(word) ? word : undefined));
+		}
+		const count = countOf(args);
+		const ids = Array.isArray(args.ids) ? args.ids.map(String) : [];
+		// Without `as`, a thing put `in` a place is named after both (`BakeryWindow1`); a character keeps its kind's name.
+		const base = kind.type === 'thing' && str(args.in) ? `${str(args.in)}${name}` : name;
+		// `as` names one as written; with `count` it is the base each is numbered from (`as=Sentry`: Sentry1, Sentry2), and
+		// one already numbered names the first, the rest going on from it (`as=Wolf1`: Wolf1, Wolf2).
+		const as = str(args.as);
+		const numbered = as?.match(/^(.*\D)(\d+)$/);
+		for (let i = ids.length; i < count; i++) {
+			ids.push(!as ? this.freshID(base, world) : count === 1 || (i === 0 && numbered) ? this.claimID(as) : this.freshID(numbered?.[1] ?? as, world));
+		}
+		args.ids = ids;
+		const slots = this.slots(world, args, count, face, at.distance);
+		if (!Array.isArray(slots)) {
+			return { ok: false, reason: slots };
+		}
+		const params = Object.fromEntries(Object.keys(kind.params ?? {}).filter((key) => args[key] !== undefined).map((key) => [key, args[key] as StepArg]));
+		const undos:(()=>void)[] = [];
+		const undo = ():void => undos.reverse().forEach((u) => u());
+		const runners = internalsOf(this.director).runners;
+		const feeling = str(args.feeling);
+		for (const [i, id] of ids.entries()) {
+			if (!saved) {
+				const made = host.spawn!(name, id, slots[i] ? { ...at, offset: slots[i], facing: facingFor(world, face, str(args.from), slots[i]) } : at, step.seed + i, params);
+				if (!made.ok) {
+					undo();
+					return made;
+				}
+				undos.push(made.undo ?? (() => undefined));
+			}
+			if (kind.type === 'character' && !runners.specs.has(id)) {
+				const own = this.characterSpec(kind, id, args);
+				// From a save the director wires it with the rest; live, it joins now.
+				if (replay) {
+					runners.addSolo(id, own);
+				}
+				else {
+					this.director.addCharacter(id, own);
+					undos.push(() => this.director.removeCharacter(id));
+					const character = this.director.character(id);
+					if (character && isArc(args.arc)) {
+						character.obey(structuredClone(args.arc));
+					}
+				}
+			}
+			if (kind.type === 'character' && feeling && !replay) {
+				this.director.getFeelings()?.express(id, feeling);
+			}
+			if (kind.type === 'character' && !saved && isCountMap(args.carrying)) {
+				const paid = pay(world, [{ from: null, to: id, give: args.carrying }]);
+				if (!paid.ok) {
+					undo();
+					return paid;
+				}
+			}
+		}
+		return { ok: true, undo, ids };
+	}
+
+	/**
+	 * Why `kind` cannot be spawned with `args`, or nothing: a param it does not declare or one out of its bounds, a part of a
+	 * character it does not vary, and what the world lacks to carry one out (feelings, transfers).
+	 */
+	private refusal(name:string, kind:CharacterKind<TCtx> | ThingKind, args:Record<string, JsonValue>, world:HostWorld<unknown>):NamingText | undefined {
+		const own = paramsOf(kind);
+		const written = Object.values(this._host.getKinds?.() ?? {}).flatMap((k) => Object.keys(k.params ?? {})).filter((key) => args[key] !== undefined);
+		for (const key of written) {
+			const problem = key in own ? argProblem(key, args[key] as StepArg, own[key]) : `${name} takes no ${key}`;
+			if (problem) {
+				return key in own ? `${name}: ${problem}` : problem;
+			}
+		}
+		const varies:readonly string[] = kind.type === 'character' ? kind.varies ?? [] : [];
+		const part = Object.values(PersonaPart).find((p) => args[p] !== undefined && !varies.includes(p));
+		if (part) {
+			return `${name} takes no ${part}`;
+		}
+		const feeling = str(args.feeling);
+		if (feeling && !this.director.getFeelings()?.def(feeling)) {
+			return this.director.getFeelings() ? `no feeling called ${feeling}` : 'this world has no feelings (no withFeelings)';
+		}
+		return args.carrying !== undefined && !world.transfers ? 'this world moves nothing (no withWorld transfers)' : undefined;
+	}
+
+	/** Each of `count`'s offset from where the rest land, when `args` give a formation; none otherwise (one on its own stands where it is put). */
+	private slots(world:HostWorld<unknown>, args:Record<string, JsonValue>, count:number, face:FaceSpec | undefined, distance:number | undefined):Vec[] | NamingText {
+		const shape = formationOf(args);
+		const paces = num(args.paces);
+		return shape && count > 1
+			? formationOffsets(world, shape, count, paces && paces > 0 ? paces : FORMATION_PACES, Math.floor(num(args.ranks) ?? Math.ceil(Math.sqrt(count))), face, { from: str(args.from), toward: args.toward as string[] | undefined, distance })
+			: [];
+	}
+
+	/** The spec of a character of `kind`, with what `args` vary of it: its role and traits, and its backstory as a pinned memory. */
+	private characterSpec(kind:CharacterKind<TCtx>, id:string, args:Record<string, JsonValue>):CharacterSpec<TCtx> {
+		const { type, help, params, varies, ...spec } = kind;
+		const { role, traits, backstory } = { role: str(args.role), traits: Array.isArray(args.traits) ? args.traits.map(String) : undefined, backstory: args.backstory === undefined ? undefined : readTextWithIDs(args.backstory) };
+		return {
+			...spec,
+			identity: { ...spec.identity, ...role ? { role } : {}, ...traits ? { traits } : {} },
+			memories: [...spec.memories ?? [], ...backstory ? [{ text: namingText(backstory), tags: ['backstory', id], pinned: true }] : []],
+		};
+	}
+
+	/** A thing taken away, or a character `by` has authority over: its body by the host, then the character for good. */
+	private remove(id:string, by:ArcRunner<TCtx> | undefined):Applied {
+		const character = this.director.character(id);
+		if (character && by && !by.canCommand(character)) {
+			return { ok: false, reason: (name) => `${name(id)} is not yours to take away` };
+		}
+		const gone = this._host.remove!(id);
+		if (!character) {
+			return gone;
+		}
+		if (gone.ok) {
+			this.director.removeCharacter(id);
+		}
+		// A character's mind goes with it, so this stands whatever its chain does.
+		return { ok: gone.ok, reason: gone.reason };
+	}
+
+	/** A dial set to `to` as it reads it (its own `parse`, or {@link stockParse}); else refused with what it takes. */
+	private tune(name:string, to:string):Applied {
+		const dials = this._host.getDials!();
+		const dial = dials[name];
+		if (!dial) {
+			const names = Object.keys(dials);
+			return { ok: false, reason: names.length > 0 ? `no dial ${name}: ${names.join(', ')}` : 'this world has no dials' };
+		}
+		const value = dial.parse ? dial.parse(to) : stockParse(dial as Dial, to);
+		return value === undefined ? { ok: false, reason: `${name} takes ${dial.takes ?? stockTakes(dial as Dial)}` } : dial.set(value);
+	}
+
+	/**
+	 * `base` and one more than the highest number it has had (`Wolf3` after `Wolf2`, though `Wolf2` is gone), so no
+	 * one's memories of a removed one pass to a newcomer; a number something else holds is passed over.
+	 */
+	/** `id` as the gamemaster wrote it, its number (`Wolf7`) counted as its base name's highest so far. */
+	private claimID(id:string):string {
+		const [, base, n] = id.match(/^(.*\D)(\d+)$/) ?? [];
+		if (base) {
+			this._last[base] = Math.max(this._last[base] ?? 0, Number(n));
+		}
+		return id;
+	}
+
+	private freshID(base:string, world:HostWorld<unknown>):string {
+		const runners = internalsOf(this.director).runners;
+		for (let n = (this._last[base] ?? 0) + 1; ; n++) {
+			const id = `${base}${n}`;
+			if (world.find(id) === undefined && !runners.specs.has(id)) {
+				this._last[base] = n;
+				return id;
+			}
+		}
+	}
+
+	/** The journal as a save keeps it: the last setting of each dial, and nothing of what was made and then taken away. */
+	private folded():BuildStep[] {
+		const out:BuildStep[] = [];
+		for (const step of this._journal) {
+			const id = String(step.args.thing ?? '');
+			if (step.verb === 'tune') {
+				out.splice(0, out.length, ...out.filter((s) => s.verb !== 'tune' || s.args.dial !== step.args.dial));
+			}
+			if (step.verb === 'remove' && out.some((s) => idsOf(s).includes(id))) {
+				out.splice(0, out.length, ...out.flatMap((s) => {
+					if (s.verb === 'move' && s.args.thing === id) {
+						return [];
+					}
+					const ids = idsOf(s);
+					return !ids.includes(id) ? [s] : ids.length > 1 ? [{ ...s, args: { ...s.args, ids: ids.filter((i) => i !== id) } }] : [];
+				}));
+				continue;
+			}
+			out.push(step);
+		}
+		return out;
+	}
+}
+
+/** How many a `spawn` makes: `count`, at least 1. */
+function countOf(args:Record<string, JsonValue>):number {
+	return Math.max(1, Math.floor(num(args.count) ?? 1));
+}
+
+/** The {@link Formation} a `spawn` stands them in, when it gives one. */
+function formationOf(args:Record<string, JsonValue>):Formation | undefined {
+	return Object.values(Formation).find((f) => f === args.formation);
+}
+
+/** Whether a refusal rather than what was read: only a refusal is text. */
+function isRefusal(part:unknown):part is NamingText {
+	return typeof part === 'string' || typeof part === 'function';
+}
+
+/** The distance of `amount` of the way from `from` to the first thing in `toward`, or why it cannot be told: no such two things, or a `distance` as well. */
+function shareOfWay(world:HostWorld<unknown>, amount:number, from:string | undefined, toward:readonly string[] | undefined, given:number | undefined):number | NamingText {
+	const target = toward?.find((word) => poseOf(world, word));
+	const start = from === undefined ? undefined : poseOf(world, from)?.point;
+	const end = target === undefined ? undefined : poseOf(world, target)?.point;
+	if (given !== undefined) {
+		return 'toward_amount stands for distance: give one of them';
+	}
+	return start && end ? amount * distance(start, end) : 'toward_amount is a share of the way to a thing: it needs from= and a thing in toward=';
+}
+
+/**
+ * What `against` says, read: a thing, a side, or a thing and its side. A side alone is of the place it is `in` or the thing it
+ * is `from` (`isPlaced`), else it is a side of nothing, and refused.
+ */
+function readAgainst(world:HostWorld<unknown>, words:readonly string[] | undefined, isPlaced:boolean):Against<unknown> | NamingText | undefined {
+	if (!words?.length) {
+		return undefined;
+	}
+	const [first, second] = words;
+	const thing = world.find(first);
+	if (words.length > 2 || (words.length === 2 && (thing === undefined || world.find(second) !== undefined))) {
+		return 'against takes a thing, a side, or a thing and its side: against=[thing, side]';
+	}
+	if (thing === undefined && !isPlaced) {
+		return `${first} is a side of what? give in= or from=, or against=[thing, ${first}]`;
+	}
+	return thing === undefined ? { side: first } : { thing, side: second };
+}
+
+/** Which way the one placed faces at a point, for `face`, or none. `from`: the thing it was placed from; `offset`: its slot in a formation. */
+function facingFor(world:HostWorld<unknown>, face:FaceSpec | undefined, from:string | undefined, offset?:Vec):Placement<unknown>['facing'] {
+	const start = from === undefined ? undefined : poseOf(world, from)?.point;
+	return face && ((point) => faceAt(world, face, point, start, offset));
+}
+
+/** A kind's params, each as an arg spec. */
+function paramsOf(kind:SpawnKind):Record<string, ArgSpec> {
+	return Object.fromEntries(Object.entries(kind.params ?? {}).map(([key, arg]) => [key, typeof arg === 'string' ? { kind: arg } : arg]));
+}
+
+/**
+ * Where the places stand, in one line: each by the paces and the compass word from the first place, or from the place it lies
+ * in (`the Archway (a landmark, 10 paces north of the Fountain)`); by its kind alone where the world has no axes or no pose for it.
+ */
+function placesRow(world:HostWorld<unknown> | undefined, places:readonly PlaceRow[]):string {
+	const axes = axesOf(world);
+	const pointOf = (id:string):Vec | undefined => world && poseOf(world, id)?.point;
+	const items = places.map((place) => {
+		const origin = places.find((other) => other.id === place.in) ?? places[0];
+		const [here, there] = [pointOf(place.id), pointOf(origin.id)];
+		const where = origin !== place && axes && here && there ? `${Math.round(distance(there, here))} paces ${bearingOf({ point: there }, { point: here }, axes, BearingMode.Absolute)} of the ${origin.id}` : '';
+		const about = [place.kind && `a ${place.kind}`, where].filter(Boolean).join(', ');
+		return `the ${place.id}${about && ` (${about})`}`;
+	});
+	return `Places and things: ${items.join('; ')}`;
+}
+
+/** What a kind's row in the gamemaster's prompt says: `- Tree: age 1 to 300, size small|large: help`. */
+function kindRow<TCtx>(name:string, kind:CharacterKind<TCtx> | ThingKind):string {
+	const takes = [...Object.entries(paramsOf(kind)).map(([key, spec]) => paramText(key, spec)), ...kind.type === 'character' ? kind.varies ?? [] : []].join(', ');
+	// Its help first, as models heed it better there: `- Tree: grows in open ground; takes age 1 to 300`.
+	const said = [kind.help, takes && (kind.help ? `takes ${takes}` : takes)].filter(Boolean).join('; ');
+	return `- ${name}${kind.type === 'character' ? ' (a character)' : ''}${said ? `: ${said}` : ''}`;
+}
+
+/** One param as a row says it: `age 1 to 300`, `size small|large`, just its name when it holds anything. */
+function paramText(key:string, { names, min, max, integer }:ArgSpec):string {
+	const range = min !== undefined && max !== undefined ? `${min} to ${max}` : min !== undefined ? `at least ${min}` : max !== undefined ? `at most ${max}` : '';
+	return [key, names?.join('|') ?? [integer && range ? 'whole' : '', range].filter(Boolean).join(' ')].filter(Boolean).join(' ');
+}
+
+/** The block of `arc` that holds `step` itself, at any depth; none when no block does (a copy, a law's arc). */
+function blockOf(arc:Arc, step:Step):Arc | undefined {
+	if (arc.includes(step)) {
+		return arc;
+	}
+	for (const value of arc.flatMap((s) => Object.values(s.args))) {
+		const found = isArc(value) ? blockOf(value, step) : undefined;
+		if (found) {
+			return found;
+		}
+	}
+	return undefined;
+}
+
+/** The IDs `step` made. */
+function idsOf(step:BuildStep):string[] {
+	const { ids, as, name } = step.args;
+	return Array.isArray(ids) ? ids.map(String) : step.verb === 'copy' ? [String(as)] : step.verb === 'dig' ? [String(name)] : [];
+}
+
+/** The words that turn a switch on or off. */
+const SWITCH = new Map([['true', true], ['on', true], ['yes', true], ['false', false], ['off', false], ['no', false]]);
+
+/**
+ * `to` as a stock dial reads it: `true` or `false` for one whose value is a boolean, one of its options, or a number in
+ * its range snapped to its step; none for anything else (an empty `to` too).
+ */
+function stockParse(dial:Dial, to:string):Scalar | undefined {
+	if (typeof dial.get() === 'boolean') {
+		return SWITCH.get(to.toLowerCase());
+	}
+	if (dial.options) {
+		return dial.options.includes(to) ? to : undefined;
+	}
+	const n = to.trim() === '' ? NaN : Number(to);
+	const base = dial.min ?? 0;
+	// Rounded to 12 digits, so steps of 0.1 do not land on 0.30000000000000004.
+	const value = dial.step ? Number((base + Math.round((n - base) / dial.step) * dial.step).toPrecision(12)) : n;
+	return Number.isFinite(value) && value >= (dial.min ?? -Infinity) && value <= (dial.max ?? Infinity) ? value : undefined;
+}
+
+/** What a stock dial takes, as a refusal says it. */
+function stockTakes(dial:Dial):string {
+	return typeof dial.get() === 'boolean' ? 'true or false' : dial.options ? dial.options.join(', ') : `${dial.min ?? '…'} to ${dial.max ?? '…'}`;
+}
+
+const str = (value:JsonValue | undefined):string | undefined => (typeof value === 'string' && value ? value : undefined);
+const num = (value:JsonValue | undefined):number | undefined => (typeof value === 'number' ? value : undefined);
+
+declare module '../director/ArcDirector.js' {
+	interface ArcDirector<TCtx, TEntity> {
+		/** {@link WorldbuildingFeature}: the world-building verbs over what `host` lets a gamemaster build. */
+		withWorldbuilding(host:Worldbuilding<TEntity, TCtx>, options?:WorldbuildingOptions<TCtx>):this;
+		getWorldbuilding():WorldbuildingFeature<TCtx> | undefined;
+	}
+}
+export function withWorldbuilding<TCtx, TEntity>(this:ArcDirector<TCtx, TEntity>, host:Worldbuilding<TEntity, TCtx>, options:WorldbuildingOptions<TCtx> = {}):ArcDirector<TCtx, TEntity> {
+	return this.configureFeature(WorldbuildingFeature<TCtx>, () => new WorldbuildingFeature<TCtx>(), (feature) => feature.configure(host as Worldbuilding<unknown, TCtx>, options));
+}

@@ -65,7 +65,7 @@ function dressPlayer(world:DemoWorld, def:PlayerDef | undefined):void {
 }
 
 /**
- * The scene on a fresh clock: its chunks, player, cast, rooms, ravens and camera into `world`, its things' meshes ready to draw, lit
+ * The scene on a fresh clock: its chunks, player, characters, rooms, ravens and camera into `world`, its things' meshes ready to draw, lit
  * by its look. Returns its `Systems` object (not yet in the world, the land's view on it) and the chunk streamer.
  */
 export function spawnScene(world:DemoWorld, scene:Scene):{ systems:GameObject; stream:ChunkStreamer } {
@@ -84,7 +84,7 @@ export function spawnScene(world:DemoWorld, scene:Scene):{ systems:GameObject; s
 	}
 	spawnPlayer(world, startDecoded.playerStart, startDecoded.chunk);
 	dressPlayer(world, scene.player);
-	scene.cast.forEach((member) => spawnNPC(world, bodyOf(member)));
+	scene.characters.forEach((member) => spawnNPC(world, bodyOf(member)));
 	scene.rooms?.forEach((room) => spawnRoom(world, room));
 	scene.ravens?.forEach((r, i) => spawnRaven(world, `Raven${i + 1}`, r.x, r.z, r.yaw));
 	spawnCamera(world, scene.camera);

@@ -3,7 +3,7 @@
 <!-- markdownlint-disable-next-line MD033 -->
 <img src="branding/logo-transparent.png" alt="ArcDirector logo" width="180" align="right">
 
-**Give your game a cast that thinks for itself.** LLM-driven NPCs for browser games, running on the player's own GPU.
+**Give your game characters that think for themselves.** LLM-driven NPCs for browser games, running on the player's own GPU.
 
 Most "AI NPCs" are chatbots wearing a costume: you type, they talk, nothing in the world changes. ArcDirector NPCs **act**. They look around, weigh what they know and what they want, write themselves a short plan, and then carry it out in your game: walking across the map, haggling over a price, handing over the key, burning the cobweb, flanking the archer. When a plan fails, they read why and try something else.
 
@@ -11,7 +11,7 @@ No behavior trees. No dialogue scripts. No cloud bill. Just a local model and a 
 
 ## See it running: **[▶ Play the demo](https://arcdirector.com)**
 
-No install, no account, no server. The NPCs think inside your browser, on your own GPU. Drop into a 5v5 battle, a busy marketplace or a dungeon crawl, and watch a cast of characters make their own plans.
+No install, no account, no server. The NPCs think inside your browser, on your own GPU. Drop into a 5v5 battle, a busy marketplace or a dungeon crawl, and watch the characters make their own plans.
 
 ### Four scenes to prove it
 
@@ -68,7 +68,7 @@ You need [Node.js](https://nodejs.org/) 20+, [pnpm](https://pnpm.io/) and [LM St
 
 3. Open <http://localhost:5173/>, pick a scene, and watch.
 
-Each scene opens with a short brief of what the cast is trying to do. By default you are an observer the NPCs never notice. Open **Menu → Testing** and set **Player** to **Participant** to step in yourself: talk to the NPCs, trade with them, or get in their way. **Camera** removes your character entirely, for clean screenshots.
+Each scene opens with a short brief of what its characters are trying to do. By default you are an observer the NPCs never notice. Open **Menu → Testing** and set **Player** to **Participant** to step in yourself: talk to the NPCs, trade with them, or get in their way. **Camera** removes your character entirely, for clean screenshots.
 
 | Scene | What happens |
 | ----- | ------------ |

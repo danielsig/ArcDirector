@@ -99,7 +99,7 @@ export {
 	type CollectiveOptions, type StockCollectiveVerb,
 } from './collective/index.js';
 export { DEFAULT_MAX_LAWS, lawGroup, type Law } from './arc/laws.js';
-export { ArcDirector, type CastJSON, type ChooseAsk, type ChooseOptions } from './director/ArcDirector.js';
+export { ArcDirector, type DirectorJSON, type ChooseAsk, type ChooseOptions } from './director/ArcDirector.js';
 export { Ticker } from './director/Ticker.js';
 export { Feature, type FeatureTick, type WatchKernels } from './director/Feature.js';
 export { GoalsFeature, type GoalsOptions } from './character/GoalsFeature.js';
@@ -111,6 +111,7 @@ export { RequirementsFeature } from './director/RequirementsFeature.js';
 export { AsyncWatchesFeature, type AsyncWatchOptions } from './director/AsyncWatchesFeature.js';
 export { SeemsFeature, type SeemsAsk, type SeemsOptions } from './mind/SeemsFeature.js';
 export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestRecord } from './character/QuestsFeature.js';
+export { WorldbuildingFeature, WORLDBUILDING_VERB_DEFS, type WorldbuildingJSON, type WorldbuildingOptions } from './world/WorldbuildingFeature.js';
 export { sectionsOf, type PromptSections } from './director/prompt-sections.js';
 export { SightFeature, type SightOptions } from './perception/SightFeature.js';
 export { HearingFeature, type HearingOptions } from './perception/HearingFeature.js';

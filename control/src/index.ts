@@ -8,7 +8,7 @@ export {
 	hubWSURL,
 	parseHubMsg,
 	type CallMsg,
-	type CastRows,
+	type CharacterList,
 	type CharacterRow,
 	type CollectiveRow,
 	type Command,

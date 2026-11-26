@@ -51,8 +51,8 @@ test('a marketplace thief steals what it sees in reach on someone, by the librar
 			self: { id: 'Thief', point: [0, 0] },
 			objects: ctx.character === thief ? [{ id: 'Bram', point: [1, 0], tags: ['character'] }] : [],
 		}) })
-		.addCharacter({ id: 'Thief', kit: { verbs: ['steal'] } })
-		.addCharacter({ id: 'Bram', kit: { verbs: ['wait'] } });
+		.addCharacter('Thief', { kit: { verbs: ['steal'] } })
+		.addCharacter('Bram', { kit: { verbs: ['wait'] } });
 	director.tick(0);
 	const seen = director.getSight()!.seenBy(ctxOf('Thief')!)!.objects[0];
 	assert.deepEqual(seen.carrying, ['Apple'], 'a thief sees what Bram carries');

@@ -9,7 +9,7 @@ import { treeGrowth, treeKind, treeParts } from '../trees/trees';
 export type DressingDraw = {
 	geom:THREE.BufferGeometry;
 	mat:THREE.Material;
-	cast:boolean;
+	castShadow:boolean;
 	x:number;
 	y:number;
 	z:number;
@@ -37,7 +37,7 @@ function dressingDraws(chunk:DemoChunk, terrain:GlyphTerrain):DressingDraw[] {
 			// Same turn as the mesh rotation below (Three.js yaw about +Y).
 			const lx = part.x * cos + part.z * sin;
 			const lz = -part.x * sin + part.z * cos;
-			draws.push({ geom: part.geom, mat: part.mat, cast: part.cast, x: spot.x + lx, y: spot.y + part.y, z: spot.z + lz, rx: part.rx, ry: spot.yaw + part.ry, rz: part.rz, sx: 1, sy: 1, sz: 1 });
+			draws.push({ geom: part.geom, mat: part.mat, castShadow: part.castShadow, x: spot.x + lx, y: spot.y + part.y, z: spot.z + lz, rx: part.rx, ry: spot.yaw + part.ry, rz: part.rz, sx: 1, sy: 1, sz: 1 });
 		}
 	}
 	for (const ent of chunk.entities) {
@@ -54,7 +54,7 @@ function dressingDraws(chunk:DemoChunk, terrain:GlyphTerrain):DressingDraw[] {
 		const z = center.z + (hash(center.x, center.z, 12) - 0.5) * 0.2;
 		const yaw = hash(center.x, center.z, 14) * Math.PI * 2;
 		for (const part of treeParts(kind, variant, age)) {
-			draws.push({ geom: part.geom, mat: part.mat, cast: true, x, y: 0, z, rx: 0, ry: yaw, rz: 0, sx: s * growth.wide, sy: s * growth.tall, sz: s * growth.wide });
+			draws.push({ geom: part.geom, mat: part.mat, castShadow: true, x, y: 0, z, rx: 0, ry: yaw, rz: 0, sx: s * growth.wide, sy: s * growth.tall, sz: s * growth.wide });
 		}
 	}
 	return draws;
@@ -64,7 +64,7 @@ function dressingDraws(chunk:DemoChunk, terrain:GlyphTerrain):DressingDraw[] {
 export const dressingLayer:ChunkLayer = ({ group, terrain, chunk }) => {
 	const buckets = new Map<string, DressingDraw[]>();
 	for (const draw of dressingDraws(chunk, terrain)) {
-		const key = `${draw.geom.uuid}|${draw.mat.uuid}|${draw.cast ? 1 : 0}`;
+		const key = `${draw.geom.uuid}|${draw.mat.uuid}|${draw.castShadow ? 1 : 0}`;
 		let list = buckets.get(key);
 		if (!list) {
 			list = [];
@@ -74,7 +74,7 @@ export const dressingLayer:ChunkLayer = ({ group, terrain, chunk }) => {
 	}
 	for (const list of buckets.values()) {
 		const first = list[0]!;
-		instanced(group, first.geom, first.mat, list, first.cast, (item, o) => {
+		instanced(group, first.geom, first.mat, list, first.castShadow, (item, o) => {
 			// Part tilt first (X, Z), then the prop's yaw (Y): YXZ order.
 			o.rotation.set(item.rx, item.ry, item.rz, 'YXZ');
 			o.position.set(item.x, item.y, item.z);

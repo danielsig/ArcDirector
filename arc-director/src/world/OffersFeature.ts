@@ -9,7 +9,7 @@ import { inLineOfSight } from './lookup.js';
 import { isEmpty, lots, offerText, sameGoods, times, type Offer, type OfferMatch } from './offers.js';
 
 /**
- * Every open offer in the scene (`director.offers`, saved with the cast). Characters make them with the `offer` verb, a
+ * Every open offer in the scene (`director.offers`, saved with the director). Characters make them with the `offer` verb, a
  * character spec's `offers` stand from the start, and the host may post its own. Each mind is shown every standing
  * offer and each one by or to a character it thinks for.
  */

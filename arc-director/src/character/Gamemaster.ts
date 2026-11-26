@@ -1,6 +1,8 @@
 import { showNamingText } from './text-with-ids.js';
 import { stepDoing } from '../arc/stock-verbs.js';
+import { scalarVal } from '../expr/eval.js';
 import type { ExprVal } from '../expr/expr-types.js';
+import type { Scalar } from '../json.js';
 import { hand } from '../internals.js';
 import { Mind, type MindJSON } from '../mind/mind.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
@@ -9,8 +11,11 @@ import type { WatchKernels } from '../director/Feature.js';
 import { ArcRunner, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } from './arc-runner.js';
 import type { Character } from './Character.js';
 
-/** Most rows its cast table shows: a bigger cast is reached through `recall` and `observe`. */
-const CAST_ROWS = 30;
+/** Most rows its table of commanded characters shows: more are reached through `recall` and `observe`. */
+const COMMANDED_ROWS = 30;
+
+/** What its prompt tells it of itself: without it, a small model has the gamemaster walk to a place and carry a thing. */
+const BODILESS = 'You have no body: you cannot walk, carry or use things yourself; you build and direct the world.';
 
 /** A gamemaster's part of a save: its runner part and its mind. */
 export interface GamemasterJSON extends ArcRunnerJSON {
@@ -24,11 +29,11 @@ export interface GamemasterFields<TCtx> extends RunnerFields<TCtx> {
 }
 
 export interface GamemasterOptions<TCtx = unknown> extends RunnerOptions<TCtx> {
-	/** The director it is in: its cast, which it commands. */
+	/** The director it is in: its characters, which it commands. */
 	director:ArcDirector<TCtx>;
 	mind?:Mind<TCtx>;
-	/** Whom of the cast it commands, beyond having a mind (`GamemasterSpec.commands`). */
-	commands?:(character:Character<TCtx>)=>boolean;
+	/** Whom of the characters it commands, beyond having a mind (`GamemasterSpec.commands`). */
+	canCommand?:(character:Character<TCtx>)=>boolean;
 	gauges?:Readonly<Record<string, Gauge>>;
 }
 
@@ -41,14 +46,14 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	public readonly mind:Mind<TCtx>;
 	/** What it keeps an eye on, by name: in its prompt, and readable in its watches. */
 	public gauges:Readonly<Record<string, Gauge>>;
-	private readonly _commands:(character:Character<TCtx>)=>boolean;
+	private readonly _canCommand:(character:Character<TCtx>)=>boolean;
 	private readonly _director:ArcDirector<TCtx>;
 
 	constructor(opts:GamemasterOptions<TCtx>) {
 		super(opts);
 		this.mind = opts.mind ?? new Mind<TCtx>();
 		this.gauges = opts.gauges ?? {};
-		this._commands = opts.commands ?? (() => true);
+		this._canCommand = opts.canCommand ?? (() => true);
 		this._director = opts.director;
 		hand(this, { load: (json) => this.loadJSON(json) } satisfies Omit<GamemasterFields<TCtx>, keyof RunnerFields<TCtx>>);
 	}
@@ -67,17 +72,17 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		return false;
 	}
 
-	/** Any character of the cast with a mind its host lets it command: never the Player, nor one the host drives. */
-	public override commands(character:Character<TCtx>):boolean {
-		return character.mind !== null && this._commands(character);
+	/** Any character with a mind its host lets it command: never the Player, nor one the host drives. */
+	public override canCommand(character:Character<TCtx>):boolean {
+		return character.mind !== null && this._canCommand(character);
 	}
 
-	public override follower(id:string):Character<TCtx> | undefined {
+	public override getFollower(id:string):Character<TCtx> | undefined {
 		const character = this._director.character(id);
-		return character && this.commands(character) ? character : undefined;
+		return character && this.canCommand(character) ? character : undefined;
 	}
 
-	protected override recastsOthers():boolean {
+	protected override canSetOthersIdentities():boolean {
 		return true;
 	}
 
@@ -85,15 +90,15 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	public override watchKernels():WatchKernels | undefined {
 		const read = Object.entries(this.gauges).flatMap(([name, gauge]):[string, ExprVal][] => {
 			const value = readGauge(gauge);
-			return value === undefined ? [] : [[name, typeof value === 'number' ? { kind: 'number', value } : typeof value === 'boolean' ? { kind: 'bool', value } : { kind: 'string', value }]];
+			return value === undefined ? [] : [[name, scalarVal(value)]];
 		});
 		return read.length > 0 ? { bindings: Object.fromEntries(read) } : undefined;
 	}
 
-	/** Its block of the prompt, in place of a character's laws: the cast it commands, its gauges, and its laws. */
+	/** Its block of the prompt, in place of a character's laws: the characters it commands, its gauges, and its laws. */
 	public promptSection(mind:Mind<TCtx>):string {
-		const cast = this._director.characters().filter((character) => this.commands(character));
-		const rows = cast.slice(0, CAST_ROWS).map((character) => [
+		const commanded = this._director.characters().filter((character) => this.canCommand(character));
+		const rows = commanded.slice(0, COMMANDED_ROWS).map((character) => [
 			mind.nameOf(character.id),
 			character.tags.join(', '),
 			this.doing(character, mind),
@@ -101,17 +106,17 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 			this.lastOf(character, mind),
 		]);
 		const table = rows.length === 0 ? '' : [
-			mind.compact ? 'Cast:' : 'Cast (yours to command and tell; the Player is not):',
+			mind.compact ? 'Characters under your command:' : 'Characters under your command (the Player is not one of them):',
 			'| Who | Kind | Doing | Goal | Last result |',
 			'|---|---|---|---|---|',
 			...rows.map((cells) => `| ${cells.map((cell) => cell.replace(/\|/g, '/') || '—').join(' | ')} |`),
-			...cast.length > CAST_ROWS ? [`(${cast.length - CAST_ROWS} more: recall or observe them)`] : [],
+			...commanded.length > COMMANDED_ROWS ? [`(${commanded.length - COMMANDED_ROWS} more: recall or observe them)`] : [],
 		].join('\n');
 		const gauges = Object.entries(this.gauges).flatMap(([name, gauge]) => {
 			const value = readGauge(gauge);
 			return value === undefined ? [] : [`${name} ${String(value)}`];
 		});
-		return [table, gauges.length > 0 ? `Gauges: ${gauges.join(', ')}.` : '', mind.lawsSection()].filter(Boolean).join('\n');
+		return [BODILESS, table, gauges.length > 0 ? `Gauges: ${gauges.join(', ')}.` : '', mind.lawsSection()].filter(Boolean).join('\n');
 	}
 
 	/** What `character` is at, in its step's own words, else waiting or idle. */
@@ -137,7 +142,7 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 }
 
 /** What `gauge` reads now; none when it throws: a broken gauge leaves its line out, never the think. */
-function readGauge(gauge:Gauge):number | string | boolean | undefined {
+function readGauge(gauge:Gauge):Scalar | undefined {
 	try {
 		return gauge();
 	}

@@ -237,9 +237,9 @@ export class GameHost {
 				}
 			})
 			// The player's character, for `enactPlayer`. No mind: it never calls the model.
-			.addCharacter({ id: 'Player', tags: this.scene.player?.tags ?? [] });
-		// The cast's minds of their own; the scene adds its collectives.
-		mindsOf(this.scene.cast).forEach((spec) => director.addCharacter(spec));
+			.addCharacter('Player', { tags: this.scene.player?.tags ?? [] });
+		// The characters' minds of their own; the scene adds its collectives.
+		Object.entries(mindsOf(this.scene.characters)).forEach(([id, spec]) => director.addCharacter(id, spec));
 		return director;
 	}
 

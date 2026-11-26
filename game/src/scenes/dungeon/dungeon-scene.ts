@@ -1,7 +1,7 @@
 import { dungeonTheme } from '../../audio/songs';
 import { DUNGEON_LOOK } from '../../render/look';
 import type { Scene } from '../scene';
-import { directDungeon, DUNGEON_CAST, DUNGEON_HOOKS, KNIGHT, HEALER, WITCH } from './dungeon-crawl';
+import { directDungeon, DUNGEON_CHARACTERS, DUNGEON_HOOKS, KNIGHT, HEALER, WITCH } from './dungeon-crawl';
 import { DUNGEON_KNOWLEDGE } from './dungeon-knowledge';
 import { DUNGEON_CHUNKS } from './dungeon-map';
 
@@ -31,7 +31,7 @@ export const DUNGEON:Scene = {
 		} },
 		{ name: 'Treasury', from: [51, 33], to: [58, 40], memory: 'Gold glints everywhere in the Treasury.' },
 	],
-	cast: DUNGEON_CAST,
+	characters: DUNGEON_CHARACTERS,
 	ambient: 'Black stone halls of the crypt, deep under the hills, lit by old torches.',
 	brief: `A party of three, Valerius the knight, Seraphine the healer and Morrigan the witch, goes down into the Sunken Crypt for the SunCrown in its treasury. Kaelen, their archer, is you: set Player to Participant to join them, or stay an Observer and watch. Valerius gives the orders, and any of them may solve a puzzle; if he falls, Morrigan leads.
 

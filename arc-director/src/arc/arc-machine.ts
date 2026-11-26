@@ -11,6 +11,7 @@ import {
 	createArcSession,
 	handlerFinished,
 	interruptArc,
+	hoistLets,
 	interpolateStep,
 	liveCatalog,
 	pollArcSession,
@@ -21,6 +22,7 @@ import {
 	reactionOf,
 	registerWhen,
 	runTest,
+	valueOfIDs,
 	startRunning,
 	stopRunning,
 	triggerIsTrue,
@@ -191,17 +193,21 @@ abstract class Frame {
 /** A reaction run over what it cut short: its arc, outside the races of the step it stopped. */
 class ReactionFrame extends Frame {
 	private _saved:{ signal?:AbortSignal; races:Race[] } | undefined;
+	/** A law runs with names of its own: the program's wait here, and come back with it. A `when` shares its program's. */
+	private _program:Map<string, ExprVal> | undefined;
 
 	constructor(m:ArcMachine, depth:number, private readonly _handler:ArcHandler) {
 		super(m, depth);
 	}
 
 	public static load(json:FrameJSON<'reaction'>, m:ArcMachine, refs:Refs):ReactionFrame {
-		return new ReactionFrame(m, json.depth, refs.handlers[json.handler]);
+		const frame = new ReactionFrame(m, json.depth, refs.handlers[json.handler]);
+		frame._program = json.program && new Map(json.program);
+		return frame;
 	}
 
 	public toJSON(refs:Refs):FrameJSON<'reaction'> {
-		return { kind: 'reaction', ...this.head(), handler: refs.handlerAt(this._handler) };
+		return { kind: 'reaction', ...this.head(), handler: refs.handlerAt(this._handler), program: this._program && [...this._program] };
 	}
 
 	protected override reenter():void {
@@ -216,10 +222,16 @@ class ReactionFrame extends Frame {
 		if (!this._saved) {
 			startRunning(s, this._handler);
 			this.reenter();
+			if (!('verb' in this._handler.source)) {
+				this._program = s.bindings;
+				s.bindings = new Map();
+				hoistLets(s, this._handler.arc);
+			}
 			return { push: new ChainFrame(this.m, this.depth, this._handler.arc) };
 		}
 		s.signal = this._saved.signal;
 		s.races = this._saved.races;
+		s.bindings = this._program ?? s.bindings;
 		stopRunning(s);
 		return { done: child! };
 	}
@@ -227,14 +239,13 @@ class ReactionFrame extends Frame {
 
 /**
  * An arc run step by step, each join read as in JavaScript ({@link nextStep}). Its result is the last step's. `fail` is
- * the latest failure in it, kept to its end; a step's `let` name holds its result from then to the chain's end. A root
+ * the latest failure in it, kept to its end; a step's `let` name holds its result in the program's names, for all of it. A root
  * whose `when`s can still fire parks: they outlive its body until the program is replaced.
  */
 class ChainFrame extends Frame {
 	private readonly _arc:Arc;
 	private _i = 0;
 	private _result:ArcResult = { status: 'ok' };
-	private readonly _named:string[] = [];
 	/** The `when`s written in it so far. */
 	private readonly _handlers:ArcHandler[] = [];
 	private _outerFail:ArcSession['fail'];
@@ -264,6 +275,9 @@ class ChainFrame extends Frame {
 	/** More of its steps, as they are written. */
 	public append(steps:Arc):void {
 		this._arc.push(...steps);
+		if (this.depth === 0) {
+			hoistLets(this.m.session, steps);
+		}
 		this._grew?.();
 	}
 
@@ -278,7 +292,6 @@ class ChainFrame extends Frame {
 		({ started: frame._started, i: frame._i } = json);
 		frame._result = resultFromJSON(json.result);
 		frame._pending = json.pending && resultFromJSON(json.pending);
-		frame._named.push(...json.named);
 		frame._handlers.push(...json.handlers.map((at) => refs.handlers[at]));
 		frame._outerFail = failFromJSON(json.outerFail);
 		return frame;
@@ -287,7 +300,7 @@ class ChainFrame extends Frame {
 	public toJSON(refs:Refs):FrameJSON<'chain'> {
 		return {
 			kind: 'chain', ...this.head(), arc: this._arc.map((step) => refs.path(step)), open: this._open, started: this._started, i: this._i,
-			result: resultToJSON(this._result), pending: this._pending && resultToJSON(this._pending), named: [...this._named],
+			result: resultToJSON(this._result), pending: this._pending && resultToJSON(this._pending),
 			handlers: this._handlers.map((handler) => refs.handlerAt(handler)), outerFail: failToJSON(this._outerFail),
 		};
 	}
@@ -301,6 +314,9 @@ class ChainFrame extends Frame {
 		if (!this._started) {
 			this._started = true;
 			this.reenter();
+			if (this.depth === 0) {
+				hoistLets(s, this._arc);
+			}
 			this._outerFail = s.fail;
 		}
 		else if (child) {
@@ -348,9 +364,8 @@ class ChainFrame extends Frame {
 			return this.finish(result);
 		}
 		if (step.let) {
-			this._named.push(step.let);
 			if (step.verb !== TEST_VERB) {
-				s.bindings.set(step.let, { kind: 'bool', value: result.status === 'ok' });
+				s.bindings.set(step.let, result.status === 'ok' && result.value !== undefined ? valueOfIDs(result.value) : { kind: 'bool', value: result.status === 'ok' });
 			}
 		}
 		if (result.status === 'failed') {
@@ -363,9 +378,6 @@ class ChainFrame extends Frame {
 	private finish(result:ArcResult):Turn {
 		const s = this.m.session;
 		s.fail = this._outerFail;
-		for (const name of this._named) {
-			s.bindings.delete(name);
-		}
 		if (this.depth === 0 && result.status !== 'stopped' && this._handlers.length > 0) {
 			s.parked = true;
 			this.m.park(this._handlers);
@@ -426,6 +438,9 @@ class ParallelFrame extends Frame {
 		frame._failed = json.failed && resultFromJSON(json.failed);
 		frame._parts = json.parts.map((saved) => {
 			const part:ArcMachine | undefined = saved ? restoreArc(saved, m.program, (step, signal) => frame.run(part!, step, signal), partSession(m.session), refs.laws, refs.law) : undefined;
+			if (part) {
+				part.session.bindings = m.session.bindings;
+			}
 			return part;
 		});
 		return frame;
@@ -554,10 +569,10 @@ function lanesOf(s:ArcSession, step:Step):string[] {
 	return [channel, ...s.extraLanes?.(step, channel) ?? []].filter(Boolean);
 }
 
-/** The session B of `A while B` runs on: `s`'s world, clock and channels, and the names its arc gave so far. */
+/** The session B of `A while B` runs on: `s`'s world, clock, channels and names, shared with it. */
 function partSession(s:ArcSession):ArcSession {
 	const part = createArcSession({ verbs: s.verbs, catalog: s.catalog, now: s.now, watchedAt: s.watchedAt, nextTime: s.nextTime, pick: s.pick, onStepRun: s.onStepRun });
-	part.bindings = new Map(s.bindings);
+	part.bindings = s.bindings;
 	part.fail = s.fail;
 	part.lanes = s.lanes;
 	part.extraLanes = s.extraLanes;
@@ -737,6 +752,12 @@ class HostFrame extends Frame {
 	private launch():void {
 		const s = this.m.session;
 		const live = interpolateStep(this._step, s);
+		// A name used where it cannot go: the step is refused, as any whose arg is no good.
+		if ('status' in live) {
+			this._live = this._step;
+			this._task = task(Promise.resolve(live));
+			return;
+		}
 		const left = this._loaded && live.verb === 'wait' && typeof live.args.seconds === 'number' && this._since !== undefined
 			? Math.max(0, live.args.seconds - (s.now() - this._since))
 			: undefined;
@@ -1021,9 +1042,6 @@ class LoopFrame extends Frame {
 	private roundEnded(result:ArcResult):Turn | undefined {
 		const s = this.m.session;
 		s.shields -= Number(this._hold);
-		if (this._items) {
-			s.bindings.delete(this._name);
-		}
 		this._round += 1;
 		s.passes.set(this._step, this._items ? (s.passes.get(this._step) ?? 0) + 1 : this._round);
 		this._last = result;
@@ -1335,8 +1353,9 @@ type FrameHead = { depth:number; draining:boolean };
  */
 type FrameStates = {
 	root:{ as?:number; open:boolean; started:boolean };
-	reaction:{ handler:number };
-	chain:{ arc:StepPath[]; open:boolean; started:boolean; i:number; result:ArcResultJSON; pending?:ArcResultJSON; named:string[]; handlers:number[]; outerFail?:FailJSON };
+	/** `program`: a law's run has names of its own; those of the program it cut short are kept here. */
+	reaction:{ handler:number; program?:[string, ExprVal][] };
+	chain:{ arc:StepPath[]; open:boolean; started:boolean; i:number; result:ArcResultJSON; pending?:ArcResultJSON; handlers:number[]; outerFail?:FailJSON };
 	/** `parts`: each part's machine while it runs, a save of its own. */
 	parallel:{ step:StepPath; race?:number; begun:boolean; above:number; result?:ArcResultJSON; failed?:ArcResultJSON; parts:(ArcMachineJSON | null)[] };
 	exec:{ step:StepPath; alone:boolean; rounds:number; race?:number; above:number; running:boolean };

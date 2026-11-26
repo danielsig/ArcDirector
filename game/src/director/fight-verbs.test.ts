@@ -41,8 +41,8 @@ function hall():{ world:DemoWorld; director:ArcDirector<CharacterCtx, GameObject
 			const go = world.findNamed(id);
 			return go && { world, character: go, npc: go.getComponent(NPCInput)! };
 		})
-		.addCollective({ id: 'Horde', kit: { verbs: ['attack'] }, characters: [{ id: 'BoneArcher1', tags: ['Archer'] }] })
-		.addCharacter({ id: 'Seraphine', tags: ['Healer'], kit: { verbs: ['wait'] } });
+		.addCollective('Horde', { kit: { verbs: ['attack'] }, characters: { BoneArcher1: { tags: ['Archer'] } } })
+		.addCharacter('Seraphine', { tags: ['Healer'], kit: { verbs: ['wait'] } });
 	(host as { arc:typeof director }).arc = director;
 	return { world, director, archer, healer };
 }

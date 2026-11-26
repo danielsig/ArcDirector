@@ -1,6 +1,6 @@
 import { type GameObject } from '@arc-director/kindling';
 import type { WorldSave } from '@arc-director/kindling';
-import type { CastJSON } from 'arc-director';
+import type { DirectorJSON } from 'arc-director';
 import type { ItemInstance } from '../items/instance';
 import { lsGet, lsSet } from '../prefs';
 import { spawnNPC, type NPCSpawnDef } from '../world/spawn';
@@ -9,7 +9,7 @@ import type { ViewPose } from './view-persist';
 import type { DemoWorld } from './demo-world';
 import type { SceneState } from '../director/adapter';
 
-/** One save per scene: the world as a diff of the fresh scene, the cast, and the camera. */
+/** One save per scene: the world as a diff of the fresh scene, the director, and the camera. */
 export type GameSave = {
 	savedUTC:string;
 	time:number;
@@ -17,7 +17,7 @@ export type GameSave = {
 	scene:SceneState;
 	pose:ViewPose;
 	world:WorldSave;
-	cast:CastJSON;
+	director:DirectorJSON;
 };
 
 /** What `spawnWorldItem` / `spawnNPC` stamp on `GameObject.recipe`. */

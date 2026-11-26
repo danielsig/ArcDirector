@@ -2,7 +2,7 @@ import { HEROS_TALE } from '../../audio/songs';
 import { MARKETPLACE_LOOK } from '../../render/look';
 import type { Scene } from '../scene';
 import { directMarketplace, MARKETPLACE_HOOKS } from './marketplace-hooks';
-import { MARKETPLACE_CAST } from './marketplace-hive';
+import { MARKETPLACE_CHARACTERS } from './marketplace-hive';
 import { MARKETPLACE_KNOWLEDGE } from './marketplace-knowledge';
 import { MARKETPLACE_CHUNKS } from './marketplace-map';
 
@@ -23,7 +23,7 @@ export const MARKETPLACE:Scene = {
 	inspect: true,
 	player: { wallet: 20 },
 	chunks: MARKETPLACE_CHUNKS,
-	cast: MARKETPLACE_CAST,
+	characters: MARKETPLACE_CHARACTERS,
 	ambient: 'An open-air marketplace split by a canal, crossed by three footbridges.',
 	brief: `Seven sellers think for themselves, each with their own voice. Everyone else in the square is steered by one mind that has no character of its own.
 

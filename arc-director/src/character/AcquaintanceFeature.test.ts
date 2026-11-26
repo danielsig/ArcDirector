@@ -36,9 +36,9 @@ function scene(acquaintance:AcquaintanceOptions<Ctx> | undefined, specs:Record<s
 		.if(acquaintance,
 			(d) => d.withAcquaintance(acquaintance),
 		)
-		.addCharacter({ id: 'Ada', mind: { rethinkingThreshold: 0 }, ...specs.Ada })
-		.addCharacter({ id: 'Bram', ...specs.Bram })
-		.addCharacter({ id: 'Cy', mind: { rethinkingThreshold: 0 }, ...specs.Cy });
+		.addCharacter('Ada', { mind: { rethinkingThreshold: 0 }, ...specs.Ada })
+		.addCharacter('Bram', { ...specs.Bram })
+		.addCharacter('Cy', { mind: { rethinkingThreshold: 0 }, ...specs.Cy });
 }
 
 /** What `id`'s mind sees now. */
@@ -191,7 +191,7 @@ describe('who knows whom', () => {
 
 	it('knows as a collective what its characters\' specs say, and by rules its characters know each other wholly', async () => {
 		for (const rules of [{}, undefined]) {
-			const director = await scene(rules, { Cy: { knows: { Ada: [Knows.Voice] } } }).addCollective({ id: 'Pair', mind: {} }).connect();
+			const director = await scene(rules, { Cy: { knows: { Ada: [Knows.Voice] } } }).addCollective('Pair', { mind: {} }).connect();
 			const pair = director.collective('Pair')!;
 			director.character('Bram')!.collective = pair;
 			director.character('Cy')!.collective = pair;

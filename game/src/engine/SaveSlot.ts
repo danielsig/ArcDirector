@@ -4,7 +4,7 @@ import type { HudUI } from '../ui/hud-model';
 import { readSave, respawn, writeSave, type GameSave } from './game-save';
 import type { PlayerPose } from './PlayerPose';
 
-/** The scene's one save: the world as a diff of the scene as built, the cast, the clock and the player's pose. */
+/** The scene's one save: the world as a diff of the scene as built, the director, the clock and the player's pose. */
 export class SaveSlot extends Component {
 	public hud!:HudUI;
 	public director!:GameHost;
@@ -25,7 +25,7 @@ export class SaveSlot extends Component {
 		restoreWorld(world, save.world, (recipe) => respawn(world, recipe));
 		resetTime(save.time);
 		Object.assign(this.director.sceneState(), save.scene);
-		this.director.arc?.restoreCast(save.cast);
+		this.director.arc?.load(save.director);
 		this.pose.apply(save.pose);
 		return true;
 	}
@@ -39,7 +39,7 @@ export class SaveSlot extends Component {
 			scene: structuredClone(this.director.sceneState()),
 			pose,
 			world: saveWorld(world, this._fresh),
-			cast: this.director.arc?.exportCast() ?? { characters: {}, collectives: {}, memories: [] },
+			director: this.director.arc?.toJSON() ?? { characters: {}, collectives: {}, memories: [] },
 		};
 		if (!save || !writeSave(this.sceneID, save)) {
 			this.hud.menuNotice = 'Save failed';

@@ -1,3 +1,5 @@
+import type { Scalar } from '../json.js';
+
 export const AST_CAP = 400;
 export const LIST_CAP = 32;
 export const DIST_EPS = 0.05;
@@ -44,6 +46,8 @@ export type Ast =
 	| { type:'binary'; op:string; left:Ast; right:Ast }
 	| { type:'ternary'; cond:Ast; then:Ast; else:Ast }
 	| { type:'member'; recv:Ast; name:string }
+	/** `list[1]`: the second item; lists count from 0. */
+	| { type:'index'; recv:Ast; index:Ast }
 	| { type:'call'; callee:Ast; args:Ast[] }
 	| { type:'lambda'; params:string[]; body:Ast }
 	/**
@@ -127,7 +131,7 @@ export interface Catalog {
 	 */
 	random?:()=>number;
 	/** Values its runner keeps on IDs (`let Oakham.unrest = 3`), by id then name: read as that ID's fields. */
-	kept?:Readonly<Record<string, Readonly<Record<string, number | string | boolean>>>>;
+	kept?:Readonly<Record<string, Readonly<Record<string, Scalar>>>>;
 }
 
 export type EvalCtx = {

@@ -9,7 +9,7 @@ import { sleep } from '../turn.js';
 
 type Ctx = { id:string };
 
-const CAST = ['Ann', 'Bram', 'Cy'];
+const CHARACTERS = ['Ann', 'Bram', 'Cy'];
 
 /** Ann, Bram and Cy; every System One question answered by `answer` (a letter: A is yes), its requests kept in `asked`. */
 async function trio(asked:ChatRequest[], answer:()=>Promise<string> = async () => 'A', watches:AsyncWatchOptions = {}):Promise<ArcDirector<Ctx>> {
@@ -27,12 +27,12 @@ async function trio(asked:ChatRequest[], answer:()=>Promise<string> = async () =
 		.withAsyncWatches(watches)
 		.withContext((id) => ({ id }))
 		.withKernels((ctx) => {
-			const others = CAST.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] }));
+			const others = CHARACTERS.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] }));
 			return { me: dummyEntity(ctx.id, { tags: ['character'] }), others, items: [], bindings: Object.fromEntries(others.map((e) => [e.id, { kind: 'entity' as const, value: e }])) };
 		})
-		.addCharacter({ id: 'Ann', mind: {} })
-		.addCharacter({ id: 'Bram', mind: {} })
-		.addCharacter({ id: 'Cy', mind: {} })
+		.addCharacter('Ann', { mind: {} })
+		.addCharacter('Bram', { mind: {} })
+		.addCharacter('Cy', { mind: {} })
 		.connect();
 }
 
@@ -91,12 +91,12 @@ describe('seems', () => {
 	it('forgets an answer from after the moment a save it loads was made, and asks again', async () => {
 		const requests:ChatRequest[] = [];
 		const director = await trio(requests);
-		const early = director.exportCast();
+		const early = director.toJSON();
 		director.tick(5);
 		director.isMet('Ann', 'seems("Bram is tired")');
 		await sleep(20);
 		assert.equal(director.isMet('Ann', 'seems("Bram is tired")'), true);
-		director.restoreCast(early);
+		director.load(early);
 		assert.equal(director.isMet('Ann', 'seems("Bram is tired")'), false, 'no answer from the time after the save');
 		await sleep(20);
 		assert.equal(requests.length, 2);

@@ -133,6 +133,20 @@ describe('evaluate', () => {
 		assert.ok(val('true && 1').error);
 	});
 
+	it('list[n] takes the item at n counting from 0, and says why it cannot', () => {
+		assert.equal(num('[10, 20, 30][0]'), 10);
+		assert.equal(num('[10, 20, 30][2]'), 30);
+		assert.equal(num('[10, 20, 30][0 + 1]'), 20);
+		assert.equal(val('others.filter("character")[1]').value.kind, 'entity');
+		assert.match(val('[10, 20][2]').error!.message, /no item 2: the list holds 2, list\[0\] to list\[1\]/);
+		assert.match(val('[][0]').error!.message, /the list is empty/);
+		assert.match(val('[10, 20][-1]').error!.message, /no item -1/);
+		assert.match(val('[10, 20][1.5]').error!.message, /whole number/);
+		assert.match(val('Lantern[1]').error!.message, /not a list/);
+		assert.equal(num('[[1, 2], [3, 4]][1][0]'), 3);
+		assert.equal(num('max([1, 5] )'), 5, 'a bracket apart from a name is a list of its own');
+	});
+
 	it('! / !! and > 0 in some predicates; bool gates 0/1', () => {
 		assert.equal(bool('!false'), true);
 		assert.equal(bool('!!1'), true);

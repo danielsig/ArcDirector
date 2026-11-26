@@ -3,7 +3,7 @@ import type { JsonValue } from '../json.js';
 import type { RestsOn } from '../memory/store.js';
 import type { ArgPath } from './constraints.js';
 import { isRecord } from '../json.js';
-import { argKind, GROUP_VERB, IF_VERB, INSTEAD_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
+import { argKind, CHOOSE_VERB, GROUP_VERB, IF_VERB, INSTEAD_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
 
 /**
  * Whether the step after this one runs, judged by how this one went: `if_ok` (`&&`) only when it succeeded,
@@ -30,7 +30,7 @@ export interface Step {
 	granted?:boolean;
 	/**
 	 * `let name = step`: the name later steps of its arc read its result by, as a watch would a binding: true or false,
-	 * or a query's value. Given once in its arc and the arcs inside it, and gone when its arc ends.
+	 * or a query's value. A name belongs to its program, as a JavaScript `var` does: a later `let` of it gives a new value, and it is visible after its block.
 	 */
 	let?:string;
 }
@@ -50,6 +50,11 @@ export interface ArcResult {
 	/** Why, naming characters and things by id ({@link NamingText}): each mind reads it in its own names. */
 	reason?:NamingText;
 	verb?:string;
+	/**
+	 * What the step made or found, by ID: one, or a list. A `let` on the step keeps it by its name from then on
+	 * (`let guards = spawn(Guard, count=3)`, then `command(who=guards[1], …)` for the second). Most steps give none.
+	 */
+	value?:string | string[];
 	/** The character, thing or place this step found no way to reach. */
 	unreachable?:string;
 	/** What stood in its way, by id, cheapest to get past first: the things a host named as blocking (`Passage.by`). */
@@ -123,6 +128,11 @@ export function groupArc(step:Step):Arc | undefined {
  */
 export function opensArc(step:Step, key?:string):boolean {
 	return step.verb === GROUP_VERB || step.verb === IF_VERB || step.verb === INSTEAD_VERB || key === WHILE_ARG;
+}
+
+/** Whether `step`'s arc arg `key` runs in the program its step is in, with its names: `opensArc`'s, and a `loop`'s, a `when`'s and a `choose`'s. */
+export function runsInProgram(step:Step, key:string):boolean {
+	return opensArc(step, key) || step.verb === 'loop' || step.verb === 'when' || step.verb === CHOOSE_VERB;
 }
 
 /** The first step to run, looking inside a leading group. */

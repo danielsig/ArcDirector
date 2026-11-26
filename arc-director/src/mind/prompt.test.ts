@@ -476,6 +476,24 @@ describe('prompt split', () => {
 		assert.equal(system.includes('Omitted who'), false);
 	});
 
+	it('lists a verb with meanings by what each arg means and whole examples, not by its signature, in both styles and formats', () => {
+		const verbs = new VerbRegistry().add('spawn', {
+			args: { kind: 'string', as: 'string?', count: 'number?', from: 'id?' },
+			help: 'puts something new down',
+			meanings: { from: 'a thing it starts from', as: 'its name', count: 'how many' },
+			examples: ['spawn(Bench, from=Well)', 'spawn(Wolf, count=4, from=Camp)'],
+		}).addAll(STOCK_VERB_DEFS, 'wait');
+		const line = 'spawn — puts something new down, as spawn(kind, name=value, …) with from=a thing it starts from; as=its name; count=how many. e.g. spawn(Bench, from=Well); spawn(Wolf, count=4, from=Camp), wait(seconds?, until?)';
+		for (const style of ['full', 'compact'] as const) {
+			for (const arcFormat of ['text', 'json'] as const) {
+				const system = stablePrefix('Guard', identity, verbs, { style, arcFormat });
+				assert.ok(system.includes(`Available verbs: ${line}`), `${style} ${arcFormat}`);
+				assert.equal(system.includes('spawn(kind, as?'), false);
+			}
+		}
+		assert.throws(() => new VerbRegistry().add('spawn', { args: { kind: 'string' }, meanings: { from: 'where' } }), /meaning given for 'from', which is no arg of it/);
+	});
+
 	it('omits verb instructions the kit does not grant', () => {
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS, 'say', 'wait');
 		const system = stablePrefix('Guard', identity, verbs, { canSeeMap: true, canRecallKnowledge: true, tools: ['see_map', 'recall'] });

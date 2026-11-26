@@ -219,7 +219,7 @@ export function validateArc(arc:Arc, registry:VerbRegistry, at = ROOT):void {
 		validateStep(step, registry, at);
 	}
 	if (!at.path) {
-		checkLets(arc, new Set());
+		checkLets(arc);
 		const endless = endlessProblem(arc, registry);
 		if (endless) {
 			throw endless;
@@ -322,26 +322,18 @@ export function isKeptName(name:string):boolean {
 	return /^[A-Za-z_$][\w$]*\.[a-z_]\w*$/.test(name);
 }
 
-/**
- * Each `let` name is given once: from its `let` to the end of its arc it is taken, in the arcs inside that arc too. A
- * name is a word, and not one a watch already reads (`me`, `fail`, …).
- */
-function checkLets(arc:Arc, outer:ReadonlySet<string>):void {
-	const scope = new Set(outer);
+/** Each `let` name is a word, and not one a watch already reads (`me`, `fail`, …). A later `let` of a name gives it a new value. */
+function checkLets(arc:Arc):void {
 	for (const step of arc) {
 		// A value kept on an ID (`let Oakham.unrest = 3`) outlives its arc: it may be set again.
 		if (step.let !== undefined && !isKeptName(step.let)) {
 			if (!/^[a-z_]\w*$/.test(step.let) || BOUND.has(step.let)) {
 				throw new ArcError(`let ${step.let}: a name for a result is a new word starting in lowercase, not ${BOUND.has(step.let) ? 'one watches read' : 'that'}`);
 			}
-			if (scope.has(step.let)) {
-				throw new ArcError(`let ${step.let} twice: a name is given once in its arc; pick another`);
-			}
-			scope.add(step.let);
 		}
 		for (const value of Object.values(step.args)) {
 			if (isArc(value)) {
-				checkLets(value, scope);
+				checkLets(value);
 			}
 		}
 	}

@@ -1,7 +1,7 @@
 import { showNamingText } from '../character/text-with-ids.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type Arc, type ArcResult, type Join, type Step } from './arc-types.js';
+import { isArc, type Arc, type ArcResult, type Join, type Step } from './arc-types.js';
 import { parseArcText } from './arc-parse.js';
 import { arcJSONText, parseArc } from './wire.js';
 import { formatArc } from './arc-format.js';
@@ -741,7 +741,7 @@ describe('if, let and queries as steps', () => {
 		assert.deepEqual((await runIn(arc, world)).verbs, ['go_to']);
 	});
 
-	it('let names a step\'s result, or a query\'s value, until its arc ends', async () => {
+	it('let names a step\'s result, or a query\'s value, to the end of its program', async () => {
 		const verbs = stock();
 		const session = createArcSession({ verbs, catalog: world });
 		const seen:string[] = [];
@@ -751,7 +751,140 @@ describe('if, let and queries as steps', () => {
 			return { status: step.verb !== 'pick_up' ? 'ok' : 'failed', verb: step.verb };
 		}, { session });
 		assert.deepEqual(seen, ['pick_up:', 'go_to:Wolf'], 'a name of a thing reaches a step as its id');
-		assert.equal(session.bindings.size, 0, 'the names are gone with their arc');
+		assert.deepEqual([...session.bindings.keys()], ['got', 'foe'], 'the names stay with their program');
+	});
+});
+
+describe('let keeps what a step gives back', () => {
+	const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll({
+		make: { args: { kind: 'string', count: 'number?' } },
+		aim: { args: { who: 'expr' } },
+		hit: { args: { target: 'id' } },
+	});
+	/** `text` run, `make` giving back `gives` (or failing, or nothing); what each step after it was aimed at, by verb. */
+	const aimed = async (text:string, gives?:string | string[] | 'fail'):Promise<string[]> => {
+		const seen:string[] = [];
+		const result = await runArc(parseArcText(text, verbs), async (step) => {
+			if (step.verb !== 'make') {
+				seen.push(`${step.verb}:${String(step.args.who ?? step.args.target ?? '')}`);
+				return { status: 'ok', verb: step.verb };
+			}
+			return gives === 'fail' ? { status: 'failed', verb: 'make', reason: 'no room' } : { status: 'ok', verb: 'make', ...gives === undefined ? {} : { value: gives } };
+		}, { session: createArcSession({ verbs }) });
+		seen.push(result.status === 'ok' ? 'ok' : `failed: ${String(result.reason)}`);
+		return seen;
+	};
+
+	it('reads back as written, and a kept list is aimed whole, by number, or refused where one is wanted', async () => {
+		const text = 'let guards = make(Guard, count=3) ; aim(guards) ; aim(guards[1]) ; hit(guards[2])';
+		assert.equal(formatArc(parseArcText(text, verbs), verbs), 'let guards = make(kind=Guard, count=3) ; aim(guards) ; aim(who=guards[1]) ; hit(target=guards[2])');
+		assert.deepEqual(await aimed(text, ['Guard1', 'Guard2', 'Guard3']), ['aim:[Guard1, Guard2, Guard3]', 'aim:Guard2', 'hit:Guard3', 'ok']);
+		assert.deepEqual(await aimed('let bram = make(Guard) ; hit(bram)', 'Bram'), ['hit:Bram', 'ok']);
+		assert.deepEqual(await aimed('let guards = make(Guard, count=3) ; hit(guards)', ['Guard1', 'Guard2', 'Guard3']), ['failed: hit takes one target, not a list: pick one of guards, as in guards[0]']);
+	});
+
+	it('counts from 0, and says why a place in the list is no place', async () => {
+		const guards = ['Guard1', 'Guard2'];
+		assert.deepEqual(await aimed('let guards = make(Guard, count=2) ; hit(guards[1])', guards), ['hit:Guard2', 'ok']);
+		assert.deepEqual(await aimed('let guards = make(Guard, count=2) ; hit(guards[0])', guards), ['hit:Guard1', 'ok']);
+		assert.deepEqual(await aimed('let guards = make(Guard, count=2) ; hit(guards[2])', guards), ['failed: target: there is no item 2: the list holds 2, list[0] to list[1]']);
+	});
+
+	it('fills the names in an arc it hands on, but not those the arc gives itself', async () => {
+		const handing = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll({ make: { args: { kind: 'string', count: 'number?' } }, command: { args: { who: 'expr', arc: 'arc' } }, hit: { args: { target: 'id' } } });
+		const handed:string[] = [];
+		const text = 'let guards = make(Guard, count=2) ; let bram = make(Guard) ; command(who=guards[1], arc=hit(bram) ; hit(guards[0]) ; loop(through=bram in guards) { hit(bram) })';
+		await runArc(parseArcText(text, handing), async (step) => {
+			if (step.verb === 'command') {
+				handed.push(formatArc(step.args.arc as Arc, handing));
+			}
+			return { status: 'ok', verb: step.verb, ...step.verb === 'make' ? { value: step.args.count ? ['Guard1', 'Guard2'] : 'Bram' } : {} };
+		}, { session: createArcSession({ verbs: handing }) });
+		assert.deepEqual(handed, ['hit(bram) ; hit(Guard1) ; loop(through=bram in [Guard1, Guard2]) { hit(bram) }']);
+	});
+
+	it('a step that failed, or has no value to give, keeps only whether it worked: nothing a verb can aim at', async () => {
+		assert.deepEqual(await aimed('let guards = make(Guard, count=2) ; hit(guards)', 'fail'), ['hit:false', 'ok']);
+		assert.deepEqual(await aimed('let guards = make(Guard, count=2) ; hit(guards[0])'), ['failed: target: [ ] takes an item of a list; this is one thing, not a list']);
+	});
+});
+
+describe('let belongs to its program', () => {
+	const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll({
+		make: { args: { kind: 'string', count: 'number?' } },
+		hit: { args: { target: 'id' } },
+		relay: { args: { who: 'expr', arc: 'arc' } },
+	});
+	/** `text` run, each `make` giving the next of `gives`; what each other step was aimed at (a handed arc as written), and how it ended. */
+	const aimedAt = async (text:string, gives:(string | string[])[], failing:string[] = []):Promise<string[]> => {
+		const seen:string[] = [];
+		const next = [...gives];
+		const result = await runArc(parseArcText(text, verbs), async (step) => {
+			if (step.verb === 'make') {
+				return { status: 'ok', verb: 'make', value: next.shift() };
+			}
+			seen.push(isArc(step.args.arc) ? `${step.verb}:${String(step.args.who)}:${formatArc(step.args.arc, verbs)}` : `${step.verb}:${String(step.args.target ?? step.args.who ?? '')}`);
+			return { status: failing.includes(step.verb) ? 'failed' : 'ok', verb: step.verb, reason: 'no' };
+		}, { session: createArcSession({ verbs }) });
+		seen.push(result.status === 'ok' ? 'ok' : `failed: ${String(result.reason)}`);
+		return seen;
+	};
+
+	it('gives a name a new value with a later let, and shows it after its block', async () => {
+		assert.deepEqual(await aimedAt('let x = make(A) ; hit(x) ; let x = make(B) ; hit(x)', ['Ann', 'Bo']), ['hit:Ann', 'hit:Bo', 'ok']);
+		assert.deepEqual(await aimedAt('if (pick_up(Key)) { let a = make(Guard) } ; hit(a)', ['Ann']), ['pick_up:', 'hit:Ann', 'ok']);
+		assert.deepEqual(await aimedAt('let guards = make(Guard, count=2) ; loop(through=g in guards) { hit(g) } ; hit(g)', [['Guard1', 'Guard2']]), ['hit:Guard1', 'hit:Guard2', 'hit:Guard2', 'ok'], 'a through name keeps its last item');
+	});
+
+	it('refuses a name read before any let of it ran, instead of passing the bare word', async () => {
+		assert.deepEqual(await aimedAt('if (pick_up(Key)) { let a = make(Guard) } ; hit(a)', ['Ann'], ['pick_up']), ['pick_up:', 'failed: a has no value yet']);
+	});
+
+	it('refuses to hand on an arc that reads a name with no value yet', async () => {
+		const text = 'if (pick_up(Key)) { let post = make(Post) } ; relay(who=Bram) { hit(post) }';
+		assert.deepEqual(await aimedAt(text, ['Gate'], ['pick_up']), ['pick_up:', 'failed: post has no value yet']);
+		assert.deepEqual(await aimedAt('if (pick_up(Key)) { let post = make(Post) } ; relay(who=Bram) { wait(until=isNear(me, post)) }', ['Gate'], ['pick_up']), ['pick_up:', 'failed: post has no value yet'], 'in a watch too');
+		assert.deepEqual(await aimedAt('if (pick_up(Key)) { let post = make(Post) } ; relay(who=Bram) { hit(Key) }', ['Gate'], ['pick_up']), ['pick_up:', 'relay:Bram:hit(Key)', 'ok'], 'an arc that never reads it is handed on');
+	});
+
+	it('fills what a handed arc reads in a watch, a text hole and a through, but not what it gives itself, nor fail', async () => {
+		const handed = await aimedAt('let bram = make(Guard) ; let guards = make(Guard, count=2) ; relay(who=bram) { wait(until=isNear(me, bram)) ; say("Go {bram}") ; loop(through=g in guards) { hit(g) } }', ['Bram', ['Guard1', 'Guard2']]);
+		assert.deepEqual(handed, ['relay:Bram:wait(until=isNear(me, Bram)) ; say("Go {Bram}") ; loop(through=g in [Guard1, Guard2]) { hit(g) }', 'ok']);
+		assert.deepEqual(await aimedAt('let post = make(Post) ; relay(who=Bram) { let post = make(Spot) ; hit(post) }', ['Gate']), ['relay:Bram:let post = make(Spot) ; hit(post)', 'ok'], 'the receiver\'s own let stays its own');
+		assert.deepEqual(await aimedAt('let post = make(Post) ; hit(Key) ; relay(who=Bram) { say("{fail.reason}") }', ['Gate'], ['hit']), ['hit:Key', 'relay:Bram:say("{fail.reason}")', 'ok'], 'fail is read where the step runs');
+	});
+
+	it('hands each unit of a loop its own value of a name its round gave', async () => {
+		const seen = await aimedAt('let guards = make(Guard, count=2) ; loop(through=g in guards) { let post = make(Post) ; relay(who=g) { hit(post) } }', [['Guard1', 'Guard2'], 'Gate', 'Wall']);
+		assert.deepEqual(seen, ['relay:Guard1:hit(Gate)', 'relay:Guard2:hit(Wall)', 'ok']);
+	});
+
+	it('keeps a parked when\'s names after the body that gave them ends', async () => {
+		let danger = false;
+		let now = 0;
+		const session = createArcSession({
+			verbs,
+			now: () => now,
+			// A parked when asks again each time the clock moves on.
+			nextTime: () => new Promise((done) => {
+				setTimeout(() => {
+					now += 1;
+					done();
+				}, 5);
+			}),
+			catalog: () => buildCatalog({ me: dummyEntity('Mira'), others: [], items: [], cache: new SampleCache(), bindings: { danger: { kind: 'bool', value: danger } } }),
+		});
+		const seen:string[] = [];
+		await runArc(parseArcText('let foe = make(Bram) ; when(danger) { hit(foe) }', verbs), async (step) => {
+			seen.push(step.verb === 'hit' ? `hit:${String(step.args.target)}` : step.verb);
+			return { status: 'ok', verb: step.verb, ...step.verb === 'make' ? { value: 'Bram' } : {} };
+		}, { session });
+		danger = true;
+		await new Promise((done) => {
+			setTimeout(done, 60);
+		});
+		session.ended = true;
+		assert.deepEqual(seen, ['make', 'hit:Bram']);
 	});
 });
 
@@ -1029,7 +1162,7 @@ describe('a running program saved', () => {
 	 * saved again: the two saves are alike. `examine` fails; `wait` calls in the law `duck` the first time.
 	 */
 	const roundTrip = async (text:string, opts:{ duck?:boolean; open?:Arc; parked?:boolean } = {}):Promise<ArcMachineJSON> => {
-		const duck:Law = { name: 'duck', who: 'me', watch: 'true', arc: parseArcText('remember("ow") ; say("here")', verbs) };
+		const duck:Law = { name: 'duck', who: 'me', watch: 'true', arc: parseArcText('let ow = remember("ow") ; say("here")', verbs) };
 		const laws = { duck: duck.arc };
 		const law = ():ArcHandler => ({ source: duck, watch: duck.watch, arc: duck.arc, rank: 0, arm: reactionArm(duck) });
 		let here = false;
@@ -1075,6 +1208,29 @@ describe('a running program saved', () => {
 		return saved;
 	};
 
+	it('keeps what a step gave back across a save', async () => {
+		const text = 'let guards = make(Guard, count=2) ; follow(Tom, within=3s) ; aim(guards[1])';
+		const withVerbs = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll({ make: { args: { kind: 'string', count: 'number?' } }, aim: { args: { who: 'expr' } } });
+		const first = stage([]);
+		const run = (ran:string[]) => (step:Step, signal?:AbortSignal):Promise<ArcResult> => {
+			ran.push(`${step.verb}:${String(step.args.who ?? '')}`);
+			return step.verb === 'make' ? Promise.resolve({ status: 'ok', verb: 'make', value: ['Guard1', 'Guard2'] }) : first.execute(step, signal);
+		};
+		const before:string[] = [];
+		const machine = startArc(parseArcText(text, withVerbs), run(before), { session: createArcSession({ verbs: withVerbs, now: () => 0 }) });
+		while (!before.includes('follow:')) {
+			const out = machine.advance(false);
+			assert.ok('wake' in out);
+			await out.wake();
+		}
+		const saved = JSON.parse(JSON.stringify(machine.toJSON())) as ArcMachineJSON;
+		const after:string[] = [];
+		const second = stage([]);
+		const result = await drive(restoreArc(saved, { work: parseArcText(text, withVerbs) }, (step, signal) => (after.push(`${step.verb}:${String(step.args.who ?? '')}`), second.execute(step, signal)), second.session));
+		assert.equal(result.status, 'ok');
+		assert.deepEqual(after, ['follow:', 'aim:Guard2'], 'make is not run again, its guards are still named');
+	});
+
 	it('saves every kind of frame as it is, and saves a loaded one alike', async () => {
 		const kinds = async (text:string, opts?:Parameters<typeof roundTrip>[1]):Promise<string[]> => (await roundTrip(text, opts)).frames.map((frame) => frame.kind);
 		assert.deepEqual(await kinds('loop(times=3) { wait(1) ; say("here", within=50) }'), ['root', 'chain', 'exec', 'loop', 'chain', 'exec', 'host']);
@@ -1093,6 +1249,13 @@ describe('a running program saved', () => {
 		assert.deepEqual(streamed.frames.find((frame) => frame.kind === 'chain')?.arc, ['work.0', 'steps.0.0', 'steps.1.0']);
 	});
 
+	it("saves a law's names apart from its program's, and gives both back on load", async () => {
+		const saved = await roundTrip('let foe = examine(X) ; wait(5)', { duck: true });
+		const reaction = saved.frames.find((frame) => frame.kind === 'reaction');
+		assert.deepEqual(reaction?.kind === 'reaction' && reaction.program?.map(([name]) => name), ['foe'], "the program's names wait in the law's frame");
+		assert.deepEqual(saved.session.bindings.map(([name]) => name), ['ow'], "the law's own names are the session's");
+	});
+
 	it('saves the shape it says, whatever its frames call their fields', async () => {
 		const saved = await roundTrip('examine(X) ; say("here", within=50)');
 		assert.deepEqual(saved, {
@@ -1100,7 +1263,7 @@ describe('a running program saved', () => {
 				{ kind: 'root', depth: 0, draining: false, open: false, started: true },
 				{
 					kind: 'chain', depth: 0, draining: false, arc: ['work.0', 'work.1'], open: false, started: true, i: 1,
-					result: { status: 'failed', verb: 'examine', reason: 'no' }, named: [], handlers: [], outerFail: undefined,
+					result: { status: 'failed', verb: 'examine', reason: 'no' }, handlers: [], outerFail: undefined,
 				},
 				{ kind: 'exec', depth: 0, draining: false, step: 'work.1', alone: false, rounds: 1, race: 0, above: 0, running: true },
 				{ kind: 'host', depth: 0, draining: false, step: 'work.1', race: 0, token: 0, since: 0 },

@@ -30,6 +30,7 @@ export type Syntax = Span & (
 	| { type:'binary'; op:string; left:Syntax; right:Syntax }
 	| { type:'ternary'; cond:Syntax; then:Syntax; else:Syntax }
 	| { type:'member'; recv:Syntax; name:string }
+	| { type:'index'; recv:Syntax; index:Syntax }
 	| { type:'call'; callee:Syntax; args:Arg[]; body?:Syntax; else?:Syntax }
 	| { type:'lambda'; params:string[]; body:Syntax }
 	/** A macro of steps, or a named query when it has a `value`: `def fetch(item) { … }`, `def threats = …`. */
@@ -405,6 +406,14 @@ class Parser {
 				this.eat();
 				const name = this.eat().raw;
 				expr = this.node({ type: 'member', recv: expr, name, ...this.span(expr.from) });
+				continue;
+			}
+			// `list[2]`: the bracket touches what it indexes. A bracket apart from it starts a list of its own.
+			if (t.kind === 'lb' && t.i === expr.to && ['ident', 'member', 'index', 'call', 'paren', 'array'].includes(expr.type)) {
+				this.eat();
+				const index = this.ternary();
+				this.close('rb', false);
+				expr = this.node({ type: 'index', recv: expr, index, ...this.span(expr.from) });
 				continue;
 			}
 			// A call: a name's or a method's, on the same line. `f(x)(y)` is two statements.
@@ -892,6 +901,8 @@ export function hasVerbCall(node:Syntax, verbs:VerbHooks):boolean {
 			return hasVerbCall(node.left, verbs) || hasVerbCall(node.right, verbs);
 		case 'paren':
 			return hasVerbCall(node.expr, verbs);
+		case 'index':
+			return hasVerbCall(node.recv, verbs) || hasVerbCall(node.index, verbs);
 		case 'unary':
 			return hasVerbCall(node.expr, verbs);
 		case 'ternary':
@@ -935,6 +946,8 @@ export function toAst(node:Syntax):Ast {
 			return { type: 'ternary', cond: toAst(node.cond), then: toAst(node.then), else: toAst(node.else) };
 		case 'member':
 			return { type: 'member', recv: toAst(node.recv), name: node.name };
+		case 'index':
+			return { type: 'index', recv: toAst(node.recv), index: toAst(node.index) };
 		case 'lambda':
 			return { type: 'lambda', params: node.params, body: toAst(node.body) };
 		case 'sentence':

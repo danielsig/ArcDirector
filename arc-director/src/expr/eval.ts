@@ -1,3 +1,4 @@
+import type { Scalar } from '../json.js';
 import { seeded } from '../random.js';
 import { parse } from './expr-parse.js';
 import {
@@ -68,7 +69,12 @@ function identLookup(name:string, ctx:EvalCtx):ExprVal {
 /** A value its runner keeps as `id`'s `name` (`let Oakham.unrest = 3`), if it keeps one. */
 function keptField(id:string, name:string, ctx:EvalCtx):ExprVal | undefined {
 	const value = ctx.catalog.kept?.[id]?.[name];
-	return value === undefined ? undefined : typeof value === 'number' ? { kind: 'number', value } : typeof value === 'boolean' ? { kind: 'bool', value } : { kind: 'string', value };
+	return value === undefined ? undefined : scalarVal(value);
+}
+
+/** A plain value (a gauge's, a dial's, one kept on an ID) as an expression reads it. */
+export function scalarVal(value:Scalar):ExprVal {
+	return typeof value === 'number' ? { kind: 'number', value } : typeof value === 'boolean' ? { kind: 'bool', value } : { kind: 'string', value };
 }
 
 /**
@@ -235,9 +241,10 @@ function eachNode(ast:Ast, visit:(node:Ast)=>void):void {
 				: ast.type === 'binary' ? [ast.left, ast.right]
 					: ast.type === 'ternary' ? [ast.cond, ast.then, ast.else]
 						: ast.type === 'member' ? [ast.recv]
-							: ast.type === 'lambda' ? [ast.body]
-								: ast.type === 'sentence' ? [ast.subject, ...ast.object ? [ast.object] : []]
-									: [];
+							: ast.type === 'index' ? [ast.recv, ast.index]
+								: ast.type === 'lambda' ? [ast.body]
+									: ast.type === 'sentence' ? [ast.subject, ...ast.object ? [ast.object] : []]
+										: [];
 	inner.forEach((node) => eachNode(node, visit));
 }
 
@@ -307,6 +314,23 @@ function callFn(name:string, args:ExprVal[], ctx:EvalCtx):ExprVal {
 	return fn(use, ctx);
 }
 
+/** `list[n]`: the item at `n`, counting from 0 (`list[0]` is the first); refused with why when there is none. */
+function itemAt(list:ExprVal, index:ExprVal):ExprVal {
+	if (list.kind !== 'list') {
+		throw new ExprError(list.kind === 'absent' ? 'nothing to take an item of: it holds no list' : '[ ] takes an item of a list; this is one thing, not a list');
+	}
+	const n = asNum(index);
+	if (n === undefined || !Number.isInteger(n)) {
+		throw new ExprError('an item is taken by a whole number: list[0] is the first');
+	}
+	const item = n >= 0 ? list.value[n] : undefined;
+	if (!item) {
+		const size = list.value.length;
+		throw new ExprError(size === 0 ? 'the list is empty' : `there is no item ${n}: the list holds ${size}, list[0] to list[${size - 1}]`);
+	}
+	return item;
+}
+
 function evalAst(ast:Ast, ctx:EvalCtx):ExprVal {
 	switch (ast.type) {
 		case 'lit':
@@ -341,6 +365,8 @@ function evalAst(ast:Ast, ctx:EvalCtx):ExprVal {
 			}
 			return fieldOf(recv, ast.name, ctx);
 		}
+		case 'index':
+			return itemAt(evalAst(ast.recv, ctx), evalAst(ast.index, ctx));
 		case 'call': {
 			if (ast.callee.type === 'ident') {
 				const args = ast.args.map((a) => evalAst(a, ctx));

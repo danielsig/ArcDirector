@@ -12,7 +12,7 @@ import { Feeling, type FeelingDef, type FeelingMap } from './feeling.js';
 
 type Ctx = { id:string };
 
-const CAST = ['Ash', 'Angler', 'Wolf'];
+const CHARACTERS = ['Ash', 'Angler', 'Wolf'];
 
 /** Ash, a mind that sees Angler (3/12 hp) and hears everyone; Angler and Wolf, no minds. Every prompt, line and feeling told is kept. */
 async function staged(feelings?:FeelingMap<FeelingDef>):Promise<{
@@ -34,18 +34,18 @@ async function staged(feelings?:FeelingMap<FeelingDef>):Promise<{
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit({ verbs: ['say', 'wait', 'express'] })
 		.withContext((id) => ({ id }))
-		.withKernels(({ id }) => ({ me: dummyEntity(id), others: CAST.filter((o) => o !== id).map((o) => dummyEntity(o)), items: [] }))
+		.withKernels(({ id }) => ({ me: dummyEntity(id), others: CHARACTERS.filter((o) => o !== id).map((o) => dummyEntity(o)), items: [] }))
 		.withSight({ look: ({ id }) => ({ self: { id, point: [0, 0] }, objects: id === 'Ash' ? [{ id: 'Angler', point: [3, 0], tags: ['character'], hp: 3, maxHP: 12 }] : [] }) })
 		.withTalk({
 			inRange: () => true,
-			others: (id) => CAST.filter((o) => o !== id),
+			others: (id) => CHARACTERS.filter((o) => o !== id),
 			tones: { growl: { says: 'growls', words: 0.6 } },
 			onSpoke: (line) => spoken.push(line),
 		})
 		.withFeelings({ ...feelings ? { feelings } : {}, onFeeling: (id, feeling) => told.push([id, feeling]) })
-		.addCharacter({ id: 'Angler' })
-		.addCharacter({ id: 'Wolf' })
-		.addCharacter({ id: 'Ash', mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Watches.' } })
+		.addCharacter('Angler')
+		.addCharacter('Wolf')
+		.addCharacter('Ash', { mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Watches.' } })
 		.connect();
 	return { director, prompts, spoken, told };
 }
@@ -152,11 +152,11 @@ describe('FeelingFeature', () => {
 				onFeeling: (id, feeling) => told.push([id, feeling]),
 			})
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Ash' })
-			.addCharacter({ id: 'Wolf' })
-			.addCharacter({ id: 'Angler' })
+			.addCharacter('Ash')
+			.addCharacter('Wolf')
+			.addCharacter('Angler')
 			.connect();
-		for (const id of CAST) {
+		for (const id of CHARACTERS) {
 			assert.equal((await director.character(id)!.enact([{ verb: 'read', args: {} }])).status, 'ok');
 		}
 		assert.deepEqual(told, [['Ash', 'happy'], ['Wolf', 'disgusted']], 'Angler: when said none');
@@ -170,7 +170,7 @@ describe('FeelingFeature', () => {
 			.withDefaultKit({ verbs: ['wait'] })
 			.withContext((id) => ({ id }))
 			.withFeelings({ seconds: 10 })
-			.addCharacter({ id: 'Ash', disposition: { afraid: 0.3, stressed: 0.3 } })
+			.addCharacter('Ash', { disposition: { afraid: 0.3, stressed: 0.3 } })
 			.connect();
 		const feelings = director.getFeelings()!;
 		assert.deepEqual(feelings.levelsOf('Ash'), { afraid: 0.3, stressed: 0.3 });
@@ -194,9 +194,9 @@ describe('FeelingFeature', () => {
 			.withDefaultKit({ verbs: ['wait'] })
 			.withContext((id) => ({ id }))
 			.withFeelings({ hasFeelings: (id) => id !== 'Golem' })
-			.addCharacter({ id: 'Hot', temperament: { angry: 2 } })
-			.addCharacter({ id: 'Stoic', temperament: 0.3 })
-			.addCharacter({ id: 'Golem' })
+			.addCharacter('Hot', { temperament: { angry: 2 } })
+			.addCharacter('Stoic', { temperament: 0.3 })
+			.addCharacter('Golem')
 			.connect();
 		const feelings = director.getFeelings()!;
 		for (const id of ['Hot', 'Stoic', 'Golem']) {
@@ -211,7 +211,7 @@ describe('FeelingFeature', () => {
 		director.dispose();
 	});
 
-	it('drops every feeling when the cast is cleared, one on no character too, and tells the host', async () => {
+	it('drops every feeling when the runners are cleared, one on no character too, and tells the host', async () => {
 		const { director, told } = await staged();
 		const feelings = director.getFeelings()!;
 		feelings.express('Bram', 'happy');
@@ -224,13 +224,13 @@ describe('FeelingFeature', () => {
 		const first = await staged();
 		first.director.getFeelings()!.express('Angler', 'afraid', 10);
 		first.director.tick(4);
-		const saved = JSON.parse(JSON.stringify(first.director.exportCast()));
+		const saved = JSON.parse(JSON.stringify(first.director.toJSON()));
 		first.director.dispose();
 
 		const { director, told } = await staged();
 		director.getFeelings()!.express('Wolf', 'happy');
 		told.length = 0;
-		director.restoreCast(saved);
+		director.load(saved);
 		const feelings = director.getFeelings()!;
 		assert.equal(feelings.of('Angler'), 'afraid');
 		assert.equal(feelings.of('Wolf'), undefined, 'not in the save');

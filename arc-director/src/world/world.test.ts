@@ -203,12 +203,12 @@ async function run(
 		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: (opts.others ?? []).map((id) => dummyEntity(id, { tags: ['character'] })), items: [], nearRadius: opts.nearRadius }))
 		.withContext((id) => (grid.point.has(id) ? { id } : undefined))
 		.if(opts.units,
-			d => d.addCollective({ id: 'Hive', kit: { verbs: opts.kit }, identity: { role: 'Leads.' }, commander: opts.commander, characters: (opts.units ?? []).map((id) => ({ id })) }),
-			d => d.addCharacter({ id: 'Ann', mind: {}, kit: { verbs: opts.kit }, identity: { role: 'Fetches.' } })
+			d => d.addCollective('Hive', { kit: { verbs: opts.kit }, identity: { role: 'Leads.' }, commander: opts.commander, characters: Object.fromEntries((opts.units ?? []).map((id) => [id, {}])) }),
+			d => d.addCharacter('Ann', { mind: {}, kit: { verbs: opts.kit }, identity: { role: 'Fetches.' } })
 		);
-	// The others on the grid are in the cast, without minds: only a character takes a gift or a trade.
+	// The others on the grid are characters, without minds: only a character takes a gift or a trade.
 	for (const id of PEOPLE.filter((p) => grid.point.has(p))) {
-		director.addCharacter({ id });
+		director.addCharacter(id);
 	}
 	opts.before?.(director);
 	await director.connect();
@@ -1355,7 +1355,7 @@ describe('stock world verbs', () => {
 			.withStealing()
 			.withWorld({ find: () => undefined })
 			.withContext((id) => ({ id }))
-			.addCharacter({ id: 'Ann', mind: {}, kit: { verbs: ['go_to', 'examine', 'give', 'steal'] }, identity: { role: 'Waits.' } });
+			.addCharacter('Ann', { mind: {}, kit: { verbs: ['go_to', 'examine', 'give', 'steal'] }, identity: { role: 'Waits.' } });
 		await assert.rejects(director.connect(), /go_to' needs withWorld routes.*examine' needs withWorld getDescription.*give' needs withWorld transfers.*steal' needs withWorld transfers/);
 	});
 });

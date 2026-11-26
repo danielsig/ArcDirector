@@ -3,6 +3,7 @@ import type { VerbRegistry } from '../arc/stock-verbs.js';
 import { lex } from '../expr/lex.js';
 import { lawGroup } from '../arc/laws.js';
 import type { NameBook } from '../character/NameBook.js';
+import { readIDList } from '../arc/id-list.js';
 
 /**
  * Arcs, laws, watches and sight focus are stored in ids. A mind's model reads and writes its own names for characters,
@@ -34,11 +35,12 @@ const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
 /**
- * `expr` with each identifier and string literal that `map` knows rewritten. Member names (`me.hp`) stay.
- * A word that is no identifier is written as a string literal, but a number in a name's place stays a number. Text
- * that does not lex is left alone.
+ * `expr` with each identifier and string literal that `map` knows rewritten, string literals only when
+ * `canMapStrings`. Member names (`me.hp`) stay. A word that is no identifier is written as a string literal, but a
+ * number in a name's place stays a number and a list of IDs (`[Guard1, Guard2]`) stays a list. Text that does not lex
+ * is left alone.
  */
-export function mapExpr(expr:string, map:WordMap):string {
+export function mapExpr(expr:string, map:WordMap, canMapStrings = true):string {
 	let toks;
 	try {
 		toks = lex(expr);
@@ -50,12 +52,12 @@ export function mapExpr(expr:string, map:WordMap):string {
 	let at = 0;
 	toks.forEach((tok, n) => {
 		const member = toks[n - 1]?.kind === 'dot' || toks[n - 1]?.kind === 'qdot';
-		const word = tok.kind === 'str' || (tok.kind === 'ident' && !member) ? map(tok.raw) : tok.raw;
+		const word = (tok.kind === 'str' && canMapStrings) || (tok.kind === 'ident' && !member) ? map(tok.raw) : tok.raw;
 		if (word === tok.raw) {
 			return;
 		}
 		const quote = tok.kind === 'str' ? expr[tok.i] : '"';
-		const written = tok.kind === 'ident' && (IDENT.test(word) || NUMBER.test(word))
+		const written = tok.kind === 'ident' && (IDENT.test(word) || NUMBER.test(word) || readIDList(word))
 			? word
 			: quote + word.replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`) + quote;
 		out += expr.slice(at, tok.i) + written;

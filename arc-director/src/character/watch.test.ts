@@ -18,8 +18,8 @@ import { soloCharacter, type SoloOptions } from '../testing/solo.js';
 import type { Character, CharacterJSON } from './Character.js';
 
 /** A saved character, restored on its own. */
-function restore<TCtx>(json:CharacterJSON, deps:Omit<SoloOptions<TCtx>, 'id'>) {
-	return soloCharacter<TCtx>({ ...deps, id: json.id }, json);
+function restore<TCtx>(of:Character<TCtx>, json:CharacterJSON, deps:Omit<SoloOptions<TCtx>, 'id'>) {
+	return soloCharacter<TCtx>({ ...deps, id: of.id }, json);
 }
 import type { WatchInput } from './character-types.js';
 import type { ArcFormat } from '../mind/mind-types.js';
@@ -138,7 +138,7 @@ describe('agent watches', () => {
 		assert.deepEqual(frozen.persona.watches, { approaching: 'hasHeard || some(others.approaching())' });
 
 		const json = a.toJSON();
-		const restored = restore(json, {
+		const restored = restore(a, json, {
 			provider,
 			...stockVerbs(),
 			...perception(),
@@ -172,7 +172,7 @@ describe('agent watches', () => {
 		assert.equal(a.persona.addWatch('hurt', 'hasHeard'), false);
 		const json = a.toJSON();
 		assert.deepEqual(json.persona.pinnedWatches, { hurt: 'isHurt(me)' });
-		const restored = restore(json, {
+		const restored = restore(a, json, {
 			provider,
 			...stockVerbs(),
 			...perception(),
@@ -183,7 +183,7 @@ describe('agent watches', () => {
 		assert.deepEqual(restored.persona.effectiveWatches(), ['isHurt(me)', 'some(others.approaching())', 'hasHeard']);
 		const oldSave = restored.toJSON();
 		oldSave.persona.pinnedWatches = {};
-		const merged = restore(oldSave, {
+		const merged = restore(restored, oldSave, {
 			provider,
 			...stockVerbs(),
 			...perception(),

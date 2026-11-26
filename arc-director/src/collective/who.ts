@@ -1,3 +1,5 @@
+import { readIDList } from '../arc/id-list.js';
+import type { NamingText } from '../character/text-with-ids.js';
 import type { Law } from '../arc/laws.js';
 import type { VerbRegistry } from '../arc/stock-verbs.js';
 import { mapArc, mapExpr } from '../mind/ids.js';
@@ -107,8 +109,15 @@ export function evaluateWho<TCtx>(who:string, catalog:Catalog, collective:Collec
 	return membersFromVal(r.value, collective);
 }
 
-/** Why `who` picks no unit: the error that stopped it reading, else that it picks none. */
-export function noUnitReason(who:string, catalog:Catalog | undefined):string {
+/**
+ * Why `who` picks no unit: the error that stopped it reading, else that it picks none. A list of IDs (`[Guard4, Guard5]`)
+ * is named as each reader knows them.
+ */
+export function noUnitReason(who:string, catalog:Catalog | undefined):NamingText {
+	const ids = readIDList(who);
+	if (ids) {
+		return (name) => `${ids.map(name).join(', ')} picks no unit`;
+	}
 	const error = catalog && evaluate(who, catalog).error;
 	return error ? `cannot read ${who}: ${error.message}` : `${who} picks no unit`;
 }

@@ -10,10 +10,15 @@ import type { CharacterCtx, SceneHooks } from '../director/game-types';
  * One character of a scene, declared once: its mind's spec, its `body` (how and where it spawns), and `of`, the
  * collective it is a unit of. Without `of` it has a mind of its own.
  */
-export type CastMember = CharacterSpec<CharacterCtx> & { body:Omit<NPCSpawnDef, 'id'>; of?:string };
+export interface SceneCharacter extends CharacterSpec<CharacterCtx> {
+	/** Its ID: its body's, and the key of its spec. */
+	id:string;
+	body:Omit<NPCSpawnDef, 'id'>;
+	of?:string;
+}
 
 /** A scene's characters, one record each: the bodies spawned, the minds and the collectives' units come from it. */
-export type SceneCast = readonly CastMember[];
+export type SceneCharacters = readonly SceneCharacter[];
 
 /**
  * A memory of a character's life, steeped in `feelings`: a lasting fact from before the scene, so shown with no age and
@@ -25,13 +30,13 @@ export function lived(text:NamingText, feelings:FeelingLevels):MemoryDraft {
 }
 
 /** What spawns for `member`. */
-export function bodyOf(member:CastMember):NPCSpawnDef {
+export function bodyOf(member:SceneCharacter):NPCSpawnDef {
 	return { id: member.id, ...member.body };
 }
 
-/** The specs the director gets from `cast`: the units of collective `of`, or without it, the minds of their own. */
-export function mindsOf(cast:SceneCast, of?:string):CharacterSpec<CharacterCtx>[] {
-	return cast.filter((member) => member.of === of).map(({ body, of: unitOf, ...spec }) => spec);
+/** The specs the director gets from `characters`, by ID: the units of collective `of`, or without it, the minds of their own; each with `extra` over it. */
+export function mindsOf(characters:SceneCharacters, of?:string, extra:CharacterSpec<CharacterCtx> = {}):Record<string, CharacterSpec<CharacterCtx>> {
+	return Object.fromEntries(characters.filter((member) => member.of === of).map(({ id, body, of: unitOf, ...spec }) => [id, { ...spec, ...extra }]));
 }
 
 /** How the player starts in a scene. */
@@ -39,7 +44,7 @@ export type PlayerDef = {
 	wallet?:number;
 	/** Item defs put in the player's hands. */
 	equip?:string[];
-	/** What the cast calls the player, besides Player. */
+	/** What the characters call the player, besides Player. */
 	name?:string;
 	/** The player's character tags, such as a fight role. */
 	tags?:string[];
@@ -72,7 +77,7 @@ export const BOW = ['short_bow'];
 
 export type CarriedOverhead = 'everyone' | 'shoppers';
 
-/** One scene: its map and cast, how it looks and sounds, and what its minds know. A new scene is a folder and a line in `SCENES`. */
+/** One scene: its map and characters, how it looks and sounds, and what its minds know. A new scene is a folder and a line in `SCENES`. */
 export type Scene = {
 	/** One lowercase word: the URL's `scene`, the save key, the folder. */
 	id:string;
@@ -100,7 +105,7 @@ export type Scene = {
 	inspect?:boolean;
 	chunks:ChunkFile[];
 	/** Every character but the player. */
-	cast:SceneCast;
+	characters:SceneCharacters;
 	ambient:string;
 	/** Player keys for this scene, besides the ones every scene shares (`SCENE_KEYS`). */
 	keys?:SceneKey[];
@@ -119,6 +124,6 @@ export type Scene = {
 	minimapFollow?:boolean;
 	/** What the host calls as the scene runs. */
 	hooks?:SceneHooks<GameHost>;
-	/** The scene's verbs, doctrine and collectives, onto a director the host has configured with the cast's own minds. */
+	/** The scene's verbs, doctrine and collectives, onto a director the host has configured with the characters' own minds. */
 	direct:(host:GameHost, director:ArcDirector<CharacterCtx, GameObject>)=>ArcDirector<CharacterCtx, GameObject>;
 };

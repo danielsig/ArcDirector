@@ -44,8 +44,7 @@ async function main():Promise<void> {
 		})
 		.withSight({ look: () => fixtureSight() })
 		.withContext(() => ({ paragraph }))
-		.addCharacter({
-			id: 'Guard',
+		.addCharacter('Guard', {
 			mind: {},
 			identity: { role: 'Guard', traits: ['dutiful'] },
 			goals: [{ text: 'Go to EastGate', priority: 1 }],

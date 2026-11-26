@@ -41,6 +41,7 @@ import { MemoryStore } from '../memory/store.js';
 import type { SayResult, SayTo, SayTone } from '../mind/talk.js';
 import type { TalkFeature } from '../mind/TalkFeature.js';
 import type { Kit, KitSource } from './character-types.js';
+import type { Scalar } from '../json.js';
 import type { MoveOpts } from '../world/mover.js';
 
 /**
@@ -80,6 +81,8 @@ export type RunnerDeps<TCtx = unknown> = {
 	pick?:()=>ArcPick | undefined;
 	/** Told each step it is about to run, any verb, its group aimed (`Feature.stepStarts`). */
 	stepStarts?:(step:Step)=>void;
+	/** Told how each step {@link stepStarts} told of ended (`Feature.stepEnded`): the step as its arc holds it. */
+	stepEnded?:(step:Step, result:ArcResult)=>void;
 };
 
 export type RunnerOptions<TCtx = unknown> = RunnerDeps<TCtx> & {
@@ -104,7 +107,6 @@ export type RunnerFields<TCtx> = {
 
 /** A runner's part of a save: its persona, its laws and how its last arc went. */
 export type ArcRunnerJSON = {
-	id:string;
 	persona:PersonaJSON;
 	lastResult?:ArcResultJSON;
 	liveArc:boolean;
@@ -113,15 +115,13 @@ export type ArcRunnerJSON = {
 	cooldown?:number;
 	prevMe?:ExprEntity;
 	/** What it keeps on IDs (`let Oakham.unrest = 3`). */
-	kept?:Record<string, Record<string, KeptValue>>;
+	kept?:Record<string, Record<string, Scalar>>;
 	/** Its own macros and named queries (`def`). */
 	defs?:Record<string, Def>;
 	/** The program it ran when saved, and where in it: it goes on from there once loaded. */
 	program?:SavedProgram;
 };
 
-/** A value a runner keeps on an ID (`ArcRunner.kept`): a number, text or a yes or no; a thing is kept as its id. */
-export type KeptValue = number | string | boolean;
 
 /** A program saved as it ran: its arc, and its machine's state. */
 export type SavedProgram = Program & { machine:ArcMachineJSON };
@@ -173,6 +173,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	private readonly _goTo:RunnerDeps['goTo'];
 	private readonly _aimGroup:RunnerDeps['aimGroup'];
 	private readonly _stepStarts:RunnerDeps['stepStarts'];
+	private readonly _stepEnded:RunnerDeps['stepEnded'];
 	private readonly _walkToGroup:RunnerDeps['walkToGroup'];
 	public catalog?:()=>Catalog | undefined;
 	/** Object or callback. Assign a new one any time. Fetched every tick. */
@@ -205,7 +206,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * Values it keeps on any ID, by id and then by name (`let Oakham.unrest = 3`): its own, read by its own watches as
 	 * `Oakham.unrest`, and saved with it. Nothing the game must act on: that is a dial.
 	 */
-	public kept:Record<string, Record<string, KeptValue>> = {};
+	public kept:Record<string, Record<string, Scalar>> = {};
 	/** Its own macros and named queries (`def`), by name: its macros are verbs of its own, and saved with it. */
 	public defs:Record<string, Def> = {};
 	protected now = 0;
@@ -258,6 +259,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		this._goTo = opts.goTo;
 		this._aimGroup = opts.aimGroup;
 		this._stepStarts = opts.stepStarts;
+		this._stepEnded = opts.stepEnded;
 		this._walkToGroup = opts.walkToGroup;
 		this.catalog = opts.catalog;
 		this.kit = opts.kit;
@@ -324,13 +326,13 @@ export abstract class ArcRunner<TCtx = unknown> {
 	public activeVerbs():VerbRegistry {
 		const off = this.withheldVerbs();
 		const view = withDefs(this.verbs.view(this.refreshKit().verbs.filter((name) => !off.includes(name))), this.defs);
-		const laws = this.lawsTakeWho() || !view.has('law') ? view : view.withoutArg('law', 'who');
-		const recasts = this.recastsOthers() || !laws.has('set_identity') ? laws : laws.withoutArg('set_identity', 'who');
-		return this.mind?.setting('offerAppendedCommands') || !recasts.has('command') ? recasts : recasts.withoutArg('command', 'append');
+		const laws = this.canSetLawsForOthers() || !view.has('law') ? view : view.withoutArg('law', 'who');
+		const identities = this.canSetOthersIdentities() || !laws.has('set_identity') ? laws : laws.withoutArg('set_identity', 'who');
+		return this.mind?.setting('offerAppendedCommands') || !identities.has('command') ? identities : identities.withoutArg('command', 'append');
 	}
 
 	/** Whether its `set_identity` takes a `who`, to change who another it commands is: only a gamemaster's does. */
-	protected recastsOthers():boolean {
+	protected canSetOthersIdentities():boolean {
 		return false;
 	}
 
@@ -352,20 +354,20 @@ export abstract class ArcRunner<TCtx = unknown> {
 	}
 
 	/** Whether `law` takes a `who`: only a collective's laws pick whom they reach. */
-	public lawsTakeWho():boolean {
+	public canSetLawsForOthers():boolean {
 		return false;
 	}
 
 	/**
 	 * Whether `character` takes its orders: `command`, `tell` and `set_identity(who=…)` reach it. A runner with authority
-	 * over others says whom (a collective its characters, a gamemaster the cast); any other commands no one.
+	 * over others says whom (a collective its characters, a gamemaster the characters it commands); any other commands no one.
 	 */
-	public commands(character:Character<TCtx>):boolean {
+	public canCommand(character:Character<TCtx>):boolean {
 		return false;
 	}
 
-	/** The character `id` names, if it takes this runner's orders ({@link commands}). */
-	public follower(id:string):Character<TCtx> | undefined {
+	/** The character `id` names, if it takes this runner's orders ({@link canCommand}). */
+	public getFollower(id:string):Character<TCtx> | undefined {
 		return undefined;
 	}
 
@@ -374,7 +376,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * after it (`Character.obey`). A collective groups them under `group`; the group's name, if they are one.
 	 */
 	public command(characters:readonly Character<TCtx>[], arc:Arc, group?:string, append = false):string | undefined {
-		for (const character of characters.filter((c) => this.commands(c))) {
+		for (const character of characters.filter((c) => this.canCommand(c))) {
 			character.obey(arc, append);
 		}
 		return undefined;
@@ -1027,7 +1029,6 @@ export abstract class ArcRunner<TCtx = unknown> {
 
 	public toJSON():ArcRunnerJSON {
 		return {
-			id: this.id,
 			persona: this.persona.toJSON(),
 			lastResult: this.lastResult && resultToJSON(this.lastResult),
 			liveArc: this.liveArc,
@@ -1123,6 +1124,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		if (out.status === 'ok' && this.isVoice) {
 			this.talk()?.noteReply(this, aimed);
 		}
+		this._stepEnded?.(step, out);
 		return out;
 	}
 

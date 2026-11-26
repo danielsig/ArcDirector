@@ -376,7 +376,7 @@ export enum MemorySharing {
 
 /**
  * How each holder of a pool keeps memories: its cap and how fast it forgets (its mind's settings, layered as every setting
- * is), and what it feels as it keeps one. A cast's pool asks its characters and collectives; any other, the defaults.
+ * is), and what it feels as it keeps one. The runners' pool asks its characters and collectives; any other, the defaults.
  */
 export interface MemoryHolding {
 	/** The most plain episodic memories it keeps (`MindSettings.maxEpisodic`). */
@@ -432,7 +432,7 @@ function forgetFadedIn(pool:MemoryPoolFields, records:readonly MemoryRecord[], h
 }
 
 /**
- * Every memory of a cast, each once, with who knows it ({@link MemoryRecord.knownBy}). A persona's memory is a view of
+ * Every memory of the runners, each once, with who knows it ({@link MemoryRecord.knownBy}). A persona's memory is a view of
  * it ({@link view}), so a character and the collective that thinks for it read the same records, and nothing is copied
  * when one leaves or joins.
  */

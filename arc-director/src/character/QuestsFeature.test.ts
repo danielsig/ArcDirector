@@ -12,7 +12,7 @@ import { showNamingText } from './text-with-ids.js';
 
 type Ctx = { id:string };
 
-const CAST = ['Mira', 'Bram', 'Player'];
+const CHARACTERS = ['Mira', 'Bram', 'Player'];
 
 /** Mira and Bram, who think, the Player, a gamemaster, quests, and a world whose purses `gold` holds. */
 async function glen(flags = new Set<string>(), gold:Record<string, number> = { Mira: 20, Sheriff: 200 }) {
@@ -50,13 +50,13 @@ async function glen(flags = new Set<string>(), gold:Record<string, number> = { M
 			},
 		})
 		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: CAST.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] })), items: [] }))
+		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: CHARACTERS.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] })), items: [] }))
 		.withFunctions({ flag: (args) => ({ kind: 'bool', value: args[0]?.kind === 'string' && flags.has(args[0].value) }) })
-		.addCharacter({ id: 'Mira', mind: {} })
-		.addCharacter({ id: 'Bram', mind: {} })
-		.addCharacter({ id: 'Player' })
-		.addCharacter({ id: 'Sheriff', mind: {} })
-		.addGamemaster({ id: 'Gamemaster' })
+		.addCharacter('Mira', { mind: {} })
+		.addCharacter('Bram', { mind: {} })
+		.addCharacter('Player')
+		.addCharacter('Sheriff', { mind: {} })
+		.addGamemaster('Gamemaster')
 		.connect();
 	director.getQuests()!.onQuest((event) => events.push(event));
 	/** `text` run as the gamemaster's own steps. */
@@ -188,7 +188,7 @@ describe('QuestsFeature', () => {
 		const { director, run } = await glen();
 		await run(FLOUR);
 		const again = await glen();
-		again.director.restoreCast(director.exportCast());
+		again.director.load(director.toJSON());
 		assert.deepEqual(again.director.getQuests()!.quests.map((q) => q.name), ['FetchFlour']);
 		const found = again.director.getQuests()!.recalled(again.director.character('Player')!.mind ?? again.director.character('Mira')!.mind!, { query: 'flour' });
 		assert.match(found!.rows[0], /FetchFlour/);

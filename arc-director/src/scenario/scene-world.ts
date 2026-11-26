@@ -312,6 +312,15 @@ export class SceneWorld implements HostWorld<string> {
 		}
 	}
 
+	/** A thing of `kind` at `point`: put down by a gamemaster, or put back. */
+	public putThing(id:string, point:Vec, kind?:string):void {
+		this._things.add(id);
+		this._points.set(id, point);
+		if (kind) {
+			this._kinds.set(id, kind);
+		}
+	}
+
 	/** Gone from the scene, as a site taken down: neither down nor anywhere. */
 	public remove(id:string):void {
 		this._points.delete(id);

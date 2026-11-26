@@ -17,7 +17,7 @@ import { spawnChunkEntities, spawnNPC } from '../../world/spawn';
 import { bodyOf, mindsOf } from '../scene';
 import { DUNGEON } from './dungeon-scene';
 
-/** The crypt with its cast at game time `time`, fresh as a new game: a director that runs the party's own minds without a model, and the scene's state as a game starts it. */
+/** The crypt with its characters at game time `time`, fresh as a new game: a director that runs the party's own minds without a model, and the scene's state as a game starts it. */
 function crypt(time:number):GameHost {
 	resetTime(time);
 	const world = new DemoWorld();
@@ -26,7 +26,7 @@ function crypt(time:number):GameHost {
 		spawnChunkEntities(world, chunk);
 		world.terrain.register(chunk);
 	}
-	DUNGEON.cast.forEach((member) => spawnNPC(world, bodyOf(member)));
+	DUNGEON.characters.forEach((member) => spawnNPC(world, bodyOf(member)));
 	world.reindex();
 	const state:SceneState = { bargainDone: false };
 	const host = { world, scene: DUNGEON, hooks: {}, labels: new Map(), sceneState: () => state } as unknown as GameHost;
@@ -37,7 +37,7 @@ function crypt(time:number):GameHost {
 			const go = world.findNamed(id);
 			return go && { world, character: go, npc: go.getComponent(NPCInput)! };
 		});
-	mindsOf(DUNGEON.cast).forEach((spec) => director.addCharacter({ id: spec.id, kit: { verbs: ['go_to'] } }));
+	Object.keys(mindsOf(DUNGEON.characters)).forEach((id) => director.addCharacter(id, { kit: { verbs: ['go_to'] } }));
 	host.arc = DUNGEON.direct(host, director);
 	return host;
 }
@@ -51,7 +51,7 @@ test('a crawl saved while the party celebrates the crown, loaded later, still se
 	const loaded = crypt(7);
 	Object.assign(loaded.sceneState(), JSON.parse(JSON.stringify(won.sceneState())) as object);
 	DUNGEON.hooks!.tick!(loaded);
-	const party = mindsOf(DUNGEON.cast).map(({ id }) => id);
+	const party = Object.keys(mindsOf(DUNGEON.characters));
 	assert.deepEqual(loaded.sceneState<Leaving>().leaving, { at: null, ids: party });
 	// Saved again on the way out, it loads on the way out: nobody is sent twice, and the stairs still know who leaves.
 	const again = crypt(8);

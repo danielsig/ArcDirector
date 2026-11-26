@@ -156,6 +156,14 @@ export interface VerbDef {
 	args?:VerbArgMap;
 	/** One line shown after the verb in the prompt's verb list. */
 	help?:string;
+	/**
+	 * What each arg means, said `name=meaning` in the verb's prompt line in place of its signature `spawn(kind, as?, count?, …)`:
+	 * for a verb with many optional args, which small models write right more often from what each one is for than from a list
+	 * of names. The required args stay in the line, an arg left out is not described, and the order is the order shown. Its args' limits (`min`, `names`) are left out of the line: a meaning says them.
+	 */
+	meanings?:Readonly<Record<string, string>>;
+	/** Whole calls shown after its `meanings`, `e.g.` each; the ones a model copies most, so one for each way to use it. */
+	examples?:readonly string[];
 	/** This verb expects an answer from the character it names. After the arc, the actor waits for them if they are still nearby. Default: do not wait. */
 	reply?:boolean;
 	/** What one seen running it is doing, with `{arg}` holes: `going to {target}`. Default: the verb with `-ing` (`firing`). */
@@ -266,13 +274,17 @@ export class VerbRegistry {
 		return this;
 	}
 
-	private define(name:string, { args = {}, help, reply, seen, channel, groupArg, shorthandArg, endless, impact, whenInside, cooldown }:VerbDef):void {
+	private define(name:string, { args = {}, help, reply, seen, channel, groupArg, shorthandArg, endless, impact, whenInside, cooldown, meanings, examples }:VerbDef):void {
 		const specs = Object.fromEntries(Object.entries(args).map(([key, arg]) => [key, typeof arg === 'string' ? { kind: arg } : arg]));
 		if (groupArg && argBase(specs[groupArg]?.kind) !== 'id') {
 			throw new Error(`verb ${name}: group arg '${groupArg}' is not an id arg`);
 		}
 		if (shorthandArg && !specs[shorthandArg]?.names) {
 			throw new Error(`verb ${name}: shorthand arg '${shorthandArg}' takes no names`);
+		}
+		const unknown = Object.keys(meanings ?? {}).find((key) => !specs[key]);
+		if (unknown) {
+			throw new Error(`verb ${name}: meaning given for '${unknown}', which is no arg of it`);
 		}
 		if (name === GROUP_VERB || name === TEST_VERB) {
 			throw new Error(`verb ${name}: '${name}' is how an Arc writes ${name === GROUP_VERB ? '( … )' : 'a query as a step'}, not a verb`);
@@ -289,7 +301,7 @@ export class VerbRegistry {
 				throw new Error(`verb ${name}: arg '${key}' is the runtime's, a ${argBase(runtime.kind)}`);
 			}
 		}
-		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channel !== undefined ? { channel } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(cooldown ? { cooldown } : {}) });
+		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channel !== undefined ? { channel } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(cooldown ? { cooldown } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
 	}
 
 	/** Full catalog. Nested unit / loop / law arcs may name verbs this kit does not grant the thinker. */

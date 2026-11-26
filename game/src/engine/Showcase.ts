@@ -33,7 +33,7 @@ class Orbit extends Component {
 
 /**
  * A scene with no one minding it, the camera circling its `orbit` point (else the player's start): the live backdrop behind the main
- * menu. Its cast stand where they spawn (no ArcDirector), and it writes no prefs, URL, save or pose,
+ * menu. Its characters stand where they spawn (no ArcDirector), and it writes no prefs, URL, save or pose,
  * and plays no sound. The view is framed as its still is shown (covering the screen), and the camera holds still until `ready`.
  * With a fixed view, the camera looks from there and never circles (the menu's card pictures).
  */

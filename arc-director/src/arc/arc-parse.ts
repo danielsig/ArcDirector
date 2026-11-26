@@ -1,5 +1,6 @@
 import { withDefs } from './arc-defs.js';
 import { validateArc } from './validate.js';
+import { withoutToolSyntax } from './tool-syntax.js';
 import { ArcError, isCountMap, verbsInside, type Arc, type CountMap, type Join, type Step, type StepArg } from './arc-types.js';
 import { argBase, argKinds, CHOOSE_VERB, GROUP_VERB, IF_VERB, TEST_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
 import { deriveChoiceName, freeChoiceName } from './choose.js';
@@ -58,7 +59,8 @@ function hooksOf(registry:VerbRegistry):VerbHooks {
 	};
 }
 
-export function parseArcText(text:string, registry:VerbRegistry):Arc {
+export function parseArcText(raw:string, registry:VerbRegistry):Arc {
+	const text = withoutToolSyntax(raw);
 	let syntax:Syntax | undefined;
 	try {
 		syntax = parseProgram(text, hooksOf(registry));

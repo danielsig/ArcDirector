@@ -1,6 +1,8 @@
 import { formatArc } from '../arc/arc-format.js';
 import { parseArcText } from '../arc/arc-parse.js';
 import { ArcError, arcSteps, BlockedArcError, eachStep, firstStep, isCountMap, sameProgram, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
+import { readIDList } from '../arc/id-list.js';
+import { isKeptName } from '../arc/validate.js';
 import { lawGroup } from '../arc/laws.js';
 import type { ArgPath } from '../arc/constraints.js';
 import { createArcSession } from '../arc/run.js';
@@ -11,7 +13,7 @@ import { callsItself, defOf, expandDef } from '../arc/arc-defs.js';
 import { bodiless, type ArcRunner } from '../character/arc-runner.js';
 import { Character } from '../character/Character.js';
 import { Collective } from '../collective/Collective.js';
-import { namingText, parseTextWithIDs, type NamingText } from '../character/text-with-ids.js';
+import { namingText, parseTextWithIDs, showNamingText, type NamingText } from '../character/text-with-ids.js';
 import { evaluateWho, idsInVal, noUnitReason } from '../collective/who.js';
 import { catalogEntities, evaluate, sentenceWords } from '../expr/eval.js';
 import { ABSENT, SampleCache, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
@@ -26,7 +28,7 @@ import { pay } from '../world/deal.js';
 import { distance } from '../world/vec.js';
 import type { HostWorld, Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
-import { collectiveOf } from './Cast.js';
+import { collectiveOf } from './Runners.js';
 import type { RunnerCall, RunnerHandler, VerbCall, VerbHandler } from './director-types.js';
 import { fit, watchProblem } from './Watches.js';
 
@@ -81,11 +83,11 @@ export class Dispatcher<TCtx> {
 
 	/** Moves through `world` from now on, those under way stopped. */
 	public moveIn(world:HostWorld<unknown>):void {
-		for (const { runner } of internalsOf(this._director).cast.rows.values()) {
+		for (const { runner } of internalsOf(this._director).runners.rows.values()) {
 			this.mover.stop(runner.id);
 		}
-		const { worldVerbs, cast } = internalsOf(this._director);
-		this.mover = new Mover(world, () => this._director.time, (verb, target) => this.crowdOf(verb, target), () => worldVerbs.crowd?.spacing ?? 1, (target) => cast.specs.get(target)?.servingSpot);
+		const { worldVerbs, runners } = internalsOf(this._director);
+		this.mover = new Mover(world, () => this._director.time, (verb, target) => this.crowdOf(verb, target), () => worldVerbs.crowd?.spacing ?? 1, (target) => runners.specs.get(target)?.servingSpot);
 	}
 
 	/**
@@ -175,7 +177,11 @@ export class Dispatcher<TCtx> {
 		const shown = names ? mapExpr(word, namesOf(names)) : word;
 		const fail = (reason:string):ArcResult => ({ status: 'failed', verb: step.verb, reason });
 		let picked = value as string[];
-		if (word) {
+		const listed = readIDList(word);
+		if (listed) {
+			picked = listed;
+		}
+		else if (word) {
 			const ctx = runner.context();
 			const catalog = ctx === undefined ? undefined : internalsOf(director).watches.catalog(runner, ctx);
 			// A bare word the catalog does not bind is a name no one has, and fails as one.
@@ -203,8 +209,8 @@ export class Dispatcher<TCtx> {
 		if (!this._director.character(target)) {
 			return 'none';
 		}
-		const { cast, worldVerbs } = internalsOf(this._director);
-		return cast.specs.get(target)?.crowd ?? worldVerbs.crowd?.verbs?.[verb] ?? worldVerbs.crowd?.crowd ?? 'none';
+		const { runners, worldVerbs } = internalsOf(this._director);
+		return runners.specs.get(target)?.crowd ?? worldVerbs.crowd?.verbs?.[verb] ?? worldVerbs.crowd?.crowd ?? 'none';
 	}
 
 	private dispatchStep(runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined, signal:AbortSignal):Promise<ArcResult> | ArcResult {
@@ -448,7 +454,7 @@ export class Dispatcher<TCtx> {
 
 	/**
 	 * Whom `who` picks of those `runner` speaks for may order (`ArcRunner.commands`): its collective's characters, a
-	 * gamemaster's cast; else why none. Only the voice of that authority gives orders.
+	 * gamemaster's characters; else why none. Only the voice of that authority gives orders.
 	 */
 	private troopsOf({ runner, verb, args, ctx }:RunnerCall<TCtx>):Character<TCtx>[] | ArcResult {
 		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb, reason });
@@ -463,7 +469,7 @@ export class Dispatcher<TCtx> {
 		}
 		const cat = internalsOf(this._director).watches.catalog(runner, ctx);
 		const named = authority instanceof Collective ? (cat ? evaluateWho(who, cat, authority) : []) : this.charactersIn(who, cat);
-		const troops = named.filter((c) => authority.commands(c));
+		const troops = named.filter((c) => authority.canCommand(c));
 		if (troops.length > 0) {
 			return troops;
 		}
@@ -478,6 +484,10 @@ export class Dispatcher<TCtx> {
 		const one = this._director.character(who);
 		if (one) {
 			return [one];
+		}
+		const listed = readIDList(who);
+		if (listed) {
+			return listed.flatMap((id) => this._director.character(id) ?? []);
 		}
 		const r = catalog && evaluate(who, catalog);
 		return r && !r.error ? idsInVal(r.value).flatMap((id) => this._director.character(id) ?? []) : [];
@@ -545,6 +555,9 @@ export class Dispatcher<TCtx> {
 		const bound = new Set(['fail']);
 		let gone:string | undefined;
 		eachStep(arc, director.verbs, (step) => {
+			if (step.let && !isKeptName(step.let)) {
+				bound.add(step.let);
+			}
 			const named = typeof step.args.through === 'string' ? /^\s*(\w+)\s+in\b/.exec(step.args.through)?.[1] : undefined;
 			if (named) {
 				bound.add(named);
@@ -677,9 +690,9 @@ export class Dispatcher<TCtx> {
 			const who = step.args.who;
 			const named = authority instanceof Collective ? evaluateWho(who, catalog!, authority) : this.charactersIn(who, catalog);
 			if (named.length === 0 && !groups.some((group) => who.includes(group))) {
-				return noUnitReason(who, catalog);
+				return showNamingText(noUnitReason(who, catalog), (id) => owner.mind?.nameOf(id) ?? id);
 			}
-			if (named.length > 0 && !named.some((character) => authority.commands(character))) {
+			if (named.length > 0 && !named.some((character) => authority.canCommand(character))) {
 				return authority instanceof Collective ? `${step.verb} never lands on the commander` : `${named.map((c) => owner.mind?.nameOf(c.id) ?? c.id).join(', ')} takes no orders from you`;
 			}
 			if (typeof step.args.group === 'string') {

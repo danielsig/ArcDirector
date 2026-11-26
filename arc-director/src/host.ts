@@ -10,7 +10,9 @@
 
 // The world: one interface, with parts that unlock verbs (`geometry`, `routes`, `transfers`, `useItem`, `getDescription`).
 export { Medium, RESERVED_TAGS } from './world/world-types.js';
+export { Formation, PersonaPart, Side, Turn } from './world/worldbuilding-types.js';
 export type { HostWorld, Outcome, Passage, Pose, RayHit, Transfer, Vec, WorldGeometry, WorldRoutes, WorldTransfers } from './world/world-types.js';
+export type { Against, BuildStep, CharacterKind, Dial, Facing, Made, PlaceRow, Placement, RoomSpec, SpawnKind, ThingKind, Worldbuilding } from './world/worldbuilding-types.js';
 export { Axes } from './world/axes.js';
 export { WORLD_VERB_PART, type WorldPart } from './world/world-verbs.js';
 export { Deal } from './world/deal.js';
@@ -26,8 +28,8 @@ export type { TalkSense } from './mind/talk.js';
 // The watch language: what the host shows of the world (`withKernels`), and its own functions (`withFunctions`).
 export type { ExprEntity, ExprVal, NativeFn } from './expr/index.js';
 
-// Specs: who is in the cast, and what they may do.
-export type { CharacterSpec, CollectiveSpec, GamemasterSpec, Gauge, Requirement, StandingChoice } from './director/director-types.js';
+// Specs: who the characters are, and what they may do.
+export type { CharacterSpec, CollectiveSpec, GamemasterSpec, Gauge, Requirement, RunnerSpec, StandingChoice } from './director/director-types.js';
 export type { Goal, Kit, KitSource } from './character/character-types.js';
 export type { LawSpec } from './arc/laws.js';
 export type { RegionSpec } from './director/RegionsFeature.js';

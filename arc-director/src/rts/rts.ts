@@ -412,7 +412,7 @@ export class RTS<TCtx> {
 		if (!collective) {
 			return undefined;
 		}
-		return collective.addCharacter({ id, tags: [...this.tagsOf(kind), ...unfinished ? ['Unfinished'] : []], kit: this.kitOf(kind) }).character(id);
+		return collective.addCharacter(id, { tags: [...this.tagsOf(kind), ...unfinished ? ['Unfinished'] : []], kit: this.kitOf(kind) }).character(id);
 	}
 
 	// ── Verbs ──────────────────────────────────────────────────────────

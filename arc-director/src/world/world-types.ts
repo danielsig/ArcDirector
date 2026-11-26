@@ -232,7 +232,7 @@ export interface WorldTransfers<TEntity> {
  * becomes an entity, and every other part receives entities. Vectors hold as many numbers as the game has
  * dimensions; the library reads that count from them.
  *
- * Each part unlocks verbs; a kit that grants a verb whose part is missing fails as the cast is wired. Queries
+ * Each part unlocks verbs; a kit that grants a verb whose part is missing fails as the runners are wired. Queries
  * (`find`, `get…`) only read the world and may be called any time, often. Commands (the rest) change
  * the world; they announce what happened with `pushEvent`, as the game does when the player acts.
  *

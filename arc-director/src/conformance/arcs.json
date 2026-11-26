@@ -1483,11 +1483,52 @@
 		},
 		{
 			"text": "let x = pick_up(Key) ; let x = go_to(Door)",
-			"error": "let x twice: a name is given once in its arc; pick another"
+			"arc": [
+				{
+					"verb": "pick_up",
+					"args": {
+						"item": "Key"
+					},
+					"let": "x",
+					"then": "always"
+				},
+				{
+					"verb": "go_to",
+					"args": {
+						"target": "Door"
+					},
+					"let": "x"
+				}
+			],
+			"back": "let x = pick_up(Key) ; let x = go_to(Door)",
+			"json": "{\"steps\":[{\"let\":\"x\",\"verb\":\"pick_up\",\"item\":\"Key\",\"then\":\"always\"},{\"let\":\"x\",\"verb\":\"go_to\",\"target\":\"Door\"}]}"
 		},
 		{
 			"text": "let x = pick_up(Key) ; loop { let x = wait() }",
-			"error": "let x twice: a name is given once in its arc; pick another"
+			"arc": [
+				{
+					"verb": "pick_up",
+					"args": {
+						"item": "Key"
+					},
+					"let": "x",
+					"then": "always"
+				},
+				{
+					"verb": "loop",
+					"args": {
+						"arc": [
+							{
+								"verb": "wait",
+								"args": {},
+								"let": "x"
+							}
+						]
+					}
+				}
+			],
+			"back": "let x = pick_up(Key) ; loop { let x = wait() }",
+			"json": "{\"steps\":[{\"let\":\"x\",\"verb\":\"pick_up\",\"item\":\"Key\",\"then\":\"always\"},{\"verb\":\"loop\",\"arc\":[{\"let\":\"x\",\"verb\":\"wait\"}]}]}"
 		},
 		{
 			"text": "loop { let x = wait() } ; let x = go_to(Door)",

@@ -19,7 +19,7 @@ import { centroid } from '../world/vec.js';
 import { seeded, seedOf } from '../random.js';
 import { RESERVED_TAGS, type Pose, type Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
-import { collectiveOf } from './Cast.js';
+import { collectiveOf } from './Runners.js';
 import type { KernelSource, SeenName } from './director-types.js';
 
 /** Watch value as a 0–1 fit. A non-empty list or an entity counts as true. */
@@ -46,7 +46,7 @@ export function watchProblem(expr:string, catalog:Catalog | undefined):string | 
 }
 
 /**
- * How the cast sees the world in the watch language: each runner's kernels from the host's, under its mind's names, and
+ * How the runners see the world in the watch language: each runner's kernels from the host's, under its mind's names, and
  * the catalogs its laws, steps, watches and replies are read against. A part of {@link ArcDirector}.
  */
 export class Watches<TCtx> {
@@ -126,7 +126,7 @@ export class Watches<TCtx> {
 	 * What `runner` sees from `ctx` in the watch language, under its mind's names, with the world's geometry, every
 	 * feature's kernels, what happened since its mind last thought, and its last result. `point`: measure as if it stood there.
 	 */
-	public kernelsFor(runner:ArcRunner<TCtx>, ctx:TCtx, cache = internalsOf(this._director).cast.cacheOf(runner), point?:Vec):CatalogInputs | undefined {
+	public kernelsFor(runner:ArcRunner<TCtx>, ctx:TCtx, cache = internalsOf(this._director).runners.cacheOf(runner), point?:Vec):CatalogInputs | undefined {
 		if (!this.kernels) {
 			return undefined;
 		}

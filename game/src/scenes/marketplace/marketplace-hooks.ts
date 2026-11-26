@@ -8,7 +8,7 @@ import { compactName, findCarried, itemMatchesName, tryInsert } from '../../item
 import { dropItem, USE_RANGE } from '../../items/pickup';
 import type { GameHost, CharacterCtx } from '../../director/adapter';
 import type { SceneHooks } from '../../director/game-types';
-import { BEHIND_GATE, customerCount, guardPost, intoSquare, spawnRandomCustomer, MARKETPLACE_CAST, SELLER_MEMORIES } from './marketplace-hive';
+import { BEHIND_GATE, customerCount, guardPost, intoSquare, spawnRandomCustomer, MARKETPLACE_CHARACTERS, SELLER_MEMORIES } from './marketplace-hive';
 import { squareList } from './wares';
 import { mindsOf } from '../scene';
 import { coinsOf } from '../../items/wallet';
@@ -244,7 +244,7 @@ function tickMarketplaceNPC(host:GameHost):void {
 	if (!host.arc) {
 		return;
 	}
-	host.arc.collective('MarketplaceHive')?.addCharacter({ ...spawned, kit: HIVE_KIT });
+	host.arc.collective('MarketplaceHive')?.addCharacter(spawned.id, { ...spawned.spec, kit: HIVE_KIT });
 }
 
 /** The marketplace's laws are the scene's: its minds step in with orders, and nobody writes laws. */
@@ -301,8 +301,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 				return call.goToPoint([post.x, post.z], { within: 0.35 });
 			},
 		}))
-		.addCollective({
-			id: 'MarketplaceHive',
+		.addCollective('MarketplaceHive', {
 			kit: hiveKit,
 			// One shopper per order. A filter such as units.filter("Shopper") would march the whole square.
 			maxUnitsPerCommand: 1,
@@ -328,7 +327,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 			pinnedWatches: {
 				theft: 'some(events.filter("theft"))',
 			},
-			characters: mindsOf(MARKETPLACE_CAST, 'MarketplaceHive').map((unit) => ({ ...unit, kit: HIVE_KIT })),
+			characters: mindsOf(MARKETPLACE_CHARACTERS, 'MarketplaceHive', { kit: HIVE_KIT }),
 			laws: [{
 				name: 'flee',
 				who: 'units.filter("Shopper")',
@@ -350,8 +349,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 				pinned: true,
 			}],
 		})
-		.addCollective({
-			id: 'Guards',
+		.addCollective('Guards', {
 			kit: guardVoice,
 			mind: { skipMajor: true },
 			identity: { role: 'Watch', traits: ['stern', 'alert'] },
@@ -364,7 +362,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 				gates: 'Holt keeps WestGate and Brant keeps EastGate, each beside the doorway so the way through stays clear.',
 				cries: 'A guard who reaches someone who cried out asks what happened before doing anything else.',
 			}).map(([key, text]) => ({ text, tags: ['backstory', key], pinned: true })),
-			characters: mindsOf(MARKETPLACE_CAST, 'Guards').map((unit) => ({ ...unit, kit: GUARD_KIT })),
+			characters: mindsOf(MARKETPLACE_CHARACTERS, 'Guards', { kit: GUARD_KIT }),
 			laws: [{
 				name: 'chase',
 				who: 'units',
@@ -379,8 +377,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 				pinned: true,
 			}],
 		});
-	return d.addCollective({
-		id: 'Sellers',
+	return d.addCollective('Sellers', {
 		kit: { verbs: [...MARKETPLACE_VERBS, ...ORDERS, 'offer'] },
 		// One seller per order: each answers the offers made to them.
 		maxUnitsPerCommand: 1,
@@ -396,6 +393,6 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 			{ text: 'I am the sellers\' one mind, not a person in the square: each seller keeps their own stall, and I answer for them.', tags: ['backstory', 'self'], pinned: true },
 			...SELLER_MEMORIES,
 		],
-		characters: mindsOf(MARKETPLACE_CAST, 'Sellers').map((unit) => ({ ...unit, kit: { verbs: [...MARKETPLACE_VERBS, 'offer'] } })),
+		characters: mindsOf(MARKETPLACE_CHARACTERS, 'Sellers', { kit: { verbs: [...MARKETPLACE_VERBS, 'offer'] } }),
 	});
 }

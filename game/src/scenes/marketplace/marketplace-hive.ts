@@ -5,7 +5,7 @@ import { MarketplaceNPC, Named, idOf } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import type { DemoWorld } from '../../engine/demo-world';
 import { spawnNPC, type NPCSpawnDef } from '../../world/spawn';
-import { SWORD, lived, type CastMember, type SceneCast } from '../scene';
+import { SWORD, lived, type SceneCharacter, type SceneCharacters } from '../scene';
 import { SELLERS, type Seller } from './wares';
 import { Door } from '../../kit/door/door';
 
@@ -22,7 +22,7 @@ const UP_TO_COUNTER = 0.45;
  * A seller, a unit of the `Sellers` hive: at their post with every ware in their pack, each ware's posted offer
  * standing, serving one buyer at a time at their serving spot while the rest line up behind.
  */
-function vendor(seller:Seller):CastMember {
+function vendor(seller:Seller):SceneCharacter {
 	return {
 		id: seller.vendor,
 		tags: ['Seller', seller.post],
@@ -105,7 +105,7 @@ export const BEHIND_GATE = 0.4;
  * A guard of the `Guards`, at map cell `cell` by `gate`: it holds the gate until a thief or a security cry shows. A law
  * on the Guards collective outranks this and runs first.
  */
-function guard(id:string, gate:string, cell:[number, number], yaw:number):CastMember {
+function guard(id:string, gate:string, cell:[number, number], yaw:number):SceneCharacter {
 	return {
 		id,
 		tags: ['Guard', gate],
@@ -126,14 +126,14 @@ function guard(id:string, gate:string, cell:[number, number], yaw:number):CastMe
  * Shopper `id` as the hive gets it: tagged wanting each of `wants` until bought and leaving by `gate`, and with the
  * role a mind of its own reads (`withOwnMind`), so asked what it sells, it knows it came to buy.
  */
-function shopperSpec(id:string, wants:string[], gate:string):CharacterSpec<CharacterCtx> {
-	return { id, tags: ['Shopper', 'wanting', ...wants, gate], identity: { role: 'Shopper' } };
+function shopperSpec(wants:string[], gate:string):CharacterSpec<CharacterCtx> {
+	return { tags: ['Shopper', 'wanting', ...wants, gate], identity: { role: 'Shopper' } };
 }
 
 /** A shopper of the `MarketplaceHive` at map cell `cell` with `wallet` gold, come for `wants`, who leaves by `gate`. */
-function shopper(id:string, meshID:string, cell:[number, number], wallet:number, wants:string[], gate:string, extra:Partial<NPCSpawnDef> = {}):CastMember {
+function shopper(id:string, meshID:string, cell:[number, number], wallet:number, wants:string[], gate:string, extra:Partial<NPCSpawnDef> = {}):SceneCharacter {
 	const body:Omit<NPCSpawnDef, 'id'> = { meshID, cell, wallet, marketplaceNPC: { kind: 'customer', wants, leaveGate: gate }, ...extra };
-	return { ...shopperSpec(id, wants, gate), of: 'MarketplaceHive', body };
+	return { id, ...shopperSpec(wants, gate), of: 'MarketplaceHive', body };
 }
 
 /**
@@ -205,7 +205,7 @@ const LIVES:Record<string, MemoryDraft[]> = {
 };
 
 /** The sellers at their posts, the shoppers in the square at the start, and one guard at each gate. */
-export const MARKETPLACE_CAST:SceneCast = [
+export const MARKETPLACE_CHARACTERS:SceneCharacters = [
 	...SELLERS.map(vendor),
 	shopper('Mira', 'Scout', [9, 13], 6, ['Loaf'], 'EastGate'),
 	shopper('Tomas', 'Merchant', [22, 12], 15, ['Knife', 'Bowl'], 'WestGate', { yaw: Math.PI / 2 }),
@@ -314,7 +314,7 @@ function pickName(world:DemoWorld):string | null {
 }
 
 /** A new shopper in through a gate, at random: its spec for the hive, or null when the square has no name or gate to spare. */
-export function spawnRandomCustomer(world:DemoWorld):CharacterSpec<CharacterCtx> | null {
+export function spawnRandomCustomer(world:DemoWorld):{ id:string; spec:CharacterSpec<CharacterCtx> } | null {
 	const id = pickName(world);
 	if (!id) {
 		return null;
@@ -342,5 +342,5 @@ export function spawnRandomCustomer(world:DemoWorld):CharacterSpec<CharacterCtx>
 		wallet,
 		marketplaceNPC: { kind: 'customer', wants: [...template.wants], leaveGate },
 	});
-	return shopperSpec(id, template.wants, leaveGate);
+	return { id, spec: shopperSpec(template.wants, leaveGate) };
 }

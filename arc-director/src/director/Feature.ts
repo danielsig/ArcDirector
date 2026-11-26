@@ -77,8 +77,8 @@ export abstract class Feature<TCtx = unknown> {
 	public readonly order:number = 100;
 
 	/**
-	 * The key a save keeps its state under (`'feelings'`): set, `exportCast` keeps what {@link toJSON} returns and
-	 * `restoreCast` hands it to {@link load}. A word of its own, not the class name, which a minifier renames.
+	 * The key a save keeps its state under (`'feelings'`): set, `ArcDirector.toJSON` keeps what {@link toJSON} returns and
+	 * `ArcDirector.load` hands it to {@link load}. A word of its own, not the class name, which a minifier renames.
 	 */
 	public readonly saveKey:string | undefined = undefined;
 
@@ -104,9 +104,9 @@ export abstract class Feature<TCtx = unknown> {
 	}
 
 	/**
-	 * Its state from a save, in place of what it holds: once `restoreCast` cleared the cast, before it is rebuilt.
+	 * Its state from a save, in place of what it holds: once `ArcDirector.load` cleared the runners, before they are rebuilt.
 	 * Undefined when the save holds none for it (it had none, was not there yet, or keeps nothing: no `saveKey`), or when
-	 * the cast was cleared: then it starts fresh, forgetting what came of the cast it had (`seems`' answers).
+	 * the runners were cleared: then it starts fresh, forgetting what came of the runners it had (`seems`' answers).
 	 */
 	public load(json:JsonValue | undefined):void {}
 
@@ -122,14 +122,14 @@ export abstract class Feature<TCtx = unknown> {
 	/** Each tick, last before ready minds start thinking. */
 	public beforeThinks(tick:FeatureTick):void {}
 
-	/** A character or collective joined the cast: wired, or the feature added once it was. */
+	/** A character or collective joined the director: wired, or the feature added once it was. */
 	public runnerAdded(runner:ArcRunner<TCtx>):void {}
-	/** A character or collective left the cast: removed, or the whole cast cleared. */
+	/** A character or collective left the director: removed, or every runner cleared. */
 	public runnerRemoved(runner:ArcRunner<TCtx>):void {}
 	/** `character` moved from collective `from` to `to`; `null` is on its own, with its own mind or the host's hands. */
 	public characterMoved(character:Character<TCtx>, from:Collective<TCtx> | null, to:Collective<TCtx> | null):void {}
 
-	/** The kind `tags` name, for a character or collective the cast wires: all its tags (`Worker`), and its kit for a spec with none. */
+	/** The kind `tags` name, for a character or collective the director wires: all its tags (`Worker`), and its kit for a spec with none. */
 	public kindOf(tags:readonly string[] | undefined):{ tags:string[]; kit:KitSource<TCtx> } | undefined {
 		return undefined;
 	}
@@ -216,6 +216,8 @@ export abstract class Feature<TCtx = unknown> {
 
 	/** `runner` is about to run `step`, any verb (`say` and a mind's own too), its group aimed. */
 	public stepStarts(runner:ArcRunner<TCtx>, step:Step):void {}
+	/** A step {@link stepStarts} told of ended, how it went: the step as `runner.arc` holds it, not aimed. */
+	public stepEnded(runner:ArcRunner<TCtx>, step:Step, result:ArcResult):void {}
 	/** A host verb passed the gate and its handler starts. */
 	public hostVerbStarted(call:RunnerCall<TCtx>):void {}
 	/** A host verb {@link hostVerbStarted} told of ended, how it went; a handler that threw ended `failed`. */

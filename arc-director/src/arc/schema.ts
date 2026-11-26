@@ -216,14 +216,22 @@ function constraintsHelp(spec:VerbSpec, allowed:ReadonlySet<string>):string {
 	].filter(Boolean).join('; ');
 }
 
+/** `docs` with each arg of `spec` by what it means and its examples, for a verb whose signature is left out of the list: `as spawn(kind, name=value, …) with from=…; …. e.g. …`. */
+function meaningsHelp(spec:VerbSpec, docs:string):string {
+	const required = Object.entries(spec.args).filter(([, arg]) => !isOptional(arg)).map(([key]) => key);
+	const means = Object.entries(spec.meanings ?? {}).map(([key, meaning]) => `${key}=${meaning}`).join('; ');
+	const examples = spec.examples?.length ? `. e.g. ${spec.examples.join('; ')}` : '';
+	return [docs, `as ${spec.name}(${[...required, 'name=value, …'].join(', ')}) with ${means}${examples}`].filter(Boolean).join(', ');
+}
+
 /** `spec`'s line in the verb list; `think`'s says where it goes, `explicitThinkAllowedInside`. */
 function formatVerbHelp(spec:VerbSpec, allowed:ReadonlySet<string>, catalog:readonly string[], stockHelp:boolean, explicitThinkAllowedInside:readonly ArgPath[]):string {
 	const docs = spec.help && (stockHelp || !isStockHelp(spec)) ? docsFor(spec.help, spec.name, allowed, catalog) : '';
-	const help = [spec.name === 'think' && placesHelp(explicitThinkAllowedInside, allowed), docs, constraintsHelp(spec, allowed)].filter(Boolean).join('; ');
+	const help = [spec.name === 'think' && placesHelp(explicitThinkAllowedInside, allowed), ...spec.meanings ? [meaningsHelp(spec, docs)] : [docs, constraintsHelp(spec, allowed)]].filter(Boolean).join('; ');
 	if (spec.name === CHOOSE_VERB) {
 		return help ? `${spec.name}(goal, name=arc, …) — ${help}` : `${spec.name}(goal, name=arc, …)`;
 	}
-	const parts = Object.entries(spec.args).map(([k, arg]) => (isOptional(arg) ? `${k}?` : k));
+	const parts = spec.meanings ? [] : Object.entries(spec.args).map(([k, arg]) => (isOptional(arg) ? `${k}?` : k));
 	const base = parts.length === 0 ? spec.name : `${spec.name}(${parts.join(', ')})`;
 	return help ? `${base} — ${help}` : base;
 }

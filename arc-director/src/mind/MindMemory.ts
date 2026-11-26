@@ -231,7 +231,7 @@ export interface MemoryLines { recalled:ShownMemory[]; recent:string[]; recentSu
 /**
  * A mind's memory and conversation: its recent lines, Current Conversation, the sightings and facts it keeps in its
  * persona's long-term memory, and what it recalls for a prompt. Every mind has one (`mind.memory`). Long-term memory
- * is its persona's view of the cast's pool, by who knows each record, so nothing is copied when a character joins or
+ * is its persona's view of the runners' pool, by who knows each record, so nothing is copied when a character joins or
  * leaves a collective; what it holds for the moment moves with the character (`adopt`). Each mind reads it in its own
  * names, itself as "you".
  */

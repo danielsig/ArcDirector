@@ -19,12 +19,11 @@ describe('Persona', () => {
 		assert.deepEqual(persona.identity.traits, []);
 	});
 
-	it('takes its interests and disposition from the spec, a loaded one too', () => {
-		const spec:PersonaSpec = { interests: ['I love fishing.'], disposition: { afraid: 0.3 } };
+	it('takes its interests from the spec, a loaded one too', () => {
+		const spec:PersonaSpec = { interests: ['I love fishing.'] };
 		const saved = JSON.parse(JSON.stringify(new Persona(spec, new MemoryStore('Odo')).toJSON()));
 		const loaded = Persona.fromJSON(saved, { ...spec, interests: ['Old books are my passion.'] }, new MemoryStore('Odo'));
 		assert.deepEqual(loaded.interests, ['Old books are my passion.']);
-		assert.deepEqual(loaded.disposition, { afraid: 0.3 });
 	});
 
 	it('reads a model\'s set_identity as setIdentity takes it', () => {

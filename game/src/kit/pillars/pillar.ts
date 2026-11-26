@@ -7,7 +7,7 @@ import { sharedMesh, spawnProp, type Thing } from '../thing';
 function partsMesh(parts:PropPart[]):THREE.Group {
 	const g = new THREE.Group();
 	for (const part of parts) {
-		const mesh = solidMesh(part.geom, part.mat, part.cast);
+		const mesh = solidMesh(part.geom, part.mat, part.castShadow);
 		mesh.position.set(part.x, part.y, part.z);
 		mesh.rotation.set(part.rx, part.ry, part.rz, 'YXZ');
 		g.add(mesh);

@@ -15,8 +15,8 @@ import { refusedCall } from './prompt.js';
 import type { Character, CharacterJSON } from '../character/Character.js';
 
 /** A saved character, restored on its own. */
-function restore<TCtx>(json:CharacterJSON, deps:Omit<SoloOptions<TCtx>, 'id'>) {
-	return soloCharacter<TCtx>({ ...deps, id: json.id }, json);
+function restore<TCtx>(of:Character<TCtx>, json:CharacterJSON, deps:Omit<SoloOptions<TCtx>, 'id'>) {
+	return soloCharacter<TCtx>({ ...deps, id: of.id }, json);
 }
 import { DEFAULT_YOU_SYMBOL } from './map.js';
 import { TalkFeature } from './TalkFeature.js';
@@ -142,7 +142,7 @@ describe('Agent', () => {
 		assert.equal(arc[0].args.target, 'EastGate');
 
 		const json = agent.toJSON();
-		const restored = restore(json, {
+		const restored = restore(agent, json, {
 			provider: new FakeProvider(goToNamedInteractable()),
 			...stockVerbs(),
 			...perception(),
@@ -1717,7 +1717,7 @@ describe('Agent', () => {
 		assert.deepEqual(conversationOf(users[0]), ['Player (to you): Stay inside the cottage.']);
 		await agent.mind!.tick(2);
 		assert.deepEqual(conversationOf(users[1]), ['Player (to you): Stay inside the cottage.']);
-		const restored = restore(agent.toJSON(), deps);
+		const restored = restore(agent, agent.toJSON(), deps);
 		users.length = 0;
 		await restored.mind!.tick(3);
 		assert.deepEqual(conversationOf(users[0]), ['Player (to you): Stay inside the cottage.']);
@@ -2997,7 +2997,7 @@ describe('repairs, mind verbs, and names', () => {
 		assert.deepEqual(agent.mind!.events()[0]?.tags, ['hit', 'Brune', 'EnemyKnight']);
 		const json = agent.toJSON();
 		assert.deepEqual(json.mind!.events?.[0]?.who, ['Brune', 'Helms']);
-		const restored = restore(json, {
+		const restored = restore(agent, json, {
 			provider,
 			...stockVerbs(),
 			context: () => ({ paragraph: paragraph() }),
@@ -3022,7 +3022,7 @@ describe('repairs, mind verbs, and names', () => {
 		assert.equal(answer, '- moments ago: OldKnight guards the Helms gate', 'the tool answers in rows: no id, tag or category');
 		agent.mind!.pruneNames();
 		assert.equal(agent.persona.names.peek('Helms'), 'OldKnight', 'a memory names it');
-		const restored = restore(agent.toJSON(), { provider, ...stockVerbs(), context: () => ({ paragraph: paragraph() }), pool: MemoryPool.fromJSON(pool.toJSON()) });
+		const restored = restore(agent, agent.toJSON(), { provider, ...stockVerbs(), context: () => ({ paragraph: paragraph() }), pool: MemoryPool.fromJSON(pool.toJSON()) });
 		assert.deepEqual(restored.persona.memory.all().find((r) => r.id === kept.id)?.text, kept.text);
 		assert.deepEqual(await shown(restored.mind!.memory), ['moments ago: OldKnight guards the Helms gate']);
 	});

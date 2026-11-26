@@ -265,7 +265,7 @@ describe('prompt snapshots', () => {
 			const sent = new Sent();
 			const goals = format === 'text' ? 'set_goal(text="Guard the Well", priority=2)' : { content: '{"goals":[{"text":"Guard the Well","priority":2}]}', toolCalls: [] };
 			const built = await director(format, [goals, 'go_to(target=EastGate)'], sent)
-				.addCharacter({ id: 'Guard', mind: { rethinkingThreshold: 0 }, identity: { role: 'Gate guard', traits: ['dutiful'] }, goals: [{ text: 'Keep the gate', priority: 1 }] })
+				.addCharacter('Guard', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Gate guard', traits: ['dutiful'] }, goals: [{ text: 'Keep the gate', priority: 1 }] })
 				.connect();
 			built.pushEvent({ kind: 'alarm', text: 'The bell rings.', major: true });
 			built.tick(1);
@@ -287,7 +287,7 @@ describe('prompt snapshots', () => {
 			'go_to(target=EastGate)',
 		], sent)
 			.withMind({ repairRetries: 4, repairPerStep: true })
-			.addCharacter({ id: 'Guard', mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Gate guard' }, goals: [{ text: 'Look around', priority: 1 }] })
+			.addCharacter('Guard', { mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Gate guard' }, goals: [{ text: 'Look around', priority: 1 }] })
 			.connect();
 		const queue = built.queue!;
 		queue.enqueueMajor('Guard');
@@ -306,7 +306,7 @@ describe('prompt snapshots', () => {
 		const sent = new Sent();
 		const built = await director('schema', ['loop(arc=go_to(target=EastGate) && go_to(target=Well))', 'examine(target=Well)'], sent)
 			.onVerb((call) => (call.verb === 'go_to' ? new Promise(() => undefined) : { status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Guard', mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Gate guard' } })
+			.addCharacter('Guard', { mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Gate guard' } })
 			.connect();
 		const queue = built.queue!;
 		queue.enqueueMajor('Guard');
@@ -325,8 +325,8 @@ describe('prompt snapshots', () => {
 		const built = await director('text', ['go_to(target=EastGate)'], sent)
 			.withVerbs((v) => v.addStockGamemaster())
 			.withQuests()
-			.addCharacter({ id: 'Mira', kit: { verbs: ['quest', 'step', 'any', 'path', 'ending', 'transfer', 'say'] } })
-			.addCharacter({ id: 'Guard', mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Gate guard' } })
+			.addCharacter('Mira', { kit: { verbs: ['quest', 'step', 'any', 'path', 'ending', 'transfer', 'say'] } })
+			.addCharacter('Guard', { mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Gate guard' } })
 			.connect();
 		const mira = built.character('Mira')!;
 		await mira.enact(parseArcText(`quest(FetchFlour, for=Guard, text="Bring Mira two Flour") {
@@ -356,7 +356,7 @@ describe('prompt snapshots', () => {
 		const scene = director('text', ['wait(seconds=1)'], sent);
 		scene.getFake()!.addModel('decider', 'fake');
 		const built = await scene
-			.addCharacter({ id: 'Sentry', systemOne: 'decider', choose: { goal: 'Keep the gate', choices: { hold: 'wait(seconds=1)', patrol: 'go_to(target=EastGate)' } } })
+			.addCharacter('Sentry', { systemOne: 'decider', choose: { goal: 'Keep the gate', choices: { hold: 'wait(seconds=1)', patrol: 'go_to(target=EastGate)' } } })
 			.connect();
 		const question = built.choiceQuestion('Sentry', { look: 'examine(target=Well)', leave: 'go_to(target=EastGate)' }, { doing: 'wait' });
 		built.tick(1);

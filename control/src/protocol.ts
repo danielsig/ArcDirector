@@ -104,7 +104,7 @@ export type CollectiveRow = {
 };
 
 /** What `listCharacters` answers. */
-export type CastRows = {
+export type CharacterList = {
 	characters:CharacterRow[];
 	collectives:CollectiveRow[];
 };

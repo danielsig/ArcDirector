@@ -22,9 +22,9 @@ export type OwnMindOptions<TCtx = unknown> = {
 
 /**
  * A character of a collective thinks with a mind of its own while verbs the game picked name it (`say`'s `to`) and
- * the game agrees (`when`), still one of its collective's characters (`Cast.giveOwnMind`): the player talks to one of a
+ * the game agrees (`when`), still one of its collective's characters (`Runners.giveOwnMind`): the player talks to one of a
  * street of a hundred. Its mind goes once no such verb named it for `quiet` seconds and no think of it is under way or
- * due (a rethink aside), and what it held moves back (`Cast.takeOwnMind`). Install with `withOwnMind`.
+ * due (a rethink aside), and what it held moves back (`Runners.takeOwnMind`). Install with `withOwnMind`.
  */
 export class OwnMindFeature<TCtx = unknown> extends Feature<TCtx> {
 	private _options:OwnMindOptions<TCtx> & { on:Readonly<Record<string, string>>; quiet:number } = { on: {}, quiet: 30 };
@@ -47,7 +47,7 @@ export class OwnMindFeature<TCtx = unknown> extends Feature<TCtx> {
 				continue;
 			}
 			if (!character.thinksForItself && this._options.when?.({ by, character, verb: step.verb, step })) {
-				internalsOf(this.director).cast.giveOwnMind(character, character.mindSettings ?? this._options.mind);
+				internalsOf(this.director).runners.giveOwnMind(character, character.mindSettings ?? this._options.mind);
 			}
 			if (character.thinksForItself) {
 				this._named.set(id, this.director.time);
@@ -63,7 +63,7 @@ export class OwnMindFeature<TCtx = unknown> extends Feature<TCtx> {
 		this._named.clear();
 		for (const character of own) {
 			if (now - named.get(character.id)! >= this._options.quiet && !thinking(character.id)) {
-				internalsOf(this.director).cast.takeOwnMind(character);
+				internalsOf(this.director).runners.takeOwnMind(character);
 			}
 			else {
 				this._named.set(character.id, named.get(character.id)!);

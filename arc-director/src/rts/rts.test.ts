@@ -225,15 +225,14 @@ async function start(game = new Game(), more:(g:Game)=>void = () => undefined, b
 		}))
 		.withContext((id) => (game.point.has(id) ? { id } : undefined))
 		.withSight({ look: (ctx) => ({ self: { id: ctx.id, point: game.point.get(ctx.id)! }, objects: [...game.point].filter(([id]) => id !== ctx.id).map(([id, point]) => ({ id, point, tags: [] })) }) })
-		.addCollective({
-			id: 'Red',
+		.addCollective('Red', {
 			commander: 'Chief',
 			// A game that caps nothing has no supply_ahead.
 			kit: { verbs: COMMAND.verbs.filter((v) => v !== 'supply_ahead' || Object.values(game.host.kinds).some((k) => (k.provides ?? 0) > 0)) },
-			characters: [{ id: 'Chief' }, ...members.map(([id, w]) => ({ id, tags: [w.kind] }))],
+			characters: { Chief: {}, ...Object.fromEntries(members.map(([id, w]) => [id, { tags: [w.kind] }])) },
 		});
 	for (const [id, w] of [...game.what].filter(([, { owner }]) => owner && owner !== 'Red')) {
-		director.addCharacter({ id, tags: [w.kind], kit: { verbs: ['wait'] } });
+		director.addCharacter(id, { tags: [w.kind], kit: { verbs: ['wait'] } });
 	}
 	build(director);
 	game.director = director;
@@ -597,7 +596,7 @@ describe('stock tactics, as alias verbs', () => {
 		})));
 		for (const id of ['Ann', 'Bo', 'Cy']) {
 			game.add(id, 'Spearman', [0.5, 2], 'Red');
-			director.collective('Red')!.addCharacter({ id, tags: ['Spearman'] });
+			director.collective('Red')!.addCharacter(id, { tags: ['Spearman'] });
 		}
 		assert.equal((await enact(director, 'Chief', 'law(name=apart, arc=spread_out(paces=4), who=units.filter("Spearman"))')).status === 'ok', true);
 		await play(game, director, 4);

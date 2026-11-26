@@ -152,7 +152,7 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 		memories: Object.values(s.squad ?? {}).some((spot) => spot.as) ? [...s.memories ?? [], { text: SQUAD_IDLE, pinned: true }] : s.memories,
 	};
 	for (const [id, spot] of Object.entries(s.others ?? {})) {
-		director.addCharacter({ id, offers: spot.offers });
+		director.addCharacter(id, { offers: spot.offers });
 	}
 	return director
 		.if(s.rts, (d) => d.withRTS(new SceneRTS(world, squadOf(s), s.rts)))
@@ -175,8 +175,8 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 		.withContext((id) => (world.find(id) === id ? { id } : undefined))
 		.withDefaultKit({ verbs })
 		.if(!s.squad,
-			d => d.addCharacter({ id: s.me.id, ...persona, identity, talk: s.talk, kit: { verbs: [...verbs, ...abilitiesOf(s.me)] } }),
-			d => d.withVerbs((v) => v.addStockCollective()).addCollective({ ...squadSpec(s, world, verbs, identity), ...persona })
+			d => d.addCharacter(s.me.id, { ...persona, identity, talk: s.talk, kit: { verbs: [...verbs, ...abilitiesOf(s.me)] } }),
+			d => d.withVerbs((v) => v.addStockCollective()).addCollective(squadOf(s), { ...squadSpec(s, world, verbs, identity), ...persona })
 		);
 }
 
@@ -224,10 +224,9 @@ function squadSpec(s:Scenario, world:SceneWorld, verbs:string[], identity:Charac
 	const squad = s.squad ?? {};
 	// The scenario's verbs its squad runs too.
 	const unitVerbs = Object.entries(s.verbs ?? {}).filter(([, verb]) => verb.units).map(([name]) => name);
-	const unit = (id:string, spot:Pick<SceneSpot, 'as' | 'kind' | 'tags'>) => {
+	const unit = (spot:Pick<SceneSpot, 'as' | 'kind' | 'tags'>) => {
 		const kind = spot.kind ?? spot.as;
 		return {
-			id,
 			tags: [...kind ? [kind] : [], ...spot.tags ?? []],
 			// In an RTS a unit's kind gives its verbs.
 			...s.rts ? {} : { kit: { verbs: [...STOCK_VERBS, ...STOCK_FORMATION_VERBS, ...abilitiesOf(spot), ...unitVerbs] } },
@@ -246,9 +245,8 @@ function squadSpec(s:Scenario, world:SceneWorld, verbs:string[], identity:Charac
 		...abilitiesOf(s.me),
 	])] };
 	return {
-		id: squadOf(s),
 		kit: command,
-		characters: [{ ...unit(s.me.id, s.me), kit: command, identity }, ...Object.entries(squad).map(([id, spot]) => unit(id, spot))],
+		characters: { [s.me.id]: { ...unit(s.me), kit: command, identity }, ...Object.fromEntries(Object.entries(squad).map(([id, spot]) => [id, unit(spot)])) },
 		commander: s.me.id,
 	};
 }

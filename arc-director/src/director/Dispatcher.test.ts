@@ -19,7 +19,7 @@ describe('Dispatcher', () => {
 			.withWorld({ find: (id) => (['Ann', 'Bell', 'Cook'].includes(id) ? id : undefined) })
 			.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags }), others: [dummyEntity('Bell'), dummyEntity('Cook', { tags: ['kitchen'] })], items: [] }))
 			.withContext((id) => ({ id }))
-			.addCharacter({ id: 'Ann', kit: { verbs: ['ring'] } })
+			.addCharacter('Ann', { kit: { verbs: ['ring'] } })
 			.withRequirements([
 				{ verb: 'ring', target: 'Bell', condition: 'me is "sitting"', reason: 'sit down to ring Bell' },
 				{ verb: 'ring', target: 'kitchen', condition: 'me is "Cook"' },

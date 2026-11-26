@@ -58,7 +58,7 @@ export type CollectiveFields<TCtx> = RunnerFields<TCtx> & {
 };
 
 export type CollectiveOptions<TCtx = unknown> = RunnerOptions<TCtx> & {
-	/** The director it is in: its world, its cast, and what its features say of the roster. */
+	/** The director it is in: its world, its runners, and what its features say of the roster. */
 	director:ArcDirector<TCtx>;
 	mind?:Mind<TCtx>;
 };
@@ -193,8 +193,8 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** A new character, in this collective: `character(id)` then. Its kit is its spec's, or the director's default. */
-	public addCharacter(spec:CharacterSpec<TCtx>):this {
-		internalsOf(this._director).cast.addTo(spec, this);
+	public addCharacter(id:string, spec:CharacterSpec<TCtx> = {}):this {
+		internalsOf(this._director).runners.addTo(id, spec, this);
 		return this;
 	}
 
@@ -217,7 +217,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		internalsOf(this._director).tell('onCommanderVacant', this, character);
 	}
 
-	public override lawsTakeWho():boolean {
+	public override canSetLawsForOthers():boolean {
 		return true;
 	}
 
@@ -282,14 +282,14 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** Its characters but the commander take its orders. */
-	public override commands(character:Character<TCtx>):boolean {
+	public override canCommand(character:Character<TCtx>):boolean {
 		return this.character(character.id) === character && character !== this._commander;
 	}
 
 	/** The one of its characters `id` names, if it takes its orders. */
-	public override follower(id:string):Character<TCtx> | undefined {
+	public override getFollower(id:string):Character<TCtx> | undefined {
 		const character = this.character(id);
-		return character && this.commands(character) ? character : undefined;
+		return character && this.canCommand(character) ? character : undefined;
 	}
 
 	/**

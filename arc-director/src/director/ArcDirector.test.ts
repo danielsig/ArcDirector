@@ -105,8 +105,8 @@ async function timedDirector(intervals:{ watch?:number; think?:number }):Promise
 		})
 		.withQueue(queue)
 		.withIntervals(intervals)
-		.addCharacter({ id: 'Player' })
-		.addCharacter({ id: 'Guard', laws: [{ name: 'greet', watch: 'some(others)', arc: 'go_to(Tom)' }] })
+		.addCharacter('Player')
+		.addCharacter('Guard', { laws: [{ name: 'greet', watch: 'some(others)', arc: 'go_to(Tom)' }] })
 		.connect();
 	// Ticked by game time, as a host with a clock of its own ticks it.
 	const tick = (now:number):void => {
@@ -151,22 +151,19 @@ async function gatedTrio(batchWait:number):Promise<{
 		.onVerb(() => ({ status: 'ok', verb: 'wait' }))
 		.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 		.withContext((id) => ({ paragraph: scene(), id }))
-		.addCharacter({
-			id: 'Able',
+		.addCharacter('Able', {
 			mind: { rethinkingThreshold: 0 },
 			kit: KIT,
 			identity: { role: 'Goes.' },
 			goals: [{ text: 'Wait', priority: 1 }],
 		})
-		.addCharacter({
-			id: 'Baker',
+		.addCharacter('Baker', {
 			mind: { rethinkingThreshold: 0 },
 			kit: KIT,
 			identity: { role: 'Goes.' },
 			goals: [{ text: 'Wait', priority: 1 }],
 		})
-		.addCharacter({
-			id: 'Charlie',
+		.addCharacter('Charlie', {
 			mind: { rethinkingThreshold: 0 },
 			kit: KIT,
 			identity: { role: 'Goes.' },
@@ -202,8 +199,8 @@ describe('ArcDirector', () => {
 	it('ends a reply wait when the other character runs a non-movement verb', async () => {
 		const director = await directorOf()
 			.addFeature(new TalkFeature<Ctx>({ inRange: () => true, others: () => ['Forager', 'BridgeKeeper'] }))
-			.addCharacter({ id: 'Forager', mind: { rethinkingThreshold: 0 }, identity: { role: 'forager' } })
-			.addCharacter({ id: 'BridgeKeeper', mind: { rethinkingThreshold: 0 }, identity: { role: 'keeper' } })
+			.addCharacter('Forager', { mind: { rethinkingThreshold: 0 }, identity: { role: 'forager' } })
+			.addCharacter('BridgeKeeper', { mind: { rethinkingThreshold: 0 }, identity: { role: 'keeper' } })
 			.connect();
 		const keeper = director.character('BridgeKeeper')!;
 		const forager = director.character('Forager')!;
@@ -225,7 +222,7 @@ describe('ArcDirector', () => {
 
 	it('keeps one Arc format, defaulting to schema, and moves live minds when it changes', async () => {
 		const build = (format?:ArcFormat):Promise<ArcDirector<Ctx>> => directorOf()
-			.addCharacter({ id: 'Guard', mind: {}, identity: { role: 'guard' } })
+			.addCharacter('Guard', { mind: {}, identity: { role: 'guard' } })
 			.if(format, (d) => d.withMind({ arcFormat: format }))
 			.connect();
 		const plain = await build();
@@ -261,7 +258,7 @@ describe('ArcDirector', () => {
 		const director = await directorOf()
 			.addFake({ models: { main: { id: 'skaldic-gemma-4-e4b-v9', prompt: 'full' } } })
 			.withMind({ arcFormat: 'text' })
-			.addCharacter({ id: 'Guard', mind: {}, identity: { role: 'guard' } })
+			.addCharacter('Guard', { mind: {}, identity: { role: 'guard' } })
 			.connect();
 		const [mind] = director.minds();
 		assert.equal(mind.thinksWith.promptStyle, 'compact');
@@ -286,8 +283,8 @@ describe('ArcDirector', () => {
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Able', mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait', 'go_to'] }, identity: { role: 'Waits.' } })
-			.addCharacter({ id: 'Baker', mind: { rethinkingThreshold: 0 }, kit: { verbs: [...STOCK_VERBS], tools: ['recall'] }, identity: { role: 'Bakes.' } })
+			.addCharacter('Able', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait', 'go_to'] }, identity: { role: 'Waits.' } })
+			.addCharacter('Baker', { mind: { rethinkingThreshold: 0 }, kit: { verbs: [...STOCK_VERBS], tools: ['recall'] }, identity: { role: 'Bakes.' } })
 			.connect();
 		director.queue!.enqueueMajor('Able');
 		director.queue!.enqueueMajor('Baker');
@@ -318,7 +315,7 @@ describe('ArcDirector', () => {
 			.onThink((event) => events.push(event))
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Able', mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait'], tools: ['sniff'] }, identity: { role: 'Waits.' } })
+			.addCharacter('Able', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait'], tools: ['sniff'] }, identity: { role: 'Waits.' } })
 			.connect();
 		director.queue!.enqueueMajor('Able');
 		director.tick(1);
@@ -343,7 +340,7 @@ describe('ArcDirector', () => {
 			.onThink((event) => events.push(event))
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Able', mind: { rethinkingThreshold: 0, skipStart: true }, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' } })
+			.addCharacter('Able', { mind: { rethinkingThreshold: 0, skipStart: true }, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' } })
 			.connect();
 		const whys = ():(string | undefined)[] => events.flatMap((event) => (event.kind === 'start' ? [event.why] : []));
 		director.character('Able')!.tell({ kind: 'HeardSpeech', text: 'Baker said "hello"', major: true });
@@ -369,7 +366,7 @@ describe('ArcDirector', () => {
 			})
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Able', mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' } })
+			.addCharacter('Able', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' } })
 			.connect();
 		director.queue!.enqueueMajor('Able');
 		director.tick(1);
@@ -393,7 +390,7 @@ describe('ArcDirector', () => {
 				.onThink((event) => events.push(event))
 				.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 				.withContext((id) => ({ paragraph: scene(), id }))
-				.addCharacter({ id: 'Able', mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' } })
+				.addCharacter('Able', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' } })
 				.connect();
 			director.queue!.enqueueMajor('Able');
 			director.tick(1);
@@ -422,7 +419,7 @@ describe('ArcDirector', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Player' })
+			.addCharacter('Player')
 			.connect();
 		const player = director.character('Player')!;
 		const running = player.enact(parseArc('wait(seconds=2, until=1 > 2) && go_to(EastGate)', player.activeVerbs()));
@@ -451,7 +448,7 @@ describe('ArcDirector', () => {
 			.withContext((id) => ({ paragraph: scene(), id }))
 			.withKernels(() => ({ me: dummyEntity('Player'), others: near ? [dummyEntity('Tom')] : [], items: [] }))
 			.withRearm(0)
-			.addCharacter({ id: 'Player', laws: [{ name: 'greet', watch: 'some(others)', arc: 'go_to(Tom) ; wait(seconds=3) ; go_to(Keep)' }] })
+			.addCharacter('Player', { laws: [{ name: 'greet', watch: 'some(others)', arc: 'go_to(Tom) ; wait(seconds=3) ; go_to(Keep)' }] })
 			.connect();
 		const player = director.character('Player')!;
 		void player.enact(parseArc('go_to(Gate) ; when(some(others)) { say("Hi") }', player.activeVerbs()), undefined, undefined, 'replace');
@@ -489,7 +486,7 @@ describe('ArcDirector', () => {
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
 			.withKernels(() => ({ me: dummyEntity('Player'), others: near ? [dummyEntity('Tom')] : [], items: [] }))
-			.addCharacter({ id: 'Player', laws: [{ name: 'shadow', watch: 'some(others)', arc: 'follow(Tom)' }] })
+			.addCharacter('Player', { laws: [{ name: 'shadow', watch: 'some(others)', arc: 'follow(Tom)' }] })
 			.connect();
 		const player = director.character('Player')!;
 		const tick = async (n:number):Promise<void> => {
@@ -518,7 +515,7 @@ describe('ArcDirector', () => {
 			.withDefaultKit({ verbs: [...STOCK_VERBS, 'dodge'] })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Player' })
+			.addCharacter('Player')
 			.connect();
 		const player = director.character('Player')!;
 		await player.enact(parseArc('law(arc=dodge()) ; law(name=slow, arc=dodge(), rearm=2)', player.activeVerbs()));
@@ -539,7 +536,7 @@ describe('ArcDirector', () => {
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
 			.withKernels(() => ({ me: dummyEntity('Player'), others: near ? [dummyEntity('Tom')] : [], items: [] }))
-			.addCharacter({ id: 'Player', laws: [{ name: 'greet', watch: 'some(others)', arc: 'go_to(Tom)' }] })
+			.addCharacter('Player', { laws: [{ name: 'greet', watch: 'some(others)', arc: 'go_to(Tom)' }] })
 			.connect();
 		// Frames 10 ms apart; the default watch interval is 0.05 s, so the laws are asked at 0.01, 0.06, 0.11, …
 		const at:Record<string, string[]> = {};
@@ -564,7 +561,7 @@ describe('ArcDirector', () => {
 			.withKernels(() => ({ me: dummyEntity('Player'), others: [], items: [], lookup: (name) => (name === 'Well' ? { kind: 'entity', value: dummyEntity('Well', { tags: ['place'] }) } : undefined) }))
 			.withNames((observer, target) => (target.id === 'Well' ? 'OldWell' : target.id))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Player', mind: {} })
+			.addCharacter('Player', { mind: {} })
 			.connect();
 		assert.deepEqual(director.evaluate('Player', 'Well').value, { kind: 'entity', value: { ...dummyEntity('Well', { tags: ['place'] }), name: 'OldWell' } });
 		assert.deepEqual(director.evaluate('Player', 'OldWell is "place"').value, { kind: 'bool', value: true });
@@ -626,7 +623,7 @@ describe('ArcDirector', () => {
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.withContext((id) => ({ paragraph: scene(), id }))
 			.withKernels(() => ({ me: dummyEntity('Player'), others: open ? [dummyEntity('Tom')] : [], items: [] }))
-			.addCharacter({ id: 'Player' })
+			.addCharacter('Player')
 			.connect();
 		const player = director.character('Player')!;
 		const run = async (arc:string, openAt:number):Promise<ArcResult> => {
@@ -657,7 +654,7 @@ describe('ArcDirector', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Player' })
+			.addCharacter('Player')
 			.connect();
 		const player = director.character('Player')!;
 		const first = player.enact(parseArc('wait(seconds=2) && go_to(Keep)', player.activeVerbs()));
@@ -685,7 +682,7 @@ describe('ArcDirector', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Player' })
+			.addCharacter('Player')
 			.connect();
 		const player = director.character('Player')!;
 		void player.enact(parseArc('wait(seconds=30) && go_to(Keep)', player.activeVerbs()));
@@ -723,7 +720,7 @@ describe('ArcDirector', () => {
 			})
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Player' })
+			.addCharacter('Player')
 			.connect();
 		const player = director.character('Player');
 		assert.ok(player);
@@ -756,7 +753,7 @@ describe('ArcDirector', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Player' })
+			.addCharacter('Player')
 			.connect();
 		const player = director.character('Player')!;
 		for (const said of ['what seems to be a Lantern', 'the Lantern', 'an Lantern', 'Lantern']) {
@@ -786,8 +783,7 @@ describe('ArcDirector', () => {
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 				.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 				.withContext((id) => ({ paragraph: scene(), id }))
-				.addCharacter({
-					id: 'Npc',
+				.addCharacter('Npc', {
 					mind: { rethinkingThreshold: 0 },
 					kit: { verbs: [...STOCK_VERBS, 'offer'] },
 					identity: { role: 'Moves.' },
@@ -818,7 +814,7 @@ describe('ArcDirector', () => {
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Npc', mind: { rethinkingThreshold: 0 }, identity: { role: 'Talks.' } })
+			.addCharacter('Npc', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Talks.' } })
 			.connect();
 		director.queue!.enqueueMajor('Npc');
 		// Its finished first step (say(text=Hi)) has run, streamed; the step on the next line is what failed (meters, no duration).
@@ -844,7 +840,7 @@ describe('ArcDirector', () => {
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Npc', mind: { rethinkingThreshold: 0 }, identity: { role: 'Talks.' } })
+			.addCharacter('Npc', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Talks.' } })
 			.connect();
 		director.queue!.enqueueMajor('Npc');
 		for (let t = 1; t <= 10; t++) {
@@ -858,8 +854,7 @@ describe('ArcDirector', () => {
 	it('chains any order, connect, tick with FakeProvider', async () => {
 		const calls:VerbCall<Ctx>[] = [];
 		const director = await directorOf(calls)
-			.addCharacter({
-				id: 'Watcher',
+			.addCharacter('Watcher', {
 				mind: {},
 				kit: KIT,
 				identity: { role: 'Pays attention.', traits: ['alert'] },
@@ -898,8 +893,7 @@ describe('ArcDirector', () => {
 			.onLog((entry) => logs.push(entry.message))
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Dawn',
+			.addCharacter('Dawn', {
 				mind: {},
 				kit: KIT,
 				identity: { role: 'Fights.' },
@@ -929,12 +923,12 @@ describe('ArcDirector', () => {
 				prompts.push(JSON.stringify(req.messages));
 				return WAIT_REPLY;
 			} })
-			.addCharacter({ id: 'Watcher', mind: { rethinkingThreshold: 0 }, kit: KIT, identity: { role: 'Pays attention.' } })
+			.addCharacter('Watcher', { mind: { rethinkingThreshold: 0 }, kit: KIT, identity: { role: 'Pays attention.' } })
 			.connect();
 		return { director, prompts };
 	}
 
-	it('reaches every runner and mind with a with* after the cast is wired', async () => {
+	it('reaches every runner and mind with a with* after the runners are wired', async () => {
 		const { director, prompts } = await promptedWatcher();
 		director.withMind({ systemNote: 'The bell tolls at dusk.' }).withCooldown(7);
 		assert.equal(director.character('Watcher')!.cooldown, 7);
@@ -944,7 +938,7 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('reaches a mind that sees with a sense added after the cast is wired', async () => {
+	it('reaches a mind that sees with a sense added after the runners are wired', async () => {
 		const { director, prompts } = await promptedWatcher((d) => d.withSight({ look: (ctx) => ({ self: { id: ctx.id, point: [0, 0] }, objects: [] }) }));
 		director.withSenses((s) => s.add('weather', () => 'Rain on the roof.'));
 		director.tick(1);
@@ -961,8 +955,7 @@ describe('ArcDirector', () => {
 	});
 
 	it('connect twice is a no-op', async () => {
-		const director = await directorOf().addCharacter({
-			id: 'Watcher',
+		const director = await directorOf().addCharacter('Watcher', {
 			mind: {},
 			kit: KIT,
 			identity: { role: 'Pays attention.' },
@@ -974,8 +967,7 @@ describe('ArcDirector', () => {
 
 	it('addAgent after connect wires a live mind', async () => {
 		const director = await directorOf().connect();
-		director.addCharacter({
-			id: 'Guard',
+		director.addCharacter('Guard', {
 			mind: {},
 			kit: KIT,
 			identity: { role: 'Walks to EastGate.' },
@@ -1024,8 +1016,7 @@ describe('ArcDirector', () => {
 			})
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Giver',
+			.addCharacter('Giver', {
 				mind: {},
 				kit: { verbs: [...STOCK_VERBS, 'give'] },
 				identity: { role: 'Gives the key.' },
@@ -1045,15 +1036,13 @@ describe('ArcDirector', () => {
 				order.push(character.id);
 				return { status: 'ok', verb };
 			})
-			.addCharacter({
-				id: 'Low',
+			.addCharacter('Low', {
 				mind: { rank: 0 },
 				kit: KIT,
 				identity: { role: 'Waits.' },
 				goals: [{ text: 'Go to EastGate', priority: 1 }],
 			})
-			.addCharacter({
-				id: 'High',
+			.addCharacter('High', {
 				mind: { rank: 1 },
 				kit: KIT,
 				identity: { role: 'Goes first.' },
@@ -1068,8 +1057,7 @@ describe('ArcDirector', () => {
 	});
 
 	it('thinks by the wall clock with a Ticker, with no loop of its own', async () => {
-		const director = await directorOf().addCharacter({
-			id: 'Watcher',
+		const director = await directorOf().addCharacter('Watcher', {
 			mind: {},
 			kit: KIT,
 			identity: { role: 'Pays attention.' },
@@ -1100,8 +1088,7 @@ describe('ArcDirector', () => {
 			})
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Walker',
+			.addCharacter('Walker', {
 				mind: {},
 				kit: KIT,
 				identity: { role: 'Walks then waits.' },
@@ -1121,8 +1108,7 @@ describe('ArcDirector', () => {
 			.withVerbs((v) => v.addStock(...STOCK_MOVE_VERBS)
 				.addStock('go_to', 'wait'))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: {},
 				kit: { verbs: [...STOCK_MOVE_VERBS, 'wait'] },
 				identity: { role: 'Walks.' },
@@ -1142,8 +1128,7 @@ describe('ArcDirector', () => {
 		const director = await directorOf()
 			.withVerbs((v) => v.remove('wander', 'follow'))
 			.withDefaultKit({ verbs: ['go_to'] })
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: {},
 				kit: { verbs: ['go_to'] },
 				identity: { role: 'Walks.' },
@@ -1163,7 +1148,7 @@ describe('ArcDirector', () => {
 			.addFake({ chat: goToNamedInteractable() })
 			.withVerbs((v) => v.addStock())
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Guard', kit })
+			.addCharacter('Guard', { kit })
 			.connect();
 		await assert.rejects(build(), /'Guard' has no kit/);
 		await assert.rejects(build({ verbs: [] }), /'Guard' has a kit with no verbs/);
@@ -1176,8 +1161,7 @@ describe('ArcDirector', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['go_to'] })
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: {},
 				identity: { role: 'Walks.' },
 			})
@@ -1192,8 +1176,7 @@ describe('ArcDirector', () => {
 	it('kit object and callback are fetched every tick', async () => {
 		const kit = { verbs: ['go_to', 'wait'] };
 		const director = await directorOf()
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: {},
 				identity: { role: 'Walks.' },
 				kit,
@@ -1216,8 +1199,7 @@ describe('ArcDirector', () => {
 
 	it('a sense added after connect reaches every mind', async () => {
 		const director = await directorOf()
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: {},
 				kit: KIT,
 				identity: { role: 'Walks.' },
@@ -1266,12 +1248,12 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('connects on its first tick, and tries again every 3 game seconds while the cast cannot be wired, never throwing', async () => {
+	it('connects on its first tick, and tries again every 3 game seconds while the runners cannot be wired, never throwing', async () => {
 		const logs:string[] = [];
 		const director = directorOf()
 			.onLog((entry) => logs.push(entry.message))
 			.withDefaultKit({ verbs: ['fly'] })
-			.addCharacter({ id: 'Guard', mind: {}, identity: { role: 'Walks.' } });
+			.addCharacter('Guard', { mind: {}, identity: { role: 'Walks.' } });
 		director.tick(1);
 		assert.match(logs.join('\n'), /verb 'fly' is not registered/);
 		director.tick(2.5);
@@ -1286,8 +1268,7 @@ describe('ArcDirector', () => {
 	it('addAgent after connect throws on an unknown kit verb', async () => {
 		const director = await directorOf().connect();
 		assert.throws(
-			() => director.addCharacter({
-				id: 'Late',
+			() => director.addCharacter('Late', {
 				mind: {},
 				identity: { role: 'Walks.' },
 				kit: { verbs: ['nope'] },
@@ -1300,8 +1281,7 @@ describe('ArcDirector', () => {
 	it('connect accepts built-in recall and observe tools', async () => {
 		const director = await directorOf()
 			.withDefaultKit({ verbs: ['go_to'], tools: ['recall', 'observe'] })
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: {},
 				identity: { role: 'Walks.' },
 			})
@@ -1314,8 +1294,7 @@ describe('ArcDirector', () => {
 		const director = await directorOf()
 			.addFeature(new KnowledgeFeature({ pages: [{ name: 'Tree', aliases: ['trees'], text: 'Landmark type.' }] }))
 			.withDefaultKit({ verbs: ['go_to'], tools: ['recall'] })
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: {},
 				identity: { role: 'Walks.' },
 			})
@@ -1343,8 +1322,7 @@ describe('ArcDirector', () => {
 			.withDefaultKit(KIT)
 			.withSight({ look: () => sight })
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Captain',
+			.addCharacter('Captain', {
 				mind: {},
 				kit: { verbs: ['go_to'], senses: ['sight'] },
 				identity: { role: 'Pays attention.' },
@@ -1371,8 +1349,7 @@ describe('ArcDirector', () => {
 			.withDefaultKit(KIT)
 			.withSight({ look: () => sight, unitName: 'm' })
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Captain',
+			.addCharacter('Captain', {
 				mind: {},
 				kit: { verbs: ['go_to'], senses: ['sight'] },
 				identity: { role: 'Pays attention.' },
@@ -1405,8 +1382,7 @@ describe('ArcDirector', () => {
 			.withDefaultKit(KIT)
 			.withSight({ look: () => sight })
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Captain',
+			.addCharacter('Captain', {
 				mind: {},
 				kit: { verbs: ['go_to'], senses: ['sight'] },
 				identity: { role: 'Pays attention.' },
@@ -1451,8 +1427,8 @@ describe('ArcDirector', () => {
 				return target.id;
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Captain', mind: {}, kit: { verbs: ['go_to'], senses: ['sight'] } })
-			.addCharacter({ id: 'Seer', mind: {}, kit: { verbs: ['go_to'], senses: ['sight'] } })
+			.addCharacter('Captain', { mind: {}, kit: { verbs: ['go_to'], senses: ['sight'] } })
+			.addCharacter('Seer', { mind: {}, kit: { verbs: ['go_to'], senses: ['sight'] } })
 			.connect();
 		const see = (id:string):string => director.senses.all.sight({ paragraph: scene(), id }, director.character(id)!.mind!) as string;
 		const captain = see('Captain');
@@ -1486,8 +1462,7 @@ describe('ArcDirector', () => {
 			.withDefaultKit(KIT)
 			.addFeature(new InventoryFeature(() => bag))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Captain',
+			.addCharacter('Captain', {
 				mind: {},
 				kit: { verbs: ['go_to'], senses: ['carrying'] },
 				identity: { role: 'Pays attention.' },
@@ -1513,8 +1488,7 @@ describe('ArcDirector', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: { rethinkingThreshold: 0, skipMajor: true, skipStart: true },
 				kit: KIT,
 				identity: { role: 'Waits.' },
@@ -1545,8 +1519,7 @@ describe('ArcDirector', () => {
 				items: [],
 				hasHeard: true,
 			}))
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: { rethinkingThreshold: 0 },
 				kit: KIT,
 				identity: { role: 'Listens.' },
@@ -1643,8 +1616,7 @@ describe('ArcDirector', () => {
 			})
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'BridgeKeeper',
+			.addCharacter('BridgeKeeper', {
 				mind: { rethinkingThreshold: 0 },
 				kit: KIT,
 				identity: { role: 'Works the sluice.' },
@@ -1685,8 +1657,7 @@ describe('ArcDirector', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'BridgeKeeper',
+			.addCharacter('BridgeKeeper', {
 				mind: { rethinkingThreshold: 0 },
 				kit: KIT,
 				identity: { role: 'Works the sluice.' },
@@ -1707,9 +1678,8 @@ describe('ArcDirector', () => {
 	});
 });
 
-describe('restoreCast', () => {
-	const keeper = () => ({
-		id: 'BridgeKeeper',
+describe('load', () => {
+	const keeper = ():CharacterSpec<Ctx> => ({
 		mind: { rethinkingThreshold: 0 },
 		kit: KIT,
 		identity: { traits: ['stubborn'] },
@@ -1723,18 +1693,18 @@ describe('restoreCast', () => {
 		.withPriorityThinkQueue({ mayThink: () => false })
 		.withVerbs((v) => v.addStock())
 		.withContext((id) => ({ paragraph: scene(), id }))
-		.addCharacter(keeper());
+		.addCharacter('BridgeKeeper', keeper());
 
 	it('keeps agents restored before wiring, and a solo agent with laws stays solo', async () => {
 		const first = await director().connect();
 		const was = first.character('BridgeKeeper')!;
 		was.persona.goals = [{ text: 'Rest. The bridge is down.', priority: 1 }];
 		await was.mind!.memory.remember('Forager paid the bridge fee.', ['Forager'], 1);
-		const saved = JSON.parse(JSON.stringify(first.exportCast()));
+		const saved = JSON.parse(JSON.stringify(first.toJSON()));
 		first.dispose();
 
 		const next = director();
-		next.restoreCast(saved);
+		next.load(saved);
 		await next.connect();
 		const agent = next.character('BridgeKeeper')!;
 		assert.equal(agent.collective, null);
@@ -1744,17 +1714,17 @@ describe('restoreCast', () => {
 		next.dispose();
 	});
 
-	it('keeps the time, so every time in the cast means the same moment after a load', async () => {
+	it('keeps the time, so every time in the save means the same moment after a load', async () => {
 		const kernels = ({ id }:Ctx) => ({ me: dummyEntity(id), others: [], items: [] });
 		const first = await director().withKernels(kernels).connect();
 		first.tick(100);
 		await first.character('BridgeKeeper')!.mind!.thinkNow({ enact: false });
 		first.tick(10);
-		const saved = JSON.parse(JSON.stringify(first.exportCast()));
+		const saved = JSON.parse(JSON.stringify(first.toJSON()));
 		first.dispose();
 
 		const next = director().withKernels(kernels);
-		next.restoreCast(saved);
+		next.load(saved);
 		assert.equal(next.time, 110);
 		next.tick(5);
 		assert.deepEqual(next.evaluate('BridgeKeeper', 'prev.secondsAgo').value, { kind: 'number', value: 15 }, 'thought at 100, now 115');
@@ -1769,11 +1739,11 @@ describe('restoreCast', () => {
 			first.tick(1);
 			await sleep(0);
 		}
-		const saved = JSON.parse(JSON.stringify(first.exportCast()));
+		const saved = JSON.parse(JSON.stringify(first.toJSON()));
 		first.dispose();
 
 		const next = director();
-		next.restoreCast(saved);
+		next.load(saved);
 		await next.connect();
 		const agent = next.character('BridgeKeeper')!;
 		const verbAt = async (seconds:number):Promise<string> => {
@@ -1798,7 +1768,7 @@ describe('a reply merged into the program under way', () => {
 			.withPriorityThinkQueue({ mayThink: () => false })
 			.withVerbs((v) => v.addStock())
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Keeper', mind: { rethinkingThreshold: 0 }, kit: KIT })
+			.addCharacter('Keeper', { mind: { rethinkingThreshold: 0 }, kit: KIT })
 			.connect();
 		const keeper = director.character('Keeper')!;
 		const at = async (seconds:number):Promise<string> => {
@@ -1854,7 +1824,7 @@ describe('a reply merged into the program under way', () => {
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
 			.withKernels(() => ({ me: dummyEntity('Player'), others: [dummyEntity('Tom')], items: [] }))
-			.addCharacter({ id: 'Player' })
+			.addCharacter('Player')
 			.connect();
 		const player = director.character('Player')!;
 		const tick = async (n:number):Promise<void> => {
@@ -2006,8 +1976,8 @@ describe('regions', () => {
 		.addFake({ chat: () => WAIT_REPLY })
 		.withVerbs((v) => v.addStock())
 		.withContext((id) => ({ paragraph: scene(), id }))
-		.addCharacter({ id: 'Keeper', mind: { rethinkingThreshold: 0 }, kit: KIT })
-		.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit: KIT, characters: [{ id: 'Tom', kit: KIT }] });
+		.addCharacter('Keeper', { mind: { rethinkingThreshold: 0 }, kit: KIT })
+		.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: KIT, characters: { Tom: { kit: KIT } } });
 	// What its mind reads, as a prompt pins it.
 	const pinned = (d:ArcDirector<Ctx>, id:string) => (d.character(id) ?? d.collective(id))!.mind!.memory.pinned()
 		.filter((m) => m.tags.includes('region')).map((m) => m.text);
@@ -2183,12 +2153,12 @@ describe('regions', () => {
 		const first = await director().connect();
 		first.addRegions({ Crypt: region });
 		first.tick(1);
-		const saved = JSON.parse(JSON.stringify(first.exportCast()));
+		const saved = JSON.parse(JSON.stringify(first.toJSON()));
 		first.dispose();
 
 		at.Tom = [5, 5];
 		const next = director().addRegions({ Crypt: region });
-		next.restoreCast(saved);
+		next.load(saved);
 		await next.connect();
 		assert.deepEqual(pinned(next, 'Hive'), ['Tom: This room smells putrid.']);
 		next.tick(2);
@@ -2224,8 +2194,7 @@ describe('withNames', () => {
 				observer.ctx?.id === 'Captain' && target.tags?.includes('enemy') ? 'Stranger' : target.id
 			))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({
-				id: 'Captain',
+			.addCharacter('Captain', {
 				mind: {},
 				kit: { verbs: ['go_to'], senses: ['sight'] },
 				identity: { role: 'Pays attention.' },
@@ -2270,7 +2239,7 @@ describe('withNames', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Captain', mind: {}, kit: { verbs: ['law', 'examine', 'wait'] }, identity: { role: 'Watches.' } })
+			.addCharacter('Captain', { mind: {}, kit: { verbs: ['law', 'examine', 'wait'] }, identity: { role: 'Watches.' } })
 			.connect();
 		const captain = director.character('Captain')!;
 		director.queue!.enqueueMajor('Captain');
@@ -2313,7 +2282,7 @@ describe('withNames', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Captain', mind: {}, kit: { verbs: ['law', 'examine', 'wait'] }, identity: { role: 'Watches.' } })
+			.addCharacter('Captain', { mind: {}, kit: { verbs: ['law', 'examine', 'wait'] }, identity: { role: 'Watches.' } })
 			.connect();
 		const captain = director.character('Captain')!;
 		director.queue!.enqueueMajor('Captain');
@@ -2339,9 +2308,9 @@ describe('evaluate', () => {
 				items: [],
 			}))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Ash' })
-			.addCharacter({ id: 'Nyx' })
-			.addCharacter({ id: 'Bo' })
+			.addCharacter('Ash')
+			.addCharacter('Nyx')
+			.addCharacter('Bo')
 			.connect();
 		const ash = director.character('Ash')!;
 		void ash.enact(parseArc('wait(seconds=30)', ash.activeVerbs()));
@@ -2381,7 +2350,7 @@ describe('host verbs', () => {
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.withVerbs((v) => v.withGate(({ verb }) => (verb === 'examine' ? { status: 'failed', verb, reason: 'gated' } : undefined)))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Guard', mind: {}, kit: KIT, identity: { role: 'Guards.' } })
+			.addCharacter('Guard', { mind: {}, kit: KIT, identity: { role: 'Guards.' } })
 			.connect();
 		director.queue!.enqueueMajor('Guard');
 		const guard = director.character('Guard')!;
@@ -2415,7 +2384,7 @@ describe('host verbs', () => {
 				},
 			}))
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Forager', mind: {}, kit: KIT, identity: { role: 'Forages.' } })
+			.addCharacter('Forager', { mind: {}, kit: KIT, identity: { role: 'Forages.' } })
 			.connect();
 		director.queue!.enqueueMajor('Forager');
 		director.tick(1);
@@ -2433,7 +2402,7 @@ describe('choose', () => {
 		return { pick };
 	}
 
-	/** A cast of one standing `choose` guard with no chat inference; `done` is its until watch. */
+	/** A director of one standing `choose` guard with no chat inference; `done` is its until watch. */
 	async function guard(pick:Picker, choose?:Partial<StandingChoice>, opts:{ chat?:string } = {}):Promise<{
 		director:ArcDirector<Ctx>;
 		ran:string[];
@@ -2455,8 +2424,7 @@ describe('choose', () => {
 				items: [],
 				bindings: { done: { kind: 'bool', value: flags.done } },
 			}))
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				cooldown: 3,
 				choose: { goal: 'hold the gate', until: 'done', choices: { hold: 'go_to(EastGate)', flee: 'go_to(Keep)' }, ...choose },
 			})
@@ -2560,7 +2528,7 @@ describe('choose', () => {
 			.withDefaultKit({ verbs: ['wait'] })
 			.withContext((id) => ({ id }))
 			.withRules({ add: { economy: () => 'Bread never costs more than 6 gold', none: () => undefined } })
-			.addCharacter({ id: 'Mira', mind: {} })
+			.addCharacter('Mira', { mind: {} })
 			.connect();
 		void director.character('Mira')!.mind!.tick(1);
 		await sleep(20);
@@ -2641,9 +2609,9 @@ describe('choose', () => {
 		const director = await directorOf()
 			.withVerbs((v) => v.cooldown('examine', 10))
 			.withKernels(({ id }) => ({ me: dummyEntity(id), others: [], items: [] }))
-			.addCharacter({ id: 'Ann' })
-			.addCharacter({ id: 'Bram' })
-			.addCharacter({ id: 'Cy', kit: { verbs: STOCK_VERBS, cooldowns: { examine: 3 } } })
+			.addCharacter('Ann')
+			.addCharacter('Bram')
+			.addCharacter('Cy', { kit: { verbs: STOCK_VERBS, cooldowns: { examine: 3 } } })
 			.connect();
 		const examine = async (id:string, at:number):Promise<string> => {
 			const runner = director.character(id)!;
@@ -2680,9 +2648,9 @@ describe('choose', () => {
 			.withContext((id) => ({ paragraph: scene(), id }))
 			.addFake({ name: 'dawn', pick: party('Dawn').pick })
 			.addFake({ name: 'dusk', pick: party('Dusk').pick })
-			.addCollective({ id: 'Dawn', kit: { verbs: ['command', 'choose'] }, systemOne: 'dawn', characters: [{ id: 'Knight', kit: KIT }] })
-			.addCollective({ id: 'Dusk', kit: { verbs: ['command', 'choose'] }, systemOne: 'dusk', characters: [{ id: 'Witch', kit: KIT }] })
-			.addCollective({ id: 'Hive', kit: { verbs: ['command', 'choose'] }, characters: [{ id: 'Mira', kit: KIT }] })
+			.addCollective('Dawn', { kit: { verbs: ['command', 'choose'] }, systemOne: 'dawn', characters: { Knight: { kit: KIT } } })
+			.addCollective('Dusk', { kit: { verbs: ['command', 'choose'] }, systemOne: 'dusk', characters: { Witch: { kit: KIT } } })
+			.addCollective('Hive', { kit: { verbs: ['command', 'choose'] }, characters: { Mira: { kit: KIT } } })
 			.connect();
 		assert.equal(director.collective('Dawn')!.activeVerbs().has('choose'), true);
 		assert.equal(director.collective('Hive')!.activeVerbs().has('choose'), false);
@@ -2694,23 +2662,23 @@ describe('choose', () => {
 	});
 
 	it('throws at connect on a bad choice, a bad until, or a mind beside it', async () => {
-		const build = (spec:CharacterSpec<Ctx>):Promise<unknown> => new ArcDirector<Ctx>()
+		const build = (id:string, spec:CharacterSpec<Ctx>):Promise<unknown> => new ArcDirector<Ctx>()
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
 			.onVerb(() => ({ status: 'ok' }))
-			.addCharacter(spec)
+			.addCharacter(id, spec)
 			.addFake()
 			.addJev()
 			.connect();
-		await assert.rejects(build({ id: 'A', choose: { goal: 'g', choices: { a: 'go_to(' } } }), /'A' choose/);
-		await assert.rejects(build({ id: 'B', choose: { goal: 'g', until: 'isNear(', choices: { a: 'go_to(Keep)' } } }), /'B' choose/);
-		await assert.rejects(build({ id: 'C', choose: { goal: 'g', choices: { a: 'go_to(Keep)' } }, mind: {} }), /both choose and mind/);
-		await assert.rejects(build({ id: 'D', systemOne: 'laya', choose: { goal: 'g', choices: { a: 'go_to(Keep)' } } }), /'D' names System One 'laya', which was never added/);
+		await assert.rejects(build('A', { choose: { goal: 'g', choices: { a: 'go_to(' } } }), /'A' choose/);
+		await assert.rejects(build('B', { choose: { goal: 'g', until: 'isNear(', choices: { a: 'go_to(Keep)' } } }), /'B' choose/);
+		await assert.rejects(build('C', { choose: { goal: 'g', choices: { a: 'go_to(Keep)' } }, mind: {} }), /both choose and mind/);
+		await assert.rejects(build('D', { systemOne: 'laya', choose: { goal: 'g', choices: { a: 'go_to(Keep)' } } }), /'D' names System One 'laya', which was never added/);
 	});
 });
 
 describe('models', () => {
-	function cast(chat:(req:ChatRequest)=>Promise<ChatResponse> | ChatResponse, models?:Record<string, ModelSpec>):ArcDirector<Ctx> {
+	function directorWith(chat:(req:ChatRequest)=>Promise<ChatResponse> | ChatResponse, models?:Record<string, ModelSpec>):ArcDirector<Ctx> {
 		return new ArcDirector<Ctx>()
 			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
@@ -2723,12 +2691,12 @@ describe('models', () => {
 
 	it('thinks each mind with its assigned model, the rest with the default', async () => {
 		const seen:Record<string, string> = {};
-		const director = await cast((req) => {
+		const director = await directorWith((req) => {
 			seen[req.thread ?? '?'] = req.model;
 			return WAIT_REPLY;
 		}, { small: { id: 'small-1b' }, big: { id: 'big-27b' } })
-			.addCharacter({ id: 'Able', mind: { model: 'big' } })
-			.addCharacter({ id: 'Baker', mind: {} })
+			.addCharacter('Able', { mind: { model: 'big' } })
+			.addCharacter('Baker', { mind: {} })
 			.connect();
 		await director.character('Able')!.mind!.thinkNow({ enact: false });
 		await director.character('Baker')!.mind!.thinkNow({ enact: false });
@@ -2746,13 +2714,13 @@ describe('models', () => {
 	it('caps thinks per model, not across them', async () => {
 		const gates:Array<()=>void> = [];
 		const started:string[] = [];
-		const director = await cast((req) => new Promise((resolve) => {
+		const director = await directorWith((req) => new Promise((resolve) => {
 			started.push(req.thread ?? '?');
 			gates.push(() => resolve(WAIT_REPLY));
 		}), { a: { id: 'a', maxParallel: 1 }, b: { id: 'b', maxParallel: 1 } })
-			.addCharacter({ id: 'Able', mind: { model: 'a' } })
-			.addCharacter({ id: 'Baker', mind: { model: 'a' } })
-			.addCharacter({ id: 'Cutler', mind: { model: 'b' } })
+			.addCharacter('Able', { mind: { model: 'a' } })
+			.addCharacter('Baker', { mind: { model: 'a' } })
+			.addCharacter('Cutler', { mind: { model: 'b' } })
 			.connect();
 		for (const id of ['Able', 'Baker', 'Cutler']) {
 			director.queue!.enqueueMajor(id);
@@ -2786,7 +2754,7 @@ describe('models', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Able', mind: {} })
+			.addCharacter('Able', { mind: {} })
 			.connect();
 		const record = await director.character('Able')!.mind!.memory.remember('EastGate is locked');
 		assert.deepEqual(record.embedding, [1, 0]);
@@ -2813,7 +2781,7 @@ describe('models', () => {
 				.withFeelings()
 				.withSenses((s) => s.add('sight', () => 'A churchyard beside the fairground.'))
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-				.addCharacter({ id: 'Able', mind: {}, memories: [{ text: 'I wept at my mother\'s grave.' }, { text: 'I won a ribbon at the fair.' }] })
+				.addCharacter('Able', { mind: {}, memories: [{ text: 'I wept at my mother\'s grave.' }, { text: 'I won a ribbon at the fair.' }] })
 				.connect();
 			if (sad) {
 				director.getFeelings()!.express('Able', Feeling.Sad);
@@ -2838,7 +2806,7 @@ describe('models', () => {
 			.withFeelings()
 			.withSenses((s) => s.add('sight', () => 'Eggs 2 paces in front of you.'))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Able', mind: {} })
+			.addCharacter('Able', { mind: {} })
 			.connect();
 		const feelings = director.getFeelings()!;
 		const memory = director.character('Able')!.persona.memory;
@@ -2865,8 +2833,8 @@ describe('models', () => {
 			.withSight({ look: ({ id }) => ({ self: { id, point: points[id], facing: [0, id === 'Ann' ? -1 : 1] }, objects: Object.keys(points).filter((o) => o !== id).map((o) => ({ id: o, point: points[o], tags: ['character'] })) }) })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			// No memory comes unbidden: only seeing him stirs it.
-			.addCharacter({ id: 'Ann', mind: { intrusionThreshold: 99 }, memories: [{ text: (name) => `${name('Bram')} carried me home through the snow.`, feelings: { loving: 0.9 } }] })
-			.addCharacter({ id: 'Bram', mind: {} })
+			.addCharacter('Ann', { mind: { intrusionThreshold: 99 }, memories: [{ text: (name) => `${name('Bram')} carried me home through the snow.`, feelings: { loving: 0.9 } }] })
+			.addCharacter('Bram', { mind: {} })
 			.connect();
 		const feelings = director.getFeelings()!;
 		assert.deepEqual(director.character('Ann')!.persona.memory.feelingsToward(director.time).get('Bram'), { loving: 0.9 });
@@ -2904,11 +2872,11 @@ describe('models', () => {
 			.withContext((id) => (points[id] ? { id, paragraph: '' } : undefined))
 			.withSight({ look: ({ id }) => ({ self: { id, point: points[id], facing: [0, -1] }, objects: Object.keys(points).filter((o) => o !== id).map((o) => ({ id: o, point: points[o], tags: ['character'] })) }) })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Bram' })
-			.addCollective({ id: 'Hive', mind: { intrusionThreshold: 99 }, characters: [
-				{ id: 'Ann', memories: [{ text: (name) => `${name('Bram')} carried me home through the snow.`, feelings: { loving: 0.9 } }] },
-				{ id: 'Cy', memories: [{ text: (name) => `${name('Bram')} burned my barn.`, feelings: { angry: 0.8 } }] },
-			] })
+			.addCharacter('Bram')
+			.addCollective('Hive', { mind: { intrusionThreshold: 99 }, characters: {
+				Ann: { memories: [{ text: (name) => `${name('Bram')} carried me home through the snow.`, feelings: { loving: 0.9 } }] },
+				Cy: { memories: [{ text: (name) => `${name('Bram')} burned my barn.`, feelings: { angry: 0.8 } }] },
+			} })
 			.connect();
 		const feelings = director.getFeelings()!;
 		await director.collective('Hive')!.mind!.thinkNow({ enact: false });
@@ -2930,11 +2898,11 @@ describe('models', () => {
 			.withFeelings()
 			.withSenses((s) => s.add('sight', () => 'Well 3 paces in front of you.'))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCollective({ id: 'Hive', mind: {}, characters: [
-				{ id: 'Bo', memories: [{ text: 'I fetched water from the Well.', tags: ['Well'] }] },
-				{ id: 'Cy', memories: [{ text: 'I lost my ring down the Well.', tags: ['Well'] }] },
-				{ id: 'Ann', memories: [{ text: 'I nearly drowned in the Well.', tags: ['Well'] }] },
-			] })
+			.addCollective('Hive', { mind: {}, characters: {
+				Bo: { memories: [{ text: 'I fetched water from the Well.', tags: ['Well'] }] },
+				Cy: { memories: [{ text: 'I lost my ring down the Well.', tags: ['Well'] }] },
+				Ann: { memories: [{ text: 'I nearly drowned in the Well.', tags: ['Well'] }] },
+			} })
 			.connect();
 		director.getFeelings()!.stir('Ann', { afraid: 0.9 });
 		director.getFeelings()!.stir('Bo', { happy: 0.3 });
@@ -2957,7 +2925,7 @@ describe('models', () => {
 				.withFeelings()
 				.withSenses((s) => s.add('sight', () => 'Fiddle 2 paces in front of you.'))
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-				.addCharacter({ id: 'Able', mind: {}, memories: [
+				.addCharacter('Able', { mind: {}, memories: [
 					{ text: 'I played the Fiddle at the fair.', tags: ['Fiddle'], feelings: { happy: 0.9 } },
 					{ text: 'I got the Fiddle as a gift out of the blue.', tags: ['Fiddle'], feelings: { happy: 0.9, surprised: 0.6 } },
 				] })
@@ -2977,7 +2945,7 @@ describe('models', () => {
 			: /trout/.test(text) ? [1, 0, 1] : /swam/.test(text) ? [-1, 0, 1] : [0, 0, 1]);
 		const unbidden = async (interests:string[], inHive = false):Promise<string> => {
 			const prompts:string[] = [];
-			const able = { id: 'Able', interests, memories: [{ text: 'I swam in the Pond.', tags: ['Pond'] }, { text: 'I caught a trout in the Pond.', tags: ['Pond'] }] };
+			const able = { interests, memories: [{ text: 'I swam in the Pond.', tags: ['Pond'] }, { text: 'I caught a trout in the Pond.', tags: ['Pond'] }] };
 			const director = new ArcDirector<Ctx>()
 				.addFake({ chat: (req) => {
 					prompts.push(String(req.messages.at(-1)?.content));
@@ -2987,7 +2955,7 @@ describe('models', () => {
 				.withDefaultKit(KIT)
 				.withSenses((s) => s.add('sight', () => 'Pond 5 paces in front of you.'))
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }));
-			await (inHive ? director.addCollective({ id: 'Hive', mind: {}, characters: [able] }) : director.addCharacter({ ...able, mind: {} })).connect();
+			await (inHive ? director.addCollective('Hive', { mind: {}, characters: { Able: able } }) : director.addCharacter('Able', { ...able, mind: {} })).connect();
 			await (inHive ? director.collective('Hive') : director.character('Able'))!.mind!.thinkNow({ enact: false });
 			director.dispose();
 			return /\[unbidden: ([^\]]*)\]/.exec(prompts[0])?.[1] ?? '';
@@ -3008,7 +2976,7 @@ describe('models', () => {
 			.withDefaultKit(KIT)
 			.withSenses((s) => s.add('sight', () => 'Well 3 paces in front of you.'))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Able', mind: { intrusionThreshold: 0.1 }, memories: [{ text: 'My father dug this Well.', timestamp: -Infinity }] })
+			.addCharacter('Able', { mind: { intrusionThreshold: 0.1 }, memories: [{ text: 'My father dug this Well.', timestamp: -Infinity }] })
 			.connect();
 		const mind = director.character('Able')!.mind!;
 		assert.deepEqual(await mind.memory.recall({ query: 'Well' }), ['Your father dug this Well.']);
@@ -3026,7 +2994,7 @@ describe('models', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Able', mind: {} })
+			.addCharacter('Able', { mind: {} })
 			.connect();
 		const goal = director.character('Able')!.persona.memory.add({ text: 'Goal reached: bought Bread.', pinned: true, pinnedThinks: 2, timestamp: 0 });
 		director.tick(300);
@@ -3041,16 +3009,16 @@ describe('models', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Ann', memories: [{ text: 'I married Bram.', stability: Infinity }, { text: 'A cart passed.', weight: NaN }] })
+			.addCharacter('Ann', { memories: [{ text: 'I married Bram.', stability: Infinity }, { text: 'A cart passed.', weight: NaN }] })
 			.connect();
-		director.restoreCast(JSON.parse(JSON.stringify(director.exportCast())));
+		director.load(JSON.parse(JSON.stringify(director.toJSON())));
 		const [vow, cart] = director.character('Ann')!.persona.memory.all();
 		assert.ok(director.character('Ann')!.persona.memory.recallChanceOf(vow, 100 * 365 * 86_400) > 0.99, 'a century on');
 		assert.equal(cart.weight, null, 'unset: as heavy as any');
 		director.dispose();
 	});
 
-	it('forgets what faded for the whole cast at once, a character with no mind too, as fast as the director says', async () => {
+	it('forgets what faded for every runner at once, a character with no mind too, as fast as the director says', async () => {
 		const director = await new ArcDirector<Ctx>()
 			.addFake({ chat: () => WAIT_REPLY })
 			.withVerbs((v) => v.addStock())
@@ -3058,8 +3026,8 @@ describe('models', () => {
 			// A day of memory a second, and room for two plain memories.
 			.withMind({ forgetfulness: 86_400, maxEpisodic: 2 })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Able', mind: { forgetfulness: 0 } })
-			.addCharacter({ id: 'Bo' })
+			.addCharacter('Able', { mind: { forgetfulness: 0 } })
+			.addCharacter('Bo')
 			.connect();
 		const [able, bo] = ['Able', 'Bo'].map((id) => director.character(id)!.persona.memory);
 		for (const text of ['A cart passed.', 'A dog barked.', 'It rained.']) {
@@ -3088,7 +3056,7 @@ describe('models', () => {
 			.withDefaultKit(KIT)
 			.withSenses((s) => s.add('sight', () => 'Barn 20 paces to your left: flames pour from its roof.'))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.addCharacter({ id: 'Able', mind: {}, memories: [{ text: 'The fire took my brother.', weight: 3 }, { text: 'My cousin stole the fire iron.' }] })
+			.addCharacter('Able', { mind: {}, memories: [{ text: 'The fire took my brother.', weight: 3 }, { text: 'My cousin stole the fire iron.' }] })
 			.connect();
 		await director.character('Able')!.mind!.thinkNow({ enact: false });
 		assert.match(prompts[0], /\[unbidden: .*The fire took your brother\./);
@@ -3098,7 +3066,7 @@ describe('models', () => {
 	it('throws at connect on a model name never added', async () => {
 		await assert.rejects(
 			new ArcDirector<Ctx>().addFake().withVerbs((v) => v.addStock()).withDefaultKit(KIT).onVerb(() => ({ status: 'ok' }))
-				.addCharacter({ id: 'Able', mind: { model: 'huge' } }).connect(),
+				.addCharacter('Able', { mind: { model: 'huge' } }).connect(),
 			/'Able' names model 'huge', which was never added/,
 		);
 	});
@@ -3124,7 +3092,7 @@ describe('System One fallback', () => {
 				return 'flee';
 			} })
 			.withContext((id) => ({ paragraph: scene(), id }))
-			.addCharacter({ id: 'Scout', systemOne: 'cloud' })
+			.addCharacter('Scout', { systemOne: 'cloud' })
 			.connect();
 		const scout = director.character('Scout')!;
 		await scout.enact(parseArc('choose("hold", hold=go_to(EastGate), flee=go_to(Keep))', scout.verbs));
@@ -3150,7 +3118,7 @@ describe('decision models', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
 			.onVerb(() => ({ status: 'ok' }))
-			.addCharacter({ id: 'Able', mind: {} })
+			.addCharacter('Able', { mind: {} })
 			.connect();
 		assert.equal(director.getModel('local')?.systemOneURL, 'http://127.0.0.1:1234/v1/systemone');
 		assert.equal(director.getModel()?.id, 'google/gemma-4-e2b', 'the server\'s chat pick, loaded already');
@@ -3174,7 +3142,7 @@ describe('shared inference', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
 			.onVerb(() => ({ status: 'ok' }))
-			.addCharacter({ id: 'Able', mind: {} })
+			.addCharacter('Able', { mind: {} })
 			.connect();
 		assert.equal(asked, before, 'no second lookup');
 		assert.equal(director.getModel()?.id, 'google/gemma-4-e2b');
@@ -3189,7 +3157,7 @@ describe('shared inference', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
 			.onVerb(() => ({ status: 'ok' }))
-			.addCharacter({ id: 'Able', mind: {} })
+			.addCharacter('Able', { mind: {} })
 			.connect();
 		assert.equal(director.getModel()?.slotContext(), 8192);
 		assert.equal(director.character('Able')!.mind!.thinksWith.contextTokens, 8192, 'a quarter of the context, as LM Studio gives each of 4 slots');
@@ -3217,7 +3185,7 @@ describe('reaching goals', () => {
 				items: [],
 				bindings: { hasLoaf: { kind: 'bool', value: state.done } },
 			}))
-			.addCharacter({ id: 'Baker', mind: { rethinkingThreshold: 0, skipStart: true }, kit: KIT, goals });
+			.addCharacter('Baker', { mind: { rethinkingThreshold: 0, skipStart: true }, kit: KIT, goals });
 	}
 
 	const goalsOf = (d:ArcDirector<GoalCtx>):string[] => d.character('Baker')!.persona.goals.map((g) => g.text);
@@ -3312,15 +3280,15 @@ describe('reaching goals', () => {
 		const state = { done: false };
 		const goals:CharacterSpec<GoalCtx>['goals'] = [{ text: 'Buy a Loaf', until: (ctx) => ctx.done }, { text: 'Sell a Pie', until: 'hasLoaf' }];
 		const first = await goalDirector(goals, state).connect();
-		const saved = JSON.parse(JSON.stringify(first.exportCast()));
+		const saved = JSON.parse(JSON.stringify(first.toJSON()));
 		first.dispose();
 		const next = await goalDirector(goals, state).connect();
-		next.restoreCast(saved);
+		next.load(saved);
 		state.done = true;
 		next.tick(1);
 		assert.deepEqual(goalsOf(next), []);
-		const reached = JSON.parse(JSON.stringify(next.exportCast()));
-		next.restoreCast(reached);
+		const reached = JSON.parse(JSON.stringify(next.toJSON()));
+		next.load(reached);
 		assert.deepEqual(goalsOf(next), []);
 		next.dispose();
 	});
@@ -3341,7 +3309,7 @@ describe('the host\'s own watch functions and stringifiers', () => {
 			.withFunctions({ triple: times(3), count: times(10) })
 			.withStringifiers({ number: (v) => `#${v.kind === 'number' ? v.value : '?'}` })
 			.withDefaultKit({ verbs: ['wait'] })
-			.addCharacter({ id: 'Ann' });
+			.addCharacter('Ann');
 		const tripled = director.evaluate('Ann', 'triple(2)');
 		assert.deepEqual(tripled.value, { kind: 'number', value: 6 });
 		assert.ok(director.evaluate('Ann', 'double(2)').error, 'a second call replaces the first');
@@ -3363,7 +3331,7 @@ async function impactDirector(chat:(req:ChatRequest)=>ChatResponse, onVerb:Param
 		.onVerb(onVerb)
 		.withContext((id) => ({ paragraph: scene(), id }))
 		.withKernels(({ id }) => ({ me: dummyEntity(id), others: [], items: [] }));
-	ids.forEach((id) => director.addCharacter({ id, mind: { skipStart: rethinkingThreshold === undefined, rethinkingThreshold } }));
+	ids.forEach((id) => director.addCharacter(id, { mind: { skipStart: rethinkingThreshold === undefined, rethinkingThreshold } }));
 	return director.connect();
 }
 

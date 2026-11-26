@@ -9,7 +9,7 @@ export type PropPart = {
 	key:string;
 	geom:THREE.BufferGeometry;
 	mat:THREE.Material;
-	cast:boolean;
+	castShadow:boolean;
 	x:number;
 	y:number;
 	z:number;
@@ -87,9 +87,9 @@ function at(
 	rx = 0,
 	ry = 0,
 	rz = 0,
-	cast = true,
+	castShadow = true,
 ):PropPart {
-	return { key, geom, mat, cast, x, y, z, rx, ry, rz };
+	return { key, geom, mat, castShadow, x, y, z, rx, ry, rz };
 }
 
 // Broom: straw head bound to a long handle; the whole prop leans on whatever is behind it.

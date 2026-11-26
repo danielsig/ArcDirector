@@ -23,7 +23,7 @@ import { Mind, type MindDeps, type MindSettings } from '../mind/mind.js';
 import type { MindEvent } from '../mind/mind-types.js';
 import { TalkFeature } from '../mind/TalkFeature.js';
 import { missingPart } from '../world/world-verbs.js';
-import type { ArcDirector, CastJSON } from './ArcDirector.js';
+import type { ArcDirector, DirectorJSON } from './ArcDirector.js';
 import type { Feature } from './Feature.js';
 import type { CharacterSpec, CollectiveSpec, GamemasterSpec } from './director-types.js';
 import type { ModelRun } from './ModelSlots.js';
@@ -37,13 +37,13 @@ const OWN_KIT_ONLY = new Set(['think', 'set_identity']);
 /** A character's standing `choose`: its loop, its `until`, and the game time a failed loop rests until. */
 export type Standing = { arc:Arc; until?:string; restUntil:number };
 
-/** What the cast keeps per runner: the spec it was built from, and its per-tick sample cache. */
+/** What `Runners` keeps per runner: the spec it was built from, and its per-tick sample cache. */
 export type Row<TCtx> =
 	| { spec:CharacterSpec<TCtx>; runner:Character<TCtx>; cache:SampleCache }
 	| { spec:CollectiveSpec<TCtx>; runner:Collective<TCtx>; cache:SampleCache }
 	| { spec:GamemasterSpec<TCtx>; runner:Gamemaster<TCtx>; cache:SampleCache };
 
-/** A runner that always thinks with a mind of its own, which the cast attaches and detaches with it. */
+/** A runner that always thinks with a mind of its own, which `Runners` attaches and detaches with it. */
 type MindedRunner<TCtx> = Collective<TCtx> | Gamemaster<TCtx>;
 
 /** A mind's model while it has not resolved: every lease says so. */
@@ -57,12 +57,6 @@ export function collectiveOf<TCtx>(runner:ArcRunner<TCtx>):Collective<TCtx> | nu
 /** The mind a character thinks for itself with (in a collective too); null while its collective's thinks for it. */
 export function ownMindOf<TCtx>(character:Character<TCtx> | undefined):Mind<TCtx> | null {
 	return character?.thinksForItself ? character.mind : null;
-}
-
-/** Remove the spec with `id` from `specs`, and return it. */
-export function remove<TSpec extends { id:string }>(specs:TSpec[], id:string):TSpec | undefined {
-	const i = specs.findIndex((spec) => spec.id === id);
-	return i < 0 ? undefined : specs.splice(i, 1)[0];
 }
 
 /**
@@ -79,19 +73,19 @@ function moveLawsInto<TCtx>(character:Character<TCtx>, collective:CollectiveFiel
 }
 
 /**
- * The cast: the specs added, the character or collective each is wired into, and who belongs where. It checks specs and
+ * The runners: the specs added, the character or collective each is wired into, and who belongs where. It checks specs and
  * kits, wires runners and minds into the director's parts, moves characters between collectives and minds, and builds
- * the cast from a save. A part of {@link ArcDirector}, which keeps the public calls.
+ * the runners from a save. A part of {@link ArcDirector}, which keeps the public calls.
  */
-export class Cast<TCtx> {
-	/** `restoreCast` before the cast is wired: it is built from it then. */
-	public stored:CastJSON | undefined;
+export class Runners<TCtx> {
+	/** `ArcDirector.load` before the runners are wired: they are built from it then. */
+	public stored:DirectorJSON | undefined;
 	public defaultKit:KitSource<TCtx> | undefined;
 	public cooldown = DEFAULT_COOLDOWN;
-	/** Specs from `addCharacter`, in order: the characters on their own when the cast is built or restored. */
-	public readonly solo:CharacterSpec<TCtx>[] = [];
-	public readonly collectiveSpecs:CollectiveSpec<TCtx>[] = [];
-	public readonly gamemasterSpecs:GamemasterSpec<TCtx>[] = [];
+	/** Specs from `addCharacter`, in order: the characters on their own when the runners are built or restored. */
+	public readonly solo = new Map<string, CharacterSpec<TCtx>>();
+	public readonly collectiveSpecs = new Map<string, CollectiveSpec<TCtx> & { characters:Record<string, CharacterSpec<TCtx>> }>();
+	public readonly gamemasterSpecs = new Map<string, GamemasterSpec<TCtx>>();
 	/** Every character spec by id, on its own or in a collective. One id namespace covers characters and collectives. */
 	public readonly specs = new Map<string, CharacterSpec<TCtx>>();
 	/** Every character and collective by id, in the order they were wired. */
@@ -99,7 +93,7 @@ export class Cast<TCtx> {
 	/** Each character's standing `choose`. */
 	public readonly standing = new WeakMap<Character<TCtx>, Standing>();
 	/**
-	 * How each holder of the cast's memories keeps them: its cap and forgetfulness are its mind's settings (its own mind's,
+	 * How each holder of the runners' memories keeps them: its cap and forgetfulness are its mind's settings (its own mind's,
 	 * else its spec's `mind`, else the director's, else the library's), and it keeps with each what it is stirred to.
 	 */
 	private readonly _holding:MemoryHolding = {
@@ -107,7 +101,7 @@ export class Cast<TCtx> {
 		forgetfulness: (holder) => this.settingOf(holder, 'forgetfulness') ?? FORGETFULNESS,
 		feelings: (holder) => this._director.getFeelings()?.stirredOf(holder),
 	};
-	/** Every memory of the cast, once each: each persona's memory is a view of it. */
+	/** Every memory of the runners, once each: each persona's memory is a view of it. */
 	public pool = new MemoryPool(this._holding);
 
 	constructor(private readonly _director:ArcDirector<TCtx>) {}
@@ -128,7 +122,7 @@ export class Cast<TCtx> {
 		return runner?.mind?.settings[key] ?? (runner instanceof Character ? runner.mindSettings?.[key] : undefined) ?? this._director.mindDefaults[key];
 	}
 
-	/** The minds of the cast wired so far: characters' own, then collectives', then gamemasters'. */
+	/** The minds of the runners wired so far: characters' own, then collectives', then gamemasters'. */
 	public minds():Mind<TCtx>[] {
 		return this.ordered().flatMap(({ runner }) => (runner instanceof Character ? ownMindOf(runner) ?? [] : [runner.mind]));
 	}
@@ -144,9 +138,16 @@ export class Cast<TCtx> {
 		return this.rows.get(runner.id)?.cache ?? new SampleCache();
 	}
 
+	/** `spec` as a character on its own, not wired yet: the runners wire it with the rest, or its adder does now. */
+	public addSolo(id:string, spec:CharacterSpec<TCtx>):void {
+		this.claimID(id);
+		this.solo.set(id, spec);
+		this.specs.set(id, spec);
+	}
+
 	/** Throw when a character or collective already has `id`: they share one namespace. */
 	public claimID(id:string):void {
-		if (this.specs.has(id) || [...this.collectiveSpecs, ...this.gamemasterSpecs].some((spec) => spec.id === id)) {
+		if (this.specs.has(id) || this.collectiveSpecs.has(id) || this.gamemasterSpecs.has(id)) {
 			throw new Error(`ArcDirector: '${id}' is already a character, a collective or a gamemaster`);
 		}
 	}
@@ -154,7 +155,7 @@ export class Cast<TCtx> {
 	/** Every runner takes its verbs, cooldown, kit and catalog again, and every mind its deps. */
 	public rewire():void {
 		for (const { spec, runner } of this.rows.values()) {
-			const deps = this.runnerDeps(spec, this.kitOf(spec, runner), () => runner);
+			const deps = this.runnerDeps(runner.id, spec, this.kitOf(runner.id, spec, runner), () => runner);
 			runner.verbs = deps.verbs;
 			runner.cooldown = deps.cooldown ?? DEFAULT_COOLDOWN;
 			runner.kit = deps.kit;
@@ -174,18 +175,21 @@ export class Cast<TCtx> {
 	}
 
 	/** Wire a character: alone, or `into` a collective. `json` restores a save. */
-	public wireCharacter(given:CharacterSpec<TCtx>, json?:CharacterJSON, into?:Collective<TCtx>):Character<TCtx> {
+	public wireCharacter(id:string, given:CharacterSpec<TCtx>, json?:CharacterJSON, into?:Collective<TCtx>):Character<TCtx> {
 		const director = this._director;
 		// A unit tagged with its kind gets that kind's tags too (`Worker`, `Fighter`).
 		const kind = this.kindOf(given.tags);
 		const spec = kind ? { ...given, tags: kind.tags } : given;
-		this.checkNames(spec);
-		const standing = this.standingChoice(spec);
-		const memory = this.pool.view(spec.id, () => this.holdersOf(spec.id));
+		this.checkNames(id, spec);
+		const standing = this.standingChoice(id, spec);
+		const memory = this.pool.view(id, () => this.holdersOf(id));
 		const persona = json ? Persona.fromJSON(json.persona, spec, memory) : new Persona(spec, memory);
-		const kit = this.kitFor(spec);
+		persona.disposition = spec.disposition;
+		persona.temperament = spec.temperament;
+		persona.fieldOfView = spec.fieldOfView;
+		const kit = this.kitFor(id, spec);
 		const character:Character<TCtx> = new Character<TCtx>({
-			...this.runnerDeps(spec, kit, () => character),
+			...this.runnerDeps(id, spec, kit, () => character),
 			pick: () => internalsOf(director).pick(character),
 			persona,
 			tags: spec.tags,
@@ -196,10 +200,10 @@ export class Cast<TCtx> {
 		if (standing) {
 			this.standing.set(character, standing);
 		}
-		this.rows.set(spec.id, { spec, runner: character, cache: new SampleCache() });
+		this.rows.set(id, { spec, runner: character, cache: new SampleCache() });
 		if (!json) {
 			for (const offer of spec.offers ?? []) {
-				director.offers.post({ ...offer, from: spec.id });
+				director.offers.post({ ...offer, from: id });
 			}
 		}
 		if (json) {
@@ -225,24 +229,24 @@ export class Cast<TCtx> {
 	}
 
 	/** A new character `spec` in collective `into` (`collective.addCharacter`). */
-	public addTo(spec:CharacterSpec<TCtx>, into:Collective<TCtx>):Character<TCtx> {
-		this.claimID(spec.id);
-		this.specs.set(spec.id, spec);
-		this.reportMissingNames(spec.kit ? [spec] : []);
-		return this.wireCharacter(spec, undefined, into);
+	public addTo(id:string, spec:CharacterSpec<TCtx>, into:Collective<TCtx>):Character<TCtx> {
+		this.claimID(id);
+		this.specs.set(id, spec);
+		this.reportMissingNames(spec.kit ? [[id, spec]] : []);
+		return this.wireCharacter(id, spec, undefined, into);
 	}
 
-	/** Wire a collective, its characters, and its mind. `cast` restores from a save. */
-	public wireCollective(spec:CollectiveSpec<TCtx>, cast?:CastJSON):Collective<TCtx> {
+	/** Wire a collective, its characters, and its mind. `saved` restores from a save. */
+	public wireCollective(id:string, spec:CollectiveSpec<TCtx>, saved?:DirectorJSON):Collective<TCtx> {
 		const director = this._director;
-		this.checkNames(spec);
-		const json = cast?.collectives[spec.id];
+		this.checkNames(id, spec);
+		const json = saved?.collectives[id];
 		// What it and its characters know between them, its characters as they are when it is read.
-		const memory = this.pool.view(spec.id, () => this.holdersOf(spec.id));
+		const memory = this.pool.view(id, () => this.holdersOf(id));
 		const persona = json ? Persona.fromJSON(json.persona, spec, memory) : new Persona(spec, memory);
 		const mind = json ? Mind.fromJSON<TCtx>(json.mind) : new Mind<TCtx>(spec.mind);
 		const collective:Collective<TCtx> = new Collective<TCtx>({
-			...this.runnerDeps(spec, this.kitFor(spec, true), () => collective),
+			...this.runnerDeps(id, spec, this.kitFor(id, spec, true), () => collective),
 			pick: () => internalsOf(director).pick(collective),
 			defaultLawWho: 'units',
 			persona,
@@ -252,13 +256,13 @@ export class Cast<TCtx> {
 		collective.maxUnitsPerCommand = spec.maxUnitsPerCommand;
 		collective.sharing = spec.sharing ?? MemorySharing.PerCharacter;
 		collective.leaverKeepsMemory = spec.leaverKeepsMemory;
-		this.rows.set(spec.id, { spec, runner: collective, cache: new SampleCache() });
-		const ids = json ? json.characters : (spec.characters ?? []).map((c) => c.id);
+		this.rows.set(id, { spec, runner: collective, cache: new SampleCache() });
+		const memberIDs = json ? json.characters : Object.keys(spec.characters ?? {});
 		const chiefID = json ? json.commander : spec.commander;
-		for (const id of ids) {
-			const own = this.specs.get(id) ?? { id };
+		for (const memberID of memberIDs) {
+			const own = this.specs.get(memberID) ?? {};
 			// The commander runs its mind's orders, so without a kit of its own it has its collective's.
-			this.wireCharacter(id === chiefID && !own.kit && spec.kit ? { ...own, kit: spec.kit } : own, cast?.characters[id], collective);
+			this.wireCharacter(memberID, memberID === chiefID && !own.kit && spec.kit ? { ...own, kit: spec.kit } : own, saved?.characters[memberID], collective);
 		}
 		if (json) {
 			internalsOf(collective).load(json);
@@ -269,7 +273,7 @@ export class Cast<TCtx> {
 		if (chiefID) {
 			const chief = collective.character(chiefID);
 			if (!chief) {
-				throw new Error(`ArcDirector: no '${chiefID}' in '${spec.id}' to command it`);
+				throw new Error(`ArcDirector: no '${chiefID}' in '${id}' to command it`);
 			}
 			collective.commander = chief;
 		}
@@ -278,23 +282,23 @@ export class Cast<TCtx> {
 		return collective;
 	}
 
-	/** Wire a gamemaster and its mind. `cast` restores from a save. */
-	public wireGamemaster(spec:GamemasterSpec<TCtx>, cast?:CastJSON):Gamemaster<TCtx> {
-		this.checkNames(spec);
-		const json = cast?.gamemasters?.[spec.id];
-		const memory = this.pool.view(spec.id, () => [spec.id]);
+	/** Wire a gamemaster and its mind. `saved` restores from a save. */
+	public wireGamemaster(id:string, spec:GamemasterSpec<TCtx>, saved?:DirectorJSON):Gamemaster<TCtx> {
+		this.checkNames(id, spec);
+		const json = saved?.gamemasters?.[id];
+		const memory = this.pool.view(id, () => [id]);
 		const persona = json ? Persona.fromJSON(json.persona, spec, memory) : new Persona(spec, memory);
 		const mind = json ? Mind.fromJSON<TCtx>(json.mind) : new Mind<TCtx>(spec.mind);
 		const gamemaster:Gamemaster<TCtx> = new Gamemaster<TCtx>({
-			...this.runnerDeps(spec, this.gamemasterKit(spec), () => gamemaster),
+			...this.runnerDeps(id, spec, this.gamemasterKit(spec), () => gamemaster),
 			pick: () => internalsOf(this._director).pick(gamemaster),
 			persona,
 			mind,
 			director: this._director,
-			commands: spec.commands,
+			canCommand: spec.canCommand,
 			gauges: spec.gauges,
 		});
-		this.rows.set(spec.id, { spec, runner: gamemaster, cache: new SampleCache() });
+		this.rows.set(id, { spec, runner: gamemaster, cache: new SampleCache() });
 		if (json) {
 			internalsOf(gamemaster).load(json);
 			for (const law of spec.laws ?? []) {
@@ -306,42 +310,45 @@ export class Cast<TCtx> {
 		return gamemaster;
 	}
 
-	/** A gamemaster spec's kit, else the stock gamemaster verbs this director registers ({@link GAMEMASTER_VERBS}). */
+	/**
+	 * A gamemaster spec's kit, else the stock gamemaster verbs this director registers ({@link GAMEMASTER_VERBS}) and no
+	 * tools: its prompt lists what stands, and a lookup was never worth the requests it cost a small model.
+	 */
 	private gamemasterKit(spec:GamemasterSpec<TCtx>):KitSource<TCtx> {
-		return spec.kit ?? { verbs: GAMEMASTER_VERBS.filter((verb) => this._director.verbs.has(verb)) };
+		return spec.kit ?? { verbs: GAMEMASTER_VERBS.filter((verb) => this._director.verbs.has(verb)), tools: [] };
 	}
 
 	/** The kit `runner`, built from `spec`, runs with: {@link kitFor} its kind's, a gamemaster's own default. */
-	private kitOf(spec:Row<TCtx>['spec'], runner:ArcRunner<TCtx>):KitSource<TCtx> {
-		return runner instanceof Gamemaster ? this.gamemasterKit(spec) : this.kitFor(spec, runner instanceof Collective);
+	private kitOf(id:string, spec:Row<TCtx>['spec'], runner:ArcRunner<TCtx>):KitSource<TCtx> {
+		return runner instanceof Gamemaster ? this.gamemasterKit(spec) : this.kitFor(id, spec, runner instanceof Collective);
 	}
 
 	/**
-	 * Build every character and collective from the specs added here, or from `cast` under them: then the save
+	 * Build every character and collective from the specs added here, or from `saved` under them: then the save
 	 * says who belongs to which collective, and who is on their own, and each feature with a `saveKey` loads its part first.
 	 */
-	public wireAll(cast?:CastJSON):void {
-		if (cast) {
-			this.loadFeatures(cast.features);
-			this.pool = MemoryPool.fromJSON(cast.memories, this._holding);
+	public wireAll(saved?:DirectorJSON):void {
+		if (saved) {
+			this.loadFeatures(saved.features);
+			this.pool = MemoryPool.fromJSON(saved.memories, this._holding);
 		}
-		const members = new Set(Object.values(cast?.collectives ?? {}).flatMap((c) => c.characters));
-		const solo = new Set(this.solo.map((spec) => spec.id));
-		for (const id of Object.keys(cast?.characters ?? {})) {
+		const members = new Set(Object.values(saved?.collectives ?? {}).flatMap((c) => c.characters));
+		const solo = new Set(this.solo.keys());
+		for (const id of Object.keys(saved?.characters ?? {})) {
 			if (!members.has(id) && !solo.has(id) && this.specs.has(id)) {
 				solo.add(id);
 			}
 		}
 		for (const id of solo) {
 			if (!members.has(id)) {
-				this.wireCharacter(this.specs.get(id)!, cast?.characters[id]);
+				this.wireCharacter(id, this.specs.get(id)!, saved?.characters[id]);
 			}
 		}
-		for (const spec of this.collectiveSpecs) {
-			this.wireCollective(spec, cast);
+		for (const [id, spec] of this.collectiveSpecs) {
+			this.wireCollective(id, spec, saved);
 		}
-		for (const spec of this.gamemasterSpecs) {
-			this.wireGamemaster(spec, cast);
+		for (const [id, spec] of this.gamemasterSpecs) {
+			this.wireGamemaster(id, spec, saved);
 		}
 	}
 
@@ -362,7 +369,7 @@ export class Cast<TCtx> {
 	}
 
 	/** Every feature loads its part of `saved`, by its `saveKey`: one with none, or none saved, its fresh state. */
-	private loadFeatures(saved:CastJSON['features']):void {
+	private loadFeatures(saved:DirectorJSON['features']):void {
 		for (const feature of internalsOf(this._director).features) {
 			feature.load(feature.saveKey === undefined ? undefined : saved?.[feature.saveKey]);
 		}
@@ -421,13 +428,13 @@ export class Cast<TCtx> {
 	}
 
 	/** A spec naming a System One or a chat model this director lacks is a typo; caught when it is wired. */
-	private checkNames(spec:{ id:string; systemOne?:string | null; mind?:MindSettings; goals?:Goal<TCtx>[] }):void {
+	private checkNames(id:string, spec:{ systemOne?:string | null; mind?:MindSettings; goals?:Goal<TCtx>[] }):void {
 		const models = this._director.models;
 		if (spec.systemOne && !models.has(spec.systemOne)) {
-			throw new Error(`ArcDirector: '${spec.id}' names System One '${spec.systemOne}', which was never added`);
+			throw new Error(`ArcDirector: '${id}' names System One '${spec.systemOne}', which was never added`);
 		}
 		if (spec.mind?.model !== undefined && !models.has(spec.mind.model)) {
-			throw new Error(`ArcDirector: '${spec.id}' names model '${spec.mind.model}', which was never added`);
+			throw new Error(`ArcDirector: '${id}' names model '${spec.mind.model}', which was never added`);
 		}
 		// A typo in a goal's watch would leave it open for good: it throws now, as a law's does, not silently in play.
 		for (const { until } of spec.goals ?? []) {
@@ -438,15 +445,15 @@ export class Cast<TCtx> {
 	}
 
 	/**
-	 * `spec.choose` as `loop(choose(goal, …choices), until)`, checked as the cast is wired so a typo throws then, not
+	 * `spec.choose` as `loop(choose(goal, …choices), until)`, checked as the runners are wired so a typo throws then, not
 	 * mid-game. Its choices may use any registered verb.
 	 */
-	private standingChoice(spec:CharacterSpec<TCtx>):Standing | undefined {
+	private standingChoice(id:string, spec:CharacterSpec<TCtx>):Standing | undefined {
 		if (!spec.choose) {
 			return undefined;
 		}
 		if (spec.mind) {
-			throw new Error(`ArcDirector: '${spec.id}' has both choose and mind; give it one`);
+			throw new Error(`ArcDirector: '${id}' has both choose and mind; give it one`);
 		}
 		const verbs = this._director.verbs;
 		const { goal, until, choices } = spec.choose;
@@ -463,7 +470,7 @@ export class Cast<TCtx> {
 			return { arc, until, restUntil: 0 };
 		}
 		catch (err) {
-			throw new Error(`ArcDirector: '${spec.id}' choose: ${err instanceof Error ? err.message : String(err)}`);
+			throw new Error(`ArcDirector: '${id}' choose: ${err instanceof Error ? err.message : String(err)}`);
 		}
 	}
 
@@ -471,13 +478,13 @@ export class Cast<TCtx> {
 	 * A spec's kit, else the default one. Something that can run no verb is a mistake, so it throws. A collective
 	 * gets `OWN_KIT_ONLY` only from a kit of its own.
 	 */
-	private kitFor(spec:{ id:string; kit?:KitSource<TCtx>; tags?:readonly string[] }, collective = false):KitSource<TCtx> {
+	private kitFor(id:string, spec:{ kit?:KitSource<TCtx>; tags?:readonly string[] }, collective = false):KitSource<TCtx> {
 		const kit = spec.kit ?? this.kindOf(spec.tags)?.kit ?? this.defaultKit;
 		if (!kit) {
-			throw new Error(`ArcDirector: '${spec.id}' has no kit; give it one, or call withDefaultKit`);
+			throw new Error(`ArcDirector: '${id}' has no kit; give it one, or call withDefaultKit`);
 		}
 		if (typeof kit !== 'function' && kit.verbs.length === 0) {
-			throw new Error(`ArcDirector: '${spec.id}' has a kit with no verbs`);
+			throw new Error(`ArcDirector: '${id}' has a kit with no verbs`);
 		}
 		if (!collective || spec.kit) {
 			return kit;
@@ -538,23 +545,27 @@ export class Cast<TCtx> {
 	}
 
 	/** Throw for kit names nothing registers: in `specs`, or in the default kit and every spec waiting to be wired. */
-	public reportMissingNames(specs?:{ id:string; kit?:KitSource<TCtx> }[]):void {
+	public reportMissingNames(specs?:[string, { kit?:KitSource<TCtx> }][]):void {
 		const out:string[] = [];
 		if (!specs && this.defaultKit && typeof this.defaultKit !== 'function') {
 			this.scanKit(this.defaultKit, 'default kit', out);
 		}
-		const list = specs ?? [...this.solo, ...this.collectiveSpecs.flatMap((spec) => [spec, ...(spec.characters ?? []).filter((c) => c.kit)]), ...this.gamemasterSpecs.filter((spec) => spec.kit)];
-		for (const spec of list) {
+		const list = specs ?? [
+			...this.solo,
+			...[...this.collectiveSpecs].flatMap(([id, spec]) => [[id, spec] as const, ...Object.entries(spec.characters ?? {}).filter(([, c]) => c.kit)]),
+			...[...this.gamemasterSpecs].filter(([, spec]) => spec.kit),
+		];
+		for (const [id, spec] of list) {
 			const src = spec.kit ?? (typeof this.defaultKit === 'function' || specs ? this.defaultKit : undefined);
 			if (!src) {
 				continue;
 			}
-			const read = this.readKit(src, spec.id);
+			const read = this.readKit(src, id);
 			if (read.error) {
 				out.push(read.error);
 			}
 			else if (read.kit) {
-				this.scanKit(read.kit, spec.id, out);
+				this.scanKit(read.kit, id, out);
 			}
 		}
 		if (out.length > 0) {
@@ -563,11 +574,11 @@ export class Cast<TCtx> {
 	}
 
 	/** The deps every runner gets: dispatch through the director, its catalog, its kit. `runner` is the one built from them. */
-	private runnerDeps(spec:{ id:string; laws?:LawSpec[]; maxLaws?:number; cooldown?:number }, kit:KitSource<TCtx>, runner:()=>ArcRunner<TCtx>):RunnerOptions<TCtx> {
+	private runnerDeps(id:string, spec:{ laws?:LawSpec[]; maxLaws?:number; cooldown?:number }, kit:KitSource<TCtx>, runner:()=>ArcRunner<TCtx>):RunnerOptions<TCtx> {
 		const director = this._director;
 		const { dispatcher, watches, worldVerbs } = internalsOf(director);
 		return {
-			id: spec.id,
+			id,
 			verbs: director.verbs,
 			context: () => director.contextOf(runner().voice.id),
 			execute: async (step, ctx, signal) => dispatcher.dispatch(runner(), step, ctx, signal),
@@ -579,6 +590,7 @@ export class Cast<TCtx> {
 			talk: () => director.getFeature(TalkFeature<TCtx>),
 			catalog: watches.kernels ? () => watches.catalog(runner()) : undefined,
 			stepStarts: (step) => internalsOf(director).features.forEach((feature) => feature.stepStarts(runner(), step)),
+			stepEnded: (step, result) => internalsOf(director).features.forEach((feature) => feature.stepEnded(runner(), step, result)),
 			kit,
 			laws: spec.laws,
 			maxLaws: spec.maxLaws,

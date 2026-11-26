@@ -11,7 +11,7 @@ import { findObject, isLiving } from '../../director/names';
 import { BODY_VERBS, BUILDING_VERB_INSTRUCTIONS, GAME_VERBS } from '../../director/game-verbs';
 import { fightVerbs } from '../../director/fight-verbs';
 import { roomBounds, type NPCSpawnDef } from '../../world/spawn';
-import { STAFF, SWORD, lived, mindsOf, type CastMember, type SceneCast } from '../scene';
+import { STAFF, SWORD, lived, mindsOf, type SceneCharacter, type SceneCharacters } from '../scene';
 import type { CharacterCtx, SceneGoals, SceneHooks } from '../../director/game-types';
 import { Door } from '../../kit/door/door';
 import { Inscription } from '../../kit/inscription/inscription';
@@ -27,7 +27,7 @@ function delver(meshID:string, x:number, z:number, hp:number, extra:Partial<NPCS
  * A monster of the Horde, as dangerous as its fight role says. Only the CultWitch and the HollowKing are quick enough to
  * dodge; the rest take every blow that reaches them.
  */
-function monster(id:string, role:string, meshID:string, x:number, z:number, hp:number, extra:Partial<NPCSpawnDef> = {}):CastMember {
+function monster(id:string, role:string, meshID:string, x:number, z:number, hp:number, extra:Partial<NPCSpawnDef> = {}):SceneCharacter {
 	return { id, tags: [role], of: 'Horde', body: delver(meshID, x, z, hp, { evasive: false, ...extra }) };
 }
 
@@ -44,7 +44,7 @@ const KING = monster('HollowKing', 'Knight', 'SkeletonKing', 54, 11, 36, {
 const BOSS = KING.id;
 
 /** The Horde's monsters, room by room. */
-const MONSTERS:CastMember[] = [
+const MONSTERS:SceneCharacter[] = [
 	// Pillared Hall.
 	monster('Ghoul1', 'Knight', 'Ghoul', 10, 17, 16),
 	monster('Ghoul2', 'Blade', 'Ghoul', 13, 21, 10),
@@ -410,7 +410,7 @@ function briefParty(host:GameHost):void {
 
 /** No companion walks alone where monsters are: each is held within reach of the others while one is near. */
 function leashParty(host:GameHost):void {
-	const foes = ():GameObject[] => (HORDE.characters ?? []).map(({ id }) => findObject(host.world, id)).filter(isLiving);
+	const foes = ():GameObject[] => Object.keys(HORDE.characters ?? {}).map((id) => findObject(host.world, id)).filter(isLiving);
 	for (const id of PARTY) {
 		const go = findObject(host.world, id);
 		if (isLiving(go)) {
@@ -431,10 +431,10 @@ function forgetTeam(host:GameHost):void {
 }
 
 /**
- * The party, in the Gatehouse. Their goals come with the cast (`DUNGEON_CAST`). Seraphine has loved Valerius for years; he
+ * The party, in the Gatehouse. Their goals come with the scene's characters (`DUNGEON_CHARACTERS`). Seraphine has loved Valerius for years; he
  * has not the faintest idea, and Morrigan has noticed. Kaelen, the party's archer, is the player.
  */
-export const KNIGHT:CastMember = {
+export const KNIGHT:SceneCharacter = {
 	id: 'Valerius',
 	body: delver('KnightMale', 8, 40.9, 90, { yaw: 0, streams: true, equip: SWORD, moves: ['cleave'] }),
 	mind: {},
@@ -459,7 +459,7 @@ export const KNIGHT:CastMember = {
 	laws: [RALLY, GUARD, STRIKE, REGROUP],
 };
 
-export const HEALER:CastMember = {
+export const HEALER:SceneCharacter = {
 	id: 'Seraphine',
 	body: delver('Shaman', 6, 41, 50, { yaw: 0, streams: true, equip: ['shaman_staff'], packLoot: [{ defID: 'health_potion', name: 'HealthPotion', count: 2 }] }),
 	mind: {},
@@ -483,7 +483,7 @@ export const HEALER:CastMember = {
 	laws: [FLEE, MEND, STRIKE, REGROUP],
 };
 
-export const WITCH:CastMember = {
+export const WITCH:SceneCharacter = {
 	id: 'Morrigan',
 	body: delver('Witch', 7, 40, 50, { yaw: 0, streams: true, equip: STAFF }),
 	mind: {},
@@ -530,14 +530,13 @@ function dangerLaw(name:string, goal:string, choices:string[]):string {
 const OLD_FRIENDS = Object.fromEntries([...PARTY, 'Player'].map((id) => [id, true as const]));
 
 /** Everyone in the crypt but Kaelen: the party, each set on the first step behind its leader, and the Horde. */
-export const DUNGEON_CAST:SceneCast = [
+export const DUNGEON_CHARACTERS:SceneCharacters = [
 	...COMPANIONS.map((member) => ({ ...member, knows: OLD_FRIENDS, goals: roleGoals(member.id, LEADERS[0], STEPS[0], false, 'king') })),
 	...MONSTERS,
 ];
 
 /** Who lies in wait, room by room. They have no voice and never think: their one law wakes them. */
 const HORDE:CollectiveSpec<CharacterCtx> = {
-	id: 'Horde',
 	mind: { rethinkingThreshold: 0, skipMajor: true, skipStart: true, skipStrategic: true },
 	watchesWritable: false,
 	// No mind of its own, but the fast model picks each blow: it reads how the last went ("missed Valerius") and switches.
@@ -564,7 +563,7 @@ function oneDoes(threat:string):string {
 }
 
 /** The monsters room `name` starts with: who stands between the party and that room's step. */
-function lairOf(host:GameHost, name:string):CastMember[] {
+function lairOf(host:GameHost, name:string):SceneCharacter[] {
 	const room = host.scene.rooms?.find((r) => r.name === name);
 	const bounds = room && roomBounds(room);
 	return bounds ? MONSTERS.filter(({ body: { cell: [x, z] } }) => inBounds(bounds, x + 0.5, z + 0.5)) : [];
@@ -850,5 +849,5 @@ export function directDungeon(host:GameHost, director:ArcDirector<CharacterCtx, 
 			},
 			...lairRegions(host),
 		})
-		.addCollective(HORDE);
+		.addCollective('Horde', HORDE);
 }

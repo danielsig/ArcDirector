@@ -1,14 +1,16 @@
 import { isKeptName } from './validate.js';
 import { showNamingText, type NamingText } from '../character/text-with-ids.js';
 import { argKind, TEST_VERB, type VerbRegistry } from './stock-verbs.js';
-import { isArc, type Arc, type ArcResult, type Step, type StepArg } from './arc-types.js';
+import { ArcError, isArc, runsInProgram, type Arc, type ArcResult, type Step, type StepArg } from './arc-types.js';
+import { expandDef } from './arc-defs.js';
+import { showIDList } from './id-list.js';
 import { evaluate } from '../expr/eval.js';
 import { parse } from '../expr/expr-parse.js';
 import { durationSeconds } from '../expr/lex.js';
 import { dummyEntity } from '../expr/natives.js';
 import { watchScore } from '../expr/watch-score.js';
 import { stringifyVal } from '../expr/stringify.js';
-import { isTruthy, Names, SampleCache, type Ast, type Catalog, type ExprVal } from '../expr/expr-types.js';
+import { ABSENT, isTruthy, Names, SampleCache, type Ast, type Catalog, type ExprVal } from '../expr/expr-types.js';
 import type { Law } from './laws.js';
 
 export const DEFAULT_COOLDOWN = 8;
@@ -332,7 +334,7 @@ export function registerWhen(step:Step, session:ArcSession):ArcResult {
 
 /** The name an expression reads through (`fail` in `fail.reason`), when it is a name or a field of one. */
 function rootName(ast:Ast):string | undefined {
-	return ast.type === 'ident' ? ast.name : ast.type === 'member' ? rootName(ast.recv) : undefined;
+	return ast.type === 'ident' ? ast.name : ast.type === 'member' || ast.type === 'index' ? rootName(ast.recv) : undefined;
 }
 
 /** Each step's string args by the name each reads through, if it is one: parsed once per step, not on every run. */
@@ -355,7 +357,94 @@ function rootsOf(step:Step):[key:string, root:string][] {
 	return found;
 }
 
-export function interpolateStep(step:Step, session:ArcSession):Step {
+/** The IDs a step gave back ({@link ArcResult.value}) as a value a name holds: a thing, or a list of them. */
+export function valueOfIDs(ids:string | string[]):ExprVal {
+	return typeof ids === 'string' ? { kind: 'entity', value: dummyEntity(ids) } : { kind: 'list', value: ids.map(valueOfIDs) };
+}
+
+/** Each name a step's arcs give themselves: their `let`s, a loop's `through` name, a `def`'s params, at any depth. */
+function ownNames(step:Step, found = new Set<string>()):Set<string> {
+	if (step.let) {
+		found.add(step.let);
+	}
+	const through = typeof step.args.through === 'string' ? /^\s*(\w+)\s+in\b/.exec(step.args.through)?.[1] : undefined;
+	if (through) {
+		found.add(through);
+	}
+	if (Array.isArray(step.args.params)) {
+		step.args.params.forEach((param) => typeof param === 'string' && found.add(param));
+	}
+	Object.values(step.args).forEach((value) => isArc(value) && value.forEach((inner) => ownNames(inner, found)));
+	return found;
+}
+
+/** The names a program's own steps `let`, in every arc that runs in it: a block, `if`, `loop`, `choose`, `when`, `while`; never in one handed on. */
+function programLets(arc:Arc, found = new Set<string>()):Set<string> {
+	for (const step of arc) {
+		if (step.let && !isKeptName(step.let)) {
+			found.add(step.let);
+		}
+		for (const [key, value] of Object.entries(step.args)) {
+			if (isArc(value) && runsInProgram(step, key)) {
+				programLets(value, found);
+			}
+		}
+	}
+	return found;
+}
+
+/** `arc`'s `let` names start the program's names as no value yet, so reading one before its `let` has run is refused. */
+export function hoistLets(session:ArcSession, arc:Arc):void {
+	for (const name of programLets(arc)) {
+		if (!session.bindings.has(name)) {
+			session.bindings.set(name, ABSENT);
+		}
+	}
+}
+
+/** A value a name holds, as the arg a handed-on arc is filled with: a thing as its ID, things as their IDs, else its text. */
+function fillOf(value:ExprVal, catalog:Catalog):StepArg {
+	if (value.kind === 'entity') {
+		return value.value.id;
+	}
+	if (value.kind === 'list' && value.value.every((item) => item.kind === 'entity')) {
+		return value.value.map((item) => (item as { value:{ id:string } }).value.id);
+	}
+	return value.kind === 'number' || value.kind === 'bool' ? value.value : stringifyVal(value, catalog);
+}
+
+/** `step`'s arg `key`, written `value`, which reads through `root`, as what that name holds in the form its verb takes it; or why it cannot, thrown. */
+function readArg(step:Step, key:string, value:string, root:string, session:ArcSession, catalog:Catalog):StepArg | undefined {
+	if (session.bindings.get(root)?.kind === 'absent') {
+		throw new ArcError(`${root} has no value yet`);
+	}
+	const r = evaluate(value, catalog);
+	// A name a `let` gave that its arg cannot read (`guards[0]`) refuses the step, saying why.
+	if (r.error) {
+		if (root === 'fail') {
+			return undefined;
+		}
+		throw new ArcError(`${key}: ${r.error.message}`);
+	}
+	const spec = session.verbs?.find(step.verb);
+	const kind = argKind(spec, key);
+	const items = r.value.kind === 'list' && kind !== 'text' ? r.value.value : undefined;
+	const ids = items?.every((item) => item.kind === 'entity') ? items.map((item) => (item as { value:{ id:string } }).value.id) : undefined;
+	if (ids && kind !== 'string[]' && kind !== 'expr' && key !== spec?.groupArg) {
+		throw new ArcError(`${step.verb} takes one ${key}, not a list: pick one of ${root}, as in ${root}[0]`);
+	}
+	return ids ? (kind === 'string[]' ? ids : showIDList(ids)) : r.value.kind === 'entity' && kind !== 'text' ? r.value.value.id : stringifyVal(r.value, catalog);
+}
+
+/**
+ * `step` with each arg that reads a name a `let` gave, or `fail`, as that name's value: a thing as its ID, a list of
+ * things as an expression for an arg that takes several, or an array of IDs for a list arg. A name that has no value
+ * yet, or a list where the verb takes one, refuses it, saying why. Each arc it hands on (to another, to a later time:
+ * `command`, `law`, `script`, `quest`, `spawn`, `def`, any verb that takes an arc) is a closure over the names
+ * now: it takes their values wherever it reads them, in a whole arg, a word of a watch, a hole of text or a `through`,
+ * except the names its own steps give. `fail` is not captured: it is read where the step runs.
+ */
+export function interpolateStep(step:Step, session:ArcSession):Step | ArcResult {
 	if (!session.fail && session.bindings.size === 0) {
 		return step;
 	}
@@ -363,17 +452,39 @@ export function interpolateStep(step:Step, session:ArcSession):Step {
 	if (!catalog) {
 		return step;
 	}
-	const args = { ...step.args };
-	let changed = false;
-	for (const [key, root] of rootsOf(step)) {
-		const r = root === 'fail' || session.bindings.has(root) ? evaluate(String(args[key]), catalog) : undefined;
-		if (r && !r.error) {
-			const prose = argKind(session.verbs?.get(step.verb), key) === 'text';
-			args[key] = r.value.kind === 'entity' && !prose ? r.value.value.id : stringifyVal(r.value, catalog);
-			changed = true;
+	try {
+		const args = { ...step.args };
+		for (const [key, root] of rootsOf(step)) {
+			if (root === 'fail' || session.bindings.has(root)) {
+				args[key] = readArg(step, key, String(args[key]), root, session, catalog) ?? args[key];
+			}
 		}
+		// What its arcs give themselves stays theirs: their `let`s, their loops' names, and what a `def` takes as params.
+		const own = new Set<string>(Array.isArray(step.args.params) ? step.args.params.filter((param) => typeof param === 'string') : []);
+		Object.values(step.args).forEach((value) => isArc(value) && value.forEach((inner) => ownNames(inner, own)));
+		// A name with no value yet is no fill: an arc that reads one is refused, never handed a bare word.
+		const handed = [...session.bindings].filter(([name]) => !own.has(name));
+		const unset = new Set(handed.filter(([, value]) => value.kind === 'absent').map(([name]) => name));
+		const given = new Map(handed.filter(([name]) => !unset.has(name)).map(([name, value]) => [name, fillOf(value, catalog)]));
+		if (handed.length > 0) {
+			for (const [key, value] of Object.entries(args)) {
+				if (isArc(value)) {
+					const read = (inner:Step, innerKey:string, text:string):StepArg | undefined => {
+						const root = rootsOf(inner).find(([k]) => k === innerKey)?.[1];
+						return root && (given.has(root) || unset.has(root)) ? readArg(inner, innerKey, text, root, session, catalog) : undefined;
+					};
+					args[key] = expandDef({ params: [...given.keys()], arc: value }, Object.fromEntries(given), session.verbs, read, unset);
+				}
+			}
+		}
+		return { ...step, args };
 	}
-	return changed ? { ...step, args } : step;
+	catch (error) {
+		if (error instanceof ArcError) {
+			return { status: 'failed', verb: step.verb, reason: error.message };
+		}
+		throw error;
+	}
 }
 
 /** Verbs whose `until` is their reaction's, not a race of the step: the step itself ends at once. */

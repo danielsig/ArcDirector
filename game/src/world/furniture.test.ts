@@ -249,7 +249,7 @@ test('a door locked from both sides opens for whoever carries its key, and comes
 
 test('BridgeKeeper carries one key, and the spare lies hidden by the woodpile', () => {
 	const world = glen();
-	const keeper = GLEN.cast.find((member) => member.id === 'BridgeKeeper')!;
+	const keeper = GLEN.characters.find((member) => member.id === 'BridgeKeeper')!;
 	assert.ok(keeper.body.packLoot?.some((loot) => loot.name === 'CottageKey' && loot.defID === 'brass_key'));
 	const spare = world.findNamed('SpareKey')!.transform.position;
 	const pile = planProps(world.terrain).find((spot) => spot.prop === 'woodpile')!;
@@ -259,7 +259,7 @@ test('BridgeKeeper carries one key, and the spare lies hidden by the woodpile', 
 
 test('the forager starts on the T where the trail meets the road to the bridge, on the keeper\'s bank', () => {
 	const terrain = glen().terrain;
-	const [tx, tz] = GLEN.cast.find((member) => member.id === 'Forager')!.body.cell;
+	const [tx, tz] = GLEN.characters.find((member) => member.id === 'Forager')!.body.cell;
 	const at = terrain.tileCenter({ tx, tz });
 	const lines = roadLines(terrain);
 	const meeting = lines.filter((l) => {

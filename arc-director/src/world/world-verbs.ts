@@ -14,6 +14,7 @@ import { awayGoal, scout, type Scouted } from './route.js';
 import { checkDeal, settleDeal } from './deal.js';
 import { RESERVED_TAGS, type HostWorld, type Transfer, type Vec } from './world-types.js';
 import { groundAxes } from './axes.js';
+import { acrossOf, FORMATION_PACES, lineSlots, ringSlots, spreadRadius, wayToward } from './formation.js';
 import { add, centroid, distance, dot, sub, unit } from './vec.js';
 
 /**
@@ -80,7 +81,6 @@ const WANDER_LURE = 1 / 3;
 const WANDER_NEAR = 4;
 const WANDER_SHORT = 1.5;
 const WANDER_MISSES = 3;
-const FORMATION_PACES = 2;
 /** Seconds between looks while far enough away. */
 const FLEE_LOOK = 0.5;
 /** Seconds out of range before a flee counts as escaped. */
@@ -545,24 +545,10 @@ function formationVerb<TCtx>(call:VerbCall<TCtx>, world:HostWorld<unknown>):Prom
 	if (!center) {
 		return { status: 'failed', verb: call.verb, reason: 'no place' };
 	}
-	const [e1, e2] = groundAxes(axesOf(world)!);
-	const ground = (a:number, b:number):Vec => add(e1.map((v) => v * a), e2, b);
-	const slots:Vec[] = [];
-	if (call.verb === 'hold_line') {
-		const facing = placeOf('facing');
-		const way = facing ? sub(facing, center) : undefined;
-		const across = way ? unit(ground(-dot(way, e2), dot(way, e1))) : undefined;
-		const mid = (units.length - 1) / 2;
-		for (let i = 0; i < units.length; i++) {
-			slots.push(add(center, across ?? e1, (i - mid) * paces));
-		}
-	}
-	else {
-		const radius = call.verb === 'spread' ? Math.max(paces, (paces * units.length) / (2 * Math.PI)) : paces;
-		for (let i = 0; i < units.length; i++) {
-			const a = (i / units.length) * Math.PI * 2;
-			slots.push(add(center, ground(Math.cos(a), Math.sin(a)), radius));
-		}
-	}
-	return call.goToPoint(slots[mine]);
+	const plane = groundAxes(axesOf(world)!);
+	const facing = typeof call.args.facing === 'string' ? wayToward(world, [call.args.facing], center) : undefined;
+	const offsets = call.verb === 'hold_line'
+		? lineSlots(units.length, paces, (facing && acrossOf(facing, plane)) ?? plane[0])
+		: ringSlots(units.length, call.verb === 'spread' ? spreadRadius(units.length, paces) : paces, plane);
+	return call.goToPoint(add(center, offsets[mine]));
 }

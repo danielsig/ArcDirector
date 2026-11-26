@@ -65,7 +65,7 @@ export class AsyncWatchesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * A new cast, or one restored from a save: every answer is forgotten, being of a world that is no longer, and each
+	 * New runners, or ones restored from a save: every answer is forgotten, being of a world that is no longer, and each
 	 * question is asked afresh. A run still going ends unheard.
 	 */
 	public override load():void {

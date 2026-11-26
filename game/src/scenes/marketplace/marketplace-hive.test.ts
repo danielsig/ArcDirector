@@ -49,7 +49,7 @@ function marketplace():Marketplace {
 		world.reindex();
 		return go;
 	};
-	for (const member of MARKETPLACE.cast.filter((m) => m.of === 'Sellers')) {
+	for (const member of MARKETPLACE.characters.filter((m) => m.of === 'Sellers')) {
 		spawnNPC(world, bodyOf(member));
 	}
 	for (const { id, cell } of HAWKERS) {
@@ -66,11 +66,11 @@ function marketplace():Marketplace {
 			const go = world.findNamed(id);
 			return go && { world, character: go, npc: go.getComponent(NPCInput)! };
 		});
-	for (const unit of mindsOf(MARKETPLACE.cast, 'Sellers')) {
-		director.addCharacter({ id: unit.id, crowd: unit.crowd, servingSpot: unit.servingSpot, offers: unit.offers, kit: { verbs: ['wait'] } });
+	for (const [id, unit] of Object.entries(mindsOf(MARKETPLACE.characters, 'Sellers'))) {
+		director.addCharacter(id, { crowd: unit.crowd, servingSpot: unit.servingSpot, offers: unit.offers, kit: { verbs: ['wait'] } });
 	}
 	for (const { id, spot } of HAWKERS) {
-		director.addCharacter({ id, crowd: 'line', servingSpot: spot, kit: { verbs: ['wait'] } });
+		director.addCharacter(id, { crowd: 'line', servingSpot: spot, kit: { verbs: ['wait'] } });
 	}
 	return { world, director, spawn };
 }
@@ -79,7 +79,7 @@ function marketplace():Marketplace {
 function shopper(m:Marketplace, id:string, x:number, z:number, vendor:string, leaveGate = 'WestGate'):{ go:GameObject; done:()=>ArcResult | undefined } {
 	const go = m.spawn({ id, meshID: 'Scout', marketplaceNPC: { kind: 'customer', wants: [], leaveGate } }, x, z);
 	let result:ArcResult | undefined;
-	m.director.addCharacter({ id, kit: { verbs: ['go_to'] } });
+	m.director.addCharacter(id, { kit: { verbs: ['go_to'] } });
 	void m.director.character(id)!.perform({ verb: 'go_to', args: { target: vendor } }).then((r) => {
 		result = r;
 	});
@@ -240,7 +240,7 @@ test('a shopper orders sushi only sitting at its bench, and eats it only sitting
 	const bench = m.world.findNamed('SushiStallBench')!;
 	const { x, z } = bench.transform.position;
 	m.spawn({ id: 'Mira', meshID: 'Scout', wallet: 10, marketplaceNPC: { kind: 'customer', wants: ['Sushi'], leaveGate: 'WestGate' } }, x, z - 3);
-	m.director.addCharacter({ id: 'Mira', kit: { verbs: ['offer', 'sit', 'use'] } });
+	m.director.addCharacter('Mira', { kit: { verbs: ['offer', 'sit', 'use'] } });
 	const mira = m.director.character('Mira')!;
 	const go = m.world.findNamed('Mira')!;
 	// A roll in hand from before: not to be eaten standing.

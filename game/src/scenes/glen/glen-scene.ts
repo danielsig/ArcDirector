@@ -9,7 +9,7 @@ import { BODY_VERBS, BUILDING_VERB_INSTRUCTIONS, doClose, doRead, FISH_VERB, GAM
 import { withReceived, type CharacterCtx, type SceneGoals } from '../../director/game-types';
 import { glenTheme } from '../../audio/songs';
 import { GLEN_LOOK } from '../../render/look';
-import { lived, type CastMember, type Scene } from '../scene';
+import { lived, type Scene, type SceneCharacter } from '../scene';
 import { GLEN_CHUNKS } from './glen-map';
 import { GLEN_KNOWLEDGE } from './glen-knowledge';
 import { compactName, findCarried, itemMatchesName, listCarried } from '../../items/inventory';
@@ -32,7 +32,7 @@ function ate(defID:string):(ctx:CharacterCtx)=>boolean {
 	return ({ character }) => !!character.getComponent(Belly)?.ate.includes(defID);
 }
 
-const FORAGER:CastMember = {
+const FORAGER:SceneCharacter = {
 	id: 'Forager',
 	body: {
 		meshID: 'Scout',
@@ -100,7 +100,7 @@ const FORAGER:CastMember = {
 	watchesWritable: true,
 };
 
-const BRIDGE_KEEPER:CastMember = {
+const BRIDGE_KEEPER:SceneCharacter = {
 	id: 'BridgeKeeper',
 	body: {
 		meshID: 'Robe',
@@ -160,7 +160,7 @@ const BRIDGE_KEEPER:CastMember = {
 	pinnedWatches: { looksUp: LOOKS_UP },
 };
 
-const ANGLER:CastMember = {
+const ANGLER:SceneCharacter = {
 	id: 'Angler',
 	body: {
 		meshID: 'VillagerMale',
@@ -411,7 +411,7 @@ export const GLEN:Scene = {
 	carried: 'everyone',
 	inspect: true,
 	chunks: GLEN_CHUNKS,
-	cast: [FORAGER, BRIDGE_KEEPER, ANGLER].map(withReceived),
+	characters: [FORAGER, BRIDGE_KEEPER, ANGLER].map(withReceived),
 	ravens: [{ x: 8.5, z: 12.5, yaw: 1 }, { x: 9.3, z: 13.4, yaw: -2 }, { x: 15.5, z: 26.5 }],
 	ambient: 'A windy river glen.',
 	keys: [{ key: 'E on a chair or bed', action: 'Sit or Sleep' }, { key: 'F on RiverChair', action: 'Fish' }],

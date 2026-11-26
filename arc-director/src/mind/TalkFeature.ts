@@ -111,7 +111,7 @@ export type TalkFields<TCtx> = FeatureFields<TCtx> & {
  * Every mind gets the `earshot` sense and tool, the sense ending in how its voice talks unasked (its spec's `talk`, else
  * `withTalk({ instructions })`; `TalkInstructions`); a reply's `say` to someone out of earshot with no way there, or a verb
  * toward someone it found no way to while the way is still blocked, goes back to it. Added to a director it listens
- * through the cast's minds; on its own, through the solo characters handed it ({@link TalkFields.listen}). The rules:
+ * through the runners' minds; on its own, through the solo characters handed it ({@link TalkFields.listen}). The rules:
  * the README's Talk and map.
  */
 export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
@@ -205,7 +205,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * Each listener by a character it listens through: on a director, the runner whose mind thinks for each in the cast
+	 * Each listener by a character it listens through: on a director, the runner whose mind thinks for each of them
 	 * (`ArcRunner.owner`). A collective listens through each of its characters, and hears each line once, from whichever
 	 * heard it best.
 	 */
@@ -242,7 +242,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * everyone the host lets hear it, and no one turns to it. How it is shown is the host's (`onSpoke`).
 	 */
 	private bodiless(id:string):boolean {
-		return this.attached && internalsOf(this.director).cast.rows.get(id)?.runner.embodied === false;
+		return this.attached && internalsOf(this.director).runners.rows.get(id)?.runner.embodied === false;
 	}
 
 	/** Whether `listenerID` would make out `speakerID`'s words said `as` a tone, not just hear them muffled. */
@@ -414,7 +414,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		const feeling = this.feelingOf(speakerID);
 		const how = { ...tone ? { as } : {}, ...feeling ? { feeling } : {} };
 		// Kept by id from the speaker's words once: each listener hears its own names, a screen the speaker's.
-		const book = this.attached ? internalsOf(this.director).cast.rows.get(speakerID)?.runner.mind?.persona.names : undefined;
+		const book = this.attached ? internalsOf(this.director).runners.rows.get(speakerID)?.runner.mind?.persona.names : undefined;
 		// A voice's name stays a word: said aloud, it names no one the listener could tell.
 		const line = book ? parseTextWithIDs(this.aloud(speakerID, spoken, book, targets), (word) => [book.idOf(word)].find((id) => id === undefined || personOf(id) === id)) : [spoken];
 		const display = (id:string):string => book?.display(id) ?? id;
@@ -669,7 +669,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** How its voice talks unasked: its own {@link TalkStyle}, else the director's instructions; none without either. */
 	private talkOf(mind:Mind<TCtx>):string | undefined {
-		return talkLine(this.attached ? internalsOf(this.director).cast.specs.get(mind.thinkThread())?.talk : undefined, this.config.instructions);
+		return talkLine(this.attached ? internalsOf(this.director).runners.specs.get(mind.thinkThread())?.talk : undefined, this.config.instructions);
 	}
 
 	public get tool():ToolSpec<TCtx> {

@@ -91,13 +91,13 @@ describe('Feature', () => {
 		]));
 	});
 
-	it('meets the cast: joining, moving, leaving', async () => {
+	it('meets the runners: joining, moving, leaving', async () => {
 		const heard:string[] = [];
 		const built = director()
-			.addCharacter({ id: 'Ada', mind: {} })
-			.addCollective({ id: 'Watch', characters: [{ id: 'Bo' }] });
+			.addCharacter('Ada', { mind: {} })
+			.addCollective('Watch', { characters: { Bo: {} } });
 		built.tick(0.1);
-		// Added once the cast is wired, it meets everyone in it.
+		// Added once the runners are wired, it meets everyone in it.
 		built.addFeature(new Recorder('f', heard));
 		assert.deepEqual(heard, ['f install', 'f added Ada', 'f added Watch', 'f added Bo']);
 		heard.length = 0;
@@ -117,31 +117,31 @@ describe('Feature', () => {
 		assert.throws(() => director().addFeature(feature), /one director/);
 	});
 
-	it('keeps its state over a save, under its saveKey, whether restored before or after the cast is wired', () => {
-		const first = director().addCharacter({ id: 'Ada' }).addFeature(new Tally());
+	it('keeps its state over a save, under its saveKey, whether restored before or after the runners are wired', () => {
+		const first = director().addCharacter('Ada').addFeature(new Tally());
 		first.getFeature(Tally)!.count = 7;
-		const saved = JSON.parse(JSON.stringify(first.exportCast()));
+		const saved = JSON.parse(JSON.stringify(first.toJSON()));
 		assert.deepEqual(saved.features.tally, { count: 7 });
 
-		const early = director().addCharacter({ id: 'Ada' }).addFeature(new Tally());
-		early.restoreCast(saved);
-		assert.deepEqual(early.getFeature(Tally)!.loaded, [], 'loads as the cast is wired');
+		const early = director().addCharacter('Ada').addFeature(new Tally());
+		early.load(saved);
+		assert.deepEqual(early.getFeature(Tally)!.loaded, [], 'loads as the runners are wired');
 		early.tick(0.1);
 		assert.equal(early.getFeature(Tally)!.count, 7);
 
-		const late = director().addCharacter({ id: 'Ada' }).addFeature(new Tally());
+		const late = director().addCharacter('Ada').addFeature(new Tally());
 		late.tick(0.1);
 		late.getFeature(Tally)!.count = 2;
-		late.restoreCast(saved);
+		late.load(saved);
 		assert.equal(late.getFeature(Tally)!.count, 7);
 	});
 
 	it('ignores state no feature here saves as, and loads nothing for one the save lacks', () => {
-		const saved = JSON.parse(JSON.stringify(director().addCharacter({ id: 'Ada' }).exportCast()));
+		const saved = JSON.parse(JSON.stringify(director().addCharacter('Ada').toJSON()));
 		saved.features.ghost = { haunts: 'Ada' };
-		const next = director().addCharacter({ id: 'Ada' }).addFeature(new Tally());
+		const next = director().addCharacter('Ada').addFeature(new Tally());
 		next.getFeature(Tally)!.count = 3;
-		next.restoreCast(saved);
+		next.load(saved);
 		next.tick(0.1);
 		assert.deepEqual(next.getFeature(Tally)!.loaded, [undefined]);
 		assert.equal(next.getFeature(Tally)!.count, 0);

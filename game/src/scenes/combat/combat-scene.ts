@@ -1,5 +1,5 @@
 import type { GameObject } from '@arc-director/kindling';
-import { DEFAULT_VERB_INSTRUCTIONS, type Character, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type StandingChoice } from 'arc-director';
+import { DEFAULT_VERB_INSTRUCTIONS, type Character, type CharacterSpec, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type StandingChoice } from 'arc-director';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { Celebrating, Vitals, idOf } from '../../engine/components';
 import type { HudGoal } from '../../ui/hud-model';
@@ -14,7 +14,7 @@ import { COMBAT_CHUNKS } from './combat-map';
 import { COMBAT_KNOWLEDGE } from './combat-knowledge';
 import { HEROS_MIGHT } from '../../audio/songs';
 import { GLEN_LOOK } from '../../render/look';
-import { BOW, STAFF, SWORD, SWORD_KEYS, lived, mindsOf, type CastMember, type Scene, type SceneCast } from '../scene';
+import { BOW, STAFF, SWORD, SWORD_KEYS, lived, mindsOf, type Scene, type SceneCharacter, type SceneCharacters } from '../scene';
 
 /** Whether its character sees an enemy: in sight range with nothing in the way. `others` alone is everyone on the map. */
 const ENEMY_IN_SIGHT = `some(others.filter("enemy").nearby(${SIGHT}))`;
@@ -129,8 +129,8 @@ const FIGHT_DOCTRINE = [
 ].join(' ');
 
 /** Scene facts only: stats, who is whose, and what is yours to do. Doctrine is {@link FIGHT_DOCTRINE}. */
-function partyStory(party:string, units:{ id:string; tags?:string[] }[]):MemoryDraft {
-	const yours = units.filter((u) => !u.tags?.includes('Captain')).map((u) => `${u.id} (${u.tags?.[0]})`).join(', ');
+function partyStory(party:string, units:Record<string, CharacterSpec<CharacterCtx>>):MemoryDraft {
+	const yours = Object.entries(units).filter(([, u]) => !u.tags?.includes('Captain')).map(([id, u]) => `${id} (${u.tags?.[0]})`).join(', ');
 	const text = [
 		`You command ${party}. Win.`,
 		formatFightRules(),
@@ -181,7 +181,7 @@ const LIVES:Record<string, MemoryDraft[]> = {
  * east. A captain keeps its own laws; a unit defends on its own (`roleChoice`) whenever its captain has issued it
  * nothing: it holds its line and blocks, and attacks only on its orders.
  */
-function fighter(id:string, role:'Captain' | 'Witch' | 'Knight' | 'Archer' | 'Blade', meshID:string, x:number, z:number, hp:number, equip:string[]):CastMember {
+function fighter(id:string, role:'Captain' | 'Witch' | 'Knight' | 'Archer' | 'Blade', meshID:string, x:number, z:number, hp:number, equip:string[]):SceneCharacter {
 	const dawn = x < 32;
 	const mind = role === 'Captain' ? { tags: ['Captain', 'Healer'], laws: CAPTAIN_LAWS } : { tags: [role], kit: ROLE_KITS[role], choose: roleChoice(role) };
 	const body = { meshID, cell: [x, z] as [number, number], yaw: dawn ? -Math.PI / 2 : Math.PI / 2, equip, hp, team: dawn ? DAWN_COLORS : DUSK_COLORS };
@@ -192,7 +192,7 @@ function fighter(id:string, role:'Captain' | 'Witch' | 'Knight' | 'Archer' | 'Bl
  * Each party starts in its colonnade a couple of paces behind its places by the sanctum's gap: Dawn in the west, Dusk in
  * the east. The sanctum and its dais lie between them.
  */
-const CAST:SceneCast = [
+const CHARACTERS:SceneCharacters = [
 	fighter('Dawn', 'Captain', 'Shaman', 22, 16, 12, ['shaman_staff']),
 	fighter('Cinder', 'Witch', 'Witch', 23, 19, 12, STAFF),
 	fighter('Brune', 'Knight', 'KnightMale', 24, 14, 28, SWORD),
@@ -205,34 +205,43 @@ const CAST:SceneCast = [
 	fighter('Flint', 'Blade', 'VillagerMale', 39, 17, 20, SWORD),
 ];
 
+/** A party of the scene: its collective's id and spec, and the name the player sees for it. */
+interface Party {
+	id:string;
+	name:string;
+	spec:CollectiveSpec<CharacterCtx>;
+}
+
 /**
- * A party of the cast, led by its captain, who sounds as its `manner` says: the captain's own, since a party speaks as
+ * A party of the characters, led by its captain, who sounds as its `manner` says: the captain's own, since a party speaks as
  * whoever commands it, so one who takes over after it falls speaks for itself.
  */
-function party(id:string, traits:string[], manner:string):CollectiveSpec<CharacterCtx> {
-	const units = mindsOf(CAST, id).map((unit) => (unit.tags?.includes('Captain')
-		? { ...unit, identity: { role: 'Commander', traits }, memories: [...unit.memories ?? [], voice(manner)] }
-		: unit));
+function party(id:string, name:string, traits:string[], manner:string):Party {
+	const units = Object.fromEntries(Object.entries(mindsOf(CHARACTERS, id)).map(([unit, spec]) => [unit, spec.tags?.includes('Captain')
+		? { ...spec, identity: { role: 'Commander', traits }, memories: [...spec.memories ?? [], voice(manner)] }
+		: spec]));
 	return {
 		id,
-		// Its commander plans when its watches say something changed; its units' System One picks each swing.
-		mind: { model: 'quick' },
-		watchesWritable: false,
-		pinnedWatches: PARTY_WATCHES,
-		pinnedSightFocus: ['isHurt(it)'],
-		kit: FIGHT,
-		commander: units.find((unit) => unit.tags?.includes('Captain'))!.id,
-		memories: [partyStory(id, units)],
-		goals: PARTY_GOALS,
-		characters: units,
+		name,
+		spec: {
+			// Its commander plans when its watches say something changed; its units' System One picks each swing.
+			mind: { model: 'quick' },
+			watchesWritable: false,
+			pinnedWatches: PARTY_WATCHES,
+			pinnedSightFocus: ['isHurt(it)'],
+			kit: FIGHT,
+			commander: Object.keys(units).find((unit) => units[unit].tags?.includes('Captain'))!,
+			memories: [partyStory(id, units)],
+			goals: PARTY_GOALS,
+			characters: units,
+		},
 	};
 }
 
-const DAWN = party('DawnParty', ['booming', 'boastful', 'warm', 'stubbornly optimistic', 'captain'], 'I am Dawn, and I fight like a bonfire: loud, hot, and impossible to ignore. I bellow orders as if the whole ruin were my audience and I call my units by name, always as if they were the finest soldiers alive. I brag before a charge and laugh at a wound, even my own. I never admit a fight is lost; a setback is only a bad morning. I lecture Dusk across the sanctum like an old rival I secretly respect.');
-const DUSK = party('DuskParty', ['sardonic', 'theatrical', 'gloating', 'ruthless', 'captain'], 'I am Dusk, and I love the sound of my own voice. I narrate the fight like a cruel play and I am the villain who enjoys it: every order comes with a sneer, a taunt or a sly joke at the enemy\'s expense. I name each unit I send like I am casting them in a tragedy, and I gloat over every kill and mock every miss, theirs and mine. I flatter my units when they please me and pity them when they fail. I trade barbs with Dawn across the sanctum, because I cannot let that sunrise-worshipping loudmouth have the last word.');
+const DAWN = party('DawnParty', 'Dawn', ['booming', 'boastful', 'warm', 'stubbornly optimistic', 'captain'], 'I am Dawn, and I fight like a bonfire: loud, hot, and impossible to ignore. I bellow orders as if the whole ruin were my audience and I call my units by name, always as if they were the finest soldiers alive. I brag before a charge and laugh at a wound, even my own. I never admit a fight is lost; a setback is only a bad morning. I lecture Dusk across the sanctum like an old rival I secretly respect.');
+const DUSK = party('DuskParty', 'Dusk', ['sardonic', 'theatrical', 'gloating', 'ruthless', 'captain'], 'I am Dusk, and I love the sound of my own voice. I narrate the fight like a cruel play and I am the villain who enjoys it: every order comes with a sneer, a taunt or a sly joke at the enemy\'s expense. I name each unit I send like I am casting them in a tragedy, and I gloat over every kill and mock every miss, theirs and mine. I flatter my units when they please me and pity them when they fail. I trade barbs with Dawn across the sanctum, because I cannot let that sunrise-worshipping loudmouth have the last word.');
 
-/** The scene's parties and the name the player sees for each. */
-const PARTIES = [{ spec: DAWN, name: 'Dawn' }, { spec: DUSK, name: 'Dusk' }];
+const PARTIES = [DAWN, DUSK];
 
 /** Farther from the fight outranks. Healer, archer, mage, swordsman, tank. */
 const COMMAND_RANK = ['Knight', 'Blade', 'Witch', 'Archer', 'Healer'] as const;
@@ -285,9 +294,9 @@ function paceCombat(host:GameHost):void {
 	}
 }
 
-function livingOf(host:GameHost, spec:CollectiveSpec<CharacterCtx>):GameObject[] {
+function livingOf(host:GameHost, party:Party):GameObject[] {
 	const out:GameObject[] = [];
-	for (const { id } of host.arc?.collective(spec.id)?.characters ?? []) {
+	for (const { id } of host.arc?.collective(party.id)?.characters ?? []) {
 		const go = findObject(host.world, id);
 		if (isLiving(go)) {
 			out.push(go);
@@ -296,18 +305,18 @@ function livingOf(host:GameHost, spec:CollectiveSpec<CharacterCtx>):GameObject[]
 	return out;
 }
 
-function hopWin(host:GameHost, winners:GameObject[], spec:CollectiveSpec<CharacterCtx>, name:string):void {
+function hopWin(host:GameHost, winners:GameObject[], party:Party):void {
 	host.sceneState().bargainDone = true;
-	host.world.setMessage(`${name} holds the colonnade`);
+	host.world.setMessage(`${party.name} holds the colonnade`);
 	for (const go of winners) {
 		host.arc?.abortArc(idOf(go));
 		go.getOrAddComponent(Celebrating).celebrateFor(48);
 	}
 	const queue = host.arc?.queue;
-	queue?.setAiOn(spec === DAWN ? DUSK.id : DAWN.id, false);
-	queue?.ensure(spec.id, { rethinks: false, skipMajor: true });
-	queue?.abortThink(spec.id);
-	const winner = host.arc?.collective(spec.id);
+	queue?.setAiOn(party === DAWN ? DUSK.id : DAWN.id, false);
+	queue?.ensure(party.id, { rethinks: false, skipMajor: true });
+	queue?.abortThink(party.id);
+	const winner = host.arc?.collective(party.id);
 	if (!winner) {
 		return;
 	}
@@ -322,7 +331,7 @@ function hopWin(host:GameHost, winners:GameObject[], spec:CollectiveSpec<Charact
 		approaching: 'hasHeard || some(others.filter(u => u is "Player").nearby().approaching())',
 		given: 'count(me.inventory) > count(prev.me.inventory)',
 	};
-	queue?.setWatches(spec.id, winner.persona.watchList());
+	queue?.setWatches(party.id, winner.persona.watchList());
 	winner.persona.goals = [{ text: 'You won. Stay. Speak when someone approaches or gives you something.', priority: 2 }];
 	for (const character of winner.characters) {
 		character.kit = winner.kit;
@@ -338,18 +347,18 @@ function tickFight(host:GameHost):void {
 	if (host.sceneState().bargainDone) {
 		return;
 	}
-	for (const { spec } of PARTIES) {
-		const party = host.arc.collective(spec.id);
+	for (const { id } of PARTIES) {
+		const party = host.arc.collective(id);
 		if (party) {
 			succeedCommand(host, party);
 		}
 	}
-	const [dawn, dusk] = PARTIES.map(({ spec }) => livingOf(host, spec));
+	const [dawn, dusk] = PARTIES.map((party) => livingOf(host, party));
 	if (dawn.length > 0 && dusk.length === 0) {
-		hopWin(host, dawn, DAWN, PARTIES[0].name);
+		hopWin(host, dawn, DAWN);
 	}
 	else if (dusk.length > 0 && dawn.length === 0) {
-		hopWin(host, dusk, DUSK, PARTIES[1].name);
+		hopWin(host, dusk, DUSK);
 	}
 }
 
@@ -357,19 +366,19 @@ function tickFight(host:GameHost):void {
  * One orb per fallen enemy, so the two sides race toward the middle: the fallen fill theirs, and the next orb fills as
  * the most hurt enemy still standing weakens.
  */
-function fallenGoals(host:GameHost, foes:CollectiveSpec<CharacterCtx>):HudGoal[] {
-	const vitals = (foes.characters ?? []).map(({ id }) => findObject(host.world, id)?.getComponent(Vitals));
+function fallenGoals(host:GameHost, foes:Party):HudGoal[] {
+	const vitals = Object.keys(foes.spec.characters ?? {}).map((id) => findObject(host.world, id)?.getComponent(Vitals));
 	const fallen = vitals.filter((v) => !v || v.hp <= 0).length;
 	const next = Math.max(0, ...vitals.map((v) => (v && v.hp > 0 ? 1 - v.hp / v.maxHP : 0)));
 	return vitals.map((v, i) => ({
-		name: `Defeat ${i + 1} of ${vitals.length} ${PARTIES.find((p) => p.spec === foes)?.name} fighters`,
+		name: `Defeat ${i + 1} of ${vitals.length} ${foes.name} fighters`,
 		progress: i < fallen ? 1 : i === fallen ? next : 0,
 	}));
 }
 
 /** Each party's orbs fill as the other falls: Dawn's gold, Dusk's blue, each on the end its party stands on screen. */
 function goals(host:GameHost):SceneGoals {
-	const who = (party:CollectiveSpec<CharacterCtx>):string[] => (party.characters ?? []).map(({ id }) => id);
+	const who = (party:Party):string[] => Object.keys(party.spec.characters ?? {});
 	return {
 		left: { color: 'gold', goals: fallenGoals(host, DUSK), who: who(DAWN) },
 		right: { color: 'blue', goals: fallenGoals(host, DAWN), who: who(DUSK) },
@@ -388,7 +397,7 @@ export const COMBAT:Scene = {
 	player: { equip: ['iron_sword'] },
 	chunks: COMBAT_CHUNKS,
 	rooms: COMBAT_PLACES,
-	cast: CAST,
+	characters: CHARACTERS,
 	ravens: [{ x: 31.5, z: 3.5, yaw: 2.4 }, { x: 32.4, z: 4.1 }],
 	// The middle of the 4×2 map: the sanctum and its dais.
 	orbit: { x: 32, z: 16 },
@@ -422,6 +431,6 @@ If a captain dies, someone else in the squad takes over. It ends when one squad 
 		})
 		// Characters run the programs their commander issues them: their role's attack among them.
 		.withDefaultKit({ verbs: [...FIGHT.verbs, 'protect', 'block', ...Object.keys(ATTACKS)], tools: [] })
-		.addCollective(DAWN)
-		.addCollective(DUSK),
+		.addCollective(DAWN.id, DAWN.spec)
+		.addCollective(DUSK.id, DUSK.spec),
 };

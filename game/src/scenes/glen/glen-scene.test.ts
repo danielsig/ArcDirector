@@ -43,7 +43,7 @@ function said(speakerID:string, text:string):MindEvent {
  * afternoon's worth more, and no embedding model, so only words and tags bring a memory to mind.
  */
 async function remembersAfter(event:MindEvent):Promise<string> {
-	const spec = GLEN.cast.find((member) => member.id === 'BridgeKeeper')!;
+	const spec = GLEN.characters.find((member) => member.id === 'BridgeKeeper')!;
 	const prompts:string[] = [];
 	const provider = new FakeProvider((req) => {
 		prompts.push(String(req.messages[req.messages.length - 1]?.content ?? ''));

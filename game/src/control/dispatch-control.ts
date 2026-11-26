@@ -1,6 +1,6 @@
 import { Rigidbody, Time, type GameObject } from '@arc-director/kindling';
 import { formatArc, parseArc, showNamingText, type ArcResult } from 'arc-director';
-import { filterAiLog, type AiLogQuery, type AiLogRow, type CastRows, type CharacterRow, type Command, type ReconnectResult } from '@arc-director/control';
+import { filterAiLog, type AiLogQuery, type AiLogRow, type CharacterList, type CharacterRow, type Command, type ReconnectResult } from '@arc-director/control';
 import type { Session } from '../engine/Session';
 import { coercePrefsPatch, prefs, setPrefs } from '../prefs';
 import { PlayerPilot } from '../characters/PlayerPilot';
@@ -127,7 +127,7 @@ function mindKind(character:{ mind:object | null; thinksForItself:boolean }):Cha
 	return character.thinksForItself ? 'own' : character.mind ? 'collective' : 'none';
 }
 
-function listCharacters(session:Session):CastRows {
+function listCharacters(session:Session):CharacterList {
 	const arc = session.director.arc;
 	return {
 		characters: (arc?.characters() ?? []).map((character) => {

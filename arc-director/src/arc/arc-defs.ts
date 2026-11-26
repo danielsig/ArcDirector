@@ -1,5 +1,6 @@
 import { formatArc } from './arc-format.js';
-import { eachStep, isArc, type Arc, type Step, type StepArg } from './arc-types.js';
+import { ArcError, eachStep, isArc, type Arc, type Step, type StepArg } from './arc-types.js';
+import { showIDList } from './id-list.js';
 import { argKind, type VerbDef, type VerbRegistry } from './stock-verbs.js';
 import { holeSpans } from '../expr/holes.js';
 import { mapExpr } from '../mind/ids.js';
@@ -42,25 +43,35 @@ export function withDefs(verbs:VerbRegistry, defs:Readonly<Record<string, Def>>)
 
 /**
  * A macro's steps for a call: each of its params as the call gave it, wherever it is code: a whole arg, a word of an
- * expression (never a field after a `.`), or a word in a hole of text. Text's own words stay.
+ * expression (never a field after a `.`, never in a string literal), or a word in a hole of text. Text's own words
+ * stay. Also an arc handed on, its params the names its giver gave it. `read` reads a string arg itself where it can
+ * (what it gives is the arg, as it is), and may throw to refuse. A word of an expression that is one of `unset`, names
+ * with no value yet, refuses it.
  */
-export function expandDef(def:Def, args:Readonly<Record<string, StepArg>>, verbs:VerbRegistry):Arc {
+export function expandDef(def:Def, args:Readonly<Record<string, StepArg>>, verbs:VerbRegistry | undefined, read?:(step:Step, key:string, value:string)=>StepArg | undefined, unset?:ReadonlySet<string>):Arc {
 	const given = new Map(def.params.flatMap((param):[string, StepArg][] => (args[param] === undefined ? [] : [[param, args[param]]])));
 	// The names of an expression, never a field after a `.` (`mapExpr`, as a mind's names are mapped).
 	const words = (code:string):string => mapExpr(code, (word) => {
+		if (unset?.has(word)) {
+			throw new ArcError(`${word} has no value yet`);
+		}
 		const filled = given.get(word);
-		return typeof filled === 'string' || typeof filled === 'number' ? String(filled) : word;
-	});
-	const fill = (value:StepArg, kind:string):StepArg => {
+		return Array.isArray(filled) ? showIDList(filled as string[]) : typeof filled === 'string' || typeof filled === 'number' || typeof filled === 'boolean' ? String(filled) : word;
+	}, false);
+	const fill = (value:StepArg, kind:string, s:Step, key:string):StepArg => {
 		if (isArc(value)) {
 			return value.map(step);
 		}
 		if (typeof value !== 'string') {
 			return value;
 		}
+		const taken = read?.(s, key, value);
+		if (taken !== undefined) {
+			return taken;
+		}
 		const whole = given.get(value);
 		if (whole !== undefined) {
-			return whole;
+			return Array.isArray(whole) && kind !== 'string[]' ? showIDList(whole as string[]) : whole;
 		}
 		if (kind === 'text' || kind === 'string') {
 			let out = '';
@@ -73,7 +84,7 @@ export function expandDef(def:Def, args:Readonly<Record<string, StepArg>>, verbs
 		}
 		return words(value);
 	};
-	const step = (s:Step):Step => ({ ...s, args: Object.fromEntries(Object.entries(s.args).map(([key, value]) => [key, fill(value, argKind(verbs.find(s.verb), key))])) });
+	const step = (s:Step):Step => ({ ...s, args: Object.fromEntries(Object.entries(s.args).map(([key, value]) => [key, fill(value, argKind(verbs?.find(s.verb), key), s, key)])) });
 	return (def.arc ?? []).map(step);
 }
 

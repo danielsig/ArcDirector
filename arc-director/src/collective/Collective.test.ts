@@ -107,17 +107,16 @@ async function hiveOf(opts:{
 			return { status: 'ok', verb: call.verb };
 		})
 		.withContext((id) => ({ id }))
-		.addCollective({
-			id: 'Hive',
+		.addCollective('Hive', {
 			mind: { rethinkingThreshold: 0 },
 			kit: opts.kit ?? COLLECTIVE_KIT,
 			identity: { role: 'Keeps the square moving.' },
 			pinnedSightFocus: ['isHurt(it)'],
 			sightFocus: ['isNear(it, Player)'],
-			characters: [
-				{ id: 'Mira', tags: ['Guard'] },
-				{ id: 'Tomas', tags: ['Guard'] },
-			],
+			characters: {
+				Mira: { tags: ['Guard'] },
+				Tomas: { tags: ['Guard'] },
+			},
 			laws: [{
 				name: 'flee',
 				who: 'units.filter(u => !u.busy)',
@@ -163,13 +162,12 @@ async function hangingDawn():Promise<{
 			return { status: 'ok', verb: call.verb };
 		})
 		.withContext((id) => ({ id }))
-		.addCollective({
-			id: 'DawnParty',
+		.addCollective('DawnParty', {
 			mind: { rethinkingThreshold: 0 },
 			kit: COLLECTIVE_KIT,
 			commander: 'Dawn',
 			identity: { role: 'Leads.' },
-			characters: [{ id: 'Dawn' }, { id: 'Wisp' }],
+			characters: { Dawn: {}, Wisp: {} },
 		})
 		.connect();
 	const party = director.collective('DawnParty')!;
@@ -188,12 +186,11 @@ describe('Collective chain', () => {
 				.addStockCollective())
 			.withDefaultKit({ verbs: ['wait'] })
 			.withContext((id) => ({ id }))
-			.addCollective({
-				id: 'Hive',
+			.addCollective('Hive', {
 				mind: { rethinkingThreshold: 0 },
 				kit: { verbs: ['wait'] },
 				identity: { role: 'Waits.' },
-				characters: [{ id: 'Mira' }],
+				characters: { Mira: {} },
 			})
 			.connect();
 		const hive = director.collective('Hive')!;
@@ -212,14 +209,14 @@ describe('Collective chain', () => {
 					.addStockCollective())
 				.withDefaultKit({ verbs: ['wait'] })
 				.withContext((id) => ({ id }))
-				.addCollective({ id: 'Hive', maxLaws: 2, laws, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' }, characters: [{ id: 'Mira' }] })
+				.addCollective('Hive', { maxLaws: 2, laws, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' }, characters: { Mira: {} } })
 				.connect();
 		}, /Hive: law c is past its 2 laws/);
 	});
 
 	it('addCharacter and addLaw stay open after connect', async () => {
 		const director = await hiveOf();
-		const pike = hive(director).addCharacter({ id: 'Pike', tags: ['Flank'] }).character('Pike')!;
+		const pike = hive(director).addCharacter('Pike', { tags: ['Flank'] }).character('Pike')!;
 		hive(director).addLaw({
 			name: 'follow',
 			who: 'units.filter("Pike")',
@@ -231,7 +228,7 @@ describe('Collective chain', () => {
 		assert.equal(pike.collective, hive(director));
 		assert.ok(hive(director).laws.some((s) => s.name === 'follow'));
 		assert.deepEqual(pike.tags, ['Flank']);
-		assert.throws(() => hive(director).addCharacter({ id: 'Mira' }), /already a character, a collective or a gamemaster/);
+		assert.throws(() => hive(director).addCharacter('Mira'), /already a character, a collective or a gamemaster/);
 		director.dispose();
 	});
 
@@ -239,7 +236,7 @@ describe('Collective chain', () => {
 		const director = await hiveOf();
 		assert.equal(director.evaluate('Hive', 'units').error, undefined);
 		assert.equal(director.isMet('Hive', 'units.filter("Pike")'), false);
-		hive(director).addCharacter({ id: 'Pike', tags: ['Flank'] });
+		hive(director).addCharacter('Pike', { tags: ['Flank'] });
 		assert.equal(director.isMet('Hive', 'units.filter("Flank")'), true);
 		director.dispose();
 	});
@@ -262,11 +259,10 @@ describe('Collective chain', () => {
 
 	it('removeCharacter leaves the host\'s spec whole for the next director', async () => {
 		const party:CollectiveSpec<Ctx> = {
-			id: 'DawnParty',
 			mind: { rethinkingThreshold: 0 },
 			kit: { verbs: ['wait'] },
 			commander: 'Dawn',
-			characters: [{ id: 'Dawn' }, { id: 'Wisp' }],
+			characters: { Dawn: {}, Wisp: {} },
 		};
 		const build = ():Promise<ArcDirector<Ctx>> => new ArcDirector<Ctx>()
 			.addFake()
@@ -274,7 +270,7 @@ describe('Collective chain', () => {
 				.addStockCollective())
 			.withDefaultKit({ verbs: ['wait'] })
 			.withContext((id) => ({ id }))
-			.addCollective(party)
+			.addCollective('DawnParty', party)
 			.connect();
 		const first = await build();
 		first.removeCharacter('Dawn');
@@ -293,12 +289,11 @@ describe('Collective chain', () => {
 			.withContext((id) => ({ id }))
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.withDefaultKit({ verbs: ['go_to', 'follow'] })
-			.addCharacter({ id: 'Tom', kit: { verbs: ['go_to', 'wander'] } })
-			.addCollective({
-				id: 'DawnParty',
+			.addCharacter('Tom', { kit: { verbs: ['go_to', 'wander'] } })
+			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: { verbs: ['go_to', 'follow', 'command'] },
-				characters: [{ id: 'Ann' }],
+				characters: { Ann: {} },
 			})
 			.connect();
 		const party = director.collective('DawnParty')!;
@@ -319,8 +314,8 @@ describe('Collective chain', () => {
 			.withDefaultKit({ verbs: [...STOCK_VERBS, 'command'] })
 			.withContext((id) => ({ id }))
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
-			.addCollective({ id: 'Shared', mind: { rethinkingThreshold: 0 }, characters: [{ id: 'Ann' }] })
-			.addCollective({ id: 'Own', mind: { rethinkingThreshold: 0 }, kit: { verbs: ['think', 'set_identity', 'command'] }, characters: [{ id: 'Bo' }] })
+			.addCollective('Shared', { mind: { rethinkingThreshold: 0 }, characters: { Ann: {} } })
+			.addCollective('Own', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['think', 'set_identity', 'command'] }, characters: { Bo: {} } })
 			.connect();
 		const offers = (id:string, verb:string) => director.collective(id)!.promptVerbs().has(verb);
 		assert.equal(offers('Shared', 'think'), false);
@@ -339,7 +334,7 @@ describe('Collective chain', () => {
 			.withContext((id) => ({ id }))
 			.withKernels(kernels())
 			.onVerb(() => new Promise<ArcResult>(() => undefined))
-			.addCollective({ id: 'Host', mind: { rethinkingThreshold: 0 }, kit: { verbs: ['go_to', 'command'] }, characters: ['A', 'B', 'C', 'D', 'E', 'F'].map((id) => ({ id, tags: ['Blade'] })) })
+			.addCollective('Host', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['go_to', 'command'] }, characters: Object.fromEntries(['A', 'B', 'C', 'D', 'E', 'F'].map((id) => [id, { tags: ['Blade'] }])) })
 			.connect();
 		const host = director.collective('Host')!;
 		const [a, b, c, d, e, f] = ['A', 'B', 'C', 'D', 'E', 'F'].map((id) => director.character(id)!);
@@ -377,7 +372,7 @@ describe('Collective chain', () => {
 					release = done;
 				})
 				: { status: 'failed', verb, reason: 'no target' }))
-			.addCollective({ id: 'DawnParty', mind: { rethinkingThreshold: 0 }, kit: { verbs: ['go_to', 'follow', 'command'] }, characters: [{ id: 'Ann' }, { id: 'Bo' }] })
+			.addCollective('DawnParty', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['go_to', 'follow', 'command'] }, characters: { Ann: {}, Bo: {} } })
 			.connect();
 		const party = director.collective('DawnParty')!;
 		void director.character('Ann')!.enact([{ verb: 'go_to', args: { target: 'Cottage' } }]);
@@ -617,19 +612,17 @@ describe('laws and tags', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ id }))
-			.addCollective({
-				id: 'Red',
+			.addCollective('Red', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				identity: { role: 'Commands red.' },
-				characters: [{ id: 'Able', tags: ['Guard'] }],
+				characters: { Able: { tags: ['Guard'] } },
 			})
-			.addCollective({
-				id: 'Blue',
+			.addCollective('Blue', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				identity: { role: 'Commands blue.' },
-				characters: [{ id: 'Baker', tags: ['Guard'] }],
+				characters: { Baker: { tags: ['Guard'] } },
 			})
 			.connect();
 		const red = director.collective('Red')!;
@@ -661,13 +654,12 @@ describe('commander and sightFocus', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ id }))
-			.addCollective({
-				id: 'Guards',
+			.addCollective('Guards', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				identity: { role: 'Leads.' },
 				commander: 'Captain',
-				characters: [{ id: 'Captain' }, { id: 'Mira', tags: ['Guard'] }],
+				characters: { Captain: {}, Mira: { tags: ['Guard'] } },
 			})
 			.connect();
 		const captain = director.collective('Guards')!.voice;
@@ -757,7 +749,7 @@ describe('commander and sightFocus', () => {
 				? { self: { id, point: [0, 0], facing: [0, -1] }, objects: [figure(0)] }
 				: { self: { id, point: [40, 0], facing: [0, -1] }, objects: [figure(40)] }) })
 			.withContext((id) => (id === 'Mira' || id === 'Tomas' ? { id } : undefined))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, characters: [{ id: 'Mira' }, { id: 'Tomas' }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
 		const sight = String(director.senses.all.sight({ id: 'Mira' }, hive.mind!));
@@ -818,15 +810,14 @@ describe('characters, laws, dummy me', () => {
 				return { pockets: [] };
 			}))
 			.withContext((id) => id === 'Hive' ? undefined : { id })
-			.addCollective({
-				id: 'Hive',
+			.addCollective('Hive', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				identity: { role: 'Sees.' },
-				characters: [
-					{ id: 'Mira', tags: ['Guard'] },
-					{ id: 'Tomas', tags: ['Guard'] },
-				],
+				characters: {
+					Mira: { tags: ['Guard'] },
+					Tomas: { tags: ['Guard'] },
+				},
 			})
 			.connect();
 		director.tick(1);
@@ -861,13 +852,12 @@ describe('commander pointer and sticky command', () => {
 			.withKernels(kernels())
 			.onVerb(() => ({ status: 'ok', verb: 'go_to' }))
 			.withContext((id) => ({ id }))
-			.addCollective({
-				id: 'DawnParty',
+			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				commander: 'Dawn',
 				identity: { role: 'Leads.' },
-				characters: [{ id: 'Dawn' }, { id: 'Wisp' }],
+				characters: { Dawn: {}, Wisp: {} },
 			})
 			.connect();
 		const party = director.collective('DawnParty')!;
@@ -894,17 +884,16 @@ describe('commander pointer and sticky command', () => {
 			.withKernels(kernels())
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.withContext((id) => ({ id }))
-			.addCollective({
-				id: 'DawnParty',
+			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				commander: 'Dawn',
 				identity: { role: 'Party' },
 				memories: [{ text: 'We hold the ford.', pinned: true, tags: ['backstory', 'ford'] }],
-				characters: [
-					{ id: 'Dawn', identity: { role: 'Captain', traits: ['booming'] }, memories: [{ text: 'I bellow every order.', pinned: true, tags: ['backstory', 'voice'] }] },
-					{ id: 'Wisp', identity: { role: 'Archer', traits: ['quiet'] } },
-				],
+				characters: {
+					Dawn: { identity: { role: 'Captain', traits: ['booming'] }, memories: [{ text: 'I bellow every order.', pinned: true, tags: ['backstory', 'voice'] }] },
+					Wisp: { identity: { role: 'Archer', traits: ['quiet'] } },
+				},
 			})
 			.connect();
 		const party = director.collective('DawnParty')!;
@@ -954,13 +943,12 @@ describe('commander pointer and sticky command', () => {
 				gates.forEach((release) => release());
 			})
 			.withContext((id) => ({ id }))
-			.addCollective({
-				id: 'DawnParty',
+			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				commander: 'Dawn',
 				identity: { role: 'Leads.' },
-				characters: [{ id: 'Dawn' }, { id: 'Wisp' }],
+				characters: { Dawn: {}, Wisp: {} },
 			})
 			.connect();
 		const party = director.collective('DawnParty')!;
@@ -1007,16 +995,15 @@ describe('commander pointer and sticky command', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ id }))
-			.addCollective({
-				id: 'Guards',
+			.addCollective('Guards', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				commander: 'Captain',
 				identity: { role: 'Leads.' },
-				characters: [
-					{ id: 'Captain', tags: ['Lead'] },
-					{ id: 'Mira', tags: ['Guard'] },
-				],
+				characters: {
+					Captain: { tags: ['Lead'] },
+					Mira: { tags: ['Guard'] },
+				},
 			})
 			.connect();
 		const guards = director.collective('Guards')!;
@@ -1047,16 +1034,15 @@ describe('commander pointer and sticky command', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ id }))
-			.addCollective({
-				id: 'Hive',
+			.addCollective('Hive', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				maxUnitsPerCommand: 1,
 				identity: { role: 'Leads.' },
-				characters: [
-					{ id: 'Mira', tags: ['Shopper'] },
-					{ id: 'Tomas', tags: ['Shopper'] },
-				],
+				characters: {
+					Mira: { tags: ['Shopper'] },
+					Tomas: { tags: ['Shopper'] },
+				},
 			})
 			.connect();
 		const hive = director.collective('Hive')!;
@@ -1132,15 +1118,14 @@ describe('commander pointer and sticky command', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => (id === 'Mira' ? undefined : { id }))
-			.addCollective({
-				id: 'Hive',
+			.addCollective('Hive', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				identity: { role: 'Keeps the square moving.' },
-				characters: [
-					{ id: 'Mira', tags: ['Guard'] },
-					{ id: 'Tomas', tags: ['Guard'] },
-				],
+				characters: {
+					Mira: { tags: ['Guard'] },
+					Tomas: { tags: ['Guard'] },
+				},
 				laws: [{
 					name: 'flee',
 					who: 'units',
@@ -1167,13 +1152,12 @@ describe('commander pointer and sticky command', () => {
 			.onVerb(() => ({ status: 'ok', verb: 'go_to' }))
 			.withContext((id) => ({ id }))
 			.onCommanderVacant((collective, character) => vacant.push({ collective: collective.id, character: character.id }))
-			.addCollective({
-				id: 'Guards',
+			.addCollective('Guards', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				commander: 'Captain',
 				identity: { role: 'Leads.' },
-				characters: [{ id: 'Captain' }, { id: 'Mira' }],
+				characters: { Captain: {}, Mira: {} },
 			})
 			.connect();
 		const guards = director.collective('Guards')!;
@@ -1228,8 +1212,7 @@ describe('laws with an exit', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ id }))
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: { rethinkingThreshold: 0, skipStart: true },
 				kit: { verbs: [...STOCK_VERBS] },
 				identity: { role: 'Watches.' },
@@ -1240,10 +1223,10 @@ describe('laws with an exit', () => {
 		await waitFor(() => calls.length === 1);
 		const law = first.character('Guard')!.laws.find((l) => l.name === 'speech');
 		assert.deepEqual(law?.progress, { Guard: { runs: 1 } });
-		const saved = JSON.parse(JSON.stringify(first.exportCast()));
+		const saved = JSON.parse(JSON.stringify(first.toJSON()));
 		first.dispose();
 		const second = build();
-		second.restoreCast(saved);
+		second.load(saved);
 		await second.connect();
 		const guard = second.character('Guard')!;
 		assert.deepEqual(guard.laws.find((l) => l.name === 'speech')?.progress, { Guard: { runs: 1 } });
@@ -1293,8 +1276,7 @@ describe('solo law', () => {
 			.withKernels(kernels())
 			.onVerb(() => ({ status: 'ok', verb: 'go_to' }))
 			.withContext((id) => ({ id }))
-			.addCharacter({
-				id: 'Guard',
+			.addCharacter('Guard', {
 				mind: { rethinkingThreshold: 0 },
 				kit: { verbs: [...STOCK_VERBS] },
 				identity: { role: 'Watches.' },
@@ -1343,8 +1325,7 @@ describe('transfers', () => {
 			})
 			.withContext((id) => ({ id }))
 			.onCommanderVacant((party, character) => opts.vacant?.push(`${party.id}:${character.id}`))
-			.addCharacter({
-				id: 'Tom',
+			.addCharacter('Tom', {
 				mind: { rethinkingThreshold: 0, rank: 2 },
 				kit: COLLECTIVE_KIT,
 				identity: { role: 'Scouts.' },
@@ -1352,21 +1333,19 @@ describe('transfers', () => {
 					{ name: 'flee', watch: 'isHurt(me)', arc: 'go_to(Keep)' },
 				],
 			})
-			.addCollective({
-				id: 'DawnParty',
+			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				commander: 'Dawn',
 				identity: { role: 'Leads.' },
-				characters: [{ id: 'Dawn' }, { id: 'Wisp' }],
+				characters: { Dawn: {}, Wisp: {} },
 			})
-			.addCollective({
-				id: 'DuskParty',
+			.addCollective('DuskParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				commander: 'Dusk',
 				identity: { role: 'Leads.' },
-				characters: [{ id: 'Dusk' }],
+				characters: { Dusk: {} },
 			})
 			.connect();
 		const tom = director.character('Tom')!;
@@ -1479,7 +1458,7 @@ describe('transfers', () => {
 			.withContext((id) => ({ id }))
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.onThink((event) => events.push(event))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, commander: 'Mira', characters: [{ id: 'Mira' }, { id: 'Tomas' }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		void director.collective('Hive')!.mind.tick(1);
 		await waitFor(() => events.some((event) => event.kind === 'end'));
@@ -1549,7 +1528,7 @@ describe('transfers', () => {
 			.withKernels(kernels())
 			.onVerb((call) => (call.verb === 'go_to' ? call.wait(Number.MAX_SAFE_INTEGER) : { status: 'ok', verb: call.verb }))
 			.withContext((id) => ({ id }))
-			.addCollective({ id: 'DawnParty', mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, commander: 'Dawn', characters: [{ id: 'Dawn' }, { id: 'Wisp' }, { id: 'Mira' }] })
+			.addCollective('DawnParty', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, commander: 'Dawn', characters: { Dawn: {}, Wisp: {}, Mira: {} } })
 			.connect();
 		const party = director.collective('DawnParty')!;
 		party.mind.settings.thinkUnchanged = true;
@@ -1588,7 +1567,7 @@ describe('transfers', () => {
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ id }))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: [{ id: 'Mira' }, { id: 'Tomas' }, { id: 'Ash' }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: { Mira: {}, Tomas: {}, Ash: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
 		void hive.enact(parseArc('command(who=units, arc=go_to(Keep) ; go_to(Gate))', hive.verbs));
@@ -1624,7 +1603,7 @@ describe('transfers', () => {
 				});
 			})
 			.withContext((id) => ({ id }))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: [{ id: 'Mira' }, { id: 'Tomas' }, { id: 'Ash' }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: { Mira: {}, Tomas: {}, Ash: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc('command(who=units.filter(u => u.id != "Ash"), arc=go_to(Keep), group=Vanguard) ; command(who=units.filter("Ash"), arc=go_to(Keep))', hive.verbs));
@@ -1655,7 +1634,7 @@ describe('transfers', () => {
 				call.signal.addEventListener('abort', () => done({ status: 'stopped', verb: call.verb }), { once: true });
 			}))
 			.withContext((id) => ({ id }))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: [{ id: 'Mira' }, { id: 'Tomas' }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
 		const mira = hive.character('Mira')!;
@@ -1686,7 +1665,7 @@ describe('transfers', () => {
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
 			.onCommanderVacant((collective, character) => vacated.push(character.id))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit: { verbs: ['command', 'wait'], tools: [] }, commander: 'Mira', characters: [{ id: 'Mira' }, { id: 'Tomas' }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['command', 'wait'], tools: [] }, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
 		director.tick(0.1);
@@ -1712,7 +1691,7 @@ describe('transfers', () => {
 			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined, canOffer: () => true }, routes: { getNeighbors: () => [], steerToward: () => true }, isItem: (name:string) => name === 'gold' } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
-			.addCharacter({ id: 'Mira', mind: { rethinkingThreshold: 0 } })
+			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		await director.character('Mira')!.mind!.thinkNow({ enact: false });
 		assert.match(asked[1]!, /'filter' is not an item/);
@@ -1759,7 +1738,7 @@ describe('transfers', () => {
 			.withWorld({ find: (id:string) => (id === 'Keep' ? {} : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true } } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
-			.addCharacter({ id: 'Mira', mind: { rethinkingThreshold: 0 } })
+			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		const arc = await director.character('Mira')!.mind!.thinkNow({ enact: false });
 		assert.deepEqual(arc!.map((step) => step.verb), ['say', 'go_to', 'say']);
@@ -1780,7 +1759,7 @@ describe('transfers', () => {
 			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true } } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
-			.addCharacter({ id: 'Mira', mind: { rethinkingThreshold: 0 } })
+			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		const arc = await director.character('Mira')!.mind!.thinkNow({ enact: false });
 		assert.equal(asked.length, 1, asked[1]);
@@ -1801,7 +1780,7 @@ describe('transfers', () => {
 			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true } } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
-			.addCharacter({ id: 'Mira', mind: { rethinkingThreshold: 0 }, pinnedWatches: { fallen: 'isHurt(me)', calm: 'count(others) == 0' } })
+			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 }, pinnedWatches: { fallen: 'isHurt(me)', calm: 'count(others) == 0' } })
 			.connect();
 		const arc = await director.character('Mira')!.mind!.thinkNow({ enact: false });
 		assert.equal(asked.length, 1, asked[1]);
@@ -1823,7 +1802,7 @@ describe('transfers', () => {
 			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true } } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
-			.addCharacter({ id: 'Mira', mind: { rethinkingThreshold: 0 }, memories: [{ text: 'I last saw Cobweb: 5m in front of me', tags: ['seen:Cobweb', 'Cobweb', 'seen'], category: 'semantic' }] })
+			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 }, memories: [{ text: 'I last saw Cobweb: 5m in front of me', tags: ['seen:Cobweb', 'Cobweb', 'seen'], category: 'semantic' }] })
 			.connect();
 		await assert.rejects(director.character('Mira')!.mind!.thinkNow({ enact: false }), (err:Error) => err instanceof BlockedArcError && /Cobweb is gone since you looked/.test(err.message));
 		assert.equal(asked.length, 1, 'no repair turn on the old sight');
@@ -1855,7 +1834,7 @@ describe('transfers', () => {
 			.withWorld({ find: (id:string) => (['Mira', 'Tomas', 'Keep'].includes(id) ? id : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true } } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit: { verbs: ['command', 'law', 'wait', 'go_to', 'say'], tools: [] }, commander: 'Mira', maxLaws: 1, characters: [{ id: 'Mira' }, { id: 'Tomas' }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['command', 'law', 'wait', 'go_to', 'say'], tools: [] }, commander: 'Mira', maxLaws: 1, characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
 		// The first law goes in by hand, to be the twin and to fill the cap.
@@ -1896,7 +1875,7 @@ describe('transfers', () => {
 			.withDefaultKit({ verbs: ['say', 'wait'], tools: [] })
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
-			.addCharacter({ id: 'Mira', mind: { rethinkingThreshold: 0 } })
+			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		await director.character('Mira')!.mind!.thinkNow({ enact: false });
 		assert.equal(wrote, 2, 'it stops at the first piece that cannot be right');
@@ -1919,7 +1898,7 @@ describe('transfers', () => {
 				.withDefaultKit(kit)
 				.withKernels(kernels())
 				.withContext((id) => ({ id }))
-				.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit, commander: 'Mira', characters: [{ id: 'Mira' }, { id: 'Tomas' }] })
+				.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
 				.connect();
 			const hive = director.collective('Hive')!;
 			return { arc: await hive.mind.thinkNow({ enact: false }), asked, hive, director };
@@ -1961,7 +1940,7 @@ describe('transfers', () => {
 			.withDefaultKit(kit)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit, commander: 'Mira', characters: [{ id: 'Mira' }, { id: 'Tomas' }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
 		const mira = hive.character('Mira')!;
@@ -1990,7 +1969,7 @@ describe('transfers', () => {
 				.withDefaultKit(kit)
 				.withKernels(kernels())
 				.withContext((id) => ({ id }))
-				.addCharacter({ id: 'Mira', mind: { rethinkingThreshold: 0 } })
+				.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 				.connect();
 			await director.character('Mira')!.mind!.thinkNow({ enact: false });
 			director.dispose();
@@ -2027,7 +2006,7 @@ describe('transfers', () => {
 			.withDefaultKit(kit)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit, commander: 'Mira', characters: [{ id: 'Mira' }, { id: 'Tomas' }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const arc = await director.collective('Hive')!.mind.thinkNow({ enact: false });
 		assert.equal(wrote, 3, 'cut off as it broke down');
@@ -2059,7 +2038,7 @@ describe('transfers', () => {
 			.withKernels(kernels())
 			.onVerb(() => ({ status: 'ok', verb: 'wait' }))
 			.withContext((id) => ({ id }))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit: { verbs: [...COLLECTIVE_KIT.verbs, 'strike'] }, characters: [{ id: 'Mira', tags: ['Guard'] }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: { verbs: [...COLLECTIVE_KIT.verbs, 'strike'] }, characters: { Mira: { tags: ['Guard'] } } })
 			.connect();
 		const voice = hive(director).voice;
 		assert.equal((await voice.enact(parseArc('law(arc=strike())', voice.verbs))).status === 'ok', true);
@@ -2109,9 +2088,9 @@ describe('transfers', () => {
 
 	it('keeps one namespace for characters and collectives', async () => {
 		const { director, release } = await stage();
-		assert.throws(() => director.addCharacter({ id: 'DawnParty' }), /already a character, a collective or a gamemaster/);
-		assert.throws(() => director.addCollective({ id: 'Tom' }), /already a character, a collective or a gamemaster/);
-		assert.throws(() => director.addCollective({ id: 'Rivals', characters: [{ id: 'Wisp' }] }), /already a character, a collective or a gamemaster/);
+		assert.throws(() => director.addCharacter('DawnParty'), /already a character, a collective or a gamemaster/);
+		assert.throws(() => director.addCollective('Tom', {}), /already a character, a collective or a gamemaster/);
+		assert.throws(() => director.addCollective('Rivals', { characters: { Wisp: {} } }), /already a character, a collective or a gamemaster/);
 		release();
 		director.dispose();
 	});
@@ -2157,14 +2136,13 @@ describe('hearing', () => {
 			.withContext((id) => ({ id }))
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.addFeature(talk)
-			.addCharacter({ id: 'Player' })
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: [{ id: 'Mira' }, { id: 'Tomas' }] })
-			.addCollective({
-				id: 'DawnParty',
+			.addCharacter('Player')
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: { Mira: {}, Tomas: {} } })
+			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				commander: 'Dawn',
-				characters: [{ id: 'Dawn' }, { id: 'Wisp' }],
+				characters: { Dawn: {}, Wisp: {} },
 			})
 			.connect();
 		const speech = (id:string) => director.collective(id)!.mind.events().filter((e) => e.kind === 'HeardSpeech');
@@ -2251,14 +2229,13 @@ describe('what each character knows', () => {
 			.withNames((viewer, target) => (target.id === 'Joe' ? 'HoodedPerson' : target.id))
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.addFeature(talk)
-			.addCharacter({ id: 'Joe' })
-			.addCharacter({ id: 'Dee', mind: quiet, identity: { role: 'Fishmonger' } })
-			.addCollective({
-				id: 'Street',
+			.addCharacter('Joe')
+			.addCharacter('Dee', { mind: quiet, identity: { role: 'Fishmonger' } })
+			.addCollective('Street', {
 				mind: quiet,
 				kit: COLLECTIVE_KIT,
 				identity: { role: 'The people of Mill Street.' },
-				characters: [{ id: 'Ann', mind: quiet, identity: { role: 'Baker' } }, { id: 'Bob', mind: quiet, identity: { role: 'Cobbler' } }],
+				characters: { Ann: { mind: quiet, identity: { role: 'Baker' } }, Bob: { mind: quiet, identity: { role: 'Cobbler' } } },
 			})
 			.connect();
 		/** The lines of what `id`'s prompt would show of `about` (recent lines, the conversation, what it recalls) that hold `word`. */
@@ -2305,9 +2282,9 @@ describe('what each character knows', () => {
 		const { director, talk } = await stage(['Joe|Bob']);
 		const street = director.collective('Street')!;
 		const bob = director.character('Bob')!;
-		const cast = internalsOf(director).cast;
+		const runners = internalsOf(director).runners;
 		talk.say('Joe', 'The vault key is under the third stone.', 'Bob', 1);
-		const own = cast.giveOwnMind(bob)!;
+		const own = runners.giveOwnMind(bob)!;
 		assert.equal(bob.collective, street, 'still one of its characters');
 		assert.equal(bob.mind, own);
 		assert.equal(bob.thinksForItself, true);
@@ -2320,7 +2297,7 @@ describe('what each character knows', () => {
 		assert.equal(bob.arc, null, 'its collective orders it no more');
 		assert.match(street.promptSection?.(street.mind) ?? '', /Bob \(on its own\)/);
 		await own.thinkNow({ now: 3, enact: false });
-		cast.takeOwnMind(bob);
+		runners.takeOwnMind(bob);
 		assert.equal(bob.mind, street.mind);
 		assert.deepEqual(street.mind.toJSON().conversation?.map((turn) => turn.knownBy), [['Bob'], ['Bob']], 'what it heard comes back');
 		director.dispose();
@@ -2338,12 +2315,12 @@ describe('what each character knows', () => {
 		const { director, talk } = await stage(['Joe|Ann', 'Joe|Bob']);
 		const street = director.collective('Street')!;
 		const bob = director.character('Bob')!;
-		const cast = internalsOf(director).cast;
+		const runners = internalsOf(director).runners;
 		talk.say('Joe', 'The vault key is under the third stone.', undefined, 1);
 		street.mind.pushEvent({ kind: 'Rain', text: 'It rains on Mill Street.', remember: true });
 		await street.mind.thinkNow({ now: 2, enact: false });
-		cast.giveOwnMind(bob);
-		cast.takeOwnMind(bob);
+		runners.giveOwnMind(bob);
+		runners.takeOwnMind(bob);
 		assert.deepEqual(street.mind.toJSON().conversation?.map((turn) => turn.knownBy), [['Ann', 'Bob']]);
 		assert.deepEqual(street.mind.memory.lines().recent.filter((line) => line.includes('rains')).length, 1);
 		director.dispose();
@@ -2353,12 +2330,12 @@ describe('what each character knows', () => {
 		const { director } = await stage([]);
 		const street = director.collective('Street')!;
 		const bob = director.character('Bob')!;
-		const cast = internalsOf(director).cast;
-		cast.giveOwnMind(bob);
+		const runners = internalsOf(director).runners;
+		runners.giveOwnMind(bob);
 		director.pushEvent({ kind: 'Arrived', text: 'A cart arrived from the street.', knownBy: 'everyone' });
 		await street.mind.thinkNow({ now: 2, enact: false });
 		street.mind.pushEvent({ kind: 'Rain', text: 'It rains on Mill Street.' });
-		cast.takeOwnMind(bob);
+		runners.takeOwnMind(bob);
 		await street.mind.thinkNow({ now: 3, enact: false });
 		assert.deepEqual(street.mind.toJSON().recent?.filter((line) => JSON.stringify(line.text).includes('cart')).map((line) => line.knownBy), [['Ann', 'Bob']], 'not the last line, still the same one');
 		director.dispose();
@@ -2369,7 +2346,7 @@ describe('what each character knows', () => {
 		const street = pool.director.collective('Street')!;
 		street.persona.memory.add({ text: 'Ann saw the thief at the mill', knownBy: ['Ann'], timestamp: 1 });
 		const bob = pool.director.character('Bob')!;
-		internalsOf(pool.director).cast.giveOwnMind(bob);
+		internalsOf(pool.director).runners.giveOwnMind(bob);
 		assert.equal(bob.persona.memory.all().some((r) => r.text.includes('thief')), false, 'per character: its own only');
 		pool.director.dispose();
 
@@ -2381,19 +2358,18 @@ describe('what each character knows', () => {
 			.withDefaultKit(COLLECTIVE_KIT)
 			.withContext((id) => ({ id }))
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
-			.addCollective({
-				id: 'Cube',
+			.addCollective('Cube', {
 				kit: COLLECTIVE_KIT,
 				sharing: MemorySharing.Shared,
 				leaverKeepsMemory: (record) => record.pinned === true,
-				characters: [{ id: 'Seven', mind: { rethinkingThreshold: 0 } }, { id: 'Nine' }],
+				characters: { Seven: { mind: { rethinkingThreshold: 0 } }, Nine: {} },
 			})
 			.connect();
 		const cube = borg.collective('Cube')!;
 		cube.persona.memory.add({ text: 'Resistance is futile', knownBy: ['Cube'], pinned: true });
 		cube.persona.memory.add({ text: 'Nine saw a shuttle', knownBy: ['Nine'], timestamp: 2 });
 		const seven = borg.character('Seven')!;
-		internalsOf(borg).cast.giveOwnMind(seven);
+		internalsOf(borg).runners.giveOwnMind(seven);
 		assert.ok(seven.persona.memory.all().some((r) => r.text.includes('shuttle')), 'shared: what any of them knows');
 		seven.collective = null;
 		kept.push(...seven.persona.memory.all().map((r) => r.text));
@@ -2569,7 +2545,7 @@ describe('a collective with no commander', () => {
 			.addFeature(new KnowledgeFeature({ pages: (ctx:Ctx) => [{ name: 'Keep', text: `A stone keep, as ${ctx.id} knows it.` }] }))
 			.withContext((id) => (id === 'Hive' ? undefined : { id }))
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
-			.addCollective({ id: 'Hive', mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: [{ id: 'Mira' }, { id: 'Tomas' }] })
+			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
 		void hive.mind.tick(1);
@@ -2628,7 +2604,7 @@ describe('a collective with no commander', () => {
 	it('shows a unit that takes command as you, out of the group it was commanded in', async () => {
 		const director = await hiveOf();
 		const hive = director.collective('Hive')!;
-		hive.addCharacter({ id: 'Ada', tags: ['Guard'] });
+		hive.addCharacter('Ada', { tags: ['Guard'] });
 		await hive.enact(parseArc('command(who=units, group=Pack, arc=wait(5s))', hive.verbs));
 		hive.commander = hive.character('Mira')!;
 		const roster = hive.promptSection(hive.mind).split('\n');
@@ -2665,15 +2641,14 @@ describe('a collective under arcFormat schema', () => {
 			.withKernels(kernels())
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.withContext((id) => ({ id }))
-			.addCollective({
-				id: 'DawnParty',
+			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
 				commander: 'Dawn',
 				identity: { role: 'Leads.' },
-				characters: [{ id: 'Dawn' }, { id: 'Wisp' }],
+				characters: { Dawn: {}, Wisp: {} },
 			})
-			.addCharacter({ id: 'Tom', mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait', 'go_to'] }, identity: { role: 'Walks.' } })
+			.addCharacter('Tom', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait', 'go_to'] }, identity: { role: 'Walks.' } })
 			.connect();
 		await Promise.all([director.collective('DawnParty')!.mind.thinkNow({ enact: false }), director.character('Tom')!.mind!.thinkNow({ enact: false })]);
 		assert.deepEqual(Object.keys(sent).sort(), ['DawnParty', 'Tom']);
