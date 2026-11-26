@@ -314,11 +314,12 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual(['Tree1', 'Tree2'].map(way), [[0, -1], [0, -1]]);
 	});
 
-	it('shows the gamemaster what each kind takes', async () => {
+	it('shows the gamemaster what each kind takes, and each dial now and what it takes', async () => {
 		const { director } = await meadow();
 		const section = director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section;
 		assert.equal(section, [
 			'Places and things: the Field (a lot); the Keep (a lot, 40 paces east of the Field); the Gate (a landmark, 14 paces southwest of the Field); the Hall (a room, 5 paces north of the Keep)',
+			'spawn puts it exactly where its args say, at once: no one needs to carry or place it there.',
 			'Kinds you can spawn (what each takes):',
 			'- Bench',
 			'- Door: to',
@@ -327,6 +328,11 @@ describe('WorldbuildingFeature', () => {
 			'- Villager (a character): one of the village; takes role, traits, backstory, feeling, carrying',
 			'- Tree: age 1 to 300, size small|large',
 			'- Guard (a character)',
+			'Dials you can tune (now, and what each takes):',
+			'- wolf_hp: 40, takes 10 to 80',
+			'- weather: clear, takes clear or storm',
+			'- guards: 2, takes whole 0 to 5',
+			'- night_wolves: false, takes true or false',
 		].join('\n'));
 		assert.equal(director.getWorldbuilding()!.promptPart(director.character('Mira')!.mind!), undefined);
 	});
@@ -335,7 +341,7 @@ describe('WorldbuildingFeature', () => {
 		const { run, craft } = await meadow();
 		assert.equal((await run('tune(wolf_hp, to=60)')).status, 'ok');
 		assert.match(reason(await run('tune(wolf_hp, to=200)')), /wolf_hp takes 10 to 80/);
-		assert.match(reason(await run('tune(weather, to=fog)')), /weather takes clear, storm/);
+		assert.match(reason(await run('tune(weather, to=fog)')), /weather takes clear or storm/);
 		await run('tune(weather, to=storm)');
 		assert.deepEqual([dial(craft, 'wolf_hp'), dial(craft, 'weather')], [60, 'storm']);
 	});
@@ -344,7 +350,7 @@ describe('WorldbuildingFeature', () => {
 		const { run, craft } = await meadow();
 		await run('tune(guards, to=2.6)');
 		assert.equal(dial(craft, 'guards'), 3);
-		assert.match(reason(await run('tune(guards, to="")')), /guards takes 0 to 5/);
+		assert.match(reason(await run('tune(guards, to="")')), /guards takes whole 0 to 5/);
 		assert.equal(dial(craft, 'guards'), 3);
 		await run('tune(night_wolves, to=true)');
 		assert.equal(dial(craft, 'night_wolves'), true);

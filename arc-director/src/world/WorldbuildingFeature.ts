@@ -190,9 +190,13 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
 		const kinds = Object.entries(this._host.spawn ? this._host.getKinds?.() ?? {} : {});
 		const places = this._host.getPlaces?.() ?? [];
+		const dials = Object.entries(this._host.getDials?.() ?? {});
 		const lines = [
 			...places.length > 0 ? [placesRow(this.director.world, places)] : [],
-			...kinds.length > 0 ? ['Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind))] : [],
+			// Without it, small models spawned a thing and then ordered a unit to carry it where it was asked for (39 of 54 thinks; 16 with).
+			...kinds.length > 0 ? ['spawn puts it exactly where its args say, at once: no one needs to carry or place it there.', 'Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind))] : [],
+			// A row each, as the kinds: without them a model learned a dial's name only from a refusal (2 of 90 right in a trial, 89 with).
+			...dials.length > 0 ? ['Dials you can tune (now, and what each takes):', ...dials.map(([name, dial]) => dialRow(name, dial as Dial))] : [],
 		];
 		return lines.length > 0 && this.canBuild(mind.owner) ? { section: lines.join('\n') } : undefined;
 	}
@@ -742,7 +746,16 @@ function stockParse(dial:Dial, to:string):Scalar | undefined {
 
 /** What a stock dial takes, as a refusal says it. */
 function stockTakes(dial:Dial):string {
-	return typeof dial.get() === 'boolean' ? 'true or false' : dial.options ? dial.options.join(', ') : `${dial.min ?? '…'} to ${dial.max ?? '…'}`;
+	const options = dial.options ?? [];
+	return typeof dial.get() === 'boolean' ? 'true or false'
+		: options.length > 0 ? [options.slice(0, -1).join(', '), options.at(-1)].filter(Boolean).join(' or ')
+			: `${dial.step === 1 ? 'whole ' : ''}${dial.min ?? '…'} to ${dial.max ?? '…'}`;
+}
+
+/** What a dial's row in the gamemaster's prompt says: `- wolf_hp: 40, takes 10 to 80; how hard wolves are to kill`. */
+function dialRow(name:string, dial:Dial):string {
+	const now = dial.show ? dial.show(dial.get()) : String(dial.get());
+	return `- ${name}: ${now}, takes ${dial.takes ?? stockTakes(dial)}${dial.help ? `; ${dial.help}` : ''}`;
 }
 
 const str = (value:JsonValue | undefined):string | undefined => (typeof value === 'string' && value ? value : undefined);

@@ -15,7 +15,9 @@ import type { ArcFormat } from './mind/mind-types.js';
 import type { PromptStyle } from './mind/prompt.js';
 import { TalkInstructions } from './mind/talk.js';
 import { playScenario, type Scenario, type SceneCtx } from './scenario/play.js';
-import { US } from './scenario/scene-world.js';
+import { SceneWorld, US } from './scenario/scene-world.js';
+import { SceneWorldbuilding } from './scenario/scene-worldbuilding.js';
+import { PersonaPart } from './world/worldbuilding-types.js';
 import { sleep } from './turn.js';
 
 /**
@@ -349,6 +351,32 @@ describe('prompt snapshots', () => {
 		await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Guard'));
 		built.dispose();
 		matchesSnapshot('quest-text', String(sent));
+	});
+
+	it('a gamemaster that builds: its places, the kinds it spawns, and its dials', async () => {
+		const sent = new Sent();
+		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
+		const craft = new SceneWorldbuilding(world, {
+			places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }, { id: 'Gate', kind: 'landmark', at: [-10, 10] }],
+			kinds: {
+				Bench: { type: 'thing' },
+				Tree: { type: 'thing', params: { age: { kind: 'number', min: 1, max: 300 } } },
+				Villager: { type: 'character', mind: {}, identity: { role: 'Villager' }, varies: [PersonaPart.Role, PersonaPart.Traits], help: 'one of the village' },
+			},
+			dials: { wolf_hp: { min: 10, max: 80, value: 40, help: 'how hard wolves are to kill' }, weather: { options: ['clear', 'storm'], value: 'clear' }, night_wolves: { value: false } },
+		});
+		const built = await director('text', ['spawn(Bench, from=Well, toward=north, distance=3)'], sent)
+			.withVerbs((v) => v.addStockGamemaster())
+			.withWorldbuilding(craft)
+			.withWorld(world)
+			.addCharacter('Guard', { identity: { role: 'Gate guard' } })
+			.addGamemaster('Gamemaster', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
+			.connect();
+		built.queue!.enqueueMajor('Gamemaster');
+		built.tick(1);
+		await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Gamemaster'));
+		built.dispose();
+		matchesSnapshot('gamemaster-text', String(sent));
 	});
 
 	it('System One: the choice question, and a chat model asked to pick', async () => {
