@@ -88,8 +88,10 @@ export class DemoWorld extends World {
 		if (hit < Infinity) {
 			return index.objects[hit];
 		}
+		// A numbered name (`Chest7`, `Chest2Apple1`) is one of many: never found inside another (`Chest`, `Apple1`), so a free number reads free.
+		const isNumbered = /\d/.test(compact);
 		for (const entry of index.loose) {
-			if (entry.lower === want || entry.key === compact || (entry.key.length >= 5 && compact.includes(entry.key))) {
+			if (entry.lower === want || entry.key === compact || (!isNumbered && entry.key.length >= 5 && compact.includes(entry.key))) {
 				return entry.go;
 			}
 		}

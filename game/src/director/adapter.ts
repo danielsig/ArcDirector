@@ -162,7 +162,7 @@ export class GameHost {
 		};
 		this.chat = chat;
 		this.speech = new SpeechQueue(world);
-		this.thinks = new ThinkShow(world, () => this.hooks.goals?.(this), (id) => this.arc?.collective(id)?.characters);
+		this.thinks = new ThinkShow(world, () => this.hooks.goals?.(this), (id) => this.arc?.collective(id)?.characters, (id) => !!this.arc?.gamemaster(id));
 		this.log = log;
 		this.scene = scene;
 		this.hooks = scene.hooks ?? {};
@@ -186,6 +186,10 @@ export class GameHost {
 				mayThink: (ctx) => {
 					if (this.hooks.mayThink?.(this, ctx.mindID, ctx.reason) === false) {
 						return false;
+					}
+					// A gamemaster has no body to be asleep or fallen.
+					if (this.arc?.gamemaster(ctx.mindID)) {
+						return true;
 					}
 					const collective = this.arc?.collective(ctx.mindID);
 					if (collective) {
@@ -323,6 +327,10 @@ export class GameHost {
 
 	/** Give the character that speaks for `mind` its role as an alias, and its AI. A mind with no character left is removed. */
 	public wireVoice(mind:Mind<CharacterCtx>):void {
+		// A gamemaster speaks with no body.
+		if (this.arc?.gamemaster(mind.id)) {
+			return;
+		}
 		const id = mind.thinkThread();
 		const character = this.world.findByID(id) ?? findObject(this.world, id);
 		if (!character) {

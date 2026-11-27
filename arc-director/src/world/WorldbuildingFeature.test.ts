@@ -263,6 +263,20 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual([again.at('Bench1'), again.at('Chest1'), again.at('Chest2')], [undefined, [0.25, -4], [0, -3]]);
 	});
 
+	it('tells sight what it put on, in or under a thing while it still lies within it, and not once moved off', async () => {
+		const { director, run, world } = await meadow();
+		await run('spawn(Chest, from=Well, toward=north, distance=4)\nspawn(Bench, on=Chest1)\nspawn(Tree, under=Chest1)\nspawn(Window, in=Field)');
+		const feature = director.getWorldbuilding()!;
+		const seen = () => feature.seen({ id: 'Player' }, 'Player', ['Chest1', 'Bench1', 'Tree1', 'FieldWindow1'].map((id) => ({ id, point: world.getPose(id)!.point, tags: [] })))
+			.map((o) => [o.id, o.attachedTo, o.attachMode].filter(Boolean).join(' '));
+		// In a place is no thing to be in.
+		assert.deepEqual(seen(), ['Chest1', 'Bench1 Chest1 on', 'Tree1 Chest1 under', 'FieldWindow1']);
+		await run('move(Bench1, from=Well, toward=east, distance=5)');
+		assert.deepEqual(seen().slice(1, 2), ['Bench1']);
+		await run('move(Bench1, in=Chest1)');
+		assert.deepEqual(seen().slice(1, 2), ['Bench1 Chest1 in']);
+	});
+
 	it('turns what it puts down to face sides, things, a turn from them, or its back to a thing', async () => {
 		const { run, craft } = await meadow();
 		const way = (id:string) => craft.facings.get(id)?.map((v) => Math.round(v * 100) / 100 + 0);

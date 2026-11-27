@@ -1,5 +1,5 @@
 import { yawToForward, type GameObject } from '@arc-director/kindling';
-import { Axes, type HostWorld, type Pose } from 'arc-director';
+import { Axes, type HostWorld, type Pose, type Shape } from 'arc-director';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { Reading } from '../characters/Reading';
 import { Seated } from '../characters/Seated';
@@ -68,6 +68,28 @@ function sizeOf(go:GameObject, stall:GameObject | undefined):number | undefined 
 	return (s.x + out.x * front - p.x) * out.x + (s.z + out.z * front - p.z) * out.z;
 }
 
+/**
+ * What `go` is made of around its pivot, in its own axes: a house or room as its floor, a round obstacle as a circle,
+ * else its collider. Kindling's boxes lie along the world's axes however the thing is turned, so each is turned back
+ * from its yaw.
+ */
+function shapesOf(go:GameObject):Shape[] | undefined {
+	const col = go.getComponent(BoxCollider);
+	if (col?.shape === 'cylinder') {
+		return [{ type: 'sphere', radius: col.size.x / 2 }];
+	}
+	const p = go.transform.position;
+	const box = go.getComponent(Interior)?.bounds ?? (col && { minX: p.x - col.size.x / 2, maxX: p.x + col.size.x / 2, minZ: p.z - col.size.z / 2, maxZ: p.z + col.size.z / 2 });
+	if (!box) {
+		return undefined;
+	}
+	// A world [x, z] as the thing sees it, facing north at rest.
+	const [c, s] = [Math.cos(go.transform.yaw), Math.sin(go.transform.yaw)];
+	const local = (x:number, z:number):number[] => [x * c - z * s, x * s + z * c];
+	const center = local((box.minX + box.maxX) / 2 - p.x, (box.minZ + box.maxZ) / 2 - p.z);
+	return [{ type: 'box', extent: [box.maxX - box.minX, box.maxZ - box.minZ], center, facing: local(0, -1) }];
+}
+
 /** Whoever carries an item named `name`. */
 function holderOf(host:GameHost, name:string):GameObject | undefined {
 	return host.world.objects.find((go) => !!go.getComponent(HumanBody) && listCarried(go).some((it) => itemMatchesName(it, name)));
@@ -95,6 +117,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 			// Kindling's ground, as [x, z]: north −Z, east +X.
 			axes: Axes.Plane,
 			getPose: (go) => poseOf(host, go),
+			getShapes: shapesOf,
 			getClarity,
 			getReach: (character, using) => {
 				// A fighter, empty-handed, reaches as far as its role's attack: who its roster marks in reach.

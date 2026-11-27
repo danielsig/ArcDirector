@@ -19,6 +19,8 @@ const SPIT_HEIGHT = 0.56;
 const RING = 0.3;
 /** How far apart the spit's forked uprights stand (m), along its length. */
 const SPIT_SPAN = 1.1;
+/** How wide its collider is across (m): the ring of stones and a little more. */
+export const CAMPFIRE_ACROSS = RING * 2 + 0.2;
 
 /**
  * A fire to cook on: a chest with no lid that holds one thing at a time, and only food, on its spit. Put on it with
@@ -183,7 +185,7 @@ export const campfire:Thing = {
 		const go = thingAt(chunk, ent, `campfire_${chunk.id}_${ent.localX}_${ent.localZ}`, 'Campfire');
 		go.transform.yaw = ent.yaw ?? 0;
 		go.addComponent(DemoMeshRenderer, { meshID: 'campfire' });
-		go.addComponent(BoxCollider, { size: { x: RING * 2 + 0.2, y: 0.4, z: RING * 2 + 0.2 }, shape: 'cylinder' });
+		go.addComponent(BoxCollider, { size: { x: CAMPFIRE_ACROSS, y: 0.4, z: CAMPFIRE_ACROSS }, shape: 'cylinder' });
 		go.addComponent(Fire, { size: 0.62, height: 0.3, glow: 30 });
 		go.addComponent(Container, { size: 1 });
 		go.addComponent(Campfire);

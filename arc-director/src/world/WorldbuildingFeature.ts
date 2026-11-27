@@ -9,7 +9,7 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import type { CharacterSpec, RunnerCall } from '../director/director-types.js';
 import { Feature, type PromptPart } from '../director/Feature.js';
 import { internalsOf } from '../internals.js';
-import { BearingMode } from '../perception/perception-types.js';
+import { BearingMode, type SeenObject } from '../perception/perception-types.js';
 import { bearingOf } from '../perception/sight.js';
 import type { JsonValue, Scalar } from '../json.js';
 import type { Mind } from '../mind/mind.js';
@@ -17,10 +17,10 @@ import { seedOf } from '../random.js';
 import { pay } from './deal.js';
 import { faceAt, FORMATION_PACES, formationOffsets, readFacing, type FaceSpec } from './formation.js';
 import { axesOf, poseOf } from './lookup.js';
-import { baseSpot, defaultShapes, groundAt, scatterGap, scatterOffsets, type ShapeSource, type SpotAsk } from './placement.js';
+import { baseSpot, defaultShapes, groundAt, liesWithin, scatterGap, scatterOffsets, type ShapeSource, type SpotAsk } from './placement.js';
 import { add, distance } from './vec.js';
 import { type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
-import { Formation, PersonaPart, type BuildStep, type CharacterKind, type Dial, type Facing, type Made, type PlaceRow, type Placement, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
+import { Formation, PersonaPart, type BuildStep, type CharacterKind, type Dial, type Facing, type Made, type PlaceRow, type Placement, type Settled, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
 
 /** What a mind writes to place something by itself, which a runner without a body cannot be placed by. */
 const ME = 'me';
@@ -119,8 +119,14 @@ export interface WorldbuildingOptions<TCtx = unknown> {
 /** A change to make: what the host did, and the IDs it made. */
 type Applied = Made & { ids?:string[] };
 
+/** What a thing was put on, in or under. */
+interface Relation {
+	ground:string;
+	mode:'on' | 'in' | 'under';
+}
+
 /** Where the thing of a step at an index goes, or why it cannot. */
-type Placer = (i:number)=>Pose | NamingText;
+type Placer = (i:number)=>Settled<unknown> | NamingText;
 
 /**
  * The world-building verbs (`withWorldbuilding`): `spawn`, `move`, `copy`, `remove`, `dig`, `tune`, each there
@@ -199,6 +205,40 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			...dials.length > 0 ? ['Dials you can tune (now, and what each takes):', ...dials.map(([name, dial]) => dialRow(name, dial as Dial))] : [],
 		];
 		return lines.length > 0 && this.canBuild(mind.owner) ? { section: lines.join('\n') } : undefined;
+	}
+
+	/**
+	 * What each seen thing is on, in or under, as world-building last put it there, while it still lies within that thing's
+	 * shapes: sight then says it in one phrase (`Apple on Table`). What the host says it is attached to stands.
+	 */
+	public override seen(ctx:TCtx, selfID:string, objects:SeenObject[]):SeenObject[] {
+		const world = this.director.world;
+		const put = world ? this.relations() : new Map<string, Relation>();
+		const ids = new Set(objects.map((o) => o.id));
+		return put.size === 0 ? objects : objects.map((o) => {
+			const relation = put.get(o.id);
+			return !o.attachedTo && relation && ids.has(relation.ground) && liesWithin(world!, o.id, relation.ground, this.shapeSource(world!)) ? { ...o, attachedTo: relation.ground, attachMode: relation.mode } : o;
+		});
+	}
+
+	/** Who stands on, in or under what by the journal, the newest step of each thing: put elsewhere or taken away, it is not. A place is not a thing to be in. */
+	private relations():Map<string, Relation> {
+		const places = new Set((this._host.getPlaces?.() ?? []).map((place) => place.id));
+		const out = new Map<string, Relation>();
+		for (const { verb, args } of this._journal) {
+			const [on, under, inside] = [str(args.on), str(args.under), str(args.in)];
+			const relation:Relation | undefined = on ? { ground: on, mode: 'on' } : under ? { ground: under, mode: 'under' } : inside && !places.has(inside) ? { ground: inside, mode: 'in' } : undefined;
+			const ids = verb === 'spawn' || verb === 'copy' ? idsOf({ verb, args, seed: 0 }) : verb === 'move' || verb === 'remove' ? [String(args.thing)] : [];
+			for (const id of ids) {
+				if (relation) {
+					out.set(id, relation);
+				}
+				else {
+					out.delete(id);
+				}
+			}
+		}
+		return out;
 	}
 
 	private canBuild(runner:ArcRunner<TCtx>):boolean {
@@ -335,7 +375,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			case 'remove':
 				return this.remove(thing!, by);
 			case 'dig': {
-				return { ...made(place([])(0), (at) => host.dig!({ id: String(args.name), width: num(args.width) ?? 1, depth: num(args.depth) ?? 1, at, asked: this.asked(world, ask) }, step.seed)), ids: [String(args.name)] };
+				return { ...made(place([])(0), (at) => host.dig!({ id: String(args.name), width: num(args.width) ?? 1, depth: num(args.depth) ?? 1, at }, step.seed)), ids: [String(args.name)] };
 			}
 			default:
 				return this.tune(String(args.dial), String(args.to));
@@ -364,8 +404,11 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const asked = this.asked(world, ask);
 		return (i) => {
 			const kept = step.poses?.[i];
-			if (kept || isRefusal(spot)) {
-				return kept ?? spot;
+			if (kept) {
+				return { ...kept, asked };
+			}
+			if (isRefusal(spot)) {
+				return spot;
 			}
 			if (isRefusal(offsets)) {
 				return offsets;
@@ -377,10 +420,11 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				const point = spot.isGrounded ? groundAt(world, moved, own, facingOf(facing)) : moved;
 				const settled = this._host.settle?.({ point, facing, slide: spot.slide, asked: offset ? { ...asked, offset } : asked }, step) ?? { point, ...facing && { facing: facing.forward } };
 				if (!isRefusal(settled) || shape !== Formation.Scatter || spare >= offsets.length) {
-					if (!isRefusal(settled)) {
-						(step.poses ??= [])[i] = settled;
+					if (isRefusal(settled)) {
+						return settled;
 					}
-					return settled;
+					(step.poses ??= [])[i] = settled;
+					return { ...settled, asked: offset ? { ...asked, offset } : asked };
 				}
 			}
 		};
@@ -663,7 +707,7 @@ function readAgainst(world:HostWorld<unknown>, words:readonly string[] | undefin
 }
 
 /** The pose `at` the game made something with, or the refusal of a place for it. */
-function made(at:Pose | NamingText, make:(at:Pose)=>Made):Made {
+function made(at:Settled<unknown> | NamingText, make:(at:Settled<unknown>)=>Made):Made {
 	return isRefusal(at) ? { ok: false, reason: at } : make(at);
 }
 
@@ -682,8 +726,9 @@ function placesRow(world:HostWorld<unknown> | undefined, places:readonly PlaceRo
 	const items = places.map((place) => {
 		const origin = places.find((other) => other.id === place.in) ?? places[0];
 		const [here, there] = [pointOf(place.id), pointOf(origin.id)];
-		const where = origin !== place && axes && here && there ? `${Math.round(distance(there, here))} paces ${bearingOf({ point: there }, { point: here }, axes, BearingMode.Absolute)} of the ${origin.id}` : '';
-		const about = [place.kind && `a ${place.kind}`, where].filter(Boolean).join(', ');
+		const paces = here && there ? Math.round(distance(there, here)) : 0;
+		const where = origin !== place && axes && here && there ? `${paces} ${paces === 1 ? 'pace' : 'paces'} ${bearingOf({ point: there }, { point: here }, axes, BearingMode.Absolute)} of the ${origin.id}` : '';
+		const about = [place.kind && `${/^[aeiou]/i.test(place.kind) ? 'an' : 'a'} ${place.kind}`, where].filter(Boolean).join(', ');
 		return `the ${place.id}${about && ` (${about})`}`;
 	});
 	return `Places and things: ${items.join('; ')}`;

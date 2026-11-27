@@ -178,6 +178,9 @@ function ownFlame(shared:MeshFactory):MeshFactory {
 	};
 }
 
+/** How wide a standing torch's pole is across (m): its collider. */
+export const STANDING_TORCH_ACROSS = 0.4;
+
 /** Lit torches: on the wall beside their cell (`wall_torch`), or on a pole in the middle of it (`standing_torch`). */
 export const torch:Thing = {
 	defs: ['wall_torch', 'standing_torch'],
@@ -191,7 +194,7 @@ export const torch:Thing = {
 		go.transform.yaw = off.yaw;
 		go.addComponent(DemoMeshRenderer, { meshID: standing ? 'torch_stand' : 'torch' });
 		if (standing) {
-			go.addComponent(BoxCollider, { size: { x: 0.4, y: 1, z: 0.4 }, shape: 'cylinder' });
+			go.addComponent(BoxCollider, { size: { x: STANDING_TORCH_ACROSS, y: 1, z: STANDING_TORCH_ACROSS }, shape: 'cylinder' });
 		}
 		go.addComponent(Torch, { lit: true, offset: standing ? { x: 0, y: 1.62, z: 0 } : { x: 0, y: 0.35, z: 0.18 } });
 		world.add(go);

@@ -213,7 +213,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!this.attached) {
 			return [...this._listeners];
 		}
-		return [...this.director.characters(), ...this.director.collectives()].flatMap((runner) => (runner.owner ? [[runner.id, runner.owner] as [string, ArcRunner<TCtx>]] : []));
+		return [...this.director.characters(), ...this.director.collectives(), ...this.director.gamemasters()].flatMap((runner) => (runner.owner ? [[runner.id, runner.owner] as [string, ArcRunner<TCtx>]] : []));
 	}
 
 	/** A character it listens through, or a host-facing name that `names()` maps back to one (`Herbalist` for Fern). */
@@ -239,7 +239,8 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/**
 	 * Whether `id` speaks with no body (a gamemaster's narration): never out of range, its words reach whom it names, else
-	 * everyone the host lets hear it, and no one turns to it. How it is shown is the host's (`onSpoke`).
+	 * everyone the host lets hear it, and no one turns to it. How it is shown is the host's (`onSpoke`). It hears, from
+	 * anywhere, what is said to it by name (a player's request to the gamemaster).
 	 */
 	private bodiless(id:string):boolean {
 		return this.attached && internalsOf(this.director).runners.rows.get(id)?.runner.embodied === false;
@@ -252,7 +253,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** How `listenerID` hears a line `speakerID` says `as` a tone: the host's `heardAs`, else hearing's, else every word. */
 	private heardAs(speakerID:string, listenerID:string, as?:SayTone):'words' | 'muffled' | undefined {
-		if (this.bodiless(speakerID)) {
+		if (this.bodiless(speakerID) || this.bodiless(listenerID)) {
 			return 'words';
 		}
 		const hearing = this.hearing();
@@ -383,7 +384,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const mind = this.attached ? this.director.character(speakerID)?.mind : undefined;
 		for (const name of targets) {
-			if (!this.bodiless(speakerID) && !this.sense.inRange(speakerID, name)) {
+			if (!this.bodiless(speakerID) && !this.bodiless(name) && !this.sense.inRange(speakerID, name)) {
 				return { ok: false, reason: (named) => `${named(name)} is not in earshot`, nearby };
 			}
 			if (mind && !this.canTell(mind.thinkThread(), name, mind)) {

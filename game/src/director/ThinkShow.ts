@@ -63,7 +63,8 @@ export type ThinkSlate = {
  * Where a mind's thinks show: over a living character (`go`), or for a bodiless collective (a hive) at the median of its
  * living characters, standing as tall as they do.
  */
-export type ThinkAnchor = { name:string; go?:GameObject; stance:Stance };
+/** None for a bodiless mind (a gamemaster): its thinks go to the AI log only, with no slate, sound or ribbon in the world. */
+export type ThinkAnchor = { name:string; go?:GameObject; stance?:Stance };
 
 /** The middle value of `values` (not empty). */
 function median(values:number[]):number {
@@ -92,7 +93,7 @@ export class ThinkShow {
 	/**
 	 * @param crew The characters of the bodiless collective with this id, or undefined for any other mind.
 	 */
-	constructor(private readonly _world:DemoWorld, private readonly _goals:()=>SceneGoals | undefined, private readonly _crew:(id:string)=>readonly { id:string }[] | undefined) {}
+	constructor(private readonly _world:DemoWorld, private readonly _goals:()=>SceneGoals | undefined, private readonly _crew:(id:string)=>readonly { id:string }[] | undefined, private readonly _isBodiless:(id:string)=>boolean = () => false) {}
 
 	public handle = (event:ThinkEvent):void => {
 		// The dead write nothing, though a think of theirs may yet come back from the model; nor does a collective with none left standing.
@@ -124,6 +125,9 @@ export class ThinkShow {
 
 	/** Where `who`'s thinks show now, or null when it is down (or, a collective, has no one living). */
 	public anchorOf(who:string):ThinkAnchor | null {
+		if (this._isBodiless(who)) {
+			return { name: who };
+		}
 		const crew = this._crew(who);
 		if (!crew) {
 			const go = findObject(this._world, who);
@@ -178,7 +182,7 @@ export class ThinkShow {
 		this._writing.set(who, fresh);
 		this.thinks.push(fresh);
 		this.thinks.splice(0, this.thinks.length - THINK_LOG_CAP);
-		if (this.on('arcSlates') && (this.slates.has(who) || this.slates.size < MAX_SLATES)) {
+		if (anchor.stance && this.on('arcSlates') && (this.slates.has(who) || this.slates.size < MAX_SLATES)) {
 			this.slates.set(who, fresh);
 		}
 		return fresh;
@@ -194,7 +198,7 @@ export class ThinkShow {
 		if (anchor.go) {
 			cueAt(this._world, name, anchor.go);
 		}
-		else {
+		else if (anchor.stance) {
 			cueAtPoint(this._world, name, anchor.stance.feet);
 		}
 	}
@@ -272,7 +276,7 @@ export class ThinkShow {
 	}
 
 	private order(to:string[], text:string, anchor:ThinkAnchor | null):void {
-		if (!this.on('orderArcs') || !anchor) {
+		if (!this.on('orderArcs') || !anchor?.stance) {
 			return;
 		}
 		const units = to.map((id) => findObject(this._world, id)).filter((unit):unit is GameObject => {

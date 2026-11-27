@@ -519,7 +519,8 @@ export function patchSlates(world:DemoWorld, hud:HudFrame, view:Renderer, host:G
 	hud.slates.length = Math.min(hud.slates.length, up.length);
 	up.forEach((slate, i) => {
 		const anchor = host.thinks.anchorOf(slate.id);
-		const screen = anchor ? projectOverhead(anchor.go ?? anchor.stance, view) : { x: 0, y: 0, visible: false };
+		const over = anchor?.go ?? anchor?.stance;
+		const screen = over ? projectOverhead(over, view) : { x: 0, y: 0, visible: false };
 		slate.side ??= emptierSide(world, view, anchor?.go, screen.x);
 		const row = {
 			...thinkRow(slate),

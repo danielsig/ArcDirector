@@ -15,13 +15,16 @@ function partsMesh(parts:PropPart[]):THREE.Group {
 	return g;
 }
 
+/** How wide a column is across (m). */
+export const PILLAR_ACROSS = 0.6;
+
 /** How tall a column stands, whole and snapped off: a whole one hides what is behind it, a stump is seen over. */
 const TALL:Record<string, number> = { pillar: 2.6, pillar_broken: 1.3 };
 
 /** A temple column, whole or snapped off: cover in a fight. */
 export const pillar:Thing = {
 	defs: ['pillar', 'pillar_broken'],
-	spawn: (world, chunk, ents) => ents.forEach((ent) => world.add(spawnProp(chunk, ent, ent.def, 0.6, undefined, TALL[ent.def]))),
+	spawn: (world, chunk, ents) => ents.forEach((ent) => world.add(spawnProp(chunk, ent, ent.def, PILLAR_ACROSS, undefined, TALL[ent.def]))),
 	meshes: {
 		pillar: sharedMesh(() => partsMesh(columnParts(false))),
 		pillar_broken: sharedMesh(() => partsMesh(columnParts(true))),

@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { ChunkBound, GameObject, hash, type MeshFactory } from '@arc-director/kindling';
+import { ChunkBound, GameObject, hash, Rigidbody, type MeshFactory } from '@arc-director/kindling';
 import { BoxCollider, Named } from '../engine/components';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import type { DemoWorld } from '../engine/demo-world';
@@ -43,6 +43,12 @@ const senses = (c:object):c is { sense():Sense } => 'sense' in c && typeof c.sen
 /** What each enabled component of `go` tells minds of it (`sense()`), in component order. */
 export function sensesOf(go:GameObject):Sense[] {
 	return go.components().flatMap((c) => (c.enabled && senses(c) ? [c.sense()] : []));
+}
+
+/** Whether something put down can stand on `go`: a named thing that never moves, solid to bodies (a chest, a table). */
+export function canStandOn(go:GameObject):boolean {
+	const col = go.getComponent(BoxCollider);
+	return !!go.getComponent(Named) && !!col?.enabled && col.solid && !col.isTrigger && !go.getComponent(Rigidbody);
 }
 
 /** Where a glyph entity stands: its cell's center moved by its `offset`, on its tile's top. */

@@ -66,6 +66,11 @@ export interface Spot<TEntity> {
 	asked:Placement<TEntity>;
 }
 
+/** Where one thing stands once settled, and what was asked of where it goes (a key `in` a chest, to go into its pack). */
+export interface Settled<TEntity> extends Pose {
+	asked:Placement<TEntity>;
+}
+
 /** A change the game made, and how to take it back; without `undo` it stays, whatever else the arc does. */
 export interface Made extends Outcome {
 	undo?:()=>void;
@@ -91,8 +96,7 @@ export interface RoomSpec<TEntity> {
 	/** In cells, when the model gave one; else the game's own. */
 	height?:number;
 	/** Where its middle is, settled. */
-	at:Pose;
-	asked:Placement<TEntity>;
+	at:Settled<TEntity>;
 }
 
 /**
@@ -196,11 +200,11 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	 * A `kind` called `id` at `at`: a thing, or a character's body. `seed`: for anything the game randomizes, so a replay
 	 * makes the same. `params`: the kind's own, as checked ({@link SpawnKind.params}); only the ones written.
 	 */
-	spawn?(kind:string, id:string, at:Pose, seed:number, params:Readonly<Record<string, StepArg>>):Made;
+	spawn?(kind:string, id:string, at:Settled<TEntity>, seed:number, params:Readonly<Record<string, StepArg>>):Made;
 	/** `thing` is a name, as in a {@link Transfer}: one in a pack is no entity of its own (`find` gives its holder). */
-	move?(thing:string, at:Pose):Made;
+	move?(thing:string, at:Settled<TEntity>):Made;
 	/** A copy of `thing`, with its contents, called `as`. */
-	copy?(thing:string, as:string, at:Pose, seed:number):Made;
+	copy?(thing:string, as:string, at:Settled<TEntity>, seed:number):Made;
 	/** Take `thing` away: a thing, or a character's body (the library removes the character once its body is gone). */
 	remove?(thing:string):Made;
 	/** Dig a room or open ground. */

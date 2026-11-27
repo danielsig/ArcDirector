@@ -98,6 +98,9 @@ export function captureItem(go:GameObject):ItemInstance {
 	return inst;
 }
 
+/** How big an item lying about is to bodies and to what is put by it (m): a trigger, not solid. */
+export const ITEM_SIZE = 0.35;
+
 /** `inst` lying at `x`, `y`, `z`, called what its def's `aliases` say besides its name. */
 export function spawnWorldItem(world:DemoWorld, inst:ItemInstance, x:number, y:number, z:number, chunkID?:string):GameObject {
 	const go = new GameObject(inst.id, inst.name);
@@ -107,7 +110,7 @@ export function spawnWorldItem(world:DemoWorld, inst:ItemInstance, x:number, y:n
 	partNames().forEach((name) => addPart(go, inst, name));
 	go.addComponent(Pickupable);
 	go.addComponent(DemoMeshRenderer, { meshID: inst.meshID, color: inst.color });
-	go.addComponent(BoxCollider, { size: { x: 0.35, y: 0.35, z: 0.35 }, isTrigger: true, solid: false });
+	go.addComponent(BoxCollider, { size: { x: ITEM_SIZE, y: ITEM_SIZE, z: ITEM_SIZE }, isTrigger: true, solid: false });
 	go.addComponent(Rigidbody, { kinematic: true });
 	if (chunkID) {
 		go.addComponent(ChunkBound, { chunkID });

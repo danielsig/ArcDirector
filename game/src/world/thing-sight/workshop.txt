@@ -1,0 +1,6 @@
+Bookshelf [chest furniture] {"id":"Bookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"state":{"lid":"open"},"movable":false} Bookshelf is a bookshelf.
+Campfire [fire cooking] {"id":"Campfire","tags":["fire","cooking"],"interactable":true,"interesting":1,"note":"the spit is empty","state":{"spit":"empty"},"movable":false} Campfire is a cooking fire with a spit over it, empty.
+Chair [furniture chair] {"id":"Chair","tags":["furniture","chair"],"interactable":true,"interesting":1,"movable":false} Chair is a chair.
+Hut [building house landmark] {"id":"Hut","tags":["building","house","landmark"],"interactable":true,"interesting":1,"movable":false} Hut is nothing out of the ordinary.
+HutBed [furniture bed] {"id":"HutBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"movable":false} HutBed is a bed.
+HutDoor [door landmark] {"id":"HutDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","state":{"door":"shut"},"movable":false} HutDoor is a door, shut.

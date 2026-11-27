@@ -285,6 +285,9 @@ function createChestMesh():THREE.Group {
 	return g;
 }
 
+/** How big a chest is, and so its collider (m). */
+export const CHEST_SIZE = { x: 0.7, y: 0.5, z: 0.48 };
+
 /** Chests, locked with an iron key unless the map says otherwise, holding what the map puts in them. */
 export const chest:Thing = {
 	defs: ['chest'],
@@ -295,7 +298,7 @@ export const chest:Thing = {
 		go.addComponent(Chest);
 		go.addComponent(Container, { size: 8 }).contents.push(...(ent.contents ?? []).map(makeLoot));
 		go.addComponent(Lock, { keyID: ent.keyID ?? 'iron', locked: ent.locked ?? true });
-		go.addComponent(BoxCollider, { size: { x: 0.7, y: 0.5, z: 0.48 } });
+		go.addComponent(BoxCollider, { size: { ...CHEST_SIZE } });
 		world.add(go);
 	}),
 	meshes: { chest: sharedMesh(createChestMesh, sheetReady) },

@@ -141,6 +141,21 @@ export function groundAt(world:HostWorld<unknown>, point:Vec, own:readonly Shape
 	return hit ? add(add(start, down, hit.distance), up, reachAlong(own, ownFacing, down, axes)) : point;
 }
 
+/**
+ * Whether where `id` stands lies within what `ground` is made of, along the ground each way: still on, in or under it,
+ * as far as its footprint tells (a flat world has nothing more to tell them apart by).
+ */
+export function liesWithin(world:HostWorld<unknown>, id:string, ground:string, source:ShapeSource):boolean {
+	const axes = axesOf(world);
+	const [here, base] = [poseOf(world, id), poseOf(world, ground)];
+	if (!axes || !here || !base) {
+		return false;
+	}
+	const off = here.point.map((v, i) => v - base.point[i]);
+	const shapes = source.shapesOf(ground);
+	return groundAxes(axes).flatMap((way) => [way, way.map((v) => -v)]).every((way) => dot(off, way) <= reachAlong(shapes, base, way, axes) + 1e-6);
+}
+
 /** How far apart a scatter of things made of `own` falls when nothing says: three times as far as one reaches across the ground, a pace at least. */
 export function scatterGap(axes:Axes, own:readonly Shape[]):number {
 	return Math.max(1, 3 * Math.max(...groundAxes(axes).map((way) => reachAlong(own, {}, way, axes))));

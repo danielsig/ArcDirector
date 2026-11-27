@@ -76,7 +76,8 @@ export function facedPeer(world:DemoWorld, speakerID:string, ids:readonly string
 
 export function playerSayCatalog(host:GameHost):SayCatalog {
 	const player = host.world.findByID('Player');
-	const peers = nearbyTalkPeers(host.world, 'Player');
+	// A gamemaster hears what is said to it from anywhere.
+	const peers = [...nearbyTalkPeers(host.world, 'Player'), ...host.arc?.gamemasters().map((g) => g.id) ?? []];
 	const items = player ? carriedLabels(player) : [];
 	const gold = player ? coinsOf(player) : 0;
 	const offers:SayCatalog['offers'] = {};
@@ -152,8 +153,8 @@ export function playerSay(host:GameHost, text:string):void {
 	}
 	const directed = parseDirectedLine(spoken, talkOthers(host.world, 'Player'));
 	const line = directed?.text ?? spoken;
-	// Said to no one by name, it is said to the one in front: the rest only overhear it.
-	const to = directed?.to ?? facedPeer(host.world, 'Player', nearbyTalkPeers(host.world, 'Player'));
+	// Said to no one by name, it is said to the one in front (the rest only overhear it), else to the gamemaster.
+	const to = directed?.to ?? facedPeer(host.world, 'Player', nearbyTalkPeers(host.world, 'Player')) ?? host.arc?.gamemasters()[0]?.id;
 	// A step, as a slash command is: a character of a crowd it names thinks for itself to answer (`withOwnMind`).
 	host.enactPlayer([{ verb: 'say', args: { text: line, ...to === undefined ? {} : { to } } }]).then(
 		(result) => result.status !== 'ok' && host.world.setMessage(showNamingText(result.reason ?? 'no one heard')),
@@ -252,6 +253,11 @@ export function onSpoke(host:GameHost, utterance:SpeechUtterance):void {
 	const character = findObject(host.world, utterance.speakerID);
 	if (character) {
 		showSpeech(host, character, utterance.text, chatTo(utterance.to));
+	}
+	// A gamemaster has no head to speak over: its lines go to the chat and the screen's message line.
+	else if (host.arc?.gamemaster(utterance.speakerID) && utterance.text.trim()) {
+		pushChat(host, utterance.speakerID, utterance.text.trim(), chatTo(utterance.to));
+		host.world.setMessage(`${utterance.speakerID}: ${utterance.text.trim()}`, 10);
 	}
 	host.hooks.onSpoke?.(host, utterance);
 }

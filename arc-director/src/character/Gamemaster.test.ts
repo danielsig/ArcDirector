@@ -186,6 +186,16 @@ describe('Gamemaster', () => {
 		assert.ok(director.character('Mira')!.mind!.events().some((e) => e.kind === 'HeardSpeech'));
 	});
 
+	it('hears from anywhere what is said to it by name, and nothing said to no one', async () => {
+		const director = await glen();
+		const player = director.character('Player')!;
+		assert.equal((await player.perform(parseArcText('say("Put a well by the mill.", to=Gamemaster)', director.verbs)[0])).status, 'ok');
+		const heard = director.gamemaster('Gamemaster')!.mind!.events().filter((e) => e.kind === 'HeardSpeech');
+		assert.equal(heard.length, 1);
+		assert.match(showNamingText(heard[0].text), /Put a well by the mill/);
+		assert.equal((await player.perform(parseArcText('say("Hello?")', director.verbs)[0])).status, 'failed', 'no one in earshot');
+	});
+
 	it('runs a host verb on no channel through a RunnerCall, and no body verb', async () => {
 		const seen:RunnerCall<Ctx>[] = [];
 		const director = await glen();

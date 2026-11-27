@@ -1,0 +1,113 @@
+import { GameObject } from '@arc-director/kindling';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { ArcDirector, parseArcText, showNamingText, type ArcResult } from 'arc-director';
+import { Named } from '../engine/components';
+import { Container } from '../items/item-components';
+import { DemoWorld } from '../engine/demo-world';
+import { decodeGlyphChunk } from '../world/decode-glyph-chunk';
+import type { GameHost } from './adapter';
+import { DemoWorldbuilding } from './DemoWorldbuilding';
+import type { CharacterCtx } from './game-types';
+import { gameWorld } from './game-world';
+import { findObject } from './names';
+
+/** A meadow chunk: a wall along its north edge, a river across row 8. */
+function meadow():{ world:DemoWorld; host:GameHost; craft:DemoWorldbuilding } {
+	const world = new DemoWorld();
+	const rows = Array.from({ length: 16 }, (row, z) => (z === 0 ? '#' : z === 8 ? '~' : '.').repeat(16));
+	const legend = { '#': { def: 'wall' as const, height: 1 }, '.': { def: 'grass' as const, height: 0 }, '~': { def: 'water' as const, height: 0 } };
+	world.terrain.register(decodeGlyphChunk({ id: 'meadow', origin: { cx: 0, cz: 0 }, legend, tiles: rows }).chunk);
+	const host = { world, hooks: {} } as unknown as GameHost;
+	return { world, host, craft: new DemoWorldbuilding(host, ['apple']) };
+}
+
+const EAST = [1, 0];
+
+describe('DemoWorldbuilding', () => {
+	it('spawns a kit thing by name where it is put, turned as asked, and moves it back on undo', () => {
+		const { world, craft } = meadow();
+		assert.equal(craft.spawn('Chest', 'Chest1', { point: [3.2, 4.5], facing: EAST, asked: {} }).ok, true);
+		const chest = findObject(world, 'Chest1')!;
+		assert.deepEqual([chest.transform.position.x, chest.transform.position.z], [3.2, 4.5]);
+		assert.ok(Math.abs(chest.transform.yaw + Math.PI / 2) < 1e-9, 'faces east');
+		const moved = craft.move('Chest1', { point: [6.5, 4.5] });
+		assert.equal(chest.transform.position.x, 6.5);
+		moved.undo!();
+		assert.equal(chest.transform.position.x, 3.2);
+	});
+
+	it('takes a thing away and puts it back whole on undo', () => {
+		const { world, craft } = meadow();
+		craft.spawn('Torch', 'Torch1', { point: [5.5, 5.5], asked: {} });
+		const torch = findObject(world, 'Torch1')!;
+		const gone = craft.remove('Torch1');
+		assert.equal(findObject(world, 'Torch1'), undefined);
+		gone.undo!();
+		assert.equal(findObject(world, 'Torch1'), torch);
+	});
+
+	it('turns down a spot in the water, in a wall or off the map, and takes open ground', () => {
+		const { craft } = meadow();
+		const said = (point:number[]):string | undefined => {
+			const refused = craft.settle({ point, asked: {} });
+			return refused === undefined ? undefined : showNamingText(refused);
+		};
+		assert.equal(said([4.5, 8.5]), 'that spot is in the water');
+		assert.equal(said([4.5, 0.5]), 'that spot is in a wall or the woods');
+		assert.equal(said([40, 40]), 'that spot is off the map');
+		assert.equal(said([4.5, 4.5]), undefined);
+	});
+
+	it('gives the library a thing\'s collider as its shape, turned back from its yaw', () => {
+		const { host, craft } = meadow();
+		craft.spawn('Chest', 'Chest1', { point: [3.5, 4.5], facing: EAST, asked: {} });
+		craft.spawn('Torch', 'Torch1', { point: [5.5, 5.5], asked: {} });
+		const shapesOf = (id:string) => gameWorld(host).geometry!.getShapes!(findObject(host.world, id)!);
+		const [box] = shapesOf('Chest1')!;
+		assert.equal(box.type, 'box');
+		assert.deepEqual(box.type === 'box' && box.extent.map((v) => Math.round(v * 100) / 100), [0.7, 0.48]);
+		// Facing east, the world's north is on its left.
+		assert.deepEqual(box.facing?.map((v) => Math.round(v) + 0), [-1, 0]);
+		assert.deepEqual(shapesOf('Torch1'), [{ type: 'sphere', radius: 0.2 }]);
+	});
+
+	it('puts what lands on a thing on top of it, moving with it', () => {
+		const { world, craft } = meadow();
+		craft.spawn('Chest', 'Chest1', { point: [3.5, 4.5], asked: {} });
+		craft.spawn('Apple', 'Apple1', { point: [3.5, 4.5], asked: {} });
+		const [chest, apple] = [findObject(world, 'Chest1')!, findObject(world, 'Apple1')!];
+		assert.equal(apple.parent, chest);
+		assert.equal(apple.transform.position.y, chest.transform.position.y + 0.5);
+		craft.move('Chest1', { point: [6.5, 4.5] });
+		assert.equal(apple.transform.position.x, 6.5, 'the apple goes with the chest');
+	});
+
+	it('lets a gamemaster spawn a chest and an apple on it through the director', async () => {
+		const { host, world, craft } = meadow();
+		const director = new ArcDirector<CharacterCtx, GameObject>()
+			.withVerbs((v) => v.addStock().addStockGamemaster())
+			.withWorld(gameWorld(host))
+			.withWorldbuilding(craft)
+			.addGamemaster('Gamemaster');
+		const run = (text:string):Promise<ArcResult> => director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs));
+		const made = await run('spawn(Chest, from=Tower, as=Box)');
+		assert.equal(made.status, 'failed', 'no Tower to put it by');
+		const tower = new GameObject('Tower', 'Tower');
+		tower.addComponent(Named, { id: 'Tower' });
+		tower.transform.localPosition = { x: 4.5, y: 0, z: 4.5 };
+		world.add(tower);
+		// Numbered after its kind, though every kit chest is called Chest: a free number is never taken for one of them.
+		assert.equal((await run('spawn(Chest, from=Tower)\nspawn(Chest, from=Tower, toward=east, distance=3)')).status, 'ok');
+		assert.ok(findObject(world, 'Chest1') && findObject(world, 'Chest2') && findObject(world, 'Chest1') !== findObject(world, 'Chest2'));
+		assert.equal((await run('spawn(Apple, on=Chest1)')).status, 'ok');
+		assert.equal(findObject(world, 'Apple1')?.parent, findObject(world, 'Chest1'));
+		const seen = director.getWorldbuilding()!.seen({} as CharacterCtx, 'Player', [{ id: 'Apple1', point: [0, 0], tags: [] }, { id: 'Chest1', point: [0, 0], tags: [] }]);
+		assert.deepEqual([seen[0].attachedTo, seen[0].attachMode], ['Chest1', 'on'], 'sight sees it on the chest');
+		// An item put in a chest goes into its pack.
+		assert.equal((await run('spawn(Apple, in=Chest2)')).status, 'ok');
+		assert.deepEqual(findObject(world, 'Chest2')?.getComponent(Container)?.contents.map((item) => item.name), ['Chest2Apple1']);
+		const river = await run('spawn(Chest, from=Tower, toward=south, distance=4, as=Crate)');
+		assert.deepEqual([river.status, showNamingText(river.reason ?? '')], ['failed', 'that spot is in the water']);
+	});
+});
