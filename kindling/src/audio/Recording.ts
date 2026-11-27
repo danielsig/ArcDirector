@@ -7,10 +7,21 @@ function wrap(value:number, span:number):number {
 }
 
 /**
- * Where a recording playhead sits. `position` is the unwrapped start plus
+ * The span music `duration` seconds long repeats, in seconds: `loop.start` (default 0) to `loop.end` (default, and
+ * at most, all of it). The two are counted in beats when the music gives its `bpm`, else in seconds.
+ */
+export function loopBounds(loop:{ start?:number; end?:number; bpm?:number }, duration:number):{ start:number; end:number } {
+	const beat = loop.bpm ? 60 / loop.bpm : 1;
+	const end = loop.end ? Math.min(loop.end * beat, duration) : duration;
+	const start = (loop.start ?? 0) * beat;
+	return start >= 0 && end > start ? { start, end } : { start: 0, end: duration };
+}
+
+/**
+ * Where a playhead sits, a recording's or a score's. `position` is the unwrapped start plus
  * elapsed seconds. Playback runs up to `loopEnd`, then jumps to `loopStart`.
  */
-export function placeRecording(position:number, loopStart:number, loopEnd:number):number {
+export function placePlayhead(position:number, loopStart:number, loopEnd:number):number {
 	if (!(loopEnd > 0)) {
 		return 0;
 	}
@@ -47,7 +58,7 @@ export class Recording {
 	private _origin = 0;
 	private _paused = false;
 
-	constructor(public readonly id:string, public readonly gain:number, private readonly _loop:{ start?:number; end?:number } = {}, public readonly title = id) {}
+	constructor(public readonly id:string, public readonly gain:number, private readonly _loop:{ start?:number; end?:number; bpm?:number } = {}, public readonly title = id) {}
 
 	public get paused():boolean {
 		return this._paused;
@@ -63,16 +74,14 @@ export class Recording {
 		if (!(dur > 0)) {
 			return { start: 0, end: 0 };
 		}
-		const end = this._loop.end ? Math.min(this._loop.end, dur) : dur;
-		const start = this._loop.start ?? 0;
-		return start >= 0 && end > start ? { start, end } : { start: 0, end: dur };
+		return loopBounds(this._loop, dur);
 	}
 
 	/** Seconds into the file. */
 	public sec():number {
 		const { start, end } = this.bounds;
 		const elapsed = this._node && this._ctx ? this._ctx.currentTime - this._origin : 0;
-		return placeRecording(this._offset + elapsed, start, end);
+		return placePlayhead(this._offset + elapsed, start, end);
 	}
 
 	/** The decoded file into `dest`, from its start; it sounds unless paused. */

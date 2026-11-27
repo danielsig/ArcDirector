@@ -19,6 +19,8 @@ export interface SpotAsk {
 	under?:string;
 	on?:string;
 	against?:{ thing?:string; side?:string };
+	/** Placed `from` a thing by its near edge, not its middle: `distance` runs to where it begins (an area dug out). */
+	isByEdge?:boolean;
 }
 
 /** Where the library puts what a step asks for, before its formation: the point, the way it slides to touch, and where a scatter may fall. */
@@ -54,6 +56,13 @@ export function reachAlong(shapes:readonly Shape[], pose:Pick<Pose, 'facing' | '
 		const reach = part.type === 'sphere' ? part.radius : own.reduce((sum, v, i) => sum + Math.abs(v) * (part.extent[i] ?? 0) / 2, 0);
 		return Math.max(most, dot(part.center ?? local.map(() => 0), local) + reach);
 	}, shapes.length > 0 ? -Infinity : 0);
+}
+
+/** An area `width` by `depth` paces on the ground, east-west by north-south: what a dug room or field is made of. */
+export function areaShape(given:Axes, width:number, depth:number):Shape[] {
+	const axes = checkAxes(given);
+	const [east, north] = groundAxes(axes);
+	return [{ type: 'box', extent: add(east.map((v) => Math.abs(v) * width), north.map((v) => Math.abs(v) * depth)) }];
 }
 
 /** What a thing is made of when nothing says: a box by what it is, scaled by the crowd's `spacing`, its pivot at its foot. */
@@ -110,7 +119,7 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 		return { point: add(base.point, out, reach(anchor, base, out) + gap + mine(back(out))), slide: back(out), isGrounded: true };
 	}
 	if (anchor === ask.from) {
-		return { point: way ? add(base.point, way, ask.distance ?? 1) : base.point, isGrounded: true };
+		return { point: way ? add(base.point, way, (ask.distance ?? 1) + (ask.isByEdge ? mine(back(way)) : 0)) : base.point, isGrounded: true };
 	}
 	return { point: base.point, area: areaOf(axes, base, (w) => reach(anchor, base, w) - mine(w)), isGrounded: false };
 }

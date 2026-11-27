@@ -1,4 +1,7 @@
+Barrel [barrel] unseen Barrel is a barrel.
+Barrel2 [barrel] unseen Barrel2 is a barrel.
 Bedroll [furniture bed] {"id":"Bedroll","tags":["furniture","bed"],"interactable":true,"interesting":1,"movable":false} Bedroll is a bed.
+Bench [bench] unseen Bench is a bench.
 Bridge [bridge landmark] {"id":"Bridge","tags":["bridge","landmark"],"interactable":true,"interesting":1,"note":"it is raised","state":{"position":"raised"},"always":true,"movable":false} Bridge is a bridge, raised: no one can cross until it is lowered.
 BridgeLever [sluice landmark] {"id":"BridgeLever","tags":["sluice","landmark"],"interactable":true,"interesting":1,"movable":false} BridgeLever is the fixed lever that raises and lowers the bridge. Working it again does the other.
 Campfire [fire cooking] {"id":"Campfire","tags":["fire","cooking"],"interactable":true,"interesting":1,"note":"the spit is empty","state":{"spit":"empty"},"movable":false} Campfire is a cooking fire with a spit over it, empty.
@@ -8,10 +11,12 @@ CottageBookshelf [chest furniture] {"id":"CottageBookshelf","tags":["chest","fur
 CottageChair [furniture chair] {"id":"CottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"movable":false} CottageChair is a chair.
 CottageDoor [door landmark] {"id":"CottageDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","state":{"door":"shut"},"movable":false} CottageDoor is a door, shut and locked; it needs SpareKey.
 CottageHearth [torch] {"id":"CottageHearth","tags":["torch"],"state":{"flame":"lit"}} CottageHearth is nothing out of the ordinary.
+CottageTable [table] unseen CottageTable is a table.
 Falls [waterfall river water] {"id":"Falls","tags":["waterfall","river","water"]} Falls is nothing out of the ordinary.
 FireMushroom [wild item] {"id":"FireMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} FireMushroom lies here. An orange cap, warm to the touch, smelling of smoke. They say it lightens the feet.
 FireMushroom [wild item] {"id":"FireMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} FireMushroom lies here. An orange cap, warm to the touch, smelling of smoke. They say it lightens the feet.
 FireMushroom [wild item] {"id":"FireMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} FireMushroom lies here. An orange cap, warm to the touch, smelling of smoke. They say it lightens the feet.
+FishRack [fish rack] unseen FishRack is a fish rack.
 Hut [building house landmark] {"id":"Hut","tags":["building","house","landmark"],"interactable":true,"interesting":1,"movable":false} Hut is nothing out of the ordinary.
 HutBed [furniture bed] {"id":"HutBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"movable":false} HutBed is a bed.
 HutChair [furniture chair] {"id":"HutChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"movable":false} HutChair is a chair.
@@ -21,3 +26,8 @@ MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactab
 MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} MoonMushroom lies here. A blue cap, cool and faintly glowing. They say whoever eats one has luck for a while.
 RiverChair [furniture chair] {"id":"RiverChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"movable":false} RiverChair is a chair.
 SpareKey [item] {"id":"SpareKey","tags":["item"],"interactable":true,"interesting":1,"movable":true} SpareKey lies here.
+WeaponRack [weapon rack] unseen WeaponRack is a weapon rack.
+Well [well] unseen Well is a well.
+Wheelbarrow [wheelbarrow] unseen Wheelbarrow is a wheelbarrow.
+Woodpile [woodpile] unseen Woodpile is a woodpile.
+Woodpile2 [woodpile] unseen Woodpile2 is a woodpile.

@@ -13,7 +13,7 @@ import { inferenceSetup } from './director/inference';
 import { emptyHud } from './ui/hud-model';
 import { sessionKey } from './ui/session-key';
 import type { Session } from './engine/Session';
-import { SCENES } from './scenes/scene-registry';
+import { MENU_SCENES, SCENES } from './scenes/scene-registry';
 import { clearURLView } from './engine/url-view';
 import { preloadArt } from './render/preload-art';
 import { startMenuAudio, type MenuAudioHandle } from './audio/menu';
@@ -47,7 +47,7 @@ const menuHandle = shallowRef<MenuAudioHandle | null>(null);
  * full-screen stills of where each backdrop starts circling `public/menu/backdrop/<id>.jpg`; `pnpm --filter @arc-director/game
  * backdrops` shoots both.
  */
-const CARDS = Object.values(SCENES);
+const CARDS = MENU_SCENES;
 /**
  * Seconds the hovered card's still takes to spread from the card over the screen. Its scene goes live behind the menu only after,
  * since booting one stalls a frame or two.

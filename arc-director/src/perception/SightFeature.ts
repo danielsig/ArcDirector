@@ -1,6 +1,7 @@
 import { stepDoing } from '../arc/stock-verbs.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
+import { Gamemaster } from '../character/Gamemaster.js';
 import { Collective } from '../collective/Collective.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { Feature, type WatchKernels } from '../director/Feature.js';
@@ -19,7 +20,7 @@ import { Medium, RESERVED_TAGS, type Vec } from '../world/world-types.js';
 import { InventoryFeature } from './carrying.js';
 import { BearingMode, type SeenObject, type Sight, type SightClause, type SightOpts } from './perception-types.js';
 import { CARRIED_SALIENCE, sightSalience } from './salience.js';
-import { asMadeOut, DEFAULT_SIGHT, DEFAULT_SIGHT_RANGE, sightingOf, formatMeasure, formatSightClauses, joinSightClauses, madeOut, mergeHiveClauses, orderSightClauses, quantizeDistance, sightClarityAt, sightTier, type SightField, type SightRange, type SightTier } from './sight.js';
+import { asMadeOut, bearingText, DEFAULT_SIGHT, DEFAULT_SIGHT_RANGE, sightingOf, formatMeasure, formatSightClauses, joinSightClauses, madeOut, mergeHiveClauses, orderSightClauses, quantizeDistance, sightClarityAt, sightTier, type SightField, type SightRange, type SightTier } from './sight.js';
 
 /** What `withSight` takes. */
 export type SightOptions<TCtx = unknown> = {
@@ -103,7 +104,11 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 			return undefined;
 		}
 		const snap = this._options.look(ctx);
-		const objects = snap.objects.map((o) => (o.always ? o : { ...o, clarity: this.clarity(ctx, snap.self.point, o) * this.inField(snap.self, o.point) }));
+		// A gamemaster sees through every wall, and all around.
+		const gamemaster = this.director.gamemaster(snap.self.id);
+		const isBodiless = !!gamemaster;
+		// What it looks from is said once, as its sight opens, not as a row of it.
+		const objects = snap.objects.filter((o) => o.id !== gamemaster?.vantage).map((o) => (o.always ? o : { ...o, clarity: this.clarity(ctx, snap.self.point, o, 1, isBodiless) * (isBodiless ? 1 : this.inField(snap.self, o.point)) }));
 		const seen = objects.filter((o) => o.always || sightTier(o.clarity) !== 'none');
 		return { ...snap, objects: internalsOf(this.director).features.reduce((list, feature) => feature.seen(ctx, snap.self.id, list), seen) };
 	}
@@ -138,13 +143,13 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * How clearly a thing is made out from `from`: the host's clarity, times distance's at `reach` times sight's `range`
 	 * (as if `reach` times nearer), times what its medium lets through.
 	 */
-	private clarity(ctx:TCtx, from:Vec, o:SeenObject, reach = 1):number {
+	private clarity(ctx:TCtx, from:Vec, o:SeenObject, reach = 1, isThroughWalls = false):number {
 		const range = this._options.range ?? DEFAULT_SIGHT_RANGE;
 		const world = this.director.world;
 		const far = typeof range === 'function'
 			? range(ctx, reach === 1 ? o : { ...o, point: o.point.map((v, i) => from[i] + (v - from[i]) / reach) })
 			: sightClarityAt(distance(o.point, from) / reach, range);
-		const pass = blocksLines(world) ? clarityOf(world, this.mediumOf(ctx), from, o.point) : 1;
+		const pass = !isThroughWalls && blocksLines(world) ? clarityOf(world, this.mediumOf(ctx), from, o.point) : 1;
 		return (o.clarity ?? 1) * far * pass;
 	}
 
@@ -291,11 +296,22 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		for (const item of this.director.getFeature(InventoryFeature)?.carried(ctx) ?? []) {
 			salience.set(item, CARRIED_SALIENCE);
 		}
-		const clauses = formatSightClauses(snap, format);
+		// One with no body looks from its vantage, the world's way round: `Campfire 3 paces north`.
+		const vantage = owner instanceof Gamemaster ? owner.vantage : undefined;
+		const clauses = formatSightClauses(snap, vantage ? { ...format, bearing: BearingMode.Absolute } : format);
 		if (focus.length > 0) {
 			this.score(snap.objects, focus, ctx, mind.voice, scores);
 		}
-		return this.shown(mind, orderSightClauses(clauses, scores, limit, focus.length > 0), { salience, states, points, gone });
+		const shown = this.shown(mind, orderSightClauses(clauses, scores, limit, focus.length > 0), { salience, states, points, gone });
+		return vantage ? `${this.fromVantage(mind, vantage, snap)}: ${shown}` : shown;
+	}
+
+	/** Where a bodiless mind looks from, as its sight opens: `From the Player, who faces west`. */
+	private fromVantage(mind:Mind<TCtx>, vantage:string, snap:Sight):string {
+		const axes = this.format.axes;
+		const way = axes && snap.self.facing && bearingText({ point: snap.self.point }, { point: snap.self.point.map((v, i) => v + snap.self.facing![i]) }, axes, BearingMode.Absolute);
+		const who = this.director.character(vantage) ? 'who' : 'which';
+		return `From the ${mind.nameOf(vantage) || vantage}${way ? `, ${who} faces ${way}` : ''}`;
 	}
 
 	/**

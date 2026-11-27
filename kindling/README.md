@@ -356,7 +356,7 @@ The mesh kit (`lathe`, `bevelBox`, `tube`, `blob`, `ribbon`) builds prop geometr
 
 `world.audio` is a Web Audio mixer. Its music scores are procedural.
 
-`playMusic` plays a `Score` or a `Track`: a finished audio file (`recording`, a URL or an `ArrayBuffer`) on the music output, so music volume, mute and duck apply, but dry, without the music bus's room reverb. By default a track plays from 0 to the end of the file and then repeats. Give `start` and `end` in seconds to play from 0 until `end`, then jump back to `start` and repeat that span; `id` names it and `gain` scales it. The promise `playMusic` returns resolves once the music plays (a track is fetched and decoded first). Pause, seek and the beat clock work on a track the same way they do on a score (at 60 BPM, so one beat is one second; the bar ends at `end`).
+`playMusic` plays a `Score` or a `Track`: a finished audio file (`recording`, a URL or an `ArrayBuffer`) on the music output, so music volume, mute and duck apply, but dry, without the music bus's room reverb. By default a track plays from 0 to the end of the file and then repeats. Give `start` and `end` in seconds (or, with the track's `bpm`, in beats) to play from 0 until `end`, then jump back to `start` and repeat that span; `id` names it and `gain` scales it. The promise `playMusic` returns resolves once the music plays (a track is fetched and decoded first). Pause, seek and the beat clock work on a track the same way they do on a score (at 60 BPM, so one beat is one second; the bar ends at `end`).
 
 Without an `AudioContext` (in Node tests, or headless) the mixer does nothing and stays silent. While a score, track or loop is playing, the mixer schedules itself, so you only call `update()` yourself when headless.
 
@@ -392,14 +392,14 @@ speaker.loop = radio;    // patch or score; follows the object
 speaker.loop = null;     // stop
 ```
 
-**Instruments.** These are built in (exported from `@arc-director/kindling/score`, and all defined in `src/audio/instruments.ts`): `pad`, `pluck` (guitar or harp), `lead`, `bass`, `bell`, `drum` (MIDI notes below 40 are a "dum", below 45 a "tek", and anything higher a "tap"), `air`, `piano`, `violin`, `cello`, `brass`, `flute`, `guitar`, `twelveString`, `koto` and `choir` (a wordless "oo" opening to "ah"). For anything else, call `registerInstrument` before `piece` or `playMusic`.
+**Instruments.** These are built in (exported from `@arc-director/kindling/score`, and all defined in `src/audio/instruments.ts`): `pad`, `pluck` (guitar or harp), `lead`, `bass`, `bell`, `drum` (MIDI notes below 40 are a "dum", below 45 a "tek", and anything higher a "tap"), `air`, `piano`, `violin`, `cello`, `strings` (a string section: short notes chug, long ones sing), `brass`, `horn`, `flute`, `guitar`, `twelveString`, `koto`, `choir` (a wordless "oo" opening to "ah") and `timpani` (it rings on, so a fast run of notes is a roll). For anything else, call `registerInstrument` before `piece` or `playMusic`.
 
 ```ts
 import { registerInstrument } from '@arc-director/kindling';
 export const sitar = registerInstrument('sitar', 'percussive', (ctx, dest, noise, when, midi, dur, gain) => { /* oscillators */ });
 ```
 
-A `percussive` instrument fixes a note's loudness when the note starts. A `sustaining` instrument lets a diminuendo or crescendo change the volume of a note that is already playing (pad, bass, lead, air, violin, cello, brass, flute and choir are sustaining). You can override this per track with `track(piano, { envelope: 'sustaining' })`.
+A `percussive` instrument fixes a note's loudness when the note starts. A `sustaining` instrument lets a diminuendo or crescendo change the volume of a note that is already playing (pad, bass, lead, air, violin, cello, strings, brass, horn, flute and choir are sustaining). A sustaining track also ties a note to the same pitch right after it, so a repeated pitch plays as one long note; `track(strings, { envelope: 'percussive' })` plays each one anew. You can override the other way with `track(piano, { envelope: 'sustaining' })`.
 
 **Filters** are inserts:
 
@@ -424,7 +424,7 @@ const score = piece({ bpm: 96, id: 'hi' }, [
 ]);
 ```
 
-`piece({ loops: 1, ... })` plays once; `-1`, or leaving `loops` out, repeats forever. A `callback(fn)` between bars, or after the last one, runs when playback reaches that beat, so it can stop the music, swap the song, or anything else.
+`piece({ loops: 1, ... })` plays once; `-1`, or leaving `loops` out, repeats forever. `piece({ start: 8, ... })` makes the first 8 beats an intro: they play once, and every repeat starts from beat 8; `end` is the beat it jumps back at (the same `start` and `end` a `Track` has, in beats). A `callback(fn)` between bars, or after the last one, runs when playback reaches that beat, so it can stop the music, swap the song, or anything else.
 
 Notation:
 

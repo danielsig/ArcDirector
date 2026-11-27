@@ -35,6 +35,7 @@ export interface GamemasterOptions<TCtx = unknown> extends RunnerOptions<TCtx> {
 	/** Whom of the characters it commands, beyond having a mind (`GamemasterSpec.commands`). */
 	canCommand?:(character:Character<TCtx>)=>boolean;
 	gauges?:Readonly<Record<string, Gauge>>;
+	vantage?:string;
 }
 
 /**
@@ -46,6 +47,8 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	public readonly mind:Mind<TCtx>;
 	/** What it keeps an eye on, by name: in its prompt, and readable in its watches. */
 	public gauges:Readonly<Record<string, Gauge>>;
+	/** Whom or what it looks from, by name (`GamemasterSpec.vantage`). */
+	public vantage:string | undefined;
 	private readonly _canCommand:(character:Character<TCtx>)=>boolean;
 	private readonly _director:ArcDirector<TCtx>;
 
@@ -53,6 +56,7 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		super(opts);
 		this.mind = opts.mind ?? new Mind<TCtx>();
 		this.gauges = opts.gauges ?? {};
+		this.vantage = opts.vantage;
 		this._canCommand = opts.canCommand ?? (() => true);
 		this._director = opts.director;
 		hand(this, { load: (json) => this.loadJSON(json) } satisfies Omit<GamemasterFields<TCtx>, keyof RunnerFields<TCtx>>);

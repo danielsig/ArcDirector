@@ -11,16 +11,20 @@ import { Feature, type PromptPart } from '../director/Feature.js';
 import { internalsOf } from '../internals.js';
 import { BearingMode, type SeenObject } from '../perception/perception-types.js';
 import { bearingOf } from '../perception/sight.js';
+import { SightFeature } from '../perception/SightFeature.js';
 import type { JsonValue, Scalar } from '../json.js';
 import type { Mind } from '../mind/mind.js';
 import { seedOf } from '../random.js';
 import { pay } from './deal.js';
 import { faceAt, FORMATION_PACES, formationOffsets, readFacing, type FaceSpec } from './formation.js';
 import { axesOf, poseOf } from './lookup.js';
-import { baseSpot, defaultShapes, groundAt, liesWithin, scatterGap, scatterOffsets, type ShapeSource, type SpotAsk } from './placement.js';
+import { areaShape, baseSpot, defaultShapes, groundAt, liesWithin, scatterGap, scatterOffsets, type ShapeSource, type SpotAsk } from './placement.js';
 import { add, distance } from './vec.js';
 import { type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
 import { Formation, PersonaPart, type BuildStep, type CharacterKind, type Dial, type Facing, type Made, type PlaceRow, type Placement, type Settled, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
+
+/** How many places beyond its sight a gamemaster with a vantage is told of, the nearest. */
+const FARTHER = 8;
 
 /** What a mind writes to place something by itself, which a runner without a body cannot be placed by. */
 const ME = 'me';
@@ -104,7 +108,8 @@ export const WORLDBUILDING_VERB_DEFS = {
 		channel: Channel.None,
 	},
 	remove: { args: { thing: 'id' }, help: 'takes a thing or a character away', channel: Channel.None },
-	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'a room or open ground, width by depth cells: dig(Bakery, width=5, depth=4, in=EastField)', channel: Channel.None },
+	// Told "a room" and shown a Bakery, a 12B model dug a room when asked for a house (12 of 16 thinks dug for what dig cannot make; none with this and the kinds' last line).
+	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'expands the map: open ground, width by depth cells, made where there was none (past the map\'s edge, through woods); bare grass, no walls or roof: dig(NorthField, width=10, depth=8, from=Well, toward=north, distance=12); dig(Yard, width=5, depth=4, in=NorthField)', channel: Channel.None },
 	tune: { args: { dial: 'string', to: 'string' }, help: 'sets a dial within its range, to one of its options, or true or false: tune(night_wolves, to=true)', channel: Channel.None },
 } as const satisfies Record<string, VerbDef>;
 
@@ -170,10 +175,24 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			const defs:Readonly<Record<string, Omit<VerbDef, 'args' | 'channel'> & { args:VerbArgMap; channel:typeof Channel.None }>> = WORLDBUILDING_VERB_DEFS;
 			for (const [name, def] of Object.entries(defs)) {
 				if (given[name as keyof typeof given]) {
-					v.add(name, { ...def, args: name === 'spawn' ? { ...def.args, ...params } : def.args, handler: (call:RunnerCall<TCtx>) => this.run(call) });
+					v.add(name, { ...def, ...name === 'spawn' ? this.spawnShape(def.args, def.meanings ?? {}, params) : {}, handler: (call:RunnerCall<TCtx>) => this.run(call) });
 				}
 			}
 		});
+	}
+
+	/**
+	 * `spawn`'s args and their meanings for the kinds the host gives: a character's parts (`arc`, and each part some kind
+	 * `varies`) only where there is a character's kind, as a model fills in every field a reply's schema offers.
+	 */
+	private spawnShape(args:VerbArgMap, meanings:Readonly<Record<string, string>>, params:Record<string, VerbArgKind>):{ args:VerbArgMap; meanings:Record<string, string> } {
+		const characters = Object.values(this._host.getKinds?.() ?? {}).filter((kind) => kind.type === 'character');
+		const parts = new Set<string>([...characters.length > 0 ? ['arc'] : [], ...characters.flatMap((kind) => kind.varies ?? [])]);
+		const isOffered = (key:string):boolean => !(key in CHARACTER_MEANINGS) || parts.has(key);
+		return {
+			args: { ...Object.fromEntries(Object.entries(args).filter(([key]) => isOffered(key))), ...params },
+			meanings: Object.fromEntries(Object.entries(meanings).filter(([key]) => isOffered(key))),
+		};
 	}
 
 	/** What each kind's params are to `spawn`: one optional arg each name, of the kind they all give it. The values are checked per kind as it is spawned. */
@@ -198,9 +217,9 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const places = this._host.getPlaces?.() ?? [];
 		const dials = Object.entries(this._host.getDials?.() ?? {});
 		const lines = [
-			...places.length > 0 ? [placesRow(this.director.world, places)] : [],
+			...places.length > 0 ? [this.placesLine(mind, places)].filter(Boolean) : [],
 			// Without it, small models spawned a thing and then ordered a unit to carry it where it was asked for (39 of 54 thinks; 16 with).
-			...kinds.length > 0 ? ['spawn puts it exactly where its args say, at once: no one needs to carry or place it there.', 'Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind))] : [],
+			...kinds.length > 0 ? ['spawn puts it exactly where its args say, at once: no one needs to carry or place it there.', 'Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind)), 'Nothing else can be made: asked for something not listed, say so and what you can make instead.'] : [],
 			// A row each, as the kinds: without them a model learned a dial's name only from a refusal (2 of 90 right in a trial, 89 with).
 			...dials.length > 0 ? ['Dials you can tune (now, and what each takes):', ...dials.map(([name, dial]) => dialRow(name, dial as Dial))] : [],
 		];
@@ -239,6 +258,28 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * Where the places stand: for a gamemaster with a vantage, those its sight does not show, by paces and compass from
+	 * there, the nearest {@link FARTHER} (`Farther: the Mill 34 paces east`); else every one, from the first.
+	 */
+	private placesLine(mind:Mind<TCtx>, places:readonly PlaceRow[]):string {
+		const world = this.director.world;
+		const vantage = mind.owner instanceof Gamemaster ? mind.owner.vantage : undefined;
+		const from = vantage === undefined || !world ? undefined : poseOf(world, vantage)?.point;
+		const axes = axesOf(world);
+		if (!from || !axes) {
+			return placesRow(world, places);
+		}
+		const ctx = this.director.contextOf(mind.thinkThread());
+		const seen = new Set(ctx === undefined ? [] : this.director.getFeature(SightFeature)?.seenBy(ctx)?.objects.map((o) => o.id));
+		const far = places.flatMap((place) => {
+			const point = place.id === vantage || seen.has(place.id) ? undefined : poseOf(world!, place.id)?.point;
+			return point ? [{ place, point, away: distance(from, point) }] : [];
+		}).sort((a, b) => a.away - b.away).slice(0, FARTHER);
+		const paces = (n:number):string => `${n} ${n === 1 ? 'pace' : 'paces'}`;
+		return far.length > 0 ? `Farther: ${far.map(({ place, point, away }) => (Math.round(away) === 0 ? `the ${place.id} (here)` : `the ${place.id} ${paces(Math.round(away))} ${bearingOf({ point: from }, { point }, axes, BearingMode.Absolute)}`)).join('; ')}` : '';
 	}
 
 	private canBuild(runner:ArcRunner<TCtx>):boolean {
@@ -344,7 +385,18 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			return { ok: true };
 		}
 		if (by && !by.embodied && [args.from, args.on, args.by, args.under, args.in, ...Array.isArray(args.against) ? args.against : [args.against]].includes(ME)) {
-			return { ok: false, reason: 'you have no body to place it by: name a place or a thing' };
+			// Asked for "here" or "in front of me", models write `me` for whom the gamemaster looks from (a trial: never for itself).
+			const vantage = by instanceof Gamemaster ? by.vantage : undefined;
+			if (!vantage) {
+				return { ok: false, reason: 'you have no body to place it by: name a place or a thing' };
+			}
+			for (const key of ['from', 'on', 'by', 'under', 'in', 'against'] as const) {
+				args[key] = Array.isArray(args[key]) ? args[key].map((word) => (word === ME ? vantage : word)) : args[key] === ME ? vantage : args[key];
+			}
+		}
+		// On the ground is where a thing stands anyway (a model writes `on=Ground` for "on the ground in front of me").
+		if (str(args.on)?.toLowerCase() === 'ground') {
+			delete args.on;
 		}
 		const [from, on, thing, beside, under] = [args.from, args.on, args.thing, args.by, args.under].map(str);
 		// A step replayed with its poses kept is put where it stood: nothing it named need still be there.
@@ -375,7 +427,10 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			case 'remove':
 				return this.remove(thing!, by);
 			case 'dig': {
-				return { ...made(place([])(0), (at) => host.dig!({ id: String(args.name), width: num(args.width) ?? 1, depth: num(args.depth) ?? 1, at }, step.seed)), ids: [String(args.name)] };
+				// An area begins where it is put, its near edge `distance` from what it is put from.
+				const area = axesOf(world) ? areaShape(axesOf(world)!, num(args.width) ?? 1, num(args.depth) ?? 1) : [];
+				const dug = this.placer(step, world, { ask: { ...ask, isByEdge: true }, face: face as FaceSpec | undefined, own: area, count: 1 })(0);
+				return { ...made(dug, (at) => host.dig!({ id: String(args.name), width: num(args.width) ?? 1, depth: num(args.depth) ?? 1, at }, step.seed)), ids: [String(args.name)] };
 			}
 			default:
 				return this.tune(String(args.dial), String(args.to));

@@ -5,6 +5,7 @@ import type { CameraLook, NPCSpawnDef, RoomDef } from '../world/spawn';
 import type { OutskirtHeights, Surface } from '../kit/land/land';
 import type { GameHost } from '../director/adapter';
 import type { CharacterCtx, SceneHooks } from '../director/game-types';
+import type { PlayerMode } from '../prefs';
 
 /**
  * One character of a scene, declared once: its mind's spec, its `body` (how and where it spawns), and `of`, the
@@ -48,6 +49,8 @@ export type PlayerDef = {
 	name?:string;
 	/** The player's character tags, such as a fight role. */
 	tags?:string[];
+	/** The mode it starts in, entered fresh or restarted at the spawn, unless the URL says another; speaking leaves it as it is. */
+	mode?:PlayerMode;
 };
 
 export type SceneKey = {

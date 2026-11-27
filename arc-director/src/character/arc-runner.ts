@@ -6,7 +6,7 @@ import { formatStep, HOLE_KINDS } from '../arc/arc-format.js';
 import { evaluate, textOf } from '../expr/eval.js';
 import { ABSENT, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
 import { fillTextHoles, needsFilling } from '../expr/holes.js';
-import { arcSteps, insteadOf, isArc, resultFromJSON, resultToJSON, sameProgram, type Arc, type ArcResult, type ArcResultJSON, type Step } from '../arc/arc-types.js';
+import { arcSteps, insteadOf, isArc, resultFromJSON, resultToJSON, sameProgram, type Arc, type ArcResult, type ArcResultJSON, type Join, type Step } from '../arc/arc-types.js';
 import { hand, internalsOf } from '../internals.js';
 import { cloneEntity, prevMeFromJSON } from '../expr/prev.js';
 import {
@@ -30,7 +30,7 @@ import {
 	type ArcSession,
 	type ArcSessionOpts,
 } from '../arc/run.js';
-import { drive, restoreArc, runArc, startArc, type ArcMachine, type ArcMachineJSON, type Program } from '../arc/arc-machine.js';
+import { drive, restoreArc, runArc, skipEnds, startArc, type ArcMachine, type ArcMachineJSON, type Program } from '../arc/arc-machine.js';
 import type { Mind } from '../mind/mind.js';
 import type { MindEvent } from '../mind/mind-types.js';
 import type { WatchKernels } from '../director/Feature.js';
@@ -604,6 +604,10 @@ export abstract class ArcRunner<TCtx = unknown> {
 		const sent:Step[] = [];
 		/** How many of its first steps ran beside the program under way. */
 		let beside = 0;
+		/** Those steps' chain so far: the one still running, whether the last that ran went well, and the joins that end a skip under way. */
+		let besideBusy:Promise<void> | undefined;
+		let besideOk = true;
+		let skip:Join[] | undefined;
 		/** What it ran so far, in order: the free steps beside, then the steps it handed a program. */
 		const ran:Step[] = [];
 		/** The steps it adds to, while they still run: the program it began, or the one it added to. */
@@ -640,7 +644,21 @@ export abstract class ArcRunner<TCtx = unknown> {
 					else if (mode === 'deciding' && live && this.takesNoBody([step])) {
 						beside += 1;
 						ran.push(step);
-						void this.runBeside([step]);
+						// One after another, joined as written: a step `&&` ties to one that failed is skipped, as in a program (a
+						// bodiless gamemaster's whole reply runs here: its spawn ran on after its dig was refused, and told only of itself).
+						const before = sent[j - 1];
+						const go = ():Promise<void> | undefined => {
+							skip = !before ? undefined : skip ? (skip.includes(before.then ?? 'if_ok') ? undefined : skip) : skipEnds(before.then, besideOk);
+							return skip ? undefined : this.runBeside([step]).then((result) => {
+								besideOk = result.status === 'ok';
+							});
+						};
+						// At once when none runs still, else once the last is done.
+						const turn = besideBusy ? besideBusy.then(go) : go();
+						const mine:Promise<void> | undefined = turn?.finally(() => {
+							besideBusy = besideBusy === mine ? undefined : besideBusy;
+						});
+						besideBusy = mine ?? besideBusy;
 					}
 					else if (mode === 'deciding' && ((root && [root.at.arc.slice(0, 1), ...this.remains()].some((rest) => rest.some((had) => this.sameStep(step, had)))) || this.lawRunning())) {
 						mode = 'atEnd';

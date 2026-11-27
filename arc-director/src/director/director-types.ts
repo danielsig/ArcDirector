@@ -126,6 +126,12 @@ export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	canCommand?:(character:Character<TCtx>)=>boolean;
 	/** What it keeps an eye on, by name: shown in its prompt each think, and read by its watches and laws (`tension > 5`). */
 	gauges?:Readonly<Record<string, Gauge>>;
+	/**
+	 * Whom or what it looks from, by name (`Player`): it sees what is around there, through every wall, with compass
+	 * bearings, and names the rest only as farther places; `me` in a placement is there. Default: nowhere, so it sees
+	 * nothing but what the host's look gives it.
+	 */
+	vantage?:string;
 }
 
 type ArgValue<TArg> =ArgKindValue<TArg extends { kind:infer TKind } ? TKind : TArg>;

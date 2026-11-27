@@ -1820,7 +1820,7 @@ describe('a reply merged into the program under way', () => {
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => {
 				calls.push(`${call.verb} ${String(call.args.target ?? call.args.text ?? '')}`);
-				return call.verb === 'follow' || call.verb === 'wander' ? call.wait(1000) : { status: 'ok', verb: call.verb };
+				return call.verb === 'follow' || call.verb === 'wander' ? call.wait(1000) : { status: call.args.text === 'Fail' ? 'failed' : 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))
 			.withKernels(() => ({ me: dummyEntity('Player'), others: [dummyEntity('Tom')], items: [] }))
@@ -1945,6 +1945,21 @@ describe('a reply merged into the program under way', () => {
 		await tick(2);
 		await streamed('go_to(Well) while say("Cold") && wait(seconds=1)');
 		assert.deepEqual(verbsOf(player), ['wander', 'go_to', 'wait'], 'one go_to');
+		director.dispose();
+	});
+
+	it('runs a streamed reply\'s free steps one after another, joined as written: what && ties to a failed step is skipped', async () => {
+		const { director, calls, tick, player } = await hosted();
+		void player.enact(parseArc('follow(Tom, within=100)', player.activeVerbs()));
+		await tick(2);
+		const steps = parseArc('say("Fail") && say("Skipped") && say("Skipped too") ; say("After") || say("Not needed")', player.activeVerbs());
+		const stream = player.stream();
+		for (let j = 1; j <= steps.length; j++) {
+			stream.update(steps.slice(0, j));
+		}
+		stream.finish(steps);
+		await tick(3);
+		assert.deepEqual(calls, ['follow Tom', 'say Fail', 'say After']);
 		director.dispose();
 	});
 

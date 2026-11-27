@@ -191,6 +191,11 @@ function place(prop:PropID, x:number, y:number, z:number, yaw = 0):DressingProp 
  * Every dressing prop over these chunks: the cottage clusters, the goods around each marketplace stall, and the
  * props a chunk map places itself with a prop glyph.
  */
+/** Which prop stands where: what a gamemaster's edits to the plan, and its named props, go by. */
+export function propKey(spot:Pick<DressingProp, 'prop' | 'x' | 'z'>):string {
+	return `${spot.prop}_${spot.x.toFixed(2)}_${spot.z.toFixed(2)}`;
+}
+
 export function planProps(terrain:GlyphTerrain):DressingProp[] {
 	return [...cottageProps(terrain), ...stallProps(terrain), ...glyphProps(terrain), ...windowProps(terrain)];
 }

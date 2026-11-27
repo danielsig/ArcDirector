@@ -5,7 +5,7 @@ import type { Note, Score, SoundFilter, Voice } from '../audio/audio-types.js';
 export {
 	registerInstrument,
 	pad, pluck, lead, bass, bell, drum, air, piano,
-	violin, cello, brass, flute, guitar, twelveString, koto, choir,
+	violin, cello, strings, brass, horn, flute, guitar, twelveString, koto, choir, timpani,
 	type InstrumentEnvelope,
 	type InstrumentPlay,
 } from '../audio/instruments.js';
@@ -722,9 +722,9 @@ function flatten(events:Event[]):{ bars:Bar[]; cues:{ beat:number; fn:()=>void }
 	return { bars, cues };
 }
 
-/** Compile bars into a looping `Score`. `loops` is `-1` (forever, default) or a count. `callback(fn)` in the event list runs at that beat. Throws if an instrument is unknown or a part overruns its bar. */
+/** Compile bars into a looping `Score`. `loops` is `-1` (forever, default) or a count. A repeat goes from beat `start` to beat `end` (default: all of it), so the beats before `start` are an intro, played once. `callback(fn)` in the event list runs at that beat. Throws if an instrument is unknown or a part overruns its bar. */
 export function piece(
-	opts:{ bpm:number; gain?:number; id?:string; title?:string; loops?:number; filters?:SoundFilter[] },
+	opts:{ bpm:number; gain?:number; id?:string; title?:string; loops?:number; start?:number; end?:number; filters?:SoundFilter[] },
 	events:Event[],
 ):Score {
 	const loops = opts.loops ?? -1;
@@ -784,6 +784,8 @@ export function piece(
 		id: opts.id,
 		title: opts.title,
 		...(loops !== -1 ? { loops } : {}),
+		...(opts.start ? { start: opts.start } : {}),
+		...(opts.end ? { end: opts.end } : {}),
 		...(cues.length ? { cues } : {}),
 		...(opts.filters?.length ? { filters: opts.filters } : {}),
 	};

@@ -3,7 +3,7 @@ import { scoreProblems } from './midi.js';
 import { distanceGain, forceStereo, heardAt, makePanner, placePanner, poseListener } from './spatial.js';
 import { playVoiceNote } from './instruments.js';
 import { disconnectSoon, makeNoise, patchSeconds, pitched, playLayer, startLoopLayers, varied, type LoopNodes } from './synth.js';
-import { Recording } from './Recording.js';
+import { Recording, loopBounds, placePlayhead } from './Recording.js';
 import type { ListenerPose, Score, SfxHandle, SfxOpts, SfxPatch, Track } from './audio-types.js';
 
 function audioCtor():(new (opts?:AudioContextOptions)=>AudioContext) | undefined {
@@ -23,6 +23,26 @@ const START_LEAD = 0.18;
 /** True when a note should be sent to Web Audio this frame. */
 export function noteIsDue(t:number, now:number, lookahead = LOOKAHEAD):boolean {
 	return t >= now + AHEAD && t <= now + lookahead;
+}
+
+type Bounds = ReturnType<typeof loopBounds>;
+
+/** The span `score` repeats, in seconds, worked out as a recording's is. */
+function scoreBounds(score:Score):Bounds {
+	return loopBounds(score, score.loop * (60 / score.bpm));
+}
+
+/** How many times a playhead `sec` seconds in has jumped back from `end` to `start`. */
+function cycleAt({ start, end }:Bounds, sec:number):number {
+	return Math.round((sec - placePlayhead(sec, start, end)) / (end - start));
+}
+
+/**
+ * Seconds in at which what sits `at` seconds into the music comes around in `cycle`. `null` when that cycle never
+ * gets there: it lies past `end`, or before `start` (the intro) on a repeat.
+ */
+function cycleSec({ start, end }:Bounds, cycle:number, at:number):number | null {
+	return at > end || (cycle > 0 && at < start) ? null : at + cycle * (end - start);
 }
 
 export type LoopSrc = SfxPatch | Score;
@@ -144,7 +164,7 @@ export class Audio {
 		return this._recording?.paused ?? this._musicPaused;
 	}
 
-	/** Beats from loop start, in `[0, loop)`. */
+	/** Beats into the music, in `[0, loop)`. */
 	public musicBeat():number {
 		if (this._recording) {
 			return this._recording.sec();
@@ -153,10 +173,8 @@ export class Audio {
 		if (!score) {
 			return 0;
 		}
-		const loop = score.loop;
-		const beat = this.elapsedSec() / (60 / score.bpm);
-		const wrapped = beat % loop;
-		return wrapped < 0 ? wrapped + loop : wrapped;
+		const { start, end } = scoreBounds(score);
+		return placePlayhead(this.elapsedSec(), start, end) / (60 / score.bpm);
 	}
 
 	public pauseMusic():void {
@@ -626,11 +644,10 @@ export class Audio {
 		const now = ctx.currentTime;
 		const from = Math.max(0, now - origin);
 		const until = from + LOOKAHEAD;
-		const startBeat = from / spb;
-		const endBeat = until / spb;
+		const bounds = scoreBounds(score);
 		const times = score.loops ?? -1;
-		const first = Math.max(0, Math.floor(startBeat / score.loop) - 1);
-		const last = Math.floor(endBeat / score.loop) + 1;
+		const first = Math.max(0, cycleAt(bounds, from) - 1);
+		const last = cycleAt(bounds, until) + 1;
 		if (first !== pruneCycle) {
 			pruneCycle = first;
 			for (const key of scheduled) {
@@ -661,8 +678,13 @@ export class Audio {
 					if (scheduled.has(id)) {
 						continue;
 					}
-					const beat = cycle * score.loop + note.beat;
-					const t = origin + beat * spb;
+					// A note on `end` itself belongs to what the jump back leaves out.
+					const at = note.beat * spb;
+					const sec = at < bounds.end ? cycleSec(bounds, cycle, at) : null;
+					if (sec === null) {
+						continue;
+					}
+					const t = origin + sec;
 					if (t > now + LOOKAHEAD || t < origin - 0.001) {
 						continue;
 					}
@@ -700,8 +722,9 @@ export class Audio {
 		const cues = score.cues;
 		const times = score.loops ?? -1;
 		const spb = 60 / score.bpm;
-		const elapsedBeats = this.elapsedSec() / spb;
-		const toCycle = Math.floor(elapsedBeats / score.loop + 1e-9);
+		const bounds = scoreBounds(score);
+		const elapsed = this.elapsedSec();
+		const toCycle = cycleAt(bounds, elapsed);
 		if (cues?.length) {
 			for (let cycle = 0; cycle <= toCycle; cycle++) {
 				if (times >= 0 && cycle >= times) {
@@ -712,8 +735,8 @@ export class Audio {
 					if (!c) {
 						continue;
 					}
-					const abs = cycle * score.loop + c.beat;
-					if (abs > elapsedBeats + 1e-9) {
+					const abs = cycleSec(bounds, cycle, c.beat * spb);
+					if (abs === null || abs > elapsed + 1e-9) {
 						continue;
 					}
 					const id = `${cycle}:${i}`;
@@ -729,7 +752,7 @@ export class Audio {
 				}
 			}
 		}
-		if (times >= 0 && elapsedBeats + 1e-9 >= times * score.loop && this._playing === score) {
+		if (times >= 0 && toCycle >= times && this._playing === score) {
 			this.stopMusic();
 		}
 	}
@@ -746,8 +769,8 @@ export class Audio {
 			const elapsed = loop.clockDirty || !this._ctx
 				? 0
 				: Math.max(0, this._ctx.currentTime - loop.origin);
-			const elapsedBeats = elapsed / spb;
-			const toCycle = Math.floor(elapsedBeats / score.loop + 1e-9);
+			const bounds = scoreBounds(score);
+			const toCycle = cycleAt(bounds, elapsed);
 			let alive = true;
 			if (cues?.length) {
 				for (let cycle = 0; cycle <= toCycle && alive; cycle++) {
@@ -759,8 +782,8 @@ export class Audio {
 						if (!c) {
 							continue;
 						}
-						const abs = cycle * score.loop + c.beat;
-						if (abs > elapsedBeats + 1e-9) {
+						const abs = cycleSec(bounds, cycle, c.beat * spb);
+						if (abs === null || abs > elapsed + 1e-9) {
 							continue;
 						}
 						const cueID = `${cycle}:${i}`;
@@ -779,7 +802,7 @@ export class Audio {
 			if (
 				alive
 				&& times >= 0
-				&& elapsedBeats + 1e-9 >= times * score.loop
+				&& toCycle >= times
 				&& loop.src === score
 				&& this._loops.get(id) === loop
 			) {

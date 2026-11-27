@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Recording, placeRecording } from './Recording.js';
+import { Recording, placePlayhead } from './Recording.js';
 
 /** A context that only starts buffer sources, recording each start's offset; its clock is set by hand. */
 function fakeContext():{ currentTime:number; started:number[] } {
@@ -25,7 +25,7 @@ function attach(song:Recording, ctx:{ currentTime:number }, duration:number):voi
 describe('Recording', () => {
 	it('plays an intro once, then loops a later span', () => {
 		const at = (position:number, expect:number):void => {
-			assert.ok(Math.abs(placeRecording(position, 7.2, 115.8) - expect) < 1e-9);
+			assert.ok(Math.abs(placePlayhead(position, 7.2, 115.8) - expect) < 1e-9);
 		};
 		at(0, 0);
 		at(7.2, 7.2);
@@ -33,9 +33,9 @@ describe('Recording', () => {
 		at(115.8 + 10, 17.2);
 		at(50 + 70, 11.4);
 		at(115.8 + (115.8 - 7.2), 7.2);
-		assert.equal(placeRecording(10, 0, 100), 10);
-		assert.equal(placeRecording(100, 0, 100), 0);
-		assert.equal(placeRecording(250, 0, 100), 50);
+		assert.equal(placePlayhead(10, 0, 100), 10);
+		assert.equal(placePlayhead(100, 0, 100), 0);
+		assert.equal(placePlayhead(250, 0, 100), 50);
 	});
 
 	it('wraps the playhead into its loop, which the file bounds', () => {

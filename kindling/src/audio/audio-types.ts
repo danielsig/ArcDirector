@@ -55,6 +55,9 @@ export type Voice = {
 export type Score = {
 	bpm:number;
 	loop:number;
+	/** As a `Track`'s, in beats: it plays from 0 until `end` (default: all of it), then jumps back to `start` (default: 0) and repeats that span. */
+	start?:number;
+	end?:number;
 	voices:Voice[];
 	gain?:number;
 	id?:string;
@@ -71,9 +74,10 @@ export type Score = {
 /**
  * A finished audio file played as music: a URL to fetch, or its bytes. It plays from 0 until `end` (seconds;
  * default: the end of the file), then jumps back to `start` (default: 0) and repeats that span, `gain` (default 1)
- * loud. `title` is what a player shows it as (its `id` when unset).
+ * loud. Given its `bpm`, `start` and `end` are in beats, as a `Score`'s. `title` is what a player shows it as (its
+ * `id` when unset).
  */
-export type Track = { recording:string | ArrayBuffer; id?:string; title?:string; start?:number; end?:number; gain?:number };
+export type Track = { recording:string | ArrayBuffer; id?:string; title?:string; start?:number; end?:number; bpm?:number; gain?:number };
 
 /**
  * `creak` is wood straining: stick-slip clicks `freq` to `freqTo` a second (slow groans, fast squeals) ringing a

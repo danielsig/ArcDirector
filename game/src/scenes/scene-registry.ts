@@ -5,8 +5,11 @@ import { GLEN } from './glen/glen-scene';
 import { MARKETPLACE } from './marketplace/marketplace-scene';
 import { WORKSHOP } from './workshop/workshop-scene';
 
-/** Every scene by id, in the order the main menu shows them. */
-export const SCENES:Record<string, Scene> = Object.fromEntries([COMBAT, MARKETPLACE, GLEN, DUNGEON, WORKSHOP].map((scene) => [scene.id, scene]));
+/** The scenes the main menu shows, in its order. */
+export const MENU_SCENES:Scene[] = [COMBAT, MARKETPLACE, GLEN, DUNGEON];
+
+/** Every scene by id: the menu's, and those only a `scene` link opens (the workshop, until its gamemaster can build more). */
+export const SCENES:Record<string, Scene> = Object.fromEntries([...MENU_SCENES, WORKSHOP].map((scene) => [scene.id, scene]));
 
 export const DEFAULT_SCENE_ID = DUNGEON.id;
 

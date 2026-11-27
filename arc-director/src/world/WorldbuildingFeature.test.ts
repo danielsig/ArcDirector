@@ -15,7 +15,7 @@ import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
 type Ctx = { id:string };
 
 /** A meadow with a Well, a buildable lot around it and another far off, a Player, a gamemaster and a villager who thinks. */
-async function meadow(save?:DirectorJSON, options:{ steps?:number; savedByGame?:boolean } = {}) {
+async function meadow(save?:DirectorJSON, options:{ steps?:number; savedByGame?:boolean; vantage?:string } = {}) {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
 	const craft = new SceneWorldbuilding(world, {
 		places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }, { id: 'Keep', kind: 'lot', width: 4, depth: 4, at: [40, 0] }, { id: 'Gate', kind: 'landmark', at: [-10, 10] }, { id: 'Hall', kind: 'room', in: 'Keep', at: [40, -5] }],
@@ -42,7 +42,7 @@ async function meadow(save?:DirectorJSON, options:{ steps?:number; savedByGame?:
 		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
 		.addCharacter('Player')
 		.addCharacter('Mira', { mind: {}, kit: { verbs: ['say', 'wait', 'spawn'] } })
-		.addGamemaster('Gamemaster')
+		.addGamemaster('Gamemaster', options.vantage ? { vantage: options.vantage } : {})
 		.connect();
 	if (save) {
 		director.load(save);
@@ -105,6 +105,21 @@ describe('WorldbuildingFeature', () => {
 			assert.equal(reason(refused), 'you have no body to place it by: name a place or a thing', text);
 		}
 		assert.deepEqual(journal(), []);
+	});
+
+	it('places by its vantage what it is asked to put by "me", and on the ground where it stands anyway', async () => {
+		const { run, at, journal } = await meadow(undefined, { vantage: 'Player' });
+		assert.equal((await run('spawn(Bench, from=me, toward=north, distance=2)')).status, 'ok');
+		assert.equal((await run('spawn(Chest, on=Ground, from=Well, toward=south, distance=3)')).status, 'ok');
+		assert.deepEqual([at('Bench1'), at('Chest1')], [[0, -2], [0, 3]]);
+		// The journal keeps the name, so a replay needs no vantage.
+		assert.deepEqual([journal()[0].args.from, journal()[1].args.on], ['Player', undefined]);
+	});
+
+	it('tells a gamemaster with a vantage only the places its sight does not show, from there', async () => {
+		const { director } = await meadow(undefined, { vantage: 'Player' });
+		const section = director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section ?? '';
+		assert.match(section, /^Farther: the Field \(here\); the Gate 14 paces southwest; the Keep 40 paces east; the Hall 40 paces east$/m);
 	});
 
 	it('takes back what a chain made when a later step of it fails, and keeps what a finished chain made', async () => {
@@ -342,6 +357,7 @@ describe('WorldbuildingFeature', () => {
 			'- Villager (a character): one of the village; takes role, traits, backstory, feeling, carrying',
 			'- Tree: age 1 to 300, size small|large',
 			'- Guard (a character)',
+			'Nothing else can be made: asked for something not listed, say so and what you can make instead.',
 			'Dials you can tune (now, and what each takes):',
 			'- wolf_hp: 40, takes 10 to 80',
 			'- weather: clear, takes clear or storm',
@@ -396,6 +412,13 @@ describe('WorldbuildingFeature', () => {
 		craft.remove = (thing) => (removed.push(thing), { ok: true });
 		assert.equal((await run('remove(Lamp)')).status, 'ok');
 		assert.deepEqual(removed, ['Lamp']);
+	});
+
+	it('digs an area by its near edge: the distance runs from what it is put from to where it begins', async () => {
+		const { run, at } = await meadow();
+		assert.equal((await run('dig(Yard, width=6, depth=4, from=Well, toward=north, distance=2)')).status, 'ok');
+		// 2 paces north of the Well it begins, 4 deep: its middle 4 paces north.
+		assert.deepEqual(at('Yard'), [0, -4]);
 	});
 
 	it('digs rooms and spawns doors in them, and the game rebuilds once after the changes', async () => {

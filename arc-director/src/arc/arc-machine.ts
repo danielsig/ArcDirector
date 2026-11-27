@@ -60,16 +60,24 @@ function goesRound(session:ArcSession, hold:boolean):boolean {
 }
 
 /**
+ * After a step that went `ok`, joined to the next by `then`: none when the next runs, else the joins that end the skip
+ * (the step after the first skipped one written with one of them runs).
+ */
+export function skipEnds(then:Join | undefined, ok:boolean):Join[] | undefined {
+	const join = then ?? 'if_ok';
+	return join === 'always' || (join === 'if_ok') === ok ? undefined : ok ? ['always'] : ['always', 'if_failed'];
+}
+
+/**
  * The step a chain runs after step `i`, by standard short-circuit precedence over the flat list: `&&` binds tighter
  * than `||`, and `;` is lowest. A step that worked skips its `||` alternatives, to the step after the next `;`; one that
  * failed skips the rest of its `&&` run, to the step after the next `||` or `;`. `arc.length` when none is left.
  */
 function nextStep(arc:Arc, i:number, ok:boolean):number {
-	const join = arc[i].then ?? 'if_ok';
-	if (join === 'always' || (join === 'if_ok') === ok) {
+	const stops = skipEnds(arc[i].then, ok);
+	if (!stops) {
 		return i + 1;
 	}
-	const stops:Join[] = ok ? ['always'] : ['always', 'if_failed'];
 	for (let j = i + 1; j < arc.length - 1; j++) {
 		if (stops.includes(arc[j].then ?? 'if_ok')) {
 			return j + 1;

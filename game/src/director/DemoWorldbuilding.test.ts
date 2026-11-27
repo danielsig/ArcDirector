@@ -7,6 +7,7 @@ import { Container } from '../items/item-components';
 import { DemoWorld } from '../engine/demo-world';
 import { decodeGlyphChunk } from '../world/decode-glyph-chunk';
 import type { GameHost } from './adapter';
+import { syncFurniture } from '../kit/furniture/furniture';
 import { DemoWorldbuilding } from './DemoWorldbuilding';
 import type { CharacterCtx } from './game-types';
 import { gameWorld } from './game-world';
@@ -37,6 +38,51 @@ describe('DemoWorldbuilding', () => {
 		assert.equal(chest.transform.position.x, 3.2);
 	});
 
+	it('puts a well in the map\'s plan, named so it is seen, and takes it out of the plan again', () => {
+		const { world, craft } = meadow();
+		const made = craft.spawn('Well', 'Well1', { point: [5.5, 5.5], asked: {} });
+		syncFurniture(world);
+		assert.ok(world.terrain.plan.props.some((spot) => spot.prop === 'well' && spot.name === 'Well1'));
+		assert.ok(findObject(world, 'Well1'), 'named as asked');
+		// Moved, it moves in the plan, the map drawing it there, by the same name.
+		const moved = craft.move('Well1', { point: [8.5, 5.5] });
+		syncFurniture(world);
+		assert.deepEqual(world.terrain.plan.props.filter((spot) => spot.prop === 'well').map((spot) => [spot.x, spot.z]), [[8.5, 5.5]]);
+		assert.equal(findObject(world, 'Well1')?.transform.position.x, 8.5);
+		moved.undo!();
+		syncFurniture(world);
+		assert.equal(findObject(world, 'Well1')?.transform.position.x, 5.5);
+		const gone = craft.remove('Well1');
+		syncFurniture(world);
+		assert.deepEqual([world.terrain.plan.props.some((spot) => spot.prop === 'well'), findObject(world, 'Well1')], [false, undefined]);
+		gone.undo!();
+		made.undo!();
+		syncFurniture(world);
+		assert.equal(world.terrain.plan.props.some((spot) => spot.prop === 'well'), false);
+	});
+
+	it('digs open ground where it asks, past the map\'s edge too, as a place by its name', () => {
+		const { world, craft } = meadow();
+		// The meadow is one chunk, 16 by 16: a wall along its north edge. This clears the wall and runs 4 cells past the west edge.
+		const made = craft.dig({ id: 'Yard', width: 8, depth: 4, at: { point: [0, 1], asked: {} }, asked: {} });
+		assert.equal(made.ok, true);
+		assert.equal(world.terrain.tileAtWorld(-3.5, 0.5)?.def, 'grass', 'new ground past the edge');
+		assert.equal(world.terrain.tileAtWorld(1.5, 0.5)?.def, 'grass', 'the wall cleared');
+		assert.ok(findObject(world, 'Yard'), 'a place by its name');
+		made.undo!();
+		assert.equal(world.terrain.tileAtWorld(1.5, 0.5)?.def, 'wall');
+		// Dug apart from the map, the wall between is opened as wide as it, and only there.
+		const apart = craft.dig({ id: 'Field', width: 4, depth: 4, at: { point: [6, -6], asked: {} }, asked: {} });
+		assert.deepEqual([3.5, 4.5, 7.5, 8.5].map((x) => world.terrain.tileAtWorld(x, 0.5)?.def), ['wall', 'grass', 'grass', 'wall']);
+		assert.equal(world.terrain.tileAtWorld(5.5, 1.5)?.def, 'grass');
+		assert.equal(world.terrain.tileAtWorld(12.5, -6)?.def, 'wall', 'past the edge, the land goes on as the edge was');
+		apart.undo!();
+		assert.equal(world.terrain.tileAtWorld(5.5, 0.5)?.def, 'wall');
+		// Off the map's corner, the map grows to a rectangle again: no square left without ground.
+		craft.dig({ id: 'Corner', width: 2, depth: 2, at: { point: [-8, -8], asked: {} }, asked: {} });
+		assert.deepEqual(world.terrain.chunks.map((c) => `${c.origin.cx},${c.origin.cz}`).sort(), ['-1,-1', '-1,0', '0,-1', '0,0']);
+	});
+
 	it('takes a thing away and puts it back whole on undo', () => {
 		const { world, craft } = meadow();
 		craft.spawn('Torch', 'Torch1', { point: [5.5, 5.5], asked: {} });
@@ -50,12 +96,12 @@ describe('DemoWorldbuilding', () => {
 	it('turns down a spot in the water, in a wall or off the map, and takes open ground', () => {
 		const { craft } = meadow();
 		const said = (point:number[]):string | undefined => {
-			const refused = craft.settle({ point, asked: {} });
+			const refused = craft.settle({ point, asked: {} }, { verb: 'spawn', args: {}, seed: 0 });
 			return refused === undefined ? undefined : showNamingText(refused);
 		};
 		assert.equal(said([4.5, 8.5]), 'that spot is in the water');
-		assert.equal(said([4.5, 0.5]), 'that spot is in a wall or the woods');
-		assert.equal(said([40, 40]), 'that spot is off the map');
+		assert.match(said([4.5, 0.5]) ?? '', /^that spot is in a wall or the woods: dig open ground there first, as dig\(Clearing/);
+		assert.match(said([40, 40]) ?? '', /^that spot is off the map: dig open ground there first/);
 		assert.equal(said([4.5, 4.5]), undefined);
 	});
 
@@ -89,7 +135,7 @@ describe('DemoWorldbuilding', () => {
 			.withVerbs((v) => v.addStock().addStockGamemaster())
 			.withWorld(gameWorld(host))
 			.withWorldbuilding(craft)
-			.addGamemaster('Gamemaster');
+			.addGamemaster('Gamemaster', { vantage: 'Tower' });
 		const run = (text:string):Promise<ArcResult> => director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs));
 		const made = await run('spawn(Chest, from=Tower, as=Box)');
 		assert.equal(made.status, 'failed', 'no Tower to put it by');
@@ -109,5 +155,17 @@ describe('DemoWorldbuilding', () => {
 		assert.deepEqual(findObject(world, 'Chest2')?.getComponent(Container)?.contents.map((item) => item.name), ['Chest2Apple1']);
 		const river = await run('spawn(Chest, from=Tower, toward=south, distance=4, as=Crate)');
 		assert.deepEqual([river.status, showNamingText(river.reason ?? '')], ['failed', 'that spot is in the water']);
+		// A place it digs is there to build in at once, in the same chain, past the map's edge too.
+		for (const dig of ['dig(Yard, width=4, depth=4, from=Tower, toward=east, distance=3)', 'dig(FarYard, width=15, depth=10, from=Tower, toward=southeast, distance=20)']) {
+			const made = await run(`${dig} && spawn(Torch, in=${/dig\((\w+)/.exec(dig)![1]})`);
+			assert.equal(made.status, 'ok', `${dig}: ${showNamingText(made.reason ?? '')}`);
+		}
+		// A dig turned down stops what && ties to it, and says why.
+		const refused = await run('dig(OffYard, width=20, depth=10, toward=southeast) && spawn(Torch, in=OffYard)');
+		assert.deepEqual([refused.verb, showNamingText(refused.reason ?? '')], ['dig', 'say where: from=, in=, on= or by=']);
+		// Moved or copied off the map, it is told to dig there first, as a spawn is.
+		for (const text of ['move(Chest1, from=Tower, toward=west, distance=30)', 'copy(Chest1, as=Twin, from=Tower, toward=west, distance=30)']) {
+			assert.match(showNamingText((await run(text)).reason ?? ''), /^that spot is off the map: dig open ground there first/, text);
+		}
 	});
 });

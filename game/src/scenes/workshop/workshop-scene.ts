@@ -1,4 +1,4 @@
-import { glenTheme } from '../../audio/songs';
+import { workshopTheme } from '../../audio/songs';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
 import { GLEN_LOOK } from '../../render/look';
 import type { Scene } from '../scene';
@@ -12,12 +12,14 @@ export const WORKSHOP:Scene = {
 	title: 'Workshop',
 	blurb: 'An empty meadow and a gamemaster who builds what you ask for.',
 	look: GLEN_LOOK,
-	music: glenTheme(),
+	music: workshopTheme(),
 	knowledge: [],
 	minimapFollow: true,
 	chunks: WORKSHOP_CHUNKS,
 	characters: [],
-	ambient: 'A quiet meadow by a river.',
+	// A camera with no body: the player only looks and asks.
+	player: { mode: 'camera' },
+	ambient: 'A quiet meadow ringed by woods.',
 	// It thinks when the player speaks to it, or when what it did failed (to fix it, or say why); not at the start, nor after
 	// a change that worked: unasked, it built things, and after each line it said it asked again.
 	hooks: { mayThink: (host, id, reason) => reason === 'major' || (reason === 'arc' && host.arc?.gamemaster(id)?.lastResult?.status === 'failed') },
@@ -29,5 +31,5 @@ export const WORKSHOP:Scene = {
 		.withWorldbuilding(new DemoWorldbuilding(host, ITEMS))
 		// It knows the player's voice, so a request reads as the Player's.
 		// It thinks when spoken to, never on the timer: idle, it narrated and waited on nothing.
-		.addGamemaster('Gamemaster', { knows: { Player: true }, mind: { rethinkingThreshold: 0, skipStrategic: true }, goals: [{ text: 'Build only what the Player asks for, and nothing before it asks: until then, pass()' }], identity: { role: 'Gamemaster of the workshop: you build what the player asks for, and have no body' } }),
+		.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Gamemaster of the workshop: you build what the player asks for, and have no body' } }),
 };

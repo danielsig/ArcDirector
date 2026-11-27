@@ -8,6 +8,7 @@ import { instantiateDef } from '../../items/instance';
 import { freeWorldID } from '../../items/pickup';
 import { enclosureAt } from '../houses/interior';
 import { Chest } from '../chests/chest';
+import { propKey } from '../props/dressing-plan';
 import type { Sense } from '../thing';
 
 /** A chest with no lid: what it holds stands in plain sight, for anyone to take down. */
@@ -71,6 +72,28 @@ export class Furniture extends Component {
 	}
 }
 
+/** A dressing prop characters see and the gamemaster edits, though no one uses it: a well, a table, a barrel. */
+export class Prop extends Component {
+	public word = '';
+
+	public sense():Sense {
+		const kind = this.word.replace(/(?<=[a-z])(?=[A-Z])/g, ' ').toLowerCase();
+		return { tags: [kind], movable: false, examine: (name) => `${name} is ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}.` };
+	}
+}
+
+/** The dressing props worth a name, that people meet by and talk of: a word each, as sight says it. */
+export const SEEN_PROPS:Partial<Record<string, string>> = {
+	well: 'Well',
+	bench: 'Bench',
+	table: 'Table',
+	barrel: 'Barrel',
+	woodpile: 'Woodpile',
+	wheelbarrow: 'Wheelbarrow',
+	weaponRack: 'WeaponRack',
+	fishRack: 'FishRack',
+};
+
 /** Who rests on `seat`, for the words about it. */
 export function occupantNames(seat:GameObject):string[] {
 	return (seat.getComponent(Furniture)?.occupants ?? []).filter((go) => !!go).map(idOf);
@@ -96,19 +119,34 @@ const USABLE:Partial<Record<string, { word:string; fit:(go:GameObject)=>void }>>
  * `syncDressingColliders`, after the chunk's buildings are in.
  */
 export function syncFurniture(world:DemoWorld):void {
-	for (const spot of world.terrain.plan.props) {
+	const props = world.terrain.plan.props;
+	// What the plan no longer has (a gamemaster took it away) goes with it.
+	const keys = new Set(props.map((spot) => FURNITURE + propKey(spot)));
+	for (const go of world.objects.filter((o) => o.name.startsWith(FURNITURE) && !keys.has(o.name))) {
+		world.remove(go);
+	}
+	for (const spot of props) {
 		const usable = USABLE[spot.prop];
-		const key = `furniture_${spot.x.toFixed(2)}_${spot.z.toFixed(2)}`;
-		if (!usable || spot.topped || world.objects.some((o) => o.name === key)) {
+		const seen = SEEN_PROPS[spot.prop];
+		const key = FURNITURE + propKey(spot);
+		if ((!usable && !seen) || spot.topped || world.objects.some((o) => o.name === key)) {
 			continue;
 		}
 		const house = enclosureAt(world, spot.x, spot.z);
-		const id = freeWorldID(world, spot.name ?? `${house?.getComponent(Named)?.id ?? ''}${usable.word}`);
+		const id = freeWorldID(world, spot.name ?? `${house?.getComponent(Named)?.id ?? ''}${usable?.word ?? seen}`);
 		const go = new GameObject(id, key);
 		go.transform.localPosition = spot;
 		go.transform.yaw = spot.yaw;
 		go.addComponent(Named, { id });
-		usable.fit(go);
+		if (usable) {
+			usable.fit(go);
+		}
+		else {
+			go.addComponent(Prop, { word: seen });
+		}
 		world.add(go);
 	}
 }
+
+/** What a named dressing prop's object is called before its key: `furniture_well_12.50_3.50`. */
+export const FURNITURE = 'furniture_';

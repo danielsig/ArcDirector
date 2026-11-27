@@ -1,3 +1,8 @@
+Barrel [barrel] unseen Barrel is a barrel.
+Barrel2 [barrel] unseen Barrel2 is a barrel.
+Barrel3 [barrel] unseen Barrel3 is a barrel.
+Barrel4 [barrel] unseen Barrel4 is a barrel.
+Barrel5 [barrel] unseen Barrel5 is a barrel.
 Cobweb [flammable obstacle] {"id":"Cobweb","tags":["flammable","obstacle"],"interactable":true,"interesting":1,"note":"it blocks the way; dry as tinder","movable":false} Cobweb blocks the way. It is old and dry as tinder.
 CryptGate [door landmark] {"id":"CryptGate","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","state":{"door":"shut"},"movable":false} CryptGate is a door, shut and locked; it needs CryptKey.
 Health potion [item] {"id":"Health potion","tags":["item"],"interactable":true,"interesting":1,"movable":true} 2 Health potion lie here.
@@ -7,4 +12,8 @@ HoardGate [door landmark] {"id":"HoardGate","tags":["door","landmark"],"interact
 OssuaryChest [chest furniture] {"id":"OssuaryChest","tags":["chest","furniture"],"interactable":true,"interesting":1,"state":{"lid":"shut"},"movable":false} OssuaryChest is a chest, shut.
 RiddleStone [inscription landmark] {"id":"RiddleStone","tags":["inscription","landmark"],"interactable":true,"interesting":1,"note":"carved: \"The more of me you take, the more of me you leave behind. Speak my name and pass.\"","movable":false} Carved on RiddleStone: "The more of me you take, the more of me you leave behind. Speak my name and pass."
 SealedDoor [door landmark] {"id":"SealedDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","state":{"door":"shut"},"movable":false} SealedDoor is a door, shut and locked.
+WeaponRack [weapon rack] unseen WeaponRack is a weapon rack.
+WeaponRack2 [weapon rack] unseen WeaponRack2 is a weapon rack.
+Wheelbarrow [wheelbarrow] unseen Wheelbarrow is a wheelbarrow.
 WoodenTorch [item] {"id":"WoodenTorch","tags":["item"],"interactable":true,"interesting":1,"movable":true} WoodenTorch lies here.
+Woodpile [woodpile] unseen Woodpile is a woodpile.

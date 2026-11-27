@@ -3,7 +3,7 @@ import type { Surface } from '../kit/land/land';
 import { syncFurniture } from '../kit/furniture/furniture';
 import { roadCover, roadLines, type RoadLine } from '../kit/houses/roads';
 import { syncDressingColliders, syncDressingFlies } from '../kit/props/dressing-colliders';
-import { planProps, type DressingProp } from '../kit/props/dressing-plan';
+import { planProps, propKey, type DressingProp } from '../kit/props/dressing-plan';
 import { thinWallBoxes } from '../kit/walls/thin-wall';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT, WALL_HEIGHT } from './constants';
 import { SOLID_PROPS, type ChunkEntity, type DemoChunk, type Tile } from './demo-chunk';
@@ -22,6 +22,9 @@ export class GlyphTerrain extends Terrain<Surface> {
 	/** Cells a tree, boulder or pillar stands on: blocked to bodies and routes. */
 	private readonly _props = new Set<number>();
 	private _plan:ScenePlan | undefined;
+	/** What a gamemaster changed of the plan: props taken away (`propKey`), and props put down. */
+	private readonly _removedProps = new Set<string>();
+	private readonly _addedProps:DressingProp[] = [];
 
 	/** Also notes the chunk's prop cells. */
 	public override register(chunk:DemoChunk):void {
@@ -47,9 +50,41 @@ export class GlyphTerrain extends Terrain<Surface> {
 		const revision = this.revision();
 		if (this._plan?.revision !== revision) {
 			const roads = roadLines(this);
-			this._plan = { revision, roads, road: roadCover(this, roads), props: planProps(this) };
+			const props = [...planProps(this).filter((spot) => !this._removedProps.has(propKey(spot))), ...this._addedProps];
+			this._plan = { revision, roads, road: roadCover(this, roads), props };
 		}
 		return this._plan;
+	}
+
+	/** `spot` put down as dressing, drawn and named as the map's own are. */
+	public addProp(spot:DressingProp):void {
+		this._addedProps.push(spot);
+		this.propChanged(spot);
+	}
+
+	/** The prop `key` names (`propKey`) taken away: one put down is gone, one of the map's is left out of the plan. Gives what puts it back. */
+	public removeProp(key:string):(()=>void) | undefined {
+		const added = this._addedProps.findIndex((spot) => propKey(spot) === key);
+		const spot = added >= 0 ? this._addedProps.splice(added, 1)[0] : this._plan?.props.find((p) => propKey(p) === key);
+		if (!spot) {
+			return undefined;
+		}
+		if (added < 0) {
+			this._removedProps.add(key);
+		}
+		this.propChanged(spot);
+		return () => {
+			if (added >= 0) {
+				this._addedProps.push(spot);
+			}
+			this._removedProps.delete(key);
+			this.propChanged(spot);
+		};
+	}
+
+	/** The chunks around `spot` draw again, and the dressing follows the plan. */
+	private propChanged(spot:DressingProp):void {
+		this.invalidate({ minX: spot.x - 1, maxX: spot.x + 1, minZ: spot.z - 1, maxZ: spot.z + 1 });
 	}
 
 	/** The cobbled road is a cover too, under any other that answers. */

@@ -34,6 +34,7 @@ import type { GameHost } from './adapter';
 import { fightExprTags, fightProximityNote, fightRole } from './fight';
 import { isFood, isRaw } from '../items/use';
 import { Bridge } from '../kit/bridge/bridge';
+import { Prop } from '../kit/furniture/furniture';
 import { sensesOf } from '../kit/thing';
 
 /** How far a character sees, in meters, where nothing stands in the way. */
@@ -202,7 +203,8 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost):
 	const pose = poseXZ(character);
 	const self = { id: idOf(character), point: pose.point, facing: pose.facing };
 	const place = [whereabouts(character), ambient].filter(Boolean).join(' ');
-	const world = character.world;
+	// A gamemaster's stand-in is in no world: it looks at the host's.
+	const world = character.world ?? host?.world;
 	const objects:SeenObject[] = [];
 	if (!world) {
 		return { self, ambient: place || undefined, objects };
@@ -219,11 +221,16 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost):
 		}
 	});
 	for (const go of world.objects) {
-		if (go === character || go.id === 'MainCamera' || !talkNotices(character, go)) {
+		// A gamemaster's stand-in, in no world, notices everyone.
+		if (go === character || go.id === 'MainCamera' || (character.world && !talkNotices(character, go))) {
 			continue;
 		}
 		// Only what has a name: unnamed dressing (a wall torch) would show by its internal id, and a model goes to it.
 		if (!go.getComponent(Named)) {
+			continue;
+		}
+		// A well or a barrel is the gamemaster's to see (its stand-in is in no world) until a trial shows characters gain by it.
+		if (go.getComponent(Prop) && character.world) {
 			continue;
 		}
 		const gp = go.transform.position;

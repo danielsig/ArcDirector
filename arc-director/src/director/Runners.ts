@@ -297,6 +297,7 @@ export class Runners<TCtx> {
 			director: this._director,
 			canCommand: spec.canCommand,
 			gauges: spec.gauges,
+			vantage: spec.vantage,
 		});
 		this.rows.set(id, { spec, runner: gamemaster, cache: new SampleCache() });
 		if (json) {

@@ -51,7 +51,9 @@ export class Session extends Component {
 	public boot():void {
 		// Read the shot before any pref change rewrites the URL with the spawn pose.
 		const shot = readURLView();
-		setPrefs(flagsFromURL(readURLFlags()));
+		const flags = readURLFlags();
+		const mode = this.scene.player?.mode;
+		setPrefs(flagsFromURL(mode && (!flags.player || this.hud.bootFrom === 'spawn') ? { ...flags, player: mode } : flags));
 		this.applyPrefs(prefs());
 		this.pose.home = this.pose.read();
 		if (!this.slot.boot() && this.hud.bootFrom === 'pose') {
@@ -133,7 +135,7 @@ export class Session extends Component {
 
 	public say(spoken:string):void {
 		this.hud.sayOpen = false;
-		if (spoken.trim()) {
+		if (spoken.trim() && !this.scene.player?.mode) {
 			setPrefs({ player: 'participant' });
 		}
 		playerSay(this.director, spoken);

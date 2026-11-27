@@ -541,7 +541,7 @@ function noiseHit(
 }
 
 const STRING_SECONDS = 3.2;
-const strings = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
+const stringBuffers = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
 
 /** Strings that sound together for one note: semitones above it, level, lag in seconds, detune ratio. */
 type Course = readonly [semitones:number, level:number, lag:number, detune:number];
@@ -568,10 +568,10 @@ type Plucked = {
  * guitar from a harpsichord. Low strings ring longer.
  */
 function stringBuffer(ctx:BaseAudioContext, midi:number, pluckAt:number, edge:number):AudioBuffer {
-	let byKey = strings.get(ctx);
+	let byKey = stringBuffers.get(ctx);
 	if (!byKey) {
 		byKey = new Map();
-		strings.set(ctx, byKey);
+		stringBuffers.set(ctx, byKey);
 	}
 	const key = `${midi}:${pluckAt}:${edge}`;
 	const hit = byKey.get(key);
@@ -747,11 +747,84 @@ function playChoir(
 	disconnectSoon(nodes, when, ctx, dur + 0.3);
 }
 
+/** How a bowed instrument speaks. */
+type Bowed = {
+	/** One sawtooth per player: how far off pitch it sits (cents), how fast its vibrato is (Hz), and how late its bow bites (s). */
+	players:readonly (readonly [cents:number, rate:number, lag:number])[];
+	/** Vibrato depth in cents. */
+	vibrato:number;
+	/** The body's resonance (Hz). */
+	body:number;
+	/** As bright as a bow stroke gets (Hz). */
+	bright:number;
+};
+
+/** Seconds into a bowed note before its vibrato blooms; a shorter note gets none. */
+const BOWED_VIBRATO_DELAY = 0.3;
+
 /**
- * Bowed cello: bow scrape on the attack, a body resonance, a brightening bow stroke and a late
- * vibrato. Short notes come out as hard spiccato chugs, long ones as a singing line.
+ * A bowed instrument: bow scrape on the attack, a body resonance, a brightening bow stroke and a
+ * late vibrato. Short notes come out as hard spiccato chugs, long ones as a singing line.
  */
-function playCello(
+function bowed(spec:Bowed):InstrumentPlay {
+	return (ctx, dest, noise, when, midi, dur, gain) => {
+		const freq = midiHz(midi);
+		const t0 = tAt(ctx, when);
+		const bow = ctx.createBiquadFilter();
+		bow.type = 'lowpass';
+		bow.Q.value = 1.2;
+		bow.frequency.setValueAtTime(Math.min(spec.bright, freq * 2.5), t0);
+		bow.frequency.linearRampToValueAtTime(Math.min(spec.bright, freq * 6), t0 + Math.min(0.6, dur * 0.5));
+		const body = ctx.createBiquadFilter();
+		body.type = 'peaking';
+		body.frequency.value = spec.body;
+		body.Q.value = 1.4;
+		body.gain.value = 5;
+		const out = ctx.createGain();
+		const attack = Math.max(0.012, Math.min(0.18, dur * 0.2));
+		env(out, when, dur, gain * 0.32, attack, Math.min(0.28, dur * 0.3));
+		bow.connect(body);
+		body.connect(out);
+		out.connect(dest);
+		const nodes:AudioNode[] = [bow, body, out];
+		for (const [cents, rate, lag] of spec.players) {
+			const osc = ctx.createOscillator();
+			osc.type = 'sawtooth';
+			osc.frequency.value = freq;
+			osc.detune.value = cents;
+			osc.connect(bow);
+			osc.start(when + lag);
+			osc.stop(when + dur + 0.05);
+			nodes.push(osc);
+			if (dur > BOWED_VIBRATO_DELAY) {
+				nodes.push(...vibrato(ctx, when, dur, rate, BOWED_VIBRATO_DELAY, [[osc.detune, spec.vibrato]]));
+			}
+		}
+		nodes.push(...noiseHit(ctx, out, noise, when, 0.07, gain * 0.5, 'bandpass', Math.min(4000, freq * 4), 2));
+		nodes.push(...noiseHit(ctx, out, noise, when, dur, gain * 0.05, 'bandpass', Math.min(4000, freq * 3), 3));
+		disconnectSoon(nodes, when, ctx, dur + 0.2);
+	};
+}
+
+/** Solo cello: two sawtooths a hair apart under one vibrato, and a deep wooden body. */
+const CELLO:Bowed = { players: [[-3, 5.3, 0], [4, 5.3, 0]], vibrato: 14, body: 290, bright: 3600 };
+
+/**
+ * A string section: six players, each a little off the others in pitch, vibrato and bite, which is what blurs
+ * them into one shimmering sound. A lighter body and more sheen than the cello.
+ */
+const STRINGS:Bowed = {
+	players: [[-9, 5.1, 0], [-5, 5.8, 0.0023], [-2, 4.7, 0.0059], [2, 6.2, 0.0083], [6, 5.4, 0.0131], [10, 4.9, 0.0167]],
+	vibrato: 11,
+	body: 500,
+	bright: 4400,
+};
+
+/**
+ * Two French horns in unison: lips buzzing into a long bell. A note speaks dark and blooms as it takes hold, scoops
+ * up to its pitch and settles round, with a breath on the attack and a slow, late vibrato.
+ */
+function playHorn(
 	ctx:AudioContext,
 	dest:AudioNode,
 	noise:AudioBuffer,
@@ -762,39 +835,76 @@ function playCello(
 ):void {
 	const freq = midiHz(midi);
 	const t0 = tAt(ctx, when);
-	const bow = ctx.createBiquadFilter();
-	bow.type = 'lowpass';
-	bow.Q.value = 1.2;
-	bow.frequency.setValueAtTime(Math.min(3600, freq * 2.5), t0);
-	bow.frequency.linearRampToValueAtTime(Math.min(3600, freq * 6), t0 + Math.min(0.6, dur * 0.5));
-	const body = ctx.createBiquadFilter();
-	body.type = 'peaking';
-	body.frequency.value = 290;
-	body.Q.value = 1.4;
-	body.gain.value = 5;
+	const speak = Math.max(0.03, Math.min(0.06, dur * 0.3));
+	const bell = ctx.createBiquadFilter();
+	bell.type = 'lowpass';
+	bell.Q.value = 0.8;
+	bell.frequency.setValueAtTime(freq * 1.5, t0);
+	bell.frequency.linearRampToValueAtTime(Math.min(3400, freq * 6), t0 + speak);
+	bell.frequency.setTargetAtTime(Math.min(2600, freq * 4.2), t0 + speak, 0.3);
 	const out = ctx.createGain();
-	const attack = Math.max(0.012, Math.min(0.18, dur * 0.2));
-	env(out, when, dur, gain * 0.32, attack, Math.min(0.28, dur * 0.3));
-	bow.connect(body);
-	body.connect(out);
+	env(out, when, dur, gain * 0.3, speak, Math.min(0.25, dur * 0.3));
+	// The breath behind the note: the attack's accent eases off, and then it wavers with the vibrato.
+	const breath = ctx.createGain();
+	breath.gain.setValueAtTime(1, t0);
+	breath.gain.setTargetAtTime(0.7, t0 + speak, 0.2);
+	bell.connect(breath);
+	breath.connect(out);
 	out.connect(dest);
-	const nodes:AudioNode[] = [bow, body, out];
-	const detunes:AudioParam[] = [];
-	for (const cents of [-3, 4]) {
+	const nodes:AudioNode[] = [bell, breath, out];
+	// Both players sit on the pitch and differ only in vibrato: tuned apart, their beating would pump the whole note.
+	for (const rate of [4.6, 5.5]) {
 		const osc = ctx.createOscillator();
 		osc.type = 'sawtooth';
 		osc.frequency.value = freq;
-		osc.detune.value = cents;
-		osc.connect(bow);
+		osc.detune.setValueAtTime(-40, t0);
+		osc.detune.setTargetAtTime(0, t0, 0.03);
+		osc.connect(bell);
 		osc.start(when);
 		osc.stop(when + dur + 0.05);
-		nodes.push(osc);
-		detunes.push(osc.detune);
+		nodes.push(osc, ...vibrato(ctx, when, dur, rate, 0.4, [[osc.detune, 8], [breath.gain, 0.06]]));
 	}
-	nodes.push(...vibrato(ctx, when, dur, 5.3, 0.3, detunes.map((d) => [d, 14] as const)));
-	nodes.push(...noiseHit(ctx, out, noise, when, 0.07, gain * 0.5, 'bandpass', Math.min(4000, freq * 4), 2));
-	nodes.push(...noiseHit(ctx, out, noise, when, dur, gain * 0.05, 'bandpass', Math.min(4000, freq * 3), 3));
+	nodes.push(...noiseHit(ctx, out, noise, when, 0.06, gain * 0.1, 'bandpass', Math.min(3000, freq * 2), 1));
 	disconnectSoon(nodes, when, ctx, dur + 0.2);
+}
+
+/** Partials of a kettledrum's head (ratios over its pitch), how loud each starts, and how long each rings (shares of the lowest's). */
+const KETTLE = [[1, 1, 1], [1.5, 0.55, 0.7], [1.99, 0.32, 0.5], [2.44, 0.18, 0.35], [2.89, 0.1, 0.25]] as const;
+
+/** Seconds a kettledrum rings on when its note is shorter: a fast run of notes blurs into a roll. */
+const KETTLE_RING = 2.2;
+
+/** Timpani: a felt mallet's thud on a kettledrum, the head ringing on at the note's pitch as it settles from a little sharp. */
+function playTimpani(
+	ctx:AudioContext,
+	dest:AudioNode,
+	noise:AudioBuffer,
+	when:number,
+	midi:number,
+	dur:number,
+	gain:number,
+):void {
+	const freq = midiHz(midi);
+	// No hand is exact: a stroke lands up to one swing of the head late. On the dot, the strokes of a roll would all
+	// meet the ringing head the same way, piling up at one pitch and tempo and cancelling at the next.
+	const t0 = tAt(ctx, when) + Math.random() / freq;
+	const ring = Math.max(dur, KETTLE_RING);
+	const nodes:AudioNode[] = [];
+	for (const [ratio, loud, share] of KETTLE) {
+		const osc = ctx.createOscillator();
+		osc.frequency.setValueAtTime(freq * ratio * 1.03, t0);
+		osc.frequency.exponentialRampToValueAtTime(freq * ratio, t0 + 0.09);
+		const g = ctx.createGain();
+		g.gain.setValueAtTime(gain * 0.3 * loud, t0);
+		g.gain.exponentialRampToValueAtTime(0.0001, t0 + ring * share);
+		osc.connect(g);
+		g.connect(dest);
+		osc.start(t0);
+		osc.stop(t0 + ring * share + 0.02);
+		nodes.push(osc, g);
+	}
+	noiseBurst(ctx, dest, noise, t0, 0.07, gain * 0.3, Math.min(1200, freq * 5), 'lowpass', 0.6);
+	disconnectSoon(nodes, t0, ctx, ring + 0.1);
 }
 
 export const pad = registerInstrument('pad', 'sustaining', playPad);
@@ -812,4 +922,7 @@ export const guitar = registerInstrument('guitar', 'percussive', strung(GUITAR))
 export const twelveString = registerInstrument('twelveString', 'percussive', strung({ ...GUITAR, courses: twelveCourses }));
 export const koto = registerInstrument('koto', 'percussive', strung(KOTO));
 export const choir = registerInstrument('choir', 'sustaining', playChoir);
-export const cello = registerInstrument('cello', 'sustaining', playCello);
+export const cello = registerInstrument('cello', 'sustaining', bowed(CELLO));
+export const strings = registerInstrument('strings', 'sustaining', bowed(STRINGS));
+export const horn = registerInstrument('horn', 'sustaining', playHorn);
+export const timpani = registerInstrument('timpani', 'percussive', playTimpani);

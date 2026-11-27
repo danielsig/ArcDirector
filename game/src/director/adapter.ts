@@ -260,7 +260,7 @@ export class GameHost {
 		return { world: this.world, character: character, npc };
 	};
 
-	/** Each gamemaster's stand-in, by id: no body, mesh or collider, never in the world; its kernels see all of it. */
+	/** Each gamemaster's stand-in, by id: no body, mesh or collider, never in the world; its kernels see all of it, its sight what is around its vantage. */
 	private readonly _bodiless = new Map<string, GameObject>();
 
 	/** A gamemaster's context (14 section 11): its stand-in, so its watches, holes and quests have a view of the world. */
@@ -270,6 +270,14 @@ export class GameHost {
 			character = new GameObject(id);
 			character.addComponent(NPCInput);
 			this._bodiless.set(id, character);
+		}
+		// It looks from its vantage (the Player in the workshop): its stand-in stands there, facing as it faces.
+		const vantage = this.arc?.gamemaster(id)?.vantage;
+		const at = vantage === undefined ? undefined : findObject(this.world, vantage);
+		if (at) {
+			const { x, y, z } = at.transform.position;
+			Object.assign(character.transform.position, { x, y, z });
+			character.transform.yaw = at.transform.yaw;
 		}
 		return { world: this.world, character, npc: character.getComponent(NPCInput)! };
 	}
