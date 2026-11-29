@@ -1,10 +1,25 @@
-import { showNamingText } from './text-with-ids.js';
+import { showNamingText, type NamingText } from './text-with-ids.js';
 import { evaluate } from '../expr/eval.js';
 import { entityName, Names, type Catalog, type ExprEntity } from '../expr/expr-types.js';
 import { argKind, type VerbRegistry } from '../arc/stock-verbs.js';
 import { formatArc } from '../arc/arc-format.js';
 import { eachStep, firstStep, isArc, isCountMap, verbsInside, type Arc, type Step } from '../arc/arc-types.js';
 import type { LastChoice } from '../arc/run.js';
+
+/** The game's own code as a choice of `ArcRunner.choose`. */
+export interface CodeChoice {
+	/** What it is, as the one choosing reads it: its line among the choices. */
+	help:NamingText;
+	/** Called when it is picked. Without it, the name `choose` answers is all that comes of the pick. */
+	run?():void;
+}
+
+/**
+ * One of the choices `ArcRunner.choose` is given: an Arc its runner runs, as steps or as text not parsed yet, or the
+ * game's own code ({@link CodeChoice}). The C# and C++ ports have one base class, `Choice`, with a subclass for an Arc
+ * (made from steps or from text) and one for code.
+ */
+export type Choice = Arc | string | CodeChoice;
 
 /** What a System One model reads before it picks: who is choosing, what it is doing, and who is nearest. */
 export type ChoiceStateInput = {
@@ -18,7 +33,8 @@ export type ChoiceStateInput = {
 };
 
 export type ChoicePromptInput = Omit<ChoiceStateInput, 'names'> & {
-	choices:Record<string, Arc>;
+	/** Each choice by name: its Arc, or the line a game's own code goes by ({@link CodeChoice}), which is read as it is. */
+	choices:Record<string, Arc | string>;
 	verbs:VerbRegistry;
 	/** Whether each choice shows whom it is about now, with their health and distance. Default true. */
 	targets?:boolean;
@@ -28,7 +44,7 @@ export type ChoicePromptInput = Omit<ChoiceStateInput, 'names'> & {
 export type ChoicePrompt = { state:string; criteria:Record<string, string> };
 
 /**
- * The System One question for `choices`, exactly as the director asks it. Each choice reads as whom it is about now
+ * The System One question for `choices`, exactly as the director asks it. Each Arc reads as whom it is about now
  * ({@link withTargets}), with their health and distance beside it ({@link targetNotes}). A choice whose target
  * expression picks no one, or whose first verb is cooling down ({@link isReady}), is left out, and one that would do the same as an earlier choice is folded into it.
  * Undefined when no choice can run now.
@@ -36,23 +52,25 @@ export type ChoicePrompt = { state:string; criteria:Record<string, string> };
 export function choicePrompt({ choices, verbs, targets = true, ...input }:ChoicePromptInput):ChoicePrompt | undefined {
 	const { catalog } = input;
 	const all = Object.entries(choices);
-	const able = all.flatMap(([name, arc]):[string, Arc][] => {
-		const aimed = catalog ? isReady(arc, catalog) && withTargets(arc, verbs, catalog) : arc;
-		return aimed ? [[name, aimed]] : [];
+	const able = all.flatMap(([name, choice]):[string, Arc | string][] => {
+		const aimed = !catalog || typeof choice === 'string' ? choice : isReady(choice, catalog) ? withTargets(choice, verbs, catalog) : undefined;
+		return aimed === undefined ? [] : [[name, aimed]];
 	});
 	if (catalog && able.length === 0) {
 		return undefined;
 	}
+	const line = (choice:Arc | string):string => (typeof choice === 'string' ? choice : formatArc(choice, verbs));
 	const doing = new Set<string>();
-	const shown = (able.length > 0 ? able : all).filter(([, arc]) => {
-		const text = formatArc(arc, verbs);
+	const shown = (able.length > 0 ? able : all).filter(([, choice]) => {
+		const text = line(choice);
 		return !doing.has(text) && !!doing.add(text);
 	});
-	const arcs = shown.map(([, arc]) => arc);
+	// A line names no one: it reads as an Arc of no steps does.
+	const arcs = shown.map(([, choice]) => (typeof choice === 'string' ? [] : choice));
 	const notes = catalog && targets ? targetNotes(arcs, verbs, catalog) : [];
 	return {
 		state: choiceState({ ...input, names: namesIn(arcs, verbs) }),
-		criteria: Object.fromEntries(shown.map(([name, arc], i) => [name, `${formatArc(arc, verbs)}${notes[i] ? ` — ${notes[i]}` : ''}`])),
+		criteria: Object.fromEntries(shown.map(([name, choice], i) => [name, `${line(choice)}${notes[i] ? ` — ${notes[i]}` : ''}`])),
 	};
 }
 

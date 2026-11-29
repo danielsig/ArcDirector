@@ -15,17 +15,6 @@ export function compactName(s:string):string {
 	return s.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-/** Spawn id or alias — an NPC's role (`Herbalist`) is an alias of its id (`Fern`). */
-export function characterIs(go:GameObject, name:string):boolean {
-	const want = name.trim().toLowerCase();
-	if (!want) {
-		return false;
-	}
-	const named = go.getComponent(Named);
-	const ids = [named?.id, go.id, go.name, ...(named?.aliases ?? [])];
-	return ids.some((id) => !!id && id.toLowerCase() === want);
-}
-
 export function itemMatchesName(item:ItemInstance, name:string):boolean {
 	const want = compactName(name);
 	return [item.id, item.name, item.defID].some((id) => {

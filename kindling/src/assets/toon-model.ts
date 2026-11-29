@@ -42,8 +42,15 @@ type Rest = {
 	hipsY:number;
 };
 
-/** Per registered model: its own clips (models off the shared skeleton), its rest pose, and the file's turn inside an instance's root. */
-const models = new Map<string, { clips:THREE.AnimationClip[]; rest:Rest; turn:THREE.Quaternion }>();
+/** A registered model: what instances are cloned from, its own clips (models off the shared skeleton), its rest pose, and the file's turn inside an instance's root. */
+interface Model {
+	template:THREE.Object3D;
+	clips:THREE.AnimationClip[];
+	rest:Rest;
+	turn:THREE.Quaternion;
+}
+
+const models = new Map<string, Model>();
 /** Clips shared by every humanoid model, from {@link registerToonClips}. */
 const library:{ clips:Map<string, THREE.AnimationClip>; rest:Rest | null } = { clips: new Map(), rest: null };
 /** Frame rate library clips are resampled at when fitted to a model. */
@@ -132,6 +139,75 @@ function fitHips(track:THREE.KeyframeTrack, from:Rest, to:Rest):THREE.KeyframeTr
 	return new THREE.VectorKeyframeTrack(`${to.hips}.position`, track.times, values);
 }
 
+/** How many steps across a clip {@link grounded} looks for the body's lowest point at, and about how many vertices of each mesh it looks at. */
+const GROUND_STEPS = 12;
+const GROUND_VERTICES = 3000;
+/** Hips below this share of their height at rest bring a body low enough to rest on more than its feet. */
+const LOW_HIPS = 0.8;
+/** The share of a body's vertices that may hang below the ground: a hem dragged through the floor is not what it sits on. */
+const HEM = 0.01;
+
+const point = new THREE.Vector3();
+
+/** The height (world) that all but {@link HEM} of `body`'s skinned vertices are above, posed as it is. */
+function lowest(body:THREE.Object3D):number {
+	const heights:number[] = [];
+	body.traverse((obj) => {
+		const mesh = obj as THREE.SkinnedMesh;
+		if (!mesh.isSkinnedMesh) {
+			return;
+		}
+		const count = mesh.geometry.getAttribute('position').count;
+		for (let i = 0; i < count; i += Math.ceil(count / GROUND_VERTICES)) {
+			heights.push(mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld).y);
+		}
+	});
+	heights.sort((a, b) => a - b);
+	return heights[Math.floor(heights.length * HEM)] ?? 0;
+}
+
+/**
+ * `clip`, fitted to `model`, with the hips raised wherever it would put the body through the ground: a sit made on a
+ * slim body sinks a broad one's seat into the floor. It looks only where the hips come low, so an upright clip comes
+ * back as it is.
+ */
+function grounded(clip:THREE.AnimationClip, model:Model):THREE.AnimationClip {
+	const body = cloneSkinned(model.template);
+	const hips = body.getObjectByName(model.rest.hips);
+	const track = clip.tracks.find((t) => t.name === `${model.rest.hips}.position`);
+	if (!hips?.parent || !track) {
+		return clip;
+	}
+	body.updateMatrixWorld(true);
+	const standing = hips.getWorldPosition(point).y;
+	const mixer = new THREE.AnimationMixer(body);
+	const action = mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
+	action.clampWhenFinished = true;
+	action.play();
+	const span = clip.duration / GROUND_STEPS || 1;
+	// As a track keeps its times, so a step at a key's time is that key.
+	const steps = Array.from({ length: GROUND_STEPS + 1 }, (element, i) => Math.fround(Math.min(i * span, clip.duration)));
+	const lifts = steps.map((t) => {
+		mixer.setTime(t);
+		body.updateMatrixWorld(true);
+		return hips.getWorldPosition(point).y < LOW_HIPS * standing ? Math.max(0, -lowest(body)) : 0;
+	});
+	mixer.uncacheRoot(body);
+	if (!lifts.some((lift) => lift > 0)) {
+		return clip;
+	}
+	// One meter up, in the frame the hips move in.
+	const up = hips.parent.worldToLocal(new THREE.Vector3(0, 1, 0)).sub(hips.parent.worldToLocal(new THREE.Vector3()));
+	const at = new THREE.LinearInterpolant(track.times, track.values, 3, new Float32Array(3));
+	const times = [...new Set([...track.times, ...steps])].sort((a, b) => a - b);
+	const values = times.flatMap((t) => {
+		const step = Math.min(GROUND_STEPS - 1, Math.floor(t / span));
+		const lift = THREE.MathUtils.lerp(lifts[step]!, lifts[step + 1]!, (t - steps[step]!) / span);
+		return point.fromArray(at.evaluate(t)).addScaledVector(up, lift).toArray();
+	});
+	return new THREE.AnimationClip(clip.name, clip.duration, [...clip.tracks.filter((t) => t !== track), new THREE.VectorKeyframeTrack(track.name, times, values)]);
+}
+
 /** Library clips fitted to a model, per `meshID`. */
 const fitted = new Map<string, Map<string, THREE.AnimationClip>>();
 
@@ -188,7 +264,7 @@ export async function registerToonModel(meshID:string, url:string, options:ToonM
 		});
 	});
 	// The scene, not the root: rest poses must match the clip library's, which has no turn above it.
-	models.set(meshID, { clips: gltf.animations, rest: restOf(scene), turn: scene.quaternion.clone() });
+	models.set(meshID, { template, clips: gltf.animations, rest: restOf(scene), turn: scene.quaternion.clone() });
 	fitted.delete(meshID);
 	register(meshID, () => {
 		const inst = cloneSkinned(template);
@@ -210,7 +286,7 @@ export async function registerToonClips(url:string):Promise<void> {
 	fitted.clear();
 }
 
-/** A clip for a model instance: the model's own clip of that name, else the shared one fitted to it. */
+/** A clip for a model instance: the model's own clip of that name, else the shared one fitted to it and to the ground under it ({@link grounded}). */
 export function toonClip(root:THREE.Object3D, name:string):THREE.AnimationClip | undefined {
 	const meshID = root.userData.meshID as string | undefined;
 	const model = meshID ? models.get(meshID) : undefined;
@@ -229,7 +305,7 @@ export function toonClip(root:THREE.Object3D, name:string):THREE.AnimationClip |
 		if (!shared) {
 			return undefined;
 		}
-		clip = library.rest ? fit(shared, library.rest, model.rest) : shared;
+		clip = library.rest ? grounded(fit(shared, library.rest, model.rest), model) : shared;
 		cache.set(name, clip);
 	}
 	return clip;

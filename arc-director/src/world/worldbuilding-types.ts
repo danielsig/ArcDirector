@@ -53,6 +53,8 @@ export interface Placement<TEntity> {
 	under?:TEntity;
 	against?:Against<TEntity>;
 	on?:TEntity;
+	/** The points a kind that `runsThrough` runs through, in order. */
+	path?:readonly Vec[];
 }
 
 /**
@@ -154,6 +156,8 @@ export interface SpawnKind {
  */
 export interface ThingKind extends SpawnKind {
 	type:'thing';
+	/** It may run `through` points, straight from each to the next (a wall, a road, a hedge). The host gets `asked.path`. */
+	runsThrough?:boolean;
 }
 
 /** A kind of character `spawn` puts down (`Villager`, `Wolf`): the host makes its body, the library adds the character from the rest. */
@@ -161,9 +165,18 @@ export interface CharacterKind<TCtx = unknown> extends CharacterSpec<TCtx>, Spaw
 	type:'character';
 	/**
 	 * What `spawn` may change of each one it adds, over this spec: `role` and `traits` (its identity), a `backstory` (a pinned
-	 * memory), a `feeling` (`withFeelings`), what it is `carrying` (made from nothing, `withWorld` transfers). Any other is refused.
+	 * memory), a `feeling` (`withFeelings`), what it is `carrying` (made from nothing, `withWorld` transfers). Any other is left out, and its maker told so; `carrying` is refused.
 	 */
 	varies?:readonly PersonaPart[];
+}
+
+/**
+ * Who a character is inside, apart from its body (`spawn(Villager, like=Gossip)`): traits, temperament, goals, a
+ * backstory, laws. Laid over its kind's spec, and under what `spawn` itself writes.
+ */
+export interface CharacterTemplate<TCtx = unknown> extends CharacterSpec<TCtx> {
+	/** What it is like, in a few words: its row where the templates are listed (`talks first, knows everyone's business`). */
+	help?:string;
 }
 
 /** One change a gamemaster made, as it was applied: its verb, its args with the IDs it made, and its seed. */
@@ -173,6 +186,10 @@ export interface BuildStep {
 	seed:number;
 	/** Where each thing it put down stood once settled, in the order made: a replay puts them there again, asking nothing. */
 	poses?:Pose[];
+	/** The points it runs through ({@link Placement.path}), as worked out: a replay asks nothing. */
+	path?:Vec[];
+	/** How a thing it moved stood before: where `move(thing, back=true)` puts it. */
+	was?:Pose;
 }
 
 /**
@@ -188,8 +205,16 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	getDials?():Readonly<Record<string, Dial<unknown>>>;
 	/** The places the gamemaster may name and build in: what `in=` names. Read only. */
 	getPlaces?():readonly PlaceRow[];
+	/**
+	 * What the ground is at `point` (`meadow`, `woods`), as a row says it; none off the map. With it, a net of named spots
+	 * lies over the ground (`Spot12`), landmarks and places like any other: whoever builds is shown the one it looks from, the
+	 * one ahead, and what is next to each.
+	 */
+	getGround?(point:Vec):string | undefined;
 	/** What `spawn` may put down, by name: a thing, or a character, whose spec is the library half of it. */
 	getKinds?():Readonly<Record<string, CharacterKind<TCtx> | ThingKind>>;
+	/** Who a character of any kind may be inside, by name: what `spawn`'s `like` picks. */
+	getTemplates?():Readonly<Record<string, CharacterTemplate<TCtx>>>;
 	/**
 	 * Where one thing of `step` really goes, by the game's own rules, when the library's `spot` is not it: a `Pose` (on
 	 * a table's free corner, out of a wall, on the slope's ground), or why it cannot go there; nothing, and the spot stands

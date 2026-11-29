@@ -1,0 +1,87 @@
+spawn puts it exactly where its args say, at once: no one needs to carry or place it there.
+Kinds you can spawn (what each takes):
+- Chest: holds things
+- Torch
+- Campfire: cooks food
+- Pillar
+- BrokenPillar
+- Boulder
+- Tree: an oak or a pine
+- Cobweb
+- Pond: water, width by depth cells; takes width, depth, through
+- Woods: woods too thick to walk into, width by depth cells; takes width, depth, through
+- Meadow: open grass, width by depth cells; takes width, depth, through
+- Paving: a stone floor, width by depth cells; takes width, depth, through
+- Wall: a stone wall, straight from each point to the next; takes through
+- Fence: a thin wooden wall, as a house's, straight from each point to the next; closed in a rectangle, with a Door in it, it becomes a house with a roof; takes through
+- Gate: a way through a wall, put against=[Wall, side]
+- Window: a window in a house's wall, put against=[House, side]
+- Door: a door in a wall of a House or a Fence, put against=[Fence, side]
+- House: a wooden house with a roof, width by depth cells, its door on the side it faces; takes width, depth
+- Broom
+- Bucket
+- Barrel
+- Crate
+- Flowerbed
+- Table
+- Chair
+- Bench
+- Well
+- Woodpile
+- Wheelbarrow
+- Sacks
+- Lantern
+- Jars
+- Bookshelf
+- WeaponRack
+- Bed
+- Trunk
+- Pots
+- Urn
+- Basket
+- RottenBasket
+- Drums
+- FallenColumn
+- Rubble
+- Bones
+- Brazier
+- FishRack
+- Creel
+- Oars
+- Net
+- LeanTo
+- Bedroll
+- Apple
+- Loaf
+- Candle
+- Jug
+- BrassKey
+- Villager (a character): a man or woman of the village; takes role, traits, backstory, carrying
+- Knight (a character): a knight in armor, with a sword; takes role, traits, backstory, carrying
+- Merchant (a character): a trader; takes role, traits, backstory, carrying
+- Blacksmith (a character): works iron at a forge; takes role, traits, backstory, carrying
+- Scout (a character): quick and light, with a bow; takes role, traits, backstory, carrying
+- Rogue (a character): a thief or a spy; takes role, traits, backstory, carrying
+- Mage (a character): a robed spellcaster with a staff; takes role, traits, backstory, carrying
+- Witch (a character): a witch of the woods; takes role, traits, backstory, carrying
+- Shaman (a character): a healer and seer; takes role, traits, backstory, carrying
+- Skeleton (a character): a risen dead warrior; takes role, traits, backstory, carrying
+- Ghoul (a character): a hungry dead thing; takes role, traits, backstory, carrying
+- Extra (a character): a person with no mind of its own, who stands where it is put; takes role
+Nothing else can be made: asked for something not listed, build the closest listed kind instead and say what you made; if none is close, say so.
+Who a character may be inside (like=):
+- Gossip: talks first, knows everyone's business
+- Grump: grumbles at everything, helps in the end
+- Hero: steps up when there is trouble
+- Coward: runs from danger, means well
+- Trickster: jokes, bargains, bends the truth
+- Sage: speaks little and knows much
+- Zealot: lives by a strict faith
+- Dreamer: talks of far places and big plans
+- Brute: quick to anger, slow to think
+- Haggler: always after a better deal
+Dials you can tune (now, and what each takes):
+- beyond_north: forest, takes forest, meadow or water; the land past the map's north edge
+- beyond_south: forest, takes forest, meadow or water; the land past the map's south edge
+- beyond_east: forest, takes forest, meadow or water; the land past the map's east edge
+- beyond_west: forest, takes forest, meadow or water; the land past the map's west edge

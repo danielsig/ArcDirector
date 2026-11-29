@@ -2,6 +2,7 @@ import { MeshRenderer, Time, humanBone, distanceXZ, type GameObject, type Render
 import * as THREE from 'three';
 import { markRaw } from 'vue';
 import { PlayerInput } from '../characters/PlayerInput';
+import { lookYaw } from '../characters/look-yaw';
 import { Seated } from '../characters/Seated';
 import { HumanBody, Appearance, FollowCamera, Merchant, Named, SpeechBubble, Vitals, Wallet, idOf } from './components';
 import type { DemoWorld } from './demo-world';
@@ -172,7 +173,8 @@ function patchOverhead(
 		return row;
 	};
 	world.forEachComponent(SpeechBubble, (bubble, go) => {
-		if (!bubble.text || Time.time >= bubble.until) {
+		// A player that is only a camera has no body to speak from.
+		if (!bubble.text || Time.time >= bubble.until || go.getComponent(PlayerInput)?.embodied === false) {
 			return;
 		}
 		const row = rowOf(go);
@@ -469,6 +471,7 @@ function thinkRow(think:ThinkSlate):HudThink {
 		error: think.error,
 		wrong: Time.time < think.wrongUntil,
 		ms: think.state === 'writing' ? performance.now() - think.began : think.ms,
+		at: think.at,
 	};
 }
 
@@ -477,15 +480,19 @@ export function patchThinks(hud:HudView, host:GameHost):void {
 	if (!hud.aiLogOpen) {
 		return;
 	}
-	const thinks = host.thinks.thinks;
-	hud.thinks.length = Math.min(hud.thinks.length, thinks.length);
+	showThinks(hud.thinks, host.thinks.thinks);
+}
+
+/** `thinks` as rows of `to`, each row kept while its think is. */
+function showThinks(to:HudThink[], thinks:readonly ThinkSlate[]):void {
+	to.length = Math.min(to.length, thinks.length);
 	thinks.forEach((think, i) => {
-		const shown = hud.thinks[i];
+		const shown = to[i];
 		if (shown) {
 			Object.assign(shown, thinkRow(think));
 		}
 		else {
-			hud.thinks.push(thinkRow(think));
+			to.push(thinkRow(think));
 		}
 	});
 }
@@ -537,6 +544,14 @@ export function patchSlates(world:DemoWorld, hud:HudFrame, view:Renderer, host:G
 			hud.slates.push(row);
 		}
 	});
+}
+
+/** The latest thinks of the gamemaster kept in the talk with it. */
+const AGENT_THINKS = 12;
+
+export function patchAgent(host:GameHost, hud:HudView):void {
+	hud.agentThinking = !!hud.agent && (host.arc?.queue?.isThinking(hud.agent) ?? false);
+	showThinks(hud.agentThinks, host.thinks.thinks.filter((think) => think.id === hud.agent).slice(-AGENT_THINKS));
 }
 
 export function patchInfer(host:GameHost, hud:HudView):void {
@@ -632,20 +647,6 @@ function inspectable(go:GameObject | undefined):go is GameObject {
 	return !!go && go.id !== 'Player' && isLiving(go) && !!go.getComponent(HumanBody);
 }
 
-/**
- * Where the player looks, as a yaw: their body's facing, or with no body (camera mode) the camera's. Yaw 0 faces −Z.
- */
-function lookYaw(world:DemoWorld, player:GameObject):number {
-	if (player.getComponent(PlayerInput)?.embodied !== false) {
-		return player.transform.yaw;
-	}
-	let yaw = player.transform.yaw;
-	world.forEachComponent(FollowCamera, (cam) => {
-		yaw = cam.yaw;
-	});
-	return yaw;
-}
-
 /** Whether `go` stands within the cone straight ahead of `yaw` from `from`. */
 function inView(from:GameObject, yaw:number, go:GameObject):boolean {
 	const dx = go.transform.position.x - from.transform.position.x;
@@ -697,7 +698,7 @@ function inspectTarget(world:DemoWorld, view:Renderer):GameObject | undefined {
 	if (!player) {
 		return undefined;
 	}
-	const yaw = lookYaw(world, player);
+	const yaw = lookYaw(player);
 	let best:GameObject | undefined;
 	let bestDist = INSPECT_NEAR;
 	world.forEachComponent(HumanBody, (body, go) => {

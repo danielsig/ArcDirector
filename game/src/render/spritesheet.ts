@@ -51,9 +51,6 @@ export type SheetTextures = {
 
 let textures:SheetTextures | null = null;
 let pending:Promise<SheetTextures> | null = null;
-const owned:THREE.Texture[] = [];
-const mats:THREE.Material[] = [];
-const matByKey = new Map<string, THREE.Material>();
 
 export function pixelArt(canvas:HTMLCanvasElement, wrap:THREE.Wrapping = THREE.ClampToEdgeWrapping):THREE.CanvasTexture {
 	const tex = new THREE.CanvasTexture(canvas);
@@ -64,7 +61,6 @@ export function pixelArt(canvas:HTMLCanvasElement, wrap:THREE.Wrapping = THREE.C
 	tex.wrapS = wrap;
 	tex.wrapT = wrap;
 	tex.needsUpdate = true;
-	owned.push(tex);
 	return tex;
 }
 
@@ -77,7 +73,6 @@ export function pixelArtData(canvas:HTMLCanvasElement, wrap:THREE.Wrapping = THR
 	tex.wrapS = wrap;
 	tex.wrapT = wrap;
 	tex.needsUpdate = true;
-	owned.push(tex);
 	return tex;
 }
 
@@ -253,27 +248,6 @@ function crop(
 	return canvas;
 }
 
-function medianField(src:Float32Array, w:number, h:number, radius:number):Float32Array {
-	const out = new Float32Array(src.length);
-	const win = new Float32Array((2 * radius + 1) ** 2);
-	const mid = win.length >> 1;
-	for (let y = 0; y < h; y++) {
-		for (let x = 0; x < w; x++) {
-			let n = 0;
-			for (let oy = -radius; oy <= radius; oy++) {
-				for (let ox = -radius; ox <= radius; ox++) {
-					const xx = Math.min(w - 1, Math.max(0, x + ox));
-					const yy = Math.min(h - 1, Math.max(0, y + oy));
-					win[n++] = src[yy * w + xx];
-				}
-			}
-			win.sort((a, b) => a - b);
-			out[y * w + x] = win[mid];
-		}
-	}
-	return out;
-}
-
 function morph(src:Float32Array, w:number, h:number, radius:number, dilate:boolean):Float32Array {
 	const out = new Float32Array(src.length);
 	for (let y = 0; y < h; y++) {
@@ -291,45 +265,6 @@ function morph(src:Float32Array, w:number, h:number, radius:number, dilate:boole
 		}
 	}
 	return out;
-}
-
-function keepLongRuns(src:Float32Array, w:number, h:number, minRun:number):Float32Array {
-	const keep = new Float32Array(src.length);
-	for (let y = 0; y < h; y++) {
-		let x = 0;
-		while (x < w) {
-			if (src[y * w + x] === 0) {
-				x++;
-				continue;
-			}
-			const x0 = x;
-			while (x < w && src[y * w + x] !== 0) {
-				x++;
-			}
-			if (x - x0 >= minRun) {
-				keep.fill(1, y * w + x0, y * w + x);
-			}
-		}
-	}
-	for (let x = 0; x < w; x++) {
-		let y = 0;
-		while (y < h) {
-			if (src[y * w + x] === 0) {
-				y++;
-				continue;
-			}
-			const y0 = y;
-			while (y < h && src[y * w + x] !== 0) {
-				y++;
-			}
-			if (y - y0 >= minRun) {
-				for (let yy = y0; yy < y; yy++) {
-					keep[yy * w + x] = 1;
-				}
-			}
-		}
-	}
-	return keep;
 }
 
 function chestOpaque(img:HTMLImageElement, rect:PxRect):THREE.CanvasTexture {
@@ -531,7 +466,6 @@ export function spriteMaterial(
 		);
 	};
 	void metalnessMap;
-	mats.push(mat);
 	return mat;
 }
 
@@ -544,7 +478,6 @@ export function flameMaterial(map:THREE.Texture):THREE.MeshBasicMaterial {
 		side: THREE.DoubleSide,
 		toneMapped: false,
 	});
-	mats.push(mat);
 	return mat;
 }
 
@@ -557,7 +490,6 @@ export function unlitSpriteMaterial(map:THREE.Texture):THREE.MeshBasicMaterial {
 		depthWrite: true,
 		toneMapped: false,
 	});
-	mats.push(mat);
 	return mat;
 }
 
@@ -576,20 +508,5 @@ export function chestMaterial(
 		alphaTest: opts.alpha === true ? 0.22 : 0,
 		side: opts.alpha === true ? THREE.DoubleSide : THREE.FrontSide,
 	});
-	mats.push(mat);
 	return mat;
-}
-
-export function disposeSpritesheet():void {
-	for (const t of owned) {
-		t.dispose();
-	}
-	owned.length = 0;
-	for (const m of mats) {
-		m.dispose();
-	}
-	mats.length = 0;
-	matByKey.clear();
-	textures = null;
-	pending = null;
 }

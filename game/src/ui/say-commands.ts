@@ -1,8 +1,12 @@
 /** Player slash commands in the say box. Names only — no coordinates. */
 
+import { EmoteKind, NO_EMOTE } from 'arc-director';
+import { EMOTES, type EmoteRow } from '../characters/emote-rows';
+
 export const SAY_COMMANDS = [
 	{ verb: 'give', usage: '/give [amount] <item|gold> [to] <person>', hint: 'Hand over an item, or gold from your purse' },
 	{ verb: 'offer', usage: '/offer <person> <item|gold|nothing> for <item|gold|nothing>', hint: 'Trade; it happens once they offer the reverse' },
+	{ verb: 'emote', usage: '/emote <gesture> [person or thing] [how long]', hint: 'A gesture or a pose; /emote none ends it' },
 	{ verb: 'clear', usage: '/clear', hint: 'Clear say history' },
 ] as const;
 
@@ -25,7 +29,7 @@ export type SaySuggestion = {
 
 /** A command the player's character runs as an arc. */
 export type ParsedSlash =
-	| { ok:true; verb:'give' | 'offer'; arc:string }
+	| { ok:true; verb:'give' | 'offer' | 'emote'; arc:string }
 	| { ok:false; reason:string };
 
 function compact(s:string):string {
@@ -79,6 +83,9 @@ export function parseSlash(line:string):ParsedSlash | null {
 	if (verb === 'offer') {
 		return parseOffer(args);
 	}
+	if (verb === 'emote') {
+		return parseEmote(words.slice(1));
+	}
 	return { ok: false, reason: `unknown /${verb}` };
 }
 
@@ -97,6 +104,37 @@ function parseGive(args:string[]):ParsedSlash {
 	}
 	const [[item, quantity]] = goods;
 	return { ok: true, verb: 'give', arc: `give(item=${item}, to=${args.at(-1)}, quantity=${quantity})` };
+}
+
+const EMOTE_USAGE = '/emote <gesture> [person or thing] [how long]';
+/** Words before whom or what an emote is for. */
+const EMOTE_SKIP = new Set(['to', 'at', 'by', 'for', 'with', 'before', 'on']);
+
+function emoteNamed(name:string | undefined):EmoteRow | undefined {
+	return name !== undefined && Object.hasOwn(EMOTES, name) ? EMOTES[name] : undefined;
+}
+
+/** `wave`, `bow to King`, `dance for Mira long`, `none`. */
+function parseEmote(args:string[]):ParsedSlash {
+	const action = args[0]?.toLowerCase();
+	if (action === NO_EMOTE) {
+		return { ok: true, verb: 'emote', arc: `emote(${NO_EMOTE})` };
+	}
+	const row = emoteNamed(action);
+	if (!row) {
+		return { ok: false, reason: action ? `no gesture called ${action}` : `which gesture?  ${EMOTE_USAGE}` };
+	}
+	const rest = args.slice(1).filter((word) => !EMOTE_SKIP.has(word.toLowerCase()));
+	const durations = Object.keys(row.durations ?? {});
+	const duration = rest.find((word) => durations.includes(word.toLowerCase()))?.toLowerCase();
+	const others = rest.filter((word) => !durations.includes(word.toLowerCase()));
+	if (others.length > 1 || others.some((word) => !/^[A-Za-z]\w*$/.test(word))) {
+		return { ok: false, reason: `cannot read "${others.join(' ')}"` };
+	}
+	if (others.length === 0 && row.seen === undefined) {
+		return { ok: false, reason: `${action} to whom?` };
+	}
+	return { ok: true, verb: 'emote', arc: `emote(${[action, ...others, ...duration ? [`duration=${duration}`] : []].join(', ')})` };
 }
 
 const OFFER_USAGE = '/offer <person> <item|gold|nothing> for <item|gold|nothing>';
@@ -247,7 +285,33 @@ export function suggestSay(draft:string, catalog:SayCatalog):SaySuggestion[] {
 	if (verb === 'offer') {
 		return suggestOffer(bits.head, bits.partial, afterVerb, catalog);
 	}
+	if (verb === 'emote') {
+		return suggestEmote(bits.head, bits.partial, rawWords.slice(1), catalog);
+	}
 	return [];
+}
+
+/** The gesture, then whom it is for and how long, in either order. */
+function suggestEmote(head:string, partial:string, args:string[], catalog:SayCatalog):SaySuggestion[] {
+	const row = emoteNamed(args[0]?.toLowerCase());
+	if (!row) {
+		return args.length > 0 ? [] : [
+			...take(Object.keys(EMOTES), partial, Infinity).map((name) => {
+				const { kind, seen, seenTo, durations } = EMOTES[name]!;
+				return { insert: finish(head, name, (kind ?? EmoteKind.Alone) !== EmoteKind.Alone || !!durations), label: name, hint: seen ?? seenTo ?? '' };
+			}),
+			...namedInserts(head, [NO_EMOTE], partial, false, 'end it'),
+		];
+	}
+	const said = args.slice(1).filter((word) => !EMOTE_SKIP.has(word.toLowerCase()));
+	const durations = Object.keys(row.durations ?? {});
+	const hasDuration = said.some((word) => durations.includes(word.toLowerCase()));
+	const hasTarget = said.some((word) => !durations.includes(word.toLowerCase()));
+	const people = hasTarget || (row.kind ?? EmoteKind.Alone) === EmoteKind.Alone ? [] : catalog.peers;
+	return [
+		...namedInserts(head, people, partial, !hasDuration && durations.length > 0, 'person'),
+		...namedInserts(head, hasDuration ? [] : durations, partial, false, 'how long'),
+	].slice(0, SUGGEST_CAP);
 }
 
 /** Goods to pick: `items`, then gold unless `purse` is null. With `amounts`, each is written with its amount (`4 gold`), else 1. */

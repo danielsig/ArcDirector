@@ -94,6 +94,11 @@ export const SEEN_PROPS:Partial<Record<string, string>> = {
 	fishRack: 'FishRack',
 };
 
+/** What a dressing prop is called as a thing: its word in sight, else its own (`fallenColumn` is `FallenColumn`). */
+export function propWord(prop:string):string {
+	return SEEN_PROPS[prop] ?? prop[0]!.toUpperCase() + prop.slice(1);
+}
+
 /** Who rests on `seat`, for the words about it. */
 export function occupantNames(seat:GameObject):string[] {
 	return (seat.getComponent(Furniture)?.occupants ?? []).filter((go) => !!go).map(idOf);
@@ -129,11 +134,12 @@ export function syncFurniture(world:DemoWorld):void {
 		const usable = USABLE[spot.prop];
 		const seen = SEEN_PROPS[spot.prop];
 		const key = FURNITURE + propKey(spot);
-		if ((!usable && !seen) || spot.topped || world.objects.some((o) => o.name === key)) {
+		// A prop a gamemaster put down has a name, so it is a thing too.
+		if ((!usable && !seen && !spot.name) || spot.topped || world.objects.some((o) => o.name === key)) {
 			continue;
 		}
 		const house = enclosureAt(world, spot.x, spot.z);
-		const id = freeWorldID(world, spot.name ?? `${house?.getComponent(Named)?.id ?? ''}${usable?.word ?? seen}`);
+		const id = freeWorldID(world, spot.name ?? `${house?.getComponent(Named)?.id ?? ''}${usable?.word ?? seen ?? propWord(spot.prop)}`);
 		const go = new GameObject(id, key);
 		go.transform.localPosition = spot;
 		go.transform.yaw = spot.yaw;
@@ -142,7 +148,7 @@ export function syncFurniture(world:DemoWorld):void {
 			usable.fit(go);
 		}
 		else {
-			go.addComponent(Prop, { word: seen });
+			go.addComponent(Prop, { word: seen ?? propWord(spot.prop) });
 		}
 		world.add(go);
 	}

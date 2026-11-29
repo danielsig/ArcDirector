@@ -12,6 +12,21 @@ const props = defineProps<{
 }>();
 
 const logEl = ref<HTMLElement | null>(null);
+const panel = ref<HTMLElement | null>(null);
+
+/** The drawer's height, as `--ai-log-height` on the HUD layer, so what stands above it (the say box) rides its top edge. */
+watch(panel, (el, _prev, onCleanup) => {
+	const layer = el?.parentElement;
+	if (!el || !layer) {
+		return;
+	}
+	const observer = new ResizeObserver(() => layer.style.setProperty('--ai-log-height', `${el.offsetHeight}px`));
+	observer.observe(el);
+	onCleanup(() => {
+		observer.disconnect();
+		layer.style.removeProperty('--ai-log-height');
+	});
+});
 const source = usePref('aiLogSource');
 const query = ref('');
 /** On: every prompt and reply. Off: only what the slates show. */
@@ -116,6 +131,7 @@ watch(
 	<Transition name="ai-log">
 		<section
 			v-if="hud.aiLogOpen"
+			ref="panel"
 			class="hud-ai-log"
 			aria-label="AI log"
 		>

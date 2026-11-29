@@ -20,7 +20,7 @@ import { fillTextHoles, needsFilling } from '../expr/holes.js';
 import { sectionsOf, type PromptSections } from './prompt-sections.js';
 import { ABSENT, ExprError, SampleCache, type Catalog, type NativeFn, type Stringifiers } from '../expr/expr-types.js';
 import { evaluateWho, lawMatches } from '../collective/who.js';
-import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcPick, type ArcSession, type LastChoice } from '../arc/run.js';
+import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcSession, type LastChoice } from '../arc/run.js';
 import { PriorityThinkQueue, type MindQueue, type ThinkReason, type ThinkRow } from '../think/queue.js';
 import { FAILED_ARC_SCORE } from '../think/scheduler.js';
 import { callEach, type CharacterSpec, type CollectiveSpec, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type VerbCall, type VerbHandler } from './director-types.js';
@@ -85,8 +85,8 @@ export type DirectorFields<TCtx> = {
 	readyThink:ThinkRow[];
 	/** Whether a think of mind `mindID` is due: queued, or ready and waiting for a slot of its model; with `except`, one for another reason. */
 	thinkDue:(mindID:string, except?:ThinkReason)=>boolean;
-	/** A runner's System One pick, while it has one. */
-	pick:(runner:ArcRunner<TCtx>)=>ArcPick | undefined;
+	/** Asks a runner's System One which of `choices` serves `goal`, the one way it is asked (`RunnerDeps.systemOne`). */
+	pick:(runner:ArcRunner<TCtx>, goal:string, choices:Record<string, Arc | string>, last?:LastChoice)=>Promise<string>;
 	/** The model role a runner's System One is, or null for none. */
 	systemOneOf:(runner:ArcRunner<TCtx>)=>string | null;
 	/** The game's rules as `mind` reads them (`withRules`). */
@@ -299,7 +299,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			dispatcher: this._dispatcher,
 			readyThink: this._readyThink,
 			thinkDue: (mindID, except) => this.thinkDue(mindID, except),
-			pick: (runner) => this.pickFor(runner),
+			pick: (runner, goal, choices, last) => this.pick(runner, goal, choices, last),
 			systemOneOf: (runner) => this.systemOneOf(runner),
 			rulesFor: (mind) => sectionsOf({}, this._rules, mind),
 			listeners: this._listeners,
@@ -425,9 +425,6 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 
 	// ---- Choice (System One picking) ----
 
-	/** One pick closure per character, so `withheldVerbs` asking for it every refresh stays cheap. */
-	private readonly _picks = new WeakMap<ArcRunner<TCtx>, ArcPick>();
-
 	/**
 	 * What `id`'s System One would be asked now to pick among `choices` (arcs, or arc text), as `choose` words it
 	 * ({@link choicePrompt}); undefined when none can run. `doing` and `last` stand in for its verb and last choice.
@@ -438,12 +435,13 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			throw new Error(`no character or collective ${id}`);
 		}
 		const arcs = Object.fromEntries(Object.entries(choices).map(([name, arc]) => [name, typeof arc === 'string' ? parseArcText(arc, this.verbs) : arc]));
-		return this.choiceQuestionOf(runner, arcs, doing ?? runner.verb, last);
+		return this.choiceQuestionOf(runner, withLoneWait(arcs), doing ?? runner.verb, last);
 	}
 
-	private choiceQuestionOf(runner:ArcRunner<TCtx>, choices:Record<string, Arc>, verb:string, last:LastChoice | undefined, goal = ''):ChoicePrompt | undefined {
+	/** The question for `choices`, each its Arc or the line a game's own code goes by, with what `withChoose` adds. */
+	private choiceQuestionOf(runner:ArcRunner<TCtx>, choices:Record<string, Arc | string>, verb:string, last:LastChoice | undefined, goal = ''):ChoicePrompt | undefined {
 		const { state = true, targets = true, ...sections } = this._choose;
-		const prompt = choicePrompt({ id: runner.id, verb, last, catalog: runner.catalog?.(), choices: withLoneWait(choices), verbs: this.verbs, targets });
+		const prompt = choicePrompt({ id: runner.id, verb, last, catalog: runner.catalog?.(), choices, verbs: this.verbs, targets });
 		return prompt && { ...prompt, state: sectionsOf({ state: state ? prompt.state : undefined }, sections, { runner, goal, criteria: prompt.criteria }).join('\n') };
 	}
 
@@ -473,12 +471,10 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this;
 	}
 
-
-
 	/** Start a character's standing `choose` while it is idle, System One is on, and its `until` is not met. */
 	private tickStanding(character:Character<TCtx>):void {
 		const standing = this._runners.standing.get(character);
-		if (!standing || character.arcSession || this._time < standing.restUntil || !this.pickFor(character)) {
+		if (!standing || character.arcSession || this._time < standing.restUntil || !this.systemOneOf(character)) {
 			return;
 		}
 		const catalog = standing.until ? character.catalog?.() : undefined;
@@ -510,25 +506,13 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return name && this.models.has(name) ? name : null;
 	}
 
-	/** This runner's pick while it has a System One. */
-	private pickFor(runner:ArcRunner<TCtx>):ArcPick | undefined {
-		if (!this.systemOneOf(runner)) {
-			return undefined;
-		}
-		let pick = this._picks.get(runner);
-		if (!pick) {
-			pick = (goal, choices, last) => this.pick(runner, goal, choices, last);
-			this._picks.set(runner, pick);
-		}
-		return pick;
-	}
-
 	/**
-	 * Ask which of `choices` serves `goal` now, worded by {@link choicePrompt}. A lone choice left is taken unasked;
-	 * with none left the pick fails unasked. The runner's own System One answers first; when it fails or names no
-	 * choice, every other System One in turn, then the runner's chat model. One that failed rests a while.
+	 * Ask `runner`'s System One which of `choices` serves `goal` now, worded by {@link choicePrompt}: the one way it is
+	 * asked, whoever asks (the `choose` verb, a merge, `ArcRunner.choose`). A lone choice left is taken unasked; with none
+	 * left the pick fails unasked. The runner's own System One answers first; when it fails or names no choice, every
+	 * other System One in turn, then the runner's chat model. One that failed rests a while. Each pick is logged.
 	 */
-	private async pick(runner:ArcRunner<TCtx>, written:string, choices:Record<string, Arc>, last:LastChoice | undefined):Promise<string> {
+	private async pick(runner:ArcRunner<TCtx>, written:string, choices:Record<string, Arc | string>, last?:LastChoice):Promise<string> {
 		const own = this.systemOneOf(runner);
 		if (!own) {
 			throw new Error('System One is off');
@@ -541,30 +525,27 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			throw new Error('no choice can run now');
 		}
 		const { state, criteria } = prompt;
-		const shown = Object.keys(criteria);
-		const now = performance.now();
-		if (shown.length === 1) {
-			this.logPick(runner, goal, `${shown[0]}, the only one that can run`, now, [], state, criteria);
-			runner.record.picked(shown[0]);
-			return shown[0];
-		}
-		const { name, by, misses } = await this.models.pick(own, state, goal, criteria, runner.mind?.setting('model'));
-		this.logPick(runner, goal, name ? `${name} by ${by}` : 'nothing', now, misses, state, criteria);
-		if (!name) {
-			throw new Error(misses.join('; ') || 'no System One answered');
-		}
-		runner.record.picked(name);
-		return name;
-	}
-
-	private logPick(runner:ArcRunner<TCtx>, goal:string, answer:string, started:number, misses:string[], state:string, criteria:Record<string, string>):void {
-		const lines = Object.entries(criteria).map(([key, arc]) => `  ${key}: ${arc}`).join('\n');
+		const [only, ...more] = Object.keys(criteria);
+		const started = performance.now();
+		const asked = more.length > 0 ? await this.models.pick(own, state, goal, criteria, runner.mind?.setting('model')) : undefined;
+		const name = asked ? asked.name : only;
+		const answer = !asked ? `${only}, the only one that can run` : name ? `${name} by ${asked.by}` : 'nothing';
+		const misses = asked?.misses ?? [];
+		const lines = Object.entries(criteria).map(([key, line]) => `  ${key}: ${line}`).join('\n');
 		this.log({
 			name: runner.id,
 			message: `choose ${JSON.stringify(goal)} → ${answer} in ${Math.round(performance.now() - started)}ms`
 				+ `${misses.length > 0 ? ` (${misses.join('; ')})` : ''}\n${state}\n${lines}`,
-			error: answer === 'nothing',
+			error: !name,
 		});
+		if (!name) {
+			throw new Error(misses.join('; ') || 'no System One answered');
+		}
+		// An Arc picked is how its program goes, which its record keeps for a commander to read; a game's own code is no step of it.
+		if (typeof choices[name] !== 'string') {
+			runner.record.picked(name);
+		}
+		return name;
 	}
 
 	// ---- Verbs and dispatch ----

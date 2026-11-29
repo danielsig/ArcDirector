@@ -1,4 +1,5 @@
-import { yawToForward, type GameObject } from '@arc-director/kindling';
+import { lookYaw } from '../characters/look-yaw';
+import { yawToForward, yawToward, type GameObject } from '@arc-director/kindling';
 import { Axes, type HostWorld, type Pose, type Shape } from 'arc-director';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { Reading } from '../characters/Reading';
@@ -29,10 +30,16 @@ const REACH = USE_RANGE * 0.55;
  * Ground position and facing of `go`, on the XZ plane, and how far its edge is from there ({@link sizeOf}). A vendor
  * faces out across their counter, to its customer side, wherever they turn to talk: where their buyers line up.
  */
+/** The way `go` faces: a house out of its door, anything else as it looks. */
+function yawOf(go:GameObject):number {
+	const facing = go.getComponent(Interior)?.facing;
+	return facing ? yawToward(facing.x, facing.z) : lookYaw(go);
+}
+
 function poseOf(host:GameHost, go:GameObject):Pose {
 	const p = go.transform.position;
 	const stall = stallOf(host, go);
-	const f = yawToForward(stall ? stall.transform.yaw + Math.PI : go.transform.yaw);
+	const f = yawToForward(stall ? stall.transform.yaw + Math.PI : yawOf(go));
 	const size = sizeOf(go, stall);
 	return { point: [p.x, p.z], facing: [f.x, f.z], ...size ? { size } : {} };
 }
@@ -84,7 +91,7 @@ function shapesOf(go:GameObject):Shape[] | undefined {
 		return undefined;
 	}
 	// A world [x, z] as the thing sees it, facing north at rest.
-	const [c, s] = [Math.cos(go.transform.yaw), Math.sin(go.transform.yaw)];
+	const [c, s] = [Math.cos(yawOf(go)), Math.sin(yawOf(go))];
 	const local = (x:number, z:number):number[] => [x * c - z * s, x * s + z * c];
 	const center = local((box.minX + box.maxX) / 2 - p.x, (box.minZ + box.maxZ) / 2 - p.z);
 	return [{ type: 'box', extent: [box.maxX - box.minX, box.maxZ - box.minZ], center, facing: local(0, -1) }];

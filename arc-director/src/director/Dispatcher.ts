@@ -23,6 +23,7 @@ import { mapExpr, namesOf } from '../mind/ids.js';
 import { seenTag } from '../mind/MindMemory.js';
 import { bareName } from '../perception/lod.js';
 import { Mover, type Crowd, type MoveOpts } from '../world/mover.js';
+import { isPoint } from '../world/points.js';
 import { reachTo } from '../world/lookup.js';
 import { pay } from '../world/deal.js';
 import { distance } from '../world/vec.js';
@@ -294,7 +295,7 @@ export class Dispatcher<TCtx> {
 			if (kind === 'id') {
 				// The model may echo the name as sight wrote it: `go_to(what seems to be a Lantern)`.
 				args[key] = bareName(value);
-				const catalog = /[(.]|=>/.test(value) ? catalogAt() : undefined;
+				const catalog = /[(.]|=>/.test(value) && !isPoint(value) ? catalogAt() : undefined;
 				if (!catalog) {
 					continue;
 				}
@@ -329,7 +330,7 @@ export class Dispatcher<TCtx> {
 			score,
 			isMet: (arg, point) => score(arg, point) > 0,
 			grader: (arg) => (valueOf(arg).kind === 'number' ? (point) => score(arg, point) : undefined),
-			wait: async (seconds) => stopped() ?? this.waitFor(runner.id, seconds, step.verb),
+			wait: async (seconds, until) => stopped() ?? this.waitFor(runner.id, seconds, step.verb, until),
 		};
 		if (!(runner instanceof Character) || ctx === undefined) {
 			return call;
@@ -532,9 +533,13 @@ export class Dispatcher<TCtx> {
 		if ('status' in troops) {
 			return troops;
 		}
+		const minded = troops.filter((c) => c.mind);
+		if (minded.length === 0) {
+			return { status: 'failed', verb: 'tell', reason: (name) => `${troops.map((c) => name(c.id)).join(', ')} has no mind to tell` };
+		}
 		const book = call.runner.mind?.persona.names;
 		const line = book ? parseTextWithIDs(text, (word) => book.idOf(word)) : [text];
-		this._director.pushEvent({ kind: 'Told', text: namingText(line), knownBy: troops.map((c) => c.id), major: true, remember: true });
+		this._director.pushEvent({ kind: 'Told', text: namingText(line), knownBy: minded.map((c) => c.id), major: true, remember: true });
 		return { status: 'ok', verb: 'tell' };
 	}
 

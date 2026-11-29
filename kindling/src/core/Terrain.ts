@@ -169,6 +169,21 @@ export class Terrain<S = unknown> {
 		this.invalidate(chunkBounds([chunk])!, this.reach);
 	}
 
+	/** Take a chunk out of the scene: its objects go with it, and the tiles beside it no longer join it. */
+	public unregister(chunk:ChunkType):void {
+		const i = this.chunks.indexOf(chunk);
+		if (i < 0) {
+			return;
+		}
+		this.objectsOf(chunk).forEach((go) => this.world.remove(go));
+		this.loaded.delete(chunk);
+		[this._parked, this._fresh, this._revisions].forEach((map) => map.delete(chunk));
+		this.chunks.splice(i, 1);
+		this._byCoord.delete(gridKey(chunk.origin.cx, chunk.origin.cz));
+		this._bounds = undefined;
+		this.invalidate(chunkBounds([chunk])!, this.reach);
+	}
+
 	/** The chunk at a chunk coordinate: registered, else fetched (`fetch`) once; a miss is remembered. */
 	public chunkAt(cx:number, cz:number):ChunkType | undefined {
 		const key = gridKey(cx, cz);

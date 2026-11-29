@@ -275,10 +275,6 @@ export function lsDel(key:string):void {
 	}
 }
 
-export function clampParallelThinkers(n:unknown):number {
-	return FIELDS.maxParallel(n, DEFAULT.maxParallel);
-}
-
 export function clampContextLength(n:unknown):number {
 	const v = typeof n === 'number' ? n : Number(n);
 	if (!Number.isFinite(v)) {

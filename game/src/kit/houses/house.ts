@@ -8,7 +8,9 @@ import { natureReady } from '../../render/nature';
 import { plankMat, slateMat, thatchMat, toon } from '../../render/toon';
 import { Door } from '../door/door';
 import type { Thing } from '../thing';
-import { findBuildings } from './buildings';
+import type { DemoChunk } from '../../world/demo-chunk';
+import type { DemoWorld } from '../../engine/demo-world';
+import { findBuildings, type Building } from './buildings';
 import { Interior } from './interior';
 
 function planarUV(pts:THREE.Vector3[], uScale:number, vScale:number):number[] {
@@ -125,22 +127,26 @@ const GABLES_OUT = 0.18;
 /** Each house on the chunk: its roof (sized to its wall line), its inside, its name, and its door told whose it is. */
 export const house:Thing = {
 	defs: ['door', 'door_flipped'],
-	spawn: (world, chunk) => findBuildings([chunk]).forEach((b) => {
-		const name = b.name || `House_${chunk.id}_${b.door.localX}_${b.door.localZ}`;
-		const [w, d] = [b.walls.maxX - b.walls.minX + GABLES_OUT, b.walls.maxZ - b.walls.minZ];
-		const meshID = `roof:${w}x${d}:${b.roof}:${b.chimney ? 'chimney' : 'bare'}`;
-		register(meshID, () => (natureReady() ? createRoofMesh(w / 2, d / 2, b.roof, b.chimney) : undefined));
-		const go = new GameObject(name, 'Building');
-		go.transform.localPosition = { x: (b.walls.minX + b.walls.maxX) * 0.5, y: 0, z: (b.walls.minZ + b.walls.maxZ) * 0.5 };
-		go.addComponent(DemoMeshRenderer, { meshID });
-		go.addComponent(BoxCollider, { size: { x: 0.4, y: 1, z: 0.4 }, solid: false, isTrigger: true });
-		go.addComponent(Named, { id: name });
-		go.addComponent(Interior, { bounds: { ...b.inside } });
-		go.addComponent(ChunkBound, { chunkID: chunk.id });
-		world.add(go);
-		const leaf = b.door.name ? world.findNamed(b.door.name)?.getComponent(Door) : undefined;
-		if (leaf) {
-			leaf.buildingID = name;
-		}
-	}),
+	spawn: (world, chunk) => findBuildings([chunk]).forEach((b) => spawnHouse(world, chunk, b)),
 };
+
+/** House `b` on `chunk`: its roof, its inside and its name, and its door told whose it is. */
+export function spawnHouse(world:DemoWorld, chunk:DemoChunk, b:Building):GameObject {
+	const name = b.name || `House_${chunk.id}_${b.door.localX}_${b.door.localZ}`;
+	const [w, d] = [b.walls.maxX - b.walls.minX + GABLES_OUT, b.walls.maxZ - b.walls.minZ];
+	const meshID = `roof:${w}x${d}:${b.roof}:${b.chimney ? 'chimney' : 'bare'}`;
+	register(meshID, () => (natureReady() ? createRoofMesh(w / 2, d / 2, b.roof, b.chimney) : undefined));
+	const go = new GameObject(name, 'Building');
+	go.transform.localPosition = { x: (b.walls.minX + b.walls.maxX) * 0.5, y: 0, z: (b.walls.minZ + b.walls.maxZ) * 0.5 };
+	go.addComponent(DemoMeshRenderer, { meshID });
+	go.addComponent(BoxCollider, { size: { x: 0.4, y: 1, z: 0.4 }, solid: false, isTrigger: true });
+	go.addComponent(Named, { id: name });
+	go.addComponent(Interior, { bounds: { ...b.inside }, facing: { x: b.out.dx, z: b.out.dz } });
+	go.addComponent(ChunkBound, { chunkID: chunk.id });
+	world.add(go);
+	const leaf = b.door.name ? world.findNamed(b.door.name)?.getComponent(Door) : undefined;
+	if (leaf) {
+		leaf.buildingID = name;
+	}
+	return go;
+}

@@ -4,7 +4,6 @@ import { fetchModelCatalog, modelIDsMatch, trainedOnArcDirector } from 'arc-dire
 import {
 	BROWSER_MODELS,
 	LM_STUDIO_MODEL,
-	LM_STUDIO_ROOT,
 	SKALDIC_LAYA,
 	browserModelBusy,
 	cancelDownload,
@@ -16,6 +15,7 @@ import {
 	useBrowserModel,
 	type BrowserModel,
 } from '../director/inference';
+import { LM_STUDIO_ROOT } from '../director/lm-studio-root';
 import { setPrefs } from '../prefs';
 import { usePrefs } from './use-prefs';
 import HudSwitch from './HudSwitch.vue';

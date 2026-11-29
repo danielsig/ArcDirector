@@ -2,21 +2,26 @@ import { Time, distanceXZ, type GameObject } from '@arc-director/kindling';
 import {
 	DEFAULT_VERB_INSTRUCTIONS,
 	STOCK_VERBS,
+	type ArcDirector,
 	type ArcResult,
+	type Kit,
 	type RPGHost,
 	type VerbCall,
 	type VerbGate,
+	type Verbs,
 } from 'arc-director';
 import { BODY_SLOTS, Appearance, MarketplaceGate, MarketplaceNPC, Wanted, Celebrating, type BodySlot, idOf } from '../engine/components';
 import { removeFromBags, compactName } from '../items/inventory';
 import { equipItem, unequipSlot } from '../items/equip';
 import { USE_RANGE } from '../items/pickup';
+import { CharacterPose } from '../characters/CharacterPose';
 import { approachSpot, overWater, Seated } from '../characters/Seated';
 import type { GameHost } from './adapter';
 import { readPage, useItem } from '../items/use';
 import { findItem } from './items';
 import { findObject, nameList } from './names';
 import { ATTACKS, fightRole, isRival } from './fight';
+import { emoteRefusal } from './emote-host';
 import { STALL_LEASH } from '../world/constants';
 import type { CharacterCtx } from './game-types';
 import { Door, interactDoor } from '../kit/door/door';
@@ -26,7 +31,17 @@ import { findChestHolding, takeFromChest } from '../kit/chests/chest';
 type Call = VerbCall<CharacterCtx>;
 
 /** Every verb this game's NPCs may use, before a scene adds its own. */
-export const GAME_VERBS = [...STOCK_VERBS, 'equip', 'unequip'];
+export const GAME_VERBS = [...STOCK_VERBS, 'equip', 'unequip', 'emote'];
+
+/** What the player may do in every scene where it is registered. */
+const PLAYER_VERBS = [...GAME_VERBS, 'offer', 'sit', 'sleep', 'close', 'read', 'fish'];
+
+/** The player's verbs: `PLAYER_VERBS`, and whatever its scene gives the rest. */
+export function playerKit(director:ArcDirector<CharacterCtx, GameObject>):Kit {
+	const kit = director.defaultKit;
+	const own = typeof kit === 'object' ? kit.verbs : [];
+	return { verbs: [...new Set([...own, ...PLAYER_VERBS.filter((verb) => director.verbs.has(verb))])] };
+}
 
 /** Verb doctrine for scenes with buildings: going to a door stops outside it. */
 export const BUILDING_VERB_INSTRUCTIONS = `${DEFAULT_VERB_INSTRUCTIONS} go_to a doorway is still outside; inside is the building.`;
@@ -47,6 +62,10 @@ export function verbGate(host:GameHost):VerbGate<CharacterCtx> {
 		const hop = ctx.character.getComponent(Celebrating);
 		if (hop?.enabled && Time.time < hop.until) {
 			return { status: 'stopped', verb, reason: 'celebrating' };
+		}
+		const cannot = verb === 'emote' ? emoteRefusal(host, ctx.character, args) : undefined;
+		if (cannot !== undefined) {
+			return { status: 'failed', verb, reason: cannot };
 		}
 		const foe = verb === 'go_to' && typeof args.target === 'string' ? findObject(ctx.world, args.target) : undefined;
 		if (foe && isRival(host, ctx.character, foe)) {
@@ -132,6 +151,7 @@ async function restOn(call:Call, seat:GameObject, opts:Parameters<Seated['settle
 		const on = occupantNames(seat);
 		return { status: 'failed', verb: call.verb, reason: (who) => `${nameList(on.map(who))} ${on.length > 1 ? 'are' : 'is'} on ${name}` };
 	}
+	call.ctx.character.getComponent(CharacterPose)?.emote.drop();
 	call.ctx.character.getComponent(Seated)?.settle(seat, opts);
 	return { status: 'ok', verb: call.verb, reason: `on ${name}` };
 }
@@ -264,4 +284,22 @@ export function markThief(host:GameHost, thief:GameObject, item:string, fromID:s
 	}
 	host.world.setMessage(`Theft — ${idOf(thief)} took ${item}`);
 	return true;
+}
+
+/** Life at home, for a scene with doors, books and chairs by the water. */
+export function addHomeVerbs(verbs:Verbs<CharacterCtx>):Verbs<CharacterCtx> {
+	return verbs
+		.add('fish', FISH_VERB)
+		.add('read', {
+			args: { item: 'id' },
+			help: 'reads a while from a book you carry',
+			seen: 'reading',
+			handler: (call) => doRead(call, call.args.item),
+		})
+		.add('close', {
+			args: { target: 'id' },
+			help: 'walks to a door and shuts it',
+			seen: 'closing {target}',
+			handler: (call) => doClose(call, call.args.target),
+		});
 }

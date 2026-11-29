@@ -19,9 +19,10 @@ export type VerbArgKind = 'id' | 'id?' | 'string' | 'string?' | 'text' | 'text?'
 
 /**
  * One arg of a verb: its kind, and what it may hold beyond that. `ignoreUnknown`: an `id` that names nothing is no fault
- * of the reply; the verb does without it and says so (`pick_up`'s `from`).
+ * of the reply; the verb does without it and says so (`pick_up`'s `from`). `holdsIDs`: a `string[]` whose words may be
+ * names, read and shown as an `id`'s are.
  */
-export type ArgSpec = { kind:VerbArgKind; ignoreUnknown?:boolean } & ArgConstraint;
+export type ArgSpec = { kind:VerbArgKind; ignoreUnknown?:boolean; holdsIDs?:boolean } & ArgConstraint;
 
 /** Each arg of a verb, narrowed where the verb is written inside another verb's arc: `{ 'law.arc': { seconds: { max: 10 } } }`. */
 export type WhenInside = Readonly<Record<ArgPath, Readonly<Record<string, ArgConstraint>>>>;
@@ -96,7 +97,8 @@ export function fillHoles(text:string, args:Readonly<Record<string, StepArg>>, s
 
 /** What one running `step` is doing, in its verb's own words from `verbs` (`going to Cottage`), names shown by `show`. */
 export function stepDoing(step:Step, verbs:VerbRegistry, show:(id:string)=>string = String):string {
-	const seen = verbs.get(step.verb)?.seen;
+	const said = verbs.get(step.verb)?.seen;
+	const seen = typeof said === 'function' ? said(step) : said;
 	return seen ? fillHoles(seen, step.args, (value) => (typeof value === 'string' ? show(value) : String(value))) : doingOf(step.verb);
 }
 
@@ -166,8 +168,11 @@ export interface VerbDef {
 	examples?:readonly string[];
 	/** This verb expects an answer from the character it names. After the arc, the actor waits for them if they are still nearby. Default: do not wait. */
 	reply?:boolean;
-	/** What one seen running it is doing, with `{arg}` holes: `going to {target}`. Default: the verb with `-ing` (`firing`). */
-	seen?:string;
+	/**
+	 * What one seen running it is doing, with `{arg}` holes: `going to {target}`; or that by the step, for a verb that is
+	 * many things (`emote`). Default: the verb with `-ing` (`firing`).
+	 */
+	seen?:string | ((step:Step)=>string);
 	/**
 	 * The channel it holds while it runs: `body` (default: moving, fighting, using things), `voice` (`say`), one the game
 	 * adds (`hands`, to drink while walking), or none (`Channel.None`: `remember`, `law`, `wait`). A verb that

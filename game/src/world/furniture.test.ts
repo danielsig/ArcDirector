@@ -480,8 +480,8 @@ test('a meal\'s orb fills by walking to the seller, then having the food, then e
 	assert.equal(progress(), 1, 'eating it, which ends the goal, is all of it');
 });
 
-test('the three foods are food, and a potion is not', () => {
-	for (const id of ['silver_trout', 'fire_mushroom', 'moon_mushroom']) {
+test('foods are food, what a market sells too, and a potion is not', () => {
+	for (const id of ['silver_trout', 'fire_mushroom', 'moon_mushroom', 'apple', 'pear', 'plum', 'loaf', 'bun', 'pie', 'cake']) {
 		assert.equal(isFood(instantiateDef(getDef(id))), true, id);
 	}
 	assert.equal(isFood(instantiateDef(getDef('health_potion'))), false);

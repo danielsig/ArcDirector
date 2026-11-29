@@ -15,6 +15,7 @@ import type { Identity, Goal, Watches } from '../character/character-types.js';
 import { extrasWithoutPins, formatWatches, watchCount, watchNames } from '../character/watch.js';
 import { writtenNames } from '../character/NameBook.js';
 import type { ArcFormat } from './mind-types.js';
+import type { ToolDef } from '../inference/provider.js';
 
 /**
  * How much of the standing rules a prompt spells out. `full` tells every rule; `compact` leaves out the rules and hints
@@ -51,10 +52,8 @@ export type StablePrefixOpts = {
 	currency?:string;
 	/** Goals revision: identity only, no Arc emit rules. */
 	omitArc?:boolean;
-	/** Tool names offered this think. Never listed as Arc verbs. */
-	tools?:string[];
-	/** Each tool's first argument (`toolFirstArgs`): what a reply schema's worked tool call names. */
-	toolArgs?:ReadonlyMap<string, string | undefined>;
+	/** The tools offered this think. Never listed as Arc verbs. */
+	tools?:readonly ToolDef[];
 	/** The fewest choices a `choose` should have. Default {@link DEFAULT_MIN_CHOICES}. */
 	minChoices?:number;
 	/** The arcs an explicit `think` may be written directly in. Default {@link DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE}. */
@@ -99,7 +98,6 @@ export function stablePrefix(
 			currency: opts.currency,
 			minChoices: opts.minChoices ?? DEFAULT_MIN_CHOICES,
 			explicitThinkAllowedInside: opts.explicitThinkAllowedInside ?? DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE,
-			toolArgs: opts.toolArgs,
 			recallKnows: opts.canRecallKnowledge,
 		}));
 	}
@@ -166,7 +164,7 @@ function compactArcInstructions(verbs:VerbRegistry, opts:StablePrefixOpts):strin
 		return [];
 	}
 	const format = opts.arcFormat ?? 'json';
-	const tools = opts.tools ?? [];
+	const tools = (opts.tools ?? []).map((tool) => tool.name);
 	return [joinSentences([
 		opts.verbInstructions ?? '',
 		moneySentence(verbs, format, opts.currency),
@@ -263,9 +261,10 @@ function joinSentences(parts:Array<string | false>):string {
 function arcInstructions(
 	verbs:VerbRegistry,
 	format:ArcFormat,
-	toolNames:string[] = [],
-	lines:{ verbs:string; example?:string; currency?:string; minChoices:number; explicitThinkAllowedInside:readonly ArgPath[]; toolArgs?:ReadonlyMap<string, string | undefined>; recallKnows?:boolean },
+	tools:readonly ToolDef[] = [],
+	lines:{ verbs:string; example?:string; currency?:string; minChoices:number; explicitThinkAllowedInside:readonly ArgPath[]; recallKnows?:boolean },
 ):string {
+	const toolNames = tools.map((tool) => tool.name);
 	const has = (name:string):boolean => verbs.has(name);
 	const chain = has('pick_up') && has('give');
 	const arcText = format === 'text';
@@ -275,7 +274,7 @@ function arcInstructions(
 		// Arc JSON shows only the content: a whole step would be a nested example on one line.
 		has('remember') && `remember(content, tags?) keeps a lasting fact. Write it as "I"${arcText ? ': remember("I lent Odo my cart")' : ', as in "I lent Odo my cart"'}.`,
 		has('think') && thinkSentence(verbs, format, lines.explicitThinkAllowedInside),
-		toolInstructions(verbs, toolNames, format, lines.toolArgs, lines.recallKnows),
+		toolInstructions(verbs, tools, format, lines.recallKnows),
 		has('wait') && 'wait(until) is a one-shot watch, dropped next think.',
 		'Any step takes until= (a watch that ends it once true) and within= (how long it may take: within=20s).',
 		has('wait') && 'Steps run back to back and never wait for others on their own. A step that needs someone else to act first (pay, give, answer) goes after wait(until) on that act, or in a later think.',
@@ -344,16 +343,18 @@ function toolsNotVerbs(toolNames:string[], format:ArcFormat):string {
  * and one worked lookup does more than a page of rules. Its worked lookup finds a fact of the world, so it is shown only
  * when `recallKnows`, as is how far to look, which the knowledge hint says otherwise.
  */
-function toolInstructions(verbs:VerbRegistry, toolNames:string[], format:ArcFormat, toolArgs?:ReadonlyMap<string, string | undefined>, recallKnows = false):string {
-	if (toolNames.length === 0) {
+function toolInstructions(verbs:VerbRegistry, tools:readonly ToolDef[], format:ArcFormat, recallKnows = false):string {
+	if (tools.length === 0) {
 		return '';
 	}
+	const toolNames = tools.map((tool) => tool.name);
 	// A schema reply has no native tool calls: the reply is the call, `{"tool":"recall","query":"Bread"}`.
 	const schema = format === 'schema';
 	return joinSentences([
 		// That they are not verbs is said once, beside the verb list (`toolsNotVerbs`).
-		`Tools this think: ${toolNames.join(', ')}.`,
-		schema && `Call one by replying ${toolCallShape(toolNames, toolArgs)}.`,
+		// Under a schema a model reads no tool definitions, so each is told here. By name alone a 12B model called the tool it
+		// needed in 2 of 20 thinks; told so, in 10 of 20. Told as `name(arg)` it also wrote them as watches (6 of 56 thinks).
+		schema ? `Tools this think:\n${tools.map((tool) => `- ${toolCall(tool)} — ${tool.description}`).join('\n')}\nCall one by replying ${toolCall(tools.find((tool) => requiredArgs(tool).length > 0) ?? tools[0])}.` : `Tools this think: ${toolNames.join(', ')}.`,
 		'Never guess a fact a tool can check. When a goal needs something this prompt does not say (who has it, where it is, what is in the way), call one tool, read its result, then call the next tool or act.',
 		'After an error or an empty result, change the query or the tool; never repeat a call.',
 		toolNames.includes('recall') && recallKnows && (schema
@@ -363,14 +364,15 @@ function toolInstructions(verbs:VerbRegistry, toolNames:string[], format:ArcForm
 	]);
 }
 
-/**
- * A reply calling one of `toolNames` as the reply schema has it: the first with an argument, by its real first argument
- * (`{"tool":"recall","query":"…"}`), so no argument the schema lacks is ever shown; `…its arguments` when none is known.
- */
-function toolCallShape(toolNames:string[], toolArgs?:ReadonlyMap<string, string | undefined>):string {
-	const name = toolNames.find((tool) => toolArgs?.get(tool)) ?? toolNames[0];
-	const arg = toolArgs?.get(name);
-	return arg ? `{"tool":"${name}","${arg}":"…"}` : `{"tool":"${name}", …its arguments}`;
+/** The args `tool` must have. */
+function requiredArgs({ parameters }:Pick<ToolDef, 'parameters'>):readonly string[] {
+	return (parameters as { required?:string[] }).required ?? [];
+}
+
+/** The reply that calls `tool` with the args it must have, each its options or left open: `{"tool":"ledger","account":"debts|wages"}`. */
+function toolCall({ name, parameters }:Pick<ToolDef, 'name' | 'parameters'>):string {
+	const { properties = {} } = parameters as { properties?:Record<string, { enum?:unknown[] }> };
+	return JSON.stringify({ tool: name, ...Object.fromEntries(requiredArgs({ parameters }).map((key) => [key, properties[key]?.enum?.join('|') ?? '…'])) });
 }
 
 function emitSentence(format:ArcFormat, tools:boolean):string {
@@ -416,7 +418,7 @@ function example(shown:string):string {
  * Arc `text` as the prompt shows an example in `format`: block layout for text, the same layout of Arc JSON otherwise. Every
  * example is written once, as Arc text. Shown as written where it does not parse (a placeholder).
  */
-function showArc(text:string, verbs:VerbRegistry, format:ArcFormat):string {
+export function showArc(text:string, verbs:VerbRegistry, format:ArcFormat):string {
 	try {
 		const arc = parseArcText(text, verbs);
 		return format === 'text' ? formatArcBlocks(arc, verbs) : arcJSONBlocks(arc, verbs);

@@ -12,6 +12,8 @@ import { showNamingText } from './text-with-ids.js';
 import { dummyEntity } from '../expr/natives.js';
 import { evaluate } from '../expr/eval.js';
 import { sleep } from '../turn.js';
+import { Axes } from '../world/axes.js';
+import { OPEN_WORLD } from '../testing/open-world.js';
 
 type Ctx = { id:string };
 
@@ -92,6 +94,22 @@ describe('Gamemaster', () => {
 		const refused = await run(director, 'command(who=Player) { go_to(Well) }');
 		assert.equal(refused.status, 'failed');
 		assert.match(showNamingText(refused.reason ?? ''), /Player takes no orders from you/);
+	});
+
+	it('reads whom it commands as units, all of a big roster, and never the Player', async () => {
+		const calls:VerbCall<Ctx>[] = [];
+		const director = await glen({}, { calls });
+		assert.equal((await run(director, 'command(who=units.filter(u => u is "Mira")) { go_to(Well) }')).status, 'ok');
+		assert.equal((await run(director, 'command(who=units.filter("Player")) { go_to(Well) }')).status, 'failed');
+		await sleep(10);
+		assert.deepEqual(calls.map((call) => call.character.id), ['Mira']);
+		for (let i = 0; i < 60; i++) {
+			director.addCharacter(`Wolf${i}`, { mind: {}, tags: ['Wolf'] });
+		}
+		calls.length = 0;
+		assert.equal((await run(director, 'command(who=units.filter("Wolf")) { go_to(Well) }')).status, 'ok');
+		await sleep(10);
+		assert.equal(new Set(calls.map((call) => call.character.id)).size, 60);
 	});
 
 	it('commands only whom its host lets it', async () => {
@@ -184,6 +202,41 @@ describe('Gamemaster', () => {
 		const result = await run(director, 'say("A cold wind rises.", to=Mira)');
 		assert.equal(result.status, 'ok');
 		assert.ok(director.character('Mira')!.mind!.events().some((e) => e.kind === 'HeardSpeech'));
+	});
+
+	it('sees each thing by its name, never three of a kind folded into one word', async () => {
+		const things = ['Bed1', 'Table1', 'Chair1', 'Chest1'];
+		const director = await new ArcDirector<Ctx>()
+			.addFake()
+			.withVerbs((v) => v.addStock().addStockGamemaster())
+			.withDefaultKit({ verbs: ['say'] })
+			.withContext((id) => ({ id }))
+			.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: () => ({ point: [0, 0] }) } })
+			.withSight({ look: ({ id }) => ({ self: { id, point: [0, 0] }, objects: things.map((thing, i) => ({ id: thing, point: [i + 1, 2], tags: ['furniture'] })) }) })
+			.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [] }))
+			.addCharacter('Player')
+			.addGamemaster('Gamemaster', { vantage: 'Player' })
+			.connect();
+		const seen = String(director.senses.all.sight({ id: 'Gamemaster' }, director.gamemaster('Gamemaster')!.mind!));
+		assert.doesNotMatch(seen, /furnitures/);
+		assert.ok(things.every((thing) => seen.includes(thing)), seen);
+	});
+
+	it('sees each thing with its own place, and what is looked at from its vantage', async () => {
+		const director = await new ArcDirector<Ctx>()
+			.addFake()
+			.withVerbs((v) => v.addStock().addStockGamemaster())
+			.withDefaultKit({ verbs: ['say'] })
+			.withContext((id) => ({ id }))
+			.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: () => ({ point: [0, 0] }) } })
+			.withSight({ look: ({ id }) => ({ self: { id, point: [0, 0], facing: [0, 1] }, objects: [['House1', 0, 14], ['Bench1', 0.5, 14.5], ['House2', -5, 3]].map(([thing, x, y]) => ({ id: String(thing), point: [Number(x), Number(y)], tags: ['thing'] })) }) })
+			.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [] }))
+			.addCharacter('Player')
+			.addGamemaster('Gamemaster', { vantage: 'Player' })
+			.connect();
+		const seen = String(director.senses.all.sight({ id: 'Gamemaster' }, director.gamemaster('Gamemaster')!.mind!));
+		assert.match(seen, /^From the Player, who faces \w+, looking at House1 \d+ \w+ \w+:/);
+		assert.doesNotMatch(seen, /next to/);
 	});
 
 	it('hears from anywhere what is said to it by name, and nothing said to no one', async () => {

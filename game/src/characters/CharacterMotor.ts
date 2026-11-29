@@ -5,6 +5,7 @@ import { Order } from '../engine/order';
 import { facePeer } from '../director/talk-attend';
 import { cueAt, stepKind } from '../audio/cue';
 import { WALK_STRIDE } from './CharacterAnimation';
+import { CharacterPose } from './CharacterPose';
 import { NPCInput } from './NPCInput';
 import { PlayerInput } from './PlayerInput';
 import { PlayerPilot } from './PlayerPilot';
@@ -76,6 +77,9 @@ export class CharacterMotor extends Component {
 		}
 
 		if (player && !piloted) {
+			if (Math.hypot(player.moveX, player.moveZ) > 1e-6 && !this.isUp(rb)) {
+				return;
+			}
 			rb.velocity.x = player.moveX * this.speed;
 			rb.velocity.z = player.moveZ * this.speed;
 			const wish = Math.hypot(player.moveX, player.moveZ);
@@ -118,6 +122,9 @@ export class CharacterMotor extends Component {
 			facePeer(this.gameObject, dt);
 			return;
 		}
+		if (!this.isUp(rb)) {
+			return;
+		}
 		const ux = dx / dist;
 		const uz = dz / dist;
 		this._heading = { x: ux, z: uz };
@@ -126,6 +133,16 @@ export class CharacterMotor extends Component {
 		rb.velocity.x = vx * this.speed;
 		rb.velocity.z = vz * this.speed;
 		this.gameObject.transform.yaw = yawToward(dx, dz);
+	}
+
+	/** Whether it may set off, up from any pose of the whole body; until then it stands still. */
+	private isUp(rb:Rigidbody):boolean {
+		const up = this.gameObject.getComponent(CharacterPose)?.emote.rise() ?? true;
+		if (!up) {
+			rb.velocity.x = 0;
+			rb.velocity.z = 0;
+		}
+		return up;
 	}
 
 	public override lateUpdate(dt:number):void {

@@ -2,14 +2,16 @@
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { HudModel } from './hud-model';
 import { parseSlash, slashComplete, suggestSay, type SaySuggestion } from './say-commands';
-import { lsDel, lsGet, lsSet } from '../prefs';
+import { lsDel, lsGet, lsSet, setPrefs } from '../prefs';
 import { sessionKey } from './session-key';
+import { usePrefs } from './use-prefs';
 
 const props = defineProps<{
 	hud:HudModel;
 }>();
 
 const session = inject(sessionKey);
+const live = usePrefs();
 const root = ref<HTMLElement | null>(null);
 const field = ref<HTMLInputElement | null>(null);
 const draft = ref('');
@@ -137,23 +139,66 @@ function syncCaret():void {
 	}
 }
 
-/** On a touch screen, pressing anywhere else closes the box and the chat with it, and does nothing more: that press is not the game's. */
-function closeOnFinger(e:PointerEvent):void {
-	if (!props.hud.sayOpen || !props.hud.touch || root.value?.contains(e.target as Node)) {
+/** Reading the talk above (HudAgent): the field lets go of the focus, so what is selected there can be copied. */
+let isReading = false;
+
+/**
+ * On a touch screen, or in a talk with a gamemaster, pressing anywhere else closes the box. On a touch screen it closes
+ * the chat with it and does nothing more: that press is not the game's. The talk itself is pressed to select and copy.
+ */
+function closeOnPress(e:PointerEvent):void {
+	const at = e.target as HTMLElement;
+	if (!props.hud.sayOpen || !(props.hud.touch || props.hud.agent) || root.value?.contains(at)) {
+		isReading = false;
 		return;
 	}
-	e.stopPropagation();
+	isReading = !!props.hud.agent && !!at.closest('.hud-agent .log');
+	if (isReading) {
+		return;
+	}
+	if (props.hud.touch) {
+		e.stopPropagation();
+		props.hud.chatOpen = false;
+	}
 	cancel();
-	props.hud.chatOpen = false;
+	if (at instanceof HTMLCanvasElement) {
+		// Nor is the click of it the game's, which would take the mouse.
+		window.addEventListener('click', (click) => click.stopPropagation(), { capture: true, once: true });
+	}
+}
+
+/** A press on the talk that selected nothing goes back to the field. */
+function doneReading():void {
+	if (isReading && document.getSelection()?.isCollapsed) {
+		isReading = false;
+		keepFocus();
+	}
+}
+
+/** Typing goes on in the field, but for copying what is selected. */
+function typeOn(e:KeyboardEvent):void {
+	if (!isReading || !props.hud.sayOpen || e.ctrlKey || e.metaKey || e.altKey || ['Control', 'Meta', 'Alt', 'Shift'].includes(e.key)) {
+		return;
+	}
+	isReading = false;
+	if (e.code === 'Escape') {
+		cancel();
+		return;
+	}
+	field.value?.focus();
 }
 
 onMounted(() => {
 	document.addEventListener('selectionchange', syncCaret);
-	document.addEventListener('pointerdown', closeOnFinger, true);
+	document.addEventListener('pointerdown', closeOnPress, true);
+	document.addEventListener('pointerup', doneReading);
+	document.addEventListener('keydown', typeOn, true);
 });
 onUnmounted(() => {
 	document.removeEventListener('selectionchange', syncCaret);
-	document.removeEventListener('pointerdown', closeOnFinger, true);
+	document.removeEventListener('pointerdown', closeOnPress, true);
+	document.removeEventListener('pointerup', doneReading);
+	document.removeEventListener('keydown', typeOn, true);
 });
 
 /** Step the chip's amount by `delta`, never below 1, and gold you give never past your purse. */
@@ -263,12 +308,19 @@ function cancel():void {
 }
 
 function keepFocus():void {
-	if (!props.hud.sayOpen || !document.hasFocus()) {
+	if (!props.hud.sayOpen || isReading || !document.hasFocus()) {
 		return;
 	}
 	void nextTick(() => {
 		field.value?.focus();
 	});
+}
+
+/** In a talk with a gamemaster: the player is a camera, or has a body to look around with. */
+const hasBody = computed(() => live.player !== 'camera');
+
+function toggleBody():void {
+	setPrefs({ player: live.player === 'camera' ? 'observer' : 'camera' });
 }
 
 function onFieldKey(e:KeyboardEvent):void {
@@ -353,9 +405,10 @@ function onPick(row:SaySuggestion, e:MouseEvent):void {
 </script>
 
 <template>
-	<div v-if="hud.sayOpen" ref="root" class="hud-say" aria-label="say">
+	<div v-if="hud.sayOpen" ref="root" class="hud-say" :class="{ agent: hud.agent }" aria-label="say">
 		<label class="who" for="hud-say-input">
-			<template v-if="hud.sayPeers.length">To {{ hud.sayPeers.join(', ') }}</template>
+			<template v-if="hud.agent" />
+			<template v-else-if="hud.sayPeers.length">To {{ hud.sayPeers.join(', ') }}</template>
 			<template v-else>No one in earshot</template>
 			<span class="hint">Enter send · Tab complete · / commands · @Name</span>
 		</label>
@@ -391,7 +444,7 @@ function onPick(row:SaySuggestion, e:MouseEvent):void {
 				type="text"
 				autocomplete="off"
 				spellcheck="false"
-				placeholder="Say something… or /give"
+				:placeholder="hud.agent ? `Ask ${hud.agent} to build…` : 'Say something… or /give'"
 				@keydown="onFieldKey"
 				@keyup="syncCaret"
 				@click="syncCaret"
@@ -399,6 +452,31 @@ function onPick(row:SaySuggestion, e:MouseEvent):void {
 				@mouseleave="hoverAt = -1"
 				@blur="caret = -1; keepFocus()"
 			>
+			<button
+				v-if="hud.agent"
+				:key="String(hasBody)"
+				type="button"
+				class="form"
+				:class="{ bodied: hasBody }"
+				:aria-pressed="hasBody"
+				:aria-label="hasBody ? 'leave the body' : 'take on a body'"
+				:title="hasBody ? 'Leave the body' : 'Take on a body'"
+				@mousedown.prevent="toggleBody()"
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true">
+					<template v-if="hasBody">
+						<circle cx="12" cy="6.2" r="3.6" fill="currentColor" />
+						<path d="M4.8 21c0-5.6 3.1-9 7.2-9s7.2 3.4 7.2 9z" fill="currentColor" />
+					</template>
+					<template v-else>
+						<path d="M12 2.6c-4.3 0-7 3.1-7 7.4V21l2.6-2 2.2 2 2.2-2 2.2 2 2.2-2 2.6 2V10c0-4.3-2.7-7.4-7-7.4z" fill="currentColor" />
+						<circle cx="9.4" cy="10" r="1.4" fill="#1a1220" />
+						<circle cx="14.6" cy="10" r="1.4" fill="#1a1220" />
+					</template>
+				</svg>
+			</button>
+			<button v-if="hud.agent && hud.agentThinking && !draft.trim()" type="button" class="send stop" aria-label="stop" @mousedown.prevent="session?.stopAgent()">■</button>
+			<button v-else-if="hud.agent" type="button" class="send" aria-label="send" :disabled="!draft.trim()" @mousedown.prevent="send()">↑</button>
 		</div>
 	</div>
 </template>
@@ -411,7 +489,8 @@ function onPick(row:SaySuggestion, e:MouseEvent):void {
 .hud-say {
 	position: absolute;
 	left: 50%;
-	bottom: 72px;
+	/* Above the AI log drawer when it is open (it sets --ai-log-height). */
+	bottom: max(72px, calc(var(--ai-log-height, 0px) + 12px));
 	transform: translateX(-50%);
 	width: min(520px, 86vw);
 	display: flex;
@@ -526,5 +605,179 @@ input:focus-visible {
 input::placeholder {
 	color: var(--ink);
 	opacity: 0.45;
+}
+
+/* In a talk with a gamemaster (HudAgent): the same box in glass, under its transcript. */
+.agent {
+	bottom: max(34px, calc(var(--ai-log-height, 0px) + 14px));
+	width: min(600px, 92vw);
+	flex-direction: column-reverse;
+	z-index: var(--z-overlay);
+	color: var(--glass-text);
+	animation: open var(--slow) var(--ease-out);
+}
+
+.agent .who {
+	min-height: 16px;
+	font-weight: 400;
+	text-align: center;
+}
+
+.agent .hint {
+	float: none;
+	opacity: 0.6;
+}
+
+/* The player's form: a violet spirit adrift, or a gold body. It turns over as it changes, in a ring of light. */
+.form {
+	--form: #c9a6ff;
+	position: absolute;
+	top: 50%;
+	left: 10px;
+	width: 34px;
+	height: 34px;
+	margin-top: -17px;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--form);
+	background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--form) 30%, transparent), transparent 70%);
+	border: 1px solid color-mix(in srgb, var(--form) 55%, transparent);
+	border-radius: 50%;
+	cursor: pointer;
+	filter: drop-shadow(0 0 7px color-mix(in srgb, var(--form) 70%, transparent));
+	animation: turn-over 520ms var(--ease-pop);
+}
+
+.form.bodied {
+	--form: #f3d27a;
+}
+
+.form svg {
+	width: 19px;
+	height: 19px;
+	animation: adrift 2.8s ease-in-out infinite;
+}
+
+.form.bodied svg {
+	animation: none;
+}
+
+.form::after {
+	content: "";
+	position: absolute;
+	inset: -1px;
+	border: 2px solid var(--form);
+	border-radius: 50%;
+	opacity: 0;
+	pointer-events: none;
+	animation: ring-out 700ms var(--ease-out);
+}
+
+.form:hover {
+	background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--form) 55%, transparent), transparent 75%);
+}
+
+@keyframes turn-over {
+	from {
+		transform: rotateY(180deg) scale(0.6);
+	}
+}
+
+@keyframes ring-out {
+	from {
+		opacity: 0.9;
+		transform: scale(1);
+	}
+
+	to {
+		opacity: 0;
+		transform: scale(2.1);
+	}
+}
+
+@keyframes adrift {
+	50% {
+		transform: translateY(-2.5px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.form,
+	.form svg,
+	.form::after {
+		animation: none;
+	}
+}
+
+.agent input {
+	padding: 15px 60px 15px 58px;
+	color: #fff6dc;
+	caret-color: var(--gold);
+	background: var(--glass-facet), var(--glass);
+	border: 1px solid rgba(233, 196, 106, 0.55);
+	border-radius: 22px;
+	box-shadow: 0 14px 44px rgba(10, 6, 14, 0.55), 0 0 30px rgba(181, 140, 255, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.agent input:focus-visible {
+	border-color: var(--gold);
+}
+
+.agent input::placeholder {
+	color: var(--glass-text);
+}
+
+.send {
+	position: absolute;
+	top: 50%;
+	right: 10px;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	transform: translateY(-50%);
+	font: 700 18px/1 var(--font);
+	color: #2a1a0c;
+	background: linear-gradient(135deg, #fff3c4, var(--gold));
+	border: 0;
+	border-radius: 50%;
+	cursor: pointer;
+	transition: opacity var(--quick), transform var(--quick);
+}
+
+.stop {
+	font-size: 12px;
+	color: #fff6dc;
+	background: rgba(255, 143, 120, 0.85);
+}
+
+.send:hover:not(:disabled) {
+	transform: translateY(-50%) scale(1.08);
+}
+
+.send:disabled {
+	opacity: 0.25;
+	cursor: default;
+}
+
+.agent .suggest {
+	color: var(--glass-text);
+	background: rgba(26, 18, 32, 0.92);
+	border: 1px solid rgba(233, 196, 106, 0.35);
+	box-shadow: 0 14px 44px rgba(10, 6, 14, 0.55);
+	backdrop-filter: blur(8px);
+}
+
+.agent .opt.on,
+.agent .opt:hover {
+	color: #2a1a0c;
+}
+
+@keyframes open {
+	from {
+		opacity: 0;
+		transform: translateX(-50%) translateY(8px) scale(0.97);
+	}
 }
 </style>

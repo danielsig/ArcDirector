@@ -1,7 +1,11 @@
 import { AudioSource, ChunkStreamer, Component } from '@arc-director/kindling';
+import { cueAtPoint } from '../audio/cue';
+import type { SfxName } from '../audio/sfx';
+import { bodyArrives, bodyLeaves } from '../render/body-fx';
 import { Appearance, BoxCollider, FollowCamera } from './components';
 import { DemoMeshRenderer } from './demo-mesh-renderer';
 import { PlayerInput } from '../characters/PlayerInput';
+import { stanceOf } from '../characters/moves/pose-body';
 import { PlayerPilot } from '../characters/PlayerPilot';
 import type { Scene } from '../scenes/scene';
 import { GameHost, addModels } from '../director/adapter';
@@ -52,11 +56,12 @@ export class Session extends Component {
 		// Read the shot before any pref change rewrites the URL with the spawn pose.
 		const shot = readURLView();
 		const flags = readURLFlags();
+		// A scene that says how the player starts starts that way every time, at its spawn: no last pose, whatever the URL's flag.
 		const mode = this.scene.player?.mode;
-		setPrefs(flagsFromURL(mode && (!flags.player || this.hud.bootFrom === 'spawn') ? { ...flags, player: mode } : flags));
+		setPrefs(flagsFromURL(mode ? { ...flags, player: mode } : flags));
 		this.applyPrefs(prefs());
 		this.pose.home = this.pose.read();
-		if (!this.slot.boot() && this.hud.bootFrom === 'pose') {
+		if (!this.slot.boot() && this.hud.bootFrom === 'pose' && !mode) {
 			this.pose.applyLast();
 		}
 		this.hud.bootFrom = 'pose';
@@ -69,6 +74,7 @@ export class Session extends Component {
 		this.gameObject.getComponent(ChunkStreamer)?.stream();
 		this.hud.menuOpen = false;
 		this.hud.minimapFollow = this.scene.minimapFollow !== false;
+		this.hud.agent = this.scene.agentChat ?? '';
 		this.pose.persist();
 		this.pose.syncURL();
 	}
@@ -141,6 +147,13 @@ export class Session extends Component {
 		playerSay(this.director, spoken);
 	}
 
+	/** Has the gamemaster of the scene's `agentChat` stop: its think, and what it was doing. */
+	public stopAgent():void {
+		const arc = this.director.arc;
+		arc?.gamemaster(this.hud.agent)?.mind.abortThink();
+		arc?.abortArc(this.hud.agent);
+	}
+
 	public applyPlayerKind():void {
 		const kind = resolvePlayerKind(this.hud.playerKind);
 		setPrefs({ playerKind: kind });
@@ -192,7 +205,15 @@ export class Session extends Component {
 			world.playerImperceptible = next.player !== 'participant';
 		}
 		if (changed('player')) {
+			const leaves = !!prev && prev.player !== 'camera' && next.player === 'camera';
+			const arrives = !!prev && prev.player === 'camera' && next.player !== 'camera';
+			if (leaves) {
+				this.showBody(bodyLeaves, 'fizzle');
+			}
 			this.applyPlayerModeToBody(next.player);
+			if (arrives) {
+				this.showBody(bodyArrives, 'healLand');
+			}
 		}
 		if (changed('player') || changed('ai')) {
 			this.pose.syncURL();
@@ -271,6 +292,17 @@ export class Session extends Component {
 		if (look) {
 			look.height = characterModel(resolved)?.height ?? look.height;
 		}
+	}
+
+	/** The player's body coming or going, as `fx` shows it, with its sound. */
+	private showBody(fx:typeof bodyArrives, sound:SfxName):void {
+		const world = this.gameObject.world;
+		const player = world?.findByID('Player');
+		if (!world?.renderer || !player) {
+			return;
+		}
+		fx(world.native, stanceOf(player), player.getComponent(DemoMeshRenderer)?.mesh ?? null);
+		cueAtPoint(world, sound, player.transform.position);
 	}
 
 	/** A camera player has no body: nothing to render, nothing to bump into, nothing to hear, no hands. */

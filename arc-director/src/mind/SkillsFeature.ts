@@ -1,0 +1,143 @@
+import { cosine } from '../memory/store.js';
+import { basicPluralize } from '../perception/stringifiers.js';
+import { Feature, type PromptPart } from '../director/Feature.js';
+import type { ArcDirector } from '../director/ArcDirector.js';
+import type { Mind } from './mind.js';
+import { recallQuery } from './MindMemory.js';
+import { showArc } from './prompt.js';
+
+/** One how-to a mind is shown whole when what it was just asked names it: how to build a castle, raise an army, make a person. */
+export interface Skill {
+	/** What it makes or does, in a few words: the line it gets among the others that fit. */
+	help:string;
+	/** Words or phrases besides its name that bring it up (`fort`, `stronghold`); plurals come by themselves. */
+	when?:readonly string[];
+	/** How to do it, in a few short sentences. */
+	text:string;
+	/** One Arc that does it, written as Arc text; shown in the format the mind writes. Name things in it after no one real: a small model copies an example's names. */
+	example?:string;
+	/** The verbs a mind must have to be shown it (`spawn`). */
+	needs?:readonly string[];
+}
+
+/** How {@link SkillsFeature.withMeaning} picks by meaning. */
+export interface MeaningOptions {
+	/** How near (cosine) a line must be to a skill's title to bring it up. */
+	cutoff:number;
+}
+
+/** Lowercase words joined by one space: what a name or a line is matched as. */
+function phrase(text:string):string {
+	return text.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join(' ');
+}
+
+/**
+ * How-tos (`withSkills((s) => s.add('castle', { … }))`), kept apart from memory: a long how-to among short memories
+ * would win every search by its many words. The newest line someone else said to it picks the skill it names (its name
+ * or a `when` word, as a whole word or phrase, plural too), shown whole, its example in the mind's own format, while that
+ * line is the newest; a line that names none shows none. The others it names are listed by name, and `recall` finds any
+ * skill by name or `when` word.
+ */
+export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
+	private readonly _skills = new Map<string, Skill>();
+	private _meaning:MeaningOptions | undefined;
+	/** Each skill's title (`name: help. when words`) embedded, made once a skill is added. */
+	private _vectors:Promise<Map<string, number[]>> | undefined;
+	/** The skill each line naming none by its words means, by the line, once embedded. */
+	private readonly _meant = new Map<string, string | undefined>();
+
+	/** `skill` as `name` (the same name replaces it). */
+	public add(name:string, skill:Skill):this {
+		this._skills.set(name, skill);
+		this._vectors = undefined;
+		this._meant.clear();
+		return this;
+	}
+
+	/**
+	 * Also picks a skill by meaning, where the newest line names none by its words ("somewhere safe to hide" brings the
+	 * castle): that line and each skill's title (its name, help and `when` words) embedded by the director's embedding
+	 * model, the nearest skill at `cutoff` or above. Without an embedding model, words alone. The cutoff is the model's:
+	 * on 78 requests to 30 skills, about 0.54 for one model and 0.37 for another (words alone 55 right, by meaning 67).
+	 */
+	public withMeaning(options:MeaningOptions):this {
+		this._meaning = options;
+		this._meant.clear();
+		return this;
+	}
+
+	public getSkills():ReadonlyMap<string, Skill> {
+		return this._skills;
+	}
+
+	/** What the newest line means, where its words name no skill. */
+	public override async prepare(mind:Mind<TCtx>):Promise<void> {
+		const line = mind.memory.lastHeard();
+		if (!this._meaning || line === undefined || this._meant.has(line) || this.named(mind, line).length > 0) {
+			return;
+		}
+		try {
+			this._vectors ??= this.director.models.embed([...this._skills].map(([name, skill]) => `${name}: ${skill.help}. ${(skill.when ?? []).join(', ')}`))
+				.then((vectors) => new Map([...this._skills.keys()].map((name, i) => [name, vectors[i]!])));
+			const [skills, [said]] = await Promise.all([this._vectors, this.director.models.embed([line])]);
+			const [best] = [...skills].map(([name, vector]) => ({ name, score: cosine(said!, vector) })).sort((a, b) => b.score - a.score);
+			this._meant.set(line, best && best.score >= this._meaning.cutoff ? best.name : undefined);
+		}
+		catch {
+			// No embedding model: words alone.
+			this._vectors = undefined;
+		}
+	}
+
+	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+		// Only what it was asked last: a request that names no skill shows none (reaching back to "make a house" for "fix
+		// the furniture", it built a second house).
+		const line = mind.memory.lastHeard();
+		const named = line === undefined ? [] : this.named(mind, line);
+		const meant = line === undefined ? undefined : this._meant.get(line);
+		const [first, ...rest] = named.length > 0 ? named : meant && this.canUse(mind, meant) ? [meant] : [];
+		const others = rest.length > 0 ? `\nOther skills that fit: ${rest.join(', ')}. recall one to read it.` : '';
+		return first ? { section: `${this.shown(mind, first)}${others}` } : undefined;
+	}
+
+	/** Whether `mind` has every verb skill `name` needs. */
+	private canUse(mind:Mind<TCtx>, name:string):boolean {
+		const verbs = mind.owner.activeVerbs();
+		return (this._skills.get(name)?.needs ?? []).every((verb) => verbs.has(verb));
+	}
+
+	/** The skills `recall` finds: by name or `when` word in the query. */
+	public override recalled(mind:Mind<TCtx>, args:unknown):{ rows:readonly string[] } | undefined {
+		const rows = this.named(mind, recallQuery(args)).map((name) => this.shown(mind, name));
+		return rows.length > 0 ? { rows } : undefined;
+	}
+
+	/** The skills `text` names that `mind` can use, most named first. */
+	private named(mind:Mind<TCtx>, text:string):string[] {
+		const said = ` ${phrase(text)} `;
+		return [...this._skills]
+			.filter(([name]) => this.canUse(mind, name))
+			.map(([name, skill]) => ({ name, hits: [name, ...skill.when ?? []].map(phrase).filter((key) => key && [key, basicPluralize(key)].some((form) => said.includes(` ${form} `))).length }))
+			.filter((row) => row.hits > 0)
+			.sort((a, b) => b.hits - a.hits)
+			.map((row) => row.name);
+	}
+
+	/** Skill `name` as the prompt shows it. */
+	private shown(mind:Mind<TCtx>, name:string):string {
+		const skill = this._skills.get(name)!;
+		const example = skill.example ? `\nFor example:\n${showArc(skill.example, mind.owner.activeVerbs(), mind.arcFormat)}` : '';
+		return `Skill, ${name} (${skill.help}): ${skill.text}${example}`;
+	}
+}
+
+declare module '../director/ArcDirector.js' {
+	interface ArcDirector<TCtx, TEntity> {
+		/** {@link SkillsFeature}: `withSkills((s) => s.add('castle', { help, when, text, example }))`. */
+		withSkills(build:(skills:SkillsFeature<TCtx>)=>SkillsFeature<TCtx>):this;
+		getSkills():SkillsFeature<TCtx> | undefined;
+	}
+}
+export function withSkills<TCtx>(this:ArcDirector<TCtx>, build:(skills:SkillsFeature<TCtx>)=>SkillsFeature<TCtx>):ArcDirector<TCtx> {
+	return this.configureFeature(SkillsFeature<TCtx>, () => new SkillsFeature<TCtx>(), build);
+}

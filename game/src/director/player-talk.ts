@@ -4,6 +4,8 @@ import { HumanBody, Named, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { coinsOf } from '../items/wallet';
 import { parseSlash, type ParsedSlash, type SayCatalog } from '../ui/say-commands';
+import type { HudChatLine } from '../ui/hud-model';
+import { PlayerInput } from '../characters/PlayerInput';
 import type { GameHost } from './adapter';
 import { findObject, isLiving } from './names';
 import type { CharacterCtx } from './game-types';
@@ -49,10 +51,6 @@ export function nearbyTalkPeers(world:DemoWorld, speakerID:string):string[] {
 	}
 	hits.sort((a, b) => a.d - b.d);
 	return hits.map((h) => h.name);
-}
-
-export function nearestTalkPeer(world:DemoWorld, speakerID:string):string | undefined {
-	return nearbyTalkPeers(world, speakerID)[0];
 }
 
 /** Of `ids`, the one `speakerID` faces: nearest a point a meter in front of it, along its facing. */
@@ -153,8 +151,10 @@ export function playerSay(host:GameHost, text:string):void {
 	}
 	const directed = parseDirectedLine(spoken, talkOthers(host.world, 'Player'));
 	const line = directed?.text ?? spoken;
-	// Said to no one by name, it is said to the one in front (the rest only overhear it), else to the gamemaster.
-	const to = directed?.to ?? facedPeer(host.world, 'Player', nearbyTalkPeers(host.world, 'Player')) ?? host.arc?.gamemasters()[0]?.id;
+	// Said to no one by name: in a gamemaster's chat, to the gamemaster, whoever stands in front (a person it made took every
+	// request after); else to the one in front who can answer (the rest only overhear it), else to the gamemaster.
+	const answers = nearbyTalkPeers(host.world, 'Player').filter((id) => !!host.arc?.character(id)?.mind);
+	const to = directed?.to ?? host.scene.agentChat ?? facedPeer(host.world, 'Player', answers) ?? host.arc?.gamemasters()[0]?.id;
 	// A step, as a slash command is: a character of a crowd it names thinks for itself to answer (`withOwnMind`).
 	host.enactPlayer([{ verb: 'say', args: { text: line, ...to === undefined ? {} : { to } } }]).then(
 		(result) => result.status !== 'ok' && host.world.setMessage(showNamingText(result.reason ?? 'no one heard')),
@@ -167,9 +167,14 @@ export function playerSlash(host:GameHost, slash:ParsedSlash):void {
 		host.world.setMessage(slash.reason);
 		return;
 	}
+	if (host.world.findByID('Player')?.getComponent(PlayerInput)?.embodied === false) {
+		host.world.setMessage('You have no body to do that with (V)');
+		return;
+	}
 	// The player's character runs it like any other arc: it walks over first, as an NPC would.
 	host.enactPlayer(slash.arc).then(
-		(result) => host.world.setMessage(showNamingText(result.reason ?? '')),
+		// An emote that went well shows for itself.
+		(result) => host.world.setMessage(slash.verb === 'emote' && result.status === 'ok' ? '' : showNamingText(result.reason ?? '')),
 		(err:unknown) => host.world.setMessage(err instanceof Error ? err.message : String(err)),
 	);
 }
@@ -196,8 +201,8 @@ export function talkNames(host:GameHost, id:string):string[] {
 	return out;
 }
 
-export function pushChat(host:GameHost, speaker:string, text:string, to?:string, act = false):void {
-	host.chat.push({ speaker, text, to, timestamp: Time.time, act: act || undefined });
+export function pushChat(host:GameHost, speaker:string, text:string, to?:string, act?:HudChatLine['act']):void {
+	host.chat.push({ speaker, text, to, timestamp: Time.time, act });
 	if (host.chat.length > CHAT_CAP) {
 		host.chat.splice(0, host.chat.length - CHAT_CAP);
 	}
@@ -223,11 +228,11 @@ export function noteAct(host:GameHost, call:VerbCall<CharacterCtx>, result:ArcRe
 	if (!to) {
 		return;
 	}
-	pushChat(host, idOf(self), actText(result.verb ?? call.verb, call.args, result.reason && showNamingText(result.reason)), to, true);
+	pushChat(host, idOf(self), actText(result.verb ?? call.verb, call.args, result.reason && showNamingText(result.reason)), to, 'did');
 }
 
 function actText(verb:string, args:Record<string, unknown>, reason?:string):string {
-	const title = verb.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+	const title = (typeof args.action === 'string' ? args.action : verb).split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 	if (verb === 'offer') {
 		return reason ?? title;
 	}

@@ -42,7 +42,7 @@ export class WorldPresent {
 			const [x, z, span] = [c.worldOriginX(), c.worldOriginZ(), c.size * c.cellSize];
 			return x === map.minX || z === map.minZ || x + span === map.maxX || z + span === map.maxZ;
 		};
-		const key = `${natureReady()} ${world.terrain.chunks.filter(onEdge).map((c) => world.terrain.revision(c)).join(',')}`;
+		const key = `${natureReady()} ${JSON.stringify(world.terrain.beyond)} ${world.terrain.chunks.filter(onEdge).map((c) => world.terrain.revision(c)).join(',')}`;
 		if (this._outskirts && this._outskirtsKey === key) {
 			return;
 		}

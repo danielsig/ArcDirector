@@ -5,7 +5,7 @@ import { Celebrating, HumanBody } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
 import { Item } from '../../items/item-components';
 import type { GameHost } from '../../director/adapter';
-import { BODY_VERBS, BUILDING_VERB_INSTRUCTIONS, doClose, doRead, FISH_VERB, GAME_VERBS, REST_VERBS } from '../../director/game-verbs';
+import { addHomeVerbs, BODY_VERBS, BUILDING_VERB_INSTRUCTIONS, GAME_VERBS, REST_VERBS } from '../../director/game-verbs';
 import { withReceived, type CharacterCtx, type SceneGoals } from '../../director/game-types';
 import { glenTheme } from '../../audio/songs';
 import { GLEN_LOOK } from '../../render/look';
@@ -425,20 +425,7 @@ End condition: the bridge is down, the keeper has 10 gold, and the forager has e
 	hooks: { tick: checkBargain, mayThink, goals },
 	direct: (host, director) => director
 		.withRPG({ ...BODY_VERBS, ...REST_VERBS })
-		.withVerbs((v) => v
-			.add('fish', FISH_VERB)
-			.add('read', {
-				args: { item: 'id' },
-				help: 'reads a while from a book you carry',
-				seen: 'reading',
-				handler: (call) => doRead(call, call.args.item),
-			})
-			.add('close', {
-				args: { target: 'id' },
-				help: 'walks to a door and shuts it',
-				seen: 'closing {target}',
-				handler: (call) => doClose(call, call.args.target),
-			}))
+		.withVerbs(addHomeVerbs)
 		.withDefaultKit({ verbs: [...FOLK_VERBS, 'fish'] })
 		.withMind({ skipStrategic: true, verbInstructions: BUILDING_VERB_INSTRUCTIONS })
 		.withGoals({ onReached: (id) => host.world.findByID(id)?.getOrAddComponent(Celebrating).beginHops(3) })

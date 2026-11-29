@@ -7,6 +7,7 @@ import { NPCInput } from './NPCInput';
 import { findObject, isLiving } from '../director/names';
 import { Bow } from './moves/Bow';
 import { Dodge } from './moves/Dodge';
+import { EmoteMove } from './moves/EmoteMove';
 import { Spell } from './moves/Spell';
 import { ClipStrike, Sword } from './moves/sword';
 import { Take } from './moves/Take';
@@ -48,11 +49,12 @@ export class CharacterPose extends Component {
 	private readonly _take = new Take(this._body);
 	public readonly tool = new ToolUse(this._body);
 	private readonly _torch = new TorchHold(this._body);
+	public readonly emote = new EmoteMove(this._body);
 	/**
 	 * In the order they pose: a torch held up first, then the body, then arms, then the head (after the list), so the
 	 * head still turns to the target after the stance.
 	 */
-	private readonly _moves:PoseMove<unknown>[] = [this._torch, this.bow, this._take, this.sword, this.dodge, this.clipStrike, this.spell, this.tool];
+	private readonly _moves:PoseMove<unknown>[] = [this._torch, this.emote, this.bow, this._take, this.sword, this.dodge, this.clipStrike, this.spell, this.tool];
 
 	/**
 	 * How the shot or spell under way turned out, told as its blow is settled: it flies at the
@@ -105,6 +107,10 @@ export class CharacterPose extends Component {
 		const fighting = this.bow.look() ?? this.sword.look();
 		if (fighting) {
 			return fighting;
+		}
+		const emoting = this.emote.look();
+		if (emoting) {
+			return emoting;
 		}
 		const toward = go.getComponent(Appearance)?.clipToward;
 		if (toward?.world === world) {

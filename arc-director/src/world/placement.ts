@@ -21,6 +21,8 @@ export interface SpotAsk {
 	against?:{ thing?:string; side?:string };
 	/** Placed `from` a thing by its near edge, not its middle: `distance` runs to where it begins (an area dug out). */
 	isByEdge?:boolean;
+	/** What it runs through, worked out already ({@link pathOf}): it stands at the middle of it all. */
+	path?:readonly Vec[];
 }
 
 /** Where the library puts what a step asks for, before its formation: the point, the way it slides to touch, and where a scatter may fall. */
@@ -83,6 +85,10 @@ export function defaultShapes(given:Axes, spacing:number, what:'character' | 'it
  */
 export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Shape[], ownFacing:Pick<Pose, 'facing' | 'up'>, source:ShapeSource):BaseSpot | NamingText {
 	const axes = axesOf(world);
+	const { path } = ask;
+	if (path) {
+		return { point: path[0].map((v, i) => (Math.min(...path.map((p) => p[i])) + Math.max(...path.map((p) => p[i]))) / 2), isGrounded: true };
+	}
 	const anchor = ask.on ?? ask.under ?? ask.against?.thing ?? ask.by ?? ask.from ?? ask.in;
 	if (!axes || anchor === undefined) {
 		return axes ? 'say where: from=, in=, on= or by=' : 'this world has no places to put things (no withWorld geometry)';
@@ -106,7 +112,8 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 	const way = words.length > 0 ? wayToward(world, words, base.point, base) : undefined;
 	const lost = words.length > 0 && !way ? words.join(', ') : undefined;
 	if (lost !== undefined) {
-		return `no side or place ${lost}`;
+		// Each is one, but they cancel: all four sides at once, written for a ring.
+		return words.every((word) => wayToward(world, [word], base.point, base)) ? `${lost} cancel out: say one side` : `no side or place ${lost}`;
 	}
 	const [east] = groundAxes(axes);
 	if (ask.against !== undefined && ask.against.thing === undefined && anchor === ask.in) {
@@ -122,6 +129,13 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 		return { point: way ? add(base.point, way, (ask.distance ?? 1) + (ask.isByEdge ? mine(back(way)) : 0)) : base.point, isGrounded: true };
 	}
 	return { point: base.point, area: areaOf(axes, base, (w) => reach(anchor, base, w) - mine(w)), isGrounded: false };
+}
+
+/** The points `through` names, in order, or why they cannot be told. */
+export function pathOf(world:HostWorld<unknown>, through:readonly string[]):Vec[] | NamingText {
+	const poses = through.map((id) => poseOf(world, id));
+	const lost = through.find((id, i) => !poses[i]);
+	return lost !== undefined ? (name) => `there is no ${name(lost)}` : poses.length < 2 ? 'through takes two points or more' : poses.map((pose) => pose!.point);
 }
 
 /** The ground footprint of what is at `pose`, as far as `room` says it reaches each way (less what is put there). */

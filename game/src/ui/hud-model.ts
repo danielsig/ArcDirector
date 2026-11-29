@@ -58,8 +58,8 @@ export type HudChatLine = {
 	text:string;
 	to?:string;
 	timestamp:number;
-	/** A verb between bodies, not a spoken line. */
-	act?:boolean;
+	/** Something done, not said, and how it went; `undid`: taken back. */
+	act?:'did' | 'undid' | 'refused';
 };
 
 export type HudAiLogEntry = {
@@ -182,6 +182,8 @@ export type HudThink = {
 	wrong:boolean;
 	/** How long the think has run, or ran. */
 	ms:number;
+	/** Game time its first words came. */
+	at:number;
 };
 
 /** A slate by the head of a mind thinking, writing out its Arc as the model does. */
@@ -226,6 +228,10 @@ export type HudFrame = {
 	back:string;
 	speech:HudSpeech[];
 	chat:HudChatLine[];
+	/** The gamemaster of the scene's `agentChat` is thinking. */
+	agentThinking:boolean;
+	/** Its latest thinks, oldest first. */
+	agentThinks:HudThink[];
 	aiLog:HudAiLogEntry[];
 	/** The latest thinks, oldest first; kept up only while the AI log is open. */
 	thinks:HudThink[];
@@ -291,6 +297,8 @@ export type HudUI = {
 	statsOverlay:boolean;
 	/** Centered player, scrolling minimap. False = current-chunk map, moving arrow. */
 	minimapFollow:boolean;
+	/** The gamemaster the player talks with over the world (`Scene.agentChat`), in place of the chat panel; `''` for none. */
+	agent:string;
 };
 
 /** The HUD's one reactive object, both halves. */
@@ -323,6 +331,8 @@ export function emptyHud():HudModel {
 		back: '',
 		speech: [],
 		chat: [],
+		agentThinking: false,
+		agentThinks: [],
 		aiLog: [],
 		thinks: [],
 		renderStats: { calls: 0, triangles: 0, geometries: 0, textures: 0, framebufferMemory: 0, sceneMemory: 0, frameMS: 0, frameMSNow: 0, fps: [], phaseMS: { director: 0, simulate: 0, render: 0 }, heapMB: undefined },
@@ -363,5 +373,6 @@ export function emptyHud():HudModel {
 		playerKinds: characterOptions(),
 		statsOverlay: readURLStats(),
 		minimapFollow: true,
+		agent: '',
 	};
 }

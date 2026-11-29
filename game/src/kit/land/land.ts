@@ -65,8 +65,9 @@ export function planOutskirts(terrain:GlyphTerrain, ground:Surface, heights:Outs
 	const cols = Math.round((map.maxX - map.minX) / CELL_SIZE);
 	const rows = Math.round((map.maxZ - map.minZ) / CELL_SIZE);
 	const tileAt = (i:number, j:number):Tile | undefined => terrain.tileAtWorld(map.minX + (i + 0.5) * CELL_SIZE, map.minZ + (j + 0.5) * CELL_SIZE);
-	const landAt = (i:number, j:number, override:number | undefined):Land => {
-		const land = landOf(tileAt(i, j), ground);
+	/** The land past edge cell `i`, `j`: as the tile goes on, or as a gamemaster set that side (`beyond`). */
+	const landAt = (i:number, j:number, override:number | undefined, beyond:Surface | undefined):Land => {
+		const land = beyond ? { surface: beyond, height: tileAt(i, j)?.height ?? 0 } : landOf(tileAt(i, j), ground);
 		return override === undefined ? land : { ...land, height: override };
 	};
 	const land:LandRect[] = [];
@@ -86,7 +87,7 @@ export function planOutskirts(terrain:GlyphTerrain, ground:Surface, heights:Outs
 			if (!edge.some((e) => e.minX === c.minX && e.minZ === c.minZ)) {
 				edge.push({ ...c, tile: tileAt(i, j) });
 			}
-			const here = landAt(i, j, heights[name]?.[k]);
+			const here = landAt(i, j, heights[name]?.[k], terrain.beyond[name]);
 			const strip:LandRect = {
 				...here,
 				out,
@@ -109,8 +110,9 @@ export function planOutskirts(terrain:GlyphTerrain, ground:Surface, heights:Outs
 	side('west', rows, (k) => [0, k], { x: -1, z: 0 });
 	side('east', rows, (k) => [cols - 1, k], { x: 1, z: 0 });
 	const corner = (i:number, j:number, out:XZ, override:number | undefined):void => {
+		const { beyond } = terrain;
 		land.push({
-			...landAt(i, j, override),
+			...landAt(i, j, override, (out.z < 0 ? beyond.north : beyond.south) ?? (out.x < 0 ? beyond.west : beyond.east)),
 			out,
 			minX: out.x < 0 ? map.minX - reach : map.maxX,
 			maxX: out.x < 0 ? map.minX : map.maxX + reach,

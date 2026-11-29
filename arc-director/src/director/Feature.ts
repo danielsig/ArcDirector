@@ -1,3 +1,4 @@
+import type { Channel } from '../arc/Channel.js';
 import { hand } from '../internals.js';
 import type { Arc, ArcResult, Step } from '../arc/arc-types.js';
 import type { ArcRunner } from '../character/arc-runner.js';
@@ -18,7 +19,7 @@ export type FeatureFields<TCtx> = {
 };
 
 /** What a feature adds to the watch language ({@link Feature.watchKernels}): functions of its own, and values under names. */
-export type WatchKernels = { functions?:Record<string, NativeFn>; bindings?:Record<string, ExprVal> };
+export type WatchKernels = { functions?:Record<string, NativeFn>; bindings?:Record<string, ExprVal>; listCap?:number };
 
 /** One tick as a feature's tick hooks see it: game seconds passed, the game time now, and which intervals fired. */
 export type FeatureTick = {
@@ -159,6 +160,8 @@ export abstract class Feature<TCtx = unknown> {
 
 	/** `mind` is about to think: what it should know by then, it is told now (hearing tells it what it hears). */
 	public thinkStarts(mind:Mind<TCtx>):void {}
+	/** What `mind`'s prompt needs that takes waiting for (an embedding), got just before {@link promptPart} is asked. */
+	public async prepare(mind:Mind<TCtx>):Promise<void> {}
 	/** What it adds to `mind`'s prompt this think. Called once a think, so it may count thinks. */
 	public promptPart(mind:Mind<TCtx>):PromptPart | undefined {
 		return undefined;
@@ -212,6 +215,21 @@ export abstract class Feature<TCtx = unknown> {
 	/** Why `call`, a host verb about to start, may not (its reason), or nothing: the first feature that refuses ends it. */
 	public refuses(call:RunnerCall<TCtx>):ArcResult | undefined {
 		return undefined;
+	}
+
+	/** Whether `runner` may command `character`, which has no mind of its own nor a collective's: one it made itself. */
+	public canCommand(runner:ArcRunner<TCtx>, character:Character<TCtx>):boolean {
+		return false;
+	}
+
+	/** The channels `step` must have to itself besides its verb's own (`VerbDef.channel`): the body, for a gesture that walks up to someone first. */
+	public getRequiredChannels(runner:ArcRunner<TCtx>, step:Step):readonly Channel[] {
+		return [];
+	}
+
+	/** What character `id` is seen doing besides the verb it runs (a pose it holds), each id it names as `name` calls it. */
+	public doing(id:string, name:(id:string)=>string):readonly string[] {
+		return [];
 	}
 
 	/** `runner` is about to run `step`, any verb (`say` and a mind's own too), its group aimed. */

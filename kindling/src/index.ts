@@ -101,5 +101,5 @@ export {
 	type ToonModelOptions,
 } from './assets/toon-model.js';
 export { holdInHand, holdAt, degrees, mirrored, lookAt, reach, placeFoot, orientHand, closeHand, crouch, drawBow, otherHand, palmOf, restFoot, type Hand, type Grip, type HeldPose, type Bend } from './assets/toon-pose.js';
-export { Animator } from './render/Animator.js';
+export { Animator, type LayerClip } from './render/Animator.js';
 export { ease, move, type MovePhase, type MoveSample, type MoveTiming } from './assets/move.js';

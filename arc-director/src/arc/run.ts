@@ -158,8 +158,11 @@ export type ArcSession = {
 
 export type LastChoice = { name:string; result:ArcResult };
 
-/** The name of the choice to run, given the goal, the choices by name, and the last choice. */
-export type ArcPick = (goal:string, choices:Record<string, Arc>, last:LastChoice | undefined)=>Promise<string>;
+/**
+ * A runner's System One: the name of the choice to run, given the goal, the choices by name, and the last choice. A
+ * choice is its Arc, or the line a game's own code goes by (`ArcRunner.choose`).
+ */
+export type ArcPick = (goal:string, choices:Record<string, Arc | string>, last?:LastChoice)=>Promise<string>;
 
 /** What a new session is given: its hooks into the world and clock. */
 export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'extraHandlers' | 'pick' | 'extraLanes' | 'nameOf' | 'keep'>> & {

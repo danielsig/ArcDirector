@@ -1,6 +1,8 @@
-import { showNamingText } from './text-with-ids.js';
+import { showNamingText, type NamingText } from './text-with-ids.js';
+import { seeded, seedOf } from '../random.js';
 import { Channel } from '../arc/Channel.js';
 import { withDefs, type Def } from '../arc/arc-defs.js';
+import { parseArcText } from '../arc/arc-parse.js';
 import { argKind, channelOf, CHOOSE_VERB, impactOf, FOCUS_EDIT_VERBS, groupTargets, INSTEAD_VERB, isFree, MIND_ONLY_VERBS, PASS_VERB, STOCK_MOVE_VERBS, WATCH_EDIT_VERBS, WHILE_ARG, type VerbRegistry } from '../arc/stock-verbs.js';
 import { formatStep, HOLE_KINDS } from '../arc/arc-format.js';
 import { evaluate, textOf } from '../expr/eval.js';
@@ -36,6 +38,7 @@ import type { MindEvent } from '../mind/mind-types.js';
 import type { WatchKernels } from '../director/Feature.js';
 import type { Character } from './Character.js';
 import { ArcRecord } from './ArcRecord.js';
+import type { Choice } from './choice.js';
 import { Persona, type PersonaJSON } from './Persona.js';
 import { MemoryStore } from '../memory/store.js';
 import type { SayResult, SayTo, SayTone } from '../mind/talk.js';
@@ -73,12 +76,14 @@ export type RunnerDeps<TCtx = unknown> = {
 	aimGroup?:(step:Step)=>Step | ArcResult;
 	/** The walk that takes this runner near the group `ids` for `verb`, or undefined when it is near already or the host says not to. */
 	walkToGroup?:(verb:string, ids:readonly string[], opts?:MoveOpts)=>(()=>Promise<ArcResult>) | undefined;
+	/** The channels `step` must have besides its verb's own, by what features say (`Feature.getRequiredChannels`). */
+	getRequiredChannels?:(step:Step)=>readonly Channel[];
 	/** The watch-language view of the world from this runner now, or undefined when it has none. */
 	catalog?:()=>Catalog | undefined;
 	/** What it may use. Object or callback, fetched every tick, so the host can mutate it in place. */
 	kit:KitSource<TCtx>;
-	/** Its System One pick now, or undefined while it has none; without one, `choose` is withheld. */
-	pick?:()=>ArcPick | undefined;
+	/** Its System One now, or undefined while it has none: the one way it is asked, by the `choose` verb, a merge and {@link ArcRunner.choose}. Without one, the verb is withheld. */
+	systemOne?:()=>ArcPick | undefined;
 	/** Told each step it is about to run, any verb, its group aimed (`Feature.stepStarts`). */
 	stepStarts?:(step:Step)=>void;
 	/** Told how each step {@link stepStarts} told of ended (`Feature.stepEnded`): the step as its arc holds it. */
@@ -163,7 +168,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	public readonly context:()=>TCtx | undefined;
 	public readonly execute?:(step:Step, ctx:TCtx | undefined, signal?:AbortSignal)=>Promise<ArcResult>;
 	public readonly abortArc?:(id:string)=>void;
-	public readonly pick?:()=>ArcPick | undefined;
+	private readonly _systemOne:RunnerDeps['systemOne'];
 	public cooldown:number;
 	public laws:Law[] = [];
 	public maxLaws:number;
@@ -175,6 +180,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	private readonly _stepStarts:RunnerDeps['stepStarts'];
 	private readonly _stepEnded:RunnerDeps['stepEnded'];
 	private readonly _walkToGroup:RunnerDeps['walkToGroup'];
+	private readonly _getRequiredChannels:RunnerDeps['getRequiredChannels'];
 	public catalog?:()=>Catalog | undefined;
 	/** Object or callback. Assign a new one any time. Fetched every tick. */
 	public kit:KitSource<TCtx>;
@@ -226,8 +232,10 @@ export abstract class ArcRunner<TCtx = unknown> {
 	private _reactionStep:{ step:Step; since:number } | undefined;
 	/** Set while a new program waits for the step running now to end: told how it went, or `undefined` if it did not end clean. */
 	private _handoff:{ step:Step; done:(out:ArcResult | undefined)=>void } | undefined;
-	/** Counts programs begun, so one that waited on a handoff can tell a later one took over. */
+	/** Counts programs begun, so one that waited on a handoff, or an Arc picked meanwhile ({@link choose}), can tell a later one took over. */
 	private _programs = 0;
+	/** Counts the times it was stopped ({@link replaceProgram}): what it was asked to choose before one is void. */
+	private _stops = 0;
 	/** What runs its program now, or watches the `when`s it left parked. */
 	private _machine:ArcMachine | undefined;
 	/** A program loaded with it, to go on with at its next tick. */
@@ -251,7 +259,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		this.context = opts.context;
 		this.execute = opts.execute;
 		this.abortArc = opts.abortArc;
-		this.pick = opts.pick;
+		this._systemOne = opts.systemOne;
 		this.cooldown = opts.cooldown ?? DEFAULT_COOLDOWN;
 		this.maxLaws = opts.maxLaws ?? DEFAULT_MAX_LAWS;
 		this.defaultLawWho = opts.defaultLawWho ?? 'me';
@@ -261,6 +269,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		this._stepStarts = opts.stepStarts;
 		this._stepEnded = opts.stepEnded;
 		this._walkToGroup = opts.walkToGroup;
+		this._getRequiredChannels = opts.getRequiredChannels;
 		this.catalog = opts.catalog;
 		this.kit = opts.kit;
 		hand(this, {
@@ -338,10 +347,10 @@ export abstract class ArcRunner<TCtx = unknown> {
 
 	/**
 	 * Verbs this runner never gets, whatever its kit says: every mind verb without a mind, the edits its persona
-	 * forbids, and `choose` without a System One pick.
+	 * forbids, and `choose` without a System One.
 	 */
 	protected withheldVerbs():readonly string[] {
-		const choose = this.pick?.() ? [] : [CHOOSE_VERB];
+		const choose = this._systemOne?.() ? [] : [CHOOSE_VERB];
 		const persona = this.mind?.persona;
 		if (!persona) {
 			return [...MIND_ONLY_VERBS, ...choose];
@@ -495,7 +504,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 				return { status: 'stopped', verb: arc[0]?.verb ?? '' };
 			}
 		}
-		this.replaceProgram();
+		this.endProgram();
 		this.record.clear();
 		this.liveArc = true;
 		this.arc = arc;
@@ -523,7 +532,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 					this._ran.add(step);
 				}
 			},
-			pick: this.pick?.(),
+			pick: this._systemOne?.(),
 			...sessionOpts,
 		});
 		this.arcSession = session;
@@ -539,13 +548,17 @@ export abstract class ArcRunner<TCtx = unknown> {
 				if (this.arcSession === session) {
 					this.record.note(out);
 				}
+				// One of the reply's own steps failed: its mind is told so, though the steps after it go well.
+				if (out.status === 'failed' && this.isVoice && !this._law && this.arcSession === session && arc.includes(step)) {
+					internalsOf(this.mind!).stepFailed(out);
+				}
 				// The step it waited on ended: of `A while B`, A's own.
 				const handoff = this._handoff?.step === step ? this._handoff.done : undefined;
 				this._handoff = handoff ? undefined : this._handoff;
 				// The step ended clean: the waiting program takes over now, before this one's next step starts.
 				const clean = !!handoff && this.arcSession === session && out.status === 'ok' && !session.pending;
 				if (clean) {
-					this.replaceProgram();
+					this.endProgram();
 				}
 				handoff?.(clean ? out : undefined);
 				return out;
@@ -586,6 +599,14 @@ export abstract class ArcRunner<TCtx = unknown> {
 		}
 	}
 
+	/** The steps of the reply being written to it, or last written, and whether it is whole: they run beside its program or as it. */
+	private _reply:{ steps:Step[]; isWhole:boolean } | undefined;
+
+	/** The reply `step` came in, as {@link stream} was handed it, and whether that is whole; none for a step no reply held. */
+	public replyOf(step:Step):Readonly<{ steps:Arc; isWhole:boolean }> | undefined {
+		return this._reply?.steps.includes(step) ? this._reply : undefined;
+	}
+
 	/**
 	 * A reply's root steps, handed over as they are written (16 step 3): `update` with every finished step so far,
 	 * `finish` with the whole reply. The first step that needs the body decides, as a merge does: one that restates the
@@ -602,6 +623,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 		let added:Chain | undefined;
 		let running:Promise<ArcResult> | undefined;
 		const sent:Step[] = [];
+		const reply = { steps: sent, isWhole: false };
+		this._reply = reply;
 		/** How many of its first steps ran beside the program under way. */
 		let beside = 0;
 		/** Those steps' chain so far: the one still running, whether the last that ran went well, and the joins that end a skip under way. */
@@ -677,6 +700,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 				});
 			},
 			finish: (arc) => {
+				reply.isWhole = true;
 				let k = 0;
 				const rest = arc.filter((step) => !(k < ran.length && this.sameStep(step, ran[k]) && ++k));
 				const chain = mode === 'adding' ? into() : undefined;
@@ -766,12 +790,12 @@ export abstract class ArcRunner<TCtx = unknown> {
 		}
 		const was = old.slice(0, old.length - tail);
 		const now = rest.slice(0, rest.length - tail);
-		const pick = this.pick?.();
-		if (!pick || was.length === 0 || now.length === 0) {
+		const systemOne = this._systemOne?.();
+		if (!systemOne || was.length === 0 || now.length === 0) {
 			return rest;
 		}
 		const choices:Record<string, Arc> = { keep: was, new: now, both: [...was, ...now], new_first: [...now, ...was] };
-		const name = await pick('Merge your new plan into the one you are running: keep the old steps, take the new, or both in either order', choices, undefined).catch(() => 'new');
+		const name = await systemOne('Merge your new plan into the one you are running: keep the old steps, take the new, or both in either order', choices).catch(() => 'new');
 		return [...choices[name] ?? now, ...rest.slice(rest.length - tail)];
 	}
 
@@ -842,7 +866,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 				return false;
 			}
 			// A bare wait says nothing needs to change; a wait for something stands still until then.
-			return !(step.verb === 'wait' && Object.keys(step.args).length > 0) && !this.walksFirst(step);
+			return !(step.verb === 'wait' && Object.keys(step.args).length > 0) && !this.needsBody(step);
 		});
 	}
 
@@ -860,9 +884,19 @@ export abstract class ArcRunner<TCtx = unknown> {
 		return aimed.verb === 'say' && ![sayToOf(aimed.args) ?? []].flat().every((id) => this.inEarshot(id, toneOf(aimed.args)));
 	}
 
-	/** The channels `step` holds beside its verb's `channel`: the body too while a free one walks first (`A while B`'s lanes). */
+	/** The channels `step` must have besides its verb's own: the body where it walks first, and what features say. */
+	private requiredChannels(step:Step):Channel[] {
+		return [...new Set([...this.walksFirst(step) ? [Channel.Body] : [], ...this._getRequiredChannels?.(step) ?? []])];
+	}
+
+	/** Whether `step`, its verb free, needs the body all the same. */
+	private needsBody(step:Step):boolean {
+		return this.requiredChannels(step).includes(Channel.Body);
+	}
+
+	/** The channels `step` holds beside its verb's `channel` (`A while B`'s lanes). */
 	private extraLanes(step:Step, channel:string):string[] {
-		return channel !== Channel.Body && this.walksFirst(step) ? [Channel.Body] : [];
+		return channel === Channel.Body ? [] : this.requiredChannels(step).filter((other) => other !== channel);
 	}
 
 	/** `step` with its group arg read (`VerbDef.groupArg`): ids for a list, or why it picks no one. Any other step comes back as it is. */
@@ -993,11 +1027,6 @@ export abstract class ArcRunner<TCtx = unknown> {
 		};
 	}
 
-	/** Whether the program under way loops. */
-	public inLoop():boolean {
-		return !!this.arc && arcSteps(this.arc).some((step) => step.verb === 'loop');
-	}
-
 	/**
 	 * What its program still owes, in words, if it is one a think or a commander gave it that has not finished, nor gone
 	 * once round its loops: where it is, and how many times round each loop.
@@ -1017,8 +1046,14 @@ export abstract class ArcRunner<TCtx = unknown> {
 			: `at ${at}, step ${Math.min(this.verbIndex + 1, this.arc.length)} of ${this.arc.length}`;
 	}
 
-	/** Stop the running arc, if any, and the host's part of it. */
+	/** Stop the running arc, if any, and the host's part of it. What it was asked to choose meanwhile ({@link choose}) is void. */
 	public replaceProgram():void {
+		this._stops += 1;
+		this.endProgram();
+	}
+
+	/** Its program ends here, the host's part of it too: stopped, or to make way for the next. */
+	private endProgram():void {
 		const handoff = this._handoff;
 		this._handoff = undefined;
 		handoff?.done(undefined);
@@ -1035,6 +1070,40 @@ export abstract class ArcRunner<TCtx = unknown> {
 		this.verb = '';
 		this.liveArc = false;
 		this.onArcEnd();
+	}
+
+	/**
+	 * Has its System One pick one of `choices` for `goal` now, as `choose` in an Arc does, and answers its name. A picked
+	 * Arc (steps, or text, parsed here) becomes its program as {@link enact} gives it one; a game's own code is called. The
+	 * only choice there is is taken unasked; with no System One, or no answer from it, one at random. A pick gone stale
+	 * runs nothing and answers `undefined`: it was stopped or left its director while it was asked, or an Arc was picked
+	 * and it began another program meanwhile, which is newer.
+	 */
+	public async choose(goal:NamingText, choices:Readonly<Record<string, Choice>>):Promise<string | undefined> {
+		const names = Object.keys(choices);
+		if (names.length === 0) {
+			throw new Error(`${this.id}: choose with no choices`);
+		}
+		const name = (id:string):string => this.mind?.nameOf(id) ?? id;
+		const all = names.map((key) => choices[key]!).map((choice) => (typeof choice === 'string' ? parseArcText(choice, this.verbs) : choice));
+		const read = Object.fromEntries(all.map((choice, i) => [names[i]!, Array.isArray(choice) ? choice : showNamingText(choice.help, name)]));
+		const stops = this._stops;
+		const programs = this._programs;
+		const answer = names.length > 1 ? await this._systemOne?.()?.(showNamingText(goal, name), read).catch(() => undefined) : names[0];
+		const named = answer === undefined ? -1 : names.indexOf(answer);
+		const picked = named >= 0 ? named : Math.floor(seeded(seedOf(this.id, Math.floor(this.now * 1000)))() * names.length);
+		const choice = all[picked]!;
+		if (stops !== this._stops || (Array.isArray(choice) && programs !== this._programs)) {
+			return undefined;
+		}
+		if (Array.isArray(choice)) {
+			// Its own copy: what a program adds to its steps is not added to the game's.
+			void this.enact(structuredClone(choice));
+		}
+		else {
+			choice.run?.();
+		}
+		return names[picked];
 	}
 
 	/**

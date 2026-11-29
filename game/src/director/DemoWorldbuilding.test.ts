@@ -83,6 +83,55 @@ describe('DemoWorldbuilding', () => {
 		assert.deepEqual(world.terrain.chunks.map((c) => `${c.origin.cx},${c.origin.cz}`).sort(), ['-1,-1', '-1,0', '0,-1', '0,0']);
 	});
 
+	it('turns the land past an edge, ground dug out there with it, and takes a dug place back to the land, its chunks with it', () => {
+		const { world, craft } = meadow();
+		const north = craft.getDials().beyond_north!;
+		assert.equal(north.get(), 'meadow', 'the edge row is a wall: none of the lands, so a meadow');
+		const field = craft.dig({ id: 'Field', width: 4, depth: 4, at: { point: [6, -6], asked: {} }, asked: {} });
+		assert.equal(world.terrain.tileAtWorld(12.5, -6)?.def, 'wall', 'as the edge goes on');
+		const sea = north.set('water');
+		assert.deepEqual([world.terrain.tileAtWorld(12.5, -6)?.def, world.terrain.tileAtWorld(5.5, -6)?.def], ['water', 'grass'], 'the dug ground stays');
+		const gone = craft.remove('Field');
+		assert.deepEqual([gone.ok, world.terrain.chunks.length, findObject(world, 'Field')], [true, 1, undefined], 'back to the one chunk');
+		gone.undo!();
+		assert.equal(world.terrain.tileAtWorld(12.5, -6)?.def, 'water', 'dug again, past the edge as it is set now');
+		sea.undo!();
+		assert.equal(world.terrain.tileAtWorld(12.5, -6)?.def, 'wall');
+		field.undo!();
+	});
+
+	it('spawns any of the kit: a tree drawn with its chunk, a lit brazier, every prop by name', () => {
+		const { world, craft } = meadow();
+		const chunk = world.terrain.chunks[0]!;
+		const tree = craft.spawn('Tree', 'Oak1', { point: [4.3, 4.6], asked: {} });
+		assert.ok(chunk.entities.some((ent) => ent.def === 'tree' && ent.name === 'Oak1') && findObject(world, 'Oak1'));
+		assert.equal(world.terrain.sample(4.5, 4.5)?.blocked, true, 'its cell is blocked');
+		tree.undo!();
+		assert.equal(chunk.entities.some((ent) => ent.def === 'tree'), false);
+		const fires = world.objects.length;
+		craft.spawn('Brazier', 'Brazier1', { point: [6.5, 4.5], asked: {} });
+		craft.spawn('FallenColumn', 'Column1', { point: [8.5, 4.5], asked: {} });
+		syncFurniture(world);
+		assert.ok(findObject(world, 'Brazier1') && findObject(world, 'Column1'), 'named as asked');
+		assert.ok(world.objects.length >= fires + 3, 'the brazier lit');
+	});
+
+	it('builds of tiles: a pond, a wall with a gate in it, and a roofed house with its door where it faces', () => {
+		const { world, craft } = meadow();
+		const pond = craft.spawn('Pond', 'Pond1', { point: [4, 4], asked: {} }, 0, { width: 2, depth: 2 });
+		assert.deepEqual([3.5, 4.5].map((x) => world.terrain.tileAtWorld(x, 3.5)?.def), ['water', 'water']);
+		pond.undo!();
+		assert.equal(world.terrain.tileAtWorld(3.5, 3.5)?.def, 'grass');
+		craft.spawn('Wall', 'Wall1', { point: [4.5, 11.5], asked: { path: [[2.5, 11.5], [6.5, 11.5]] } });
+		assert.deepEqual([2.5, 6.5, 7.5].map((x) => world.terrain.tileAtWorld(x, 11.5)?.def), ['wall', 'wall', 'grass']);
+		craft.spawn('Gate', 'Gate1', { point: [4.5, 11.5], asked: {} });
+		assert.ok(findObject(world, 'Gate1') && world.terrain.tileAtWorld(4.5, 11.5)?.def === 'floor', 'a way through the wall');
+		const house = craft.spawn('House', 'Bakery', { point: [8, 4], facing: [0, 1], asked: {} }, 0, { width: 5, depth: 4 });
+		assert.ok(findObject(world, 'BakeryDoor') && findObject(world, 'Bakery'), 'its door, and the house named after it');
+		house.undo!();
+		assert.equal(findObject(world, 'Bakery'), undefined);
+	});
+
 	it('takes a thing away and puts it back whole on undo', () => {
 		const { world, craft } = meadow();
 		craft.spawn('Torch', 'Torch1', { point: [5.5, 5.5], asked: {} });
@@ -154,15 +203,15 @@ describe('DemoWorldbuilding', () => {
 		assert.equal((await run('spawn(Apple, in=Chest2)')).status, 'ok');
 		assert.deepEqual(findObject(world, 'Chest2')?.getComponent(Container)?.contents.map((item) => item.name), ['Chest2Apple1']);
 		const river = await run('spawn(Chest, from=Tower, toward=south, distance=4, as=Crate)');
-		assert.deepEqual([river.status, showNamingText(river.reason ?? '')], ['failed', 'that spot is in the water']);
+		assert.deepEqual([river.status, showNamingText(river.reason ?? '')], ['failed', 'Chest: that spot is in the water']);
 		// A place it digs is there to build in at once, in the same chain, past the map's edge too.
 		for (const dig of ['dig(Yard, width=4, depth=4, from=Tower, toward=east, distance=3)', 'dig(FarYard, width=15, depth=10, from=Tower, toward=southeast, distance=20)']) {
 			const made = await run(`${dig} && spawn(Torch, in=${/dig\((\w+)/.exec(dig)![1]})`);
 			assert.equal(made.status, 'ok', `${dig}: ${showNamingText(made.reason ?? '')}`);
 		}
 		// A dig turned down stops what && ties to it, and says why.
-		const refused = await run('dig(OffYard, width=20, depth=10, toward=southeast) && spawn(Torch, in=OffYard)');
-		assert.deepEqual([refused.verb, showNamingText(refused.reason ?? '')], ['dig', 'say where: from=, in=, on= or by=']);
+		const refused = await run('dig(OffYard, width=20, depth=10, from=Tower, toward=southeast, toward_amount=1) && spawn(Torch, in=OffYard)');
+		assert.deepEqual([refused.verb, showNamingText(refused.reason ?? '')], ['dig', 'toward_amount is a share of the way to a thing: it needs from= and a thing in toward=']);
 		// Moved or copied off the map, it is told to dig there first, as a spawn is.
 		for (const text of ['move(Chest1, from=Tower, toward=west, distance=30)', 'copy(Chest1, as=Twin, from=Tower, toward=west, distance=30)']) {
 			assert.match(showNamingText((await run(text)).reason ?? ''), /^that spot is off the map: dig open ground there first/, text);

@@ -2,6 +2,7 @@ import { showNamingText } from '../character/text-with-ids.js';
 import type { Arc, ArcResult } from '../arc/arc-types.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { sleep } from '../turn.js';
 import { STOCK_VERBS, VerbRegistry, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import { FakeProvider, goToNamedInteractable, hashEmbed } from '../inference/fake.js';
 import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE } from '../arc/validate.js';
@@ -407,7 +408,7 @@ describe('Agent', () => {
 			provider,
 			...stockVerbs(),
 			...perception(),
-			pick: () => async () => 'wait',
+			systemOne: () => async () => 'wait',
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 0,
@@ -2553,6 +2554,26 @@ describe('Agent', () => {
 		assert.deepEqual(arc?.map((step) => step.verb), ['go_to'], 'the step it began stands');
 		assert.match(agent.mind!.events().find((e) => e.kind === 'dropped')?.text ?? '', /did not run: its think could not be read\.$/);
 		assert.equal(agent.toJSON().mind!.thinkAbout, undefined);
+		// The reply failed where it was dropped, though what stood went well: the step it began does not hide that.
+		assert.deepEqual([agent.mind!.lastResult?.status, agent.mind!.lastResult?.verb], ['failed', 'think']);
+	});
+
+	it('is told its reply\'s first failure, though the steps after it went well', async () => {
+		const agent = soloCharacter<Ctx>({
+			id: 'Guard',
+			identity: { role: 'guard' },
+			provider: new FakeProvider(() => ({ content: JSON.stringify({ steps: [{ verb: 'go_to', target: 'EastGate', then: 'always' }, { verb: 'say', text: 'Done.' }] }), toolCalls: [] })),
+			...stockVerbs(),
+			...perception(),
+			context: () => ({ paragraph: paragraph() }),
+			execute: async (step) => (step.verb === 'go_to' ? { status: 'failed', verb: 'go_to', reason: 'the gate is shut' } : { status: 'ok', verb: step.verb }),
+			model: 'fake',
+			minThinkInterval: 0,
+			toolRounds: 0,
+		});
+		await agent.mind!.tick(1);
+		await sleep(20);
+		assert.deepEqual([agent.mind!.lastResult?.status, agent.mind!.lastResult?.verb], ['failed', 'go_to']);
 	});
 
 	it('lets a think stand in a host verb of its own once explicitThinkAllowedInside lists it', async () => {
@@ -3063,8 +3084,8 @@ describe('arcFormat schema', () => {
 		assert.equal(seen[0].tools, undefined);
 		assert.equal(seen[0].toolChoice, undefined);
 		const system = chatContentText(seen[0].messages[0].content);
-		assert.match(system, /Tools this think: recall, observe\. Call one by replying \{"tool":"recall","query":"…"\}\./, 'a real tool, by its real first argument');
-		assert.doesNotMatch(system, /Bread/, 'no worked lookup of world knowledge where the world has none');
+		assert.match(system, /Tools this think:\n- \{"tool":"recall","query":"…"\} — [^\n]+\n- \{"tool":"observe","expr":"…"\} — [^\n]+\nCall one by replying \{"tool":"recall","query":"…"\}\./, 'each as the reply that calls it, with what it is for');
+		assert.doesNotMatch(system, /Example: your goal is to get Bread/, 'no worked lookup of world knowledge where the world has none');
 		const schema = seen[0].responseFormat!.schema as { anyOf:{ properties:{ tool?:{ const:string } } }[] };
 		assert.deepEqual(schema.anyOf.slice(0, -1).map((branch) => branch.properties.tool?.const), ['recall', 'observe']);
 	});

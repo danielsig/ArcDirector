@@ -596,10 +596,6 @@ ${shader.fragmentShader}`;
 	return mat;
 }
 
-export function waterBedMat():ToonMaterial {
-	return remember('waterBed', () => new ToonMaterial({ color: 0x0a5a8c }));
-}
-
 /** Most waterfalls whose rings the river draws at once. */
 const FALLS = 4;
 /** Each slot: where the fall lands (x, y, z) and the wind-clock time it was last marked (stale slots go dark). */

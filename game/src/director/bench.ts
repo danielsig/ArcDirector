@@ -4,7 +4,8 @@ import type { HudModelOption } from '../ui/hud-model';
 import { prefs, type Prefs } from '../prefs';
 import { addThinking, addXAIThinking, XAI } from './adapter';
 import { HOSTED } from './hosted';
-import { BROWSER_MODELS, LM_STUDIO_ROOT, SKALDIC_LAYA } from './inference';
+import { BROWSER_MODELS, SKALDIC_LAYA } from './inference';
+import { LM_STUDIO_ROOT } from './lm-studio-root';
 
 /** What a bench asks: System One picks for `choose`, or a mind's arcs and lookups. */
 export type BenchKind = 'decision' | 'arc';

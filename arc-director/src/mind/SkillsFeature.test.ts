@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { parseArcText } from '../arc/arc-parse.js';
+import { ArcDirector } from '../director/ArcDirector.js';
+import '../director/shortcuts.js';
+import { dummyEntity } from '../expr/natives.js';
+
+type Ctx = { id:string };
+
+/** A gamemaster with skills, and the Player who asks it things. */
+async function workshop(asked:string[], cutoff?:number):Promise<ArcDirector<Ctx>> {
+	return new ArcDirector<Ctx>()
+		.withMind({ arcFormat: 'text' })
+		.addFake({ chat: (req) => {
+			asked.push(String(req.messages.at(-1)?.content));
+			return { content: 'wait()', toolCalls: [] };
+		},
+		// Near the castle: its title, and a hiding place.
+		embed: (texts) => texts.map((text) => (/castle|hide/.test(text) ? [1, 0.1] : /music/.test(text) ? [-1, 0] : [0, 1])),
+		models: { main: 'fake', embed: { id: 'embed', embedding: true } } })
+		.withVerbs((v) => v.addStock().addStockGamemaster())
+		.withDefaultKit({ verbs: ['say', 'wait'] })
+		.withContext((id) => ({ id }))
+		.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [] }))
+		.withTalk({ inRange: () => false, others: (id) => ['Player', 'Gamemaster'].filter((o) => o !== id) })
+		.withSkills((s) => s
+			.add('castle', { help: 'a walled castle', when: ['fort', 'stronghold'], text: 'A ring of walls round a yard.', example: 'say("Walls first")' })
+			.add('army', { help: 'soldiers in ranks', when: ['soldiers'], text: 'Spawn them in a block.' })
+			.add('smithing', { help: 'how to forge', text: 'Heat the iron.', needs: ['forge'] })
+			.withMeaning({ cutoff: cutoff ?? 2 }))
+		.addCharacter('Player')
+		.addGamemaster('Gamemaster', {})
+		.connect();
+}
+
+describe('SkillsFeature', () => {
+	it('shows the skill the newest line names, plural or by a when word, the others listed, and none a mind cannot use', async () => {
+		const asked:string[] = [];
+		const director = await workshop(asked);
+		const mind = director.gamemaster('Gamemaster')!.mind!;
+		const say = (text:string) => director.character('Player')!.perform(parseArcText(`say("${text}", to=Gamemaster)`, director.verbs)[0]);
+		/** The skill in the prompt of a think now. */
+		const section = async ():Promise<string> => {
+			await mind.thinkNow({ enact: false });
+			return /(?:^|\n)(Skill, [\s\S]*?)(?=\n\n|$)/.exec(asked.at(-1) ?? '')?.[1] ?? '';
+		};
+		assert.equal(await section(), '');
+		await say('Build me two forts with soldiers on the walls, and teach me smithing.');
+		assert.match(await section(), /^Skill, castle \(a walled castle\): A ring of walls round a yard\.\nFor example:\nsay\("Walls first"\)\nOther skills that fit: army\. recall one to read it\.$/);
+		await say('Now raise an army.');
+		assert.match(await section(), /^Skill, army/, 'the newest line decides');
+		assert.match(director.getSkills()!.recalled(mind, { query: 'stronghold' })?.rows[0] ?? '', /^Skill, castle/);
+	});
+
+	it('picks by meaning where the newest line names no skill by its words', async () => {
+		const asked:string[] = [];
+		const director = await workshop(asked, 0.9);
+		const mind = director.gamemaster('Gamemaster')!.mind!;
+		await director.character('Player')!.perform(parseArcText('say("Somewhere safe to hide, please.", to=Gamemaster)', director.verbs)[0]);
+		await mind.thinkNow({ enact: false });
+		assert.match(asked.at(-1)!, /Skill, castle \(a walled castle\)/);
+		await director.character('Player')!.perform(parseArcText('say("Play some music.", to=Gamemaster)', director.verbs)[0]);
+		await mind.thinkNow({ enact: false });
+		assert.doesNotMatch(asked.at(-1)!, /Skill, /, 'nothing near enough');
+	});
+});

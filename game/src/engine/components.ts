@@ -133,11 +133,6 @@ export function idOf(go:GameObject):string {
 	return go.getComponent(Named)?.id || go.id;
 }
 
-export class Attached extends Component {
-	public toID = '';
-	public mode:'on' | 'in' | 'worn' | 'held' = 'on';
-}
-
 /**
  * What stands in the way until it is cleared (a shut door, a raised bridge, a web to burn): a route that meets one is
  * told how to get past it. Anything else a body runs into is no way at all.

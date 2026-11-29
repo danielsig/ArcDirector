@@ -1,6 +1,6 @@
 import { type Renderer, Time, Component } from '@arc-director/kindling';
 import { Order } from './order';
-import { patchGoals, patchInspect, patchHud, patchInfer, patchSlates, patchThinks, statusLabels, type Overheads } from './patch-hud';
+import { patchAgent, patchGoals, patchInspect, patchHud, patchInfer, patchSlates, patchThinks, statusLabels, type Overheads } from './patch-hud';
 import type { GameHost } from '../director/adapter';
 import { WorldPresent } from '../render/WorldPresent';
 import type { OutskirtHeights, Surface } from '../kit/land/land';
@@ -149,6 +149,7 @@ export class Hud extends Component {
 		patchSlates(world, this.model, renderer, this.director);
 		patchThinks(this.model, this.director);
 		patchInfer(this.director, this.model);
+		patchAgent(this.director, this.model);
 		patchGoals(world, this.model, renderer, this.director.hooks.goals?.(this.director), this._shown);
 		patchInspect(world, this.model, renderer, this.director, this.overheads.inspect ?? false);
 	}

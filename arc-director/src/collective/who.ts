@@ -32,7 +32,7 @@ export function memberEntity<TCtx>(character:Character<TCtx>, collectiveID:strin
 	});
 }
 
-function asList(entities:ExprEntity[]):ExprVal {
+export function asList(entities:ExprEntity[]):ExprVal {
 	return {
 		kind: 'list',
 		value: entities.map((e) => ({ kind: 'entity' as const, value: e })),

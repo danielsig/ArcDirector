@@ -11,6 +11,7 @@ import HudInventory from './HudInventory.vue';
 import HudTouch from './HudTouch.vue';
 import HudSpeech from './HudSpeech.vue';
 import HudSlates from './HudSlates.vue';
+import HudAgent from './HudAgent.vue';
 import HudChat from './HudChat.vue';
 import HudAiLog from './HudAiLog.vue';
 import HudSay from './HudSay.vue';
@@ -43,11 +44,12 @@ const live = usePrefs();
 		<HudGoals :hud="hud" />
 		<HudInspect :hud="hud" />
 		<HudCounts v-if="live.player === 'participant'" :hud="hud" />
-		<HudInventory :hud="hud" />
+		<HudInventory v-if="!hud.agent || live.player !== 'camera'" :hud="hud" />
 		<HudTouch v-if="hud.touch && live.player !== 'camera' && !hud.menuOpen" :hud="hud" />
 		<HudMessage :hud="hud" />
 		<HudModelName :hud="hud" />
-		<HudChat :hud="hud" />
+		<HudAgent v-if="hud.agent && !hud.menuOpen" :hud="hud" />
+		<HudChat v-else-if="!hud.agent" :hud="hud" />
 		<HudAiLog :hud="hud" />
 		<HudSay :hud="hud" />
 		<HudMinimap :hud="hud" />

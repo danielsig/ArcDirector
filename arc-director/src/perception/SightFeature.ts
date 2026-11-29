@@ -21,6 +21,10 @@ import { InventoryFeature } from './carrying.js';
 import { BearingMode, type SeenObject, type Sight, type SightClause, type SightOpts } from './perception-types.js';
 import { CARRIED_SALIENCE, sightSalience } from './salience.js';
 import { asMadeOut, bearingText, DEFAULT_SIGHT, DEFAULT_SIGHT_RANGE, sightingOf, formatMeasure, formatSightClauses, joinSightClauses, madeOut, mergeHiveClauses, orderSightClauses, quantizeDistance, sightClarityAt, sightTier, type SightField, type SightRange, type SightTier } from './sight.js';
+import { builtinStringifiers, proximityPairStringifier, tagCrowdStringifier } from './stringifiers.js';
+
+/** How straight ahead a thing is looked at: within 18 degrees. */
+const LOOKED_AT_COS = Math.cos(Math.PI / 10);
 
 /** What `withSight` takes. */
 export type SightOptions<TCtx = unknown> = {
@@ -298,7 +302,10 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		// One with no body looks from its vantage, the world's way round: `Campfire 3 paces north`.
 		const vantage = owner instanceof Gamemaster ? owner.vantage : undefined;
-		const clauses = formatSightClauses(snap, vantage ? { ...format, bearing: BearingMode.Absolute } : format);
+		// A gamemaster sees each thing by its name, never three of a kind folded into one word ("furnitures"): it moves
+		// and takes away things by name, and asked to fix a house's furniture, it saw none of it and built another house.
+		const relationships = owner instanceof Gamemaster ? (format.relationships ?? builtinStringifiers()).filter((s) => s.id !== tagCrowdStringifier.id && s.id !== proximityPairStringifier.id) : format.relationships;
+		const clauses = formatSightClauses(snap, { ...format, relationships, ...vantage ? { bearing: BearingMode.Absolute } : {} });
 		if (focus.length > 0) {
 			this.score(snap.objects, focus, ctx, mind.voice, scores);
 		}
@@ -311,7 +318,17 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		const axes = this.format.axes;
 		const way = axes && snap.self.facing && bearingText({ point: snap.self.point }, { point: snap.self.point.map((v, i) => v + snap.self.facing![i]) }, axes, BearingMode.Absolute);
 		const who = this.director.character(vantage) ? 'who' : 'which';
-		return `From the ${mind.nameOf(vantage) || vantage}${way ? `, ${who} faces ${way}` : ''}`;
+		const at = axes && way ? this.lookedAt(snap) : undefined;
+		const away = at && formatMeasure(quantizeDistance(distance(snap.self.point, at.point), DEFAULT_SIGHT.closeness), this.unitName ?? DEFAULT_SIGHT.unitName);
+		return `From the ${mind.nameOf(vantage) || vantage}${way ? `, ${who} faces ${way}` : ''}${at ? `, looking at ${mind.nameOf(at.id) || at.id} ${away} ${bearingText({ point: snap.self.point }, { point: at.point }, axes!, BearingMode.Absolute)}` : ''}`;
+	}
+
+	/** The nearest thing straight ahead of `snap`'s own eyes: whom "this" means to who says it. */
+	private lookedAt(snap:Sight):SeenObject | undefined {
+		const { point, facing } = snap.self;
+		return facing && snap.objects
+			.filter((o) => !o.attachedTo && distance(o.point, point) > 0.5 && cosToward(facing, point, o.point) >= LOOKED_AT_COS)
+			.reduce<SeenObject | undefined>((best, o) => (best && distance(best.point, point) <= distance(o.point, point) ? best : o), undefined);
 	}
 
 	/**
@@ -347,11 +364,17 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		};
 	}
 
-	/** What character `id` is seen doing, in its verb's own words and `mind`'s names: `going to Cottage`. Nothing while idle or waiting. */
+	/**
+	 * What character `id` is seen doing, in its verb's own words and `mind`'s names (`going to Cottage`), then what features
+	 * add (`arms crossed`). Nothing while idle or waiting.
+	 */
 	private seenDoing(id:string, mind:Mind<TCtx>):string | undefined {
 		const character = this.director.character(id);
 		const step = character?.verb && character.verb !== 'wait' ? character.lastStep : undefined;
-		return step && stepDoing(step, this.director.verbs, (name) => mind.nameOf(name) || name);
+		const name = (id:string):string => mind.nameOf(id) || id;
+		const running = step ? [stepDoing(step, this.director.verbs, name)] : [];
+		// A pose being entered is its step's words and the pose's alike: said once.
+		return [...new Set([...running, ...internalsOf(this.director).features.flatMap((feature) => feature.doing(id, name))])].join(', ') || undefined;
 	}
 
 	/**

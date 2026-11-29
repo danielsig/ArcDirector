@@ -36,6 +36,11 @@
 // (rotations for every bone, position for the hips only, so clips fit any body; the hips sway over
 // the planted foot, as Tripo exports pin them and slide the feet instead). Models on another
 // skeleton keep their own clips.
+//
+// Clips from elsewhere: every GLB in `<srcDir>/clips` is a clip pack on the Unreal mannequin's skeleton
+// (`pelvis`, `spine_01`, `thigh_l`, …: what free clip libraries are rigged to), with or without a mesh.
+// Its clips join `clips.glb` retargeted, named in snake case (`Sit_Ground_Idle` → `sit_ground_idle`).
+// A pack must be a plain GLB: unpack a meshopt-compressed one first.
 import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
@@ -63,25 +68,50 @@ const HUMANOID = {
 	rightShoulder: 'RightShoulder', rightUpperArm: 'RightArm', rightLowerArm: 'RightForeArm', rightHand: 'RightHand',
 	leftUpperLeg: 'LeftUpLeg', leftLowerLeg: 'LeftLeg', leftFoot: 'LeftFoot', leftToes: 'LeftToeBase',
 	rightUpperLeg: 'RightUpLeg', rightLowerLeg: 'RightLeg', rightFoot: 'RightFoot', rightToes: 'RightToeBase',
-	...fingers('left', 'LeftHand'),
-	...fingers('right', 'RightHand'),
+	...fingers('left', (finger, joint) => `LeftHand${finger}${joint}`),
+	...fingers('right', (finger, joint) => `RightHand${finger}${joint}`),
 };
 
-/** VRM finger bones → Mixamo's (`leftIndexProximal` → `LeftHandIndex1`). */
-function fingers(side, hand) {
+/**
+ * One hand's VRM finger bones → a rig's, which `bone` names from the finger (`Thumb`, `Index`, `Middle`, `Ring`,
+ * `Pinky`) and its joint, 1 to 3 from the knuckle (`leftIndexProximal` → `bone('Index', 1)`).
+ */
+function fingers(side, bone) {
 	const out = {};
-	for (const [vrm, mixamo] of [['Thumb', 'Thumb'], ['Index', 'Index'], ['Middle', 'Middle'], ['Ring', 'Ring'], ['Little', 'Pinky']]) {
+	for (const [vrm, finger] of [['Thumb', 'Thumb'], ['Index', 'Index'], ['Middle', 'Middle'], ['Ring', 'Ring'], ['Little', 'Pinky']]) {
 		['Proximal', 'Intermediate', 'Distal'].forEach((joint, i) => {
-			out[`${side}${vrm}${joint}`] = `${hand}${mixamo}${i + 1}`;
+			out[`${side}${vrm}${joint}`] = bone(finger, i + 1);
 		});
 	}
 	return out;
 }
 
-/** `walk.001` → `walk`; Tripo's prompt-named clips get short names. */
+/** VRM humanoid bone → the Unreal mannequin's bone: the skeleton of the clip packs in `<srcDir>/clips`. */
+const MANNEQUIN = {
+	hips: 'pelvis', spine: 'spine_01', chest: 'spine_02', upperChest: 'spine_03', neck: 'neck_01', head: 'head',
+	...mannequinSide('left', 'l'),
+	...mannequinSide('right', 'r'),
+};
+
+/** One side's VRM limb and finger bones → the mannequin's (`leftUpperArm` → `upperarm_l`, `leftIndexProximal` → `index_01_l`). */
+function mannequinSide(side, suffix) {
+	const out = fingers(side, (finger, joint) => `${finger.toLowerCase()}_0${joint}_${suffix}`);
+	for (const [vrm, bone] of [['Shoulder', 'clavicle'], ['UpperArm', 'upperarm'], ['LowerArm', 'lowerarm'], ['Hand', 'hand'], ['UpperLeg', 'thigh'], ['LowerLeg', 'calf'], ['Foot', 'foot'], ['Toes', 'ball']]) {
+		out[`${side}${vrm}`] = `${bone}_${suffix}`;
+	}
+	return out;
+}
+
+/** `walk.001` → `walk`, `Sit_Ground_Idle` → `sit_ground_idle`; Tripo's prompt-named clips get short names. */
 function clipName(name) {
 	const n = name.replace(/\.\d+$/, '');
-	return /receive an item/i.test(n) ? 'receive' : n;
+	return /receive an item/i.test(n) ? 'receive' : n.toLowerCase().replace(/\s+/g, '_');
+}
+
+/** The `.glb` files in `dir`, by name; none when there is no such folder. */
+async function glbsIn(dir) {
+	const files = await readdir(dir).catch(() => []);
+	return files.filter((f) => f.toLowerCase().endsWith('.glb')).sort();
 }
 
 const io = new NodeIO();
@@ -90,7 +120,7 @@ await mkdir(outDir, { recursive: true });
 /** The shared clip library: the first Mixamo-rigged model's skeleton, plus every distinct clip. */
 let library = null;
 
-for (const file of (await readdir(srcDir)).filter((f) => f.toLowerCase().endsWith('.glb')).sort()) {
+for (const file of await glbsIn(srcDir)) {
 	const doc = await io.read(join(srcDir, file));
 	const root = doc.getRoot();
 	const nodes = root.listNodes();
@@ -174,6 +204,9 @@ for (const file of (await readdir(srcDir)).filter((f) => f.toLowerCase().endsWit
 }
 
 if (library) {
+	for (const file of await glbsIn(join(srcDir, 'clips'))) {
+		addClips(library, await io.read(join(srcDir, 'clips', file)), MANNEQUIN);
+	}
 	await library.transform(resample(), prune({ keepLeaves: true }), dedup());
 	const out = join(outDir, 'clips.glb');
 	await io.write(out, library);
@@ -966,8 +999,8 @@ function plantFeet(xyz, feet) {
 	}
 }
 
-/** `node`'s position in the scene for one pose: `local` gives each node's rotation, the hips stand at `hips`. */
-function positionOf(node, local, hips) {
+/** `node`'s position in the scene for one pose: `local` gives each node's rotation, `offset` its translation. */
+function positionOf(node, local, offset) {
 	const chain = [];
 	for (let n = node; n; n = n.getParentNode()) {
 		chain.unshift(n);
@@ -975,8 +1008,7 @@ function positionOf(node, local, hips) {
 	let turn = [0, 0, 0, 1];
 	let at = [0, 0, 0];
 	for (const n of chain) {
-		const offset = n.getName() === `${MIXAMO}Hips` ? hips : n.getTranslation();
-		const moved = qmul(qmul(turn, [...offset, 0]), qinv(turn));
+		const moved = qmul(qmul(turn, [...offset(n), 0]), qinv(turn));
 		at = at.map((v, k) => v + moved[k]);
 		turn = qmul(turn, local(n));
 	}
@@ -1017,24 +1049,40 @@ function rigOf(doc) {
 	return { order, parent, rest };
 }
 
-/** Height of a document's Mixamo hips above its scene. */
-function hipsHeight(doc) {
-	return doc.getRoot().listNodes().find((n) => n.getName() === `${MIXAMO}Hips`)?.getWorldMatrix()[13] || 1;
+/** One animation's samplers for `path` (`rotation`, `translation`), by the name of the node each moves. */
+function samplersOf(anim, path) {
+	return new Map(anim.listChannels()
+		.filter((c) => c.getTargetPath() === path)
+		.map((c) => [c.getTargetNode().getName(), c.getSampler()]));
+}
+
+/** `node`'s value in `samplers` at time `t`, of `size` numbers; undefined when nothing moves it. */
+function sampled(samplers, node, t, size) {
+	const sampler = samplers.get(node.getName());
+	return sampler && sampleTrack(sampler.getInput().getArray(), sampler.getOutput().getArray(), t, size);
 }
 
 /**
  * Copies `src`'s clips that `lib` lacks onto `lib`'s rig, retargeted; hips keep position (scaled to
  * `lib`'s hip height, moved over the planted foot, see {@link plantFeet}), other bones rotation only.
+ * `humanoid` (VRM bone → `src`'s node) is for a `src` on another skeleton: each of `lib`'s bones is
+ * driven by the one in its role, where without it namesakes drive each other.
  */
-function addClips(lib, src) {
+function addClips(lib, src, humanoid = {}) {
 	const libRoot = lib.getRoot();
 	const have = new Set(libRoot.listAnimations().map((a) => a.getName()));
 	const byName = new Map(libRoot.listNodes().map((n) => [n.getName(), n]));
-	const hips = byName.get(`${MIXAMO}Hips`);
-	const ankles = [byName.get(`${MIXAMO}LeftFoot`), byName.get(`${MIXAMO}RightFoot`)];
+	const roles = libRoot.listScenes()[0].getExtras().toon.humanoid;
+	const drivers = new Map(Object.entries(humanoid).map(([role, bone]) => [roles[role], bone]));
+	const source = (bone) => drivers.get(bone) ?? bone;
+	const driven = new Map([...byName.keys()].map((bone) => [source(bone), bone]));
+	const hips = byName.get(roles.hips);
+	const srcNodes = src.getRoot().listNodes();
+	const srcHips = srcNodes.find((n) => n.getName() === source(roles.hips));
+	const ankles = [byName.get(roles.leftFoot), byName.get(roles.rightFoot)];
 	const buffer = libRoot.listBuffers()[0] ?? lib.createBuffer();
-	const retarget = poseRetargeter(rigOf(src), rigOf(lib));
-	const hipsScale = hipsHeight(lib) / hipsHeight(src);
+	const retarget = poseRetargeter(rigOf(src), rigOf(lib), source);
+	const hipsScale = hips.getWorldMatrix()[13] / srcHips.getWorldMatrix()[13];
 	for (const anim of src.getRoot().listAnimations()) {
 		const name = clipName(anim.getName());
 		if (have.has(name)) {
@@ -1043,40 +1091,31 @@ function addClips(lib, src) {
 		have.add(name);
 		const clip = lib.createAnimation(name);
 		// Tripo rigs share bone names but not rest orientations: carry rotations over in world space,
-		// pose by pose at the densest track's key times.
-		const tracks = new Map(anim.listChannels()
-			.filter((c) => c.getTargetPath() === 'rotation')
-			.map((c) => [c.getTargetNode().getName(), c.getSampler()]));
-		const times = [...tracks.values()].reduce((best, t) => (t.getInput().getCount() > best.length ? t.getInput().getArray() : best), []);
-		const retargeted = new Map([...tracks.keys()].map((bone) => [bone, new Float32Array(times.length * 4)]));
-		const hipsTrack = anim.listChannels()
-			.find((c) => c.getTargetPath() === 'translation' && c.getTargetNode().getName() === hips.getName())
-			?.getSampler();
+		// pose by pose at every track's key times.
+		const tracks = samplersOf(anim, 'rotation');
+		const moves = samplersOf(anim, 'translation');
+		const times = [...new Set([...tracks.values(), ...moves.values()].flatMap((t) => [...t.getInput().getArray()]))].sort((a, b) => a - b);
+		const retargeted = new Map([...tracks.keys()].filter((bone) => driven.has(bone)).map((bone) => [driven.get(bone), new Float32Array(times.length * 4)]));
 		const hipsKeys = new Float32Array(times.length * 3);
 		const feet = [];
 		times.forEach((t, f) => {
-			const pose = retarget((bone) => {
-				const sampler = tracks.get(bone);
-				return sampler && sampleTrack(sampler.getInput().getArray(), sampler.getOutput().getArray(), t, 4);
-			});
+			const turns = new Map(srcNodes.map((n) => [n.getName(), sampled(tracks, n, t, 4)]));
+			const pose = retarget((bone) => turns.get(bone));
 			for (const [bone, keys] of retargeted) {
 				keys.set(pose.get(bone) ?? [0, 0, 0, 1], f * 4);
 			}
-			const at = hipsTrack
-				? sampleTrack(hipsTrack.getInput().getArray(), hipsTrack.getOutput().getArray(), t, 3).map((v) => v * hipsScale)
-				: hips.getTranslation();
+			// Where the source's hips stand in its scene, whatever moves them (a root bone above them too).
+			const at = positionOf(srcHips, (n) => turns.get(n.getName()) ?? n.getRotation(), (n) => sampled(moves, n, t, 3) ?? n.getTranslation())
+				.map((v) => v * hipsScale);
 			hipsKeys.set(at, f * 3);
-			const local = (n) => (tracks.has(n.getName()) ? pose.get(n.getName()) : n.getRotation());
-			feet.push(ankles.map((ankle) => positionOf(ankle, local, at)));
+			const local = (n) => (retargeted.has(n.getName()) ? pose.get(n.getName()) : n.getRotation());
+			feet.push(ankles.map((ankle) => positionOf(ankle, local, (n) => (n === hips ? at : n.getTranslation()))));
 		});
 		plantFeet(hipsKeys, feet);
 		inPlace(times, hipsKeys);
 		const input = lib.createAccessor().setType('SCALAR').setArray(Float32Array.from(times)).setBuffer(buffer);
 		const keyed = [...retargeted].map(([bone, keys]) => [byName.get(bone), 'rotation', keys]);
 		for (const [node, path, keys] of [...keyed, [hips, 'translation', hipsKeys]]) {
-			if (!node) {
-				continue;
-			}
 			const output = lib.createAccessor().setType(path === 'rotation' ? 'VEC4' : 'VEC3').setArray(keys).setBuffer(buffer);
 			const sampler = lib.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
 			clip.addSampler(sampler).addChannel(lib.createAnimationChannel().setTargetNode(node).setTargetPath(path).setSampler(sampler));

@@ -31,6 +31,9 @@ export type ItemDef = {
 const HELD = ['hands.left.held', 'hands.right.held'];
 const WORN_HANDS = ['hands.left.worn', 'hands.right.worn'];
 
+/** What one eats to be full, and nothing more. */
+const MEAL = { effect: 'food', amount: 0, consumeOnUse: true };
+
 export const ITEM_DEFS:Record<string, ItemDef> = {
 	brass_key: {
 		id: 'brass_key',
@@ -316,7 +319,7 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		color: 0xc8843a,
 		about: 'Golden skin crackling off the flesh, smelling of woodsmoke. Leave it on the fire and it chars.',
 		// Two minutes over the fire from raw, it is charcoal.
-		components: { Goods: { ask: 6 }, Consumable: { effect: 'food', amount: 0, consumeOnUse: true }, Cookable: { into: 'burnt_trout', seconds: 110 } },
+		components: { Goods: { ask: 6 }, Consumable: MEAL, Cookable: { into: 'burnt_trout', seconds: 110 } },
 	},
 	burnt_trout: {
 		id: 'burnt_trout',
@@ -337,7 +340,7 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		meshID: 'item_sushi',
 		color: 0xf3efe4,
 		about: 'Rice and raw fish, rolled tight: eaten at the stall, sitting down.',
-		components: { Goods: { ask: 6 }, Consumable: { effect: 'food', amount: 0, consumeOnUse: true } },
+		components: { Goods: { ask: 6 }, Consumable: MEAL },
 	},
 	loaf: {
 		id: 'loaf',
@@ -346,7 +349,7 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		maxStack: 9,
 		meshID: 'item_loaf',
 		color: 0xc4893a,
-		components: { Goods: { ask: 5 } },
+		components: { Goods: { ask: 5 }, Consumable: MEAL },
 	},
 	bun: {
 		id: 'bun',
@@ -355,7 +358,7 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		maxStack: 9,
 		meshID: 'item_bun',
 		color: 0xe0b060,
-		components: { Goods: { ask: 2 } },
+		components: { Goods: { ask: 2 }, Consumable: MEAL },
 	},
 	pie: {
 		id: 'pie',
@@ -364,7 +367,7 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		maxStack: 9,
 		meshID: 'item_pie',
 		color: 0xd4a05a,
-		components: { Goods: { ask: 8 } },
+		components: { Goods: { ask: 8 }, Consumable: MEAL },
 	},
 	cake: {
 		id: 'cake',
@@ -373,7 +376,7 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		maxStack: 9,
 		meshID: 'item_cake',
 		color: 0xf3efe4,
-		components: { Goods: { ask: 10 } },
+		components: { Goods: { ask: 10 }, Consumable: MEAL },
 	},
 	scarf: {
 		id: 'scarf',
@@ -463,7 +466,7 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		maxStack: 9,
 		meshID: 'item_apple',
 		color: 0xc23b3a,
-		components: { Goods: { ask: 3 } },
+		components: { Goods: { ask: 3 }, Consumable: MEAL },
 	},
 	pear: {
 		id: 'pear',
@@ -472,7 +475,7 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		maxStack: 9,
 		meshID: 'item_pear',
 		color: 0xb8c44a,
-		components: { Goods: { ask: 4 } },
+		components: { Goods: { ask: 4 }, Consumable: MEAL },
 	},
 	plum: {
 		id: 'plum',
@@ -481,7 +484,7 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		maxStack: 9,
 		meshID: 'item_plum',
 		color: 0x5a2a6a,
-		components: { Goods: { ask: 2 } },
+		components: { Goods: { ask: 2 }, Consumable: MEAL },
 	},
 	tonic: {
 		id: 'tonic',

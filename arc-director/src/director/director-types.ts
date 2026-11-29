@@ -121,7 +121,7 @@ export type Gauge = ()=>Scalar;
 export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	/**
 	 * Whom of the characters it may `command`, `tell` and re-identify (`set_identity(who=…)`): the host's say. It never reaches a
-	 * character without a mind (the Player). Default: every character with one.
+	 * character without a mind (the Player) but one `spawn` made (an extra). Default: all of those.
 	 */
 	canCommand?:(character:Character<TCtx>)=>boolean;
 	/** What it keeps an eye on, by name: shown in its prompt each think, and read by its watches and laws (`tension > 5`). */
@@ -185,8 +185,8 @@ export interface RunnerCall<TCtx = unknown, TArgs = Record<string, unknown>> {
 	isMet(arg:keyof TArgs & string, point?:Vec):boolean;
 	/** `score(arg, point)` for a graded `watch` arg (a number here: a `count`, a `distance`); none for a yes/no one. */
 	grader(arg:keyof TArgs & string):((point:Vec)=>number) | undefined;
-	/** Let game time pass. Ends early, stopped, when the step is aborted. */
-	wait(seconds:number):Promise<ArcResult>;
+	/** Let game time pass, or until `until` is true, asked each tick. Ends early, stopped, when the step is aborted. */
+	wait(seconds:number, until?:()=>boolean):Promise<ArcResult>;
 }
 
 /** A step a character runs with its body: what a host verb's handler is given. */

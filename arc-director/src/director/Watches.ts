@@ -164,7 +164,7 @@ export class Watches<TCtx> {
 			// Who sees whom: where what each sees by passes, where the world says what stands between; else by sight.
 			canSee: blocksLines(world) ? (a, b) => inLineOfSight(world, a.id, b.id, sight?.mediumOf(director.contextOf(a.id)))
 				: sight && ((a, b) => sight.sees(a.id, b.id) ?? true),
-			bindings: { events, ...kernels.bindings, ...added.bindings },
+			bindings: Object.assign({ events }, kernels.bindings, ...parts.map((part) => part?.bindings)),
 			// Ready once its cooldown is over: the library's count (`VerbDef.cooldown`, a kit's `cooldowns`) and the host's.
 			isReady: (who, verb) => (director.character(who.id)?.readyIn(verb) ?? 0) <= 0 && (kernels.isReady?.(who, verb) ?? true),
 			// Every feature's natives (`feeling(u)`), the host's own over them.

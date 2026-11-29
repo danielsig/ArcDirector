@@ -11,6 +11,7 @@ import { NPCInput } from '../../characters/NPCInput';
 import { DemoWorld } from '../../engine/demo-world';
 import type { GameHost, SceneState } from '../../director/adapter';
 import type { CharacterCtx } from '../../director/game-types';
+import { emoteHost } from '../../director/emote-host';
 import { gameWorld } from '../../director/game-world';
 import { decodeGlyphChunk } from '../../world/decode-glyph-chunk';
 import { spawnChunkEntities, spawnNPC } from '../../world/spawn';
@@ -32,6 +33,7 @@ function crypt(time:number):GameHost {
 	const host = { world, scene: DUNGEON, hooks: {}, labels: new Map(), sceneState: () => state } as unknown as GameHost;
 	const director = new ArcDirector<CharacterCtx, GameObject>()
 		.withVerbs((v) => v.addStock())
+		.withEmotes(emoteHost(host))
 		.withWorld(gameWorld(host))
 		.withContext((id) => {
 			const go = world.findNamed(id);

@@ -7,7 +7,7 @@ defineProps<{
 </script>
 
 <template>
-	<div class="hud-message" v-if="hud.message || hud.cursorName">
+	<div class="hud-message" :class="{ high: hud.agent }" v-if="hud.message || hud.cursorName">
 		<div v-if="hud.cursorName" class="cursor">{{ hud.cursorName }}</div>
 		<div v-if="hud.message">{{ hud.message }}</div>
 	</div>
@@ -29,6 +29,12 @@ defineProps<{
 	pointer-events: none;
 	letter-spacing: 0.04em;
 	font-size: 15px;
+}
+
+/* Clear of the talk at the bottom (HudAgent). */
+.high {
+	top: 92px;
+	bottom: auto;
 }
 
 .cursor {

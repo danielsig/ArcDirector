@@ -105,6 +105,7 @@ export class CharacterAnimation extends Component {
 	 */
 	public strike(verb:string, windUp:number, target?:GameObject):void {
 		const pose = this.gameObject.getComponent(CharacterPose);
+		pose?.emote.drop();
 		if (verb === 'shoot' && target) {
 			pose?.bow.shoot(target, windUp);
 			return;

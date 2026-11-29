@@ -49,7 +49,7 @@ export type PlayerDef = {
 	name?:string;
 	/** The player's character tags, such as a fight role. */
 	tags?:string[];
-	/** The mode it starts in, entered fresh or restarted at the spawn, unless the URL says another; speaking leaves it as it is. */
+	/** The mode it starts in, every time, at its spawn (no last pose, whatever the URL says; an agent's `view` still moves it); speaking leaves it as it is. */
 	mode?:PlayerMode;
 };
 
@@ -125,6 +125,8 @@ export type Scene = {
 	camera?:CameraLook;
 	/** Player stays centered and the chunk-sized map scrolls. `false` = current chunk, moving arrow. */
 	minimapFollow?:boolean;
+	/** The gamemaster the player talks with, by id: the chat and the say box float over the world as one talk with it. */
+	agentChat?:string;
 	/** What the host calls as the scene runs. */
 	hooks?:SceneHooks<GameHost>;
 	/** The scene's verbs, doctrine and collectives, onto a director the host has configured with the characters' own minds. */

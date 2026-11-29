@@ -3,7 +3,10 @@
 //   ?models=Hero,Robe  which models (default: all characters)
 //   ?spin=1           turn them slowly
 //   ?yaw=0.6          fixed facing in radians (0 faces the camera)
+//   ?gap=1.4          meters between them (default 0.85; sitting takes more)
+//   ?ground=1         a floor under them, to see what touches it
 //   ?base=/@fs/…/  load models from another folder (e.g. the raw sources, which keep their own clips)
+//   ?clips=/@fs/…/clips.glb  another clip library (e.g. a fresh build, before it replaces the game's)
 //   ?camY=0.4&camZ=6  camera height and distance; ?frames=60 waits that many frames before "ready"
 //   ?right=Sword&left=ShamanBow  props in hand (grips in PROPS); ?draw=1 draws a left-hand bow to the right hand
 //   ?turn=-90,0,120   every prop's turn in the hand instead (degrees, as a `Grip`'s)
@@ -75,7 +78,7 @@ const held = (['left', 'right'] as const).flatMap((hand) => {
 	return prop ? [{ hand, prop }] : [];
 });
 await Promise.all([
-	registerToonClips(`${import.meta.env.GAME_MODELS}clips.glb`),
+	registerToonClips(params.get('clips') ?? `${import.meta.env.GAME_MODELS}clips.glb`),
 	...names.map((n) => registerToonModel(n, `${base}${n}.glb`, { height: 1.7 })),
 	...held.map(({ prop }) => registerToonModel(prop, `${import.meta.env.GAME_MODELS}${prop}.glb`, { height: PROPS[prop]?.height ?? 1 })),
 ]);
@@ -118,7 +121,7 @@ class Turn extends Component {
 	}
 }
 
-const gap = 0.85;
+const gap = Number(params.get('gap') ?? 0.85);
 // Yaw π turns a model toward the camera, which looks down −Z.
 const figures = names.map((name, i) => {
 	const go = new GameObject(name);
@@ -135,6 +138,11 @@ const figures = names.map((name, i) => {
 });
 
 const width = names.length * gap;
+if (params.get('ground') === '1') {
+	const ground = new GameObject('ground');
+	ground.addComponent(MeshRenderer, { meshID: 'plane', color: 0xcfc6b4 });
+	game.world.add(ground);
+}
 const cam = new GameObject('camera');
 cam.transform.position.y = Number(params.get('camY') ?? 0.9);
 cam.transform.position.z = Number(params.get('camZ') ?? Math.max(6, width * 0.95));

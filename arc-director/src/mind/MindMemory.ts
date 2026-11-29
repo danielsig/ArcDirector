@@ -467,6 +467,12 @@ export class MindMemory<TCtx = unknown> {
 		return `${named(this._mind.persona.names.heardAs(turn.speakerID), 'Me')}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}: ${showTextWithIDs(turn.text, (id) => this._mind.nameOf(id))}`;
 	}
 
+	/** The newest line someone else said in its conversation, as its prompt shows it: what it was asked last. */
+	public lastHeard():string | undefined {
+		const turn = [...this.shownTurns()].reverse().find((t) => t.speakerID !== undefined && !this._hooks.isSelf(t.speakerID));
+		return turn && this.conversationLine(turn);
+	}
+
 	private conversationLines():string[] {
 		return this.shownTurns().map((turn) => this.conversationLine(turn));
 	}

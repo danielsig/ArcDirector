@@ -1,4 +1,5 @@
 import { World, Time, type GameObject, type XZ } from '@arc-director/kindling';
+import type { EmotePart } from 'arc-director';
 import { Named } from './components';
 import { PerfHistory } from './PerfHistory';
 import type { DemoChunk } from '../world/demo-chunk';
@@ -55,6 +56,8 @@ export class DemoWorld extends World {
 	public canSeeInventoryOf:(viewer:GameObject, holder:GameObject)=>boolean = () => false;
 	/** `character` just caught `name`, fishing. */
 	public caught:(character:GameObject, name:string)=>void = () => undefined;
+	/** `character`'s body ended the emote on `part` of it: it walks off, was hit, fell. */
+	public emoteOver:(character:GameObject, part:EmotePart)=>void = () => undefined;
 
 	public npcCanSee(go:GameObject):boolean {
 		return !(this.playerImperceptible && go.id === 'Player' && this.playerHits.size === 0);

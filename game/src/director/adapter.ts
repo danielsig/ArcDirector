@@ -1,3 +1,4 @@
+import { lookYaw } from '../characters/look-yaw';
 import { GameObject, type XZ } from '@arc-director/kindling';
 import { SpeechQueue } from './SpeechQueue';
 import { ThinkShow } from './ThinkShow';
@@ -43,10 +44,12 @@ import { findObject, isLiving } from './names';
 import { EXPR_STRINGIFIERS, gameFunctions, kernelsOf, scanWorld } from './kernels';
 import { lookWorld, inventoryOf, followedCarry } from './perception';
 import { roomBounds, type RoomDef } from '../world/spawn';
-import { verbGate } from './game-verbs';
+import { emoteHost } from './emote-host';
+import { playerKit, verbGate } from './game-verbs';
 import { onStruck } from './fight-verbs';
 import { gameWorld } from './game-world';
-import { LM_STUDIO_ROOT, SKALDIC_LAYA, decisionModelOf, menuModel, queuesOrders, showDownload, type SamplingSource } from './inference';
+import { LM_STUDIO_ROOT } from './lm-studio-root';
+import { SKALDIC_LAYA, decisionModelOf, menuModel, queuesOrders, showDownload, type SamplingSource } from './inference';
 import { HOSTED, defaultSystemOne } from './hosted';
 import { fightExprTags, isRival } from './fight';
 import {
@@ -228,6 +231,7 @@ export class GameHost {
 				// The no-parrot refusal is written for a model, so the player is never shown it: the player may repeat.
 				repeats: (speakerID) => speakerID === 'Player',
 			})
+			.withEmotes(emoteHost(this))
 			.withMap(this._mapSense)
 			.withKnowledge({ pages: () => this.scene.knowledge })
 			.onAbortArc(this.abortArc)
@@ -239,16 +243,15 @@ export class GameHost {
 				if (event.kind === 'start' && event.why) {
 					pushLog(this, event.who, `start · why: ${event.why}`);
 				}
-			})
-			// The player's character, for `enactPlayer`. No mind: it never calls the model.
-			.addCharacter('Player', { tags: this.scene.player?.tags ?? [] });
+			});
 		// The characters' minds of their own; the scene adds its collectives.
 		Object.entries(mindsOf(this.scene.characters)).forEach(([id, spec]) => director.addCharacter(id, spec));
 		return director;
 	}
 
+	/** Run on `director`, its scene's verbs registered: the player joins, for `enactPlayer`. No mind: its verbs reach no prompt, so it has the same in every scene, however few its minds are given. */
 	public bind(director:ArcDirector<CharacterCtx, GameObject>):void {
-		this.arc = director;
+		this.arc = director.addCharacter('Player', { tags: this.scene.player?.tags ?? [], kit: playerKit(director) });
 	}
 
 	public context = (id:string):CharacterCtx | undefined => {
@@ -277,7 +280,7 @@ export class GameHost {
 		if (at) {
 			const { x, y, z } = at.transform.position;
 			Object.assign(character.transform.position, { x, y, z });
-			character.transform.yaw = at.transform.yaw;
+			character.transform.yaw = lookYaw(at);
 		}
 		return { world: this.world, character, npc: character.getComponent(NPCInput)! };
 	}

@@ -1,4 +1,5 @@
 import { withAcquaintance, AcquaintanceFeature } from '../character/AcquaintanceFeature.js';
+import { withEmotes, EmotesFeature } from '../character/EmotesFeature.js';
 import { withFeelings, FeelingFeature } from '../character/FeelingFeature.js';
 import { withGoals, GoalsFeature } from '../character/GoalsFeature.js';
 import { withOwnMind, OwnMindFeature } from '../collective/OwnMindFeature.js';
@@ -8,6 +9,7 @@ import { addFake, getFake } from '../inference/fake.js';
 import { addHttp, addLMStudio, addOllama, getHttp, getLMStudio, getOllama } from '../inference/presets.js';
 import { addJev, getJev } from '../inference/system-one.js';
 import { withKnowledge, KnowledgeFeature } from '../mind/KnowledgeFeature.js';
+import { withSkills, SkillsFeature } from '../mind/SkillsFeature.js';
 import { withMap, MapFeature } from '../mind/MapFeature.js';
 import { withTalk, TalkFeature } from '../mind/TalkFeature.js';
 import { withInventory, InventoryFeature } from '../perception/carrying.js';
@@ -60,6 +62,8 @@ Object.assign(ArcDirector.prototype, {
 	getHearing: featureGetter(HearingFeature),
 	withTalk,
 	getTalk: featureGetter(TalkFeature),
+	withEmotes,
+	getEmotes: featureGetter(EmotesFeature),
 	withFeelings,
 	getFeelings: featureGetter(FeelingFeature),
 	withAcquaintance,
@@ -68,6 +72,8 @@ Object.assign(ArcDirector.prototype, {
 	getMap: featureGetter(MapFeature),
 	withKnowledge,
 	getKnowledge: featureGetter(KnowledgeFeature),
+	withSkills,
+	getSkills: featureGetter(SkillsFeature),
 	withRTS,
 	getRTS: featureGetter(RTSFeature),
 	withRPG,

@@ -78,6 +78,10 @@ export function findBuildings(chunks:Iterable<DemoChunk>):Building[] {
 			const c = chunk.worldCellCenter(door.localX, door.localZ);
 			const dx = door.localX === minLX ? -1 : door.localX === maxLX ? 1 : 0;
 			const dz = dx !== 0 ? 0 : door.localZ === minLZ ? -1 : 1;
+			// A second door in the same walls is a back door of the house the first found, not a house of its own.
+			if (out.some((b) => b.chunk === chunk && b.walls.minX === walls.minX && b.walls.maxX === walls.maxX && b.walls.minZ === walls.minZ && b.walls.maxZ === walls.maxZ)) {
+				continue;
+			}
 			out.push({
 				name: (door.name ?? '').replace(/Door$/, ''),
 				chunk,

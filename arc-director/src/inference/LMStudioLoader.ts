@@ -119,6 +119,8 @@ export class LMStudioLoader {
 	public readonly maxParallel = new Map<string, number>();
 	private _probed = false;
 	private _instances:LoadedInstance[] = [];
+	/** Each model's type by its key, as the catalog has it (`llm`, `embedding`). */
+	private readonly _types = new Map<string, string>();
 	/** Requests per model that passed `ensureReady` and have not finished. */
 	private readonly _inFlight = new Map<string, number>();
 	private _readyChain:Promise<void> = Promise.resolve();
@@ -143,7 +145,7 @@ export class LMStudioLoader {
 	}
 
 	public hasReusable(model:string):boolean {
-		return this._instances.some((inst) => this.instanceMatches(inst, model) && loadConfigFits(inst.config, this._deps.loadOf(model)));
+		return this._instances.some((inst) => this.instanceMatches(inst, model) && this.fits(inst, model));
 	}
 
 	/** A first request JIT-loaded `model`: it counts as loaded from now on. */
@@ -210,6 +212,11 @@ export class LMStudioLoader {
 			throw new Error('inference models: no catalog');
 		}
 		this._instances = readLoadedInstances(json.models);
+		for (const row of json.models) {
+			if (isRecord(row) && typeof row.key === 'string' && typeof row.type === 'string') {
+				this._types.set(row.key, row.type);
+			}
+		}
 		this._deps.catalog(json.models);
 	}
 
@@ -228,7 +235,7 @@ export class LMStudioLoader {
 		if (same.length > 0 && this.isBusy(model)) {
 			return;
 		}
-		const stale = same.filter((inst) => !loadConfigFits(inst.config, this._deps.loadOf(model)));
+		const stale = same.filter((inst) => !this.fits(inst, model));
 		for (const inst of stale) {
 			await this.unloadInstance(inst.id);
 		}
@@ -267,16 +274,30 @@ export class LMStudioLoader {
 		throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 	}
 
+	/** Whether `model` is an embedding model: it is small, so it never has others unloaded, and it takes few load settings. */
+	private isEmbedding(model:string):boolean {
+		return [...this._types].some(([key, type]) => type === 'embedding' && modelIDsMatch(key, model));
+	}
+
+	/** Whether `inst` serves `model` as it is to be loaded. */
+	private fits(inst:LoadedInstance, model:string):boolean {
+		return this.isEmbedding(model) || loadConfigFits(inst.config, this._deps.loadOf(model));
+	}
+
 	private loadBody(model:string):Record<string, unknown> {
 		const load = this._deps.loadOf(model);
+		// LM Studio turns down an embedding model's load that names a chat model's settings.
+		const isEmbedding = this.isEmbedding(model);
 		const body:Record<string, unknown> = {
 			model,
-			flash_attention: this._deps.load.flashAttention !== false,
-			offload_kv_cache_to_gpu: this._deps.load.offloadKvCacheToGpu !== false,
-			eval_batch_size: this._deps.load.evalBatchSize ?? 512,
+			...isEmbedding ? {} : {
+				flash_attention: this._deps.load.flashAttention !== false,
+				offload_kv_cache_to_gpu: this._deps.load.offloadKvCacheToGpu !== false,
+				eval_batch_size: this._deps.load.evalBatchSize ?? 512,
+			},
 			echo_load_config: true,
 		};
-		if (load.parallel !== undefined) {
+		if (load.parallel !== undefined && !isEmbedding) {
 			body.parallel = load.parallel;
 		}
 		if (load.contextLength !== undefined) {
@@ -301,10 +322,17 @@ export class LMStudioLoader {
 		});
 	}
 
-	/** Unload what is in the way of `keep`: anything loaded that is neither it nor another configured model. */
+	/**
+	 * Unload what is in the way of `keep`: any chat model loaded that is neither it nor another configured model. Nothing is
+	 * in the way of an embedding model, which may be another provider's on the same server (its chat model was unloaded in
+	 * the middle of a think, again and again).
+	 */
 	private async freeVram(keep:string):Promise<boolean> {
+		if (this.isEmbedding(keep)) {
+			return false;
+		}
 		const configured = this._deps.configured();
-		const victims = this._instances.filter((inst) => !this.instanceMatches(inst, keep)
+		const victims = this._instances.filter((inst) => inst.type !== 'embedding' && !this.instanceMatches(inst, keep)
 			&& !configured.some((model) => this.instanceMatches(inst, model))
 			&& !this.isBusy(inst.key) && !this.isBusy(inst.id));
 		if (victims.length === 0) {
@@ -333,7 +361,7 @@ export class LMStudioLoader {
 		}
 		const same = this._instances.filter((inst) => this.instanceMatches(inst, model));
 		const want = this._deps.loadOf(model);
-		const fitting = same.filter((inst) => loadConfigFits(inst.config, want));
+		const fitting = same.filter((inst) => this.fits(inst, model));
 		const exact = want.contextLength === undefined ? undefined : fitting.find((inst) => instanceContextLength(inst.config) === want.contextLength);
 		const keep = exact ?? fitting[0];
 		if (!keep || this.isBusy(model)) {

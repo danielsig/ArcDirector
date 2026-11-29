@@ -48,6 +48,8 @@ export type ThinkSlate = {
 	error:string;
 	/** Until when it shakes, in game time. */
 	wrongUntil:number;
+	/** Game time its first words came. */
+	at:number;
 	/** When its think began, on the wall clock (ms): models do not stop for a paused game. */
 	began:number;
 	/** How long its think took, once over (ms). */
@@ -178,7 +180,7 @@ export class ThinkShow {
 			return writing;
 		}
 		const began = this._began.get(who);
-		const fresh:ThinkSlate = { seq: ++this._seq, id: who, name: anchor.name, color: this.colorOf(who), why: began?.why ?? '', thought: '', arc: '', state: 'writing', error: '', wrongUntil: 0, began: began?.at ?? performance.now(), ms: 0, until: Infinity, lastTick: 0 };
+		const fresh:ThinkSlate = { seq: ++this._seq, id: who, name: anchor.name, color: this.colorOf(who), why: began?.why ?? '', thought: '', arc: '', state: 'writing', error: '', wrongUntil: 0, began: began?.at ?? performance.now(), ms: 0, at: Time.time, until: Infinity, lastTick: 0 };
 		this._writing.set(who, fresh);
 		this.thinks.push(fresh);
 		this.thinks.splice(0, this.thinks.length - THINK_LOG_CAP);

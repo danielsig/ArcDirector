@@ -1,1 +1,2 @@
-
+EastBrazier [brazier] unseen EastBrazier is a brazier.
+WestBrazier [brazier] unseen WestBrazier is a brazier.

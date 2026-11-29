@@ -413,6 +413,8 @@ export type MindFields<TCtx> = {
 	arcStarted(arc:Arc):void;
 	/** Its voice's arc stopped or parked. */
 	arcEnded():void;
+	/** A step its last reply wrote at the root failed, though the program went on: what it is told of that reply. */
+	stepFailed(result:ArcResult):void;
 	/** How one of its own laws went, for its next prompt to pin. */
 	ingestLawResult(law:string, result:ArcResult):void;
 	/**
@@ -478,6 +480,11 @@ export class Mind<TCtx = unknown> {
 	/** Accepted arcs in a row that only talked or waited. */
 	private _talkStreak = 0;
 	private _thinks = 0;
+	/**
+	 * Its last reply's first failure (a step that failed, or a part that never ran), until its next think: what it is told
+	 * of that reply, though the steps after it went well. A refused spawn, then a line that went well, read "ok" and hid it.
+	 */
+	private _failed:ArcResult | undefined;
 	/** Whom it named since its last think began, and in the think before: what its last prompt showed. */
 	private _named = new Set<string>();
 	private _lastNamed = new Set<string>();
@@ -519,6 +526,9 @@ export class Mind<TCtx = unknown> {
 			},
 			arcStarted: (arc) => this._deps.queue?.beginArc(this.id, arc),
 			arcEnded: () => this._deps.queue?.endArc(this.id),
+			stepFailed: (result) => {
+				this._failed ??= result;
+			},
 			ingestLawResult: (law, result) => this.ingestLawResult(law, result),
 			sighted: (clauses, seen) => this.memory.sighted(clauses, seen),
 			adopt: (from, id) => this.adopt(from, id),
@@ -731,7 +741,11 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** The result of the arc this mind gave its voice, or of a failed think. The next prompt shows it. */
-	public ingestResult(result:ArcResult, wake = true):void {
+	public ingestResult(given:ArcResult, wake = true):void {
+		if (given.status === 'failed') {
+			this._failed ??= given;
+		}
+		const result = given.status === 'ok' && this._failed ? this._failed : given;
 		this.lastResult = result;
 		const walk = result.verb === 'go_to' ? ['go_to'] : [];
 		if (result.status === 'stopped') {
@@ -1285,6 +1299,7 @@ export class Mind<TCtx = unknown> {
 			.join('\n');
 		const meaning = await this.memory.meanings(perceptionText, this._pendingAbout);
 		const intrusions = this.memory.intrude(perceptionText, this._pendingEvents.flatMap((e) => mergeTags(e.tags, e.who)).concat(this._wokenBy ?? []), meaning.seen, meaning.lens);
+		await Promise.all((this._deps.features ?? []).map((feature) => feature.prepare(this)));
 		const parts = this.promptParts();
 		const changes = this.memory.noteSeen();
 		const { recalled, ...lines } = this.memory.lines(perceptionText, this._pendingAbout, meaning.recalled, meaning.lens);
@@ -1355,6 +1370,12 @@ export class Mind<TCtx = unknown> {
 			// What did not run, never what was written there: any other refusal is the rest of the reply.
 			const parts = err instanceof RejectedParts ? err : new RejectedParts([restOfReply(err)]);
 			this.pushEvent({ kind: 'dropped', text: `Part of your last reply did not run: ${parts.note}.`, knownBy: this.ownKnowers(), tags: ['fail'] });
+			// The reply failed where it was dropped, however the rest goes: it thinks again, as after any failure (a gamemaster's
+			// spawn dropped this way left only its line "I have built a house" to run, and it never woke).
+			const verb = parts.parts.flatMap((part) => part.steps)[0]?.verb ?? '';
+			this._failed ??= { status: 'failed', verb, reason: parts.note };
+			this.lastResult = this._failed;
+			this._deps.queue?.enqueueArcEnd(this.id, `arc failed at ${verb || 'its reply'}`, FAILED_ARC_SCORE);
 			return kept;
 		}
 	}
@@ -1362,6 +1383,7 @@ export class Mind<TCtx = unknown> {
 	/** Asks the model until it has an Arc. `kept` collects the steps of a reply that stand while others go back. */
 	private async writeArc(kept:Arc, chat:ModelChat, rethink = false):Promise<Arc | null> {
 		this._thinks += 1;
+		this._failed = undefined;
 		const every = this.setting('forgetEvery');
 		if (every > 0 && this._thinks % every === 0) {
 			this.forgetFaded();
@@ -1404,8 +1426,7 @@ export class Mind<TCtx = unknown> {
 			currency: this.setting('currency'),
 			minChoices: this.setting('minChoices'),
 			explicitThinkAllowedInside: this.setting('explicitThinkAllowedInside'),
-			tools: toolNames,
-			toolArgs: toolFirstArgs(offered),
+			tools: offered,
 			style: this.thinksWith.promptStyle,
 		});
 		// This think has read its laws' results: from now on they are only remembered.

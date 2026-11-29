@@ -3,7 +3,7 @@ import type { JsonValue } from '../json.js';
 import type { RestsOn } from '../memory/store.js';
 import type { ArgPath } from './constraints.js';
 import { isRecord } from '../json.js';
-import { argKind, CHOOSE_VERB, GROUP_VERB, IF_VERB, INSTEAD_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
+import { argKind, argOf, CHOOSE_VERB, GROUP_VERB, IF_VERB, INSTEAD_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
 
 /**
  * Whether the step after this one runs, judged by how this one went: `if_ok` (`&&`) only when it succeeded,
@@ -223,6 +223,9 @@ export function mapArgs(arc:Arc, verbs:VerbRegistry, map:(text:string, kind:stri
 			}
 			else if (typeof value === 'string') {
 				args[key] = map(value, argKind(spec, key));
+			}
+			else if (Array.isArray(value) && argOf(spec, key)?.holdsIDs) {
+				args[key] = value.map((word) => (typeof word === 'string' ? map(word, 'id') : word)) as StepArg;
 			}
 			else if (isCountMap(value)) {
 				args[key] = mapCountMap(value, map);

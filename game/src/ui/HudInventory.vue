@@ -13,7 +13,7 @@ const live = usePrefs();
 </script>
 
 <template>
-	<div class="hud-inv" :class="{ touch: hud.touch }">
+	<div class="hud-inv" :class="{ touch: hud.touch, beside: hud.agent }">
 		<div class="line" v-if="hud.heldLeft || hud.heldRight || hud.back">
 			<span v-if="hud.heldLeft">L {{ hud.heldLeft }}</span>
 			<span v-if="hud.heldRight">R {{ hud.heldRight }}</span>
@@ -73,6 +73,11 @@ const live = usePrefs();
 .slot.on {
 	border-color: #e8d5a0;
 	color: #fff6d8;
+}
+
+/* Left of the gamemaster's input box. */
+.beside {
+	max-width: max(160px, calc(50% - 370px));
 }
 
 /* Under a finger: big enough to hit, on one row so the stick above stays clear. */

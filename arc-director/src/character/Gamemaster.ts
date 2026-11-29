@@ -1,9 +1,10 @@
 import { showNamingText } from './text-with-ids.js';
 import { stepDoing } from '../arc/stock-verbs.js';
 import { scalarVal } from '../expr/eval.js';
-import type { ExprVal } from '../expr/expr-types.js';
+import { LIST_CAP, type ExprVal } from '../expr/expr-types.js';
+import { asList, memberEntity } from '../collective/who.js';
 import type { Scalar } from '../json.js';
-import { hand } from '../internals.js';
+import { hand, internalsOf } from '../internals.js';
 import { Mind, type MindJSON } from '../mind/mind.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { Gauge } from '../director/director-types.js';
@@ -76,9 +77,9 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		return false;
 	}
 
-	/** Any character with a mind its host lets it command: never the Player, nor one the host drives. */
+	/** Any character its host lets it command that has a mind, or none but a feature says is its own (an extra it spawned): never the Player. */
 	public override canCommand(character:Character<TCtx>):boolean {
-		return character.mind !== null && this._canCommand(character);
+		return (character.mind !== null || internalsOf(this._director).features.some((feature) => feature.canCommand(this, character))) && this._canCommand(character);
 	}
 
 	public override getFollower(id:string):Character<TCtx> | undefined {
@@ -90,18 +91,23 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		return true;
 	}
 
-	/** Its gauges by name, each read as it is now. */
+	/** The characters it commands, as `units`, and its gauges by name, each read as it is now. */
 	public override watchKernels():WatchKernels | undefined {
 		const read = Object.entries(this.gauges).flatMap(([name, gauge]):[string, ExprVal][] => {
 			const value = readGauge(gauge);
 			return value === undefined ? [] : [[name, scalarVal(value)]];
 		});
-		return read.length > 0 ? { bindings: Object.fromEntries(read) } : undefined;
+		const commanded = this.commanded();
+		return { bindings: { ...Object.fromEntries(read), units: asList(commanded.map((character) => memberEntity(character, this.id))) }, listCap: Math.max(LIST_CAP, commanded.length) };
+	}
+
+	private commanded():Character<TCtx>[] {
+		return this._director.characters().filter((character) => this.canCommand(character));
 	}
 
 	/** Its block of the prompt, in place of a character's laws: the characters it commands, its gauges, and its laws. */
 	public promptSection(mind:Mind<TCtx>):string {
-		const commanded = this._director.characters().filter((character) => this.canCommand(character));
+		const commanded = this.commanded();
 		const rows = commanded.slice(0, COMMANDED_ROWS).map((character) => [
 			mind.nameOf(character.id),
 			character.tags.join(', '),

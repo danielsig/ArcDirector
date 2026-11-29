@@ -17,14 +17,14 @@ type Server = {
  * An LM Studio server in memory, through a fake fetch: its models by key, each with its loaded instances. Without
  * `manages`, `api/v1/models` is a 404, as on Ollama or a plain OpenAI server. It gives a load at most `maxParallel` slots.
  */
-function server(models:Record<string, Instance[]>, opts:{ manages?:boolean; maxParallel?:number } = {}):Server {
+function server(models:Record<string, Instance[]>, opts:{ manages?:boolean; maxParallel?:number; embedding?:string } = {}):Server {
 	const calls:string[] = [];
 	const bodies:Record<string, unknown>[] = [];
 	const manages = opts.manages ?? true;
 	const fetch = (async () => ({
 		ok: manages,
 		status: manages ? 200 : 404,
-		json: async () => ({ models: Object.entries(models).map(([key, loaded]) => ({ key, type: 'llm', loaded_instances: loaded })) }),
+		json: async () => ({ models: Object.entries(models).map(([key, loaded]) => ({ key, type: key === opts.embedding ? 'embedding' : 'llm', loaded_instances: loaded })) }),
 	})) as unknown as typeof globalThis.fetch;
 	const post = async (url:string, body:Record<string, unknown>):Promise<Record<string, unknown>> => {
 		const unload = url.endsWith('unload');
@@ -67,6 +67,18 @@ describe('LMStudioLoader', () => {
 		assert.equal(lm.present, true);
 		assert.deepEqual(calls, ['load gemma']);
 		assert.deepEqual(bodies[0], { model: 'gemma', flash_attention: true, offload_kv_cache_to_gpu: true, eval_batch_size: 512, echo_load_config: true, parallel: 4, context_length: 8192 });
+	});
+
+	it('loads an embedding model beside a chat model no provider of its own is configured with, with none of a chat model\'s settings', async () => {
+		const { loader, calls, bodies } = server({ gemma: [{ id: 'gemma', config: {} }], embed: [] }, { embedding: 'embed' });
+		const lm = loader({ embed: {} });
+		await lm.ensureReady('embed');
+		await lm.ensureReady('embed');
+		assert.deepEqual(calls, ['load embed']);
+		assert.deepEqual(bodies[0], { model: 'embed', echo_load_config: true });
+		// A chat model making room leaves it loaded too.
+		await loader({ qwen: {} }).ensureReady('qwen');
+		assert.deepEqual(calls.slice(1), ['unload gemma', 'load qwen']);
 	});
 
 	it('reloads an instance of another context, and makes room by unloading only what no configured model is', async () => {

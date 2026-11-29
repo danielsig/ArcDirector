@@ -5,10 +5,10 @@ import { createServer } from 'vite';
 
 const files = process.argv.length > 2 ? process.argv.slice(2) : globSync('src/**/*.test.ts').sort();
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
-// The tests share this process and never draw, but Three loads pictures through `document`. Set only now:
+// The tests share this process and never draw, but Three loads pictures through `document`, and the GPU is asked of it. Set only now:
 // Vite's config loads Vue, which takes any `document` for a browser's.
 const image = { addEventListener() {}, removeEventListener() {} };
-globalThis.document ??= { createElementNS: () => image };
+globalThis.document ??= { createElementNS: () => image, createElement: () => ({ getContext: () => null }) };
 try {
 	for (const file of files) {
 		await server.ssrLoadModule(`/${file}`);

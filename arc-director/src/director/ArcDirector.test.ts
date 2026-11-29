@@ -2690,6 +2690,157 @@ describe('choose', () => {
 		await assert.rejects(build('C', { choose: { goal: 'g', choices: { a: 'go_to(Keep)' } }, mind: {} }), /both choose and mind/);
 		await assert.rejects(build('D', { systemOne: 'laya', choose: { goal: 'g', choices: { a: 'go_to(Keep)' } } }), /'D' names System One 'laya', which was never added/);
 	});
+
+	type Asked = { state:string; goal:string; criteria:Record<string, string> };
+
+	/** A promise and what settles it, for a pick or a verb that is to wait. */
+	function gate<T = void>():{ wait:Promise<T>; open:(value:T)=>void } {
+		let open!:(value:T)=>void;
+		return { wait: new Promise<T>((resolve) => { open = resolve; }), open };
+	}
+
+	/** Ann, whom the game drives, with `pick` for a System One (none without it): `ran` lists her verbs, each waiting for the next of `holds`. */
+	async function driven(pick?:Picker, holds:Promise<void>[] = []):Promise<{ director:ArcDirector<Ctx>; ann:Character<Ctx>; ran:string[]; asked:Asked[] }> {
+		const ran:string[] = [];
+		const asked:Asked[] = [];
+		const director = new ArcDirector<Ctx>()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.onVerb(async (call) => {
+				ran.push(`${call.verb}(${String(call.args.target ?? '')})`);
+				await holds.shift();
+				return { status: 'ok', verb: call.verb };
+			})
+			.withContext((id) => ({ paragraph: scene(), id }))
+			.addCharacter('Ann')
+			.addFake();
+		if (pick) {
+			director.addFake({ name: 'picker', pick: (state, goal, criteria) => {
+				asked.push({ state, goal, criteria });
+				return pick(state, goal, criteria);
+			} }).models.withDefaultSystemOne('picker');
+		}
+		await director.connect();
+		return { director, ann: director.character('Ann')!, ran, asked };
+	}
+
+	it('has a runner choose in code among an Arc, Arc text and the game\'s own code: it runs the Arc picked, and calls the code', async () => {
+		const answers = ['greet', 'leave', 'gate'];
+		const { director, ann, ran, asked } = await driven(async () => answers.shift()!);
+		const called:string[] = [];
+		const choices = {
+			greet: { help: (name:(id:string)=>string) => `you greet ${name('Bram')}`, run: () => called.push('greet') },
+			leave: 'go_to(Keep)',
+			gate: parseArc('go_to(EastGate)', ann.verbs),
+		};
+		assert.equal(await ann.choose((name) => `${name('Bram')} waves`, choices), 'greet');
+		assert.deepEqual([called, ran, ann.record.empty], [['greet'], [], true], 'code is called at once, and is no step of a program');
+		assert.equal(await ann.choose('Bram waves', choices), 'leave');
+		await waitFor(() => !ann.busy);
+		assert.equal(await ann.choose('Bram waves', choices), 'gate');
+		await waitFor(() => !ann.busy);
+		assert.deepEqual([called, ran], [['greet'], ['go_to(Keep)', 'go_to(EastGate)']]);
+		const { state, goal, criteria } = asked[0]!;
+		assert.deepEqual({ goal, criteria }, { goal: 'Bram waves', criteria: { greet: 'you greet Bram', leave: 'go_to(Keep)', gate: 'go_to(EastGate)' } }, 'one question reads all three');
+		assert.match(state, /^You are Ann\./);
+		director.dispose();
+	});
+
+	it('words the goal and the game\'s own lines in the names of the mind of the one choosing, and answers a pick with nothing to call', async () => {
+		const asked:Asked[] = [];
+		const director = await new ArcDirector<Ctx>()
+			.addFake()
+			.addFake({ name: 'picker', pick: async (state, goal, criteria) => {
+				asked.push({ state, goal, criteria });
+				return 'nod';
+			} })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.withContext((id) => ({ paragraph: scene(), id }))
+			.withNames((observer, target) => (target.id === 'Bram' ? 'Stranger' : target.id))
+			.addCharacter('Ann', { mind: {}, systemOne: 'picker' })
+			.connect();
+		assert.equal(await director.character('Ann')!.choose((name) => `${name('Bram')} waves`, { nod: { help: (name) => `you nod at ${name('Bram')}` }, turn: { help: 'you turn away' } }), 'nod');
+		assert.deepEqual([asked[0]!.goal, asked[0]!.criteria], ['Stranger waves', { nod: 'you nod at Stranger', turn: 'you turn away' }]);
+		director.dispose();
+	});
+
+	it('takes a lone choice unasked, and one at random with no System One or no answer from it', async () => {
+		const sure = await driven(async () => 'never');
+		assert.equal(await sure.ann.choose('g', { only: 'go_to(Keep)' }), 'only');
+		await waitFor(() => !sure.ann.busy);
+		assert.deepEqual([sure.ran, sure.asked.length], [['go_to(Keep)'], 0]);
+		const called:string[] = [];
+		const either = { nod: { help: 'you nod', run: () => called.push('nod') }, bow: { help: 'you bow', run: () => called.push('bow') } };
+		assert.ok(['nod', 'bow'].includes((await sure.ann.choose('g', either))!), 'it named no choice, nor did the chat model');
+		sure.director.dispose();
+
+		const none = await driven();
+		assert.equal(none.ann.activeVerbs().has('choose'), false);
+		const picked = await none.ann.choose('g', either);
+		assert.ok(['nod', 'bow'].includes(picked!));
+		assert.deepEqual(called.slice(1), [picked]);
+		await assert.rejects(none.ann.choose('g', {}), /Ann: choose with no choices/);
+		none.director.dispose();
+	});
+
+	it('refuses Arc text that does not parse, before anything is asked', async () => {
+		const { director, ann, asked } = await driven(async () => 'a');
+		await assert.rejects(ann.choose('g', { a: 'go_to(', b: 'go_to(Keep)' }));
+		assert.equal(asked.length, 0);
+		director.dispose();
+	});
+
+	it('runs nothing of a pick gone stale: stopped, off its director or loaded over while asked, or an Arc picked once another program began', async () => {
+		const called:string[] = [];
+		const choices = { smile: { help: 'you like it', run: () => called.push('smile') }, leave: 'go_to(Keep)' };
+		for (const stale of ['stop', 'remove', 'load'] as const) {
+			const pick = gate<string>();
+			const { director, ann, ran } = await driven(() => pick.wait);
+			const choosing = ann.choose('Bram pats your head', choices);
+			if (stale === 'stop') {
+				ann.replaceProgram();
+			}
+			else if (stale === 'remove') {
+				director.removeCharacter('Ann');
+			}
+			else {
+				director.load(JSON.parse(JSON.stringify(director.toJSON())));
+			}
+			pick.open('smile');
+			assert.equal(await choosing, undefined, stale);
+			assert.deepEqual([called, ran], [[], []], stale);
+			director.dispose();
+		}
+		const picks = [gate<string>(), gate<string>()];
+		const { director, ann, ran } = await driven(() => picks.shift()!.wait);
+		const [first, second] = [...picks];
+		const arc = ann.choose('Bram pats your head', choices);
+		await ann.enact(parseArc('go_to(EastGate)', ann.verbs));
+		first!.open('leave');
+		assert.equal(await arc, undefined, 'the program begun meanwhile is newer than the Arc picked');
+		const code = ann.choose('Bram pats your head', choices);
+		await ann.enact(parseArc('go_to(EastGate)', ann.verbs));
+		second!.open('smile');
+		assert.equal(await code, 'smile', 'the game\'s own code is no program: it is called still');
+		assert.deepEqual([called, ran], [['smile'], ['go_to(EastGate)', 'go_to(EastGate)']]);
+		director.dispose();
+	});
+
+	it('asks its System One how a new plan meets the one running, the same way', async () => {
+		const hold = gate();
+		const { director, ann, ran, asked } = await driven(async () => 'both', [hold.wait]);
+		const program = ann.enact(parseArc('go_to(Keep) ; go_to(EastGate)', ann.verbs));
+		await waitFor(() => ran.length === 1);
+		await ann.enact(parseArc('go_to(Keep) ; go_to(Well)', ann.verbs));
+		assert.match(asked[0]!.goal, /^Merge your new plan into the one you are running/);
+		assert.deepEqual(asked[0]!.criteria, { keep: 'go_to(EastGate)', new: 'go_to(Well)', both: 'go_to(EastGate) && go_to(Well)', new_first: 'go_to(Well) && go_to(EastGate)' });
+		hold.open();
+		await program;
+		assert.deepEqual(ran, ['go_to(Keep)', 'go_to(EastGate)', 'go_to(Well)']);
+		director.dispose();
+	});
 });
 
 describe('models', () => {

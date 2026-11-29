@@ -2,7 +2,7 @@ import { formatArc } from '../arc/arc-format.js';
 import { parseArcText } from '../arc/arc-parse.js';
 import type { Arc, StepArg } from '../arc/arc-types.js';
 import { lawGroup, type Law, type LawSpec } from '../arc/laws.js';
-import { DEFAULT_COOLDOWN } from '../arc/run.js';
+import { DEFAULT_COOLDOWN, type ArcPick } from '../arc/run.js';
 import { CHOOSE_VERB } from '../arc/stock-verbs.js';
 import { validateArc } from '../arc/validate.js';
 import type { ArcRunner, RunnerOptions } from '../character/arc-runner.js';
@@ -190,7 +190,6 @@ export class Runners<TCtx> {
 		const kit = this.kitFor(id, spec);
 		const character:Character<TCtx> = new Character<TCtx>({
 			...this.runnerDeps(id, spec, kit, () => character),
-			pick: () => internalsOf(director).pick(character),
 			persona,
 			tags: spec.tags,
 			mindSettings: spec.mind,
@@ -247,7 +246,6 @@ export class Runners<TCtx> {
 		const mind = json ? Mind.fromJSON<TCtx>(json.mind) : new Mind<TCtx>(spec.mind);
 		const collective:Collective<TCtx> = new Collective<TCtx>({
 			...this.runnerDeps(id, spec, this.kitFor(id, spec, true), () => collective),
-			pick: () => internalsOf(director).pick(collective),
 			defaultLawWho: 'units',
 			persona,
 			mind,
@@ -291,7 +289,6 @@ export class Runners<TCtx> {
 		const mind = json ? Mind.fromJSON<TCtx>(json.mind) : new Mind<TCtx>(spec.mind);
 		const gamemaster:Gamemaster<TCtx> = new Gamemaster<TCtx>({
 			...this.runnerDeps(id, spec, this.gamemasterKit(spec), () => gamemaster),
-			pick: () => internalsOf(this._director).pick(gamemaster),
 			persona,
 			mind,
 			director: this._director,
@@ -577,7 +574,8 @@ export class Runners<TCtx> {
 	/** The deps every runner gets: dispatch through the director, its catalog, its kit. `runner` is the one built from them. */
 	private runnerDeps(id:string, spec:{ laws?:LawSpec[]; maxLaws?:number; cooldown?:number }, kit:KitSource<TCtx>, runner:()=>ArcRunner<TCtx>):RunnerOptions<TCtx> {
 		const director = this._director;
-		const { dispatcher, watches, worldVerbs } = internalsOf(director);
+		const { dispatcher, watches, worldVerbs, pick, systemOneOf } = internalsOf(director);
+		const systemOne:ArcPick = (goal, choices, last) => pick(runner(), goal, choices, last);
 		return {
 			id,
 			verbs: director.verbs,
@@ -588,8 +586,10 @@ export class Runners<TCtx> {
 			goTo: (target, opts) => dispatcher.goTo(runner().id, 'go_to', { target }, opts),
 			aimGroup: (step) => dispatcher.aimGroup(runner(), step),
 			walkToGroup: (verb, ids, opts) => worldVerbs.walkToGroup(runner(), verb, ids, opts),
+			getRequiredChannels: (step) => internalsOf(director).features.flatMap((feature) => feature.getRequiredChannels(runner(), step)),
 			talk: () => director.getFeature(TalkFeature<TCtx>),
 			catalog: watches.kernels ? () => watches.catalog(runner()) : undefined,
+			systemOne: () => (systemOneOf(runner()) ? systemOne : undefined),
 			stepStarts: (step) => internalsOf(director).features.forEach((feature) => feature.stepStarts(runner(), step)),
 			stepEnded: (step, result) => internalsOf(director).features.forEach((feature) => feature.stepEnded(runner(), step, result)),
 			kit,

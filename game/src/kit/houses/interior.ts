@@ -10,6 +10,8 @@ export class Interior extends Component {
 	public bounds:Bounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
 	/** A room of a larger place (a crypt hall), not a building with an outdoors around it. */
 	public room = false;
+	/** The way a house faces: out of its door. Its front, as what is put against it reads it (`against=[Cottage, back]`). */
+	public facing:{ x:number; z:number } | undefined;
 
 	/** A house's roof fades while the player stands under it. */
 	public override lateUpdate():void {
@@ -39,10 +41,12 @@ export class Interior extends Component {
 
 const DOORWAY = 0.7;
 
+const areaOf = ({ minX, maxX, minZ, maxZ }:Bounds):number => (maxX - minX) * (maxZ - minZ);
+
 export function enclosureAt(world:DemoWorld, x:number, z:number):GameObject | undefined {
 	let hit:GameObject | undefined;
 	world.forEachComponent(Interior, (box, go) => {
-		if (!hit && inBounds(box.bounds, x, z)) {
+		if (inBounds(box.bounds, x, z) && (!hit || areaOf(box.bounds) < areaOf(hit.getComponent(Interior)!.bounds))) {
 			hit = go;
 		}
 	});

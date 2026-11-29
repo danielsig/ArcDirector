@@ -2,7 +2,6 @@ import { reactive } from 'vue';
 import wllamaWasm from '@wllama/wllama/esm/wasm/wllama.wasm?url';
 import {
 	BrowserProvider,
-	LM_STUDIO_URL,
 	Skaldic,
 	SKALDIC_BROWSER_MODELS,
 	fetchModelCatalog,
@@ -17,6 +16,7 @@ import {
 	type ModelInfo,
 	type ModelSpec,
 } from 'arc-director';
+import { LM_STUDIO_ROOT } from './lm-studio-root';
 import { prefs, setPrefs, watchPrefs, type InferenceKind, type Prefs, type SystemOneKind } from '../prefs';
 import type { HudModelOption } from '../ui/hud-model';
 
@@ -91,8 +91,6 @@ export function queuesOrders(model:string | undefined):boolean {
 /** The model the LM Studio steps ask for: the best that runs on most GPUs. */
 export const LM_STUDIO_MODEL = { id: 'google/gemma-4-e4b', label: 'Gemma 4 E4B' };
 
-/** Where LM Studio answers: through the dev server's `/inference` proxy, or straight from a hosted build (LM Studio's CORS must be on). */
-export const LM_STUDIO_ROOT = import.meta.env.DEV ? '/inference' : LM_STUDIO_URL.replace(/\/v1$/, '');
 
 /** LM Studio's models as its server last listed them: loaded ones first, embeddings left out. */
 export const lmStudio = reactive({

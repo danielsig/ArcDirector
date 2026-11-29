@@ -3,10 +3,33 @@ import { Component } from '../core/Component.js';
 import { toonClip } from '../assets/toon-model.js';
 import { MeshRenderer } from './MeshRenderer.js';
 
+/** A clip as a layer plays it ({@link Animator.setLayer}). */
+export interface LayerClip {
+	clip:string;
+	/** The bones it moves, each with every bone below it, by a part of their names (`LeftShoulder`, `Neck`). Default: all it has. */
+	only?:readonly string[];
+	/** Repeats until the layer changes; else it plays once and holds its last pose. */
+	loop?:boolean;
+	/** From and to seconds of it. Default: all of it. */
+	from?:number;
+	to?:number;
+	rate?:number;
+	/** Seconds it fades in, and out as its layer ends. Default: the animator's `fade`. */
+	fade?:number;
+}
+
+/** A clip under way on a layer, and how far it has faded in. */
+interface LayerPlay extends LayerClip {
+	time:number;
+	weight:number;
+	/** Its tracks on the model as it is now; null until looked up. */
+	tracks:{ bone:THREE.Bone; sample:THREE.Interpolant; isTurn:boolean }[] | null;
+}
+
 /**
  * Plays clips on this object's toon model (`MeshRenderer` with a {@link registerToonModel} mesh).
  * Set `clip` to cross-fade to another one; unknown names keep the current clip. {@link playOnce}
- * plays a move (a sword chop) over it once, then fades back. Every frame starts from the clip's
+ * plays a move (a sword chop) over it once, then fades back, and {@link setLayer} clips over parts of the body. Every frame starts from the clip's
  * pose, so code that turns bones after it (in `lateUpdate`) adds to that pose instead of piling up,
  * even on a held last frame (three's mixer skips bones whose clip value did not change).
  */
@@ -32,6 +55,30 @@ export class Animator extends Component {
 	/** The model's bones, and their pose as the mixer left it last frame (rotation, then position, per bone). */
 	private _bones:THREE.Bone[] = [];
 	private _pose:Float32Array | null = null;
+	/** What each layer plays, the newest last, in the order the layers began. */
+	private readonly _layers = new Map<string, { plays:LayerPlay[]; fadeOut:number | null }>();
+
+	/**
+	 * Plays `play` on layer `name` over the clip and the layers begun before it, on its bones only, so arms crossed go
+	 * with any stance; in place of what the layer played. `null` fades the layer out.
+	 */
+	public setLayer(name:string, play:LayerClip | null):void {
+		const layer = this._layers.get(name);
+		if (!play) {
+			if (layer) {
+				layer.fadeOut ??= layer.plays.at(-1)!.fade ?? this.fade;
+			}
+			return;
+		}
+		const next:LayerPlay = { ...play, time: play.from ?? 0, weight: 0, tracks: null };
+		if (layer) {
+			layer.fadeOut = null;
+			layer.plays.push(next);
+		}
+		else {
+			this._layers.set(name, { plays: [next], fadeOut: null });
+		}
+	}
 
 	/**
 	 * Plays `name` once over the current clip: from `from` to `to` seconds of it (default: all of
@@ -59,6 +106,9 @@ export class Animator extends Component {
 				}
 			});
 			this._pose = null;
+			this._layers.forEach(({ plays }) => plays.forEach((play) => {
+				play.tracks = null;
+			}));
 		}
 		if (!this._mixer || !this._root) {
 			return;
@@ -93,6 +143,65 @@ export class Animator extends Component {
 			bone.quaternion.toArray(this._pose!, i * 7);
 			bone.position.toArray(this._pose!, i * 7 + 4);
 		});
+		this.updateLayers(this._root, dt);
+	}
+
+	/** Each layer's clips blended over the pose, and the layers that have faded out dropped. */
+	private updateLayers(root:THREE.Object3D, dt:number):void {
+		for (const [name, layer] of this._layers) {
+			const newest = layer.plays.at(-1)!;
+			for (const play of layer.plays) {
+				const step = dt / Math.max(layer.fadeOut ?? play.fade ?? this.fade, 1e-3);
+				play.weight = layer.fadeOut !== null ? Math.max(0, play.weight - step) : play === newest ? Math.min(1, play.weight + step) : play.weight;
+				this.applyLayer(root, play, dt);
+			}
+			// Whole again under the newest: what it took the place of goes.
+			layer.plays = newest.weight === 1 ? [newest] : layer.plays.filter((play) => layer.fadeOut === null || play.weight > 0);
+			if (layer.plays.length === 0) {
+				this._layers.delete(name);
+			}
+		}
+	}
+
+	private applyLayer(root:THREE.Object3D, play:LayerPlay, dt:number):void {
+		const clip = toonClip(root, play.clip);
+		if (!clip) {
+			return;
+		}
+		const tracks = play.tracks ??= this.layerTracks(clip, play.only);
+		const from = play.from ?? 0;
+		const to = Math.min(play.to ?? clip.duration, clip.duration);
+		for (const { bone, sample, isTurn } of tracks) {
+			const value = sample.evaluate(play.time) as ArrayLike<number>;
+			if (isTurn) {
+				bone.quaternion.slerp(TURN.fromArray(value), play.weight);
+			}
+			else {
+				bone.position.lerp(PLACE.fromArray(value), play.weight);
+			}
+		}
+		play.time += dt * (play.rate ?? 1);
+		if (play.time > to) {
+			play.time = play.loop && to > from ? from + (play.time - from) % (to - from) : to;
+		}
+	}
+
+	/** `clip`'s turns and places of the bones `only` names and those below them, or of every bone. */
+	private layerTracks(clip:THREE.AnimationClip, only:readonly string[] | undefined):NonNullable<LayerPlay['tracks']> {
+		const bones = new Map<string, THREE.Bone>();
+		for (const top of this._bones.filter((bone) => !only || only.some((part) => bone.name.includes(part)))) {
+			top.traverse((obj) => {
+				if ((obj as THREE.Bone).isBone) {
+					bones.set(obj.name, obj as THREE.Bone);
+				}
+			});
+		}
+		return clip.tracks.flatMap((track) => {
+			const [name, property] = track.name.split('.');
+			const bone = bones.get(name ?? '');
+			const isTurn = property === 'quaternion';
+			return bone && (isTurn || property === 'position') ? [{ bone, isTurn, sample: isTurn ? new THREE.QuaternionLinearInterpolant(track.times, track.values, 4, new Float32Array(4)) : new THREE.LinearInterpolant(track.times, track.values, 3, new Float32Array(3)) }] : [];
+		});
 	}
 
 	private updateOnce(root:THREE.Object3D, mixer:THREE.AnimationMixer):void {
@@ -125,6 +234,9 @@ export class Animator extends Component {
 		this._mixer?.stopAllAction();
 	}
 }
+
+const TURN = new THREE.Quaternion();
+const PLACE = new THREE.Vector3();
 
 /** Spliced clips per model instance, by move, chain and rest clip. */
 const spliced = new WeakMap<THREE.Object3D, Map<string, THREE.AnimationClip>>();

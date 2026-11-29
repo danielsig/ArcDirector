@@ -28,7 +28,7 @@ export {
 	lmStudioConfig, ollamaConfig, LM_STUDIO_URL, OLLAMA_URL, LM_STUDIO_LOAD, Http, LMStudio, Ollama, type HttpConfig,
 } from './inference/presets.js';
 
-export type { Arc, CountMap, Step } from './arc/arc-types.js';
+export type { Arc, CountMap, Step, StepArg } from './arc/arc-types.js';
 export { arcSteps, firstStep, isArc } from './arc/arc-types.js';
 export { ArcError, BlockedArcError } from './arc/arc-types.js';
 export { Channel } from './arc/Channel.js';
@@ -65,7 +65,7 @@ export { ArcRunner, type ArcRunnerJSON, type Holder, type ProgramMark, type Prog
 export { Character, type CharacterJSON, type CharacterOptions } from './character/Character.js';
 export { Gamemaster, type GamemasterJSON, type GamemasterOptions } from './character/Gamemaster.js';
 export { GAMEMASTER_VERBS, STOCK_GAMEMASTER_VERB_DEFS, type StockGamemasterVerb } from './character/gamemaster-verbs.js';
-export type { ChoicePrompt } from './character/choice.js';
+export type { Choice, ChoicePrompt, CodeChoice } from './character/choice.js';
 export { Mind, DEFAULT_TOOL_ROUNDS, type MindDeps, type MindJSON, type MindOwner, type MindSettings } from './mind/mind.js';
 export { type WordMap } from './mind/ids.js';
 export {
@@ -103,6 +103,11 @@ export { ArcDirector, type DirectorJSON, type ChooseAsk, type ChooseOptions } fr
 export { Ticker } from './director/Ticker.js';
 export { Feature, type FeatureTick, type WatchKernels } from './director/Feature.js';
 export { GoalsFeature, type GoalsOptions } from './character/GoalsFeature.js';
+export { EmotesFeature, NO_EMOTE } from './character/EmotesFeature.js';
+export {
+	EmoteKind, EmotePart, type AloneEmote, type AtEmote, type EmoteArgs, type EmoteBase, type EmoteCall, type EmoteDef, type EmotesOptions, type SeenAlone, type SeenEither, type SeenTargeted, type ShownEmote,
+	type TowardEmote, type WithEmote,
+} from './character/emote-types.js';
 export { FeelingFeature, feelLine, type FeelingCase, type FeelingsOptions } from './character/FeelingFeature.js';
 export { AcquaintanceFeature, type AcquaintanceOptions } from './character/AcquaintanceFeature.js';
 export { FEELINGS, Feeling, feelingsIn, type FeelingMap, type FeelingDef, type FeelingLevels, type Mood } from './character/feeling.js';
@@ -118,6 +123,7 @@ export { HearingFeature, type HearingOptions } from './perception/HearingFeature
 export { MapFeature } from './mind/MapFeature.js';
 export { RTSFeature } from './rts/RTSFeature.js';
 export { KnowledgeFeature, DEFAULT_MENTION_CAP, type KnowledgeOptions } from './mind/KnowledgeFeature.js';
+export { SkillsFeature, type Skill } from './mind/SkillsFeature.js';
 export { TalkFeature, type SpokenLabel, type TalkOptions } from './mind/TalkFeature.js';
 export { OffersFeature } from './world/OffersFeature.js';
 export { WorldVerbsFeature, type WorldVerbsOptions } from './world/WorldVerbsFeature.js';

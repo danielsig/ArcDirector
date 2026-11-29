@@ -1,3 +1,4 @@
+import { lookYaw } from '../characters/look-yaw';
 import { BoxCollider, Time, yawToForward, distanceXZ, type GameObject } from '@arc-director/kindling';
 import {
 	pascalCase,
@@ -109,7 +110,7 @@ function tagsNow(go:GameObject):string[] {
 
 function poseXZ(go:GameObject):{ point:number[]; facing:number[] } {
 	const p = go.transform.position;
-	const f = yawToForward(go.transform.yaw);
+	const f = yawToForward(lookYaw(go));
 	return { point: [p.x, p.z], facing: [f.x, f.z] };
 }
 

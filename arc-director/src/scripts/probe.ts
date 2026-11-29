@@ -50,12 +50,6 @@ function authHeaders():Record<string, string> | undefined {
 	return key ? { authorization: `Bearer ${key}` } : undefined;
 }
 
-export async function listModelIDs(baseURL:string, timeoutMs = 4000):Promise<string[]> {
-	const root = baseURL.replace(/\/+$/, '').replace(/\/v1$/, '');
-	const catalog = await fetchModelCatalog(root, { timeoutMs, headers: authHeaders() });
-	return catalog.map((m) => m.id);
-}
-
 export async function resolveLiveModel(baseURL:string):Promise<string> {
 	const requested = envGet('ARC_DIRECTOR_MODEL');
 	const root = baseURL.replace(/\/+$/, '').replace(/\/v1$/, '');

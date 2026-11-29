@@ -1,4 +1,4 @@
-import { gridKey, inBounds, Terrain, type Bounds, type Cover, type TerrainSample, type TileCoord } from '@arc-director/kindling';
+import { gridKey, inBounds, Terrain, type Bounds, type Cover, type Side, type TerrainSample, type TileCoord } from '@arc-director/kindling';
 import type { Surface } from '../kit/land/land';
 import { syncFurniture } from '../kit/furniture/furniture';
 import { roadCover, roadLines, type RoadLine } from '../kit/houses/roads';
@@ -25,6 +25,8 @@ export class GlyphTerrain extends Terrain<Surface> {
 	/** What a gamemaster changed of the plan: props taken away (`propKey`), and props put down. */
 	private readonly _removedProps = new Set<string>();
 	private readonly _addedProps:DressingProp[] = [];
+	/** The land past each side of the map a gamemaster set; a side unset goes on as its edge tiles do. */
+	public readonly beyond:Partial<Record<Side, Surface>> = {};
 
 	/** Also notes the chunk's prop cells. */
 	public override register(chunk:DemoChunk):void {
@@ -54,6 +56,40 @@ export class GlyphTerrain extends Terrain<Surface> {
 			this._plan = { revision, roads, road: roadCover(this, roads), props };
 		}
 		return this._plan;
+	}
+
+	/**
+	 * `ent` added to `chunk` as a map's glyph would be (a tree drawn with it, its cell blocked if solid), for the caller to
+	 * spawn. Gives what takes it out again. The chunk loads first: one that loaded later would spawn it a second time.
+	 */
+	public addEntity(chunk:DemoChunk, ent:ChunkEntity):()=>void {
+		this.load(chunk);
+		chunk.entities.push(ent);
+		this.entityChanged(chunk, ent, true);
+		return () => this.removeEntity(chunk, ent);
+	}
+
+	/** `ent` taken out of `chunk`, drawn and walked without it. Gives what puts it back. */
+	public removeEntity(chunk:DemoChunk, ent:ChunkEntity):()=>void {
+		chunk.entities.splice(chunk.entities.indexOf(ent), 1);
+		this.entityChanged(chunk, ent, false);
+		return () => {
+			chunk.entities.push(ent);
+			this.entityChanged(chunk, ent, true);
+		};
+	}
+
+	private entityChanged(chunk:DemoChunk, ent:ChunkEntity, isThere:boolean):void {
+		const { tx, tz } = chunk.tileCoord(ent.localX, ent.localZ);
+		const key = gridKey(tx, tz);
+		if (!isThere) {
+			this._props.delete(key);
+		}
+		else if (SOLID_PROPS.has(ent.def)) {
+			this._props.add(key);
+		}
+		const { x, z } = chunk.worldCellCenter(ent.localX, ent.localZ);
+		this.invalidate({ minX: x - 1, maxX: x + 1, minZ: z - 1, maxZ: z + 1 });
 	}
 
 	/** `spot` put down as dressing, drawn and named as the map's own are. */

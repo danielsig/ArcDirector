@@ -1,3 +1,4 @@
+import type { ToolDef } from '../inference/provider.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseArc } from '../arc/wire.js';
@@ -5,6 +6,11 @@ import { VerbRegistry, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
 import { DEFAULT_THINK_INSTRUCTIONS, stablePrefix, thinkLine, volatileBlock, conversationBlock, conversationHeader, seeMapHint, arcRepairHint, failedPart, ago, spanText } from './prompt.js';
 import { docsFor } from '../arc/schema.js';
+
+/** Tools by `names`, each with a description of its own and no args. */
+function toolDefs(...names:string[]):ToolDef[] {
+	return names.map((name) => ({ name, description: `${name} it is`, parameters: {} }));
+}
 
 describe('prompt split', () => {
 	const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS);
@@ -166,7 +172,7 @@ describe('prompt split', () => {
 	});
 
 	it('sends a mind with a map to the map before it wanders', () => {
-		const system = stablePrefix('Forager', identity, verbs, { canSeeMap: true, arcFormat: 'text', tools: ['see_map'] });
+		const system = stablePrefix('Forager', identity, verbs, { canSeeMap: true, arcFormat: 'text', tools: toolDefs('see_map') });
 		assert.match(system, /Looking for someone, a thing, or a place you do not see\? Call see_map first and go_to the name it shows\. Never ask where something is until see_map cannot find it\. wander\(until\) only for what the map does not name/);
 		assert.match(system, /otherwise see_map, or wander\(until\)\. Ask only if see_map cannot find it/);
 		assert.equal(system.match(/Never ask where something is/g)?.length, 1, 'said once, where it says to look');
@@ -177,7 +183,7 @@ describe('prompt split', () => {
 		const system = stablePrefix('Guard', identity, verbs, {
 			canSeeMap: true,
 			arcFormat: 'text',
-			tools: ['see_map', 'observe'],
+			tools: toolDefs('see_map', 'observe'),
 		});
 		assert.match(system, /Tools this think: see_map, observe\./);
 		assert.match(system, /see_map and observe are tools, not verbs: call them as tools, never in the Arc\./);
@@ -185,17 +191,18 @@ describe('prompt split', () => {
 		assert.match(system, /Never guess a fact a tool can check/);
 		assert.match(system, /never repeat a call/);
 		assert.equal(system.includes('with "Bread"'), false);
-		const lookup = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', tools: ['observe', 'recall'] });
+		const lookup = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', tools: toolDefs('observe', 'recall') });
 		assert.equal(lookup.includes('Bread'), false, 'no worked lookup of world knowledge where the world has none');
 		assert.match(lookup, /Look it up once; if recall finds nothing, ask someone who might know./);
-		const knowing = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', tools: ['observe', 'recall'], canRecallKnowledge: true });
+		const knowing = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', tools: toolDefs('observe', 'recall'), canRecallKnowledge: true });
 		assert.match(knowing, /Call recall with "Bread"/);
 		assert.equal(knowing.match(/Look it up once/g)?.length, 1, 'said once, in the knowledge hint');
 		assert.match(lookup, /Available verbs: [^\n]*\. observe and recall are tools, not verbs: call them as tools, never in the Arc\./, 'right after the verbs');
 		assert.match(lookup, /NEVER write `think` in the steps; only inside if\/else/);
-		const call = (toolArgs?:Map<string, string | undefined>):string => stablePrefix('Guard', identity, verbs, { arcFormat: 'schema', tools: ['earshot', 'observe'], toolArgs });
-		assert.match(call(new Map([['earshot', undefined], ['observe', 'expr']])), /Call one by replying \{"tool":"observe","expr":"…"\}\./, 'the first tool that takes an argument');
-		assert.match(call(), /Call one by replying \{"tool":"earshot", …its arguments\}\./, 'no argument it cannot know');
+		const ledger = { name: 'ledger', description: 'What your books say.', parameters: { type: 'object', required: ['account'], properties: { account: { enum: ['debts', 'wages'] }, page: {} } } };
+		const schema = stablePrefix('Guard', identity, verbs, { arcFormat: 'schema', tools: [...toolDefs('earshot'), ledger] });
+		assert.ok(schema.includes('Tools this think:\n- {"tool":"earshot"} — earshot it is\n- {"tool":"ledger","account":"debts|wages"} — What your books say.\nCall one by replying {"tool":"ledger","account":"debts|wages"}.'), 'each told as the reply that calls it, as a schema reply is sent no definitions');
+		assert.doesNotMatch(lookup, /observe it is/, 'sent as definitions in any other format');
 		assert.equal(stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'go_to', 'if'), { arcFormat: 'text' }).includes('NEVER write `think`'), false, 'not without think');
 		assert.match(system, /Once you know enough, emit only the Arc text/);
 		assert.match(system, /see_map is a tool this think, not a verb/);
@@ -496,7 +503,7 @@ describe('prompt split', () => {
 
 	it('omits verb instructions the kit does not grant', () => {
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS, 'say', 'wait');
-		const system = stablePrefix('Guard', identity, verbs, { canSeeMap: true, canRecallKnowledge: true, tools: ['see_map', 'recall'] });
+		const system = stablePrefix('Guard', identity, verbs, { canSeeMap: true, canRecallKnowledge: true, tools: toolDefs('see_map', 'recall') });
 		assert.match(system, /wait\(until\)/);
 		assert.match(system, /Available verbs: say\(text, to\?, as\?\) — one short sentence; \{code\} in its text is read when it is said: say\("I see \{count\(others\.filter\("Wolf"\)\)\} wolves"\); as one of whisper\/sing\/laugh\/sob\/sigh\/scream\/shout, wait\(seconds\?, until\?\)/);
 		assert.equal(system.includes('wander'), false);
@@ -595,7 +602,7 @@ describe('choose in prompts', () => {
 describe('compact prompts', () => {
 	const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS).add('smite', { args: { target: 'id' }, help: '2 damage, 6 paces' });
 	const identity = { role: 'Watcher', traits: ['alert'] };
-	const opts = { includeWatches: true, watchesWritable: true, canObserve: true, canRecallKnowledge: true, tools: ['recall', 'observe'], systemNote: 'The north is at war.' };
+	const opts = { includeWatches: true, watchesWritable: true, canObserve: true, canRecallKnowledge: true, tools: toolDefs('recall', 'observe'), systemNote: 'The north is at war.' };
 
 	it('leaves out the standing rules and the stock verbs\' help, and keeps what this game says', () => {
 		const full = stablePrefix('Fern', identity, verbs, opts);

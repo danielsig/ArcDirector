@@ -217,11 +217,6 @@ export function placeOf(s:Seller):string {
 	return s.shop ? `${s.post} inside ${s.shop}` : s.post;
 }
 
-/** Who sells what, and for how much gold, in one sentence per seller. */
-export function priceList():string {
-	return SELLERS.map((s) => `${s.vendor} at ${placeOf(s)} sells ${nameList(s.wares.map((w) => `${w.name} for ${w.ask} gold`))}`).join('. ');
-}
-
 /** The stalls and shops on each square, and the gate on that side. */
 export function squareList():string {
 	return (['north', 'south'] as const).map((square) => {
