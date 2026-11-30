@@ -9,12 +9,12 @@ export { pascalCase } from './text.js';
 export type {
 	ChatContent, ChatContentPart, ChatImagePart, ChatMessage, ChatRole, ChatTextPart, ToolCall, ToolChoice,
 } from './inference/provider.js';
-export { chatContentText, DEFAULT_SAMPLING, type Sampling } from './inference/provider.js';
+export { chatContentText, DEFAULT_SAMPLING, type LoadedAs, type Sampling } from './inference/provider.js';
 export { showLoadingBar, type LoadingBarOptions } from './inference/loading-bar.js';
 export { BROWSER_DECISION_MODELS, browserModelURL, BrowserProvider, DEFAULT_BROWSER_MODEL, Skaldic, SKALDIC_BROWSER_MODELS, inPageFetch, Wllama, type BrowserProviderOptions, type WllamaConfig } from './inference/browser.js';
 export { fittingModel, gpuMemory, memoryOf, type GPUMemory } from './inference/device.js';
 export { DownloadCanceled, ModelDownload, type DownloadObserver, type DownloadProgress, type DownloadSubscription } from './inference/download.js';
-export { HttpProvider, loadConfigFits, type HttpProviderConfig, type HttpLoadConfig, type ModelSettings, type ReasoningEffort, REASONING_EFFORTS, serverRoot } from './inference/http.js';
+export { HttpProvider, loadConfigFits, type HttpProviderConfig, type HttpLoadConfig, type ModelSettings, type ReasoningEffort, serverRoot } from './inference/http.js';
 export {
 	type ApplyPromptTemplate, type PromptTemplateMessage,
 } from './inference/assistant-think.js';
@@ -25,7 +25,7 @@ export {
 	type ThinkOff, type ReasoningOption, REASONING_OPTIONS,
 } from './inference/models.js';
 export {
-	lmStudioConfig, ollamaConfig, LM_STUDIO_URL, OLLAMA_URL, LM_STUDIO_LOAD, Http, LMStudio, Ollama, type HttpConfig,
+	lmStudioConfig, ollamaConfig, LM_STUDIO_URL, OLLAMA_URL, Http, LMStudio, Ollama, type HttpConfig,
 } from './inference/presets.js';
 
 export type { Arc, CountMap, Step, StepArg } from './arc/arc-types.js';
@@ -57,7 +57,7 @@ export { AUDIBLE, DEFAULT_HEARING, LOUD, loudnessFor, type SoundListener, type S
 export { formatInventory, InventoryFeature } from './perception/carrying.js';
 
 export type { ConversationTurn } from './mind/mind-types.js';
-export { GOAL_PINNED_THINKS, type Identity, type WatchInput, type Watches } from './character/character-types.js';
+export { GOAL_PINNED_THINKS, type Identity, type Watches } from './character/character-types.js';
 export { Knows, KNOWS_ALL, NameBook, STRANGER, type Heard, type NameBookJSON, type Naming } from './character/NameBook.js';
 export type { TextSegment } from './character/text-with-ids.js';
 export { Persona, type PersonaJSON, type PersonaSpec } from './character/Persona.js';
@@ -72,8 +72,9 @@ export {
 	asWatches, type WatchOps,
 } from './character/watch.js';
 export {
-	stampMap, DEFAULT_YOU_SYMBOL, type MapMark, type MapPrev, type MapSnapshot, type StampedMap,
+	DEFAULT_MAP_RESOLUTION, DEFAULT_YOU_SYMBOL,
 } from './mind/map.js';
+export { type MapLook } from './mind/MapFeature.js';
 export {
 	crowdKnowledge, type KnowledgeEntry, type KnowledgeSource, type CrowdKnowledgeSpec,
 } from './mind/knowledge.js';

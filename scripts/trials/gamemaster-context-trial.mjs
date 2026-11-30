@@ -1,4 +1,4 @@
-// Trial (13d): what a gamemaster was not told, in four situations of a Workshop game. Arms: `base` (as the game told it),
+// Trial: what a gamemaster was not told, in four situations of a Workshop game. Arms: `base` (as the game told it),
 // `places` (each thing in sight with its own distance, no pairs), `new` (places, and: what the Player looks at; the changes it
 // made, newest last, with undo(thing); what it did for each request, under the request), `acts` (new without the list of
 // changes), `hint` (acts, each saying how to undo it and where a thing was), `moveBack` (acts, with move(thing, back=true) and no undo). Tasks: `here` (a house where the

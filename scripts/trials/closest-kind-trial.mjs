@@ -1,4 +1,4 @@
-// Trial (13d): asked for something it has no kind for, should the gamemaster build the closest kind it has (a castle as
+// Trial: asked for something it has no kind for, should the gamemaster build the closest kind it has (a castle as
 // a big House, a zombie as a Skeleton) instead of refusing? Arms, the line under the kinds list: `refuse` (as built: "say
 // so and what you can make instead"), `closest` (build the closest listed kind and say what it made), `closest_eg` (the
 // same with two examples in the line). Tasks: castle and zombie have a close kind; a dragon's closest is a stretch

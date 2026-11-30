@@ -1,4 +1,4 @@
-// Trial (13d step 5, the gamemaster's view, T1 of its design): how a bodiless gamemaster is shown the world, and what
+// Trial: how a bodiless gamemaster is shown the world, and what
 // it makes of "me". The Player (who speaks) stands 3 paces north of the River, facing west; the Hut is north-east, the
 // Mill far east. Arms (the sight block and the places line, written by hand as each design would render them):
 // `today` (sight is the ambient line; places line measured from the first place, as built), `player` (today's, plus the

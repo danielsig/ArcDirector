@@ -60,11 +60,7 @@ export interface FeelingsOptions<TCtx = unknown> {
 
 /**
  * What a mind reads of the feeling its character shows, by default: the feeling colors what it would say, not what it
- * does. Trialed on a 12B model. `let it show in your words and voice` colored as many lines, but trades and deeds dropped
- * for an extra line. `say any line in that mood` cost answers: asked a question, stressed or sad, a mind answered from
- * what it knew 11 times in 40, against 21 with this line and 20 in 20 with no feeling; the other answers were vague words
- * of the mood. Sad, with either line a mind asked a toll 10 in 10, chased a thief 10 in 10 and made a trade right 5 in
- * 10, every line sad. `You feel sad.` alone colored 1 line in 48.
+ * does.
  */
 export function feelLine(id:string, feeling:Feeling):string {
 	return `You feel ${feeling}: say what you would say in that mood, and do as you would anyway.`;

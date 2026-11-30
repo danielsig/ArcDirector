@@ -1,4 +1,4 @@
-// Trial (13d): the gamemaster's dials for the land past each side of the map (`beyond_north`: forest, meadow or water)
+// Trial: the gamemaster's dials for the land past each side of the map (`beyond_north`: forest, meadow or water)
 // and `remove` of a place it dug. The workshop: an empty meadow ringed by woods, a NorthField dug past its north edge, a
 // Well. Arms: `base` (`remove`'s help as built: "takes a thing or a character away"), `dug` (its help also names a dug
 // place and says its ground goes back). Counted: `right` (the task's call), `tuned` and `removed`, any `dig` or `spawn`

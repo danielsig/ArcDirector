@@ -177,6 +177,23 @@ describe('pickReasoningOption', () => {
 	});
 });
 
+describe('asModelList', () => {
+	it('tells a mixture of experts by its architecture, its params, or how a copy is loaded', () => {
+		const [dense, moe, active, mixed, loaded] = asModelList({ models: [
+			{ key: 'dense', type: 'llm', architecture: 'gemma4', params_string: '12B', format: 'gguf', loaded_instances: [{ id: 'dense', config: { context_length: 8192, parallel: 4 } }] },
+			{ key: 'moe', type: 'llm', architecture: 'qwen3moe', params_string: '30B' },
+			{ key: 'active', type: 'llm', params_string: '26B-A4B' },
+			{ key: 'mixed', type: 'llm', params_string: '64x1.2B' },
+			{ key: 'loaded', type: 'llm', params_string: '26.4B', loaded_instances: [{ id: 'loaded', config: { num_experts: 8 } }] },
+		] });
+		assert.equal(dense.isMixtureOfExperts, undefined);
+		assert.deepEqual([moe, active, mixed, loaded].map((m) => m.isMixtureOfExperts), [true, true, true, true]);
+		assert.equal(dense.format, 'gguf');
+		assert.deepEqual(dense.loadedConfig, { contextLength: 8192, parallel: 4 });
+		assert.equal(moe.loadedConfig, undefined);
+	});
+});
+
 describe('pickSingleChatModel', () => {
 	it('never picks an encoder', () => {
 		const models = asModelList({ models: [

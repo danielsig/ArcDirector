@@ -16,8 +16,7 @@ export interface CodeChoice {
 
 /**
  * One of the choices `ArcRunner.choose` is given: an Arc its runner runs, as steps or as text not parsed yet, or the
- * game's own code ({@link CodeChoice}). The C# and C++ ports have one base class, `Choice`, with a subclass for an Arc
- * (made from steps or from text) and one for code.
+ * game's own code ({@link CodeChoice}).
  */
 export type Choice = Arc | string | CodeChoice;
 

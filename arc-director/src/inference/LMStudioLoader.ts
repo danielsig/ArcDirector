@@ -1,92 +1,18 @@
 import { isRecord } from '../json.js';
+import { configNumber, contextPerSlot, instanceContextLength, LOAD_FIELDS, loadConfigFits, loadedCopies, loadFields, type HttpLoadConfig, type LoadedCopy } from './load-config.js';
 import { modelIDsMatch } from './models.js';
 
-export type HttpLoadConfig = {
-	flashAttention?:boolean;
-	offloadKvCacheToGpu?:boolean;
-	evalBatchSize?:number;
-	parallel?:number;
-	/** LM Studio `context_length` (`n_ctx`). An idle instance with any other length is reloaded. */
-	contextLength?:number;
-};
-
-type LoadedInstance = {
-	id:string;
+interface LoadedInstance extends LoadedCopy {
 	key:string;
 	type:string;
-	config:Record<string, unknown>;
-};
-
-export function loadConfigFits(got:Record<string, unknown>, want:HttpLoadConfig):boolean {
-	if (want.flashAttention !== false && got['flash_attention'] === false) {
-		return false;
-	}
-	if (want.offloadKvCacheToGpu !== false && got['offload_kv_cache_to_gpu'] === false) {
-		return false;
-	}
-	const batch = want.evalBatchSize ?? 512;
-	if (typeof got['eval_batch_size'] === 'number' && got['eval_batch_size'] < batch) {
-		return false;
-	}
-	if (want.parallel !== undefined && typeof got['parallel'] === 'number' && got['parallel'] < want.parallel) {
-		return false;
-	}
-	if (want.contextLength !== undefined) {
-		const gotCtx = instanceContextLength(got);
-		if (gotCtx !== undefined && gotCtx !== want.contextLength) {
-			return false;
-		}
-	}
-	return true;
 }
 
 function readLoadedInstances(models:unknown[]):LoadedInstance[] {
-	const out:LoadedInstance[] = [];
-	for (const row of models) {
-		if (!isRecord(row)) {
-			continue;
-		}
-		const key = typeof row.key === 'string' ? row.key
-			: typeof row.id === 'string' ? row.id : '';
+	return models.filter(isRecord).flatMap((row) => {
+		const key = [row.key, row.id].find((name) => typeof name === 'string') ?? '';
 		const type = typeof row.type === 'string' ? row.type : 'llm';
-		const instances = Array.isArray(row.loaded_instances) ? row.loaded_instances : [];
-		for (const inst of instances) {
-			if (!isRecord(inst) || typeof inst.id !== 'string' || !inst.id) {
-				continue;
-			}
-			out.push({
-				id: inst.id,
-				key: key || inst.id,
-				type,
-				config: isRecord(inst.config) ? inst.config : {},
-			});
-		}
-	}
-	return out;
-}
-
-function configNumber(config:Record<string, unknown>, ...keys:string[]):number | undefined {
-	for (const key of keys) {
-		const n = config[key];
-		if (typeof n === 'number' && Number.isFinite(n) && n > 0) {
-			return n;
-		}
-	}
-	return undefined;
-}
-
-function instanceContextLength(config:Record<string, unknown>):number | undefined {
-	return configNumber(config, 'context_length', 'contextLength', 'n_ctx', 'max_context_length');
-}
-
-/**
- * Tokens one request may fill on a model loaded with `contextLength` and `parallel` slots: its share of the context.
- * LM Studio's Max Concurrent Predictions (REST `parallel`) runs the slots on one KV cache of `context_length`: split
- * evenly without Unified KV Cache, and shared by all of them with it ("not hard-partitioned per concurrent request",
- * https://lmstudio.ai/blog/0.4.0), so with every slot busy each holds this much either way.
- */
-export function contextPerSlot(contextLength:number, parallel:number | undefined):number {
-	return Math.floor(contextLength / Math.max(1, parallel ?? 1));
+		return loadedCopies(row).map((copy) => ({ ...copy, key: key || copy.id, type }));
+	});
 }
 
 /** What the loader asks of its provider. */
@@ -100,7 +26,6 @@ export type LoaderDeps = {
 	post(url:string, body:Record<string, unknown>):Promise<Record<string, unknown>>;
 	/** How `model` is to be loaded. */
 	loadOf(model:string):HttpLoadConfig;
-	load:HttpLoadConfig;
 	/** The models the provider is configured with: never unloaded to make room. */
 	configured():string[];
 	/** The catalog `api/v1/models` gave, each time it is read. */
@@ -115,12 +40,12 @@ export type LoaderDeps = {
 export class LMStudioLoader {
 	/** Whether the server manages its models (`api/v1/models` answered). */
 	public present = false;
-	/** Slots a model got fewer of than it asked for. */
-	public readonly maxParallel = new Map<string, number>();
 	private _probed = false;
 	private _instances:LoadedInstance[] = [];
 	/** Each model's type by its key, as the catalog has it (`llm`, `embedding`). */
 	private readonly _types = new Map<string, string>();
+	/** Each model's last load: what it was asked, and what it gave, which then fits though it is not all that was asked. */
+	private readonly _given = new Map<string, { asked:string; config:Record<string, unknown> }>();
 	/** Requests per model that passed `ensureReady` and have not finished. */
 	private readonly _inFlight = new Map<string, number>();
 	private _readyChain:Promise<void> = Promise.resolve();
@@ -135,13 +60,14 @@ export class LMStudioLoader {
 	}
 
 	/**
-	 * Tokens `model` is loaded with, all its slots together, and one request's share with every slot busy
-	 * ({@link contextPerSlot}); undefined when not known.
+	 * Tokens `model` is loaded with, all its slots together, and one request's share with every slot busy and
+	 * sharing them ({@link contextPerSlot}); undefined when not known. `slots`: how many it runs, when known.
 	 */
-	public contextOf(model:string):{ whole:number; slot:number } | undefined {
+	public contextOf(model:string):{ whole:number; slot:number; slots?:number } | undefined {
 		const inst = this._instances.find((row) => this.instanceMatches(row, model));
 		const whole = inst && instanceContextLength(inst.config);
-		return inst && whole !== undefined ? { whole, slot: contextPerSlot(whole, configNumber(inst.config, 'parallel') ?? this._deps.loadOf(model).parallel) } : undefined;
+		const slots = inst && configNumber(inst.config, LOAD_FIELDS.parallel);
+		return inst && whole !== undefined ? { whole, slot: contextPerSlot(whole, slots ?? this._deps.loadOf(model).parallel), slots } : undefined;
 	}
 
 	public hasReusable(model:string):boolean {
@@ -181,6 +107,10 @@ export class LMStudioLoader {
 			return;
 		}
 		await this.loadModel(model);
+		// A copy just loaded may say what the catalog did not (that it is a mixture of experts), so more of its settings apply.
+		if (this.present && !this.hasReusable(model) && !this.isBusy(model)) {
+			await this.loadModel(model);
+		}
 	}
 
 	private instanceMatches(inst:LoadedInstance, model:string):boolean {
@@ -241,10 +171,11 @@ export class LMStudioLoader {
 		}
 		await this.freeVram(model);
 		const body = this.loadBody(model);
+		const asked = JSON.stringify(body);
 		let lastErr:unknown;
 		for (let round = 0; round < 4; round++) {
 			try {
-				await this.postLoad(model, body);
+				await this.postLoad(model, body, asked);
 				await this.keepOneInstance(model);
 				return;
 			}
@@ -281,38 +212,22 @@ export class LMStudioLoader {
 
 	/** Whether `inst` serves `model` as it is to be loaded. */
 	private fits(inst:LoadedInstance, model:string):boolean {
-		return this.isEmbedding(model) || loadConfigFits(inst.config, this._deps.loadOf(model));
+		const given = this._given.get(model);
+		return this.isEmbedding(model) || loadConfigFits(inst.config, this._deps.loadOf(model))
+			|| (given?.asked === JSON.stringify(this.loadBody(model)) && Object.values(LOAD_FIELDS).every((field) => given.config[field] === inst.config[field]));
 	}
 
 	private loadBody(model:string):Record<string, unknown> {
-		const load = this._deps.loadOf(model);
+		const { contextLength } = this._deps.loadOf(model);
 		// LM Studio turns down an embedding model's load that names a chat model's settings.
-		const isEmbedding = this.isEmbedding(model);
-		const body:Record<string, unknown> = {
-			model,
-			...isEmbedding ? {} : {
-				flash_attention: this._deps.load.flashAttention !== false,
-				offload_kv_cache_to_gpu: this._deps.load.offloadKvCacheToGpu !== false,
-				eval_batch_size: this._deps.load.evalBatchSize ?? 512,
-			},
-			echo_load_config: true,
-		};
-		if (load.parallel !== undefined && !isEmbedding) {
-			body.parallel = load.parallel;
-		}
-		if (load.contextLength !== undefined) {
-			body.context_length = load.contextLength;
-		}
-		return body;
+		return { model, ...loadFields(this.isEmbedding(model) ? { contextLength } : this._deps.loadOf(model)), echo_load_config: true };
 	}
 
-	private async postLoad(model:string, body:Record<string, unknown>):Promise<void> {
+	private async postLoad(model:string, body:Record<string, unknown>, asked:string):Promise<void> {
 		const json = await this._deps.post(this._deps.url('api/v1/models/load'), body);
 		const id = typeof json['instance_id'] === 'string' ? json['instance_id'] : model;
 		const config = isRecord(json['load_config']) ? json['load_config'] : {};
-		if (typeof config['parallel'] === 'number' && typeof body.parallel === 'number' && config['parallel'] < body.parallel) {
-			this.maxParallel.set(model, config['parallel']);
-		}
+		this._given.set(model, { asked, config });
 		this.forgetInstance(id);
 		this._instances.push({
 			id,
@@ -324,8 +239,7 @@ export class LMStudioLoader {
 
 	/**
 	 * Unload what is in the way of `keep`: any chat model loaded that is neither it nor another configured model. Nothing is
-	 * in the way of an embedding model, which may be another provider's on the same server (its chat model was unloaded in
-	 * the middle of a think, again and again).
+	 * in the way of an embedding model, which may be another provider's on the same server.
 	 */
 	private async freeVram(keep:string):Promise<boolean> {
 		if (this.isEmbedding(keep)) {
@@ -360,10 +274,7 @@ export class LMStudioLoader {
 			}
 		}
 		const same = this._instances.filter((inst) => this.instanceMatches(inst, model));
-		const want = this._deps.loadOf(model);
-		const fitting = same.filter((inst) => this.fits(inst, model));
-		const exact = want.contextLength === undefined ? undefined : fitting.find((inst) => instanceContextLength(inst.config) === want.contextLength);
-		const keep = exact ?? fitting[0];
+		const keep = same.find((inst) => this.fits(inst, model));
 		if (!keep || this.isBusy(model)) {
 			return;
 		}

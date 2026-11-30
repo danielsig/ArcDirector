@@ -6,7 +6,7 @@
 export interface PromptSections<TAsk> {
 	/**
 	 * The game's own sections by name, after the defaults (nearest the question), in key order; the name heads the
-	 * section (`weather: rainy`). One that answers `undefined` is left out. Ports keep it as an ordered list of pairs.
+	 * section (`weather: rainy`). One that answers `undefined` is left out.
 	 */
 	add?:Readonly<Record<string, (ask:TAsk)=>string | undefined>>;
 	/**

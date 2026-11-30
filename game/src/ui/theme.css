@@ -1,5 +1,5 @@
 /*
- * The HUD and menu look (brainstorming/better-graphics/NOTES.md › HUD, › Pause menu): parchment
+ * The HUD and menu look: parchment
  * fills with a brown ink outline, gold for what is picked, a rounded face. Every UI color, border,
  * radius, shadow and font comes from here; HudHearts, HudMenu and HudSpeech show how they combine.
  */

@@ -146,6 +146,13 @@ export class Animator extends Component {
 		this.updateLayers(this._root, dt);
 	}
 
+	/** A paused game runs no `update`, yet code poses the bones over the clip again: they start from its pose then too. */
+	public override lateUpdate(dt:number):void {
+		if (dt === 0) {
+			this.update(0);
+		}
+	}
+
 	/** Each layer's clips blended over the pose, and the layers that have faded out dropped. */
 	private updateLayers(root:THREE.Object3D, dt:number):void {
 		for (const [name, layer] of this._layers) {

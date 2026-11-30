@@ -12,7 +12,8 @@
 //             request: `append` (a line at the end), `replace: [pattern, text]` (must match). Which message: `in`
 //             (its role, default system), `at` (the nth of that role, default 0, negative from the end), and in a
 //             message of parts, `part` (the nth text part, default 0). `verbs`: scene verbs added, so the parser and
-//             schema know them. `responseFormat`: a JSON schema every think request is held to instead of the
+//             schema know them. `rewrite: (messages, task) => messages` changes a think request's messages at will, a map's
+//             picture too. `responseFormat`: a JSON schema every think request is held to instead of the
 //             library's, with no tools offered. Texts may be `(format) => text`.
 //   score     (run, task) => { name: count or boolean }: a task's own `score` wins. `run` holds `arc` (Arc text, block
 //             layout, or null), `steps` (the Arc), `valid` (an Arc with no repair), `reply` (the last reply text that
@@ -113,8 +114,9 @@ const of = (x, ...args) => (typeof x === 'function' ? x(...args) : x);
 /** A think's request, not a `choose` pick's (log probabilities). */
 const isThink = (req) => req.topLogprobs === undefined && !!req.thread;
 
-/** `messages` with each of `patches` applied to the message (and text part) it names. */
-function patch(messages, patches, format) {
+/** `messages` of a think of `task` with each of `patches` applied, to the message (and text part) it names. */
+function patch(messages, patches, format, task) {
+	messages = patches.reduce((now, p) => p.rewrite?.(now, task) ?? now, messages);
 	for (const p of patches.filter((x) => x.append || x.replace)) {
 		const where = `${p.in ?? 'system'} message ${p.at ?? 0}${p.part ? ` part ${p.part}` : ''}`;
 		const at = messages.flatMap((m, i) => (m.role === (p.in ?? 'system') ? [i] : [])).at(p.at ?? 0);
@@ -172,7 +174,7 @@ async function think({ model, task, variant, format, s }) {
 	let turns = 0;
 	provider.transport.chat = async (req) => {
 		const isTurn = isThink(req);
-		const messages = isTurn ? patch(req.messages, patches, format) : req.messages;
+		const messages = isTurn ? patch(req.messages, patches, format, task) : req.messages;
 		if (isTurn && turns >= cap) {
 			run.capped = true;
 			throw new Error(`capped at ${cap} requests`);

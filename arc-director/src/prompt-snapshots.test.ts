@@ -303,7 +303,7 @@ describe('prompt snapshots', () => {
 		matchesSnapshot('repairs-text', String(sent));
 	});
 
-	// Merged, a second think's reply keeps the step the loop is on; the snapshot keeps its old name.
+	// Merged, a second think's reply keeps the step the loop is on.
 	it('a second think while a loop runs', async () => {
 		const sent = new Sent();
 		const built = await director('schema', ['loop(arc=go_to(target=EastGate) && go_to(target=Well))', 'examine(target=Well)'], sent)

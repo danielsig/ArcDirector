@@ -79,8 +79,8 @@ const commonRules = {
 			message: "Never Utc. PascalCase: UTCTime. camelCase: utc.",
 		},
 		{
-			selector: "Identifier[name='ID']",
-			message: "Whole name: use id. Suffix stays caps: npcID.",
+			selector: ":not(TSEnumMember):not(MemberExpression[object.name=/^[A-Z]/]) > Identifier[name='ID']",
+			message: "Whole name: use id, but for an enum's member (MapLabel.ID). Suffix stays caps: npcID.",
 		},
 		{
 			selector: "Identifier[name='HP']",
@@ -195,8 +195,6 @@ const commonRules = {
 	"@stylistic/type-annotation-spacing": ["error", {
 		"before": false,
 		"after": false,
-		// Deprecated in @stylistic 5; arrow spacing is covered by "arrow-spacing" above.
-		// "overrides": { "arrow": { "before": true, "after": true } }
 	}],
 } as object;
 
@@ -255,12 +253,4 @@ export default defineConfig(
 			globals: { ...globals.browser },
 		},
 	},
-
-	// Vue SFCs are unlinted until eslint-plugin-vue is added in Phase 0 HUD work.
-	// {
-	// 	files: ['**/*.vue'],
-	// 	languageOptions: {
-	// 		globals: { ...globals.browser },
-	// 	},
-	// },
 );

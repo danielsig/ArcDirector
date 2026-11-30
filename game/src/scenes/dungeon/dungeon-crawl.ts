@@ -825,7 +825,7 @@ export function directDungeon(host:GameHost, director:ArcDirector<CharacterCtx, 
 			// The crypt moves fast: a short think, then the answer.
 			thinkInstructions: { on: 'Think very quickly, in at most 3 short sentences: what is before you, and what you do now. Then answer.' },
 		})
-		// A law's watch is false this long before it starts again: a foe just at the edge of a watch no longer flips them.
+		// A law's watch is false this long before it starts again, so a foe just at the edge of a watch does not flip them.
 		.withRearm(1.5)
 		// What they lived stirs as they see each other (and the cobwebs), and shows in their faces and voices.
 		.withFeelings()

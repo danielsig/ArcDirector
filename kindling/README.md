@@ -71,14 +71,14 @@ Creates a `World` (or uses the one you pass in) and, when there is a `document`,
 | `mount(parent)` | Appends the canvas to `parent` and sizes it. |
 | `start()` | Calls `onStart()`, then starts the animation frame loop. |
 | `stop()` | Cancels the loop. |
-| `tick(dt)` | Clamps `dt`, advances `Time` and calls `simulate`. Does nothing while `paused`. |
+| `tick(dt)` | Clamps `dt`, advances `Time` and calls `simulate`. While `paused`, only runs `lateUpdate(0)`. |
 | `simulate(dt)` | Runs the component loop (protected). |
 | `destroy(go)` | Queues `world.destroy(go)`. |
 | `dispose()` | Stops the loop, destroys every object (`onDisable`, `onDestroy`), then lets go of input, audio and the renderer. |
 
 `unfocusedHz` (default `3`) caps how often the canvas is drawn while the page is not focused. Set it on your `Game` instance.
 
-Set `paused` to freeze the simulation. Frames still tick and draw, but `Time` stands still and no component runs. To do extra work every frame, override `tick` and call `super.tick(dt)`; to work around drawing (timing it, say), override `draw(now)` and call `super.draw(now)`. `resetTime(t)` restarts the clock at `t` (a loaded save's time, for example) with no fixed steps owed.
+Set `paused` to freeze the simulation. Frames still tick and draw, but `Time` stands still and components run only `lateUpdate`, with a `dt` of 0. To do extra work every frame, override `tick` and call `super.tick(dt)`; to work around drawing (timing it, say), override `draw(now)` and call `super.draw(now)`. `resetTime(t)` restarts the clock at `t` (a loaded save's time, for example) with no fixed steps owed.
 
 Override `onStart` for one-off setup when the loop begins.
 

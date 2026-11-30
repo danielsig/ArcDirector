@@ -1,6 +1,6 @@
 import { registerToonClips, registerToonModel } from '@arc-director/kindling';
 
-/** Built from `brainstorming/3Dmodels` by `kindling/scripts/build-models.mjs` (config: `game/models.json`). */
+/** Built by `kindling/scripts/build-models.mjs` (config: `game/models.json`). */
 const MODELS_URL = '/models/';
 
 /** A 3D character model: how tall it stands (hat included), and whether its voice sits high and it may stand hands on hips and jump for joy. */

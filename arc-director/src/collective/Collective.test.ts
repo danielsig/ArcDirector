@@ -2199,9 +2199,7 @@ describe('hearing', () => {
 	});
 });
 
-/**
- * What each character knows, in and out of a collective (brainstorming/refactor/18-character-memory.md).
- */
+/** What each character knows, in and out of a collective. */
 describe('what each character knows', () => {
 	/**
 	 * Hive `Street` (Ann, Bob), Dee with a mind of her own, and Joe, whom the game's naming rule calls HoodedPerson for

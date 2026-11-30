@@ -17,9 +17,9 @@ import type { CatalogInputs } from './expr/natives.js';
 
 /**
  * The conformance corpus: what the arc text, its JSON, the watch language, verb constraints and the runner mean, as
- * JSON files every port (C#, C++) loads and must reproduce exactly. Each file holds its rows' inputs and what they
- * give; a row is added by writing its inputs, and `UPDATE_SNAPSHOTS=1` fills in the rest (after a look at what
- * changed). Prompts are pinned beside it, in `prompt-snapshots/`. The files sit beside this file's source.
+ * JSON files. Each file holds its rows' inputs and what they give; a row is added by writing its inputs, and
+ * `UPDATE_SNAPSHOTS=1` fills in the rest (after a look at what changed). Prompts are pinned beside it, in
+ * `prompt-snapshots/`. The files sit beside this file's source.
  */
 const CORPUS = fileURLToPath(new URL('../src/conformance/', import.meta.url));
 const UPDATE = process.env.UPDATE_SNAPSHOTS === '1';

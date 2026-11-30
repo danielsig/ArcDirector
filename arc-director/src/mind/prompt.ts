@@ -136,9 +136,7 @@ function orderLines(verbs:VerbRegistry, opts:StablePrefixOpts):string[] {
 const ORDER = 'Steps run in order: each starts once the one before has ended.';
 
 /**
- * Last for a mind that commands: it is slow, and each order starts as its text closes (16 step 3). Picked from seven
- * wordings at the system prompt's end: the saving order first 100% (one in trouble) and 58% (four) on a 12B model,
- * against 85% and 33% without, with calm plans unharmed.
+ * Last for a mind that commands: it is slow, and each order starts as its text closes.
  */
 function slowLine(verbs:VerbRegistry, opts:StablePrefixOpts):string[] {
 	return verbs.has('command') && !opts.omitArc
@@ -221,7 +219,7 @@ function knowledgeHint(verbs:VerbRegistry, canObserve = false):string {
  */
 export function seeMapHint(youSymbol = DEFAULT_YOU_SYMBOL):string {
 	const you = youSymbol.trim() || DEFAULT_YOU_SYMBOL;
-	return `see_map is a tool this think, not a verb. Never write it in the Arc. zoom 1 close, 0 whole land. Match the legend (${you} = you). A second look soon, without moving, returns the same legend and no new picture.`;
+	return `see_map is a tool this think, not a verb. Never write it in the Arc. zoom 1 close, 0 far. Match the legend drawn beside the map (${you} = you).`;
 }
 
 /** Standing think line while reasoning is on and the mind's settings give no `thinkInstructions.on`. */
@@ -352,8 +350,7 @@ function toolInstructions(verbs:VerbRegistry, tools:readonly ToolDef[], format:A
 	const schema = format === 'schema';
 	return joinSentences([
 		// That they are not verbs is said once, beside the verb list (`toolsNotVerbs`).
-		// Under a schema a model reads no tool definitions, so each is told here. By name alone a 12B model called the tool it
-		// needed in 2 of 20 thinks; told so, in 10 of 20. Told as `name(arg)` it also wrote them as watches (6 of 56 thinks).
+		// Under a schema a model reads no tool definitions, so each is told here.
 		schema ? `Tools this think:\n${tools.map((tool) => `- ${toolCall(tool)} — ${tool.description}`).join('\n')}\nCall one by replying ${toolCall(tools.find((tool) => requiredArgs(tool).length > 0) ?? tools[0])}.` : `Tools this think: ${toolNames.join(', ')}.`,
 		'Never guess a fact a tool can check. When a goal needs something this prompt does not say (who has it, where it is, what is in the way), call one tool, read its result, then call the next tool or act.',
 		'After an error or an empty result, change the query or the tool; never repeat a call.',
@@ -459,8 +456,6 @@ function lookFor(verbs:VerbRegistry, map:boolean):string | false {
 	return wander && 'Looking for a thing or place? wander(until) with args.until a watch expr.';
 }
 
-// Note: Merging lookFor and spokenGo has been tested and its worse.
-
 function spokenGo(verbs:VerbRegistry, map = false):string {
 	const goTo = verbs.has('go_to');
 	const follow = verbs.has('follow');
@@ -523,7 +518,7 @@ function chooseSentence(verbs:VerbRegistry, format:ArcFormat, wrap:string, minCh
 
 /**
  * How `command(who, append=true)` queues orders, for a mind offered it, with an example where units walk and wait. As
- * Arc text, the example is shown as tested (who unnamed, `seconds=` named), not as the formatter writes it.
+ * Arc text, the example leaves `who` unnamed and names `seconds=`, which the formatter does not.
  */
 function appendSentence(verbs:VerbRegistry, format:ArcFormat):string {
 	const nested = verbs.nested();
@@ -722,9 +717,8 @@ export const BESIDE_VERBS:readonly string[] = ['law', 'watch', 'remember'];
 
 /**
  * What runs beside the program: one example reply that speaks (`say`, as the reply writes it), then the other free
- * verbs the kit has (`beside`). Said once: told as a rule and an example both, a 12B model weighed one against the
- * other. On the dungeon after a fight this form spoke in 6 of 8 thinks against none (256 thinking tokens), and
- * unbounded thoughts ran a fifth shorter.
+ * verbs the kit has (`beside`). Said once, as an example and not as a
+ * rule too, so a model does not weigh one against the other.
  */
 function besideLine(say:string | undefined, beside:readonly string[]):string {
 	const others = beside.length > 1 ? `${beside.slice(0, -1).join(', ')} or ${beside.at(-1)}` : beside[0];
@@ -863,8 +857,7 @@ export function repeatOutputHint(times:number, format:ArcFormat = 'json'):string
 
 /**
  * The line of `reply` a refusal is about, as the model wrote it: the one holding `at`, else a reply of one line. Shown
- * with the reason, it lifts repairs about 20 points on 9B and 12B models (12 step 8); the whole reply is still
- * left out, so it is not copied back.
+ * with the reason; the whole reply is left out, so it is not copied back.
  */
 export function faultLine(reply:string | null | undefined, at?:string):string {
 	const lines = (reply ?? '').split('\n');
@@ -931,7 +924,7 @@ export function partRepairHint(failed:readonly { label:string; reason:string; li
 
 /**
  * A tool's answer to a call made before in the same think (`repeat`), or to any call of a tool refused for one: refused,
- * and the tool no longer offered this think. A mild "see above" was called again and again.
+ * and the tool no longer offered this think.
  */
 export function refusedCall(name:string, rawArgs:string, repeat:boolean, canAsk = true):string {
 	const why = repeat ? `you already called ${callText(name, rawArgs)} in this think and got its answer above. Repeating a call is a mistake. ` : '';

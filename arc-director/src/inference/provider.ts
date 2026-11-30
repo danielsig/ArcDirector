@@ -100,6 +100,11 @@ export interface ChatRequest {
 	 */
 	enableThinking?:boolean;
 	/**
+	 * Most tokens this turn may think, whatever its think has left of the model's budget (`ModelSettings.thinkingBudget`).
+	 * 0 or less turns its thinking off.
+	 */
+	thinkingBudget?:number;
+	/**
 	 * Tokens of thought the earlier requests of this one's think spent: they share one thinking budget, so this one gets
 	 * what is left, or half of {@link lastThinkingAllowance} when that is more, and never under the model's `thinkingFloor`. A
 	 * think's lease on its model (`ModelRun`) counts it.
@@ -143,6 +148,12 @@ export type ChatResponse = {
 	logprobs?:Record<string, number>;
 };
 
+/** How a server has a model loaded: the requests it answers at once, and the tokens one of them may fill with all busy. */
+export interface LoadedAs {
+	slots?:number;
+	slotContext:number;
+}
+
 export type InferenceProvider = {
 	chat(req:ChatRequest):Promise<ChatResponse>;
 	embed?(texts:string[], model?:string):Promise<number[][]>;
@@ -153,6 +164,10 @@ export type InferenceProvider = {
 	systemOne?(model:string):Promise<SystemOne | undefined>;
 	/** Run `model` with `settings` from now on. A director calls it for each chat model it resolves on this server. */
 	configureModel?(model:string, settings:ModelSettings):void;
+	/** Loads `model` now as configured, rather than at its first request. */
+	loadModel?(model:string):Promise<void>;
+	/** How `model` is loaded, when the server says: what a model whose spec sets neither runs with. */
+	loadedAs?(model:string):LoadedAs | undefined;
 	/** `model` is no longer configured: no model the director holds uses it. */
 	forgetModel?(model:string):void;
 };

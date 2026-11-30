@@ -516,7 +516,7 @@ describe('prompt split', () => {
 		assert.equal(system.includes('use('), false);
 		assert.equal(system.includes('give('), false);
 		assert.equal(system.includes('examine'), false);
-		assert.match(system, /Match the legend \(❌ = you\)\. A second look soon/);
+		assert.match(system, /Match the legend drawn beside the map \(❌ = you\)\./);
 		assert.match(system, /Call see_map first\. Never ask where something is until see_map cannot find it/);
 		assert.equal(system.includes('or wander(until)'), false);
 	});

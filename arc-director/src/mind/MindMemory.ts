@@ -25,9 +25,7 @@ const SEEN = 'seen:';
 const GONE = 'gone';
 /**
  * Memories of nothing in particular: how close what a mind perceives comes to them, on average, is where a memory's
- * meaning starts to count ({@link Meaning}). Measured so, small and large embedding models alike put a memory that fits
- * a sight about 0.15 above it, and one that does not near 0, in every setting tried: fantasy, a ship, a space station,
- * a noir city, the Old West, horror and a farm.
+ * meaning starts to count ({@link Meaning}). It puts every embedding model on one scale.
  */
 const PLAIN_MEMORIES = ['I remember an ordinary day.', 'I once walked down a road.', 'I met someone at the market once.', 'I used to live in a house.', 'I sold something to a man once.', 'I talked with a friend.'];
 
@@ -767,8 +765,7 @@ export class MindMemory<TCtx = unknown> {
 	/**
 	 * How each memory leans toward `mood`'s feelings and toward `interests`. One kept with what its voice felt
 	 * (`MemoryRecord.felt`) leans as it was felt; one with none, by how its meaning lies toward each feeling's memories
-	 * against the other feelings', where there is an embedding model (tested on ten settings with three embedding models: a
-	 * sad mood brought sad memories that fit up more often, a mood of another feeling did not).
+	 * against the other feelings', where there is an embedding model.
 	 * - Unbidden, it comes to mind 1 plus its lean times the mood's level more readily, summed over the feelings, so a
 	 *   surprise gift in a happy surprise more than either alone; and up to twice as readily as it is like the interests
 	 *   ({@link CARES_FROM}).

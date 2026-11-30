@@ -1,4 +1,4 @@
-// Trial (13d): asked for "humans who cannot think", the gamemaster made Villagers, who think: every person kind comes
+// Trial: asked for "humans who cannot think", the gamemaster made Villagers, who think: every person kind comes
 // with a mind. Arms: `none` (as built), `extra` (an Extra kind: a person with no mind of its own, who stands where put),
 // `thinks` (every person kind takes thinks=false: no mind of its own). Tasks: mindless people round a fire, a guard who
 // stands still, and a control asking for someone who should think (a baker who sells bread). Counted: `right` (no mind

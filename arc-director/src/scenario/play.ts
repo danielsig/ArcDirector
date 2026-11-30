@@ -170,7 +170,8 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 			others: (id) => world.characters.filter((other) => other !== id),
 			onSpoke: (line) => world.said.push(line),
 		})
-		.withMap(world.map())
+		// The whole scene, whatever the zoom: twice its span, as everyone may have walked.
+		.withMap({ draw: world.map(), near: 2 * world.span, far: 2 * world.span })
 		.withKnowledge({ pages: s.know ?? [] })
 		.withContext((id) => (world.find(id) === id ? { id } : undefined))
 		.withDefaultKit({ verbs })

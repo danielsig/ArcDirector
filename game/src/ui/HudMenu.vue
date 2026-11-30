@@ -2,27 +2,14 @@
 import { inject, ref, watch } from 'vue';
 import { fmtMem, type HudModel, type MenuPage } from './hud-model';
 import { sessionKey } from './session-key';
+import AutoReset from './AutoReset.vue';
 import HudBench from './HudBench.vue';
 import HudDialog from './HudDialog.vue';
 import HudSwitch from './HudSwitch.vue';
 import InferencePicker from './InferencePicker.vue';
 import MindMenu from './MindMenu.vue';
 import { usePref, usePrefs } from './use-prefs';
-import { inferenceSetup } from '../director/inference';
-import {
-	MAX_CONTEXT_LENGTH,
-	MAX_PARALLEL_THINKERS,
-	MIN_CONTEXT_LENGTH,
-	MIN_PARALLEL_THINKERS,
-	contextLabel,
-	nudgeContextLength,
-	nudgeThinkingBudget,
-	thinkingLabel,
-	THINKING_BUDGETS,
-	setMusicMuted,
-	setMusicVolume,
-	setPrefs,
-} from '../prefs';
+import { setMusicMuted, setMusicVolume, setPrefs } from '../prefs';
 
 const props = defineProps<{
 	hud:HudModel;
@@ -36,18 +23,16 @@ const session = inject(sessionKey);
 const live = usePrefs();
 const player = usePref('player');
 const shadows = usePref('shadows');
-const arcFormat = usePref('arcFormat');
 
 /** Where NPCs think, picked over the menu at the init screen's size. */
 const pickerOpen = ref(false);
-/** The temperature while its slider is held: it applies on release, since a change re-adds the models. */
-const temperatureDraft = ref<number | null>(null);
 
 const PAGES:{ id:MenuPage; label:string }[] = [
 	{ id: 'testing', label: 'Arc Director' },
 	{ id: 'game', label: 'Game' },
 	{ id: 'display', label: 'Display' },
 	{ id: 'audio', label: 'Audio' },
+	{ id: 'stats', label: 'Stats' },
 ];
 
 watch(
@@ -104,15 +89,6 @@ function pickCharacter():void {
 	session?.value?.applyPlayerKind();
 }
 
-function nudgeParallel(delta:number):void {
-	const next = setPrefs({ maxParallel: live.maxParallel + delta }).maxParallel;
-	props.hud.menuNotice = `${next} thinker${next === 1 ? '' : 's'}`;
-}
-
-function nudgeContext(delta:number):void {
-	props.hud.menuNotice = `${contextLabel(setPrefs({ contextLength: nudgeContextLength(live.contextLength, delta) }).contextLength)} context`;
-}
-
 function onRange(ev:Event):number {
 	return Number((ev.target as HTMLInputElement).value);
 }
@@ -124,10 +100,6 @@ function holdMusicVolume():void {
 	if (!live.musicMuted) {
 		musicBefore = live.music;
 	}
-}
-
-function nudgeThinking(delta:number):void {
-	setPrefs({ thinkingBudget: nudgeThinkingBudget(live.thinkingBudget, delta) });
 }
 
 function dumpNPCMaps():void {
@@ -278,10 +250,12 @@ function pct(n:number):string {
 								<span class="name">Maps</span>
 								<HudSwitch :on="live.detailMaps" @toggle="setPrefs({ detailMaps: !live.detailMaps })" />
 							</div>
-							<label class="set">
+							<div class="set">
 								<span class="name">Shadows</span>
+								<AutoReset :auto="shadows === 'auto'" @reset="shadows = 'auto'" />
 								<select
 									v-model="shadows"
+									aria-label="Shadows"
 									title="Auto: picked from your graphics card, as the model suggestion is (never Off). Simple: baked scene shadows, soft capsules for characters. Low and High: realtime."
 								>
 									<option value="auto">Auto</option>
@@ -290,7 +264,7 @@ function pct(n:number):string {
 									<option value="low">Low quality</option>
 									<option value="high">High quality</option>
 								</select>
-							</label>
+							</div>
 							<div class="set">
 								<span class="name">FPS counter</span>
 								<HudSwitch :on="live.fpsCounter" @toggle="setPrefs({ fpsCounter: !live.fpsCounter })" />
@@ -378,129 +352,7 @@ function pct(n:number):string {
 								<HudSwitch :on="live.voices" @toggle="setPrefs({ voices: !live.voices })" />
 							</div>
 						</template>
-						<template v-else>
-							<p v-if="live.detached" class="readout">Prefs not saved (MCP)</p>
-							<h3>World</h3>
-							<div class="set">
-								<span class="name">Arc Director</span>
-								<HudSwitch :on="live.ai" @toggle="setPrefs({ ai: !live.ai })" />
-							</div>
-							<h3>Thinking</h3>
-							<MindMenu :active="hud.activeModel" @change="pickerOpen = true" />
-							<div class="set">
-								<span class="name">Context window</span>
-								<div class="stepper">
-									<button
-										type="button"
-										:disabled="live.contextLength <= MIN_CONTEXT_LENGTH"
-										@click.stop="nudgeContext(-1)"
-									>
-										−
-									</button>
-									<span>{{ contextLabel(live.contextLength) }}</span>
-									<button
-										type="button"
-										:disabled="live.contextLength >= MAX_CONTEXT_LENGTH"
-										@click.stop="nudgeContext(1)"
-									>
-										+
-									</button>
-								</div>
-							</div>
-							<label class="set stack">
-								<span class="name" title="How freely NPCs pick each word. 0 always takes the likeliest, which can repeat a thought forever. Gemma is made for 1 and Qwen for 0.6; past 1, replies get wild.">
-									Temperature
-									<span class="readout">{{ (temperatureDraft ?? live.temperature).toFixed(2) }}</span>
-								</span>
-								<input
-									:value="temperatureDraft ?? live.temperature"
-									type="range"
-									min="0"
-									max="2"
-									step="0.05"
-									@input="temperatureDraft = onRange($event)"
-									@change="setPrefs({ temperature: onRange($event) }); temperatureDraft = null"
-								>
-							</label>
-							<div class="set">
-								<span class="name" title="How many tokens an NPC may think before it must answer from what it thought">Thinking budget</span>
-								<div class="stepper">
-									<button
-										type="button"
-										:disabled="live.thinkingBudget === THINKING_BUDGETS[0]"
-										@click.stop="nudgeThinking(-1)"
-									>
-										−
-									</button>
-									<span>{{ thinkingLabel(live.thinkingBudget) }}</span>
-									<button
-										type="button"
-										:disabled="live.thinkingBudget === THINKING_BUDGETS[THINKING_BUDGETS.length - 1]"
-										@click.stop="nudgeThinking(1)"
-									>
-										+
-									</button>
-								</div>
-							</div>
-							<p v-if="inferenceSetup.inference === 'lmstudio' && live.thinkingBudget !== 0" class="tip">
-								Set LM Studio's own <i>Reasoning Budget</i> too (the model's settings, <i>Inference</i>), so thoughts end on their own instead of being cut off.
-							</p>
-							<label class="set">
-								<span class="name">Arc format</span>
-								<select
-									v-model="arcFormat"
-									title="How NPCs write their Arc: text, JSON, or JSON the server must follow (schema)"
-								>
-									<option value="text">Text</option>
-									<option value="json">JSON</option>
-									<option value="schema">Schema</option>
-								</select>
-							</label>
-							<p v-if="live.arcFormat !== 'schema'" class="tip">
-								&ldquo;Schema&rdquo; is the recommended Arc format. It keeps NPCs from writing plans the game can't read, so they don't waste time correcting their mistakes.
-							</p>
-							<h3>Scheduling</h3>
-							<div class="set">
-								<span class="name">Parallel thinkers</span>
-								<div class="stepper">
-									<button
-										type="button"
-										:disabled="live.maxParallel <= MIN_PARALLEL_THINKERS"
-										@click.stop="nudgeParallel(-1)"
-									>
-										−
-									</button>
-									<span>{{ live.maxParallel }}</span>
-									<button
-										type="button"
-										:disabled="live.maxParallel >= MAX_PARALLEL_THINKERS[inferenceSetup.inference]"
-										@click.stop="nudgeParallel(1)"
-									>
-										+
-									</button>
-								</div>
-							</div>
-							<div class="set" :class="{ dim: live.maxParallel <= 1 }">
-								<span class="name" :title="live.maxParallel <= 1 ? 'Only matters with more than one parallel thinker' : 'Start NPCs’ thinks together once the model is free'">Wait for idle</span>
-								<HudSwitch :on="live.batchThinks" :disabled="live.maxParallel <= 1" @toggle="setPrefs({ batchThinks: !live.batchThinks })" />
-							</div>
-							<p v-if="!live.batchThinks && live.maxParallel > 1" class="tip">
-								We recommend keeping this on. When it's off, NPCs pause their thinking every time a new NPC starts thinking.
-							</p>
-							<h3>Benchmarks</h3>
-							<div class="set">
-								<span class="name">ArcDirector Bench</span>
-								<button type="button" class="act" @click.stop="hud.bench = 'arc'">
-									Open
-								</button>
-							</div>
-							<div class="set">
-								<span class="name">ArcSelector Bench</span>
-								<button type="button" class="act" @click.stop="hud.bench = 'decision'">
-									Open
-								</button>
-							</div>
-							<h3>Stats</h3>
+						<template v-else-if="hud.menuPage === 'stats'">
 							<table class="stats">
 								<thead>
 									<tr>
@@ -554,6 +406,27 @@ function pct(n:number):string {
 									</tr>
 								</tbody>
 							</table>
+						</template>
+						<template v-else>
+							<p v-if="live.detached" class="readout">Prefs not saved (MCP)</p>
+							<div class="set">
+								<span class="name">Arc Director</span>
+								<HudSwitch :on="live.ai" @toggle="setPrefs({ ai: !live.ai })" />
+							</div>
+							<MindMenu :active="hud.activeModel" @change="pickerOpen = true" />
+							<h3>Benchmarks</h3>
+							<div class="set">
+								<span class="name">ArcDirector Bench</span>
+								<button type="button" class="act" @click.stop="hud.bench = 'arc'">
+									Open
+								</button>
+							</div>
+							<div class="set">
+								<span class="name">ArcSelector Bench</span>
+								<button type="button" class="act" @click.stop="hud.bench = 'decision'">
+									Open
+								</button>
+							</div>
 							<h3>Debug</h3>
 							<div class="set">
 								<span class="name">NPC maps</span>
@@ -574,6 +447,8 @@ function pct(n:number):string {
 	</div>
 </template>
 
+<style scoped src="./settings.css"></style>
+
 <style scoped>
 /*
  * One parchment panel, plain text tabs, gold for the page you are on (NOTES.md › Pause menu,
@@ -586,26 +461,6 @@ function pct(n:number):string {
 	pointer-events: none;
 	font-family: var(--font);
 	color: var(--ink);
-}
-
-button,
-select {
-	font: inherit;
-	color: inherit;
-	cursor: pointer;
-}
-
-button:disabled,
-select:disabled {
-	opacity: 0.5;
-	cursor: default;
-}
-
-button:focus-visible,
-select:focus-visible,
-input:focus-visible {
-	outline: var(--line-thin) solid var(--gold-deep);
-	outline-offset: 2px;
 }
 
 /* The top-right Menu button: the same fill and outline as the hotbar slots. */
@@ -772,149 +627,8 @@ h3:first-child {
 	margin-top: 10px;
 }
 
-.set {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 16px;
-	min-height: 52px;
-	padding: 6px 0;
-	border-bottom: 1px solid var(--ink-soft);
-}
-
-.set.stack {
-	flex-direction: column;
-	align-items: stretch;
-	gap: 8px;
-	padding: 10px 0;
-}
-
-.set.dim {
-	opacity: 0.45;
-}
-
-.name {
-	font-size: 17px;
-	font-weight: 700;
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: 12px;
-}
-
-.readout {
-	opacity: 0.7;
-	font-size: 14px;
-	font-weight: 400;
-	font-variant-numeric: tabular-nums;
-}
-
-.set select {
-	max-width: min(280px, 58%);
-	padding: 6px 10px;
-	font-size: 15px;
-	background: var(--parchment);
-	border: var(--line-thin) solid var(--ink);
-	border-radius: var(--radius-small);
-}
-
-.set.stack select {
-	max-width: none;
-	width: 100%;
-}
-
-/* Slider: a thin ink track, a gold thumb outlined in ink. */
-.set input[type="range"] {
-	width: 100%;
-	height: 6px;
-	margin: 6px 0;
-	padding: 0;
-	cursor: pointer;
-	background: var(--ink);
-	border-radius: 3px;
-	-webkit-appearance: none;
-	appearance: none;
-}
-
-.set input[type="range"]::-webkit-slider-thumb {
-	-webkit-appearance: none;
-	width: 16px;
-	height: 26px;
-	background: var(--gold);
-	border: var(--line-thin) solid var(--ink);
-	border-radius: 6px;
-	cursor: pointer;
-}
-
-.set input[type="range"]::-moz-range-thumb {
-	width: 12px;
-	height: 22px;
-	background: var(--gold);
-	border: var(--line-thin) solid var(--ink);
-	border-radius: 6px;
-	cursor: pointer;
-}
-
-/* Segments and steppers: one outlined strip; the picked segment is gold. */
-.seg,
-.stepper {
-	display: flex;
-	align-items: stretch;
-	border: var(--line-thin) solid var(--ink);
-	border-radius: var(--radius-small);
-	overflow: hidden;
-}
-
-.seg button,
-.stepper button {
-	min-width: 40px;
-	padding: 5px 14px;
-	font-size: 15px;
-	font-weight: 700;
-	background: var(--parchment);
-	border: 0;
-}
-
-.seg button + button,
-.stepper span + button {
-	border-left: var(--line-thin) solid var(--ink);
-}
-
-.stepper button:first-child {
-	border-right: var(--line-thin) solid var(--ink);
-}
-
 .seg button.on {
 	background: var(--gold);
-}
-
-.seg button:hover:not(.on):not(:disabled),
-.stepper button:hover:not(:disabled) {
-	background: var(--parchment-deep);
-}
-
-.stepper span {
-	min-width: 3.4em;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	font-size: 15px;
-	font-weight: 700;
-	font-variant-numeric: tabular-nums;
-}
-
-.set:has(+ .tip) {
-	border-bottom: 0;
-}
-
-/* Advice under a row: small, and part of it. */
-.tip {
-	margin: -2px 0 0;
-	padding: 0 0 10px;
-	font-size: 13px;
-	line-height: 1.35;
-	opacity: 0.75;
-	border-bottom: 1px solid var(--ink-soft);
 }
 
 .page-actions {
@@ -1001,10 +715,6 @@ h3:first-child {
 		border-left: 0;
 		border-top-left-radius: 0;
 		padding: 4px 4px 12px;
-	}
-
-	.set select {
-		max-width: min(220px, 55%);
 	}
 }
 </style>

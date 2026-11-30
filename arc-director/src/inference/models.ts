@@ -1,4 +1,5 @@
 import { isRecord } from '../json.js';
+import { loadedCopies, readLoadConfig, type HttpLoadConfig } from './load-config.js';
 import type { Sampling } from './provider.js';
 
 export type ThinkOff = 'no_think' | 'strength';
@@ -21,7 +22,7 @@ export const PREFERRED_MODELS = MODEL_TIERS
 	.map((t) => t.id);
 
 /** Public LM Studio reasoning settings. Sending any other value errors. */
-export const REASONING_OPTIONS = ['off', 'on', 'low', 'medium', 'high'] as const;
+export const REASONING_OPTIONS = ['off', 'on', 'low', 'medium', 'high', 'xhigh'] as const;
 export type ReasoningOption = typeof REASONING_OPTIONS[number];
 
 export type ModelInfo = {
@@ -46,6 +47,12 @@ export type ModelInfo = {
 	architecture?:string;
 	/** The most context the model takes, from the native catalog. */
 	maxContextLength?:number;
+	/** The native catalog's `format`, which decides the engine it runs on: `gguf` on llama.cpp, `mlx` on Apple's. */
+	format?:string;
+	/** It is known to be a mixture of experts, by its architecture, its params or how a copy is loaded. */
+	isMixtureOfExperts?:boolean;
+	/** The settings of its loaded copy (the first, with more), from the native catalog. */
+	loadedConfig?:HttpLoadConfig;
 };
 
 export function isVisionModel(model:ModelInfo | string):boolean {
@@ -247,6 +254,11 @@ function rowVision(row:Record<string, unknown>):boolean | undefined {
 	return undefined;
 }
 
+/** Whether a native catalog row is a mixture of experts: `qwen3moe`, `26B-A4B`, `64x1.2B`, or a copy loaded with a count of experts. */
+function hasExperts(row:Record<string, unknown>, loaded:HttpLoadConfig | undefined):boolean {
+	return /moe/i.test(String(row.architecture ?? '')) || /-A\d|\dx\d/i.test(String(row.params_string ?? '')) || (loaded?.numExperts ?? 0) > 0;
+}
+
 export function asModelList(payload:unknown):ModelInfo[] {
 	const fromData = asChatCompletionsList(payload);
 	if (fromData.length > 0) {
@@ -290,12 +302,13 @@ function asNativeList(payload:unknown):ModelInfo[] {
 		if (!id) {
 			continue;
 		}
-		const instances = Array.isArray(row.loaded_instances) ? row.loaded_instances : [];
+		const copies = loadedCopies(row);
+		const loadedConfig = copies[0] && readLoadConfig(copies[0].config);
 		const caps = isRecord(row.capabilities) ? row.capabilities : {};
 		out.push({
 			id,
 			type: typeof row.type === 'string' ? row.type : undefined,
-			loaded: instances.length > 0,
+			loaded: copies.length > 0,
 			vision: typeof caps.vision === 'boolean' ? caps.vision : rowVision(row),
 			reasoning: rowReasoning(row),
 			sizeBytes: typeof row.size_bytes === 'number' ? row.size_bytes : undefined,
@@ -303,6 +316,9 @@ function asNativeList(payload:unknown):ModelInfo[] {
 			toolUse: typeof caps.trained_for_tool_use === 'boolean' ? caps.trained_for_tool_use : undefined,
 			architecture: typeof row.architecture === 'string' ? row.architecture : undefined,
 			maxContextLength: typeof row.max_context_length === 'number' ? row.max_context_length : undefined,
+			format: typeof row.format === 'string' ? row.format : undefined,
+			isMixtureOfExperts: hasExperts(row, loadedConfig) || undefined,
+			loadedConfig,
 		});
 	}
 	return out;

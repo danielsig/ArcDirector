@@ -3,11 +3,13 @@ import { isRecord } from '../json.js';
 import {
 	alwaysThinks,
 	asModelList,
+	findModel,
 	isThinkingModel,
 	modelIDsMatch,
 	pickReasoningOption,
 	thinkOffMode,
 	thoughtTagsOf,
+	type ModelInfo,
 	type ReasoningOption,
 } from './models.js';
 import {
@@ -19,6 +21,7 @@ import {
 	type ChatResponse,
 	type InferenceProvider,
 	type Sampling,
+	type LoadedAs,
 } from './provider.js';
 import {
 	resolveAssistantPrefill,
@@ -31,13 +34,14 @@ import {
 	type ThreadSnapshot,
 } from './thread-cache.js';
 import { sleep } from '../turn.js';
-import { LMStudioLoader, type HttpLoadConfig } from './LMStudioLoader.js';
+import { LMStudioLoader } from './LMStudioLoader.js';
+import { withoutUnsupported, type HttpLoadConfig } from './load-config.js';
 import { chatWire, cleanThought, loops, REASONING_EFFORT, responsesWire, thoughtStream, type Wire, type WireAsk } from './wire-formats.js';
 
-export { loadConfigFits, type HttpLoadConfig } from './LMStudioLoader.js';
+export { loadConfigFits, type HttpLoadConfig } from './load-config.js';
 
-export const REASONING_EFFORTS = ['low', 'medium', 'xhigh'] as const;
-export type ReasoningEffort = typeof REASONING_EFFORTS[number];
+/** How hard a model thinks, when it thinks. */
+export type ReasoningEffort = Exclude<ReasoningOption, 'off' | 'on'>;
 
 function isVramError(msg:string):boolean {
 	return /vram|out of memory|\boom\b|not enough memory|failed to allocate|cuda.*alloc|insufficient.*(memory|vram)|ggml.*alloc|metal.*oom|no extra buffer/i.test(msg);
@@ -54,7 +58,8 @@ export type ModelSettings = {
 	 * never below `thinkingFloor`. At 256 with the floor at 64: 256, then at least 128, then at least 64.
 	 * The reply then comes back `truncated`, with no content and the thought so far as its `reasoning`, for the caller
 	 * to answer from, as it does when the server stops it at the reply's cap (its allowance, plus room to answer).
-	 * Default: no limit. A turn that does not think is cut the same way past a few tokens.
+	 * Default: no limit. A turn that does not think is cut the same way past a few tokens, unless its model cannot turn
+	 * thinking off.
 	 */
 	thinkingBudget?:number;
 	/**
@@ -66,6 +71,8 @@ export type ModelSettings = {
 	sampling?:Sampling;
 	/** Thinks it answers at once. A server that loads models itself runs that many side by side. */
 	maxParallel?:number;
+	/** How LM Studio loads it besides, over the provider's own `load`. */
+	load?:Omit<HttpLoadConfig, 'contextLength' | 'parallel'>;
 };
 
 /** A reply as it came over the wire, or the thought so far when the thinking budget cut it off. */
@@ -83,7 +90,7 @@ export type HttpProviderConfig = {
 	 */
 	enableThinking?:boolean;
 	/**
-	 * Thinking intensity (`low` / `medium` / `xhigh`).
+	 * Thinking intensity (`low` / `medium` / `high` / `xhigh`).
 	 * Ignored unless `enableThinking` is true, and only sent when the listed
 	 * model allows that option (`low` if omitted and allowed).
 	 */
@@ -101,6 +108,12 @@ export type HttpProviderConfig = {
 	 * each request is sent what its think has left, and its stream is not cut.
 	 */
 	budgetField?:string;
+	/**
+	 * Which turns are sent `budgetField`: `all` (default), or `own`, only those whose thought must end in an answer at
+	 * once: one with its own budget (`ChatRequest.thinkingBudget`), and one asked not to think of a model that cannot turn
+	 * thinking off. Those go to chat completions, since LM Studio's responses API ignores the field.
+	 */
+	budgetTurns?:'all' | 'own';
 };
 
 function withNoThink(messages:ChatMessage[]):ChatMessage[] {
@@ -138,10 +151,6 @@ function appendNoThink(content:Exclude<ChatContent, null>):Exclude<ChatContent, 
 	return parts;
 }
 
-function preferReasoning(effort:ReasoningEffort | undefined):ReasoningOption | undefined {
-	return effort === 'xhigh' ? 'high' : effort;
-}
-
 function defaultBaseURL():string {
 	return 'http://127.0.0.1:1234/v1';
 }
@@ -176,8 +185,10 @@ const THINK_OUT = 4096;
 const OVERFLOW_OUT = 512;
 /** Tokens a reply that thinks on a budget may answer in past it: a long Arc runs a few hundred. */
 const ANSWER_ROOM = 512;
-/** Most tokens a reply asked not to think may think anyway, before it is cut and handed back as a budget cut is. */
+/** Most tokens a reply asked not to think, of a model that can, may think anyway, before it is cut and handed back as a budget cut is. */
 const THINK_OFF_BUDGET = 32;
+/** The sent budget that ends a thought before it starts: a template that opens every thought itself takes 0 as no budget. */
+const NO_THOUGHT = 1;
 /** `ModelSettings.thinkingFloor`'s default: room for a short thought on what a tool answered. */
 const DEFAULT_THINKING_FLOOR = 64;
 /** What a reply stuck saying one thing over (`loops`) fails with. One stuck in its thought is asked again without one. */
@@ -186,11 +197,20 @@ const LOOPING = / repeats itself in its (thought|answer)/;
 /** A request whose prompt leaves its reply too little of its slot's context: it would come back empty, so it is not sent. */
 class PromptTooLongError extends Error {}
 
+/** Prompt tokens a picture takes, roughly: by its size and the model, not by its bytes. */
+const IMAGE_TOKENS = 512;
+
 /** A request body's prompt tokens, roughly. `response_format` is grammar the server compiles, not prompt. */
 function promptTokens(body:Record<string, unknown>):number {
 	const prompt = { ...body };
 	delete prompt['response_format'];
-	return Math.max(1, Math.ceil(JSON.stringify(prompt).length / 4));
+	let images = 0;
+	const text = JSON.stringify(prompt, (key, value:unknown) => {
+		const image = typeof value === 'string' && value.startsWith('data:image/');
+		images += image ? 1 : 0;
+		return image ? '' : value;
+	});
+	return Math.max(1, Math.ceil(text.length / 4) + images * IMAGE_TOKENS);
 }
 
 function shrinkForOverflow(body:Record<string, unknown>):boolean {
@@ -515,9 +535,9 @@ export class HttpProvider implements InferenceProvider {
 	private readonly _loadOpts:HttpLoadConfig;
 	private readonly _applyPromptTemplateFn:ApplyPromptTemplate | undefined;
 	private readonly _budgetField:string | undefined;
-	private readonly _reasoningByModel = new Map<string, ReasoningOption[]>();
-	/** Each catalog model's most context. A load asking for more gets less, and must still count as fitting. */
-	private readonly _maxContextByModel = new Map<string, number>();
+	private readonly _budgetTurns:'all' | 'own';
+	/** The models LM Studio lists, as it last did. */
+	private _catalog:ModelInfo[] = [];
 	/** Models the host configured on this server: each loads with its own settings, and none unloads another. */
 	private readonly _models = new Map<string, ModelSettings>();
 	private readonly _threads = new Map<string, ThreadSnapshot[]>();
@@ -538,15 +558,10 @@ export class HttpProvider implements InferenceProvider {
 		this._maxTokens = config.maxTokens;
 		this._enableThinking = config.enableThinking ?? false;
 		this._reasoningEffort = config.reasoningEffort;
-		this._loadOpts = {
-			flashAttention: config.load?.flashAttention ?? true,
-			offloadKvCacheToGpu: config.load?.offloadKvCacheToGpu ?? true,
-			evalBatchSize: config.load?.evalBatchSize ?? 512,
-			parallel: config.load?.parallel,
-			contextLength: config.load?.contextLength,
-		};
+		this._loadOpts = config.load ?? {};
 		this._applyPromptTemplateFn = config.applyPromptTemplate;
 		this._budgetField = config.budgetField;
+		this._budgetTurns = config.budgetTurns ?? 'all';
 		this._loader = new LMStudioLoader({
 			url: (path) => joinURL(this.rootURL, path),
 			fetch: this._fetchImpl,
@@ -554,9 +569,8 @@ export class HttpProvider implements InferenceProvider {
 			headers: () => this.headers(),
 			post: (url, body) => this.post(url, body),
 			loadOf: (model) => this.loadOf(model),
-			load: this._loadOpts,
 			configured: () => [...this._models.keys()],
-			catalog: (models) => this.rememberReasoning(models),
+			catalog: (models) => this.rememberCatalog(models),
 		});
 	}
 
@@ -566,6 +580,17 @@ export class HttpProvider implements InferenceProvider {
 	 */
 	public configureModel(model:string, settings:ModelSettings):void {
 		this._models.set(model, { ...settings });
+	}
+
+	/** What `model` is loaded with, when that is known. */
+	public loadedAs(model:string):LoadedAs | undefined {
+		const context = this._loader.contextOf(model);
+		return context && { slots: context.slots, slotContext: context.slot };
+	}
+
+	/** Loads `model` now as configured, where the server loads models itself; elsewhere its first request does. */
+	public async loadModel(model:string):Promise<void> {
+		await this._loader.ensureReady(model);
 	}
 
 	/** `model` is no longer configured: it runs with the provider's config, and loading another may unload it. */
@@ -650,22 +675,18 @@ export class HttpProvider implements InferenceProvider {
 	}
 
 	/**
-	 * The load config for `model`: the provider's, with that model's context length, capped at the most it takes, and
-	 * as many slots as it thinks at once. Uncapped, a 4k model never fits a 16k ask, so every request would unload and
-	 * reload it. With fewer slots than its thinks, a copy loaded earlier (by hand, or by another setup) would queue
-	 * them, so it is loaded again.
+	 * The load config for `model`: the provider's, with that model's context length and as many slots as it thinks at
+	 * once, each only when set and only as the model supports it ({@link withoutUnsupported}). With fewer slots than its
+	 * thinks, a copy loaded earlier (by hand, or by another setup) would queue them, so it is loaded again.
 	 */
 	private loadOf(model:string):HttpLoadConfig {
 		const settings = this.settingsOf(model);
-		const want = settings.contextLength ?? this._loadOpts.contextLength;
-		const max = [...this._maxContextByModel].find(([id]) => modelIDsMatch(id, model))?.[1];
-		const slots = settings.maxParallel ?? this._loadOpts.parallel;
-		const maxSlots = this._loader.maxParallel.get(model);
-		return {
+		return withoutUnsupported({
 			...this._loadOpts,
-			parallel: slots !== undefined && maxSlots !== undefined ? Math.min(slots, maxSlots) : slots,
-			contextLength: want !== undefined && max !== undefined ? Math.min(want, max) : want,
-		};
+			...settings.load,
+			parallel: settings.maxParallel ?? this._loadOpts.parallel,
+			contextLength: settings.contextLength ?? this._loadOpts.contextLength,
+		}, findModel(this._catalog, model));
 	}
 
 	/** Whether `req` thinks: as asked, else as its model or this provider says, and only while its think allows it some. */
@@ -674,18 +695,43 @@ export class HttpProvider implements InferenceProvider {
 	}
 
 	/**
-	 * Most tokens `req` may think on its model's budget (`ModelSettings.thinkingBudget`): what its think has left, or half
-	 * what the think's last thinking request was allowed when that is more, and never under the floor; undefined with no
-	 * budget.
+	 * Most tokens `req` may think: its own budget, else on its model's (`ModelSettings.thinkingBudget`) what its think has
+	 * left, or half what the think's last thinking request was allowed when that is more, and never under the floor;
+	 * undefined with no budget.
 	 */
 	private thinkingAllowance(req:ChatRequest):number | undefined {
+		if (req.thinkingBudget !== undefined) {
+			return Math.max(0, req.thinkingBudget);
+		}
 		const { thinkingBudget: budget, thinkingFloor: floor = DEFAULT_THINKING_FLOOR } = this.settingsOf(req.model);
 		return budget === undefined ? undefined : Math.max(budget - (req.thinkingSpent ?? 0), Math.floor((req.lastThinkingAllowance ?? 0) / 2), Math.min(floor, budget));
 	}
 
-	/** Most tokens `req` may think before it is cut: its allowance, or a little when off. */
+	/**
+	 * Most tokens `req` may think before it is cut: its allowance, or a little when off. A model that cannot turn its
+	 * thinking off thinks before it answers even then, so it gets its whole budget.
+	 */
 	private thinkingBudget(req:ChatRequest):number | undefined {
-		return !this.thinkingOn(req) ? THINK_OFF_BUDGET : this._budgetField ? undefined : this.thinkingAllowance(req);
+		if (this.thinkingOn(req)) {
+			return this._budgetField && this._budgetTurns === 'all' ? undefined : this.thinkingAllowance(req);
+		}
+		return this.canStopThinking(req.model) ? THINK_OFF_BUDGET : this.settingsOf(req.model).thinkingBudget;
+	}
+
+	/** Whether `model` can turn its thinking off, as far as its server says. */
+	private canStopThinking(model:string):boolean {
+		return findModel(this._catalog, model)?.reasoning?.allowed.includes('off') ?? true;
+	}
+
+	/** The thinking budget `req` is sent in `budgetField`, for the server to end its thought at. */
+	private sentBudget(req:ChatRequest):number | undefined {
+		if (!this._budgetField) {
+			return undefined;
+		}
+		if (this._budgetTurns === 'all') {
+			return this.thinkingAllowance(req);
+		}
+		return this.thinkingOn(req) ? req.thinkingBudget : this.canStopThinking(req.model) ? undefined : NO_THOUGHT;
 	}
 
 	private async thinkOffPrefill(model:string, thinkingOn:boolean):Promise<string | null> {
@@ -741,8 +787,9 @@ export class HttpProvider implements InferenceProvider {
 	):Promise<{ res:ChatResponse; json:Record<string, unknown> }> {
 		const body:Record<string, unknown> = { model: req.model, ...wire.body(req, messages, this.wireAsk(req)), ...extra, ...this.samplingBody(req) };
 		const allowance = this.thinkingAllowance(req);
-		if (this._budgetField && allowance !== undefined) {
-			body[this._budgetField] = allowance;
+		const sent = this.sentBudget(req);
+		if (this._budgetField && sent !== undefined) {
+			body[this._budgetField] = sent;
 		}
 		const cap = this.outputCap(req, promptTokens(body) + (held.length > 0 ? promptTokens({ held }) : 0));
 		if (cap !== undefined) {
@@ -775,20 +822,20 @@ export class HttpProvider implements InferenceProvider {
 	/** What `req` runs with: the reasoning option its model takes, and a `/no_think` model's template switch. */
 	private wireAsk(req:ChatRequest):WireAsk {
 		const thinkingOn = this.thinkingOn(req);
-		const prefer = thinkingOn ? preferReasoning(this.settingsOf(req.model).reasoningEffort ?? this._reasoningEffort) : undefined;
+		const prefer = thinkingOn ? this.settingsOf(req.model).reasoningEffort ?? this._reasoningEffort : undefined;
 		const noThink = thinkOffMode(req.model) === 'no_think';
 		return {
-			reasoning: pickReasoningOption(this.allowedReasoning(req.model), thinkingOn, prefer),
+			reasoning: pickReasoningOption(findModel(this._catalog, req.model)?.reasoning?.allowed, thinkingOn, prefer),
 			templateThinking: !noThink ? undefined : thinkingOn ? (isThinkingModel(req.model) || undefined) : false,
 		};
 	}
 
 	/**
-	 * The most tokens the reply may run, within what its slot's context leaves; undefined leaves it to the server. A
+	 * The most tokens the reply may run, within what its prompt leaves of the context; undefined leaves it to the server. A
 	 * thought on a budget gets its allowance and room to answer: the stream is cut at the allowance, but the server goes
-	 * on generating until it hits this, and a stalled page reads the whole backlog before it can cut. A slot's share is
-	 * what it holds with every slot busy; a lone request may fill more of a unified KV cache, so it gets at least its
-	 * allowance and room to answer (or the reply's own cap, when smaller), and throws only when the whole context lacks it.
+	 * on generating until it hits this, and a stalled page reads the whole backlog before it can cut. The slots share
+	 * the context, so a reply may fill what its own prompt leaves of it. It throws when that lacks its allowance and room to
+	 * answer (or the reply's own cap, when smaller).
 	 */
 	private outputCap(req:ChatRequest, prompt:number):number | undefined {
 		const thinking = this.thinkingOn(req);
@@ -803,38 +850,25 @@ export class HttpProvider implements InferenceProvider {
 		}
 		const cap = want ?? THINK_OUT;
 		const least = Math.min(cap, (allowance ?? 0) + ANSWER_ROOM);
-		if (context.whole - prompt - 32 < least) {
+		const room = context.whole - prompt - 32;
+		if (room < least) {
 			throw new PromptTooLongError(`prompt too long: ≈${prompt} of the ${context.whole} tokens ${req.model} is loaded with, leaving under ${least} to ${allowance === undefined ? '' : 'think and '}answer in: raise contextLength`);
 		}
-		return Math.min(cap, Math.max(least, context.slot - prompt - 32));
+		return Math.min(cap, room);
 	}
 
-	private allowedReasoning(model:string):ReasoningOption[] | undefined {
-		for (const [id, allowed] of this._reasoningByModel) {
-			if (modelIDsMatch(id, model)) {
-				return allowed;
-			}
-		}
-		return undefined;
-	}
-
-	private rememberReasoning(models:unknown[]):void {
-		this._reasoningByModel.clear();
-		this._maxContextByModel.clear();
-		for (const row of asModelList({ models })) {
-			if (row.reasoning && row.reasoning.allowed.length > 0) {
-				this._reasoningByModel.set(row.id, row.reasoning.allowed);
-			}
-			if (row.maxContextLength !== undefined) {
-				this._maxContextByModel.set(row.id, row.maxContextLength);
-			}
-		}
+	/** A mixture of experts stays one once its loaded copy has gone, and no longer says so. */
+	private rememberCatalog(models:unknown[]):void {
+		const known = new Set(this._catalog.filter((m) => m.isMixtureOfExperts).map((m) => m.id));
+		this._catalog = asModelList({ models }).map((m) => (known.has(m.id) ? { ...m, isMixtureOfExperts: true } : m));
 	}
 
 	private async dispatchChat(req:ChatRequest):Promise<ChatResponse> {
 		const messages = await this.prepareMessages(req);
-		// LM Studio's responses API ignores `text.format`, so a schema the answer must follow goes to chat completions.
-		if (!req.responseFormat && (this._responses === true || (this._responses !== false && this._loader.present))) {
+		// LM Studio's responses API ignores `text.format`, so a schema the answer must follow goes to chat completions, as
+		// does a thought the server ends.
+		const ended = this._budgetTurns === 'own' && this.sentBudget(req) !== undefined;
+		if (!req.responseFormat && !ended && (this._responses === true || (this._responses !== false && this._loader.present))) {
 			try {
 				return await this.chatResponses(req, messages);
 			}

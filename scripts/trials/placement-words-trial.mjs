@@ -1,4 +1,4 @@
-// Trial (13d placement words): does a gamemaster use what the placement build would add to `spawn`'s help?
+// Trial: does a gamemaster use what the placement build would add to `spawn`'s help?
 // - `front` / `back` (and `left` / `right`) as sides of a thing, by how it faces, besides the compass sides;
 // - `in` taking a thing (a chest, a cabinet), not only a place;
 // - a scattered formation, as `scatter` or `spread`.

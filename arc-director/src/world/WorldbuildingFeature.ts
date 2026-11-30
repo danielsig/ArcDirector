@@ -55,7 +55,7 @@ const PLACE_ARGS = {
 /** Which way the one placed faces, for what is placed and turned: `spawn`, `move` and `copy`. */
 const FACE_ARGS = { facing: NAMES, back_to: 'id?' } as const satisfies VerbArgMap;
 
-/** What `through` means to a kind that runs through points ({@link ThingKind.runsThrough}): told to end where it began, a 12B model still left some shapes open. */
+/** What `through` means to a kind that runs through points ({@link ThingKind.runsThrough}). */
 const THROUGH_MEANING = 'the points it runs through: [A, B] is one straight line from A to B, each point more goes on from the last; to close a shape, end at the point it began at';
 
 const THROUGH_EXAMPLE = 'spawn(Fence, through=[Barn.north3_west3, Barn.north3_east3]) runs past the Barn, 3 paces north of it';
@@ -129,7 +129,6 @@ export const WORLDBUILDING_VERB_DEFS = {
 		channel: Channel.None,
 	},
 	remove: { args: { thing: 'id' }, help: 'takes a thing or a character away', channel: Channel.None },
-	// Told "a room" and shown a Bakery, a 12B model dug a room when asked for a house (12 of 16 thinks dug for what dig cannot make; none with this and the kinds' last line).
 	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'expands the map: open ground, width by depth cells, made where there was none (past the map\'s edge, through woods); bare grass, no walls or roof: dig(NorthField, width=10, depth=8, from=Well, toward=north, distance=12); dig(Yard, width=5, depth=4, in=NorthField)', channel: Channel.None },
 	tune: { args: { dial: 'string', to: 'string' }, help: 'sets a dial within its range, to one of its options, or true or false: tune(night_wolves, to=true)', channel: Channel.None },
 } as const satisfies Record<string, VerbDef>;
@@ -263,12 +262,10 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const lines = [
 			...places.length > 0 ? [this.placesLine(mind, places)].filter(Boolean) : [],
 			...this.groundLines(mind),
-			// Without it, small models spawned a thing and then ordered a unit to carry it where it was asked for (39 of 54 thinks; 16 with).
-			// The last line: told to say so, a 12B model built no castle (0 of 4) and asked first; told to build the closest, 4 of 4
-			// (and a spaceship as a House, 3 of 4, though told to say so when none is close).
+			// Said so that a small model does not order a unit to carry what it just spawned.
 			...kinds.length > 0 ? ['spawn puts it exactly where its args say, at once: no one needs to carry or place it there.', 'Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind)), 'Nothing else can be made: asked for something not listed, build the closest listed kind instead and say what you made; if none is close, say so.'] : [],
 			...templates.length > 0 ? ['Who a character may be inside (like=):', ...templates.map(([name, template]) => `- ${name}${template.help ? `: ${template.help}` : ''}`)] : [],
-			// A row each, as the kinds: without them a model learned a dial's name only from a refusal (2 of 90 right in a trial, 89 with).
+			// A row each, as the kinds: else a model learns a dial's name only from a refusal.
 			...dials.length > 0 ? ['Dials you can tune (now, and what each takes):', ...dials.map(([name, dial]) => dialRow(name, dial as Dial))] : [],
 		];
 		return lines.length > 0 && this.canBuild(mind.owner) ? { section: lines.join('\n') } : undefined;
@@ -415,7 +412,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 	}
 
-	/** What `runner`'s chain made stands: its mind's conversation says so, under what was asked. Without it, a 12B model did older requests again (12 of 12 thinks; 0 of 12 with). */
+	/** What `runner`'s chain made stands: its mind's conversation says so, under what was asked, so it does not do that again. */
 	private settleChain(runner:ArcRunner<TCtx>):void {
 		const acts = this._acts.get(runner.id) ?? [];
 		this._chains.delete(runner.id);
@@ -533,7 +530,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const isUnsaid = (key:string):boolean => args[key] === undefined || (Array.isArray(args[key]) && args[key].length === 0);
 		const isMe = (word:JsonValue | undefined):boolean => typeof word === 'string' && renameBase(word, (base) => (base === ME ? '' : base)) !== word;
 		if (by && !by.embodied && [...ANCHORS, 'through'].flatMap((key) => args[key] ?? []).some(isMe)) {
-			// Asked for "here" or "in front of me", models write `me` for whom the gamemaster looks from (a trial: never for itself).
+			// Asked for "here" or "in front of me", models write `me` for whom the gamemaster looks from.
 			const vantage = by instanceof Gamemaster ? by.vantage : undefined;
 			if (!vantage) {
 				return { ok: false, reason: 'you have no body to place it by: name a place or a thing' };
@@ -730,7 +727,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				const made = isRefusal(at) ? { ok: false, reason: at } : host.spawn!(name, id, at, step.seed + i, params);
 				if (!made.ok) {
 					undo();
-					// By its kind: among a reply's spawns, "that spot is in a wall" read as the house it furnished, built again and again.
+					// By its kind: a reply may hold many spawns, and a bare reason does not say which.
 					const why = made.reason;
 					return { ...made, reason: (named) => `${name}: ${why === undefined ? 'not made' : showNamingText(why, named)}` };
 				}
@@ -909,8 +906,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 
 /**
  * Takes out of `args` the parts of a character that `kind` does not vary, and names them: a reply held to a schema fills in
- * the traits and backstory it is offered (19 of 24 spawns of a kind that takes only a role, in a trial), and each refusal
- * took its whole chain with it. What it would carry stays, to be refused: goods left out are not what was asked for.
+ * the traits and backstory it is offered, and a refusal would take its whole chain with it. What it would carry stays, to be refused: goods left out are not what was asked for.
  */
 function leaveOut<TCtx>(kind:CharacterKind<TCtx> | ThingKind, args:Record<string, JsonValue>):string[] {
 	const varies:readonly string[] = kind.type === 'character' ? kind.varies ?? [] : [];
@@ -993,7 +989,7 @@ function runsThrough<TCtx>(kind:CharacterKind<TCtx> | ThingKind):boolean {
 	return kind.type === 'thing' && !!kind.runsThrough;
 }
 
-/** The points round `thing` as they lie, north up: in sight, a 12B model drew 22 of 28 shapes right, without 19 and 20; told here how to close one, it closed 16 of 16 (12 of 16 told it in the help alone). */
+/** The points round `thing` as they lie, north up, and how to close a shape. */
 function ringOf(thing:string, n = RING_PACES):string[] {
 	return [`Points round the ${thing}, north up, ${n} paces apart (any number works: ${thing}.north5_east5; to close a shape, end at the point it began at):`, `${thing}.north${n}_west${n}  ${thing}.north${n}  ${thing}.north${n}_east${n}`, `${thing}.west${n}  ${thing}  ${thing}.east${n}`, `${thing}.south${n}_west${n}  ${thing}.south${n}  ${thing}.south${n}_east${n}`];
 }

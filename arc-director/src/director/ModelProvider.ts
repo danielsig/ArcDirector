@@ -1,8 +1,8 @@
-import type { ReasoningEffort } from '../inference/http.js';
+import type { ModelSettings, ReasoningEffort } from '../inference/http.js';
 import type { ArcDirector } from './ArcDirector.js';
 import { findModel, isDecisionModel, isVisionModel, recommendedSampling, trainedOnArcDirector, type ModelInfo } from '../inference/models.js';
-import { contextPerSlot } from '../inference/LMStudioLoader.js';
-import { samplingOf, type InferenceProvider, type Sampling } from '../inference/provider.js';
+import { contextPerSlot } from '../inference/load-config.js';
+import { samplingOf, type InferenceProvider, type LoadedAs, type Sampling } from '../inference/provider.js';
 import type { SystemOne } from '../inference/system-one.js';
 import type { PromptStyle } from '../mind/prompt.js';
 import { ModelSlots } from './ModelSlots.js';
@@ -13,7 +13,7 @@ export type ModelSpec = {
 	id?:string;
 	/** The one model every memory is embedded with. */
 	embedding?:boolean;
-	/** Default: the server's `load.contextLength`. */
+	/** Default: the server's `load.contextLength`, else what it is loaded with ({@link InferenceProvider.loadedAs}). */
 	contextLength?:number;
 	/** Default: the server's `enableThinking`. */
 	thinking?:boolean;
@@ -25,10 +25,11 @@ export type ModelSpec = {
 	sampling?:Sampling;
 	reasoningEffort?:ReasoningEffort;
 	/**
-	 * Requests on it at once. Default {@link DEFAULT_MAX_PARALLEL}. Its id's slots keep the first value until the page
-	 * reloads: another means LM Studio unloads and reloads the model.
+	 * Requests on it at once. Default: the slots it is loaded with, else {@link DEFAULT_MAX_PARALLEL}. Roles with one id
+	 * share its slots, as the last one set says; more than it is loaded with means LM Studio reloads it.
 	 */
 	maxParallel?:number;
+	load?:ModelSettings['load'];
 	/** Wall-clock seconds new thinks wait to start as one wave ({@link ModelSlots}). Default {@link DEFAULT_BATCH_WAIT}. */
 	batchWait?:number;
 	/** Default `full`; always `compact` for a model trained on ArcDirector's prompts ({@link trainedOnArcDirector}). */
@@ -42,20 +43,20 @@ export const DEFAULT_MAX_PARALLEL = 4;
 export const DEFAULT_BATCH_WAIT = 20;
 
 /** A model once its provider answered, as every director sharing the provider sees it. `name` is its role. */
-export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'thinking' | 'maxParallel' | 'prompt' | 'sampling' | 'embedding'>> & {
+export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'thinking' | 'prompt' | 'sampling' | 'embedding'>> & {
 	name:string;
 	vision:boolean;
 	contextLength?:number;
 	/**
 	 * Tokens one of its requests may fill, when its context is known: its share with every slot busy
-	 * ({@link ModelProvider.slotContext}). Asked on each think, as a provider may learn it only once the model is loaded.
+	 * ({@link contextPerSlot}). Asked on each think, as a provider may learn it only once the model is loaded.
 	 */
 	slotContext:()=>number | undefined;
 	/** A decision model (Skaldic Laya, Jev): it only picks `choose` choices, so it is never the default. */
 	decision:boolean;
 	/** A decision model's System One endpoint on its server, when the server serves one. */
 	systemOneURL?:string;
-	/** Shared by every role with its id on this provider. */
+	/** Shared by every role with its id on this provider; `maxParallel` of them. */
 	slots:ModelSlots;
 };
 
@@ -148,6 +149,18 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 		return lookup;
 	}
 
+	/**
+	 * Loads model `role` now, where the transport can, rather than at its first think; a decision model its server's
+	 * System One endpoint loads is left to it. Every role is looked up first, so the model a role ran before may go.
+	 */
+	public async load(role:string):Promise<void> {
+		await Promise.all(this.roles.map((each) => this.resolve(each)));
+		const { id, systemOneURL } = await this.resolve(role);
+		if (!systemOneURL) {
+			await this.transport.loadModel?.(id);
+		}
+	}
+
 	/** What the server lists, to find a model by name and tell what it is: nothing, unless it says. */
 	protected catalog():Promise<ModelInfo[]> {
 		return Promise.resolve([]);
@@ -161,11 +174,6 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 	/** Whether model `id` sees images. */
 	protected sees(id:string, info:ModelInfo | undefined):boolean {
 		return isVisionModel(info ?? id);
-	}
-
-	/** Tokens each of `maxParallel` requests at once to model `id` may fill, loaded with `contextLength`: LM Studio's rule, {@link contextPerSlot}. */
-	protected slotContext(id:string, contextLength:number, maxParallel:number):number {
-		return contextPerSlot(contextLength, maxParallel);
 	}
 
 	private async lookUp(role:string, own:ModelSpec):Promise<ProvidedModel> {
@@ -182,21 +190,21 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 		// A decision model on its server's System One endpoint is loaded by it.
 		const systemOneURL = decision ? this.systemOneURL : undefined;
 		if (!systemOneURL && !spec.embedding) {
-			this.transport.configureModel?.(id, { contextLength: spec.contextLength, enableThinking: spec.thinking, reasoningEffort: spec.reasoningEffort, thinkingBudget: spec.thinkingBudget, thinkingFloor: spec.thinkingFloor, sampling, maxParallel: spec.maxParallel });
+			this.transport.configureModel?.(id, { contextLength: spec.contextLength, enableThinking: spec.thinking, reasoningEffort: spec.reasoningEffort, thinkingBudget: spec.thinkingBudget, thinkingFloor: spec.thinkingFloor, sampling, maxParallel: spec.maxParallel, load: spec.load });
 		}
-		const maxParallel = spec.maxParallel ?? DEFAULT_MAX_PARALLEL;
-		const slots = this._slots.get(id) ?? new ModelSlots(maxParallel, spec.batchWait ?? DEFAULT_BATCH_WAIT);
+		const loaded = ():LoadedAs | undefined => this.transport.loadedAs?.(id);
+		const slots = this._slots.get(id) ?? new ModelSlots();
+		slots.resize(() => spec.maxParallel ?? loaded()?.slots ?? DEFAULT_MAX_PARALLEL, spec.batchWait ?? DEFAULT_BATCH_WAIT);
 		this._slots.set(id, slots);
 		const model:ProvidedModel = {
 			name: role,
 			id,
 			vision: this.sees(id, info),
 			thinking,
-			maxParallel,
 			prompt: trainedOnArcDirector(id) ? 'compact' : spec.prompt ?? 'full',
 			sampling: samplingOf(sampling, undefined),
 			contextLength: spec.contextLength,
-			slotContext: () => (spec.contextLength === undefined ? undefined : this.slotContext(id, spec.contextLength, maxParallel)),
+			slotContext: () => loaded()?.slotContext ?? (spec.contextLength && contextPerSlot(spec.contextLength, slots.maxParallel)),
 			decision,
 			embedding: spec.embedding === true,
 			systemOneURL,

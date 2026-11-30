@@ -2,19 +2,20 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { trainedOnArcDirector } from 'arc-director';
 import { HOSTED } from '../director/hosted';
-import { SKALDIC_LAYA, decisionChoice, decisionModelName, inferenceSetup, listLMStudioModels, lmStudio, pickDecisionChoice, thinksWith } from '../director/inference';
-import { setPrefs } from '../prefs';
+import { SKALDIC_LAYA, decisionChoice, decisionModelName, inferenceSetup, listLMStudioModels, lmStudio, pickDecisionChoice, pickLMStudioModel, thinksWith } from '../director/inference';
 import { usePrefs } from './use-prefs';
 import type { BenchKind } from '../director/bench';
 import { quickBench, quickBenchCurrent } from '../director/quick-bench';
-import type { HudModelOption } from './hud-model';
+import type { HudModelOption, LoadDraft } from './hud-model';
+import MindSettings from './MindSettings.vue';
 import QuickRank from './QuickRank.vue';
 import QuickScoreBadge from './QuickScoreBadge.vue';
 
 /**
- * The mind behind every NPC: what they think with, and what makes their quick decisions. With LM Studio it opens a
- * drop-up of its models to pick both from; otherwise it asks to change where NPCs think. A row on the main menu, or
- * `compact`, a small pill along the bottom of the game.
+ * The mind behind every NPC: what they think with, and what makes their quick decisions. It opens a panel of LM
+ * Studio's models to pick both from, with tabs for how they think and load (the browser's models are picked where NPCs'
+ * thinking is, so it has those tabs alone). A row on the main menu, or `compact`, a small pill along the bottom of the
+ * game.
  */
 const props = withDefaults(defineProps<{
 	/** The model NPCs think with, as the director resolved it; empty until it has, or with no scene running. */
@@ -27,13 +28,8 @@ const emit = defineEmits<{
 	change: [];
 }>();
 
-const root = ref<HTMLElement | null>(null);
 const pop = ref<HTMLElement | null>(null);
 const open = ref(false);
-/** Least width that opens the drop-up left of the row rather than over or under it (px). */
-const SIDE_WIDTH = 560;
-/** Where the drop-up stands, over the row: fixed on the body, so no scrolling box around the row cuts it off. */
-const place = ref<Record<string, string>>({});
 const live = usePrefs();
 
 const onLMStudio = computed(() => live.inference === 'lmstudio');
@@ -58,6 +54,23 @@ const chatModels = computed(() => {
 	const picked = live.model;
 	return picked && !listed.some((m) => m.id === picked) ? [unlisted(picked), ...listed] : listed;
 });
+
+type Tab = 'models' | 'thinking' | 'loading';
+const TABS:{ id:Tab; label:string }[] = [{ id: 'models', label: 'Models' }, { id: 'thinking', label: 'Thinking' }, { id: 'loading', label: 'Loading' }];
+const tabs = computed(() => TABS.filter((tab) => onLMStudio.value || tab.id !== 'models'));
+const picked = ref<Tab>('models');
+const tab = computed(() => (tabs.value.some((t) => t.id === picked.value) ? picked.value : 'thinking'));
+const draft = ref<LoadDraft>({});
+/** The model NPCs think with, as LM Studio lists it. */
+const model = computed(() => (onLMStudio.value ? lmStudio.models.find((m) => m.id === main.value) ?? lmStudio.models.find((m) => !main.value && m.loaded && !m.decision) : undefined));
+/** The tallest page shown yet (px): the panel keeps it, so its tabs stay under the pointer. */
+const pageHeight = ref(0);
+
+function go(to:Tab):void {
+	pageHeight.value = Math.max(pageHeight.value, pop.value?.querySelector<HTMLElement>('.page')?.offsetHeight ?? 0);
+	picked.value = to;
+	void nextTick(revealPicked);
+}
 
 /** What the filter box asks for. */
 const query = ref('');
@@ -123,14 +136,10 @@ function parts(id:string):{ name:string; by:string } {
 }
 
 function toggle():void {
-	if (!onLMStudio.value) {
-		emit('change');
-		return;
-	}
 	open.value = !open.value;
 	if (open.value) {
-		measure();
 		query.value = '';
+		pageHeight.value = 0;
 		void nextTick(revealPicked);
 		void listLMStudioModels().then(() => nextTick(revealPicked));
 	}
@@ -142,46 +151,15 @@ function revealPicked():void {
 	markScrolling();
 }
 
-/** Left of the row when there is room, else over or under it, wherever has more (the menu scrolls the row up first); kept on screen. */
-function measure():void {
-	if (!props.compact) {
-		root.value?.scrollIntoView({ block: 'start', behavior: 'instant' });
-	}
-	const row = root.value?.getBoundingClientRect();
-	if (!row) {
-		return;
-	}
-	if (!props.compact && row.left - 30 >= SIDE_WIDTH) {
-		const width = Math.min(800, row.left - 30);
-		place.value = { left: `${row.left - 14 - width}px`, width: `${width}px`, top: '16px', bottom: '16px', height: 'fit-content', margin: 'auto 0' };
-		return;
-	}
-	const width = Math.min(800, window.innerWidth - 32);
-	const left = props.compact ? row.left + (row.width - width) / 2 : row.left;
-	const above = row.top - 30;
-	const below = window.innerHeight - row.bottom - 30;
-	place.value = {
-		left: `${Math.max(16, Math.min(left, window.innerWidth - 16 - width))}px`,
-		width: `${width}px`,
-		...(above >= below
-			? { bottom: `${window.innerHeight - row.top + 14}px`, maxHeight: `${above}px` }
-			: { top: `${row.bottom + 14}px`, maxHeight: `${below}px` }),
-	};
-}
-
 function change():void {
 	open.value = false;
 	emit('change');
 }
 
+/** Picked and loaded at once, with any load settings changed and not applied yet. */
 function pickMain(id:string):void {
-	setPrefs({ model: id });
-}
-
-function onPointer(ev:PointerEvent):void {
-	if (open.value && !root.value?.contains(ev.target as Node) && !pop.value?.contains(ev.target as Node)) {
-		open.value = false;
-	}
+	pickLMStudioModel(id, draft.value);
+	draft.value = {};
 }
 
 function onKey(ev:KeyboardEvent):void {
@@ -191,150 +169,156 @@ function onKey(ev:KeyboardEvent):void {
 }
 
 onMounted(() => {
-	document.addEventListener('pointerdown', onPointer, true);
 	document.addEventListener('keydown', onKey);
-	window.addEventListener('resize', measure);
 });
 onUnmounted(() => {
-	document.removeEventListener('pointerdown', onPointer, true);
 	document.removeEventListener('keydown', onKey);
-	window.removeEventListener('resize', measure);
 });
 </script>
 
 <template>
-	<div ref="root" class="mind-menu" :class="{ compact, open }">
+	<div class="mind-menu" :class="{ compact, open }">
 		<Teleport to="body">
+			<div v-if="open" class="shade" @click="open = false" />
 			<Transition name="pop">
-				<div v-if="open" ref="pop" class="pop" :class="{ compact }" :style="place" role="menu" aria-label="Models NPCs think with">
-					<header class="server">
-						<img src="/lmstudio/logo.png" alt="">
+				<div v-if="open" ref="pop" class="pop" role="dialog" aria-label="The mind behind every NPC">
+					<header class="server" :class="{ browser: !onLMStudio }">
+						<img v-if="onLMStudio" src="/lmstudio/logo.png" alt="">
 						<span class="who">
-							<b>LM Studio</b>
-							<span v-if="lmStudio.listing && !lmStudio.listed">Looking…</span>
+							<b>{{ onLMStudio ? 'LM Studio' : 'Your browser' }}</b>
+							<span v-if="!onLMStudio">{{ name.split(' · ')[0] }}</span>
+							<span v-else-if="lmStudio.error" :title="lmStudio.error">Could not load it</span>
+							<span v-else-if="lmStudio.loading">Loading…</span>
+							<span v-else-if="lmStudio.listing && !lmStudio.listed">Looking…</span>
 							<span v-else-if="offline">Not answering on port 1234</span>
 							<span v-else>{{ chatModels.length }} model{{ chatModels.length === 1 ? '' : 's' }} · {{ loadedCount }} loaded</span>
 						</span>
-						<label v-if="lmStudio.models.length > 6" class="filter">
-							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></svg>
-							<input v-model="query" type="search" placeholder="Find a model" aria-label="Find a model">
-						</label>
-						<button type="button" class="refresh" :class="{ spinning: lmStudio.listing }" title="Ask LM Studio again" aria-label="Ask LM Studio again" @click="listLMStudioModels()">
+						<nav class="tabs" role="tablist" aria-label="Model settings">
+							<button v-for="t in tabs" :key="t.id" type="button" role="tab" :aria-selected="tab === t.id" :class="{ on: tab === t.id }" @click="go(t.id)">{{ t.label }}</button>
+						</nav>
+						<button v-if="onLMStudio" type="button" class="refresh" :class="{ spinning: lmStudio.listing }" title="Ask LM Studio again" aria-label="Ask LM Studio again" @click="listLMStudioModels()">
 							<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5" /></svg>
 						</button>
 					</header>
 
-					<div class="columns">
-						<section>
-							<div class="head">
-								<h3>
-									<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2.5l1.9 5.6 5.6 1.9-5.6 1.9L10 17.5l-1.9-5.6L2.5 10l5.6-1.9z" /></svg>
-									Thinks with
-								</h3>
-								<QuickRank kind="arc" />
-							</div>
-							<button type="button" class="row" role="menuitemradio" :aria-checked="!live.model" :class="{ on: !live.model }" @click="pickMain('')">
-								<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" /></svg></span>
-								<span class="id">
-									<b>LM Studio's pick</b>
-									<span class="by">{{ active ? parts(active).name : 'Whichever model it has loaded' }}</span>
-								</span>
-							</button>
-							<div class="list">
-								<button
-									v-for="m in ranked('arc', shown(chatModels))"
-									:key="m.id"
-									type="button"
-									class="row"
-									role="menuitemradio"
-									:aria-checked="m.id === live.model"
-									:class="{ on: m.id === live.model, skaldic: trainedOnArcDirector(m.id), testing: quickBenchCurrent('arc') === m.id }"
-									:title="m.id"
-									@click="pickMain(m.id)"
-								>
+					<MindSettings v-if="tab !== 'models'" v-model:draft="draft" class="page" :style="{ minHeight: `${pageHeight}px` }" :page="tab" :model="model" />
+					<div v-else class="page models">
+						<label v-if="lmStudio.models.length > 6" class="filter">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></svg>
+							<input v-model="query" type="search" placeholder="Find a model" aria-label="Find a model">
+						</label>
+						<div class="columns">
+							<section>
+								<div class="head">
+									<h3>
+										<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2.5l1.9 5.6 5.6 1.9-5.6 1.9L10 17.5l-1.9-5.6L2.5 10l5.6-1.9z" /></svg>
+										Thinks with
+									</h3>
+									<QuickRank kind="arc" />
+								</div>
+								<button type="button" class="row" role="menuitemradio" :aria-checked="!live.model" :class="{ on: !live.model }" @click="pickMain('')">
 									<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" /></svg></span>
 									<span class="id">
-										<b>{{ parts(m.id).name }}</b>
-										<span v-if="parts(m.id).by" class="by">{{ parts(m.id).by }}</span>
+										<b>LM Studio's pick</b>
+										<span class="by">{{ active ? parts(active).name : 'Whichever model it has loaded' }}</span>
 									</span>
-									<span v-if="m.devices > 1" class="tag">×{{ m.devices }}</span>
-									<span v-if="m.loaded" class="loaded" title="Loaded in LM Studio: answers at once"><i />Loaded</span>
-									<QuickScoreBadge kind="arc" :id="m.id" />
 								</button>
-								<p v-if="!shown(chatModels).length && !lmStudio.listing" class="empty">{{ query ? 'No model by that name.' : 'No chat models yet. Load one in LM Studio.' }}</p>
-							</div>
-						</section>
+								<div class="list">
+									<button
+										v-for="m in ranked('arc', shown(chatModels))"
+										:key="m.id"
+										type="button"
+										class="row"
+										role="menuitemradio"
+										:aria-checked="m.id === live.model"
+										:class="{ on: m.id === live.model, skaldic: trainedOnArcDirector(m.id), testing: quickBenchCurrent('arc') === m.id }"
+										:title="m.id"
+										@click="pickMain(m.id)"
+									>
+										<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" /></svg></span>
+										<span class="id">
+											<b>{{ parts(m.id).name }}</b>
+											<span v-if="parts(m.id).by" class="by">{{ parts(m.id).by }}</span>
+										</span>
+										<span v-if="m.devices > 1" class="tag">×{{ m.devices }}</span>
+										<span v-if="m.loaded" class="loaded" title="Loaded in LM Studio: answers at once"><i />Loaded</span>
+										<QuickScoreBadge kind="arc" :id="m.id" />
+									</button>
+									<p v-if="!shown(chatModels).length && !lmStudio.listing" class="empty">{{ query ? 'No model by that name.' : 'No chat models yet. Load one in LM Studio.' }}</p>
+								</div>
+							</section>
 
-						<section>
-							<div class="head">
-								<h3>
-									<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
-									Quick decisions
-								</h3>
-								<QuickRank kind="decision" />
-							</div>
-							<button type="button" class="row" role="menuitemradio" :aria-checked="decision === 'model:'" :class="{ on: decision === 'model:' }" @click="pickDecisionChoice('model:')">
-								<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" /></svg></span>
-								<span class="id">
-									<b>Same as thinking</b>
-									<span class="by">The main model scores its own choices</span>
-								</span>
-							</button>
-							<button
-								type="button"
-								class="row skaldic laya"
-								role="menuitemradio"
-								:aria-checked="decision === `model:${SKALDIC_LAYA.model}`"
-								:class="{ on: decision === `model:${SKALDIC_LAYA.model}` }"
-								:disabled="!!inferenceSetup.unsupported || inferenceSetup.laya.progress !== null"
-								:title="inferenceSetup.unsupported || undefined"
-								@click="pickDecisionChoice(`model:${SKALDIC_LAYA.model}`)"
-							>
-								<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" /></svg></span>
-								<span class="id">
-									<span class="eyebrow">Trained for ArcDirector</span>
-									<b>{{ SKALDIC_LAYA.label }} · in your browser</b>
-									<span class="by">{{ browserLayaNote }}</span>
-								</span>
-							</button>
-							<div class="list">
+							<section>
+								<div class="head">
+									<h3>
+										<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
+										Quick decisions
+									</h3>
+									<QuickRank kind="decision" />
+								</div>
+								<button type="button" class="row" role="menuitemradio" :aria-checked="decision === 'model:'" :class="{ on: decision === 'model:' }" @click="pickDecisionChoice('model:')">
+									<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" /></svg></span>
+									<span class="id">
+										<b>Same as thinking</b>
+										<span class="by">The main model scores its own choices</span>
+									</span>
+								</button>
 								<button
-									v-for="m in ranked('decision', shown(deciders))"
-									:key="m.id"
 									type="button"
-									class="row"
+									class="row skaldic laya"
 									role="menuitemradio"
-									:aria-checked="decision === `model:${m.id}`"
-									:class="{ on: decision === `model:${m.id}`, skaldic: trainedOnArcDirector(m.id), laya: m.decision, testing: quickBenchCurrent('decision') === m.id }"
-									:title="m.id"
-									@click="pickDecisionChoice(`model:${m.id}`)"
+									:aria-checked="decision === `model:${SKALDIC_LAYA.model}`"
+									:class="{ on: decision === `model:${SKALDIC_LAYA.model}` }"
+									:disabled="!!inferenceSetup.unsupported || inferenceSetup.laya.progress !== null"
+									:title="inferenceSetup.unsupported || undefined"
+									@click="pickDecisionChoice(`model:${SKALDIC_LAYA.model}`)"
 								>
 									<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" /></svg></span>
 									<span class="id">
-										<span v-if="m.decision" class="eyebrow">Decision model</span>
-										<b>{{ parts(m.id).name }}</b>
-										<span v-if="parts(m.id).by" class="by">{{ parts(m.id).by }}</span>
+										<span class="eyebrow">Trained for ArcDirector</span>
+										<b>{{ SKALDIC_LAYA.label }} · in your browser</b>
+										<span class="by">{{ browserLayaNote }}</span>
 									</span>
-									<span v-if="m.loaded" class="loaded" title="Loaded in LM Studio: answers at once"><i />Loaded</span>
-									<QuickScoreBadge kind="decision" :id="m.id" />
 								</button>
-								<p v-if="!shown(deciders).length && query && !lmStudio.listing" class="empty">No model by that name.</p>
-							</div>
-							<div class="quiet">
-								<button v-if="HOSTED.jev" type="button" role="menuitemradio" :aria-checked="decision === 'jev'" :class="{ on: decision === 'jev' }" @click="pickDecisionChoice('jev')">Jev (hosted)</button>
-								<button type="button" role="menuitemradio" :aria-checked="decision === 'off'" :class="{ on: decision === 'off' }" @click="pickDecisionChoice('off')">Off</button>
-							</div>
-						</section>
+								<div class="list">
+									<button
+										v-for="m in ranked('decision', shown(deciders))"
+										:key="m.id"
+										type="button"
+										class="row"
+										role="menuitemradio"
+										:aria-checked="decision === `model:${m.id}`"
+										:class="{ on: decision === `model:${m.id}`, skaldic: trainedOnArcDirector(m.id), laya: m.decision, testing: quickBenchCurrent('decision') === m.id }"
+										:title="m.id"
+										@click="pickDecisionChoice(`model:${m.id}`)"
+									>
+										<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" /></svg></span>
+										<span class="id">
+											<span v-if="m.decision" class="eyebrow">Decision model</span>
+											<b>{{ parts(m.id).name }}</b>
+											<span v-if="parts(m.id).by" class="by">{{ parts(m.id).by }}</span>
+										</span>
+										<span v-if="m.loaded" class="loaded" title="Loaded in LM Studio: answers at once"><i />Loaded</span>
+										<QuickScoreBadge kind="decision" :id="m.id" />
+									</button>
+									<p v-if="!shown(deciders).length && query && !lmStudio.listing" class="empty">No model by that name.</p>
+								</div>
+								<div class="quiet">
+									<button v-if="HOSTED.jev" type="button" role="menuitemradio" :aria-checked="decision === 'jev'" :class="{ on: decision === 'jev' }" @click="pickDecisionChoice('jev')">Jev (hosted)</button>
+									<button type="button" role="menuitemradio" :aria-checked="decision === 'off'" :class="{ on: decision === 'off' }" @click="pickDecisionChoice('off')">Off</button>
+								</div>
+							</section>
+						</div>
 					</div>
 
 					<footer>
-						<button type="button" class="elsewhere" @click="change">Think somewhere else<span aria-hidden="true"> ›</span></button>
+						<button type="button" class="elsewhere" @click="change">{{ onLMStudio ? 'Think somewhere else' : 'Change model, or think somewhere else' }}<span aria-hidden="true"> ›</span></button>
 					</footer>
 				</div>
 			</Transition>
 		</Teleport>
 
-		<button type="button" class="trigger" :aria-expanded="onLMStudio ? open : undefined" :aria-haspopup="onLMStudio ? 'menu' : undefined" @click="toggle">
+		<button type="button" class="trigger" :aria-expanded="open" aria-haspopup="dialog" @click="toggle">
 			<svg class="spark" viewBox="0 0 24 24" aria-hidden="true">
 				<path d="M10 2.5l1.9 5.6 5.6 1.9-5.6 1.9L10 17.5l-1.9-5.6L2.5 10l5.6-1.9z" />
 				<path d="M18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z" />
@@ -347,10 +331,9 @@ onUnmounted(() => {
 					<span v-if="preparing" class="chip preparing">{{ preparing }}</span>
 				</span>
 			</span>
-			<span v-if="onLMStudio" class="caret" aria-hidden="true">
+			<span class="caret" aria-hidden="true">
 				<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" /></svg>
 			</span>
-			<span v-else-if="!compact" class="change">Change<span aria-hidden="true"> ›</span></span>
 		</button>
 	</div>
 </template>
@@ -463,12 +446,7 @@ button:focus-visible {
 	font-variant-numeric: tabular-nums;
 }
 
-.change {
-	flex: 0 0 auto;
-	font-weight: 700;
-}
-
-/* Points up to the drop-up, and flips while it is open. */
+/* Points up to the panel, and flips while it is open. */
 .caret {
 	flex: 0 0 auto;
 	display: grid;
@@ -561,9 +539,22 @@ button:focus-visible {
 	stroke: currentColor;
 }
 
-/* The drop-up: a parchment panel over the row, with a tail pointing down at it. */
+/* Over everything but the panel, unseen: a click outside the panel closes it and reaches nothing else. */
+.shade {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+}
+
+/* A parchment panel rising in the middle of the bottom edge, just over the pill there. On the body, so no scrolling box cuts it off. */
 .pop {
 	position: fixed;
+	bottom: 46px;
+	left: 0;
+	right: 0;
+	width: min(800px, 100vw - 32px);
+	max-height: calc(100vh - 62px);
+	margin: 0 auto;
 	z-index: 1000;
 	display: flex;
 	flex-direction: column;
@@ -573,10 +564,6 @@ button:focus-visible {
 	border: var(--line) solid var(--ink);
 	border-radius: var(--radius-panel);
 	box-shadow: var(--shadow-panel);
-	transform-origin: 40px calc(100% + 14px);
-}
-
-.pop.compact {
 	transform-origin: 50% calc(100% + 14px);
 }
 
@@ -615,6 +602,7 @@ button:focus-visible {
 @media (max-width: 700px) {
 	.columns {
 		grid-template-columns: 1fr;
+		grid-template-rows: none;
 	}
 
 	.list {
@@ -622,23 +610,64 @@ button:focus-visible {
 	}
 }
 
-/* Finds a model among many, in LM Studio's header. */
+/* One tab's page. Models are laid out over their columns, under the box that finds one. */
+.page {
+	flex: 0 1 auto;
+	min-height: 0;
+}
+
+.page.models {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+/* The panel's tabs, on its header: the open one a parchment pad. */
+.tabs {
+	flex: 0 0 auto;
+	display: flex;
+	gap: 2px;
+	padding: 3px;
+	background: rgba(255, 255, 255, 0.16);
+	border-radius: 999px;
+}
+
+.tabs button {
+	padding: 4px 16px;
+	font-size: 15px;
+	font-weight: 700;
+	background: none;
+	border: 0;
+	border-radius: 999px;
+	transition: background var(--quick) var(--ease-out);
+}
+
+.tabs button:hover:not(.on) {
+	background: rgba(255, 255, 255, 0.2);
+}
+
+.tabs button.on {
+	color: var(--ink);
+	background: var(--parchment);
+}
+
+/* Finds a model among many. */
 .filter {
-	flex: 0 1 220px;
+	flex: 0 0 auto;
 	min-width: 0;
 	display: flex;
 	align-items: center;
 	gap: 6px;
 	padding: 0 10px;
 	height: 34px;
-	background: rgba(255, 255, 255, 0.16);
+	border: var(--line-thin) solid var(--ink-soft);
 	border-radius: 999px;
 	transition: background var(--quick) var(--ease-out);
 }
 
 .filter:focus-within {
-	background: rgba(255, 255, 255, 0.28);
-	box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6);
+	border-color: var(--ink);
+	background: var(--parchment-deep);
 }
 
 .filter svg {
@@ -646,7 +675,7 @@ button:focus-visible {
 	width: 16px;
 	height: 16px;
 	fill: none;
-	stroke: #fff;
+	stroke: var(--ink);
 	stroke-width: 2.6;
 	stroke-linecap: round;
 }
@@ -656,14 +685,15 @@ button:focus-visible {
 	min-width: 0;
 	font: inherit;
 	font-size: 14px;
-	color: #fff;
+	color: var(--ink);
 	background: none;
 	border: 0;
 	outline: none;
 }
 
 .filter input::placeholder {
-	color: rgba(255, 255, 255, 0.7);
+	color: var(--ink);
+	opacity: 0.6;
 }
 
 .pop-enter-active {
@@ -680,9 +710,11 @@ button:focus-visible {
 	transform: translateY(10px) scale(0.94);
 }
 
-/* LM Studio, in its blue, heading the panel: how many models it has, and a button to ask it again. */
+/* LM Studio, in its blue, heading the panel: how many models it has, the tabs, and a button to ask it again. */
 .server {
+	flex: 0 0 auto;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 10px;
 	padding: 8px 10px;
@@ -700,8 +732,14 @@ button:focus-visible {
 	box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5);
 }
 
+.server.browser {
+	color: var(--ink);
+	background: var(--gold);
+}
+
 .who {
 	flex: 1 1 auto;
+	min-width: 0;
 	display: flex;
 	flex-direction: column;
 	font-size: 13px;
@@ -1046,6 +1084,13 @@ footer {
 
 .elsewhere:hover {
 	text-decoration: underline;
+}
+
+/* The tabs go under the server's name and its refresh button. */
+@media (max-width: 560px) {
+	.tabs {
+		order: 1;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

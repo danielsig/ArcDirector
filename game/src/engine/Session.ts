@@ -12,7 +12,7 @@ import { GameHost, addModels } from '../director/adapter';
 import { playerSay, playerSayCatalog } from '../director/player-talk';
 import { dumpLookMaps } from '../director/ai-log-sink';
 import type { HudUI } from '../ui/hud-model';
-import { flagsFromURL, PLAYER_MODES, prefs, setPrefs, watchPrefs, type PlayerMode, type Prefs } from '../prefs';
+import { flagsFromURL, LOAD_PREFS, PLAYER_MODES, prefs, setPrefs, watchPrefs, type PlayerMode, type Prefs } from '../prefs';
 import { defaultSystemOne } from '../director/hosted';
 import { quickBenchRunning } from '../director/quick-bench';
 import { readSave } from './game-save';
@@ -191,7 +191,7 @@ export class Session extends Component {
 	private applyPrefs(next:Prefs, prev?:Prefs):void {
 		const changed = (key:keyof Prefs):boolean => !prev || prev[key] !== next[key];
 		this.director.arc
-			?.if((['inference', 'model', 'browserModel', 'maxParallel', 'batchThinks', 'contextLength', 'thinkingBudget', 'temperature', 'decisionModel'] as const).some((key) => changed(key)), (d) => addModels(d, next))
+			?.if(([...LOAD_PREFS, 'inference', 'model', 'browserModel', 'batchThinks', 'thinkingBudget', 'reasoningEffort', 'temperature', 'decisionModel'] as const).some((key) => changed(key)), (d) => addModels(d, next))
 			.if(changed('arcFormat'), (d) => d.withMind({ arcFormat: next.arcFormat }))
 			.if(changed('systemOne'), (d) => d.models.withDefaultSystemOne(defaultSystemOne(next.systemOne)));
 		if (prev && next.ai && changed('ai')) {

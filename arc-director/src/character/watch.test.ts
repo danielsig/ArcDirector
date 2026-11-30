@@ -21,7 +21,7 @@ import type { Character, CharacterJSON } from './Character.js';
 function restore<TCtx>(of:Character<TCtx>, json:CharacterJSON, deps:Omit<SoloOptions<TCtx>, 'id'>) {
 	return soloCharacter<TCtx>({ ...deps, id: of.id }, json);
 }
-import type { WatchInput } from './character-types.js';
+import type { Watches } from './character-types.js';
 import type { ArcFormat } from '../mind/mind-types.js';
 
 /** Every stock verb: registered, and in the kit. */
@@ -78,8 +78,8 @@ function perception():{ senses:Record<string, ()=>string>; tools:Record<string, 
 }
 
 function agentOf(opts:{
-	watches?:WatchInput;
-	pinnedWatches?:WatchInput;
+	watches?:Watches;
+	pinnedWatches?:Watches;
 	watchesWritable?:boolean;
 	toolRounds?:number;
 	arcFormat?:ArcFormat;

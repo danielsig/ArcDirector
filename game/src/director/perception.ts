@@ -114,10 +114,7 @@ function poseXZ(go:GameObject):{ point:number[]; facing:number[] } {
 	return { point: [p.x, p.z], facing: [f.x, f.z] };
 }
 
-/**
- * Between the notes of two things one is doing at once (`sitting while reading`). Which joint small models read best
- * (` while `, ` and `, `, `) is still to be trialed.
- */
+/** Between the notes of two things one is doing at once (`sitting while reading`). */
 const NOTE_JOIN = ' while ';
 
 /** Meters in from a wide thing's ends, and out from its face, where it is seen from. */
@@ -230,7 +227,7 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost):
 		if (!go.getComponent(Named)) {
 			continue;
 		}
-		// A well or a barrel is the gamemaster's to see (its stand-in is in no world) until a trial shows characters gain by it.
+		// A well or a barrel is the gamemaster's to see (its stand-in is in no world), not a character's.
 		if (go.getComponent(Prop) && character.world) {
 			continue;
 		}

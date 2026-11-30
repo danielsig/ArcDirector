@@ -162,7 +162,7 @@ export async function benchArcs(
 			onTrial,
 			repeats,
 			quick,
-			parallel: parallel ?? Math.max(1, inference.getModel()?.maxParallel ?? 0),
+			parallel: parallel ?? Math.max(1, inference.getModel()?.slots.maxParallel ?? 0),
 			warmUp: shared ? () => inference.models.warmUp() : undefined,
 		});
 		const sampling = inference.getModel()?.sampling;

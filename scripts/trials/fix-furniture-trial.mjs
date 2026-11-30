@@ -1,4 +1,4 @@
-// Trial (13d): asked to "fix the furniture" of a house it built, a 12B gamemaster built a second house. Its sight folded
+// Trial: asked to "fix the furniture" of a house it built, a 12B gamemaster built a second house. Its sight folded
 // the furniture into "furnitures" (no names), and the house skill showed again for the older line "make a house". Arms:
 // `before` (that sight, and the house skill), `after` (each thing named in sight, the rearrange skill). Counted: `rebuilt`
 // (a new House), `moved` (a move of a thing inside), `right` (moved or removed something, and built no house).

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MODEL_TIERS, type ThinkOff } from './models.js';
 import { HttpProvider, loadConfigFits, parseChatTimings, type ModelSettings } from './http.js';
+import { lmStudioConfig } from './presets.js';
 import { cleanThought, loops, stripTemplateTokens } from './wire-formats.js';
 import { ChatSystemOne, JevSystemOne, ModelSystemOne } from './system-one.js';
 import type { ChatDelta, ChatRequest } from './provider.js';
@@ -441,8 +442,7 @@ describe('HttpProvider native server', () => {
 				}
 				if (url.includes('/api/v1/models/load')) {
 					const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-					assert.equal(body.flash_attention, true);
-					assert.equal(body.offload_kv_cache_to_gpu, true);
+					assert.equal('flash_attention' in body, false, 'what is not set is left to LM Studio');
 					assert.equal(body.eval_batch_size, 1024);
 					assert.equal(body.parallel, 2);
 					assert.equal('context_length' in body, false);
@@ -1247,21 +1247,21 @@ ${chunk({ reasoning_content: 'Hurt.' })}${chunk({ content: '{"steps":[]}' })}${c
 });
 
 describe('loadConfigFits', () => {
-	it('accepts a larger parallel and batch than requested', () => {
+	it('accepts more slots than requested', () => {
 		assert.equal(loadConfigFits({
 			flash_attention: true,
 			offload_kv_cache_to_gpu: true,
-			eval_batch_size: 1024,
+			eval_batch_size: 512,
 			parallel: 4,
 		}, { parallel: 2, evalBatchSize: 512 }), true);
 	});
 
-	it('rejects missing flash attention or too-small parallel', () => {
+	it('rejects another setting than asked, or too few slots', () => {
 		assert.equal(loadConfigFits({
 			flash_attention: false,
 			offload_kv_cache_to_gpu: true,
 			parallel: 4,
-		}, { parallel: 2 }), false);
+		}, { flashAttention: true, parallel: 2 }), false);
 		assert.equal(loadConfigFits({
 			flash_attention: true,
 			offload_kv_cache_to_gpu: true,
@@ -1411,12 +1411,21 @@ describe('response format', () => {
 		assert.deepEqual(body?.response_format, { type: 'json_schema', json_schema: format });
 	});
 
-	it('clamps max_tokens to one slot\'s share of a model loaded with parallel slots', async () => {
+	it('clamps max_tokens to what the prompt leaves of the context its slots share', async () => {
 		const loaded = (parallel:number) => ({ models: [{ key: 'm', loaded_instances: [{ id: 'm', config: { context_length: 32768, parallel } }] }] });
 		const cap = async (parallel:number) => Number((await captureBody({}, 'm', loaded(parallel), { maxTokens: 30000 }))['max_tokens']);
-		assert.equal(await cap(1), 30000, 'one slot holds the whole context');
-		const quarter = await cap(4);
-		assert.ok(quarter < 8192 && quarter > 8000, 'each of 4 slots holds a quarter');
+		assert.deepEqual([await cap(1), await cap(4)], [30000, 30000]);
+		const small = { models: [{ key: 'm', loaded_instances: [{ id: 'm', config: { context_length: 8192, parallel: 4 } }] }] };
+		const left = Number((await captureBody({}, 'm', small, { maxTokens: 30000 }))['max_tokens']);
+		assert.ok(left < 8192 && left > 8000, 'all but its prompt');
+	});
+
+	it('does not count a picture by its bytes when clamping max_tokens', async () => {
+		const catalog = { models: [{ key: 'm', loaded_instances: [{ id: 'm', config: { context_length: 8192 } }] }] };
+		const picture = (letters:number):Partial<ChatRequest> => ({ maxTokens: 8000, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/png;base64,${'x'.repeat(letters)}` } }] }] });
+		const [small, big] = [await captureBody({}, 'm', catalog, picture(10)), await captureBody({}, 'm', catalog, picture(100_000))];
+		assert.equal(big['max_tokens'], small['max_tokens']);
+		assert.ok(Number(big['max_tokens']) > 7000);
 	});
 
 	it('does not count the schema as prompt when clamping max_tokens to the slot', async () => {
@@ -1795,6 +1804,61 @@ describe('HttpProvider thinking budget', () => {
 		await provider.chat({ ...hi, enableThinking: false });
 		assert.equal(bodies[0]?.['max_tokens'], 200 + 512);
 		assert.equal('max_tokens' in bodies[1]!, false, 'a turn that does not think is sent as before');
+	});
+
+	it('lets a model that cannot turn thinking off think its budget on a turn asked not to', async () => {
+		const ask = async (allowed:string[], thinkingBudget?:number):ReturnType<HttpProvider['chat']> => {
+			const provider = new HttpProvider({
+				baseURL: 'http://127.0.0.1:9/v1',
+				fetch: async (input, init) => {
+					const url = String(input);
+					if (url.endsWith('/api/v1/models') && init?.method !== 'POST') {
+						return new Response(JSON.stringify(catalogWithReasoning('thinker', allowed)), { status: 200 });
+					}
+					return url.includes('/responses') ? new Response('nope', { status: 404 }) : streamOf(words(100), ['{}']).res();
+				},
+			});
+			provider.configureModel('thinker', { thinkingBudget });
+			return provider.chat({ ...hi, enableThinking: false });
+		};
+		assert.equal((await ask(['off', 'on'], 256)).truncated, true, 'it can: cut past a few tokens');
+		assert.equal((await ask(['low', 'high'], 256)).content, '{}');
+		assert.equal((await ask(['low', 'high'])).content, '{}', 'no budget, no cut');
+		assert.equal((await ask(['low', 'high'], 64)).truncated, true, 'past its budget');
+	});
+
+	it('has LM Studio end the thought of a turn with its own budget, and of one that cannot stop thinking, over chat completions', async () => {
+		const asked = async (allowed:string[], req:Partial<ChatRequest>):Promise<{ url:string; body:Record<string, unknown> }> => {
+			const sent:{ url:string; body:Record<string, unknown> }[] = [];
+			const provider = new HttpProvider(lmStudioConfig({
+				baseURL: 'http://127.0.0.1:9/v1',
+				enableThinking: true,
+				fetch: async (input, init) => {
+					const url = String(input);
+					if (url.endsWith('/api/v1/models') && init?.method !== 'POST') {
+						return new Response(JSON.stringify(catalogWithReasoning('thinker', allowed)), { status: 200 });
+					}
+					sent.push({ url: url.slice(url.lastIndexOf('/') + 1), body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+					return new Response(JSON.stringify(url.endsWith('/responses')
+						? { id: 'resp_1', output: [{ type: 'message', content: [{ type: 'output_text', text: '{}' }] }] }
+						: { choices: [{ message: { content: '{}' } }] }), { status: 200 });
+				},
+			}));
+			provider.configureModel('thinker', { thinkingBudget: 256 });
+			await provider.chat({ ...hi, ...req });
+			return sent.at(-1)!;
+		};
+		const field = 'thinking_budget_tokens';
+		const own = await asked(['low', 'high'], { thinkingBudget: 100 });
+		assert.deepEqual([own.url, own.body[field]], ['completions', 100]);
+		const off = await asked(['low', 'high'], { enableThinking: false });
+		assert.deepEqual([off.url, off.body[field]], ['completions', 1], 'ended before it starts');
+		assert.equal((await asked(['low', 'high'], { thinkingBudget: 0 })).body[field], 1, 'a budget of 0 is thinking off');
+		const canStop = await asked(['off', 'on'], { enableThinking: false });
+		assert.deepEqual([canStop.url, canStop.body[field]], ['responses', undefined]);
+		const own0 = await asked(['off', 'on'], { thinkingBudget: -1 });
+		assert.deepEqual([own0.body[field], own0.body.reasoning], [undefined, { effort: 'none' }]);
+		assert.equal((await asked(['low', 'high'], {})).body[field], undefined, 'the model\'s budget is not sent');
 	});
 
 	it('hands back a thought the server stopped at its cap, with no answer, as a budget cut', async () => {

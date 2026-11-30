@@ -36,8 +36,7 @@ export function idSegment(text:string, id:string):TextSegment {
 /**
  * Text that names characters, things and places by id, as a host or a verb writes it: a plain string names no one; a
  * function is handed `name`, which it calls for each id it names (`(name) => \`${name(a)} is out of earshot\``), so each
- * reader shows it in its own names. The C# and C++ ports take the function form only (a plain string is one that
- * names no one).
+ * reader shows it in its own names.
  */
 export type NamingText = string | ((name:(id:string)=>string)=>string);
 

@@ -76,8 +76,7 @@ const PERSON_KINDS:Readonly<Record<string, PersonKind>> = Object.fromEntries(([
 	models,
 	...equip ? { equip: [...equip] } : {},
 }]).concat([[
-	// No mind: asked for "humans who cannot think", a 12B model made them Extras 9 of 12 times, and thinkers when told to
-	// write thinks=false (it wrote "thinks=I am a silent sentry").
+	// No mind.
 	'Extra',
 	{ type: 'character', identity: { role: 'extra' }, varies: [PersonaPart.Role], help: 'a person with no mind of its own, who stands where it is put', models: ['VillagerMale', 'VillagerFemale'] },
 ]]));

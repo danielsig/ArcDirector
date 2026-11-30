@@ -41,7 +41,7 @@ function paint():void {
 	const cols = Math.max(1, m.width);
 	for (let i = 0; i < cells.length; i++) {
 		const c = cells[i];
-		ctx.fillStyle = tileFill(c.def, c.blocked, c.height);
+		ctx.fillStyle = `#${tileFill(c.def, c.blocked, c.height).toString(16).padStart(6, '0')}`;
 		ctx.fillRect((i % cols) * cell, Math.floor(i / cols) * cell, cell, cell);
 	}
 }

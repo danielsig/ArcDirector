@@ -119,6 +119,11 @@ export type MindSettings = {
 	 */
 	repairRetries?:number;
 	/**
+	 * Most tokens a repair turn may think, and each turn after it in that think. 0 (the default) or less turns its thinking
+	 * off: a repair keeps the whole conversation, so a long thought on top of it runs out of tokens.
+	 */
+	repairThinkingBudget?:number;
+	/**
 	 * The fewest choices a `choose` in a reply may have; one with fewer goes back for repair, and the prompt asks for this
 	 * many to two more. Default {@link DEFAULT_MIN_CHOICES}: models left alone write one or two. Needs repair turns.
 	 */
@@ -170,8 +175,8 @@ export type MindSettings = {
 	/** No `observe` tool. */
 	hideObserve?:boolean;
 	/**
-	 * Offer and teach `command(who, append=true)`, which queues orders after what units do now. Default off: models
-	 * smaller than about 12B rarely use it and sometimes put it on urgent orders, which then wait.
+	 * Offer and teach `command(who, append=true)`, which queues orders after what units do now. Default off: a small
+	 * model may put it on urgent orders, which then wait.
 	 */
 	offerAppendedCommands?:boolean;
 };
@@ -207,6 +212,7 @@ const MIND_DEFAULTS = {
 	toolRounds: DEFAULT_TOOL_ROUNDS,
 	maxInterruptionsPerThink: 1,
 	repairRetries: 0,
+	repairThinkingBudget: 0,
 	minChoices: DEFAULT_MIN_CHOICES,
 	explicitThinkAllowedInside: DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE,
 	repairPerStep: false,
@@ -1553,6 +1559,8 @@ export class Mind<TCtx = unknown> {
 			// This turn answers from a thought cut short; a later one, after a tool's answer, thinks again.
 			const answersCut = cutShort;
 			cutShort = false;
+			const repairing = repairsLeft < this.setting('repairRetries');
+			const repairBudget = this.setting('repairThinkingBudget');
 			let res:ChatResponse;
 			try {
 				res = await chat({
@@ -1561,8 +1569,8 @@ export class Mind<TCtx = unknown> {
 					tools: allowTools ? live : undefined,
 					toolChoice: allowTools ? 'auto' : undefined,
 					responseFormat: reply,
-					// A repair keeps the whole conversation, so reasoning on top of it runs out of tokens again.
-					enableThinking: repairsLeft < this.setting('repairRetries') || askedForArc || answersCut ? false : this.thinksWith.thinking,
+					enableThinking: (repairing && repairBudget <= 0) || askedForArc || answersCut ? false : this.thinksWith.thinking,
+					thinkingBudget: repairing && repairBudget > 0 ? repairBudget : undefined,
 					signal: stop.signal,
 					onDelta: this.replyWatch(verbs, stop, streamed, (text) => feed(turn, text)),
 				});
@@ -1799,7 +1807,7 @@ export class Mind<TCtx = unknown> {
 			out.push({
 				name,
 				description: docsFor(typeof spec.description === 'string' ? spec.description : spec.description(this), name, allowed, catalog),
-				parameters: spec.parameters,
+				parameters: this.parametersOf(spec),
 			});
 		}
 		return out;
@@ -1811,7 +1819,11 @@ export class Mind<TCtx = unknown> {
 	 */
 	private replyTools():Record<string, JsonSchema> {
 		const tools = this.setting('toolRounds') > 0 ? this.mergedTools() : {};
-		return Object.fromEntries(Object.entries(tools).filter(([name]) => !this._refused.has(name)).map(([name, spec]) => [name, spec.parameters]));
+		return Object.fromEntries(Object.entries(tools).filter(([name]) => !this._refused.has(name)).map(([name, spec]) => [name, this.parametersOf(spec)]));
+	}
+
+	private parametersOf({ parameters }:ToolSpec<TCtx>):JsonSchema {
+		return typeof parameters === 'function' ? parameters(this) : parameters;
 	}
 
 	/** Every tool this mind may call now: its director's (`withTools`) it can use (`offered`), less what its kit leaves out. */

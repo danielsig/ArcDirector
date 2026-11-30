@@ -38,7 +38,7 @@ export interface ShapePart {
 	up?:Vec;
 }
 
-/** A box, `extent` its full size along each axis (Unity's `BoxCollider.size`). */
+/** A box, `extent` its full size along each axis. */
 export interface BoxShape extends ShapePart {
 	type:'box';
 	extent:Vec;
@@ -160,7 +160,7 @@ export interface WorldGeometry<TEntity, THit extends RayHit = RayHit> {
 	castRay?(what:Medium, a:Vec, b:Vec):THit | undefined;
 	/**
 	 * How clearly `what` (a {@link Medium}) goes straight from `a` to `b` now: 1 clear, 0 blocked, between for fog or
-	 * a half-shut door; for now anything above 0 passes. With `castRay`, asked only on a hit, with that `hit` (light
+	 * a half-shut door; anything above 0 passes. With `castRay`, asked only on a hit, with that `hit` (light
 	 * through glass: cast on from the hit); without, asked for every line, inside and at the ends as `castRay` says.
 	 * Without either, nothing stops sight or sound; with `castRay` alone, whatever it hits stops them.
 	 */

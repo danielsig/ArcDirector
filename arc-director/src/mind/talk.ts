@@ -31,9 +31,8 @@ export const SAY_TONES:Readonly<Record<(typeof SayTone)[keyof typeof SayTone], S
 /**
  * How often and what a character says unasked: each value is the standing instruction itself, shown with who is in
  * earshot. A game writes its own text where none fits. Set per character (`addCharacter(id, { talk })`, a
- * {@link TalkStyle}) or for everyone (`withTalk({ instructions })`); with neither, the prompt says nothing of it. A
- * port makes it a constants class (`TalkInstructions.Banter`), its type a plain string. No example lines: a small
- * model says them word for word.
+ * {@link TalkStyle}) or for everyone (`withTalk({ instructions })`); with neither, the prompt says nothing of it. No
+ * example lines: a small model says them word for word.
  */
 export const TalkInstructions = {
 	/** Speaks only when spoken to or when something important happens. */

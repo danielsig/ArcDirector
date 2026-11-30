@@ -55,8 +55,7 @@ export const WORKSHOP:Scene = {
 	agentChat: 'Gamemaster',
 	chunks: WORKSHOP_CHUNKS,
 	characters: [],
-	// The open ground inside the woods, by the name the scene's own words give it: asked to build there, a 12B model wrote
-	// in=Meadow again and again, of a place that had no name.
+	// The open ground inside the woods, by the name the scene's own words give it.
 	rooms: [{ name: 'Meadow', from: [1, 1], to: [14, 14] }],
 	// A camera with no body, until the player wants one (V).
 	player: { mode: 'camera' },

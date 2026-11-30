@@ -11,7 +11,7 @@ import {
 import { cleanThought } from './wire-formats.js';
 
 /**
- * Each family's chat template (on Hugging Face, 2026-11-15) rendered for a system and a user message: with the
+ * Each family's chat template (on Hugging Face) rendered for a system and a user message: with the
  * generation prompt (thinking off where the template asks), and with a marked assistant message after them.
  */
 const FAMILIES:{ model:string; generation:string; withAssistant:string; skip:string | null; leaked:string }[] = [

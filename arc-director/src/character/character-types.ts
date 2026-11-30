@@ -26,9 +26,6 @@ export const GOAL_PINNED_THINKS = 5;
 /** Standing conditions: short name → watch-language expr. */
 export type Watches = Record<string, string>;
 
-/** Dict, or a legacy list of exprs / `{ name, expr }` objects. */
-export type WatchInput = Watches | readonly unknown[];
-
 /**
  * What a character or collective may use. Fetched every tick from its `kit`.
  * `verbs` are all it may run; a fixed kit without any is a mistake the director refuses.

@@ -321,8 +321,8 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/**
 	 * One quest as `mind` reads it: `- FetchFlour, from Mira: Bring two Flour. Next: Buy two Flour. Ends: done when me is
-	 * near Mira → Mira pays you 5 gold; late when quest.seconds > 600.` Each ending shows its watch: a 12B model told
-	 * only the endings' names went the quest's way 2 times in 10, told their watches 10 in 10.
+	 * near Mira → Mira pays you 5 gold; late when quest.seconds > 600.` Each ending shows its
+	 * watch.
 	 */
 	private line(quest:QuestRecord, mind:Mind<TCtx>, ids:readonly string[]):string {
 		const show = (id:string):string => (ids.includes(id) ? 'you' : mind.nameOf(id));

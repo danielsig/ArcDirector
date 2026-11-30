@@ -367,7 +367,7 @@ export function patchHud(
 	hud.gold = player?.getComponent(Wallet)?.coins ?? 0;
 	hud.showGold = sceneHasGold(world);
 	hud.message = Time.time - world.hudMessageTimestamp < world.hudMessageLife ? world.hudMessage : '';
-	if (hud.statsOverlay || (hud.menuOpen && hud.menuPage === 'testing')) {
+	if (hud.statsOverlay || (hud.menuOpen && hud.menuPage === 'stats')) {
 		hud.renderStats = { ...view.stats(), ...world.perf.stats() };
 	}
 	if (prefs().fpsCounter) {
@@ -556,8 +556,8 @@ export function patchAgent(host:GameHost, hud:HudView):void {
 
 export function patchInfer(host:GameHost, hud:HudView):void {
 	hud.activeModel = host.arc?.getModel()?.id ?? '';
-	// Only the menu's Arc Director page shows the model's clocks and each mind's heartrate.
-	if (!hud.menuOpen || hud.menuPage !== 'testing') {
+	// Only the menu's Stats page shows the model's clocks and each mind's heartrate.
+	if (!hud.menuOpen || hud.menuPage !== 'stats') {
 		return;
 	}
 	const infer = host.arc?.models.infer;

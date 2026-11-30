@@ -1,4 +1,4 @@
-// Trial (13d): a house the kit builds comes furnished (a bed, a table and chairs, shelves), but the workshop's house
+// Trial: a house the kit builds comes furnished (a bed, a table and chairs, shelves), but the workshop's house
 // skill told the gamemaster to furnish it too, so every house got a second bed and table on top of the first. Arms, the
 // house skill shown: `old` ("Then furnish it in=its name: a Bed …", the example furnishing it), `new` ("It comes
 // furnished: add only what is asked for", the example the house alone). Counted: `house` (a House spawned), `furnished`

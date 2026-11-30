@@ -19,7 +19,10 @@ import type { Character, CharacterJSON } from '../character/Character.js';
 function restore<TCtx>(of:Character<TCtx>, json:CharacterJSON, deps:Omit<SoloOptions<TCtx>, 'id'>) {
 	return soloCharacter<TCtx>({ ...deps, id: of.id }, json);
 }
-import { DEFAULT_YOU_SYMBOL } from './map.js';
+import { Axes } from '../world/axes.js';
+import type { Vec } from '../world/world-types.js';
+import { DEFAULT_YOU_SYMBOL, MapLabel, type Landmark, type MapOptions } from './map.js';
+import { KNOWS_ALL } from '../character/NameBook.js';
 import { TalkFeature } from './TalkFeature.js';
 import type { TalkSense } from './talk.js';
 import { MapFeature } from './MapFeature.js';
@@ -39,6 +42,41 @@ type Ctx = { paragraph:string };
 /** A feature as a solo mind has it: what it puts in the prompt, and its tool. */
 function featured(feature:MapFeature<Ctx> | KnowledgeFeature<Ctx>):Pick<SoloOptions<Ctx>, 'features' | 'tools'> {
 	return { features: [feature], tools: feature instanceof MapFeature ? { see_map: feature.tool } : { recall: mindTools<Ctx>().recall } };
+}
+
+/** A canvas that draws nothing, as no platform test has one. */
+(globalThis as { OffscreenCanvas?:unknown }).OffscreenCanvas = class {
+	public async convertToBlob():Promise<Blob> {
+		return new Blob(['map'], { type: 'image/png' });
+	}
+
+	public getContext():unknown {
+		const nothing = ():void => undefined;
+		return { beginPath: nothing, arc: nothing, fill: nothing, fillRect: nothing, fillText: nothing, measureText: () => ({ width: 0 }) };
+	}
+};
+
+/** A map about the origin, as a director's world would have it: `points` of things in the world, each a landmark. */
+class TestMap extends MapFeature<Ctx> {
+	public draws = 0;
+
+	constructor(private readonly _points:Readonly<Record<string, Vec>> = {}, options:Partial<MapOptions> = {}, marks:Partial<Landmark> = {}) {
+		super({
+			draw: () => {
+				this.draws += 1;
+				return { colors: [[0x3d6e34]], landmarks: [...Object.keys(_points), 'Nowhere'].map((id) => ({ id, symbol: '🏠', ...marks })) };
+			},
+			...options,
+		});
+	}
+
+	protected override viewpoint():{ id:string; point:Vec; axes:Axes } {
+		return { id: 'Guard', point: [0, 0], axes: Axes.Plane };
+	}
+
+	protected override pointOf(id:string):Vec | undefined {
+		return this._points[id];
+	}
 }
 
 /** Talk whose world says why there is no way to each id, as a director's world does. */
@@ -819,7 +857,6 @@ describe('Agent', () => {
 
 	it('answers every call of a round before it shows their maps, in order, in one message', async () => {
 		const asked:ChatRequest['messages'][] = [];
-		let snaps = 0;
 		const agent = soloCharacter<Ctx>({
 			id: 'Guard',
 			identity: { role: 'guard' },
@@ -838,19 +875,14 @@ describe('Agent', () => {
 			toolRounds: 1,
 			arcFormat: 'text',
 			vision: true,
-			...featured(new MapFeature<Ctx>({
-				snapshot: () => {
-					snaps += 1;
-					return { image: `data:image/png;base64,${snaps}`, width: 8, height: 8, toPixel: () => ({ u: 0, v: 0 }), marks: [] };
-				},
-			})),
+			...featured(new TestMap()),
 		});
 		await agent.mind!.tick(1);
 		const round = asked[1].slice(asked[1].findIndex((m) => m.toolCalls));
 		assert.deepEqual(round.map((m) => m.role), ['assistant', 'tool', 'tool', 'user']);
 		const shown = round[3].content;
 		assert.ok(Array.isArray(shown));
-		assert.deepEqual(shown.flatMap((part) => (part.type === 'image_url' ? [part.image_url.url] : [])), ['data:image/png;base64,1', 'data:image/png;base64,2']);
+		assert.equal(shown.filter((part) => part.type === 'image_url').length, 2);
 	});
 
 	it('keeps a streamed step running when the rest of its reply does not read, and asks for only the rest', async () => {
@@ -2155,15 +2187,7 @@ describe('Agent', () => {
 		await soloCharacter<Ctx>({ ...base, vision: true }).mind!.tick(1);
 		await soloCharacter<Ctx>({
 			...base,
-			...featured(new MapFeature<Ctx>({
-				snapshot: () => ({
-					image: 'data:image/png;base64,xx',
-					width: 4,
-					height: 4,
-					toPixel: () => ({ u: 0, v: 0 }),
-					marks: [],
-				}),
-			})),
+			...featured(new TestMap()),
 			vision: false,
 		}).mind!.tick(1);
 		assert.equal(names[0]?.includes('see_map'), false);
@@ -2194,15 +2218,7 @@ describe('Agent', () => {
 			toolRounds: 1,
 			repairRetries: 0,
 			vision: true,
-			...featured(new MapFeature<Ctx>({
-				snapshot: () => ({
-					image: 'data:image/png;base64,xx',
-					width: 4,
-					height: 4,
-					toPixel: () => ({ u: 0, v: 0 }),
-					marks: [],
-				}),
-			})),
+			...featured(new TestMap()),
 		}).mind!.tick(1);
 		assert.match(description, /Look here before you ask where something is/);
 		assert.equal(description.includes('wander'), false);
@@ -2224,15 +2240,7 @@ describe('Agent', () => {
 			toolRounds: 1,
 			repairRetries: 0,
 			vision: true,
-			...featured(new MapFeature<Ctx>({
-				snapshot: () => ({
-					image: 'data:image/png;base64,xx',
-					width: 4,
-					height: 4,
-					toPixel: () => ({ u: 0, v: 0 }),
-					marks: [],
-				}),
-			})),
+			...featured(new TestMap()),
 		}).mind!.tick(1);
 		assert.match(description, /Look here before you wander/);
 	});
@@ -2257,8 +2265,7 @@ describe('Agent', () => {
 			const body = JSON.parse(String(tool?.content));
 			assert.equal(body.ok, true);
 			assert.equal(body.zoom, 1);
-			assert.match(String(body.legend), new RegExp(`${DEFAULT_YOU_SYMBOL} = you`));
-			assert.match(String(body.legend), /⛩️ = EastGate/);
+			assert.equal(body.legend, 'you, EastGate', 'itself once, and nothing off the map, or nowhere');
 			assert.equal(/\d/.test(String(body.legend)), false);
 			const pictured = req.messages.find((m) => m.role === 'user' && Array.isArray(m.content));
 			assert.ok(pictured && Array.isArray(pictured.content));
@@ -2283,21 +2290,7 @@ describe('Agent', () => {
 			toolRounds: 1,
 			repairRetries: 0,
 			vision: true,
-			...featured(new MapFeature<Ctx>({
-				snapshot: (npcID, zoom) => {
-					assert.equal(zoom, 1);
-					return {
-						image: 'data:image/png;base64,xx',
-						width: 8,
-						height: 8,
-						toPixel: (x, y) => ({ u: x, v: y }),
-						marks: [
-							{ symbol: DEFAULT_YOU_SYMBOL, id: 'you', x: 1, y: 1 },
-							{ symbol: '⛩️', id: 'EastGate', x: 4, y: 1 },
-						],
-					};
-				},
-			})),
+			...featured(new TestMap({ EastGate: [3, 0], FarTower: [90, 0], Guard: [0, 0] })),
 		});
 		const arc = await agent.mind!.tick(1);
 		assert.equal(calls, 2);
@@ -2306,7 +2299,7 @@ describe('Agent', () => {
 
 	it('runs see_map written as arc text as the tool call it meant, picture and all', async () => {
 		let calls = 0;
-		let snaps = 0;
+		const map = new TestMap();
 		const provider = new FakeProvider((req) => {
 			calls += 1;
 			if (calls === 1) {
@@ -2331,23 +2324,73 @@ describe('Agent', () => {
 			repairRetries: 1,
 			arcFormat: 'text',
 			vision: true,
-			...featured(new MapFeature<Ctx>({
-				snapshot: () => {
-					snaps += 1;
-					return {
-						image: 'data:image/png;base64,xx',
-						width: 8,
-						height: 8,
-						toPixel: () => ({ u: 0, v: 0 }),
-						marks: [],
-					};
-				},
-			})),
+			...featured(map),
 		});
 		const arc = await agent.mind!.tick(1);
 		assert.equal(calls, 2);
-		assert.equal(snaps, 1);
+		assert.equal(map.draws, 1);
 		assert.equal(arc?.[0].verb, 'wait');
+	});
+
+	it('centers the map on what it calls a name, only as far as it reaches, asking the host once', async () => {
+		const points = { RockCity: [30, 0], Barn: [36, 6], FarTown: [45, 0] };
+		const answers = async (calls:Record<string, unknown>[], options:Partial<MapOptions> = {}, names:Record<string, string> = {}):Promise<Record<string, unknown>[]> => {
+			const answered:Record<string, unknown>[] = [];
+			for (const args of calls) {
+				let offered:unknown;
+				const map = new TestMap(points, options);
+				const agent = soloCharacter<Ctx>({
+					id: 'Guard',
+					identity: { role: 'guard' },
+					goals: [{ text: 'Look around' }],
+					provider: new FakeProvider((req) => {
+						const tool = req.messages.find((m) => m.role === 'tool');
+						offered ??= req.tools?.find(({ name }) => name === 'see_map')?.parameters;
+						if (!tool) {
+							return { content: null, toolCalls: [{ id: 'call_map', name: 'see_map', arguments: JSON.stringify(args) }] };
+						}
+						answered.push({ ...JSON.parse(String(tool.content)), offered });
+						return { content: '{"steps":[{"verb":"wait"}]}', toolCalls: [] };
+					}),
+					...stockVerbs(),
+					...perception(),
+					context: () => ({ paragraph: paragraph() }),
+					arcFormat: 'json',
+					model: 'fake',
+					toolRounds: 1,
+					vision: true,
+					...featured(map),
+				});
+				Object.entries(names).forEach(([id, name]) => agent.persona.names.name(id, name));
+				await agent.mind!.tick(1);
+				answered.at(-1)!.draws = map.draws;
+			}
+			return answered;
+		};
+		const [city, missing, known] = await answers([{ at: 'RockCity', zoom: 1 }, { at: 'Atlantis', zoom: 1 }, { at: 'Nowhere', zoom: 1 }]);
+		assert.deepEqual([city.ok, city.legend, city.draws], [true, 'RockCity, Barn', 1], 'about the city: itself is off it');
+		assert.deepEqual([missing.ok, missing.reason, missing.draws], [false, 'Your map shows no Atlantis.', 0]);
+		assert.equal(known.reason, 'Your map shows no Nowhere.', 'nothing the world knows the place of');
+		const [byName, byID, lost] = await answers([{ at: 'Home', zoom: 1 }, { at: 'RockCity', zoom: 1 }, { at: 'Faraway', zoom: 1 }], { reach: () => 40 }, { RockCity: 'Home', FarTown: 'Faraway' });
+		assert.equal(byName.legend, 'Home, Barn');
+		assert.equal(byID.legend, 'Home, Barn', 'shown by its own name whichever way it asks');
+		assert.equal(lost.reason, 'Your map shows no Faraway.', 'past its reach, by its own name');
+		const [unoffered] = await answers([{ at: 'RockCity' }], { reach: () => 0 });
+		assert.equal(unoffered.legend, 'you', 'about itself');
+		const propertiesOf = ({ offered }:Record<string, unknown>):string[] => Object.keys((offered as { properties:object }).properties);
+		assert.deepEqual([propertiesOf(city), propertiesOf(unoffered)], [['zoom', 'at'], ['zoom']]);
+	});
+
+	it('calls a landmark by the name the mind has for it or would give it, or by its kind or id', async () => {
+		const { mind, persona } = soloCharacter<Ctx>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(() => ({ content: '', toolCalls: [] })), ...stockVerbs(), ...perception(), context: () => ({ paragraph: paragraph() }) });
+		persona.names.name('RockCity', 'Home');
+		persona.names.knowsByRule = (id) => (id === 'Bram' ? [] : KNOWS_ALL);
+		const points = { RockCity: [3, 0], Barn: [-9, 0], Bram: [0, 9] };
+		const legend = async (marks:Partial<Landmark>):Promise<string | undefined> => (await new TestMap(points, { cluster: 0 }, marks).look(mind!, 1))?.legend;
+		assert.equal(await legend({}), 'you, Home, Barn, StrangerA', 'Bram is one whose name it does not know');
+		assert.equal(await legend({ label: MapLabel.ID }), 'you, RockCity, Barn, Bram');
+		assert.equal(await legend({ label: MapLabel.Kind, kind: 'Place' }), 'you, PlaceA, PlaceB, PlaceC');
+		assert.equal(persona.names.resolve('PlaceB'), 'Barn', 'it can act on it');
 	});
 
 	it('puts map.you in the standing see_map hint', async () => {
@@ -2369,102 +2412,8 @@ describe('Agent', () => {
 			toolRounds: 1,
 			repairRetries: 0,
 			vision: true,
-			...featured(new MapFeature<Ctx>({
-				you: '🎯',
-				snapshot: () => ({
-					image: 'data:image/png;base64,xx',
-					width: 8,
-					height: 8,
-					toPixel: (x, y) => ({ u: x, v: y }),
-					marks: [{ symbol: '🎯', id: 'you', x: 1, y: 1 }],
-				}),
-			})),
+			...featured(new TestMap({}, { you: '🎯' })),
 		}).mind!.tick(1);
-	});
-
-	it('lets the host keep the last picture by returning that image', async () => {
-		let snaps = 0;
-		let paints = 0;
-		let loc = { x: 0, y: 0 };
-		const snapshot = (npcID:string, zoom:number, prev?:{ image:string; zoom:number; timestamp:number; x?:number; y?:number }) => {
-			snaps += 1;
-			if (prev && prev.x !== undefined && prev.y !== undefined && zoom === prev.zoom
-				&& Math.hypot(loc.x - prev.x, loc.y - prev.y) < 2) {
-				return { image: prev.image };
-			}
-			paints += 1;
-			return {
-				image: `data:image/png;base64,${paints}`,
-				width: 8,
-				height: 8,
-				toPixel: (x:number, y:number) => ({ u: x, v: y }),
-				marks: [{ symbol: DEFAULT_YOU_SYMBOL, id: 'you', x: 1, y: 1 }],
-				x: loc.x,
-				y: loc.y,
-			};
-		};
-		let looks = 0;
-		const provider = new FakeProvider((req) => {
-			const lastUser = [...req.messages].reverse().find((m) => m.role === 'user');
-			if (String(lastUser?.content ?? '').includes('Same output again')) {
-				return goToNamedInteractable()(req);
-			}
-			const hasTool = req.messages.some((m) => m.role === 'tool');
-			if (!hasTool) {
-				return {
-					content: null,
-					toolCalls: [{ id: 'call_map', name: 'see_map', arguments: '{"zoom":1}' }],
-				};
-			}
-			looks += 1;
-			const tool = req.messages.find((m) => m.role === 'tool');
-			const body = JSON.parse(String(tool?.content));
-			const pictured = req.messages.some((m) => m.role === 'user' && Array.isArray(m.content));
-			if (looks === 1) {
-				assert.equal(body.unchanged, undefined);
-				assert.equal(pictured, true);
-			}
-			else if (looks === 2) {
-				assert.equal(body.unchanged, true);
-				assert.equal(pictured, false);
-			}
-			else {
-				assert.equal(body.unchanged, undefined);
-				assert.equal(pictured, true);
-			}
-			return goToNamedInteractable()(req);
-		});
-		const agent = soloCharacter<Ctx>({
-			id: 'Guard',
-			identity: { role: 'guard' },
-			goals: [{ text: 'Go to EastGate' }],
-			provider,
-			...stockVerbs(),
-			...perception(),
-			context: () => ({ paragraph: paragraph() }),
-			// Native tool calls, as a model asked for plain JSON makes them.
-			arcFormat: 'json',
-			model: 'fake',
-			minThinkInterval: 0,
-			thinkUnchanged: true,
-			toolRounds: 1,
-			repairRetries: 0,
-			vision: true,
-			...featured(new MapFeature<Ctx>({
-				snapshot,
-			})),
-		});
-		await agent.mind!.tick(1);
-		assert.equal(snaps, 1);
-		assert.equal(paints, 1);
-		await agent.mind!.tick(30);
-		assert.equal(snaps, 2);
-		assert.equal(paints, 1);
-		loc = { x: 8, y: 0 };
-		await agent.mind!.tick(40);
-		assert.equal(snaps, 3);
-		assert.equal(paints, 2);
-		assert.equal(looks, 3);
 	});
 
 	it('think(about) is a one-shot note', async () => {
@@ -3121,6 +3070,19 @@ describe('arcFormat schema', () => {
 		assert.equal((await repaired.mind!.tick(1))?.[0].verb, 'go_to');
 		assert.match(chatContentText(seen[1].messages.at(-1)?.content), /observe is not a tool you have/);
 		assert.equal(seen[1].enableThinking, false, 'a repair does not reason again');
+	});
+
+	it('lets a repair think as many tokens as `repairThinkingBudget`, and not at all at 0 or less', async () => {
+		const repairOf = async (repairThinkingBudget:number):Promise<ChatRequest[]> => {
+			const seen:ChatRequest[] = [];
+			await schemaGuard([JSON.stringify({ tool: 'observe', expr: 'x' }), steps], seen, { hideObserve: true, repairRetries: 1, repairThinkingBudget }).mind!.tick(1);
+			return seen;
+		};
+		const [first, repair] = await repairOf(100);
+		assert.equal(first.thinkingBudget, undefined, 'only a repair');
+		assert.deepEqual([repair.thinkingBudget, repair.enableThinking], [100, first.enableThinking]);
+		const [, off] = await repairOf(-1);
+		assert.deepEqual([off.thinkingBudget, off.enableThinking], [undefined, false]);
 	});
 
 	it('reads a verb the schema allows but this kit does not as a repair', async () => {

@@ -56,8 +56,7 @@ const GETTING_DOWN = 0.8;
 
 /**
  * Every emote there is. The name is what a mind writes: each costs a few tokens of every think, none may be a tone of
- * `say` (`sob`), and no two may share a word. Told to bow, a 12B model wrote `kneel_working` in 3 thinks of 4 while that
- * was one; as `tinker`, it bowed in 4 of 4.
+ * `say` (`sob`), and no two may share a word.
  */
 export const EMOTES:Readonly<Record<string, EmoteRow>> = {
 	wave: { kind: EmoteKind.Toward, seen: 'waving', durations: MOVE, seenTo: 'waving to {target}', clips: [{ clip: 'greet_01', to: 3 }], only: ['RightShoulder'] },

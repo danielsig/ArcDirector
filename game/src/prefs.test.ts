@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it, beforeEach } from 'node:test';
 import {
-	clampContextLength,
 	coercePrefsPatch,
-	nudgeContextLength,
+	nudgeLoad,
 	prefs,
 	prefsDetached,
 	reloadPrefs,
@@ -93,6 +92,21 @@ describe('setPrefs', () => {
 		assert.equal(prefs().arcFormat, 'text');
 	});
 
+	it('steps each load setting from its first step to its last, or the most it may be', () => {
+		assert.equal(nudgeLoad('contextLength', 8192, true), 16384);
+		assert.equal(nudgeLoad('contextLength', 2048, false), 2048);
+		assert.equal(nudgeLoad('contextLength', 131072, true), 131072);
+		assert.equal(nudgeLoad('numExperts', 7, true), 8, 'from between two steps');
+		assert.equal(nudgeLoad('maxParallel', 256, true, 256), 256);
+	});
+
+	it('stores load settings and the reasoning level, and keeps only what they take', () => {
+		assert.deepEqual([prefs().numExperts, prefs().reasoningEffort], [0, '']);
+		const next = setPrefs(coercePrefsPatch({ numExperts: 4, evalBatchSize: 1e9, contextCheckpoints: -3, reasoningEffort: 'xhigh' }));
+		assert.deepEqual([next.numExperts, next.evalBatchSize, next.contextCheckpoints, next.reasoningEffort], [4, 8192, 0, 'xhigh']);
+		assert.equal(setPrefs(coercePrefsPatch({ reasoningEffort: 'on' })).reasoningEffort, 'xhigh');
+	});
+
 	it('stores the temperature, kept between 0 and 2', () => {
 		assert.equal(prefs().temperature, 1);
 		setPrefs({ temperature: 0.7 });
@@ -115,12 +129,11 @@ describe('setPrefs', () => {
 		assert.equal(setPrefs(coercePrefsPatch({ player: 'ghost' })).player, 'camera');
 	});
 
-	it('drops the old arcText and forceSchema prefs from storage', () => {
-		store.set(KEY, JSON.stringify({ arcText: true, forceSchema: true, music: 0.3 }));
+	it('ignores stored fields that are no prefs', () => {
+		store.set(KEY, JSON.stringify({ bogus: true, music: 0.3 }));
 		reloadPrefs();
-		assert.equal(prefs().arcFormat, 'schema');
 		assert.equal(prefs().music, 0.3);
-		assert.equal('arcText' in prefs(), false);
+		assert.equal('bogus' in prefs(), false);
 	});
 
 	it('turns music off at zero volume and back on at the volume before', () => {
@@ -132,16 +145,9 @@ describe('setPrefs', () => {
 		assert.equal(setMusicVolume(0.2, 0.6).musicMuted, false);
 	});
 
-	it('starts music on at half volume, and brings a stored zero volume with music on up to half', () => {
+	it('starts music on at half volume', () => {
 		assert.equal(prefs().music, 0.5);
 		assert.equal(prefs().musicMuted, false);
-		store.set(KEY, JSON.stringify({ music: 0, musicMuted: false }));
-		reloadPrefs();
-		assert.equal(prefs().music, 0.5);
-		store.set(KEY, JSON.stringify({ music: 0, musicMuted: true }));
-		reloadPrefs();
-		assert.equal(prefs().music, 0);
-		assert.equal(prefs().musicMuted, true);
 	});
 
 	it('turns music on at half volume when it was at zero', () => {
@@ -160,15 +166,5 @@ describe('setPrefs', () => {
 		stop();
 		setPrefs({ player: 'observer' });
 		assert.deepEqual(seen, [['observer', 'participant']]);
-	});
-
-	it('snaps contextLength to a power-of-two step', () => {
-		assert.equal(clampContextLength(7000), 8192);
-		assert.equal(clampContextLength(10000), 8192);
-		assert.equal(clampContextLength(12000), 8192);
-		assert.equal(clampContextLength(14000), 16384);
-		assert.equal(nudgeContextLength(8192, 1), 16384);
-		assert.equal(nudgeContextLength(2048, -1), 2048);
-		assert.equal(nudgeContextLength(131072, 1), 131072);
 	});
 });

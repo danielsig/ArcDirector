@@ -608,7 +608,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	}
 
 	/**
-	 * A reply's root steps, handed over as they are written (16 step 3): `update` with every finished step so far,
+	 * A reply's root steps, handed over as they are written: `update` with every finished step so far,
 	 * `finish` with the whole reply. The first step that needs the body decides, as a merge does: one that restates the
 	 * step running now or a later one, or the program's first, leaves the program be, and the reply's end merges it, as
 	 * it does while a law holds the body; any other is added after the program under way (`append`), or begins a program
@@ -667,8 +667,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 					else if (mode === 'deciding' && live && this.takesNoBody([step])) {
 						beside += 1;
 						ran.push(step);
-						// One after another, joined as written: a step `&&` ties to one that failed is skipped, as in a program (a
-						// bodiless gamemaster's whole reply runs here: its spawn ran on after its dig was refused, and told only of itself).
+						// One after another, joined as written: a step `&&` ties to one that failed is skipped, as in a program.
 						const before = sent[j - 1];
 						const go = ():Promise<void> | undefined => {
 							skip = !before ? undefined : skip ? (skip.includes(before.then ?? 'if_ok') ? undefined : skip) : skipEnds(before.then, besideOk);
@@ -717,7 +716,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	}
 
 	/**
-	 * `arc`, a reply, merged into the program under way (12 step 7, 16 step 3). Free steps run beside it at once where
+	 * `arc`, a reply, merged into the program under way. Free steps run beside it at once where
 	 * they lead: the reply's first ones, and, when it restates the step it is on, that step's new `while` part that needs
 	 * no body (if it says something new) and the ones right after it. The rest, aligned with the program (restating it
 	 * from its first step through the one it is on, or starting at that step or a later one), changes only what comes

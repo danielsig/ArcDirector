@@ -1,4 +1,4 @@
-// Trial (13d step 3): with units to command, the gemmas spawn a thing and then order a unit to carry it where the brief
+// Trial: with units to command, the gemmas spawn a thing and then order a unit to carry it where the brief
 // said (`spawn(Key, from=Wagon)` + `command(who=Odo) { … use(Key, target=Chest) }`), 33 to 42 of 54 thinks in
 // gamemaster-witch-trial. Arms over that trial: `base`, `help` (spawn's help says it is put there at once),
 // `line` (the same as a line of its own at the end of the system message), `user` (at the end of the user message).

@@ -335,8 +335,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/**
-	 * The feature of `type` on this director, if any: Kindling's `getComponent`, Unity's `GetComponent<T>()`. For a game's
-	 * own: a built-in has its `get*` shortcut (`getSight()`), typed with this director's context.
+	 * The feature of `type` on this director, if any: Kindling's `getComponent`. For a game's own: a built-in
+	 * has its `get*` shortcut (`getSight()`), typed with this director's context.
 	 */
 	public getFeature<F>(type:abstract new (...args:never[])=>F):F | undefined {
 		return this._features.find((feature) => feature instanceof type) as F | undefined;

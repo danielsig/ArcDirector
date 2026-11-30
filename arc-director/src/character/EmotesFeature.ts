@@ -12,7 +12,7 @@ import { EmoteKind, EmotePart, type EmoteArgs, type EmoteCall, type EmoteDef, ty
 import type { ArcRunner } from './arc-runner.js';
 import { Character } from './Character.js';
 
-/** The action that ends every emote a character shows, and a target a model gives where it means none. A 12B model ended a pose by it 7 times in 8; by `stop` 3 in 8, and it took `relax` for looking relaxed. */
+/** The action that ends every emote a character shows, and a target a model gives where it means none. */
 export const NO_EMOTE = 'none';
 
 /** Game seconds a character waits for its partner to join, where the emote does not say. */

@@ -30,7 +30,7 @@ import { ModelDownload } from '../inference/download.js';
 import type { CharacterSpec, StandingChoice, VerbCall } from './director-types.js';
 import type { NameTarget } from '../character/NameBook.js';
 import type { SystemOne } from '../inference/system-one.js';
-import type { ModelSpec } from './ModelProvider.js';
+import { ModelProvider, type ModelSpec } from './ModelProvider.js';
 import type { RegionSpec } from './RegionsFeature.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import { Axes } from '../world/axes.js';
@@ -3312,9 +3312,21 @@ describe('shared inference', () => {
 			.connect();
 		assert.equal(asked, before, 'no second lookup');
 		assert.equal(director.getModel()?.id, 'google/gemma-4-e2b');
-		assert.equal(director.getModel()?.maxParallel, 3, 'the source\'s spec, not its own');
+		assert.equal(director.getModel()?.slots.maxParallel, 3, 'the source\'s spec, not its own');
 		director.dispose();
 		source.dispose();
+	});
+
+	it('runs a model whose spec names no context or slots as the server has it loaded', async () => {
+		const server:{ loaded?:{ slots:number; slotContext:number } } = {};
+		const director = await new ArcDirector<Ctx>()
+			.addProvider(new ModelProvider('mine', { chat: async () => ({ content: 'wait()', toolCalls: [] }), loadedAs: () => server.loaded }).configure({ models: { main: {} } }))
+			.connect();
+		const model = director.getModel()!;
+		assert.deepEqual([model.slots.maxParallel, model.slotContext()], [4, undefined], 'not known yet');
+		server.loaded = { slots: 2, slotContext: 4096 };
+		assert.deepEqual([model.slots.maxParallel, model.slotContext()], [2, 4096]);
+		director.dispose();
 	});
 
 	it('sizes each think to its slot\'s share of the context', async () => {

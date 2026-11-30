@@ -1,0 +1,139 @@
+/* Settings in the pause menu and the model panel: one row each, its name left and its control right. */
+button,
+select {
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+}
+
+button:disabled,
+select:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+	outline: var(--line-thin) solid var(--gold-deep);
+	outline-offset: 2px;
+}
+
+.set {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	min-height: 52px;
+	padding: 6px 0;
+	border-bottom: 1px solid var(--ink-soft);
+}
+
+.set.stack {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 8px;
+	padding: 10px 0;
+}
+
+.set.dim {
+	opacity: 0.45;
+}
+
+.name {
+	font-size: 17px;
+	font-weight: 700;
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.readout {
+	opacity: 0.7;
+	font-size: 14px;
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+.set select {
+	max-width: min(280px, 58%);
+	padding: 6px 10px;
+	font-size: 15px;
+	background: var(--parchment);
+	border: var(--line-thin) solid var(--ink);
+	border-radius: var(--radius-small);
+}
+
+.set.stack select {
+	max-width: none;
+	width: 100%;
+}
+
+/* Slider: a thin ink track, a gold thumb outlined in ink. */
+.set input[type="range"] {
+	width: 100%;
+	height: 6px;
+	margin: 6px 0;
+	padding: 0;
+	cursor: pointer;
+	background: var(--ink);
+	border-radius: 3px;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+.set input[type="range"]::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	width: 16px;
+	height: 26px;
+	background: var(--gold);
+	border: var(--line-thin) solid var(--ink);
+	border-radius: 6px;
+	cursor: pointer;
+}
+
+.set input[type="range"]::-moz-range-thumb {
+	width: 12px;
+	height: 22px;
+	background: var(--gold);
+	border: var(--line-thin) solid var(--ink);
+	border-radius: 6px;
+	cursor: pointer;
+}
+
+/* Segments and steppers: one outlined strip; the picked segment is gold. */
+.seg,
+.stepper {
+	display: flex;
+	align-items: stretch;
+	border: var(--line-thin) solid var(--ink);
+	border-radius: var(--radius-small);
+	overflow: hidden;
+}
+
+.seg button,
+.stepper button {
+	min-width: 40px;
+	padding: 5px 14px;
+	font-size: 15px;
+	font-weight: 700;
+	background: var(--parchment);
+	border: 0;
+}
+
+.seg button + button,
+.stepper span + button {
+	border-left: var(--line-thin) solid var(--ink);
+}
+
+.seg button:hover:not(.on):not(:disabled),
+.stepper button:hover:not(:disabled) {
+	background: var(--parchment-deep);
+}
+
+@media (max-width: 560px) {
+	.set select {
+		max-width: min(220px, 55%);
+	}
+}

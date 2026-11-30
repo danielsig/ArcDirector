@@ -748,7 +748,7 @@ export class Runners<TCtx> {
 	 * the collective's names, and what `leaverKeepsMemory` picks of the rest.
 	 */
 	private takeAlong(character:Character<TCtx>, from:Collective<TCtx>):void {
-		// A street never asks: there a character only ever has what it witnessed (owner, proposal 18).
+		// A street never asks: there a character only ever has what it witnessed.
 		const keeps = from.sharing === MemorySharing.Shared ? from.leaverKeepsMemory : undefined;
 		if (from.sharing === MemorySharing.Shared) {
 			character.persona.names.takeNames(from.persona.names);

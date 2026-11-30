@@ -6,14 +6,8 @@ import { fetchModelCatalog, pickSingleChatModel, PREFERRED_MODELS, type ModelInf
 export const LM_STUDIO_URL = 'http://127.0.0.1:1234/v1';
 export const OLLAMA_URL = 'http://127.0.0.1:11434/v1';
 
-export const LM_STUDIO_LOAD = {
-	flashAttention: true,
-	offloadKvCacheToGpu: true,
-	evalBatchSize: 512,
-} as const;
-
 export function lmStudioConfig(opts:HttpProviderConfig = {}):HttpProviderConfig {
-	return { ...opts, baseURL: opts.baseURL ?? LM_STUDIO_URL, timeoutMs: opts.timeoutMs ?? 60_000, enableThinking: opts.enableThinking ?? false, load: opts.load ?? { ...LM_STUDIO_LOAD } };
+	return { budgetField: 'thinking_budget_tokens', budgetTurns: 'own', ...opts, baseURL: opts.baseURL ?? LM_STUDIO_URL, timeoutMs: opts.timeoutMs ?? 60_000, enableThinking: opts.enableThinking ?? false };
 }
 
 export function ollamaConfig(opts:HttpProviderConfig = {}):HttpProviderConfig {
@@ -44,7 +38,7 @@ export class Http extends ModelProvider<HttpProvider> {
 	}
 }
 
-/** LM Studio (`addLMStudio`): at {@link LM_STUDIO_URL} unless `baseURL` says, loading models with flash attention. */
+/** LM Studio (`addLMStudio`): at {@link LM_STUDIO_URL} unless `baseURL` says, loading models as saved there but for what is set here. */
 export class LMStudio extends Http {
 	constructor(config:HttpConfig = {}) {
 		super(lmStudioConfig(config), 'lmstudio');

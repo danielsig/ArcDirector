@@ -4,6 +4,7 @@ import {
 	BrowserProvider,
 	Skaldic,
 	SKALDIC_BROWSER_MODELS,
+	LMStudio,
 	fetchModelCatalog,
 	fittingModel,
 	gpuMemory,
@@ -17,7 +18,7 @@ import {
 	type ModelSpec,
 } from 'arc-director';
 import { LM_STUDIO_ROOT } from './lm-studio-root';
-import { prefs, setPrefs, watchPrefs, type InferenceKind, type Prefs, type SystemOneKind } from '../prefs';
+import { AUTO, LOAD_PREFS, prefs, setPrefs, watchPrefs, type InferenceKind, type LoadPref, type Prefs, type SystemOneKind } from '../prefs';
 import type { HudModelOption } from '../ui/hud-model';
 
 /**
@@ -64,19 +65,88 @@ export function decisionModelOf(p:Pick<Prefs, 'inference' | 'systemOne' | 'decis
  */
 export type SamplingSource = 'menu' | 'makers';
 
+/** Whether NPCs think in the browser: it is picked, and so is a model there. */
+export function thinksInBrowser(p:Pick<Prefs, 'inference' | 'browserModel'>):boolean {
+	return p.inference === 'browser' && !!p.browserModel;
+}
+
+/** How a browser model is loaded on Auto. */
+export const BROWSER_AUTO:Readonly<Partial<Record<LoadPref, number>>> = { contextLength: 32768, maxParallel: 4 };
+
 /**
- * How the menu runs its chat model, wherever it runs: context, thinking (off at a budget of 0, unbounded below it),
- * temperature, thinks at once, and whether new thinks wait (5 s at most) to start together.
+ * How the menu runs its chat model, wherever it runs: context, thinking (off at a budget of 0, unbounded below it) and
+ * how hard, temperature, thinks at once, and whether new thinks wait (5 s at most) to start together. What loads it, on
+ * Auto, is as LM Studio has it loaded or saved; the browser has no settings of its own to go by.
  */
-export function menuModel(p:Prefs, sampling:SamplingSource = 'menu'):Pick<ModelSpec, 'contextLength' | 'thinking' | 'thinkingBudget' | 'sampling' | 'maxParallel' | 'batchWait'> {
+export function menuModel(p:Prefs, sampling:SamplingSource = 'menu'):Pick<ModelSpec, 'contextLength' | 'thinking' | 'thinkingBudget' | 'reasoningEffort' | 'sampling' | 'maxParallel' | 'load' | 'batchWait'> {
+	const auto = thinksInBrowser(p) ? BROWSER_AUTO : {};
+	const { contextLength, maxParallel, ...load } = { ...auto, ...Object.fromEntries(LOAD_PREFS.filter((key) => p[key] !== AUTO).map((key) => [key, p[key]])) } as Partial<Pick<Prefs, LoadPref>>;
 	return {
-		contextLength: p.contextLength,
+		contextLength,
+		maxParallel,
+		load,
+		reasoningEffort: p.reasoningEffort || undefined,
 		thinking: p.thinkingBudget !== 0,
 		thinkingBudget: p.thinkingBudget > 0 ? p.thinkingBudget : undefined,
 		sampling: sampling === 'menu' ? { temperature: p.temperature } : undefined,
-		maxParallel: p.maxParallel,
 		batchWait: p.batchThinks ? 5 : 0,
 	};
+}
+
+/**
+ * The menu's chat model three ways, one loaded model under them all: `main`, which every mind thinks with unless a
+ * scene assigns another; `quick`, without reasoning, for minds that must answer mid-fight; and `local`, the System
+ * One that scores `choose` picks with it, or the menu's decision model (Skaldic Laya on its own engine, as it is).
+ */
+export function menuModels(p:Prefs, sampling:SamplingSource = 'menu'):Record<'main' | 'quick' | 'local', ModelSpec> {
+	const main:ModelSpec = { id: (thinksInBrowser(p) ? p.browserModel : p.model) || undefined, ...menuModel(p, sampling) };
+	const quick = { ...main, thinking: false };
+	const decider = decisionModelOf(p);
+	return { main, quick, local: decider === SKALDIC_LAYA.model ? { id: decider } : { ...quick, id: decider || main.id } };
+}
+
+function newLMStudio():LMStudio {
+	return new LMStudio({ baseURL: `${LM_STUDIO_ROOT}/v1` });
+}
+
+/** The one LM Studio of every scene and the main menu, so a model the menu loads is the one a scene thinks with. */
+const playLMStudio = newLMStudio();
+
+/**
+ * LM Studio running the menu's models, all but Skaldic Laya, which runs in the browser beside it: the one the game plays
+ * on, or one of its own for a bench, sampling as the makers say.
+ */
+export function menuLMStudio(p:Prefs, sampling:SamplingSource = 'menu'):LMStudio {
+	const { local, ...chat } = menuModels(p, sampling);
+	return (sampling === 'menu' ? playLMStudio : newLMStudio()).configure({ models: local.id === SKALDIC_LAYA.model ? chat : { ...chat, local } });
+}
+
+/** Loads the menu's LM Studio model now, as the menu says, rather than at its first think: `main`, or the one making quick decisions. */
+export async function loadLMStudio(role:'main' | 'local' = 'main'):Promise<void> {
+	lmStudio.loading += 1;
+	lmStudio.error = '';
+	try {
+		await menuLMStudio(prefs()).load(role);
+	}
+	catch (err:unknown) {
+		lmStudio.error = errorText(err);
+	}
+	finally {
+		lmStudio.loading -= 1;
+	}
+	await listLMStudioModels();
+}
+
+/** Loads the model NPCs think with now, as the menu says, wherever it runs. */
+export function loadMenuModel():void {
+	const p = prefs();
+	void (thinksInBrowser(p) ? useBrowserModel(p.browserModel) : loadLMStudio());
+}
+
+/** Makes LM Studio's `id` the model NPCs think with (empty: its own pick), and loads it. */
+export function pickLMStudioModel(id:string, patch:Partial<Prefs> = {}):void {
+	setPrefs({ ...patch, model: id });
+	void loadLMStudio();
 }
 
 /**
@@ -98,6 +168,10 @@ export const lmStudio = reactive({
 	/** Asked at least once, so an empty list means it is off rather than unknown. */
 	listed: false,
 	listing: false,
+	/** Loads under way. */
+	loading: 0,
+	/** Why the last load failed. */
+	error: '',
 });
 
 /**
@@ -122,6 +196,11 @@ export async function listLMStudioModels():Promise<void> {
 				encoder: isEncoderModel(m),
 				params: paramsOf(m),
 				gb: m.sizeBytes === undefined ? undefined : m.sizeBytes / 1e9,
+				reasoning: m.reasoning?.allowed,
+				isMixtureOfExperts: m.isMixtureOfExperts,
+				isLlamaCpp: !m.format || m.format === 'gguf',
+				maxContextLength: m.maxContextLength,
+				loadedConfig: m.loadedConfig,
 			}))
 			.sort((a, b) => Number(b.loaded) - Number(a.loaded) || a.id.localeCompare(b.id));
 		lmStudio.listed = true;
@@ -184,6 +263,9 @@ export function pickDecisionChoice(choice:string):void {
 		return;
 	}
 	setPrefs(model !== undefined ? { systemOne: 'local', decisionModel: model } : { systemOne: choice as SystemOneKind });
+	if (model) {
+		void loadLMStudio('local');
+	}
 }
 
 export type BrowserModelState = {

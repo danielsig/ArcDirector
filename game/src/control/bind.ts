@@ -15,6 +15,7 @@ export function bindArcControl(session:Session):()=>void {
 	const id = readURLSession();
 	let link:ControlLink | null = null;
 	if (id) {
+		writeURLSession(id);
 		link = connectControl({ session: id, dispatch, onSession: writeURLSession });
 	}
 	return () => {

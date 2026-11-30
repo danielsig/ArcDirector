@@ -1,5 +1,5 @@
 /**
- * Holes in quoted text (14 section 2a): `"Halt, {Stranger}!"`, `"I see {count(others.filter("Wolf"))} wolves"`. What a
+ * Holes in quoted text: `"Halt, {Stranger}!"`, `"I see {count(others.filter("Wolf"))} wolves"`. What a
  * hole holds is code, read as JavaScript reads a template's `${}`: quotes inside it are its own. `\{` is a brace and no
  * hole; a `$` before one is plain text (`"That'll be ${cost}"` reads `That'll be $5`). A hole is filled as its step runs.
  */

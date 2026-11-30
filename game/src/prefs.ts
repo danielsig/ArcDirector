@@ -5,16 +5,31 @@
  * dependency-free so it cannot form import cycles.
  */
 
-export const MIN_PARALLEL_THINKERS = 1;
+/** A model setting left to LM Studio: its saved settings, or whatever is loaded already. */
+export const AUTO = 0;
 /** Most thinks at once each runs: LM Studio's Max Concurrent Predictions, and llama.cpp's `LLAMA_MAX_SEQ` in the browser. */
 export const MAX_PARALLEL_THINKERS:Record<InferenceKind, number> = { lmstudio: 1023, browser: 256 };
 
-export const CONTEXT_LENGTHS = [2048, 4096, 8192, 16384, 32768, 65536, 131072] as const;
-export const MIN_CONTEXT_LENGTH = CONTEXT_LENGTHS[0];
-export const MAX_CONTEXT_LENGTH = CONTEXT_LENGTHS[CONTEXT_LENGTHS.length - 1];
+const BATCH_SIZES = [64, 128, 256, 512, 1024, 2048, 4096, 8192];
+
+export type LoadPref = 'contextLength' | 'maxParallel' | 'numExperts' | 'evalBatchSize' | 'physicalBatchSize' | 'contextCheckpoints';
+/** How a model is loaded: the steps of each setting past {@link AUTO}. Changing one reloads it. */
+export const LOAD_STEPS:Readonly<Record<LoadPref, readonly number[]>> = {
+	contextLength: [2048, 4096, 8192, 16384, 32768, 65536, 131072],
+	maxParallel: [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 24, 32, 48, 64, 128, 256, 512, 1023],
+	numExperts: [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32, 64],
+	evalBatchSize: BATCH_SIZES,
+	physicalBatchSize: BATCH_SIZES,
+	contextCheckpoints: [1, 2, 4, 8, 16, 32, 64, 128],
+};
+export const LOAD_PREFS = Object.keys(LOAD_STEPS) as LoadPref[];
 
 /** How many tokens NPCs may think before they answer: not at all, up to a budget, or as long as they like (-1). */
 export const THINKING_BUDGETS = [0, 256, 512, 1024, 2048, -1] as const;
+
+/** How hard NPCs think (the library's `ReasoningEffort`), or Auto. */
+export const REASONING_PREFS = ['', 'low', 'medium', 'high', 'xhigh'] as const;
+export type ReasoningPref = (typeof REASONING_PREFS)[number];
 
 /** Who the player is: a character NPCs notice, one they never notice, or only a camera (no body to see or bump into). */
 export const PLAYER_MODES = ['participant', 'observer', 'camera'] as const;
@@ -86,10 +101,19 @@ const DEFAULT = {
 	/** The WebLLM model id when `inference` is `browser`. */
 	browserModel: '',
 	playerKind: '',
-	maxParallel: 4,
-	contextLength: 32768,
+	maxParallel: AUTO as number,
+	contextLength: AUTO as number,
+	/** Experts of a mixture of experts that run. */
+	numExperts: AUTO as number,
+	/** Prompt tokens taken in at a time, and computed at a time on the GPU. */
+	evalBatchSize: AUTO as number,
+	physicalBatchSize: AUTO as number,
+	/** Points in a prompt LM Studio keeps the state of, to go back to. */
+	contextCheckpoints: AUTO as number,
 	batchThinks: true,
 	thinkingBudget: 512 as number,
+	/** How hard NPCs think, of their model's levels. Empty: low, where it has that. */
+	reasoningEffort: '' as ReasoningPref,
 	/** How freely NPCs pick each word: 0 always the likeliest, 2 wild. */
 	temperature: 1 as number,
 	arcFormat: 'schema' as ArcFormatPref,
@@ -128,13 +152,18 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 	musicPlayerOpen: bool,
 	inference: (v, fallback) => INFERENCE_KINDS.find((kind) => kind === v) ?? fallback,
 	model: str,
-	// A GGUF's URL; anything else is a model the game no longer runs.
+	// A GGUF's URL; the game runs nothing else in the browser.
 	browserModel: (v, fallback) => (typeof v === 'string' && /\.gguf$/.test(v) ? v : fallback),
 	playerKind: str,
-	maxParallel: (v, fallback) => clampInt(v, MIN_PARALLEL_THINKERS, Math.max(...Object.values(MAX_PARALLEL_THINKERS)), fallback),
-	contextLength: (v, fallback) => (Number.isFinite(Number(v)) ? clampContextLength(v) : fallback),
+	maxParallel: loadStep('maxParallel'),
+	contextLength: loadStep('contextLength'),
+	numExperts: loadStep('numExperts'),
+	evalBatchSize: loadStep('evalBatchSize'),
+	physicalBatchSize: loadStep('physicalBatchSize'),
+	contextCheckpoints: loadStep('contextCheckpoints'),
 	batchThinks: bool,
 	thinkingBudget: (v, fallback) => THINKING_BUDGETS.find((budget) => budget === v) ?? fallback,
+	reasoningEffort: (v, fallback) => REASONING_PREFS.find((effort) => effort === v) ?? fallback,
 	temperature: (v, fallback) => (Number.isFinite(Number(v)) ? Math.min(2, Math.max(0, Math.round(Number(v) * 20) / 20)) : fallback),
 	arcFormat: (v, fallback) => ARC_FORMATS.find((format) => format === v) ?? fallback,
 	systemOne: (v, fallback) => SYSTEM_ONE_KINDS.find((kind) => kind === v) ?? fallback,
@@ -144,7 +173,7 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 };
 
 let live:Readonly<Prefs> | null = null;
-/** This page no longer writes prefs to storage, so test pages can differ. Cleared by a reload. */
+/** This page does not write prefs to storage, so test pages can differ. Cleared by a reload. */
 let detached = false;
 const watches = new Set<PrefsWatch>();
 
@@ -172,9 +201,7 @@ function loadStored():Prefs {
 		return { ...DEFAULT };
 	}
 	try {
-		const stored = { ...DEFAULT, ...coercePrefsPatch(JSON.parse(raw), DEFAULT) };
-		// Music on at zero volume is a state older saves left behind: it showed music on and played nothing.
-		return stored.music === 0 && !stored.musicMuted ? { ...stored, music: MUSIC_ON_VOLUME } : stored;
+		return { ...DEFAULT, ...coercePrefsPatch(JSON.parse(raw), DEFAULT) };
 	}
 	catch {
 		return { ...DEFAULT };
@@ -243,8 +270,9 @@ export function setMusicMuted(musicMuted:boolean, patch:Partial<Prefs> = {}):Rea
 	return setPrefs({ ...patch, musicMuted, ...(silent ? { music: MUSIC_ON_VOLUME } : {}) });
 }
 
-export function contextLabel(n:number):string {
-	return `${Math.round(n / 1024)}k`;
+/** A load setting as the menu shows it: a context in thousands, the rest as they are. */
+export function loadLabel(key:LoadPref, n:number):string {
+	return n === AUTO ? 'Auto' : key === 'contextLength' && n >= 1024 ? `${Math.round(n / 1024)}k` : String(n);
 }
 
 export function lsGet(key:string):string | null {
@@ -275,23 +303,6 @@ export function lsDel(key:string):void {
 	}
 }
 
-export function clampContextLength(n:unknown):number {
-	const v = typeof n === 'number' ? n : Number(n);
-	if (!Number.isFinite(v)) {
-		return DEFAULT.contextLength;
-	}
-	let best:number = CONTEXT_LENGTHS[0];
-	let dist = Math.abs(v - best);
-	for (const step of CONTEXT_LENGTHS) {
-		const d = Math.abs(v - step);
-		if (d < dist) {
-			best = step;
-			dist = d;
-		}
-	}
-	return best;
-}
-
 export function thinkingLabel(budget:number):string {
 	return budget === 0 ? 'Off' : budget < 0 ? 'No limit' : budget >= 1024 ? `${budget / 1024}k` : String(budget);
 }
@@ -302,14 +313,18 @@ export function nudgeThinkingBudget(current:number, delta:number):number {
 	return THINKING_BUDGETS[Math.max(0, Math.min(THINKING_BUDGETS.length - 1, i + delta))];
 }
 
-export function nudgeContextLength(current:number, delta:number):number {
-	const now = clampContextLength(current);
-	const i = CONTEXT_LENGTHS.indexOf(now as typeof CONTEXT_LENGTHS[number]);
-	const next = CONTEXT_LENGTHS[Math.max(0, Math.min(CONTEXT_LENGTHS.length - 1, i + delta))];
-	return next ?? now;
+/** The next of `key`'s steps up or down from `current`, up to `max`; itself past the first or the last. */
+export function nudgeLoad(key:LoadPref, current:number, up:boolean, max = Infinity):number {
+	const steps = LOAD_STEPS[key].filter((step) => step <= max);
+	return (up ? steps.find((step) => step > current) : steps.filter((step) => step < current).at(-1)) ?? current;
 }
 
 const KEY = 'arc-director.prefs.v1';
+
+/** Reads load setting `key`: {@link AUTO}, or anything up to its last step. */
+function loadStep(key:LoadPref):(v:unknown, fallback:number)=>number {
+	return (v, fallback) => clampInt(v, AUTO, Math.max(...LOAD_STEPS[key]), fallback);
+}
 
 function clampInt(n:unknown, min:number, max:number, fallback:number):number {
 	const v = typeof n === 'number' ? n : Number(n);

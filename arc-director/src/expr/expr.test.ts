@@ -746,7 +746,7 @@ describe('lex', () => {
 	});
 });
 
-describe('sentences and the language of 14 section 2a', () => {
+describe('sentences, templates and the rest of the language', () => {
 	it('reads a function as a sentence, its first arg in front, the same as its call', () => {
 		for (const [sentence, call] of [
 			['me is hurt', 'isHurt(me)'],

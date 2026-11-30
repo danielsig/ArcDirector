@@ -1,10 +1,6 @@
-import { stampMap, type MapSnapshot } from 'arc-director';
 import type { AiLogPost, AiLogRow, AiLogRun } from '@arc-director/control';
-import { HumanBody } from '../engine/components';
 import { readURLSession } from '../engine/url-view';
 import type { HudAiLogEntry } from '../ui/hud-model';
-import { snapshotMap } from './map-view';
-import { isLiving } from './names';
 import type { GameHost } from './adapter';
 
 const AI_LOG_CAP = 250;
@@ -67,30 +63,15 @@ export function pushLog(
 	store({ run: host.logRun, row: aiLogRow(entry), schema: extra.schema });
 }
 
-export async function logLook(host:GameHost, id:string, zoom:number, snap:MapSnapshot):Promise<void> {
-	const stamped = await stampMap(snap);
-	const legend = stamped.legend || '(no marks)';
-	const z = zoom === 0 || zoom === 1 ? String(zoom) : String(Math.round(zoom * 100) / 100);
-	pushLog(host, id, `see_map({zoom:${z}})\n${legend}`, { image: stamped.image });
-}
-
 export async function dumpLookMaps(host:GameHost):Promise<number> {
-	const ids:string[] = [];
-	host.world.forEachComponent(HumanBody, (body, go) => {
-		if (go.id === 'Player' || !isLiving(go)) {
-			return;
-		}
-		ids.push(go.id);
-	});
 	let n = 0;
-	for (const npcID of ids) {
+	for (const mind of host.arc?.minds() ?? []) {
 		for (const zoom of [1, 0]) {
-			const snap = snapshotMap(host.world, npcID, zoom);
-			if (!snap || !('marks' in snap)) {
-				continue;
+			const look = await host.arc?.getMap()?.look(mind, zoom);
+			if (look) {
+				pushLog(host, mind.id, `see_map({zoom:${zoom}})\n${look.legend}`, { image: look.picture });
+				n += 1;
 			}
-			await logLook(host, npcID, zoom, snap);
-			n += 1;
 		}
 	}
 	return n;

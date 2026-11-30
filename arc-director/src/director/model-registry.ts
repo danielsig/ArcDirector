@@ -39,8 +39,11 @@ export class ModelRegistry {
 		Object.assign(this._infer, emptyInferClock());
 	}
 
-	/** `provider` under its name, any time, in place of one named alike; each of its roles moves to it. */
+	/** `provider` under its name, any time, in place of one named alike; each of its roles moves to it. One here already stays as it is. */
 	public addProvider(provider:ModelProvider):this {
+		if (this.getProvider(provider.name) === provider) {
+			return this;
+		}
 		this._providers.get(provider.name)?.unwatch();
 		const logged = loggedProvider(provider.transport, this._infer, this._log);
 		this._providers.set(provider.name, { provider, logged, unwatch: provider.watch((role) => this.heard(provider, role)) });

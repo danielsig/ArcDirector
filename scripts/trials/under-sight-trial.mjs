@@ -1,4 +1,4 @@
-// Trial (13d, sight from placement): does an NPC read `under` in its sight line, as it reads `on`?
+// Trial: does an NPC read `under` in its sight line, as it reads `on`?
 // One room for every task: an Apple on a Table, a Cat and a Key under it, a Bench aside. The sight line is written by
 // hand per arm (scenes cannot attach things yet): `apart` (each thing on its own, as sight shows them unattached),
 // `under` ("Cat and Key under Table"), `beneath` (the same with "beneath").

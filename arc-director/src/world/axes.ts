@@ -105,9 +105,8 @@ function frameOf(facing:Vec, axes:Axes, up = axes.up):Vec[] {
 }
 
 /**
- * `dir` as one facing `facing` sees it, told in checked `axes` as if it faced `forward` at rest (Unity's
- * `InverseTransformDirection`): straight ahead comes back as `forward`, its right as `right`. `up` is its own, if not the
- * world's.
+ * `dir` as one facing `facing` sees it, told in checked `axes` as if it faced `forward` at rest: straight
+ * ahead comes back as `forward`, its right as `right`. `up` is its own, if not the world's.
  */
 export function toLocal(dir:Vec, facing:Vec, axes:Axes, up = axes.up):Vec {
 	const seen = frameOf(facing, axes, up);

@@ -6,7 +6,7 @@ import { holeSpans } from '../expr/holes.js';
 import { mapExpr } from '../mind/ids.js';
 
 /**
- * A runner's own `def` (12 step 10, 14 section 2a): a macro of steps with params (`def fetch(item) { go_to(item) &&
+ * A runner's own `def`: a macro of steps with params (`def fetch(item) { go_to(item) &&
  * pick_up(item) }`), or a named query (`def threats = others.filter(e => e.hostile)`). Non-recursive, so the language
  * stays one whose loop-free arcs halt; the same name replaces.
  */

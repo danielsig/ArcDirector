@@ -1,5 +1,5 @@
-import { emptyInferClock, type InferClock } from 'arc-director';
-import { prefs } from '../prefs';
+import { emptyInferClock, type HttpLoadConfig, type InferClock, type ReasoningOption } from 'arc-director';
+import { prefs, type LoadPref, type Prefs } from '../prefs';
 import { characterOptions, resolvePlayerKind } from '../render/character-models';
 import type { RenderStats } from '@arc-director/kindling';
 import type { PerfStats } from '../engine/PerfHistory';
@@ -85,7 +85,19 @@ export type HudModelOption = {
 	params?:{ total:number; active:number };
 	/** Gigabytes it takes up loaded: its file, as LM Studio lists it. */
 	gb?:number;
+	/** How it may be asked to think, when LM Studio says. */
+	reasoning?:ReasoningOption[];
+	/** Known to be a mixture of experts, so how many run is a setting. */
+	isMixtureOfExperts?:boolean;
+	/** It runs on llama.cpp, and loads with its settings. */
+	isLlamaCpp?:boolean;
+	maxContextLength?:number;
+	/** The settings of its loaded copy. */
+	loadedConfig?:HttpLoadConfig;
 };
+
+/** Load settings changed in the menu and not applied yet. */
+export type LoadDraft = Partial<Pick<Prefs, LoadPref>>;
 
 /** Bytes as KB or MB; `—` for none. */
 export function fmtMem(bytes:number):string {
@@ -203,7 +215,7 @@ export const SLATE_HEIGHT = 190;
 /** The minimap's side in pixels: one chunk at 7 px a tile. The key hints stack above it. */
 export const MINIMAP_SIZE = CHUNK_SIZE * 7;
 
-export type MenuPage = 'game' | 'display' | 'audio' | 'testing';
+export type MenuPage = 'game' | 'display' | 'audio' | 'testing' | 'stats';
 
 /** What the game shows: written by the `Hud` component each frame (the chat and the AI log by the director). Vue only reads it. */
 export type HudFrame = {
@@ -235,7 +247,7 @@ export type HudFrame = {
 	aiLog:HudAiLogEntry[];
 	/** The latest thinks, oldest first; kept up only while the AI log is open. */
 	thinks:HudThink[];
-	/** Updated only while the overlay or the Testing page shows it (reading it walks the scene). */
+	/** Updated only while the overlay or the menu's Stats page shows it (reading it walks the scene). */
 	renderStats:RenderStats & PerfStats;
 	/** Frames per second over the last second. Updated only while the FPS counter pref is on. */
 	fps:number;
@@ -243,7 +255,7 @@ export type HudFrame = {
 	slates:HudSlate[];
 	/** The model NPCs think with, as the director resolved it; empty until it has. */
 	activeModel:string;
-	/** The model's clocks. Updated only while the menu's Arc Director page shows them. */
+	/** The model's clocks. Updated only while the menu's Stats page shows them. */
 	infer:InferClock;
 	mindStats:HudMindStats[];
 	minimap:{

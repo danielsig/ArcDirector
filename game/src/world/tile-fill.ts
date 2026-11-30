@@ -1,20 +1,20 @@
 /** Shared tile colors for the player minimap and NPC `see_map` snapshots. */
 
-export function tileFill(def:string, blocked:boolean, height:number):string {
+export function tileFill(def:string, blocked:boolean, height:number):number {
+	if (def === 'water' || def === 'cliff_water') {
+		return 0x3a6a8a;
+	}
 	if (blocked) {
-		return '#3a2a22';
+		return 0x000000;
 	}
 	if (def === 'stairs') {
-		return '#8a7a5c';
+		return 0x8a7a5c;
 	}
 	if (height > 0) {
-		return '#6e5a44';
+		return 0x6e5a44;
 	}
 	if (def === 'grass') {
-		return '#3d6e34';
+		return 0x3d6e34;
 	}
-	if (def === 'water') {
-		return '#3a6a8a';
-	}
-	return '#c4a574';
+	return 0xc4a574;
 }

@@ -1,4 +1,4 @@
-// Trial (13d step 3): how the gamemaster's prompt shows the dials `tune` sets. Arms: `none` (today: no rows, a model
+// Trial: how the gamemaster's prompt shows the dials `tune` sets. Arms: `none` (today: no rows, a model
 // learns a dial's name from a refusal), `colon` (`- wolf_hp: 40, takes 10 to 80`, like the kind rows), `is`
 // (`- wolf_hp is 40 (10 to 80)`). `tune`'s help as built.
 //

@@ -1,8 +1,8 @@
 import { HttpProvider, type ModelSettings } from './http.js';
 import { ModelDownload, type DownloadProgress } from './download.js';
 import { ggufMetadata } from './gguf.js';
-import { contextPerSlot } from './LMStudioLoader.js';
-import type { ChatRequest, ChatResponse, InferenceProvider } from './provider.js';
+import { contextPerSlot } from './load-config.js';
+import type { ChatRequest, ChatResponse, InferenceProvider, LoadedAs } from './provider.js';
 import { JevSystemOne } from './system-one.js';
 import { showLoadingBar, type LoadingBarOptions } from './loading-bar.js';
 import type { ModelInfo } from './models.js';
@@ -375,10 +375,10 @@ export class BrowserProvider implements InferenceProvider {
 		return ready;
 	}
 
-	/** Tokens each of `model`'s parallel thinks holds as it loads ({@link params}): held to its GGUF's cap once that is known. */
-	public slotContext(model:string):number {
+	/** What `model` loads with ({@link params}): its context held to its GGUF's cap once that is known. */
+	public loadedAs(model:string):LoadedAs {
 		const { n_ctx, n_parallel } = this.params(model);
-		return n_ctx / n_parallel;
+		return { slots: n_parallel, slotContext: n_ctx / n_parallel };
 	}
 
 	/** What `model` loads with, as its settings and its {@link contextCap} say. */
@@ -392,9 +392,9 @@ export class BrowserProvider implements InferenceProvider {
 			kv_unified: false,
 			n_batch: 2 * PROMPT_CHUNK,
 			n_ubatch: PROMPT_CHUNK,
-			// Sliding-window layers keep only their last few hundred tokens, so a cached prompt could not be
-			// taken up again once a reply ran past them: every think read its whole prompt anew. Keeping them whole lets
-			// each think reuse what an earlier one read, at more cache memory.
+			// Sliding-window layers keep only their last few hundred tokens, so a cached prompt cannot be
+			// taken up again once a reply runs past them. Keeping them whole lets each think reuse what an earlier one
+			// read, at more cache memory.
 			swa_full: true,
 			n_cache_reuse: CACHE_REUSE_CHUNK,
 			// The thought comes back apart from the answer, as `reasoning_content`.
@@ -500,6 +500,10 @@ export class Wllama extends ModelProvider {
 			chat: (req) => engineFor(req.model).chat(req),
 			systemOne: (model) => engineFor(model).systemOne(model),
 			configureModel: (model, settings) => engineFor(model).configureModel(model, settings),
+			loadModel: async (model) => {
+				await engineFor(model).download(model).done;
+			},
+			loadedAs: (model) => engineFor(model).loadedAs(model),
 			forgetModel: (model) => engineFor(model).forgetModel(model),
 		}, _config);
 	}
@@ -516,11 +520,6 @@ export class Wllama extends ModelProvider {
 			}
 		}, () => undefined);
 		return this;
-	}
-
-	/** What the page loads per think ({@link BrowserProvider.slotContext}). */
-	protected override slotContext(id:string):number {
-		return engineFor(id).slotContext(id);
 	}
 
 	protected override catalog():Promise<ModelInfo[]> {
@@ -647,7 +646,7 @@ function tooSlow(perSecond:number):string {
 
 /**
  * Tokens a model's cache holds in all (`n_ctx`): `contextLength`, at most `cap` ({@link contextCap}), split evenly among
- * its `parallel` thinks as LM Studio splits it ({@link contextPerSlot}), each share rounded down to whole
+ * its `parallel` thinks ({@link contextPerSlot}), each share rounded down to whole
  * {@link CONTEXT_BLOCK}s, since llama.cpp would round it up past the cap. Each share is one block at least, so past
  * `cap / CONTEXT_BLOCK` thinks the whole goes over the cap.
  */

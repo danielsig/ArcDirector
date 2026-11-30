@@ -78,9 +78,10 @@ export function readURLFlags(search = window.location.search):URLFlags {
 	};
 }
 
-/** Testing-only client id for the control hub. Empty or omitted → no socket. */
-export function readURLSession(search = window.location.search):string {
-	return (new URLSearchParams(search).get('session') ?? '').trim();
+/** Testing-only client id for the control hub: `local` when omitted on this machine's own server, elsewhere empty, for no socket. */
+export function readURLSession({ search, hostname }:Pick<Location, 'search' | 'hostname'> = window.location):string {
+	const id = (new URLSearchParams(search).get('session') ?? '').trim();
+	return id || (['localhost', '127.0.0.1', '[::1]'].includes(hostname) ? 'local' : '');
 }
 
 /** Agent-only camera: `focus` follows whom a watch expression picks, `zoom` is the camera distance in meters. */

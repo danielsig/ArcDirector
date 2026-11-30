@@ -681,7 +681,7 @@ a:focus-visible {
 	border-radius: var(--radius);
 }
 
-/* A disabled card stays readable; only its pill dims, as the switch did when it was the only control. */
+/* A disabled card stays readable; only its pill dims. */
 .addon:disabled {
 	opacity: 1;
 }

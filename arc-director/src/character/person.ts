@@ -5,8 +5,8 @@ import { idSegment, joinTextWithIDs, type TextSegment, type TextWithIDs } from '
  * person: itself as "you", anyone else by name (`[Bill] went to the store`: `You went to the store` to Bill, `Bill went
  * to the store` to Ann). A note a model or a designer writes comes in "I" or "you"; its words for its writer become the
  * writer's id as it is kept, its verbs said to "you". Nothing inside double quotes or backticks changes: a quoted line
- * keeps its speaker's words, code its own. The tables are English and data; a port or a game in another language
- * brings its own.
+ * keeps its speaker's words, code its own. The tables are English and data; a game in another language brings
+ * its own.
  */
 
 /** A note's words for its writer, and what each is kept as after the writer's id. Subjects first: their verb agrees. */

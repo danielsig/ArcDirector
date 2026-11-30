@@ -67,18 +67,6 @@ describe('Arc parse', () => {
 		assert.equal(formatArc(arc, registry), 'command(units.filter("Guard")) { go_to(Keep) && wait(1) }');
 	});
 
-	it('rejects when(who) and command(watch) with migration errors', () => {
-		const registry = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
-		assert.throws(
-			() => parseArcText('when(who=units.filter("Guard"), arc=go_to(Keep))', registry),
-			/when\(who\) is command/,
-		);
-		assert.throws(
-			() => parseArcText('command(watch=isHurt(me), arc=go_to(Keep))', registry),
-			/command\(watch\) is when/,
-		);
-	});
-
 	it('rejects unknown verbs and reads think, wait and wander args', () => {
 		const registry = verbs();
 		assert.throws(

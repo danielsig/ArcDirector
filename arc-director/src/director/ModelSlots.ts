@@ -33,7 +33,18 @@ export class ModelSlots {
 	private _heldSince:number | undefined;
 	private _timer:ReturnType<typeof setTimeout> | undefined;
 
-	constructor(public readonly maxParallel:number, public readonly batchWait:number) {}
+	constructor(private _size:number | (()=>number) = 1, private _batchWait = 0) {}
+
+	public get maxParallel():number {
+		return typeof this._size === 'number' ? this._size : this._size();
+	}
+
+	/** From now on: a function is asked each time a lease may start. */
+	public resize(size:number | (()=>number), batchWait:number):void {
+		this._size = size;
+		this._batchWait = batchWait;
+		this.drain();
+	}
 
 	/** Runs `work` once a slot is free, and frees the slot when it ends; `signal` drops it while it waits. */
 	public run<T>(priority:number, work:()=>Promise<T>, signal?:AbortSignal):Promise<T> {
@@ -99,9 +110,9 @@ export class ModelSlots {
 
 	private drain():void {
 		clearTimeout(this._timer);
-		const held = this.batchWait > 0 && this._running > 0 && this._waiting.some((waiter) => waiter.priority < URGENT);
+		const held = this._batchWait > 0 && this._running > 0 && this._waiting.some((waiter) => waiter.priority < URGENT);
 		this._heldSince = held ? this._heldSince ?? performance.now() : undefined;
-		const left = held ? this.batchWait * 1000 - (performance.now() - this._heldSince!) : 0;
+		const left = held ? this._batchWait * 1000 - (performance.now() - this._heldSince!) : 0;
 		while (this._running < this.maxParallel && this._waiting[0] && (left <= 0 || this._waiting[0].priority >= URGENT)) {
 			this._waiting.shift()!.start();
 		}

@@ -1,4 +1,4 @@
-// Trial (13d): does a gamemaster asked for people in a pose spawn them in it? Arms: `arc` (as built: the block a character
+// Trial: does a gamemaster asked for people in a pose spawn them in it? Arms: `arc` (as built: the block a character
 // takes first, `arc={ emote(dance) }`, and the emote verb the characters have) and `arg` (spawn takes emote= too). Tasks:
 // dancers round a fire, one praying, one with crossed arms by the gate, and a control (a baker, no pose asked for).
 // Counted: `posed` (every person spawned with the pose asked for; in the control, none posed), `people` (one spawned at all),

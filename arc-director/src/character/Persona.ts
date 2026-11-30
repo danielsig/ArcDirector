@@ -5,7 +5,7 @@ import { MemoryStore, nameTags, type MemoryDraft } from '../memory/store.js';
 import { NameBook, type Knows, type NameBookJSON } from './NameBook.js';
 import type { SightField } from '../perception/sight.js';
 import type { FeelingLevels } from './feeling.js';
-import { GOAL_PINNED_THINKS, type Identity, type Goal, type WatchInput, type Watches } from './character-types.js';
+import { GOAL_PINNED_THINKS, type Identity, type Goal, type Watches } from './character-types.js';
 import {
 	applyWatchOps,
 	asWatches,
@@ -41,8 +41,8 @@ export interface PersonaSpec {
 	 * embedding model, memories like these come to mind unbidden more readily, as a mood's do. From the host's spec.
 	 */
 	interests?:readonly string[];
-	watches?:WatchInput;
-	pinnedWatches?:WatchInput;
+	watches?:Watches;
+	pinnedWatches?:Watches;
 	watchesWritable?:boolean;
 	pinnedSightFocus?:string[];
 	sightFocus?:string[];
@@ -65,8 +65,8 @@ export type PersonaJSON = {
 	goals:Goal<never>[];
 	maxGoals:number;
 	names?:NameBookJSON;
-	watches?:WatchInput;
-	pinnedWatches?:WatchInput;
+	watches?:Watches;
+	pinnedWatches?:Watches;
 	watchesWritable?:boolean;
 	pinnedSightFocus?:string[];
 	sightFocus?:string[];

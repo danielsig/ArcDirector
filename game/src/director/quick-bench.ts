@@ -171,7 +171,6 @@ export function benchOrder(models:HudModelOption[], def:Pick<QuickBenchDef, 'siz
 
 type State = 'idle' | 'running' | 'pausing' | 'paused';
 
-/** Scores kept before size counted are dropped with the old key. */
 const STORE = 'arc-director.quickBench.3';
 
 /** Scores kept per kind with the bench version they came from. */

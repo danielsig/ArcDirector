@@ -230,13 +230,12 @@ const UNBIDDEN_WORDS = 0.15;
 
 /**
  * How much closer (in cosine) a memory that fits what is asked comes to it than a plain memory does: as relevant as a
- * tag shared. The same for small and large embedding models, measured against a baseline ({@link Meaning}).
+ * tag shared. Measured from a baseline, so it is the same for every embedding model ({@link Meaning}).
  */
 const MEANING = 0.15;
 /**
- * Below this much closer than a plain memory, a memory's meaning counts for nothing, in recall and unbidden alike. Tuned
- * on six settings and checked on four others, with three embedding models: with no bar, recall's five were mostly
- * memories that did not fit (F1 0.30); at 0.18, 1 or 2 a goal, mostly ones that do (F1 0.47).
+ * Below this much closer than a plain memory, a memory's meaning counts for nothing, in recall and unbidden alike, so
+ * recall brings back memories that fit.
  */
 const MEANING_ALONE = 0.18;
 
@@ -272,8 +271,7 @@ const DAY = 86_400;
 const FACT_FADES = 4;
 /**
  * The forgetting curve, as people forget: `(1 + CURVE × days / stability) ^ DECAY`, 90% at `stability` days, then slower
- * and slower, never all at once (a power function fits forgetting better than linear or exponential ones; this one is a
- * spaced-repetition scheduler's, fitted on millions of reviews).
+ * and slower, never all at once.
  */
 const CURVE = 19 / 81;
 const DECAY = -0.5;

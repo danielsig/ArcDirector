@@ -111,8 +111,8 @@ export interface ToolSpec<TCtx = unknown> {
 
 	/** The tool's description, or what it says to `mind` now (`recall` with world knowledge only where there is some). */
 	description:string | ((mind:Mind<TCtx>)=>string);
-	/** The tool's arguments' JSON schema. */
-	parameters:JsonSchema;
+	/** The tool's arguments' JSON schema, or what it takes of `mind` now. */
+	parameters:JsonSchema | ((mind:Mind<TCtx>)=>JsonSchema);
 	/** Whether it can work for `mind` now (`see_map` for a model that sees); omit for always. A kit's `tools` is the host's say. */
 	offered?:(mind:Mind<TCtx>)=>boolean;
 	/** What the tool answers `mind`, which called it from `ctx`: a value or a promise of one. `chat` is its think's own lease. */

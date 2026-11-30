@@ -11,7 +11,7 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import { ModelProvider } from '../director/ModelProvider.js';
 import { HttpProvider, type ModelSettings } from '../inference/http.js';
 import { lmStudioConfig } from '../inference/presets.js';
-import type { ChatRequest, ChatResponse, InferenceProvider } from '../inference/provider.js';
+import type { ChatRequest, ChatResponse, InferenceProvider, LoadedAs } from '../inference/provider.js';
 import type { SceneCtx } from '../scenario/play.js';
 import { playArcCase } from './arc.js';
 import { ARC_BENCH } from './cases.js';
@@ -48,6 +48,10 @@ class CaseLink implements InferenceProvider {
 
 	public configureModel(model:string, settings:ModelSettings):void {
 		this._server.configureModel?.(model, settings);
+	}
+
+	public loadedAs(model:string):LoadedAs | undefined {
+		return this._server.loadedAs?.(model);
 	}
 
 	public forgetModel():void {

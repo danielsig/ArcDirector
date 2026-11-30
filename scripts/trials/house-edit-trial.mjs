@@ -1,4 +1,4 @@
-// Trial (13d): editing a house the gamemaster built. Asked to "add a window to the house" it said it cannot; the walls
+// Trial: editing a house the gamemaster built. Asked to "add a window to the house" it said it cannot; the walls
 // of a house are not its to paint. Arms: `none` (as built: no Window or Door kind), `kinds` (Window and Door kinds, each
 // "in a house's wall: against=[House, side]"), `kinds_skill` (the same, and the house skill says a house's walls take a
 // Window or a Door that way, with an example). Tasks: a window, a back door, windows on two sides, and a control (a chest

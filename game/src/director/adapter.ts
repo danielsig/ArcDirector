@@ -7,13 +7,11 @@ import {
 	ArcDirector,
 	BrowserProvider,
 	parseArc,
-	LM_STUDIO_LOAD,
 	type Arc,
 	type ArcResult,
 	type Character,
 	type Collective,
 	type KernelSource,
-	type MapSense,
 	type Mind,
 	type ModelSpec,
 	type RegionSpec,
@@ -35,10 +33,9 @@ import { mindsOf, type Scene } from '../scenes/scene';
 import type { HudAiLogEntry, HudChatLine } from '../ui/hud-model';
 import type { AiLogRun } from '@arc-director/control';
 import { prefs, setPrefs, type Prefs } from '../prefs';
-import { aiLogRun, publishAiLog, pushLog, logLook } from './ai-log-sink';
+import { aiLogRun, publishAiLog, pushLog } from './ai-log-sink';
 import { talkFace, SPEECH_LIFE } from './talk-attend';
-import { YOU_SYMBOL } from './map-marks';
-import { snapshotMap } from './map-view';
+import { drawMap, landSize } from './map-view';
 import type { CharacterCtx, SceneHooks } from './game-types';
 import { findObject, isLiving } from './names';
 import { EXPR_STRINGIFIERS, gameFunctions, kernelsOf, scanWorld } from './kernels';
@@ -48,8 +45,7 @@ import { emoteHost } from './emote-host';
 import { playerKit, verbGate } from './game-verbs';
 import { onStruck } from './fight-verbs';
 import { gameWorld } from './game-world';
-import { LM_STUDIO_ROOT } from './lm-studio-root';
-import { SKALDIC_LAYA, decisionModelOf, menuModel, queuesOrders, showDownload, type SamplingSource } from './inference';
+import { SKALDIC_LAYA, menuLMStudio, menuModels, queuesOrders, showDownload, thinksInBrowser, type SamplingSource } from './inference';
 import { HOSTED, defaultSystemOne } from './hosted';
 import { fightExprTags, isRival } from './fight';
 import {
@@ -67,30 +63,23 @@ const HUNGRY = 'hungry';
 const FULL = 'full';
 
 /**
- * The menu's chat model three ways, one loaded model under them all: `main`, which every mind thinks with unless a
- * scene assigns another; `quick`, without reasoning, for minds that must answer mid-fight; and `local`, the System
- * One that scores `choose` picks with it, or the menu's decision model. Again on each change, as the menu's roles move
- * between LM Studio and the browser. In the browser, the one model on the GPU answers as many thinks at once as
- * parallel thinkers allows, and adding it starts its download. Minds are offered queued orders when it is big enough.
+ * The menu's models ({@link menuModels}), again on each change, as its roles move between LM Studio and the browser. In
+ * the browser, the one model on the GPU answers as many thinks at once as parallel thinkers allows, and adding it starts
+ * its download. Minds are offered queued orders when the model is big enough.
  */
 export function addModels<TCtx>(director:ArcDirector<TCtx>, p:Prefs = prefs(), sampling:SamplingSource = 'menu'):ArcDirector<TCtx> {
-	const browser = p.inference === 'browser' && !!p.browserModel;
-	const main:ModelSpec = { id: (browser ? p.browserModel : p.model) || undefined, ...menuModel(p, sampling) };
-	const decider = decisionModelOf(p);
-	// Skaldic Laya runs in the browser beside either, on its own engine; else an LM Studio model scores, or the chat model.
-	const laya = decider === SKALDIC_LAYA.model;
-	const local = laya ? decider : { ...main, id: decider || main.id, thinking: false };
-	const chat = { main, quick: { ...main, thinking: false } };
-	return director.if(browser,
+	const models = menuModels(p, sampling);
+	return director.if(thinksInBrowser(p),
 		d => {
 			// A loading bar over the game while it downloads (with Cancel), as well as the picker's.
 			showDownload(p.browserModel, BrowserProvider.shared.download(p.browserModel));
-			d.addWllama({ models: { ...chat, local } });
+			d.addWllama({ models });
 		},
 		d => d
-			.addLMStudio({ baseURL: `${LM_STUDIO_ROOT}/v1`, load: LM_STUDIO_LOAD, models: laya ? chat : { ...chat, local } })
-			.if(laya, (l) => l.addWllama({ models: { local } }))
-	).withMind({ offerAppendedCommands: queuesOrders(main.id) });
+			.addProvider(menuLMStudio(p, sampling))
+			// Skaldic Laya scores in the browser beside LM Studio.
+			.if(models.local.id === SKALDIC_LAYA.model, (l) => l.addWllama({ models: { local: models.local } }))
+	).withMind({ offerAppendedCommands: queuesOrders(models.main.id) });
 }
 
 /**
@@ -110,7 +99,7 @@ export const XAI = { name: 'xai', baseURL: '/xai', timeoutMs: 600_000, maxTokens
 
 /** As {@link addThinking}, with xAI's `id` as every model, as the benches set it beside the local ones. */
 export function addXAIThinking<TCtx>(director:ArcDirector<TCtx>, id:string, p:Prefs = prefs()):ArcDirector<TCtx> {
-	const main:ModelSpec = { id, thinking: true, maxParallel: p.maxParallel, batchWait: p.batchThinks ? 5 : 0 };
+	const main:ModelSpec = { id, thinking: true, maxParallel: p.maxParallel || undefined, batchWait: p.batchThinks ? 5 : 0 };
 	return director
 		.addHttp({ ...XAI, models: { main, quick: { ...main, thinking: false }, local: { ...main, thinking: false } } })
 		.withMind({ arcFormat: p.arcFormat, repairRetries: ARC_RETRY_CAP, repairPerStep: true, repairUnknownFields: true });
@@ -232,7 +221,7 @@ export class GameHost {
 				repeats: (speakerID) => speakerID === 'Player',
 			})
 			.withEmotes(emoteHost(this))
-			.withMap(this._mapSense)
+			.withMap({ draw: (who, view) => drawMap(this.world, who, view), far: landSize(this.world) })
 			.withKnowledge({ pages: () => this.scene.knowledge })
 			.onAbortArc(this.abortArc)
 			.onLog((entry) => pushLog(this, entry.name, entry.message, entry))
@@ -266,7 +255,7 @@ export class GameHost {
 	/** Each gamemaster's stand-in, by id: no body, mesh or collider, never in the world; its kernels see all of it, its sight what is around its vantage. */
 	private readonly _bodiless = new Map<string, GameObject>();
 
-	/** A gamemaster's context (14 section 11): its stand-in, so its watches, holes and quests have a view of the world. */
+	/** A gamemaster's context: its stand-in, so its watches, holes and quests have a view of the world. */
 	private bodiless(id:string):CharacterCtx {
 		let character = this._bodiless.get(id);
 		if (!character) {
@@ -295,18 +284,6 @@ export class GameHost {
 			return;
 		}
 		(this.world.findByID(id) ?? findObject(this.world, id))?.getComponent(Celebrating)?.stop();
-	};
-
-	private readonly _mapSense:MapSense = {
-		you: YOU_SYMBOL,
-		snapshot: (npcID, zoom, prev) => {
-			const origin = this.lookOrigin(npcID);
-			const snap = snapshotMap(this.world, npcID, zoom, prev, origin);
-			if (snap && 'marks' in snap) {
-				void logLook(this, npcID, zoom, snap);
-			}
-			return snap;
-		},
 	};
 
 	public kernels:KernelSource<CharacterCtx> = (ctx, point) => kernelsOf(
@@ -424,43 +401,6 @@ export class GameHost {
 	public characterOf(id:string):Character<CharacterCtx> | undefined {
 		const go = findObject(this.world, id);
 		return this.arc?.character(id) ?? (go ? this.arc?.character(go.id) ?? this.arc?.character(idOf(go)) : undefined);
-	}
-
-	/** The collective `id` names, or the one its character belongs to. */
-	private collectiveOf(id:string):Collective<CharacterCtx> | undefined {
-		return this.arc?.collective(id) ?? this.arc?.character(id)?.collective ?? undefined;
-	}
-
-	private livingMembers(collective:Collective<CharacterCtx>):GameObject[] {
-		const out:GameObject[] = [];
-		for (const character of collective.characters) {
-			const go = findObject(this.world, character.id);
-			if (isLiving(go)) {
-				out.push(go);
-			}
-		}
-		return out;
-	}
-
-	private lookOrigin(id:string):XZ | undefined {
-		if (isLiving(this.world.findByID(id) ?? findObject(this.world, id))) {
-			return undefined;
-		}
-		const hive = this.collectiveOf(id);
-		if (!hive) {
-			return undefined;
-		}
-		const characters = this.livingMembers(hive);
-		if (characters.length === 0) {
-			return undefined;
-		}
-		let x = 0;
-		let z = 0;
-		for (const go of characters) {
-			x += go.transform.position.x;
-			z += go.transform.position.z;
-		}
-		return { x: x / characters.length, z: z / characters.length };
 	}
 
 	/** Whether `aID` and `bID` fight on rival sides. */

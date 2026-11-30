@@ -3,7 +3,7 @@ import type { ArcResult, CountMap, StepArg } from '../arc/arc-types.js';
 import type { VerbAlias, VerbCall } from '../director/director-types.js';
 import { buildCatalog, dummyEntity, type CatalogInputs } from '../expr/natives.js';
 import { SampleCache, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
-import { DEFAULT_YOU_SYMBOL, type MapMark, type MapSense } from '../mind/map.js';
+import type { DrawMap } from '../mind/map.js';
 import type { SpeechUtterance } from '../mind/talk.js';
 import type { Inventory } from '../perception/carrying.js';
 import type { KindSpec } from '../rts/rts-types.js';
@@ -182,9 +182,6 @@ export function sceneKinds(scene:Pick<Scene, 'rts'>):Record<string, KindSpec> {
 	return { ...Object.fromEntries(fighters), ...scene.rts?.kinds };
 }
 
-/** A blank square the map is stamped on. Where there is no canvas to stamp it, the legend alone names what is there. */
-const BLANK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
-const MAP_SIZE = 256;
 /** One per mark, in scene order. */
 const MARKS = ['🔴', '🔵', '🟢', '🟡', '🟣', '🟠', '🟤', '⚫', '⚪'];
 
@@ -1016,23 +1013,17 @@ export class SceneWorld implements HostWorld<string> {
 		return { ...(gold > 0 ? { purse: gold } : {}), pockets: this.items(id).filter((item) => item !== 'gold') };
 	}
 
-	/** The whole scene from above, whatever the zoom: everyone and everything on it, `me` at the middle with the default mark. */
-	public map():MapSense {
-		return {
-			snapshot: () => {
-				const placed = [...this._points].filter(([id]) => id !== this.scene.me.id && !this.hasFallen(id));
-				const half = Math.max(0, ...placed.map(([, [x, y]]) => Math.max(Math.abs(x), Math.abs(y)))) + 4;
-				const marks:MapMark[] = placed.map(([id, [x, y]], i) => ({ symbol: MARKS[i % MARKS.length], id, x, y }));
-				const [x, y] = this._points.get(this.scene.me.id)!;
-				return {
-					image: BLANK_PNG,
-					width: MAP_SIZE,
-					height: MAP_SIZE,
-					toPixel: (px, py) => ({ u: ((px + half) / (2 * half)) * MAP_SIZE, v: ((py + half) / (2 * half)) * MAP_SIZE }),
-					marks: [{ symbol: DEFAULT_YOU_SYMBOL, id: this.scene.me.id, x, y }, ...marks],
-				};
-			},
-		};
+	/** Everyone and everything on the scene from above, on plain ground. */
+	public map():DrawMap {
+		return () => ({
+			colors: [[0x3d6e34]],
+			landmarks: [...this._points.keys()].filter((id) => !this.hasFallen(id)).map((id, i) => ({ id, symbol: MARKS[i % MARKS.length] })),
+		});
+	}
+
+	/** How far the farthest thing is, so a map that far shows the whole scene. */
+	public get span():number {
+		return Math.max(0, ...[...this._points.values()].flat().map(Math.abs)) + 4;
 	}
 
 	/** What `who` holds, one entry per item. */

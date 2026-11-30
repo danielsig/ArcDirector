@@ -46,7 +46,7 @@ export type Wire = {
  * Both endpoints take an effort in OpenAI's words: the responses API as `reasoning: { effort }` (a bare option is a
  * 400), chat completions as `reasoning_effort` (a bare `reasoning` is ignored, so only this turns reasoning off).
  */
-export const REASONING_EFFORT:Record<ReasoningOption, string> = { off: 'none', on: 'medium', low: 'low', medium: 'medium', high: 'high' };
+export const REASONING_EFFORT:Record<ReasoningOption, string> = { off: 'none', on: 'medium', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' };
 
 /** `chat/completions`: served everywhere, and the one LM Studio holds to a JSON schema. */
 export const chatWire:Wire = {

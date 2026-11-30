@@ -33,6 +33,22 @@ describe('ModelSlots', () => {
 		assert.deepEqual(await Promise.all(done), ['a', 'b', 'c', 'd']);
 	});
 
+	it('starts more as its size grows, a function asked each time', async () => {
+		let size = 1;
+		const slots = new ModelSlots(() => size);
+		const started:string[] = [];
+		const [a, b, c] = ['a', 'b', 'c'].map((name) => gated(started, name));
+		const done = [a, b, c].map(({ work }) => slots.run(0.5, work));
+		await sleep(1);
+		assert.deepEqual(started, ['a']);
+		size = 2;
+		a.open();
+		await sleep(1);
+		assert.deepEqual(started, ['a', 'b', 'c']);
+		[b, c].forEach((gate) => gate.open());
+		await Promise.all(done);
+	});
+
 	it('drops a lease whose signal aborts while it waits', async () => {
 		const slots = new ModelSlots(1, 0);
 		const started:string[] = [];

@@ -1,4 +1,4 @@
-// Trial (13d step 5): asked for something it has no kind for ("make a house"), a 12B gamemaster dug a "HouseRoom", as
+// Trial: asked for something it has no kind for ("make a house"), a 12B gamemaster dug a "HouseRoom", as
 // dig's help says it makes "a room" and shows `dig(Bakery, …)`. The workshop is an empty meadow ringed by woods; the
 // gamemaster sees it from the Player. Arms: `base` (dig's help and the kinds list as built), `open` (dig's help says
 // open ground, no walls or roof, and its example is no building), `only` (a line under the kinds: nothing else can be

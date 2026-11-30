@@ -41,35 +41,6 @@ function dropWatch(dict:Watches, name:string):Watches {
 	return next;
 }
 
-function isLegacyWatchObject(raw:Record<string, unknown>):boolean {
-	const expr = raw.expr ?? raw.watch;
-	const name = raw.name ?? raw.id;
-	return typeof expr === 'string' && typeof name === 'string';
-}
-
-/** One `{ name, expr }` from a lone object or a dict value. `id` aliases `name`. */
-function asWatch(raw:unknown, fallbackName?:string):{ name:string; expr:string } | undefined {
-	if (!isRecord(raw)) {
-		return undefined;
-	}
-	const nameRaw = typeof raw.name === 'string'
-		? raw.name
-		: typeof raw.id === 'string'
-			? raw.id
-			: fallbackName ?? '';
-	const exprRaw = typeof raw.expr === 'string'
-		? raw.expr
-		: typeof raw.watch === 'string'
-			? raw.watch
-			: '';
-	const name = nameRaw.trim();
-	const expr = exprRaw.trim();
-	if (!name || !expr) {
-		return undefined;
-	}
-	return { name, expr };
-}
-
 function putWatch(out:Watches, seen:Set<string>, name:string, expr:string):void {
 	const key = watchKey(name);
 	if (!key || seen.has(key)) {
@@ -79,32 +50,18 @@ function putWatch(out:Watches, seen:Set<string>, name:string, expr:string):void 
 	out[name] = expr;
 }
 
-/** Dict name → expr. Also accepts a lone `{ name, expr }`. */
-export function asWatches(raw:unknown):Watches {
-	if (raw == null) {
-		return {};
-	}
-	if (!isRecord(raw)) {
-		return {};
-	}
-	if (isLegacyWatchObject(raw)) {
-		const w = asWatch(raw);
-		return w ? { [w.name]: w.expr } : {};
-	}
+/** Short name → expr, read from a spec or a save: trimmed, empty ones left out, the first of each name kept. */
+export function asWatches(raw:Record<string, string>|undefined|null):Watches {
 	const out:Watches = {};
+	if (!raw) {
+		return out;
+	}
 	const seen = new Set<string>();
 	for (const [k, v] of Object.entries(raw)) {
-		if (typeof v === 'string') {
-			const name = k.trim();
-			const expr = v.trim();
-			if (name && expr) {
-				putWatch(out, seen, name, expr);
-			}
-			continue;
-		}
-		const w = asWatch(v, k);
-		if (w) {
-			putWatch(out, seen, w.name, w.expr);
+		const name = k.trim();
+		const expr = v.trim();
+		if (name && expr) {
+			putWatch(out, seen, name, expr);
 		}
 	}
 	return out;
