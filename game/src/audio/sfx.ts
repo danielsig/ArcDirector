@@ -1,13 +1,5 @@
 import type { SfxLayer, SfxPatch } from '@arc-director/kindling';
-
-/** Seeded random in [0, 1), so each take is the same every load. */
-function seeded(seed:number):()=>number {
-	let s = seed * 2654435761 >>> 0;
-	return () => {
-		s = Math.imul(s ^ (s >>> 15), 2246822507) + 0x6d2b79f5 >>> 0;
-		return s / 4294967296;
-	};
-}
+import { seeded } from 'arc-director';
 
 /** Tiny crackles of bent and snapping blades between `from` and `to` seconds: dense early, thinning out, quieter as they go. */
 function crackles(rand:()=>number, count:number, from:number, to:number, loud:number):SfxLayer[] {

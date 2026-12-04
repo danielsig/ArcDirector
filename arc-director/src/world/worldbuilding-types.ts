@@ -55,6 +55,8 @@ export interface Placement<TEntity> {
 	on?:TEntity;
 	/** The points a kind that `runsThrough` runs through, in order. */
 	path?:readonly Vec[];
+	/** The paces `spawn` was given: apart in a formation, or the size of what a game lays by them. */
+	paces?:number;
 }
 
 /**
@@ -143,6 +145,10 @@ export interface SpawnKind {
 	 * it again. A name `spawn` takes itself is no param (`withWorldbuilding` throws), and one name has one kind in all of them.
 	 */
 	params?:VerbArgMap;
+	/** What its params mean, said in `spawn`'s help as its own args are: `{ size: 'how tall it grows' }`. */
+	meanings?:Readonly<Record<string, string>>;
+	/** Whole `spawn` calls shown with `spawn`'s own. One that several kinds give is shown once. */
+	examples?:readonly string[];
 	/** What one of it is made of, before it is made (`WorldGeometry.getShapes` answers once it is). Default: a box by what it is. */
 	shapes?:readonly Shape[];
 }

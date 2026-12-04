@@ -52,6 +52,10 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	/** Length of the route a character would take; undefined = no way there. */
 	pathDistance?:(a:ExprEntity, b:ExprEntity)=>number | undefined;
 	canSee?:(a:ExprEntity, b:ExprEntity)=>boolean;
+	/** Whether the one so named has fallen. */
+	hasFallen?:(name:string)=>boolean;
+	/** Whether what others carry reads too (`Player.inventory`, `isCarrying(Player, Key)`), as in a gamemaster's watches. */
+	canSeeCarried?:boolean;
 	facing?:(a:ExprEntity, b:ExprEntity)=>number;
 	/** Signed left/right of a's facing toward b (−1 left … +1 right). */
 	side?:(a:ExprEntity, b:ExprEntity)=>number;
@@ -248,6 +252,7 @@ export function buildCatalog(inputs:CatalogInputs):Catalog {
 		...inputs.unmark ? { unmark: inputs.unmark } : {},
 		...inputs.random ? { random: inputs.random } : {},
 		...inputs.kept ? { kept: inputs.kept } : {},
+		...inputs.canSeeCarried && inputs.inventory ? { carriedBy: inputs.inventory } : {},
 	};
 }
 
@@ -524,7 +529,8 @@ function bindGrid(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
 
 /**
  * `hasRisen("name", n)` and `hasFallen("name", n)`. A watch stays true as long as what it reads does, and a true watch
- * keeps a mind thinking: these are true once, at the sample where the number they name changed.
+ * keeps a mind thinking: these are true once, at the sample where the number they name changed. `hasFallen(Pell)` is
+ * whether that one, or any of a list, has fallen, for as long as it has.
  */
 function bindChange(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
 	const changed = (args:ExprVal[], by:(now:number, was:number)=>boolean):ExprVal => {
@@ -534,7 +540,13 @@ function bindChange(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
 		return { kind: 'bool', value: was !== undefined && by(now, was) };
 	};
 	fns.set('hasRisen', (args) => changed(args, (now, was) => now > was));
-	fns.set('hasFallen', (args) => changed(args, (now, was) => now < was));
+	fns.set('hasFallen', (args) => {
+		if (args.length !== 1) {
+			return changed(args, (now, was) => now < was);
+		}
+		const names = args[0].kind === 'string' ? [args[0].value] : entitiesOf(args[0]).map((who) => who.id);
+		return { kind: 'bool', value: names.some((name) => inputs.hasFallen?.(name) ?? false) };
+	});
 }
 
 function bindBusy(fns:Map<string, NativeFn>):void {

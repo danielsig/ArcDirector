@@ -78,7 +78,7 @@ function isEntity(spec:TerrainLegend | EntityLegend):spec is EntityLegend {
 }
 
 /** A legend's tile as decoded: its def's kind copied on, blocked by default when it is a block (no deck). */
-function tileOf(spec:TerrainLegend):Tile {
+export function tileOf(spec:TerrainLegend):Tile {
 	const { surface, deck, wade, climb } = TERRAIN[spec.def];
 	return { def: spec.def, height: spec.height, flow: spec.flow, surface, deck, wade, climb, blocked: spec.blocked ?? deck === undefined };
 }

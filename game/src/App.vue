@@ -7,16 +7,19 @@ import HudLayer from './ui/HudLayer.vue';
 import CursorLayer from './ui/CursorLayer.vue';
 import MusicPlayer from './ui/MusicPlayer.vue';
 import SceneBackdrop from './ui/SceneBackdrop.vue';
+import { Showcase } from './engine/Showcase';
+import { REVEAL, REVEAL_EASE, REVEAL_FEATHER, REVEAL_REACH, revealCovers } from './ui/menu-reveal';
 import InferencePicker from './ui/InferencePicker.vue';
 import MindMenu from './ui/MindMenu.vue';
 import { inferenceSetup } from './director/inference';
 import { emptyHud } from './ui/hud-model';
 import { sessionKey } from './ui/session-key';
 import type { Session } from './engine/Session';
+import type { Scene } from './scenes/scene';
 import { MENU_SCENES, SCENES } from './scenes/scene-registry';
 import { clearURLView } from './engine/url-view';
 import { preloadArt } from './render/preload-art';
-import { startMenuAudio, type MenuAudioHandle } from './audio/menu';
+import { MENU_REVEAL, startMenuAudio, type MenuAudioHandle } from './audio/menu';
 import { setMusicMuted } from './prefs';
 import { usePrefs } from './ui/use-prefs';
 
@@ -38,6 +41,50 @@ watch(() => inferenceSetup.resumed, (resumed) => {
 		setupDone.value = true;
 	}
 }, { immediate: true });
+
+/** Width the init screen is laid out at; less room scales it down whole rather than squeezing it. */
+const SETUP_WIDTH = 700;
+/** The least a narrow room scales the init screen to, so its text stays readable on a phone; narrower, it reflows to the room's width. */
+const SETUP_MIN_WIDTH_SCALE = 0.85;
+/** The least a short room scales it to; shorter, it scrolls. */
+const SETUP_MIN_HEIGHT_SCALE = 0.5;
+const setupPanel = ref<HTMLElement | null>(null);
+const column = ref<HTMLElement | null>(null);
+const title = ref<HTMLElement | null>(null);
+/** The init screen's scale and its laid-out width: as large as the room under the title allows, by width and by height, up to its full size. */
+const setupFit = ref({ scale: 1, width: SETUP_WIDTH });
+
+function fitSetup():void {
+	const panel = setupPanel.value;
+	if (!panel || !column.value || !title.value) {
+		return;
+	}
+	const style = getComputedStyle(column.value);
+	const body = getComputedStyle(panel.parentElement!);
+	const roomW = column.value.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+	const roomH = column.value.clientHeight - title.value.offsetHeight - parseFloat(style.rowGap) - parseFloat(body.paddingTop) - parseFloat(body.paddingBottom);
+	const { scale, width } = setupFit.value;
+	// Its height at full size, for the width it is laid out at now.
+	const naturalH = panel.getBoundingClientRect().height / scale;
+	const byWidth = Math.max(SETUP_MIN_WIDTH_SCALE, roomW / SETUP_WIDTH);
+	const next = Math.max(SETUP_MIN_HEIGHT_SCALE, Math.min(1, byWidth, roomH / naturalH));
+	const nextWidth = Math.min(SETUP_WIDTH, roomW / next);
+	if (Math.abs(next - scale) > 0.005 || Math.abs(nextWidth - width) > 1) {
+		setupFit.value = { scale: next, width: nextWidth };
+	}
+}
+
+// Refits as the window, the column or the panel's own content (a section opening, a download's progress) changes size.
+watch(setupPanel, (panel, before, onCleanup) => {
+	if (!panel || !column.value) {
+		return;
+	}
+	const sizes = new ResizeObserver(fitSetup);
+	sizes.observe(panel);
+	sizes.observe(column.value);
+	onCleanup(() => sizes.disconnect());
+});
+
 const picker = ref<HTMLElement | null>(null);
 const live = usePrefs();
 const menuHandle = shallowRef<MenuAudioHandle | null>(null);
@@ -49,21 +96,21 @@ const menuHandle = shallowRef<MenuAudioHandle | null>(null);
  */
 const CARDS = MENU_SCENES;
 /**
- * Seconds the hovered card's still takes to spread from the card over the screen. Its scene goes live behind the menu only after,
- * since booting one stalls a frame or two.
+ * Seconds a card stays hovered before its scene goes live behind the menu, well after the still has spread: booting a scene
+ * stalls a frame or two, so a quick pass over the cards boots none. A scene shown before is parked and goes live at once.
  */
-const REVEAL = 0.8;
+const BOOT_DELAY = 2;
 
-/** The card hovered or focused: its details show at once. */
+/** The card hovered or focused: it widens and shows its blurb at once. */
 const hovered = ref<string | null>(null);
-const hoveredCard = computed(() => CARDS.find((c) => c.id === hovered.value));
 /** The scene live behind the menu once its still has spread; null shows the still, or the painted background. */
 const backdrop = ref<string | null>(null);
 /** Where on screen the still spreads from: the middle of the hovered card. */
 const revealFrom = ref({ x: 0, y: 0 });
 let backdropTimer = 0;
 
-function preview(id:string, card:EventTarget | null):void {
+function preview(scene:Scene, card:EventTarget | null):void {
+	const id = scene.id;
 	if (hovered.value === id) {
 		return;
 	}
@@ -72,14 +119,20 @@ function preview(id:string, card:EventTarget | null):void {
 		revealFrom.value = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 	}
 	hovered.value = id;
-	backdrop.value = null;
+	menuHandle.value?.reveal(scene.reveal ?? MENU_REVEAL, revealCovers(revealFrom.value.x, revealFrom.value.y), REVEAL);
 	window.clearTimeout(backdropTimer);
+	if (Showcase.parked.has(id)) {
+		backdrop.value = id;
+		return;
+	}
+	backdrop.value = null;
 	backdropTimer = window.setTimeout(() => {
 		backdrop.value = id;
-	}, REVEAL * 1000);
+	}, BOOT_DELAY * 1000);
 }
 
 function unpreview():void {
+	menuHandle.value?.cancelReveal();
 	window.clearTimeout(backdropTimer);
 	hovered.value = null;
 	backdrop.value = null;
@@ -88,11 +141,15 @@ function unpreview():void {
 watch(picker, (el) => {
 	menuHandle.value?.stop();
 	menuHandle.value = el ? startMenuAudio(el) : null;
+	if (!el) {
+		Showcase.disposeParked();
+	}
 });
 onUnmounted(() => {
 	window.clearTimeout(backdropTimer);
 	menuHandle.value?.stop();
 	menuHandle.value = null;
+	Showcase.disposeParked();
 });
 
 const liveAudio = computed(():Audio | null => {
@@ -150,7 +207,7 @@ function leave():void {
 		v-if="!sceneID"
 		ref="picker"
 		class="picker"
-		:style="{ '--reveal-x': `${revealFrom.x}px`, '--reveal-y': `${revealFrom.y}px`, '--reveal-time': `${REVEAL}s` }"
+		:style="{ '--reveal-x': `${revealFrom.x}px`, '--reveal-y': `${revealFrom.y}px`, '--reveal-time': `${REVEAL}s`, '--reveal-ease': `cubic-bezier(${REVEAL_EASE.join()})`, '--reveal-reach': `${REVEAL_REACH}vmax`, '--reveal-feather': `${REVEAL_FEATHER}px` }"
 	>
 		<img class="bg" src="/main_menu_background.jpg" alt="">
 		<img
@@ -162,53 +219,60 @@ function leave():void {
 			alt=""
 		>
 		<SceneBackdrop v-if="backdrop" :key="backdrop" class="live" :sceneID="backdrop" />
-		<div class="column" :class="{ wide: !setupDone }">
-			<div class="title">
+		<div ref="column" class="column" :class="{ stage: setupDone }" :style="{ '--column-width': `${SETUP_WIDTH}px` }">
+			<div ref="title" class="title">
 				<img class="logo" src="/text-logo.png" alt="Arc Director">
-				<p class="slogan">Where NPCs write their own destiny.</p>
+				<p class="slogan">Where NPCs write their own destiny</p>
 			</div>
-			<section v-if="!setupDone" class="setup" aria-labelledby="setup-title">
-				<h2 id="setup-title">Where should NPCs think?</h2>
-				<p>In LM Studio, or right here in your browser.</p>
-				<InferencePicker @chosen="setupDone = true" />
-			</section>
-			<template v-else>
-				<div class="cards" @mouseleave="unpreview">
-					<a
-						v-for="card in CARDS"
-						:key="card.id"
-						class="card"
-						:href="sceneHref(card.id)"
-						:aria-label="card.title"
-						@mouseenter="preview(card.id, $event.currentTarget)"
-						@focus="preview(card.id, $event.currentTarget)"
-						@blur="unpreview"
-						@click="pick(card.id, $event)"
-					>
-						<img :src="`/menu/${card.id}.jpg`" alt="">
-					</a>
-				</div>
-				<div class="details" :class="{ shown: hoveredCard }" aria-live="polite">
-					<template v-if="hoveredCard">
-						<b>{{ hoveredCard.title }}</b>
-						<span>{{ hoveredCard.blurb }}</span>
-					</template>
-				</div>
-				<MindMenu @change="setupDone = false" />
-			</template>
+			<div class="body">
+				<section
+					v-if="!setupDone"
+					ref="setupPanel"
+					class="setup"
+					:style="{ zoom: setupFit.scale, width: `${setupFit.width}px` }"
+					aria-labelledby="setup-title"
+				>
+					<h2 id="setup-title">Where should NPCs think?</h2>
+					<p>In LM Studio, or right here in your browser.</p>
+					<InferencePicker @chosen="setupDone = true" />
+				</section>
+				<template v-else>
+					<div class="cards" @mouseleave="unpreview">
+						<a
+							v-for="(card, i) in CARDS"
+							:key="card.id"
+							class="card"
+							:class="{ on: hovered === card.id }"
+							:style="{ '--i': i }"
+							:href="sceneHref(card.id)"
+							@mouseenter="preview(card, $event.currentTarget)"
+							@focus="preview(card, $event.currentTarget)"
+							@blur="unpreview"
+							@click="pick(card.id, $event)"
+						>
+							<img :src="`/menu/${card.id}.jpg`" alt="">
+							<span class="label">
+								<b>{{ card.title }}</b>
+								<span>{{ card.blurb }}</span>
+							</span>
+						</a>
+					</div>
+					<MindMenu @change="setupDone = false" />
+				</template>
+			</div>
 		</div>
 		<nav class="links" aria-label="Project">
 			<a href="https://github.com/danielsig/ArcDirector" target="_blank" rel="noopener" title="GitHub repository">
 				<img src="/logos/github.svg" alt="">
-				GitHub
+				<span>GitHub</span>
 			</a>
 			<a href="https://www.npmjs.com/package/arc-director" target="_blank" rel="noopener" title="arc-director on npm">
 				<img src="/logos/npm.svg" alt="">
-				npm
+				<span>npm</span>
 			</a>
 			<a href="https://huggingface.co/arc-director" target="_blank" rel="noopener" title="Skaldic models on Hugging Face">
 				<img class="face" src="/logos/huggingface.svg" alt="">
-				Skaldic
+				<span>Skaldic</span>
 			</a>
 			<a class="mark" href="https://x.com/DanielSigur" target="_blank" rel="noopener" title="@DanielSigur on X">
 				<img src="/logos/x.svg" alt="@DanielSigur on X">
@@ -244,8 +308,8 @@ function leave():void {
 
 <style scoped>
 /*
- * The main menu: the painted background, or a hovered demo's still spreading from its card and then its scene live over it; the logo, a grid of
- * frameless screenshots, and a parchment box with the hovered one's name and a line about it. GitHub, npm, the Skaldic models and X sit in the top left.
+ * The main menu: the painted background, or a hovered demo's still spreading from its card and then its scene live over it; the logo, and
+ * a row of slanted banners, one per scene. GitHub, npm, the Skaldic models and X sit in the top right, beside the music.
  */
 .picker {
 	position: absolute;
@@ -278,7 +342,7 @@ function leave():void {
 
 /*
  * The hovered demo's still, where its scene starts: it spreads out of the card in a soft circle while it comes into focus,
- * and fades when left. All four load with the menu so a hover shows one at once.
+ * and fades when left. Every card's loads with the menu so a hover shows one at once.
  */
 .still {
 	position: absolute;
@@ -291,7 +355,7 @@ function leave():void {
 	opacity: 0;
 	transform: scale(1.12);
 	filter: blur(10px) saturate(1.4);
-	mask-image: radial-gradient(circle at var(--reveal-x) var(--reveal-y), #000 calc(var(--reveal) - 160px), transparent var(--reveal));
+	mask-image: radial-gradient(circle at var(--reveal-x) var(--reveal-y), #000 calc(var(--reveal) - var(--reveal-feather)), transparent var(--reveal));
 	transform-origin: var(--reveal-x) var(--reveal-y);
 	/* Leaving: fade, then reset out of sight. */
 	transition: opacity var(--slow) var(--ease-out), --reveal 0s var(--slow), transform 0s var(--slow), filter 0s var(--slow);
@@ -300,11 +364,11 @@ function leave():void {
 .still.shown {
 	z-index: 1;
 	opacity: 1;
-	--reveal: 200vmax;
+	--reveal: var(--reveal-reach);
 	transform: none;
 	filter: none;
 	transition:
-		--reveal var(--reveal-time) cubic-bezier(0.55, 0, 0.25, 1),
+		--reveal var(--reveal-time) var(--reveal-ease),
 		transform var(--reveal-time) var(--ease-out),
 		filter var(--reveal-time) var(--ease-out);
 }
@@ -314,7 +378,7 @@ function leave():void {
 	z-index: 1;
 }
 
-/* Darkens the left a little so the column reads over the picture or the scene. */
+/* Darkens the left a little so the init screen reads over the picture or the scene. */
 .picker::before {
 	content: "";
 	position: absolute;
@@ -324,37 +388,52 @@ function leave():void {
 	background: linear-gradient(90deg, var(--backdrop), transparent 55%);
 }
 
-/* The menu, centered in the left half of the screen, over the darkened side of the picture. */
+/* The scene picker: a dusk over the top left for the title, and night rising from the bottom behind the banners. */
+.picker:has(.stage)::before {
+	background:
+		radial-gradient(ellipse 70% 55% at 0% 0%, rgba(12, 7, 2, 0.7), transparent 70%),
+		linear-gradient(0deg, rgba(12, 7, 2, 0.85), rgba(12, 7, 2, 0.35) 38%, transparent 62%);
+}
+
+/* The init screen, centered in the left half of the screen, over the darkened side of the picture; a narrow window gives it the whole width. */
 .column {
-	--column-width: 520px;
 	position: absolute;
 	z-index: 3;
 	left: 0;
-	width: 50%;
+	width: clamp(50%, 760px, 100%);
 	top: 64px;
-	bottom: 40px;
+	bottom: clamp(16px, 5vh, 40px);
 	padding: 0 32px;
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	justify-content: center;
+	justify-content: safe center;
 	gap: 22px;
 }
 
-.column > * {
-	width: min(var(--column-width), 100%);
-}
-
-/* The init screen needs room for LM Studio beside the browser models, and scrolls when its steps run long. */
-.column.wide {
-	--column-width: 700px;
-	justify-content: safe center;
+/* The title always shows whole; what is under it scrolls when it runs past the screen (zoomed in, or a small screen), with room
+ * round it so nothing lifted or glowing is cut at the scrolling box's edges. */
+.body {
+	--lift-room: 10px;
+	width: calc(min(var(--column-width), 100%) + 2 * var(--lift-room));
+	min-height: 0;
+	margin: calc(-1 * var(--lift-room));
+	padding: var(--lift-room);
+	overflow-x: hidden;
 	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: inherit;
 }
 
-/* The init screen: a parchment box asking where NPCs think. */
+.body > * {
+	flex-shrink: 0;
+}
+
+/* The init screen: a parchment box asking where NPCs think, scaled to its room (`fitSetup`). */
 .setup {
+	align-self: center;
 	padding: 18px 22px 22px;
 	background: var(--parchment);
 	border: var(--line) solid var(--ink);
@@ -372,22 +451,26 @@ function leave():void {
 	font-size: 15px;
 }
 
-/* The logo with the slogan under it, centered over the previews. */
+/* The logo with the slogan under it. */
 .title {
+	flex-shrink: 0;
+	width: min(var(--column-width), 100%);
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 	gap: 2px;
+	animation: title-in 0.9s var(--ease-out) backwards;
 }
 
+/* Shrinks on a short window too, so the init screen keeps room under it. */
 .logo {
-	width: min(440px, 100%);
+	width: min(440px, 100%, 70vh);
 	filter: drop-shadow(var(--shadow)) drop-shadow(0 0 18px rgba(255, 240, 200, 0.5));
 }
 
 .slogan {
 	margin: 0;
-	font-size: 20px;
+	font-size: clamp(13px, 3.4vh, 20px);
 	font-weight: 700;
 	font-style: italic;
 	letter-spacing: 0.03em;
@@ -395,81 +478,229 @@ function leave():void {
 	text-shadow: var(--on-world-edge);
 }
 
-.cards {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 14px;
+@keyframes title-in {
+	from {
+		opacity: 0;
+		transform: scale(0.92);
+		filter: blur(6px);
+	}
 }
 
-/* Just the screenshot; hovered or focused, it lifts and grows a little. */
-.card {
-	display: block;
+/*
+ * The scene picker fills the screen: the title large in the top left, the scenes as a row of slanted banners along the bottom
+ * (any number fit: the hovered one widens), and the mind's pill under them.
+ */
+.column.stage {
+	--pad-x: clamp(20px, 4vw, 72px);
+	inset: 0;
+	width: auto;
+	padding: 22px var(--pad-x) 20px;
+	justify-content: space-between;
+	align-items: stretch;
+	overflow-y: auto;
+	gap: 18px;
+}
+
+/* The title centered in the left half of the screen at every width, clear of the links. */
+.stage .title {
+	width: 50vw;
+	padding: 0 24px;
+	margin: 42px 0 0 calc(-1 * var(--pad-x));
+}
+
+.stage .logo {
+	/* Half follows the window, half is fixed, so zooming scales it some but not all the way. */
+	width: min(calc(18vw + 345px), 100%);
+	filter: drop-shadow(var(--shadow)) drop-shadow(0 0 28px rgba(255, 228, 170, 0.45));
+}
+
+.stage .slogan {
+	font-size: clamp(16px, 1.5vw, 26px);
+	letter-spacing: 0.06em;
+}
+
+/* Shrinks the banners to fit before the picker scrolls. */
+.stage .body {
+	width: auto;
+	margin: 0;
 	padding: 0;
-	border: 0;
-	background: none;
-	border-radius: var(--radius-small);
+	overflow: visible;
+	align-items: center;
+	gap: 18px;
+}
+
+.stage .body > :not(.cards) {
+	width: min(520px, 100%);
+}
+
+/* Banners leaning forward, side by side; their slant hangs past the row's ends, so it keeps room for it. */
+.cards {
+	--skew: -7deg;
+	width: 100%;
+	/* On a wide screen the row stops growing and stays centered, so the banners keep their shape. */
+	max-width: 1600px;
+	/* Half follows the window, half is fixed, so zooming scales them some but not all the way. */
+	--height: calc(16vh + 170px);
+	height: var(--height);
+	min-height: 170px;
+	flex-shrink: 1;
+	padding: 0 calc(0.13 * var(--height) / 2);
+	box-sizing: border-box;
+	display: flex;
+	gap: clamp(8px, 1vw, 18px);
+}
+
+/* One scene: its screenshot through a slanted gold-edged frame, its name at the foot. Hovered, it widens, glows and lifts. */
+.card {
+	position: relative;
+	flex: 1 1 0;
+	min-width: 0;
+	/* Its name is sized to its own width, so it fits however many scenes share the row. */
+	container-type: inline-size;
 	overflow: hidden;
-	box-shadow: var(--shadow-panel);
-	color: inherit;
+	border-radius: var(--radius-small);
+	transform: skewX(var(--skew));
+	box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+	color: var(--on-world);
 	text-decoration: none;
 	cursor: pointer;
-	transition: transform var(--quick) var(--ease-out);
+	animation: card-in 0.8s var(--ease-out) calc(0.25s + var(--i) * 0.09s) backwards;
+	transition:
+		flex-grow 0.5s var(--ease-out),
+		transform 0.35s var(--ease-out),
+		box-shadow 0.35s var(--ease-out);
 }
 
-.card:hover,
+.card.on {
+	flex-grow: 2.3;
+	transform: translateY(-10px) skewX(var(--skew));
+	box-shadow: 0 0 36px rgba(233, 196, 106, 0.55), 0 28px 56px rgba(0, 0, 0, 0.65);
+}
+
+/* The gold edge, drawn over everything in the card so nothing in it darkens the edge. */
+.card::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	pointer-events: none;
+	border-radius: inherit;
+	box-shadow: inset 0 0 0 2px rgba(233, 196, 106, 0.6);
+	transition: box-shadow 0.35s var(--ease-out);
+}
+
+.card.on::before {
+	box-shadow: inset 0 0 0 3px var(--gold);
+}
+
 .card:focus-visible {
 	outline: none;
-	transform: translateY(-4px) scale(1.04);
 }
 
 .card:active {
-	transform: scale(1.01);
+	transform: translateY(-4px) skewX(var(--skew));
 }
 
+@keyframes card-in {
+	from {
+		opacity: 0;
+		transform: translateY(60px) skewX(var(--skew));
+	}
+}
+
+/* The screenshot, set upright again and wide enough to fill the slant. */
 .card img {
-	display: block;
+	position: absolute;
+	inset: 0;
 	width: 100%;
-	aspect-ratio: 16 / 10;
+	height: 100%;
 	object-fit: cover;
+	transform: skewX(calc(-1 * var(--skew))) scale(1.28);
+	transition: transform 0.6s var(--ease-out), filter 0.35s var(--ease-out);
 }
 
-/* The hovered demo's name and line; keeps its room when empty, so the grid does not jump. */
-.details {
-	min-height: 76px;
+.card.on img {
+	transform: skewX(calc(-1 * var(--skew))) scale(1.18);
+}
+
+/* While one is hovered the others sink into the dark. */
+.cards:has(.on) .card:not(.on) img {
+	filter: brightness(0.55) saturate(0.7);
+}
+
+/* A glint of light sweeping across as it is hovered. */
+.card::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: linear-gradient(100deg, transparent 35%, rgba(255, 240, 200, 0.4) 50%, transparent 65%);
+	transform: translateX(-130%);
+}
+
+.card.on::after {
+	transform: translateX(130%);
+	transition: transform 0.9s var(--ease-out);
+}
+
+/*
+ * Name at the foot over a fade to dark; the blurb opens under it while hovered. The fade stands upright in the slanted card, so it
+ * reaches past both sides (its text stays in place) and the card cuts it to its own shape.
+ */
+.label {
+	--past: 25cqi;
+	position: absolute;
+	left: calc(-1 * var(--past));
+	right: calc(-1 * var(--past));
+	bottom: 0;
+	padding: 48px calc(var(--past) + clamp(10px, 8cqi, 18px)) 16px;
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	padding: 12px 18px;
-	background: var(--parchment);
-	border: var(--line) solid var(--ink);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
+	background: linear-gradient(0deg, rgba(12, 7, 2, 0.9), rgba(12, 7, 2, 0.55) 55%, transparent);
+	transform: skewX(calc(-1 * var(--skew)));
+	text-shadow: var(--on-world-edge);
+}
+
+.label b {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-size: clamp(13px, 9cqi, 24px);
+	letter-spacing: 0.04em;
+}
+
+.card.on .label b {
+	color: var(--gold);
+}
+
+.label span {
+	max-height: 0;
+	overflow: hidden;
 	opacity: 0;
-	transform: translateY(6px);
-	transition: opacity var(--quick) var(--ease-out), transform var(--quick) var(--ease-out);
-}
-
-.details.shown {
-	opacity: 1;
-	transform: none;
-}
-
-.details b {
-	font-size: 22px;
-}
-
-.details span {
-	font-size: 15px;
+	font-size: clamp(13px, 0.95vw, 16px);
 	line-height: 1.3;
+	transition: max-height 0.4s var(--ease-out), opacity 0.3s var(--ease-out);
 }
 
-/* GitHub, the npm packages, the Skaldic models, and X: parchment chips in the top left, clear of the column. */
+.card.on .label span {
+	max-height: 5em;
+	opacity: 1;
+	transition-delay: 0.15s;
+}
+
+/*
+ * GitHub, the npm packages, the Skaldic models, and X: parchment chips in the top right, where developers look for them, centered on
+ * the music button and well apart from it, so they read as links and it as a control.
+ */
 .links {
+	--chip: 40px;
 	position: absolute;
-	z-index: 3;
-	top: 14px;
-	left: 14px;
+	z-index: 4;
+	top: calc(14px + (var(--btn) - var(--chip)) / 2);
+	right: calc(38px + var(--btn));
 	display: flex;
+	justify-content: flex-end;
 	gap: 8px;
 }
 
@@ -477,7 +708,7 @@ function leave():void {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	height: 40px;
+	height: var(--chip);
 	padding: 0 14px 0 10px;
 	color: var(--ink);
 	background: var(--parchment);
@@ -522,6 +753,54 @@ function leave():void {
 	outline-offset: 2px;
 }
 
+/* Where room is short, every chip is its logo alone; its name stays for screen readers, and its title for a pointer. */
+@media (max-width: 1000px), (max-height: 500px) {
+	.links a {
+		aspect-ratio: 1;
+		padding: 0;
+		justify-content: center;
+	}
+
+	.links a span {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+}
+
+/* A short window (a phone on its side): the title up beside the links, smaller, and the banners free to shrink further. */
+@media (max-height: 500px) {
+	.column.stage {
+		padding-top: 14px;
+		padding-bottom: 12px;
+		gap: 10px;
+	}
+
+	.stage .title {
+		margin-top: 0;
+		padding: 0 12px;
+	}
+
+	.stage .logo {
+		width: min(calc(18vw + 345px), 100%, 62vh);
+	}
+
+	.stage .slogan {
+		font-size: 13px;
+		white-space: nowrap;
+	}
+
+	.stage .body {
+		gap: 10px;
+	}
+
+	.cards {
+		min-height: 110px;
+	}
+}
+
 /* Music on or off: a round button in the corner, as the HUD's. */
 .music {
 	position: absolute;
@@ -552,11 +831,11 @@ function leave():void {
 }
 
 @media (max-width: 700px) {
-	.column,
-	.column.wide {
+	.column {
 		left: 16px;
 		right: 16px;
-		top: 64px;
+		/* Under the links and the music button. */
+		top: 80px;
 		bottom: 16px;
 		width: auto;
 		padding: 0;
@@ -572,19 +851,8 @@ function leave():void {
 		font-size: 16px;
 	}
 
-	.cards {
-		gap: 10px;
-	}
-
 	.links {
-		right: 78px;
-		flex-wrap: wrap;
-	}
-
-	.links a {
-		height: 34px;
-		padding: 0 10px 0 8px;
-		font-size: 14px;
+		--chip: 34px;
 	}
 
 	.links img {
@@ -595,6 +863,56 @@ function leave():void {
 	.links img.face {
 		width: 20px;
 		height: 20px;
+	}
+}
+
+/*
+ * A phone held upright: the picker scrolls as one, the title, then the scenes two by two, upright and at their own size. The
+ * title stands over the painting's figures here, so the dusk covers the whole top.
+ */
+@media (max-width: 700px) and (min-height: 501px) {
+	.picker:has(.stage)::before {
+		background: linear-gradient(180deg, rgba(12, 7, 2, 0.6), rgba(12, 7, 2, 0.45) 45%, rgba(12, 7, 2, 0.85));
+	}
+
+	.column.stage {
+		inset: 0;
+		padding: 80px 16px 16px;
+		justify-content: safe center;
+	}
+
+	.stage .title {
+		width: auto;
+		padding: 0;
+		margin: 0;
+	}
+
+	.stage .logo {
+		width: min(320px, 80%);
+	}
+
+	.cards {
+		--skew: 0deg;
+		height: auto;
+		min-height: 0;
+		flex-shrink: 0;
+		padding: 0;
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 10px;
+	}
+
+	.card {
+		aspect-ratio: 4 / 3;
+	}
+
+	.card.on {
+		transform: none;
+	}
+
+	.label {
+		--past: 0px;
+		padding: 28px 10px 8px;
 	}
 }
 </style>

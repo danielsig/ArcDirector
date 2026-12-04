@@ -1,6 +1,6 @@
 /** Player slash commands in the say box. Names only — no coordinates. */
 
-import { EmoteKind, NO_EMOTE } from 'arc-director';
+import { EmoteKind, NO_EMOTE, sameWords, wordKey } from 'arc-director';
 import { EMOTES, type EmoteRow } from '../characters/emote-rows';
 
 export const SAY_COMMANDS = [
@@ -10,31 +10,49 @@ export const SAY_COMMANDS = [
 	{ verb: 'clear', usage: '/clear', hint: 'Clear say history' },
 ] as const;
 
-const SKIP = new Set(['to', 'from', 'with']);
-const SUGGEST_CAP = 8;
+/** How a command is written, as its list shows it. */
+function usageOf(verb:(typeof SAY_COMMANDS)[number]['verb']):string {
+	return SAY_COMMANDS.find((command) => command.verb === verb)!.usage;
+}
 
-export type SayCatalog = {
+const SKIP = new Set(['to', 'from', 'with']);
+
+export interface SayCatalog {
 	peers:string[];
 	items:string[];
 	gold:number;
 	/** What each person offers the player, by lowercase name: what they give, and what they want for it. */
 	offers:Record<string, { give:Record<string, number>; get:Record<string, number> }>;
-};
+}
 
-export type SaySuggestion = {
-	insert:string;
+/** What a word of a draft is. An `amount` is stepped, and a `word` (`for`, `and`) is only completed. */
+export type SayKind = 'verb' | 'person' | 'item' | 'gold' | 'gesture' | 'duration' | 'amount' | 'word';
+
+export interface SayChoice {
 	label:string;
+	kind:SayKind;
 	hint:string;
-};
+	/** What completing it writes: `label`, or with its amount. */
+	insert:string;
+}
+
+/** A word of a draft, and what may stand there now. */
+export interface SaySlot {
+	start:number;
+	end:number;
+	word:string;
+	kind:SayKind;
+	choices:readonly SayChoice[];
+	/** The word is one of the choices. */
+	isEligible:boolean;
+	/** The most an amount may be. */
+	max?:number;
+}
 
 /** A command the player's character runs as an arc. */
 export type ParsedSlash =
 	| { ok:true; verb:'give' | 'offer' | 'emote'; arc:string }
 	| { ok:false; reason:string };
-
-function compact(s:string):string {
-	return s.toLowerCase().replace(/[^a-z0-9]/g, '');
-}
 
 function isAmount(raw:string):boolean {
 	const n = Number(raw);
@@ -42,24 +60,11 @@ function isAmount(raw:string):boolean {
 }
 
 function prefixMatch(name:string, partial:string):boolean {
-	if (!partial) {
-		return true;
-	}
-	const want = partial.toLowerCase();
-	const cwant = compact(partial);
-	return name.toLowerCase().startsWith(want) || compact(name).startsWith(cwant);
+	return wordKey(name).startsWith(wordKey(partial));
 }
 
-function skipOptional(words:string[], typing:boolean):string[] {
-	const out:string[] = [];
-	for (let i = 0; i < words.length; i++) {
-		const last = i === words.length - 1;
-		if (SKIP.has(words[i].toLowerCase()) && !(last && typing)) {
-			continue;
-		}
-		out.push(words[i]);
-	}
-	return out;
+function skipOptional(words:string[]):string[] {
+	return words.filter((word) => !SKIP.has(word.toLowerCase()));
 }
 
 function splitLine(line:string):string[] {
@@ -76,7 +81,7 @@ export function parseSlash(line:string):ParsedSlash | null {
 		return { ok: false, reason: 'which command?' };
 	}
 	const verb = words[0].toLowerCase();
-	const args = skipOptional(words.slice(1), false);
+	const args = skipOptional(words.slice(1));
 	if (verb === 'give') {
 		return parseGive(args);
 	}
@@ -92,7 +97,7 @@ export function parseSlash(line:string):ParsedSlash | null {
 /** `5 gold Baker`, `gold 5 Baker`, `2 Loaf Baker`, `Loaf Baker`: one good, then whom. */
 function parseGive(args:string[]):ParsedSlash {
 	if (args.length < 2) {
-		return { ok: false, reason: 'give what to whom?  /give [amount] <item|gold> <person>' };
+		return { ok: false, reason: `give what to whom?  ${usageOf('give')}` };
 	}
 	const bundle = phrase(args.slice(0, -1).join(' '));
 	if (typeof bundle === 'string') {
@@ -106,7 +111,6 @@ function parseGive(args:string[]):ParsedSlash {
 	return { ok: true, verb: 'give', arc: `give(item=${item}, to=${args.at(-1)}, quantity=${quantity})` };
 }
 
-const EMOTE_USAGE = '/emote <gesture> [person or thing] [how long]';
 /** Words before whom or what an emote is for. */
 const EMOTE_SKIP = new Set(['to', 'at', 'by', 'for', 'with', 'before', 'on']);
 
@@ -122,7 +126,7 @@ function parseEmote(args:string[]):ParsedSlash {
 	}
 	const row = emoteNamed(action);
 	if (!row) {
-		return { ok: false, reason: action ? `no gesture called ${action}` : `which gesture?  ${EMOTE_USAGE}` };
+		return { ok: false, reason: action ? `no gesture called ${action}` : `which gesture?  ${usageOf('emote')}` };
 	}
 	const rest = args.slice(1).filter((word) => !EMOTE_SKIP.has(word.toLowerCase()));
 	const durations = Object.keys(row.durations ?? {});
@@ -136,8 +140,6 @@ function parseEmote(args:string[]):ParsedSlash {
 	}
 	return { ok: true, verb: 'emote', arc: `emote(${[action, ...others, ...duration ? [`duration=${duration}`] : []].join(', ')})` };
 }
-
-const OFFER_USAGE = '/offer <person> <item|gold|nothing> for <item|gold|nothing>';
 
 /** `5`, `5 gold`, `gold 5`, `12 Egg and Milk 3`, `Loaf`, or `nothing`. */
 function phrase(text:string):Record<string, number> | string {
@@ -178,11 +180,11 @@ function phrase(text:string):Record<string, number> | string {
 function parseOffer(args:string[]):ParsedSlash {
 	const person = args[0] ?? '';
 	if (!person) {
-		return { ok: false, reason: `offer to whom?  ${OFFER_USAGE}` };
+		return { ok: false, reason: `offer to whom?  ${usageOf('offer')}` };
 	}
 	const forAt = args.findIndex((word) => word.toLowerCase() === 'for');
 	if (forAt < 0) {
-		return { ok: false, reason: `for what?  ${OFFER_USAGE}` };
+		return { ok: false, reason: `for what?  ${usageOf('offer')}` };
 	}
 	const give = phrase(args.slice(1, forAt).join(' '));
 	if (typeof give === 'string') {
@@ -195,208 +197,197 @@ function parseOffer(args:string[]):ParsedSlash {
 	return { ok: true, verb: 'offer', arc: `offer(to=${person}, give=${JSON.stringify(give)}, get=${JSON.stringify(get)})` };
 }
 
-function take(names:string[], partial:string, cap = SUGGEST_CAP):string[] {
-	return names.filter((n) => prefixMatch(n, partial)).slice(0, cap);
+/** Choices of one kind. `amounts`: each is written with its amount (`4 gold`), else 1. `isOpen`: other words do as well. */
+interface SayGroup {
+	kind:SayKind;
+	labels:readonly string[];
+	hint:string;
+	amounts?:Record<string, number>;
+	isOpen?:boolean;
 }
 
-function finish(head:string, value:string, more:boolean):string {
-	return `${head}${value}${more ? ' ' : ''}`;
+function isGood(kind:SayKind):boolean {
+	return kind === 'item' || kind === 'gold';
 }
 
-function commandInserts(partial:string):SaySuggestion[] {
-	const hits = SAY_COMMANDS.filter((c) => c.verb.startsWith(partial.toLowerCase()));
-	return hits.slice(0, SUGGEST_CAP).map((c) => ({
-		insert: finish('/', c.verb, c.usage.includes(' ')),
-		label: `/${c.verb}`,
-		hint: c.hint,
-	}));
-}
-
-function namedInserts(head:string, names:string[], partial:string, more:boolean, hint:string):SaySuggestion[] {
-	return take(names, partial).map((name) => ({
-		insert: finish(head, name, more),
-		label: name,
-		hint,
-	}));
-}
-
-type DraftBits = {
-	kind:'slash' | 'at' | 'plain';
-	words:string[];
-	typing:boolean;
-	head:string;
-	partial:string;
-};
-
-function readDraft(draft:string):DraftBits {
-	if (draft.startsWith('@')) {
-		const rest = draft.slice(1);
-		const typing = rest !== '' && !rest.endsWith(' ');
-		const bits = rest.trim().split(/\s+/).filter(Boolean);
-		const partial = typing ? (bits[0] ?? '') : '';
-		return {
-			kind: 'at',
-			words: bits,
-			typing,
-			head: '@',
-			partial,
-		};
-	}
-	if (!draft.startsWith('/')) {
-		return { kind: 'plain', words: [], typing: false, head: '', partial: '' };
-	}
-	const rest = draft.slice(1);
-	const typing = rest !== '' && !/\s$/.test(rest);
-	const bits = rest.trim().split(/\s+/).filter(Boolean);
-	const partial = typing ? (bits[bits.length - 1] ?? '') : '';
-	const done = typing ? bits.slice(0, -1) : bits;
-	const head = done.length === 0 ? '/' : `/${done.join(' ')} `;
-	return { kind: 'slash', words: bits, typing, head, partial };
-}
-
-export function slashComplete(draft:string):boolean {
-	const parsed = parseSlash(draft);
-	return !!parsed?.ok;
-}
-
-export function suggestSay(draft:string, catalog:SayCatalog):SaySuggestion[] {
-	const bits = readDraft(draft);
-	if (bits.kind === 'at') {
-		if (bits.words.length > 1 || (!bits.typing && bits.words.length === 1)) {
-			return [];
+/** The words of `draft` that have choices, and the place a slash command's next word would take. Speech has its `@Name`s. */
+export function saySlots(draft:string, catalog:SayCatalog):SaySlot[] {
+	const isSlash = draft.startsWith('/');
+	const found = [...draft.matchAll(isSlash ? /\S+|(?<=\s)$/g : /(?<=^|\s)@\w*/g)];
+	const words = found.map(([word]) => word);
+	return found.map(({ 0: word, index: start }, i):SaySlot => {
+		const before = words.slice(0, i);
+		const groups = isSlash ? groupsAfter(before, catalog) : [people(catalog.peers.map((name) => `@${name}`))];
+		const choices = groups.flatMap(({ kind, labels, hint, amounts }) => labels.map((label):SayChoice => ({ label, kind, hint, insert: amounts ? `${countOf(amounts, label)} ${label}` : label })));
+		const chosen = choices.find(({ label }) => sameWords(label, word));
+		const slot = { start, end: start + word.length, word, choices, isEligible: !!chosen };
+		if (isAmount(word)) {
+			const isCount = groups.some(({ kind }) => kind === 'amount' || isGood(kind));
+			const isSpent = [words[i + 1], words[i - 1]].some((near = '') => sameWords(near, 'gold')) && !before.some((one) => sameWords(one, 'for'));
+			return { ...slot, kind: isCount ? 'amount' : 'word', max: isSpent && catalog.gold > 0 ? catalog.gold : Infinity };
 		}
-		return namedInserts('@', catalog.peers, bits.partial, true, 'address');
-	}
-	if (bits.kind !== 'slash') {
-		return [];
-	}
+		// A word that is no choice now takes the kind most likely meant: gold with an empty purse, or someone gone.
+		const meant = groups.find(({ kind }) => kind === (sameWords(word, 'gold') ? 'gold' : 'person')) ?? groups.find(({ kind, isOpen }) => kind !== 'amount' && kind !== 'word' && !isOpen);
+		const isWritten = /\w/.test(word) && !(i > 0 && (sameWords(words[0], 'emote') ? EMOTE_SKIP : SKIP).has(word.toLowerCase()));
+		return { ...slot, kind: isWritten ? (chosen ?? meant)?.kind ?? 'word' : 'word' };
+	});
+}
 
-	const rawWords = bits.typing ? bits.words.slice(0, -1) : bits.words;
-	const args = skipOptional(rawWords, false);
-	const verb = (args[0] ?? '').toLowerCase();
-	if (!verb) {
-		return commandInserts(bits.partial);
-	}
+/** Whether the word of a slot can be chosen again from a list. */
+export function isChip({ kind }:SaySlot):boolean {
+	return kind !== 'amount' && kind !== 'word';
+}
 
-	const afterVerb = skipOptional(rawWords.slice(1), false);
-	if (verb === 'give') {
-		return suggestGive(bits.head, bits.partial, afterVerb, catalog);
+/** What may stand in place of a slot's word, which is among them as it is even when it is no choice now. */
+export function slotOptions({ word, kind, choices, isEligible }:SaySlot):SayChoice[] {
+	const options = choices.filter((choice) => choice.kind === kind || (isGood(choice.kind) && isGood(kind)));
+	return isEligible ? options : [{ label: word, kind, hint: 'as written', insert: word }, ...options];
+}
+
+/** Completions of the word before `caret`. Amid the draft, only of a word that is no choice yet. */
+export function suggestSay(draft:string, catalog:SayCatalog, caret = draft.length):SayChoice[] {
+	const slot = slotAt(saySlots(draft, catalog), caret);
+	return !slot || (caret < draft.length && slot.isEligible) ? [] : slot.choices.filter(({ label }) => prefixMatch(label, draft.slice(slot.start, caret)));
+}
+
+export function slotAt(slots:readonly SaySlot[], caret:number):SaySlot | undefined {
+	return slots.find(({ start, end }) => caret >= start && caret <= end);
+}
+
+/** The amount the arrow keys step from `at`: the one there, or the one of the good there. */
+export function steppedAmount(slots:readonly SaySlot[], at:number):SaySlot | undefined {
+	const slot = slotAt(slots, at);
+	const before = slot && slots[slots.indexOf(slot) - 1];
+	return [slot, slot && isGood(slot.kind) ? before : undefined].find((one) => one?.kind === 'amount');
+}
+
+/** In the say field, a space after a chip, between two and before one: as wide as their ends need (the field's `Gap` font). */
+const GAP = { after: ' ', between: ' ', before: ' ' };
+const GAP_LETTERS = new RegExp(`[${Object.values(GAP).join('')}]`, 'g');
+
+/** `draft` with a gap for each space beside `chips`, each letter where it was. */
+export function gapped(draft:string, chips:readonly SaySlot[]):string {
+	const letters = draft.split('');
+	chips.forEach(({ start, end }) => {
+		letters[start - 1] = letters[start - 1] === GAP.after ? GAP.between : letters[start - 1] === ' ' ? GAP.before : letters[start - 1]!;
+		letters[end] = letters[end] === ' ' ? GAP.after : letters[end]!;
+	});
+	return letters.join('');
+}
+
+/** The draft that {@link gapped} `text` shows. */
+export function ungapped(text:string):string {
+	return text.replace(GAP_LETTERS, ' ');
+}
+
+/**
+ * The words of `draft` with a chip or a stepper over them, each after the field's text before it. A word that is no choice has its
+ * chip once `caret` leaves it, or while its list is open (`open`, the word's start).
+ */
+export function sayPieces(draft:string, slots:readonly SaySlot[], caret:number, open?:number):{ slot:SaySlot; lead:string }[] {
+	const shown = slots.filter((slot) => slot.kind === 'amount'
+		|| (isChip(slot) && (slot.isEligible || slot.start === open || !slotAt([slot], caret))));
+	const text = gapped(draft, shown);
+	return shown.map((slot, i) => ({ slot, lead: text.slice(shown[i - 1]?.end ?? 0, slot.start) }));
+}
+
+/** The draft with `text` for the word of a slot, and where that leaves the caret. */
+export function replaceWord(draft:string, { start, end }:Pick<SaySlot, 'start' | 'end'>, text:string, caret:number):{ draft:string; caret:number } {
+	const past = start + text.length;
+	return {
+		draft: draft.slice(0, start) + text + draft.slice(end),
+		caret: caret >= end ? caret - end + past : Math.min(caret, past),
+	};
+}
+
+function people(labels:string[]):SayGroup {
+	return { kind: 'person', labels, hint: 'person' };
+}
+
+function countOf(amounts:Record<string, number>, name:string):number {
+	return Object.entries(amounts).find(([key]) => sameWords(key, name))?.[1] ?? 1;
+}
+
+function goods(items:string[], hasGold:boolean, more:Pick<SayGroup, 'amounts' | 'isOpen'> = {}, hint = 'item'):SayGroup[] {
+	return [{ kind: 'item', labels: items, hint, ...more }, { kind: 'gold', labels: hasGold ? ['gold'] : [], hint: 'gold', ...more }];
+}
+
+/** All the gold there is, as the amount after `gold`. */
+function purse(gold:number):SayGroup[] {
+	return [{ kind: 'amount', labels: gold > 0 ? [String(gold)] : [], hint: 'gold' }];
+}
+
+/** What may follow the words of a slash command. */
+function groupsAfter([command, ...args]:string[], catalog:SayCatalog):SayGroup[] {
+	switch (command?.toLowerCase()) {
+		case undefined: return SAY_COMMANDS.map(({ verb, hint }) => ({ kind: 'verb', labels: [`/${verb}`], hint }));
+		case '/give': return giveGroups(skipOptional(args), catalog);
+		case '/offer': return offerGroups(skipOptional(args), catalog);
+		case '/emote': return emoteGroups(args, catalog);
+		default: return [];
 	}
-	if (verb === 'offer') {
-		return suggestOffer(bits.head, bits.partial, afterVerb, catalog);
-	}
-	if (verb === 'emote') {
-		return suggestEmote(bits.head, bits.partial, rawWords.slice(1), catalog);
-	}
-	return [];
 }
 
 /** The gesture, then whom it is for and how long, in either order. */
-function suggestEmote(head:string, partial:string, args:string[], catalog:SayCatalog):SaySuggestion[] {
+function emoteGroups(args:string[], catalog:SayCatalog):SayGroup[] {
 	const row = emoteNamed(args[0]?.toLowerCase());
 	if (!row) {
 		return args.length > 0 ? [] : [
-			...take(Object.keys(EMOTES), partial, Infinity).map((name) => {
-				const { kind, seen, seenTo, durations } = EMOTES[name]!;
-				return { insert: finish(head, name, (kind ?? EmoteKind.Alone) !== EmoteKind.Alone || !!durations), label: name, hint: seen ?? seenTo ?? '' };
-			}),
-			...namedInserts(head, [NO_EMOTE], partial, false, 'end it'),
+			...Object.entries(EMOTES).map(([name, { seen, seenTo }]):SayGroup => ({ kind: 'gesture', labels: [name], hint: seen ?? seenTo ?? '' })),
+			{ kind: 'gesture', labels: [NO_EMOTE], hint: 'end it' },
 		];
 	}
 	const said = args.slice(1).filter((word) => !EMOTE_SKIP.has(word.toLowerCase()));
 	const durations = Object.keys(row.durations ?? {});
 	const hasDuration = said.some((word) => durations.includes(word.toLowerCase()));
 	const hasTarget = said.some((word) => !durations.includes(word.toLowerCase()));
-	const people = hasTarget || (row.kind ?? EmoteKind.Alone) === EmoteKind.Alone ? [] : catalog.peers;
 	return [
-		...namedInserts(head, people, partial, !hasDuration && durations.length > 0, 'person'),
-		...namedInserts(head, hasDuration ? [] : durations, partial, false, 'how long'),
-	].slice(0, SUGGEST_CAP);
-}
-
-/** Goods to pick: `items`, then gold unless `purse` is null. With `amounts`, each is written with its amount (`4 gold`), else 1. */
-function goodsInserts(head:string, partial:string, items:string[], purse:number | null, amounts:Record<string, number> | null, hint:string):SaySuggestion[] {
-	const rows = [
-		...namedInserts(head, items, partial, true, hint),
-		...namedInserts(head, purse === null ? [] : ['gold'], partial, true, 'gold'),
+		...hasTarget || (row.kind ?? EmoteKind.Alone) === EmoteKind.Alone ? [] : [people(catalog.peers)],
+		...hasDuration || durations.length === 0 ? [] : [{ kind: 'duration' as const, labels: durations, hint: 'how long' }],
 	];
-	if (!amounts) {
-		return rows;
-	}
-	const count = (name:string):number => Object.entries(amounts).find(([key]) => compact(key) === compact(name))?.[1] ?? 1;
-	return rows.map((row) => ({ ...row, insert: `${head}${count(row.label)} ${row.label} ` }));
 }
 
 /** One good, then whom. */
-function suggestGive(
-	head:string,
-	partial:string,
-	args:string[],
-	catalog:SayCatalog,
-):SaySuggestion[] {
-	const purse = catalog.gold > 0 ? catalog.gold : null;
+function giveGroups(args:string[], { gold, items, peers }:SayCatalog):SayGroup[] {
 	if (args.length === 0) {
-		return goodsInserts(head, partial, catalog.items, purse, {}, 'item').slice(0, SUGGEST_CAP);
+		return goods(items, gold > 0, { amounts: {} });
 	}
-	if (args.length === 1 && compact(args[0]) === 'gold') {
-		return namedInserts(head, purse ? [String(purse)] : [], partial, true, 'gold');
+	if (args.length === 1 && sameWords(args[0], 'gold')) {
+		return purse(gold);
 	}
-	const goods = args.length === 1 && isAmount(args[0]) ? goodsInserts(head, partial, catalog.items, purse, null, 'item') : [];
-	const named = typeof phrase(args.join(' ')) !== 'string';
-	return [...goods, ...namedInserts(head, named ? catalog.peers : [], partial, false, 'person')].slice(0, SUGGEST_CAP);
+	return [
+		...args.length === 1 && isAmount(args[0]) ? goods(items, gold > 0) : [],
+		...typeof phrase(args.join(' ')) === 'string' ? [] : [people(peers)],
+	];
 }
 
-function suggestOffer(
-	head:string,
-	partial:string,
-	args:string[],
-	catalog:SayCatalog,
-):SaySuggestion[] {
+/** Whom, then each side: goods, gold or nothing, joined by `and`, and `for` between the sides. */
+function offerGroups(args:string[], { peers, offers, items, gold }:SayCatalog):SayGroup[] {
 	if (args.length === 0) {
-		return namedInserts(head, catalog.peers, partial, true, 'person');
+		return [people(peers)];
 	}
 	const forAt = args.findIndex((word) => word.toLowerCase() === 'for');
-	// Their price and their goods are the amounts written by default.
-	const theirs = catalog.offers[args[0].toLowerCase()] ?? { give: {}, get: {} };
-	if (forAt < 0) {
-		return suggestSide(head, partial, args.slice(1), catalog.items, catalog.gold > 0 ? catalog.gold : null, theirs.get, false);
-	}
-	const goods = Object.keys(theirs.give).filter((name) => compact(name) !== 'gold');
-	return suggestSide(head, partial, args.slice(forAt + 1), goods, 0, theirs.give, true);
-}
-
-/** The next word of one side: `goods`, gold, nothing, and, or for. `wanted` is the side after `for`. */
-function suggestSide(
-	head:string,
-	partial:string,
-	side:string[],
-	goods:string[],
-	purse:number | null,
-	amounts:Record<string, number>,
-	wanted:boolean,
-):SaySuggestion[] {
+	const isWanted = forAt >= 0;
+	const side = args.slice(isWanted ? forAt + 1 : 1);
 	const last = side.at(-1)?.toLowerCase();
-	const prev = side.at(-2);
-	const next = wanted ? ['and'] : ['for', 'and'];
-	const hint = wanted ? 'offered' : 'item';
-	if (side.length === 0 || last === 'and') {
+	// Their price and their goods are the amounts written by default.
+	const theirs = offers[args[0].toLowerCase()] ?? { give: {}, get: {} };
+	/** The player may want what no one offers. */
+	const pick = (amounts?:Record<string, number>):SayGroup[] => (isWanted
+		? goods(Object.keys(theirs.give).filter((name) => !sameWords(name, 'gold')), true, { amounts, isOpen: true }, 'offered')
+		: goods(items, gold > 0, { amounts }));
+	if (last === undefined || last === 'and') {
 		return [
-			...goodsInserts(head, partial, goods, purse, amounts, hint),
-			...namedInserts(head, side.length === 0 ? ['nothing'] : [], partial, !wanted, 'nothing'),
-		].slice(0, SUGGEST_CAP);
+			...pick(isWanted ? theirs.give : theirs.get),
+			...last === 'and' ? [] : [{ kind: 'item' as const, labels: ['nothing'], hint: 'nothing', isOpen: isWanted }],
+		];
 	}
-	if (last === 'nothing') {
-		return wanted ? [] : namedInserts(head, ['for'], partial, true, 'in return');
+	if (last === 'gold' && !isAmount(side.at(-2) ?? '')) {
+		return purse(isWanted ? 0 : gold);
 	}
-	if (last === 'gold' && !(prev && isAmount(prev))) {
-		return namedInserts(head, purse ? [String(purse)] : [], partial, true, 'gold');
-	}
-	if (last && isAmount(last)) {
-		return [
-			...namedInserts(head, next.slice(0, -1), partial, true, 'in return'),
-			...goodsInserts(head, partial, goods, purse, null, hint),
-			...namedInserts(head, ['and'], partial, true, 'also'),
-		].slice(0, SUGGEST_CAP);
-	}
-	return namedInserts(head, next, partial, true, 'in return');
+	return [
+		...isWanted ? [] : [{ kind: 'word' as const, labels: ['for'], hint: 'in return' }],
+		...isAmount(last) ? pick() : [],
+		...last === 'nothing' ? [] : [{ kind: 'word' as const, labels: ['and'], hint: 'also' }],
+	];
 }

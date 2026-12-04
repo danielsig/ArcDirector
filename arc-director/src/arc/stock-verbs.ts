@@ -211,6 +211,8 @@ export interface VerbDef {
 	 * that ends at once (`channel: Channel.None`), else 0.5.
 	 */
 	impact?:number;
+	/** It is written only at an Arc's own root, never inside another verb's arc. */
+	isRootOnly?:boolean;
 	/** Its args, narrowed further where it is written inside the arc arg a key names (the nearest enclosing one; `*.arc`, any). */
 	whenInside?:WhenInside;
 	/**
@@ -253,9 +255,9 @@ export class VerbRegistry {
 		return this.addAll(STOCK_COLLECTIVE_VERB_DEFS, ...verbs);
 	}
 
-	/** Schema only: a gamemaster's verbs (`tell`, `script`, `unscript`), and `command`, which it shares with a collective. */
+	/** Schema only: a gamemaster's verbs (`tell`, `script`, `unscript`), and `command`, `tag` and `untag`, which it shares with a collective. */
 	public addStockGamemaster(...verbs:StockGamemasterVerb[]):this {
-		return this.addAll(STOCK_COLLECTIVE_VERB_DEFS, 'command').addAll(STOCK_GAMEMASTER_VERB_DEFS, ...verbs);
+		return this.addAll(STOCK_COLLECTIVE_VERB_DEFS, 'command', 'tag', 'untag').addAll(STOCK_GAMEMASTER_VERB_DEFS, ...verbs);
 	}
 
 	/** Told after each change but a {@link redefine}. */
@@ -279,7 +281,7 @@ export class VerbRegistry {
 		return this;
 	}
 
-	private define(name:string, { args = {}, help, reply, seen, channel, groupArg, shorthandArg, endless, impact, whenInside, cooldown, meanings, examples }:VerbDef):void {
+	private define(name:string, { args = {}, help, reply, seen, channel, groupArg, shorthandArg, endless, isRootOnly, impact, whenInside, cooldown, meanings, examples }:VerbDef):void {
 		const specs = Object.fromEntries(Object.entries(args).map(([key, arg]) => [key, typeof arg === 'string' ? { kind: arg } : arg]));
 		if (groupArg && argBase(specs[groupArg]?.kind) !== 'id') {
 			throw new Error(`verb ${name}: group arg '${groupArg}' is not an id arg`);
@@ -306,7 +308,7 @@ export class VerbRegistry {
 				throw new Error(`verb ${name}: arg '${key}' is the runtime's, a ${argBase(runtime.kind)}`);
 			}
 		}
-		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channel !== undefined ? { channel } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(cooldown ? { cooldown } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
+		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channel !== undefined ? { channel } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(isRootOnly ? { isRootOnly } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(cooldown ? { cooldown } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
 	}
 
 	/** Full catalog. Nested unit / loop / law arcs may name verbs this kit does not grant the thinker. */
@@ -324,7 +326,7 @@ export class VerbRegistry {
 		return next;
 	}
 
-	/** Copy with `defs` as verbs of its own too, nested arcs as well: a runner's own macros (`def`). */
+	/** Copy with `defs` as verbs of its own too, in place of any so named, nested arcs as well: a runner's own macros (`def`). */
 	public plus(defs:Readonly<Record<string, VerbDef>>):VerbRegistry {
 		const next = this.view(this.list().map((spec) => spec.name));
 		const nested = this.nested().view(this.nested().list().map((spec) => spec.name));
@@ -332,6 +334,8 @@ export class VerbRegistry {
 			next.define(name, def);
 			nested.define(name, def);
 		}
+		// Its arcs nest on in itself, however deep.
+		nested._nestedSource = null;
 		next._nestedSource = nested;
 		return next;
 	}

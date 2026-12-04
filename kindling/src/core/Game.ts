@@ -42,6 +42,7 @@ export class Game<W extends World = World> {
 	public mount(parent:ParentNode):this {
 		if (this.canvas) {
 			parent.appendChild(this.canvas);
+			this.world.input.takeLock();
 		}
 		this.renderer?.resize();
 		return this;

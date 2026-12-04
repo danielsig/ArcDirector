@@ -23,10 +23,10 @@ async function draw({ drawMapPicture }, { CELLS, pictures }) {
 	const colors = Array.from({ length: CELLS }, (row, y) => Array(CELLS).fill(y >= 17 && y < 20 ? 0x3a6a8a : 0x3d6e34));
 	const maps = { sizes: {} };
 	for (const { key, marks, letters } of pictures) {
-		const picture = new Image();
+		const picture = new globalThis.Image();
 		picture.src = await drawMapPicture({ x: 0, y: 0, size: 1 }, colors, marks, []);
 		await picture.decode();
-		const out = document.createElement('canvas');
+		const out = globalThis.document.createElement('canvas');
 		out.width = picture.width;
 		out.height = picture.height;
 		const p = out.getContext('2d');

@@ -25,7 +25,7 @@ import {
 	Wallet,
 	Merchant,
 	MarketplaceNPC,
-	Companion,
+	Companion, Drops,
 	HearOnly,
 	type MarketplaceNPCKind,
 } from '../engine/components';
@@ -67,6 +67,8 @@ export type NPCSpawnDef = {
 	packLoot?:LootSpec[];
 	wallet?:number;
 	hp?:number;
+	/** What it leaves where it falls, by item def. */
+	drops?:string[];
 	merchant?:{ goods:string[] };
 	marketplaceNPC?:{ kind:MarketplaceNPCKind; wants:string[]; leaveGate?:string; post?:string };
 	companion?:boolean;
@@ -196,6 +198,9 @@ export function spawnNPC(world:DemoWorld, opts:NPCSpawnDef):GameObject {
 	}
 	if (opts.hearOnly) {
 		go.addComponent(HearOnly, { from: [...opts.hearOnly] });
+	}
+	if (opts.drops?.length) {
+		go.addComponent(Drops, { items: [...opts.drops] });
 	}
 	if (opts.moves?.length) {
 		go.addComponent(Moves, { extra: [...opts.moves] });

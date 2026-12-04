@@ -1,3 +1,4 @@
+import { wordsOf } from '../text.js';
 import { cosine } from '../memory/store.js';
 import { basicPluralize } from '../perception/stringifiers.js';
 import { Feature, type PromptPart } from '../director/Feature.js';
@@ -16,6 +17,8 @@ export interface Skill {
 	text:string;
 	/** One Arc that does it, written as Arc text; shown in the format the mind writes. Name things in it after no one real: a small model copies an example's names. */
 	example?:string;
+	/** Whether only its words bring it up, never its meaning: for one whose title is near any request (a quest). */
+	isByWordsOnly?:boolean;
 	/** The verbs a mind must have to be shown it (`spawn`). */
 	needs?:readonly string[];
 }
@@ -24,11 +27,6 @@ export interface Skill {
 export interface MeaningOptions {
 	/** How near (cosine) a line must be to a skill's title to bring it up. */
 	cutoff:number;
-}
-
-/** Lowercase words joined by one space: what a name or a line is matched as. */
-function phrase(text:string):string {
-	return text.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join(' ');
 }
 
 /**
@@ -41,6 +39,8 @@ function phrase(text:string):string {
 export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 	private readonly _skills = new Map<string, Skill>();
 	private _meaning:MeaningOptions | undefined;
+	/** The director's kept vectors, another Map once another model embeds: what the two below are by. */
+	private _by:ReadonlyMap<string, number[]> | undefined;
 	/** Each skill's title (`name: help. when words`) embedded, made once a skill is added. */
 	private _vectors:Promise<Map<string, number[]>> | undefined;
 	/** The skill each line naming none by its words means, by the line, once embedded. */
@@ -57,8 +57,7 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 	/**
 	 * Also picks a skill by meaning, where the newest line names none by its words ("somewhere safe to hide" brings the
 	 * castle): that line and each skill's title (its name, help and `when` words) embedded by the director's embedding
-	 * model, the nearest skill at `cutoff` or above. Without an embedding model, words alone. The cutoff is the model's:
-	 * on 78 requests to 30 skills, about 0.54 for one model and 0.37 for another (words alone 55 right, by meaning 67).
+	 * model, the nearest skill at `cutoff` or above. Without an embedding model, words alone. The cutoff is the model's.
 	 */
 	public withMeaning(options:MeaningOptions):this {
 		this._meaning = options;
@@ -73,14 +72,21 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** What the newest line means, where its words name no skill. */
 	public override async prepare(mind:Mind<TCtx>):Promise<void> {
 		const line = mind.memory.lastHeard();
+		const by = this.director.models.vectors;
+		if (this._by !== by) {
+			this._by = by;
+			this._vectors = undefined;
+			this._meant.clear();
+		}
 		if (!this._meaning || line === undefined || this._meant.has(line) || this.named(mind, line).length > 0) {
 			return;
 		}
 		try {
-			this._vectors ??= this.director.models.embed([...this._skills].map(([name, skill]) => `${name}: ${skill.help}. ${(skill.when ?? []).join(', ')}`))
-				.then((vectors) => new Map([...this._skills.keys()].map((name, i) => [name, vectors[i]!])));
-			const [skills, [said]] = await Promise.all([this._vectors, this.director.models.embed([line])]);
-			const [best] = [...skills].map(([name, vector]) => ({ name, score: cosine(said!, vector) })).sort((a, b) => b.score - a.score);
+			const skills = [...this._skills].filter(([, skill]) => !skill.isByWordsOnly);
+			this._vectors ??= this.director.models.embed(skills.map(([name, skill]) => `${name}: ${skill.help}. ${(skill.when ?? []).join(', ')}`))
+				.then((titles) => new Map(skills.map(([name], i) => [name, titles[i]!])));
+			const [vectors, [said]] = await Promise.all([this._vectors, this.director.models.embed([line])]);
+			const [best] = [...vectors].map(([name, vector]) => ({ name, score: cosine(said!, vector) })).sort((a, b) => b.score - a.score);
 			this._meant.set(line, best && best.score >= this._meaning.cutoff ? best.name : undefined);
 		}
 		catch {
@@ -114,10 +120,10 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** The skills `text` names that `mind` can use, most named first. */
 	private named(mind:Mind<TCtx>, text:string):string[] {
-		const said = ` ${phrase(text)} `;
+		const said = ` ${wordsOf(text)} `;
 		return [...this._skills]
 			.filter(([name]) => this.canUse(mind, name))
-			.map(([name, skill]) => ({ name, hits: [name, ...skill.when ?? []].map(phrase).filter((key) => key && [key, basicPluralize(key)].some((form) => said.includes(` ${form} `))).length }))
+			.map(([name, skill]) => ({ name, hits: [name, ...skill.when ?? []].map(wordsOf).filter((key) => key && [key, basicPluralize(key)].some((form) => said.includes(` ${form} `))).length }))
 			.filter((row) => row.hits > 0)
 			.sort((a, b) => b.hits - a.hits)
 			.map((row) => row.name);

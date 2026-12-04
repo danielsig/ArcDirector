@@ -169,13 +169,15 @@ export function kernelsOf(
 	here?:XZ,
 	extraTags?:(go:GameObject)=>string[],
 ) {
-	const hidePlayer = world.playerImperceptible && world.playerHits.size === 0;
+	// Not from the player's own watches, nor a gamemaster's (its stand-in is in no world): it builds for the player.
+	const player = world.findByID('Player');
+	const hidePlayer = !!character.world && !!player && player !== character && !world.npcCanSee(player);
 	const me = entityOf(character);
 	me.fields = { gold: { kind: 'number', value: coinsOf(character) } };
 	const scan = scanOf(world);
 	const others:ExprEntity[] = [];
 	for (const go of scan.characters) {
-		if (go !== character && !(hidePlayer && go.id === 'Player' && !alarmActive(go, Time.time)) && isLiving(go)) {
+		if (go !== character && !(hidePlayer && go === player && !alarmActive(go, Time.time)) && isLiving(go)) {
 			others.push(entityOf(go, extraTags?.(go)));
 		}
 	}
@@ -189,11 +191,8 @@ export function kernelsOf(
 		const place = scan.places.get(name);
 		return place && { kind: 'entity', value: entityOf(place) };
 	};
-	if (!hidePlayer) {
-		const player = world.findByID('Player');
-		if (player) {
-			bindings.Player = { kind: 'entity', value: entityOf(player) };
-		}
+	if (player && !hidePlayer) {
+		bindings.Player = { kind: 'entity', value: entityOf(player) };
 	}
 	const events:ExprVal[] = [];
 	world.forEachComponent(Wanted, (mark, go) => {

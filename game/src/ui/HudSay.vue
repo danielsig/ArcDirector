@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { sameWords } from 'arc-director';
 import type { HudModel } from './hud-model';
-import { parseSlash, slashComplete, suggestSay, type SaySuggestion } from './say-commands';
-import { lsDel, lsGet, lsSet, setPrefs } from '../prefs';
+import { gapped, isChip, parseSlash, replaceWord, sayPieces, saySlots, slotAt, slotOptions, steppedAmount, suggestSay, ungapped, type SayChoice, type SaySlot } from './say-commands';
+import { clearSayHistory, readSayHistory, rememberSaid } from './say-history';
+import { setPrefs } from '../prefs';
 import { sessionKey } from './session-key';
 import { usePrefs } from './use-prefs';
 
@@ -16,75 +18,84 @@ const root = ref<HTMLElement | null>(null);
 const field = ref<HTMLInputElement | null>(null);
 const draft = ref('');
 const pick = ref(0);
-const histKey = 'arc-director.sayHistory';
 const hist = ref<string[]>([]);
 const histAt = ref(-1);
 const histLive = ref('');
-/** Character index under the mouse, and the caret's while the field has focus; -1 for none. */
-const hoverAt = ref(-1);
+/** The caret's place while the field has focus; -1 for none. */
 const caret = ref(-1);
-const chipHover = ref(false);
-/** A good just picked keeps its chip until the caret moves or the field is clicked. `at` is where the caret was left. */
-const pinned = ref<{ start:number; at:number } | null>(null);
+/** Where completing a word left the caret: until it moves, the arrows step the amount just written. */
+const pinned = ref(-1);
+/** How far the field has scrolled its text. */
+const scrolled = ref(0);
+/** The chip whose list is open, with what could stand there as it was opened, and the list's left edge in the field. */
+const drop = shallowRef<{ slot:SaySlot; rows:SayChoice[]; left:number } | null>(null);
 
-type Amount = { start:number; end:number; digits:number; name:string };
+const catalog = computed(() => ({
+	peers: props.hud.sayPeers,
+	items: props.hud.sayItems,
+	gold: props.hud.gold,
+	offers: props.hud.sayOffers,
+}));
 
-/** Every `6 gold` / `2 Bowl` in a slash command. Plain speech has none. */
-const amounts = computed(():Amount[] => [...(draft.value.startsWith('/') ? draft.value : '').matchAll(/\b(\d+) +([A-Za-z]\w*)/g)].map((m) => ({
-	start: m.index,
-	end: m.index + m[0].length,
-	digits: m[1].length,
-	name: m[2],
-})));
+const slots = computed(() => saySlots(draft.value, catalog.value));
 
-/** Which amount has the chip: the one the mouse, a pin, or the caret is on. Kept while the mouse is on the chip. */
-const chipAt = ref(-1);
-const chip = computed(():Amount | null => amounts.value[chipAt.value] ?? null);
-watch([amounts, hoverAt, caret, chipHover, pinned], () => {
-	if (chipHover.value) {
-		return;
+const pieces = computed(() => sayPieces(draft.value, slots.value, caret.value, drop.value?.slot.start));
+
+/** What the field shows. */
+const written = computed(() => gapped(draft.value, pieces.value.map(({ slot }) => slot)));
+
+/** Show the draft as {@link written}, with the caret and the selection where they were. */
+watch([written, field], ([text, el]) => {
+	if (el && el.value !== text) {
+		const { selectionStart, selectionEnd } = el;
+		el.value = text;
+		el.setSelectionRange(selectionStart, selectionEnd);
 	}
-	const on = (at:number):number => amounts.value.findIndex((a) => at >= a.start && at <= a.end);
-	const hovered = on(hoverAt.value);
-	const next = hovered >= 0 ? hovered : on(pinned.value?.start ?? caret.value);
-	if (next === chipAt.value) {
-		return;
-	}
-	// Room for the chip between amount and name while it shows.
-	gap(chipAt.value, 1);
-	gap(next, 3);
-	chipAt.value = next;
-});
+}, { flush: 'post' });
 
-/** Put `spaces` between the amount and the name of amount `i`, keeping the caret where it was in the text. */
-function gap(i:number, spaces:number):void {
-	const a = amounts.value[i];
-	if (!a) {
-		return;
+/** The draft is what is written, once a composed letter is whole. */
+function onInput(e:Event):void {
+	if (!(e as InputEvent).isComposing) {
+		draft.value = ungapped(field.value!.value);
+		syncCaret();
 	}
-	const from = a.start + a.digits;
-	const old = a.end - a.name.length - from;
-	splice(from, old, ' '.repeat(spaces));
 }
 
-/** Replace `length` characters at `from` with `text`; a caret or pin past them moves with them. */
-function splice(from:number, length:number, text:string):void {
-	const shift = text.length - length;
-	if (shift === 0 && draft.value.slice(from, from + length) === text) {
-		return;
+/** The amount the arrow keys step: from the word just completed while the caret stays pinned past it, else from the caret. */
+const stepped = computed(() => steppedAmount(slots.value, pinned.value >= 0 ? pinned.value - 1 : caret.value));
+
+/** Completions of the word at the caret, at the end while the field has no focus. */
+const suggestions = computed(():SayChoice[] => suggestSay(draft.value, catalog.value, caret.value < 0 ? undefined : caret.value));
+
+/** The list over the field: what could stand at the open chip, else completions. */
+const rows = computed(():SayChoice[] => drop.value?.rows ?? suggestions.value);
+
+watch(draft, () => {
+	drop.value = null;
+});
+// Moving off a pin drops it.
+watch(caret, (at) => {
+	if (at !== pinned.value) {
+		pinned.value = -1;
 	}
+});
+watch(() => rows.value.length, (length) => {
+	if (pick.value >= length) {
+		pick.value = 0;
+	}
+});
+watch([pick, drop], () => root.value?.querySelector('.opt.on')?.scrollIntoView({ block: 'nearest' }), { flush: 'post' });
+
+/** Write `text` in place of a word; the caret stays where it was in the text. */
+function replace(slot:SaySlot, text:string):void {
 	// A keystroke reaches the field before selectionchange reaches us; once the field shows the draft, it knows the caret.
-	const el = field.value;
-	if (el && document.activeElement === el && el.value === draft.value) {
-		caret.value = el.selectionStart ?? caret.value;
+	if (field.value?.value === written.value) {
+		syncCaret();
 	}
-	draft.value = draft.value.slice(0, from) + text + draft.value.slice(from + length);
-	const moved = (at:number):number => (at > from ? at + shift : at);
-	if (pinned.value) {
-		pinned.value = { start: moved(pinned.value.start), at: moved(pinned.value.at) };
-	}
+	const next = replaceWord(draft.value, slot, text, caret.value);
+	draft.value = next.draft;
 	if (caret.value >= 0) {
-		placeCaret(moved(caret.value));
+		placeCaret(next.caret);
 	}
 }
 
@@ -100,67 +111,82 @@ function placeCaret(at:number):void {
 	});
 }
 
-/** The field's monospace character width, left padding and left border, for mapping pixels to characters. */
-function metrics():{ char:number; pad:number; border:number } {
-	const el = field.value!;
-	const style = getComputedStyle(el);
-	const ctx = document.createElement('canvas').getContext('2d')!;
-	ctx.font = style.font;
-	return { char: ctx.measureText('0').width, pad: parseFloat(style.paddingLeft), border: parseFloat(style.borderLeftWidth) };
+/** Step an amount by `delta`, never below 1 nor past its most. */
+function step(slot:SaySlot, delta:number):void {
+	replace(slot, String(Math.min(slot.max ?? Infinity, Math.max(1, Number(slot.word) + delta))));
 }
 
-/** The middle of the gap between the chip's amount and name. */
-const chipLeft = computed(() => {
-	const el = field.value;
-	const a = chip.value;
-	if (!a || !el) {
-		return 0;
+/** Open the list of a chip with its word picked, or close it. */
+function toggleDrop(slot:SaySlot):void {
+	const chip = root.value?.querySelector<HTMLElement>(`[data-at="${slot.start}"]`);
+	if (drop.value?.slot.start === slot.start || !chip) {
+		drop.value = null;
+		return;
 	}
-	// Placed in the field's box, so past its border too.
-	const { char, pad, border } = metrics();
-	const mid = a.start + a.digits + (a.end - a.name.length - a.start - a.digits) / 2;
-	return border + pad + mid * char - el.scrollLeft;
-});
-
-function onHover(e:MouseEvent):void {
-	const { char, pad } = metrics();
-	hoverAt.value = Math.floor((e.offsetX - pad + field.value!.scrollLeft) / char);
+	const options = slotOptions(slot);
+	drop.value = { slot, rows: options, left: chip.getBoundingClientRect().left - root.value!.getBoundingClientRect().left };
+	pick.value = options.findIndex(({ label }) => sameWords(label, slot.word));
 }
 
-/** Follow every caret move in the field: typing, arrows, clicks. Moving off a pin drops it. */
+/** Take a row of the list: in place of the open chip's word, else of the word being completed, with the caret past it. */
+function apply(row:SayChoice):void {
+	const open = drop.value?.slot;
+	drop.value = null;
+	pick.value = 0;
+	if (open) {
+		replace(open, row.label);
+		return;
+	}
+	const slot = slotAt(slots.value, caret.value < 0 ? draft.value.length : caret.value);
+	if (slot) {
+		const isLast = slot.end === draft.value.length;
+		const past = slot.start + row.insert.length + (isLast || draft.value[slot.end] === ' ' ? 1 : 0);
+		replace(slot, row.insert + (isLast ? ' ' : ''));
+		placeCaret(past);
+		pinned.value = past;
+	}
+}
+
+/** Follow every caret move in the field: typing, arrows, clicks. */
 function syncCaret():void {
 	const el = field.value;
 	if (!el || document.activeElement !== el) {
 		return;
 	}
 	caret.value = el.selectionStart ?? -1;
-	if (pinned.value && caret.value !== pinned.value.at) {
-		pinned.value = null;
-	}
 }
 
-/** Reading the talk above (HudAgent): the field lets go of the focus, so what is selected there can be copied. */
+/** The talk above (HudAgent) and the invitation: what is pressed there is pressed beside the open box. */
+const TALK = '.hud-agent, .hud-invitation';
+/** Reading the talk: the field lets go of the focus, so what is selected there can be copied. */
 let isReading = false;
 
 /**
  * On a touch screen, or in a talk with a gamemaster, pressing anywhere else closes the box. On a touch screen it closes
  * the chat with it and does nothing more: that press is not the game's. The talk itself is pressed to select and copy.
+ * While a chip's list is open, a press beside it closes only that.
  */
 function closeOnPress(e:PointerEvent):void {
 	const at = e.target as HTMLElement;
+	const hadDrop = drop.value !== null;
+	if (!at.closest('.suggest, .chip')) {
+		drop.value = null;
+	}
 	if (!props.hud.sayOpen || !(props.hud.touch || props.hud.agent) || root.value?.contains(at)) {
 		isReading = false;
 		return;
 	}
-	isReading = !!props.hud.agent && !!at.closest('.hud-agent .log');
+	isReading = !!props.hud.agent && !!at.closest(TALK);
 	if (isReading) {
 		return;
 	}
 	if (props.hud.touch) {
 		e.stopPropagation();
-		props.hud.chatOpen = false;
 	}
-	cancel();
+	if (!hadDrop) {
+		props.hud.chatOpen &&= !props.hud.touch;
+		cancel();
+	}
 	if (at instanceof HTMLCanvasElement) {
 		// Nor is the click of it the game's, which would take the mouse.
 		window.addEventListener('click', (click) => click.stopPropagation(), { capture: true, once: true });
@@ -201,54 +227,6 @@ onUnmounted(() => {
 	document.removeEventListener('keydown', typeOn, true);
 });
 
-/** Step the chip's amount by `delta`, never below 1, and gold you give never past your purse. */
-function step(delta:number):void {
-	const a = chip.value;
-	if (!a) {
-		return;
-	}
-	const giving = !/\bfor\b/i.test(draft.value.slice(0, a.start));
-	const most = a.name.toLowerCase() === 'gold' && giving && props.hud.gold > 0 ? props.hud.gold : Infinity;
-	const n = Math.min(most, Math.max(1, Number(draft.value.slice(a.start, a.start + a.digits)) + delta));
-	splice(a.start, a.digits, String(n));
-}
-
-function readHist():string[] {
-	try {
-		const raw = JSON.parse(lsGet(histKey) ?? '[]');
-		return Array.isArray(raw)
-			? raw.filter((s):s is string => typeof s === 'string' && s.length > 0).slice(-20)
-			: [];
-	}
-	catch {
-		return [];
-	}
-}
-
-function remember(text:string):void {
-	const rows = readHist();
-	if (rows[rows.length - 1] === text) {
-		hist.value = rows;
-		return;
-	}
-	rows.push(text);
-	const next = rows.slice(-20);
-	hist.value = next;
-	lsSet(histKey, JSON.stringify(next));
-}
-
-const catalog = computed(() => ({
-	peers: props.hud.sayPeers,
-	items: props.hud.sayItems,
-	gold: props.hud.gold,
-	offers: props.hud.sayOffers,
-}));
-
-/** Completions for the end of the draft: only while the caret is there. */
-const suggestions = computed(():SaySuggestion[] => (
-	caret.value >= 0 && caret.value < draft.value.length ? [] : suggestSay(draft.value, catalog.value)
-));
-
 watch(
 	() => props.hud.sayOpen,
 	async (open) => {
@@ -258,7 +236,7 @@ watch(
 			histAt.value = -1;
 			return;
 		}
-		hist.value = readHist();
+		hist.value = readSayHistory();
 		histAt.value = -1;
 		await nextTick();
 		field.value?.focus();
@@ -266,38 +244,19 @@ watch(
 	},
 );
 
-watch(suggestions, (rows) => {
-	if (rows.length === 0) {
-		pick.value = 0;
-		return;
-	}
-	if (pick.value >= rows.length) {
-		pick.value = 0;
-	}
-});
-
-function apply(row:SaySuggestion):void {
-	draft.value = row.insert;
-	pick.value = 0;
-	const picked = amounts.value.find((a) => a.end === row.insert.trimEnd().length);
-	pinned.value = picked ? { start: picked.start, at: row.insert.length } : null;
-	placeCaret(row.insert.length);
-}
-
 function send():void {
-	gap(chipAt.value, 1);
 	const text = draft.value.trim();
 	draft.value = '';
 	props.hud.sayOpen = false;
 	props.hud.chatOpen = false;
 	if (text.length > 0) {
 		if (/^\/clear$/i.test(text)) {
-			lsDel(histKey);
+			clearSayHistory();
 			hist.value = [];
 			histAt.value = -1;
 			return;
 		}
-		remember(text);
+		hist.value = rememberSaid(text);
 		session?.value?.say(text);
 	}
 }
@@ -307,8 +266,9 @@ function cancel():void {
 	props.hud.sayOpen = false;
 }
 
-function keepFocus():void {
-	if (!props.hud.sayOpen || isReading || !document.hasFocus()) {
+/** But for the talk's buttons, when the focus goes `to` one. */
+function keepFocus(to?:EventTarget | null):void {
+	if (!props.hud.sayOpen || isReading || !document.hasFocus() || (to instanceof Element && to.closest(TALK))) {
 		return;
 	}
 	void nextTick(() => {
@@ -323,84 +283,84 @@ function toggleBody():void {
 	setPrefs({ player: live.player === 'camera' ? 'observer' : 'camera' });
 }
 
+/** Show an older (-1) or newer (1) line of the history. */
+function recall(by:number):void {
+	if (by < 0 ? hist.value.length === 0 : histAt.value < 0) {
+		return;
+	}
+	if (histAt.value < 0) {
+		histLive.value = draft.value;
+		histAt.value = hist.value.length;
+	}
+	const at = Math.max(0, histAt.value + by);
+	histAt.value = at < hist.value.length ? at : -1;
+	draft.value = hist.value[at] ?? histLive.value;
+	placeCaret(draft.value.length);
+}
+
 function onFieldKey(e:KeyboardEvent):void {
-	const rows = suggestions.value;
-	if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && chip.value) {
+	if (!e.isComposing && press(e)) {
 		e.preventDefault();
 		e.stopPropagation();
-		step(e.code === 'ArrowUp' ? 1 : -1);
-		return;
-	}
-	if (e.code === 'ArrowUp' && rows.length === 0) {
-		e.preventDefault();
-		e.stopPropagation();
-		if (hist.value.length === 0) {
-			return;
-		}
-		if (histAt.value < 0) {
-			histLive.value = draft.value;
-			histAt.value = hist.value.length;
-		}
-		if (histAt.value > 0) {
-			histAt.value -= 1;
-			draft.value = hist.value[histAt.value] ?? '';
-		}
-		return;
-	}
-	if (e.code === 'ArrowDown' && rows.length === 0) {
-		e.preventDefault();
-		e.stopPropagation();
-		if (histAt.value < 0) {
-			return;
-		}
-		histAt.value += 1;
-		if (histAt.value >= hist.value.length) {
-			histAt.value = -1;
-			draft.value = histLive.value;
-			return;
-		}
-		draft.value = hist.value[histAt.value] ?? '';
-		return;
-	}
-	if (e.code === 'ArrowDown' && rows.length > 0) {
-		e.preventDefault();
-		e.stopPropagation();
-		pick.value = (pick.value + 1) % rows.length;
-		return;
-	}
-	if (e.code === 'ArrowUp' && rows.length > 0) {
-		e.preventDefault();
-		e.stopPropagation();
-		pick.value = (pick.value + rows.length - 1) % rows.length;
-		return;
-	}
-	if (e.code === 'Tab' && rows.length > 0) {
-		e.preventDefault();
-		e.stopPropagation();
-		apply(rows[pick.value] ?? rows[0]);
-		return;
-	}
-	if (e.code === 'Enter' || e.code === 'NumpadEnter') {
-		e.preventDefault();
-		e.stopPropagation();
-		const parsed = parseSlash(draft.value);
-		if (parsed && !parsed.ok && rows.length > 0 && !slashComplete(draft.value)) {
-			apply(rows[pick.value] ?? rows[0]);
-			return;
-		}
-		send();
-		return;
-	}
-	if (e.code === 'Escape') {
-		e.preventDefault();
-		e.stopPropagation();
-		cancel();
 	}
 }
 
-function onPick(row:SaySuggestion, e:MouseEvent):void {
-	e.preventDefault();
-	apply(row);
+/** What a key does in the field but typing; false for nothing. */
+function press(e:KeyboardEvent):boolean {
+	const row = rows.value[pick.value] ?? rows.value[0];
+	switch (e.code) {
+		case 'ArrowUp':
+		case 'ArrowDown': {
+			const by = e.code === 'ArrowUp' ? -1 : 1;
+			const here = slotAt(slots.value, caret.value);
+			const chip = by > 0 && !drop.value && here && isChip(here) ? here : undefined;
+			// A line of the history as it was recalled, the caret still past it: on through the history.
+			const isRecalled = !drop.value && draft.value === hist.value[histAt.value] && caret.value === draft.value.length;
+			if (chip && e.altKey) {
+				toggleDrop(chip);
+			}
+			else if (isRecalled) {
+				recall(by);
+			}
+			else if (stepped.value && !drop.value) {
+				step(stepped.value, -by);
+			}
+			else if (drop.value || rows.value.length > 1) {
+				pick.value = (pick.value + by + rows.value.length) % rows.value.length;
+			}
+			else if (chip) {
+				toggleDrop(chip);
+			}
+			else {
+				recall(by);
+			}
+			return true;
+		}
+		case 'Tab':
+			if (row) {
+				apply(row);
+			}
+			return !!row;
+		case 'Enter':
+		case 'NumpadEnter':
+			if (row && (drop.value || !parseSlash(draft.value)?.ok)) {
+				apply(row);
+			}
+			else {
+				send();
+			}
+			return true;
+		case 'Escape':
+			if (drop.value) {
+				drop.value = null;
+			}
+			else {
+				cancel();
+			}
+			return true;
+		default:
+			return false;
+	}
 }
 </script>
 
@@ -412,50 +372,76 @@ function onPick(row:SaySuggestion, e:MouseEvent):void {
 			<template v-else>No one in earshot</template>
 			<span class="hint">Enter send · Tab complete · / commands · @Name</span>
 		</label>
-		<ul v-if="suggestions.length > 0" class="suggest" role="listbox">
-			<li
-				v-for="(row, i) in suggestions"
-				:key="row.insert + row.label"
-				class="opt"
-				:class="{ on: i === pick }"
-				role="option"
-				:aria-selected="i === pick"
-				@mousedown="onPick(row, $event)"
-			>
-				<span class="lab">{{ row.label }}</span>
-				<span class="meta">{{ row.hint }}</span>
-			</li>
-		</ul>
 		<div class="field">
-			<div
-				v-if="chip"
-				class="chip"
-				:style="{ left: `${chipLeft}px` }"
-				@mouseenter="chipHover = true"
-				@mouseleave="chipHover = false"
+			<ul
+				v-if="rows.length > 0"
+				id="hud-say-list"
+				class="suggest"
+				:class="{ drop }"
+				:style="drop ? { '--left': `${drop.left}px` } : {}"
+				role="listbox"
+				:aria-label="drop ? `instead of ${drop.slot.word}` : 'completions'"
 			>
-				<button type="button" aria-label="more" @mousedown.prevent="step(1)">▲</button>
-				<button type="button" aria-label="fewer" @mousedown.prevent="step(-1)">▼</button>
-			</div>
+				<li
+					v-for="(row, i) in rows"
+					:id="`hud-say-${i}`"
+					:key="row.insert + row.label"
+					class="opt"
+					:class="{ on: i === pick, now: drop && sameWords(row.label, drop.slot.word) }"
+					role="option"
+					:aria-selected="i === pick"
+					@mousedown.prevent="apply(row)"
+				>
+					<span class="lab">{{ row.label }}</span>
+					<span class="meta">{{ row.hint }}</span>
+				</li>
+			</ul>
 			<input
 				id="hud-say-input"
 				ref="field"
-				v-model="draft"
 				type="text"
 				autocomplete="off"
 				spellcheck="false"
+				role="combobox"
+				aria-autocomplete="list"
+				aria-controls="hud-say-list"
+				:aria-expanded="rows.length > 0"
+				:aria-activedescendant="rows.length > 0 ? `hud-say-${pick}` : undefined"
 				:placeholder="hud.agent ? `Ask ${hud.agent} to build…` : 'Say something… or /give'"
+				@input="onInput"
+				@compositionend="onInput"
 				@keydown="onFieldKey"
 				@keyup="syncCaret"
 				@click="syncCaret"
-				@mousemove="onHover"
-				@mouseleave="hoverAt = -1"
-				@blur="caret = -1; keepFocus()"
+				@scroll="scrolled = field!.scrollLeft"
+				@blur="caret = -1; keepFocus($event.relatedTarget)"
 			>
+			<div class="words">
+				<div :style="{ transform: `translateX(${-scrolled}px)` }">
+					<template v-for="{ slot, lead } in pieces" :key="slot.start">
+						<span aria-hidden="true">{{ lead }}</span>
+						<span v-if="slot.kind === 'amount'" class="amount" :class="{ on: slot === stepped }"><button type="button" tabindex="-1" :aria-label="`more than ${slot.word}`" @mousedown.prevent @click="step(slot, 1)"></button>{{ slot.word }}<button type="button" tabindex="-1" :aria-label="`fewer than ${slot.word}`" @mousedown.prevent @click="step(slot, -1)"></button></span>
+						<button
+							v-else
+							type="button"
+							tabindex="-1"
+							class="chip"
+							:class="[slot.kind, { gone: !slot.isEligible, tight: /\S/.test(draft[slot.end] ?? ' ') }]"
+							:data-at="slot.start"
+							aria-haspopup="listbox"
+							:aria-expanded="drop?.slot.start === slot.start"
+							:aria-label="`${slot.word}, ${slot.kind}`"
+							@mousedown.prevent
+							@click="toggleDrop(slot)"
+						>{{ slot.word }}</button>
+					</template>
+				</div>
+			</div>
 			<button
 				v-if="hud.agent"
 				:key="String(hasBody)"
 				type="button"
+				tabindex="-1"
 				class="form"
 				:class="{ bodied: hasBody }"
 				:aria-pressed="hasBody"
@@ -475,18 +461,29 @@ function onPick(row:SaySuggestion, e:MouseEvent):void {
 					</template>
 				</svg>
 			</button>
-			<button v-if="hud.agent && hud.agentThinking && !draft.trim()" type="button" class="send stop" aria-label="stop" @mousedown.prevent="session?.stopAgent()">■</button>
-			<button v-else-if="hud.agent" type="button" class="send" aria-label="send" :disabled="!draft.trim()" @mousedown.prevent="send()">↑</button>
+			<button v-if="hud.agent && hud.agentThinking && !draft.trim()" type="button" tabindex="-1" class="send stop" aria-label="stop" @mousedown.prevent="session?.stopAgent()">■</button>
+			<button v-else-if="hud.agent" type="button" tabindex="-1" class="send" aria-label="send" :disabled="!draft.trim()" @mousedown.prevent="send()">↑</button>
 		</div>
 	</div>
 </template>
 
 <style scoped>
+/* Three blank letters: as wide as a chip's end and a space (U+2002), the ends of two chips (U+2003), and a space and a chip's start (U+2004). */
+@font-face {
+	font-family: Gap;
+	src: url("data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMpySd6MAAACsAAAAYGNtYXAADCA3AAABDAAAACxnbHlmFgr8DQAAATgAAAAgaGVhZF8dQO8AAAFYAAAANmhoZWECyAgbAAABkAAAACRobXR4Fk4AAAAAAbQAAAAQbG9jYQAgACAAAAHEAAAACm1heHAABgAEAAAB0AAAACBuYW1lA4sTXgAAAfAAAABWcG9zdAADAAAAAAJIAAAAIAAECN4BkAAFAAACigJYAAAASwKKAlgAAAFeADIA+gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHQVAgAEAgAiAEArz/OAAAArwAyAAAAAEAAAAAAAAAAAAAIAMAAQAAAAEAAwABAAAADAAEACAAAAAEAAQAAQAAIAT//wAAIAL//9//AAEAAAAAAAEAAAAAAAoACgACAAABAQEAAAAK//sAAAAAAAoAAAAAAQAAAAEAAEh2uzdfDzz1AAAD6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAoACgAAAAgAAgAAAAAAAAABAAACvP84AAAI3gAAAAAACgABAAAAAAAAAAAAAAAAAAAABAH0AAAHTgAACN4AAAQuAAAAAAAQABAAEAAQAAAAAQAAAAQAAwABAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAQANgADAAEECQABAAYAAAADAAEECQACAA4ABgADAAEECQAEAAYAFAADAAEECQAGAAYAGgBHAGEAcABSAGUAZwB1AGwAYQByAEcAYQBwAEcAYQBwAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
+	unicode-range: U+2002-2004;
+}
+
 /*
  * The say box: who hears it on the world above, suggestions in a parchment list, and the line itself in
- * a parchment field. What is typed stays monospace: the caret chip is placed by character width.
+ * a parchment field. Words that can be chosen again have chips over them, set in the type of the text beneath.
  */
 .hud-say {
+	--edge: var(--line);
+	--pad-left: 14px;
+	--pad-right: 14px;
+	--verb: var(--ink);
 	position: absolute;
 	left: 50%;
 	/* Above the AI log drawer when it is open (it sets --ai-log-height). */
@@ -517,7 +514,13 @@ function onPick(row:SaySuggestion, e:MouseEvent):void {
 	opacity: 0.8;
 }
 
+/* Over the field and the line that says who hears it. A chip's own list drops up from the chip. */
 .suggest {
+	position: absolute;
+	z-index: 1;
+	right: 0;
+	bottom: calc(100% + 32px);
+	left: 0;
 	margin: 0;
 	padding: 4px;
 	list-style: none;
@@ -527,6 +530,14 @@ function onPick(row:SaySuggestion, e:MouseEvent):void {
 	border: var(--line) solid var(--ink);
 	border-radius: var(--radius);
 	box-shadow: var(--shadow-panel);
+}
+
+.suggest.drop {
+	right: auto;
+	bottom: calc(100% + 4px);
+	left: clamp(0px, var(--left), calc(100% - 230px));
+	min-width: 170px;
+	max-width: 100%;
 }
 
 .opt {
@@ -549,19 +560,34 @@ function onPick(row:SaySuggestion, e:MouseEvent):void {
 	font-weight: 700;
 }
 
+.now .lab::before {
+	content: "✓ ";
+}
+
+@media (pointer: coarse) {
+	.opt {
+		align-items: center;
+		min-height: 44px;
+	}
+}
+
 .meta {
 	opacity: 0.65;
 	font-size: 12px;
 }
 
+input,
+.words {
+	font-family: Gap, var(--font-mono);
+	font-size: 15px;
+}
+
 input {
 	width: 100%;
-	padding: 10px 14px;
-	font-family: var(--font-mono);
-	font-size: 15px;
+	padding: 10px var(--pad-right) 10px var(--pad-left);
 	color: var(--ink);
 	background: var(--parchment);
-	border: var(--line) solid var(--ink);
+	border: var(--edge) solid var(--ink);
 	border-radius: var(--radius);
 	box-shadow: var(--shadow-panel);
 	outline: none;
@@ -575,31 +601,134 @@ input:focus-visible {
 	position: relative;
 }
 
-.chip {
+/* The text again, unseen, so what lies over a word is where it is; cut off where the field cuts off its own. */
+.words {
+	--slack: 8px;
 	position: absolute;
-	top: 50%;
-	z-index: 1;
-	transform: translate(-50%, -50%);
+	inset: 0 calc(var(--edge) + var(--pad-right) - var(--slack)) 0 calc(var(--edge) + var(--pad-left) - var(--slack));
+	padding-left: var(--slack);
 	display: flex;
-	flex-direction: column;
+	align-items: center;
 	overflow: hidden;
-	background: var(--parchment);
-	border: var(--line-thin) solid var(--ink);
-	border-radius: 6px;
+	color: transparent;
+	white-space: pre;
+	user-select: none;
+	pointer-events: none;
 }
 
-.chip button {
-	padding: 0 4px;
-	font-size: 10px;
-	line-height: 14px;
-	color: var(--ink);
+.words button {
+	padding: 0;
+	font: inherit;
+	color: transparent;
 	background: none;
 	border: 0;
 	cursor: pointer;
+	pointer-events: auto;
 }
 
-.chip button:hover {
-	background: var(--gold);
+/* A pill a little wider than its word, which its margins take back: the word, then where its list opens or its amount steps. */
+.words .chip,
+.amount {
+	--tint: var(--verb);
+	--left: 7px;
+	--right: 19px;
+	position: relative;
+	display: inline-block;
+	margin: 0 calc(-1px - var(--right)) 0 calc(-1px - var(--left));
+	padding: 3px var(--right) 3px var(--left);
+	background: linear-gradient(color-mix(in srgb, var(--tint) 34%, transparent), color-mix(in srgb, var(--tint) 16%, transparent));
+	border: 1px solid color-mix(in srgb, var(--tint) 50%, transparent);
+	border-radius: 999px;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+	transition: border-color var(--quick), box-shadow var(--quick);
+}
+
+/* A letter follows at once (a comma): no room for its list's arrow. */
+.words .tight {
+	--right: 1px;
+}
+
+.tight::after {
+	display: none;
+}
+
+.words .chip:hover,
+.words .chip[aria-expanded="true"],
+.amount.on {
+	border-color: var(--tint);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 0 5px color-mix(in srgb, var(--tint) 25%, transparent);
+}
+
+.chip::after,
+.words .amount button::before {
+	content: "";
+	position: absolute;
+	top: calc(50% - 1px);
+	right: 8px;
+	width: 5px;
+	height: 5px;
+	border: solid var(--tint);
+	border-width: 1.5px 0 0 1.5px;
+	transform: rotate(45deg);
+	transition: transform var(--quick);
+}
+
+.chip[aria-expanded="true"]::after {
+	transform: translateY(-3px) rotate(225deg);
+}
+
+.words .person {
+	--tint: var(--person);
+}
+
+.words .item {
+	--tint: var(--item);
+}
+
+.words .gold {
+	--tint: var(--coin);
+}
+
+.words .gesture,
+.words .duration {
+	--tint: var(--gesture);
+}
+
+/* No choice now, and kept as it is. */
+.words .gone {
+	border-style: dashed;
+	opacity: 0.6;
+}
+
+.amount {
+	--tint: var(--coin);
+}
+
+/* One over the other at the number's end. */
+.words .amount button {
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: 20px;
+	height: 50%;
+	opacity: 0.7;
+}
+
+.words .amount button:last-child {
+	top: 50%;
+}
+
+.words .amount button::before {
+	top: 7px;
+}
+
+.words .amount button:last-child::before {
+	top: -1px;
+	transform: rotate(225deg);
+}
+
+.words .amount button:hover {
+	opacity: 1;
 }
 
 input::placeholder {
@@ -609,6 +738,14 @@ input::placeholder {
 
 /* In a talk with a gamemaster (HudAgent): the same box in glass, under its transcript. */
 .agent {
+	--edge: 1px;
+	--pad-left: 58px;
+	--pad-right: 60px;
+	--verb: var(--glass-text);
+	--person: var(--person-glass);
+	--item: var(--item-glass);
+	--coin: var(--gold);
+	--gesture: var(--gesture-glass);
 	bottom: max(34px, calc(var(--ai-log-height, 0px) + 14px));
 	width: min(600px, 92vw);
 	flex-direction: column-reverse;
@@ -712,11 +849,11 @@ input::placeholder {
 }
 
 .agent input {
-	padding: 15px 60px 15px 58px;
+	padding-block: 15px;
 	color: #fff6dc;
 	caret-color: var(--gold);
 	background: var(--glass-facet), var(--glass);
-	border: 1px solid rgba(233, 196, 106, 0.55);
+	border-color: rgba(233, 196, 106, 0.55);
 	border-radius: 22px;
 	box-shadow: 0 14px 44px rgba(10, 6, 14, 0.55), 0 0 30px rgba(181, 140, 255, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
@@ -759,6 +896,15 @@ input::placeholder {
 .send:disabled {
 	opacity: 0.25;
 	cursor: default;
+}
+
+/* Its list lies over the invitation. */
+.agent:has(.suggest) {
+	z-index: calc(var(--z-overlay) + 1);
+}
+
+.agent .suggest:not(.drop) {
+	bottom: calc(100% + 6px);
 }
 
 .agent .suggest {

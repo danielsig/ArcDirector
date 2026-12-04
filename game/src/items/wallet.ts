@@ -1,6 +1,6 @@
+import { wordKey } from 'arc-director';
 import { type GameObject } from '@arc-director/kindling';
 import { MarketplaceNPC, Wallet } from '../engine/components';
-import { compactName } from './inventory';
 
 export function coinsOf(go:GameObject):number {
 	return go.getComponent(Wallet)?.coins ?? 0;
@@ -25,8 +25,8 @@ export function noteWant(character:GameObject, itemName:string):boolean {
 	if (!npc) {
 		return false;
 	}
-	const want = compactName(itemName);
-	const i = npc.wants.findIndex((w) => compactName(w) === want);
+	const want = wordKey(itemName);
+	const i = npc.wants.findIndex((w) => wordKey(w) === want);
 	if (i < 0) {
 		return false;
 	}

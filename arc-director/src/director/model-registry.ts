@@ -28,7 +28,12 @@ export class ModelRegistry {
 	private _started = false;
 	private readonly _infer:InferClock = emptyInferClock();
 
-	constructor(private readonly _log:(entry:DirectorLog)=>void) {}
+	/** The embedding model the vectors so far are of. */
+	private _embedder:string | undefined;
+	private _vectors = new Map<string, number[]>();
+
+	/** `forget`: the embedding model is another, so what its director keeps of the one before is worthless. */
+	constructor(private readonly _log:(entry:DirectorLog)=>void, private readonly _forget:()=>void = () => undefined) {}
 
 	/** How long the servers took, all requests together and per mind, since the start or `resetInferStats`. */
 	public get infer():InferClock {
@@ -131,12 +136,35 @@ export class ModelRegistry {
 
 	/** Vectors from the one model flagged `embedding`; rejects without one, so recall matches text. */
 	public async embed(texts:string[]):Promise<number[][]> {
-		const model = this.roles.map((role) => this.exact(role)).find((live) => live?.embedding);
+		const model = this.embedder();
 		const embed = model && this.held(model.name).logged.embed;
 		if (!model || !embed) {
 			throw new Error('ArcDirector: no embedding model');
 		}
-		return embed(texts, model.id);
+		const { vectors } = this;
+		const made = await embed(texts, model.id);
+		if (this.vectors !== vectors) {
+			throw new Error('ArcDirector: the embedding model changed meanwhile');
+		}
+		return made;
+	}
+
+	/**
+	 * Vectors kept by text, for texts asked by again and again: of the embedding model there is now. Another Map once the
+	 * model is another, as vectors of two models cannot be compared, and its director's memories lose theirs.
+	 */
+	public get vectors():Map<string, number[]> {
+		const id = this.embedder()?.id ?? this._embedder;
+		if (this._embedder !== undefined && id !== this._embedder) {
+			this._vectors = new Map();
+			this._forget();
+		}
+		this._embedder = id;
+		return this._vectors;
+	}
+
+	private embedder():LiveModel | undefined {
+		return this.roles.map((role) => this.exact(role)).find((live) => live?.embedding);
 	}
 
 	/**

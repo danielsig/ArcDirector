@@ -90,7 +90,7 @@ Short-term memory (later line wins. Sight is what is true now: check it before y
 - The bell rings.
 
 Goals (highest first):
-- text="Guard the Well"
+- Guard the Well
 - Keep the gate
 
 scene:

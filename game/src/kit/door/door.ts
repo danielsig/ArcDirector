@@ -10,6 +10,7 @@ import type { ItemInstance } from '../../items/instance';
 import type { UseResult } from '../../items/use';
 import { PALETTE, plankMat, toon } from '../../render/toon';
 import { doorInteriorAlong, nearestDoorway } from '../houses/interior';
+import { CELL_SIZE, WALL_HEIGHT } from '../../world/constants';
 import { sharedMesh, thingAt, type Sense, type Thing } from '../thing';
 
 /** A door's creak and thud opening, and its creak, slam and latch shutting. */
@@ -42,6 +43,8 @@ export class Door extends Barrier {
 	public static override saved = ['open'];
 	public open = false;
 	public axis:'x' | 'z' = 'x';
+	/** The way out through it, where it has one: its front, as what is put against it reads it. */
+	public front:XZ | undefined;
 	public panel:GameObject | null = null;
 	/** Hung from the other side of its doorway. */
 	public flipped = false;
@@ -251,6 +254,8 @@ const GATE_LEAF_W = 0.44;
 const GATE_H = 2.1;
 /** A gate pier's face, from the passage's middle: a little proud of the wall's end, never in its plane. */
 const PIER_FACE = 0.5 - 0.03;
+/** A gate pier: the wall runs into it, thinner and lower on every side. */
+const PIER = { across: CELL_SIZE + 0.16, along: 0.5, height: WALL_HEIGHT + 0.3 };
 
 /** One barred iron leaf of a gate, hung on a hinge at its own `z` edge: frame, bars, and spear tips along the top. */
 function gateLeaf(hingeZ:number, sign:number):THREE.Group {
@@ -283,11 +288,10 @@ function createGateMesh():THREE.Group {
 	const g = new THREE.Group();
 	const stone = toon(PALETTE.wall, { pattern: 'stone', patternScale: 0.18, patternInk: 0.5 });
 	const iron = toon(PALETTE.iron, { rim: 0.35 });
-	const pierZ = PIER_FACE + 0.17;
+	const z = PIER_FACE + PIER.along / 2;
 	const piers:PosedPart[] = [-1, 1].flatMap((s) => [
-		{ geo: new THREE.BoxGeometry(0.44, 2.5, 0.34), y: 1.25, z: s * pierZ },
-		{ geo: bevelBox(0.56, 0.14, 0.46, 0.03), y: 2.57, z: s * pierZ },
-		{ geo: new THREE.ConeGeometry(0.2, 0.22, 4), y: 2.75, z: s * pierZ, ry: Math.PI / 4 },
+		{ geo: new THREE.BoxGeometry(PIER.across, PIER.height, PIER.along), y: PIER.height / 2, z: s * z },
+		{ geo: bevelBox(PIER.across + 0.14, 0.16, PIER.along + 0.14, 0.03), y: PIER.height + 0.08, z: s * z },
 	]);
 	g.add(solidMesh(mergeParts(piers), stone));
 	// The arch: a half ring over the opening, between the pier caps, with a lantern hook at its crown.

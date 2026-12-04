@@ -24,8 +24,7 @@ import { prefs } from '../prefs';
 function chunkStamp(world:DemoWorld):string {
 	let s = '';
 	for (const chunk of world.terrain.loaded) {
-		s += chunk.id;
-		s += ';';
+		s += `${chunk.id}:${world.terrain.revision(chunk)};`;
 	}
 	return s;
 }
@@ -551,6 +550,7 @@ const AGENT_THINKS = 12;
 
 export function patchAgent(host:GameHost, hud:HudView):void {
 	hud.agentThinking = !!hud.agent && (host.arc?.queue?.isThinking(hud.agent) ?? false);
+	hud.canUndo = !!hud.agent && (host.arc?.getWorldbuilding()?.canUndo ?? false);
 	showThinks(hud.agentThinks, host.thinks.thinks.filter((think) => think.id === hud.agent).slice(-AGENT_THINKS));
 }
 
@@ -610,6 +610,7 @@ function hudSide(side:SceneGoalSide | undefined):HudGoalSide {
 			name: goal.name,
 			progress: Math.round(Math.max(0, Math.min(1, goal.progress)) * GOAL_STEPS) / GOAL_STEPS,
 		})),
+		now: side?.now,
 	};
 }
 

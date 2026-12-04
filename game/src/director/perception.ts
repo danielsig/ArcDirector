@@ -1,15 +1,8 @@
 import { lookYaw } from '../characters/look-yaw';
 import { BoxCollider, Time, yawToForward, distanceXZ, type GameObject } from '@arc-director/kindling';
-import {
-	pascalCase,
-	RESERVED_TAGS,
-	type ArcResult,
-	type Inventory,
-	type SeenObject,
-	type Sight,
-} from 'arc-director';
+import { pascalCase, RESERVED_TAGS, type ArcResult, type Inventory, type SeenObject, type Sight, wordKey } from 'arc-director';
 import { BODY_SLOTS, HumanBody, Lock, Named, Vitals, Wallet, Merchant, MarketplaceNPC, Companion, Wanted, alarmActive, idOf } from '../engine/components';
-import { Interior } from '../kit/houses/interior';
+import { houseWallAt, Interior, whereabouts } from '../kit/houses/interior';
 import type { DemoWorld } from '../engine/demo-world';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import { Item, Pickupable } from '../items/item-components';
@@ -19,12 +12,10 @@ import {
 	itemMatchesName,
 	listCarried,
 	slotItem,
-	compactName,
 } from '../items/inventory';
 import type { ItemInstance } from '../items/instance';
 import { coinsOf } from '../items/wallet';
 import { getDef, worthOf } from '../items/defs';
-import { whereabouts } from '../kit/houses/interior';
 import { passageDoors } from '../world/passages';
 import { inLineOfSight } from '../world/path';
 import { CELL_SIZE } from '../world/constants';
@@ -35,7 +26,6 @@ import type { GameHost } from './adapter';
 import { fightExprTags, fightProximityNote, fightRole } from './fight';
 import { isFood, isRaw } from '../items/use';
 import { Bridge } from '../kit/bridge/bridge';
-import { Prop } from '../kit/furniture/furniture';
 import { sensesOf } from '../kit/thing';
 
 /** How far a character sees, in meters, where nothing stands in the way. */
@@ -51,7 +41,7 @@ export function carriedLabels(character:GameObject):string[] {
 	const out:string[] = [];
 	for (const it of listCarried(character)) {
 		const label = pascalCase(it.name) || it.name;
-		const key = compactName(label);
+		const key = wordKey(label);
 		if (!key || seen.has(key)) {
 			continue;
 		}
@@ -177,7 +167,10 @@ function seenOf(go:GameObject, observer?:GameObject, host?:GameHost):SeenObject 
 		}
 	}
 	// A fight comes first; then everything its components tell.
-	const note = row.note || sensed.flatMap((s) => (s.note ? [s.note] : [])).join(NOTE_JOIN);
+	const said = row.note || sensed.flatMap((s) => (s.note ? [s.note] : [])).join(NOTE_JOIN);
+	// A gamemaster, whose stand-in is in no world, builds by the sides: it sees which wall a door or a window is in.
+	const wall = observer && !observer.world && go.world ? houseWallAt(go.world, go.transform.position.x, go.transform.position.z) : undefined;
+	const note = [wall ? `${wall} wall` : '', said].filter(Boolean).join(', ');
 	if (note) {
 		row.note = note;
 	}
@@ -227,8 +220,8 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost):
 		if (!go.getComponent(Named)) {
 			continue;
 		}
-		// A well or a barrel is the gamemaster's to see (its stand-in is in no world), not a character's.
-		if (go.getComponent(Prop) && character.world) {
+		// A gamemaster's stand-in is in no world.
+		if (character.world && sensesOf(go).some((s) => s.isForBuilders)) {
 			continue;
 		}
 		const gp = go.transform.position;

@@ -220,6 +220,17 @@ describe('PriorityThinkQueue', () => {
 		assert.equal(q.tick(1, new Map()).length, 0);
 	});
 
+	it('has no think to start while mayThink keeps it from starting', () => {
+		let isFree = false;
+		const q = new PriorityThinkQueue({ processInterval: 0, mayThink: () => isFree });
+		q.ensure('A', { rethinks: false, skipStart: true });
+		q.enqueueArcEnd('A', 'arc failed', 1);
+		q.tick(1, new Map());
+		assert.deepEqual([q.hasPending('A'), q.hasStartable('A')], [true, false]);
+		isFree = true;
+		assert.equal(q.hasStartable('A'), true);
+	});
+
 	it('mayThink lets a mind with no arc think', () => {
 		const q = new PriorityThinkQueue({
 			processInterval: 0,

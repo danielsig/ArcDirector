@@ -1,5 +1,6 @@
 /** What a mind knows about the world: host-authored articles, which `recall` searches beside memory. Leftover sight English is not a name. */
 
+import { wordKey, wordsOf } from '../text.js';
 import { DEFAULT_SIGHT, formatSight } from '../perception/sight.js';
 import { Axes } from '../world/axes.js';
 import { basicPluralize } from '../perception/stringifiers.js';
@@ -44,9 +45,9 @@ type ItemLike = { id:string; tags?:readonly string[] };
  * alias: a MoonMushroom tagged `mushroom` is not the FireMushroom whose alias is `mushroom`.
  */
 export function isAboutItem(entry:KnowledgeEntry, items:readonly ItemLike[]):boolean {
-	const name = entry.name.trim().toLowerCase();
-	const keys = new Set([name, ...(entry.aliases ?? []).map((alias) => alias.trim().toLowerCase())]);
-	return items.some((item) => keys.has(item.id.toLowerCase()) || (item.tags ?? []).some((tag) => tag.toLowerCase() === name));
+	const name = wordKey(entry.name);
+	const keys = new Set([name, ...(entry.aliases ?? []).map(wordKey)]);
+	return items.some((item) => keys.has(wordKey(item.id)) || (item.tags ?? []).some((tag) => wordKey(tag) === name));
 }
 
 /** `- Name: article` for each article whose name or alias equals an item id or tag. Empty when nothing matches. */
@@ -70,21 +71,16 @@ export function articlesNamedIn(entries:readonly KnowledgeEntry[], text:string):
 		.join('\n');
 }
 
-/** Lowercase words joined by single spaces, so names and multi-word aliases compare as phrases. */
-function phrase(text:string):string {
-	return text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join(' ');
-}
-
 /**
  * Articles whose name or alias `text` mentions as a whole word or phrase, most mentions first, at most `cap`.
  * How talk brings up the facts behind it: "10 gold or items of equal value" brings the article aliased `10 gold`.
  */
 export function mentionedArticles(entries:readonly KnowledgeEntry[], text:string, cap:number):KnowledgeEntry[] {
-	const said = ` ${phrase(text)} `;
+	const said = ` ${wordsOf(text)} `;
 	return entries
 		.map((entry) => ({
 			entry,
-			hits: [entry.name, ...(entry.aliases ?? [])].filter((key) => phrase(key) !== '' && said.includes(` ${phrase(key)} `)).length,
+			hits: [entry.name, ...(entry.aliases ?? [])].filter((key) => wordsOf(key) !== '' && said.includes(` ${wordsOf(key)} `)).length,
 		}))
 		.filter((row) => row.hits > 0 && row.entry.text.trim() !== '')
 		.sort((a, b) => b.hits - a.hits)
@@ -145,14 +141,14 @@ function formatEntry(entry:KnowledgeEntry):string {
 }
 
 function tokenize(query:string):string[] {
-	return query.toLowerCase().split(/[^a-z0-9]+/i).filter((t) => t.length >= MIN_TOKEN);
+	return wordsOf(query).split(' ').filter((t) => t.length >= MIN_TOKEN);
 }
 
 function scoreEntry(entry:KnowledgeEntry, query:string, tokens:string[]):number {
-	const ql = query.toLowerCase();
-	const name = entry.name.toLowerCase();
-	const aliases = (entry.aliases ?? []).map((a) => a.toLowerCase());
-	const text = entry.text.toLowerCase();
+	const ql = wordsOf(query);
+	const name = wordsOf(entry.name);
+	const aliases = (entry.aliases ?? []).map(wordsOf);
+	const text = wordsOf(entry.text);
 	let score = 0;
 	if (name === ql) {
 		score += 100;
@@ -234,14 +230,14 @@ function aPlace(name:string):string {
 }
 
 function uniqueAliases(name:string, words:string[]):string[] {
-	const seen = new Set([name.toLowerCase()]);
+	const seen = new Set([wordKey(name)]);
 	const out:string[] = [];
 	for (const raw of words) {
 		const w = raw.trim();
 		if (!w) {
 			continue;
 		}
-		const key = w.toLowerCase();
+		const key = wordKey(w);
 		if (seen.has(key)) {
 			continue;
 		}

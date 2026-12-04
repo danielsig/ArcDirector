@@ -1085,9 +1085,23 @@
 										"type": "string"
 									},
 									"choices": {
-										"type": "object",
-										"additionalProperties": {
-											"$ref": "#/$defs/arc_think"
+										"type": "array",
+										"minItems": 3,
+										"items": {
+											"type": "object",
+											"additionalProperties": false,
+											"required": [
+												"name",
+												"arc"
+											],
+											"properties": {
+												"name": {
+													"type": "string"
+												},
+												"arc": {
+													"$ref": "#/$defs/arc_think"
+												}
+											}
 										}
 									},
 									"then": {
@@ -2321,9 +2335,23 @@
 										"type": "string"
 									},
 									"choices": {
-										"type": "object",
-										"additionalProperties": {
-											"$ref": "#/$defs/arc_think"
+										"type": "array",
+										"minItems": 3,
+										"items": {
+											"type": "object",
+											"additionalProperties": false,
+											"required": [
+												"name",
+												"arc"
+											],
+											"properties": {
+												"name": {
+													"type": "string"
+												},
+												"arc": {
+													"$ref": "#/$defs/arc_think"
+												}
+											}
 										}
 									},
 									"then": {
@@ -3732,9 +3760,23 @@
 										"type": "string"
 									},
 									"choices": {
-										"type": "object",
-										"additionalProperties": {
-											"$ref": "#/$defs/arc_think"
+										"type": "array",
+										"minItems": 3,
+										"items": {
+											"type": "object",
+											"additionalProperties": false,
+											"required": [
+												"name",
+												"arc"
+											],
+											"properties": {
+												"name": {
+													"type": "string"
+												},
+												"arc": {
+													"$ref": "#/$defs/arc_think"
+												}
+											}
 										}
 									},
 									"then": {
@@ -5051,9 +5093,23 @@
 										"type": "string"
 									},
 									"choices": {
-										"type": "object",
-										"additionalProperties": {
-											"$ref": "#/$defs/arc_think"
+										"type": "array",
+										"minItems": 3,
+										"items": {
+											"type": "object",
+											"additionalProperties": false,
+											"required": [
+												"name",
+												"arc"
+											],
+											"properties": {
+												"name": {
+													"type": "string"
+												},
+												"arc": {
+													"$ref": "#/$defs/arc_think"
+												}
+											}
 										}
 									},
 									"then": {

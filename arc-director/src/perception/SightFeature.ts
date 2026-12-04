@@ -303,7 +303,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		// One with no body looks from its vantage, the world's way round: `Campfire 3 paces north`.
 		const vantage = owner instanceof Gamemaster ? owner.vantage : undefined;
 		// A gamemaster sees each thing by its name, never three of a kind folded into one word ("furnitures"): it moves
-		// and takes away things by name, and asked to fix a house's furniture, it saw none of it and built another house.
+		// and takes away things by name.
 		const relationships = owner instanceof Gamemaster ? (format.relationships ?? builtinStringifiers()).filter((s) => s.id !== tagCrowdStringifier.id && s.id !== proximityPairStringifier.id) : format.relationships;
 		const clauses = formatSightClauses(snap, { ...format, relationships, ...vantage ? { bearing: BearingMode.Absolute } : {} });
 		if (focus.length > 0) {

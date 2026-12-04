@@ -119,4 +119,53 @@ describe('save', () => {
 		assert.ok(again.findByID('drop_1'));
 		assert.deepEqual(saveWorld(again, {}).chunks.a?.changed.door_a, { components: { Door: { open: true } } }, 'its fresh state was taken first');
 	});
+
+	it('gives what the host makes again after a chunk was restored its saved state, put there before its chunk loaded or after', () => {
+		const world = chunked();
+		const putBag = (to:World, id:string, chunkID:string):Bag => {
+			const go = new GameObject(id);
+			go.addComponent(ChunkBound).chunkID = chunkID;
+			const bag = go.addComponent(Bag);
+			bag.contents = ['Rope'];
+			to.add(go);
+			return bag;
+		};
+		const fresh = captureWorld(world);
+		putBag(world, 'early', 'b');
+		world.terrain.loadAll();
+		putBag(world, 'late', 'a').contents = [];
+		const save = saveWorld(world, fresh);
+		assert.deepEqual(save.chunks.b?.changed.early?.components.Bag, { contents: ['Rope'] }, 'not part of the chunk as built');
+
+		const again = chunked();
+		restoreWorld(again, save, () => undefined);
+		again.terrain.loadAll();
+		const late = putBag(again, 'late', 'a');
+		again.terrain.adopt();
+		assert.deepEqual(late.contents, []);
+	});
+
+	it('keeps saved state no object has taken yet in the next save, and a second restore replaces it', () => {
+		const world = chunked();
+		const fresh = captureWorld(world);
+		world.terrain.loadAll();
+		const go = new GameObject('late');
+		go.addComponent(ChunkBound).chunkID = 'a';
+		go.addComponent(Bag).contents = [];
+		world.add(go);
+		const save = saveWorld(world, fresh);
+
+		const again = chunked();
+		again.terrain.loadAll();
+		restoreWorld(again, save, () => undefined);
+		assert.deepEqual(saveWorld(again, {}).chunks.a?.changed.late, save.chunks.a?.changed.late, 'not adopted, still saved');
+		restoreWorld(again, { ...save, chunks: {} }, () => undefined);
+		const late = new GameObject('late');
+		late.addComponent(ChunkBound).chunkID = 'a';
+		const bag = late.addComponent(Bag);
+		bag.contents = ['Rope'];
+		again.add(late);
+		again.terrain.adopt();
+		assert.deepEqual(bag.contents, ['Rope'], 'the first restore left nothing behind');
+	});
 });

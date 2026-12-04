@@ -50,7 +50,7 @@ export type MindQueueOpts = {
 	rethinkInterval?:number;
 	/**
 	 * May this mind start a think? Default: yes when idle, no while an arc is live.
-	 * Return true to think (host should abort the arc if it cannot overlap).
+	 * Return true to think (host should abort the arc if it cannot overlap). It may be asked many times of one think.
 	 */
 	mayThink?:(ctx:MayThink)=>boolean;
 };
@@ -62,6 +62,8 @@ export type MindQueue = {
 	isThinking(mindID:string):boolean;
 	/** A think queued for `mindID`; with `except`, one for any other reason. */
 	hasPending(mindID:string, except?:ThinkReason):boolean;
+	/** As {@link hasPending}, of a think that may start now (`mayThink`). */
+	hasStartable(mindID:string, except?:ThinkReason):boolean;
 	/** It finished a think since it joined: its opening one, or any after. */
 	hasThought(mindID:string):boolean;
 	arcOf(mindID:string):Arc | null;
@@ -157,6 +159,10 @@ export abstract class MindScheduler implements MindQueue {
 
 	public hasPending(mindID:string, except?:ThinkReason):boolean {
 		return this.rows.some((row) => row.mindID === mindID && row.reason !== except);
+	}
+
+	public hasStartable(mindID:string, except?:ThinkReason):boolean {
+		return this.rows.some((row) => row.mindID === mindID && row.reason !== except && this.allowThink(row));
 	}
 
 	public hasThought(mindID:string):boolean {

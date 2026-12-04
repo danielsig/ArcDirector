@@ -4,7 +4,8 @@ import './director/shortcuts.js';
 export * from './host.js';
 
 export type { JsonSchema } from './json.js';
-export { pascalCase } from './text.js';
+export { pascalCase, sameWords, wordKey, wordsOf } from './text.js';
+export { seeded } from './random.js';
 
 export type {
 	ChatContent, ChatContentPart, ChatImagePart, ChatMessage, ChatRole, ChatTextPart, ToolCall, ToolChoice,
@@ -56,7 +57,7 @@ export { formatSight, bearingOf, sightingOf, DEFAULT_SIGHT, DEFAULT_SIGHT_RANGE,
 export { AUDIBLE, DEFAULT_HEARING, LOUD, loudnessFor, type SoundListener, type SoundSource } from './perception/hearing.js';
 export { formatInventory, InventoryFeature } from './perception/carrying.js';
 
-export type { ConversationTurn } from './mind/mind-types.js';
+export type { ConversationTurn, FollowUpOptions, LookupRound, ProgramEnd, StepFailure } from './mind/mind-types.js';
 export { GOAL_PINNED_THINKS, type Identity, type Watches } from './character/character-types.js';
 export { Knows, KNOWS_ALL, NameBook, STRANGER, type Heard, type NameBookJSON, type Naming } from './character/NameBook.js';
 export type { TextSegment } from './character/text-with-ids.js';
@@ -139,6 +140,7 @@ export { GenreFeature, STOCK_MOBA_VERB_DEFS, STOCK_RPG_VERB_DEFS } from './genre
 export { ModelRegistry, type LiveModel } from './director/model-registry.js';
 export { DEFAULT_BATCH_WAIT, DEFAULT_MAX_PARALLEL, ModelProvider, type ModelSpec, type ProvidedModel, type ProviderConfig } from './director/ModelProvider.js';
 export { ModelSlots, URGENT, type ModelChat, type ModelRun } from './director/ModelSlots.js';
+export { TokenRatio } from './inference/TokenRatio.js';
 export { emptyInferClock } from './director/director-types.js';
 export type {
 	InferClock, KernelSource, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,

@@ -1,3 +1,4 @@
+import { wordKey } from 'arc-director';
 import { type GameObject } from '@arc-director/kindling';
 import {
 	BODY_SLOTS,
@@ -11,17 +12,13 @@ import {
 import { Container } from './item-components';
 import { isBackpack, type ItemInstance } from './instance';
 
-export function compactName(s:string):string {
-	return s.toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
 export function itemMatchesName(item:ItemInstance, name:string):boolean {
-	const want = compactName(name);
+	const want = wordKey(name);
 	return [item.id, item.name, item.defID].some((id) => {
 		if (!id) {
 			return false;
 		}
-		return id === name || compactName(id) === want;
+		return id === name || wordKey(id) === want;
 	});
 }
 

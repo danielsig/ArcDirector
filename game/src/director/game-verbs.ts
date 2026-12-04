@@ -1,17 +1,7 @@
 import { Time, distanceXZ, type GameObject } from '@arc-director/kindling';
-import {
-	DEFAULT_VERB_INSTRUCTIONS,
-	STOCK_VERBS,
-	type ArcDirector,
-	type ArcResult,
-	type Kit,
-	type RPGHost,
-	type VerbCall,
-	type VerbGate,
-	type Verbs,
-} from 'arc-director';
+import { DEFAULT_VERB_INSTRUCTIONS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type VerbCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
 import { BODY_SLOTS, Appearance, MarketplaceGate, MarketplaceNPC, Wanted, Celebrating, type BodySlot, idOf } from '../engine/components';
-import { removeFromBags, compactName } from '../items/inventory';
+import { removeFromBags } from '../items/inventory';
 import { equipItem, unequipSlot } from '../items/equip';
 import { USE_RANGE } from '../items/pickup';
 import { CharacterPose } from '../characters/CharacterPose';
@@ -34,7 +24,7 @@ type Call = VerbCall<CharacterCtx>;
 export const GAME_VERBS = [...STOCK_VERBS, 'equip', 'unequip', 'emote'];
 
 /** What the player may do in every scene where it is registered. */
-const PLAYER_VERBS = [...GAME_VERBS, 'offer', 'sit', 'sleep', 'close', 'read', 'fish'];
+const PLAYER_VERBS = [...GAME_VERBS, 'offer', 'sit', 'sleep', 'close', 'read', 'fish', 'take_quest'];
 
 /** The player's verbs: `PLAYER_VERBS`, and whatever its scene gives the rest. */
 export function playerKit(director:ArcDirector<CharacterCtx, GameObject>):Kit {
@@ -279,7 +269,7 @@ export function markThief(host:GameHost, thief:GameObject, item:string, fromID:s
 	if (fromID) {
 		mark.fromID = fromID;
 	}
-	if (!mark.items.some((it) => compactName(it) === compactName(item))) {
+	if (!mark.items.some((it) => wordKey(it) === wordKey(item))) {
 		mark.items.push(item);
 	}
 	host.world.setMessage(`Theft — ${idOf(thief)} took ${item}`);

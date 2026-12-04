@@ -6,6 +6,7 @@ import { Reading } from '../characters/Reading';
 import { Seated } from '../characters/Seated';
 import { NPCInput } from '../characters/NPCInput';
 import { BoxCollider, HumanBody, Lock, MarketplaceNPC, idOf } from '../engine/components';
+import { FURNITURE } from '../kit/furniture/furniture';
 import { Interior } from '../kit/houses/interior';
 import { ITEM_DEFS } from '../items/defs';
 import { listCarried, itemMatchesName } from '../items/inventory';
@@ -21,7 +22,7 @@ import { doExamine } from './perception';
 import { doTransfer, transferRefusal, useOn } from './items';
 import { attackFor, attackVerbFor, fightRole } from './fight';
 import { Chest, chestHolding, findChestHolding } from '../kit/chests/chest';
-import { openDoorAhead } from '../kit/door/door';
+import { Door, openDoorAhead } from '../kit/door/door';
 
 /** How close a character comes to act on something, and to count as there. */
 const REACH = USE_RANGE * 0.55;
@@ -30,10 +31,10 @@ const REACH = USE_RANGE * 0.55;
  * Ground position and facing of `go`, on the XZ plane, and how far its edge is from there ({@link sizeOf}). A vendor
  * faces out across their counter, to its customer side, wherever they turn to talk: where their buyers line up.
  */
-/** The way `go` faces: a house out of its door, anything else as it looks. */
+/** The way `go` faces: a house out of its door, a gate out through it, dressing with its back the way its yaw looks, anything else as it looks. */
 function yawOf(go:GameObject):number {
-	const facing = go.getComponent(Interior)?.facing;
-	return facing ? yawToward(facing.x, facing.z) : lookYaw(go);
+	const facing = go.getComponent(Interior)?.facing ?? go.getComponent(Door)?.front;
+	return facing ? yawToward(facing.x, facing.z) : lookYaw(go) + (go.name.startsWith(FURNITURE) ? Math.PI : 0);
 }
 
 function poseOf(host:GameHost, go:GameObject):Pose {

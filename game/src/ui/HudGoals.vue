@@ -306,6 +306,7 @@ onBeforeUnmount(() => {
 				<span class="tip" aria-hidden="true">{{ o.name }}</span>
 			</span>
 		</template>
+		<span v-if="hud.goals.left.now" class="now">{{ hud.goals.left.now }}</span>
 		<span v-if="swapping" class="clash" aria-hidden="true">
 			<span class="clash-ring" :class="`hue-${swapping[0]}`" />
 			<span class="clash-ring late" :class="`hue-${swapping[1]}`" />
@@ -599,6 +600,24 @@ onBeforeUnmount(() => {
 	opacity: 1;
 	transform: translate(-50%, 0);
 	z-index: 5;
+}
+
+/* What to do now, on parchment under the middle of the track */
+.now {
+	position: absolute;
+	top: calc(100% + 8px);
+	left: 50%;
+	width: max-content;
+	max-width: 240px;
+	padding: 4px 10px;
+	font: 600 13px/1.3 var(--font);
+	text-align: center;
+	color: var(--ink);
+	background: var(--parchment);
+	border: var(--line-thin) solid var(--ink);
+	border-radius: var(--radius-small);
+	box-shadow: var(--shadow);
+	transform: translateX(-50%);
 }
 
 /* A small star glinting on a reached orb's glass now and then */

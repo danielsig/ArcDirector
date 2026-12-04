@@ -500,7 +500,8 @@ describe('scene play', () => {
 			if (!req.thread) {
 				return 'OK';
 			}
-			prompts.push(req.messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join(' '));
+			// What it is told this think: its whole prompt, or the newest turn of a follow-up.
+			prompts.push(req.messages.map((m) => (typeof m.content === 'string' ? m.content : '')).slice(req.messages.length > 2 ? -1 : 0).join(' '));
 			return thinks++ === 0 ? 'go_to(Foe)' : 'command(who=units, arc=say(text=Here.))';
 		}), { judge: (w) => w.hasFallen('B') });
 		assert.equal(listed, true);

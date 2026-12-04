@@ -17,7 +17,9 @@ import HudAiLog from './HudAiLog.vue';
 import HudSay from './HudSay.vue';
 import HudMenu from './HudMenu.vue';
 import HudQuick from './HudQuick.vue';
+import HudBoard from './HudBoard.vue';
 import HudGuide from './HudGuide.vue';
+import HudInvitation from './HudInvitation.vue';
 import HudToast from './HudToast.vue';
 import HudStats from './HudStats.vue';
 import HudFPS from './HudFPS.vue';
@@ -48,12 +50,15 @@ const live = usePrefs();
 		<HudTouch v-if="hud.touch && live.player !== 'camera' && !hud.menuOpen" :hud="hud" />
 		<HudMessage :hud="hud" />
 		<HudModelName :hud="hud" />
+		<!-- Before the invitation and the talk, whose buttons Tab reaches from its field. -->
+		<HudSay :hud="hud" />
+		<HudInvitation v-if="hud.sayOpen && hud.starters.length > 0 && !hud.menuOpen" :hud="hud" />
 		<HudAgent v-if="hud.agent && !hud.menuOpen" :hud="hud" />
 		<HudChat v-else-if="!hud.agent" :hud="hud" />
 		<HudAiLog :hud="hud" />
-		<HudSay :hud="hud" />
 		<HudMinimap :hud="hud" />
 		<HudGuide :hud="hud" :sceneID="sceneID" />
+		<HudBoard :hud="hud" />
 		<HudQuick :hud="hud" @scenes="emit('scenes')" />
 		<HudMenu :hud="hud" @scenes="emit('scenes')" />
 		<HudToast :hud="hud" />

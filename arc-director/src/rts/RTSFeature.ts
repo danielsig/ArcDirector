@@ -55,7 +55,7 @@ export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Its kinds, and whatever it describes: units, buildings, sites and nodes, though the world does not place them yet. */
-	public override knows(name:string):boolean {
+	public override isKnown(name:string):boolean {
 		return !!this._rts?.spec(name) || this._host.describe(name) !== undefined;
 	}
 

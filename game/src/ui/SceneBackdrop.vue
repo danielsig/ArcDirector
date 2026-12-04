@@ -3,7 +3,10 @@ import { onMounted, onUnmounted, ref } from 'vue';
 import { Showcase } from '../engine/Showcase';
 import { preloadArt } from '../render/preload-art';
 
-/** One scene, live and circled by the camera, behind the main menu. Remount (a new `key`) to switch scenes. */
+/**
+ * One scene, live and circled by the camera, behind the main menu. Remount (a new `key`) to switch scenes. A scene that was shown
+ * is parked in {@link Showcase.parked} when it unmounts.
+ */
 const props = defineProps<{
 	sceneID:string;
 }>();
@@ -14,16 +17,23 @@ let game:Showcase | null = null;
 let dead = false;
 
 onMounted(async () => {
-	try {
-		await preloadArt();
+	game = Showcase.parked.get(props.sceneID) ?? null;
+	Showcase.parked.delete(props.sceneID);
+	if (!game) {
+		try {
+			await preloadArt();
+		}
+		catch (err) {
+			console.error(err);
+		}
+		if (dead || !host.value) {
+			return;
+		}
+		game = new Showcase(props.sceneID);
 	}
-	catch (err) {
-		console.error(err);
-	}
-	if (dead || !host.value) {
+	if (!host.value) {
 		return;
 	}
-	game = new Showcase(props.sceneID);
 	game.mount(host.value);
 	game.start();
 	// Fade in once its art is in and shadows and lighting have settled, not mid-load.
@@ -35,7 +45,14 @@ onMounted(async () => {
 
 onUnmounted(() => {
 	dead = true;
-	game?.dispose();
+	if (game && shown.value) {
+		game.stop();
+		game.canvas?.remove();
+		Showcase.parked.set(props.sceneID, game);
+	}
+	else {
+		game?.dispose();
+	}
 	game = null;
 });
 </script>

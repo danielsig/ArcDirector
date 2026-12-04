@@ -2,6 +2,7 @@ import { emptyInferClock, type HttpLoadConfig, type InferClock, type ReasoningOp
 import { prefs, type LoadPref, type Prefs } from '../prefs';
 import { characterOptions, resolvePlayerKind } from '../render/character-models';
 import type { RenderStats } from '@arc-director/kindling';
+import type { BoardQuest } from '../engine/demo-world';
 import type { PerfStats } from '../engine/PerfHistory';
 import { readURLStats } from '../engine/url-view';
 import type { BenchKind, BenchRow } from '../director/bench';
@@ -140,6 +141,8 @@ export type GoalColor = 'gold' | 'blue' | 'red';
 export type HudGoalSide = {
 	color:GoalColor;
 	goals:HudGoal[];
+	/** What to do now, said under the track. */
+	now?:string;
 };
 
 /**
@@ -242,7 +245,9 @@ export type HudFrame = {
 	chat:HudChatLine[];
 	/** The gamemaster of the scene's `agentChat` is thinking. */
 	agentThinking:boolean;
-	/** Its latest thinks, oldest first. */
+	/** What was made for the player's last request can be taken back. */
+	canUndo:boolean;
+	/** The gamemaster's latest thinks, oldest first. */
 	agentThinks:HudThink[];
 	aiLog:HudAiLogEntry[];
 	/** The latest thinks, oldest first; kept up only while the AI log is open. */
@@ -284,6 +289,8 @@ export type HudUI = {
 	menuOpen:boolean;
 	/** The scene's brief and the keys. A scene's first visit opens it; later visits only its button. */
 	guideOpen:boolean;
+	/** The quests on the board the player reads, or null. */
+	board:readonly BoardQuest[] | null;
 	/** Last pause-menu page this session. Not persisted. */
 	menuPage:MenuPage;
 	menuNotice:string;
@@ -311,6 +318,8 @@ export type HudUI = {
 	minimapFollow:boolean;
 	/** The gamemaster the player talks with over the world (`Scene.agentChat`), in place of the chat panel; `''` for none. */
 	agent:string;
+	/** The scene's `starters`, until the player has asked for something. */
+	starters:readonly string[];
 };
 
 /** The HUD's one reactive object, both halves. */
@@ -344,6 +353,7 @@ export function emptyHud():HudModel {
 		speech: [],
 		chat: [],
 		agentThinking: false,
+		canUndo: false,
 		agentThinks: [],
 		aiLog: [],
 		thinks: [],
@@ -372,6 +382,7 @@ export function emptyHud():HudModel {
 		sayOffers: {},
 		menuOpen: false,
 		guideOpen: false,
+		board: null,
 		menuPage: 'testing',
 		menuNotice: '',
 		savedUTC: '',
@@ -386,5 +397,6 @@ export function emptyHud():HudModel {
 		statsOverlay: readURLStats(),
 		minimapFollow: true,
 		agent: '',
+		starters: [],
 	};
 }

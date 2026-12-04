@@ -9,14 +9,15 @@ import { feelingsIn, type FeelingLevels } from '../character/feeling.js';
 export type MemoryCategory = 'episodic' | 'semantic' | 'identity';
 
 /** A fact the library tracks that a memory is true only while it is so: the code that ends the fact drops the memory. */
-export interface RestsOn {
+export type RestsOn =
 	/** Its holder cannot tell this one (an id) by name: learning the name ends it (`withAcquaintance`). */
-	unknown:string;
-}
+	| { unknown:string }
+	/** This one (an id) stands as it was made: taking it back ends it (`withWorldbuilding`). */
+	| { made:string };
 
 /** Whether `held` (a memory, a line, a result) rests on `fact`. */
 export function restsOnFact(held:{ restsOn?:RestsOn }, fact:RestsOn):boolean {
-	return held.restsOn?.unknown === fact.unknown;
+	return Object.entries(fact).every(([key, id]) => (held.restsOn as Record<string, string> | undefined)?.[key] === id);
 }
 
 export interface MemoryRecord {
@@ -450,6 +451,13 @@ export class MemoryPool {
 			},
 			holding: () => this._holding,
 		} satisfies MemoryPoolFields);
+	}
+
+	/** No memory has a meaning ({@link MemoryRecord.embedding}) any more: another model embeds. */
+	public forgetMeaning():void {
+		this._records.forEach((record) => {
+			record.embedding = undefined;
+		});
 	}
 
 	/**

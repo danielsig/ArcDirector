@@ -1,5 +1,5 @@
 import { Time, distanceXZ, yawToForward, type GameObject } from '@arc-director/kindling';
-import { showNamingText, type ArcResult, type SpeechUtterance, type VerbCall } from 'arc-director';
+import { showNamingText, type ArcResult, type SpeechUtterance, type VerbCall, sameWords } from 'arc-director';
 import { HumanBody, Named, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { coinsOf } from '../items/wallet';
@@ -91,7 +91,7 @@ export function playerSayCatalog(host:GameHost):SayCatalog {
 }
 
 export function parseDirectedLine(spoken:string, peers:string[] = []):{ to:string; text:string } | undefined {
-	const at = spoken.match(/^@(\S+)\s+([\s\S]+)$/);
+	const at = spoken.match(/^@([^\s,:]+)[,:]?\s+([\s\S]+)$/);
 	if (at) {
 		const text = at[2].trim();
 		if (!text) {
@@ -112,8 +112,8 @@ export function parseDirectedLine(spoken:string, peers:string[] = []):{ to:strin
 }
 
 function matchPeer(raw:string, peers:string[]):string | undefined {
-	const want = raw.replace(/^@/, '').toLowerCase();
-	return peers.find((p) => p.toLowerCase() === want);
+	const want = raw.replace(/^@/, '');
+	return peers.find((p) => sameWords(p, want));
 }
 
 export function talkOthers(world:DemoWorld, speakerID:string):string[] {
@@ -150,11 +150,16 @@ export function playerSay(host:GameHost, text:string):void {
 		return;
 	}
 	const directed = parseDirectedLine(spoken, talkOthers(host.world, 'Player'));
-	const line = directed?.text ?? spoken;
+	// A name after an `@` amid the line is said as the name.
+	const line = (directed?.text ?? spoken).replace(/(?<=^|\s)@(?=\w)/g, '');
 	// Said to no one by name: in a gamemaster's chat, to the gamemaster, whoever stands in front (a person it made took every
 	// request after); else to the one in front who can answer (the rest only overhear it), else to the gamemaster.
 	const answers = nearbyTalkPeers(host.world, 'Player').filter((id) => !!host.arc?.character(id)?.mind);
 	const to = directed?.to ?? host.scene.agentChat ?? facedPeer(host.world, 'Player', answers) ?? host.arc?.gamemasters()[0]?.id;
+	if (to !== undefined && host.arc?.gamemaster(to)) {
+		// A request: what is made for it can be taken back as one.
+		host.arc.getWorldbuilding()?.markUndo();
+	}
 	// A step, as a slash command is: a character of a crowd it names thinks for itself to answer (`withOwnMind`).
 	host.enactPlayer([{ verb: 'say', args: { text: line, ...to === undefined ? {} : { to } } }]).then(
 		(result) => result.status !== 'ok' && host.world.setMessage(showNamingText(result.reason ?? 'no one heard')),
@@ -186,7 +191,7 @@ export function talkNames(host:GameHost, id:string):string[] {
 		if (!name) {
 			return;
 		}
-		if (out.some((row) => row.toLowerCase() === name.toLowerCase())) {
+		if (out.some((row) => sameWords(row, name))) {
 			return;
 		}
 		out.push(name);

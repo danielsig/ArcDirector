@@ -685,7 +685,7 @@ describe('stock tactics, as alias verbs', () => {
 		const game = new Game();
 		const prompts:string[] = [];
 		const director = await start(game, () => undefined, (d) => d.addFake({ chat: (req) => {
-			prompts.push(req.messages.map((m) => String(m.content)).join('\n'));
+			prompts.push(String(req.messages.at(-1)!.content));
 			return { content: 'wait(seconds=1)', toolCalls: [] };
 		} }));
 		// The commander's own: it runs once, and has run its course.

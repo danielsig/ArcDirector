@@ -12,6 +12,9 @@ import { centroid, distance } from '../world/vec.js';
 import { RESERVED_TAGS, type Vec } from '../world/world-types.js';
 import { clusterMarks, DEFAULT_FAR, DEFAULT_YOU_SYMBOL, distinctMarks, drawMapPicture, formatLegend, frameOf, isInView, mapView, MapLabel, parseMapZoom, shareOf, type Landmark, type MapOptions, type Mark } from './map.js';
 
+/** A mind's own name on its map. */
+const YOU = 'you';
+
 /** Who a mind looks at the map as, and from where. */
 export interface Viewpoint {
 	id:string;
@@ -72,7 +75,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!home) {
 			return undefined;
 		}
-		const target = at === undefined ? undefined : idsOf(mind.persona.names)(at);
+		const target = at === undefined || at.toLowerCase() === YOU ? undefined : idsOf(mind.persona.names)(at);
 		const center = target === undefined ? home.point : this.pointOf(target);
 		const isInReach = center && (target === undefined || distance(center, home.point) <= this.reach(mind));
 		const view = isInReach ? { ...mapView(center, home.axes, zoom, this._options), at: target } : undefined;
@@ -87,7 +90,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 			const point = mark.id === home.id ? undefined : this.pointOf(mark.id);
 			return point ? { ...mark, ...shareOf(view, point, home.axes) } : [];
 		}).filter(isInView).map((mark) => ({ ...mark, name: this.labelOf(mind, mark) }));
-		const self = { name: 'you', symbol: this.you, ...shareOf(view, home.point, home.axes) };
+		const self = { name: YOU, symbol: this.you, ...shareOf(view, home.point, home.axes) };
 		const all = distinctMarks([self, ...shown.map(({ name, symbol, x, y }) => ({ name, symbol, x, y }))]).filter(isInView);
 		const frame = frameOf(drawing.colors, all);
 		const marks = all.map((mark) => ({ ...mark, x: (mark.x - frame.x) / frame.size, y: (mark.y - frame.y) / frame.size }));

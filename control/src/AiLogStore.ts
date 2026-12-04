@@ -7,8 +7,11 @@ import { filterAiLog, isRecord, type AiLogPost, type AiLogQuery, type AiLogRow, 
 /** `<repo>/logs/ai`, gitignored. */
 export const AI_LOG_DIR = fileURLToPath(new URL('../../logs/ai/', import.meta.url));
 
-/** Files kept, across all sessions: a session id is a throwaway name, and pages without one log too. */
-export const AI_LOG_KEEP = 10;
+/**
+ * Bytes kept, across all sessions: a session id is a throwaway name, and pages without one log too. A size, not a count
+ * of runs: a restart of the scene writes next to nothing, and drops no run that was played.
+ */
+export const AI_LOG_BYTES = 64 * 1024 * 1024;
 
 /** A stored run, as `list` gives it. */
 export type AiLogFile = AiLogRun & {
@@ -23,17 +26,17 @@ export type AiLogRead = AiLogFile & {
 };
 
 /**
- * The AI log of each run, kept on disk so a reload loses nothing: one JSON-lines file per run, the newest `keep`
- * kept. Line one is the run; rows follow as they arrive. A response format is written once per file, before the first
- * row that asks for it, as `{ schemaID, schema }`, and rows name it by that id.
+ * The AI log of each run, kept on disk so a reload loses nothing: one JSON-lines file per run, the newest that fit in
+ * the byte budget kept, and the newest always. Line one is the run; rows follow as they arrive. A response format is
+ * written once per file, before the first row that asks for it, as `{ schemaID, schema }`, and rows name it by that id.
  */
 export class AiLogStore {
 	/** Per file, the ids of the schemas written to it. */
 	private readonly _written = new Map<string, Set<string>>();
 
-	constructor(public readonly dir = AI_LOG_DIR, private readonly _keep = AI_LOG_KEEP) {}
+	constructor(public readonly dir = AI_LOG_DIR, private readonly _bytes = AI_LOG_BYTES) {}
 
-	/** Appends a row to its run's file, starting the file (and dropping the oldest past `keep`) on its first row. */
+	/** Appends a row to its run's file, starting the file (and dropping the oldest past the byte budget) on its first row. */
 	public write(post:AiLogPost):void {
 		if (typeof post.run?.started !== 'string' || typeof post.row?.seq !== 'number' || typeof post.row.message !== 'string') {
 			throw new Error('not an AI log row');
@@ -62,9 +65,13 @@ export class AiLogStore {
 		lines.push(JSON.stringify(row));
 		fs.appendFileSync(full, `${lines.join('\n')}\n`);
 		if (fresh) {
-			for (const old of this.files().slice(this._keep)) {
-				fs.rmSync(path.join(this.dir, old), { force: true });
-				this._written.delete(old);
+			let bytes = 0;
+			for (const [i, kept] of this.files().entries()) {
+				bytes += fs.statSync(path.join(this.dir, kept)).size;
+				if (i > 0 && bytes > this._bytes) {
+					fs.rmSync(path.join(this.dir, kept), { force: true });
+					this._written.delete(kept);
+				}
 			}
 		}
 	}

@@ -169,7 +169,7 @@ export function dungeonTheme():Score {
 		);
 	});
 
-	return piece({ bpm: 60, gain: 0.9, id: 'dungeon', title: 'Dungeon Crawl', filters: [reverb({ mix: 0.36, decay: 0.52, tone: 1900 })] }, [
+	return piece({ bpm: 60, gain: 0.45, id: 'dungeon', title: 'Dungeon Crawl', filters: [reverb({ mix: 0.36, decay: 0.52, tone: 1900 })] }, [
 		// I. The twelve-string breaks the chords.
 		...variation({ cello: pp, choir: p, chorale: true, guitar: mp }),
 		// II. Cello string crossing and a descant.
@@ -316,7 +316,7 @@ export function glenTheme():Score {
 		);
 	});
 
-	return piece({ bpm: 96, gain: 0.9, id: 'glen', title: 'River Glen', filters: [reverb({ mix: 0.4, decay: 0.3, size: 0.8 })] }, [
+	return piece({ bpm: 96, gain: 0.45, id: 'glen', title: 'River Glen', filters: [reverb({ mix: 0.4, decay: 0.3, size: 0.8 })] }, [
 		...strain(GLEN_INTRO, { koto: 'pluck', touch: f }),
 		...strain(GLEN_THEME, { koto: 'rock', touch: mf, flute: true }),
 		...strain(GLEN_THEME, { koto: 'rock', touch: mf, flute: true, guitar: true }),
@@ -494,7 +494,7 @@ export function workshopTheme():Score {
 		);
 	});
 
-	return piece({ bpm: 112, gain: 0.55, id: 'workshop', title: 'Workshop', start: 8, filters: [reverb({ mix: 0.38, decay: 0.36, size: 0.8 })] }, [
+	return piece({ bpm: 112, gain: 0.28, id: 'workshop', title: 'Workshop', start: 8, filters: [reverb({ mix: 0.38, decay: 0.36, size: 0.8 })] }, [
 		// The empty meadow: a horn calls over the harp.
 		...strain(WORKSHOP_INTRO.slice(0, 4), { horn: mp, harp: mf }),
 		// The low strings start to gallop under the second call, the violins shadow it, and a timpani roll leads in.

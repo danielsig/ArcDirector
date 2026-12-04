@@ -1,3 +1,4 @@
+import { sameWords, wordsOf } from '../text.js';
 import { firstStep, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
 import { argBase, groupTargets } from '../arc/stock-verbs.js';
 import { sayToOf, type ArcRunner } from '../character/arc-runner.js';
@@ -29,7 +30,6 @@ import {
 	speechMentionsName,
 	talkLine,
 	uniqueNames,
-	wordsOf,
 	type Muffled,
 	type SayTone,
 	type SayToneDef,
@@ -219,9 +219,8 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** A character it listens through, or a host-facing name that `names()` maps back to one (`Herbalist` for Fern). */
 	private listenerFor(id:string):ArcRunner<TCtx> | undefined {
 		const listeners = this.listeners();
-		const want = id.trim().toLowerCase();
 		return listeners.find(([key]) => key === id)?.[1]
-			?? (want ? listeners.find(([key]) => key.toLowerCase() === want || listenerNames(this.sense, key).some((n) => n.trim().toLowerCase() === want))?.[1] : undefined);
+			?? (id.trim() ? listeners.find(([key]) => sameWords(key, id) || listenerNames(this.sense, key).some((n) => sameWords(n, id)))?.[1] : undefined);
 	}
 
 	/** `id` as `observerID`'s mind names it. */

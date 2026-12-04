@@ -24,6 +24,9 @@ const HELD:Record<string, { meshID:string; grip:Grip; hand?:Hand }> = {
 	wooden_torch: { meshID: 'held_torch', grip: { turn: degrees(90, 0, 179.7) } },
 };
 
+/** The model item def `defID` shows in the hand, if it has one. */
+export const heldMesh = (defID:string):string | undefined => HELD[defID]?.meshID;
+
 /** Torch flame frames per second. */
 const FLAME_FPS = 10;
 

@@ -19,6 +19,8 @@ export type TerrainKind = {
 	climb?:Climb;
 	/** Drawn as land (cliff tiles, rivers on clifftops, woods), not as a block. */
 	land?:true;
+	/** Soft ground drawn with the lawn: it slopes into water, in no flagstones. */
+	lawn?:true;
 	/** One board down the middle of the cell (`thin-wall.ts`). */
 	thin?:true;
 	/** Water is drawn here (open water, and the deck of a footbridge over it). */
@@ -30,7 +32,8 @@ export type TerrainKind = {
 const KINDS = {
 	floor: { surface: 'floor', deck: STONE_Y },
 	stairs: { surface: 'floor', deck: STONE_Y, climb: {} },
-	grass: { surface: 'meadow', deck: GRASS_Y, nature: true },
+	grass: { surface: 'meadow', deck: GRASS_Y, nature: true, lawn: true },
+	sand: { surface: 'sand', deck: GRASS_Y, nature: true, lawn: true },
 	plank: { surface: 'wood', deck: PLANK_Y, nature: true },
 	bridge: { surface: 'wood', deck: DECK_TOP, water: true },
 	water: { surface: 'water', deck: WATER_LOWER_Y, wade: true, water: true, nature: true },

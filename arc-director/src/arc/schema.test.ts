@@ -51,7 +51,7 @@ describe('replySchema constraints', () => {
 		assert.equal(branch(schema, 'step', 'think'), undefined, 'not at the root, nor in a loop or a when');
 		assert.deepEqual(branch(schema, 'step', 'if').properties!.else, { $ref: '#/$defs/arc_think' });
 		assert.deepEqual(branch(schema, 'step', 'if').properties!.cond, { $ref: '#/$defs/arc' });
-		assert.deepEqual(branch(schema, 'step', 'choose').properties!.choices.additionalProperties, { $ref: '#/$defs/arc_think' });
+		assert.deepEqual(branch(schema, 'step', 'choose').properties!.choices.items!.properties!.arc, { $ref: '#/$defs/arc_think' });
 		assert.deepEqual(branch(schema, 'step', 'maybe').properties!.arc, { $ref: '#/$defs/arc' });
 		const listed = replySchema(own, {}, [...DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, 'maybe.arc']);
 		assert.deepEqual(branch(listed, 'step', 'maybe').properties!.arc, { $ref: '#/$defs/arc_think' });

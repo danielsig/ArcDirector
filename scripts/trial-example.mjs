@@ -18,8 +18,8 @@ export default {
 	variants: {
 		base: {},
 		rule: { append: RULE },
-		// The same line at the end of the user message, nearest the reply.
-		ruleLast: { in: 'user', at: -1, append: RULE },
+		// The same line at the end of the first user message, which a think's later requests keep.
+		ruleLast: { in: 'user', at: 0, append: RULE },
 	},
 	tasks: [
 		{

@@ -6,6 +6,7 @@ import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
 import { dummyEntity } from '../expr/natives.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
+import { sleep } from '../turn.js';
 import type { Transfer } from '../world/world-types.js';
 import type { QuestEvent } from './QuestsFeature.js';
 import { showNamingText } from './text-with-ids.js';
@@ -194,5 +195,124 @@ describe('QuestsFeature', () => {
 		assert.match(found!.rows[0], /FetchFlour/);
 		assert.equal((await again.run('drop_quest(FetchFlour)')).status, 'ok');
 		assert.deepEqual(again.director.getQuests()!.quests, []);
+	});
+});
+
+const CAVE = `quest(ClearCave, on=Board, text="Bring Sheriff a claw") {
+	ending(done, when=flag("claw") && isNear(me, Sheriff, 5), escrow=true) {
+		transfer(from=Sheriff, to=me, give={"gold":30})
+		tag(me, Hero)
+	}
+}`;
+
+describe('a quest on a board', () => {
+	/** {@link glen} with a kit that takes and posts quests, and whoever stands apart `at` so far east: the Board at 0. */
+	async function board(flags = new Set<string>(), at:Record<string, number> = {}) {
+		const out = await glen(flags, { Mira: 20, Sheriff: 50 });
+		const { director } = out;
+		director.withWorld({
+			...director.world!,
+			geometry: { ...OPEN_WORLD.geometry!, getPose: (id) => ({ point: [at[id] ?? 0, 0], facing: [0, 1] }) },
+			routes: {
+				...OPEN_WORLD.routes!,
+				steerToward: (id, point) => {
+					at[id] = point?.[0] ?? at[id] ?? 0;
+					return !!point;
+				},
+			},
+		});
+		director.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [...CHARACTERS, 'Sheriff'].filter((id) => id !== ctx.id).map((id) => dummyEntity(id)), items: [], nearRadius: 8 }));
+		for (const id of ['Mira', 'Bram', 'Player', 'Sheriff']) {
+			director.character(id)!.kit = { verbs: ['say', 'wait', 'quest', 'take_quest', 'drop_quest', 'tag', 'untag'] };
+		}
+		/** `text` as `id`'s own step, its walk ticked to the end. */
+		const as = async (id:string, text:string):Promise<ArcResult> => {
+			const runner = director.character(id)!;
+			let result:ArcResult | undefined;
+			void runner.enact(parseArcText(text, runner.activeVerbs())).then((r) => {
+				result = r;
+			});
+			for (let i = 0; i < 100 && !result; i++) {
+				director.tick(0.2);
+				await sleep(1);
+			}
+			return result!;
+		};
+		const reason = (r:ArcResult):string => showNamingText(r.reason ?? '');
+		return { ...out, as, at, reason, quests: director.getQuests()! };
+	}
+
+	it('is put up by a gamemaster from anywhere, read by minds at the board alone, and taken once, by whoever comes first', async () => {
+		const flags = new Set<string>();
+		const { director, run, as, at, events, gold, quests, reason } = await board(flags, { Mira: 40, Bram: 2, Player: 3, Sheriff: 100 });
+		assert.equal((await run(CAVE)).status, 'ok');
+		assert.equal(gold.Sheriff, 20, 'the reward is set aside as it is put up');
+		assert.deepEqual(quests.postedOn('Board').map((q) => q.name), ['ClearCave']);
+		const line = (id:string):string | undefined => quests.promptPart(director.character(id)!.mind!)?.quests;
+		assert.match(line('Bram')!, /^- ClearCave, up on Board for the taking, from Gamemaster: Bring Sheriff a claw\. Ends: done when flag\("claw"\) && isNear\(me, Sheriff, 5\) → Sheriff pays who takes it 30 gold\.$/);
+		assert.equal(line('Mira'), undefined, 'too far to read it');
+		const took = await as('Mira', 'take_quest(ClearCave)');
+		assert.equal(took.status, 'ok');
+		assert.match(reason(took), /took ClearCave from Board: Bring Sheriff a claw/);
+		assert.ok(Math.abs(at.Mira) < 8, 'she went there');
+		assert.match(line('Mira')!, /^- ClearCave, from Gamemaster: .*Sheriff pays you 30 gold/);
+		assert.match(reason(await as('Bram', 'take_quest(ClearCave)')), /no quest called ClearCave is up/);
+		flags.add('claw');
+		at.Mira = 98;
+		director.tick(0.1);
+		await sleep(5);
+		assert.deepEqual(events.map((e) => e.kind), ['posted', 'taken', 'ended']);
+		assert.equal(gold.Mira, 50);
+		assert.deepEqual(director.character('Mira')!.tags, ['Hero'], 'me in its block is who took it');
+	});
+
+	it('goes back up when its taker drops it or leaves, and comes down for its poster, the reward back', async () => {
+		const { director, run, as, gold, quests } = await board();
+		await run(CAVE);
+		await as('Mira', 'take_quest(ClearCave)');
+		const saved = director.toJSON();
+		assert.equal((await as('Mira', 'drop_quest(ClearCave)')).status, 'ok');
+		assert.equal(quests.postedOn('Board').length, 1);
+		await as('Bram', 'take_quest(ClearCave)');
+		director.removeCharacter('Bram');
+		assert.equal(quests.postedOn('Board').length, 1);
+		assert.equal(gold.Sheriff, 20, 'set aside still');
+		assert.equal((await run('drop_quest(ClearCave)')).status, 'ok');
+		assert.equal(gold.Sheriff, 50);
+		const again = await board();
+		again.director.load(saved);
+		assert.deepEqual(again.quests.quests.map((q) => [q.on, q.holders]), [['Board', ['Mira']]]);
+	});
+
+	it('up for everyone gives each taker a copy of its own, its reward set aside as it is taken', async () => {
+		const { run, as, gold, quests, reason } = await board();
+		await run(CAVE.replace('on=Board', 'on=Board, each=true'));
+		assert.equal(gold.Sheriff, 50);
+		assert.equal((await as('Mira', 'take_quest(ClearCave)')).status, 'ok');
+		assert.equal(gold.Sheriff, 20);
+		assert.match(reason(await as('Mira', 'take_quest(ClearCave)')), /taken ClearCave already/);
+		assert.match(reason(await as('Bram', 'take_quest(ClearCave)')), /cannot be set aside: Sheriff has only 20 gold/);
+		assert.equal(quests.postedOn('Board').length, 1);
+	});
+
+	it('is put up by a character who goes there, and pays only from who writes it', async () => {
+		const { as, at, gold, quests, reason } = await board(new Set(), { Mira: 30, Sheriff: 60 });
+		assert.match(reason(await as('Mira', CAVE)), /pays only from you, not Sheriff/);
+		assert.match(reason(await as('Mira', CAVE.replace('on=Board', 'giver=Sheriff, on=Board'))), /pays only from you/);
+		at.Mira = 30;
+		assert.equal((await as('Mira', CAVE.replace('from=Sheriff', 'from=Mira').replace('"gold":30', '"gold":10'))).status, 'ok');
+		assert.ok(Math.abs(at.Mira) < 8, 'she went to the Board');
+		assert.equal(gold.Mira, 10);
+		assert.equal(quests.postedOn('Board')[0].giver, 'Mira');
+	});
+
+	it('has a clerk: she registers those by her with a tag of her own, and no other', async () => {
+		const { director, as, at, run, reason } = await board(new Set(), { Player: 3, Bram: 50 });
+		await run('tag(Mira, GuildMember)');
+		assert.match(reason(await as('Mira', 'tag(Player, King)')), /only a tag you have: GuildMember/);
+		assert.match(reason(await as('Mira', 'tag(Bram, GuildMember)')), /Bram is not by you/);
+		at.Player = 2;
+		assert.equal((await as('Mira', 'tag(Player, "Guild member")')).status, 'ok');
+		assert.deepEqual(director.character('Player')!.tags, ['GuildMember']);
 	});
 });

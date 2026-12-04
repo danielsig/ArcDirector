@@ -39,7 +39,8 @@ export function soloCharacter<TCtx>(opts:SoloOptions<TCtx>, json?:CharacterJSON)
 	const mind = json?.mind ? Mind.fromJSON<TCtx>(json.mind) : new Mind<TCtx>();
 	fields.setMind(mind);
 	const { provider, modelID = '', vision = isVisionModel(modelID), contextTokens, thinking = true, promptStyle = 'full', jsonOnly = false } = opts;
-	const model:MindModel = { run: new ModelSlots(Infinity, 0).on(provider, modelID).run, vision, contextTokens, thinking, promptStyle, jsonOnly };
+	const slots = new ModelSlots(Infinity, 0);
+	const model:MindModel = { run: slots.on(provider, modelID).run, vision, contextTokens, tokens: slots.tokens, thinking, promptStyle, jsonOnly };
 	const tools = { ...mindTools<TCtx>(), ...talk && { earshot: talk.tool }, ...opts.tools };
 	internalsOf(mind).attach(character, { ...opts, tools, senses: { ...opts.senses, ...talk && { earshot: talk.earshot } }, features: [...opts.features ?? [], ...talk ? [talk] : []], thinksWith: () => model, defaults: { minThinkInterval: 30, ...opts } });
 	if (talk) {

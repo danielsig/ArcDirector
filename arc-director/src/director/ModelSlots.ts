@@ -1,4 +1,5 @@
 import { thoughtTokens, type ChatRequest, type ChatResponse, type InferenceProvider } from '../inference/provider.js';
+import { TokenRatio } from '../inference/TokenRatio.js';
 
 /** A chat with the model a lease holds: it names the model, and the lease's signal ends it too. */
 export type ModelChat = (req:Omit<ChatRequest, 'model'>)=>Promise<ChatResponse>;
@@ -32,6 +33,8 @@ export class ModelSlots {
 	/** When leases began waiting for the slots to go idle, while some still run. */
 	private _heldSince:number | undefined;
 	private _timer:ReturnType<typeof setTimeout> | undefined;
+	/** How many characters a token holds for this model, learned from every reply that counts its prompt. */
+	public readonly tokens = new TokenRatio();
 
 	constructor(private _size:number | (()=>number) = 1, private _batchWait = 0) {}
 
@@ -93,10 +96,12 @@ export class ModelSlots {
 				const res = await provider.chat({
 					model: id,
 					...req,
+					tokens: this.tokens,
 					thinkingSpent: thinkingSpent || undefined,
 					lastThinkingAllowance,
 					signal: req.signal && signal ? AbortSignal.any([req.signal, signal]) : req.signal ?? signal,
 				});
+				this.tokens.learn({ messages: req.messages, tools: req.tools }, res.promptTokens);
 				// A reply the budget cut short spent all it was allowed, whatever the count says: 1.3 a word falls short of the
 				// tokens a stream counts.
 				const cut = !!res.truncated && !res.content;

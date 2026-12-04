@@ -14,7 +14,7 @@ import { internalsOf } from '../internals.js';
 import type { Mind } from '../mind/mind.js';
 import { SightFeature } from '../perception/SightFeature.js';
 import { geometryKernels } from '../world/geometry-kernels.js';
-import { blocksLines, inLineOfSight, poseOf } from '../world/lookup.js';
+import { blocksLines, edgeDistance, inLineOfSight, poseOf } from '../world/lookup.js';
 import { centroid } from '../world/vec.js';
 import { seeded, seedOf } from '../random.js';
 import { RESERVED_TAGS, type Pose, type Vec } from '../world/world-types.js';
@@ -152,19 +152,27 @@ export class Watches<TCtx> {
 			kind: 'entity',
 			value: dummyEntity(`event${i + 1}`, { tags: [e.kind, ...e.tags ?? []], fields: { secondsAgo: { kind: 'number', value: Math.max(0, director.time - (e.timestamp ?? director.time)) } } }),
 		})) };
+		// The tags a character goes by on its own (its spec's, a gamemaster's labels) are read wherever it is named; a collective's own are its.
+		const tagged = (e:ExprEntity):ExprEntity => {
+			const character = director.character(e.id);
+			return character && !character.collective ? { ...e, tags: [...new Set([...e.tags, ...character.tags])] } : e;
+		};
+		const named = Object.fromEntries(Object.entries(kernels.bindings ?? {}).map(([name, val]):[string, ExprVal] => [name, val.kind === 'entity' ? { kind: 'entity', value: tagged(val.value) } : val]));
 		return {
 			...kernels,
 			...geometry,
 			...added,
+			me: tagged(kernels.me),
 			// Each character among them with what it is at, so `doing(u, "go_to")` and `isBusy(u)` read it.
 			others: kernels.others.map((e) => {
 				const character = director.character(e.id);
-				return character ? { ...e, fields: { ...e.fields, ...doingFields(character) } } : e;
+				return character ? tagged({ ...e, fields: { ...e.fields, ...doingFields(character) } }) : e;
 			}),
+			hasFallen: (name) => world?.hasFallen?.(mind?.persona.names.resolve(name) ?? name) ?? false,
 			// Who sees whom: where what each sees by passes, where the world says what stands between; else by sight.
 			canSee: blocksLines(world) ? (a, b) => inLineOfSight(world, a.id, b.id, sight?.mediumOf(director.contextOf(a.id)))
 				: sight && ((a, b) => sight.sees(a.id, b.id) ?? true),
-			bindings: Object.assign({ events }, kernels.bindings, ...parts.map((part) => part?.bindings)),
+			bindings: Object.assign({ events }, named, ...parts.map((part) => part?.bindings)),
 			// Ready once its cooldown is over: the library's count (`VerbDef.cooldown`, a kit's `cooldowns`) and the host's.
 			isReady: (who, verb) => (director.character(who.id)?.readyIn(verb) ?? 0) <= 0 && (kernels.isReady?.(who, verb) ?? true),
 			// Every feature's natives (`feeling(u)`), the host's own over them.
@@ -201,6 +209,15 @@ export class Watches<TCtx> {
 		catch {
 			// A host's kernels that cannot answer this early stamp nothing.
 		}
+	}
+
+	/** Whether character `id` is by the thing `thing` names: within the host's `nearRadius`, and it sees it where there is sight. */
+	public isBy(id:string, thing:string):boolean {
+		const director = this._director;
+		const ctx = director.contextOf(id);
+		const [here, there] = director.world ? [poseOf(director.world, id), poseOf(director.world, thing)] : [];
+		const radius = ctx === undefined ? undefined : this.kernels?.(ctx).nearRadius;
+		return !!here && !!there && edgeDistance(here, there) <= (radius ?? Infinity) && director.getFeature(SightFeature)?.sees(id, thing) !== false;
 	}
 
 	/** Character `id`'s health by the host's `hp` kernel; nothing without one. */

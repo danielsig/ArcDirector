@@ -19,7 +19,8 @@ import { readSave } from './game-save';
 import { readURLCamera, readURLFlags, readURLView } from './url-view';
 import type { PlayerPose } from './PlayerPose';
 import type { SaveSlot } from './SaveSlot';
-import { characterLabel, characterModel, characterOptions, resolvePlayerKind } from '../render/character-models';
+import { characterModel, characterOptions, resolvePlayerKind } from '../render/character-models';
+import { spaced } from '../spaced';
 import { bindArcControl } from '../control/bind';
 
 /** Host session: Vue calls say and the menu's buttons; Kindling runs keys, flags and prefs. */
@@ -75,8 +76,24 @@ export class Session extends Component {
 		this.hud.menuOpen = false;
 		this.hud.minimapFollow = this.scene.minimapFollow !== false;
 		this.hud.agent = this.scene.agentChat ?? '';
+		this.hud.starters = this.scene.starters ?? [];
+		if (this.hud.starters.length > 0) {
+			this.openSay();
+		}
+		this.hud.board = null;
+		if (this.gameObject.world) {
+			this.gameObject.world.readBoard = (id) => {
+				this.hud.board = this.gameObject.world?.questsOn(id) ?? [];
+			};
+		}
 		this.pose.persist();
 		this.pose.syncURL();
+	}
+
+	/** The player takes `quest` from the board it reads, and is told what came of it. */
+	public takeQuest(quest:string):void {
+		const world = this.gameObject.world;
+		world?.enact(`take_quest(${JSON.stringify(quest)})`).then(({ status, reason }) => world.setMessage(reason ?? (status === 'ok' ? `You took ${spaced(quest)}` : status)), (err:Error) => world.setMessage(err.message));
 	}
 
 	/** Boots a fresh Game from the scene's save (false, with a notice, when it has none) or at its spawn. */
@@ -112,7 +129,7 @@ export class Session extends Component {
 		else if (!this.hud.guideOpen && (world.input.pressed('Enter') || world.input.pressed('NumpadEnter'))) {
 			this.openSay();
 		}
-		const guiding = this.hud.guideOpen && !this.hud.menuOpen;
+		const guiding = (this.hud.guideOpen || !!this.hud.board) && !this.hud.menuOpen;
 		if (guiding) {
 			world.input.releaseLock();
 		}
@@ -141,6 +158,7 @@ export class Session extends Component {
 
 	public say(spoken:string):void {
 		this.hud.sayOpen = false;
+		this.hud.starters = [];
 		if (spoken.trim() && !this.scene.player?.mode) {
 			setPrefs({ player: 'participant' });
 		}
@@ -154,10 +172,15 @@ export class Session extends Component {
 		arc?.abortArc(this.hud.agent);
 	}
 
+	/** Takes back what the gamemaster made for the player's last request, stopping it first. */
+	public undo():void {
+		this.director.arc?.getWorldbuilding()?.undo();
+	}
+
 	public applyPlayerKind():void {
 		const kind = resolvePlayerKind(this.hud.playerKind);
 		setPrefs({ playerKind: kind });
-		this.hud.menuNotice = characterLabel(kind);
+		this.hud.menuNotice = spaced(kind);
 	}
 
 	public resetInferStats():void {
@@ -232,9 +255,10 @@ export class Session extends Component {
 		if (!world) {
 			return;
 		}
-		if (this.hud.guideOpen) {
+		if (this.hud.guideOpen || this.hud.board) {
 			if (world.input.pressed('Escape')) {
 				this.hud.guideOpen = false;
+				this.hud.board = null;
 			}
 			return;
 		}
@@ -243,6 +267,9 @@ export class Session extends Component {
 		}
 		if (!this.hud.sayOpen && world.input.pressed('KeyV')) {
 			setPrefs({ player: PLAYER_MODES[(PLAYER_MODES.indexOf(prefs().player) + 1) % PLAYER_MODES.length] });
+		}
+		if (!this.hud.sayOpen && world.input.pressed('KeyO')) {
+			this.reboot('spawn');
 		}
 		if (!this.hud.sayOpen && world.input.pressed('Backquote')) {
 			this.hud.aiLogOpen = !this.hud.aiLogOpen;
@@ -271,7 +298,7 @@ export class Session extends Component {
 	}
 
 	private readonly _onClick = ():void => {
-		if (this.hud.sayOpen || this.hud.menuOpen || this.hud.guideOpen) {
+		if (this.hud.sayOpen || this.hud.menuOpen || this.hud.guideOpen || this.hud.board) {
 			return;
 		}
 		this.gameObject.world?.findByID('Player')?.getComponent(PlayerPilot)?.interrupt();

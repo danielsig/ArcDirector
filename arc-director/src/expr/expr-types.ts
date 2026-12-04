@@ -130,6 +130,8 @@ export interface Catalog {
 	 * the same on a replay. None: `random()` draws from a seed of 0.
 	 */
 	random?:()=>number;
+	/** What anyone carries, where its runner may know it: read as their `inventory`, and by `isCarrying(Player, Key)`. */
+	carriedBy?:(who:ExprEntity)=>ExprEntity[];
 	/** Values its runner keeps on IDs (`let Oakham.unrest = 3`), by id then name: read as that ID's fields. */
 	kept?:Readonly<Record<string, Readonly<Record<string, Scalar>>>>;
 }

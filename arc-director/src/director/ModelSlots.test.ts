@@ -126,4 +126,25 @@ describe('ModelSlots lease', () => {
 			{ thinkingSpent: 256, lastThinkingAllowance: 256, enableThinking: undefined },
 		], 'two words cut short count as the 256 allowed; a turn that did not think leaves the last allowance; none is kept from thinking');
 	});
+
+	it('learns the characters a token holds after every reply that counts its prompt, and hands the ratio to each request', async () => {
+		const slots = new ModelSlots(1, 0);
+		const seen:(number | undefined)[] = [];
+		const { run } = slots.on({
+			chat: async ({ tokens }) => {
+				seen.push(tokens?.charsPerToken);
+				return { content: 'ok', toolCalls: [], promptTokens: 1000 };
+			},
+		}, 'counter');
+		await run(0.5, async (chat) => {
+			const during:number[] = [];
+			for (let i = 0; i < 3; i++) {
+				await chat({ messages: [{ role: 'user', content: 'x'.repeat(2000) }] });
+				during.push(slots.tokens.charsPerToken);
+			}
+			assert.ok(during[0]! < 4 && during[1]! < during[0]! && during[2]! < during[1]!, 'each reply moves it, within the lease');
+		});
+		assert.equal(seen[0], 4);
+		assert.ok(seen[2]! < seen[1]! && seen[1]! < 4);
+	});
 });

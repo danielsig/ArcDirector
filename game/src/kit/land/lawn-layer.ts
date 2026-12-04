@@ -3,17 +3,22 @@ import type * as THREE from 'three';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import { bankUV, finishYMesh, makeYBuf, pushGround, type GroundAt } from '../../render/ground-mesh';
 import { SAND_TILE } from '../../render/nature';
-import { meadowMat, sandMat } from '../../render/toon';
+import { beachMat, meadowMat, sandMat } from '../../render/toon';
 import { CELL_SIZE } from '../../world/constants';
 import type { DemoChunk } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { GRASS_Y, TERRAIN, WATER_LOWER_Y, type TerrainDef } from '../../world/terrain-kinds';
 import { wallFloorsOf } from '../walls/thin-wall';
 import { BANK_BED, bankFall, bankWet, quad } from './land-mesh';
-import { sandField } from './sand';
+import { isSandy, sandField } from './sand';
 
 /** Squares per cell side where lawn meets water, for the sand edge to curve through. */
 export const SHORE_STEPS = 8;
+
+/** The sand field from which a beach is its own sand: below where a bank's picture fades into the lawn, above where it wets. */
+const BEACH_FROM = 0.45 * BANK_BED;
+
+const isLawn = (def:TerrainDef | undefined):boolean => !!def && !!TERRAIN[def].lawn;
 
 /** Water and lawn edges read tiles across chunk borders, and past the map's edge its edge tiles (`tileNear`), as the outskirts do. */
 function isWater(terrain:GlyphTerrain, { x, z }:XZ):boolean {
@@ -74,9 +79,10 @@ function addGrassFloor(
 	const oz = chunk.worldOriginZ();
 	const grass = makeYBuf();
 	const sand = makeYBuf();
+	const beach = makeYBuf();
 	const defAt = (x:number, z:number):TerrainDef | undefined => terrain.tileNear(x, z)?.def;
-	const sandy = (p:XZ):number => sandField(defAt, p.x, p.z);
-	const lawny = (p:XZ):number => -sandField(defAt, p.x, p.z);
+	const wet = (p:XZ):number => sandField(defAt, p.x, p.z);
+	const sandy = (p:XZ):number => sandField(defAt, p.x, p.z, isSandy);
 	const shallow = (p:XZ):number => BANK_BED - sandField(defAt, p.x, p.z);
 	// Just under the bed where it meets the water, so no seam shows.
 	const bankY = (x:number, z:number):number => GRASS_Y - (GRASS_Y - WATER_LOWER_Y + 0.01) * bankFall(sandField(defAt, x, z));
@@ -98,18 +104,28 @@ function addGrassFloor(
 		const x0 = ox + localX * CELL_SIZE;
 		const z0 = oz + localZ * CELL_SIZE;
 		const outline = grassOutline(terrain, chunk, localX, localZ);
-		if (!near(localX, localZ, (c) => isWater(terrain, c))) {
-			pushGround(grass, outline, GRASS_Y, levels);
+		const isBeach = chunk.tile(localX, localZ)?.def === 'sand';
+		const isByBeach = near(localX, localZ, (c) => defAt(c.x, c.z) === 'sand');
+		if (!near(localX, localZ, (c) => isWater(terrain, c)) && (isBeach || !isByBeach)) {
+			pushGround(isBeach ? beach : grass, outline, GRASS_Y, levels);
 			continue;
 		}
 		forEachStep(x0, z0, outline, (piece) => {
-			pushGround(sand, clipBy(piece, sandy), bankY);
-			pushGround(grass, clipBy(piece, lawny));
+			const bank = clipBy(piece, sandy);
+			pushGround(grass, clipBy(piece, (p) => -sandy(p)));
+			if (!isByBeach) {
+				pushGround(sand, bank, bankY);
+				return;
+			}
+			// A beach fades into the lawn as a bank's top does, and wets as it goes down; its own sand lies between.
+			pushGround(sand, clipBy(bank, (p) => BEACH_FROM - sandy(p)), bankY);
+			pushGround(beach, clipBy(clipBy(bank, (p) => sandy(p) - BEACH_FROM), (p) => BEACH_FROM - wet(p)), bankY);
+			pushGround(sand, clipBy(bank, (p) => wet(p) - BEACH_FROM), bankY);
 		});
 	}
 	// The bank goes on into the river's cells until it sinks under the bed, so the water's corners come out round.
 	for (const { localX, localZ } of waterCells) {
-		if (!near(localX, localZ, (c) => defAt(c.x, c.z) === 'grass')) {
+		if (!near(localX, localZ, (c) => isLawn(defAt(c.x, c.z)))) {
 			continue;
 		}
 		const x0 = ox + localX * CELL_SIZE;
@@ -120,16 +136,20 @@ function addGrassFloor(
 			pushGround(sand, clipBy(piece, shallow), bankY);
 		});
 	}
-	for (const { bounds } of wallFloorsOf(terrain, chunk, (tile) => tile.def === 'grass')) {
-		pushGround(grass, quad(bounds), GRASS_Y, levels);
+	for (const { tile, bounds } of wallFloorsOf(terrain, chunk, ({ def }) => isLawn(def))) {
+		pushGround(tile.def === 'sand' ? beach : grass, quad(bounds), GRASS_Y, levels);
 	}
-	// The bank runs across the way the sand field climbs toward the water.
+	// The bank runs across the way the sand climbs toward the water; by a beach alone it stays dry.
 	const e = 0.05;
-	bankUV(sand, 0, SAND_TILE, (x, z) => bankWet(sandField(defAt, x, z)), (x, z) => (
-		Math.abs(sandField(defAt, x, z + e) - sandField(defAt, x, z - e)) >= Math.abs(sandField(defAt, x + e, z) - sandField(defAt, x - e, z))
+	const field = (x:number, z:number):number => sandy({ x, z });
+	bankUV(sand, 0, SAND_TILE, (x, z) => bankWet(Math.max(wet({ x, z }), Math.min(field(x, z), BEACH_FROM))), (x, z) => (
+		Math.abs(field(x, z + e) - field(x, z - e)) >= Math.abs(field(x + e, z) - field(x - e, z))
 	));
 	if (grass.v > 0) {
 		group.add(finishYMesh(grass, meadowMat(), true));
+	}
+	if (beach.v > 0) {
+		group.add(finishYMesh(beach, beachMat(), true));
 	}
 	if (sand.v > 0) {
 		group.add(finishYMesh(sand, sandMat(), true));
@@ -162,9 +182,9 @@ export function clipToBox(pts:XZ[], x0:number, z0:number, x1:number, z1:number):
 	return [(p:XZ) => p.x - x0, (p:XZ) => x1 - p.x, (p:XZ) => p.z - z0, (p:XZ) => z1 - p.z].reduce(clipBy, pts);
 }
 
-/** The lawn, its riverbank sand, and the bank running on into the water's cells. */
+/** The lawn and the beaches, riverbank sand, and the bank running on into the water's cells. */
 export const lawnLayer:ChunkLayer = ({ group, terrain, chunk, levels, nature }) => {
-	const grass = chunk.cellsWhere((tile) => tile.def === 'grass');
+	const grass = chunk.cellsWhere((tile) => isLawn(tile.def));
 	const water = chunk.cellsWhere((tile) => !!TERRAIN[tile.def].water);
 	if (nature && (grass.length > 0 || water.length > 0)) {
 		addGrassFloor(group, terrain, chunk, grass, water, levels);

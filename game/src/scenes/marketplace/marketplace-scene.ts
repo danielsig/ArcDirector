@@ -12,6 +12,17 @@ export const MARKETPLACE:Scene = {
 	blurb: 'Seven sellers with minds of their own, and shoppers who keep coming.',
 	look: MARKETPLACE_LOOK,
 	music: HEROS_TALE,
+	// Coins jingling faster as it spreads, then spilling out in a bright shower.
+	reveal: {
+		swell: [
+			{ kind: 'crackle', rate: 50, cutoff: 6500, cutoffTo: 8000, q: 2.5, gain: 0.45 },
+			{ kind: 'noise', cutoff: 4000, cutoffTo: 7000, filter: 'bandpass', q: 1, gain: 0.3 },
+		],
+		bloom: [
+			{ kind: 'crackle', rate: 160, cutoff: 8000, cutoffTo: 6000, q: 3, gain: 0.4 },
+			{ kind: 'noise', cutoff: 6000, filter: 'highpass', gain: 0.2 },
+		],
+	},
 	knowledge: MARKETPLACE_KNOWLEDGE,
 	requirements: [
 		{ verb: 'offer', to: 'SushiChef', condition: 'me is "sitting"', reason: 'sit at SushiStallBench to order' },

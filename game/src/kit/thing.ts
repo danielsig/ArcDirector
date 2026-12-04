@@ -31,6 +31,8 @@ export type Sense = {
 	state?:Readonly<Record<string, string>>;
 	/** Aimed at before what stands near it (a door, a chest, a web, the bridge and its lever). */
 	prominent?:true;
+	/** Seen by a gamemaster alone, who builds with it: a character's eyes make nothing of it (a window, the map's own woods). */
+	isForBuilders?:true;
 	/** Seen however far off (the bridge). */
 	always?:boolean;
 	/** What `examine` says of it: `name` is what the viewer calls it, `nameOf` how it names anyone else. */

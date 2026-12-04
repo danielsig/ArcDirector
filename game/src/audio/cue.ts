@@ -69,7 +69,7 @@ export function stepKind(world:DemoWorld, x:number, z:number):'stepStone' | 'ste
 		return 'stepStone';
 	}
 	const surface = world.terrain.tileAtWorld(x, z)?.surface;
-	if (surface === 'meadow' || surface === 'forest' || surface === 'trail') {
+	if (surface === 'meadow' || surface === 'sand' || surface === 'forest' || surface === 'trail') {
 		return 'stepGrass';
 	}
 	if (surface === 'wood' || surface === 'water') {

@@ -1,5 +1,5 @@
 import { distanceXZ, type GameObject } from '@arc-director/kindling';
-import { Feeling, type Kit } from 'arc-director';
+import { Feeling, type Kit, wordKey } from 'arc-director';
 import { Belly } from '../../engine/Belly';
 import { Celebrating, HumanBody } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
@@ -12,7 +12,7 @@ import { GLEN_LOOK } from '../../render/look';
 import { lived, type Scene, type SceneCharacter } from '../scene';
 import { GLEN_CHUNKS } from './glen-map';
 import { GLEN_KNOWLEDGE } from './glen-knowledge';
-import { compactName, findCarried, itemMatchesName, listCarried } from '../../items/inventory';
+import { findCarried, itemMatchesName, listCarried } from '../../items/inventory';
 import { coinsOf } from '../../items/wallet';
 import { worthOf } from '../../items/defs';
 import { Bridge } from '../../kit/bridge/bridge';
@@ -296,7 +296,7 @@ function carries(host:GameHost, id:string, item:string):boolean {
 
 /** Where `item` can be had nearest `seeker`: lying about, or carried by someone else. */
 function nearestThing(host:GameHost, seeker:GameObject, item:string):GameObject | undefined {
-	const want = compactName(item);
+	const want = wordKey(item);
 	let best:GameObject | undefined;
 	let bestDist = Infinity;
 	const consider = (go:GameObject):void => {
@@ -307,7 +307,7 @@ function nearestThing(host:GameHost, seeker:GameObject, item:string):GameObject 
 		}
 	};
 	host.world.forEachComponent(Item, (it, go) => {
-		if (compactName(it.defID) === want || compactName(go.name) === want) {
+		if (wordKey(it.defID) === want || wordKey(go.name) === want) {
 			consider(go);
 		}
 	});
@@ -400,6 +400,17 @@ export const GLEN:Scene = {
 	blurb: 'Three strangers, one errand, and a bridge that costs gold.',
 	look: GLEN_LOOK,
 	music: glenTheme(),
+	// Water rushing in with droplets over it, then a wash of spray.
+	reveal: {
+		swell: [
+			{ kind: 'noise', cutoff: 1800, cutoffTo: 5000, filter: 'bandpass', q: 1.3, gain: 0.45 },
+			{ kind: 'crackle', rate: 35, cutoff: 4500, q: 2, gain: 0.3 },
+		],
+		bloom: [
+			{ kind: 'noise', cutoff: 6000, cutoffTo: 2500, filter: 'bandpass', q: 0.9, gain: 0.35 },
+			{ kind: 'crackle', rate: 90, cutoff: 5500, cutoffTo: 3500, q: 2, gain: 0.35 },
+		],
+	},
 	knowledge: GLEN_KNOWLEDGE,
 	requirements: [
 		{ verb: 'use', target: 'BridgeLever', condition: `me is "${BRIDGE_KEEPER.id}"`, reason: `only ${BRIDGE_KEEPER.id} can work the sluice` },

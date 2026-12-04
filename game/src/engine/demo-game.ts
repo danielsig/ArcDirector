@@ -210,10 +210,10 @@ export class DemoGame extends Game<DemoWorld> {
 	}
 
 	private syncAudio():void {
-		this.world.audio.duck = this._hud.menuOpen ? 0.2 : 1;
 		const sound = prefs();
 		this.world.audio.musicVolume = sound.musicMuted ? 0 : sound.music;
-		this.world.audio.sfxVolume = sound.sfx;
+		// The menu quiets the world, not its music.
+		this.world.audio.sfxVolume = this._hud.menuOpen ? sound.sfx * 0.2 : sound.sfx;
 		this.world.audio.muted = sound.muted;
 		const player = this.world.findByID('Player');
 		if (!player) {

@@ -96,10 +96,13 @@ const status = computed(():{ kind:string; mark?:string; text:string } | null => 
 	const news = isNews.value ? props.hud.chat.filter((line) => line.speaker === props.hud.agent).at(-1) : undefined;
 	return news ? { kind: kindOf(news), ...news.act ? { mark: MARK[news.act] } : {}, text: news.text } : null;
 });
+
+/** Beside the status, or over the open say box: never alone over the world. */
+const offersUndo = computed(() => props.hud.canUndo && (props.hud.sayOpen || status.value !== null));
 </script>
 
 <template>
-	<div class="hud-agent">
+	<div class="hud-agent" :class="{ open: hud.sayOpen }" @keydown.stop @keydown.esc="hud.sayOpen = false">
 		<!-- The talk shows while the say box is open, over the world otherwise clear. -->
 		<div v-if="hud.sayOpen && (entries.length || hud.agentThinking)" ref="logEl" class="log" role="log" aria-label="chat with the gamemaster" @wheel.stop>
 			<template v-for="({ key, line, think }, i) in entries" :key="key">
@@ -126,15 +129,18 @@ const status = computed(():{ kind:string; mark?:string; text:string } | null => 
 				<span class="text shimmer">{{ hud.agent }} is thinking</span>
 			</div>
 		</div>
-		<div v-if="!hud.sayOpen" class="bar">
-			<button type="button" class="ask" :aria-label="`Ask ${hud.agent}`" @click="session?.openSay()">
+		<div v-if="!hud.sayOpen || offersUndo" class="bar">
+			<button v-if="!hud.sayOpen" type="button" class="ask glass-btn" :aria-label="`Ask ${hud.agent}`" @click="session?.openSay()">
 				<span class="rune" :class="{ busy: hud.agentThinking }" aria-hidden="true" />
 				<span v-if="status" class="prompt status" :class="status.kind" role="status"><span v-if="status.mark" class="mark" aria-hidden="true">{{ status.mark }}</span> <span :class="{ shimmer: status.kind === 'busy' }">{{ status.text }}</span></span>
 				<span v-else class="prompt">Ask {{ hud.agent }} to build…</span>
 				<kbd v-if="!hud.touch">Enter</kbd>
 			</button>
-			<button v-if="hud.agentThinking" type="button" class="stop" aria-label="stop" title="Stop" @click="session?.stopAgent()">■</button>
+			<button v-if="offersUndo" type="button" class="undo glass-btn" aria-label="Undo your last request" title="Undo your last request" @click="session?.undo()"><span aria-hidden="true">↺</span> Undo</button>
+			<button v-if="hud.agentThinking && !hud.sayOpen" type="button" class="stop" aria-label="stop" title="Stop" @click="session?.stopAgent()">■</button>
 		</div>
+		<!-- Where the open box has its hint. -->
+		<p v-if="!hud.sayOpen" class="sub">Say what to build, change or take away</p>
 	</div>
 </template>
 
@@ -162,7 +168,7 @@ const status = computed(():{ kind:string; mark?:string; text:string } | null => 
 }
 
 /* The say box stands where the pill was: the transcript stays above it. */
-.hud-agent:has(> .log:last-child) {
+.hud-agent.open {
 	padding-bottom: 92px;
 }
 
@@ -397,6 +403,29 @@ const status = computed(():{ kind:string; mark?:string; text:string } | null => 
 	pointer-events: auto;
 }
 
+.undo {
+	flex: none;
+	height: 40px;
+	padding: 0 15px 0 12px;
+	font-size: 14px;
+	border-radius: 999px;
+	box-shadow: 0 6px 18px rgba(10, 6, 14, 0.35);
+	pointer-events: auto;
+}
+
+.undo span {
+	color: var(--gold);
+}
+
+.sub {
+	margin: -4px 0 0;
+	font-size: 12px;
+	line-height: 16px;
+	text-align: center;
+	color: var(--on-world);
+	text-shadow: var(--on-world-edge);
+}
+
 .stop:hover {
 	background: rgba(220, 84, 62, 0.95);
 }
@@ -407,12 +436,8 @@ const status = computed(():{ kind:string; mark?:string; text:string } | null => 
 	gap: 11px;
 	width: min(460px, 100%);
 	padding: 11px 13px 11px 15px;
-	font: inherit;
 	font-size: 14px;
-	color: var(--glass-text);
 	text-align: left;
-	background: var(--glass-facet), var(--glass);
-	border: 1px solid rgba(233, 196, 106, 0.32);
 	border-radius: 999px;
 	box-shadow: 0 10px 34px rgba(10, 6, 14, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 	cursor: text;
@@ -422,10 +447,8 @@ const status = computed(():{ kind:string; mark?:string; text:string } | null => 
 
 .ask:hover,
 .ask:focus-visible {
-	border-color: rgba(233, 196, 106, 0.85);
 	box-shadow: 0 10px 34px rgba(10, 6, 14, 0.45), 0 0 22px rgba(233, 196, 106, 0.28);
 	transform: translateY(-1px);
-	outline: none;
 }
 
 .prompt {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it, beforeEach } from 'node:test';
 import {
 	coercePrefsPatch,
+	MUSIC_SLIDER,
 	nudgeLoad,
 	prefs,
 	prefsDetached,
@@ -9,6 +10,9 @@ import {
 	setMusicMuted,
 	setMusicVolume,
 	setPrefs,
+	SFX_SLIDER,
+	sliderAt,
+	sliderVolume,
 	watchPrefs,
 } from './prefs.ts';
 
@@ -72,9 +76,9 @@ describe('setPrefs', () => {
 	});
 
 	it('keeps the current value for an unusable field and drops unknown keys', () => {
-		setPrefs({ music: 0.4, maxParallel: 3 });
+		setPrefs({ music: 0.2, maxParallel: 3 });
 		const next = setPrefs(coercePrefsPatch({ music: 'loud', maxParallel: 9999, bogus: 1 }));
-		assert.equal(next.music, 0.4);
+		assert.equal(next.music, 0.2);
 		assert.equal(next.maxParallel, 1023);
 		assert.equal('bogus' in stored(), false);
 	});
@@ -130,30 +134,44 @@ describe('setPrefs', () => {
 	});
 
 	it('ignores stored fields that are no prefs', () => {
-		store.set(KEY, JSON.stringify({ bogus: true, music: 0.3 }));
+		store.set(KEY, JSON.stringify({ bogus: true, music: 0.15 }));
 		reloadPrefs();
-		assert.equal(prefs().music, 0.3);
+		assert.equal(prefs().music, 0.15);
 		assert.equal('bogus' in prefs(), false);
 	});
 
 	it('turns music off at zero volume and back on at the volume before', () => {
-		setMusicVolume(0.6, 0);
-		const off = setMusicVolume(0, 0.6);
+		setMusicVolume(0.2, 0);
+		const off = setMusicVolume(0, 0.2);
 		assert.equal(off.musicMuted, true);
-		assert.equal(off.music, 0.6);
-		assert.equal(setMusicMuted(false).music, 0.6);
-		assert.equal(setMusicVolume(0.2, 0.6).musicMuted, false);
+		assert.equal(off.music, 0.2);
+		assert.equal(setMusicMuted(false).music, 0.2);
+		assert.equal(setMusicVolume(0.05, 0.2).musicMuted, false);
 	});
 
-	it('starts music on at half volume', () => {
-		assert.equal(prefs().music, 0.5);
+	it('starts music on at its default volume', () => {
+		assert.equal(prefs().music, MUSIC_SLIDER.middle);
 		assert.equal(prefs().musicMuted, false);
 	});
 
-	it('turns music on at half volume when it was at zero', () => {
+	it('keeps volumes within what their sliders reach', () => {
+		assert.equal(coercePrefsPatch({ music: 9, sfx: -1 }).music, MUSIC_SLIDER.max);
+		assert.equal(coercePrefsPatch({ music: 9, sfx: -1 }).sfx, 0);
+	});
+
+	it('sets each slider\'s volume at the top, halfway and the bottom, and finds the slider again from it', () => {
+		for (const slider of [MUSIC_SLIDER, SFX_SLIDER]) {
+			assert.equal(sliderVolume(slider, 1), slider.max);
+			assert.ok(Math.abs(sliderVolume(slider, 0.5) - slider.middle) < 1e-9);
+			assert.equal(sliderVolume(slider, 0), 0);
+			assert.ok(Math.abs(sliderAt(slider, sliderVolume(slider, 0.3)) - 0.3) < 1e-9);
+		}
+	});
+
+	it('turns music on at its default volume when it was at zero', () => {
 		setPrefs({ music: 0, musicMuted: true });
 		const on = setMusicMuted(false, { muted: false });
-		assert.equal(on.music, 0.5);
+		assert.equal(on.music, MUSIC_SLIDER.middle);
 		assert.equal(on.musicMuted, false);
 	});
 

@@ -52,6 +52,7 @@ export const PROP_IDS = [
 	'net',
 	'leanTo',
 	'bedroll',
+	'questBoard',
 ] as const;
 
 export type PropID = (typeof PROP_IDS)[number];
@@ -60,7 +61,7 @@ export function isPropID(def:string):def is PropID {
 	return (PROP_IDS as readonly string[]).includes(def);
 }
 
-/** Capitalized sight nouns. Dressing must never produce these in a prompt. */
+/** Capitalized sight nouns. Dressing that is no thing of its own (`syncFurniture`) must never produce these in a prompt. */
 export const DRESSING_SIGHT_WORDS = [
 	'Broom',
 	'Bucket',
@@ -123,6 +124,7 @@ export const PROP_FOOTPRINT:Record<PropID, { w:number; d:number; round?:boolean 
 	shelf: null,
 	jars: null,
 	bookshelf: null,
+	questBoard: null,
 	weaponRack: { w: 0.9, d: 0.34 },
 	bed: { w: 0.8, d: 1.4 },
 	trunk: { w: 0.52, d: 0.34 },
@@ -148,9 +150,10 @@ export const PROP_FOOTPRINT:Record<PropID, { w:number; d:number; round?:boolean 
 };
 
 /** Props fixed to a wall, by depth: a map glyph puts its back flat on the nearest wall (`onWall`), facing out. */
-const WALL_MOUNTED:Partial<Record<PropID, number>> = {
+export const WALL_MOUNTED:Partial<Record<PropID, number>> = {
 	shelf: 0.2,
 	wallShelf: 0.38,
+	questBoard: 0.08,
 };
 
 /** Height of the top of props that something hovers over, such as flies over rotten fruit. */
@@ -374,7 +377,7 @@ function glyphYaw(chunk:DemoChunk, lx:number, lz:number):number {
  * put the props' backs (half `depth` behind their origin) flat against it, and face them away.
  * `heights` lifts each prop (e.g. jars onto the shelf). Nothing within a meter and a half: none placed.
  */
-function onWall(terrain:GlyphTerrain, props:PropID[], p:XZ, depth:number, heights:number[] = []):DressingProp[] {
+export function onWall(terrain:GlyphTerrain, props:PropID[], p:XZ, depth:number, heights:number[] = []):DressingProp[] {
 	const step = 0.05;
 	let best:{ x:number; z:number; yaw:number; d:number } | undefined;
 	for (const [dx, dz] of NEIGHBORS4) {

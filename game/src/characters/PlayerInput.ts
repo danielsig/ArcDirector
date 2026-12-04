@@ -18,6 +18,7 @@ import { overWater, Seated } from './Seated';
 import { examineWorld } from '../director/perception';
 import { Chest, interactChest } from '../kit/chests/chest';
 import { Door, interactDoor } from '../kit/door/door';
+import { QuestBoard } from '../kit/furniture/QuestBoard';
 import { Furniture, occupantNames } from '../kit/furniture/furniture';
 import { nameList } from '../director/names';
 
@@ -209,6 +210,9 @@ export class PlayerInput extends Component {
 		}
 		else if (aimed?.getComponent(Furniture)) {
 			this.restOn(aimed);
+		}
+		else if (aimed?.getComponent(QuestBoard)) {
+			world.readBoard(idOf(aimed));
 		}
 		else if (aimed && !(tapped && this.handItem())) {
 			// Anything else aimed at is looked over, as an NPC's `examine` would; long reads stay up longer.

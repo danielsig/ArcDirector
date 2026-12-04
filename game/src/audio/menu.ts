@@ -1,17 +1,63 @@
-import { Audio } from '@arc-director/kindling';
+import { Audio, type SfxHandle, type SfxLayer, type SfxPatch } from '@arc-director/kindling';
 import { prefs } from '../prefs';
 import { preloadArt } from '../render/preload-art';
 import MENU_TRACK from './herosPath.mp3';
 
 const MENU_VOL = 0.4;
 const FADE_SEC = 5;
+/** How far into a swell layer Kindling's envelope lets it peak, at most: its attack is capped at this share of its length. */
+const PEAK_SHARE = 0.45;
 
 export type MenuAudioHandle = {
 	stop:()=>void;
 	setMuted:(muted:boolean)=>void;
 	kick:()=>void;
+	/** Plays `timbre` ({@link revealSound}) for a still covering the screen `covers` seconds from now and coming to rest at `ends`; cuts off one still playing. */
+	reveal:(timbre:RevealTimbre, covers:number, ends:number)=>void;
+	/** Fades out a reveal still playing: the card was left before it finished. */
+	cancelReveal:()=>void;
 	audio:Audio;
 };
+
+/** One layer of a {@link RevealTimbre}: what it sounds like; the menu times it to the still. */
+export type RevealLayer = Omit<SfxLayer, 'when' | 'dur' | 'attack' | 'release'>;
+
+/** What a scene's still sounds like as it spreads from its card on the main menu: high, airy textures, no notes, so it sits under any music. */
+export interface RevealTimbre {
+	/** Layers swelling faster and faster with the spreading still, peaking as it covers the screen. */
+	swell:readonly RevealLayer[];
+	/** Layers blooming out as it covers the screen and fading as it comes to rest. */
+	bloom:readonly RevealLayer[];
+}
+
+/** A shimmer of air rising, then a spray of bright sparkles: a scene's when it names none. */
+export const MENU_REVEAL:RevealTimbre = {
+	swell: [
+		{ kind: 'noise', cutoff: 3000, cutoffTo: 8000, filter: 'bandpass', q: 1.4, gain: 0.45 },
+	],
+	bloom: [
+		{ kind: 'noise', cutoff: 8000, cutoffTo: 5000, filter: 'highpass', gain: 0.35 },
+		{ kind: 'crackle', rate: 120, cutoff: 8000, q: 2, gain: 0.25 },
+	],
+};
+
+/**
+ * `timbre` timed to a still spreading from its card: its swell peaking as the still covers the screen (`covers` seconds in), its
+ * bloom from then until the still comes to rest (`ends`), ringing on in a bright hall.
+ */
+export function revealSound(timbre:RevealTimbre, covers:number, ends:number):SfxPatch {
+	const tail = Math.max(0.4, ends - covers + 0.4);
+	return {
+		gain: 0.5,
+		vary: 0.08,
+		filters: [{ kind: 'reverb', mix: 0.45, decay: 0.5, size: 0.9, tone: 7000 }],
+		layers: [
+			// Kindling's envelope peaks at most `PEAK_SHARE` into a layer, and dies away fast after.
+			...timbre.swell.map((layer) => ({ ...layer, dur: covers / PEAK_SHARE, attack: covers })),
+			...timbre.bloom.map((layer) => ({ ...layer, when: covers, dur: tail, attack: 0.02 })),
+		],
+	};
+}
 
 function waitFrame():Promise<void> {
 	return new Promise((resolve) => {
@@ -96,7 +142,22 @@ export function startMenuAudio(target:HTMLElement):MenuAudioHandle {
 	if (!audio.muted) {
 		kick();
 	}
+	let revealing:SfxHandle | null = null;
+	const cancelReveal = ():void => {
+		revealing?.stop(0.2);
+		revealing = null;
+	};
 	return {
+		reveal: (timbre:RevealTimbre, covers:number, ends:number):void => {
+			cancelReveal();
+			// Before the page's first gesture it would only be held, to play late on some click.
+			const { muted, sfx } = prefs();
+			if (audio.isRunning && !muted) {
+				audio.sfxVolume = sfx;
+				revealing = audio.playSfx(revealSound(timbre, covers, ends));
+			}
+		},
+		cancelReveal,
 		stop: ():void => {
 			dead = true;
 			cancelAnimationFrame(raf);

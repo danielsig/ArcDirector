@@ -1,7 +1,7 @@
 import { endlessProblem, exprArgs, misplacedThink, onlyLast, validateArc } from './validate.js';
 import type { ArgPath } from './constraints.js';
 import { CHOOSE_VERB, isFree, type VerbRegistry } from './stock-verbs.js';
-import { ArcError, eachStep, firstStep, mapArgs, sameProgram, type Arc, type Step } from './arc-types.js';
+import { ArcError, eachStep, firstStep, mapArgs, stepsBeyond, type Arc, type Step } from './arc-types.js';
 import { choicesOf } from './choose.js';
 import { finishedSteps, finishedText, parseArc } from './wire.js';
 import type { ArcFormat } from '../mind/mind-types.js';
@@ -130,7 +130,7 @@ export class ReplyReader {
 	public judge(content:string, kept:Arc):{ good:Arc; bad:Rejected[] } {
 		const { verbs } = this._ctx;
 		const { steps: read, unread } = this.readRoots(content);
-		const steps = read.filter((step) => !kept.some((had) => sameProgram([had], [step])));
+		const steps = stepsBeyond(kept, read);
 		const free = (step:Step | undefined):boolean => !!step && isFree(verbs, step.verb);
 		const alone = (step:Step, i:number):boolean => free(step)
 			&& (i === 0 || free(steps[i - 1]) || steps[i - 1].then === 'always')

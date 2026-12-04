@@ -13,6 +13,7 @@ import { VerbRegistry, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import { SampleCache, type NativeFn } from '../expr/expr-types.js';
 import { stringifyVal } from '../expr/stringify.js';
 import * as lib from '../index.js';
+import { FOLLOW_UP_SUMMARY_ASK, FOLLOW_UP_SUMMARY_QUESTION } from '../mind/prompt.js';
 // @ts-expect-error The catalog's inputs are internal: a host gives withKernels, withFunctions and withStringifiers.
 import type { CatalogInputs as Internal } from '../index.js';
 import type { ChatRequest, ChatResponse } from '../inference/provider.js';
@@ -328,6 +329,78 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
+	it('keeps a think\'s lookups as a line of facts, as withLookupFacts decides', async () => {
+		const play = async (opts:{ rounds?:number; summary?:(n:number)=>string; decide?:(round:lib.LookupRound<Ctx>)=>boolean } = {}):Promise<ChatRequest[]> => {
+			const asked:ChatRequest[] = [];
+			let summed = 0;
+			let looked = 0;
+			let ended = false;
+			const director = new ArcDirector<Ctx>()
+				.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+				.withIntervals({ think: Infinity })
+				.onThink((event) => {
+					ended ||= event.kind === 'end';
+				})
+				.addFake({ chat: (req) => {
+					asked.push(req);
+					if (req.responseFormat?.name === 'lookup_facts') {
+						summed += 1;
+						return { content: opts.summary ? opts.summary(summed) : JSON.stringify({ text: `Fact ${summed}.` }), toolCalls: [] };
+					}
+					if (req.tools && looked < 3) {
+						looked += 1;
+						return { content: null, toolCalls: [{ id: `c${looked}`, name: 'sniff', arguments: JSON.stringify({ what: `air ${looked}` }) }] };
+					}
+					return { content: 'wait(5)', toolCalls: [] };
+				}, models: { fake: { maxParallel: 1 } } })
+				.withMind({ arcFormat: 'text', toolRounds: opts.rounds ?? 1 })
+				.withVerbs((v) => v.addStock())
+				.withTools((t) => t.add('sniff', { description: 'Smell the air.', parameters: { type: 'object', properties: { what: { type: 'string' } } }, handler: () => 'smoke' }))
+				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+				.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
+				.withContext((id) => ({ paragraph: scene(), id }))
+				.addCharacter('Able', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait'], tools: ['sniff'] }, identity: { role: 'Waits.' } });
+			if (opts.decide) {
+				director.withLookupFacts(opts.decide);
+			}
+			await director.connect();
+			director.queue!.enqueueMajor('Able');
+			director.tick(1);
+			await waitFor(() => ended);
+			director.dispose();
+			return asked;
+		};
+		const roles = (req:ChatRequest):string[] => req.messages.map((message) => message.role);
+		const kept = await play();
+		assert.equal(kept.length, 3, 'the think, the ask, the think on');
+		assert.deepEqual(roles(kept[1]), ['system', 'user', 'assistant', 'tool', 'user'], 'the ask holds the conversation as it stands');
+		assert.ok(String(kept[1].messages.at(-1)?.content).endsWith('\n\nBefore you act, one thing only: Sum up in one or two short sentences what your lookups found that matters for what you do now. Reply with only that, as {"text": "…"}.'), 'the ask ends the last message');
+		assert.deepEqual(kept[1].responseFormat?.schema, { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } });
+		assert.equal(kept[1].tools, undefined);
+		assert.equal(kept[1].enableThinking, false);
+		assert.deepEqual(roles(kept[2]), ['system', 'user'], 'the lookup turns are gone');
+		assert.ok(String(kept[2].messages[1].content).endsWith('\n\nYour lookups this think found: Fact 1.'));
+		assert.equal(kept[2].tools, undefined, 'the lookups it made still count: none are left');
+		const joined = await play({ rounds: 2 });
+		assert.equal(joined.length, 5, 'two rounds, an ask after each');
+		assert.deepEqual(roles(joined[3]), ['system', 'user', 'assistant', 'tool', 'user'], 'the second round is asked over the facts of the first');
+		assert.ok(String(joined[3].messages[1].content).includes('Your lookups this think found: Fact 1.'));
+		assert.deepEqual(roles(joined[4]), ['system', 'user']);
+		assert.ok(String(joined[4].messages[1].content).endsWith('\n\nYour lookups this think found: Fact 1. Fact 2.'), 'the facts are joined');
+		assert.equal(joined[4].tools, undefined, 'the budget counted both rounds');
+		for (const summary of [() => 'not json', () => JSON.stringify({ text: '  ' }), () => JSON.stringify({})]) {
+			const failed = await play({ summary });
+			assert.equal(failed.length, 3);
+			assert.deepEqual(roles(failed[2]), ['system', 'user', 'assistant', 'tool', 'user'], 'an ask that fails leaves the turns');
+		}
+		const off = await play({ decide: () => false });
+		assert.equal(off.length, 2, 'no ask');
+		assert.deepEqual(roles(off[1]), ['system', 'user', 'assistant', 'tool', 'user']);
+		const seen:number[] = [];
+		await play({ decide: ({ lookups }) => (seen.push(lookups), true) });
+		assert.deepEqual(seen, [1], 'it is told how many lookups were made');
+	});
+
 	it('tells onThink why each think started: what woke it from the queue, or forced', async () => {
 		const events:ThinkEvent[] = [];
 		const director = await new ArcDirector<Ctx>()
@@ -373,6 +446,28 @@ describe('ArcDirector', () => {
 		// The arc it chose, logged after the listener has thrown on every event before it.
 		await waitFor(() => logs.includes('wait()'));
 		assert.ok(logs.some((message) => message.includes('listener broke')));
+		director.dispose();
+	});
+
+	it('fails the step of a handler that throws, or whose promise does, logs why, and runs on', async () => {
+		const logs:string[] = [];
+		const director = await new ArcDirector<Ctx>()
+			.addFake()
+			.withVerbs((v) => v.addStock().add('trip', { handler: () => {
+				throw new Error('a stone');
+			} }).add('fall', { handler: () => Promise.reject(new Error('a hole')) }))
+			.withDefaultKit({ verbs: ['trip', 'fall', 'say'] })
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.onLog((entry) => logs.push(entry.message))
+			.withContext((id) => ({ paragraph: scene(), id }))
+			.addCharacter('Able')
+			.connect();
+		for (const verb of ['trip', 'fall']) {
+			const result = await director.character('Able')!.enact(parseArc(verb + '() || say("Ow")', director.verbs));
+			assert.deepEqual([result.status, result.verb], ['ok', 'say']);
+			assert.deepEqual((await director.character('Able')!.enact(parseArc(verb + '()', director.verbs))).status, 'failed');
+		}
+		assert.ok(logs.some((message) => message.includes('a stone')) && logs.some((message) => message.includes('a hole')));
 		director.dispose();
 	});
 
@@ -825,13 +920,272 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
+	it('stops a reply under way at a step of it that fails as it runs, and sends it back cut there', async () => {
+		const asked:string[] = [];
+		const shown:string[] = [];
+		const ran:string[] = [];
+		const wrote:number[] = [];
+		const pieces = ['go_to(EastGate)\n', 'say(text=There)\n', 'say(text=Again)\n', 'say(text=More)\n', 'say(text=Done)\n'];
+		const director = new ArcDirector<Ctx>()
+			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withIntervals({ think: Infinity })
+			.addFake({ chat: async (req) => {
+				asked.push(String(req.messages.at(-1)?.content));
+				shown.push(String(req.messages.at(-2)?.content));
+				if (req.messages.length > 2) {
+					return { content: 'say(text=Back)', toolCalls: [] };
+				}
+				wrote.push(0);
+				for (const piece of pieces) {
+					wrote[wrote.length - 1] += 1;
+					req.onDelta?.({ content: piece });
+					await sleep(40);
+					if (req.signal?.aborted) {
+						throw new Error('aborted');
+					}
+				}
+				return { content: pieces.join(''), toolCalls: [] };
+			}, models: { fake: { maxParallel: 1 } } })
+			.withMind({ arcFormat: 'text', repairRetries: 1 })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: [...STOCK_VERBS] })
+			.onVerb((call) => {
+				ran.push(call.verb);
+				return call.verb === 'go_to' ? { status: 'failed', verb: 'go_to', reason: 'no way to EastGate' } : { status: 'ok', verb: call.verb };
+			})
+			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
+			.withContext((id) => ({ paragraph: scene(), id }))
+			.addCharacter('Npc', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Walks.' } });
+		await director.connect();
+		director.queue!.enqueueMajor('Npc');
+		for (let t = 1; t <= 20; t++) {
+			director.tick(1);
+			await sleep(20);
+		}
+		director.dispose();
+		assert.ok(wrote[0] < pieces.length, `it stops writing once the step fails (wrote ${wrote[0]})`);
+		assert.match(asked[1], /^This step failed as soon as it ran, so your reply was stopped there:\n- go_to: no way to EastGate\nReply with/);
+		assert.doesNotMatch(shown[1], /say/, 'its reply is shown up to the step that failed');
+		assert.equal(ran[0], 'go_to');
+		assert.ok(ran.includes('say') && !asked.some((text) => /There|Again/.test(text)));
+	});
+
+	it('wakes the next think for a failure of the repair, though worded like the failure it replaced', async () => {
+		const asked:string[] = [];
+		const pieces = ['go_to(EastGate)\n', 'say(text=Hm)\n', 'say(text=Again)\n', 'say(text=Done)\n'];
+		const director = new ArcDirector<Ctx>()
+			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withIntervals({ think: Infinity })
+			.addFake({ chat: async (req) => {
+				asked.push(String(req.messages.at(-1)?.content));
+				if (req.messages.length > 2) {
+					return { content: 'go_to(WestGate)', toolCalls: [] };
+				}
+				for (const piece of pieces) {
+					req.onDelta?.({ content: piece });
+					await sleep(40);
+					if (req.signal?.aborted) {
+						throw new Error('aborted');
+					}
+				}
+				return { content: pieces.join(''), toolCalls: [] };
+			}, models: { fake: { maxParallel: 1 } } })
+			.withMind({ arcFormat: 'text', repairRetries: 2 })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: [...STOCK_VERBS] })
+			.onVerb((call) => (call.verb === 'go_to' ? { status: 'failed', verb: 'go_to', reason: 'no way there' } : { status: 'ok', verb: call.verb }))
+			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
+			.withContext((id) => ({ paragraph: scene(), id }))
+			.addCharacter('Npc', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Walks.' } });
+		await director.connect();
+		director.queue!.enqueueMajor('Npc');
+		for (let t = 1; t <= 40; t++) {
+			director.tick(1);
+			await sleep(20);
+		}
+		director.dispose();
+		assert.match(asked[2] ?? '', /^Your Arc stopped: go_to failed — no way there/);
+	});
+
+	it('sends a step that fails at once back for repair, as withFailedStepRepair decides, and runs what replaces it', async () => {
+		const play = async (decide?:(failure:lib.StepFailure<Ctx>)=>boolean):Promise<{ asked:string[]; shown:string[]; thinking:string[]; ran:string[]; thinks:number }> => {
+			const asked:string[] = [];
+			const shown:string[] = [];
+			const thinking:string[] = [];
+			const ran:string[] = [];
+			let thinks = 0;
+			const director = new ArcDirector<Ctx>()
+				.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+				.withIntervals({ think: Infinity })
+				.addFake({ chat: (req) => {
+					thinks += req.messages.length === 2 ? 1 : 0;
+					asked.push(String(req.messages.at(-1)?.content));
+					shown.push(String(req.messages.at(-2)?.content));
+					thinking.push(`${req.enableThinking} ${req.thinkingBudget}`);
+					return { content: req.messages.length === 2 ? 'say(text=Onward) ; go_to(EastGate) && say(text=Here)' : 'say(text=Back)', toolCalls: [] };
+				}, models: { fake: { maxParallel: 1 } } })
+				.withMind({ arcFormat: 'text', repairRetries: 1 })
+				.withVerbs((v) => v.addStock())
+				.withDefaultKit({ verbs: [...STOCK_VERBS] })
+				.onVerb((call) => {
+					ran.push(`${call.verb} ${JSON.stringify(call.args)}`);
+					return call.verb === 'go_to' ? { status: 'failed', verb: 'go_to', reason: 'no way to EastGate' } : { status: 'ok', verb: call.verb };
+				})
+				.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
+				.withContext((id) => ({ paragraph: scene(), id }))
+				.addCharacter('Npc', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Walks.' } });
+			if (decide) {
+				director.withFailedStepRepair(decide);
+			}
+			await director.connect();
+			director.queue!.enqueueMajor('Npc');
+			for (let t = 1; t <= 10; t++) {
+				director.tick(1);
+				await sleep(20);
+			}
+			director.dispose();
+			return { asked, shown, thinking, ran, thinks };
+		};
+		const sent = await play();
+		assert.match(sent.asked[1], /^This step failed as soon as it ran, so your reply was stopped there:\n- go_to: no way to EastGate\nThe steps before it ran\. /);
+		assert.match(sent.shown[1], /go_to\(EastGate\)/);
+		assert.doesNotMatch(sent.shown[1], /Here/, 'its reply is shown up to the step that failed');
+		assert.equal(sent.thinking[1], 'true 512', 'it thinks it over, as failedStepThinkingBudget says');
+		assert.deepEqual(sent.ran.slice(0, 3), ['say {"text":"Onward"}', 'go_to {"target":"EastGate"}', 'say {"text":"Back"}'], 'what stood ran once, then what replaced the failure; what `&&` tied to it never ran');
+		assert.match(sent.asked[2], /^Your Arc ended: say ok/, 'its program ending on the failure is no news to the next think');
+		const walking = await play(({ step }) => step.verb !== 'go_to');
+		assert.match(walking.asked[1], /^Your Arc stopped: go_to failed — no way to EastGate/, 'not sent back: its end wakes the next think, which goes on with its conversation');
+	});
+
+	it('goes on with the conversation of the think whose program ended, told what changed, as withFollowUps decides', async () => {
+		const play = async (opts:{ fails?:boolean; decide?:(end:lib.ProgramEnd<Ctx>)=>boolean; contextLength?:number; promptTokens?:number; outputTokens?:number; summary?:string | false; sumsUp?:boolean; requests?:number; reidentify?:boolean } = {}):Promise<ChatRequest[]> => {
+			const asked:ChatRequest[] = [];
+			let place = 'A damp stone hall. EastGate stands in the east wall.';
+			const director = new ArcDirector<Ctx>()
+				.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+				.withIntervals({ think: Infinity })
+				.withFollowUps({ sumUp: () => opts.sumsUp ?? false })
+				.addFake({ chat: (req) => {
+					asked.push(req);
+					if (String(req.messages.at(-1)?.content).endsWith(FOLLOW_UP_SUMMARY_ASK)) {
+						return { content: opts.summary === false ? 'not json' : JSON.stringify({ text: opts.summary ?? 'I walked.' }), toolCalls: [] };
+					}
+					return { content: asked.length === 1 ? 'go_to(EastGate)' : 'wait(5)', toolCalls: [], promptTokens: opts.promptTokens, outputTokens: opts.promptTokens && (opts.outputTokens ?? 2) };
+				}, models: { fake: { maxParallel: 1, contextLength: opts.contextLength ?? 32768 } } })
+				.withMind({ arcFormat: 'text' })
+				.withVerbs((v) => v.addStock())
+				.withDefaultKit({ verbs: [...STOCK_VERBS] })
+				.onVerb((call) => {
+					place = 'A dry stone hall. EastGate is shut.';
+					if (opts.reidentify) {
+						director.character('Npc')!.mind!.persona.setIdentity({ role: 'Rests.' }, 1);
+					}
+					return call.verb === 'go_to' && (opts.fails ?? true) ? { status: 'failed', verb: 'go_to', reason: 'no way to EastGate' } : { status: 'ok', verb: call.verb };
+				})
+				.withSenses((s) => s.add('scene', () => place))
+				.withContext((id) => ({ paragraph: place, id }))
+				.addCharacter('Npc', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Walks.' } });
+			if (opts.decide) {
+				director.withFollowUps({ when: opts.decide });
+			}
+			await director.connect();
+			director.queue!.enqueueMajor('Npc');
+			for (let t = 1; t <= 8 && asked.length < (opts.requests ?? 2); t++) {
+				director.tick(1);
+				await sleep(20);
+			}
+			director.dispose();
+			return asked;
+		};
+		const [first, next] = await play();
+		assert.equal(next.messages.length, 4, 'its first think, its reply, and one turn more');
+		assert.equal(next.messages[2].content, 'go_to(EastGate)');
+		const turn = String(next.messages[3].content);
+		assert.match(turn, /^Your Arc stopped: go_to failed — no way to EastGate\n\nWhat changed since your reply:\n\n/);
+		assert.match(turn, /A dry stone hall\. EastGate is shut\./, 'a part of its prompt that changed is shown whole');
+		const unchanged = String(first.messages[1].content).split('\n\n').find((block) => block.startsWith('watch(name'));
+		assert.ok(unchanged && !turn.includes(unchanged), 'a part that did not change is not');
+		assert.doesNotMatch(turn, /Last verb result/);
+		const [, well] = await play({ fails: false });
+		assert.equal(well.messages.length, 4, 'a program that went well is followed up too');
+		assert.match(String(well.messages[3].content), /^Your Arc (ended|ran to its end)/);
+		assert.equal((await play({ decide: () => false }))[1].messages.length, 2, 'none followed up: a fresh think');
+		assert.equal((await play({ decide: ({ result }) => result.status === 'ok', fails: false }))[1].messages.length, 4, 'whichever ends it decides on');
+		assert.equal((await play({ decide: ({ result }) => result.status === 'ok' }))[1].messages.length, 2, 'a failed end the decision refuses: a fresh think');
+		assert.equal((await play({ contextLength: 1500 }))[1].messages.length, 2, 'a conversation, turn and reply that cannot fit its context: a fresh think');
+		assert.equal((await play({ promptTokens: 40000 }))[1].messages.length, 2, 'a conversation the server counted past its context is a fresh think, whatever its text suggests');
+		assert.equal((await play({ contextLength: 1500, promptTokens: 20 }))[1].messages.length, 4, 'one the server counted within its context goes on, though its text alone would not');
+		assert.equal((await play({ promptTokens: 20000, outputTokens: 10000 }))[1].messages.length, 2, 'a reply the last think grew by 10000 tokens would not fit beside it');
+		assert.equal((await play({ promptTokens: 20000, outputTokens: 500 }))[1].messages.length, 4, 'one it grew by 500 would');
+
+		const [old, ask, fresh] = await play({ contextLength: 1500, sumsUp: true, requests: 3 });
+		assert.deepEqual(ask.messages.slice(0, 3), [...old.messages, { role: 'assistant', content: 'go_to(EastGate)' }], 'a follow-up that does not fit asks the old conversation as it stands');
+		assert.equal(ask.messages.length, 4);
+		assert.equal(ask.messages[3].content, `Your Arc stopped: go_to failed — no way to EastGate\n\n${FOLLOW_UP_SUMMARY_ASK}`);
+		assert.deepEqual(fresh.messages.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
+		assert.deepEqual(fresh.messages.slice(1, 3), [{ role: 'user', content: FOLLOW_UP_SUMMARY_QUESTION }, { role: 'assistant', content: 'I walked.' }], 'its summary stands as its own answer');
+		assert.match(String(fresh.messages[3].content), /A dry stone hall/);
+		const bad = await play({ contextLength: 1500, sumsUp: true, summary: false, requests: 3 });
+		assert.equal(bad[2].messages.length, 2, 'a summary that cannot be read: a fresh think');
+		assert.equal((await play({ contextLength: 1500, requests: 3 })).length, 2, 'withFollowUps({ sumUp: () => false }): no ask');
+		assert.equal((await play({ sumsUp: true, reidentify: true, requests: 3 })).length, 2, 'a changed system prompt starts fresh with no ask');
+	});
+
+	it('goes on with its conversation after a save and load, and starts fresh when the saved one is malformed', async () => {
+		const build = (asked:ChatRequest[], mayThink:()=>boolean) => new ArcDirector<Ctx>()
+			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100, mayThink })
+			.withIntervals({ think: Infinity })
+			.addFake({ chat: (req) => {
+				asked.push(req);
+				return { content: asked.length === 1 ? 'go_to(EastGate)' : 'wait(5)', toolCalls: [] };
+			}, models: { fake: { maxParallel: 1 } } })
+			.withMind({ arcFormat: 'text' })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: [...STOCK_VERBS] })
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.withContext((id) => ({ paragraph: 'A damp stone hall. EastGate stands in the east wall.', id }))
+			.addCharacter('Walker', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Walks.' } });
+		const askedFirst:ChatRequest[] = [];
+		let thinking = true;
+		const first = await build(askedFirst, () => thinking).connect();
+		first.queue!.enqueueMajor('Walker');
+		for (let t = 1; t <= 8 && !first.character('Walker')!.mind!.toJSON().followUp; t++) {
+			first.tick(1);
+			await sleep(20);
+		}
+		thinking = false;
+		const saved = JSON.parse(JSON.stringify(first.toJSON()));
+		first.dispose();
+		assert.equal(askedFirst.length, 1);
+
+		const resume = async (json:unknown):Promise<ChatRequest> => {
+			const asked:ChatRequest[] = [];
+			const next = build(asked, () => true);
+			next.load(json as typeof saved);
+			await next.connect();
+			next.queue!.enqueueMajor('Walker');
+			for (let t = 1; t <= 8 && asked.length < 1; t++) {
+				next.tick(1);
+				await sleep(20);
+			}
+			next.dispose();
+			return asked[0];
+		};
+		const followed = await resume(saved);
+		assert.deepEqual(followed.messages.slice(0, 3), [...askedFirst[0].messages, { role: 'assistant', content: 'go_to(EastGate)' }], 'the saved conversation, its reply last');
+		assert.equal(followed.messages.length, 4, 'and one turn more');
+		const broken = structuredClone(saved);
+		broken.characters.Walker.mind.thread = { messages: [{ role: 'user', content: 7 }], user: 'x' };
+		assert.equal((await resume(broken)).messages.length, 2, 'a malformed one: a fresh think');
+	});
+
 	it('retries a stalled think once, not forever', async () => {
 		let thinks = 0;
 		const director = await new ArcDirector<Ctx>()
 			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: (req) => {
-				thinks += req.messages.length === 2 ? 1 : 0;
+				thinks += String(req.messages.at(-1)?.content).startsWith('Same output again') ? 0 : 1;
 				return { content: 'say(text=Hi) to Guard', toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
 			.withMind({ arcFormat: 'text' })
@@ -1963,6 +2317,36 @@ describe('a reply merged into the program under way', () => {
 		director.dispose();
 	});
 
+	it('joins the steps of a streamed reply as written however late each comes, in a program of its own, as the whole reply is', async () => {
+		const replies:[string, string[]][] = [
+			['say("Fail") && say("B") && say("C") && say("D")', ['say Fail']],
+			['say("Fail") && say("B") && say("C") ; say("D") && say("E")', ['say Fail', 'say D', 'say E']],
+			['say("Fail") && say("B") || say("C") && say("D")', ['say Fail', 'say C', 'say D']],
+			['say("A") || say("B") || say("C") ; say("D")', ['say A', 'say D']],
+			['say("Fail") ; say("B") ; say("C")', ['say Fail', 'say B', 'say C']],
+		];
+		for (const [text, said] of replies) {
+			for (const way of ['whole', 'streamed', 'cut short'] as const) {
+				const { director, calls, tick, player } = await hosted();
+				const steps = parseArc(text, player.activeVerbs());
+				let ended = false;
+				const stream = player.stream();
+				for (let j = 1; way !== 'whole' && j <= steps.length; j++) {
+					// The last step's join is not written yet.
+					stream.update(steps.slice(0, j).map((step, i) => (i === j - 1 ? { ...step, then: undefined } : step)));
+					await tick(1);
+				}
+				const rest = stream.finish(way === 'cut short' ? [] : steps);
+				void (Array.isArray(rest) ? player.enact(rest) : rest).then(() => {
+					ended = true;
+				});
+				await tick(6);
+				assert.deepEqual([calls, ended, player.busy], [said, true, false], `${way}: ${text}`);
+				director.dispose();
+			}
+		}
+	});
+
 	it('drops the program at once for a streamed instead, a free step before it said beside, the steps after it following', async () => {
 		const { director, calls, tick, player } = await hosted();
 		void player.enact(parseArc('follow(Tom, within=100) && go_to(Well)', player.activeVerbs()));
@@ -2928,6 +3312,53 @@ describe('models', () => {
 		director.dispose();
 	});
 
+	it('forgets every vector once another model embeds, and those under way when it changed', async () => {
+		const asked:[string | undefined, string[]][] = [];
+		let reply:(()=>void) | undefined;
+		const director = await new ArcDirector<Ctx>()
+			.addFake({
+				chat: () => WAIT_REPLY,
+				embed: async (texts, model) => {
+					asked.push([model, texts]);
+					if (model === 'slow') {
+						await new Promise<void>((resolve) => {
+							reply = resolve;
+						});
+					}
+					return texts.map(() => (model === 'small' ? [1, 0] : [0, 1, 0]));
+				},
+				models: { main: 'fake', embed: { id: 'small', embedding: true } },
+			})
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.addCharacter('Able', { mind: {} })
+			.connect();
+		const { memory } = director.character('Able')!.mind!;
+		const embedder = async (id:string):Promise<void> => {
+			director.models.getProvider('fake')!.addModel('embed', { id, embedding: true });
+			await director.models.getProvider('fake')!.resolve('embed');
+		};
+		const record = await memory.remember('EastGate is locked');
+		await memory.recall({ query: 'gate' });
+		assert.deepEqual(record.embedding, [1, 0]);
+		asked.length = 0;
+		await embedder('small');
+		await memory.recall({ query: 'gate' });
+		assert.deepEqual(asked.map(([, texts]) => texts.length), [1], 'the same model: the query alone');
+		asked.length = 0;
+		await embedder('big');
+		await memory.recall({ query: 'gate' });
+		assert.deepEqual([record.embedding, asked[0]![1].length > 2], [[0, 1, 0], true], 'the memory and the plain ones again');
+		await embedder('slow');
+		const late = memory.remember('WestGate is locked');
+		await waitFor(() => asked.at(-1)![0] === 'slow');
+		await embedder('big');
+		reply!();
+		assert.equal((await late).embedding, undefined);
+		director.dispose();
+	});
+
 	it('brings memories of its mood to mind more readily: sad, the grave over the fair', async () => {
 		// Each feeling's memories one way, plain memories another; the grave leans sad, the fair happy.
 		const meaning = (text:string):number[] => (FEELINGS.sad.memories!.includes(text) ? [0, 1, 0, 0]
@@ -3410,6 +3841,17 @@ describe('reaching goals', () => {
 		await baker.mind!.thinkNow();
 		assert.deepEqual(goalsOf(d), ['Buy a Loaf']);
 		assert.deepEqual(pinnedOf(d), ['Goal reached: Feel at home']);
+		d.dispose();
+	});
+
+	it('finish_goal and set_goal read a goal written in another case or without its closing stop as that goal', async () => {
+		const d = await goalDirector([{ text: 'Feel at home.' }, { text: 'Sleep well' }], { done: false }).connect();
+		const mind = d.character('Baker')!.mind!;
+		const perform = (verb:string, goal:string):ReturnType<typeof mind.perform> => mind.perform({ verb, args: { goal } }, d.character('Baker') as never);
+		await perform('set_goal', 'sleep well.');
+		assert.deepEqual(goalsOf(d), ['Feel at home.', 'sleep well.'], 'the same goal, not a second');
+		assert.equal((await perform('finish_goal', 'feel at home'))?.status, 'ok');
+		assert.deepEqual(goalsOf(d), ['sleep well.']);
 		d.dispose();
 	});
 

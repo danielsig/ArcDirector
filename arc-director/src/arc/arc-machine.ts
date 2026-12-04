@@ -334,19 +334,22 @@ class ChainFrame extends Frame {
 			}
 		}
 		for (;;) {
-			const pending = this._pending;
-			if (pending || this._i >= this._arc.length) {
-				// At its open end: the next step, or what joins this one to it, is still being written.
-				if (this._open && this._arc.length <= this._i + Number(!!pending)) {
-					return { wait: { ready: () => !this._open || this._arc.length > this._i + Number(!!pending), wake: () => new Promise((wake) => {
+			if (this._pending || this._i >= this._arc.length) {
+				if (this.isUnwritten()) {
+					return { wait: { ready: () => !this.isUnwritten(), wake: () => new Promise((wake) => {
 						this._grew = () => wake('task');
 					}) } };
 				}
-				if (!pending) {
+				if (!this._pending) {
 					return this.finish(this._result);
 				}
+				const next = this.next();
+				const isCaught = next < this._arc.length && this._arc[next - 1].then === 'if_failed';
+				if (this._pending.status === 'failed' && !isCaught && this.depth === 0 && s.running.length === 0 && this._arc[this._i].verb !== TEST_VERB) {
+					s.onStepFailed?.(this._pending, this._arc[this._i]);
+				}
+				this._i = next;
 				this._pending = undefined;
-				this._i = nextStep(this._arc, this._i, pending.status === 'ok');
 				continue;
 			}
 			const step = this._arc[this._i];
@@ -359,6 +362,16 @@ class ChainFrame extends Frame {
 				return end;
 			}
 		}
+	}
+
+	/** The step it runs next, as far as its steps are written. */
+	private next():number {
+		return this._pending ? nextStep(this._arc, this._i, this._pending.status === 'ok') : this._i;
+	}
+
+	/** At its open end: the step it runs next, or what joins that one to the steps before it, is still being written. */
+	private isUnwritten():boolean {
+		return this._open && this.next() >= this._arc.length;
 	}
 
 	/**

@@ -4,11 +4,13 @@ import { scalarVal } from '../expr/eval.js';
 import { LIST_CAP, type ExprVal } from '../expr/expr-types.js';
 import { asList, memberEntity } from '../collective/who.js';
 import type { Scalar } from '../json.js';
+import type { VerbRegistry } from '../arc/stock-verbs.js';
 import { hand, internalsOf } from '../internals.js';
 import { Mind, type MindJSON } from '../mind/mind.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { Gauge } from '../director/director-types.js';
 import type { WatchKernels } from '../director/Feature.js';
+import { AS_GAMEMASTER } from './gamemaster-verbs.js';
 import { ArcRunner, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } from './arc-runner.js';
 import type { Character } from './Character.js';
 
@@ -33,7 +35,7 @@ export interface GamemasterOptions<TCtx = unknown> extends RunnerOptions<TCtx> {
 	/** The director it is in: its characters, which it commands. */
 	director:ArcDirector<TCtx>;
 	mind?:Mind<TCtx>;
-	/** Whom of the characters it commands, beyond having a mind (`GamemasterSpec.commands`). */
+	/** Whom of the characters it commands, beyond having a mind (`GamemasterSpec.canCommand`). */
 	canCommand?:(character:Character<TCtx>)=>boolean;
 	gauges?:Readonly<Record<string, Gauge>>;
 	vantage?:string;
@@ -87,18 +89,30 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		return character && this.canCommand(character) ? character : undefined;
 	}
 
+	/** Those it shares with a collective, as a gamemaster's ({@link AS_GAMEMASTER}). */
+	public override activeVerbs():VerbRegistry {
+		const verbs = super.activeVerbs();
+		const shared = Object.entries(AS_GAMEMASTER).flatMap(([name, as]) => (verbs.has(name) ? [[name, as(verbs.get(name)!)]] : []));
+		return shared.length > 0 ? verbs.plus(Object.fromEntries(shared)) : verbs;
+	}
+
+	/** Whom it may tag: those it commands, and those the host drives (the Player). A label gives no orders. */
+	public canTag(character:Character<TCtx>):boolean {
+		return this.canCommand(character) || !character.owner;
+	}
+
 	protected override canSetOthersIdentities():boolean {
 		return true;
 	}
 
-	/** The characters it commands, as `units`, and its gauges by name, each read as it is now. */
+	/** The characters it commands, as `units`, its gauges by name, each read as it is now, and what anyone carries. */
 	public override watchKernels():WatchKernels | undefined {
 		const read = Object.entries(this.gauges).flatMap(([name, gauge]):[string, ExprVal][] => {
 			const value = readGauge(gauge);
 			return value === undefined ? [] : [[name, scalarVal(value)]];
 		});
 		const commanded = this.commanded();
-		return { bindings: { ...Object.fromEntries(read), units: asList(commanded.map((character) => memberEntity(character, this.id))) }, listCap: Math.max(LIST_CAP, commanded.length) };
+		return { canSeeCarried: true, bindings: { ...Object.fromEntries(read), units: asList(commanded.map((character) => memberEntity(character, this.id))) }, listCap: Math.max(LIST_CAP, commanded.length) };
 	}
 
 	private commanded():Character<TCtx>[] {

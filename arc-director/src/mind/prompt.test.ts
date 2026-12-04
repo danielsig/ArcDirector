@@ -444,7 +444,7 @@ describe('prompt split', () => {
 			const arc = parseArc(example[1], verbs);
 			assert.deepEqual(arc.map((step) => step.verb), ['command', 'command']);
 			assert.equal(arc[0].args.who, "units.filter('Guard')");
-			const choose = stock.match(/choose takes a goal and its choices, each a list of steps under its name, as in:\n(\{"steps"[\s\S]*?\n\]\})\n/);
+			const choose = stock.match(/choose takes a goal and a list of choices, each a name and its steps, as in:\n(\{"steps"[\s\S]*?\n\]\})\n/);
 			assert.ok(choose, 'the choose example is Arc JSON');
 			assert.equal(parseArc(choose[1], verbs)[0].verb, 'command');
 			const host = stablePrefix('Guard', identity, verbs, { arcFormat, arcExample: 'command(who=units.filter("Archer"), arc=loop(shoot(others.filter("enemy").minBy(u => u.hp))))' });
@@ -555,7 +555,7 @@ describe('choose in prompts', () => {
 		assert.match(text, /choose\(goal, name=arc, …\) — a fast model picks one by name/);
 		assert.match(text, /as in:\nloop\(until=!some\(others\)\) \{\n\tchoose\("why you choose"\) \{\n\t\twander: wander\(\)\n\t\twait: wait\(\)\n\t\toffer: offer\(\)\n\t\}\n\}\n/, 'a block, every choice named');
 		const json = stablePrefix('Guard', {}, all);
-		assert.match(json, /choose takes a goal and its choices, each a list of steps under its name, as in:\n\{"steps":\[\n\t\{"verb":"loop",\n\t\t"arc":\[\n\t\t\t\{"verb":"choose","goal":"why you choose",\n\t\t\t\t"choices":\{\n\t\t\t\t\t"wander":\[\{"verb":"wander"\}\],\n\t\t\t\t\t"wait":\[\{"verb":"wait"\}\],\n\t\t\t\t\t"offer":\[\{"verb":"offer"\}\]\n\t\t\t\t\}\n\t\t\t\}\n\t\t\],\n\t\t"until":"!some\(others\)"\n\t\}\n\]\}\nA fast model runs the one that fits right now/);
+		assert.match(json, /choose takes a goal and a list of choices, each a name and its steps, as in:\n\{"steps":\[\n\t\{"verb":"loop",\n\t\t"arc":\[\n\t\t\t\{"verb":"choose","goal":"why you choose",\n\t\t\t\t"choices":\[\n\t\t\t\t\t\{"name":"wander","arc":\[\{"verb":"wander"\}\]\},\n\t\t\t\t\t\{"name":"wait","arc":\[\{"verb":"wait"\}\]\},\n\t\t\t\t\t\{"name":"offer","arc":\[\{"verb":"offer"\}\]\}\n\t\t\t\t\]\n\t\t\t\}\n\t\t\],\n\t\t"until":"!some\(others\)"\n\t\}\n\]\}\nA fast model runs the one that fits right now/);
 		const example = json.match(/as in:\n(\{"steps"[\s\S]*?\n\]\})\n/);
 		assert.ok(example);
 		assert.equal(parseArc(example[1], all)[0].verb, 'loop');
@@ -580,6 +580,11 @@ describe('choose in prompts', () => {
 		const text = stablePrefix('Dawn', {}, kit, { arcFormat: 'text' });
 		assert.match(text, /Nested arc verbs/);
 		assert.equal(text.includes('choose'), false);
+	});
+
+	it('tells only a collective that commands to order the one in most trouble first', () => {
+		const kit = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS).view(['command', 'wait']);
+		assert.deepEqual([true, false].map((isCollective) => stablePrefix('Dawn', {}, kit, { isCollective }).includes('YOU ARE SLOW')), [true, false]);
 	});
 
 	it('does not mention loop or unlaw unless the kit grants them', () => {

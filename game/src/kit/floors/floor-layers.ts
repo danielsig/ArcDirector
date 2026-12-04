@@ -10,9 +10,9 @@ import { PLANK_Y, STONE_Y, TERRAIN } from '../../world/terrain-kinds';
 import { quad } from '../land/land-mesh';
 import { floorRects } from '../walls/thin-wall';
 
-/** Stone paving: open ground floor that is not lawn, water, stairs or boards. */
+/** Stone paving: open ground floor that is not lawn or sand, water, stairs or boards. */
 function isFlatStone(tile:Tile):boolean {
-	return !tile.blocked && tile.def !== 'stairs' && tile.height <= 0 && tile.def !== 'grass' && !TERRAIN[tile.def].water && tile.def !== 'plank';
+	return !tile.blocked && tile.def !== 'stairs' && tile.height <= 0 && !TERRAIN[tile.def].lawn && !TERRAIN[tile.def].water && tile.def !== 'plank';
 }
 
 export const stoneFloorLayer:ChunkLayer = ({ group, terrain, chunk }) => {

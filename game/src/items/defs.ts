@@ -160,6 +160,28 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		color: 0xf2c84a,
 		components: { Goods: { ask: 100 } },
 	},
+	ghoul_claw: {
+		id: 'ghoul_claw',
+		name: 'Ghoul claw',
+		meshID: 'item_hook',
+		about: 'A ghoul\'s claw: proof of the kill.',
+		components: { Goods: { ask: 4 } },
+	},
+	bone_shard: {
+		id: 'bone_shard',
+		name: 'Bone shard',
+		meshID: 'item_hook',
+		about: 'A shard of a risen warrior\'s bone.',
+		components: { Goods: { ask: 2 } },
+	},
+	grave_crown: {
+		id: 'grave_crown',
+		name: 'Grave crown',
+		meshID: 'item_key',
+		color: 0xb8b8c8,
+		about: 'A dead king\'s crown.',
+		components: { Goods: { ask: 40 } },
+	},
 	wooden_shield: {
 		id: 'wooden_shield',
 		name: 'Wooden shield',

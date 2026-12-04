@@ -18,7 +18,7 @@ export function bindRoster(
 	names.set('items', asEntityList(host.items));
 }
 
-function bagHas(bag:ExprEntity[], x:ExprVal | undefined):boolean {
+export function bagHas(bag:ExprEntity[], x:ExprVal | undefined):boolean {
 	if (!x || x.kind === 'absent') {
 		return false;
 	}

@@ -1,9 +1,8 @@
 import { Time, type GameObject } from '@arc-director/kindling';
-import { showNamingText, type Deal, type NamingText, type Outcome, type Transfer } from 'arc-director';
+import { showNamingText, type Deal, type NamingText, type Outcome, type Transfer, wordKey } from 'arc-director';
 import { BODY_SLOTS, Companion, HumanBody, Appearance, Lock, MarketplaceNPC, Named, Wallet, idOf } from '../engine/components';
 import { Pickupable } from '../items/item-components';
 import {
-	compactName,
 	findCarried,
 	hasRoom,
 	itemMatchesName,
@@ -31,9 +30,9 @@ function dropBoughtTag(host:GameHost, buyer:GameObject, label:string):void {
 	if (!mind) {
 		return;
 	}
-	const key = compactName(label);
+	const key = wordKey(label);
 	const stillLooking = (buyer.getComponent(MarketplaceNPC)?.wants.length ?? 0) > 0;
-	mind.tags = mind.tags.filter((tag) => compactName(tag) !== key && (stillLooking || tag !== 'wanting'));
+	mind.tags = mind.tags.filter((tag) => wordKey(tag) !== key && (stillLooking || tag !== 'wanting'));
 }
 
 /** The game's item rules: what may change hands, how, and what everyone hears about it. NPCs reach them through `withWorld`, the player through slash commands. */
@@ -113,12 +112,12 @@ function handOver(verb:string, from:GameObject, to:GameObject):void {
 	}
 }
 
-const isGold = (name:string):boolean => compactName(name) === 'gold';
+const isGold = (name:string):boolean => wordKey(name) === 'gold';
 
 /** The kind of item `thing` names (`BrassKey`, `Brass key`, `brass_key`), or none. */
 function defNamed(thing:string):ItemDef | undefined {
-	const want = compactName(thing);
-	return Object.values(ITEM_DEFS).find((def) => compactName(def.id) === want || compactName(def.name) === want);
+	const want = wordKey(thing);
+	return Object.values(ITEM_DEFS).find((def) => wordKey(def.id) === want || wordKey(def.name) === want);
 }
 
 /** Whether `to` keeps what it has no room for at its feet: the player, and whoever a companion follows, never refuse a gift. */

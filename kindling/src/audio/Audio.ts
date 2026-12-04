@@ -93,8 +93,6 @@ export class Audio {
 	public musicVolume = 0.52;
 	public sfxVolume = 0.78;
 	public muted = false;
-	/** 0–1 extra music attenuator (pause menu). */
-	public duck = 1;
 	/** `console.warn` once per drop reason (`sfx before resume`, `late music note`). */
 	public warnDropped = true;
 
@@ -136,6 +134,11 @@ export class Audio {
 
 	public get ready():boolean {
 		return !!this._ctx;
+	}
+
+	/** Whether sound plays now: the context runs (a page's first gesture starts it). Before, `playSfx` holds one sound for then. */
+	public get isRunning():boolean {
+		return this._ctx?.state === 'running';
 	}
 
 	/** Active looping ids (`playLoop`). */
@@ -282,7 +285,7 @@ export class Audio {
 	}
 
 	/**
-	 * Plays `music` on the music output (volume, mute, duck) in place of what played: a `Score`, or a `Track`, which
+	 * Plays `music` on the music output (volume, mute) in place of what played: a `Score`, or a `Track`, which
 	 * plays dry (not through the synth room). Resolves once it plays: a `Track` is fetched and decoded first.
 	 * Throws on an invalid `Score`. Headless, nothing sounds.
 	 */
@@ -896,7 +899,7 @@ export class Audio {
 	}
 
 	private applyMix(force:boolean):void {
-		const key = `${this.muted ? 1 : 0}:${this.musicVolume}:${this.sfxVolume}:${this.duck}:${this._playing ? 1 : 0}:${this._recording?.sounding ? 1 : 0}:${this._recording?.gain}`;
+		const key = `${this.muted ? 1 : 0}:${this.musicVolume}:${this.sfxVolume}:${this._playing ? 1 : 0}:${this._recording?.sounding ? 1 : 0}:${this._recording?.gain}`;
 		if (!force && key === this._lastMix) {
 			return;
 		}
@@ -910,7 +913,7 @@ export class Audio {
 		const sounding = this._recording?.sounding ? this._recording : null;
 		const musicOn = !!this._playing || !!sounding;
 		const gain = this._playing?.gain ?? sounding?.gain ?? 1;
-		const music = musicOn ? this.musicVolume * this.duck * gain : 0.0001;
+		const music = musicOn ? this.musicVolume * gain : 0.0001;
 		this._musicGain.gain.setTargetAtTime(Math.max(0.0001, music), now, 0.08);
 		this._sfxGain.gain.setTargetAtTime(Math.max(0.0001, this.sfxVolume), now, 0.04);
 	}

@@ -58,8 +58,8 @@ class Sent {
 	public add(req:ChatRequest):void {
 		const n = this._texts.length + 1;
 		const lines = Object.entries(req)
-			// What reaches the model; an abort signal, a stream listener and a log of the body sent do not.
-			.filter(([key, value]) => value !== undefined && !['messages', 'signal', 'onDelta', 'onRequest'].includes(key))
+			// What reaches the model; an abort signal, a stream listener, a log of the body sent and the token ratio do not.
+			.filter(([key, value]) => value !== undefined && !['messages', 'signal', 'onDelta', 'onRequest', 'tokens'].includes(key))
 			.map(([key, value]) => `${key}: ${this.once(`${key}: `, JSON.stringify(value, null, '\t'), n)}`);
 		this._texts.push([
 			`# request ${n}\n${lines.join('\n')}`,

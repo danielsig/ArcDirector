@@ -1,6 +1,7 @@
 import type { JsonSchema } from '../json.js';
 import { namesWord } from '../text.js';
 import { JOINS } from './arc-types.js';
+import { DEFAULT_MIN_CHOICES } from './choose.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
 import { argBase, argKinds, CHOOSE_VERB, IF_VERB, isOptional, GROUP_VERB, STOCK_VERB_DEFS, TEST_VERB, type VerbArgKind, type VerbDef, type VerbRegistry, type VerbSpec, WHILE_ARG } from './stock-verbs.js';
 import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, placesHelp } from './validate.js';
@@ -49,9 +50,9 @@ type ArcRef = (path?:ArgPath, here?:ArgPath)=>JsonSchema;
 
 /**
  * One step of one verb written `at` an arc arg: `verb` is that verb's name and comes first, its args follow in the order
- * the verb lists them.
+ * the verb lists them. A `choose` holds at least `minChoices`, a list since servers count a list's items and not an object's keys.
  */
-function verbStep(spec:VerbSpec, at:ArgPath | undefined, arcRef:ArcRef):JsonSchema {
+function verbStep(spec:VerbSpec, at:ArgPath | undefined, arcRef:ArcRef, minChoices:number):JsonSchema {
 	if (spec.name === CHOOSE_VERB) {
 		return {
 			type: 'object',
@@ -61,7 +62,16 @@ function verbStep(spec:VerbSpec, at:ArgPath | undefined, arcRef:ArcRef):JsonSche
 				let: LET,
 				verb: { const: CHOOSE_VERB },
 				goal: { type: 'string' },
-				choices: { type: 'object', additionalProperties: arcRef(`${CHOOSE_VERB}.arc`, `${CHOOSE_VERB}.arc`) },
+				choices: {
+					type: 'array',
+					minItems: Math.max(1, minChoices),
+					items: {
+						type: 'object',
+						additionalProperties: false,
+						required: ['name', 'arc'],
+						properties: { name: { type: 'string' }, arc: arcRef(`${CHOOSE_VERB}.arc`, `${CHOOSE_VERB}.arc`) },
+					},
+				},
 				then: THEN,
 			},
 		};
@@ -130,7 +140,7 @@ function toolReply(name:string, parameters:JsonSchema):JsonSchema {
  * (`depth`, `syntax`): a def per level of nesting would cost the steps' def again for each, so how deep an Arc nests
  * (`MAX_ARC_DEPTH`) is the validator's to check, and `replyBreakdown`'s to stop as it is written.
  */
-export function replySchema(catalog:VerbRegistry, tools:Record<string, JsonSchema> = {}, explicitThinkAllowedInside = DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE):JsonSchema {
+export function replySchema(catalog:VerbRegistry, tools:Record<string, JsonSchema> = {}, explicitThinkAllowedInside = DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, minChoices = DEFAULT_MIN_CHOICES):JsonSchema {
 	const command = catalog.list().find((spec) => spec.name === 'command');
 	const places = new Map<ArgPath, ArgConstraint>();
 	for (const spec of catalog.list()) {
@@ -152,12 +162,12 @@ export function replySchema(catalog:VerbRegistry, tools:Record<string, JsonSchem
 		if (!think || !within(explicitThinkAllowedInside, here) || !allows(think, c)) {
 			return ref(base);
 		}
-		defs[`${base}_think`] ??= { type: 'array', minItems: 1, ...(c.maxSteps === undefined ? {} : { maxItems: c.maxSteps }), items: { anyOf: [ref(base.replace(/^arc/, 'step')), verbStep(think, path, arcRef)] } };
+		defs[`${base}_think`] ??= { type: 'array', minItems: 1, ...(c.maxSteps === undefined ? {} : { maxItems: c.maxSteps }), items: { anyOf: [ref(base.replace(/^arc/, 'step')), verbStep(think, path, arcRef, minChoices)] } };
 		return ref(`${base}_think`);
 	};
 	const stepAt = (at?:ArgPath, c:ArgConstraint = {}):JsonSchema => ({
 		anyOf: [
-			...catalog.list().filter((spec) => spec !== command && spec !== think && allows(spec, c)).map((spec) => verbStep(spec, at, arcRef)),
+			...catalog.list().filter((spec) => spec !== command && spec !== think && allows(spec, c)).map((spec) => verbStep(spec, at, arcRef, minChoices)),
 			groupStep(arcRef(at)),
 			TEST_STEP,
 		],
@@ -166,7 +176,7 @@ export function replySchema(catalog:VerbRegistry, tools:Record<string, JsonSchem
 		type: 'object',
 		additionalProperties: false,
 		required: ['steps'],
-		properties: { steps: command ? { type: 'array', minItems: 1, items: { anyOf: [verbStep(command, undefined, arcRef), ref('step')] } } : ref('arc') },
+		properties: { steps: command ? { type: 'array', minItems: 1, items: { anyOf: [verbStep(command, undefined, arcRef, minChoices), ref('step')] } } : ref('arc') },
 	};
 	defs.then = { type: 'string', enum: [...JOINS] };
 	defs.arc = { type: 'array', minItems: 1, items: ref('step') };

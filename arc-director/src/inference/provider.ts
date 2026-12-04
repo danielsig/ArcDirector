@@ -1,6 +1,7 @@
 import type { JsonSchema } from '../json.js';
 import type { ModelSettings } from './http.js';
 import type { SystemOne } from './system-one.js';
+import type { TokenRatio } from './TokenRatio.js';
 
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
 
@@ -114,6 +115,8 @@ export interface ChatRequest {
 	lastThinkingAllowance?:number;
 	/** Ask for the first answer token's top `topLogprobs` candidates: {@link ChatResponse.logprobs}. */
 	topLogprobs?:number;
+	/** How many characters a token holds for this model: sizes the prompt where a server does not count it. */
+	tokens?:TokenRatio;
 	/** Mind id (or similar) so the HTTP layer can pick a cached response thread. */
 	thread?:string;
 	/** Abort in-flight chat. */
@@ -136,6 +139,8 @@ export type ChatResponse = {
 	promptMs?:number;
 	/** Token generation time in milliseconds. */
 	generateMs?:number;
+	/** Tokens of the whole prompt, those served from a cache too, when the server reports them. */
+	promptTokens?:number;
 	/** Tokens generated, thought included, when the server reports them. */
 	outputTokens?:number;
 	/** Chain-of-thought text when the server splits it from `content`. */

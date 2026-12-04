@@ -45,7 +45,7 @@ function edgeTop(tile:Tile):number {
 	if (tile.def === 'bridge') {
 		return 0.04;
 	}
-	if (tile.def === 'grass' || TERRAIN[tile.def].land) {
+	if (TERRAIN[tile.def].lawn || TERRAIN[tile.def].land) {
 		return tile.height * TILE_HEIGHT + GRASS_Y;
 	}
 	return tile.height * TILE_HEIGHT + 0.002;
@@ -702,8 +702,9 @@ export function createOutskirts(plan:Outskirts):THREE.Group {
 				continue;
 			}
 			const ey = edgeTop(e.tile);
-			// A block (a wall) stands with its own faces; the outskirts face it only where they rise over it.
-			if (!isBlock(e.tile) || landY(a) > ey) {
+			// A block (a wall) stands with its own faces; the outskirts face it only where they rise over it. Lawn slopes
+			// into water past the edge as into a river's.
+			if ((!isBlock(e.tile) || landY(a) > ey) && !(TERRAIN[e.tile.def].lawn && a.surface === 'water')) {
 				faceBetween(d, { r: a, y: landY(a), water: a.surface === 'water' }, { r: e, y: ey, water: isWaterTile(e.tile) });
 			}
 		}

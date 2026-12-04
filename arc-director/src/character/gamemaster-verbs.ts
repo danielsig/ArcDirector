@@ -1,5 +1,5 @@
 import { Channel } from '../arc/Channel.js';
-import type { VerbDef } from '../arc/stock-verbs.js';
+import type { VerbDef, VerbSpec } from '../arc/stock-verbs.js';
 
 /** Verbs a runner with authority over others runs (a gamemaster above all): what it tells them, and its scripts. */
 export const STOCK_GAMEMASTER_VERB_DEFS = {
@@ -11,6 +11,16 @@ export const STOCK_GAMEMASTER_VERB_DEFS = {
 	def: { args: { name: 'string', params: 'string[]?', arc: 'arc?', query: 'expr?' }, help: 'your own verb of steps, or a named query: def fetch(item) { go_to(item) && pick_up(item) }, def threats = others.filter(…); the same name replaces', channel: Channel.None, impact: 0 },
 } as const satisfies Record<string, VerbDef>;
 
+/**
+ * The verbs it shares with a collective, as a gamemaster's: its laws reach only itself, so it orders others from inside
+ * them too, though never inside an order; and its tags go on whomever it names.
+ */
+export const AS_GAMEMASTER:Readonly<Record<string, (spec:VerbSpec)=>VerbDef>> = {
+	command: (spec) => ({ ...spec, args: { ...spec.args, arc: { kind: 'arc', not: ['command'] } }, isRootOnly: false }),
+	tag: (spec) => ({ ...spec, help: 'a label on whomever who picks, the Player too: units.filter("Guild") picks them, u is "Guild" reads it' }),
+	untag: (spec) => ({ ...spec, help: 'takes that label off' }),
+};
+
 export type StockGamemasterVerb = keyof typeof STOCK_GAMEMASTER_VERB_DEFS;
 
 /**
@@ -18,7 +28,7 @@ export type StockGamemasterVerb = keyof typeof STOCK_GAMEMASTER_VERB_DEFS;
  * and the mind's own verbs. The world-making verbs join it where the host gives their parts.
  */
 export const GAMEMASTER_VERBS:readonly string[] = [
-	'command', 'tell', 'transfer', 'quest', 'drop_quest', 'say', 'set_identity', 'law', 'unlaw', 'script', 'unscript', 'def', 'when', 'loop', 'if', 'wait', 'pass',
+	'command', 'tell', 'transfer', 'quest', 'drop_quest', 'say', 'set_identity', 'tag', 'untag', 'law', 'unlaw', 'script', 'unscript', 'def', 'when', 'loop', 'if', 'wait', 'pass',
 	'remember', 'think', 'set_goal', 'drop_goal', 'finish_goal', 'watch', 'unwatch',
 	'spawn', 'move', 'copy', 'remove', 'dig', 'door', 'tune',
 ];

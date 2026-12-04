@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { Input, TOUCH_TAP } from './Input.js';
 
 /** The canvas side of the browser: events, and a 200 × 100 box at the corner of the page. */
@@ -45,6 +45,7 @@ describe('Input fingers', () => {
 
 	afterEach(() => {
 		input.detach();
+		mock.timers.reset();
 		Reflect.deleteProperty(globalThis, 'window');
 		Reflect.deleteProperty(globalThis, 'document');
 	});
@@ -102,6 +103,40 @@ describe('Input fingers', () => {
 		assert.equal(input.touch, false);
 		input.requestLock();
 		assert.equal(locks, 1);
+	});
+
+	it('hands its pointer lock to the next canvas, through the page', () => {
+		mock.timers.enable({ apis: ['setTimeout'] });
+		const doc = document as unknown as { pointerLockElement?:unknown; body:unknown; exitPointerLock():void };
+		doc.exitPointerLock = () => {
+			doc.pointerLockElement = undefined;
+		};
+		const lockable = <T extends object>(element:T):T => Object.assign(element, {
+			focus: () => {},
+			requestPointerLock: () => {
+				doc.pointerLockElement = element;
+			},
+		});
+		doc.body = lockable({});
+		plugMouse(true);
+		const next = new Input();
+		const nextCanvas = lockable(new FakeCanvas());
+		next.attach(nextCanvas as unknown as HTMLCanvasElement);
+		input.detach();
+		next.takeLock();
+		assert.equal(doc.pointerLockElement, undefined, 'none to take');
+		input.attach(lockable(canvas) as unknown as HTMLCanvasElement);
+		input.requestLock();
+		input.attach(canvas as unknown as HTMLCanvasElement);
+		assert.equal(doc.pointerLockElement, canvas, 'kept when attached again');
+		input.detach();
+		assert.equal(doc.pointerLockElement, doc.body);
+		next.takeLock();
+		mock.timers.tick(1000);
+		assert.equal(doc.pointerLockElement, nextCanvas);
+		next.detach();
+		mock.timers.tick(1000);
+		assert.equal(doc.pointerLockElement, undefined, 'let go when no canvas takes it');
 	});
 
 	it('ignores fingers with a mouse or trackpad attached, whatever a press reports itself as', () => {

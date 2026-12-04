@@ -166,17 +166,35 @@ enableThinking: false
 (as in request 1)
 
 ## user
-Goals (highest first):
-- Look around
+(as in request 1)
 
-scene:
-A damp stone hall. EastGate stands in the east wall. A Well.
+## assistant
+(none)
 
-Last verb result: examine ok
+## user
+(as in request 2)
 
-watch(name, expr) adds or replaces a watch; unwatch(name) drops it. Required watches stay. Do not reuse their names.
+## assistant
+say("Wait for me")
 
-focus(expr) lists what matches first in sight, as focus(isHurt(it)); unfocus(expr) drops it. Required stay.
+## user
+(as in request 3)
+
+## assistant
+The Well is near. I should look at it
+
+## user
+Your time to think is up. Do not think again: decide from what you thought so far. Then emit only one valid Arc text — no JSON, no prose. Names only, no coordinates.
+
+## assistant
+examine(target=Well)
+
+## user
+Your Arc ended: examine ok
+
+Nothing else changed since your reply.
+
+Reply with what you do now. Then emit only one valid Arc text — no JSON, no prose. Names only, no coordinates.
 
 # request 6
 model: "fake"
@@ -189,7 +207,35 @@ enableThinking: false
 (as in request 1)
 
 ## user
-(as in request 5)
+(as in request 1)
+
+## assistant
+(none)
+
+## user
+(as in request 2)
+
+## assistant
+say("Wait for me")
+
+## user
+(as in request 3)
+
+## assistant
+The Well is near. I should look at it
+
+## user
+Your time to think is up. Do not think again: decide from what you thought so far. Then emit only one valid Arc text — no JSON, no prose. Names only, no coordinates.
+
+## assistant
+examine(target=Well)
+
+## user
+Your Arc ended: examine ok
+
+Nothing else changed since your reply.
+
+Reply with what you do now. Then emit only one valid Arc text — no JSON, no prose. Names only, no coordinates.
 
 ## assistant
 examine(target=Well)

@@ -1,3 +1,4 @@
+import { wordKey } from 'arc-director';
 import { World, Time, type GameObject, type XZ } from '@arc-director/kindling';
 import type { EmotePart } from 'arc-director';
 import { Named } from './components';
@@ -18,7 +19,7 @@ declare module '@arc-director/kindling' {
 /** ArcDirector hands verbs bare names (`bareName`), so only case and spacing are left to forgive. */
 function nameQuery(name:string):{ want:string; compact:string } {
 	const s = name.trim().toLowerCase();
-	return { want: s, compact: s.replace(/[^a-z0-9]/g, '') };
+	return { want: s, compact: wordKey(s) };
 }
 
 type NameIndex = {
@@ -31,6 +32,12 @@ type NameIndex = {
 	/** Every name, lowercase and as bare letters and digits, in world order. */
 	loose:{ go:GameObject; lower:string; key:string }[];
 };
+
+/** A quest as its note on a board says it. */
+export interface BoardQuest {
+	name:string;
+	text:string;
+}
 
 export class DemoWorld extends World {
 	public override readonly terrain:GlyphTerrain = new GlyphTerrain(this);
@@ -50,6 +57,10 @@ export class DemoWorld extends World {
 	public sayOpen = false;
 	/** A blow landed, was blocked or went wide (`wound`, `miss`). The host tells the minds, and takes a fallen body off the director. */
 	public struck:(blow:Struck)=>void = () => undefined;
+	/** The quests pinned to board `id`, that no one has taken. */
+	public questsOn:(id:string)=>readonly BoardQuest[] = () => [];
+	/** The player reads board `id`. */
+	public readBoard:(id:string)=>void = () => {};
 	/** The player's character runs this arc, as an NPC would. Rejects when it cannot: no director running, or no such verb here. */
 	public enact:(arc:string)=>Promise<{ status:'ok' | 'failed' | 'stopped'; reason?:string }> = () => Promise.reject(new Error('no director'));
 	/** Whether `viewer` knows what `holder` carries, as ArcDirector has it (`canSeeInventoryOf`). Without a director, no. */
@@ -121,7 +132,7 @@ export class DemoWorld extends World {
 					index.exact.set(id, i);
 				}
 				const lower = id.toLowerCase();
-				index.loose.push({ go, lower, key: lower.replace(/[^a-z0-9]/g, '') });
+				index.loose.push({ go, lower, key: wordKey(lower) });
 			}
 			for (const alias of aliases) {
 				const lower = alias.toLowerCase();

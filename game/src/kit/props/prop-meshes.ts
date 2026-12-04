@@ -450,6 +450,23 @@ function bookshelf():PropPart[] {
 	];
 }
 
+const boardSheet = box(1.1, 0.75, 0.04);
+const boardBeam = box(1.2, 0.07, 0.07);
+const boardPost = box(0.07, 0.89, 0.07);
+const note = box(0.2, 0.26, 0.012);
+/** Where notes hang on a quest board, from its middle, and how far each is turned. */
+const NOTES = [[-0.36, 0.12, 0.06], [-0.08, 0.16, -0.05], [0.24, 0.1, 0.04], [-0.22, -0.2, -0.08], [0.1, -0.17, 0.07], [0.38, -0.2, -0.04]] as const;
+
+/** A framed board of planks with parchment notes pinned over it. */
+function questBoard():PropPart[] {
+	return [
+		at('board-sheet', boardSheet, wood, 0, 1.0, 0),
+		...[0.96, 1.72].map((y) => at('board-beam', boardBeam, woodDark, 0, y, 0.01)),
+		...[-0.57, 0.57].map((x) => at('board-post', boardPost, woodDark, x, 0.93, 0.01)),
+		...NOTES.map(([x, y, turn]) => at('board-note', note, linen, x, 1.25 + y, 0.028, 0, 0, turn)),
+	];
+}
+
 const jarTall = solid([{ r: 0.055, y: 0 }, { r: 0.08, y: 0.06 }, { r: 0.075, y: 0.15 }, { r: 0.04, y: 0.19 }, { r: 0.05, y: 0.22 }], 10);
 const jarSquat = solid([{ r: 0.07, y: 0 }, { r: 0.09, y: 0.05 }, { r: 0.07, y: 0.11 }, { r: 0.05, y: 0.12 }], 10);
 const jarLid = solid([{ r: 0.052, y: 0 }, { r: 0.05, y: 0.02 }, { r: 0.012, y: 0.04 }], 8);
@@ -996,6 +1013,7 @@ const catalog:Record<PropID, PropPart[]> = {
 	lantern: lantern(),
 	shelf: shelf(),
 	bookshelf: bookshelf(),
+	questBoard: questBoard(),
 	jars: jars(),
 	weaponRack: weaponRack(),
 	bed: bed(),

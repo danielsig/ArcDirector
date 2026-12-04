@@ -148,6 +148,7 @@ export class GameHost {
 		world.struck = (blow) => onStruck(this, blow);
 		world.caught = (character, name) => this.caught(character, name);
 		world.canSeeInventoryOf = (viewer, holder) => !!this.arc?.getWorldVerbs()?.canSeeInventoryOf(idOf(viewer), idOf(holder));
+		world.questsOn = (id) => this.arc?.getQuests()?.postedOn(id) ?? [];
 		world.enact = async (arc) => {
 			const result = await this.enactPlayer(arc);
 			return { ...result, reason: result.reason && showNamingText(result.reason) };

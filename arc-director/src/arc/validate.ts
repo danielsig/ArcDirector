@@ -98,9 +98,8 @@ function validateStep(step:Step, registry:VerbRegistry, at:Place):void {
 	if (!spec) {
 		throw new ArcError(`unknown verb '${step.verb}'`, step.verb);
 	}
-	// Only the Arc's own root gives orders: a loop of them, or a law's, re-orders the units for as long as it runs.
-	if (at.path && step.verb === 'command') {
-		throw new ArcError('command goes at the root of an Arc, never inside another verb; close each command(...) before the next');
+	if (at.path && spec.isRootOnly) {
+		throw new ArcError(`${step.verb} goes at the root of an Arc, never inside another verb; close each ${step.verb}(...) before the next`);
 	}
 	const { subverbs, not } = at.arc;
 	if (step.verb !== TEST_VERB && subverbs && !subverbs.includes(step.verb)) {

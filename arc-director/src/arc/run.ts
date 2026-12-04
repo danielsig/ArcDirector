@@ -137,6 +137,8 @@ export type ArcSession = {
 	onReactionEnd?:()=>void;
 	/** Called as each step of its arc runs, once its race and the reactions due let it: a control step (`if`, `loop`, a group) too, and only the branch taken. */
 	onStepRun?:(step:Step)=>void;
+	/** Called when a step of its program itself (none inside another, nor a reaction's) failed and no `||` takes over. A query that is false is no failure. */
+	onStepFailed?:(result:ArcResult, step:Step)=>void;
 	extraHandlers?:()=>ArcHandler[];
 	/** Body finished; its `when`s still poll until the program is replaced. */
 	parked?:boolean;
@@ -165,7 +167,7 @@ export type LastChoice = { name:string; result:ArcResult };
 export type ArcPick = (goal:string, choices:Record<string, Arc | string>, last?:LastChoice)=>Promise<string>;
 
 /** What a new session is given: its hooks into the world and clock. */
-export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'extraHandlers' | 'pick' | 'extraLanes' | 'nameOf' | 'keep'>> & {
+export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraLanes' | 'nameOf' | 'keep'>> & {
 	/** The reaction this session's arc runs within (an alias's arc in a law): its loops and endless verbs follow its trigger. */
 	reaction?:ArcHandler;
 };

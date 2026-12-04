@@ -135,11 +135,11 @@ export function runsInProgram(step:Step, key:string):boolean {
 	return opensArc(step, key) || step.verb === 'loop' || step.verb === 'when' || step.verb === CHOOSE_VERB;
 }
 
-/** The first step to run, looking inside a leading group. */
+/** The first step to run, looking inside a leading group or `instead`. */
 export function firstStep(arc:Arc):Step | undefined {
 	const first = arc[0];
-	const inner = first && groupArc(first);
-	return inner ? firstStep(inner) : first;
+	const inner = first?.verb === GROUP_VERB || first?.verb === INSTEAD_VERB ? first.args.arc : undefined;
+	return isArc(inner) ? firstStep(inner) : first;
 }
 
 /**
@@ -173,22 +173,35 @@ export function verbsInside(step:Step, verbs:VerbRegistry, key?:string):VerbRegi
 }
 
 /**
- * What a step does, without what its `choose` only says: a goal reworded, or a choice renamed, is the same program. The
- * last step's `then` joins nothing, so it says nothing.
+ * What a step does, without what its `choose` only says: a goal reworded, or a choice renamed, is the same program, and
+ * so are the same args in another order. The last step's `then` joins nothing, so it says nothing.
  */
 function programKey(arc:Arc):unknown {
 	return arc.map((step, i) => {
 		const choose = step.verb === 'choose';
 		const args = Object.entries(step.args)
 			.filter(([key]) => !(choose && key === 'goal'))
-			.map(([key, value]) => [choose ? '' : key, isArc(value) ? programKey(value) : value]);
-		return [step.verb, i < arc.length - 1 ? step.then : undefined, step.let, choose ? args.map((arg) => JSON.stringify(arg)).sort() : args];
+			.map(([key, value]) => JSON.stringify([choose ? '' : key, isArc(value) ? programKey(value) : value]))
+			.sort();
+		return [step.verb, i < arc.length - 1 ? step.then : undefined, step.let, args];
 	});
 }
 
 /** Whether two arcs are the same program, for all their wording. */
 export function sameProgram(a:Arc, b:Arc):boolean {
 	return JSON.stringify(programKey(a)) === JSON.stringify(programKey(b));
+}
+
+/** The steps of `arc` past those `had` holds, each of which stands for one: written twice and held once, a step is left once. */
+export function stepsBeyond(had:Arc, arc:Arc):Arc {
+	const left = [...had];
+	return arc.filter((step) => {
+		const at = left.findIndex((one) => sameProgram([one], [step]));
+		if (at >= 0) {
+			left.splice(at, 1);
+		}
+		return at < 0;
+	});
 }
 
 /** `visit` each step of `arc` and of every arc inside it, with the registry that step's verb is read from. A group is visited too. */

@@ -1,4 +1,5 @@
 import { registerToonClips, registerToonModel } from '@arc-director/kindling';
+import { spaced } from '../spaced';
 
 /** Built by `kindling/scripts/build-models.mjs` (config: `game/models.json`). */
 const MODELS_URL = '/models/';
@@ -66,15 +67,10 @@ export function loadCharacterModels():Promise<void> {
 /** Who the player is when no choice is saved. The player's alone: no NPC wears it. */
 export const PLAYER_MODEL = 'Hero';
 
-/** `KnightFemale` → `Knight Female`. */
-export function characterLabel(id:string):string {
-	return id.replace(/([a-z])([A-Z])/g, '$1 $2');
-}
-
 /** The characters the player can be, for the menu. */
 export function characterOptions():{ id:string; label:string }[] {
 	return Object.keys(CHARACTER_MODELS)
-		.map((id) => ({ id, label: characterLabel(id) }))
+		.map((id) => ({ id, label: spaced(id) }))
 		.sort((a, b) => a.label.localeCompare(b.label));
 }
 

@@ -16,13 +16,13 @@ export type SceneHooks<H> = {
 	onSpoke?:(host:H, utterance:SpeechUtterance)=>void;
 	/** Every observe, after the world scan: the scene's own rules (who has won, who comes and goes). */
 	tick?:(host:H)=>void;
-	/** May this mind think now? Held thinks wait in the queue until it may. Default: yes. */
+	/** May this mind think now? Held thinks wait in the queue until it may, so it may be asked many times of one think. Default: yes. */
 	mayThink?:(host:H, mindID:string, reason:ThinkReason)=>boolean;
 	allowTheft?:boolean;
 	/** Whether `viewer` knows what `holder` carries. Undefined (or no hook): as ArcDirector has it by default. */
 	canSeeInventoryOf?:(host:H, viewer:GameObject, holder:GameObject)=>boolean | undefined;
 	/** The scene's goal track at the top of the screen, asked every frame. None: no track. */
-	goals?:(host:H)=>SceneGoals;
+	goals?:(host:H)=>SceneGoals | undefined;
 };
 
 /** A side of the goal track, and who it is: the IDs of the characters it stands for. */

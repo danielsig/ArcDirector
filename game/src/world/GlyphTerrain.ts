@@ -6,12 +6,22 @@ import { syncDressingColliders, syncDressingFlies } from '../kit/props/dressing-
 import { planProps, propKey, type DressingProp } from '../kit/props/dressing-plan';
 import { thinWallBoxes } from '../kit/walls/thin-wall';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT, WALL_HEIGHT } from './constants';
+import { tileOf } from './decode-glyph-chunk';
 import { SOLID_PROPS, type ChunkEntity, type DemoChunk, type Tile } from './demo-chunk';
 import { spawnChunkEntities } from './spawn';
 import { TERRAIN } from './terrain-kinds';
 
 /** The scene's roads (center lines, and the cover feet rest on) and dressing props, as of terrain revision `revision`. */
 export type ScenePlan = { revision:number; roads:RoadLine[]; road:Cover | undefined; props:DressingProp[] };
+
+/** What the land past a side of the map may be set to, as tiles. */
+export const BEYOND = {
+	forest: tileOf({ def: 'forest', height: 0, blocked: true }),
+	meadow: tileOf({ def: 'grass', height: 0 }),
+	water: tileOf({ def: 'water', height: 0, blocked: true }),
+} as const satisfies Partial<Record<Surface, Tile>>;
+
+export type BeyondLand = keyof typeof BEYOND;
 
 /** The game's ground: glyph maps decoded to `Tile`s, thin walls, the scene's plan (its road a cover), and the cells props stand on. */
 export class GlyphTerrain extends Terrain<Surface> {
@@ -25,8 +35,30 @@ export class GlyphTerrain extends Terrain<Surface> {
 	/** What a gamemaster changed of the plan: props taken away (`propKey`), and props put down. */
 	private readonly _removedProps = new Set<string>();
 	private readonly _addedProps:DressingProp[] = [];
+	private readonly _beyond:Partial<Record<Side, BeyondLand>> = {};
+
 	/** The land past each side of the map a gamemaster set; a side unset goes on as its edge tiles do. */
-	public readonly beyond:Partial<Record<Side, Surface>> = {};
+	public get beyond():Readonly<Partial<Record<Side, BeyondLand>>> {
+		return this._beyond;
+	}
+
+	/** The land past `side` from here on; none, as its edge tiles go on. */
+	public setBeyond(side:Side, land:BeyondLand | undefined):void {
+		this._beyond[side] = land;
+		const map = this.bounds();
+		if (map) {
+			this.invalidate(map);
+		}
+	}
+
+	/** Past an edge whose land is set, that land: the shore of the map slopes into it. */
+	public override tileNear(x:number, z:number):Tile | undefined {
+		const tile = super.tileNear(x, z);
+		const { north, south, east, west } = this.beyond;
+		const map = north ?? south ?? east ?? west ? this.bounds() : undefined;
+		const land = map && ((z < map.minZ ? north : z >= map.maxZ ? south : undefined) ?? (x < map.minX ? west : x >= map.maxX ? east : undefined));
+		return land ? BEYOND[land] : tile;
+	}
 
 	/** Also notes the chunk's prop cells. */
 	public override register(chunk:DemoChunk):void {

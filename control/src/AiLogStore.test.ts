@@ -6,8 +6,8 @@ import { describe, it } from 'node:test';
 import { AiLogStore } from './AiLogStore.js';
 import type { AiLogRun } from './protocol.js';
 
-function store(keep = 10):AiLogStore {
-	return new AiLogStore(fs.mkdtempSync(path.join(os.tmpdir(), 'ai-log-')), keep);
+function store(bytes = 1_000_000):AiLogStore {
+	return new AiLogStore(fs.mkdtempSync(path.join(os.tmpdir(), 'ai-log-')), bytes);
 }
 
 function run(session:string, minute:number):AiLogRun {
@@ -15,15 +15,19 @@ function run(session:string, minute:number):AiLogRun {
 }
 
 describe('AiLogStore', () => {
-	it('keeps the newest runs across sessions', () => {
-		const logs = store(3);
+	it('keeps the newest runs that fit, across sessions', () => {
+		const logs = store(3000);
 		for (let minute = 0; minute < 5; minute++) {
-			logs.write({ run: run(minute % 2 ? 'alpha' : 'beta', minute), row: { seq: 1, name: 'Mira', message: `m${minute}` } });
+			logs.write({ run: run(minute % 2 ? 'alpha' : 'beta', minute), row: { seq: 1, name: 'Mira', message: 'm'.repeat(1000) } });
 		}
 		const runs = logs.list();
-		assert.deepEqual(runs.map((r) => r.started.slice(14, 16)), ['04', '03', '02']);
-		assert.deepEqual(runs.map((r) => r.session), ['beta', 'alpha', 'beta']);
+		assert.deepEqual(runs.map((r) => r.started.slice(14, 16)), ['04', '03']);
+		assert.deepEqual(runs.map((r) => r.session), ['beta', 'alpha']);
 		assert.equal(runs[0].rows, 1);
+		logs.write({ run: run('alpha', 5), row: { seq: 1, name: 'Mira', message: 'a short run' } });
+		assert.equal(logs.list().length, 3, 'a short run drops none');
+		logs.write({ run: run('alpha', 6), row: { seq: 1, name: 'Mira', message: 'm'.repeat(5000) } });
+		assert.equal(logs.list().length, 1, 'the newest stays, whatever its size');
 	});
 
 	it('reads a run by index or file, filtered, with the schemas its rows asked for', () => {

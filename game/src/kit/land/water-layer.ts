@@ -65,7 +65,7 @@ function fillWaterSheet(
 		}
 	}
 	chunk.forEachTile((tile, lx, lz) => {
-		if (tile.def !== 'grass') {
+		if (!TERRAIN[tile.def].lawn) {
 			return;
 		}
 		const x0 = ox + lx * CELL_SIZE;
@@ -118,16 +118,18 @@ function addWater(group:THREE.Group, terrain:GlyphTerrain, chunk:DemoChunk, cell
 	const upper = makeYBuf();
 	fillWaterSheet(lower, terrain, chunk, cells, WATER_LOWER_Y, shoreAt);
 	fillWaterSheet(upper, terrain, chunk, cells, WATER_UPPER_Y, shoreAt);
+	if (lower.v === 0) {
+		return;
+	}
 	group.add(finishYMesh(lower, toonWaterMat(nature.water, 'lower'), true));
 	const surface = finishYMesh(upper, toonWaterMat(nature.water, 'upper'), true);
 	surface.renderOrder = SURFACE_ORDER;
 	group.add(surface);
 }
 
-/** The river: its see-through surface over its bed, flowing, lighter toward the shore. */
+/** The river, and the lawn's corners cut off by water: its see-through surface over its bed, flowing, lighter toward the shore. */
 export const waterLayer:ChunkLayer = ({ group, terrain, chunk, nature }) => {
-	const cells = chunk.cellsWhere((tile) => !!TERRAIN[tile.def].water);
-	if (nature && cells.length > 0) {
-		addWater(group, terrain, chunk, cells, nature);
+	if (nature) {
+		addWater(group, terrain, chunk, chunk.cellsWhere((tile) => !!TERRAIN[tile.def].water), nature);
 	}
 };

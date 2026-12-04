@@ -98,14 +98,12 @@ export interface FaceSpec {
 const TURNED:Partial<Record<Turn, number>> = { [Turn.Left]: Math.PI / 2, [Turn.Right]: -Math.PI / 2, [Turn.BitLeft]: Math.PI / 4, [Turn.BitRight]: -Math.PI / 4 };
 
 /**
- * `facing` (sides and things, then at most one turn word) or `backTo` (a thing, its back to it) as a {@link FaceSpec}; none
- * when neither is given. Else why it cannot be read: a name that is no side or thing, two turn words or one not last, a turn
- * with nothing to turn from (a lone `away`), `inward` or `outward` outside a formation (`isFormation`).
+ * `facing` (sides and things, then at most one turn word) or `backTo` (a thing, its back to it: it says the more, so it
+ * stands where both are given) as a {@link FaceSpec}; none when neither is given. Else why it cannot be read: a name that
+ * is no side or thing, two turn words or one not last, a turn with nothing to turn from (a lone `away`), `inward` or
+ * `outward` outside a formation (`isFormation`).
  */
 export function readFacing(world:HostWorld<unknown>, facing:readonly string[] | undefined, backTo:string | undefined, isFormation:boolean):FaceSpec | NamingText | undefined {
-	if (facing && backTo !== undefined) {
-		return 'say facing or back_to, not both';
-	}
 	const words = backTo === undefined ? facing : [backTo, Turn.Away];
 	const turns = words?.filter((word) => (Object.values(Turn) as string[]).includes(word)) ?? [];
 	if (!words?.length) {

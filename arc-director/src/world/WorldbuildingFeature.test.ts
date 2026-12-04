@@ -1,22 +1,24 @@
+import { sleep } from '../turn.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseArcText } from '../arc/arc-parse.js';
-import type { ArcResult } from '../arc/arc-types.js';
+import type { ArcResult, StepArg } from '../arc/arc-types.js';
 import { showNamingText } from '../character/text-with-ids.js';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
 import { dummyEntity } from '../expr/natives.js';
+import type { ChatRequest, ChatResponse } from '../inference/provider.js';
 import { mapArc } from '../mind/ids.js';
 import { SceneWorldbuilding, type SceneWorldbuildingSpec } from '../scenario/scene-worldbuilding.js';
 import { SceneWorld } from '../scenario/scene-world.js';
 import type { DirectorJSON } from '../director/ArcDirector.js';
-import { PersonaPart, type CharacterTemplate, type Dial } from './worldbuilding-types.js';
+import { PersonaPart, type CharacterTemplate, type Dial, type Settled } from './worldbuilding-types.js';
 import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
 
 type Ctx = { id:string };
 
 /** A meadow with a Well, a buildable lot around it and another far off, a Player, a gamemaster and a villager who thinks. */
-async function meadow(save?:DirectorJSON, options:{ steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:Record<string, CharacterTemplate<Ctx>> } = {}) {
+async function meadow(save?:DirectorJSON, options:{ steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:Record<string, CharacterTemplate<Ctx>>; chat?:(req:ChatRequest)=>Promise<ChatResponse> } = {}) {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
 	const craft = new SceneWorldbuilding(world, {
 		places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }, { id: 'Keep', kind: 'lot', width: 4, depth: 4, at: [40, 0] }, { id: 'Gate', kind: 'landmark', at: [-10, 10] }, { id: 'Hall', kind: 'room', in: 'Keep', at: [40, -5] }],
@@ -27,7 +29,7 @@ async function meadow(save?:DirectorJSON, options:{ steps?:number; savedByGame?:
 			Hedge: { type: 'thing', runsThrough: true },
 			Chest: { type: 'thing' },
 			Villager: { type: 'character', mind: {}, identity: { role: 'Villager' }, varies: [PersonaPart.Role, PersonaPart.Traits, PersonaPart.Backstory, PersonaPart.Feeling, PersonaPart.Carrying], help: 'one of the village' },
-			Tree: { type: 'thing', params: { age: { kind: 'number', min: 1, max: 300 }, size: { kind: 'string', names: ['small', 'large'] } } },
+			Tree: { type: 'thing', params: { age: { kind: 'number', min: 1, max: 300 }, size: { kind: 'string', names: ['small', 'large'] } }, meanings: { size: 'how tall it grows' }, examples: ['spawn(Tree, from=Well, size=small)'] },
 			Guard: { type: 'character', mind: {} },
 		},
 		dials: { wolf_hp: { min: 10, max: 80, value: 40 }, weather: { options: ['clear', 'storm'], value: 'clear' }, guards: { min: 0, max: 5, step: 1, value: 2 }, night_wolves: { value: false } },
@@ -41,7 +43,7 @@ async function meadow(save?:DirectorJSON, options:{ steps?:number; savedByGame?:
 	const director = await new ArcDirector<Ctx, string>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
-		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
+		.addFake({ chat: options.chat ?? (async () => ({ content: 'wait()', toolCalls: [] })) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withWorldbuilding(options.savedByGame ? Object.assign(craft, { isSavedByGame: () => true }) : craft, options)
 		.withDefaultKit({ verbs: ['say', 'wait'] })
@@ -68,10 +70,52 @@ const reason = (result:ArcResult):string => showNamingText(result.reason ?? '');
 const dial = (craft:SceneWorldbuilding, name:string):unknown => craft.getDials()[name].get();
 
 describe('WorldbuildingFeature', () => {
+	it('lets a reply aim at what its own steps make, and still refuses at once what nothing makes', async () => {
+		const replies = [
+			'spawn(Guard, as=Pell, by=Well) ; spawn(Guard, as=Scout, count=2, by=Well) ; spawn(Bench, in=Field) ; dig(Pit, width=2, depth=2, in=Field) ; tag(Pell, Guild) ; command(Pell) { wait(5s) } ; command(units.filter("Guild")) { wait(6s) } ; command(Scout2) { wait(5s) } ; law(watch=count([Pell, FieldBench1, Scout1, Pit]) > 9, name=x) { say("Hi") }',
+			'spawn(Guard, as=Odo, by=Well) ; command(Nobody) { wait(5s) }',
+		];
+		const asked:string[] = [];
+		const { director } = await meadow(undefined, { chat: async (req) => {
+			asked.push(JSON.stringify(req.messages.at(-1)));
+			return { content: replies.shift() ?? 'wait()', toolCalls: [] };
+		} });
+		const { mind } = director.gamemaster('Gamemaster')!;
+		mind.settings.repairRetries = 1;
+		mind.settings.repairPerStep = true;
+		void mind.tick(1);
+		await sleep(30);
+		assert.equal(asked.length, 1, asked[1]);
+		assert.deepEqual(['Pell', 'Scout2'].map((id) => director.character(id)!.busy), [true, true]);
+		assert.deepEqual(director.gamemaster('Gamemaster')!.laws.map((law) => law.name), ['x']);
+		void mind.tick(2);
+		await sleep(30);
+		assert.match(asked.at(-1)!, /Nobody/, 'sent back');
+	});
+
 	it('numbers many from `as`, goes on from one already numbered, and never gives a number twice', async () => {
 		const { run, journal } = await meadow();
 		await run('spawn(Bench, as=Seat, count=2, from=Well)\nspawn(Chest, as=Chest4, count=2, from=Well)\nspawn(Chest, from=Well)\nspawn(Bench, as=Bench7, from=Well)\nspawn(Bench, from=Well)');
 		assert.deepEqual(journal().map((s) => s.args.ids), [['Seat1', 'Seat2'], ['Chest4', 'Chest5'], ['Chest6'], ['Bench7'], ['Bench8']]);
+	});
+
+	it('gives what is spawned, copied or dug by a name already taken the next number of it, and says so', async () => {
+		const { director, run, world, journal } = await meadow();
+		const said = async (text:string):Promise<string> => reason(await run(text));
+		assert.equal(await said('spawn(Bench, as=Seat, from=Well)'), 'made Seat');
+		assert.equal(await said('spawn(Bench, as=Seat, from=Well, toward=north)'), 'made Seat2');
+		assert.equal(await said('spawn(Bench, as=Seat2, from=Well, toward=south)'), 'made Seat3');
+		assert.equal(await said('spawn(Villager, as=Mira, from=Well)'), 'made Mira2', 'a character has it');
+		assert.equal(await said('spawn(Bench, as=Gate, from=Well, toward=east)'), 'made Gate2', 'a place has it');
+		await run('copy(Seat, as=Seat2, from=Well, toward=west)');
+		await run('dig(Field, width=3, depth=3, from=Well, toward=north, distance=4)');
+		assert.deepEqual(journal().slice(-2).map((step) => step.args.as ?? step.args.name), ['Seat4', 'Field2']);
+		assert.ok(['Seat', 'Seat2', 'Seat3', 'Seat4', 'Field2'].every((id) => world.find(id) !== undefined));
+		await run('remove(Seat)');
+		assert.equal(await said('spawn(Bench, as=Seat, from=Well)'), 'made Seat', 'free again');
+		const again = await meadow(JSON.parse(JSON.stringify(director.toJSON())) as DirectorJSON);
+		assert.ok(['Seat', 'Seat2', 'Seat3', 'Seat4', 'Field2', 'Gate2', 'Mira2'].every((id) => again.world.find(id) !== undefined), 'a load keeps them');
+		assert.equal(again.world.find('Seat5'), undefined);
 	});
 
 	it('names a thing put in a place after both, numbered per that name, and a character or one without a place after its kind', async () => {
@@ -124,10 +168,97 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual([journal()[0].args.from, journal()[1].args.on], ['Player', undefined]);
 	});
 
+	it('reads "me" as its vantage in every placement word', async () => {
+		const { run, journal } = await meadow(undefined, { vantage: 'Player' });
+		for (const words of ['facing=[me]', 'facing=[me, left]', 'back_to=me', 'toward=[me]']) {
+			const by = (who:string):string => `spawn(Bench, from=Gate, distance=4, ${words.replace('me', who)})`;
+			const made = await run(by('me'));
+			assert.equal(made.status, 'ok', `${words}: ${reason(made)}`);
+			await run(by('Player'));
+			assert.deepEqual(journal().at(-2)!.poses, journal().at(-1)!.poses, words);
+		}
+		const bare = await meadow();
+		assert.match(reason(await bare.run('spawn(Bench, from=Gate, facing=[me])')), /no body to place it by/);
+	});
+
 	it('tells a gamemaster with a vantage only the places its sight does not show, from there', async () => {
 		const { director } = await meadow(undefined, { vantage: 'Player' });
 		const section = director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section ?? '';
 		assert.match(section, /^Farther: the Field \(here\); the Gate 14 paces southwest; the Keep 40 paces east; the Hall 40 paces east$/m);
+	});
+
+	it('tells the nearest farther place of each name first, then the nearest others, by distance and in its names', async () => {
+		const { director, craft } = await meadow(undefined, { vantage: 'Player' });
+		const { mind } = director.gamemaster('Gamemaster')!;
+		const farther = ():string => /^Farther: .*$/m.exec(director.getWorldbuilding()!.promptPart(mind)?.section ?? '')![0];
+		mind.persona.names.name('Gate', 'OldGate');
+		const trees = [1, 2, 3, 4].map((n) => `Tree${n}`);
+		trees.forEach((id, i) => craft.dig({ id, width: 1, depth: 1, at: { point: [0, 26 - i], asked: {} } }));
+		const told = farther();
+		assert.equal(told, 'Farther: the Field (here); the OldGate 14 paces southwest; the Tree4 23 paces south; the Tree3 24 paces south; the Tree2 25 paces south; the Tree1 26 paces south; the Keep 40 paces east; the Hall 40 paces east');
+		craft.dig({ id: 'Tree5', width: 1, depth: 1, at: { point: [0, 30], asked: {} } });
+		assert.equal(farther(), told, 'a fifth tree takes no place of another name');
+	});
+
+	it('puts by what else is named what is also said to be on a place it lies in, and moves from where it stands what only goes toward', async () => {
+		const { run, at } = await meadow(undefined, { vantage: 'Player' });
+		await run('spawn(Bench, from=Well, toward=north, distance=3, on=Field)');
+		assert.deepEqual(at('Bench1'), [0, -3]);
+		await run('spawn(Chest, on=Bench1, from=Well, toward=south)');
+		assert.deepEqual(at('Chest1'), [0, -3], 'on a thing it is on it');
+		await run('move(Bench1, toward=south, distance=5)');
+		assert.deepEqual(at('Bench1'), [0, 2]);
+		assert.equal(reason(await run('move(Bench1, toward=Well, distance=1)')), 'Well is a thing: by=Well puts it beside it, and from=Bench1, toward=Well moves it that way');
+		await run('move(Bench1, from=Bench1, toward=Well, toward_amount=0.5)');
+		assert.deepEqual(at('Bench1'), [0, 1]);
+		assert.match(reason(await run('move(Bench1, distance=0)')), /say where/);
+		assert.equal((await run('move(Bench1, facing=north)')).status, 'ok', 'turned where it stands');
+		assert.deepEqual(at('Bench1'), [0, 1]);
+	});
+
+	it('leaves out what a reply held to a schema fills in that says nothing: steps and a template of a thing, a facing beside back_to, a share of no way', async () => {
+		const { run, director, at, craft, journal } = await meadow(undefined, { vantage: 'Player', templates: { Hero: { help: 'steps up' } } });
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		const spawn = (args:Record<string, StepArg>):Promise<ArcResult> => gamemaster.enact([{ verb: 'spawn', args: { kind: 'Bench', ...args } }]);
+		assert.equal(reason(await spawn({ as: 'Seat', from: 'Well', toward: ['north'], distance: 3, like: 'Hero', arc: [{ verb: 'say', args: { text: 'Done' } }] })), 'made Seat (Bench takes no like or arc: left out)');
+		assert.equal(journal().at(-1)!.args.arc, undefined);
+		for (const [i, facing] of [[], ['north', 'east', 'south', 'west'], ['outward'], ['Well', 'bit_right'], ['west', 'south']].entries()) {
+			assert.equal((await spawn({ as: `Back${i}`, from: 'Well', toward: ['east'], distance: 2 + i, facing, back_to: 'Well' })).status, 'ok', facing.join());
+			assert.deepEqual(craft.facings.get(`Back${i}`)?.map((v) => Math.round(v) + 0), [1, 0], 'its back to the Well');
+		}
+		assert.equal((await spawn({ as: 'Near', from: 'Well', toward_amount: 0.5 })).status, 'ok');
+		assert.equal((await spawn({ as: 'South', from: 'Well', toward: ['south'], distance: 4, toward_amount: 1 })).status, 'ok');
+		assert.deepEqual([at('Near'), at('South')], [[0, 0], [0, 4]]);
+		assert.match(reason(await run('spawn(Bench, from=Well, toward=north, toward_amount=0.5)')), /share of the way to a thing/, 'how far north, it does not say');
+	});
+
+	it('takes each placement arg left empty, as a reply held to a schema may, as not given', async () => {
+		const { director } = await meadow(undefined, { vantage: 'Player', steps: 99 });
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		const box = await gamemaster.enact([{ verb: 'spawn', args: { kind: 'Chest', as: 'Box', from: 'Well', toward: ['north'], on: '' } }]);
+		assert.equal(box.status, 'ok');
+		for (const verb of ['spawn', 'move', 'copy']) {
+			for (const key of ['from', 'on', 'by', 'under', 'in', 'back_to', 'as', 'toward', 'against', 'facing', 'through']) {
+				for (const empty of ['toward', 'against', 'facing', 'through'].includes(key) ? [[], ['']] : ['']) {
+					const args = { ...verb === 'spawn' ? { kind: 'Bench' } : { thing: 'Player' }, from: 'Well', toward: ['north'], [key]: empty };
+					assert.doesNotMatch(reason(await gamemaster.enact([{ verb, args }])), /could not be done/, verb + ' ' + key);
+				}
+			}
+		}
+	});
+
+	it('says a side written for a thing goes toward it, from what else is named, where it stands or the vantage', async () => {
+		const { run } = await meadow(undefined, { vantage: 'Player' });
+		const said = async (text:string):Promise<string> => reason(await run(text));
+		assert.equal(await said('spawn(Bench, from=south)'), 'south is a side, not a thing: from=Player, toward=south');
+		assert.equal(await said('spawn(Bench, by=southwest)'), 'southwest is a side, not a thing: from=Player, toward=southwest');
+		assert.equal(await said('spawn(Bench, from=Well, on=left)'), 'left is a side, not a thing: from=Well, toward=left');
+		await run('spawn(Chest, from=Well)');
+		assert.equal(await said('move(Chest1, from=north)'), 'north is a side, not a thing: from=Chest1, toward=north');
+		assert.equal((await run('move(Chest1, from=Chest1, toward=north)')).status, 'ok');
+		assert.equal(await said('move(north, from=Well)'), 'there is no north');
+		const bodiless = await meadow();
+		assert.equal(reason(await bodiless.run('spawn(Bench, from=south)')), 'south is a side, not a thing: say from=thing with toward=south');
 	});
 
 	it('takes back what a chain made when a later step of it fails, and keeps what a finished chain made', async () => {
@@ -168,6 +299,167 @@ describe('WorldbuildingFeature', () => {
 		await new Promise((resolve) => setImmediate(resolve));
 		assert.ok(world.find('Bench1') && world.find('Chest1') && world.find('Door1'));
 		assert.equal(journal().length, 3);
+	});
+
+	it('tells the mind of a gamemaster of a step that fails in a streamed reply, whichever it is, though the steps after it go well', async () => {
+		for (const text of ['spawn(Unicorn, from=Well) ; spawn(Chest, from=Well)', 'spawn(Bench, from=Well) ; spawn(Unicorn, from=Well) ; spawn(Chest, from=Well)']) {
+			const { director } = await meadow();
+			const gamemaster = director.gamemaster('Gamemaster')!;
+			const steps = parseArcText(text, director.verbs);
+			const stream = gamemaster.stream();
+			for (let n = 1; n <= steps.length; n++) {
+				stream.update(steps.slice(0, n));
+				await new Promise((resolve) => setImmediate(resolve));
+			}
+			await stream.finish(steps);
+			assert.deepEqual([gamemaster.mind.lastResult?.status, /no kind Unicorn/.test(reason(gamemaster.mind.lastResult!))], ['failed', true], text);
+			director.dispose();
+		}
+	});
+
+	it('tells the mind nothing of a failed step its reply has an || for, streamed or whole, unless that fails too', async () => {
+		for (const [text, failed] of [
+			['spawn(Unicorn, from=Well) || spawn(Chest, from=Well)', undefined],
+			['spawn(Unicorn, from=Well) && spawn(Bench, from=Well) || spawn(Chest, from=Well) ; spawn(Bench, from=Well)', undefined],
+			['(spawn(Unicorn, from=Well) || spawn(Chest, from=Well)) && spawn(Bench, from=Well)', undefined],
+			['if (spawn(Unicorn, from=Well)) { spawn(Bench, from=Well) } else { spawn(Chest, from=Well) }', undefined],
+			['spawn(Unicorn, from=Well) || spawn(Dragon, from=Well) ; spawn(Chest, from=Well)', /no kind Dragon/],
+			['spawn(Unicorn, from=Well) ; spawn(Chest, from=Well) || spawn(Bench, from=Well)', /no kind Unicorn/],
+		] as const) {
+			for (const isStreamed of [true, false]) {
+				const { director } = await meadow();
+				const gamemaster = director.gamemaster('Gamemaster')!;
+				const steps = parseArcText(text, director.verbs);
+				const stream = gamemaster.stream();
+				for (let n = isStreamed ? 1 : steps.length; n <= steps.length; n++) {
+					stream.update(steps.slice(0, n));
+					await new Promise((resolve) => setImmediate(resolve));
+				}
+				await stream.finish(steps);
+				const { status, reason: why } = gamemaster.mind.lastResult!;
+				assert.equal(status, failed ? 'failed' : 'ok', text);
+				assert.match(showNamingText(why ?? ''), failed ?? /^/, text);
+				director.dispose();
+			}
+		}
+	});
+
+	it('undoes all that was made since it was marked, over several thinks, a failed chain among them, and only that', async () => {
+		const { director, run, world, craft, journal } = await meadow();
+		const building = director.getWorldbuilding()!;
+		await run('spawn(Bench, from=Well, toward=north)');
+		assert.equal(building.canUndo, false, 'nothing is marked');
+		building.markUndo();
+		const { mind } = director.gamemaster('Gamemaster')!;
+		await run('spawn(Chest, from=Well, toward=east) && move(Bench1, from=Well, toward=south, distance=4)');
+		await mind.thinkNow({ enact: false });
+		await run('spawn(Tree, from=Well) && spawn(Unicorn, from=Well)');
+		await run('spawn(Villager, count=2, from=Well)\ntune(wolf_hp, to=20)\nremove(Chest1)');
+		await mind.thinkNow({ enact: false });
+		assert.equal(building.canUndo, true);
+		building.undo();
+		assert.equal(mind.lastResult, undefined, 'what its last step came to is gone');
+		assert.deepEqual([world.getPose('Bench1')?.point, world.find('Chest1'), world.find('Villager1'), director.character('Villager2'), dial(craft, 'wolf_hp')], [[0, -1], undefined, undefined, undefined, 40]);
+		assert.deepEqual(journal().map((step) => step.args.ids), [['Bench1']]);
+		assert.equal(building.canUndo, false);
+		building.undo();
+		assert.equal(world.find('Bench1'), 'Bench1', 'what was made before stands');
+	});
+
+	it('undoes only what was made since the newest mark, and nothing after a load', async () => {
+		const { director, run, journal } = await meadow();
+		const building = director.getWorldbuilding()!;
+		building.markUndo();
+		await run('spawn(Bench, from=Well, toward=north)');
+		building.markUndo();
+		assert.equal(building.canUndo, false);
+		await run('spawn(Chest, from=Well)');
+		building.undo();
+		assert.deepEqual(journal().map((step) => step.args.ids), [['Bench1']]);
+		await run('spawn(Chest, from=Well)');
+		const again = await meadow(director.toJSON());
+		again.director.getWorldbuilding()!.undo();
+		assert.deepEqual([again.director.getWorldbuilding()!.canUndo, again.world.find('Chest2')], [false, 'Chest2']);
+		// What is taken back is not in a save.
+		assert.equal(again.world.find('Chest1'), undefined);
+	});
+
+	it('undoes the rest when some of it was carried off, taken away or cannot be taken back, which stands', async () => {
+		const { director, run, world, journal } = await meadow();
+		const building = director.getWorldbuilding()!;
+		await run('spawn(Guard, from=Well)');
+		building.markUndo();
+		await run('spawn(Bench, count=3, formation=line, from=Well)\nspawn(Villager, from=Well)\nremove(Villager1)\nremove(Guard1)\nspawn(Chest, from=Well)\nmove(Chest1, from=Well, toward=north, distance=2)');
+		// The player carries Bench2 and Chest1 off.
+		for (const id of ['Bench2', 'Chest1']) {
+			world.remove(id);
+			world.add('Player', id, 1);
+		}
+		building.undo();
+		assert.deepEqual(['Bench1', 'Bench2', 'Bench3', 'Chest1', 'Villager1', 'Guard1'].map((id) => world.find(id)), [undefined, 'Player', undefined, 'Player', undefined, undefined]);
+		assert.deepEqual(journal().filter((step) => step.verb === 'spawn' && step.args.kind === 'Bench').map((step) => [step.args.ids, step.args.count, step.poses?.length]), [[['Bench2'], 1, 1]]);
+		const { steps } = director.toJSON().features!.worldbuilding as unknown as WorldbuildingJSON;
+		assert.deepEqual(steps.map((step) => step.args.ids ?? step.args.thing), [['Bench2'], ['Chest1'], 'Chest1']);
+		const again = await meadow(director.toJSON());
+		assert.deepEqual([again.world.find('Bench2'), again.world.find('Bench4')], ['Bench2', undefined]);
+	});
+
+	it('tells the mind of what is undone where its conversation said it was made, and forgets that it was', async () => {
+		const { director, run } = await meadow();
+		const building = director.getWorldbuilding()!;
+		const { mind } = director.gamemaster('Gamemaster')!;
+		await run('spawn(Guard, from=Well)');
+		building.markUndo();
+		await run('spawn(Bench, count=2, from=Well) && remove(Guard1) && spawn(Chest, from=Well)');
+		assert.match(mind.memory.talkedOf().join('\n'), /\(made Bench1, Bench2; took away Guard1; made Chest1\)/);
+		assert.match(reason(mind.lastResult!), /made Chest1/);
+		building.undo();
+		assert.match(mind.memory.talkedOf().join('\n'), /\(undone: made Bench1, Bench2; took away Guard1; undone: made Chest1\)/);
+		assert.equal(mind.lastResult, undefined);
+		await mind.thinkNow({ enact: false });
+		assert.doesNotMatch(mind.memory.talkedOf().filter((line) => !line.includes('undone')).join('\n'), /Chest1/);
+	});
+
+	it('stops who is still at work before it undoes, its reply under way and what would wake it', async () => {
+		let thinks = 0;
+		let write:((text:string)=>void) | undefined;
+		// A reply that writes on when told to, stopped or not.
+		const chat = (req:ChatRequest):Promise<ChatResponse> => {
+			if (req.thread !== 'Gamemaster') {
+				return Promise.resolve({ content: 'wait()', toolCalls: [] });
+			}
+			thinks += 1;
+			let text = '';
+			return new Promise((done) => {
+				write = (more) => {
+					text += more;
+					req.onDelta?.({ content: more });
+				};
+				req.signal?.addEventListener('abort', () => done({ content: text, toolCalls: [] }));
+			});
+		};
+		const { director, journal } = await meadow(undefined, { chat });
+		const building = director.getWorldbuilding()!;
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		const settle = async ():Promise<void> => {
+			for (let i = 0; i < 20; i++) {
+				director.tick(0.5);
+				await new Promise((resolve) => setImmediate(resolve));
+			}
+		};
+		building.markUndo();
+		void gamemaster.mind.thinkNow();
+		await settle();
+		write!('spawn(Bench, from=Well)\nspawn(Villager, from=Well)\nwait(seconds=60)\n');
+		await settle();
+		assert.deepEqual(journal().map((step) => step.args.ids), [['Bench1'], ['Villager1']]);
+		const before = thinks;
+		director.queue.enqueueArcEnd(gamemaster.mind.id, 'arc failed', 1);
+		building.undo();
+		write!('spawn(Tree, from=Well)\nspawn(Door, from=Well)\n');
+		await settle();
+		assert.deepEqual([journal().length, director.queue.isThinking(gamemaster.mind.id), gamemaster.busy, thinks - before], [0, false, false, 0]);
+		director.dispose();
 	});
 
 	it('moves a thing back where it was before its last move, though a reply fills in more, and back again; never one that was not moved', async () => {
@@ -218,6 +510,7 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual(journal().at(-1)!.args.ids, ['Bench2']);
 		const section = ():string => director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section!;
 		assert.match(section(), /- Spot\d+ \(meadow\), the Player is here: Spot\d+ north, /);
+		assert.match(section(), /Player\.south3_east3\nThings in a circle round it need no points: count=8, formation=circle, from=Player, paces=3\.\n/);
 		assert.match(section(), /Player\.north3 is 3 paces north of the Player/);
 		assert.ok(section().includes('Player.north3_west3  Player.north3  Player.north3_east3\nPlayer.west3  Player  Player.east3\n'));
 		const spot = section().match(/- (Spot\d+) /)![1];
@@ -246,8 +539,10 @@ describe('WorldbuildingFeature', () => {
 	it('takes a kind\'s own params before the places, as a reply\'s schema takes args in the order they stand', async () => {
 		const { director } = await meadow();
 		const args = Object.keys(director.verbs.get('spawn')!.args);
-		assert.deepEqual(args.slice(0, 4), ['kind', 'through', 'as', 'count']);
+		assert.deepEqual(args.slice(0, 4), ['kind', 'as', 'count', 'through']);
 		assert.ok(args.indexOf('age') < args.indexOf('from') && args.indexOf('to') < args.indexOf('in'));
+		const { director: named } = await meadow(undefined, { templates: { Hero: { help: 'steps up' } } });
+		assert.deepEqual(Object.keys(named.verbs.get('spawn')!.args).slice(-2), ['like', 'arc'], 'a program last, after who it is');
 	});
 
 	it('spawns characters of a kind, with a block as their program, and takes them away again', async () => {
@@ -272,6 +567,21 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual([journal()[0].args.age, journal()[0].args.size], [120, 'large']);
 		const again = await meadow(director.toJSON());
 		assert.deepEqual(again.craft.params.get('Tree1'), { age: 120, size: 'large' });
+	});
+
+	it('says what a kind\'s params mean and shows its examples, leaves out a blank one, and hands on the paces asked for', async () => {
+		const { director, run, craft } = await meadow();
+		const { meanings, examples } = director.verbs.get('spawn')!;
+		assert.equal(meanings?.size, 'how tall it grows');
+		assert.deepEqual(examples?.filter((example) => example.includes('size=')), ['spawn(Tree, from=Well, size=small)']);
+		let paces:number | undefined;
+		const spawn = craft.spawn.bind(craft);
+		craft.spawn = (kind, id, at, seed, params) => {
+			({ paces } = (at as Settled<string>).asked);
+			return spawn(kind, id, at, seed, params);
+		};
+		assert.equal((await run('spawn(Tree, as=Oak, from=Well, toward=north, distance=3, size="", paces=4)')).status, 'ok');
+		assert.deepEqual([craft.params.get('Oak'), paces], [{}, 4]);
 	});
 
 	it('throws when a kind\'s param is named like one of spawn\'s own, or two kinds give it two kinds', async () => {
@@ -389,6 +699,7 @@ describe('WorldbuildingFeature', () => {
 		assert.match(reason(await run('spawn(Chest, against=north)')), /north is a side of what/);
 		assert.match(reason(await run('spawn(Chest, against=[Bench1, Well])')), /against takes a thing, a side, or a thing and its side/);
 		assert.match(reason(await run('spawn(Chest, against=[north, Bench1])')), /against takes a thing, a side, or a thing and its side/);
+		assert.match(reason(await run('spawn(Chest, against=[Wall, front])')), /there is no Wall to be against/);
 	});
 
 	it('scatters a count apart over what it is in, a count with no formation too, and draws again where the game refuses', async () => {
@@ -460,7 +771,6 @@ describe('WorldbuildingFeature', () => {
 		assert.match(await said('facing=left'), /left from what\? name a side or thing first/);
 		assert.match(await said('facing=inward'), /inward needs a formation/);
 		assert.match(await said('facing=[Well, outward]'), /outward needs a formation/);
-		assert.match(await said('facing=north, back_to=Well'), /say facing or back_to, not both/);
 		assert.match(await said('back_to=Nowhere'), /no side or thing Nowhere to face/);
 	});
 

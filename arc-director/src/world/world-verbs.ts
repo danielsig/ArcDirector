@@ -1,3 +1,4 @@
+import { sameWords } from '../text.js';
 import { showNamingText, type NamingText } from '../character/text-with-ids.js';
 import type { ArcResult, CountMap } from '../arc/arc-types.js';
 import type { StockVerbArgs, StockVerbName, VerbArgs, VerbCall, VerbHandler } from '../director/director-types.js';
@@ -376,9 +377,9 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 	};
 }
 
-/** Whether `name` is the host's currency, in any case. */
+/** Whether `name` is the host's currency, as {@link sameWords} reads it. */
 function isCurrency(name:string, currency:string | undefined):boolean {
-	return currency !== undefined && name.toLowerCase() === currency.toLowerCase();
+	return currency !== undefined && sameWords(name, currency);
 }
 
 /**

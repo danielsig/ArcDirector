@@ -1,7 +1,7 @@
 import { GameObject } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ArcDirector, parseArcText, showNamingText, type ArcResult } from 'arc-director';
+import { ArcDirector, parseArcText, showNamingText, type ArcResult, type StepArg } from 'arc-director';
 import { Named } from '../engine/components';
 import { Container } from '../items/item-components';
 import { DemoWorld } from '../engine/demo-world';
@@ -116,6 +116,28 @@ describe('DemoWorldbuilding', () => {
 		assert.ok(world.objects.length >= fires + 3, 'the brazier lit');
 	});
 
+	it('lays ground in a shape: round and oval are the ellipse of their size, a ring its rim', () => {
+		const { world, craft } = meadow();
+		/** The rows of the sand `params` lay, taken up again. */
+		const drawn = (params:Record<string, StepArg>, asked = {}):string[] => {
+			const made = craft.spawn('Sand', 'Sand1', { point: [7.5, 4.5], asked }, 0, params);
+			const rows = Array.from({ length: 16 }, (row, z) => Array.from({ length: 16 }, (cell, x) => (world.terrain.tileAtWorld(x + 0.5, z + 0.5)?.def === 'sand' ? 'o' : ' ')).join('').trim());
+			made.undo!();
+			assert.equal(world.terrain.chunks.flatMap((c) => c.tiles).some((tile) => tile.def === 'sand'), false, 'taken up whole');
+			return rows.filter(Boolean);
+		};
+		const disc = ['ooo', 'ooooo', 'ooooo', 'ooooo', 'ooo'];
+		assert.deepEqual(drawn({ shape: 'round', width: 5, depth: 5 }), disc);
+		assert.deepEqual([drawn({ shape: 'round', radius: 2 }), drawn({ shape: 'round', radius: 2.5 }), drawn({ radius: 2 }), drawn({ shape: 'round', width: 5 }), drawn({ shape: 'round' }, { paces: 2 })], [disc, disc, disc, disc, disc]);
+		assert.deepEqual([4, 4.5, 3.5].map((radius) => drawn({ shape: 'round', radius }).length), [9, 9, 7], 'half a pace ends within the last cell');
+		assert.deepEqual(drawn({ shape: 'round', width: 5, depth: 5, radius: 4 }), disc, 'width and depth come first');
+		const oval = drawn({ shape: 'oval', width: 9, depth: 5 });
+		assert.deepEqual([oval, oval.length, oval[2]], [drawn({ shape: 'round', width: 9, depth: 5 }), 5, 'ooooooooo']);
+		assert.deepEqual(drawn({ shape: 'ring', radius: 2 }), ['ooo', 'o   o', 'o   o', 'o   o', 'ooo']);
+		assert.match(drawn({ shape: 'ring', radius: 4 })[4]!, /^oo {5}oo$/, 'a rim of two cells');
+		assert.deepEqual([drawn({ width: 3, depth: 2 }), drawn({ width: 3, depth: 2 }, { paces: 4 })], [['ooo', 'ooo'], ['ooo', 'ooo']], 'else a rectangle');
+	});
+
 	it('builds of tiles: a pond, a wall with a gate in it, and a roofed house with its door where it faces', () => {
 		const { world, craft } = meadow();
 		const pond = craft.spawn('Pond', 'Pond1', { point: [4, 4], asked: {} }, 0, { width: 2, depth: 2 });
@@ -130,6 +152,18 @@ describe('DemoWorldbuilding', () => {
 		assert.ok(findObject(world, 'BakeryDoor') && findObject(world, 'Bakery'), 'its door, and the house named after it');
 		house.undo!();
 		assert.equal(findObject(world, 'Bakery'), undefined);
+	});
+
+	it('takes back an item it put in a chest, and leaves the others when that one was taken out', () => {
+		const { world, craft } = meadow();
+		craft.spawn('Chest', 'Chest1', { point: [3.5, 4.5], asked: {} });
+		const bag = findObject(world, 'Chest1')!.getComponent(Container)!;
+		const [taken, kept] = ['Apple1', 'Apple2'].map((id) => craft.spawn('Apple', id, { point: [3.5, 4.5], asked: { in: 'Chest1' } }));
+		bag.contents.shift();
+		taken.undo!();
+		assert.deepEqual(bag.contents.map((item) => item.id), ['Apple2']);
+		kept.undo!();
+		assert.deepEqual(bag.contents, []);
 	});
 
 	it('takes a thing away and puts it back whole on undo', () => {

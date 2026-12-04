@@ -153,6 +153,8 @@ export class Terrain<S = unknown> {
 	private readonly _parked = new Map<ChunkType, GameObject[]>();
 	private readonly _fresh = new Map<ChunkType, WorldState>();
 	private readonly _pending = new Map<string, ChunkSave>();
+	/** By chunk ID, the state of restored chunks' objects that neither their chunk nor a recipe made: `adopt` gives it to them, and `save` keeps what is still waiting. */
+	private readonly _orphans = new Map<string, WorldState>();
 	private _respawn:(recipe:unknown)=>GameObject | undefined = () => undefined;
 
 	constructor(public readonly world:WorldType) {}
@@ -459,13 +461,15 @@ export class Terrain<S = unknown> {
 			parked.forEach((go) => this.world.add(go));
 		}
 		else {
+			// What was put there before it loaded is no part of it as built.
+			const before = new Set(this.objectsOf(chunk));
 			this.spawn(chunk);
-			this._fresh.set(chunk, captureObjects(this.objectsOf(chunk)));
+			this._fresh.set(chunk, captureObjects(this.objectsOf(chunk).filter((go) => !before.has(go))));
 		}
 		const pending = this._pending.get(chunk.id);
 		if (pending) {
 			this._pending.delete(chunk.id);
-			applyState(this.world, this.objectsOf(chunk), pending, this._respawn);
+			this.apply(chunk, pending);
 		}
 	}
 
@@ -488,7 +492,7 @@ export class Terrain<S = unknown> {
 		return this._parked.get(chunk) ?? this.world.objects.filter((go) => go.getComponent(ChunkBound)?.chunkID === chunk.id);
 	}
 
-	/** Each chunk against its fresh state (taken right after its first `spawn`), parked ones included, and the restored slices still waiting for their chunk. Unchanged chunks are left out. */
+	/** Each chunk against its fresh state (taken right after its first `spawn`), parked ones included, and the restored state still waiting for its chunk or its object. Unchanged chunks are left out. */
 	public save():Record<string, ChunkSave> {
 		const out:Record<string, ChunkSave> = {};
 		for (const [chunk, fresh] of this._fresh) {
@@ -497,20 +501,45 @@ export class Terrain<S = unknown> {
 				out[chunk.id] = diff;
 			}
 		}
+		for (const [id, orphans] of this._orphans) {
+			out[id] = { removed: out[id]?.removed ?? [], changed: { ...orphans, ...out[id]?.changed } };
+		}
 		return { ...out, ...Object.fromEntries(this._pending) };
 	}
 
-	/** Apply a save's chunk slices: now to loaded chunks, to the rest when they next load. `spawn` rebuilds an object from its `recipe`. */
+	/** Apply a save's chunk slices in place of what an earlier restore left waiting: now to loaded chunks, to the rest when they next load. `spawn` rebuilds an object from its `recipe`. */
 	public restore(chunks:Record<string, ChunkSave>, spawn:(recipe:unknown)=>GameObject | undefined):void {
 		this._respawn = spawn;
+		this._pending.clear();
+		this._orphans.clear();
 		for (const [id, slice] of Object.entries(chunks)) {
 			const chunk = this.chunks.find((c) => c.id === id);
 			if (chunk && this.loaded.has(chunk)) {
-				applyState(this.world, this.objectsOf(chunk), slice, spawn);
+				this.apply(chunk, slice);
 			}
 			else {
 				this._pending.set(id, slice);
 			}
+		}
+	}
+
+	private apply(chunk:ChunkType, slice:ChunkSave):void {
+		this.keepOrphans(chunk.id, applyState(this.world, this.objectsOf(chunk), slice, this._respawn));
+	}
+
+	private keepOrphans(chunkID:string, orphans:WorldState):void {
+		if (Object.keys(orphans).length > 0) {
+			this._orphans.set(chunkID, orphans);
+		}
+		else {
+			this._orphans.delete(chunkID);
+		}
+	}
+
+	/** Gives the state they were saved in to the objects a host made again itself, with no recipe, after their chunk was restored. */
+	public adopt():void {
+		for (const [id, orphans] of this._orphans) {
+			this.keepOrphans(id, applyState(this.world, this.world.objects, { changed: orphans, removed: [] }, () => undefined));
 		}
 	}
 }

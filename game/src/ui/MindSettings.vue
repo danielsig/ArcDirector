@@ -45,7 +45,7 @@ const isAlwaysThinking = computed(() => !!props.model?.reasoning && !props.model
 /** The level picked, where the model has it; it thinks on Auto without. */
 const effort = computed(() => (efforts.value.includes(live.reasoningEffort) ? live.reasoningEffort : ''));
 
-const EFFORT_LABELS:Readonly<Record<ReasoningPref, string>> = { '': 'Auto', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
+const EFFORT_LABELS:Readonly<Record<ReasoningPref, string>> = { '': 'Auto', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
 
 /** `start`: what stepping off Auto starts from with no loaded model to say. */
 const ROWS:Readonly<Record<LoadPref, { name:string; title:string; loaded:keyof HttpLoadConfig; start:number }>> = {

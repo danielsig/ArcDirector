@@ -89,7 +89,7 @@ async function main():Promise<void> {
 	});
 
 	server.registerTool('read_ai_log', {
-		description: 'Read the AI log of a connected client, live (the last 250 rows), or a stored run with `run`: every row of each game (a scene start, restart or load) is also kept in logs/ai, the 10 newest runs, so a reload loses nothing (list_ai_logs lists them). '
+		description: 'Read the AI log of a connected client, live (the last 250 rows), or a stored run with `run`: every row of each game (a scene start, restart or load) is also kept in logs/ai, the newest 64 MB of them, so a reload loses nothing (list_ai_logs lists them). '
 			+ 'Optionally filtered. Omits map image bytes; image is true where a row had one. '
 			+ 'A stored run also answers `schemas`: the whole response format (JSON schema) of each prompt row that asked for one, by the id in its `schema`; the prompt itself names the format only. '
 			+ 'Pass `each` to reduce every row in-process so you do not parse the tool-result file. '
@@ -126,7 +126,7 @@ async function main():Promise<void> {
 	});
 
 	server.registerTool('list_ai_logs', {
-		description: 'List the stored AI log runs in logs/ai, newest first: file, session, scene, started (ISO time) and rows. One per game (each scene start, restart or load), the 10 newest across sessions. Read one with read_ai_log `run`.',
+		description: 'List the stored AI log runs in logs/ai, newest first: file, session, scene, started (ISO time) and rows. One per game (each scene start, restart or load), the newest 64 MB across sessions. Read one with read_ai_log `run`.',
 	}, async () => {
 		return text(logs.list());
 	});

@@ -1,9 +1,6 @@
+import { wordKey } from '../text.js';
 import { isRecord } from '../json.js';
 import type { Watches } from './character-types.js';
-
-function watchKey(name:string):string {
-	return name.trim().toLowerCase();
-}
 
 export function watchCount(dict:Watches):number {
 	return Object.keys(dict).length;
@@ -13,14 +10,14 @@ export function copyWatches(dict:Watches):Watches {
 	return { ...dict };
 }
 
-/** Stored key for `name`, if any (case-insensitive). */
+/** Stored key for `name`, if any, matched as {@link wordKey} reads them. */
 export function findWatchName(dict:Watches, name:string):string | undefined {
-	const key = watchKey(name);
+	const key = wordKey(name);
 	if (!key) {
 		return undefined;
 	}
 	for (const n of Object.keys(dict)) {
-		if (watchKey(n) === key) {
+		if (wordKey(n) === key) {
 			return n;
 		}
 	}
@@ -42,7 +39,7 @@ function dropWatch(dict:Watches, name:string):Watches {
 }
 
 function putWatch(out:Watches, seen:Set<string>, name:string, expr:string):void {
-	const key = watchKey(name);
+	const key = wordKey(name);
 	if (!key || seen.has(key)) {
 		return;
 	}
@@ -87,10 +84,10 @@ export function extrasWithoutPins(extras:Watches, pinned:Watches):Watches {
 /** Host pins first; skip saved pins that reuse a host name or expr. */
 export function mergePinnedWatches(host:Watches, saved:Watches):Watches {
 	const out = copyWatches(host);
-	const names = new Set(Object.keys(out).map(watchKey));
+	const names = new Set(Object.keys(out).map(wordKey));
 	const exprs = new Set(Object.values(out));
 	for (const [name, expr] of Object.entries(saved)) {
-		const key = watchKey(name);
+		const key = wordKey(name);
 		if (!key || names.has(key) || exprs.has(expr)) {
 			continue;
 		}

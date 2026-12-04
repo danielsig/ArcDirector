@@ -1,6 +1,6 @@
 import { BoxCollider, GameObject, Time, distanceXZ, inBounds } from '@arc-director/kindling';
 import { CharacterMotor } from '../../characters/CharacterMotor';
-import { parseArc, type ArcDirector, TalkInstructions, type CollectiveSpec, type Goal, type LawSpec, type MemoryDraft, type RegionSpec, type SpeechUtterance, type TalkStyle } from 'arc-director';
+import { parseArc, type ArcDirector, TalkInstructions, type CollectiveSpec, type Goal, type LawSpec, type MemoryDraft, type RegionSpec, type SpeechUtterance, type TalkStyle, wordsOf } from 'arc-director';
 import { Confine } from '../../characters/Confine';
 import { Leash } from '../../characters/Leash';
 import { Celebrating, Lock, Named, Vitals, idOf } from '../../engine/components';
@@ -594,7 +594,7 @@ function lairRegions(host:GameHost):Record<string, RegionSpec<CharacterCtx>> {
 				// By kind, never by name: "2 ghouls, who hit hard up close".
 				const kinds = new Map<string, { count:number; threat:string }>();
 				for (const { id, tags } of living()) {
-					const kind = id.replace(/\d+$/, '').replace(/(?<=[a-z])(?=[A-Z])/g, ' ').toLowerCase();
+					const kind = wordsOf(id.replace(/\d+$/, ''));
 					const seen = kinds.get(kind);
 					kinds.set(kind, { count: (seen?.count ?? 0) + 1, threat: seen?.threat ?? THREATS[tags?.[0] ?? ''] ?? 'fight' });
 				}

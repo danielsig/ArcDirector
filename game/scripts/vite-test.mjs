@@ -8,7 +8,9 @@ const server = await createServer({ server: { middlewareMode: true }, appType: '
 // The tests share this process and never draw, but Three loads pictures through `document`, and the GPU is asked of it. Set only now:
 // Vite's config loads Vue, which takes any `document` for a browser's.
 const image = { addEventListener() {}, removeEventListener() {} };
-globalThis.document ??= { createElementNS: () => image, createElement: () => ({ getContext: () => null }) };
+// Draws on nothing: every call gives something to call on.
+const canvas = new Proxy({}, { get: () => () => canvas });
+globalThis.document ??= { createElementNS: () => image, createElement: () => ({ getContext: () => canvas }) };
 try {
 	for (const file of files) {
 		await server.ssrLoadModule(`/${file}`);

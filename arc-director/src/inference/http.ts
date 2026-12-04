@@ -36,6 +36,8 @@ import {
 import { sleep } from '../turn.js';
 import { LMStudioLoader } from './LMStudioLoader.js';
 import { withoutUnsupported, type HttpLoadConfig } from './load-config.js';
+import { TokenRatio } from './TokenRatio.js';
+import { TokenRoom } from './TokenRoom.js';
 import { chatWire, cleanThought, loops, REASONING_EFFORT, responsesWire, thoughtStream, type Wire, type WireAsk } from './wire-formats.js';
 
 export { loadConfigFits, type HttpLoadConfig } from './load-config.js';
@@ -90,7 +92,7 @@ export type HttpProviderConfig = {
 	 */
 	enableThinking?:boolean;
 	/**
-	 * Thinking intensity (`low` / `medium` / `high` / `xhigh`).
+	 * Thinking intensity (`minimal` / `low` / `medium` / `high` / `xhigh`).
 	 * Ignored unless `enableThinking` is true, and only sent when the listed
 	 * model allows that option (`low` if omitted and allowed).
 	 */
@@ -197,20 +199,14 @@ const LOOPING = / repeats itself in its (thought|answer)/;
 /** A request whose prompt leaves its reply too little of its slot's context: it would come back empty, so it is not sent. */
 class PromptTooLongError extends Error {}
 
-/** Prompt tokens a picture takes, roughly: by its size and the model, not by its bytes. */
-const IMAGE_TOKENS = 512;
+/** Room kept for a prompt over its count, which the model's ratio only gets close to: the body holds fields its replies' counts were learned without. */
+const PROMPT_SLACK = 1.15;
 
-/** A request body's prompt tokens, roughly. `response_format` is grammar the server compiles, not prompt. */
-function promptTokens(body:Record<string, unknown>):number {
+/** A request body's prompt tokens by `tokens`. `response_format` is grammar the server compiles, not prompt. */
+function promptTokens(body:Record<string, unknown>, tokens:TokenRatio):number {
 	const prompt = { ...body };
 	delete prompt['response_format'];
-	let images = 0;
-	const text = JSON.stringify(prompt, (key, value:unknown) => {
-		const image = typeof value === 'string' && value.startsWith('data:image/');
-		images += image ? 1 : 0;
-		return image ? '' : value;
-	});
-	return Math.max(1, Math.ceil(text.length / 4) + images * IMAGE_TOKENS);
+	return tokens.of(prompt);
 }
 
 function shrinkForOverflow(body:Record<string, unknown>):boolean {
@@ -294,6 +290,7 @@ export function parseChatTimings(json:Record<string, unknown>):{
 	cachedTokens:number | undefined;
 	promptMs:number | undefined;
 	generateMs:number | undefined;
+	promptTokens:number | undefined;
 	outputTokens:number | undefined;
 } {
 	const usage = isRecord(json.usage) ? json.usage : {};
@@ -314,10 +311,13 @@ export function parseChatTimings(json:Record<string, unknown>):{
 		generateMs = Math.max(0, totalMs - promptMs);
 	}
 	const count = [timings.predicted_n, usage.completion_tokens, usage.output_tokens].find((n) => typeof n === 'number' && n > 0);
+	// Not `timings.prompt_n` or `prompt_eval_count`: they count only the tokens read after the cache.
+	const prompt = [usage.prompt_tokens, usage.input_tokens].find((n) => typeof n === 'number' && n > 0);
 	return {
 		cachedTokens: cachedFromUsage(usage),
 		promptMs,
 		generateMs,
+		promptTokens: prompt as number | undefined,
 		outputTokens: count as number | undefined,
 	};
 }
@@ -541,6 +541,8 @@ export class HttpProvider implements InferenceProvider {
 	/** Models the host configured on this server: each loads with its own settings, and none unloads another. */
 	private readonly _models = new Map<string, ModelSettings>();
 	private readonly _threads = new Map<string, ThreadSnapshot[]>();
+	/** The context each model's requests under way share. */
+	private readonly _rooms = new Map<string, TokenRoom>();
 	private _enableThinking:boolean;
 	private _reasoningEffort:ReasoningEffort | undefined;
 	private _responses:boolean | undefined;
@@ -638,6 +640,11 @@ export class HttpProvider implements InferenceProvider {
 			model: name,
 			input: texts,
 		});
+		// LM Studio answers with another embedding model it has loaded when it cannot load the one asked for.
+		const by = typeof json.model === 'string' ? json.model.toLowerCase() : '';
+		if (this._loader.present && by && !by.includes(name.toLowerCase()) && !name.toLowerCase().includes(by)) {
+			throw new Error(`embed: asked ${name}, answered by ${json.model as string}`);
+		}
 		const data = Array.isArray(json.data) ? json.data : [];
 		const rows:Array<{ index:number; vec:number[] }> = [];
 		for (const item of data) {
@@ -791,11 +798,15 @@ export class HttpProvider implements InferenceProvider {
 		if (this._budgetField && sent !== undefined) {
 			body[this._budgetField] = sent;
 		}
-		const cap = this.outputCap(req, promptTokens(body) + (held.length > 0 ? promptTokens({ held }) : 0));
+		const tokens = req.tokens ?? new TokenRatio();
+		const prompt = promptTokens(body, tokens) + (held.length > 0 ? promptTokens({ held }, tokens) : 0);
+		const { cap, least } = this.outputCap(req, prompt);
 		if (cap !== undefined) {
 			body[wire.capField] = cap;
 		}
-		const got = await this.postChat(wire, body, req);
+		const whole = this._loader.contextOf(req.model)?.whole;
+		const got = whole === undefined ? await this.postChat(wire, body, req)
+			: await this.roomOf(req.model).run(whole, Math.ceil(prompt * PROMPT_SLACK) + least, () => this.postChat(wire, body, req), req.signal);
 		const allowed = this.thinkingOn(req) && allowance !== undefined ? { thinkingAllowance: allowance } : {};
 		if (got.cutThought !== undefined) {
 			return { res: { ...cutThoughtReply(got), ...allowed }, json: got.json };
@@ -831,13 +842,13 @@ export class HttpProvider implements InferenceProvider {
 	}
 
 	/**
-	 * The most tokens the reply may run, within what its prompt leaves of the context; undefined leaves it to the server. A
-	 * thought on a budget gets its allowance and room to answer: the stream is cut at the allowance, but the server goes
-	 * on generating until it hits this, and a stalled page reads the whole backlog before it can cut. The slots share
-	 * the context, so a reply may fill what its own prompt leaves of it. It throws when that lacks its allowance and room to
-	 * answer (or the reply's own cap, when smaller).
+	 * The most tokens the reply may run, within what its prompt leaves of the context (undefined leaves it to the server),
+	 * and the `least` it must have room for. A thought on a budget gets its allowance and room to answer: the stream is
+	 * cut at the allowance, but the server goes on generating until it hits this, and a stalled page reads the whole
+	 * backlog before it can cut. The slots share the context, so a reply may fill what its own prompt leaves of it. It
+	 * throws when that lacks its allowance and room to answer (or the reply's own cap, when smaller).
 	 */
-	private outputCap(req:ChatRequest, prompt:number):number | undefined {
+	private outputCap(req:ChatRequest, prompt:number):{ cap?:number; least:number } {
 		const thinking = this.thinkingOn(req);
 		const allowance = thinking ? this.thinkingAllowance(req) : undefined;
 		let want = req.maxTokens ?? this._maxTokens ?? (thinking ? THINK_OUT : undefined);
@@ -845,16 +856,22 @@ export class HttpProvider implements InferenceProvider {
 			want = Math.min(want ?? THINK_OUT, allowance + ANSWER_ROOM);
 		}
 		const context = this._loader.contextOf(req.model);
-		if (context === undefined) {
-			return want;
-		}
 		const cap = want ?? THINK_OUT;
 		const least = Math.min(cap, (allowance ?? 0) + ANSWER_ROOM);
+		if (context === undefined) {
+			return { cap: want, least };
+		}
 		const room = context.whole - prompt - 32;
 		if (room < least) {
 			throw new PromptTooLongError(`prompt too long: ≈${prompt} of the ${context.whole} tokens ${req.model} is loaded with, leaving under ${least} to ${allowance === undefined ? '' : 'think and '}answer in: raise contextLength`);
 		}
-		return Math.min(cap, room);
+		return { cap: Math.min(cap, room), least };
+	}
+
+	private roomOf(model:string):TokenRoom {
+		const room = this._rooms.get(model) ?? new TokenRoom();
+		this._rooms.set(model, room);
+		return room;
 	}
 
 	/** A mixture of experts stays one once its loaded copy has gone, and no longer says so. */

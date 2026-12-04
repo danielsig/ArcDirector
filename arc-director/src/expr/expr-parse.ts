@@ -574,9 +574,11 @@ class Parser {
 		while (!['rp', 'eof'].includes(this.peek().kind)) {
 			const t = this.peek();
 			let name = this.namedAt(0) ? t.raw : undefined;
-			// Prose may hold `word=`: there only this verb's own arg names start a named arg.
-			if (name !== undefined && kinds && !(name in kinds) && !this._verbs.anyNamed(callee) && isText(kinds[positionalKey(kinds, args) ?? ''])) {
-				name = undefined;
+			const next = kinds && positionalKey(kinds, args);
+			// Prose may hold `word=`: there only this verb's own arg names, or a quoted value, start a named arg; `text=` names
+			// the verb's text, whatever its arg is called.
+			if (name !== undefined && kinds && !(name in kinds) && !this._verbs.anyNamed(callee) && isText(kinds[next ?? ''])) {
+				name = name === 'text' ? next : this.peek(2).kind === 'str' ? name : undefined;
 			}
 			if (name !== undefined) {
 				this.eat();
@@ -587,7 +589,7 @@ class Parser {
 					this.eat();
 				}
 			}
-			const key = name ?? (kinds && positionalKey(kinds, args));
+			const key = name ?? next;
 			// A verb that takes any name (`choose`) takes an arc under each name it does not list.
 			const kind = kinds && key !== undefined && key in kinds ? kinds[key] : kinds && this._verbs.anyNamed(callee) ? 'arc' : undefined;
 			const value = !kinds ? this.argValue(false)

@@ -47,6 +47,9 @@ import type { Kit, KitSource } from './character-types.js';
 import type { Scalar } from '../json.js';
 import type { MoveOpts } from '../world/mover.js';
 
+/** The most ticks a think waits on the steps its reply began, for what fails at once to have failed (`ArcRunner.stream`). */
+const SETTLE_TICKS = 10;
+
 /**
  * How a new program meets the one running (`ArcRunner.enact`): `merge`d where it aligns with it, else replacing it;
  * merged, else added after it (`append`), as a mind's reply is; or replacing it whatever it says.
@@ -443,6 +446,11 @@ export abstract class ArcRunner<TCtx = unknown> {
 		});
 	}
 
+	/** The ticks of the world clock it has seen: none without one, and its `nextTime` never comes. */
+	private _ticks = 0;
+	/** The tick its latest step began on. */
+	private _stepTick = -1;
+
 	private stamp(now:number, watchedAt?:number):void {
 		this.watchedAt = watchedAt;
 		const moved = now !== this.now;
@@ -455,6 +463,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 			});
 		}
 		if (moved) {
+			this._ticks += 1;
 			this._timeWaiters.splice(0).forEach((wake) => wake());
 		}
 	}
@@ -528,8 +537,15 @@ export abstract class ArcRunner<TCtx = unknown> {
 				this._lawWaiters.splice(0).forEach((wake) => wake());
 			},
 			onStepRun: (step) => {
+				this._stepTick = this._ticks;
 				if (this.arcSession === session && !this._law && !this.lawRunning()) {
 					this._ran.add(step);
+				}
+			},
+			// Its mind is told, though the steps after it go well.
+			onStepFailed: (result, step) => {
+				if (this.isVoice && !this._law && this.arcSession === session) {
+					internalsOf(this.mind!).stepFailed(result, step);
 				}
 			},
 			pick: this._systemOne?.(),
@@ -547,10 +563,6 @@ export abstract class ArcRunner<TCtx = unknown> {
 				// A step of a program already replaced is not the new program's.
 				if (this.arcSession === session) {
 					this.record.note(out);
-				}
-				// One of the reply's own steps failed: its mind is told so, though the steps after it go well.
-				if (out.status === 'failed' && this.isVoice && !this._law && this.arcSession === session && arc.includes(step)) {
-					internalsOf(this.mind!).stepFailed(out);
 				}
 				// The step it waited on ended: of `A while B`, A's own.
 				const handoff = this._handoff?.step === step ? this._handoff.done : undefined;
@@ -615,13 +627,21 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * at once that waits at its end for the rest, and the steps after it follow it there as they come. A free step before
 	 * it runs beside at once. An `instead` replaces the program at once with the reply's steps from the first that needs
 	 * the body, as written so far, `instead` opened (`insteadOf`); the steps after it follow them. `finish` gives back what the reply's end still has to enact, or, when the stream began
-	 * the program, how that program ends.
+	 * the program, how that program ends: once that program has ended, the steps it did not run begin a new one. A second
+	 * `finish` adds only what the first did not have.
+	 * `settled` waits until what it began has ended, or its latest step has run through a whole tick of the world (at most
+	 * {@link SETTLE_TICKS}), so what fails at once has failed; with no world clock, it waits for nothing.
 	 */
-	public stream():{ update(steps:Arc):void; finish(arc:Arc):Arc | Promise<ArcResult> } {
+	public stream():{ update(steps:Arc):void; finish(arc:Arc):Arc | Promise<ArcResult>; settled():Promise<void> } {
 		let mode:'deciding' | 'atEnd' | 'adding' = 'deciding';
 		let work:Arc | undefined;
 		let added:Chain | undefined;
 		let running:Promise<ArcResult> | undefined;
+		const from = this._ticks;
+		let ended = false;
+		const end = ():void => {
+			ended = true;
+		};
 		const sent:Step[] = [];
 		const reply = { steps: sent, isWhole: false };
 		this._reply = reply;
@@ -656,6 +676,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 						ran.splice(0, ran.length, ...sent);
 						work = insteadOf(sent.slice(beside));
 						running = this.enact(work!, undefined, undefined, 'replace', undefined, true);
+						void running.then(end, end);
 					}
 					else if (mode === 'adding') {
 						const chain = ran.at(-1) === sent[j - 1] ? into() : undefined;
@@ -670,6 +691,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 						// One after another, joined as written: a step `&&` ties to one that failed is skipped, as in a program.
 						const before = sent[j - 1];
 						const go = ():Promise<void> | undefined => {
+							this._stepTick = this._ticks;
 							skip = !before ? undefined : skip ? (skip.includes(before.then ?? 'if_ok') ? undefined : skip) : skipEnds(before.then, besideOk);
 							return skip ? undefined : this.runBeside([step]).then((result) => {
 								besideOk = result.status === 'ok';
@@ -694,23 +716,37 @@ export abstract class ArcRunner<TCtx = unknown> {
 						else {
 							work = [step];
 							running = this.enact(work, undefined, undefined, 'replace', undefined, true);
+							void running.then(end, end);
 						}
 					}
 				});
 			},
 			finish: (arc) => {
 				reply.isWhole = true;
-				let k = 0;
-				const rest = arc.filter((step) => !(k < ran.length && this.sameStep(step, ran[k]) && ++k));
+				// What it ran, wherever the reply has it: a step that failed and went back is not in it.
+				const unmatched = [...ran];
+				const rest = arc.filter((step) => {
+					const at = unmatched.findIndex((had) => this.sameStep(step, had));
+					return at < 0 || unmatched.splice(at, 1).length === 0;
+				});
 				const chain = mode === 'adding' ? into() : undefined;
 				if (chain) {
 					this.extend(chain, rest);
+					ran.push(...rest);
 				}
-				if (running) {
+				if (running && !(ended && rest.length > 0)) {
 					chain?.close();
 					return running;
 				}
 				return chain ? [] : rest;
+			},
+			settled: async () => {
+				const busy = ():boolean => (!!running && !ended) || !!besideBusy;
+				// Its own tick, then two whole ticks more: a verb that fails before it begins has answered by then.
+				const through = ():boolean => this._stepTick >= from && this._ticks - this._stepTick > 2;
+				for (let waited = 0; this._ticks > 0 && waited < SETTLE_TICKS && busy() && !through(); waited++) {
+					await Promise.race([this.nextTime(), ...[running?.catch(() => undefined), besideBusy].filter((work) => work !== undefined)]);
+				}
 			},
 		};
 	}
@@ -942,7 +978,12 @@ export abstract class ArcRunner<TCtx = unknown> {
 
 	/** `arc` beside the program under way, which it neither stops nor counts as its own. There is nothing to wait for: the program goes on. */
 	private async runBeside(arc:Arc):Promise<ArcResult> {
-		const result = await runArc(arc, (step, signal) => (step.verb === 'wait' ? Promise.resolve({ status: 'ok', verb: 'wait' }) : this.doStep(step, this.context(), !!step.granted, signal)), { session: this.session() });
+		const onStepFailed = (failed:ArcResult, step:Step):void => {
+			if (this.isVoice && this.replyOf(step)) {
+				internalsOf(this.mind!).stepFailed(failed, step);
+			}
+		};
+		const result = await runArc(arc, (step, signal) => (step.verb === 'wait' ? Promise.resolve({ status: 'ok', verb: 'wait' }) : this.doStep(step, this.context(), !!step.granted, signal)), { session: this.session({ onStepFailed }) });
 		if (this.isVoice) {
 			this.talk()?.forgetReplies(this);
 			this.mind!.ingestResult(result, result.status !== 'ok');

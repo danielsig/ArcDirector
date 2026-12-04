@@ -1,17 +1,19 @@
 import { formatArc } from '../arc/arc-format.js';
 import { parseArcText } from '../arc/arc-parse.js';
-import { ArcError, arcSteps, BlockedArcError, eachStep, firstStep, isCountMap, sameProgram, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
+import { ArcError, arcSteps, BlockedArcError, eachStep, firstStep, groupArc, isArc, isCountMap, sameProgram, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
 import { readIDList } from '../arc/id-list.js';
 import { isKeptName } from '../arc/validate.js';
 import { lawGroup } from '../arc/laws.js';
 import type { ArgPath } from '../arc/constraints.js';
 import { createArcSession } from '../arc/run.js';
 import { runArc } from '../arc/arc-machine.js';
-import { argKind, argOf } from '../arc/stock-verbs.js';
+import { argKind, argOf, CHOOSE_VERB, IF_VERB, PASS_VERB, TEST_VERB, WHILE_ARG } from '../arc/stock-verbs.js';
 import { arcArg } from '../arc/wire.js';
 import { callsItself, defOf, expandDef } from '../arc/arc-defs.js';
 import { bodiless, type ArcRunner } from '../character/arc-runner.js';
 import { Character } from '../character/Character.js';
+import { sameWords } from '../text.js';
+import { Gamemaster } from '../character/Gamemaster.js';
 import { Collective } from '../collective/Collective.js';
 import { namingText, parseTextWithIDs, showNamingText, type NamingText } from '../character/text-with-ids.js';
 import { evaluateWho, idsInVal, noUnitReason } from '../collective/who.js';
@@ -39,7 +41,19 @@ type Wait = { runnerID:string; verb:string; end:number; seconds:number; met?:()=
 /** Verbs the core runs as a runner's own laws: `script` is a law that loops for good. */
 const LAW_VERBS:ReadonlySet<string> = new Set(['law', 'unlaw', 'script', 'unscript']);
 
-/** Verbs the library handles itself, for any runner with a body or none: giving orders, a collective's tags, and `def`. */
+/** Verbs a program runs whatever its unit's kit: what steps them, and doing nothing. */
+const STEPPED_VERBS:ReadonlySet<string> = new Set([IF_VERB, TEST_VERB, PASS_VERB, 'when', 'loop']);
+
+/** The verbs `arc` has its unit do, in the arcs it runs itself too: never those of a choice, or of one handed on (a law's, a macro's). */
+function orderedVerbs(arc:Arc):string[] {
+	return arc.flatMap((step) => {
+		const isStepped = groupArc(step) || STEPPED_VERBS.has(step.verb);
+		const inner = Object.entries(step.args).flatMap(([key, value]) => (isArc(value) && (isStepped || key === WHILE_ARG) ? orderedVerbs(value) : []));
+		return step.granted ? inner : [...isStepped || step.verb === CHOOSE_VERB ? [] : [step.verb], ...inner];
+	});
+}
+
+/** Verbs the library handles itself, for any runner with a body or none: giving orders, its tags, and `def`. */
 const OWN_VERBS:ReadonlySet<string> = new Set(['command', 'tell', 'tag', 'untag', 'def', 'transfer']);
 
 /** What every entity can be asked, whatever fields it carries. */
@@ -104,6 +118,11 @@ export class Dispatcher<TCtx> {
 		signal.addEventListener('abort', stop, { once: true });
 		try {
 			return await this.dispatchStep(runner, step, ctx, signal);
+		}
+		catch (err) {
+			// What broke is for whoever wrote the handler, not for a mind.
+			this._director.log({ name: runner.id, message: `${step.verb} threw: ${err instanceof Error ? err.stack ?? err.message : String(err)}`, error: true });
+			return { status: 'failed', verb: step.verb, reason: err instanceof ArcError ? err.message : 'it could not be done' };
 		}
 		finally {
 			signal.removeEventListener('abort', stop);
@@ -431,24 +450,45 @@ export class Dispatcher<TCtx> {
 		return out.ok ? { status: 'ok', verb } : { status: 'failed', verb, reason: out.reason };
 	}
 
-	/** `tag` / `untag`: a collective's own tags on whom `who` picks of its characters. */
+	/**
+	 * `tag` / `untag`: a collective's own tags on whom `who` picks of its characters; a gamemaster's labels on whomever it may
+	 * tag; a character's on those by it, and only a tag it has itself, which whoever gave it that granted it (a clerk
+	 * registering members).
+	 */
 	private tag({ runner, verb, args, ctx }:RunnerCall<TCtx>):ArcResult {
-		const collective = collectiveOf(runner);
+		const authority = collectiveOf(runner) ?? runner;
 		const who = typeof args.who === 'string' ? args.who : '';
 		const name = typeof args.name === 'string' ? args.name : '';
-		if (!collective) {
-			return { status: 'failed', verb, reason: `${verb} needs a collective` };
-		}
+		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb, reason });
 		if (!who || !name) {
-			return { status: 'failed', verb, reason: `${verb} needs who and name` };
+			return fail(`${verb} needs who and name`);
 		}
 		const cat = internalsOf(this._director).watches.catalog(runner, ctx);
-		const characters = cat ? evaluateWho(who, cat, collective) : [];
-		if (verb === 'tag') {
-			collective.tagCharacters(characters, name);
+		const characters = authority instanceof Collective ? (cat ? evaluateWho(who, cat, authority) : []) : this.charactersIn(who, cat);
+		if (authority instanceof Collective) {
+			if (verb === 'tag') {
+				authority.tagCharacters(characters, name);
+			}
+			else {
+				authority.untagCharacters(characters, name);
+			}
+			return { status: 'ok', verb };
 		}
-		else {
-			collective.untagCharacters(characters, name);
+		if (characters.length === 0) {
+			return fail(noUnitReason(who, cat));
+		}
+		// A character's own tags, but for the kind of character it is; however it spells one.
+		const own = authority instanceof Character ? authority.tags.filter((had) => !this._director.getWorldbuilding()?.isKind(had)) : [];
+		const tag = authority instanceof Character ? own.find((had) => sameWords(had, name)) : name;
+		if (tag === undefined) {
+			return fail(`you may give only a tag you have: ${own.join(', ') || 'you have none'}`);
+		}
+		const barred = characters.filter((c) => (authority instanceof Gamemaster ? !authority.canTag(c) : !internalsOf(this._director).watches.isBy(authority.id, c.id)));
+		if (barred.length > 0) {
+			return fail((show) => `${barred.map((c) => show(c.id)).join(', ')} ${authority instanceof Gamemaster ? 'takes no orders from you' : 'is not by you'}`);
+		}
+		for (const character of characters) {
+			character.tags = [...character.tags.filter((had) => had !== tag), ...verb === 'tag' ? [tag] : []];
 		}
 		return { status: 'ok', verb };
 	}
@@ -510,6 +550,10 @@ export class Dispatcher<TCtx> {
 		if (maxUnits !== undefined && troops.length > maxUnits) {
 			return { status: 'failed', verb: 'command', reason: `that is ${troops.length} units; a command names ${maxUnits === 1 ? 'one' : `at most ${maxUnits}`}` };
 		}
+		const { none, some } = this.lackedBy(troops, arc);
+		if (none) {
+			return { status: 'failed', verb: 'command', reason: none };
+		}
 		const group = typeof call.args.group === 'string' ? call.args.group : undefined;
 		const taking = troops.filter((c) => !c.runs(arc));
 		const name = authority.command(troops, arc, group, call.args.append === true);
@@ -517,7 +561,24 @@ export class Dispatcher<TCtx> {
 			internalsOf(this._director).tell('onThink', { kind: 'command', who: call.runner.voice.id, to: taking.map((c) => c.id), arc, text: formatArc(arc, verbs) });
 		}
 		// A group ordered without its name gets one, and is told it.
-		return name && !group?.trim() ? { status: 'ok', verb: 'command', reason: `no group= given: called them ${name}` } : { status: 'ok', verb: 'command' };
+		const called = name && !group?.trim() ? `no group= given: called them ${name}` : undefined;
+		return { status: 'ok', verb: 'command', reason: some ? (show) => [called, some(show)].filter(Boolean).join('; ') : called };
+	}
+
+	/**
+	 * The verbs `arc` orders that the kits of `troops` lack: `none` of them has one, and what they can do, or only `some`
+	 * have. A choice passes over what its unit cannot do, and a kit read from its unit's context may grant a verb later.
+	 */
+	private lackedBy(troops:readonly Character<TCtx>[], arc:Arc):{ none?:NamingText; some?:(show:(id:string)=>string)=>string } {
+		const kits = new Map(troops.map((c) => [c, typeof c.kit === 'function' ? undefined : c.activeVerbs()]));
+		const ordered = [...new Set(orderedVerbs(arc))];
+		const lacking = ordered.map((verb) => ({ verb, by: troops.filter((c) => kits.get(c)?.has(verb) === false) })).filter(({ by }) => by.length > 0);
+		const missed = lacking.filter(({ by }) => by.length === troops.length).map(({ verb }) => verb).join(', ');
+		if (missed) {
+			const can = [...new Set(troops.flatMap((c) => kits.get(c)!.list().map((spec) => spec.name)))].join(', ');
+			return { none: (show) => `${troops.length === 1 ? `${show(troops[0].id)} cannot` : `none of the ${troops.length} can`} ${missed}, only ${can}` };
+		}
+		return lacking.length === 0 ? {} : { some: (show) => lacking.map(({ verb, by }) => `${by.length} of ${troops.length} cannot ${verb} (${by.map((c) => show(c.id)).join(', ')})`).join('; ') };
 	}
 
 	/**
@@ -572,9 +633,12 @@ export class Dispatcher<TCtx> {
 				step.args.params.forEach((param) => typeof param === 'string' && bound.add(param));
 			}
 		});
+		// What the Arc itself makes is there by the time what aims at it runs, or that step says it is not.
+		const steps:Step[] = [];
+		eachStep(arc, director.verbs, (step) => steps.push(step));
 		// A name its mind could not tell (`$Bram`) is a name all the same: who it is, the step finds as it runs.
-		const known = (name:string):boolean => (name.startsWith('$') ? known(name.slice(1)) : bound.has(name)) || name === currency || !!catalog?.names.has(name)
-			|| !!director.character(name) || !!director.collective(name) || !world || internalsOf(director).features.some((feature) => feature.knows(name)) || world.find(name) !== undefined || !!world.isItem?.(name);
+		const known = (name:string):boolean => (name.startsWith('$') ? known(name.slice(1)) : bound.has(name) || this.isMaking(steps, name)) || name === currency || !!catalog?.names.has(name)
+			|| !!director.character(name) || !!director.collective(name) || !world || internalsOf(director).features.some((feature) => feature.isKnown(name)) || world.find(name) !== undefined || !!world.isItem?.(name);
 		let problem:string | undefined;
 		/** The text of the reply the problem is about. */
 		let at:string | undefined;
@@ -647,6 +711,11 @@ export class Dispatcher<TCtx> {
 		return unknown ? `${expr}: there is no ${unknown}` : undefined;
 	}
 
+	/** Whether one of `steps` makes what is called `name`, or tags with it. */
+	private isMaking(steps:Arc, name:string):boolean {
+		return steps.some((step) => (step.verb === 'tag' && step.args.name === name) || internalsOf(this._director).features.some((feature) => feature.isMaking(step, name)));
+	}
+
 	/** A law past the cap, or one it has already under another name. */
 	private lawProblem(owner:ArcRunner<TCtx>, arc:Arc):string | undefined {
 		const own = owner.laws.filter((law) => lawGroup(law.name) === '');
@@ -675,7 +744,7 @@ export class Dispatcher<TCtx> {
 
 	/**
 	 * An order that reaches no one right now, whom it asks for being a matter of who stands: a `command` or `tell` whose
-	 * `who` picks none of those `owner` may order. Its own earlier groups count.
+	 * `who` picks none of those `owner` may order. Its own earlier groups count, and whom its earlier steps make or tag.
 	 */
 	private commandProblem(owner:ArcRunner<TCtx>, arc:Arc):string | undefined {
 		if (!arc.some((step) => step.verb === 'command' || step.verb === 'tell')) {
@@ -688,13 +757,14 @@ export class Dispatcher<TCtx> {
 			return undefined;
 		}
 		const groups:string[] = [];
-		for (const step of arc) {
+		for (const [i, step] of arc.entries()) {
 			if ((step.verb !== 'command' && step.verb !== 'tell') || typeof step.args.who !== 'string') {
 				continue;
 			}
 			const who = step.args.who;
 			const named = authority instanceof Collective ? evaluateWho(who, catalog!, authority) : this.charactersIn(who, catalog);
-			if (named.length === 0 && !groups.some((group) => who.includes(group))) {
+			const isMade = (who.match(/\w+/g) ?? []).some((word) => this.isMaking(arc.slice(0, i), word));
+			if (named.length === 0 && !isMade && !groups.some((group) => who.includes(group))) {
 				return showNamingText(noUnitReason(who, catalog), (id) => owner.mind?.nameOf(id) ?? id);
 			}
 			if (named.length > 0 && !named.some((character) => authority.canCommand(character))) {

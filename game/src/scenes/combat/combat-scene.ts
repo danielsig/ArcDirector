@@ -391,6 +391,17 @@ export const COMBAT:Scene = {
 	blurb: 'Two squads of five. Each captain thinks; the rest follow orders.',
 	look: GLEN_LOOK,
 	music: HEROS_MIGHT,
+	// A blade drawn through the air, rising to a ring and a spit of sparks.
+	reveal: {
+		swell: [
+			{ kind: 'noise', cutoff: 2500, cutoffTo: 9000, filter: 'bandpass', q: 2, gain: 0.5 },
+			{ kind: 'noise', cutoff: 7000, filter: 'highpass', gain: 0.25 },
+		],
+		bloom: [
+			{ kind: 'noise', cutoff: 9000, cutoffTo: 5000, filter: 'highpass', gain: 0.4 },
+			{ kind: 'crackle', rate: 140, cutoff: 7500, q: 1.5, gain: 0.3 },
+		],
+	},
 	knowledge: COMBAT_KNOWLEDGE,
 	healthBars: true,
 	minimapFollow: true,

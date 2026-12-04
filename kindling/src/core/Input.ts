@@ -23,6 +23,8 @@ export const TOUCH_TAP = 'TouchTap';
 /** A finger that travels further than this (px) or stays down longer (ms) is no tap. */
 const TAP_SLOP = 10;
 const TAP_MS = 350;
+/** How long the page holds a detached canvas's pointer lock for the next canvas to take (ms). */
+const LOCK_HANDOVER_MS = 1000;
 
 type Finger = { x:number; y:number; travel:number; downAt:number };
 
@@ -90,6 +92,26 @@ export class Input {
 		}
 	}
 
+	/** Takes over the pointer lock a detached canvas left with the page ({@link handOverLock}), if the page still holds it. */
+	public takeLock():void {
+		if (this._canvas && document.body && document.pointerLockElement === document.body) {
+			this._canvas.focus();
+			this.requestLock();
+		}
+	}
+
+	/** Leaves the canvas's pointer lock with the page for {@link takeLock}: a canvas that leaves the page loses it. */
+	private handOverLock():void {
+		if (this._canvas && document.pointerLockElement === this._canvas) {
+			void document.body.requestPointerLock();
+			setTimeout(() => {
+				if (document.pointerLockElement === document.body) {
+					document.exitPointerLock();
+				}
+			}, LOCK_HANDOVER_MS);
+		}
+	}
+
 	/** Clears this frame's deltas and presses. */
 	public endFrame():void {
 		this.lookDeltaX = 0;
@@ -101,7 +123,7 @@ export class Input {
 	}
 
 	public attach(canvas:HTMLCanvasElement):void {
-		this.detach();
+		this.unbind();
 		this._canvas = canvas;
 		this._mouse = window.matchMedia?.('(any-pointer: fine)') ?? null;
 		this._mouse?.addEventListener('change', this._syncTouch);
@@ -121,7 +143,13 @@ export class Input {
 		canvas.addEventListener('wheel', this._onWheel, { passive: false });
 	}
 
+	/** Lets go of the canvas, leaving its pointer lock with the page for the next canvas ({@link takeLock}). */
 	public detach():void {
+		this.handOverLock();
+		this.unbind();
+	}
+
+	private unbind():void {
 		const canvas = this._canvas;
 		if (!canvas) {
 			return;
@@ -140,7 +168,6 @@ export class Input {
 		window.removeEventListener('blur', this._onBlur);
 		document.removeEventListener('pointerlockchange', this._onPointerLockChange);
 		canvas.removeEventListener('wheel', this._onWheel);
-		this.releaseLock();
 		this._canvas = null;
 		this.pointerLocked = false;
 		this.keys.clear();

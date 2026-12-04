@@ -62,5 +62,10 @@ describe('SkillsFeature', () => {
 		await director.character('Player')!.perform(parseArcText('say("Play some music.", to=Gamemaster)', director.verbs)[0]);
 		await mind.thinkNow({ enact: false });
 		assert.doesNotMatch(asked.at(-1)!, /Skill, /, 'nothing near enough');
+		const skills = director.getSkills()!;
+		skills.add('castle', { ...skills.getSkills().get('castle')!, isByWordsOnly: true });
+		await director.character('Player')!.perform(parseArcText('say("Somewhere safe to hide, I said.", to=Gamemaster)', director.verbs)[0]);
+		await mind.thinkNow({ enact: false });
+		assert.doesNotMatch(asked.at(-1)!, /Skill, castle/, 'by its words alone');
 	});
 });

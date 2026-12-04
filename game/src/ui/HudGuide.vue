@@ -24,11 +24,11 @@ function readConsoleKey():void {
 	});
 }
 
-// A scene's first visit opens it.
+// A scene's first visit opens it, unless it opens with an invitation.
 watch(
 	() => props.sceneID,
 	(id) => {
-		const first = !!SCENES[id] && !briefSeen(id);
+		const first = !!SCENES[id] && !SCENES[id].starters && !briefSeen(id);
 		if (first) {
 			markBriefSeen(id);
 		}

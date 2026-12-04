@@ -10,6 +10,9 @@ import { TERRAIN, WATER_UPPER_Y } from '../../world/terrain-kinds';
 /** Meters across a boulder of size 1: a map's `o` boulder, or one out in the land past the map. */
 export const BOULDER_ACROSS = 1.15;
 
+/** Meters from a boulder of size 1's foot to its top. */
+const BOULDER_TALL = 0.62;
+
 let boulders = 0;
 
 /**
@@ -59,7 +62,7 @@ export const boulder:Thing = {
 		if (wake) {
 			register(meshID, () => (natureReady() ? createBoulderMesh(wake) : undefined));
 		}
-		const go = spawnProp(chunk, ent, meshID, 0.4 * size);
+		const go = spawnProp(chunk, ent, meshID, 0.4 * size, undefined, BOULDER_TALL * size);
 		go.transform.scale = size;
 		world.add(go);
 	}),

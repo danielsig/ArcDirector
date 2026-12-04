@@ -2,19 +2,22 @@
 //
 //   node scripts/trial.mjs <trial-file> [--models a,b] [--tasks a,b] [--samples N] [--budget N] [--cap N]
 //                          [--format text,json,schema] [--thinking BUDGET] [--out DIR | --resume DIR] [--fake]
-//                          [--url URL] [--ctx N] [--parallel N] [--progress 10,50]
+//                          [--url URL] [--ctx N] [--parallel N] [--batch-wait S] [--progress 10,50]
 //
 // A trial file's default export (see scripts/trial-example.mjs):
 //   tasks     [{ id, scene, score?, fake? }]: `scene` is a `Scenario` (arc-director/testing `playScenario`), or
 //             `(variant, format) => Scenario` for inputs that differ by variant; given `thinks: 1, seconds: 3,
-//             done: () => false` unless it says. `fake`: Arc text replies `--fake` gives in turn.
+//             done: () => false` unless it says. `fake`: Arc text replies `--fake` gives in turn, or `(variant) => replies`.
+//   play      `(scene, { provider, mind, onThink }) => end`: plays a task's scene instead of `playScenario`, one at a time,
+//             in a director given that provider, `withMind` settings and `onThink` (`trials/game-harness.mjs` sets the
+//             game up so). Scores read what it returns, plain data, as `run.end`.
 //   variants  { name: patch or [patch, …] } (default `{ base: {} }`). A patch changes one message of every think
 //             request: `append` (a line at the end), `replace: [pattern, text]` (must match). Which message: `in`
 //             (its role, default system), `at` (the nth of that role, default 0, negative from the end), and in a
 //             message of parts, `part` (the nth text part, default 0). `verbs`: scene verbs added, so the parser and
 //             schema know them. `rewrite: (messages, task) => messages` changes a think request's messages at will, a map's
 //             picture too. `responseFormat`: a JSON schema every think request is held to instead of the
-//             library's, with no tools offered. Texts may be `(format) => text`.
+//             library's, with no tools offered, or `(task) => schema`. Texts may be `(format) => text`.
 //   score     (run, task) => { name: count or boolean }: a task's own `score` wins. `run` holds `arc` (Arc text, block
 //             layout, or null), `steps` (the Arc), `valid` (an Arc with no repair), `reply` (the last reply text that
 //             carried no tool call, raw), `replies` (every think turn's text), `repairs` (the library's reasons),
@@ -39,7 +42,10 @@
 // differs. Its context and slots become the library's `contextLength` and `maxParallel`, which size each think to its
 // slot. At the end, or on Ctrl+C, whatever was loaded at the start is loaded again as it was. `--budget` (default 200)
 // caps requests per run: thinks under way when it runs out are cut off and saved, the rest are not run. `--fake` runs
-// it all on the library's fake provider, with no server: a dry run.
+// it all on the library's fake provider, with no server: a dry run. Thinks start in waves, as the library's `batchWait`
+// starts them (`ModelSlots`): once a slot frees while others still generate, the next thinks wait until every slot is
+// idle or `--batch-wait` seconds (default `DEFAULT_BATCH_WAIT`; 0 for off) have passed, since a new prompt's prefill
+// stalls every slot still decoding.
 //
 // Progress: a `PROGRESS <n>% (<done>/<thinks>, <s>s, ETA <s>s)` line as the thinks to run pass each of `--progress`'s percents
 // (default 10,50), for an agent waiting on the run to report; none in the run's first 20 s.
@@ -66,6 +72,7 @@ const { values: opt, positionals: [trialFile] } = parseArgs({
 		ctx: { type: 'string' },
 		parallel: { type: 'string' },
 		progress: { type: 'string', default: '10,50' },
+		'batch-wait': { type: 'string' },
 	},
 });
 if (!trialFile) {
@@ -144,11 +151,14 @@ const copy = (x) => (Array.isArray(x) ? x.map(copy) : x && typeof x === 'object'
 let requests = 0;
 let stopped = '';
 const dumped = new Set();
+let played = Promise.resolve();
+/** `play` once every earlier one is over, failed or not. */
+const serial = (play) => (played = played.then(play, play));
 
 /** The fake provider's replies for `task`: its `fake` lines in turn, then `pass`. Picks get `A`. */
-function fakeChat(task, format) {
+function fakeChat(task, format, variant) {
 	let n = 0;
-	const replies = format === 'text' ? task.fake ?? [] : [];
+	const replies = format === 'text' ? of(task.fake, variant) ?? [] : [];
 	return (req) => ({ toolCalls: [], content: req.topLogprobs !== undefined ? 'A' : !isThink(req) ? '{}' : replies[n++] ?? PASS[format] });
 }
 
@@ -166,7 +176,7 @@ async function think({ model, task, variant, format, s }) {
 	scene.verbs = Object.assign({ ...scene.verbs }, ...patches.map((p) => p.verbs));
 	const spec = { id: model, contextLength: ctx, maxParallel: parallel, batchWait: 0, thinking: thinking > 0, thinkingBudget: thinking > 0 ? thinking : undefined };
 	const config = opt.fake
-		? { chat: fakeChat(task, format), models: { main: { id: 'fake', batchWait: 0 } } }
+		? { chat: fakeChat(task, format, variant), models: { main: { id: 'fake', batchWait: 0 } } }
 		: { baseURL: `${opt.url}/v1`, models: { main: spec } };
 	const provider = (opt.fake ? new testing.Fake(config) : new lib.LMStudio(config)).configure(config);
 	const chat = provider.transport.chat.bind(provider.transport);
@@ -190,7 +200,7 @@ async function think({ model, task, variant, format, s }) {
 		requests++;
 		turns += isTurn ? 1 : 0;
 		// A copy: the library adds the next turns to its own list.
-		const forced = isTurn ? patches.find((p) => p.responseFormat)?.responseFormat : undefined;
+		const forced = isTurn ? of(patches.find((p) => p.responseFormat)?.responseFormat, task) : undefined;
 		const call = { thread: req.thread, think: isTurn, messages: [...messages], tools: forced ? undefined : req.tools?.map((t) => t.name), toolChoice: req.toolChoice, schema: !!(forced ?? req.responseFormat) };
 		run.calls.push(call);
 		const name = join(out, `prompt-${format}-${variant}-${task.id}.txt`);
@@ -206,26 +216,30 @@ async function think({ model, task, variant, format, s }) {
 		Object.assign(call, { ms: Date.now() - t0, reply: res.content, reasoning: res.reasoning, toolCalls: res.toolCalls, tokens: res.outputTokens, truncated: res.truncated });
 		return res;
 	};
+	const settings = {
+		provider,
+		mind: { arcFormat: format, repairRetries: 1, repairPerStep: true, repairUnknownFields: true, ...trial.mind },
+		onThink: (e) => {
+			if (e.kind === 'start') {
+				turns = 0;
+			}
+			else if (e.kind === 'retry') {
+				run.repairs.push(e.reason);
+			}
+			else if (e.kind === 'tool') {
+				run.tools.push(`${e.tool}(${e.args})`);
+			}
+			else if (e.kind === 'end' && e.arc) {
+				run.steps = e.arc;
+				run.arc = lib.formatArcBlocks(e.arc);
+			}
+		},
+	};
 	const t0 = Date.now();
 	try {
-		await testing.playScenario(scene, (d) => d
-			.addProvider(provider)
-			.withMind({ arcFormat: format, repairRetries: 1, repairPerStep: true, repairUnknownFields: true, ...trial.mind })
-			.onThink((e) => {
-				if (e.kind === 'start') {
-					turns = 0;
-				}
-				else if (e.kind === 'retry') {
-					run.repairs.push(e.reason);
-				}
-				else if (e.kind === 'tool') {
-					run.tools.push(`${e.tool}(${e.args})`);
-				}
-				else if (e.kind === 'end' && e.arc) {
-					run.steps = e.arc;
-					run.arc = lib.formatArcBlocks(e.arc);
-				}
-			}));
+		run.end = await (trial.play
+			? serial(() => trial.play(scene, settings))
+			: testing.playScenario(scene, (d) => d.addProvider(provider).withMind(settings.mind).onThink(settings.onThink)));
 	}
 	catch (err) {
 		// A capped think ended as it was meant to.
@@ -241,7 +255,7 @@ async function think({ model, task, variant, format, s }) {
 
 // ---- Models ----
 
-const LOAD_KEYS = ['context_length', 'parallel', 'flash_attention', 'offload_kv_cache_to_gpu', 'eval_batch_size', 'num_experts'];
+const LOAD_KEYS = ['context_length', 'parallel', 'flash_attention', 'offload_kv_cache_to_gpu', 'eval_batch_size', 'physical_batch_size', 'context_checkpoints', 'num_experts'];
 
 async function api(path, body) {
 	const res = await fetch(`${opt.url}/api/v1/${path}`, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -264,13 +278,24 @@ async function loaded() {
 /** Exactly `want` loaded ({ model, config } each, config only what must match), everything else unloaded first. */
 async function useModels(want, now) {
 	const fits = (inst, w) => inst.model === w.model && Object.entries(w.config).every(([k, x]) => inst.config[k] === x);
-	for (const inst of now.filter((i) => !want.some((w) => fits(i, w)))) {
+	// One instance of each: a second copy that fits is unloaded too.
+	const kept = want.map((w) => now.find((i) => fits(i, w)));
+	for (const inst of now.filter((i) => !kept.includes(i))) {
 		console.log(`unloading ${inst.id}`);
 		await api('models/unload', { instance_id: inst.id });
 	}
-	for (const w of want.filter((x) => !now.some((i) => fits(i, x)))) {
+	for (const w of want.filter((x, i) => !kept[i])) {
 		console.log(`loading ${w.model} ${JSON.stringify(w.config)}`);
-		await api('models/load', { model: w.model, ...w.config });
+		try {
+			await api('models/load', { model: w.model, ...w.config });
+		}
+		catch (err) {
+			// A server reached through a link may answer an error and load it all the same: loading again would load a second copy.
+			const there = (await loaded()).some((i) => fits(i, w));
+			if (!there) {
+				throw err;
+			}
+		}
 	}
 }
 
@@ -344,9 +369,10 @@ try {
 		if (!opt.fake) {
 			await useModel(model);
 		}
+		const slots = new lib.ModelSlots(opt.fake ? 1 : parallel, opt.fake ? 0 : Number(opt['batch-wait'] ?? lib.DEFAULT_BATCH_WAIT));
 		await Promise.all(Array.from({ length: opt.fake ? 1 : parallel }, async () => {
 			for (let job = todo.shift(); job && !stopped; job = todo.shift()) {
-				const run = await think(job);
+				const run = await slots.run(0, () => think(job));
 				// One cut off before its first request never ran.
 				if (run.cut && run.calls.length === 0) {
 					break;

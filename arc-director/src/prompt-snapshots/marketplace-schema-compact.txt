@@ -1164,9 +1164,23 @@ responseFormat: {
 								"type": "string"
 							},
 							"choices": {
-								"type": "object",
-								"additionalProperties": {
-									"$ref": "#/$defs/arc_think"
+								"type": "array",
+								"minItems": 3,
+								"items": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"name",
+										"arc"
+									],
+									"properties": {
+										"name": {
+											"type": "string"
+										},
+										"arc": {
+											"$ref": "#/$defs/arc_think"
+										}
+									}
 								}
 							},
 							"then": {
@@ -2283,9 +2297,23 @@ responseFormat: {
 								"type": "string"
 							},
 							"choices": {
-								"type": "object",
-								"additionalProperties": {
-									"$ref": "#/$defs/arc_think"
+								"type": "array",
+								"minItems": 3,
+								"items": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"name",
+										"arc"
+									],
+									"properties": {
+										"name": {
+											"type": "string"
+										},
+										"arc": {
+											"$ref": "#/$defs/arc_think"
+										}
+									}
 								}
 							},
 							"then": {
@@ -2430,7 +2458,21 @@ Now and then, banter: one say step of 3 to 7 words, teasing a friend, a dry joke
 # request 2
 model: "fake"
 thread: "Hilde"
-responseFormat: (as in request 1)
+responseFormat: {
+	"name": "lookup_facts",
+	"schema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": [
+			"text"
+		],
+		"properties": {
+			"text": {
+				"type": "string"
+			}
+		}
+	}
+}
 enableThinking: false
 
 ## system
@@ -2445,6 +2487,8 @@ enableThinking: false
 ## user
 recall:
 - Gisele (salt, Saltworks): Gisele sells Salt at the Saltworks, 2 gold a pouch.
+
+Before you act, one thing only: Sum up in one or two short sentences what your lookups found that matters for what you do now. Reply with only that, as {"text": "…"}.
 
 # request 3
 model: "fake"
@@ -2465,12 +2509,6 @@ enableThinking: false
 recall:
 - Gisele (salt, Saltworks): Gisele sells Salt at the Saltworks, 2 gold a pouch.
 
-## assistant
-{"tool":"observe","expr":"others"}
-
-## user
-observe: Bram, Odo
-
 # request 4
 model: "fake"
 thread: "Hilde"
@@ -2481,34 +2519,27 @@ enableThinking: false
 (as in request 1)
 
 ## user
-Current Conversation:
-Bram (to you): Ask Gisele about salt, she is cheaper.
+(as in request 1)
 
-Goals (highest first):
-- Buy a Candle and some salt
+## assistant
+{"tool":"recall","query":"salt"}
 
-Pinned memories:
-- Bram keeps his prices high until asked twice.
+## user
+recall:
+- Gisele (salt, Saltworks): Gisele sells Salt at the Saltworks, 2 gold a pouch.
 
-Open offers (take or answer one with offer):
-- Bram offers 1 Candle for 3 gold to anyone
+## assistant
+{"steps":[{"verb":"law","watch":"me.hp < 3","arc":[{"verb":"go_to","target":"Well"}],"name":"flee"},{"verb":"examine","target":"Well"}]}
 
-sight:
-Bram 3 paces in front of you. Odo 30 paces to your right. Well 5 paces to your left.
+## user
+Your Arc ended: examine ok — An old stone Well.
 
-carrying:
-Purse: 9 gold
-Pockets: Basket
-Nothing else: what is not listed, you do not have.
-
-earshot:
-In talking range: Bram.
-Now and then, banter: one say step of 3 to 7 words, teasing a friend, a dry joke, or a nervous word when danger is close, as your traits would have it. Fit the moment: in danger short and sharp, after it warm or funny, in quiet moments mostly silence. Never boring small talk. Never a line already said. Chatter is never an order. Never mention the salt tax.
-
-Last verb result: examine ok — An old stone Well.
+What changed since your reply:
 
 Laws:
 - flee: when me.hp < 3, it runs go_to(Well)
+
+Reply with what you do now. Then emit only one valid Arc JSON — no prose. Names only, no coordinates. Close every brace.
 
 # request 5
 model: "fake"
@@ -2520,10 +2551,23 @@ enableThinking: false
 (as in request 1)
 
 ## user
+(as in request 1)
+
+## assistant
+{"tool":"recall","query":"salt"}
+
+## user
+recall:
+- Gisele (salt, Saltworks): Gisele sells Salt at the Saltworks, 2 gold a pouch.
+
+## assistant
+{"steps":[{"verb":"law","watch":"me.hp < 3","arc":[{"verb":"go_to","target":"Well"}],"name":"flee"},{"verb":"examine","target":"Well"}]}
+
+## user
 (as in request 4)
 
 ## assistant
-{"steps":[{"verb":"say","to":"Odo","text":"Come here"}]}
+{"steps":[{"verb":"say","text":"Come here","to":"Odo"}]}
 
 ## user
 no way to Odo, blocked on the way: the river. That say did not happen. In talking range: Bram. Keep this conversation. Get closer to them first, or say to someone already in range. Then emit only one valid Arc JSON — no prose. Names only, no coordinates. Close every brace.

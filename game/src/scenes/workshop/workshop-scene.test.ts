@@ -1,0 +1,205 @@
+import { Game, yawToForward, type GameObject } from '@arc-director/kindling';
+import assert from 'node:assert/strict';
+import { after, describe, it } from 'node:test';
+import { ArcDirector, parseArcText, showNamingText, type Gamemaster } from 'arc-director';
+import { PlayerInput } from '../../characters/PlayerInput';
+import { GameHost } from '../../director/adapter';
+import type { CharacterCtx } from '../../director/game-types';
+import { findObject } from '../../director/names';
+import { playerSay } from '../../director/player-talk';
+import { Vitals } from '../../engine/components';
+import { DemoWorld } from '../../engine/demo-world';
+import { spawnScene } from '../../engine/demo-game';
+import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
+import { DirectorPulse } from '../../engine/systems';
+import { Item } from '../../items/item-components';
+import { captureItem } from '../../world/spawn-item';
+import { listCarried } from '../../items/inventory';
+import { QuestBoard } from '../../kit/furniture/QuestBoard';
+import { Interior } from '../../kit/houses/interior';
+import { WORKSHOP } from './workshop-scene';
+import { WORKSHOP_SKILLS } from './workshop-skills';
+import { questGoals } from './workshop-status';
+
+/** The whole workshop, played with no page: its gamemaster's replies by `chat`, the player a camera or, `embodied`, in the world. */
+async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>string; embodied?:boolean } = {}) {
+	Object.assign(globalThis, { window: { location: { search: '', pathname: '/' } } });
+	// Headless: no document to draw in.
+	const { document } = globalThis;
+	Reflect.deleteProperty(globalThis, 'document');
+	const game = new Game(new DemoWorld());
+	Object.assign(globalThis, { document });
+	const { world } = game;
+	const scene = { ...WORKSHOP, hooks: { ...WORKSHOP.hooks, mayThink: (on:GameHost, id:string, reason:Parameters<NonNullable<NonNullable<typeof WORKSHOP.hooks>['mayThink']>>[2]) => id === 'Gamemaster' && WORKSHOP.hooks!.mayThink!(on, id, reason) } };
+	const { systems } = spawnScene(world, scene);
+	const host = new GameHost(world, [], [], scene);
+	const director = new ArcDirector<CharacterCtx, GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat: async () => ({ content: chat(), toolCalls: [] }) });
+	// Its models are the fake's alone: no skills found by meaning.
+	Object.assign(director, { addProvider: () => director, addLMStudio: () => director });
+	host.bind(scene.direct(host, host.configure(director).withMind({ arcFormat: 'text' })));
+	systems.addComponent(DirectorPulse, { director: host });
+	world.add(systems);
+	if (!embodied) {
+		world.playerImperceptible = true;
+		world.findByID('Player')!.getComponent(PlayerInput)!.embodied = false;
+	}
+	await director.connect();
+	const gamemaster = director.gamemaster('Gamemaster') as Gamemaster<CharacterCtx>;
+	const play = async (seconds:number):Promise<void> => {
+		for (let left = seconds; left > 0; left -= 0.05) {
+			await new Promise((done) => setImmediate(done));
+			game.tick(0.05);
+		}
+	};
+	const run = async (text:string):Promise<string> => {
+		const made = await gamemaster.enact(parseArcText(text, director.verbs));
+		return made.status === 'ok' ? 'ok' : showNamingText(made.reason ?? '');
+	};
+	const at = (id:string):{ x:number; z:number } => findObject(world, id)!.transform.position;
+	const hp = (id:string):number => findObject(world, id)!.getComponent(Vitals)!.hp;
+	return { world, host, director, play, run, at, hp };
+}
+
+const LAID_OUT = 'spawn(Villager, as=Pell, from=Player, toward=east, distance=3)';
+
+describe('the workshop', () => {
+	after(() => Reflect.deleteProperty(globalThis, 'window'));
+
+	it('lets its gamemaster think again twice after failures, each time it is spoken to, however often it is asked whether it may', async () => {
+		let thinks = 0;
+		const { host, play, director } = await workshop({ chat: () => `spawn(Bench, from=Nowhere${++thinks})` });
+		const ask = async (text:string):Promise<number> => {
+			const before = thinks;
+			playerSay(host, text);
+			await play(20);
+			return thinks - before;
+		};
+		assert.equal(await ask('Put a bench there.'), 3);
+		assert.equal(await ask('And another one.'), 3);
+		director.dispose();
+	});
+
+	it('has the gamemaster see the player in its laws, though the player is a camera no one else sees', async () => {
+		const { host, run, play, director } = await workshop();
+		assert.equal(await run(`${LAID_OUT} ; law(watch=isNear(Pell, Player, 9), name=met, times=1) { say("Met", to=Player) }`), 'ok');
+		await play(2);
+		assert.ok(host.chat.some((line) => line.text === 'Met'), host.chat.map((line) => line.text).join());
+		director.dispose();
+	});
+
+	it('has monsters go for whoever comes near and is none, never the camera, and people leave each other be', async () => {
+		const { run, play, hp, director } = await workshop();
+		assert.equal(await run(`${LAID_OUT} ; spawn(Ghoul, from=Pell, toward=north, distance=4) ; spawn(Knight, as=Rolf, from=Player, toward=south, distance=3) ; spawn(Rogue, as=Vex, by=Rolf)`), 'ok');
+		const was = ['Pell', 'Player'].map(hp);
+		await play(8);
+		assert.ok(hp('Pell') < was[0]!, 'the ghoul hits Pell');
+		assert.equal(hp('Player'), was[1]);
+		assert.equal(await run('command(Rolf) { attack(Vex) }'), 'ok');
+		await play(4);
+		assert.equal(director.character('Rolf')!.lastResult?.status, 'failed', 'no foe of his');
+		assert.equal(await run('command(Rolf) { loop { attack(Ghoul1) } }'), 'ok');
+		await play(40);
+		assert.ok(hp('Ghoul1') < 14, 'the knight fights it');
+		director.dispose();
+	});
+
+	it('keeps a quest the player is given: its steps on the goal track, and its ending pays', async () => {
+		const { host, run, play, director, world } = await workshop();
+		assert.equal(await run(`spawn(Merchant, as=Pell, from=Player, toward=east, distance=2, carrying={"gold":50}) ; spawn(Well, as=Goal, from=Player, toward=east, distance=6) ; quest(Escort, for=Player, giver=Pell, text="Bring Pell to the Goal") {
+	step("Set out with Pell", until=distance(Pell, Goal) < 4)
+	ending(done, when=isNear(Pell, Goal, 2)) {
+		transfer(from=Pell, to=Player, give={"gold":20})
+	}
+}`), 'ok');
+		await play(1);
+		assert.deepEqual(questGoals(host)?.left.goals.map(({ name, progress }) => [name, progress]), [['Set out with Pell', 0], ['Escort', 0]]);
+		await run('command(Pell) { go_to(Goal) }');
+		await play(8);
+		const goals = questGoals(host)?.left.goals;
+		assert.deepEqual(goals?.map(({ name, progress }) => [name, progress]), [['Set out with Pell', 1], ['Escort: done', 1]]);
+		assert.equal(host.context('Player')?.character, world.findByID('Player'));
+		await play(10);
+		assert.equal(questGoals(host), undefined);
+		director.dispose();
+	});
+
+	it('has people of every trade: they trade, fight, take up and wield what lies there', async () => {
+		const { run, play, director, world } = await workshop();
+		assert.equal(await run(`${LAID_OUT} ; spawn(IronSword, as=Blade1, by=Pell) ; command(Pell) { pick_up(Blade1) && equip(Blade1) }`), 'ok');
+		await play(8);
+		assert.ok(listCarried(findObject(world, 'Pell')!).some((item) => item.id === 'Blade1'), 'takes it up');
+		const verbs = director.character('Pell')!.activeVerbs();
+		assert.deepEqual(['offer', 'attack', 'block', 'protect', 'sit', 'sleep', 'give', 'follow', 'equip'].filter((verb) => !verbs.has(verb)), []);
+		director.dispose();
+	});
+
+	it('puts a guard outside a gate\'s front, no one on a wall, and a sword in the middle of a stone', async () => {
+		const { run, at, director, world } = await workshop();
+		assert.equal(await run('spawn(Wall, as=Ring, through=["Player.north4_west4", "Player.north4_east4", "Player.south4_east4", "Player.south4_west4", "Player.north4_west4"]) ; spawn(Gate, as=SouthGate, against=[Ring, south]) ; spawn(Gate, as=EastGate, against=[Ring, east])'), 'ok');
+		assert.equal(await run('spawn(Knight, as=Sentry, against=[SouthGate, front]) ; spawn(Knight, as=Warden, against=[EastGate, front])'), 'ok');
+		assert.ok(at('Sentry').z > at('SouthGate').z + 0.5 && Math.abs(at('Sentry').x - at('SouthGate').x) < 1, 'south of the south gate');
+		assert.ok(at('Warden').x > at('EastGate').x + 0.5, 'east of the east gate');
+		assert.equal(await run('spawn(Wall, as=Edge, through=["Player.north9_west3", "Player.north9_east3"]) ; spawn(Gate, as=WoodGate, against=[Edge, front], facing=north) ; spawn(Knight, as=Ranger, from=WoodGate, toward=north, distance=2)'), 'ok');
+		assert.match(await run('spawn(Scout, as=Archer, on=Ring)'), /no one stands on a wall: against=\[Ring, side\]/);
+		assert.equal(await run('spawn(Boulder, as=Stone, from=Player, toward=north, distance=2) ; spawn(IronSword, as=Excalibur, in=Stone)'), 'ok');
+		assert.ok(Math.hypot(at('Excalibur').x - at('Stone').x, at('Excalibur').z - at('Stone').z) < 0.1, 'at its middle');
+		const sword = findObject(world, 'Excalibur')!;
+		assert.equal(sword.parent, findObject(world, 'Stone'));
+		assert.equal(sword.getComponent(DemoMeshRenderer)!.meshID, 'Sword', 'stands in it as the model held in the hand');
+		assert.equal(captureItem(sword).meshID, 'item_sword', 'taken out, the item it was');
+		assert.equal(await run('move(Excalibur, from=Player, toward=south, distance=2)'), 'ok');
+		assert.equal(sword.getComponent(DemoMeshRenderer)!.meshID, 'item_sword', 'lies on the ground');
+		director.dispose();
+	});
+
+	it('hangs a quest board on a wall, facing the room, and says how many quests are up', async () => {
+		const { run, at, director, world } = await workshop();
+		assert.equal(await run('spawn(House, as=Hall, from=Player, toward=north, distance=8, width=9, depth=8, facing=south) ; spawn(QuestBoard, as=Board, in=Hall, against=north)'), 'ok');
+		const board = findObject(world, 'Board')!;
+		assert.ok(Math.abs(at('Board').z - findObject(world, 'Hall')!.getComponent(Interior)!.bounds.minZ) < 0.6, 'on the north wall');
+		// Its back is the way its yaw looks.
+		assert.ok(yawToForward(board.transform.yaw).z < -0.9, 'faces the room');
+		assert.equal(await run('spawn(Villager, as=Reader, against=[Board, front])'), 'ok');
+		assert.ok(at('Reader').z > at('Board').z + 0.3, 'its front is in the room');
+		assert.equal(await run('spawn(Chair, as=Seat, from=Player, toward=east, distance=2, facing=north)'), 'ok');
+		assert.ok(yawToForward(findObject(world, 'Seat')!.transform.yaw).z > 0.9, 'its back is to the south');
+		assert.equal(board.getComponent(QuestBoard)!.sense().note, 'no quests up');
+		world.questsOn = () => [{ name: 'Rats', text: 'Clear the cellar' }];
+		assert.equal(board.getComponent(QuestBoard)!.sense().note, '1 quest up');
+		director.dispose();
+	});
+
+	it('gives a person the body of the gender asked for, and a receptionist a woman\'s, with what she is to do', async () => {
+		const { run, director, world } = await workshop();
+		assert.equal(await run('spawn(Knight, as=Ada, from=Player, toward=east, distance=2, gender=female) ; spawn(Knight, as=Bo, from=Player, toward=west, distance=2, gender=male) ; spawn(Receptionist, as=Lena, from=Player, toward=south, distance=2)'), 'ok');
+		assert.deepEqual(['Ada', 'Bo', 'Lena'].map((id) => findObject(world, id)!.getComponent(DemoMeshRenderer)?.meshID), ['KnightFemale', 'KnightMale', 'VillagerFemale']);
+		const lena = director.character('Lena')!;
+		assert.deepEqual(['say', 'offer', 'tag', 'quest', 'use', 'go_to'].filter((verb) => !lena.activeVerbs().has(verb)), []);
+		assert.ok(lena.persona.memory.all().some((row) => row.pinned && row.tags.includes('duties')));
+		assert.match(director.getSkills()!.recalled(lena.mind!, { query: 'a quest to post' })!.rows[0]!, /Skill, counter/);
+		director.dispose();
+	});
+
+	it('has a monster leave what it drops where it falls', async () => {
+		const { run, play, at, director, world } = await workshop();
+		assert.equal(await run('spawn(Skeleton, as=Bones, from=Player, toward=east, distance=4) ; spawn(Knight, as=Rolf, from=Bones, toward=south, distance=3)'), 'ok');
+		assert.equal(await run('command(Rolf) { loop { attack(Bones) } }'), 'ok');
+		await play(40);
+		const shard = world.objects.find((go) => go.getComponent(Item)?.defID === 'bone_shard');
+		assert.ok(shard && Math.hypot(shard.transform.position.x - at('Bones').x, shard.transform.position.z - at('Bones').z) < 1.5);
+		director.dispose();
+	});
+
+	it('builds the guild skill\'s guild whole: hall, counter, board with a quest up, and the woman at the counter', async () => {
+		const { run, at, director, world } = await workshop();
+		assert.equal(await run(WORKSHOP_SKILLS.guild!.example!), 'ok');
+		const { minX, maxX, minZ, maxZ } = findObject(world, 'Guildhall')!.getComponent(Interior)!.bounds;
+		for (const id of ['GuildBoard', 'Counter', 'Lena', 'Thief1', 'Thief2']) {
+			const { x, z } = at(id);
+			assert.ok(x > minX - 0.1 && x < maxX && z > minZ && z < maxZ, `${id} in the hall`);
+		}
+		assert.deepEqual(world.questsOn('GuildBoard').map(({ name }) => name), ['FreshApple']);
+		assert.ok(director.character('Lena')!.tags.includes('NightGuild'));
+		director.dispose();
+	});
+});

@@ -105,6 +105,8 @@ export interface MemoryHooks {
 	hasFallen(id:string):boolean;
 	controls(id:string):boolean;
 	embed():((texts:string[])=>Promise<number[][]>) | undefined;
+	/** The vectors of {@link PLAIN_MEMORIES}, each feeling's memories (`FeelingDef.memories`) and each interest (`PersonaSpec.interests`), by text. */
+	vectors():Map<string, number[]>;
 	/** Character `id`'s mood (`FeelingFeature.moodOf`): its voice's, or one of its collective's characters'. */
 	moodOf(id:string):Mood | undefined;
 	/** Its character `id` feels each of `levels` that much more (`FeelingFeature.stir`): what a memory that comes back stirs. */
@@ -189,16 +191,14 @@ export interface Sighted {
 
 /**
  * A memory that comes back stirs what it was felt with this strongly, by its weight (half, at weight 1). By meaning alone
- * (no `MemoryRecord.felt`), by the square of how far it leans toward each feeling, so a faint lean stirs next to nothing:
- * tried on three embedding models over 296 memories, a memory of a feeling stirred it 0.07 to 0.10 on average (at most
- * 0.5), and a plain memory 0.04 to 0.07 spread over all of them (at most 0.26), none enough to show.
+ * (no `MemoryRecord.felt`), by the square of how far it leans toward each feeling, so the faint lean every memory has by
+ * meaning stirs next to nothing and only one plainly of a feeling stirs it enough to show.
  */
 const STIR = 0.5;
 /**
  * Where a memory starts coming to mind more readily for being like its mind's interests (plain memories 0, the interest
- * lines 1), and where twice as readily. Everything with meaning leans their way a little (about 0.3 on average), so the
- * bar sits above it: tried on three embedding models with three interests, 62% of a mind's memories of an interest pass
- * 0.45 and 7% of the rest; almost none of either passes 0.65.
+ * lines 1), and where twice as readily. Everything with meaning leans their way a little, so the bar sits above that lean:
+ * most memories of an interest pass it and few others do.
  */
 const CARES_FROM = 0.45;
 const CARES_FULL = 0.65;
@@ -251,10 +251,6 @@ export class MindMemory<TCtx = unknown> {
 	private _gone:MemoryRecord[] = [];
 	/** Whether its last prompt (`lines`) shows a memory already, so `recall` need not bring it back. */
 	private _onScreen:(record:MemoryRecord)=>boolean = () => false;
-	/** {@link PLAIN_MEMORIES} embedded, once there is an embedding model. */
-	private _plain:number[][] | undefined;
-	/** Each feeling's memories (`FeelingDef.memories`) and each interest (`PersonaSpec.interests`) embedded, by text. */
-	private readonly _anchors = new Map<string, number[]>();
 	public lastIntrusionTimestamp = Number.NEGATIVE_INFINITY;
 
 	constructor(private readonly _mind:Mind<TCtx>, private readonly _hooks:MemoryHooks) {
@@ -399,23 +395,29 @@ export class MindMemory<TCtx = unknown> {
 		turns.taken.forEach((turn) => this.keepTurn(turn));
 	}
 
-	/** A line said, in the conversation it shows: its text in this mind's names, as its model wrote it (as {@link remember} reads it). */
-	public noteConversation(turn:Omit<TurnDraft, 'text'> & { text:string }):void {
-		this.keepTurn({ ...turn, text: this.inIDs(turn.text), at: this.now, knownBy: this._hooks.ownKnowers() });
+	/**
+	 * A line said, in the conversation it shows: its text in this mind's names, as its model wrote it (as {@link remember}
+	 * reads it). Gives what rewrites it where it stands.
+	 */
+	public noteConversation(turn:Omit<TurnDraft, 'text'> & { text:string }):(text:string)=>void {
+		const kept = this.keepTurn({ ...turn, text: this.inIDs(turn.text), at: this.now, knownBy: this._hooks.ownKnowers() });
+		return (text) => {
+			kept.text = this.inIDs(text);
+		};
 	}
 
-	/** Drops oldest messages past the letter budget. A cap of 0 still keeps the window's quarter, so raising it shows them. */
-	private keepTurn(turn:KeptTurn):void {
+	/** Keeps `turn`, and drops oldest messages past the letter budget. A cap of 0 still keeps the window's quarter, so raising it shows them. */
+	private keepTurn(turn:KeptTurn):KeptTurn {
 		const kept = { ...turn, text: tidy(turn.text) };
 		const shown = showTextWithIDs(kept.text);
 		const last = this._conversation.at(-1);
 		// The same line again at once: known by whoever heard it now too.
 		if (shown && last?.speakerID === turn.speakerID && showTextWithIDs(last.text) === shown) {
 			last.knownBy = union(last.knownBy, turn.knownBy);
-			return;
+			return last;
 		}
 		if (!shown || joinHeld(this._conversation, kept, (had) => had.speakerID === turn.speakerID)) {
-			return;
+			return kept;
 		}
 		this._conversation.push(kept);
 		const cap = this._mind.setting('conversationCap');
@@ -423,6 +425,7 @@ export class MindMemory<TCtx = unknown> {
 		const fits = this.turnsWithin(this._conversation, budget);
 		const start = fits.length > 0 ? this._conversation.length - fits.length : this._conversation.length - 1;
 		this._conversation.splice(0, Math.max(0, start));
+		return kept;
 	}
 
 	/** The newest whole messages whose rendered lines fit in `cap` letters. */
@@ -748,16 +751,17 @@ export class MindMemory<TCtx = unknown> {
 	 * a plain memory 0, one like `toward`'s own 1. None until all of it is embedded.
 	 */
 	private axis(toward:readonly string[], against:readonly (readonly string[])[]):((v:number[])=>number) | undefined {
-		const of = (texts:readonly string[]):number[][] => texts.map((text) => this._anchors.get(text)).filter((v) => v !== undefined).map((v) => unit(v) ?? v);
+		const of = (texts:readonly string[]):number[][] => this.kept(texts).map((v) => unit(v) ?? v);
+		const plains = of(PLAIN_MEMORIES);
 		const own = of(toward);
 		const others = against.map(of).filter((vs) => vs.length > 0);
-		if (own.length === 0 || !this._plain?.length) {
+		if (own.length === 0 || plains.length === 0) {
 			return undefined;
 		}
 		const average = (vectors:number[][]):number[] => centroid(vectors) ?? [];
-		const axis = sub(average(own), others.length > 0 ? average(others.map(average)) : average(this._plain.map((v) => unit(v) ?? v)));
+		const axis = sub(average(own), others.length > 0 ? average(others.map(average)) : average(plains));
 		const along = (v:number[]):number => dot(unit(v) ?? v, axis);
-		const plain = this._plain.reduce((sum, v) => sum + along(v), 0) / this._plain.length;
+		const plain = plains.reduce((sum, v) => sum + along(v), 0) / plains.length;
 		const full = own.reduce((sum, v) => sum + along(v), 0) / own.length;
 		return full === plain ? undefined : (v) => (along(v) - plain) / (full - plain);
 	}
@@ -813,24 +817,23 @@ export class MindMemory<TCtx = unknown> {
 		if (!this._hooks.embed()) {
 			return [];
 		}
+		const kept = this._hooks.vectors();
 		const unmet = this._mind.persona.memory.all().filter((r) => !r.embedding && !r.pinned && !r.tags.includes('seen')).slice(0, this._mind.setting('embedBatch'));
-		const plain = this._plain ? [] : PLAIN_MEMORIES;
-		const fresh = [...new Set(anchors)].filter((text) => !this._anchors.has(text));
-		const vectors = await this.embed(...queries.map((q) => q.trim() || '.'), ...unmet.map((r) => r.text), ...plain, ...fresh);
-		if (vectors.length !== queries.length + unmet.length + plain.length + fresh.length) {
+		const fresh = [...new Set([...PLAIN_MEMORIES, ...anchors])].filter((text) => !kept.has(text));
+		const vectors = await this.embed(...queries.map((q) => q.trim() || '.'), ...unmet.map((r) => r.text), ...fresh);
+		if (vectors.length !== queries.length + unmet.length + fresh.length) {
 			return [];
 		}
 		unmet.forEach((r, i) => {
 			r.embedding = vectors[queries.length + i];
 		});
 		fresh.forEach((text, i) => {
-			const vector = vectors[queries.length + unmet.length + plain.length + i];
+			const vector = vectors[queries.length + unmet.length + i];
 			if (vector) {
-				this._anchors.set(text, vector);
+				kept.set(text, vector);
 			}
 		});
-		this._plain ??= vectors.slice(queries.length + unmet.length, queries.length + unmet.length + plain.length) as number[][];
-		const plainVectors = this._plain;
+		const plainVectors = this.kept(PLAIN_MEMORIES);
 		return queries.map((q, i) => {
 			const embedding = vectors[i];
 			return q.trim() && embedding ? { embedding, baseline: plainVectors.reduce((sum, vector) => sum + cosine(embedding, vector), 0) / Math.max(1, plainVectors.length) } : {};
@@ -883,6 +886,12 @@ export class MindMemory<TCtx = unknown> {
 	/** What `recall` with `args` answers when it finds nothing its prompt does not show: so, and where else to look. */
 	public nothingMore(args:unknown):string {
 		return nothingRecalled(recallQuery(args), this._mind.owner.activeVerbs());
+	}
+
+	/** The kept vectors of `texts`, of those that have one. */
+	private kept(texts:readonly string[]):number[][] {
+		const vectors = this._hooks.vectors();
+		return texts.map((text) => vectors.get(text)).filter((v) => v !== undefined);
 	}
 
 	/** `texts` embedded, or nothing without an embedding model or when it fails. */

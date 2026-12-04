@@ -15,7 +15,7 @@ import type { Identity, Goal, Watches } from '../character/character-types.js';
 import { extrasWithoutPins, formatWatches, watchCount, watchNames } from '../character/watch.js';
 import { writtenNames } from '../character/NameBook.js';
 import type { ArcFormat } from './mind-types.js';
-import type { ToolDef } from '../inference/provider.js';
+import type { JsonSchemaResponseFormat, ToolDef } from '../inference/provider.js';
 
 /**
  * How much of the standing rules a prompt spells out. `full` tells every rule; `compact` leaves out the rules and hints
@@ -50,6 +50,8 @@ export type StablePrefixOpts = {
 	systemNote?:string;
 	/** The item id the world pays with. Omit and the prompt says nothing about money. */
 	currency?:string;
+	/** It is a collective's mind. */
+	isCollective?:boolean;
 	/** Goals revision: identity only, no Arc emit rules. */
 	omitArc?:boolean;
 	/** The tools offered this think. Never listed as Arc verbs. */
@@ -136,10 +138,10 @@ function orderLines(verbs:VerbRegistry, opts:StablePrefixOpts):string[] {
 const ORDER = 'Steps run in order: each starts once the one before has ended.';
 
 /**
- * Last for a mind that commands: it is slow, and each order starts as its text closes.
+ * Last for a collective's mind that commands: it is slow, and each order starts as its text closes.
  */
 function slowLine(verbs:VerbRegistry, opts:StablePrefixOpts):string[] {
-	return verbs.has('command') && !opts.omitArc
+	return verbs.has('command') && opts.isCollective && !opts.omitArc
 		? ['IMPORTANT: YOU ARE SLOW, and each command starts once you finish writing it. IF ANY UNIT NEEDS HELP RIGHT NOW, WRITE THE ORDER FOR THE ONE IN MOST TROUBLE FIRST, then the rest.']
 		: [];
 }
@@ -508,7 +510,7 @@ function chooseSentence(verbs:VerbRegistry, format:ArcFormat, wrap:string, minCh
 		// An example that does not parse (a placeholder, or no loop in the kit) is Arc text: not one to show beside JSON.
 		const shown = example === text ? ' ' : `, as in:\n${example}\n`;
 		const keeps = looped ? ', and loop keeps it choosing' : '';
-		return `choose takes a goal and its choices, each a list of steps under its name${shown}A fast model runs the one that fits right now${keeps}.${count}`;
+		return `choose takes a goal and a list of choices, each a name and its steps${shown}A fast model runs the one that fits right now${keeps}.${count}`;
 	}
 	// Small models otherwise write `"label", arc` pairs, and turn the goal into the first label.
 	const again = looped ? ', again on each loop,' : '';
@@ -554,7 +556,7 @@ function collectiveInstructions(verbs:VerbRegistry, format:ArcFormat, minChoices
 	if (verbs.has('law')) {
 		const until = verbs.has('unlaw') ? ' until unlaw(name)' : '';
 		const when = verbs.has('when') ? '; when is one job' : '';
-		const who = verbs.has('command')
+		const who = verbs.has('command') && verbs.get('law')!.args.who
 			? `law(who?, watch, arc, name?) is a standing reaction${until} — it outlives the program and needs no think. Omitted who = units (troops), or you if it only speaks. Prefer law for any reaction that should apply to more than one unit${when}. `
 			: `law(watch, arc, name?) is a standing reaction${until} — it outlives the program and needs no think. `;
 		parts.push(who);
@@ -668,7 +670,7 @@ export function volatileBlock(opts:{
 			.filter((line) => line.trim() !== '')
 			.map((line) => `\n  ${line.trim()}`)
 			.join('');
-		parts.push(`Last verb result: ${r.verb ?? 'verb'} ${r.status}${reason}${articles}`);
+		parts.push(`${LAST_RESULT_HEAD} ${r.verb ?? 'verb'} ${r.status}${reason}${articles}`);
 	}
 	if (opts.thinkAbout) {
 		parts.push(`You asked to think about: ${opts.thinkAbout}`);
@@ -922,6 +924,32 @@ export function partRepairHint(failed:readonly { label:string; reason:string; li
 	return `Those steps ${running ? 'already run' : 'stand'}. You also wrote these, and they failed:\n${rows}\nReply with only what replaces them, not the steps that ${running ? 'run' : 'stand'}, or ${showArc('wait()', verbs, format)} to leave them out. ${thenEmit(format)}`;
 }
 
+/** How a prompt's line on its last result begins: a follow-up turn says it in its own words. */
+export const LAST_RESULT_HEAD = 'Last verb result:';
+
+/** How a think's program ended, as the first line of a turn that goes on with its conversation. */
+export function followUpHead(lastResult:string | undefined, ok:boolean):string {
+	return lastResult ? `Your Arc ${ok ? 'ended' : 'stopped'}: ${lastResult.slice(LAST_RESULT_HEAD.length).trim()}` : 'Your Arc ran to its end.';
+}
+
+/**
+ * The turn that goes on with a think's conversation once the program it wrote ended: how it ended (`lastResult`, its
+ * prompt's line on it, or none when it ran to its end) and the parts of its prompt that changed since, whole.
+ */
+export function followUpTurn(lastResult:string | undefined, ok:boolean, changed:readonly string[], format:ArcFormat = 'json'):string {
+	const head = followUpHead(lastResult, ok);
+	const body = changed.length > 0 ? `What changed since your reply:\n\n${changed.join('\n\n')}` : 'Nothing else changed since your reply.';
+	return `${head}\n\n${body}\n\nReply with what you do now. ${thenEmit(format)}`;
+}
+
+/**
+ * After a step of a reply under way failed in the world: the model's turn before this shows its reply up to that step,
+ * and this says why it failed. `ranBefore`: steps before it ran.
+ */
+export function failedStepHint(verb:string, reason:string, ranBefore:boolean, format:ArcFormat = 'json'):string {
+	return `This step failed as soon as it ran, so your reply was stopped there:\n- ${verb}: ${reason}\n${ranBefore ? 'The steps before it ran. ' : ''}Reply with what you do now instead, not the steps that ran. ${thenEmit(format)}`;
+}
+
 /**
  * A tool's answer to a call made before in the same think (`repeat`), or to any call of a tool refused for one: refused,
  * and the tool no longer offered this think.
@@ -969,6 +997,31 @@ export function nothingRecalled(query:string, verbs:{ has(name:string):boolean }
 
 /** Last in the request once the tool rounds are spent, when tools are no longer sent. */
 export const NO_LOOKUPS_LEFT = 'No lookups left: answer with the Arc now.';
+
+/** Ends the last message of a think's conversation to ask for what its lookups found, in `LOOKUP_FACTS_FORMAT`. */
+export const LOOKUP_FACTS_ASK = '\n\nBefore you act, one thing only: Sum up in one or two short sentences what your lookups found that matters for what you do now. Reply with only that, as {"text": "…"}.';
+
+/** The reply to `LOOKUP_FACTS_ASK`. */
+export const LOOKUP_FACTS_FORMAT:JsonSchemaResponseFormat = {
+	name: 'lookup_facts',
+	schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
+};
+
+/** Follows `followUpHead` when a conversation that no longer fits is asked to keep itself as one memory, in `LOOKUP_FACTS_FORMAT`. */
+export const FOLLOW_UP_SUMMARY_ASK = `Your conversation is about to be cleared. Keep it as one memory, one short line each, as "I …":
+Goal: what you were after
+Did: what you did and how it went
+Learned: what you found out
+Next: what to do or avoid next
+Reply with only that, as {"text": "…"}.`;
+
+/** The question a think that starts anew puts to its summary, which stands as its own answer. */
+export const FOLLOW_UP_SUMMARY_QUESTION = 'Before this think: what have you been doing, and why?';
+
+/** What a think's prompt ends with once its lookups are kept as the facts `facts` they found. */
+export function lookupFactsLine(facts:readonly string[]):string {
+	return `\n\nYour lookups this think found: ${facts.join(' ')}`;
+}
 
 /** After tools the model wrote as text where the Arc goes: they ran anyway; here is what they said. `last`: no lookups are left. */
 export function writtenToolsHint(results:string[], format:ArcFormat = 'json', last = false):string {

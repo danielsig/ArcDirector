@@ -331,6 +331,12 @@ export function alarmActive(go:GameObject, now:number):boolean {
 	return !!alarm?.enabled && now < alarm.until;
 }
 
+/** What a body leaves where it falls, by item def. */
+export class Drops extends Component {
+	public static override saved = ['items'];
+	public items:string[] = [];
+}
+
 /** Serves `targetID`: always notices them, and hands them what will not fit in their bags. Following is the mind's program, not this component. */
 export class Companion extends Component {
 	public targetID = 'Player';

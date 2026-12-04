@@ -22,7 +22,7 @@ export const PREFERRED_MODELS = MODEL_TIERS
 	.map((t) => t.id);
 
 /** Public LM Studio reasoning settings. Sending any other value errors. */
-export const REASONING_OPTIONS = ['off', 'on', 'low', 'medium', 'high', 'xhigh'] as const;
+export const REASONING_OPTIONS = ['off', 'on', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 export type ReasoningOption = typeof REASONING_OPTIONS[number];
 
 export type ModelInfo = {

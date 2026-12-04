@@ -388,6 +388,11 @@ describe('Agent', () => {
 		await agent.mind!.tick(1);
 		assert.match(users[0], /Last verb result: cleave failed — Reaver1 has already fallen/);
 		assert.equal(users[0].match(/has already fallen/g)?.length, 1);
+		agent.mind!.ingestResult({ status: 'failed', verb: 'think', reason: 'your reply was not a valid Arc' }, false);
+		await agent.mind!.tick(2);
+		assert.match(users[1], /Last verb result: think failed/);
+		await agent.mind!.tick(3);
+		assert.doesNotMatch(users[2], /think failed/, 'a reply that stands ends it');
 	});
 
 	it('retries a bad arc on the same thread, without the bad reply, when the host sets arcRetryCap', async () => {
@@ -506,6 +511,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 2,
+			areLookupsKept: () => false,
 			repairRetries: 0,
 			arcFormat: 'text',
 		});
@@ -529,6 +535,7 @@ describe('Agent', () => {
 			catalog: () => buildCatalog({ me: dummyEntity('me'), others: [], items: [], cache: new SampleCache() }),
 			model: 'fake',
 			toolRounds: 1,
+			areLookupsKept: () => false,
 			repairRetries: 2,
 			strategicInterval: 0,
 			arcFormat: 'text',
@@ -559,6 +566,7 @@ describe('Agent', () => {
 				context: () => ({ paragraph: paragraph() }),
 				model: 'fake',
 				toolRounds: 2,
+				areLookupsKept: () => false,
 				repairRetries: 0,
 				arcFormat: 'text',
 			});
@@ -777,6 +785,7 @@ describe('Agent', () => {
 			minThinkInterval: 0,
 			skipStrategic: true,
 			toolRounds: 2,
+			areLookupsKept: () => false,
 			arcFormat: 'text',
 		});
 		await agent.mind!.tick(1);
@@ -1022,6 +1031,7 @@ describe('Agent', () => {
 			minThinkInterval: 0,
 			arcFormat: 'text',
 			toolRounds: 2,
+			areLookupsKept: () => false,
 			repairRetries: 0,
 			strategicInterval: 0,
 		});
@@ -1202,6 +1212,7 @@ describe('Agent', () => {
 			arcFormat: 'json',
 			model: 'fake',
 			toolRounds: 2,
+			areLookupsKept: () => false,
 			repairRetries: 0,
 		});
 		const arc = await agent.mind!.tick(1);
@@ -1233,6 +1244,7 @@ describe('Agent', () => {
 			arcFormat: 'schema',
 			model: 'fake',
 			toolRounds: 3,
+			areLookupsKept: () => false,
 			repairRetries: 0,
 		});
 		await agent.mind!.tick(1);
@@ -1279,6 +1291,7 @@ describe('Agent', () => {
 			arcFormat: 'json',
 			model: 'fake',
 			toolRounds: 1,
+			areLookupsKept: () => false,
 			repairRetries: 0,
 		});
 		const arc = await agent.mind!.tick(1);
@@ -1557,7 +1570,7 @@ describe('Agent', () => {
 
 	it('refuses a move that already found no way until the way opens', async () => {
 		let blocked:string | undefined = 'Bridge is raised';
-		const replies = ['go_to(Angler)', 'go_to(target=Angler)', 'wait(1)', 'go_to(Angler)'];
+		const replies = ['go_to(Angler)', 'instead { go_to(target=Angler) }', 'wait(1)', 'go_to(Angler)'];
 		const hints:string[] = [];
 		const ran:string[] = [];
 		const agent = soloCharacter<Ctx>({
@@ -1590,7 +1603,7 @@ describe('Agent', () => {
 		await agent.mind!.tick(10);
 		await agent.mind!.tick(20);
 		assert.deepEqual(ran, ['go_to', 'wait']);
-		assert.match(hints[0] ?? '', /^no way to Angler, blocked on the way: Bridge is raised\. That already failed and still would/);
+		assert.match(hints.at(-1) ?? '', /^no way to Angler, blocked on the way: Bridge is raised\. That already failed and still would/);
 		blocked = undefined;
 		await agent.mind!.tick(30);
 		assert.deepEqual(ran, ['go_to', 'wait', 'go_to']);
@@ -1715,6 +1728,7 @@ describe('Agent', () => {
 			model: 'fake',
 			talk,
 			toolRounds: 1,
+			areLookupsKept: () => false,
 			repairRetries: 0,
 		});
 		const arc = await agent.mind!.tick(1);
@@ -2288,6 +2302,7 @@ describe('Agent', () => {
 			arcFormat: 'json',
 			model: 'fake',
 			toolRounds: 1,
+			areLookupsKept: () => false,
 			repairRetries: 0,
 			vision: true,
 			...featured(new TestMap({ EastGate: [3, 0], FarTower: [90, 0], Guard: [0, 0] })),
@@ -2321,6 +2336,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 1,
+			areLookupsKept: () => false,
 			repairRetries: 1,
 			arcFormat: 'text',
 			vision: true,
@@ -2358,6 +2374,7 @@ describe('Agent', () => {
 					arcFormat: 'json',
 					model: 'fake',
 					toolRounds: 1,
+					areLookupsKept: () => false,
 					vision: true,
 					...featured(map),
 				});
@@ -2375,6 +2392,8 @@ describe('Agent', () => {
 		assert.equal(byName.legend, 'Home, Barn');
 		assert.equal(byID.legend, 'Home, Barn', 'shown by its own name whichever way it asks');
 		assert.equal(lost.reason, 'Your map shows no Faraway.', 'past its reach, by its own name');
+		const [self] = await answers([{ at: 'you', zoom: 1 }]);
+		assert.deepEqual([self.ok, self.legend], [true, 'you'], 'about itself, by its own name on the map');
 		const [unoffered] = await answers([{ at: 'RockCity' }], { reach: () => 0 });
 		assert.equal(unoffered.legend, 'you', 'about itself');
 		const propertiesOf = ({ offered }:Record<string, unknown>):string[] => Object.keys((offered as { properties:object }).properties);
@@ -2865,6 +2884,7 @@ describe('repairs, mind verbs, and names', () => {
 			toolRounds: 0,
 			repairRetries: 3,
 			arcFormat: 'text',
+			areLookupsKept: () => false,
 			...extra,
 		});
 	}
@@ -3021,6 +3041,7 @@ describe('arcFormat schema', () => {
 			strategicInterval: 0,
 			repairRetries: 0,
 			arcFormat: 'schema',
+			areLookupsKept: () => false,
 			...extra,
 		});
 	}

@@ -1,7 +1,7 @@
 import { extractJson, isRecord } from '../json.js';
 import { ArcError, JOINS, SYMBOL_JOIN, isArc, isCountMap, opensArc, verbsInside, type Arc, type Join, type Step, type StepArg } from './arc-types.js';
 import { argBase, argKind, argKinds, CHOOSE_VERB, GROUP_VERB, TEXT_ARG_KINDS, type VerbRegistry } from './stock-verbs.js';
-import { choicesOf } from './choose.js';
+import { choicesOf, freeChoiceName } from './choose.js';
 import { parseArcText } from './arc-parse.js';
 import { formatArcBlocks } from './arc-format.js';
 import { MAX_ARC_DEPTH, validateArc } from './validate.js';
@@ -9,8 +9,8 @@ import { MAX_ARC_DEPTH, validateArc } from './validate.js';
 /**
  * An Arc as JSON, the way a model writes it: `{"steps":[{"verb":"go_to","target":"Lever"},{"verb":"say","text":"Hi",
  * "then":"always"}]}`. Args are inline, `verb` first (after a `let`) and `then` last; a nested arc is a bare array of
- * steps; a group is `{"verb":"group","arc":[…]}`, a query `{"verb":"test","watch":"…"}`, and `choose` is
- * `{"verb":"choose","goal":"…","choices":{"name":[…]}}`.
+ * steps; with `verbs`, args stand in the order their verb declares them; a group is `{"verb":"group","arc":[…]}`, a
+ * query `{"verb":"test","watch":"…"}`, and `choose` is `{"verb":"choose","goal":"…","choices":[{"name":"…","arc":[…]}]}`.
  */
 
 /** The JSON values of `arc`'s steps. With `verbs`, expression args read their string literals in single quotes. */
@@ -24,11 +24,13 @@ function stepJSON(step:Step, verbs:VerbRegistry | undefined):Record<string, unkn
 		if (step.args.goal !== undefined) {
 			out.goal = step.args.goal;
 		}
-		out.choices = Object.fromEntries(Object.entries(choicesOf(step)).map(([name, arc]) => [name, stepsJSON(arc, verbs?.nested())]));
+		out.choices = Object.entries(choicesOf(step)).map(([name, arc]) => ({ name, arc: stepsJSON(arc, verbs?.nested()) }));
 	}
 	else {
 		const spec = verbs?.get(step.verb);
-		for (const [key, value] of Object.entries(step.args)) {
+		// The order a reply's schema takes them in: a model held to it cannot go back to an arg it passed.
+		const order = spec ? Object.keys(argKinds(spec)).filter((key) => key in step.args) : [];
+		for (const [key, value] of Object.entries({ ...Object.fromEntries(order.map((key) => [key, step.args[key]])), ...step.args })) {
 			out[key] = isArc(value) ? stepsJSON(value, verbs && verbsInside(step, verbs, key)) : typeof value === 'string' ? singleQuoted(value, argKind(spec, key)) : value;
 		}
 	}
@@ -62,35 +64,33 @@ export function arcJSONBlocks(arc:Arc, verbs:VerbRegistry):string {
 	return `{"steps":${blockJSON(stepsJSON(arc, verbs), 0)}}`;
 }
 
+/** Whether `value` is one step with no arc inside: it stays on the line that holds it, as a call does in Arc text. */
+function isFlat(value:unknown):boolean {
+	return Array.isArray(value) && value.length === 1 && isRecord(value[0]) && !Object.values(value[0]).some(Array.isArray);
+}
+
 function blockJSON(value:unknown, depth:number):string {
 	const inner = '\t'.repeat(depth + 1);
 	const close = '\t'.repeat(depth);
 	if (Array.isArray(value) && isRecord(value[0])) {
-		// One step with no arc inside stays on the line that holds it, as a call does in Arc text.
-		const flat = value.length === 1 && !Object.values(value[0]).some((v) => Array.isArray(v) || (isRecord(v) && Object.values(v).some(Array.isArray)));
-		return flat ? JSON.stringify(value) : `[\n${value.map((step) => inner + blockJSON(step, depth + 1)).join(',\n')}\n${close}]`;
+		return isFlat(value) ? JSON.stringify(value) : `[\n${value.map((step) => inner + blockJSON(step, depth + 1)).join(',\n')}\n${close}]`;
 	}
-	if (!isRecord(value)) {
+	// A choice of one such step is a line too.
+	if (!isRecord(value) || (!('verb' in value) && isFlat(value.arc))) {
 		return JSON.stringify(value);
 	}
 	// A step's arcs (an if's cond, arc and else; a choose's choices) each go on a line of their own, a tab deeper, the
 	// args after them on one more, and its } alone: on one line a small model loses the nesting, and recites the run of
-	// closing brackets it ends in. The args keep their order, as the step is compared by it.
-	const holdsArc = (key:string, arg:unknown):boolean => (Array.isArray(arg) && isRecord(arg[0])) || (key === 'choices' && isRecord(arg));
+	// closing brackets it ends in. The args keep their order, the schema's.
 	const lines:string[][] = [[]];
 	let nested = false;
 	for (const [key, arg] of Object.entries(value)) {
-		const arc = holdsArc(key, arg);
+		const arc = Array.isArray(arg) && isRecord(arg[0]);
 		if (arc || nested !== arc) {
 			lines.push([]);
 		}
 		nested = arc;
-		const deeper = '\t'.repeat(depth + 2);
-		const shown = !arc ? JSON.stringify(arg)
-			: key === 'choices' && isRecord(arg)
-				? `{\n${Object.entries(arg).map(([name, choice]) => `${deeper}${JSON.stringify(name)}:${blockJSON(choice, depth + 2)}`).join(',\n')}\n${inner}}`
-				: blockJSON(arg, depth + 1);
-		lines.at(-1)!.push(`${JSON.stringify(key)}:${shown}`);
+		lines.at(-1)!.push(`${JSON.stringify(key)}:${arc ? blockJSON(arg, depth + 1) : JSON.stringify(arg)}`);
 	}
 	const [head, ...rest] = lines.filter((line) => line.length > 0);
 	return rest.length === 0 ? `{${head.join(',')}}` : `{${head.join(',')},\n${rest.map((line) => inner + line.join(',')).join(',\n')}\n${close}}`;
@@ -163,11 +163,15 @@ function readStep(raw:unknown, verbs:VerbRegistry):Step {
 		if (raw.goal !== undefined) {
 			step.args.goal = raw.goal as StepArg;
 		}
-		if (!isRecord(raw.choices)) {
-			throw new ArcError('choose needs choices: {"name":[steps], …}');
+		if (!Array.isArray(raw.choices)) {
+			throw new ArcError('choose needs choices: [{"name":"…","arc":[steps]}, …]');
 		}
-		for (const [name, choice] of Object.entries(raw.choices)) {
-			step.args[name] = readSteps(choice, inside(name));
+		for (const choice of raw.choices) {
+			if (!isRecord(choice) || typeof choice.name !== 'string') {
+				throw new ArcError('a choice is an object: {"name":"…","arc":[steps]}');
+			}
+			const name = freeChoiceName(choice.name, new Set(Object.keys(step.args)));
+			step.args[name] = readSteps(choice.arc, inside(name));
 		}
 	}
 	else {
@@ -333,16 +337,16 @@ export function replyBreakdown(verbs:VerbRegistry):(piece:string)=>string | unde
 	let key = '';
 	let depth = 0;
 	// Each bracket open: a step's verb once written, and how many arcs deep it is, as the validator counts them.
-	const open:{ verb?:string; choices?:boolean; arcs:number }[] = [];
+	const open:{ verb?:string; arcs:number }[] = [];
 	const nests = (char:string):string | undefined => {
 		const outer = open.at(-1);
 		if (char === '{') {
-			open.push({ arcs: outer?.arcs ?? 0, choices: afterColon && key === 'choices' });
+			open.push({ arcs: outer?.arcs ?? 0 });
 			return undefined;
 		}
-		// A step's arc arg, or a choice; not one that is where its step is (`if`, `while`, a group).
+		// A step's arc arg, or a choice's, which has no verb; not one that is where its step is (`if`, `while`, a group).
 		const spec = specs.find((verb) => verb.name === outer?.verb);
-		const arc = !!outer?.choices || (!!spec && argKind(spec, key) === 'arc' && !opensArc({ verb: spec.name, args: {} }, key));
+		const arc = (!outer?.verb && key === 'arc') || (!!spec && argKind(spec, key) === 'arc' && !opensArc({ verb: spec.name, args: {} }, key));
 		const arcs = (outer?.arcs ?? 0) + (arc ? 1 : 0);
 		open.push({ arcs });
 		return arcs > MAX_ARC_DEPTH ? `arcs nest at most ${MAX_ARC_DEPTH} deep: write it flatter` : undefined;

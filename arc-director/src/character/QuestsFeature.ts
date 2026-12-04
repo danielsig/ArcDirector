@@ -1,8 +1,9 @@
 import { Channel } from '../arc/Channel.js';
+import { internalsOf } from '../internals.js';
 import { watchIsTrue } from '../arc/run.js';
-import { isArc, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
+import { isArc, mapArgs, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
 import type { VerbArgMap, VerbDef } from '../arc/stock-verbs.js';
-import { callEach, type RunnerCall } from '../director/director-types.js';
+import { callEach, type RunnerCall, type VerbCall } from '../director/director-types.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { Feature, type FeatureTick, type PromptPart } from '../director/Feature.js';
 import { watchProblem } from '../director/Watches.js';
@@ -13,6 +14,7 @@ import { dummyEntity } from '../expr/natives.js';
 import type { JsonValue } from '../json.js';
 import { mapExpr, namesOf } from '../mind/ids.js';
 import type { Mind } from '../mind/mind.js';
+import { seenTag } from '../mind/MindMemory.js';
 import { pay } from '../world/deal.js';
 import { bundleText } from '../world/offers.js';
 import type { ArcRunner } from './arc-runner.js';
@@ -28,25 +30,32 @@ const STEP_PARTS = ['step', 'all', 'any', 'path'];
 
 /** The quest verbs (`withQuests`): the block verb and what its block holds, and dropping one. */
 export const QUEST_VERB_DEFS = {
-	quest: { args: { name: 'string', for: 'expr', text: 'text', giver: 'id?', each: 'bool?', arc: 'arc' }, help: 'gives a quest: its steps and endings in its block, the first ending whose watch holds ends it and runs its own block', channel: Channel.None, impact: 0.3 },
+	quest: { args: { name: 'string', for: 'expr?', text: 'text', giver: 'id?', on: 'id?', each: 'bool?', arc: 'arc' }, help: 'gives a quest: its steps and endings in its block, the first ending whose watch holds ends it and runs its own block; on=a board instead of for= puts it up there for whoever takes it, me in its block (each=true: for everyone who does)', channel: Channel.None, impact: 0.3 },
 	step: { args: { text: 'text', until: 'watch' }, help: 'in a quest: done once its watch holds', channel: Channel.None },
 	all: { args: { arc: 'arc' }, help: 'in a quest: its steps in any order', channel: Channel.None },
 	any: { args: { arc: 'arc' }, help: 'in a quest: done when one of its steps or paths is', channel: Channel.None },
 	path: { args: { text: 'text', arc: 'arc' }, help: 'in any: one way, its steps in order', channel: Channel.None },
 	ending: { args: { name: 'string', when: 'watch', escrow: 'bool?', arc: 'arc?' }, help: 'in a quest: ends it once its watch holds and runs its block (transfer pays); none is a failure. quest.seconds: how long it was held', channel: Channel.None },
-	drop_quest: { args: { name: 'string' }, help: 'takes back a quest you gave', channel: Channel.None },
+	drop_quest: { args: { name: 'string' }, help: 'takes back a quest you gave, or puts one you took back on its board', channel: Channel.None },
 } as const satisfies Record<string, VerbDef>;
+
+/** `take_quest`, for whoever has a body to go to the board. */
+const TAKE_QUEST_DEF = { args: { name: 'string' }, help: 'goes to the board a quest is up on and takes it', seen: 'taking a quest' } as const satisfies VerbDef;
 
 /** One quest as the library keeps it: who gives it, who holds it, its block, and how far it got. */
 export interface QuestRecord {
 	name:string;
 	giver:string;
-	/** Who it is for: one, or several sharing it. */
+	/** Who it is for: one, or several sharing it; no one while it is up on a board. */
 	holders:string[];
 	text:string;
 	/** Who wrote it: a gamemaster pays from anyone, any other only from its giver. */
 	writer:string;
-	/** Game time it was handed out: `quest.seconds` counts from here. */
+	/** The thing it was put up on (a notice board, a job terminal), where it goes back when its taker drops it. */
+	on?:string;
+	/** Up on a board for everyone: each taker gets a copy of its own, whose reward is set aside as it is taken. */
+	each?:boolean;
+	/** Game time it was handed out or taken: `quest.seconds` counts from here. */
 	since:number;
 	/** Its block: steps, alternatives and endings. */
 	arc:Arc;
@@ -56,9 +65,9 @@ export interface QuestRecord {
 	ended?:{ ending:string; at:number; refused?:NamingText };
 }
 
-/** What `onQuest` hears: a quest handed out, a step done, one ended (paid or not), one dropped. */
+/** What `onQuest` hears: a quest handed out or put up, one taken off a board, a step done, one ended (paid or not), one dropped. */
 export interface QuestEvent {
-	kind:'posted' | 'step' | 'ended' | 'dropped';
+	kind:'posted' | 'taken' | 'step' | 'ended' | 'dropped';
 	quest:QuestRecord;
 	/** The step done (`step`), or the ending reached (`ended`). */
 	part?:string;
@@ -73,8 +82,9 @@ type At = { step:Step; path:string };
  * is the record of its endings: the first whose watch holds ends it and runs its block, whose `transfer` steps pay at
  * once, refused only by the game; an ending that pays nothing is a failure. Steps are its to-do list, shown as Next:
  * in order, `all { … }` in any order, `any { … }` and `path(text) { … }` for alternatives; they show progress, and
- * only endings end it. `quest.seconds` is how long it has been held, so a time limit is an ending. Every mind of its
- * giver and holders sees it in its prompt.
+ * only endings end it. Put up `on` a thing (a notice board, a job terminal), it is no one's until a character goes there
+ * and takes it: its block's `me` is the taker, and minds by the thing read it. `quest.seconds` is how long it has been
+ * held, so a time limit is an ending. Every mind of its giver and holders sees it in its prompt.
  */
 export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override readonly order = 70;
@@ -85,6 +95,11 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** Every quest, open and ended. */
 	public get quests():readonly QuestRecord[] {
 		return this._quests;
+	}
+
+	/** The quests up on `thing` for the taking, for a game's own board: the player takes one as its step `take_quest(name)`. */
+	public postedOn(thing:string):readonly QuestRecord[] {
+		return this.open().filter((quest) => quest.on === thing && quest.holders.length === 0);
 	}
 
 	/** Hear each quest handed out, step done, ending reached and quest dropped: the HUD's hook. Each call adds a listener. */
@@ -99,25 +114,92 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 			for (const [name, def] of Object.entries(defs)) {
 				v.add(name, { ...def, handler: (call:RunnerCall<TCtx>) => this.run(call) });
 			}
+			v.add('take_quest', { ...TAKE_QUEST_DEF, handler: (call) => this.take(call, call.args.name) });
 		});
 	}
 
-	/** `quest` hands one out, `drop_quest` takes one back; a part of a quest's block stands only in that block. */
-	private run(call:RunnerCall<TCtx>):ArcResult {
+	/** One put up on a thing is put there by hand: whoever has a body goes to it. */
+	public override getRequiredChannels(runner:ArcRunner<TCtx>, step:Step):readonly Channel[] {
+		return step.verb === 'quest' && step.args.on && runner.embodied ? [Channel.Body] : [];
+	}
+
+	/** `quest` hands one out or puts it up, `drop_quest` takes one back or gives one up; a part of a quest's block stands only in that block. */
+	private async run(call:RunnerCall<TCtx> | VerbCall<TCtx>):Promise<ArcResult> {
 		const { verb, args, runner } = call;
+		const name = typeof args.name === 'string' ? args.name : '';
 		if (verb === 'quest') {
-			return this.post(runner, args);
+			const there = typeof args.on === 'string' && args.on && 'goTo' in call ? await call.goTo(args.on) : undefined;
+			return there && there.status !== 'ok' ? { ...there, verb } : this.post(runner, args);
 		}
 		if (verb === 'drop_quest') {
-			const name = typeof args.name === 'string' ? args.name : '';
-			const mine = this.open().filter((q) => q.name === name && (q.writer === runner.id || q.giver === runner.voice.id));
+			const open = this.open().filter((q) => q.name === name);
+			const mine = open.filter((q) => q.writer === runner.id || q.giver === runner.voice.id);
+			const taken = mine.length > 0 ? [] : open.filter((q) => q.on !== undefined && q.holders.includes(runner.voice.id));
 			mine.forEach((q) => this.drop(q));
-			return mine.length > 0 ? { status: 'ok', verb } : { status: 'failed', verb, reason: `you gave no quest called ${name}` };
+			taken.forEach((q) => this.putBack(q));
+			return mine.length + taken.length > 0 ? { status: 'ok', verb } : { status: 'failed', verb, reason: `you gave no quest called ${name}` };
 		}
 		return { status: 'failed', verb, reason: `${verb} stands only inside a quest's block` };
 	}
 
-	/** Hand out a quest `runner` wrote, or why not. */
+	/** `take_quest`: goes to the board quest `name` is up on and takes it, unless someone did by then. */
+	private async take(call:VerbCall<TCtx>, name:string):Promise<ArcResult> {
+		const { verb, character } = call;
+		const up = ():QuestRecord | undefined => this.open().find((q) => q.name === name && q.holders.length === 0);
+		const on = up()?.on;
+		if (on === undefined) {
+			return { status: 'failed', verb, reason: `no quest called ${name} is up for the taking` };
+		}
+		if (this.open().some((q) => q.name === name && q.holders.includes(character.id))) {
+			return { status: 'failed', verb, reason: `you have taken ${name} already` };
+		}
+		const there = await call.goTo(on);
+		if (there.status !== 'ok') {
+			return { ...there, verb };
+		}
+		const quest = up();
+		if (!quest) {
+			return { status: 'failed', verb, reason: `${name} was taken by someone else` };
+		}
+		const taken:QuestRecord = { ...quest, holders: [character.id], since: this.director.time, arc: structuredClone(quest.arc), done: [] };
+		if (quest.each) {
+			const set = this.setAside(taken, 1);
+			if (set) {
+				return { status: 'failed', verb, reason: set };
+			}
+		}
+		this._quests = [...this._quests.filter((q) => q !== quest || q.each), taken];
+		this.director.pushEvent({ kind: 'Quest', text: (show) => `${show(character.id)} took the quest ${name} from ${show(on)}`, knownBy: [quest.giver, character.id], major: true, remember: true });
+		this.tell({ kind: 'taken', quest: taken });
+		return { status: 'ok', verb, reason: (show) => `took ${name} from ${show(on)}: ${quest.text}` };
+	}
+
+	/** `quest` back up on its board, as it was put up; a copy of one that is up still is gone, its reward given back. */
+	private putBack(quest:QuestRecord):void {
+		if (quest.each) {
+			this.refund(quest, () => true);
+			this._quests = this._quests.filter((q) => q !== quest);
+		}
+		else {
+			Object.assign(quest, { holders: [], done: [] });
+			this.tell({ kind: 'posted', quest });
+		}
+	}
+
+	/** Whoever holds a quest off a board and leaves the game leaves it there. */
+	public override runnerRemoved(runner:ArcRunner<TCtx>):void {
+		this.open().filter((q) => q.on !== undefined && q.holders.includes(runner.id)).forEach((q) => this.putBack(q));
+	}
+
+	/** What `quest`'s escrowed endings pay leaves its payer, into nothing, for each of `copies`, what `first` moves before it; why not, if it cannot. */
+	private setAside(quest:QuestRecord, copies:number, first:readonly { from:string | null; to:string | null; give:CountMap }[] = []):NamingText | undefined {
+		const set = this.escrowed(quest, () => true).map((p) => ({ ...p, to: null }));
+		const moves = [...first, ...Array.from({ length: copies }, () => set).flat()];
+		const taken = moves.length > 0 ? pay(this.director.world, moves) : { ok: true };
+		return taken.ok ? undefined : (show) => `the reward cannot be set aside: ${showNamingText(taken.reason ?? 'refused', show)}`;
+	}
+
+	/** Hand out a quest `runner` wrote, or put it up, or why not. */
 	private post(runner:ArcRunner<TCtx>, args:Record<string, unknown>):ArcResult {
 		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb: 'quest', reason });
 		const name = typeof args.name === 'string' ? args.name.trim() : '';
@@ -125,9 +207,13 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!name || !isArc(args.arc)) {
 			return fail('quest needs a name and its block');
 		}
-		const holders = this.holdersOf(runner, args.for);
-		if (holders.length === 0) {
-			return fail('quest needs who it is for: for=Player, or for=[Player, Bram]');
+		const on = typeof args.on === 'string' && args.on ? args.on : undefined;
+		const holders = on === undefined ? this.holdersOf(runner, args.for) : [];
+		if (on === undefined && holders.length === 0) {
+			return fail('quest needs who it is for: for=Player, or for=[Player, Bram]; or on=a board, for whoever takes it');
+		}
+		if (on !== undefined && this.director.world?.find(on) === undefined) {
+			return fail((show) => `there is no ${show(on)}`);
 		}
 		const giver = typeof args.giver === 'string' && args.giver ? args.giver : runner.voice.id;
 		const arc = args.arc;
@@ -140,29 +226,27 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 			return fail(`${stray} does not stand in a quest's block: its steps, all, any, path and its endings do; what an ending runs goes in that ending's own { }`);
 		}
 		const byGamemaster = runner instanceof Gamemaster;
-		// Only a gamemaster pays from anyone; any other quest pays from its giver.
-		const stranger = byGamemaster ? undefined : endings.flatMap((ending) => this.payments(ending, giver)).find((p) => p.from !== giver);
+		// Only a gamemaster pays from anyone; any other quest pays from whoever writes it.
+		const stranger = byGamemaster ? undefined : endings.flatMap((ending) => this.payments(ending, giver)).find((p) => p.from !== runner.voice.id);
 		if (stranger) {
-			return fail((show) => `a quest pays only from its giver, ${show(giver)}, not ${show(stranger.from)}`);
+			return fail((show) => `a quest you give pays only from you, not ${show(stranger.from)}`);
 		}
-		const draft:QuestRecord = { name, giver, holders, text, writer: runner.id, since: this.director.time, arc, done: [] };
+		const draft:QuestRecord = { name, giver, holders, text, writer: runner.id, since: this.director.time, arc, done: [], ...on === undefined ? {} : { on, each: args.each === true } };
 		const broken = this.watchesOf(arc).map((watch) => watchProblem(watch, this.view(draft))).find(Boolean);
 		if (broken) {
 			return fail(broken);
 		}
-		const each = args.each === true ? holders.map((holder) => [holder]) : [holders];
+		const each = on === undefined && args.each === true ? holders.map((holder) => [holder]) : [holders];
 		// What an escrowed ending pays leaves its payer now, into nothing, once per quest handed out; paid, it is made
 		// again. An open quest of the same name is replaced: what it set aside comes back first, in the same deal.
 		const replaced = this.open().filter((q) => q.name === name);
-		const set = this.escrowed(draft, () => true).map((p) => ({ ...p, to: null }));
-		const moves = [...replaced.flatMap((q) => this.returns(q, () => true)), ...each.flatMap(() => set)];
-		const taken = moves.length > 0 ? pay(this.director.world, moves) : { ok: true };
-		if (!taken.ok) {
-			return fail((show) => `the reward cannot be set aside: ${showNamingText(taken.reason ?? 'refused', show)}`);
+		const unset = this.setAside(draft, draft.each ? 0 : each.length, replaced.flatMap((q) => this.returns(q, () => true)));
+		if (unset) {
+			return fail(unset);
 		}
 		this._quests = [...this._quests.filter((q) => !replaced.includes(q)), ...each.map((some) => ({ ...draft, holders: some, arc: structuredClone(arc), done: [] }))];
 		for (const quest of this._quests.slice(-each.length)) {
-			this.director.pushEvent({ kind: 'Quest', text: (show) => `${show(giver)} gave ${quest.holders.map(show).join(' and ')} the quest ${name}: ${text}`, knownBy: [giver, ...quest.holders], major: true, remember: true });
+			this.director.pushEvent({ kind: 'Quest', text: (show) => (on === undefined ? `${show(giver)} gave ${quest.holders.map(show).join(' and ')} the quest ${name}: ${text}` : `${show(giver)} put up the quest ${name} on ${show(on)}: ${text}`), knownBy: [giver, ...quest.holders], major: true, remember: true });
 			this.tell({ kind: 'posted', quest });
 		}
 		return { status: 'ok', verb: 'quest' };
@@ -197,7 +281,8 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** What the escrowed endings of `quest` that `which` picks pay: set aside when it was handed out. */
 	private escrowed(quest:QuestRecord, which:(ending:Step)=>boolean) {
-		return quest.arc.filter((step) => step.verb === 'ending' && step.args.escrow === true && which(step)).flatMap((ending) => this.payments(ending, quest.giver));
+		// Up for everyone, nothing is set aside before someone takes it.
+		return quest.each && quest.holders.length === 0 ? [] : quest.arc.filter((step) => step.verb === 'ending' && step.args.escrow === true && which(step)).flatMap((ending) => this.payments(ending, quest.giver));
 	}
 
 	/** The moves that give back what the escrowed endings of `quest` that `which` picks set aside: made for whoever paid. */
@@ -283,7 +368,8 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** End `quest` at `ending`: what it pays, paid at once or refused by the game; its block's other steps run as its writer's. */
 	private end(quest:QuestRecord, ending:Step):void {
-		const payments = this.payments(ending, quest.giver);
+		const block = this.forTaker(quest, isArc(ending.args.arc) ? ending.args.arc : []);
+		const payments = this.payments({ ...ending, args: { ...ending.args, arc: block } }, quest.giver);
 		// An escrowed reward left its payer when the quest was handed out: it is made for whom it pays.
 		const moves = ending.args.escrow === true ? payments.map((p) => ({ ...p, from: null })) : payments;
 		const paid = payments.length > 0 ? pay(this.director.world, moves) : { ok: true };
@@ -291,7 +377,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		this.refund(quest, (other) => other !== ending || !paid.ok);
 		quest.ended = { ending: String(ending.args.name ?? ''), at: this.director.time, ...paid.ok ? {} : { refused: paid.reason ?? 'refused' } };
 		const writer = this.director.gamemaster(quest.writer) ?? this.director.character(quest.writer) ?? this.director.collective(quest.writer);
-		for (const step of (isArc(ending.args.arc) ? ending.args.arc : []).filter((s) => s.verb !== 'transfer' && s.verb !== 'give')) {
+		for (const step of block.filter((s) => s.verb !== 'transfer' && s.verb !== 'give')) {
 			void writer?.perform(step).catch(() => undefined);
 		}
 		const said = (show:(id:string)=>string):string => (paid.ok
@@ -301,9 +387,16 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		this.tell({ kind: 'ended', quest, part: quest.ended.ending });
 	}
 
+	/** `arc`, an ending's block, with `me` as whoever took `quest` off a board. */
+	private forTaker({ on, holders }:QuestRecord, arc:Arc):Arc {
+		const me = (word:string):string => (word === 'me' ? holders[0] : word);
+		return on === undefined ? arc : mapArgs(arc, this.director.verbs, (text, kind) => (['id', 'expr', 'watch'].includes(kind) ? mapExpr(text, me) : text));
+	}
+
 	private drop(quest:QuestRecord):void {
 		this.refund(quest, () => true);
 		this._quests = this._quests.filter((q) => q !== quest);
+		// The copies taken of it go on.
 		this.director.pushEvent({ kind: 'QuestEnded', text: (show) => `${show(quest.giver)} took back the quest ${quest.name}.`, knownBy: [quest.giver, ...quest.holders], major: true, remember: true });
 		this.tell({ kind: 'dropped', quest });
 	}
@@ -312,10 +405,16 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		callEach('onQuest', this._listeners, [event], (entry) => this.director.log(entry));
 	}
 
-	/** The open quests `mind` gives or holds, a line each: whose, what, what is next, and how each ending pays. */
+	/** Whether `quest` is one `ids` have to do with: they give, hold or wrote it, or it is up on a board `reads` says they read. */
+	private concerns(quest:QuestRecord, ids:readonly string[], reads:(id:string, board:string)=>boolean):boolean {
+		return ids.includes(quest.giver) || quest.holders.some((id) => ids.includes(id)) || (quest.on !== undefined && quest.holders.length === 0 && (ids.includes(quest.writer) || ids.some((id) => reads(id, quest.on!))));
+	}
+
+	/** The open quests `mind` gives or holds, and those up on a board it is by, a line each: whose, what, what is next, and how each ending pays. */
 	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
 		const ids = mind.thinksFor();
-		const lines = this.open().filter((q) => ids.includes(q.giver) || q.holders.some((id) => ids.includes(id))).map((q) => this.line(q, mind, ids));
+		const { watches } = internalsOf(this.director);
+		const lines = this.open().filter((q) => this.concerns(q, ids, (id, board) => watches.isBy(id, board))).map((q) => this.line(q, mind, ids));
 		return lines.length > 0 ? { quests: lines.join('\n') } : undefined;
 	}
 
@@ -325,13 +424,14 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * watch.
 	 */
 	private line(quest:QuestRecord, mind:Mind<TCtx>, ids:readonly string[]):string {
-		const show = (id:string):string => (ids.includes(id) ? 'you' : mind.nameOf(id));
+		const isUp = quest.holders.length === 0;
+		const show = (id:string):string => (id === 'me' ? (isUp ? 'who takes it' : show(quest.holders[0])) : ids.includes(id) ? 'you' : mind.nameOf(id));
 		const holds = quest.holders.some((id) => ids.includes(id));
-		const whose = holds ? `from ${show(quest.giver)}` : `for ${quest.holders.map(show).join(' and ')}`;
+		const whose = isUp ? `up on ${show(quest.on!)} for the taking, from ${show(quest.giver)}` : holds ? `from ${show(quest.giver)}` : `for ${quest.holders.map(show).join(' and ')}`;
 		const next = this.nextOf(quest, quest.arc.filter((step) => step.verb !== 'ending'), '');
 		// A watch reads from the first holder's view: its `me` is that holder, by name to anyone else.
 		const names = namesOf(mind.persona.names);
-		const watch = (when:unknown):string => mapExpr(String(when), (word) => (word === 'me' && !holds ? mind.nameOf(quest.holders[0]) : names(word)));
+		const watch = (when:unknown):string => mapExpr(String(when), (word) => (word === 'me' && !holds && !isUp ? mind.nameOf(quest.holders[0]) : names(word)));
 		const ends = quest.arc.filter((step) => step.verb === 'ending').map((ending) => {
 			const pays = this.payments(ending, quest.giver).map((p) => `${show(p.from)} ${p.from === mind.id || ids.includes(p.from) ? 'pay' : 'pays'} ${show(p.to)} ${bundleText(p.give)}`);
 			const end = `${String(ending.args.name)} when ${watch(ending.args.when)}`;
@@ -365,14 +465,21 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override recalled(mind:Mind<TCtx>, args:unknown):{ rows:readonly string[] } | undefined {
 		const query = typeof(args as { query?:unknown })?.query === 'string' ? (args as { query:string }).query.toLowerCase().trim() : '';
 		const ids = mind.thinksFor();
+		// One it has seen the board of, it can call to mind.
+		const known = (id:string, board:string):boolean => mind.persona.memory.all().some((row) => row.tags.includes(seenTag(board))) || internalsOf(this.director).watches.isBy(id, board);
 		const rows = this._quests
-			.filter((q) => (ids.includes(q.giver) || q.holders.some((id) => ids.includes(id))) && (!query || `${q.name} ${q.text}`.toLowerCase().includes(query)))
+			.filter((q) => this.concerns(q, ids, known) && (!query || `${q.name} ${q.text}`.toLowerCase().includes(query)))
 			.map((q) => (q.ended ? `Quest ${q.name}: ${q.text}; it ended: ${q.ended.ending}` : this.line(q, mind, ids).slice(2)));
 		return rows.length > 0 ? { rows } : undefined;
 	}
 
+	/** `quest` makes the quest it names, which `drop_quest` after it may take back. */
+	public override isMaking({ verb, args }:Step, name:string):boolean {
+		return verb === 'quest' && args.name === name;
+	}
+
 	/** `quest`, as its watches read it (`quest.seconds`), and every quest's name. */
-	public override knows(name:string):boolean {
+	public override isKnown(name:string):boolean {
 		return name === 'quest' || this._quests.some((q) => q.name === name);
 	}
 

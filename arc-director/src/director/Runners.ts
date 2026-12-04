@@ -18,6 +18,7 @@ import { usesCollective } from '../collective/who.js';
 import { parse } from '../expr/expr-parse.js';
 import { SampleCache } from '../expr/expr-types.js';
 import { trainedOnArcDirector } from '../inference/models.js';
+import { TokenRatio } from '../inference/TokenRatio.js';
 import { internalsOf } from '../internals.js';
 import { Mind, type MindDeps, type MindSettings } from '../mind/mind.js';
 import type { MindEvent } from '../mind/mind-types.js';
@@ -48,6 +49,7 @@ type MindedRunner<TCtx> = Collective<TCtx> | Gamemaster<TCtx>;
 
 /** A mind's model while it has not resolved: every lease says so. */
 const NO_MODEL:ModelRun = () => Promise.reject(new Error('ArcDirector: no chat model'));
+const NO_TOKENS = new TokenRatio();
 
 /** The collective `runner` acts in: itself, or the one its character belongs to. */
 export function collectiveOf<TCtx>(runner:ArcRunner<TCtx>):Collective<TCtx> | null {
@@ -610,6 +612,7 @@ export class Runners<TCtx> {
 					run: live?.run ?? NO_MODEL,
 					vision: live?.vision ?? false,
 					contextTokens: live?.slotContext(),
+					tokens: live?.slots.tokens ?? NO_TOKENS,
 					thinking: live?.thinking ?? false,
 					promptStyle: live?.prompt ?? 'full',
 					jsonOnly: trainedOnArcDirector(live?.id ?? ''),
@@ -624,6 +627,7 @@ export class Runners<TCtx> {
 			arcProblem: (arc) => dispatcher.arcProblem(owner, arc),
 			queue: director.queue,
 			embed: (texts) => director.models.embed(texts),
+			vectors: () => director.models.vectors,
 			moodOf: (id) => director.getFeelings()?.moodOf(id),
 			stir: (id, levels) => director.getFeelings()?.stir(id, levels),
 			features,
@@ -631,6 +635,9 @@ export class Runners<TCtx> {
 			worldContext: () => director.contextOf(owner.voice.id) ?? (owner instanceof Collective ? watches.present(owner)?.ctx : undefined),
 			hasFallen: (id) => director.world?.hasFallen?.(id) ?? false,
 			rules: (thinking) => internalsOf(director).rulesFor(thinking),
+			isFailureRepaired: (failure) => internalsOf(director).isFailureRepaired(failure),
+			followUps: internalsOf(director).followUps,
+			areLookupsKept: (round) => internalsOf(director).areLookupsKept(round),
 		};
 	}
 
@@ -824,13 +831,18 @@ export class Runners<TCtx> {
 		this._director.queue.setAiOn(mind.id, true);
 	}
 
-	/** Stop `mind` thinking: its think in flight, and its place in the queue. It thinks for no one after. */
-	private detachMind(mind:Mind<TCtx>):void {
+	/** Stop `mind`'s think in flight, and drop those waiting in the queue or for its model: it thinks when next called for. */
+	public stopThinking(mind:Mind<TCtx>):void {
 		mind.abortThink();
-		this._director.queue.setAiOn(mind.id, false);
 		this._director.queue.drop(mind.id);
 		const ready = internalsOf(this._director).readyThink;
 		ready.splice(0, ready.length, ...ready.filter((row) => row.mindID !== mind.id));
+	}
+
+	/** Stop `mind` thinking, and take it out of the queue. It thinks for no one after. */
+	private detachMind(mind:Mind<TCtx>):void {
+		this._director.queue.setAiOn(mind.id, false);
+		this.stopThinking(mind);
 		internalsOf(mind).detach();
 	}
 

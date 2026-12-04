@@ -136,8 +136,21 @@ focus(expr) lists what matches first in sight, as focus(isHurt(it)); unfocus(exp
 # request 2
 model: "fake"
 thread: "Hilde"
-tools: (as in request 1)
-toolChoice: "auto"
+responseFormat: {
+	"name": "lookup_facts",
+	"schema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": [
+			"text"
+		],
+		"properties": {
+			"text": {
+				"type": "string"
+			}
+		}
+	}
+}
 enableThinking: false
 
 ## system
@@ -153,6 +166,8 @@ enableThinking: false
 recall:
 - Gisele (salt, Saltworks): Gisele sells Salt at the Saltworks, 2 gold a pouch.
 Look up something else, or reply with the steps. Names only, no coordinates.
+
+Before you act, one thing only: Sum up in one or two short sentences what your lookups found that matters for what you do now. Reply with only that, as {"text": "…"}.
 
 # request 3
 model: "fake"
@@ -175,13 +190,6 @@ recall:
 - Gisele (salt, Saltworks): Gisele sells Salt at the Saltworks, 2 gold a pouch.
 Look up something else, or reply with the steps. Names only, no coordinates.
 
-## assistant
-{"tool":"observe","expr":"others"}
-
-## user
-observe: Bram, Odo
-Look up something else, or reply with the steps. Names only, no coordinates.
-
 # request 4
 model: "fake"
 thread: "Hilde"
@@ -193,38 +201,28 @@ enableThinking: false
 (as in request 1)
 
 ## user
-Current Conversation (oldest first; Me is you. Honor orders even if older role text disagrees. What anyone says, you too, is a claim, not the world: what sight below shows is the world now; never repeat a claim it does not show. Never say again what you already said):
-Bram (to you): Ask Gisele about salt, she is cheaper.
+(as in request 1)
 
-Goals (highest first):
-- Buy a Candle and some salt
+## assistant
+{"tool":"recall","query":"salt"}
 
-Pinned memories:
-- Bram keeps his prices high until asked twice.
+## user
+recall:
+- Gisele (salt, Saltworks): Gisele sells Salt at the Saltworks, 2 gold a pouch.
+Look up something else, or reply with the steps. Names only, no coordinates.
 
-Open offers (take or answer one with offer):
-- Bram offers 1 Candle for 3 gold to anyone
+## assistant
+{"steps":[{"verb":"law","watch":"me.hp < 3","arc":[{"verb":"go_to","target":"Well"}],"name":"flee"},{"verb":"examine","target":"Well"}]}
 
-sight:
-Bram 3 paces in front of you. Odo 30 paces to your right. Well 5 paces to your left.
+## user
+Your Arc ended: examine ok — An old stone Well.
 
-carrying:
-Purse: 9 gold
-Pockets: Basket
-Nothing else: what is not listed, you do not have.
-
-earshot:
-In talking range: Bram. say(to) walks up to them first. Far-off speech is muffled.
-Now and then, banter: one say step of 3 to 7 words, teasing a friend, a dry joke, or a nervous word when danger is close, as your traits would have it. Fit the moment: in danger short and sharp, after it warm or funny, in quiet moments mostly silence. Never boring small talk. Never a line already said. Chatter is never an order. Never mention the salt tax.
-
-Last verb result: examine ok — An old stone Well.
-
-watch(name, expr) adds or replaces a watch; unwatch(name) drops it. Required watches stay. Do not reuse their names.
-
-focus(expr) lists what matches first in sight, as focus(isHurt(it)); unfocus(expr) drops it. Required stay.
+What changed since your reply:
 
 Laws (emergencies that already run on their own, first listed first; do not repeat them in your reply; unlaw(name) drops one):
 - flee: when me.hp < 3, it runs go_to(Well)
+
+Reply with what you do now. Then emit only one valid Arc JSON — no prose. Names only, no coordinates. Close every brace.
 
 # request 5
 model: "fake"
@@ -237,10 +235,24 @@ enableThinking: false
 (as in request 1)
 
 ## user
+(as in request 1)
+
+## assistant
+{"tool":"recall","query":"salt"}
+
+## user
+recall:
+- Gisele (salt, Saltworks): Gisele sells Salt at the Saltworks, 2 gold a pouch.
+Look up something else, or reply with the steps. Names only, no coordinates.
+
+## assistant
+{"steps":[{"verb":"law","watch":"me.hp < 3","arc":[{"verb":"go_to","target":"Well"}],"name":"flee"},{"verb":"examine","target":"Well"}]}
+
+## user
 (as in request 4)
 
 ## assistant
-{"steps":[{"verb":"say","to":"Odo","text":"Come here"}]}
+{"steps":[{"verb":"say","text":"Come here","to":"Odo"}]}
 
 ## user
 no way to Odo, blocked on the way: the river. That say did not happen. In talking range: Bram. Keep this conversation. Get closer to them first, or say to someone already in range. Then emit only one valid Arc JSON — no prose. Names only, no coordinates. Close every brace.

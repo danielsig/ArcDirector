@@ -263,3 +263,115 @@ describe('Gamemaster', () => {
 		assert.match(showNamingText((await run(director, 'go_to(Mira)')).reason ?? ''), /not a character in this scene/);
 	});
 });
+
+/** `text` as the gamemaster's mind writes it: read with its own verbs, and run. */
+function enact(director:ArcDirector<Ctx>, text:string):Promise<ArcResult> {
+	const gamemaster = director.gamemaster('Gamemaster')!;
+	return gamemaster.enact(parseArcText(text, gamemaster.activeVerbs()));
+}
+
+/** What `expr` comes to for runner `id`, or why it does not read. */
+function reads(director:ArcDirector<Ctx>, id:string, expr:string):unknown {
+	const { value, error } = evaluate(expr, (director.gamemaster(id) ?? director.character(id))!.catalog!()!);
+	return error ?? ('value' in value ? value.value : value);
+}
+
+/** `n` ticks of a tenth of a second, what they start let run. */
+async function ticks(director:ArcDirector<Ctx>, n:number):Promise<void> {
+	for (let i = 0; i < n; i++) {
+		director.tick(0.1);
+		await sleep(1);
+	}
+}
+
+describe('a gamemaster\'s orders', () => {
+	it('stand inside its laws, scripts and macros too, never inside an order', async () => {
+		const calls:VerbCall<Ctx>[] = [];
+		const director = await glen({}, { calls });
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		assert.throws(() => parseArcText('command(Mira) { loop { command(Rolf) { wait(1s) } } }', gamemaster.activeVerbs()), /may not contain command/);
+		assert.throws(() => parseArcText('law(watch=true, name=x) { command(Mira) { wait(1s) } }', director.verbs), /goes at the root/, 'a collective\'s stays at the root');
+		assert.equal((await enact(director, 'law(some(units.filter(u => u is "Mira")), name=off, times=1) { command(Mira) { go_to(Well) } }')).status, 'ok');
+		await ticks(director, 30);
+		assert.deepEqual(calls.map((call) => [call.character.id, call.verb]), [['Mira', 'go_to']]);
+		assert.equal((await enact(director, 'def send(who) { command(who) { go_to(Mill) } } ; send(Rolf)')).status, 'ok');
+		await sleep(5);
+		assert.deepEqual(calls.at(-1)?.character.id, 'Rolf');
+		assert.equal((await enact(director, 'script(rounds) { command(Mira) { go_to(Well) } ; wait(1s) }')).status, 'ok');
+		await ticks(director, 25);
+		assert.ok(calls.filter((call) => call.character.id === 'Mira').length >= 2, 'again each round');
+	});
+
+	it('run from its laws though its last arc failed and nothing may wake it', async () => {
+		const calls:VerbCall<Ctx>[] = [];
+		const director = await glen({}, { calls });
+		await ticks(director, 30);
+		director.withPriorityThinkQueue({ mayThink: ({ mindID }) => mindID !== 'Gamemaster' });
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		await enact(director, 'law(watch=true, name=again) { command(Mira) { go_to(Well) } }');
+		assert.equal((await enact(director, 'transfer(from=Nobody, to=Mira, give={"gold":1})')).status, 'failed');
+		director.queue.ensure(gamemaster.mind.id, { skipStart: true });
+		director.queue.noteResult(gamemaster.mind.id);
+		director.queue.enqueueArcEnd(gamemaster.mind.id, 'arc failed at transfer', 1);
+		await ticks(director, 30);
+		assert.ok(calls.some((call) => call.character.id === 'Mira'));
+	});
+
+	it('are refused when no one they reach can do them, and say who of them cannot', async () => {
+		const director = await glen();
+		const one = await enact(director, 'command(Mira) { law(watch=true, name=x) { say("Hi") } && go_to(Well) }');
+		assert.equal(one.status, 'failed');
+		assert.match(showNamingText(one.reason ?? ''), /^Mira cannot law, only go_to, say, wait, set_identity$/);
+		assert.match(showNamingText((await enact(director, 'command([Mira, Rolf]) { loop { set_goal("Guard") } }')).reason ?? ''), /^none of the 2 can set_goal, only/);
+		director.character('Rolf')!.kit = { verbs: ['set_goal'] };
+		const some = await enact(director, 'command([Mira, Rolf]) { set_goal("Guard") }');
+		assert.equal(some.status, 'ok');
+		assert.match(showNamingText(some.reason ?? ''), /1 of 2 cannot set_goal \(Mira\)/);
+		assert.equal((await enact(director, 'command(Mira) { if (true) { pass() } else { when(true) { wait(1s) } } }')).status, 'ok', 'what steps a program is no verb of its kit');
+	});
+});
+
+describe('a gamemaster\'s labels', () => {
+	it('go on whom it commands and on the Player, are read by everyone, and are saved', async () => {
+		const director = await glen({ canCommand: (character) => character.id !== 'Rolf' });
+		assert.equal((await enact(director, 'tag([Mira, Player], NightGuild)')).status, 'ok');
+		assert.match(showNamingText((await enact(director, 'tag(Rolf, NightGuild)')).reason ?? ''), /Rolf takes no orders from you/);
+		assert.match(showNamingText((await enact(director, 'tag(others.filter("Nobody"), NightGuild)')).reason ?? ''), /picks no unit/);
+		assert.deepEqual(reads(director, 'Gamemaster', 'count(units.filter("NightGuild"))'), 1);
+		assert.deepEqual(reads(director, 'Rolf', 'count(others.filter("NightGuild"))'), 2);
+		assert.deepEqual(reads(director, 'Player', 'me is "NightGuild"'), true);
+		const again = await glen();
+		again.load(director.toJSON());
+		assert.deepEqual(again.character('Player')!.tags, ['NightGuild']);
+		await enact(director, 'untag(Player, NightGuild)');
+		assert.deepEqual(director.character('Player')!.tags, []);
+		assert.match(showNamingText((await enact(director, 'set_identity(who=Player, role=novice)')).reason ?? ''), /takes no orders/);
+	});
+});
+
+describe('a gamemaster\'s watches', () => {
+	it('read who has fallen, by a name no view holds any more, and what anyone carries', async () => {
+		const fallen = new Set<string>();
+		const director = await glen();
+		director.withWorld({ ...OPEN_WORLD, hasFallen: (id) => fallen.has(id) });
+		director.withKernels((ctx) => ({
+			me: dummyEntity(ctx.id),
+			others: CHARACTERS.filter((id) => id !== ctx.id && !fallen.has(id)).map((id) => dummyEntity(id)),
+			items: [],
+			inventory: (who) => (who.id === 'Player' ? [dummyEntity('CursedStaff', { tags: ['staff'] })] : []),
+		}));
+		const holds = (expr:string, who = 'Gamemaster'):unknown => reads(director, who, expr);
+		assert.equal(holds('hasFallen(Mira)'), false);
+		fallen.add('Mira');
+		assert.equal(holds('hasFallen(Mira)'), true);
+		assert.equal(holds('Mira has fallen'), true);
+		assert.equal(holds('hasFallen(Rolf)', 'Player'), false);
+		assert.equal(holds('hasFallen(Mira)', 'Player'), true);
+		assert.equal(holds('count(Player.inventory.filter("staff"))'), 1);
+		assert.equal(holds('isCarrying(Player, CursedStaff)'), true);
+		assert.equal(holds('Player is carrying CursedStaff'), true);
+		assert.equal(holds('isCarrying(Rolf, CursedStaff)'), false);
+		assert.equal(holds('isCarrying(me, CursedStaff)', 'Player'), true);
+		assert.ok(holds('isCarrying(Player, CursedStaff)', 'Rolf') instanceof Error, 'no other mind sees into pockets');
+	});
+});

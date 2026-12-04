@@ -28,7 +28,7 @@ export const LOAD_PREFS = Object.keys(LOAD_STEPS) as LoadPref[];
 export const THINKING_BUDGETS = [0, 256, 512, 1024, 2048, -1] as const;
 
 /** How hard NPCs think (the library's `ReasoningEffort`), or Auto. */
-export const REASONING_PREFS = ['', 'low', 'medium', 'high', 'xhigh'] as const;
+export const REASONING_PREFS = ['', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 export type ReasoningPref = (typeof REASONING_PREFS)[number];
 
 /** Who the player is: a character NPCs notice, one they never notice, or only a camera (no body to see or bump into). */
@@ -61,8 +61,31 @@ export function systemOneName(kind:SystemOneKind):string | null {
 	return kind === 'off' ? null : kind;
 }
 
+/** A volume slider's curve: silence at the bottom, `middle` halfway, `max` at the top. */
+export interface VolumeSlider {
+	max:number;
+	middle:number;
+}
+
+export const MUSIC_SLIDER:VolumeSlider = { max: 0.25, middle: 0.1 };
+export const SFX_SLIDER:VolumeSlider = { max: 2, middle: 1.4 };
+
+function steepness(slider:VolumeSlider):number {
+	return Math.log(slider.middle / slider.max) / Math.log(0.5);
+}
+
+/** The volume `slider` sets at `at` (0–1). */
+export function sliderVolume(slider:VolumeSlider, at:number):number {
+	return slider.max * at ** steepness(slider);
+}
+
+/** Where `slider` sits (0–1) for `volume`. */
+export function sliderAt(slider:VolumeSlider, volume:number):number {
+	return Math.min(1, (volume / slider.max) ** (1 / steepness(slider)));
+}
+
 /** Music turned on at zero volume comes back at this; also where it starts. */
-const MUSIC_ON_VOLUME = 0.5;
+const MUSIC_ON_VOLUME = MUSIC_SLIDER.middle;
 
 const DEFAULT = {
 	player: 'observer' as PlayerMode,
@@ -87,8 +110,10 @@ const DEFAULT = {
 	toolPoses: true,
 	/** Light round whoever is calling a tool. */
 	toolFx: true,
+	/** Music volume, as `MUSIC_SLIDER` sets it. */
 	music: MUSIC_ON_VOLUME,
-	sfx: 0.78,
+	/** Sound effects volume, as `SFX_SLIDER` sets it. */
+	sfx: SFX_SLIDER.middle,
 	/** Characters babble when they speak. */
 	voices: true,
 	muted: false,
@@ -144,8 +169,8 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 	toolIcons: bool,
 	toolPoses: bool,
 	toolFx: bool,
-	music: clamp01,
-	sfx: clamp01,
+	music: volume(MUSIC_SLIDER),
+	sfx: volume(SFX_SLIDER),
 	voices: bool,
 	muted: bool,
 	musicMuted: bool,
@@ -264,7 +289,7 @@ export function setMusicVolume(music:number, restore:number):Readonly<Prefs> {
 	return setPrefs(music > 0 ? { music, musicMuted: false } : { music: restore, musicMuted: true });
 }
 
-/** Music on or off, with `patch`. Turned on at zero volume, it comes back at half. */
+/** Music on or off, with `patch`. Turned on at zero volume, it comes back at `MUSIC_ON_VOLUME`. */
 export function setMusicMuted(musicMuted:boolean, patch:Partial<Prefs> = {}):Readonly<Prefs> {
 	const silent = !musicMuted && prefs().music === 0;
 	return setPrefs({ ...patch, musicMuted, ...(silent ? { music: MUSIC_ON_VOLUME } : {}) });
@@ -334,12 +359,15 @@ function clampInt(n:unknown, min:number, max:number, fallback:number):number {
 	return Math.min(max, Math.max(min, Math.round(v)));
 }
 
-function clamp01(n:unknown, fallback:number):number {
-	const v = typeof n === 'number' ? n : Number(n);
-	if (!Number.isFinite(v)) {
-		return fallback;
-	}
-	return Math.max(0, Math.min(1, v));
+/** A volume from 0 to as loud as `slider` goes. */
+function volume(slider:VolumeSlider):(n:unknown, fallback:number)=>number {
+	return (n, fallback) => {
+		const v = typeof n === 'number' ? n : Number(n);
+		if (!Number.isFinite(v)) {
+			return fallback;
+		}
+		return Math.max(0, Math.min(slider.max, v));
+	};
 }
 
 function bool(v:unknown, fallback:boolean):boolean {

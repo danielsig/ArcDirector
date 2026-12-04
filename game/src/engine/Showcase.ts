@@ -38,6 +38,8 @@ class Orbit extends Component {
  * With a fixed view, the camera looks from there and never circles (the menu's card pictures).
  */
 export class Showcase extends Game<DemoWorld> {
+	/** Menu backdrops that were shown, stopped and off the page while the menu stays up, by scene: showing one again costs no boot. */
+	public static readonly parked = new Map<string, Showcase>();
 	/** Resolves once the scene's art has loaded and a few frames are drawn; the camera starts circling then. */
 	public readonly ready:Promise<void>;
 	private readonly _scene:Scene;
@@ -94,6 +96,14 @@ export class Showcase extends Game<DemoWorld> {
 		}
 		stream.stream();
 		this.world.audio.muted = true;
+	}
+
+	/** Frees every parked backdrop: the menu is gone. */
+	public static disposeParked():void {
+		for (const game of Showcase.parked.values()) {
+			game.dispose();
+		}
+		Showcase.parked.clear();
 	}
 
 	protected override onStart():void {

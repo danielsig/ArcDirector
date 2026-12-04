@@ -91,7 +91,7 @@ export function captureItem(go:GameObject):ItemInstance {
 		count: item.count,
 		stackable: item.stackable,
 		maxStack: item.maxStack,
-		meshID: mesh?.meshID ?? 'item',
+		meshID: ITEM_DEFS[item.defID]?.meshID ?? mesh?.meshID ?? 'item',
 		color: mesh?.color,
 	};
 	partNames().forEach((name) => readPart(go, inst, name));

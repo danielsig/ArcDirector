@@ -67,7 +67,7 @@ function layout(seed, lone, clusters, apart) {
 	for (;;) {
 		const names = ['you', ...ALL.filter((n) => n !== 'you').map((n) => [next(), n]).sort(([a], [b]) => a - b).map(([, n]) => n)];
 		const at = {};
-		const put = (name, near, far) => {
+		const put = (name) => {
 			for (let tries = 0; tries < 300; tries++) {
 				const spot = name === 'you' ? { x: CELLS / 2, y: CELLS / 2 } : { x: 2 + next() * (CELLS - 4), y: 2 + next() * (CELLS - 4) };
 				if (Object.values(at).every((o) => away(o, spot) >= apart)) {

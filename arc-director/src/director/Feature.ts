@@ -19,7 +19,7 @@ export type FeatureFields<TCtx> = {
 };
 
 /** What a feature adds to the watch language ({@link Feature.watchKernels}): functions of its own, and values under names. */
-export type WatchKernels = { functions?:Record<string, NativeFn>; bindings?:Record<string, ExprVal>; listCap?:number };
+export type WatchKernels = { functions?:Record<string, NativeFn>; bindings?:Record<string, ExprVal>; listCap?:number; canSeeCarried?:boolean };
 
 /** One tick as a feature's tick hooks see it: game seconds passed, the game time now, and which intervals fired. */
 export type FeatureTick = {
@@ -135,8 +135,16 @@ export abstract class Feature<TCtx = unknown> {
 		return undefined;
 	}
 
-	/** Whether an Arc may aim at `name` though nothing in the world answers to it now (an RTS's sites and kinds). */
-	public knows(name:string):boolean {
+	/**
+	 * Whether `name` is a name this feature knows, so a reply that uses it is not turned down for naming something unknown,
+	 * even when no character, collective or thing in the world has that name now (an RTS's kinds and sites, a quest).
+	 */
+	public isKnown(name:string):boolean {
+		return false;
+	}
+
+	/** Whether `step`, once it runs, makes something called `name`, which the rest of its Arc may then aim at. */
+	public isMaking(step:Step, name:string):boolean {
 		return false;
 	}
 

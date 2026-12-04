@@ -6,6 +6,7 @@ import type { OutskirtHeights, Surface } from '../kit/land/land';
 import type { GameHost } from '../director/adapter';
 import type { CharacterCtx, SceneHooks } from '../director/game-types';
 import type { PlayerMode } from '../prefs';
+import type { RevealTimbre } from '../audio/menu';
 
 /**
  * One character of a scene, declared once: its mind's spec, its `body` (how and where it spawns), and `of`, the
@@ -90,6 +91,8 @@ export type Scene = {
 	/** Lights, fog and ink. With a `sun` the scene is sunlit and has trees. */
 	look:RendererLook;
 	music:Score | Track;
+	/** What its still sounds like as it spreads from its card on the main menu; `MENU_REVEAL` when unset. */
+	reveal?:RevealTimbre;
 	/** What every mind in this scene may look up. */
 	knowledge:readonly KnowledgeEntry[];
 	/** What doing a verb needs of whoever does it here (ArcDirector's `withRequirements`). */
@@ -127,6 +130,8 @@ export type Scene = {
 	minimapFollow?:boolean;
 	/** The gamemaster the player talks with, by id: the chat and the say box float over the world as one talk with it. */
 	agentChat?:string;
+	/** Requests to click in the invitation the scene opens with, over its open say box. A scene that has them opens no guide. */
+	starters?:readonly string[];
 	/** What the host calls as the scene runs. */
 	hooks?:SceneHooks<GameHost>;
 	/** The scene's verbs, doctrine and collectives, onto a director the host has configured with the characters' own minds. */

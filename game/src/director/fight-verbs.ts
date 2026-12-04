@@ -1,5 +1,5 @@
 import { Time, distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
-import type { ArcResult, MOBAHost, Sight, VerbCall } from 'arc-director';
+import { pascalCase, type ArcResult, type MOBAHost, type Sight, type VerbCall } from 'arc-director';
 import { Regen } from '../engine/Regen';
 import { CharacterAnimation } from '../characters/CharacterAnimation';
 import { CharacterPose } from '../characters/CharacterPose';
@@ -7,9 +7,11 @@ import { NPCInput } from '../characters/NPCInput';
 import { Reading } from '../characters/Reading';
 import { Seated } from '../characters/Seated';
 import { FIREBALL_SPEED } from '../render/spell-fx';
-import { Guard, HumanBody, Moves, Vitals, Weakness, idOf } from '../engine/components';
+import { Drops, Guard, HumanBody, Moves, Vitals, Weakness, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
+import { getDef } from '../items/defs';
 import { findCarried, healCharacter, slotItem } from '../items/inventory';
+import { spawnDefAt } from '../items/pickup';
 import { inLineOfSight, standableNear } from '../world/path';
 import type { CharacterCtx, GameHost } from './adapter';
 import { findObject, isLiving } from './names';
@@ -109,6 +111,9 @@ function dropDown(host:GameHost, who:GameObject):void {
 		npc.enabled = false;
 	}
 	const id = idOf(who);
+	const { x, y, z } = who.transform.position;
+	const drops = who.getComponent(Drops);
+	drops?.items.splice(0).forEach((item) => spawnDefAt(host.world, item, x, y, z, undefined, undefined, pascalCase(getDef(item).name)));
 	const arc = host.arc;
 	const character = arc?.character(id);
 	const party = character?.collective;

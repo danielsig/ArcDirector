@@ -1,4 +1,4 @@
-import type { Arc } from '../arc/arc-types.js';
+import type { Arc, ArcResult, Step } from '../arc/arc-types.js';
 import type { Feeling } from '../character/feeling.js';
 import type { Mind } from './mind.js';
 import type { NamingText, TextSegment, TextWithIDs } from '../character/text-with-ids.js';
@@ -36,6 +36,37 @@ export type ThinkEvent =
  * JSON, parsed as written. `schema`: Arc JSON the server must follow, enforced by a response schema.
  */
 export type ArcFormat = 'text' | 'json' | 'schema';
+
+/** A step of the reply `mind` is still thinking over that failed as it ran: `withFailedStepRepair` says whether it goes back. */
+export interface StepFailure<TCtx = unknown> {
+	mind:Mind<TCtx>;
+	step:Step;
+	result:ArcResult;
+}
+
+/** How the program `mind` wrote ended: `withFollowUps` says whether its next think goes on with that think's conversation. */
+export interface ProgramEnd<TCtx = unknown> {
+	mind:Mind<TCtx>;
+	result:ArcResult;
+}
+
+/** When a mind's next think goes on with the conversation of the think whose program ended (`withFollowUps`). */
+export interface FollowUpOptions<TCtx = unknown> {
+	/** Whether this program's end is followed up; every end by default. */
+	when?:(end:ProgramEnd<TCtx>)=>boolean;
+	/**
+	 * Whether a follow-up that would not fit the model's context is first summed up into one memory; otherwise its think
+	 * starts fresh. Every one by default.
+	 */
+	sumUp?:(mind:Mind<TCtx>)=>boolean;
+}
+
+/** The lookups `mind` has made so far in the think under way: `withLookupFacts` says whether they are kept as a line of facts. */
+export interface LookupRound<TCtx = unknown> {
+	mind:Mind<TCtx>;
+	/** Tool calls answered so far this think. */
+	lookups:number;
+}
 
 export interface MindEvent {
 	/** The event's kind. */

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { patchShader, ToonMaterial, type ToonMaterialParameters, type XZ } from '@arc-director/kindling';
-import { getNature } from './nature';
+import { getNature, GRASS_UV_REP, SAND_TILE } from './nature';
 import { CELL_SIZE, MOON_BLUE, TILE_HEIGHT } from '../world/constants';
 import { WATER_UPPER_Y } from '../world/terrain-kinds';
 
@@ -231,6 +231,18 @@ export function sandMat():ToonMaterial {
 
 /** The lawn's pattern, shared with the sand that fades into it. */
 const MEADOW = { patternScale: 0.9, patternInk: 0.28 };
+
+/** A beach: the dry half of the riverbank sand's picture, back and forth over the ground. No ink, like the lawn. */
+export function beachMat():ToonMaterial {
+	const { sand } = getNature();
+	const mat = remember(`beach:${sand.uuid}`, { map: sand, color: PALETTE.earth, sideDark: 0.5, shadowSide: THREE.FrontSide, outline: false });
+	patchShader(mat, 'beach', (shader) => {
+		shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+			vec2 beachUv = vMapUv * ${(GRASS_UV_REP / SAND_TILE / 2).toFixed(3)};
+			diffuseColor *= texture2D(map, vec2(beachUv.x, 1.0 - 0.5 * abs(fract(beachUv.y) * 2.0 - 1.0)));`);
+	});
+	return mat;
+}
 
 /** Lawn: painted patches and blade strokes, no texture. No ink: grass edges are soft. */
 export function meadowMat():ToonMaterial {

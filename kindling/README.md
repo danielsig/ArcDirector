@@ -286,7 +286,7 @@ restoreWorld(rebuilt, save, (recipe) => spawn(rebuilt, recipe));
 
 - **`static saved`** lists the fields a component keeps. `saveState()` and `loadState()` read and write them. Override those two for state that is not a plain field: `Transform` saves its world pose, and `BoxCollider` its `solid` and `isTrigger`.
 - **Diffs.** Objects are matched by `id`, and components by class name (a second component of the same class on one object is `Name#1`). Only the fields that changed are stored. Class names must survive minification (`esbuild.keepNames`).
-- **New objects.** An object that the fresh scene does not have is stored whole, along with its `GameObject.recipe`: plain data that the host's spawner builds the object from. `restoreWorld` calls `spawn(recipe)`, then applies the saved state.
+- **New objects.** An object that the fresh scene does not have is stored whole, along with its `GameObject.recipe`: plain data that the host's spawner builds the object from. `restoreWorld` calls `spawn(recipe)`, then applies the saved state. What a host puts in a chunk without a recipe, making it again itself after a load, takes its saved state when the host calls `terrain.adopt()`.
 - **IDs.** A fresh scene must mint the same IDs every time, so call `resetAllocID()` before building it. The save carries the `allocID` counter, so restored objects never collide with new ones.
 
 ---
@@ -356,7 +356,7 @@ The mesh kit (`lathe`, `bevelBox`, `tube`, `blob`, `ribbon`) builds prop geometr
 
 `world.audio` is a Web Audio mixer. Its music scores are procedural.
 
-`playMusic` plays a `Score` or a `Track`: a finished audio file (`recording`, a URL or an `ArrayBuffer`) on the music output, so music volume, mute and duck apply, but dry, without the music bus's room reverb. By default a track plays from 0 to the end of the file and then repeats. Give `start` and `end` in seconds (or, with the track's `bpm`, in beats) to play from 0 until `end`, then jump back to `start` and repeat that span; `id` names it and `gain` scales it. The promise `playMusic` returns resolves once the music plays (a track is fetched and decoded first). Pause, seek and the beat clock work on a track the same way they do on a score (at 60 BPM, so one beat is one second; the bar ends at `end`).
+`playMusic` plays a `Score` or a `Track`: a finished audio file (`recording`, a URL or an `ArrayBuffer`) on the music output, so music volume and mute apply, but dry, without the music bus's room reverb. By default a track plays from 0 to the end of the file and then repeats. Give `start` and `end` in seconds (or, with the track's `bpm`, in beats) to play from 0 until `end`, then jump back to `start` and repeat that span; `id` names it and `gain` scales it. The promise `playMusic` returns resolves once the music plays (a track is fetched and decoded first). Pause, seek and the beat clock work on a track the same way they do on a score (at 60 BPM, so one beat is one second; the bar ends at `end`).
 
 Without an `AudioContext` (in Node tests, or headless) the mixer does nothing and stays silent. While a score, track or loop is playing, the mixer schedules itself, so you only call `update()` yourself when headless.
 
@@ -373,7 +373,6 @@ world.audio.setListener(x, y, z, yaw); // HRTF stereo; yaw 0 faces Kindling −Z
 world.audio.musicVolume = 0.5;
 world.audio.sfxVolume = 0.8;
 world.audio.muted = false;
-world.audio.duck = 0.2; // pause menu
 world.audio.warnDropped = true; // one console.warn per drop reason
 world.audio.pauseMusic();
 world.audio.unpauseMusic();
@@ -381,7 +380,7 @@ world.audio.seekMusic(8);
 world.audio.stopMusic();
 ```
 
-`playMusic` and `playLoop` throw on an invalid `Score` (they run the same checks as `piece()`). The first sound effect played before `resume` is queued and plays once audio unlocks; any others before then are dropped with a warning. Pass a **stable** object to `playLoop` (not a fresh patch or `piece()` every frame), or the sound restarts. A `Score` played at a position is spatialized with HRTF, like the sound of a river: it uses the SFX volume and has no music reverb, pause or duck. It can play at the same time as `playMusic`.
+`playMusic` and `playLoop` throw on an invalid `Score` (they run the same checks as `piece()`). The first sound effect played before `resume` is queued and plays once audio unlocks; any others before then are dropped with a warning. Pass a **stable** object to `playLoop` (not a fresh patch or `piece()` every frame), or the sound restarts. A `Score` played at a position is spatialized with HRTF, like the sound of a river: it uses the SFX volume and has no music reverb or pause. It can play at the same time as `playMusic`.
 
 An `AudioSource` on a GameObject plays sound effects and loops at its `transform.position` (world x/y/z). A one-shot's `gain` is multiplied by the source's. A disabled source is silent. Other components play sounds through it:
 

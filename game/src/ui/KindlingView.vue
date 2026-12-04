@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, onMounted, onUnmounted, ref } from 'vue';
+import { inject, onBeforeUnmount, onMounted, ref } from 'vue';
 import { DemoGame } from '../engine/demo-game';
 import type { HudModel } from './hud-model';
 import { sessionKey } from './session-key';
@@ -20,7 +20,8 @@ onMounted(() => {
 	void boot();
 });
 
-onUnmounted(() => {
+// Before its canvas leaves the page, which would drop the pointer lock the next game takes over.
+onBeforeUnmount(() => {
 	dead = true;
 	if (session) {
 		session.value = null;

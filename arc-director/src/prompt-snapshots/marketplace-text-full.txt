@@ -132,8 +132,21 @@ focus(expr) lists what matches first in sight, as focus(isHurt(it)); unfocus(exp
 # request 2
 model: "fake"
 thread: "Hilde"
-tools: (as in request 1)
-toolChoice: "auto"
+responseFormat: {
+	"name": "lookup_facts",
+	"schema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": [
+			"text"
+		],
+		"properties": {
+			"text": {
+				"type": "string"
+			}
+		}
+	}
+}
 enableThinking: false
 
 ## system
@@ -156,6 +169,9 @@ Bram, Odo
 
 ## tool answers call4
 {"ok":true,"zoom":1,"legend":"you, Bram, Odo, Well, Bell"}
+
+## user
+Before you act, one thing only: Sum up in one or two short sentences what your lookups found that matters for what you do now. Reply with only that, as {"text": "…"}.
 
 # request 3
 model: "fake"
@@ -185,14 +201,6 @@ Bram, Odo
 ## tool answers call4
 {"ok":true,"zoom":1,"legend":"you, Bram, Odo, Well, Bell"}
 
-## assistant
-recall(query=Candle)
-
-## user
-Those were tools written as text; they ran anyway:
-recall: Nothing you know is called "Candle". A plain word is not a name: recall its Capitalized name if you know it, else ask someone who might know, or wander(until).
-Call tools as tools, never in the Arc. Then emit only one valid Arc text — no JSON, no prose. Names only, no coordinates.
-
 # request 4
 model: "fake"
 thread: "Hilde"
@@ -204,38 +212,35 @@ enableThinking: false
 (as in request 1)
 
 ## user
-Current Conversation (oldest first; Me is you. Honor orders even if older role text disagrees. What anyone says, you too, is a claim, not the world: what sight below shows is the world now; never repeat a claim it does not show. Never say again what you already said):
-Bram (to you): Ask Gisele about salt, she is cheaper.
+(as in request 1)
 
-Goals (highest first):
-- Buy a Candle and some salt
+## assistant calls [{"id":"call1","name":"recall","arguments":"{\"query\":\"salt\"}"},{"id":"call2","name":"observe","arguments":"{\"expr\":\"others\"}"},{"id":"call3","name":"earshot","arguments":"{}"},{"id":"call4","name":"see_map","arguments":"{}"}]
+(none)
 
-Pinned memories:
-- Bram keeps his prices high until asked twice.
+## tool answers call1
+- Gisele (salt, Saltworks): Gisele sells Salt at the Saltworks, 2 gold a pouch.
 
-Open offers (take or answer one with offer):
-- Bram offers 1 Candle for 3 gold to anyone
+## tool answers call2
+Bram, Odo
 
-sight:
-Bram 3 paces in front of you. Odo 30 paces to your right. Well 5 paces to your left.
+## tool answers call3
+["Bram"]
 
-carrying:
-Purse: 9 gold
-Pockets: Basket
-Nothing else: what is not listed, you do not have.
+## tool answers call4
+{"ok":true,"zoom":1,"legend":"you, Bram, Odo, Well, Bell"}
 
-earshot:
-In talking range: Bram. say(to) walks up to them first. Far-off speech is muffled.
-Now and then, banter: one say step of 3 to 7 words, teasing a friend, a dry joke, or a nervous word when danger is close, as your traits would have it. Fit the moment: in danger short and sharp, after it warm or funny, in quiet moments mostly silence. Never boring small talk. Never a line already said. Chatter is never an order. Never mention the salt tax.
+## assistant
+law(name=flee, watch=me.hp < 3, arc=go_to(target=Well)) && examine(target=Well)
 
-Last verb result: examine ok — An old stone Well.
+## user
+Your Arc ended: examine ok — An old stone Well.
 
-watch(name, expr) adds or replaces a watch; unwatch(name) drops it. Required watches stay. Do not reuse their names.
-
-focus(expr) lists what matches first in sight, as focus(isHurt(it)); unfocus(expr) drops it. Required stay.
+What changed since your reply:
 
 Laws (emergencies that already run on their own, first listed first; do not repeat them in your reply; unlaw(name) drops one):
 - flee: when me.hp < 3, it runs go_to(Well)
+
+Reply with what you do now. Then emit only one valid Arc text — no JSON, no prose. Names only, no coordinates.
 
 # request 5
 model: "fake"
@@ -246,6 +251,27 @@ enableThinking: false
 
 ## system
 (as in request 1)
+
+## user
+(as in request 1)
+
+## assistant calls [{"id":"call1","name":"recall","arguments":"{\"query\":\"salt\"}"},{"id":"call2","name":"observe","arguments":"{\"expr\":\"others\"}"},{"id":"call3","name":"earshot","arguments":"{}"},{"id":"call4","name":"see_map","arguments":"{}"}]
+(none)
+
+## tool answers call1
+- Gisele (salt, Saltworks): Gisele sells Salt at the Saltworks, 2 gold a pouch.
+
+## tool answers call2
+Bram, Odo
+
+## tool answers call3
+["Bram"]
+
+## tool answers call4
+{"ok":true,"zoom":1,"legend":"you, Bram, Odo, Well, Bell"}
+
+## assistant
+law(name=flee, watch=me.hp < 3, arc=go_to(target=Well)) && examine(target=Well)
 
 ## user
 (as in request 4)

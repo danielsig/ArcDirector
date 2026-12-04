@@ -80,6 +80,20 @@ describe('HttpProvider thinking', () => {
 		assert.equal(body['max_tokens'], 4096);
 	});
 
+	it('refuses vectors LM Studio made with another model than the one asked for', async () => {
+		const answered = async (by:string):Promise<number[][]> => new HttpProvider({
+			baseURL: 'http://127.0.0.1:1/v1',
+			fetch: async (input, init) => {
+				const isCatalog = String(input).endsWith('/api/v1/models') && init?.method !== 'POST';
+				return new Response(JSON.stringify(isCatalog
+					? { models: [{ key: 'text-embedding-big', type: 'embedding', loaded_instances: [{ id: 'text-embedding-big', config: {} }] }] }
+					: { data: [{ embedding: [1], index: 0 }], model: by }), { status: 200 });
+			},
+		}).embed(['a castle'], 'text-embedding-big');
+		assert.deepEqual(await answered('text-embedding-big:2'), [[1]]);
+		await assert.rejects(answered('text-embedding-small'), /asked text-embedding-big, answered by text-embedding-small/);
+	});
+
 	it('turns reasoning off and shrinks output when the engine exceeds context', async () => {
 		const bodies:Record<string, unknown>[] = [];
 		const model = 'other-llm';
@@ -1322,6 +1336,12 @@ describe('parseChatTimings', () => {
 
 	it('counts what was generated from the usage when there are no timings', () => {
 		assert.equal(parseChatTimings({ usage: { completion_tokens: 17 } }).outputTokens, 17);
+	});
+
+	it('reads the whole prompt from the usage of either API, not what a server read after its cache', () => {
+		assert.equal(parseChatTimings({ usage: { prompt_tokens: 812, completion_tokens: 5 } }).promptTokens, 812);
+		assert.equal(parseChatTimings({ usage: { input_tokens: 640, output_tokens: 5 } }).promptTokens, 640);
+		assert.equal(parseChatTimings({ timings: { prompt_n: 30 }, prompt_eval_count: 30 }).promptTokens, undefined);
 	});
 });
 

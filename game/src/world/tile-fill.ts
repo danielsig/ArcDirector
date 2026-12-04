@@ -13,6 +13,9 @@ export function tileFill(def:string, blocked:boolean, height:number):number {
 	if (height > 0) {
 		return 0x6e5a44;
 	}
+	if (def === 'sand') {
+		return 0xd8bd8a;
+	}
 	if (def === 'grass') {
 		return 0x3d6e34;
 	}

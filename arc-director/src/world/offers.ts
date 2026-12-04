@@ -1,3 +1,4 @@
+import { sameWords, wordKey } from '../text.js';
 import type { CountMap } from '../arc/arc-types.js';
 
 /**
@@ -17,16 +18,11 @@ export type Offer = {
 /** An offer taken: the taker hands `pay` to its maker and receives `receive`. */
 export type OfferMatch = { offer:Offer; pay:CountMap; receive:CountMap };
 
-/** `Loaf` and `loaf` are one item. */
-function key(name:string):string {
-	return name.toLowerCase();
-}
-
-/** How many of `name` a bundle holds. */
+/** How many of `name` a bundle holds, as {@link sameWords} reads names: `SilverTrout` is `Silver Trout`. */
 export function countOf(bundle:CountMap, name:string):number {
 	let n = 0;
 	for (const [item, count] of Object.entries(bundle)) {
-		if (count > 0 && key(item) === key(name)) {
+		if (count > 0 && sameWords(item, name)) {
 			n += count;
 		}
 	}
@@ -89,6 +85,6 @@ export function lots(offer:Offer, give:CountMap, get:CountMap):number {
 
 /** Same goods on each side, whatever the counts: a new standing offer of them reprices the old one. */
 export function sameGoods(a:Offer, b:Offer):boolean {
-	const goods = (bundle:CountMap):string => Object.keys(bundle).filter((name) => bundle[name] > 0).map(key).sort().join(',');
+	const goods = (bundle:CountMap):string => Object.keys(bundle).filter((name) => bundle[name] > 0).map(wordKey).sort().join(',');
 	return goods(a.give) === goods(b.give) && goods(a.get) === goods(b.get);
 }

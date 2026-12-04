@@ -11,7 +11,7 @@ import { STONE_Y, TERRAIN } from '../../world/terrain-kinds';
  */
 
 /** What the top of some land is. `void` is none: nothing is drawn, so the background shows (a dungeon's solid rock). */
-export type Surface = 'meadow' | 'floor' | 'wood' | 'rock' | 'water' | 'forest' | 'trail' | 'void';
+export type Surface = 'meadow' | 'sand' | 'floor' | 'wood' | 'rock' | 'water' | 'forest' | 'trail' | 'void';
 
 /** Land as the outskirts continue it: its surface, its height in tiles, and a river's current. */
 export type Land = { surface:Surface; height:number; flow?:XZ; /** Meters the surface sits above the tile height. Unset land sits on the grass line. */ deck?:number };

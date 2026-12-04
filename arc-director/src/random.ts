@@ -1,4 +1,4 @@
-/** Mulberry32: numbers from 0 up to 1 that come out the same for the same `seed`, so a run can be made again. */
+/** A random number source (Mulberry32): each call gives a number from 0 up to 1, the same ones in the same order for the same `seed`. */
 export function seeded(seed:number):()=>number {
 	let a = seed;
 	return () => {

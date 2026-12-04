@@ -1,5 +1,6 @@
 import type { Scalar } from '../json.js';
 import { seeded } from '../random.js';
+import { asEntityList, bagHas } from './me.js';
 import { parse } from './expr-parse.js';
 import {
 	ABSENT,
@@ -205,7 +206,8 @@ function fieldOf(recv:ExprVal, name:string, ctx:EvalCtx):ExprVal {
 		return fieldOf(recv.value[0], name, ctx);
 	}
 	if (recv.kind === 'entity') {
-		const f = recv.value.fields?.[name] ?? keptField(recv.value.id, name, ctx);
+		const carried = name === 'inventory' ? ctx.catalog.carriedBy : undefined;
+		const f = recv.value.fields?.[name] ?? keptField(recv.value.id, name, ctx) ?? (carried && asEntityList(carried(recv.value)));
 		if (f) {
 			return f;
 		}
@@ -308,10 +310,32 @@ function callFn(name:string, args:ExprVal[], ctx:EvalCtx):ExprVal {
 	}
 	// What `me` carries, `me` written on either side: `isCarrying(Lantern, me)`, `me is carrying Lantern`.
 	const mine = name === 'isCarrying' && args.length === 2 ? args.findIndex((arg) => asEntity(arg)?.id === ctx.catalog.me.id) : -1;
+	const { carriedBy } = ctx.catalog;
 	if (mine >= 0) {
 		use = [args[1 - mine]];
 	}
+	else if (name === 'isCarrying' && args.length === 2 && carriedBy) {
+		const who = entityOf(args[0]);
+		return { kind: 'bool', value: !!who && bagHas(carriedBy(who), args[1]) };
+	}
 	return fn(use, ctx);
+}
+
+/** One entity, or a list of it alone: a bare name picks a list. */
+function entityOf(v:ExprVal):ExprEntity | undefined {
+	return asEntity(v.kind === 'list' && v.value.length === 1 ? v.value[0] : v);
+}
+
+/** Functions of what is out of view too, by name: whoever has fallen, and what is carried. */
+const BY_NAME = new Set(['hasFallen', 'isCarrying']);
+
+/**
+ * The value the function `fn` is called with for its argument `ast`: the argument evaluated. When that finds nothing and
+ * the argument is a bare name, a function in `BY_NAME` gets the name itself as a string, to ask about what is out of view.
+ */
+function callArg(fn:string, ast:Ast, ctx:EvalCtx):ExprVal {
+	const value = evalAst(ast, ctx);
+	return value.kind === 'absent' && ast.type === 'ident' && BY_NAME.has(fn) ? { kind: 'string', value: ast.name } : value;
 }
 
 /** `list[n]`: the item at `n`, counting from 0 (`list[0]` is the first); refused with why when there is none. */
@@ -369,8 +393,8 @@ function evalAst(ast:Ast, ctx:EvalCtx):ExprVal {
 			return itemAt(evalAst(ast.recv, ctx), evalAst(ast.index, ctx));
 		case 'call': {
 			if (ast.callee.type === 'ident') {
-				const args = ast.args.map((a) => evalAst(a, ctx));
-				return callFn(ast.callee.name, args, ctx);
+				const { name } = ast.callee;
+				return callFn(name, ast.args.map((a) => callArg(name, a, ctx)), ctx);
 			}
 			const callee = evalAst(ast.callee, ctx);
 			if (callee.kind === 'fn') {
@@ -415,8 +439,8 @@ function sentenceCall(ast:Extract<Ast, { type:'sentence' }>, ctx:EvalCtx):ExprVa
 	if (!fn) {
 		throw new ExprError(`'${ast.words.join(' ')}' names no function`);
 	}
-	const object = ast.object ? evalAst(ast.object, ctx) : fn.lastWord !== undefined ? identLookup(fn.lastWord, ctx) : undefined;
-	return callFn(fn.name, [evalAst(ast.subject, ctx), ...object ? [object] : []], ctx);
+	const object = ast.object ? callArg(fn.name, ast.object, ctx) : fn.lastWord !== undefined ? callArg(fn.name, { type: 'ident', name: fn.lastWord }, ctx) : undefined;
+	return callFn(fn.name, [callArg(fn.name, ast.subject, ctx), ...object ? [object] : []], ctx);
 }
 
 function evalBinary(op:string, leftAst:Ast, rightAst:Ast, ctx:EvalCtx):ExprVal {
@@ -594,7 +618,7 @@ export const builtins:Record<string, NativeFn> = {
 	 */
 	is(args) {
 		const [a = ABSENT, b = ABSENT] = args;
-		const e = asEntity(a.kind === 'list' && a.value.length === 1 ? a.value[0] : a);
+		const e = entityOf(a);
 		return { kind: 'bool', value: !!e && isNeedle(e, b) };
 	},
 	/** A number from 0 up to 1, from its director's seed: the same again on a replay. */

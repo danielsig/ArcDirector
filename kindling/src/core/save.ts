@@ -97,8 +97,9 @@ export function restoreWorld(world:World, save:WorldSave, spawn:(recipe:unknown)
 	resetAllocID(save.serial);
 }
 
-/** Apply `save` to `objects`: destroy the removed, load the changed, and rebuild with `spawn` what `objects` lacks. */
-export function applyState(world:World, objects:readonly GameObject[], save:ChunkSave, spawn:(recipe:unknown)=>GameObject | undefined):void {
+/** Apply `save` to `objects`: destroy the removed, load the changed, and rebuild with `spawn` what `objects` lacks. Gives the state of those it could not. */
+export function applyState(world:World, objects:readonly GameObject[], save:ChunkSave, spawn:(recipe:unknown)=>GameObject | undefined):WorldState {
+	const left:WorldState = {};
 	const byID = new Map(objects.map((go) => [go.id, go]));
 	for (const id of save.removed) {
 		const go = byID.get(id);
@@ -109,6 +110,7 @@ export function applyState(world:World, objects:readonly GameObject[], save:Chun
 	for (const [id, state] of Object.entries(save.changed)) {
 		const go = byID.get(id) ?? (state.recipe === undefined ? undefined : spawn(state.recipe));
 		if (!go) {
+			left[id] = state;
 			continue;
 		}
 		const components = new Map(keyed(go));
@@ -116,4 +118,5 @@ export function applyState(world:World, objects:readonly GameObject[], save:Chun
 			components.get(key)?.loadState(fields);
 		}
 	}
+	return left;
 }

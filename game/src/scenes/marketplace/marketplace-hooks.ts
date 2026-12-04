@@ -1,10 +1,10 @@
 import { Time, clamp, distanceXZ, lerpAngle, type GameObject } from '@arc-director/kindling';
 import { AT_POST } from '../../world/constants';
-import { parseArc, pascalCase, STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, type ArcDirector, type ArcResult, type Kit, type VerbCall } from 'arc-director';
+import { parseArc, pascalCase, STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, type ArcDirector, type ArcResult, type Kit, type VerbCall, wordKey } from 'arc-director';
 import { MarketplaceNPC, Merchant, Wanted, idOf } from '../../engine/components';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { NPCInput } from '../../characters/NPCInput';
-import { compactName, findCarried, itemMatchesName, tryInsert } from '../../items/inventory';
+import { findCarried, itemMatchesName, tryInsert } from '../../items/inventory';
 import { dropItem, USE_RANGE } from '../../items/pickup';
 import type { GameHost, CharacterCtx } from '../../director/adapter';
 import type { SceneHooks } from '../../director/game-types';
@@ -34,7 +34,7 @@ const MARKETPLACE_WALK = 1.7;
 function stallOwner(host:GameHost, itemName:string):GameObject | undefined {
 	let owner:GameObject | undefined;
 	host.world.forEachComponent(Merchant, (shop, go) => {
-		if (shop.goods.some((good) => compactName(good) === compactName(itemName))) {
+		if (shop.goods.some((good) => wordKey(good) === wordKey(itemName))) {
 			owner = go;
 		}
 	});

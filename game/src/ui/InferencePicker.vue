@@ -18,6 +18,7 @@ import {
 import { LM_STUDIO_ROOT } from '../director/lm-studio-root';
 import { setPrefs } from '../prefs';
 import { usePrefs } from './use-prefs';
+import HudDialog from './HudDialog.vue';
 import HudSwitch from './HudSwitch.vue';
 
 const emit = defineEmits<{
@@ -34,8 +35,9 @@ const armed = ref<string | null>(null);
 /** Asking LM Studio's server whether it is there, before picking it or showing its steps. */
 const connecting = ref(false);
 
-/** The LM Studio steps show in place of the buttons. */
+/** The LM Studio steps show in a dialog over everything, flying out of its button. */
 const steps = ref(false);
+const lmStudioButton = ref<HTMLElement | null>(null);
 /** LM Studio's model ids as its server answered; empty when it is off, null while asking. */
 const served = ref<string[] | null>(null);
 const serving = computed(() => !!served.value?.length);
@@ -156,8 +158,9 @@ function status(m:BrowserModel):string {
 
 <template>
 	<div class="inference-picker">
-		<div v-if="!steps" class="choices">
+		<div class="choices">
 			<button
+				ref="lmStudioButton"
 				type="button"
 				class="lmstudio"
 				:class="{ on: inferenceSetup.inference === 'lmstudio' }"
@@ -239,57 +242,60 @@ function status(m:BrowserModel):string {
 				<p v-if="problem" class="problem" role="alert">{{ problem }}</p>
 			</div>
 		</div>
-		<div v-else class="steps">
-			<ol>
-				<li :class="{ done: serving }">
-					<b>Download LM Studio</b>
-					<span>From <a href="https://lmstudio.ai/download" target="_blank" rel="noopener">lmstudio.ai/download</a>, then install and open it.</span>
-				</li>
-				<li :class="{ done: hasModel }">
-					<b>Download {{ LM_STUDIO_MODEL.label }}</b>
-					<span>
-						In <i>Model Search</i>, pick <a :href="`https://lmstudio.ai/models/${LM_STUDIO_MODEL.id}`" target="_blank" rel="noopener">{{ LM_STUDIO_MODEL.label }}</a>
-						and press <i>Download</i>, or run <code>lms get {{ LM_STUDIO_MODEL.id }}</code>.
-					</span>
-					<div class="shots">
-						<a v-for="shot in ['model-search', 'download']" :key="shot" :href="`/lmstudio/${shot}.webp`" target="_blank" :class="shot">
-							<img :src="`/lmstudio/${shot}.webp`" alt="">
-						</a>
+		<Teleport to="body">
+			<HudDialog :open="steps" title="Set up LM Studio" :width="760" :from="lmStudioButton" @close="steps = false">
+				<div class="steps">
+					<ol>
+						<li :class="{ done: serving }">
+							<b>Download LM Studio</b>
+							<span>From <a href="https://lmstudio.ai/download" target="_blank" rel="noopener">lmstudio.ai/download</a>, then install and open it.</span>
+						</li>
+						<li :class="{ done: hasModel }">
+							<b>Download {{ LM_STUDIO_MODEL.label }}</b>
+							<span>
+								In <i>Model Search</i>, pick <a :href="`https://lmstudio.ai/models/${LM_STUDIO_MODEL.id}`" target="_blank" rel="noopener">{{ LM_STUDIO_MODEL.label }}</a>
+								and press <i>Download</i>, or run <code>lms get {{ LM_STUDIO_MODEL.id }}</code>.
+							</span>
+							<div class="shots">
+								<a v-for="shot in ['model-search', 'download']" :key="shot" :href="`/lmstudio/${shot}.webp`" target="_blank" :class="shot">
+									<img :src="`/lmstudio/${shot}.webp`" alt="">
+								</a>
+							</div>
+						</li>
+						<li :class="{ done: serving }">
+							<b>Start the server with CORS on</b>
+							<span>
+								In <i>Model Server</i>, switch <i>Status</i> to Running, then open <i>Server Settings</i> and turn on
+								<i>Enable CORS</i>, or run <code>lms server start --cors</code>.
+							</span>
+							<div class="shots">
+								<a href="/lmstudio/server.webp" target="_blank"><img src="/lmstudio/server.webp" alt=""></a>
+							</div>
+						</li>
+						<li>
+							<b>Keep their thoughts short <span class="optional">(optional)</span></b>
+							<span>
+								NPCs that think long act late. Open the model's settings in LM Studio's <i>Library</i>, then under <i>Inference</i>
+								tick <i>Reasoning Budget</i> and set it to 512.
+							</span>
+							<div class="shots narrow">
+								<a href="/lmstudio/budget.webp" target="_blank"><img src="/lmstudio/budget.webp" alt=""></a>
+							</div>
+						</li>
+					</ol>
+					<p class="check" aria-live="polite">
+						<template v-if="served === null">Looking for LM Studio…</template>
+						<template v-else-if="serving">LM Studio is answering with {{ served.length }} model{{ served.length === 1 ? '' : 's' }}.</template>
+						<template v-else>LM Studio isn't answering on port 1234 yet.</template>
+						<button type="button" class="link" :disabled="served === null" @click="check">Check again</button>
+					</p>
+					<div class="actions">
+						<button type="button" class="primary" @click="useLMStudio">Use LM Studio</button>
 					</div>
-				</li>
-				<li :class="{ done: serving }">
-					<b>Start the server with CORS on</b>
-					<span>
-						In <i>Model Server</i>, switch <i>Status</i> to Running, then open <i>Server Settings</i> and turn on
-						<i>Enable CORS</i>, or run <code>lms server start --cors</code>.
-					</span>
-					<div class="shots">
-						<a href="/lmstudio/server.webp" target="_blank"><img src="/lmstudio/server.webp" alt=""></a>
-					</div>
-				</li>
-				<li>
-					<b>Keep their thoughts short <span class="optional">(optional)</span></b>
-					<span>
-						NPCs that think long act late. Open the model's settings in LM Studio's <i>Library</i>, then under <i>Inference</i>
-						tick <i>Reasoning Budget</i> and set it to 512.
-					</span>
-					<div class="shots narrow">
-						<a href="/lmstudio/budget.webp" target="_blank"><img src="/lmstudio/budget.webp" alt=""></a>
-					</div>
-				</li>
-			</ol>
-			<p class="check" aria-live="polite">
-				<template v-if="served === null">Looking for LM Studio…</template>
-				<template v-else-if="serving">LM Studio is answering with {{ served.length }} model{{ served.length === 1 ? '' : 's' }}.</template>
-				<template v-else>LM Studio isn't answering on port 1234 yet.</template>
-				<button type="button" class="link" :disabled="served === null" @click="check">Check again</button>
-			</p>
-			<div class="actions">
-				<button type="button" @click="steps = false">Back</button>
-				<button type="button" class="primary" @click="useLMStudio">Use LM Studio</button>
-			</div>
-		</div>
-		<aside v-if="!steps" class="addon-slot">
+				</div>
+			</HudDialog>
+		</Teleport>
+		<aside class="addon-slot">
 			<button
 				type="button"
 				class="addon skaldic"
@@ -1048,10 +1054,6 @@ code {
 	border: var(--line-thin) solid var(--ink);
 	border-radius: var(--radius-small);
 	box-shadow: var(--shadow);
-}
-
-.actions button:hover {
-	background: var(--parchment-deep);
 }
 
 .actions .primary {

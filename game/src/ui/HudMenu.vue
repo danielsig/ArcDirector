@@ -9,7 +9,7 @@ import HudSwitch from './HudSwitch.vue';
 import InferencePicker from './InferencePicker.vue';
 import MindMenu from './MindMenu.vue';
 import { usePref, usePrefs } from './use-prefs';
-import { setMusicMuted, setMusicVolume, setPrefs } from '../prefs';
+import { MUSIC_SLIDER, setMusicMuted, setMusicVolume, setPrefs, SFX_SLIDER, sliderAt, sliderVolume } from '../prefs';
 
 const props = defineProps<{
 	hud:HudModel;
@@ -320,31 +320,31 @@ function pct(n:number):string {
 							<label class="set stack" :class="{ dim: live.muted || live.musicMuted }">
 								<span class="name">
 									Music volume
-									<span class="readout">{{ pct(live.musicMuted ? 0 : live.music) }}%</span>
+									<span class="readout">{{ pct(live.musicMuted ? 0 : sliderAt(MUSIC_SLIDER, live.music)) }}%</span>
 								</span>
 								<input
-									:value="live.musicMuted ? 0 : live.music"
+									:value="live.musicMuted ? 0 : sliderAt(MUSIC_SLIDER, live.music)"
 									type="range"
 									min="0"
 									max="1"
 									step="0.01"
 									@pointerdown="holdMusicVolume"
 									@focus="holdMusicVolume"
-									@input="setMusicVolume(onRange($event), musicBefore)"
+									@input="setMusicVolume(sliderVolume(MUSIC_SLIDER, onRange($event)), musicBefore)"
 								>
 							</label>
 							<label class="set stack" :class="{ dim: live.muted }">
 								<span class="name">
 									SFX
-									<span class="readout">{{ pct(live.sfx) }}%</span>
+									<span class="readout">{{ pct(sliderAt(SFX_SLIDER, live.sfx)) }}%</span>
 								</span>
 								<input
-									:value="live.sfx"
+									:value="sliderAt(SFX_SLIDER, live.sfx)"
 									type="range"
 									min="0"
 									max="1"
 									step="0.01"
-									@input="setPrefs({ sfx: onRange($event) })"
+									@input="setPrefs({ sfx: sliderVolume(SFX_SLIDER, onRange($event)) })"
 								>
 							</label>
 							<div class="set" :class="{ dim: live.muted }">

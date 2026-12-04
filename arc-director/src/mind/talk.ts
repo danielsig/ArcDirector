@@ -1,3 +1,4 @@
+import { sameWords } from '../text.js';
 import type { ArcResult } from '../arc/arc-types.js';
 import type { Feeling } from '../character/feeling.js';
 import { SPEAKING, type Sound } from '../perception/hearing.js';
@@ -127,11 +128,6 @@ export const DEFAULT_TALK_CONFIG:TalkConfig = {
 	instructions: undefined,
 };
 
-/** A line as `repeats` compares it: case, spacing and punctuation aside. */
-export function wordsOf(spoken:string):string {
-	return spoken.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
 /** One addressee, or several when speaking to a group. */
 export type SayTo = string | string[];
 
@@ -212,7 +208,7 @@ export function uniqueNames(names:readonly string[]):string[] {
 		if (!name) {
 			continue;
 		}
-		if (out.some((row) => row.toLowerCase() === name.toLowerCase())) {
+		if (out.some((row) => sameWords(row, name))) {
 			continue;
 		}
 		out.push(name);
@@ -251,9 +247,9 @@ export function heardLine(
 		: joinTextWithIDs(who, ` ${manner ?? 'is talking'} nearby. You catch: "${muff}". Get closer to `, who, ` to hear clearly.${named}`);
 }
 
-/** Whether any of `targets` is one of `names`, ignoring case. */
+/** Whether any of `targets` is one of `names`, as {@link sameWords} reads them. */
 export function isNamed(targets:readonly string[], names:readonly string[]):boolean {
-	return targets.some((t) => names.some((n) => n.toLowerCase() === t.toLowerCase()));
+	return targets.some((t) => names.some((n) => sameWords(n, t)));
 }
 
 /**

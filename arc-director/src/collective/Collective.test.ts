@@ -2522,6 +2522,7 @@ describe('a collective with no commander', () => {
 			.withIntervals({ watch: 0, think: 0 })
 			// Native tool calls, as a model asked for plain JSON makes them.
 			.withMind({ arcFormat: 'json' })
+			.withLookupFacts(() => false)
 			.addFake({ chat: (req) => {
 				const results = req.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
 				if (results.length > 0) {

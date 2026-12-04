@@ -1,4 +1,5 @@
 import { Component, GameObject, yawToForward, type XZ } from '@arc-director/kindling';
+import { wordsOf } from 'arc-director';
 import { nameList } from '../../director/names';
 import { Named, idOf } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
@@ -8,6 +9,7 @@ import { instantiateDef } from '../../items/instance';
 import { freeWorldID } from '../../items/pickup';
 import { enclosureAt } from '../houses/interior';
 import { Chest } from '../chests/chest';
+import { QuestBoard } from './QuestBoard';
 import { propKey } from '../props/dressing-plan';
 import type { Sense } from '../thing';
 
@@ -77,7 +79,7 @@ export class Prop extends Component {
 	public word = '';
 
 	public sense():Sense {
-		const kind = this.word.replace(/(?<=[a-z])(?=[A-Z])/g, ' ').toLowerCase();
+		const kind = wordsOf(this.word);
 		return { tags: [kind], movable: false, examine: (name) => `${name} is ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}.` };
 	}
 }
@@ -109,6 +111,7 @@ const USABLE:Partial<Record<string, { word:string; fit:(go:GameObject)=>void }>>
 	chair: { word: 'Chair', fit: (go) => go.addComponent(Furniture, { kind: 'chair' }) },
 	bed: { word: 'Bed', fit: (go) => go.addComponent(Furniture, { kind: 'bed' }) },
 	bedroll: { word: 'Bedroll', fit: (go) => go.addComponent(Furniture, { kind: 'bed', top: 0.05 }) },
+	questBoard: { word: 'QuestBoard', fit: (go) => go.addComponent(QuestBoard) },
 	bookshelf: {
 		word: 'Bookshelf',
 		fit: (go) => {

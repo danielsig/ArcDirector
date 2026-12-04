@@ -228,7 +228,13 @@ function fighters(host:GameHost):GameObject[] {
 	return host.world.objects.filter((go) => !!go.getComponent(Vitals) && !!go.getComponent(HumanBody) && isLiving(go));
 }
 
+const isMonster = (host:GameHost, go:GameObject):boolean => fightTags(host, go).includes('Monster');
+
+/** Sides fight each other, and monsters everyone who is none. */
 export function isRival(host:GameHost, character:GameObject, target:GameObject):boolean {
+	if (isMonster(host, character) !== isMonster(host, target)) {
+		return host.world.npcCanSee(character) && host.world.npcCanSee(target);
+	}
 	const mine = sideOf(host, character);
 	const theirs = sideOf(host, target);
 	if (mine && theirs) {

@@ -11,6 +11,17 @@ export const DUNGEON:Scene = {
 	blurb: 'A party of three works its way through a five-room crypt.',
 	look: DUNGEON_LOOK,
 	music: dungeonTheme(),
+	// Wind whistling through stone, then dust and grit trickling down.
+	reveal: {
+		swell: [
+			{ kind: 'noise', cutoff: 2200, cutoffTo: 3600, filter: 'bandpass', q: 3.5, gain: 0.45 },
+			{ kind: 'noise', cutoff: 5000, filter: 'highpass', gain: 0.15 },
+		],
+		bloom: [
+			{ kind: 'crackle', rate: 25, cutoff: 3000, q: 1.2, gain: 0.35 },
+			{ kind: 'noise', cutoff: 3600, cutoffTo: 1800, filter: 'bandpass', q: 2, gain: 0.3 },
+		],
+	},
 	knowledge: DUNGEON_KNOWLEDGE,
 	// Solid rock past the crypt's walls: black, not more floor.
 	ground: 'void',

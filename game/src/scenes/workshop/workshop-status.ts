@@ -1,13 +1,21 @@
 import { showNamingText, type ArcResult, type BuildStep } from 'arc-director';
 import type { GameHost } from '../../director/adapter';
+import type { SceneGoals } from '../../director/game-types';
+import { spaced } from '../../spaced';
 import { pushChat } from '../../director/player-talk';
 
-/** Per game, the journal's steps and the gamemaster's result told already. */
-const told = new WeakMap<GameHost, { steps:Set<BuildStep>; result:ArcResult | undefined }>();
+/** Per game, the journal's steps, each with what it made, and the gamemaster's result told already. */
+const told = new WeakMap<GameHost, { steps:Map<BuildStep, readonly string[]>; result:ArcResult | undefined }>();
+
+/** What `step` made by name. */
+function madeBy({ args }:BuildStep):readonly string[] {
+	return Array.isArray(args.ids) ? args.ids.map(String) : [];
+}
 
 /** A change as the player reads it: `made Campfire1`, `dug NorthField`, `moved Cottage`. */
-function changeLine({ verb, args }:BuildStep):string | undefined {
-	const ids = Array.isArray(args.ids) ? args.ids.map(String) : [];
+function changeLine(step:BuildStep):string | undefined {
+	const { verb, args } = step;
+	const ids = madeBy(step);
 	switch (verb) {
 		case 'spawn':
 			return ids.length > 0 ? `made ${ids.join(', ')}` : undefined;
@@ -28,8 +36,7 @@ function changeLine({ verb, args }:BuildStep):string | undefined {
 
 /**
  * What the gamemaster really changed, and what was refused, in the chat as its acts, read from the journal and its
- * results as they happen: never from its own words. Told "I have placed the campfire and the four humans", the player
- * saw an empty meadow; a refused spawn had gone by unseen.
+ * results as they happen: never from its own words, which may say something stands that was refused.
  */
 export function tellBuilds(host:GameHost):void {
 	const gamemaster = host.arc?.gamemasters()[0];
@@ -37,17 +44,38 @@ export function tellBuilds(host:GameHost):void {
 	if (!gamemaster || !journal) {
 		return;
 	}
-	// Its mind's result keeps the reply's first failure: a refused spawn before `; say(…)` went untold.
+	// Its mind's result keeps the reply's first failure: a refused spawn before `; say(…)` is told too.
 	const result = gamemaster.mind?.lastResult ?? gamemaster.lastResult;
-	const was = told.get(host) ?? { steps: new Set(journal), result };
+	const steps = new Map(journal.map((step) => [step, madeBy(step)]));
+	const was = told.get(host) ?? { steps, result };
 	const made = journal.filter((step) => !was.steps.has(step)).map(changeLine).filter((line) => line !== undefined);
-	// A chain that failed further on takes back what it made.
-	const undone = [...was.steps].filter((step) => !journal.includes(step)).map(changeLine).filter((line) => line !== undefined);
+	// Taken back by a chain that failed further on, or by the player: whole, or some of what it made.
+	const undone = [...was.steps].flatMap(([step, ids]) => {
+		const left = steps.get(step);
+		const gone = ids.filter((id) => !left?.includes(id));
+		const line = left && gone.length === 0 ? undefined : changeLine({ ...step, args: { ...step.args, ...ids.length > 0 ? { ids: gone } : {} } });
+		return line === undefined ? [] : [line];
+	});
 	const refused = result && result !== was.result && result.status === 'failed' ? `could not ${result.verb ?? 'do it'}: ${showNamingText(result.reason ?? '', (id) => id)}` : undefined;
 	made.forEach((line) => pushChat(host, gamemaster.id, line, undefined, 'did'));
 	undone.forEach((line) => pushChat(host, gamemaster.id, `undid: ${line}`, undefined, 'undid'));
 	if (refused) {
 		pushChat(host, gamemaster.id, refused, undefined, 'refused');
 	}
-	told.set(host, { steps: new Set(journal), result });
+	told.set(host, { steps, result });
+}
+
+/** How long a quest that ended stays on the goal track, game seconds. */
+const ENDED_FOR = 8;
+
+/** The player's newest quest on the goal track: its steps, each reached as it is done, then the quest itself; and what to do now. */
+export function questGoals(host:GameHost):SceneGoals | undefined {
+	const quest = host.arc?.getQuests()?.quests.filter((q) => q.holders.includes('Player') && (!q.ended || host.arc!.time - q.ended.at < ENDED_FOR)).at(-1);
+	if (!quest) {
+		return undefined;
+	}
+	const steps = quest.arc.flatMap((step, i) => (step.verb === 'step' ? [{ name: String(step.args.text), progress: quest.done.includes(String(i)) ? 1 : 0 }] : []));
+	const name = spaced(quest.name) + (quest.ended ? `: ${quest.ended.ending}` : '');
+	const now = quest.ended ? name : steps.find((step) => step.progress === 0)?.name ?? quest.text;
+	return { left: { color: 'gold', goals: [...steps, { name, progress: quest.ended ? 1 : 0 }], now } };
 }

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { parseArcText } from './arc-parse.js';
 import { formatArc, formatArcBlocks } from './arc-format.js';
 import { arcFromJSON, arcJSONBlocks, arcJSONText, arcSoFar, finishedSteps, finishedText, arcToJSON, parseArc, replyBreakdown } from './wire.js';
+import { DEFAULT_MIN_CHOICES } from './choose.js';
 import { replySchema } from './schema.js';
 import { MAX_ARC_DEPTH } from './validate.js';
 import { VerbRegistry, STOCK_VERB_DEFS } from './stock-verbs.js';
@@ -50,7 +51,7 @@ describe('replyBreakdown', () => {
 		const real = [
 			'{"steps":[{"verb":"say","text":"Ha :) (he said) \\"no\\" ok","to":"Ann"}]}',
 			'{"steps":[{"verb":"offer","to":"Ann","give":{"gold":5},"get":{"Egg":1}}]}',
-			'{"steps":[{"verb":"command","who":"units.filter(u => isHurt(u))","arc":[{"verb":"loop","arc":[{"verb":"choose","goal":"Hit: the weak (or not)","choices":{"a":[{"verb":"wait"}]}}]}]}]}',
+			'{"steps":[{"verb":"command","who":"units.filter(u => isHurt(u))","arc":[{"verb":"loop","arc":[{"verb":"choose","goal":"Hit: the weak (or not)","choices":[{"name":"a","arc":[{"verb":"wait"}]}]}]}]}]}',
 			'```json\n{"steps":[{"verb":"wait"}]}\n```',
 			'go_to(Keep) && say(text="It is (very) far: }]}")',
 			'I should think about this (at length).\n\n{"steps":[{"verb":"wait"}]}',
@@ -69,7 +70,7 @@ describe('replyBreakdown', () => {
 		assert.match(first(deep) ?? '', new RegExp(`arcs nest at most ${MAX_ARC_DEPTH} deep`));
 		assert.match(first(...deep.slice(0, deep.lastIndexOf('[') + 1).split('')) ?? '', /nest at most/, 'cut at the bracket that opens it');
 		assert.throws(() => parseArc(deep, verbs), /may contain no arc inside it/, 'the validator draws the same line');
-		const choice = `{"verb":"choose","goal":"g","choices":{"a":[{"verb":"wait"}],"b":[${loops(1)}]}}`;
+		const choice = `{"verb":"choose","goal":"g","choices":[{"name":"a","arc":[{"verb":"wait"}]},{"name":"b","arc":[${loops(1)}]}]}`;
 		assert.match(first(reply(MAX_ARC_DEPTH - 1, choice)) ?? '', /nest at most/, 'a choice counts');
 		assert.equal(first(reply(MAX_ARC_DEPTH - 2, choice)), undefined);
 		const where = '{"verb":"if","cond":[{"verb":"test","watch":"x"}],"arc":[{"verb":"wait","while":[{"verb":"say","text":"a"}]}],"else":[{"verb":"remember","content":"c","tags":["t"]}]}';
@@ -89,6 +90,14 @@ describe('finishedSteps', () => {
 });
 
 describe('arcJSONBlocks', () => {
+	it('writes the args of a step in the order the schema takes them, however they were given', () => {
+		const all = verbs().add('build', { args: { what: 'string', name: 'string?', along: 'string[]?', width: 'number?' } });
+		const arc = parseArcText('build(Wall, width=3, along=[Gate, Keep], within=9, name=Rampart)', all);
+		const shown = replySchema(all).$defs!.step.anyOf!.find((step) => step.properties?.verb?.const === 'build')!.properties!;
+		const keys = Object.keys((JSON.parse(arcJSONBlocks(arc, all)) as { steps:object[] }).steps[0]);
+		assert.deepEqual(keys, Object.keys(shown).filter((key) => keys.includes(key)));
+	});
+
 	it('lays Arc JSON out by its nesting, and it reads back the same', () => {
 		const all = new VerbRegistry().addAll(STOCK_VERB_DEFS);
 		const arc = parseArcText('loop(arc=choose("why", wander=wander(), wait=wait()), until=!some(others)) ; say("Done")', all);
@@ -98,10 +107,10 @@ describe('arcJSONBlocks', () => {
 			'\t{"verb":"loop",',
 			'\t\t"arc":[',
 			'\t\t\t{"verb":"choose","goal":"why",',
-			'\t\t\t\t"choices":{',
-			'\t\t\t\t\t"wander":[{"verb":"wander"}],',
-			'\t\t\t\t\t"wait":[{"verb":"wait"}]',
-			'\t\t\t\t}',
+			'\t\t\t\t"choices":[',
+			'\t\t\t\t\t{"name":"wander","arc":[{"verb":"wander"}]},',
+			'\t\t\t\t\t{"name":"wait","arc":[{"verb":"wait"}]}',
+			'\t\t\t\t]',
 			'\t\t\t}',
 			'\t\t],',
 			'\t\t"until":"!some(others)","then":"always"',
@@ -180,7 +189,7 @@ describe('Arc JSON', () => {
 			{ verb: 'say', text: 'Hi' },
 		] });
 		const choose = arcToJSON(parseArcText('choose("hold", stand=wait(), chase=follow(Raider))', registry));
-		assert.deepEqual(choose, { steps: [{ verb: 'choose', goal: 'hold', choices: { stand: [{ verb: 'wait' }], chase: [{ verb: 'follow', target: 'Raider' }] } }] });
+		assert.deepEqual(choose, { steps: [{ verb: 'choose', goal: 'hold', choices: [{ name: 'stand', arc: [{ verb: 'wait' }] }, { name: 'chase', arc: [{ verb: 'follow', target: 'Raider' }] }] }] });
 	});
 
 	it('reads {steps}, a bare list of steps, one step, and Arc text where an arc goes', () => {
@@ -260,8 +269,10 @@ describe('Arc JSON', () => {
 
 	it('reads the choose and group JSON forms, and refuses what they do not take', () => {
 		const registry = verbs();
-		const arc = parseArc({ steps: [{ verb: 'choose', goal: 'hold', choices: { stand: [{ verb: 'wait' }] } }] }, registry);
+		const arc = parseArc({ steps: [{ verb: 'choose', goal: 'hold', choices: [{ name: 'stand', arc: [{ verb: 'wait' }] }, { name: 'stand', arc: [{ verb: 'follow', target: 'Raider' }] }] }] }, registry);
 		assert.equal((arc[0].args.stand as Arc)[0].verb, 'wait');
+		assert.equal((arc[0].args.stand_2 as Arc)[0].verb, 'follow', 'a name taken is numbered');
+		assert.throws(() => parseArc({ steps: [{ verb: 'choose', goal: 'hold', choices: [[{ verb: 'wait' }]] }] }, registry), /a choice is an object/);
 		const group = parseArc({ steps: [{ verb: 'group', arc: [{ verb: 'wait' }], then: 'always' }, { verb: 'wait' }] }, registry);
 		assert.equal(group[0].verb, 'group');
 		assert.equal(group[0].then, 'always');
@@ -338,6 +349,7 @@ describe('replySchema', () => {
 		assert.ok(sameProgram(program, arc('loop(choose("Silence that tin can.", defend=slash(Foe), attack=cleave(Knight)))')));
 		assert.ok(!sameProgram(program, arc('loop(choose("Crush him!", kill=cleave(Blade), guard=slash(Foe)))')));
 		assert.ok(!sameProgram(arc('say("Hold!")'), arc('say("Run!")')), 'what a say says is what it does');
+		assert.ok(sameProgram(arc('loop(say("Hold!", to=Tom, within=3))'), arc('loop(say(within=3, to=Tom, text="Hold!"))')), 'whatever order its args stand in');
 	});
 
 	it('refuses command anywhere but the root of an Arc', () => {
@@ -394,14 +406,16 @@ describe('replySchema', () => {
 	});
 
 	it('writes group and choose as steps of their own, with the nested arc by reference', () => {
-		const schema = replySchema(verbs()) as unknown as { $defs:{ step:{ anyOf:{ required:string[]; properties:Record<string, { $ref?:string; additionalProperties?:unknown; const?:string }> }[] } } };
+		const schema = replySchema(verbs()) as unknown as { $defs:{ step:{ anyOf:{ required:string[]; properties:Record<string, { $ref?:string; minItems?:number; items?:{ properties:Record<string, unknown> }; const?:string }> }[] } } };
 		const group = schema.$defs.step.anyOf.at(-2);
 		assert.deepEqual(group?.required, ['verb', 'arc']);
 		assert.equal(group?.properties.verb.const, 'group');
 		assert.equal(group?.properties.arc.$ref, '#/$defs/arc');
 		const choose = schema.$defs.step.anyOf.find((branch) => branch.properties.verb.const === 'choose');
 		assert.deepEqual(choose?.required, ['verb', 'goal', 'choices']);
-		assert.deepEqual(choose?.properties.choices.additionalProperties, { $ref: '#/$defs/arc_think' }, 'a choice may hold a think');
+		assert.equal(choose?.properties.choices.minItems, DEFAULT_MIN_CHOICES);
+		assert.deepEqual(choose?.properties.choices.items?.properties.arc, { $ref: '#/$defs/arc_think' }, 'a choice may hold a think');
+		assert.match(JSON.stringify(replySchema(verbs(), {}, undefined, 5)), /"choices":\{"type":"array","minItems":5/);
 	});
 
 	it('names each verb, its args in order and then last, and recurses through $defs', () => {
