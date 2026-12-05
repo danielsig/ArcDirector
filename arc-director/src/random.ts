@@ -9,6 +9,11 @@ export function seeded(seed:number):()=>number {
 	};
 }
 
+/** A seed made of `seed` and the whole numbers `i` and `j`, so each square of a lattice draws its own numbers. */
+export function seedAt(seed:number, i:number, j:number):number {
+	return (seed ^ Math.imul(i, 0x9E3779B1) ^ Math.imul(j, 0x85EBCA77)) >>> 0;
+}
+
 /** A seed made of `text` and `n` (FNV-1a): the same for the same pair, so each runner draws its own numbers at each moment. */
 export function seedOf(text:string, n = 0):number {
 	let hash = 0x811c9dc5 ^ n;

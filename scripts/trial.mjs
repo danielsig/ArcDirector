@@ -2,7 +2,8 @@
 //
 //   node scripts/trial.mjs <trial-file> [--models a,b] [--tasks a,b] [--samples N] [--budget N] [--cap N]
 //                          [--format text,json,schema] [--reasoning BUDGET] [--out DIR | --resume DIR] [--fake]
-//                          [--url URL] [--ctx N] [--parallel N] [--batch-wait S] [--progress 10,50]
+//                          [--url URL] [--ctx N] [--parallel N] [--batch-wait S] [--progress 10,50] [--plan [--label TEXT]]
+//   node scripts/trial.mjs --unplan <id|all>
 //
 // A trial file's default export (see scripts/trial-example.mjs):
 //   tasks     [{ id, scene, score?, fake? }]: `scene` is a `Scenario` (arc-director/testing `playScenario`), or
@@ -33,13 +34,27 @@
 // sampling. The run copies `arc-director/dist` into `<out>/dist` first and imports only that copy, so a rebuild meanwhile
 // cannot break it: build the library before a run. Out (default `<os temp>/arc-trials/<trial>-<time>`): `replies.jsonl`
 // (every thought in full, those the budget cut off too, as `cut`), `judged.jsonl` (each finished thought's counts),
-// `prompt-<format>-<variant>-<task>.txt` (the first request of each), `table.md`. `--resume DIR` goes on with an earlier
-// out, its library copy and its finished thoughts: it runs only the cells missing, and tables them all.
+// `prompt-<format>-<variant>-<task>.txt` (the first request of each), `table.md`, and `progress.json` (replaced whole
+// at the start, as each thought finishes and at the end: counts, ETA, `state` running, done or stopped, each model's pace
+// as `rates`, and the table so far). Each write also redraws `scripts/trial-progress.html` (gitignored), every run in
+// `<os temp>/arc-trials` and this one as a card, newest first, with the queue under the running ones: open it in a
+// browser from disk (`file://`), and it reloads itself every 3 s while a run is running or queued. `--resume DIR` goes on
+// with an earlier out, its library copy and its finished thoughts: it runs only the cells missing, and tables them all.
+//
+// Queue: `--plan [--label TEXT]`, with the flags of the run to come, does not run the trial: it counts its thoughts,
+// sizes their prompts on one fake thought per task, variant and format, adds the run to `<os temp>/arc-trials/queue.json`
+// and prints it with the queue's ETA. An agent planning several runs plans each of them before starting the first, so
+// the owner sees the whole queue on the page. A run removes the oldest entry of its trial file and models as it starts;
+// entries planned over 12 hours ago drop out; `--unplan <id|all>` removes them. Queued runs are estimated to run one
+// after another after those running: each model's seconds per thought per slot, a least-squares line on prompt size
+// over its last 20 runs' `rates`, else their average, else every model's, else a guess (the card says which), divided
+// by the run's slots.
 //
 // Models: LM Studio at `--url` (default http://localhost:1234; the desktop's over LM Link or its LAN address). Each
 // model runs alone (everything else unloaded): as it is loaded already, else as LM Studio loads it, with the trial's
 // `load`, `--ctx` and `--parallel` over that (32768 and 4 when it is not loaded); it is reloaded only when one of those
-// differs. Its context and slots become the library's `contextLength` and `maxParallel`, which size each thought to its
+// differs. A copy loaded beside other models is loaded again once they are unloaded, so it gets the whole GPU (LM
+// Studio's load request takes no GPU offload setting: it places the layers as it loads). Its context and slots become the library's `contextLength` and `maxParallel`, which size each thought to its
 // slot. At the end, or on Ctrl+C, whatever was loaded at the start is loaded again as it was. `--budget` (default 200)
 // caps requests per run: thoughts under way when it runs out are cut off and saved, the rest are not run. `--fake` runs
 // it all on the library's fake provider, with no server: a dry run. Thoughts start in waves, as the library's `batchWait`
@@ -49,7 +64,13 @@
 //
 // Progress: a `PROGRESS <n>% (<done>/<thoughts>, <s>s, ETA <s>s)` line as the thoughts to run pass each of `--progress`'s percents
 // (default 10,50), for an agent waiting on the run to report; none in the run's first 20 s.
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+//
+// Pace: each request's output tokens per second (over its generation time, else its wall time). While the median of a
+// model's latest `PACE_REQUESTS` falls under `SLOW_TOKENS_PER_SECOND`, a `WARNING slow generation: …` line, at most once
+// a minute, and the same as `warning` in progress.json and on the card. The model is likely loaded wrong, partly on the
+// CPU or beside other models: an agent seeing that line stops the run, unloads everything, loads the model alone and
+// starts again (`--resume` keeps the finished thoughts).
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -73,8 +94,23 @@ const { values: opt, positionals: [trialFile] } = parseArgs({
 		parallel: { type: 'string' },
 		progress: { type: 'string', default: '10,50' },
 		'batch-wait': { type: 'string' },
+		plan: { type: 'boolean', default: false },
+		unplan: { type: 'string' },
+		label: { type: 'string' },
 	},
 });
+
+const ROOT = join(tmpdir(), 'arc-trials');
+const QUEUE = join(ROOT, 'queue.json');
+const PAGE = fileURLToPath(new URL('trial-progress.html', import.meta.url));
+mkdirSync(ROOT, { recursive: true });
+if (opt.unplan) {
+	const queue = readQueue();
+	const kept = opt.unplan === 'all' ? [] : queue.filter((e) => e.id !== opt.unplan);
+	writeQueue(kept);
+	console.log(`unplanned ${queue.length - kept.length}; ${kept.length} still queued`);
+	process.exit(0);
+}
 if (!trialFile) {
 	console.error('usage: node scripts/trial.mjs <trial-file> [--models a,b] [--tasks a,b] [--samples N] [--budget N] [--cap N] [--format text,json,schema] [--fake] [--out DIR | --resume DIR]');
 	process.exit(1);
@@ -102,7 +138,10 @@ function fail(message) {
 
 // ---- The library, copied ----
 
-const out = resolve(opt.resume ?? opt.out ?? join(tmpdir(), 'arc-trials', `${basename(trialFile, '.mjs')}-${new Date().toISOString().replace(/[:.]/g, '-')}`));
+// A plan's dry pass writes to a folder of its own, removed when it is done.
+const out = opt.plan
+	? join(tmpdir(), `arc-trial-plan-${process.pid}`)
+	: resolve(opt.resume ?? opt.out ?? join(ROOT, `${basename(trialFile, '.mjs')}-${new Date().toISOString().replace(/[:.]/g, '-')}`));
 const dist = join(out, 'dist');
 mkdirSync(out, { recursive: true });
 if (!opt.resume || !existsSync(dist)) {
@@ -111,7 +150,9 @@ if (!opt.resume || !existsSync(dist)) {
 }
 const lib = await import(pathToFileURL(join(dist, 'index.js')).href);
 const testing = await import(pathToFileURL(join(dist, 'testing/index.js')).href);
-console.log(`out: ${out}`);
+if (!opt.plan) {
+	console.log(`out: ${out}`);
+}
 
 // ---- Variants ----
 
@@ -175,10 +216,12 @@ async function think({ model, task, variant, format, s }) {
 	const scene = { thoughts: 1, seconds: 3, done: () => false, ...copy(of(task.scene, variant, format)) };
 	scene.verbs = Object.assign({ ...scene.verbs }, ...patches.map((p) => p.verbs));
 	const spec = { id: model, contextLength: ctx, maxParallel: parallel, batchWait: 0, reasoning: reasoning > 0, reasoningBudget: reasoning > 0 ? reasoning : undefined };
-	const config = opt.fake
+	// A plan sizes its thoughts on the fake provider.
+	const isFake = opt.fake || opt.plan;
+	const config = isFake
 		? { chat: fakeChat(task, format, variant), models: { main: { id: 'fake', batchWait: 0 } } }
 		: { baseURL: `${opt.url}/v1`, models: { main: spec } };
-	const provider = (opt.fake ? new testing.Fake(config) : new lib.LMStudio(config)).configure(config);
+	const provider = (isFake ? new testing.Fake(config) : new lib.LMStudio(config)).configure(config);
 	const chat = provider.transport.chat.bind(provider.transport);
 	// Requests of the thought under way.
 	let turns = 0;
@@ -199,6 +242,8 @@ async function think({ model, task, variant, format, s }) {
 		}
 		requests++;
 		turns += isTurn ? 1 : 0;
+		// The size of the thought's first request, in characters of its messages' text: what the pace of a model is learned on.
+		run.promptChars ??= isTurn ? messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content : m.content?.map((c) => c.text ?? '').join('') ?? '').length, 0) : undefined;
 		// A copy: the library adds the next turns to its own list.
 		const forced = isTurn ? of(patches.find((p) => p.responseFormat)?.responseFormat, task) : undefined;
 		const call = { thread: req.thread, isThought: isTurn, messages: [...messages], tools: forced ? undefined : req.tools?.map((t) => t.name), toolChoice: req.toolChoice, schema: !!(forced ?? req.responseFormat) };
@@ -214,6 +259,10 @@ async function think({ model, task, variant, format, s }) {
 			req.onRequest?.(sent);
 		} });
 		Object.assign(call, { ms: Date.now() - t0, reply: res.content, reasoning: res.reasoning, toolCalls: res.toolCalls, tokens: res.outputTokens, truncated: res.truncated });
+		if (res.outputTokens) {
+			call.tokensPerSecond = Math.round(res.outputTokens * 1000 / (res.generateMs || call.ms));
+			paced(model, call.tokensPerSecond);
+		}
 		return res;
 	};
 	const settings = {
@@ -299,7 +348,11 @@ async function useModels(want, now) {
 	}
 }
 
-/** `model` loaded alone: as it is, else as LM Studio loads it, with the trial's `load`, `--ctx` and `--parallel` over that. */
+/**
+ * `model` loaded alone: as it is, else as LM Studio loads it, with the trial's `load`, `--ctx` and `--parallel` over that.
+ * A copy loaded beside other models is loaded again once they are unloaded: LM Studio places a model's layers on the GPU
+ * as it loads, so one loaded while others filled the GPU stays partly on the CPU after they are gone.
+ */
 async function useModel(model) {
 	const now = await loaded();
 	const config = {
@@ -308,7 +361,11 @@ async function useModel(model) {
 		...opt.ctx && { context_length: Number(opt.ctx) },
 		...opt.parallel && { parallel: Number(opt.parallel) },
 	};
-	await useModels([{ model, config }], now);
+	const isAlone = now.every((i) => i.model === model);
+	if (!isAlone) {
+		await useModels([], now);
+	}
+	await useModels([{ model, config }], isAlone ? now : []);
 	ctx = config.context_length ?? ctx;
 	parallel = config.parallel ?? parallel;
 }
@@ -321,7 +378,7 @@ const cellOf = (r) => [r.model, r.variant, r.format, r.task?.id ?? r.task, r.s].
 const judged = existsSync(judgedFile) && opt.resume ? readFileSync(judgedFile, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
 const finished = new Set(judged.map(cellOf));
 const cut = [];
-const atStart = opt.fake ? [] : await loaded();
+const atStart = opt.fake || opt.plan ? [] : await loaded();
 process.once('SIGINT', () => {
 	stopped = 'interrupted';
 	console.log('interrupted: cutting off the thoughts under way');
@@ -346,19 +403,287 @@ const thoughtsToRun = models.reduce((n, model) => n + jobsOf(model).length, 0);
 const milestones = opt.progress.split(',').map(Number).sort((a, b) => a - b);
 const runStart = Date.now();
 let thoughtsRun = 0;
+let errors = 0;
+let modelNow = null;
+let modelStart = runStart;
+/**
+ * Each model's pace in this run, for later runs' estimates: `seconds` since it was loaded, `thoughts`, `promptChars` (the
+ * average of the `sized` thoughts that sent a request), `parallel`.
+ */
+const rates = {};
+/** Output tokens per second under which a model is likely loaded wrong: partly on the CPU, or beside other models. */
+const SLOW_TOKENS_PER_SECOND = 20;
+/** Requests of a model whose median pace is held to `SLOW_TOKENS_PER_SECOND`: its latest ones. */
+const PACE_REQUESTS = 4;
+/** Each model's paces, in output tokens per second, of its latest `PACE_REQUESTS` requests. */
+const paces = {};
+/** The slow generation warning while it holds, else empty. */
+let warning = '';
+let warnedAt = 0;
 
-/** One more thought done: a line for each `--progress` percent it passes, unless the run is under 20 s old. */
-function progressed() {
-	thoughtsRun++;
+/** One more request on `model`, at `perSecond` output tokens: warns, at most once a minute, while its median pace is slow. */
+function paced(model, perSecond) {
+	const latest = paces[model] = [...paces[model] ?? [], perSecond].slice(-PACE_REQUESTS);
+	if (latest.length < PACE_REQUESTS) {
+		return;
+	}
+	const sorted = latest.toSorted((a, b) => a - b);
+	const median = (sorted[(PACE_REQUESTS - 1) >> 1] + sorted[PACE_REQUESTS >> 1]) / 2;
+	warning = median < SLOW_TOKENS_PER_SECOND
+		? `slow generation: ${model} ${Math.round(median)} tokens/s; the model is likely loaded wrong (partly on the CPU, or beside other models): stop the run, unload everything and load it alone`
+		: '';
+	if (warning && Date.now() - warnedAt >= 60e3) {
+		warnedAt = Date.now();
+		console.log(`WARNING ${warning}`);
+		report('running');
+	}
+}
+
+/** Seconds left at the pace so far, once a thought is done. */
+const etaOf = (seconds) => (thoughtsRun > 0 ? Math.round(seconds * (thoughtsToRun - thoughtsRun) / thoughtsRun) : null);
+
+/** `progress.json` in the out, replaced whole: where the run is, for a dashboard to read while it goes on. */
+function report(state) {
 	const seconds = (Date.now() - runStart) / 1000;
+	const progress = {
+		trial: basename(trialFile, '.mjs'), out, state, model: modelNow, models, formats, variants: Object.keys(variants), tasks: tasks.map((t) => t.id),
+		done: thoughtsRun, toRun: thoughtsToRun, total: finished.size + thoughtsToRun, cut: cut.length, errors, stopped, warning,
+		started: new Date(runStart).toISOString(), elapsed: Math.round(seconds), eta: state === 'running' ? etaOf(seconds) : 0, rates, table: tableOf(judged),
+	};
+	try {
+		writeWhole(join(out, 'progress.json'), JSON.stringify(progress, null, '\t'));
+		redraw([out]);
+	}
+	catch (err) {
+		// A reader holding a file open on Windows: the next thought's report replaces it.
+		console.log(`progress not written: ${err.message}`);
+	}
+}
+
+/** `file` written to a temp file of this process and renamed over it, so no reader, nor another run's write, sees half of it. */
+function writeWhole(file, text) {
+	writeFileSync(`${file}.${process.pid}.tmp`, text);
+	renameSync(`${file}.${process.pid}.tmp`, file);
+}
+
+function esc(s) {
+	return String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+function clock(s) {
+	return s == null ? '?' : `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s`;
+}
+
+function htmlTable(md) {
+	return `<table>${md.trim().split('\n').filter((l) => !/^\|( --- \|)+$/.test(l)).map((l, i) => `<tr>${l.slice(2, -2).split(' | ').map((c) => (i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`)).join('')}</tr>`).join('')}</table>`;
+}
+
+/** A run's progress: its `progress.json`, else, for a run that wrote none, what its files tell cheaply, as done. */
+function progressOf(dir) {
+	const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
+	if (existsSync(join(dir, 'progress.json'))) {
+		return JSON.parse(read('progress.json'));
+	}
+	const done = read('judged.jsonl').split('\n').filter(Boolean).length;
+	return { trial: basename(dir), out: dir, state: 'done', started: statSync(dir).birthtime.toISOString(), done, total: done, table: read('table.md') };
+}
+
+/** The queue of planned runs, in the order they will run, without those planned over 12 hours ago. */
+function readQueue() {
+	const queue = existsSync(QUEUE) ? JSON.parse(readFileSync(QUEUE, 'utf8')) : [];
+	return queue.filter((e) => Date.now() - Date.parse(e.planned) < 12 * 3600e3);
+}
+
+function writeQueue(queue) {
+	writeWhole(QUEUE, JSON.stringify(queue, null, '\t'));
+	redraw();
+}
+
+/** The progress of every run in ROOT and in `dirs`, newest first. */
+function runsOf(dirs = []) {
+	return [...new Set([...dirs, ...readdirSync(ROOT).map((d) => join(ROOT, d))])].flatMap((dir) => {
+		try {
+			return statSync(dir).isDirectory() ? [progressOf(dir)] : [];
+		}
+		catch {
+			return [];
+		}
+	}).sort((a, b) => b.started.localeCompare(a.started));
+}
+
+/** The page redrawn from every run (those in ROOT and in `dirs`) and the queue. */
+function redraw(dirs) {
+	writeWhole(PAGE, pageOf(runsOf(dirs)));
+	rmSync(join(ROOT, 'index.html'), { force: true });
+}
+
+/**
+ * Seconds a thought of `model` takes a slot with a prompt of `chars` characters, learned from `history` (newest first;
+ * `{ model, chars, seconds }` each): a least-squares line on prompt size over the model's last 20 runs, else their
+ * average, else every real model's average, else a guess. `source` says which.
+ */
+function secondsPerThought(history, model, chars) {
+	const mean = (xs) => xs.reduce((n, h) => n + h.seconds, 0) / xs.length;
+	const own = history.filter((h) => h.model === model).slice(0, 20);
+	const sized = own.filter((h) => h.chars);
+	if (sized.length >= 2 && chars) {
+		const x = sized.reduce((n, h) => n + h.chars, 0) / sized.length;
+		const y = mean(sized);
+		const sxx = sized.reduce((n, h) => n + (h.chars - x) ** 2, 0);
+		const fit = y + (sxx > 0 ? sized.reduce((n, h) => n + (h.chars - x) * (h.seconds - y), 0) / sxx : 0) * (chars - x);
+		if (fit > 0) {
+			return { seconds: fit, source: 'history' };
+		}
+	}
+	if (own.length > 0) {
+		return { seconds: mean(own), source: 'history' };
+	}
+	const real = history.filter((h) => h.model !== 'fake');
+	return real.length > 0 ? { seconds: mean(real), source: 'other models' } : { seconds: 30, source: 'guess' };
+}
+
+/** `queue` with each entry's estimated `seconds`, `source` and `finish` (ms): one after another, after the runs still running. */
+function scheduleOf(runs, queue) {
+	const now = Date.now();
+	const history = runs.flatMap((p) => Object.entries(p.rates ?? {}).filter(([, r]) => r.thoughts > 0)
+		.map(([model, r]) => ({ model, chars: r.promptChars, parallel: r.parallel, seconds: r.seconds * r.parallel / r.thoughts })));
+	// What a running run has left: its ETA at its last write, less the time since.
+	const left = runs.filter((p) => p.state === 'running').map((p) => (p.eta ?? 0) - (now - Date.parse(p.started)) / 1000 + p.elapsed);
+	let at = now + 1000 * Math.max(0, ...left);
+	return queue.map((e) => {
+		const each = e.models.map((model) => {
+			const slots = e.parallel ?? history.find((h) => h.model === model)?.parallel ?? 4;
+			const pace = secondsPerThought(history, model, e.promptChars);
+			return { seconds: e.thoughts / e.models.length * pace.seconds / slots, source: pace.source };
+		});
+		const seconds = each.reduce((n, x) => n + x.seconds, 0);
+		at += seconds * 1000;
+		const source = ['guess', 'other models', 'history'].find((s) => each.some((x) => x.source === s));
+		return { ...e, seconds, source, finish: at };
+	});
+}
+
+function timeOf(ms) {
+	return new Date(ms).toTimeString().slice(0, 5);
+}
+
+/** The page of `runs`: the running ones, then the queue, then the rest, a card each, reloading itself while any runs or waits. */
+function pageOf(runs) {
+	const queued = scheduleOf(runs, readQueue()).map((e) => `<details data-id="${esc(e.id)}" class="queued">
+	<summary><b>${esc(e.trial)}</b> <span class="state">queued</span> ${esc(e.label ?? '')} · ${esc(e.models.join(', '))} · ${e.thoughts} thoughts
+		· ~${clock(e.seconds)} · ends ~${timeOf(e.finish)} <small>${e.source === 'guess' ? 'a guess, no runs to learn from' : `from ${e.source}`}</small></summary>
+	<p>${esc(e.id)} · ${e.promptChars ?? '?'} prompt chars · planned ${esc(e.planned.slice(0, 16).replace('T', ' '))}<br>${esc(e.command)}</p>
+</details>`);
+	const cards = runs.map((p) => `<details data-id="${esc(p.out)}" class="${p.state}"${p.state === 'running' ? ' open' : ''}>
+	<summary><b>${esc(p.trial)}</b> <span class="state">${p.state}</span> ${esc(p.model ?? '')}
+		<progress max="${p.total || 1}" value="${p.done ?? 0}"></progress> ${p.done ?? '?'}/${p.total ?? '?'}
+		${p.elapsed == null ? '' : `· <span${p.state === 'running' ? ` data-started="${p.started}"` : ''}>${clock(p.elapsed)}</span>`}${p.state === 'running' ? ` · ETA ${clock(p.eta)}` : ''}
+		<small>${esc(p.started.slice(0, 16).replace('T', ' '))}</small></summary>
+	${p.warning ? `<p class="warning">WARNING ${esc(p.warning)}</p>` : ''}
+	<p>${esc(p.out)}${p.models ? `<br>models ${esc(p.models.join(', '))} · formats ${esc(p.formats.join(', '))} · variants ${esc(p.variants.join(', '))} · tasks ${esc(p.tasks.join(', '))}<br>cut off ${p.cut} · errors ${p.errors}${p.stopped ? ` · stopped: ${esc(p.stopped)}` : ''}` : ''}</p>
+	${p.table ? htmlTable(p.table) : ''}
+</details>`);
+	return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Trials</title>
+<style>
+	body { font: 14px system-ui, sans-serif; margin: 2em auto; max-width: 1200px; padding: 0 1em; color: #222; }
+	details { border: 1px solid #ccc; border-radius: 6px; margin: .5em 0; padding: .4em .8em; }
+	details.running { border-color: #2a7; background: #f3fbf6; }
+	details.queued { border-style: dashed; }
+	summary { cursor: pointer; }
+	.state { font-size: 12px; padding: 0 .4em; border-radius: 3px; background: #ddd; }
+	.running .state { background: #2a7; color: #fff; }
+	.stopped .state { background: #c63; color: #fff; }
+	progress { width: 160px; vertical-align: middle; }
+	small, p { color: #777; }
+	p.warning { color: #fff; background: #c33; font-weight: bold; padding: .3em .6em; border-radius: 3px; }
+	table { border-collapse: collapse; margin: .5em 0; }
+	th, td { border: 1px solid #ddd; padding: 2px 6px; text-align: right; }
+	th { background: #f4f4f4; }
+	td:nth-child(-n+3), th:nth-child(-n+3) { text-align: left; }
+</style></head><body>
+<h1>Trials</h1>
+${cards.filter((c, i) => runs[i].state === 'running').join('\n')}
+${queued.length > 0 ? `<h2>Queued</h2>\n${queued.join('\n')}\n<h2>Done</h2>` : ''}
+${cards.filter((c, i) => runs[i].state !== 'running').join('\n')}
+<script>
+	const saved = JSON.parse(sessionStorage.getItem('trials') ?? '{}');
+	const cards = [...document.querySelectorAll('details')];
+	for (const d of cards) {
+		d.open = saved.open?.[d.dataset.id] ?? d.open;
+	}
+	scrollTo(0, saved.y ?? 0);
+	const tick = () => {
+		for (const s of document.querySelectorAll('[data-started]')) {
+			const t = Math.round((Date.now() - Date.parse(s.dataset.started)) / 1000);
+			s.textContent = Math.floor(t / 60) + 'm ' + String(t % 60).padStart(2, '0') + 's';
+		}
+	};
+	setInterval(tick, 1000);
+	if (document.querySelector('details.running, details.queued')) {
+		setTimeout(() => {
+			sessionStorage.setItem('trials', JSON.stringify({ y: scrollY, open: Object.fromEntries(cards.map((d) => [d.dataset.id, d.open])) }));
+			location.reload();
+		}, 3000);
+	}
+</script>
+</body></html>
+`;
+}
+
+/** One more thought done: `progress.json`, and a line for each `--progress` percent it passes, unless the run is under 20 s old. */
+function progressed(run) {
+	thoughtsRun++;
+	errors += run.error && !run.cut ? 1 : 0;
+	const seconds = (Date.now() - runStart) / 1000;
+	const rate = rates[run.model];
+	rate.thoughts++;
+	rate.seconds = Math.round(Date.now() - modelStart) / 1000;
+	if (run.promptChars) {
+		rate.promptChars = Math.round((rate.promptChars * rate.sized + run.promptChars) / ++rate.sized);
+	}
 	while (milestones.length > 0 && thoughtsRun * 100 >= milestones[0] * thoughtsToRun) {
 		const percent = milestones.shift();
 		if (seconds >= 20) {
-			const eta = Math.round(seconds * (thoughtsToRun - thoughtsRun) / thoughtsRun);
-			console.log(`PROGRESS ${percent}% (${thoughtsRun}/${thoughtsToRun}, ${Math.round(seconds)}s, ETA ${eta}s)`);
+			console.log(`PROGRESS ${percent}% (${thoughtsRun}/${thoughtsToRun}, ${Math.round(seconds)}s, ETA ${etaOf(seconds)}s)`);
 		}
 	}
 }
+
+// ---- The queue ----
+
+const file = resolve(trialFile);
+if (opt.plan) {
+	// One fake thought of each task, variant and format, for the size of its prompt.
+	const sizes = [];
+	for (const format of formats) {
+		for (const task of tasks) {
+			for (const variant of Object.keys(variants)) {
+				sizes.push((await think({ model: 'fake', task, variant, format, s: 0 })).promptChars);
+			}
+		}
+	}
+	const sized = sizes.filter(Boolean);
+	const entry = {
+		id: Date.now().toString(36), trial: basename(trialFile, '.mjs'), file, label: opt.label, models, thoughts: thoughtsToRun,
+		promptChars: sized.length > 0 ? Math.round(sized.reduce((n, x) => n + x, 0) / sized.length) : null,
+		parallel: opt.fake ? 1 : opt.parallel && Number(opt.parallel), command: process.argv.slice(2).filter((a) => a !== '--plan').join(' '), planned: new Date().toISOString(),
+	};
+	writeQueue([...readQueue(), entry]);
+	rmSync(out, { recursive: true, force: true });
+	const queue = scheduleOf(runsOf(), readQueue());
+	const mine = queue.find((e) => e.id === entry.id);
+	console.log(JSON.stringify(entry, null, '\t'));
+	console.log(`est. ${clock(mine.seconds)} (${mine.source}); the queue of ${queue.length} ends ~${timeOf(queue.at(-1).finish)}, in ${clock((queue.at(-1).finish - Date.now()) / 1000)}. Page: ${PAGE}`);
+	process.exit(0);
+}
+// This run is the oldest planned one of its trial and models, if any.
+const queue = readQueue();
+const planned = queue.findIndex((e) => e.file === file && e.models.join() === models.join());
+if (planned >= 0) {
+	writeQueue(queue.toSpliced(planned, 1));
+}
+report('running');
 
 try {
 	for (const model of models) {
@@ -366,9 +691,13 @@ try {
 		if (stopped || todo.length === 0) {
 			continue;
 		}
+		modelNow = model;
+		report('running');
 		if (!opt.fake) {
 			await useModel(model);
 		}
+		modelStart = Date.now();
+		rates[model] = { seconds: 0, thoughts: 0, promptChars: 0, sized: 0, parallel: opt.fake ? 1 : parallel };
 		const slots = new lib.ModelSlots(opt.fake ? 1 : parallel, opt.fake ? 0 : Number(opt['batch-wait'] ?? lib.DEFAULT_BATCH_WAIT));
 		await Promise.all(Array.from({ length: opt.fake ? 1 : parallel }, async () => {
 			for (let job = todo.shift(); job && !stopped; job = todo.shift()) {
@@ -378,10 +707,11 @@ try {
 					break;
 				}
 				appendFileSync(repliesFile, `${JSON.stringify(run)}\n`);
-				progressed();
+				progressed(run);
 				const head = `${model} ${run.variant} ${run.format} ${run.task} s${run.s} req=${run.calls.length}`;
 				if (run.cut) {
 					cut.push(run);
+					report('running');
 					console.log(`${head} CUT OFF`);
 					continue;
 				}
@@ -389,12 +719,18 @@ try {
 				const row = { model, variant: run.variant, format: run.format, task: run.task, s: run.s, valid: run.valid, arc: run.arc !== null, capped: run.capped, repairs: run.repairs.length, requests: run.calls.length, tokens: run.calls.reduce((n, c) => n + (c.tokens ?? 0), 0), counts };
 				judged.push(row);
 				appendFileSync(judgedFile, `${JSON.stringify(row)}\n`);
+				report('running');
 				const why = run.error ?? run.repairs[0];
 				const verdict = run.valid ? 'valid' : run.capped ? 'CAPPED' : `${run.arc ? 'repaired' : 'NO ARC'}: ${why?.replace(/\s+/g, ' ').slice(0, 80)}`;
 				console.log(`${head} ${verdict} :: ${(run.arc ?? run.reply ?? '').replace(/\s+/g, ' ').slice(0, 100)}`);
 			}
 		}));
 	}
+}
+catch (err) {
+	stopped ||= err instanceof Error ? err.message : String(err);
+	report('stopped');
+	throw err;
 }
 finally {
 	if (atStart.length > 0) {
@@ -405,16 +741,21 @@ finally {
 
 // ---- The table ----
 
-const names = [...new Set(judged.flatMap((r) => Object.keys(r.counts)))];
-const cells = Map.groupBy(judged, (r) => `${r.model} | ${r.variant} | ${r.format}`);
-const heads = ['model', 'variant', 'format', 'n', 'valid', 'repaired', 'no arc', 'capped', ...names, 'req', 'out tok/thought'];
-const lines = [`| ${heads.join(' | ')} |`, `|${' --- |'.repeat(heads.length)}`];
-for (const [key, rows] of cells) {
-	const sum = (f) => rows.reduce((n, r) => n + f(r), 0);
-	const cols = [rows.length, sum((r) => r.valid), sum((r) => r.arc && !r.valid), sum((r) => !r.arc), sum((r) => !!r.capped), ...names.map((k) => sum((r) => r.counts[k] ?? 0)), sum((r) => r.requests), (sum((r) => r.tokens) / rows.length).toFixed(0)];
-	lines.push(`| ${key} | ${cols.join(' | ')} |`);
+/** The markdown table of `rows` (judged thoughts): a line per model, variant and format, every count summed. */
+function tableOf(rows) {
+	const names = [...new Set(rows.flatMap((r) => Object.keys(r.counts)))];
+	const heads = ['model', 'variant', 'format', 'n', 'valid', 'repaired', 'no arc', 'capped', ...names, 'req', 'out tok/thought'];
+	const lines = [`| ${heads.join(' | ')} |`, `|${' --- |'.repeat(heads.length)}`];
+	for (const [key, cell] of Map.groupBy(rows, (r) => `${r.model} | ${r.variant} | ${r.format}`)) {
+		const sum = (f) => cell.reduce((n, r) => n + f(r), 0);
+		const cols = [cell.length, sum((r) => r.valid), sum((r) => r.arc && !r.valid), sum((r) => !r.arc), sum((r) => !!r.capped), ...names.map((k) => sum((r) => r.counts[k] ?? 0)), sum((r) => r.requests), (sum((r) => r.tokens) / cell.length).toFixed(0)];
+		lines.push(`| ${key} | ${cols.join(' | ')} |`);
+	}
+	return lines.join('\n');
 }
-const table = lines.join('\n');
+
+const table = tableOf(judged);
 writeFileSync(join(out, 'table.md'), `${table}\n`);
+report(stopped ? 'stopped' : 'done');
 const spent = cut.reduce((n, r) => n + r.calls.length, 0);
 console.log(`\n${table}\n\n${judged.length} thoughts; this run spent ${requests} requests${cut.length > 0 ? `, ${spent} of them on ${cut.length} thoughts cut off (saved as \`cut\` in replies.jsonl)` : ''}${stopped ? `; stopped: ${stopped}` : ''}. Out: ${out}`);

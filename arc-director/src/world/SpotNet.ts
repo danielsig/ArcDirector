@@ -1,5 +1,6 @@
 import { seeded, seedOf } from '../random.js';
 import { groundAxes, type Axes } from './axes.js';
+import { pairOf, unpair } from './pairing.js';
 import { Ground } from './points.js';
 import { add, distance, dot } from './vec.js';
 import type { Vec } from './world-types.js';
@@ -55,20 +56,13 @@ export class SpotNet {
 	}
 }
 
-/** The spot at `i` east and `j` north of the first: each side's whole numbers folded onto the counting ones and the two paired (Szudzik), so near ones have low numbers. */
-function nameOf(at:readonly [number, number]):string {
-	const [a, b] = at.map((n) => (n >= 0 ? 2 * n : -2 * n - 1));
-	return `Spot${(a >= b ? a * a + a + b : b * b + a) + 1}`;
+/** The spot at `i` east and `j` north of the first, numbered by {@link pairOf}, so near ones have low numbers. */
+function nameOf([i, j]:readonly [number, number]):string {
+	return `Spot${pairOf(i, j) + 1}`;
 }
 
 /** {@link nameOf} undone; none for a word that is no spot's name. */
 function coordsOf(name:string):[number, number] | undefined {
 	const n = Number(name.match(/^Spot([1-9]\d*)$/)?.[1] ?? 0) - 1;
-	if (n < 0) {
-		return undefined;
-	}
-	const s = Math.floor(Math.sqrt(n));
-	const rest = n - s * s;
-	const unfold = (v:number):number => (v % 2 ? -(v + 1) / 2 : v / 2);
-	return rest < s ? [unfold(rest), unfold(s)] : [unfold(s), unfold(rest - s)];
+	return n < 0 ? undefined : unpair(n);
 }

@@ -149,3 +149,5 @@ export type {
 export type { CrowdSettings, MoveOpts, ServingSpot } from './world/mover.js';
 export { type Offer, type OfferMatch } from './world/offers.js';
 export { awayGoal, findRoute, isOpen, pointGoal, type Blocked, type Route, type RouteGoal, type RouteWorld } from './world/route.js';
+export { LandPlan } from './land/LandPlan.js';
+export { On, type BaseKind, type GridKind, type LandKind, type LandOptions, type LandSample, type LandSite, type LandZone, type NaturalKind, type Neighbors, type ZoneSpec } from './land/land-types.js';
