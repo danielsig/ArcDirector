@@ -8,6 +8,7 @@
 // - `noSkills`: no skill (how-tos that build a town, farm or castle house by house with spawn and dig), nor their names.
 // - `kindsWorded`: each land kind's ground worded as where it may go (`only on flat land`), so it cannot read as a kind.
 // - `all`: all three.
+// - `allKeepPoints`: `all` with the Points kept, named off a thing or a landmark (as the game shows them beside its land).
 //
 // Counted: as `land-verbs-trial.mjs` counts its `at` arm.
 //
@@ -25,6 +26,10 @@ const LAND_WORDED = LAND.replace(/Land kinds[\s\S]*$/, [
 ].join('\n'));
 
 const NO_SPOTS = { in: 'user', replace: [/\nSpots \(a spot[\s\S]*?(?=\nspawn puts it exactly)/, ''] };
+const ONLY_POINTS = [
+	{ in: 'user', replace: [/\nSpots \(a spot[\s\S]*?(?=\nPoints \(a point)/, ''] },
+	{ in: 'user', replace: [/named by its paces from a thing or a spot\)/, 'named by its paces from a thing or a landmark)'] },
+];
 const NO_SKILLS = { in: 'user', replace: [/\nSkill, [\s\S]*?recall one to read it\./, ''] };
 
 /** An arm: the `at` verbs, `text` as the land, and `patches`. */
@@ -39,6 +44,7 @@ export default {
 		noSkills: arm(LAND, NO_SKILLS),
 		kindsWorded: arm(LAND_WORDED),
 		all: arm(LAND_WORDED, NO_SPOTS, NO_SKILLS),
+		allKeepPoints: arm(LAND_WORDED, ...ONLY_POINTS, NO_SKILLS),
 	},
 	tasks: Object.entries(land.TASKS).map(([id, task]) => ({ id, scene: { ask: task.ask }, fake: [task.fake.join('\n')] })),
 	score: (run, task) => land.score({ ...run, variant: 'at' }, task),

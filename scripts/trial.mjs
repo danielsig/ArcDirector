@@ -1,6 +1,6 @@
 // Model trials: real thoughts of a few small scenes, by model × variant × format, scored and tabled.
 //
-//   node scripts/trial.mjs <trial-file> [--models a,b] [--tasks a,b] [--samples N] [--budget N] [--cap N]
+//   node scripts/trial.mjs <trial-file> [--models a,b] [--tasks a,b] [--variants a,b] [--samples N] [--budget N] [--cap N]
 //                          [--format text,json,schema] [--reasoning BUDGET] [--out DIR | --resume DIR] [--fake]
 //                          [--url URL] [--ctx N] [--parallel N] [--batch-wait S] [--progress 10,50] [--plan [--label TEXT]]
 //   node scripts/trial.mjs --unplan <id|all>
@@ -51,11 +51,12 @@
 // by the run's slots.
 //
 // Models: LM Studio at `--url` (default http://localhost:1234; the desktop's over LM Link or its LAN address). Each
-// model runs alone (everything else unloaded): as it is loaded already, else as LM Studio loads it, with the trial's
-// `load`, `--ctx` and `--parallel` over that (32768 and 4 when it is not loaded); it is reloaded only when one of those
+// model runs alone (everything else unloaded): as it is loaded already, else as LM Studio loads it, with at least
+// `TRIAL_PARALLEL` slots (8, and `SLOT_CONTEXT` tokens of context for each, since the slots share one context), then the
+// trial's `load`, `--parallel` (its slots and their context) and `--ctx` over that; it is reloaded only when one of those
 // differs. A copy loaded beside other models is loaded again once they are unloaded, so it gets the whole GPU (LM
-// Studio's load request takes no GPU offload setting: it places the layers as it loads). Its context and slots become the library's `contextLength` and `maxParallel`, which size each thought to its
-// slot. At the end, or on Ctrl+C, whatever was loaded at the start is loaded again as it was. `--budget` (default 200)
+// Studio's load request takes no GPU offload setting: it places the layers as it loads). Its context and slots become
+// the library's `contextLength` and `maxParallel`, which size each thought to its slot. At the end, or on Ctrl+C, whatever was loaded at the start is loaded again as it was. `--budget` (default 200)
 // caps requests per run: thoughts under way when it runs out are cut off and saved, the rest are not run. `--fake` runs
 // it all on the library's fake provider, with no server: a dry run. Thoughts start in waves, as the library's `batchWait`
 // starts them (`ModelSlots`): once a slot frees while others still generate, the next thoughts wait until every slot is
@@ -65,11 +66,14 @@
 // Progress: a `PROGRESS <n>% (<done>/<thoughts>, <s>s, ETA <s>s)` line as the thoughts to run pass each of `--progress`'s percents
 // (default 10,50), for an agent waiting on the run to report; none in the run's first 20 s.
 //
-// Pace: each request's output tokens per second (over its generation time, else its wall time). While the median of a
-// model's latest `PACE_REQUESTS` falls under `SLOW_TOKENS_PER_SECOND`, a `WARNING slow generation: …` line, at most once
-// a minute, and the same as `warning` in progress.json and on the card. The model is likely loaded wrong, partly on the
-// CPU or beside other models: an agent seeing that line stops the run, unloads everything, loads the model alone and
-// starts again (`--resume` keeps the finished thoughts).
+// Pace: a model's throughput, the output tokens of its latest `PACE_REQUESTS` requests over the wall time they span
+// together (all its slots at once; one request's own tokens per second drops as more slots share the GPU, by design).
+// Under `SLOW_THROUGHPUT` the model is likely partly on the CPU, its slots' context too big to fit beside its weights,
+// and the run repairs it: a `WARNING slow generation: …` line (`warning` in progress.json and on the card), no new
+// thoughts while those under way finish, then a `REPAIR slow generation: …: reloading <model> with <n> slots` line as it
+// loads the model alone again with half the slots (and their context, unless `--ctx`), and goes on with the thoughts
+// not yet run. Each repair is kept in progress.json's `repairs` and shown on the card, and `rates` is the pace since the
+// last load. Still slow at 1 slot, the run stops.
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -81,6 +85,7 @@ const { values: opt, positionals: [trialFile] } = parseArgs({
 	options: {
 		models: { type: 'string' },
 		tasks: { type: 'string' },
+		variants: { type: 'string' },
 		samples: { type: 'string', default: '1' },
 		budget: { type: 'string', default: '200' },
 		cap: { type: 'string' },
@@ -117,7 +122,8 @@ if (!trialFile) {
 }
 
 const trial = (await import(pathToFileURL(resolve(trialFile)).href)).default;
-const variants = trial.variants ?? { base: {} };
+const allVariants = trial.variants ?? { base: {} };
+const variants = opt.variants ? Object.fromEntries(opt.variants.split(',').map((name) => [name, allVariants[name] ?? fail(`no variant ${name}`)])) : allVariants;
 const formats = opt.format.split(',');
 const models = opt.fake ? ['fake'] : opt.models?.split(',') ?? trial.models ?? [];
 const tasks = opt.tasks?.split(',').map((id) => trial.tasks.find((t) => t.id === id) ?? fail(`no task ${id}`)) ?? trial.tasks;
@@ -125,9 +131,16 @@ const samples = Number(opt.samples);
 const budget = Number(opt.budget);
 const cap = Number(opt.cap ?? trial.cap ?? Infinity);
 const reasoning = Number(opt.reasoning);
+// Slots a model is loaded with unless it has as many already, and the context each slot adds: LM Studio's slots share one
+// context, which must hold a trial-size thought (a prompt of about 8k tokens and its reply) in every slot at once.
+const TRIAL_PARALLEL = 8;
+const SLOT_CONTEXT = 10240;
+const slots = (n) => ({ parallel: n, context_length: n * SLOT_CONTEXT });
+/** A loaded copy's load settings, raised to `TRIAL_PARALLEL` slots when it has fewer. */
+const withTrialSlots = (config) => (config?.parallel >= TRIAL_PARALLEL ? config : { ...config, ...slots(TRIAL_PARALLEL) });
 // The loaded model's, once it is loaded.
-let ctx = Number(opt.ctx ?? 32768);
-let parallel = Number(opt.parallel ?? 4);
+let ctx = Number(opt.ctx ?? (opt.parallel ?? TRIAL_PARALLEL) * SLOT_CONTEXT);
+let parallel = opt.fake ? 1 : Number(opt.parallel ?? TRIAL_PARALLEL);
 if (models.length === 0) {
 	fail('no models: pass --models, list them in the trial, or pass --fake');
 }
@@ -261,7 +274,7 @@ async function think({ model, task, variant, format, s }) {
 		Object.assign(call, { ms: Date.now() - t0, reply: res.content, reasoning: res.reasoning, toolCalls: res.toolCalls, tokens: res.outputTokens, truncated: res.truncated });
 		if (res.outputTokens) {
 			call.tokensPerSecond = Math.round(res.outputTokens * 1000 / (res.generateMs || call.ms));
-			paced(model, call.tokensPerSecond);
+			paced(model, { start: t0, end: t0 + call.ms, tokens: res.outputTokens });
 		}
 		return res;
 	};
@@ -319,6 +332,7 @@ async function loaded() {
 	const { models: list } = await api('models');
 	return list.flatMap((m) => (m.loaded_instances ?? []).map((inst) => ({
 		model: m.key,
+		type: m.type,
 		id: inst.id,
 		config: Object.fromEntries(LOAD_KEYS.filter((k) => inst.config?.[k] !== undefined).map((k) => [k, inst.config[k]])),
 	})));
@@ -349,17 +363,19 @@ async function useModels(want, now) {
 }
 
 /**
- * `model` loaded alone: as it is, else as LM Studio loads it, with the trial's `load`, `--ctx` and `--parallel` over that.
+ * `model` loaded alone: as it is, else as LM Studio loads it, with at least `TRIAL_PARALLEL` slots, then the trial's
+ * `load`, `--parallel` (or `n` slots, a repair's) and `--ctx` over that.
  * A copy loaded beside other models is loaded again once they are unloaded: LM Studio places a model's layers on the GPU
- * as it loads, so one loaded while others filled the GPU stays partly on the CPU after they are gone.
+ * as it loads, so one loaded while others filled the GPU stays partly on the CPU after they are gone. Embedding models are
+ * left as they are: the library loads its own in every run.
  */
-async function useModel(model) {
-	const now = await loaded();
+async function useModel(model, n = opt.parallel) {
+	const now = (await loaded()).filter((i) => i.type !== 'embedding' && i.type !== 'embeddings');
 	const config = {
-		...now.find((i) => i.model === model)?.config ?? { context_length: 32768, parallel: 4 },
+		...withTrialSlots(now.find((i) => i.model === model)?.config),
 		...trial.load,
+		...n && slots(Number(n)),
 		...opt.ctx && { context_length: Number(opt.ctx) },
-		...opt.parallel && { parallel: Number(opt.parallel) },
 	};
 	const isAlone = now.every((i) => i.model === model);
 	if (!isAlone) {
@@ -411,30 +427,35 @@ let modelStart = runStart;
  * average of the `sized` thoughts that sent a request), `parallel`.
  */
 const rates = {};
-/** Output tokens per second under which a model is likely loaded wrong: partly on the CPU, or beside other models. */
-const SLOW_TOKENS_PER_SECOND = 20;
-/** Requests of a model whose median pace is held to `SLOW_TOKENS_PER_SECOND`: its latest ones. */
-const PACE_REQUESTS = 4;
-/** Each model's paces, in output tokens per second, of its latest `PACE_REQUESTS` requests. */
+/**
+ * Output tokens per second, of all a model's requests together, under which it is likely loaded wrong: partly on the CPU,
+ * or beside other models. One loaded well gives several times this at any slot count.
+ */
+const SLOW_THROUGHPUT = 40;
+/** Requests of a model whose throughput is held to `SLOW_THROUGHPUT`: its latest ones, enough to span its slots. */
+const PACE_REQUESTS = 16;
+/** Each model's latest `PACE_REQUESTS` requests: when each started and ended (ms) and its output tokens. */
 const paces = {};
 /** The slow generation warning while it holds, else empty. */
 let warning = '';
-let warnedAt = 0;
+/** Why the model under way is to be reloaded with fewer slots once its thoughts under way finish, else empty. */
+let slow = '';
+/** Each repair of the run: `{ model, slots, reason }`, the slots it reloaded the model with. */
+const repairs = [];
+const slotsText = (n) => `${n} slot${n === 1 ? '' : 's'}`;
 
-/** One more request on `model`, at `perSecond` output tokens: warns, at most once a minute, while its median pace is slow. */
-function paced(model, perSecond) {
-	const latest = paces[model] = [...paces[model] ?? [], perSecond].slice(-PACE_REQUESTS);
+/** One more `request` done on `model`: marks it `slow` while its throughput is under `SLOW_THROUGHPUT`. */
+function paced(model, request) {
+	const latest = paces[model] = [...paces[model] ?? [], request].slice(-PACE_REQUESTS);
 	if (latest.length < PACE_REQUESTS) {
 		return;
 	}
-	const sorted = latest.toSorted((a, b) => a - b);
-	const median = (sorted[(PACE_REQUESTS - 1) >> 1] + sorted[PACE_REQUESTS >> 1]) / 2;
-	warning = median < SLOW_TOKENS_PER_SECOND
-		? `slow generation: ${model} ${Math.round(median)} tokens/s; the model is likely loaded wrong (partly on the CPU, or beside other models): stop the run, unload everything and load it alone`
-		: '';
-	if (warning && Date.now() - warnedAt >= 60e3) {
-		warnedAt = Date.now();
-		console.log(`WARNING ${warning}`);
+	const span = Math.max(...latest.map((r) => r.end)) - Math.min(...latest.map((r) => r.start));
+	const throughput = latest.reduce((sum, r) => sum + r.tokens, 0) * 1000 / Math.max(1, span);
+	warning = throughput < SLOW_THROUGHPUT ? `slow generation: ${model} ${Math.round(throughput)} tokens/s over ${slotsText(parallel)}` : '';
+	if (warning && !slow) {
+		slow = warning;
+		console.log(`WARNING ${warning}: no new thoughts until those under way finish`);
 		report('running');
 	}
 }
@@ -447,7 +468,7 @@ function report(state) {
 	const seconds = (Date.now() - runStart) / 1000;
 	const progress = {
 		trial: basename(trialFile, '.mjs'), out, state, model: modelNow, models, formats, variants: Object.keys(variants), tasks: tasks.map((t) => t.id),
-		done: thoughtsRun, toRun: thoughtsToRun, total: finished.size + thoughtsToRun, cut: cut.length, errors, stopped, warning,
+		done: thoughtsRun, toRun: thoughtsToRun, total: finished.size + thoughtsToRun, cut: cut.length, errors, stopped, warning, repairs,
 		started: new Date(runStart).toISOString(), elapsed: Math.round(seconds), eta: state === 'running' ? etaOf(seconds) : 0, rates, table: tableOf(judged),
 	};
 	try {
@@ -580,6 +601,7 @@ function pageOf(runs) {
 		${p.elapsed == null ? '' : `· <span${p.state === 'running' ? ` data-started="${p.started}"` : ''}>${clock(p.elapsed)}</span>`}${p.state === 'running' ? ` · ETA ${clock(p.eta)}` : ''}
 		<small>${esc(p.started.slice(0, 16).replace('T', ' '))}</small></summary>
 	${p.warning ? `<p class="warning">WARNING ${esc(p.warning)}</p>` : ''}
+	${(p.repairs ?? []).map((r) => `<p class="warning">REPAIR ${esc(r.reason)}: reloaded ${esc(r.model)} with ${slotsText(r.slots)}</p>`).join('')}
 	<p>${esc(p.out)}${p.models ? `<br>models ${esc(p.models.join(', '))} · formats ${esc(p.formats.join(', '))} · variants ${esc(p.variants.join(', '))} · tasks ${esc(p.tasks.join(', '))}<br>cut off ${p.cut} · errors ${p.errors}${p.stopped ? ` · stopped: ${esc(p.stopped)}` : ''}` : ''}</p>
 	${p.table ? htmlTable(p.table) : ''}
 </details>`);
@@ -693,38 +715,60 @@ try {
 		}
 		modelNow = model;
 		report('running');
-		if (!opt.fake) {
-			await useModel(model);
-		}
-		modelStart = Date.now();
-		rates[model] = { seconds: 0, thoughts: 0, promptChars: 0, sized: 0, parallel: opt.fake ? 1 : parallel };
-		const slots = new lib.ModelSlots(opt.fake ? 1 : parallel, opt.fake ? 0 : Number(opt['batch-wait'] ?? lib.DEFAULT_BATCH_WAIT));
-		await Promise.all(Array.from({ length: opt.fake ? 1 : parallel }, async () => {
-			for (let job = todo.shift(); job && !stopped; job = todo.shift()) {
-				const run = await slots.run(0, () => think(job));
-				// One cut off before its first request never ran.
-				if (run.cut && run.calls.length === 0) {
-					break;
-				}
-				appendFileSync(repliesFile, `${JSON.stringify(run)}\n`);
-				progressed(run);
-				const head = `${model} ${run.variant} ${run.format} ${run.task} s${run.s} req=${run.calls.length}`;
-				if (run.cut) {
-					cut.push(run);
-					report('running');
-					console.log(`${head} CUT OFF`);
-					continue;
-				}
-				const counts = Object.fromEntries(Object.entries((job.task.score ?? trial.score)(run, job.task)).map(([k, n]) => [k, Number(n)]));
-				const row = { model, variant: run.variant, format: run.format, task: run.task, s: run.s, valid: run.valid, arc: run.arc !== null, capped: run.capped, repairs: run.repairs.length, requests: run.calls.length, tokens: run.calls.reduce((n, c) => n + (c.tokens ?? 0), 0), counts };
-				judged.push(row);
-				appendFileSync(judgedFile, `${JSON.stringify(row)}\n`);
-				report('running');
-				const why = run.error ?? run.repairs[0];
-				const verdict = run.valid ? 'valid' : run.capped ? 'CAPPED' : `${run.arc ? 'repaired' : 'NO ARC'}: ${why?.replace(/\s+/g, ' ').slice(0, 80)}`;
-				console.log(`${head} ${verdict} :: ${(run.arc ?? run.reply ?? '').replace(/\s+/g, ' ').slice(0, 100)}`);
+		// Loaded, and loaded again with half the slots after each stretch that turned slow, down to 1.
+		for (let n; ;) {
+			if (!opt.fake) {
+				await useModel(model, n);
 			}
-		}));
+			modelStart = Date.now();
+			// The pace since the last load, so it is the pace of the slots in use.
+			rates[model] = { seconds: 0, thoughts: 0, promptChars: 0, sized: 0, parallel };
+			paces[model] = [];
+			slow = warning = '';
+			const slots = new lib.ModelSlots(parallel, opt.fake ? 0 : Number(opt['batch-wait'] ?? lib.DEFAULT_BATCH_WAIT));
+			await Promise.all(Array.from({ length: parallel }, async () => {
+				for (let job; !stopped && !slow && (job = todo.shift());) {
+					// A thought still waiting for its slot when the model turns slow goes back to wait for the reload.
+					const run = await slots.run(0, () => (slow ? null : think(job)));
+					if (!run) {
+						todo.unshift(job);
+						break;
+					}
+					// One cut off before its first request never ran.
+					if (run.cut && run.calls.length === 0) {
+						break;
+					}
+					appendFileSync(repliesFile, `${JSON.stringify(run)}\n`);
+					progressed(run);
+					const head = `${model} ${run.variant} ${run.format} ${run.task} s${run.s} req=${run.calls.length}`;
+					if (run.cut) {
+						cut.push(run);
+						report('running');
+						console.log(`${head} CUT OFF`);
+						continue;
+					}
+					const counts = Object.fromEntries(Object.entries((job.task.score ?? trial.score)(run, job.task)).map(([k, n]) => [k, Number(n)]));
+					const row = { model, variant: run.variant, format: run.format, task: run.task, s: run.s, valid: run.valid, arc: run.arc !== null, capped: run.capped, repairs: run.repairs.length, requests: run.calls.length, tokens: run.calls.reduce((n, c) => n + (c.tokens ?? 0), 0), counts };
+					judged.push(row);
+					appendFileSync(judgedFile, `${JSON.stringify(row)}\n`);
+					report('running');
+					const why = run.error ?? run.repairs[0];
+					const verdict = run.valid ? 'valid' : run.capped ? 'CAPPED' : `${run.arc ? 'repaired' : 'NO ARC'}: ${why?.replace(/\s+/g, ' ').slice(0, 80)}`;
+					console.log(`${head} ${verdict} :: ${(run.arc ?? run.reply ?? '').replace(/\s+/g, ' ').slice(0, 100)}`);
+				}
+			}));
+			if (!slow || stopped || todo.length === 0) {
+				break;
+			}
+			if (parallel <= 1) {
+				stopped = slow;
+				break;
+			}
+			n = Math.floor(parallel / 2);
+			repairs.push({ model, slots: n, reason: slow });
+			console.log(`REPAIR ${slow}: reloading ${model} with ${slotsText(n)}`);
+			report('running');
+		}
 	}
 }
 catch (err) {

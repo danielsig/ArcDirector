@@ -21,6 +21,8 @@ export interface Skill {
 	isByWordsOnly?:boolean;
 	/** The verbs a mind must have to be shown it (`spawn`). */
 	needs?:readonly string[];
+	/** Verbs that do what it teaches whole: a mind with any of them is not shown it (a town house by house, where `zone` lays one out). */
+	replacedBy?:readonly string[];
 }
 
 /** How {@link SkillsFeature.withMeaning} picks by meaning. */
@@ -106,10 +108,11 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 		return first ? { section: `${this.shown(mind, first)}${others}` } : undefined;
 	}
 
-	/** Whether `mind` has every verb skill `name` needs. */
+	/** Whether `mind` has every verb skill `name` needs, and none it is replaced by. */
 	private canUse(mind:Mind<TCtx>, name:string):boolean {
 		const verbs = mind.owner.activeVerbs();
-		return (this._skills.get(name)?.needs ?? []).every((verb) => verbs.has(verb));
+		const skill = this._skills.get(name);
+		return (skill?.needs ?? []).every((verb) => verbs.has(verb)) && !(skill?.replacedBy ?? []).some((verb) => verbs.has(verb));
 	}
 
 	/** The skills `recall` finds: by name or `when` word in the query. */

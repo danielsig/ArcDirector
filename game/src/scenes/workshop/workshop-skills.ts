@@ -3,7 +3,8 @@ import type { Skill } from 'arc-director';
 /**
  * How the workshop's gamemaster builds what it is asked for, a skill each (`withSkills`): picked by the words of the
  * request, one shown whole. Every example uses only kinds the game has, names no one real (a small model copies an
- * example's names), and starts from `me`, the Player it looks from.
+ * example's names), and starts from `me`, the Player it looks from. Those that build a town, village or farm house by house
+ * are left out where `zone` lays one out whole.
  */
 export const WORKSHOP_SKILLS:Readonly<Record<string, Skill>> = {
 	house: {
@@ -38,6 +39,7 @@ export const WORKSHOP_SKILLS:Readonly<Record<string, Skill>> = {
 		help: 'a town: streets, trades and people at work',
 		when: ['city', 'borough', 'township'],
 		needs: ['spawn'],
+		replacedBy: ['zone'],
 		text: 'A town is open ground (dig), a square of Paving with a Well, a street of Paving through it, six to ten Houses facing the square or a street, each named after its trade, one person in each with a role of their own, and loops of daily work. Keep houses 10 paces and more apart. A walled town has one Wall round it, through its four corners and back to the first, and a Gate in it.',
 		example: 'dig(Oakham, width=36, depth=32, from=me, toward=north, distance=4)\nspawn(Paving, as=Square, in=Oakham, width=8, depth=8)\nspawn(Well, as=TownWell, in=Square)\nspawn(Paving, as=MainStreet, through=["Oakham.south15", "Oakham.south4"])\nspawn(House, as=Bakery, from=Square, toward=west, distance=10, width=6, depth=5, facing=east)\nspawn(House, as=Smithy, from=Square, toward=east, distance=10, width=6, depth=5, facing=west)\nspawn(House, as=Inn, from=Square, toward=north, distance=10, width=8, depth=6, facing=south)\nspawn(Villager, as=Hilde, in=Bakery, role=baker, like=Gossip)\nspawn(Blacksmith, as=Odo, in=Smithy, role=smith, like=Grump)\nspawn(Villager, as=Marn, in=Inn, role=innkeeper, like=Haggler)\ncommand(Hilde) {\n\tloop {\n\t\tgo_to(TownWell)\n\t\twait(seconds=10)\n\t\tgo_to(Bakery)\n\t\twait(seconds=20)\n\t}\n}',
 	},
@@ -45,6 +47,7 @@ export const WORKSHOP_SKILLS:Readonly<Record<string, Skill>> = {
 		help: 'a few houses around a square',
 		when: ['hamlet', 'settlement'],
 		needs: ['spawn'],
+		replacedBy: ['zone'],
 		text: 'A village is a square of Paving with a Well in the middle, three or four Houses around it, each facing the square, and Villagers going about. Name each house after its owner.',
 		example: 'spawn(Paving, as=Square, from=me, toward=north, distance=12, width=8, depth=8)\nspawn(Well, in=Square)\nspawn(House, as=Bakery, by=Square, toward=west, width=6, depth=5, facing=east)\nspawn(House, as=Smithy, by=Square, toward=east, width=6, depth=5, facing=west)\nspawn(Villager, count=4, in=Square, formation=scatter)',
 	},
@@ -73,6 +76,7 @@ export const WORKSHOP_SKILLS:Readonly<Record<string, Skill>> = {
 		help: 'a farm with fields',
 		when: ['field', 'fields', 'crops', 'barn', 'orchard', 'farmland'],
 		needs: ['spawn'],
+		replacedBy: ['zone'],
 		text: 'A House as the farmhouse, Meadow beside it as the field, a Fence around the field, Trees in a line for an orchard, a Wheelbarrow and Sacks, and a Villager as the farmer.',
 		example: 'spawn(House, as=Farmhouse, from=me, toward=west, distance=10, width=6, depth=5, facing=east)\nspawn(Meadow, as=Field, by=Farmhouse, toward=north, width=10, depth=8)\nspawn(Tree, count=4, by=Farmhouse, toward=south, formation=line, paces=3)\nspawn(Villager, as=Farmer, by=Farmhouse, role=farmer)',
 	},

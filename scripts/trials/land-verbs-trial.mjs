@@ -1,9 +1,10 @@
 // Trial: how the gamemaster should write the land plan (2h): zones on named landmarks, roads between them, walled zones.
 //
 // Each task is played as `workshop-regression-trial.mjs` plays its own (the game's workshop with no page, its prompt, kit,
-// skills), one thought on what the player asks. The land verbs are the trial's own, each step taken as done: the land
-// itself is not built, only what the gamemaster writes is judged. Every arm shows the same land: 24 landmarks, each one
-// line with its own bearings, and the land kinds the game would offer, with what ground each needs.
+// skills), one thought on what the player asks, with the scene's own land plan left out. The land verbs are the trial's
+// own, each step taken as done: the land itself is not built, only what the gamemaster writes is judged. Every arm shows
+// the same land: 24 landmarks, each one line with its own bearings, and the land kinds the game would offer, with what
+// ground each needs.
 //
 // Arms: `at` (a zone grows from the landmarks `at=` names, `road(a, b)`, `border=wall`), `relations` (a zone is placed by
 // `near=` and `north_of=` … from landmarks or zones), `named` (`road(from=, to=)`), `wallVerb` (`wall_around(zone)` in place
@@ -121,9 +122,14 @@ export const VERBS = {
 };
 const RELATIONS = ['near', 'north_of', 'south_of', 'east_of', 'west_of'];
 
-/** Registers `verbs` as steps that are taken as done, in the gamemaster's kit, and lets it think once. */
+/**
+ * Registers `verbs` as steps that are taken as done, in the gamemaster's kit, in place of the scene's own land plan (its
+ * landmarks and land verbs), and lets it think once.
+ */
 function dress(verbs) {
 	return (director, lib) => {
+		const { withWorldbuilding } = director;
+		director.withWorldbuilding = (host, options) => withWorldbuilding.call(director, host, { ...options, land: undefined });
 		director.withVerbs((v) => {
 			for (const [name, { args, help }] of Object.entries(verbs)) {
 				v.add(name, { args, help, channel: lib.Channel.None, handler: () => ({ status: 'ok', verb: name }) });

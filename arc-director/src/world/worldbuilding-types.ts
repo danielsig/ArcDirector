@@ -3,6 +3,8 @@ import type { VerbArgMap } from '../arc/stock-verbs.js';
 import type { CharacterSpec } from '../director/director-types.js';
 import type { JsonValue, Scalar } from '../json.js';
 import type { NamingText } from '../character/text-with-ids.js';
+import type { GroundFacts, LandArea } from '../land/land-types.js';
+import type { LandPlan } from '../land/LandPlan.js';
 import type { Outcome, Pose, Shape, Transfer, Vec } from './world-types.js';
 
 /**
@@ -196,6 +198,8 @@ export interface BuildStep {
 	path?:Vec[];
 	/** How a thing it moved stood before: where `move(thing, back=true)` puts it. */
 	was?:Pose;
+	/** The sites a zone grows from, or a road runs through, by ID, as worked out: a replay asks nothing. */
+	sites?:number[];
 }
 
 /**
@@ -217,6 +221,17 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	 * one ahead, and what is next to each.
 	 */
 	getGround?(point:Vec):string | undefined;
+	/**
+	 * What the ground is at `point` to the land plan: its height, and the facts a land kind's `needs` name (`flat`,
+	 * `coast`), each said as a landmark's line says it (`Pin3 (flat, woods)`).
+	 */
+	getGroundFacts?(point:Vec):GroundFacts;
+	/**
+	 * The land plan changed in `area` (the plan's `[x, y]` paces, `-y` north): read it again there (`plan.at` per tile,
+	 * `plan.roads`) and draw what it says, and the ground as it was where it no longer says anything. With it and the
+	 * director's `land` option, a gamemaster lays out zones and roads.
+	 */
+	land?(area:LandArea, plan:LandPlan):Outcome;
 	/** What `spawn` may put down, by name: a thing, or a character, whose spec is the library half of it. */
 	getKinds?():Readonly<Record<string, CharacterKind<TCtx> | ThingKind>>;
 	/** Who a character of any kind may be inside, by name: what `spawn`'s `like` picks. */

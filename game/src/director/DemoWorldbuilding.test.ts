@@ -1,7 +1,7 @@
 import { GameObject } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ArcDirector, parseArcText, showNamingText, type ArcResult, type StepArg } from 'arc-director';
+import { ArcDirector, LandPlan, parseArcText, showNamingText, type ArcResult, type StepArg } from 'arc-director';
 import { Named } from '../engine/components';
 import { Container } from '../items/item-components';
 import { DemoWorld } from '../engine/demo-world';
@@ -26,6 +26,28 @@ function meadow():{ world:DemoWorld; host:GameHost; craft:DemoWorldbuilding } {
 const EAST = [1, 0];
 
 describe('DemoWorldbuilding', () => {
+	it('says what the ground is to the land plan: flat, its ground, and a coast by the water', () => {
+		const { craft } = meadow();
+		assert.deepEqual(craft.getGroundFacts([5.5, 30.5]).facts, ['flat', 'meadow'], 'past the map, as its edge goes on');
+		assert.deepEqual(craft.getGroundFacts([5.5, 14.5]).facts, ['flat', 'meadow', 'coast']);
+		assert.deepEqual(craft.getGroundFacts([5.5, 8.5]).facts, ['water']);
+		assert.deepEqual(craft.getGroundFacts([5.5, 3.5]).facts, ['flat', 'meadow', 'coast'], 'a wall built there is no hill');
+	});
+
+	it('draws the land plan where it says, growing the map, and gives the ground back where it no longer says anything', () => {
+		const { world, craft } = meadow();
+		const plan = new LandPlan({ kinds: { forest: {} } });
+		const [site] = plan.nearestSites([40, 40], 1);
+		const area = plan.areaOf(plan.zone({ name: 'Greenwood', kind: 'forest', size: 'small', at: site!.id }));
+		const before = world.terrain.tileAt({ tx: 5, tz: 5 });
+		assert.equal(craft.land(area, plan).ok, true);
+		assert.notEqual(world.terrain.tileAtWorld(site!.point[0]!, site!.point[1]!), undefined, 'the map grew to hold it');
+		const zoned = world.terrain.tileAtWorld(site!.point[0]!, site!.point[1]!);
+		assert.equal(craft.land(area, new LandPlan({ kinds: { forest: {} } })).ok, true);
+		assert.notEqual(world.terrain.tileAtWorld(site!.point[0]!, site!.point[1]!), zoned);
+		assert.equal(world.terrain.tileAt({ tx: 5, tz: 5 }), before);
+	});
+
 	it('spawns a kit thing by name where it is put, turned as asked, and moves it back on undo', () => {
 		const { world, craft } = meadow();
 		assert.equal(craft.spawn('Chest', 'Chest1', { point: [3.2, 4.5], facing: EAST, asked: {} }).ok, true);

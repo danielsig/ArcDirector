@@ -379,6 +379,32 @@ describe('prompt snapshots', () => {
 		matchesSnapshot('gamemaster-text', String(sent));
 	});
 
+	it('a gamemaster that lays out land: its landmarks and land kinds, in place of spots', async () => {
+		const sent = new Sent();
+		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
+		const craft = Object.assign(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), {
+			getGround: () => 'meadow',
+			getGroundFacts: ([x, z]:number[]) => ({ height: 0, facts: z! < -40 ? ['flat', 'coast'] : x! < 0 ? ['steep', 'woods'] : ['flat', 'meadow'] }),
+		});
+		const built = await director('text', ['zone(Oakham, kind=town, at=Pin1, size=small)'], sent)
+			.withVerbs((v) => v.addStockGamemaster())
+			.withWorldbuilding(craft, { land: { seed: 1, kinds: {
+				town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets, houses and shops in a grid', needs: ['flat'] },
+				farm: { help: 'fields in a grid', needs: ['flat'] },
+				forest: { help: 'trees' },
+				harbor: { help: 'docks and boats', needs: ['coast'] },
+			}, factWords: { coast: 'the coast' }, shown: 12 } })
+			.withWorld(world)
+			.addCharacter('Guard', { identity: { role: 'Gate guard' } })
+			.addGamemaster('Gamemaster', { vantage: 'Player', mind: { rethinkingThreshold: 0, skipStrategic: true } })
+			.connect();
+		built.queue!.enqueueMajor('Gamemaster');
+		built.tick(1);
+		await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Gamemaster'));
+		built.dispose();
+		matchesSnapshot('land-text', String(sent));
+	});
+
 	it('System One: the choice question, and a chat model asked to pick', async () => {
 		const sent = new Sent();
 		const scene = director('text', ['wait(seconds=1)'], sent);

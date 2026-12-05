@@ -165,4 +165,19 @@ describe('LandPlan', () => {
 		}
 		assert.equal(plan.zones.length, 0);
 	});
+
+	it('routes a road over the sites between its ends, round a step in height rather than over it', () => {
+		const plan = new LandPlan({ seed: 1 });
+		const [start] = plan.nearestSites([0, 0], 1);
+		const end = plan.getSite(plan.getSite(start.neighbors.east).neighbors.east);
+		const flat = plan.route([start.id], [end.id], () => 0);
+		assert.deepEqual(flat, [start.id, start.neighbors.east, end.id]);
+		const hill = plan.getSite(start.neighbors.east).point;
+		const round = plan.route([start.id], [end.id], (point) => (point[0] === hill[0] && point[1] === hill[1] ? 5 : 0));
+		assert.ok(!round.includes(start.neighbors.east));
+		assert.deepEqual([round[0], round.at(-1)], [start.id, end.id]);
+		const road = plan.road({ from: 'A', to: 'B', sites: round });
+		assert.deepEqual(road.points, round.map((id) => plan.getSite(id).point));
+		assert.deepEqual(plan.roads, [road]);
+	});
 });

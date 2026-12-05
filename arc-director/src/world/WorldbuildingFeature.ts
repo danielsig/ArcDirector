@@ -10,6 +10,8 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import type { CharacterSpec, RunnerCall } from '../director/director-types.js';
 import { Feature, type PromptPart } from '../director/Feature.js';
 import { internalsOf } from '../internals.js';
+import type { LandPlan } from '../land/LandPlan.js';
+import { LAND_VERBS, LandSurvey, type LandSurveyOptions } from '../land/LandSurvey.js';
 import { BearingMode, type SeenObject } from '../perception/perception-types.js';
 import { bearingOf } from '../perception/sight.js';
 import { SightFeature } from '../perception/SightFeature.js';
@@ -39,6 +41,8 @@ const ME = 'me';
 export interface WorldbuildingJSON {
 	steps:BuildStep[];
 	last:Readonly<Record<string, number>>;
+	/** The land plan's landmarks, by the names they were shown by. */
+	landmarks?:Readonly<Record<string, number>>;
 }
 
 /** A list of names and words, read as `id`s are: in its writer's names. */
@@ -144,6 +148,12 @@ export interface WorldbuildingOptions<TCtx = unknown> {
 	steps?:number;
 	/** How many paces a spot of the ground is across ({@link Worldbuilding.getGround}). Default 10. */
 	spots?:number;
+	/**
+	 * The land plan: with it and the host's `land`, a builder lays out zones of these kinds on named landmarks (`zone`)
+	 * and joins them (`road`), and is shown the landmarks and kinds in place of the spots. Landmarks and zones are places
+	 * the other verbs put things by.
+	 */
+	land?:LandSurveyOptions;
 }
 
 /** A change to make: what the host did, the IDs it made, and what its maker is told besides. Its `undo` leaves what `kept` names of them. */
@@ -175,6 +185,7 @@ type Placer = (i:number)=>Settled<unknown> | NamingText;
 /**
  * The world-building verbs (`withWorldbuilding`): `spawn`, `move`, `copy`, `remove`, `dig`, `tune`, each there
  * when the host gives the callback it runs on ({@link Worldbuilding}), placed by names (`Placement`), never by numbers.
+ * With a land plan (its `land` option), `zone` and `road` lay out land on named landmarks ({@link LandSurvey}).
  * Every change is journaled with the seed it was made with and replayed on load, but for what the game saves itself
  * (`isSavedByGame`). A character's kind is a body the host makes and a character the library adds. Steps chained with
  * `&&` stand or fall together: when one fails, the changes its chain already made are taken back. A game takes back all
@@ -199,6 +210,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** Changes each mind's runner made since that mind last thought. */
 	private readonly _made = new Map<string, number>();
 	private _changed = false;
+	/** The land plan, when the options give one. */
+	private _land:LandSurvey | undefined;
 
 	/** Every change still standing, oldest first. */
 	public get journal():readonly BuildStep[] {
@@ -256,7 +269,19 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public configure(host:Worldbuilding<unknown, TCtx>, options:WorldbuildingOptions<TCtx>):this {
 		this._host = host;
 		this._options = { ...this._options, ...options };
+		const land = this._options.land;
+		this._land = land && new LandSurvey(land, { host: () => this._host, axes: () => axesOf(this.director.world), steps: () => this._journal });
 		return this;
+	}
+
+	/** The land plan the builders lay out, when there is one. */
+	public get land():LandPlan | undefined {
+		return this.landShown() ? this._land!.plan : undefined;
+	}
+
+	/** Whether builders lay out land: the options give a plan, and the host draws it. */
+	private landShown():boolean {
+		return !!this._land && !!this._host.land;
 	}
 
 	public override install():void {
@@ -271,6 +296,9 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				if (given[name as keyof typeof given]) {
 					v.add(name, { ...def, ...name === 'spawn' ? this.spawnShape(def.args, def.meanings ?? {}, params) : {}, handler: (call:RunnerCall<TCtx>) => this.run(call) });
 				}
+			}
+			for (const [name, def] of Object.entries(this.landShown() ? this._land!.verbDefs() : {})) {
+				v.add(name, { ...def, handler: (call:RunnerCall<TCtx>) => this.run(call) });
 			}
 		});
 	}
@@ -322,7 +350,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override isMaking({ verb, args }:Step, name:string):boolean {
 		const base = name.replace(/\d+$/, '');
 		const [as, kind] = [str(args.as as JsonValue), String(args.kind)];
-		return verb === 'dig'
+		return verb === 'dig' || verb === 'zone'
 			? args.name === name
 			: verb === 'copy'
 				? (as ? as === name : base === String(args.thing).replace(/\d+$/, ''))
@@ -342,14 +370,18 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const places = this._host.getPlaces?.() ?? [];
 		const dials = Object.entries(this._host.getDials?.() ?? {});
 		const templates = kinds.some(([, kind]) => kind.type === 'character') ? Object.entries(this._host.getTemplates?.() ?? {}) : [];
+		// Shown only to who may build: showing a landmark names it.
+		const land = this.canBuild(mind.owner) ? this.landLines(mind, kinds.length > 0) : [];
 		const lines = [
 			...places.length > 0 ? [this.placesLine(mind, places)].filter(Boolean) : [],
-			...this.groundLines(mind),
+			// The landmarks stand for the spots: beside them, a small model places zones on spots.
+			...this.groundLines(mind, land.length === 0),
 			// Said so that a small model does not order a unit to carry what it just spawned.
 			...kinds.length > 0 ? ['spawn puts it exactly where its args say, at once: no one needs to carry or place it there.', 'Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind)), 'Nothing else can be made: asked for something not listed, build the closest listed kind instead and say what you made; if none is close, say so.'] : [],
 			...templates.length > 0 ? ['Who a character may be inside (like=):', ...templates.map(([name, template]) => `- ${name}${template.help ? `: ${template.help}` : ''}`)] : [],
 			// A row each, as the kinds: else a model learns a dial's name only from a refusal.
 			...dials.length > 0 ? ['Dials you can tune (now, and what each takes):', ...dials.map(([name, dial]) => dialRow(name, dial as Dial))] : [],
+			...land,
 		];
 		return lines.length > 0 && this.canBuild(mind.owner) ? { section: lines.join('\n') } : undefined;
 	}
@@ -419,6 +451,22 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		return rows.length > 0 ? `Farther: ${rows.join('; ')}` : '';
 	}
 
+	/** The land round whom `mind` looks from, as {@link LandSurvey.lines} says it, where builders lay out land. */
+	private landLines(mind:Mind<TCtx>, canSpawn:boolean):string[] {
+		if (!this.landShown()) {
+			return [];
+		}
+		const { id, pose } = this.vantageOf(mind);
+		return this._land!.lines(pose?.point, !pose ? 'you' : id === mind.owner.id ? 'you' : `the ${mind.nameOf(id!) || id}`, canSpawn);
+	}
+
+	/** Whom `mind` looks from (a gamemaster's vantage, else its own runner) and where they stand, if anywhere. */
+	private vantageOf(mind:Mind<TCtx>):{ id?:string; pose?:Pose } {
+		const world = this.director.world;
+		const id = mind.owner instanceof Gamemaster ? mind.owner.vantage : mind.owner.id;
+		return { id, pose: world && id !== undefined ? poseOf(world, id) : undefined };
+	}
+
 	/** The net of spots over the ground, where the game says what its ground is. */
 	private spots():SpotNet | undefined {
 		const axes = axesOf(this.director.world);
@@ -426,17 +474,17 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * The ground as `mind` may name it: the spot it looks from and the one ahead, with what is next to each, and, for a kind that
-	 * runs through them, how points are named, those round whom it looks from and round what the newest line names.
+	 * The ground as `mind` may name it: with `isSpotsShown`, the spot it looks from and the one ahead, with what is next to
+	 * each; and, for a kind that runs through them, how points are named, those round whom it looks from and round what the
+	 * newest line names.
 	 */
-	private groundLines(mind:Mind<TCtx>):string[] {
+	private groundLines(mind:Mind<TCtx>, isSpotsShown:boolean):string[] {
 		const world = this.director.world;
-		const id = mind.owner instanceof Gamemaster ? mind.owner.vantage : mind.owner.id;
-		const pose = world && id !== undefined ? poseOf(world, id) : undefined;
+		const { id, pose } = this.vantageOf(mind);
 		const net = this.spots();
 		const named = (who:string):string => mind.nameOf(who) || who;
 		const out:string[] = [];
-		if (net && pose) {
+		if (net && pose && isSpotsShown) {
 			const here = net.nameAt(pose.point);
 			const ahead = pose.facing && net.nameAt(add(pose.point, unit(pose.facing) ?? pose.facing, this._options.spots ?? SPOT_PACES));
 			const row = (spot:string, what:string):string => `- ${spot} (${this._host.getGround!(net.find(spot)!.pose.point) ?? 'off the map'}), ${what}: ${net.neighborsOf(spot).map(([side, next]) => `${next} ${side}`).join(', ')}`;
@@ -445,7 +493,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (world && axesOf(world) && this.hasRunning()) {
 			const who = pose ? named(id!) : 'Barn';
 			out.push(
-				`Points (a point is a place on the ground, named by its paces from a thing or a spot): ${who}.north3 is 3 paces north of the ${who}, ${who}.north3_east3 is 3 north and 3 east of it, Well.south2_west4 is 2 south and 4 west of the Well. Any thing, any numbers.`,
+				`Points (a point is a place on the ground, named by its paces from a thing or a ${isSpotsShown ? 'spot' : 'landmark'}): ${who}.north3 is 3 paces north of the ${who}, ${who}.north3_east3 is 3 north and 3 east of it, Well.south2_west4 is 2 south and 4 west of the Well. Any thing, any numbers.`,
 				...pose ? [...ringOf(named(id!)), `Things in a circle round it need no points: count=8, formation=circle, from=${named(id!)}, paces=${RING_PACES}.`, ...this.saidThings(mind).filter((other) => other !== id).flatMap((other) => ringOf(named(other)))] : [],
 			);
 		}
@@ -557,7 +605,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	public override toJSON():JsonValue {
-		const save:WorldbuildingJSON = { steps: this.folded(), last: { ...this._last } };
+		const save:WorldbuildingJSON = { steps: this.folded(), last: { ...this._last }, ...this._land ? { landmarks: this._land.toJSON() } : {} };
 		return save as unknown as JsonValue;
 	}
 
@@ -569,6 +617,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		this._chains.clear();
 		this._acts.clear();
 		this._since = undefined;
+		this._land?.load(save?.landmarks);
 		const world = this.director.world;
 		if (!world || this._journal.length === 0) {
 			return;
@@ -634,13 +683,16 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 */
 	private apply(step:BuildStep, given:HostWorld<unknown>, replay:boolean, by?:ArcRunner<TCtx>):Applied {
 		const host = this._host;
-		// The ground is named too: its spots, and the points off anything.
-		const world = withGround(given, this.spots());
+		// The ground is named too: its spots, the land's landmarks and zones, and the points off anything.
+		const world = withGround(given, this.spots(), this.landShown() ? this._land : undefined);
 		const args = step.args;
 		// What the game's own save holds is not made again; a spawned character is still the library's to add.
 		const saved = replay && !!host.isSavedByGame?.(step);
 		if (saved && step.verb !== 'spawn') {
 			return { ok: true };
+		}
+		if (LAND_VERBS.includes(step.verb)) {
+			return this._land!.apply(step, replay);
 		}
 		const kinds = this._host.getKinds?.() ?? {};
 		const kind = kinds[String(args.kind)];
@@ -1092,6 +1144,10 @@ function actOf(step:BuildStep):string {
 			return `took away ${thing}`;
 		case 'dig':
 			return `dug ${String(args.name)}`;
+		case 'zone':
+			return `laid out ${String(args.name)}`;
+		case 'road':
+			return `made a road from ${String(args.a)} to ${String(args.b)}`;
 		default:
 			return `set ${String(args.dial)} to ${String(args.to)}`;
 	}

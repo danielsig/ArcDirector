@@ -1,5 +1,5 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { pascalCase, PersonaPart, type BuildStep, type CharacterKind, type CharacterTemplate, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type RoomSpec, type Settled, type Spot, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { On, pascalCase, PersonaPart, type BuildStep, type GroundFacts, type LandArea, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type RoomSpec, type Settled, type Spot, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import { BoxCollider, HumanBody, idOf, Named } from '../engine/components';
@@ -34,6 +34,7 @@ import type { FightRole } from './fight';
 import type { CharacterCtx } from './game-types';
 import { freeSpot, type Footprint } from './free-spot';
 import { findObject } from './names';
+import { LAND_KINDS, PAVING } from './land-kinds';
 
 /** A kind `spawn` puts down, and the legend `def` the kit spawns it from. */
 interface DemoKind extends ThingKind {
@@ -308,6 +309,12 @@ function outskirtTile(terrain:GlyphTerrain, map:TileRect, at:TileCoord):Tile | u
 	return set ? BEYOND[set] : terrain.tileAt({ tx: clamp(at.tx, map.minTX, map.maxTX), tz: clamp(at.tz, map.minTZ, map.maxTZ) });
 }
 
+/** What ground `tile` is, as the gamemaster reads it: `woods`, `meadow`, `water`. */
+function groundWord(tile:Tile | undefined):string {
+	const { surface } = landOf(tile, 'meadow');
+	return surface === 'forest' ? 'woods' : surface;
+}
+
 /** A chunk past the scene's own `map` at chunk coordinate `cx`, `cz`: the land drawn past its edge made real, for a dig to clear its ground in. */
 function outskirtChunk(terrain:GlyphTerrain, map:TileRect, cx:number, cz:number):DemoChunk {
 	const chunk = landChunk(cx, cz);
@@ -462,6 +469,12 @@ function openBorder(terrain:GlyphTerrain, map:TileRect, area:TileRect, clear:(at
 /** What a dug tile becomes. */
 const GRASS = BEYOND.meadow;
 
+/** Tiles across a road between zones. */
+const ROAD_WIDTH = 3;
+
+/** Paces from a point the land is read out to, each pace of the eight compass ways, for its facts: one height there is `flat`, water there a `coast`. */
+const FACT_REACH = 12;
+
 const PLANK = tileOf({ def: 'plank', height: 0 });
 
 const WINDOW_TILE = tileOf({ def: 'window', height: 0, blocked: true });
@@ -485,6 +498,8 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	private readonly _laid = new Map<string, Laid>();
 	/** The land under each cell of what it laid (by `gridKey`). */
 	private readonly _under = new Map<number, Tile>();
+	/** The ground under each cell the land plan drew (by `gridKey`). */
+	private readonly _underLand = new Map<number, Tile>();
 
 	private readonly _templates:Readonly<Record<string, CharacterTemplate<CharacterCtx>>>;
 
@@ -603,10 +618,86 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	/** The land at `point`, real or past the map's edge. */
 	public getGround(point:readonly number[]):string {
 		const terrain = this._host.world.terrain;
-		const at = terrain.tileCoordAt(point[0]!, point[1]!);
-		const tile = terrain.tileAt(at);
-		const { surface } = landOf(tile ?? outskirtTile(terrain, tileBounds(terrain), at), 'meadow');
-		return `${surface === 'forest' ? 'woods' : surface}${tile ? '' : ' past the map\'s edge'}`;
+		return `${groundWord(this.landAt(point))}${terrain.tileAt(terrain.tileCoordAt(point[0]!, point[1]!)) ? '' : ' past the map\'s edge'}`;
+	}
+
+	/**
+	 * What the land plan reads of the ground at `point`: its height; `flat` where all the land round it out to the
+	 * {@link FACT_REACH} is one height and it is no water; its ground (`woods`, `meadow`, `water`); and
+	 * `coast` where it is land with water that near.
+	 */
+	public getGroundFacts([x, z]:readonly number[]):GroundFacts {
+		const here = this.landAt([x!, z!]);
+		const round = Array.from({ length: FACT_REACH }, (none, i) => i + 1).flatMap((r) => [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [r, -r], [-r, r], [-r, -r]].map(([dx, dz]) => this.landAt([x! + dx!, z! + dz!])));
+		const isWater = (tile:Tile | undefined):boolean => groundWord(tile) === 'water';
+		// The land's own height: a wall built on it is no hill.
+		const heightOf = (tile:Tile | undefined):number => landOf(tile, 'meadow').height;
+		const isFlat = !isWater(here) && round.every((tile) => heightOf(tile) === heightOf(here));
+		return { height: heightOf(here), facts: [...isFlat ? ['flat'] : [], groundWord(here), ...!isWater(here) && round.some(isWater) ? ['coast'] : []] };
+	}
+
+	/** The tile at `point`, or past the map's edge the land drawn there. */
+	private landAt([x, z]:readonly number[]):Tile | undefined {
+		const terrain = this._host.world.terrain;
+		const at = terrain.tileCoordAt(x!, z!);
+		return terrain.tileAt(at) ?? outskirtTile(terrain, tileBounds(terrain), at);
+	}
+
+	/**
+	 * The land plan drawn again over `area`: each tile what the plan says (a zone's ground, a grid's street, a border's
+	 * wall, a road between zones, which goes through a border as a gate), else the ground it was before the plan drew
+	 * there. Houses and what was built stay; the map grows to hold what is drawn.
+	 */
+	public land(area:LandArea, plan:LandPlan):Outcome {
+		const terrain = this._host.world.terrain;
+		const [from, to] = [area.min, area.max].map(([x, z]) => terrain.tileCoordAt(x!, z!));
+		const rect = { minTX: from!.tx, maxTX: to!.tx, minTZ: from!.tz, maxTZ: to!.tz };
+		const roads = new Set(plan.roads.flatMap((road) => cellsAlong(terrain, road.points, ROAD_WIDTH)).map(({ tx, tz }) => gridKey(tx, tz)));
+		const samples = new Map<number, LandSample>();
+		const sampleAt = ({ tx, tz }:TileCoord):LandSample => {
+			const key = gridKey(tx, tz);
+			const { x, z } = terrain.tileCenter({ tx, tz });
+			return samples.get(key) ?? samples.set(key, plan.at([x, z])).get(key)!;
+		};
+		/** The border of the innermost zone holding `at` that has one and whose edge `at` is on. */
+		const borderAt = (at:TileCoord, zone:string | undefined):string | undefined => {
+			const held = zone === undefined ? undefined : plan.getZone(zone);
+			const isEdge = (name:string):boolean => Object.values(SIDE_OFFSETS).some(({ tx, tz }) => !plan.isInside(sampleAt({ tx: at.tx + tx, tz: at.tz + tz }).zone, name));
+			return !held ? undefined : held.border && isEdge(held.name) ? held.border : borderAt(at, held.in);
+		};
+		const tileFor = (at:TileCoord):Tile | undefined => {
+			const sample = sampleAt(at);
+			if (roads.has(gridKey(at.tx, at.tz))) {
+				return PAVING;
+			}
+			const border = borderAt(at, sample.zone);
+			if (border) {
+				return (border === 'fence' ? BUILT_KINDS.Fence : BUILT_KINDS.Wall).land;
+			}
+			const kind = sample.zone === undefined ? undefined : LAND_KINDS[sample.kind];
+			return !kind ? undefined : sample.on === On.Road ? kind.streetTile ?? PAVING : kind.ground;
+		};
+		const drawn = tilesOf(rect).filter((at) => !this.isHouse(at) && !this.laidAt(at).some(([, laid]) => !laid.isMap)).map((at):[TileCoord, Tile | undefined] => [at, tileFor(at)]);
+		const wanted = drawn.filter(([, tile]) => tile).map(([at]) => at);
+		if (wanted.length > 0) {
+			this.grow(boundsOfTiles(wanted));
+		}
+		for (const [at, tile] of drawn) {
+			const key = gridKey(at.tx, at.tz);
+			const under = this._underLand.get(key);
+			if (tile) {
+				this._underLand.set(key, under ?? terrain.tileAt(at)!);
+				this._cleared.set(key, at);
+			}
+			else {
+				this._underLand.delete(key);
+			}
+			const now = tile ?? under;
+			if (now && terrain.tileAt(at) !== now) {
+				terrain.setTile(at, now);
+			}
+		}
+		return { ok: true };
 	}
 
 	/** Every house and room, which are built in, and every other named thing but the characters, to put things by. */

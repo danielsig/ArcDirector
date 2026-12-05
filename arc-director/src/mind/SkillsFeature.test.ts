@@ -68,4 +68,15 @@ describe('SkillsFeature', () => {
 		await mind.thinkNow({ enact: false });
 		assert.doesNotMatch(asked.at(-1)!, /Skill, castle/, 'by its words alone');
 	});
+
+	it('shows no skill that a verb the mind has replaces', async () => {
+		const asked:string[] = [];
+		const director = await workshop(asked);
+		const mind = director.gamemaster('Gamemaster')!.mind!;
+		director.getSkills()!.add('village', { help: 'houses round a square', text: 'Spawn each house.', replacedBy: ['say'] });
+		await director.character('Player')!.perform(parseArcText('say("Build me a village.", to=Gamemaster)', director.verbs)[0]);
+		await mind.thinkNow({ enact: false });
+		assert.doesNotMatch(asked.at(-1)!, /Skill, /);
+		assert.equal(director.getSkills()!.recalled(mind, { query: 'village' }), undefined);
+	});
 });

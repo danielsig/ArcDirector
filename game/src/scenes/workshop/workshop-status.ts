@@ -12,7 +12,7 @@ function madeBy({ args }:BuildStep):readonly string[] {
 	return Array.isArray(args.ids) ? args.ids.map(String) : [];
 }
 
-/** A change as the player reads it: `made Campfire1`, `dug NorthField`, `moved Cottage`. */
+/** A change as the player reads it: `made Campfire1`, `dug NorthField`, `laid out Oakham`. */
 function changeLine(step:BuildStep):string | undefined {
 	const { verb, args } = step;
 	const ids = madeBy(step);
@@ -27,6 +27,10 @@ function changeLine(step:BuildStep):string | undefined {
 			return `took away ${String(args.thing)}`;
 		case 'dig':
 			return `dug ${String(args.name)}`;
+		case 'zone':
+			return `laid out ${String(args.name)}`;
+		case 'road':
+			return `made a road from ${String(args.a)} to ${String(args.b)}`;
 		case 'tune':
 			return `set ${String(args.dial)} to ${String(args.to)}`;
 		default:

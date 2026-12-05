@@ -1,10 +1,9 @@
 import { stepToward } from './formation.js';
 import { poseOf } from './lookup.js';
-import type { SpotNet } from './SpotNet.js';
 import { add } from './vec.js';
 import type { HostWorld, Pose, Shape } from './world-types.js';
 
-/** A place on the ground with a name, where no thing need stand: a spot, or a point. */
+/** A place on the ground with a name, where no thing need stand: a spot, a landmark, a zone, or a point. */
 export class Ground {
 	public readonly pose:Pose;
 	public readonly shapes:readonly Shape[];
@@ -31,18 +30,24 @@ export function renameBase(name:string, rename:(base:string)=>string):string {
 	return base === undefined ? rename(name) : `${rename(base)}.${way}`;
 }
 
+/** Places of the ground by name, beside the things of a world: the spots of a `SpotNet`, a land plan's landmarks and zones. */
+export interface GroundNames {
+	/** Where the place called `name` lies and the ground it takes; none for any other word. */
+	find(name:string):Ground | undefined;
+}
+
 /**
- * `world` with the ground findable in it as a thing is: each spot of `spots`, and the points named by their paces from anything
+ * `world` with the ground findable in it as a thing is: each place of `names`, and the points named by their paces from anything
  * there (`Player.north3_east2` is 3 paces north and 2 east of the Player, `Spot7.northeast5` 5 northeast of the spot). Small models
  * draw shapes of their own by these (a ring, a slant, a triangle), where they could not with the parts of a spot laid out to them.
  */
-export function withGround(world:HostWorld<unknown>, spots?:SpotNet):HostWorld<unknown> {
+export function withGround(world:HostWorld<unknown>, ...names:readonly (GroundNames | undefined)[]):HostWorld<unknown> {
 	const geometry = world.geometry;
 	if (!geometry) {
 		return world;
 	}
 	const grounded:HostWorld<unknown> = Object.assign(Object.create(world) as HostWorld<unknown>, {
-		find: (id:string):unknown => world.find(id) ?? spots?.find(id) ?? pointAt(grounded, id),
+		find: (id:string):unknown => world.find(id) ?? names.reduce<Ground | undefined>((found, place) => found ?? place?.find(id), undefined) ?? pointAt(grounded, id),
 		geometry: Object.assign(Object.create(geometry) as typeof geometry, {
 			getPose: (entity:unknown, character?:unknown) => (entity instanceof Ground ? entity.pose : geometry.getPose(entity, character)),
 			getShapes: (entity:unknown) => (entity instanceof Ground ? entity.shapes : geometry.getShapes?.(entity)),

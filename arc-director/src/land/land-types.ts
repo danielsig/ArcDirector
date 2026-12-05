@@ -9,10 +9,8 @@ export interface LandOptions {
 	pitch?:number;
 	/** Paces a border bends, at most a quarter of `pitch`; 0 leaves the cells' straight sides. Default a quarter of `pitch`, rounded down. */
 	warp?:number;
-	sites?:{
-		/** Paces between sites. Default 64. */
-		spacing?:number;
-	};
+	/** Paces between sites. Default 64. */
+	spacing?:number;
 	/** What each zone kind is like; a kind not listed is natural land of roughness 1. */
 	kinds?:Readonly<Record<string, LandKind>>;
 	/** Square paces for each size word a zone may take. Default `small` 2048, `medium` 6144, `large` 16384. */
@@ -28,6 +26,10 @@ export type LandKind = NaturalKind | GridKind;
 export interface BaseKind {
 	/** How ragged a zone's edge grows, from 0 (round) up. Default 1. */
 	roughness?:number;
+	/** What it is, in a few words, as a gamemaster's list of kinds says it (`streets, houses and shops in a grid`). */
+	help?:string;
+	/** The ground facts every site of one must have (`flat`, `coast`), as the host says them ({@link GroundFacts}). */
+	needs?:readonly string[];
 }
 
 export interface NaturalKind extends BaseKind {
@@ -60,11 +62,37 @@ export interface ZoneSpec {
 	at?:number | readonly number[];
 	/** The zone this is a district of: it grows only over that zone's cells no other district holds. */
 	in?:string;
+	/** What runs round its edge (`wall`, `fence`), as the host draws it, with gates where roads cross. */
+	border?:string;
 }
 
 /** A zone as grown: its spec and its cells, which nothing added later moves. */
 export interface LandZone extends ZoneSpec {
 	cells:readonly number[];
+}
+
+/** A road to lay: between two zones or sites (`from`, `to`, by name), over `sites` in order. */
+export interface RoadSpec {
+	from:string;
+	to:string;
+	sites:readonly number[];
+}
+
+/** A road as laid: a line through its sites' points, with no width; the host draws it as it likes. */
+export interface LandRoad extends RoadSpec {
+	points:readonly Vec[];
+}
+
+/** A rectangle of a plan's ground, `[x, y]` paces at its two corners. */
+export interface LandArea {
+	min:Vec;
+	max:Vec;
+}
+
+/** What the host says of its ground at a point: its height, and the facts a kind's `needs` name (`flat`, `woods`, `coast`). */
+export interface GroundFacts {
+	height:number;
+	facts:readonly string[];
 }
 
 /** The four squares beside a square of a site lattice, by side, `-y` north. */
@@ -89,7 +117,7 @@ export interface LandSample {
 	kind:string;
 	/** The cell of natural land it lies in. */
 	cell:number;
-	/** Ground height; always 0 in a plan without heights. */
+	/** Always 0: the plan holds no heights. */
 	height:number;
 	/** {@link On.Road} on a grid's street. */
 	on?:On;

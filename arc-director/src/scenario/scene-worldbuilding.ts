@@ -3,6 +3,8 @@ import type { NamingText } from '../character/text-with-ids.js';
 import type { Pose, Vec } from '../world/world-types.js';
 import type { CharacterKind, Dial, Made, PlaceRow, RoomSpec, Spot, ThingKind, Worldbuilding } from '../world/worldbuilding-types.js';
 import type { Scalar } from '../json.js';
+import type { LandArea } from '../land/land-types.js';
+import type { LandPlan } from '../land/LandPlan.js';
 import type { SceneWorld } from './scene-world.js';
 
 /** A place on the scene's grid: its row, and where its middle is (`[x, z]`, north −Z). */
@@ -28,6 +30,8 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 	public readonly params = new Map<string, Readonly<Record<string, StepArg>>>();
 	/** Which way each thing or body was turned as it was put down, by ID. */
 	public readonly facings = new Map<string, Vec>();
+	/** Each area the land plan said to draw again, and the zones and roads it then held, in order. */
+	public readonly landed:{ area:LandArea; zones:string[]; roads:number }[] = [];
 	private readonly _world:SceneWorld;
 	private readonly _spec:SceneWorldbuildingSpec;
 	private readonly _places:ScenePlace[];
@@ -101,6 +105,12 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 			this._places.splice(this._places.indexOf(place), 1);
 			this._world.remove(room.id);
 		} };
+	}
+
+	/** Notes what the plan holds now; the grid draws no land. */
+	public land(area:LandArea, plan:LandPlan):Made {
+		this.landed.push({ area, zones: plan.zones.map((zone) => zone.name), roads: plan.roads.length });
+		return { ok: true };
 	}
 
 	public commit():void {

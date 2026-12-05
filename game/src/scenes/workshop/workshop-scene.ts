@@ -1,6 +1,7 @@
 import type { ThoughtEvent, ThoughtReason } from 'arc-director';
 import { workshopTheme } from '../../audio/songs';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
+import { DEMO_LAND } from '../../director/land-kinds';
 import { fightVerbs } from '../../director/fight-verbs';
 import { addHomeVerbs, BODY_VERBS, GAME_VERBS, REST_VERBS } from '../../director/game-verbs';
 import type { GameHost } from '../../director/adapter';
@@ -74,7 +75,7 @@ export const WORKSHOP:Scene = {
 	ambient: 'A quiet meadow.',
 	// What it made and what was refused shows in the chat from the journal, whatever it says it did.
 	hooks: { mayThink, tick: tellBuilds, goals: questGoals },
-	brief: `A blank slate. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and puts things down with spawn, move, copy and remove, by names, never numbers. It starts nothing unasked.`,
+	brief: `A blank slate. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and puts things down with spawn, move, copy and remove, and lays out towns, farms and forests with zone and road, by names, never numbers. It starts nothing unasked.`,
 	direct: (host, director) => director
 		.onThought((event) => countThought(host, event))
 		// What the player can do with what is built (`playerKit`).
@@ -83,7 +84,8 @@ export const WORKSHOP:Scene = {
 		.withVerbs((v) => addHomeVerbs(v).addStockGamemaster())
 		// What the people made here can do; the gamemaster has its own kit, and so has the player.
 		.withDefaultKit({ verbs: [...GAME_VERBS, 'offer', 'take_quest', 'sit', 'sleep', 'attack', 'block', 'protect'] })
-		.withWorldbuilding(new DemoWorldbuilding(host, ITEMS, WORKSHOP_TEMPLATES))
+		// The land round the meadow, laid out by zones on landmarks: towns, farms, forests.
+		.withWorldbuilding(new DemoWorldbuilding(host, ITEMS, WORKSHOP_TEMPLATES), { land: DEMO_LAND })
 		// How to build what is asked for: a castle, a village, a person.
 		// A request that names no skill by its words picks one by meaning, with a small embedding model of its own (this
 		// scene's alone: it would change every mind's memory). The cutoff suits this model.
