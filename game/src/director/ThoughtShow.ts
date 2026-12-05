@@ -1,5 +1,5 @@
 import { Time, type GameObject } from '@arc-director/kindling';
-import type { ThinkEvent } from 'arc-director';
+import type { ThoughtEvent } from 'arc-director';
 import { cueAt, cueAtPoint } from '../audio/cue';
 import { CharacterPose } from '../characters/CharacterPose';
 import { stanceOf } from '../characters/moves/pose-body';
@@ -14,7 +14,7 @@ import { findObject, isLiving } from './names';
 import type { SceneGoals } from './game-types';
 import { idOf } from '../engine/components';
 
-/** How long a slate stays once its think is over (s): an Arc chosen, an error to read, or cut short by a newer think. */
+/** How long a slate stays once its thought is over (s): an Arc chosen, an error to read, or cut short by a newer thought. */
 const HOLD_DONE = 2;
 const HOLD_FAILED = 2.2;
 const HOLD_DROPPED = 0.35;
@@ -24,8 +24,8 @@ const WRONG_SECONDS = 0.6;
 const MAX_SLATES = 4;
 /** Least time between the ticks of a slate being written (s). */
 const TICK_GAP = 0.07;
-/** Most thinks kept for the AI log. */
-const THINK_LOG_CAP = 250;
+/** Most thoughts kept for the AI log. */
+const THOUGHT_LOG_CAP = 250;
 /** How long a tool call shows on whoever made it (s): it takes no time itself, so this is for the eye. */
 const TOOL_SECONDS = 3;
 /** How far apart the arcs of one order leave (s). */
@@ -33,16 +33,17 @@ const ORDER_STAGGER = 0.05;
 /** How long a unit does not show the same order again (s): something re-ordering it non-stop is one order on screen. */
 const ORDER_REPEAT = 3;
 
-/** One mind's think on show. */
-export type ThinkSlate = {
-	/** Which think this is, of all those of this scene. */
+/** One mind's thought on show. */
+export type ThoughtSlate = {
+	/** Which thought this is, of all those of this scene. */
 	seq:number;
 	id:string;
 	name:string;
 	color:GoalColor;
 	/** What started it (`rethink`, `heard speech`), or `''`. */
 	why:string;
-	thought:string;
+	/** The model's reasoning so far. */
+	reasoning:string;
 	arc:string;
 	state:SlateState;
 	error:string;
@@ -50,9 +51,9 @@ export type ThinkSlate = {
 	wrongUntil:number;
 	/** Game time its first words came. */
 	at:number;
-	/** When its think began, on the wall clock (ms): models do not stop for a paused game. */
+	/** When its thought began, on the wall clock (ms): models do not stop for a paused game. */
 	began:number;
-	/** How long its think took, once over (ms). */
+	/** How long its thought took, once over (ms). */
 	ms:number;
 	/** Which side of its writer it stands, decided once as it first shows. */
 	side?:'left' | 'right';
@@ -62,11 +63,11 @@ export type ThinkSlate = {
 };
 
 /**
- * Where a mind's thinks show: over a living character (`go`), or for a bodiless collective (a hive) at the median of its
+ * Where a mind's thoughts show: over a living character (`go`), or for a bodiless collective (a hive) at the median of its
  * living characters, standing as tall as they do.
  */
-/** None for a bodiless mind (a gamemaster): its thinks go to the AI log only, with no slate, sound or ribbon in the world. */
-export type ThinkAnchor = { name:string; go?:GameObject; stance?:Stance };
+/** None for a bodiless mind (a gamemaster): its thoughts go to the AI log only, with no slate, sound or ribbon in the world. */
+export type ThoughtAnchor = { name:string; go?:GameObject; stance?:Stance };
 
 /** The middle value of `values` (not empty). */
 function median(values:number[]):number {
@@ -76,16 +77,16 @@ function median(values:number[]):number {
 }
 
 /**
- * Puts what minds do as they think on show (`ArcDirector.onThink`): each Arc written out on a slate by its author's head,
+ * Puts what minds do as they think on show (`ArcDirector.onThought`): each Arc written out on a slate by its author's head,
  * each order flying to its units, each tool call in the body of whoever made it. A bodiless collective writes and orders
  * from the middle of its characters ({@link anchorOf}), with no body to hold a tool. Every part has its menu switch, under
- * one that hides them all. The HUD reads {@link slates} and {@link toolOf} each frame, and the AI log {@link thinks}.
+ * one that hides them all. The HUD reads {@link slates} and {@link toolOf} each frame, and the AI log {@link thoughts}.
  */
-export class ThinkShow {
-	public readonly slates = new Map<string, ThinkSlate>();
-	/** The latest thinks, oldest first, whether or not they got a slate. */
-	public readonly thinks:ThinkSlate[] = [];
-	private readonly _writing = new Map<string, ThinkSlate>();
+export class ThoughtShow {
+	public readonly slates = new Map<string, ThoughtSlate>();
+	/** The latest thoughts, oldest first, whether or not they got a slate. */
+	public readonly thoughts:ThoughtSlate[] = [];
+	private readonly _writing = new Map<string, ThoughtSlate>();
 	private _seq = 0;
 	private readonly _began = new Map<string, { at:number; why:string }>();
 	private readonly _tools = new Map<string, { tool:string; until:number }>();
@@ -97,15 +98,15 @@ export class ThinkShow {
 	 */
 	constructor(private readonly _world:DemoWorld, private readonly _goals:()=>SceneGoals | undefined, private readonly _crew:(id:string)=>readonly { id:string }[] | undefined, private readonly _isBodiless:(id:string)=>boolean = () => false) {}
 
-	public handle = (event:ThinkEvent):void => {
-		// The dead write nothing, though a think of theirs may yet come back from the model; nor does a collective with none left standing.
+	public handle = (event:ThoughtEvent):void => {
+		// The dead write nothing, though a thought of theirs may yet come back from the model; nor does a collective with none left standing.
 		const anchor = event.kind === 'start' ? null : this.anchorOf(event.who);
 		switch (event.kind) {
 			case 'start':
 				this._began.set(event.who, { at: performance.now(), why: event.why ?? '' });
 				return;
 			case 'reply':
-				this.write(event.who, event.thought, event.arc, anchor);
+				this.write(event.who, event.reasoning, event.arc, anchor);
 				return;
 			case 'tool':
 				this.tool(event.who, event.tool, anchor);
@@ -115,7 +116,7 @@ export class ThinkShow {
 				return;
 			case 'end':
 				if (event.skipped) {
-					this.write(event.who, 'Nothing changed since the last think: skipped.', '', anchor);
+					this.write(event.who, 'Nothing changed since the last thought: skipped.', '', anchor);
 				}
 				this.finish(event.who, !!event.arc, event.error, anchor);
 				return;
@@ -125,8 +126,8 @@ export class ThinkShow {
 		}
 	};
 
-	/** Where `who`'s thinks show now, or null when it is down (or, a collective, has no one living). */
-	public anchorOf(who:string):ThinkAnchor | null {
+	/** Where `who`'s thoughts show now, or null when it is down (or, a collective, has no one living). */
+	public anchorOf(who:string):ThoughtAnchor | null {
 		if (this._isBodiless(who)) {
 			return { name: who };
 		}
@@ -173,30 +174,30 @@ export class ThinkShow {
 		return [goals?.left, goals?.right].find((side) => side?.who?.includes(id))?.color ?? 'gold';
 	}
 
-	/** The think `who` is writing, a fresh one if its last is over, up on a slate unless slates are off or too many are up. */
-	private thinkOf(who:string, anchor:ThinkAnchor):ThinkSlate {
+	/** The thought `who` is writing, a fresh one if its last is over, up on a slate unless slates are off or too many are up. */
+	private thoughtOf(who:string, anchor:ThoughtAnchor):ThoughtSlate {
 		const writing = this._writing.get(who);
 		if (writing) {
 			return writing;
 		}
 		const began = this._began.get(who);
-		const fresh:ThinkSlate = { seq: ++this._seq, id: who, name: anchor.name, color: this.colorOf(who), why: began?.why ?? '', thought: '', arc: '', state: 'writing', error: '', wrongUntil: 0, began: began?.at ?? performance.now(), ms: 0, at: Time.time, until: Infinity, lastTick: 0 };
+		const fresh:ThoughtSlate = { seq: ++this._seq, id: who, name: anchor.name, color: this.colorOf(who), why: began?.why ?? '', reasoning: '', arc: '', state: 'writing', error: '', wrongUntil: 0, began: began?.at ?? performance.now(), ms: 0, at: Time.time, until: Infinity, lastTick: 0 };
 		this._writing.set(who, fresh);
-		this.thinks.push(fresh);
-		this.thinks.splice(0, this.thinks.length - THINK_LOG_CAP);
+		this.thoughts.push(fresh);
+		this.thoughts.splice(0, this.thoughts.length - THOUGHT_LOG_CAP);
 		if (anchor.stance && this.on('arcSlates') && (this.slates.has(who) || this.slates.size < MAX_SLATES)) {
 			this.slates.set(who, fresh);
 		}
 		return fresh;
 	}
 
-	/** Whether `think` is up on a slate, to be heard being written. */
-	private shown(think:ThinkSlate):boolean {
-		return this.slates.get(think.id) === think;
+	/** Whether `thought` is up on a slate, to be heard being written. */
+	private shown(thought:ThoughtSlate):boolean {
+		return this.slates.get(thought.id) === thought;
 	}
 
 	/** Plays `name` at `anchor`: from a character's own voice, or at a collective's middle. */
-	private cue(name:SfxName, anchor:ThinkAnchor):void {
+	private cue(name:SfxName, anchor:ThoughtAnchor):void {
 		if (anchor.go) {
 			cueAt(this._world, name, anchor.go);
 		}
@@ -205,26 +206,26 @@ export class ThinkShow {
 		}
 	}
 
-	private write(who:string, thought:string, arc:string, anchor:ThinkAnchor | null):void {
-		if (!anchor || !(thought || arc)) {
+	private write(who:string, reasoning:string, arc:string, anchor:ThoughtAnchor | null):void {
+		if (!anchor || !(reasoning || arc)) {
 			return;
 		}
-		const slate = this.thinkOf(who, anchor);
+		const slate = this.thoughtOf(who, anchor);
 		if (this.shown(slate) && arc.length > slate.arc.length && Time.time - slate.lastTick >= TICK_GAP) {
 			slate.lastTick = Time.time;
 			this.cue('arcTick', anchor);
 		}
-		// Each request of a think (after a tool, or a repair) starts its reasoning anew, often empty: the last words stay above the Arc until new ones come.
-		slate.thought = thought || slate.thought;
+		// Each request of a thought (after a tool, or a repair) starts its reasoning anew, often empty: the last words stay above the Arc until new ones come.
+		slate.reasoning = reasoning || slate.reasoning;
 		slate.arc = arc;
 	}
 
 	/** A reply would not do: the slate shakes, says why, and the model writes on. */
-	private turnDown(who:string, reason:string, anchor:ThinkAnchor | null):void {
+	private turnDown(who:string, reason:string, anchor:ThoughtAnchor | null):void {
 		if (!anchor) {
 			return;
 		}
-		const slate = this.thinkOf(who, anchor);
+		const slate = this.thoughtOf(who, anchor);
 		slate.error = reason;
 		slate.wrongUntil = Time.time + WRONG_SECONDS;
 		if (this.shown(slate)) {
@@ -232,8 +233,8 @@ export class ThinkShow {
 		}
 	}
 
-	private finish(who:string, chose:boolean, error:string | undefined, anchor:ThinkAnchor | null):void {
-		const slate = error && anchor ? this.thinkOf(who, anchor) : this._writing.get(who);
+	private finish(who:string, chose:boolean, error:string | undefined, anchor:ThoughtAnchor | null):void {
+		const slate = error && anchor ? this.thoughtOf(who, anchor) : this._writing.get(who);
 		this._writing.delete(who);
 		if (!slate) {
 			return;
@@ -255,7 +256,7 @@ export class ThinkShow {
 	}
 
 	/** A tool call: its icon and a free arm on a body, its light on a body or a collective's middle. */
-	private tool(who:string, tool:string, anchor:ThinkAnchor | null):void {
+	private tool(who:string, tool:string, anchor:ThoughtAnchor | null):void {
 		if (!anchor) {
 			return;
 		}
@@ -277,7 +278,7 @@ export class ThinkShow {
 		}
 	}
 
-	private order(to:string[], text:string, anchor:ThinkAnchor | null):void {
+	private order(to:string[], text:string, anchor:ThoughtAnchor | null):void {
 		if (!this.on('orderArcs') || !anchor?.stance) {
 			return;
 		}

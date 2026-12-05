@@ -312,7 +312,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 				text: 'Shoppers look around and buy what they came for when the price suits them, then leave by their own gate.',
 				priority: 2,
 			}, {
-				text: 'Shoppers talk with each other as they browse. When two stand near each other, order one to say a line to the other, and the other to answer it a little later, both in the same think. They talk as townsfolk of a fantasy marketplace would: prices and haggling, the harvest, the weather on the canal, news off the road, a guild quarrel, a rumor from the keep. One plain sentence each, in their own voice, never about the hive.',
+				text: 'Shoppers talk with each other as they browse. When two stand near each other, order one to say a line to the other, and the other to answer it a little later, both at once. They talk as townsfolk of a fantasy marketplace would: prices and haggling, the harvest, the weather on the canal, news off the road, a guild quarrel, a rumor from the keep. One plain sentence each, in their own voice, never about the hive.',
 				priority: 1,
 			}],
 			// A pinned memory replaces the one with its first two tags: each line its own second tag.

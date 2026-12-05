@@ -40,7 +40,7 @@ describe('replySchema constraints', () => {
 		assert.deepEqual(branch(schema, 'step', 'wait').properties!.seconds, { type: 'number', minimum: 0 }, 'not at the root');
 		assert.deepEqual(branch(schema, 'step', 'law').properties!.arc, { $ref: '#/$defs/arc_in_law' });
 		assert.deepEqual(branch(schema, 'step_in_law', 'loop').properties!.arc, { $ref: '#/$defs/arc_in_loop' });
-		assert.deepEqual(branch(schema, 'step_in_law', 'if').properties!.arc, { $ref: '#/$defs/arc_in_law_think' }, 'an if is where it stands, and may hold a think');
+		assert.deepEqual(branch(schema, 'step_in_law', 'if').properties!.arc, { $ref: '#/$defs/arc_in_law_think' }, 'an if is where it stands, and may hold a think()');
 		assert.deepEqual(branch(schema, 'step_in_law', 'group').properties!.arc, { $ref: '#/$defs/arc_in_law' }, 'and a group too');
 		assert.deepEqual(branch(schema, 'step', 'when').properties!.arc, { $ref: '#/$defs/arc' });
 	});

@@ -74,11 +74,11 @@ export function thinksInBrowser(p:Pick<Prefs, 'inference' | 'browserModel'>):boo
 export const BROWSER_AUTO:Readonly<Partial<Record<LoadPref, number>>> = { contextLength: 32768, maxParallel: 4 };
 
 /**
- * How the menu runs its chat model, wherever it runs: context, thinking (off at a budget of 0, unbounded below it) and
- * how hard, temperature, thinks at once, and whether new thinks wait (5 s at most) to start together. What loads it, on
+ * How the menu runs its chat model, wherever it runs: context, reasoning (off at a budget of 0, unbounded below it) and
+ * how hard, temperature, thoughts at once, and whether new thoughts wait (5 s at most) to start together. What loads it, on
  * Auto, is as LM Studio has it loaded or saved; the browser has no settings of its own to go by.
  */
-export function menuModel(p:Prefs, sampling:SamplingSource = 'menu'):Pick<ModelSpec, 'contextLength' | 'thinking' | 'thinkingBudget' | 'reasoningEffort' | 'sampling' | 'maxParallel' | 'load' | 'batchWait'> {
+export function menuModel(p:Prefs, sampling:SamplingSource = 'menu'):Pick<ModelSpec, 'contextLength' | 'reasoning' | 'reasoningBudget' | 'reasoningEffort' | 'sampling' | 'maxParallel' | 'load' | 'batchWait'> {
 	const auto = thinksInBrowser(p) ? BROWSER_AUTO : {};
 	const { contextLength, maxParallel, ...load } = { ...auto, ...Object.fromEntries(LOAD_PREFS.filter((key) => p[key] !== AUTO).map((key) => [key, p[key]])) } as Partial<Pick<Prefs, LoadPref>>;
 	return {
@@ -86,10 +86,10 @@ export function menuModel(p:Prefs, sampling:SamplingSource = 'menu'):Pick<ModelS
 		maxParallel,
 		load,
 		reasoningEffort: p.reasoningEffort || undefined,
-		thinking: p.thinkingBudget !== 0,
-		thinkingBudget: p.thinkingBudget > 0 ? p.thinkingBudget : undefined,
+		reasoning: p.reasoningBudget !== 0,
+		reasoningBudget: p.reasoningBudget > 0 ? p.reasoningBudget : undefined,
 		sampling: sampling === 'menu' ? { temperature: p.temperature } : undefined,
-		batchWait: p.batchThinks ? 5 : 0,
+		batchWait: p.batchThoughts ? 5 : 0,
 	};
 }
 
@@ -100,7 +100,7 @@ export function menuModel(p:Prefs, sampling:SamplingSource = 'menu'):Pick<ModelS
  */
 export function menuModels(p:Prefs, sampling:SamplingSource = 'menu'):Record<'main' | 'quick' | 'local', ModelSpec> {
 	const main:ModelSpec = { id: (thinksInBrowser(p) ? p.browserModel : p.model) || undefined, ...menuModel(p, sampling) };
-	const quick = { ...main, thinking: false };
+	const quick = { ...main, reasoning: false };
 	const decider = decisionModelOf(p);
 	return { main, quick, local: decider === SKALDIC_LAYA.model ? { id: decider } : { ...quick, id: decider || main.id } };
 }
@@ -121,7 +121,7 @@ export function menuLMStudio(p:Prefs, sampling:SamplingSource = 'menu'):LMStudio
 	return (sampling === 'menu' ? playLMStudio : newLMStudio()).configure({ models: local.id === SKALDIC_LAYA.model ? chat : { ...chat, local } });
 }
 
-/** Loads the menu's LM Studio model now, as the menu says, rather than at its first think: `main`, or the one making quick decisions. */
+/** Loads the menu's LM Studio model now, as the menu says, rather than at its first thought: `main`, or the one making quick decisions. */
 export async function loadLMStudio(role:'main' | 'local' = 'main'):Promise<void> {
 	lmStudio.loading += 1;
 	lmStudio.error = '';
@@ -419,14 +419,14 @@ export function showDownload(model:string, download:ModelDownload):void {
 
 /**
  * Makes `model` the one NPCs think with, then downloads it unless the browser has it and loads it. Picked first, so
- * a running scene's director starts this same download and its thinks wait for it. A failed one picks the last again.
+ * a running scene's director starts this same download and its thoughts wait for it. A failed one picks the last again.
  */
 export async function useBrowserModel(model:string):Promise<boolean> {
 	const { inference, browserModel } = prefs();
 	setPrefs({ inference: 'browser', browserModel: model });
 	// As a scene will run it, so starting one does not load it again.
-	const { thinking, ...settings } = menuModel(prefs());
-	BrowserProvider.shared.configureModel(model, { ...settings, sampling: { ...recommendedSampling(model, thinking), ...settings.sampling }, enableThinking: thinking });
+	const { reasoning, ...settings } = menuModel(prefs());
+	BrowserProvider.shared.configureModel(model, { ...settings, sampling: { ...recommendedSampling(model, reasoning), ...settings.sampling }, enableReasoning: reasoning });
 	const download = BrowserProvider.shared.download(model);
 	showDownload(model, download);
 	try {

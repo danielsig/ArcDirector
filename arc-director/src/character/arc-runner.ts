@@ -47,7 +47,7 @@ import type { Kit, KitSource } from './character-types.js';
 import type { Scalar } from '../json.js';
 import type { MoveOpts } from '../world/mover.js';
 
-/** The most ticks a think waits on the steps its reply began, for what fails at once to have failed (`ArcRunner.stream`). */
+/** The most ticks a thought waits on the steps its reply began, for what fails at once to have failed (`ArcRunner.stream`). */
 const SETTLE_TICKS = 10;
 
 /**
@@ -206,7 +206,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	public replies = 0;
 	/** Index of the step currently running inside `enact` (0-based). */
 	public verbIndex = 0;
-	/** Self as `prev.me` sees it: at its mind's last think, else as first sampled. */
+	/** Self as `prev.me` sees it: at its mind's last thought, else as first sampled. */
 	public prevMe:ExprEntity | undefined;
 	public liveArc = false;
 	/** The program its commander issued it, while that runs. */
@@ -590,7 +590,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 				this.onArcEnd();
 				return result;
 			}
-			// While the arc is still live (a new think can still abort it), a voice waits for the answers it asked for.
+			// While the arc is still live (a new thought can still abort it), a voice waits for the answers it asked for.
 			if (this.isVoice) {
 				await this.talk()?.awaitReplies(this, result);
 			}
@@ -1068,7 +1068,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	}
 
 	/**
-	 * What its program still owes, in words, if it is one a think or a commander gave it that has not finished, nor gone
+	 * What its program still owes, in words, if it is one a thought or a commander gave it that has not finished, nor gone
 	 * once round its loops: where it is, and how many times round each loop.
 	 */
 	public unfinished():string | undefined {
@@ -1369,7 +1369,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	}
 
 	/**
-	 * The arc finished. A voice's mind turns this into an event for its next think; an arc one of its laws started
+	 * The arc finished. A voice's mind turns this into an event for its next thought; an arc one of its laws started
 	 * goes to the mind as that law's result instead.
 	 */
 	protected onArcResult(result:ArcResult):void {

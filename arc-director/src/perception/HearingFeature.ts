@@ -31,7 +31,7 @@ const WORDS_PER_SECOND = 2.5;
 export type HearingOptions<TCtx = unknown> = {
 	/** The sound each verb makes while it runs (`go_to: { name: 'footsteps', loudness: 0.4 }`), or with `seconds`, for that long. */
 	noise?:Record<string, Sound>;
-	/** Most sounds a mind is told a think, the loudest kept. Default 5. */
+	/** Most sounds a mind is told a thought, the loudest kept. Default 5. */
 	limit?:number;
 	/** How far sound carries: the default curve's numbers, or the game's own `(listenerID, source) => 0–1`. */
 	range?:Partial<typeof DEFAULT_HEARING> | ((listenerID:string, source:SoundSource)=>number);
@@ -180,7 +180,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * Each second, the sounds going on that ran their time end, and the rest wake whoever they are loud for now: a cart
 	 * coming closer, a listener walking past a bell, a door opened on the music. Each pair is heard at its closest
 	 * since the last poll, both moving straight, so a cart that passed in between still wakes. The rest of what a mind
-	 * hears it is told as it starts thinking ({@link thinkStarts}).
+	 * hears it is told as it starts thinking ({@link thoughtStarts}).
 	 */
 	public override afterMoves({ now }:FeatureTick):void {
 		if (now - this._polledAt < POLL_SECONDS) {
@@ -210,8 +210,8 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 	}
 
-	/** What `mind` hears now of every sound going on, told before its think: what is new to it, or a step louder. */
-	public override thinkStarts(mind:Mind<TCtx>):void {
+	/** What `mind` hears now of every sound going on, told before its thought: what is new to it, or a step louder. */
+	public override thoughtStarts(mind:Mind<TCtx>):void {
 		for (const [key, made] of this._sounds) {
 			if (!made.masks) {
 				this.hear(key, made, { owner: mind.owner });

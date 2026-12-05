@@ -41,10 +41,10 @@ export interface MemoryRecord {
 	 */
 	timestamp:number;
 	pinned?:boolean;
-	/** Thinks left before it stops being pinned and only `recall` finds it. Unset: pinned for good. */
-	pinnedThinks?:number;
+	/** Thoughts left before it stops being pinned and only `recall` finds it. Unset: pinned for good. */
+	pinnedForThoughts?:number;
 	/**
-	 * Its meaning, from the director's one embedding model, once a think needs it (a sighting's never: it changes as it is
+	 * Its meaning, from the director's one embedding model, once a thought needs it (a sighting's never: it changes as it is
 	 * seen). Not saved: a load embeds it again, with whatever model embeds then.
 	 */
 	embedding?:number[];
@@ -84,7 +84,7 @@ export interface MemoryDraft {
 	tags?:string[];
 	timestamp?:number;
 	pinned?:boolean;
-	pinnedThinks?:number;
+	pinnedForThoughts?:number;
 	embedding?:number[];
 	/**
 	 * How readily it comes to mind, 1 by default: how relevant it scores, in recall and unbidden, is multiplied by it. Where
@@ -591,7 +591,7 @@ export class MemoryStore {
 			tags: draft.tags ? [...draft.tags] : [],
 			timestamp,
 			pinned: draft.pinned,
-			pinnedThinks: draft.pinnedThinks,
+			pinnedForThoughts: draft.pinnedForThoughts,
 			embedding: draft.embedding ? [...draft.embedding] : undefined,
 			...draft.weight === undefined || draft.weight === 1 ? {} : { weight: draft.weight },
 			...draft.stability === undefined ? {} : { stability: draft.stability },
@@ -633,12 +633,12 @@ export class MemoryStore {
 		return this.all().filter((r) => r.pinned && r.knownBy.some((id) => of.includes(id)));
 	}
 
-	/** A think read the pins of `of`: those pinned for some thinks count down, and any run out become plain memories. */
+	/** A thought read the pins of `of`: those pinned for some thoughts count down, and any run out become plain memories. */
 	public agePins(of?:readonly string[]):void {
 		for (const record of this.pinned(of)) {
-			if (record.pinnedThinks !== undefined && --record.pinnedThinks <= 0) {
+			if (record.pinnedForThoughts !== undefined && --record.pinnedForThoughts <= 0) {
 				record.pinned = false;
-				record.pinnedThinks = undefined;
+				record.pinnedForThoughts = undefined;
 			}
 		}
 	}

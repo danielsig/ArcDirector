@@ -207,7 +207,7 @@ export interface VerbDef {
 	/**
 	 * How much a step of it changes the world, 0–1: how unsafe it is to replace that step mid-run. A rethink may wake a
 	 * mind only while what remains of its program has little impact (`rethinkingThreshold`), and an Arc whose steps had
-	 * much brings a think at once (`retrospectThreshold`). Default ({@link impactOf}): 0.1 for an endless verb, 0 for one
+	 * much brings a thought at once (`retrospectThreshold`). Default ({@link impactOf}): 0.1 for an endless verb, 0 for one
 	 * that ends at once (`channel: Channel.None`), else 0.5.
 	 */
 	impact?:number;
@@ -506,9 +506,9 @@ export const STOCK_VERB_DEFS = {
 	focus: { args: { expr: 'expr' }, channel: Channel.None },
 	unfocus: { args: { expr: 'expr' }, channel: Channel.None },
 	if: { args: { cond: 'arc', arc: 'arc', else: 'arc?' }, impact: 0 },
-	when: { args: { watch: 'watch', arc: 'arc', times: 'number?', until: 'watch?', rearm: 'number?' }, help: `this job's interrupt from where it is written; no extra think`, impact: 0 },
+	when: { args: { watch: 'watch', arc: 'arc', times: 'number?', until: 'watch?', rearm: 'number?' }, help: `this job's interrupt from where it is written; runs without you`, impact: 0 },
 	loop: { args: { arc: 'arc', through: 'watch?', until: 'watch?', times: 'number?', unbreakable: 'duration?' }, help: 'repeats until a round fails. In a when or law, it stops once the trigger is false; unbreakable=true goes on to its end, unbreakable=N for N rounds first, unbreakable=10s for 10s (on follow too)', impact: 0.1 },
-	law: { args: { who: 'expr?', watch: 'watch', arc: { kind: 'arc', not: ['law'] }, name: 'law?', times: 'number?', until: 'watch?', rearm: 'number?' }, help: 'standing reaction until unlaw; no extra think', channel: Channel.None },
+	law: { args: { who: 'expr?', watch: 'watch', arc: { kind: 'arc', not: ['law'] }, name: 'law?', times: 'number?', until: 'watch?', rearm: 'number?' }, help: 'standing reaction until unlaw; runs without you', channel: Channel.None },
 	unlaw: { args: { name: 'law' }, help: 'drops that law', channel: Channel.None },
 	// Its choices are named args of their own; `arc/choose.ts` reads them.
 	choose: { args: { goal: 'text' }, help: 'a fast model picks one by name each run; loop it to keep picking', impact: 0 },

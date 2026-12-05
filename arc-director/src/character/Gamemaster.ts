@@ -165,7 +165,7 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 }
 
-/** What `gauge` reads now; none when it throws: a broken gauge leaves its line out, never the think. */
+/** What `gauge` reads now; none when it throws: a broken gauge leaves its line out, never the thought. */
 function readGauge(gauge:Gauge):Scalar | undefined {
 	try {
 		return gauge();

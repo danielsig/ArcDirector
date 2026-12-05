@@ -26,7 +26,7 @@ Every screenshot below is a live session: no scripted moves, nothing staged. Eac
 
 ## What a plan looks like
 
-Dawn captains a squad of five in the 5v5 scene. Nobody scripted an attack. Dawn writes plans like this one in a single think: every fighter goes after the weakest enemy with its own blow, and Dawn heals whoever is badly hurt.
+Dawn captains a squad of five in the 5v5 scene. Nobody scripted an attack. Dawn writes plans like this one in a single thought: every fighter goes after the weakest enemy with its own blow, and Dawn heals whoever is badly hurt.
 
 ```arc
 command(units) {

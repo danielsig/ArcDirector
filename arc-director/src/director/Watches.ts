@@ -191,14 +191,14 @@ export class Watches<TCtx> {
 			hasHeard: mind?.hasHeard() ?? false,
 			prev: {
 				secondsAgo: ago,
-				// Its spawn snapshot, so the first think can see a change.
+				// Its spawn snapshot, so the first thought can see a change.
 				me: runner.prevMe ??= freezeMe(kernels),
 				verbs: last ? [{ secondsAgo: ago ?? 0, isOk: last.status === 'ok', reason: showNamingText(last.reason ?? '', (id) => mind?.nameOf(id) ?? id), verb: last.verb ?? '' }] : [],
 			},
 		} as CatalogInputs;
 	}
 
-	/** Spawn snapshot so the first think can see a change. A saved prev is left alone. */
+	/** Spawn snapshot so the first thought can see a change. A saved prev is left alone. */
 	public stampPrev(runner:ArcRunner<TCtx>):void {
 		const ctx = runner.prevMe ? undefined : this._director.contextOf(runner.id);
 		try {

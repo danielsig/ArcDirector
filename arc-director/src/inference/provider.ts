@@ -71,7 +71,7 @@ export type Sampling = {
 
 /**
  * What a model samples with unless its spec says otherwise: settings every OpenAI-style server takes, and that keep
- * a thinking model from repeating one thought, as greedy decoding does.
+ * a reasoning model from repeating itself, as greedy decoding does.
  */
 export const DEFAULT_SAMPLING:Sampling = { temperature: 1, topP: 0.95 };
 
@@ -80,9 +80,9 @@ export function samplingOf(model:Sampling | undefined, req:Sampling | undefined)
 	return { ...DEFAULT_SAMPLING, ...model, ...req };
 }
 
-/** A thought's length in tokens, roughly: 1.3 a word. */
-export function thoughtTokens(thought:string | undefined):number {
-	return Math.ceil((thought?.match(/\S+/g)?.length ?? 0) * 1.3);
+/** Reasoning's length in tokens, roughly: 1.3 a word. */
+export function reasoningTokens(reasoning:string | undefined):number {
+	return Math.ceil((reasoning?.match(/\S+/g)?.length ?? 0) * 1.3);
 }
 
 export interface ChatRequest {
@@ -99,20 +99,20 @@ export interface ChatRequest {
 	 * Whether this turn reasons first, whatever the model or provider setting: models sharing one server id can differ.
 	 * Omit to follow the model's setting, else the provider's.
 	 */
-	enableThinking?:boolean;
+	enableReasoning?:boolean;
 	/**
-	 * Most tokens this turn may think, whatever its think has left of the model's budget (`ModelSettings.thinkingBudget`).
-	 * 0 or less turns its thinking off.
+	 * Most tokens this turn may reason, whatever its thought has left of the model's budget (`ModelSettings.reasoningBudget`).
+	 * 0 or less turns its reasoning off.
 	 */
-	thinkingBudget?:number;
+	reasoningBudget?:number;
 	/**
-	 * Tokens of thought the earlier requests of this one's think spent: they share one thinking budget, so this one gets
-	 * what is left, or half of {@link lastThinkingAllowance} when that is more, and never under the model's `thinkingFloor`. A
-	 * think's lease on its model (`ModelRun`) counts it.
+	 * Tokens of reasoning the earlier requests of this one's thought spent: they share one reasoning budget, so this one gets
+	 * what is left, or half of {@link lastReasoningAllowance} when that is more, and never under the model's `reasoningFloor`. A
+	 * thought's lease on its model (`ModelRun`) counts it.
 	 */
-	thinkingSpent?:number;
-	/** What the last request of this think that thought was allowed to think ({@link ChatResponse.thinkingAllowance}). */
-	lastThinkingAllowance?:number;
+	reasoningSpent?:number;
+	/** What the last request of this thought that reasoned was allowed to reason ({@link ChatResponse.reasoningAllowance}). */
+	lastReasoningAllowance?:number;
 	/** Ask for the first answer token's top `topLogprobs` candidates: {@link ChatResponse.logprobs}. */
 	topLogprobs?:number;
 	/** How many characters a token holds for this model: sizes the prompt where a server does not count it. */
@@ -141,14 +141,14 @@ export type ChatResponse = {
 	generateMs?:number;
 	/** Tokens of the whole prompt, those served from a cache too, when the server reports them. */
 	promptTokens?:number;
-	/** Tokens generated, thought included, when the server reports them. */
+	/** Tokens generated, reasoning included, when the server reports them. */
 	outputTokens?:number;
 	/** Chain-of-thought text when the server splits it from `content`. */
 	reasoning?:string;
 	/** The reply stopped at the output-token cap, so `content` is cut off. */
 	truncated?:boolean;
-	/** Most tokens this reply was allowed to think, when it thought on a budget. */
-	thinkingAllowance?:number;
+	/** Most tokens this reply was allowed to reason, when it reasoned on a budget. */
+	reasoningAllowance?:number;
 	/** With `topLogprobs`: the first answer token's candidates, each token (trimmed) to its log probability. */
 	logprobs?:Record<string, number>;
 };

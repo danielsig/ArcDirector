@@ -2,23 +2,23 @@ import { isRecord } from '../json.js';
 import { loadedCopies, readLoadConfig, type HttpLoadConfig } from './load-config.js';
 import type { Sampling } from './provider.js';
 
-export type ThinkOff = 'no_think' | 'strength';
+export type ReasoningOff = 'no_think' | 'strength';
 
 export type ModelTier = {
 	id:string;
-	thinking?:boolean;
-	/** How to shrink CoT when `enableThinking` is false. Default `no_think`. */
-	thinkOff?:ThinkOff;
+	reasoning?:boolean;
+	/** How to shrink CoT when `enableReasoning` is false. Default `no_think`. */
+	reasoningOff?:ReasoningOff;
 };
 
-/** Think-off hints. Not a model preference; `modelGrade` picks the default. */
+/** Reasoning-off hints. Not a model preference; `modelGrade` picks the default. */
 export const MODEL_TIERS:ModelTier[] = [
-	/** Harmony think-off. Not chosen unless a catalog id contains this string. */
-	{ id: 'harmony/think-off', thinking: true, thinkOff: 'strength' },
+	/** Harmony reasoning-off. Not chosen unless a catalog id contains this string. */
+	{ id: 'harmony/think-off', reasoning: true, reasoningOff: 'strength' },
 ];
 
 export const PREFERRED_MODELS = MODEL_TIERS
-	.filter((t) => t.thinkOff !== 'strength')
+	.filter((t) => t.reasoningOff !== 'strength')
 	.map((t) => t.id);
 
 /** Public LM Studio reasoning settings. Sending any other value errors. */
@@ -87,17 +87,17 @@ function matchingTier(id:string):ModelTier | undefined {
 	});
 }
 
-export function isThinkingModel(id:string):boolean {
-	if (matchingTier(id)?.thinking === true) {
+export function isReasoningModel(id:string):boolean {
+	if (matchingTier(id)?.reasoning === true) {
 		return true;
 	}
-	return thinkOffMode(id) === 'no_think';
+	return reasoningOffMode(id) === 'no_think';
 }
 
-export function thinkOffMode(id:string):ThinkOff | undefined {
+export function reasoningOffMode(id:string):ReasoningOff | undefined {
 	const row = matchingTier(id);
-	if (row?.thinking) {
-		return row.thinkOff ?? 'no_think';
+	if (row?.reasoning) {
+		return row.reasoningOff ?? 'no_think';
 	}
 	if (row) {
 		return undefined;
@@ -110,49 +110,49 @@ export function thinkOffMode(id:string):ThinkOff | undefined {
 }
 
 /**
- * Whether `id`'s template opens a think block on every reply, whatever `enable_thinking` says: Qwen3's Thinking split
- * (2507 on) and QwQ. With thinking off, only a closed think block before its answer keeps it from thinking.
+ * Whether `id`'s template opens a reasoning block on every reply, whatever `enable_thinking` says: Qwen3's Thinking split
+ * (2507 on) and QwQ. With reasoning off, only a closed reasoning block before its answer keeps it from thinking.
  */
-export function alwaysThinks(id:string):boolean {
+export function alwaysReasons(id:string):boolean {
 	return /qwq|qwen3.*thinking/i.test(id);
 }
 
-/** How a template marks a thought: what opens and closes one, and a whole one around `text` (`''` for an empty one). */
-export type ThoughtTags = { open:string; close:string; thought:(text:string)=>string };
+/** How a template marks reasoning: what opens and closes it, and the whole of it around `text` (`''` for empty reasoning). */
+export type ReasoningTags = { open:string; close:string; reasoning:(text:string)=>string };
 
-/** `<name>` tags, as Qwen3, QwQ, DeepSeek R1 and Phi-4 reasoning write a thought. */
-export function thinkTags(name = 'think'):ThoughtTags {
-	return { open: `<${name}>`, close: `</${name}>`, thought: (text) => `<${name}>\n${text}\n</${name}>\n\n` };
+/** `<name>` tags, which Qwen3, QwQ, DeepSeek R1 and Phi-4 reasoning write their reasoning in. */
+export function reasoningTags(name = 'think'):ReasoningTags {
+	return { open: `<${name}>`, close: `</${name}>`, reasoning: (text) => `<${name}>\n${text}\n</${name}>\n\n` };
 }
 
 /**
- * The families that do not write `<think>`, as their chat templates (on Hugging Face) write a thought: Gemma 4's
- * thought channel, Harmony's analysis channel (gpt-oss), Muse's message to itself. A thought is followed by the
+ * The families that do not write `<think>`, as their chat templates (on Hugging Face) write reasoning: Gemma 4's
+ * thought channel, Harmony's analysis channel (gpt-oss), Muse's message to itself. Reasoning is followed by the
  * answer's own header, which the model writes. First match on a model id wins.
  */
-const THOUGHT_TAGS:{ match:RegExp; tags:ThoughtTags }[] = [
-	{ match: /gemma-?4/i, tags: { open: '<|channel>thought', close: '<channel|>', thought: (text) => `<|channel>thought\n${text && `${text}\n`}<channel|>` } },
-	{ match: /gpt-oss|harmony/i, tags: { open: '<|channel|>analysis<|message|>', close: '<|end|>', thought: (text) => `<|channel|>analysis<|message|>${text}<|end|>` } },
-	{ match: /muse/i, tags: { open: '<|start|>assistant to=self<|message|>', close: '<|eom|>', thought: (text) => ` to=self<|message|>${text}<|eom|>` } },
+const REASONING_TAGS:{ match:RegExp; tags:ReasoningTags }[] = [
+	{ match: /gemma-?4/i, tags: { open: '<|channel>thought', close: '<channel|>', reasoning: (text) => `<|channel>thought\n${text && `${text}\n`}<channel|>` } },
+	{ match: /gpt-oss|harmony/i, tags: { open: '<|channel|>analysis<|message|>', close: '<|end|>', reasoning: (text) => `<|channel|>analysis<|message|>${text}<|end|>` } },
+	{ match: /muse/i, tags: { open: '<|start|>assistant to=self<|message|>', close: '<|eom|>', reasoning: (text) => ` to=self<|message|>${text}<|eom|>` } },
 ];
 
-/** Every family's thought tags, `<think>` last: what a template is searched for, and what a shown thought is cleaned of. */
-export const FAMILY_TAGS:ThoughtTags[] = [...THOUGHT_TAGS.map((row) => row.tags), thinkTags()];
+/** Every family's reasoning tags, `<think>` last: what a template is searched for, and what shown reasoning is cleaned of. */
+export const FAMILY_TAGS:ReasoningTags[] = [...REASONING_TAGS.map((row) => row.tags), reasoningTags()];
 
-/** How `id`'s family writes a thought: for when its template cannot be read. */
-export function thoughtTagsOf(id:string):ThoughtTags {
-	return THOUGHT_TAGS.find((row) => row.match.test(id))?.tags ?? thinkTags();
+/** How `id`'s family writes reasoning: for when its template cannot be read. */
+export function reasoningTagsOf(id:string):ReasoningTags {
+	return REASONING_TAGS.find((row) => row.match.test(id))?.tags ?? reasoningTags();
 }
 
 /**
- * What each family's makers say to sample it with, first match wins. Qwen3 splits by reasoning: its thinking mode
+ * What each family's makers say to sample it with, first match wins. Qwen3 splits by reasoning: its reasoning mode
  * runs cooler and wider than its instruct mode. Fine-tunes keep their base's settings.
  */
-const RECOMMENDED_SAMPLING:{ match:RegExp; thinking?:boolean; sampling:Sampling }[] = [
+const RECOMMENDED_SAMPLING:{ match:RegExp; reasoning?:boolean; sampling:Sampling }[] = [
 	{ match: /gemma/i, sampling: { temperature: 1, topP: 0.95, topK: 64 } },
 	{ match: /qwq/i, sampling: { temperature: 0.6, topP: 0.95, topK: 40 } },
 	{ match: /qwen3.*instruct/i, sampling: { temperature: 0.7, topP: 0.8, topK: 20 } },
-	{ match: /qwen3/i, thinking: false, sampling: { temperature: 0.7, topP: 0.8, topK: 20 } },
+	{ match: /qwen3/i, reasoning: false, sampling: { temperature: 0.7, topP: 0.8, topK: 20 } },
 	{ match: /qwen3/i, sampling: { temperature: 0.6, topP: 0.95, topK: 20 } },
 	{ match: /qwen2\.5/i, sampling: { temperature: 0.7, topP: 0.8, topK: 20 } },
 	{ match: /gpt-oss/i, sampling: { temperature: 1, topP: 1 } },
@@ -175,9 +175,9 @@ export function trainedOnArcDirector(id:string):boolean {
  * The sampling `id`'s makers recommend, reasoning or not (Qwen3 differs by mode); `undefined` for a family this
  * library does not know. What a model spec without `sampling` runs with.
  */
-export function recommendedSampling(id:string, thinking?:boolean):Sampling | undefined {
-	const reasons = alwaysThinks(id) || thinking === true;
-	const row = RECOMMENDED_SAMPLING.find((r) => r.match.test(id) && (r.thinking === undefined || r.thinking === reasons));
+export function recommendedSampling(id:string, reasoning?:boolean):Sampling | undefined {
+	const reasons = alwaysReasons(id) || reasoning === true;
+	const row = RECOMMENDED_SAMPLING.find((r) => r.match.test(id) && (r.reasoning === undefined || r.reasoning === reasons));
 	return row && { ...row.sampling };
 }
 
@@ -213,19 +213,19 @@ function rowReasoning(row:Record<string, unknown>):ModelInfo['reasoning'] {
 }
 
 /**
- * Pick a listed option. `prefer` is used when thinking is on (`low` if allowed). A model whose options are not listed
+ * Pick a listed option. `prefer` is used when reasoning is on (`low` if allowed). A model whose options are not listed
  * is asked all the same, `prefer` or `on`, else `off`: a turn that names no effort runs at the model's default, and
- * thinks when it should not.
+ * reasons when it should not.
  */
 export function pickReasoningOption(
 	allowed:ReasoningOption[] | undefined,
-	thinking:boolean,
+	reasoning:boolean,
 	prefer?:ReasoningOption,
 ):ReasoningOption | undefined {
 	if (!allowed || allowed.length === 0) {
-		return thinking ? prefer ?? 'on' : 'off';
+		return reasoning ? prefer ?? 'on' : 'off';
 	}
-	if (!thinking) {
+	if (!reasoning) {
 		return allowed.includes('off') ? 'off' : undefined;
 	}
 	if (prefer && allowed.includes(prefer)) {

@@ -7,7 +7,7 @@
 
 /** A model setting left to LM Studio: its saved settings, or whatever is loaded already. */
 export const AUTO = 0;
-/** Most thinks at once each runs: LM Studio's Max Concurrent Predictions, and llama.cpp's `LLAMA_MAX_SEQ` in the browser. */
+/** Most thoughts at once each runs: LM Studio's Max Concurrent Predictions, and llama.cpp's `LLAMA_MAX_SEQ` in the browser. */
 export const MAX_PARALLEL_THINKERS:Record<InferenceKind, number> = { lmstudio: 1023, browser: 256 };
 
 const BATCH_SIZES = [64, 128, 256, 512, 1024, 2048, 4096, 8192];
@@ -24,10 +24,10 @@ export const LOAD_STEPS:Readonly<Record<LoadPref, readonly number[]>> = {
 };
 export const LOAD_PREFS = Object.keys(LOAD_STEPS) as LoadPref[];
 
-/** How many tokens NPCs may think before they answer: not at all, up to a budget, or as long as they like (-1). */
-export const THINKING_BUDGETS = [0, 256, 512, 1024, 2048, -1] as const;
+/** How many tokens NPCs may reason before they answer: not at all, up to a budget, or as long as they like (-1). */
+export const REASONING_BUDGETS = [0, 256, 512, 1024, 2048, -1] as const;
 
-/** How hard NPCs think (the library's `ReasoningEffort`), or Auto. */
+/** How hard NPCs reason (the library's `ReasoningEffort`), or Auto. */
 export const REASONING_PREFS = ['', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 export type ReasoningPref = (typeof REASONING_PREFS)[number];
 
@@ -135,9 +135,9 @@ const DEFAULT = {
 	physicalBatchSize: AUTO as number,
 	/** Points in a prompt LM Studio keeps the state of, to go back to. */
 	contextCheckpoints: AUTO as number,
-	batchThinks: true,
-	thinkingBudget: 512 as number,
-	/** How hard NPCs think, of their model's levels. Empty: low, where it has that. */
+	batchThoughts: true,
+	reasoningBudget: 512 as number,
+	/** How hard NPCs reason, of their model's levels. Empty: low, where it has that. */
 	reasoningEffort: '' as ReasoningPref,
 	/** How freely NPCs pick each word: 0 always the likeliest, 2 wild. */
 	temperature: 1 as number,
@@ -186,8 +186,8 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 	evalBatchSize: loadStep('evalBatchSize'),
 	physicalBatchSize: loadStep('physicalBatchSize'),
 	contextCheckpoints: loadStep('contextCheckpoints'),
-	batchThinks: bool,
-	thinkingBudget: (v, fallback) => THINKING_BUDGETS.find((budget) => budget === v) ?? fallback,
+	batchThoughts: bool,
+	reasoningBudget: (v, fallback) => REASONING_BUDGETS.find((budget) => budget === v) ?? fallback,
 	reasoningEffort: (v, fallback) => REASONING_PREFS.find((effort) => effort === v) ?? fallback,
 	temperature: (v, fallback) => (Number.isFinite(Number(v)) ? Math.min(2, Math.max(0, Math.round(Number(v) * 20) / 20)) : fallback),
 	arcFormat: (v, fallback) => ARC_FORMATS.find((format) => format === v) ?? fallback,
@@ -328,14 +328,14 @@ export function lsDel(key:string):void {
 	}
 }
 
-export function thinkingLabel(budget:number):string {
+export function reasoningLabel(budget:number):string {
 	return budget === 0 ? 'Off' : budget < 0 ? 'No limit' : budget >= 1024 ? `${budget / 1024}k` : String(budget);
 }
 
-/** The thinking budget `delta` steps along from `current`: Off, then longer, then no limit. */
-export function nudgeThinkingBudget(current:number, delta:number):number {
-	const i = Math.max(0, THINKING_BUDGETS.findIndex((budget) => budget === current));
-	return THINKING_BUDGETS[Math.max(0, Math.min(THINKING_BUDGETS.length - 1, i + delta))];
+/** The reasoning budget `delta` steps along from `current`: Off, then longer, then no limit. */
+export function nudgeReasoningBudget(current:number, delta:number):number {
+	const i = Math.max(0, REASONING_BUDGETS.findIndex((budget) => budget === current));
+	return REASONING_BUDGETS[Math.max(0, Math.min(REASONING_BUDGETS.length - 1, i + delta))];
 }
 
 /** The next of `key`'s steps up or down from `current`, up to `max`; itself past the first or the last. */

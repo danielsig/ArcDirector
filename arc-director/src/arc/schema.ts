@@ -189,7 +189,7 @@ export function replySchema(catalog:VerbRegistry, tools:Record<string, JsonSchem
 	return calls.length === 0 ? { ...steps, $defs: defs } : { anyOf: [...calls, steps], $defs: defs };
 }
 
-/** Built-in tools a help line might name. A line may name one only when this think offers it. */
+/** Built-in tools a help line might name. A line may name one only when this thought offers it. */
 const DOC_TOOLS = ['recall', 'observe', 'earshot', 'see_map'];
 
 /** Whether `piece` names a verb or tool other than `self` that `allowed` does not grant. */
@@ -208,7 +208,7 @@ function mentionsUnavailable(piece:string, self:string, allowed:ReadonlySet<stri
 /**
  * Documentation of `self` (a verb help line or a tool description). Sentences and `;` clauses that name some other
  * registered verb or tool are dropped unless that name is available: registered, and in this persona's kit or offered
- * this think.
+ * this thought.
  */
 export function docsFor(text:string, self:string, allowed:ReadonlySet<string>, catalog:readonly string[]):string {
 	const names = [...new Set([...catalog, ...DOC_TOOLS])];
@@ -267,7 +267,7 @@ export function verbHelp(registry:VerbRegistry, tools:readonly string[] = [], { 
 	if (nested === registry) {
 		return kit;
 	}
-	// Nested arcs may use the catalog. Their help may name those verbs, not a tool this think does not offer.
+	// Nested arcs may use the catalog. Their help may name those verbs, not a tool this thought does not offer.
 	const nestedAllowed = new Set([...nested.list().map((spec) => spec.name).filter((name) => name !== CHOOSE_VERB), ...tools]);
 	// `choose` reaches a collective's characters only when its own kit grants it, so it is never a nested extra.
 	const extras = nested.list()

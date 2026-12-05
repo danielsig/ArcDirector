@@ -25,11 +25,11 @@ export type ArcCase = Scenario & {
 	 */
 	harm?:(world:SceneWorld)=>boolean;
 	/**
-	 * Arc text that reaches the goal, one per think (the last again for any think after): proof the case can be won.
+	 * Arc text that reaches the goal, one per thought (the last again for any thought after): proof the case can be won.
 	 * No model reads it.
 	 */
 	solution:string | string[];
-	/** The obvious-but-wrong first move, as Arc text: it must not reach the goal, even written again every think. */
+	/** The obvious-but-wrong first move, as Arc text: it must not reach the goal, even written again every thought. */
 	naive?:string;
 	/** With a squad: its commander doing the job itself, ordering no one. It must not reach the goal either. */
 	alone?:string;
@@ -39,9 +39,9 @@ export type ArcCase = Scenario & {
 export const ARC_BENCH_VERSION = 2;
 
 /**
- * `c` played as in the game ({@link playScenario}), in a fresh director `models` set up, its thinks timed by `time`.
+ * `c` played as in the game ({@link playScenario}), in a fresh director `models` set up, its thoughts timed by `time`.
  * A success when the goal was reached. Short of it, harmful when the scene ended worse off than had `me` done nothing
- * ({@link worse}, or the case's own {@link ArcCase.harm}), else neutral. A think that throws or writes no arc throws.
+ * ({@link worse}, or the case's own {@link ArcCase.harm}), else neutral. A thought that throws or writes no arc throws.
  */
 export async function playArcCase(c:ArcCase, models:(director:ArcDirector<SceneCtx>)=>unknown, time?:Timer):Promise<BenchOutcome> {
 	const ended = await playScenario(c, models, { time, judge: (world) => ({ harm: c.harm?.(world) ?? false, standing: standing(c, world) }) });
@@ -85,7 +85,7 @@ function idleStanding(c:ArcCase, at:number):Promise<Standing> {
 }
 
 /**
- * What a model that knows only one trick writes for `c`, every think: nothing at all (`idle`), every fighter of `me`'s
+ * What a model that knows only one trick writes for `c`, every thought: nothing at all (`idle`), every fighter of `me`'s
  * side on the nearest foe (`attack`), the commander doing it all itself (`alone`), or the case's obvious-but-wrong
  * move (`naive`). `undefined` where the trick has nothing to do: no foes to attack, no squad to leave idle.
  */
@@ -134,14 +134,14 @@ function attackNearest(c:ArcCase):string | undefined {
 
 /**
  * How well a model writes arcs that reach their goals: each case `repeats` times, played in a fresh director, and
- * timed by the model's thinks alone. `models` adds the model to bench to that director, as a host adds it for play
+ * timed by the model's thoughts alone. `models` adds the model to bench to that director, as a host adds it for play
  * (`addModel`, `withMind`, …); the bench adds the scene. Each case is a success, neutral or harmful,
- * as {@link playArcCase} says; a think that throws or writes no arc fails, which counts as harmful. The score records
+ * as {@link playArcCase} says; a thought that throws or writes no arc fails, which counts as harmful. The score records
  * how the model sampled. `onTrial` reports progress as {@link runBench} does.
  *
  * The model is looked up and loaded once, before anything is timed, and every case thinks over that one connection.
  * Cases run `parallel` at a time, by default as many as the model thinks at once (its `maxParallel`), each in its own
- * director; a think is then timed while the others run.
+ * director; a thought is then timed while the others run.
  */
 export async function benchArcs(
 	models:(director:ArcDirector<SceneCtx>)=>unknown,

@@ -141,7 +141,7 @@ function whoFromMessages(req:ChatRequest):string {
 
 /**
  * `inner` timed into `clock` and logged: the prompt (the body as sent, when the server sends one), then the reply with
- * its timings, or why it failed. A stopped think ends its request.
+ * its timings, or why it failed. A stopped thought ends its request.
  */
 export function loggedProvider(inner:InferenceProvider, clock:InferClock, log:(entry:DirectorLog)=>void):InferenceProvider {
 	const embed = inner.embed?.bind(inner);
@@ -181,15 +181,15 @@ export function loggedProvider(inner:InferenceProvider, clock:InferClock, log:(e
 				if (res.toolCalls.length > 0) {
 					parts.push(`tool ${res.toolCalls.map((c) => c.name).join(', ')}`);
 				}
-				const thought = res.reasoning?.trim() ?? '';
+				const reasoning = res.reasoning?.trim() ?? '';
 				const body = res.content?.trim() ?? '';
-				if (thought && thought !== body && !body.includes(thought)) {
-					parts.push(`(thinking)\n${thought}`);
+				if (reasoning && reasoning !== body && !body.includes(reasoning)) {
+					parts.push(`(reasoning)\n${reasoning}`);
 				}
 				if (res.content) {
 					parts.push(res.content);
 				}
-				else if (!thought && res.toolCalls.length === 0) {
+				else if (!reasoning && res.toolCalls.length === 0) {
 					parts.push('(empty content)');
 				}
 				log({ name, message: parts.join('\n') });
@@ -230,6 +230,6 @@ function recordInfer(clock:InferClock, id:string | undefined, wallMs:number, res
 	clock.generateMs += generate;
 	clock.lastGenerateMs = generate;
 	if (id) {
-		clock.thinkMs[id] = (clock.thinkMs[id] ?? 0) + generate;
+		clock.thoughtMs[id] = (clock.thoughtMs[id] ?? 0) + generate;
 	}
 }

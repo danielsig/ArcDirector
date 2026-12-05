@@ -200,7 +200,7 @@ async function fetchBook(call:Call, name:string):Promise<ArcResult | undefined> 
 
 /**
  * Settles down with the book `name`, fetching it first if it is not carried, and says what the page said. It reads on
- * until it walks off or the sitting is over, and owes no next think: the mind stays with the book until a watch wakes it.
+ * until it walks off or the sitting is over, and owes no next thought: the mind stays with the book until a watch wakes it.
  */
 export async function doRead(call:Call, name:string):Promise<ArcResult> {
 	const fetching = findItem(call.ctx.character, name) ? undefined : await fetchBook(call, name);

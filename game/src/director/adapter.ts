@@ -1,7 +1,7 @@
 import { lookYaw } from '../characters/look-yaw';
 import { GameObject, type XZ } from '@arc-director/kindling';
 import { SpeechQueue } from './SpeechQueue';
-import { ThinkShow } from './ThinkShow';
+import { ThoughtShow } from './ThoughtShow';
 import {
 	showNamingText,
 	ArcDirector,
@@ -64,7 +64,7 @@ const FULL = 'full';
 
 /**
  * The menu's models ({@link menuModels}), again on each change, as its roles move between LM Studio and the browser. In
- * the browser, the one model on the GPU answers as many thinks at once as parallel thinkers allows, and adding it starts
+ * the browser, the one model on the GPU answers as many thoughts at once as parallel thinkers allows, and adding it starts
  * its download. Minds are offered queued orders when the model is big enough.
  */
 export function addModels<TCtx>(director:ArcDirector<TCtx>, p:Prefs = prefs(), sampling:SamplingSource = 'menu'):ArcDirector<TCtx> {
@@ -86,7 +86,7 @@ export function addModels<TCtx>(director:ArcDirector<TCtx>, p:Prefs = prefs(), s
  * How the game's minds think, whatever world they are in: the menu's models (LM Studio's or the browser's), its arc
  * format, and repairs. Play and the arc bench share it; a bench samples as each model's makers say.
  */
-export function addThinking<TCtx>(director:ArcDirector<TCtx>, p:Prefs = prefs(), sampling:SamplingSource = 'menu'):ArcDirector<TCtx> {
+export function addReasoning<TCtx>(director:ArcDirector<TCtx>, p:Prefs = prefs(), sampling:SamplingSource = 'menu'):ArcDirector<TCtx> {
 	return addModels(director, p, sampling)
 		.withMind({ arcFormat: p.arcFormat, repairRetries: ARC_RETRY_CAP, repairPerStep: true, repairUnknownFields: true });
 }
@@ -95,13 +95,13 @@ export function addThinking<TCtx>(director:ArcDirector<TCtx>, p:Prefs = prefs(),
  * xAI's server for `addHttp`, through the dev server's `/xai` proxy, which adds the key (`HOSTED.xai`). Its models
  * reason before every answer, at length, so they get room for it.
  */
-export const XAI = { name: 'xai', baseURL: '/xai', timeoutMs: 600_000, maxTokens: 16384, enableThinking: true };
+export const XAI = { name: 'xai', baseURL: '/xai', timeoutMs: 600_000, maxTokens: 16384, enableReasoning: true };
 
-/** As {@link addThinking}, with xAI's `id` as every model, as the benches set it beside the local ones. */
-export function addXAIThinking<TCtx>(director:ArcDirector<TCtx>, id:string, p:Prefs = prefs()):ArcDirector<TCtx> {
-	const main:ModelSpec = { id, thinking: true, maxParallel: p.maxParallel || undefined, batchWait: p.batchThinks ? 5 : 0 };
+/** As {@link addReasoning}, with xAI's `id` as every model, as the benches set it beside the local ones. */
+export function addXAIReasoning<TCtx>(director:ArcDirector<TCtx>, id:string, p:Prefs = prefs()):ArcDirector<TCtx> {
+	const main:ModelSpec = { id, reasoning: true, maxParallel: p.maxParallel || undefined, batchWait: p.batchThoughts ? 5 : 0 };
 	return director
-		.addHttp({ ...XAI, models: { main, quick: { ...main, thinking: false }, local: { ...main, thinking: false } } })
+		.addHttp({ ...XAI, models: { main, quick: { ...main, reasoning: false }, local: { ...main, reasoning: false } } })
 		.withMind({ arcFormat: p.arcFormat, repairRetries: ARC_RETRY_CAP, repairPerStep: true, repairUnknownFields: true });
 }
 
@@ -129,7 +129,7 @@ export class GameHost {
 	public readonly chestOpen = new Map<string, boolean>();
 	public readonly labels = new Map<string, { text:string; until:number }>();
 	/** What minds do as they think, on show. */
-	public readonly thinks:ThinkShow;
+	public readonly thoughts:ThoughtShow;
 	public logSeq = 0;
 	public readonly chat:HudChatLine[];
 	public readonly log:HudAiLogEntry[];
@@ -155,7 +155,7 @@ export class GameHost {
 		};
 		this.chat = chat;
 		this.speech = new SpeechQueue(world);
-		this.thinks = new ThinkShow(world, () => this.hooks.goals?.(this), (id) => this.arc?.collective(id)?.characters, (id) => !!this.arc?.gamemaster(id));
+		this.thoughts = new ThoughtShow(world, () => this.hooks.goals?.(this), (id) => this.arc?.collective(id)?.characters, (id) => !!this.arc?.gamemaster(id));
 		this.log = log;
 		this.scene = scene;
 		this.hooks = scene.hooks ?? {};
@@ -168,12 +168,12 @@ export class GameHost {
 	public configure(director:ArcDirector<CharacterCtx, GameObject>):ArcDirector<CharacterCtx, GameObject> {
 		// Both System Ones, named as the menu names them; the menu picks the default, a scene may assign either. Jev
 		// only with its key on the dev server (`HOSTED`).
-		addThinking(director).if(HOSTED.jev, (d) => d.addJev());
+		addReasoning(director).if(HOSTED.jev, (d) => d.addJev());
 		director.models.withDefaultSystemOne(defaultSystemOne(prefs().systemOne));
 		director
 			.addRegions(roomRegions(this.scene.rooms ?? []))
 			.withMind({ currency: 'gold' })
-			.withPriorityThinkQueue({
+			.withPriorityMindQueue({
 				// Events, watches and an arc's end wake a mind; a rethink only one whose program has little impact (`rethinkingThreshold`: idle, following, waiting).
 				rethinkInterval: 30,
 				mayThink: (ctx) => {
@@ -227,9 +227,9 @@ export class GameHost {
 			.onAbortArc(this.abortArc)
 			.onLog((entry) => pushLog(this, entry.name, entry.message, entry))
 			.onStep((call, result) => noteAct(this, call, result))
-			.onThink(this.thinks.handle)
-			// Why each think started, in the full log too, for whoever reads it over the control hub (`read_ai_log`).
-			.onThink((event) => {
+			.onThought(this.thoughts.handle)
+			// Why each thought started, in the full log too, for whoever reads it over the control hub (`read_ai_log`).
+			.onThought((event) => {
 				if (event.kind === 'start' && event.why) {
 					pushLog(this, event.who, `start · why: ${event.why}`);
 				}

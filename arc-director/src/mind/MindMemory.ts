@@ -13,13 +13,13 @@ import type { Vec } from '../world/world-types.js';
 import { showInPerson, writerToID } from '../character/person.js';
 
 const RECENT_CAP = 8;
-/** Most things it is told changed in one think. */
+/** Most things it is told changed in one thought. */
 const MAX_CHANGES = 3;
 const RECENT_SUMMARY_MAX = 600;
 const RECENT_SEPARATOR = '; ';
 const BARE_RESULT = new Set(['ok', 'failed', 'stopped']);
-/** Thinks a muffled line stays in short-term memory. */
-const MUFFLED_THINKS = 2;
+/** Thoughts a muffled line stays in short-term memory. */
+const MUFFLED_THOUGHTS = 2;
 const SEEN = 'seen:';
 /** The tag of a sighting of a thing found gone from where it was seen. */
 const GONE = 'gone';
@@ -94,7 +94,7 @@ function isBareResult(text:string):boolean {
 
 /** What only its mind can tell its memory: the events it holds, who is the mind itself, and what embeds a memory. */
 export interface MemoryHooks {
-	/** The events it holds for its next think. */
+	/** The events it holds for its next thought. */
 	events():readonly HeldEvent[];
 	isSelf(id:string):boolean;
 	/** Who knows what only the mind did or decided: its voice, which writes its notes, then its owner. */
@@ -116,15 +116,15 @@ export interface MemoryHooks {
 }
 
 /**
- * What a mind's memory hands its mind (`internalsOf`): taking events in (by default all it holds for its next think),
- * each once, and whether it took one in, which a think that ends well drops.
+ * What a mind's memory hands its mind (`internalsOf`): taking events in (by default all it holds for its next thought),
+ * each once, and whether it took one in, which a thought that ends well drops.
  */
 export interface MindMemoryFields<TCtx> {
 	absorb(events?:readonly HeldEvent[]):void;
 	absorbed(event:HeldEvent):boolean;
 	/** Takes from `from` what character `id` knows of its recent lines and conversation; `from` keeps what others of its still know. */
 	adopt(from:MindMemory<TCtx>, id:string):void;
-	/** Its think ended well: each sighting keeps the state it saw, so a think that fails is told the change again. */
+	/** Its thought ended well: each sighting keeps the state it saw, so a thought that fails is told the change again. */
 	commitSeen():void;
 	/** It forgets what rests on `fact`, now that it is so no more: its recent lines of it, and its memories. */
 	forgetRestingOn(fact:RestsOn):void;
@@ -236,8 +236,8 @@ export interface MemoryLines { recalled:ShownMemory[]; recent:string[]; recentSu
 export class MindMemory<TCtx = unknown> {
 	private _recent:KeptLine[] = [];
 	private _recentSummary:KeptLine[] = [];
-	/** Its recent lines that are speech it could not make out: who said each, and how many more thinks it stays. */
-	private readonly _muffled = new Map<KeptLine, { speakerID:string; thinks:number }>();
+	/** Its recent lines that are speech it could not make out: who said each, and how many more thoughts it stays. */
+	private readonly _muffled = new Map<KeptLine, { speakerID:string; thoughts:number }>();
 	private _conversation:KeptTurn[] = [];
 	/** The events it took in. */
 	private readonly _absorbed = new WeakSet<HeldEvent>();
@@ -245,9 +245,9 @@ export class MindMemory<TCtx = unknown> {
 	private _sighted:readonly SightClause[] = [];
 	/** What else its last look showed: each thing's state and point, and the things it found gone. */
 	private _seen:Sighted = {};
-	/** The state each sighting of this think's look saw, kept once the think ends well ({@link MindMemoryFields.commitSeen}). */
+	/** The state each sighting of this thought's look saw, kept once the thought ends well ({@link MindMemoryFields.commitSeen}). */
 	private _seenStates:{ record:MemoryRecord; state:Readonly<Record<string, string>> | undefined }[] = [];
-	/** The sightings of things this think's look found gone, marked so once the think ends well. */
+	/** The sightings of things this thought's look found gone, marked so once the thought ends well. */
 	private _gone:MemoryRecord[] = [];
 	/** Whether its last prompt (`lines`) shows a memory already, so `recall` need not bring it back. */
 	private _onScreen:(record:MemoryRecord)=>boolean = () => false;
@@ -313,13 +313,13 @@ export class MindMemory<TCtx = unknown> {
 		return this._mind.persona.memory.pinned(this._hooks.ownKnowers()).map((r) => ({ ...r, text: this.recordText(r) }));
 	}
 
-	/** What its sight showed this think, by id, and what else the look found ({@link Sighted}). */
+	/** What its sight showed this thought, by id, and what else the look found ({@link Sighted}). */
 	public sighted(clauses:readonly SightClause[], seen:Sighted = {}):void {
 		this._sighted = clauses;
 		this._seen = seen;
 	}
 
-	/** Takes `events`, by default all it holds for its next think, into recent lines, the conversation and long-term memory: each once. */
+	/** Takes `events`, by default all it holds for its next thought, into recent lines, the conversation and long-term memory: each once. */
 	private absorb(events = this._hooks.events()):void {
 		const persona = this._mind.persona;
 		for (const e of events.filter((event) => !this._absorbed.has(event))) {
@@ -367,7 +367,7 @@ export class MindMemory<TCtx = unknown> {
 				else {
 					const line = this.noteRecent(fact, e.knownBy, at, e.restsOn);
 					if (line && muffled) {
-						this._muffled.set(line, { speakerID: who[0], thinks: MUFFLED_THINKS });
+						this._muffled.set(line, { speakerID: who[0], thoughts: MUFFLED_THOUGHTS });
 					}
 				}
 			}
@@ -478,7 +478,7 @@ export class MindMemory<TCtx = unknown> {
 		return this.shownTurns().map((turn) => this.conversationLine(turn));
 	}
 
-	/** Whether character `id` said something it heard clearly lately: a line of `id`'s is still in its conversation, or waits for its next think. */
+	/** Whether character `id` said something it heard clearly lately: a line of `id`'s is still in its conversation, or waits for its next thought. */
 	public heardFrom(id:string):boolean {
 		return this._conversation.some((turn) => turn.speakerID === id) || this._hooks.events().some((event) => event.turn?.speakerID === id);
 	}
@@ -510,13 +510,13 @@ export class MindMemory<TCtx = unknown> {
 		return kept;
 	}
 
-	/** A think ended: each muffled line has one think fewer to stay, and leaves short-term memory at none. */
-	public thought():void {
-		this.dropMuffled((line) => --line.thinks <= 0);
+	/** A thought ended: each muffled line has one thought fewer to stay, and leaves short-term memory at none. */
+	public thoughtEnded():void {
+		this.dropMuffled((line) => --line.thoughts <= 0);
 	}
 
 	/** Drops each muffled line `gone` says from its recent lines. */
-	private dropMuffled(gone:(line:{ speakerID:string; thinks:number })=>boolean):void {
+	private dropMuffled(gone:(line:{ speakerID:string; thoughts:number })=>boolean):void {
 		for (const [text, line] of this._muffled) {
 			if (gone(line)) {
 				this._muffled.delete(text);
@@ -596,7 +596,7 @@ export class MindMemory<TCtx = unknown> {
 		return [...changes.values()].slice(0, MAX_CHANGES);
 	}
 
-	/** What the think's look saw is kept: each sighting's state, and each thing found gone is so, told no more. */
+	/** What the thought's look saw is kept: each sighting's state, and each thing found gone is so, told no more. */
 	private commitSeen():void {
 		this._seenStates.forEach(({ record, state }) => {
 			record.state = state;

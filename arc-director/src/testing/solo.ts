@@ -21,8 +21,8 @@ export type SoloOptions<TCtx> = Omit<CharacterOptions<TCtx>, 'talk'> & Omit<Mind
 /**
  * A character with a mind of its own, wired without a director: for tests and scripts. It has every mind's own tools
  * (`mindTools`) besides `tools`, and with `talk` its sense, tool and checks. `opts` stand in for a director's
- * layer of its mind's settings, and its model thinks unless `thinking` says not. Its mind paces itself (`minThinkInterval` 30
- * unless set), since no think queue does. `json` restores a saved character.
+ * layer of its mind's settings, and its model reasons unless `reasoning` says not. Its mind paces itself (`minThoughtInterval` 30
+ * unless set), since no mind queue does. `json` restores a saved character.
  */
 export function soloCharacter<TCtx>(opts:SoloOptions<TCtx>, json?:CharacterJSON):Character<TCtx> {
 	const memory = (opts.pool ?? new MemoryPool()).view(opts.id);
@@ -38,11 +38,11 @@ export function soloCharacter<TCtx>(opts:SoloOptions<TCtx>, json?:CharacterJSON)
 	}
 	const mind = json?.mind ? Mind.fromJSON<TCtx>(json.mind) : new Mind<TCtx>();
 	fields.setMind(mind);
-	const { provider, modelID = '', vision = isVisionModel(modelID), contextTokens, thinking = true, promptStyle = 'full', jsonOnly = false } = opts;
+	const { provider, modelID = '', vision = isVisionModel(modelID), contextTokens, reasoning = true, promptStyle = 'full', jsonOnly = false } = opts;
 	const slots = new ModelSlots(Infinity, 0);
-	const model:MindModel = { run: slots.on(provider, modelID).run, vision, contextTokens, tokens: slots.tokens, thinking, promptStyle, jsonOnly };
+	const model:MindModel = { run: slots.on(provider, modelID).run, vision, contextTokens, tokens: slots.tokens, reasoning, promptStyle, jsonOnly };
 	const tools = { ...mindTools<TCtx>(), ...talk && { earshot: talk.tool }, ...opts.tools };
-	internalsOf(mind).attach(character, { ...opts, tools, senses: { ...opts.senses, ...talk && { earshot: talk.earshot } }, features: [...opts.features ?? [], ...talk ? [talk] : []], thinksWith: () => model, defaults: { minThinkInterval: 30, ...opts } });
+	internalsOf(mind).attach(character, { ...opts, tools, senses: { ...opts.senses, ...talk && { earshot: talk.earshot } }, features: [...opts.features ?? [], ...talk ? [talk] : []], thinksWith: () => model, defaults: { minThoughtInterval: 30, ...opts } });
 	if (talk) {
 		internalsOf(talk).listen(character);
 	}

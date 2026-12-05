@@ -13,7 +13,7 @@ import QuickScoreBadge from './QuickScoreBadge.vue';
 
 /**
  * The mind behind every NPC: what they think with, and what makes their quick decisions. It opens a panel of LM
- * Studio's models to pick both from, with tabs for how they think and load (the browser's models are picked where NPCs'
+ * Studio's models to pick both from, with tabs for how they reason and load (the browser's models are picked where NPCs'
  * thinking is, so it has those tabs alone). A row on the main menu, or `compact`, a small pill along the bottom of the
  * game.
  */
@@ -55,11 +55,11 @@ const chatModels = computed(() => {
 	return picked && !listed.some((m) => m.id === picked) ? [unlisted(picked), ...listed] : listed;
 });
 
-type Tab = 'models' | 'thinking' | 'loading';
-const TABS:{ id:Tab; label:string }[] = [{ id: 'models', label: 'Models' }, { id: 'thinking', label: 'Thinking' }, { id: 'loading', label: 'Loading' }];
+type Tab = 'models' | 'reasoning' | 'loading';
+const TABS:{ id:Tab; label:string }[] = [{ id: 'models', label: 'Models' }, { id: 'reasoning', label: 'Reasoning' }, { id: 'loading', label: 'Loading' }];
 const tabs = computed(() => TABS.filter((tab) => onLMStudio.value || tab.id !== 'models'));
 const picked = ref<Tab>('models');
-const tab = computed(() => (tabs.value.some((t) => t.id === picked.value) ? picked.value : 'thinking'));
+const tab = computed(() => (tabs.value.some((t) => t.id === picked.value) ? picked.value : 'reasoning'));
 const draft = ref<LoadDraft>({});
 /** The model NPCs think with, as LM Studio lists it. */
 const model = computed(() => (onLMStudio.value ? lmStudio.models.find((m) => m.id === main.value) ?? lmStudio.models.find((m) => !main.value && m.loaded && !m.decision) : undefined));

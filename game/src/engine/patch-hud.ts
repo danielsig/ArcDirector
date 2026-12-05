@@ -12,11 +12,11 @@ import { allEquipped, countDef, listCarried, slotItem } from '../items/inventory
 import { coinsOf } from '../items/wallet';
 import { isBackpack, type ItemInstance } from '../items/instance';
 import { nearestPickup, pickupLabel } from '../items/pickup';
-import { CARRY_ICONS, SLATE_WIDTH, noGoals, type HudGoalSide, type HudInspect, type HudFrame, type HudThink, type HudView, type MinimapCell } from '../ui/hud-model';
+import { CARRY_ICONS, SLATE_WIDTH, noGoals, type HudGoalSide, type HudInspect, type HudFrame, type HudThought, type HudView, type MinimapCell } from '../ui/hud-model';
 import type { SceneGoalSide, SceneGoals } from '../director/game-types';
 import type { CarriedOverhead } from '../scenes/scene';
 import type { GameHost } from '../director/adapter';
-import type { ThinkSlate } from '../director/ThinkShow';
+import type { ThoughtSlate } from '../director/ThoughtShow';
 import type { Stance } from '../render/spell-fx';
 import { findObject, isLiving } from '../director/names';
 import { prefs } from '../prefs';
@@ -437,7 +437,7 @@ export function statusLabels(host:GameHost):OverheadNote[] {
 		if (!id) {
 			continue;
 		}
-		const tool = host.thinks.toolOf(id);
+		const tool = host.thoughts.toolOf(id);
 		if (queue?.isThinking(mind.id)) {
 			out.push({ id, text: '', thinking: true, tool });
 			continue;
@@ -456,42 +456,42 @@ const SLATE_GAP = 24;
 /** How long before it goes that a slate fades, s. */
 const SLATE_FADE = 0.3;
 
-/** A think as the HUD reads it. */
-function thinkRow(think:ThinkSlate):HudThink {
+/** A thought as the HUD reads it. */
+function thoughtRow(thought:ThoughtSlate):HudThought {
 	return {
-		seq: think.seq,
-		id: think.id,
-		name: think.name,
-		color: think.color,
-		why: think.why,
-		thought: think.thought,
-		arc: think.arc,
-		state: think.state,
-		error: think.error,
-		wrong: Time.time < think.wrongUntil,
-		ms: think.state === 'writing' ? performance.now() - think.began : think.ms,
-		at: think.at,
+		seq: thought.seq,
+		id: thought.id,
+		name: thought.name,
+		color: thought.color,
+		why: thought.why,
+		reasoning: thought.reasoning,
+		arc: thought.arc,
+		state: thought.state,
+		error: thought.error,
+		wrong: Time.time < thought.wrongUntil,
+		ms: thought.state === 'writing' ? performance.now() - thought.began : thought.ms,
+		at: thought.at,
 	};
 }
 
-/** The AI log's list of thinks, while it is open. */
-export function patchThinks(hud:HudView, host:GameHost):void {
+/** The AI log's list of thoughts, while it is open. */
+export function patchThoughts(hud:HudView, host:GameHost):void {
 	if (!hud.aiLogOpen) {
 		return;
 	}
-	showThinks(hud.thinks, host.thinks.thinks);
+	showThoughts(hud.thoughts, host.thoughts.thoughts);
 }
 
-/** `thinks` as rows of `to`, each row kept while its think is. */
-function showThinks(to:HudThink[], thinks:readonly ThinkSlate[]):void {
-	to.length = Math.min(to.length, thinks.length);
-	thinks.forEach((think, i) => {
+/** `thoughts` as rows of `to`, each row kept while its thought is. */
+function showThoughts(to:HudThought[], thoughts:readonly ThoughtSlate[]):void {
+	to.length = Math.min(to.length, thoughts.length);
+	thoughts.forEach((thought, i) => {
 		const shown = to[i];
 		if (shown) {
-			Object.assign(shown, thinkRow(think));
+			Object.assign(shown, thoughtRow(thought));
 		}
 		else {
-			to.push(thinkRow(think));
+			to.push(thoughtRow(thought));
 		}
 	});
 }
@@ -520,16 +520,16 @@ function emptierSide(world:DemoWorld, view:Renderer, go:GameObject | undefined, 
  * it is up.
  */
 export function patchSlates(world:DemoWorld, hud:HudFrame, view:Renderer, host:GameHost):void {
-	host.thinks.update();
-	const up = [...host.thinks.slates.values()];
+	host.thoughts.update();
+	const up = [...host.thoughts.slates.values()];
 	hud.slates.length = Math.min(hud.slates.length, up.length);
 	up.forEach((slate, i) => {
-		const anchor = host.thinks.anchorOf(slate.id);
+		const anchor = host.thoughts.anchorOf(slate.id);
 		const over = anchor?.go ?? anchor?.stance;
 		const screen = over ? projectOverhead(over, view) : { x: 0, y: 0, visible: false };
 		slate.side ??= emptierSide(world, view, anchor?.go, screen.x);
 		const row = {
-			...thinkRow(slate),
+			...thoughtRow(slate),
 			x: Math.round(slate.side === 'left' ? screen.x - SLATE_GAP - SLATE_WIDTH : screen.x + SLATE_GAP),
 			y: Math.round(screen.y),
 			visible: screen.visible,
@@ -545,13 +545,13 @@ export function patchSlates(world:DemoWorld, hud:HudFrame, view:Renderer, host:G
 	});
 }
 
-/** The latest thinks of the gamemaster kept in the talk with it. */
-const AGENT_THINKS = 12;
+/** The latest thoughts of the gamemaster kept in the talk with it. */
+const AGENT_THOUGHTS = 12;
 
 export function patchAgent(host:GameHost, hud:HudView):void {
 	hud.agentThinking = !!hud.agent && (host.arc?.queue?.isThinking(hud.agent) ?? false);
 	hud.canUndo = !!hud.agent && (host.arc?.getWorldbuilding()?.canUndo ?? false);
-	showThinks(hud.agentThinks, host.thinks.thinks.filter((think) => think.id === hud.agent).slice(-AGENT_THINKS));
+	showThoughts(hud.agentThoughts, host.thoughts.thoughts.filter((thought) => thought.id === hud.agent).slice(-AGENT_THOUGHTS));
 }
 
 export function patchInfer(host:GameHost, hud:HudView):void {
@@ -570,7 +570,7 @@ export function patchInfer(host:GameHost, hud:HudView):void {
 			rethink: queue?.rethinkSeconds(mind.id) ?? null,
 			ago: Number.isFinite(last) ? Math.max(0, now - last) : null,
 			thinking: queue?.isThinking(mind.id) ?? false,
-			thinkMs: infer?.thinkMs[mind.id] ?? 0,
+			thoughtMs: infer?.thoughtMs[mind.id] ?? 0,
 		};
 	}).sort((a, b) => a.id.localeCompare(b.id));
 	if (infer) {

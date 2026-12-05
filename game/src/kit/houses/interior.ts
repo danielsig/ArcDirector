@@ -145,7 +145,7 @@ function doorStatus(doorGo:GameObject):string {
 	return 'the doorway';
 }
 
-/** English line for the think prompt. Empty when the scene has no interiors, and between rooms. */
+/** English line for a mind's prompt. Empty when the scene has no interiors, and between rooms. */
 export function whereabouts(character:GameObject):string {
 	const world = character.world;
 	if (!world || !hasInterior(world)) {

@@ -45,7 +45,7 @@ function contentText(content:ChatContent):string {
 	return content.map((part) => (part.type === 'text' ? part.text : `[image ${createHash('sha256').update(part.image_url.url).digest('hex').slice(0, 16)}]`)).join('\n');
 }
 
-/** The requests of one scene, each written down as it reaches the server: a think keeps adding to its messages after. */
+/** The requests of one scene, each written down as it reaches the server: a thought keeps adding to its messages after. */
 class Sent {
 	private readonly _texts:string[] = [];
 	/** The request each long field or message was first written in, by what it says. */
@@ -72,7 +72,7 @@ class Sent {
 		].join('\n\n'));
 	}
 
-	/** `text`, or where it was written already when it is long: a think's later requests repeat its first one's messages. */
+	/** `text`, or where it was written already when it is long: a thought's later requests repeat its first one's messages. */
 	private once(under:string, text:string, n:number):string {
 		const key = `${under}${text}`;
 		const first = this._written.get(key);
@@ -90,14 +90,14 @@ class Sent {
 	}
 }
 
-/** What the fake model writes for one think request: Arc text, or tool calls. */
+/** What the fake model writes for one thought request: Arc text, or tool calls. */
 type Reply = string | { tools:Record<string, Record<string, unknown>> } | ChatResponse;
 
 /** Stock verbs, to write an Arc as JSON for a model writing `json` or `schema`. */
 const VERBS = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 
 /**
- * A fake model on its own server that sees (so `see_map` is offered), writing `replies` in turn for thinks, the last
+ * A fake model on its own server that sees (so `see_map` is offered), writing `replies` in turn for thoughts, the last
  * again after; a System One pick gets `A`, anything else `{}`. Each request is written down as it comes.
  */
 function scriptedModel<TCtx>(format:ArcFormat, style:PromptStyle, replies:Reply[], sent:Sent):(director:ArcDirector<TCtx>)=>void {
@@ -162,12 +162,12 @@ const MARKETPLACE:Scenario = {
 			director.getHearing()!.emit('Bell', { name: 'bell', loudness: 1 });
 		}
 	},
-	thinks: 2,
+	thoughts: 2,
 	seconds: 12,
 	done: () => false,
 };
 
-/** The first think looks everything up (as tool calls, or written in the reply), then sets a law; the second says a line no one can hear, then trades. */
+/** The first thought looks everything up (as tool calls, or written in the reply), then sets a law; the second says a line no one can hear, then trades. */
 function marketplaceReplies(format:ArcFormat):Reply[] {
 	const lookUps:Reply[] = format === 'text'
 		? [{ tools: { recall: { query: 'salt' }, observe: { expr: 'others' }, earshot: {}, see_map: {} } }, 'recall(query=Candle)']
@@ -186,7 +186,7 @@ const SQUAD:Scenario = {
 	squad: { Kell: { away: 1, side: 'left', as: 'Rifleman' }, Mira: { away: 1, side: 'right', as: 'Rifleman', tags: ['Scout'] } },
 	others: { Raider: { away: 9, side: 'ahead', hp: [20, 20] } },
 	goal: 'Hold the line',
-	thinks: 1,
+	thoughts: 1,
 	seconds: 4,
 	done: () => false,
 };
@@ -209,7 +209,7 @@ const VILLAGE:Scenario = {
 	},
 	things: { Grove: { away: 10, side: 'ahead', kind: 'Grove', amount: 400 } },
 	goal: 'Get 100 Wood into your stock',
-	thinks: 1,
+	thoughts: 1,
 	seconds: 2,
 	done: () => false,
 };
@@ -228,7 +228,7 @@ async function waitFor(fn:()=>boolean):Promise<void> {
 /** A plain director on the scripted model: stock verbs, a scene sense, every verb done at once. */
 function director(format:ArcFormat, replies:Reply[], sent:Sent):ArcDirector<Ctx> {
 	const director = new ArcDirector<Ctx>()
-		.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+		.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 		.withIntervals({ watch: 0, think: 0 })
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit({ verbs: STOCK_VERBS })
@@ -278,7 +278,7 @@ describe('prompt snapshots', () => {
 		});
 	}
 
-	it('repairs: a bad reply, part of one, a thought cut short, and the same Arc again', async () => {
+	it('repairs: a bad reply, part of one, reasoning cut short, and the same Arc again', async () => {
 		const sent = new Sent();
 		const built = await director('text', [
 			'jump(target=Well)',
@@ -303,8 +303,8 @@ describe('prompt snapshots', () => {
 		matchesSnapshot('repairs-text', String(sent));
 	});
 
-	// Merged, a second think's reply keeps the step the loop is on.
-	it('a second think while a loop runs', async () => {
+	// Merged, a second thought's reply keeps the step the loop is on.
+	it('a second thought while a loop runs', async () => {
 		const sent = new Sent();
 		const built = await director('schema', ['loop(arc=go_to(target=EastGate) && go_to(target=Well))', 'examine(target=Well)'], sent)
 			.onVerb((call) => (call.verb === 'go_to' ? new Promise(() => undefined) : { status: 'ok', verb: call.verb }))

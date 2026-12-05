@@ -39,19 +39,19 @@ describe('misplacedThink', () => {
 	const verbs = new VerbRegistry().addStock();
 	const where = (text:string, inside = DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE):string | undefined => misplacedThink(parseArcText(text, verbs), inside)?.message;
 
-	it('turns down a think at the root, in a plain chain, a group, a loop or a when', () => {
+	it('turns down a think() at the root, in a plain chain, a group, a loop or a when', () => {
 		for (const text of ['think("x")', 'go_to(Gate) ; think("x")', '(go_to(Gate) && think("x"))', 'loop(think("x"))', 'when(some(others)) { think("x") }', 'if (some(others)) { (think("x")) }']) {
 			assert.equal(where(text), 'think() only inside if/else or a choose choice: if (…) { think("…") }', text);
 		}
 	});
 
-	it('lets a think stand directly in an if, an else or a choice', () => {
+	it('lets a think() stand directly in an if, an else or a choice', () => {
 		for (const text of ['if (some(others)) { think("x") }', 'if (pick_up(Key)) { go_to(Door) } else { think("x") }', 'loop(choose("g", a=think("x"), b=wait(), c=wander()))']) {
 			assert.equal(where(text), undefined, text);
 		}
 	});
 
-	it("lets a think stand in a host verb's arc once explicitThinkAllowedInside lists it", () => {
+	it("lets a think() stand in a host verb's arc once explicitThinkAllowedInside lists it", () => {
 		const own = new VerbRegistry().addStock().add('maybe', { args: { chance: 'number', arc: 'arc' } });
 		const arc = parseArcText('maybe(0.5) { think("x") }', own);
 		assert.ok(misplacedThink(arc, DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE));

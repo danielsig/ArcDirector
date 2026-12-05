@@ -66,7 +66,7 @@ async function main():Promise<void> {
 	});
 
 	server.registerTool('think', {
-		description: 'Run one live tactical LLM think in the client: a character\'s mind (its own, or its collective\'s), or a collective\'s by its id. The Player has no mind and does not think.',
+		description: 'Run one live tactical LLM thought in the client: a character\'s mind (its own, or its collective\'s), or a collective\'s by its id. The Player has no mind and does not think.',
 		inputSchema: {
 			session: sessionField,
 			id: z.string().min(1).describe('A character or a collective'),

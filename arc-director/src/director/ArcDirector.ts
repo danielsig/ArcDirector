@@ -13,7 +13,7 @@ import { Gamemaster, type GamemasterJSON } from '../character/Gamemaster.js';
 import { idsIn, namedText } from '../character/text-with-ids.js';
 import { hand, internalsOf } from '../internals.js';
 import { Mind, mindTools, type MindSettings } from '../mind/mind.js';
-import type { FollowUpOptions, LookupRound, MindEvent, Sense, StepFailure, ThinkEvent, ToolSpec } from '../mind/mind-types.js';
+import type { FollowUpOptions, LookupRound, MindEvent, Sense, StepFailure, ThoughtEvent, ToolSpec } from '../mind/mind-types.js';
 import { buildCatalog } from '../expr/natives.js';
 import { evaluate, textOf, type EvalResult } from '../expr/eval.js';
 import { fillTextHoles, needsFilling } from '../expr/holes.js';
@@ -21,7 +21,7 @@ import { sectionsOf, type PromptSections } from './prompt-sections.js';
 import { ABSENT, ExprError, SampleCache, type Catalog, type NativeFn, type Stringifiers } from '../expr/expr-types.js';
 import { evaluateWho, lawMatches } from '../collective/who.js';
 import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcSession, type LastChoice } from '../arc/run.js';
-import { PriorityThinkQueue, type MindQueue, type ThinkReason, type ThinkRow } from '../think/queue.js';
+import { PriorityMindQueue, type MindQueue, type ThoughtReason, type ThoughtRow } from '../think/queue.js';
 import { FAILED_ARC_SCORE } from '../think/scheduler.js';
 import { callEach, type CharacterSpec, type CollectiveSpec, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type VerbCall, type VerbHandler } from './director-types.js';
 import { ModelRegistry, type LiveModel } from './model-registry.js';
@@ -81,10 +81,10 @@ export type DirectorFields<TCtx> = {
 	runners:Runners<TCtx>;
 	watches:Watches<TCtx>;
 	dispatcher:Dispatcher<TCtx>;
-	/** Thinks ready to start: a mind that leaves the runners leaves them. */
-	readyThink:ThinkRow[];
-	/** Whether a think of mind `mindID` is due: queued, or ready and waiting for a slot of its model; with `except`, one for another reason. */
-	thinkDue:(mindID:string, except?:ThinkReason)=>boolean;
+	/** Thoughts ready to start: a mind that leaves the runners leaves them. */
+	readyThought:ThoughtRow[];
+	/** Whether a thought of mind `mindID` is due: queued, or ready and waiting for a slot of its model; with `except`, one for another reason. */
+	thoughtDue:(mindID:string, except?:ThoughtReason)=>boolean;
 	/** Asks a runner's System One which of `choices` serves `goal`, the one way it is asked (`RunnerDeps.systemOne`). */
 	pick:(runner:ArcRunner<TCtx>, goal:string, choices:Record<string, Arc | string>, last?:LastChoice)=>Promise<string>;
 	/** The model role a runner's System One is, or null for none. */
@@ -93,9 +93,9 @@ export type DirectorFields<TCtx> = {
 	rulesFor:(mind:Mind<TCtx>)=>string[];
 	/** Whether `failure` goes back for repair (`withFailedStepRepair`). */
 	isFailureRepaired:(failure:StepFailure<TCtx>)=>boolean;
-	/** When a mind's next think goes on with its last one's conversation (`withFollowUps`). */
+	/** When a mind's next thought goes on with its last one's conversation (`withFollowUps`). */
 	followUps:FollowUpOptions<TCtx>;
-	/** Whether a think's lookups are kept as a line of facts (`withLookupFacts`). */
+	/** Whether a thought's lookups are kept as a line of facts (`withLookupFacts`). */
 	areLookupsKept:(round:LookupRound<TCtx>)=>boolean;
 	/** What each `on*` added. */
 	listeners:Listeners<TCtx>;
@@ -111,7 +111,7 @@ export type DirectorFields<TCtx> = {
 type Listeners<TCtx> = {
 	onLog:((entry:DirectorLog)=>void)[];
 	onStep:((call:VerbCall<TCtx>, result:ArcResult)=>void)[];
-	onThink:((event:ThinkEvent)=>void)[];
+	onThought:((event:ThoughtEvent)=>void)[];
 	onAbortArc:((id:string)=>void)[];
 	onCommanderVacant:((collective:Collective<TCtx>, character:Character<TCtx>)=>void)[];
 };
@@ -137,9 +137,9 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	private _retryAt = 0;
 	private _disposed = false;
 	private _time = 0;
-	private readonly _listeners:Listeners<TCtx> = { onLog: [], onStep: [], onThink: [], onAbortArc: [], onCommanderVacant: [] };
+	private readonly _listeners:Listeners<TCtx> = { onLog: [], onStep: [], onThought: [], onAbortArc: [], onCommanderVacant: [] };
 
-	/** Its servers and models answered: thinks run. Until then laws, programs and moves still run on every tick. */
+	/** Its servers and models answered: thoughts run. Until then laws, programs and moves still run on every tick. */
 	public get connected():boolean {
 		return this._connected && !this._disposed;
 	}
@@ -272,7 +272,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 				}
 			},
 		};
-		this._readyThink.push(...this._queue.tick(dt, think ? catalogs : undefined));
+		this._readyThought.push(...this._queue.tick(dt, think ? catalogs : undefined));
 		this._dispatcher.tickWaits();
 		this._features.forEach((feature) => feature.beforeMoves(step));
 		this._dispatcher.mover.tick();
@@ -283,7 +283,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		if (watch) {
 			this.tickAllLaws();
 		}
-		this._features.forEach((feature) => feature.beforeThinks(step));
+		this._features.forEach((feature) => feature.beforeThoughts(step));
 		this.drain(now);
 	}
 
@@ -303,8 +303,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			runners: this._runners,
 			watches: this._watches,
 			dispatcher: this._dispatcher,
-			readyThink: this._readyThink,
-			thinkDue: (mindID, except) => this.thinkDue(mindID, except),
+			readyThought: this._readyThought,
+			thoughtDue: (mindID, except) => this.thoughtDue(mindID, except),
 			pick: (runner, goal, choices, last) => this.pick(runner, goal, choices, last),
 			systemOneOf: (runner) => this.systemOneOf(runner),
 			rulesFor: (mind) => sectionsOf({}, this._rules, mind),
@@ -470,11 +470,11 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	private _isFailureRepaired:(failure:StepFailure<TCtx>)=>boolean = () => true;
 
 	/**
-	 * Which steps of a reply go back for repair when they fail as they run, while its think is still open: one that failed
+	 * Which steps of a reply go back for repair when they fail as they run, while its thought is still open: one that failed
 	 * at once, or while the model still wrote the rest. What stands of the reply runs on, and the model replaces the rest,
-	 * as it does a reply that does not read; the program's end on such a failure wakes no other think. `decide` answers
+	 * as it does a reply that does not read; the program's end on such a failure wakes no other thought. `decide` answers
 	 * for each (its mind, the step, and how it went); every one goes back without it. Only while repairs are left
-	 * (`withMind({ repairRetries })`); a step that fails later is the next think's, as any arc's end is. To let walkers
+	 * (`withMind({ repairRetries })`); a step that fails later is the next thought's, as any arc's end is. To let walkers
 	 * find out on the way that the way is blocked, and remember it: `withFailedStepRepair(({ step }) => step.verb !==
 	 * 'go_to')`. A second call replaces the first.
 	 */
@@ -483,36 +483,36 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this;
 	}
 
-	/** When a mind's next think goes on with its last one's conversation (`withFollowUps`). */
+	/** When a mind's next thought goes on with its last one's conversation (`withFollowUps`). */
 	private readonly _followUps:FollowUpOptions<TCtx> = {};
 
 	/**
-	 * Which program ends a mind's next think answers by going on with the conversation of the think that wrote the
+	 * Which program ends a mind's next thought answers by going on with the conversation of the thought that wrote the
 	 * program, rather than from a fresh prompt: its reply is followed by a turn saying how the program ended and every part
 	 * of its prompt that changed since. `when` answers for each end (its mind and the program's result); without it, every
 	 * program end is followed up, whatever its status. Only while its system prompt is unchanged and the conversation, the
-	 * turn and the reply to come fit the model's context. A follow-up that would not fit starts its think fresh, after the
+	 * turn and the reply to come fit the model's context. A follow-up that would not fit starts its thought fresh, after the
 	 * mind asks its model, on the old conversation as it stands, to keep it as one memory (Goal, Did, Learned, Next), which
-	 * the new think opens with as its own answer to "what have you been doing". `sumUp` answers before each such ask;
-	 * without it, every one sums up, and an ask that fails (no reply, unreadable, empty) starts the think fresh as it is.
-	 * `withFollowUps({ when: () => false })` starts every think fresh. A second call replaces the options it gives.
+	 * the new thought opens with as its own answer to "what have you been doing". `sumUp` answers before each such ask;
+	 * without it, every one sums up, and an ask that fails (no reply, unreadable, empty) starts the thought fresh as it is.
+	 * `withFollowUps({ when: () => false })` starts every thought fresh. A second call replaces the options it gives.
 	 */
 	public withFollowUps(options:FollowUpOptions<TCtx>):this {
 		Object.assign(this._followUps, options);
 		return this;
 	}
 
-	/** Whether a think's lookups are kept as a line of facts (`withLookupFacts`). */
+	/** Whether a thought's lookups are kept as a line of facts (`withLookupFacts`). */
 	private _areLookupsKept:(round:LookupRound<TCtx>)=>boolean = () => true;
 
 	/**
-	 * Which thinks keep their lookups (the tool calls a mind makes before it replies) as a line of facts: before its next
-	 * request, the think asks its model, with the conversation as it stands, to sum up in a sentence or two what the
-	 * lookups found that matters, and goes on from its prompt with `Your lookups this think found: …` at the end instead of
+	 * Which thoughts keep their lookups (the tool calls a mind makes before it replies) as a line of facts: before its next
+	 * request, the thought asks its model, with the conversation as it stands, to sum up in a sentence or two what the
+	 * lookups found that matters, and goes on from its prompt with `Your lookups this thought found: …` at the end instead of
 	 * their turns. The conversation's start is unchanged, so the server's cache serves the ask. Lookups of a later round
 	 * add their facts to the same line. An ask that fails (no reply, unreadable, empty) leaves the turns where they were.
 	 * Lookup budgets and repeat refusals still count every lookup made. `decide` answers before each ask (its mind and
-	 * how many lookups this think has made); without it, every think that looked something up keeps them.
+	 * how many lookups this thought has made); without it, every thought that looked something up keeps them.
 	 * `withLookupFacts(() => false)` keeps every lookup turn. A second call replaces the first.
 	 */
 	public withLookupFacts(decide:(round:LookupRound<TCtx>)=>boolean):this {
@@ -743,8 +743,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * What each mind is doing as it thinks, down to its reply as it is written, and the orders it gives: for a host to
 	 * show. Each call adds a listener.
 	 */
-	public onThink(fn:(event:ThinkEvent)=>void):this {
-		this._listeners.onThink.push(fn);
+	public onThought(fn:(event:ThoughtEvent)=>void):this {
+		this._listeners.onThought.push(fn);
 		return this;
 	}
 
@@ -849,7 +849,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 
 	/**
 	 * The director's layer of every mind's settings, under each mind's own: `withMind({ currency: 'gold' })`, merged into
-	 * what earlier calls set (`undefined` unsets one). A change reaches every mind on its next think.
+	 * what earlier calls set (`undefined` unsets one). A change reaches every mind on its next thought.
 	 */
 	public withMind(settings:MindSettings):this {
 		Object.assign(this._mindDefaults, settings);
@@ -1111,17 +1111,17 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 
 	// ---- Thinking (queue, drain, laws tick) ----
 
-	private _queue:MindQueue = new PriorityThinkQueue();
+	private _queue:MindQueue = new PriorityMindQueue();
 	private _rearm = DEFAULT_REARM;
 	private _intervals = { watch: 0.05, think: 0.25 };
 	/** Game time the `watch` interval and the `think` interval last fired at. */
 	private _watchedAt:number | undefined;
 	private _thoughtAt:number | undefined;
-	/** Minds whose think in flight came of a rethink alone: their laws need not wait for it. */
+	/** Minds whose thought in flight came of a rethink alone: their laws need not wait for it. */
 	private readonly _rethinks = new Set<string>();
-	private readonly _readyThink:ThinkRow[] = [];
+	private readonly _readyThought:ThoughtRow[] = [];
 
-	/** Your own queue minds wait in to think; `withPriorityThinkQueue` (the default) and `withSimpleThinkQueue` set the stock ones. */
+	/** Your own queue minds wait in to think; `withPriorityMindQueue` (the default) and `withSimpleMindQueue` set the stock ones. */
 	public withQueue(queue:MindQueue):this {
 		this._queue = queue;
 		for (const mind of this._runners.minds()) {
@@ -1188,24 +1188,24 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/**
-	 * A think something called for is in flight, or queued and free to start (`mayThink`), so a law must not walk the
+	 * A thought something called for is in flight, or queued and free to start (`mayThink`), so a law must not walk the
 	 * character out from under it. Not a rethink's: a mind that rethinks on the timer always has one coming, and its laws
-	 * would never act. Not before the mind's first think ends either: laws act from the start, not after the opening think.
+	 * would never act. Not before the mind's first thought ends either: laws act from the start, not after the opening thought.
 	 */
-	private thinkWaiting(mindID:string):boolean {
-		if (!this._queue.hasThought(mindID)) {
+	private thoughtWaiting(mindID:string):boolean {
+		if (!this._queue.hasThoughtOnce(mindID)) {
 			return false;
 		}
-		return (this._queue.isThinking(mindID) && !this._rethinks.has(mindID)) || this.thinkDue(mindID, 'rethink', true);
+		return (this._queue.isThinking(mindID) && !this._rethinks.has(mindID)) || this.thoughtDue(mindID, 'rethink', true);
 	}
 
-	/** A think of `mindID` queued, or ready and waiting for a slot of its model; with `except`, one for another reason; `isStartable`, one that may start. */
-	private thinkDue(mindID:string, except?:ThinkReason, isStartable = false):boolean {
-		return (isStartable ? this._queue.hasStartable(mindID, except) : this._queue.hasPending(mindID, except)) || this._readyThink.some((row) => row.mindID === mindID && row.reason !== except);
+	/** A thought of `mindID` queued, or ready and waiting for a slot of its model; with `except`, one for another reason; `isStartable`, one that may start. */
+	private thoughtDue(mindID:string, except?:ThoughtReason, isStartable = false):boolean {
+		return (isStartable ? this._queue.hasStartable(mindID, except) : this._queue.hasPending(mindID, except)) || this._readyThought.some((row) => row.mindID === mindID && row.reason !== except);
 	}
 
 	/**
-	 * Poll `runner`'s live session, or start the first law whose watch is true. A voice waits for its mind's think, except a
+	 * Poll `runner`'s live session, or start the first law whose watch is true. A voice waits for its mind's thought, except a
 	 * party's commander: that think is mostly orders for others, and its own laws (heal, keep back) cannot wait.
 	 */
 	private pollRunner(runner:ArcRunner<TCtx>, lawHandlers:()=>ArcHandler[], catalog:ArcSession['catalog']):void {
@@ -1218,7 +1218,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		const first = firstStartable(createArcSession(opts));
 		const commander = runner instanceof Character && !!runner.collective;
 		const mind = runner.isVoice && !commander ? runner.mind : null;
-		if (first && !(mind && this.thinkWaiting(mind.id))) {
+		if (first && !(mind && this.thoughtWaiting(mind.id))) {
 			internalsOf(runner).beginLaw(first, opts);
 		}
 	}
@@ -1228,18 +1228,18 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return ownMindOf(this.character(id)) ?? this.collective(id)?.mind ?? this.gamemaster(id)?.mind;
 	}
 
-	/** Start every ready think, best first: each waits for a slot of its model, ranked there by its score. */
+	/** Start every ready thought, best first: each waits for a slot of its model, ranked there by its score. */
 	private drain(now:number):void {
 		const queue = this._queue;
 		if (!this._connected) {
 			return;
 		}
 		// A rethink may wake a mind only while what remains of its program has an impact below its `rethinkingThreshold`, least impact first.
-		const impact = new Map(this._readyThink.filter((row) => row.reason === 'rethink').map((row) => [row, this.mindByID(row.mindID)?.voice.impact() ?? 0]));
-		const score = (row:ThinkRow):number => queue.rankScore(row.mindID, row.score * (1 - (impact.get(row) ?? 0)));
-		this._readyThink.sort((a, b) => score(b) - score(a) || (this.mindByID(b.mindID)?.setting('rank') ?? 0) - (this.mindByID(a.mindID)?.setting('rank') ?? 0));
-		const held:ThinkRow[] = [];
-		for (const row of this._readyThink) {
+		const impact = new Map(this._readyThought.filter((row) => row.reason === 'rethink').map((row) => [row, this.mindByID(row.mindID)?.voice.impact() ?? 0]));
+		const score = (row:ThoughtRow):number => queue.rankScore(row.mindID, row.score * (1 - (impact.get(row) ?? 0)));
+		this._readyThought.sort((a, b) => score(b) - score(a) || (this.mindByID(b.mindID)?.setting('rank') ?? 0) - (this.mindByID(a.mindID)?.setting('rank') ?? 0));
+		const held:ThoughtRow[] = [];
+		for (const row of this._readyThought) {
 			const mind = this.mindByID(row.mindID);
 			if (!mind || (impact.has(row) && impact.get(row)! >= mind.setting('rethinkingThreshold'))) {
 				continue;
@@ -1250,13 +1250,13 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			}
 			queue.drop(row.mindID);
 			this._rethinks[row.reason === 'rethink' ? 'add' : 'delete'](row.mindID);
-			this.fireThink(mind, now, score(row), row.why);
+			this.fireThought(mind, now, score(row), row.why);
 		}
-		this._readyThink.length = 0;
-		this._readyThink.push(...held);
+		this._readyThought.length = 0;
+		this._readyThought.push(...held);
 	}
 
-	private fireThink(mind:Mind<TCtx>, now:number, priority:number, why:string):void {
+	private fireThought(mind:Mind<TCtx>, now:number, priority:number, why:string):void {
 		void mind.tick(now, priority, why)
 			.then((arc) => {
 				if (!mind.attached) {

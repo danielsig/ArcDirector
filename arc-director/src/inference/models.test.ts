@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
 	asModelList,
-	isThinkingModel,
+	isReasoningModel,
 	isVisionModel,
 	MODEL_TIERS,
 	pickReasoningOption,
@@ -88,18 +88,18 @@ describe('pickSingleChatModel', () => {
 	});
 });
 
-describe('isThinkingModel', () => {
-	it('follows thinking flags on the tier list', () => {
-		const thinking = MODEL_TIERS.find((t) => t.thinking)?.id;
-		assert.ok(thinking);
-		assert.equal(isThinkingModel(thinking), true);
-		assert.equal(isThinkingModel('plain-chat'), false);
+describe('isReasoningModel', () => {
+	it('follows reasoning flags on the tier list', () => {
+		const reasoning = MODEL_TIERS.find((t) => t.reasoning)?.id;
+		assert.ok(reasoning);
+		assert.equal(isReasoningModel(reasoning), true);
+		assert.equal(isReasoningModel('plain-chat'), false);
 	});
 
-	it('takes hybrid Qwen3 as thinking, but not its Instruct or Thinking splits, which ignore /no_think', () => {
-		assert.equal(isThinkingModel('qwen/qwen3-32b'), true);
-		assert.equal(isThinkingModel('qwen3-4b-instruct-2507'), false, 'a /no_think prefill made it answer nothing');
-		assert.equal(isThinkingModel('qwen/qwen3-4b-thinking-2507'), false);
+	it('takes hybrid Qwen3 as reasoning, but not its Instruct or Thinking splits, which ignore /no_think', () => {
+		assert.equal(isReasoningModel('qwen/qwen3-32b'), true);
+		assert.equal(isReasoningModel('qwen3-4b-instruct-2507'), false, 'a /no_think prefill made it answer nothing');
+		assert.equal(isReasoningModel('qwen/qwen3-4b-thinking-2507'), false);
 	});
 
 	it('does not list qwen on the preferred roster', () => {
@@ -160,7 +160,7 @@ describe('isVisionModel', () => {
 });
 
 describe('pickReasoningOption', () => {
-	it('prefers low when thinking is on and low is listed', () => {
+	it('prefers low when reasoning is on and low is listed', () => {
 		assert.equal(pickReasoningOption(['off', 'on', 'low', 'high'], true, 'low'), 'low');
 	});
 

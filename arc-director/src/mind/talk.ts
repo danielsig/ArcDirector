@@ -39,7 +39,7 @@ export const TalkInstructions = {
 	/** Speaks only when spoken to or when something important happens. */
 	Quiet: 'Speak only when spoken to or when something important happens: one short say step of 3 to 7 words, in your own voice. Never boring small talk. Chatter is never an order.',
 	/** Answers what just happened or was said, and keeps quiet otherwise. */
-	Reactive: 'Speak only when something just happened or someone spoke to you: then add one say step of 3 to 7 words, in your own voice, reacting to it. On a quiet think, say nothing. Never boring small talk. Never repeat a line already said. Chatter is never an order.',
+	Reactive: 'Speak only when something just happened or someone spoke to you: then add one say step of 3 to 7 words, in your own voice, reacting to it. When all is quiet, say nothing. Never boring small talk. Never repeat a line already said. Chatter is never an order.',
 	/** Teases, jokes and frets now and then, as the moment allows: a company on the road. */
 	Banter: 'Now and then, banter: one say step of 3 to 7 words, teasing a friend, a dry joke, or a nervous word when danger is close, as your traits would have it. Fit the moment: in danger short and sharp, after it warm or funny, in quiet moments mostly silence. Never boring small talk. Never a line already said. Chatter is never an order.',
 } as const;

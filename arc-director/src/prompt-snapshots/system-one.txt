@@ -12,7 +12,7 @@ sampling: {
 	"temperature": 0
 }
 maxTokens: 1
-enableThinking: false
+enableReasoning: false
 topLogprobs: 8
 
 ## system

@@ -414,7 +414,7 @@ describe('replySchema', () => {
 		const choose = schema.$defs.step.anyOf.find((branch) => branch.properties.verb.const === 'choose');
 		assert.deepEqual(choose?.required, ['verb', 'goal', 'choices']);
 		assert.equal(choose?.properties.choices.minItems, DEFAULT_MIN_CHOICES);
-		assert.deepEqual(choose?.properties.choices.items?.properties.arc, { $ref: '#/$defs/arc_think' }, 'a choice may hold a think');
+		assert.deepEqual(choose?.properties.choices.items?.properties.arc, { $ref: '#/$defs/arc_think' }, 'a choice may hold a think()');
 		assert.match(JSON.stringify(replySchema(verbs(), {}, undefined, 5)), /"choices":\{"type":"array","minItems":5/);
 	});
 
@@ -441,7 +441,7 @@ describe('replySchema', () => {
 describe('Arc text a reply wraps', () => {
 	const verbs = ():VerbRegistry => new VerbRegistry().addAll(STOCK_VERB_DEFS);
 
-	it('keeps the steps after a think tag, the last piece that parses', () => {
+	it('keeps the steps after a reasoning tag, the last piece that parses', () => {
 		const reply = 'go_to(Keep) && say("Hi")\n</redacted_thinking>\ngo_to(Keep) && say("Hi")\n</redacted_thinking>\ngo_to(Keep) && say("Hi there")';
 		assert.deepEqual(parseArc(reply, verbs()), parseArcText('go_to(Keep) && say("Hi there")', verbs()));
 		assert.equal(parseArc('</think>\nwait()', verbs())[0].verb, 'wait');

@@ -19,11 +19,11 @@ function model(chat:(req:ChatRequest)=>string, spec:{ maxParallel?:number } = {}
 		.addFake({ chat: (req) => ({ content: chat(req), toolCalls: [] }), vision: true, models: { main: { id: 'fake', ...spec } } });
 }
 
-/** A model that writes `arcs` in turn, one a think, the last again after; a request that is no think gets `OK`. */
+/** A model that writes `arcs` in turn, one a thought, the last again after; a request that is no thought gets `OK`. */
 function scripted(arcs:string | string[]):(director:ArcDirector<SceneCtx>)=>unknown {
 	const list = [arcs].flat();
-	let thinks = 0;
-	return model((req) => (req.thread ? list[Math.min(thinks++, list.length - 1)] : 'OK'));
+	let thoughts = 0;
+	return model((req) => (req.thread ? list[Math.min(thoughts++, list.length - 1)] : 'OK'));
 }
 
 /** Every request's whole text, as the model reads it. */
@@ -42,7 +42,7 @@ function caseOf(req:ChatRequest, cases:ArcCase[]):ArcCase | undefined {
 	return cases.find((c) => [c.me.id, `${c.me.id}Squad`].includes(req.thread ?? ''));
 }
 
-/** How `c` ends when its arcs are `arcs`, one a think. */
+/** How `c` ends when its arcs are `arcs`, one a thought. */
 function outcome(c:ArcCase, arcs:string | string[]):Promise<BenchOutcome> {
 	return playArcCase(c, scripted(arcs));
 }
@@ -139,7 +139,7 @@ describe('bench scoring', () => {
 });
 
 describe('arc bench cases', () => {
-	it('names every case by a character of its own, so a think finds its case', () => {
+	it('names every case by a character of its own, so a thought finds its case', () => {
 		assert.equal(new Set(ARC_BENCH.map((c) => c.me.id)).size, ARC_BENCH.length);
 	});
 
@@ -232,13 +232,13 @@ describe('arc bench play', () => {
 		}));
 		assert.equal(won, 'success');
 		assert.equal(prompts.length, 2);
-		assert.match(prompts[1], /4-1-7/, 'the second think reads what examine found');
+		assert.match(prompts[1], /4-1-7/, 'the second thought reads what examine found');
 	});
 
 	it('offers a case its own verbs, alias verbs and look-ahead tool, and an RTS squad the stock RTS verbs', async () => {
 		const promptOf = async (id:string):Promise<{ text:string; tools:string[] }> => {
 			let seen:{ text:string; tools:string[] } | undefined;
-			await playArcCase({ ...arcCase(id), thinks: 1 }, model((req) => {
+			await playArcCase({ ...arcCase(id), thoughts: 1 }, model((req) => {
 				seen ??= { text: talk(req), tools: (req.tools ?? []).map((t) => t.name) };
 				return 'wait(seconds=1)';
 			}));
@@ -261,7 +261,7 @@ describe('arc bench play', () => {
 	it('answers a look-ahead call from where the case stands', async () => {
 		const c = arcCase('Fenwyn');
 		let answer = '';
-		await playArcCase({ ...c, thinks: 1 }, (director) => director
+		await playArcCase({ ...c, thoughts: 1 }, (director) => director
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: (req) => {
 				const tool = req.messages.find((m) => m.role === 'tool');
@@ -276,7 +276,7 @@ describe('arc bench play', () => {
 
 	it('offers a squad only its own abilities, and tells its commander how idle fighters fight', async () => {
 		let prompt = '';
-		await playArcCase({ ...arcCase('Sigmar'), thinks: 1 }, model((req) => {
+		await playArcCase({ ...arcCase('Sigmar'), thoughts: 1 }, model((req) => {
 			prompt ||= talk(req);
 			return 'wait(seconds=1)';
 		}));
@@ -288,7 +288,7 @@ describe('arc bench play', () => {
 	it('hides what is out of sight from the prompt, so only a lookup finds it', async () => {
 		for (const c of ARC_BENCH) {
 			let prompt = '';
-			await playArcCase({ ...c, thinks: 1 }, model((req) => {
+			await playArcCase({ ...c, thoughts: 1 }, model((req) => {
 				prompt ||= talk(req);
 				return 'wait(seconds=1)';
 			}));
@@ -302,22 +302,22 @@ describe('arc bench play', () => {
 });
 
 describe('benchArcs', () => {
-	/** A model that plays each of `cases` by its solution, by the case its think is for. */
+	/** A model that plays each of `cases` by its solution, by the case its thought is for. */
 	const solver = (cases:ArcCase[], maxParallel?:number) => {
-		const thinks = new Map<ArcCase, number>();
+		const thoughts = new Map<ArcCase, number>();
 		return model((req) => {
 			const c = caseOf(req, cases);
 			if (!c) {
 				return 'OK';
 			}
 			const arcs = [c.solution].flat();
-			const n = thinks.get(c) ?? 0;
-			thinks.set(c, n + 1);
+			const n = thoughts.get(c) ?? 0;
+			thoughts.set(c, n + 1);
 			return arcs[Math.min(n, arcs.length - 1)];
 		}, { maxParallel });
 	};
 
-	it('warms the model up untimed, times only the think, and counts a think that throws as failed', async () => {
+	it('warms the model up untimed, times only the thought, and counts a thought that throws as failed', async () => {
 		const asked:(string | undefined)[] = [];
 		const down = await benchArcs((director) => director
 			.addFake({ chat: (req) => {
@@ -327,7 +327,7 @@ describe('benchArcs', () => {
 		assert.equal(asked[0], undefined, 'one warm-up request first, from no mind');
 		assert.equal(down.failed, 1);
 		assert.equal(down.error, 'down');
-		assert.equal(down.levels[1].harmful, 1, 'a failed think counts as harmful');
+		assert.equal(down.levels[1].harmful, 1, 'a failed thought counts as harmful');
 		const slow = await benchArcs(solver([arcCase('Hedda')]), [arcCase('Hedda')]);
 		assert.equal(slow.total.mean, 1);
 		assert.ok(slow.msPerTrial < 1000, 'a minute and a half of play is not the model\'s time');

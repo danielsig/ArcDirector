@@ -122,11 +122,11 @@ export type HudMindStats = {
 	id:string;
 	/** Seconds between its rethinks; `null` when it never rethinks on the timer. */
 	rethink:number | null;
-	/** Seconds since last tactical think. `null` if never. */
+	/** Seconds since last tactical thought. `null` if never. */
 	ago:number | null;
 	thinking:boolean;
 	/** Total generate time, milliseconds. */
-	thinkMs:number;
+	thoughtMs:number;
 };
 
 export type HudGoal = {
@@ -175,34 +175,34 @@ export type HudInspect = {
 	side:'left' | 'right';
 };
 
-/** How a think on a slate stands: being written, chosen, ended by an error, or cut short by a newer think. */
+/** How a thought on a slate stands: being written, chosen, ended by an error, or cut short by a newer thought. */
 export type SlateState = 'writing' | 'done' | 'failed' | 'dropped';
 
-/** A mind's think, as it stands: on a slate, and in the AI log. */
-export type HudThink = {
+/** A mind's thought, as it stands: on a slate, and in the AI log. */
+export type HudThought = {
 	seq:number;
 	id:string;
 	name:string;
 	color:GoalColor;
-	/** What started the think (`rethink`, `heard speech`), or `''`. */
+	/** What started the thought (`rethink`, `heard speech`), or `''`. */
 	why:string;
 	/** The model's reasoning so far. */
-	thought:string;
+	reasoning:string;
 	/** What it has written of its Arc, as Arc text. */
 	arc:string;
 	state:SlateState;
-	/** Why the model's last reply would not do, or what ended the think; `''` once it writes on. */
+	/** Why the model's last reply would not do, or what ended the thought; `''` once it writes on. */
 	error:string;
-	/** A reply was just turned down, or the think just failed: it shakes, in red. */
+	/** A reply was just turned down, or the thought just failed: it shakes, in red. */
 	wrong:boolean;
-	/** How long the think has run, or ran. */
+	/** How long the thought has run, or ran. */
 	ms:number;
 	/** Game time its first words came. */
 	at:number;
 };
 
 /** A slate by the head of a mind thinking, writing out its Arc as the model does. */
-export type HudSlate = HudThink & {
+export type HudSlate = HudThought & {
 	/** Where its bottom left corner wants to be on screen, px (it grows upward); `HudSlates` keeps it clear of other things. */
 	x:number;
 	y:number;
@@ -247,11 +247,11 @@ export type HudFrame = {
 	agentThinking:boolean;
 	/** What was made for the player's last request can be taken back. */
 	canUndo:boolean;
-	/** The gamemaster's latest thinks, oldest first. */
-	agentThinks:HudThink[];
+	/** The gamemaster's latest thoughts, oldest first. */
+	agentThoughts:HudThought[];
 	aiLog:HudAiLogEntry[];
-	/** The latest thinks, oldest first; kept up only while the AI log is open. */
-	thinks:HudThink[];
+	/** The latest thoughts, oldest first; kept up only while the AI log is open. */
+	thoughts:HudThought[];
 	/** Updated only while the overlay or the menu's Stats page shows it (reading it walks the scene). */
 	renderStats:RenderStats & PerfStats;
 	/** Frames per second over the last second. Updated only while the FPS counter pref is on. */
@@ -354,9 +354,9 @@ export function emptyHud():HudModel {
 		chat: [],
 		agentThinking: false,
 		canUndo: false,
-		agentThinks: [],
+		agentThoughts: [],
 		aiLog: [],
-		thinks: [],
+		thoughts: [],
 		renderStats: { calls: 0, triangles: 0, geometries: 0, textures: 0, framebufferMemory: 0, sceneMemory: 0, frameMS: 0, frameMSNow: 0, fps: [], phaseMS: { director: 0, simulate: 0, render: 0 }, heapMB: undefined },
 		fps: 0,
 		slates: [],

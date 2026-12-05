@@ -44,7 +44,7 @@ export class RejectedParts extends ArcError {
 
 	/**
 	 * What did not run, by verb and the arg at fault (`its wait(until) could not be read`), never by what is written in
-	 * them: a model shown its mistake in the next think writes it again.
+	 * them: a model shown its mistake in the next thought writes it again.
 	 */
 	public get note():string {
 		return this.parts.map((part) => {

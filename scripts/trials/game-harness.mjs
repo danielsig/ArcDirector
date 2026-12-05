@@ -42,27 +42,35 @@ const QUIET = 4;
 const pause = (isLong) => new Promise((done) => (isLong ? setTimeout(done, 5) : setImmediate(done)));
 
 /**
- * `scene` set up on the trial's `provider`, `mind` and `onThink`, as the player `player` (a `prefs` mode), its director
- * by `dress(director, host)` before the host's own: its game, host and director, what `who`'s thinks and steps came to
+ * `scene` set up on the trial's `provider`, `mind` and `onThought`, as the player `player` (a `prefs` mode), its director
+ * by `dress(director, host)` before the host's own: its game, host and director, what `who`'s thoughts and steps came to
  * (`heard`), and `playOn`, which ticks it until `seconds` pass or it has been `isQuiet` a while. The world waits while a
- * model is asked, and ticks on while a think waits on it (to see whether a step its reply began fails at once). Connect
+ * model is asked, and ticks on while a thought waits on it (to see whether a step its reply began fails at once). Connect
  * the director, and `dispose` it at the end.
  */
-export async function openGame(scene, { provider, mind, onThink }, { who, player, dress }) {
+export async function openGame(scene, { provider, mind, onThought }, { who, player, dress }) {
 	const [{ Game }, lib, { spawnScene }, { GameHost }, { DemoWorld }, { DirectorPulse }, { setPrefs }] = own;
 	await provider.resolve('main');
-	const { transport } = provider;
-	const chat = transport.chat;
 	let asking = 0;
-	transport.chat = async (req) => {
-		asking += 1;
-		try {
-			return await chat.call(transport, req);
-		}
-		finally {
-			asking -= 1;
-		}
+	/** Puts back each function `count` wrapped. */
+	const restores = [];
+	/** `on[method]` counted in `asking` while it is under way, until `dispose`. */
+	const count = (on, method) => {
+		const ask = on[method];
+		restores.push(() => (on[method] = ask));
+		on[method] = async (...args) => {
+			asking += 1;
+			try {
+				return await ask.apply(on, args);
+			}
+			finally {
+				asking -= 1;
+			}
+		};
 	};
+	// A reply, to its end; and whatever a thought asks a server before it (a model's context, an embedding).
+	count(provider.transport, 'chat');
+	count(globalThis, 'fetch');
 	setPrefs({ arcFormat: mind.arcFormat, model: provider.model('main').id, systemOne: 'off', player });
 	// With no page, the game makes no canvas of its own.
 	delete globalThis.document;
@@ -77,14 +85,14 @@ export async function openGame(scene, { provider, mind, onThink }, { who, player
 	director.addProvider = () => director;
 	host.configure(director);
 	delete director.addProvider;
-	director.addProvider(provider).withMind(mind).onThink(onThink);
+	director.addProvider(provider).withMind(mind).onThought(onThought);
 	const { addLMStudio } = director;
 	director.addLMStudio = (config) => (provider.transport.baseURL ? addLMStudio.call(director, { ...config, baseURL: provider.transport.baseURL }) : director);
 	host.bind(scene.direct(host, director));
-	const heard = { refused: [], error: undefined, isThinking: false, thinks: 0 };
-	director.onThink((e) => {
+	const heard = { refused: [], error: undefined, isThinking: false, thoughts: 0 };
+	director.onThought((e) => {
 		if (e.who === who) {
-			heard.thinks += e.kind === 'start' ? 1 : 0;
+			heard.thoughts += e.kind === 'start' ? 1 : 0;
 			heard.isThinking = e.kind === 'start' || (heard.isThinking && e.kind !== 'end');
 			heard.error ??= e.error;
 		}
@@ -110,7 +118,7 @@ export async function openGame(scene, { provider, mind, onThink }, { who, player
 		}
 	};
 	const dispose = () => {
-		transport.chat = chat;
+		restores.forEach((restore) => restore());
 		host.dispose();
 		game.dispose();
 	};

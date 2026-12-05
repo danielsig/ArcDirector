@@ -418,7 +418,7 @@ describe('stock RTS verbs', () => {
 		const game = new Game();
 		const asked:string[] = [];
 		const director = await start(game, undefined, (d) => d
-			.withPriorityThinkQueue({ processInterval: 0 })
+			.withPriorityMindQueue({ processInterval: 0 })
 			.withMind({ rethinkingThreshold: 0, skipStart: true })
 			.addFake({ chat: (req) => {
 				asked.push(req.thread ?? '');
@@ -681,7 +681,7 @@ describe('stock tactics, as alias verbs', () => {
 		director.dispose();
 	});
 
-	it('shows the results of its laws since the last think in the next prompt, then only remembers them', async () => {
+	it('shows the results of its laws since the last thought in the next prompt, then only remembers them', async () => {
 		const game = new Game();
 		const prompts:string[] = [];
 		const director = await start(game, () => undefined, (d) => d.addFake({ chat: (req) => {

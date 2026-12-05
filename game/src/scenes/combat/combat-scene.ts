@@ -20,7 +20,7 @@ import { BOW, STAFF, SWORD, SWORD_KEYS, lived, mindsOf, type Scene, type SceneCh
 const ENEMY_IN_SIGHT = `some(others.filter("enemy").nearby(${SIGHT}))`;
 
 /**
- * A captain's own two laws, on from the start, so its thinks are all orders: it heals the hurt while no enemy is
+ * A captain's own two laws, on from the start, so its thoughts are all orders: it heals the hurt while no enemy is
  * within knife range, and else keeps behind its front line while it sees an enemy.
  */
 const CAPTAIN_LAWS:LawSpec[] = [
@@ -50,7 +50,7 @@ const FIGHT:Kit = {
 /**
  * What wakes a captain while its orders run, each once as it happens: one of its own falling, a unit left with no orders
  * (they ended or failed), and someone of its own getting badly hurt; and every few seconds for as long as a unit stands
- * idle, should a think leave it so. Anything else waits for a rethink.
+ * idle, should a thought leave it so. Anything else waits for a rethink.
  */
 const PARTY_WATCHES = {
 	fallen: 'hasFallen("standing", count(allUnits))',
@@ -74,8 +74,8 @@ const ROLE_KITS = {
 	Witch: roleKit('hex'),
 };
 
-/** Only while reasoning is off. With it on, the library's own think line stands. */
-const NO_THINK = 'Answer at once: the fight goes on while you think.';
+/** Only while reasoning is off. With it on, the library's own reasoning line stands. */
+const NO_REASONING = 'Answer at once: the fight goes on while you think.';
 
 /** The nearest enemy close enough to block, or no one: a `block` choice only exists while it pays. */
 const CLOSE_ENEMY = `others.filter(u => u is "enemy" && distance(me, u) < ${BLOCK.near}).minBy(u => distance(me, u))`;
@@ -120,9 +120,9 @@ law(who=units.filter("Blade"), watch=count(${HURT_ENEMIES}) > 1, name=blade_fini
 /** Standing 5v5 doctrine: how to command, once each. Every name here is one the commander really sees. */
 const FIGHT_DOCTRINE = [
 	'This fight is fast and to the death: an idle unit bleeds your side. Decide and command. Orders that still fit keep running without you: when nothing needs to change, reply pass().',
-	'Your units never move on the enemy or attack unless you order it: on their own they only stand, block, and keep the back line back. Order all four units to attack in the same think, and keep them attacking: all on their Healer or their weakest, or a Knight to protect a hurt ally. attack is each unit\'s own blow (Knight cleave, Blade stab, Archer shoot, Witch hex), so one command(who=units) orders the whole squad; split them only where their programs differ. You already heal and keep back by your own laws.',
-	'Each think, read the roster: order a unit that is idle or keeps failing, and leave one that works, never re-issuing it. Give a program as loop { choose(…) { … } } like the Example, so it runs until the enemy is gone; a fast model re-picks each swing from live hp and distance.',
-	'Be relentlessly aggressive and play ahead, never behind: give each unit a state machine. Its command is what it does now; add a law for its next likely turn, before it happens: an enemy falls (count(others.filter("enemy")) drops), one of yours falls (count(allUnits) drops), or two or more enemies are hurt (finish the weakest first). Laws fire without a think; once a law\'s turn has come, unlaw it and lay the next.',
+	'Your units never move on the enemy or attack unless you order it: on their own they only stand, block, and keep the back line back. Order all four units to attack at once, and keep them attacking: all on their Healer or their weakest, or a Knight to protect a hurt ally. attack is each unit\'s own blow (Knight cleave, Blade stab, Archer shoot, Witch hex), so one command(who=units) orders the whole squad; split them only where their programs differ. You already heal and keep back by your own laws.',
+	'Always read the roster: order a unit that is idle or keeps failing, and leave one that works, never re-issuing it. Give a program as loop { choose(…) { … } } like the Example, so it runs until the enemy is gone; a fast model re-picks each swing from live hp and distance.',
+	'Be relentlessly aggressive and play ahead, never behind: give each unit a state machine. Its command is what it does now; add a law for its next likely turn, before it happens: an enemy falls (count(others.filter("enemy")) drops), one of yours falls (count(allUnits) drops), or two or more enemies are hurt (finish the weakest first). Laws fire on their own; once a law\'s turn has come, unlaw it and lay the next.',
 	'Inside an issued arc, me is that unit, never you. Units have only attack and their own attacks, block and protect (Knight and Blade), go_to, loop and choose: never command wait or flee.',
 	'Arrows and smite need a clear shot; hex and heal are weaker through cover. A unit with no shot: go_to an ally who has one.',
 	`Knight and Blade block only as one choice beside others, for an enemy within ${BLOCK.near}m; block has a cooldown, so never loop it alone.`,
@@ -315,7 +315,7 @@ function hopWin(host:GameHost, winners:GameObject[], party:Party):void {
 	const queue = host.arc?.queue;
 	queue?.setAiOn(party === DAWN ? DUSK.id : DAWN.id, false);
 	queue?.ensure(party.id, { rethinks: false, skipMajor: true });
-	queue?.abortThink(party.id);
+	queue?.abortThought(party.id);
 	const winner = host.arc?.collective(party.id);
 	if (!winner) {
 		return;
@@ -436,7 +436,7 @@ If a captain dies, someone else in the squad takes over. It ends when one squad 
 		// What each fighter lived stirs as it sees old friends and foes across the line, and shows in its face and voice.
 		.withFeelings()
 		.withMind({
-			thinkInstructions: { off: NO_THINK },
+			reasoningInstructions: { off: NO_REASONING },
 			verbInstructions: `${DEFAULT_VERB_INSTRUCTIONS} ${FIGHT_DOCTRINE}`,
 			arcExample: FIGHT_EXAMPLE,
 		})

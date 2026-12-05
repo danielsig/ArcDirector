@@ -1,14 +1,14 @@
 import { envGet } from '../env.js';
 import { isRecord } from '../json.js';
 import {
-	alwaysThinks,
+	alwaysReasons,
 	asModelList,
 	findModel,
-	isThinkingModel,
+	isReasoningModel,
 	modelIDsMatch,
 	pickReasoningOption,
-	thinkOffMode,
-	thoughtTagsOf,
+	reasoningOffMode,
+	reasoningTagsOf,
 	type ModelInfo,
 	type ReasoningOption,
 } from './models.js';
@@ -27,7 +27,7 @@ import {
 	resolveAssistantPrefill,
 	withAssistantPrefill,
 	type ApplyPromptTemplate,
-} from './assistant-think.js';
+} from './assistant-reasoning.js';
 import {
 	pickBestThread,
 	rememberThread,
@@ -38,7 +38,7 @@ import { LMStudioLoader } from './LMStudioLoader.js';
 import { withoutUnsupported, type HttpLoadConfig } from './load-config.js';
 import { TokenRatio } from './TokenRatio.js';
 import { TokenRoom } from './TokenRoom.js';
-import { chatWire, cleanThought, loops, REASONING_EFFORT, responsesWire, thoughtStream, type Wire, type WireAsk } from './wire-formats.js';
+import { chatWire, cleanReasoning, loops, REASONING_EFFORT, responsesWire, reasoningStream, type Wire, type WireAsk } from './wire-formats.js';
 
 export { loadConfigFits, type HttpLoadConfig } from './load-config.js';
 
@@ -52,33 +52,33 @@ function isVramError(msg:string):boolean {
 /** What one model on a server runs with. Unset fields fall back to the provider's own config. */
 export type ModelSettings = {
 	contextLength?:number;
-	enableThinking?:boolean;
+	enableReasoning?:boolean;
 	reasoningEffort?:ReasoningEffort;
 	/**
-	 * Most tokens a think may think, its requests together (`ChatRequest.thinkingSpent`). The first may think all of it;
+	 * Most tokens a thought may reason, its requests together (`ChatRequest.reasoningSpent`). The first may spend all of it;
 	 * after that (after a tool call, say) each is capped at what is left, but the cap drops by at most half each time and
-	 * never below `thinkingFloor`. At 256 with the floor at 64: 256, then at least 128, then at least 64.
-	 * The reply then comes back `truncated`, with no content and the thought so far as its `reasoning`, for the caller
+	 * never below `reasoningFloor`. At 256 with the floor at 64: 256, then at least 128, then at least 64.
+	 * The reply then comes back `truncated`, with no content and the reasoning so far as its `reasoning`, for the caller
 	 * to answer from, as it does when the server stops it at the reply's cap (its allowance, plus room to answer).
-	 * Default: no limit. A turn that does not think is cut the same way past a few tokens, unless its model cannot turn
-	 * thinking off.
+	 * Default: no limit. A turn that does not reason is cut the same way past a few tokens, unless its model cannot turn
+	 * reasoning off.
 	 */
-	thinkingBudget?:number;
+	reasoningBudget?:number;
 	/**
-	 * The lowest the thinking cap may go after a tool call: each later request may think at least this much. Clamped to
-	 * `thinkingBudget` (under a budget of 32 the floor is 32). Default 64; 0 lets a think run out of thought.
+	 * The lowest the reasoning cap may go after a tool call: each later request may reason at least this much. Clamped to
+	 * `reasoningBudget` (under a budget of 32 the floor is 32). Default 64; 0 lets a thought run out of reasoning.
 	 */
-	thinkingFloor?:number;
+	reasoningFloor?:number;
 	/** How it picks each token. Default {@link DEFAULT_SAMPLING}. */
 	sampling?:Sampling;
-	/** Thinks it answers at once. A server that loads models itself runs that many side by side. */
+	/** Thoughts it answers at once. A server that loads models itself runs that many side by side. */
 	maxParallel?:number;
 	/** How LM Studio loads it besides, over the provider's own `load`. */
 	load?:Omit<HttpLoadConfig, 'contextLength' | 'parallel'>;
 };
 
-/** A reply as it came over the wire, or the thought so far when the thinking budget cut it off. */
-type Got = { json:Record<string, unknown>; firstMs?:number; wallMs:number; cutThought?:string };
+/** A reply as it came over the wire, or the reasoning so far when the reasoning budget cut it off. */
+type Got = { json:Record<string, unknown>; firstMs?:number; wallMs:number; cutReasoning?:string };
 
 export type HttpProviderConfig = {
 	baseURL?:string;
@@ -88,12 +88,12 @@ export type HttpProviderConfig = {
 	/** Sent as `max_tokens` only if set. When omitted, thinking still gets a 512-token cap so CoT cannot fill the window. */
 	maxTokens?:number;
 	/**
-	 * When false (default), disable chain-of-thought on thinking models.
+	 * When false (default), disable reasoning on reasoning models.
 	 */
-	enableThinking?:boolean;
+	enableReasoning?:boolean;
 	/**
-	 * Thinking intensity (`minimal` / `low` / `medium` / `high` / `xhigh`).
-	 * Ignored unless `enableThinking` is true, and only sent when the listed
+	 * Reasoning intensity (`minimal` / `low` / `medium` / `high` / `xhigh`).
+	 * Ignored unless `enableReasoning` is true, and only sent when the listed
 	 * model allows that option (`low` if omitted and allowed).
 	 */
 	reasoningEffort?:ReasoningEffort;
@@ -101,24 +101,25 @@ export type HttpProviderConfig = {
 	load?:HttpLoadConfig;
 	/**
 	 * Apply the model's prompt template (LM Studio SDK `applyPromptTemplate`).
-	 * When thinking is off, used to derive the Harmony `to=user` / empty-think prefill.
-	 * When a turn asks for a canned thought, used to wrap it in the model's think tokens.
+	 * When reasoning is off, used to derive the Harmony `to=user` / empty-reasoning prefill.
+	 * When a turn asks for canned reasoning, used to wrap it in the model's reasoning tokens.
 	 */
 	applyPromptTemplate?:ApplyPromptTemplate;
 	/**
-	 * The body field a server that ends a thought at its budget itself takes it in (llama.cpp's `thinking_budget_tokens`):
-	 * each request is sent what its think has left, and its stream is not cut.
+	 * The body field a server that ends reasoning at its budget itself takes it in (llama.cpp's `thinking_budget_tokens`):
+	 * each request is sent what its thought has left of the budget, and its stream is not cut.
 	 */
 	budgetField?:string;
 	/**
 	 * Which turns are sent `budgetField`: `all` (default), or `own`, only those whose thought must end in an answer at
-	 * once: one with its own budget (`ChatRequest.thinkingBudget`), and one asked not to think of a model that cannot turn
-	 * thinking off. Those go to chat completions, since LM Studio's responses API ignores the field.
+	 * once: one with its own budget (`ChatRequest.reasoningBudget`), and one asked not to think of a model that cannot turn
+	 * reasoning off. Those go to chat completions, since LM Studio's responses API ignores the field.
 	 */
 	budgetTurns?:'all' | 'own';
 };
 
-function withNoThink(messages:ChatMessage[]):ChatMessage[] {
+/** `messages` with the model's reasoning turned off: `/no_think` at the end of the first system message, or a system message of its own. */
+function withoutReasoning(messages:ChatMessage[]):ChatMessage[] {
 	const out = messages.map((m) => ({ ...m }));
 	for (let i = 0; i < out.length; i++) {
 		const m = out[i];
@@ -183,18 +184,18 @@ function isContextOverflow(msg:string):boolean {
 	return /context size has been exceeded|exceeds the (available )?context/i.test(msg);
 }
 
-const THINK_OUT = 4096;
+const REASONING_OUT = 4096;
 const OVERFLOW_OUT = 512;
 /** Tokens a reply that thinks on a budget may answer in past it: a long Arc runs a few hundred. */
 const ANSWER_ROOM = 512;
-/** Most tokens a reply asked not to think, of a model that can, may think anyway, before it is cut and handed back as a budget cut is. */
-const THINK_OFF_BUDGET = 32;
-/** The sent budget that ends a thought before it starts: a template that opens every thought itself takes 0 as no budget. */
-const NO_THOUGHT = 1;
-/** `ModelSettings.thinkingFloor`'s default: room for a short thought on what a tool answered. */
-const DEFAULT_THINKING_FLOOR = 64;
-/** What a reply stuck saying one thing over (`loops`) fails with. One stuck in its thought is asked again without one. */
-const LOOPING = / repeats itself in its (thought|answer)/;
+/** Most tokens a reply asked not to reason, of a model that can, may reason anyway, before it is cut and handed back as a budget cut is. */
+const REASONING_OFF_BUDGET = 32;
+/** The sent budget that ends reasoning before it starts: a template that always opens reasoning itself takes 0 as no budget. */
+const NO_REASONING = 1;
+/** `ModelSettings.reasoningFloor`'s default: room for a short thought on what a tool answered. */
+const DEFAULT_REASONING_FLOOR = 64;
+/** What a reply stuck saying one thing over (`loops`) fails with. One stuck in its reasoning is asked again without reasoning. */
+const LOOPING = / repeats itself in its (reasoning|answer)/;
 
 /** A request whose prompt leaves its reply too little of its slot's context: it would come back empty, so it is not sent. */
 class PromptTooLongError extends Error {}
@@ -258,9 +259,9 @@ export function serverRoot(baseURL:string):string {
 	return baseURL.replace(/\/+$/, '').replace(/\/v1$/i, '');
 }
 
-/** A reply the thinking budget cut off: no answer yet, only the thought so far. */
-function cutThoughtReply(got:Got):ChatResponse {
-	return { content: null, reasoning: cleanThought(got.cutThought), toolCalls: [], truncated: true, generateMs: got.wallMs };
+/** A reply the reasoning budget cut off: no answer yet, only the reasoning so far. */
+function cutReasoningReply(got:Got):ChatResponse {
+	return { content: null, reasoning: cleanReasoning(got.cutReasoning), toolCalls: [], truncated: true, generateMs: got.wallMs };
 }
 
 function asMs(value:unknown, unit:'ms' | 's' | 'ns'):number | undefined {
@@ -421,15 +422,15 @@ const SIDECARS = ['usage', 'timings', 'stats'] as const;
 
 /**
  * Reads a reply whole, or as it streams in: each SSE event goes to `wire`'s fold, which says what it held. Stops a
- * thought past `thinkingBudget` before any answer, and hands the thought back instead. Fails a reply stuck repeating
- * itself, in its thought or its answer.
+ * reasoning past `reasoningBudget` before any answer, and hands the reasoning back instead. Fails a reply stuck repeating
+ * itself, in its reasoning or its answer.
  */
 async function readInferenceResponse(
 	res:Response,
 	url:string,
 	wire:Wire,
 	t0:number,
-	thinkingBudget?:number,
+	reasoningBudget?:number,
 	onDelta?:ChatRequest['onDelta'],
 ):Promise<Got> {
 	const reader = res.body?.getReader();
@@ -445,7 +446,7 @@ async function readInferenceResponse(
 		looped ||= loops(answer);
 		onDelta?.({ content });
 	});
-	const showThought = thoughtStream((reasoning) => onDelta?.({ reasoning }));
+	const showReasoning = reasoningStream((reasoning) => onDelta?.({ reasoning }));
 	const sidecars:Record<string, unknown> = {};
 	let buf = '';
 	let mode:'unknown' | 'json' | 'sse' = 'unknown';
@@ -453,7 +454,7 @@ async function readInferenceResponse(
 	let last:Record<string, unknown> | undefined;
 	let streamErr:string | undefined;
 	/** Streamed thought pieces so far: a server sends one per token. */
-	let thoughtTokens = 0;
+	let reasoningTokens = 0;
 	const take = (ev:Record<string, unknown>):void => {
 		last = ev;
 		streamErr = streamErrorMessage(ev) ?? streamErr;
@@ -462,10 +463,10 @@ async function readInferenceResponse(
 		}
 		const piece = fold.take(ev);
 		firstMs ??= piece ? nowMs() - t0 : undefined;
-		if (piece === 'thought') {
-			thoughtTokens += 1;
-			looped ||= loops(fold.thought);
-			showThought(fold.thought);
+		if (piece === 'reasoning') {
+			reasoningTokens += 1;
+			looped ||= loops(fold.reasoning);
+			showReasoning(fold.reasoning);
 		}
 	};
 	for (;;) {
@@ -487,12 +488,12 @@ async function readInferenceResponse(
 			split.events.forEach(take);
 			if (looped) {
 				await reader.cancel().catch(() => undefined);
-				throw new Error(`inference ${url} repeats itself in its ${fold.answering ? 'answer' : 'thought'}`);
+				throw new Error(`inference ${url} repeats itself in its ${fold.answering ? 'answer' : 'reasoning'}`);
 			}
 			// Still thinking past the budget: stop generating, and hand back the thought for an answer without one.
-			if (thinkingBudget !== undefined && thoughtTokens > thinkingBudget && !fold.answering) {
+			if (reasoningBudget !== undefined && reasoningTokens > reasoningBudget && !fold.answering) {
 				await reader.cancel().catch(() => undefined);
-				return { json: {}, firstMs, wallMs: nowMs() - t0, cutThought: fold.thought };
+				return { json: {}, firstMs, wallMs: nowMs() - t0, cutReasoning: fold.reasoning };
 			}
 		}
 		if (done) {
@@ -543,7 +544,7 @@ export class HttpProvider implements InferenceProvider {
 	private readonly _threads = new Map<string, ThreadSnapshot[]>();
 	/** The context each model's requests under way share. */
 	private readonly _rooms = new Map<string, TokenRoom>();
-	private _enableThinking:boolean;
+	private _enableReasoning:boolean;
 	private _reasoningEffort:ReasoningEffort | undefined;
 	private _responses:boolean | undefined;
 	/** LM Studio's own model management, when the server has it. */
@@ -558,7 +559,7 @@ export class HttpProvider implements InferenceProvider {
 		this._fetchImpl = asFetch(config.fetch ?? fetch);
 		this._timeoutMs = config.timeoutMs ?? 180_000;
 		this._maxTokens = config.maxTokens;
-		this._enableThinking = config.enableThinking ?? false;
+		this._enableReasoning = config.enableReasoning ?? false;
 		this._reasoningEffort = config.reasoningEffort;
 		this._loadOpts = config.load ?? {};
 		this._applyPromptTemplateFn = config.applyPromptTemplate;
@@ -606,13 +607,13 @@ export class HttpProvider implements InferenceProvider {
 		const send = (ask:ChatRequest):Promise<ChatResponse> => (this._loader.present ? this.dispatchChat(ask) : this.chatJit(ask));
 		try {
 			return await send(req).catch((err:unknown) => {
-				// Stuck repeating its thought, or no room to think: that turn failed, and is asked once more without thinking.
+				// Stuck repeating its reasoning, or no room to reason: that turn failed, and is asked once more without reasoning.
 				// One stuck in its answer has already handed the caller that much of it, so it fails.
-				const thinkless = err instanceof PromptTooLongError ? this.thinkingOn(req) : err instanceof Error && LOOPING.exec(err.message)?.[1] === 'thought';
-				if (!thinkless) {
+				const canRetryWithoutReasoning = err instanceof PromptTooLongError ? this.reasoningOn(req) : err instanceof Error && LOOPING.exec(err.message)?.[1] === 'reasoning';
+				if (!canRetryWithoutReasoning) {
 					throw err;
 				}
-				return send({ ...req, enableThinking: false });
+				return send({ ...req, enableReasoning: false });
 			});
 		}
 		finally {
@@ -684,7 +685,7 @@ export class HttpProvider implements InferenceProvider {
 	/**
 	 * The load config for `model`: the provider's, with that model's context length and as many slots as it thinks at
 	 * once, each only when set and only as the model supports it ({@link withoutUnsupported}). With fewer slots than its
-	 * thinks, a copy loaded earlier (by hand, or by another setup) would queue them, so it is loaded again.
+	 * thoughts, a copy loaded earlier (by hand, or by another setup) would queue them, so it is loaded again.
 	 */
 	private loadOf(model:string):HttpLoadConfig {
 		const settings = this.settingsOf(model);
@@ -696,56 +697,56 @@ export class HttpProvider implements InferenceProvider {
 		}, findModel(this._catalog, model));
 	}
 
-	/** Whether `req` thinks: as asked, else as its model or this provider says, and only while its think allows it some. */
-	private thinkingOn(req:ChatRequest):boolean {
-		return (req.enableThinking ?? this.settingsOf(req.model).enableThinking ?? this._enableThinking) && this.thinkingAllowance(req) !== 0;
+	/** Whether `req` reasons: as asked, else as its model or this provider says, and only while its thought allows it some. */
+	private reasoningOn(req:ChatRequest):boolean {
+		return (req.enableReasoning ?? this.settingsOf(req.model).enableReasoning ?? this._enableReasoning) && this.reasoningAllowance(req) !== 0;
 	}
 
 	/**
-	 * Most tokens `req` may think: its own budget, else on its model's (`ModelSettings.thinkingBudget`) what its think has
-	 * left, or half what the think's last thinking request was allowed when that is more, and never under the floor;
+	 * Most tokens `req` may reason: its own budget, else on its model's (`ModelSettings.reasoningBudget`) what its thought has
+	 * left, or half what the thought's last reasoning request was allowed when that is more, and never under the floor;
 	 * undefined with no budget.
 	 */
-	private thinkingAllowance(req:ChatRequest):number | undefined {
-		if (req.thinkingBudget !== undefined) {
-			return Math.max(0, req.thinkingBudget);
+	private reasoningAllowance(req:ChatRequest):number | undefined {
+		if (req.reasoningBudget !== undefined) {
+			return Math.max(0, req.reasoningBudget);
 		}
-		const { thinkingBudget: budget, thinkingFloor: floor = DEFAULT_THINKING_FLOOR } = this.settingsOf(req.model);
-		return budget === undefined ? undefined : Math.max(budget - (req.thinkingSpent ?? 0), Math.floor((req.lastThinkingAllowance ?? 0) / 2), Math.min(floor, budget));
+		const { reasoningBudget: budget, reasoningFloor: floor = DEFAULT_REASONING_FLOOR } = this.settingsOf(req.model);
+		return budget === undefined ? undefined : Math.max(budget - (req.reasoningSpent ?? 0), Math.floor((req.lastReasoningAllowance ?? 0) / 2), Math.min(floor, budget));
 	}
 
 	/**
 	 * Most tokens `req` may think before it is cut: its allowance, or a little when off. A model that cannot turn its
-	 * thinking off thinks before it answers even then, so it gets its whole budget.
+	 * reasoning off reasons before it answers even then, so it gets its whole budget.
 	 */
-	private thinkingBudget(req:ChatRequest):number | undefined {
-		if (this.thinkingOn(req)) {
-			return this._budgetField && this._budgetTurns === 'all' ? undefined : this.thinkingAllowance(req);
+	private reasoningBudget(req:ChatRequest):number | undefined {
+		if (this.reasoningOn(req)) {
+			return this._budgetField && this._budgetTurns === 'all' ? undefined : this.reasoningAllowance(req);
 		}
-		return this.canStopThinking(req.model) ? THINK_OFF_BUDGET : this.settingsOf(req.model).thinkingBudget;
+		return this.canStopReasoning(req.model) ? REASONING_OFF_BUDGET : this.settingsOf(req.model).reasoningBudget;
 	}
 
-	/** Whether `model` can turn its thinking off, as far as its server says. */
-	private canStopThinking(model:string):boolean {
+	/** Whether `model` can turn its reasoning off, as far as its server says. */
+	private canStopReasoning(model:string):boolean {
 		return findModel(this._catalog, model)?.reasoning?.allowed.includes('off') ?? true;
 	}
 
-	/** The thinking budget `req` is sent in `budgetField`, for the server to end its thought at. */
+	/** The reasoning budget `req` is sent in `budgetField`, for the server to end its reasoning at. */
 	private sentBudget(req:ChatRequest):number | undefined {
 		if (!this._budgetField) {
 			return undefined;
 		}
 		if (this._budgetTurns === 'all') {
-			return this.thinkingAllowance(req);
+			return this.reasoningAllowance(req);
 		}
-		return this.thinkingOn(req) ? req.thinkingBudget : this.canStopThinking(req.model) ? undefined : NO_THOUGHT;
+		return this.reasoningOn(req) ? req.reasoningBudget : this.canStopReasoning(req.model) ? undefined : NO_REASONING;
 	}
 
-	private async thinkOffPrefill(model:string, thinkingOn:boolean):Promise<string | null> {
-		if (thinkingOn) {
+	private async reasoningOffPrefill(model:string, reasoningOn:boolean):Promise<string | null> {
+		if (reasoningOn) {
 			return null;
 		}
-		if (!isThinkingModel(model) && !thinkOffMode(model) && !alwaysThinks(model)) {
+		if (!isReasoningModel(model) && !reasoningOffMode(model) && !alwaysReasons(model)) {
 			return null;
 		}
 		if (this._applyPromptTemplateFn) {
@@ -754,27 +755,27 @@ export class HttpProvider implements InferenceProvider {
 				return derived;
 			}
 		}
-		return thoughtTagsOf(model).thought('');
+		return reasoningTagsOf(model).reasoning('');
 	}
 
 	private async prepareMessages(req:ChatRequest):Promise<ChatMessage[]> {
-		const thinkingOn = this.thinkingOn(req);
-		const thinkingModel = isThinkingModel(req.model);
+		const reasoningOn = this.reasoningOn(req);
+		const reasoningModel = isReasoningModel(req.model);
 		let messages = req.messages;
 		// llama.cpp feeds a trailing assistant message to the JSON-schema grammar.
-		// A think-tag or Harmony prefill starts with `<`, which empties that stack.
+		// A reasoning-tag or Harmony prefill starts with `<`, which empties that stack.
 		const grammar = req.responseFormat !== undefined;
-		if (thinkingOn && thinkingModel) {
+		if (reasoningOn && reasoningModel) {
 			return messages;
 		}
-		const off = thinkOffMode(req.model);
+		const off = reasoningOffMode(req.model);
 		if (off === 'no_think') {
-			messages = withNoThink(messages);
+			messages = withoutReasoning(messages);
 		}
 		if (grammar) {
 			return messages;
 		}
-		const prefill = await this.thinkOffPrefill(req.model, thinkingOn);
+		const prefill = await this.reasoningOffPrefill(req.model, reasoningOn);
 		if (prefill) {
 			messages = withAssistantPrefill(messages, prefill);
 		}
@@ -793,7 +794,7 @@ export class HttpProvider implements InferenceProvider {
 		held:ChatMessage[] = [],
 	):Promise<{ res:ChatResponse; json:Record<string, unknown> }> {
 		const body:Record<string, unknown> = { model: req.model, ...wire.body(req, messages, this.wireAsk(req)), ...extra, ...this.samplingBody(req) };
-		const allowance = this.thinkingAllowance(req);
+		const allowance = this.reasoningAllowance(req);
 		const sent = this.sentBudget(req);
 		if (this._budgetField && sent !== undefined) {
 			body[this._budgetField] = sent;
@@ -807,9 +808,9 @@ export class HttpProvider implements InferenceProvider {
 		const whole = this._loader.contextOf(req.model)?.whole;
 		const got = whole === undefined ? await this.postChat(wire, body, req)
 			: await this.roomOf(req.model).run(whole, Math.ceil(prompt * PROMPT_SLACK) + least, () => this.postChat(wire, body, req), req.signal);
-		const allowed = this.thinkingOn(req) && allowance !== undefined ? { thinkingAllowance: allowance } : {};
-		if (got.cutThought !== undefined) {
-			return { res: { ...cutThoughtReply(got), ...allowed }, json: got.json };
+		const allowed = this.reasoningOn(req) && allowance !== undefined ? { reasoningAllowance: allowance } : {};
+		if (got.cutReasoning !== undefined) {
+			return { res: { ...cutReasoningReply(got), ...allowed }, json: got.json };
 		}
 		const timings = parseChatTimings(got.json);
 		return { res: { ...wire.parse(got.json), ...timings, ...mergeClientTimings(timings, got.firstMs, got.wallMs), ...allowed }, json: got.json };
@@ -832,31 +833,31 @@ export class HttpProvider implements InferenceProvider {
 
 	/** What `req` runs with: the reasoning option its model takes, and a `/no_think` model's template switch. */
 	private wireAsk(req:ChatRequest):WireAsk {
-		const thinkingOn = this.thinkingOn(req);
-		const prefer = thinkingOn ? this.settingsOf(req.model).reasoningEffort ?? this._reasoningEffort : undefined;
-		const noThink = thinkOffMode(req.model) === 'no_think';
+		const reasoningOn = this.reasoningOn(req);
+		const prefer = reasoningOn ? this.settingsOf(req.model).reasoningEffort ?? this._reasoningEffort : undefined;
+		const noThink = reasoningOffMode(req.model) === 'no_think';
 		return {
-			reasoning: pickReasoningOption(findModel(this._catalog, req.model)?.reasoning?.allowed, thinkingOn, prefer),
-			templateThinking: !noThink ? undefined : thinkingOn ? (isThinkingModel(req.model) || undefined) : false,
+			reasoning: pickReasoningOption(findModel(this._catalog, req.model)?.reasoning?.allowed, reasoningOn, prefer),
+			templateReasoning: !noThink ? undefined : reasoningOn ? (isReasoningModel(req.model) || undefined) : false,
 		};
 	}
 
 	/**
 	 * The most tokens the reply may run, within what its prompt leaves of the context (undefined leaves it to the server),
-	 * and the `least` it must have room for. A thought on a budget gets its allowance and room to answer: the stream is
+	 * and the `least` it must have room for. Reasoning on a budget gets its allowance and room to answer: the stream is
 	 * cut at the allowance, but the server goes on generating until it hits this, and a stalled page reads the whole
 	 * backlog before it can cut. The slots share the context, so a reply may fill what its own prompt leaves of it. It
 	 * throws when that lacks its allowance and room to answer (or the reply's own cap, when smaller).
 	 */
 	private outputCap(req:ChatRequest, prompt:number):{ cap?:number; least:number } {
-		const thinking = this.thinkingOn(req);
-		const allowance = thinking ? this.thinkingAllowance(req) : undefined;
-		let want = req.maxTokens ?? this._maxTokens ?? (thinking ? THINK_OUT : undefined);
+		const reasoning = this.reasoningOn(req);
+		const allowance = reasoning ? this.reasoningAllowance(req) : undefined;
+		let want = req.maxTokens ?? this._maxTokens ?? (reasoning ? REASONING_OUT : undefined);
 		if (allowance !== undefined) {
-			want = Math.min(want ?? THINK_OUT, allowance + ANSWER_ROOM);
+			want = Math.min(want ?? REASONING_OUT, allowance + ANSWER_ROOM);
 		}
 		const context = this._loader.contextOf(req.model);
-		const cap = want ?? THINK_OUT;
+		const cap = want ?? REASONING_OUT;
 		const least = Math.min(cap, (allowance ?? 0) + ANSWER_ROOM);
 		if (context === undefined) {
 			return { cap: want, least };
@@ -946,7 +947,7 @@ export class HttpProvider implements InferenceProvider {
 	private async postChat(wire:Wire, body:Record<string, unknown>, req:ChatRequest):Promise<Got> {
 		const url = joinURL(this.baseURL, wire.path);
 		let lastErr:Error | null = null;
-		const thinkingBudget = this.thinkingBudget(req);
+		const reasoningBudget = this.reasoningBudget(req);
 		// Streamed logprobs come in pieces; a scored answer is one token anyway.
 		let stream = !req.topLogprobs;
 		for (let attempt = 0; attempt < 4; attempt++) {
@@ -963,7 +964,7 @@ export class HttpProvider implements InferenceProvider {
 				method: 'POST',
 				headers: this.headers(),
 				body: JSON.stringify(payload),
-				// The caller's cancel and the timeout both end it: a think that never answers would hold its mind forever.
+				// The caller's cancel and the timeout both end it: a thought that never answers would hold its mind forever.
 				signal: req.signal ? AbortSignal.any([req.signal, AbortSignal.timeout(this._timeoutMs)]) : AbortSignal.timeout(this._timeoutMs),
 			});
 			if (!res.ok) {
@@ -989,7 +990,7 @@ export class HttpProvider implements InferenceProvider {
 				throw lastErr;
 			}
 			try {
-				return await readInferenceResponse(res, url, wire, t0, thinkingBudget, req.onDelta);
+				return await readInferenceResponse(res, url, wire, t0, reasoningBudget, req.onDelta);
 			}
 			catch (err) {
 				lastErr = err instanceof Error ? err : new Error(String(err));

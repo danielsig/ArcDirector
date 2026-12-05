@@ -27,7 +27,7 @@ import { Mind } from '../mind/mind.js';
 import { TalkFeature } from '../mind/TalkFeature.js';
 import { KnowledgeFeature } from '../mind/KnowledgeFeature.js';
 import { InventoryFeature } from '../perception/carrying.js';
-import type { MindEvent, ThinkEvent } from '../mind/mind-types.js';
+import type { MindEvent, ThoughtEvent } from '../mind/mind-types.js';
 import { Feature } from '../director/Feature.js';
 import type { Character } from '../character/Character.js';
 import { sleep } from '../turn.js';
@@ -85,7 +85,7 @@ async function hiveOf(opts:{
 	commander?:string;
 } = {}):Promise<ArcDirector<Ctx>> {
 	const director = await new ArcDirector<Ctx>()
-		.withPriorityThinkQueue({
+		.withPriorityMindQueue({
 			processInterval: 0,
 			rethinkInterval: 100,
 		})
@@ -578,7 +578,7 @@ describe('command(who)', () => {
 });
 
 describe('laws and tags', () => {
-	it('hurt unit gets go_to without a think; no per-tick restart; when(who) wins', async () => {
+	it('hurt unit gets go_to without a thought; no per-tick restart; when(who) wins', async () => {
 		const calls:VerbCall<Ctx>[] = [];
 		const hurt = new Set(['Mira']);
 		const director = await hiveOf({ calls, hurt, slow: true });
@@ -914,16 +914,16 @@ describe('commander pointer and sticky command', () => {
 		director.dispose();
 	});
 
-	it('does not ask a think again when only the commander\'s own step changed while it thought', async () => {
+	it('does not think again when only the commander\'s own step changed while it thought', async () => {
 		const gates:Array<()=>void> = [];
-		let hangThink:((content:string)=>void) | undefined;
+		let hangThought:((content:string)=>void) | undefined;
 		let chats = 0;
 		const director = await new ArcDirector<Ctx>()
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: async () => {
 				chats += 1;
 				const content = chats === 1 ? 'go_to(Keep) ; wander()' : await new Promise<string>((resolve) => {
-					hangThink = resolve;
+					hangThought = resolve;
 				});
 				return { content, toolCalls: [] };
 			} })
@@ -956,23 +956,23 @@ describe('commander pointer and sticky command', () => {
 		void party.mind.tick(1);
 		await waitFor(() => gates.length === 1);
 		const second = party.mind.tick(2);
-		await waitFor(() => hangThink !== undefined);
+		await waitFor(() => hangThought !== undefined);
 		gates[0]();
 		await waitFor(() => gates.length === 2);
-		hangThink!('say("Onward!")');
+		hangThought!('say("Onward!")');
 		assert.equal((await second)?.[0].verb, 'say');
 		assert.equal(chats, 2);
 		director.dispose();
 	});
 
 	for (const [name, abort] of [
-		['abortThink', (h:Hang) => h.party.mind.abortThink()],
-		['director.abortThink', (h:Hang) => h.director.queue.abortThink('DawnParty')],
+		['abortThought', (h:Hang) => h.party.mind.abortThought()],
+		['director.abortThought', (h:Hang) => h.director.queue.abortThought('DawnParty')],
 		['vacating the commander', (h:Hang) => h.director.removeCharacter('Dawn')],
 		['removeCollective', (h:Hang) => h.director.removeCollective('DawnParty')],
 		['setAiOn(false)', (h:Hang) => h.director.queue?.setAiOn('DawnParty', false)],
 	] as const) {
-		it(`${name} aborts the in-flight think`, async () => {
+		it(`${name} aborts the in-flight thought`, async () => {
 			const h = await hangingDawn();
 			abort(h);
 			assert.equal(await h.pending, null);
@@ -1103,7 +1103,7 @@ describe('commander pointer and sticky command', () => {
 	it('does not start a law on a unit with no host context', async () => {
 		const calls:VerbCall<Ctx>[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({
+			.withPriorityMindQueue({
 				processInterval: 0,
 				rethinkInterval: 100,
 			})
@@ -1440,10 +1440,10 @@ describe('transfers', () => {
 		director.dispose();
 	});
 
-	it('tells onThink every event of a think in the name it began for, though its commander changes mid-think', async () => {
-		const events:ThinkEvent[] = [];
+	it('tells onThought every event of a thought in the name it began for, though its commander changes mid-thought', async () => {
+		const events:ThoughtEvent[] = [];
 		const director:ArcDirector<Ctx> = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: () => {
@@ -1457,7 +1457,7 @@ describe('transfers', () => {
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
-			.onThink((event) => events.push(event))
+			.onThought((event) => events.push(event))
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		void director.collective('Hive')!.mind.tick(1);
@@ -1655,7 +1655,7 @@ describe('transfers', () => {
 		let down = false;
 		const vacated:string[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake()
 			.withVerbs((v) => v.addStock()
@@ -2429,7 +2429,7 @@ describe('what each character knows', () => {
 		assert.match(bob.mind!.events().map((e) => e.text).join('\n'), /A word, Bob/, 'the line arrives at its own mind');
 		director.tick(3);
 		assert.equal(bob.thinksForItself, true, 'not quiet long enough');
-		// Its think about the line ends first: a mind thinking is never taken.
+		// Its thought about the line ends first: a mind thinking is never taken.
 		await waitFor(() => !director.queue.isThinking('Bob'), 2000);
 		director.tick(3);
 		assert.equal(bob.thinksForItself, false, 'quiet: its mind goes');
@@ -2437,7 +2437,7 @@ describe('what each character knows', () => {
 		director.dispose();
 	});
 
-	it('keeps a character on its own past quiet while a think of it waits its turn', async () => {
+	it('keeps a character on its own past quiet while a thought of it waits its turn', async () => {
 		const { director } = await stage(['Joe|Bob']);
 		director.withOwnMind({ on: { say: 'to' }, when: ({ by }) => by.id === 'Joe', quiet: 5 });
 		const bob = director.character('Bob')!;
@@ -2447,7 +2447,7 @@ describe('what each character knows', () => {
 		director.queue.mayThink = () => false;
 		director.queue.enqueueMajor('Bob', true, 'HeardSpeech');
 		director.tick(6);
-		assert.equal(bob.thinksForItself, true, 'its think is due: it stays');
+		assert.equal(bob.thinksForItself, true, 'its thought is due: it stays');
 		director.queue.mayThink = undefined;
 		director.dispose();
 	});
@@ -2518,7 +2518,7 @@ describe('a collective with no commander', () => {
 	it('looks things up from its characters, and waits on the director\'s clock', async () => {
 		const toolResults:string[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			// Native tool calls, as a model asked for plain JSON makes them.
 			.withMind({ arcFormat: 'json' })

@@ -11,22 +11,22 @@ import type { RestsOn } from '../memory/store.js';
  * What a mind is doing as it thinks, for a host to show; none of it reaches a prompt. `who` is the character acting
  * for the mind, or a collective's own id while it has no commander.
  */
-export type ThinkEvent =
+export type ThoughtEvent =
 	/**
-	 * A think began, and `why`, in a few words for a log: what woke it from the queue (`rethink`, `heard speech`,
+	 * A thought began, and `why`, in a few words for a log: what woke it from the queue (`rethink`, `heard speech`,
 	 * `watch hurt`, `verb think failed`), or `forced` for `thinkNow`. None when its host ticked it itself.
 	 */
 	| { kind:'start'; who:string; why?:string }
 	/**
 	 * The model's reply so far: its reasoning, and what it has written of an Arc as Arc text in block layout (`''` until
-	 * something reads as one). Restarts each time a think asks the model again, as after a tool.
+	 * something reads as one). Restarts each time a thought asks the model again, as after a tool.
 	 */
-	| { kind:'reply'; who:string; thought:string; arc:string }
-	/** The think looked something up. */
+	| { kind:'reply'; who:string; reasoning:string; arc:string }
+	/** The thought looked something up. */
 	| { kind:'tool'; who:string; tool:string; args:string }
 	/** The model's reply would not do, and it is being asked again: why. */
 	| { kind:'retry'; who:string; reason:string }
-	/** The think ended: with the Arc it chose, with the `error` that ended it, or with neither, cut short by a newer one. */
+	/** The thought ended: with the Arc it chose, with the `error` that ended it, or with neither, cut short by a newer one. */
 	| { kind:'end'; who:string; arc?:Arc; error?:string; skipped?:boolean }
 	/** `who` ordered the characters `to` to run `arc`; `text` is that arc as Arc text. */
 	| { kind:'command'; who:string; to:string[]; arc:Arc; text:string };
@@ -44,27 +44,27 @@ export interface StepFailure<TCtx = unknown> {
 	result:ArcResult;
 }
 
-/** How the program `mind` wrote ended: `withFollowUps` says whether its next think goes on with that think's conversation. */
+/** How the program `mind` wrote ended: `withFollowUps` says whether its next thought goes on with that thought's conversation. */
 export interface ProgramEnd<TCtx = unknown> {
 	mind:Mind<TCtx>;
 	result:ArcResult;
 }
 
-/** When a mind's next think goes on with the conversation of the think whose program ended (`withFollowUps`). */
+/** When a mind's next thought goes on with the conversation of the thought whose program ended (`withFollowUps`). */
 export interface FollowUpOptions<TCtx = unknown> {
 	/** Whether this program's end is followed up; every end by default. */
 	when?:(end:ProgramEnd<TCtx>)=>boolean;
 	/**
-	 * Whether a follow-up that would not fit the model's context is first summed up into one memory; otherwise its think
+	 * Whether a follow-up that would not fit the model's context is first summed up into one memory; otherwise its thought
 	 * starts fresh. Every one by default.
 	 */
 	sumUp?:(mind:Mind<TCtx>)=>boolean;
 }
 
-/** The lookups `mind` has made so far in the think under way: `withLookupFacts` says whether they are kept as a line of facts. */
+/** The lookups `mind` has made so far in the thought under way: `withLookupFacts` says whether they are kept as a line of facts. */
 export interface LookupRound<TCtx = unknown> {
 	mind:Mind<TCtx>;
-	/** Tool calls answered so far this think. */
+	/** Tool calls answered so far this thought. */
 	lookups:number;
 }
 
@@ -93,7 +93,7 @@ export interface MindEvent {
 	turn?:TurnDraft;
 	/** Replaces a waiting event with the same key: a sound heard again, louder. */
 	key?:string;
-	/** At most this many events of its {@link kind} wait for the next think; past that, the one of least {@link weight} is dropped. */
+	/** At most this many events of its {@link kind} wait for the next thought; past that, the one of least {@link weight} is dropped. */
 	cap?:number;
 	/** How much it matters next to others of its {@link kind}, e.g. a sound's loudness. Affects what is dropped when {@link cap} is reached. Default: 0. */
 	weight?:number;
@@ -135,7 +135,7 @@ export interface ConversationTurn {
 	feeling?:Feeling;
 };
 
-/** Named English that is always in the user block this think: what it senses now, from the voice's context, for `mind`; `undefined` leaves it out of this think. */
+/** Named English that is always in the user block this thought: what it senses now, from the voice's context, for `mind`; `undefined` leaves it out of this thought. */
 export type Sense<TCtx = unknown> = (ctx:TCtx, mind:Mind<TCtx>)=>JsonValue | undefined;
 
 export interface ToolSpec<TCtx = unknown> {
@@ -146,6 +146,6 @@ export interface ToolSpec<TCtx = unknown> {
 	parameters:JsonSchema | ((mind:Mind<TCtx>)=>JsonSchema);
 	/** Whether it can work for `mind` now (`see_map` for a model that sees); omit for always. A kit's `tools` is the host's say. */
 	offered?:(mind:Mind<TCtx>)=>boolean;
-	/** What the tool answers `mind`, which called it from `ctx`: a value or a promise of one. `chat` is its think's own lease. */
+	/** What the tool answers `mind`, which called it from `ctx`: a value or a promise of one. `chat` is its thought's own lease. */
 	handler:(ctx:TCtx, args:unknown, mind:Mind<TCtx>, chat:ModelChat)=>JsonValue | Promise<JsonValue>;
 }

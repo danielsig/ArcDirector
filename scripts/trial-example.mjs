@@ -18,7 +18,7 @@ export default {
 	variants: {
 		base: {},
 		rule: { append: RULE },
-		// The same line at the end of the first user message, which a think's later requests keep.
+		// The same line at the end of the first user message, which a thought's later requests keep.
 		ruleLast: { in: 'user', at: 0, append: RULE },
 	},
 	tasks: [
@@ -31,7 +31,7 @@ export default {
 				goal: 'Find out who stole the Mayor\'s Seal',
 				things: { Townhall: { away: 20, side: 'ahead' }, Marketplace: { away: 40, side: 'left' }, Tavern: { away: 35, side: 'right' } },
 			},
-			// For --fake: a root think the library turns down, then a valid reply.
+			// For --fake: a root think() the library turns down, then a valid reply.
 			fake: ['think("who stole the Seal")', 'go_to(Townhall)'],
 		},
 		{

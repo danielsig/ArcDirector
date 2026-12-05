@@ -188,7 +188,7 @@ async function run(
 ):Promise<{ director:ArcDirector<Ctx> }> {
 	let sent = false;
 	const director = new ArcDirector<Ctx>()
-		.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 1000 })
+		.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 1000 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: () => {
 			const content = sent ? 'wait(seconds=100)' : reply;

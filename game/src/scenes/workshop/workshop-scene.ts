@@ -1,4 +1,4 @@
-import type { ThinkEvent, ThinkReason } from 'arc-director';
+import type { ThoughtEvent, ThoughtReason } from 'arc-director';
 import { workshopTheme } from '../../audio/songs';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
 import { fightVerbs } from '../../director/fight-verbs';
@@ -15,10 +15,10 @@ import { WORKSHOP_TEMPLATES } from './workshop-templates';
 /** What the workshop's gamemaster may put down besides the kit's things. */
 const ITEMS = ['apple', 'loaf', 'candle', 'jug', 'brass_key', 'iron_sword', 'short_bow', 'shaman_staff'];
 
-/** Thinks a request's failures may wake the gamemaster for: past them, a failure waits for the player to speak again. */
+/** Thoughts a request's failures may wake the gamemaster for: past them, a failure waits for the player to speak again. */
 const RETRIES = 2;
 
-/** Per game, how many thinks each gamemaster began since it was last spoken to. */
+/** Per game, how many thoughts each gamemaster began since it was last spoken to. */
 const thoughts = new WeakMap<GameHost, Map<string, number>>();
 
 /**
@@ -26,7 +26,7 @@ const thoughts = new WeakMap<GameHost, Map<string, number>>();
  * {@link RETRIES} times a request: woken by each failure, it could build a house again and again. Not at the start, nor after a
  * change that worked. The people it makes think as any do.
  */
-function mayThink(host:GameHost, id:string, reason:ThinkReason):boolean {
+function mayThink(host:GameHost, id:string, reason:ThoughtReason):boolean {
 	if (!host.arc?.gamemaster(id)) {
 		return true;
 	}
@@ -38,8 +38,8 @@ function mayThink(host:GameHost, id:string, reason:ThinkReason):boolean {
 	return reason === 'arc' && (thoughts.get(host)?.get(id) ?? 0) <= RETRIES;
 }
 
-/** Counts the thinks gamemasters begin, for {@link mayThink}: it may be asked many times of one. */
-function countThought(host:GameHost, event:ThinkEvent):void {
+/** Counts the thoughts gamemasters begin, for {@link mayThink}: it may be asked many times of one. */
+function countThought(host:GameHost, event:ThoughtEvent):void {
 	if (event.kind === 'start') {
 		const counts = thoughts.get(host) ?? new Map<string, number>();
 		thoughts.set(host, counts.set(event.who, (counts.get(event.who) ?? 0) + 1));
@@ -76,7 +76,7 @@ export const WORKSHOP:Scene = {
 	hooks: { mayThink, tick: tellBuilds, goals: questGoals },
 	brief: `A blank slate. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and puts things down with spawn, move, copy and remove, by names, never numbers. It starts nothing unasked.`,
 	direct: (host, director) => director
-		.onThink((event) => countThought(host, event))
+		.onThought((event) => countThought(host, event))
 		// What the player can do with what is built (`playerKit`).
 		.withRPG({ ...BODY_VERBS, ...REST_VERBS, ...fightVerbs(host) })
 		.withQuests()

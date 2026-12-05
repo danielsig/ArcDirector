@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onUnmounted, ref, watch } from 'vue';
-import { arcLines, thoughtTail, type ArcLine } from './arc-text';
+import { arcLines, reasoningTail, type ArcLine } from './arc-text';
 import HudArcLine from './HudArcLine.vue';
-import type { HudChatLine, HudModel, HudThink } from './hud-model';
+import type { HudChatLine, HudModel, HudThought } from './hud-model';
 import { sessionKey } from './session-key';
 
 const props = defineProps<{
@@ -17,18 +17,18 @@ const SHOWN = 40;
 const session = inject(sessionKey);
 const logEl = ref<HTMLElement | null>(null);
 
-/** One thing in the talk: a line said or done, or a think. */
-type Entry = { key:string; at:number; who:string; line?:HudChatLine; think?:HudThink };
+/** One thing in the talk: a line said or done, or a thought. */
+type Entry = { key:string; at:number; who:string; line?:HudChatLine; thought?:HudThought };
 
-/** The talk with the gamemaster in order: what the player and it said, what it did, and its thinks. */
+/** The talk with the gamemaster in order: what the player and it said, what it did, and its thoughts. */
 const entries = computed(():Entry[] => [
 	...props.hud.chat
 		.filter((line) => line.speaker === 'Player' || line.speaker === props.hud.agent)
 		.map((line, i):Entry => ({ key: `line:${line.timestamp}:${i}`, at: line.timestamp, who: line.speaker, line })),
-	...props.hud.agentThinks.map((think):Entry => ({ key: `think:${think.seq}`, at: think.at, who: props.hud.agent, think })),
+	...props.hud.agentThoughts.map((thought):Entry => ({ key: `thought:${thought.seq}`, at: thought.at, who: props.hud.agent, thought })),
 ].sort((one, other) => one.at - other.at).slice(-SHOWN));
 
-/** The thinks folded open. One being written is open by itself. */
+/** The thoughts folded open. One being written is open by itself. */
 const unfolded = ref(new Set<number>());
 
 function fold(seq:number):void {
@@ -39,21 +39,21 @@ function fold(seq:number):void {
 	unfolded.value = next;
 }
 
-function isOpen(think:HudThink):boolean {
-	return think.state === 'writing' || unfolded.value.has(think.seq);
+function isOpen(thought:HudThought):boolean {
+	return thought.state === 'writing' || unfolded.value.has(thought.seq);
 }
 
-function titleOf({ state, ms }:HudThink):string {
+function titleOf({ state, ms }:HudThought):string {
 	const seconds = `${Math.max(0.1, ms / 1000).toFixed(1)} s`;
 	return state === 'writing' ? `Thinking ${seconds}` : state === 'done' ? `Thought for ${seconds}` : state === 'failed' ? `Could not think: ${seconds}` : 'Stopped thinking';
 }
 
-function arcOf(think:HudThink):ArcLine[] {
-	return arcLines(think.arc);
+function arcOf(thought:HudThought):ArcLine[] {
+	return arcLines(thought.arc);
 }
 
 /** Thinking, with nothing written yet. */
-const isWaiting = computed(() => props.hud.agentThinking && props.hud.agentThinks.at(-1)?.state !== 'writing');
+const isWaiting = computed(() => props.hud.agentThinking && props.hud.agentThoughts.at(-1)?.state !== 'writing');
 
 const MARK:Readonly<Record<NonNullable<HudChatLine['act']>, string>> = { did: '✓', undid: '↺', refused: '✕' };
 
@@ -66,7 +66,7 @@ function leads(i:number):boolean {
 	return entries.value[i - 1]?.who !== entries.value[i]!.who;
 }
 
-watch(() => [entries.value.length, props.hud.agentThinks.at(-1)?.arc.length, props.hud.agentThinking, props.hud.sayOpen] as const, async () => {
+watch(() => [entries.value.length, props.hud.agentThoughts.at(-1)?.arc.length, props.hud.agentThinking, props.hud.sayOpen] as const, async () => {
 	await nextTick();
 	logEl.value?.scrollTo({ top: logEl.value.scrollHeight });
 });
@@ -87,11 +87,11 @@ onUnmounted(() => clearTimeout(newsTimer));
 
 /** What the gamemaster is at, for the closed say box: thinking, and the Arc line it is on, else its latest news. */
 const status = computed(():{ kind:string; mark?:string; text:string } | null => {
-	const think = props.hud.agentThinks.at(-1);
+	const thought = props.hud.agentThoughts.at(-1);
 	if (props.hud.agentThinking) {
-		const isWriting = think?.state === 'writing';
-		const line = isWriting ? think.arc.trim().split('\n').at(-1)?.trim() : '';
-		return { kind: 'busy', text: [isWriting ? titleOf(think) : 'Thinking', line].filter(Boolean).join(' · ') };
+		const isWriting = thought?.state === 'writing';
+		const line = isWriting ? thought.arc.trim().split('\n').at(-1)?.trim() : '';
+		return { kind: 'busy', text: [isWriting ? titleOf(thought) : 'Thinking', line].filter(Boolean).join(' · ') };
 	}
 	const news = isNews.value ? props.hud.chat.filter((line) => line.speaker === props.hud.agent).at(-1) : undefined;
 	return news ? { kind: kindOf(news), ...news.act ? { mark: MARK[news.act] } : {}, text: news.text } : null;
@@ -105,22 +105,22 @@ const offersUndo = computed(() => props.hud.canUndo && (props.hud.sayOpen || sta
 	<div class="hud-agent" :class="{ open: hud.sayOpen }" @keydown.stop @keydown.esc="hud.sayOpen = false">
 		<!-- The talk shows while the say box is open, over the world otherwise clear. -->
 		<div v-if="hud.sayOpen && (entries.length || hud.agentThinking)" ref="logEl" class="log" role="log" aria-label="chat with the gamemaster" @wheel.stop>
-			<template v-for="({ key, line, think }, i) in entries" :key="key">
+			<template v-for="({ key, line, thought }, i) in entries" :key="key">
 				<div v-if="line" class="line" :class="[kindOf(line), { lead: leads(i), own: line.speaker === 'Player' }]">
 					<span v-if="line.act" class="mark" aria-hidden="true">{{ MARK[line.act] }}</span>
 					<span v-else-if="kindOf(line) === 'said' && leads(i)" class="rune" aria-hidden="true" />
 					<span class="text">{{ line.text }}</span>
 				</div>
-				<div v-else-if="think" class="think hue-gold" :class="[think.state, { wrong: think.wrong, lead: leads(i) }]">
-					<button type="button" class="title" :aria-expanded="isOpen(think)" @click="fold(think.seq)">
-						<span class="rune" :class="{ busy: think.state === 'writing' }" aria-hidden="true" />
-						<span :class="{ shimmer: think.state === 'writing' }">{{ titleOf(think) }}</span>
-						<span v-if="think.state !== 'writing'" class="caret" :class="{ open: isOpen(think) }" aria-hidden="true">›</span>
+				<div v-else-if="thought" class="thought hue-gold" :class="[thought.state, { wrong: thought.wrong, lead: leads(i) }]">
+					<button type="button" class="title" :aria-expanded="isOpen(thought)" @click="fold(thought.seq)">
+						<span class="rune" :class="{ busy: thought.state === 'writing' }" aria-hidden="true" />
+						<span :class="{ shimmer: thought.state === 'writing' }">{{ titleOf(thought) }}</span>
+						<span v-if="thought.state !== 'writing'" class="caret" :class="{ open: isOpen(thought) }" aria-hidden="true">›</span>
 					</button>
-					<div v-if="isOpen(think)" class="body">
-						<p v-if="think.thought" class="thought">{{ think.state === 'writing' ? thoughtTail(think.thought) : think.thought }}</p>
-						<div v-if="think.arc" class="arc"><HudArcLine v-for="(row, r) in arcOf(think)" :key="r" :line="row" /></div>
-						<p v-if="think.error" class="error">{{ think.error }}</p>
+					<div v-if="isOpen(thought)" class="body">
+						<p v-if="thought.reasoning" class="reasoning">{{ thought.state === 'writing' ? reasoningTail(thought.reasoning) : thought.reasoning }}</p>
+						<div v-if="thought.arc" class="arc"><HudArcLine v-for="(row, r) in arcOf(thought)" :key="r" :line="row" /></div>
+						<p v-if="thought.error" class="error">{{ thought.error }}</p>
 					</div>
 				</div>
 			</template>
@@ -270,15 +270,15 @@ const offersUndo = computed(() => props.hud.canUndo && (props.hud.sayOpen || sta
 	color: var(--act);
 }
 
-/* A think: one line that folds open to its reasoning and the Arc it wrote. */
-.think {
+/* A thought: one line that folds open to its reasoning and the Arc it wrote. */
+.thought {
 	align-self: flex-start;
 	max-width: 100%;
 	font-size: 13px;
 	animation: rise var(--slow) var(--ease-out);
 }
 
-.think.lead {
+.thought.lead {
 	margin-top: 7px;
 }
 
@@ -331,7 +331,7 @@ const offersUndo = computed(() => props.hud.canUndo && (props.hud.sayOpen || sta
 	border-color: #ff8f78;
 }
 
-.thought {
+.reasoning {
 	margin: 0 0 6px;
 	font-style: italic;
 	line-height: 1.4;
@@ -339,7 +339,7 @@ const offersUndo = computed(() => props.hud.canUndo && (props.hud.sayOpen || sta
 	white-space: pre-wrap;
 }
 
-.thought:last-child {
+.reasoning:last-child {
 	margin-bottom: 0;
 }
 

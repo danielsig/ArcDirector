@@ -1,5 +1,5 @@
 import { showNamingText } from '../character/text-with-ids.js';
-import { PriorityThinkQueue } from '../think/queue.js';
+import { PriorityMindQueue } from '../think/queue.js';
 import { FAILED_ARC_SCORE } from '../think/scheduler.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -35,7 +35,7 @@ import { ModelProvider, type ModelSpec } from './ModelProvider.js';
 import type { RegionSpec } from './RegionsFeature.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import { Axes } from '../world/axes.js';
-import type { ArcFormat, ThinkEvent } from '../mind/mind-types.js';
+import type { ArcFormat, ThoughtEvent } from '../mind/mind-types.js';
 import type { Arc, ArcResult } from '../arc/arc-types.js';
 import { formatStep } from '../arc/arc-format.js';
 import type { Character } from '../character/Character.js';
@@ -57,7 +57,7 @@ async function waitFor(fn:()=>boolean, ms = 400):Promise<void> {
 
 /**
  * A director with `intervals`, Player (no law) and Guard (a law that goes to Tom once Tom is `near`), recording the game
- * time of each tick the laws' watches (`watch`) and the minds' watches (`think`) were asked at, each `dt` the think
+ * time of each tick the laws' watches (`watch`) and the minds' watches (`think`) were asked at, each `dt` the thought
  * queue counted, and Guard's verbs.
  */
 async function timedDirector(intervals:{ watch?:number; think?:number }):Promise<{
@@ -79,7 +79,7 @@ async function timedDirector(intervals:{ watch?:number; think?:number }):Promise
 			list.push(clock.toFixed(2));
 		}
 	};
-	const queue = new PriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 });
+	const queue = new PriorityMindQueue({ processInterval: 0, rethinkInterval: 100 });
 	const queueTick = queue.tick.bind(queue);
 	queue.tick = (dt, catalogs) => {
 		dts.push(dt);
@@ -129,7 +129,7 @@ const WAIT_REPLY = {
 	toolCalls: [] as [],
 };
 
-/** Three minds on one model of two slots, holding new thinks `batchWait` wall-clock seconds; each reply waits for its gate. */
+/** Three minds on one model of two slots, holding new thoughts `batchWait` wall-clock seconds; each reply waits for its gate. */
 async function gatedTrio(batchWait:number):Promise<{
 	director:ArcDirector<Ctx>;
 	chats:string[];
@@ -138,7 +138,7 @@ async function gatedTrio(batchWait:number):Promise<{
 	const gates:Array<()=>void> = [];
 	const chats:string[] = [];
 	const director = await new ArcDirector<Ctx>()
-		.withPriorityThinkQueue({
+		.withPriorityMindQueue({
 			processInterval: 0,
 			rethinkInterval: 100,
 		})
@@ -180,7 +180,7 @@ async function gatedTrio(batchWait:number):Promise<{
 
 function directorOf(calls?:VerbCall<Ctx>[]):ArcDirector<Ctx> {
 	return new ArcDirector<Ctx>()
-		.withPriorityThinkQueue({
+		.withPriorityMindQueue({
 			processInterval: 0,
 			rethinkInterval: 0.01,
 		})
@@ -272,7 +272,7 @@ describe('ArcDirector', () => {
 	it('sends each mind a reply schema of only the tools it is offered, the host tools among them', async () => {
 		const sent:{ who:string; format:string }[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: (req) => {
 				sent.push({ who: req.thread ?? '', format: JSON.stringify(req.responseFormat) });
@@ -302,18 +302,18 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('tells onThink how a think goes: its start, its tool, its replies, and the arc it ends on', async () => {
-		const events:ThinkEvent[] = [];
+	it('tells onThought how a thought goes: its start, its tool, its replies, and the arc it ends on', async () => {
+		const events:ThoughtEvent[] = [];
 		let asked = 0;
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: () => ({ content: asked++ === 0 ? JSON.stringify({ tool: 'sniff', what: 'air' }) : JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] }), models: { fake: { maxParallel: 2 } } })
 			.withMind({ arcFormat: 'schema' })
 			.withVerbs((v) => v.addStock())
 			.withTools((t) => t.add('sniff', { description: 'Smell the air.', parameters: { type: 'object', properties: { what: { type: 'string' } } }, handler: () => 'smoke' }))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.onThink((event) => events.push(event))
+			.onThought((event) => events.push(event))
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
 			.addCharacter('Able', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait'], tools: ['sniff'] }, identity: { role: 'Waits.' } })
@@ -322,23 +322,23 @@ describe('ArcDirector', () => {
 		director.tick(1);
 		await waitFor(() => events.some((event) => event.kind === 'end'));
 		assert.deepEqual(events.map((event) => event.kind), ['start', 'reply', 'tool', 'reply', 'end']);
-		assert.deepEqual(events[1], { kind: 'reply', who: 'Able', thought: '', arc: '' });
+		assert.deepEqual(events[1], { kind: 'reply', who: 'Able', reasoning: '', arc: '' });
 		assert.deepEqual(events[2], { kind: 'tool', who: 'Able', tool: 'sniff', args: '{"what":"air"}' });
-		assert.deepEqual(events[3], { kind: 'reply', who: 'Able', thought: '', arc: 'wait()' });
+		assert.deepEqual(events[3], { kind: 'reply', who: 'Able', reasoning: '', arc: 'wait()' });
 		assert.equal((events[4] as { arc?:Arc }).arc?.[0]?.verb, 'wait');
 		director.dispose();
 	});
 
-	it('keeps a think\'s lookups as a line of facts, as withLookupFacts decides', async () => {
+	it('keeps a thought\'s lookups as a line of facts, as withLookupFacts decides', async () => {
 		const play = async (opts:{ rounds?:number; summary?:(n:number)=>string; decide?:(round:lib.LookupRound<Ctx>)=>boolean } = {}):Promise<ChatRequest[]> => {
 			const asked:ChatRequest[] = [];
 			let summed = 0;
 			let looked = 0;
 			let ended = false;
 			const director = new ArcDirector<Ctx>()
-				.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+				.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 				.withIntervals({ think: Infinity })
-				.onThink((event) => {
+				.onThought((event) => {
 					ended ||= event.kind === 'end';
 				})
 				.addFake({ chat: (req) => {
@@ -372,21 +372,21 @@ describe('ArcDirector', () => {
 		};
 		const roles = (req:ChatRequest):string[] => req.messages.map((message) => message.role);
 		const kept = await play();
-		assert.equal(kept.length, 3, 'the think, the ask, the think on');
+		assert.equal(kept.length, 3, 'the thought, the ask, and the thought going on');
 		assert.deepEqual(roles(kept[1]), ['system', 'user', 'assistant', 'tool', 'user'], 'the ask holds the conversation as it stands');
 		assert.ok(String(kept[1].messages.at(-1)?.content).endsWith('\n\nBefore you act, one thing only: Sum up in one or two short sentences what your lookups found that matters for what you do now. Reply with only that, as {"text": "…"}.'), 'the ask ends the last message');
 		assert.deepEqual(kept[1].responseFormat?.schema, { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } });
 		assert.equal(kept[1].tools, undefined);
-		assert.equal(kept[1].enableThinking, false);
+		assert.equal(kept[1].enableReasoning, false);
 		assert.deepEqual(roles(kept[2]), ['system', 'user'], 'the lookup turns are gone');
-		assert.ok(String(kept[2].messages[1].content).endsWith('\n\nYour lookups this think found: Fact 1.'));
+		assert.ok(String(kept[2].messages[1].content).endsWith('\n\nYour lookups found: Fact 1.'));
 		assert.equal(kept[2].tools, undefined, 'the lookups it made still count: none are left');
 		const joined = await play({ rounds: 2 });
 		assert.equal(joined.length, 5, 'two rounds, an ask after each');
 		assert.deepEqual(roles(joined[3]), ['system', 'user', 'assistant', 'tool', 'user'], 'the second round is asked over the facts of the first');
-		assert.ok(String(joined[3].messages[1].content).includes('Your lookups this think found: Fact 1.'));
+		assert.ok(String(joined[3].messages[1].content).includes('Your lookups found: Fact 1.'));
 		assert.deepEqual(roles(joined[4]), ['system', 'user']);
-		assert.ok(String(joined[4].messages[1].content).endsWith('\n\nYour lookups this think found: Fact 1. Fact 2.'), 'the facts are joined');
+		assert.ok(String(joined[4].messages[1].content).endsWith('\n\nYour lookups found: Fact 1. Fact 2.'), 'the facts are joined');
 		assert.equal(joined[4].tools, undefined, 'the budget counted both rounds');
 		for (const summary of [() => 'not json', () => JSON.stringify({ text: '  ' }), () => JSON.stringify({})]) {
 			const failed = await play({ summary });
@@ -401,16 +401,16 @@ describe('ArcDirector', () => {
 		assert.deepEqual(seen, [1], 'it is told how many lookups were made');
 	});
 
-	it('tells onThink why each think started: what woke it from the queue, or forced', async () => {
-		const events:ThinkEvent[] = [];
+	it('tells onThought why each thought started: what woke it from the queue, or forced', async () => {
+		const events:ThoughtEvent[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }), models: { fake: { maxParallel: 2 } } })
 			.withMind({ arcFormat: 'text' })
 			.withVerbs((v) => v.addStock())
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.onThink((event) => events.push(event))
+			.onThought((event) => events.push(event))
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 			.withContext((id) => ({ paragraph: scene(), id }))
 			.addCharacter('Able', { mind: { rethinkingThreshold: 0, skipStart: true }, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' } })
@@ -424,17 +424,17 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('logs a bug in an onThink listener, and the think goes on', async () => {
+	it('logs a bug in an onThought listener, and the thought goes on', async () => {
 		const logs:string[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }), models: { fake: { maxParallel: 2 } } })
 			.withMind({ arcFormat: 'text' })
 			.withVerbs((v) => v.addStock())
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.onLog((entry) => logs.push(entry.message))
-			.onThink(() => {
+			.onThought(() => {
 				throw new Error('listener broke');
 			})
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
@@ -471,18 +471,18 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('tells onThink why a reply would not do, and what ended a think that never got an Arc', async () => {
-		const events:ThinkEvent[] = [];
-		const run = async (retries:number, replies:string[]):Promise<ThinkEvent[]> => {
+	it('tells onThought why a reply would not do, and what ended a thought that never got an Arc', async () => {
+		const events:ThoughtEvent[] = [];
+		const run = async (retries:number, replies:string[]):Promise<ThoughtEvent[]> => {
 			events.length = 0;
 			const director = await new ArcDirector<Ctx>()
-				.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+				.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 				.withIntervals({ think: Infinity })
 				.addFake({ chat: () => ({ content: replies.shift() ?? 'nope()', toolCalls: [] }), models: { fake: { maxParallel: 2 } } })
 				.withMind({ arcFormat: 'text', repairRetries: retries })
 				.withVerbs((v) => v.addStock())
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-				.onThink((event) => events.push(event))
+				.onThought((event) => events.push(event))
 				.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 				.withContext((id) => ({ paragraph: scene(), id }))
 				.addCharacter('Able', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' } })
@@ -738,7 +738,7 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('a think arc starting with the verb running now lets it end and goes on from its second step', async () => {
+	it('the arc of a thought starting with the verb running now lets it end and goes on from its second step', async () => {
 		const calls:VerbCall<Ctx>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
@@ -766,7 +766,7 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('a think arc whose first step differs in args replaces the running step at once', async () => {
+	it('the arc of a thought whose first step differs in args replaces the running step at once', async () => {
 		const calls:VerbCall<Ctx>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
@@ -797,7 +797,7 @@ describe('ArcDirector', () => {
 		let chats = 0;
 		const calls:VerbCall<Ctx>[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({
+			.withPriorityMindQueue({
 				processInterval: 0,
 				rethinkInterval: 0.1,
 			})
@@ -863,7 +863,7 @@ describe('ArcDirector', () => {
 		for (const line of lines) {
 			let chats = 0;
 			const director = await new ArcDirector<Ctx>()
-				.withPriorityThinkQueue({
+				.withPriorityMindQueue({
 					processInterval: 0,
 					rethinkInterval: 100,
 				})
@@ -896,7 +896,7 @@ describe('ArcDirector', () => {
 	it('thinks again, told why, after a reply whose rest never became an arc', async () => {
 		const users:string[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: (req) => {
 				const user = String(req.messages[1]?.content);
@@ -927,7 +927,7 @@ describe('ArcDirector', () => {
 		const wrote:number[] = [];
 		const pieces = ['go_to(EastGate)\n', 'say(text=There)\n', 'say(text=Again)\n', 'say(text=More)\n', 'say(text=Done)\n'];
 		const director = new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: async (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
@@ -970,11 +970,11 @@ describe('ArcDirector', () => {
 		assert.ok(ran.includes('say') && !asked.some((text) => /There|Again/.test(text)));
 	});
 
-	it('wakes the next think for a failure of the repair, though worded like the failure it replaced', async () => {
+	it('wakes the next thought for a failure of the repair, though worded like the failure it replaced', async () => {
 		const asked:string[] = [];
 		const pieces = ['go_to(EastGate)\n', 'say(text=Hm)\n', 'say(text=Again)\n', 'say(text=Done)\n'];
 		const director = new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: async (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
@@ -1008,20 +1008,20 @@ describe('ArcDirector', () => {
 	});
 
 	it('sends a step that fails at once back for repair, as withFailedStepRepair decides, and runs what replaces it', async () => {
-		const play = async (decide?:(failure:lib.StepFailure<Ctx>)=>boolean):Promise<{ asked:string[]; shown:string[]; thinking:string[]; ran:string[]; thinks:number }> => {
+		const play = async (decide?:(failure:lib.StepFailure<Ctx>)=>boolean):Promise<{ asked:string[]; shown:string[]; reasoning:string[]; ran:string[]; thoughts:number }> => {
 			const asked:string[] = [];
 			const shown:string[] = [];
-			const thinking:string[] = [];
+			const reasoning:string[] = [];
 			const ran:string[] = [];
-			let thinks = 0;
+			let thoughts = 0;
 			const director = new ArcDirector<Ctx>()
-				.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+				.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 				.withIntervals({ think: Infinity })
 				.addFake({ chat: (req) => {
-					thinks += req.messages.length === 2 ? 1 : 0;
+					thoughts += req.messages.length === 2 ? 1 : 0;
 					asked.push(String(req.messages.at(-1)?.content));
 					shown.push(String(req.messages.at(-2)?.content));
-					thinking.push(`${req.enableThinking} ${req.thinkingBudget}`);
+					reasoning.push(`${req.enableReasoning} ${req.reasoningBudget}`);
 					return { content: req.messages.length === 2 ? 'say(text=Onward) ; go_to(EastGate) && say(text=Here)' : 'say(text=Back)', toolCalls: [] };
 				}, models: { fake: { maxParallel: 1 } } })
 				.withMind({ arcFormat: 'text', repairRetries: 1 })
@@ -1044,25 +1044,25 @@ describe('ArcDirector', () => {
 				await sleep(20);
 			}
 			director.dispose();
-			return { asked, shown, thinking, ran, thinks };
+			return { asked, shown, reasoning, ran, thoughts };
 		};
 		const sent = await play();
 		assert.match(sent.asked[1], /^This step failed as soon as it ran, so your reply was stopped there:\n- go_to: no way to EastGate\nThe steps before it ran\. /);
 		assert.match(sent.shown[1], /go_to\(EastGate\)/);
 		assert.doesNotMatch(sent.shown[1], /Here/, 'its reply is shown up to the step that failed');
-		assert.equal(sent.thinking[1], 'true 512', 'it thinks it over, as failedStepThinkingBudget says');
+		assert.equal(sent.reasoning[1], 'true 512', 'it thinks it over, as failedStepReasoningBudget says');
 		assert.deepEqual(sent.ran.slice(0, 3), ['say {"text":"Onward"}', 'go_to {"target":"EastGate"}', 'say {"text":"Back"}'], 'what stood ran once, then what replaced the failure; what `&&` tied to it never ran');
-		assert.match(sent.asked[2], /^Your Arc ended: say ok/, 'its program ending on the failure is no news to the next think');
+		assert.match(sent.asked[2], /^Your Arc ended: say ok/, 'its program ending on the failure is no news to the next thought');
 		const walking = await play(({ step }) => step.verb !== 'go_to');
-		assert.match(walking.asked[1], /^Your Arc stopped: go_to failed — no way to EastGate/, 'not sent back: its end wakes the next think, which goes on with its conversation');
+		assert.match(walking.asked[1], /^Your Arc stopped: go_to failed — no way to EastGate/, 'not sent back: its end wakes the next thought, which goes on with its conversation');
 	});
 
-	it('goes on with the conversation of the think whose program ended, told what changed, as withFollowUps decides', async () => {
+	it('goes on with the conversation of the thought whose program ended, told what changed, as withFollowUps decides', async () => {
 		const play = async (opts:{ fails?:boolean; decide?:(end:lib.ProgramEnd<Ctx>)=>boolean; contextLength?:number; promptTokens?:number; outputTokens?:number; summary?:string | false; sumsUp?:boolean; requests?:number; reidentify?:boolean } = {}):Promise<ChatRequest[]> => {
 			const asked:ChatRequest[] = [];
 			let place = 'A damp stone hall. EastGate stands in the east wall.';
 			const director = new ArcDirector<Ctx>()
-				.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+				.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 				.withIntervals({ think: Infinity })
 				.withFollowUps({ sumUp: () => opts.sumsUp ?? false })
 				.addFake({ chat: (req) => {
@@ -1098,7 +1098,7 @@ describe('ArcDirector', () => {
 			return asked;
 		};
 		const [first, next] = await play();
-		assert.equal(next.messages.length, 4, 'its first think, its reply, and one turn more');
+		assert.equal(next.messages.length, 4, 'its first thought, its reply, and one turn more');
 		assert.equal(next.messages[2].content, 'go_to(EastGate)');
 		const turn = String(next.messages[3].content);
 		assert.match(turn, /^Your Arc stopped: go_to failed — no way to EastGate\n\nWhat changed since your reply:\n\n/);
@@ -1109,13 +1109,13 @@ describe('ArcDirector', () => {
 		const [, well] = await play({ fails: false });
 		assert.equal(well.messages.length, 4, 'a program that went well is followed up too');
 		assert.match(String(well.messages[3].content), /^Your Arc (ended|ran to its end)/);
-		assert.equal((await play({ decide: () => false }))[1].messages.length, 2, 'none followed up: a fresh think');
+		assert.equal((await play({ decide: () => false }))[1].messages.length, 2, 'none followed up: a fresh thought');
 		assert.equal((await play({ decide: ({ result }) => result.status === 'ok', fails: false }))[1].messages.length, 4, 'whichever ends it decides on');
-		assert.equal((await play({ decide: ({ result }) => result.status === 'ok' }))[1].messages.length, 2, 'a failed end the decision refuses: a fresh think');
-		assert.equal((await play({ contextLength: 1500 }))[1].messages.length, 2, 'a conversation, turn and reply that cannot fit its context: a fresh think');
-		assert.equal((await play({ promptTokens: 40000 }))[1].messages.length, 2, 'a conversation the server counted past its context is a fresh think, whatever its text suggests');
+		assert.equal((await play({ decide: ({ result }) => result.status === 'ok' }))[1].messages.length, 2, 'a failed end the decision refuses: a fresh thought');
+		assert.equal((await play({ contextLength: 1500 }))[1].messages.length, 2, 'a conversation, turn and reply that cannot fit its context: a fresh thought');
+		assert.equal((await play({ promptTokens: 40000 }))[1].messages.length, 2, 'a conversation the server counted past its context is a fresh thought, whatever its text suggests');
 		assert.equal((await play({ contextLength: 1500, promptTokens: 20 }))[1].messages.length, 4, 'one the server counted within its context goes on, though its text alone would not');
-		assert.equal((await play({ promptTokens: 20000, outputTokens: 10000 }))[1].messages.length, 2, 'a reply the last think grew by 10000 tokens would not fit beside it');
+		assert.equal((await play({ promptTokens: 20000, outputTokens: 10000 }))[1].messages.length, 2, 'a reply the last thought grew by 10000 tokens would not fit beside it');
 		assert.equal((await play({ promptTokens: 20000, outputTokens: 500 }))[1].messages.length, 4, 'one it grew by 500 would');
 
 		const [old, ask, fresh] = await play({ contextLength: 1500, sumsUp: true, requests: 3 });
@@ -1126,14 +1126,14 @@ describe('ArcDirector', () => {
 		assert.deepEqual(fresh.messages.slice(1, 3), [{ role: 'user', content: FOLLOW_UP_SUMMARY_QUESTION }, { role: 'assistant', content: 'I walked.' }], 'its summary stands as its own answer');
 		assert.match(String(fresh.messages[3].content), /A dry stone hall/);
 		const bad = await play({ contextLength: 1500, sumsUp: true, summary: false, requests: 3 });
-		assert.equal(bad[2].messages.length, 2, 'a summary that cannot be read: a fresh think');
+		assert.equal(bad[2].messages.length, 2, 'a summary that cannot be read: a fresh thought');
 		assert.equal((await play({ contextLength: 1500, requests: 3 })).length, 2, 'withFollowUps({ sumUp: () => false }): no ask');
 		assert.equal((await play({ sumsUp: true, reidentify: true, requests: 3 })).length, 2, 'a changed system prompt starts fresh with no ask');
 	});
 
 	it('goes on with its conversation after a save and load, and starts fresh when the saved one is malformed', async () => {
 		const build = (asked:ChatRequest[], mayThink:()=>boolean) => new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100, mayThink })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100, mayThink })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: (req) => {
 				asked.push(req);
@@ -1146,14 +1146,14 @@ describe('ArcDirector', () => {
 			.withContext((id) => ({ paragraph: 'A damp stone hall. EastGate stands in the east wall.', id }))
 			.addCharacter('Walker', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Walks.' } });
 		const askedFirst:ChatRequest[] = [];
-		let thinking = true;
-		const first = await build(askedFirst, () => thinking).connect();
+		let reasoning = true;
+		const first = await build(askedFirst, () => reasoning).connect();
 		first.queue!.enqueueMajor('Walker');
 		for (let t = 1; t <= 8 && !first.character('Walker')!.mind!.toJSON().followUp; t++) {
 			first.tick(1);
 			await sleep(20);
 		}
-		thinking = false;
+		reasoning = false;
 		const saved = JSON.parse(JSON.stringify(first.toJSON()));
 		first.dispose();
 		assert.equal(askedFirst.length, 1);
@@ -1176,16 +1176,16 @@ describe('ArcDirector', () => {
 		assert.equal(followed.messages.length, 4, 'and one turn more');
 		const broken = structuredClone(saved);
 		broken.characters.Walker.mind.thread = { messages: [{ role: 'user', content: 7 }], user: 'x' };
-		assert.equal((await resume(broken)).messages.length, 2, 'a malformed one: a fresh think');
+		assert.equal((await resume(broken)).messages.length, 2, 'a malformed one: a fresh thought');
 	});
 
-	it('retries a stalled think once, not forever', async () => {
-		let thinks = 0;
+	it('retries a stalled thought once, not forever', async () => {
+		let thoughts = 0;
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: (req) => {
-				thinks += String(req.messages.at(-1)?.content).startsWith('Same output again') ? 0 : 1;
+				thoughts += String(req.messages.at(-1)?.content).startsWith('Same output again') ? 0 : 1;
 				return { content: 'say(text=Hi) to Guard', toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
 			.withMind({ arcFormat: 'text' })
@@ -1201,7 +1201,7 @@ describe('ArcDirector', () => {
 			director.tick(1);
 			await sleep(20);
 		}
-		assert.equal(thinks, 2);
+		assert.equal(thoughts, 2);
 		director.dispose();
 	});
 
@@ -1231,7 +1231,7 @@ describe('ArcDirector', () => {
 		const logs:string[] = [];
 		const arc = JSON.stringify({ steps: [{ verb: 'wait' }] });
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({
+			.withPriorityMindQueue({
 				processInterval: 0,
 				rethinkInterval: 0.01,
 			})
@@ -1255,15 +1255,15 @@ describe('ArcDirector', () => {
 			})
 			.connect();
 		director.tick(1);
-		await waitFor(() => logs.some((m) => m.includes('(thinking)')));
+		await waitFor(() => logs.some((m) => m.includes('(reasoning)')));
 		const prompt = logs.find((m) => m.startsWith('prompt\n')) ?? '';
 		assert.match(prompt, /"role":"system"/);
 		assert.match(prompt, /You are Dawn/);
 		assert.ok(
 			logs.findIndex((m) => m.startsWith('prompt\n'))
-			< logs.findIndex((m) => m.includes('(thinking)')),
+			< logs.findIndex((m) => m.includes('(reasoning)')),
 		);
-		const hit = logs.find((m) => m.includes('(thinking)')) ?? '';
+		const hit = logs.find((m) => m.includes('(reasoning)')) ?? '';
 		assert.match(hit, /Blade is close; loop slash, do not go_to\./);
 		assert.match(hit, /"verb":"wait"/);
 		director.dispose();
@@ -1352,7 +1352,7 @@ describe('ArcDirector', () => {
 					toolCalls: [],
 				};
 			}, models: { fake: { maxParallel: 1 } } })
-			.withPriorityThinkQueue({
+			.withPriorityMindQueue({
 				processInterval: 0,
 				rethinkInterval: 0.01,
 			})
@@ -1431,7 +1431,7 @@ describe('ArcDirector', () => {
 				content: JSON.stringify({ steps: [{ verb: 'go_to', target: 'EastGate', then: 'always' }, { verb: 'examine', target: 'EastGate' }] }),
 				toolCalls: [],
 			}), models: { fake: { maxParallel: 1 } } })
-			.withPriorityThinkQueue({
+			.withPriorityMindQueue({
 				processInterval: 0,
 				rethinkInterval: 0.01,
 			})
@@ -1669,7 +1669,7 @@ describe('ArcDirector', () => {
 		};
 		const director = await new ArcDirector<Ctx>()
 			.withWorld(OPEN_WORLD)
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 0.01 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 0.01 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: goToNamedInteractable() })
 			.withVerbs((v) => v.addStock())
@@ -1696,7 +1696,7 @@ describe('ArcDirector', () => {
 		};
 		const director = await new ArcDirector<Ctx>()
 			.withWorld(OPEN_WORLD)
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 0.01 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 0.01 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: goToNamedInteractable() })
 			.withVerbs((v) => v.addStock())
@@ -1729,7 +1729,7 @@ describe('ArcDirector', () => {
 		};
 		const director = await new ArcDirector<Ctx>()
 			.withWorld({ ...OPEN_WORLD, geometry: { ...OPEN_WORLD.geometry!, getClarity: (what, from, to) => (what === 'light' && to[0] === 1 ? 0 : 1) } })
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 0.01 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 0.01 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: goToNamedInteractable() })
 			.withVerbs((v) => v.addStock())
@@ -1809,7 +1809,7 @@ describe('ArcDirector', () => {
 		};
 		const director = await new ArcDirector<Ctx>()
 			.withWorld(OPEN_WORLD)
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 0.01 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 0.01 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: goToNamedInteractable() })
 			.withVerbs((v) => v.addStock())
@@ -1833,7 +1833,7 @@ describe('ArcDirector', () => {
 		const chats:string[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.withWorld(OPEN_WORLD)
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 0.01 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 0.01 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: (req) => {
 				chats.push(req.thread ?? '?');
@@ -1858,7 +1858,7 @@ describe('ArcDirector', () => {
 	it('injects hasHeard from pending HeardSpeech, not host kernels', async () => {
 		const director = await new ArcDirector<Ctx>()
 			.withWorld(OPEN_WORLD)
-			.withPriorityThinkQueue({
+			.withPriorityMindQueue({
 				processInterval: 0,
 				rethinkInterval: 0.01,
 			})
@@ -1895,7 +1895,7 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('holds a new think while another generation is still in flight, until the model is idle', async () => {
+	it('holds a new thought while another generation is still in flight, until the model is idle', async () => {
 		const { director, chats, gates } = await gatedTrio(20);
 		const queue = director.queue!;
 		director.tick(1);
@@ -1928,7 +1928,7 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('starts a waiting think after batchWait even if someone is still generating', async () => {
+	it('starts a waiting thought after batchWait even if someone is still generating', async () => {
 		const { director, chats, gates } = await gatedTrio(0.05);
 		const queue = director.queue!;
 		director.tick(1);
@@ -1952,7 +1952,7 @@ describe('ArcDirector', () => {
 				content: JSON.stringify({ steps: [{ verb: 'wait' }] }),
 				toolCalls: [],
 			}), models: { fake: { maxParallel: 1 } } })
-			.withPriorityThinkQueue({
+			.withPriorityMindQueue({
 				processInterval: 0,
 				rethinkInterval: 100,
 			})
@@ -2044,7 +2044,7 @@ describe('load', () => {
 	const director = () => new ArcDirector<Ctx>()
 		.withWorld(OPEN_WORLD)
 		.addFake({ chat: () => WAIT_REPLY })
-		.withPriorityThinkQueue({ mayThink: () => false })
+		.withPriorityMindQueue({ mayThink: () => false })
 		.withVerbs((v) => v.addStock())
 		.withContext((id) => ({ paragraph: scene(), id }))
 		.addCharacter('BridgeKeeper', keeper());
@@ -2115,11 +2115,11 @@ describe('load', () => {
 
 describe('a reply merged into the program under way', () => {
 	const setup = async ():Promise<{ director:ArcDirector<Ctx>; keeper:Character<Ctx>; at:(seconds:number)=>Promise<string> }> => {
-		// Only the programs enacted here run: an Arc's end would queue a think, whose wait() would follow them.
+		// Only the programs enacted here run: an Arc's end would queue a thought, whose wait() would follow them.
 		const director = await new ArcDirector<Ctx>()
 			.withWorld(OPEN_WORLD)
 			.addFake({ chat: () => WAIT_REPLY })
-			.withPriorityThinkQueue({ mayThink: () => false })
+			.withPriorityMindQueue({ mayThink: () => false })
 			.withVerbs((v) => v.addStock())
 			.withContext((id) => ({ paragraph: scene(), id }))
 			.addCharacter('Keeper', { mind: { rethinkingThreshold: 0 }, kit: KIT })
@@ -2579,7 +2579,7 @@ describe('withNames', () => {
 			],
 		};
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 0.01 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 0.01 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: () => ({ content: 'go_to(Stranger2)', toolCalls: [] }) })
 			.withMind({ arcFormat: 'text' })
@@ -2617,7 +2617,7 @@ describe('withNames', () => {
 		const prompts:string[] = [];
 		const law = 'law(watch=some(EnemyWitch2) && some(others.filter("EnemyWitch2")), arc=examine(EnemyWitch2), name=flee)';
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: (req) => {
 				prompts.push(String(req.messages.at(-1)?.content ?? ''));
@@ -2661,7 +2661,7 @@ describe('withNames', () => {
 		const examined:unknown[] = [];
 		const prompts:string[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: (req) => {
 				const user = String(req.messages.at(-1)?.content ?? '');
@@ -2727,7 +2727,7 @@ describe('host verbs', () => {
 	it('hands handlers real ids from expressions, gates steps, and runs wait itself', async () => {
 		const went:unknown[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: () => ({
 				content: 'go_to(others.filter("enemy")) ; wait(seconds=2) ; examine(Brune)',
@@ -2766,7 +2766,7 @@ describe('host verbs', () => {
 		let scored:number[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.withWorld(OPEN_WORLD)
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: () => ({ content: 'wander(until=some(others.filter("Mushroom")))', toolCalls: [] }), models: { fake: { maxParallel: 1 } } })
 			.withMind({ arcFormat: 'text' })
@@ -3230,7 +3230,7 @@ describe('choose', () => {
 describe('models', () => {
 	function directorWith(chat:(req:ChatRequest)=>Promise<ChatResponse> | ChatResponse, models?:Record<string, ModelSpec>):ArcDirector<Ctx> {
 		return new ArcDirector<Ctx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat, models })
 			.withVerbs((v) => v.addStock())
@@ -3261,7 +3261,7 @@ describe('models', () => {
 		director.dispose();
 	});
 
-	it('caps thinks per model, not across them', async () => {
+	it('caps thoughts per model, not across them', async () => {
 		const gates:Array<()=>void> = [];
 		const started:string[] = [];
 		const director = await directorWith((req) => new Promise((resolve) => {
@@ -3593,7 +3593,7 @@ describe('models', () => {
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.addCharacter('Able', { mind: {} })
 			.connect();
-		const goal = director.character('Able')!.persona.memory.add({ text: 'Goal reached: bought Bread.', pinned: true, pinnedThinks: 2, timestamp: 0 });
+		const goal = director.character('Able')!.persona.memory.add({ text: 'Goal reached: bought Bread.', pinned: true, pinnedForThoughts: 2, timestamp: 0 });
 		director.tick(300);
 		await director.character('Able')!.mind!.thinkNow({ enact: false });
 		assert.equal(goal.usedAt, director.time);
@@ -3760,7 +3760,7 @@ describe('shared inference', () => {
 		director.dispose();
 	});
 
-	it('sizes each think to its slot\'s share of the context', async () => {
+	it('sizes each thought to its slot\'s share of the context', async () => {
 		const director = await new ArcDirector<Ctx>()
 			.addFake({ models: { fake: { contextLength: 32768, maxParallel: 4 } } })
 			.withVerbs((v) => v.addStock())
@@ -3781,7 +3781,7 @@ describe('reaching goals', () => {
 	function goalDirector(goals:CharacterSpec<GoalCtx>['goals'], state:{ done:boolean }, replies:string[] = []):ArcDirector<GoalCtx> {
 		let turn = 0;
 		return new ArcDirector<GoalCtx>()
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: () => ({ content: replies[turn++] ?? JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
@@ -3801,7 +3801,7 @@ describe('reaching goals', () => {
 	const pinnedOf = (d:ArcDirector<GoalCtx>):string[] => d.character('Baker')!.persona.memory.pinned().map((m) => m.text);
 
 	for (const [how, until] of [['a watch', 'hasLoaf'], ['a predicate', (ctx:GoalCtx) => ctx.done]] as const) {
-		it(`ends a goal when ${how} holds, pins it for a few thinks, and tells whoever listens`, async () => {
+		it(`ends a goal when ${how} holds, pins it for a few thoughts, and tells whoever listens`, async () => {
 			const state = { done: false };
 			const heard:string[] = [];
 			const d = await goalDirector([{ text: 'Buy a Loaf', until }, { text: 'Stay open' }], state)
@@ -3818,7 +3818,7 @@ describe('reaching goals', () => {
 		});
 	}
 
-	it('asks only on the think interval', async () => {
+	it('asks only as often as its interval to think says', async () => {
 		let asked = 0;
 		const d = await goalDirector([{ text: 'Buy a Loaf', until: () => {
 			asked += 1;
@@ -3827,7 +3827,7 @@ describe('reaching goals', () => {
 		for (let i = 0; i <= 10; i++) {
 			d.tick(0.05);
 		}
-		assert.equal(asked, 2, 'at 0.3 s and 0.55 s, the think interval from the first tick');
+		assert.equal(asked, 2, 'at 0.3 s and 0.55 s, its interval to think, from the first tick');
 		d.dispose();
 	});
 
@@ -3882,7 +3882,7 @@ describe('reaching goals', () => {
 		d.dispose();
 	});
 
-	it('pins a reached goal for five thinks, then only recall finds it', async () => {
+	it('pins a reached goal for five thoughts, then only recall finds it', async () => {
 		const d = await goalDirector([{ text: 'Buy a Loaf', until: 'hasLoaf' }], { done: true }).connect();
 		d.tick(1);
 		const mind = d.character('Baker')!.mind!;
@@ -3945,7 +3945,7 @@ describe('the host\'s own watch functions and stringifiers', () => {
 async function impactDirector(chat:(req:ChatRequest)=>ChatResponse, onVerb:Parameters<ArcDirector<Ctx>['onVerb']>[0], ids:string[], rethinkingThreshold?:number):Promise<ArcDirector<Ctx>> {
 	const director = new ArcDirector<Ctx>()
 		.addFake({ chat })
-		.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 1 })
+		.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 1 })
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit(KIT)
 		.onVerb(onVerb)
@@ -3967,13 +3967,13 @@ const near = (actual:number, expected:number):void => assert.ok(Math.abs(actual 
 
 describe('impact', () => {
 	/** Keeper and Drifter, whose every host verb runs until stopped, and the minds that thought (only rethinks call for it). */
-	const setup = async ():Promise<{ director:ArcDirector<Ctx>; keeper:Character<Ctx>; drifter:Character<Ctx>; thinks:Set<string> }> => {
-		const thinks = new Set<string>();
+	const setup = async ():Promise<{ director:ArcDirector<Ctx>; keeper:Character<Ctx>; drifter:Character<Ctx>; thoughts:Set<string> }> => {
+		const thoughts = new Set<string>();
 		const director = await impactDirector((req) => {
-			thinks.add(req.thread ?? '');
+			thoughts.add(req.thread ?? '');
 			return WAIT_REPLY;
 		}, (call) => call.wait(1000), ['Keeper', 'Drifter']);
-		return { director, keeper: director.character('Keeper')!, drifter: director.character('Drifter')!, thinks };
+		return { director, keeper: director.character('Keeper')!, drifter: director.character('Drifter')!, thoughts };
 	};
 
 	it('is 0 with no program, its verb\'s while one step remains, and combines every step that remains', async () => {
@@ -4006,21 +4006,21 @@ describe('impact', () => {
 	});
 
 	it('lets a rethink wake a mind only while what remains of its program has an impact below its rethinkingThreshold', async () => {
-		const { director, keeper, drifter, thinks } = await setup();
+		const { director, keeper, drifter, thoughts } = await setup();
 		void drifter.enact(parseArc('follow(Tom)', drifter.activeVerbs()));
 		void keeper.enact(parseArc('go_to(Well)', keeper.activeVerbs()));
 		await tickFor(director, 4);
-		assert.deepEqual([...thinks], ['Drifter'], 'following is 0.1, below 0.25; walking somewhere is 0.3');
+		assert.deepEqual([...thoughts], ['Drifter'], 'following is 0.1, below 0.25; walking somewhere is 0.3');
 		assert.equal(keeper.liveArc && drifter.liveArc, true, 'neither program was stopped');
 		director.dispose();
 	});
 
 	it('lets a rethink wake an idle mind, unless its rethinkingThreshold is 0', async () => {
-		const { director, drifter, thinks } = await setup();
+		const { director, drifter, thoughts } = await setup();
 		drifter.mind!.settings.rethinkingThreshold = 0;
 		director.withMind({});
 		await tickFor(director, 4);
-		assert.deepEqual([...thinks], ['Keeper'], 'idle is 0, below 0.25; a threshold of 0 never rethinks');
+		assert.deepEqual([...thoughts], ['Keeper'], 'idle is 0, below 0.25; a threshold of 0 never rethinks');
 		assert.equal(director.queue.rethinkSeconds('Drifter'), null, 'nor shows rethink seconds');
 		director.dispose();
 	});
@@ -4036,7 +4036,7 @@ describe('impact', () => {
 });
 
 describe('retrospect', () => {
-	/** Minds that each think once into their own Arc (`steps` by id), whose every host verb works: the score each one's first Arc end queues a think at, if any. */
+	/** Minds that each thought once into their own Arc (`steps` by id), whose every host verb works: the score each one's first Arc end queues a thought at, if any. */
 	const arcEnds = async (steps:Record<string, object[]>):Promise<Map<string, number>> => {
 		const ended = new Map<string, number>();
 		const director = await impactDirector((req) => ({ content: JSON.stringify({ steps: steps[req.thread ?? ''] }), toolCalls: [] }), (call) => ({ status: 'ok', verb: call.verb }), Object.keys(steps), 0);

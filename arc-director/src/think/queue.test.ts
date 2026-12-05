@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildCatalog, dummyEntity, SampleCache, type ExprEntity } from '../expr/index.js';
-import { SimpleThinkQueue, PriorityThinkQueue, thinkRecencyScale } from './queue.js';
+import { SimpleMindQueue, PriorityMindQueue, thoughtRecencyScale } from './queue.js';
 import { DEFAULT_TRUE_SCORE } from '../expr/expr-types.js';
 
 type Posed = ExprEntity & { x:number; z:number };
@@ -16,9 +16,9 @@ function xz(a:ExprEntity, b:ExprEntity):number {
 	return Math.hypot((pa.x ?? 0) - (pb.x ?? 0), (pa.z ?? 0) - (pb.z ?? 0));
 }
 
-describe('PriorityThinkQueue', () => {
+describe('PriorityMindQueue', () => {
 	it('coerces watch roots and triggers on max > ε; no sum', () => {
-		const q = new PriorityThinkQueue({
+		const q = new PriorityMindQueue({
 			processInterval: 0,
 			trueScore: 0.51,
 			epsilon: 0.05,
@@ -47,7 +47,7 @@ describe('PriorityThinkQueue', () => {
 	});
 
 	it('prunes to one row per NPC; rethink lowest; major ~1', () => {
-		const q = new PriorityThinkQueue({
+		const q = new PriorityMindQueue({
 			processInterval: 0,
 			rethinkInterval: 0.01,
 		});
@@ -62,42 +62,42 @@ describe('PriorityThinkQueue', () => {
 		assert.ok(rows[0].score >= 0.99);
 	});
 
-	it('abortThink trips the inflight signal; drop and setAiOn(false) abort', () => {
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+	it('abortThought trips the inflight signal; drop and setAiOn(false) abort', () => {
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.ensure('A', { rethinks: false });
-		const sig = q.beginThink('A');
+		const sig = q.beginThought('A');
 		assert.equal(sig.aborted, false);
-		q.abortThink('A');
+		q.abortThought('A');
 		assert.equal(sig.aborted, true);
-		q.endThink('A');
-		const dropSig = q.beginThink('A');
+		q.endThought('A');
+		const dropSig = q.beginThought('A');
 		q.drop('A');
 		assert.equal(dropSig.aborted, true);
-		q.endThink('A');
-		const offSig = q.beginThink('A');
+		q.endThought('A');
+		const offSig = q.beginThought('A');
 		q.setAiOn('A', false);
 		assert.equal(offSig.aborted, true);
 	});
 
 	it('never hands out a mind already thinking; a live arc does not hold it back', () => {
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.ensure('A', { rethinks: false });
 		q.ensure('B', { rethinks: false });
 		q.ensure('C', { rethinks: false });
-		q.beginThink('A');
+		q.beginThought('A');
 		q.enqueueMajor('A', true);
 		q.enqueueMajor('B');
 		q.enqueueMajor('C');
 		assert.deepEqual(q.tick(1, new Map()).map((row) => row.mindID).sort(), ['B', 'C']);
-		q.endThink('A');
+		q.endThought('A');
 		q.beginArc('A', [{ verb: 'go_to', args: { target: 'Gate' } }]);
 		q.enqueueMajor('B');
 		q.enqueueMajor('C');
 		assert.deepEqual(q.tick(1, new Map()).map((row) => row.mindID).sort(), ['A', 'B', 'C']);
 	});
 
-	it('queues one opening think for a new mind, rethinking or not, below a major event', () => {
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+	it('queues one opening thought for a new mind, rethinking or not, below a major event', () => {
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.ensure('Quiet', { rethinks: false });
 		q.ensure('Loud', { rethinks: false });
 		q.enqueueMajor('Loud');
@@ -110,7 +110,7 @@ describe('PriorityThinkQueue', () => {
 	});
 
 	it('skipMajor drops enqueue unless forced', () => {
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.ensure('A', { skipMajor: true, rethinks: false });
 		q.drop('A');
 		q.enqueueMajor('A');
@@ -120,11 +120,11 @@ describe('PriorityThinkQueue', () => {
 	});
 
 	it('rethink is a low-priority row every 3s and does not stretch', () => {
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.ensure('A');
 		const first = q.tick(0, new Map());
 		assert.equal(first.length, 1);
-		assert.equal(first[0].reason, 'start', 'the opening think, then the rethink');
+		assert.equal(first[0].reason, 'start', 'the opening thought, then the rethink');
 		q.noteResult('A');
 		assert.equal(q.rethinkSeconds('A'), 3);
 		assert.equal(q.tick(2.9, new Map()).length, 0);
@@ -134,20 +134,20 @@ describe('PriorityThinkQueue', () => {
 		assert.equal(again[0].score, 0.001);
 	});
 
-	it('drop rows when think starts', () => {
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+	it('drop rows when a thought starts', () => {
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.enqueueMajor('A');
 		q.drop('A');
 		const rows = q.tick(1, new Map());
 		assert.equal(rows.length, 0);
 	});
 
-	it('scales score by trueScore after a think, recovering by half of rethinkInterval', () => {
-		assert.equal(thinkRecencyScale(0, 120, DEFAULT_TRUE_SCORE), DEFAULT_TRUE_SCORE);
-		assert.equal(thinkRecencyScale(60, 120, DEFAULT_TRUE_SCORE), 1);
-		assert.equal(thinkRecencyScale(30, 120, DEFAULT_TRUE_SCORE), (DEFAULT_TRUE_SCORE + 1) / 2);
-		assert.equal(thinkRecencyScale(120, 120, DEFAULT_TRUE_SCORE), 1);
-		const q = new PriorityThinkQueue({
+	it('scales score by trueScore after a thought, recovering by half of rethinkInterval', () => {
+		assert.equal(thoughtRecencyScale(0, 120, DEFAULT_TRUE_SCORE), DEFAULT_TRUE_SCORE);
+		assert.equal(thoughtRecencyScale(60, 120, DEFAULT_TRUE_SCORE), 1);
+		assert.equal(thoughtRecencyScale(30, 120, DEFAULT_TRUE_SCORE), (DEFAULT_TRUE_SCORE + 1) / 2);
+		assert.equal(thoughtRecencyScale(120, 120, DEFAULT_TRUE_SCORE), 1);
+		const q = new PriorityMindQueue({
 			processInterval: 0,
 			rethinkInterval: 120,
 		});
@@ -163,8 +163,8 @@ describe('PriorityThinkQueue', () => {
 		assert.ok(Math.abs(q.recencyScale('Hot') - 1) < 1e-9);
 	});
 
-	it('an Arc that ends queues a think at the score it is given', () => {
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+	it('an Arc that ends queues a thought at the score it is given', () => {
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.ensure('Opening', { rethinks: false });
 		q.ensure('Ended', { rethinks: false, skipStart: true });
 		q.ensure('Loud', { rethinks: false, skipStart: true });
@@ -179,7 +179,7 @@ describe('PriorityThinkQueue', () => {
 	});
 
 	it('armOnce is sampled like a watch and clearOnce drops it', () => {
-		const q = new PriorityThinkQueue({
+		const q = new PriorityMindQueue({
 			processInterval: 0,
 			trueScore: 0.51,
 			epsilon: 0.05,
@@ -206,7 +206,7 @@ describe('PriorityThinkQueue', () => {
 	});
 
 	it('default mayThink allows while an arc is live; callback can block it', () => {
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.ensure('A', { rethinks: false });
 		q.beginArc('A', [{ verb: 'go_to', args: { target: 'Gate' }, then: 'always' }, { verb: 'steal', args: { item: 'Loaf', from: 'Baker' } }]);
 		q.enqueueMajor('A');
@@ -220,9 +220,9 @@ describe('PriorityThinkQueue', () => {
 		assert.equal(q.tick(1, new Map()).length, 0);
 	});
 
-	it('has no think to start while mayThink keeps it from starting', () => {
+	it('has no thought to start while mayThink keeps it from starting', () => {
 		let isFree = false;
-		const q = new PriorityThinkQueue({ processInterval: 0, mayThink: () => isFree });
+		const q = new PriorityMindQueue({ processInterval: 0, mayThink: () => isFree });
 		q.ensure('A', { rethinks: false, skipStart: true });
 		q.enqueueArcEnd('A', 'arc failed', 1);
 		q.tick(1, new Map());
@@ -232,7 +232,7 @@ describe('PriorityThinkQueue', () => {
 	});
 
 	it('mayThink lets a mind with no arc think', () => {
-		const q = new PriorityThinkQueue({
+		const q = new PriorityMindQueue({
 			processInterval: 0,
 			mayThink: ({ arc }) => !arc,
 		});
@@ -242,7 +242,7 @@ describe('PriorityThinkQueue', () => {
 	});
 
 	it('simple queue is first come, first served', () => {
-		const q = new SimpleThinkQueue({ processInterval: 0 });
+		const q = new SimpleMindQueue({ processInterval: 0 });
 		q.ensure('Late', { rethinks: false });
 		q.ensure('Early', { rethinks: false });
 		q.drop('Late');
@@ -253,7 +253,7 @@ describe('PriorityThinkQueue', () => {
 	});
 
 	it('simple queue does not let a later major jump the line', () => {
-		const q = new SimpleThinkQueue({ processInterval: 0 });
+		const q = new SimpleMindQueue({ processInterval: 0 });
 		q.ensure('Early', { rethinks: false });
 		q.ensure('Loud', { rethinks: false });
 		q.enqueueArcEnd('Early', 'arc ok at wander', 0.1);

@@ -123,7 +123,7 @@ export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	 * character without a mind (the Player) but one `spawn` made (an extra). Default: all of those.
 	 */
 	canCommand?:(character:Character<TCtx>)=>boolean;
-	/** What it keeps an eye on, by name: shown in its prompt each think, and read by its watches and laws (`tension > 5`). */
+	/** What it keeps an eye on, by name: shown in its prompt each thought, and read by its watches and laws (`tension > 5`). */
 	gauges?:Readonly<Record<string, Gauge>>;
 	/**
 	 * Whom or what it looks from, by name (`Player`): it sees what is around there, through every wall, with compass
@@ -264,7 +264,7 @@ export type InferClock = {
 	lastGenerateMs:number | null;
 	lastWallMs:number | null;
 	/** Generate milliseconds keyed by mind id. */
-	thinkMs:Record<string, number>;
+	thoughtMs:Record<string, number>;
 };
 
 export function emptyInferClock():InferClock {
@@ -277,7 +277,7 @@ export function emptyInferClock():InferClock {
 		lastContextMs: null,
 		lastGenerateMs: null,
 		lastWallMs: null,
-		thinkMs: {},
+		thoughtMs: {},
 	};
 }
 

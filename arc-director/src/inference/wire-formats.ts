@@ -9,15 +9,15 @@ export type WireAsk = {
 	/** The reasoning effort, when the model lists the options it takes. */
 	reasoning?:ReasoningOption;
 	/** A `/no_think` model's template switch: true to think, false not to, unset for other models. */
-	templateThinking?:boolean;
+	templateReasoning?:boolean;
 };
 
 /** A streamed reply as it comes in, one event at a time. */
 export type WireFold = {
-	/** Takes one event, and says whether it held a piece of the answer or of the thought. */
-	take(ev:Json):'answer' | 'thought' | undefined;
-	/** The thought so far. */
-	readonly thought:string;
+	/** Takes one event, and says whether it held a piece of the answer or of the reasoning. */
+	take(ev:Json):'answer' | 'reasoning' | undefined;
+	/** The reasoning so far. */
+	readonly reasoning:string;
 	/** Some of the answer, text or a tool call, has come. */
 	readonly answering:boolean;
 	/** What the stream added up to, shaped as the endpoint's whole reply, or undefined when it held none. */
@@ -61,9 +61,9 @@ export const chatWire:Wire = {
 				setTemplateKwargs(body, { reasoning_strength: 'low' });
 			}
 		}
-		if (ask.templateThinking !== undefined) {
-			body['enable_thinking'] = ask.templateThinking;
-			setTemplateKwargs(body, { enable_thinking: ask.templateThinking });
+		if (ask.templateReasoning !== undefined) {
+			body['enable_thinking'] = ask.templateReasoning;
+			setTemplateKwargs(body, { enable_thinking: ask.templateReasoning });
 		}
 		if (req.responseFormat) {
 			const { name, schema, strict } = req.responseFormat;
@@ -78,12 +78,12 @@ export const chatWire:Wire = {
 	},
 	fold(onAnswer) {
 		let content = '';
-		let thought = '';
+		let reasoning = '';
 		let tools:unknown;
 		let finish:unknown;
 		return {
-			get thought() {
-				return thought;
+			get reasoning() {
+				return reasoning;
 			},
 			get answering() {
 				return content !== '' || tools !== undefined;
@@ -94,11 +94,11 @@ export const chatWire:Wire = {
 				if (isRecord(choice.message)) {
 					const msg = choice.message;
 					content = typeof msg.content === 'string' ? msg.content : content;
-					thought = typeof msg['reasoning_content'] === 'string' ? msg['reasoning_content'] : thought;
+					reasoning = typeof msg['reasoning_content'] === 'string' ? msg['reasoning_content'] : reasoning;
 					tools = msg['tool_calls'] ?? tools;
 				}
 				const delta = isRecord(choice.delta) ? choice.delta : {};
-				let piece:'answer' | 'thought' | undefined;
+				let piece:'answer' | 'reasoning' | undefined;
 				if (Array.isArray(delta['tool_calls']) && delta['tool_calls'].length > 0) {
 					tools = mergeToolCallDeltas(tools, delta['tool_calls']);
 					piece = 'answer';
@@ -109,18 +109,18 @@ export const chatWire:Wire = {
 					piece = 'answer';
 				}
 				if (typeof delta['reasoning_content'] === 'string' && delta['reasoning_content']) {
-					thought += delta['reasoning_content'];
-					piece = 'thought';
+					reasoning += delta['reasoning_content'];
+					piece = 'reasoning';
 				}
 				return piece;
 			},
 			reply(last) {
-				if (!content && !thought && tools === undefined) {
+				if (!content && !reasoning && tools === undefined) {
 					return last && Array.isArray(last.choices) ? last : undefined;
 				}
 				const message:Json = { role: 'assistant', content };
-				if (thought) {
-					message['reasoning_content'] = thought;
+				if (reasoning) {
+					message['reasoning_content'] = reasoning;
 				}
 				if (tools !== undefined) {
 					message['tool_calls'] = tools;
@@ -134,7 +134,7 @@ export const chatWire:Wire = {
 		const message = isRecord(first.message) ? first.message : isRecord(first.delta) ? first.delta : {};
 		return {
 			content: stripTemplateTokens(textFrom(message.content)) ?? jsonOrNull(textFrom(message['reasoning_content'])),
-			reasoning: cleanThought(textFrom(message['reasoning_content'])),
+			reasoning: cleanReasoning(textFrom(message['reasoning_content'])),
 			toolCalls: parseToolCalls(message['tool_calls'] ?? message['toolCalls']),
 			truncated: first['finish_reason'] === 'length',
 			logprobs: topLogprobs(isRecord(first.logprobs) ? first.logprobs.content : undefined),
@@ -163,12 +163,12 @@ export const responsesWire:Wire = {
 		let completed:Json | undefined;
 		let id:string | undefined;
 		let text = '';
-		let thought = '';
+		let reasoning = '';
 		const doneItems:Json[] = [];
 		const funcs = new Map<string, { id:string; name:string; arguments:string }>();
 		return {
-			get thought() {
-				return thought;
+			get reasoning() {
+				return reasoning;
 			},
 			get answering() {
 				return text !== '' || funcs.size > 0;
@@ -204,8 +204,8 @@ export const responsesWire:Wire = {
 					return 'answer';
 				}
 				if (type === 'response.reasoning_text.delta' || type === 'response.reasoning.delta') {
-					thought += ev.delta;
-					return 'thought';
+					reasoning += ev.delta;
+					return 'reasoning';
 				}
 				return undefined;
 			},
@@ -214,7 +214,7 @@ export const responsesWire:Wire = {
 					return completed;
 				}
 				const output:Json[] = doneItems.length > 0 ? doneItems : [
-					...thought ? [{ type: 'reasoning', content: [{ type: 'reasoning_text', text: thought }] }] : [],
+					...reasoning ? [{ type: 'reasoning', content: [{ type: 'reasoning_text', text: reasoning }] }] : [],
 					...text ? [{ type: 'message', content: [{ type: 'output_text', text }] }] : [],
 					...[...funcs.values()].filter((fc) => fc.name).map((fc) => ({ type: 'function_call', call_id: fc.id, name: fc.name, arguments: fc.arguments })),
 				];
@@ -231,14 +231,14 @@ export const responsesWire:Wire = {
 	parse(json) {
 		const output = (Array.isArray(json.output) ? json.output : []).filter(isRecord);
 		const texts:string[] = [];
-		const thoughts:string[] = [];
+		const pieces:string[] = [];
 		for (const item of output) {
 			const text = textFrom(item.content);
 			if (text && item.type === 'message') {
 				texts.push(text);
 			}
 			else if (text && item.type === 'reasoning') {
-				thoughts.push(text);
+				pieces.push(text);
 				if (jsonOrNull(text)) {
 					texts.push(text);
 				}
@@ -246,7 +246,7 @@ export const responsesWire:Wire = {
 		}
 		return {
 			content: stripTemplateTokens(texts.join('\n') || null),
-			reasoning: cleanThought(thoughts.join('\n')),
+			reasoning: cleanReasoning(pieces.join('\n')),
 			toolCalls: parseToolCalls(output.filter((item) => item.type === 'function_call' || item.type === 'tool_call')),
 			truncated: json.status === 'incomplete',
 			logprobs: topLogprobs(output
@@ -270,7 +270,7 @@ function addTools(body:Json, req:ChatRequest, shape:(tool:ToolDef)=>unknown):voi
 	}
 }
 
-/** `text` when it holds JSON, else null: a model may write its answer into the thought. */
+/** `text` when it holds JSON, else null: a model may write its answer into its reasoning. */
 function jsonOrNull(text:string | null):string | null {
 	try {
 		extractJson(text ?? '');
@@ -395,29 +395,29 @@ export function stripTemplateTokens(text:string | null):string | null {
 }
 
 /**
- * What a model may leak into its thought: a channel header at its start (Gemma 4's `<|channel>thought`, Harmony's
- * `<|channel|>analysis`), and any family's thought tags (`FAMILY_TAGS`) anywhere in it.
+ * What a model may leak into its reasoning: a channel header at its start (Gemma 4's `<|channel>thought`, Harmony's
+ * `<|channel|>analysis`), and any family's reasoning tags (`FAMILY_TAGS`) anywhere in it.
  */
-const THOUGHT_MARKS = new RegExp([
+const REASONING_MARKS = new RegExp([
 	String.raw`^\s*<\|channel\|?>\w*`,
 	...FAMILY_TAGS.flatMap((tags) => [tags.open, tags.close]).map((tag) => tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
 ].join('|'), 'g');
 
-/** A thought without leaked thought tags or template tokens, untrimmed. */
-function untagged(thought:string):string {
-	return thought.replace(THOUGHT_MARKS, '').replace(TEMPLATE_TOKENS, '');
+/** Reasoning without leaked reasoning tags or template tokens, untrimmed. */
+function untagged(reasoning:string):string {
+	return reasoning.replace(REASONING_MARKS, '').replace(TEMPLATE_TOKENS, '');
 }
 
-/** A thought as shown: no leaked thought tags or template tokens, trimmed; `undefined` when nothing is left. */
-export function cleanThought(text:string | null | undefined):string | undefined {
+/** Reasoning as shown: no leaked reasoning tags or template tokens, trimmed; `undefined` when nothing is left. */
+export function cleanReasoning(text:string | null | undefined):string | undefined {
 	return (text && untagged(text).trim()) || undefined;
 }
 
 /**
- * Streams a thought clean: given the whole thought so far, emits only its new clean text. A header, tag or token still
+ * Streams reasoning clean: given the whole of it so far, emits only its new clean text. A header, tag or token still
  * arriving (`<|chan`, `</thi`, a last `<`) is held back until it is whole and dropped, or turns out to be text.
  */
-export function thoughtStream(emit:(text:string)=>void):(soFar:string)=>void {
+export function reasoningStream(emit:(text:string)=>void):(soFar:string)=>void {
 	let shown = '';
 	return (soFar) => {
 		const clean = untagged(soFar).trimStart().replace(/<\/?[\w|]*$/, '');

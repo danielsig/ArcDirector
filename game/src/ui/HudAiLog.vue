@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { usePref } from './use-prefs';
-import { arcLines, thinkTime, thoughtTail } from './arc-text';
+import { arcLines, thoughtTime, reasoningTail } from './arc-text';
 import HudArcLine from './HudArcLine.vue';
 import type { HudModel } from './hud-model';
 
@@ -34,7 +34,7 @@ const full = usePref('aiLogFull');
 const opened = new Set<number>();
 
 const sources = computed(() => {
-	const names = new Set(full.value ? props.hud.aiLog.map((entry) => entry.name) : props.hud.thinks.map((think) => think.name));
+	const names = new Set(full.value ? props.hud.aiLog.map((entry) => entry.name) : props.hud.thoughts.map((thought) => thought.name));
 	names.delete(ERRORS);
 	if (source.value && source.value !== ERRORS) {
 		names.add(source.value);
@@ -57,13 +57,13 @@ const rows = computed(() => {
 	});
 });
 
-const thinks = computed(() => {
+const thoughts = computed(() => {
 	const q = query.value.trim().toLowerCase();
-	return props.hud.thinks.filter((think) => {
-		if (source.value === ERRORS ? !think.error : source.value && think.name !== source.value) {
+	return props.hud.thoughts.filter((thought) => {
+		if (source.value === ERRORS ? !thought.error : source.value && thought.name !== source.value) {
 			return false;
 		}
-		return !q || [think.name, think.why, think.arc, think.thought, think.error].some((text) => text.toLowerCase().includes(q));
+		return !q || [thought.name, thought.why, thought.arc, thought.reasoning, thought.error].some((text) => text.toLowerCase().includes(q));
 	});
 });
 
@@ -111,7 +111,7 @@ function atBottom(el:HTMLElement):boolean {
 }
 
 watch(
-	() => [rows.value.length, props.hud.aiLogOpen, source.value, query.value, full.value, thinks.value.length, thinks.value.at(-1)?.arc.length] as const,
+	() => [rows.value.length, props.hud.aiLogOpen, source.value, query.value, full.value, thoughts.value.length, thoughts.value.at(-1)?.arc.length] as const,
 	async (curr, prev) => {
 		if (!curr[1]) {
 			return;
@@ -167,7 +167,7 @@ watch(
 						@click="query = ''"
 					>×</button>
 				</label>
-				<label class="full" title="Off: only what the floating think windows show. On: every prompt and reply.">
+				<label class="full" title="Off: only what the floating thought windows show. On: every prompt and reply.">
 					<input v-model="full" type="checkbox">
 					Full log
 				</label>
@@ -180,25 +180,25 @@ watch(
 			</div>
 			<div ref="logEl" class="rows">
 				<template v-if="!full">
-					<div v-if="thinks.length === 0" class="empty">
-						{{ hud.thinks.length === 0 ? 'No thinks yet.' : 'No matching thinks.' }}
+					<div v-if="thoughts.length === 0" class="empty">
+						{{ hud.thoughts.length === 0 ? 'No thoughts yet.' : 'No matching thoughts.' }}
 					</div>
 					<article
-						v-for="think in thinks"
-						:key="think.seq"
-						class="think"
-						:class="[`hue-${think.color}`, think.state, { wrong: think.wrong }]"
+						v-for="thought in thoughts"
+						:key="thought.seq"
+						class="thought"
+						:class="[`hue-${thought.color}`, thought.state, { wrong: thought.wrong }]"
 					>
 						<header>
 							<span class="orb" />
-							<strong>{{ think.name }}</strong>
-							<span v-if="think.why" class="why">why: {{ think.why }}</span>
-							<span class="time">{{ thinkTime(think.ms) }}</span>
+							<strong>{{ thought.name }}</strong>
+							<span v-if="thought.why" class="why">why: {{ thought.why }}</span>
+							<span class="time">{{ thoughtTime(thought.ms) }}</span>
 						</header>
-						<p v-if="think.error" class="error">{{ think.error }}</p>
-						<p v-if="think.thought" class="thought">{{ thoughtTail(think.thought) }}</p>
-						<template v-if="think.arc">
-							<HudArcLine v-for="(line, i) in arcLines(think.arc)" :key="i" :line="line" />
+						<p v-if="thought.error" class="error">{{ thought.error }}</p>
+						<p v-if="thought.reasoning" class="reasoning">{{ reasoningTail(thought.reasoning) }}</p>
+						<template v-if="thought.arc">
+							<HudArcLine v-for="(line, i) in arcLines(thought.arc)" :key="i" :line="line" />
 						</template>
 					</article>
 				</template>
@@ -409,18 +409,18 @@ watch(
 	padding: 10px 6px;
 }
 
-/* A think, as its slate showed it. */
-.think {
+/* A thought, as its slate showed it. */
+.thought {
 	padding: 7px 8px;
 	font: 700 12.5px/1.35 var(--font-mono);
 	border-bottom: 1px solid rgba(239, 230, 210, 0.14);
 }
 
-.think:last-child {
+.thought:last-child {
 	border-bottom: 0;
 }
 
-.think header {
+.thought header {
 	display: flex;
 	align-items: center;
 	gap: 6px;
@@ -428,11 +428,11 @@ watch(
 	font: 700 13px/1.2 var(--font);
 }
 
-.think strong {
+.thought strong {
 	color: var(--hue-light);
 }
 
-.think .why {
+.thought .why {
 	overflow: hidden;
 	opacity: 0.7;
 	font: 400 11px/1.2 var(--font-mono);
@@ -440,13 +440,13 @@ watch(
 	text-overflow: ellipsis;
 }
 
-.think .time {
+.thought .time {
 	margin-left: auto;
 	color: var(--hue);
 	font: 700 11px/1 var(--font-mono);
 }
 
-.think .orb {
+.thought .orb {
 	flex: none;
 	width: 11px;
 	height: 11px;
@@ -455,27 +455,27 @@ watch(
 	background: radial-gradient(circle at 36% 32%, #fffbe8, var(--hue) 45%, var(--hue-deep));
 }
 
-.think.writing .orb {
+.thought.writing .orb {
 	background: conic-gradient(var(--hue), #3a2a44 40%, var(--hue-deep) 70%, var(--hue));
 }
 
-.think.dropped {
+.thought.dropped {
 	opacity: 0.55;
 }
 
-.think.failed .orb,
-.think.wrong .orb {
+.thought.failed .orb,
+.thought.wrong .orb {
 	background: var(--health);
 }
 
-.think .error {
+.thought .error {
 	margin: 0 0 3px;
 	color: #ff9d8c;
 	font: 700 11px/1.3 var(--font);
 	overflow-wrap: anywhere;
 }
 
-.think .thought {
+.thought .reasoning {
 	margin: 0 0 3px;
 	opacity: 0.45;
 	font: 400 11px/1.3 var(--font);

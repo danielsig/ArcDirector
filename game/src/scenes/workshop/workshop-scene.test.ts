@@ -66,13 +66,13 @@ describe('the workshop', () => {
 	after(() => Reflect.deleteProperty(globalThis, 'window'));
 
 	it('lets its gamemaster think again twice after failures, each time it is spoken to, however often it is asked whether it may', async () => {
-		let thinks = 0;
-		const { host, play, director } = await workshop({ chat: () => `spawn(Bench, from=Nowhere${++thinks})` });
+		let thoughts = 0;
+		const { host, play, director } = await workshop({ chat: () => `spawn(Bench, from=Nowhere${++thoughts})` });
 		const ask = async (text:string):Promise<number> => {
-			const before = thinks;
+			const before = thoughts;
 			playerSay(host, text);
 			await play(20);
-			return thinks - before;
+			return thoughts - before;
 		};
 		assert.equal(await ask('Put a bench there.'), 3);
 		assert.equal(await ask('And another one.'), 3);

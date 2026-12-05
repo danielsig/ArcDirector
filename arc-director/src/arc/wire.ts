@@ -248,11 +248,11 @@ export function parseArc(input:string | unknown, registry:VerbRegistry):Arc {
 	return parseWrappedArc(trimmed, registry);
 }
 
-/** A think tag a model leaves in its answer: `</think>`, `<redacted_thinking>`, … */
-const THINK_TAG = /<\/?(?:think|thinking|thought|reasoning|redacted_thinking)>/gi;
+/** A reasoning tag a model leaves in its answer: `</think>`, `<redacted_thinking>`, … */
+const REASONING_TAG = /<\/?(?:think|thinking|thought|reasoning|redacted_thinking)>/gi;
 
 /**
- * Arc text, or where it does not parse, the Arc a reply wraps: its pieces between think tags, the last first, each
+ * Arc text, or where it does not parse, the Arc a reply wraps: its pieces between reasoning tags, the last first, each
  * without the lines of prose before and after its steps. The first piece that parses; the whole reply's error when none
  * does. Nothing is cut out of the middle of an arc: that is the longest valid prefix's to do.
  */
@@ -261,7 +261,7 @@ function parseWrappedArc(text:string, registry:VerbRegistry):Arc {
 		return parseArcText(text, registry);
 	}
 	catch (err) {
-		const pieces = text.split(THINK_TAG).map((piece) => withoutProse(piece, registry)).filter((piece) => piece && piece !== text);
+		const pieces = text.split(REASONING_TAG).map((piece) => withoutProse(piece, registry)).filter((piece) => piece && piece !== text);
 		for (const piece of pieces.reverse()) {
 			try {
 				return parseArcText(piece, registry);

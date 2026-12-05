@@ -142,11 +142,11 @@ describe('WorldbuildingFeature', () => {
 		assert.match(reason(await run('move(Nowhere, from=Well)')), /there is no Nowhere/);
 	});
 
-	it('lets only a gamemaster change the world, so many changes a think', async () => {
+	it('lets only a gamemaster change the world, so many changes a thought', async () => {
 		const { run } = await meadow(undefined, { steps: 2 });
 		assert.match(reason(await run('spawn(Bench, from=Well)', 'Mira')), /only a gamemaster/);
 		await run('spawn(Bench, from=Well)\nspawn(Bench, from=Well)');
-		assert.match(reason(await run('spawn(Bench, from=Well)')), /no more changes this think \(2 made\)/);
+		assert.match(reason(await run('spawn(Bench, from=Well)')), /no more changes for now \(2 made\)/);
 	});
 
 	it('refuses a gamemaster to place anything by itself, which it has no body for', async () => {
@@ -344,7 +344,7 @@ describe('WorldbuildingFeature', () => {
 		}
 	});
 
-	it('undoes all that was made since it was marked, over several thinks, a failed chain among them, and only that', async () => {
+	it('undoes all that was made since it was marked, over several thoughts, a failed chain among them, and only that', async () => {
 		const { director, run, world, craft, journal } = await meadow();
 		const building = director.getWorldbuilding()!;
 		await run('spawn(Bench, from=Well, toward=north)');
@@ -421,14 +421,14 @@ describe('WorldbuildingFeature', () => {
 	});
 
 	it('stops who is still at work before it undoes, its reply under way and what would wake it', async () => {
-		let thinks = 0;
+		let thoughts = 0;
 		let write:((text:string)=>void) | undefined;
 		// A reply that writes on when told to, stopped or not.
 		const chat = (req:ChatRequest):Promise<ChatResponse> => {
 			if (req.thread !== 'Gamemaster') {
 				return Promise.resolve({ content: 'wait()', toolCalls: [] });
 			}
-			thinks += 1;
+			thoughts += 1;
 			let text = '';
 			return new Promise((done) => {
 				write = (more) => {
@@ -453,12 +453,12 @@ describe('WorldbuildingFeature', () => {
 		write!('spawn(Bench, from=Well)\nspawn(Villager, from=Well)\nwait(seconds=60)\n');
 		await settle();
 		assert.deepEqual(journal().map((step) => step.args.ids), [['Bench1'], ['Villager1']]);
-		const before = thinks;
+		const before = thoughts;
 		director.queue.enqueueArcEnd(gamemaster.mind.id, 'arc failed', 1);
 		building.undo();
 		write!('spawn(Tree, from=Well)\nspawn(Door, from=Well)\n');
 		await settle();
-		assert.deepEqual([journal().length, director.queue.isThinking(gamemaster.mind.id), gamemaster.busy, thinks - before], [0, false, false, 0]);
+		assert.deepEqual([journal().length, director.queue.isThinking(gamemaster.mind.id), gamemaster.busy, thoughts - before], [0, false, false, 0]);
 		director.dispose();
 	});
 
@@ -631,7 +631,7 @@ describe('WorldbuildingFeature', () => {
 	it('keeps what a spawn made by a name: a list for many, counted from 0, and the one for a single', async () => {
 		const { director, run } = await meadow();
 		const given:string[] = [];
-		director.onThink((event) => event.kind === 'command' && given.push(`${event.to.join('+')}: ${event.text}`));
+		director.onThought((event) => event.kind === 'command' && given.push(`${event.to.join('+')}: ${event.text}`));
 		const made = await run('let guards = spawn(Guard, count=3, from=Well) ; command(who=guards, arc=say("All")) ; command(who=guards[1], arc=say("Second")) ; let bram = spawn(Guard, as=Bram, from=Well) ; command(who=bram, arc=say("Bram"))');
 		assert.equal(made.status, 'ok', reason(made));
 		assert.deepEqual(given, ['Guard1+Guard2+Guard3: say(All)', 'Guard2: say(Second)', 'Bram: say(Bram)']);
@@ -644,7 +644,7 @@ describe('WorldbuildingFeature', () => {
 	it('reads the names in the arc it hands on, and names a refused list as its reader knows it', async () => {
 		const { director, run } = await meadow();
 		const given:string[] = [];
-		director.onThink((event) => event.kind === 'command' && given.push(`${event.to.join('+')}: ${event.text}`));
+		director.onThought((event) => event.kind === 'command' && given.push(`${event.to.join('+')}: ${event.text}`));
 		const made = await run('let bram = spawn(Guard, as=Bram, from=Well) ; let guards = spawn(Guard, count=2, from=Well) ; command(who=guards[0], arc=say("Hi", to=bram) ; say("You", to=guards[1]))');
 		assert.equal(made.status, 'ok', reason(made));
 		assert.deepEqual(given, ['Guard1: say(text=Hi, to=Bram) ; say(text=You, to=Guard2)']);

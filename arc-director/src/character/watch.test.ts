@@ -13,7 +13,7 @@ import {
 } from '../expr/index.js';
 import type { CatalogInputs } from '../expr/natives.js';
 import { FakeProvider } from '../inference/fake.js';
-import { PriorityThinkQueue } from '../think/queue.js';
+import { PriorityMindQueue } from '../think/queue.js';
 import { soloCharacter, type SoloOptions } from '../testing/solo.js';
 import type { Character, CharacterJSON } from './Character.js';
 
@@ -99,7 +99,7 @@ function agentOf(opts:{
 		watchesWritable: opts.watchesWritable,
 		toolRounds: opts.toolRounds ?? 0,
 		arcFormat: opts.arcFormat,
-		minThinkInterval: 0,
+		minThoughtInterval: 0,
 		model: 'fake',
 	});
 }
@@ -117,7 +117,7 @@ describe('agent watches', () => {
 		await a.perform({ verb: 'watch', args: { name: 'theft', expr: 'some(events.filter("theft").nearby(16))' } });
 		await a.perform({ verb: 'unwatch', args: { name: 'approaching' } });
 		assert.deepEqual(a.persona.watches, { theft: 'some(events.filter("theft").nearby(16))' });
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.ensure('Forager', { rethinks: false });
 		q.setWatches('Forager', a.persona.watchList());
 		const far = hostAt(20);
@@ -196,7 +196,7 @@ describe('agent watches', () => {
 	});
 
 	it('isNear / nearby radius on/off enqueues; observe names only', () => {
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.ensure('G', { rethinks: false });
 		q.drop('G');
 		q.setWatches('G', { near: 'isNear(me, Player)' });
@@ -235,7 +235,7 @@ describe('agent watches', () => {
 
 	it('approaching chain enqueues only when in range and closing', () => {
 		const cache = new SampleCache();
-		const q = new PriorityThinkQueue({ processInterval: 0 });
+		const q = new PriorityMindQueue({ processInterval: 0 });
 		q.ensure('G', { rethinks: false });
 		q.setWatches('G', { near: 'some(events.filter("theft").nearby(16).approaching())' });
 		const first = hostAt(12, { cache });

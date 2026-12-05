@@ -27,7 +27,7 @@ const BADLY_HURT = 0.35;
  * What an expression catalog is built from ({@link buildCatalog}): the host's view (`withKernels`: who and what a
  * character sees, health, carried things), the geometry the director measures from `withWorld`, the host's own
  * functions and stringifiers (`withFunctions`, `withStringifiers`), each feature's, and the director's cache and
- * memory of the last think. Internal: hosts give its parts through those builder methods.
+ * memory of the last thought. Internal: hosts give its parts through those builder methods.
  */
 export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	me:ExprEntity;
@@ -61,7 +61,7 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	side?:(a:ExprEntity, b:ExprEntity)=>number;
 	/** Whether there is speech its mind has not taken in (`HeardSpeech`), as the director fills it; unset, no `hasHeard`. */
 	hasHeard?:boolean;
-	/** Last-think freeze, as the director fills it; unset, `prev.me` is this catalog's `me`. */
+	/** Last-thought freeze, as the director fills it; unset, `prev.me` is this catalog's `me`. */
 	prev?:PrevSpec;
 	stringifiers?:Stringifiers;
 	/** Position for manhattan / chebyshev / inSquare. */

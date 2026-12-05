@@ -7,12 +7,12 @@ import {
 	LOAD_PREFS,
 	MAX_PARALLEL_THINKERS,
 	REASONING_PREFS,
-	THINKING_BUDGETS,
+	REASONING_BUDGETS,
 	loadLabel,
 	nudgeLoad,
-	nudgeThinkingBudget,
+	nudgeReasoningBudget,
 	setPrefs,
-	thinkingLabel,
+	reasoningLabel,
 	type LoadPref,
 	type ReasoningPref,
 } from '../prefs';
@@ -21,9 +21,9 @@ import type { HudModelOption, LoadDraft } from './hud-model';
 import HudSwitch from './HudSwitch.vue';
 import { usePref, usePrefs } from './use-prefs';
 
-/** The settings of the model NPCs think with: how it thinks, applied at once, or how it is loaded, applied together. */
+/** The settings of the model NPCs think with: how it reasons, applied at once, or how it is loaded, applied together. */
 const props = defineProps<{
-	page:'thinking' | 'loading';
+	page:'reasoning' | 'loading';
 	/** The model NPCs think with, as LM Studio lists it; undefined in the browser, or until it has. */
 	model?:HudModelOption;
 }>();
@@ -40,9 +40,9 @@ const temperatureDraft = ref<number | null>(null);
 
 /** The levels its model has: every one until LM Studio says. */
 const efforts = computed(() => REASONING_PREFS.filter((effort) => effort && (!props.model || props.model.reasoning?.includes(effort))));
-/** Thinking cannot be turned off: the model would think as it does by default, and be cut short. */
-const isAlwaysThinking = computed(() => !!props.model?.reasoning && !props.model.reasoning.includes('off'));
-/** The level picked, where the model has it; it thinks on Auto without. */
+/** Reasoning cannot be turned off: the model would reason as it does by default, and be cut short. */
+const isAlwaysReasoning = computed(() => !!props.model?.reasoning && !props.model.reasoning.includes('off'));
+/** The level picked, where the model has it; it reasons on Auto without. */
 const effort = computed(() => (efforts.value.includes(live.reasoningEffort) ? live.reasoningEffort : ''));
 
 const EFFORT_LABELS:Readonly<Record<ReasoningPref, string>> = { '': 'Auto', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
@@ -58,7 +58,7 @@ const ROWS:Readonly<Record<LoadPref, { name:string; title:string; loaded:keyof H
 };
 
 /** What sharing the context means: LM Studio's slots share one pool, the browser's an even part each. */
-const SHARED_POOL = "The prompts and replies of all NPCs thinking at the same time must fit in it together. If they don't, all of those thinks fail: raise the limit, or lower parallel thinkers. With Unified KV Cache off in LM Studio, each thinker instead gets the whole limit to itself, for more memory.";
+const SHARED_POOL = "The prompts and replies of all NPCs thinking at the same time must fit in it together. If they don't, all of those thoughts fail: raise the limit, or lower parallel thinkers. With Unified KV Cache off in LM Studio, each thinker instead gets the whole limit to itself, for more memory.";
 const SHARED_EVENLY = 'Each parallel thinker gets an even part of it, so its prompt and reply must fit in that part: raise the limit, or lower parallel thinkers.';
 
 /** The settings this model takes. */
@@ -118,29 +118,29 @@ function onRange(ev:Event):number {
 
 <template>
 	<div class="mind-settings">
-		<template v-if="page === 'thinking'">
+		<template v-if="page === 'reasoning'">
 			<div class="set">
-				<span class="name" title="How many tokens an NPC may think before it must answer from what it thought">Thinking budget</span>
+				<span class="name" title="How many tokens an NPC may reason before it must answer from its reasoning so far">Reasoning budget</span>
 				<div class="stepper">
-					<button type="button" aria-label="Less" :disabled="live.thinkingBudget === THINKING_BUDGETS[0]" @click="setPrefs({ thinkingBudget: nudgeThinkingBudget(live.thinkingBudget, -1) })">−</button>
-					<span>{{ thinkingLabel(live.thinkingBudget) }}</span>
-					<button type="button" aria-label="More" :disabled="live.thinkingBudget === THINKING_BUDGETS[THINKING_BUDGETS.length - 1]" @click="setPrefs({ thinkingBudget: nudgeThinkingBudget(live.thinkingBudget, 1) })">+</button>
+					<button type="button" aria-label="Less" :disabled="live.reasoningBudget === REASONING_BUDGETS[0]" @click="setPrefs({ reasoningBudget: nudgeReasoningBudget(live.reasoningBudget, -1) })">−</button>
+					<span>{{ reasoningLabel(live.reasoningBudget) }}</span>
+					<button type="button" aria-label="More" :disabled="live.reasoningBudget === REASONING_BUDGETS[REASONING_BUDGETS.length - 1]" @click="setPrefs({ reasoningBudget: nudgeReasoningBudget(live.reasoningBudget, 1) })">+</button>
 				</div>
 			</div>
-			<p v-if="live.thinkingBudget === 0 && isAlwaysThinking" class="tip">This model cannot turn its thinking off. Give it a small budget instead.</p>
-			<p v-else-if="onLMStudio && live.thinkingBudget !== 0" class="tip">
-				Set LM Studio's own <i>Reasoning Budget</i> too (the model's settings, <i>Inference</i>), so thoughts end on their own instead of being cut off.
+			<p v-if="live.reasoningBudget === 0 && isAlwaysReasoning" class="tip">This model cannot turn its reasoning off. Give it a small budget instead.</p>
+			<p v-else-if="onLMStudio && live.reasoningBudget !== 0" class="tip">
+				Set LM Studio's own <i>Reasoning Budget</i> too (the model's settings, <i>Inference</i>), so its reasoning ends on its own instead of being cut off.
 			</p>
-			<div v-if="onLMStudio" class="set" :class="{ dim: !efforts.length || live.thinkingBudget === 0 }">
-				<span class="name" title="How hard the model thinks. Auto is low, where it has that">Reasoning level</span>
-				<AutoReset v-if="efforts.length" :auto="!effort || live.thinkingBudget === 0" @reset="setPrefs({ reasoningEffort: '' })" />
-				<select v-if="efforts.length" aria-label="Reasoning level" :value="effort" :disabled="live.thinkingBudget === 0" @change="setEffort">
+			<div v-if="onLMStudio" class="set" :class="{ dim: !efforts.length || live.reasoningBudget === 0 }">
+				<span class="name" title="How hard the model reasons. Auto is low, where it has that">Reasoning level</span>
+				<AutoReset v-if="efforts.length" :auto="!effort || live.reasoningBudget === 0" @reset="setPrefs({ reasoningEffort: '' })" />
+				<select v-if="efforts.length" aria-label="Reasoning level" :value="effort" :disabled="live.reasoningBudget === 0" @change="setEffort">
 					<option v-for="level in (['', ...efforts] as const)" :key="level" :value="level">{{ EFFORT_LABELS[level] }}</option>
 				</select>
 				<span v-else class="readout">This model has no levels</span>
 			</div>
 			<label class="set stack">
-				<span class="name" title="How freely NPCs pick each word. 0 always takes the likeliest, which can repeat a thought forever. Gemma is made for 1 and Qwen for 0.6; past 1, replies get wild.">
+				<span class="name" title="How freely NPCs pick each word. 0 always takes the likeliest, which can repeat itself forever. Gemma is made for 1 and Qwen for 0.6; past 1, replies get wild.">
 					Temperature
 					<span class="readout">{{ (temperatureDraft ?? live.temperature).toFixed(2) }}</span>
 				</span>
@@ -166,10 +166,10 @@ function onRange(ev:Event):number {
 				&ldquo;Schema&rdquo; is the recommended Arc format. It keeps NPCs from writing plans the game can't read, so they don't waste time correcting their mistakes.
 			</p>
 			<div class="set" :class="{ dim: live.maxParallel === 1 }">
-				<span class="name" :title="live.maxParallel === 1 ? 'Only matters with more than one parallel thinker' : 'Start NPCs’ thinks together once the model is free'">Wait for idle</span>
-				<HudSwitch :on="live.batchThinks" :disabled="live.maxParallel === 1" @toggle="setPrefs({ batchThinks: !live.batchThinks })" />
+				<span class="name" :title="live.maxParallel === 1 ? 'Only matters with more than one parallel thinker' : 'Start NPCs’ thoughts together once the model is free'">Wait for idle</span>
+				<HudSwitch :on="live.batchThoughts" :disabled="live.maxParallel === 1" @toggle="setPrefs({ batchThoughts: !live.batchThoughts })" />
 			</div>
-			<p v-if="!live.batchThinks && live.maxParallel !== 1" class="tip">
+			<p v-if="!live.batchThoughts && live.maxParallel !== 1" class="tip">
 				We recommend keeping this on. When it's off, NPCs pause their thinking every time a new NPC starts thinking.
 			</p>
 		</template>

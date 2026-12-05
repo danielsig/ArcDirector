@@ -171,7 +171,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	/**
 	 * `changed(thing)` in the watch language: whether one it looks through (a collective: its characters) makes `thing`
 	 * out now in a state other than its last sighting of it recorded. Nothing changed is told by itself: a watch on this
-	 * wakes a think, a law answers with none.
+	 * wakes a thought, a law answers with none.
 	 */
 	public override watchKernels(runner:ArcRunner<TCtx>):WatchKernels {
 		return { functions: { changed: ([what]) => {

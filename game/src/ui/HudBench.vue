@@ -92,7 +92,7 @@ async function run():Promise<void> {
 	}
 }
 
-/** Mean think time per case, and how many cases thought at once while it was timed. */
+/** Mean time to think per case, and how many cases thought at once while it was timed. */
 function speed(score:BenchScore):string {
 	const ms = score.msPerTrial;
 	const time = ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
@@ -100,7 +100,7 @@ function speed(score:BenchScore):string {
 }
 
 function speedTitle(score:BenchScore | undefined):string | undefined {
-	return score && score.parallel > 1 ? `Mean think time per case, timed with ${score.parallel} cases at once` : undefined;
+	return score && score.parallel > 1 ? `Mean time to think per case, timed with ${score.parallel} cases at once` : undefined;
 }
 
 /** A share as a whole percent. */

@@ -558,7 +558,7 @@ export class Dispatcher<TCtx> {
 		const taking = troops.filter((c) => !c.runs(arc));
 		const name = authority.command(troops, arc, group, call.args.append === true);
 		if (taking.length > 0) {
-			internalsOf(this._director).tell('onThink', { kind: 'command', who: call.runner.voice.id, to: taking.map((c) => c.id), arc, text: formatArc(arc, verbs) });
+			internalsOf(this._director).tell('onThought', { kind: 'command', who: call.runner.voice.id, to: taking.map((c) => c.id), arc, text: formatArc(arc, verbs) });
 		}
 		// A group ordered without its name gets one, and is told it.
 		const called = name && !group?.trim() ? `no group= given: called them ${name}` : undefined;

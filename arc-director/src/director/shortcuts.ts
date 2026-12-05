@@ -16,7 +16,7 @@ import { withInventory, InventoryFeature } from '../perception/carrying.js';
 import { withHearing, HearingFeature } from '../perception/HearingFeature.js';
 import { withSight, SightFeature } from '../perception/SightFeature.js';
 import { withRTS, RTSFeature } from '../rts/RTSFeature.js';
-import { withSimpleThinkQueue, withPriorityThinkQueue } from '../think/queue.js';
+import { withSimpleMindQueue, withPriorityMindQueue } from '../think/queue.js';
 import { withStealing, StealingFeature } from '../world/StealingFeature.js';
 import { withWorldVerbs, WorldVerbsFeature } from '../world/WorldVerbsFeature.js';
 import { ArcDirector } from './ArcDirector.js';
@@ -79,8 +79,8 @@ Object.assign(ArcDirector.prototype, {
 	withRPG,
 	withMOBA,
 	getGenre: featureGetter(GenreFeature),
-	withPriorityThinkQueue,
-	withSimpleThinkQueue,
+	withPriorityMindQueue,
+	withSimpleMindQueue,
 	addLMStudio,
 	getLMStudio,
 	addOllama,

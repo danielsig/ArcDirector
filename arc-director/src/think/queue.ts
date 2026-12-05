@@ -1,12 +1,12 @@
 import type { ArcDirector } from '../director/ArcDirector.js';
-import { thinkRecencyScale } from './think-score.js';
-import { SimpleThinkQueue, type SimpleThinkQueueOpts } from './SimpleThinkQueue.js';
-import { MindScheduler, type MindQueueOpts, type ThinkRow } from './scheduler.js';
+import { thoughtRecencyScale } from './think-score.js';
+import { SimpleMindQueue, type SimpleMindQueueOpts } from './SimpleMindQueue.js';
+import { MindScheduler, type MindQueueOpts, type ThoughtRow } from './scheduler.js';
 
-export type PriorityThinkQueueOpts = MindQueueOpts;
+export type PriorityMindQueueOpts = MindQueueOpts;
 
 /** Highest watch / arc score first, then recency. */
-export class PriorityThinkQueue extends MindScheduler {
+export class PriorityMindQueue extends MindScheduler {
 	public override rankScore(mindID:string, raw:number):number {
 		return raw * this.recencyScale(mindID);
 	}
@@ -16,11 +16,11 @@ export class PriorityThinkQueue extends MindScheduler {
 		if (!mind?.thoughtOnce) {
 			return 1;
 		}
-		return thinkRecencyScale(mind.sinceThought, this.rethinkInterval, this.trueScore);
+		return thoughtRecencyScale(mind.sinceThought, this.rethinkInterval, this.trueScore);
 	}
 
 	protected override prune():void {
-		const best = new Map<string, ThinkRow>();
+		const best = new Map<string, ThoughtRow>();
 		for (const row of this.rows) {
 			const prev = best.get(row.mindID);
 			if (!prev || row.score > prev.score) {
@@ -37,25 +37,25 @@ export class PriorityThinkQueue extends MindScheduler {
 
 declare module '../director/ArcDirector.js' {
 	interface ArcDirector<TCtx, TEntity> {
-		/** `withQueue(new PriorityThinkQueue(opts))`, the default. A director has one queue, so another `with*ThinkQueue` replaces it. */
-		withPriorityThinkQueue(opts?:PriorityThinkQueueOpts):this;
-		/** `withQueue(new SimpleThinkQueue(opts))`: first in, first out. */
-		withSimpleThinkQueue(opts?:SimpleThinkQueueOpts):this;
+		/** `withQueue(new PriorityMindQueue(opts))`, the default. A director has one queue, so another `with*MindQueue` replaces it. */
+		withPriorityMindQueue(opts?:PriorityMindQueueOpts):this;
+		/** `withQueue(new SimpleMindQueue(opts))`: first in, first out. */
+		withSimpleMindQueue(opts?:SimpleMindQueueOpts):this;
 	}
 }
-export function withPriorityThinkQueue<TCtx>(this:ArcDirector<TCtx>, opts?:PriorityThinkQueueOpts):ArcDirector<TCtx> {
-	return this.withQueue(new PriorityThinkQueue(opts));
+export function withPriorityMindQueue<TCtx>(this:ArcDirector<TCtx>, opts?:PriorityMindQueueOpts):ArcDirector<TCtx> {
+	return this.withQueue(new PriorityMindQueue(opts));
 }
-export function withSimpleThinkQueue<TCtx>(this:ArcDirector<TCtx>, opts?:SimpleThinkQueueOpts):ArcDirector<TCtx> {
-	return this.withQueue(new SimpleThinkQueue(opts));
+export function withSimpleMindQueue<TCtx>(this:ArcDirector<TCtx>, opts?:SimpleMindQueueOpts):ArcDirector<TCtx> {
+	return this.withQueue(new SimpleMindQueue(opts));
 }
 
-export { thinkRecencyScale } from './think-score.js';
+export { thoughtRecencyScale } from './think-score.js';
 export {
 	type MayThink,
 	type MindQueue,
 	type MindQueueOpts,
-	type ThinkReason,
-	type ThinkRow,
+	type ThoughtReason,
+	type ThoughtRow,
 } from './scheduler.js';
-export { SimpleThinkQueue, type SimpleThinkQueueOpts } from './SimpleThinkQueue.js';
+export { SimpleMindQueue, type SimpleMindQueueOpts } from './SimpleMindQueue.js';

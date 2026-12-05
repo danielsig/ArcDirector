@@ -5,7 +5,7 @@ import type { ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import type { Collective } from '../collective/Collective.js';
 import { isRecord, type JsonValue } from '../json.js';
-import { PriorityThinkQueue } from '../think/queue.js';
+import { PriorityMindQueue } from '../think/queue.js';
 import { ArcDirector } from './ArcDirector.js';
 import './shortcuts.js';
 import { Feature } from './Feature.js';
@@ -30,8 +30,8 @@ class Recorder extends Feature<Ctx> {
 	public override afterMoves():void {
 		this.heard.push(`${this.name} afterMoves`);
 	}
-	public override beforeThinks():void {
-		this.heard.push(`${this.name} beforeThinks`);
+	public override beforeThoughts():void {
+		this.heard.push(`${this.name} beforeThoughts`);
 	}
 	public override runnerAdded(runner:ArcRunner<Ctx>):void {
 		this.heard.push(`${this.name} added ${runner.id}`);
@@ -71,7 +71,7 @@ function director():ArcDirector<Ctx> {
 describe('Feature', () => {
 	it('runs each tick hook in its gap, lowest order first, then in the order added', () => {
 		const heard:string[] = [];
-		const queue = new PriorityThinkQueue();
+		const queue = new PriorityMindQueue();
 		const sample = queue.tick.bind(queue);
 		queue.tick = (dt, catalogs) => {
 			heard.push('watches sampled');
@@ -84,7 +84,7 @@ describe('Feature', () => {
 		assert.equal(built.getFeature(Recorder), first);
 		heard.length = 0;
 		built.tick(0.1);
-		const gaps = ['beforeWatches', 'beforeMoves', 'afterMoves', 'beforeThinks'];
+		const gaps = ['beforeWatches', 'beforeMoves', 'afterMoves', 'beforeThoughts'];
 		assert.deepEqual(heard, gaps.flatMap((gap) => [
 			...['first', 'second', 'late'].map((name) => `${name} ${gap}`),
 			...gap === 'beforeWatches' ? ['watches sampled'] : [],

@@ -345,7 +345,7 @@ export const SFX = {
 		filters: [{ kind: 'reverb', mix: 0.3, decay: 0.35, size: 0.6 }],
 		layers: [392, 587.3, 784].map((hz, i) => ({ kind: 'fm' as const, dur: 0.45, when: i * 0.05, freq: hz, gain: 0.45 - i * 0.08 })),
 	},
-	/** A reply turned down, or a think failed: a dull knock under two notes falling out of tune. */
+	/** A reply turned down, or a thought failed: a dull knock under two notes falling out of tune. */
 	arcWrong: {
 		gain: 0.5,
 		layers: [

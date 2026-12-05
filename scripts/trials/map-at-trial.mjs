@@ -1,10 +1,10 @@
-// Trial: `see_map`'s `at`, its description and its error. Each think is asked a question only the map answers: of a far
+// Trial: `see_map`'s `at`, its description and its error. Each thought is asked a question only the map answers: of a far
 // place by its name, of things too close together on an overview, of its own surroundings (where `at` is no use), and of
 // a name the map does not show. The pictures are the library's own, drawn live by the page of map-at-draw.mjs.
 // SET=words (default) compares no `at` with three descriptions; SET=error two errors. ARMS=a,b runs only those:
 //
 //   node scripts/trials/map-at-draw.mjs &
-//   MAPS=http://127.0.0.1:5199 node scripts/trial.mjs scripts/trials/map-at-trial.mjs --models <id> --format schema --thinking 1024 --cap 6
+//   MAPS=http://127.0.0.1:5199 node scripts/trial.mjs scripts/trials/map-at-trial.mjs --models <id> --format schema --reasoning 1024 --cap 6
 const maps = process.env.MAPS;
 const widths = maps ? await (await fetch(`${maps}/widths`)).json() : {};
 

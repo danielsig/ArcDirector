@@ -93,9 +93,9 @@ describe('browser', () => {
 		assert.equal(models.get(laya)!.complete, true);
 	});
 
-	it('answers a streamed chat from the model in the page, its thought apart', async () => {
+	it('answers a streamed chat from the model in the page, its reasoning apart', async () => {
 		const { wllama, asked } = fakeWllama([{ reasoning_content: 'The gate is shut.' }, { content: '{"steps":' }, { content: '[]}' }]);
-		const res = await providerOn(wllama).chat({ model: 'gemma', messages: [{ role: 'user', content: 'hi' }], enableThinking: true });
+		const res = await providerOn(wllama).chat({ model: 'gemma', messages: [{ role: 'user', content: 'hi' }], enableReasoning: true });
 		assert.equal(res.content, '{"steps":[]}');
 		assert.equal(res.reasoning, 'The gate is shut.');
 		assert.equal(asked[0]?.['stream'], true);
@@ -115,23 +115,23 @@ describe('browser', () => {
 		assert.ok((res.logprobs?.['A'] ?? -Infinity) > (res.logprobs?.['B'] ?? -Infinity));
 	});
 
-	it('stops the model once the thinking budget runs out', async () => {
+	it('stops the model once the reasoning budget runs out', async () => {
 		const thought = Array.from({ length: 40 }, (element, i) => ({ reasoning_content: `I need to lower the Bridge, step ${i}. ` }));
 		const { wllama, stopped } = fakeWllama([...thought, { content: '{}' }]);
 		const provider = providerOn(wllama);
-		provider.configureModel('gemma', { thinkingBudget: 16 });
-		const res = await provider.chat({ model: 'gemma', messages: [{ role: 'user', content: 'hi' }], enableThinking: true });
+		provider.configureModel('gemma', { reasoningBudget: 16 });
+		const res = await provider.chat({ model: 'gemma', messages: [{ role: 'user', content: 'hi' }], enableReasoning: true });
 		assert.equal(res.truncated, true);
 		assert.equal(res.content, null);
 		assert.ok(stopped(), 'the model stops thinking too, not only the reader');
 	});
 
-	it("hands the engine what is left of the think's thinking budget, and lets it end the thought", async () => {
+	it("hands the engine what is left of the thought's reasoning budget, and lets it end the reasoning", async () => {
 		const { wllama, asked } = fakeWllama([...Array.from({ length: 12 }, (element, i) => ({ reasoning_content: `step ${i} ` })), { content: '{}' }]);
 		const provider = new HttpProvider({ baseURL: 'http://browser.invalid/v1', fetch: inPageFetch(() => Promise.resolve(wllama)), budgetField: 'thinking_budget_tokens' });
-		provider.configureModel('gemma', { thinkingBudget: 16, thinkingFloor: 0 });
-		const res = await provider.chat({ model: 'gemma', messages: [{ role: 'user', content: 'hi' }], enableThinking: true, thinkingSpent: 10 });
-		await provider.chat({ model: 'gemma', messages: [{ role: 'user', content: 'hi' }], enableThinking: true, thinkingSpent: 20 });
+		provider.configureModel('gemma', { reasoningBudget: 16, reasoningFloor: 0 });
+		const res = await provider.chat({ model: 'gemma', messages: [{ role: 'user', content: 'hi' }], enableReasoning: true, reasoningSpent: 10 });
+		await provider.chat({ model: 'gemma', messages: [{ role: 'user', content: 'hi' }], enableReasoning: true, reasoningSpent: 20 });
 		assert.equal(res.content, '{}', 'twelve thought past six left: the engine ends it, the client does not');
 		assert.deepEqual(asked.map((params) => params['thinking_budget_tokens']), [6, 0]);
 	});
@@ -144,7 +144,7 @@ describe('browser', () => {
 		assert.equal(loadFailure([]), null, 'an engine that says nothing of layers is taken at its word');
 	});
 
-	it("reads a model's header, and caps its context, every think's share together, below what one GPU dispatch can re-rope", async () => {
+	it("reads a model's header, and caps its context, every thought's share together, below what one GPU dispatch can re-rope", async () => {
 		const meta = await ggufMetadata(gguf({
 			'general.architecture': 'gemma4',
 			'tokenizer.ggml.tokens': ['<pad>', '<eos>', 'hi'],
@@ -160,7 +160,7 @@ describe('browser', () => {
 		assert.equal(contextCap(new Map([['general.architecture', 'gemma4']])), null, 'a header that names no heads caps nothing');
 	});
 
-	it('loads its context in all, split evenly among its thinks in whole blocks, the whole held to the cap', () => {
+	it('loads its context in all, split evenly among its thoughts in whole blocks, the whole held to the cap', () => {
 		assert.equal(contextToLoad(16384, 4), 16384, 'a quarter each, as LM Studio splits it');
 		assert.equal(contextToLoad(16384, 3), 3 * 5376, 'whole blocks of 256 each: llama.cpp would round 5461 up');
 		assert.equal(contextToLoad(32768, 4, 16128), 4 * 3840, 'one re-rope spans every share, so the cap holds all four together');

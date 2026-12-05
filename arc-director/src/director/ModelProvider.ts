@@ -15,12 +15,12 @@ export type ModelSpec = {
 	embedding?:boolean;
 	/** Default: the server's `load.contextLength`, else what it is loaded with ({@link InferenceProvider.loadedAs}). */
 	contextLength?:number;
-	/** Default: the server's `enableThinking`. */
-	thinking?:boolean;
-	/** Most tokens a thought may run; the mind answers from what it thought so far. */
-	thinkingBudget?:number;
-	/** The lowest the thinking cap may go after a tool call (`ModelSettings.thinkingFloor`). Default 64. */
-	thinkingFloor?:number;
+	/** Default: the server's `enableReasoning`. */
+	reasoning?:boolean;
+	/** Most tokens a thought may reason; the mind answers from its reasoning so far. */
+	reasoningBudget?:number;
+	/** The lowest the reasoning cap may go after a tool call (`ModelSettings.reasoningFloor`). Default 64. */
+	reasoningFloor?:number;
 	/** Over its makers' ({@link recommendedSampling}), setting by setting; then {@link DEFAULT_SAMPLING}'s. */
 	sampling?:Sampling;
 	reasoningEffort?:ReasoningEffort;
@@ -30,7 +30,7 @@ export type ModelSpec = {
 	 */
 	maxParallel?:number;
 	load?:ModelSettings['load'];
-	/** Wall-clock seconds new thinks wait to start as one wave ({@link ModelSlots}). Default {@link DEFAULT_BATCH_WAIT}. */
+	/** Wall-clock seconds new thoughts wait to start as one wave ({@link ModelSlots}). Default {@link DEFAULT_BATCH_WAIT}. */
 	batchWait?:number;
 	/** Default `full`; always `compact` for a model trained on ArcDirector's prompts ({@link trainedOnArcDirector}). */
 	prompt?:PromptStyle;
@@ -43,13 +43,13 @@ export const DEFAULT_MAX_PARALLEL = 4;
 export const DEFAULT_BATCH_WAIT = 20;
 
 /** A model once its provider answered, as every director sharing the provider sees it. `name` is its role. */
-export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'thinking' | 'prompt' | 'sampling' | 'embedding'>> & {
+export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'reasoning' | 'prompt' | 'sampling' | 'embedding'>> & {
 	name:string;
 	vision:boolean;
 	contextLength?:number;
 	/**
 	 * Tokens one of its requests may fill, when its context is known: its share with every slot busy
-	 * ({@link contextPerSlot}). Asked on each think, as a provider may learn it only once the model is loaded.
+	 * ({@link contextPerSlot}). Asked on each thought, as a provider may learn it only once the model is loaded.
 	 */
 	slotContext:()=>number | undefined;
 	/** A decision model (Skaldic Laya, Jev): it only picks `choose` choices, so it is never the default. */
@@ -150,7 +150,7 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 	}
 
 	/**
-	 * Loads model `role` now, where the transport can, rather than at its first think; a decision model its server's
+	 * Loads model `role` now, where the transport can, rather than at its first thought; a decision model its server's
 	 * System One endpoint loads is left to it. Every role is looked up first, so the model a role ran before may go.
 	 */
 	public async load(role:string):Promise<void> {
@@ -185,12 +185,12 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 		}
 		const info = findModel(catalog, id);
 		const decision = !!this.systemOne || (!!info && isDecisionModel(info));
-		const thinking = spec.thinking ?? false;
-		const sampling = { ...recommendedSampling(id, thinking), ...spec.sampling };
+		const reasoning = spec.reasoning ?? false;
+		const sampling = { ...recommendedSampling(id, reasoning), ...spec.sampling };
 		// A decision model on its server's System One endpoint is loaded by it.
 		const systemOneURL = decision ? this.systemOneURL : undefined;
 		if (!systemOneURL && !spec.embedding) {
-			this.transport.configureModel?.(id, { contextLength: spec.contextLength, enableThinking: spec.thinking, reasoningEffort: spec.reasoningEffort, thinkingBudget: spec.thinkingBudget, thinkingFloor: spec.thinkingFloor, sampling, maxParallel: spec.maxParallel, load: spec.load });
+			this.transport.configureModel?.(id, { contextLength: spec.contextLength, enableReasoning: spec.reasoning, reasoningEffort: spec.reasoningEffort, reasoningBudget: spec.reasoningBudget, reasoningFloor: spec.reasoningFloor, sampling, maxParallel: spec.maxParallel, load: spec.load });
 		}
 		const loaded = ():LoadedAs | undefined => this.transport.loadedAs?.(id);
 		const slots = this._slots.get(id) ?? new ModelSlots();
@@ -200,7 +200,7 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 			name: role,
 			id,
 			vision: this.sees(id, info),
-			thinking,
+			reasoning,
 			prompt: trainedOnArcDirector(id) ? 'compact' : spec.prompt ?? 'full',
 			sampling: samplingOf(sampling, undefined),
 			contextLength: spec.contextLength,

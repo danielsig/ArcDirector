@@ -39,7 +39,7 @@ function said(speakerID:string, text:string):MindEvent {
 }
 
 /**
- * What BridgeKeeper's next think is shown of his memory after `event`: his own goals and memories from the glen and an
+ * What BridgeKeeper's next thought is shown of his memory after `event`: his own goals and memories from the glen and an
  * afternoon's worth more, and no embedding model, so only words and tags bring a memory to mind.
  */
 async function remembersAfter(event:MindEvent):Promise<string> {
@@ -61,7 +61,7 @@ async function remembersAfter(event:MindEvent):Promise<string> {
 		tools: {},
 		context: () => ({ scene: 'A windy river glen. Angler 2 paces in front of you.' }),
 		model: 'fake',
-		minThinkInterval: 0,
+		minThoughtInterval: 0,
 		toolRounds: 0,
 		repairRetries: 0,
 		strategicInterval: 0,

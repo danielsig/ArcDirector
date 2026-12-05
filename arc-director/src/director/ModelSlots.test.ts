@@ -85,11 +85,11 @@ describe('ModelSlots', () => {
 });
 
 describe('ModelSlots lease', () => {
-	it("tells each request of a think how much the earlier ones thought, at 1.3 tokens a word", async () => {
+	it("tells each request of a thought how much the earlier ones thought, at 1.3 tokens a word", async () => {
 		const spent:(number | undefined)[] = [];
 		const { run } = new ModelSlots(1, 0).on({
 			chat: async (req) => {
-				spent.push(req.thinkingSpent);
+				spent.push(req.reasoningSpent);
 				return { content: null, toolCalls: [], reasoning: 'I should go to the Keep now.' };
 			},
 		}, 'thinker');
@@ -99,19 +99,19 @@ describe('ModelSlots lease', () => {
 			}
 		});
 		await run(0.5, (chat) => chat({ messages: [] }));
-		assert.deepEqual(spent, [undefined, 10, 20, undefined], 'seven words each, and a new think starts afresh');
+		assert.deepEqual(spent, [undefined, 10, 20, undefined], 'seven words each, and a new thought starts afresh');
 	});
 
-	it('counts a thought the budget cut short as all it was allowed, and tells each request what the last that thought was allowed', async () => {
-		const asked:Pick<ChatRequest, 'thinkingSpent' | 'lastThinkingAllowance' | 'enableThinking'>[] = [];
+	it('counts reasoning the budget cut short as all it was allowed, and tells each request what the last that reasoned was allowed', async () => {
+		const asked:Pick<ChatRequest, 'reasoningSpent' | 'lastReasoningAllowance' | 'enableReasoning'>[] = [];
 		const replies:ChatResponse[] = [
-			{ content: null, toolCalls: [], reasoning: 'Short thought.', truncated: true, thinkingAllowance: 256 },
+			{ content: null, toolCalls: [], reasoning: 'Short thought.', truncated: true, reasoningAllowance: 256 },
 			{ content: 'see_map()', toolCalls: [] },
-			{ content: 'wait()', toolCalls: [], reasoning: 'Wait.', thinkingAllowance: 128 },
+			{ content: 'wait()', toolCalls: [], reasoning: 'Wait.', reasoningAllowance: 128 },
 		];
 		const { run } = new ModelSlots(1, 0).on({
-			chat: async ({ thinkingSpent, lastThinkingAllowance, enableThinking }) => {
-				asked.push({ thinkingSpent, lastThinkingAllowance, enableThinking });
+			chat: async ({ reasoningSpent, lastReasoningAllowance, enableReasoning }) => {
+				asked.push({ reasoningSpent, lastReasoningAllowance, enableReasoning });
 				return replies[asked.length - 1]!;
 			},
 		}, 'thinker');
@@ -121,9 +121,9 @@ describe('ModelSlots lease', () => {
 			}
 		});
 		assert.deepEqual(asked, [
-			{ thinkingSpent: undefined, lastThinkingAllowance: undefined, enableThinking: undefined },
-			{ thinkingSpent: 256, lastThinkingAllowance: 256, enableThinking: undefined },
-			{ thinkingSpent: 256, lastThinkingAllowance: 256, enableThinking: undefined },
+			{ reasoningSpent: undefined, lastReasoningAllowance: undefined, enableReasoning: undefined },
+			{ reasoningSpent: 256, lastReasoningAllowance: 256, enableReasoning: undefined },
+			{ reasoningSpent: 256, lastReasoningAllowance: 256, enableReasoning: undefined },
 		], 'two words cut short count as the 256 allowed; a turn that did not think leaves the last allowance; none is kept from thinking');
 	});
 

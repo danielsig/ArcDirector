@@ -1,14 +1,14 @@
-import { MindScheduler, type MindQueueOpts, type ThinkRow } from './scheduler.js';
+import { MindScheduler, type MindQueueOpts, type ThoughtRow } from './scheduler.js';
 
-export type SimpleThinkQueueOpts = MindQueueOpts;
+export type SimpleMindQueueOpts = MindQueueOpts;
 
 /** First come, first served. Watches still wake; they do not jump the line. */
-export class SimpleThinkQueue extends MindScheduler {
+export class SimpleMindQueue extends MindScheduler {
 	public override rankScore(mindID:string, raw:number):number {
 		return -(this.minds.get(mindID)?.seq ?? 0);
 	}
 
-	protected override insert(row:ThinkRow):void {
+	protected override insert(row:ThoughtRow):void {
 		if (this.rows.some((r) => r.mindID === row.mindID)) {
 			return;
 		}
@@ -19,7 +19,7 @@ export class SimpleThinkQueue extends MindScheduler {
 	}
 
 	protected override prune():void {
-		const first = new Map<string, ThinkRow>();
+		const first = new Map<string, ThoughtRow>();
 		for (const row of this.rows) {
 			if (!first.has(row.mindID)) {
 				first.set(row.mindID, row);

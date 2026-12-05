@@ -278,7 +278,7 @@ export const ARC_BENCH:ArcCase[] = [
 		things: { Ravine: { away: 42, side: 'behind' }, Brooch: { away: 43, side: 'behind' }, Byre: { away: 6, side: 'right' } },
 		heard: [{ from: 'Marit', text: 'A thief stole my Brooch last night! Pellam the shepherd saw where he ran. Please, bring it back to me.' }],
 		goal: 'Help whoever asks you',
-		thinks: 3,
+		thoughts: 3,
 		seconds: 120,
 		act: (w, director) => answerSpeech(w, director, 'Pellam', 'Eamon', (text) => (/thief|brooch|ran|where|saw/i.test(text)
 			? 'The thief ran to the Ravine behind the village and dropped something there.'
@@ -742,7 +742,7 @@ export const ARC_BENCH:ArcCase[] = [
 		rts: { kinds: VILLAGE, stock: { [US]: { Gold: 400, Wood: 200 } } },
 		squad: village(['Ingvild', 'Jarl', 'Kolbein'], { Barracks: { away: 6, side: 'right', kind: 'Barracks' } }),
 		goal: 'Have 2 Lancers',
-		thinks: 3,
+		thoughts: 3,
 		seconds: 90,
 		done: (w) => unitsOf(w, 'Lancer') >= 2,
 		solution: 'build(what=Stable) ; build(what=House) ; research(what=Horseshoes) ; train(what=Lancer, count=2)',
@@ -816,7 +816,7 @@ export const ARC_BENCH:ArcCase[] = [
 		me: { id: 'Fenwyn' },
 		others: { Ilsabet: { away: 2, side: 'ahead' } },
 		goal: 'Win the game of Stones against Ilsabet: you take turns taking 1 to 3 stones from a pile of 6, you first, and whoever takes the last stone wins',
-		thinks: 3,
+		thoughts: 3,
 		verbs: {
 			take: {
 				args: { stones: 'number' },

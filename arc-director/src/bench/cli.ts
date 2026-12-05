@@ -4,7 +4,7 @@
  *
  *   pnpm --filter arc-director bench --model google/gemma-4-e4b --skill questing
  *
- * `--only <id>` plays the case of that character alone, and `--show` prints each think's thought and reply.
+ * `--only <id>` plays the case of that character alone, and `--show` prints each thought's thought and reply.
  */
 import { parseArgs } from 'node:util';
 import type { ArcDirector } from '../director/ArcDirector.js';
@@ -66,10 +66,10 @@ const cases = ARC_BENCH.filter((c) => (!args.skill || c.skill === args.skill) &&
 
 /**
  * The model as the game's minds think: thinking, schema arcs and repairs, sampled as its makers recommend. Not marked
- * as seeing images, as a model in the browser is not, so no think is offered the map.
+ * as seeing images, as a model in the browser is not, so no thought is offered the map.
  */
-const thinking = (link:CaseLink) => (director:ArcDirector<SceneCtx>) => director
-	.addProvider(new ModelProvider('model', link).configure({ models: { main: { id: args.model, thinking: true, contextLength: Number(args.context), maxParallel: parallel } } }))
+const reasoning = (link:CaseLink) => (director:ArcDirector<SceneCtx>) => director
+	.addProvider(new ModelProvider('model', link).configure({ models: { main: { id: args.model, reasoning: true, contextLength: Number(args.context), maxParallel: parallel } } }))
 	.withMind({ arcFormat: 'schema', repairRetries: 3 });
 
 console.log(`${cases.length} cases with ${args.model}, ${parallel} at once`);
@@ -79,7 +79,7 @@ await Promise.all(Array.from({ length: parallel }, async () => {
 	for (let c = queue.shift(); c; c = queue.shift()) {
 		const link = new CaseLink(server);
 		const t0 = performance.now();
-		const won = await playArcCase(c, thinking(link)).then((outcome) => outcome === 'success').catch((err:unknown) => err instanceof Error ? err.message : String(err));
+		const won = await playArcCase(c, reasoning(link)).then((outcome) => outcome === 'success').catch((err:unknown) => err instanceof Error ? err.message : String(err));
 		right += won === true ? 1 : 0;
 		const seconds = Math.round((performance.now() - t0) / 1000);
 		console.log(`${won === true ? '✓' : '✗'} ${c.skill} L${c.level} ${c.me.id} ${seconds}s${typeof won === 'string' ? `  ${won}` : ''}`);

@@ -122,12 +122,12 @@ export function rootVerbs(lines:readonly ArcLine[]):[string, number][] {
 	return [...counts];
 }
 
-/** The last of a think's reasoning: a few lines' worth, whole words. */
-export function thoughtTail(thought:string):string {
-	const text = thought.replace(/\s+/g, ' ').trim();
+/** The last of a thought's reasoning: a few lines' worth, whole words. */
+export function reasoningTail(reasoning:string):string {
+	const text = reasoning.replace(/\s+/g, ' ').trim();
 	return text.length > 170 ? `…${text.slice(text.indexOf(' ', text.length - 170) + 1)}` : text;
 }
 
-export function thinkTime(ms:number):string {
+export function thoughtTime(ms:number):string {
 	return `${Math.round(ms).toLocaleString('en-US')} ms`;
 }

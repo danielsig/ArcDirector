@@ -30,7 +30,7 @@ export class GoalsFeature<TCtx = unknown> extends Feature<TCtx> {
 		callEach('onReached', this._onReached, [mind.id, goal as Goal<TCtx>], (entry) => this.director.log(entry));
 	}
 
-	public override beforeThinks({ think }:FeatureTick):void {
+	public override beforeThoughts({ think }:FeatureTick):void {
 		if (!think) {
 			return;
 		}

@@ -382,16 +382,16 @@ describe('TalkFeature muffled speech', () => {
 		assert.equal(guard.events.length, 2);
 	});
 
-	it('keeps a muffled line in short-term memory for two thinks, or until its speaker says another', () => {
+	it('keeps a muffled line in short-term memory for two thoughts, or until its speaker says another', () => {
 		const talk = new TalkFeature({ inRange: () => true, others: (speaker) => ['Guard', 'BridgeKeeper'].filter((id) => id !== speaker), heardAs: () => 'muffled' });
 		const mind = soloCharacter({ id: 'Guard', talk, provider: new FakeProvider(() => ({ content: '', toolCalls: [] })), verbs: new VerbRegistry(), kit: { verbs: [] }, context: () => undefined }).mind!;
 		const caught = ():string[] => mind.memory.talkedOf().filter((line) => line.includes('catch'));
 		talk.say('BridgeKeeper', 'The bridge is down', undefined, 10);
 		internalsOf(mind.memory).absorb();
 		assert.equal(caught().length, 1);
-		mind.memory.thought();
-		assert.equal(caught().length, 1, 'a second think still shows it');
-		mind.memory.thought();
+		mind.memory.thoughtEnded();
+		assert.equal(caught().length, 1, 'a second thought still shows it');
+		mind.memory.thoughtEnded();
 		assert.deepEqual(caught(), [], 'gone after two');
 		talk.say('BridgeKeeper', 'The bridge is down', undefined, 20);
 		internalsOf(mind.memory).absorb();

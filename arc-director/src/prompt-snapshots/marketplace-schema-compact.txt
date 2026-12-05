@@ -2413,7 +2413,7 @@ responseFormat: {
 	},
 	"strict": true
 }
-enableThinking: false
+enableReasoning: false
 
 ## system
 {"steps":[{"verb":"give","item":"gold","to":"Player","quantity":5}]} pays 5 gold; saying so does not. In an offer, gold counts like any item: {"gold":5}. Once you know enough, emit only the Arc JSON, {"steps":[…]}. Arguments sit beside verb. Close every brace. No prose. Available verbs: ring(target) — rings a bell, hush, go_to(target) — heard as footsteps up to 25 paces, follow(target, distance?), flee(from, distance?), wander(until?, seconds?), use(item, target?), pick_up(item, from?), drop(item, to?), give(item, to, quantity?), examine(target), say(text, to?, as?) — as one of whisper/sing/laugh/sob/sigh/scream/shout, wait(seconds?, until?) — seconds at least 0, pass, instead(arc), remember(content, tags?), think(about?) — only inside if/else, set_goal(goal, priority?), drop_goal(goal?), finish_goal(goal?), set_identity(role?, traits?), watch(name, expr), unwatch(name), focus(expr), unfocus(expr), if(cond, arc, else?), when(watch, arc, times?, until?, rearm?), loop(arc, through?, until?, times?, unbreakable?), law(watch?, arc, name?, times?, until?, rearm?) — arc without law, unlaw(name), offer(to?, give?, get?). Tools: recall, observe, earshot, see_map.
@@ -2473,7 +2473,7 @@ responseFormat: {
 		}
 	}
 }
-enableThinking: false
+enableReasoning: false
 
 ## system
 (as in request 1)
@@ -2494,7 +2494,7 @@ Before you act, one thing only: Sum up in one or two short sentences what your l
 model: "fake"
 thread: "Hilde"
 responseFormat: (as in request 1)
-enableThinking: false
+enableReasoning: false
 
 ## system
 (as in request 1)
@@ -2513,7 +2513,7 @@ recall:
 model: "fake"
 thread: "Hilde"
 responseFormat: (as in request 1)
-enableThinking: false
+enableReasoning: false
 
 ## system
 (as in request 1)
@@ -2545,7 +2545,7 @@ Reply with what you do now. Then emit only one valid Arc JSON — no prose. Name
 model: "fake"
 thread: "Hilde"
 responseFormat: (as in request 1)
-enableThinking: false
+enableReasoning: false
 
 ## system
 (as in request 1)

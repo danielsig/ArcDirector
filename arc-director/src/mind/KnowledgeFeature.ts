@@ -8,9 +8,9 @@ import { recallQuery } from './MindMemory.js';
 import { articlesNamedIn, isAboutItem, knowledgeFor, knowledgePages, mentionedArticles, receivedArticles, type KnowledgeSource } from './knowledge.js';
 import { nothingFoundThen } from './prompt.js';
 
-/** Articles shown per think for names said or heard. */
+/** Articles shown per thought for names said or heard. */
 export const DEFAULT_MENTION_CAP = 2;
-/** Thinks before an article shown for a mention may be shown again. */
+/** Thoughts before an article shown for a mention may be shown again. */
 const MENTION_REPEAT = 5;
 /** `recall`'s description where the world has articles, for a mind with `verbs`. */
 function knowledgeRecall(verbs:{ has(name:string):boolean }):string {
@@ -21,7 +21,7 @@ function knowledgeRecall(verbs:{ has(name:string):boolean }):string {
 export type KnowledgeOptions<TCtx = unknown> = {
 	/** The articles, a list or one from a character's context. */
 	pages:KnowledgeSource<TCtx>;
-	/** Most articles shown per think for names said or heard. Default {@link DEFAULT_MENTION_CAP}; 0 shows none. */
+	/** Most articles shown per thought for names said or heard. Default {@link DEFAULT_MENTION_CAP}; 0 shows none. */
 	mentions?:number;
 };
 
@@ -32,8 +32,8 @@ export type KnowledgeOptions<TCtx = unknown> = {
  */
 export class KnowledgeFeature<TCtx = unknown> extends Feature<TCtx> {
 	private _mentions = DEFAULT_MENTION_CAP;
-	/** Per mind: its thinks so far, and the think each article was last shown on for being mentioned. */
-	private readonly _minds = new WeakMap<Mind<TCtx>, { thinks:number; shownOn:Map<string, number> }>();
+	/** Per mind: its thoughts so far, and the thought each article was last shown on for being mentioned. */
+	private readonly _minds = new WeakMap<Mind<TCtx>, { thoughts:number; shownOn:Map<string, number> }>();
 
 	private _pages:KnowledgeSource<TCtx>;
 
@@ -50,9 +50,9 @@ export class KnowledgeFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	public override promptPart(mind:Mind<TCtx>):PromptPart {
-		const marks = this._minds.get(mind) ?? { thinks: 0, shownOn: new Map<string, number>() };
+		const marks = this._minds.get(mind) ?? { thoughts: 0, shownOn: new Map<string, number>() };
 		this._minds.set(mind, marks);
-		marks.thinks += 1;
+		marks.thoughts += 1;
 		return { mentioned: this.mentioned(mind, marks), lastResultArticles: this.failureArticles(mind), section: this.received(mind), recallKnows: this.hasPages(mind) };
 	}
 
@@ -74,9 +74,9 @@ export class KnowledgeFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/**
 	 * Articles for names said or heard lately. Item articles always say whether this mind carries one. The article text
-	 * itself is not repeated within a few thinks.
+	 * itself is not repeated within a few thoughts.
 	 */
-	private mentioned(mind:Mind<TCtx>, marks:{ thinks:number; shownOn:Map<string, number> }):string {
+	private mentioned(mind:Mind<TCtx>, marks:{ thoughts:number; shownOn:Map<string, number> }):string {
 		const talked = mind.memory.talkedOf().join('\n');
 		const ctx = this._mentions > 0 && talked.trim() ? internalsOf(mind).worldContext() : undefined;
 		if (ctx === undefined) {
@@ -91,8 +91,8 @@ export class KnowledgeFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 			const name = entry.name.trim();
 			const carried = entry.item && bag ? ` (${isAboutItem(entry, bag) ? 'you carry one' : 'you carry none'})` : '';
-			if (marks.thinks - (marks.shownOn.get(name) ?? -Infinity) > MENTION_REPEAT) {
-				marks.shownOn.set(name, marks.thinks);
+			if (marks.thoughts - (marks.shownOn.get(name) ?? -Infinity) > MENTION_REPEAT) {
+				marks.shownOn.set(name, marks.thoughts);
 				lines.push(`- ${name}${carried}: ${entry.text.trim()}`);
 			}
 			else if (carried) {
@@ -112,7 +112,7 @@ export class KnowledgeFeature<TCtx = unknown> extends Feature<TCtx> {
 		return reason && ctx !== undefined ? articlesNamedIn(knowledgePages(this._pages, ctx), reason) : '';
 	}
 
-	/** Articles for what came into the voice's hands since its last think. */
+	/** Articles for what came into the voice's hands since its last thought. */
 	private received(mind:Mind<TCtx>):string {
 		const voice = mind.voice;
 		const me = voice.prevMe ? voice.catalog?.()?.me : undefined;

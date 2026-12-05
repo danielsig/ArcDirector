@@ -44,7 +44,7 @@ export type CollectiveJSON = ArcRunnerJSON & {
 export type CollectiveFields<TCtx> = RunnerFields<TCtx> & {
 	/** Its characters, in order. */
 	setCharacters(characters:Character<TCtx>[]):void;
-	/** The commander left: drop the post, stop the think it was the voice for, and tell the host. */
+	/** The commander left: drop the post, stop the thought it was the voice for, and tell the host. */
 	vacate(character:Character<TCtx>):void;
 	/** A saved collective's runner part. Its persona, mind and characters are rebuilt by the director. */
 	load(json:CollectiveJSON):void;
@@ -207,13 +207,13 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		return this;
 	}
 
-	/** The commander left: drop the post, stop the think it was the voice for, and tell the host. */
+	/** The commander left: drop the post, stop the thought it was the voice for, and tell the host. */
 	private vacate(character:Character<TCtx>):void {
 		if (this._commander !== character) {
 			return;
 		}
 		this._commander = null;
-		this.mind.abortThink();
+		this.mind.abortThought();
 		internalsOf(this._director).tell('onCommanderVacant', this, character);
 	}
 

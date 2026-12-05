@@ -1,13 +1,13 @@
-import { FAMILY_TAGS, thinkTags, type ThoughtTags } from './models.js';
+import { FAMILY_TAGS, reasoningTags, type ReasoningTags } from './models.js';
 import type { ChatMessage } from './provider.js';
 
 /**
  * Prefills for the model's reasoning channel.
- * Lifted from the LM Studio imageVision plugin: close an empty thought in the tags the model's prompt template writes,
+ * Lifted from the LM Studio imageVision plugin: close empty reasoning in the tags the model's prompt template writes,
  * or use the Harmony `to=user` assistant header from the template.
  */
 /** `<think>`'s kin some templates write instead. */
-const THINK_KIN_RE = /<(redacted_thinking|thinking)>/i;
+const REASONING_KIN_RE = /<(redacted_thinking|thinking)>/i;
 export const PREFILL_MARKER = '§PREFILL§';
 const TURN_OPEN_TOKENS = ['<|start|>', '<|im_start|>', '<|start_header_id|>', '<start_of_turn>', '<|turn>', '<｜Assistant｜>'];
 
@@ -37,10 +37,10 @@ function turnSuffix(s:string):string {
 	return at >= 0 ? s.slice(at) : '';
 }
 
-/** The tags `text` (a template's) writes a thought in: a family's, or `<think>`'s kin; undefined for none. */
-function tagsIn(text:string):ThoughtTags | undefined {
-	const kin = THINK_KIN_RE.exec(text)?.[1];
-	return FAMILY_TAGS.find((tags) => text.includes(tags.open)) ?? (kin ? thinkTags(kin) : undefined);
+/** The tags `text` (a template's) writes reasoning in: a family's, or `<think>`'s kin; undefined for none. */
+function tagsIn(text:string):ReasoningTags | undefined {
+	const kin = REASONING_KIN_RE.exec(text)?.[1];
+	return FAMILY_TAGS.find((tags) => text.includes(tags.open)) ?? (kin ? reasoningTags(kin) : undefined);
 }
 
 function templateParts(generation:string, withAssistant:string):{ asstHeader:string; genTail:string } {
@@ -53,7 +53,7 @@ function templateParts(generation:string, withAssistant:string):{ asstHeader:str
  * Prefill that skips the model's reasoning channel, derived from its prompt template.
  * Take the last turn-open token before a marked assistant message — not a common-prefix
  * split, which slices through a shared `<|start|>assistant` and drops `to=user`.
- * Harmony `to=user` wins over think-tag detection (LM Studio may inject those when
+ * Harmony `to=user` wins over reasoning-tag detection (LM Studio may inject those when
  * reasoning is on).
  */
 export function prefillFromTemplates(generation:string, withAssistant:string):string | null {
@@ -63,7 +63,7 @@ export function prefillFromTemplates(generation:string, withAssistant:string):st
 	}
 	const tags = tagsIn(genTail);
 	if (tags) {
-		return tags.thought('');
+		return tags.reasoning('');
 	}
 	if (asstHeader && asstHeader !== genTail) {
 		return asstHeader;
@@ -71,7 +71,7 @@ export function prefillFromTemplates(generation:string, withAssistant:string):st
 	return null;
 }
 
-export function clearAssistantThinkCache():void {
+export function clearAssistantReasoningCache():void {
 	prefillByModelKey.clear();
 }
 

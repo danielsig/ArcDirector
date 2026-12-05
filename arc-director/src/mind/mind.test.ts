@@ -28,8 +28,8 @@ import type { TalkSense } from './talk.js';
 import { MapFeature } from './MapFeature.js';
 import { KnowledgeFeature } from './KnowledgeFeature.js';
 import { mindTools } from './mind.js';
-import type { MindEvent, Sense, ThinkEvent, ToolSpec } from './mind-types.js';
-import { PriorityThinkQueue } from '../think/queue.js';
+import type { MindEvent, Sense, ThoughtEvent, ToolSpec } from './mind-types.js';
+import { PriorityMindQueue } from '../think/queue.js';
 import { buildCatalog, dummyEntity, SampleCache } from '../expr/index.js';
 
 /** Every stock verb: registered, and in the kit. */
@@ -248,7 +248,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -294,7 +294,7 @@ describe('Agent', () => {
 			tools: {},
 			context: () => ({ paragraph: scene }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -322,7 +322,7 @@ describe('Agent', () => {
 			tools: {},
 			context: () => ({ paragraph: 'empty grass.' }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -351,7 +351,7 @@ describe('Agent', () => {
 			tools: {},
 			context: () => ({ paragraph: 'empty grass.' }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -379,7 +379,7 @@ describe('Agent', () => {
 			tools: {},
 			context: () => ({ paragraph: 'empty grass.' }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -549,7 +549,7 @@ describe('Agent', () => {
 		assert.match(last[3], /\(observe is a tool, not a function: write the expression itself, e\.g\. until=isNear\(me, Well, 3\)/);
 	});
 
-	it('runs a tool a thought wrote and never got to call, else asks once for the Arc, before it gives up', async () => {
+	it('runs a tool its reasoning wrote and never got to call, else asks once for the Arc, before it gives up', async () => {
 		const run = async (replies:{ content:string; reasoning?:string }[]):Promise<{ lasts:string[]; arc:Arc | null; err?:string }> => {
 			const lasts:string[] = [];
 			const provider = new FakeProvider((req) => {
@@ -611,7 +611,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			arcFormat: 'text',
@@ -629,7 +629,7 @@ describe('Agent', () => {
 
 	it('skips a rethink that would see nothing new, elapsed times aside, and counts it as done', async () => {
 		let asked = 0;
-		const ends:ThinkEvent[] = [];
+		const ends:ThoughtEvent[] = [];
 		const agent = soloCharacter<Ctx>({
 			id: 'Guard',
 			identity: { role: 'guard' },
@@ -642,11 +642,11 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			skipStrategic: true,
 			toolRounds: 0,
 			arcFormat: 'text',
-			thinkWatch: () => (event) => {
+			thoughtWatch: () => (event) => {
 				if (event.kind === 'end') {
 					ends.push(event);
 				}
@@ -655,7 +655,7 @@ describe('Agent', () => {
 		assert.ok(await agent.mind!.tick(1));
 		assert.equal(await agent.mind!.tick(2), null);
 		assert.equal(asked, 1, 'no second request');
-		assert.equal(agent.mind!.lastTacticalTimestamp, 2, 'it counts as a think');
+		assert.equal(agent.mind!.lastTacticalTimestamp, 2, 'it counts as a thought');
 		const last = ends.at(-1);
 		assert.equal(last?.kind === 'end' && last.skipped, true);
 		agent.mind!.pushEvent({ kind: 'HeardSpeech', text: 'Bram: hello', major: true });
@@ -685,7 +685,7 @@ describe('Agent', () => {
 				return { status: 'ok', verb: step.verb };
 			},
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			arcFormat: 'text',
 		});
@@ -699,7 +699,7 @@ describe('Agent', () => {
 		assert.deepEqual(ran, ['go_to', 'say'], 'the rest, once written, and nothing twice');
 	});
 
-	it('takes a line it hears before its reply begins the Arc into the think, up to its limit, and never once the Arc has begun', async () => {
+	it('takes a line it hears before its reply begins the Arc into the thought, up to its limit, and never once the Arc has begun', async () => {
 		const asked:ChatRequest['messages'][] = [];
 		const line = (n:number):string => `Bram says to you: "Line ${n}"`;
 		const agent:Character<Ctx> = soloCharacter<Ctx>({
@@ -722,7 +722,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			skipStrategic: true,
 			toolRounds: 0,
 			arcFormat: 'text',
@@ -732,12 +732,12 @@ describe('Agent', () => {
 		assert.equal(asked[1].at(-2)?.content, 'Where to go?');
 		assert.match(String(asked[1].at(-1)?.content), /^While you thought, you heard:\nBram says to you: "Line 1"\nThink on with that in mind\. Then emit/);
 		await agent.mind!.tick(2);
-		assert.match(String(asked[2][1].content), /Line 2/, 'line 2 waited for the next think');
+		assert.match(String(asked[2][1].content), /Line 2/, 'line 2 waited for the next thought');
 		assert.equal(asked.length, 3);
 		assert.deepEqual(agent.mind!.events().map((e) => e.text), [line(3)], 'line 3 came once the Arc had begun');
 	});
 
-	it('takes an offer made to it into the think as it takes a line', async () => {
+	it('takes an offer made to it into the thought as it takes a line', async () => {
 		const asked:ChatRequest['messages'][] = [];
 		const agent:Character<Ctx> = soloCharacter<Ctx>({
 			id: 'Guard',
@@ -752,7 +752,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			skipStrategic: true,
 			toolRounds: 0,
 			arcFormat: 'text',
@@ -782,7 +782,7 @@ describe('Agent', () => {
 			},
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			skipStrategic: true,
 			toolRounds: 2,
 			areLookupsKept: () => false,
@@ -792,11 +792,11 @@ describe('Agent', () => {
 		assert.equal(asked.length, 2, 'the line stopped nothing: it joined the answer');
 		assert.deepEqual(asked[1].slice(-2).map((m) => m.role), ['tool', 'user']);
 		assert.equal(asked[1].at(-1)?.content, 'While you thought, you heard:\nBram says to you: "Hurry"');
-		assert.deepEqual(agent.mind!.events().map((e) => e.text), ['A crow lands.'], 'what it did not take in waits for the next think');
+		assert.deepEqual(agent.mind!.events().map((e) => e.text), ['A crow lands.'], 'what it did not take in waits for the next thought');
 	});
 
-	it('wakes again for a line it took in when the think then fails', async () => {
-		const queue = new PriorityThinkQueue({ processInterval: 0 });
+	it('wakes again for a line it took in when the thought then fails', async () => {
+		const queue = new PriorityMindQueue({ processInterval: 0 });
 		const woke:string[] = [];
 		const enqueue = queue.enqueueMajor.bind(queue);
 		queue.enqueueMajor = (id, force, kind) => {
@@ -819,7 +819,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			queue,
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			skipStrategic: true,
 			toolRounds: 0,
 			repairRetries: 0,
@@ -827,7 +827,7 @@ describe('Agent', () => {
 		});
 		await assert.rejects(agent.mind!.tick(1));
 		assert.equal(asked, 2, 'the line was taken in');
-		assert.deepEqual(woke, ['HeardSpeech'], 'woken once, as the think ended');
+		assert.deepEqual(woke, ['HeardSpeech'], 'woken once, as the thought ended');
 		assert.deepEqual(agent.mind!.events().map((e) => e.text), ['Bram says to you: "Hi"']);
 	});
 
@@ -854,7 +854,7 @@ describe('Agent', () => {
 				return { status: 'ok', verb: step.verb };
 			},
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 1,
 			repairRetries: 0,
 			arcFormat: 'text',
@@ -880,7 +880,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 1,
 			arcFormat: 'text',
 			vision: true,
@@ -914,7 +914,7 @@ describe('Agent', () => {
 				return { status: 'ok', verb: step.verb };
 			},
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 1,
 			arcFormat: 'text',
@@ -926,7 +926,7 @@ describe('Agent', () => {
 		assert.deepEqual(ran, ['go_to', 'say'], 'the first step ran once, then only the rest');
 	});
 
-	it('does not warn about a repeat when something new came in since the last think', async () => {
+	it('does not warn about a repeat when something new came in since the last thought', async () => {
 		let warned = false;
 		const agent = soloCharacter<Ctx>({
 			id: 'Guard',
@@ -941,7 +941,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			arcFormat: 'text',
@@ -1010,7 +1010,7 @@ describe('Agent', () => {
 		assert.equal(arc?.[0].verb, 'go_to');
 	});
 
-	it('refuses the same lookup again in a later think', async () => {
+	it('refuses the same lookup again in a later thought', async () => {
 		const results:string[] = [];
 		const provider = new FakeProvider((req) => {
 			const tool = req.messages.find((m) => m.role === 'tool');
@@ -1028,7 +1028,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			arcFormat: 'text',
 			toolRounds: 2,
 			areLookupsKept: () => false,
@@ -1042,7 +1042,7 @@ describe('Agent', () => {
 		assert.match(results[1] ?? '', /Duplicate call/);
 	});
 
-	it('keeps an event that arrives while the model answers for the next think', async () => {
+	it('keeps an event that arrives while the model answers for the next thought', async () => {
 		const users:string[] = [];
 		const provider = new FakeProvider((req) => {
 			users.push(String(req.messages[1]?.content));
@@ -1059,7 +1059,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			arcFormat: 'text',
 			toolRounds: 0,
 			repairRetries: 0,
@@ -1086,7 +1086,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			arcFormat: 'text',
 			toolRounds: 0,
 			repairRetries: 0,
@@ -1116,7 +1116,7 @@ describe('Agent', () => {
 				...perception(),
 				context: () => ({ paragraph: paragraph() }),
 				model: 'fake',
-				minThinkInterval: 0,
+				minThoughtInterval: 0,
 				arcFormat: 'json',
 				toolRounds: 2,
 				repairRetries: 0,
@@ -1142,7 +1142,7 @@ describe('Agent', () => {
 		assert.match(description(mute[0]), /If it finds nothing, act on what you have\./);
 	});
 
-	it('tells the think after three talk-only arcs to stop talking and act, with every tool still offered', async () => {
+	it('tells the thought after three talk-only arcs to stop talking and act, with every tool still offered', async () => {
 		const firstTurns:{ choice?:string; user:string; tools:string[] }[] = [];
 		let n = 0;
 		const provider = new FakeProvider((req) => {
@@ -1161,7 +1161,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			arcFormat: 'text',
 			toolRounds: 2,
 			repairRetries: 0,
@@ -1172,12 +1172,12 @@ describe('Agent', () => {
 			await agent.mind!.tick(t * 10);
 		}
 		assert.deepEqual(firstTurns.map((turn) => turn.choice), ['auto', 'auto', 'auto', 'auto']);
-		assert.match(firstTurns[3].user, /only talked or waited for 3 thinks\. Stop talking: take the next step toward your goal/);
+		assert.match(firstTurns[3].user, /only talked or waited the last 3 times you thought\. Stop talking: take the next step toward your goal/);
 		assert.equal(firstTurns[2].user.includes('Stop talking'), false);
 		assert.deepEqual(firstTurns[3].tools, firstTurns[2].tools, 'no lookup is forced: it may act at once');
 	});
 
-	it('refuses a repeated tool call in one think and offers that tool no more', async () => {
+	it('refuses a repeated tool call in one thought and offers that tool no more', async () => {
 		const seen:ChatRequest[] = [];
 		let runs = 0;
 		const provider = new FakeProvider((req) => {
@@ -1219,12 +1219,12 @@ describe('Agent', () => {
 		assert.equal(runs, 1);
 		assert.equal(arc?.[0].verb, 'go_to');
 		const results = seen[2].messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
-		assert.equal(results[1], 'REFUSED: you already called count("x") in this think and got its answer above. Repeating a call is a mistake. count is disabled until your next think: use what you have, ask someone, or act.');
+		assert.equal(results[1], 'REFUSED: you already called count("x") and got its answer above. Repeating a call is a mistake. count is disabled for now: use what you have, ask someone, or act.');
 		assert.deepEqual(seen.map((req) => req.tools?.some((tool) => tool.name === 'count')), [true, true, false], 'the refused tool is not offered again');
 	});
 
-	it('refuses any call of a tool refused this think, and drops it from the reply schema', async () => {
-		assert.equal(refusedCall('recall', '{"query":"bread"}', false), 'REFUSED: recall is disabled until your next think: use what you have, ask someone, or act.');
+	it('refuses any call of a tool refused this thought, and drops it from the reply schema', async () => {
+		assert.equal(refusedCall('recall', '{"query":"bread"}', false), 'REFUSED: recall is disabled for now: use what you have, ask someone, or act.');
 		const seen:ChatRequest[] = [];
 		const provider = new FakeProvider((req) => {
 			seen.push(req);
@@ -1385,7 +1385,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1436,7 +1436,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			catalog: () => buildCatalog({ me: dummyEntity('me'), others: [], items: [], cache: new SampleCache(), inventory: (who) => (who.id === 'me' ? carried : []) }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			arcFormat: 'text',
 			toolRounds: 0,
 			repairRetries: 0,
@@ -1486,7 +1486,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			arcFormat: 'text',
 			talk,
 			toolRounds: 0,
@@ -1521,7 +1521,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			arcFormat: 'text',
 			talk,
 			toolRounds: 0,
@@ -1553,7 +1553,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			arcFormat: 'text',
 			talk,
 			toolRounds: 0,
@@ -1593,7 +1593,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			arcFormat: 'text',
 			talk: new WaysTalk({ inRange: () => false, others: () => [] }, (ids) => ids.map(() => blocked)),
 			toolRounds: 0,
@@ -1650,7 +1650,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			arcFormat: 'text',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1737,7 +1737,7 @@ describe('Agent', () => {
 		assert.equal(calls, 2);
 	});
 
-	it('keeps heard speech in the conversation on later thinks', async () => {
+	it('keeps heard speech in the conversation on later thoughts', async () => {
 		const users:string[] = [];
 		const provider = new FakeProvider((req) => {
 			const last = req.messages[req.messages.length - 1];
@@ -1753,7 +1753,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1787,7 +1787,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1836,7 +1836,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			talk,
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1856,7 +1856,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			talk,
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1886,7 +1886,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1911,7 +1911,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			execute: async () => ({ status: 'ok' }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1935,7 +1935,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1962,7 +1962,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -2004,7 +2004,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -2035,7 +2035,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			skipStrategic: true,
@@ -2061,7 +2061,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -2455,7 +2455,7 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 		});
@@ -2477,7 +2477,7 @@ describe('Agent', () => {
 		assert.equal(json.mind!.thinkAbout?.length, 200);
 	});
 
-	it('runs a think in an else block once the step it tests has failed', async () => {
+	it('runs a think() in an else block once the step it tests has failed', async () => {
 		const provider = new FakeProvider(() => ({
 			content: JSON.stringify({ steps: [{ verb: 'if', cond: [{ verb: 'go_to', target: 'EastGate' }], arc: [{ verb: 'wait' }], else: [{ verb: 'think', about: 'how to open it' }] }] }),
 			toolCalls: [],
@@ -2491,7 +2491,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			execute: async (step) => ({ status: step.verb === 'go_to' ? 'failed' : 'ok', verb: step.verb }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 		});
@@ -2500,7 +2500,7 @@ describe('Agent', () => {
 		await waitUntil(() => agent.toJSON().mind!.thinkAbout === 'how to open it');
 	});
 
-	it('turns down a think at the root of a reply, and keeps the step it began', async () => {
+	it('turns down a think() at the root of a reply, and keeps the step it began', async () => {
 		const provider = new FakeProvider(() => ({
 			content: JSON.stringify({ steps: [{ verb: 'go_to', target: 'EastGate' }, { verb: 'think', about: 'which key' }] }),
 			toolCalls: [],
@@ -2514,7 +2514,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			execute: async (step) => ({ status: 'ok', verb: step.verb }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 		});
@@ -2536,7 +2536,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			execute: async (step) => (step.verb === 'go_to' ? { status: 'failed', verb: 'go_to', reason: 'the gate is shut' } : { status: 'ok', verb: step.verb }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 		});
 		await agent.mind!.tick(1);
@@ -2544,7 +2544,7 @@ describe('Agent', () => {
 		assert.deepEqual([agent.mind!.lastResult?.status, agent.mind!.lastResult?.verb], ['failed', 'go_to']);
 	});
 
-	it('lets a think stand in a host verb of its own once explicitThinkAllowedInside lists it', async () => {
+	it('lets a think() stand in a host verb of its own once explicitThinkAllowedInside lists it', async () => {
 		const prompts:string[] = [];
 		const provider = new FakeProvider((req) => {
 			prompts.push(chatContentText(req.messages[0].content));
@@ -2561,7 +2561,7 @@ describe('Agent', () => {
 			context: () => ({ paragraph: paragraph() }),
 			execute: async (step) => ({ status: 'ok', verb: step.verb }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			arcFormat: 'text',
@@ -2571,8 +2571,8 @@ describe('Agent', () => {
 		assert.match(prompts[0], /NEVER write `think` in the steps; only inside if\/else or maybe\./,'choose is withheld without a System One');
 	});
 
-	it('tick occupies a think slot; enact arms wait(until) and notes the queue', async () => {
-		const think = { queue: new PriorityThinkQueue({ processInterval: 0 }), minThinkInterval: 0 };
+	it('tick occupies a thought slot; enact arms wait(until) and notes the queue', async () => {
+		const think = { queue: new PriorityMindQueue({ processInterval: 0 }), minThoughtInterval: 0 };
 		const q = think.queue;
 		const provider = new FakeProvider(() => ({
 			content: JSON.stringify({ steps: [{ verb: 'go_to', target: 'EastGate', then: 'always' }, { verb: 'wait', until: 'hasHeard' }] }),
@@ -2609,12 +2609,12 @@ describe('Agent', () => {
 			hasHeard: true,
 		});
 		assert.ok(q.scoreWatches('Guard', cat) > 0.05);
-		q.beginThink('Guard');
+		q.beginThought('Guard');
 		assert.equal(q.scoreWatches('Guard', cat), 0);
 	});
 
-	it('thinkNow skips minThinkInterval and occupies the think slot', async () => {
-		const think = { queue: new PriorityThinkQueue({ processInterval: 0 }), minThinkInterval: 0 };
+	it('thinkNow skips minThoughtInterval and occupies the thought slot', async () => {
+		const think = { queue: new PriorityMindQueue({ processInterval: 0 }), minThoughtInterval: 0 };
 		const q = think.queue;
 		const agent = soloCharacter<Ctx>({
 			id: 'Guard',
@@ -2629,7 +2629,7 @@ describe('Agent', () => {
 			execute: async (step) => ({ status: 'ok', verb: step.verb }),
 			...think,
 			autoEnact: false,
-			minThinkInterval: 30,
+			minThoughtInterval: 30,
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 0,
@@ -2646,10 +2646,10 @@ describe('Agent', () => {
 		assert.equal(q.isThinking('Guard'), false);
 	});
 
-	it('replaces a live arc when the current verb did not change during think', async () => {
-		const think = { queue: new PriorityThinkQueue({ processInterval: 0 }), minThinkInterval: 0 };
+	it('replaces a live arc when the current verb did not change during a thought', async () => {
+		const think = { queue: new PriorityMindQueue({ processInterval: 0 }), minThoughtInterval: 0 };
 		let releaseGoTo:(()=>void) | undefined;
-		const chats:Array<{ enableThinking?:boolean; user:string }> = [];
+		const chats:Array<{ enableReasoning?:boolean; user:string }> = [];
 		const replies = [
 			JSON.stringify({ steps: [{ verb: 'go_to', target: 'EastGate' }] }),
 			JSON.stringify({ steps: [{ verb: 'wait' }] }),
@@ -2657,7 +2657,7 @@ describe('Agent', () => {
 		const provider = new FakeProvider((req) => {
 			const lastUser = [...req.messages].reverse().find((m) => m.role === 'user');
 			chats.push({
-				enableThinking: req.enableThinking,
+				enableReasoning: req.enableReasoning,
 				user: chatContentText(lastUser?.content),
 			});
 			return { content: replies.shift() ?? '', toolCalls: [] };
@@ -2682,7 +2682,7 @@ describe('Agent', () => {
 				releaseGoTo?.();
 			},
 			...think,
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 0,
@@ -2693,12 +2693,12 @@ describe('Agent', () => {
 		assert.equal(next?.[0].verb, 'wait');
 		assert.equal(agent.mind!.lastArc?.[0].verb, 'wait');
 		assert.equal(chats.length, 2);
-		assert.equal(chats[1]?.enableThinking, true, 'a fresh think asks for the mind\'s own thinking');
+		assert.equal(chats[1]?.enableReasoning, true, 'a fresh thought asks for the mind\'s own thinking');
 		assert.equal(chats[1]?.user.includes('live verb changed'), false);
 	});
 
 	it('shows a lone mind the program it runs, and pass keeps that program going', async () => {
-		const think = { queue: new PriorityThinkQueue({ processInterval: 0 }), minThinkInterval: 0 };
+		const think = { queue: new PriorityMindQueue({ processInterval: 0 }), minThoughtInterval: 0 };
 		const users:string[] = [];
 		const walks:unknown[] = [];
 		let aborted = 0;
@@ -2735,7 +2735,7 @@ describe('Agent', () => {
 				stop();
 			},
 			...think,
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 0,
@@ -2788,8 +2788,8 @@ describe('Agent', () => {
 					aborted += 1;
 					stop();
 				},
-				queue: new PriorityThinkQueue({ processInterval: 0 }),
-				minThinkInterval: 0,
+				queue: new PriorityMindQueue({ processInterval: 0 }),
+				minThoughtInterval: 0,
 				model: 'fake',
 				toolRounds: 0,
 				repairRetries: 0,
@@ -2801,7 +2801,7 @@ describe('Agent', () => {
 			await agent.mind!.tick(2);
 			assert.ok(users[1].includes(`To speak and keep it running, reply with only the say: ${format === 'json' ? '{"steps":[{"verb":"say","text":"…"}]}' : 'say("…")'}. A law, watch or remember runs beside it too.\n`), users[1]);
 			assert.deepEqual([walks, aborted], [['EastGate'], before], 'a reply without instead waits for the walk under way');
-			// A think that begins a program runs on with it.
+			// A thought that begins a program runs on with it.
 			void agent.mind!.tick(3);
 			await waitUntil(() => walks.length === 2);
 			assert.deepEqual(walks, ['EastGate', 'Well'], 'instead stops the walk at once');
@@ -2825,8 +2825,8 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			execute: (step) => (step.verb === 'go_to' ? new Promise<ArcResult>(() => undefined) : Promise.resolve({ status: 'ok', verb: step.verb })),
-			queue: new PriorityThinkQueue({ processInterval: 0 }),
-			minThinkInterval: 0,
+			queue: new PriorityMindQueue({ processInterval: 0 }),
+			minThoughtInterval: 0,
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 0,
@@ -2856,8 +2856,8 @@ describe('Agent', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			execute: (step) => (step.verb === 'go_to' || step.verb === 'wait' ? new Promise<ArcResult>(() => undefined) : Promise.resolve({ status: 'ok', verb: step.verb })),
-			queue: new PriorityThinkQueue({ processInterval: 0 }),
-			minThinkInterval: 0,
+			queue: new PriorityMindQueue({ processInterval: 0 }),
+			minThoughtInterval: 0,
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 0,
@@ -2890,13 +2890,13 @@ describe('repairs, mind verbs, and names', () => {
 	}
 
 	it('repairs a truncated reply without parsing it or reasoning', async () => {
-		const thinking:Array<boolean | undefined> = [];
+		const reasoning:Array<boolean | undefined> = [];
 		const provider = new FakeProvider((req) => {
-			thinking.push(req.enableThinking);
-			if (thinking.length === 1) {
+			reasoning.push(req.enableReasoning);
+			if (reasoning.length === 1) {
 				return { content: 'go_to(Kee', toolCalls: [], truncated: true };
 			}
-			if (thinking.length === 2) {
+			if (reasoning.length === 2) {
 				assert.match(String(req.messages.at(-1)?.content), /cut off at the token limit/);
 				assert.equal(req.messages.some((m) => String(m.content).includes('go_to(Kee')), false);
 				return { content: 'nonsense(', toolCalls: [] };
@@ -2905,14 +2905,14 @@ describe('repairs, mind verbs, and names', () => {
 		});
 		const arc = await agentOf(provider).mind!.tick(1);
 		assert.equal(arc?.[0].args.target, 'EastGate');
-		assert.deepEqual(thinking, [true, false, false]);
+		assert.deepEqual(reasoning, [true, false, false]);
 	});
 
-	it('answers from a thought the thinking budget cut short, without thinking again', async () => {
-		const thinking:(boolean | undefined)[] = [];
+	it('answers from reasoning the reasoning budget cut short, without reasoning again', async () => {
+		const reasoning:(boolean | undefined)[] = [];
 		const provider = new FakeProvider((req) => {
-			thinking.push(req.enableThinking);
-			if (thinking.length === 1) {
+			reasoning.push(req.enableReasoning);
+			if (reasoning.length === 1) {
 				return { content: null, reasoning: 'The bridge is closed, so the EastGate is the way out', toolCalls: [], truncated: true };
 			}
 			assert.equal(req.messages.at(-2)?.role, 'assistant');
@@ -2922,26 +2922,26 @@ describe('repairs, mind verbs, and names', () => {
 		});
 		const arc = await agentOf(provider).mind!.tick(1);
 		assert.equal(arc?.[0].args.target, 'EastGate');
-		assert.deepEqual(thinking, [true, false]);
+		assert.deepEqual(reasoning, [true, false]);
 	});
 
-	it('thinks again after a tool answers the turn that answered a thought cut short', async () => {
+	it('thinks again after a tool answers the turn that answered reasoning cut short', async () => {
 		const replies:ChatResponse[] = [
 			{ content: null, reasoning: 'Where is the EastGate?', toolCalls: [], truncated: true },
 			{ content: null, toolCalls: [{ id: 'c1', name: 'count', arguments: '{}' }] },
 			{ content: 'go_to(EastGate)', toolCalls: [] },
 		];
-		const thinking:(boolean | undefined)[] = [];
+		const reasoning:(boolean | undefined)[] = [];
 		const provider = new FakeProvider((req) => {
-			thinking.push(req.enableThinking);
+			reasoning.push(req.enableReasoning);
 			return replies.shift()!;
 		});
 		const tools = { count: { description: 'Counts.', parameters: { type: 'object', properties: {} }, handler: async () => 1 } };
 		await agentOf(provider, { tools, toolRounds: 2 }).mind!.tick(1);
-		assert.deepEqual(thinking, [true, false, true]);
+		assert.deepEqual(reasoning, [true, false, true]);
 	});
 
-	it('spends no repair on a thought cut short', async () => {
+	it('spends no repair on reasoning cut short', async () => {
 		const replies:ChatResponse[] = [
 			{ content: null, reasoning: 'The bridge is closed', toolCalls: [], truncated: true },
 			{ content: 'go_to(', toolCalls: [] },
@@ -3037,7 +3037,7 @@ describe('arcFormat schema', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			strategicInterval: 0,
 			repairRetries: 0,
 			arcFormat: 'schema',
@@ -3054,7 +3054,7 @@ describe('arcFormat schema', () => {
 		assert.equal(seen[0].tools, undefined);
 		assert.equal(seen[0].toolChoice, undefined);
 		const system = chatContentText(seen[0].messages[0].content);
-		assert.match(system, /Tools this think:\n- \{"tool":"recall","query":"…"\} — [^\n]+\n- \{"tool":"observe","expr":"…"\} — [^\n]+\nCall one by replying \{"tool":"recall","query":"…"\}\./, 'each as the reply that calls it, with what it is for');
+		assert.match(system, /Tools you can call now:\n- \{"tool":"recall","query":"…"\} — [^\n]+\n- \{"tool":"observe","expr":"…"\} — [^\n]+\nCall one by replying \{"tool":"recall","query":"…"\}\./, 'each as the reply that calls it, with what it is for');
 		assert.doesNotMatch(system, /Example: your goal is to get Bread/, 'no worked lookup of world knowledge where the world has none');
 		const schema = seen[0].responseFormat!.schema as { anyOf:{ properties:{ tool?:{ const:string } } }[] };
 		assert.deepEqual(schema.anyOf.slice(0, -1).map((branch) => branch.properties.tool?.const), ['recall', 'observe']);
@@ -3090,20 +3090,20 @@ describe('arcFormat schema', () => {
 		const repaired = schemaGuard([JSON.stringify({ tool: 'observe', expr: 'x' }), steps], seen, { hideObserve: true, repairRetries: 1 });
 		assert.equal((await repaired.mind!.tick(1))?.[0].verb, 'go_to');
 		assert.match(chatContentText(seen[1].messages.at(-1)?.content), /observe is not a tool you have/);
-		assert.equal(seen[1].enableThinking, false, 'a repair does not reason again');
+		assert.equal(seen[1].enableReasoning, false, 'a repair does not reason again');
 	});
 
-	it('lets a repair think as many tokens as `repairThinkingBudget`, and not at all at 0 or less', async () => {
-		const repairOf = async (repairThinkingBudget:number):Promise<ChatRequest[]> => {
+	it('lets a repair reason as many tokens as `repairReasoningBudget`, and not at all at 0 or less', async () => {
+		const repairOf = async (repairReasoningBudget:number):Promise<ChatRequest[]> => {
 			const seen:ChatRequest[] = [];
-			await schemaGuard([JSON.stringify({ tool: 'observe', expr: 'x' }), steps], seen, { hideObserve: true, repairRetries: 1, repairThinkingBudget }).mind!.tick(1);
+			await schemaGuard([JSON.stringify({ tool: 'observe', expr: 'x' }), steps], seen, { hideObserve: true, repairRetries: 1, repairReasoningBudget }).mind!.tick(1);
 			return seen;
 		};
 		const [first, repair] = await repairOf(100);
-		assert.equal(first.thinkingBudget, undefined, 'only a repair');
-		assert.deepEqual([repair.thinkingBudget, repair.enableThinking], [100, first.enableThinking]);
+		assert.equal(first.reasoningBudget, undefined, 'only a repair');
+		assert.deepEqual([repair.reasoningBudget, repair.enableReasoning], [100, first.enableReasoning]);
 		const [, off] = await repairOf(-1);
-		assert.deepEqual([off.thinkingBudget, off.enableThinking], [undefined, false]);
+		assert.deepEqual([off.reasoningBudget, off.enableReasoning], [undefined, false]);
 	});
 
 	it('reads a verb the schema allows but this kit does not as a repair', async () => {
@@ -3180,7 +3180,7 @@ describe('a verb that never ends', () => {
 					return { status: 'ok', verb: step.verb };
 				},
 				model: 'fake',
-				minThinkInterval: 0,
+				minThoughtInterval: 0,
 				toolRounds: 0,
 				repairRetries: 1,
 				repairPerStep: true,
@@ -3208,7 +3208,7 @@ describe('a verb that never ends', () => {
 			...perception(),
 			context: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 1,
 			repairPerStep: true,
@@ -3242,7 +3242,7 @@ describe('a verb that never ends', () => {
 				return new Promise<ArcResult>(() => {});
 			},
 			model: 'fake',
-			minThinkInterval: 0,
+			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 1,
 			arcFormat: 'text',

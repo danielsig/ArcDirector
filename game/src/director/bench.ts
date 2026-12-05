@@ -2,7 +2,7 @@ import { BrowserProvider, HttpProvider, type ArcDirector, JevSystemOne, ModelSys
 import { ARC_BENCH, benchArcs, benchSystemOne, DECISION_BENCH, type BenchScore } from 'arc-director/bench';
 import type { HudModelOption } from '../ui/hud-model';
 import { prefs, type Prefs } from '../prefs';
-import { addThinking, addXAIThinking, XAI } from './adapter';
+import { addReasoning, addXAIReasoning, XAI } from './adapter';
 import { HOSTED } from './hosted';
 import { BROWSER_MODELS, SKALDIC_LAYA } from './inference';
 import { LM_STUDIO_ROOT } from './lm-studio-root';
@@ -120,9 +120,9 @@ export function benchArcWriting(ids:string[], rows:BenchRow[], { quick = false, 
 
 /**
  * How a bench's director thinks with candidate `id`: as in play, on LM Studio, in the browser or on xAI, sampling as
- * its makers say. `maxParallel` overrides the menu's thinks at once.
+ * its makers say. `maxParallel` overrides the menu's thoughts at once.
  */
 export function arcThinking(id:string, maxParallel?:number):<TCtx>(director:ArcDirector<TCtx>)=>ArcDirector<TCtx> {
 	const xai = xaiModel(id);
-	return (director) => (xai ? addXAIThinking(director, xai) : addThinking(director, { ...prefsFor(id), ...(maxParallel ? { maxParallel } : {}) }, 'makers'));
+	return (director) => (xai ? addXAIReasoning(director, xai) : addReasoning(director, { ...prefsFor(id), ...(maxParallel ? { maxParallel } : {}) }, 'makers'));
 }

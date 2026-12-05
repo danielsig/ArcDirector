@@ -8,7 +8,7 @@
 // Turned down before it, of 28 on a 12B model: a grid of the spot's parts shown (11), a tool that subdivides a spot (11; 3 to 20 on
 // models of 26B to 31B), a tool that looks round a thing (5), points with none shown (19). Built: 23 on the 12B, 28 on three of 27B to 31B.
 //
-//   node scripts/trial.mjs scripts/trials/draw-walls-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format schema --thinking 1024
+//   node scripts/trial.mjs scripts/trials/draw-walls-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format schema --reasoning 1024
 import { readFileSync } from 'node:fs';
 
 const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');

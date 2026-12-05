@@ -5,7 +5,7 @@ import { MemoryStore, nameTags, type MemoryDraft } from '../memory/store.js';
 import { NameBook, type Knows, type NameBookJSON } from './NameBook.js';
 import type { SightField } from '../perception/sight.js';
 import type { FeelingLevels } from './feeling.js';
-import { GOAL_PINNED_THINKS, type Identity, type Goal, type Watches } from './character-types.js';
+import { GOAL_PINNED_THOUGHTS, type Identity, type Goal, type Watches } from './character-types.js';
 import {
 	applyWatchOps,
 	asWatches,
@@ -274,7 +274,7 @@ export class Persona {
 		}, now);
 	}
 
-	/** It is reached: no longer a goal, pinned for a few thinks, and after that only `recall` finds it. Known by `knownBy`, by default the owner. */
+	/** It is reached: no longer a goal, pinned for a few thoughts, and after that only `recall` finds it. Known by `knownBy`, by default the owner. */
 	public finishGoal(goal:Goal<never>, now:number, knownBy?:string[], writer = this.memory.owner):void {
 		this.goals = this.goals.filter((g) => g !== goal);
 		internalsOf(this.memory).add({
@@ -284,7 +284,7 @@ export class Persona {
 			writer,
 			tags: ['goal', ...nameTags(goal.text)],
 			pinned: true,
-			pinnedThinks: GOAL_PINNED_THINKS,
+			pinnedForThoughts: GOAL_PINNED_THOUGHTS,
 		}, now);
 	}
 

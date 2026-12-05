@@ -97,7 +97,7 @@ function remember<K, V>(map:Map<K, V>, key:K, make:()=>V):V {
 
 /**
  * `world` asking each of its parts once per question: for several searches over a world that cannot change between
- * them, such as one think's, which then share what the world said. It knows points by their coordinates: two points
+ * them, such as one thought's, which then share what the world said. It knows points by their coordinates: two points
  * at the same coordinates get the same answers.
  */
 export function memoWorld<TEntity, TPoint extends Vec = Vec>(world:RouteWorld<TEntity, TPoint>):RouteWorld<TEntity, TPoint> {

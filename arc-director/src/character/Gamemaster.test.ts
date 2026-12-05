@@ -306,7 +306,7 @@ describe('a gamemaster\'s orders', () => {
 		const calls:VerbCall<Ctx>[] = [];
 		const director = await glen({}, { calls });
 		await ticks(director, 30);
-		director.withPriorityThinkQueue({ mayThink: ({ mindID }) => mindID !== 'Gamemaster' });
+		director.withPriorityMindQueue({ mayThink: ({ mindID }) => mindID !== 'Gamemaster' });
 		const gamemaster = director.gamemaster('Gamemaster')!;
 		await enact(director, 'law(watch=true, name=again) { command(Mira) { go_to(Well) } }');
 		assert.equal((await enact(director, 'transfer(from=Nobody, to=Mira, give={"gold":1})')).status, 'failed');

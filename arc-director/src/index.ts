@@ -18,12 +18,12 @@ export { DownloadCanceled, ModelDownload, type DownloadObserver, type DownloadPr
 export { HttpProvider, loadConfigFits, type HttpProviderConfig, type HttpLoadConfig, type ModelSettings, type ReasoningEffort, serverRoot } from './inference/http.js';
 export {
 	type ApplyPromptTemplate, type PromptTemplateMessage,
-} from './inference/assistant-think.js';
+} from './inference/assistant-reasoning.js';
 export {
-	PREFERRED_MODELS, MODEL_TIERS, asModelList, fetchModelCatalog, isEmbeddingModel, isLoadedModel, isThinkingModel,
-	isVisionModel, thinkOffMode, pickReasoningOption, modelGrade, isDecisionModel, isEncoderModel, findModel,
+	PREFERRED_MODELS, MODEL_TIERS, asModelList, fetchModelCatalog, isEmbeddingModel, isLoadedModel, isReasoningModel,
+	isVisionModel, reasoningOffMode, pickReasoningOption, modelGrade, isDecisionModel, isEncoderModel, findModel,
 	pickSingleChatModel, modelIDsMatch, recommendedSampling, trainedOnArcDirector, type ModelInfo, type ModelTier,
-	type ThinkOff, type ReasoningOption, REASONING_OPTIONS,
+	type ReasoningOff, type ReasoningOption, REASONING_OPTIONS,
 } from './inference/models.js';
 export {
 	lmStudioConfig, ollamaConfig, LM_STUDIO_URL, OLLAMA_URL, Http, LMStudio, Ollama, type HttpConfig,
@@ -58,7 +58,7 @@ export { AUDIBLE, DEFAULT_HEARING, LOUD, loudnessFor, type SoundListener, type S
 export { formatInventory, InventoryFeature } from './perception/carrying.js';
 
 export type { ConversationTurn, FollowUpOptions, LookupRound, ProgramEnd, StepFailure } from './mind/mind-types.js';
-export { GOAL_PINNED_THINKS, type Identity, type Watches } from './character/character-types.js';
+export { GOAL_PINNED_THOUGHTS, type Identity, type Watches } from './character/character-types.js';
 export { Knows, KNOWS_ALL, NameBook, STRANGER, type Heard, type NameBookJSON, type Naming } from './character/NameBook.js';
 export type { TextSegment } from './character/text-with-ids.js';
 export { Persona, type PersonaJSON, type PersonaSpec } from './character/Persona.js';
@@ -83,7 +83,7 @@ export { type ArcPick, type LastChoice, type Reaction } from './arc/run.js';
 export { runArc } from './arc/arc-machine.js';
 export { DEFAULT_MIN_CHOICES, MAX_CHOICES } from './arc/choose.js';
 export { ChatSystemOne, Jev, JevSystemOne, ModelSystemOne, type DecidingModel, type JevConfig, type JevOpts } from './inference/system-one.js';
-export { DEFAULT_THINK_INSTRUCTIONS, DEFAULT_VERB_INSTRUCTIONS, DEFAULT_COLLECTIVE_INSTRUCTIONS, type ThinkInstructions } from './mind/prompt.js';
+export { DEFAULT_REASONING_INSTRUCTIONS, DEFAULT_VERB_INSTRUCTIONS, DEFAULT_COLLECTIVE_INSTRUCTIONS, type ReasoningInstructions } from './mind/prompt.js';
 export {
 	DEFAULT_TALK_CONFIG, SAY_TONES, SayTone, TalkInstructions, type TalkStyle, type SayResult, type SayTo, type SayToneDef, type SpeechUtterance, type TalkConfig, type Repeats,
 } from './mind/talk.js';
@@ -93,7 +93,7 @@ export {
 	type StringifierKind, type Stringifiers,
 } from './expr/index.js';
 export {
-	PriorityThinkQueue, SimpleThinkQueue, type PriorityThinkQueueOpts, type SimpleThinkQueueOpts, type ThinkRow,
+	PriorityMindQueue, SimpleMindQueue, type PriorityMindQueueOpts, type SimpleMindQueueOpts, type ThoughtRow,
 	type MayThink, type MindQueue, type MindQueueOpts,
 } from './think/queue.js';
 export {

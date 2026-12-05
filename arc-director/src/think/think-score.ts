@@ -1,8 +1,8 @@
 import { clampTrueScore } from '../expr/watch-score.js';
 import { DEFAULT_TRUE_SCORE } from '../expr/expr-types.js';
 
-/** Score scale from time since last think. `trueScore` just after a think, 1 after half of `rethinkInterval`. */
-export function thinkRecencyScale(
+/** Score scale from time since last thought. `trueScore` just after a thought, 1 after half of `rethinkInterval`. */
+export function thoughtRecencyScale(
 	age:number,
 	rethinkInterval:number,
 	trueScore = DEFAULT_TRUE_SCORE,

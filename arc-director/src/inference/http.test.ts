@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MODEL_TIERS, type ThinkOff } from './models.js';
+import { MODEL_TIERS, type ReasoningOff } from './models.js';
 import { HttpProvider, loadConfigFits, parseChatTimings, type ModelSettings } from './http.js';
 import { lmStudioConfig } from './presets.js';
-import { cleanThought, loops, stripTemplateTokens } from './wire-formats.js';
+import { cleanReasoning, loops, stripTemplateTokens } from './wire-formats.js';
 import { ChatSystemOne, JevSystemOne, ModelSystemOne } from './system-one.js';
 import type { ChatDelta, ChatRequest } from './provider.js';
-import { PREFILL_MARKER, clearAssistantThinkCache } from './assistant-think.js';
+import { PREFILL_MARKER, clearAssistantReasoningCache } from './assistant-reasoning.js';
 
-function idWithThinkOff(mode:ThinkOff):string {
-	const row = MODEL_TIERS.find((t) => t.thinking && t.thinkOff === mode);
+function idWithReasoningOff(mode:ReasoningOff):string {
+	const row = MODEL_TIERS.find((t) => t.reasoning && t.reasoningOff === mode);
 	if (row) {
 		return row.id;
 	}
@@ -63,16 +63,16 @@ function catalogWithReasoning(id:string, allowed:string[]):{ models:unknown[] } 
 	};
 }
 
-describe('HttpProvider thinking', () => {
+describe('HttpProvider reasoning', () => {
 	it('does not send max_tokens unless configured', async () => {
 		const body = await captureBody({}, 'other-llm');
 		assert.equal('max_tokens' in body, false);
 	});
 
-	it('caps thinking output so CoT cannot fill the window', async () => {
+	it('caps reasoning output so CoT cannot fill the window', async () => {
 		const model = 'other-llm';
 		const body = await captureBody(
-			{ enableThinking: true },
+			{ enableReasoning: true },
 			model,
 			catalogWithReasoning(model, ['off', 'on']),
 		);
@@ -99,7 +99,7 @@ describe('HttpProvider thinking', () => {
 		const model = 'other-llm';
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
-			enableThinking: true,
+			enableReasoning: true,
 			fetch: async (input, init) => {
 				const url = String(input);
 				if (url.endsWith('/api/v1/models') && init?.method !== 'POST') {
@@ -152,8 +152,8 @@ describe('HttpProvider thinking', () => {
 		assert.deepEqual(sampled, [[1, 0.95, undefined], [1, 0.95, 64], [0, 0.95, 64]]);
 	});
 
-	it('think-off no_think prefixes /no_think and prefills', async () => {
-		const model = idWithThinkOff('no_think');
+	it('reasoning-off no_think prefixes /no_think and prefills', async () => {
+		const model = idWithReasoningOff('no_think');
 		const body = await captureBody({ maxTokens: 384 }, model);
 		assert.equal(body['enable_thinking'], false);
 		const messages = body.messages as Array<{ role?:string; content?:string }>;
@@ -167,7 +167,7 @@ describe('HttpProvider thinking', () => {
 	it('reports the prepared body before the HTTP send', async () => {
 		const order:string[] = [];
 		let logged:Record<string, unknown> | undefined;
-		const model = idWithThinkOff('strength');
+		const model = idWithReasoningOff('strength');
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
@@ -211,7 +211,7 @@ describe('HttpProvider thinking', () => {
 			}), { status: 200 }),
 		});
 		const res = await provider.chat({
-			model: idWithThinkOff('no_think'),
+			model: idWithReasoningOff('no_think'),
 			messages: [{ role: 'user', content: 'pong' }],
 		});
 		assert.equal(res.content, null);
@@ -231,25 +231,25 @@ describe('HttpProvider thinking', () => {
 			}), { status: 200 }),
 		});
 		const res = await provider.chat({
-			model: idWithThinkOff('no_think'),
+			model: idWithReasoningOff('no_think'),
 			messages: [{ role: 'user', content: 'pong' }],
 		});
 		assert.equal(res.content, '{"head":{"verb":"wait","args":{"seconds":1}}}');
 	});
 
-	it('enables thinking on no_think models', async () => {
+	it('enables reasoning on no_think models', async () => {
 		const body = await captureBody({
-			enableThinking: true,
+			enableReasoning: true,
 			maxTokens: 384,
-		}, idWithThinkOff('no_think'));
+		}, idWithReasoningOff('no_think'));
 		assert.equal(body['enable_thinking'], true);
 		assert.deepEqual(body['chat_template_kwargs'], { enable_thinking: true });
 	});
 
 	it('asks an unlisted model for its default effort, or none, rather than leaving it out', async () => {
-		const model = idWithThinkOff('strength');
+		const model = idWithReasoningOff('strength');
 		const body = await captureBody({
-			enableThinking: true,
+			enableReasoning: true,
 			maxTokens: 384,
 		}, model);
 		assert.equal(body['reasoning_effort'], 'medium');
@@ -257,9 +257,9 @@ describe('HttpProvider thinking', () => {
 	});
 
 	it('sends reasoning low when the listed model allows low', async () => {
-		const model = idWithThinkOff('strength');
+		const model = idWithReasoningOff('strength');
 		const body = await captureBody({
-			enableThinking: true,
+			enableReasoning: true,
 			maxTokens: 384,
 		}, model, catalogWithReasoning(model, ['off', 'on', 'low', 'medium', 'high']));
 		assert.equal(body['reasoning_effort'], 'low');
@@ -268,8 +268,8 @@ describe('HttpProvider thinking', () => {
 		assert.deepEqual(body['chat_template_kwargs'], { reasoning_strength: 'low' });
 	});
 
-	it('sends reasoning off when thinking is off and off is allowed', async () => {
-		const model = idWithThinkOff('strength');
+	it('sends reasoning off when reasoning is off and off is allowed', async () => {
+		const model = idWithReasoningOff('strength');
 		const body = await captureBody({
 			maxTokens: 384,
 		}, model, catalogWithReasoning(model, ['off', 'on', 'low', 'medium', 'high']));
@@ -279,10 +279,10 @@ describe('HttpProvider thinking', () => {
 		assert.equal(messages.at(-1)?.content, '<|channel|>analysis<|message|><|end|>');
 	});
 
-	it('does not prefill when thinking is on', async () => {
-		const model = idWithThinkOff('strength');
+	it('does not prefill when reasoning is on', async () => {
+		const model = idWithReasoningOff('strength');
 		const body = await captureBody({
-			enableThinking: true,
+			enableReasoning: true,
 			maxTokens: 384,
 		}, model, catalogWithReasoning(model, ['off', 'on', 'low', 'medium', 'high']));
 		const messages = body.messages as Array<{ role?:string; content?:string }>;
@@ -290,12 +290,12 @@ describe('HttpProvider thinking', () => {
 		assert.equal(messages.at(-1)?.content, 'pong');
 	});
 
-	it('turns thinking off for one request even when the provider has it on', async () => {
-		const model = idWithThinkOff('strength');
+	it('turns reasoning off for one request even when the provider has it on', async () => {
+		const model = idWithReasoningOff('strength');
 		const body = await captureBody({
-			enableThinking: true,
+			enableReasoning: true,
 			maxTokens: 384,
-		}, model, catalogWithReasoning(model, ['off', 'on', 'low', 'medium', 'high']), { enableThinking: false });
+		}, model, catalogWithReasoning(model, ['off', 'on', 'low', 'medium', 'high']), { enableReasoning: false });
 		assert.equal(body['reasoning_effort'], 'none');
 		const messages = body.messages as Array<{ role?:string; content?:string }>;
 		assert.equal(messages.at(-1)?.role, 'assistant');
@@ -303,9 +303,9 @@ describe('HttpProvider thinking', () => {
 	});
 
 	it('uses the Harmony to=user prefill from applyPromptTemplate', async () => {
-		clearAssistantThinkCache();
+		clearAssistantReasoningCache();
 		const header = '<|start|>assistant to=user<|channel|>final<|message|>';
-		const model = idWithThinkOff('strength');
+		const model = idWithReasoningOff('strength');
 		const body = await captureBody({
 			applyPromptTemplate: async (messages) => {
 				const marked = messages.at(-1)?.role === 'assistant' ? PREFILL_MARKER : '';
@@ -315,7 +315,7 @@ describe('HttpProvider thinking', () => {
 		const messages = body.messages as Array<{ role?:string; content?:string }>;
 		assert.equal(messages.at(-1)?.role, 'assistant');
 		assert.equal(messages.at(-1)?.content, header);
-		clearAssistantThinkCache();
+		clearAssistantReasoningCache();
 	});
 
 	it('does not send reasoning off when the model only allows on', async () => {
@@ -329,7 +329,7 @@ describe('HttpProvider thinking', () => {
 	it('sends reasoning low on the responses API as an effort object when the catalog allows it', async () => {
 		let body:Record<string, unknown> | undefined;
 		const provider = new HttpProvider({
-			enableThinking: true,
+			enableReasoning: true,
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
 				const url = String(input);
@@ -368,7 +368,7 @@ describe('HttpProvider thinking', () => {
 	it('turns reasoning off as an effort object when a responses request overflows the context', async () => {
 		const bodies:Record<string, unknown>[] = [];
 		const provider = new HttpProvider({
-			enableThinking: true,
+			enableReasoning: true,
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
 				const url = String(input);
@@ -412,7 +412,7 @@ describe('HttpProvider thinking', () => {
 			},
 		});
 		await provider.chat({
-			model: idWithThinkOff('no_think'),
+			model: idWithReasoningOff('no_think'),
 			messages: [{
 				role: 'user',
 				content: [
@@ -1372,11 +1372,11 @@ describe('reply cleanup', () => {
 		assert.equal(stripTemplateTokens(call), call);
 	});
 
-	it('drops the channel header a model leaks at the start of its thought', () => {
-		assert.equal(cleanThought('<|channel>thought\nThe bridge is up.<channel|>'), 'The bridge is up.');
-		assert.equal(cleanThought('<|channel|>analysis\nGo.'), 'Go.');
-		assert.equal(cleanThought('I think a < b.'), 'I think a < b.');
-		assert.equal(cleanThought('<|channel>thought'), undefined);
+	it('drops the channel header a model leaks at the start of its reasoning', () => {
+		assert.equal(cleanReasoning('<|channel>thought\nThe bridge is up.<channel|>'), 'The bridge is up.');
+		assert.equal(cleanReasoning('<|channel|>analysis\nGo.'), 'Go.');
+		assert.equal(cleanReasoning('I think a < b.'), 'I think a < b.');
+		assert.equal(cleanReasoning('<|channel>thought'), undefined);
 	});
 
 	it('cleans chat content and flags a reply that hit the token cap', async () => {
@@ -1402,8 +1402,8 @@ describe('response format', () => {
 		assert.equal('response_format' in plain, false);
 	});
 
-	it('skips the think prefill when a schema grammar would have to accept it', async () => {
-		const model = idWithThinkOff('no_think');
+	it('skips the reasoning prefill when a schema grammar would have to accept it', async () => {
+		const model = idWithReasoningOff('no_think');
 		const body = await captureBody({}, model, undefined, { responseFormat: format });
 		const messages = body.messages as Array<{ role?:string; content?:string }>;
 		assert.equal(messages.at(-1)?.role, 'user');
@@ -1488,10 +1488,10 @@ describe('HttpProvider room to answer', () => {
 		assert.deepEqual(sent, ['responses'], 'the responses API is still asked: the refusal was not its');
 	});
 
-	it('answers without thinking when there is no room to think, and needs no more than a reply that asks for less', async () => {
-		const { provider } = quarterSlots({ enableThinking: true, thinkingBudget: 256 });
+	it('answers without reasoning when there is no room to reason, and needs no more than a reply that asks for less', async () => {
+		const { provider } = quarterSlots({ enableReasoning: true, reasoningBudget: 256 });
 		assert.equal((await provider.chat(asking(3400))).content, 'wait()', 'room to answer, not to think first');
-		assert.equal((await provider.chat(asking(4000, { enableThinking: false, maxTokens: 1 }))).content, 'wait()', 'a reply a token long, as a System One pick, needs one');
+		assert.equal((await provider.chat(asking(4000, { enableReasoning: false, maxTokens: 1 }))).content, 'wait()', 'a reply a token long, as a System One pick, needs one');
 	});
 });
 
@@ -1588,7 +1588,7 @@ describe('System One', () => {
 		assert.equal(seen[0].model, 'gemma');
 		assert.match(String(seen[0].messages[1].content), /Options:\nA\. wait\(\)\nB\. slash\(Raider\)/);
 		assert.equal(seen[0].maxTokens, 1);
-		assert.equal(seen[0].enableThinking, false);
+		assert.equal(seen[0].enableReasoning, false);
 		assert.ok(seen[0].topLogprobs);
 	});
 
@@ -1678,7 +1678,7 @@ describe('configured models', () => {
 	});
 });
 
-describe('HttpProvider thinking budget', () => {
+describe('HttpProvider reasoning budget', () => {
 	/** A streamed chat completion: these thought pieces, then these answer pieces. Reports whether the reader stopped it. */
 	function streamOf(thought:string[], answer:string[]):{ res:()=>Response; canceled:()=>boolean } {
 		let canceled = false;
@@ -1710,7 +1710,7 @@ describe('HttpProvider thinking budget', () => {
 	function providerFor(stream:ReturnType<typeof streamOf>, budget:number):HttpProvider {
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
-			enableThinking: true,
+			enableReasoning: true,
 			fetch: async (input) => {
 				const url = String(input);
 				if (url.endsWith('/models')) {
@@ -1722,11 +1722,11 @@ describe('HttpProvider thinking budget', () => {
 				return stream.res();
 			},
 		});
-		provider.configureModel('thinker', { thinkingBudget: budget });
+		provider.configureModel('thinker', { reasoningBudget: budget });
 		return provider;
 	}
 
-	it('stops a thought at its budget and hands it back for an answer', async () => {
+	it('stops reasoning at its budget and hands it back for an answer', async () => {
 		const stream = streamOf(['The ', 'guard ', 'should ', 'go ', 'to ', 'the ', 'Keep ', 'and '], ['{"steps":[]}']);
 		const res = await providerFor(stream, 3).chat({ model: 'thinker', messages: [{ role: 'user', content: 'hi' }] });
 		assert.equal(res.truncated, true);
@@ -1735,7 +1735,7 @@ describe('HttpProvider thinking budget', () => {
 		assert.equal(stream.canceled(), true, 'the server stops generating');
 	});
 
-	it('leaves a thought that ends within its budget alone', async () => {
+	it('leaves reasoning that ends within its budget alone', async () => {
 		const stream = streamOf(['Go ', 'to ', 'the Keep.'], ['{"steps"', ':[]}']);
 		const res = await providerFor(stream, 8).chat({ model: 'thinker', messages: [{ role: 'user', content: 'hi' }] });
 		assert.equal(res.content, '{"steps":[]}');
@@ -1751,7 +1751,7 @@ describe('HttpProvider thinking budget', () => {
 		assert.equal(res.content, '{"steps":[]}');
 	});
 
-	it('streams a thought without the channel header the model leaks', async () => {
+	it('streams reasoning without the channel header the model leaks', async () => {
 		const stream = streamOf(['<|chan', 'nel>', 'thought', '\n', 'Go ', 'there <', '3.'], ['{"steps":[]}']);
 		const pieces:ChatDelta[] = [];
 		const res = await providerFor(stream, 16).chat({ model: 'thinker', messages: [{ role: 'user', content: 'hi' }], onDelta: (piece) => pieces.push(piece) });
@@ -1781,7 +1781,7 @@ describe('HttpProvider thinking budget', () => {
 	const words = (n:number):string[] => Array.from({ length: n }, (element, i) => `step${i} `);
 	const hi:ChatRequest = { model: 'thinker', messages: [{ role: 'user', content: 'hi' }] };
 
-	it('cuts a thought short when thinking is off, and hands it back as a budget cut is', async () => {
+	it('cuts reasoning short when reasoning is off, and hands it back as a budget cut is', async () => {
 		const stream = streamOf(words(40), ['{}']);
 		const { provider, bodies } = providerOver([stream]);
 		const res = await provider.chat(hi);
@@ -1792,42 +1792,42 @@ describe('HttpProvider thinking budget', () => {
 		assert.equal(stream.canceled(), true);
 	});
 
-	it("gives each request what its think's earlier requests left of the budget, and no thinking once it is spent", async () => {
-		const { provider, bodies } = providerOver([streamOf(words(12), ['{}']), streamOf(words(12), ['{}'])], { enableThinking: true, thinkingBudget: 20, thinkingFloor: 0 });
-		assert.equal((await provider.chat({ ...hi, thinkingSpent: 10 })).truncated, true, 'ten tokens left, twelve thought');
-		assert.equal((await provider.chat({ ...hi, thinkingSpent: 20 })).content, '{}', 'thought within the few a turn without thinking may');
+	it("gives each request what its thought's earlier requests left of the budget, and no reasoning once it is spent", async () => {
+		const { provider, bodies } = providerOver([streamOf(words(12), ['{}']), streamOf(words(12), ['{}'])], { enableReasoning: true, reasoningBudget: 20, reasoningFloor: 0 });
+		assert.equal((await provider.chat({ ...hi, reasoningSpent: 10 })).truncated, true, 'ten tokens left, twelve thought');
+		assert.equal((await provider.chat({ ...hi, reasoningSpent: 20 })).content, '{}', 'thought within the few a turn without thinking may');
 		assert.deepEqual(bodies.map((body) => body['reasoning_effort']), ['medium', 'none']);
 	});
 
-	it('lets a later request think half what the last that thought was allowed, if that is more than is left, and never under the floor', async () => {
-		const { provider, bodies } = providerOver([0, 1, 2].map(() => streamOf([], ['{}'])), { enableThinking: true, thinkingBudget: 256 });
+	it('lets a later request reason half what the last that reasoned was allowed, if that is more than is left, and never under the floor', async () => {
+		const { provider, bodies } = providerOver([0, 1, 2].map(() => streamOf([], ['{}'])), { enableReasoning: true, reasoningBudget: 256 });
 		const allowed:(number | undefined)[] = [];
 		for (const [spent, last] of [[200, 256], [300, 128], [400, 64]] as const) {
-			allowed.push((await provider.chat({ ...hi, thinkingSpent: spent, lastThinkingAllowance: last })).thinkingAllowance);
+			allowed.push((await provider.chat({ ...hi, reasoningSpent: spent, lastReasoningAllowance: last })).reasoningAllowance);
 		}
 		assert.deepEqual(allowed, [128, 64, 64], '56 left, but half of 256; then half of 128; then the floor of 64, over half of 64');
 		assert.deepEqual(bodies.map((body) => [body['reasoning_effort'], body['max_tokens']]), [['medium', 128 + 512], ['medium', 64 + 512], ['medium', 64 + 512]]);
-		const low = providerOver([streamOf([], ['{}'])], { enableThinking: true, thinkingBudget: 256, thinkingFloor: 32 });
-		assert.equal((await low.provider.chat({ ...hi, thinkingSpent: 400, lastThinkingAllowance: 64 })).thinkingAllowance, 32, 'a floor of 32 lets it think 32');
+		const low = providerOver([streamOf([], ['{}'])], { enableReasoning: true, reasoningBudget: 256, reasoningFloor: 32 });
+		assert.equal((await low.provider.chat({ ...hi, reasoningSpent: 400, lastReasoningAllowance: 64 })).reasoningAllowance, 32, 'a floor of 32 lets it think 32');
 	});
 
 	it('lowers the floor to a budget under it', async () => {
-		const { provider, bodies } = providerOver([0, 1].map(() => streamOf([], ['{}'])), { enableThinking: true, thinkingBudget: 32 });
-		assert.equal((await provider.chat(hi)).thinkingAllowance, 32, 'all 32, under the floor of 64');
-		assert.equal((await provider.chat({ ...hi, thinkingSpent: 32, lastThinkingAllowance: 32 })).thinkingAllowance, 32, 'the floor, clamped to 32, over half of 32');
+		const { provider, bodies } = providerOver([0, 1].map(() => streamOf([], ['{}'])), { enableReasoning: true, reasoningBudget: 32 });
+		assert.equal((await provider.chat(hi)).reasoningAllowance, 32, 'all 32, under the floor of 64');
+		assert.equal((await provider.chat({ ...hi, reasoningSpent: 32, lastReasoningAllowance: 32 })).reasoningAllowance, 32, 'the floor, clamped to 32, over half of 32');
 		assert.deepEqual(bodies.map((body) => body['reasoning_effort']), ['medium', 'medium']);
 	});
 
 	it('asks the server to stop at what the budget leaves, plus room to answer', async () => {
-		const { provider, bodies } = providerOver([streamOf([], ['{}']), streamOf([], ['{}'])], { enableThinking: true, thinkingBudget: 256 });
-		await provider.chat({ ...hi, thinkingSpent: 56 });
-		await provider.chat({ ...hi, enableThinking: false });
+		const { provider, bodies } = providerOver([streamOf([], ['{}']), streamOf([], ['{}'])], { enableReasoning: true, reasoningBudget: 256 });
+		await provider.chat({ ...hi, reasoningSpent: 56 });
+		await provider.chat({ ...hi, enableReasoning: false });
 		assert.equal(bodies[0]?.['max_tokens'], 200 + 512);
 		assert.equal('max_tokens' in bodies[1]!, false, 'a turn that does not think is sent as before');
 	});
 
-	it('lets a model that cannot turn thinking off think its budget on a turn asked not to', async () => {
-		const ask = async (allowed:string[], thinkingBudget?:number):ReturnType<HttpProvider['chat']> => {
+	it('lets a model that cannot turn reasoning off reason its budget on a turn asked not to', async () => {
+		const ask = async (allowed:string[], reasoningBudget?:number):ReturnType<HttpProvider['chat']> => {
 			const provider = new HttpProvider({
 				baseURL: 'http://127.0.0.1:9/v1',
 				fetch: async (input, init) => {
@@ -1838,8 +1838,8 @@ describe('HttpProvider thinking budget', () => {
 					return url.includes('/responses') ? new Response('nope', { status: 404 }) : streamOf(words(100), ['{}']).res();
 				},
 			});
-			provider.configureModel('thinker', { thinkingBudget });
-			return provider.chat({ ...hi, enableThinking: false });
+			provider.configureModel('thinker', { reasoningBudget });
+			return provider.chat({ ...hi, enableReasoning: false });
 		};
 		assert.equal((await ask(['off', 'on'], 256)).truncated, true, 'it can: cut past a few tokens');
 		assert.equal((await ask(['low', 'high'], 256)).content, '{}');
@@ -1847,12 +1847,12 @@ describe('HttpProvider thinking budget', () => {
 		assert.equal((await ask(['low', 'high'], 64)).truncated, true, 'past its budget');
 	});
 
-	it('has LM Studio end the thought of a turn with its own budget, and of one that cannot stop thinking, over chat completions', async () => {
+	it('has LM Studio end the reasoning of a turn with its own budget, and of one that cannot stop reasoning, over chat completions', async () => {
 		const asked = async (allowed:string[], req:Partial<ChatRequest>):Promise<{ url:string; body:Record<string, unknown> }> => {
 			const sent:{ url:string; body:Record<string, unknown> }[] = [];
 			const provider = new HttpProvider(lmStudioConfig({
 				baseURL: 'http://127.0.0.1:9/v1',
-				enableThinking: true,
+				enableReasoning: true,
 				fetch: async (input, init) => {
 					const url = String(input);
 					if (url.endsWith('/api/v1/models') && init?.method !== 'POST') {
@@ -1864,24 +1864,24 @@ describe('HttpProvider thinking budget', () => {
 						: { choices: [{ message: { content: '{}' } }] }), { status: 200 });
 				},
 			}));
-			provider.configureModel('thinker', { thinkingBudget: 256 });
+			provider.configureModel('thinker', { reasoningBudget: 256 });
 			await provider.chat({ ...hi, ...req });
 			return sent.at(-1)!;
 		};
 		const field = 'thinking_budget_tokens';
-		const own = await asked(['low', 'high'], { thinkingBudget: 100 });
+		const own = await asked(['low', 'high'], { reasoningBudget: 100 });
 		assert.deepEqual([own.url, own.body[field]], ['completions', 100]);
-		const off = await asked(['low', 'high'], { enableThinking: false });
+		const off = await asked(['low', 'high'], { enableReasoning: false });
 		assert.deepEqual([off.url, off.body[field]], ['completions', 1], 'ended before it starts');
-		assert.equal((await asked(['low', 'high'], { thinkingBudget: 0 })).body[field], 1, 'a budget of 0 is thinking off');
-		const canStop = await asked(['off', 'on'], { enableThinking: false });
+		assert.equal((await asked(['low', 'high'], { reasoningBudget: 0 })).body[field], 1, 'a budget of 0 is thinking off');
+		const canStop = await asked(['off', 'on'], { enableReasoning: false });
 		assert.deepEqual([canStop.url, canStop.body[field]], ['responses', undefined]);
-		const own0 = await asked(['off', 'on'], { thinkingBudget: -1 });
+		const own0 = await asked(['off', 'on'], { reasoningBudget: -1 });
 		assert.deepEqual([own0.body[field], own0.body.reasoning], [undefined, { effort: 'none' }]);
 		assert.equal((await asked(['low', 'high'], {})).body[field], undefined, 'the model\'s budget is not sent');
 	});
 
-	it('hands back a thought the server stopped at its cap, with no answer, as a budget cut', async () => {
+	it('hands back reasoning the server stopped at its cap, with no answer, as a budget cut', async () => {
 		const thought = 'The bridge is closed, so';
 		const chat = { choices: [{ message: { content: '', reasoning_content: thought }, finish_reason: 'length' }] };
 		const responses = `event: response.incomplete\ndata: ${JSON.stringify({ type: 'response.incomplete', response: {
@@ -1908,7 +1908,7 @@ describe('HttpProvider thinking budget', () => {
 						: new Response(JSON.stringify(chat), { status: 200 });
 				},
 			});
-			provider.configureModel('thinker', { enableThinking: true, thinkingBudget: 256 });
+			provider.configureModel('thinker', { enableReasoning: true, reasoningBudget: 256 });
 			return provider;
 		};
 		for (const responsesAPI of [false, true]) {
@@ -1918,9 +1918,9 @@ describe('HttpProvider thinking budget', () => {
 		assert.deepEqual(bodies.map((body) => body['max_tokens'] ?? body['max_output_tokens']), [768, 768]);
 	});
 
-	it('asks a reply stuck repeating its thought again, once, without thinking', async () => {
+	it('asks a reply stuck repeating its reasoning again, once, without reasoning', async () => {
 		const looping = streamOf(Array.from({ length: 30 }, () => 'thought\n'), ['{}']);
-		const { provider, bodies } = providerOver([looping, streamOf([], ['{"steps":[]}'])], { enableThinking: true });
+		const { provider, bodies } = providerOver([looping, streamOf([], ['{"steps":[]}'])], { enableReasoning: true });
 		const res = await provider.chat(hi);
 		assert.equal(looping.canceled(), true);
 		assert.deepEqual(bodies.map((body) => body['reasoning_effort']), ['medium', 'none']);

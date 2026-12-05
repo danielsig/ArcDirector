@@ -8,9 +8,9 @@ alwaysApply: true
 Learned tuning the dungeon crawl on small models. When NPC behavior looks wrong, read the AI log first: the newest file in `logs/ai/`, or `read_ai_log` (thinks, `Last verb result`, sight, short-term memory). The cause is usually there.
 
 - Diagnose in the log before touching prompts. Most "stupid" behavior was a bug feeding the model a wrong fact: a blade on a web returned `cut` while nothing happened, a widened web was hidden from all sight, a refused `say` read like a wrong answer, a solved riddle stayed in sight. Fix the fact, not the wording.
-- Laws outrank thinks. In a fight, behavior comes from pinned laws and the verbs they call (`attack()`, `protect`), not from what a think writes. Fix the law or the verb (move choice, screening, regroup watch), not the prompt.
+- Laws outrank thoughts. In a fight, behavior comes from pinned laws and the verbs they call (`attack()`, `protect`), not from what a thought writes. Fix the law or the verb (move choice, screening, regroup watch), not the prompt.
 - Goal order is sequence. A goal below another reads as "after it". Put the current step first. One quest line on top, for the leader only.
-- Cap open-ended "set laws / learn from mistakes" goals. They cause long silent thinks (600+ tokens, numbered lists). One new law per think at most, none for what a law already covers. A wound in a fight is no mistake.
+- Cap open-ended "set laws / learn from mistakes" goals. They cause long silent thoughts (600+ tokens, numbered lists). At most one new law each time it thinks, none for what a law already covers. A wound in a fight is no mistake.
 - A goal that names something the model cannot see sends it searching (`recall` / `see_map` / `think` loops). Tell it the goal below is always the way on.
 - Never give walkthroughs or verb syntax for puzzles. Give a rule cue ("dry as tinder") and keep the answer as a stall fallback. The user wants natural problem solving.
 - Numbers are read literally. "Lowest health" made 50/50 look hurt next to 90/90. Give the counter-example ("full health like 50/50").

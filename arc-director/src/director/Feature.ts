@@ -114,14 +114,14 @@ export abstract class Feature<TCtx = unknown> {
 	/** The verbs changed (one added, removed, or given a handler): what it says in their help lines is said again. */
 	public verbsChanged():void {}
 
-	/** Each tick, before the think queue samples the minds' watches. */
+	/** Each tick, before the mind queue samples the minds' watches. */
 	public beforeWatches(tick:FeatureTick):void {}
 	/** Each tick, once waits are settled, before characters move. */
 	public beforeMoves(tick:FeatureTick):void {}
 	/** Each tick, once characters moved. */
 	public afterMoves(tick:FeatureTick):void {}
 	/** Each tick, last before ready minds start thinking. */
-	public beforeThinks(tick:FeatureTick):void {}
+	public beforeThoughts(tick:FeatureTick):void {}
 
 	/** A character or collective joined the director: wired, or the feature added once it was. */
 	public runnerAdded(runner:ArcRunner<TCtx>):void {}
@@ -167,10 +167,10 @@ export abstract class Feature<TCtx = unknown> {
 	}
 
 	/** `mind` is about to think: what it should know by then, it is told now (hearing tells it what it hears). */
-	public thinkStarts(mind:Mind<TCtx>):void {}
+	public thoughtStarts(mind:Mind<TCtx>):void {}
 	/** What `mind`'s prompt needs that takes waiting for (an embedding), got just before {@link promptPart} is asked. */
 	public async prepare(mind:Mind<TCtx>):Promise<void> {}
-	/** What it adds to `mind`'s prompt this think. Called once a think, so it may count thinks. */
+	/** What it adds to `mind`'s prompt this thought. Called once a thought, so it may count thoughts. */
 	public promptPart(mind:Mind<TCtx>):PromptPart | undefined {
 		return undefined;
 	}

@@ -299,7 +299,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Each open quest moves on as its holders see the world: steps done, and the first ending whose watch holds. */
-	public override beforeThinks({ think }:FeatureTick):void {
+	public override beforeThoughts({ think }:FeatureTick):void {
 		if (!think) {
 			return;
 		}

@@ -1,4 +1,4 @@
-import { thoughtTokens, type ChatRequest, type ChatResponse, type InferenceProvider } from '../inference/provider.js';
+import { reasoningTokens, type ChatRequest, type ChatResponse, type InferenceProvider } from '../inference/provider.js';
 import { TokenRatio } from '../inference/TokenRatio.js';
 
 /** A chat with the model a lease holds: it names the model, and the lease's signal ends it too. */
@@ -11,19 +11,19 @@ export type ModelChat = (req:Omit<ChatRequest, 'model'>)=>Promise<ChatResponse>;
 export type ModelRun = <T>(priority:number, work:(chat:ModelChat)=>Promise<T>, signal?:AbortSignal)=>Promise<T>;
 
 /**
- * The priority of a System One's pick, `thinkNow` and `warmUp`: above every think, whose scores run
+ * The priority of a System One's pick, `thinkNow` and `warmUp`: above every thought, whose scores run
  * up to 1. Such a lease starts at once while a slot is free, and is never held for a wave.
  */
 export const URGENT = 2;
 
-/** The priority of a lone request through {@link ModelSlots.on}'s `chat`: among the thinks. */
+/** The priority of a lone request through {@link ModelSlots.on}'s `chat`: among the thoughts. */
 const CHAT_PRIORITY = 0.5;
 
 type Waiter = { priority:number; start:()=>void };
 
 /**
  * One model's slots on one server: `maxParallel` leases at a time, highest priority first, first come first within one.
- * A lease holds its slot for all its work: a whole think, its tool rounds and repairs. With `batchWait` (wall-clock
+ * A lease holds its slot for all its work: a whole thought, its tool rounds and repairs. With `batchWait` (wall-clock
  * seconds; 0 for off), once a slot frees while others still generate, new leases wait until every slot is idle or that
  * long has passed, then start as one wave: a new prompt's prefill stalls every slot already decoding. Single-threaded.
  */
@@ -88,25 +88,25 @@ export class ModelSlots {
 	/** Leases on these slots for model `id` on `provider`, and a lone request as a lease of its own. */
 	public on(provider:InferenceProvider, id:string):{ run:ModelRun; chat:ModelChat } {
 		const run:ModelRun = (priority, work, signal) => this.run(priority, () => {
-			// Its requests share one thinking budget: each is told how much the ones before it thought, and what the last
+			// Its requests share one reasoning budget: each is told how much the ones before it thought, and what the last
 			// that thought was allowed.
-			let thinkingSpent = 0;
-			let lastThinkingAllowance:number | undefined;
+			let reasoningSpent = 0;
+			let lastReasoningAllowance:number | undefined;
 			return work(async (req) => {
 				const res = await provider.chat({
 					model: id,
 					...req,
 					tokens: this.tokens,
-					thinkingSpent: thinkingSpent || undefined,
-					lastThinkingAllowance,
+					reasoningSpent: reasoningSpent || undefined,
+					lastReasoningAllowance,
 					signal: req.signal && signal ? AbortSignal.any([req.signal, signal]) : req.signal ?? signal,
 				});
 				this.tokens.learn({ messages: req.messages, tools: req.tools }, res.promptTokens);
 				// A reply the budget cut short spent all it was allowed, whatever the count says: 1.3 a word falls short of the
 				// tokens a stream counts.
 				const cut = !!res.truncated && !res.content;
-				thinkingSpent += Math.max(thoughtTokens(res.reasoning), cut ? res.thinkingAllowance ?? 0 : 0);
-				lastThinkingAllowance = res.thinkingAllowance ?? lastThinkingAllowance;
+				reasoningSpent += Math.max(reasoningTokens(res.reasoning), cut ? res.reasoningAllowance ?? 0 : 0);
+				lastReasoningAllowance = res.reasoningAllowance ?? lastReasoningAllowance;
 				return res;
 			});
 		}, signal);

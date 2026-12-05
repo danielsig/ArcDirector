@@ -39,9 +39,9 @@ export function browserModelURL(model:Skaldic | string):string {
 /** What {@link Wllama} runs for a model with no id: Skaldic Gemma 4 E4B. */
 export const DEFAULT_BROWSER_MODEL = SKALDIC_BROWSER_MODELS[Skaldic.Gemma4E4B];
 
-/** Tokens a model's context holds, all its thinks together, when its spec names no `contextLength`. */
+/** Tokens a model's context holds, all its thoughts together, when its spec names no `contextLength`. */
 const DEFAULT_CONTEXT = 8192;
-/** llama.cpp holds each think's share of the context in whole blocks of this many tokens, rounding a share up. */
+/** llama.cpp holds each thought's share of the context in whole blocks of this many tokens, rounding a share up. */
 const CONTEXT_BLOCK = 256;
 
 /**
@@ -106,7 +106,7 @@ const LOAD_LINE = /ggml_webgpu|offload|fitting|fail|insufficient memory/;
 /** llama.cpp's count of the layers it put on the GPU. */
 const OFFLOADED = /offloaded (\d+)\/\d+ layers to GPU/;
 /**
- * The slowest a chat model may write and still finish a think (a few hundred tokens) before its request times out.
+ * The slowest a chat model may write and still finish a thought (a few hundred tokens) before its request times out.
  * A browser that runs it on the CPU, or a GPU the browser handles badly, writes a token every few seconds.
  */
 const MIN_TOKENS_PER_SECOND = 3;
@@ -124,7 +124,7 @@ export type BrowserProviderOptions = {
 
 /**
  * Models that run in the page, on the GPU through WebGPU, with wllama: llama.cpp's server compiled to WebAssembly,
- * answering several thinks at once. A model is the URL of a GGUF, or of its first part when split
+ * answering several thoughts at once. A model is the URL of a GGUF, or of its first part when split
  * (`…-00001-of-00004.gguf`); a browser holds no file over 2 GB, so bigger models must be split
  * (`llama-gguf-split --split-max-size 1G`). Requests go through {@link HttpProvider}, as to any OpenAI-style server,
  * so the schema, sampling, thinking and its budget work as they do with LM Studio. It holds one model at a time, so
@@ -161,7 +161,7 @@ export class BrowserProvider implements InferenceProvider {
 	constructor(opts:BrowserProviderOptions) {
 		this._wasm = opts.wasm;
 		this._fetch = inPageFetch(() => this._current?.ready);
-		// The engine ends a thought at its budget and answers in the same request, so the client never cuts one.
+		// The engine ends reasoning at its budget and answers in the same request, so the client never cuts it.
 		this._http = new HttpProvider({ baseURL: IN_PAGE_URL, fetch: this._fetch, budgetField: 'thinking_budget_tokens' });
 	}
 
@@ -297,7 +297,7 @@ export class BrowserProvider implements InferenceProvider {
 
 	/**
 	 * Loads `req.model` first: a download can take longer than a request may wait. An engine that crashed is dropped,
-	 * so the next think starts a new one and loads the model again, from disk.
+	 * so the next thought starts a new one and loads the model again, from disk.
 	 */
 	public async chat(req:ChatRequest):Promise<ChatResponse> {
 		await this.load(req.model);
@@ -310,11 +310,11 @@ export class BrowserProvider implements InferenceProvider {
 				throw err;
 			}
 			const why = [err instanceof Error ? err.message : String(err), ...new Set([...this._loadLines, ...this._lines])].join(' | ').slice(0, CRASH_CHARS);
-			// Several thinks die with one engine; only the first drops it, not the one that replaced it.
+			// Several thoughts die with one engine; only the first drops it, not the one that replaced it.
 			if (this._wllama === engine) {
 				this.discard();
 			}
-			throw new Error(`the model in the page crashed${why ? `: ${why}` : ''}. It loads again on the next think`);
+			throw new Error(`the model in the page crashed${why ? `: ${why}` : ''}. It loads again on the next thought`);
 		}
 	}
 
@@ -330,7 +330,7 @@ export class BrowserProvider implements InferenceProvider {
 
 	/**
 	 * `model` on the GPU, as its settings say, loading it in place of the last one unless it is there already. Its
-	 * parallel thinks share its `contextLength` ({@link contextToLoad}).
+	 * parallel thoughts share its `contextLength` ({@link contextToLoad}).
 	 */
 	private load(model:string, report?:(progress:DownloadProgress)=>void, signal?:AbortSignal):Promise<WllamaEngine> {
 		const key = JSON.stringify(this.params(model));
@@ -393,13 +393,13 @@ export class BrowserProvider implements InferenceProvider {
 			n_batch: 2 * PROMPT_CHUNK,
 			n_ubatch: PROMPT_CHUNK,
 			// Sliding-window layers keep only their last few hundred tokens, so a cached prompt cannot be
-			// taken up again once a reply runs past them. Keeping them whole lets each think reuse what an earlier one
+			// taken up again once a reply runs past them. Keeping them whole lets each thought reuse what an earlier one
 			// read, at more cache memory.
 			swa_full: true,
 			n_cache_reuse: CACHE_REUSE_CHUNK,
-			// The thought comes back apart from the answer, as `reasoning_content`.
+			// The reasoning comes back apart from the answer, as `reasoning_content`.
 			reasoning_format: 'deepseek',
-			reasoning_budget_tokens: settings?.thinkingBudget ?? -1,
+			reasoning_budget_tokens: settings?.reasoningBudget ?? -1,
 		};
 	}
 
@@ -433,7 +433,7 @@ export class BrowserProvider implements InferenceProvider {
 			if (failure) {
 				throw new ModelLoadError(failure);
 			}
-			// A decision model answers in one step; a chat model that writes too slowly never finishes a think.
+			// A decision model answers in one step; a chat model that writes too slowly never finishes a thought.
 			if (!hasDecisionHead(wllama)) {
 				report?.({ progress: 1, text: 'Checking its speed' });
 				const perSecond = await tokensPerSecond(wllama);
@@ -646,9 +646,9 @@ function tooSlow(perSecond:number):string {
 
 /**
  * Tokens a model's cache holds in all (`n_ctx`): `contextLength`, at most `cap` ({@link contextCap}), split evenly among
- * its `parallel` thinks ({@link contextPerSlot}), each share rounded down to whole
+ * its `parallel` thoughts ({@link contextPerSlot}), each share rounded down to whole
  * {@link CONTEXT_BLOCK}s, since llama.cpp would round it up past the cap. Each share is one block at least, so past
- * `cap / CONTEXT_BLOCK` thinks the whole goes over the cap.
+ * `cap / CONTEXT_BLOCK` thoughts the whole goes over the cap.
  */
 export function contextToLoad(contextLength:number, parallel:number, cap:number | null = null):number {
 	const share = contextPerSlot(Math.min(contextLength, cap ?? Infinity), parallel);
@@ -656,8 +656,8 @@ export function contextToLoad(contextLength:number, parallel:number, cap:number 
 }
 
 /**
- * The most tokens a model's cache may hold, all its thinks together, from its GGUF metadata, or null when it does not
- * say: past it, moving a reused cached chunk re-ropes the whole cache, every think's share, in one ggml-webgpu dispatch
+ * The most tokens a model's cache may hold, all its thoughts together, from its GGUF metadata, or null when it does not
+ * say: past it, moving a reused cached chunk re-ropes the whole cache, every thought's share, in one ggml-webgpu dispatch
  * of more workgroups than WebGPU allows (`Dispatch workgroup count X (65536) exceeds max compute workgroups per
  * dimension (65535)`), which kills the engine. ggml-webgpu does not split that dispatch (wllama 3.8.1). A whole number
  * of reuse chunks: 16 128 for the default browser model.

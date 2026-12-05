@@ -165,10 +165,10 @@ export class Session extends Component {
 		playerSay(this.director, spoken);
 	}
 
-	/** Has the gamemaster of the scene's `agentChat` stop: its think, and what it was doing. */
+	/** Has the gamemaster of the scene's `agentChat` stop: its thought, and what it was doing. */
 	public stopAgent():void {
 		const arc = this.director.arc;
-		arc?.gamemaster(this.hud.agent)?.mind.abortThink();
+		arc?.gamemaster(this.hud.agent)?.mind.abortThought();
 		arc?.abortArc(this.hud.agent);
 	}
 
@@ -214,7 +214,7 @@ export class Session extends Component {
 	private applyPrefs(next:Prefs, prev?:Prefs):void {
 		const changed = (key:keyof Prefs):boolean => !prev || prev[key] !== next[key];
 		this.director.arc
-			?.if(([...LOAD_PREFS, 'inference', 'model', 'browserModel', 'batchThinks', 'thinkingBudget', 'reasoningEffort', 'temperature', 'decisionModel'] as const).some((key) => changed(key)), (d) => addModels(d, next))
+			?.if(([...LOAD_PREFS, 'inference', 'model', 'browserModel', 'batchThoughts', 'reasoningBudget', 'reasoningEffort', 'temperature', 'decisionModel'] as const).some((key) => changed(key)), (d) => addModels(d, next))
 			.if(changed('arcFormat'), (d) => d.withMind({ arcFormat: next.arcFormat }))
 			.if(changed('systemOne'), (d) => d.models.withDefaultSystemOne(defaultSystemOne(next.systemOne)));
 		if (prev && next.ai && changed('ai')) {

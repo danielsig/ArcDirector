@@ -402,7 +402,7 @@ function pct(n:number):string {
 										<td>{{ row.id }}</td>
 										<td>{{ fmtRethink(row.rethink) }}</td>
 										<td>{{ row.thinking ? 'thinking' : fmtAgo(row.ago) }}</td>
-										<td>{{ fmtMs(row.thinkMs || null) }}</td>
+										<td>{{ fmtMs(row.thoughtMs || null) }}</td>
 									</tr>
 								</tbody>
 							</table>

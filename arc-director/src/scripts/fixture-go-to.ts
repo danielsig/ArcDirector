@@ -69,7 +69,7 @@ async function main():Promise<void> {
 			...perception(),
 			context: () => ({ paragraph }),
 			modelID: model,
-			minThinkInterval: 30,
+			minThoughtInterval: 30,
 			strategicInterval: 10_000,
 			toolRounds: 2,
 			repairRetries: 2,

@@ -8,7 +8,7 @@ export type PrevVerb = {
 };
 
 export type PrevSpec = {
-	/** Absent until the first tactical think. */
+	/** Absent until the first tactical thought. */
 	secondsAgo?:number;
 	me:ExprEntity;
 	verbs?:PrevVerb[];

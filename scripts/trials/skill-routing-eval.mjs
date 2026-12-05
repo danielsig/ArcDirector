@@ -1,5 +1,5 @@
 // Evaluation: which of the workshop's skills a player's request should bring up, by words or by embeddings.
-// Not a think trial: no mind writes an Arc. Each request is labeled with the skills that fit it (or none), and each way of
+// Not a thought trial: no mind writes an Arc. Each request is labeled with the skills that fit it (or none), and each way of
 // picking is scored on it:
 //   words      the skill's name or a `when` word in the request, whole words, plurals too (SkillsFeature as built);
 //   title      an embedding of "name: help. when words";

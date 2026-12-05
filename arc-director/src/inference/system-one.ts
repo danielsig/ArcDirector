@@ -131,7 +131,7 @@ export class ChatSystemOne implements SystemOne {
 			],
 			sampling: { temperature: 0 },
 			maxTokens: 1,
-			enableThinking: false,
+			enableReasoning: false,
 			// xAI allows at most 8; a letter outside the top 8 would not win anyway.
 			topLogprobs: 8,
 		});

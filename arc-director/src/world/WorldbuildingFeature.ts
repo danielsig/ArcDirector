@@ -140,7 +140,7 @@ export const WORLDBUILDING_VERB_DEFS = {
 export interface WorldbuildingOptions<TCtx = unknown> {
 	/** Who may change the world. Default: gamemasters. */
 	canBuild?:(runner:ArcRunner<TCtx>)=>boolean;
-	/** Most changes one runner makes per think; the rest are refused and it is told so. Default 24. */
+	/** Most changes one runner makes per thought; the rest are refused and it is told so. Default 24. */
 	steps?:number;
 	/** How many paces a spot of the ground is across ({@link Worldbuilding.getGround}). Default 10. */
 	spots?:number;
@@ -221,7 +221,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * Takes back all that was made since {@link markUndo}, the newest first, whoever made it: each is stopped first, its think
+	 * Takes back all that was made since {@link markUndo}, the newest first, whoever made it: each is stopped first, its thought
 	 * and what would wake it too. What cannot be taken back stands, and the rest goes anyway: a change the game gave no
 	 * `undo` for, a character removed, and what was taken away or carried off since. No mind thinks for it, and the
 	 * conversation and memories of who made it no longer say that it stands.
@@ -464,7 +464,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		return (this._options.canBuild ?? ((r) => r instanceof Gamemaster))(runner);
 	}
 
-	public override thinkStarts(mind:Mind<TCtx>):void {
+	public override thoughtStarts(mind:Mind<TCtx>):void {
 		this._made.delete(mind.id);
 		// What its last reply made stands.
 		this.settleChain(mind.voice);
@@ -589,7 +589,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const made = this._made.get(runner.mind?.id ?? runner.id) ?? 0;
 		if (made >= (this._options.steps ?? 24)) {
-			return fail(`no more changes this think (${made} made): see what stands, then go on`);
+			return fail(`no more changes for now (${made} made): see what stands, then go on`);
 		}
 		if (!world) {
 			return fail('this world cannot be changed (no withWorld)');
@@ -913,7 +913,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const written = Object.values(this._host.getKinds?.() ?? {}).flatMap((k) => Object.keys(k.params ?? {})).filter((key) => args[key] !== undefined);
 		for (const key of written) {
 			// Another kind's param and a blank are left out, not refused: a reply held to a schema fills in every field it is
-			// offered (`length=1` on a Villager, `size=""`), and each refusal costs a think.
+			// offered (`length=1` on a Villager, `size=""`), and each refusal costs a thought.
 			if (!(key in own) || args[key] === '') {
 				delete args[key];
 				continue;

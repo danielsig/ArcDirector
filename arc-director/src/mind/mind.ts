@@ -13,11 +13,11 @@ import type { ChatContentPart, ChatDelta, ChatMessage, ChatResponse, JsonSchemaR
 import { TokenRatio } from '../inference/TokenRatio.js';
 import { extractJson, isRecord, type JsonSchema } from '../json.js';
 import { mergeTags, restsOnFact, type RestsOn } from '../memory/store.js';
-import type { ArcFormat, ConversationTurn, FollowUpOptions, HeldEvent, HeldEventJSON, LookupRound, MindEvent, Saved, Sense, StepFailure, ThinkEvent, ToolSpec } from './mind-types.js';
+import type { ArcFormat, ConversationTurn, FollowUpOptions, HeldEvent, HeldEventJSON, LookupRound, MindEvent, Saved, Sense, StepFailure, ThoughtEvent, ToolSpec } from './mind-types.js';
 import { DEFAULT_YOU_SYMBOL } from './map.js';
 import type { Feature, PromptPart } from '../director/Feature.js';
 import { jsonToolCall, toolFirstArgs, writtenToolCalls } from './tool-text.js';
-import { arcRepairHint, BESIDE_VERBS, LOOKUP_FACTS_ASK, LOOKUP_FACTS_FORMAT, lookupFactsLine, failedPart, failedStepHint, faultLine, followUpHead, followUpTurn, FOLLOW_UP_SUMMARY_ASK, FOLLOW_UP_SUMMARY_QUESTION, LAST_RESULT_HEAD, heardMidThinkHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, spanText, thinkOnHint, thoughtCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, thinkLine, volatileBlock, type PromptStyle, type ThinkInstructions } from './prompt.js';
+import { arcRepairHint, BESIDE_VERBS, LOOKUP_FACTS_ASK, LOOKUP_FACTS_FORMAT, lookupFactsLine, failedPart, failedStepHint, faultLine, followUpHead, followUpTurn, FOLLOW_UP_SUMMARY_ASK, FOLLOW_UP_SUMMARY_QUESTION, LAST_RESULT_HEAD, heardMidThoughtHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, spanText, thinkOnHint, reasoningCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, reasoningLine, volatileBlock, type PromptStyle, type ReasoningInstructions } from './prompt.js';
 import type { SightClause } from '../perception/perception-types.js';
 import { idsOf, mapArc, mapExpr, mapLawName, namesOf } from './ids.js';
 import type { NameTarget } from '../character/NameBook.js';
@@ -58,10 +58,10 @@ export type MindSettings = {
 	/**
 	 * How readily it looks back at once when its Arc ends well, 0–1: higher, more often. It thinks at once only when the
 	 * impact of the steps that ran (`ArcRunner.ranImpact`) is above 1 − this; else it idles until its next rethink. Default
-	 * 0.75: after a walk, a line or a trade, not after a wait. A failed Arc always brings a think.
+	 * 0.75: after a walk, a line or a trade, not after a wait. A failed Arc always brings a thought.
 	 */
 	retrospectThreshold?:number;
-	/** Rethinks even on a prompt that has not changed since its last think (elapsed times aside). Default: skipped. */
+	/** Rethinks even on a prompt that has not changed since its last thought (elapsed times aside). Default: skipped. */
 	thinkUnchanged?:boolean;
 	/** Major events do not wake it. */
 	skipMajor?:boolean;
@@ -71,8 +71,8 @@ export type MindSettings = {
 	skipStrategic?:boolean;
 	/** Tie-break after watch `rankScore`. Higher goes first. Default 0. */
 	rank?:number;
-	/** Fewest game seconds between tactical thinks. Default 0 under a director, whose queue paces thinks. */
-	minThinkInterval?:number;
+	/** Fewest game seconds between tactical thoughts. Default 0 under a director, whose queue paces thoughts. */
+	minThoughtInterval?:number;
 	/** Game seconds between goal revisions; 0 never revises. Default 180. */
 	strategicInterval?:number;
 	/** The model it thinks with, by its role on the director (`addLMStudio({ models })`, …). Omit for the director's default. */
@@ -83,14 +83,14 @@ export type MindSettings = {
 	 */
 	conversationCap?:number;
 	/**
-	 * How many of its own laws' results since its last think its next prompt pins, newest kept. Every result is also
-	 * kept in long-term memory, where `recall` finds it; the pins drop once a think has read them. Default 5.
+	 * How many of its own laws' results since its last thought its next prompt pins, newest kept. Every result is also
+	 * kept in long-term memory, where `recall` finds it; the pins drop once a thought has read them. Default 5.
 	 */
 	lawResults?:number;
 	/** How the model writes an Arc: `text` (`go_to() && wait()`), `json`, or `schema` (JSON the server must follow). Default `schema`. */
 	arcFormat?:ArcFormat;
-	/** The standing think line per reasoning state. The prompt follows the model's reasoning switch. Defaults: `on` {@link DEFAULT_THINK_INSTRUCTIONS}, `off` nothing. */
-	thinkInstructions?:ThinkInstructions;
+	/** The standing reasoning line per reasoning state. The prompt follows the model's reasoning switch. Defaults: `on` {@link DEFAULT_REASONING_INSTRUCTIONS}, `off` nothing. */
+	reasoningInstructions?:ReasoningInstructions;
 	/** The standing verb-chain line. Default {@link DEFAULT_VERB_INSTRUCTIONS}, plus looping programs for a collective; this replaces both. */
 	verbInstructions?:string;
 	/** The Arc that closes the prompt as its Example, in place of the stock one. Models copy it, so make it valid. */
@@ -107,29 +107,29 @@ export type MindSettings = {
 	 * `12s` and `20 minutes ago`, `turn` reads `3 turns` and `3 turns ago`. Game time counts in it.
 	 */
 	timeUnit?:string;
-	/** Tool rounds a think may spend before it must write the Arc. Default {@link DEFAULT_TOOL_ROUNDS}; 0 offers no tools. */
+	/** Tool rounds a thought may spend before it must write the Arc. Default {@link DEFAULT_TOOL_ROUNDS}; 0 offers no tools. */
 	toolRounds?:number;
 	/**
-	 * Heard lines (and offers) a think takes in as it goes: a line that would wake the mind while it looks something up, or
-	 * while its reply has not begun the Arc yet (the reply stops for it), joins its next turn, and the think goes on. Past
-	 * these, or once the reply under way has begun the Arc, a line waits for the next think. Default 1; 0 takes none.
+	 * Heard lines (and offers) a thought takes in as it goes: a line that would wake the mind while it looks something up, or
+	 * while its reply has not begun the Arc yet (the reply stops for it), joins its next turn, and the thought goes on. Past
+	 * these, or once the reply under way has begun the Arc, a line waits for the next thought. Default 1; 0 takes none.
 	 */
-	maxInterruptionsPerThink?:number;
+	maxInterruptionsPerThought?:number;
 	/**
-	 * Repair turns after a bad Arc. Default 0: a bad reply fails the think. Each retry samples as the model does, so a
+	 * Repair turns after a bad Arc. Default 0: a bad reply fails the thought. Each retry samples as the model does, so a
 	 * model that wrote one bad reply does not write it again word for word.
 	 */
 	repairRetries?:number;
 	/**
-	 * Most tokens a repair turn may think, and each turn after it in that think. 0 (the default) or less turns its thinking
-	 * off: a repair keeps the whole conversation, so a long thought on top of it runs out of tokens.
+	 * Most tokens a repair turn may reason, and each turn after it in that thought. 0 (the default) or less turns its reasoning
+	 * off: a repair keeps the whole conversation, so long reasoning on top of it runs out of tokens.
 	 */
-	repairThinkingBudget?:number;
+	repairReasoningBudget?:number;
 	/**
-	 * Most tokens the turn may think that answers a step of its reply failing in the world as it ran (`withFailedStepRepair`):
-	 * a fix that takes more thought than a syntax repair does. 0 or less turns its thinking off. Default 512.
+	 * Most tokens the turn may reason that answers a step of its reply failing in the world as it ran (`withFailedStepRepair`):
+	 * a fix that takes more reasoning than a syntax repair does. 0 or less turns its reasoning off. Default 512.
 	 */
-	failedStepThinkingBudget?:number;
+	failedStepReasoningBudget?:number;
 	/**
 	 * The fewest choices a `choose` in a reply may have; one with fewer goes back for repair, and the prompt asks for this
 	 * many to two more. Default {@link DEFAULT_MIN_CHOICES}: models left alone write one or two. Needs repair turns.
@@ -138,7 +138,7 @@ export type MindSettings = {
 	/**
 	 * The arc args an explicit `think()` may be written directly in: a reply with one anywhere else is turned down, and the
 	 * prompt and reply schema say so. Default {@link DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE}: `if.arc`, `if.else` and a
-	 * `choose` choice (`choose.arc`), so a think follows from how something went. Add a conditional verb of the game's own:
+	 * `choose` choice (`choose.arc`), so a thought follows from how something went. Add a conditional verb of the game's own:
 	 * `[...DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, 'maybe.arc']`.
 	 */
 	explicitThinkAllowedInside?:readonly ArgPath[];
@@ -158,7 +158,7 @@ export type MindSettings = {
 	/** Game seconds between two memories that come to mind unasked. Default 45. */
 	intrusionCooldown?:number;
 	/**
-	 * With an embedding model, the most memories one think embeds that have no meaning yet (`MemoryRecord.embedding`); the
+	 * With an embedding model, the most memories one thought embeds that have no meaning yet (`MemoryRecord.embedding`); the
 	 * rest wait for the next. Higher catches up faster after a load or a burst of events, at a bigger request. Default 64.
 	 */
 	embedBatch?:number;
@@ -175,7 +175,7 @@ export type MindSettings = {
 	 * man who forgets; 0 forgets nothing but what `maxEpisodic` pushes out.
 	 */
 	forgetfulness?:number;
-	/** Thinks between two {@link Mind.forgetFaded} of its own; 0 never (sleep or the host does it). Default 50. */
+	/** Thoughts between two {@link Mind.forgetFaded} of its own; 0 never (sleep or the host does it). Default 50. */
 	forgetEvery?:number;
 	/** Memories brought into each prompt, and the most `recall` returns. Default 5. */
 	recallK?:number;
@@ -201,7 +201,7 @@ function lawText({ text, times }:LawLine):TextWithIDs {
 	return times > 1 ? joinTextWithIDs(text, ` ×${times}`) : text;
 }
 
-/** Tool calls a think may make before it must emit the Arc. Small models need several lookups in a row. */
+/** Tool calls a thought may make before it must emit the Arc. Small models need several lookups in a row. */
 export const DEFAULT_TOOL_ROUNDS = 6;
 
 /** The library's layer of every mind's settings: each one neither the mind nor its director sets. */
@@ -212,15 +212,15 @@ const MIND_DEFAULTS = {
 	skipStart: false,
 	skipStrategic: false,
 	rank: 0,
-	minThinkInterval: 0,
+	minThoughtInterval: 0,
 	strategicInterval: 180,
 	lawResults: 5,
 	arcFormat: 'schema',
 	toolRounds: DEFAULT_TOOL_ROUNDS,
-	maxInterruptionsPerThink: 1,
+	maxInterruptionsPerThought: 1,
 	repairRetries: 0,
-	repairThinkingBudget: 0,
-	failedStepThinkingBudget: 512,
+	repairReasoningBudget: 0,
+	failedStepReasoningBudget: 512,
 	minChoices: DEFAULT_MIN_CHOICES,
 	explicitThinkAllowedInside: DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE,
 	repairPerStep: false,
@@ -239,7 +239,7 @@ export type Setting<K extends keyof MindSettings> = K extends keyof typeof MIND_
 
 /** The model a mind thinks with, as its director has it now. */
 export type MindModel = {
-	/** A lease on one of its slots for a whole think: every request of it goes through the lease's chat. */
+	/** A lease on one of its slots for a whole thought: every request of it goes through the lease's chat. */
 	run:ModelRun;
 	/** Whether it takes image parts: `see_map` is offered only to a mind whose model does. */
 	vision:boolean;
@@ -247,8 +247,8 @@ export type MindModel = {
 	contextTokens?:number;
 	/** How many characters a token holds for it, learned from its replies: sizes what a request would take. */
 	tokens:TokenRatio;
-	/** Whether it reasons before it answers. Picks the think line and asks the server for it. */
-	thinking:boolean;
+	/** Whether it reasons before it answers. Picks the reasoning line and asks the server for it. */
+	reasoning:boolean;
 	/** How much of the standing rules it is told: see {@link PromptStyle}. */
 	promptStyle:PromptStyle;
 	/** Whether it writes only JSON Arcs, as one trained on them does: `text` is then asked as `schema`. */
@@ -258,7 +258,7 @@ export type MindModel = {
 /**
  * A conversation a mind keeps for a follow-up, its reply last, and the prompt it began from. What a server counted of it
  * is not saved: `tokens` is its size after the last generation, `ratio` how its text counts in tokens, and `reach` the most
- * a think of it has added to the prompt it began with (its replies, thoughts, tool rounds and repairs).
+ * a thought of it has added to the prompt it began with (its replies, reasoning, tool rounds and repairs).
  */
 interface Thread {
 	messages:ChatMessage[];
@@ -282,9 +282,9 @@ export type MindJSON = {
 	/** Last clear lines, oldest first. */
 	conversation?:(Saved<ConversationTurn> & { at:number; knownBy:string[] })[];
 	thinkAbout?:string;
-	/** Its last think's conversation, as sent and answered, and the prompt it began from. */
+	/** Its last thought's conversation, as sent and answered, and the prompt it began from. */
 	thread?:{ messages:ChatMessage[]; user:string };
-	/** Whether its next think goes on with `thread`. */
+	/** Whether its next thought goes on with `thread`. */
 	followUp?:boolean;
 };
 
@@ -294,29 +294,29 @@ export type MindOwner<TCtx = unknown> = ArcRunner<TCtx> & {
 	promptSection?(mind:Mind<TCtx>):string;
 	/** The verbs its prompt lists, when fewer than it may parse: a collective's nested ones its characters can run. */
 	promptVerbs?():VerbRegistry;
-	/** Whether others it leads are at work (a collective's units running programs), so a think may only wait. */
+	/** Whether others it leads are at work (a collective's units running programs), so a thought may only wait. */
 	working?():boolean;
 	/** A collective's characters. */
 	readonly characters?:readonly Character<TCtx>[];
 };
 
-/** A {@link ThinkEvent} before it is told whose think it is. */
-type ThinkEventFor = ThinkEvent extends infer E ? E extends ThinkEvent ? Omit<E, 'who'> : never : never;
+/** A {@link ThoughtEvent} before it is told whose thought it is. */
+type ThoughtEventFor = ThoughtEvent extends infer E ? E extends ThoughtEvent ? Omit<E, 'who'> : never : never;
 
 /** What the director gives a mind when it is attached: services, read live. Its settings are a layer of their own. */
 export type MindDeps<TCtx = unknown> = {
-	/** The model it thinks with now: asked on every think, so a model added, removed or reassigned is seen at once. */
+	/** The model it thinks with now: asked on every thought, so a model added, removed or reassigned is seen at once. */
 	thinksWith:()=>MindModel;
-	/** The director's layer of its settings (`withMind`), read live: a later change reaches it on its next think. */
+	/** The director's layer of its settings (`withMind`), read live: a later change reaches it on its next thought. */
 	defaults?:MindSettings;
 	senses?:Record<string, Sense<TCtx>>;
 	tools?:Record<string, ToolSpec<TCtx>>;
 	/** When the voice has an executor, `tick` runs the arc unless this is false. */
 	autoEnact?:boolean;
-	/** Each arc the moment a think chooses it, before it runs. */
+	/** Each arc the moment a thought chooses it, before it runs. */
 	onChoose?:(arc:Arc)=>void;
 	/** Whoever watches this mind think, if anyone does by now. */
-	thinkWatch?:()=>((event:ThinkEvent)=>void) | undefined;
+	thoughtWatch?:()=>((event:ThoughtEvent)=>void) | undefined;
 	/** Why an Arc just read could never work as written, for the model to write it again before it runs. */
 	arcProblem?:(arc:Arc)=>ArcError | undefined;
 	queue?:MindQueue;
@@ -343,9 +343,9 @@ export type MindDeps<TCtx = unknown> = {
 	rules?:(mind:Mind<TCtx>)=>string[];
 	/** Whether a step of its reply that failed as it ran goes back for repair (`withFailedStepRepair`). Default: every one. */
 	isFailureRepaired?:(failure:StepFailure<TCtx>)=>boolean;
-	/** When its next think goes on with its last one's conversation (`withFollowUps`). Default: after every program end, summed up when it would not fit. */
+	/** When its next thought goes on with its last one's conversation (`withFollowUps`). Default: after every program end, summed up when it would not fit. */
 	followUps?:FollowUpOptions<TCtx>;
-	/** Whether the lookups of a think are kept as a line of the facts they found (`withLookupFacts`). Default: every think that looked something up. */
+	/** Whether the lookups of a thought are kept as a line of the facts they found (`withLookupFacts`). Default: every thought that looked something up. */
 	areLookupsKept?:(round:LookupRound<TCtx>)=>boolean;
 };
 
@@ -417,15 +417,15 @@ const GOALS_SCHEMA:JsonSchema = {
 	},
 };
 
-/** Thinks in a row that only talk or wait before the next one is told to stop talking and act. */
+/** Thoughts in a row that only talk or wait before the next one is told to stop talking and act. */
 const TALK_STREAK = 3;
 /** Verbs that change nothing in the world. An arc of only these is talk. */
 const TALK_VERBS = new Set(['say', 'wait', 'think', 'examine', 'remember']);
-/** What a mind hears said to it, which a think under way may take in (`maxInterruptionsPerThink`): lines, and offers. */
+/** What a mind hears said to it, which a thought under way may take in (`maxInterruptionsPerThought`): lines, and offers. */
 const HEARD_KINDS = ['HeardSpeech', 'Offer'];
-/** Thinks before the same tool call may be made again. */
+/** Thoughts before the same tool call may be made again. */
 const LOOKUP_REPEAT = 5;
-/** The most characters of a `think`'s `about` the next think is told. */
+/** The most characters of a `think`'s `about` the next thought is told. */
 const THINK_ABOUT_CAP = 200;
 /** A prompt's hash with its elapsed times (`3s`, `running 12s`) left out: they tick on with nothing else changed. */
 function promptHash(prompt:string):number {
@@ -461,13 +461,13 @@ export type MindFields<TCtx> = {
 	arcEnded():void;
 	/**
 	 * A step its last reply wrote at the root failed, though the program went on: what it is told of that reply, unless
-	 * the think writing that reply takes it back to repair.
+	 * the thought writing that reply takes it back to repair.
 	 */
 	stepFailed(result:ArcResult, step:Step):void;
 	/** How one of its own laws went, for its next prompt to pin. */
 	ingestLawResult(law:string, result:ArcResult):void;
 	/**
-	 * What its sight showed this think, each clause with the names of what it saw: its sightings to remember; and by id,
+	 * What its sight showed this thought, each clause with the names of what it saw: its sightings to remember; and by id,
 	 * what else the look found (`seen`): what should bring memories to mind, each thing's state and point, what is gone.
 	 */
 	sighted(clauses:readonly SightClause[], seen?:Sighted):void;
@@ -486,8 +486,8 @@ export type MindFields<TCtx> = {
  *
  * It thinks with one of its director's models (`getModel`), by the role in its settings' `model`, or
  * with the default model when it names none or that one is removed. It never changes a model's settings, and asks
- * its director on every think for the model as it is then (`MindDeps.thinksWith`). Each model caps its own parallel
- * thinks, and every memory is embedded with the director's one embedding model, so a Persona's memories stay comparable whatever
+ * its director on every thought for the model as it is then (`MindDeps.thinksWith`). Each model caps its own parallel
+ * thoughts, and every memory is embedded with the director's one embedding model, so a Persona's memories stay comparable whatever
  * mind it moves to.
  */
 export class Mind<TCtx = unknown> {
@@ -503,15 +503,15 @@ export class Mind<TCtx = unknown> {
 		},
 	};
 	private _owner:MindOwner<TCtx> | undefined;
-	/** The owner's id, kept after a detach so a think still finishing can clean up after itself. */
+	/** The owner's id, kept after a detach so a thought still finishing can clean up after itself. */
 	private _id = '';
-	/** Who the think under way began for. */
+	/** Who the thought under way began for. */
 	private _thinkingAs = '';
-	/** The watch that woke the think under way, by name: what just happened, so memories tagged with it come to mind. */
+	/** The watch that woke the thought under way, by name: what just happened, so memories tagged with it come to mind. */
 	private _wokenBy:string | undefined;
-	/** Its laws' results since the last think, oldest first. */
+	/** Its laws' results since the last thought, oldest first. */
 	private _lawResults:LawLine[] = [];
-	/** The last arc or think's result, as the next prompt shows it. */
+	/** The result of its last arc or failed thought, as the next prompt shows it. */
 	public lastResult:ArcResult | undefined;
 	public lastArc:Arc | undefined;
 	public lastTacticalTimestamp = Number.NEGATIVE_INFINITY;
@@ -528,40 +528,40 @@ export class Mind<TCtx = unknown> {
 	private _emitStreak = 0;
 	/** Accepted arcs in a row that only talked or waited. */
 	private _talkStreak = 0;
-	private _thinks = 0;
+	private _thoughts = 0;
 	/**
 	 * Its program's first failure (a step that failed, or a part of its reply that never ran), until that program ends:
 	 * what it is told of it, though the steps after it went well, so a refused spawn and then a line that went well read
 	 * as the failure.
 	 */
 	private _failed:ArcResult | undefined;
-	/** Whom it named since its last think began, and in the think before: what its last prompt showed. */
+	/** Whom it named since its last thought began, and in the thought before: what its last prompt showed. */
 	private _named = new Set<string>();
 	private _lastNamed = new Set<string>();
-	/** Its last asked prompt's hash, elapsed times left out, and whether the think under way was skipped for it. */
+	/** Its last asked prompt's hash, elapsed times left out, and whether the thought under way was skipped for it. */
 	private _lastPrompt:number | undefined;
 	private _skipped = false;
-	/** Where the think under way hands its reply's steps as they are written, while its voice enacts what it writes. */
+	/** Where the thought under way hands its reply's steps as they are written, while its voice enacts what it writes. */
 	private _stream:ReturnType<ArcRunner['stream']> | undefined;
-	/** Set while the think under way can send its reply back: takes a step of it that failed as it ran, to repair. */
+	/** Set while the thought under way can send its reply back: takes a step of it that failed as it ran, to repair. */
 	private _takeFailure:((failure:StepFailure<TCtx>)=>boolean) | undefined;
-	/** The failures the think under way took back: its program ending on one wakes no other think. */
+	/** The failures the thought under way took back: its program ending on one wakes no other thought. */
 	private _takenBack:ArcResult[] = [];
-	/** Its last think's conversation, its reply last: what a follow-up goes on with. */
+	/** Its last thought's conversation, its reply last: what a follow-up goes on with. */
 	private _thread:Thread | undefined;
-	/** Whether its next think goes on with its last one's conversation, as `withFollowUps` said when its program ended. */
+	/** Whether its next thought goes on with its last one's conversation, as `withFollowUps` said when its program ended. */
 	private _followUp = false;
-	/** How a program ended while the think under way still wrote its reply: news for the next think. */
-	private _endedMidThink:ArcResult | undefined;
-	/** Tool call (name and args) → the think it was last made on. */
+	/** How a program ended while the thought under way still wrote its reply: news for the next thought. */
+	private _endedMidThought:ArcResult | undefined;
+	/** Tool call (name and args) → the thought it was last made on. */
 	private readonly _calledOn = new Map<string, number>();
-	/** Tools refused for a repeated call this think: offered no more until the next. */
+	/** Tools refused for a repeated call this thought: offered no more until the next. */
 	private readonly _refused = new Set<string>();
 	/** Tool calls run, not refused as repeats: whether a round of lookups learned anything new. */
 	private _toolRuns = 0;
-	/** Set while it writes an Arc: takes a heard line that wakes it into the think under way, if it still may. */
-	private _hearMidThink:((event:HeldEvent)=>boolean) | undefined;
-	/** The lines the think under way took in so: each joins its next turn, and one it did not read for good wakes the next think. */
+	/** Set while it writes an Arc: takes a heard line that wakes it into the thought under way, if it still may. */
+	private _hearMidThought:((event:HeldEvent)=>boolean) | undefined;
+	/** The lines the thought under way took in so: each joins its next turn, and one it did not read for good wakes the next thought. */
 	private _heard:HeldEvent[] = [];
 
 	constructor(settings:MindSettings = {}) {
@@ -630,7 +630,7 @@ export class Mind<TCtx = unknown> {
 		return this._owner !== undefined;
 	}
 
-	/** The owner's id. The think queue, chat thread and logs know a mind by it. */
+	/** The owner's id. The mind queue, chat thread and logs know a mind by it. */
 	public get id():string {
 		return this._id;
 	}
@@ -712,7 +712,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/**
-	 * Queue an event for the next think. It is kept in ids and read in this mind's names when that think starts. A major
+	 * Queue an event for the next thought. It is kept in ids and read in this mind's names when that thought starts. A major
 	 * one wakes this mind, while it thinks for someone.
 	 */
 	public pushEvent(event:MindEvent):void {
@@ -735,7 +735,7 @@ export class Mind<TCtx = unknown> {
 			const least = kin.reduce((a, b) => ((b.weight ?? 0) < (a.weight ?? 0) ? b : a));
 			pending.splice(pending.indexOf(least), 1);
 		}
-		if (event.major && this.attached && !(HEARD_KINDS.includes(event.kind) && this._hearMidThink?.(held))) {
+		if (event.major && this.attached && !(HEARD_KINDS.includes(event.kind) && this._hearMidThought?.(held))) {
 			this._deps.queue?.enqueueMajor(this.id, false, event.kind);
 		}
 	}
@@ -748,7 +748,7 @@ export class Mind<TCtx = unknown> {
 		internalsOf(this.memory).adopt(from.memory, id);
 	}
 
-	/** The events waiting for the next think, as this mind reads them now. */
+	/** The events waiting for the next thought, as this mind reads them now. */
 	public events():(MindEvent & { text:string })[] {
 		return this._pendingEvents.map((e) => this.render(e));
 	}
@@ -802,9 +802,9 @@ export class Mind<TCtx = unknown> {
 		}
 	}
 
-	/** The result of the arc this mind gave its voice, or of a failed think. The next prompt shows it. */
+	/** The result of the arc this mind gave its voice, or of a failed thought. The next prompt shows it. */
 	public ingestResult(given:ArcResult, wake = true):void {
-		// A failure the think under way took back is answered there: its program ending on it wakes no other think.
+		// A failure the thought under way took back is answered there: its program ending on it wakes no other thought.
 		const answered = this._takenBack.includes(given);
 		if (given.status === 'failed') {
 			this._failed ??= given;
@@ -826,7 +826,7 @@ export class Mind<TCtx = unknown> {
 			});
 		}
 		else {
-			// What happened in the world is worth keeping; how its own think went (a bad reply) is not, nor a way
+			// What happened in the world is worth keeping; how its own thought went (a bad reply) is not, nor a way
 			// found blocked: that holds only until the way opens, and talk asks the live world for it. Nor who
 			// heard a line: the line is in the conversation already.
 			// A walk or a line stays off the recent lines: the next prompt still has this result once, as Last verb result.
@@ -844,9 +844,9 @@ export class Mind<TCtx = unknown> {
 		if (wake && !answered) {
 			this._followUp = this._deps.followUps?.when?.({ mind: this, result }) ?? true;
 		}
-		// The end of what a think still writes wakes the next once that think is over, with its reply.
+		// The end of what a thought still writes wakes the next once that think is over, with its reply.
 		if (wake && !answered && this._takeFailure) {
-			this._endedMidThink = result;
+			this._endedMidThought = result;
 		}
 		else if (wake && !answered) {
 			this.syncQueue(result);
@@ -854,9 +854,9 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/**
-	 * How one of its own laws went: a line its next think reads among its pinned memories, newest kept up to
+	 * How one of its own laws went: a line its next thought reads among its pinned memories, newest kept up to
 	 * `lawResults`, the same line again counted (`×3`). A line goes to long-term memory, where `recall` finds it, once
-	 * a think has read it or a newer one pushed it out. Not its own arc's result: that line and short-term memory are
+	 * a thought has read it or a newer one pushed it out. Not its own arc's result: that line and short-term memory are
 	 * for what it chose.
 	 */
 	private ingestLawResult(law:string, result:ArcResult):void {
@@ -879,7 +879,7 @@ export class Mind<TCtx = unknown> {
 	/**
 	 * Drops the names its book holds for anyone nothing it still uses names: its memories, conversation, what it heard,
 	 * goals, watches, laws, sight focus, the program it runs, and its last prompt (sight, earshot, roster). Every
-	 * `forgetEvery` thinks ({@link forgetFaded}), and before its persona is saved. See {@link NameBook.prune} for what stays anyway.
+	 * `forgetEvery` thoughts ({@link forgetFaded}), and before its persona is saved. See {@link NameBook.prune} for what stays anyway.
 	 */
 	public pruneNames():void {
 		const used = new Set([...this.memory.ids(), ...this._named, ...this._lastNamed]);
@@ -916,7 +916,7 @@ export class Mind<TCtx = unknown> {
 	/**
 	 * What sleep does: its persona forgets what has faded and folds memories told the same way into one
 	 * (`MemoryStore.forgetFaded`), then its name book drops whom nothing names any more ({@link pruneNames}). Call it as its
-	 * character falls asleep, or `director.forgetFaded()` for everyone; every mind does it every `forgetEvery` thinks too.
+	 * character falls asleep, or `director.forgetFaded()` for everyone; every mind does it every `forgetEvery` thoughts too.
 	 */
 	public forgetFaded():void {
 		this.persona.memory.forgetFaded(this._now);
@@ -940,13 +940,13 @@ export class Mind<TCtx = unknown> {
 		return this._owner?.voice.id ?? this._id;
 	}
 
-	/** Cancel this mind's in-flight think. */
-	public abortThink():void {
-		this._deps.queue?.abortThink(this.id);
+	/** Cancel this mind's in-flight thought. */
+	public abortThought():void {
+		this._deps.queue?.abortThought(this.id);
 	}
 
 	/**
-	 * One tactical think, ignoring `minThinkInterval`, ahead of every think waiting for its model. Occupies the think slot so a
+	 * One tactical thought, ignoring `minThoughtInterval`, ahead of every thought waiting for its model. Occupies the thought slot so a
 	 * queued tick cannot start another. `enact` defaults to `autoEnact`. `now` is game time.
 	 */
 	public async thinkNow(opts:{ now?:number; about?:string; enact?:boolean } = {}):Promise<Arc | null> {
@@ -958,20 +958,20 @@ export class Mind<TCtx = unknown> {
 			const about = opts.about.replace(/\s+/g, ' ').trim();
 			this._pendingAbout = about.length > 0 ? about : undefined;
 		}
-		this.abortThink();
-		return this.withThinkSlot(opts.enact ?? (this._deps.autoEnact ?? true), URGENT, 'forced', (chat) => this.tactical(chat));
+		this.abortThought();
+		return this.withThoughtSlot(opts.enact ?? (this._deps.autoEnact ?? true), URGENT, 'forced', (chat) => this.tactical(chat));
 	}
 
-	/** Before a think: its kit as it is now, what features tell it first (what it hears), and what it was told since. */
+	/** Before a thought: its kit as it is now, what features tell it first (what it hears), and what it was told since. */
 	private catchUp():void {
 		this.owner.refreshKit();
-		this._deps.features?.forEach((feature) => feature.thinkStarts(this));
+		this._deps.features?.forEach((feature) => feature.thoughtStarts(this));
 		internalsOf(this.memory).absorb();
 	}
 
 	/**
-	 * A think if one is due, once its model has a slot for it, `priority` (0–1) ranking it among those waiting. `why`, what
-	 * called for it, goes to its watcher with the think's start.
+	 * A thought if one is due, once its model has a slot for it, `priority` (0–1) ranking it among those waiting. `why`, what
+	 * called for it, goes to its watcher with the thought's start.
 	 */
 	public async tick(gameTime:number, priority = 0, why?:string):Promise<Arc | null> {
 		this._now = gameTime;
@@ -981,7 +981,7 @@ export class Mind<TCtx = unknown> {
 		if (!strategic && !tactical) {
 			return null;
 		}
-		return this.withThinkSlot((this._deps.autoEnact ?? true), priority, why, async (chat, signal) => {
+		return this.withThoughtSlot((this._deps.autoEnact ?? true), priority, why, async (chat, signal) => {
 			if (strategic) {
 				await this.reviseGoals(chat);
 				this.lastStrategicTimestamp = gameTime;
@@ -993,8 +993,8 @@ export class Mind<TCtx = unknown> {
 		});
 	}
 
-	private async withThinkSlot(enact:boolean, priority:number, why:string | undefined, body:(chat:ModelChat, signal:AbortSignal | undefined)=>Promise<Arc | null>):Promise<Arc | null> {
-		const signal = this._deps.queue?.beginThink(this.id);
+	private async withThoughtSlot(enact:boolean, priority:number, why:string | undefined, body:(chat:ModelChat, signal:AbortSignal | undefined)=>Promise<Arc | null>):Promise<Arc | null> {
+		const signal = this._deps.queue?.beginThought(this.id);
 		let arc:Arc | null = null;
 		let error:string | undefined;
 		let started = false;
@@ -1003,17 +1003,17 @@ export class Mind<TCtx = unknown> {
 		this._stream = enact && this.voice.execute ? this.voice.stream() : undefined;
 		const heard:HeldEvent[] = [];
 		this._heard = heard;
-		// What the stream has not run is enacted once the reply is whole; a think that fails keeps what it began.
+		// What the stream has not run is enacted once the reply is whole; a thought that fails keeps what it began.
 		const ended = (whole:Arc):Arc | Promise<ArcResult> => {
 			const stream = this._stream;
 			this._stream = undefined;
 			return stream ? stream.finish(whole) : whole;
 		};
 		try {
-			// One lease for the whole think: its reply, tool rounds, repairs and checks.
+			// One lease for the whole thought: its reply, tool rounds, repairs and checks.
 			arc = await this.thinksWith.run(priority, (chat) => {
 				started = true;
-				this.showThink({ kind: 'start', ...why ? { why } : {} });
+				this.showThought({ kind: 'start', ...why ? { why } : {} });
 				return body(chat, signal);
 			}, signal);
 			if (signal?.aborted || !arc) {
@@ -1025,7 +1025,7 @@ export class Mind<TCtx = unknown> {
 			this._deps.onChoose?.(arc);
 			this.lastTacticalTimestamp = this._now;
 			this.capturePrevMe();
-			// Only what this think read. Events that came in while the model answered (a gift, a reply) wait for the next one.
+			// Only what this thought read. Events that came in while the model answered (a gift, a reply) wait for the next one.
 			const unread = this._pendingEvents.filter((event) => !internalsOf(this.memory).absorbed(event));
 			this._pendingEvents.splice(0, Infinity, ...unread);
 			internalsOf(this.memory).commitSeen();
@@ -1041,26 +1041,26 @@ export class Mind<TCtx = unknown> {
 			throw err;
 		}
 		finally {
-			this._deps.queue?.endThink(this.id, signal);
+			this._deps.queue?.endThought(this.id, signal);
 			this._takeFailure = undefined;
 			this._takenBack = [];
-			const ended = this._endedMidThink;
-			this._endedMidThink = undefined;
+			const ended = this._endedMidThought;
+			this._endedMidThought = undefined;
 			if (ended && !signal?.aborted) {
 				this.syncQueue(ended);
 			}
 			if (this._heard === heard) {
-				this._hearMidThink = undefined;
+				this._hearMidThought = undefined;
 			}
-			// A line it took in that it did not read for good (it failed, or ended before the line joined it) wakes the next think.
+			// A line it took in that it did not read for good (it failed, or ended before the line joined it) wakes the next thought.
 			const unread = heard.find((event) => this._pendingEvents.includes(event));
 			if (unread && !signal?.aborted) {
 				this._deps.queue?.enqueueMajor(this.id, false, unread.kind);
 			}
 			if (started) {
-				this.showThink({ kind: 'end', arc: signal?.aborted ? undefined : arc ?? undefined, error, ...this._skipped ? { skipped: true } : {} });
+				this.showThought({ kind: 'end', arc: signal?.aborted ? undefined : arc ?? undefined, error, ...this._skipped ? { skipped: true } : {} });
 				this._skipped = false;
-				this.memory.thought();
+				this.memory.thoughtEnded();
 			}
 		}
 		if (signal?.aborted) {
@@ -1078,7 +1078,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/**
-	 * Hands each finished root step of a reply to the think's stream as it is written (short of one that never ends,
+	 * Hands each finished root step of a reply to the thought's stream as it is written (short of one that never ends,
 	 * `ReplyReader.soFar`), those its checks pass; one that
 	 * fails is turned down where it stands (the slate's red shake), and the steps before it run on. Only the first turn
 	 * that writes steps feeds it: a repair's reply is merged at the end, as any reply is. A reply a feature would send
@@ -1105,7 +1105,7 @@ export class Mind<TCtx = unknown> {
 					const problem = reader.problem([...good, step]);
 					verdicts[j] = !problem;
 					if (problem) {
-						this.showThink({ kind: 'retry', reason: problem.message });
+						this.showThought({ kind: 'retry', reason: problem.message });
 					}
 				}
 				if (verdicts[j]) {
@@ -1162,10 +1162,10 @@ export class Mind<TCtx = unknown> {
 		if (this._pendingEvents.some((e) => e.major)) {
 			return true;
 		}
-		if (this.setting('minThinkInterval') <= 0) {
+		if (this.setting('minThoughtInterval') <= 0) {
 			return true;
 		}
-		return gameTime - this.lastTacticalTimestamp >= this.setting('minThinkInterval');
+		return gameTime - this.lastTacticalTimestamp >= this.setting('minThoughtInterval');
 	}
 
 	private strategicDue(gameTime:number):boolean {
@@ -1199,20 +1199,20 @@ export class Mind<TCtx = unknown> {
 			...this.memory.lines('', this._pendingAbout),
 			compact: this.compact,
 		})}\n\n${reviseGoalsAsk(format, this.persona.maxGoals)}`;
-		const ask = (messages:ChatMessage[], thinking?:boolean):Promise<ChatResponse> => chat({
+		const ask = (messages:ChatMessage[], reasoning?:boolean):Promise<ChatResponse> => chat({
 			thread: this.id,
 			messages,
 			responseFormat: format === 'schema' ? { name: 'goals', schema: GOALS_SCHEMA, strict: true } : undefined,
-			enableThinking: thinking,
+			enableReasoning: reasoning,
 		});
 		const asked:ChatMessage[] = [
 			{ role: 'system', content: system },
 			{ role: 'user', content: user },
 		];
 		let res = await ask(asked);
-		// The thinking budget cut the thought short: answer from it, without thinking again.
+		// The reasoning budget cut its reasoning short: answer from it, without reasoning again.
 		if (res.truncated && !res.content && res.reasoning) {
-			res = await ask([...asked, { role: 'assistant', content: res.reasoning }, { role: 'user', content: thoughtCutHint(format, 'goals') }], false);
+			res = await ask([...asked, { role: 'assistant', content: res.reasoning }, { role: 'user', content: reasoningCutHint(format, 'goals') }], false);
 		}
 		if (!res.content) {
 			return;
@@ -1245,7 +1245,7 @@ export class Mind<TCtx = unknown> {
 		return [this.owner.promptSection?.(this) ?? this.lawsSection(), parts.section].filter(Boolean).join('\n\n');
 	}
 
-	/** What every feature puts in this think's prompt, each part joined across them. */
+	/** What every feature puts in this thought's prompt, each part joined across them. */
 	private promptParts():PromptPart {
 		const parts:PromptPart = {};
 		const join = (a:string | undefined, b:string | undefined, by:string):string | undefined => [a, b].filter(Boolean).join(by) || a || b;
@@ -1379,7 +1379,7 @@ export class Mind<TCtx = unknown> {
 		return sensed;
 	}
 
-	/** Its prompt's changing part, and what every feature puts in this think's prompt, asked once what came back stirred it. */
+	/** Its prompt's changing part, and what every feature puts in this thought's prompt, asked once what came back stirred it. */
 	private async volatileUser(sensed:Record<string, unknown>, extra?:string):Promise<{ user:string; parts:PromptPart }> {
 		const perceptionText = Object.values(sensed)
 			.map((v) => typeof v === 'string' ? v : JSON.stringify(v))
@@ -1417,7 +1417,7 @@ export class Mind<TCtx = unknown> {
 			thinkAbout: this._pendingAbout,
 			program: this.ownProgram(),
 			compact: this.compact,
-		}), this.extraVolatile(parts), thinkLine(this.thinksWith.thinking, this.setting('thinkInstructions'), this.compact)].filter(Boolean).join('\n\n');
+		}), this.extraVolatile(parts), reasoningLine(this.thinksWith.reasoning, this.setting('reasoningInstructions'), this.compact)].filter(Boolean).join('\n\n');
 		return { user, parts };
 	}
 
@@ -1450,7 +1450,7 @@ export class Mind<TCtx = unknown> {
 			return await this.writeArc(kept, chat, rethink);
 		}
 		catch (err) {
-			// Out of tries with some of it good: what is good runs, and the next think is told what did not.
+			// Out of tries with some of it good: what is good runs, and the next thought is told what did not.
 			if (kept.length === 0 || !(err instanceof ArcError)) {
 				throw err;
 			}
@@ -1469,10 +1469,10 @@ export class Mind<TCtx = unknown> {
 
 	/** Asks the model until it has an Arc. `kept` collects the steps of a reply that stand while others go back. */
 	private async writeArc(kept:Arc, chat:ModelChat, rethink = false):Promise<Arc | null> {
-		this._thinks += 1;
+		this._thoughts += 1;
 		this._failed = undefined;
 		const every = this.setting('forgetEvery');
-		if (every > 0 && this._thinks % every === 0) {
+		if (every > 0 && this._thoughts % every === 0) {
 			this.forgetFaded();
 		}
 		this._lastNamed = this._named;
@@ -1485,12 +1485,12 @@ export class Mind<TCtx = unknown> {
 		const sensed = this.gatherSensed();
 		// Talking in circles: characters who hear each other keep answering, so a streak of talk ends in a deed.
 		const { user, parts } = await this.volatileUser(sensed, this._talkStreak >= TALK_STREAK
-			? `You have only talked or waited for ${this._talkStreak} thinks. Stop talking: take the next step toward your goal with a verb that does something. Look up what you lack with a tool instead of asking again.`
+			? `You have only talked or waited the last ${this._talkStreak} times you thought. Stop talking: take the next step toward your goal with a verb that does something. Look up what you lack with a tool instead of asking again.`
 			: undefined);
 		const verbs = this.owner.activeVerbs();
 		const format = this.arcFormat;
 		let reply = this.replyFormat(verbs, format);
-		// What a think may look up; under a schema the model calls it in its reply, so none are sent as native tools.
+		// What a thought may look up; under a schema the model calls it in its reply, so none are sent as native tools.
 		const offered = this.setting('toolRounds') > 0 ? this.toolDefs() : [];
 		const tools = reply ? [] : offered;
 		const toolNames = offered.map((t) => t.name);
@@ -1519,7 +1519,7 @@ export class Mind<TCtx = unknown> {
 			tools: offered,
 			style: this.thinksWith.promptStyle,
 		});
-		// This think has read its laws' results: from now on they are only remembered.
+		// This thought has read its laws' results: from now on they are only remembered.
 		this.rememberLaws(this._lawResults);
 		this._lawResults = [];
 		this.persona.memory.agePins(this.ownKnowers());
@@ -1533,12 +1533,12 @@ export class Mind<TCtx = unknown> {
 			{ role: 'user', content: user },
 		];
 		// What the conversation shows of its own size, from its generations the server counted: how its text counts in
-		// tokens, and the most a think of it has added to the prompt it began with.
+		// tokens, and the most a thought of it has added to the prompt it began with.
 		let conversation = continued ? thread?.ratio : undefined;
 		const reach = continued ? thread?.reach : undefined;
 		let first:number | undefined;
 		let peak = 0;
-		// Nothing new since its last think: on a rethink, the same prompt (elapsed times aside) is not asked again.
+		// Nothing new since its last thought: on a rethink, the same prompt (elapsed times aside) is not asked again.
 		const asked = promptHash(`${system}\n${user}`);
 		if (rethink && asked === this._lastPrompt && !this.setting('thinkUnchanged')) {
 			this._skipped = true;
@@ -1573,7 +1573,7 @@ export class Mind<TCtx = unknown> {
 			asking?.stop.abort(STEP_FAILED);
 			return true;
 		};
-		/** Tool calls answered this think. */
+		/** Tool calls answered this thought. */
 		let lookups = 0;
 		/** Whether a round of lookups was answered since the conversation was last asked what they found. */
 		let lookedUp = false;
@@ -1619,7 +1619,7 @@ export class Mind<TCtx = unknown> {
 			kept.push(...stepsBeyond(kept, steps));
 		};
 		/**
-		 * Runs `calls` in turn and spends their round: a whole one, or half for one of only lookups this think already made,
+		 * Runs `calls` in turn and spends their round: a whole one, or half for one of only lookups this thought already made,
 		 * told so, which a small model may make again and again. Their answers, and whether that round was the last.
 		 */
 		const lookUpAll = async (calls:readonly { name:string; args:string }[]):Promise<{ answers:string[]; last:boolean }> => {
@@ -1662,7 +1662,7 @@ export class Mind<TCtx = unknown> {
 			const hint = arcRepairHint(err.message, format, toolsLeft > 0 ? toolNames.filter((name) => !this._refused.has(name)) : [], this.owner.activeVerbs(), line, this.owner.voice.embodied);
 			retry(err.message, called.length > 0 ? `(tool call: ${called.join(', ')})` : null, hint);
 		};
-		/** Whether the next turn answers a step that failed as it ran: it thinks as `failedStepThinkingBudget` says. */
+		/** Whether the next turn answers a step that failed as it ran: it thinks as `failedStepReasoningBudget` says. */
 		let answersFailure = false;
 		/**
 		 * Sends back the first of its reply's steps that failed as they ran: its turn shows the reply up to that step, the
@@ -1698,7 +1698,7 @@ export class Mind<TCtx = unknown> {
 			memory.absorb(lines);
 			// A repeat after what it heard can be right.
 			warnedRepeat ||= lines.length > 0;
-			const heardLine = lines.length > 0 ? heardMidThinkHint(lines.map((event) => this.render(event).text)) : '';
+			const heardLine = lines.length > 0 ? heardMidThoughtHint(lines.map((event) => this.render(event).text)) : '';
 			heardNote = heardLine ? [heardLine] : [];
 			const text = [hint, heardLine, then].filter(Boolean).join('\n');
 			const maps = this._shownNext ?? [];
@@ -1709,7 +1709,7 @@ export class Mind<TCtx = unknown> {
 		/** One more turn on `content`, the reply as written: `hint` says what to do with it. */
 		const retry = (reason:string | undefined, content:string | null, hint:string, then?:string):void => {
 			if (reason) {
-				this.showThink({ kind: 'retry', reason });
+				this.showThought({ kind: 'retry', reason });
 			}
 			goOn([{ role: 'assistant', content }], hint, then);
 		};
@@ -1717,11 +1717,11 @@ export class Mind<TCtx = unknown> {
 		// right after it.
 		let askedForArc = false;
 		let cutShort = false;
-		let heardLeft = this.setting('maxInterruptionsPerThink');
+		let heardLeft = this.setting('maxInterruptionsPerThought');
 		/** The request under way: the reply it has written so far, and what stops it. */
-		let asking:{ stop:AbortController; streamed:{ text:string; thought:string } } | undefined;
+		let asking:{ stop:AbortController; streamed:{ text:string; reasoning:string } } | undefined;
 		// A line it hears while no reply has begun the Arc joins its next turn; a reply under way stops for it.
-		this._hearMidThink = (event) => {
+		this._hearMidThought = (event) => {
 			if (heardLeft <= 0 || asking?.streamed.text.trim()) {
 				return false;
 			}
@@ -1741,7 +1741,7 @@ export class Mind<TCtx = unknown> {
 			if (lookedUp) {
 				await keepLookups();
 			}
-			// A tool refused for a repeat is offered no more this think: neither sent nor in the reply schema.
+			// A tool refused for a repeat is offered no more this thought: neither sent nor in the reply schema.
 			const live = tools.filter((tool) => !this._refused.has(tool.name));
 			if (reply && this._refused.size > refused) {
 				refused = this._refused.size;
@@ -1750,15 +1750,15 @@ export class Mind<TCtx = unknown> {
 			// Spent, they are not offered at all: a model offered tools it may not call writes its calls as text.
 			const allowTools = toolsLeft > 0 && live.length > 0;
 			const stop = new AbortController();
-			const streamed = { text: '', thought: '' };
+			const streamed = { text: '', reasoning: '' };
 			asking = { stop, streamed };
-			// This turn answers from a thought cut short; a later one, after a tool's answer, thinks again.
+			// This turn answers from reasoning cut short; a later one, after a tool's answer, thinks again.
 			const answersCut = cutShort;
 			cutShort = false;
 			const repairing = repairsLeft < this.setting('repairRetries');
 			const failedTurn = answersFailure;
 			answersFailure = false;
-			const repairBudget = this.setting(failedTurn ? 'failedStepThinkingBudget' : 'repairThinkingBudget');
+			const repairBudget = this.setting(failedTurn ? 'failedStepReasoningBudget' : 'repairReasoningBudget');
 			let res:ChatResponse;
 			try {
 				res = await chat({
@@ -1767,8 +1767,8 @@ export class Mind<TCtx = unknown> {
 					tools: allowTools ? live : undefined,
 					toolChoice: allowTools ? 'auto' : undefined,
 					responseFormat: reply,
-					enableThinking: (repairing && repairBudget <= 0) || askedForArc || answersCut ? false : failedTurn || this.thinksWith.thinking,
-					thinkingBudget: repairing && repairBudget > 0 ? repairBudget : undefined,
+					enableReasoning: (repairing && repairBudget <= 0) || askedForArc || answersCut ? false : failedTurn || this.thinksWith.reasoning,
+					reasoningBudget: repairing && repairBudget > 0 ? repairBudget : undefined,
 					signal: stop.signal,
 					onDelta: this.replyWatch(verbs, stop, streamed, (text) => feed(turn, text)),
 				});
@@ -1783,8 +1783,8 @@ export class Mind<TCtx = unknown> {
 					if (!stop.signal.aborted) {
 						throw err;
 					}
-					// Stopped for a line it heard: what it thought so far is its turn, and it thinks on with the line.
-					retry(undefined, streamed.thought || null, '', thinkOnHint(format));
+					// Stopped for a line it heard: what it reasoned so far is its turn, and it thinks on with the line.
+					retry(undefined, streamed.reasoning || null, '', thinkOnHint(format));
 					continue;
 				}
 				// Cut off for going wrong: it is told why, like any other bad reply.
@@ -1817,13 +1817,13 @@ export class Mind<TCtx = unknown> {
 			if (res.content) {
 				feed(turn, res.content);
 			}
-			if (this._deps.thinkWatch?.()) {
-				this.showThink({ kind: 'reply', thought: res.reasoning ?? '', arc: arcSoFar(res.content ?? '', verbs) ?? '' });
+			if (this._deps.thoughtWatch?.()) {
+				this.showThought({ kind: 'reply', reasoning: res.reasoning ?? '', arc: arcSoFar(res.content ?? '', verbs) ?? '' });
 			}
-			// The thinking budget cut the thought short: answer from it, without thinking again.
+			// The reasoning budget cut its reasoning short: answer from it, without reasoning again.
 			// Free: the thought was not wrong, only long, so it costs no repair. An answer cut short itself is a repair.
 			if (res.truncated && !res.content && res.reasoning && !answersCut) {
-				retry(undefined, res.reasoning, thoughtCutHint(format));
+				retry(undefined, res.reasoning, reasoningCutHint(format));
 				cutShort = true;
 				continue;
 			}
@@ -1839,9 +1839,9 @@ export class Mind<TCtx = unknown> {
 			}
 			// A tool written where the Arc goes, or in a thought that never got to the Arc, is the call the model meant: run
 			// it, or drop it from an Arc beside it.
-			const thought = !res.content && res.reasoning ? writtenToolCalls(res.reasoning, toolFirstArgs(tools)) : undefined;
-			const written = format === 'text' && res.content ? writtenToolCalls(res.content, toolFirstArgs(tools)) : thought;
-			if (written && written.calls.length > 0 && (!written.rest || thought)) {
+			const fromReasoning = !res.content && res.reasoning ? writtenToolCalls(res.reasoning, toolFirstArgs(tools)) : undefined;
+			const written = format === 'text' && res.content ? writtenToolCalls(res.content, toolFirstArgs(tools)) : fromReasoning;
+			if (written && written.calls.length > 0 && (!written.rest || fromReasoning)) {
 				if (!allowTools) {
 					repair(new ArcError(`no lookups left: write the Arc without ${[...new Set(written.calls.map((call) => call.name))].join(', ')}`), res);
 					continue;
@@ -1937,7 +1937,7 @@ export class Mind<TCtx = unknown> {
 				}
 				this.acceptEmit(content);
 				this._thread = { messages: [...messages, { role: 'assistant', content }], user, tokens: known, ratio: conversation, reach: first === undefined ? reach : Math.max(reach ?? 0, peak - first) };
-				// A reply that stands ends the failed think it answers, whenever its arc ends.
+				// A reply that stands ends the failed thought it answers, whenever its arc ends.
 				if (this.lastResult?.verb === 'think') {
 					this.lastResult = undefined;
 				}
@@ -1957,13 +1957,13 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/**
-	 * `thread` gone on with a turn saying how its program ended and every part of `user`, this think's prompt, that
+	 * `thread` gone on with a turn saying how its program ended and every part of `user`, this thought's prompt, that
 	 * differs from the one it began from. None when its system prompt changed since, or when the conversation, the turn
 	 * and the reply to come would not fit the model's context. The conversation's size is the server's count after its last
 	 * generation when it gave one, else an estimate; the turn is counted by the conversation's own ratio of characters to
-	 * tokens (the model's, before any generation was counted); and the reply to come is as much as a think of it has
+	 * tokens (the model's, before any generation was counted); and the reply to come is as much as a thought of it has
 	 * added to its prompt so far, else room for a thought on a repair and an Arc. When only the size is against it, the
-	 * first line of the turn instead (`followUpHead`), so the think can sum the conversation up first (`withFollowUps`' `sumUp`).
+	 * first line of the turn instead (`followUpHead`), so the thought can sum the conversation up first (`withFollowUps`' `sumUp`).
 	 */
 	private followUp(thread:Thread, system:string, user:string, format:ArcFormat):ChatMessage[] | string | undefined {
 		if (thread.messages[0]?.content !== system) {
@@ -1977,7 +1977,7 @@ export class Mind<TCtx = unknown> {
 		const messages:ChatMessage[] = [...thread.messages, turn];
 		const { contextTokens, tokens } = this.thinksWith;
 		const counts = thread.ratio ?? tokens;
-		const reply = thread.reach ?? Math.max(this.setting('repairThinkingBudget'), this.setting('failedStepThinkingBudget')) + ARC_ROOM;
+		const reply = thread.reach ?? Math.max(this.setting('repairReasoningBudget'), this.setting('failedStepReasoningBudget')) + ARC_ROOM;
 		const size = (thread.tokens ?? counts.of(thread.messages)) + counts.of([turn]) + reply;
 		return contextTokens === undefined || size <= contextTokens ? messages : followUpHead(last, this.lastResult?.status === 'ok');
 	}
@@ -1985,7 +1985,7 @@ export class Mind<TCtx = unknown> {
 	/** The `text` of the reply to `messages`, asked without thought in {@link LOOKUP_FACTS_FORMAT}; none when it fails or is empty. */
 	private async askText(chat:ModelChat, messages:ChatMessage[]):Promise<string | undefined> {
 		try {
-			const res = await chat({ thread: this.id, messages, responseFormat: LOOKUP_FACTS_FORMAT, enableThinking: false });
+			const res = await chat({ thread: this.id, messages, responseFormat: LOOKUP_FACTS_FORMAT, enableReasoning: false });
 			const text = (JSON.parse(res.content ?? '') as { text?:unknown } | null)?.text;
 			return typeof text === 'string' && text.trim() ? text.trim() : undefined;
 		}
@@ -2001,23 +2001,23 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/**
-	 * Tells this mind's watcher, if any, how its think goes, in the name of whoever it began for: a commander may die mid-
-	 * think, and every event of one think must reach the one watching it, its end above all.
+	 * Tells this mind's watcher, if any, how its thought goes, in the name of whoever it began for: a commander may die mid-
+	 * thought, and every event of one thought must reach the one watching it, its end above all.
 	 */
-	private showThink(event:ThinkEventFor):void {
-		this._deps.thinkWatch?.()?.({ ...event, who: this._thinkingAs } as ThinkEvent);
+	private showThought(event:ThoughtEventFor):void {
+		this._deps.thoughtWatch?.()?.({ ...event, who: this._thinkingAs } as ThoughtEvent);
 	}
 
 	/**
 	 * Follows the reply to one request as its pieces come in: tells this mind's watcher, if any, how it is going, and
-	 * ends the request through `stop` the moment the reply can no longer become an Arc. `written` gathers its thought and its text.
+	 * ends the request through `stop` the moment the reply can no longer become an Arc. `written` gathers its reasoning and its text.
 	 */
-	private replyWatch(verbs:VerbRegistry, stop:AbortController, written:{ text:string; thought:string }, feed:(text:string)=>void):(delta:ChatDelta)=>void {
+	private replyWatch(verbs:VerbRegistry, stop:AbortController, written:{ text:string; reasoning:string }, feed:(text:string)=>void):(delta:ChatDelta)=>void {
 		const breakdown = replyBreakdown(verbs);
 		let arc = '';
 		return ({ content, reasoning }) => {
 			written.text += content ?? '';
-			written.thought += reasoning ?? '';
+			written.reasoning += reasoning ?? '';
 			const why = content ? breakdown(content) : undefined;
 			if (why) {
 				stop.abort(new ArcError(why));
@@ -2026,9 +2026,9 @@ export class Mind<TCtx = unknown> {
 			if (content) {
 				feed(written.text);
 			}
-			if (this._deps.thinkWatch?.()) {
+			if (this._deps.thoughtWatch?.()) {
 				arc = (content ? arcSoFar(written.text, verbs) : undefined) ?? arc;
-				this.showThink({ kind: 'reply', thought: written.thought, arc });
+				this.showThought({ kind: 'reply', reasoning: written.reasoning, arc });
 			}
 		};
 	}
@@ -2059,7 +2059,7 @@ export class Mind<TCtx = unknown> {
 		this._emitStreak = this._lastEmit ? 1 : 0;
 	}
 
-	/** Anything since the last accepted think besides this mind's own arc result. */
+	/** Anything since the last accepted thought besides this mind's own arc result. */
 	private hasFreshInput():boolean {
 		return this._pendingAbout !== undefined || this._pendingEvents.some((e) => e.kind !== 'arc_result');
 	}
@@ -2081,7 +2081,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/**
-	 * The parameters of each tool this mind is offered now, none without tool rounds and none refused this think: what
+	 * The parameters of each tool this mind is offered now, none without tool rounds and none refused this thought: what
 	 * `replySchema` lets a reply call.
 	 */
 	private replyTools():Record<string, JsonSchema> {
@@ -2112,23 +2112,23 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/**
-	 * A tool's answer as text. A repeat did not help, so it is refused: any call within this think, which also disables
-	 * its tool for the rest of the think (`_refused`), and a lookup within the last few. Other tools (see_map, observe)
+	 * A tool's answer as text. A repeat did not help, so it is refused: any call within this thought, which also disables
+	 * its tool for the rest of the thought (`_refused`), and a lookup within the last few. Other tools (see_map, observe)
 	 * may answer differently once the character has moved.
 	 */
 	private async lookUp(name:string, rawArgs:string, ctx:TCtx | undefined, chat:ModelChat):Promise<string> {
 		const key = `${name} ${rawArgs.replace(/\s+/g, '')}`;
 		const window = name === 'recall' ? LOOKUP_REPEAT : 0;
 		const last = this._calledOn.get(key) ?? -Infinity;
-		if (last === this._thinks || this._refused.has(name)) {
+		if (last === this._thoughts || this._refused.has(name)) {
 			this._refused.add(name);
-			return refusedCall(name, rawArgs, last === this._thinks, this.owner.activeVerbs().has('say'));
+			return refusedCall(name, rawArgs, last === this._thoughts, this.owner.activeVerbs().has('say'));
 		}
-		this._calledOn.set(key, this._thinks);
-		if (this._thinks - last <= window) {
+		this._calledOn.set(key, this._thoughts);
+		if (this._thoughts - last <= window) {
 			return JSON.stringify({ error: 'Duplicate call. You made it lately. Change the query, call another tool, or emit the arc.' });
 		}
-		this.showThink({ kind: 'tool', tool: name, args: rawArgs });
+		this.showThought({ kind: 'tool', tool: name, args: rawArgs });
 		this._toolRuns += 1;
 		const result = await this.runTool(name, rawArgs, ctx, chat);
 		return typeof result === 'string' ? result : JSON.stringify(result);
@@ -2159,7 +2159,7 @@ export class Mind<TCtx = unknown> {
 		}
 	}
 
-	/** What the next think is about, its first {@link THINK_ABOUT_CAP} characters. */
+	/** What the next thought is about, its first {@link THINK_ABOUT_CAP} characters. */
 	private runThink(step:Step):ArcResult {
 		const about = String(step.args.about ?? '').replace(/\s+/g, ' ').trim().slice(0, THINK_ABOUT_CAP).trim();
 		this._pendingAbout = about.length > 0 ? about : undefined;
@@ -2199,7 +2199,7 @@ export class Mind<TCtx = unknown> {
 			return;
 		}
 		this._deps.queue.noteResult(this.id);
-		// Orders given are work under way: its watches say when that needs another think.
+		// Orders given are work under way: its watches say when that needs another thought.
 		const ordered = result.status === 'ok' && this.lastArc && arcSteps(this.lastArc).some((step) => step.verb === 'command');
 		if (result.status === 'stopped' || !this.lastArc || ordered) {
 			return;
@@ -2308,7 +2308,7 @@ export class Mind<TCtx = unknown> {
 
 }
 
-/** Tokens an Arc runs to, at most, in a reply: what a follow-up leaves for one when no think of its conversation was counted. */
+/** Tokens an Arc runs to, at most, in a reply: what a follow-up leaves for one when no thought of its conversation was counted. */
 const ARC_ROOM = 512;
 
 /** Why a reply under way was stopped: a step of it failed as it ran (`withFailedStepRepair`). */

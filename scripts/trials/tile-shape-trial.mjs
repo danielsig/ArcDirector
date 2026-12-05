@@ -1,7 +1,7 @@
 // Trial: round ground in the workshop (an island, a lake, a ring, a plaza, an oval, a clearing), and plain rectangles.
 //
 // Each task is played as `workshop-regression-trial.mjs` plays its own (the game's workshop with no page, its prompt, kit,
-// reply schema and skills), one think on what the player asks.
+// reply schema and skills), one thought on what the player asks.
 //
 // Judged by the cells of the ground it leaves: `right` (they overlap the shape meant, and fit no plainer shape better; on
 // the two plain tasks also that no shape was used), `overlap` (0 to 1, summed), `parsed` (an Arc, none of its steps
@@ -9,19 +9,19 @@
 // error). A dry run has three variants: `right` should win every task, `wrong` and `own` (a wrong shape) none.
 //
 //   node scripts/trial.mjs scripts/trials/tile-shape-trial.mjs --fake
-//   node scripts/trial.mjs scripts/trials/tile-shape-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format schema --thinking 512 --cap 2 --budget 60
+//   node scripts/trial.mjs scripts/trials/tile-shape-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format schema --reasoning 512 --cap 2 --budget 60
 import regression from './workshop-regression-trial.mjs';
 
 const ME = 'Gamemaster';
 const HALF = 0.5;
 
-/** Lets the gamemaster of a director think `thinks` times and no more. */
-function dress(thinks) {
+/** Lets the gamemaster of a director think `thoughts` times and no more. */
+function dress(thoughts) {
 	return (director) => {
-		const { withPriorityThinkQueue } = director;
+		const { withPriorityMindQueue } = director;
 		let ended = 0;
-		director.withPriorityThinkQueue = (queue) => withPriorityThinkQueue.call(director, { ...queue, mayThink: (ctx) => ended < thinks && queue.mayThink(ctx) });
-		director.onThink((e) => {
+		director.withPriorityMindQueue = (queue) => withPriorityMindQueue.call(director, { ...queue, mayThink: (ctx) => ended < thoughts && queue.mayThink(ctx) });
+		director.onThought((e) => {
 			ended += e.who === ME && e.kind === 'end' ? 1 : 0;
 		});
 	};

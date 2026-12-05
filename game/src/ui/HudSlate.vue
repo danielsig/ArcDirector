@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { arcLines, bracketDepth, rootVerbs, thinkTime, thoughtTail, type ArcLine } from './arc-text';
+import { arcLines, bracketDepth, rootVerbs, thoughtTime, reasoningTail, type ArcLine } from './arc-text';
 import HudArcLine from './HudArcLine.vue';
 import { SLATE_HEIGHT, SLATE_WIDTH, type HudSlate } from './hud-model';
 
@@ -196,9 +196,9 @@ function pin():void {
 }
 
 /** The last of the reasoning, faint, above the Arc. */
-const thought = computed(() => thoughtTail(props.slate.thought));
+const reasoning = computed(() => reasoningTail(props.slate.reasoning));
 
-const time = computed(() => thinkTime(props.slate.ms));
+const time = computed(() => thoughtTime(props.slate.ms));
 </script>
 
 <template>
@@ -235,9 +235,9 @@ const time = computed(() => thinkTime(props.slate.ms));
 					<HudArcLine v-if="lines[i]" class="line" :line="opening(lines[i]!)" />
 				</template>
 			</div>
-			<div ref="pageEl" class="page" :class="{ thinking: thought }">
+			<div ref="pageEl" class="page" :class="{ 'has-reasoning': reasoning }">
 				<div class="column">
-					<p v-if="thought" class="thought">{{ thought }}</p>
+					<p v-if="reasoning" class="reasoning">{{ reasoning }}</p>
 					<div v-if="slate.arc || slate.state === 'writing'" ref="arcEl" class="arc">
 						<HudArcLine v-for="(line, i) in lines" :key="i" :line="line">
 							<span v-if="slate.state === 'writing' && i === lines.length - 1" class="pen" />
@@ -298,13 +298,13 @@ const time = computed(() => thinkTime(props.slate.ms));
 	animation: chosen 500ms var(--ease-pop);
 }
 
-/* Cut short by a newer think: nothing went wrong, it just goes. */
+/* Cut short by a newer thought: nothing went wrong, it just goes. */
 .dropped .glass {
 	opacity: 0.55;
 	filter: saturate(0.3);
 }
 
-/* A reply turned down: it shakes from side to side, settling like a spring, and flushes red; a failed think stays red. */
+/* A reply turned down: it shakes from side to side, settling like a spring, and flushes red; a failed thought stays red. */
 .wrong {
 	animation: shake 600ms linear;
 }
@@ -483,12 +483,12 @@ strong {
 }
 
 /* While there is reasoning, the page is at least as tall as it stands. */
-.page.thinking {
+.page.has-reasoning {
 	min-height: calc(5.2 * 11px + 3px);
 }
 
 /* The same height whatever the reasoning wraps to, its newest words at the foot, riding on top of the Arc. */
-.thought {
+.reasoning {
 	position: absolute;
 	bottom: 100%;
 	left: 0;

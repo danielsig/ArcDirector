@@ -7,14 +7,14 @@ export const LM_STUDIO_URL = 'http://127.0.0.1:1234/v1';
 export const OLLAMA_URL = 'http://127.0.0.1:11434/v1';
 
 export function lmStudioConfig(opts:HttpProviderConfig = {}):HttpProviderConfig {
-	return { budgetField: 'thinking_budget_tokens', budgetTurns: 'own', ...opts, baseURL: opts.baseURL ?? LM_STUDIO_URL, timeoutMs: opts.timeoutMs ?? 60_000, enableThinking: opts.enableThinking ?? false };
+	return { budgetField: 'thinking_budget_tokens', budgetTurns: 'own', ...opts, baseURL: opts.baseURL ?? LM_STUDIO_URL, timeoutMs: opts.timeoutMs ?? 60_000, enableReasoning: opts.enableReasoning ?? false };
 }
 
 export function ollamaConfig(opts:HttpProviderConfig = {}):HttpProviderConfig {
-	return { ...opts, baseURL: opts.baseURL ?? OLLAMA_URL, timeoutMs: opts.timeoutMs ?? 60_000, enableThinking: opts.enableThinking ?? false };
+	return { ...opts, baseURL: opts.baseURL ?? OLLAMA_URL, timeoutMs: opts.timeoutMs ?? 60_000, enableReasoning: opts.enableReasoning ?? false };
 }
 
-/** What `addHttp`, `addLMStudio` and `addOllama` take. `enableThinking` and `load.contextLength` are its models' defaults. */
+/** What `addHttp`, `addLMStudio` and `addOllama` take. `enableReasoning` and `load.contextLength` are its models' defaults. */
 export type HttpConfig = HttpProviderConfig & ProviderConfig;
 
 /**
@@ -24,7 +24,7 @@ export type HttpConfig = HttpProviderConfig & ProviderConfig;
 export class Http extends ModelProvider<HttpProvider> {
 	constructor(private readonly _config:HttpConfig = {}, kind = 'http') {
 		super(_config.name ?? kind, new HttpProvider(_config), _config);
-		this.defaults = { thinking: _config.enableThinking === true, contextLength: _config.load?.contextLength };
+		this.defaults = { reasoning: _config.enableReasoning === true, contextLength: _config.load?.contextLength };
 		this.systemOneURL = `${this.transport.baseURL}/systemone`;
 	}
 

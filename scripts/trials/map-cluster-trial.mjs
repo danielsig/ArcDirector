@@ -1,10 +1,10 @@
-// Trial: how a crowded map is best drawn. Each think is asked which of four lone landmarks is nearest to a thing, which
+// Trial: how a crowded map is best drawn. Each thought is asked which of four lone landmarks is nearest to a thing, which
 // only the picture answers. Set `overlap`: clusters whose marks overlap, as they are or each merged into a lowercase
 // letter the text legend spells out. Set `crowd`: 26 marks apart, all in the legend (two columns) or the closest merged
 // first until 12 are left. Draw the maps first, with the library's own `stampMap` (it needs a browser's canvas):
 //
 //   node scripts/trials/map-cluster-draw.mjs <maps.json>
-//   MAPS=<maps.json> SET=overlap node scripts/trial.mjs scripts/trials/map-cluster-trial.mjs --models <id> --format schema --thinking 1024
+//   MAPS=<maps.json> SET=overlap node scripts/trial.mjs scripts/trials/map-cluster-trial.mjs --models <id> --format schema --reasoning 1024
 import { existsSync, readFileSync } from 'node:fs';
 
 /** Marks as a game's own: a name and its symbol, each different. */

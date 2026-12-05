@@ -32,7 +32,7 @@ async function main():Promise<void> {
 		return;
 	}
 	const director = new ArcDirector<FixtureCtx>()
-		.withPriorityThinkQueue({
+		.withPriorityMindQueue({
 			processInterval: 0,
 			rethinkInterval: 0.01,
 		})

@@ -74,14 +74,14 @@ describe('what sight makes out', () => {
 			prompts.push(String(req.messages.at(-1)?.content));
 			return { content: 'go_to(FigureA)', toolCalls: [] };
 		})
-			.withPriorityThinkQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
 			.withIntervals({ think: Infinity })
 			.withMind({ arcFormat: 'text' })
 			.withDefaultKit({ verbs: ['wait', 'say', 'go_to'] })
 			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		const arcs:unknown[] = [];
-		director.onThink((event) => event.kind === 'end' && arcs.push(event.arc));
+		director.onThought((event) => event.kind === 'end' && arcs.push(event.arc));
 		director.queue!.enqueueMajor('Ada');
 		for (let n = 0; n < 40 && arcs.length === 0; n++) {
 			director.tick(0.1);
@@ -140,7 +140,7 @@ describe('what sight makes out', () => {
 			const { value } = director.evaluate('Ada', 'changed("Bridge")');
 			return value.kind === 'bool' && value.value;
 		};
-		// A think that ends well keeps what it saw.
+		// A thought that ends well keeps what it saw.
 		const thought = ():void => internalsOf(mind.memory).commitSeen();
 		const sighting = ():MemoryRecord | undefined => mind.persona.memory.all().find((r) => r.tags.includes('seen:Bridge'));
 		look();
@@ -153,7 +153,7 @@ describe('what sight makes out', () => {
 		assert.deepEqual(mind.memory.noteSeen(), ['Bridge was raised when you last saw it. Now it is lowered.']);
 		internalsOf(mind).stamp(7);
 		look();
-		assert.deepEqual(mind.memory.noteSeen(), ['Bridge was raised when you last saw it. Now it is lowered.'], 'its think failed: told again');
+		assert.deepEqual(mind.memory.noteSeen(), ['Bridge was raised when you last saw it. Now it is lowered.'], 'its thought failed: told again');
 		assert.equal(sighting()?.timestamp, 7, 'last seen now');
 		thought();
 		look();

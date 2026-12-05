@@ -39,7 +39,7 @@ describe('SkillsFeature', () => {
 		const director = await workshop(asked);
 		const mind = director.gamemaster('Gamemaster')!.mind!;
 		const say = (text:string) => director.character('Player')!.perform(parseArcText(`say("${text}", to=Gamemaster)`, director.verbs)[0]);
-		/** The skill in the prompt of a think now. */
+		/** The skill in the prompt of a thought now. */
 		const section = async ():Promise<string> => {
 			await mind.thinkNow({ enact: false });
 			return /(?:^|\n)(Skill, [\s\S]*?)(?=\n\n|$)/.exec(asked.at(-1) ?? '')?.[1] ?? '';

@@ -280,7 +280,7 @@ const HELP_LAW = `law(name=help, watch=some(others.filter("enemy").nearby(9)) &&
 function dangerGoal(id:string):Goal {
 	const shield = id === KNIGHT.id ? ' Draw their fire and shield the others: protect the weakest, block, strike.' : '';
 	return {
-		text: `Set two laws for danger before it comes, and keep them; your laws act without a think. One to fight it, a choose law.${shield} Like:\n${DANGER_LAWS[id]}\nAnd one for when you see monsters but none of your allies: scream for help and run to the nearest ally. Like:\n${HELP_LAW}`,
+		text: `Set two laws for danger before it comes, and keep them; your laws act on their own. One to fight it, a choose law.${shield} Like:\n${DANGER_LAWS[id]}\nAnd one for when you see monsters but none of your allies: scream for help and run to the nearest ally. Like:\n${HELP_LAW}`,
 		priority: 3,
 	};
 }
@@ -311,7 +311,7 @@ function teamworkGoal(id:string):Goal {
 
 /** Every mistake becomes a law, so it is never made twice. */
 const LEARN:Goal = {
-	text: 'You MUST learn from every mistake: each failed step, each time you were caught alone or out of place, set one law at once so it never happens again; a wound in a fight is no mistake. One new law per think at most, and none for what a law of yours already covers. When one of your laws turns out bad (it fails, or makes things worse), unlaw it at once. Never make the same mistake twice.',
+	text: 'You MUST learn from every mistake: each failed step, each time you were caught alone or out of place, set one law at once so it never happens again; a wound in a fight is no mistake. At most one new law each time you think, and none for what a law of yours already covers. When one of your laws turns out bad (it fails, or makes things worse), unlaw it at once. Never make the same mistake twice.',
 	priority: 3,
 };
 
@@ -822,8 +822,8 @@ export function directDungeon(host:GameHost, director:ArcDirector<CharacterCtx, 
 		.withMind({
 			skipStrategic: true,
 			verbInstructions: BUILDING_VERB_INSTRUCTIONS,
-			// The crypt moves fast: a short think, then the answer.
-			thinkInstructions: { on: 'Think very quickly, in at most 3 short sentences: what is before you, and what you do now. Then answer.' },
+			// The crypt moves fast: brief reasoning, then the answer.
+			reasoningInstructions: { on: 'Think very quickly, in at most 3 short sentences: what is before you, and what you do now. Then answer.' },
 		})
 		// A law's watch is false this long before it starts again, so a foe just at the edge of a watch does not flip them.
 		.withRearm(1.5)

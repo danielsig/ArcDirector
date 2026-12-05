@@ -169,7 +169,7 @@ export class Runners<TCtx> {
 		}
 	}
 
-	/** Give `mind` its place in the think queue, with its watches. */
+	/** Give `mind` its place in the mind queue, with its watches. */
 	public enqueue(mind:Mind<TCtx>):void {
 		const queue = this._director.queue;
 		queue.ensure(mind.id, { rethinks: mind.setting('rethinkingThreshold') > 0, skipMajor: mind.setting('skipMajor'), skipStart: mind.setting('skipStart') });
@@ -613,7 +613,7 @@ export class Runners<TCtx> {
 					vision: live?.vision ?? false,
 					contextTokens: live?.slotContext(),
 					tokens: live?.slots.tokens ?? NO_TOKENS,
-					thinking: live?.thinking ?? false,
+					reasoning: live?.reasoning ?? false,
 					promptStyle: live?.prompt ?? 'full',
 					jsonOnly: trainedOnArcDirector(live?.id ?? ''),
 				};
@@ -623,7 +623,7 @@ export class Runners<TCtx> {
 			tools: director.tools.all,
 			autoEnact: true,
 			onChoose: (arc) => director.log({ name: mind.thinkThread(), message: formatArc(arc, director.verbs) }),
-			thinkWatch: () => (listeners.onThink.length > 0 ? (event) => tell('onThink', event) : undefined),
+			thoughtWatch: () => (listeners.onThought.length > 0 ? (event) => tell('onThought', event) : undefined),
 			arcProblem: (arc) => dispatcher.arcProblem(owner, arc),
 			queue: director.queue,
 			embed: (texts) => director.models.embed(texts),
@@ -811,7 +811,7 @@ export class Runners<TCtx> {
 		internalsOf(this._director).features.forEach((feature) => feature.characterMoved(character, from, to));
 	}
 
-	/** Drop a character's own mind, if it has one: its think stops, and it leaves the queue. */
+	/** Drop a character's own mind, if it has one: its thought stops, and it leaves the queue. */
 	private dropOwnMind(character:Character<TCtx>):void {
 		const own = ownMindOf(character);
 		if (own) {
@@ -820,7 +820,7 @@ export class Runners<TCtx> {
 		}
 	}
 
-	/** Let `mind` think for `owner`: wire it, and give it a place in the think queue. */
+	/** Let `mind` think for `owner`: wire it, and give it a place in the mind queue. */
 	private attachMind(owner:Character<TCtx> | MindedRunner<TCtx>, mind:Mind<TCtx>):void {
 		if (owner instanceof Character) {
 			internalsOf(owner).setMind(mind);
@@ -833,9 +833,9 @@ export class Runners<TCtx> {
 
 	/** Stop `mind`'s think in flight, and drop those waiting in the queue or for its model: it thinks when next called for. */
 	public stopThinking(mind:Mind<TCtx>):void {
-		mind.abortThink();
+		mind.abortThought();
 		this._director.queue.drop(mind.id);
-		const ready = internalsOf(this._director).readyThink;
+		const ready = internalsOf(this._director).readyThought;
 		ready.splice(0, ready.length, ...ready.filter((row) => row.mindID !== mind.id));
 	}
 

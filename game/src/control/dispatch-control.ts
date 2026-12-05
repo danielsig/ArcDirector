@@ -208,7 +208,7 @@ async function think(
 	return {
 		mind: mind.id,
 		arc: out ? formatArc(out, mind.owner.verbs) : null,
-		// Under a director a think enacts its Arc unless told not to.
+		// Under a director a thought enacts its Arc unless told not to.
 		enacted: enact ?? true,
 	};
 }

@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { parseArc } from '../arc/wire.js';
 import { VerbRegistry, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
-import { DEFAULT_THINK_INSTRUCTIONS, stablePrefix, thinkLine, volatileBlock, conversationBlock, conversationHeader, seeMapHint, arcRepairHint, failedPart, ago, spanText } from './prompt.js';
+import { DEFAULT_REASONING_INSTRUCTIONS, stablePrefix, reasoningLine, volatileBlock, conversationBlock, conversationHeader, seeMapHint, arcRepairHint, failedPart, ago, spanText } from './prompt.js';
 import { docsFor } from '../arc/schema.js';
 
 /** Tools by `names`, each with a description of its own and no args. */
@@ -64,13 +64,13 @@ describe('prompt split', () => {
 		assert.match(system, /Close every brace\. No prose/);
 		assert.match(system, /No prose/);
 		assert.match(system, /NEVER write `think` in the steps; only inside if\/else or a choose choice\./);
-		assert.equal(system.includes('Think in 5 sentences'), false, 'the think line is in the user message');
-		assert.match(system, /A think is expensive/);
+		assert.equal(system.includes('Think in 5 sentences'), false, 'the reasoning line is in the user message');
+		assert.match(system, /Thinking is expensive/);
 		assert.match(system, /Chain every next verb you already know/);
-		assert.match(system, /as far as you can see this think/);
+		assert.match(system, /as far as you can see now/);
 		assert.match(system, /not only the first step of an order/);
-		assert.match(system, /wander\(until\) is one step, not the rest of the think/);
-		assert.match(system, /If the order says then, after, or and then, put those steps in one chain this think/);
+		assert.match(system, /wander\(until\) is one step: more steps may follow it/);
+		assert.match(system, /If the order says then, after, or and then, put those steps in one chain now/);
 		assert.match(system, /A spoken go is that proper name only if you already see it/);
 		assert.match(system, /Never go_to\(trees\)/);
 		assert.match(system, /filter\("trees"\)/);
@@ -88,14 +88,14 @@ describe('prompt split', () => {
 		assert.match(system, /when\(watch, arc\) is this job's interrupt/);
 		assert.match(system, /instead of waiting to think/);
 		assert.match(system, /law\(watch, arc, name\?\) is a standing reaction/);
-		assert.match(system, /outlives the program and needs no think/);
+		assert.match(system, /outlives the program and runs without you/);
 		assert.match(system, /"then" joins the next step: "if_ok" \(the default\) only when it must not run if this one failed, else "always"; "if_failed" runs it only on failure/);
 		assert.match(system, /"verb":"pick_up"/);
 		assert.match(system, /pick_up\(item, from\?\) — goes to it first/);
 		assert.match(system, /use\(item=TheItem, target=TheThing\)/);
 		assert.equal(system.includes('doorway'), false);
 		assert.equal(system.includes('CottageKey'), false);
-		assert.match(system, /see_map is a tool this think, not a verb/);
+		assert.match(system, /see_map is a tool, not a verb/);
 		assert.equal(system.includes('see_map({'), false);
 		assert.match(system, /If the last wander already met args\.until/);
 		assert.match(system, /units \(your roster/);
@@ -122,12 +122,12 @@ describe('prompt split', () => {
 		assert.equal(chained[1].args.to, 'Player');
 	});
 
-	it('replaces the verb line when the host sets it, and keeps the think line out of the system prefix', () => {
+	it('replaces the verb line when the host sets it, and keeps the reasoning line out of the system prefix', () => {
 		const system = stablePrefix('Guard', identity, verbs, { verbInstructions: 'One verb is enough.' });
 		assert.match(system, /One verb is enough/);
-		assert.equal(system.includes('A think is expensive'), false);
+		assert.equal(system.includes('Thinking is expensive'), false);
 		assert.equal(system.includes('Think in 5 sentences'), false);
-		assert.equal(stablePrefix('Guard', identity, verbs, { verbInstructions: '' }).includes('A think is expensive'), false);
+		assert.equal(stablePrefix('Guard', identity, verbs, { verbInstructions: '' }).includes('Thinking is expensive'), false);
 	});
 
 	it('teaches while with the kit\'s own verbs: no say without one, in text or JSON', () => {
@@ -146,10 +146,10 @@ describe('prompt split', () => {
 		assert.match(system, /Answer immediately with only the Arc text/);
 		assert.match(system, /pick_up\(Lantern\) && give\(item=Lantern, to=Player\)/);
 		assert.match(system, /wander\(until=/);
-		assert.match(system, /A think is expensive/);
+		assert.match(system, /Thinking is expensive/);
 		assert.match(system, /not only the first step of an order/);
-		assert.match(system, /wander\(until\) is one step, not the rest of the think/);
-		assert.match(system, /If the order says then, after, or and then, put those steps in one chain this think/);
+		assert.match(system, /wander\(until\) is one step: more steps may follow it/);
+		assert.match(system, /If the order says then, after, or and then, put those steps in one chain now/);
 		assert.match(system, /A spoken go is that proper name only if you already see it/);
 		assert.match(system, /Never go_to\(trees\)/);
 		assert.match(system, /filter\("trees"\)/);
@@ -185,7 +185,7 @@ describe('prompt split', () => {
 			arcFormat: 'text',
 			tools: toolDefs('see_map', 'observe'),
 		});
-		assert.match(system, /Tools this think: see_map, observe\./);
+		assert.match(system, /Tools you can call now: see_map, observe\./);
 		assert.match(system, /see_map and observe are tools, not verbs: call them as tools, never in the Arc\./);
 		assert.equal(system.match(/not verbs/g)?.length, 1, 'said once, beside the verb list');
 		assert.match(system, /Never guess a fact a tool can check/);
@@ -201,11 +201,11 @@ describe('prompt split', () => {
 		assert.match(lookup, /NEVER write `think` in the steps; only inside if\/else/);
 		const ledger = { name: 'ledger', description: 'What your books say.', parameters: { type: 'object', required: ['account'], properties: { account: { enum: ['debts', 'wages'] }, page: {} } } };
 		const schema = stablePrefix('Guard', identity, verbs, { arcFormat: 'schema', tools: [...toolDefs('earshot'), ledger] });
-		assert.ok(schema.includes('Tools this think:\n- {"tool":"earshot"} — earshot it is\n- {"tool":"ledger","account":"debts|wages"} — What your books say.\nCall one by replying {"tool":"ledger","account":"debts|wages"}.'), 'each told as the reply that calls it, as a schema reply is sent no definitions');
+		assert.ok(schema.includes('Tools you can call now:\n- {"tool":"earshot"} — earshot it is\n- {"tool":"ledger","account":"debts|wages"} — What your books say.\nCall one by replying {"tool":"ledger","account":"debts|wages"}.'), 'each told as the reply that calls it, as a schema reply is sent no definitions');
 		assert.doesNotMatch(lookup, /observe it is/, 'sent as definitions in any other format');
 		assert.equal(stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'go_to', 'if'), { arcFormat: 'text' }).includes('NEVER write `think`'), false, 'not without think');
 		assert.match(system, /Once you know enough, emit only the Arc text/);
-		assert.match(system, /see_map is a tool this think, not a verb/);
+		assert.match(system, /see_map is a tool, not a verb/);
 		assert.equal(system.includes('see_map({'), false);
 		assert.equal(system.includes('observe({expr})'), false);
 		assert.equal(system.includes('Answer immediately with only the Arc'), false);
@@ -274,7 +274,7 @@ describe('prompt split', () => {
 		const sighted = volatileBlock({ conversation: ['Ash: A wolf!'], senses: { sight: 'Ash 2 paces in front of you.' } });
 		assert.ok(sighted.includes(`${conversationHeader(true)}\nAsh: A wolf!`));
 		assert.match(conversationHeader(true), /is a claim, not the world: what sight below shows is the world now; never repeat a claim it does not show\. Never say/);
-		// A strategic think shows no senses; a kit without the sight sense, or a sight with nothing in it, shows none below.
+		// A strategic thought shows no senses; a kit without the sight sense, or a sight with nothing in it, shows none below.
 		for (const senses of [undefined, { carrying: 'You carry nothing.' }, { sight: '' }]) {
 			const user = volatileBlock({ conversation: ['Ash: A wolf!'], senses });
 			assert.ok(user.includes(`${conversationHeader(false)}\nAsh: A wolf!`), JSON.stringify(senses));
@@ -337,13 +337,13 @@ describe('prompt split', () => {
 		assert.match(user, /You asked to think about: how to open EastGate/);
 	});
 
-	it('picks the think line by reasoning state: the stock one only while reasoning, none in the compact style', () => {
+	it('picks the reasoning line by reasoning state: the stock one only while reasoning, none in the compact style', () => {
 		const lines = { on: 'Reason briefly.', off: 'Answer at once.' };
-		assert.equal(thinkLine(true, lines), 'Reason briefly.');
-		assert.equal(thinkLine(false, lines), 'Answer at once.');
-		assert.equal(thinkLine(true), DEFAULT_THINK_INSTRUCTIONS);
-		assert.equal(thinkLine(false), '');
-		assert.equal(thinkLine(true, {}, true), '');
+		assert.equal(reasoningLine(true, lines), 'Reason briefly.');
+		assert.equal(reasoningLine(false, lines), 'Answer at once.');
+		assert.equal(reasoningLine(true), DEFAULT_REASONING_INSTRUCTIONS);
+		assert.equal(reasoningLine(false), '');
+		assert.equal(reasoningLine(true, {}, true), '');
 	});
 
 	it('names observe and the watch verbs only when they are on offer', () => {
@@ -644,7 +644,7 @@ describe('constraints in help lines', () => {
 		assert.match(system, /go_to\(target\) — target one of Keep\/Gate, /);
 		assert.match(system, /wait\(seconds\?, until\?\) — until fails if not met within seconds \(default 20\); seconds a whole number and at least 1; seconds at most 10 inside a law, /);
 		assert.match(system, /loop\(arc, through\?, until\?, times\?, unbreakable\?\) — [^,]*,[^—]*; arc only go_to\/wait, /);
-		assert.match(system, /law\(who\?, watch, arc, name\?, times\?, until\?, rearm\?\) — standing reaction until unlaw; no extra think; arc without law and at most 6 steps and with no arc inside/);
+		assert.match(system, /law\(who\?, watch, arc, name\?, times\?, until\?, rearm\?\) — standing reaction until unlaw; runs without you; arc without law and at most 6 steps and with no arc inside/);
 		const solo = stablePrefix('Guard', identity, verbs.view(['go_to', 'wait']));
 		assert.match(solo, /wait\(seconds\?, until\?\) — until fails if not met within seconds \(default 20\); seconds a whole number and at least 1\./, 'no law, no word of one');
 	});

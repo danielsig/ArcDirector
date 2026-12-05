@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
-import { alwaysThinks } from './models.js';
+import { alwaysReasons } from './models.js';
 import { describe, it } from 'node:test';
 import {
 	PREFILL_MARKER,
-	clearAssistantThinkCache,
+	clearAssistantReasoningCache,
 	prefillFromTemplates,
 	resolveAssistantPrefill,
 	withAssistantPrefill,
-} from './assistant-think.js';
-import { cleanThought } from './wire-formats.js';
+} from './assistant-reasoning.js';
+import { cleanReasoning } from './wire-formats.js';
 
 /**
  * Each family's chat template (on Hugging Face) rendered for a system and a user message: with the
- * generation prompt (thinking off where the template asks), and with a marked assistant message after them.
+ * generation prompt (reasoning off where the template asks), and with a marked assistant message after them.
  */
 const FAMILIES:{ model:string; generation:string; withAssistant:string; skip:string | null; leaked:string }[] = [
 	{
@@ -59,15 +59,15 @@ const FAMILIES:{ model:string; generation:string; withAssistant:string; skip:str
 	},
 ];
 
-describe('assistantThink', () => {
+describe('assistantReasoning', () => {
 	for (const family of FAMILIES) {
-		it(`writes ${family.model}'s thoughts in its own tags, and cleans them out of a thought`, () => {
+		it(`writes ${family.model}'s reasoning in its own tags, and cleans the tags out of reasoning`, () => {
 			assert.equal(prefillFromTemplates(family.generation, family.withAssistant), family.skip);
-			assert.equal(cleanThought(family.leaked), 'Go to the Well.');
+			assert.equal(cleanReasoning(family.leaked), 'Go to the Well.');
 		});
 	}
 
-	it('prefers Harmony to=user over think tags', () => {
+	it('prefers Harmony to=user over reasoning tags', () => {
 		const header = '<|start|>assistant to=user<|channel|>final<|message|>';
 		const generation = '<|start|>user<|message|>y<|end|><|start|>assistant<|channel|>analysis<|message|><think>';
 		const withAssistant = `<|start|>user<|message|>y<|end|>${header}${PREFILL_MARKER}`;
@@ -81,14 +81,14 @@ describe('assistantThink', () => {
 		assert.equal(prefillFromTemplates(generation, withAssistant), null);
 	});
 
-	it("closes a thought in <think>'s kin when the template writes one", () => {
+	it("closes reasoning in <think>'s kin when the template writes one", () => {
 		const generation = '<|im_start|>user\ny<|im_end|>\n<|im_start|>assistant\n<redacted_thinking>';
 		const withAssistant = `<|im_start|>user\ny<|im_end|>\n<|im_start|>assistant\n${PREFILL_MARKER}`;
 		assert.equal(prefillFromTemplates(generation, withAssistant), '<redacted_thinking>\n\n</redacted_thinking>\n\n');
 	});
 
 	it('caches resolveAssistantPrefill by modelKey', async () => {
-		clearAssistantThinkCache();
+		clearAssistantReasoningCache();
 		let n = 0;
 		const apply = async (messages:{ role:string }[]) => {
 			n += 1;
@@ -100,14 +100,14 @@ describe('assistantThink', () => {
 		assert.equal(first, '<think>\n\n</think>\n\n');
 		assert.equal(second, '<think>\n\n</think>\n\n');
 		assert.equal(n, 2);
-		clearAssistantThinkCache();
+		clearAssistantReasoningCache();
 	});
 
-	it('knows the models that always think', () => {
-		assert.equal(alwaysThinks('qwen/qwen3-4b-thinking-2507'), true);
-		assert.equal(alwaysThinks('qwen3-4b-thinking-arcs'), true);
-		assert.equal(alwaysThinks('qwen/qwen3-4b-instruct-2507'), false);
-		assert.equal(alwaysThinks('google/gemma-4-e4b'), false);
+	it('knows the models that always reason', () => {
+		assert.equal(alwaysReasons('qwen/qwen3-4b-thinking-2507'), true);
+		assert.equal(alwaysReasons('qwen3-4b-thinking-arcs'), true);
+		assert.equal(alwaysReasons('qwen/qwen3-4b-instruct-2507'), false);
+		assert.equal(alwaysReasons('google/gemma-4-e4b'), false);
 	});
 
 	it('appends a trailing assistant prefill', () => {

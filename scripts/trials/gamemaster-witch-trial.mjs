@@ -1,5 +1,5 @@
 // Trial: the gamemaster copies `units.filter("Witch")` from the command instructions into an order nobody
-// asked for, after a spawn (30 to 59 of 72 thinks of the gemmas in placement-words-trial). Arms, over that trial's
+// asked for, after a spawn (30 to 59 of 72 thoughts of the gemmas in placement-words-trial). Arms, over that trial's
 // tasks and help as built (`front_ex`), with a roster of two Guards and a Scout: `base` (the text as it is), `own` (the
 // examples name the roster's own kinds, Guard and Scout), `none` (no example kind in those two sentences).
 // A command task checks that ordering still works.

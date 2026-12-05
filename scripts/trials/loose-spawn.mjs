@@ -28,5 +28,5 @@ export function loose(reply) {
 	if (away) args.facing = [clean(away[1]), 'away'];
 	return [args];
 }
-/** The spawn args of a think: its Arc's, else what the last reply meant. */
+/** The spawn args of a thought: its Arc's, else what the last reply meant. */
 export const spawnsOf = (run) => (run.arc ? (run.steps ?? []).filter((s) => s.verb === 'spawn').map((s) => s.args) : loose(run.reply ?? (run.replies ?? []).at(-1)));

@@ -273,7 +273,7 @@ function status(m:BrowserModel):string {
 							</div>
 						</li>
 						<li>
-							<b>Keep their thoughts short <span class="optional">(optional)</span></b>
+							<b>Keep their reasoning short <span class="optional">(optional)</span></b>
 							<span>
 								NPCs that think long act late. Open the model's settings in LM Studio's <i>Library</i>, then under <i>Inference</i>
 								tick <i>Reasoning Budget</i> and set it to 512.

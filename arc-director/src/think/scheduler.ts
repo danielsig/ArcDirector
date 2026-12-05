@@ -20,20 +20,20 @@ export type WatchCatalogs = { get(mindID:string):Catalog | readonly Catalog[] | 
  * Arc ended. `rethink`: the timer that asks it to rethink what it is doing, which wakes it only while its program has
  * little impact.
  */
-export type ThinkReason = 'start' | 'watch' | 'major' | 'arc' | 'rethink';
+export type ThoughtReason = 'start' | 'watch' | 'major' | 'arc' | 'rethink';
 
-export type ThinkRow = {
+export type ThoughtRow = {
 	mindID:string;
 	score:number;
-	reason:ThinkReason;
+	reason:ThoughtReason;
 	/** What called for it, in a few words for a log (`watch hurt`, `heard speech`, `arc ok at go_to`). */
 	why:string;
 };
 
-/** Asked before a think starts while an arc may still be running. */
+/** Asked before a thought starts while an arc may still be running. */
 export type MayThink = {
 	mindID:string;
-	reason:ThinkReason;
+	reason:ThoughtReason;
 	score:number;
 	rankedScore:number;
 	/** Live arc, if this mind is still executing one. */
@@ -49,32 +49,32 @@ export type MindQueueOpts = {
 	/** Game seconds between the queue asking a mind to rethink. Default 3. */
 	rethinkInterval?:number;
 	/**
-	 * May this mind start a think? Default: yes when idle, no while an arc is live.
-	 * Return true to think (host should abort the arc if it cannot overlap). It may be asked many times of one think.
+	 * May this mind start a thought? Default: yes when idle, no while an arc is live.
+	 * Return true to think (host should abort the arc if it cannot overlap). It may be asked many times of one thought.
 	 */
 	mayThink?:(ctx:MayThink)=>boolean;
 };
 
-/** Interchangeable scheduler: the director keeps one, keyed by mind id. Each model's `maxParallel` caps its thinks. */
+/** Interchangeable scheduler: the director keeps one, keyed by mind id. Each model's `maxParallel` caps its thoughts. */
 export type MindQueue = {
 	mayThink:((ctx:MayThink)=>boolean) | undefined;
 	readonly inFlight:number;
 	isThinking(mindID:string):boolean;
-	/** A think queued for `mindID`; with `except`, one for any other reason. */
-	hasPending(mindID:string, except?:ThinkReason):boolean;
-	/** As {@link hasPending}, of a think that may start now (`mayThink`). */
-	hasStartable(mindID:string, except?:ThinkReason):boolean;
-	/** It finished a think since it joined: its opening one, or any after. */
-	hasThought(mindID:string):boolean;
+	/** A thought queued for `mindID`; with `except`, one for any other reason. */
+	hasPending(mindID:string, except?:ThoughtReason):boolean;
+	/** As {@link hasPending}, of a thought that may start now (`mayThink`). */
+	hasStartable(mindID:string, except?:ThoughtReason):boolean;
+	/** It finished a thought since it joined: its opening one, or any after. */
+	hasThoughtOnce(mindID:string):boolean;
 	arcOf(mindID:string):Arc | null;
-	beginThink(mindID:string):AbortSignal;
-	endThink(mindID:string, signal?:AbortSignal):void;
-	abortThink(mindID:string):void;
+	beginThought(mindID:string):AbortSignal;
+	endThought(mindID:string, signal?:AbortSignal):void;
+	abortThought(mindID:string):void;
 	beginArc(mindID:string, arc:Arc):void;
 	endArc(mindID:string):void;
-	allowThink(row:ThinkRow):boolean;
+	allowThink(row:ThoughtRow):boolean;
 	ensure(mindID:string, opts?:EnsureOpts):void;
-	/** A mind's watches, by name: the name is what a think it wakes says woke it. */
+	/** A mind's watches, by name: the name is what a thought it wakes says woke it. */
 	setWatches(mindID:string, watches:Watches):void;
 	armOnce(mindID:string, expr:string):void;
 	clearOnce(mindID:string):void;
@@ -91,10 +91,10 @@ export type MindQueue = {
 	 * `why`: what came of it, for a log.
 	 */
 	enqueueArcEnd(mindID:string, why:string, score:number):void;
-	/** A think of it ended: its rethink timer and recency count from now. */
+	/** A thought of it ended: its rethink timer and recency count from now. */
 	noteResult(mindID:string):void;
 	/** Time passes; with `catalogs`, every mind's watches are sampled too (the director passes them on its `withIntervals` `think`). */
-	tick(dt:number, catalogs?:WatchCatalogs):ThinkRow[];
+	tick(dt:number, catalogs?:WatchCatalogs):ThoughtRow[];
 	drop(mindID:string):void;
 };
 
@@ -123,9 +123,9 @@ function shortExpr(expr:string):string {
 /** Below every other reason; the director scales it by how little impact the mind's program has. */
 const RETHINK_SCORE = 0.001;
 const MAJOR_SCORE = 1;
-/** Below a major event, so a scene's opening thinks queue behind anything that already happened. */
+/** Below a major event, so a scene's opening thoughts queue behind anything that already happened. */
 const START_SCORE = 0.5;
-/** The least a failed Arc's think scores, however little ran: as a scene's opening think, well above the queue's epsilon. */
+/** The least a failed Arc's thought scores, however little ran: as a scene's opening thought, well above the queue's epsilon. */
 export const FAILED_ARC_SCORE = 0.5;
 
 export abstract class MindScheduler implements MindQueue {
@@ -135,7 +135,7 @@ export abstract class MindScheduler implements MindQueue {
 	public readonly rethinkInterval:number;
 	public mayThink:((ctx:MayThink)=>boolean) | undefined;
 	protected processClock = 0;
-	protected rows:ThinkRow[] = [];
+	protected rows:ThoughtRow[] = [];
 	protected readonly minds = new Map<string, MindState>();
 	protected readonly inflight = new Map<string, AbortController>();
 	protected readonly executing = new Map<string, Arc>();
@@ -157,15 +157,15 @@ export abstract class MindScheduler implements MindQueue {
 		return this.inflight.has(mindID);
 	}
 
-	public hasPending(mindID:string, except?:ThinkReason):boolean {
+	public hasPending(mindID:string, except?:ThoughtReason):boolean {
 		return this.rows.some((row) => row.mindID === mindID && row.reason !== except);
 	}
 
-	public hasStartable(mindID:string, except?:ThinkReason):boolean {
+	public hasStartable(mindID:string, except?:ThoughtReason):boolean {
 		return this.rows.some((row) => row.mindID === mindID && row.reason !== except && this.allowThink(row));
 	}
 
-	public hasThought(mindID:string):boolean {
+	public hasThoughtOnce(mindID:string):boolean {
 		return this.minds.get(mindID)?.thoughtOnce === true;
 	}
 
@@ -173,7 +173,7 @@ export abstract class MindScheduler implements MindQueue {
 		return this.executing.get(mindID) ?? null;
 	}
 
-	public beginThink(mindID:string):AbortSignal {
+	public beginThought(mindID:string):AbortSignal {
 		this.ensure(mindID);
 		this.clearOnce(mindID);
 		this.rows = this.rows.filter((r) => r.mindID !== mindID);
@@ -182,7 +182,7 @@ export abstract class MindScheduler implements MindQueue {
 		return ac.signal;
 	}
 
-	public endThink(mindID:string, signal?:AbortSignal):void {
+	public endThought(mindID:string, signal?:AbortSignal):void {
 		const ac = this.inflight.get(mindID);
 		if (signal && ac && ac.signal !== signal) {
 			return;
@@ -190,7 +190,7 @@ export abstract class MindScheduler implements MindQueue {
 		this.inflight.delete(mindID);
 	}
 
-	public abortThink(mindID:string):void {
+	public abortThought(mindID:string):void {
 		this.inflight.get(mindID)?.abort();
 	}
 
@@ -203,7 +203,7 @@ export abstract class MindScheduler implements MindQueue {
 		this.executing.delete(mindID);
 	}
 
-	public allowThink(row:ThinkRow):boolean {
+	public allowThink(row:ThoughtRow):boolean {
 		const arc = this.arcOf(row.mindID);
 		const ctx:MayThink = {
 			mindID: row.mindID,
@@ -273,7 +273,7 @@ export abstract class MindScheduler implements MindQueue {
 		if (!on) {
 			mind.once = undefined;
 			this.rows = this.rows.filter((r) => r.mindID !== mindID);
-			this.abortThink(mindID);
+			this.abortThought(mindID);
 		}
 	}
 
@@ -355,7 +355,7 @@ export abstract class MindScheduler implements MindQueue {
 		mind.sinceThought = 0;
 	}
 
-	public tick(dt:number, catalogs?:WatchCatalogs):ThinkRow[] {
+	public tick(dt:number, catalogs?:WatchCatalogs):ThoughtRow[] {
 		if (dt > 0) {
 			this.processClock += dt;
 			for (const [id, mind] of this.minds) {
@@ -397,8 +397,8 @@ export abstract class MindScheduler implements MindQueue {
 		this.processClock = 0;
 		this.prune();
 		this.order();
-		const picked:ThinkRow[] = [];
-		const leftover:ThinkRow[] = [];
+		const picked:ThoughtRow[] = [];
+		const leftover:ThoughtRow[] = [];
 		for (const row of this.rows) {
 			if (this.inflight.has(row.mindID) || !this.allowThink(row)) {
 				leftover.push(row);
@@ -411,14 +411,14 @@ export abstract class MindScheduler implements MindQueue {
 	}
 
 	public drop(mindID:string):void {
-		this.abortThink(mindID);
+		this.abortThought(mindID);
 		this.rows = this.rows.filter((r) => r.mindID !== mindID);
 	}
 
 	protected abstract prune():void;
 	protected abstract order():void;
 
-	protected insert(row:ThinkRow):void {
+	protected insert(row:ThoughtRow):void {
 		this.rows.push(row);
 	}
 }

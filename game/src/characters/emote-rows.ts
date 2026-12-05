@@ -55,7 +55,7 @@ export const PART_BONES:Readonly<Record<string, readonly string[]>> = {
 const GETTING_DOWN = 0.8;
 
 /**
- * Every emote there is. The name is what a mind writes: each costs a few tokens of every think, none may be a tone of
+ * Every emote there is. The name is what a mind writes: each costs a few tokens of every thought, none may be a tone of
  * `say` (`sob`), and no two may share a word.
  */
 export const EMOTES:Readonly<Record<string, EmoteRow>> = {

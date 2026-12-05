@@ -51,7 +51,7 @@ type QuickBenchDef = {
 	size:(m:HudModelOption)=>number;
 	sweetSpot:number;
 	band:[number, number];
-	/** What is left of the score at each think time in ms, straight between points: all of it before the first, none after the last. */
+	/** What is left of the score at each thought time in ms, straight between points: all of it before the first, none after the last. */
 	speed:[ms:number, kept:number][];
 	/** As {@link speed}, for the gigabytes it takes up loaded. */
 	memory:[gb:number, kept:number][];

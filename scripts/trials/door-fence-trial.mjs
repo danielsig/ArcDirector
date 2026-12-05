@@ -3,7 +3,7 @@
 // `raise` (a hut of thin wooden walls round me with a door to the south), and controls: `house` (a house north of me), `gate` (a gate
 // in the pen's north side). Counted: `right`, `noArc`. Read the replies.
 //
-//   node scripts/trial.mjs scripts/trials/door-fence-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format schema --thinking 1024
+//   node scripts/trial.mjs scripts/trials/door-fence-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format schema --reasoning 1024
 import { readFileSync } from 'node:fs';
 
 const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');

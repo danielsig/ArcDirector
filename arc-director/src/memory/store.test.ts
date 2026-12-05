@@ -286,10 +286,10 @@ describe('MemoryStore', () => {
 		assert.deepEqual(store.all().map((r) => r.text), ['Dawn led us']);
 	});
 
-	it('keeps a memory pinned for as many thinks as it was told, and after that recall still finds it', () => {
+	it('keeps a memory pinned for as many thoughts as it was told, and after that recall still finds it', () => {
 		const store = new MemoryStore('Me');
 		store.add({ text: 'I live in Hut.', tags: ['Hut'], pinned: true });
-		store.add({ text: 'Goal reached: bought Bread.', tags: ['goal', 'Bread'], pinned: true, pinnedThinks: 2 });
+		store.add({ text: 'Goal reached: bought Bread.', tags: ['goal', 'Bread'], pinned: true, pinnedForThoughts: 2 });
 		store.agePins();
 		assert.equal(store.pinned().length, 2);
 		store.agePins();

@@ -1,5 +1,5 @@
 import { type GameObject } from '@arc-director/kindling';
-import type { CharacterSpec, SpeechUtterance, ThinkReason } from 'arc-director';
+import type { CharacterSpec, SpeechUtterance, ThoughtReason } from 'arc-director';
 import type { NPCInput } from '../characters/NPCInput';
 import type { DemoWorld } from '../engine/demo-world';
 import type { HudGoalSide } from '../ui/hud-model';
@@ -16,8 +16,8 @@ export type SceneHooks<H> = {
 	onSpoke?:(host:H, utterance:SpeechUtterance)=>void;
 	/** Every observe, after the world scan: the scene's own rules (who has won, who comes and goes). */
 	tick?:(host:H)=>void;
-	/** May this mind think now? Held thinks wait in the queue until it may, so it may be asked many times of one think. Default: yes. */
-	mayThink?:(host:H, mindID:string, reason:ThinkReason)=>boolean;
+	/** May this mind think now? Held thinks wait in the queue until it may, so it may be asked many times of one thought. Default: yes. */
+	mayThink?:(host:H, mindID:string, reason:ThoughtReason)=>boolean;
 	allowTheft?:boolean;
 	/** Whether `viewer` knows what `holder` carries. Undefined (or no hook): as ArcDirector has it by default. */
 	canSeeInventoryOf?:(host:H, viewer:GameObject, holder:GameObject)=>boolean | undefined;

@@ -119,7 +119,7 @@ export class ModelRegistry {
 			try {
 				const systemOne = this.held(by).provider.systemOne;
 				const ask = ():Promise<string> => (systemOne ?? new ModelSystemOne(() => ({ ...this.need(by), provider: this.held(by).logged }))).pick(state, goal, criteria);
-				// A model's pick takes one of its slots, ahead of every think.
+				// A model's pick takes one of its slots, ahead of every thought.
 				const name = await (systemOne ? ask() : this.need(by).run(URGENT, ask));
 				if (Object.hasOwn(criteria, name)) {
 					return { name, by, misses };
@@ -168,15 +168,15 @@ export class ModelRegistry {
 	}
 
 	/**
-	 * Load model `role`, or the default, now: one request a token long, so the first think is not the one that waits
-	 * for it, as before a bench times thinks. Rejects when the model cannot answer.
+	 * Load model `role`, or the default, now: one request a token long, so the first thought is not the one that waits
+	 * for it, as before a bench times thoughts. Rejects when the model cannot answer.
 	 */
 	public async warmUp(role?:string):Promise<void> {
 		const model = this.live(role);
 		if (!model) {
 			throw new Error(`ArcDirector: no chat model '${role ?? 'default'}'`);
 		}
-		await model.run(URGENT, (chat) => chat({ messages: [{ role: 'user', content: 'Reply with OK.' }], maxTokens: 1, enableThinking: false }));
+		await model.run(URGENT, (chat) => chat({ messages: [{ role: 'user', content: 'Reply with OK.' }], maxTokens: 1, enableReasoning: false }));
 	}
 
 	/**

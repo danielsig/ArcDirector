@@ -10,12 +10,12 @@
 //
 // Tasks `errand-*` need no prop and show harm; `prop-*` are about one. Counted: `errand` and `prop`, `right(w)` of the
 // world and what was said, each in its own column; `refused`, its steps turned down; `propSteps`, steps of its Arc aimed
-// at a prop; `noArc`; `errored`; `unplayed`, not judged (a think cut off). Of the first prompt with a sight in it:
+// at a prop; `noArc`; `errored`; `unplayed`, not judged (a thought cut off). Of the first prompt with a sight in it:
 // `chars` of it, `sight` of its sight, and `props`, the props its sight names. A dry run has a variant per arm and
 // fake: `Right` should win every task, `Wrong` none.
 //
 //   node scripts/trial.mjs scripts/trials/props-sight-trial.mjs --fake
-//   node scripts/trial.mjs scripts/trials/props-sight-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format schema --thinking 512 --budget 300
+//   node scripts/trial.mjs scripts/trials/props-sight-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format schema --reasoning 512 --budget 300
 import { loadGame, openGame, TICK } from './game-harness.mjs';
 
 const [{ seeded }, parts, { Prop }, { lookWorld }, { Bridge }, { findCarried, itemMatchesName }, { playerSay }, { SCENES }] = await loadGame(
@@ -27,7 +27,7 @@ const [{ seeded }, parts, { Prop }, { lookWorld }, { Bridge }, { findCarried, it
 /** The most seconds a task may play for. */
 const MOST = 40;
 /** Thinks the one who thinks gets, the second one only after a refused step. */
-const THINKS = 2;
+const THOUGHTS = 2;
 /** What seeds every task's chance: one where the marketplace's sight, its nearest 16 things, has room for a prop by Rook. */
 const SEED = 2;
 
@@ -39,7 +39,7 @@ async function play({ place, who, by, gold, ask, right, arm }, settings) {
 	const scene = {
 		...base,
 		player: { ...base.player, wallet: gold ?? base.player?.wallet },
-		hooks: { ...base.hooks, mayThink: (on, id, reason) => isOn && id === who && heard.thinks < (heard.refused.length > 0 ? THINKS : 1) && base.hooks?.mayThink?.(on, id, reason) !== false },
+		hooks: { ...base.hooks, mayThink: (on, id, reason) => isOn && id === who && heard.thoughts < (heard.refused.length > 0 ? THOUGHTS : 1) && base.hooks?.mayThink?.(on, id, reason) !== false },
 	};
 	// The glen wakes its Forager by itself once.
 	const { world, host, director, heard, playOn, dispose } = await openGame(scene, settings, { who, player: 'participant', dress: (d, h) => {
@@ -52,7 +52,7 @@ async function play({ place, who, by, gold, ask, right, arm }, settings) {
 			return { ...sight, objects: sight.objects.filter((row) => !isProp(row)) };
 		} });
 	}
-	director.onThink((e) => {
+	director.onThought((e) => {
 		// A shopper whose orders are done stands where they took it: it strolls off no more.
 		const shopper = e.who === who && e.kind === 'end' && world.findByID(who)?.getComponent(parts.MarketplaceNPC);
 		if (shopper) {
@@ -79,9 +79,9 @@ async function play({ place, who, by, gold, ask, right, arm }, settings) {
 		else {
 			director.queue.enqueueMajor(who, true);
 		}
-		const isQuiet = () => heard.thinks > 0 && !director.character(who)?.busy;
+		const isQuiet = () => heard.thoughts > 0 && !director.character(who)?.busy;
 		// Until it thinks, then until it is done.
-		await playOn(3, () => heard.thinks > 0);
+		await playOn(3, () => heard.thoughts > 0);
 		await playOn(MOST, isQuiet);
 		if (heard.error) {
 			throw new Error(heard.error);
@@ -99,7 +99,7 @@ async function play({ place, who, by, gold, ask, right, arm }, settings) {
 			spoke: (listener) => host.chat.some((line) => line.speaker === who && line.to === listener),
 			tells: (n, words) => words.filter((word) => new RegExp(`\\b${word}`, 'i').test(said)).length >= n,
 		};
-		return { right: !!right(w), refused: heard.refused, said, props, thinks: heard.thinks };
+		return { right: !!right(w), refused: heard.refused, said, props, thoughts: heard.thoughts };
 	}
 	finally {
 		Math.random = random;
@@ -172,7 +172,7 @@ const variants = process.argv.includes('--fake') ? ['hiddenRight', 'hiddenWrong'
 export default {
 	models: ['google/gemma-4-12b-qat'],
 	play,
-	// A marketplace mind asks for its goals and then its Arc, each up to twice with a thinking budget that runs out, and any of them may look something up.
+	// A marketplace mind asks for its goals and then its Arc, each up to twice with a reasoning budget that runs out, and any of them may look something up.
 	cap: 12,
 	variants: Object.fromEntries(variants.map((name) => [name, {}])),
 	tasks: Object.entries(TASKS).map(([id, { fake: [right, wrong], ...scene }]) => ({
@@ -183,7 +183,7 @@ export default {
 	})),
 	score: ({ arc, steps, error, end, calls }, { id }) => {
 		const isErrand = id.startsWith('errand');
-		const prompt = calls.filter((call) => call.think).map(textOf).find((text) => SIGHT.test(text)) ?? '';
+		const prompt = calls.filter((call) => call.isThought).map(textOf).find((text) => SIGHT.test(text)) ?? '';
 		const sight = SIGHT.exec(prompt)?.[0] ?? '';
 		const named = end?.props.filter((prop) => sight.includes(`*${prop}*`)) ?? [];
 		return {

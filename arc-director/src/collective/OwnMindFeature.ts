@@ -16,14 +16,14 @@ export type OwnMindOptions<TCtx = unknown> = {
 	when?:(named:OwnMindCase<TCtx>)=>boolean;
 	/** The mind it thinks with on its own, where its spec gives none (a crowd extra's gives none). */
 	mind?:MindSettings;
-	/** Seconds no such verb named it before its own mind goes, once no think of it is under way or due. Default 30. */
+	/** Seconds no such verb named it before its own mind goes, once no thought of it is under way or due. Default 30. */
 	quiet?:number;
 };
 
 /**
  * A character of a collective thinks with a mind of its own while verbs the game picked name it (`say`'s `to`) and
  * the game agrees (`when`), still one of its collective's characters (`Runners.giveOwnMind`): the player talks to one of a
- * street of a hundred. Its mind goes once no such verb named it for `quiet` seconds and no think of it is under way or
+ * street of a hundred. Its mind goes once no such verb named it for `quiet` seconds and no thought of it is under way or
  * due (a rethink aside), and what it held moves back (`Runners.takeOwnMind`). Install with `withOwnMind`.
  */
 export class OwnMindFeature<TCtx = unknown> extends Feature<TCtx> {
@@ -58,7 +58,7 @@ export class OwnMindFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override afterMoves({ now }:FeatureTick):void {
 		const own = this.director.characters().filter((character) => character.collective && character.thinksForItself);
 		// Its reply to whoever named it may wait for a model slot: it stays for that.
-		const thinking = (id:string):boolean => this.director.queue.isThinking(id) || internalsOf(this.director).thinkDue(id, 'rethink');
+		const thinking = (id:string):boolean => this.director.queue.isThinking(id) || internalsOf(this.director).thoughtDue(id, 'rethink');
 		const named = new Map(own.map((character) => [character.id, this._named.get(character.id) ?? now]));
 		this._named.clear();
 		for (const character of own) {

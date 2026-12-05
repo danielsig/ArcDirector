@@ -45,13 +45,13 @@ export type Scenario = Scene & SceneRules & {
 	act?:(world:SceneWorld, director:ArcDirector<SceneCtx>)=>void;
 	/** Whether the goal was reached, once the arc ended or time ran out. */
 	done:(world:SceneWorld)=>boolean;
-	/** Thinks it gets. Default {@link THINKS}. */
-	thinks?:number;
+	/** Thoughts it gets. Default {@link THINKS}. */
+	thoughts?:number;
 	/**
-	 * Seconds from one think to the next, as a game paces its thinks: the scene plays on that long after each think
+	 * Seconds from one thought to the next, as a game paces its thoughts: the scene plays on that long after each thought
 	 * however soon its orders finish (an economy's hand-outs finish at once), and on to `seconds` after the last.
 	 */
-	thinkEvery?:number;
+	thoughtEvery?:number;
 	/** Seconds of play it gets. Default {@link PLAY_SECONDS}. */
 	seconds?:number;
 	/** A look-ahead tool `me` may call: {@link sceneSearch}. */
@@ -100,15 +100,15 @@ export function answerSpeech(w:SceneWorld, director:ArcDirector<SceneCtx>, who:s
 
 /** How far apart two characters may stand and still talk. */
 const TALK_RANGE = 12;
-/** Seconds of play a scenario gets to reach its goal, over all its thinks. */
+/** Seconds of play a scenario gets to reach its goal, over all its thoughts. */
 const PLAY_SECONDS = 60;
-/** Thinks a scenario gets: the first, and one more after an arc that fell short. */
-const THINKS = 2;
+/** Thoughts a scenario gets: the first, and one more after an arc that fell short. */
+const THOUGHTS = 2;
 /** Seconds the others get to answer once the arc ends: a trade it offered, a word it said. */
 const SETTLE_SECONDS = 3;
 /**
- * Seconds a commander's orders get to play out before it thinks again: issuing them ends its arc at once, and a think
- * then would see nothing new. A battle won sooner needs no other think.
+ * Seconds a commander's orders get to play out before it thinks again: issuing them ends its arc at once, and a thought
+ * then would see nothing new. A battle won sooner needs no other thought.
  */
 const ORDERS_SECONDS = 15;
 /** Seconds a tick. */
@@ -160,7 +160,7 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 		.onAbortArc((id) => world.abort(id))
 		.withVerbs((v) => sceneVerbs(v, s, world).addStock())
 		.withMind({ currency: 'gold' })
-		.withPriorityThinkQueue({ mayThink: () => false })
+		.withPriorityMindQueue({ mayThink: () => false })
 		.withWorld(world)
 		.withKernels(({ id }) => world.kernels(id))
 		.withSight({ look: ({ id }) => world.sight(id), fieldOfView: s.fieldOfView })
@@ -284,10 +284,10 @@ async function inScene<T>(
 export type ScenarioEnd<T> = { done:boolean; at:number; judged:T };
 
 /**
- * `s` played as in the game, in a fresh director `models` set up: `me` thinks (each think passed through `time`, as a
+ * `s` played as in the game, in a fresh director `models` set up: `me` thinks (each thought passed through `time`, as a
  * timer would), its arc plays out, and while the goal is not reached it thinks again on how that went, up to its
- * {@link Scenario.thinks} in its {@link Scenario.seconds}. `judge` reads the world as it ended, before the director
- * goes (its arcs end with it, and a unit sheltering in a building comes out). A think that throws or writes no arc
+ * {@link Scenario.thoughts} in its {@link Scenario.seconds}. `judge` reads the world as it ended, before the director
+ * goes (its arcs end with it, and a unit sheltering in a building comes out). A thought that throws or writes no arc
  * throws.
  */
 export async function playScenario<T = undefined>(
@@ -299,11 +299,11 @@ export async function playScenario<T = undefined>(
 		const mind = director.character(s.me.id)!.mind!;
 		const seconds = s.seconds ?? PLAY_SECONDS;
 		const ended = ():ScenarioEnd<T> => ({ done: s.done(world), at: world.time, judged: judge?.(world) as T });
-		for (let thinks = 0; thinks < (s.thinks ?? THINKS) && world.time < seconds && !world.hasFallen(s.me.id); thinks++) {
+		for (let thoughts = 0; thoughts < (s.thoughts ?? THOUGHTS) && world.time < seconds && !world.hasFallen(s.me.id); thoughts++) {
 			const thought = world.time;
 			const arc = await time(mind.thinkNow({ now: world.time, enact: false }));
 			if (!arc) {
-				throw new Error('the think wrote no arc');
+				throw new Error('the thought wrote no arc');
 			}
 			// Its voice runs it, as in play: the character, or the commander for its squad.
 			await play(director, s, world, mind.voice.enact(arc), seconds);
@@ -311,14 +311,14 @@ export async function playScenario<T = undefined>(
 				const since = world.time;
 				await play(director, s, world, new Promise(() => undefined), seconds, () => s.done(world) || world.time >= since + ORDERS_SECONDS);
 			}
-			if (s.thinkEvery) {
-				await play(director, s, world, new Promise(() => undefined), seconds, () => s.done(world) || world.time >= thought + s.thinkEvery!);
+			if (s.thoughtEvery) {
+				await play(director, s, world, new Promise(() => undefined), seconds, () => s.done(world) || world.time >= thought + s.thoughtEvery!);
 			}
 			if (s.done(world)) {
 				return ended();
 			}
 		}
-		if (s.squad || s.thinkEvery) {
+		if (s.squad || s.thoughtEvery) {
 			// A battle goes on once its commander has said all it will: its units fight on by their orders.
 			await play(director, s, world, new Promise(() => undefined), seconds, () => s.done(world));
 		}

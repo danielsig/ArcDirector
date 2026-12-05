@@ -33,12 +33,12 @@ export type { JsonValue } from './json.js';
 
 // What the director tells the host, and asks of it.
 export type { DirectorLog, NameObserver, SeenName, RunnerCall, RunnerHandler, VerbCall, VerbHandler } from './director/director-types.js';
-export type { ArcFormat, MindEvent, Sense, ThinkEvent, ToolSpec } from './mind/mind-types.js';
+export type { ArcFormat, MindEvent, Sense, ThoughtEvent, ToolSpec } from './mind/mind-types.js';
 export type { NameTarget } from './character/NameBook.js';
 export type { ArcResult, ArcStatus, Join } from './arc/arc-types.js';
 export { showNamingText, type NamingText } from './character/text-with-ids.js';
 export type { Crowd } from './world/mover.js';
-export type { ThinkReason } from './think/queue.js';
+export type { ThoughtReason } from './think/queue.js';
 export type { PromptStyle } from './mind/prompt.js';
 
 // Inference: the seam every model server is reached through.
