@@ -1379,14 +1379,14 @@ export class Mind<TCtx = unknown> {
 		return sensed;
 	}
 
-	/** Its prompt's changing part, and what every feature puts in this thought's prompt, asked once what came back stirred it. */
-	private async volatileUser(sensed:Record<string, unknown>, extra?:string):Promise<{ user:string; parts:PromptPart }> {
+	/** Its prompt's changing part, and what every feature puts in this thought's prompt, asked once what came back stirred it; `chat` is the model the thought holds. */
+	private async volatileUser(sensed:Record<string, unknown>, chat:ModelChat, extra?:string):Promise<{ user:string; parts:PromptPart }> {
 		const perceptionText = Object.values(sensed)
 			.map((v) => typeof v === 'string' ? v : JSON.stringify(v))
 			.join('\n');
 		const meaning = await this.memory.meanings(perceptionText, this._pendingAbout);
 		const intrusions = this.memory.intrude(perceptionText, this._pendingEvents.flatMap((e) => mergeTags(e.tags, e.who)).concat(this._wokenBy ?? []), meaning.seen, meaning.lens);
-		await Promise.all((this._deps.features ?? []).map((feature) => feature.prepare(this)));
+		await Promise.all((this._deps.features ?? []).map((feature) => feature.prepare(this, (req) => chat({ thread: this.id, ...req }))));
 		const parts = this.promptParts();
 		const changes = this.memory.noteSeen();
 		const { recalled, ...lines } = this.memory.lines(perceptionText, this._pendingAbout, meaning.recalled, meaning.lens);
@@ -1484,7 +1484,7 @@ export class Mind<TCtx = unknown> {
 		const freshInput = this.hasFreshInput();
 		const sensed = this.gatherSensed();
 		// Talking in circles: characters who hear each other keep answering, so a streak of talk ends in a deed.
-		const { user, parts } = await this.volatileUser(sensed, this._talkStreak >= TALK_STREAK
+		const { user, parts } = await this.volatileUser(sensed, chat, this._talkStreak >= TALK_STREAK
 			? `You have only talked or waited the last ${this._talkStreak} times you thought. Stop talking: take the next step toward your goal with a verb that does something. Look up what you lack with a tool instead of asking again.`
 			: undefined);
 		const verbs = this.owner.activeVerbs();

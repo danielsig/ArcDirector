@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ToonMaterial, hash, instanced } from '@arc-director/kindling';
 import type { DemoWorld } from '../../engine/demo-world';
-import { CELL_SIZE } from '../../world/constants';
+import { CELL_SIZE, TILE_HEIGHT } from '../../world/constants';
 import { windSway } from '../../render/nature';
 import { grassCleared } from '../props/dressing-plan';
 import { sandAt } from './sand';
@@ -78,9 +78,9 @@ function chunkStamp(world:DemoWorld):string {
 	return s;
 }
 
-/** Where tufts stand, turned `yaw` and `s` wide, `sy` tall: a few per lawn tile, kept off paths, riverbank sand and the ground props stand on. */
-function tufts(world:DemoWorld):{ x:number; z:number; yaw:number; s:number; sy:number }[] {
-	const out:{ x:number; z:number; yaw:number; s:number; sy:number }[] = [];
+/** Where tufts stand on their tile's ground, turned `yaw` and `s` wide, `sy` tall: a few per lawn tile, kept off paths, riverbank sand and the ground props stand on. */
+function tufts(world:DemoWorld):{ x:number; y:number; z:number; yaw:number; s:number; sy:number }[] {
+	const out:{ x:number; y:number; z:number; yaw:number; s:number; sy:number }[] = [];
 	const defAt = (x:number, z:number):TerrainDef | undefined => world.terrain.tileNear(x, z)?.def;
 	for (const chunk of world.terrain.loaded) {
 		const ox = chunk.worldOriginX();
@@ -104,7 +104,7 @@ function tufts(world:DemoWorld):{ x:number; z:number; yaw:number; s:number; sy:n
 					continue;
 				}
 				const s = 0.8 + hs * 0.45;
-				out.push({ x, z, yaw: hs * Math.PI * 2, s, sy: s * (0.85 + hx * 0.3) });
+				out.push({ x, y: tile.height * TILE_HEIGHT, z, yaw: hs * Math.PI * 2, s, sy: s * (0.85 + hx * 0.3) });
 			}
 		});
 	}
@@ -141,7 +141,7 @@ export function syncGrassBatch(scene:THREE.Scene, world:DemoWorld):void {
 		windSway(bladeMat, 0.35);
 	}
 	batch = instanced(scene, tuftGeo, bladeMat, placed, false, (t, o) => {
-		o.position.set(t.x, 0, t.z);
+		o.position.set(t.x, t.y, t.z);
 		o.rotation.y = t.yaw;
 		o.scale.set(t.s, t.sy, t.s);
 	})!;

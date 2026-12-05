@@ -1678,6 +1678,80 @@ describe('configured models', () => {
 	});
 });
 
+describe('a model unloaded under a request', () => {
+	/** A server whose `npc` is dropped by another program: its chats fail with `fails` until a load, and `failsAfterLoad` after. */
+	function serverDropping(fails:()=>Response, failsAfterLoad = false):{ provider:HttpProvider; loads:Record<string, unknown>[]; chats:()=>number } {
+		let loaded = true;
+		let chats = 0;
+		const loads:Record<string, unknown>[] = [];
+		const provider = new HttpProvider({
+			baseURL: 'http://127.0.0.1:9/v1',
+			fetch: async (input, init) => {
+				const url = String(input);
+				if (url.endsWith('/api/v1/models')) {
+					const instances = loaded ? [{ id: 'npc', config: { context_length: 8192 } }] : [];
+					return new Response(JSON.stringify({ models: [{ key: 'npc', type: 'llm', max_context_length: 131072, loaded_instances: instances }] }), { status: 200 });
+				}
+				if (url.includes('/models/load')) {
+					loads.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+					loaded = true;
+					return new Response(JSON.stringify({ instance_id: 'npc', load_config: { context_length: 8192 } }), { status: 200 });
+				}
+				if (url.endsWith('/responses')) {
+					return new Response('{}', { status: 404 });
+				}
+				chats += 1;
+				if (chats === 1 || failsAfterLoad) {
+					loaded = false;
+					return fails();
+				}
+				return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
+			},
+		});
+		provider.configureModel('npc', { contextLength: 8192 });
+		return { provider, loads, chats: () => chats };
+	}
+	const unloadedMidStream = ():Response => new Response('event: error\ndata: {"error":{"message":"Model unloaded by user or API request."}}\n\n', { status: 200 });
+	const ask = { model: 'npc', messages: [{ role: 'user' as const, content: 'hi' }] };
+
+	it('loads it again as configured and asks once more', async () => {
+		const { provider, loads, chats } = serverDropping(unloadedMidStream);
+		const res = await provider.chat(ask);
+		assert.equal(res.content, 'ok');
+		assert.equal(chats(), 2);
+		assert.equal(loads.length, 1);
+		assert.equal(loads[0].context_length, 8192);
+	});
+
+	it('does so when the server answers that no model is loaded', async () => {
+		const noModels = ():Response => new Response(JSON.stringify({ error: { message: 'No models loaded. Please load a model in the developer page or use the \'lms load\' command.' } }), { status: 400 });
+		const { provider, loads } = serverDropping(noModels);
+		assert.equal((await provider.chat(ask)).content, 'ok');
+		assert.equal(loads.length, 1);
+	});
+
+	it('fails as before when the second try fails too', async () => {
+		const { provider, chats } = serverDropping(unloadedMidStream, true);
+		await assert.rejects(provider.chat(ask), /Model unloaded by user/);
+		assert.equal(chats(), 2);
+	});
+
+	it('fails without asking again once part of the answer reached the caller', async () => {
+		const answered = ():Response => new Response('data: {"choices":[{"delta":{"content":"he"}}]}\n\nevent: error\ndata: {"error":{"message":"Model unloaded by user or API request."}}\n\n', { status: 200 });
+		const { provider, chats } = serverDropping(answered);
+		const deltas:string[] = [];
+		await assert.rejects(provider.chat({ ...ask, onDelta: (delta) => deltas.push(delta.content ?? '') }), /Model unloaded by user/);
+		assert.deepEqual([chats(), deltas], [1, ['he']]);
+	});
+
+	it('does not reload for other errors', async () => {
+		const { provider, loads, chats } = serverDropping(() => new Response(JSON.stringify({ error: { message: 'bad request' } }), { status: 400 }));
+		await assert.rejects(provider.chat(ask), /bad request/);
+		assert.equal(chats(), 1);
+		assert.deepEqual(loads, []);
+	});
+});
+
 describe('HttpProvider reasoning budget', () => {
 	/** A streamed chat completion: these thought pieces, then these answer pieces. Reports whether the reader stopped it. */
 	function streamOf(thought:string[], answer:string[]):{ res:()=>Response; canceled:()=>boolean } {

@@ -196,6 +196,8 @@ const NO_REASONING = 1;
 const DEFAULT_REASONING_FLOOR = 64;
 /** What a reply stuck saying one thing over (`loops`) fails with. One stuck in its reasoning is asked again without reasoning. */
 const LOOPING = / repeats itself in its (reasoning|answer)/;
+/** What LM Studio answers when the model a request runs on is no longer loaded: dropped while it ran, or before. */
+const MODEL_GONE = /model unloaded by|no models loaded/i;
 
 /** A request whose prompt leaves its reply too little of its slot's context: it would come back empty, so it is not sent. */
 class PromptTooLongError extends Error {}
@@ -601,38 +603,48 @@ export class HttpProvider implements InferenceProvider {
 		this._models.delete(model);
 	}
 
-	public async chat(req:ChatRequest):Promise<ChatResponse> {
-		await this._loader.ensureReady(req.model);
-		this._loader.hold(req.model);
+	public chat(asked:ChatRequest):Promise<ChatResponse> {
+		// Once part of the answer has reached the caller, the turn is not asked again from the start.
+		let isAnswering = false;
+		const { onDelta } = asked;
+		const req:ChatRequest = onDelta ? { ...asked, onDelta: (delta) => { isAnswering ||= !!delta.content; onDelta(delta); } } : asked;
 		const send = (ask:ChatRequest):Promise<ChatResponse> => (this._loader.present ? this.dispatchChat(ask) : this.chatJit(ask));
+		return this.whileLoaded(req.model, () => !isAnswering, () => send(req).catch((err:unknown) => {
+			// Stuck repeating its reasoning, or no room to reason: that turn failed, and is asked once more without reasoning.
+			// One stuck in its answer has already handed the caller that much of it, so it fails.
+			const canRetryWithoutReasoning = err instanceof PromptTooLongError ? this.reasoningOn(req) : err instanceof Error && LOOPING.exec(err.message)?.[1] === 'reasoning';
+			if (!canRetryWithoutReasoning) {
+				throw err;
+			}
+			return send({ ...req, enableReasoning: false });
+		}));
+	}
+
+	public embed(texts:string[], model?:string):Promise<number[][]> {
+		if (!model) {
+			return Promise.reject(new Error('embed: no model id (refusing to load a second embedding model)'));
+		}
+		return this.whileLoaded(model, () => true, () => this.embedReady(texts, model));
+	}
+
+	/**
+	 * `run` on `model` loaded as configured. A model the server dropped meanwhile (unloaded by hand or by another program)
+	 * is loaded again as configured, and `run` is tried once more when `canRetry` says so.
+	 */
+	private async whileLoaded<T>(model:string, canRetry:()=>boolean, run:()=>Promise<T>):Promise<T> {
+		await this._loader.ensureReady(model);
+		this._loader.hold(model);
 		try {
-			return await send(req).catch((err:unknown) => {
-				// Stuck repeating its reasoning, or no room to reason: that turn failed, and is asked once more without reasoning.
-				// One stuck in its answer has already handed the caller that much of it, so it fails.
-				const canRetryWithoutReasoning = err instanceof PromptTooLongError ? this.reasoningOn(req) : err instanceof Error && LOOPING.exec(err.message)?.[1] === 'reasoning';
-				if (!canRetryWithoutReasoning) {
+			return await run().catch(async (err:unknown) => {
+				if (!(err instanceof Error && MODEL_GONE.test(err.message)) || !canRetry()) {
 					throw err;
 				}
-				return send({ ...req, enableReasoning: false });
+				await this._loader.reload(model);
+				return run();
 			});
 		}
 		finally {
-			this._loader.release(req.model);
-		}
-	}
-
-	public async embed(texts:string[], model?:string):Promise<number[][]> {
-		const name = model;
-		if (!name) {
-			throw new Error('embed: no model id (refusing to load a second embedding model)');
-		}
-		await this._loader.ensureReady(name);
-		this._loader.hold(name);
-		try {
-			return await this.embedReady(texts, name);
-		}
-		finally {
-			this._loader.release(name);
+			this._loader.release(model);
 		}
 	}
 

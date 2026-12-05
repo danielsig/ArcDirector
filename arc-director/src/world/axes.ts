@@ -117,3 +117,15 @@ export function toLocal(dir:Vec, facing:Vec, axes:Axes, up = axes.up):Vec {
 export function groundAxes(axes:Axes):[Vec, Vec] {
 	return axes.right ? [axes.right, axes.forward] : [axes.forward, axes.forward.map(() => 0)];
 }
+
+/** `point` on the ground of checked `axes` as a lattice's `[x, y]` (`SiteLattice`, `LandPlan`): `x` east, `-y` north. */
+export function toLattice(point:Vec, axes:Axes):Vec {
+	const [east, north] = groundAxes(axes);
+	return [dot(point, east), -dot(point, north)];
+}
+
+/** {@link toLattice} undone, on the ground. */
+export function fromLattice([x, y]:Vec, axes:Axes):Vec {
+	const [east, north] = groundAxes(axes);
+	return add(east.map((v) => v * x), north, -y);
+}

@@ -9,6 +9,7 @@ import { namingText, parseTextWithIDs, showNamingText, readTextWithIDs, type Nam
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { CharacterSpec, RunnerCall } from '../director/director-types.js';
 import { Feature, type PromptPart } from '../director/Feature.js';
+import type { ModelChat } from '../director/ModelSlots.js';
 import { internalsOf } from '../internals.js';
 import type { LandPlan } from '../land/LandPlan.js';
 import { LAND_VERBS, LandSurvey, type LandSurveyOptions } from '../land/LandSurvey.js';
@@ -33,6 +34,8 @@ const FARTHER = 8;
 
 /** How many paces a spot of the ground is across when nothing says. */
 const SPOT_PACES = 10;
+/** Draws where each spot of the ground lies, so every game's spots lie alike. */
+const SPOT_SEED = seedOf('spots');
 
 /** What a mind writes to place something by itself, which a runner without a body cannot be placed by. */
 const ME = 'me';
@@ -146,7 +149,7 @@ export interface WorldbuildingOptions<TCtx = unknown> {
 	canBuild?:(runner:ArcRunner<TCtx>)=>boolean;
 	/** Most changes one runner makes per thought; the rest are refused and it is told so. Default 24. */
 	steps?:number;
-	/** How many paces a spot of the ground is across ({@link Worldbuilding.getGround}). Default 10. */
+	/** How many paces a spot of the ground is across ({@link Worldbuilding.getGround}), a whole number of 4 or more. Default 10. */
 	spots?:number;
 	/**
 	 * The land plan: with it and the host's `land`, a builder lays out zones of these kinds on named landmarks (`zone`)
@@ -269,8 +272,17 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public configure(host:Worldbuilding<unknown, TCtx>, options:WorldbuildingOptions<TCtx>):this {
 		this._host = host;
 		this._options = { ...this._options, ...options };
+		const spots = this._options.spots ?? SPOT_PACES;
+		if (!Number.isInteger(spots) || spots < 4) {
+			throw new Error(`withWorldbuilding: spots must be a whole number of 4 or more, not ${spots}`);
+		}
 		const land = this._options.land;
-		this._land = land && new LandSurvey(land, { host: () => this._host, axes: () => axesOf(this.director.world), steps: () => this._journal });
+		this._land = land && new LandSurvey(land, {
+			host: () => this._host,
+			axes: () => axesOf(this.director.world),
+			steps: () => this._journal,
+			isTaken: (name) => this.isNameTaken(name),
+		});
 		return this;
 	}
 
@@ -362,6 +374,13 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** A builder commands whom `spawn` made. */
 	public override canCommand(runner:ArcRunner<TCtx>, character:Character<TCtx>):boolean {
 		return this.canBuild(runner) && this._journal.some((step) => step.verb === 'spawn' && idsOf(step).includes(character.id));
+	}
+
+	/** The landmarks `mind` is about to be shown first, named ({@link LandSurvey.nameSites}), when its runner may build. */
+	public override async prepare(mind:Mind<TCtx>, chat:ModelChat):Promise<void> {
+		if (this.landShown() && this.canBuild(mind.owner)) {
+			await this._land!.nameSites(this.vantageOf(mind).pose?.point, chat);
+		}
 	}
 
 	/** What `mind` reads of the places and of the kinds `spawn` puts down, and what each takes, when its runner may build. */
@@ -470,7 +489,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** The net of spots over the ground, where the game says what its ground is. */
 	private spots():SpotNet | undefined {
 		const axes = axesOf(this.director.world);
-		return this._host.getGround && axes ? new SpotNet(axes, this._options.spots ?? SPOT_PACES) : undefined;
+		return this._host.getGround && axes ? new SpotNet(axes, this._options.spots ?? SPOT_PACES, SPOT_SEED) : undefined;
 	}
 
 	/**
@@ -692,7 +711,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			return { ok: true };
 		}
 		if (LAND_VERBS.includes(step.verb)) {
-			return this._land!.apply(step, replay);
+			return this._land!.apply(step, replay, world);
 		}
 		const kinds = this._host.getKinds?.() ?? {};
 		const kind = kinds[String(args.kind)];
@@ -1045,6 +1064,17 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const value = dial.parse ? dial.parse(to) : stockParse(dial as Dial, to);
 		return value === undefined ? { ok: false, reason: `${name} takes ${dial.takes ?? stockTakes(dial as Dial)}` } : dial.set(value);
+	}
+
+	/**
+	 * Whether `name` is, in any case, a whole name already given: a kind's, a collective's, a character's, a place's or
+	 * something made here. Not the world's `find`, which may find a thing by part of a name (`GreenMeadow` as `Meadow`).
+	 */
+	private isNameTaken(name:string):boolean {
+		const lower = name.toLowerCase();
+		const isSame = (id:string):boolean => id.toLowerCase() === lower;
+		return this.isKind(name) || !!this.director.collective(name) || [...internalsOf(this.director).runners.specs.keys()].some(isSame)
+			|| !!this._host.getPlaces?.().some((place) => isSame(place.id)) || this._journal.some((step) => idsOf(step).some(isSame));
 	}
 
 	/** `id` as the gamemaster wrote it, its number (`Wolf7`) counted as its base name's highest so far; the next number where something has it. */

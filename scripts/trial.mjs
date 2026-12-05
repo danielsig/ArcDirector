@@ -172,8 +172,12 @@ if (!opt.plan) {
 const PASS = { text: 'pass()', json: '{"steps":[{"verb":"pass"}]}', schema: '{"steps":[{"verb":"pass"}]}' };
 const of = (x, ...args) => (typeof x === 'function' ? x(...args) : x);
 
-/** A thought's request, not a `choose` pick's (log probabilities). */
-const isThought = (req) => req.topLogprobs === undefined && !!req.thread;
+/**
+ * A thought's request: a mind's (on its thread, unlike a model's warm-up), with the reply format of a thought or none;
+ * not a `choose` pick's (log probabilities), nor a side request's with a format of its own (a lookup's facts, the
+ * landmarks' names).
+ */
+const isThought = (req) => req.topLogprobs === undefined && !!req.thread && (req.responseFormat?.name ?? 'reply') === 'reply';
 
 /** `messages` of a thought of `task` with each of `patches` applied, to the message (and text part) it names. */
 function patch(messages, patches, format, task) {
@@ -442,7 +446,9 @@ let warning = '';
 let slow = '';
 /** Each repair of the run: `{ model, slots, reason }`, the slots it reloaded the model with. */
 const repairs = [];
-const slotsText = (n) => `${n} slot${n === 1 ? '' : 's'}`;
+function slotsText(n) {
+	return `${n} slot${n === 1 ? '' : 's'}`;
+}
 
 /** One more `request` done on `model`: marks it `slow` while its throughput is under `SLOW_THROUGHPUT`. */
 function paced(model, request) {
@@ -729,7 +735,7 @@ try {
 			await Promise.all(Array.from({ length: parallel }, async () => {
 				for (let job; !stopped && !slow && (job = todo.shift());) {
 					// A thought still waiting for its slot when the model turns slow goes back to wait for the reload.
-					const run = await slots.run(0, () => (slow ? null : think(job)));
+					const run = await slots.run(0, async () => (slow ? null : think(job)));
 					if (!run) {
 						todo.unshift(job);
 						break;

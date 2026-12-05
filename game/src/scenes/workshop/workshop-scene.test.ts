@@ -33,7 +33,8 @@ async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>
 	const scene = { ...WORKSHOP, hooks: { ...WORKSHOP.hooks, mayThink: (on:GameHost, id:string, reason:Parameters<NonNullable<NonNullable<typeof WORKSHOP.hooks>['mayThink']>>[2]) => id === 'Gamemaster' && WORKSHOP.hooks!.mayThink!(on, id, reason) } };
 	const { systems } = spawnScene(world, scene);
 	const host = new GameHost(world, [], [], scene);
-	const director = new ArcDirector<CharacterCtx, GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat: async () => ({ content: chat(), toolCalls: [] }) });
+	// A thought writes text; a request with a reply format (the landmarks' names) is no thought, and gets none.
+	const director = new ArcDirector<CharacterCtx, GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat: async (req) => ({ content: req.responseFormat ? '{}' : chat(), toolCalls: [] }) });
 	// Its models are the fake's alone: no skills found by meaning.
 	Object.assign(director, { addProvider: () => director, addLMStudio: () => director });
 	host.bind(scene.direct(host, host.configure(director).withMind({ arcFormat: 'text' })));

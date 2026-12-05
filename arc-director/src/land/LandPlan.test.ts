@@ -72,6 +72,76 @@ describe('LandPlan', () => {
 		assert.deepEqual(sweep(plan, 96, 4).filter((sample) => sample.includes('"Lake"')), lakeSamples);
 	});
 
+	it('raises land by its kind\'s elevation, a district on top of its zone, and leaves the wild at 0', () => {
+		const plan = new LandPlan({ kinds: { plateau: { elevation: 2 }, town: { ...TOWN, elevation: 1 } } });
+		const [site] = plan.nearestSites([0, 0], 1);
+		plan.zone({ name: 'Highmoor', kind: 'plateau', size: 'large', at: site.id });
+		assert.equal(plan.at(site.point).height, 2);
+		plan.zone({ name: 'Oakham', kind: 'town', size: 'small', in: 'Highmoor' });
+		const town = sweep(plan, 96, 2).map((sample) => JSON.parse(sample) as { zone?:string; height:number; lot?:string });
+		assert.ok(town.some((sample) => sample.zone === 'Oakham' && sample.lot !== undefined));
+		const heights:Record<string, number> = { Oakham: 3, Highmoor: 2 };
+		assert.ok(town.every((sample) => sample.height === (sample.zone === undefined ? 0 : heights[sample.zone])));
+	});
+
+	it('raises a peak kind a level a ring of cells in from its edge, up to its elevation, and sinks a negative one', () => {
+		const plan = new LandPlan({ kinds: { hill: { elevation: 3, rise: 'peak' }, hollow: { elevation: -2, rise: 'peak' }, plateau: { elevation: 3 } } });
+		const [site] = plan.nearestSites([0, 0], 1);
+		const east = plan.getSite(plan.getSite(plan.getSite(site.id).neighbors.east).neighbors.east);
+		const cells = new SiteLattice(16, 0);
+		/** Each cell of `zone` with its ring: 0 beside a cell outside it, each further in one more. */
+		const rings = (zone:string):Map<number, number> => {
+			const held = new Set(plan.getZone(zone)!.cells);
+			const ring = new Map<number, number>();
+			let edge = [...held].filter((cell) => Object.values(cells.sidesOf(cell)).some((side) => !held.has(side)));
+			for (let k = 0; edge.length > 0; k++) {
+				edge.forEach((cell) => ring.set(cell, k));
+				edge = [...held].filter((cell) => !ring.has(cell) && Object.values(cells.sidesOf(cell)).some((side) => ring.has(side)));
+			}
+			return ring;
+		};
+		const heightsOf = (zone:string):Map<number, number> => new Map(sweep(plan, 160, 2).map((s) => JSON.parse(s) as { zone?:string; cell:number; height:number }).filter((s) => s.zone === zone).map((s) => [s.cell, s.height]));
+		plan.zone({ name: 'Knoll', kind: 'hill', size: 'large', at: site.id });
+		const hill = rings('Knoll');
+		assert.ok(Math.max(...hill.values()) >= 3, 'rings enough to reach the cap');
+		for (const [cell, height] of heightsOf('Knoll')) {
+			assert.equal(height, Math.min(3, hill.get(cell)! + 1), `cell ${cell}`);
+		}
+		plan.zone({ name: 'Dell', kind: 'hollow', size: 'medium', at: east.id });
+		const dell = rings('Dell');
+		const dellHeights = heightsOf('Dell');
+		assert.ok(dellHeights.size > 0);
+		for (const [cell, height] of dellHeights) {
+			assert.equal(height, -Math.min(2, dell.get(cell)! + 1), `cell ${cell}`);
+		}
+		plan.zone({ name: 'Knoll', kind: 'plateau', size: 'large', at: site.id });
+		assert.ok([...heightsOf('Knoll').values()].every((height) => height === 3), 'flat by default');
+	});
+
+	it('grows a tiny zone of one cell, a peak of it one level', () => {
+		const plan = new LandPlan({ kinds: { hill: { elevation: 2, rise: 'peak' } } });
+		assert.deepEqual(plan.sizes, ['tiny', 'small', 'medium', 'large']);
+		assert.equal(plan.getSize('tiny'), 256);
+		const [site] = plan.nearestSites([0, 0], 1);
+		assert.equal(plan.zone({ name: 'Knoll', kind: 'hill', size: 'tiny', at: site.id }).cells.length, 1);
+		assert.equal(plan.at(site.point).height, 1);
+		assert.equal(new LandPlan({ pitch: 8 }).getSize('tiny'), 64);
+	});
+
+	it('grows a zone from the cell holding each of its points, beside its sites, and runs roads from the sites nearest them', () => {
+		const plan = new LandPlan({ kinds: { hill: { elevation: 2, rise: 'peak' } } });
+		const [site] = plan.nearestSites([0, 0], 1);
+		// Halfway to the next site, far from either site's cell.
+		const point:[number, number] = [site.point[0] + 32.6, site.point[1] - 0.4];
+		const knoll = plan.zone({ name: 'Knoll', kind: 'hill', size: 'tiny', points: [point] });
+		assert.equal(knoll.cells.length, 1);
+		assert.equal(plan.at(point).zone, 'Knoll');
+		assert.equal(plan.at(site.point).zone, undefined);
+		assert.deepEqual(plan.sitesOf(knoll), [plan.nearestSites(point, 1)[0].id]);
+		plan.zone({ name: 'Knoll', kind: 'hill', size: 'small', at: site.id, points: [point] });
+		assert.deepEqual([plan.at(point).zone, plan.at(site.point).zone], ['Knoll', 'Knoll']);
+	});
+
 	it('ends a hemmed zone small, and empty when its site is taken', () => {
 		const { plan, town } = village();
 		assert.equal(plan.zone({ name: 'Mill', kind: 'farm', size: 'large', at: town }).cells.length, 0);

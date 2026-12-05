@@ -200,6 +200,8 @@ export interface BuildStep {
 	was?:Pose;
 	/** The sites a zone grows from, or a road runs through, by ID, as worked out: a replay asks nothing. */
 	sites?:number[];
+	/** The points of the land plan a zone grows from beside its sites, as worked out: a replay asks nothing. */
+	points?:Vec[];
 }
 
 /**
@@ -222,8 +224,8 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	 */
 	getGround?(point:Vec):string | undefined;
 	/**
-	 * What the ground is at `point` to the land plan: its height, and the facts a land kind's `needs` name (`flat`,
-	 * `coast`), each said as a landmark's line says it (`Pin3 (flat, woods)`).
+	 * What the ground is at `point` to the land plan: its height in levels as the host counts them, and the facts
+	 * a land kind's `needs` name (`flat`, `coast`), each said as a landmark's line says it (`Pin3 (flat, woods, level 2)`).
 	 */
 	getGroundFacts?(point:Vec):GroundFacts;
 	/**

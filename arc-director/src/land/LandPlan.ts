@@ -6,6 +6,7 @@ import { On, type GridKind, type LandArea, type LandKind, type LandOptions, type
 import { SiteLattice } from './SiteLattice.js';
 import { warpAt } from './warp.js';
 
+/** The default sizes past `tiny`, which is one cell. */
 const SIZES:Readonly<Record<string, number>> = { small: 2048, medium: 6144, large: 16384 };
 /** Steps of a cell's growth cost a zone's roughness scales: each cell's own draw, `0` to `ROUGH - 1`, over `ROUGH`. */
 const ROUGH = 16;
@@ -26,9 +27,10 @@ interface LotSpan {
 
 /**
  * Land laid out as zones on sites, which the host samples point by point ({@link at}) for its tiles, voxels or
- * heightmap. Sites are those of a coarse lattice; a zone is the cells of a fine one grown from its sites' cells to its
- * size, over cells no other zone holds, and read through a warp, so borders bend. A grid kind fills its zone with
- * streets and lots by whole-number division, kept nowhere. Roads are lines from site to site, drawn by the host.
+ * heightmap. Sites are those of a coarse lattice; a zone is the cells of a fine one grown to its size from the cells
+ * holding its sites or points, over cells no other zone holds, and read through a warp, so borders bend. A grid kind
+ * fills its zone with streets and lots by whole-number division, kept nowhere. Roads are lines from site to site, drawn
+ * by the host.
  */
 export class LandPlan {
 	private readonly _cells:SiteLattice;
@@ -43,11 +45,13 @@ export class LandPlan {
 	private readonly _zones = new Map<string, LandZone>();
 	/** Each held cell's innermost zone. */
 	private readonly _claims = new Map<number, string>();
+	/** Each zone of a `peak` kind's cells by their ring in from its edge, the outer ring 0. */
+	private readonly _rings = new Map<string, Map<number, number>>();
 	/** Each grid zone's lots, worked out when first read and dropped when any zone changes. */
 	private readonly _grids = new Map<string, GridLots>();
 	private readonly _roads:LandRoad[] = [];
 
-	constructor({ seed = 0, pitch = 16, warp = pitch >> 2, spacing = 64, kinds = {}, sizes = SIZES, ground = 'wild' }:LandOptions = {}) {
+	constructor({ seed = 0, pitch = 16, warp = pitch >> 2, spacing = 64, kinds = {}, sizes = { tiny: pitch ** 2, ...SIZES }, ground = 'wild' }:LandOptions = {}) {
 		if (warp < 0 || warp * 4 > pitch || !Number.isInteger(warp)) {
 			throw new Error(`LandPlan: warp must be a whole number of paces from 0 to a quarter of the pitch, not ${warp}`);
 		}
@@ -68,6 +72,11 @@ export class LandPlan {
 	/** The size words a zone may take, smallest first. */
 	public get sizes():string[] {
 		return Object.keys(this._sizes).sort((a, b) => this._sizes[a] - this._sizes[b]);
+	}
+
+	/** Square paces of size word `size`, none for a word it does not take. */
+	public getSize(size:string):number | undefined {
+		return this._sizes[size];
 	}
 
 	public getZone(name:string):LandZone | undefined {
@@ -130,10 +139,9 @@ export class LandPlan {
 		return [];
 	}
 
-	/** The sites `zone` grows from: its own, or for a district without them, its parent's. */
+	/** The sites a road to `zone` runs from: the site nearest each point it grows from ({@link ZoneSpec}), each once. */
 	public sitesOf(zone:ZoneSpec):number[] {
-		const parent = zone.in === undefined ? undefined : this._zones.get(zone.in);
-		return zone.at !== undefined ? [zone.at].flat() : parent ? this.sitesOf(parent) : [];
+		return [...new Set(this.originsOf(zone).map((point) => this._sites.nearest(point, 1)[0]))];
 	}
 
 	/** The ground `zone` may hold, its warp included: two pitches round its cells' sites, or its own sites with none. */
@@ -172,7 +180,7 @@ export class LandPlan {
 
 	/**
 	 * Grows a zone, replacing one of the same name. It takes only cells no other zone holds (a district: only its
-	 * parent's), so it ends smaller than its size when hemmed in, and empty when its sites' cells are taken.
+	 * parent's), so it ends smaller than its size when hemmed in, and empty when the cells it grows from are taken.
 	 */
 	public zone(spec:ZoneSpec):LandZone {
 		const parent = spec.in === undefined ? undefined : this._zones.get(spec.in);
@@ -188,7 +196,7 @@ export class LandPlan {
 		}
 		const origins = this.originsOf(spec);
 		if (origins.length === 0) {
-			throw new Error(`LandPlan: zone ${spec.name} needs a site to grow from`);
+			throw new Error(`LandPlan: zone ${spec.name} needs a site or a point to grow from`);
 		}
 		this.remove(spec.name);
 		const isFree = (cell:number):boolean => this._claims.get(cell) === spec.in;
@@ -204,7 +212,7 @@ export class LandPlan {
 			}
 			return known;
 		};
-		const starts = spec.at !== undefined
+		const starts = hasOrigins(spec)
 			? [...new Set(origins.map((point) => this.cellUnder(point)))].filter(isFree)
 			: parent!.cells.filter(isFree).map((cell) => [cost(cell), cell]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 1).map(([, cell]) => cell);
 		const open = new Heap<[number, number]>(byCost);
@@ -225,6 +233,9 @@ export class LandPlan {
 		cells.forEach((cell) => this._claims.set(cell, spec.name));
 		const zone:LandZone = { ...spec, cells };
 		this._zones.set(spec.name, zone);
+		if (this.kindOf(spec.kind).rise === 'peak') {
+			this._rings.set(spec.name, this.ringsOf(cells));
+		}
 		this._grids.clear();
 		return zone;
 	}
@@ -236,13 +247,17 @@ export class LandPlan {
 		const name = this._claims.get(cell);
 		const zone = name === undefined ? undefined : this._zones.get(name);
 		const sample:LandSample = { kind: zone?.kind ?? this._ground, cell, height: 0, ...zone && { zone: zone.name } };
-		for (let grid = zone; grid; grid = grid.in === undefined ? undefined : this._zones.get(grid.in)) {
-			const kind = this.kindOf(grid.kind);
-			if (kind.layout === 'grid') {
-				return { ...sample, ...this.onGrid(grid, kind, p) };
+		let grid:Pick<LandSample, 'lot' | 'on'> | undefined;
+		for (let held = zone; held; held = held.in === undefined ? undefined : this._zones.get(held.in)) {
+			const kind = this.kindOf(held.kind);
+			const elevation = kind.elevation ?? 0;
+			const ring = this._rings.get(held.name)?.get(cell);
+			sample.height += ring === undefined ? elevation : Math.sign(elevation) * Math.min(Math.abs(elevation), ring + 1);
+			if (!grid && kind.layout === 'grid') {
+				grid = this.onGrid(held, kind, p);
 			}
 		}
-		return sample;
+		return { ...sample, ...grid };
 	}
 
 	private kindOf(kind:string):LandKind {
@@ -284,7 +299,26 @@ export class LandPlan {
 			}
 		}
 		this._zones.delete(name);
+		this._rings.delete(name);
 		this._grids.clear();
+	}
+
+	/** `cells` by their ring in from the edge: 0 beside a cell not among them, each ring more one step further in. */
+	private ringsOf(cells:readonly number[]):Map<number, number> {
+		const held = new Set(cells);
+		const sides = (cell:number):number[] => Object.values(this._cells.sidesOf(cell));
+		const rings = new Map(cells.filter((cell) => sides(cell).some((side) => !held.has(side))).map((cell) => [cell, 0]));
+		const open = [...rings.keys()];
+		for (let k = 0; k < open.length; k++) {
+			const ring = rings.get(open[k])! + 1;
+			for (const side of sides(open[k])) {
+				if (held.has(side) && !rings.has(side)) {
+					rings.set(side, ring);
+					open.push(side);
+				}
+			}
+		}
+		return rings;
 	}
 
 	/** Whether `zone` is `name` or one of its districts, however deep. */
@@ -297,9 +331,12 @@ export class LandPlan {
 		return false;
 	}
 
-	/** Where `spec` grows from: its sites, or its parent's. */
+	/** Where `spec` grows from: its sites' points and its own points to the whole pace, or for a district without either, its parent's. */
 	private originsOf(spec:ZoneSpec):Vec[] {
-		return this.sitesOf(spec).map((id) => this.pointOf(id));
+		const parent = spec.in === undefined ? undefined : this._zones.get(spec.in);
+		return hasOrigins(spec)
+			? [...[spec.at ?? []].flat().map((id) => this.pointOf(id)), ...(spec.points ?? []).map((point) => point.slice(0, 2).map(Math.floor))]
+			: parent ? this.originsOf(parent) : [];
 	}
 
 	/** The lot or street of `grid` at `point`: a street only beside a lot. */
@@ -348,6 +385,11 @@ export class LandPlan {
 		return { anchor, lots };
 	}
 
+}
+
+/** Whether `spec` names sites or points of its own to grow from. */
+function hasOrigins(spec:ZoneSpec):boolean {
+	return spec.at !== undefined || spec.points !== undefined;
 }
 
 /**

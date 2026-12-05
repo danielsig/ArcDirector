@@ -23,6 +23,9 @@ export const BEYOND = {
 
 export type BeyondLand = keyof typeof BEYOND;
 
+/** How near the ground a thing's foot is to stand on it: a floor sheet's deck and a pillar's foot are both within it. */
+const ON_GROUND = 0.05;
+
 /** The game's ground: glyph maps decoded to `Tile`s, thin walls, the scene's plan (its road a cover), and the cells props stand on. */
 export class GlyphTerrain extends Terrain<Surface> {
 	public override tileSize = CELL_SIZE;
@@ -153,6 +156,32 @@ export class GlyphTerrain extends Terrain<Surface> {
 	/** The chunks around `spot` draw again, and the dressing follows the plan. */
 	private propChanged(spot:DressingProp):void {
 		this.invalidate({ minX: spot.x - 1, maxX: spot.x + 1, minZ: spot.z - 1, maxZ: spot.z + 1 });
+	}
+
+	/** One tile set as {@link setTiles} sets them. */
+	public override setTile(at:TileCoord, tile:Tile):void {
+		this.setTiles([[at, tile]]);
+	}
+
+	/**
+	 * Sets each tile, keeping what stood on their ground standing on it: a thing (not one standing on another, which
+	 * moves with that) or a prop put down there rises or sinks with the ground. What stands above the ground stays.
+	 */
+	public setTiles(tiles:readonly (readonly [TileCoord, Tile])[]):void {
+		const keys = new Set(tiles.map(([at]) => gridKey(at.tx, at.tz)));
+		const isOnChanged = ({ x, z }:{ x:number; z:number }):boolean => keys.has(gridKey(Math.floor(x / this.tileSize), Math.floor(z / this.tileSize)));
+		const props = this._addedProps.filter(isOnChanged);
+		const standing:{ x:number; y:number; z:number }[] = [...this.world.objects.filter((go) => !go.parent).map((go) => go.transform.position).filter(isOnChanged), ...props];
+		const ground = ({ x, z }:{ x:number; z:number }):number => this.sample(x, z)?.worldY ?? 0;
+		const was = standing.map(ground);
+		tiles.forEach(([at, tile]) => super.setTile(at, tile));
+		standing.forEach((spot, i) => {
+			if (Math.abs(spot.y - was[i]!) < ON_GROUND) {
+				spot.y += ground(spot) - was[i]!;
+			}
+		});
+		// The dressing follows its props to their new height.
+		props.forEach((spot) => this.propChanged(spot));
 	}
 
 	/** The cobbled road is a cover too, under any other that answers. */

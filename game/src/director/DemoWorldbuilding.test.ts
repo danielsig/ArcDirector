@@ -1,4 +1,4 @@
-import { GameObject } from '@arc-director/kindling';
+import { GameObject, SIDE_OFFSETS, type TileCoord } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ArcDirector, LandPlan, parseArcText, showNamingText, type ArcResult, type StepArg } from 'arc-director';
@@ -12,6 +12,8 @@ import { DemoWorldbuilding } from './DemoWorldbuilding';
 import type { CharacterCtx } from './game-types';
 import { gameWorld } from './game-world';
 import { findObject } from './names';
+import { PAVING } from './land-kinds';
+import { GRASS_Y, TERRAIN } from '../world/terrain-kinds';
 
 /** A meadow chunk: a wall along its north edge, a river across row 8. */
 function meadow():{ world:DemoWorld; host:GameHost; craft:DemoWorldbuilding } {
@@ -24,6 +26,20 @@ function meadow():{ world:DemoWorld; host:GameHost; craft:DemoWorldbuilding } {
 }
 
 const EAST = [1, 0];
+
+/** Every tile of `area`, row by row. */
+function tilesIn({ min, max }:{ min:readonly number[]; max:readonly number[] }):TileCoord[] {
+	const tiles:TileCoord[] = [];
+	for (let tz = Math.floor(min[1]!); tz <= max[1]!; tz++) {
+		for (let tx = Math.floor(min[0]!); tx <= max[0]!; tx++) {
+			tiles.push({ tx, tz });
+		}
+	}
+	return tiles;
+}
+
+/** The four tiles beside `at`. */
+const sidesOf = (at:TileCoord):TileCoord[] => Object.values(SIDE_OFFSETS).map(({ tx, tz }) => ({ tx: at.tx + tx, tz: at.tz + tz }));
 
 describe('DemoWorldbuilding', () => {
 	it('says what the ground is to the land plan: flat, its ground, and a coast by the water', () => {
@@ -46,6 +62,114 @@ describe('DemoWorldbuilding', () => {
 		assert.equal(craft.land(area, new LandPlan({ kinds: { forest: {} } })).ok, true);
 		assert.notEqual(world.terrain.tileAtWorld(site!.point[0]!, site!.point[1]!), zoned);
 		assert.equal(world.terrain.tileAt({ tx: 5, tz: 5 }), before);
+	});
+
+	it('raises a zone its kind\'s levels, with stairs up its edge but where its border is a cliff', () => {
+		const { world, craft } = meadow();
+		const plan = new LandPlan({ kinds: { hill: { elevation: 1 } } });
+		const [site] = plan.nearestSites([40, 40], 1);
+		const tiles = (border?:string) => {
+			const area = plan.areaOf(plan.zone({ name: 'Knoll', kind: 'hill', size: 'small', at: site!.id, ...border && { border } }));
+			assert.equal(craft.land(area, plan).ok, true);
+			return tilesIn(area).map((at) => ({ tile: world.terrain.tileAt(at), zone: plan.at([at.tx + 0.5, at.tz + 0.5]).zone }));
+		};
+		const sloped = tiles();
+		assert.ok(sloped.filter(({ zone }) => zone === 'Knoll').every(({ tile }) => tile!.height === 1));
+		assert.ok(sloped.filter(({ zone, tile }) => zone === 'Knoll' && tile!.def !== 'stairs').every(({ tile }) => !tile!.blocked && TERRAIN[tile!.def].land), 'its meadow a clifftop, for the lawn lies on the ground line');
+		assert.ok(sloped.some(({ tile }) => tile?.def === 'stairs'));
+		assert.ok(sloped.filter(({ zone, tile }) => zone === undefined && tile && !tile.blocked).every(({ tile }) => tile!.height === 0));
+		const cliffed = tiles('cliff');
+		assert.ok(cliffed.filter(({ zone }) => zone === 'Knoll').every(({ tile }) => tile!.height === 1 && tile!.def !== 'stairs'));
+	});
+
+	it('raises what stands on the ground it raises: a thing, a tree drawn with its chunk and a prop, not one on another', () => {
+		const { world, craft } = meadow();
+		const plan = new LandPlan({ kinds: { hill: { elevation: 1 } } });
+		const [site] = plan.nearestSites([40, 40], 1);
+		const area = plan.areaOf(plan.zone({ name: 'Knoll', kind: 'hill', size: 'small', at: site!.id }));
+		// The map grown first to hold the spot, a level meadow.
+		const meadowPlan = new LandPlan({ kinds: { meadow: {} } });
+		meadowPlan.zone({ name: 'Lea', kind: 'meadow', size: 'small', at: site!.id });
+		assert.equal(craft.land(area, meadowPlan).ok, true);
+		const [x, z] = [Math.floor(site!.point[0]!) + 0.5, Math.floor(site!.point[1]!) + 0.5];
+		for (const [kind, id, point] of [['Chest', 'Chest1', [x, z]], ['Tree', 'Oak1', [x + 1, z]], ['Well', 'Well1', [x, z + 1]]] as const) {
+			assert.equal(craft.spawn(kind, id, { point: [...point], asked: {} }).ok, true, id);
+		}
+		assert.equal(craft.spawn('Apple', 'Apple1', { point: [x, z], asked: { on: findObject(world, 'Chest1') } }).ok, true);
+		const apple = findObject(world, 'Apple1')!.transform.position.y;
+		assert.equal(craft.land(area, plan).ok, true);
+		const ground = (px:number, pz:number):number => world.terrain.sample(px, pz)!.worldY;
+		assert.ok(Math.abs(findObject(world, 'Chest1')!.transform.position.y - (ground(x, z) - GRASS_Y)) < 1e-9, 'the thing');
+		assert.ok(findObject(world, 'Chest1')!.transform.position.y > 0);
+		assert.ok(Math.abs(findObject(world, 'Oak1')!.transform.position.y - (ground(x + 1, z) - GRASS_Y)) < 1e-9, 'the tree');
+		assert.ok(Math.abs(world.terrain.plan.props.find((spot) => spot.name === 'Well1')!.y - ground(x, z + 1)) < 1e-9, 'the prop');
+		assert.equal(findObject(world, 'Apple1')!.transform.position.y - findObject(world, 'Chest1')!.transform.position.y, apple, 'on the chest, moving with it');
+	});
+
+	it('terraces a peak kind up its rings, with stairs up each step, and draws a tiny one a level', () => {
+		const { world, craft } = meadow();
+		const plan = new LandPlan({ kinds: { hill: { elevation: 2, rise: 'peak' } } });
+		const [site] = plan.nearestSites([40, 40], 1);
+		const tiles = (size:string) => {
+			const area = plan.areaOf(plan.zone({ name: 'Knoll', kind: 'hill', size, at: site!.id }));
+			assert.equal(craft.land(area, plan).ok, true);
+			return tilesIn(area).filter(({ tx, tz }) => plan.at([tx + 0.5, tz + 0.5]).zone === 'Knoll').map((at) => ({ at, tile: world.terrain.tileAt(at)!, height: plan.at([at.tx + 0.5, at.tz + 0.5]).height }));
+		};
+		const large = tiles('large');
+		assert.deepEqual([...new Set(large.map(({ height }) => height))].sort(), [1, 2]);
+		assert.ok(large.every(({ tile, height }) => tile.height === height));
+		const upper = large.filter(({ at, height }) => height === 2 && sidesOf(at).some((side) => world.terrain.tileAt(side)?.height === 1 && !world.terrain.tileAt(side)!.blocked));
+		assert.ok(upper.length > 0);
+		assert.ok(upper.every(({ tile }) => tile.def === 'stairs'), 'a stair up every step between rings');
+		assert.ok(tiles('tiny').every(({ tile }) => tile.height === 1));
+	});
+
+	it('sinks a zone its kind\'s levels, with stairs on its own edge up to the land round it', () => {
+		const { world, craft } = meadow();
+		const plan = new LandPlan({ kinds: { meadow: { elevation: -1 } } });
+		const [site] = plan.nearestSites([40, 40], 1);
+		const area = plan.areaOf(plan.zone({ name: 'Dell', kind: 'meadow', size: 'small', at: site!.id }));
+		assert.equal(craft.land(area, plan).ok, true);
+		const dell = tilesIn(area).filter(({ tx, tz }) => plan.at([tx + 0.5, tz + 0.5]).zone === 'Dell').map((at) => world.terrain.tileAt(at)!);
+		assert.ok(dell.some((tile) => tile.def === 'stairs'));
+		assert.ok(dell.every((tile) => tile.height === (tile.def === 'stairs' ? 0 : -1)));
+	});
+
+	it('takes a road up a cliff by stairs, each from the road below', () => {
+		const { world, craft } = meadow();
+		const plan = new LandPlan({ kinds: { hill: { elevation: 1 } } });
+		const [site, next] = plan.nearestSites([40, 40], 2);
+		const area = plan.areaOf(plan.zone({ name: 'Knoll', kind: 'hill', size: 'small', at: site!.id, border: 'cliff' }));
+		plan.road({ from: 'Knoll', to: 'Lea', sites: [site!.id, next!.id] });
+		const all = { min: [Math.min(area.min[0]!, next!.point[0]! - 4), Math.min(area.min[1]!, next!.point[1]! - 4)], max: [Math.max(area.max[0]!, next!.point[0]! + 4), Math.max(area.max[1]!, next!.point[1]! + 4)] };
+		assert.equal(craft.land(all, plan).ok, true);
+		const stairs = tilesIn(all).filter((at) => world.terrain.tileAt(at)?.def === 'stairs');
+		assert.ok(stairs.length > 0);
+		for (const at of stairs) {
+			assert.ok(sidesOf(at).some((side) => world.terrain.tileAt(side)?.def === PAVING.def && world.terrain.tileAt(side)!.height === 0), `${at.tx}, ${at.tz}`);
+		}
+	});
+
+	it('puts stairs up a zone\'s edge where land the plan no longer raises goes back down beside it', () => {
+		const { world, craft } = meadow();
+		const kinds = { hill: { elevation: 1 } };
+		const large = new LandPlan({ kinds });
+		const [site] = large.nearestSites([40, 40], 1);
+		const area = large.areaOf(large.zone({ name: 'Knoll', kind: 'hill', size: 'large', at: site!.id }));
+		assert.equal(craft.land(area, large).ok, true);
+		const small = new LandPlan({ kinds });
+		small.zone({ name: 'Knoll', kind: 'hill', size: 'small', at: site!.id });
+		assert.equal(craft.land(area, small).ok, true);
+		const isKnoll = ({ tx, tz }:TileCoord):boolean => small.at([tx + 0.5, tz + 0.5]).zone === 'Knoll';
+		const isLow = (at:TileCoord):boolean => {
+			const tile = world.terrain.tileAt(at);
+			return !isKnoll(at) && !!tile && !tile.blocked && tile.height < 1;
+		};
+		const edges = tilesIn(area).filter((at) => isKnoll(at) && sidesOf(at).some(isLow));
+		assert.ok(edges.length > 0);
+		for (const at of edges) {
+			assert.equal(world.terrain.tileAt(at)?.def, 'stairs', `${at.tx}, ${at.tz}`);
+		}
 	});
 
 	it('spawns a kit thing by name where it is put, turned as asked, and moves it back on undo', () => {

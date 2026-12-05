@@ -13,7 +13,7 @@ export interface LandOptions {
 	spacing?:number;
 	/** What each zone kind is like; a kind not listed is natural land of roughness 1. */
 	kinds?:Readonly<Record<string, LandKind>>;
-	/** Square paces for each size word a zone may take. Default `small` 2048, `medium` 6144, `large` 16384. */
+	/** Square paces for each size word a zone may take. Default `tiny` one cell (`pitch` squared), `small` 2048, `medium` 6144, `large` 16384. */
 	sizes?:Readonly<Record<string, number>>;
 	/** The kind of land no zone holds. Default `wild`. */
 	ground?:string;
@@ -30,6 +30,14 @@ export interface BaseKind {
 	help?:string;
 	/** The ground facts every site of one must have (`flat`, `coast`), as the host says them ({@link GroundFacts}). */
 	needs?:readonly string[];
+	/** Levels its land stands above the ground under it, as the host counts heights (a plateau 2, a sunken garden -1); a district's stand above its zone's. Default 0. */
+	elevation?:number;
+	/**
+	 * How its land takes its {@link elevation}: `flat`, all of it at once (a plateau, a keep); `peak`, a level for each
+	 * ring of cells in from its edge, the outer ring 1, up to its elevation (a hill), or down for a negative one (a
+	 * hollow). Default `flat`.
+	 */
+	rise?:'flat' | 'peak';
 }
 
 export interface NaturalKind extends BaseKind {
@@ -51,18 +59,23 @@ export interface GridKind extends BaseKind {
 	lot:readonly [number, number];
 }
 
-/** A zone to grow: `size` cells' worth from the cells of its sites (`at`), or inside the zone it is a district of (`in`). */
+/**
+ * A zone to grow: `size` cells' worth from the cells holding its sites (`at`) and its points (`points`), or inside the
+ * zone it is a district of (`in`).
+ */
 export interface ZoneSpec {
 	/** The same name again replaces the zone, and its districts with it. */
 	name:string;
 	kind:string;
 	/** A word of {@link LandOptions.sizes}, or square paces. */
 	size:string | number;
-	/** Site IDs it grows from, one zone from all of them. A district without them grows from its parent's middle. */
+	/** Site IDs it grows from, one zone from all of them and its `points`. A district without either grows from its parent's middle. */
 	at?:number | readonly number[];
+	/** Points it grows from, read to the whole pace, each from the cell that holds it, one zone from all of them and its sites: a `tiny` zone of one point holds that point. */
+	points?:readonly Vec[];
 	/** The zone this is a district of: it grows only over that zone's cells no other district holds. */
 	in?:string;
-	/** What runs round its edge (`wall`, `fence`), as the host draws it, with gates where roads cross. */
+	/** What runs round its edge (`wall`, `fence`), as the host draws it, with gates where roads cross; {@link Border.Cliff}, a sheer step. */
 	border?:string;
 }
 
@@ -109,6 +122,9 @@ export interface LandSite {
 export const On = { Road: 'road' } as const;
 export type On = (typeof On)[keyof typeof On] | (string & {});
 
+/** The {@link ZoneSpec.border} the library knows: `Cliff`, a sheer step at the edge of land a kind's `elevation` raises or sinks. */
+export const Border = { Cliff: 'cliff' } as const;
+
 /** What the land is at a point. */
 export interface LandSample {
 	/** The innermost zone holding it, none in the wild. */
@@ -117,7 +133,10 @@ export interface LandSample {
 	kind:string;
 	/** The cell of natural land it lies in. */
 	cell:number;
-	/** Always 0: the plan holds no heights. */
+	/**
+	 * Levels the land stands above the host's own ground there: the {@link BaseKind.elevation} of its zone and of every
+	 * zone that zone is a district of (of a `peak` kind, as far as its ring there rises), added up; 0 in the wild. The host adds it to the height its ground has.
+	 */
 	height:number;
 	/** {@link On.Road} on a grid's street. */
 	on?:On;

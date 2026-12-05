@@ -2,11 +2,18 @@ import type { LandKind, LandSurveyOptions } from 'arc-director';
 import { tileOf } from '../world/decode-glyph-chunk';
 import type { Tile } from '../world/demo-chunk';
 import { BEYOND } from '../world/GlyphTerrain';
+import { GRASS_Y } from '../world/terrain-kinds';
 
 /** The stone paving of a town's streets and of the roads between zones. */
 export const PAVING = tileOf({ def: 'floor', height: 0 });
 
 const SAND = tileOf({ def: 'sand', height: 0 });
+
+/**
+ * Meadow off the ground line, as land is drawn there: the `cliff` landform, open to walk on, its grass at its own height
+ * with rock faces down to lower land. The lawn is drawn on the ground line only.
+ */
+export const CLIFFTOP:Tile = { ...tileOf({ def: 'cliff', height: 0, blocked: false }), deck: GRASS_Y };
 
 /** A land kind as the game draws it: its `ground`, and a grid's streets as `streetTile` (paving when it has none). */
 export type DemoLandKind = LandKind & { ground:Tile; streetTile?:Tile };
@@ -20,6 +27,7 @@ export const LAND_KINDS:Readonly<Record<string, DemoLandKind>> = {
 	keep: { help: 'stone-paved ground for a stronghold', ground: PAVING },
 	harbor: { help: 'a sandy shore for boats', needs: ['coast'], ground: SAND },
 	meadow: { help: 'open grass', ground: BEYOND.meadow },
+	hill: { roughness: 2, elevation: 2, rise: 'peak', help: 'a grassy hill rising toward its middle', ground: BEYOND.meadow },
 	lake: { roughness: 2, help: 'still water', ground: BEYOND.water },
 };
 

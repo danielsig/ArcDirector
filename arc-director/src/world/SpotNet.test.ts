@@ -4,7 +4,7 @@ import { Axes } from './axes.js';
 import { SpotNet } from './SpotNet.js';
 
 describe('SpotNet', () => {
-	const net = new SpotNet(Axes.Plane, 10);
+	const net = new SpotNet(Axes.Plane, 10, 3);
 
 	it('names every point by the spot it lies in, each of its own name and the same again', () => {
 		const names = new Set<string>();

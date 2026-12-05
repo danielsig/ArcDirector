@@ -97,8 +97,9 @@ type Reply = string | { tools:Record<string, Record<string, unknown>> } | ChatRe
 const VERBS = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 
 /**
- * A fake model on its own server that sees (so `see_map` is offered), writing `replies` in turn for thoughts, the last
- * again after; a System One pick gets `A`, anything else `{}`. Each request is written down as it comes.
+ * A fake model on its own server that sees (so `see_map` is offered), writing `replies` in turn for a mind's requests
+ * (its thoughts, the landmarks' names), the last again after; a System One pick gets `A`, anything else `{}`. Each
+ * request is written down as it comes.
  */
 function scriptedModel<TCtx>(format:ArcFormat, style:PromptStyle, replies:Reply[], sent:Sent):(director:ArcDirector<TCtx>)=>void {
 	let n = 0;
@@ -237,6 +238,33 @@ function director(format:ArcFormat, replies:Reply[], sent:Sent):ArcDirector<Ctx>
 		.withContext((id) => ({ id }));
 	scriptedModel<Ctx>(format, 'full', replies, sent)(director);
 	return director;
+}
+
+/** A gamemaster laying out land over a scene, its landmarks named as `naming` says, answering `replies`. */
+async function landScene(naming:'model' | 'pins', replies:Reply[]):Promise<string> {
+	const sent = new Sent();
+	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
+	const craft = Object.assign(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), {
+		getGround: () => 'meadow',
+		getGroundFacts: ([x, z]:number[]) => ({ height: 0, facts: z! < -40 ? ['flat', 'coast'] : x! < 0 ? ['steep', 'woods'] : ['flat', 'meadow'] }),
+	});
+	const built = await director('text', replies, sent)
+		.withVerbs((v) => v.addStockGamemaster())
+		.withWorldbuilding(craft, { land: { seed: 1, kinds: {
+			town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets, houses and shops in a grid', needs: ['flat'] },
+			farm: { help: 'fields in a grid', needs: ['flat'] },
+			forest: { help: 'trees' },
+			harbor: { help: 'docks and boats', needs: ['coast'] },
+		}, factWords: { coast: 'the coast' }, shown: 12, naming } })
+		.withWorld(world)
+		.addCharacter('Guard', { identity: { role: 'Gate guard' } })
+		.addGamemaster('Gamemaster', { vantage: 'Player', mind: { rethinkingThreshold: 0, skipStrategic: true } })
+		.connect();
+	built.queue!.enqueueMajor('Gamemaster');
+	built.tick(1);
+	await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Gamemaster'));
+	built.dispose();
+	return String(sent);
 }
 
 describe('prompt snapshots', () => {
@@ -380,29 +408,12 @@ describe('prompt snapshots', () => {
 	});
 
 	it('a gamemaster that lays out land: its landmarks and land kinds, in place of spots', async () => {
-		const sent = new Sent();
-		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
-		const craft = Object.assign(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), {
-			getGround: () => 'meadow',
-			getGroundFacts: ([x, z]:number[]) => ({ height: 0, facts: z! < -40 ? ['flat', 'coast'] : x! < 0 ? ['steep', 'woods'] : ['flat', 'meadow'] }),
-		});
-		const built = await director('text', ['zone(Oakham, kind=town, at=Pin1, size=small)'], sent)
-			.withVerbs((v) => v.addStockGamemaster())
-			.withWorldbuilding(craft, { land: { seed: 1, kinds: {
-				town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets, houses and shops in a grid', needs: ['flat'] },
-				farm: { help: 'fields in a grid', needs: ['flat'] },
-				forest: { help: 'trees' },
-				harbor: { help: 'docks and boats', needs: ['coast'] },
-			}, factWords: { coast: 'the coast' }, shown: 12 } })
-			.withWorld(world)
-			.addCharacter('Guard', { identity: { role: 'Gate guard' } })
-			.addGamemaster('Gamemaster', { vantage: 'Player', mind: { rethinkingThreshold: 0, skipStrategic: true } })
-			.connect();
-		built.queue!.enqueueMajor('Gamemaster');
-		built.tick(1);
-		await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Gamemaster'));
-		built.dispose();
-		matchesSnapshot('land-text', String(sent));
+		matchesSnapshot('land-text', await landScene('pins', ['zone(Oakham, kind=town, at=Pin1, size=small)']));
+	});
+
+	it('a gamemaster shown new landmarks: the model names them first', async () => {
+		const names = ['PineSlope', 'GreenMeadow', 'OakRidge', 'ClearField', 'DarkHollow', 'SandyCoast', 'FernGully', 'HighWoods', 'SunnyLea', 'GullPoint', 'WideGrass', 'StoneShore'];
+		matchesSnapshot('land-names', await landScene('model', [JSON.stringify({ names }), 'zone(Oakham, kind=town, at=GreenMeadow, size=small)']));
 	});
 
 	it('System One: the choice question, and a chat model asked to pick', async () => {

@@ -16,9 +16,9 @@
 //   node scripts/trial.mjs scripts/trials/workshop-regression-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format schema --reasoning 512
 import { loadGame, openGame } from './game-harness.mjs';
 
-const [lib, parts, { PlayerInput }, { Container }, { Interior }, { Door }, { playerSay }, { WORKSHOP }, { WORKSHOP_SKILLS }, { DemoMeshRenderer }, { characterModel }, { coinsOf }, { listCarried, tryInsert }, { instantiateDef }, { getDef }] = await loadGame(
+const [lib, parts, { PlayerInput }, { Container }, { Interior }, { Door }, { playerSay }, { WORKSHOP }, { WORKSHOP_SKILLS }, { DemoMeshRenderer }, { characterModel }, { coinsOf }, { listCarried, tryInsert }, { instantiateDef }, { getDef }, { DEMO_LAND }] = await loadGame(
 	'arc-director', '/src/engine/components.ts', '/src/characters/PlayerInput.ts', '/src/items/item-components.ts', '/src/kit/houses/interior.ts', '/src/kit/door/door.ts', '/src/director/player-talk.ts',
-	'/src/scenes/workshop/workshop-scene.ts', '/src/scenes/workshop/workshop-skills.ts', '/src/engine/demo-mesh-renderer.ts', '/src/render/character-models.ts', '/src/items/wallet.ts', '/src/items/inventory.ts', '/src/items/instance.ts', '/src/items/defs.ts',
+	'/src/scenes/workshop/workshop-scene.ts', '/src/scenes/workshop/workshop-skills.ts', '/src/engine/demo-mesh-renderer.ts', '/src/render/character-models.ts', '/src/items/wallet.ts', '/src/items/inventory.ts', '/src/items/instance.ts', '/src/items/defs.ts', '/src/director/land-kinds.ts',
 );
 const { parseArcText, showNamingText } = lib;
 
@@ -114,7 +114,9 @@ function view({ world, director }, steps, lines) {
 	};
 }
 
-async function play({ turns = [], ask, yaw, right, dress, who = ME, built, does, dry }, settings) {
+async function play({ turns = [], ask, yaw, right, dress, who = ME, built, does, dry, naming }, settings) {
+	// How the land's landmarks are named (`LandSurveyOptions.naming`): the variant's, else the game's own.
+	DEMO_LAND.naming = naming;
 	const game = await workshop(settings, yaw, dress, who);
 	const { host, director, heard, playOn } = game;
 	const { provider } = settings;
@@ -127,9 +129,9 @@ async function play({ turns = [], ask, yaw, right, dress, who = ME, built, does,
 	const shown = (arc) => mind.shownSteps(parseArcText(arc, verbs), verbs, mind.arcFormat);
 	const says = () => host.chat.filter((line) => line.speaker === who && !line.act).map((line) => line.text);
 	const { chat } = provider.transport;
-	// Replies given in the model's place: those left, then a pass.
+	// Replies given in the model's place, to its thoughts alone (the land's naming request goes to the model): those left, then a pass.
 	let given;
-	provider.transport.chat = (req) => (given && req.thread ? Promise.resolve({ content: given.shift() ?? shown('pass()'), toolCalls: [] }) : dry ? new Promise((done) => setTimeout(done, DRY_REPLY)).then(() => chat(req)) : chat(req));
+	provider.transport.chat = (req) => (given && req.thread && (req.responseFormat?.name ?? 'reply') === 'reply' ? Promise.resolve({ content: given.shift() ?? shown('pass()'), toolCalls: [] }) : dry ? new Promise((done) => setTimeout(done, DRY_REPLY)).then(() => chat(req)) : chat(req));
 	try {
 		for (const [asked, arc] of turns) {
 			given = [shown(arc)];
@@ -455,7 +457,7 @@ const TASKS = {
 export default {
 	models: ['google/gemma-4-12b-qat'],
 	play,
-	variants: process.argv.includes('--fake') ? { right: {}, wrong: {} } : { base: {} },
-	tasks: Object.entries(TASKS).map(([id, { fake: [right, wrong] = [], ...task }]) => ({ id, scene: (variant) => ({ ...task, dry: process.argv.includes('--fake') && variant }), fake: (variant) => [variant === 'right' ? right : wrong].flat() })),
+	variants: process.argv.includes('--fake') ? { right: {}, wrong: {} } : { base: {}, pins: {} },
+	tasks: Object.entries(TASKS).map(([id, { fake: [right, wrong] = [], ...task }]) => ({ id, scene: (variant) => ({ ...task, dry: process.argv.includes('--fake') && variant, naming: variant === 'pins' ? 'pins' : undefined }), fake: (variant) => [variant === 'right' ? right : wrong].flat() })),
 	score: ({ arc, end, error }) => ({ right: !!end?.right, refused: end?.refused.length ?? 0, said: !!end?.said, noArc: !arc, broke: !!error }),
 };

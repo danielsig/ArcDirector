@@ -30,7 +30,13 @@ const ONLY_POINTS = [
 	{ in: 'user', replace: [/\nSpots \(a spot[\s\S]*?(?=\nPoints \(a point)/, ''] },
 	{ in: 'user', replace: [/named by its paces from a thing or a spot\)/, 'named by its paces from a thing or a landmark)'] },
 ];
-const NO_SKILLS = { in: 'user', replace: [/\nSkill, [\s\S]*?recall one to read it\./, ''] };
+/** The skills out of the first user message, where it has any: an ask no skill fits (the volcano's) has none to take out. */
+const NO_SKILLS = {
+	rewrite: (messages) => {
+		const at = messages.findIndex((m) => m.role === 'user');
+		return messages.with(at, { ...messages[at], content: messages[at].content.replace(/\nSkill, [\s\S]*?recall one to read it\./, '') });
+	},
+};
 
 /** An arm: the `at` verbs, `text` as the land, and `patches`. */
 const arm = (text, ...patches) => [{ verbs: VERBS.at }, ...patches, { in: 'user', at: 0, append: text }];

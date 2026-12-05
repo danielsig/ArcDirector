@@ -24,11 +24,11 @@ export const stoneFloorLayer:ChunkLayer = ({ group, terrain, chunk }) => {
 	});
 };
 
-/** Floor raised whole tile heights: a stone block per tile, walled at its sides. */
+/** Floor raised whole tile heights: a stone block per tile, walled at its sides. Raised land is the landforms'. */
 export const raisedFloorLayer:ChunkLayer = ({ group, chunk }) => {
 	const blocks:Slab[] = [];
 	chunk.forEachTile((tile, lx, lz) => {
-		if (!tile.blocked && tile.def !== 'stairs' && tile.height > 0) {
+		if (!tile.blocked && tile.def !== 'stairs' && !TERRAIN[tile.def].land && tile.height > 0) {
 			blocks.push(cellSlab(chunk, lx, lz, 0, tile.height * TILE_HEIGHT));
 		}
 	});

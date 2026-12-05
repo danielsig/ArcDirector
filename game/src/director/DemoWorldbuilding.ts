@@ -1,5 +1,5 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { On, pascalCase, PersonaPart, type BuildStep, type GroundFacts, type LandArea, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type RoomSpec, type Settled, type Spot, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { Border, On, pascalCase, PersonaPart, type BuildStep, type GroundFacts, type LandArea, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type RoomSpec, type Settled, type Spot, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import { BoxCollider, HumanBody, idOf, Named } from '../engine/components';
@@ -34,7 +34,7 @@ import type { FightRole } from './fight';
 import type { CharacterCtx } from './game-types';
 import { freeSpot, type Footprint } from './free-spot';
 import { findObject } from './names';
-import { LAND_KINDS, PAVING } from './land-kinds';
+import { CLIFFTOP, LAND_KINDS, PAVING } from './land-kinds';
 
 /** A kind `spawn` puts down, and the legend `def` the kit spawns it from. */
 interface DemoKind extends ThingKind {
@@ -587,17 +587,19 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const terrain = this._host.world.terrain;
 		const map = tileBounds(terrain);
 		const was:[TileCoord, Tile][] = [];
+		const now:[TileCoord, Tile][] = [];
 		for (const chunk of terrain.chunks.filter((c) => c.id.startsWith(DUG))) {
 			chunk.tiles.forEach((tile, i) => {
 				const at = tileOfChunk(chunk.origin.cx, chunk.origin.cz, i);
 				const land = sideOf(map, at) === side && !this._cleared.has(gridKey(at.tx, at.tz)) ? outskirtTile(terrain, map, at) : undefined;
 				if (land && land !== tile) {
 					was.push([at, tile]);
-					terrain.setTile(at, land);
+					now.push([at, land]);
 				}
 			});
 		}
-		return () => was.forEach(([at, tile]) => terrain.setTile(at, tile));
+		terrain.setTiles(now);
+		return () => terrain.setTiles(was);
 	}
 
 	/**
@@ -645,8 +647,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 
 	/**
 	 * The land plan drawn again over `area`: each tile what the plan says (a zone's ground, a grid's street, a border's
-	 * wall, a road between zones, which goes through a border as a gate), else the ground it was before the plan drew
-	 * there. Houses and what was built stay; the map grows to hold what is drawn.
+	 * wall, a road between zones, which goes through a border as a gate), raised the plan's levels above the ground it
+	 * was before the plan drew there, else that ground. A raised or sunken edge is a cliff where its border is `cliff`
+	 * and a stair elsewhere, as is each step between a hill's rings, and a road takes a stair up every step it crosses. Houses and what was built stay; the map
+	 * grows to hold what is drawn.
 	 */
 	public land(area:LandArea, plan:LandPlan):Outcome {
 		const terrain = this._host.world.terrain;
@@ -671,18 +675,57 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 				return PAVING;
 			}
 			const border = borderAt(at, sample.zone);
-			if (border) {
+			if (border && border !== Border.Cliff) {
 				return (border === 'fence' ? BUILT_KINDS.Fence : BUILT_KINDS.Wall).land;
 			}
 			const kind = sample.zone === undefined ? undefined : LAND_KINDS[sample.kind];
 			return !kind ? undefined : sample.on === On.Road ? kind.streetTile ?? PAVING : kind.ground;
 		};
-		const drawn = tilesOf(rect).filter((at) => !this.isHouse(at) && !this.laidAt(at).some(([, laid]) => !laid.isMap)).map((at):[TileCoord, Tile | undefined] => [at, tileFor(at)]);
-		const wanted = drawn.filter(([, tile]) => tile).map(([at]) => at);
+		/** `tile` at `at`, raised to the plan's levels above the ground under it: a lawn off the ground line a clifftop. */
+		const raised = (at:TileCoord, tile:Tile | undefined):Tile | undefined => {
+			const { x, z } = terrain.tileCenter(at);
+			const levels = landOf(this._underLand.get(gridKey(at.tx, at.tz)) ?? this.landAt([x, z]), 'meadow').height + sampleAt(at).height;
+			if (!tile || levels === 0) {
+				return tile;
+			}
+			const height = tile.height + levels;
+			return { ...height !== 0 && TERRAIN[tile.def].lawn ? CLIFFTOP : tile, height };
+		};
+		const drawn = new Map(tilesOf(rect).filter((at) => !this.isHouse(at) && !this.laidAt(at).some(([, laid]) => !laid.isMap)).map((at):[number, [TileCoord, Tile | undefined]] => [gridKey(at.tx, at.tz), [at, raised(at, tileFor(at))]]));
+		/** The tile `at` once drawn: the plan's, the ground under one it no longer draws, else what is there. */
+		const drawnAt = (at:TileCoord):Tile | undefined => {
+			const key = gridKey(at.tx, at.tz);
+			return (drawn.has(key) ? drawn.get(key)![1] ?? this._underLand.get(key) : undefined) ?? terrain.tileAt(at);
+		};
+		/** A stair from `foot` up to `head`. */
+		const stair = (head:number, foot:number):Tile => ({ ...tileOf({ def: 'stairs', height: head }), climb: { rise: (head - foot) * TILE_HEIGHT } });
+		/**
+		 * A stair at `tile` over the step to an open side: a road's over any step down, else the plan's own step but at a
+		 * cliff, down to lower land, or up to the wild where the plan sinks land below it (the wild draws no stair of its own).
+		 */
+		const stairFor = (at:TileCoord, tile:Tile):Tile => {
+			const isRoad = roads.has(gridKey(at.tx, at.tz));
+			if (tile.blocked || (!isRoad && borderAt(at, sampleAt(at).zone) === Border.Cliff)) {
+				return tile;
+			}
+			const sides = Object.values(SIDE_OFFSETS).map(({ tx, tz }) => ({ tx: at.tx + tx, tz: at.tz + tz })).flatMap((side):[TileCoord, Tile][] => {
+				const next = drawnAt(side);
+				return next && !next.blocked ? [[side, next]] : [];
+			});
+			const below = sides.find(([side, next]) => next.height < tile.height && (isRoad || sampleAt(side).height < sampleAt(at).height))?.[1];
+			if (below) {
+				return stair(tile.height, below.height);
+			}
+			const above = sides.find(([side, next]) => next.height > tile.height && sampleAt(side).zone === undefined && !roads.has(gridKey(side.tx, side.tz)) && sampleAt(side).height > sampleAt(at).height)?.[1];
+			return above ? stair(above.height, tile.height) : tile;
+		};
+		const stepped = [...drawn.values()].map(([at, tile]):[TileCoord, Tile | undefined] => [at, tile && stairFor(at, tile)]);
+		const wanted = stepped.filter(([, tile]) => tile).map(([at]) => at);
 		if (wanted.length > 0) {
 			this.grow(boundsOfTiles(wanted));
 		}
-		for (const [at, tile] of drawn) {
+		const changed:[TileCoord, Tile][] = [];
+		for (const [at, tile] of stepped) {
 			const key = gridKey(at.tx, at.tz);
 			const under = this._underLand.get(key);
 			if (tile) {
@@ -694,9 +737,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			}
 			const now = tile ?? under;
 			if (now && terrain.tileAt(at) !== now) {
-				terrain.setTile(at, now);
+				changed.push([at, now]);
 			}
 		}
+		terrain.setTiles(changed);
 		return { ok: true };
 	}
 

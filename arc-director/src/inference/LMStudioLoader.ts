@@ -53,10 +53,16 @@ export class LMStudioLoader {
 	constructor(private readonly _deps:LoaderDeps) {}
 
 	/** `model` loaded as configured, one instance of it: one call at a time. */
-	public async ensureReady(model:string):Promise<void> {
-		const run = this._readyChain.then(() => this.ensureReadyLocked(model));
-		this._readyChain = run.then(() => undefined, () => undefined);
-		await run;
+	public ensureReady(model:string):Promise<void> {
+		return this.locked(() => this.ensureReadyLocked(model));
+	}
+
+	/** `model` loaded again as configured, once the server dropped it: the copies known of it are forgotten first. */
+	public reload(model:string):Promise<void> {
+		return this.locked(() => {
+			this._instances = this._instances.filter((inst) => !this.instanceMatches(inst, model));
+			return this.ensureReadyLocked(model);
+		});
 	}
 
 	/**
@@ -93,6 +99,13 @@ export class LMStudioLoader {
 		else {
 			this._inFlight.set(model, left);
 		}
+	}
+
+	/** Runs `task` after every other load or check: one at a time. */
+	private async locked(task:()=>Promise<void>):Promise<void> {
+		const run = this._readyChain.then(task);
+		this._readyChain = run.then(() => undefined, () => undefined);
+		await run;
 	}
 
 	private async ensureReadyLocked(model:string):Promise<void> {

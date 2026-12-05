@@ -12,6 +12,7 @@ import type { JsonValue } from '../json.js';
 import type { SeenObject } from '../perception/perception-types.js';
 import type { ArcDirector } from './ArcDirector.js';
 import type { RunnerCall } from './director-types.js';
+import type { ModelChat } from './ModelSlots.js';
 
 /** What a feature's constructor hands the director that adds it: the one way to set its director. */
 export type FeatureFields<TCtx> = {
@@ -168,8 +169,11 @@ export abstract class Feature<TCtx = unknown> {
 
 	/** `mind` is about to think: what it should know by then, it is told now (hearing tells it what it hears). */
 	public thoughtStarts(mind:Mind<TCtx>):void {}
-	/** What `mind`'s prompt needs that takes waiting for (an embedding), got just before {@link promptPart} is asked. */
-	public async prepare(mind:Mind<TCtx>):Promise<void> {}
+	/**
+	 * What `mind`'s prompt needs that takes waiting for (an embedding, a request of its own on `chat`, the model this
+	 * thought holds, on its thread), got just before {@link promptPart} is asked.
+	 */
+	public async prepare(mind:Mind<TCtx>, chat:ModelChat):Promise<void> {}
 	/** What it adds to `mind`'s prompt this thought. Called once a thought, so it may count thoughts. */
 	public promptPart(mind:Mind<TCtx>):PromptPart | undefined {
 		return undefined;

@@ -5,6 +5,7 @@ import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import { propParts } from './prop-meshes';
 import { treeGrowth, treeKind, treeParts } from '../trees/trees';
+import { TILE_HEIGHT } from '../../world/constants';
 
 export type DressingDraw = {
 	geom:THREE.BufferGeometry;
@@ -53,8 +54,9 @@ function dressingDraws(chunk:DemoChunk, terrain:GlyphTerrain):DressingDraw[] {
 		const x = center.x + (hash(center.x, center.z, 11) - 0.5) * 0.2;
 		const z = center.z + (hash(center.x, center.z, 12) - 0.5) * 0.2;
 		const yaw = hash(center.x, center.z, 14) * Math.PI * 2;
+		const y = (chunk.tile(ent.localX, ent.localZ)?.height ?? 0) * TILE_HEIGHT;
 		for (const part of treeParts(kind, variant, age)) {
-			draws.push({ geom: part.geom, mat: part.mat, castShadow: true, x, y: 0, z, rx: 0, ry: yaw, rz: 0, sx: s * growth.wide, sy: s * growth.tall, sz: s * growth.wide });
+			draws.push({ geom: part.geom, mat: part.mat, castShadow: true, x, y, z, rx: 0, ry: yaw, rz: 0, sx: s * growth.wide, sy: s * growth.tall, sz: s * growth.wide });
 		}
 	}
 	return draws;

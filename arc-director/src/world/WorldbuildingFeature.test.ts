@@ -597,6 +597,13 @@ describe('WorldbuildingFeature', () => {
 		assert.throws(() => build({ Tree: { type: 'thing', params: { age: 'number' } }, Dog: { type: 'thing', params: { age: 'string' } } }), /Dog's param 'age' is a number in another kind/);
 	});
 
+	it('throws when spots are not a whole number of 4 or more', () => {
+		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
+		for (const spots of [3, 7.5]) {
+			assert.throws(() => new ArcDirector<Ctx, string>().withWorldbuilding(new SceneWorldbuilding(world, { kinds: {} }), { spots }), /spots must be a whole number of 4 or more/);
+		}
+	});
+
 	it('varies the parts of a new character its kind allows, and leaves out the rest', async () => {
 		const { director, run, world } = await meadow();
 		const result = await run('spawn(Villager, from=Well, toward=west, distance=2, role=Baker, traits=["warm", "early"], backstory="Mira taught me to bake the morning bread.", carrying={"Bread":3})');

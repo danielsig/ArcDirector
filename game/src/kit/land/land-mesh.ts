@@ -8,6 +8,7 @@ import { sandField } from './sand';
 import { bankUV, finishRock, finishYMesh, makeYBuf, pushGround, pushRockFace, pushWaterBox, type YBuf } from '../../render/ground-mesh';
 import { CLIFF_TILE, getNature, natureReady, pieceAt, SAND_TILE, SURFACE_ORDER, toonWaterMat } from '../../render/nature';
 import { BOULDER_ACROSS } from '../rocks/boulder';
+import { climbFoot } from '../stairs/stair-layer';
 import { cliffMat, dirtMat, meadowMat, sandMat, stoneFloorMat, tileMat } from '../../render/toon';
 import { farCrown, treeParts } from '../trees/trees';
 import { GRASS_Y, WATER_LOWER_Y, WATER_UPPER_Y, TERRAIN } from '../../world/terrain-kinds';
@@ -271,6 +272,9 @@ function pushSandBank(d:Draws, p:XZ, q:XZ, into:XZ, y0:number, y1:number, bank:B
 	}
 }
 
+/** The least step a face is drawn for. */
+const FACE_MIN = 0.01;
+
 /** One side of a cliff edge: its box, its surface height, and whether it is water (a river cut into its top). */
 type FaceSide = { r:Bounds; y:number; water:boolean };
 
@@ -280,7 +284,7 @@ type FaceSide = { r:Bounds; y:number; water:boolean };
  * Under a river (the lip of a waterfall) it is a flat rock face; land a low step over a river is its sand bank.
  */
 function faceBetween(d:Draws, a:FaceSide, b:FaceSide):void {
-	if (Math.abs(a.y - b.y) < 0.01) {
+	if (Math.abs(a.y - b.y) < FACE_MIN) {
 		return;
 	}
 	const [lo, hi] = a.y < b.y ? [a, b] : [b, a];
@@ -516,9 +520,39 @@ function addDraws(group:THREE.Group, d:Draws):void {
 	}
 }
 
+/** How far a rock face down a stair's side stands back from the edge, behind the stair's own side, which is on it. */
+const BEHIND_STAIR = 0.005;
+
 /**
- * The chunk's landforms: clifftops (meadow or river), forest floor and its trees, and a rock face down to every
- * lower neighbor on the map (the outskirts face the ones past its edge). Boulders lie at the foot of tall faces.
+ * The rock face on the side of land at `tile` toward its neighbor `n`, between `tile`'s surface and `y`, or none: down
+ * to a lower neighbor's surface; down to a stair's lowest step (`isBehindStair`: flat, so no cliff tile juts out
+ * through its treads); and up to a neighbor whose own sides do not reach down to this land (lawn, paving, a raised
+ * floor's block, a stair, all solid from the ground line at most). Land higher than this one, and a block, stand with
+ * their own faces; a riverbank's water is the lawn's.
+ */
+export function landFace(tile:Tile, n:Tile):{ y:number; isBehindStair?:boolean } | undefined {
+	if (isBlock(n)) {
+		return undefined;
+	}
+	const top = surfaceY(tile);
+	if (n.climb && climbFoot(n) < tile.height * TILE_HEIGHT - FACE_MIN) {
+		return { y: climbFoot(n), isBehindStair: true };
+	}
+	const below = surfaceY(n);
+	if (!n.climb && below < top) {
+		return { y: below };
+	}
+	if (n.height <= tile.height || isWaterTile(tile) || isWaterTile(n) || TERRAIN[n.def].land) {
+		return undefined;
+	}
+	const sides = n.height > 0 || n.climb ? 0 : below;
+	return sides > top + FACE_MIN ? { y: sides } : undefined;
+}
+
+/**
+ * The chunk's landforms: clifftops (meadow or river), forest floor and its trees, and a rock face on every side where
+ * a neighbor on the map is at another height and draws none there itself (`landFace`; the outskirts face the ones
+ * past its edge). Boulders lie at the foot of tall faces.
  */
 export const landformLayer:ChunkLayer = ({ group, chunk, terrain }) => {
 	const d = makeDraws();
@@ -537,12 +571,20 @@ export const landformLayer:ChunkLayer = ({ group, chunk, terrain }) => {
 		const top = surfaceY(tile);
 		for (const { tx: dx, tz: dz } of Object.values(SIDE_OFFSETS)) {
 			const n = terrain.tileNear(c.x + dx * CELL_SIZE, c.z + dz * CELL_SIZE);
-			if (!n || isBlock(n) || surfaceY(n) >= top) {
+			const face = n && landFace(tile, n);
+			if (!n || !face) {
+				continue;
+			}
+			if (face.isBehindStair) {
+				// On the edge, set back into this cell by a hair.
+				const edge = { x: c.x + dx * (CELL_SIZE / 2 - BEHIND_STAIR), z: c.z + dz * (CELL_SIZE / 2 - BEHIND_STAIR) };
+				const half = { x: (dz * CELL_SIZE) / 2, z: (dx * CELL_SIZE) / 2 };
+				pushRockFace(d.rockPos, d.rockUV, d.rockIdx, { x: edge.x - half.x, z: edge.z - half.z }, { x: edge.x + half.x, z: edge.z + half.z }, face.y, top, { x: -dx, z: -dz });
 				continue;
 			}
 			const other:Bounds = { minX: cell.minX + dx, maxX: cell.maxX + dx, minZ: cell.minZ + dz, maxZ: cell.maxZ + dz };
-			faceBetween(d, { r: cell, y: top, water: surface === 'water' }, { r: other, y: surfaceY(n), water: isWaterTile(n) });
-			if (top - surfaceY(n) > 1 && !TERRAIN[n.def].water && hash(c.x + dx * 0.5, c.z + dz * 0.5, 31) > 0.45) {
+			faceBetween(d, { r: cell, y: top, water: surface === 'water' }, { r: other, y: face.y, water: isWaterTile(n) });
+			if (top - face.y > 1 && !TERRAIN[n.def].water && hash(c.x + dx * 0.5, c.z + dz * 0.5, 31) > 0.45) {
 				const along = hash(c.x, c.z, 32) - 0.5;
 				d.boulders.push({
 					x: c.x + dx * 0.55 + dz * along * 0.7,

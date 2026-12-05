@@ -8,6 +8,8 @@ import '../director/shortcuts.js';
 import { dummyEntity } from '../expr/natives.js';
 import { SceneWorldbuilding } from '../scenario/scene-worldbuilding.js';
 import { SceneWorld } from '../scenario/scene-world.js';
+import type { ChatRequest, ChatResponse } from '../inference/provider.js';
+import { toLattice } from '../world/axes.js';
 import type { Vec } from '../world/world-types.js';
 import type { LandSurveyOptions } from './LandSurvey.js';
 
@@ -28,7 +30,7 @@ const LAND:LandSurveyOptions = {
 const ground = ([x]:Vec):{ height:number; facts:string[] } => (x >= 0 ? { height: 0, facts: ['flat', 'meadow'] } : { height: 2, facts: ['steep', 'woods'] });
 
 /** A gamemaster looking from the Player over land it may lay out. */
-async function land(save?:DirectorJSON) {
+async function land(save?:DirectorJSON, options = LAND) {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
 	// Anywhere will do: the plan's land lies past the scene's grid.
 	const craft = Object.assign(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), { getGroundFacts: ground, getGround: () => 'meadow', settle: () => undefined });
@@ -37,7 +39,7 @@ async function land(save?:DirectorJSON) {
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
-		.withWorldbuilding(craft, { land: LAND })
+		.withWorldbuilding(craft, { land: options })
 		.withDefaultKit({ verbs: ['say', 'wait'] })
 		.withWorld(world)
 		.withContext((id) => ({ id }))
@@ -55,7 +57,7 @@ async function land(save?:DirectorJSON) {
 	const run = (text:string):Promise<ArcResult> => gamemaster.enact(parseArcText(text, director.verbs));
 	/** The landmarks shown, by name, with what their line says. */
 	const landmarks = ():Map<string, string> => new Map(shown().split('\n').flatMap((line) => {
-		const [, name, rest] = line.match(/^- (Pin\d+)(.*)$/) ?? [];
+		const [, name, rest] = line.match(/^- ([A-Z]\w*)( \(.*)$/) ?? [];
 		return name ? [[name, rest]] : [];
 	}));
 	/** A shown landmark whose line has `fact`, none held. */
@@ -65,6 +67,15 @@ async function land(save?:DirectorJSON) {
 
 const reason = (result:ArcResult):string => showNamingText(result.reason ?? '');
 
+/** A model that answers every request with `content`, and the requests it was asked. */
+function namer(content:string):{ asked:Omit<ChatRequest, 'model'>[]; chat:(req:Omit<ChatRequest, 'model'>)=>Promise<ChatResponse> } {
+	const asked:Omit<ChatRequest, 'model'>[] = [];
+	return { asked, chat: async (req) => (asked.push(req), { content, toolCalls: [] }) };
+}
+
+/** `count` two-word names: `NorthAa`, `NorthAb`, … */
+const twoWords = (count:number):string[] => Array.from({ length: count }, (_, i) => `North${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(97 + (i % 26))}`);
+
 describe('LandSurvey', () => {
 	it('shows the nearest landmarks with their ground and neighbors, and the kinds with where each may go, in place of spots', async () => {
 		const { shown, landmarks } = await land();
@@ -72,7 +83,8 @@ describe('LandSurvey', () => {
 		assert.match(text, /^The land round the Player: lay out towns, farms, forests and the like with zone, and join them with road\. spawn is for single things and small ground\.$/m);
 		assert.equal(landmarks().size, 24);
 		assert.ok([...landmarks().keys()].every((name, i, all) => all.indexOf(name) === i));
-		assert.match(text, /^- Pin\d+ \((flat, meadow|steep, woods)\): Pin\d+ (north|east|south|west)/m);
+		assert.match(text, /^- Pin\d+ \(flat, meadow\): Pin\d+ (north|east|south|west)/m);
+		assert.match(text, /^- Pin\d+ \(steep, woods, level 2\): Pin\d+ (north|east|south|west)/m);
 		assert.match(text, /^- town: streets, houses and shops in a grid, only on flat land$/m);
 		assert.match(text, /^- harbor: docks and boats, only on the coast$/m);
 		assert.match(text, /^- forest: trees$/m);
@@ -120,15 +132,76 @@ describe('LandSurvey', () => {
 	it('refuses an unknown landmark, an unknown kind and ground a kind does not take, naming landmarks that would do', async () => {
 		const { run, landmark, craft } = await land();
 		const [flat, steep] = [landmark('flat'), landmark('steep')];
-		assert.match(reason(await run('zone(Oakham, kind=town, at=Nowhere)')), /^there is no landmark Nowhere: Pin\d+(, Pin\d+)? or Pin\d+ would do$/);
+		assert.match(reason(await run('zone(Oakham, kind=town, at=Nowhere)')), /^there is no place Nowhere: Pin\d+(, Pin\d+)? or Pin\d+ would do$/);
 		assert.equal(reason(await run(`zone(Oakham, kind=castle, at=${flat})`)), 'no land kind castle: town, farm, forest, harbor');
 		const refused = reason(await run(`zone(Oakham, kind=town, at=${steep})`));
 		assert.match(refused, new RegExp(`^town goes only on flat land, and ${steep} is not flat: (Pin\\d+(, | or )?)+ would do$`));
 		const named = refused.match(/Pin\d+/g)!.slice(1);
 		assert.ok(named.every((name) => name !== steep));
 		assert.match(reason(await run(`zone(Port, kind=harbor, at=${flat})`)), /no landmark shown fits it$/);
-		assert.equal(reason(await run(`zone(Oakham, kind=town, at=${flat}, size=huge)`)), 'no size huge: small, medium or large');
+		assert.equal(reason(await run(`zone(Oakham, kind=town, at=${flat}, size=huge)`)), 'no size huge: tiny, small, medium or large');
 		assert.equal(craft.landed.length, 0);
+	});
+
+	it('grows a zone from the cell holding any place at= names that is no landmark: a thing, a character, a point, a dug room or a zone', async () => {
+		const { run, building, world, shown } = await land();
+		// The landmarks a refusal offers are those shown.
+		shown();
+		const plan = building.land!;
+		const onPlan = (point:Vec):Vec => toLattice(point, world.axes).map((k) => Math.floor(k) + 0);
+		const under = (point:Vec):number => plan.nearestSites(onPlan(point), 1)[0].id;
+		world.putThing('Boulder', [300, 40]);
+		world.putThing('Scree', [-300, 0]);
+		/** The points zone `name` grows from once `step` lays it, each of them its land. */
+		const grown = async (step:string, name:string):Promise<readonly Vec[]> => {
+			const done = await run(step);
+			assert.equal(done.status, 'ok', `${step}: ${reason(done)}`);
+			const zone = plan.getZone(name)!;
+			assert.equal(zone.at, undefined);
+			assert.ok(zone.points!.every((point) => plan.isInside(plan.at(point).zone, name)), step);
+			return zone.points!;
+		};
+		assert.deepEqual(await grown('zone(Oakham, kind=town, at=Boulder, size=small)', 'Oakham'), [onPlan([300, 40])]);
+		assert.deepEqual(await grown('zone(Greenwood, kind=forest, at=Player, size=small)', 'Greenwood'), [onPlan([0, 0])]);
+		assert.deepEqual(await grown('zone(Eastwood, kind=forest, at=Player.east600, size=small)', 'Eastwood'), [onPlan([600, 0])]);
+		assert.equal((await run('dig(Yard, width=6, depth=6, from=Player, toward=east, distance=180)')).status, 'ok');
+		assert.deepEqual(await grown('zone(Fields, kind=farm, at=[Yard, Player.east900], size=small)', 'Fields'), [onPlan(world.getPose('Yard')!.point), onPlan([900, 0])]);
+		assert.deepEqual(await grown('zone(Market, kind=town, at=Oakham, in=Oakham, size=small)', 'Market'), [plan.coreOf(plan.getZone('Oakham')!)!.point]);
+		assert.equal(reason(await run('zone(Docks, kind=town, at=Oakham)')), 'Oakham is a zone: in=Oakham lays this out inside it');
+		assert.match(reason(await run('zone(Heights, kind=town, at=Scree)')), /^town goes only on flat land, and Scree is not flat: (Pin\d+(, | or )?)+ would do$/);
+		const road = await run('road(Greenwood, Scree)');
+		assert.equal(road.status, 'ok', reason(road));
+		assert.equal(plan.roads[0].sites.at(-1), under([-300, 0]));
+	});
+
+	it('centers a tiny zone at= the Player on the Player, grows one across a landmark and a place, and lays both out again on load', async () => {
+		const first = await land(undefined, { ...LAND, kinds: { ...LAND.kinds, hill: { elevation: 1, rise: 'peak' } } });
+		const plan = first.building.land!;
+		const player = toLattice(first.world.getPose('Player')!.point, first.world.axes);
+		const tiny = await first.run('zone(LanternHill, kind=hill, at=Player, size=tiny)');
+		assert.equal(tiny.status, 'ok', reason(tiny));
+		assert.equal(plan.getZone('LanternHill')!.cells.length, 1);
+		assert.deepEqual([plan.at(player).zone, plan.at(player).height], ['LanternHill', 1]);
+		const flat = first.landmark('flat');
+		const both = await first.run(`zone(Fields, kind=farm, at=[${flat}, Player.east200], size=small)`);
+		assert.equal(both.status, 'ok', reason(both));
+		const fields = plan.getZone('Fields')!;
+		const [site] = [fields.at!].flat();
+		assert.deepEqual([[fields.at].flat().length, fields.points], [1, [toLattice([200, 0], first.world.axes).map((k) => Math.floor(k) + 0)]]);
+		assert.deepEqual([plan.at(plan.getSite(site).point).zone, plan.at(fields.points![0]).zone], ['Fields', 'Fields']);
+		const again = await land(JSON.parse(JSON.stringify(first.director.toJSON())) as DirectorJSON, { ...LAND, kinds: { ...LAND.kinds, hill: { elevation: 1, rise: 'peak' } } });
+		assert.deepEqual(again.building.land!.zones, plan.zones);
+	});
+
+	it('offers a cliff only where a kind stands above or below the land round it, and refuses it round any other', async () => {
+		const flatOnly = await land();
+		assert.equal(reason(await flatOnly.run(`zone(Oakham, kind=town, at=${flatOnly.landmark('flat')}, border=cliff)`)), 'no border cliff: wall or fence');
+		const { run, craft, landmark } = await land(undefined, { ...LAND, kinds: { ...LAND.kinds, hill: { elevation: 1 }, mesa: { elevation: 2 } } });
+		const ground = landmark('flat');
+		assert.equal(reason(await run(`zone(Oakham, kind=town, at=${ground}, border=cliff)`)), 'border=cliff goes only round a kind that stands above or below the land round it: hill or mesa');
+		const done = await run(`zone(Knoll, kind=hill, at=${ground}, border=cliff)`);
+		assert.equal(done.status, 'ok', reason(done));
+		assert.equal(craft.landed.length, 1);
 	});
 
 	it('refuses a landmark another zone holds, and grows a district inside its zone', async () => {
@@ -151,7 +224,7 @@ describe('LandSurvey', () => {
 		const [road] = building.land!.roads;
 		assert.deepEqual([road.from, road.to], ['Oakham', other]);
 		assert.ok(road.sites.length >= 2);
-		assert.equal(reason(await run('road(Oakham, Nowhere)')), 'there is no zone or landmark Nowhere');
+		assert.equal(reason(await run('road(Oakham, Nowhere)')), 'there is no place Nowhere');
 		assert.equal(reason(await run('road(Oakham, Oakham)')), 'a road joins two places: name another');
 	});
 
@@ -180,5 +253,40 @@ describe('LandSurvey', () => {
 		const failed = await run(`zone(Oakham, kind=town, at=${flat}, size=small) && zone(Woods, kind=castle, at=${flat})`);
 		assert.equal(failed.status, 'failed');
 		assert.deepEqual([building.land!.zones, building.journal], [[], []]);
+	});
+
+	it('names the landmarks it first shows by the model, two words each, and the ones named badly Pin and a number', async () => {
+		const { building, director, landmarks } = await land();
+		const mind = director.gamemaster('Gamemaster')!.mind!;
+		const names = twoWords(24);
+		// One word, twice the same, a land kind's, a digit.
+		names.splice(0, 5, 'Ford', 'RiverBank', 'RiverBank', 'Town', 'Stone2Ford');
+		const { asked, chat } = namer(JSON.stringify({ names }));
+		await building.prepare(mind, chat);
+		assert.equal(asked.length, 1);
+		const [ask] = asked;
+		assert.equal(ask.responseFormat?.name, 'landmark_names');
+		assert.equal(ask.enableReasoning, false);
+		assert.match(String(ask.messages[0].content), /^#1 \((flat, meadow|steep, woods, level 2)\): #\d+ (north|east|south|west)/m);
+		const shown = [...landmarks().keys()];
+		assert.equal(shown.length, 24);
+		assert.ok(shown.includes('RiverBank') && shown.includes('NorthAx'));
+		assert.deepEqual(shown.filter((name) => name.startsWith('Pin')).sort(), ['Pin1', 'Pin2', 'Pin3', 'Pin4']);
+		// Named once: the next thought asks nothing.
+		await building.prepare(mind, chat);
+		assert.equal(asked.length, 1);
+		assert.deepEqual([...landmarks().keys()], shown);
+		const again = await land(JSON.parse(JSON.stringify(director.toJSON())) as DirectorJSON);
+		assert.deepEqual([...again.landmarks().keys()], shown);
+	});
+
+	it('names the landmarks Pin and a number from 1 when the model fails, or the options say pins', async () => {
+		for (const options of [LAND, { ...LAND, naming: 'pins' as const }]) {
+			const { building, director, landmarks } = await land(undefined, options);
+			const { asked, chat } = namer('wait()');
+			await building.prepare(director.gamemaster('Gamemaster')!.mind!, chat);
+			assert.equal(asked.length, options.naming ? 0 : 1);
+			assert.deepEqual([...landmarks().keys()].sort(), Array.from({ length: 24 }, (_, i) => `Pin${i + 1}`).sort());
+		}
 	});
 });
