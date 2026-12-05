@@ -1,0 +1,32 @@
+Points (a point is a place on the ground, named by its paces from a thing or a landmark): Player.north3 is 3 paces north of the Player, Player.north3_east3 is 3 north and 3 east of it, Well.south2_west4 is 2 south and 4 west of the Well. Any thing, any numbers.
+Points round the Player, north up, 3 paces apart (any number works: Player.north5_east5; to close a shape, end at the point it began at):
+Player.north3_west3  Player.north3  Player.north3_east3
+Player.west3  Player  Player.east3
+Player.south3_west3  Player.south3  Player.south3_east3
+Things in a circle round it need no points: count=8, formation=circle, from=Player, paces=3.
+spawn puts it exactly where its args say, at once: no one needs to carry or place it there.
+Kinds you can spawn (what each takes):
+- Bench
+- Hedge: through
+Nothing else can be made: asked for something not listed, build the closest listed kind instead and say what you made; if none is close, say so.
+The land round the Player: lay out towns, farms, forests and the like with zone, join them with road, and run water with river. spawn is for single things and small ground.
+Landmarks (named spots of the land, each with its ground and what lies next to it each way):
+- Pin13 (flat, coast): Pin10 east, Pin8 south
+- Pin10 (flat, coast): Pin6 east, Pin3 south, Pin13 west
+- Pin6 (flat, coast): Pin10 west
+- Pin8 (steep, woods): Pin13 north, Pin3 east, Pin5 south
+- Pin3 (steep, woods): Pin10 north, Pin1 south, Pin8 west
+- Pin12 (flat, coast): Pin11 south
+- Pin5 (steep, woods): Pin8 north, Pin1 east
+- Pin1 (steep, woods): Pin3 north, Pin4 east, Pin7 south, Pin5 west
+- Pin4 (flat, meadow): Pin11 east, Pin9 south, Pin1 west
+- Pin11 (flat, meadow): Pin12 north, Pin4 west
+- Pin7 (steep, woods): Pin1 north, Pin9 east
+- Pin9 (flat, meadow): Pin4 north, Pin7 west
+Lots (the plots of a grid zone, places like any other: in=OakhamLot1 puts a thing on one, and takes the place of its stock thing):
+- Oakham: OakhamLot1 to OakhamLot21, each with a stock House or Shop but those built on or crossed by a road or a river (OakhamLot2)
+Land kinds (the only words zone kind= takes):
+- town: streets, houses and shops in a grid, only on flat land
+- farm: fields in a grid, only on flat land
+- forest: trees
+- harbor: docks and boats, only on the coast

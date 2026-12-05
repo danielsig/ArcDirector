@@ -13,22 +13,20 @@ export class Interior extends Component {
 	public room = false;
 	/** The way a house faces: out of its door. Its front, as what is put against it reads it (`against=[Cottage, back]`). */
 	public facing:{ x:number; z:number } | undefined;
+	/** A house's wings, each out to its walls' line and under a roof of its own: what of `bounds` is inside it. None: all of it. */
+	public wings:Bounds[] = [];
 
-	/** A house's roof fades while the player stands under it. */
+	/** Whether `x`, `z` is inside. */
+	public isInside(x:number, z:number):boolean {
+		return inBounds(this.bounds, x, z) && (this.wings.length === 0 || this.wings.some((wing) => inBounds(wing, x, z)));
+	}
+
+	/** A house's roofs fade while the player stands under them. */
 	public override lateUpdate():void {
-		const mesh = this.gameObject.getComponent(MeshRenderer)?.mesh;
-		const roof = mesh?.getObjectByName('roof');
-		if (!mesh || !roof) {
-			return;
-		}
-		const player = this.gameObject.world?.findByID('Player');
-		const hw = mesh.userData.roofHalfW as number;
-		const hd = mesh.userData.roofHalfD as number;
-		const p = this.gameObject.transform.position;
-		const under = !!player
-			&& Math.abs(player.transform.position.x - p.x) <= hw
-			&& Math.abs(player.transform.position.z - p.z) <= hd;
-		roof.traverse((child) => {
+		const roofs = this.gameObject.getComponent(MeshRenderer)?.mesh?.getObjectsByProperty('name', 'roof') ?? [];
+		const player = this.gameObject.world?.findByID('Player')?.transform.position;
+		const under = !!player && this.wings.some((wing) => inBounds(wing, player.x, player.z));
+		roofs.forEach((roof) => roof.traverse((child) => {
 			const mat = child instanceof THREE.Mesh ? child.material : undefined;
 			if (!mat || Array.isArray(mat)) {
 				return;
@@ -36,7 +34,7 @@ export class Interior extends Component {
 			mat.transparent = under;
 			mat.opacity = under ? 0.08 : 1;
 			mat.depthWrite = !under;
-		});
+		}));
 	}
 }
 
@@ -63,7 +61,7 @@ export function houseWallAt(world:DemoWorld, x:number, z:number):Side | undefine
 export function enclosureAt(world:DemoWorld, x:number, z:number):GameObject | undefined {
 	let hit:GameObject | undefined;
 	world.forEachComponent(Interior, (box, go) => {
-		if (inBounds(box.bounds, x, z) && (!hit || areaOf(box.bounds) < areaOf(hit.getComponent(Interior)!.bounds))) {
+		if (box.isInside(x, z) && (!hit || areaOf(box.bounds) < areaOf(hit.getComponent(Interior)!.bounds))) {
 			hit = go;
 		}
 	});

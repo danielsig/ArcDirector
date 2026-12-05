@@ -1,7 +1,9 @@
+import type { Axes } from './axes.js';
 import { stepToward } from './formation.js';
 import { poseOf } from './lookup.js';
+import { areaShape } from './placement.js';
 import { add } from './vec.js';
-import type { HostWorld, Pose, Shape } from './world-types.js';
+import type { HostWorld, Pose, Shape, Vec } from './world-types.js';
 
 /** A place on the ground with a name, where no thing need stand: a spot, a landmark, a zone, or a point. */
 export class Ground {
@@ -12,6 +14,11 @@ export class Ground {
 		this.pose = pose;
 		this.shapes = shapes;
 	}
+}
+
+/** Ground `width` by `depth` round `point`: a rectangle along the ground's `axes`, or with none a disc as wide as its narrower side. */
+export function areaGround(point:Vec, width:number, depth:number, axes:Axes | undefined):Ground {
+	return new Ground({ point }, axes ? areaShape(axes, width, depth) : [{ type: 'sphere', radius: Math.min(width, depth) / 2 }]);
 }
 
 /** A point's name: what it is off, then its paces each way (`Player.north3_east2`). */

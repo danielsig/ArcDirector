@@ -12,7 +12,8 @@ import { DUNGEON_CHUNKS } from '../scenes/dungeon/dungeon-map';
 import { decodeGlyphChunk, type ChunkFile } from './decode-glyph-chunk';
 import { spawnChunkEntities } from './spawn';
 import { syncDressingColliders } from '../kit/props/dressing-colliders';
-import { DRESSING_SIGHT_WORDS, planProps, PROP_IDS } from '../kit/props/dressing-plan';
+import { DRESSING_SIGHT_WORDS, PROP_IDS } from '../kit/props/dressing-plan';
+import { FURNISHINGS } from '../kit/houses/furnishings';
 import { cellWays } from './path';
 import { solidAt } from '../kit/walls/thin-wall';
 
@@ -28,12 +29,12 @@ const SCENE_MAPS:Record<string, ChunkFile[]> = {
 
 const decode = (files:ChunkFile[]):DemoChunk[] => files.map((file) => decodeGlyphChunk(file).chunk);
 
-test('dressing stands on open ground, and every prop is used somewhere', () => {
-	const placed = new Set<string>();
+test('dressing stands on open ground, and every prop is used somewhere: on a map, or in what a room is furnished with', () => {
+	const placed = new Set<string>(Object.values(FURNISHINGS).flat().flatMap(({ pieces }) => pieces.flatMap((piece) => [piece.kind, ...(piece.with ?? []).map((part) => part.kind)])));
 	for (const [scene, files] of Object.entries(SCENE_MAPS)) {
 		const { terrain } = new DemoWorld();
 		decode(files).forEach((chunk) => terrain.register(chunk));
-		for (const spot of planProps(terrain)) {
+		for (const spot of terrain.plan.props) {
 			placed.add(spot.prop);
 			const tile = terrain.tileAtWorld(spot.x, spot.z);
 			// Against a thin wall a prop may stand in the open half of the wall's cell.
@@ -70,14 +71,14 @@ test('in the glen, dressing blocks walking when solid, and never reaches sight',
 
 	/** Whether a route steps onto a prop's tile from any side. */
 	const stepsOnto = (prop:string):boolean => {
-		const spot = planProps(world.terrain).find((s) => s.prop === prop)!;
+		const spot = world.terrain.plan.props.find((s) => s.prop === prop)!;
 		const tile = world.terrain.tileCoordAt(spot.x, spot.z);
 		const onto = world.terrain.tileCenter({ tx: tile.tx, tz: tile.tz });
 		const ways = cellWays(world);
 		const at = ways.createAt([onto.x, onto.z]);
 		return ways.getNeighbors(at).some((from) => ways.getPassage(npc, from, at) !== undefined);
 	};
-	assert.equal(stepsOnto('weaponRack'), false, 'a route steps onto the weapon rack');
+	assert.equal(stepsOnto('bed'), false, 'a route steps onto the bed');
 	assert.equal(stepsOnto('bucket'), true, 'routes skip the bucket tile');
 });
 
@@ -92,7 +93,7 @@ test('in the combat scene, no route steps onto a cell a fallen column lies acros
 	world.reindex();
 	const walker = new GameObject('Walker', 'Person');
 	const ways = cellWays(world);
-	const columns = planProps(world.terrain).filter((spot) => spot.prop === 'fallenColumn');
+	const columns = world.terrain.plan.props.filter((spot) => spot.prop === 'fallenColumn');
 	assert.ok(columns.length > 0, 'the combat map has no fallen columns');
 	for (const column of columns) {
 		const along = Math.abs(Math.sin(column.yaw)) > 0.5 ? { x: 0, z: 1 } : { x: 1, z: 0 };
@@ -107,7 +108,7 @@ test('in the combat scene, no route steps onto a cell a fallen column lies acros
 			}
 		}
 	}
-	for (const brazier of planProps(world.terrain).filter((spot) => spot.prop === 'brazier')) {
+	for (const brazier of world.terrain.plan.props.filter((spot) => spot.prop === 'brazier')) {
 		const { x, z } = world.terrain.tileCenter(world.terrain.tileCoordAt(brazier.x, brazier.z));
 		const at = ways.createAt([x, z]);
 		const into = ways.getNeighbors(at).filter((from) => ways.getPassage(walker, from, at) !== undefined);

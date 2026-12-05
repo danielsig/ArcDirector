@@ -1,7 +1,7 @@
 import type { StepArg } from '../arc/arc-types.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { Pose, Vec } from '../world/world-types.js';
-import type { CharacterKind, Dial, Made, PlaceRow, RoomSpec, Spot, ThingKind, Worldbuilding } from '../world/worldbuilding-types.js';
+import type { CharacterKind, Dial, PlacePart, Made, PlaceRow, RoomSpec, Spot, ThingKind, Worldbuilding } from '../world/worldbuilding-types.js';
 import type { Scalar } from '../json.js';
 import type { LandArea } from '../land/land-types.js';
 import type { LandPlan } from '../land/LandPlan.js';
@@ -21,7 +21,8 @@ export interface SceneWorldbuildingSpec {
 
 /**
  * What a gamemaster builds over a {@link SceneWorld}'s grid, for tests: places by name, things and bodies put down where
- * the library's spots say, rooms as places, and dials. Its one rule of its own: nothing goes outside a buildable place.
+ * the library's spots say, rooms as places, furnishing kept by place, and dials. Its one rule of its own: nothing goes
+ * outside a buildable place.
  */
 export class SceneWorldbuilding implements Worldbuilding<string> {
 	/** How often the world was committed: once an arc that changed it. */
@@ -30,8 +31,10 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 	public readonly params = new Map<string, Readonly<Record<string, StepArg>>>();
 	/** Which way each thing or body was turned as it was put down, by ID. */
 	public readonly facings = new Map<string, Vec>();
-	/** Each area the land plan said to draw again, and the zones and roads it then held, in order. */
-	public readonly landed:{ area:LandArea; zones:string[]; roads:number }[] = [];
+	/** Each area the land plan said to draw again, and the zones it then held, how many lines (roads, rivers and stretches of border), and the lots in it with their fill (`OakhamLot3:House`), in order. */
+	public readonly landed:{ area:LandArea; zones:string[]; lines:number; fills:string[] }[] = [];
+	/** How each place was last furnished, by its name: the seed and the part, or the kinds a clearing kept. */
+	public readonly furnished = new Map<string, { seed?:number; part?:PlacePart; only?:readonly string[] }>();
 	private readonly _world:SceneWorld;
 	private readonly _spec:SceneWorldbuildingSpec;
 	private readonly _places:ScenePlace[];
@@ -107,9 +110,30 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 		} };
 	}
 
+	/** Notes how each place is furnished; refused for a name no place has. */
+	public furnish(places:readonly string[], seed:number, part?:PlacePart):Made {
+		return this.note(places, (place, i) => ({ seed: seed + i, ...part ? { part } : {} }));
+	}
+
+	/** Notes the kinds each place keeps; refused for a name no place has. */
+	public clear(places:readonly string[], except:readonly string[]):Made {
+		return this.note(places, (place) => ({ ...this.furnished.get(place), only: except }));
+	}
+
+	/** Notes `how` each of `places` is furnished; refused for a name no place has. */
+	private note(places:readonly string[], how:(place:string, i:number)=>{ seed?:number; part?:PlacePart; only?:readonly string[] }):Made {
+		const lost = places.find((place) => !this._places.some((row) => row.id === place));
+		if (lost !== undefined) {
+			return { ok: false, reason: `no place ${lost}` };
+		}
+		const was = places.map((place) => this.furnished.get(place));
+		places.forEach((place, i) => this.furnished.set(place, how(place, i)));
+		return { ok: true, undo: () => places.forEach((place, i) => (was[i] ? this.furnished.set(place, was[i]) : this.furnished.delete(place))) };
+	}
+
 	/** Notes what the plan holds now; the grid draws no land. */
 	public land(area:LandArea, plan:LandPlan):Made {
-		this.landed.push({ area, zones: plan.zones.map((zone) => zone.name), roads: plan.roads.length });
+		this.landed.push({ area, zones: plan.zones.map((zone) => zone.name), lines: plan.lines().length, fills: plan.lots(area).map((lot) => `${lot.name}:${lot.fill ?? ''}`) });
 		return { ok: true };
 	}
 
@@ -145,7 +169,10 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 
 	/** `id` taken off the grid, and how to put it back where it was, holding what it held. */
 	private takeAway(id:string):Made {
-		const point = this._world.getPose(id)!.point;
+		const point = this._world.getPose(id)?.point;
+		if (!point) {
+			return { ok: false, reason: (name) => `there is no ${name(id)}` };
+		}
 		const character = this._world.characters.includes(id);
 		this._world.remove(id);
 		return { ok: true, undo: () => (character ? this._world.place(id, point, {}) : this._world.putThing(id, point)) };

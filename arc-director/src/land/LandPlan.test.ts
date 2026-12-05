@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { On, type GridKind } from './land-types.js';
+import { findRoute, pointGoal, type Route } from '../world/route.js';
+import type { Vec } from '../world/world-types.js';
+import { Border, On, type BorderLine, type GridKind, type LandLot, type LineSpec, type LandZone } from './land-types.js';
 import { LandPlan } from './LandPlan.js';
 import { SiteLattice } from './SiteLattice.js';
 
@@ -25,6 +27,15 @@ function sweep(plan:LandPlan, range = 128, step = 1):string[] {
 		}
 	}
 	return samples;
+}
+
+/** A walled keep on the site nearest the middle, and a road from two sites west into it, not yet laid. */
+function walled():{ plan:LandPlan; keep:LandZone; road:LineSpec } {
+	const plan = new LandPlan({ seed: 1 });
+	const [site] = plan.nearestSites([0, 0], 1);
+	const keep = plan.zone({ name: 'Keep', kind: 'castle', size: 'medium', at: site.id, border: 'wall' });
+	const west = plan.getSite(site.neighbors.west).neighbors.west;
+	return { plan, keep, road: { on: On.Road, from: 'West', to: 'Keep', sites: plan.route([west], [site.id], () => 0) } };
 }
 
 describe('LandPlan', () => {
@@ -246,8 +257,143 @@ describe('LandPlan', () => {
 		const round = plan.route([start.id], [end.id], (point) => (point[0] === hill[0] && point[1] === hill[1] ? 5 : 0));
 		assert.ok(!round.includes(start.neighbors.east));
 		assert.deepEqual([round[0], round.at(-1)], [start.id, end.id]);
-		const road = plan.road({ from: 'A', to: 'B', sites: round });
+		const road = plan.line({ on: On.Road, from: 'A', to: 'B', sites: round });
 		assert.deepEqual(road.points, round.map((id) => plan.getSite(id).point));
-		assert.deepEqual(plan.roads, [road]);
+		assert.deepEqual(plan.lines(), [road]);
+	});
+
+	it('routes a river only level or down, round a step up and never up to its end', () => {
+		const plan = new LandPlan({ seed: 1 });
+		const [start] = plan.nearestSites([0, 0], 1);
+		const end = plan.getSite(plan.getSite(start.neighbors.east).neighbors.east);
+		const bump = plan.getSite(start.neighbors.east).point;
+		const round = plan.route([start.id], [end.id], (point) => (point[0] === bump[0] && point[1] === bump[1] ? 1 : 0), 0);
+		assert.deepEqual([round[0], round.at(-1), round.includes(start.neighbors.east)], [start.id, end.id, false]);
+		// A level more each site east.
+		const east = (point:number[]):number => Math.round((point[0] - start.point[0]) / 64);
+		assert.deepEqual(plan.route([start.id], [end.id], east, 0), []);
+		assert.deepEqual(plan.route([end.id], [start.id], east, 0), [end.id, start.neighbors.east, start.id]);
+	});
+
+	it('fills each lot with a word of its kind picked by the seed, the same each time, but the lots built on by hand', () => {
+		const filled = (seed:number, hand:readonly string[] = []):string[] => {
+			const plan = new LandPlan({ seed, kinds: { town: { ...TOWN, fill: ['House', 'Well'] } } });
+			plan.setHandBuilt(hand);
+			plan.zone({ name: 'Oakham', kind: 'town', size: 'medium', at: plan.nearestSites([0, 0], 1)[0].id });
+			return plan.lots().map((lot) => `${lot.name}:${lot.fill ?? ''}`);
+		};
+		const lots = filled(1);
+		assert.ok(lots.length > 10 && lots.some((lot) => lot.endsWith(':House')) && lots.some((lot) => lot.endsWith(':Well')), lots.join(' '));
+		assert.deepEqual(filled(1), lots);
+		assert.notDeepEqual(filled(2), lots);
+		assert.deepEqual(filled(1, ['OakhamLot2']), lots.map((lot) => (lot.startsWith('OakhamLot2:') ? 'OakhamLot2:' : lot)));
+	});
+
+	it('keeps each lot\'s number when its zone is laid again at another size, numbering the lots it gains after the last', () => {
+		const plan = new LandPlan({ seed: 1, kinds: { town: TOWN } });
+		const at = plan.nearestSites([0, 0], 1)[0].id;
+		plan.zone({ name: 'Oakham', kind: 'town', size: 'small', at });
+		const small = plan.lots();
+		plan.zone({ name: 'Oakham', kind: 'town', size: 'medium', at });
+		const medium = plan.lots();
+		assert.deepEqual(small.map((lot) => lot.name), small.map((lot, i) => `OakhamLot${i + 1}`));
+		assert.ok(medium.length > small.length);
+		assert.deepEqual(small.map((lot) => plan.getLot(lot.name)), small);
+		assert.deepEqual(medium.slice(small.length).map((lot) => lot.name), medium.slice(small.length).map((lot, i) => `OakhamLot${small.length + i + 1}`));
+		plan.zone({ name: 'Oakham', kind: 'town', size: 'small', at });
+		assert.deepEqual(plan.lots(), small);
+	});
+
+	it('fills no lot a road or a river runs over, as wide as the host draws it', () => {
+		const lots = (lineWidth:number):LandLot[] => {
+			const plan = new LandPlan({ seed: 1, lineWidth, kinds: { town: { ...TOWN, fill: ['House'] } } });
+			const [site] = plan.nearestSites([0, 0], 1);
+			plan.zone({ name: 'Oakham', kind: 'town', size: 'medium', at: site.id });
+			plan.line({ on: On.Road, from: 'Oakham', to: 'East', sites: [site.id, site.neighbors.east] });
+			return plan.lots();
+		};
+		const [narrow, wide] = [lots(1), lots(9)].map((all) => all.filter((lot) => lot.fill === undefined));
+		assert.ok(narrow.length > 0 && wide.length > narrow.length, `${narrow.length} and ${wide.length} lots crossed`);
+		assert.ok(narrow.every((lot) => wide.some((other) => other.name === lot.name)));
+	});
+
+	it('reads a lot back by name, its rectangle what at() calls it, its front on a street', () => {
+		const { plan, town } = village();
+		const lot = plan.getLot('OakhamLot3')!;
+		assert.equal(plan.at(lot.min).lot, 'OakhamLot3');
+		assert.equal(plan.at(lot.max).lot, 'OakhamLot3');
+		assert.deepEqual([0, 1].map((k) => lot.max[k] - lot.min[k] + 1), [...TOWN.lot]);
+		const step = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[lot.front!]!;
+		const past = step[1] < 0 ? lot.min : lot.max;
+		assert.equal(plan.at([past[0] - (step[0] < 0 ? 1 : 0), past[1] + step[1]]).on, On.Road);
+		assert.equal(plan.getLot('OakhamLot0'), undefined);
+		plan.zone({ name: 'OakhamLot', kind: 'town', size: 'small', at: plan.getSite(town).neighbors.west });
+		assert.equal(plan.getLot('OakhamLotLot1')?.zone, 'OakhamLot');
+		assert.deepEqual(plan.lots({ min: lot.min, max: lot.min }).map((one) => one.name), ['OakhamLot3']);
+	});
+
+	it('draws a border once round its zone, along where the land changes, and opens a gate where a road crosses', () => {
+		const { plan, keep, road } = walled();
+		const borders = ():BorderLine[] => plan.lines().filter((line) => line.on === On.Border);
+		const [wall] = borders();
+		assert.deepEqual([wall.border, wall.zone, wall.points[0]], ['wall', 'Keep', wall.points.at(-1)]);
+		const round = [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, 2], [-2, 2], [2, -2]];
+		assert.ok(wall.points.every(([x, y]) => new Set(round.map(([dx, dy]) => plan.at([x + dx, y + dy]).zone)).size === 2));
+		plan.line(road);
+		const walls = borders();
+		assert.equal(walls.length, 1);
+		assert.notDeepEqual(walls[0].points[0], walls[0].points.at(-1));
+		assert.deepEqual(plan.lines({ min: [1000, 1000], max: [1001, 1001] }), []);
+		assert.equal(keep.border, 'wall');
+	});
+
+	it('routes round a walled zone and into it only through its gate', () => {
+		const { plan, keep, road } = walled();
+		const inside = plan.coreOf(keep)!.point;
+		const outside:Vec = [inside[0] - 150, inside[1] + 40];
+		assert.ok('blockers' in findRoute(plan.routes(), undefined, outside, pointGoal(inside, 8)));
+		const past = findRoute(plan.routes(), undefined, outside, pointGoal([inside[0] + 150, inside[1] + 40], 8)) as Route;
+		assert.ok(past.points.every((point) => plan.at(point).zone !== 'Keep'));
+		plan.line(road);
+		const routes = plan.routes();
+		const way = findRoute(routes, undefined, outside, pointGoal(inside, 8)) as Route;
+		assert.equal(plan.at(way.points.at(-1)!).zone, 'Keep');
+		assert.deepEqual(findRoute(routes, undefined, outside, pointGoal(inside, 8)), way);
+	});
+
+	it('routes over a river only at a bridge', () => {
+		const plan = new LandPlan({ seed: 2 });
+		const [middle] = plan.nearestSites([0, 0], 1);
+		const column = [middle.id];
+		for (let k = 0; k < 4; k++) {
+			column.unshift(plan.getSite(column[0]).neighbors.north);
+			column.push(plan.getSite(column.at(-1)!).neighbors.south);
+		}
+		const river = plan.line({ on: On.River, from: 'Spring', to: 'Mouth', sites: column });
+		const [from, to]:Vec[] = [-60, 60].map((dx) => [middle.point[0] + dx, middle.point[1]]);
+		const [north, south] = [river.points[0][1], river.points.at(-1)![1]];
+		const isPastEnd = (route:Route):boolean => route.points.some(([, y]) => y < north || y > south);
+		const round = findRoute(plan.routes(), undefined, from, pointGoal(to, 8)) as Route;
+		assert.ok(isPastEnd(round));
+		plan.line({ on: On.Road, from: 'West', to: 'East', sites: [middle.neighbors.west, middle.id, middle.neighbors.east] });
+		const over = findRoute(plan.routes(), undefined, from, pointGoal(to, 8)) as Route;
+		assert.ok(!isPastEnd(over) && over.cost < round.cost / 2);
+	});
+
+	it('costs a step onto raised land as a road does, and lets no step up a cliff', () => {
+		const plan = new LandPlan({ seed: 1, warp: 0, kinds: { plateau: { elevation: 2 } } });
+		const [site] = plan.nearestSites([0, 0], 1);
+		const zone = plan.zone({ name: 'Mesa', kind: 'plateau', size: 'medium', at: site.id });
+		const routes = plan.routes();
+		const nodes = routes.getNeighbors(plan.coreOf(zone)!.point);
+		for (let k = 0; k < nodes.length && nodes.length < 200; k++) {
+			nodes.push(...routes.getNeighbors(nodes[k]));
+		}
+		const outside = (point:Vec):Vec | undefined => routes.getNeighbors(point).find((next) => plan.at(next).zone === undefined);
+		const a = nodes.find((point) => plan.at(point).zone === 'Mesa' && outside(point))!;
+		const b = outside(a)!;
+		assert.ok(routes.getPassage!(undefined, b, a)!.weight! > 2);
+		plan.zone({ name: 'Mesa', kind: 'plateau', size: 'medium', at: site.id, border: Border.Cliff });
+		assert.equal(plan.routes().getPassage!(undefined, b, a), undefined);
 	});
 });

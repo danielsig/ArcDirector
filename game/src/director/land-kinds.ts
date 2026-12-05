@@ -20,10 +20,10 @@ export type DemoLandKind = LandKind & { ground:Tile; streetTile?:Tile };
 
 /** The land a gamemaster may lay out (`zone`), and how the game draws each kind. */
 export const LAND_KINDS:Readonly<Record<string, DemoLandKind>> = {
-	town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets and lots in a grid, for houses and shops', needs: ['flat'], ground: BEYOND.meadow },
+	town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets and lots in a grid, for houses and shops', needs: ['flat'], fill: ['Cottage', 'Cottage', 'Well'], ground: BEYOND.meadow },
 	farm: { layout: 'grid', street: 1, block: [2, 2], lot: [16, 12], help: 'fields in a grid', needs: ['flat'], ground: BEYOND.meadow, streetTile: SAND },
 	forest: { roughness: 3, help: 'trees', ground: BEYOND.forest },
-	estate: { layout: 'grid', street: 2, block: [2, 2], lot: [12, 12], help: 'a grid of large lots, for a manor house and its gardens', needs: ['flat'], ground: BEYOND.meadow },
+	estate: { layout: 'grid', street: 2, block: [2, 2], lot: [12, 12], help: 'a grid of large lots, for a manor house and its gardens', needs: ['flat'], fill: ['Cottage'], ground: BEYOND.meadow },
 	keep: { help: 'stone-paved ground for a stronghold', ground: PAVING },
 	harbor: { help: 'a sandy shore for boats', needs: ['coast'], ground: SAND },
 	meadow: { help: 'open grass', ground: BEYOND.meadow },
@@ -31,5 +31,8 @@ export const LAND_KINDS:Readonly<Record<string, DemoLandKind>> = {
 	lake: { roughness: 2, help: 'still water', ground: BEYOND.water },
 };
 
+/** Tiles across a road or a river of the land plan. */
+export const LINE_WIDTH = 3;
+
 /** The land plan of a scene whose gamemaster lays out land. */
-export const DEMO_LAND:LandSurveyOptions = { kinds: LAND_KINDS, factWords: { coast: 'the coast' } };
+export const DEMO_LAND:LandSurveyOptions = { kinds: LAND_KINDS, factWords: { coast: 'the coast' }, lineWidth: LINE_WIDTH };

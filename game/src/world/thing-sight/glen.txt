@@ -1,11 +1,11 @@
 Barrel [barrel] {"id":"Barrel","tags":["barrel"],"movable":false} Barrel is a barrel.
-Barrel2 [barrel] {"id":"Barrel2","tags":["barrel"],"movable":false} Barrel2 is a barrel.
 Bedroll [furniture bed] {"id":"Bedroll","tags":["furniture","bed"],"interactable":true,"interesting":1,"movable":false} Bedroll is a bed.
 Bench [bench] {"id":"Bench","tags":["bench"],"movable":false} Bench is a bench.
 Bridge [bridge landmark] {"id":"Bridge","tags":["bridge","landmark"],"interactable":true,"interesting":1,"note":"it is raised","state":{"position":"raised"},"always":true,"movable":false} Bridge is a bridge, raised: no one can cross until it is lowered.
 BridgeLever [sluice landmark] {"id":"BridgeLever","tags":["sluice","landmark"],"interactable":true,"interesting":1,"movable":false} BridgeLever is the fixed lever that raises and lowers the bridge. Working it again does the other.
 Campfire [fire cooking] {"id":"Campfire","tags":["fire","cooking"],"interactable":true,"interesting":1,"note":"the spit is empty","state":{"spit":"empty"},"movable":false} Campfire is a cooking fire with a spit over it, empty.
 Cottage [building house landmark] {"id":"Cottage","tags":["building","house","landmark"],"interactable":true,"interesting":1,"movable":false} Cottage is nothing out of the ordinary.
+CottageBarrel [barrel] {"id":"CottageBarrel","tags":["barrel"],"movable":false} CottageBarrel is a barrel.
 CottageBed [furniture bed] {"id":"CottageBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"movable":false} CottageBed is a bed.
 CottageBookshelf [chest furniture] {"id":"CottageBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"state":{"lid":"open"},"movable":false} CottageBookshelf is a bookshelf.
 CottageChair [furniture chair] {"id":"CottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"movable":false} CottageChair is a chair.
@@ -26,7 +26,6 @@ MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactab
 MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} MoonMushroom lies here. A blue cap, cool and faintly glowing. They say whoever eats one has luck for a while.
 RiverChair [furniture chair] {"id":"RiverChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"movable":false} RiverChair is a chair.
 SpareKey [item] {"id":"SpareKey","tags":["item"],"interactable":true,"interesting":1,"movable":true} SpareKey lies here.
-WeaponRack [weapon rack] {"id":"WeaponRack","tags":["weapon rack"],"movable":false} WeaponRack is a weapon rack.
 Well [well] {"id":"Well","tags":["well"],"movable":false} Well is a well.
 Wheelbarrow [wheelbarrow] {"id":"Wheelbarrow","tags":["wheelbarrow"],"movable":false} Wheelbarrow is a wheelbarrow.
 Woodpile [woodpile] {"id":"Woodpile","tags":["woodpile"],"movable":false} Woodpile is a woodpile.

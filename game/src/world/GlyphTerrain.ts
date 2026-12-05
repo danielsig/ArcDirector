@@ -1,6 +1,7 @@
 import { gridKey, inBounds, Terrain, type Bounds, type Cover, type Side, type TerrainSample, type TileCoord } from '@arc-director/kindling';
 import type { Surface } from '../kit/land/land';
 import { syncFurniture } from '../kit/furniture/furniture';
+import { roomProps, type Refurnishing } from '../kit/houses/furnishings';
 import { roadCover, roadLines, type RoadLine } from '../kit/houses/roads';
 import { syncDressingColliders, syncDressingFlies } from '../kit/props/dressing-colliders';
 import { planProps, propKey, type DressingProp } from '../kit/props/dressing-plan';
@@ -23,6 +24,12 @@ export const BEYOND = {
 
 export type BeyondLand = keyof typeof BEYOND;
 
+/** A room as a planned house names it (`HutBedroom`), and what it is for (`bedroom`). */
+export interface NamedRoom {
+	name:string;
+	role:string;
+}
+
 /** How near the ground a thing's foot is to stand on it: a floor sheet's deck and a pillar's foot are both within it. */
 const ON_GROUND = 0.05;
 
@@ -38,7 +45,14 @@ export class GlyphTerrain extends Terrain<Surface> {
 	/** What a gamemaster changed of the plan: props taken away (`propKey`), and props put down. */
 	private readonly _removedProps = new Set<string>();
 	private readonly _addedProps:DressingProp[] = [];
+	/** How a gamemaster had a room or a yard furnished, by its name (`RoomSpace.name`). */
+	private readonly _furnishing = new Map<string, Refurnishing>();
+	/** The rooms a planned house names, by each of their cells (`gridKey`). */
+	private readonly _rooms = new Map<number, NamedRoom>();
 	private readonly _beyond:Partial<Record<Side, BeyondLand>> = {};
+	/** How many of {@link batch} are running, and whether a change in them left the dressing to follow. */
+	private _batches = 0;
+	private _isDressingStale = false;
 
 	/** The land past each side of the map a gamemaster set; a side unset goes on as its edge tiles do. */
 	public get beyond():Readonly<Partial<Record<Side, BeyondLand>>> {
@@ -87,7 +101,7 @@ export class GlyphTerrain extends Terrain<Surface> {
 		const revision = this.revision();
 		if (this._plan?.revision !== revision) {
 			const roads = roadLines(this);
-			const props = [...planProps(this).filter((spot) => !this._removedProps.has(propKey(spot))), ...this._addedProps];
+			const props = [...roomProps(this), ...planProps(this)].filter((spot) => !this._removedProps.has(propKey(spot))).concat(this._addedProps);
 			this._plan = { revision, roads, road: roadCover(this, roads), props };
 		}
 		return this._plan;
@@ -125,6 +139,50 @@ export class GlyphTerrain extends Terrain<Surface> {
 		}
 		const { x, z } = chunk.worldCellCenter(ent.localX, ent.localZ);
 		this.invalidate({ minX: x - 1, maxX: x + 1, minZ: z - 1, maxZ: z + 1 });
+	}
+
+	/** How a gamemaster had the room or yard called `place` furnished; none, as the kit furnishes it. */
+	public getFurnishing(place:string):Refurnishing | undefined {
+		return this._furnishing.get(place);
+	}
+
+	/** The room or yard called `place` furnished as `how` says from here on; none, as the kit furnishes it. Gives what puts it back. */
+	public setFurnishing(place:string, how:Refurnishing | undefined):()=>void {
+		const was = this._furnishing.get(place);
+		if (how) {
+			this._furnishing.set(place, how);
+		}
+		else {
+			this._furnishing.delete(place);
+		}
+		this.refurnishAll();
+		return () => this.setFurnishing(place, was);
+	}
+
+	/** The room of a planned house that `at` is the floor of, as its plan names it. */
+	public roomAt({ tx, tz }:TileCoord):NamedRoom | undefined {
+		return this._rooms.get(gridKey(tx, tz));
+	}
+
+	/** Each of `rooms` called and furnished as its plan has it, on its `cells`. Gives what forgets them again. */
+	public nameRooms(rooms:readonly (NamedRoom & { cells:readonly TileCoord[] })[]):()=>void {
+		const keys = rooms.flatMap(({ name, role, cells }) => cells.map(({ tx, tz }) => {
+			this._rooms.set(gridKey(tx, tz), { name, role });
+			return gridKey(tx, tz);
+		}));
+		this.refurnishAll();
+		return () => {
+			keys.forEach((key) => this._rooms.delete(key));
+			this.refurnishAll();
+		};
+	}
+
+	/** The scene planned again, so every room is furnished as it now is. */
+	private refurnishAll():void {
+		const map = this.bounds();
+		if (map) {
+			this.invalidate(map);
+		}
 	}
 
 	/** `spot` put down as dressing, drawn and named as the map's own are. */
@@ -174,7 +232,7 @@ export class GlyphTerrain extends Terrain<Surface> {
 		const standing:{ x:number; y:number; z:number }[] = [...this.world.objects.filter((go) => !go.parent).map((go) => go.transform.position).filter(isOnChanged), ...props];
 		const ground = ({ x, z }:{ x:number; z:number }):number => this.sample(x, z)?.worldY ?? 0;
 		const was = standing.map(ground);
-		tiles.forEach(([at, tile]) => super.setTile(at, tile));
+		this.batch(() => tiles.forEach(([at, tile]) => super.setTile(at, tile)));
 		standing.forEach((spot, i) => {
 			if (Math.abs(spot.y - was[i]!) < ON_GROUND) {
 				spot.y += ground(spot) - was[i]!;
@@ -190,11 +248,31 @@ export class GlyphTerrain extends Terrain<Surface> {
 		return super.coverAt(x, z) ?? (road && inBounds(road.bounds, x, z) ? road.sample(x, z) : undefined);
 	}
 
-	/** A change replans the scene, and the dressing's colliders, flies and furniture follow the plan. */
+	/** A change replans the scene, and the dressing's colliders, flies and furniture follow the plan: at once, or after the {@link batch} it is made in. */
 	public override invalidate(area:Bounds, reach?:number):void {
 		super.invalidate(area, reach);
-		if (this.loaded.size > 0) {
+		if (this._batches > 0) {
+			this._isDressingStale = true;
+		}
+		else if (this.loaded.size > 0) {
 			this.syncDressing();
+		}
+	}
+
+	/** Runs `change` with the dressing following the plan once, after it, however many tiles, entities and props it changes; gives what `change` gives. */
+	public batch<T>(change:()=>T):T {
+		this._batches++;
+		try {
+			return change();
+		}
+		finally {
+			this._batches--;
+			if (this._batches === 0 && this._isDressingStale) {
+				this._isDressingStale = false;
+				if (this.loaded.size > 0) {
+					this.syncDressing();
+				}
+			}
 		}
 	}
 

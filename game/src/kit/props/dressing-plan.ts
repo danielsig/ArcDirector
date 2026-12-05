@@ -2,13 +2,11 @@ import { NEIGHBORS4, yawToward, type XZ } from '@arc-director/kindling';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT } from '../../world/constants';
 import type { DemoChunk } from '../../world/demo-chunk';
 import type { GlyphTerrain, ScenePlan } from '../../world/GlyphTerrain';
-import { findBuildings } from '../houses/buildings';
-import { allRoadCells, lawnAt, roadCells } from '../houses/roads';
-import { solidAt, straightRun, WALL_THICKNESS } from '../walls/thin-wall';
-import { TERRAIN } from '../../world/terrain-kinds';
+import { allRoadCells } from '../houses/roads';
+import { solidAt, straightRun, wallStyle } from '../walls/thin-wall';
 
 /**
- * Where scene dressing goes: the props around a wooden house and the lawn kept clear of them and of the roads
+ * Where scene dressing goes: the props a map draws, and the lawn kept clear of every prop and of the roads
  * (`roads.ts`). Pure planning, no rendering: the chunk meshes draw it and `dressing-colliders.ts` makes the big
  * pieces solid, from the same plan.
  */
@@ -190,73 +188,17 @@ function place(prop:PropID, x:number, y:number, z:number, yaw = 0):DressingProp 
 	return { prop, x, y, z, yaw };
 }
 
-/**
- * Every dressing prop over these chunks: the cottage clusters, the goods around each marketplace stall, and the
- * props a chunk map places itself with a prop glyph.
- */
 /** Which prop stands where: what a gamemaster's edits to the plan, and its named props, go by. */
 export function propKey(spot:Pick<DressingProp, 'prop' | 'x' | 'z'>):string {
 	return `${spot.prop}_${spot.x.toFixed(2)}_${spot.z.toFixed(2)}`;
 }
 
-export function planProps(terrain:GlyphTerrain):DressingProp[] {
-	return [...cottageProps(terrain), ...stallProps(terrain), ...glyphProps(terrain), ...windowProps(terrain)];
-}
-
 /**
- * The farmyard of the first house on the map whose door opens onto lawn (shops on a paved square, and smaller
- * houses, furnish themselves with prop glyphs): one cluster at its door, one in the room, one where the path meets
- * the water. Offsets are meters from the door, in the door's outside frame (forward, right).
+ * The dressing a map draws itself: the goods around each marketplace stall, the props it places with a prop glyph,
+ * and the curtains at each window. What a bare house is furnished with is `roomProps` (`furnishings.ts`).
  */
-function cottageProps(terrain:GlyphTerrain):DressingProp[] {
-	const door = findBuildings(terrain.chunks).map((b) => b.out).find((out) => lawnAt(terrain, out.x + out.dx * CELL_SIZE, out.z + out.dz * CELL_SIZE));
-	if (!door) {
-		return [];
-	}
-	const rightX = door.dz;
-	const rightZ = -door.dx;
-	const at = (forward:number, right:number, y = 0):{ x:number; y:number; z:number } => ({
-		x: door.x + door.dx * forward + rightX * right,
-		y,
-		z: door.z + door.dz * forward + rightZ * right,
-	});
-	const yard = [
-		place('flowerbed', at(0.85, -1.35).x, 0, at(0.85, -1.35).z),
-		place('bench', at(1.7, -2.15).x, 0, at(1.7, -2.15).z),
-		...onWall(terrain, ['broom'], at(0.75, 1.45), BROOM_REACH * 2),
-		place('bucket', at(1.1, 1.7).x, 0, at(1.1, 1.7).z),
-		place('barrel', at(0.8, 2.35).x, 0, at(0.8, 2.35).z),
-	];
-	const room = [
-		// Long side to the chair.
-		place('table', at(-2.15, -0.32).x, 0, at(-2.15, -0.32).z, Math.PI / 2),
-		place('chair', at(-2.15, -0.95).x, 0, at(-2.15, -0.95).z, Math.atan2(rightX, rightZ)),
-		place('lantern', at(-2.35, -0.12).x, TABLE_TOP, at(-2.35, -0.12).z),
-		...onWall(terrain, ['bookshelf'], at(-3.15, 0.7), 0.2, [0]),
-		// Head to the wall: a bed's origin is its middle, so its back is half its length behind it.
-		...onWall(terrain, ['bed'], at(-2.3, 1.7), PROP_FOOTPRINT.bed!.d),
-		// In the far corner, leaving room to stand on either side of the bed.
-		place('trunk', at(-3.2, -1.1).x, 0, at(-3.2, -1.1).z),
-		...onWall(terrain, ['broom'], at(-1.05, -1.15), BROOM_REACH * 2),
-	];
-	const road = roadCells(terrain, door);
-	const along = Math.atan2(door.dx, door.dz);
-	const across = Math.atan2(rightX, rightZ);
-	const spot = (prop:PropID, forward:number, right:number, yaw:number, radius:number):DressingProp | null => {
-		const p = at(forward, right);
-		return openGround(terrain, road, p.x, p.z, radius) ? place(prop, p.x, 0, p.z, yaw) : null;
-	};
-	// Halfway down the path: a work yard on one side, the well on the other. Woodpile against the house.
-	const roadside = [
-		spot('wheelbarrow', 4.6, 2.4, along, 0.8),
-		spot('crate', 5.6, 3.3, along + 0.3, 0.35),
-		spot('sacks', 4.1, 3.5, 0, 0.4),
-		...onWall(terrain, ['woodpile'], at(-1.6, 3.6), 0.45),
-		spot('weaponRack', 4.6, -1.8, across, 0.5),
-		// Near the house, not the river: you dig a well where you live.
-		spot('well', 3.2, -3.4, 0, 0.75),
-	].filter((p):p is DressingProp => p !== null);
-	return [...yard, ...room, ...roadside];
+export function planProps(terrain:GlyphTerrain):DressingProp[] {
+	return [...stallProps(terrain), ...glyphProps(terrain), ...windowProps(terrain)];
 }
 
 /** Curtains on the inside of every window: the side whose floor is a room's boards. */
@@ -274,7 +216,7 @@ function windowProps(terrain:GlyphTerrain):DressingProp[] {
 				return;
 			}
 			const c = chunk.worldCellCenter(lx, lz);
-			const off = WALL_THICKNESS / 2 + 0.02;
+			const off = wallStyle(tile).thickness / 2 + 0.02;
 			out.push(place('curtains', c.x + ax * inward * off, 0, c.z + az * inward * off, yawToward(-ax * inward, -az * inward)));
 		});
 	}
@@ -395,29 +337,6 @@ export function onWall(terrain:GlyphTerrain, props:PropID[], p:XZ, depth:number,
 		}
 	}
 	return best ? props.map((prop, i) => place(prop, best.x, heights[i] ?? 0, best.z, best.yaw)) : [];
-}
-
-/** Lawn under a circle of `radius`, off the path, and at least a meter from water. */
-function openGround(terrain:GlyphTerrain, road:XZ[], x:number, z:number, radius:number):boolean {
-	const onRoad = (px:number, pz:number):boolean => road.some((c) => Math.abs(c.x - px) < 0.5 + radius && Math.abs(c.z - pz) < 0.5 + radius);
-	if (onRoad(x, z)) {
-		return false;
-	}
-	for (let i = 0; i <= 8; i++) {
-		const a = (i / 8) * Math.PI * 2;
-		for (const [r, want] of [[i === 8 ? 0 : radius, 'grass'], [radius + 1, 'dry']] as const) {
-			const px = x + (i === 8 ? 0 : Math.cos(a) * r);
-			const pz = z + (i === 8 ? 0 : Math.sin(a) * r);
-			const tile = terrain.tileAtWorld(px, pz);
-			if (want === 'grass' && (!tile || tile.blocked || tile.def !== 'grass')) {
-				return false;
-			}
-			if (want === 'dry' && tile && TERRAIN[tile.def].water) {
-				return false;
-			}
-		}
-	}
-	return true;
 }
 
 let clearedFor:ScenePlan | undefined;

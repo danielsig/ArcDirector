@@ -1,5 +1,6 @@
 import type { Component, XZ, ChunkCoord } from '@arc-director/kindling';
 import type { BesideProp } from '../kit/props/dressing-plan';
+import { wallStyle, type WallStyle } from '../kit/walls/thin-wall';
 import { CHUNK_SIZE } from './constants';
 import { DemoChunk, type ChunkEntity, type Tile } from './demo-chunk';
 import { TERRAIN, type TerrainDef } from './terrain-kinds';
@@ -9,6 +10,8 @@ export type TerrainLegend = {
 	height:number;
 	blocked?:boolean;
 	flow?:XZ;
+	/** A thin wall's look, thickness and height. */
+	wall?:WallStyle;
 };
 
 export type EntityLegend = {
@@ -27,6 +30,8 @@ export type EntityLegend = {
 	components?:(new ()=>Component)[];
 	/** A door's house: what its roof is made of. Thatch when unset. */
 	roof?:RoofStyle;
+	/** A door's house: the shape of its roof. A gable when unset. */
+	roofShape?:RoofShape;
 	/** A door's house: `false` for no chimney. Houses 5 m wide or more have one when unset. */
 	chimney?:boolean;
 	/** Radians. Turns a prop glyph or a stall; otherwise it faces off a wall it stands against. */
@@ -62,6 +67,9 @@ export type Wake = { x:number; z:number; spread?:number };
 /** What a house's roof is made of. */
 export type RoofStyle = 'thatch' | 'slate';
 
+/** A house's roof shape: two slopes with gable ends, four slopes, or flat behind a low parapet. */
+export type RoofShape = 'gable' | 'hip' | 'flat';
+
 /** Items made fresh into a chest or a pack: the def, the name everyone calls it by, and how many. */
 export type LootSpec = { defID:string; name:string; count?:number };
 
@@ -77,10 +85,11 @@ function isEntity(spec:TerrainLegend | EntityLegend):spec is EntityLegend {
 	return 'kind' in spec && spec.kind === 'entity';
 }
 
-/** A legend's tile as decoded: its def's kind copied on, blocked by default when it is a block (no deck). */
+/** A legend's tile as decoded: its def's kind copied on, blocked by default when it is a block (no deck); a styled wall as tall as its style, for sight. */
 export function tileOf(spec:TerrainLegend):Tile {
 	const { surface, deck, wade, climb } = TERRAIN[spec.def];
-	return { def: spec.def, height: spec.height, flow: spec.flow, surface, deck, wade, climb, blocked: spec.blocked ?? deck === undefined };
+	const top = spec.wall && wallStyle(spec).height;
+	return { def: spec.def, height: spec.height, flow: spec.flow, wall: spec.wall, top, surface, deck, wade, climb, blocked: spec.blocked ?? deck === undefined };
 }
 
 export type DecodedChunk = {

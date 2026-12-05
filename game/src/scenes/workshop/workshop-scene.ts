@@ -75,7 +75,7 @@ export const WORKSHOP:Scene = {
 	ambient: 'A quiet meadow.',
 	// What it made and what was refused shows in the chat from the journal, whatever it says it did.
 	hooks: { mayThink, tick: tellBuilds, goals: questGoals },
-	brief: `A blank slate. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and puts things down with spawn, move, copy and remove, and lays out towns, farms and forests with zone and road, by names, never numbers. It starts nothing unasked.`,
+	brief: `A blank slate. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and puts things down with spawn, move, copy and remove, and lays out towns, farms and forests with zone, road and river, by names, never numbers. It starts nothing unasked.`,
 	direct: (host, director) => director
 		.onThought((event) => countThought(host, event))
 		// What the player can do with what is built (`playerKit`).

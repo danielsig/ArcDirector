@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { ChunkBound, GameObject, register, solidMesh } from '@arc-director/kindling';
+import { ChunkBound, GameObject, inBounds, register, solidMesh } from '@arc-director/kindling';
 import { BoxCollider, Named } from '../../engine/components';
+import { CELL_SIZE } from '../../world/constants';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
-import { WALL_HEIGHT } from '../../world/constants';
-import type { RoofStyle } from '../../world/decode-glyph-chunk';
+import type { RoofShape, RoofStyle } from '../../world/decode-glyph-chunk';
 import { natureReady } from '../../render/nature';
 import { plankMat, slateMat, thatchMat, toon } from '../../render/toon';
 import { Door } from '../door/door';
@@ -75,37 +75,74 @@ function triMesh(
 	return solidMesh(geo, mat);
 }
 
+/** How much wider than its wall line a roof is: the gables at its ends stand just outside the wall boards. */
+const GABLES_OUT = 0.18;
+
+/** How high a flat roof's parapet stands over its deck, and how thick it is, in meters. */
+const PARAPET = { height: 0.35, thickness: 0.16 };
+
 /**
- * A house's roof over a wall line `halfW` × `halfD` meters from its middle (walls, window and door are
- * tiles): gables stand on the line, the roof overhangs it, thatched or in slate. With `chimney`, a house 5 m wide or
+ * A roof over a wall line `halfW` × `halfD` meters from its middle (walls, window and door are tiles), its
+ * ridge along `halfW`, its eaves `eaveY` up, thatched or in slate, in one of three shapes: a gable roof's gables stand on the
+ * line and it overhangs the rest; a hip roof slopes down on all four sides at the same pitch, overhanging all
+ * round; a flat roof is a deck on the wall tops behind a low wooden parapet, open where `isRoofed` (round its middle)
+ * says another roof goes on. With `chimney`, a house 5 m wide or
  * more has one.
  */
-function createRoofMesh(halfW:number, halfD:number, style:RoofStyle = 'thatch', chimney = true):THREE.Group {
+function createRoofMesh(halfW:number, halfD:number, eaveY:number, style:RoofStyle, shape:RoofShape, chimney:boolean, isRoofed:(x:number, z:number)=>boolean):THREE.Group {
 	// Own copies: the roof fades when the player walks under it.
 	const wood = plankMat().clone();
 	const thatch = style === 'slate' ? slateMat().clone() : thatchMat().clone();
 	const g = new THREE.Group();
 	const hw = halfW + 0.3;
 	const hd = halfD + 0.45;
-	const eaveY = WALL_HEIGHT;
-	// The same pitch on any house.
-	const ridgeY = eaveY + halfD * 0.5;
+	// The same pitch on any house; the ridge of a hip roof stops as far short of each end as the eave is from it.
+	const ridgeY = shape === 'flat' ? eaveY : eaveY + halfD * 0.5;
+	const ridgeX = shape === 'hip' ? Math.max(0, hw - hd) : hw;
 	const eave = (x:number, z:number):THREE.Vector3 => new THREE.Vector3(x, eaveY, z);
 	const ridge = (x:number):THREE.Vector3 => new THREE.Vector3(x, ridgeY, 0);
 
 	const roof = new THREE.Group();
 	roof.name = 'roof';
-	// roof top
-	roof.add(quadMesh(eave(-hw, hd), eave(hw, hd), ridge(hw), ridge(-hw), thatch, 2, 1.45));
-	roof.add(quadMesh(eave(hw, -hd), eave(-hw, -hd), ridge(-hw), ridge(hw), thatch, 2, 1.45));
-	// roof sides
-	roof.add(triMesh(eave(-halfW, -hd), eave(-halfW, hd), ridge(-halfW), wood, 1, 1));
-	roof.add(triMesh(eave(halfW, hd), eave(halfW, -hd), ridge(halfW), wood, 1, 1));
+	if (shape === 'flat') {
+		const box = (w:number, h:number, d:number, x:number, y:number, z:number, mat:THREE.Material):THREE.Mesh => {
+			const mesh = solidMesh(new THREE.BoxGeometry(w, h, d), mat);
+			mesh.position.set(x, y + h / 2, z);
+			return mesh;
+		};
+		// On the wall line itself, which `halfW` passes by half the gables' reach.
+		const lineW = halfW - GABLES_OUT / 2;
+		const [t, p] = [PARAPET.thickness, PARAPET.height];
+		roof.add(box(lineW * 2, 0.1, halfD * 2, 0, eaveY, 0, thatch));
+		// A parapet along each side, half a cell at a time, wherever no other wing's roof goes on past it.
+		for (const [ox, oz] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+			const [reach, along] = ox === 0 ? [halfD, lineW] : [lineW, halfD];
+			const n = Math.max(1, Math.round((4 * along) / CELL_SIZE));
+			const seg = (2 * along) / n;
+			const at = (s:number, out:number):[number, number] => (ox === 0 ? [s, oz * out] : [ox * out, s]);
+			for (let k = 0, from = 0; k <= n; k++) {
+				if (k < n && !isRoofed(...at(-along + (k + 0.5) * seg, reach + t))) {
+					continue;
+				}
+				const [x, z] = at(-along + ((from + k) / 2) * seg, reach);
+				const len = (k - from) * seg + t;
+				if (k > from) {
+					roof.add(box(ox === 0 ? len : t, p, ox === 0 ? t : len, x, eaveY, z, wood));
+				}
+				from = k + 1;
+			}
+		}
+	}
+	else {
+		// The slopes front and back, then the ends: a gable roof's wooden gables, or a hip roof's two more slopes.
+		roof.add(quadMesh(eave(-hw, hd), eave(hw, hd), ridge(ridgeX), ridge(-ridgeX), thatch, 2, 1.45));
+		roof.add(quadMesh(eave(hw, -hd), eave(-hw, -hd), ridge(-ridgeX), ridge(ridgeX), thatch, 2, 1.45));
+		const [endX, apexX, end] = shape === 'hip' ? [hw, ridgeX, thatch] : [halfW, halfW, wood];
+		roof.add(triMesh(eave(-endX, -hd), eave(-endX, hd), ridge(-apexX), end, 1, 1));
+		roof.add(triMesh(eave(endX, hd), eave(endX, -hd), ridge(apexX), end, 1, 1));
+	}
 
 	g.add(roof);
-
-	g.userData.roofHalfW = halfW;
-	g.userData.roofHalfD = halfD;
 	if (!chimney || halfW < 2.5) {
 		return g;
 	}
@@ -121,27 +158,43 @@ function createRoofMesh(halfW:number, halfD:number, style:RoofStyle = 'thatch', 
 	return g;
 }
 
-/** How much wider than its wall line a roof is: the gables at its ends stand just outside the wall boards. */
-const GABLES_OUT = 0.18;
-
-/** Each house on the chunk: its roof (sized to its wall line), its inside, its name, and its door told whose it is. */
+/** Each house on the chunk: its roofs (one a wing, sized to its wall line), its inside, its name, and its door told whose it is. */
 export const house:Thing = {
 	defs: ['door', 'door_flipped'],
 	spawn: (world, chunk) => findBuildings([chunk]).forEach((b) => spawnHouse(world, chunk, b)),
 };
 
-/** House `b` on `chunk`: its roof, its inside and its name, and its door told whose it is. */
+/** House `b` on `chunk`: its roofs, its inside and its name, and its door told whose it is. */
 export function spawnHouse(world:DemoWorld, chunk:DemoChunk, b:Building):GameObject {
 	const name = b.name || `House_${chunk.id}_${b.door.localX}_${b.door.localZ}`;
-	const [w, d] = [b.walls.maxX - b.walls.minX + GABLES_OUT, b.walls.maxZ - b.walls.minZ];
-	const meshID = `roof:${w}x${d}:${b.roof}:${b.chimney ? 'chimney' : 'bare'}`;
-	register(meshID, () => (natureReady() ? createRoofMesh(w / 2, d / 2, b.roof, b.chimney) : undefined));
+	const [cx, cz] = [(b.walls.minX + b.walls.maxX) * 0.5, (b.walls.minZ + b.walls.maxZ) * 0.5];
+	// Each wing's roof runs its ridge along its longer side (a flat one along X), the gables at its ends; the first wing has the chimney.
+	const roofs = b.wings.map((w, i) => {
+		const [width, depth] = [w.maxX - w.minX, w.maxZ - w.minZ];
+		const isTurned = b.roofShape !== 'flat' && depth > width;
+		return { x: (w.minX + w.maxX) * 0.5 - cx, z: (w.minZ + w.maxZ) * 0.5 - cz, isTurned, along: (isTurned ? depth : width) + GABLES_OUT, across: isTurned ? width : depth, chimney: b.chimney && i === 0 };
+	});
+	const meshID = `roof:${roofs.map((r) => `${r.x},${r.z},${r.along}x${r.across}${r.isTurned ? 'z' : 'x'}${r.chimney ? 'c' : ''}`).join(';')}:${b.wallHeight}:${b.roof}:${b.roofShape}`;
+	register(meshID, () => {
+		if (!natureReady()) {
+			return undefined;
+		}
+		const g = new THREE.Group();
+		for (const r of roofs) {
+			const isRoofed = (x:number, z:number):boolean => b.wings.some((w) => inBounds(w, cx + r.x + x, cz + r.z + z));
+			const wing = createRoofMesh(r.along / 2, r.across / 2, b.wallHeight, b.roof, b.roofShape, r.chimney, isRoofed);
+			wing.position.set(r.x, 0, r.z);
+			wing.rotation.y = r.isTurned ? Math.PI / 2 : 0;
+			g.add(wing);
+		}
+		return g;
+	});
 	const go = new GameObject(name, 'Building');
-	go.transform.localPosition = { x: (b.walls.minX + b.walls.maxX) * 0.5, y: 0, z: (b.walls.minZ + b.walls.maxZ) * 0.5 };
+	go.transform.localPosition = { x: cx, y: 0, z: cz };
 	go.addComponent(DemoMeshRenderer, { meshID });
 	go.addComponent(BoxCollider, { size: { x: 0.4, y: 1, z: 0.4 }, solid: false, isTrigger: true });
 	go.addComponent(Named, { id: name });
-	go.addComponent(Interior, { bounds: { ...b.inside }, facing: { x: b.out.dx, z: b.out.dz } });
+	go.addComponent(Interior, { bounds: { ...b.inside }, wings: b.wings.map((w) => ({ ...w })), facing: { x: b.out.dx, z: b.out.dz } });
 	go.addComponent(ChunkBound, { chunkID: chunk.id });
 	world.add(go);
 	const leaf = b.door.name ? world.findNamed(b.door.name)?.getComponent(Door) : undefined;

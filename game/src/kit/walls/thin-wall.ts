@@ -1,5 +1,5 @@
 import { inBounds, SIDE_OFFSETS, SIDES, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { CELL_SIZE } from '../../world/constants';
+import { CELL_SIZE, WALL_HEIGHT } from '../../world/constants';
 import type { DemoChunk, Tile } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { TERRAIN } from '../../world/terrain-kinds';
@@ -14,21 +14,50 @@ import { TERRAIN } from '../../world/terrain-kinds';
 /** A timber wall's thickness, in meters. */
 export const WALL_THICKNESS = 0.16;
 
+/** What a thin wall is made of: boards or stone; or a fence, of pickets or of rails between posts. */
+export type WallLook = 'plank' | 'stone' | 'picket' | 'rail';
+
+/** How a thin wall is built, as its legend gives it (`TerrainLegend.wall`): its look, and its thickness and height in meters, each its look's own when unset. */
+export interface WallStyle {
+	look?:WallLook;
+	thickness?:number;
+	height?:number;
+}
+
+/** Each look's thickness and height. A fence is low enough to see over. */
+const LOOKS:Record<WallLook, { thickness:number; height:number }> = {
+	plank: { thickness: WALL_THICKNESS, height: WALL_HEIGHT },
+	stone: { thickness: 0.3, height: WALL_HEIGHT },
+	picket: { thickness: 0.08, height: 0.95 },
+	rail: { thickness: 0.12, height: 1.15 },
+};
+
+/** A thin wall's style with every field filled in (boards when it names none). */
+export function wallStyle(tile:{ wall?:WallStyle } | undefined):Required<WallStyle> {
+	const look = tile?.wall?.look ?? 'plank';
+	return { look, thickness: tile?.wall?.thickness ?? LOOKS[look].thickness, height: tile?.wall?.height ?? LOOKS[look].height };
+}
+
+/** Whether a style is a fence: a line round a yard, never a house's wall. */
+export const isFence = ({ look }:WallStyle):boolean => look === 'picket' || look === 'rail';
+
 /** The opening of a `window` tile: its width along the wall, and its sill and head heights. */
 export const WINDOW = { width: 0.64, sill: 0.95, top: 1.8 } as const;
 
 /** The tile a side over from `at`. */
 const beside = (at:TileCoord, side:Side):TileCoord => ({ tx: at.tx + SIDE_OFFSETS[side].tx, tz: at.tz + SIDE_OFFSETS[side].tz });
 
-/** Whether a wall runs on into this tile: any wall but water, or a doorway. */
-function joinsWall(terrain:GlyphTerrain, at:TileCoord):boolean {
+/** Whether a wall runs on into this tile: any wall but water, or a doorway; a fence only when `isFromFence`, so a house's wall sends no stub out along the fence that meets it. */
+function joinsWall(terrain:GlyphTerrain, at:TileCoord, isFromFence:boolean):boolean {
 	const tile = terrain.tileAt(at);
-	return !!tile && ((tile.blocked && tile.def !== 'water') || terrain.entitiesAt(at).some((e) => e.def.startsWith('door')));
+	const isWall = !!tile?.blocked && tile.def !== 'water' && (isFromFence || !TERRAIN[tile.def].thin || !isFence(wallStyle(tile)));
+	return isWall || terrain.entitiesAt(at).some((e) => e.def.startsWith('door'));
 }
 
 /** The sides a thin wall runs out to from the middle of its tile, its neighbors read across chunk borders. */
 export function wallSides(terrain:GlyphTerrain, at:TileCoord):Side[] {
-	return SIDES.filter((side) => joinsWall(terrain, beside(at, side)));
+	const isFromFence = isFence(wallStyle(terrain.tileAt(at)));
+	return SIDES.filter((side) => joinsWall(terrain, beside(at, side), isFromFence));
 }
 
 /** A run straight through the tile (west–east or north–south), as a window needs; else `undefined`. */
@@ -37,10 +66,10 @@ export function straightRun(terrain:GlyphTerrain, at:TileCoord):'x' | 'z' | unde
 	return sides === 'east west' ? 'x' : sides === 'north south' ? 'z' : undefined;
 }
 
-/** The wall's solid boxes, world XZ: an arm from the middle out to each side it runs to (a post when none). */
+/** The wall's solid boxes, world XZ, as thick as its style: an arm from the middle out to each side it runs to (a post when none). */
 export function thinWallBoxes(terrain:GlyphTerrain, at:TileCoord):Bounds[] {
 	const c = terrain.tileCenter(at);
-	const t = WALL_THICKNESS / 2;
+	const t = wallStyle(terrain.tileAt(at)).thickness / 2;
 	const r = CELL_SIZE / 2;
 	const arms = wallSides(terrain, at).map((side) => SIDE_OFFSETS[side]);
 	return (arms.length > 0 ? arms : [{ tx: 0, tz: 0 }]).map(({ tx: dx, tz: dz }) => ({
@@ -108,7 +137,7 @@ export function wallFloors(terrain:GlyphTerrain, at:TileCoord):FloorQuarter[] {
 
 /** How far past its cell's edge a wall's face stands: none for a solid block, nearly half a cell for a thin wall. */
 export function wallFaceInset(tile:Tile | undefined):number {
-	return tile && TERRAIN[tile.def].thin ? CELL_SIZE / 2 - WALL_THICKNESS / 2 : 0;
+	return tile && TERRAIN[tile.def].thin ? CELL_SIZE / 2 - wallStyle(tile).thickness / 2 : 0;
 }
 
 /** The floor quarters under this chunk's thin walls whose floor is one `keep` takes. */

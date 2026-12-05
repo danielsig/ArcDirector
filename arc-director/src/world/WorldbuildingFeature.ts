@@ -23,11 +23,11 @@ import { pay } from './deal.js';
 import { faceAt, FORMATION_PACES, formationOffsets, readFacing, stepToward, type FaceSpec } from './formation.js';
 import { axesOf, poseOf } from './lookup.js';
 import { areaShape, baseSpot, defaultShapes, groundAt, liesWithin, pathOf, scatterGap, scatterOffsets, type ShapeSource, type SpotAsk } from './placement.js';
-import { Ground, renameBase, withGround } from './points.js';
+import { areaGround, Ground, renameBase, withGround, type GroundNames } from './points.js';
 import { SpotNet } from './SpotNet.js';
 import { add, distance, unit } from './vec.js';
 import { type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
-import { Formation, PersonaPart, type BuildStep, type CharacterKind, type Dial, type Facing, type Made, type PlaceRow, type Placement, type Settled, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
+import { Formation, PlacePart, PersonaPart, type BuildStep, type CharacterKind, type Dial, type Facing, type Made, type PlaceRow, type Placement, type Settled, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
 
 /** How many places beyond its sight a gamemaster with a vantage is told of. */
 const FARTHER = 8;
@@ -141,6 +141,16 @@ export const WORLDBUILDING_VERB_DEFS = {
 	remove: { args: { thing: 'id' }, help: 'takes a thing or a character away', channel: Channel.None },
 	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'expands the map: open ground, width by depth cells, made where there was none (past the map\'s edge, through woods); bare grass, no walls or roof: dig(NorthField, width=10, depth=8, from=Well, toward=north, distance=12); dig(Yard, width=5, depth=4, in=NorthField)', channel: Channel.None },
 	tune: { args: { dial: 'string', to: 'string' }, help: 'sets a dial within its range, to one of its options, or true or false: tune(night_wolves, to=true)', channel: Channel.None },
+	furnish: {
+		args: { place: 'string[]', part: { kind: 'string?', names: Object.values(PlacePart) } },
+		help: 'new furniture for a building or room, part=outside its grounds only: furnish(Hut, part=outside); furnish(HutBedroom)',
+		channel: Channel.None,
+	},
+	clear: {
+		args: { place: 'string[]', except: 'string[]?' },
+		help: 'takes the furniture out of a building or room but for the except kinds: clear(HutBedroom); clear([Hut, Mill], except=[Bed])',
+		channel: Channel.None,
+	},
 } as const satisfies Record<string, VerbDef>;
 
 /** {@link WorldbuildingFeature}'s settings. */
@@ -152,15 +162,15 @@ export interface WorldbuildingOptions<TCtx = unknown> {
 	/** How many paces a spot of the ground is across ({@link Worldbuilding.getGround}), a whole number of 4 or more. Default 10. */
 	spots?:number;
 	/**
-	 * The land plan: with it and the host's `land`, a builder lays out zones of these kinds on named landmarks (`zone`)
-	 * and joins them (`road`), and is shown the landmarks and kinds in place of the spots. Landmarks and zones are places
-	 * the other verbs put things by.
+	 * The land plan: with it and the host's `land`, a builder lays out zones of these kinds on named landmarks (`zone`),
+	 * joins them (`road`), runs rivers (`river`), and is shown the landmarks and kinds in place of the spots. Landmarks,
+	 * zones and a grid zone's lots are places the other verbs put things by.
 	 */
 	land?:LandSurveyOptions;
 }
 
 /** A change to make: what the host did, the IDs it made, and what its maker is told besides. Its `undo` leaves what `kept` names of them. */
-type Applied = Omit<Made, 'undo'> & { undo?:(kept?:ReadonlySet<string>)=>void; ids?:string[]; note?:string };
+type Applied = Omit<Made, 'undo'> & { undo?:(kept?:ReadonlySet<string>)=>void; ids?:string[] };
 
 /** A change that can be taken back: who made it, and what it made or moved, as found then. */
 interface Built<TCtx> {
@@ -186,9 +196,9 @@ interface Relation {
 type Placer = (i:number)=>Settled<unknown> | NamingText;
 
 /**
- * The world-building verbs (`withWorldbuilding`): `spawn`, `move`, `copy`, `remove`, `dig`, `tune`, each there
+ * The world-building verbs (`withWorldbuilding`): `spawn`, `move`, `copy`, `remove`, `dig`, `tune`, `furnish`, `clear`, each there
  * when the host gives the callback it runs on ({@link Worldbuilding}), placed by names (`Placement`), never by numbers.
- * With a land plan (its `land` option), `zone` and `road` lay out land on named landmarks ({@link LandSurvey}).
+ * With a land plan (its `land` option), `zone`, `road` and `river` lay out land on named landmarks ({@link LandSurvey}).
  * Every change is journaled with the seed it was made with and replayed on load, but for what the game saves itself
  * (`isSavedByGame`). A character's kind is a body the host makes and a character the library adds. Steps chained with
  * `&&` stand or fall together: when one fails, the changes its chain already made are taken back. A game takes back all
@@ -299,7 +309,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override install():void {
 		const host = this._host;
 		const given:Record<keyof typeof WORLDBUILDING_VERB_DEFS, unknown> = {
-			spawn: host.spawn && host.getKinds, move: host.move, copy: host.copy, remove: host.remove, dig: host.dig, tune: host.getDials,
+			spawn: host.spawn && host.getKinds, move: host.move, copy: host.copy, remove: host.remove, dig: host.dig, tune: host.getDials, furnish: host.furnish, clear: host.clear,
 		};
 		const params = this.paramArgs();
 		this.director.withVerbs((v) => {
@@ -601,6 +611,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		else {
 			this._journal.splice(this._journal.indexOf(step), 1);
 		}
+		this.markHandBuilt();
 		return back;
 	}
 
@@ -639,12 +650,28 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		this._land?.load(save?.landmarks);
 		const world = this.director.world;
 		if (!world || this._journal.length === 0) {
+			this.markHandBuilt();
 			return;
 		}
-		for (const step of this._journal) {
+		// Each step finds the lots as it found them live: a stock thing it moves is still on its lot.
+		this._journal.forEach((step, i) => {
+			this.markHandBuilt(this._journal.slice(0, i), step);
 			this.apply(step, world, true);
-		}
+		});
+		this.markHandBuilt();
 		this._host.commit?.();
+	}
+
+	/**
+	 * The land's lots built on by hand ({@link LandSurvey.setHandBuilt}), which no fill takes: those the places of `done`
+	 * and `doing` name, and those the things `done` moved or removed are named after, as they are the hand's now.
+	 */
+	private markHandBuilt(done:readonly BuildStep[] = this._journal, doing?:BuildStep):void {
+		if (this.landShown()) {
+			const words = (steps:readonly BuildStep[], keys:readonly string[]):string[] => steps.flatMap(({ args }) => keys.flatMap((key) => [args[key] ?? []].flat())).filter((word) => typeof word === 'string');
+			const things = done.filter((step) => step.verb === 'move' || step.verb === 'remove');
+			this._land!.setHandBuilt(words([...done, ...doing ? [doing] : []].filter((step) => !LAND_VERBS.includes(step.verb)), NAMING), words(things, ['thing']));
+		}
 	}
 
 	/** One world-making step by `call.runner`: refused, or made, journaled and joined to its chain. */
@@ -675,11 +702,15 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				step.poses = [back.was!];
 			}
 		}
+		// A lot it builds on is cleared of its stock thing first, so what it puts there has the room.
+		this.markHandBuilt(this._journal, step);
 		const done = this.apply(step, world, false, runner);
+		this._journal.push(...done.ok ? [step] : []);
+		// The lot of a stock thing it moved or took away is the hand's from here on.
+		this.markHandBuilt();
 		if (!done.ok) {
 			return fail(done.reason ?? 'refused');
 		}
-		this._journal.push(step);
 		if (runner.mind) {
 			this._acts.set(runner.id, [...this._acts.get(runner.id) ?? [], step]);
 		}
@@ -702,8 +733,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 */
 	private apply(step:BuildStep, given:HostWorld<unknown>, replay:boolean, by?:ArcRunner<TCtx>):Applied {
 		const host = this._host;
-		// The ground is named too: its spots, the land's landmarks and zones, and the points off anything.
-		const world = withGround(given, this.spots(), this.landShown() ? this._land : undefined);
+		// The ground is named too: its spots, the land's landmarks and zones, the host's places of the ground, and the points off anything.
+		const world = withGround(given, this.spots(), this.landShown() ? this._land : undefined, this.groundPlaces(given));
 		const args = step.args;
 		// What the game's own save holds is not made again; a spawned character is still the library's to add.
 		const saved = replay && !!host.isSavedByGame?.(step);
@@ -712,6 +743,12 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		if (LAND_VERBS.includes(step.verb)) {
 			return this._land!.apply(step, replay, world);
+		}
+		if (step.verb === 'furnish') {
+			return host.furnish!(placesOf(args), step.seed, Object.values(PlacePart).find((part) => part === args.part));
+		}
+		if (step.verb === 'clear') {
+			return host.clear!(placesOf(args), exceptOf(args));
 		}
 		const kinds = this._host.getKinds?.() ?? {};
 		const kind = kinds[String(args.kind)];
@@ -874,6 +911,14 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		return { from: find(ask.from), toward, distance: ask.distance, in: ask.in, by: find(ask.by), under: find(ask.under), against, on: find(ask.on), ...ask.path ? { path: ask.path } : {} };
 	}
 
+	/** The host's places of the ground ({@link Worldbuilding.getGroundPlace}), each the rectangle it covers. */
+	private groundPlaces(world:HostWorld<unknown>):GroundNames {
+		return { find: (name) => {
+			const place = this._host.getGroundPlace?.(name);
+			return place && areaGround(place.point, place.width, place.depth, axesOf(world));
+		} };
+	}
+
 	/** What each thing is made of (the game's shapes, else a box by what it is), and the crowd's spacing that scales those boxes. */
 	private shapeSource(world:HostWorld<unknown>):ShapeSource {
 		const spacing = internalsOf(this.director).worldVerbs.crowd?.spacing ?? 1;
@@ -933,6 +978,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const undo = (kept?:ReadonlySet<string>):void => undos.reverse().filter(([id]) => !kept?.has(id)).forEach(([, u]) => u());
 		const runners = internalsOf(this.director).runners;
 		const feeling = str(args.feeling);
+		const notes:string[] = [];
 		for (const [i, id] of ids.entries()) {
 			if (!saved) {
 				const at = placer(i);
@@ -943,8 +989,11 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 					const why = made.reason;
 					return { ...made, reason: (named) => `${name}: ${why === undefined ? 'not made' : showNamingText(why, named)}` };
 				}
-				undos.push([id, made.undo ?? (() => undefined)]);
-				this._newest.set(name, id);
+				// Kept in the step, so what it says it made, and a replay, go by that name.
+				ids[i] = made.id ?? id;
+				undos.push([ids[i], made.undo ?? (() => undefined)]);
+				notes.push(...made.note ? [made.note] : []);
+				this._newest.set(name, ids[i]);
 			}
 			if (kind.type === 'character' && !runners.specs.has(id)) {
 				const own = this.characterSpec(kind, id, args);
@@ -972,7 +1021,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				}
 			}
 		}
-		return { ok: true, undo, ids, ...left.length > 0 ? { note: `${name} takes no ${left.join(' or ')}: left out` } : {} };
+		notes.push(...left.length > 0 ? [`${name} takes no ${left.join(' or ')}: left out`] : []);
+		return { ok: true, undo, ids, ...notes.length > 0 ? { note: notes.join('; ') } : {} };
 	}
 
 	/**
@@ -1074,13 +1124,13 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const lower = name.toLowerCase();
 		const isSame = (id:string):boolean => id.toLowerCase() === lower;
 		return this.isKind(name) || !!this.director.collective(name) || [...internalsOf(this.director).runners.specs.keys()].some(isSame)
-			|| !!this._host.getPlaces?.().some((place) => isSame(place.id)) || this._journal.some((step) => idsOf(step).some(isSame));
+			|| !!this._host.getPlaces?.().some((place) => isSame(place.id)) || !!this._host.getGroundPlace?.(name) || this._journal.some((step) => idsOf(step).some(isSame));
 	}
 
 	/** `id` as the gamemaster wrote it, its number (`Wolf7`) counted as its base name's highest so far; the next number where something has it. */
 	private claimID(id:string):string {
 		const [, base, n] = id.match(/^(.*\D)(\d+)$/) ?? [];
-		const isTaken = internalsOf(this.director).runners.specs.has(id) || this._host.getPlaces?.().some((place) => place.id === id)
+		const isTaken = internalsOf(this.director).runners.specs.has(id) || this._host.getPlaces?.().some((place) => place.id === id) || !!this._host.getGroundPlace?.(id)
 			// A world may find it by a part of it (`CottageBench` as `Cottage`): only what was made by it has it.
 			|| (this.director.world!.find(id) !== undefined && this._journal.some((step) => idsOf(step).includes(id)));
 		if (base || isTaken) {
@@ -1177,10 +1227,25 @@ function actOf(step:BuildStep):string {
 		case 'zone':
 			return `laid out ${String(args.name)}`;
 		case 'road':
-			return `made a road from ${String(args.a)} to ${String(args.b)}`;
+		case 'river':
+			return `made a ${verb} from ${String(args.a)} to ${String(args.b)}`;
+		case 'furnish':
+			return `furnished ${placesOf(args).join(', ')}${args.part === undefined ? '' : ` ${String(args.part)}`}`;
+		case 'clear':
+			return `cleared ${placesOf(args).join(', ')}${exceptOf(args).length === 0 ? '' : ` but for ${exceptOf(args).join(', ')}`}`;
 		default:
 			return `set ${String(args.dial)} to ${String(args.to)}`;
 	}
+}
+
+/** The places a `furnish` or a `clear` names, one or a list. */
+function placesOf(args:Record<string, JsonValue>):string[] {
+	return [args.place ?? []].flat().map(String);
+}
+
+/** The kinds a `clear` keeps, none or a list. */
+function exceptOf(args:Record<string, JsonValue>):string[] {
+	return [args.except ?? []].flat().map(String);
 }
 
 /** How many a `spawn` makes: `count`, at least 1. */

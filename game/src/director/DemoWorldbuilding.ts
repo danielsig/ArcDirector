@@ -1,19 +1,21 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { Border, On, pascalCase, PersonaPart, type BuildStep, type GroundFacts, type LandArea, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type RoomSpec, type Settled, type Spot, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, type BuildStep, type Compass, type GroundFacts, type GroundPlace, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type RoomSpec, type Settled, type Spot, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import { BoxCollider, HumanBody, idOf, Named } from '../engine/components';
 import { CAMPFIRE_ACROSS } from '../kit/campfire/campfire';
-import { FURNITURE, Prop, propWord, syncFurniture } from '../kit/furniture/furniture';
+import { FURNITURE, Prop, propWord } from '../kit/furniture/furniture';
 import { onWall, PROP_FOOTPRINT, PROP_IDS, propKey, WALL_MOUNTED, type PropID } from '../kit/props/dressing-plan';
 import { CHEST_SIZE } from '../kit/chests/chest';
 import { Door } from '../kit/door/door';
+import { boxShell, BUILDING_KINDS, HOUSE, planHouse, type BuildingLook, type HousePlan, type HouseSpec } from '../kit/houses/building-kinds';
 import { findBuildings } from '../kit/houses/buildings';
+import { clearFurniture, houseSpaces, refurnish } from '../kit/houses/furnishings';
 import { spawnHouse } from '../kit/houses/house';
 import { buildingOfDoor, Interior, sidePast } from '../kit/houses/interior';
 import { PILLAR_ACROSS } from '../kit/pillars/pillar';
 import { canStandOn, sensesOf, type Sense } from '../kit/thing';
-import { straightRun } from '../kit/walls/thin-wall';
+import { straightRun, type WallStyle } from '../kit/walls/thin-wall';
 import { THINGS } from '../kit/thing-registry';
 import { STANDING_TORCH_ACROSS } from '../kit/torches/torch';
 import { getDef, worthOf } from '../items/defs';
@@ -33,8 +35,8 @@ import type { GameHost } from './adapter';
 import type { FightRole } from './fight';
 import type { CharacterCtx } from './game-types';
 import { freeSpot, type Footprint } from './free-spot';
-import { findObject } from './names';
-import { CLIFFTOP, LAND_KINDS, PAVING } from './land-kinds';
+import { findObject, nameList } from './names';
+import { CLIFFTOP, LAND_KINDS, LINE_WIDTH, PAVING } from './land-kinds';
 
 /** A kind `spawn` puts down, and the legend `def` the kit spawns it from. */
 interface DemoKind extends ThingKind {
@@ -146,13 +148,20 @@ interface Opening {
 	undo:()=>void;
 }
 
-/** A house it built: where it stands and how big, what was in its walls as it was taken down, and what takes it down. */
+/**
+ * What a house is built from: a kind planned by its seed, named after the house and facing as it does (`planHouse`),
+ * or a fence raised into a house: the ring of walls round `width` by `depth` cells.
+ */
+type HouseBuild = Omit<HouseSpec, 'name' | 'facing'> | { ring:readonly [number, number] };
+
+/** A house it built: where it stands, what from and how big, what was in its walls as it was taken down, and what takes it down. */
 interface House {
 	at:Pose;
+	build:HouseBuild;
 	width:number;
 	depth:number;
 	openings?:readonly Opening[];
-	/** Its front door, when that is not the one the house makes in the middle of the side it faces. */
+	/** Its front door, when that is not the entry its plan makes. */
 	door?:FrontDoor;
 	undo:()=>void;
 }
@@ -253,6 +262,12 @@ const GROUND = {
 	examples: ['spawn(Woods, shape=round, from=Well, toward=east, distance=8, radius=3)'],
 } as const;
 
+/** Which part of a house `spawn` builds, as its param. */
+const PART = { kind: 'string?', names: Object.values(PlacePart) } as const;
+
+/** What `part` and `rooms` mean to `spawn`. */
+const PART_MEANINGS = { part: 'outside builds only the walls and roof; inside then adds the rooms, put in=that house', rooms: 'how many rooms' };
+
 /** Ground and buildings, made of the map's own tiles. */
 const BUILT_KINDS:Readonly<Record<string, DemoKind>> = {
 	Pond: { ...GROUND, def: 'water', land: BEYOND.water, help: 'water, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
@@ -265,8 +280,23 @@ const BUILT_KINDS:Readonly<Record<string, DemoKind>> = {
 	Gate: { type: 'thing', def: 'gate', build: 'gate', help: 'a way through a wall, put against=[Wall, side]' },
 	Window: { type: 'thing', def: 'window', build: 'window', help: 'a window in a house\'s wall, put against=[House, side]' },
 	Door: { type: 'thing', def: 'door', build: 'door', help: 'a door in a wall of a House or a Fence, put against=[Fence, side]' },
-	House: { type: 'thing', def: 'door', build: 'house', params: AREA, help: 'a wooden house with a roof, width by depth cells, its door on the side it faces' },
+	[HOUSE]: { type: 'thing', def: 'door', build: 'house', params: { ...AREA, rooms: { kind: 'number?', min: 1, max: 5, integer: true }, part: PART }, meanings: PART_MEANINGS, help: 'a wooden house with a roof, width by depth cells, one room unless rooms= says more, its door on the side it faces' },
+	...Object.fromEntries(Object.entries(BUILDING_KINDS).map(([name, kind]):[string, DemoKind] => [name, {
+		type: 'thing', def: 'door', build: 'house', help: kind.help, meanings: PART_MEANINGS,
+		params: { ...'rooms' in kind ? { rooms: { kind: 'number?', min: kind.rooms[0], max: kind.rooms[1], integer: true } } : {}, part: PART },
+	}])),
 };
+
+/** The glyphs of a house's plan. */
+const { wall: PLAN_WALL, window: PLAN_WINDOW, door: PLAN_DOOR, land: PLAN_LAND } = PLAN_GLYPHS;
+
+/** The side a house faces by the tile step out of its front. */
+function compassOf({ tx, tz }:TileCoord):Compass {
+	return tz < 0 ? 'north' : tz > 0 || tx === 0 ? 'south' : tx > 0 ? 'east' : 'west';
+}
+
+/** What a street is made of, which a house faces. */
+const STREETS = new Set(['floor', 'bridge']);
 
 const SIDES:readonly Side[] = ['north', 'south', 'east', 'west'];
 
@@ -289,6 +319,9 @@ const SIDE_SLACK = 0.1;
 
 /** What a wall put nowhere in particular is told. */
 const PATH_HINT = 'it runs from point to point, as through=[Player.north3_west3, Player.north3_east3], which is 3 paces north of the Player';
+
+/** What a house's insides built with no shell to build them in are told. */
+const SHELL_HINT = 'part=inside builds the rooms of a house built with part=outside, put in=it: spawn(Cottage, in=Mill, part=inside)';
 
 /** What a refusal of a spot with no open ground says to do, with a whole call. */
 const DIG_HINT = 'dig open ground there first, as dig(Clearing, width=8, depth=8, from=Well, toward=west, distance=10), then put it in=Clearing';
@@ -362,6 +395,11 @@ function boundsOfTiles(tiles:readonly TileCoord[]):TileRect {
 function areaAt(terrain:GlyphTerrain, [x, z]:readonly number[], width:number, depth:number):TileRect {
 	const from = terrain.tileCoordAt(x - (width * CELL_SIZE) / 2 + CELL_SIZE / 2, z - (depth * CELL_SIZE) / 2 + CELL_SIZE / 2);
 	return { minTX: from.tx, minTZ: from.tz, maxTX: from.tx + width - 1, maxTZ: from.tz + depth - 1 };
+}
+
+/** Whether tile `at` lies in `area`. */
+function isInRect(area:TileRect, { tx, tz }:TileCoord):boolean {
+	return tx >= area.minTX && tx <= area.maxTX && tz >= area.minTZ && tz <= area.maxTZ;
 }
 
 /** `area` and a cell round it. */
@@ -452,7 +490,7 @@ function openBorder(terrain:GlyphTerrain, map:TileRect, area:TileRect, clear:(at
 	const starts = dz === 0
 		? Array.from({ length: area.maxTZ - area.minTZ + 1 }, (unused, i) => ({ tx: dx > 0 ? area.maxTX : area.minTX, tz: area.minTZ + i }))
 		: Array.from({ length: area.maxTX - area.minTX + 1 }, (unused, i) => ({ tx: area.minTX + i, tz: dz > 0 ? area.maxTZ : area.minTZ }));
-	const isInMap = ({ tx, tz }:TileCoord):boolean => tx >= map.minTX && tx <= map.maxTX && tz >= map.minTZ && tz <= map.maxTZ;
+	const isInMap = (at:TileCoord):boolean => isInRect(map, at);
 	const spare = Math.max(0, starts.length - lanes);
 	for (let at of starts.slice(Math.floor(spare / 2), starts.length - Math.ceil(spare / 2)).filter((start) => !isInMap(start))) {
 		at = { tx: at.tx + dx, tz: at.tz + dz };
@@ -469,8 +507,8 @@ function openBorder(terrain:GlyphTerrain, map:TileRect, area:TileRect, clear:(at
 /** What a dug tile becomes. */
 const GRASS = BEYOND.meadow;
 
-/** Tiles across a road between zones. */
-const ROAD_WIDTH = 3;
+/** A footbridge's deck, where a road of the land plan crosses its river. */
+const BRIDGE = tileOf({ def: 'bridge', height: 0 });
 
 /** Paces from a point the land is read out to, each pace of the eight compass ways, for its facts: one height there is `flat`, water there a `coast`. */
 const FACT_REACH = 12;
@@ -500,6 +538,8 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	private readonly _under = new Map<number, Tile>();
 	/** The ground under each cell the land plan drew (by `gridKey`). */
 	private readonly _underLand = new Map<number, Tile>();
+	/** What the land plan's fill put on each lot, by the lot's name: the lot as it was, and what takes the thing away. */
+	private readonly _fills = new Map<string, { lot:LandLot; undo?:()=>void }>();
 
 	private readonly _templates:Readonly<Record<string, CharacterTemplate<CharacterCtx>>>;
 
@@ -647,16 +687,32 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 
 	/**
 	 * The land plan drawn again over `area`: each tile what the plan says (a zone's ground, a grid's street, a border's
-	 * wall, a road between zones, which goes through a border as a gate), raised the plan's levels above the ground it
-	 * was before the plan drew there, else that ground. A raised or sunken edge is a cliff where its border is `cliff`
-	 * and a stair elsewhere, as is each step between a hill's rings, and a road takes a stair up every step it crosses. Houses and what was built stay; the map
-	 * grows to hold what is drawn.
+	 * wall, a river's water, which goes through a border too, a road between zones, which goes through a border as a
+	 * gate and across a river as a footbridge), raised the plan's levels above the ground it was before the plan drew
+	 * there, else that ground. A raised or sunken edge is a cliff where its border is `cliff` and a stair elsewhere, as is
+	 * each step between a hill's rings, and a road takes a stair up every step it crosses. Houses and what was built stay;
+	 * the map grows to hold what is drawn. Each lot's fill is spawned on it as a gamemaster's kind is, facing its street
+	 * (a house a pace in from its edge), and taken away again where the lot or its fill changed, unless a gamemaster
+	 * moved or removed it since.
 	 */
 	public land(area:LandArea, plan:LandPlan):Outcome {
 		const terrain = this._host.world.terrain;
-		const [from, to] = [area.min, area.max].map(([x, z]) => terrain.tileCoordAt(x!, z!));
-		const rect = { minTX: from!.tx, maxTX: to!.tx, minTZ: from!.tz, maxTZ: to!.tz };
-		const roads = new Set(plan.roads.flatMap((road) => cellsAlong(terrain, road.points, ROAD_WIDTH)).map(({ tx, tz }) => gridKey(tx, tz)));
+		const rectOf = ({ min, max }:LandArea):TileRect => {
+			const [from, to] = [min, max].map(([x, z]) => terrain.tileCoordAt(x!, z!));
+			return { minTX: from!.tx, maxTX: to!.tx, minTZ: from!.tz, maxTZ: to!.tz };
+		};
+		const rect = rectOf(area);
+		const [roads, rivers] = [On.Road, On.River].map((on) => new Set(plan.lines().filter((line) => line.on === on).flatMap((line) => cellsAlong(terrain, line.points, LINE_WIDTH)).map(({ tx, tz }) => gridKey(tx, tz))));
+		const lots = new Map(plan.lots(area).filter((lot) => lot.fill !== undefined && this._kinds[lot.fill]).map((lot) => [lot.name, lot]));
+		const isIn = (lot:LandLot):boolean => [0, 1].every((k) => lot.min[k]! <= area.max[k]! && lot.max[k]! >= area.min[k]!);
+		terrain.batch(() => {
+			for (const [name, had] of this._fills) {
+				if (isIn(had.lot) && JSON.stringify(lots.get(name)) !== JSON.stringify(had.lot)) {
+					had.undo?.();
+					this._fills.delete(name);
+				}
+			}
+		});
 		const samples = new Map<number, LandSample>();
 		const sampleAt = ({ tx, tz }:TileCoord):LandSample => {
 			const key = gridKey(tx, tz);
@@ -671,8 +727,12 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		};
 		const tileFor = (at:TileCoord):Tile | undefined => {
 			const sample = sampleAt(at);
-			if (roads.has(gridKey(at.tx, at.tz))) {
-				return PAVING;
+			const key = gridKey(at.tx, at.tz);
+			if (roads.has(key)) {
+				return rivers.has(key) ? BRIDGE : PAVING;
+			}
+			if (rivers.has(key)) {
+				return BEYOND.water;
 			}
 			const border = borderAt(at, sample.zone);
 			if (border && border !== Border.Cliff) {
@@ -691,7 +751,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			const height = tile.height + levels;
 			return { ...height !== 0 && TERRAIN[tile.def].lawn ? CLIFFTOP : tile, height };
 		};
-		const drawn = new Map(tilesOf(rect).filter((at) => !this.isHouse(at) && !this.laidAt(at).some(([, laid]) => !laid.isMap)).map((at):[number, [TileCoord, Tile | undefined]] => [gridKey(at.tx, at.tz), [at, raised(at, tileFor(at))]]));
+		const houses = [...this._houses.values()].map((house) => this.houseBox(house.at.point, [house.width, house.depth]));
+		/** Whether `at` is not the plan's to draw: a house's, laid by hand, or a thin wall or a door the plan drew nothing under (its own fence it draws again). */
+		const stays = (at:TileCoord):boolean => houses.some((box) => isInRect(box, at)) || this.laidAt(at).some(([, laid]) => !laid.isMap) || (this.isHouse(at) && !this._underLand.has(gridKey(at.tx, at.tz)));
+		const drawn = new Map(tilesOf(rect).filter((at) => !stays(at)).map((at):[number, [TileCoord, Tile | undefined]] => [gridKey(at.tx, at.tz), [at, raised(at, tileFor(at))]]));
 		/** The tile `at` once drawn: the plan's, the ground under one it no longer draws, else what is there. */
 		const drawnAt = (at:TileCoord):Tile | undefined => {
 			const key = gridKey(at.tx, at.tz);
@@ -741,7 +804,25 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			}
 		}
 		terrain.setTiles(changed);
+		terrain.batch(() => [...lots.values()].filter((lot) => !this._fills.has(lot.name)).forEach((lot) => this._fills.set(lot.name, { lot, undo: this.fillLot(lot).undo })));
 		return { ok: true };
+	}
+
+	/**
+	 * `lot`'s fill spawned in its middle, facing its street: a house a pace in from the lot's edge all round, and where a
+	 * chunk's border cuts that, on the side of the border with more room, since a house stands within one chunk.
+	 */
+	private fillLot(lot:LandLot):Made {
+		const fill = lot.fill!;
+		const isHouse = this._kinds[fill]!.build === 'house';
+		const spans = [0, 1].map((k):[number, number] => {
+			const [from, to] = isHouse ? [lot.min[k]! + 1, lot.max[k]! - 1] : [lot.min[k]!, lot.max[k]!];
+			const cut = Math.floor(to / CHUNK_SIZE) * CHUNK_SIZE;
+			return !isHouse || cut <= from ? [from, to] : cut - from > to - cut ? [from, cut - 1] : [cut, to];
+		});
+		const [width, depth] = spans.map(([from, to]) => to - from + 1);
+		const step = lot.front && SIDE_OFFSETS[lot.front];
+		return this.spawn(fill, `${lot.name}${fill}`, { point: spans.map(([from, to]) => (from + to + 1) / 2), ...step && { facing: [step.tx, step.tz] }, asked: {} }, 0, isHouse ? { width, depth } : {});
 	}
 
 	/** Every house and room, which are built in, and every other named thing but the characters, to put things by. */
@@ -769,8 +850,16 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		// goes into a wall).
 		const kind = this._kinds[String(step.args.kind)];
 		const house = step.verb === 'spawn' ? undefined : this._houses.get(String(step.args.thing));
+		if (kind?.build === 'house' && step.args.part === PlacePart.Inside) {
+			const shell = this._houses.get(asked.in ?? '');
+			return shell ? shell.at : SHELL_HINT;
+		}
 		if (house || kind?.build === 'house') {
-			return this.houseSpot({ point, facing, asked }, house ? [house.width, house.depth] : this.houseSize(step.args), step.verb === 'move' ? house : undefined);
+			// It faces as asked, else a house moved as it did and a new one toward the nearest street; it is planned so to know its size.
+			const ahead = { forward: facing?.forward ?? (house ? house.at.facing : this.roadward(point)) ?? [0, 1] };
+			const id = house ? String(step.args.as ?? step.args.thing) : String([step.args.ids ?? []].flat()[0] ?? step.args.kind);
+			const plan = this.planFor(id, house?.build ?? this.buildOf(String(step.args.kind), id, step.args), ahead.forward);
+			return this.houseSpot({ point, facing: ahead, asked }, [plan.width, plan.depth], step.verb === 'move' ? house : undefined);
 		}
 		if (step.verb === 'dig' || kind?.land || kind?.build || (['move', 'copy'].includes(step.verb) && [this._laid, this._openings, this._digs].some((built) => built.has(String(step.args.thing))))) {
 			return undefined;
@@ -788,13 +877,14 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const self = step.verb === 'move' ? findObject(world, String(step.args.thing)) : undefined;
 		const foot = self ? footprintOfThing(self) : this.footprint(String(step.args.kind));
 		const place = asked.in ? findObject(world, asked.in) : undefined;
+		const bounds = place ? placeBounds(place) : asked.in === undefined ? undefined : this.roomBounds(asked.in);
 		// On, under or into a thing, it is meant to share its ground (an item in a stone stands in its middle); and a spot wrong for the ground itself is turned down,
 		// never slid across a river.
 		if (refusal || !foot || asked.on || asked.under || place?.getComponent(Container) || (kind?.isItem && place && canStandOn(place))) {
 			return refusal;
 		}
 		const yaw = facing ? yawToward(facing.forward[0]!, facing.forward[1]!) : self?.transform.yaw ?? 0;
-		const free = freeSpot(world, point, foot, yaw, (x, z) => !this.refusal([x, z]), place && placeBounds(place), self);
+		const free = freeSpot(world, point, foot, yaw, (x, z) => !this.refusal([x, z]), bounds, self);
 		if (!free) {
 			const inside = asked.in;
 			return inside ? (name) => `there is no room left in ${name(inside)}` : 'there is no room left there';
@@ -802,9 +892,78 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return { point: free, ...facing ? { facing: facing.forward } : {} };
 	}
 
-	/** A house's width and depth in cells, as they are given. */
-	private houseSize({ width, depth }:Readonly<Record<string, unknown>>):[number, number] {
-		return [cellsOf(width, 6), cellsOf(depth, 5)].map((size) => Math.min(CHUNK_SIZE, Math.max(3, size))) as [number, number];
+	/**
+	 * What a house of `kind` called `id` is built from, by its params: its rooms, its part, and its size, a House's own and
+	 * another kind's most (a lot's), in cells; a house stands within one chunk.
+	 */
+	private buildOf(kind:string, id:string, { rooms, part, width, depth }:Readonly<Record<string, unknown>>):HouseBuild {
+		const [w, d] = kind === HOUSE ? [cellsOf(width, 6), cellsOf(depth, 5)] : [cellsOf(width, CHUNK_SIZE), cellsOf(depth, CHUNK_SIZE)];
+		return { kind, seed: seedOf(id), rooms: typeof rooms === 'number' ? rooms : undefined, part: part === PlacePart.Outside ? part : undefined, width: Math.min(CHUNK_SIZE, Math.max(3, w)), depth: Math.min(CHUNK_SIZE, Math.max(3, d)) };
+	}
+
+	/** The plan of house `id` built from `build`, facing `forward`. */
+	private planFor(id:string, build:HouseBuild, forward:readonly number[] | undefined):HousePlan {
+		if ('ring' in build) {
+			// Its door is the one put in the fence.
+			const box = boxShell(...build.ring, 'south');
+			return { ...box, rows: box.rows.map((row) => row.replace(PLAN_DOOR, PLAN_WALL)), rooms: [] };
+		}
+		return planHouse({ ...build, name: id, facing: compassOf(stepOf(forward)) });
+	}
+
+	/** The way from `point` to the nearest street within {@link HOUSE_REACH} cells, as a tile step; none with none near. */
+	private roadward(point:readonly number[]):number[] | undefined {
+		const terrain = this._host.world.terrain;
+		const { tx, tz } = terrain.tileCoordAt(point[0]!, point[1]!);
+		const away = (c:TileCoord):number => Math.hypot(c.tx - tx, c.tz - tz);
+		const [near] = tilesOf({ minTX: tx - HOUSE_REACH, maxTX: tx + HOUSE_REACH, minTZ: tz - HOUSE_REACH, maxTZ: tz + HOUSE_REACH })
+			.filter((c) => STREETS.has(terrain.tileAt(c)?.def ?? ''))
+			.sort((a, b) => away(a) - away(b));
+		const [dx, dz] = near ? [near.tx - tx, near.tz - tz] : [0, 0];
+		return !near ? undefined : Math.abs(dx) > Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz) || 1];
+	}
+
+	/** The room of a house called `name` (its yard is none), as its cells' tiles. */
+	private roomTiles(name:string):TileCoord[] | undefined {
+		const room = houseSpaces(this._host.world.terrain).find((space) => space.name === name && space.role !== 'yard');
+		return room?.space.cells.map(([tx, tz]) => ({ tx, tz }));
+	}
+
+	/** The floor of the room called `name`, out to its walls' faces. */
+	private roomBounds(name:string):Bounds | undefined {
+		const tiles = this.roomTiles(name);
+		const area = tiles && boundsOfTiles(tiles);
+		const [lo, hi] = area ? [this._host.world.terrain.tileCenter({ tx: area.minTX, tz: area.minTZ }), this._host.world.terrain.tileCenter({ tx: area.maxTX, tz: area.maxTZ })] : [];
+		return lo && hi && { minX: lo.x - CELL_SIZE / 2, maxX: hi.x + CELL_SIZE / 2, minZ: lo.z - CELL_SIZE / 2, maxZ: hi.z + CELL_SIZE / 2 };
+	}
+
+	/** A room of a house by its name (`HutBedroom`), as a place: its middle, and its cells across and down. */
+	public getGroundPlace(name:string):GroundPlace | undefined {
+		const tiles = this.roomTiles(name);
+		const area = tiles && boundsOfTiles(tiles);
+		return area && { point: this.middleOf(area), width: area.maxTX - area.minTX + 1, depth: area.maxTZ - area.minTZ + 1 };
+	}
+
+	/** Each of `places`, a house or a room of one, furnished anew (`refurnish`); refused, with nothing changed, when one is neither. */
+	public furnish(places:readonly string[], seed:number, part?:PlacePart):Made {
+		return this.eachRoom('furnish', places, (place, i) => refurnish(this._host.world.terrain, place, seed + i, part));
+	}
+
+	/** Each of `places`, a house or a room of one, emptied but for the kinds in `except` (`clearFurniture`); refused, with nothing changed, when one is neither. */
+	public clear(places:readonly string[], except:readonly string[]):Made {
+		return this.eachRoom('clear', places, (place) => clearFurniture(this._host.world.terrain, place, except));
+	}
+
+	/** `change` made to each of `places` for `verb`, all taken back when one is no house or room. */
+	private eachRoom(verb:string, places:readonly string[], change:(place:string, i:number)=>(()=>void) | undefined):Made {
+		const undos = places.map(change);
+		const lost = places.find((place, i) => !undos[i]);
+		const undo = ():void => undos.reverse().forEach((one) => one?.());
+		if (lost !== undefined) {
+			undo();
+			return { ok: false, reason: (name) => `${name(lost)} is no house or room: ${verb} takes a house, or a room of one by its name (HutBedroom)` };
+		}
+		return { ok: true, undo };
 	}
 
 	/** The cells of a house `width` by `depth` around `point`, slid into one chunk: a house is found from its door within it. */
@@ -824,7 +983,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	 */
 	private houseSpot({ point, facing, asked }:Spot<GameObject>, size:readonly [number, number], moving?:House):Pose | NamingText {
 		const own = moving && this.houseBox(moving.at.point, size);
-		const isOwn = ({ tx, tz }:TileCoord):boolean => !!own && tx >= own.minTX && tx <= own.maxTX && tz >= own.minTZ && tz <= own.maxTZ;
+		const isOwn = (at:TileCoord):boolean => !!own && isInRect(own, at);
 		const isTaken = (at:TileCoord):boolean => !isOwn(at) && (this.isHouse(at) || this.wallAt(at) !== undefined);
 		const there = this.houseBox(point, size);
 		const pen = tilesOf(roundOf(there)).map((at) => this.wallAt(at)).find((id) => id !== undefined && inBounds(placeBounds(findObject(this._host.world, id)!)!, point[0]!, point[1]!));
@@ -888,7 +1047,9 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		}
 		const { def, isItem, prop, isInChunk, land, build } = this._kinds[kind]!;
 		if (build) {
-			return build === 'house' ? this.house(id, at, ...this.houseSize(params)) : build === 'wall' ? this.buildWall(id, at, land!, kind) : this.buildOpening(build, id, at);
+			return build === 'house'
+				? params.part === PlacePart.Inside ? this.fillShell(at.asked.in ?? '', params.rooms) : this.house(id, at, this.buildOf(kind, id, params))
+				: build === 'wall' ? this.buildWall(id, at, land!, kind) : this.buildOpening(build, id, at);
 		}
 		if (land) {
 			return this.lay(id, { cells: at.asked.path ? this.bandAlong(at.asked.path) : groundAt(world.terrain, at.point, params, at.asked.paces), tile: land, word: kind.toLowerCase(), isWall: false });
@@ -972,6 +1133,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	}
 
 	public move(thing:string, at:Placed):Made {
+		return this.released(thing, this.moveThing(thing, at));
+	}
+
+	private moveThing(thing:string, at:Placed):Made {
 		const world = this._host.world;
 		const built = this.built(thing);
 		if (built?.to) {
@@ -1054,6 +1219,26 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 
 	/** Takes it out of the world as a chunk parks it, so it can be put back whole. A dug place goes back to the land it was. */
 	public remove(thing:string):Made {
+		return this.released(thing, this.removeThing(thing));
+	}
+
+	/**
+	 * `made`, and when it moved or took away a lot's fill, that thing the hand's from here on: no drawing of the land takes
+	 * it away or puts it back, but its undo.
+	 */
+	private released(thing:string, made:Made):Made {
+		const fill = made.ok ? [...this._fills].find(([, { lot }]) => `${lot.name}${lot.fill}` === thing) : undefined;
+		if (!fill) {
+			return made;
+		}
+		this._fills.delete(fill[0]);
+		return { ...made, undo: () => {
+			made.undo?.();
+			this._fills.set(...fill);
+		} };
+	}
+
+	private removeThing(thing:string):Made {
 		const world = this._host.world;
 		const built = this.built(thing);
 		if (built) {
@@ -1397,7 +1582,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const center = terrain.tileCenter(cell);
 		fences.forEach(([, fence]) => fence.undo());
 		const layAgain = ():void => fences.forEach(([called, fence]) => this.lay(called, fence));
-		const made = this.house(name, { point, facing }, w, d, { id, offset: [center.x - point[0]!, center.z - point[1]!] });
+		const made = this.house(name, { point, facing }, { ring: [w, d] }, { id, offset: [center.x - point[0]!, center.z - point[1]!] });
 		return { ok: true, undo: () => {
 			made.undo();
 			layAgain();
@@ -1419,27 +1604,47 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return this.open('gate', id, cell, BUILT_KINDS.Paving!.land!, within);
 	}
 
-	/** House `id` built (`buildHouse`), and kept by its name, so it can be moved and taken away whole. */
-	private house(id:string, at:Pose, width:number, depth:number, door?:FrontDoor):Undoable {
-		const made = this.buildHouse(id, at, width, depth, door);
+	/**
+	 * House `id` built from `build`, planned to face as `at` does (`buildHouse`), and kept by its name, so it can be moved
+	 * and taken away whole. Its maker is told its rooms, when it has more than one.
+	 */
+	private house(id:string, at:Pose, build:HouseBuild, door?:FrontDoor):Undoable {
+		const plan = this.planFor(id, build, at.facing);
+		const made = this.buildHouse(id, at, plan, door);
 		const house:House = {
 			// Where it really stands: its chunk may have slid it.
-			at: { ...at, point: made.point }, width, depth, door, undo: () => {
+			at: { ...at, point: made.point }, build, width: plan.width, depth: plan.depth, door, undo: () => {
 				house.openings = this.takeOutOf(id);
 				made.undo();
 				this._houses.delete(id);
 			},
 		};
 		this._houses.set(id, house);
-		return this.undoable(id);
+		const rooms = plan.rooms.map(({ name }) => name);
+		return { ...this.undoable(id), ...rooms.length > 1 ? { note: `rooms ${nameList(rooms)}` } : {} };
 	}
 
 	/** House `was`, taken down, built again as `id` at `at`, with the windows and doors put in it since, turned with it. */
 	private rebuild(id:string, was:House, at:Pose):Undoable {
 		const turned = this.turned(was.at, at);
-		const made = this.house(id, at, was.width, was.depth, was.door && { id: was.door.id, offset: turned(was.door.offset) });
+		const made = this.house(id, at, was.build, was.door && { id: was.door.id, offset: turned(was.door.offset) });
 		this.putIn(was.openings, id, turned);
 		return made;
+	}
+
+	/** The rooms of house `name`, built with only its outside, cut into it: `rooms` of them, or as its plan has them. */
+	private fillShell(name:string, rooms:StepArg | undefined):Made {
+		const shell = this._houses.get(name);
+		if (!shell || 'ring' in shell.build || shell.build.part !== PlacePart.Outside) {
+			return { ok: false, reason: SHELL_HINT };
+		}
+		shell.undo();
+		const made = this.rebuild(name, { ...shell, build: { ...shell.build, part: PlacePart.Inside, ...typeof rooms === 'number' ? { rooms } : {} } }, shell.at);
+		return { ...made, id: name, undo: () => {
+			const full = this._houses.get(name);
+			full?.undo();
+			this.rebuild(name, { ...shell, openings: full?.openings }, shell.at);
+		} };
 	}
 
 	/** An offset as it lies once what faced as `from` does faces as `to` does. */
@@ -1453,10 +1658,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	private makeRoom(area:TileRect, keepsThings:boolean):()=>void {
 		const world = this._host.world;
 		const terrain = world.terrain;
-		const isIn = (x:number, z:number):boolean => {
-			const { tx, tz } = terrain.tileCoordAt(x, z);
-			return tx >= area.minTX && tx <= area.maxTX && tz >= area.minTZ && tz <= area.maxTZ;
-		};
+		const isIn = (x:number, z:number):boolean => isInRect(area, terrain.tileCoordAt(x, z));
 		const putBack:(()=>void)[] = [];
 		for (const chunk of terrain.chunks) {
 			for (const ent of chunk.entities.filter((e) => e.def === 'tree')) {
@@ -1486,26 +1688,33 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	}
 
 	/**
-	 * A wooden house called `id`, `width` by `depth` cells around `at` (inside one chunk, the walls' ring included): a plank
-	 * floor, thin walls round it, and its door in the middle of the side it faces, or `front`, where what stands inside stays;
-	 * the kit roofs it, as a map's.
+	 * House `id` as `plan` draws it, around `at` (inside one chunk): its walls thin, of its look, with windows, a plank floor,
+	 * and a door in each doorway, its entry first, or at `front`, where what stands inside stays; its rooms named as the
+	 * plan names them, and a shell left bare. The kit roofs it, as a map's. The dressing follows once, built or taken down.
 	 */
-	private buildHouse(id:string, at:Pose, width:number, depth:number, front?:FrontDoor):{ point:number[]; undo:()=>void } {
+	private buildHouse(id:string, at:Pose, plan:HousePlan, front?:FrontDoor):{ point:number[]; undo:()=>void } {
+		const terrain = this._host.world.terrain;
+		const made = terrain.batch(() => this.drawHouse(id, at, plan, front));
+		return { ...made, undo: () => terrain.batch(made.undo) };
+	}
+
+	/** House `id` as {@link buildHouse} builds it, the dressing left to follow. */
+	private drawHouse(id:string, at:Pose, plan:HousePlan, front?:FrontDoor):{ point:number[]; undo:()=>void } {
 		const world = this._host.world;
 		const terrain = world.terrain;
-		const box = this.houseBox(at.point, [width, depth]);
+		const box = this.houseBox(at.point, [plan.width, plan.depth]);
 		const round = roundOf(box);
 		// Past the map's edge, its ground first.
 		this.grow(round);
 		const chunk = terrain.chunkAt(Math.floor(box.minTX / CHUNK_SIZE), Math.floor(box.minTZ / CHUNK_SIZE))!;
-		const step = stepOf(at.facing);
-		const doorID = front?.id ?? `${id}Door`;
-		const door = front ? terrain.tileCoordAt(at.point[0]! + front.offset[0], at.point[1]! + front.offset[1]) : {
-			tx: step.tx === 0 ? Math.floor((box.minTX + box.maxTX) / 2) : step.tx > 0 ? box.maxTX : box.minTX,
-			tz: step.tz === 0 ? Math.floor((box.minTZ + box.maxTZ) / 2) : step.tz > 0 ? box.maxTZ : box.minTZ,
-		};
-		const wall = BUILT_KINDS.Fence!.land!;
-		const isRing = ({ tx, tz }:TileCoord):boolean => tx === box.minTX || tx === box.maxTX || tz === box.minTZ || tz === box.maxTZ;
+		const tileAt = ([x, y]:Cell):TileCoord => ({ tx: box.minTX + x, tz: box.minTZ + y });
+		const isSame = (a:TileCoord, b:TileCoord):boolean => a.tx === b.tx && a.tz === b.tz;
+		const cells = plan.rows.flatMap((row, y) => [...row].map((glyph, x) => ({ glyph, cell: tileAt([x, y]) }))).filter(({ glyph }) => glyph !== PLAN_LAND);
+		const entry = front ? terrain.tileCoordAt(at.point[0]! + front.offset[0], at.point[1]! + front.offset[1]) : tileAt(plan.door);
+		// The entry first: the kit finds the house from the first door in its walls.
+		const doors = [entry, ...cells.filter(({ glyph, cell }) => glyph === PLAN_DOOR && !isSame(cell, entry)).map(({ cell }) => cell)];
+		const { wall: look, ...roof } = plan.look ?? {};
+		const wall:Tile = look ? { ...BUILT_KINDS.Fence!.land!, wall: { look } satisfies WallStyle } : BUILT_KINDS.Fence!.land!;
 		const was:[TileCoord, Tile, Tile][] = [];
 		const put = (cell:TileCoord, tile:Tile):void => {
 			was.push([cell, terrain.tileAt(cell)!, tile]);
@@ -1516,37 +1725,37 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const putBack = this.makeRoom(round, !!front);
 		// And a path from there to the map's own ground, one cell wide: the forest stays.
 		this.openWay(round, (cell) => put(cell, GRASS), 1);
-		tilesOf(box).forEach((cell) => put(cell, isRing(cell) && !(cell.tx === door.tx && cell.tz === door.tz) ? wall : PLANK));
+		cells.forEach(({ glyph, cell }) => put(cell, doors.some((door) => isSame(door, cell)) ? PLANK : glyph === PLAN_WALL ? wall : glyph === PLAN_WINDOW ? WINDOW_TILE : PLANK));
+		// Named before its doors come, which furnish it.
+		const unname = terrain.nameRooms(plan.rooms.map(({ name, role, cells: floor }) => ({ name, role, cells: floor.map(tileAt) })));
+		const unfurnish = plan.isShell ? terrain.setFurnishing(id, { only: [] }) : undefined;
 		// A door in a wall running east and west turns on the other axis.
-		const leaf = this.spawnDoor('door', doorID, door, step.tz !== 0 ? 'z' : 'x');
-		const building = findBuildings([chunk]).find((b) => b.door.name === doorID);
+		const isBlocked = (tx:number, tz:number):boolean => !!terrain.tileAt({ tx, tz })?.blocked;
+		const leaves = doors.map((cell, i) => this.spawnDoor('door', i === 0 ? front?.id ?? `${id}Door` : `${id}Door${i + 1}`, cell, isBlocked(cell.tx - 1, cell.tz) || isBlocked(cell.tx + 1, cell.tz) ? 'z' : 'x', i === 0 ? roof : {}));
+		const building = findBuildings([chunk]).find((b) => b.door.name === (front?.id ?? `${id}Door`));
+		// Its furniture comes with the dressing, after the batch: called after the house by then.
 		const home = building && spawnHouse(world, chunk, { ...building, name: id });
-		if (home) {
-			// Its furniture came with its door, before there was a house to be called after.
-			const { bounds } = home.getComponent(Interior)!;
-			const named = new Set(terrain.plan.props.filter((spot) => spot.name !== undefined).map((spot) => FURNITURE + propKey(spot)));
-			world.objects.filter((go) => go.name.startsWith(FURNITURE) && !named.has(go.name) && inBounds(bounds, go.transform.position.x, go.transform.position.z)).forEach((go) => world.remove(go));
-			syncFurniture(world);
-		}
 		return { point: this.middleOf(box), undo: () => {
 			if (home) {
 				world.remove(home);
 			}
-			leaf.undo?.();
+			[...leaves].reverse().forEach((leaf) => leaf.undo?.());
+			unfurnish?.();
+			unname();
 			// What was built over it since stays.
 			was.reverse().forEach(([cell, tile, made]) => terrain.tileAt(cell) === made && terrain.setTile(cell, tile));
 			putBack();
 		} };
 	}
 
-	/** A door of legend `def` (`door`, `gate`) called `id` in `cell`, turning on `axis`, as a map's glyph is. */
-	private spawnDoor(def:string, id:string, cell:TileCoord, axis:'x' | 'z'):Made {
+	/** A door of legend `def` (`door`, `gate`) called `id` in `cell`, turning on `axis`, as a map's glyph is; a house's entry with its `roof`. */
+	private spawnDoor(def:string, id:string, cell:TileCoord, axis:'x' | 'z', roof:Omit<BuildingLook, 'wall'> = {}):Made {
 		const world = this._host.world;
 		const chunk = world.terrain.chunkAt(Math.floor(cell.tx / CHUNK_SIZE), Math.floor(cell.tz / CHUNK_SIZE));
 		if (!chunk) {
 			return { ok: false, reason: `that spot is off the map: ${DIG_HINT}` };
 		}
-		const ent = { def, glyph: '', localX: cell.tx - chunk.origin.cx * CHUNK_SIZE, localZ: cell.tz - chunk.origin.cz * CHUNK_SIZE, name: id, axis, locked: false };
+		const ent = { def, glyph: '', localX: cell.tx - chunk.origin.cx * CHUNK_SIZE, localZ: cell.tz - chunk.origin.cz * CHUNK_SIZE, name: id, axis, locked: false, ...roof };
 		const takeOut = world.terrain.addEntity(chunk, ent);
 		THINGS.find((thing) => thing.defs.includes(def))!.spawn(world, chunk, [ent]);
 		const go = world.findNamed(id);

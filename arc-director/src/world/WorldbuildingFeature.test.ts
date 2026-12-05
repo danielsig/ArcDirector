@@ -884,6 +884,25 @@ describe('WorldbuildingFeature', () => {
 		assert.equal(craft.commits, 1);
 	});
 
+	it('furnishes and clears places through the host, each one journaled step, replayed on load and taken back with its chain', async () => {
+		const { director, run, craft } = await meadow();
+		assert.equal((await run('clear(Hall)')).status, 'ok');
+		assert.deepEqual(craft.furnished.get('Hall')?.only, []);
+		assert.equal((await run('furnish([Keep, Hall], part=inside) && clear([Keep, Hall], except=[Bed])')).status, 'ok');
+		assert.deepEqual([...craft.furnished].map(([place, { part, only }]) => [place, part, only]), [['Hall', 'inside', ['Bed']], ['Keep', 'inside', ['Bed']]]);
+		assert.match(reason(await run('furnish(Mill)')), /no place Mill/);
+		assert.match(reason(await run('clear(Mill)')), /no place Mill/);
+		const again = await meadow(director.toJSON());
+		assert.deepEqual(again.craft.furnished, craft.furnished);
+		await run('furnish(Field) && remove(Nothing)');
+		assert.equal(craft.furnished.has('Field'), false, 'its chain failed');
+		director.getWorldbuilding()!.markUndo();
+		await run('furnish(Hall)');
+		assert.equal(craft.furnished.get('Hall')?.only, undefined, 'laid out anew, every kind back');
+		director.getWorldbuilding()!.undo();
+		assert.deepEqual(craft.furnished.get('Hall')?.only, ['Bed']);
+	});
+
 	it('saves the journal folded and replays it into a fresh world, its characters with it', async () => {
 		const { director, run } = await meadow();
 		await run('spawn(Bench, from=Well, toward=north, distance=2)\nspawn(Chest, from=Well)\nremove(Chest1)\ntune(wolf_hp, to=20)\ntune(wolf_hp, to=30)\nspawn(Villager, from=Well)');

@@ -80,6 +80,10 @@ export interface Settled<TEntity> extends Pose {
 /** A change the game made, and how to take it back; without `undo` it stays, whatever else the arc does. */
 export interface Made extends Outcome {
 	undo?:()=>void;
+	/** What its maker is told of it besides its name (`rooms HutHall and HutBedroom`). */
+	note?:string;
+	/** The name of what it made, where that is not the name it was given: rooms built into a building already there are the building's. */
+	id?:string;
 }
 
 /** A place the gamemaster may name: a lot, a room, a landmark, with its size in cells where it has one. */
@@ -93,6 +97,17 @@ export interface PlaceRow {
 	/** May the gamemaster build in this place right now? */
 	isBuildable?:boolean;
 }
+
+/** A place of the ground that no thing of the world stands for (a building's room): its middle, and its cells across and down. */
+export interface GroundPlace {
+	point:Vec;
+	width:number;
+	depth:number;
+}
+
+/** Of a building, its rooms (`inside`) or the grounds round it (`outside`). */
+export const PlacePart = { Inside: 'inside', Outside: 'outside' } as const;
+export type PlacePart = (typeof PlacePart)[keyof typeof PlacePart];
 
 /** A room or open ground the gamemaster digs, `width` by `depth` cells. */
 export interface RoomSpec<TEntity> {
@@ -198,7 +213,7 @@ export interface BuildStep {
 	path?:Vec[];
 	/** How a thing it moved stood before: where `move(thing, back=true)` puts it. */
 	was?:Pose;
-	/** The sites a zone grows from, or a road runs through, by ID, as worked out: a replay asks nothing. */
+	/** The sites a zone grows from, or a road or a river runs through, by ID, as worked out: a replay asks nothing. */
 	sites?:number[];
 	/** The points of the land plan a zone grows from beside its sites, as worked out: a replay asks nothing. */
 	points?:Vec[];
@@ -218,6 +233,12 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	/** The places the gamemaster may name and build in: what `in=` names. Read only. */
 	getPlaces?():readonly PlaceRow[];
 	/**
+	 * The place of the ground called `name` that no thing of the world stands for (a building's room, `HutBedroom`): every
+	 * placement arg finds it as a thing, the rectangle it covers. None for any other name. Not listed to the gamemaster:
+	 * what made it says its name.
+	 */
+	getGroundPlace?(name:string):GroundPlace | undefined;
+	/**
 	 * What the ground is at `point` (`meadow`, `woods`), as a row says it; none off the map. With it, a net of named spots
 	 * lies over the ground (`Spot12`), landmarks and places like any other: whoever builds is shown the one it looks from, the
 	 * one ahead, and what is next to each.
@@ -230,8 +251,9 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	getGroundFacts?(point:Vec):GroundFacts;
 	/**
 	 * The land plan changed in `area` (the plan's `[x, y]` paces, `-y` north): read it again there (`plan.at` per tile,
-	 * `plan.roads`) and draw what it says, and the ground as it was where it no longer says anything. With it and the
-	 * director's `land` option, a gamemaster lays out zones and roads.
+	 * `plan.lines(area)`, `plan.lots(area)`) and draw what it says, and the ground as it was where it no longer says anything:
+	 * each lot's `fill` its own thing, and none where a lot has none. With it and the director's `land` option, a
+	 * gamemaster lays out zones, roads and rivers.
 	 */
 	land?(area:LandArea, plan:LandPlan):Outcome;
 	/** What `spawn` may put down, by name: a thing, or a character, whose spec is the library half of it. */
@@ -257,6 +279,10 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	remove?(thing:string):Made;
 	/** Dig a room or open ground. */
 	dig?(room:RoomSpec<TEntity>, seed:number):Made;
+	/** Lay out all the furniture of each of `places` anew by `seed` (a building, or a room of one): of a building only its `part` when given. */
+	furnish?(places:readonly string[], seed:number, part?:PlacePart):Made;
+	/** Take the furniture out of each of `places` (a building, or a room of one) but for the kinds in `except`: all of it when it is empty. */
+	clear?(places:readonly string[], except:readonly string[]):Made;
 	/** Once after a tick that changed anything, and after a load's replay: rebuild meshes, routes and light. */
 	commit?():void;
 	/** Whether the game's own save already holds what `step` made. Default false: a load replays every step. */

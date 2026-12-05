@@ -1,4 +1,4 @@
-import { GameObject, resetTime, stepPhysics, Time, distanceXZ, Rigidbody } from '@arc-director/kindling';
+import { GameObject, resetTime, stepPhysics, Time, distanceXZ, Rigidbody, yawToForward, type XZ } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findRoute, pointGoal, showNamingText } from 'arc-director';
@@ -252,8 +252,8 @@ test('BridgeKeeper carries one key, and the spare lies hidden by the woodpile', 
 	const keeper = GLEN.characters.find((member) => member.id === 'BridgeKeeper')!;
 	assert.ok(keeper.body.packLoot?.some((loot) => loot.name === 'CottageKey' && loot.defID === 'brass_key'));
 	const spare = world.findNamed('SpareKey')!.transform.position;
-	const pile = planProps(world.terrain).find((spot) => spot.prop === 'woodpile')!;
-	assert.ok(distanceXZ(spare, pile) < 1.2, `the spare is not by the woodpile: ${spare.x}, ${spare.z} and ${pile.x}, ${pile.z}`);
+	const piles = planProps(world.terrain).filter((spot) => spot.prop === 'woodpile');
+	assert.ok(piles.some((pile) => distanceXZ(spare, pile) < 1.2), `the spare is by no woodpile: ${spare.x}, ${spare.z}`);
 	assert.equal(world.objects.filter((go) => go.getComponent(Named)?.id === 'CottageKey').length, 0, 'only the spare lies about');
 });
 
@@ -362,13 +362,17 @@ test('the lean-to is solid, and its Bedroll is got into from the open front, bet
 	assert.equal(canStand(world, go, b.x, b.z - 0.5), false, 'no standing under the low back of the lean-to');
 });
 
-test('coming from the door, a body stands beside the near side of CottageBed, by the trunk, and sits on that edge', () => {
+test('coming from the door, a body stands beside CottageBed on the side it can get to, and sits on that edge', () => {
 	const world = glen();
 	const bed = world.findByID('CottageBed')!;
 	const b = bed.transform.position;
-	const go = body(world, 'Keeper', 25.5, 6.6);
+	const right = yawToForward(bed.transform.yaw - Math.PI / 2);
+	const go = body(world, 'Keeper', 24.5, 6.5);
 	const spot = approachSpot(bed, go)!;
-	assert.ok(spot.z > b.z + 0.4, `not on the near side: ${spot.x.toFixed(2)}, ${spot.z.toFixed(2)} of a bed at ${b.x.toFixed(2)}, ${b.z.toFixed(2)}`);
+	const toRight = (p:XZ):number => (p.x - b.x) * right.x + (p.z - b.z) * right.z;
+	/** How far a point is out to the side of the bed the body came to. */
+	const beside = (p:XZ):number => toRight(p) * Math.sign(toRight(spot));
+	assert.ok(beside(spot) > 0.4, `not beside it: ${spot.x.toFixed(2)}, ${spot.z.toFixed(2)} of a bed at ${b.x.toFixed(2)}, ${b.z.toFixed(2)}`);
 	go.transform.position.x = spot.x;
 	go.transform.position.z = spot.z;
 	const seated = go.getComponent(Seated)!;
@@ -376,7 +380,7 @@ test('coming from the door, a body stands beside the near side of CottageBed, by
 	for (let i = 0; i < 40; i++) {
 		seated.lateUpdate(0.02);
 	}
-	assert.ok(go.transform.position.z > b.z + 0.1, `sat on the far edge: z ${go.transform.position.z.toFixed(2)}, bed at ${b.z.toFixed(2)}`);
+	assert.ok(beside(go.transform.position) > 0.1, `sat on the far edge: ${beside(go.transform.position).toFixed(2)} m to its side`);
 	for (let i = 0; i < 80; i++) {
 		seated.lateUpdate(0.02);
 	}
@@ -384,7 +388,7 @@ test('coming from the door, a body stands beside the near side of CottageBed, by
 	for (let i = 0; i < 100; i++) {
 		seated.lateUpdate(0.02);
 	}
-	assert.ok(go.transform.position.z > b.z + 0.4, `got up over the far edge: z ${go.transform.position.z.toFixed(2)}`);
+	assert.ok(beside(go.transform.position) > 0.4, `got up over the far edge: ${beside(go.transform.position).toFixed(2)} m to its side`);
 });
 
 test('the side of a chair or bed a body goes to is the nearer one, unless that has no room', () => {
@@ -418,16 +422,16 @@ test('locked out, or with no way to either side, there is no spot to walk to', (
 	assert.equal(approachSpot(world.findByID('CottageChair')!, stranger), undefined);
 });
 
-test('coming from either side, a body goes to that side of CottageBed', () => {
+test('coming from either side, a body goes to that side of a bed with room on both', () => {
 	const world = glen();
-	const bed = world.findByID('CottageBed')!;
-	const b = bed.transform.position;
-	const doorGo = world.findNamed('CottageDoor')!;
-	doorGo.getComponent(Door)!.open = true;
-	doorGo.getComponent(Door)!.syncCollision();
+	world.terrain.addProp({ prop: 'bed', x: 18.5, y: 0, z: 14.5, yaw: Math.PI / 2, name: 'MeadowBed' });
+	syncDressingColliders(world);
+	syncFurniture(world);
 	world.reindex();
-	assert.ok(approachSpot(bed, body(world, 'South', 25.5, 6.5))!.z > b.z, 'not the south side');
-	assert.ok(approachSpot(bed, body(world, 'North', 25.5, 4.5))!.z < b.z, 'not the north side');
+	const bed = world.findByID('MeadowBed')!;
+	const b = bed.transform.position;
+	assert.ok(approachSpot(bed, body(world, 'South', 18.5, 16.5))!.z > b.z, 'not the south side');
+	assert.ok(approachSpot(bed, body(world, 'North', 18.5, 12.5))!.z < b.z, 'not the north side');
 });
 
 test('the Cottage has a shelf of five books, and taking one down leaves four', () => {

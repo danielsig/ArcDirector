@@ -1,4 +1,4 @@
-import { Time, inBounds, type GameObject, type XZ } from '@arc-director/kindling';
+import { Time, type GameObject, type XZ } from '@arc-director/kindling';
 import {
 	dummyEntity,
 	RESERVED_TAGS,
@@ -266,7 +266,7 @@ export function gameFunctions(host:GameHost):Record<string, NativeFn> {
 			const [x, z] = at;
 			if (buildingID) {
 				const box = lookupGo(world, buildingID)?.getComponent(Interior);
-				return { kind: 'bool', value: !!box && inBounds(box.bounds, x, z) };
+				return { kind: 'bool', value: !!box?.isInside(x, z) };
 			}
 			return { kind: 'bool', value: !!enclosureAt(world, x, z) };
 		},

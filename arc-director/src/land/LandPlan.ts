@@ -1,8 +1,11 @@
 import { seeded, seedAt, seedOf } from '../random.js';
 import { Heap } from '../world/Heap.js';
-import { unpair } from '../world/pairing.js';
+import { Side } from '../world/worldbuilding-types.js';
+import { pairOf, unpair } from '../world/pairing.js';
+import type { RouteWorld } from '../world/route.js';
+import { distance } from '../world/vec.js';
 import type { Vec } from '../world/world-types.js';
-import { On, type GridKind, type LandArea, type LandKind, type LandOptions, type LandRoad, type LandSample, type LandSite, type LandZone, type RoadSpec, type ZoneSpec } from './land-types.js';
+import { On, type BorderLine, type GridKind, type LaidLine, type LandArea, type LandKind, type LandLine, type LandLot, type LandOptions, type LandSample, type LandSite, type LandZone, type LineSpec, type ZoneSpec } from './land-types.js';
 import { SiteLattice } from './SiteLattice.js';
 import { warpAt } from './warp.js';
 
@@ -16,7 +19,7 @@ const byCost = (a:[number, number], b:[number, number]):boolean => a[0] < b[0] |
 /** A grid zone's lots, by column and row of its grid, and the point its grid is anchored at. */
 interface GridLots {
 	anchor:Vec;
-	lots:Map<string, string>;
+	lots:Map<string, LandLot>;
 }
 
 /** The lots a point touches along one axis of a grid: the one it lies in, or on a street, the two either side. */
@@ -29,8 +32,11 @@ interface LotSpan {
  * Land laid out as zones on sites, which the host samples point by point ({@link at}) for its tiles, voxels or
  * heightmap. Sites are those of a coarse lattice; a zone is the cells of a fine one grown to its size from the cells
  * holding its sites or points, over cells no other zone holds, and read through a warp, so borders bend. A grid kind
- * fills its zone with streets and lots by whole-number division, kept nowhere. Roads are lines from site to site, drawn
- * by the host.
+ * fills its zone with streets and lots by whole-number division, kept nowhere. Roads and rivers are lines from site to
+ * site, and borders lines round zones ({@link lines}), drawn by the host; {@link routes} is a coarse way over it all. A
+ * grid kind's `fill` puts a thing of its own on each lot, picked by the seed, but on the lots built on by hand
+ * ({@link setHandBuilt}) and those a road or a river runs over: what stands there is generated from the plan, never
+ * laid out step by step.
  */
 export class LandPlan {
 	private readonly _cells:SiteLattice;
@@ -42,6 +48,8 @@ export class LandPlan {
 	private readonly _kinds:Readonly<Record<string, LandKind>>;
 	private readonly _sizes:Readonly<Record<string, number>>;
 	private readonly _ground:string;
+	/** Paces either side of a road's or a river's middle that it covers. */
+	private readonly _lineReach:number;
 	private readonly _zones = new Map<string, LandZone>();
 	/** Each held cell's innermost zone. */
 	private readonly _claims = new Map<number, string>();
@@ -49,9 +57,13 @@ export class LandPlan {
 	private readonly _rings = new Map<string, Map<number, number>>();
 	/** Each grid zone's lots, worked out when first read and dropped when any zone changes. */
 	private readonly _grids = new Map<string, GridLots>();
-	private readonly _roads:LandRoad[] = [];
+	/** Each grid zone's lot numbers by column and row of its grid, kept when it is laid again. */
+	private readonly _lotNumbers = new Map<string, Map<string, number>>();
+	/** The lots built on by hand, which no fill takes. */
+	private _handBuilt = new Set<string>();
+	private readonly _lines:LaidLine[] = [];
 
-	constructor({ seed = 0, pitch = 16, warp = pitch >> 2, spacing = 64, kinds = {}, sizes = { tiny: pitch ** 2, ...SIZES }, ground = 'wild' }:LandOptions = {}) {
+	constructor({ seed = 0, pitch = 16, warp = pitch >> 2, spacing = 64, kinds = {}, sizes = { tiny: pitch ** 2, ...SIZES }, ground = 'wild', lineWidth = 1 }:LandOptions = {}) {
 		if (warp < 0 || warp * 4 > pitch || !Number.isInteger(warp)) {
 			throw new Error(`LandPlan: warp must be a whole number of paces from 0 to a quarter of the pitch, not ${warp}`);
 		}
@@ -63,6 +75,7 @@ export class LandPlan {
 		this._kinds = kinds;
 		this._sizes = sizes;
 		this._ground = ground;
+		this._lineReach = (lineWidth - 1) / 2;
 	}
 
 	public get zones():readonly LandZone[] {
@@ -83,24 +96,85 @@ export class LandPlan {
 		return this._zones.get(name);
 	}
 
-	/** The roads laid, oldest first. */
-	public get roads():readonly LandRoad[] {
-		return this._roads;
+	/**
+	 * Every line of the plan: the roads and rivers laid, oldest first, then the zones' borders, zone by zone; with
+	 * `area`, only those reaching into it.
+	 */
+	public lines(area?:LandArea):LandLine[] {
+		const gates = this.roadSteps();
+		const drawn = new Set<string>();
+		const borders = [...this._zones.values()].filter((zone) => zone.border !== undefined).flatMap((zone) => {
+			// Each edge once, for the oldest zone it borders, and none a road crosses.
+			const edges = zone.cells.flatMap((cell) => this._cells.cornersOf(cell).flatMap(({ point, across }, k, corners):Vec[][] => {
+				const edge = `${Math.min(cell, across)},${Math.max(cell, across)}`;
+				if (this.isInside(this._claims.get(across), zone.name) || gates.get(cell)?.has(across) || drawn.has(edge)) {
+					return [];
+				}
+				drawn.add(edge);
+				return [[point, corners[(k + 1) % corners.length].point]];
+			}));
+			return chainsOf(edges).map((chain):BorderLine => ({ on: On.Border, border: zone.border!, zone: zone.name, points: this.bent(chain) }));
+		});
+		return [...this._lines, ...borders].filter((line) => !area || overlaps(boundsOf(line.points), area));
 	}
 
-	/** A road laid through its sites. */
-	public road(spec:RoadSpec):LandRoad {
-		const road:LandRoad = { ...spec, points: spec.sites.map((id) => this.pointOf(id)) };
-		this._roads.push(road);
-		return road;
+	/** A road or a river laid through its sites. */
+	public line(spec:LineSpec):LaidLine {
+		const line:LaidLine = { ...spec, points: spec.sites.map((id) => this.pointOf(id)) };
+		this._lines.push(line);
+		return line;
+	}
+
+	/**
+	 * The plan as a coarse route graph, as it stands now: a point at each cell, its neighbors the cells whose sites the
+	 * line between crosses no third cell (so a step never cuts a corner of a zone it does not border) and those a road
+	 * steps to, over `[x, y]` paces. Cells, not paces, so a search's 4,096 points reach across a city. A step across a
+	 * zone's border or a river is shut but along a road, through its gate or over its bridge; a step up or down costs
+	 * as a road's does, a pitch for each level squared. Any point is a start: it steps to its own cell and those beside.
+	 * Beside a host's own routes, never in place of them.
+	 */
+	public routes():RouteWorld<unknown> {
+		const roads = this.roadSteps();
+		const rivers = this._lines.filter((line) => line.on === On.River).flatMap((line) => line.points.slice(1).map((point, k) => [line.points[k], point]));
+		const cells = new Map<string, number>();
+		const pointOf = (cell:number):Vec => {
+			const point = this.bent([this._cells.siteOf(cell)])[0];
+			cells.set(String(point), cell);
+			return point;
+		};
+		const cellOf = (point:Vec):number => cells.get(String(point)) ?? this.cellUnder(point.slice(0, 2).map(Math.floor));
+		const beside = (cell:number):number[] => {
+			const [i, j] = unpair(cell);
+			const site = this._cells.siteOf(cell);
+			const clear = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => pairOf(i + di, j + dj))).filter((other) => {
+				const mid = this._cells.siteOf(other).map((v, k) => (v + site[k]) / 2);
+				return other !== cell && [cell, other].includes(this._cells.cellAt(mid));
+			});
+			return [...new Set([...clear, ...roads.get(cell) ?? []])];
+		};
+		return {
+			getNeighbors: (point) => {
+				const cell = cells.get(String(point));
+				return (cell === undefined ? [cellOf(point), ...beside(cellOf(point))] : beside(cell)).map(pointOf);
+			},
+			getPassage: (who, from, to) => {
+				const [a, b] = [cellOf(from), cellOf(to)];
+				const isRoad = a === b || !!roads.get(a)?.has(b);
+				if (!isRoad && (this.isBorderBetween(a, b) || rivers.some(([c, d]) => crosses(from, to, c, d)))) {
+					return undefined;
+				}
+				return { weight: 1 + (this._cells.pitch * (this.heightOf(b) - this.heightOf(a)) ** 2) / Math.max(1, distance(from, to)) };
+			},
+		};
 	}
 
 	/**
 	 * The cheapest way over the sites from any of `from` to any of `to`, each step to a site beside the last, as site IDs:
 	 * a step costs its length, and a site's spacing for each height step squared, so a road goes round a hill rather than
-	 * over it (`height` asked once a site). It keeps within two sites of the box its ends make.
+	 * over it (`height` asked once a site). No step climbs more than `rise` levels: a river's 0, so it only runs level or
+	 * down. It keeps within two sites of the box its ends make.
 	 */
-	public route(from:readonly number[], to:readonly number[], height:(point:Vec)=>number):number[] {
+	public route(from:readonly number[], to:readonly number[], height:(point:Vec)=>number, rise = Infinity):number[] {
 		const ends = [...from, ...to].map((id) => unpair(id));
 		const [lo, hi] = [Math.min, Math.max].map((pick, k) => [0, 1].map((axis) => pick(...ends.map((end) => end[axis])) + (k === 0 ? -2 : 2)));
 		const heights = new Map<number, number>();
@@ -124,7 +198,7 @@ export class LandPlan {
 			}
 			for (const next of Object.values(this._sites.sidesOf(id))) {
 				const [i, j] = unpair(next);
-				if (i < lo[0] || i > hi[0] || j < lo[1] || j > hi[1]) {
+				if (i < lo[0] || i > hi[0] || j < lo[1] || j > hi[1] || heightOf(next) - heightOf(id) > rise) {
 					continue;
 				}
 				const [a, b] = [this.pointOf(id), this.pointOf(next)];
@@ -237,7 +311,42 @@ export class LandPlan {
 			this._rings.set(spec.name, this.ringsOf(cells));
 		}
 		this._grids.clear();
+		const kind = this.kindOf(spec.kind);
+		if (kind.layout === 'grid') {
+			// Numbered as laid, so a plan laid again from the same steps names its lots the same.
+			this.gridOf(zone, kind);
+		}
 		return zone;
+	}
+
+	/**
+	 * Every lot of the grid zones, zone by zone and each by its number, with what fills it; with `area`, only those
+	 * reaching into it.
+	 */
+	public lots(area?:LandArea):LandLot[] {
+		const isIn = (lot:LandLot):boolean => !area || overlaps(lot, area);
+		return [...this._zones.values()].flatMap((zone) => {
+			const kind = this.kindOf(zone.kind);
+			return kind.layout === 'grid' ? [...this.gridOf(zone, kind).lots.values()].filter(isIn).map((lot) => this.filled(lot)) : [];
+		});
+	}
+
+	/** Lot `name` (`OakhamLot12`), with what fills it. */
+	public getLot(name:string):LandLot | undefined {
+		for (const zone of this._zones.values()) {
+			const kind = this.kindOf(zone.kind);
+			// A name may start as two zones' lots do (`OakLot` beside `Oak`), so each such grid is read.
+			const lot = kind.layout === 'grid' && name.startsWith(`${zone.name}Lot`) ? [...this.gridOf(zone, kind).lots.values()].find((one) => one.name === name) : undefined;
+			if (lot) {
+				return this.filled(lot);
+			}
+		}
+		return undefined;
+	}
+
+	/** The lots built on by hand, which no fill takes: they stay as the hand left them. */
+	public setHandBuilt(lots:Iterable<string>):void {
+		this._handBuilt = new Set(lots);
 	}
 
 	/** What the land is at `point`, read to the whole pace. */
@@ -246,18 +355,86 @@ export class LandPlan {
 		const cell = this.cellUnder(p);
 		const name = this._claims.get(cell);
 		const zone = name === undefined ? undefined : this._zones.get(name);
-		const sample:LandSample = { kind: zone?.kind ?? this._ground, cell, height: 0, ...zone && { zone: zone.name } };
-		let grid:Pick<LandSample, 'lot' | 'on'> | undefined;
+		const sample:LandSample = { kind: zone?.kind ?? this._ground, cell, height: this.heightOf(cell), ...zone && { zone: zone.name } };
 		for (let held = zone; held; held = held.in === undefined ? undefined : this._zones.get(held.in)) {
 			const kind = this.kindOf(held.kind);
-			const elevation = kind.elevation ?? 0;
-			const ring = this._rings.get(held.name)?.get(cell);
-			sample.height += ring === undefined ? elevation : Math.sign(elevation) * Math.min(Math.abs(elevation), ring + 1);
-			if (!grid && kind.layout === 'grid') {
-				grid = this.onGrid(held, kind, p);
+			if (kind.layout === 'grid') {
+				return { ...sample, ...this.onGrid(held, kind, p) };
 			}
 		}
-		return { ...sample, ...grid };
+		return sample;
+	}
+
+	/** The levels `cell` stands above the host's ground: {@link LandSample.height}. */
+	private heightOf(cell:number):number {
+		const name = this._claims.get(cell);
+		let height = 0;
+		for (let held = name === undefined ? undefined : this._zones.get(name); held; held = held.in === undefined ? undefined : this._zones.get(held.in)) {
+			const elevation = this.kindOf(held.kind).elevation ?? 0;
+			const ring = this._rings.get(held.name)?.get(cell);
+			height += ring === undefined ? elevation : Math.sign(elevation) * Math.min(Math.abs(elevation), ring + 1);
+		}
+		return height;
+	}
+
+	/** Whether a step from cell `a` to cell `b` crosses a zone's border: one holds one of them and not the other. */
+	private isBorderBetween(a:number, b:number):boolean {
+		const [inA, inB] = [a, b].map((cell) => this._claims.get(cell));
+		return [...this._zones.values()].some((zone) => zone.border !== undefined && this.isInside(inA, zone.name) !== this.isInside(inB, zone.name));
+	}
+
+	/** The cells each road steps between, each way: where it crosses a border, the gate, and a river, the bridge. */
+	private roadSteps():Map<number, Set<number>> {
+		const steps = new Map<number, Set<number>>();
+		const link = (a:number, b:number):unknown => (steps.get(a) ?? steps.set(a, new Set()).get(a)!).add(b);
+		for (const { points } of this._lines.filter((line) => line.on === On.Road)) {
+			let last:number | undefined;
+			points.slice(1).forEach((to, k) => {
+				const from = points[k];
+				const paces = Math.ceil(distance(from, to));
+				for (let t = 0; t <= paces; t++) {
+					const cell = this.cellUnder(from.map((v, axis) => Math.floor(v + ((to[axis] - v) * t) / Math.max(1, paces))));
+					if (last !== undefined && last !== cell) {
+						link(last, cell);
+						link(cell, last);
+					}
+					last = cell;
+				}
+			});
+		}
+		return steps;
+	}
+
+	/**
+	 * `chain`, points of the lattice the cells are drawn on, as points of the land: a point every quarter pitch along
+	 * it, each moved back by the warp the plan is read through ({@link cellUnder}), found by stepping a few times.
+	 */
+	private bent(chain:readonly Vec[]):Vec[] {
+		const quarter = this._cells.pitch / 4;
+		const along = chain.flatMap((point, k):Vec[] => {
+			const next = chain[k + 1];
+			const parts = next ? Math.ceil(distance(point, next) / quarter) : 1;
+			return Array.from({ length: parts }, (element, t) => (next ? point.map((v, axis) => v + ((next[axis] - v) * t) / parts) : point));
+		});
+		return along.map((point) => {
+			let land = point;
+			for (let step = 0; step < 3; step++) {
+				const bend = warpAt(this._seed, this._cells.pitch, this._warp, land.map(Math.floor));
+				land = point.map((v, axis) => v - bend[axis]);
+			}
+			return land;
+		});
+	}
+
+	/** `lot` as it is read: with no fill where a hand built on it or a road or a river runs over it. */
+	private filled(lot:LandLot):LandLot {
+		const [min, max] = [lot.min.map((v) => v - this._lineReach), lot.max.map((v) => v + 1 + this._lineReach)];
+		const isCrossed = this._lines.some(({ points }) => points.slice(1).some((to, k) => meets(points[k], to, min, max)));
+		if (!this._handBuilt.has(lot.name) && !isCrossed) {
+			return lot;
+		}
+		const { fill, ...bare } = lot;
+		return bare;
 	}
 
 	private kindOf(kind:string):LandKind {
@@ -344,7 +521,7 @@ export class LandPlan {
 		const { anchor, lots } = this.gridOf(grid, kind);
 		const [cols, rows] = [0, 1].map((k) => across(point[k] - anchor[k], kind.street, kind.block[k], kind.lot[k]));
 		if (cols.first === cols.last && rows.first === rows.last) {
-			const lot = lots.get(`${cols.first},${rows.first}`);
+			const lot = lots.get(`${cols.first},${rows.first}`)?.name;
 			return lot === undefined ? {} : { lot };
 		}
 		for (let row = rows.first; row <= rows.last; row++) {
@@ -358,8 +535,9 @@ export class LandPlan {
 	}
 
 	/**
-	 * Every lot of `grid` whose edge paces are all inside it, numbered west to east, then north to south. Its cells are
-	 * convex and warped less than a quarter pitch, so a lot whose edge is inside has every pace within inside too.
+	 * Every lot of `grid` whose edge paces are all inside it, by number ({@link LandSample.lot}), each with its front and
+	 * its fill. Its cells are convex and warped less than a quarter pitch, so a lot whose edge is inside has
+	 * every pace within inside too.
 	 */
 	private gridOf(grid:LandZone, kind:GridKind):GridLots {
 		const known = this._grids.get(grid.name);
@@ -367,21 +545,32 @@ export class LandPlan {
 			return known;
 		}
 		const [anchor] = this.originsOf(grid);
-		const lots = new Map<string, string>();
+		const lots = new Map<string, LandLot>();
+		const numbers = this._lotNumbers.get(grid.name) ?? this._lotNumbers.set(grid.name, new Map()).get(grid.name)!;
+		const fillSeed = seedOf(grid.name, this._seed);
 		this._grids.set(grid.name, { anchor, lots });
 		if (grid.cells.length === 0) {
 			return { anchor, lots };
 		}
 		const { min, max } = this.areaOf(grid);
+		const found:[number, string, LandLot][] = [];
 		const [first, last] = [min, max].map((corner) => [0, 1].map((k) => across(corner[k] - anchor[k], kind.street, kind.block[k], kind.lot[k]).first));
 		for (let row = first[1]; row <= last[1]; row++) {
 			for (let col = first[0]; col <= last[0]; col++) {
 				const [x, y] = [0, 1].map((k) => anchor[k] + startOf(k === 0 ? col : row, kind.street, kind.block[k], kind.lot[k]));
 				if (edgeOf(x, y, kind.lot[0], kind.lot[1]).every((pace) => this.isInside(this._claims.get(this.cellUnder(pace)), grid.name))) {
-					lots.set(`${col},${row}`, `${grid.name}Lot${lots.size + 1}`);
+					const [i, j] = [col, row].map((index, k) => index - Math.floor(index / kind.block[k]) * kind.block[k]);
+					const front = j === 0 ? Side.North : j === kind.block[1] - 1 ? Side.South : i === 0 ? Side.West : i === kind.block[0] - 1 ? Side.East : undefined;
+					const fill = kind.fill?.length ? kind.fill[Math.floor(seeded(seedAt(fillSeed, col, row))() * kind.fill.length)] : undefined;
+					const key = `${col},${row}`;
+					const number = numbers.get(key) ?? numbers.set(key, numbers.size + 1).get(key)!;
+					found.push([number, key, {
+						name: `${grid.name}Lot${number}`, zone: grid.name, min: [x, y], max: [x + kind.lot[0] - 1, y + kind.lot[1] - 1], ...front && { front }, ...fill !== undefined && { fill },
+					}]);
 				}
 			}
 		}
+		found.sort((a, b) => a[0] - b[0]).forEach(([, key, lot]) => lots.set(key, lot));
 		return { anchor, lots };
 	}
 
@@ -423,4 +612,56 @@ function edgeOf(x:number, y:number, width:number, height:number):Vec[] {
 function startOf(index:number, street:number, lots:number, lot:number):number {
 	const block = Math.floor(index / lots);
 	return block * (lots * lot + street) + street + (index - block * lots) * lot;
+}
+
+/** Whether the line from `a` to `b` passes through the box from `min` to `max`. */
+function meets(a:Vec, b:Vec, min:Vec, max:Vec):boolean {
+	let [from, to] = [0, 1];
+	for (const k of [0, 1]) {
+		const run = b[k] - a[k];
+		const [enter, leave] = run === 0 ? (a[k] >= min[k] && a[k] <= max[k] ? [0, 1] : [1, 0]) : [(min[k] - a[k]) / run, (max[k] - a[k]) / run].sort((x, y) => x - y);
+		[from, to] = [Math.max(from, enter), Math.min(to, leave)];
+	}
+	return from <= to;
+}
+
+/** Whether two areas share a pace. */
+function overlaps(a:LandArea, b:LandArea):boolean {
+	return [0, 1].every((k) => a.min[k] <= b.max[k] && a.max[k] >= b.min[k]);
+}
+
+/** The smallest area holding `points`. */
+function boundsOf(points:readonly Vec[]):LandArea {
+	return { min: [0, 1].map((k) => Math.min(...points.map((point) => point[k]))), max: [0, 1].map((k) => Math.max(...points.map((point) => point[k]))) };
+}
+
+/** Whether the line from `a` to `b` crosses the one from `c` to `d`. */
+function crosses(a:Vec, b:Vec, c:Vec, d:Vec):boolean {
+	const turn = (p:Vec, q:Vec, r:Vec):number => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+	return turn(a, b, c) !== turn(a, b, d) && turn(c, d, a) !== turn(c, d, b);
+}
+
+/**
+ * `edges`, each from one point to the next, joined end to start into chains: one from each edge nothing ends at, then
+ * round each loop left, back to its start. The edges of cells meet at corners worked out apart, so a corner is matched
+ * to a thousandth of a pace.
+ */
+function chainsOf(edges:readonly Vec[][]):Vec[][] {
+	const key = (point:Vec):string => point.map((v) => Math.round(v * 1000)).join(',');
+	const from = new Map(edges.map((edge) => [key(edge[0]), edge]));
+	const ends = new Set(edges.map((edge) => key(edge[1])));
+	const used = new Set<Vec[]>();
+	const chains:Vec[][] = [];
+	for (const first of [...edges.filter((edge) => !ends.has(key(edge[0]))), ...edges]) {
+		if (used.has(first)) {
+			continue;
+		}
+		const chain = [first[0]];
+		for (let edge = first as Vec[] | undefined; edge && !used.has(edge); edge = from.get(key(edge[1]))) {
+			used.add(edge);
+			chain.push(edge[1]);
+		}
+		chains.push(chain);
+	}
+	return chains;
 }

@@ -4,6 +4,12 @@ import { Side } from '../world/worldbuilding-types.js';
 import type { Vec } from '../world/world-types.js';
 import type { Neighbors } from './land-types.js';
 
+/** A corner of a cell, and the cell across its side from it to the next corner. */
+export interface Corner {
+	point:Vec;
+	across:number;
+}
+
 /**
  * A square lattice with one site in each square, at whole paces, drawn from the seed and never moved. A cell is the
  * ground nearer its site than any other (a true Voronoi cell), numbered by {@link pairOf} of its square. Everything is
@@ -76,6 +82,44 @@ export class SiteLattice {
 	public sidesOf(cell:number):Neighbors {
 		const [i, j] = unpair(cell);
 		return { [Side.North]: pairOf(i, j - 1), [Side.East]: pairOf(i + 1, j), [Side.South]: pairOf(i, j + 1), [Side.West]: pairOf(i - 1, j) };
+	}
+
+	/**
+	 * The corners of `cell` in turn, each with the cell across its side from that corner to the next. A cell's
+	 * neighbors are within two squares of its own, since every point's nearest site is within one square of the point's.
+	 */
+	public cornersOf(cell:number):Corner[] {
+		const [i, j] = unpair(cell);
+		const [sx, sy] = this.siteIn(i, j);
+		const box = 2 * this.pitch;
+		let corners:Corner[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => ({ point: [sx + x * box, sy + y * box], across: -1 }));
+		for (let dj = -2; dj <= 2; dj++) {
+			for (let di = -2; di <= 2; di++) {
+				if (di === 0 && dj === 0) {
+					continue;
+				}
+				const [ox, oy] = this.siteIn(i + di, j + dj);
+				// Above 0 on the far side of the line halfway to the other site.
+				const side = ([x, y]:Vec):number => (x - (sx + ox) / 2) * (ox - sx) + (y - (sy + oy) / 2) * (oy - sy);
+				const clipped:Corner[] = [];
+				corners.forEach((corner, k) => {
+					const next = corners[(k + 1) % corners.length];
+					const [a, b] = [side(corner.point), side(next.point)];
+					const cut = ():Vec => corner.point.map((v, axis) => v + ((next.point[axis] - v) * a) / (a - b));
+					if (a <= 0) {
+						clipped.push(corner);
+					}
+					if (a <= 0 && b > 0) {
+						clipped.push({ point: cut(), across: pairOf(i + di, j + dj) });
+					}
+					else if (a > 0 && b <= 0) {
+						clipped.push({ point: cut(), across: corner.across });
+					}
+				});
+				corners = clipped;
+			}
+		}
+		return corners;
 	}
 
 	/** The site in square `i`, `j`. */

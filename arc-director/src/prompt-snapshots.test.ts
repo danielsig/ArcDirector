@@ -240,18 +240,23 @@ function director(format:ArcFormat, replies:Reply[], sent:Sent):ArcDirector<Ctx>
 	return director;
 }
 
-/** A gamemaster laying out land over a scene, its landmarks named as `naming` says, answering `replies`. */
-async function landScene(naming:'model' | 'pins', replies:Reply[]):Promise<string> {
+/**
+ * What a gamemaster laying out land over a scene is sent first, its landmarks named as `naming` says, answering
+ * `replies`; with `isAfter`, its land as it reads it once they are done.
+ */
+async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = false):Promise<string> {
 	const sent = new Sent();
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
 	const craft = Object.assign(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), {
 		getGround: () => 'meadow',
 		getGroundFacts: ([x, z]:number[]) => ({ height: 0, facts: z! < -40 ? ['flat', 'coast'] : x! < 0 ? ['steep', 'woods'] : ['flat', 'meadow'] }),
+		// The plan's land lies past the scene's grid, where it puts things anyway.
+		settle: () => undefined,
 	});
 	const built = await director('text', replies, sent)
 		.withVerbs((v) => v.addStockGamemaster())
 		.withWorldbuilding(craft, { land: { seed: 1, kinds: {
-			town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets, houses and shops in a grid', needs: ['flat'] },
+			town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets, houses and shops in a grid', needs: ['flat'], fill: ['House', 'Shop'] },
 			farm: { help: 'fields in a grid', needs: ['flat'] },
 			forest: { help: 'trees' },
 			harbor: { help: 'docks and boats', needs: ['coast'] },
@@ -263,8 +268,9 @@ async function landScene(naming:'model' | 'pins', replies:Reply[]):Promise<strin
 	built.queue!.enqueueMajor('Gamemaster');
 	built.tick(1);
 	await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Gamemaster'));
+	const land = built.getWorldbuilding()!.promptPart(built.gamemaster('Gamemaster')!.mind!)?.section ?? '';
 	built.dispose();
-	return String(sent);
+	return isAfter ? land : String(sent);
 }
 
 describe('prompt snapshots', () => {
@@ -409,6 +415,10 @@ describe('prompt snapshots', () => {
 
 	it('a gamemaster that lays out land: its landmarks and land kinds, in place of spots', async () => {
 		matchesSnapshot('land-text', await landScene('pins', ['zone(Oakham, kind=town, at=Pin1, size=small)']));
+	});
+
+	it('a gamemaster that laid out a town: its lots, each with a stock thing', async () => {
+		matchesSnapshot('land-lots', await landScene('pins', ['zone(Oakham, kind=town, at=Pin2, size=small) ; spawn(Bench, in=OakhamLot2)'], true));
 	});
 
 	it('a gamemaster shown new landmarks: the model names them first', async () => {

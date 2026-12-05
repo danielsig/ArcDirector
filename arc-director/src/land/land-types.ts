@@ -17,6 +17,8 @@ export interface LandOptions {
 	sizes?:Readonly<Record<string, number>>;
 	/** The kind of land no zone holds. Default `wild`. */
 	ground?:string;
+	/** Paces across a road or a river as the host draws it, an odd number: a lot one runs over takes no fill. Default 1. */
+	lineWidth?:number;
 }
 
 /** A zone kind: natural land, or a grid of streets, blocks and lots. */
@@ -57,6 +59,13 @@ export interface GridKind extends BaseKind {
 	block:readonly [number, number];
 	/** Paces across and down a lot. */
 	lot:readonly [number, number];
+	/**
+	 * What stands on each lot no hand has built on and no road or river runs over, in the host's own words for its
+	 * things (`House`): one word a lot, picked by the plan's seed, so a word given twice is picked twice as often. None:
+	 * its lots stay empty. A host names the thing after its lot (`OakhamLot3House`), so a gamemaster that moves or
+	 * removes it builds on that lot by hand.
+	 */
+	fill?:readonly string[];
 }
 
 /**
@@ -84,16 +93,49 @@ export interface LandZone extends ZoneSpec {
 	cells:readonly number[];
 }
 
-/** A road to lay: between two zones or sites (`from`, `to`, by name), over `sites` in order. */
-export interface RoadSpec {
+/** A line to lay between two places (`from`, `to`, by name) over `sites` in order: a road, or a river, which runs from `from` down to `to`. */
+export interface LineSpec {
+	on:typeof On.Road | typeof On.River;
 	from:string;
 	to:string;
 	sites:readonly number[];
 }
 
-/** A road as laid: a line through its sites' points, with no width; the host draws it as it likes. */
-export interface LandRoad extends RoadSpec {
+/**
+ * A line of the plan, with no width, as the host draws it: a road or a river as laid ({@link LaidLine}), or a stretch
+ * of a zone's border ({@link BorderLine}).
+ */
+export type LandLine = LaidLine | BorderLine;
+
+/** A road or a river as laid: through its sites' points. A road across a river is a bridge. */
+export interface LaidLine extends LineSpec {
 	points:readonly Vec[];
+}
+
+/**
+ * A stretch of a zone's border along the edges of its cells, warped as the land is: once round where nothing crosses
+ * it, back to its start, and broken where a road crosses, the gate the cell edge it crosses leaves open.
+ */
+export interface BorderLine {
+	on:typeof On.Border;
+	/** The zone's {@link ZoneSpec.border} (`wall`, `fence`, `cliff`). */
+	border:string;
+	zone:string;
+	points:readonly Vec[];
+}
+
+/** A lot of a grid zone: its paces from its north-west one (`min`) to its south-east one (`max`). */
+export interface LandLot extends LandArea {
+	/** Its zone's name, `Lot` and its number (`OakhamLot12`), as {@link LandSample.lot} says it. */
+	name:string;
+	zone:string;
+	/** The side of it a street runs along, north or south first; none for a lot inside its block. */
+	front?:keyof Neighbors;
+	/**
+	 * What the host puts on it, a word of its kind's {@link GridKind.fill}; none for a kind with none, a lot built on by
+	 * hand ({@link LandPlan.setHandBuilt}), or one a road or a river runs over ({@link LandOptions.lineWidth}).
+	 */
+	fill?:string;
 }
 
 /** A rectangle of a plan's ground, `[x, y]` paces at its two corners. */
@@ -118,8 +160,8 @@ export interface LandSite {
 	neighbors:Neighbors;
 }
 
-/** What a pace of land is part of, beyond its zone and lot. */
-export const On = { Road: 'road' } as const;
+/** What a pace of land is part of, beyond its zone and lot (`Road`), and what a {@link LandLine} is. */
+export const On = { Road: 'road', River: 'river', Border: 'border' } as const;
 export type On = (typeof On)[keyof typeof On] | (string & {});
 
 /** The {@link ZoneSpec.border} the library knows: `Cliff`, a sheer step at the edge of land a kind's `elevation` raises or sinks. */
@@ -140,6 +182,10 @@ export interface LandSample {
 	height:number;
 	/** {@link On.Road} on a grid's street. */
 	on?:On;
-	/** The lot of a grid it lies in, named after its zone and numbered west to east, then north to south (`OakhamLot12`). */
+	/**
+	 * The lot of a grid it lies in, named after its zone and numbered west to east, then north to south, as the zone is
+	 * first laid (`OakhamLot12`). Laid again, the zone keeps each lot's number by its place in the grid, and numbers the
+	 * lots it gains after the last.
+	 */
 	lot?:string;
 }
