@@ -16,6 +16,9 @@ export const GLEN_LOOK:RendererLook = {
 	ink: 0x2b1d12,
 };
 
+/** The glen's light, with the fog twice as far out: the workshop's camera zooms out twice as far, over what is built. */
+export const WORKSHOP_LOOK:RendererLook = { ...GLEN_LOOK, fogNear: GLEN_LOOK.fogNear * 2, fogFar: GLEN_LOOK.fogFar * 2 };
+
 /** Warm afternoon over the marketplace's square. */
 export const MARKETPLACE_LOOK:RendererLook = {
 	background: 0x8eb8d4,

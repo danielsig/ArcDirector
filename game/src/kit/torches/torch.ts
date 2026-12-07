@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Component, MeshRenderer, mergeParts, Time, type GameObject, type MeshFactory, type PosedPart, type Vec3 } from '@arc-director/kindling';
+import { Component, MeshRenderer, Rigidbody, mergeParts, Time, type GameObject, type MeshFactory, type PosedPart, type Vec3 } from '@arc-director/kindling';
 import { BoxCollider, Light } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import { Order } from '../../engine/order';
@@ -27,6 +27,22 @@ export function addFlameLight(go:GameObject, opts:Partial<Light>):Light {
 	});
 }
 
+/** How near another light, as a share of the lesser reach, a flame's own light would add little and take a light slot. */
+const LIGHT_SPACING = 0.36;
+
+/**
+ * Whether a flame on `go` reaching `range` m stands so near another point light (one on something that does not move;
+ * a carried light comes and goes) that it is lit by that light rather than its own.
+ */
+export function isNearLight(go:GameObject, range:number):boolean {
+	const p = go.transform.position;
+	return !!go.world?.objects.some((other) => {
+		const light = other !== go && !other.getComponent(Rigidbody) ? other.getComponent(Light) : undefined;
+		const q = other.transform.position;
+		return light?.kind === 'point' && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < Math.min(range, light.range) * LIGHT_SPACING;
+	});
+}
+
 export class Torch extends Component {
 	// Its `lateUpdate` too: after the camera's (`Order.camera`), so the flame faces where the camera is this frame.
 	public static override order = Order.torch;
@@ -42,8 +58,11 @@ export class Torch extends Component {
 	/** Where its light burns, from its object's origin (m, its own axes). */
 	public offset:Vec3 = { x: 0, y: 0, z: 0 };
 
-	/** Its light, at its flame, on while it is lit. */
+	/** Its light, at its flame, on while it is lit; none beside another light. */
 	public override awake():void {
+		if (isNearLight(this.gameObject, this.range)) {
+			return;
+		}
 		const { x, y, z } = this.offset;
 		addFlameLight(this.gameObject, { intensity: this.baseIntensity, range: this.range, offsetX: x, offsetY: y, offsetZ: z, positionalFlicker: 0.012, positionalFlickerSpeed: 0.012, enabled: this.lit });
 	}

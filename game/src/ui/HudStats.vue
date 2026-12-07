@@ -17,6 +17,7 @@ defineProps<{
 		<div>{{ hud.renderStats.textures }} textures</div>
 		<div>{{ fmtMem(hud.renderStats.sceneMemory) }} scene</div>
 		<div>{{ fmtMem(hud.renderStats.framebufferMemory) }} screen</div>
+		<div>{{ hud.renderStats.lightsLit }}/{{ hud.renderStats.lightSlots }} lights, {{ hud.renderStats.lightsWaiting }} waiting</div>
 		<div v-if="hud.renderStats.heapMB !== undefined">{{ hud.renderStats.heapMB }} MB heap</div>
 	</div>
 </template>

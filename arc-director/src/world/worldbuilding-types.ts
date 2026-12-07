@@ -66,6 +66,8 @@ export interface Placement<TEntity> {
  * way it faces when asked, and `slide`, the way toward what it is against, on or by (where it would slide to touch).
  */
 export interface Spot<TEntity> {
+	/** The name of the one placed: of each of a `count`, its own. */
+	id?:string;
 	point:Vec;
 	facing?:Facing;
 	slide?:Vec;
@@ -126,7 +128,12 @@ export interface RoomSpec<TEntity> {
  */
 export interface Dial<T = Scalar> {
 	get():T;
+	/** Set for all: each one's own value ({@link setFor}) goes. */
 	set(value:T):Made;
+	/** Set for the one `target` names alone (`tune(…, for=Bram)`), an id. Without it, the dial is one for all and `for` is refused. */
+	setFor?(target:string, value:T):Made;
+	/** The values of their own that {@link setFor} gave, by id: the dial's row lists them when they are few. */
+	getEach?():{ readonly [target:string]:T };
 	/** A model's `to` as a value, or none to refuse it. Needed for a type of the game's own; else numbers, options and true or false are read. */
 	parse?(text:string):T | undefined;
 	/** The value as a model reads it in the dial's row. Default: `String(value)`. */
@@ -163,11 +170,50 @@ export interface SpawnKind {
 	 */
 	params?:VerbArgMap;
 	/** What its params mean, said in `spawn`'s help as its own args are: `{ size: 'how tall it grows' }`. */
-	meanings?:Readonly<Record<string, string>>;
+	meanings?:{ readonly [param:string]:string };
 	/** Whole `spawn` calls shown with `spawn`'s own. One that several kinds give is shown once. */
 	examples?:readonly string[];
-	/** What one of it is made of, before it is made (`WorldGeometry.getShapes` answers once it is). Default: a box by what it is. */
-	shapes?:readonly Shape[];
+	/**
+	 * What one of it is made of, before it is made (`WorldGeometry.getShapes` answers once it is), in its own axes as it
+	 * faces: a function where each one differs (a house planned by its name, sized to the place it is put `in`). Default:
+	 * a box by what it is.
+	 */
+	shapes?:readonly Shape[] | ((id:string, params:{ readonly [arg:string]:StepArg }, within?:string)=>readonly Shape[]);
+	/**
+	 * What it counts as to what repels things ({@link SpawnKind.repels}), besides its kind's name and `character` or
+	 * `landmark`. Kind names and tags are one set of words.
+	 */
+	tags?:string[];
+	/**
+	 * What it keeps off, by tag ({@link Repel}): `{ building: 5 }`. `spawn`, `move` and `copy` put nothing with the tag
+	 * within it, nor it where it would take one in; a formation or a scatter of it spreads to keep it.
+	 */
+	repels?:{ readonly [tag:string]:Repel };
+	/** The most one `spawn` makes of it: a higher `count` is cut to it, and its maker told so. */
+	maxCount?:number;
+	/** What the gamemaster that spawned it is told once, in its next thought (`Lights are costly to draw: place few, spread apart.`). */
+	afterSpawn?:string;
+}
+
+/** Whether one of `kind` called `id` at `pose`, made as `params` say, keeps what repels it and what it repels ({@link Repel}). */
+export type IsClear = (kind:string, id:string, pose:Pose, params?:{ readonly [arg:string]:StepArg })=>boolean;
+
+/**
+ * Paces a thing keeps what has a tag off, edge to edge on their shapes: all round, or only out from `sides` of it, as
+ * wide as it is (the way through a gate: `{ paces: 2, sides: ['front', 'back'] }`). A pair is refused where either one's
+ * repel of the other's tags is not kept, and touching at exactly the paces is kept. Only a repel by sides keeps it off
+ * what it is put `against`, `on` or `under`. What it is put `in` counts as the box round it, and keeps every repel: a
+ * kind that repels `building` stands in no building. A thing the library slides to the nearest spot that keeps it, or refuses.
+ */
+export type Repel = number | { paces:number; sides:readonly Side[] };
+
+/** Something the game put down itself, as repelling goes ({@link Worldbuilding.getStanding}). */
+export interface Standing extends Pose {
+	shapes:readonly Shape[];
+	tags:readonly string[];
+	repels?:{ readonly [tag:string]:Repel };
+	/** Its name, where it has one: the library drops one it made itself, and one being moved. */
+	id?:string;
 }
 
 /**
@@ -183,7 +229,11 @@ export interface ThingKind extends SpawnKind {
 	runsThrough?:boolean;
 }
 
-/** A kind of character `spawn` puts down (`Villager`, `Wolf`): the host makes its body, the library adds the character from the rest. */
+/**
+ * A kind of character `spawn` puts down (`Villager`, `Wolf`): the host makes its body, the library adds the character from
+ * the rest. Its `mind`'s `rethinkInterval` is 0 unless it sets one (`mind: { rethinkInterval: 10 }` for a guard): what
+ * happens to it wakes it, not the rethink timer.
+ */
 export interface CharacterKind<TCtx = unknown> extends CharacterSpec<TCtx>, SpawnKind {
 	type:'character';
 	/**
@@ -221,15 +271,15 @@ export interface BuildStep {
 
 /**
  * What a game lets a gamemaster build in its world (`withWorldbuilding`): places to name, kinds to put down, and dials to
- * tune. All of it optional: a verb is there for each callback the game gives (`spawn` needs `spawn` and `getKinds`,
- * `tune` needs `getDials`). Things are named, never numbered: the library works out where each goes from its
+ * tune. All of it optional: a verb is there for each callback the game gives (`spawn` needs `spawn` and `getKinds`),
+ * and `tune` always, for the library's own dials. Things are named, never numbered: the library works out where each goes from its
  * {@link Placement} and the things' shapes, `settle` lets the game correct it, and `spawn`, `move`, `copy` and `dig` get
  * the pose that stands. Every change is journaled and replayed on load, but for what `isSavedByGame` says the game saves
  * itself.
  */
 export interface Worldbuilding<TEntity, TCtx = unknown> {
-	/** The values the game is balanced by, by name: what `tune` sets. */
-	getDials?():Readonly<Record<string, Dial<unknown>>>;
+	/** The values the game is balanced by, by name: what `tune` sets, beside the library's `rethink` (`rethinkDial`), which one of the same name replaces. */
+	getDials?():{ readonly [name:string]:Dial<unknown> };
 	/** The places the gamemaster may name and build in: what `in=` names. Read only. */
 	getPlaces?():readonly PlaceRow[];
 	/**
@@ -252,27 +302,36 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	/**
 	 * The land plan changed in `area` (the plan's `[x, y]` paces, `-y` north): read it again there (`plan.at` per tile,
 	 * `plan.lines(area)`, `plan.lots(area)`) and draw what it says, and the ground as it was where it no longer says anything:
-	 * each lot's `fill` its own thing, and none where a lot has none. With it and the director's `land` option, a
-	 * gamemaster lays out zones, roads and rivers.
+	 * each lot's `fill` its own thing where `isClear` says it keeps what repels, and none where a lot has none. With it and
+	 * the director's `land` option, a gamemaster lays out zones, roads and rivers.
 	 */
-	land?(area:LandArea, plan:LandPlan):Outcome;
+	land?(area:LandArea, plan:LandPlan, isClear:IsClear):Outcome;
 	/** What `spawn` may put down, by name: a thing, or a character, whose spec is the library half of it. */
-	getKinds?():Readonly<Record<string, CharacterKind<TCtx> | ThingKind>>;
+	getKinds?():{ readonly [name:string]:CharacterKind<TCtx> | ThingKind };
 	/** Who a character of any kind may be inside, by name: what `spawn`'s `like` picks. */
-	getTemplates?():Readonly<Record<string, CharacterTemplate<TCtx>>>;
+	getTemplates?():{ readonly [name:string]:CharacterTemplate<TCtx> };
 	/**
 	 * Where one thing of `step` really goes, by the game's own rules, when the library's `spot` is not it: a `Pose` (on
 	 * a table's free corner, out of a wall, on the slope's ground), or why it cannot go there; nothing, and the spot stands
-	 * (facing as asked). Asked live only: a replay puts it where it settled.
+	 * (facing as asked). Asked again of each spot the library slides a thing to, to keep what repels ({@link Repel}), so
+	 * it answers for that spot alone. Asked live only: a replay puts it where it settled.
 	 */
 	settle?(spot:Spot<TEntity>, step:BuildStep):Pose | NamingText | undefined;
+	/**
+	 * What the game itself put down within `reach` paces of `point` that repels, or is repelled by, what is placed
+	 * ({@link Repel}): its walls, doors and houses drawn by a map or a land plan, by their names where they have them.
+	 */
+	getStanding?(point:Vec, reach:number):readonly Standing[];
 	/**
 	 * A `kind` called `id` at `at`: a thing, or a character's body. `seed`: for anything the game randomizes, so a replay
 	 * makes the same. `params`: the kind's own, as checked ({@link SpawnKind.params}); only the ones written.
 	 */
-	spawn?(kind:string, id:string, at:Settled<TEntity>, seed:number, params:Readonly<Record<string, StepArg>>):Made;
-	/** `thing` is a name, as in a {@link Transfer}: one in a pack is no entity of its own (`find` gives its holder). */
-	move?(thing:string, at:Settled<TEntity>):Made;
+	spawn?(kind:string, id:string, at:Settled<TEntity>, seed:number, params:{ readonly [param:string]:StepArg }):Made;
+	/**
+	 * `thing` is a name, as in a {@link Transfer}: one in a pack is no entity of its own (`find` gives its holder). `size`:
+	 * remade `width` by `depth` cells (`move(Mill, width=8, depth=6)`), asked only of a place with a size ({@link PlaceRow}).
+	 */
+	move?(thing:string, at:Settled<TEntity>, size?:{ width:number; depth:number }):Made;
 	/** A copy of `thing`, with its contents, called `as`. */
 	copy?(thing:string, as:string, at:Settled<TEntity>, seed:number):Made;
 	/** Take `thing` away: a thing, or a character's body (the library removes the character once its body is gone). */

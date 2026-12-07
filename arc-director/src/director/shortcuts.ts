@@ -25,6 +25,7 @@ import { addRegions, RegionsFeature } from './RegionsFeature.js';
 import { withRequirements, RequirementsFeature } from './RequirementsFeature.js';
 import { withAsyncWatches, AsyncWatchesFeature } from './AsyncWatchesFeature.js';
 import { withSeems, SeemsFeature } from '../mind/SeemsFeature.js';
+import { withDice, DiceFeature } from '../mind/DiceFeature.js';
 import { withQuests, QuestsFeature } from '../character/QuestsFeature.js';
 import { withWorldbuilding, WorldbuildingFeature } from '../world/WorldbuildingFeature.js';
 
@@ -50,6 +51,8 @@ Object.assign(ArcDirector.prototype, {
 	getAsyncWatches: featureGetter(AsyncWatchesFeature),
 	withSeems,
 	getSeems: featureGetter(SeemsFeature),
+	withDice,
+	getDice: featureGetter(DiceFeature),
 	withQuests,
 	getQuests: featureGetter(QuestsFeature),
 	withWorldbuilding,

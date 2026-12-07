@@ -26,7 +26,5 @@ MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactab
 MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} MoonMushroom lies here. A blue cap, cool and faintly glowing. They say whoever eats one has luck for a while.
 RiverChair [furniture chair] {"id":"RiverChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"movable":false} RiverChair is a chair.
 SpareKey [item] {"id":"SpareKey","tags":["item"],"interactable":true,"interesting":1,"movable":true} SpareKey lies here.
-Well [well] {"id":"Well","tags":["well"],"movable":false} Well is a well.
-Wheelbarrow [wheelbarrow] {"id":"Wheelbarrow","tags":["wheelbarrow"],"movable":false} Wheelbarrow is a wheelbarrow.
 Woodpile [woodpile] {"id":"Woodpile","tags":["woodpile"],"movable":false} Woodpile is a woodpile.
 Woodpile2 [woodpile] {"id":"Woodpile2","tags":["woodpile"],"movable":false} Woodpile2 is a woodpile.

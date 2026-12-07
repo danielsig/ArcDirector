@@ -177,7 +177,7 @@ export class Terrain<S = unknown> {
 		if (i < 0) {
 			return;
 		}
-		this.objectsOf(chunk).forEach((go) => this.world.remove(go));
+		[...this.objectsOf(chunk)].forEach((go) => this.world.remove(go));
 		this.loaded.delete(chunk);
 		[this._parked, this._fresh, this._revisions].forEach((map) => map.delete(chunk));
 		this.chunks.splice(i, 1);
@@ -481,6 +481,16 @@ export class Terrain<S = unknown> {
 		const parked = this.objectsOf(chunk);
 		parked.forEach((go) => this.world.remove(go));
 		this._parked.set(chunk, [...parked]);
+	}
+
+	/** `go` out of its chunk's parked objects, so loading the chunk does not bring it back (`World.remove`). */
+	public dropParked(go:GameObject):void {
+		const chunk = this.chunks.find((one) => one.id === go.getComponent(ChunkBound)?.chunkID);
+		const parked = chunk && this._parked.get(chunk);
+		const i = parked?.indexOf(go) ?? -1;
+		if (i >= 0) {
+			parked!.splice(i, 1);
+		}
 	}
 
 	public loadAll():void {

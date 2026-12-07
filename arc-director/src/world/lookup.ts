@@ -8,9 +8,17 @@ export function poseOf(world:HostWorld<unknown>, id:string):Pose | undefined {
 	return entity === undefined ? undefined : world.geometry!.getPose(entity);
 }
 
+/** Each host's axes as {@link checkAxes} gives them, checked once: placement asks for them at every spot it tries. */
+const checked = new WeakMap<Axes, Axes>();
+
 /** The world's axes, checked ({@link checkAxes}); none without geometry. */
 export function axesOf(world:HostWorld<unknown> | undefined):Axes | undefined {
-	return world?.geometry && checkAxes(world.geometry.axes);
+	const axes = world?.geometry?.axes;
+	if (!world?.geometry || !axes) {
+		// No axes to a world with geometry throws, as checking says.
+		return world?.geometry && checkAxes(axes);
+	}
+	return checked.get(axes) ?? checked.set(axes, checkAxes(axes)).get(axes);
 }
 
 /** How far apart `a` and `b` are edge to edge: between their middles, less both sizes, never below 0. */

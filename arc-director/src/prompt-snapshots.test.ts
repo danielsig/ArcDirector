@@ -229,7 +229,8 @@ async function waitFor(fn:()=>boolean):Promise<void> {
 /** A plain director on the scripted model: stock verbs, a scene sense, every verb done at once. */
 function director(format:ArcFormat, replies:Reply[], sent:Sent):ArcDirector<Ctx> {
 	const director = new ArcDirector<Ctx>()
-		.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
+		.withPriorityMindQueue({ processInterval: 0 })
+		.withMind({ rethinkInterval: 100 })
 		.withIntervals({ watch: 0, think: 0 })
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit({ verbs: STOCK_VERBS })
@@ -256,7 +257,7 @@ async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = fal
 	const built = await director('text', replies, sent)
 		.withVerbs((v) => v.addStockGamemaster())
 		.withWorldbuilding(craft, { land: { seed: 1, kinds: {
-			town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets, houses and shops in a grid', needs: ['flat'], fill: ['House', 'Shop'] },
+			town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets, houses and shops in a grid', needs: ['flat'], fill: ['House', 'Shop'], square: 'Well' },
 			farm: { help: 'fields in a grid', needs: ['flat'] },
 			forest: { help: 'trees' },
 			harbor: { help: 'docks and boats', needs: ['coast'] },

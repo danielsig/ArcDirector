@@ -75,6 +75,7 @@ export class Session extends Component {
 		this.gameObject.getComponent(ChunkStreamer)?.stream();
 		this.hud.menuOpen = false;
 		this.hud.minimapFollow = this.scene.minimapFollow !== false;
+		this.hud.minimapSpan = this.scene.minimapSpan ?? 1;
 		this.hud.agent = this.scene.agentChat ?? '';
 		this.hud.starters = this.scene.starters ?? [];
 		if (this.hud.starters.length > 0) {

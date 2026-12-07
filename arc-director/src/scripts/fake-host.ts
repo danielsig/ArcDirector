@@ -32,10 +32,8 @@ async function main():Promise<void> {
 		return;
 	}
 	const director = new ArcDirector<FixtureCtx>()
-		.withPriorityMindQueue({
-			processInterval: 0,
-			rethinkInterval: 0.01,
-		})
+		.withPriorityMindQueue({ processInterval: 0 })
+		.withMind({ rethinkInterval: 0.01 })
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit({ verbs: STOCK_VERBS })
 		.onVerb((call) => {

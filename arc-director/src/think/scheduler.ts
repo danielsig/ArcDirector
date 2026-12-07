@@ -9,8 +9,12 @@ import {
 } from '../expr/expr-types.js';
 import type { Watches } from '../character/character-types.js';
 
-/** How a mind joins the queue. `rethinks`: on the queue's timer (default). `skipStart` only counts when it is new. */
-export type EnsureOpts = { rethinks?:boolean; skipMajor?:boolean; skipStart?:boolean };
+/**
+ * How a mind joins the queue. `rethinkInterval`: game seconds between its rethinks, half of which its last thought's
+ * recency holds its rank down; 0 (the default) neither. `rethinks: false` keeps the recency without the rethinks.
+ * `skipStart` only counts when it is new.
+ */
+export type EnsureOpts = { rethinks?:boolean; rethinkInterval?:number; skipMajor?:boolean; skipStart?:boolean };
 
 /** Each mind's watch views by its id, built only for the minds whose watches are sampled (a `Map` will do). */
 export type WatchCatalogs = { get(mindID:string):Catalog | readonly Catalog[] | undefined };
@@ -46,8 +50,6 @@ export type MindQueueOpts = {
 	trueScore?:number;
 	epsilon?:number;
 	processInterval?:number;
-	/** Game seconds between the queue asking a mind to rethink. Default 3. */
-	rethinkInterval?:number;
 	/**
 	 * May this mind start a thought? Default: yes when idle, no while an arc is live.
 	 * Return true to think (host should abort the arc if it cannot overlap). It may be asked many times of one thought.
@@ -100,8 +102,10 @@ export type MindQueue = {
 
 export type MindState = {
 	watches:Watches;
-	/** It rethinks on the queue's timer. */
+	/** It rethinks every `rethinkInterval`. */
 	rethinks:boolean;
+	/** Game seconds between its rethinks; 0 none. */
+	rethinkInterval:number;
 	skipMajor:boolean;
 	sinceRethink:number;
 	lastMax:number;
@@ -132,7 +136,6 @@ export abstract class MindScheduler implements MindQueue {
 	public readonly trueScore:number;
 	public readonly epsilon:number;
 	public readonly processInterval:number;
-	public readonly rethinkInterval:number;
 	public mayThink:((ctx:MayThink)=>boolean) | undefined;
 	protected processClock = 0;
 	protected rows:ThoughtRow[] = [];
@@ -145,7 +148,6 @@ export abstract class MindScheduler implements MindQueue {
 		this.trueScore = clampTrueScore(opts.trueScore ?? DEFAULT_TRUE_SCORE);
 		this.epsilon = opts.epsilon ?? DEFAULT_EPSILON;
 		this.processInterval = opts.processInterval ?? 1;
-		this.rethinkInterval = opts.rethinkInterval ?? 3;
 		this.mayThink = opts.mayThink;
 	}
 
@@ -225,6 +227,7 @@ export abstract class MindScheduler implements MindQueue {
 			m = {
 				watches: {},
 				rethinks: opts?.rethinks ?? true,
+				rethinkInterval: 0,
 				skipMajor: opts?.skipMajor ?? false,
 				sinceRethink: 0,
 				lastMax: 0,
@@ -242,6 +245,7 @@ export abstract class MindScheduler implements MindQueue {
 		if (opts?.rethinks !== undefined) {
 			m.rethinks = opts.rethinks;
 		}
+		m.rethinkInterval = opts?.rethinkInterval ?? m.rethinkInterval;
 		if (opts?.skipMajor !== undefined) {
 			m.skipMajor = opts.skipMajor;
 		}
@@ -288,7 +292,8 @@ export abstract class MindScheduler implements MindQueue {
 	public abstract rankScore(mindID:string, raw:number):number;
 
 	public rethinkSeconds(mindID:string):number | null {
-		return this.minds.get(mindID)?.rethinks === false ? null : this.rethinkInterval;
+		const mind = this.minds.get(mindID);
+		return mind?.rethinks && mind.rethinkInterval > 0 ? mind.rethinkInterval : null;
 	}
 
 	public scoreWatches(mindID:string, catalog:Catalog | readonly Catalog[]):number {
@@ -365,11 +370,11 @@ export abstract class MindScheduler implements MindQueue {
 				if (Number.isFinite(mind.sinceThought)) {
 					mind.sinceThought += dt;
 				}
-				if (!mind.rethinks) {
+				if (!mind.rethinks || mind.rethinkInterval <= 0) {
 					continue;
 				}
 				mind.sinceRethink += dt;
-				if (mind.sinceRethink >= this.rethinkInterval) {
+				if (mind.sinceRethink >= mind.rethinkInterval) {
 					this.insert({ mindID: id, score: RETHINK_SCORE, reason: 'rethink', why: 'rethink' });
 					mind.sinceRethink = 0;
 				}

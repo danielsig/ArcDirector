@@ -63,6 +63,8 @@ export interface ArcResult {
 	retry?:boolean;
 	/** The fact it is true only while it is so: its mind's memory of it goes once it is not (`MemoryRecord.restsOn`). */
 	restsOn?:RestsOn;
+	/** It failed, and what the steps joined to it with `&&` made was taken back with it: those steps stand no more. */
+	isChainTakenBack?:boolean;
 }
 
 /** An {@link ArcResult} as a save keeps it. */

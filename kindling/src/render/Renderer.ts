@@ -3,7 +3,9 @@ import type { World } from '../core/World.js';
 import type { XZ } from '../core/xz.js';
 import { Camera } from './Camera.js';
 import { OutlinePass } from './OutlinePass.js';
-import { ShadowCache, type ShadowMode, type ShadowSettings } from './ShadowCache.js';
+import { LightPool } from './LightPool.js';
+import { ShaderHold, type BuildingProgram } from './ShaderHold.js';
+import { ShadowCache, focusOf, type ShadowMode, type ShadowSettings } from './ShadowCache.js';
 import { updateCapsuleShadows } from './capsule-shadows.js';
 
 const CLEAR_COLOR = 0x000000;
@@ -47,6 +49,10 @@ export type RenderStats = {
 	frameMS:number;
 	/** Average ms between rendered frames over the last second: steady cost, without old stalls. */
 	frameMSNow:number;
+	/** Point light slots ({@link LightPool}), the lights showing in them, and the lights waiting for one. */
+	lightSlots:number;
+	lightsLit:number;
+	lightsWaiting:number;
 };
 
 const FRAME_WINDOW_MS = 30_000;
@@ -103,11 +109,38 @@ export class Renderer {
 	 * among those with one in range. The sun always does.
 	 */
 	public maxMovingShadows = 8;
+	/**
+	 * Point light slots ({@link LightPool}): the point lights every lit shader is built for, lit or dark. The pool
+	 * grows by 8 past this while more lights matter, up to `maxPointLightSlots`, once three has built every lit shader
+	 * for the larger count in the background.
+	 */
+	public pointLightSlots = 8;
+	public maxPointLightSlots = 32;
+	/**
+	 * Whether three reads each new shader's error log, off by default. Reading it waits until the driver has wholly
+	 * built the shader, long after it says it is ready, so a spawned thing's first draw freezes the frame for a second;
+	 * off, a broken shader shows only as the browser's WebGL warning. Worth turning on while developing.
+	 */
+	public get checkShaderErrors():boolean {
+		return this.gl.debug.checkShaderErrors;
+	}
+
+	public set checkShaderErrors(isOn:boolean) {
+		this.gl.debug.checkShaderErrors = isOn;
+	}
+
 	/** Ink outlines. Disabled renders straight to the canvas. */
 	public readonly outline = new OutlinePass();
 
 	private readonly _shadowCache:ShadowCache;
+	private readonly _lightPool = new LightPool((scene) => this.buildShaders(scene, this.findCamera()!.native));
 	private readonly _scene:World;
+	/** What {@link compile} builds shaders for at the next frame. */
+	private readonly _compiles:{ object:THREE.Object3D; done:()=>void }[] = [];
+	private readonly _shaderHold = new ShaderHold(
+		(object) => this.prepare(object, this.findCamera()!.native),
+		(material) => (this.gl.properties.get(material) as { currentProgram?:BuildingProgram }).currentProgram,
+	);
 	private readonly _hemi:THREE.HemisphereLight;
 	private readonly _fill:THREE.AmbientLight;
 	private readonly _stripped = new Set<THREE.Texture>();
@@ -132,6 +165,7 @@ export class Renderer {
 			antialias: false,
 		});
 		this.gl.info.autoReset = false;
+		this.checkShaderErrors = false;
 		this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 		this.gl.setClearColor(CLEAR_COLOR);
 		this.gl.outputColorSpace = THREE.SRGBColorSpace;
@@ -255,6 +289,11 @@ export class Renderer {
 			return;
 		}
 		this.applyQuality();
+		this._lightPool.update(this._scene.native, focusOf(cam.native), performance.now() / 1000, {
+			slots: this.pointLightSlots,
+			max: this.maxPointLightSlots,
+			shadows: this.shadows === 'off' ? 0 : this.maxPointShadows,
+		});
 		this._shadowCache.update(this._scene.native, cam.native, {
 			mode: this.shadows,
 			maxPointShadows: this.maxPointShadows,
@@ -262,13 +301,23 @@ export class Renderer {
 			sunArea: this.sunArea,
 			sunFocus: this.sunFocus,
 			sunMoverSize: this.sunMoverSize,
-		}, this._sun);
+		}, this._sun, this._lightPool.spares);
+		this._lightPool.build(this._scene.native);
+		this._shaderHold.update(this._scene.native);
+		for (const { object, done } of this._compiles.splice(0)) {
+			void this.buildShaders(object, cam.native).then(done);
+		}
 		// `static` maps leave moving things out; capsules stand in for them, blocking every light that reaches them.
 		updateCapsuleShadows(this.shadows === 'static' ? this._shadowCache.moving : [], cam.native);
 		this.gl.info.reset();
 		this.outline.impact = cam.impactFrame;
 		this.outline.render(this.gl, this._scene.native, cam.native);
 		this.markFrame(performance.now());
+	}
+
+	/** Things kept hidden while three builds their shaders in the background ({@link ShaderHold}); they show once built. */
+	public get heldForShaders():number {
+		return this._shaderHold.size;
 	}
 
 	public stats():RenderStats {
@@ -282,6 +331,9 @@ export class Renderer {
 			sceneMemory: this.sceneMemory(),
 			frameMS: this.frameMS(),
 			frameMSNow: this.frameMS(1000),
+			lightSlots: this._lightPool.size,
+			lightsLit: this._lightPool.lit,
+			lightsWaiting: this._lightPool.waiting,
 		};
 	}
 
@@ -400,6 +452,48 @@ export class Renderer {
 		return count < 1 ? 0 : (last - frames[first]!) / count;
 	}
 
+	/**
+	 * Builds the shaders `object` (something not yet in the scene, seen or not) will draw with in the scene, under its
+	 * lights as the next frame has them, in the background: done once three has built them all, so its first draw does
+	 * not wait on them.
+	 */
+	public compile(object:THREE.Object3D):Promise<void> {
+		return new Promise((done) => this._compiles.push({ object, done }));
+	}
+
+	/**
+	 * Builds the shaders `object` draws with in the scene, under the scene's lights as they stand now, in the
+	 * background. Each material draws with the shaders of the lights it is drawn under, built or found again.
+	 */
+	private buildShaders(object:THREE.Object3D, eye:THREE.Camera):Promise<void> {
+		const known = new Set(this.gl.info.programs);
+		// Unlit materials would keep the new shaders, and wait for them at their next draw.
+		for (const material of this.prepare(object, eye)) {
+			material.needsUpdate = true;
+		}
+		const fresh = (this.gl.info.programs ?? []).filter((program) => !known.has(program)) as BuildingProgram[];
+		return new Promise((done) => {
+			const check = ():void => {
+				if (fresh.every((program) => program.isReady())) {
+					done();
+				}
+				else {
+					setTimeout(check, 10);
+				}
+			};
+			check();
+		});
+	}
+
+	/** Has three build the shaders `object` draws with in the scene, for where the scene draws (the outline pass's target, or the canvas), without waiting on them; gives its materials. */
+	private prepare(object:THREE.Object3D, eye:THREE.Camera):Set<THREE.Material> {
+		const target = this.gl.getRenderTarget();
+		this.gl.setRenderTarget(this.outline.enabled ? this.outline.sceneTarget : null);
+		const materials = this.gl.compile(object, eye, this._scene.native);
+		this.gl.setRenderTarget(target);
+		return materials;
+	}
+
 	private applyQuality():void {
 		const on = this.shadows !== 'off';
 		const shadowsChanged = this.gl.shadowMap.enabled !== on;
@@ -511,6 +605,7 @@ export class Renderer {
 			this._sun = null;
 		}
 		this._shadowCache.dispose();
+		this._lightPool.dispose();
 		this.outline.dispose();
 		this.gl.dispose();
 		this.canvas.remove();

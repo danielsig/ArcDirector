@@ -32,3 +32,6 @@ export const GAMEMASTER_VERBS:readonly string[] = [
 	'remember', 'think', 'set_goal', 'drop_goal', 'finish_goal', 'watch', 'unwatch',
 	'spawn', 'move', 'copy', 'remove', 'dig', 'furnish', 'clear', 'door', 'tune', 'zone', 'road', 'river',
 ];
+
+/** The tools a gamemaster spec without a kit gets, where the director registers them: the dice (`withDice`). */
+export const GAMEMASTER_TOOLS:readonly string[] = ['roll'];

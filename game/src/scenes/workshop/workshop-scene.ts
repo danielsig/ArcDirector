@@ -6,7 +6,7 @@ import { fightVerbs } from '../../director/fight-verbs';
 import { addHomeVerbs, BODY_VERBS, GAME_VERBS, REST_VERBS } from '../../director/game-verbs';
 import type { GameHost } from '../../director/adapter';
 import { LM_STUDIO_ROOT } from '../../director/lm-studio-root';
-import { GLEN_LOOK } from '../../render/look';
+import { WORKSHOP_LOOK } from '../../render/look';
 import { SWORD_KEYS, type Scene } from '../scene';
 import { WORKSHOP_CHUNKS } from './workshop-map';
 import { WORKSHOP_SKILLS } from './workshop-skills';
@@ -51,10 +51,12 @@ export const WORKSHOP:Scene = {
 	id: 'workshop',
 	title: 'Workshop',
 	blurb: 'An empty meadow and a gamemaster who builds what you ask for.',
-	look: GLEN_LOOK,
+	look: WORKSHOP_LOOK,
 	music: workshopTheme(),
 	knowledge: [],
 	minimapFollow: true,
+	// Twice the land across, for what is built round the meadow.
+	minimapSpan: 2,
 	healthBars: true,
 	keys: SWORD_KEYS,
 	agentChat: 'Gamemaster',
@@ -70,8 +72,8 @@ export const WORKSHOP:Scene = {
 	rooms: [{ name: 'Meadow', from: [1, 1], to: [14, 14] }],
 	// A camera with no body, until the player wants one (V).
 	player: { mode: 'camera' },
-	// Looking north over the meadow, from its middle.
-	camera: { yaw: 0 },
+	// Looking north over the meadow, from its middle; zooming out to twice the camera's own farthest, to see whole towns.
+	camera: { yaw: 0, maxZoom: 48 },
 	ambient: 'A quiet meadow.',
 	// What it made and what was refused shows in the chat from the journal, whatever it says it did.
 	hooks: { mayThink, tick: tellBuilds, goals: questGoals },

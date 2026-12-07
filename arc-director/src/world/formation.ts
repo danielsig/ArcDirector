@@ -45,14 +45,14 @@ export function blockSlots(count:number, paces:number, ranks:number, ahead:Vec, 
 }
 
 /**
- * The unit way from `from` to `word`: a thing, by where the world has it (none without `from`), or a side of the world's
- * axes, compound words too (`southwest`, `northnorthwest`), `above` and `below` where the axes have up, and the game's own
- * ({@link Axes.sides}). `of`: the thing whose own `front`, `back`, `left` and `right` these are, by how it faces (north at
- * rest). None for a word that is neither, or a compound that cancels itself.
+ * The unit way from `from` to `word`: a thing, by where the world has it (only given `from`: without it, `word` is read as
+ * a side alone), or a side of the world's axes, compound words too (`southwest`, `northnorthwest`), `above` and `below`
+ * where the axes have up, and the game's own ({@link Axes.sides}). `of`: the thing whose own `front`, `back`, `left` and
+ * `right` these are, by how it faces (north at rest). None for a word that is neither, or a compound that cancels itself.
  */
 export function stepToward(world:HostWorld<unknown>, word:string, from?:Vec, of?:Pose):Vec | undefined {
 	const axes = axesOf(world);
-	const point = poseOf(world, word)?.point;
+	const point = from && poseOf(world, word)?.point;
 	if (point || !axes) {
 		return point && from && unit(sub(point, from));
 	}

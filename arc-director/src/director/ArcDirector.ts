@@ -34,6 +34,7 @@ import type { HostWorld } from '../world/world-types.js';
 import type { Feature, FeatureTick } from './Feature.js';
 import { GoalsFeature } from '../character/GoalsFeature.js';
 import { SeemsFeature } from '../mind/SeemsFeature.js';
+import { DiceFeature } from '../mind/DiceFeature.js';
 import { Registry } from './Registry.js';
 import { Verbs } from './Verbs.js';
 import { WorldVerbsFeature } from '../world/WorldVerbsFeature.js';
@@ -317,7 +318,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			watchedAt: () => this._watchedAt,
 		} satisfies DirectorFields<TCtx>);
 		Object.entries(mindTools<TCtx>()).forEach(([name, tool]) => this.tools.add(name, tool));
-		this.addFeature(new GoalsFeature<TCtx>()).addFeature(this.offers).addFeature(this._worldVerbs).addFeature(new SeemsFeature<TCtx>());
+		this.addFeature(new GoalsFeature<TCtx>()).addFeature(this.offers).addFeature(this._worldVerbs).addFeature(new SeemsFeature<TCtx>()).addFeature(new DiceFeature<TCtx>());
 	}
 
 	/**
@@ -1250,16 +1251,24 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			}
 			queue.drop(row.mindID);
 			this._rethinks[row.reason === 'rethink' ? 'add' : 'delete'](row.mindID);
-			this.fireThought(mind, now, score(row), row.why);
+			this.fireThought(mind, now, row, score(row));
 		}
 		this._readyThought.length = 0;
 		this._readyThought.push(...held);
 	}
 
-	private fireThought(mind:Mind<TCtx>, now:number, priority:number, why:string):void {
-		void mind.tick(now, priority, why)
+	/** Starts `mind`'s thought for `row`, ranked `priority` for its model. Cut off for one of higher precedence, `row` waits again. */
+	private fireThought(mind:Mind<TCtx>, now:number, row:ThoughtRow, priority:number):void {
+		let isCutOff = false;
+		void mind.tick(now, { priority, why: row.why, cutOff: () => {
+			isCutOff = true;
+		} })
 			.then((arc) => {
 				if (!mind.attached) {
+					return;
+				}
+				if (isCutOff) {
+					this._readyThought.push(row);
 					return;
 				}
 				this._queue.setWatches(mind.id, mind.persona.watchList());

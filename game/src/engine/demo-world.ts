@@ -22,6 +22,9 @@ function nameQuery(name:string):{ want:string; compact:string } {
 	return { want: s, compact: wordKey(s) };
 }
 
+/** Each name's `wordKey`, worked out once: the name index is built again every frame. */
+const looseKeys = new Map<string, string>();
+
 type NameIndex = {
 	time:number;
 	objects:GameObject[];
@@ -132,7 +135,7 @@ export class DemoWorld extends World {
 					index.exact.set(id, i);
 				}
 				const lower = id.toLowerCase();
-				index.loose.push({ go, lower, key: wordKey(lower) });
+				index.loose.push({ go, lower, key: looseKeys.get(lower) ?? looseKeys.set(lower, wordKey(lower)).get(lower)! });
 			}
 			for (const alias of aliases) {
 				const lower = alias.toLowerCase();

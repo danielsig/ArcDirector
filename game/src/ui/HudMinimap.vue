@@ -8,8 +8,11 @@ const props = defineProps<{
 	hud:HudModel;
 }>();
 
+/** Canvas pixels a tile: one chunk fills the minimap. */
 const cell = MINIMAP_SIZE / CHUNK_SIZE;
 const view = MINIMAP_SIZE;
+/** Screen pixels a tile: the canvas shrinks to fit the scene's `minimapSpan` chunks across. */
+const tile = computed(() => cell / props.hud.minimapSpan);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 
 const size = computed(() => ({
@@ -48,12 +51,13 @@ function paint():void {
 
 const mapShift = computed(() => {
 	const m = props.hud.minimap;
+	const scale = `scale(${1 / props.hud.minimapSpan})`;
 	if (!props.hud.minimapFollow) {
-		return 'none';
+		return scale;
 	}
-	const tx = Math.round(view / 2 - (m.playerX - m.originX) * cell);
-	const ty = Math.round(view / 2 - (m.playerZ - m.originZ) * cell);
-	return `translate(${tx}px, ${ty}px)`;
+	const tx = Math.round(view / 2 - (m.playerX - m.originX) * tile.value);
+	const ty = Math.round(view / 2 - (m.playerZ - m.originZ) * tile.value);
+	return `translate(${tx}px, ${ty}px) ${scale}`;
 });
 
 const playerPx = computed(() => {
@@ -63,8 +67,8 @@ const playerPx = computed(() => {
 		return { x: view / 2, y: view / 2, deg };
 	}
 	return {
-		x: (m.playerX - m.originX) * cell,
-		y: (m.playerZ - m.originZ) * cell,
+		x: (m.playerX - m.originX) * tile.value,
+		y: (m.playerZ - m.originZ) * tile.value,
 		deg,
 	};
 });

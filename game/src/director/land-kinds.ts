@@ -19,12 +19,11 @@ export const CLIFFTOP:Tile = { ...tileOf({ def: 'cliff', height: 0, blocked: fal
 export type DemoLandKind = LandKind & { ground:Tile; streetTile?:Tile };
 
 /** The land a gamemaster may lay out (`zone`), and how the game draws each kind. */
-export const LAND_KINDS:Readonly<Record<string, DemoLandKind>> = {
-	town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets and lots in a grid, for houses and shops', needs: ['flat'], fill: ['Cottage', 'Cottage', 'Well'], ground: BEYOND.meadow },
+export const LAND_KINDS:{ readonly [kind:string]:DemoLandKind } = {
+	town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], repels: { building: 2 }, help: 'streets and lots in a grid, for houses and shops', needs: ['flat'], fill: ['Cottage'], square: 'Well', ground: BEYOND.meadow },
 	farm: { layout: 'grid', street: 1, block: [2, 2], lot: [16, 12], help: 'fields in a grid', needs: ['flat'], ground: BEYOND.meadow, streetTile: SAND },
 	forest: { roughness: 3, help: 'trees', ground: BEYOND.forest },
 	estate: { layout: 'grid', street: 2, block: [2, 2], lot: [12, 12], help: 'a grid of large lots, for a manor house and its gardens', needs: ['flat'], fill: ['Cottage'], ground: BEYOND.meadow },
-	keep: { help: 'stone-paved ground for a stronghold', ground: PAVING },
 	harbor: { help: 'a sandy shore for boats', needs: ['coast'], ground: SAND },
 	meadow: { help: 'open grass', ground: BEYOND.meadow },
 	hill: { roughness: 2, elevation: 2, rise: 'peak', help: 'a grassy hill rising toward its middle', ground: BEYOND.meadow },

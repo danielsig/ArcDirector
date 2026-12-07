@@ -1,7 +1,7 @@
 import { boundsOf, distanceXZ, NEIGHBORS4, type Cover, type XZ } from '@arc-director/kindling';
 import { CELL_SIZE } from '../../world/constants';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
-import { findBuildings, type DoorAnchor } from './buildings';
+import { sceneBuildings, type DoorAnchor } from './buildings';
 
 /** The cobbled roads: from each house's door, and each trail's head, to the nearest bridge. */
 
@@ -82,7 +82,7 @@ export type RoadLine = { a:XZ; b:XZ };
  * its road: straight out across the lawn until it meets another road.
  */
 function roadsOf(terrain:GlyphTerrain):{ door:DoorAnchor; cells:XZ[] }[] {
-	const roads = findBuildings(terrain.chunks).map(({ out }) => ({ door: out, cells: roadCells(terrain, out) }));
+	const roads = sceneBuildings(terrain).map(({ out }) => ({ door: out, cells: roadCells(terrain, out) }));
 	const key = (c:XZ):string => `${Math.round(c.x)},${Math.round(c.z)}`;
 	for (const head of trailheads(terrain)) {
 		const taken = new Set(roads.flatMap((r) => r.cells).map(key));

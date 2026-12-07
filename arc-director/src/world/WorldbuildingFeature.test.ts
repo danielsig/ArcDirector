@@ -2,7 +2,7 @@ import { sleep } from '../turn.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseArcText } from '../arc/arc-parse.js';
-import type { ArcResult, StepArg } from '../arc/arc-types.js';
+import type { Arc, ArcResult, StepArg } from '../arc/arc-types.js';
 import { showNamingText } from '../character/text-with-ids.js';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
@@ -12,14 +12,15 @@ import { mapArc } from '../mind/ids.js';
 import { SceneWorldbuilding, type SceneWorldbuildingSpec } from '../scenario/scene-worldbuilding.js';
 import { SceneWorld } from '../scenario/scene-world.js';
 import type { DirectorJSON } from '../director/ArcDirector.js';
-import { PersonaPart, type CharacterTemplate, type Dial, type Settled } from './worldbuilding-types.js';
+import type { Vec } from './world-types.js';
+import { PersonaPart, type CharacterKind, type CharacterTemplate, type Dial, type Settled, type ThingKind } from './worldbuilding-types.js';
 import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
 
 type Ctx = { id:string };
 
-/** A meadow with a Well, a buildable lot around it and another far off, a Player, a gamemaster and a villager who thinks. */
-async function meadow(save?:DirectorJSON, options:{ steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:Record<string, CharacterTemplate<Ctx>>; chat?:(req:ChatRequest)=>Promise<ChatResponse> } = {}) {
-	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
+/** A meadow with a Well, a buildable lot around it and another far off, a Player, a gamemaster and a villager who thinks; no walking where `blocks` says. */
+async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:ThingKind | CharacterKind }; steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:{ [name:string]:CharacterTemplate<Ctx> }; chat?:(req:ChatRequest)=>Promise<ChatResponse>; blocks?:(point:Vec)=>string | undefined } = {}) {
+	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } }, { blocks: options.blocks && ((scene, point) => options.blocks!(point)) });
 	const craft = new SceneWorldbuilding(world, {
 		places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }, { id: 'Keep', kind: 'lot', width: 4, depth: 4, at: [40, 0] }, { id: 'Gate', kind: 'landmark', at: [-10, 10] }, { id: 'Hall', kind: 'room', in: 'Keep', at: [40, -5] }],
 		kinds: {
@@ -31,6 +32,7 @@ async function meadow(save?:DirectorJSON, options:{ steps?:number; savedByGame?:
 			Villager: { type: 'character', mind: {}, identity: { role: 'Villager' }, varies: [PersonaPart.Role, PersonaPart.Traits, PersonaPart.Backstory, PersonaPart.Feeling, PersonaPart.Carrying], help: 'one of the village' },
 			Tree: { type: 'thing', params: { age: { kind: 'number', min: 1, max: 300 }, size: { kind: 'string', names: ['small', 'large'] } }, meanings: { size: 'how tall it grows' }, examples: ['spawn(Tree, from=Well, size=small)'] },
 			Guard: { type: 'character', mind: {} },
+			...options.kinds,
 		},
 		dials: { wolf_hp: { min: 10, max: 80, value: 40 }, weather: { options: ['clear', 'storm'], value: 'clear' }, guards: { min: 0, max: 5, step: 1, value: 2 }, night_wolves: { value: false } },
 	});
@@ -68,6 +70,18 @@ async function meadow(save?:DirectorJSON, options:{ steps?:number; savedByGame?:
 
 const reason = (result:ArcResult):string => showNamingText(result.reason ?? '');
 const dial = (craft:SceneWorldbuilding, name:string):unknown => craft.getDials()[name].get();
+
+/** `text` streamed to `director`'s gamemaster as a reply is written, a step more each time from the `first`th, as `written` has it, then finished. */
+async function streamTo(director:ArcDirector<Ctx, string>, text:string, first = 1, written = (steps:Arc, n:number):Arc => steps.slice(0, n)):Promise<void> {
+	const steps = parseArcText(text, director.verbs);
+	const stream = director.gamemaster('Gamemaster')!.stream();
+	for (let n = first; n <= steps.length; n++) {
+		stream.update(written(steps, n));
+		await new Promise((resolve) => setImmediate(resolve));
+	}
+	await stream.finish(steps);
+	await new Promise((resolve) => setImmediate(resolve));
+}
 
 describe('WorldbuildingFeature', () => {
 	it('lets a reply aim at what its own steps make, and still refuses at once what nothing makes', async () => {
@@ -184,7 +198,7 @@ describe('WorldbuildingFeature', () => {
 	it('tells a gamemaster with a vantage only the places its sight does not show, from there', async () => {
 		const { director } = await meadow(undefined, { vantage: 'Player' });
 		const section = director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section ?? '';
-		assert.match(section, /^Farther: the Field \(here\); the Gate 14 paces southwest; the Keep 40 paces east; the Hall 40 paces east$/m);
+		assert.match(section, /^Farther: Field \(here\); Gate 14 paces southwest; Keep 40 paces east; Hall 40 paces east$/m);
 	});
 
 	it('tells the nearest farther place of each name first, then the nearest others, by distance and in its names', async () => {
@@ -195,7 +209,7 @@ describe('WorldbuildingFeature', () => {
 		const trees = [1, 2, 3, 4].map((n) => `Tree${n}`);
 		trees.forEach((id, i) => craft.dig({ id, width: 1, depth: 1, at: { point: [0, 26 - i], asked: {} } }));
 		const told = farther();
-		assert.equal(told, 'Farther: the Field (here); the OldGate 14 paces southwest; the Tree4 23 paces south; the Tree3 24 paces south; the Tree2 25 paces south; the Tree1 26 paces south; the Keep 40 paces east; the Hall 40 paces east');
+		assert.equal(told, 'Farther: Field (here); OldGate 14 paces southwest; Tree4 23 paces south; Tree3 24 paces south; Tree2 25 paces south; Tree1 26 paces south; Keep 40 paces east; Hall 40 paces east');
 		craft.dig({ id: 'Tree5', width: 1, depth: 1, at: { point: [0, 30], asked: {} } });
 		assert.equal(farther(), told, 'a fifth tree takes no place of another name');
 	});
@@ -263,40 +277,24 @@ describe('WorldbuildingFeature', () => {
 
 	it('takes back what a chain made when a later step of it fails, and keeps what a finished chain made', async () => {
 		const { run, world, journal } = await meadow();
-		await run('spawn(Bench, from=Well, toward=north) && spawn(Unicorn, from=Well)');
+		assert.match(reason(await run('spawn(Bench, from=Well, toward=north) && spawn(Unicorn, from=Well)')), /^no kind Unicorn.*; what the steps chained to it with && made was taken back$/);
 		assert.equal(world.find('Bench1'), undefined);
 		assert.equal(journal().length, 0);
-		await run('spawn(Chest, from=Well)\nspawn(Unicorn, from=Well)');
+		assert.doesNotMatch(reason(await run('spawn(Chest, from=Well)\nspawn(Unicorn, from=Well)')), /taken back/);
 		assert.equal(world.find('Chest1'), 'Chest1');
 		assert.equal(journal().length, 1);
 	});
 
 	it('takes back what a reply made as it was written, when a later step its chain joins fails', async () => {
 		const { director, world, journal } = await meadow();
-		const gamemaster = director.gamemaster('Gamemaster')!;
-		const steps = parseArcText('spawn(Bench, from=Well, toward=north) && spawn(Chest, from=Well) && spawn(Unicorn, from=Well)', director.verbs);
-		const stream = gamemaster.stream();
-		for (let n = 1; n <= steps.length; n++) {
-			stream.update(steps.slice(0, n));
-			await new Promise((resolve) => setImmediate(resolve));
-		}
-		await stream.finish(steps);
-		await new Promise((resolve) => setImmediate(resolve));
+		await streamTo(director, 'spawn(Bench, from=Well, toward=north) && spawn(Chest, from=Well) && spawn(Unicorn, from=Well)');
 		assert.deepEqual([world.find('Bench1'), world.find('Chest1'), journal().length], [undefined, undefined, 0]);
 	});
 
 	it('keeps what a reply made as it was written when a later step that no && joins to it fails', async () => {
 		const { director, world, journal } = await meadow();
-		const gamemaster = director.gamemaster('Gamemaster')!;
-		const steps = parseArcText('spawn(Bench, from=Well, toward=north) ; spawn(Chest, by=Bench) ; spawn(Unicorn, from=Well) ; spawn(Door, by=Bench)', director.verbs);
-		const stream = gamemaster.stream();
-		for (let n = 1; n <= steps.length; n++) {
-			// The last step's join is not written yet.
-			stream.update(steps.slice(0, n).map((step, i) => (i === n - 1 ? { ...step, then: undefined } : step)));
-			await new Promise((resolve) => setImmediate(resolve));
-		}
-		await stream.finish(steps);
-		await new Promise((resolve) => setImmediate(resolve));
+		// The last step's join is not written yet.
+		await streamTo(director, 'spawn(Bench, from=Well, toward=north) ; spawn(Chest, by=Bench) ; spawn(Unicorn, from=Well) ; spawn(Door, by=Bench)', 1, (steps, n) => steps.slice(0, n).map((step, i) => (i === n - 1 ? { ...step, then: undefined } : step)));
 		assert.ok(world.find('Bench1') && world.find('Chest1') && world.find('Door1'));
 		assert.equal(journal().length, 3);
 	});
@@ -305,13 +303,7 @@ describe('WorldbuildingFeature', () => {
 		for (const text of ['spawn(Unicorn, from=Well) ; spawn(Chest, from=Well)', 'spawn(Bench, from=Well) ; spawn(Unicorn, from=Well) ; spawn(Chest, from=Well)']) {
 			const { director } = await meadow();
 			const gamemaster = director.gamemaster('Gamemaster')!;
-			const steps = parseArcText(text, director.verbs);
-			const stream = gamemaster.stream();
-			for (let n = 1; n <= steps.length; n++) {
-				stream.update(steps.slice(0, n));
-				await new Promise((resolve) => setImmediate(resolve));
-			}
-			await stream.finish(steps);
+			await streamTo(director, text);
 			assert.deepEqual([gamemaster.mind.lastResult?.status, /no kind Unicorn/.test(reason(gamemaster.mind.lastResult!))], ['failed', true], text);
 			director.dispose();
 		}
@@ -328,15 +320,8 @@ describe('WorldbuildingFeature', () => {
 		] as const) {
 			for (const isStreamed of [true, false]) {
 				const { director } = await meadow();
-				const gamemaster = director.gamemaster('Gamemaster')!;
-				const steps = parseArcText(text, director.verbs);
-				const stream = gamemaster.stream();
-				for (let n = isStreamed ? 1 : steps.length; n <= steps.length; n++) {
-					stream.update(steps.slice(0, n));
-					await new Promise((resolve) => setImmediate(resolve));
-				}
-				await stream.finish(steps);
-				const { status, reason: why } = gamemaster.mind.lastResult!;
+				await streamTo(director, text, isStreamed ? 1 : parseArcText(text, director.verbs).length);
+				const { status, reason: why } = director.gamemaster('Gamemaster')!.mind.lastResult!;
 				assert.equal(status, failed ? 'failed' : 'ok', text);
 				assert.match(showNamingText(why ?? ''), failed ?? /^/, text);
 				director.dispose();
@@ -509,9 +494,9 @@ describe('WorldbuildingFeature', () => {
 		await run('spawn(Bench, in="Well.south4")');
 		assert.deepEqual(journal().at(-1)!.args.ids, ['Bench2']);
 		const section = ():string => director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section!;
-		assert.match(section(), /- Spot\d+ \(meadow\), the Player is here: Spot\d+ north, /);
+		assert.match(section(), /- Spot\d+ \(meadow\), Player is here: Spot\d+ north, /);
 		assert.match(section(), /Player\.south3_east3\nThings in a circle round it need no points: count=8, formation=circle, from=Player, paces=3\.\n/);
-		assert.match(section(), /Player\.north3 is 3 paces north of the Player/);
+		assert.match(section(), /Player\.north3 is 3 paces north of Player/);
 		assert.ok(section().includes('Player.north3_west3  Player.north3  Player.north3_east3\nPlayer.west3  Player  Player.east3\n'));
 		const spot = section().match(/- (Spot\d+) /)![1];
 		assert.equal((await run(`spawn(Hedge, through=[${spot}, "${spot}.north5"])`)).status, 'ok');
@@ -683,6 +668,62 @@ describe('WorldbuildingFeature', () => {
 		assert.match(reason(await run('spawn(Bench, count=2, formation=line, facing=Nowhere, from=Well)')), /there is no Nowhere|no side or thing Nowhere/);
 	});
 
+	it('keeps what repels, edge to edge: slides one to the nearest spot that keeps it, spreads a count, and keeps nothing off itself', async () => {
+		const light = (paces:number):ThingKind => ({ type: 'thing', tags: ['light'], repels: { light: paces } });
+		const { run, at, journal } = await meadow(undefined, { kinds: { Lamp: light(6), Brazier: light(4) } });
+		assert.equal(reason(await run('spawn(Lamp, from=Well)')), 'made Lamp1');
+		// A line spreads to its width and 6 paces.
+		assert.equal(reason(await run('spawn(Lamp, count=2, formation=line, from=Well, toward=north, distance=9)')), 'made Lamp2, Lamp3');
+		assert.deepEqual(['Lamp2', 'Lamp3'].map(at), [[-3.5, -9], [3.5, -9]]);
+		// Both sides' repels count: a Brazier put 5 paces off a Lamp slides out to 6 paces edge to edge, and no farther than it must.
+		assert.equal(reason(await run('spawn(Brazier, from=Well, toward=south, distance=5)')), 'made Brazier1');
+		const [x, z] = at('Brazier1')!;
+		assert.ok(Math.hypot(Math.max(Math.abs(x!) - 1, 0), Math.max(Math.abs(z!) - 1, 0)) >= 6 - 1e-6 && Math.hypot(x!, z! - 5) <= 3.5, `${x}, ${z}`);
+		assert.equal((await run('move(Lamp2, from=Lamp2)')).status, 'ok', 'it keeps nothing off itself');
+		assert.equal((await run('move(Lamp3, from=Lamp1, force=true)')).status, 'ok');
+		assert.deepEqual(at('Lamp3'), [0, 0], 'one forced goes exactly where asked');
+		assert.equal(reason(await run('spawn(Lamp, count=2, from=Well, force=true)')), 'force places one thing: leave out count');
+		// A scatter draws its spots again until they stand apart.
+		const scattered = await run('spawn(Brazier, count=2, formation=scatter, in=Field)');
+		const points = journal().at(-1)!.poses!.map((pose) => pose.point);
+		assert.equal(scattered.status, 'ok');
+		assert.ok(points.length < 2 || Math.hypot(points[0]![0]! - points[1]![0]!, points[0]![1]! - points[1]![1]!) >= 4);
+	});
+
+	it('stands nothing in what keeps it off, and resizes what has a size alone, width and depth together', async () => {
+		const building = (across:number):ThingKind => ({ type: 'thing', tags: ['building'], repels: { building: 5 }, shapes: [{ type: 'box', extent: [across, across] }] });
+		const { run } = await meadow(undefined, { kinds: { Hall: building(10), Shed: building(2) } });
+		assert.equal(reason(await run('spawn(Hall, from=Well, toward=north, distance=3)')), 'made Hall1');
+		assert.equal(reason(await run('spawn(Shed, in=Hall1)')), 'Shed: a Shed can\'t stand in Hall1');
+		assert.equal((await run('spawn(Chest, in=Hall1)')).status, 'ok', 'what it does not keep off stands in it');
+		assert.equal(reason(await run('move(Hall1, width=4, depth=4)')), 'Hall1 has no size to change');
+		assert.equal(reason(await run('move(Field, width=4)')), 'width and depth go together, both in cells');
+	});
+
+	it('slides a thing that would cut the way across it, front to back, to where it leaves one', async () => {
+		// A lane 9 paces wide, north to south, which a barrier 9 across closes.
+		const { run, at } = await meadow(undefined, { kinds: { Barrier: { type: 'thing', shapes: [{ type: 'box', extent: [9, 2] }] } }, blocks: ([x]) => (Math.abs(x!) > 4 ? 'rock' : undefined) });
+		assert.equal(reason(await run('spawn(Barrier, from=Well, toward=north, distance=10)')), 'made Barrier1');
+		assert.notEqual(at('Barrier1')![0], 0, 'a way left past it');
+	});
+
+	it('cuts a count to its kind\'s most a step, and says so', async () => {
+		const { run, journal } = await meadow(undefined, { kinds: { Stool: { type: 'thing', maxCount: 2 } } });
+		assert.equal(reason(await run('spawn(Stool, count=5, formation=line, from=Well)')), 'made Stool1, Stool2 (2 of 5 placed, at most 2 a step)');
+		assert.equal(journal().at(-1)!.args.count, 2);
+		assert.equal(reason(await run('spawn(Stool, count=2, from=Well, toward=north, distance=4)')), 'made Stool3, Stool4');
+	});
+
+	it('tells the gamemaster a kind\'s afterSpawn once, in its next thought', async () => {
+		const note = 'Lights are costly to draw: place few, spread apart.';
+		const { director, run } = await meadow(undefined, { kinds: { Lamp: { type: 'thing', afterSpawn: note } } });
+		const section = ():string => director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind)!.section!;
+		assert.doesNotMatch(section(), /costly/);
+		await run('spawn(Lamp, from=Well) ; spawn(Lamp, from=Well, toward=north, distance=4)');
+		assert.equal(section().split(note).length - 1, 1, 'once, for two spawns of it');
+		assert.doesNotMatch(section(), /costly/, 'not the thought after');
+	});
+
 	it('puts a thing by one, under one, on one in a place, and a share of the way to one', async () => {
 		const { run, at } = await meadow();
 		await run('spawn(Bench, from=Well, toward=north, distance=4)');
@@ -798,8 +839,8 @@ describe('WorldbuildingFeature', () => {
 		const { director } = await meadow();
 		const section = director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section;
 		assert.equal(section, [
-			'Places and things: the Field (a lot); the Keep (a lot, 40 paces east of the Field); the Gate (a landmark, 14 paces southwest of the Field); the Hall (a room, 5 paces north of the Keep)',
-			'Points (a point is a place on the ground, named by its paces from a thing or a spot): Barn.north3 is 3 paces north of the Barn, Barn.north3_east3 is 3 north and 3 east of it, Well.south2_west4 is 2 south and 4 west of the Well. Any thing, any numbers.',
+			'Places and things: Field (a lot); Keep (a lot, 40 paces east of Field); Gate (a landmark, 14 paces southwest of Field); Hall (a room, 5 paces north of Keep)',
+			'Points (a point is a place on the ground, named by its paces from a thing or a spot): Barn.north3 is 3 paces north of Barn, Barn.north3_east3 is 3 north and 3 east of it, Well.south2_west4 is 2 south and 4 west of Well. Any thing, any numbers.',
 			'spawn puts it exactly where its args say, at once: no one needs to carry or place it there.',
 			'Kinds you can spawn (what each takes):',
 			'- Bench',
@@ -812,6 +853,7 @@ describe('WorldbuildingFeature', () => {
 			'- Guard (a character)',
 			'Nothing else can be made: asked for something not listed, build the closest listed kind instead and say what you made; if none is close, say so.',
 			'Dials you can tune (now, and what each takes):',
+			'- rethink: every 3s, takes 3s to 3600s, never or default; how often minds rethink what they do with nothing to wake them; for= one alone',
 			'- wolf_hp: 40, takes 10 to 80',
 			'- weather: clear, takes clear or storm',
 			'- guards: 2, takes whole 0 to 5',
@@ -855,6 +897,49 @@ describe('WorldbuildingFeature', () => {
 		assert.equal((await run('tune(dusk, to="18:30")')).status, 'ok');
 		assert.equal(minutes, 1110);
 		assert.match(reason(await run('tune(dusk, to=evening)')), /dusk takes a time like 18:30/);
+	});
+
+	it('tunes how often minds rethink: one mind alone, a collective by one of its characters, then all, and back to default', async () => {
+		const { director, run } = await meadow();
+		director.withMind({ rethinkingThreshold: 0.25 }).addCollective('Hive', { characters: { Tom: {}, Ann: {} } });
+		const every = (id:string):number | null => director.queue.rethinkSeconds(id);
+		assert.equal((await run('tune(rethink, to=30s, for=Mira)')).status, 'ok');
+		assert.equal((await run('tune(rethink, to=never, for=Tom)')).status, 'ok');
+		assert.deepEqual([every('Mira'), every('Hive'), every('Gamemaster')], [30, null, 3]);
+		const row = ():string | undefined => director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section?.split('\n').find((line) => line.startsWith('- rethink'));
+		assert.match(row() ?? '', /^- rethink: every 3s, .*; for= one alone \(Mira every 30s, Hive never\)$/);
+		assert.equal((await run('tune(rethink, to=2min)')).status, 'ok');
+		assert.deepEqual([every('Mira'), every('Hive'), every('Gamemaster')], [120, 120, 120], 'for all, each one\'s own gone');
+		assert.match(row() ?? '', /^- rethink: every 120s, .*; for= one alone$/);
+		assert.equal((await run('tune(rethink, to=default)')).status, 'ok');
+		assert.deepEqual([every('Mira'), every('Hive')], [3, 3]);
+	});
+
+	it('spawns characters that never rethink unless their kind says how often, and a tune for all overrides both', async () => {
+		const { director, run } = await meadow(undefined, { kinds: { Sentry: { type: 'character', mind: { rethinkInterval: 10 } } } });
+		director.withMind({ rethinkingThreshold: 0.25 });
+		assert.equal((await run('spawn(Villager, as=Tam, in=Field) ; spawn(Sentry, as=Pell, in=Field)')).status, 'ok');
+		const every = (id:string):number | null => director.queue.rethinkSeconds(id);
+		assert.deepEqual([every('Tam'), every('Pell'), every('Mira')], [null, 10, 3]);
+		assert.equal((await run('tune(rethink, to=30s)')).status, 'ok');
+		assert.deepEqual([every('Tam'), every('Pell'), every('Mira')], [30, 30, 30]);
+	});
+
+	it('refuses a rethink pace out of bounds, for= on a dial for all, and for= on one with no mind', async () => {
+		const { run } = await meadow();
+		assert.match(reason(await run('tune(rethink, to=1s)')), /rethink takes 3s to 3600s, never or default/);
+		assert.match(reason(await run('tune(rethink, to=2h)')), /rethink takes 3s to 3600s/);
+		assert.match(reason(await run('tune(wolf_hp, to=20, for=Mira)')), /wolf_hp is one for all: leave for= out/);
+		assert.match(reason(await run('tune(rethink, to=30, for=Player)')), /Player has no mind/);
+	});
+
+	it('keeps the rethink pace for all and each mind\'s own through a save', async () => {
+		const { director, run } = await meadow();
+		await run('tune(rethink, to=60, for=Mira)\ntune(rethink, to=10)\ntune(rethink, to=never, for=Mira)');
+		const save = JSON.parse(JSON.stringify(director.toJSON())) as DirectorJSON;
+		assert.deepEqual((save.features!.worldbuilding as unknown as WorldbuildingJSON).steps.map((s) => s.args.for ?? 'all'), ['all', 'Mira']);
+		const again = await meadow(save);
+		assert.deepEqual([again.director.mindDefaults.rethinkInterval, again.director.character('Mira')!.mind!.settings.rethinkInterval], [10, 0]);
 	});
 
 	it('hands the host a carried thing by its name, never its holder', async () => {

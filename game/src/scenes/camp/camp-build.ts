@@ -1,0 +1,17 @@
+import type { WorldbuildingJSON } from 'arc-director';
+
+/** What the camp's gamemaster is asked to build, in the words a player would use. */
+export const CAMP_BRIEF = 'Lay out a mining camp on the cliff\'s shelf: a tiny camp of lots on the Shelf, a road up to it from the Meadow, and three Cottages: a Bunkhouse and a Cookhouse in its lots, and an AssayOffice on the Shelf.';
+
+/** The steps a gamemaster took for {@link CAMP_BRIEF}, as a save of world-building keeps them: the camp starts built so. */
+export const CAMP_BUILD:WorldbuildingJSON = {
+	steps: [
+		{ verb: 'zone', args: { name: 'Camp', kind: 'town', at: ['Shelf'], size: 'tiny' }, seed: 59825223, sites: [], points: [[16, 14]] },
+		{ verb: 'road', args: { a: 'Meadow', b: 'Camp' }, seed: 3797316690, sites: [16, 4, 0] },
+		{ verb: 'spawn', args: { kind: 'Cottage', as: 'Bunkhouse', in: 'CampLot1', ids: ['Bunkhouse'] }, seed: 4006583042, poses: [{ point: [21, 10.5], facing: [0, 1] }] },
+		{ verb: 'spawn', args: { kind: 'Cottage', as: 'Cookhouse', in: 'CampLot2', ids: ['Cookhouse'] }, seed: 3588303717, poses: [{ point: [27, 10.5], facing: [0, 1] }] },
+		{ verb: 'spawn', args: { kind: 'Cottage', as: 'AssayOffice', in: 'Shelf', ids: ['AssayOffice'] }, seed: 1789542780, poses: [{ point: [22.5, 22.5], facing: [0, -1] }] },
+	],
+	last: {},
+	landmarks: {},
+};

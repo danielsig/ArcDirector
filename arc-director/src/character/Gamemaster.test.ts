@@ -8,6 +8,7 @@ import type { ArcResult } from '../arc/arc-types.js';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
 import type { GamemasterSpec, RunnerCall, VerbCall } from '../director/director-types.js';
+import { GAMEMASTER_PRECEDENCE } from './Gamemaster.js';
 import { showNamingText } from './text-with-ids.js';
 import { dummyEntity } from '../expr/natives.js';
 import { evaluate } from '../expr/eval.js';
@@ -67,8 +68,15 @@ describe('Gamemaster', () => {
 		assert.ok(!director.minds().some((mind) => mind.id === 'Gamemaster'));
 	});
 
-	it('thinks without lookup tools unless its spec gives it a kit with them', async () => {
-		assert.deepEqual((await glen()).gamemaster('Gamemaster')!.refreshKit().tools, []);
+	it('thinks at the gamemaster precedence, above every other mind, unless its mind sets one', async () => {
+		const director = await glen();
+		assert.equal(director.gamemaster('Gamemaster')!.mind.setting('precedence'), GAMEMASTER_PRECEDENCE);
+		assert.equal(director.character('Mira')!.mind!.setting('precedence'), 0);
+		assert.equal((await glen({ mind: { precedence: 0 } })).gamemaster('Gamemaster')!.mind.setting('precedence'), 0);
+	});
+
+	it('thinks with the dice and no lookup tools unless its spec gives it a kit with them', async () => {
+		assert.deepEqual((await glen()).gamemaster('Gamemaster')!.refreshKit().tools, ['roll']);
 		const kit = { verbs: ['say', 'wait'], tools: ['recall'] };
 		assert.deepEqual((await glen({ kit })).gamemaster('Gamemaster')!.refreshKit().tools, ['recall']);
 	});

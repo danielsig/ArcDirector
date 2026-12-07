@@ -82,6 +82,67 @@ describe('ModelSlots', () => {
 			gate.open();
 		}
 	});
+
+	it('starts the highest precedence first, whatever the priority, an urgent one included', async () => {
+		const slots = new ModelSlots(1, 0);
+		const started:string[] = [];
+		const [a, low, urgent, high] = ['a', 'low', 'urgent', 'high'].map((name) => gated(started, name));
+		void slots.run(0.5, a.work);
+		await sleep(1);
+		void slots.run(0.9, low.work);
+		void slots.run(URGENT, urgent.work);
+		void slots.run(0.1, high.work, undefined, { precedence: 1 });
+		await sleep(1);
+		for (const gate of [a, high, urgent, low]) {
+			gate.open();
+			await sleep(1);
+		}
+		assert.deepEqual(started, ['a', 'high', 'urgent', 'low']);
+	});
+
+	it('cuts off the running lease of lowest precedence, then priority, for a higher one when every slot is busy', async () => {
+		const slots = new ModelSlots(3, 0);
+		const started:string[] = [];
+		const cut:string[] = [];
+		const leases = ['kept', 'low', 'mid', 'high'].map((name) => {
+			const gate = gated(started, name);
+			return { name, gate, claim: { cancel: () => {
+				cut.push(name);
+				gate.open();
+			} } };
+		});
+		const [kept, low, mid, high] = leases;
+		void slots.run(0.1, kept.gate.work);
+		void slots.run(0.2, low.gate.work, undefined, low.claim);
+		void slots.run(0.9, mid.gate.work, undefined, mid.claim);
+		await sleep(1);
+		void slots.run(0.9, gated(started, 'same').work, undefined, { precedence: 0, cancel: () => cut.push('same') });
+		await sleep(1);
+		assert.deepEqual(cut, [], 'one of the same precedence waits');
+		void slots.run(0.5, high.gate.work, undefined, { precedence: 1, ...high.claim });
+		await sleep(1);
+		assert.deepEqual(cut, ['low'], 'one lease cut, the lowest that can be: never one without a cancel');
+		assert.deepEqual(started, ['mid', 'low', 'kept', 'high'], 'it takes the slot freed, ahead of the one that waited');
+		for (const { gate } of leases) {
+			gate.open();
+		}
+	});
+
+	it('never holds a lease for a wave while it outranks one running', async () => {
+		const slots = new ModelSlots(2, 10);
+		const started:string[] = [];
+		const [a, b, high] = ['a', 'b', 'high'].map((name) => gated(started, name));
+		void slots.run(0.5, a.work);
+		void slots.run(0.5, b.work);
+		await sleep(1);
+		b.open();
+		await sleep(1);
+		void slots.run(0.5, high.work, undefined, { precedence: 1 });
+		await sleep(1);
+		assert.deepEqual(started, ['a', 'b', 'high']);
+		a.open();
+		high.open();
+	});
 });
 
 describe('ModelSlots lease', () => {

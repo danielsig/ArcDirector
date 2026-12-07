@@ -104,6 +104,14 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * (`always`), with what features add to what it sees (`Feature.seen`); none without a look.
 	 */
 	public seenBy(ctx:TCtx):Sight | undefined {
+		return this.sight(ctx);
+	}
+
+	/**
+	 * {@link seenBy}; with `only`, of the look's rows those of `only` alone where it has any, so asking after one thing
+	 * casts no ray to everything else around (what a feature adds, as an item in a chest, comes of the whole look).
+	 */
+	private sight(ctx:TCtx, only?:string):Sight | undefined {
 		if (!this._options.look) {
 			return undefined;
 		}
@@ -111,8 +119,9 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		// A gamemaster sees through every wall, and all around.
 		const gamemaster = this.director.gamemaster(snap.self.id);
 		const isBodiless = !!gamemaster;
+		const rows = only !== undefined && snap.objects.some((o) => o.id === only) ? snap.objects.filter((o) => o.id === only) : snap.objects;
 		// What it looks from is said once, as its sight opens, not as a row of it.
-		const objects = snap.objects.filter((o) => o.id !== gamemaster?.vantage).map((o) => (o.always ? o : { ...o, clarity: this.clarity(ctx, snap.self.point, o, 1, isBodiless) * (isBodiless ? 1 : this.inField(snap.self, o.point)) }));
+		const objects = rows.filter((o) => o.id !== gamemaster?.vantage).map((o) => (o.always ? o : { ...o, clarity: this.clarity(ctx, snap.self.point, o, 1, isBodiless) * (isBodiless ? 1 : this.inField(snap.self, o.point)) }));
 		const seen = objects.filter((o) => o.always || sightTier(o.clarity) !== 'none');
 		return { ...snap, objects: internalsOf(this.director).features.reduce((list, feature) => feature.seen(ctx, snap.self.id, list), seen) };
 	}
@@ -160,7 +169,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** Whether character `fromID` sees `toID` now, as far as sight reaches; `undefined` when there is no sight to ask. */
 	public sees(fromID:string, toID:string):boolean | undefined {
 		const ctx = this._options.look ? this.director.contextOf(fromID) : undefined;
-		const snap = ctx === undefined ? undefined : this.seenBy(ctx);
+		const snap = ctx === undefined ? undefined : this.sight(ctx, toID);
 		return snap?.objects.some((o) => o.id === toID && madeOut(o));
 	}
 

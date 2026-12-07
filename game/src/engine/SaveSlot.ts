@@ -13,13 +13,20 @@ export class SaveSlot extends Component {
 	/** The scene as built, before play. Saves are a diff against it. */
 	private _fresh:WorldState = {};
 
-	/** Takes the scene as built, then applies the save when booting from it (minds restore when ArcDirector starts). Whether it did. */
+	/**
+	 * Takes the scene as built, then applies the save when booting from it (minds restore when ArcDirector starts), else
+	 * replays the scene's `build` (a save holds it already). Whether it loaded the save.
+	 */
 	public boot():boolean {
 		const world = this.gameObject.world!;
 		this._fresh = captureWorld(world);
 		const save = readSave(this.sceneID);
 		this.hud.savedUTC = save?.savedUTC ?? '';
 		if (!save || this.hud.bootFrom !== 'save') {
+			const { build } = this.director.scene;
+			if (build) {
+				this.director.arc?.getWorldbuilding()?.load(build);
+			}
 			return false;
 		}
 		restoreWorld(world, save.world, (recipe) => respawn(world, recipe));

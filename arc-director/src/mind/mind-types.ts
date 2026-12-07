@@ -146,6 +146,8 @@ export interface ToolSpec<TCtx = unknown> {
 	parameters:JsonSchema | ((mind:Mind<TCtx>)=>JsonSchema);
 	/** Whether it can work for `mind` now (`see_map` for a model that sees); omit for always. A kit's `tools` is the host's say. */
 	offered?:(mind:Mind<TCtx>)=>boolean;
+	/** Whether it looks something up (`recall`), the default; a dice roll does not. A mind offered no lookup is not told how to look things up. */
+	isLookup?:boolean;
 	/** What the tool answers `mind`, which called it from `ctx`: a value or a promise of one. `chat` is its thought's own lease. */
 	handler:(ctx:TCtx, args:unknown, mind:Mind<TCtx>, chat:ModelChat)=>JsonValue | Promise<JsonValue>;
 }

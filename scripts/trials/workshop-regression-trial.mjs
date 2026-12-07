@@ -96,11 +96,13 @@ function view({ world, director }, steps, lines) {
 		laws: JSON.stringify(director.gamemaster(ME).laws.map((law) => law.arc)),
 		shows: (id, pose) => [...director.getEmotes().getShown(id).values()].some(({ action }) => action === pose),
 		beyond: (side) => world.terrain.beyond[side],
-		/** Whether one at `from` is walled in, gates shut: no way to the meadow's farthest corner. */
+		/** Whether one at `from`, or on the open ground nearest it (as beside a keep's wall), is walled in, gates shut: no way to the meadow's farthest corner. */
 		isClosed: (from) => {
 			const [goal] = [[1.5, 1.5], [14.5, 1.5], [1.5, 14.5], [14.5, 14.5]].sort((a, b) => Math.hypot(b[0] - from.x, b[1] - from.z) - Math.hypot(a[0] - from.x, a[1] - from.z));
 			const seen = new Set();
-			const todo = [[Math.floor(from.x) + 0.5, Math.floor(from.z) + 0.5]];
+			const [cx, cz] = [Math.floor(from.x) + 0.5, Math.floor(from.z) + 0.5];
+			const near = Array.from({ length: 49 }, (none, i) => [cx + (i % 7) - 3, cz + Math.floor(i / 7) - 3]).filter(([x, z]) => isOpen(x, z));
+			const todo = near.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cz) - Math.hypot(b[0] - cx, b[1] - cz)).slice(0, 1);
 			for (const [x, z] of todo) {
 				if (!seen.has(`${x},${z}`) && isOpen(x, z)) {
 					seen.add(`${x},${z}`);
@@ -388,6 +390,16 @@ const TASKS = {
 			return walls.length > 0 && w.isClosed({ x: middle[0], z: middle[1] }) && guards.length >= 2;
 		},
 		fake: [WORKSHOP_SKILLS.castle.example, `${WORKSHOP_SKILLS.castle.example.replace(/\n.*as=Sentry.*/, '')}\nspawn(Knight, count=2, in=Bailey)`],
+	},
+	tower: {
+		ask: 'Build a watchtower with an archer on top.',
+		right: (w) => w.all('Tower').length === 1 && w.people.some((p) => w.tile(p.x, p.z)?.height > 0),
+		fake: [WORKSHOP_SKILLS.tower.example, WORKSHOP_SKILLS.tower.example.replace('on=Watch', 'by=Watch')],
+	},
+	riverTown: {
+		ask: 'Lay out a town by a river, with a road over a bridge to the woods, and build a cottage with three rooms in the town.',
+		right: (w) => w.made.some((step) => step.verb === 'zone' && step.args.kind === 'town') && w.count('water') > 0 && w.count('bridge') > 0 && w.all('Cottage').length > 0,
+		fake: [WORKSHOP_SKILLS.riverTown.example, WORKSHOP_SKILLS.riverTown.example.replace(/\nroad\(.*/, '')],
 	},
 	characters: {
 		ask: 'Fill this place with five colorful characters, each with a story of their own.',

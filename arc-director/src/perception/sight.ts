@@ -1,4 +1,4 @@
-import { RESERVED_TAGS } from '../world/world-types.js';
+import { RESERVED_TAGS, type Vec } from '../world/world-types.js';
 import { rightOf, toLocal, type Axes } from '../world/axes.js';
 import { add, distance as pointDistance, dot, sub } from '../world/vec.js';
 import { defaultLandmarkTier, groundAndFigure } from './ground.js';
@@ -175,6 +175,12 @@ function levelOf(self:Looker, delta:number[], axes:Axes, mode:BearingMode):Beari
 export function bearingOf(self:Looker, obj:{ point:number[] }, axes:Axes, mode:BearingMode = BearingMode.Relative):Bearing {
 	const delta = sub(obj.point, self.point);
 	return steepOf(riseOf(self, delta, axes)) ?? levelOf(self, delta, axes, mode);
+}
+
+/** `12 paces north`: how far `to` lies from `from`, and which way by the compass. */
+export function pacesToward(from:Vec, to:Vec, axes:Axes):string {
+	const paces = Math.round(pointDistance(from, to));
+	return `${paces} ${paces === 1 ? 'pace' : 'paces'} ${bearingOf({ point: from }, { point: to }, axes, BearingMode.Absolute)}`;
 }
 
 /**

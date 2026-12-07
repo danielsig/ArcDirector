@@ -42,8 +42,8 @@ test('dressing stands on open ground, and every prop is used somewhere: on a map
 			assert.ok(open, `${scene}: ${spot.prop} sits on ${tile?.def ?? 'nothing'} at ${spot.x}, ${spot.z}`);
 		}
 	}
-	// A quest board hangs where a gamemaster puts one.
-	assert.deepEqual(PROP_IDS.filter((id) => !placed.has(id)), ['questBoard'], 'props no scene places');
+	// A well stands on a town's square, and a quest board hangs where a gamemaster puts one.
+	assert.deepEqual(PROP_IDS.filter((id) => !placed.has(id)), ['well', 'questBoard'], 'props no scene places');
 });
 
 test('in the glen, dressing blocks walking when solid, and never reaches sight', () => {

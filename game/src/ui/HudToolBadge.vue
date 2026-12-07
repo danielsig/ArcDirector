@@ -8,12 +8,16 @@ const props = defineProps<{
 }>();
 
 /** What each known tool says under its icon, and the color of its glass; any other is a look-up. */
-const LOOKS:Record<string, { word:string; hue:string; icon:'map' | 'memory' | 'eye' | 'ear' }> = {
+const LOOKS:{ [tool:string]:{ word:string; hue:string; icon:'map' | 'memory' | 'eye' | 'ear' | 'die' } } = {
 	see_map: { word: 'Map', hue: '#e9c46a', icon: 'map' },
 	recall: { word: 'Memory', hue: '#c9a6ff', icon: 'memory' },
 	observe: { word: 'Looking', hue: '#6cb8ff', icon: 'eye' },
 	earshot: { word: 'Listening', hue: '#7fe8b4', icon: 'ear' },
+	roll: { word: 'Dice', hue: '#ff9b6b', icon: 'die' },
 };
+
+/** A die's face of five. */
+const PIPS = [[15.5, 15.5], [24.5, 15.5], [20, 20], [15.5, 24.5], [24.5, 24.5]] as const;
 
 /** Its own, as a hidden badge's clip would otherwise be every other badge's. */
 const clip = useId();
@@ -54,6 +58,10 @@ const word = computed(() => look.value?.word ?? props.tool.replace(/_/g, ' '));
 						<path class="paper" d="M14,17C14,11.5 18,9 22,9C26.5,9 29,12.5 29,16.5C29,21 25,22 24.5,25.5C24,29 21.5,31 18.5,30.5C16,30 14.5,28 15,26" />
 						<path d="M18.5,18C18.5,15.5 20,14 22,14C24,14 25,15.5 25,17C25,19 23,19.5 22,21" />
 						<path class="wave" d="M9,14C7.5,17.5 7.5,20.5 9,24" />
+					</template>
+					<template v-else-if="look?.icon === 'die'">
+						<rect class="paper" x="11" y="11" width="18" height="18" rx="3.5" />
+						<circle v-for="[x, y] in PIPS" :key="`${x},${y}`" class="pupil" :cx="x" :cy="y" r="1.7" />
 					</template>
 					<template v-else>
 						<circle class="paper" cx="18" cy="18" r="8" />

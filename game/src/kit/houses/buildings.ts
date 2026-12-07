@@ -1,5 +1,6 @@
 import { boundsOf, SIDE_OFFSETS, type Bounds } from '@arc-director/kindling';
 import type { DemoChunk, ChunkEntity } from '../../world/demo-chunk';
+import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { CELL_SIZE } from '../../world/constants';
 import type { RoofShape, RoofStyle } from '../../world/decode-glyph-chunk';
 import { isFence, wallStyle } from '../walls/thin-wall';
@@ -81,6 +82,22 @@ function flood(from:readonly [number, number][], can:(lx:number, lz:number)=>boo
 		}
 	}
 	return seen;
+}
+
+/** What {@link findBuildings} found on each chunk, at the chunk's terrain revision then. */
+const builtOn = new WeakMap<DemoChunk, { revision:number; buildings:Building[] }>();
+
+/** Every house of the scene, as {@link findBuildings} finds them: a chunk is looked over again only once it has changed (`Terrain.revision`). */
+export function sceneBuildings(terrain:GlyphTerrain):Building[] {
+	return terrain.chunks.flatMap((chunk) => {
+		const revision = terrain.revision(chunk);
+		let known = builtOn.get(chunk);
+		if (known?.revision !== revision) {
+			known = { revision, buildings: findBuildings([chunk]) };
+			builtOn.set(chunk, known);
+		}
+		return known.buildings;
+	});
 }
 
 /** Every house on `chunks`: each door set in thin walls between a floor they close in and the outdoors, with the walls joined to it. */

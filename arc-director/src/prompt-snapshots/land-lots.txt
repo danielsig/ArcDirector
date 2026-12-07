@@ -1,4 +1,4 @@
-Points (a point is a place on the ground, named by its paces from a thing or a landmark): Player.north3 is 3 paces north of the Player, Player.north3_east3 is 3 north and 3 east of it, Well.south2_west4 is 2 south and 4 west of the Well. Any thing, any numbers.
+Points (a point is a place on the ground, named by its paces from a thing or a landmark): Player.north3 is 3 paces north of Player, Player.north3_east3 is 3 north and 3 east of it, Well.south2_west4 is 2 south and 4 west of Well. Any thing, any numbers.
 Points round the Player, north up, 3 paces apart (any number works: Player.north5_east5; to close a shape, end at the point it began at):
 Player.north3_west3  Player.north3  Player.north3_east3
 Player.west3  Player  Player.east3
@@ -9,22 +9,24 @@ Kinds you can spawn (what each takes):
 - Bench
 - Hedge: through
 Nothing else can be made: asked for something not listed, build the closest listed kind instead and say what you made; if none is close, say so.
-The land round the Player: lay out towns, farms, forests and the like with zone, join them with road, and run water with river. spawn is for single things and small ground.
+Dials you can tune (now, and what each takes):
+- rethink: every 100s, takes 3s to 3600s, never or default; how often minds rethink what they do with nothing to wake them; for= one alone
+The land round Player: lay out towns, farms, forests and the like with zone, join them with road, and run water with river. spawn is for single things and small ground.
 Landmarks (named spots of the land, each with its ground and what lies next to it each way):
-- Pin13 (flat, coast): Pin10 east, Pin8 south
-- Pin10 (flat, coast): Pin6 east, Pin3 south, Pin13 west
-- Pin6 (flat, coast): Pin10 west
-- Pin8 (steep, woods): Pin13 north, Pin3 east, Pin5 south
-- Pin3 (steep, woods): Pin10 north, Pin1 south, Pin8 west
-- Pin12 (flat, coast): Pin11 south
-- Pin5 (steep, woods): Pin8 north, Pin1 east
-- Pin1 (steep, woods): Pin3 north, Pin4 east, Pin7 south, Pin5 west
-- Pin4 (flat, meadow): Pin11 east, Pin9 south, Pin1 west
-- Pin11 (flat, meadow): Pin12 north, Pin4 west
-- Pin7 (steep, woods): Pin1 north, Pin9 east
-- Pin9 (flat, meadow): Pin4 north, Pin7 west
+- Pin13 (flat, coast), 117 paces northwest of Player, 137 paces west of Bench1: Pin10 east, Pin8 south
+- Pin10 (flat, coast), 104 paces north of Player, 90 paces northwest of Bench1: Pin6 east, Pin3 south, Pin13 west
+- Pin6 (flat, coast), 86 paces north of Player, 52 paces northwest of Bench1: Pin10 west
+- Pin8 (steep, woods), 98 paces west of Player, 138 paces west of Bench1: Pin13 north, Pin3 east, Pin5 south
+- Pin3 (steep, woods), 50 paces west of Player, 96 paces west of Bench1: Pin10 north, Pin1 south, Pin8 west
+- Pin12 (flat, coast), 107 paces northeast of Player, 51 paces east of Bench1: Pin11 south
+- Pin5 (steep, woods), 86 paces west of Player, 142 paces southwest of Bench1: Pin8 north, Pin1 east
+- Pin1 (steep, woods), 25 paces southwest of Player, 86 paces southwest of Bench1: Pin3 north, Pin4 east, Pin7 south, Pin5 west
+- Pin4 (flat, meadow), 57 paces southeast of Player, 76 paces south of Bench1: Pin11 east, Pin9 south, Pin1 west
+- Pin11 (flat, meadow), 104 paces east of Player, 83 paces southeast of Bench1: Pin12 north, Pin4 west
+- Pin7 (steep, woods), 86 paces south of Player, 142 paces southwest of Bench1: Pin1 north, Pin9 east
+- Pin9 (flat, meadow), 100 paces south of Player, 140 paces south of Bench1: Pin4 north, Pin7 west
 Lots (the plots of a grid zone, places like any other: in=OakhamLot1 puts a thing on one, and takes the place of its stock thing):
-- Oakham: OakhamLot1 to OakhamLot21, each with a stock House or Shop but those built on or crossed by a road or a river (OakhamLot2)
+- Oakham: OakhamLot1 to OakhamLot21, each with a stock House or Shop but those built on or crossed by a road or a river (OakhamLot2); OakhamLot15 a Well
 Land kinds (the only words zone kind= takes):
 - town: streets, houses and shops in a grid, only on flat land
 - farm: fields in a grid, only on flat land

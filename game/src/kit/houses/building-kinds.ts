@@ -38,7 +38,7 @@ export const BUILDING_KINDS = {
 		recipe: (rooms) => homeRoles(rooms).map((role) => ({ role, size: HOME_SIZES[role] })),
 	},
 	Keep: {
-		help: 'a stone great hall on the street, a tower at each back corner and a chapel behind',
+		help: 'a castle\'s stone keep, a great hall with a tower at each back corner and a chapel behind',
 		look: { wall: 'stone', roof: 'slate', roofShape: 'flat', chimney: false },
 		recipe: [
 			{ role: 'hall', size: [5, 6, 5, 6] },

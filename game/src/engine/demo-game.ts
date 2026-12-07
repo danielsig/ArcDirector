@@ -13,6 +13,7 @@ import { equipItem } from '../items/equip';
 import { instantiateDef } from '../items/instance';
 import { spawnCamera, spawnRaven, spawnNPC, spawnPlayer, spawnRoom } from '../world/spawn';
 import { THINGS } from '../kit/thing-registry';
+import { flamesToCompile } from '../kit/torches/fire';
 import { DEFAULT_SCENE_ID, sceneByID } from '../scenes/scene-registry';
 import { bodyOf, type PlayerDef, type Scene } from '../scenes/scene';
 import { loadCharacterModels } from '../render/character-models';
@@ -160,7 +161,8 @@ export class DemoGame extends Game<DemoWorld> {
 		this.syncAudio();
 		void this.world.audio.playMusic(this._scene.music);
 		void this.world.audio.resume();
-		void loadSceneArt(this._scene);
+		// The first flame lit would otherwise wait on its shaders.
+		void loadSceneArt(this._scene).then(() => this.renderer?.compile(flamesToCompile()));
 	}
 
 	public override dispose():void {
@@ -207,6 +209,7 @@ export class DemoGame extends Game<DemoWorld> {
 		this.renderer.pointShadowMapSize = shadows.point;
 		this.renderer.directionalShadowMapSize = shadows.sun;
 		this.renderer.sunMoverSize = shadows.mover;
+		this.renderer.checkShaderErrors = import.meta.env.DEV;
 	}
 
 	private syncAudio():void {

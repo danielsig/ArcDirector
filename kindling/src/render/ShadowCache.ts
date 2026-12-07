@@ -82,11 +82,6 @@ const MOVING_LAYER = 31;
 const SUN_DIR = new THREE.Vector3(12, 24, 8).normalize();
 /** Meters nearer another lamp must be before it takes a casting lamp's place. */
 const LAMP_STAY = 3;
-/**
- * Dark point lights kept beyond the most the scene has had. Each costs a branch in every lit pixel and a little shader
- * compile time, and spares a recompile when a lamp is lit.
- */
-const SPARE_LIGHTS = 2;
 /** Meters what holds a lamp (a spot: the light) moves before its still map bakes again; a lamp's flicker moves only the light. */
 const LAMP_MOVED = 0.001;
 /** Meters of slack around the still scene in the sun's map. */
@@ -141,7 +136,7 @@ function worldBounds(mesh:THREE.Mesh):THREE.Sphere {
 }
 
 /** Where a camera looks: its view ray on the ground plane (y = 0), else the camera itself. */
-function focusOf(eye:THREE.Camera):THREE.Vector3 {
+export function focusOf(eye:THREE.Camera):THREE.Vector3 {
 	const at = eye.getWorldPosition(new THREE.Vector3());
 	const dir = eye.getWorldDirection(new THREE.Vector3());
 	return dir.y < -1e-3 ? at.addScaledVector(dir, -at.y / dir.y) : at;
@@ -172,16 +167,9 @@ export class ShadowCache {
 	private _readFBO:WebGLFramebuffer | null = null;
 	/** The sun area the sun's map was last framed to, as a key. */
 	private _sunArea = '';
-	/**
-	 * Dark point lights far below the world, padding the scene's point lights (and shadowed ones) up to the most it
-	 * has had, so chunks streaming lamps in and out never change the counts shaders are compiled for.
-	 */
-	private readonly _spares:THREE.PointLight[] = [];
-	private _pointHigh = 0;
 	/** Point lights that cast, and that drew moving casters, last frame. */
 	private _casting = new Set<THREE.PointLight>();
 	private _busy = new Set<THREE.PointLight>();
-	private _shadowHigh = 0;
 	/** Helper light drawing moving casters round the focus, `dynamic` only. */
 	private _mover:THREE.DirectionalLight | null = null;
 	private _drawFBO:WebGLFramebuffer | null = null;
@@ -200,8 +188,12 @@ export class ShadowCache {
 		};
 	}
 
-	/** Picks this frame's casting lights and moving casters, and which still maps are stale. Call before rendering. */
-	public update(scene:THREE.Scene, eye:THREE.Camera, settings:ShadowSettings, sun:THREE.DirectionalLight | null):void {
+	/**
+	 * Picks this frame's casting lights and moving casters, and which still maps are stale. `spares` are the dark point
+	 * lights of a `LightPool`'s free slots, set casting to keep the count of shadowed point lights. Call before
+	 * rendering.
+	 */
+	public update(scene:THREE.Scene, eye:THREE.Camera, settings:ShadowSettings, sun:THREE.DirectionalLight | null, spares:readonly THREE.PointLight[]):void {
 		this._scene = null;
 		if (settings.mode === 'off') {
 			// The renderer drops every map while shadows are off.
@@ -214,13 +206,11 @@ export class ShadowCache {
 		const moving:THREE.Mesh[] = [];
 		const changed:THREE.Sphere[] = [];
 		const eyeAt = focusOf(eye);
-		let points = 0;
 		scene.traverseVisible((o) => {
 			if (o instanceof THREE.PointLight && o.userData.spare) {
 				return;
 			}
 			if (o instanceof THREE.PointLight) {
-				points++;
 				o.castShadow = false;
 				if (o.userData.wantsShadow) {
 					const at = o.getWorldPosition(new THREE.Vector3());
@@ -280,7 +270,7 @@ export class ShadowCache {
 				live.push(lamp);
 			}
 		}
-		this.padLights(scene, points, casting.length, Math.max(0, settings.maxPointShadows - (this._mover ? 1 : 0)), frame, bake);
+		this.padShadows(spares, casting.length, Math.max(0, settings.maxPointShadows - (this._mover ? 1 : 0)), frame, bake);
 		const area = settings.sunArea ?? null;
 		const areaMoved = areaKey(area) !== this._sunArea;
 		this._sunArea = areaKey(area);
@@ -366,10 +356,6 @@ export class ShadowCache {
 	}
 
 	public dispose():void {
-		for (const spare of this._spares.splice(0)) {
-			spare.removeFromParent();
-			spare.dispose();
-		}
 		if (this._mover) {
 			this.removePart(this._mover);
 			this._mover = null;
@@ -454,34 +440,13 @@ export class ShadowCache {
 	}
 
 	/**
-	 * Keeps the scene's point lights at the most it has had (`points` real ones now) and {@link SPARE_LIGHTS} more, and
-	 * its shadowed point lights at the most it has had up to `limit` (`casting` real ones now), with spare dark lights
-	 * far below the world: three compiles every lit shader for these counts, so a count that changes freezes the game
-	 * while it recompiles (seconds on a laptop). The spares ahead let a torch be lit, or a fire catch, without it. A
-	 * spare that casts bakes its empty map once.
+	 * Keeps the shadowed point lights at `limit` (`casting` real ones now) by setting dark `spares` casting: three
+	 * compiles every lit shader for that count, so a count that changes freezes the game while it recompiles. A
+	 * `LightPool` keeps a spare for each shadow its lights leave. A spare that casts bakes its empty map once.
 	 */
-	private padLights(scene:THREE.Scene, points:number, casting:number, limit:number, frame:number, bake:ShadowLight[]):void {
-		this._shadowHigh = Math.min(limit, Math.max(this._shadowHigh, casting));
-		const shadowPad = this._shadowHigh - casting;
-		if (points + shadowPad > this._pointHigh) {
-			this._pointHigh = points + shadowPad + SPARE_LIGHTS;
-		}
-		const spares = this._pointHigh - points;
-		while (this._spares.length < spares) {
-			const spare = new THREE.PointLight(0x000000, 0, 1);
-			spare.position.set(0, -1000, 0);
-			spare.userData.spare = true;
-			scene.add(spare);
-			this._spares.push(spare);
-		}
-		while (this._spares.length > spares) {
-			const spare = this._spares.pop()!;
-			this.drop(spare);
-			spare.removeFromParent();
-			spare.dispose();
-		}
-		this._spares.forEach((spare, i) => {
-			spare.castShadow = i < shadowPad;
+	private padShadows(spares:readonly THREE.PointLight[], casting:number, limit:number, frame:number, bake:ShadowLight[]):void {
+		spares.forEach((spare, i) => {
+			spare.castShadow = i < limit - casting;
 			if (spare.castShadow && !this.mapsOf(spare, frame).still) {
 				bake.push(spare);
 			}

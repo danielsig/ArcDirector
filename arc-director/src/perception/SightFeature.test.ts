@@ -74,9 +74,9 @@ describe('what sight makes out', () => {
 			prompts.push(String(req.messages.at(-1)?.content));
 			return { content: 'go_to(FigureA)', toolCalls: [] };
 		})
-			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ think: Infinity })
-			.withMind({ arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
 			.withDefaultKit({ verbs: ['wait', 'say', 'go_to'] })
 			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
 			.connect();

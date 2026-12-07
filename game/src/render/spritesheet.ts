@@ -405,9 +405,9 @@ export function showFlameFrame(mat:THREE.MeshBasicMaterial, t:number, fps:number
 	const frames = getSheet().flame;
 	const n = frames.length;
 	const map = frames[((Math.floor(t * fps + phase * n) % n) + n) % n];
-	if (map && mat.map !== map) {
+	// Every frame is made alike, so the material keeps its shader: no `needsUpdate`, which would look it up again.
+	if (map) {
 		mat.map = map;
-		mat.needsUpdate = true;
 	}
 }
 

@@ -47,11 +47,8 @@ describe('PriorityMindQueue', () => {
 	});
 
 	it('prunes to one row per NPC; rethink lowest; major ~1', () => {
-		const q = new PriorityMindQueue({
-			processInterval: 0,
-			rethinkInterval: 0.01,
-		});
-		q.ensure('A');
+		const q = new PriorityMindQueue({ processInterval: 0 });
+		q.ensure('A', { rethinkInterval: 0.01 });
 		q.ensure('B', { rethinks: false });
 		q.enqueueMajor('A');
 		q.tick(1, new Map());
@@ -119,9 +116,9 @@ describe('PriorityMindQueue', () => {
 		assert.equal(q.tick(1, new Map()).length, 1);
 	});
 
-	it('rethink is a low-priority row every 3s and does not stretch', () => {
+	it('rethink is a low-priority row every rethinkInterval and does not stretch', () => {
 		const q = new PriorityMindQueue({ processInterval: 0 });
-		q.ensure('A');
+		q.ensure('A', { rethinkInterval: 3 });
 		const first = q.tick(0, new Map());
 		assert.equal(first.length, 1);
 		assert.equal(first[0].reason, 'start', 'the opening thought, then the rethink');
@@ -147,12 +144,9 @@ describe('PriorityMindQueue', () => {
 		assert.equal(thoughtRecencyScale(60, 120, DEFAULT_TRUE_SCORE), 1);
 		assert.equal(thoughtRecencyScale(30, 120, DEFAULT_TRUE_SCORE), (DEFAULT_TRUE_SCORE + 1) / 2);
 		assert.equal(thoughtRecencyScale(120, 120, DEFAULT_TRUE_SCORE), 1);
-		const q = new PriorityMindQueue({
-			processInterval: 0,
-			rethinkInterval: 120,
-		});
-		q.ensure('Hot', { rethinks: false });
-		q.ensure('Cold', { rethinks: false });
+		const q = new PriorityMindQueue({ processInterval: 0 });
+		q.ensure('Hot', { rethinks: false, rethinkInterval: 120 });
+		q.ensure('Cold', { rethinks: false, rethinkInterval: 120 });
 		q.noteResult('Hot');
 		q.enqueueMajor('Hot');
 		q.enqueueMajor('Cold');

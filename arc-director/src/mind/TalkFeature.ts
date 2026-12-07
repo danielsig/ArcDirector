@@ -48,6 +48,8 @@ const REPEAT_OVERLAP = 0.8;
 const REPEAT_MIN_WORDS = 2;
 /** How squarely two characters must face each other to be talking face to face: within 45° of each other. */
 const FACING = Math.SQRT1_2;
+/** Seconds a way found or not stays the answer for a speaker and a listener: a streamed reply is checked at every word. */
+const WAY_MEMO = 2;
 /** Long words that carry no content of their own. */
 const FILLER = new Set(['about', 'again', 'already', 'could', 'excuse', 'hello', 'might', 'perhaps', 'please', 'really', 'should', 'sorry', 'still', 'thank', 'thanks', 'their', 'there', 'these', 'those', 'where', 'which', 'while', 'would']);
 
@@ -125,6 +127,8 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** When a line to no one in particular last woke each listener. */
 	private readonly _wokeAt = new WeakMap<ArcRunner<TCtx>, number>();
 	private readonly _minds = new WeakMap<Mind<TCtx>, Spoken>();
+	/** What {@link recentWays} found, by speaker and listener, and when. */
+	private readonly _recentWays = new Map<string, { at:number; why:NamingText | undefined }>();
 	private readonly _onSpoke:((utterance:SpeechUtterance)=>void)[] = [];
 	private readonly _onHeard:NonNullable<TalkOptions['onHeard']>[] = [];
 	private _labelAloud:NonNullable<TalkOptions['labelAloud']> = labelAloud;
@@ -833,12 +837,31 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		const { known, strangers } = this.named(mind, check.nearby);
 		const nearby = [...known.map((id) => this.nameIn(mind, id)), ...strangers];
 		const ids = [to ?? []].flat();
-		const ways = to !== undefined && !ids.includes(voiceID) ? this.ways(voiceID, ids) : undefined;
+		const ways = to !== undefined && !ids.includes(voiceID) ? this.recentWays(voiceID, ids) : undefined;
 		if (ways) {
 			const i = ways.findIndex((why) => why !== undefined);
 			return i < 0 ? undefined : { reason: shown(mind, noWayTo((name) => name(ids[i]), ways[i]!)), nearby };
 		}
 		return { reason: check.reason ?? 'not in earshot', nearby };
+	}
+
+	/** {@link ways}, each answer kept for {@link WAY_MEMO} seconds: a route search can take long in a large built world. */
+	private recentWays(from:string, ids:readonly string[]):(NamingText | undefined)[] | undefined {
+		const now = this.attached ? this.director.time : 0;
+		for (const [key, { at }] of this._recentWays) {
+			if (now - at >= WAY_MEMO || now < at) {
+				this._recentWays.delete(key);
+			}
+		}
+		const keyOf = (id:string):string => `${from}
+${id}`;
+		const asked = ids.filter((id) => !this._recentWays.has(keyOf(id)));
+		const found = asked.length > 0 ? this.ways(from, asked) : [];
+		if (!found) {
+			return undefined;
+		}
+		asked.forEach((id, i) => this._recentWays.set(keyOf(id), { at: now, why: found[i] }));
+		return ids.map((id) => this._recentWays.get(keyOf(id))!.why);
 	}
 
 	/** Why there is no way from `from` to each of `ids` (`wayBlocked`), one look for all; unknown while it is on no director. */

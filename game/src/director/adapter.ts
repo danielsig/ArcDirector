@@ -172,10 +172,9 @@ export class GameHost {
 		director.models.withDefaultSystemOne(defaultSystemOne(prefs().systemOne));
 		director
 			.addRegions(roomRegions(this.scene.rooms ?? []))
-			.withMind({ currency: 'gold' })
+			// Events, watches and an arc's end wake a mind; a rethink only one whose program has little impact (`rethinkingThreshold`: idle, following, waiting).
+			.withMind({ currency: 'gold', rethinkInterval: 30 })
 			.withPriorityMindQueue({
-				// Events, watches and an arc's end wake a mind; a rethink only one whose program has little impact (`rethinkingThreshold`: idle, following, waiting).
-				rethinkInterval: 30,
 				mayThink: (ctx) => {
 					if (this.hooks.mayThink?.(this, ctx.mindID, ctx.reason) === false) {
 						return false;

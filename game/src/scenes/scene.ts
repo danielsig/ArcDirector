@@ -1,5 +1,5 @@
 import type { GameObject, RendererLook, Score, Track, XZ } from '@arc-director/kindling';
-import type { ArcDirector, CharacterSpec, FeelingLevels, KnowledgeEntry, MemoryDraft, NamingText, Requirement } from 'arc-director';
+import type { ArcDirector, CharacterSpec, FeelingLevels, KnowledgeEntry, MemoryDraft, NamingText, Requirement, WorldbuildingJSON } from 'arc-director';
 import type { ChunkFile } from '../world/decode-glyph-chunk';
 import type { CameraLook, NPCSpawnDef, RoomDef } from '../world/spawn';
 import type { OutskirtHeights, Surface } from '../kit/land/land';
@@ -128,10 +128,14 @@ export type Scene = {
 	camera?:CameraLook;
 	/** Player stays centered and the chunk-sized map scrolls. `false` = current chunk, moving arrow. */
 	minimapFollow?:boolean;
+	/** Chunks across the minimap, at the same size on screen: 2 shows twice the land across, at half the scale. 1 when unset. */
+	minimapSpan?:number;
 	/** The gamemaster the player talks with, by id: the chat and the say box float over the world as one talk with it. */
 	agentChat?:string;
 	/** Requests to click in the invitation the scene opens with, over its open say box. A scene that has them opens no guide. */
 	starters?:readonly string[];
+	/** What its gamemasters built before play, as world-building saves it: replayed when the scene starts afresh (a save holds it already). */
+	build?:WorldbuildingJSON;
 	/** What the host calls as the scene runs. */
 	hooks?:SceneHooks<GameHost>;
 	/** The scene's verbs, doctrine and collectives, onto a director the host has configured with the characters' own minds. */

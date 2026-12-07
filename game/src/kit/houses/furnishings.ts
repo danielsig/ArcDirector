@@ -4,7 +4,7 @@ import { CELL_SIZE, TILE_HEIGHT } from '../../world/constants';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { BROOM_REACH, isPropID, PROP_FOOTPRINT, PROP_TOP, type DressingProp, type PropID } from '../props/dressing-plan';
 import { wallFaceInset } from '../walls/thin-wall';
-import { findBuildings } from './buildings';
+import { sceneBuildings } from './buildings';
 import { allRoadCells } from './roads';
 
 /** What a room of a house is for: a house of one room is a `home`, the main room of several its `hall`, and `yard` the ground round the house. */
@@ -37,8 +37,7 @@ export const FURNISHINGS:Readonly<Record<RoomRole, Furnishing>> = {
 			{ kind: 'weaponRack', at: 'wall', chance: 0.4 },
 		] },
 		{ clearance: 0.8, order: 0.5, pieces: [
-			{ kind: 'well', at: 'open', apart: 1.5, chance: 0.6 },
-			{ kind: 'wheelbarrow', at: 'open', chance: 0.6, with: [{ kind: 'crate', right: 0.9, forward: 0.5 }, { kind: 'sacks', right: -0.9, forward: -0.4, chance: 0.6 }] },
+			{ kind: 'wheelbarrow', at: 'open', chance: 0.3, with: [{ kind: 'crate', right: 0.9, forward: 0.5 }, { kind: 'sacks', right: -0.9, forward: -0.4, chance: 0.6 }] },
 		] },
 	],
 };
@@ -75,7 +74,8 @@ const spacesOf = new WeakMap<GlyphTerrain, { revision:number; spaces:readonly Ro
 
 /**
  * Every room and yard of the houses the map leaves bare (no prop glyph on their floor): a room is the floor that thin
- * walls and doors close in, and the yard the open ground at the floor's height within a few cells of the walls, with
+ * walls and doors close in, and the yard the open ground at the floor's height within a few cells of the walls and no
+ * nearer another house's, with
  * the roads and whatever stands there blocked. Found again only once the terrain has changed (`revision`).
  */
 export function houseSpaces(terrain:GlyphTerrain):readonly RoomSpace[] {
@@ -99,7 +99,7 @@ function findSpaces(terrain:GlyphTerrain):RoomSpace[] {
 	}
 	const isDoor = (c:TileCoord):boolean => !!things.get(keyOf(c))?.some((def) => def === 'door' || def === 'door_flipped');
 	const roads = new Set(allRoadCells(terrain).map((c) => keyOf(terrain.tileCoordAt(c.x, c.z))));
-	const houses = findBuildings(terrain.chunks);
+	const houses = sceneBuildings(terrain);
 	// Each house's wall line, in tiles: a wall that stands on the edge of its cells takes the cells inside it.
 	const boxes = houses.map(({ walls }) => ({ lo: terrain.tileCoordAt(walls.minX + 1e-3, walls.minZ + 1e-3), hi: terrain.tileCoordAt(walls.maxX - 1e-3, walls.maxZ - 1e-3) }));
 	const tilesIn = (n:number, pad = 0):TileCoord[] => {
@@ -112,7 +112,14 @@ function findSpaces(terrain:GlyphTerrain):RoomSpace[] {
 		}
 		return out;
 	};
-	const housed = new Set(houses.flatMap((house, n) => tilesIn(n).map(keyOf)));
+	// Each cell within a yard of a house, by the number of the nearest house (the first of a tie) and how far out: 0 within its walls.
+	const nearest = new Map<number, { n:number; away:number }>();
+	boxes.forEach(({ lo, hi }, n) => tilesIn(n, YARD).forEach((c) => {
+		const away = Math.max(lo.tx - c.tx, c.tx - hi.tx, lo.tz - c.tz, c.tz - hi.tz, 0);
+		if (away < (nearest.get(keyOf(c))?.away ?? Infinity)) {
+			nearest.set(keyOf(c), { n, away });
+		}
+	}));
 	return houses.flatMap((house, n) => {
 		const inside = tilesIn(n);
 		const floor = inside.filter((c) => terrain.tileAt(c)?.blocked === false && !isDoor(c));
@@ -166,7 +173,7 @@ function findSpaces(terrain:GlyphTerrain):RoomSpace[] {
 			named.set(title, nth);
 			return { name: planned?.name ?? (nth > 1 ? `${title}${nth}` : title), house: house.name, role, seed: seedOf(i), y: level * TILE_HEIGHT, has: [], space: { cells: room.map(cellOf), blocked: blocked(room), openings, windows: beside(room, isWindow), wallGap } };
 		});
-		const yard = tilesIn(n, YARD).filter((c) => !housed.has(keyOf(c)) && terrain.tileAt(c)?.blocked === false && terrain.tileAt(c)!.height === level);
+		const yard = tilesIn(n, YARD).filter((c) => nearest.get(keyOf(c))!.n === n && nearest.get(keyOf(c))!.away > 0 && terrain.tileAt(c)?.blocked === false && terrain.tileAt(c)!.height === level);
 		out.push({ name: `${house.name}Yard`, house: house.name, role: 'yard', seed: seedOf(rooms.length), y: level * TILE_HEIGHT, has: propsOn(yard), space: { cells: yard.map(cellOf), blocked: blocked(yard), openings: inside.filter(isDoor).map(cellOf), walls: walls.map(cellOf), windows: walls.filter(isWindow).map(cellOf), wallGap } });
 		return out;
 	});

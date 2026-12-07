@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { BoxCollider } from './BoxCollider.js';
 import { Chunk } from './Chunk.js';
 import { GameObject } from './GameObject.js';
+import type { LineHit } from './linecast.js';
 import type { TileSpec } from './Terrain.js';
 import { World } from './World.js';
 
@@ -64,4 +65,60 @@ describe('linecast', () => {
 		assert.deepEqual([hit.hit, hit.point.x], ['terrain', 2]);
 		assert.equal(world.linecast(eye(0.5), eye(3.5)), undefined);
 	});
+
+	it('meets what testing every collider meets, on random lines through a scene of boxes and cylinders', () => {
+		const random = seeded(7);
+		const world = new World();
+		world.terrain.tileSize = 1;
+		world.terrain.chunkSize = 16;
+		world.terrain.register(new Chunk('a', { cx: 0, cz: 0 }, 16, 1, Array.from({ length: 256 }, () => (random() < 0.08 ? wall : floor))));
+		for (let i = 0; i < 80; i++) {
+			const go = new GameObject(`thing${i}`);
+			// Half stand on the grid, so their sides lie on tile edges; one is a wide yard.
+			const [x, z] = random() < 0.5 ? [Math.floor(random() * 16) + 0.5, Math.floor(random() * 16) + 0.5] : [random() * 16, random() * 16];
+			Object.assign(go.transform.position, { x, y: random() < 0.8 ? 0 : 1, z });
+			const across = i === 0 ? 12 : random() < 0.5 ? 1 : 0.2 + random() * 4;
+			go.addComponent(BoxCollider, { size: { x: across, y: 0.5 + random() * 2, z: random() < 0.5 ? across : 0.2 + random() * 4 }, shape: random() < 0.3 ? 'cylinder' : 'box', pad: random() < 0.2 ? 0.36 : 0 });
+			world.add(go);
+		}
+		world.reindex();
+		const all = world.objects.map((go) => go.getComponent(BoxCollider)!);
+		const grid = world.colliderGrid;
+		const inCells = grid.forEachNew.bind(grid);
+		const lines:[number, number, number, number][] = Array.from({ length: 3000 }, () => [random() * 18 - 1, random() * 18 - 1, random() * 18 - 1, random() * 18 - 1]);
+		// Along tile edges, and through tile corners.
+		for (let k = 0; k <= 16; k++) {
+			lines.push([k, -1, k, 17], [-1, k, 17, k], [0, k, 16 - k, 16], [k, 0, 16, 16 - k], [16 - k, 0, 0, 16 - k]);
+		}
+		let hits = 0;
+		for (const [ax, az, bx, bz] of lines) {
+			const [from, to] = [{ x: ax, y: 0.2 + random() * 2.5, z: az }, { x: bx, y: 0.2 + random() * 2.5, z: bz }];
+			const found = world.linecast(from, to);
+			// Every collider in the first tile the line walks, as if each stood in every tile.
+			const met = new Set<BoxCollider>();
+			grid.forEachNew = (tx, tz, walk, fn) => {
+				for (const col of all) {
+					if (!met.has(col)) {
+						met.add(col);
+						fn(col);
+					}
+				}
+			};
+			const expected = world.linecast(from, to);
+			grid.forEachNew = inCells;
+			assert.deepEqual(shown(found), shown(expected), `from ${JSON.stringify(from)} to ${JSON.stringify(to)}`);
+			hits += found && found.hit !== 'terrain' ? 1 : 0;
+		}
+		assert.ok(hits > 500, `${hits} lines ran into a collider`);
+	});
 });
+
+/** A hit with its object by name. */
+function shown(hit:LineHit | undefined):unknown {
+	return hit && { ...hit, hit: hit.hit === 'terrain' ? hit.hit : hit.hit.name };
+}
+
+/** Numbers in [0, 1) from `seed`, the same each run. */
+function seeded(seed:number):()=>number {
+	return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+}

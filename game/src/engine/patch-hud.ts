@@ -41,44 +41,31 @@ function fillTile(world:DemoWorld, x:number, z:number):MinimapCell {
 	return { def: tile.def, blocked: tile.blocked, height: tile.height };
 }
 
-function minimapStamp(world:DemoWorld, follow:boolean, x:number, z:number):string {
-	const chunks = chunkStamp(world);
-	if (follow) {
-		const half = (CHUNK_SIZE * CELL_SIZE) / 2;
-		const ox = Math.floor((x - half) / CELL_SIZE);
-		const oz = Math.floor((z - half) / CELL_SIZE);
-		return `f:${ox}:${oz}:${chunks}`;
+/**
+ * The square of tiles the minimap shows, `minimapSpan` chunks across: centered on the player (a tile more, so the edge
+ * never shows blank) when it follows, else the block of chunks the player stands in.
+ */
+function minimapFrame(hud:HudView, x:number, z:number):{ originX:number; originZ:number; side:number } {
+	const meters = CHUNK_SIZE * CELL_SIZE * hud.minimapSpan;
+	if (hud.minimapFollow) {
+		const at = (v:number):number => Math.floor((v - meters / 2) / CELL_SIZE) * CELL_SIZE;
+		return { originX: at(x), originZ: at(z), side: CHUNK_SIZE * hud.minimapSpan + 1 };
 	}
-	const { cx, cz } = world.terrain.chunkCoordAt(x, z);
-	return `c:${cx}:${cz}:${chunks}`;
+	const at = (v:number):number => Math.floor(v / meters) * meters;
+	return { originX: at(x), originZ: at(z), side: CHUNK_SIZE * hud.minimapSpan };
+}
+
+function minimapStamp(world:DemoWorld, hud:HudView, x:number, z:number):string {
+	const { originX, originZ, side } = minimapFrame(hud, x, z);
+	return `${originX}:${originZ}:${side}:${chunkStamp(world)}`;
 }
 
 function rebuildMinimap(world:DemoWorld, hud:HudView, x:number, z:number):void {
-	const follow = hud.minimapFollow;
-	let originX:number;
-	let originZ:number;
-	let width:number;
-	let height:number;
-	if (follow) {
-		const half = (CHUNK_SIZE * CELL_SIZE) / 2;
-		originX = Math.floor((x - half) / CELL_SIZE) * CELL_SIZE;
-		originZ = Math.floor((z - half) / CELL_SIZE) * CELL_SIZE;
-		width = CHUNK_SIZE + 1;
-		height = CHUNK_SIZE + 1;
-	}
-	else {
-		const chunk = world.terrain.chunkAtWorld(x, z);
-		originX = chunk?.worldOriginX()
-			?? Math.floor(x / (CHUNK_SIZE * CELL_SIZE)) * CHUNK_SIZE * CELL_SIZE;
-		originZ = chunk?.worldOriginZ()
-			?? Math.floor(z / (CHUNK_SIZE * CELL_SIZE)) * CHUNK_SIZE * CELL_SIZE;
-		width = CHUNK_SIZE;
-		height = CHUNK_SIZE;
-	}
-	const cells:MinimapCell[] = new Array(width * height);
-	for (let lz = 0; lz < height; lz++) {
-		for (let lx = 0; lx < width; lx++) {
-			cells[lz * width + lx] = fillTile(
+	const { originX, originZ, side } = minimapFrame(hud, x, z);
+	const cells:MinimapCell[] = new Array(side * side);
+	for (let lz = 0; lz < side; lz++) {
+		for (let lx = 0; lx < side; lx++) {
+			cells[lz * side + lx] = fillTile(
 				world,
 				originX + (lx + 0.5) * CELL_SIZE,
 				originZ + (lz + 0.5) * CELL_SIZE,
@@ -88,8 +75,8 @@ function rebuildMinimap(world:DemoWorld, hud:HudView, x:number, z:number):void {
 	const m = hud.minimap;
 	m.originX = originX;
 	m.originZ = originZ;
-	m.width = width;
-	m.height = height;
+	m.width = side;
+	m.height = side;
 	m.cells = markRaw(cells);
 	m.tileRev += 1;
 }
@@ -408,7 +395,7 @@ export function patchHud(
 	const p = player?.transform.position;
 	const px = p?.x ?? 0;
 	const pz = p?.z ?? 0;
-	const stamp = minimapStamp(world, hud.minimapFollow, px, pz);
+	const stamp = minimapStamp(world, hud, px, pz);
 	if (stamp !== shown.minimapStamp) {
 		shown.minimapStamp = stamp;
 		rebuildMinimap(world, hud, px, pz);

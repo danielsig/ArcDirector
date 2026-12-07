@@ -82,6 +82,8 @@ const WANDER_LURE = 1 / 3;
 const WANDER_NEAR = 4;
 const WANDER_SHORT = 1.5;
 const WANDER_MISSES = 3;
+/** Seconds between a wanderer's looks at what comes into sight: a look casts a ray to everything around. */
+const WANDER_LOOK = 0.25;
 /** Seconds between looks while far enough away. */
 const FLEE_LOOK = 0.5;
 /** Seconds out of range before a flee counts as escaped. */
@@ -460,9 +462,13 @@ async function wander<TCtx>(call:Call<TCtx, 'wander'>, { director, world, mover 
 		const seen = [...saw].slice(0, SAW_CAP);
 		return { status: 'ok', verb: 'wander', reason: (found || seen.length > 0) ? (name) => [found, seen.length > 0 ? `saw ${seen.map(name).join(', ')}` : ''].filter(Boolean).join('; ') : undefined };
 	};
+	let lookAt = -Infinity;
 	const check = ():string | undefined => {
-		for (const seen of seenBy(director, call) ?? []) {
-			saw.add(seen.id);
+		if (director.time >= lookAt) {
+			lookAt = director.time + WANDER_LOOK;
+			for (const seen of seenBy(director, call) ?? []) {
+				saw.add(seen.id);
+			}
 		}
 		return director.time >= end ? 'time' : undefined;
 	};

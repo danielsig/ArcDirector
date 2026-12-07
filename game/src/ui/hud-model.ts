@@ -316,6 +316,8 @@ export type HudUI = {
 	statsOverlay:boolean;
 	/** Centered player, scrolling minimap. False = current-chunk map, moving arrow. */
 	minimapFollow:boolean;
+	/** Chunks across the minimap, at the same size on screen (`Scene.minimapSpan`). */
+	minimapSpan:number;
 	/** The gamemaster the player talks with over the world (`Scene.agentChat`), in place of the chat panel; `''` for none. */
 	agent:string;
 	/** The scene's `starters`, until the player has asked for something. */
@@ -357,7 +359,7 @@ export function emptyHud():HudModel {
 		agentThoughts: [],
 		aiLog: [],
 		thoughts: [],
-		renderStats: { calls: 0, triangles: 0, geometries: 0, textures: 0, framebufferMemory: 0, sceneMemory: 0, frameMS: 0, frameMSNow: 0, fps: [], phaseMS: { director: 0, simulate: 0, render: 0 }, heapMB: undefined },
+		renderStats: { calls: 0, triangles: 0, geometries: 0, textures: 0, framebufferMemory: 0, sceneMemory: 0, frameMS: 0, frameMSNow: 0, lightSlots: 0, lightsLit: 0, lightsWaiting: 0, fps: [], phaseMS: { director: 0, simulate: 0, render: 0 }, heapMB: undefined },
 		fps: 0,
 		slates: [],
 		activeModel: '',
@@ -396,6 +398,7 @@ export function emptyHud():HudModel {
 		playerKinds: characterOptions(),
 		statsOverlay: readURLStats(),
 		minimapFollow: true,
+		minimapSpan: 1,
 		agent: '',
 		starters: [],
 	};

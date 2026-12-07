@@ -138,7 +138,8 @@ describe('the workshop', () => {
 		const { run, at, director, world } = await workshop();
 		assert.equal(await run('spawn(Wall, as=Ring, through=["Player.north4_west4", "Player.north4_east4", "Player.south4_east4", "Player.south4_west4", "Player.north4_west4"]) ; spawn(Gate, as=SouthGate, against=[Ring, south]) ; spawn(Gate, as=EastGate, against=[Ring, east])'), 'ok');
 		assert.equal(await run('spawn(Knight, as=Sentry, against=[SouthGate, front]) ; spawn(Knight, as=Warden, against=[EastGate, front])'), 'ok');
-		assert.ok(at('Sentry').z > at('SouthGate').z + 0.5 && Math.abs(at('Sentry').x - at('SouthGate').x) < 1, 'south of the south gate');
+		// Its way through is kept clear, so a guard put before it stands to one side of the opening.
+		assert.ok(at('Sentry').z > at('SouthGate').z + 0.5 && Math.abs(at('Sentry').x - at('SouthGate').x) <= 1.5, 'south of the south gate, beside its way through');
 		assert.ok(at('Warden').x > at('EastGate').x + 0.5, 'east of the east gate');
 		assert.equal(await run('spawn(Wall, as=Edge, through=["Player.north9_west3", "Player.north9_east3"]) ; spawn(Gate, as=WoodGate, against=[Edge, front], facing=north) ; spawn(Knight, as=Ranger, from=WoodGate, toward=north, distance=2)'), 'ok');
 		assert.match(await run('spawn(Scout, as=Archer, on=Ring)'), /no one stands on a wall: against=\[Ring, side\]/);

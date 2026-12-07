@@ -85,10 +85,8 @@ async function hiveOf(opts:{
 	commander?:string;
 } = {}):Promise<ArcDirector<Ctx>> {
 	const director = await new ArcDirector<Ctx>()
-		.withPriorityMindQueue({
-			processInterval: 0,
-			rethinkInterval: 100,
-		})
+		.withPriorityMindQueue({ processInterval: 0 })
+		.withMind({ rethinkInterval: 100 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake()
 		.withVerbs((v) => v.addStock()
@@ -1103,10 +1101,8 @@ describe('commander pointer and sticky command', () => {
 	it('does not start a law on a unit with no host context', async () => {
 		const calls:VerbCall<Ctx>[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityMindQueue({
-				processInterval: 0,
-				rethinkInterval: 100,
-			})
+			.withPriorityMindQueue({ processInterval: 0 })
+			.withMind({ rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake()
 			.withVerbs((v) => v.addStock()
@@ -1443,9 +1439,9 @@ describe('transfers', () => {
 	it('tells onThought every event of a thought in the name it began for, though its commander changes mid-thought', async () => {
 		const events:ThoughtEvent[] = [];
 		const director:ArcDirector<Ctx> = await new ArcDirector<Ctx>()
-			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ watch: 0, think: 0 })
-			.withMind({ arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
 			.addFake({ chat: () => {
 				const hive = director.collective('Hive')!;
 				hive.commander = hive.character('Tomas') ?? null;
@@ -1655,7 +1651,8 @@ describe('transfers', () => {
 		let down = false;
 		const vacated:string[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0 })
+			.withMind({ rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake()
 			.withVerbs((v) => v.addStock()
@@ -2518,10 +2515,10 @@ describe('a collective with no commander', () => {
 	it('looks things up from its characters, and waits on the director\'s clock', async () => {
 		const toolResults:string[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 100 })
+			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ watch: 0, think: 0 })
 			// Native tool calls, as a model asked for plain JSON makes them.
-			.withMind({ arcFormat: 'json' })
+			.withMind({ rethinkInterval: 100, arcFormat: 'json' })
 			.withLookupFacts(() => false)
 			.addFake({ chat: (req) => {
 				const results = req.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));

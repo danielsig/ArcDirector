@@ -155,7 +155,7 @@ Object.assign(window, { game, figures, toonClip });
 
 let frames = 0;
 function wait():void {
-	if (figures.every((go) => go.getComponent(MeshRenderer)?.mesh) && ++frames > waitFrames) {
+	if (figures.every((go) => go.getComponent(MeshRenderer)?.mesh) && !game.renderer?.heldForShaders && ++frames > waitFrames) {
 		document.title = 'ready';
 		return;
 	}

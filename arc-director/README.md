@@ -248,7 +248,7 @@ In a lookup case, what the goal needs is out of sight, so only `see_map` or `rec
 
 When a runner's own System One fails or names no choice, every decision model (Jev, Laya, …) is asked, in the order they were added, and then the runner's chat model. A System One that failed is skipped for 30 s. Every pick goes to `onLog` under the character's ID: the goal, the state, the choices, the answer and who gave it, the time taken, and every miss. A director with only characters with a standing `choose` (no minds, no collectives) can start with `addJev()` alone; anything else needs chat inference too.
 
-Every request goes through its model's slots (`ModelSlots`): a thought holds one for all its requests, and a System One's pick, `warmUp` and `thinkNow` go first (`URGENT`). A game's own request takes one too: `getModel(role)!.chat(req)`, or `run(priority, (chat) => ...)` for several; a tool's handler gets its thought's own `chat`. `onLog` already wraps chat once (with timings and content), so the host does not need to wrap `chat` itself.
+Every request goes through its model's slots (`ModelSlots`): a thought holds one for all its requests, and a System One's pick, `warmUp` and `thinkNow` go first (`URGENT`), after any of a higher `precedence`. A lease of higher precedence that finds every slot busy cuts off a running one of lower precedence through its `cancel` (`run(priority, work, signal, { precedence, cancel })`); one without `cancel` runs to its end. A game's own request takes one too: `getModel(role)!.chat(req)`, or `run(priority, (chat) => ...)` for several; a tool's handler gets its thought's own `chat`. `onLog` already wraps chat once (with timings and content), so the host does not need to wrap `chat` itself.
 
 `infer` gives live timings. To change a model's settings, add it again under the same role; a mind never changes them.
 
@@ -321,9 +321,9 @@ director.addCharacter('Baker', { mind: {}, kit: vendorKit }); // same object; mu
 director.addCharacter('Cook', { mind: {}, kit: (ctx) => kitFor(ctx) }); // callback
 ```
 
-Every character and collective needs a kit, either its own or the default one, and a fixed kit must name some `verbs`; otherwise the runners cannot be wired (`connect()` rejects). A collective's kit is what its mind may write. Each of its characters runs steps with its own kit, and the roster tells the mind what each one cannot do. Leaving out `senses` or `tools` means all registered senses or tools, and `[]` means none. Wiring also fails if a kit grants a stock world verb whose `withWorld` part is missing (and no host handler or `onVerb` covers it), or names a verb, sense or tool that is not registered. `recall` and `observe` are always registered, `earshot` is registered with talk, and `see_map` with a map and vision.
+Every character and collective needs a kit, either its own or the default one, and a fixed kit must name some `verbs`; otherwise the runners cannot be wired (`connect()` rejects). A collective's kit is what its mind may write. Each of its characters runs steps with its own kit, and the roster tells the mind what each one cannot do. Leaving out `senses` or `tools` means all registered senses or tools, and `[]` means none. Wiring also fails if a kit grants a stock world verb whose `withWorld` part is missing (and no host handler or `onVerb` covers it), or names a verb, sense or tool that is not registered. `recall`, `observe` and `roll` are always registered, `earshot` is registered with talk, and `see_map` with a map and vision.
 
-**Senses** are always in the user message, written in English (the `scene`, what is carried, events). **Tools** are called on demand (`recall`, `observe`, `see_map`). A kit's `senses` and `tools` lists only allow some of what you registered; they do not add anything new.
+**Senses** are always in the user message, written in English (the `scene`, what is carried, events). **Tools** are called on demand (`recall`, `observe`, `see_map`). `roll` rolls dice in a thought and answers each die and the total (`2d6+1: 4, 5 + 1 = 10`), drawn from the director's seed so the same mind rolling the same at the same game time draws the same; it is offered to gamemasters (their default kit has it), and `withDice({ canRoll: (mind) => … })` says whose minds instead (`() => false` for none). A kit's `senses` and `tools` lists only allow some of what you registered; they do not add anything new.
 
 The prompt, the JSON schema and parsing all use the kit of the mind's owner. A step whose verb is not available fails closed. `character.verbs` is the catalog; `character.activeVerbs()` is what the character may use this tick. Assign `character.kit` when the grant actually changes, not every frame.
 
@@ -356,7 +356,7 @@ Senses go into the user message on every thought, and tools are called on demand
 | `withInventory(look)` | The stock sense `carrying` (`InventoryFeature`). The callback returns an `Inventory` bag. The list ends by saying that nothing else is carried, so a role that often carries something does not suggest it carries it now. |
 | `withKnowledge({ pages, mentions? })` | What minds know about the world (`KnowledgeFeature`). `recall` searches these articles alongside memory (see [Knowledge](#knowledge) below). |
 | `withSenses((s) => s.add(name, (ctx, mind) => text))` | A sense of the host's own; returning `undefined` leaves it out of that think. |
-| `withTools((t) => t.add(name, spec))` | A tool of the host's own. `spec` is `{ description, parameters, offered?(mind), handler(ctx, args, mind) }`, the first two also as functions of the mind; `offered` says whether it can work for a mind (`see_map` for a model that sees). `director.tools` holds the built-ins first (`recall`, `observe`, `earshot`), then features' (`see_map`; knowledge replaces `recall`) and the host's in the order added. A mind's prompt and reply schema list only the tools it is offered, less what its kit's `tools` leaves out. |
+| `withTools((t) => t.add(name, spec))` | A tool of the host's own. `spec` is `{ description, parameters, offered?(mind), isLookup?, handler(ctx, args, mind) }`, the first two also as functions of the mind; `offered` says whether it can work for a mind (`see_map` for a model that sees); `isLookup: false` marks one that looks nothing up (`roll`), and a mind offered no lookup is not told how to look things up. `director.tools` holds the built-ins first (`recall`, `observe`, `earshot`), then features' (`see_map`; knowledge replaces `recall`) and the host's in the order added. A mind's prompt and reply schema list only the tools it is offered, less what its kit's `tools` leaves out. |
 | `t.add(name, searchTool(spec))` | A tool that looks ahead in a game for the mind that calls it (`chess_move`, `plan_build`): the best moves from where it stands, each with its chance to win and the line expected after it. `spec` (a `SearchSpec`) gives the state as its caller knows it, the moves out of any state, and how good a state is; the game computes, the model decides. |
 | `s.remove(...names)`, `t.remove(...names)` | Missing names are skipped, and calling it with no names does nothing. |
 
@@ -616,11 +616,13 @@ type CharacterSpec = {
 
 type MindSettings = {
 	rethinkingThreshold?: number; // 0–1, how readily the rethink timer wakes it (see Impact); 0 never
+	rethinkInterval?: number; // game seconds between its rethink timer's asks; 0 never; default 3, a spawned character 0
 	retrospectThreshold?: number; // 0–1, how readily an Arc that ended well brings a thought at once (see Impact)
 	skipMajor?: boolean;
 	skipStart?: boolean; // no thought when it joins; it waits for something to happen
 	skipStrategic?: boolean; // no goal or identity revisions
 	rank?: number; // tie-break after watch score
+	precedence?: number; // higher takes its model's slots first, cutting off a lower running thought when all are busy (a gamemaster's 1)
 	minThoughtInterval?: number; // fewest game seconds between tactical thoughts
 	strategicInterval?: number;
 	model?: string; // the configured model it thinks with, by its role; omit for the default
@@ -851,12 +853,14 @@ A tactical pass gathers the senses, may let a memory intrude, offers tools for u
 | --- | --- | --- |
 | `model` | the director's default | The configured model it thinks with, by its role |
 | `rethinkingThreshold` | 0.25 | How readily it rethinks what it is doing: the rethink timer wakes it only while what remains of its program has an impact below this (see [Impact](#impact)); 0 never, so only watches, events and Arc ends wake it |
+| `rethinkInterval` | 3; a character a gamemaster spawns, 0 | Game seconds between its rethink timer's asks; 0 never. A spawned character's kind may set its own (`mind: { rethinkInterval: 10 }`). A gamemaster with `withWorldbuilding` sets it with the stock dial: `tune(rethink, to=30s)` for every mind (clearing each one's own), `for=Bram` for one (a collective's by any of its characters), `to=never`, `to=default` |
 | `retrospectThreshold` | 0.75 | How readily it looks back when its Arc ends well: it thinks at once only when what ran had an impact above 1 − this (see [Impact](#impact)) |
 | `thinkUnchanged` | false | Rethinks even when the prompt has not changed since the last thought (elapsed times aside) |
 | `skipMajor` | false | Major events do not wake it |
 | `skipStart` | false | No think when it joins: it waits for something to happen |
 | `skipStrategic` | false | No goal or identity revision, on the timer or after a major event |
 | `rank` | 0 | Tie-break after the queue's watch score: higher goes first |
+| `precedence` | 0 (a gamemaster's 1, `GAMEMASTER_PRECEDENCE`) | A thought of higher precedence takes its model's slots before every one of lower that waits, whatever their scores; when every slot is busy it cuts off the running thought of lowest precedence below its own, which is queued again as it was |
 | `minThoughtInterval` | 0 | Fewest game seconds between tactical thoughts (30 in `soloCharacter`) |
 | `strategicInterval` | 180 | Game seconds between goal revisions; 0 never revises |
 | `conversationCap` | a quarter of the slot's context | Letters of Current Conversation shown, whole messages, newest kept; 0 shows none |
@@ -910,7 +914,7 @@ Under `json` or `schema`, a strategic pass replies with the whole goal list, so 
 
 ## Mind queue (details)
 
-On each tick, the queue adds up time, samples watches on the director's `withIntervals` `think` interval (every 0.25 s by default), emits rows every `processInterval` (1 s) and buffers the minds that are ready. Each starts at once and waits for a slot of its model, best score first: `maxParallel` and `batchWait` on its model say how many run together, and when they wait for a wave. Walking an arc does not count as being in flight. A mind thinks for one of these reasons: `start`, `watch`, `major`, `arc` (its Arc ended, scored by the impact of what ran, a failed one at least 0.5) or `rethink`. Each row also says `why` in a few words (`watch hurt`, by the watch's name, `until hasHeard`, `heard speech`, `verb think failed`, `arc failed at go_to`), which `onThought`'s `start` carries.
+On each tick, the queue adds up time, samples watches on the director's `withIntervals` `think` interval (every 0.25 s by default), emits rows every `processInterval` (1 s) and buffers the minds that are ready. Each starts at once and waits for a slot of its model, highest `precedence` first (a gamemaster's, so the characters it brings into play never keep it waiting), then best score: a thought cut off for one of higher precedence goes back to the queue with its row as it was, and its mind's conversation and last prompt are as before it began. `maxParallel` and `batchWait` on its model say how many run together, and when they wait for a wave. Walking an arc does not count as being in flight. A mind thinks for one of these reasons: `start`, `watch`, `major`, `arc` (its Arc ended, scored by the impact of what ran, a failed one at least 0.5) or `rethink`. Each row also says `why` in a few words (`watch hurt`, by the watch's name, `until hasHeard`, `heard speech`, `verb think failed`, `arc failed at go_to`), which `onThought`'s `start` carries.
 
 Every mind thinks once when it joins (reason `start`, with a score of 0.5, below a major event), whether or not it rethinks on the timer, so a character that only wakes on events still acts from the first second. `skipStart` turns that off for a character that should only react, like a guard who waits to be approached; `withMind({ skipStart: true })` turns it off for everyone. Laws do not wait for that first thought: until a mind has finished one, its voice's laws start as soon as they hold.
 
@@ -918,9 +922,9 @@ Every mind thinks once when it joins (reason `start`, with a score of 0.5, below
 
 Watch scores: `true` counts as `trueScore` (0.51), numbers from 0 to 1 are used as they are, and anything above 1 is clamped to 1 with a warning. A score must be above `epsilon` (0.05) for the mind to be queued.
 
-Priority ranking multiplies that score by a recency factor. Right after a thought, the factor is `trueScore` (0.51), and it rises linearly to 1 by `rethinkInterval / 2` (1.5 s at the default of 3). For minds that have never thought, it stays at 1.
+Priority ranking multiplies that score by a recency factor. Right after a thought, the factor is `trueScore` (0.51), and it rises linearly to 1 by half its `rethinkInterval` setting (1.5 s at the default of 3). For minds that have never thought, it stays at 1.
 
-Each mind has a rethink timer: a low-priority (0.001, times 1 − its impact) row every `rethinkInterval` (3 s), which wakes it only while what remains of its program has little impact (see [Impact](#impact)).
+Each mind has a rethink timer: a low-priority (0.001, times 1 − its impact) row every `rethinkInterval` (its setting, 3 s by default), which wakes it only while what remains of its program has little impact (see [Impact](#impact)).
 
 ---
 

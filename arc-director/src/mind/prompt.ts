@@ -56,6 +56,8 @@ export type StablePrefixOpts = {
 	omitArc?:boolean;
 	/** The tools offered this thought. Never listed as Arc verbs. */
 	tools?:readonly ToolDef[];
+	/** Whether any of `tools` looks something up, so the prompt says how to. Default: whether there are tools. */
+	hasLookups?:boolean;
 	/** The fewest choices a `choose` should have. Default {@link DEFAULT_MIN_CHOICES}. */
 	minChoices?:number;
 	/** The arcs an explicit `think` may be written directly in. Default {@link DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE}. */
@@ -95,6 +97,7 @@ export function stablePrefix(
 	}
 	if (!opts.omitArc) {
 		lines.push(arcInstructions(verbs, opts.arcFormat ?? 'json', opts.tools ?? [], {
+			hasLookups: offersLookups(opts),
 			verbs: opts.verbInstructions ?? defaultVerbInstructions(verbs),
 			example: opts.arcExample,
 			currency: opts.currency,
@@ -168,7 +171,7 @@ function compactArcInstructions(verbs:VerbRegistry, opts:StablePrefixOpts):strin
 	return [joinSentences([
 		opts.verbInstructions ?? '',
 		moneySentence(verbs, format, opts.currency),
-		emitSentence(format, tools.length > 0),
+		emitSentence(format, offersLookups(opts)),
 		`Available verbs: ${verbHelp(verbs, tools, { stockHelp: false, explicitThinkAllowedInside: opts.explicitThinkAllowedInside })}.`,
 		tools.length > 0 && `Tools: ${tools.join(', ')}.`,
 		opts.arcExample ? example(format === 'text' ? opts.arcExample : showArc(opts.arcExample, verbs, format)) : '',
@@ -262,7 +265,7 @@ function arcInstructions(
 	verbs:VerbRegistry,
 	format:ArcFormat,
 	tools:readonly ToolDef[] = [],
-	lines:{ verbs:string; example?:string; currency?:string; minChoices:number; explicitThinkAllowedInside:readonly ArgPath[]; recallKnows?:boolean },
+	lines:{ verbs:string; example?:string; currency?:string; minChoices:number; explicitThinkAllowedInside:readonly ArgPath[]; recallKnows?:boolean; hasLookups:boolean },
 ):string {
 	const toolNames = tools.map((tool) => tool.name);
 	const has = (name:string):boolean => verbs.has(name);
@@ -274,7 +277,7 @@ function arcInstructions(
 		// Arc JSON shows only the content: a whole step would be a nested example on one line.
 		has('remember') && `remember(content, tags?) keeps a lasting fact. Write it as "I"${arcText ? ': remember("I lent Odo my cart")' : ', as in "I lent Odo my cart"'}.`,
 		has('think') && thinkSentence(verbs, format, lines.explicitThinkAllowedInside),
-		toolInstructions(verbs, tools, format, lines.recallKnows),
+		toolInstructions(verbs, tools, format, lines.recallKnows, lines.hasLookups),
 		has('wait') && 'wait(until) is a one-shot watch, dropped the next time you think.',
 		'Any step takes until= (a watch that ends it once true) and within= (how long it may take: within=20s).',
 		has('wait') && 'Steps run back to back and never wait for others on their own. A step that needs someone else to act first (pay, give, answer) goes after wait(until) on that act, or the next time you think.',
@@ -292,7 +295,7 @@ function arcInstructions(
 		moneySentence(verbs, format, lines.currency),
 		lines.verbs,
 		!arcText && '"then" joins the next step: "if_ok" (the default) only when it must not run if this one failed, else "always"; "if_failed" runs it only on failure.',
-		emitSentence(format, toolNames.length > 0),
+		emitSentence(format, lines.hasLookups),
 		`Names only, no coordinates. Available verbs: ${verbHelp(verbs, toolNames, { explicitThinkAllowedInside: lines.explicitThinkAllowedInside })}.`,
 		toolsNotVerbs(toolNames, format),
 		lines.example ? example(format === 'text' ? lines.example : showArc(lines.example, verbs, format)) : arcExample(verbs, format, chain),
@@ -331,29 +334,39 @@ function toolsNotVerbs(toolNames:string[], format:ArcFormat):string {
 	if (toolNames.length === 0) {
 		return '';
 	}
-	const names = toolNames.length > 1 ? `${toolNames.slice(0, -1).join(', ')} and ${toolNames.at(-1)}` : toolNames[0];
-	const subject = `${names} ${toolNames.length > 1 ? 'are tools' : 'is a tool'}, not verbs`;
+	const isMany = toolNames.length > 1;
+	const names = isMany ? `${toolNames.slice(0, -1).join(', ')} and ${toolNames.at(-1)}` : toolNames[0];
+	const subject = `${names} ${isMany ? 'are tools, not verbs' : 'is a tool, not a verb'}`;
 	return format === 'schema'
 		? `${subject}: reply with the tool call, never in the steps.`
-		: `${subject}: call ${toolNames.length > 1 ? 'them' : 'it'} as tools, never in the Arc.`;
+		: `${subject}: call ${isMany ? 'them as tools' : 'it as a tool'}, never in the Arc.`;
+}
+
+/** Whether `opts` offers a tool that looks something up: {@link StablePrefixOpts.hasLookups}, else whether it offers any. */
+function offersLookups(opts:StablePrefixOpts):boolean {
+	return opts.hasLookups ?? (opts.tools?.length ?? 0) > 0;
 }
 
 /**
- * A one-call-per-turn lookup loop. Small models skip tools unless told what they are for,
- * and one worked lookup does more than a page of rules. Its worked lookup finds a fact of the world, so it is shown only
+ * The tools it can call, then, when `hasLookups`, a one-call-per-turn lookup loop. Small models skip tools unless told
+ * what they are for, and one worked lookup does more than a page of rules. Its worked lookup finds a fact of the world, so it is shown only
  * when `recallKnows`, as is how far to look, which the knowledge hint says otherwise.
  */
-function toolInstructions(verbs:VerbRegistry, tools:readonly ToolDef[], format:ArcFormat, recallKnows = false):string {
+function toolInstructions(verbs:VerbRegistry, tools:readonly ToolDef[], format:ArcFormat, recallKnows = false, hasLookups = true):string {
 	if (tools.length === 0) {
 		return '';
 	}
 	const toolNames = tools.map((tool) => tool.name);
 	// A schema reply has no native tool calls: the reply is the call, `{"tool":"recall","query":"Bread"}`.
 	const schema = format === 'schema';
+	// That they are not verbs is said once, beside the verb list (`toolsNotVerbs`).
+	// Under a schema a model reads no tool definitions, so each is told here.
+	const list = schema ? `Tools you can call now:\n${tools.map((tool) => `- ${toolCall(tool)} — ${tool.description}`).join('\n')}\nCall one by replying ${toolCall(tools.find((tool) => requiredArgs(tool).length > 0) ?? tools[0])}.` : `Tools you can call now: ${toolNames.join(', ')}.`;
+	if (!hasLookups) {
+		return list;
+	}
 	return joinSentences([
-		// That they are not verbs is said once, beside the verb list (`toolsNotVerbs`).
-		// Under a schema a model reads no tool definitions, so each is told here.
-		schema ? `Tools you can call now:\n${tools.map((tool) => `- ${toolCall(tool)} — ${tool.description}`).join('\n')}\nCall one by replying ${toolCall(tools.find((tool) => requiredArgs(tool).length > 0) ?? tools[0])}.` : `Tools you can call now: ${toolNames.join(', ')}.`,
+		list,
 		'Never guess a fact a tool can check. When a goal needs something this prompt does not say (who has it, where it is, what is in the way), call one tool, read its result, then call the next tool or act.',
 		'After an error or an empty result, change the query or the tool; never repeat a call.',
 		toolNames.includes('recall') && recallKnows && (schema
@@ -944,10 +957,10 @@ export function followUpTurn(lastResult:string | undefined, ok:boolean, changed:
 
 /**
  * After a step of a reply under way failed in the world: the model's turn before this shows its reply up to that step,
- * and this says why it failed. `ranBefore`: steps before it ran.
+ * and this says why it failed. `ranBefore`: steps before it ran. `isChainTakenBack`: those joined to it with `&&` were taken back with it.
  */
-export function failedStepHint(verb:string, reason:string, ranBefore:boolean, format:ArcFormat = 'json'):string {
-	return `This step failed as soon as it ran, so your reply was stopped there:\n- ${verb}: ${reason}\n${ranBefore ? 'The steps before it ran. ' : ''}Reply with what you do now instead, not the steps that ran. ${thenEmit(format)}`;
+export function failedStepHint(verb:string, reason:string, ranBefore:boolean, format:ArcFormat = 'json', isChainTakenBack = false):string {
+	return `This step failed as soon as it ran, so your reply was stopped there:\n- ${verb}: ${reason}\n${isChainTakenBack ? 'The steps joined to it with && stand no more: write again those you still want. ' : ranBefore ? 'The steps before it ran. ' : ''}Reply with what you do now instead, not the steps that ran. ${thenEmit(format)}`;
 }
 
 /**

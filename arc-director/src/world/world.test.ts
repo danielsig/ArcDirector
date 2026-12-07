@@ -188,14 +188,14 @@ async function run(
 ):Promise<{ director:ArcDirector<Ctx> }> {
 	let sent = false;
 	const director = new ArcDirector<Ctx>()
-		.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 1000 })
+		.withPriorityMindQueue({ processInterval: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: () => {
 			const content = sent ? 'wait(seconds=100)' : reply;
 			sent = true;
 			return { content, toolCalls: [] };
 		}, models: { fake: { maxParallel: 1 } } })
-		.withMind({ arcFormat: 'text' })
+		.withMind({ rethinkInterval: 1000, arcFormat: 'text' })
 		.withVerbs((v) => v.addStock()
 			.addStockCollective())
 		.withWorld(grid.world)
@@ -440,6 +440,33 @@ describe('wanderLeg', () => {
 });
 
 describe('Mover', () => {
+	it('keeps its route while the target moves less than half the way left, and searches again past that', () => {
+		const at = new Map<string, Vec>([['Ann', [0, 0]], ['Bo', [10, 0]]]);
+		let searched = 0;
+		const world:HostWorld<string> = {
+			find: (id) => id,
+			geometry: { axes: Axes.Plane, getPose: (id) => ({ point: at.get(id)! }), getReach: () => 1.2 },
+			routes: {
+				getNeighbors: (point) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => [Math.round(point[0]) + dx, Math.round(point[1]) + dz]),
+				getPassage: () => {
+					searched += 1;
+					return {};
+				},
+				steerToward: () => false,
+			},
+		};
+		const mover = new Mover(world, () => 0);
+		void mover.go('Ann', { target: 'Bo' }, 'go_to');
+		assert.ok(searched > 0, 'planned at the start');
+		searched = 0;
+		at.set('Bo', [10, 3]);
+		mover.tick();
+		assert.equal(searched, 0, 'moved 3 of the 10 left: the old route still closes on them');
+		at.set('Bo', [10, 7]);
+		mover.tick();
+		assert.ok(searched > 0, 'moved 7: planned again');
+	});
+
 	it('drives a character that starts beside a waypoint across a network, with a motor that stops short', async () => {
 		let me:Vec = [0.05, 0];
 		let to:Vec | null = null;

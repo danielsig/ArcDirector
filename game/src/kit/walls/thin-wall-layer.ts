@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import { addSlabs, runSlab, type Slab } from '../../render/slabs';
 import { PALETTE, plankMat, stoneWallMat } from '../../render/toon';
-import { CELL_SIZE } from '../../world/constants';
+import { CELL_SIZE, TILE_HEIGHT } from '../../world/constants';
 import { isFence, straightRun, thinWallBoxes, wallStyle, WINDOW, type WallLook, type WallStyle } from './thin-wall';
 import { TERRAIN } from '../../world/terrain-kinds';
 
@@ -70,12 +70,15 @@ export const thinWallLayer:ChunkLayer = ({ group, terrain, chunk }) => {
 		const { thickness, height } = style;
 		const c = chunk.worldCellCenter(lx, lz);
 		const run = tile.def === 'window' ? straightRun(terrain, chunk.tileCoord(lx, lz)) : undefined;
+		// Standing on its tile's ground, raised land included.
+		const base = tile.height * TILE_HEIGHT;
+		const up = (s:Slab):Slab => ({ ...s, minY: s.minY + base, maxY: s.maxY + base });
 		if (!run) {
 			const boxes = thinWallBoxes(terrain, chunk.tileCoord(lx, lz));
-			wallsOf(style.look).push(...(isFence(style) ? fenceSlabs(c, boxes, style) : boxes.map((b) => ({ ...b, minY: 0, maxY: height }))));
+			wallsOf(style.look).push(...(isFence(style) ? fenceSlabs(c, boxes, style) : boxes.map((b) => ({ ...b, minY: 0, maxY: height }))).map(up));
 			return;
 		}
-		const slab = (u0:number, u1:number, y0:number, y1:number, depth:number):Slab => runSlab(c, run, u0, u1, y0, y1, depth);
+		const slab = (u0:number, u1:number, y0:number, y1:number, depth:number):Slab => up(runSlab(c, run, u0, u1, y0, y1, depth));
 		wallsOf(style.look).push(
 			slab(-half, -w, 0, height, thickness),
 			slab(w, half, 0, height, thickness),

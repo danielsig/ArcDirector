@@ -84,6 +84,23 @@ describe('ChunkStreamer', () => {
 		assert.deepEqual(spawns, ['c0', 'c1', 'c2', 'c3'], 'spawn runs once per chunk');
 	});
 
+	it('leaves out what was removed or destroyed while parked when its chunk loads again', () => {
+		const { world, streamer, anchor } = scene();
+		streamer.stream();
+		const crate = world.findByID('crate_c0')!;
+		const lamp = new GameObject('lamp');
+		lamp.addComponent(ChunkBound).chunkID = 'c0';
+		world.add(lamp);
+		anchor.transform.position.x = 12;
+		streamer.stream();
+		world.remove(crate);
+		world.destroy(lamp);
+		world.flushDestroy();
+		anchor.transform.position.x = 2;
+		streamer.stream();
+		assert.deepEqual([world.findByID('crate_c0'), world.findByID('lamp'), world.terrain.objectsOf(world.terrain.chunks[0]!)], [undefined, undefined, []]);
+	});
+
 	it('uses each anchor\'s own radius', () => {
 		const { world, streamer } = scene();
 		const far = new GameObject('Far');

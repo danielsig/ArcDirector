@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { findRoute, pointGoal, type Route } from '../world/route.js';
+import { distance } from '../world/vec.js';
 import type { Vec } from '../world/world-types.js';
 import { Border, On, type BorderLine, type GridKind, type LandLot, type LineSpec, type LandZone } from './land-types.js';
 import { LandPlan } from './LandPlan.js';
@@ -273,6 +274,10 @@ describe('LandPlan', () => {
 		const east = (point:number[]):number => Math.round((point[0] - start.point[0]) / 64);
 		assert.deepEqual(plan.route([start.id], [end.id], east, 0), []);
 		assert.deepEqual(plan.route([end.id], [start.id], east, 0), [end.id, start.neighbors.east, start.id]);
+		// A toll sends it round a site.
+		assert.ok(!plan.route([start.id], [end.id], () => 0, 0, (id) => (id === start.neighbors.east ? 1000 : 0)).includes(start.neighbors.east));
+		const river = plan.line({ on: On.River, from: 'A', to: 'B', sites: round });
+		assert.ok(river.points.length > round.length, 'bent between its sites as a border is');
 	});
 
 	it('fills each lot with a word of its kind picked by the seed, the same each time, but the lots built on by hand', () => {
@@ -304,17 +309,41 @@ describe('LandPlan', () => {
 		assert.deepEqual(plan.lots(), small);
 	});
 
-	it('fills no lot a road or a river runs over, as wide as the host draws it', () => {
+	it('fills no lot a river runs over, as wide as the host draws it', () => {
 		const lots = (lineWidth:number):LandLot[] => {
 			const plan = new LandPlan({ seed: 1, lineWidth, kinds: { town: { ...TOWN, fill: ['House'] } } });
 			const [site] = plan.nearestSites([0, 0], 1);
 			plan.zone({ name: 'Oakham', kind: 'town', size: 'medium', at: site.id });
-			plan.line({ on: On.Road, from: 'Oakham', to: 'East', sites: [site.id, site.neighbors.east] });
+			plan.line({ on: On.River, from: 'Oakham', to: 'East', sites: [site.id, site.neighbors.east] });
 			return plan.lots();
 		};
 		const [narrow, wide] = [lots(1), lots(9)].map((all) => all.filter((lot) => lot.fill === undefined));
 		assert.ok(narrow.length > 0 && wide.length > narrow.length, `${narrow.length} and ${wide.length} lots crossed`);
 		assert.ok(narrow.every((lot) => wide.some((other) => other.name === lot.name)));
+	});
+
+	it('lays a road into a town along its streets, to its site or the lot it ends at, over no lot', () => {
+		const plan = new LandPlan({ seed: 1, lineWidth: 3, kinds: { town: { ...TOWN, fill: ['House'] } } });
+		const [site] = plan.nearestSites([0, 0], 1);
+		plan.zone({ name: 'Oakham', kind: 'town', size: 'medium', at: site.id });
+		const far = plan.getSite(plan.getSite(site.neighbors.east).neighbors.south).neighbors.south;
+		const paces = (points:readonly Vec[]):Vec[] => points.slice(1).flatMap((to, k) => {
+			const from = points[k];
+			const steps = Math.ceil(distance(from, to));
+			return Array.from({ length: steps + 1 }, (element, t) => from.map((v, axis) => v + ((to[axis] - v) * t) / Math.max(1, steps)));
+		});
+		const sites = plan.route([far], [site.id], () => 0);
+		const toSite = plan.line({ on: On.Road, from: 'Far', to: 'Oakham', sites });
+		const toLot = plan.line({ on: On.Road, from: 'Far', to: 'OakhamLot5', sites });
+		for (const road of [toSite, toLot]) {
+			assert.ok(paces(road.points).every((point) => plan.at(point).lot === undefined), JSON.stringify(road.points));
+		}
+		const lot = plan.getLot('OakhamLot5')!;
+		const [atSite, atLot] = [toSite, toLot].map((road) => road.points.at(-1)!);
+		assert.deepEqual([plan.at(atSite).on, plan.at(atLot).on], [On.Road, On.Road]);
+		assert.ok(distance(atSite, site.point) <= TOWN.street, JSON.stringify([atSite, site.point]));
+		assert.ok([0, 1].every((k) => atLot[k] >= lot.min[k] - TOWN.street && atLot[k] <= lot.max[k] + 1 + TOWN.street), JSON.stringify([atLot, lot]));
+		assert.ok(plan.lots().every((one) => one.fill === 'House'));
 	});
 
 	it('reads a lot back by name, its rectangle what at() calls it, its front on a street', () => {

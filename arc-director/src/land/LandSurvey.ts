@@ -4,13 +4,16 @@ import type { NamingText } from '../character/text-with-ids.js';
 import type { ModelChat } from '../director/ModelSlots.js';
 import type { JsonSchemaResponseFormat } from '../inference/provider.js';
 import { extractJson, isRecord, type JsonValue } from '../json.js';
+import { pacesToward } from '../perception/sight.js';
 import { basicPluralize } from '../perception/stringifiers.js';
 import { fromLattice, toLattice, type Axes } from '../world/axes.js';
 import { unpair } from '../world/pairing.js';
+import { distance } from '../world/vec.js';
 import { poseOf } from '../world/lookup.js';
 import { areaGround, Ground, type GroundNames } from '../world/points.js';
-import type { HostWorld, Outcome, Vec } from '../world/world-types.js';
-import type { BuildStep, Worldbuilding } from '../world/worldbuilding-types.js';
+import { areaShape, rectsOf, type Footing } from '../world/placement.js';
+import { RESERVED_TAGS, type HostWorld, type Outcome, type Vec } from '../world/world-types.js';
+import type { BuildStep, IsClear, Repel, Worldbuilding } from '../world/worldbuilding-types.js';
 import { Border, On, type GroundFacts, type LandArea, type LandKind, type LandLine, type LandOptions, type LandSite, type LandZone } from './land-types.js';
 import { LandPlan } from './LandPlan.js';
 
@@ -25,6 +28,13 @@ const BORDERS:readonly string[] = ['wall', 'fence', Border.Cliff];
 
 /** Paces round a road's or a river's line that the host may draw it over. */
 const LINE_REACH = 8;
+
+/** Paces apart the points off a place a refused `zone` offers in its stead are tried at, and how far out they go. */
+const SPOT_STEP = 10;
+const SPOT_REACH = 100;
+
+/** The ground fact (`GroundFacts`) where a river may end. */
+const WATER = 'water';
 
 /** How many grid zones a gamemaster is shown the lots of. */
 const LOT_ZONES = 6;
@@ -60,6 +70,12 @@ export interface LandSurveyOptions extends LandOptions {
 	naming?:'model' | 'pins';
 }
 
+/** A place a gamemaster is told the landmarks from: as it knows it (`the Player`), and where it stands in the world. */
+export interface LandRef {
+	name:string;
+	point:Vec;
+}
+
 /** What a {@link LandSurvey} reads of its world-building. */
 export interface LandSurveyDeps {
 	host:()=>Pick<Worldbuilding<unknown>, 'getGroundFacts' | 'land'>;
@@ -68,6 +84,10 @@ export interface LandSurveyDeps {
 	steps:()=>readonly BuildStep[];
 	/** Whether `name` is already something else's (a character, a thing, a kind), so no landmark takes it. */
 	isTaken:(name:string)=>boolean;
+	/** Whether a thing the host puts down itself keeps what repels ({@link Worldbuilding.land}). */
+	isClear:IsClear;
+	/** Whether something built stands within `reach` paces of `point`, of the world: a river goes round it. */
+	isBuiltAt:(point:Vec, reach:number)=>boolean;
 }
 
 /** A plan's zones by name and its lines, as they stood. */
@@ -100,6 +120,8 @@ export class LandSurvey implements GroundNames {
 	private readonly _names = new Map<number, string>();
 	private readonly _sites = new Map<string, number>();
 	private _handBuilt = new Set<string>();
+	/** The point of the world the landmarks were last shown round: a river runs on to just past them. */
+	private _shownAt:Vec | undefined;
 
 	constructor(options:LandSurveyOptions, deps:LandSurveyDeps) {
 		this._options = options;
@@ -116,7 +138,7 @@ export class LandSurvey implements GroundNames {
 		return {
 			zone: {
 				args: { name: 'string', kind: 'string', at: 'string[]', size: 'string?', in: 'string?', border: 'string?' },
-				help: `lays out land of a kind, grown from each at= place (a list grows one zone across them); size: ${this.sizeHelp()}; in=a zone it is a district of, grown inside it${this.borderHelp()}: zone(Oakham, kind=town, at=StoneFord, size=medium, border=wall); zone(Greenwood, kind=forest, at=[OakHollow, BirchGlade], size=large)`,
+				help: `lays out land of a kind, grown from each at= place (a list grows one zone across them); size: ${this.sizeHelp()}; in=a zone it is a district of, grown inside it${this.borderHelp()}: zone(Oakham, kind=town, at=StoneFord, size=medium, border=wall); zone(Greenwood, kind=forest, at=[OakHollow, BirchGlade], size=large); zone again by its name moves it`,
 				channel: Channel.None,
 			},
 			road: {
@@ -126,30 +148,36 @@ export class LandSurvey implements GroundNames {
 			},
 			river: {
 				args: { a: 'string', b: 'string', past: 'string?' },
-				help: 'a river from a place down to another, never uphill; past=a place it runs through on the way: river(Greenwood, Lake, past=Oakham)',
+				help: 'a river from where it rises to where it ends; both ends run on to water or off the land; past=a place it runs through on the way: river(Greenwood, Lake, past=Oakham)',
 				channel: Channel.None,
 			},
 		};
 	}
 
 	/**
-	 * What a gamemaster reads of the land round `from` (a point of the world; none: the plan's middle), which it knows as
-	 * `where` (`the Player`): the nearest landmarks, those no zone holds first, a line each with its ground (its height
-	 * as `level 2` where it is not 0) and its neighbors among them, by rows from north to south; and the kinds it may lay
-	 * out. `canSpawn`: it puts things down too.
+	 * What a gamemaster reads of the land round the first of `refs` (none: the plan's middle, round `you`): the nearest
+	 * landmarks, those no zone holds first, a line each with its ground (its height as `level 2` where it is not 0), its
+	 * paces and compass way from each of `refs`, and its neighbors among them, by rows from north to south; and the kinds it
+	 * may lay out. `canSpawn`: it puts things down too.
 	 */
-	public lines(from:Vec | undefined, where:string, canSpawn:boolean):string[] {
+	public lines(refs:readonly LandRef[], canSpawn:boolean):string[] {
 		const kinds = Object.entries(this._options.kinds ?? {});
-		const sites = this.shownFrom(from);
+		this._shownAt = refs[0]?.point;
+		const sites = this.shownFrom(this._shownAt);
+		const axes = this._deps.axes();
+		const away = (site:LandSite):string => (!axes ? '' : refs.map(({ name, point }) => {
+			const at = this.toWorld(site.point);
+			return distance(point, at) < 1 ? '' : `, ${pacesToward(point, at, axes)} of ${name}`;
+		}).join(''));
 		// Named nearest first, so the nearest have the shortest names.
 		sites.forEach((site) => this.nameOf(site.id));
 		const row = (site:LandSite):number[] => [...unpair(site.id)].reverse();
 		const rows = [...sites].sort((a, b) => row(a)[0] - row(b)[0] || row(a)[1] - row(b)[1]);
 		const ids = new Set(sites.map((site) => site.id));
 		return [
-			`The land round ${where}: lay out ${kinds.slice(0, 3).map(([name]) => basicPluralize(name)).join(', ')} and the like with zone, join them with road, and run water with river.${canSpawn ? ' spawn is for single things and small ground.' : ''}`,
+			`The land round ${refs[0]?.name ?? 'you'}: lay out ${kinds.slice(0, 3).map(([name]) => basicPluralize(name)).join(', ')} and the like with zone, join them with road, and run water with river.${canSpawn ? ' spawn is for single things and small ground.' : ''}`,
 			'Landmarks (named spots of the land, each with its ground and what lies next to it each way):',
-			...rows.map((site) => `- ${this.siteLine(site, ids, (id) => this.nameOf(id))}`),
+			...rows.map((site) => `- ${this.siteLine(site, ids, (id) => this.nameOf(id), away(site))}`),
 			...this.lotLines(),
 			'Land kinds (the only words zone kind= takes):',
 			...kinds.map(([name, kind]) => `- ${name}${[kind.help, kind.needs?.length ? `only on ${this.needText(kind.needs)}` : ''].filter(Boolean).join(', ').replace(/^(?=.)/, ': ')}`),
@@ -245,7 +273,7 @@ export class LandSurvey implements GroundNames {
 		this._plan.setHandBuilt(this._handBuilt);
 		const changed = [...new Set([...was, ...this._handBuilt])].filter((name) => was.has(name) !== this._handBuilt.has(name)).flatMap((name) => this._plan.getLot(name) ?? []);
 		const host = this._deps.host();
-		return changed.length > 0 && host.land ? host.land(spanOf(changed), this._plan) : { ok: true };
+		return changed.length > 0 && host.land ? host.land(spanOf(changed), this._plan, this._deps.isClear) : { ok: true };
 	}
 
 	/**
@@ -299,8 +327,8 @@ export class LandSurvey implements GroundNames {
 	}
 
 	/**
-	 * `OakhamLot1 to OakhamLot24, each with a stock House or Well but those built on or crossed by a road or a river
-	 * (OakhamLot3)`: the lots of `zone`, each run of numbers once, none for no lots.
+	 * `OakhamLot1 to OakhamLot24, each with a stock House but those built on or crossed by a road or a river
+	 * (OakhamLot3); OakhamLot9 a Well`: the lots of `zone`, each run of numbers once, and its square apart; none for no lots.
 	 */
 	private lotsText(zone:string):string | undefined {
 		const lots = this._plan.lots().filter((lot) => lot.zone === zone);
@@ -309,6 +337,7 @@ export class LandSurvey implements GroundNames {
 		}
 		const kind = this._options.kinds?.[this._plan.getZone(zone)!.kind];
 		const fills = [...new Set(kind?.layout === 'grid' ? kind.fill : [])];
+		const square = lots.find((lot) => lot.isSquare && lot.fill !== undefined);
 		const bare = lots.filter((lot) => lot.fill === undefined).map((lot) => lot.name);
 		const numbers = lots.map((lot) => Number(lot.name.slice(`${zone}Lot`.length)));
 		const runs = numbers.filter((n, i) => numbers[i - 1] !== n - 1).map((n) => {
@@ -316,16 +345,16 @@ export class LandSurvey implements GroundNames {
 			return numbers[end] === n ? `${zone}Lot${n}` : `${zone}Lot${n} to ${zone}Lot${numbers[end]}`;
 		});
 		const stock = fills.length === 0 ? '' : `, each with a stock ${orList(fills)}${bare.length > 0 ? ` but those built on or crossed by a road or a river (${bare.slice(0, LOTS_BUILT).join(', ')}${bare.length > LOTS_BUILT ? ', …' : ''})` : ''}`;
-		return `${runs.join(', ')}${stock}`;
+		return `${runs.join(', ')}${stock}${square ? `; ${square.name} a ${square.fill}` : ''}`;
 	}
 
-	/** `RiverBank (flat, river, level 2, in Oakham): Ford north, Ridge east`: `site` by `name`, its ground, and those of `ids` beside it. */
-	private siteLine(site:LandSite, ids:ReadonlySet<number>, name:(id:number)=>string):string {
+	/** `RiverBank (flat, river, level 2, in Oakham), 30 paces south of you: Ford north, Ridge east`: `site` by `name`, its ground, how far it is (`away`), and those of `ids` beside it. */
+	private siteLine(site:LandSite, ids:ReadonlySet<number>, name:(id:number)=>string, away = ''):string {
 		const holder = this.holderOf(site);
 		const { facts: ground, height } = this.groundOf(site.id);
 		const facts = [...ground, ...height !== 0 ? [`level ${height}`] : [], ...holder ? [`in ${holder}`] : []];
 		const next = Object.entries(site.neighbors).filter(([, id]) => ids.has(id)).map(([side, id]) => `${name(id)} ${side}`);
-		return `${name(site.id)}${facts.length > 0 ? ` (${facts.join(', ')})` : ''}${next.length > 0 ? `: ${next.join(', ')}` : ''}`;
+		return `${name(site.id)}${facts.length > 0 ? ` (${facts.join(', ')})` : ''}${away}${next.length > 0 ? `: ${next.join(', ')}` : ''}`;
 	}
 
 	/** What asks the model to name `fresh`, a line each by its number (`#1`), beside the others of `shown` by their names. */
@@ -472,8 +501,28 @@ export class LandSurvey implements GroundNames {
 			}
 			way = [...way, ...leg.slice(way.length > 0 ? 1 : 0)];
 		}
-		step.sites = way;
+		step.sites = verb === On.River ? this.runOn(way) : way;
 		return undefined;
+	}
+
+	/**
+	 * River `way` run on downhill from both ends to water or just past the landmarks shown last, where it does not end
+	 * in water already: round zones and what is built, and over none of its own sites.
+	 */
+	private runOn(way:readonly number[]):number[] {
+		const shown = new Set(this.shownFrom(this._shownAt).map((site) => site.id));
+		const isEnd = (id:number):boolean => !shown.has(id) || this.groundOf(id).facts.includes(WATER);
+		const ends = [...new Set([...shown].flatMap((id) => [id, ...Object.values(this._plan.getSite(id).neighbors)]))].filter((id) => isEnd(id) && !way.includes(id));
+		const spacing = this._plan.spacing;
+		const cost = (open:number):((id:number)=>number) => (id) => {
+			const point = this._plan.getSite(id).point;
+			return id !== open && way.includes(id) ? Infinity : this._plan.at(point).zone !== undefined || this._deps.isBuiltAt(this.toWorld(point), spacing / 2) ? spacing : 0;
+		};
+		const height = (point:Vec):number => this.groundAt(point).height;
+		const [first, last] = [way[0], way.at(-1)!];
+		const up = isEnd(first) ? [first] : this._plan.route(ends, [first], height, 0, cost(first));
+		const down = isEnd(last) ? [last] : this._plan.route([last], ends, height, 0, cost(last));
+		return [...up.slice(0, -1), ...way, ...down.slice(1)];
 	}
 
 	/**
@@ -489,18 +538,36 @@ export class LandSurvey implements GroundNames {
 		return point && { point: this.toPlan(point).map((k) => Math.floor(k) + 0) };
 	}
 
-	/** `: Pin2, Pin5 or Pin9 would do`: the named landmarks nearest the first of `words` that names a place, that `kind` may take and no zone holds. */
+	/**
+	 * `: Yard.south40, Pin5 or Pin9 would do`: what `kind` may take and no zone holds nearest the first of `words` that names a
+	 * place: a point off it ({@link spotBy}), then the named landmarks.
+	 */
 	private fitting(kind:LandKind, words:readonly string[], world:HostWorld<unknown>):string {
-		const first = words.map((word) => this.placeOf(word, world)).find((place) => place !== undefined);
+		const [word, first] = words.map((one) => [one, this.placeOf(one, world)] as const).find(([, place]) => place) ?? [];
 		const landmark = [...this._sites.values()][0];
 		const near = first?.point ?? (landmark === undefined ? [0, 0] : this._plan.getSite(landmark).point);
+		const spots = first ? [this.spotBy(kind, word!, first.point)].filter((spot) => spot !== undefined) : [];
 		const away = (site:LandSite):number => (site.point[0] - near[0]) ** 2 + (site.point[1] - near[1]) ** 2;
-		const fit = [...this._sites.values()].map((id) => this._plan.getSite(id))
+		const fit = [...spots, ...[...this._sites.values()].map((id) => this._plan.getSite(id))
 			.filter((site) => !this.holderOf(site) && (kind.needs ?? []).every((fact) => this.groundOf(site.id).facts.includes(fact)))
 			.sort((a, b) => away(a) - away(b) || a.id - b.id)
-			.slice(0, 3)
-			.map((site) => this.nameOf(site.id));
+			.slice(0, 3 - spots.length)
+			.map((site) => this.nameOf(site.id))];
 		return fit.length > 0 ? `: ${orList(fit)} would do` : ': no landmark shown fits it';
+	}
+
+	/** `Yard.south40`: the nearest point off place `word`, at `point` of the plan, {@link SPOT_STEP} paces at a time each of eight ways, that `kind` may take and no zone holds. */
+	private spotBy(kind:LandKind, word:string, point:Vec):string | undefined {
+		for (let paces = SPOT_STEP; paces <= SPOT_REACH; paces += SPOT_STEP) {
+			for (const [east, south] of [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]]) {
+				const [dx, dy] = [east, south].map((k) => Math.round(k * paces * (east && south ? Math.SQRT1_2 : 1)));
+				const at = [point[0] + dx, point[1] + dy];
+				if (this._plan.at(at).zone === undefined && (kind.needs ?? []).every((fact) => this.groundAt(at).facts.includes(fact))) {
+					return `${word}.${[dy && `${dy < 0 ? 'north' : 'south'}${Math.abs(dy)}`, dx && `${dx < 0 ? 'west' : 'east'}${Math.abs(dx)}`].filter(Boolean).join('_')}`;
+				}
+			}
+		}
+		return undefined;
 	}
 
 	/** The innermost zone that holds `site`. */
@@ -521,6 +588,27 @@ export class LandSurvey implements GroundNames {
 		}
 		this.give(id, `Pin${n}`);
 		return `Pin${n}`;
+	}
+
+	/**
+	 * What a thing at `point`, of the world, repels: `repels`, each tag of them its lot's grid names at what the grid
+	 * gives ({@link GridKind.repels}); a tag it does not repel it still does not.
+	 */
+	public repelsAt(point:Vec, repels?:{ readonly [tag:string]:Repel }):{ readonly [tag:string]:Repel } | undefined {
+		const sample = this._plan.at(this.toPlan(point));
+		const kind = sample.lot === undefined ? undefined : this._options.kinds?.[sample.kind];
+		const grid = kind?.layout === 'grid' ? kind.repels : undefined;
+		return grid && repels ? Object.fromEntries(Object.entries(repels).map(([tag, repel]) => [tag, grid[tag] ?? repel])) : repels;
+	}
+
+	/** The roads and rivers laid, as repelling goes ({@link Repel}): as wide as drawn, tagged `road` or `river`; nothing stands in a river. */
+	public getFootings():Footing[] {
+		const axes = this._deps.axes();
+		const across = this._options.lineWidth ?? 1;
+		return !axes ? [] : this._plan.lines().filter((line) => line.on !== On.Border).map((line) => {
+			const path = line.points.map((point) => this.toWorld(point));
+			return { pose: { point: path[0]! }, rects: rectsOf(axes, { point: path[0]! }, areaShape(axes, across, across), path), tags: [line.on], ...line.on === On.River && { repels: { [RESERVED_TAGS.landmark]: 0, [RESERVED_TAGS.character]: 0 } } };
+		});
 	}
 
 	/** `needs` as the list of kinds says them: `flat land and the coast`. */
@@ -568,7 +656,7 @@ export class LandSurvey implements GroundNames {
 		if (areas.length === 0 || !host.land) {
 			return { ok: true };
 		}
-		return host.land(spanOf(areas), plan);
+		return host.land(spanOf(areas), plan, this._deps.isClear);
 	}
 }
 

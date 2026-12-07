@@ -190,6 +190,11 @@ export class OutlinePass {
 		this._quad.frustumCulled = false;
 	}
 
+	/** Where the scene is drawn: the offscreen target, or the canvas (null) while disabled. */
+	public get sceneTarget():THREE.WebGLRenderTarget | null {
+		return this.enabled ? this._target : null;
+	}
+
 	/** GPU bytes of the offscreen color and depth. */
 	public get memory():number {
 		return this.enabled ? this._target.width * this._target.height * (8 + 4) : 0;

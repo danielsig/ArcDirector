@@ -133,7 +133,7 @@ async function main():Promise<void> {
 
 	server.registerTool('render_stats', {
 		description: 'Read GPU cost in a connected client: last frame draw calls and triangles, live geometries and textures, '
-			+ 'estimated sceneMemory (shadow maps, geometry, textures) and framebufferMemory (window-size dependent) in bytes, frameMS averaged over the last 30 s, and frameMSNow over the last second; '
+			+ 'estimated sceneMemory (shadow maps, geometry, textures) and framebufferMemory (window-size dependent) in bytes, frameMS averaged over the last 30 s, frameMSNow over the last second, and lightSlots / lightsLit / lightsWaiting (point light slots, the lights in them, and those waiting for one); '
 			+ 'fps (frames drawn per second, last 600 s, oldest first), phaseMS (average ms per frame over the last second for director, simulate without the director, and render) and heapMB (used JS heap, Chrome only). Wait 30 s after loading a scene for a fair frameMS.',
 		inputSchema: { session: sessionField },
 	}, async ({ session }) => {
@@ -149,7 +149,7 @@ async function main():Promise<void> {
 		inputSchema: {
 			session: sessionField,
 			focus: z.string().optional().describe('Watch expression whose characters the camera follows; empty to stop'),
-			zoom: z.number().positive().optional().describe('Camera distance from its target in meters (3 to 24)'),
+			zoom: z.number().positive().optional().describe('Camera distance from its target in meters (3 to the scene\'s farthest: 24, or 48 in the workshop)'),
 			view: z.object({ x: z.number(), y: z.number(), z: z.number(), yaw: z.number() }).optional()
 				.describe('Move the player (the camera\'s rig) and turn the camera: x and z in meters on the ground, y height, '
 					+ 'yaw in radians (0 north, 1.5708 west, 3.1416 south)'),

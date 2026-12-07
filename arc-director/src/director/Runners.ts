@@ -13,7 +13,7 @@ import { Persona } from '../character/Persona.js';
 import { FORGETFULNESS, MAX_EPISODIC, MemoryPool, MemorySharing, type MemoryHolding } from '../memory/store.js';
 import { Collective, type CollectiveFields } from '../collective/Collective.js';
 import { Gamemaster } from '../character/Gamemaster.js';
-import { GAMEMASTER_VERBS } from '../character/gamemaster-verbs.js';
+import { GAMEMASTER_TOOLS, GAMEMASTER_VERBS } from '../character/gamemaster-verbs.js';
 import { usesCollective } from '../collective/who.js';
 import { parse } from '../expr/expr-parse.js';
 import { SampleCache } from '../expr/expr-types.js';
@@ -172,7 +172,7 @@ export class Runners<TCtx> {
 	/** Give `mind` its place in the mind queue, with its watches. */
 	public enqueue(mind:Mind<TCtx>):void {
 		const queue = this._director.queue;
-		queue.ensure(mind.id, { rethinks: mind.setting('rethinkingThreshold') > 0, skipMajor: mind.setting('skipMajor'), skipStart: mind.setting('skipStart') });
+		queue.ensure(mind.id, { rethinks: mind.setting('rethinkingThreshold') > 0, rethinkInterval: mind.setting('rethinkInterval'), skipMajor: mind.setting('skipMajor'), skipStart: mind.setting('skipStart') });
 		queue.setWatches(mind.id, mind.persona.watchList());
 	}
 
@@ -311,11 +311,11 @@ export class Runners<TCtx> {
 	}
 
 	/**
-	 * A gamemaster spec's kit, else the stock gamemaster verbs this director registers ({@link GAMEMASTER_VERBS}) and no
-	 * tools: its prompt lists what stands, and a lookup was never worth the requests it cost a small model.
+	 * A gamemaster spec's kit, else the stock gamemaster verbs and tools this director registers ({@link GAMEMASTER_VERBS},
+	 * {@link GAMEMASTER_TOOLS}): no lookups, as its prompt lists what stands and a lookup is not worth the requests it costs a small model.
 	 */
 	private gamemasterKit(spec:GamemasterSpec<TCtx>):KitSource<TCtx> {
-		return spec.kit ?? { verbs: GAMEMASTER_VERBS.filter((verb) => this._director.verbs.has(verb)), tools: [] };
+		return spec.kit ?? { verbs: GAMEMASTER_VERBS.filter((verb) => this._director.verbs.has(verb)), tools: GAMEMASTER_TOOLS.filter((tool) => this._director.tools.has(tool)) };
 	}
 
 	/** The kit `runner`, built from `spec`, runs with: {@link kitFor} its kind's, a gamemaster's own default. */

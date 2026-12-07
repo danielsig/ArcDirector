@@ -154,7 +154,12 @@ export class Transform extends Component {
 	}
 
 	public worldPositionVec(out:THREE.Vector3):THREE.Vector3 {
-		this.object3D.updateWorldMatrix(true, false);
+		const parent = this.object3D.parent;
+		// At the top of the world's scene, which stands untransformed, or of none, its own position is the world's: no matrices to walk.
+		if (!parent || parent === this.gameObject?.world?.native) {
+			return out.copy(this.object3D.position);
+		}
+		// Brings its parents' and its own matrices up to date first.
 		return this.object3D.getWorldPosition(out);
 	}
 

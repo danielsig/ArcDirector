@@ -97,6 +97,11 @@ type Place = { point:Vec; waiting:boolean; front?:Errand['front'] };
 
 const CHECK_EVERY = 0.25;
 const REPLAN_EVERY = 2;
+/**
+ * A target may move this share of the way still to go before its route is planned again: walking the old one still
+ * closes on it, and the nearer it gets, the smaller a move that counts.
+ */
+const KEEP_ROUTE = 0.5;
 const STUCK_AFTER = 1.5;
 const STUCK_TRIES = 3;
 /** Closing 2% of the gap to the waypoint counts as progress. */
@@ -255,7 +260,7 @@ export class Mover {
 		}
 		const toward = place?.point ?? dest;
 		const target = 'target' in e.dest ? e.dest.target : undefined;
-		const moved = target !== undefined && e.plannedTo && toward && distance(toward, e.plannedTo) > (place ? this._spacing() / 2 : within);
+		const moved = target !== undefined && e.plannedTo && toward && distance(toward, e.plannedTo) > Math.max(place ? this._spacing() / 2 : within, distance(me, toward) * KEEP_ROUTE);
 		const stale = !('point' in e.dest) && now - e.plannedAt >= REPLAN_EVERY;
 		if (!e.route && now < e.retryAt) {
 			return undefined;

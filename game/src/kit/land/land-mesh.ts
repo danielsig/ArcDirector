@@ -9,6 +9,7 @@ import { bankUV, finishRock, finishYMesh, makeYBuf, pushGround, pushRockFace, pu
 import { CLIFF_TILE, getNature, natureReady, pieceAt, SAND_TILE, SURFACE_ORDER, toonWaterMat } from '../../render/nature';
 import { BOULDER_ACROSS } from '../rocks/boulder';
 import { climbFoot } from '../stairs/stair-layer';
+import { wallFloorsOf } from '../walls/thin-wall';
 import { cliffMat, dirtMat, meadowMat, sandMat, stoneFloorMat, tileMat } from '../../render/toon';
 import { farCrown, treeParts } from '../trees/trees';
 import { GRASS_Y, WATER_LOWER_Y, WATER_UPPER_Y, TERRAIN } from '../../world/terrain-kinds';
@@ -622,6 +623,10 @@ export const landformLayer:ChunkLayer = ({ group, chunk, terrain }) => {
 			}
 		}
 	});
+	// Under a thin wall, the land it continues on each side.
+	for (const { tile, bounds } of wallFloorsOf(terrain, chunk, ({ def }) => !!TERRAIN[def].land)) {
+		topOf(d, { ...bounds, ...landOf(tile, 'meadow'), flow: tile.flow }, isLand);
+	}
 	addDraws(group, d);
 };
 

@@ -36,6 +36,8 @@ export class GameObject {
 	private _parent:GameObject | null = null;
 	private readonly _children:GameObject[] = [];
 	private readonly _comps:Component[] = [];
+	/** What {@link getComponent} found for each type asked, none included, until a component is added or removed. */
+	private readonly _found = new Map<Constructor<unknown>, unknown>();
 
 	constructor(id?:string, name?:string) {
 		this.id = id ?? allocID();
@@ -55,6 +57,7 @@ export class GameObject {
 		Object.assign(c, init);
 		c.gameObject = this;
 		this._comps.push(c);
+		this._found.clear();
 		if (this.world) {
 			c.awoken = true;
 			c.awake();
@@ -73,6 +76,9 @@ export class GameObject {
 		const doomed = this._comps.filter((c) => {
 			return c !== this.transform && (target instanceof Component ? c === target : c instanceof target);
 		});
+		if (doomed.length > 0) {
+			this._found.clear();
+		}
 		for (const c of doomed) {
 			this._comps.splice(this._comps.indexOf(c), 1);
 			c.enabled = false;
@@ -83,12 +89,12 @@ export class GameObject {
 	}
 
 	public getComponent<T>(ctor:Constructor<T>):T | undefined {
-		for (const c of this._comps) {
-			if (c instanceof ctor) {
-				return c;
-			}
+		if (this._found.has(ctor)) {
+			return this._found.get(ctor) as T | undefined;
 		}
-		return undefined;
+		const found = this._comps.find((c):c is T & Component => c instanceof ctor);
+		this._found.set(ctor, found);
+		return found;
 	}
 
 	/** The rate this object's time runs at now: {@link timeScale}, or 0 while a {@link hitstop} holds. */

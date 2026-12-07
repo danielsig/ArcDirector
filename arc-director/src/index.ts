@@ -64,10 +64,10 @@ export type { TextSegment } from './character/text-with-ids.js';
 export { Persona, type PersonaJSON, type PersonaSpec } from './character/Persona.js';
 export { ArcRunner, type ArcRunnerJSON, type Holder, type ProgramMark, type ProgramState, type RunnerDeps, type RunnerOptions } from './character/arc-runner.js';
 export { Character, type CharacterJSON, type CharacterOptions } from './character/Character.js';
-export { Gamemaster, type GamemasterJSON, type GamemasterOptions } from './character/Gamemaster.js';
-export { GAMEMASTER_VERBS, STOCK_GAMEMASTER_VERB_DEFS, type StockGamemasterVerb } from './character/gamemaster-verbs.js';
+export { Gamemaster, GAMEMASTER_PRECEDENCE, type GamemasterJSON, type GamemasterOptions } from './character/Gamemaster.js';
+export { GAMEMASTER_TOOLS, GAMEMASTER_VERBS, STOCK_GAMEMASTER_VERB_DEFS, type StockGamemasterVerb } from './character/gamemaster-verbs.js';
 export type { Choice, ChoicePrompt, CodeChoice } from './character/choice.js';
-export { Mind, DEFAULT_TOOL_ROUNDS, type MindDeps, type MindJSON, type MindOwner, type MindSettings } from './mind/mind.js';
+export { Mind, DEFAULT_TOOL_ROUNDS, type MindDeps, type MindJSON, type MindOwner, type MindSettings, type ThoughtCall } from './mind/mind.js';
 export { type WordMap } from './mind/ids.js';
 export {
 	asWatches, type WatchOps,
@@ -117,6 +117,7 @@ export { RegionsFeature, type RegionShape } from './director/RegionsFeature.js';
 export { RequirementsFeature } from './director/RequirementsFeature.js';
 export { AsyncWatchesFeature, type AsyncWatchOptions } from './director/AsyncWatchesFeature.js';
 export { SeemsFeature, type SeemsAsk, type SeemsOptions } from './mind/SeemsFeature.js';
+export { DiceFeature, MAX_DICE, MAX_SIDES, parseDice, rollDice, type DiceOptions, type DiceTerm } from './mind/DiceFeature.js';
 export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestRecord } from './character/QuestsFeature.js';
 export { WorldbuildingFeature, WORLDBUILDING_VERB_DEFS, type WorldbuildingJSON, type WorldbuildingOptions } from './world/WorldbuildingFeature.js';
 export { sectionsOf, type PromptSections } from './director/prompt-sections.js';
@@ -139,7 +140,7 @@ export type { KindSpec, PolicySpec, WorkDone } from './rts/rts-types.js';
 export { GenreFeature, STOCK_MOBA_VERB_DEFS, STOCK_RPG_VERB_DEFS } from './genre/genre.js';
 export { ModelRegistry, type LiveModel } from './director/model-registry.js';
 export { DEFAULT_BATCH_WAIT, DEFAULT_MAX_PARALLEL, ModelProvider, type ModelSpec, type ProvidedModel, type ProviderConfig } from './director/ModelProvider.js';
-export { ModelSlots, URGENT, type ModelChat, type ModelRun } from './director/ModelSlots.js';
+export { ModelSlots, URGENT, type LeaseClaim, type ModelChat, type ModelRun } from './director/ModelSlots.js';
 export { TokenRatio } from './inference/TokenRatio.js';
 export { emptyInferClock } from './director/director-types.js';
 export type {

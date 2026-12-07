@@ -96,6 +96,10 @@ export function polygonCookie(points:readonly { x:number; y:number }[]):THREE.Da
 	return tex;
 }
 
+/**
+ * A light on its object. A point light shows only while it holds one of the renderer's `LightPool` slots, which go to
+ * the nearest and brightest; the rest wait, unseen, for one to free up.
+ */
 export class Light extends Component {
 	public kind:LightKind = 'point';
 	public color = 0xff9a4a;
@@ -131,16 +135,12 @@ export class Light extends Component {
 
 	public override onEnable():void {
 		this.ensureNative();
-		if (this.native) {
-			this.native.visible = true;
-		}
+		this.show(true);
 		this.syncNative();
 	}
 
 	public override onDisable():void {
-		if (this.native) {
-			this.native.visible = false;
-		}
+		this.show(false);
 	}
 
 	public override update(dt:number):void {
@@ -216,7 +216,7 @@ export class Light extends Component {
 		else if (lamp instanceof THREE.DirectionalLight) {
 			lamp.castShadow = this.castShadow;
 		}
-		lamp.visible = this.enabled;
+		this.show(this.enabled);
 		lamp.position.set(this.offsetX, this.offsetY, -this.offsetZ);
 		if (lamp instanceof THREE.PointLight) {
 			lamp.distance = this.range;
@@ -253,6 +253,16 @@ export class Light extends Component {
 				xf.position.z + f.z,
 			);
 			lamp.target.updateMatrixWorld();
+		}
+	}
+
+	/** On or off: a point light only asks the renderer's light pool for a slot, which shows it. */
+	private show(on:boolean):void {
+		if (this.native instanceof THREE.PointLight) {
+			this.native.userData.wantsSlot = on;
+		}
+		else if (this.native) {
+			this.native.visible = on;
 		}
 	}
 

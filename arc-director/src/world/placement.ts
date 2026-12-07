@@ -1,10 +1,11 @@
 import type { NamingText } from '../character/text-with-ids.js';
 import { seeded } from '../random.js';
 import { checkAxes, groundAxes, rightOf, toLocal, type Axes } from './axes.js';
-import { wayToward } from './formation.js';
+import { stepToward, wayToward } from './formation.js';
 import { axesOf, poseOf } from './lookup.js';
 import { add, distance, dot, unit } from './vec.js';
 import { Medium, type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
+import type { Repel } from './worldbuilding-types.js';
 
 /**
  * What a step asks of where one thing goes, by IDs and words as written ({@link Placement} holds the same as entities):
@@ -219,4 +220,73 @@ export function scatterOffsets(world:HostWorld<unknown>, spot:BaseSpot, count:nu
 		out.push(sample());
 	}
 	return out;
+}
+
+/** A ground rectangle along the world's east and north: its least east, least north, most east and most north. */
+type Rect = readonly [number, number, number, number];
+
+/** A thing as repelling measures it ({@link Repel}): its ground rectangles, what it is, what it keeps off, and its pose for its sides. */
+export interface Footing {
+	id?:string;
+	pose:Pose;
+	rects:readonly Rect[];
+	tags:readonly string[];
+	repels?:{ readonly [tag:string]:Repel };
+}
+
+/** The ground rectangle of each part of `shapes` at `pose`, or of a one-pace piece of them at each pace along `path`. */
+export function rectsOf(axes:Axes, pose:Pose, shapes:readonly Shape[], path?:readonly Vec[]):Rect[] {
+	if (path) {
+		return path.slice(1).flatMap((to, i) => {
+			const steps = Math.max(1, Math.ceil(distance(path[i], to)));
+			return Array.from({ length: steps + 1 }, (none, k) => rectsOf(axes, { point: path[i].map((v, j) => v + ((to[j] - v) * k) / steps) }, shapes)).flat();
+		});
+	}
+	const ways = groundAxes(axes).flatMap((way) => [way, way.map((v) => -v)]);
+	return shapes.map((part) => {
+		const [east, west, north, south] = ways.map((way) => dot(pose.point, way) + reachAlong([part], pose, way, axes));
+		return [-west, -south, east, north];
+	});
+}
+
+/** How far apart two rectangles are, edge to edge; below 0 by as much as they overlap. */
+function gapOf(a:Rect, b:Rect):number {
+	const [x, y] = [Math.max(a[0] - b[2], b[0] - a[2]), Math.max(a[1] - b[3], b[1] - a[3])];
+	return x < 0 && y < 0 ? Math.max(x, y) : Math.hypot(Math.max(x, 0), Math.max(y, 0));
+}
+
+/** Room for rounding: things touching at exactly their paces keep them. */
+const TOUCH = 1e-6;
+
+/** The tag of `to` that `from` repels and their rectangles break ({@link Repel}), with that repel; none where all are kept. `isSided`: only a repel by sides counts. */
+function brokenRepel(world:HostWorld<unknown>, from:Footing, to:Footing, isSided:boolean):[tag:string, repel:Repel] | undefined {
+	const [east, north] = groundAxes(axesOf(world)!);
+	for (const tag of to.tags) {
+		const repel = from.repels?.[tag];
+		if (repel === undefined || (isSided && typeof repel === 'number')) {
+			continue;
+		}
+		// A sided repel is its rectangles grown out from those sides, which nothing may overlap.
+		const grow = typeof repel === 'number' ? [] : repel.sides.map((side) => (stepToward(world, side, undefined, from.pose) ?? []).map((v) => v * repel.paces));
+		const [ge, gn] = [east, north].map((axis) => grow.map((way) => dot(way, axis)));
+		const rects = from.rects.map(([a, b, c, d]):Rect => [a + Math.min(0, ...ge), b + Math.min(0, ...gn), c + Math.max(0, ...ge), d + Math.max(0, ...gn)]);
+		const paces = typeof repel === 'number' ? repel : 0;
+		if (rects.some((a) => to.rects.some((b) => gapOf(a, b) < paces - TOUCH))) {
+			return [tag, repel];
+		}
+	}
+	return undefined;
+}
+
+/** The first of `others` `placing` breaks a repel with ({@link Repel}), its own first: whose, the tag and the repel; with `anchors` (what it is put against, on or under), by sides alone. */
+export function brokenBy(world:HostWorld<unknown>, placing:Footing, others:readonly Footing[], anchors:ReadonlySet<string | undefined> = new Set()):{ other:Footing; from:Footing; tag:string; repel:Repel } | undefined {
+	for (const other of others) {
+		for (const [from, to] of [[placing, other], [other, placing]] as const) {
+			const [tag, repel] = brokenRepel(world, from, to, anchors.has(other.id)) ?? [];
+			if (repel !== undefined) {
+				return { other, from, tag: tag!, repel };
+			}
+		}
+	}
+	return undefined;
 }

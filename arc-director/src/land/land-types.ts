@@ -1,4 +1,4 @@
-import type { Side } from '../world/worldbuilding-types.js';
+import type { Repel, Side } from '../world/worldbuilding-types.js';
 import type { Vec } from '../world/world-types.js';
 
 /** How a {@link LandPlan} lays out land. Points are `[x, y]` in paces on the ground, `-y` north (`Axes.Plane`). */
@@ -60,12 +60,19 @@ export interface GridKind extends BaseKind {
 	/** Paces across and down a lot. */
 	lot:readonly [number, number];
 	/**
-	 * What stands on each lot no hand has built on and no road or river runs over, in the host's own words for its
+	 * What stands on each lot no hand has built on and no road or river runs over (a road along its street does not), in the host's own words for its
 	 * things (`House`): one word a lot, picked by the plan's seed, so a word given twice is picked twice as often. None:
 	 * its lots stay empty. A host names the thing after its lot (`OakhamLot3House`), so a gamemaster that moves or
 	 * removes it builds on that lot by hand.
 	 */
 	fill?:readonly string[];
+	/** What stands on its square in place of a fill, in the same words (`Well`): the lot south-east of the street corner at its site, shared by the zone. */
+	square?:string;
+	/**
+	 * What stands on its lots repels in place of its kind's, tag by tag ({@link SpawnKind.repels}): a town's houses closer
+	 * than lone ones. A tag its kind does not repel it still does not.
+	 */
+	repels?:{ readonly [tag:string]:Repel };
 }
 
 /**
@@ -107,7 +114,11 @@ export interface LineSpec {
  */
 export type LandLine = LaidLine | BorderLine;
 
-/** A road or a river as laid: through its sites' points. A road across a river is a bridge. */
+/**
+ * A road or a river as laid: through its sites' points. Over a grid zone a road runs along its streets, from where it
+ * enters or starts there to where it leaves or ends, and ends on a street; a road from or to a lot (`from` or `to` its
+ * name) ends on the street beside it. A river bends as the borders do. Laid again over the zones as they stand whenever one changes. A road across a river is a bridge.
+ */
 export interface LaidLine extends LineSpec {
 	points:readonly Vec[];
 }
@@ -132,10 +143,12 @@ export interface LandLot extends LandArea {
 	/** The side of it a street runs along, north or south first; none for a lot inside its block. */
 	front?:keyof Neighbors;
 	/**
-	 * What the host puts on it, a word of its kind's {@link GridKind.fill}; none for a kind with none, a lot built on by
-	 * hand ({@link LandPlan.setHandBuilt}), or one a road or a river runs over ({@link LandOptions.lineWidth}).
+	 * What the host puts on it, a word of its kind's {@link GridKind.fill} or its `square`; none for a kind with none, a
+	 * lot built on by hand ({@link LandPlan.setHandBuilt}), or one a road or a river runs over ({@link LandOptions.lineWidth}).
 	 */
 	fill?:string;
+	/** Whether it is its zone's square ({@link GridKind.square}). */
+	isSquare?:boolean;
 }
 
 /** A rectangle of a plan's ground, `[x, y]` paces at its two corners. */
@@ -144,7 +157,7 @@ export interface LandArea {
 	max:Vec;
 }
 
-/** What the host says of its ground at a point: its height, and the facts a kind's `needs` name (`flat`, `woods`, `coast`). */
+/** What the host says of its ground at a point: its height, and the facts a kind's `needs` name (`flat`, `woods`, `coast`); `water` where a river may end. */
 export interface GroundFacts {
 	height:number;
 	facts:readonly string[];

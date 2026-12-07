@@ -20,6 +20,12 @@ const COMMANDED_ROWS = 30;
 /** What its prompt tells it of itself: without it, a small model has the gamemaster walk to a place and carry a thing. */
 const BODILESS = 'You have no body: you cannot walk, carry or use things yourself; you build and direct the world.';
 
+/**
+ * A gamemaster mind's `precedence` unless its settings give one: above every other mind's default, so the characters it
+ * brings into play never keep it from the model.
+ */
+export const GAMEMASTER_PRECEDENCE = 1;
+
 /** A gamemaster's part of a save: its runner part and its mind. */
 export interface GamemasterJSON extends ArcRunnerJSON {
 	mind:MindJSON;
@@ -58,6 +64,7 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	constructor(opts:GamemasterOptions<TCtx>) {
 		super(opts);
 		this.mind = opts.mind ?? new Mind<TCtx>();
+		this.mind.settings.precedence ??= GAMEMASTER_PRECEDENCE;
 		this.gauges = opts.gauges ?? {};
 		this.vantage = opts.vantage;
 		this._canCommand = opts.canCommand ?? (() => true);

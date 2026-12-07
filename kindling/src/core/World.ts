@@ -3,6 +3,7 @@ import { Time } from './time.js';
 import { Audio } from '../audio/Audio.js';
 import * as THREE from 'three';
 import { BoxCollider } from './BoxCollider.js';
+import { ColliderGrid } from './ColliderGrid.js';
 import { blockerAt, type BlockerOpts } from './physics.js';
 import { linecast, type LineHit, type LinecastOpts } from './linecast.js';
 import type { Bounds } from './bounds.js';
@@ -29,13 +30,13 @@ export class World {
 	public lightLevel = 1;
 	/** The ground: chunks, tiles and what stands where. A host sets its own subclass (`KindlingTypes.terrain`). */
 	public readonly terrain:TerrainType = new Terrain(this as WorldType) as TerrainType;
+	/** Every enabled collider in the world, in each tile its footprint touches: what `forEachNear` and `linecast` look up. */
+	public readonly colliderGrid = new ColliderGrid(() => this.terrain.tileSize || 1);
 	private readonly _doomed:GameObject[] = [];
 	/** Calls waiting on game time, soonest first. */
 	private _timers:{ at:number; fn:()=>void }[] = [];
 	/** Spatial hash: objects by the tile under their position, as of the last `reindex`. */
 	private _tiles = new Map<number, GameObject[]>();
-	/** Widest collider half-extent plus pad, so `forEachNear` finds boxes centered outside its area. */
-	private _reach = 0;
 
 	public add(go:GameObject):GameObject {
 		if (go.world && go.world !== this) {
@@ -60,8 +61,13 @@ export class World {
 		}
 	}
 
-	/** Unregister this object now. Does not destroy children or fire `onDestroy`. */
+	/** Unregister this object now; parked, it no longer comes back with its chunk. Does not destroy children or fire `onDestroy`. */
 	public remove(go:GameObject):void {
+		this.terrain.dropParked(go);
+		const col = go.getComponent(BoxCollider);
+		if (col) {
+			this.colliderGrid.drop(col);
+		}
 		const queued = this._doomed.indexOf(go);
 		if (queued >= 0) {
 			this._doomed.splice(queued, 1);
@@ -125,14 +131,21 @@ export class World {
 		return this._tiles.get(gridKey(tx, tz)) ?? NONE;
 	}
 
-	/** Every object whose collider may overlap `area`, plus the uncollided ones centered in it. Check exactly. */
+	/**
+	 * Every object whose enabled collider touches a tile `area` touches (`colliderGrid`), plus those with none centered
+	 * in one (`objectsInTile`), each once. Check exactly.
+	 */
 	public forEachNear(area:Bounds, fn:(go:GameObject)=>void):void {
 		const size = this.terrain.tileSize || 1;
-		const r = this._reach;
-		for (let tz = Math.floor((area.minZ - r) / size); tz <= Math.floor((area.maxZ + r) / size); tz++) {
-			for (let tx = Math.floor((area.minX - r) / size); tx <= Math.floor((area.maxX + r) / size); tx++) {
+		const [minTx, minTz, maxTx, maxTz] = [Math.floor(area.minX / size), Math.floor(area.minZ / size), Math.floor(area.maxX / size), Math.floor(area.maxZ / size)];
+		this.colliderGrid.forEachIn(minTx, minTz, maxTx, maxTz, (col) => fn(col.gameObject));
+		for (let tz = minTz; tz <= maxTz; tz++) {
+			for (let tx = minTx; tx <= maxTx; tx++) {
 				for (const go of this.objectsInTile(tx, tz)) {
-					fn(go);
+					const col = go.getComponent(BoxCollider);
+					if (!col || !this.colliderGrid.holds(col)) {
+						fn(go);
+					}
 				}
 			}
 		}
@@ -154,18 +167,17 @@ export class World {
 		return linecast(this, from, to, opts);
 	}
 
-	/** Updates the spatial hash. Physics calls this after moving bodies and resolving collisions.
+	/** Updates the spatial hash and moves each collider that crossed into other tiles in `colliderGrid`. Physics calls this after moving bodies and resolving collisions.
 	 * If you've moved things around and need functions such as {@link objectsInTile} or {@link forEachNear}
 	 * to use updated positions without waiting for the next step, call this beforehand.
 	*/
 	public reindex():void {
 		const size = this.terrain.tileSize || 1;
 		this._tiles = new Map();
-		this._reach = 0;
 		for (const go of this.objects) {
 			const col = go.getComponent(BoxCollider);
-			if (col) {
-				this._reach = Math.max(this._reach, Math.max(col.size.x, col.size.z) * 0.5 + col.pad);
+			if (col?.enabled) {
+				this.colliderGrid.place(col);
 			}
 			const p = go.transform.worldPositionVec(pos);
 			const key = gridKey(Math.floor(p.x / size), Math.floor(p.z / size));
@@ -192,6 +204,7 @@ export class World {
 
 	private destroyNow(go:GameObject):void {
 		if (go.world !== this) {
+			this.terrain.dropParked(go);
 			return;
 		}
 		for (const child of [...go.children]) {

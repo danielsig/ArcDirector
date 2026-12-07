@@ -16,7 +16,7 @@ export class PriorityMindQueue extends MindScheduler {
 		if (!mind?.thoughtOnce) {
 			return 1;
 		}
-		return thoughtRecencyScale(mind.sinceThought, this.rethinkInterval, this.trueScore);
+		return thoughtRecencyScale(mind.sinceThought, mind.rethinkInterval, this.trueScore);
 	}
 
 	protected override prune():void {

@@ -28,7 +28,7 @@ const LAND:LandSurveyOptions = {
 	factWords: { coast: 'the coast' },
 };
 
-/** Ground flat east of the Player, steep west of it, and nowhere a coast. */
+/** Ground flat east of Player, steep west of it, and nowhere a coast. */
 const ground = ([x]:Vec):{ height:number; facts:string[] } => (x >= 0 ? { height: 0, facts: ['flat', 'meadow'] } : { height: 2, facts: ['steep', 'woods'] });
 
 /** A gamemaster looking from the Player over land it may lay out. */
@@ -83,18 +83,21 @@ const twoWords = (count:number):string[] => Array.from({ length: count }, (none,
 
 describe('LandSurvey', () => {
 	it('shows the nearest landmarks with their ground and neighbors, and the kinds with where each may go, in place of spots', async () => {
-		const { shown, landmarks } = await land();
+		const { run, shown, landmarks } = await land();
 		const text = shown();
-		assert.match(text, /^The land round the Player: lay out towns, farms, forests and the like with zone, join them with road, and run water with river\. spawn is for single things and small ground\.$/m);
+		assert.match(text, /^The land round Player: lay out towns, farms, forests and the like with zone, join them with road, and run water with river\. spawn is for single things and small ground\.$/m);
 		assert.equal(landmarks().size, 24);
 		assert.ok([...landmarks().keys()].every((name, i, all) => all.indexOf(name) === i));
-		assert.match(text, /^- Pin\d+ \(flat, meadow\): Pin\d+ (north|east|south|west)/m);
-		assert.match(text, /^- Pin\d+ \(steep, woods, level 2\): Pin\d+ (north|east|south|west)/m);
+		assert.match(text, /^- Pin\d+ \(flat, meadow\), \d+ paces \w+ of Player: Pin\d+ (north|east|south|west)/m);
+		assert.match(text, /^- Pin\d+ \(steep, woods, level 2\), \d+ paces \w+ of Player: Pin\d+ (north|east|south|west)/m);
 		assert.match(text, /^- town: streets, houses and shops in a grid, only on flat land$/m);
 		assert.match(text, /^- harbor: docks and boats, only on the coast$/m);
 		assert.match(text, /^- forest: trees$/m);
 		assert.doesNotMatch(text, /Spots/);
 		assert.match(text, /^Points \(a point is a place on the ground, named by its paces from a thing or a landmark\): /m);
+		// Told from what was built last too.
+		assert.equal((await run('spawn(Bench, as=Seat, from=Player, toward=east, distance=20)')).status, 'ok');
+		assert.match(shown(), /^- Pin\d+ \([^)]*\), \d+ paces \w+ of Player, \d+ paces \w+ of Seat: /m);
 	});
 
 	it('puts things in a zone inside its land, by and against a landmark, and at points off either', async () => {
@@ -140,8 +143,9 @@ describe('LandSurvey', () => {
 		assert.match(reason(await run('zone(Oakham, kind=town, at=Nowhere)')), /^there is no place Nowhere: Pin\d+(, Pin\d+)? or Pin\d+ would do$/);
 		assert.equal(reason(await run(`zone(Oakham, kind=castle, at=${flat})`)), 'no land kind castle: town, farm, forest, harbor');
 		const refused = reason(await run(`zone(Oakham, kind=town, at=${steep})`));
-		assert.match(refused, new RegExp(`^town goes only on flat land, and ${steep} is not flat: (Pin\\d+(, | or )?)+ would do$`));
-		const named = refused.match(/Pin\d+/g)!.slice(1);
+		// A point off it on the flat land east first, then the landmarks.
+		assert.match(refused, new RegExp(`^town goes only on flat land, and ${steep} is not flat: ${steep}\\.(north\\d+_|south\\d+_)?east\\d+, (Pin\\d+(, | or )?)+ would do$`));
+		const named = refused.match(/Pin\d+(?!\.)/g)!.slice(1);
 		assert.ok(named.every((name) => name !== steep));
 		assert.match(reason(await run(`zone(Port, kind=harbor, at=${flat})`)), /no landmark shown fits it$/);
 		assert.equal(reason(await run(`zone(Oakham, kind=town, at=${flat}, size=huge)`)), 'no size huge: tiny, small, medium or large');
@@ -243,6 +247,10 @@ describe('LandSurvey', () => {
 		const [river] = laid(building.land!);
 		assert.deepEqual([river.on, river.from, river.to], ['river', steep, lower]);
 		assert.ok(river.sites.includes([building.land!.getZone('Mill')!.at!].flat()[0]));
+		// Both ends run on past the landmarks shown, and it bends between its sites.
+		const near = new Set(building.land!.nearestSites([0, 0], 20).map((site) => site.id));
+		assert.deepEqual([river.sites[0]!, river.sites.at(-1)!].map((id) => near.has(id)), [false, false]);
+		assert.ok(river.points.length > river.sites.length);
 		assert.equal(reason(await run(`river(${flat}, ${steep})`)), `no way downhill from ${flat} to ${steep}`);
 		assert.equal(reason(await run(`river(${steep}, ${flat}, past=Nowhere)`)), 'there is no place Nowhere');
 	});
@@ -333,6 +341,25 @@ describe('LandSurvey', () => {
 		const refused = await run('spawn(Bench, in=OakhamLot2, on=Nowhere)');
 		assert.equal(refused.status, 'failed');
 		assert.ok(building.land!.getLot('OakhamLot2')!.fill);
+	});
+
+	it('moves a town zoned again by its name, with its lots and stock fills; what was built by hand stays', async () => {
+		const filled:LandSurveyOptions = { ...LAND, kinds: { ...LAND.kinds, town: { ...LAND.kinds!.town as GridKind, fill: ['House', 'Well'] } } };
+		const { run, landmark, building, world } = await land(undefined, filled);
+		const town = ():Promise<ArcResult> => run(`zone(Oakham, kind=town, at=${landmark('flat')}, size=medium)`);
+		assert.equal((await town()).status, 'ok');
+		assert.equal((await run('spawn(Bench, as=Seat, in=OakhamLot2)')).status, 'ok');
+		const plan = ():LandPlan => building.land!;
+		const site = ():number => [plan().getZone('Oakham')!.at!].flat()[0] as number;
+		const was = site();
+		const moved = await town();
+		assert.equal(moved.status, 'ok', reason(moved));
+		assert.notEqual(site(), was);
+		assert.equal(plan().at(plan().getSite(site()).point).zone, 'Oakham');
+		assert.equal(plan().at(plan().getSite(was).point).zone, undefined, 'the old ground is free');
+		const lots = plan().lots();
+		assert.ok(lots.length > 0 && lots.every((lot) => plan().at(lot.min).zone === 'Oakham' && lot.fill !== undefined));
+		assert.equal(plan().at(world.getPose('Seat')!.point).zone, undefined);
 	});
 
 	it('leaves the lot of a stock thing taken away to the hand, on load and undo too', async () => {

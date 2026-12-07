@@ -22,6 +22,7 @@ export type { Constructor, ComponentClass, ComponentInit, KindlingTypes } from '
 
 export { Camera, type ImpactFrame } from './render/Camera.js';
 export { Light, polygonCookie, spotThrough, type LightKind } from './render/Light.js';
+export { LightPool } from './render/LightPool.js';
 export { MeshRenderer } from './render/MeshRenderer.js';
 export { Renderer, type RendererLook, type RenderStats } from './render/Renderer.js';
 export { ShadowCache, type ShadowMode, type ShadowSettings } from './render/ShadowCache.js';

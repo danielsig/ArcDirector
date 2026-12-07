@@ -1,4 +1,5 @@
 import type { Scene } from './scene';
+import { CAMP } from './camp/camp-scene';
 import { COMBAT } from './combat/combat-scene';
 import { DUNGEON } from './dungeon/dungeon-scene';
 import { GLEN } from './glen/glen-scene';
@@ -8,8 +9,8 @@ import { WORKSHOP } from './workshop/workshop-scene';
 /** The scenes the main menu shows, in its order. */
 export const MENU_SCENES:Scene[] = [COMBAT, MARKETPLACE, GLEN, DUNGEON];
 
-/** Every scene by id: the menu's, and those only a `scene` link opens (the workshop, until its gamemaster can build more). */
-export const SCENES:Record<string, Scene> = Object.fromEntries([...MENU_SCENES, WORKSHOP].map((scene) => [scene.id, scene]));
+/** Every scene by id: the menu's, and those only a `scene` link opens (the workshop and the camp, which have no menu still). */
+export const SCENES:Record<string, Scene> = Object.fromEntries([...MENU_SCENES, WORKSHOP, CAMP].map((scene) => [scene.id, scene]));
 
 export const DEFAULT_SCENE_ID = DUNGEON.id;
 

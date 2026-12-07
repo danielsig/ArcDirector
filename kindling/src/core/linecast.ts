@@ -1,4 +1,4 @@
-import { BoxCollider } from './BoxCollider.js';
+import type { BoxCollider } from './BoxCollider.js';
 import type { TileType } from './core-types.js';
 import type { GameObject } from './GameObject.js';
 import type { Terrain, TileSpec } from './Terrain.js';
@@ -98,7 +98,8 @@ function entersCollider(go:GameObject, col:BoxCollider, from:Vec3, to:Vec3):numb
  * height, `Terrain.blockHeight` when the tile names none) or a blocked tile's `solids` (as tall), or the ground where
  * the line dips under the top of a tile's floor (a climb's head; a cover is a deck it may pass under). What either
  * end is inside never stops it: the eyes of the one looking, the thing looked at.
- * The terrain is walked tile by tile along the line (`tilesAlong`), and colliders are looked up near each tile.
+ * The terrain is walked tile by tile along the line (`tilesAlong`), and colliders are those `World.colliderGrid` has
+ * in the tiles walked, each tested once.
  */
 export function linecast(world:World, from:Vec3, to:Vec3, opts:LinecastOpts = {}):LineHit | undefined {
 	const terrain = world.terrain;
@@ -106,12 +107,23 @@ export function linecast(world:World, from:Vec3, to:Vec3, opts:LinecastOpts = {}
 	const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
 	const at = (t:number):Vec3 => ({ x: from.x + dx * t, y: from.y + dy * t, z: from.z + dz * t });
 	let best:LineHit | undefined;
+	// Where two meet the line at once, a collider before the terrain, and of two colliders the one with the lower `id`.
+	const first = (hit:GameObject | 'terrain', t:number, than:LineHit):boolean => t < than.t
+		|| (t === than.t && hit !== 'terrain' && (than.hit === 'terrain' || hit.id < than.hit.id));
 	const consider = (hit:GameObject | 'terrain', t:number | undefined):void => {
-		if (t !== undefined && (!best || t < best.t)) {
+		if (t !== undefined && (!best || first(hit, t, best))) {
 			best = { hit, t, point: at(t) };
 		}
 	};
-	const seen = new Set<GameObject>();
+	const grid = world.colliderGrid;
+	const walk = grid.newWalk();
+	/** The colliders in tile `tx`, `tz` the line can run into. */
+	const colliders = (tx:number, tz:number):void => grid.forEachNew(tx, tz, walk, (col) => {
+		const go = col.gameObject;
+		if (col.enabled && col.solid && !col.isTrigger && (!opts.filter || opts.filter(go, col))) {
+			consider(go, entersCollider(go, col, from, to));
+		}
+	});
 	/** A blocked tile's solids, or the whole of a block, standing to its top: the line runs into them unless an end is inside. */
 	const blocks = (tx:number, tz:number, tile:TileSpec):void => {
 		const solids = terrain.solidsAt(tile as TileType, { tx, tz });
@@ -136,20 +148,15 @@ export function linecast(world:World, from:Vec3, to:Vec3, opts:LinecastOpts = {}
 			const [ya, yb] = [from.y + dy * t0, from.y + dy * t1];
 			consider('terrain', ya < ground ? t0 : yb < ground ? t0 + (t1 - t0) * (ya - ground) / (ya - yb) : undefined);
 		}
-		world.forEachNear({ minX: tx * size, maxX: (tx + 1) * size, minZ: tz * size, maxZ: (tz + 1) * size }, (go) => {
-			const col = go.getComponent(BoxCollider);
-			if (!seen.has(go) && col?.enabled && col.solid && !col.isTrigger && (!opts.filter || opts.filter(go, col))) {
-				seen.add(go);
-				consider(go, entersCollider(go, col, from, to));
-			}
-		});
+		colliders(tx, tz);
 	};
-	/** A block at a corner the line passes exactly through. */
+	/** A block or a collider at a corner the line passes exactly through. */
 	const corner = (tx:number, tz:number):void => {
 		const tile = terrain.tileAt({ tx, tz }) as TileSpec | undefined;
 		if (tile?.blocked) {
 			blocks(tx, tz, tile);
 		}
+		colliders(tx, tz);
 	};
 	let last:TileCoord | undefined;
 	tilesAlong(terrain, from, to, (at, t0, t1) => {
@@ -162,5 +169,8 @@ export function linecast(world:World, from:Vec3, to:Vec3, opts:LinecastOpts = {}
 		visit(at.tx, at.tz, t0, t1);
 		return !(best && best.t < t1);
 	});
+	// An end on a tile's edge is on the next tile too, which the walk stops short of.
+	const end = terrain.tileCoordAt(to.x, to.z);
+	colliders(end.tx, end.tz);
 	return best;
 }

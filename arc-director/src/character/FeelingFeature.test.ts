@@ -25,7 +25,8 @@ async function staged(feelings?:FeelingMap<FeelingDef>):Promise<{
 	const spoken:SpeechUtterance[] = [];
 	const told:[string, Feeling | undefined][] = [];
 	const director = await new ArcDirector<Ctx>()
-		.withPriorityMindQueue({ processInterval: 0, rethinkInterval: 0.01 })
+		.withPriorityMindQueue({ processInterval: 0 })
+		.withMind({ rethinkInterval: 0.01 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: (req) => {
 			prompts.push(req.messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n'));

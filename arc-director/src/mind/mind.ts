@@ -56,6 +56,12 @@ export type MindSettings = {
 	 */
 	rethinkingThreshold?:number;
 	/**
+	 * Game seconds between the queue's rethink timer asking it, which `rethinkingThreshold` lets wake it or not; 0 never
+	 * asks. For half of it after a thought, the queue ranks it lower. Default 3; a character a gamemaster spawns, 0.
+	 * A gamemaster sets it with the `rethink` dial (`rethinkDial`).
+	 */
+	rethinkInterval?:number;
+	/**
 	 * How readily it looks back at once when its Arc ends well, 0–1: higher, more often. It thinks at once only when the
 	 * impact of the steps that ran (`ArcRunner.ranImpact`) is above 1 − this; else it idles until its next rethink. Default
 	 * 0.75: after a walk, a line or a trade, not after a wait. A failed Arc always brings a thought.
@@ -71,6 +77,13 @@ export type MindSettings = {
 	skipStrategic?:boolean;
 	/** Tie-break after watch `rankScore`. Higher goes first. Default 0. */
 	rank?:number;
+	/**
+	 * Which thoughts take their model's slots first: one of higher precedence starts before every one of lower that waits,
+	 * and when every slot is busy it cuts off the running thought of lowest precedence below its own, which is queued again.
+	 * Within one precedence, score and `rank` order them. Default 0; a gamemaster's {@link GAMEMASTER_PRECEDENCE} in
+	 * `Gamemaster.ts`.
+	 */
+	precedence?:number;
 	/** Fewest game seconds between tactical thoughts. Default 0 under a director, whose queue paces thoughts. */
 	minThoughtInterval?:number;
 	/** Game seconds between goal revisions; 0 never revises. Default 180. */
@@ -201,17 +214,32 @@ function lawText({ text, times }:LawLine):TextWithIDs {
 	return times > 1 ? joinTextWithIDs(text, ` ×${times}`) : text;
 }
 
+/** What calls a mind's thought ({@link Mind.tick}): the director's queue hands it each one. */
+export interface ThoughtCall {
+	/** Ranks it among the thoughts of its precedence waiting for its model, 0–1. Default 0. */
+	priority?:number;
+	/** What called for it, in a few words: its watcher gets it with the thought's start. */
+	why?:string;
+	/**
+	 * Told when a thought of higher precedence takes its model's slot: this one then stops as an aborted one does, to be
+	 * called for again. Without it, nothing cuts it off.
+	 */
+	cutOff?:()=>void;
+}
+
 /** Tool calls a thought may make before it must emit the Arc. Small models need several lookups in a row. */
 export const DEFAULT_TOOL_ROUNDS = 6;
 
 /** The library's layer of every mind's settings: each one neither the mind nor its director sets. */
-const MIND_DEFAULTS = {
+export const MIND_DEFAULTS = {
 	rethinkingThreshold: 0.25,
+	rethinkInterval: 3,
 	retrospectThreshold: 0.75,
 	skipMajor: false,
 	skipStart: false,
 	skipStrategic: false,
 	rank: 0,
+	precedence: 0,
 	minThoughtInterval: 0,
 	strategicInterval: 180,
 	lawResults: 5,
@@ -959,7 +987,7 @@ export class Mind<TCtx = unknown> {
 			this._pendingAbout = about.length > 0 ? about : undefined;
 		}
 		this.abortThought();
-		return this.withThoughtSlot(opts.enact ?? (this._deps.autoEnact ?? true), URGENT, 'forced', (chat) => this.tactical(chat));
+		return this.withThoughtSlot(opts.enact ?? (this._deps.autoEnact ?? true), { priority: URGENT, why: 'forced' }, (chat) => this.tactical(chat));
 	}
 
 	/** Before a thought: its kit as it is now, what features tell it first (what it hears), and what it was told since. */
@@ -969,11 +997,8 @@ export class Mind<TCtx = unknown> {
 		internalsOf(this.memory).absorb();
 	}
 
-	/**
-	 * A thought if one is due, once its model has a slot for it, `priority` (0–1) ranking it among those waiting. `why`, what
-	 * called for it, goes to its watcher with the thought's start.
-	 */
-	public async tick(gameTime:number, priority = 0, why?:string):Promise<Arc | null> {
+	/** A thought if one is due, once its model has a slot for it. */
+	public async tick(gameTime:number, call:ThoughtCall = {}):Promise<Arc | null> {
 		this._now = gameTime;
 		this.catchUp();
 		const strategic = this.strategicDue(gameTime);
@@ -981,7 +1006,7 @@ export class Mind<TCtx = unknown> {
 		if (!strategic && !tactical) {
 			return null;
 		}
-		return this.withThoughtSlot((this._deps.autoEnact ?? true), priority, why, async (chat, signal) => {
+		return this.withThoughtSlot((this._deps.autoEnact ?? true), call, async (chat, signal) => {
 			if (strategic) {
 				await this.reviseGoals(chat);
 				this.lastStrategicTimestamp = gameTime;
@@ -993,8 +1018,9 @@ export class Mind<TCtx = unknown> {
 		});
 	}
 
-	private async withThoughtSlot(enact:boolean, priority:number, why:string | undefined, body:(chat:ModelChat, signal:AbortSignal | undefined)=>Promise<Arc | null>):Promise<Arc | null> {
+	private async withThoughtSlot(enact:boolean, { priority = 0, why, cutOff }:ThoughtCall, body:(chat:ModelChat, signal:AbortSignal | undefined)=>Promise<Arc | null>):Promise<Arc | null> {
 		const signal = this._deps.queue?.beginThought(this.id);
+		const before = { followUp: this._followUp, thread: this._thread, lastPrompt: this._lastPrompt };
 		let arc:Arc | null = null;
 		let error:string | undefined;
 		let started = false;
@@ -1015,7 +1041,10 @@ export class Mind<TCtx = unknown> {
 				started = true;
 				this.showThought({ kind: 'start', ...why ? { why } : {} });
 				return body(chat, signal);
-			}, signal);
+			}, signal, { precedence: this.setting('precedence'), cancel: cutOff && (() => {
+				cutOff();
+				this.abortThought();
+			}) });
 			if (signal?.aborted || !arc) {
 				ended([]);
 				return null;
@@ -1044,6 +1073,10 @@ export class Mind<TCtx = unknown> {
 			this._deps.queue?.endThought(this.id, signal);
 			this._takeFailure = undefined;
 			this._takenBack = [];
+			// An aborted thought leaves for the next what it would have gone on from: its conversation, and its last prompt asked.
+			if (signal?.aborted) {
+				({ followUp: this._followUp, thread: this._thread, lastPrompt: this._lastPrompt } = before);
+			}
 			const ended = this._endedMidThought;
 			this._endedMidThought = undefined;
 			if (ended && !signal?.aborted) {
@@ -1517,6 +1550,7 @@ export class Mind<TCtx = unknown> {
 			explicitThinkAllowedInside: this.setting('explicitThinkAllowedInside'),
 			isCollective: !!this.owner.characters,
 			tools: offered,
+			hasLookups: toolNames.some((name) => this.mergedTools()[name]?.isLookup !== false),
 			style: this.thinksWith.promptStyle,
 		});
 		// This thought has read its laws' results: from now on they are only remembered.
@@ -1666,26 +1700,25 @@ export class Mind<TCtx = unknown> {
 		let answersFailure = false;
 		/**
 		 * Sends back the first of its reply's steps that failed as they ran: its turn shows the reply up to that step, the
-		 * steps that stand run on, and those `&&` ties to a failed one never run.
+		 * steps before it stand, and that step and all after it are gone from what the stream began, written anew, so
+		 * nothing runs that its turn does not show.
 		 */
 		const sendFailuresBack = ():void => {
 			const failed = failures.splice(0);
-			const dropped = new Set(failed.map((failure) => failure.step));
-			const stands = fed.filter((step, i) => {
-				const before = fed[i - 1];
-				if (!dropped.has(step) && !(before && dropped.has(before) && (before.then ?? 'if_ok') === 'if_ok')) {
-					return true;
-				}
-				dropped.add(step);
-				return false;
-			});
-			kept.splice(0, kept.length, ...stands);
-			repairsLeft -= 1;
 			const at = Math.min(...failed.map((failure) => fed.indexOf(failure.step)));
 			const { step, result } = failed.find((failure) => fed.indexOf(failure.step) === at)!;
+			// What its `&&` chain made, taken back with it, stands no more: those steps go too.
+			let from = at;
+			while (result.isChainTakenBack && from > 0 && (fed[from - 1]!.then ?? 'if_ok') === 'if_ok') {
+				from -= 1;
+			}
+			const shown = this.shownSteps(fed.slice(0, at + 1), verbs, format);
+			fed.splice(from);
+			kept.splice(0, kept.length, ...fed);
+			repairsLeft -= 1;
 			const reason = result.reason ? showNamingText(result.reason, (id) => this.nameOf(id)) : 'failed';
 			answersFailure = true;
-			retry(`${step.verb}: ${reason}`, this.shownSteps(fed.slice(0, at + 1), verbs, format), failedStepHint(step.verb, reason, at > 0, format));
+			retry(`${step.verb}: ${reason}`, shown, failedStepHint(step.verb, reason, from > 0, format, from < at));
 		};
 		const heard = this._heard;
 		/**
