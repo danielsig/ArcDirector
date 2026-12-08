@@ -1,6 +1,7 @@
 import { BoxCollider, GameObject, Time, distanceXZ, inBounds } from '@arc-director/kindling';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { parseArc, type ArcDirector, TalkInstructions, type CollectiveSpec, type Goal, type LawSpec, type MemoryDraft, type RegionSpec, type SpeechUtterance, type TalkStyle, wordsOf } from 'arc-director';
+import { clamp, sum } from 'arc-director/utils';
 import { Confine } from '../../characters/Confine';
 import { Leash } from '../../characters/Leash';
 import { Celebrating, Lock, Named, Vitals, idOf } from '../../engine/components';
@@ -371,7 +372,7 @@ function firstLiving(host:GameHost, ids:string[]):string | undefined {
 type Crawl = {
 	briefed:{ leader:string; step:number; since:number; stalled:boolean };
 	dead?:string[];
-	mourned?:Record<string, string[]>;
+	mourned?:{ [name:string]:string[] };
 	leaving:{ at:number | null; ids:string[] };
 };
 
@@ -515,7 +516,7 @@ const PARTY = COMPANIONS.map(({ id }) => id);
 const LEADERS = [KNIGHT.id, WITCH.id];
 
 /** The choose law each companion is asked to set for danger, in its own idiom: the fast model picks each reaction. */
-const DANGER_LAWS:Record<string, string> = {
+const DANGER_LAWS:{ [name:string]:string } = {
 	[KNIGHT.id]: dangerLaw('shield', 'Draw their fire off my friends', ['guard: protect()', 'block: block()', 'strike: attack()']),
 	[HEALER.id]: dangerLaw('mend', 'Keep everyone alive', ['heal: heal()', `back_off: flee(${NEAREST_FOE}, distance=6)`, 'strike: attack()']),
 	[WITCH.id]: dangerLaw('burn', 'Burn them from behind Valerius', ['weakest: hex(others.filter("enemy").minBy(u => u.hp))', `nearest: hex(${NEAREST_FOE})`, `back_off: flee(${NEAREST_FOE}, distance=6)`]),
@@ -549,7 +550,7 @@ const HORDE:CollectiveSpec<CharacterCtx> = {
 };
 
 /** How each kind of monster is dangerous, by its fight role: what they do, said of more than one. */
-const THREATS:Record<string, string> = {
+const THREATS:{ [name:string]:string } = {
 	Knight: 'hit hard up close',
 	Blade: 'slash fast up close',
 	Archer: 'shoot from afar',
@@ -570,8 +571,8 @@ function lairOf(host:GameHost, name:string):SceneCharacter[] {
 }
 
 /** Each room the horde starts in, as a lair: its monsters kept in it, and a region warning the party of them. */
-function lairRegions(host:GameHost):Record<string, RegionSpec<CharacterCtx>> {
-	const regions:Record<string, RegionSpec<CharacterCtx>> = {};
+function lairRegions(host:GameHost):{ [region:string]:RegionSpec<CharacterCtx> } {
+	const regions:{ [region:string]:RegionSpec<CharacterCtx> } = {};
 	for (const room of host.scene.rooms ?? []) {
 		const bounds = roomBounds(room);
 		const { minX, maxX, minZ, maxZ } = bounds;
@@ -648,7 +649,7 @@ function roomCleared(host:GameHost, room:string):number {
 		const vitals = findObject(host.world, id)?.getComponent(Vitals);
 		return vitals && vitals.hp > 0 ? vitals.hp / vitals.maxHP : 0;
 	});
-	return ids.length === 0 ? 0 : 1 - left.reduce((a, b) => a + b, 0) / ids.length;
+	return ids.length === 0 ? 0 : 1 - sum(left) / ids.length;
 }
 
 /**
@@ -805,7 +806,7 @@ export function directDungeon(host:GameHost, director:ArcDirector<CharacterCtx, 
 					if (!label) {
 						return { status: 'failed', verb: 'set_status', reason: 'nothing to show' };
 					}
-					const life = Math.min(60, Math.max(1, args.seconds ?? 6));
+					const life = clamp(args.seconds ?? 6, 1, 60);
 					host.labels.set(idOf(ctx.character), { text: label, until: Time.time + life });
 					return { status: 'ok', verb: 'set_status', reason: `${life}s` };
 				},

@@ -443,7 +443,7 @@ describe('TalkFeature: whom a line is to, and whom it wakes', () => {
 	});
 
 	it('wakes two facing each other close by at every line, cooldown or not', async () => {
-		const poses:Record<string, { point:number[]; facing:number[] }> = { Ann: { point: [0, 0], facing: [0, 1] }, Bo: { point: [0, 2], facing: [0, -1] }, Cy: { point: [1, 0], facing: [0, 1] } };
+		const poses:{ [name:string]:{ point:number[]; facing:number[] } } = { Ann: { point: [0, 0], facing: [0, 1] }, Bo: { point: [0, 2], facing: [0, -1] }, Cy: { point: [1, 0], facing: [0, 1] } };
 		const director = await new ArcDirector<{ id:string }>()
 			.addFake({ chat: () => ({ content: JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
@@ -531,7 +531,7 @@ describe('talk instructions', () => {
 	 * The earshot sense each one reads, the director talking by `instructions`: Ann has no style of its own, Bo talks
 	 * by a stock one, Cy by the game's own text and topics it avoids, and Dee only avoids one.
 	 */
-	async function earshot(instructions?:string):Promise<Record<string, string>> {
+	async function earshot(instructions?:string):Promise<{ [key:string]:string }> {
 		const director = await new ArcDirector<{ id:string }>()
 			.addFake({ chat: () => ({ content: JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())

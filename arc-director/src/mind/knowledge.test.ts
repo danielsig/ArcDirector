@@ -10,6 +10,7 @@ import {
 	receivedArticles,
 	type KnowledgeEntry,
 } from './knowledge.js';
+import { range } from '../utils/collections.js';
 
 /** A mind that can ask: `say`, no `wander`. */
 const ASKS = new Set(['say']);
@@ -74,7 +75,7 @@ describe('knowledgeFor', () => {
 	});
 
 	it('returns at most KNOW_CAP articles', () => {
-		const many = Array.from({ length: 5 }, (element, i) => ({ name: `Stall${i}`, text: 'sells bread' }));
+		const many = range(5).map((i) => ({ name: `Stall${i}`, text: 'sells bread' }));
 		assert.equal(knowledgeFor(many, 'bread', ASKS).length, KNOW_CAP);
 	});
 });

@@ -5,6 +5,7 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import { callEach, type NameObserver } from '../director/director-types.js';
 import { Feature, type FeatureFields } from '../director/Feature.js';
 import { hand } from '../internals.js';
+import { uniq } from '../utils/collections.js';
 
 /** What `withAcquaintance` takes. */
 export type AcquaintanceOptions<TCtx = unknown> = {
@@ -174,7 +175,7 @@ export class AcquaintanceFeature<TCtx = unknown> extends Feature<TCtx> {
 			return KNOWS_ALL;
 		}
 		if (collective) {
-			return [...new Set(collective.characters.flatMap((character) => this.ruled(character.id, targetID)))];
+			return uniq(collective.characters.flatMap((character) => this.ruled(character.id, targetID)));
 		}
 		const observer = this.director.character(observerID);
 		if (!observer || (observer.collective && observer.collective === target.collective) || this._circles.some((circle) => circle.some((e) => observer.is(e)) && circle.some((e) => target.is(e)))) {

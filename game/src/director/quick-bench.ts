@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import { ARC_BENCH, ARC_BENCH_VERSION, benchArcs, benchSystemOne, DECISION_BENCH, DECISION_BENCH_VERSION, type BenchScore } from 'arc-director/bench';
 import { gpuMemory } from 'arc-director';
+import { mapValues, sum, sumBy } from 'arc-director/utils';
 import type { HudModelOption } from '../ui/hud-model';
 import { arcThinking, systemOneFor, type BenchKind } from './bench';
 import { listLMStudioModels, lmStudio, unloadLMStudio } from './inference';
@@ -31,8 +32,8 @@ type QuickBenchDef = {
 	/** The bench's version: scores from another version are dropped. */
 	version:number;
 	/**
-	 * The three cases, by index in the bench, whose scores correlated most with the bench's total across the models
-	 * measured (skill and level in the comment, so a change to the bench shows).
+	 * The three cases, by index in the bench, that stand in for its total (skill and level in the comment, so a change to
+	 * the bench shows).
 	 */
 	cases:number[];
 	/**
@@ -85,7 +86,7 @@ const DEFS:Record<BenchKind, QuickBenchDef> = {
 			const scores = await Promise.all(cases.map((i, n) => benchSystemOne(systemOneFor(id, models), [DECISION_BENCH[i]], {
 				onTrial: (done, total) => {
 					progress[n] = { done, total };
-					onTrial(progress.reduce((a, p) => a + p.done, 0), progress.reduce((a, p) => a + p.total, 0));
+					onTrial(sumBy(progress, (p) => p.done), sumBy(progress, (p) => p.total));
 				},
 			})));
 			return { precision: mean(scores.map((s) => s.total.mean)), ms: mean(scores.map((s) => s.msPerTrial)), failed: scores.some(failed) };
@@ -116,7 +117,7 @@ const DEFS:Record<BenchKind, QuickBenchDef> = {
 };
 
 function mean(xs:number[]):number {
-	return xs.reduce((a, x) => a + x, 0) / Math.max(1, xs.length);
+	return sum(xs) / Math.max(1, xs.length);
 }
 
 function failed(s:BenchScore):boolean {
@@ -174,17 +175,17 @@ type State = 'idle' | 'running' | 'pausing' | 'paused';
 const STORE = 'arc-director.quickBench.3';
 
 /** Scores kept per kind with the bench version they came from. */
-function loadScores():Record<BenchKind, Record<string, QuickScore>> {
-	const scores = { decision: {}, arc: {} } as Record<BenchKind, Record<string, QuickScore>>;
+function loadScores():Record<BenchKind, { [name:string]:QuickScore }> {
+	const scores = { decision: {}, arc: {} } as Record<BenchKind, { [name:string]:QuickScore }>;
 	try {
-		const saved = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Partial<Record<BenchKind, { version:number; scores:Record<string, QuickScore> }>>;
+		const saved = JSON.parse(localStorage.getItem(STORE) ?? '{}') as { [benchKind in BenchKind]?:{ version:number; scores:{ [name:string]:QuickScore } } };
 		for (const kind of ['decision', 'arc'] as const) {
 			if (saved[kind]?.version === DEFS[kind].version) {
 				// Scored with today's size curve, so a change to it needs no re-ranking.
-				scores[kind] = Object.fromEntries(Object.entries(saved[kind].scores).map(([id, s]) => {
+				scores[kind] = mapValues(saved[kind].scores, (s) => {
 					const memory = s.gb === undefined ? 1 : kept(s.gb, DEFS[kind].memory);
-					return [id, { ...s, memory, score: s.precision * s.speed * memory }];
-				}));
+					return { ...s, memory, score: s.precision * s.speed * memory };
+				});
 			}
 		}
 	}

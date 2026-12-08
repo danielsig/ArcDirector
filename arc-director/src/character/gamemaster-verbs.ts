@@ -9,13 +9,13 @@ export const STOCK_GAMEMASTER_VERB_DEFS = {
 	unscript: { args: { name: 'law' }, help: 'stops that script', channel: Channel.None },
 	// Written `def fetch(item) { … }` or `def threats = …`; `arc-parse.ts` reads that form.
 	def: { args: { name: 'string', params: 'string[]?', arc: 'arc?', query: 'expr?' }, help: 'your own verb of steps, or a named query: def fetch(item) { go_to(item) && pick_up(item) }, def threats = others.filter(…); the same name replaces', channel: Channel.None, impact: 0 },
-} as const satisfies Record<string, VerbDef>;
+} as const satisfies { [verb:string]:VerbDef };
 
 /**
  * The verbs it shares with a collective, as a gamemaster's: its laws reach only itself, so it orders others from inside
  * them too, though never inside an order; and its tags go on whomever it names.
  */
-export const AS_GAMEMASTER:Readonly<Record<string, (spec:VerbSpec)=>VerbDef>> = {
+export const AS_GAMEMASTER:{ readonly [verb:string]:(spec:VerbSpec)=>VerbDef } = {
 	command: (spec) => ({ ...spec, args: { ...spec.args, arc: { kind: 'arc', not: ['command'] } }, isRootOnly: false }),
 	tag: (spec) => ({ ...spec, help: 'a label on whomever who picks, the Player too: units.filter("Guild") picks them, u is "Guild" reads it' }),
 	untag: (spec) => ({ ...spec, help: 'takes that label off' }),

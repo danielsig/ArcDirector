@@ -2,7 +2,7 @@ import type { CharacterTemplate } from 'arc-director';
 import type { CharacterCtx } from '../../director/game-types';
 
 /** Who a character the workshop's gamemaster makes may be inside (`spawn(Villager, like=Gossip)`), whatever its body. */
-export const WORKSHOP_TEMPLATES:Readonly<Record<string, CharacterTemplate<CharacterCtx>>> = {
+export const WORKSHOP_TEMPLATES:{ readonly [name:string]:CharacterTemplate<CharacterCtx> } = {
 	Gossip: {
 		help: 'talks first, knows everyone\'s business',
 		identity: { traits: ['chatty', 'nosy', 'warm'] },

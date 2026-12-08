@@ -1,4 +1,5 @@
 import { distanceXZ, yawToForward, type GameObject } from '@arc-director/kindling';
+import { range } from 'arc-director/utils';
 import { Named, TAKE_REACHED } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { Item, Pickupable } from './item-components';
@@ -89,7 +90,7 @@ export function dropItem(character:GameObject, item:ItemInstance):void {
 		return;
 	}
 	const p = character.transform.position;
-	const isClear = (x:number, z:number):boolean => !world.blocker(null, x, z) && Array.from({ length: 8 }, (unused, i) => i * Math.PI / 4).every((a) => !world.blocker(null, x + Math.cos(a) * DROP_ROOM, z + Math.sin(a) * DROP_ROOM));
+	const isClear = (x:number, z:number):boolean => !world.blocker(undefined, x, z) && range(8).map((i) => i * Math.PI / 4).every((a) => !world.blocker(undefined, x + Math.cos(a) * DROP_ROOM, z + Math.sin(a) * DROP_ROOM));
 	const spot = [0, 1, -1, 2, -2, 3, -3, 4].map((turn) => yawToForward(character.transform.yaw + turn * Math.PI / 4))
 		.map((dir) => ({ x: p.x + dir.x * DROP_AHEAD, z: p.z + dir.z * DROP_AHEAD }))
 		.find(({ x, z }) => isClear(x, z)) ?? p;

@@ -42,7 +42,7 @@ export type Flight = { foot:XZ; head:XZ; from?:number; to?:number; steps?:number
 export type Climb = { rise?:number; steps?:number; flights?:Flight[] };
 
 /** The middle of each edge of a tile, tile-local. */
-const EDGE_MIDDLE:Readonly<Record<Side, XZ>> = { north: { x: 0.5, z: 0 }, east: { x: 1, z: 0.5 }, south: { x: 0.5, z: 1 }, west: { x: 0, z: 0.5 } };
+const EDGE_MIDDLE:{ readonly [side in Side]:XZ } = { north: { x: 0.5, z: 0 }, east: { x: 1, z: 0.5 }, south: { x: 0.5, z: 1 }, west: { x: 0, z: 0.5 } };
 
 /** How far up its climb tile-local `p` stands on flight `f`, 0 at the foot to 1 at the head; `undefined` off it. */
 function flightShare(f:Flight, p:XZ, steps:number):number | undefined {
@@ -146,7 +146,7 @@ export class Terrain<S = unknown> {
 	public readonly chunks:ChunkType[] = [];
 	/** Chunks whose objects are in the world. */
 	public readonly loaded:Set<ChunkType> = new Set();
-	private readonly _byCoord = new Map<number, ChunkType | null>();
+	private readonly _byCoord = new Map<number, ChunkType | undefined>();
 	private readonly _covers:Cover[] = [];
 	private _bounds:Bounds | undefined;
 	private readonly _solids = new Map<number, readonly Bounds[] | undefined>();
@@ -191,17 +191,17 @@ export class Terrain<S = unknown> {
 	/** The chunk at a chunk coordinate: registered, else fetched (`fetch`) once; a miss is remembered. */
 	public chunkAt(cx:number, cz:number):ChunkType | undefined {
 		const key = gridKey(cx, cz);
-		let chunk = this._byCoord.get(key);
-		if (chunk === undefined) {
-			chunk = this.fetch(cx, cz) ?? null;
-			if (chunk) {
-				this.register(chunk);
-			}
-			else {
-				this._byCoord.set(key, null);
-			}
+		if (this._byCoord.has(key)) {
+			return this._byCoord.get(key);
 		}
-		return chunk ?? undefined;
+		const chunk = this.fetch(cx, cz);
+		if (chunk) {
+			this.register(chunk);
+		}
+		else {
+			this._byCoord.set(key, undefined);
+		}
+		return chunk;
 	}
 
 	/** Override to bring a chunk's tiles in on first touch (decode it, download it). Default: none, the map ends. */
@@ -512,8 +512,8 @@ export class Terrain<S = unknown> {
 	}
 
 	/** Each chunk against its fresh state (taken right after its first `spawn`), parked ones included, and the restored state still waiting for its chunk or its object. Unchanged chunks are left out. */
-	public save():Record<string, ChunkSave> {
-		const out:Record<string, ChunkSave> = {};
+	public save():{ [id:string]:ChunkSave } {
+		const out:{ [id:string]:ChunkSave } = {};
 		for (const [chunk, fresh] of this._fresh) {
 			const diff = diffState(fresh, captureObjects(this.objectsOf(chunk)));
 			if (diff.removed.length > 0 || Object.keys(diff.changed).length > 0) {
@@ -527,7 +527,7 @@ export class Terrain<S = unknown> {
 	}
 
 	/** Apply a save's chunk slices in place of what an earlier restore left waiting: now to loaded chunks, to the rest when they next load. `spawn` rebuilds an object from its `recipe`. */
-	public restore(chunks:Record<string, ChunkSave>, spawn:(recipe:unknown)=>GameObject | undefined):void {
+	public restore(chunks:{ [id:string]:ChunkSave }, spawn:(recipe:unknown)=>GameObject | undefined):void {
 		this._respawn = spawn;
 		this._pending.clear();
 		this._orphans.clear();

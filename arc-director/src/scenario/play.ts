@@ -20,6 +20,7 @@ import { nextTurn } from '../turn.js';
 import { ABILITIES, abilityHelp, FIGHTERS, FIGHT_VERBS } from './combat.js';
 import { SceneRTS } from './SceneRTS.js';
 import { SceneWorld, type Scene, type SceneRules, type SceneSpot, type SceneVerb } from './scene-world.js';
+import { uniq } from '../utils/collections.js';
 
 /** What a director staging a scene knows of each character: who it is. */
 export type SceneCtx = { id:string };
@@ -58,7 +59,7 @@ export type Scenario = Scene & SceneRules & {
 	/** A look-ahead tool `me` may call: {@link sceneSearch}. */
 	search?:SceneSearch;
 	/** The sound each verb makes, by name (`withHearing`): with it, minds hear sounds, and `act` may make others (`HearingFeature.emit`). */
-	noise?:Record<string, Sound>;
+	noise?:{ [name:string]:Sound };
 	/** Every sound made, as the scene's mindless fighters may hear it: whom it draws, and where. `heardBy` gives how loud it is at a fighter, 0 unheard. */
 	onSound?:(world:SceneWorld, from:string | Vec, sound:Sound, heardBy:(id:string)=>number)=>void;
 	/** How wide a look is (`withSight`'s `fieldOfView`); `me` faces north. Default: all around. */
@@ -207,7 +208,7 @@ function runSceneVerb(world:SceneWorld, name:string, run:Extract<SceneVerb, { ru
 	const result = (done:string | Outcome):ArcResult => (typeof done === 'string' ? { status: 'ok', verb: name, reason: done } : { status: done.ok ? 'ok' : 'failed', verb: name, reason: done.reason });
 	const who = call.character.id;
 	const stop = new AbortController();
-	const done = run(world, { who, args: call.args as Record<string, StepArg>, signal: stop.signal });
+	const done = run(world, { who, args: call.args as { [arg:string]:StepArg }, signal: stop.signal });
 	if (!(done instanceof Promise)) {
 		return result(done);
 	}
@@ -243,12 +244,12 @@ function squadSpec(s:Scenario, world:SceneWorld, verbs:string[], identity:Charac
 	// A scene nothing in which raises a cap on units has nothing to build ahead of.
 	const capped = Object.values(world.kinds).some((k) => (k.provides ?? 0) > 0);
 	const rts = RTS_COMMANDER_VERBS.filter((v) => (fights || !RTS_TACTICS.includes(v)) && (builds || !RTS_ECONOMY.includes(v)) && (capped || v !== 'supply_ahead'));
-	const command = { verbs: [...new Set([
+	const command = { verbs: uniq([
 		...verbs,
 		...STOCK_COLLECTIVE_VERBS,
 		...s.rts ? [...rts, ...s.me.as ? STOCK_UNIT_VERBS.filter((v) => v !== 'unload') : []] : [],
 		...abilitiesOf(s.me),
-	])] };
+	]) };
 	return {
 		kit: command,
 		characters: { [s.me.id]: { ...unit(s.me), kit: command, identity }, ...Object.fromEntries(Object.entries(squad).map(([id, spot]) => [id, unit(spot)])) },

@@ -14,6 +14,7 @@ import { arcJSONText, parseArc } from './arc/wire.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from './collective/collective-verbs.js';
 import { buildCatalog, dummyEntity, evaluate, SampleCache, stringifyVal, watchScore, type ExprEntity, type ExprVal } from './expr/index.js';
 import type { CatalogInputs } from './expr/natives.js';
+import { round } from './utils/numbers.js';
 
 /**
  * The conformance corpus: what the arc text, its JSON, the watch language, verb constraints and the runner mean, as
@@ -24,7 +25,7 @@ import type { CatalogInputs } from './expr/natives.js';
 const CORPUS = fileURLToPath(new URL('../src/conformance/', import.meta.url));
 const UPDATE = process.env.UPDATE_SNAPSHOTS === '1';
 
-type Rows<TIn, TOut> = { about:string; rows:(TIn & Partial<TOut>)[] } & Record<string, unknown>;
+type Rows<TIn, TOut> = { about:string; rows:(TIn & Partial<TOut>)[] } & { [key:string]:unknown };
 
 /** Every row of `name` checked against what `give` makes of its inputs now; with `UPDATE_SNAPSHOTS=1`, rewritten. */
 async function corpus<TIn extends object, TOut extends object>(name:string, give:(row:TIn, file:Rows<TIn, TOut>)=>Partial<TOut> | Promise<Partial<TOut>>, inputs:(keyof TIn)[]):Promise<void> {
@@ -68,7 +69,7 @@ type ExprWorld = {
 	me:string;
 	others:string[];
 	items:string[];
-	entities:Record<string, { point?:[number, number]; tags?:string[]; hp?:[number, number]; carries?:string[]; open?:boolean }>;
+	entities:{ [key:string]:{ point?:[number, number]; tags?:string[]; hp?:[number, number]; carries?:string[]; open?:boolean } };
 	bindings:string[];
 	events:string[];
 	nearRadius:number;
@@ -136,7 +137,7 @@ describe('conformance corpus', () => {
 			const result = evaluate(expr, catalog);
 			return result.error
 				? { error: result.error.message }
-				: { value: stringifyVal(result.value, catalog), score: Math.round(watchScore(result.value).score * 1000) / 1000 };
+				: { value: stringifyVal(result.value, catalog), score: round(watchScore(result.value).score, 3) };
 		}, ['expr']);
 	});
 

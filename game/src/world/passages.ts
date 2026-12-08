@@ -1,4 +1,5 @@
 import { inBounds, NEIGHBORS4, type GameObject } from '@arc-director/kindling';
+import { getOrAdd, sortBy } from 'arc-director/utils';
 import { Lock, Named, idOf } from '../engine/components';
 import { Interior } from '../kit/houses/interior';
 import type { DemoWorld } from '../engine/demo-world';
@@ -93,7 +94,7 @@ function passages(world:DemoWorld):Map<string, Passage> {
 					}
 					const room = roomAt(nx, nz);
 					if (room) {
-						passage.ends.set(room, [...passage.ends.get(room) ?? [], at]);
+						getOrAdd(passage.ends, room, () => []).push(at);
 					}
 					else if (!passage.cells.has(next)) {
 						passage.cells.set(next, passage.cells.size);
@@ -163,7 +164,7 @@ export function passageWhereabouts(world:DemoWorld, x:number, z:number):string |
 	const { passage, cell } = at;
 	// Steps from an end or a door to here are steps from here to it.
 	const along = (from:readonly string[]):number => stepsFrom(passage, from)[passage.cells.get(cell)!]!;
-	const ends = [...passage.ends].map(([room, cells]) => ({ room, m: meters(along(cells) + 1) })).sort((a, b) => a.m - b.m);
+	const ends = sortBy([...passage.ends].map(([room, cells]) => ({ room, m: meters(along(cells) + 1) })), (end) => end.m);
 	const what = ends.length >= 2
 		? `the passage between ${ends.map((e) => e.room).join(' and ')}`
 		: ends.length === 1 ? `a passage off ${ends[0]!.room}` : 'a passage';
@@ -171,7 +172,7 @@ export function passageWhereabouts(world:DemoWorld, x:number, z:number):string |
 	if (ends.length > 0) {
 		lines.push(`${ends.map((e) => `${e.room} is ${e.m}m along it`).join('; ')}.`);
 	}
-	const doors = [...passage.doors].map(([go, beside]) => ({ go, m: meters(along([beside])) })).sort((a, b) => a.m - b.m);
+	const doors = sortBy([...passage.doors].map(([go, beside]) => ({ go, m: meters(along([beside])) })), (door) => door.m);
 	if (doors.length > 0) {
 		lines.push(`Doors on it: ${doors.map((d) => `${doorWord(d.go)} ${d.m}m along it`).join('; ')}.`);
 	}

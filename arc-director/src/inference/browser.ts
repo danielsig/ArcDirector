@@ -8,6 +8,8 @@ import { showLoadingBar, type LoadingBarOptions } from './loading-bar.js';
 import type { ModelInfo } from './models.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { ModelProvider, providerShortcuts, type ModelSpec, type ProviderConfig } from '../director/ModelProvider.js';
+import { range, uniq } from '../utils/collections.js';
+import { clamp } from '../utils/numbers.js';
 
 /**
  * ArcDirector's own models, trained on its prompts: `addWllama({ models: { main: Skaldic.Gemma4E4B } })` runs one.
@@ -20,7 +22,7 @@ export const Skaldic = { Gemma4E4B: 'skaldic-gemma-4-e4b', Laya: 'skaldic-laya' 
 export type Skaldic = (typeof Skaldic)[keyof typeof Skaldic];
 
 /** Each Skaldic model's browser build (Q4_K_M split into files a browser can hold; Laya's Q8_0), pinned to its `v1` release. */
-export const SKALDIC_BROWSER_MODELS:Readonly<Record<Skaldic, string>> = {
+export const SKALDIC_BROWSER_MODELS:{ readonly [model in Skaldic]:string } = {
 	[Skaldic.Gemma4E4B]: 'https://huggingface.co/arc-director/Skaldic-Gemma-4-E4B/resolve/v1/browser/skaldic-gemma-4-e4b-Q4_K_M-00001-of-00009.gguf',
 	[Skaldic.Laya]: 'https://huggingface.co/arc-director/Skaldic-Laya/resolve/v1/skaldic-laya-Q8_0.gguf',
 };
@@ -70,9 +72,9 @@ export type WllamaEngine = {
 	loadModel(parts:Blob[], params:LoadParams):Promise<void>;
 	// eslint-disable-next-line no-restricted-syntax -- wllama's own name
 	loadModelFromUrl(url:string, params:LoadParams & { useCache?:boolean; progressCallback?:(p:{ loaded:number; total:number })=>void; signal?:AbortSignal }):Promise<void>;
-	createChatCompletion(params:Record<string, unknown>):Promise<unknown>;
-	createSystemOne(params:Record<string, unknown>):Promise<unknown>;
-	getModelMetadata():{ meta:Record<string, string> };
+	createChatCompletion(params:{ [key:string]:unknown }):Promise<unknown>;
+	createSystemOne(params:{ [key:string]:unknown }):Promise<unknown>;
+	getModelMetadata():{ meta:{ [key:string]:string } };
 	exit():Promise<void>;
 };
 
@@ -149,11 +151,11 @@ export class BrowserProvider implements InferenceProvider {
 	private _loadLines:string[] = [];
 	/** A model that cannot load as its settings say, by model: tried again only once they change, or on `download`. */
 	private readonly _failed = new Map<string, { key:string; error:Error }>();
-	/** Each model's {@link contextCap}, once read from its stored header: null when the header does not say. */
-	private readonly _caps = new Map<string, number | null>();
+	/** Each model's {@link contextCap}, once read from its stored header: undefined when the header does not say. */
+	private readonly _caps = new Map<string, number | undefined>();
 	/** The model loading or loaded now, and the settings it loaded with. */
 	private _current:{ model:string; key:string; ready:Promise<WllamaEngine> } | undefined;
-	private _loaded:string | null = null;
+	private _loaded:string | undefined;
 	private readonly _fetch:typeof fetch;
 	/** Whether each model loaded so far has a decision head, read from its GGUF. */
 	private readonly _decides = new Map<string, boolean>();
@@ -187,13 +189,13 @@ export class BrowserProvider implements InferenceProvider {
 	}
 
 	/**
-	 * Why models cannot run well in this browser, and how the player can fix it, or null when they can: a short first
+	 * Why models cannot run well in this browser, and how the player can fix it, or undefined when they can: a short first
 	 * line, then what to do. Ask before offering a download. Without JSPI and 64-bit memory wllama turns WebGPU off
 	 * and the model crawls on the CPU (Firefox by default; Safari has wllama's slower compat build instead). With them
 	 * but no GPU, the browser has turned it off, most often after the GPU crashed, until the browser restarts. Either
 	 * way the second line names what to try instead (see `tryOtherBrowser`).
 	 */
-	public static async unsupported():Promise<string | null> {
+	public static async unsupported():Promise<string | undefined> {
 		const agent = userAgent();
 		const firefox = FIREFOX.test(agent);
 		const elsewhere = tryOtherBrowser();
@@ -206,12 +208,12 @@ export class BrowserProvider implements InferenceProvider {
 		if (!fastWasm() && !/Version\/[\d.]+.*Safari/.test(agent)) {
 			return `This browser is too old to run AI models on the graphics card.\n${elsewhere}`;
 		}
-		return await gpuAdapter() ? null : 'Your browser has turned off the graphics card, most often after a crash.\n'
+		return await gpuAdapter() ? undefined : 'Your browser has turned off the graphics card, most often after a crash.\n'
 			+ `Quit the browser completely and open it again. ${elsewhere}`;
 	}
 
-	/** The model on the GPU now, as it was named, or null. */
-	public get loadedModel():string | null {
+	/** The model on the GPU now, as it was named, or undefined. */
+	public get loadedModel():string | undefined {
 		return this._loaded;
 	}
 
@@ -247,7 +249,7 @@ export class BrowserProvider implements InferenceProvider {
 		if (this._current?.model === model) {
 			const ready = this._current.ready;
 			this._current = undefined;
-			this._loaded = null;
+			this._loaded = undefined;
 			await ready.then((w) => w.exit(), () => undefined);
 		}
 		this._downloads.delete(model);
@@ -309,7 +311,7 @@ export class BrowserProvider implements InferenceProvider {
 			if (!isCrash(err)) {
 				throw err;
 			}
-			const why = [err instanceof Error ? err.message : String(err), ...new Set([...this._loadLines, ...this._lines])].join(' | ').slice(0, CRASH_CHARS);
+			const why = [err instanceof Error ? err.message : String(err), ...uniq([...this._loadLines, ...this._lines])].join(' | ').slice(0, CRASH_CHARS);
 			// Several thoughts die with one engine; only the first drops it, not the one that replaced it.
 			if (this._wllama === engine) {
 				this.discard();
@@ -323,7 +325,7 @@ export class BrowserProvider implements InferenceProvider {
 		const engine = this._wllama;
 		this._wllama = undefined;
 		this._current = undefined;
-		this._loaded = null;
+		this._loaded = undefined;
 		this._downloads.clear();
 		void engine?.then((w) => w.exit()).catch(() => undefined);
 	}
@@ -345,7 +347,7 @@ export class BrowserProvider implements InferenceProvider {
 		// Started a step later, so the load can rename `current` as the cap it learns changes its params.
 		const ready = Promise.resolve().then(async () => {
 			await previous?.then((w) => w.exit(), () => undefined);
-			this._loaded = null;
+			this._loaded = undefined;
 			const wllama = await this.wllama();
 			// A stored model's cap is known before it loads; a downloading one's only once the store holds it whole,
 			// so it loads again if the cap cuts its context.
@@ -385,7 +387,7 @@ export class BrowserProvider implements InferenceProvider {
 	private params(model:string):LoadParams {
 		const settings = this._settings.get(model);
 		// llama.cpp's `LLAMA_MAX_SEQ`: the engine fails to load with more.
-		const parallel = Math.min(256, Math.max(1, settings?.maxParallel ?? 1));
+		const parallel = clamp(settings?.maxParallel ?? 1, 1, 256);
 		return {
 			n_ctx: contextToLoad(settings?.contextLength ?? DEFAULT_CONTEXT, parallel, this._caps.get(model)),
 			n_parallel: parallel,
@@ -549,7 +551,7 @@ export function inPageFetch(engine:()=>Promise<WllamaEngine> | undefined):typeof
 		if (!route || init?.method !== 'POST' || !ready) {
 			return new Response('not found', { status: 404 });
 		}
-		const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+		const body = JSON.parse(String(init.body)) as { [key:string]:unknown };
 		if (route === 'systemone') {
 			return json(await (await ready).createSystemOne({ state: body['state'], questions: body['questions'] }));
 		}
@@ -589,16 +591,16 @@ function describe(value:unknown):string {
 }
 
 /**
- * Why a load left no model to answer with, from the engine's {@link LOAD_LINE}s, or null when it loaded: wllama
+ * Why a load left no model to answer with, from the engine's {@link LOAD_LINE}s, or undefined when it loaded: wllama
  * resolves a load that llama.cpp failed, and the first request then aborts the engine. A model with no layer on the
  * GPU fails too: on the CPU it is far too slow to think with, and too big for the page's memory besides.
  */
-export function loadFailure(lines:readonly string[]):string | null {
+export function loadFailure(lines:readonly string[]):string | undefined {
 	const why = lines.join(' | ');
 	if (lines.some((line) => OFFLOADED.exec(line)?.[1] === '0')) {
 		return `the model in the page got no GPU, and on the CPU it is far too slow: ${why}`;
 	}
-	return lines.some((line) => line.includes('failed to load model')) ? `the model in the page could not load: ${why}` : null;
+	return lines.some((line) => line.includes('failed to load model')) ? `the model in the page could not load: ${why}` : undefined;
 }
 
 /** Whether the loaded model is a decision model: its GGUF names a decision head (Laya's). */
@@ -650,19 +652,19 @@ function tooSlow(perSecond:number):string {
  * {@link CONTEXT_BLOCK}s, since llama.cpp would round it up past the cap. Each share is one block at least, so past
  * `cap / CONTEXT_BLOCK` thoughts the whole goes over the cap.
  */
-export function contextToLoad(contextLength:number, parallel:number, cap:number | null = null):number {
+export function contextToLoad(contextLength:number, parallel:number, cap?:number):number {
 	const share = contextPerSlot(Math.min(contextLength, cap ?? Infinity), parallel);
 	return Math.max(1, Math.floor(share / CONTEXT_BLOCK)) * CONTEXT_BLOCK * parallel;
 }
 
 /**
- * The most tokens a model's cache may hold, all its thoughts together, from its GGUF metadata, or null when it does not
+ * The most tokens a model's cache may hold, all its thoughts together, from its GGUF metadata, or undefined when it does not
  * say: past it, moving a reused cached chunk re-ropes the whole cache, every thought's share, in one ggml-webgpu dispatch
  * of more workgroups than WebGPU allows (`Dispatch workgroup count X (65536) exceeds max compute workgroups per
  * dimension (65535)`), which kills the engine. ggml-webgpu does not split that dispatch (wllama 3.8.1). A whole number
  * of reuse chunks: 16 128 for the default browser model.
  */
-export function contextCap(meta:ReadonlyMap<string, string | number>):number | null {
+export function contextCap(meta:ReadonlyMap<string, string | number>):number | undefined {
 	const arch = meta.get('general.architecture');
 	const num = (key:string):number => {
 		const value = meta.get(`${String(arch)}.${key}`);
@@ -671,7 +673,7 @@ export function contextCap(meta:ReadonlyMap<string, string | number>):number | n
 	const heads = num('attention.head_count_kv') || num('attention.head_count');
 	const width = Math.max(num('attention.key_length'), num('attention.value_length')) || num('embedding_length') / (num('attention.head_count') || 1);
 	if (!heads || !width) {
-		return null;
+		return undefined;
 	}
 	return Math.floor(MAX_WORKGROUPS * WORKGROUP / (heads * width) / CACHE_REUSE_CHUNK) * CACHE_REUSE_CHUNK;
 }
@@ -694,7 +696,7 @@ function modelParts(model:string):string[] {
 		return [model];
 	}
 	const count = Number(split[2]);
-	return Array.from({ length: count }, (element, i) => model.replace(split[0], `-${String(i + 1).padStart(5, '0')}-of-${split[2]}.gguf`));
+	return range(count).map((i) => model.replace(split[0], `-${String(i + 1).padStart(5, '0')}-of-${split[2]}.gguf`));
 }
 
 /**
@@ -742,13 +744,13 @@ function gb(bytes:number):string {
 
 type GPUAdapter = { features:{ has(name:string):boolean } };
 
-let adapter:Promise<GPUAdapter | null> | undefined;
+let adapter:Promise<GPUAdapter | undefined> | undefined;
 
-/** The GPU WebGPU gives, or null when there is no WebGPU or it gives none. */
-function gpuAdapter():Promise<GPUAdapter | null> {
+/** The GPU WebGPU gives, or undefined when there is no WebGPU or it gives none. */
+function gpuAdapter():Promise<GPUAdapter | undefined> {
 	type GPU = { requestAdapter(opts:{ powerPreference:string }):Promise<GPUAdapter | null> };
 	const gpu = (globalThis as { navigator?:{ gpu?:GPU } }).navigator?.gpu;
-	adapter ??= gpu ? gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null) : Promise.resolve(null);
+	adapter ??= gpu ? gpu.requestAdapter({ powerPreference: 'high-performance' }).then((found) => found ?? undefined, () => undefined) : Promise.resolve(undefined);
 	return adapter;
 }
 

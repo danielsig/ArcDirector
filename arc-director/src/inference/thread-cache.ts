@@ -21,7 +21,7 @@ function contentEqual(a:ChatContent | undefined, b:ChatContent | undefined):bool
 	if (a === b) {
 		return true;
 	}
-	if (a === null || b === null || a === undefined || b === undefined) {
+	if (a === undefined || b === undefined) {
 		return a === b;
 	}
 	if (typeof a === 'string' || typeof b === 'string') {

@@ -123,7 +123,7 @@ function teleport(session:Session, id:string, x:number, z:number):{ at:[number, 
 }
 
 /** Who thinks for `character`: its own mind (in a collective too), its collective's, or no one. */
-function mindKind(character:{ mind:object | null; thinksForItself:boolean }):CharacterRow['mind'] {
+function mindKind(character:{ mind?:object; thinksForItself:boolean }):CharacterRow['mind'] {
 	return character.thinksForItself ? 'own' : character.mind ? 'collective' : 'none';
 }
 
@@ -180,8 +180,8 @@ function setCollective(session:Session, id:string, to:string | null):unknown {
 	if (!character) {
 		throw new Error(`no character ${id}`);
 	}
-	const collective = to === null ? null : session.director.arc?.collective(to);
-	if (collective === undefined) {
+	const collective = to === null ? undefined : session.director.arc?.collective(to);
+	if (to !== null && collective === undefined) {
 		throw new Error(`no collective ${to}`);
 	}
 	character.collective = collective;

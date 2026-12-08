@@ -25,6 +25,7 @@ import { PriorityMindQueue, type MindQueue, type ThoughtReason, type ThoughtRow 
 import { FAILED_ARC_SCORE } from '../think/scheduler.js';
 import { callEach, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type VerbCall, type VerbHandler } from './director-types.js';
 import { ModelRegistry, type LiveModel } from './model-registry.js';
+import { ModelRole } from './ModelRole.js';
 import type { ModelProvider } from './ModelProvider.js';
 import type { JsonValue } from '../json.js';
 import type { MemoryJSON } from '../memory/store.js';
@@ -42,6 +43,7 @@ import { WorldVerbsFeature } from '../world/WorldVerbsFeature.js';
 import { Runners, collectiveOf, ownMindOf } from './Runners.js';
 import { Dispatcher } from './Dispatcher.js';
 import { isConditionMet, Watches } from './Watches.js';
+import { compact, mapValues, uniq } from '../utils/collections.js';
 
 /** What `choose` is asking, and of whom: what `withChoose`'s sections read. */
 export interface ChooseAsk<TCtx = unknown> {
@@ -49,7 +51,7 @@ export interface ChooseAsk<TCtx = unknown> {
 	/** Its goal, its holes filled. */
 	goal:string;
 	/** Each choice as the System One reads it, by name. */
-	criteria:Readonly<Record<string, string>>;
+	criteria:{ readonly [criterion:string]:string };
 }
 
 /** What a System One reads before `choose` picks: each default a switch, `true` unless set `false`, then the game's own. */
@@ -65,13 +67,13 @@ const RETRY_SECONDS = 3;
 
 /** A save of the whole director: every runner, every memory, each feature's state and the clock (`ArcDirector.toJSON`). */
 export type DirectorJSON = {
-	characters:Record<string, CharacterJSON>;
-	collectives:Record<string, CollectiveJSON>;
-	gamemasters?:Record<string, GamemasterJSON>;
+	characters:{ [id:string]:CharacterJSON };
+	collectives:{ [id:string]:CollectiveJSON };
+	gamemasters?:{ [id:string]:GamemasterJSON };
 	/** Every memory of the runners, once each, with who knows it. */
 	memories:MemoryJSON[];
 	/** Each feature's own state, by its `saveKey` (`Feature.toJSON`): the open offers, the feelings shown. */
-	features?:Record<string, JsonValue>;
+	features?:{ [key:string]:JsonValue };
 	/** The director's `time`, which every time in the save is on. */
 	time?:number;
 };
@@ -88,9 +90,9 @@ export type DirectorFields<TCtx> = {
 	/** Whether a thought of mind `mindID` is due: queued, or ready and waiting for a slot of its model; with `except`, one for another reason. */
 	thoughtDue:(mindID:string, except?:ThoughtReason)=>boolean;
 	/** Asks a runner's System One which of `choices` serves `goal`, the one way it is asked (`RunnerDeps.systemOne`). */
-	pick:(runner:ArcRunner<TCtx>, goal:string, choices:Record<string, Arc | string>, last?:LastChoice)=>Promise<string>;
-	/** The model role a runner's System One is, or null for none. */
-	systemOneOf:(runner:ArcRunner<TCtx>)=>string | null;
+	pick:(runner:ArcRunner<TCtx>, goal:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice)=>Promise<string>;
+	/** The model role a runner's System One is, or undefined for none. */
+	systemOneOf:(runner:ArcRunner<TCtx>)=>string | undefined;
 	/** The game's rules as `mind` reads them (`withRules`). */
 	rulesFor:(mind:Mind<TCtx>)=>string[];
 	/** Whether `failure` goes back for repair (`withFailedStepRepair`). */
@@ -461,17 +463,17 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * What `id`'s System One would be asked now to pick among `choices` (arcs, or arc text), as `choose` words it
 	 * ({@link choicePrompt}); undefined when none can run. `doing` and `last` stand in for its verb and last choice.
 	 */
-	public choiceQuestion(id:string, choices:Record<string, Arc | string>, { doing, last }:{ doing?:string; last?:LastChoice } = {}):ChoicePrompt | undefined {
+	public choiceQuestion(id:string, choices:{ [choice:string]:Arc | string }, { doing, last }:{ doing?:string; last?:LastChoice } = {}):ChoicePrompt | undefined {
 		const runner = this.character(id) ?? this.collective(id);
 		if (!runner) {
 			throw new Error(`no character or collective ${id}`);
 		}
-		const arcs = Object.fromEntries(Object.entries(choices).map(([name, arc]) => [name, typeof arc === 'string' ? parseArcText(arc, this.verbs) : arc]));
+		const arcs = mapValues(choices, (arc) => (typeof arc === 'string' ? parseArcText(arc, this.verbs) : arc));
 		return this.choiceQuestionOf(runner, withLoneWait(arcs), doing ?? runner.verb, last);
 	}
 
 	/** The question for `choices`, each its Arc or the line a game's own code goes by, with what `withChoose` adds. */
-	private choiceQuestionOf(runner:ArcRunner<TCtx>, choices:Record<string, Arc | string>, verb:string, last:LastChoice | undefined, goal = ''):ChoicePrompt | undefined {
+	private choiceQuestionOf(runner:ArcRunner<TCtx>, choices:{ [choice:string]:Arc | string }, verb:string, last:LastChoice | undefined, goal = ''):ChoicePrompt | undefined {
 		const { state = true, targets = true, ...sections } = this._choose;
 		const prompt = choicePrompt({ id: runner.id, verb, last, catalog: runner.catalog?.(), choices, verbs: this.verbs, targets });
 		return prompt && { ...prompt, state: sectionsOf({ state: state ? prompt.state : undefined }, sections, { runner, goal, criteria: prompt.criteria }).join('\n') };
@@ -580,17 +582,16 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/**
-	 * The name of a runner's System One: the one its spec names, else its collective's, else the default. A spec's
-	 * `null` means none there, whatever the default is.
+	 * The name of a runner's System One: the one its spec names, else its collective's, else the default; nothing for
+	 * none. A spec's {@link ModelRole.None} means none there, whatever the default is.
 	 */
-	private systemOneOf(runner:ArcRunner<TCtx>):string | null {
+	private systemOneOf(runner:ArcRunner<TCtx>):string | undefined {
 		const specs = [
 			this._runners.rows.get(runner.id)?.spec,
 			runner instanceof Character && runner.collective ? this._runners.rows.get(runner.collective.id)?.spec : undefined,
 		];
-		const assigned = specs.find((spec) => spec?.systemOne !== undefined)?.systemOne;
-		const name = assigned === undefined ? this.models.defaultSystemOne : assigned;
-		return name && this.models.has(name) ? name : null;
+		const name = specs.find((spec) => spec?.systemOne !== undefined)?.systemOne ?? this.models.defaultSystemOne;
+		return name !== ModelRole.None && this.models.has(name) ? name : undefined;
 	}
 
 	/**
@@ -599,7 +600,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * left the pick fails unasked. The runner's own System One answers first; when it fails or names no choice, every
 	 * other System One in turn, then the runner's chat model. One that failed rests a while. Each pick is logged.
 	 */
-	private async pick(runner:ArcRunner<TCtx>, written:string, choices:Record<string, Arc | string>, last?:LastChoice):Promise<string> {
+	private async pick(runner:ArcRunner<TCtx>, written:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice):Promise<string> {
 		const own = this.systemOneOf(runner);
 		if (!own) {
 			throw new Error('System One is off');
@@ -841,7 +842,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * ones. Each gets its args and the catalog it runs in: `me`, and `point(who)` to measure where someone is (as if
 	 * `me` stood where a verb asks). A second call replaces the first.
 	 */
-	public withFunctions(functions:Record<string, NativeFn>):this {
+	public withFunctions(functions:{ [name:string]:NativeFn }):this {
 		this._watches.functions = functions;
 		return this;
 	}
@@ -1076,21 +1077,21 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	/**
 	 * The whole director as a save: every runner, every memory, each feature's state and the clock, each name book pruned
 	 * first. Restore it with `load`. As JSON holds it: ±Infinity as the largest number (a memory that never fades still
-	 * never fades), NaN as null (unset).
+	 * never fades), and NaN left out (unset).
 	 */
 	public toJSON():DirectorJSON {
 		for (const mind of this.minds()) {
 			mind.pruneNames();
 		}
-		const characters:Record<string, CharacterJSON> = {};
+		const characters:{ [id:string]:CharacterJSON } = {};
 		for (const character of this.characters()) {
 			characters[character.id] = character.toJSON();
 		}
-		const collectives:Record<string, CollectiveJSON> = {};
+		const collectives:{ [id:string]:CollectiveJSON } = {};
 		for (const collective of this.collectives()) {
 			collectives[collective.id] = collective.toJSON();
 		}
-		const features:Record<string, JsonValue> = {};
+		const features:{ [key:string]:unknown } = {};
 		for (const feature of this._features) {
 			const json = feature.saveKey === undefined ? undefined : feature.toJSON();
 			if (json !== undefined) {
@@ -1098,8 +1099,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			}
 		}
 		const gamemasters = Object.fromEntries(this.gamemasters().map((gamemaster) => [gamemaster.id, gamemaster.toJSON()]));
-		const saved:DirectorJSON = { characters, collectives, gamemasters, memories: this._runners.pool.toJSON(), features, time: this._time };
-		return JSON.parse(JSON.stringify(saved, (key, value:unknown) => (value === Infinity ? Number.MAX_VALUE : value === -Infinity ? -Number.MAX_VALUE : value))) as DirectorJSON;
+		const saved = { characters, collectives, gamemasters, memories: this._runners.pool.toJSON(), features, time: this._time };
+		return JSON.parse(JSON.stringify(saved, (key, value:unknown) => (value === Infinity ? Number.MAX_VALUE : value === -Infinity ? -Number.MAX_VALUE : Number.isNaN(value) ? undefined : value))) as DirectorJSON;
 	}
 
 	/**
@@ -1125,14 +1126,14 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 */
 	public pushEvent(event:MindEvent):void {
 		const timestamp = event.timestamp ?? this._time;
-		const who = event.who ?? [...new Set(idsIn(namedText(event.text)))];
+		const who = event.who ?? uniq(idsIn(namedText(event.text)));
 		const all = event.knownBy === 'everyone' || (event.knownBy === undefined && who.length === 0);
 		const perceives = (id:string):boolean => {
 			if (all || Array.isArray(event.knownBy)) {
 				return all || event.knownBy!.includes(id);
 			}
 			const character = this.character(id);
-			const says = character ? this._features.map((feature) => feature.perceives(character, event, who)).filter((say) => say !== undefined) : [false];
+			const says = character ? compact(this._features.map((feature) => feature.perceives(character, event, who))) : [false];
 			return who.includes(id) || says.length === 0 || says.includes(true);
 		};
 		for (const mind of this.minds()) {
@@ -1251,7 +1252,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		}
 		const first = firstStartable(createArcSession(opts));
 		const commander = runner instanceof Character && !!runner.collective;
-		const mind = runner.isVoice && !commander ? runner.mind : null;
+		const mind = runner.isVoice && !commander ? runner.mind : undefined;
 		if (first && !(mind && this.thoughtWaiting(mind.id))) {
 			internalsOf(runner).beginLaw(first, opts);
 		}

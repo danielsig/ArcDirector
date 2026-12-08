@@ -1,5 +1,6 @@
 import { Time, distanceXZ, yawToForward, type GameObject } from '@arc-director/kindling';
 import { showNamingText, type ArcResult, type SpeechUtterance, type VerbCall, sameWords } from 'arc-director';
+import { sortBy, upperFirst } from 'arc-director/utils';
 import { HumanBody, Named, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { coinsOf } from '../items/wallet';
@@ -49,8 +50,7 @@ export function nearbyTalkPeers(world:DemoWorld, speakerID:string):string[] {
 			hits.push({ name: idOf(go), d });
 		}
 	}
-	hits.sort((a, b) => a.d - b.d);
-	return hits.map((h) => h.name);
+	return sortBy(hits, (h) => h.d).map((h) => h.name);
 }
 
 /** Of `ids`, the one `speakerID` faces: nearest a point a meter in front of it, along its facing. */
@@ -236,8 +236,8 @@ export function noteAct(host:GameHost, call:VerbCall<CharacterCtx>, result:ArcRe
 	pushChat(host, idOf(self), actText(result.verb ?? call.verb, call.args, result.reason && showNamingText(result.reason)), to, 'did');
 }
 
-function actText(verb:string, args:Record<string, unknown>, reason?:string):string {
-	const title = (typeof args.action === 'string' ? args.action : verb).split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+function actText(verb:string, args:{ [key:string]:unknown }, reason?:string):string {
+	const title = (typeof args.action === 'string' ? args.action : verb).split('_').map(upperFirst).join(' ');
 	if (verb === 'offer') {
 		return reason ?? title;
 	}

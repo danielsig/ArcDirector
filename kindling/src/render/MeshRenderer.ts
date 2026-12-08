@@ -10,9 +10,9 @@ export class MeshRenderer extends Component {
 	public visible = true;
 	public shaderInserts:ShaderInsert[] = [];
 	public shaderUniforms:ShaderUniforms = {};
-	public mesh:THREE.Object3D | null = null;
+	public mesh:THREE.Object3D | undefined;
 
-	private _builtID:string | null = null;
+	private _builtID:string | undefined;
 	private _painted:number | undefined = undefined;
 
 	public override update(dt:number):void {
@@ -74,8 +74,8 @@ export class MeshRenderer extends Component {
 
 	private dropMesh():void {
 		this.mesh?.removeFromParent();
-		this.mesh = null;
-		this._builtID = null;
+		this.mesh = undefined;
+		this._builtID = undefined;
 		this._painted = undefined;
 	}
 

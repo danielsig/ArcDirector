@@ -1,6 +1,6 @@
 import { MeshRenderer, Time, humanBone, distanceXZ, type GameObject, type Renderer } from '@arc-director/kindling';
 import * as THREE from 'three';
-import { markRaw } from 'vue';
+import { avg, clamp, isEqual, maxBy } from 'arc-director/utils';
 import { PlayerInput } from '../characters/PlayerInput';
 import { lookYaw } from '../characters/look-yaw';
 import { Seated } from '../characters/Seated';
@@ -77,7 +77,7 @@ function rebuildMinimap(world:DemoWorld, hud:HudView, x:number, z:number):void {
 	m.originZ = originZ;
 	m.width = side;
 	m.height = side;
-	m.cells = markRaw(cells);
+	m.cells = Object.freeze(cells);
 	m.tileRev += 1;
 }
 
@@ -587,7 +587,7 @@ function screenX(world:DemoWorld, view:Renderer, side:SceneGoalSide | undefined)
 			xs.push(screen.x);
 		}
 	}
-	return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined;
+	return avg(xs);
 }
 
 function hudSide(side:SceneGoalSide | undefined):HudGoalSide {
@@ -595,7 +595,7 @@ function hudSide(side:SceneGoalSide | undefined):HudGoalSide {
 		color: side?.color ?? 'gold',
 		goals: (side?.goals ?? []).map((goal) => ({
 			name: goal.name,
-			progress: Math.round(Math.max(0, Math.min(1, goal.progress)) * GOAL_STEPS) / GOAL_STEPS,
+			progress: Math.round(clamp(goal.progress, 0, 1) * GOAL_STEPS) / GOAL_STEPS,
 		})),
 		now: side?.now,
 	};
@@ -618,7 +618,7 @@ export function patchGoals(world:DemoWorld, hud:HudFrame, view:Renderer, goals:S
 	if (shown.goalsSwapped) {
 		[next.left, next.right] = [next.right, next.left];
 	}
-	if (JSON.stringify(next) !== JSON.stringify(hud.goals)) {
+	if (!isEqual(next, hud.goals)) {
 		hud.goals = next;
 	}
 }
@@ -722,7 +722,7 @@ export function patchInspect(world:DemoWorld, hud:HudFrame, view:Renderer, host:
 	const id = idOf(go);
 	const left = screen.x < view.canvas.clientWidth / 2;
 	const persona = host.arc?.character(id)?.persona;
-	const goal = [...(persona?.goals ?? [])].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))[0]?.text ?? '';
+	const goal = maxBy(persona?.goals ?? [], (g) => g.priority ?? 0)?.text ?? '';
 	const next:HudInspect = {
 		id,
 		name: id,
@@ -736,7 +736,7 @@ export function patchInspect(world:DemoWorld, hud:HudFrame, view:Renderer, host:
 		y: Math.round(screen.y),
 		side: left ? 'left' : 'right',
 	};
-	if (JSON.stringify(next) !== JSON.stringify(hud.inspect)) {
+	if (!isEqual(next, hud.inspect)) {
 		hud.inspect = next;
 	}
 }

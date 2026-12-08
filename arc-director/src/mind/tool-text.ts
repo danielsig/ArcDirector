@@ -3,7 +3,7 @@ import type { ToolDef } from '../inference/provider.js';
 import { splitTop } from '../arc/tool-syntax.js';
 
 /** A tool call a model wrote as text where the Arc goes, instead of calling the tool. */
-export type WrittenToolCall = { name:string; args:Record<string, unknown> };
+export type WrittenToolCall = { name:string; args:{ [key:string]:unknown } };
 
 /** Opens a tool call at the start of the reply, a line, or after a join: `earshot(`, `call:observe{`, `tool:recall {`, `call recall(`. */
 const HEAD = /(^|\n|&&|\|\||;)(\s*)(?:(?:call|tool)(?:\s*:\s*|\s+))?([A-Za-z_]\w*)\s*([({])/g;
@@ -120,7 +120,7 @@ function closing(s:string, open:number):number {
 }
 
 /** `k=v, k2:v2`, or one lone value for `first`. Quoted values lose their quotes; numbers become numbers. */
-function argsOf(body:string, braces:boolean, first:string | undefined):Record<string, unknown> {
+function argsOf(body:string, braces:boolean, first:string | undefined):{ [key:string]:unknown } {
 	const text = body.trim();
 	if (!text) {
 		return {};
@@ -128,7 +128,7 @@ function argsOf(body:string, braces:boolean, first:string | undefined):Record<st
 	if (!braces && !/^[A-Za-z_]\w*\s*[:=](?!=)/.test(text)) {
 		return first ? { [first]: valueOf(text) } : {};
 	}
-	const args:Record<string, unknown> = {};
+	const args:{ [key:string]:unknown } = {};
 	for (const part of splitTop(text)) {
 		const m = /^\s*([A-Za-z_]\w*)\s*[:=](?!=)\s*([\s\S]*)$/.exec(part);
 		if (m) {
@@ -162,7 +162,7 @@ function tidyJoins(s:string):string {
 /** Each tool by name, with the arg a lone written value fills: its first required one, else its first. */
 export function toolFirstArgs(tools:readonly ToolDef[]):Map<string, string | undefined> {
 	return new Map(tools.map((tool) => {
-		const schema = tool.parameters as { required?:string[]; properties?:Record<string, unknown> };
+		const schema = tool.parameters as { required?:string[]; properties?:{ [key:string]:unknown } };
 		return [tool.name, schema.required?.[0] ?? Object.keys(schema.properties ?? {})[0]];
 	}));
 }

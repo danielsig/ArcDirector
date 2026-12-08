@@ -10,7 +10,7 @@ import { WORKSHOP } from './workshop/workshop-scene';
 export const MENU_SCENES:Scene[] = [COMBAT, MARKETPLACE, GLEN, DUNGEON];
 
 /** Every scene by id: the menu's, and those only a `scene` link opens (the workshop and the camp, which have no menu still). */
-export const SCENES:Record<string, Scene> = Object.fromEntries([...MENU_SCENES, WORKSHOP, CAMP].map((scene) => [scene.id, scene]));
+export const SCENES:{ [name:string]:Scene } = Object.fromEntries([...MENU_SCENES, WORKSHOP, CAMP].map((scene) => [scene.id, scene]));
 
 export const DEFAULT_SCENE_ID = DUNGEON.id;
 

@@ -1,5 +1,6 @@
 import { Component, type XZ } from '@arc-director/kindling';
 import type { ExprVal } from 'arc-director';
+import { sumBy } from 'arc-director/utils';
 import { Order } from './order';
 import type { GameHost } from '../director/adapter';
 
@@ -62,8 +63,8 @@ export class CameraFocus extends Component {
 			return null;
 		}
 		return {
-			x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
-			z: points.reduce((sum, p) => sum + p.z, 0) / points.length,
+			x: sumBy(points, (p) => p.x) / points.length,
+			z: sumBy(points, (p) => p.z) / points.length,
 		};
 	}
 }

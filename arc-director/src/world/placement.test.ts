@@ -6,8 +6,8 @@ import { Medium, type HostWorld, type Pose, type Shape } from './world-types.js'
 
 /** A Three.js world (−Z north, +Y up) with a Table two wide and one deep, facing east, and the ground raised to 2 east of x = 5. */
 function room() {
-	const poses:Record<string, Pose> = { Table: { point: [0, 0, 0], facing: [1, 0, 0] }, Post: { point: [10, 2, 0] } };
-	const shapes:Record<string, Shape[]> = { Table: [{ type: 'box', extent: [2, 1, 1], center: [0, 0.5, 0] }] };
+	const poses:{ [name:string]:Pose } = { Table: { point: [0, 0, 0], facing: [1, 0, 0] }, Post: { point: [10, 2, 0] } };
+	const shapes:{ [name:string]:Shape[] } = { Table: [{ type: 'box', extent: [2, 1, 1], center: [0, 0.5, 0] }] };
 	const world = {
 		find: (id:string) => (poses[id] ? id : undefined),
 		geometry: {

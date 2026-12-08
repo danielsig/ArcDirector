@@ -14,7 +14,7 @@ import { geometryKernels } from './geometry-kernels.js';
 import { Mover, type Crowd, type ServingSpot } from './mover.js';
 import { awayGoal, findRoute, groupGoal, memoWorld, pointGoal, scout, type Blocked, type Route, type RouteWorld } from './route.js';
 import type { Deal } from './deal.js';
-import type { HostWorld, Transfer, Vec } from './world-types.js';
+import { TransferKind, type HostWorld, type Transfer, type Vec } from './world-types.js';
 import { Axes } from './axes.js';
 import { PAGE_AXES } from '../testing/open-world.js';
 import type { SeenObject } from '../perception/perception-types.js';
@@ -24,6 +24,7 @@ import { wanderLeg } from './world-verbs.js';
 import { TalkFeature } from '../mind/TalkFeature.js';
 import { WorldVerbsFeature } from './WorldVerbsFeature.js';
 import { internalsOf } from '../internals.js';
+import { range, sum } from '../utils/collections.js';
 
 type Ctx = { id:string };
 
@@ -42,7 +43,7 @@ class Grid {
 	public readonly carry = new Map<string, string>();
 	/** Who owns what: a thing nobody carries (a house) is given by its owner changing. */
 	public readonly owner = new Map<string, string>();
-	public readonly steering = new Map<string, Vec | null>();
+	public readonly steering = new Map<string, Vec>();
 	public doorLocked = false;
 	public canOffer:(character:string, other:string)=>boolean = () => true;
 	public canSee:(character:string, target:string)=>boolean = () => true;
@@ -61,7 +62,7 @@ class Grid {
 	public step(dt:number):void {
 		for (const [id, to] of this.steering) {
 			const point = this.point.get(id);
-			if (!to || !point) {
+			if (!point) {
 				continue;
 			}
 			const gap = distance(point, to);
@@ -98,8 +99,9 @@ class Grid {
 			steerToward: (character, to) => {
 				this.steering.set(character, to);
 				const point = this.point.get(character);
-				return !!(to && point && distance(point, to) < 0.05);
+				return !!point && distance(point, to) < 0.05;
 			},
+			stop: (character) => void this.steering.delete(character),
 		},
 		transfers: {
 			validateTransfer: (move, deal) => {
@@ -119,7 +121,7 @@ class Grid {
 				return verb === 'pick_up' && holder !== undefined && holder !== from ? `${thing} is in ${holder}` : undefined;
 			},
 			getOwner: (thing) => this.owner.get(thing),
-			transfer: ({ thing, from, to }) => {
+			transfer: ({ thing, kind, from, to }) => {
 				const owner = this.owner.get(thing);
 				if (owner !== undefined && !this.carry.has(thing)) {
 					this.owner.set(thing, to!);
@@ -127,10 +129,9 @@ class Grid {
 				}
 				const before = { holder: this.carry.get(thing), point: this.point.get(thing) };
 				if (thing !== 'gold') {
-					if (!to) {
+					if (to === undefined) {
 						this.carry.delete(thing);
-						// Put down where its holder is; a null `to` deletes it.
-						if (to === undefined) {
+						if (kind !== TransferKind.Destroy) {
 							this.point.set(thing, this.point.get(from!)!);
 						}
 					}
@@ -409,7 +410,7 @@ describe('wanderLeg', () => {
 		return new Grid(walls).place('Ann', [-5, 0]);
 	};
 	/** Each leg's end, the character set down on each in turn. */
-	const legs = (grid:Grid, count:number, grader?:(point:Vec)=>number, been:Vec[] = [grid.point.get('Ann')!]):Vec[] => Array.from({ length: count }, () => {
+	const legs = (grid:Grid, count:number, grader?:(point:Vec)=>number, been:Vec[] = [grid.point.get('Ann')!]):Vec[] => range(count).map(() => {
 		const end = wanderLeg(call(grader), grid.world, been, [])!;
 		grid.place('Ann', end);
 		return end;
@@ -426,7 +427,7 @@ describe('wanderLeg', () => {
 	it('prefers new ground', () => {
 		const grid = new Grid().place('Ann', [0, 0]);
 		// Where 60 legs from here end on average, east to west, having been to `been`.
-		const meanX = (been:Vec[]):number => seeded(3, () => Array.from({ length: 60 }, () => wanderLeg(call(), grid.world, [...been], [])![0]).reduce((a, b) => a + b) / 60);
+		const meanX = (been:Vec[]):number => seeded(3, () => sum(range(60).map(() => wanderLeg(call(), grid.world, [...been], [])![0])) / 60);
 		const [west, east] = [meanX([[-10, 0], [-8, 4], [-8, -4]]), meanX([[10, 0], [8, 4], [8, -4]])];
 		assert.ok(west > east + 4, `${west} ${east}`);
 	});
@@ -465,6 +466,7 @@ describe('Mover', () => {
 					return {};
 				},
 				steerToward: () => false,
+				stop: () => undefined,
 			},
 		};
 		const mover = new Mover(world, () => 0);
@@ -481,7 +483,7 @@ describe('Mover', () => {
 
 	it('drives a character that starts beside a waypoint across a network, with a motor that stops short', async () => {
 		let me:Vec = [0.05, 0];
-		let to:Vec | null = null;
+		let to:Vec | undefined;
 		let now = 0;
 		let wentEast = false;
 		const world:HostWorld<string> = {
@@ -491,8 +493,9 @@ describe('Mover', () => {
 				...NETWORK,
 				steerToward: (character, point) => {
 					to = point;
-					return !!point && distance(me, point) <= 0.35;
+					return distance(me, point) <= 0.35;
 				},
+				stop: () => void (to = undefined),
 			},
 		};
 		const mover = new Mover(world, () => now);
@@ -516,7 +519,7 @@ describe('Mover', () => {
 
 	it('goes around a wall instead of steering through it', async () => {
 		let me:Vec = [0, 5];
-		let to:Vec | null = null;
+		let to:Vec | undefined;
 		let now = 0;
 		const walls = new Set(['1,-2', '1,-1', '1,0', '1,1', '1,2']);
 		const world:HostWorld<string> = {
@@ -527,8 +530,9 @@ describe('Mover', () => {
 				getPassage: (who, from, to) => (walls.has(to.join(',')) || Math.abs(to[0]) > 4 || Math.abs(to[1]) > 8 ? undefined : {}),
 				steerToward: (character, point) => {
 					to = point;
-					return !!point && distance(me, point) <= 0.05;
+					return distance(me, point) <= 0.05;
 				},
+				stop: () => void (to = undefined),
 			},
 		};
 		const mover = new Mover(world, () => now);
@@ -551,9 +555,9 @@ describe('Mover', () => {
 	});
 
 	/** Walkers on an open plane, each sent to `target` in turn; ticks until all are done. Who finished in what order, where everyone was each tick. */
-	async function crowdAt(target:Vec, walkers:Record<string, Vec>, crowd:Crowd, reach:number, spot?:ServingSpot):Promise<{ order:string[]; ticks:Map<string, Vec>[]; points:Map<string, Vec> }> {
+	async function crowdAt(target:Vec, walkers:{ [name:string]:Vec }, crowd:Crowd, reach:number, spot?:ServingSpot):Promise<{ order:string[]; ticks:Map<string, Vec>[]; points:Map<string, Vec> }> {
 		const points = new Map(Object.entries(walkers));
-		const steering = new Map<string, Vec | null>();
+		const steering = new Map<string, Vec>();
 		let now = 0;
 		const world:HostWorld<string> = {
 			find: (id) => id,
@@ -562,8 +566,9 @@ describe('Mover', () => {
 				getNeighbors: (point) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => [Math.round(point[0]) + dx, Math.round(point[1]) + dz]),
 				steerToward: (id, point) => {
 					steering.set(id, point);
-					return !!point && distance(points.get(id)!, point) <= 0.05;
+					return distance(points.get(id)!, point) <= 0.05;
 				},
+				stop: (id) => void steering.delete(id),
 			},
 		};
 		const mover = new Mover(world, () => now, () => crowd, () => 1, () => spot);
@@ -579,8 +584,8 @@ describe('Mover', () => {
 			mover.tick();
 			for (const [id, to] of steering) {
 				const me = points.get(id)!;
-				const gap = to ? distance(me, to) : 0;
-				if (to && gap > 0) {
+				const gap = distance(me, to);
+				if (gap > 0) {
 					points.set(id, me.map((v, i) => v + ((to[i] - v) / gap) * Math.min(gap, 0.3)));
 				}
 			}
@@ -931,7 +936,7 @@ describe('stock world verbs', () => {
 	});
 
 	it('stops at a locked door and says so', async () => {
-		const walls = new Set(Array.from({ length: 17 }, (element, i) => `3,${i - 8}`).filter((cell) => cell !== '3,0'));
+		const walls = new Set(range(17).map((i) => `3,${i - 8}`).filter((cell) => cell !== '3,0'));
 		const grid = new Grid(walls, '3,0').place('Ann', [0, 0]).place('Well', [6, 0]);
 		grid.doorLocked = true;
 		const { director } = await run(grid, 'go_to(Well)', { kit: ['go_to', 'wait'], seconds: 2 });
@@ -957,7 +962,7 @@ describe('stock world verbs', () => {
 		});
 
 		it('and is refused only when there is no way to them', async () => {
-			const walls = new Set(Array.from({ length: 41 }, (element, i) => `5,${i - 20}`));
+			const walls = new Set(range(41).map((i) => `5,${i - 20}`));
 			const grid = new Grid(walls).place('Ann', [0, 0]).place('Bo', [10, 0]);
 			const spoken:string[] = [];
 			const { director } = await run(grid, 'say(text=Hello, to=Bo)', { kit: ['say', 'wait'], before: talkOn(grid, spoken) });
@@ -1057,7 +1062,7 @@ describe('stock world verbs', () => {
 		});
 
 		it('is not refused when no way leads to it, and speaks to those in earshot', async () => {
-			const walls = new Set(Array.from({ length: 41 }, (element, i) => `5,${i - 20}`));
+			const walls = new Set(range(41).map((i) => `5,${i - 20}`));
 			const grid = new Grid(walls).place('Ann', [0, 0]).place('Mira', [10, 0]).place('Bo', [10, 4]).place('Smith', [10, -4]);
 			const said:(string | string[] | undefined)[] = [];
 			const { director } = await ask(grid, 'say(text=Hold fast, to=others)', undefined, said);
@@ -1184,7 +1189,7 @@ describe('stock world verbs', () => {
 	});
 
 	it('does not trade across a wall while farther than reach, even when nearby', async () => {
-		const wall = new Set(Array.from({ length: 17 }, (element, i) => `1,${i - 8}`));
+		const wall = new Set(range(17).map((i) => `1,${i - 8}`));
 		const grid = new Grid(wall).place('Ann', [0, 0]).place('Mira', [2, 0]).place('Bread', [2, 0]);
 		grid.carry.set('Bread', 'Mira');
 		const { director } = await run(grid, 'offer(to=Mira, give={"gold":5}, get={"Bread":1})', {

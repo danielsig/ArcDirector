@@ -9,7 +9,7 @@ type LayoutKeyboard = {
  * The layout map reports the unshifted character (` on a US keyboard, ^ on a German one).
  * The other glyph on that key is the one players name: ~ and °.
  */
-const BACKQUOTE_MARK:Record<string, string> = {
+const BACKQUOTE_MARK:{ [key:string]:string } = {
 	'`': '~',
 	'^': '°',
 };

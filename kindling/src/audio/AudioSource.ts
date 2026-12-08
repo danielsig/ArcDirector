@@ -12,13 +12,13 @@ export class AudioSource extends Component {
 	public gain = 1;
 	public falloff = 0.16;
 	private readonly _loopID = `as:${++next}`;
-	private _loop:LoopSrc | null = null;
+	private _loop:LoopSrc | undefined;
 
 	/** One-shot at this transform. `extra.gain` scales this source's `gain`. Returns a handle to stop it early (see `Audio.playSfx`). */
-	public play(patch:SfxPatch, extra?:PlayExtra):SfxHandle | null {
+	public play(patch:SfxPatch, extra?:PlayExtra):SfxHandle | undefined {
 		const audio = this.gameObject.world?.audio;
 		if (!audio || !this.enabled) {
-			return null;
+			return undefined;
 		}
 		return audio.playSfx(patch, {
 			...this.pose(),
@@ -29,12 +29,12 @@ export class AudioSource extends Component {
 		});
 	}
 
-	/** Looping patch or score. Follows the transform until set to `null`. */
-	public get loop():LoopSrc | null {
+	/** Looping patch or score. Follows the transform until set to `undefined`. */
+	public get loop():LoopSrc | undefined {
 		return this._loop;
 	}
 
-	public set loop(src:LoopSrc | null) {
+	public set loop(src:LoopSrc | undefined) {
 		this._loop = src;
 		if (!src) {
 			this.halt();

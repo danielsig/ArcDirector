@@ -1,4 +1,5 @@
 import type { Scalar } from '../json.js';
+import { clamp } from '../utils/numbers.js';
 import { seeded } from '../random.js';
 import { asEntityList, bagHas } from './me.js';
 import { parse } from './expr-parse.js';
@@ -20,6 +21,8 @@ import {
 	type ExprVal,
 	type NativeFn,
 } from './expr-types.js';
+import { lowerFirst, upperFirst } from '../text.js';
+import { sortBy, sum } from '../utils/collections.js';
 
 function listCapOf(ctx:EvalCtx):number {
 	return ctx.catalog.listCap ?? LIST_CAP;
@@ -136,7 +139,7 @@ function inferTypeList(name:string, ctx:EvalCtx):ExprVal | undefined {
 	if (!/^[A-Z][A-Za-z0-9]*$/.test(name)) {
 		return undefined;
 	}
-	const lower = name.charAt(0).toLowerCase() + name.slice(1);
+	const lower = lowerFirst(name);
 	const needles = lower === name ? [name] : [name, lower];
 	const out:ExprVal[] = [];
 	const seen = new Set<string>();
@@ -441,7 +444,7 @@ function evalAst(ast:Ast, ctx:EvalCtx):ExprVal {
  * the subject, or that of all but the last word takes the last word as its second arg. Undefined when none is a function.
  */
 export function sentenceFunction(words:readonly string[], hasObject:boolean, isFn:(name:string)=>boolean):{ name:string; lastWord?:string } | undefined {
-	const camel = (some:readonly string[]):string => some.map((word, i) => (i === 0 ? word.charAt(0).toLowerCase() + word.slice(1) : word.charAt(0).toUpperCase() + word.slice(1))).join('');
+	const camel = (some:readonly string[]):string => some.map((word, i) => (i === 0 ? lowerFirst(word) : upperFirst(word))).join('');
 	if (hasObject) {
 		return isFn(camel(words)) ? { name: camel(words) } : undefined;
 	}
@@ -554,7 +557,7 @@ export function textOf(v:ExprVal):string {
 /** JavaScript's `Math` functions of numbers, by their bare names, as they are taught: `round(x)`, `atan2(y, x)`. */
 const MATH_NAMES = ['round', 'floor', 'ceil', 'abs', 'sqrt', 'cbrt', 'pow', 'sign', 'trunc', 'hypot', 'log', 'log2', 'log10', 'exp', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2'] as const;
 
-const MATH:Record<string, NativeFn> = Object.fromEntries(MATH_NAMES.map((name) => [name, (args:ExprVal[]):ExprVal => {
+const MATH:{ [arg:string]:NativeFn } = Object.fromEntries(MATH_NAMES.map((name) => [name, (args:ExprVal[]):ExprVal => {
 	const nums = args.map(asNum);
 	if (nums.some((n) => n === undefined)) {
 		throw new ExprError(`${name} needs numbers`);
@@ -625,7 +628,7 @@ function picked(list:ExprVal[], arg:ExprVal | undefined, ctx:EvalCtx):ExprVal[] 
 	return arg ? predOrNeedle(list, arg, ctx) : list.filter((x) => (x.kind === 'number' ? x.value > 0 : isTruthy(x)));
 }
 
-export const builtins:Record<string, NativeFn> = {
+export const builtins:{ [name:string]:NativeFn } = {
 	...MATH,
 	/** `!x`, for models that write it as a word. */
 	not(args) {
@@ -650,7 +653,7 @@ export const builtins:Record<string, NativeFn> = {
 		if (n === undefined) {
 			throw new ExprError('clamp needs a number');
 		}
-		return { kind: 'number', value: Math.min(1, Math.max(0, n)) };
+		return { kind: 'number', value: clamp(n, 0, 1) };
 	},
 	softClamp(args) {
 		const n = asNum(args[0]);
@@ -726,32 +729,30 @@ export const builtins:Record<string, NativeFn> = {
 		if (!list || fn?.kind !== 'lambda') {
 			throw new ExprError('sortBy(list, fn)');
 		}
-		const keyed = list.map((x) => ({ x, k: asNum(applyLambda(fn, [x], ctx)) ?? 0 }));
-		keyed.sort((a, b) => a.k - b.k);
-		return capList(keyed.map((r) => r.x), listCapOf(ctx));
+		return capList(sortBy(list, (x) => asNum(applyLambda(fn, [x], ctx)) ?? 0), listCapOf(ctx));
 	},
 	max(args, ctx) {
-		return extrema(keyed(args, ctx), true);
+		return extrema(keyed(args, ctx), Math.max);
 	},
 	min(args, ctx) {
-		return extrema(keyed(args, ctx), false);
+		return extrema(keyed(args, ctx), Math.min);
 	},
 	maxBy(args, ctx) {
-		return byExtrema(args, ctx, true);
+		return byExtrema(args, ctx, (k, best) => k > best);
 	},
 	minBy(args, ctx) {
-		return byExtrema(args, ctx, false);
+		return byExtrema(args, ctx, (k, best) => k < best);
 	},
 	sum(args, ctx) {
 		const nums = numsOf(keyed(args, ctx));
-		return { kind: 'number', value: nums.reduce((a, b) => a + b, 0) };
+		return { kind: 'number', value: sum(nums) };
 	},
 	avg(args, ctx) {
 		const nums = numsOf(keyed(args, ctx));
 		if (nums.length === 0) {
 			throw new ExprError('avg of empty');
 		}
-		return { kind: 'number', value: nums.reduce((a, b) => a + b, 0) / nums.length };
+		return { kind: 'number', value: sum(nums) / nums.length };
 	},
 	count(args, ctx) {
 		const list = asList(args[0]);
@@ -854,7 +855,8 @@ function keyed(args:ExprVal[], ctx:EvalCtx):ExprVal[] {
 	return [{ kind: 'list', value: list.map((x) => applyLambda(fn as Extract<ExprVal, { kind:'lambda' }>, [x], ctx)) }];
 }
 
-function extrema(args:ExprVal[], hi:boolean):ExprVal {
+/** The number `pick` (`Math.max` or `Math.min`) takes from `args`. */
+function extrema(args:ExprVal[], pick:(...nums:number[])=>number):ExprVal {
 	const nums = numsOf(args);
 	if (nums.length === 0) {
 		if (args.length === 1 && args[0].kind === 'list') {
@@ -862,10 +864,11 @@ function extrema(args:ExprVal[], hi:boolean):ExprVal {
 		}
 		throw new ExprError('empty extrema');
 	}
-	return { kind: 'number', value: hi ? Math.max(...nums) : Math.min(...nums) };
+	return { kind: 'number', value: pick(...nums) };
 }
 
-function byExtrema(args:ExprVal[], ctx:EvalCtx, hi:boolean):ExprVal {
+/** The item of a list whose key `beats` every earlier best: the first on a tie. */
+function byExtrema(args:ExprVal[], ctx:EvalCtx, beats:(k:number, best:number)=>boolean):ExprVal {
 	const list = asList(args[0]);
 	const fn = args[1];
 	if (!list || fn?.kind !== 'lambda') {
@@ -879,7 +882,7 @@ function byExtrema(args:ExprVal[], ctx:EvalCtx, hi:boolean):ExprVal {
 	let bestK = 0;
 	for (const item of list) {
 		const k = asNum(applyLambda(fn, [item], ctx));
-		if (k !== undefined && (best === undefined || (hi ? k > bestK : k < bestK))) {
+		if (k !== undefined && (best === undefined || beats(k, bestK))) {
 			best = item;
 			bestK = k;
 		}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeParts, solidMesh, tube } from '@arc-director/kindling';
+import { clamp, range } from 'arc-director/utils';
 import { toon } from '../../render/toon';
 import { sharedMesh, spawnProp, type Thing } from '../thing';
 import { Deposit, DEPOSITS } from './deposits';
@@ -30,7 +31,7 @@ function onFace(d:THREE.Vector3, inset = 0):THREE.Vector3 {
 }
 
 /** The veins of ore: each a crooked line over the rock's face, from its foot up and across, as directions from its middle. */
-const VEINS = [0.3, 2.2, 4.3].map((a, v) => Array.from({ length: 7 }, (unused, i) => {
+const VEINS = [0.3, 2.2, 4.3].map((a, v) => range(7).map((i) => {
 	const up = 0.05 + i * 0.12;
 	const round = a + i * (v % 2 ? 0.16 : -0.2) + 0.09 * Math.sin(i * 2.3 + v);
 	const r = Math.sqrt(1 - up * up);
@@ -47,7 +48,7 @@ function fromVeins(d:THREE.Vector3):number {
 	return Math.min(...VEINS.flatMap((vein) => vein.slice(1).map((b, i) => {
 		const a = vein[i]!;
 		const ab = b.clone().sub(a);
-		const t = THREE.MathUtils.clamp(d.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1);
+		const t = clamp(d.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1);
 		return d.distanceTo(on.copy(a).addScaledVector(ab, t));
 	})));
 }

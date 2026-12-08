@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { inject, ref, watch } from 'vue';
+import { clamp } from 'arc-director/utils';
 import { fmtMem, type HudModel, type MenuPage } from './hud-model';
 import { sessionKey } from './session-key';
 import AutoReset from './AutoReset.vue';
@@ -110,8 +111,8 @@ function resetInferStats():void {
 	session?.value?.resetInferStats();
 }
 
-function fmtMs(ms:number | null):string {
-	if (ms === null || !Number.isFinite(ms)) {
+function fmtMs(ms?:number):string {
+	if (ms === undefined || !Number.isFinite(ms)) {
 		return '—';
 	}
 	if (ms < 1000) {
@@ -123,9 +124,9 @@ function fmtMs(ms:number | null):string {
 	return `${Math.round(ms / 1000)} s`;
 }
 
-function avg(sum:number, n:number):number | null {
+function avg(sum:number, n:number):number | undefined {
 	if (n <= 0) {
-		return null;
+		return undefined;
 	}
 	return sum / n;
 }
@@ -152,7 +153,7 @@ function pct(n:number):string {
 	if (!Number.isFinite(n)) {
 		return '0';
 	}
-	return String(Math.round(Math.max(0, Math.min(1, n)) * 100));
+	return String(Math.round(clamp(n, 0, 1) * 100));
 }
 </script>
 
@@ -367,19 +368,19 @@ function pct(n:number):string {
 										<td>Context load</td>
 										<td>{{ fmtMs(hud.infer.lastContextMs) }}</td>
 										<td>{{ fmtMs(avg(hud.infer.contextMs, hud.infer.contextKnown)) }}</td>
-										<td>{{ fmtMs(hud.infer.contextKnown > 0 ? hud.infer.contextMs : null) }}</td>
+										<td>{{ fmtMs(hud.infer.contextKnown > 0 ? hud.infer.contextMs : undefined) }}</td>
 									</tr>
 									<tr>
 										<td>Thinking</td>
 										<td>{{ fmtMs(hud.infer.lastGenerateMs) }}</td>
 										<td>{{ fmtMs(avg(hud.infer.generateMs, hud.infer.calls)) }}</td>
-										<td>{{ fmtMs(hud.infer.calls > 0 ? hud.infer.generateMs : null) }}</td>
+										<td>{{ fmtMs(hud.infer.calls > 0 ? hud.infer.generateMs : undefined) }}</td>
 									</tr>
 									<tr>
 										<td>Round trip</td>
 										<td>{{ fmtMs(hud.infer.lastWallMs) }}</td>
 										<td>{{ fmtMs(avg(hud.infer.wallMs, hud.infer.calls)) }}</td>
-										<td>{{ fmtMs(hud.infer.calls > 0 ? hud.infer.wallMs : null) }}</td>
+										<td>{{ fmtMs(hud.infer.calls > 0 ? hud.infer.wallMs : undefined) }}</td>
 									</tr>
 								</tbody>
 							</table>
@@ -402,7 +403,7 @@ function pct(n:number):string {
 										<td>{{ row.id }}</td>
 										<td>{{ fmtRethink(row.rethink) }}</td>
 										<td>{{ row.thinking ? 'thinking' : fmtAgo(row.ago) }}</td>
-										<td>{{ fmtMs(row.thoughtMs || null) }}</td>
+										<td>{{ fmtMs(row.thoughtMs || undefined) }}</td>
 									</tr>
 								</tbody>
 							</table>

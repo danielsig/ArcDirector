@@ -49,7 +49,7 @@ export type CrowdSettings = {
 	/** For a verb `verbs` does not name. Default `none`. */
 	crowd?:Crowd;
 	/** By the verb that moves them: `{ offer: 'line' }`. */
-	verbs?:Record<string, Crowd>;
+	verbs?:{ [name:string]:Crowd };
 	/** Room between two in a line or a ring, in the world's units. Default 1. */
 	spacing?:number;
 };
@@ -197,7 +197,7 @@ export class Mover {
 		}
 		this._errands.delete(characterID);
 		if (errand.character !== undefined) {
-			this._world?.routes?.steerToward(errand.character, null);
+			this._world?.routes?.stop(errand.character);
 		}
 		errand.done(result ?? { status: 'stopped', verb: errand.verb });
 	}
@@ -285,7 +285,7 @@ export class Mover {
 				}
 				e.retryAt = now + REPLAN_EVERY;
 				e.stuck = 0;
-				world.routes!.steerToward(character, null);
+				world.routes!.stop(character);
 				return undefined;
 			}
 		}
@@ -472,7 +472,7 @@ export class Mover {
 		e.route = undefined;
 		e.bestAt = now;
 		e.stuck = 0;
-		this._world!.routes!.steerToward(character, null);
+		this._world!.routes!.stop(character);
 		return undefined;
 	}
 

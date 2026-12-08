@@ -5,6 +5,7 @@ import { argKind, type VerbRegistry } from '../arc/stock-verbs.js';
 import { formatArc } from '../arc/arc-format.js';
 import { eachStep, firstStep, isArc, isCountMap, verbsInside, type Arc, type Step } from '../arc/arc-types.js';
 import type { LastChoice } from '../arc/run.js';
+import { compact, sortBy, uniq } from '../utils/collections.js';
 
 /** The game's own code as a choice of `ArcRunner.choose`. */
 export interface CodeChoice {
@@ -33,14 +34,14 @@ export type ChoiceStateInput = {
 
 export type ChoicePromptInput = Omit<ChoiceStateInput, 'names'> & {
 	/** Each choice by name: its Arc, or the line a game's own code goes by ({@link CodeChoice}), which is read as it is. */
-	choices:Record<string, Arc | string>;
+	choices:{ [choice:string]:Arc | string };
 	verbs:VerbRegistry;
 	/** Whether each choice shows whom it is about now, with their health and distance. Default true. */
 	targets?:boolean;
 };
 
 /** What a System One is asked: the {@link choiceState} and each shown choice's arc beside whom it is about. */
-export type ChoicePrompt = { state:string; criteria:Record<string, string> };
+export type ChoicePrompt = { state:string; criteria:{ [criterion:string]:string } };
 
 /**
  * The System One question for `choices`, exactly as the director asks it. Each Arc reads as whom it is about now
@@ -105,8 +106,8 @@ export function choiceState({ id, verb, last, catalog, names }:ChoiceStateInput)
 export function targetNotes(arcs:Arc[], verbs:VerbRegistry, catalog:Catalog):string[] {
 	const self = entityName(catalog.me);
 	const named = arcs.map((arc) => namesIn([arc], verbs).filter((name) => name !== self));
-	const places = new Map([...new Set(named.flat())].map((name) => [name, placeOf(nearestOf(name, catalog), catalog)]));
-	const found = [...places.values()].filter((place) => place !== undefined);
+	const places = new Map(uniq(named.flat()).map((name) => [name, placeOf(nearestOf(name, catalog), catalog)]));
+	const found = compact(places.values());
 	const lowest = loneMin(found, (place) => place.hp && place.hp[0] / place.hp[1]);
 	const nearest = loneMin(found, (place) => place.distance);
 	return named.map((names) => names.map((name) => {
@@ -242,10 +243,10 @@ function healthText([hp, maxHP]:[number, number], marks:string[] = []):string {
 
 /** The one with the lowest `value` among two or more, or undefined on a tie or when fewer have one. */
 function loneMin<T>(items:T[], value:(item:T)=>number | undefined):T | undefined {
-	const scored = items.flatMap((item) => {
+	const scored = sortBy(items.flatMap((item) => {
 		const v = value(item);
 		return v === undefined ? [] : [{ item, v }];
-	}).sort((a, b) => a.v - b.v);
+	}), (entry) => entry.v);
 	return scored.length >= 2 && scored[0].v < scored[1].v ? scored[0].item : undefined;
 }
 

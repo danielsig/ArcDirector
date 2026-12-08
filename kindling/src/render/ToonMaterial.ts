@@ -3,6 +3,7 @@ import { patchCapsuleShadows } from './capsule-shadows.js';
 import { underInk } from './OutlinePass.js';
 import { patchShader } from './shader.js';
 import type { XZ } from '../core/xz.js';
+import { clamp } from '../core/math.js';
 
 /**
  * Drawn surface detail, computed from world position so it needs no texture or UVs.
@@ -44,7 +45,7 @@ export function toonRamp(bands:number[] = DEFAULT_BANDS):THREE.DataTexture {
 	const key = bands.join(',');
 	let tex = ramps.get(key);
 	if (!tex) {
-		const data = new Uint8Array(bands.map((b) => Math.round(THREE.MathUtils.clamp(b, 0, 1) * 255)));
+		const data = new Uint8Array(bands.map((b) => Math.round(clamp(b, 0, 1) * 255)));
 		tex = new THREE.DataTexture(data, bands.length, 1, THREE.RedFormat);
 		tex.minFilter = THREE.NearestFilter;
 		tex.magFilter = THREE.NearestFilter;

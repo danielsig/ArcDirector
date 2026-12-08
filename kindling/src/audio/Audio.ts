@@ -4,6 +4,7 @@ import { distanceGain, forceStereo, heardAt, makePanner, placePanner, poseListen
 import { playVoiceNote } from './instruments.js';
 import { disconnectSoon, makeNoise, patchSeconds, pitched, playLayer, startLoopLayers, varied, type LoopNodes } from './synth.js';
 import { Recording, loopBounds, placePlayhead } from './Recording.js';
+import { clamp } from '../core/math.js';
 import type { ListenerPose, Score, SfxHandle, SfxOpts, SfxPatch, Track } from './audio-types.js';
 
 function audioCtor():(new (opts?:AudioContextOptions)=>AudioContext) | undefined {
@@ -38,11 +39,11 @@ function cycleAt({ start, end }:Bounds, sec:number):number {
 }
 
 /**
- * Seconds in at which what sits `at` seconds into the music comes around in `cycle`. `null` when that cycle never
+ * Seconds in at which what sits `at` seconds into the music comes around in `cycle`. `undefined` when that cycle never
  * gets there: it lies past `end`, or before `start` (the intro) on a repeat.
  */
-function cycleSec({ start, end }:Bounds, cycle:number, at:number):number | null {
-	return at > end || (cycle > 0 && at < start) ? null : at + cycle * (end - start);
+function cycleSec({ start, end }:Bounds, cycle:number, at:number):number | undefined {
+	return at > end || (cycle > 0 && at < start) ? undefined : at + cycle * (end - start);
 }
 
 export type LoopSrc = SfxPatch | Score;
@@ -61,10 +62,10 @@ type LoopVoice = {
 	src:LoopSrc;
 	panner:PannerNode;
 	dist:GainNode;
-	voice:LoopNodes | null;
-	local:AudioNode | null;
+	voice:LoopNodes | undefined;
+	local:AudioNode | undefined;
 	/** Per-voice insert, when that voice lists filters. Otherwise notes use `local`. */
-	voiceDest:AudioNode[] | null;
+	voiceDest:AudioNode[] | undefined;
 	release:()=>void;
 	origin:number;
 	clockDirty:boolean;
@@ -96,21 +97,21 @@ export class Audio {
 	/** `console.warn` once per drop reason (`sfx before resume`, `late music note`). */
 	public warnDropped = true;
 
-	private _ctx:AudioContext | null = null;
-	private _master:GainNode | null = null;
-	private _musicGain:GainNode | null = null;
-	private _sfxGain:GainNode | null = null;
-	private _musicBus:GainNode | null = null;
+	private _ctx:AudioContext | undefined;
+	private _master:GainNode | undefined;
+	private _musicGain:GainNode | undefined;
+	private _sfxGain:GainNode | undefined;
+	private _musicBus:GainNode | undefined;
 	/** Where score notes connect. Filter input when the score lists filters, else the bus. */
-	private _noteDest:AudioNode | null = null;
-	private _voiceDest:AudioNode[] | null = null;
+	private _noteDest:AudioNode | undefined;
+	private _voiceDest:AudioNode[] | undefined;
 	private _filterNodes:AudioNode[] = [];
-	private _musicDry:GainNode | null = null;
-	private _musicWetIn:AudioNode | null = null;
-	private _noise:AudioBuffer | null = null;
-	private _playing:Score | null = null;
+	private _musicDry:GainNode | undefined;
+	private _musicWetIn:AudioNode | undefined;
+	private _noise:AudioBuffer | undefined;
+	private _playing:Score | undefined;
 	/** Finished file on the music output. Loops. Not sent through the synth room. */
-	private _recording:Recording | null = null;
+	private _recording:Recording | undefined;
 	private _origin = 0;
 	private _musicHold = 0;
 	private _musicPaused = false;
@@ -124,8 +125,8 @@ export class Audio {
 	private _pruneCycle = -1;
 	/** True until the score has an origin on a running context. */
 	private _clockDirty = true;
-	private _loopNoise:AudioBuffer | null = null;
-	private _pendingSfx:{ patch:SfxPatch; opts:SfxOpts } | null = null;
+	private _loopNoise:AudioBuffer | undefined;
+	private _pendingSfx:{ patch:SfxPatch; opts:SfxOpts } | undefined;
 	private _pump = 0;
 
 	private readonly _loops = new Map<string, LoopVoice>();
@@ -146,7 +147,7 @@ export class Audio {
 		return [...new Set([...this._loops.keys(), ...this._pendingLoops.keys()])];
 	}
 
-	public get playing():Score | null {
+	public get playing():Score | undefined {
 		return this._playing;
 	}
 
@@ -154,7 +155,7 @@ export class Audio {
 	 * What the transport is driving. A recording uses 60 BPM so one beat is one
 	 * second and `loop` is where playback jumps back (`end`, or the file length).
 	 */
-	public get music():{ id:string; title:string; bpm:number; loop:number } | null {
+	public get music():{ id:string; title:string; bpm:number; loop:number } | undefined {
 		if (this._playing) {
 			const id = this._playing.id ?? '';
 			return { id, title: this._playing.title ?? id, bpm: this._playing.bpm, loop: this._playing.loop };
@@ -226,7 +227,7 @@ export class Audio {
 		const span = times < 0 ? loop : times * loop;
 		const b = times < 0
 			? ((beat % loop) + loop) % loop
-			: Math.max(0, Math.min(beat, span));
+			: clamp(beat, 0, span);
 		this._musicHold = b * (60 / score.bpm);
 		this.cutMusicVoices();
 		this._scheduled.clear();
@@ -308,7 +309,7 @@ export class Audio {
 	}
 
 	private async playTrack(track:Track):Promise<void> {
-		this.cue(null);
+		this.cue(undefined);
 		const rec = new Recording(track.id ?? 'recording', track.gain ?? 1, track, track.title);
 		this._recording = rec;
 		const ctx = this.ensure();
@@ -333,9 +334,9 @@ export class Audio {
 	}
 
 	/** Drops what plays (the recording, the score's notes) and sets the score clock to `score`'s start. */
-	private cue(score:Score | null):void {
+	private cue(score:Score | undefined):void {
 		this._recording?.stop();
-		this._recording = null;
+		this._recording = undefined;
 		this._playing = score;
 		this._musicPaused = false;
 		this._musicHold = 0;
@@ -374,7 +375,7 @@ export class Audio {
 		this._pruneCycle = -1;
 		this.releaseMusicFilters();
 		if (!ctx || !this._musicDry || !this._musicWetIn) {
-			this._musicBus = null;
+			this._musicBus = undefined;
 			return;
 		}
 		const bus = ctx.createGain();
@@ -404,8 +405,8 @@ export class Audio {
 			}
 		}
 		this._filterNodes = [];
-		this._noteDest = null;
-		this._voiceDest = null;
+		this._noteDest = undefined;
+		this._voiceDest = undefined;
 	}
 
 	private insertPatchFilters(ctx:AudioContext, dest:AudioNode, patch:SfxPatch, when:number, seconds:number):AudioNode {
@@ -442,7 +443,7 @@ export class Audio {
 	}
 
 	public stopMusic():void {
-		this.cue(null);
+		this.cue(undefined);
 		const ctx = this._ctx;
 		const g = this._musicGain;
 		if (ctx && g) {
@@ -451,8 +452,8 @@ export class Audio {
 		}
 	}
 
-	/** Plays `patch` once; returns a handle to stop it early, or null when it is not playing (out of earshot, or queued before the context runs). */
-	public playSfx(patch:SfxPatch, opts:SfxOpts = {}):SfxHandle | null {
+	/** Plays `patch` once; returns a handle to stop it early, or undefined when it is not playing (out of earshot, or queued before the context runs). */
+	public playSfx(patch:SfxPatch, opts:SfxOpts = {}):SfxHandle | undefined {
 		const bad = filterProblems(patch.filters, 'sfx filter');
 		if (bad.length) {
 			throw new Error(`sfx: ${bad.join(', ')}`);
@@ -463,10 +464,10 @@ export class Audio {
 		if (!ctx || !bus || !noise || ctx.state !== 'running') {
 			if (!this._pendingSfx) {
 				this._pendingSfx = { patch, opts: { ...opts } };
-				return null;
+				return undefined;
 			}
 			this.drop('sfx before resume');
-			return null;
+			return undefined;
 		}
 		return this.emitSfx(ctx, bus, noise, patch, opts);
 	}
@@ -476,7 +477,7 @@ export class Audio {
 		if (!pending) {
 			return;
 		}
-		this._pendingSfx = null;
+		this._pendingSfx = undefined;
 		this.playSfx(pending.patch, pending.opts);
 	}
 
@@ -486,13 +487,13 @@ export class Audio {
 		noise:AudioBuffer,
 		sound:SfxPatch,
 		opts:SfxOpts,
-	):SfxHandle | null {
+	):SfxHandle | undefined {
 		const patch = pitched(varied(sound), opts.pitch ?? 1, opts.tract ?? 1);
 		const when = ctx.currentTime + 0.01;
 		const seconds = patchSeconds(patch, opts.dur);
 		const placed = this.spatialize(ctx, bus, opts, when, seconds);
 		if (!placed) {
-			return null;
+			return undefined;
 		}
 		// One gain over the whole sound, for stopping it early.
 		const fade = ctx.createGain();
@@ -616,7 +617,7 @@ export class Audio {
 				loop.clockDirty = false;
 			}
 			const dist = Math.hypot(loop.x - ears.x, loop.y - ears.y, loop.z - ears.z);
-			const dest = dist > loop.hear ? null : loop.local;
+			const dest = dist > loop.hear ? undefined : loop.local;
 			loop.pruneCycle = this.pumpScoreNotes(
 				loop.src,
 				loop.origin,
@@ -634,9 +635,9 @@ export class Audio {
 		origin:number,
 		scheduled:Set<string>,
 		pruneCycle:number,
-		dest:AudioNode | null,
+		dest:AudioNode | undefined,
 		lateReason:string,
-		voiceDest:AudioNode[] | null = null,
+		voiceDest?:AudioNode[],
 	):number {
 		const ctx = this._ctx;
 		const noise = this._noise;
@@ -683,8 +684,8 @@ export class Audio {
 					}
 					// A note on `end` itself belongs to what the jump back leaves out.
 					const at = note.beat * spb;
-					const sec = at < bounds.end ? cycleSec(bounds, cycle, at) : null;
-					if (sec === null) {
+					const sec = at < bounds.end ? cycleSec(bounds, cycle, at) : undefined;
+					if (sec === undefined) {
 						continue;
 					}
 					const t = origin + sec;
@@ -739,7 +740,7 @@ export class Audio {
 						continue;
 					}
 					const abs = cycleSec(bounds, cycle, c.beat * spb);
-					if (abs === null || abs > elapsed + 1e-9) {
+					if (abs === undefined || abs > elapsed + 1e-9) {
 						continue;
 					}
 					const id = `${cycle}:${i}`;
@@ -786,7 +787,7 @@ export class Audio {
 							continue;
 						}
 						const abs = cycleSec(bounds, cycle, c.beat * spb);
-						if (abs === null || abs > elapsed + 1e-9) {
+						if (abs === undefined || abs > elapsed + 1e-9) {
 							continue;
 						}
 						const cueID = `${cycle}:${i}`;
@@ -816,9 +817,9 @@ export class Audio {
 
 	public dispose():void {
 		this._recording?.stop();
-		this._recording = null;
+		this._recording = undefined;
 		this.releaseMusicFilters();
-		this._playing = null;
+		this._playing = undefined;
 		if (this._pump) {
 			cancelAnimationFrame(this._pump);
 			this._pump = 0;
@@ -827,34 +828,34 @@ export class Audio {
 			this.stopLoop(id);
 		}
 		this._pendingLoops.clear();
-		this._pendingSfx = null;
+		this._pendingSfx = undefined;
 		this._loops.clear();
 		for (const off of this._unlocks) {
 			off();
 		}
 		this._unlocks = [];
 		const ctx = this._ctx;
-		this._ctx = null;
-		this._master = null;
-		this._musicGain = null;
-		this._sfxGain = null;
-		this._musicBus = null;
-		this._musicDry = null;
-		this._musicWetIn = null;
-		this._noise = null;
-		this._loopNoise = null;
+		this._ctx = undefined;
+		this._master = undefined;
+		this._musicGain = undefined;
+		this._sfxGain = undefined;
+		this._musicBus = undefined;
+		this._musicDry = undefined;
+		this._musicWetIn = undefined;
+		this._noise = undefined;
+		this._loopNoise = undefined;
 		if (ctx && ctx.state !== 'closed') {
 			void ctx.close();
 		}
 	}
 
-	private ensure():AudioContext | null {
+	private ensure():AudioContext | undefined {
 		if (this._ctx) {
 			return this._ctx;
 		}
 		const Ctor = audioCtor();
 		if (!Ctor) {
-			return null;
+			return undefined;
 		}
 		let ctx:AudioContext;
 		try {
@@ -988,9 +989,9 @@ export class Audio {
 		dist.gain.value = 0.0001;
 		panner.connect(dist);
 		dist.connect(bus);
-		let voice:LoopNodes | null = null;
-		let local:AudioNode | null = null;
-		let voiceDest:AudioNode[] | null = null;
+		let voice:LoopNodes | undefined;
+		let local:AudioNode | undefined;
+		let voiceDest:AudioNode[] | undefined;
 		let release = ():void => {};
 		if (isScore(spec.src)) {
 			const gain = ctx.createGain();
@@ -1106,7 +1107,7 @@ export class Audio {
 		opts:SfxOpts,
 		when:number,
 		seconds:number,
-	):AudioNode | null {
+	):AudioNode | undefined {
 		if (opts.x === undefined || opts.z === undefined) {
 			return bus;
 		}
@@ -1118,7 +1119,7 @@ export class Audio {
 		const dz = opts.z - ears.z;
 		const dist = Math.hypot(dx, dy, dz);
 		if (dist > hear) {
-			return null;
+			return undefined;
 		}
 		poseListener(ctx, this._listener, when);
 		const panner = makePanner(ctx, hear);

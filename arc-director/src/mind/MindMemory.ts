@@ -11,6 +11,8 @@ import { feelingsIn, type FeelingLevels, type Mood } from '../character/feeling.
 import { centroid, dot, sub, unit } from '../world/vec.js';
 import type { Vec } from '../world/world-types.js';
 import { showInPerson, writerToID } from '../character/person.js';
+import { avg, compact, sumBy, uniq } from '../utils/collections.js';
+import { clamp } from '../utils/numbers.js';
 
 const RECENT_CAP = 8;
 /** Most things it is told changed in one thought. */
@@ -52,7 +54,7 @@ interface KeptTurn extends HeldTurn {
 /** The folded summary's lines with `overflow` added, the oldest whole lines dropped past the cap. */
 function foldRecent(prev:readonly KeptLine[], overflow:readonly KeptLine[]):KeptLine[] {
 	const lines = [...prev, ...overflow].map((line) => ({ ...line, text: tidy(line.text) })).filter((line) => showTextWithIDs(line.text).length > 0);
-	let letters = lines.reduce((n, line) => n + showTextWithIDs(line.text).length + RECENT_SEPARATOR.length, -RECENT_SEPARATOR.length);
+	let letters = sumBy(lines, (line) => showTextWithIDs(line.text).length + RECENT_SEPARATOR.length) - RECENT_SEPARATOR.length;
 	while (lines.length > 1 && letters > RECENT_SUMMARY_MAX) {
 		letters -= showTextWithIDs(lines.shift()!.text).length + RECENT_SEPARATOR.length;
 	}
@@ -182,7 +184,7 @@ export interface Sighted {
 	/** How much each thing before the mind should bring its memories to mind. */
 	salience?:ReadonlyMap<string, number>;
 	/** The state each thing was seen in (`SeenObject.state`). */
-	states?:ReadonlyMap<string, Readonly<Record<string, string>>>;
+	states?:ReadonlyMap<string, { readonly [key:string]:string }>;
 	/** Where each thing that is no character was seen. */
 	points?:ReadonlyMap<string, Vec>;
 	/** Sightings of things the look now shows nothing of, where it makes out clearly the spot they were seen at. */
@@ -204,8 +206,8 @@ const CARES_FROM = 0.45;
 const CARES_FULL = 0.65;
 
 /** How much more readily a memory naming each one comes to mind, by id: 1 plus what it feels toward them (`toward`), summed. */
-function bondsOf(toward:ReadonlyMap<string, FeelingLevels>):Record<string, number> {
-	return Object.fromEntries([...toward].map(([id, levels]) => [id, 1 + feelingsIn(levels).reduce((sum, [, level]) => sum + level, 0)]));
+function bondsOf(toward:ReadonlyMap<string, FeelingLevels>):{ [name:string]:number } {
+	return Object.fromEntries([...toward].map(([id, levels]) => [id, 1 + sumBy(feelingsIn(levels), ([, level]) => level)]));
 }
 
 /** How memories lean toward a mind's mood and what it cares about: what tints what comes to mind, and what it stirs. */
@@ -215,7 +217,7 @@ export interface MemoryLens {
 	/** What `record` stirs as it comes back in each of the mind's characters who holds it, by id. */
 	stirs(record:MemoryRecord):ReadonlyMap<string, FeelingLevels>;
 	/** How much more readily a memory naming each one comes to mind, by id ({@link bondsOf}). */
-	bonds:Readonly<Record<string, number>>;
+	bonds:{ readonly [name:string]:number };
 }
 
 /** A memory as a prompt shows it: in the mind's names. */
@@ -246,7 +248,7 @@ export class MindMemory<TCtx = unknown> {
 	/** What else its last look showed: each thing's state and point, and the things it found gone. */
 	private _seen:Sighted = {};
 	/** The state each sighting of this thought's look saw, kept once the thought ends well ({@link MindMemoryFields.commitSeen}). */
-	private _seenStates:{ record:MemoryRecord; state:Readonly<Record<string, string>> | undefined }[] = [];
+	private _seenStates:{ record:MemoryRecord; state:{ readonly [key:string]:string } | undefined }[] = [];
 	/** The sightings of things this thought's look found gone, marked so once the thought ends well. */
 	private _gone:MemoryRecord[] = [];
 	/** Whether its last prompt (`lines`) shows a memory already, so `recall` need not bring it back. */
@@ -761,8 +763,8 @@ export class MindMemory<TCtx = unknown> {
 		const average = (vectors:number[][]):number[] => centroid(vectors) ?? [];
 		const axis = sub(average(own), others.length > 0 ? average(others.map(average)) : average(plains));
 		const along = (v:number[]):number => dot(unit(v) ?? v, axis);
-		const plain = plains.reduce((sum, v) => sum + along(v), 0) / plains.length;
-		const full = own.reduce((sum, v) => sum + along(v), 0) / own.length;
+		const plain = avg(plains.map(along))!;
+		const full = avg(own.map(along))!;
 		return full === plain ? undefined : (v) => (along(v) - plain) / (full - plain);
 	}
 
@@ -790,8 +792,8 @@ export class MindMemory<TCtx = unknown> {
 		return {
 			boost: (record) => {
 				const lean = leans(record);
-				const moved = feelingsIn(mood?.levels).reduce((sum, [feeling, level]) => sum + level * (lean[feeling] ?? 0), 0);
-				const cared = cares && record.embedding ? Math.min(1, Math.max(0, (cares(record.embedding) - CARES_FROM) / (CARES_FULL - CARES_FROM))) : 0;
+				const moved = sumBy(feelingsIn(mood?.levels), ([feeling, level]) => level * (lean[feeling] ?? 0));
+				const cared = cares && record.embedding ? clamp((cares(record.embedding) - CARES_FROM) / (CARES_FULL - CARES_FROM), 0, 1) : 0;
 				return Math.max(0, 1 + moved) * (1 + cared);
 			},
 			stirs: (record) => {
@@ -819,7 +821,7 @@ export class MindMemory<TCtx = unknown> {
 		}
 		const kept = this._hooks.vectors();
 		const unmet = this._mind.persona.memory.all().filter((r) => !r.embedding && !r.pinned && !r.tags.includes('seen')).slice(0, this._mind.setting('embedBatch'));
-		const fresh = [...new Set([...PLAIN_MEMORIES, ...anchors])].filter((text) => !kept.has(text));
+		const fresh = uniq([...PLAIN_MEMORIES, ...anchors]).filter((text) => !kept.has(text));
 		const vectors = await this.embed(...queries.map((q) => q.trim() || '.'), ...unmet.map((r) => r.text), ...fresh);
 		if (vectors.length !== queries.length + unmet.length + fresh.length) {
 			return [];
@@ -836,7 +838,7 @@ export class MindMemory<TCtx = unknown> {
 		const plainVectors = this.kept(PLAIN_MEMORIES);
 		return queries.map((q, i) => {
 			const embedding = vectors[i];
-			return q.trim() && embedding ? { embedding, baseline: plainVectors.reduce((sum, vector) => sum + cosine(embedding, vector), 0) / Math.max(1, plainVectors.length) } : {};
+			return q.trim() && embedding ? { embedding, baseline: sumBy(plainVectors, (vector) => cosine(embedding, vector)) / Math.max(1, plainVectors.length) } : {};
 		});
 	}
 
@@ -891,7 +893,7 @@ export class MindMemory<TCtx = unknown> {
 	/** The kept vectors of `texts`, of those that have one. */
 	private kept(texts:readonly string[]):number[][] {
 		const vectors = this._hooks.vectors();
-		return texts.map((text) => vectors.get(text)).filter((v) => v !== undefined);
+		return compact(texts.map((text) => vectors.get(text)));
 	}
 
 	/** `texts` embedded, or nothing without an embedding model or when it fails. */

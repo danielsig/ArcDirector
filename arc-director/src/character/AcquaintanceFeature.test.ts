@@ -19,8 +19,8 @@ type Ctx = { id:string };
  * Bram and Cy face Ada, by default). `acquaintance` makes who knows whom the game's; `specs` adds to each one's spec;
  * Ada and Cy think.
  */
-function scene(acquaintance:AcquaintanceOptions<Ctx> | undefined, specs:Record<string, Partial<CharacterSpec<Ctx>>> = {}, facing:Record<string, Vec> = {}, chat?:FakeChatFn) {
-	const points:Record<string, Vec> = { Ada: [0, 0], Bram: [0, -3], Cy: [2, -3] };
+function scene(acquaintance:AcquaintanceOptions<Ctx> | undefined, specs:{ [id:string]:Partial<CharacterSpec<Ctx>> } = {}, facing:{ [id:string]:Vec } = {}, chat?:FakeChatFn) {
+	const points:{ [id:string]:Vec } = { Ada: [0, 0], Bram: [0, -3], Cy: [2, -3] };
 	const face = (id:string):Vec => facing[id] ?? [0, 1];
 	const others = (id:string):string[] => Object.keys(points).filter((other) => other !== id);
 	return new ArcDirector<Ctx>()
@@ -61,7 +61,7 @@ describe('who knows whom', () => {
 	});
 
 	it('ties a voice to a look only face on: a name said with its back turned is the voice\'s', async () => {
-		const facing:Record<string, Vec> = { Bram: [0, -1] };
+		const facing:{ [id:string]:Vec } = { Bram: [0, -1] };
 		const director = await scene({}, {}, facing).connect();
 		const ada = director.character('Ada')!.mind!;
 		const talk = director.getTalk()!;
@@ -77,7 +77,7 @@ describe('who knows whom', () => {
 	});
 
 	it('keeps a name heard from behind for the voice, apart from a face it saw, until it sees that face speak', async () => {
-		const facing:Record<string, Vec> = {};
+		const facing:{ [id:string]:Vec } = {};
 		const director = await scene({}, {}, facing).connect();
 		const ada = director.character('Ada')!.mind!;
 		const talk = director.getTalk()!;
@@ -117,7 +117,7 @@ describe('who knows whom', () => {
 
 	it('learns the name of one another points out, or speaks to by name, where it sees their face', async () => {
 		// Bram faces east, toward Cy beside him; Ada knows him.
-		const facing:Record<string, Vec> = { Bram: [1, 0] };
+		const facing:{ [id:string]:Vec } = { Bram: [1, 0] };
 		const director = await scene({ circles: [['Ada', 'Bram']] }, {}, facing).connect();
 		const cy = director.character('Cy')!.mind!;
 		const talk = director.getTalk()!;
@@ -142,7 +142,7 @@ describe('who knows whom', () => {
 	});
 
 	it('learns a name said to its owner, and none whose face it cannot see', async () => {
-		const facing:Record<string, Vec> = { Bram: [1, 0] };
+		const facing:{ [id:string]:Vec } = { Bram: [1, 0] };
 		const director = await scene({ circles: [['Ada', 'Bram']] }, {}, facing).connect();
 		const talk = director.getTalk()!;
 		sight(director, 'Ada');

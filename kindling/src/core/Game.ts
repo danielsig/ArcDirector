@@ -24,19 +24,19 @@ export class Game<W extends World = World> {
 
 	constructor(world?:W) {
 		this.world = world ?? (new World() as W);
-		this.world.renderer = canUseCanvas() ? new Renderer(this.world) : null;
+		this.world.renderer = canUseCanvas() ? new Renderer(this.world) : undefined;
 		if (this.renderer) {
 			this.world.input.attach(this.renderer.canvas);
 		}
 	}
 
 	/** `world.renderer`. */
-	public get renderer():Renderer | null {
+	public get renderer():Renderer | undefined {
 		return this.world.renderer;
 	}
 
-	public get canvas():HTMLCanvasElement | null {
-		return this.renderer?.canvas ?? null;
+	public get canvas():HTMLCanvasElement | undefined {
+		return this.renderer?.canvas;
 	}
 
 	public mount(parent:ParentNode):this {

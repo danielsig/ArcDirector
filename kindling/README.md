@@ -9,7 +9,7 @@ pnpm dev     # playground at http://localhost:5174/
 pnpm test
 ```
 
-Without a `document` (headless, as in Node tests), `renderer` and `canvas` are null, but `tick(dt)` still runs the component loop and physics.
+Without a `document` (headless, as in Node tests), `renderer` and `canvas` are `undefined`, but `tick(dt)` still runs the component loop and physics.
 
 ---
 
@@ -97,7 +97,7 @@ Override `onStart` for one-off setup when the loop begins.
 | `objectsInTile(tx, tz)` | Spatial hash lookup: the objects whose position falls in that tile (using `tileSize`, or 1 when it is 0). |
 | `colliderGrid` | Every enabled `BoxCollider`, in each tile its footprint (pad included) touches. A collider joins when enabled, leaves when disabled, destroyed or removed with its object, and moves at `reindex` once it has crossed into other tiles. `forEachIn(minTx, minTz, maxTx, maxTz, fn)` gives each collider in a range of tiles once; `newWalk()` and `forEachNew(tx, tz, walk, fn)` give each once along any tiles walked. |
 | `forEachNear(area, fn)` | Broad phase: every object whose enabled `BoxCollider` touches a tile `area` (a `Bounds`) touches, plus the objects with none centered in one, each once. Check the exact overlap yourself. |
-| `blocker(body, x, z, { from? })` | What `body` would run into standing at that point, by the same tests physics pushes bodies out with: a solid collider with no `Rigidbody`, else `'terrain'` (a blocked tile's solids, or ground it cannot step to `from` where it is), else nothing. With `from`, whatever it would run into on the straight way from there counts too, except what it already touches, which it may leave. Plan routes with it and they are walkable. Bodies slide around a cylinder, so it stops one only over the body's middle. With `body` null, what stands at the point itself. |
+| `blocker(body, x, z, { from? })` | What `body` would run into standing at that point, by the same tests physics pushes bodies out with: a solid collider with no `Rigidbody`, else `'terrain'` (a blocked tile's solids, or ground it cannot step to `from` where it is), else nothing. With `from`, whatever it would run into on the straight way from there counts too, except what it already touches, which it may leave. Plan routes with it and they are walkable. Bodies slide around a cylinder, so it stops one only over the body's middle. With `body` undefined, what stands at the point itself. |
 | `linecast(from, to, { filter? })` | The first thing on the straight line between two 3D points (Unity's `Physics.Linecast`), as a `LineHit` (`hit`: the object or `'terrain'`, `t` along the line, `point`): a solid collider (a box or upright cylinder from its object's Y up `size.y`), a block (a blocked tile with no `deck`, `top` meters above its height, `terrain.blockHeight` by default) or a blocked tile's `solids` (as tall), or the ground where the line dips under the top of a tile's floor. What either end is inside never stops it, so a line from one body's eyes to another's passes out of the first and into the second. `filter` picks the colliders that count. Where two things meet the line at the same point, a collider comes before the terrain, and of two colliders the one with the lower `id`. It tests only the colliders `colliderGrid` has in the tiles the line crosses, and walks the tiles with `tilesAlong(terrain, a, b, visit)`, exported: each tile the line from `a` to `b` crosses, in order, with the stretch of the line in it (`t0` to `t1`), stepping diagonally through a corner, until `visit` returns `false`. |
 | `reindex()` | Rebuilds the spatial hash of positions and moves each collider that crossed into other tiles in `colliderGrid`. Physics does this once per step, after moving things, so queries see positions (and added or removed objects) as they were at that step. |
 
@@ -118,7 +118,7 @@ Every GameObject has a `transform`. `addComponent` refuses a second `Transform`,
 | `getComponent(ctor)` | The first match, `Transform` included. |
 | `getOrAddComponent(ctor)` | `getComponent`, or adds a `new ctor()` if there is none. |
 | `getComponentsInChildren(ctor)` | Matches on this object, then on its descendants. |
-| `parent` | Assigning it reparents the object in both Kindling and Three.js, keeping its world position and rotation. `null` unparents it. If the new parent is in a world and this object is not, this object is added to that world too. |
+| `parent` | Assigning it reparents the object in both Kindling and Three.js, keeping its world position and rotation. `undefined` unparents it. If the new parent is in a world and this object is not, this object is added to that world too. |
 | `children` | The direct children (read-only), in the order they were parented. |
 | `timeScale` | How fast time runs for this object (1 is normal, 0 is stopped). Its components' `update`, `fixedUpdate` and `lateUpdate` get `dt` scaled by `timeRate`, and its `Rigidbody` moves at that rate. `Time` and `world.after` are not affected. |
 | `hitstop(seconds)` | Stops this object's time for that many seconds of game time, for example when a blow lands. Overlapping stops last until the latest one ends. `timeRate` is `timeScale`, or 0 while a stop is in effect. |
@@ -391,7 +391,7 @@ An `AudioSource` on a GameObject plays sound effects and loops at its `transform
 const speaker = go.addComponent(AudioSource, { hear: 12 });
 speaker.play(knock);     // one-shot
 speaker.loop = radio;    // patch or score; follows the object
-speaker.loop = null;     // stop
+speaker.loop = undefined;     // stop
 ```
 
 **Instruments.** These are built in (exported from `@arc-director/kindling/score`, and all defined in `src/audio/instruments.ts`): `pad`, `pluck` (guitar or harp), `lead`, `bass`, `bell`, `drum` (MIDI notes below 40 are a "dum", below 45 a "tek", and anything higher a "tap"), `air`, `piano`, `violin`, `cello`, `strings` (a string section: short notes chug, long ones sing), `brass`, `horn`, `flute`, `guitar`, `twelveString`, `koto`, `choir` (a wordless "oo" opening to "ah") and `timpani` (it rings on, so a fast run of notes is a roll). For anything else, call `registerInstrument` before `piece` or `playMusic`.
@@ -476,7 +476,7 @@ await registerGltf('tri', '/triangle.gltf');
 
 **Toon models.** `scripts/build-models.mjs` turns a folder of Tripo GLBs into slim game GLBs plus one shared library of animation clips (`clips.glb`), which also takes clips made elsewhere: GLBs on the Unreal mannequin's skeleton in the folder's `clips/`. It also rigs bows and birds that come without a rig. A clip is fitted to each model that plays it: retargeted to its rig, with the hips raised wherever a low pose (a sit, a kneel) would put that body through the ground. `registerToonModel(id, url, { height, brightness, bands })` loads one model (a character or a prop), and `registerToonClips(url)` loads the clip library. Each `MeshRenderer` instance is a skinned clone with `ToonMaterial`s, facing −Z.
 
-`Animator` plays clips on it (`clip`), a move over them once (`playOnce`), and clips over parts of the body (`setLayer('arms', { clip: 'fold_arms', only: ['LeftShoulder', 'RightShoulder'], loop: true })`, `setLayer('arms', null)` to end it), and `toonClip` fits library clips to each body. Every frame starts from the clip's pose, so bones you pose on top never pile up. After the clip, every frame, you can:
+`Animator` plays clips on it (`clip`), a move over them once (`playOnce`), and clips over parts of the body (`setLayer('arms', { clip: 'fold_arms', only: ['LeftShoulder', 'RightShoulder'], loop: true })`, `setLayer('arms', undefined)` to end it), and `toonClip` fits library clips to each body. Every frame starts from the clip's pose, so bones you pose on top never pile up. After the clip, every frame, you can:
 
 - put a prop in a hand with `holdInHand(mesh, 'right', prop, grip)`: a `Grip` is where on the prop the fist closes and the prop's turn in the hand (`degrees(x, y, z)`), mirrored for the left;
 - hold it somewhere with `holdAt(mesh, 'right', prop, { at, turn, elbow }, weight)`: the hand takes the turn that carries the prop so, and the arm reaches to put its handle at `at`, the elbow toward `elbow` (no aiming to solve: lerp and slerp between poses);

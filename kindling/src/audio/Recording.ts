@@ -47,11 +47,11 @@ export function placePlayhead(position:number, loopStart:number, loopEnd:number)
  * `loop.end` (default: the end of the file), then repeats from `loop.start` (default: 0).
  */
 export class Recording {
-	private _ctx:BaseAudioContext | null = null;
-	private _dest:AudioNode | null = null;
-	private _buffer:AudioBuffer | null = null;
+	private _ctx:BaseAudioContext | undefined;
+	private _dest:AudioNode | undefined;
+	private _buffer:AudioBuffer | undefined;
 	/** Live while it sounds; none before it is decoded and while paused. */
-	private _node:AudioBufferSourceNode | null = null;
+	private _node:AudioBufferSourceNode | undefined;
 	/** Seconds into the file where the node started, or where the playhead stands when none plays. */
 	private _offset = 0;
 	/** Context time the node started. */
@@ -124,7 +124,7 @@ export class Recording {
 	/** Silences it; `seek` and `attach` sound it again. */
 	public stop():void {
 		const node = this._node;
-		this._node = null;
+		this._node = undefined;
 		try {
 			node?.stop();
 			node?.disconnect();

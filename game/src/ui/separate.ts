@@ -1,3 +1,5 @@
+import { clamp } from 'arc-director/utils';
+
 /** A rectangle on screen, px: its top left corner and its size. */
 export type Box = { x:number; y:number; w:number; h:number };
 
@@ -23,8 +25,8 @@ function clearing(a:Box, b:Box, gap:number):{ x:number; y:number } | null {
 function move(box:Box, x:number, y:number, room:ScreenRoom):{ x:number; y:number } {
 	const fromX = box.x;
 	const fromY = box.y;
-	box.x = Math.max(room.left, Math.min(room.right - box.w, box.x + x));
-	box.y = Math.max(room.top, Math.min(room.bottom - box.h, box.y + y));
+	box.x = clamp(box.x + x, room.left, room.right - box.w);
+	box.y = clamp(box.y + y, room.top, room.bottom - box.h);
 	return { x: box.x - fromX, y: box.y - fromY };
 }
 

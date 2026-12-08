@@ -41,8 +41,8 @@ export type MayThink = {
 	score:number;
 	rankedScore:number;
 	/** Live arc, if this mind is still executing one. */
-	arc:Arc | null;
-	/** Verbs on that arc, in order. Empty when `arc` is null. */
+	arc?:Arc;
+	/** Verbs on that arc, in order. Empty when `arc` is undefined. */
 	verbs:string[];
 };
 
@@ -68,7 +68,7 @@ export type MindQueue = {
 	hasStartable(mindID:string, except?:ThoughtReason):boolean;
 	/** It finished a thought since it joined: its opening one, or any after. */
 	hasThoughtOnce(mindID:string):boolean;
-	arcOf(mindID:string):Arc | null;
+	arcOf(mindID:string):Arc | undefined;
 	beginThought(mindID:string):AbortSignal;
 	endThought(mindID:string, signal?:AbortSignal):void;
 	abortThought(mindID:string):void;
@@ -84,7 +84,7 @@ export type MindQueue = {
 	lastMax(mindID:string):number;
 	scold(mindID:string):ScoldReason | undefined;
 	rankScore(mindID:string, raw:number):number;
-	rethinkSeconds(mindID:string):number | null;
+	rethinkSeconds(mindID:string):number | undefined;
 	scoreWatches(mindID:string, catalog:Catalog | readonly Catalog[]):number;
 	/** `event`: the kind of event that wakes it (`HeardSpeech`), read as its why (`heard speech`). */
 	enqueueMajor(mindID:string, force?:boolean, event?:string):void;
@@ -171,8 +171,8 @@ export abstract class MindScheduler implements MindQueue {
 		return this.minds.get(mindID)?.thoughtOnce === true;
 	}
 
-	public arcOf(mindID:string):Arc | null {
-		return this.executing.get(mindID) ?? null;
+	public arcOf(mindID:string):Arc | undefined {
+		return this.executing.get(mindID);
 	}
 
 	public beginThought(mindID:string):AbortSignal {
@@ -291,9 +291,9 @@ export abstract class MindScheduler implements MindQueue {
 
 	public abstract rankScore(mindID:string, raw:number):number;
 
-	public rethinkSeconds(mindID:string):number | null {
+	public rethinkSeconds(mindID:string):number | undefined {
 		const mind = this.minds.get(mindID);
-		return mind?.rethinks && mind.rethinkInterval > 0 ? mind.rethinkInterval : null;
+		return mind?.rethinks && mind.rethinkInterval > 0 ? mind.rethinkInterval : undefined;
 	}
 
 	public scoreWatches(mindID:string, catalog:Catalog | readonly Catalog[]):number {

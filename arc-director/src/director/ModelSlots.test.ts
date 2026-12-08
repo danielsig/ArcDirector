@@ -151,7 +151,7 @@ describe('ModelSlots lease', () => {
 		const { run } = new ModelSlots(1, 0).on({
 			chat: async (req) => {
 				spent.push(req.reasoningSpent);
-				return { content: null, toolCalls: [], reasoning: 'I should go to the Keep now.' };
+				return { content: undefined, toolCalls: [], reasoning: 'I should go to the Keep now.' };
 			},
 		}, 'thinker');
 		await run(0.5, async (chat) => {
@@ -166,7 +166,7 @@ describe('ModelSlots lease', () => {
 	it('counts reasoning the budget cut short as all it was allowed, and tells each request what the last that reasoned was allowed', async () => {
 		const asked:Pick<ChatRequest, 'reasoningSpent' | 'lastReasoningAllowance' | 'enableReasoning'>[] = [];
 		const replies:ChatResponse[] = [
-			{ content: null, toolCalls: [], reasoning: 'Short thought.', truncated: true, reasoningAllowance: 256 },
+			{ content: undefined, toolCalls: [], reasoning: 'Short thought.', truncated: true, reasoningAllowance: 256 },
 			{ content: 'see_map()', toolCalls: [] },
 			{ content: 'wait()', toolCalls: [], reasoning: 'Wait.', reasoningAllowance: 128 },
 		];

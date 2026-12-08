@@ -1,4 +1,5 @@
 import { Component, Rigidbody } from '@arc-director/kindling';
+import { clamp } from 'arc-director/utils';
 import { FollowCamera } from './components';
 import { Order } from './order';
 import { PlayerInput } from '../characters/PlayerInput';
@@ -95,7 +96,7 @@ export class PlayerPose extends Component {
 		}
 		cam.orbitYaw = pose.yaw;
 		cam.pitch = pose.pitch;
-		cam.distance = Math.max(cam.minDistance, Math.min(cam.maxDistance, pose.distance));
+		cam.distance = clamp(pose.distance, cam.minDistance, cam.maxDistance);
 		cam.snap();
 	}
 

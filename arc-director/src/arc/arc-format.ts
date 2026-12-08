@@ -1,5 +1,5 @@
 import { JOIN_SYMBOL, groupArc, isArc, isCountMap, verbsInside, type Arc, type Step, type StepArg } from './arc-types.js';
-import { argBase, argKinds, CHOOSE_VERB, IF_VERB, TEST_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
+import { argBase, argKinds, CHOOSE_VERB, IF_VERB, stepWithoutWhile, TEST_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
 import { choicesOf, deriveChoiceName } from './choose.js';
 import { needsFilling, quoteText } from '../expr/holes.js';
 
@@ -49,7 +49,7 @@ function formatArg(v:StepArg, kind:string | undefined):string {
 export function formatStep(step:Step, verbs?:VerbRegistry, depth?:number):string {
 	const whileArc = step.args[WHILE_ARG];
 	if (isArc(whileArc)) {
-		const alone = formatStep({ ...step, args: Object.fromEntries(Object.entries(step.args).filter(([key]) => key !== WHILE_ARG)) }, verbs, depth);
+		const alone = formatStep(stepWithoutWhile(step), verbs, depth);
 		const inside = verbs && verbsInside(step, verbs, WHILE_ARG);
 		return `${alone} while ${whileArc.length === 1 && !whileArc[0].let ? formatStep(whileArc[0], inside, depth) : body(whileArc, inside, depth)}`;
 	}
@@ -72,7 +72,7 @@ export function formatStep(step:Step, verbs?:VerbRegistry, depth?:number):string
 			: `def ${step.args.name}${params} = ${String(step.args.query ?? '')}`;
 	}
 	const spec = verbs?.get(step.verb);
-	const kinds:Record<string, string> = spec ? argKinds(spec) : {};
+	const kinds:{ [key:string]:string } = spec ? argKinds(spec) : {};
 	const inside = (key:string):VerbRegistry | undefined => verbs && verbsInside(step, verbs, key);
 	const arcs = Object.keys(step.args).filter((key) => isArc(step.args[key]));
 	if (step.verb === IF_VERB && isArc(step.args.cond) && isArc(step.args.arc)) {

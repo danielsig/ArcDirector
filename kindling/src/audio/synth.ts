@@ -1,4 +1,5 @@
 import type { SfxLayer, SfxOpts, SfxPatch, Vowel } from './audio-types.js';
+import { clamp } from '../core/math.js';
 
 /** Hz of MIDI note `midi` (69 is A4, 440 Hz). */
 export function midiHz(midi:number):number {
@@ -36,7 +37,7 @@ export function env(
 ):void {
 	const ctx = g.context;
 	const t0 = tAt(ctx, when);
-	const a = Math.max(0.004, Math.min(attack, dur * 0.45));
+	const a = clamp(attack, 0.004, dur * 0.45);
 	const peakAt = t0 + a;
 	const r = Math.min(release, Math.max(0.04, dur - a));
 	const end = Math.max(peakAt + 0.02, t0 + dur);

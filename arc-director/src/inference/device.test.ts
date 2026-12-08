@@ -13,14 +13,14 @@ describe('device', () => {
 	it('lends an integrated GPU half the RAM, and knows nothing without it', () => {
 		const amd = 'ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)';
 		assert.deepEqual(memoryOf(amd, 16), { gb: 8, gpu: 'AMD Radeon(TM) 860M Graphics', shared: true });
-		assert.equal(memoryOf(amd), null);
+		assert.equal(memoryOf(amd), undefined);
 		assert.equal(memoryOf('ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11)', 8)?.gb, 4);
 	});
 
 	it("gives a Mac most of its unified memory, at least what its chip ships with", () => {
 		assert.equal(memoryOf('ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)', 32)?.gb, 32 * 0.7);
 		assert.equal(memoryOf('ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)')?.gb, 16 * 0.7);
-		assert.equal(memoryOf('Apple GPU', 8), null);
+		assert.equal(memoryOf('Apple GPU', 8), undefined);
 	});
 
 	it('picks the biggest model that leaves room to render, or none', () => {
@@ -28,6 +28,6 @@ describe('device', () => {
 		assert.equal(fittingModel(models, { gb: 12, gpu: '', shared: false })?.name, 'big');
 		assert.equal(fittingModel(models, { gb: 8, gpu: '', shared: true })?.name, 'small');
 		assert.equal(fittingModel(models, { gb: 6, gpu: '', shared: false }), undefined);
-		assert.equal(fittingModel(models, null), undefined);
+		assert.equal(fittingModel(models, undefined), undefined);
 	});
 });

@@ -17,7 +17,7 @@ async function table(asked:ChatRequest[], dice = '2d6+1'):Promise<ArcDirector<Ct
 		.addFake({ chat: (req) => {
 			asked.push(req);
 			const isRolling = req.thread === 'Gamemaster' && !!req.tools?.some((tool) => tool.name === 'roll') && !req.messages.some((m) => m.role === 'tool');
-			return isRolling ? { content: null, toolCalls: [{ id: 'r1', name: 'roll', arguments: JSON.stringify({ dice }) }] } : { content: 'pass()', toolCalls: [] };
+			return isRolling ? { content: undefined, toolCalls: [{ id: 'r1', name: 'roll', arguments: JSON.stringify({ dice }) }] } : { content: 'pass()', toolCalls: [] };
 		} })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withDefaultKit({ verbs: ['say', 'wait'] })

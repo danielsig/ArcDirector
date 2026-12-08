@@ -29,7 +29,7 @@ function stockVerbs():{ verbs:VerbRegistry; kit:{ verbs:readonly string[] } } {
 	return { verbs: new VerbRegistry().addAll(STOCK_VERB_DEFS), kit: { verbs: STOCK_VERBS } };
 }
 
-type Ctx = Record<string, never>;
+type Ctx = { [key:string]:never };
 
 type Posed = ExprEntity & { x:number; z:number };
 
@@ -73,7 +73,7 @@ function hostAt(dist:number, extra:Partial<CatalogInputs> = {}):{ host:CatalogIn
 	return { host, cat: buildCatalog(host) };
 }
 
-function perception():{ senses:Record<string, ()=>string>; tools:Record<string, never> } {
+function perception():{ senses:{ [key:string]:()=>string }; tools:{ [key:string]:never } } {
 	return { senses: { scene: () => 'a glen' }, tools: {} };
 }
 
@@ -265,7 +265,7 @@ describe('agent watches', () => {
 			if (!hasTool && req.tools?.some((t) => t.name === 'observe')) {
 				observed = true;
 				return {
-					content: null,
+					content: undefined,
 					toolCalls: [{
 						id: 'c1',
 						name: 'observe',

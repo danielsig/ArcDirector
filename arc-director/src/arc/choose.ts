@@ -21,8 +21,8 @@ export function isChoiceName(name:string):boolean {
 }
 
 /** Its choices by name, in the order written. */
-export function choicesOf(step:Step):Record<string, Arc> {
-	const out:Record<string, Arc> = {};
+export function choicesOf(step:Step):{ [choice:string]:Arc } {
+	const out:{ [choice:string]:Arc } = {};
 	for (const [key, value] of Object.entries(step.args)) {
 		if (!CHOICE_RESERVED.includes(key) && isArc(value)) {
 			out[key] = value;
@@ -49,7 +49,7 @@ const LONE_WAIT_SECONDS = 0.5;
  * A `choose` with one choice also offers a short wait, so it can stand instead of failing when that choice
  * cannot run. Two or more choices are left as written.
  */
-export function withLoneWait(choices:Record<string, Arc>):Record<string, Arc> {
+export function withLoneWait(choices:{ [choice:string]:Arc }):{ [choice:string]:Arc } {
 	if (Object.keys(choices).length !== 1) {
 		return choices;
 	}

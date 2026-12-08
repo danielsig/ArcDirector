@@ -7,7 +7,7 @@ describe('TokenRoom', () => {
 	it('holds a request until it fits beside those under way, and lets a smaller one pass', async () => {
 		const room = new TokenRoom();
 		const began:string[] = [];
-		const ends:Record<string, ()=>void> = {};
+		const ends:{ [name:string]:()=>void } = {};
 		const ask = (name:string, tokens:number):Promise<void> => room.run(100, tokens, () => new Promise((resolve) => {
 			began.push(name);
 			ends[name] = resolve;

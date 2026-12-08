@@ -10,7 +10,7 @@ const SHARED_FACTOR = 0.5;
  * The `auto` shadow quality, from the estimate that also picks which model to suggest (`gpuMemory()`): the GPU's
  * memory, which tracks how fast it draws. Unknown (a browser that hides the GPU's name) is Low. It never picks Off.
  */
-export function autoShadowTier(memory:GPUMemory | null):ShadowTier {
+export function autoShadowTier(memory?:GPUMemory):ShadowTier {
 	if (!memory) {
 		return 'low';
 	}

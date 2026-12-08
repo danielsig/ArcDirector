@@ -11,11 +11,12 @@ import type { JsonValue } from '../json.js';
 import type { Mind } from '../mind/mind.js';
 import type { ItemRow } from '../perception/carrying.js';
 import { SightFeature } from '../perception/SightFeature.js';
+import { mapValues, minBy } from '../utils/collections.js';
 import { checkDeal, settleDeal } from './deal.js';
 import { poseOf } from './lookup.js';
 import { bundleText } from './offers.js';
 import { distance } from './vec.js';
-import type { Outcome, Transfer } from './world-types.js';
+import { TransferKind, type Outcome, type Transfer } from './world-types.js';
 import type { Made } from './worldbuilding-types.js';
 
 /** How an item is made (`withRecipes`): what it spends, where, how many it gives and how long it takes. Tools and skills are requirements (`withRequirements` on `make`). */
@@ -77,8 +78,8 @@ const SHOWN = 12;
 
 /**
  * Recipes (`withRecipes`): what each item is made from and at, made by `make(item, quantity?)` where a kit lists it.
- * A making is a deal with nothing, one `settleDeal`: what it spends goes `to: null` and what it makes comes `from: null`,
- * each a `make` transfer the game's `validateTransfer` and `transfer` rule on and make, as they do for any other. Its
+ * A making is a deal with nothing, one `settleDeal`: what it spends is a {@link TransferKind.Destroy} and what it makes a
+ * {@link TransferKind.Make}, each a `make` transfer the game's `validateTransfer` and `transfer` rule on and make, as they do for any other. Its
  * maker walks to the nearest thing its `at` names (by id or tag, as its watches know them or it sees them), waits its
  * `seconds` there, and only then does anything change hands, so a making stopped on the way leaves nothing to undo. Refused before it
  * sets off when an input is short (`needs 2 Iron, has 1`, where `withInventory` counts) or the game refuses the deal,
@@ -182,10 +183,10 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const makes = recipe.makes ?? 1;
 		const times = Math.max(1, Math.ceil((quantity ?? makes) / makes));
-		const spent:CountMap = Object.fromEntries(Object.entries(recipe.from ?? {}).map(([input, count]) => [input, count * times]));
+		const spent:CountMap = mapValues(recipe.from ?? {}, (count) => count * times);
 		const deal:Transfer<unknown>[] = [
-			...Object.entries(spent).map(([thing, count]) => ({ verb: 'make', thing, quantity: count, from: me, to: null })),
-			{ verb: 'make', thing: item, quantity: makes * times, from: null, to: me },
+			...Object.entries(spent).map(([thing, count]) => ({ verb: 'make', kind: TransferKind.Destroy, thing, quantity: count, from: me })),
+			{ verb: 'make', kind: TransferKind.Make, thing: item, quantity: makes * times, to: me },
 		];
 		const short = this.shortOf(call.character.id, spent);
 		const refused = short ?? checkDeal(this.director, deal);
@@ -244,7 +245,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 			const there = poseOf(world, id)?.point;
 			return here && there ? distance(here, there) : Infinity;
 		};
-		return [...world.find(at) === undefined ? [] : [at], ...known].filter((id) => id !== call.character.id).sort((a, b) => away(a) - away(b))[0];
+		return minBy([...world.find(at) === undefined ? [] : [at], ...known].filter((id) => id !== call.character.id), away);
 	}
 
 	/** `call`'s `recipe`: once set, every feature hears of it, with what takes it back. */

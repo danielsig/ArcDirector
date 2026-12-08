@@ -17,7 +17,7 @@ import { resolveInferenceBaseURL, resolveLiveModel, probeHttp } from './probe.js
 const NAMES = new Set(['EastGate']);
 const RUNS = 20;
 
-function perception():{ senses:Record<string, Sense<FixtureCtx>>; tools:Record<string, ToolSpec<FixtureCtx>> } {
+function perception():{ senses:{ [key:string]:Sense<FixtureCtx> }; tools:{ [key:string]:ToolSpec<FixtureCtx> } } {
 	return {
 		senses: {
 			environment: (ctx) => ctx.paragraph,

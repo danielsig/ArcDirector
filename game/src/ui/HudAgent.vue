@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onUnmounted, ref, watch } from 'vue';
+import { sortBy } from 'arc-director/utils';
 import { arcLines, reasoningTail, type ArcLine } from './arc-text';
 import HudArcLine from './HudArcLine.vue';
 import type { HudChatLine, HudModel, HudThought } from './hud-model';
@@ -21,12 +22,12 @@ const logEl = ref<HTMLElement | null>(null);
 type Entry = { key:string; at:number; who:string; line?:HudChatLine; thought?:HudThought };
 
 /** The talk with the gamemaster in order: what the player and it said, what it did, and its thoughts. */
-const entries = computed(():Entry[] => [
+const entries = computed(():Entry[] => sortBy([
 	...props.hud.chat
 		.filter((line) => line.speaker === 'Player' || line.speaker === props.hud.agent)
 		.map((line, i):Entry => ({ key: `line:${line.timestamp}:${i}`, at: line.timestamp, who: line.speaker, line })),
 	...props.hud.agentThoughts.map((thought):Entry => ({ key: `thought:${thought.seq}`, at: thought.at, who: props.hud.agent, thought })),
-].sort((one, other) => one.at - other.at).slice(-SHOWN));
+], (entry) => entry.at).slice(-SHOWN));
 
 /** The thoughts folded open. One being written is open by itself. */
 const unfolded = ref(new Set<number>());
@@ -55,7 +56,7 @@ function arcOf(thought:HudThought):ArcLine[] {
 /** Thinking, with nothing written yet. */
 const isWaiting = computed(() => props.hud.agentThinking && props.hud.agentThoughts.at(-1)?.state !== 'writing');
 
-const MARK:Readonly<Record<NonNullable<HudChatLine['act']>, string>> = { did: '✓', undid: '↺', refused: '✕' };
+const MARK:{ readonly [act in NonNullable<HudChatLine['act']>]:string } = { did: '✓', undid: '↺', refused: '✕' };
 
 function kindOf(line:HudChatLine):string {
 	return line.act ?? (line.speaker === 'Player' ? 'mine' : 'said');

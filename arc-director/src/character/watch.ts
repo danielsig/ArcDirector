@@ -1,5 +1,4 @@
 import { wordKey } from '../text.js';
-import { isRecord } from '../json.js';
 import type { Watches } from './character-types.js';
 
 export function watchCount(dict:Watches):number {
@@ -48,7 +47,7 @@ function putWatch(out:Watches, seen:Set<string>, name:string, expr:string):void 
 }
 
 /** Short name → expr, read from a spec or a save: trimmed, empty ones left out, the first of each name kept. */
-export function asWatches(raw:Record<string, string>|undefined|null):Watches {
+export function asWatches(raw?:{ [name:string]:string }):Watches {
 	const out:Watches = {};
 	if (!raw) {
 		return out;

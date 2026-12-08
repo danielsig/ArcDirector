@@ -12,9 +12,9 @@ export {
 export { overdrive, reverb } from '../audio/filters.js';
 export type { OverdriveFilter, ReverbFilter, SoundFilter } from '../audio/audio-types.js';
 
-const STEP:Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+const STEP:{ [key:string]:number } = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
 
-const SUFFIX:Record<string, number[]> = {
+const SUFFIX:{ [key:string]:number[] } = {
 	'': [0, 4, 7],
 	m: [0, 3, 7],
 	'-': [0, 3, 7],
@@ -31,7 +31,7 @@ const SUFFIX:Record<string, number[]> = {
 	m7b5: [0, 3, 6, 10],
 };
 
-const VEL:Record<string, number> = { pp: 0.22, p: 0.38, mp: 0.52, mf: 0.68, f: 0.84, ff: 0.96 };
+const VEL:{ [key:string]:number } = { pp: 0.22, p: 0.38, mp: 0.52, mf: 0.68, f: 0.84, ff: 0.96 };
 const NAMES = ['pp', 'p', 'mp', 'mf', 'f', 'ff'] as const;
 type DynName = (typeof NAMES)[number];
 
@@ -97,14 +97,14 @@ function tokens(src:string):string[] {
 	return src.split(/\s+/).filter(Boolean);
 }
 
-function atom(raw:string, dur:number):{ pitch:number | null; dur:number } {
+function atom(raw:string, dur:number):{ pitch:number | undefined; dur:number } {
 	if (raw === 'r' || raw === '.') {
-		return { pitch: null, dur };
+		return { pitch: undefined, dur };
 	}
 	return { pitch: pitch(raw), dur };
 }
 
-function timed(raw:string):{ pitch:number | null; dur:number } {
+function timed(raw:string):{ pitch:number | undefined; dur:number } {
 	const split = raw.split(':');
 	const dur = Number(split[1]);
 	if (!Number.isFinite(dur) || dur <= 0) {
@@ -113,7 +113,7 @@ function timed(raw:string):{ pitch:number | null; dur:number } {
 	return atom(split[0] ?? '', dur);
 }
 
-function parseCell(toks:string[]):{ pitch:number | null; dur:number }[] {
+function parseCell(toks:string[]):{ pitch:number | undefined; dur:number }[] {
 	const colon = toks.some((t) => t.includes(':'));
 	const bare = toks.some((t) => !t.includes(':'));
 	if (colon && bare) {
@@ -129,7 +129,7 @@ function parseCell(toks:string[]):{ pitch:number | null; dur:number }[] {
 /** `d4:2 e4:1 r:1 | f4:4` — `|` visual when timed. Durationless cells split one beat. `r` / `.` is a rest (`r:4` = four beats of silence). */
 export function line(src:string, start = 0, vel?:number):Note[] {
 	const cells = src.includes('|') ? src.split('|') : [src];
-	const ev:{ pitch:number | null; dur:number }[] = [];
+	const ev:{ pitch:number | undefined; dur:number }[] = [];
 	for (const cell of cells) {
 		const toks = tokens(cell);
 		if (toks.length) {
@@ -139,7 +139,7 @@ export function line(src:string, start = 0, vel?:number):Note[] {
 	const notes:Note[] = [];
 	let beat = start;
 	for (const e of ev) {
-		if (e.pitch !== null) {
+		if (e.pitch !== undefined) {
 			notes.push({ pitch: e.pitch, beat, dur: e.dur, vel });
 		}
 		beat += e.dur;

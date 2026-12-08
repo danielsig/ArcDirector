@@ -1,5 +1,7 @@
 import type { ToolSpec } from '../mind/mind-types.js';
 import { seeded } from '../random.js';
+import { clamp } from '../utils/numbers.js';
+import { maxBy } from '../utils/collections.js';
 
 /** One move out of a state: its name as the model writes it (`c3-e5`, `Barracks`), and the state it leads to. */
 export type SearchMove<TState> = { name:string; next:TState };
@@ -93,7 +95,7 @@ export function search<TState>(root:TState, spec:Omit<SearchSpec<unknown, TState
 			}
 			at = moves[Math.floor(random() * moves.length)].next;
 		}
-		const score = Math.max(-1, Math.min(1, spec.score(at, player)));
+		const score = clamp(spec.score(at, player), -1, 1);
 		return (score + 1) / 2;
 	};
 	const deadline = spec.ms === undefined ? Infinity : Date.now() + spec.ms;
@@ -104,10 +106,8 @@ export function search<TState>(root:TState, spec:Omit<SearchSpec<unknown, TState
 		while (node.children && node.children.length > 0) {
 			const parent = node;
 			const fresh = parent.children!.find((child) => child.visits === 0);
-			node = fresh ?? parent.children!.reduce((best, child) => {
-				const ucb = (c:Node<TState>):number => winFor(c, parent.mover, player) + Math.SQRT2 * Math.sqrt(Math.log(parent.visits) / c.visits);
-				return ucb(child) > ucb(best) ? child : best;
-			});
+			const ucb = (c:Node<TState>):number => winFor(c, parent.mover, player) + Math.SQRT2 * Math.sqrt(Math.log(parent.visits) / c.visits);
+			node = fresh ?? maxBy(parent.children!, ucb)!;
 			path.push(node);
 			if (fresh) {
 				break;

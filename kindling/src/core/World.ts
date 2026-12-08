@@ -24,8 +24,8 @@ export class World {
 	public readonly audio = new Audio();
 	/** Keyboard and mouse on the canvas. `Game` attaches it. */
 	public readonly input = new Input();
-	/** What draws this world, its canvas included. `Game` sets it; null when headless. */
-	public renderer:Renderer | null = null;
+	/** What draws this world, its canvas included. `Game` sets it; undefined when headless. */
+	public renderer:Renderer | undefined;
 	/** How bright every light is but the sun. 1 leaves them as authored. Set before `Renderer.applyLook`. */
 	public lightLevel = 1;
 	/** The ground: chunks, tiles and what stands where. A host sets its own subclass (`KindlingTypes.terrain`). */
@@ -71,7 +71,7 @@ export class World {
 			return;
 		}
 		if (go.parent) {
-			go.parent = null;
+			go.parent = undefined;
 		}
 		go.transform.object3D.removeFromParent();
 		this.unregisterTree(go);
@@ -90,7 +90,7 @@ export class World {
 		if (i >= 0) {
 			this.objects.splice(i, 1);
 		}
-		go.world = null;
+		go.world = undefined;
 		for (const child of go.children) {
 			this.unregisterTree(child);
 		}
@@ -171,7 +171,7 @@ export class World {
 	 * cylinder, so it stops one only over its middle. With no `body`, what stands at the point itself. Objects are where the last
 	 * `reindex` found them.
 	 */
-	public blocker(body:GameObject | null, x:number, z:number, opts?:BlockerOpts):GameObject | 'terrain' | undefined {
+	public blocker(body:GameObject | undefined, x:number, z:number, opts?:BlockerOpts):GameObject | 'terrain' | undefined {
 		return blockerAt(this, body, x, z, opts);
 	}
 
@@ -224,7 +224,7 @@ export class World {
 			this.destroyNow(child);
 		}
 		if (go.parent) {
-			go.parent = null;
+			go.parent = undefined;
 		}
 		for (const c of go.components()) {
 			if (c.enabled) {
@@ -237,6 +237,6 @@ export class World {
 			this.objects.splice(i, 1);
 		}
 		go.transform.object3D.removeFromParent();
-		go.world = null;
+		go.world = undefined;
 	}
 }

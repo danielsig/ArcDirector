@@ -7,7 +7,7 @@ export type Side = 'north' | 'east' | 'south' | 'west';
 export const SIDES:readonly Side[] = ['north', 'east', 'south', 'west'];
 
 /** One tile toward each side: add it to a `TileCoord`. */
-export const SIDE_OFFSETS:Readonly<Record<Side, TileCoord>> = {
+export const SIDE_OFFSETS:{ readonly [side in Side]:TileCoord } = {
 	north: { tx: 0, tz: -1 },
 	east: { tx: 1, tz: 0 },
 	south: { tx: 0, tz: 1 },

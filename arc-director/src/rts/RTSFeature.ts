@@ -7,6 +7,7 @@ import { Feature, type FeatureTick, type WatchKernels } from '../director/Featur
 import { RTS } from './rts.js';
 import type { RTSHost } from './rts-types.js';
 import { STOCK_RTS_VERB_DEFS } from './rts-verbs.js';
+import { uniq } from '../utils/collections.js';
 
 /**
  * An RTS (`withRTS(host)`): its kinds as data and a few primitives, each acting once (`RTSHost`). Registers the stock RTS
@@ -56,7 +57,7 @@ export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** By the first of its tags that names a kind, as a unit it trains has. */
 	public override kindOf(tags:readonly string[] | undefined):{ tags:string[]; kit:KitSource<TCtx> } | undefined {
 		const kind = tags?.find((tag) => this._rts?.spec(tag));
-		return kind ? { tags: [...new Set([...tags!, ...this._rts!.tagsOf(kind)])], kit: this._rts!.kitOf(kind) } : undefined;
+		return kind ? { tags: uniq([...tags!, ...this._rts!.tagsOf(kind)]), kit: this._rts!.kitOf(kind) } : undefined;
 	}
 
 	/** Its kinds, and whatever it describes: units, buildings, sites and nodes, though the world does not place them yet. */

@@ -1,4 +1,4 @@
-function isTypingTarget(target:EventTarget | null):boolean {
+function isTypingTarget(target:EventTarget | undefined):boolean {
 	if (!(target instanceof HTMLElement)) {
 		return false;
 	}
@@ -60,8 +60,8 @@ export class Input {
 	private readonly _justDown = new Set<string>();
 	private readonly _fingers = new Map<number, Finger>();
 	/** Whether a mouse or trackpad is attached; it follows them coming and going. */
-	private _mouse:MediaQueryList | null = null;
-	private _canvas:HTMLCanvasElement | null = null;
+	private _mouse:MediaQueryList | undefined;
+	private _canvas:HTMLCanvasElement | undefined;
 
 	/** Held now. */
 	public key(code:string):boolean {
@@ -125,7 +125,7 @@ export class Input {
 	public attach(canvas:HTMLCanvasElement):void {
 		this.unbind();
 		this._canvas = canvas;
-		this._mouse = window.matchMedia?.('(any-pointer: fine)') ?? null;
+		this._mouse = window.matchMedia?.('(any-pointer: fine)') ?? undefined;
 		this._mouse?.addEventListener('change', this._syncTouch);
 		this._syncTouch();
 		canvas.style.touchAction = 'none';
@@ -155,7 +155,7 @@ export class Input {
 			return;
 		}
 		this._mouse?.removeEventListener('change', this._syncTouch);
-		this._mouse = null;
+		this._mouse = undefined;
 		canvas.removeEventListener('pointerdown', this._onPointerDown);
 		canvas.removeEventListener('pointermove', this._onPointerMove);
 		canvas.removeEventListener('pointerup', this._onPointerUp);
@@ -168,7 +168,7 @@ export class Input {
 		window.removeEventListener('blur', this._onBlur);
 		document.removeEventListener('pointerlockchange', this._onPointerLockChange);
 		canvas.removeEventListener('wheel', this._onWheel);
-		this._canvas = null;
+		this._canvas = undefined;
 		this.pointerLocked = false;
 		this.keys.clear();
 		this._fingers.clear();
@@ -178,7 +178,7 @@ export class Input {
 	}
 
 	private readonly _onKeyDown = (e:KeyboardEvent):void => {
-		if (isTypingTarget(e.target)) {
+		if (isTypingTarget(e.target ?? undefined)) {
 			return;
 		}
 		if (!e.repeat) {

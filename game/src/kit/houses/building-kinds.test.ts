@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { planKind, planShell } from 'arc-director';
+import { range } from 'arc-director/utils';
 import { BUILDING_KINDS, homeRoles, planHomeRooms } from './building-kinds';
 
 test('a cottage has the rooms asked for, the roles of that many, named after it', () => {
@@ -15,7 +16,7 @@ test('a cottage has the rooms asked for, the roles of that many, named after it'
 		assert.deepEqual(small.rooms.map(({ role }) => role), homeRoles(small.rooms.length));
 	}
 	assert.deepEqual(planKind(BUILDING_KINDS.Cottage, { seed: 2, rooms: 5, name: 'Hut' }).rooms.map(({ name }) => name), ['HutHall', 'HutKitchen', 'HutBedroom', 'HutBedroom2', 'HutStoreroom']);
-	assert.ok(new Set(Array.from({ length: 60 }, (none, seed) => planKind(BUILDING_KINDS.Cottage, { seed }).rooms.length)).size === 5);
+	assert.ok(new Set(range(60).map((seed) => planKind(BUILDING_KINDS.Cottage, { seed }).rooms.length)).size === 5);
 });
 
 test('a keep has its hall, a tower either side at the back, and its chapel behind', () => {

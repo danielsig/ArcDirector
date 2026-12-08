@@ -425,7 +425,7 @@ function bodyTurn(m:ArcMachine, depth:number, step:Step, race?:Race):{ push:Fram
 	if (step.verb === TEST_VERB || step.verb === 'when') {
 		return { done: step.verb === TEST_VERB ? runTest(step, m.session) : registerWhen(step, m.session) };
 	}
-	const Control = ({ loop: LoopFrame, [CHOOSE_VERB]: ChooseFrame, [IF_VERB]: IfFrame } as Record<string, new (m:ArcMachine, depth:number, step:Step)=>Frame>)[step.verb];
+	const Control = ({ loop: LoopFrame, [CHOOSE_VERB]: ChooseFrame, [IF_VERB]: IfFrame } as { [key:string]:new (m:ArcMachine, depth:number, step:Step)=>Frame })[step.verb];
 	return { push: Control ? new Control(m, depth, step) : new HostFrame(m, depth, step, race) };
 }
 
@@ -875,7 +875,7 @@ class ChooseFrame extends Frame {
 	private _pick:Task<string> | undefined;
 	private _token = 0;
 	private _name:string | undefined;
-	private _choices:Record<string, Arc> | undefined;
+	private _choices:{ [choice:string]:Arc } | undefined;
 
 	constructor(m:ArcMachine, depth:number, private readonly _step:Step) {
 		super(m, depth);
@@ -1269,7 +1269,7 @@ export class ArcMachine {
 	 * named by its path in the program or in `laws` (each law's arc by its name). A host call under way is not saved: it
 	 * runs again once loaded, as one a reaction cut short. The `while` parts of a step under way are saved with its frame.
 	 */
-	public toJSON(laws:Readonly<Record<string, Arc>> = {}):ArcMachineJSON {
+	public toJSON(laws:{ readonly [choice:string]:Arc } = {}):ArcMachineJSON {
 		const refs = new Refs(this.program, laws);
 		const s = this.session;
 		const frames = this._stack.map((frame) => frame.toJSON(refs));
@@ -1446,7 +1446,7 @@ class Refs {
 	private readonly _steps = new Map<StepPath, Step>();
 
 	/** `law` gives a law's reaction by name, on load; `steps`, a save's own. */
-	constructor(program:Program, public readonly laws:Readonly<Record<string, Arc>>, public readonly law?:(name:string)=>ArcHandler | undefined, steps:Step[] = []) {
+	constructor(program:Program, public readonly laws:{ readonly [choice:string]:Arc }, public readonly law?:(name:string)=>ArcHandler | undefined, steps:Step[] = []) {
 		this.walk(program.work, 'work');
 		Object.entries(laws).forEach(([name, arc]) => this.walk(arc, `law:${name}`));
 		steps.forEach((step) => this.path(step));
@@ -1504,7 +1504,7 @@ function fail(why:string):never {
  * A program saved with `ArcMachine.toJSON`, going on from where it was on `session`. `program` and `laws` are what its
  * steps were in when saved; `law` gives a law's reaction by name. Throws when the save does not fit them.
  */
-export function restoreArc(json:ArcMachineJSON, program:Program, execute:StepExecutor, session:ArcSession, laws:Readonly<Record<string, Arc>> = {}, law?:(name:string)=>ArcHandler | undefined):ArcMachine {
+export function restoreArc(json:ArcMachineJSON, program:Program, execute:StepExecutor, session:ArcSession, laws:{ readonly [choice:string]:Arc } = {}, law?:(name:string)=>ArcHandler | undefined):ArcMachine {
 	const refs = new Refs(program, laws, law, json.steps);
 	const s = json.session;
 	const whens = new Map(s.whens.map(([path, progress]):[Step, ReactionProgress] => [refs.step(path), { ...progress }]));

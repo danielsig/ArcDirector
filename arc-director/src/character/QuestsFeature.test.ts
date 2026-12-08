@@ -16,7 +16,7 @@ type Ctx = { id:string };
 const CHARACTERS = ['Mira', 'Bram', 'Player'];
 
 /** Mira and Bram, who think, the Player, a gamemaster, quests, and a world whose purses `gold` holds. */
-async function glen(flags = new Set<string>(), gold:Record<string, number> = { Mira: 20, Sheriff: 200 }) {
+async function glen(flags = new Set<string>(), gold:{ [id:string]:number } = { Mira: 20, Sheriff: 200 }) {
 	const moves:Transfer<string>[] = [];
 	const events:QuestEvent[] = [];
 	const director = await new ArcDirector<Ctx, string>()
@@ -29,18 +29,18 @@ async function glen(flags = new Set<string>(), gold:Record<string, number> = { M
 		.withWorld({
 			...OPEN_WORLD,
 			transfers: {
-				// A null end is nothing: gold made, or deleted.
+				// A left-out end is nothing: gold made, or deleted.
 				validateTransfer: ({ from, quantity = 1 }) => {
-					const have = from === null ? Infinity : gold[from] ?? 0;
+					const have = from === undefined ? Infinity : gold[from] ?? 0;
 					return have < quantity ? (name) => `${name(from!)} has only ${have} gold` : undefined;
 				},
 				transfer: (move) => {
 					const { from, to, quantity = 1 } = move;
 					const shift = (n:number):void => {
-						if (from !== null) {
+						if (from !== undefined) {
 							gold[from] = (gold[from] ?? 0) - n;
 						}
-						if (to) {
+						if (to !== undefined) {
 							gold[to] = (gold[to] ?? 0) + n;
 						}
 					};
@@ -144,11 +144,11 @@ describe('QuestsFeature', () => {
 		const { director, run, moves, gold } = await glen(flags);
 		assert.equal((await run(ESCROW)).status, 'ok');
 		// This purse counts gold and Bread alike.
-		assert.deepEqual(moves.map((m) => [m.thing, m.from, m.to, m.quantity]), [['gold', 'Mira', null, 2], ['Bread', 'Mira', null, 3], ['gold', 'Mira', null, 3]]);
+		assert.deepEqual(moves.map((m) => [m.kind, m.thing, m.from, m.to, m.quantity]), [['destroy', 'gold', 'Mira', undefined, 2], ['destroy', 'Bread', 'Mira', undefined, 3], ['destroy', 'gold', 'Mira', undefined, 3]]);
 		assert.equal(gold.Mira, 12);
 		flags.add('delivered');
 		director.tick(0.1);
-		assert.deepEqual(moves.slice(3).map((m) => [m.thing, m.from, m.to, m.quantity]), [['gold', null, 'Player', 2], ['Bread', null, 'Player', 3], ['gold', null, 'Mira', 3]]);
+		assert.deepEqual(moves.slice(3).map((m) => [m.kind, m.thing, m.from, m.to, m.quantity]), [['make', 'gold', undefined, 'Player', 2], ['make', 'Bread', undefined, 'Player', 3], ['make', 'gold', undefined, 'Mira', 3]]);
 		assert.deepEqual([gold.Mira, gold.Player, gold.Bram], [15, 5, undefined]);
 
 		const poor = await glen(new Set(), { Mira: 6 });
@@ -207,7 +207,7 @@ const CAVE = `quest(ClearCave, on=Board, text="Bring Sheriff a claw") {
 
 describe('a quest on a board', () => {
 	/** {@link glen} with a kit that takes and posts quests, and whoever stands apart `at` so far east: the Board at 0. */
-	async function board(flags = new Set<string>(), at:Record<string, number> = {}) {
+	async function board(flags = new Set<string>(), at:{ [id:string]:number } = {}) {
 		const out = await glen(flags, { Mira: 20, Sheriff: 50 });
 		const { director } = out;
 		director.withWorld({
@@ -216,8 +216,8 @@ describe('a quest on a board', () => {
 			routes: {
 				...OPEN_WORLD.routes!,
 				steerToward: (id, point) => {
-					at[id] = point?.[0] ?? at[id] ?? 0;
-					return !!point;
+					at[id] = point[0];
+					return true;
 				},
 			},
 		});

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { furnish, MODES, type Furnishing, type PiecePlacement, type Space } from './furnish.js';
 import type { Cell } from './grid.js';
+import { range, uniq } from '../utils/collections.js';
 
-const SIZES:Record<string, readonly [number, number]> = { bed: [0.8, 1.4], table: [0.92, 0.62], chair: [0.4, 0.38], shelf: [0.74, 0.2], crate: [0.42, 0.42], barrel: [0.44, 0.44], bench: [1.1, 0.36] };
+const SIZES:{ [size:string]:readonly [number, number] } = { bed: [0.8, 1.4], table: [0.92, 0.62], chair: [0.4, 0.38], shelf: [0.74, 0.2], crate: [0.42, 0.42], barrel: [0.44, 0.44], bench: [1.1, 0.36] };
 const sizeOf = (kind:string):readonly [number, number] => SIZES[kind]!;
 const FURNISHED:Furnishing = [{ pieces: [
 	{ kind: 'bed', at: 'wall', access: 'side' },
@@ -14,7 +15,7 @@ const FURNISHED:Furnishing = [{ pieces: [
 
 /** A room `width` by `depth` cells from `[0, 0]`, a door in its south wall and one in its east. */
 function room(width:number, depth:number, more:Partial<Space> = {}):Space {
-	const cells = Array.from({ length: width * depth }, (none, i):Cell => [i % width, Math.floor(i / width)]);
+	const cells = range(width * depth).map((i):Cell => [i % width, Math.floor(i / width)]);
 	return { cells, openings: [[1, depth], [width, 1]], windows: [[3, -1]], ...more };
 }
 
@@ -113,7 +114,7 @@ describe('furnish', () => {
 	it('a grid stands its pieces in even lines, all facing one way, each at the height of its cell, fewer with more room between', () => {
 		const raised:Space = { ...LONG, cells: LONG.cells.map(([x, y]) => [x, y, 2]) };
 		const placed = furnish(raised, [{ mode: MODES.grid, clearance: 0.6, pieces: [{ kind: 'table' }] }], 1, sizeOf);
-		assert.deepEqual([...new Set(placed.map((p) => p.at[1]))].sort(), [1.5, 3.5, 5.5, 7.5]);
+		assert.deepEqual(uniq(placed.map((p) => p.at[1])).sort(), [1.5, 3.5, 5.5, 7.5]);
 		assert.ok(placed.every((p) => p.facing[1] === -1 && p.at[2] === 2) && overlaps(placed) === 0);
 		assert.ok(placed.length >= 18 && furnish(LONG, [{ mode: MODES.grid, pieces: [{ kind: 'table' }] }], 1, sizeOf).length > placed.length * 2);
 	});

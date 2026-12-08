@@ -148,14 +148,14 @@ export const PROP_FOOTPRINT:Record<PropID, { w:number; d:number; round?:boolean 
 };
 
 /** Props fixed to a wall, by depth: a map glyph puts its back flat on the nearest wall (`onWall`), facing out. */
-export const WALL_MOUNTED:Partial<Record<PropID, number>> = {
+export const WALL_MOUNTED:{ [propID in PropID]?:number } = {
 	shelf: 0.2,
 	wallShelf: 0.38,
 	questBoard: 0.08,
 };
 
 /** Height of the top of props that something hovers over, such as flies over rotten fruit. */
-export const PROP_HEIGHT:Partial<Record<PropID, number>> = {
+export const PROP_HEIGHT:{ [propID in PropID]?:number } = {
 	rottenBasket: 0.27,
 };
 
@@ -163,7 +163,7 @@ export const PROP_HEIGHT:Partial<Record<PropID, number>> = {
 export const TABLE_TOP = 0.84;
 
 /** Height of the top of props other props can rest on (`on` in a map legend). */
-export const PROP_TOP:Partial<Record<PropID, number>> = {
+export const PROP_TOP:{ [propID in PropID]?:number } = {
 	chair: 0.47,
 	table: TABLE_TOP,
 	shelf: 1.32,

@@ -1,4 +1,5 @@
 import { AudioSource, Speaker, type SfxHandle, type SfxPatch, type GameObject, type XZ } from '@arc-director/kindling';
+import { getOrAdd } from 'arc-director/utils';
 import type { DemoWorld } from '../engine/demo-world';
 import { CELL_SIZE } from '../world/constants';
 import { allRoadCells } from '../kit/houses/roads';
@@ -13,11 +14,11 @@ function take(sound:SfxName | SfxPatch):SfxPatch {
 /**
  * Play a sound effect at `go` (a random take, if it has several), optionally louder or softer, or
  * cut to `dur` s (every layer). Through `go`'s `AudioSource` when it has one (characters do: their
- * `Speaker`), so a disabled source keeps it silent. Returns a handle to stop it early, or null when it is not playing.
+ * `Speaker`), so a disabled source keeps it silent. Returns a handle to stop it early, or undefined when it is not playing.
  */
-export function cueAt(world:DemoWorld | null | undefined, name:SfxName | SfxPatch, go:GameObject, gain?:number, dur?:number):SfxHandle | null {
+export function cueAt(world:DemoWorld | null | undefined, name:SfxName | SfxPatch, go:GameObject, gain?:number, dur?:number):SfxHandle | undefined {
 	if (!world) {
-		return null;
+		return undefined;
 	}
 	const source = go.getComponent(AudioSource);
 	if (source) {
@@ -47,20 +48,15 @@ export function cueVoice(world:DemoWorld | null | undefined, name:SfxName, go:Ga
 }
 
 /** Play a sound effect at the point `at` (world), as {@link cueAt} does at an object. */
-export function cueAtPoint(world:DemoWorld | null | undefined, name:SfxName | SfxPatch, at:{ x:number; y:number; z:number }, gain?:number, dur?:number):SfxHandle | null {
-	return world?.audio.playSfx(take(name), { x: at.x, y: at.y, z: at.z, gain, dur }) ?? null;
+export function cueAtPoint(world:DemoWorld | null | undefined, name:SfxName | SfxPatch, at:{ x:number; y:number; z:number }, gain?:number, dur?:number):SfxHandle | undefined {
+	return world?.audio.playSfx(take(name), { x: at.x, y: at.y, z: at.z, gain, dur });
 }
 
 const roads = new WeakMap<DemoWorld, XZ[]>();
 
 /** Whether `x`, `z` is on a cobbled road from a house door: dressing drawn over grass, planned in `dressing-plan.ts`. */
 function onRoad(world:DemoWorld, x:number, z:number):boolean {
-	let cells = roads.get(world);
-	if (!cells) {
-		cells = allRoadCells(world.terrain);
-		roads.set(world, cells);
-	}
-	return cells.some((c) => Math.abs(c.x - x) <= CELL_SIZE / 2 && Math.abs(c.z - z) <= CELL_SIZE / 2);
+	return getOrAdd(roads, world, () => allRoadCells(world.terrain)).some((c) => Math.abs(c.x - x) <= CELL_SIZE / 2 && Math.abs(c.z - z) <= CELL_SIZE / 2);
 }
 
 /** The footstep at `x`, `z`. The cobbled road is stone; walkable water is a bridge span, so it sounds like wood. */

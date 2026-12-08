@@ -10,6 +10,7 @@ import { dummyEntity } from '../expr/natives.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import type { Making, Recipe } from './RecipesFeature.js';
 import type { HostWorld, Vec } from './world-types.js';
+import { range } from '../utils/collections.js';
 
 type Ctx = { id:string };
 
@@ -45,11 +46,11 @@ async function smithy(recipes:{ readonly [item:string]:Recipe }, bags:Bags, { ru
 		find: (id) => (points.has(id) || id === 'Gamemaster' ? id : undefined),
 		isItem: (name) => ITEMS.has(name),
 		geometry: { axes: OPEN_WORLD.geometry!.axes, getPose: (id) => (points.has(id) ? { point: points.get(id)! } : undefined) },
-		routes: { ...OPEN_WORLD.routes!, steerToward: (id, to) => (to ? (points.set(id, to), true) : false) },
+		routes: { ...OPEN_WORLD.routes!, steerToward: (id, to) => (points.set(id, to), true) },
 		transfers: {
-			validateTransfer: ({ thing, from, quantity = 1 }) => (from === null ? (ITEMS.has(thing) ? undefined : `no ${thing}`) : (bags[from]?.[thing] ?? 0) >= quantity ? undefined : `${from} has no ${thing}`),
+			validateTransfer: ({ thing, from, quantity = 1 }) => (from === undefined ? (ITEMS.has(thing) ? undefined : `no ${thing}`) : (bags[from]?.[thing] ?? 0) >= quantity ? undefined : `${from} has no ${thing}`),
 			transfer: ({ thing, from, to, quantity = 1 }) => {
-				if (from !== null) {
+				if (from !== undefined) {
 					add(from, thing, -quantity);
 				}
 				if (to) {
@@ -166,7 +167,7 @@ describe('RecipesFeature', () => {
 	});
 
 	it('shows a mind with make what it can make, those it carries an input of first, twelve at most', async () => {
-		const many = Object.fromEntries(Array.from({ length: 14 }, (none, i) => [`Thing${i}`, { from: { [`Part${i}`]: 1 } }]));
+		const many = Object.fromEntries(range(14).map((i) => [`Thing${i}`, { from: { [`Part${i}`]: 1 } }]));
 		const { director } = await smithy({ ...many, ...SWORD }, { Mira: { Wood: 1 } });
 		const section = director.getRecipes()!.promptPart(director.character('Mira')!.mind!)?.section ?? '';
 		assert.match(section, /^You can make: IronSword \(2 Iron, 1 Wood, at an Anvil\); Thing0 \(1 Part0\); /);

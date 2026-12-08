@@ -6,6 +6,7 @@ import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
 import { argBase, argKinds, CHOOSE_VERB, IF_VERB, isOptional, GROUP_VERB, STOCK_VERB_DEFS, TEST_VERB, type VerbArgKind, type VerbDef, type VerbRegistry, type VerbSpec, WHILE_ARG } from './stock-verbs.js';
 import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, placesHelp } from './validate.js';
 import { constraintAt, constraintHelp, insideOf, narrowsAt, within, type ArgConstraint, type ArgPath } from './constraints.js';
+import { uniq } from '../utils/collections.js';
 
 function ref(name:string):JsonSchema {
 	return { $ref: `#/$defs/${name}` };
@@ -140,7 +141,7 @@ function toolReply(name:string, parameters:JsonSchema):JsonSchema {
  * (`depth`, `syntax`): a def per level of nesting would cost the steps' def again for each, so how deep an Arc nests
  * (`MAX_ARC_DEPTH`) is the validator's to check, and `replyBreakdown`'s to stop as it is written.
  */
-export function replySchema(catalog:VerbRegistry, tools:Record<string, JsonSchema> = {}, explicitThinkAllowedInside = DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, minChoices = DEFAULT_MIN_CHOICES):JsonSchema {
+export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:JsonSchema } = {}, explicitThinkAllowedInside = DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, minChoices = DEFAULT_MIN_CHOICES):JsonSchema {
 	const command = catalog.list().find((spec) => spec.name === 'command');
 	const places = new Map<ArgPath, ArgConstraint>();
 	for (const spec of catalog.list()) {
@@ -154,7 +155,7 @@ export function replySchema(catalog:VerbRegistry, tools:Record<string, JsonSchem
 	}
 	const nameOf = (path:ArgPath):string => path.replace(/\.arc$/, '').replace('.', '_');
 	const allows = (spec:VerbSpec, { subverbs, not }:ArgConstraint):boolean => (subverbs?.includes(spec.name) ?? true) && !not?.includes(spec.name);
-	const defs:Record<string, JsonSchema> = {};
+	const defs:{ [def:string]:JsonSchema } = {};
 	const think = catalog.get('think');
 	const arcRef:ArcRef = (path, here) => {
 		const c = (path && places.get(path)) || {};
@@ -211,7 +212,7 @@ function mentionsUnavailable(piece:string, self:string, allowed:ReadonlySet<stri
  * this thought.
  */
 export function docsFor(text:string, self:string, allowed:ReadonlySet<string>, catalog:readonly string[]):string {
-	const names = [...new Set([...catalog, ...DOC_TOOLS])];
+	const names = uniq([...catalog, ...DOC_TOOLS]);
 	const kept = text.split(/(?<=[.;])\s+/).filter((piece) => piece.trim() !== '' && !mentionsUnavailable(piece, self, allowed, names));
 	return kept.join(' ').replace(/\s+/g, ' ').trim();
 }
@@ -248,7 +249,7 @@ function formatVerbHelp(spec:VerbSpec, allowed:ReadonlySet<string>, catalog:read
 
 /** Whether `spec`'s help is the library's own for that verb, which a model trained on ArcDirector's prompts knows. */
 function isStockHelp(spec:VerbSpec):boolean {
-	const stock:Record<string, VerbDef> = { ...STOCK_VERB_DEFS, ...STOCK_COLLECTIVE_VERB_DEFS };
+	const stock:{ [verb:string]:VerbDef } = { ...STOCK_VERB_DEFS, ...STOCK_COLLECTIVE_VERB_DEFS };
 	return spec.help === stock[spec.name]?.help;
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { clamp } from '../core/math.js';
 
 /**
  * Mesh-kit primitives for toon props, and `instanced` to draw many of one. The host picks materials. Profiles and
@@ -45,7 +46,7 @@ class Polyline extends THREE.Curve<THREE.Vector3> {
 		if (n <= 0) {
 			return this._pts[0]?.clone() ?? new THREE.Vector3();
 		}
-		const f = THREE.MathUtils.clamp(t, 0, 1) * n;
+		const f = clamp(t, 0, 1) * n;
 		const i = Math.min(n - 1, Math.floor(f));
 		return this._pts[i]!.clone().lerp(this._pts[i + 1]!, f - i);
 	}

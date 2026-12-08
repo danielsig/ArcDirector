@@ -23,7 +23,7 @@ export interface EmoteLook {
 	/** One done `With` another: what it plays until its partner joins. Default: `clips`. */
 	waiting?:EmoteClip;
 	/** The seconds each word a mind may choose for how long stands for, the first its default. Without it, the clip's own length. */
-	durations?:Readonly<Record<string, number>>;
+	durations?:{ readonly [name:string]:number };
 	/** The bones it moves, by a part of their names, each with those below it. Default: its part's ({@link PART_BONES}). */
 	only?:readonly string[];
 	/** The hands it takes, empty. */
@@ -46,7 +46,7 @@ const POSE = { indefinite: Infinity, short: 6, long: 25 };
 const BOTH:readonly Hand[] = ['left', 'right'];
 
 /** The bones each part moves. A part not named here moves them all, unless its row says (`only`). */
-export const PART_BONES:Readonly<Record<string, readonly string[]>> = {
+export const PART_BONES:{ readonly [name:string]:readonly string[] } = {
 	[EmotePart.Arms]: ['LeftShoulder', 'RightShoulder'],
 	[EmotePart.Head]: ['Neck'],
 };
@@ -58,7 +58,7 @@ const GETTING_DOWN = 0.8;
  * Every emote there is. The name is what a mind writes: each costs a few tokens of every thought, none may be a tone of
  * `say` (`sob`), and no two may share a word.
  */
-export const EMOTES:Readonly<Record<string, EmoteRow>> = {
+export const EMOTES:{ readonly [emote:string]:EmoteRow } = {
 	wave: { kind: EmoteKind.Toward, seen: 'waving', durations: MOVE, seenTo: 'waving to {target}', clips: [{ clip: 'greet_01', to: 3 }], only: ['RightShoulder'] },
 	clap: { kind: EmoteKind.Toward, seen: 'clapping', durations: MOVE, seenTo: 'clapping for {target}', clips: [{ clip: 'clap', to: 4 }], hands: BOTH },
 	cheer: { kind: EmoteKind.Toward, seen: 'cheering', durations: MOVE, seenTo: 'cheering for {target}', clips: [{ clip: 'cheer', from: 2, to: 5 }] },

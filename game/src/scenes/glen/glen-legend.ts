@@ -11,7 +11,7 @@ function water(flow:XZ = { x: 0, z: 0 }):TerrainLegend {
 /** A glen tree: a broadleaf wood, a pine here and there. */
 const TREE:EntityLegend = { kind: 'entity', def: 'tree', over: '.', pines: 0.25 };
 
-export const GLEN_LEGEND:Record<string, TerrainLegend | EntityLegend> = {
+export const GLEN_LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
 	/** The cliff on the west side, as high as the waterfall pours from. */
 	'#': { def: 'cliff', height: CLIFF, blocked: true },
 	/** The river on the clifftop that feeds the waterfall. */

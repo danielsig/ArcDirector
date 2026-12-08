@@ -6,6 +6,8 @@ import { samplingOf, type InferenceProvider, type LoadedAs, type Sampling } from
 import type { SystemOne } from '../inference/system-one.js';
 import type { PromptStyle } from '../mind/prompt.js';
 import { ModelSlots } from './ModelSlots.js';
+import { ModelRole } from './ModelRole.js';
+import { isEqual } from '../utils/collections.js';
 
 /** One model on a provider, by role, and what it runs with (the README's Inference); a mind never changes these. */
 export type ModelSpec = {
@@ -37,7 +39,7 @@ export type ModelSpec = {
 };
 
 /** What every provider's `add*` takes: its name (default its kind), and its models by role, an id or a spec. */
-export type ProviderConfig = { name?:string; models?:Readonly<Record<string, string | ModelSpec>> };
+export type ProviderConfig = { name?:string; models?:{ readonly [name:string]:string | ModelSpec } };
 
 export const DEFAULT_MAX_PARALLEL = 4;
 export const DEFAULT_BATCH_WAIT = 20;
@@ -81,7 +83,7 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 	 * `_options`: what reaches its models, which `sameAs` compares (everything its `add*` took but its models).
 	 * `systemOne`: what a provider that only picks (Jev) picks with, under its one role, its name.
 	 */
-	constructor(public readonly name:string, public readonly transport:TTransport, private readonly _options:Record<string, unknown> = {}, public readonly systemOne?:SystemOne) {}
+	constructor(public readonly name:string, public readonly transport:TTransport, private readonly _options:{ [key:string]:unknown } = {}, public readonly systemOne?:SystemOne) {}
 
 	public get roles():string[] {
 		return [...this._specs.keys()];
@@ -98,9 +100,8 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 
 	/** Whether `other` reaches its models as this one does: the same kind, with the same settings. */
 	public sameAs(other:ModelProvider):boolean {
-		const same = (a:unknown, b:unknown):boolean => a === b || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
 		return other.constructor === this.constructor && other.name === this.name
-			&& Object.keys({ ...this._options, ...other._options }).every((key) => key === 'models' || same(this._options[key], other._options[key]));
+			&& Object.keys({ ...this._options, ...other._options }).every((key) => key === 'models' || isEqual(this._options[key], other._options[key]));
 	}
 
 	/** Its models from `config` from now on: each added again, and roles it leaves out dropped. */
@@ -113,9 +114,13 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 
 	/**
 	 * Model `role`, any time: an id, or a spec. The same role again sets it anew; one whose id did not change stays
-	 * loaded. On a director, it takes the role from any other provider there.
+	 * loaded. On a director, it takes the role from any other provider there. A role the library reserves
+	 * ({@link ModelRole}) is refused.
 	 */
 	public addModel(role:string, model:string | ModelSpec):this {
+		if (Object.values<string>(ModelRole).includes(role)) {
+			throw new Error(`ArcDirector: '${role}' is a reserved model role (ModelRole)`);
+		}
 		this._specs.set(role, typeof model === 'string' ? { id: model } : { ...model });
 		this._watchers.forEach((heard) => heard(role));
 		return this;

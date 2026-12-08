@@ -1,5 +1,6 @@
 import { hash, instanced } from '@arc-director/kindling';
 import * as THREE from 'three';
+import { clamp, groupBy } from 'arc-director/utils';
 import type { DemoChunk } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
@@ -49,7 +50,7 @@ function dressingDraws(chunk:DemoChunk, terrain:GlyphTerrain):DressingDraw[] {
 		const kind = treeKind(ent, center);
 		const variant = Math.floor(hash(center.x, center.z, 13) * 8);
 		const s = 0.88 + hash(center.x, center.z, 9) * 0.28;
-		const age = ent.age === undefined ? 1 : THREE.MathUtils.clamp(ent.age + (hash(center.x, center.z, 16) - 0.5) * AGE_SPREAD, 0, 1);
+		const age = ent.age === undefined ? 1 : clamp(ent.age + (hash(center.x, center.z, 16) - 0.5) * AGE_SPREAD, 0, 1);
 		const growth = treeGrowth(kind, age);
 		const x = center.x + (hash(center.x, center.z, 11) - 0.5) * 0.2;
 		const z = center.z + (hash(center.x, center.z, 12) - 0.5) * 0.2;
@@ -64,16 +65,7 @@ function dressingDraws(chunk:DemoChunk, terrain:GlyphTerrain):DressingDraw[] {
 
 /** The chunk's props and trees, one instanced mesh per part and material. */
 export const dressingLayer:ChunkLayer = ({ group, terrain, chunk }) => {
-	const buckets = new Map<string, DressingDraw[]>();
-	for (const draw of dressingDraws(chunk, terrain)) {
-		const key = `${draw.geom.uuid}|${draw.mat.uuid}|${draw.castShadow ? 1 : 0}`;
-		let list = buckets.get(key);
-		if (!list) {
-			list = [];
-			buckets.set(key, list);
-		}
-		list.push(draw);
-	}
+	const buckets = groupBy(dressingDraws(chunk, terrain), (draw) => `${draw.geom.uuid}|${draw.mat.uuid}|${draw.castShadow ? 1 : 0}`);
 	for (const list of buckets.values()) {
 		const first = list[0]!;
 		instanced(group, first.geom, first.mat, list, first.castShadow, (item, o) => {

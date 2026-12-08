@@ -17,8 +17,8 @@ export interface ItemInstance {
 	Equipable?:{ slots:string[]; hands:0 | 1 | 2 };
 	Container?:{ size:number; contents:ItemInstance[] };
 	Weapon?:{ damage:number; range:number };
-	Blade?:Record<string, never>;
-	Bow?:Record<string, never>;
+	Blade?:{ [name:string]:never };
+	Bow?:{ [name:string]:never };
 	Armor?:{ defense:number; covers:string[] };
 	Consumable?:{ effect:string; amount:number; consumeOnUse:boolean };
 	Torch?:{ lit:boolean };

@@ -1,5 +1,6 @@
 import { isRecord } from '../json.js';
 import type { ModelInfo } from './models.js';
+import { pickBy } from '../utils/collections.js';
 
 /** How LM Studio loads a model. What is left out is as LM Studio has it: the model's own saved settings, or a copy loaded already. */
 export interface HttpLoadConfig {
@@ -22,11 +23,11 @@ export interface HttpLoadConfig {
 /** A copy of a model LM Studio has loaded, and its settings as LM Studio names them. */
 export interface LoadedCopy {
 	id:string;
-	config:Record<string, unknown>;
+	config:{ [key:string]:unknown };
 }
 
 /** Each setting's name in LM Studio's load request, and in what it says a copy is loaded with. */
-export const LOAD_FIELDS:Readonly<Record<keyof HttpLoadConfig, string>> = {
+export const LOAD_FIELDS:{ readonly [field in keyof HttpLoadConfig]-?:string } = {
 	contextLength: 'context_length',
 	parallel: 'parallel',
 	flashAttention: 'flash_attention',
@@ -43,7 +44,7 @@ const LLAMA_CPP_ONLY:ReadonlySet<keyof HttpLoadConfig> = new Set(['flashAttentio
 const CONTEXT_BLOCK = 256;
 
 /** Whether a copy loaded with `got` serves as `want` asks: with every setting it names, or as many slots and more. */
-export function loadConfigFits(got:Record<string, unknown>, want:HttpLoadConfig):boolean {
+export function loadConfigFits(got:{ [key:string]:unknown }, want:HttpLoadConfig):boolean {
 	const asked = loadFields(want);
 	return Object.values(LOAD_FIELDS).every((field) => {
 		const has = field === LOAD_FIELDS.contextLength ? instanceContextLength(got) : got[field];
@@ -53,21 +54,21 @@ export function loadConfigFits(got:Record<string, unknown>, want:HttpLoadConfig)
 }
 
 /** `load` as LM Studio names it: only what it sets, its context in whole blocks. */
-export function loadFields(load:HttpLoadConfig):Record<string, unknown> {
+export function loadFields(load:HttpLoadConfig):{ [key:string]:unknown } {
 	const { contextLength } = load;
 	const whole = { ...load, contextLength: contextLength && Math.ceil(contextLength / CONTEXT_BLOCK) * CONTEXT_BLOCK };
 	return Object.fromEntries(LOAD_KEYS.filter((key) => whole[key] !== undefined).map((key) => [LOAD_FIELDS[key], whole[key]]));
 }
 
 /** The loaded copies of a native catalog row. */
-export function loadedCopies(row:Record<string, unknown>):LoadedCopy[] {
+export function loadedCopies(row:{ [key:string]:unknown }):LoadedCopy[] {
 	return (Array.isArray(row.loaded_instances) ? row.loaded_instances : [])
-		.filter((copy):copy is Record<string, unknown> & { id:string } => isRecord(copy) && typeof copy.id === 'string' && copy.id !== '')
+		.filter((copy):copy is { [key:string]:unknown } & { id:string } => isRecord(copy) && typeof copy.id === 'string' && copy.id !== '')
 		.map(({ id, config }) => ({ id, config: isRecord(config) ? config : {} }));
 }
 
 /** What LM Studio says a copy is loaded with. */
-export function readLoadConfig(config:Record<string, unknown>):HttpLoadConfig {
+export function readLoadConfig(config:{ [key:string]:unknown }):HttpLoadConfig {
 	return Object.fromEntries(LOAD_KEYS.filter((key) => config[LOAD_FIELDS[key]] !== undefined).map((key) => [key, config[LOAD_FIELDS[key]]]));
 }
 
@@ -83,7 +84,7 @@ export function withoutUnsupported(load:HttpLoadConfig, model:ModelInfo | undefi
 		numExperts: model && !model.isMixtureOfExperts ? undefined : numExperts,
 	};
 	const elsewhere = model?.format !== undefined && model.format !== 'gguf';
-	return elsewhere ? Object.fromEntries(Object.entries(supported).filter(([key]) => !LLAMA_CPP_ONLY.has(key as keyof HttpLoadConfig))) : supported;
+	return elsewhere ? pickBy(supported, (unused, key) => !LLAMA_CPP_ONLY.has(key)) : supported;
 }
 
 /**
@@ -95,7 +96,7 @@ export function contextPerSlot(contextLength:number, parallel:number | undefined
 	return Math.floor(contextLength / Math.max(1, parallel ?? 1));
 }
 
-export function configNumber(config:Record<string, unknown>, ...keys:string[]):number | undefined {
+export function configNumber(config:{ [key:string]:unknown }, ...keys:string[]):number | undefined {
 	for (const key of keys) {
 		const n = config[key];
 		if (typeof n === 'number' && Number.isFinite(n) && n > 0) {
@@ -105,6 +106,6 @@ export function configNumber(config:Record<string, unknown>, ...keys:string[]):n
 	return undefined;
 }
 
-export function instanceContextLength(config:Record<string, unknown>):number | undefined {
+export function instanceContextLength(config:{ [key:string]:unknown }):number | undefined {
 	return configNumber(config, 'context_length', 'contextLength', 'n_ctx', 'max_context_length');
 }

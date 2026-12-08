@@ -7,7 +7,7 @@ import type { HostWorld, Vec } from './world-types.js';
 
 /** A Y-up world with the Well at the origin and a Tower to its east. */
 function yard(axes:Axes = Axes.Unity):HostWorld<string> {
-	const poses:Record<string, Vec> = { Well: [0, 0, 0], Tower: [10, 0, 0] };
+	const poses:{ [name:string]:Vec } = { Well: [0, 0, 0], Tower: [10, 0, 0] };
 	return { find: (id) => (id in poses ? id : undefined), geometry: { axes, getPose: (id) => ({ point: poses[id] }) } };
 }
 

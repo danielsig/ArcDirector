@@ -142,10 +142,10 @@ export function startMenuAudio(target:HTMLElement):MenuAudioHandle {
 	if (!audio.muted) {
 		kick();
 	}
-	let revealing:SfxHandle | null = null;
+	let revealing:SfxHandle | undefined;
 	const cancelReveal = ():void => {
 		revealing?.stop(0.2);
-		revealing = null;
+		revealing = undefined;
 	};
 	return {
 		reveal: (timbre:RevealTimbre, covers:number, ends:number):void => {

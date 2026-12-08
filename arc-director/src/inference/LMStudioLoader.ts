@@ -21,9 +21,9 @@ export type LoaderDeps = {
 	url(path:string):string;
 	fetch:typeof fetch;
 	timeoutMs:number;
-	headers():Record<string, string>;
+	headers():{ [header:string]:string };
 	/** A JSON POST to the server, retried as the provider retries. */
-	post(url:string, body:Record<string, unknown>):Promise<Record<string, unknown>>;
+	post(url:string, body:{ [key:string]:unknown }):Promise<{ [key:string]:unknown }>;
 	/** How `model` is to be loaded. */
 	loadOf(model:string):HttpLoadConfig;
 	/** The models the provider is configured with: never unloaded to make room. */
@@ -45,7 +45,7 @@ export class LMStudioLoader {
 	/** Each model's type by its key, as the catalog has it (`llm`, `embedding`). */
 	private readonly _types = new Map<string, string>();
 	/** Each model's last load: what it was asked, and what it gave, which then fits though it is not all that was asked. */
-	private readonly _given = new Map<string, { asked:string; config:Record<string, unknown> }>();
+	private readonly _given = new Map<string, { asked:string; config:{ [key:string]:unknown } }>();
 	/** Requests per model that passed `ensureReady` and have not finished. */
 	private readonly _inFlight = new Map<string, number>();
 	private _readyChain:Promise<void> = Promise.resolve();
@@ -230,13 +230,13 @@ export class LMStudioLoader {
 			|| (given?.asked === JSON.stringify(this.loadBody(model)) && Object.values(LOAD_FIELDS).every((field) => given.config[field] === inst.config[field]));
 	}
 
-	private loadBody(model:string):Record<string, unknown> {
+	private loadBody(model:string):{ [key:string]:unknown } {
 		const { contextLength } = this._deps.loadOf(model);
 		// LM Studio turns down an embedding model's load that names a chat model's settings.
 		return { model, ...loadFields(this.isEmbedding(model) ? { contextLength } : this._deps.loadOf(model)), echo_load_config: true };
 	}
 
-	private async postLoad(model:string, body:Record<string, unknown>, asked:string):Promise<void> {
+	private async postLoad(model:string, body:{ [key:string]:unknown }, asked:string):Promise<void> {
 		const json = await this._deps.post(this._deps.url('api/v1/models/load'), body);
 		const id = typeof json['instance_id'] === 'string' ? json['instance_id'] : model;
 		const config = isRecord(json['load_config']) ? json['load_config'] : {};

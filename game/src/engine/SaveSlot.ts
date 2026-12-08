@@ -25,7 +25,7 @@ export class SaveSlot extends Component {
 		if (!save || this.hud.bootFrom !== 'save') {
 			const { build } = this.director.scene;
 			if (build) {
-				this.director.arc?.getWorldbuilding()?.load(build);
+				this.director.arc?.getWorldbuilding()?.replay(build);
 			}
 			return false;
 		}
@@ -37,10 +37,10 @@ export class SaveSlot extends Component {
 		return true;
 	}
 
-	public save():GameSave | null {
+	public save():GameSave | undefined {
 		const world = this.gameObject.world;
-		const pose = this.pose.read();
-		const save:GameSave | null = world && pose && {
+		const pose = this.pose.read() ?? undefined;
+		const save:GameSave | undefined = world && pose && {
 			savedUTC: new Date().toISOString(),
 			time: Time.time,
 			scene: structuredClone(this.director.sceneState()),
@@ -50,7 +50,7 @@ export class SaveSlot extends Component {
 		};
 		if (!save || !writeSave(this.sceneID, save)) {
 			this.hud.menuNotice = 'Save failed';
-			return null;
+			return undefined;
 		}
 		this.hud.savedUTC = save.savedUTC;
 		this.hud.menuNotice = 'Saved';

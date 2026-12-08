@@ -19,7 +19,7 @@ import { NPCInput } from './NPCInput';
 import { WALL_CLEARANCE, wallSpot, wayOf, type BodySide } from './wall-spots';
 
 const DT = 1 / 30;
-const ROWS:Readonly<Record<string, EmoteRow>> = {
+const ROWS:{ readonly [emote:string]:EmoteRow } = {
 	lean: { kind: EmoteKind.At, seen: 'leaning', seenTo: 'leaning against {target}', part: 'body', durations: { endless: Infinity }, clips: [{ clip: 'none' }], side: 'back', gap: 0.2 },
 	cross_arms: { seen: 'arms crossed', durations: { endless: Infinity }, clips: [{ clip: 'none' }] },
 	handshake: { kind: EmoteKind.With, seenTo: 'shaking hands with {target}', invites: 'holding out a hand to {target}', reach: 0.8, clips: [{ clip: 'none' }] },

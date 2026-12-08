@@ -86,7 +86,7 @@ export class EmoteMove extends PoseMove {
 		if (exit > 0 || cue.fade > 0) {
 			this._leaving.set(part, Time.time + (exit || cue.fade));
 		}
-		this.layer(part, exit > 0 ? { ...cue.row.exit!, only: cue.row.only ?? PART_BONES[part] } : null);
+		this.layer(part, exit > 0 ? { ...cue.row.exit!, only: cue.row.only ?? PART_BONES[part] } : undefined);
 	}
 
 	/** The body sets off: a pose of the whole of it ends. Whether it may walk yet, once it has got up. */
@@ -113,7 +113,7 @@ export class EmoteMove extends PoseMove {
 		for (const [part, at] of this._leaving) {
 			if (Time.time >= at) {
 				this._leaving.delete(part);
-				this.layer(part, null);
+				this.layer(part);
 			}
 		}
 		for (const [part, cue] of this._cues) {
@@ -155,7 +155,7 @@ export class EmoteMove extends PoseMove {
 		}
 	}
 
-	private layer(part:EmotePart, play:LayerClip | null):void {
+	private layer(part:EmotePart, play?:LayerClip):void {
 		this.go.getComponent(Animator)?.setLayer(part, play);
 	}
 

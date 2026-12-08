@@ -3,7 +3,7 @@
  * replaces the one there, in its place.
  */
 export class Registry<T> {
-	private readonly _all:Record<string, T> = {};
+	private readonly _all:{ [key:string]:T } = {};
 	private readonly _changed:()=>void;
 
 	/** `changed` hears every change. */
@@ -12,7 +12,7 @@ export class Registry<T> {
 	}
 
 	/** Every one by name, live: one added or removed later shows here too. */
-	public get all():Readonly<Record<string, T>> {
+	public get all():{ readonly [key:string]:T } {
 		return this._all;
 	}
 

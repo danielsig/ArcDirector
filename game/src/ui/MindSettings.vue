@@ -45,10 +45,10 @@ const isAlwaysReasoning = computed(() => !!props.model?.reasoning && !props.mode
 /** The level picked, where the model has it; it reasons on Auto without. */
 const effort = computed(() => (efforts.value.includes(live.reasoningEffort) ? live.reasoningEffort : ''));
 
-const EFFORT_LABELS:Readonly<Record<ReasoningPref, string>> = { '': 'Auto', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
+const EFFORT_LABELS:{ readonly [effort in ReasoningPref]:string } = { '': 'Auto', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
 
 /** `start`: what stepping off Auto starts from with no loaded model to say. */
-const ROWS:Readonly<Record<LoadPref, { name:string; title:string; loaded:keyof HttpLoadConfig; start:number }>> = {
+const ROWS:{ readonly [loadPref in LoadPref]:{ name:string; title:string; loaded:keyof HttpLoadConfig; start:number } } = {
 	contextLength: { name: 'Context window', title: 'How many tokens the model holds', loaded: 'contextLength', start: 8192 },
 	maxParallel: { name: 'Parallel thinkers', title: 'How many NPCs think at once', loaded: 'parallel', start: 4 },
 	numExperts: { name: 'Experts', title: 'How many of the model’s experts run on each token', loaded: 'numExperts', start: 8 },

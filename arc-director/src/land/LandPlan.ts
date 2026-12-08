@@ -8,9 +8,10 @@ import type { Vec } from '../world/world-types.js';
 import { On, type BorderLine, type GridKind, type LaidLine, type LandArea, type LandKind, type LandLine, type LandLot, type LandOptions, type LandSample, type LandSite, type LandZone, type LineSpec, type ZoneSpec } from './land-types.js';
 import { SiteLattice } from './SiteLattice.js';
 import { warpAt } from './warp.js';
+import { range, sumBy, uniq } from '../utils/collections.js';
 
 /** The default sizes past `tiny`, which is one cell. */
-const SIZES:Readonly<Record<string, number>> = { small: 2048, medium: 6144, large: 16384 };
+const SIZES:{ readonly [size:string]:number } = { small: 2048, medium: 6144, large: 16384 };
 /** Steps of a cell's growth cost a zone's roughness scales: each cell's own draw, `0` to `ROUGH - 1`, over `ROUGH`. */
 const ROUGH = 16;
 /** Orders a heap of `[cost, id]` cheapest first, the lower ID on a tie. */
@@ -52,8 +53,8 @@ export class LandPlan {
 	/** Draws each cell's roughness. */
 	private readonly _roughSeed:number;
 	private readonly _warp:number;
-	private readonly _kinds:Readonly<Record<string, LandKind>>;
-	private readonly _sizes:Readonly<Record<string, number>>;
+	private readonly _kinds:{ readonly [kind:string]:LandKind };
+	private readonly _sizes:{ readonly [size:string]:number };
 	private readonly _ground:string;
 	/** Paces either side of a road's or a river's middle that it covers. */
 	private readonly _lineReach:number;
@@ -165,7 +166,7 @@ export class LandPlan {
 				const mid = this._cells.siteOf(other).map((v, k) => (v + site[k]) / 2);
 				return other !== cell && [cell, other].includes(this._cells.cellAt(mid));
 			});
-			return [...new Set([...clear, ...roads.get(cell) ?? []])];
+			return uniq([...clear, ...roads.get(cell) ?? []]);
 		};
 		return {
 			getNeighbors: (point) => {
@@ -231,7 +232,7 @@ export class LandPlan {
 
 	/** The sites a road to `zone` runs from: the site nearest each point it grows from ({@link ZoneSpec}), each once. */
 	public sitesOf(zone:ZoneSpec):number[] {
-		return [...new Set(this.originsOf(zone).map((point) => this._sites.nearest(point, 1)[0]))];
+		return uniq(this.originsOf(zone).map((point) => this._sites.nearest(point, 1)[0]));
 	}
 
 	/** The ground `zone` may hold, its warp included: two pitches round its cells' sites, or its own sites with none. */
@@ -251,7 +252,7 @@ export class LandPlan {
 	 */
 	public coreOf(zone:LandZone):{ point:Vec; reach:number } | undefined {
 		const points = zone.cells.map((cell) => this._cells.siteOf(cell));
-		const middle = [0, 1].map((k) => points.reduce((sum, point) => sum + point[k], 0) / points.length);
+		const middle = [0, 1].map((k) => sumBy(points, (point) => point[k]) / points.length);
 		const away = (point:Vec):number => (point[0] - middle[0]) ** 2 + (point[1] - middle[1]) ** 2;
 		const held = points.filter((point) => this.isInside(this.at(point).zone, zone.name));
 		const [point] = (held.length > 0 ? held : points).sort((a, b) => away(a) - away(b));
@@ -303,7 +304,7 @@ export class LandPlan {
 			return known;
 		};
 		const starts = hasOrigins(spec)
-			? [...new Set(origins.map((point) => this.cellUnder(point)))].filter(isFree)
+			? uniq(origins.map((point) => this.cellUnder(point))).filter(isFree)
 			: parent!.cells.filter(isFree).map((cell) => [cost(cell), cell]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 1).map(([, cell]) => cell);
 		const open = new Heap<[number, number]>(byCost);
 		const seen = new Set(starts);
@@ -451,7 +452,7 @@ export class LandPlan {
 		const along = chain.flatMap((point, k):Vec[] => {
 			const next = chain[k + 1];
 			const parts = next ? Math.ceil(distance(point, next) / quarter) : 1;
-			return Array.from({ length: parts }, (element, t) => (next ? point.map((v, axis) => v + ((next[axis] - v) * t) / parts) : point));
+			return range(parts).map((t) => (next ? point.map((v, axis) => v + ((next[axis] - v) * t) / parts) : point));
 		});
 		return along.map((point) => {
 			let land = point;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { patchShader, ToonMaterial, hash } from '@arc-director/kindling';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { range } from 'arc-director/utils';
 import { TILE_HEIGHT } from '../world/constants';
 import type { Wake } from '../world/decode-glyph-chunk';
 
@@ -116,7 +117,7 @@ function timeUniform(mat:THREE.Material):TimeUniform {
 	return u;
 }
 
-function bindTime(mat:THREE.Material, shader:{ uniforms:Record<string, { value:unknown }> }):void {
+function bindTime(mat:THREE.Material, shader:{ uniforms:{ [name:string]:{ value:unknown } } }):void {
 	shader.uniforms.uTime = timeUniform(mat);
 }
 
@@ -183,10 +184,6 @@ function wrapF(v:number, size:number):number {
 	return ((v % size) + size) % size;
 }
 
-function lerp(a:number, b:number, t:number):number {
-	return a + (b - a) * t;
-}
-
 function tileValue(x:number, y:number, size:number, cell:number):number {
 	const n = size / cell;
 	const gx = x / cell;
@@ -198,6 +195,7 @@ function tileValue(x:number, y:number, size:number, cell:number):number {
 	const sx = tx * tx * (3 - 2 * tx);
 	const sy = ty * ty * (3 - 2 * ty);
 	const at = (ix:number, iy:number):number => hash(((ix % n) + n) % n, ((iy % n) + n) % n);
+	const { lerp } = THREE.MathUtils;
 	return lerp(lerp(at(x0, y0), at(x0 + 1, y0), sx), lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), sx), sy);
 }
 
@@ -475,8 +473,6 @@ function makeToonWaterMat(map:THREE.Texture, layer:WaterLayer):ToonMaterial {
 		side: THREE.DoubleSide,
 		shadowSide: THREE.FrontSide,
 		outline: false,
-		// The bed is hidden for now.
-		visible: upper,
 	});
 	const bob = upper
 		? '(sin(position.x * 1.15 + uTime) + sin(position.z * 1.9 + uTime * 0.7)) * 0.003'
@@ -599,7 +595,7 @@ ${shader.fragmentShader}`;
 /** Most waterfalls whose rings the river draws at once. */
 const FALLS = 4;
 /** Each slot: where the fall lands (x, y, z) and the wind-clock time it was last marked (stale slots go dark). */
-const fallLandings = { value: Array.from({ length: FALLS }, () => new THREE.Vector4(0, 0, 0, -1e9)) };
+const fallLandings = { value: range(FALLS).map(() => new THREE.Vector4(0, 0, 0, -1e9)) };
 let natureTime = 0;
 let nextFallSlot = 0;
 
@@ -616,9 +612,9 @@ export function markFallLanding(slot:number, at:THREE.Vector3):void {
 /** Most rocks standing in water whose ripples the river draws at once. */
 const ROCKS = 8;
 /** Each slot: where a rock stands in the water (x, z), its radius at the waterline, and the wind-clock time it was last marked. */
-const rockSpots = { value: Array.from({ length: ROCKS }, () => new THREE.Vector4(0, 0, 0, -1e9)) };
+const rockSpots = { value: range(ROCKS).map(() => new THREE.Vector4(0, 0, 0, -1e9)) };
 /** Each slot: the way a rock's ripples trail (world XZ, as far as it is long; zero for the current's, or all round in still water), and how wide they spread (1 as the current draws them). */
-const rockWays = { value: Array.from({ length: ROCKS }, () => new THREE.Vector3(0, 0, 1)) };
+const rockWays = { value: range(ROCKS).map(() => new THREE.Vector3(0, 0, 1)) };
 let nextRockSlot = 0;
 
 /** A slot for one rock standing in water. */

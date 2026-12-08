@@ -93,6 +93,19 @@ export interface ItemOutcome extends Outcome {
 	itemID?:string;
 }
 
+/** What a {@link Transfer} does with its thing, and so which of `from` and `to` it has. */
+export enum TransferKind {
+	/**
+	 * From `from` to `to`, at least one of them given; the one left out is the ground. With no `to` it is put down
+	 * where `from` is, or, in an offer's dry run, goes to a taker not known yet.
+	 */
+	Move = 'move',
+	/** Made from nothing, for `to`: a quest's escrowed reward paid out, what a recipe makes. No `from`. */
+	Make = 'make',
+	/** Taken from `from` into nothing: a quest's escrowed reward set aside, a copy used up, what a recipe spends. No `to`. */
+	Destroy = 'destroy',
+}
+
 /**
  * One thing changing hands: picked up, put down, given, paid, traded or stolen. A thing is whatever the game lets
  * move: an item, gold, a house (its owner, `WorldTransfers.getOwner`), a promise of work. What each name means is the
@@ -101,27 +114,28 @@ export interface ItemOutcome extends Outcome {
 export interface Transfer<TEntity> {
 	/**
 	 * The verb that moves it, which says who acts: `pick_up`, `drop`, `give`, `offer`, `steal` (`withStealing`),
-	 * `transfer` (a gamemaster's), `consume` (a copy an item behavior used up, `to: null`), `make` (a recipe: what it
-	 * spends `to: null`, what it makes `from: null`), or the game's own.
+	 * `transfer` (a gamemaster's), `consume` (a copy an item behavior used up), `make` (a recipe's), or the game's own.
 	 */
 	verb:string;
+	/** What it does with the thing. Left out: {@link TransferKind.Move}. */
+	kind?:TransferKind;
 	/** The item type (or gold, a house, …), by the name minds use. Which one is meant, without {@link itemID}, is the game's call. */
 	thing:string;
 	/** Which item moves, by the id of its row (`ItemRow.id`), where a mind's words named one. Omitted: any of `thing` that `from` holds. */
 	itemID?:string;
-	/** The values of an item this move makes (`from: null`). Omitted: its type's start values. */
+	/** The values of an item a {@link TransferKind.Make} makes. Omitted: its type's start values. */
 	state?:ItemState;
 	/**
 	 * What holds it now: a character, a chest, or the thing itself where it lies. For `pick_up`, the holder the model
-	 * named, else the one the character sees it in, else `find(thing)`. Null: nothing, so the move makes it (a quest's
-	 * escrowed reward, paid out).
+	 * named, else the one the character sees it in, else `find(thing)`. A {@link TransferKind.Make} has none, a
+	 * {@link TransferKind.Destroy} always one.
 	 */
-	from:TEntity | null;
+	from?:TEntity;
 	/**
-	 * Who or what holds it after: a character, or a chest it is put in. Left out, it is put down where `from` is. Null:
-	 * nothing, so the move deletes it (a quest's escrowed reward, set aside).
+	 * Who or what holds it after: a character, or a chest it is put in. A {@link TransferKind.Make} always has one, a
+	 * {@link TransferKind.Destroy} none.
 	 */
-	to?:TEntity | null;
+	to?:TEntity;
 	/** How many. Default 1. */
 	quantity?:number;
 }
@@ -220,12 +234,14 @@ export interface WorldRoutes<TEntity, TPoint extends Vec = Vec> {
 	 */
 	getPassage?(who:TEntity, from:TPoint, to:TPoint):Passage | undefined;
 	/**
-	 * Move `character` toward `point`, or stand still. Called every tick while a character moves, with the next
-	 * waypoint. The game owns speed, collisions, animation, and how close counts as there.
-	 * @param point A position, not a direction. `null` = stand still.
+	 * Move `character` toward `point`. Called every tick while a character moves, with the next waypoint. The game
+	 * owns speed, collisions, animation, and how close counts as there.
+	 * @param point A position, not a direction.
 	 * @returns Whether the character is at `point` by the motor's own measure; that sends it on to the next waypoint.
 	 */
-	steerToward(character:TEntity, point:Vec | null):boolean;
+	steerToward(character:TEntity, point:Vec):boolean;
+	/** `character` stands still: it has arrived, or its move ended. */
+	stop(character:TEntity):void;
 }
 
 /** Things changing hands: unlocks `pick_up`, `drop`, `give`, `offer` and `steal` (`withStealing`). Given whole or not at all. */

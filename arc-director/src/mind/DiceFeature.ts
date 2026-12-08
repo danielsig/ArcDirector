@@ -3,6 +3,7 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import { Gamemaster } from '../character/Gamemaster.js';
 import { isRecord } from '../json.js';
 import { seeded, seedOf } from '../random.js';
+import { defined, range, sum, sumBy } from '../utils/collections.js';
 import type { Mind } from './mind.js';
 import type { ToolSpec } from './mind-types.js';
 
@@ -56,15 +57,15 @@ export function parseDice(notation:string):DiceTerm[] {
  */
 export function rollDice(notation:string, random:()=>number, times = 1):string {
 	const terms = parseDice(notation);
-	const dice = terms.reduce((sum, { count, sides }) => sum + (sides === undefined ? 0 : count), 0);
+	const dice = sumBy(terms, ({ count, sides }) => (sides === undefined ? 0 : count));
 	if (dice * times > MAX_DICE) {
 		throw new Error(`At most ${MAX_DICE} dice in one call.`);
 	}
 	const head = tidy(notation);
-	return Array.from({ length: times }, () => {
-		const rolled = terms.map(({ sign, count, sides }) => ({ sign, values: sides === undefined ? [count] : Array.from({ length: count }, () => 1 + Math.floor(random() * sides)) }));
+	return range(times).map(() => {
+		const rolled = terms.map(({ sign, count, sides }) => ({ sign, values: sides === undefined ? [count] : range(count).map(() => 1 + Math.floor(random() * sides)) }));
 		const shown = rolled.map(({ sign, values }, i) => `${i === 0 ? (sign < 0 ? '-' : '') : sign < 0 ? ' - ' : ' + '}${values.join(', ')}`).join('');
-		const total = rolled.reduce((sum, { sign, values }) => sum + sign * values.reduce((a, b) => a + b, 0), 0);
+		const total = sumBy(rolled, ({ sign, values }) => sign * sum(values));
 		return `${head}: ${shown}${rolled.flatMap(({ values }) => values).length > 1 ? ` = ${total}` : ''}`;
 	}).join('\n');
 }
@@ -79,7 +80,7 @@ export class DiceFeature<TCtx = unknown> extends Feature<TCtx> {
 	private _options:DiceOptions<TCtx> = {};
 
 	public configure(options:DiceOptions<TCtx>):this {
-		this._options = { ...this._options, ...options };
+		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
 

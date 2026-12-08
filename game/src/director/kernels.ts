@@ -7,6 +7,7 @@ import {
 	type NativeFn,
 	type Stringifiers,
 } from 'arc-director';
+import { sortBy } from 'arc-director/utils';
 import { Celebrating, Named, SpeechBubble, Vitals, Wanted, alarmActive, idOf } from '../engine/components';
 import { Interior } from '../kit/houses/interior';
 import type { DemoWorld } from '../engine/demo-world';
@@ -123,8 +124,7 @@ function nearbyLandmarks(world:DemoWorld, character:GameObject, here?:XZ):GameOb
 		}
 		ranked.push({ go: landmark.go, dist });
 	}
-	ranked.sort((a, b) => a.dist - b.dist);
-	return ranked.slice(0, 16).map((r) => r.go);
+	return sortBy(ranked, (r) => r.dist).slice(0, 16).map((r) => r.go);
 }
 
 /** The characters, items and places by the name a watch gives them, in world order (the last of a name wins). */
@@ -182,7 +182,7 @@ export function kernelsOf(
 		}
 	}
 	const items = scan.items.map((go) => entityOf(go));
-	const bindings:Record<string, ExprVal> = {};
+	const bindings:{ [name:string]:ExprVal } = {};
 	// Places and landmarks only when a watch reads them: most never do, and a big world has hundreds.
 	const lookup = (name:string):ExprVal | undefined => {
 		if (name === 'landmarks') {
@@ -235,7 +235,7 @@ export function kernelsOf(
  * The game's own watch functions (`withFunctions`). `isInside(who?, building?)`: whether someone (`me` by default) is
  * inside that building, or any, measured where the catalog says they are (as if `me` stood where a verb asks).
  */
-export function gameFunctions(host:GameHost):Record<string, NativeFn> {
+export function gameFunctions(host:GameHost):{ [name:string]:NativeFn } {
 	return {
 		isInside: (args, { catalog }) => {
 			const world = host.world;

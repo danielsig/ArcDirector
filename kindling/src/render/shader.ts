@@ -7,7 +7,7 @@ export type ShaderInsert = {
 	glsl:string;
 };
 
-export type ShaderUniforms = Record<string, THREE.IUniform>;
+export type ShaderUniforms = { [name:string]:THREE.IUniform };
 
 /** Insert `glsl` immediately after `#include <chunk>`. Throws if the token is missing. */
 export function insertAfterChunk(shader:string, chunk:string, glsl:string):string {

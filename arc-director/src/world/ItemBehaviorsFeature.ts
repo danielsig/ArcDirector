@@ -21,7 +21,7 @@ import { rowsOf, type ItemRow, type ItemWords } from '../perception/carrying.js'
 import { SightFeature } from '../perception/SightFeature.js';
 import { settleDeal } from './deal.js';
 import { entityOf, REMAINING, REMAINING_VALUE, STATE_AT, stateNow, storedState, type ItemState, type ItemValue } from './item-state.js';
-import type { ItemOutcome, Transfer } from './world-types.js';
+import { TransferKind, type ItemOutcome, type Transfer } from './world-types.js';
 import type { Made } from './worldbuilding-types.js';
 
 /** What runs when one of an item behavior's triggers fires. */
@@ -38,7 +38,7 @@ export interface ItemEffect {
 	times?:number;
 	/**
 	 * Taken from the copy's `remaining` (1 to start) once its Arc ends `ok`: `0.5` gives two sips. At 0 the copy is gone,
-	 * deleted by a `consume` transfer (`to: null`). Omitted: none. Where the game keeps no item state (`setItemState`),
+	 * deleted by a `consume` transfer ({@link TransferKind.Destroy}). Omitted: none. Where the game keeps no item state (`setItemState`),
 	 * any amount uses the copy up at once.
 	 */
 	consumes?:number;
@@ -410,22 +410,25 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** Whether `row` ran out unseen (a `rate`); consumed now from whoever holds it (`find` of its id) where so. */
 	private hasRunOut(row:ItemRow):boolean {
-		const holder = this.isUsedUp(row.type, row.state) ? this.director.world?.find(row.id) ?? null : undefined;
-		if (holder) {
+		if (!this.isUsedUp(row.type, row.state)) {
+			return false;
+		}
+		const holder = this.director.world?.find(row.id);
+		if (holder !== undefined) {
 			this.useUp(holder, row.type, row.id);
 		}
-		return holder !== undefined;
+		return true;
 	}
 
 	/** Deletes from `holder` the copy `itemID` of `type`, used up: any one of its type where no id is given. */
 	private useUp(holder:unknown, type:string, itemID?:string):void {
-		settleDeal(this.director, [{ verb: 'consume', thing: type, ...itemID ? { itemID } : {}, from: holder, to: null }]);
+		settleDeal(this.director, [{ verb: 'consume', kind: TransferKind.Destroy, thing: type, ...itemID ? { itemID } : {}, from: holder }]);
 	}
 
 	/** The character `entity` is, if it is one. */
 	private characterAt(entity:unknown):Character<TCtx> | undefined {
 		const world = this.director.world;
-		return entity === undefined || entity === null ? undefined : this.director.characters().find((character) => world?.find(character.id) === entity);
+		return entity === undefined ? undefined : this.director.characters().find((character) => world?.find(character.id) === entity);
 	}
 
 	/** `item`'s effect on `trigger`, run beside what `holder` does, if it has one left. */

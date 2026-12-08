@@ -1,4 +1,5 @@
 import { wordsOf } from 'arc-director';
+import { upperFirst } from 'arc-director/utils';
 
 export interface ItemDef {
 	id:string;
@@ -670,7 +671,7 @@ export function makeDefLike(like:string, name:string):{ id:string; undo:()=>void
 		return undefined;
 	}
 	const model = getDef(like);
-	ITEM_DEFS[id] = { ...structuredClone(model), id, name: words.charAt(0).toUpperCase() + words.slice(1), like: model.like ?? like };
+	ITEM_DEFS[id] = { ...structuredClone(model), id, name: upperFirst(words), like: model.like ?? like };
 	return { id, undo: () => {
 		if (before) {
 			ITEM_DEFS[id] = before;

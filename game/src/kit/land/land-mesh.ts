@@ -1,5 +1,6 @@
 import { boundsOf, distanceXZ, hash, inBounds, instanced, SIDE_OFFSETS, underInk, type Bounds, type XZ } from '@arc-director/kindling';
 import * as THREE from 'three';
+import { range, sortBy } from 'arc-director/utils';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import type { Tile } from '../../world/demo-chunk';
 import { CELL_SIZE, TILE_HEIGHT, WALL_HEIGHT } from '../../world/constants';
@@ -137,7 +138,7 @@ type Bank = { breaks:number[]; fall:(s:number)=>number; wet:(s:number)=>number }
 
 /** The breaks of a slope from `a` to `b` meters into the river. */
 function slope(a:number, b:number):number[] {
-	return Array.from({ length: BANK_STEPS + 1 }, (element, k) => a + (k / BANK_STEPS) * (b - a));
+	return range(BANK_STEPS + 1).map((k) => a + (k / BANK_STEPS) * (b - a));
 }
 
 /**
@@ -193,7 +194,7 @@ function capOutline(side:number):{ edge:number; rim:RimPoint[] } {
 		const z = pos.getZ(i) - foot;
 		rim.set(`${y.toFixed(4)},${z.toFixed(4)}`, { up: y * Math.cos(pitch) - z * Math.sin(pitch), out: y * Math.sin(pitch) + z * Math.cos(pitch) });
 	}
-	const outline = { edge, rim: [...rim.values()].sort((a, b) => a.up - b.up) };
+	const outline = { edge, rim: sortBy(rim.values(), (r) => r.up) };
 	capOutlines.set(side, outline);
 	return outline;
 }
@@ -473,7 +474,8 @@ function addDraws(group:THREE.Group, d:Draws):void {
 	if (d.lower.v > 0 && natureReady()) {
 		const nature = getNature();
 		group.add(finishYMesh(d.lower, toonWaterMat(nature.water, 'lower'), true));
-		const surface = finishYMesh(d.upper, toonWaterMat(nature.water, 'upper'), true);
+		// Only the bed takes shadows: the surface is lit as open water, and a shadow shows on the bed through it.
+		const surface = finishYMesh(d.upper, toonWaterMat(nature.water, 'upper'), false);
 		surface.renderOrder = SURFACE_ORDER;
 		group.add(surface);
 	}

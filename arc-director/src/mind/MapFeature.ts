@@ -1,6 +1,7 @@
 import { Feature, type PromptPart } from '../director/Feature.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { Gamemaster } from '../character/Gamemaster.js';
+import { compact, defined } from '../utils/collections.js';
 import { showNamingText } from '../character/text-with-ids.js';
 import type { Mind } from './mind.js';
 import type { ToolSpec } from './mind-types.js';
@@ -28,7 +29,7 @@ export interface MapLook {
 	/** Some marks are drawn as one letter, which `legend` says the names at. */
 	hasClusters:boolean;
 	legend:string;
-	about:Record<string, string>;
+	about:{ [key:string]:string };
 }
 
 /**
@@ -40,9 +41,9 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		super();
 	}
 
-	/** Draw the map as `options` say from now on. */
+	/** Draw the map as `options` say from now on; a setting they leave out or hand as `undefined` keeps its value. */
 	public configure(options:MapOptions):this {
-		this._options = options;
+		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
 
@@ -110,7 +111,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	protected viewpoint(mind:Mind<TCtx>):Viewpoint | undefined {
 		const id = mind.owner instanceof Gamemaster ? mind.owner.vantage : mind.thinkThread();
 		const axes = axesOf(this.director.world);
-		const point = id === undefined ? undefined : this.pointOf(id) ?? centroid((mind.owner.characters ?? []).map((character) => this.pointOf(character.id)).filter((v) => v !== undefined));
+		const point = id === undefined ? undefined : this.pointOf(id) ?? centroid(compact((mind.owner.characters ?? []).map((character) => this.pointOf(character.id))));
 		return point && axes && id !== undefined ? { id, point, axes } : undefined;
 	}
 

@@ -12,6 +12,7 @@ import { createArcSession, firstStartable, handlerFinished, interruptArc, pollAr
 import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, misplacedThink, placesHelp } from './validate.js';
 import { drive, restoreArc, runArc, startArc, type ArcMachine, type ArcMachineJSON } from './arc-machine.js';
 import { lawFinished, lawFromSpec, lawHandler, upsertLaw, type Law } from './laws.js';
+import { mapValues, range } from '../utils/collections.js';
 
 function go(name:string, then?:Join):Step {
 	return { verb: 'go_to', args: { name }, ...(then ? { then } : {}) };
@@ -251,7 +252,7 @@ describe('groups, fail, loop, when(watch)', () => {
 		const through = await stage([miss, miss, { status: 'ok', verb: 'go_to' }]);
 		assert.equal(through.result.status === 'ok', true);
 		assert.equal(through.tries, 9, 'it carries on');
-		const gaveUp = await stage(Array.from({ length: 20 }, () => miss));
+		const gaveUp = await stage(range(20).map(() => miss));
 		assert.equal(gaveUp.result.reason, 'too far');
 		assert.equal(gaveUp.tries, 6, 'not forever');
 		const final = await stage([{ status: 'failed', verb: 'go_to', reason: 'no such thing' }]);
@@ -419,12 +420,12 @@ describe('groups, fail, loop, when(watch)', () => {
 
 describe('handlers by reference', () => {
 	const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS);
-	const flagCatalog = (flags:Record<string, boolean>) => ():ReturnType<typeof buildCatalog> => buildCatalog({
+	const flagCatalog = (flags:{ [key:string]:boolean }) => ():ReturnType<typeof buildCatalog> => buildCatalog({
 		me: dummyEntity('Tom'),
 		others: [],
 		items: [],
 		cache: new SampleCache(),
-		bindings: Object.fromEntries(Object.entries(flags).map(([k, v]) => [k, { kind: 'bool' as const, value: v }])),
+		bindings: mapValues(flags, (v) => ({ kind: 'bool' as const, value: v })),
 	});
 	const handlerOf = (law:Law):ArcHandler => ({ source: law, watch: law.watch, arc: law.arc, rank: 0, arm: reactionArm(law) });
 

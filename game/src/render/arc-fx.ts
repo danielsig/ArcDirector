@@ -1,5 +1,6 @@
 import { addEffect, effectMaterial, shockwave } from '@arc-director/kindling';
 import * as THREE from 'three';
+import { clamp } from 'arc-director/utils';
 import type { GoalColor } from '../ui/hud-model';
 import { glowSprite, middleOf, runeCircle, sparkle, type Stance } from './spell-fx';
 
@@ -101,7 +102,7 @@ function textPicture(text:string):{ texture:THREE.CanvasTexture; aspect:number }
 	const font = `700 ${TEXT_FONT}px ui-monospace, "Cascadia Code", monospace`;
 	draw.font = font;
 	const line = text.replace(/\s+/g, ' ').trim();
-	canvas.width = Math.min(TEXT_WIDTH, Math.max(TEXT_HEIGHT, Math.ceil(draw.measureText(line).width) + TEXT_HEIGHT));
+	canvas.width = clamp(Math.ceil(draw.measureText(line).width) + TEXT_HEIGHT, TEXT_HEIGHT, TEXT_WIDTH);
 	canvas.height = TEXT_HEIGHT;
 	// Sizing the canvas cleared the font.
 	draw.font = font;
@@ -194,7 +195,7 @@ export function orderArcs(scene:THREE.Object3D, from:Stance, to:(()=>Stance | nu
 			last = body() ?? last;
 			const goal = last ? middleOf(last) : start;
 			const span = start.distanceTo(goal);
-			seconds ||= THREE.MathUtils.clamp(span / SPEED, SECONDS[0], SECONDS[1]);
+			seconds ||= clamp(span / SPEED, SECONDS[0], SECONDS[1]);
 			const u = Math.min(1, t / seconds);
 			// Slow off the mark, then racing in.
 			const head = u * u * (3 - 2 * u);

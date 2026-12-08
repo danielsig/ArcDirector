@@ -1,7 +1,7 @@
 import { captureWorld, GameObject, restoreWorld, Rigidbody, saveWorld, type WorldSave } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ArcDirector, showNamingText, type ArcResult, type Transfer } from 'arc-director';
+import { ArcDirector, showNamingText, TransferKind, type ArcResult, type Transfer } from 'arc-director';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { NPCInput } from '../characters/NPCInput';
 import { BoxCollider, HumanBody, Lock, Named, Wallet, lockedReason, idOf } from '../engine/components';
@@ -88,25 +88,25 @@ test('a transfer from nothing makes gold or an item, one into nothing deletes it
 	bram.addComponent(Wallet).coins = 10;
 	assert.equal(tryInsert(bram, instantiateDef(getDef('apple'))), true);
 	const has = (go:GameObject, name:string):boolean => listCarried(go).some((it) => itemMatchesName(it, name));
-	const move = (thing:string, quantity:number, from:GameObject | null, to:GameObject | null):Transfer<GameObject> => ({ verb: 'transfer', thing, quantity, from, to });
+	const move = (thing:string, quantity:number, from?:GameObject, to?:GameObject):Transfer<GameObject> => ({ verb: 'transfer', kind: from === undefined ? TransferKind.Make : to === undefined ? TransferKind.Destroy : TransferKind.Move, thing, quantity, from, to });
 	/** `m` made, as the game's rules allow it, or why not; how to take it back. */
 	const make = (m:Transfer<GameObject>):string | (()=>void) => {
 		const no = transferRefusal(m);
 		return no === undefined ? doTransfer(host, m) : showNamingText(no);
 	};
-	const undoGold = make(move('gold', 4, bram, null)) as ()=>void;
-	const undoApple = make(move('Apple', 1, bram, null)) as ()=>void;
+	const undoGold = make(move('gold', 4, bram)) as ()=>void;
+	const undoApple = make(move('Apple', 1, bram)) as ()=>void;
 	assert.deepEqual([bram.getComponent(Wallet)!.coins, has(bram, 'Apple')], [6, false]);
 	undoApple();
 	undoGold();
 	assert.deepEqual([bram.getComponent(Wallet)!.coins, has(bram, 'Apple')], [10, true], 'given back');
-	const undoMade = make(move('Apple', 2, null, mira)) as ()=>void;
-	make(move('gold', 4, null, mira));
+	const undoMade = make(move('Apple', 2, undefined, mira)) as ()=>void;
+	make(move('gold', 4, undefined, mira));
 	assert.deepEqual([mira.getComponent(Wallet)!.coins, listCarried(mira).filter((it) => itemMatchesName(it, 'Apple')).reduce((n, it) => n + it.count, 0)], [4, 2]);
 	undoMade();
 	assert.equal(has(mira, 'Apple'), false, 'what was made is taken back');
-	assert.equal(make(move('gold', 99, bram, null)), 'Bram has only 10 gold');
-	assert.match(String(make(move('Unicorn', 1, null, mira))), /no such thing as Unicorn/);
+	assert.equal(make(move('gold', 99, bram)), 'Bram has only 10 gold');
+	assert.match(String(make(move('Unicorn', 1, undefined, mira))), /no such thing as Unicorn/);
 });
 
 test('an item\'s state splits one copy off its stack, stacks only with its like, and goes with it by id', () => {
@@ -123,7 +123,7 @@ test('an item\'s state splits one copy off its stack, stacks only with its like,
 	assert.deepEqual(listCarried(mira).map((it) => [it.id, it.state]), [[bitten.itemID, { remaining: 0.5 }]], 'the bitten one, by its id');
 	assert.equal(tryInsert(mira, { ...instantiateDef(getDef('apple')) }), true);
 	assert.equal(listCarried(mira).length, 2, 'a fresh apple does not stack with a bitten one');
-	doTransfer(host, { verb: 'transfer', thing: 'Apple', state: { remaining: 0.5 }, from: null, to: mira });
+	doTransfer(host, { verb: 'transfer', kind: TransferKind.Make, thing: 'Apple', state: { remaining: 0.5 }, to: mira });
 	assert.deepEqual(listCarried(mira).map((it) => it.count), [2, 1], 'one made bitten stacks with the bitten one');
 });
 

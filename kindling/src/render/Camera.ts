@@ -58,10 +58,10 @@ export class Camera extends Component {
 	}
 
 	/** The impact frame to draw now, or null. */
-	public get impactFrame():ImpactFrame | null {
+	public get impactFrame():ImpactFrame | undefined {
 		const { at, t0, seconds } = this._impact;
 		const t = Time.time - t0;
-		return t >= 0 && t < seconds ? { at, invert: t >= seconds / 2 } : null;
+		return t >= 0 && t < seconds ? { at, invert: t >= seconds / 2 } : undefined;
 	}
 
 	public override update(dt:number):void {

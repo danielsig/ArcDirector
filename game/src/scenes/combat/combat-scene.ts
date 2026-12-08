@@ -1,5 +1,6 @@
 import type { GameObject } from '@arc-director/kindling';
 import { DEFAULT_VERB_INSTRUCTIONS, type Character, type CharacterSpec, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type StandingChoice } from 'arc-director';
+import { mapValues } from 'arc-director/utils';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { Celebrating, Vitals, idOf } from '../../engine/components';
 import type { HudGoal } from '../../ui/hud-model';
@@ -129,7 +130,7 @@ const FIGHT_DOCTRINE = [
 ].join(' ');
 
 /** Scene facts only: stats, who is whose, and what is yours to do. Doctrine is {@link FIGHT_DOCTRINE}. */
-function partyStory(party:string, units:Record<string, CharacterSpec<CharacterCtx>>):MemoryDraft {
+function partyStory(party:string, units:{ [name:string]:CharacterSpec<CharacterCtx> }):MemoryDraft {
 	const yours = Object.entries(units).filter(([, u]) => !u.tags?.includes('Captain')).map(([id, u]) => `${id} (${u.tags?.[0]})`).join(', ');
 	const text = [
 		`You command ${party}. Win.`,
@@ -163,7 +164,7 @@ const DUSK_COLORS = { band: 0x2bb3a6, rim: 0x3b2a8c };
  * What each fighter has lived, and how it felt. Dawn and Dusk were comrades once; Cinder and Nyx were apprentices of one
  * tower; Wisp and Ash are cousins on opposite sides, and neither aims at the other.
  */
-const LIVES:Record<string, MemoryDraft[]> = {
+const LIVES:{ [name:string]:MemoryDraft[] } = {
 	Dawn: [lived((name) => `${name('Dusk')} and I trained under the same master and were inseparable, until the night I left ${name('Dusk')} to hold the Ember Gate alone.`, { sad: 0.5, loving: 0.4, angry: 0.3 })],
 	Dusk: [lived((name) => `${name('Dawn')} left me to hold the Ember Gate alone. I lived. I have not forgiven it, and I never will.`, { angry: 0.8, sad: 0.5 })],
 	Cinder: [lived((name) => `${name('Nyx')} and I were apprentices of the same tower until she stole my spellbook and ran off to ${name('Dusk')}.`, { angry: 0.7, sad: 0.3 })],
@@ -217,9 +218,9 @@ interface Party {
  * whoever commands it, so one who takes over after it falls speaks for itself.
  */
 function party(id:string, name:string, traits:string[], manner:string):Party {
-	const units = Object.fromEntries(Object.entries(mindsOf(CHARACTERS, id)).map(([unit, spec]) => [unit, spec.tags?.includes('Captain')
+	const units = mapValues(mindsOf(CHARACTERS, id), (spec) => spec.tags?.includes('Captain')
 		? { ...spec, identity: { role: 'Commander', traits }, memories: [...spec.memories ?? [], voice(manner)] }
-		: spec]));
+		: spec);
 	return {
 		id,
 		name,

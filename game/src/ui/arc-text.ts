@@ -1,3 +1,5 @@
+import { clamp } from 'arc-director/utils';
+
 /** What a run of an Arc's text is, for its color. A `wrong` one is a mistake the slate can see on its own: a closer with no opener of its kind, a quote never closed. */
 export type ArcKind = 'plain' | 'verb' | 'fn' | 'name' | 'var' | 'number' | 'duration' | 'bool' | 'keyword' | 'declare' | 'key' | 'ending'
 	| 'said' | 'mark' | 'op' | 'bracket' | 'wrong' | 'rune';
@@ -39,7 +41,7 @@ const PART = new RegExp([
 ].join('|'), 'g');
 /** The keywords that are steps of their own, verbs written as keywords: a root one counts among `rootVerbs`. */
 const STATEMENTS = new Set(['loop', 'choose']);
-const OPENER:Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+const OPENER:{ [key:string]:string } = { ')': '(', ']': '[', '}': '{' };
 
 /**
  * `text` in parts by what each is. `open` holds the brackets still open from the lines before, and is left holding those
@@ -89,7 +91,7 @@ export function arcLines(text:string, end = text.length, settled = end, rune:(i:
 		const indent = line.length - line.trimStart().length;
 		const from = at + indent;
 		const to = at + line.length;
-		const pieces = colored(text.slice(from, Math.min(to, Math.max(from, settled))), open, settled > to || settled >= text.length);
+		const pieces = colored(text.slice(from, clamp(settled, from, to)), open, settled > to || settled >= text.length);
 		for (let i = Math.max(from, settled); i < to; i += 1) {
 			pieces.push(/\s/.test(text[i]!) ? { text: text[i]!, kind: 'plain' } : { text: rune(i), kind: 'rune' });
 		}

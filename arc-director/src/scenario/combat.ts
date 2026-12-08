@@ -1,4 +1,5 @@
 import type { VerbDef } from '../arc/stock-verbs.js';
+import { mapValues } from '../utils/collections.js';
 
 /** What lasts on a fighter for a while. */
 export type StatusKind = 'stun' | 'root' | 'slow' | 'silence' | 'shield' | 'taunt' | 'burn';
@@ -35,7 +36,7 @@ export type Ability = {
 };
 
 /** Every ability, once: its name is its verb, and means the same whoever has it. */
-export const ABILITIES:Record<string, Ability> = {
+export const ABILITIES:{ [name:string]:Ability } = {
 	// Basic attacks.
 	shoot: { range: 12, damage: 5, cooldown: 1.5, repeat: true },
 	hex: { range: 8, damage: 3, cooldown: 1, cast: 0.5, repeat: true },
@@ -64,10 +65,10 @@ export const ABILITIES:Record<string, Ability> = {
 };
 
 /** A kind of fighter: how much it takes, how fast it walks (paces a second), and what it can do. */
-export type FighterKind = { hp:number; speed:number; abilities:readonly (keyof typeof ABILITIES)[] };
+export type FighterKind = { hp:number; speed:number; abilities:readonly string[] };
 
 /** The fighters a scene can field, by kind. */
-export const FIGHTERS:Record<string, FighterKind> = {
+export const FIGHTERS:{ [kind:string]:FighterKind } = {
 	Archer: { hp: 12, speed: 3, abilities: ['shoot'] },
 	Witch: { hp: 12, speed: 3, abilities: ['hex', 'frost', 'inferno'] },
 	Knight: { hp: 28, speed: 2.5, abilities: ['cleave', 'taunt', 'bash', 'protect'] },
@@ -102,10 +103,7 @@ export type Tactic =
 	| 'guard';
 
 /** Every ability as a verb: whom it is used on. The verb's help is the ability's numbers. */
-export const FIGHT_VERBS:Record<string, VerbDef> = Object.fromEntries(Object.entries(ABILITIES).map(([name, ability]):[string, VerbDef] => [
-	name,
-	{ args: ability.on === 'self' ? {} : { target: 'id' }, impact: 0.9 },
-]));
+export const FIGHT_VERBS:{ [verb:string]:VerbDef } = mapValues(ABILITIES, (ability):VerbDef => ({ args: ability.on === 'self' ? {} : { target: 'id' }, impact: 0.9 }));
 
 /** One line on what `ability` does, as its verb's help. */
 export function abilityHelp(ability:Ability):string {

@@ -102,7 +102,7 @@ describe('Audio', () => {
 	it('queues a recording when there is no AudioContext', async () => {
 		const audio = new Audio();
 		await audio.playMusic({ recording: new Uint8Array(8).buffer, id: 'clip' });
-		assert.equal(audio.playing, null);
+		assert.equal(audio.playing, undefined);
 		assert.equal(audio.music?.id, 'clip');
 		assert.equal(audio.music?.bpm, 60);
 		assert.equal(audio.musicPaused, false);
@@ -113,7 +113,7 @@ describe('Audio', () => {
 		audio.unpauseMusic();
 		assert.equal(audio.musicPaused, false);
 		audio.stopMusic();
-		assert.equal(audio.music, null);
+		assert.equal(audio.music, undefined);
 		audio.dispose();
 	});
 
@@ -201,7 +201,7 @@ describe('Audio', () => {
 
 	it('lives on World', () => {
 		const world = new World();
-		assert.equal(world.audio.playing, null);
+		assert.equal(world.audio.playing, undefined);
 		world.audio.playMusic(sample);
 		assert.equal(world.audio.playing, sample);
 		world.audio.dispose();
@@ -242,7 +242,7 @@ describe('Audio', () => {
 		audio.seekMusic(4);
 		audio.update();
 		assert.equal(hits, 1);
-		assert.equal(audio.playing, null);
+		assert.equal(audio.playing, undefined);
 		audio.dispose();
 	});
 });
@@ -259,7 +259,7 @@ describe('AudioSource', () => {
 		src.play(thump);
 		src.loop = sample;
 		assert.equal(game.world.audio.loopIDs().length, 1);
-		src.loop = null;
+		src.loop = undefined;
 		assert.equal(game.world.audio.loopIDs().length, 0);
 		src.loop = sample;
 		game.tick(0.02);
@@ -279,7 +279,7 @@ describe('AudioSource', () => {
 		const gains:(number | undefined)[] = [];
 		game.world.audio.playSfx = (patch, opts) => {
 			gains.push(opts?.gain);
-			return null;
+			return undefined;
 		};
 		const go = new GameObject('bard');
 		const src = go.addComponent(Speaker, { gain: 0.5 });

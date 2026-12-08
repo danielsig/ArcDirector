@@ -221,9 +221,9 @@ export function openScoreFilters(
 	ctx:AudioContext,
 	score:Score,
 	tail:AudioNode,
-):{ input:AudioNode; voiceDest:AudioNode[] | null; nodes:AudioNode[] } | null {
+):{ input:AudioNode; voiceDest:AudioNode[] | undefined; nodes:AudioNode[] } | undefined {
 	if (!scoreHasFilters(score)) {
-		return null;
+		return undefined;
 	}
 	const nodes:AudioNode[] = [];
 	let input:AudioNode = tail;
@@ -235,7 +235,7 @@ export function openScoreFilters(
 	}
 	const anyVoice = score.voices.some((voice) => !!voice.filters && voice.filters.length > 0);
 	if (!anyVoice) {
-		return { input, voiceDest: null, nodes };
+		return { input, voiceDest: undefined, nodes };
 	}
 	const voiceDest = score.voices.map((voice) => {
 		if (!voice.filters || voice.filters.length === 0) {

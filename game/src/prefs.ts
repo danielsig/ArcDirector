@@ -14,7 +14,7 @@ const BATCH_SIZES = [64, 128, 256, 512, 1024, 2048, 4096, 8192];
 
 export type LoadPref = 'contextLength' | 'maxParallel' | 'numExperts' | 'evalBatchSize' | 'physicalBatchSize' | 'contextCheckpoints';
 /** How a model is loaded: the steps of each setting past {@link AUTO}. Changing one reloads it. */
-export const LOAD_STEPS:Readonly<Record<LoadPref, readonly number[]>> = {
+export const LOAD_STEPS:{ readonly [loadPref in LoadPref]:readonly number[] } = {
 	contextLength: [2048, 4096, 8192, 16384, 32768, 65536, 131072],
 	maxParallel: [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 24, 32, 48, 64, 128, 256, 512, 1023],
 	numExperts: [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32, 64],
@@ -55,11 +55,6 @@ export type ShadowTier = Exclude<ShadowQuality, 'auto'>;
 /** How NPC minds write an Arc (the library's `ArcFormat`): Arc text, Arc JSON, or JSON the server must follow. */
 export const ARC_FORMATS = ['text', 'json', 'schema'] as const;
 export type ArcFormatPref = (typeof ARC_FORMATS)[number];
-
-/** The director's default System One for a menu choice: its name there, or none. */
-export function systemOneName(kind:SystemOneKind):string | null {
-	return kind === 'off' ? null : kind;
-}
 
 /** A volume slider's curve: silence at the bottom, `middle` halfway, `max` at the top. */
 export interface VolumeSlider {
@@ -204,7 +199,7 @@ const watches = new Set<PrefsWatch>();
 
 /** Known keys of `raw`, each sanitized. An unusable value keeps `base`'s. Unknown keys are dropped. */
 export function coercePrefsPatch(raw:unknown, base:Prefs = prefs()):Partial<Prefs> {
-	const out:Record<string, unknown> = {};
+	const out:{ [key:string]:unknown } = {};
 	if (typeof raw !== 'object' || raw === null) {
 		return out;
 	}

@@ -140,7 +140,7 @@ function shopper(id:string, meshID:string, cell:[number, number], wallet:number,
  * What the square's people have lived, and how it felt. Nell came for a Scarf for Rook, who has no idea she is sweet on
  * him; Baker caught Rook stealing a Loaf as a boy and gave him a second one.
  */
-const LIVES:Record<string, MemoryDraft[]> = {
+const LIVES:{ [name:string]:MemoryDraft[] } = {
 	Mira: [
 		lived((name) => `${name('Baker')} gave me a warm ${name('Bun')} every morning the winter my father lost his work, and never let me pay.`, { loving: 0.6, sad: 0.4 }),
 		lived('I won the spring footrace along the canal, barefoot, and the whole square cheered.', { happy: 0.8, stressed: 0.4 }),

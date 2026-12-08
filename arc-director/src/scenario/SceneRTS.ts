@@ -15,7 +15,7 @@ const REPAIR_RATE = 4;
  * its collective's id.
  */
 export class SceneRTS implements RTSHost {
-	public readonly kinds:Readonly<Record<string, KindSpec>>;
+	public readonly kinds:{ readonly [kind:string]:KindSpec };
 	/** Techs researched, by side. */
 	public readonly techs = new Map<string, Set<string>>();
 	private readonly _world:SceneWorld;

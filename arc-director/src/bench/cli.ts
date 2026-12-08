@@ -15,6 +15,7 @@ import type { ChatRequest, ChatResponse, InferenceProvider, LoadedAs } from '../
 import type { SceneCtx } from '../scenario/play.js';
 import { playArcCase } from './arc.js';
 import { ARC_BENCH } from './cases.js';
+import { range } from '../utils/collections.js';
 
 const { values: args } = parseArgs({
 	options: {
@@ -75,7 +76,7 @@ const reasoning = (link:CaseLink) => (director:ArcDirector<SceneCtx>) => directo
 console.log(`${cases.length} cases with ${args.model}, ${parallel} at once`);
 const queue = [...cases];
 let right = 0;
-await Promise.all(Array.from({ length: parallel }, async () => {
+await Promise.all(range(parallel).map(async () => {
 	for (let c = queue.shift(); c; c = queue.shift()) {
 		const link = new CaseLink(server);
 		const t0 = performance.now();

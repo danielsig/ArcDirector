@@ -47,7 +47,7 @@ export type Syntax = Span & (
 /** What the parser asks of the verbs an arc may name. A watch names none. */
 export type VerbHooks = {
 	/** The arg kinds of verb `name` by key, in order; undefined when no verb is so called. */
-	argsOf(name:string):Readonly<Record<string, string>> | undefined;
+	argsOf(name:string):{ readonly [key:string]:string } | undefined;
 	/** Whether verb `name`, given `args`, still takes a body: an arc it has not been given. */
 	takesBody(name:string, args:readonly Arg[]):boolean;
 	/**
@@ -467,7 +467,7 @@ class Parser {
 	}
 
 	/** Words after a call that are its text arg `key`, to the end of the line or a closing bracket it did not open. */
-	private trailingText(key:string, kinds:Readonly<Record<string, string>>, args:Arg[]):void {
+	private trailingText(key:string, kinds:{ readonly [arg:string]:string }, args:Arg[]):void {
 		const t = this.peek();
 		if (!['ident', 'str', 'num'].includes(t.kind) || t.raw === 'else' || this.isVerb(t.raw)) {
 			return;
@@ -512,7 +512,7 @@ class Parser {
 	}
 
 	/** `to Bram` or `to=Bram` after the call: an arg of the verb's own it was not given, and one plain value that ends the statement. */
-	private ownArg(t:Tok, kinds:Readonly<Record<string, string>>, args:Arg[]):void {
+	private ownArg(t:Tok, kinds:{ readonly [arg:string]:string }, args:Arg[]):void {
 		if (kinds[t.raw].startsWith('arc') || argKeys(kinds, args).includes(t.raw)) {
 			return;
 		}
@@ -853,7 +853,7 @@ class Parser {
 }
 
 /** Binary operators per precedence level, loosest first, as JavaScript ranks them. */
-const LEVELS:Partial<Record<TokKind, string>>[] = [
+const LEVELS:{ [t in TokKind]?:string }[] = [
 	{ qq: '??' },
 	{ pipe: '||' },
 	{ amp: '&&' },
@@ -875,7 +875,7 @@ function isText(kind:string | undefined):boolean {
  * The key each of `args` fills: its name, or for a positional one the verb's next arg in order not yet given, then
  * the first not given at all (`law(who=units, watch=…, go_to(Keep))` puts the step in `arc`).
  */
-export function argKeys(kinds:Readonly<Record<string, string>>, args:readonly Arg[]):(string | undefined)[] {
+export function argKeys(kinds:{ readonly [arg:string]:string }, args:readonly Arg[]):(string | undefined)[] {
 	const keys = Object.keys(kinds);
 	const given = new Set<string>();
 	let positional = 0;
@@ -893,7 +893,7 @@ export function argKeys(kinds:Readonly<Record<string, string>>, args:readonly Ar
 }
 
 /** The key the next positional arg after `given` fills. */
-function positionalKey(kinds:Readonly<Record<string, string>>, given:readonly Arg[]):string | undefined {
+function positionalKey(kinds:{ readonly [key:string]:string }, given:readonly Arg[]):string | undefined {
 	return argKeys(kinds, [...given, { value: { type: 'block', from: 0, to: 0 } }]).at(-1);
 }
 

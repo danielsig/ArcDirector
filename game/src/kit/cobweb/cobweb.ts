@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Component, MeshRenderer, clamp, mergeParts, tube, type GameObject, type PosedPart } from '@arc-director/kindling';
+import { Component, MeshRenderer, mergeParts, tube, type GameObject, type PosedPart } from '@arc-director/kindling';
+import { clamp, range } from 'arc-director/utils';
 import { Barrier, BoxCollider } from '../../engine/components';
 import type { ItemInstance } from '../../items/instance';
 import { fail, ok, type UseResult } from '../../items/use';
@@ -153,9 +154,9 @@ function createCobwebMesh():THREE.Group {
 	const sheetMat = toon(0xd8d6e0, { transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false, outline: false });
 	const center = { x: 0.05, y: 1.15 };
 	const spokes = 9;
-	const ends = Array.from({ length: spokes }, (element, i) => {
+	const ends = range(spokes).map((i) => {
 		const a = (i / spokes) * Math.PI * 2 + 0.2;
-		return { x: Math.max(-0.5, Math.min(0.5, Math.cos(a) * 0.9)), y: Math.max(0.02, Math.min(2.3, center.y + Math.sin(a) * 1.3)) };
+		return { x: clamp(Math.cos(a) * 0.9, -0.5, 0.5), y: clamp(center.y + Math.sin(a) * 1.3, 0.02, 2.3) };
 	});
 	const parts:PosedPart[] = ends.map((end) => ({ geo: tube([{ x: center.x, y: center.y, z: 0 }, { x: end.x, y: end.y, z: 0 }], 0.008, 3) }));
 	for (const t of [0.3, 0.55, 0.8]) {

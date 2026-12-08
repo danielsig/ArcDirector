@@ -1,5 +1,7 @@
 import { seeded } from '../random.js';
 import { step, STEPS, type Cell } from './grid.js';
+import { range } from '../utils/collections.js';
+import { upperFirst } from '../text.js';
 
 /**
  * Room plans: any walkable ground (a building's inside, a cave, a ship's deck) divided into rooms, the same for the
@@ -27,7 +29,7 @@ export interface RoomsSpec {
 	/** What each room's name starts with: `Block` names `BlockBack`. */
 	name?:string;
 	/** Each role by the role its rooms share a wall with, where rooms of both fit (`{ back: 'middle' }`). */
-	beside?:Readonly<Record<string, string>>;
+	beside?:{ readonly [name:string]:string };
 	/** Cells beside the floor to see out through, or come in through besides the entry: no wall ends at one. */
 	windows?:readonly Cell[];
 }
@@ -105,7 +107,7 @@ export function planRooms(spec:RoomsSpec):RoomPlan {
 		return found;
 	};
 	// Whether `cells` (of `part`) each lie in a square of `MIN_WIDTH` within it: wide enough to be a room there.
-	const square = Array.from({ length: MIN_WIDTH ** 2 }, (none, i) => (i % MIN_WIDTH) + Math.floor(i / MIN_WIDTH) * w);
+	const square = range(MIN_WIDTH ** 2).map((i) => (i % MIN_WIDTH) + Math.floor(i / MIN_WIDTH) * w);
 	const isRoomy = (cells:number[], part:ReadonlySet<number>):boolean => cells.every((i) => square.some((back) => square.every((on) => part.has(i - back + on))));
 	// How long a room is to how wide, by the box around it.
 	const stretch = (cells:number[]):number => {
@@ -202,7 +204,7 @@ export function roomsPlan(rooms:readonly Pick<Room, 'role' | 'cells' | 'isOpen'>
 			const nth = rooms.slice(0, i + 1).filter(({ role }) => role === room.role).length;
 			return {
 				...room,
-				name: `${spec.name ?? ''}${room.role[0]!.toUpperCase()}${room.role.slice(1)}${nth > 1 ? nth : ''}`,
+				name: `${spec.name ?? ''}${upperFirst(room.role)}${nth > 1 ? nth : ''}`,
 				cells: [...room.cells],
 				doors: doors.filter((door) => door.rooms.includes(i)),
 				windows: (spec.windows ?? []).filter((at) => STEPS.some((by) => roomAt(at, by) === i)),

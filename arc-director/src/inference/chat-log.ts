@@ -57,7 +57,7 @@ function stripContents(value:unknown, blocks:string[]):unknown {
 				if (text) {
 					blocks.push(text);
 				}
-				const rest:Record<string, unknown> = { ...item };
+				const rest:{ [key:string]:unknown } = { ...item };
 				delete rest.content;
 				return rest;
 			}
@@ -65,7 +65,7 @@ function stripContents(value:unknown, blocks:string[]):unknown {
 		});
 	}
 	if (isRecord(value)) {
-		const out:Record<string, unknown> = {};
+		const out:{ [key:string]:unknown } = {};
 		for (const [key, item] of Object.entries(value)) {
 			out[key] = stripContents(item, blocks);
 		}
@@ -91,12 +91,12 @@ function fence(text:string):string {
  * A response-format schema is kilobytes of grammar, so the message shows its name (wire `response_format` or raw
  * `responseFormat`) and the schema comes back apart, for a stored log to keep once.
  */
-function schemaNamed(payload:unknown):{ payload:unknown; schema?:Record<string, unknown> } {
+function schemaNamed(payload:unknown):{ payload:unknown; schema?:{ [key:string]:unknown } } {
 	if (!isRecord(payload)) {
 		return { payload };
 	}
-	const out:Record<string, unknown> = { ...payload };
-	let schema:Record<string, unknown> | undefined;
+	const out:{ [key:string]:unknown } = { ...payload };
+	let schema:{ [key:string]:unknown } | undefined;
 	const wire = out['response_format'];
 	if (isRecord(wire) && isRecord(wire['json_schema']) && typeof wire['json_schema'].name === 'string') {
 		schema = wire['json_schema'];
@@ -111,7 +111,7 @@ function schemaNamed(payload:unknown):{ payload:unknown; schema?:Record<string, 
 }
 
 /** Wire/request dump: JSON minus message bodies, bodies in fences, schemas by name (the schema apart), last data-URL as `image`. */
-export function formatChatLog(payload:unknown):{ message:string; image?:string; schema?:Record<string, unknown> } {
+export function formatChatLog(payload:unknown):{ message:string; image?:string; schema?:{ [key:string]:unknown } } {
 	const blocks:string[] = [];
 	const image = findImage(payload);
 	const named = schemaNamed(payload);
@@ -225,7 +225,7 @@ function recordInfer(clock:InferClock, id:string | undefined, wallMs:number, res
 		clock.lastContextMs = context;
 	}
 	else {
-		clock.lastContextMs = null;
+		clock.lastContextMs = undefined;
 	}
 	clock.generateMs += generate;
 	clock.lastGenerateMs = generate;

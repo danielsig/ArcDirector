@@ -4,6 +4,8 @@ import { ModelSystemOne } from '../inference/system-one.js';
 import { emptyInferClock, type DirectorLog, type InferClock } from './director-types.js';
 import type { ModelProvider, ProvidedModel } from './ModelProvider.js';
 import { URGENT, type ModelChat, type ModelRun } from './ModelSlots.js';
+import { compact, uniq } from '../utils/collections.js';
+import { ModelRole } from './ModelRole.js';
 
 /** How long a System One that failed is skipped, so each pick does not wait on it again. */
 const SYSTEM_ONE_REST_MS = 30_000;
@@ -23,8 +25,8 @@ export class ModelRegistry {
 	private readonly _leases = new WeakMap<ProvidedModel, LiveModel>();
 	/** When each System One that failed may be asked again (`performance.now()`). */
 	private readonly _systemOneRest = new Map<string, number>();
-	private _defaultSystemOne:string | null = null;
-	private _default:string | null = null;
+	private _defaultSystemOne:ModelRole = ModelRole.None;
+	private _default:string | undefined;
 	private _started = false;
 	private readonly _infer:InferClock = emptyInferClock();
 
@@ -77,16 +79,16 @@ export class ModelRegistry {
 		return this;
 	}
 
-	/** The System One of every runner without one of its own, any time; `null` for none, which withholds `choose`. */
-	public withDefaultSystemOne(role:string | null):this {
-		if (role !== null) {
+	/** The System One of every runner without one of its own, any time; {@link ModelRole.None} for none, which withholds `choose`. */
+	public withDefaultSystemOne(role:ModelRole):this {
+		if (role !== ModelRole.None) {
 			this.held(role);
 		}
 		this._defaultSystemOne = role;
 		return this;
 	}
 
-	public get defaultSystemOne():string | null {
+	public get defaultSystemOne():ModelRole {
 		return this._defaultSystemOne;
 	}
 
@@ -101,7 +103,7 @@ export class ModelRegistry {
 
 	/** `role`'s model, or the default's when `role` is omitted or gone. Undefined until its provider answered. */
 	public live(role?:string):LiveModel | undefined {
-		const own = [role, this._default].find((name):name is string => name != null && this.has(name));
+		const own = [role, this._default].find((name):name is string => name !== undefined && this.has(name));
 		return own !== undefined ? this.exact(own) : this.roles.map((name) => this.exact(name)).find((model) => model && !model.decision && !model.embedding);
 	}
 
@@ -110,10 +112,10 @@ export class ModelRegistry {
 	 * no choice, every other decision model not resting in turn, then chat model `chat`. One that failed rests a while.
 	 * Undefined `name` when none named a choice; `misses` says why each did not.
 	 */
-	public async pick(own:string, state:string, goal:string, criteria:Record<string, string>, chat?:string):Promise<{ name?:string; by?:string; misses:string[] }> {
+	public async pick(own:string, state:string, goal:string, criteria:{ [criterion:string]:string }, chat?:string):Promise<{ name?:string; by?:string; misses:string[] }> {
 		const now = performance.now();
 		const others = this.roles.filter((role) => this.exact(role)?.decision && (this._systemOneRest.get(role) ?? 0) <= now);
-		const asked = [...new Set([own, ...others, this.live(chat)?.name])].filter((by) => by !== undefined);
+		const asked = compact(uniq([own, ...others, this.live(chat)?.name]));
 		const misses:string[] = [];
 		for (const by of asked) {
 			try {

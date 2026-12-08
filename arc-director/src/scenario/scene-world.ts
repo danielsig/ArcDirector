@@ -10,7 +10,7 @@ import type { KindSpec } from '../rts/rts-types.js';
 import { doingOf } from '../arc/stock-verbs.js';
 import type { Sight } from '../perception/perception-types.js';
 import { geometryKernels } from '../world/geometry-kernels.js';
-import { RESERVED_TAGS, type HostWorld, type Outcome, type Passage, type Pose, type Shape, type Transfer, type Vec, type WorldGeometry, type WorldRoutes, type WorldTransfers } from '../world/world-types.js';
+import { RESERVED_TAGS, TransferKind, type HostWorld, type Outcome, type Passage, type Pose, type Shape, type Transfer, type Vec, type WorldGeometry, type WorldRoutes, type WorldTransfers } from '../world/world-types.js';
 import { Axes } from '../world/axes.js';
 import { distance } from '../world/vec.js';
 import { ABILITIES, FIGHTERS, Fighter, type Effect, type Tactic } from './combat.js';
@@ -61,8 +61,8 @@ export type SceneSpot = {
  * verbs), and the stock each side starts with, by side: `us`, or an ally's id.
  */
 export type SceneRTSSpec = {
-	kinds?:Record<string, KindSpec>;
-	stock?:Record<string, CountMap>;
+	kinds?:{ [kind:string]:KindSpec };
+	stock?:{ [name:string]:CountMap };
 	/** Characters of other sides allied with `me`'s: whom `tribute` reaches. */
 	allies?:string[];
 };
@@ -71,11 +71,11 @@ export type SceneRTSSpec = {
 export type Scene = {
 	me:{ id:string; hp?:[number, number]; as?:string };
 	/** Characters around, by name. */
-	others?:Record<string, SceneSpot>;
+	others?:{ [name:string]:SceneSpot };
 	/** Fighters `me` commands, by name: its collective, which it thinks for and issues orders to. */
-	squad?:Record<string, SceneSpot>;
+	squad?:{ [name:string]:SceneSpot };
 	/** Things and places around, by name. Any of them can be picked up. */
-	things?:Record<string, SceneSpot>;
+	things?:{ [name:string]:SceneSpot };
 	/** What `me` carries, one entry per item. */
 	carrying?:string[];
 	/** Gold in `me`'s purse. */
@@ -105,25 +105,25 @@ export type SceneVerb = {
 	 * a revive held for seconds). When a reaction or a new order takes over, the step ends at once, stopped, and
 	 * `signal` aborts: a verb that keeps work going (a revive's progress, its sound) stops it there.
 	 */
-	| { run:(world:SceneWorld, call:{ who:string; args:Readonly<Record<string, StepArg>>; signal:AbortSignal })=>string | Outcome | Promise<string | Outcome> }
+	| { run:(world:SceneWorld, call:{ who:string; args:{ readonly [arg:string]:StepArg }; signal:AbortSignal })=>string | Outcome | Promise<string | Outcome> }
 	| VerbAlias
 );
 
 /** How a scene's world answers beyond walking, carrying and trading. */
 export type SceneRules = {
 	/** Verbs this scene adds for `me` (and its squad's commander), beside the stock ones. */
-	verbs?:Record<string, SceneVerb>;
+	verbs?:{ [verb:string]:SceneVerb };
 	/**
 	 * What using an item does, by `'Item>Target'`, or `'Item'` used on nothing: what happened, or how it failed
 	 * (`the Forge is cold`). Any other use does nothing.
 	 */
-	uses?:Record<string, (world:SceneWorld)=>string | Outcome>;
+	uses?:{ [name:string]:(world:SceneWorld)=>string | Outcome };
 	/** Whether `from` can see `to`. Default: everyone sees everything. */
 	sees?:(world:SceneWorld, from:string, to:string)=>boolean;
 	/** What stops a walk onto `point` now (`Bridge is raised`), if anything. Default: nothing. */
 	blocks?:(world:SceneWorld, point:Vec)=>string | undefined;
 	/** What the watch language reads on `id` now, beyond who it is: a kiln's `heat`. Default: nothing more. */
-	fields?:(world:SceneWorld, id:string)=>Record<string, number | boolean> | undefined;
+	fields?:(world:SceneWorld, id:string)=>{ [name:string]:number | boolean } | undefined;
 	/**
 	 * What a blow deals once it lands, from what it would: more from high ground, less behind cover, as the scene's
 	 * rules have it. Default: what it would.
@@ -175,7 +175,7 @@ function pointOf(spot:SceneSpot):Vec {
  * Every kind a scene has: each fighter kind as an RTS kind (its basic attack's reach, its abilities as its verbs,
  * `Splash` when one hits many foes at once), then the scene's own.
  */
-export function sceneKinds(scene:Pick<Scene, 'rts'>):Record<string, KindSpec> {
+export function sceneKinds(scene:Pick<Scene, 'rts'>):{ [name:string]:KindSpec } {
 	const fighters = Object.entries(FIGHTERS).map(([name, kind]):[string, KindSpec] => {
 		const basic = kind.abilities.find((a) => ABILITIES[a].repeat);
 		const splash = kind.abilities.some((a) => ABILITIES[a].splash && (ABILITIES[a].on ?? 'foe') === 'foe');
@@ -216,7 +216,7 @@ export class SceneWorld implements HostWorld<string> {
 	public idle:((id:string)=>boolean) | undefined;
 	private readonly _rules:SceneRules;
 	/** Every kind on the scene, fighters' and the RTS's: what a thing's kind tags it with. */
-	public readonly kinds:Readonly<Record<string, KindSpec>>;
+	public readonly kinds:{ readonly [kind:string]:KindSpec };
 	private readonly _characters:string[];
 	/** `me`, its squad, and who joined the squad since: whom `me`'s mind runs. */
 	private readonly _commanded = new Set<string>();
@@ -513,9 +513,9 @@ export class SceneWorld implements HostWorld<string> {
 	// Commands
 
 	/** Walk toward `point` as far as this tick's stride allows; true once there. */
-	public steerToward(character:string, point:Vec | null):boolean {
+	public steerToward(character:string, point:Vec):boolean {
 		const at = this._points.get(character);
-		if (!point || !at) {
+		if (!at) {
 			return false;
 		}
 		const fighter = this._fighters.get(character);
@@ -529,6 +529,9 @@ export class SceneWorld implements HostWorld<string> {
 		this._stride.set(character, left - step);
 		return step >= gap;
 	}
+
+	/** A character here moves only when steered, so standing still asks for nothing. */
+	public stop():void {}
 
 	public getOwner(thing:string):string | undefined {
 		return this._owners.get(thing);
@@ -547,7 +550,7 @@ export class SceneWorld implements HostWorld<string> {
 			}
 			return this.sees(to!, thing) ? undefined : `too dark to see ${thing}`;
 		}
-		if (from !== null && !this.isOwnerChange(move) && this.count(from, thing) < quantity) {
+		if (from !== undefined && !this.isOwnerChange(move) && this.count(from, thing) < quantity) {
 			return verb === 'offer' ? `not enough ${thing}` : `you do not have ${quantity} ${thing}`;
 		}
 		return undefined;
@@ -568,23 +571,23 @@ export class SceneWorld implements HostWorld<string> {
 				this._points.set(thing, at);
 			};
 		}
-		// A null end is nothing: the move makes the thing, or deletes it.
+		// A made or deleted thing has nothing at its left-out end; a move's is the ground.
 		const shift = (n:number):void => {
-			if (from !== null) {
+			if (from !== undefined) {
 				this.add(from, thing, -n);
 			}
-			if (to) {
+			if (to !== undefined) {
 				this.add(to, thing, n);
 			}
 		};
 		shift(quantity);
-		if (to !== undefined || from === null) {
+		if (to !== undefined || move.kind === TransferKind.Destroy) {
 			return () => shift(-quantity);
 		}
-		this._points.set(thing, [...this._points.get(from)!]);
+		this._points.set(thing, [...this._points.get(from!)!]);
 		return () => {
 			this._points.delete(thing);
-			this.add(from, thing, quantity);
+			this.add(from!, thing, quantity);
 		};
 	}
 
@@ -762,8 +765,9 @@ export class SceneWorld implements HostWorld<string> {
 				continue;
 			}
 			const ability = ABILITIES[plan.ability];
-			if (this.distance(id, plan.target) > ability.range && tactic !== 'hold') {
-				this.steerToward(id, this._points.get(plan.target) ?? null);
+			const toward = this._points.get(plan.target);
+			if (toward && this.distance(id, plan.target) > ability.range && tactic !== 'hold') {
+				this.steerToward(id, toward);
 			}
 			// One that steps into reach strikes this tick: else whoever moves away more than its reach a tick is never hit.
 			if (this.distance(id, plan.target) > ability.range) {

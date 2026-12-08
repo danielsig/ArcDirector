@@ -98,7 +98,7 @@ describe('MemoryStore', () => {
 	it('never brings a pinned memory to mind unbidden: it is in every prompt already', () => {
 		const store = new MemoryStore('Me');
 		store.add({ text: 'I am the canal-marketplace hive', tags: ['marketplace'], pinned: true, timestamp: 1 });
-		assert.equal(store.intrusion({ query: 'the canal marketplace hive', tags: ['marketplace'], threshold: 0 }), null);
+		assert.equal(store.intrusion({ query: 'the canal marketplace hive', tags: ['marketplace'], threshold: 0 }), undefined);
 		store.add({ text: 'A thief ran through the canal marketplace', tags: ['marketplace'], timestamp: 1 });
 		assert.equal(store.intrusion({ query: 'the canal marketplace hive', tags: ['marketplace'], threshold: 0 })?.text, 'A thief ran through the canal marketplace');
 	});
@@ -246,7 +246,7 @@ describe('MemoryStore', () => {
 		const store = new MemoryStore('Me');
 		const drowned = store.add({ text: 'I nearly drowned in the Well.', tags: ['Well'], timestamp: 0 });
 		const water = store.add({ text: 'I fetched water from the Well.', tags: ['Well'], timestamp: 0 });
-		const comes = (now:number):MemoryRecord | null => store.intrusion({ query: 'Well', now, threshold: 0 });
+		const comes = (now:number):MemoryRecord | undefined => store.intrusion({ query: 'Well', now, threshold: 0 });
 		assert.equal(comes(100), drowned, 'of two alike, the first');
 		store.used([drowned], 100);
 		assert.equal(comes(145), water, 'the other, while the first comes back');

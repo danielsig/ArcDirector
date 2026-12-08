@@ -22,8 +22,8 @@ export interface LayerClip {
 interface LayerPlay extends LayerClip {
 	time:number;
 	weight:number;
-	/** Its tracks on the model as it is now; null until looked up. */
-	tracks:{ bone:THREE.Bone; sample:THREE.Interpolant; isTurn:boolean }[] | null;
+	/** Its tracks on the model as it is now; undefined until looked up. */
+	tracks:{ bone:THREE.Bone; sample:THREE.Interpolant; isTurn:boolean }[] | undefined;
 }
 
 /**
@@ -45,24 +45,24 @@ export class Animator extends Component {
 	/** Playback rate. */
 	public speed = 1;
 
-	private _root:THREE.Object3D | null = null;
-	private _mixer:THREE.AnimationMixer | null = null;
-	private _action:THREE.AnimationAction | null = null;
-	private _playing:string | null = null;
+	private _root:THREE.Object3D | undefined;
+	private _mixer:THREE.AnimationMixer | undefined;
+	private _action:THREE.AnimationAction | undefined;
+	private _playing:string | undefined;
 	/** A move playing over `clip` until its `to` time. */
-	private _once:{ action:THREE.AnimationAction; to:number } | null = null;
-	private _pendingOnce:{ name:string; from:number; to:number | undefined; rate:number; only?:string; rest?:string } | null = null;
+	private _once:{ action:THREE.AnimationAction; to:number } | undefined;
+	private _pendingOnce:{ name:string; from:number; to:number | undefined; rate:number; only?:string; rest?:string } | undefined;
 	/** The model's bones, and their pose as the mixer left it last frame (rotation, then position, per bone). */
 	private _bones:THREE.Bone[] = [];
-	private _pose:Float32Array | null = null;
+	private _pose:Float32Array | undefined;
 	/** What each layer plays, the newest last, in the order the layers began. */
-	private readonly _layers = new Map<string, { plays:LayerPlay[]; fadeOut:number | null }>();
+	private readonly _layers = new Map<string, { plays:LayerPlay[]; fadeOut:number | undefined }>();
 
 	/**
 	 * Plays `play` on layer `name` over the clip and the layers begun before it, on its bones only, so arms crossed go
-	 * with any stance; in place of what the layer played. `null` fades the layer out.
+	 * with any stance; in place of what the layer played. `undefined` fades the layer out.
 	 */
-	public setLayer(name:string, play:LayerClip | null):void {
+	public setLayer(name:string, play:LayerClip | undefined):void {
 		const layer = this._layers.get(name);
 		if (!play) {
 			if (layer) {
@@ -70,13 +70,13 @@ export class Animator extends Component {
 			}
 			return;
 		}
-		const next:LayerPlay = { ...play, time: play.from ?? 0, weight: 0, tracks: null };
+		const next:LayerPlay = { ...play, time: play.from ?? 0, weight: 0, tracks: undefined };
 		if (layer) {
-			layer.fadeOut = null;
+			layer.fadeOut = undefined;
 			layer.plays.push(next);
 		}
 		else {
-			this._layers.set(name, { plays: [next], fadeOut: null });
+			this._layers.set(name, { plays: [next], fadeOut: undefined });
 		}
 	}
 
@@ -91,23 +91,23 @@ export class Animator extends Component {
 	}
 
 	public override update(dt:number):void {
-		const root = this.gameObject.getComponent(MeshRenderer)?.mesh ?? null;
+		const root = this.gameObject.getComponent(MeshRenderer)?.mesh ?? undefined;
 		if (root !== this._root) {
 			this._mixer?.stopAllAction();
 			this._root = root;
-			this._mixer = root ? new THREE.AnimationMixer(root) : null;
-			this._action = null;
-			this._playing = null;
-			this._once = null;
+			this._mixer = root ? new THREE.AnimationMixer(root) : undefined;
+			this._action = undefined;
+			this._playing = undefined;
+			this._once = undefined;
 			this._bones = [];
 			root?.traverse((obj) => {
 				if ((obj as THREE.Bone).isBone) {
 					this._bones.push(obj as THREE.Bone);
 				}
 			});
-			this._pose = null;
+			this._pose = undefined;
 			this._layers.forEach(({ plays }) => plays.forEach((play) => {
-				play.tracks = null;
+				play.tracks = undefined;
 			}));
 		}
 		if (!this._mixer || !this._root) {
@@ -159,11 +159,11 @@ export class Animator extends Component {
 			const newest = layer.plays.at(-1)!;
 			for (const play of layer.plays) {
 				const step = dt / Math.max(layer.fadeOut ?? play.fade ?? this.fade, 1e-3);
-				play.weight = layer.fadeOut !== null ? Math.max(0, play.weight - step) : play === newest ? Math.min(1, play.weight + step) : play.weight;
+				play.weight = layer.fadeOut !== undefined ? Math.max(0, play.weight - step) : play === newest ? Math.min(1, play.weight + step) : play.weight;
 				this.applyLayer(root, play, dt);
 			}
 			// Whole again under the newest: what it took the place of goes.
-			layer.plays = newest.weight === 1 ? [newest] : layer.plays.filter((play) => layer.fadeOut === null || play.weight > 0);
+			layer.plays = newest.weight === 1 ? [newest] : layer.plays.filter((play) => layer.fadeOut === undefined || play.weight > 0);
 			if (layer.plays.length === 0) {
 				this._layers.delete(name);
 			}
@@ -213,7 +213,7 @@ export class Animator extends Component {
 
 	private updateOnce(root:THREE.Object3D, mixer:THREE.AnimationMixer):void {
 		const pending = this._pendingOnce;
-		this._pendingOnce = null;
+		this._pendingOnce = undefined;
 		if (pending) {
 			const clip = pending.only ? splicedClip(root, pending.name, pending.only, pending.rest ?? this.clip) : toonClip(root, pending.name);
 			if (clip) {
@@ -233,7 +233,7 @@ export class Animator extends Component {
 		if (once && once.action.time >= once.to - 1e-3) {
 			once.action.fadeOut(this.fade);
 			this._action?.reset().fadeIn(this.fade).play();
-			this._once = null;
+			this._once = undefined;
 		}
 	}
 

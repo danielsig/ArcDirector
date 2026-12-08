@@ -1,6 +1,8 @@
 /** Top-down maps for the `see_map` tool: what the host's land and landmarks are, drawn with a legend beside them. */
 
 import { isRecord } from '../json.js';
+import { sum } from '../utils/collections.js';
+import { clamp } from '../utils/numbers.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import { groundAxes, type Axes } from '../world/axes.js';
 import { add, centroid, distance, dot, sub } from '../world/vec.js';
@@ -88,7 +90,7 @@ function clampMapZoom(zoom:number):number {
 	if (!Number.isFinite(zoom)) {
 		return 1;
 	}
-	return Math.min(1, Math.max(0, zoom));
+	return clamp(zoom, 0, 1);
 }
 
 /** The `zoom` of `see_map` args, 0 to 1. Default 1. */
@@ -237,7 +239,7 @@ export async function drawMapPicture(frame:MapFrame, colors:MapDrawing['colors']
 	}
 	measure.font = font;
 	const widths = columns.map((column) => Math.ceil(row * 1.8 + Math.max(...column.map((mark) => measure.measureText(shortName(mark.name)).width))));
-	const canvas = createCanvas(resolution + widths.reduce((sum, w) => sum + w, 0), resolution);
+	const canvas = createCanvas(resolution + sum(widths), resolution);
 	if (!canvas) {
 		return undefined;
 	}

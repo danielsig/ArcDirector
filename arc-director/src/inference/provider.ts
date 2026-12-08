@@ -17,11 +17,11 @@ export type ChatImagePart = {
 
 export type ChatContentPart = ChatTextPart | ChatImagePart;
 
-export type ChatContent = string | ChatContentPart[] | null;
+export type ChatContent = string | ChatContentPart[];
 
 export type ChatMessage = {
 	role:ChatRole;
-	content:ChatContent;
+	content?:ChatContent;
 	name?:string;
 	toolCallID?:string;
 	toolCalls?:ToolCall[];
@@ -124,14 +124,14 @@ export interface ChatRequest {
 	/** Each piece of the reply as it arrives, when the server streams. {@link ChatResponse} still holds it whole. */
 	onDelta?:(delta:ChatDelta)=>void;
 	/** The body as it is sent and where, when the server sends one: what a log shows. */
-	onRequest?:(sent:{ body:Record<string, unknown>; path:string })=>void;
+	onRequest?:(sent:{ body:{ [key:string]:unknown }; path:string })=>void;
 }
 
 /** A piece of a reply still being written: its answer, or its reasoning. */
 export type ChatDelta = { content?:string; reasoning?:string };
 
 export type ChatResponse = {
-	content:string | null;
+	content?:string;
 	toolCalls:ToolCall[];
 	/** Prompt tokens served from a server-side cache, when the server reports them. */
 	cachedTokens?:number;
@@ -150,7 +150,7 @@ export type ChatResponse = {
 	/** Most tokens this reply was allowed to reason, when it reasoned on a budget. */
 	reasoningAllowance?:number;
 	/** With `topLogprobs`: the first answer token's candidates, each token (trimmed) to its log probability. */
-	logprobs?:Record<string, number>;
+	logprobs?:{ [key:string]:number };
 };
 
 /** How a server has a model loaded: the requests it answers at once, and the tokens one of them may fill with all busy. */

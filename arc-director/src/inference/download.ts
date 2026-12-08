@@ -37,8 +37,8 @@ export class ModelDownload {
 	private _progress:DownloadProgress = { progress: 0, text: '' };
 	private _state:'pending' | 'done' | 'failed' = 'pending';
 	private _error:unknown;
-	private _done:Promise<void> | null = null;
-	private _settle:{ resolve():void; reject(err:unknown):void } | null = null;
+	private _done:Promise<void> | undefined;
+	private _settle:{ resolve():void; reject(err:unknown):void } | undefined;
 	private readonly _abort = new AbortController();
 
 	/** Starts `job`, which reports its progress to `report` and stops when `signal` aborts. */

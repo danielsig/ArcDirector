@@ -143,6 +143,7 @@ export { STOCK_CITY_VERBS, STOCK_ECONOMY_VERBS, STOCK_RTS_VERB_DEFS, STOCK_RTS_V
 export type { KindSpec, Policy, WorkDone } from './rts/rts-types.js';
 export { GenreFeature, STOCK_MOBA_VERB_DEFS, STOCK_RPG_VERB_DEFS } from './genre/genre.js';
 export { ModelRegistry, type LiveModel } from './director/model-registry.js';
+export { ModelRole } from './director/ModelRole.js';
 export { DEFAULT_BATCH_WAIT, DEFAULT_MAX_PARALLEL, ModelProvider, type ModelSpec, type ProvidedModel, type ProviderConfig } from './director/ModelProvider.js';
 export { ModelSlots, URGENT, type LeaseClaim, type ModelChat, type ModelRun } from './director/ModelSlots.js';
 export { TokenRatio } from './inference/TokenRatio.js';

@@ -19,7 +19,7 @@ function partsMesh(parts:PropPart[]):THREE.Group {
 export const PILLAR_ACROSS = 0.6;
 
 /** How tall a column stands, whole and snapped off: a whole one hides what is behind it, a stump is seen over. */
-const TALL:Record<string, number> = { pillar: 2.6, pillar_broken: 1.3 };
+const TALL:{ [name:string]:number } = { pillar: 2.6, pillar_broken: 1.3 };
 
 /** A temple column, whole or snapped off: cover in a fight. */
 export const pillar:Thing = {

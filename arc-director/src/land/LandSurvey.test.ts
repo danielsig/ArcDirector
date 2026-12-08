@@ -14,6 +14,7 @@ import type { Vec } from '../world/world-types.js';
 import { On, type GridKind, type LaidLine } from './land-types.js';
 import type { LandPlan } from './LandPlan.js';
 import type { LandSurveyOptions } from './LandSurvey.js';
+import { range } from '../utils/collections.js';
 
 type Ctx = { id:string };
 
@@ -79,7 +80,7 @@ function namer(content:string):{ asked:Omit<ChatRequest, 'model'>[]; chat:(req:O
 const laid = (plan:LandPlan):LaidLine[] => plan.lines().filter((line) => line.on !== On.Border);
 
 /** `count` two-word names: `NorthAa`, `NorthAb`, … */
-const twoWords = (count:number):string[] => Array.from({ length: count }, (none, i) => `North${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(97 + (i % 26))}`);
+const twoWords = (count:number):string[] => range(count).map((i) => `North${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(97 + (i % 26))}`);
 
 describe('LandSurvey', () => {
 	it('shows the nearest landmarks with their ground and neighbors, and the kinds with where each may go, in place of spots', async () => {
@@ -313,7 +314,7 @@ describe('LandSurvey', () => {
 			const { asked, chat } = namer('wait()');
 			await building.prepare(director.gamemaster('Gamemaster')!.mind!, chat);
 			assert.equal(asked.length, options.naming ? 0 : 1);
-			assert.deepEqual([...landmarks().keys()].sort(), Array.from({ length: 24 }, (none, i) => `Pin${i + 1}`).sort());
+			assert.deepEqual([...landmarks().keys()].sort(), range(24).map((i) => `Pin${i + 1}`).sort());
 		}
 	});
 

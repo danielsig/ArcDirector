@@ -2,6 +2,7 @@ import { GameObject, gridKey, inBounds, SIDE_OFFSETS, type TileCoord } from '@ar
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ArcDirector, LandPlan, On, parseArcText, Registry, showNamingText, type ArcResult, type Dial, type LandLot, type LandSurveyOptions, type StepArg } from 'arc-director';
+import { range, round, uniq } from 'arc-director/utils';
 import { Named } from '../engine/components';
 import { heldMesh } from '../characters/HeldProps';
 import { forgetMadeDefs, ITEM_DEFS } from '../items/defs';
@@ -22,7 +23,7 @@ import { GRASS_Y, TERRAIN } from '../world/terrain-kinds';
 /** A meadow chunk: a wall along its north edge, a river across row 8. */
 function meadow():{ world:DemoWorld; host:GameHost; craft:DemoWorldbuilding } {
 	const world = new DemoWorld();
-	const rows = Array.from({ length: 16 }, (row, z) => (z === 0 ? '#' : z === 8 ? '~' : '.').repeat(16));
+	const rows = range(16).map((z) => (z === 0 ? '#' : z === 8 ? '~' : '.').repeat(16));
 	const legend = { '#': { def: 'wall' as const, height: 1 }, '.': { def: 'grass' as const, height: 0 }, '~': { def: 'water' as const, height: 0 } };
 	world.terrain.register(decodeGlyphChunk({ id: 'meadow', origin: { cx: 0, cz: 0 }, legend, tiles: rows }).chunk);
 	const host = { world, hooks: {} } as unknown as GameHost;
@@ -213,7 +214,7 @@ describe('DemoWorldbuilding', () => {
 			return tilesIn(area).filter(({ tx, tz }) => plan.at([tx + 0.5, tz + 0.5]).zone === 'Knoll').map((at) => ({ at, tile: world.terrain.tileAt(at)!, height: plan.at([at.tx + 0.5, at.tz + 0.5]).height }));
 		};
 		const large = tiles('large');
-		assert.deepEqual([...new Set(large.map(({ height }) => height))].sort(), [1, 2]);
+		assert.deepEqual(uniq(large.map(({ height }) => height)).sort(), [1, 2]);
 		assert.ok(large.every(({ tile, height }) => tile.height === height));
 		const upper = large.filter(({ at, height }) => height === 2 && sidesOf(at).some((side) => world.terrain.tileAt(side)?.height === 1 && !world.terrain.tileAt(side)!.blocked));
 		assert.ok(upper.length > 0);
@@ -378,9 +379,9 @@ describe('DemoWorldbuilding', () => {
 	it('lays ground in a shape: round and oval are the ellipse of their size, a ring its rim', () => {
 		const { world, craft } = meadow();
 		/** The rows of the sand `params` lay, taken up again. */
-		const drawn = (params:Record<string, StepArg>, asked = {}):string[] => {
+		const drawn = (params:{ [arg:string]:StepArg }, asked = {}):string[] => {
 			const made = craft.spawn('Sand', 'Sand1', { point: [7.5, 4.5], asked }, 0, params);
-			const rows = Array.from({ length: 16 }, (row, z) => Array.from({ length: 16 }, (cell, x) => (world.terrain.tileAtWorld(x + 0.5, z + 0.5)?.def === 'sand' ? 'o' : ' ')).join('').trim());
+			const rows = range(16).map((z) => range(16).map((x) => (world.terrain.tileAtWorld(x + 0.5, z + 0.5)?.def === 'sand' ? 'o' : ' ')).join('').trim());
 			made.undo!();
 			assert.equal(world.terrain.chunks.flatMap((c) => c.tiles).some((tile) => tile.def === 'sand'), false, 'taken up whole');
 			return rows.filter(Boolean);
@@ -497,7 +498,7 @@ describe('DemoWorldbuilding', () => {
 		const shapesOf = (id:string) => gameWorld(host).geometry!.getShapes!(findObject(host.world, id)!);
 		const [box] = shapesOf('Chest1')!;
 		assert.equal(box.type, 'box');
-		assert.deepEqual(box.type === 'box' && box.extent.map((v) => Math.round(v * 100) / 100), [0.7, 0.48]);
+		assert.deepEqual(box.type === 'box' && box.extent.map((v) => round(v, 2)), [0.7, 0.48]);
 		// Facing east, the world's north is on its left.
 		assert.deepEqual(box.facing?.map((v) => Math.round(v) + 0), [-1, 0]);
 		assert.deepEqual(shapesOf('Torch1'), [{ type: 'sphere', radius: 0.2 }]);

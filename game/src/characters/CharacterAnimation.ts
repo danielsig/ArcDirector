@@ -64,7 +64,7 @@ function paintHurt(root:THREE.Object3D, step:number):void {
  * Attack verbs with a move: the clip, where in it to start and stop (seconds), and the moment the
  * blow lands, which is timed to the end of the attack's wind-up.
  */
-const STRIKES:Record<string, { clip:string; from:number; hit:number; to:number }> = {
+const STRIKES:{ [id:string]:{ clip:string; from:number; hit:number; to:number } } = {
 	// Heavy knights: the two-handed chop (Tripo's `slash` is the same clip).
 	cleave: { clip: 'chop', from: 0.7, hit: 2.05, to: 3.4 },
 };

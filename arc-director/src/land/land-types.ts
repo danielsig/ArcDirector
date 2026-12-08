@@ -12,9 +12,9 @@ export interface LandOptions {
 	/** Paces between sites. Default 64. */
 	spacing?:number;
 	/** What each zone kind is like; a kind not listed is natural land of roughness 1. */
-	kinds?:Readonly<Record<string, LandKind>>;
+	kinds?:{ readonly [kind:string]:LandKind };
 	/** Square paces for each size word a zone may take. Default `tiny` one cell (`pitch` squared), `small` 2048, `medium` 6144, `large` 16384. */
-	sizes?:Readonly<Record<string, number>>;
+	sizes?:{ readonly [size:string]:number };
 	/** The kind of land no zone holds. Default `wild`. */
 	ground?:string;
 	/** Paces across a road or a river as the host draws it, an odd number: a lot one runs over takes no fill. Default 1. */
@@ -164,7 +164,7 @@ export interface GroundFacts {
 }
 
 /** The four squares beside a square of a site lattice, by side, `-y` north. */
-export type Neighbors = Readonly<Record<typeof Side.North | typeof Side.East | typeof Side.South | typeof Side.West, number>>;
+export type Neighbors = { readonly [side in typeof Side.North | typeof Side.East | typeof Side.South | typeof Side.West]:number };
 
 /** A site of the plan's coarse lattice, which never moves, with the sites beside it. */
 export interface LandSite {

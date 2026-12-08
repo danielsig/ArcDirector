@@ -1,4 +1,5 @@
 import { showNamingText, type ArcResult, type BuildStep } from 'arc-director';
+import { compact, toMap } from 'arc-director/utils';
 import type { GameHost } from '../../director/adapter';
 import type { SceneGoals } from '../../director/game-types';
 import { spaced } from '../../spaced';
@@ -55,9 +56,9 @@ export function tellBuilds(host:GameHost):void {
 	}
 	// Its mind's result keeps the reply's first failure: a refused spawn before `; say(…)` is told too.
 	const result = gamemaster.mind?.lastResult ?? gamemaster.lastResult;
-	const steps = new Map(journal.map((step) => [step, madeBy(step)]));
+	const steps = toMap(journal, (step) => step, madeBy);
 	const was = told.get(host) ?? { steps, result };
-	const made = journal.filter((step) => !was.steps.has(step)).map(changeLine).filter((line) => line !== undefined);
+	const made = compact(journal.filter((step) => !was.steps.has(step)).map(changeLine));
 	// Taken back by a chain that failed further on, or by the player: whole, or some of what it made.
 	const undone = [...was.steps].flatMap(([step, ids]) => {
 		const left = steps.get(step);

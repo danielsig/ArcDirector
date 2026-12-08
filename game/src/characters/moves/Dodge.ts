@@ -1,3 +1,4 @@
+import { clamp } from 'arc-director/utils';
 import { lungeGhost } from '../../render/fight-fx';
 import { THREE, crouch, move, type MoveTiming, type XZ, cueAt, UP, aheadOf, frameOf, heightOf, PoseMove } from './pose-body';
 
@@ -27,7 +28,7 @@ export class Dodge extends PoseMove<{ t0:number; windUp:number; aside:THREE.Vect
 		}
 		away.normalize();
 		const aside = new THREE.Vector3(-away.z, 0, away.x).multiplyScalar(Math.random() < 0.5 ? 1 : -1);
-		const windUp = Math.max(DODGE.snap * 2, Math.min(delay, DODGE_LEAD));
+		const windUp = clamp(delay, DODGE.snap * 2, DODGE_LEAD);
 		this.current = { t0: this.now + Math.max(0, delay - windUp), windUp, aside, away, ghosted: false };
 	}
 

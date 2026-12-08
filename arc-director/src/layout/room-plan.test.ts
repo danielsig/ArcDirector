@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { seeded } from '../random.js';
 import { step, STEPS, type Cell } from './grid.js';
 import { planRooms, type RoomPlan, type RoomsSpec } from './room-plan.js';
+import { range } from '../utils/collections.js';
 
 /** A cave: the cells within three overlapping rounds, entered from the west end of its middle row. */
 function cave(seed:number):RoomsSpec {
@@ -20,7 +21,7 @@ function cave(seed:number):RoomsSpec {
 	return { floor, entry: [Math.min(...row.map(([x]) => x)) - 1, row[0]![1]], roles: ['cavern', 'den', 'den', 'larder'], seed, name: 'Cave' };
 }
 
-const CAVES = Array.from({ length: 40 }, (none, seed) => cave(seed));
+const CAVES = range(40).map((seed) => cave(seed));
 const key = (at:Cell):string => String(at);
 
 /** How many rooms of `plan` are reached from its entry, through doors. */
@@ -73,7 +74,7 @@ describe('planRooms', () => {
 	});
 
 	it('no wall ends at a window, and a room lists the windows beside it', () => {
-		const floor:Cell[] = Array.from({ length: 63 }, (none, i) => [1 + (i % 9), 1 + Math.floor(i / 9)]);
+		const floor:Cell[] = range(63).map((i) => [1 + (i % 9), 1 + Math.floor(i / 9)]);
 		const windows:Cell[] = [[2, 0], [4, 0], [6, 0], [8, 0], [2, 8], [4, 8], [6, 8], [8, 8]];
 		for (let seed = 0; seed < 30; seed++) {
 			const { rooms, walls } = planRooms({ floor, entry: [0, 4], roles: ['a', 'b', 'c', 'd', 'e'], seed, windows });
@@ -85,7 +86,7 @@ describe('planRooms', () => {
 
 	it('a room asked to be beside another shares a wall with it', () => {
 		// Long and entered in the middle of a long side: left alone, the two rooms past the first mostly stand either side of it.
-		const floor:Cell[] = Array.from({ length: 60 }, (none, i) => [1 + (i % 12), 1 + Math.floor(i / 12)]);
+		const floor:Cell[] = range(60).map((i) => [1 + (i % 12), 1 + Math.floor(i / 12)]);
 		for (let seed = 0; seed < 30; seed++) {
 			const { rooms } = planRooms({ floor, entry: [6, 6], roles: ['entry', 'a', 'b'], beside: { b: 'a' }, seed });
 			const roomAt = (at:Cell):number => rooms.findIndex(({ cells }) => cells.some((cell) => key(cell) === key(at)));

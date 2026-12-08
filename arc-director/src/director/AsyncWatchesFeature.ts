@@ -1,5 +1,6 @@
 import type { ArcDirector } from './ArcDirector.js';
 import { Feature } from './Feature.js';
+import { defined } from '../utils/collections.js';
 
 /** How async watches run (`withAsyncWatches`): how often, for how long at most, and how many at once. */
 export interface AsyncWatchOptions {
@@ -36,7 +37,7 @@ export class AsyncWatchesFeature<TCtx = unknown> extends Feature<TCtx> {
 	private _running = 0;
 
 	public configure(options:AsyncWatchOptions):this {
-		this._options = { ...this._options, ...Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) };
+		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
 

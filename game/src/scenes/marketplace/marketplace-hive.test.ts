@@ -127,10 +127,10 @@ function standing(m:Marketplace, go:GameObject, vendor:string, spot?:ServingSpot
  * the Apothecary's 1.946 m, the Toymaker's 2.346 m), plus a body's half width (0.225 m) and a hand (0.08 m).
  */
 const STALL:ServingSpot = { ahead: 1.7 };
-const SPOTS:Record<string, ServingSpot> = { Baker: STALL, Weaver: STALL, Potter: STALL, Cutler: STALL, SushiChef: STALL, Apothecary: { ahead: 2.25 }, Toymaker: { ahead: 2.15, aside: 1 } };
+const SPOTS:{ [name:string]:ServingSpot } = { Baker: STALL, Weaver: STALL, Potter: STALL, Cutler: STALL, SushiChef: STALL, Apothecary: { ahead: 2.25 }, Toymaker: { ahead: 2.15, aside: 1 } };
 
 /** Where a shopper sets off for each seller: across its square, or for a shop, the square outside its door. */
-const FROM:Record<string, [number, number]> = {
+const FROM:{ [name:string]:[number, number] } = {
 	Baker: [12.5, 9.5],
 	Weaver: [3.5, 9.5],
 	Apothecary: [20.5, 10.5],

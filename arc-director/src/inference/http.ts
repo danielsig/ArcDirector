@@ -34,6 +34,7 @@ import {
 	type ThreadSnapshot,
 } from './thread-cache.js';
 import { sleep } from '../turn.js';
+import { compact } from '../utils/collections.js';
 import { LMStudioLoader } from './LMStudioLoader.js';
 import { withoutUnsupported, type HttpLoadConfig } from './load-config.js';
 import { TokenRatio } from './TokenRatio.js';
@@ -78,7 +79,7 @@ export type ModelSettings = {
 };
 
 /** A reply as it came over the wire, or the reasoning so far when the reasoning budget cut it off. */
-type Got = { json:Record<string, unknown>; firstMs?:number; wallMs:number; cutReasoning?:string };
+type Got = { json:{ [key:string]:unknown }; firstMs?:number; wallMs:number; cutReasoning?:string };
 
 export type HttpProviderConfig = {
 	baseURL?:string;
@@ -123,7 +124,7 @@ function withoutReasoning(messages:ChatMessage[]):ChatMessage[] {
 	const out = messages.map((m) => ({ ...m }));
 	for (let i = 0; i < out.length; i++) {
 		const m = out[i];
-		if (m.role !== 'system' || m.content === null) {
+		if (m.role !== 'system' || m.content === undefined) {
 			continue;
 		}
 		out[i] = { ...m, content: appendNoThink(m.content) };
@@ -133,7 +134,7 @@ function withoutReasoning(messages:ChatMessage[]):ChatMessage[] {
 	return out;
 }
 
-function appendNoThink(content:Exclude<ChatContent, null>):Exclude<ChatContent, null> {
+function appendNoThink(content:ChatContent):ChatContent {
 	if (typeof content === 'string') {
 		return content.includes('/no_think') ? content : `${content}\n/no_think`;
 	}
@@ -206,13 +207,13 @@ class PromptTooLongError extends Error {}
 const PROMPT_SLACK = 1.15;
 
 /** A request body's prompt tokens by `tokens`. `response_format` is grammar the server compiles, not prompt. */
-function promptTokens(body:Record<string, unknown>, tokens:TokenRatio):number {
+function promptTokens(body:{ [key:string]:unknown }, tokens:TokenRatio):number {
 	const prompt = { ...body };
 	delete prompt['response_format'];
 	return tokens.of(prompt);
 }
 
-function shrinkForOverflow(body:Record<string, unknown>):boolean {
+function shrinkForOverflow(body:{ [key:string]:unknown }):boolean {
 	let changed = false;
 	// The responses API takes `{ effort }` and rejects a bare option with a 400.
 	if (isRecord(body.reasoning) && body.reasoning.effort !== REASONING_EFFORT.off) {
@@ -230,7 +231,7 @@ function shrinkForOverflow(body:Record<string, unknown>):boolean {
 	const kwargs = isRecord(body['chat_template_kwargs']) ? body['chat_template_kwargs'] : undefined;
 	if (kwargs && (kwargs.enable_thinking === true || kwargs.reasoning_strength !== undefined)) {
 		body['chat_template_kwargs'] = { ...kwargs, enable_thinking: false };
-		delete (body['chat_template_kwargs'] as Record<string, unknown>).reasoning_strength;
+		delete (body['chat_template_kwargs'] as { [key:string]:unknown }).reasoning_strength;
 		changed = true;
 	}
 	if (body['max_tokens'] !== OVERFLOW_OUT) {
@@ -263,7 +264,7 @@ export function serverRoot(baseURL:string):string {
 
 /** A reply the reasoning budget cut off: no answer yet, only the reasoning so far. */
 function cutReasoningReply(got:Got):ChatResponse {
-	return { content: null, reasoning: cleanReasoning(got.cutReasoning), toolCalls: [], truncated: true, generateMs: got.wallMs };
+	return { reasoning: cleanReasoning(got.cutReasoning), toolCalls: [], truncated: true, generateMs: got.wallMs };
 }
 
 function asMs(value:unknown, unit:'ms' | 's' | 'ns'):number | undefined {
@@ -279,7 +280,7 @@ function asMs(value:unknown, unit:'ms' | 's' | 'ns'):number | undefined {
 	return value;
 }
 
-function cachedFromUsage(usage:Record<string, unknown>):number | undefined {
+function cachedFromUsage(usage:{ [key:string]:unknown }):number | undefined {
 	const details = isRecord(usage['input_tokens_details'])
 		? usage['input_tokens_details']
 		: isRecord(usage['prompt_tokens_details']) ? usage['prompt_tokens_details'] : {};
@@ -289,7 +290,7 @@ function cachedFromUsage(usage:Record<string, unknown>):number | undefined {
 }
 
 /** Prompt-eval vs generate timings from local servers (LM Studio, llama.cpp, Ollama). */
-export function parseChatTimings(json:Record<string, unknown>):{
+export function parseChatTimings(json:{ [key:string]:unknown }):{
 	cachedTokens:number | undefined;
 	promptMs:number | undefined;
 	generateMs:number | undefined;
@@ -353,7 +354,7 @@ function mergeClientTimings(
 }
 
 /** One SSE block's JSON event, typed by its `event:` line when the JSON has no `type`; undefined for `[DONE]` and junk. */
-function parseSseData(block:string):Record<string, unknown> | undefined {
+function parseSseData(block:string):{ [key:string]:unknown } | undefined {
 	let eventName = '';
 	const lines:string[] = [];
 	for (const line of block.split(/\r?\n/)) {
@@ -380,13 +381,13 @@ function parseSseData(block:string):Record<string, unknown> | undefined {
 }
 
 /** The whole events in `buf`, and the unfinished rest. */
-function takeSseBlocks(buf:string):{ events:Record<string, unknown>[]; rest:string } {
+function takeSseBlocks(buf:string):{ events:{ [key:string]:unknown }[]; rest:string } {
 	const parts = buf.split(/\r?\n\r?\n/);
 	const rest = parts.pop() ?? '';
-	return { events: parts.map(parseSseData).filter((ev) => ev !== undefined), rest };
+	return { events: compact(parts.map(parseSseData)), rest };
 }
 
-function streamErrorMessage(ev:Record<string, unknown>):string | undefined {
+function streamErrorMessage(ev:{ [key:string]:unknown }):string | undefined {
 	const type = typeof ev.type === 'string' ? ev.type : '';
 	if (type !== 'error' && type !== 'response.failed') {
 		return undefined;
@@ -405,7 +406,7 @@ function streamErrorMessage(ev:Record<string, unknown>):string | undefined {
 	return type;
 }
 
-function parseJsonRecord(text:string, url:string, status:number):Record<string, unknown> {
+function parseJsonRecord(text:string, url:string, status:number):{ [key:string]:unknown } {
 	let parsed:unknown;
 	try {
 		parsed = text ? JSON.parse(text) : {};
@@ -449,15 +450,15 @@ async function readInferenceResponse(
 		onDelta?.({ content });
 	});
 	const showReasoning = reasoningStream((reasoning) => onDelta?.({ reasoning }));
-	const sidecars:Record<string, unknown> = {};
+	const sidecars:{ [key:string]:unknown } = {};
 	let buf = '';
 	let mode:'unknown' | 'json' | 'sse' = 'unknown';
 	let firstMs:number | undefined;
-	let last:Record<string, unknown> | undefined;
+	let last:{ [key:string]:unknown } | undefined;
 	let streamErr:string | undefined;
 	/** Streamed thought pieces so far: a server sends one per token. */
 	let reasoningTokens = 0;
-	const take = (ev:Record<string, unknown>):void => {
+	const take = (ev:{ [key:string]:unknown }):void => {
 		last = ev;
 		streamErr = streamErrorMessage(ev) ?? streamErr;
 		for (const key of SIDECARS) {
@@ -551,7 +552,7 @@ export class HttpProvider implements InferenceProvider {
 	private _responses:boolean | undefined;
 	/** LM Studio's own model management, when the server has it. */
 	private readonly _loader:LMStudioLoader;
-	private _jitFirst:Promise<ChatResponse> | null = null;
+	private _jitFirst:Promise<ChatResponse> | undefined;
 	private _jitModel = '';
 
 	constructor(config:HttpProviderConfig = {}) {
@@ -676,7 +677,7 @@ export class HttpProvider implements InferenceProvider {
 	}
 
 	/** The request's sampling as body fields: `top_k` only when set, since not every server takes it. */
-	private samplingBody(req:ChatRequest):Record<string, number> {
+	private samplingBody(req:ChatRequest):{ [key:string]:number } {
 		const { temperature, topP, topK } = samplingOf(this.settingsOf(req.model).sampling, req.sampling);
 		return {
 			...temperature === undefined ? {} : { temperature },
@@ -754,12 +755,12 @@ export class HttpProvider implements InferenceProvider {
 		return this.reasoningOn(req) ? req.reasoningBudget : this.canStopReasoning(req.model) ? undefined : NO_REASONING;
 	}
 
-	private async reasoningOffPrefill(model:string, reasoningOn:boolean):Promise<string | null> {
+	private async reasoningOffPrefill(model:string, reasoningOn:boolean):Promise<string | undefined> {
 		if (reasoningOn) {
-			return null;
+			return undefined;
 		}
 		if (!isReasoningModel(model) && !reasoningOffMode(model) && !alwaysReasons(model)) {
-			return null;
+			return undefined;
 		}
 		if (this._applyPromptTemplateFn) {
 			const derived = await resolveAssistantPrefill(this._applyPromptTemplateFn, model);
@@ -802,10 +803,10 @@ export class HttpProvider implements InferenceProvider {
 		wire:Wire,
 		req:ChatRequest,
 		messages:ChatMessage[],
-		extra:Record<string, unknown> = {},
+		extra:{ [key:string]:unknown } = {},
 		held:ChatMessage[] = [],
-	):Promise<{ res:ChatResponse; json:Record<string, unknown> }> {
-		const body:Record<string, unknown> = { model: req.model, ...wire.body(req, messages, this.wireAsk(req)), ...extra, ...this.samplingBody(req) };
+	):Promise<{ res:ChatResponse; json:{ [key:string]:unknown } }> {
+		const body:{ [key:string]:unknown } = { model: req.model, ...wire.body(req, messages, this.wireAsk(req)), ...extra, ...this.samplingBody(req) };
 		const allowance = this.reasoningAllowance(req);
 		const sent = this.sentBudget(req);
 		if (this._budgetField && sent !== undefined) {
@@ -926,7 +927,7 @@ export class HttpProvider implements InferenceProvider {
 	 */
 	private async chatJit(req:ChatRequest):Promise<ChatResponse> {
 		if (this._jitModel !== req.model) {
-			this._jitFirst = null;
+			this._jitFirst = undefined;
 			this._jitModel = req.model;
 		}
 		if (this._loader.hasReusable(req.model)) {
@@ -937,7 +938,7 @@ export class HttpProvider implements InferenceProvider {
 				this._loader.loadedByRequest(req.model);
 				return res;
 			}, (err:unknown) => {
-				this._jitFirst = null;
+				this._jitFirst = undefined;
 				throw err;
 			});
 			return this._jitFirst;
@@ -946,8 +947,8 @@ export class HttpProvider implements InferenceProvider {
 		return this.dispatchChat(req);
 	}
 
-	private headers():Record<string, string> {
-		const headers:Record<string, string> = {
+	private headers():{ [header:string]:string } {
+		const headers:{ [header:string]:string } = {
 			'content-type': 'application/json',
 		};
 		if (this._apiKey) {
@@ -956,9 +957,9 @@ export class HttpProvider implements InferenceProvider {
 		return headers;
 	}
 
-	private async postChat(wire:Wire, body:Record<string, unknown>, req:ChatRequest):Promise<Got> {
+	private async postChat(wire:Wire, body:{ [key:string]:unknown }, req:ChatRequest):Promise<Got> {
 		const url = joinURL(this.baseURL, wire.path);
-		let lastErr:Error | null = null;
+		let lastErr:Error | undefined;
 		const reasoningBudget = this.reasoningBudget(req);
 		// Streamed logprobs come in pieces; a scored answer is one token anyway.
 		let stream = !req.topLogprobs;
@@ -969,7 +970,7 @@ export class HttpProvider implements InferenceProvider {
 			if (attempt > 0) {
 				await sleep(350 * attempt);
 			}
-			const payload:Record<string, unknown> = { ...body, stream, ...stream ? wire.streamFields : {} };
+			const payload:{ [key:string]:unknown } = { ...body, stream, ...stream ? wire.streamFields : {} };
 			req.onRequest?.({ body: payload, path: url });
 			const t0 = nowMs();
 			const res = await this._fetchImpl(url, {
@@ -1022,8 +1023,8 @@ export class HttpProvider implements InferenceProvider {
 		throw lastErr ?? new Error(`inference ${url} failed`);
 	}
 
-	private async post(url:string, body:Record<string, unknown>):Promise<Record<string, unknown>> {
-		let lastErr:Error | null = null;
+	private async post(url:string, body:{ [key:string]:unknown }):Promise<{ [key:string]:unknown }> {
+		let lastErr:Error | undefined;
 		for (let attempt = 0; attempt < 4; attempt++) {
 			if (attempt > 0) {
 				await sleep(350 * attempt);

@@ -1,3 +1,4 @@
+import { round } from 'arc-director/utils';
 import { lsGet, lsSet } from '../prefs';
 
 export type ViewPose = {
@@ -16,7 +17,7 @@ const DECIMALS:Record<keyof ViewPose, number> = { x: 3, y: 3, z: 3, yaw: 4, camY
 const FIELDS = Object.keys(DECIMALS) as (keyof ViewPose)[];
 
 export function packViewPose(pose:ViewPose):string {
-	return JSON.stringify(Object.fromEntries(FIELDS.map((k) => [k, Math.round(pose[k] * 10 ** DECIMALS[k]) / 10 ** DECIMALS[k]])));
+	return JSON.stringify(Object.fromEntries(FIELDS.map((k) => [k, round(pose[k], DECIMALS[k])])));
 }
 
 /** The pose last kept for `sceneID`; null when none, or not every field is a finite number. */

@@ -2,6 +2,7 @@ import type { JsonSchema } from '../json.js';
 import { parse } from '../expr/expr-parse.js';
 import type { StepArg } from './arc-types.js';
 import type { VerbSpec } from './stock-verbs.js';
+import { uniq } from '../utils/collections.js';
 
 /** A rule on one arg the fields of {@link ArgConstraint} cannot say. */
 export type ArgCheck = {
@@ -48,7 +49,7 @@ const MEET:Meet = {
 	max: Math.min,
 	integer: (a, b) => a || b,
 	subverbs: (a, b) => a.filter((verb) => b.includes(verb)),
-	not: (a, b) => [...new Set([...a, ...b])],
+	not: (a, b) => uniq([...a, ...b]),
 	maxSteps: Math.min,
 	depth: Math.min,
 	syntax: (a) => a,
@@ -57,7 +58,7 @@ const MEET:Meet = {
 
 /** `a` narrowed by `b`, in any order: lists intersect, `not` and `custom` join, the tighter bound wins. */
 export function meet<T extends ArgConstraint>(a:T, b:ArgConstraint | undefined):T {
-	const out:Record<string, unknown> = { ...a };
+	const out:{ [key:string]:unknown } = { ...a };
 	for (const [key, value] of Object.entries(b ?? {})) {
 		const rule = MEET[key as keyof Meet] as ((x:unknown, y:unknown)=>unknown) | undefined;
 		if (value !== undefined) {

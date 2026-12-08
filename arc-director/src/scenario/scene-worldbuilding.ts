@@ -8,6 +8,7 @@ import type { Scalar } from '../json.js';
 import type { LandArea } from '../land/land-types.js';
 import type { LandPlan } from '../land/LandPlan.js';
 import type { SceneWorld } from './scene-world.js';
+import { mapValues } from '../utils/collections.js';
 
 /** A place on the scene's grid: its row, and where its middle is (`[x, z]`, north −Z). */
 export interface ScenePlace extends PlaceRow {
@@ -17,8 +18,8 @@ export interface ScenePlace extends PlaceRow {
 /** What a {@link SceneWorldbuilding} offers: places, kinds of thing and of character, and dials with their first values. */
 export interface SceneWorldbuildingSpec {
 	places?:readonly ScenePlace[];
-	kinds?:Readonly<Record<string, CharacterKind | ThingKind>>;
-	dials?:Readonly<Record<string, Omit<Dial, 'get' | 'set'> & { value:Scalar }>>;
+	kinds?:{ readonly [kind:string]:CharacterKind | ThingKind };
+	dials?:{ readonly [name:string]:Omit<Dial, 'get' | 'set'> & { value:Scalar } };
 }
 
 /**
@@ -30,7 +31,7 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 	/** How often the world was committed: once an arc that changed it. */
 	public commits = 0;
 	/** The params each thing or body was spawned with, by ID. */
-	public readonly params = new Map<string, Readonly<Record<string, StepArg>>>();
+	public readonly params = new Map<string, { readonly [arg:string]:StepArg }>();
 	/** Which way each thing or body was turned as it was put down, by ID. */
 	public readonly facings = new Map<string, Vec>();
 	/** Each area the land plan said to draw again, and the zones it then held, how many lines (roads, rivers and stretches of border), and the lots in it with their fill (`OakhamLot3:House`), in order. */
@@ -49,21 +50,21 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 		for (const place of this._places) {
 			this.putPlace(place);
 		}
-		this._dials = Object.fromEntries(Object.entries(spec.dials ?? {}).map(([name, { value, ...dial }]) => {
+		this._dials = mapValues(spec.dials ?? {}, ({ value, ...dial }) => {
 			let now = value;
-			return [name, { ...dial, get: () => now, set: (to:Scalar):Made => {
+			return { ...dial, get: () => now, set: (to:Scalar):Made => {
 				const before = now;
 				now = to;
 				return { ok: true, undo: () => { now = before; } };
-			} }];
-		}));
+			} };
+		});
 	}
 
 	public getPlaces():readonly PlaceRow[] {
 		return this._places.map(({ at, ...row }) => row);
 	}
 
-	public getKinds():Readonly<Record<string, CharacterKind | ThingKind>> {
+	public getKinds():{ readonly [kind:string]:CharacterKind | ThingKind } {
 		return this._spec.kinds ?? {};
 	}
 
@@ -74,7 +75,7 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 		return lot ? undefined : 'outside every place you may build in';
 	}
 
-	public spawn(kind:string, id:string, at:Pose, seed:number, params:Readonly<Record<string, StepArg>>):Made {
+	public spawn(kind:string, id:string, at:Pose, seed:number, params:{ readonly [arg:string]:StepArg }):Made {
 		this.params.set(id, params);
 		if (this._spec.kinds?.[kind]?.type !== 'character') {
 			return this.put(id, at, kind);

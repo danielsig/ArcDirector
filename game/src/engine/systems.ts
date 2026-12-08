@@ -1,4 +1,5 @@
 import { type Renderer, Time, Component } from '@arc-director/kindling';
+import { clamp } from 'arc-director/utils';
 import { Order } from './order';
 import { patchAgent, patchGoals, patchInspect, patchHud, patchInfer, patchSlates, patchThoughts, statusLabels, type Overheads } from './patch-hud';
 import type { GameHost } from '../director/adapter';
@@ -34,7 +35,7 @@ export class GroundPick extends Component {
 		const renderer = world?.renderer;
 		if (!world || !renderer) {
 			if (world) {
-				world.groundHit = null;
+				world.groundHit = undefined;
 			}
 			return;
 		}
@@ -126,7 +127,7 @@ export class WorldView extends Component {
 		const area = renderer.sunArea;
 		const { x, z } = player?.transform.position ?? (area ? { x: (area.minX + area.maxX) / 2, z: (area.minZ + area.maxZ) / 2 } : { x: 0, z: 0 });
 		const t = cam ? (cam.distance - cam.minDistance) / Math.max(1e-3, cam.maxDistance - cam.minDistance) : 0.5;
-		renderer.sunFocus = { x, z, half: (MOVER_SIDE.near + (MOVER_SIDE.far - MOVER_SIDE.near) * Math.min(1, Math.max(0, t))) / 2 };
+		renderer.sunFocus = { x, z, half: (MOVER_SIDE.near + (MOVER_SIDE.far - MOVER_SIDE.near) * clamp(t, 0, 1)) / 2 };
 	}
 }
 

@@ -30,7 +30,7 @@ export enum EmoteKind {
 }
 
 /** An emote's own args as the model wrote them, by name: only those it has, each within what it takes. */
-export type EmoteArgs = Readonly<Record<string, StepArg>>;
+export type EmoteArgs = { readonly [arg:string]:StepArg };
 
 /** What every emote has. A game's definitions add their clips to it. */
 export interface EmoteBase<TCtx = unknown> {
@@ -40,7 +40,7 @@ export interface EmoteBase<TCtx = unknown> {
 	 * What a model may choose about it, each an optional arg of `emote`: the words it takes (`{ duration: ['short', 'long'] }`),
 	 * or a kind. One written for an emote that has no such arg is left out.
 	 */
-	args?:Readonly<Record<string, readonly string[] | VerbArgKind | ArgSpec>>;
+	args?:{ readonly [arg:string]:readonly string[] | VerbArgKind | ArgSpec };
 	/**
 	 * Shows it, in place of whatever its part shows, and answers how long it lasts in game seconds: `Infinity` until something
 	 * ends it (the character walks off, another emote on its part, `emote(none)`), 0 when nothing was shown. Asked once the
@@ -135,7 +135,7 @@ export interface EmoteCall<TCtx = unknown, TEmote extends EmoteDef<TCtx> = Emote
 /** What `withEmotes` takes. */
 export interface EmotesOptions<TCtx = unknown, TEmote extends EmoteDef<TCtx> = EmoteDef<TCtx>> {
 	/** Every emote there is, by the name `emote(action)` takes. A second `withEmotes` adds to the first's. */
-	emotes:Readonly<Record<string, TEmote>>;
+	emotes:{ readonly [key:string]:TEmote };
 	/** Nothing is shown on `part` of `character` any more: it ended, or a move is over. */
 	stop(character:Character<TCtx>, part:EmotePart):void;
 	/** Whether `partner` does a `With` emote as soon as it is asked, with no Arc of its own (a crowd extra). Default: it answers for itself, by doing it too. */

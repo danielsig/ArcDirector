@@ -6,6 +6,7 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import type { Mind } from './mind.js';
 import { recallQuery } from './MindMemory.js';
 import { showArc } from './prompt.js';
+import { maxBy } from '../utils/collections.js';
 
 /** One how-to a mind is shown whole when what it was just asked names it: how to build a castle, raise an army, make a person. */
 export interface Skill {
@@ -88,7 +89,7 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 			this._vectors ??= this.director.models.embed(skills.map(([name, skill]) => `${name}: ${skill.help}. ${(skill.when ?? []).join(', ')}`))
 				.then((titles) => new Map(skills.map(([name], i) => [name, titles[i]!])));
 			const [vectors, [said]] = await Promise.all([this._vectors, this.director.models.embed([line])]);
-			const [best] = [...vectors].map(([name, vector]) => ({ name, score: cosine(said!, vector) })).sort((a, b) => b.score - a.score);
+			const best = maxBy([...vectors].map(([name, vector]) => ({ name, score: cosine(said!, vector) })), (row) => row.score);
 			this._meant.set(line, best && best.score >= this._meaning.cutoff ? best.name : undefined);
 		}
 		catch {

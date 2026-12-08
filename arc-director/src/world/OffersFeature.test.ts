@@ -66,7 +66,7 @@ describe('OffersFeature', () => {
 	});
 
 	it('lets an offer be made where the other makes out its words, with talk or hearing on; else where light passes', () => {
-		const points:Record<string, Vec> = { Ann: [0, 0], Baker: [5, 0], Far: [30, 0] };
+		const points:{ [name:string]:Vec } = { Ann: [0, 0], Baker: [5, 0], Far: [30, 0] };
 		const world:HostWorld<string> = { find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] }) } };
 		const plain = new ArcDirector().withWorld(world);
 		assert.equal(plain.offers.canOffer('Ann', 'Far'), true, 'nothing stops light');

@@ -5,6 +5,8 @@ import { writerToID } from '../character/person.js';
 import type { JsonValue } from '../json.js';
 import type { Vec } from '../world/world-types.js';
 import { feelingsIn, type FeelingLevels } from '../character/feeling.js';
+import { mapValues, sortBy, toMap, uniq } from '../utils/collections.js';
+import { clamp, round } from '../utils/numbers.js';
 
 export type MemoryCategory = 'episodic' | 'semantic' | 'identity';
 
@@ -17,7 +19,7 @@ export type RestsOn =
 
 /** Whether `held` (a memory, a line, a result) rests on `fact`. */
 export function restsOnFact(held:{ restsOn?:RestsOn }, fact:RestsOn):boolean {
-	return Object.entries(fact).every(([key, id]) => (held.restsOn as Record<string, string> | undefined)?.[key] === id);
+	return Object.entries(fact).every(([key, id]) => (held.restsOn as { [key:string]:string } | undefined)?.[key] === id);
 }
 
 export interface MemoryRecord {
@@ -51,7 +53,7 @@ export interface MemoryRecord {
 	/** How readily it comes to mind ({@link MemoryDraft.weight}); 1 when unset. */
 	weight?:number;
 	/** A sighting's: the state the thing was seen in (`SeenObject.state`). */
-	state?:Readonly<Record<string, string>>;
+	state?:{ readonly [key:string]:string };
 	/** A sighting's of a thing that is no character: where it was seen (`SeenObject.point`), so a look there can find it gone. */
 	at?:Vec;
 	/**
@@ -70,7 +72,7 @@ export interface MemoryRecord {
 	 * or what its draft is steeped in. It stirs them again when it comes back, and comes back more readily in a mood like
 	 * them: the eggs one dropped in tears bring the tears back.
 	 */
-	felt?:Readonly<Record<string, FeelingLevels>>;
+	felt?:{ readonly [key:string]:FeelingLevels };
 }
 
 export interface MemoryDraft {
@@ -177,7 +179,7 @@ export function nameTags(text:string):string[] {
 
 /** Each id of `lists` once, in the order first met: who knows either. */
 export function union(...lists:readonly (readonly string[])[]):string[] {
-	return [...new Set(lists.flat())];
+	return uniq(lists.flat());
 }
 
 export function mergeTags(...lists:Array<readonly string[] | undefined>):string[] {
@@ -200,7 +202,7 @@ function lexicalTokens(text:string):string[] {
 	const names = nameTags(text).map((n) => n.toLowerCase());
 	const words = (text.toLowerCase().match(/[a-z][a-z0-9]{3,}/g) ?? [])
 		.filter((w) => !STOP.has(w));
-	return [...new Set([...names, ...words])];
+	return uniq([...names, ...words]);
 }
 
 /** Fraction of query tokens that appear in `text`. Used when embeddings are missing. */
@@ -264,7 +266,7 @@ const FELT = 0.2;
 
 /** `levels` of at least {@link FELT}, to two places; none when none is. */
 function strongOf(levels:FeelingLevels | undefined):FeelingLevels | undefined {
-	const strong = feelingsIn(levels).filter(([, level]) => level >= FELT).map(([feeling, level]) => [feeling, Math.round(level * 100) / 100] as const);
+	const strong = feelingsIn(levels).filter(([, level]) => level >= FELT).map(([feeling, level]) => [feeling, round(level, 2)] as const);
 	return strong.length > 0 ? Object.fromEntries(strong) : undefined;
 }
 const DAY = 86_400;
@@ -334,7 +336,7 @@ function mostNamed(record:MemoryRecord, weights:Iterable<readonly [string, numbe
  * How relevant `record` is to what is asked: how near its meaning comes, a tag shared, words shared, times its weight and
  * how much whom it names matters (`bonds`).
  */
-function relevance(record:MemoryRecord, meaning:Meaning, hits:number, lex:number, more = 0, bonds?:Readonly<Record<string, number>>):number {
+function relevance(record:MemoryRecord, meaning:Meaning, hits:number, lex:number, more = 0, bonds?:{ readonly [name:string]:number }):number {
 	return weightOf(record) * mostNamed(record, Object.entries(bonds ?? {}), 1) * (TAG_HIT * closeness(record, meaning) / MEANING + (hits > 0 ? TAG_HIT : 0) + WORDS * lex + more);
 }
 
@@ -347,7 +349,7 @@ const RECOVERS = 300;
 
 /** How readily `record` comes to mind unbidden again at `now`, 0 to 1 ({@link RECOVERS}): fully if never used. */
 function recovered(record:MemoryRecord, now:number | undefined):number {
-	return now === undefined || record.usedAt === undefined ? 1 : Math.min(1, Math.max(0, now - record.usedAt) / RECOVERS);
+	return now === undefined || record.usedAt === undefined ? 1 : clamp((now - record.usedAt) / RECOVERS, 0, 1);
 }
 
 /** The most a name's salience adds to a memory about it: more than a tag hit, so what stands before you comes to mind. */
@@ -653,7 +655,7 @@ export class MemoryStore {
 		if (episodic.length <= this.maxEpisodic) {
 			return all;
 		}
-		const older = new Set([...episodic].sort((a, b) => b.timestamp - a.timestamp).slice(this.maxEpisodic));
+		const older = new Set(sortBy(episodic, (r) => r.timestamp, 'desc').slice(this.maxEpisodic));
 		return all.filter((r) => !older.has(r));
 	}
 
@@ -671,7 +673,7 @@ export class MemoryStore {
 		 */
 		salience?:ReadonlyMap<string, number>;
 		/** How much each one matters to the mind, by id (what it feels toward them): a memory naming them scores that many times more. */
-		bonds?:Readonly<Record<string, number>>;
+		bonds?:{ readonly [name:string]:number };
 	}):MemoryRecord[] {
 		const k = opts.k ?? 5;
 		const tags = opts.tags ?? [];
@@ -700,14 +702,14 @@ export class MemoryStore {
 		/** How much more readily the mind's mood and interests bring `record` to mind (1: no more): mood-congruent recall. */
 		boost?:(record:MemoryRecord)=>number;
 		/** How much each one matters to the mind, by id, as in {@link recall}. */
-		bonds?:Readonly<Record<string, number>>;
+		bonds?:{ readonly [name:string]:number };
 		/** The game time now: a memory used lately comes less readily ({@link RECOVERS}). Unset: as if long ago. */
 		now?:number;
 		threshold?:number;
 		/** Records that may not come: shown already, or not the one remembering's. */
 		skip?:(record:MemoryRecord)=>boolean;
-	}):MemoryRecord | null {
-		let best:MemoryRecord | null = null;
+	}):MemoryRecord | undefined {
+		let best:MemoryRecord | undefined;
 		let bestScore = opts.threshold ?? 0.55;
 		for (const record of this.recallable()) {
 			// A pinned memory is in every prompt already.
@@ -738,14 +740,14 @@ export class MemoryStore {
 	 */
 	public feelingsToward(now:number, holder = this.owner):Map<string, FeelingLevels> {
 		const forgetfulness = internalsOf(this._pool).holding().forgetfulness(holder);
-		const sums = new Map<string, { counted:number; levels:Record<string, number> }>();
+		const sums = new Map<string, { counted:number; levels:{ [key:string]:number } }>();
 		for (const record of this.all()) {
 			const felt = record.felt?.[holder];
 			if (!felt) {
 				continue;
 			}
 			const counts = weightOf(record) * recallChance(record, now, forgetfulness);
-			for (const id of new Set(idsIn(keptText(record)).filter((id) => id !== holder))) {
+			for (const id of uniq(idsIn(keptText(record)).filter((id) => id !== holder))) {
 				const sum = sums.get(id) ?? { counted: 0, levels: {} };
 				sum.counted += counts;
 				for (const [feeling, level] of feelingsIn(felt)) {
@@ -754,7 +756,7 @@ export class MemoryStore {
 				sums.set(id, sum);
 			}
 		}
-		return new Map([...sums].map(([id, { counted, levels }]) => [id, Object.fromEntries(Object.entries(levels).map(([feeling, level]) => [feeling, level / Math.max(1, counted)]))]));
+		return new Map([...sums].map(([id, { counted, levels }]) => [id, mapValues(levels, (level) => level / Math.max(1, counted))]));
 	}
 
 	/** Its holders forget each memory that rests on `fact` ({@link MemoryRecord.restsOn}), now that it is so no more. */
@@ -811,7 +813,7 @@ export class MemoryStore {
 	private evict(holders:readonly string[], now:number, added:MemoryRecord):void {
 		const pool = internalsOf(this._pool);
 		// One pass over the pool: each holder's plain episodic memories.
-		const held = new Map(holders.map((holder) => [holder, [] as MemoryRecord[]]));
+		const held = toMap(holders, (holder) => holder, () => [] as MemoryRecord[]);
 		for (const record of pool.records()) {
 			if (record.category === 'episodic' && !record.pinned) {
 				record.knownBy.forEach((who) => held.get(who)?.push(record));

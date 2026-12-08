@@ -12,7 +12,7 @@ export type Law = Reaction & {
 	who:string;
 	pinned?:boolean;
 	/** How far it has got for each character it has reached, by id. Only with `times` or `until`. */
-	progress?:Record<string, ReactionProgress>;
+	progress?:{ [key:string]:ReactionProgress };
 };
 
 export type LawSpec = Omit<Reaction, 'arc'> & {

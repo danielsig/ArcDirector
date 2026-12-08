@@ -18,6 +18,7 @@ import type { Vec } from './world-types.js';
 import { PersonaPart, type CharacterKind, type CharacterTemplate, type Settled, type ThingKind } from './worldbuilding-types.js';
 import type { Dial } from './DialsFeature.js';
 import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
+import { round } from '../utils/numbers.js';
 
 type Ctx = { id:string };
 
@@ -68,7 +69,7 @@ async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:Thing
 		const runner = director.gamemaster(who) ?? director.character(who)!;
 		return runner.enact(parseArcText(text, director.verbs));
 	};
-	const at = (id:string):number[] | undefined => world.getPose(id)?.point.map((v) => Math.round(v * 100) / 100 + 0);
+	const at = (id:string):number[] | undefined => world.getPose(id)?.point.map((v) => round(v, 2) + 0);
 	return { director, world, craft, run, at, journal: () => director.getWorldbuilding()!.journal };
 }
 
@@ -237,7 +238,7 @@ describe('WorldbuildingFeature', () => {
 	it('leaves out what a reply held to a schema fills in that says nothing: steps and a template of a thing, a facing beside back_to, a share of no way', async () => {
 		const { run, director, at, craft, journal } = await meadow(undefined, { vantage: 'Player', templates: { Hero: { help: 'steps up' } } });
 		const gamemaster = director.gamemaster('Gamemaster')!;
-		const spawn = (args:Record<string, StepArg>):Promise<ArcResult> => gamemaster.enact([{ verb: 'spawn', args: { kind: 'Bench', ...args } }]);
+		const spawn = (args:{ [arg:string]:StepArg }):Promise<ArcResult> => gamemaster.enact([{ verb: 'spawn', args: { kind: 'Bench', ...args } }]);
 		assert.equal(reason(await spawn({ as: 'Seat', from: 'Well', toward: ['north'], distance: 3, like: 'Hero', arc: [{ verb: 'say', args: { text: 'Done' } }] })), 'made Seat (Bench takes no like or arc: left out)');
 		assert.equal(journal().at(-1)!.args.arc, undefined);
 		for (const [i, facing] of [[], ['north', 'east', 'south', 'west'], ['outward'], ['Well', 'bit_right'], ['west', 'south']].entries()) {
@@ -791,7 +792,7 @@ describe('WorldbuildingFeature', () => {
 
 	it('turns what it puts down to face sides, things, a turn from them, or its back to a thing', async () => {
 		const { run, craft } = await meadow();
-		const way = (id:string) => craft.facings.get(id)?.map((v) => Math.round(v * 100) / 100 + 0);
+		const way = (id:string) => craft.facings.get(id)?.map((v) => round(v, 2) + 0);
 		// Each spawns at [0, -4], north of the Well.
 		const faced = async (facing:string):Promise<number[] | undefined> => {
 			const result = await run(`spawn(Chest, from=Well, toward=north, distance=4, ${facing})`);
@@ -828,7 +829,7 @@ describe('WorldbuildingFeature', () => {
 
 	it('turns a formation inward to its middle or outward from it, each from where it stands', async () => {
 		const { run, craft, at } = await meadow();
-		const way = (id:string) => craft.facings.get(id)?.map((v) => Math.round(v * 100) / 100 + 0);
+		const way = (id:string) => craft.facings.get(id)?.map((v) => round(v, 2) + 0);
 		await run('spawn(Chest, count=4, formation=circle, paces=2, from=Well, toward=south, distance=5, facing=inward)\nspawn(Bench, count=4, formation=circle, paces=2, from=Well, toward=south, distance=5, facing=outward)');
 		assert.deepEqual(['Chest1', 'Chest2', 'Chest3', 'Chest4'].map(at), [[2, 5], [0, 3], [-2, 5], [0, 7]]);
 		assert.deepEqual(['Chest1', 'Chest2', 'Chest3', 'Chest4'].map(way), [[-1, 0], [0, 1], [1, 0], [0, -1]]);
@@ -908,10 +909,10 @@ describe('WorldbuildingFeature', () => {
 	it('tunes how often minds rethink: one mind alone, a collective by one of its characters, then all, and back to default', async () => {
 		const { director, run } = await meadow();
 		director.withMind({ rethinkingThreshold: 0.25 }).addCollective('Hive', { characters: { Tom: {}, Ann: {} } });
-		const every = (id:string):number | null => director.queue.rethinkSeconds(id);
+		const every = (id:string):number | undefined => director.queue.rethinkSeconds(id);
 		assert.equal((await run('tune(rethink, to=30s, for=Mira)')).status, 'ok');
 		assert.equal((await run('tune(rethink, to=never, for=Tom)')).status, 'ok');
-		assert.deepEqual([every('Mira'), every('Hive'), every('Gamemaster')], [30, null, 3]);
+		assert.deepEqual([every('Mira'), every('Hive'), every('Gamemaster')], [30, undefined, 3]);
 		const row = ():string | undefined => director.getDials()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section?.split('\n').find((line) => line.startsWith('- rethink'));
 		assert.match(row() ?? '', /^- rethink: every 3s, .*; for= one alone \(Mira every 30s, Hive never\)$/);
 		assert.equal((await run('tune(rethink, to=2min)')).status, 'ok');
@@ -925,8 +926,8 @@ describe('WorldbuildingFeature', () => {
 		const { director, run } = await meadow(undefined, { kinds: { Sentry: { type: 'character', mind: { rethinkInterval: 10 } } } });
 		director.withMind({ rethinkingThreshold: 0.25 });
 		assert.equal((await run('spawn(Villager, as=Tam, in=Field) ; spawn(Sentry, as=Pell, in=Field)')).status, 'ok');
-		const every = (id:string):number | null => director.queue.rethinkSeconds(id);
-		assert.deepEqual([every('Tam'), every('Pell'), every('Mira')], [null, 10, 3]);
+		const every = (id:string):number | undefined => director.queue.rethinkSeconds(id);
+		assert.deepEqual([every('Tam'), every('Pell'), every('Mira')], [undefined, 10, 3]);
 		assert.equal((await run('tune(rethink, to=30s)')).status, 'ok');
 		assert.deepEqual([every('Tam'), every('Pell'), every('Mira')], [30, 30, 30]);
 	});

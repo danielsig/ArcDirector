@@ -16,6 +16,7 @@ import { extrasWithoutPins, formatWatches, watchCount, watchNames } from '../cha
 import { writtenNames } from '../character/NameBook.js';
 import type { ArcFormat } from './mind-types.js';
 import type { JsonSchemaResponseFormat, ToolDef } from '../inference/provider.js';
+import { sortBy } from '../utils/collections.js';
 
 /**
  * How much of the standing rules a prompt spells out. `full` tells every rule; `compact` leaves out the rules and hints
@@ -389,7 +390,7 @@ function requiredArgs({ parameters }:Pick<ToolDef, 'parameters'>):readonly strin
 
 /** The reply that calls `tool` with the args it must have, each its options or left open: `{"tool":"ledger","account":"debts|wages"}`. */
 function toolCall({ name, parameters }:Pick<ToolDef, 'name' | 'parameters'>):string {
-	const { properties = {} } = parameters as { properties?:Record<string, { enum?:unknown[] }> };
+	const { properties = {} } = parameters as { properties?:{ [key:string]:{ enum?:unknown[] } } };
 	return JSON.stringify({ tool: name, ...Object.fromEntries(requiredArgs({ parameters }).map((key) => [key, properties[key]?.enum?.join('|') ?? '…'])) });
 }
 
@@ -602,7 +603,7 @@ function stringifySense(value:unknown):string {
 export function volatileBlock(opts:{
 	/** How it feels now, first of all (`withFeelings`' `feel`). */
 	feeling?:string;
-	senses?:Record<string, unknown>;
+	senses?:{ [name:string]:unknown };
 	/** What comes to mind unbidden: a line each. */
 	intrusions?:readonly string[];
 	/** What it finds changed since it last saw it (`MindMemory.changes`), each where a memory comes to mind. */
@@ -657,7 +658,7 @@ export function volatileBlock(opts:{
 	if (opts.mentioned?.trim()) {
 		parts.push(`What you know about what was said:\n${opts.mentioned.trim()}`);
 	}
-	const sorted = [...opts.goals ?? []].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+	const sorted = sortBy(opts.goals ?? [], (goal) => goal.priority ?? 0, 'desc');
 	const standing = [
 		opts.kept?.trim() && `Kept with let: ${opts.kept.trim()}`,
 		// A goal's later lines (an example in blocks) a tab in, under its bullet.
@@ -886,7 +887,7 @@ export function repeatOutputHint(times:number, format:ArcFormat = 'json'):string
  * The line of `reply` a refusal is about, as the model wrote it: the one holding `at`, else a reply of one line. Shown
  * with the reason; the whole reply is left out, so it is not copied back.
  */
-export function faultLine(reply:string | null | undefined, at?:string):string {
+export function faultLine(reply:string | undefined, at?:string):string {
 	const lines = (reply ?? '').split('\n');
 	const n = at ? lines.findIndex((line) => line.includes(at)) : lines.length === 1 ? 0 : -1;
 	return n < 0 || !lines[n].trim() ? '' : `, at line ${n + 1}:\n${lines[n].replace(/\t/g, ' ')}\n`;
@@ -897,7 +898,7 @@ export function faultLine(reply:string | null | undefined, at?:string):string {
  * holds `at` on, as `, at: fill(item=Bucket) && give(item=Bucket, to=Bram)`, without the steps before it, which run.
  * Nothing without `at`.
  */
-export function failedPart(reply:string | null | undefined, at?:string):string {
+export function failedPart(reply:string | undefined, at?:string):string {
 	const line = at ? (reply ?? '').split('\n').find((row) => row.includes(at)) : undefined;
 	if (!at || !line) {
 		return '';

@@ -4,6 +4,7 @@ import { showIDList } from './id-list.js';
 import { argKind, type VerbDef, type VerbRegistry } from './stock-verbs.js';
 import { holeSpans } from '../expr/holes.js';
 import { mapExpr } from '../mind/ids.js';
+import { mapValues } from '../utils/collections.js';
 
 /**
  * A runner's own `def`: a macro of steps with params (`def fetch(item) { go_to(item) &&
@@ -36,7 +37,7 @@ export function defVerb(def:Def, verbs:VerbRegistry):VerbDef {
 }
 
 /** `verbs` with the macros among `defs` as verbs too, for an arc that calls them. */
-export function withDefs(verbs:VerbRegistry, defs:Readonly<Record<string, Def>>):VerbRegistry {
+export function withDefs(verbs:VerbRegistry, defs:{ readonly [key:string]:Def }):VerbRegistry {
 	const macros = Object.entries(defs).filter(([name, def]) => def.arc && !verbs.get(name));
 	return macros.length === 0 ? verbs : verbs.plus(Object.fromEntries(macros.map(([name, def]) => [name, defVerb(def, verbs)])));
 }
@@ -48,7 +49,7 @@ export function withDefs(verbs:VerbRegistry, defs:Readonly<Record<string, Def>>)
  * (what it gives is the arg, as it is), and may throw to refuse. A word of an expression that is one of `unset`, names
  * with no value yet, refuses it.
  */
-export function expandDef(def:Def, args:Readonly<Record<string, StepArg>>, verbs:VerbRegistry | undefined, read?:(step:Step, key:string, value:string)=>StepArg | undefined, unset?:ReadonlySet<string>):Arc {
+export function expandDef(def:Def, args:{ readonly [arg:string]:StepArg }, verbs:VerbRegistry | undefined, read?:(step:Step, key:string, value:string)=>StepArg | undefined, unset?:ReadonlySet<string>):Arc {
 	const given = new Map(def.params.flatMap((param):[string, StepArg][] => (args[param] === undefined ? [] : [[param, args[param]]])));
 	// The names of an expression, never a field after a `.` (`mapExpr`, as a mind's names are mapped).
 	const words = (code:string):string => mapExpr(code, (word) => {
@@ -84,12 +85,12 @@ export function expandDef(def:Def, args:Readonly<Record<string, StepArg>>, verbs
 		}
 		return words(value);
 	};
-	const step = (s:Step):Step => ({ ...s, args: Object.fromEntries(Object.entries(s.args).map(([key, value]) => [key, fill(value, argKind(verbs?.find(s.verb), key), s, key)])) });
+	const step = (s:Step):Step => ({ ...s, args: mapValues(s.args, (value, key) => fill(value, argKind(verbs?.find(s.verb), key), s, key)) });
 	return (def.arc ?? []).map(step);
 }
 
 /** Whether `name`'s steps would call `name` again, through any of `defs`: a def may not. */
-export function callsItself(name:string, arc:Arc, defs:Readonly<Record<string, Def>>, verbs:VerbRegistry):boolean {
+export function callsItself(name:string, arc:Arc, defs:{ readonly [key:string]:Def }, verbs:VerbRegistry):boolean {
 	const seen = new Set<string>();
 	const reaches = (steps:Arc):boolean => {
 		let found = false;

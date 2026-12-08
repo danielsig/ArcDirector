@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { isEqual, range } from 'arc-director/utils';
 import { arcLines, bracketDepth, rootVerbs, thoughtTime, reasoningTail, type ArcLine } from './arc-text';
 import HudArcLine from './HudArcLine.vue';
 import { SLATE_HEIGHT, SLATE_WIDTH, type HudSlate } from './hud-model';
@@ -29,7 +30,7 @@ const RAY_LATE = 170;
 const RAY_STAR = 0.55;
 
 /** Evenly round the edge, each one's size and timing scattered by the golden ratio, so most are short and a few reach far. */
-const RAYS = Array.from({ length: RAY_COUNT }, (_, i) => {
+const RAYS = range(RAY_COUNT).map((i) => {
 	const [w, h] = RAY_BOX;
 	const around = (i + 0.5) / RAY_COUNT * 2 * (w + h);
 	const onTop = around < w;
@@ -92,7 +93,7 @@ function step(now:number):void {
 	if (now >= nextCount) {
 		nextCount = now + COUNT_EVERY;
 		const gone = rootVerbs(lines.value.slice(0, firstShown));
-		if (JSON.stringify(gone) !== JSON.stringify(scrolled.value)) {
+		if (!isEqual(gone, scrolled.value)) {
 			scrolled.value = gone;
 		}
 	}

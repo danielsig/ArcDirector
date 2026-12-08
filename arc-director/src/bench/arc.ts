@@ -3,6 +3,7 @@ import { ABILITIES, FIGHTERS } from '../scenario/combat.js';
 import { idleScenario, playScenario, SCENE_TICK, type Scenario, type SceneCtx } from '../scenario/play.js';
 import { THEM, type SceneWorld } from '../scenario/scene-world.js';
 import { runBench, type BenchLevel, type BenchOpts, type BenchOutcome, type BenchScore, type Timer } from './bench-score.js';
+import { getOrAdd, uniq } from '../utils/collections.js';
 
 /**
  * One moment with a goal to reach, as a {@link Scenario}. The bench plays it as the game would ({@link playScenario}):
@@ -67,7 +68,7 @@ function worse(now:Standing, idle:Standing):boolean {
 	if (now.lost > idle.lost) {
 		return true;
 	}
-	const gained = [...new Set([...now.held.keys(), ...idle.held.keys()])].map((item) => (now.held.get(item) ?? 0) - (idle.held.get(item) ?? 0));
+	const gained = uniq([...now.held.keys(), ...idle.held.keys()]).map((item) => (now.held.get(item) ?? 0) - (idle.held.get(item) ?? 0));
 	return gained.some((n) => n < 0) && !gained.some((n) => n > 0);
 }
 
@@ -76,12 +77,7 @@ const IDLE_RUNS = new WeakMap<ArcCase, Promise<Standing[]>>();
 
 /** How `c` stands `at` seconds in had `me` done nothing. Played once per case ({@link idleScenario}). */
 function idleStanding(c:ArcCase, at:number):Promise<Standing> {
-	let run = IDLE_RUNS.get(c);
-	if (!run) {
-		run = idleScenario(c, (world) => standing(c, world));
-		IDLE_RUNS.set(c, run);
-	}
-	return run.then((standings) => standings[Math.min(Math.round(at / SCENE_TICK), standings.length - 1)]);
+	return getOrAdd(IDLE_RUNS, c, () => idleScenario(c, (world) => standing(c, world))).then((standings) => standings[Math.min(Math.round(at / SCENE_TICK), standings.length - 1)]);
 }
 
 /**
@@ -121,7 +117,7 @@ function attackNearest(c:ArcCase):string | undefined {
 	}
 	const strike = (verb:string):string => `loop(arc=${verb}(target=${NEAREST_FOE}))`;
 	const own = c.rts ? (c.me.as ? 'attack' : undefined) : basicAttack(c.me.as);
-	const kinds = [...new Set(Object.values(c.squad ?? {}).map((spot) => spot.as))];
+	const kinds = uniq(Object.values(c.squad ?? {}).map((spot) => spot.as));
 	const orders = c.rts
 		? kinds.some((kind) => kind) ? [`command(who=units, arc=${strike('attack')})`] : []
 		: kinds.flatMap((kind) => {

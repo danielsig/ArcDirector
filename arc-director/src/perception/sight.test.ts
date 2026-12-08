@@ -310,11 +310,11 @@ describe('formatSight', () => {
 			stringify(objects, ctx) {
 				const table = objects.find((o) => o.tags.includes('table'));
 				if (!table) {
-					return null;
+					return undefined;
 				}
 				const onIt = objects.filter((o) => o.attachedTo === table.id);
 				if (onIt.length === 0) {
-					return null;
+					return undefined;
 				}
 				const unused = objects.filter((o) => o !== table && !onIt.includes(o));
 				const names = onIt.map((o) => ctx.noun(o)).join(', ');

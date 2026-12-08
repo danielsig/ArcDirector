@@ -1,5 +1,6 @@
 import { gridKey, hash, NEIGHBORS4, type TileCoord } from '@arc-director/kindling';
 import { furnish, type Cell, type Companion, type Furnishing, type PlacePart, type Piece, type Space } from 'arc-director';
+import { getOrAdd, toMap, uniq, upperFirst } from 'arc-director/utils';
 import { CELL_SIZE, TILE_HEIGHT } from '../../world/constants';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { BROOM_REACH, isPropID, PROP_FOOTPRINT, PROP_TOP, type DressingProp, type PropID } from '../props/dressing-plan';
@@ -21,7 +22,7 @@ const BARREL:Piece = { kind: 'barrel', at: 'corner' };
 const BROOM:Piece = { kind: 'broom', at: 'wall', chance: 0.7 };
 
 /** What each kind of room is furnished with. */
-export const FURNISHINGS:Readonly<Record<RoomRole, Furnishing>> = {
+export const FURNISHINGS:{ readonly [roomRole in RoomRole]:Furnishing } = {
 	home: [{ pieces: [BED, { kind: 'table', at: 'open', with: [CHAIR, LANTERN] }, BOOKSHELF, TRUNK, { ...BARREL, chance: 0.5 }, BROOM] }],
 	hall: [{ pieces: [{ kind: 'table', at: 'open', with: [CHAIR, { ...CHAIR, forward: -0.63, isTurned: false }, LANTERN] }, BOOKSHELF, { kind: 'bench', at: 'wall', access: 'front' }, { ...BARREL, chance: 0.5 }, BROOM] }],
 	bedroom: [{ pieces: [BED, TRUNK, { ...BOOKSHELF, chance: 0.5 }, { kind: 'basket', at: 'corner', chance: 0.5 }] }],
@@ -93,8 +94,7 @@ function findSpaces(terrain:GlyphTerrain):RoomSpace[] {
 	const things = new Map<number, string[]>();
 	for (const chunk of terrain.chunks) {
 		for (const ent of chunk.entities) {
-			const k = keyOf(chunk.tileCoord(ent.localX, ent.localZ));
-			things.set(k, [...things.get(k) ?? [], ent.def]);
+			getOrAdd(things, keyOf(chunk.tileCoord(ent.localX, ent.localZ)), () => []).push(ent.def);
 		}
 	}
 	const isDoor = (c:TileCoord):boolean => !!things.get(keyOf(c))?.some((def) => def === 'door' || def === 'door_flipped');
@@ -142,7 +142,7 @@ function findSpaces(terrain:GlyphTerrain):RoomSpace[] {
 		// The rooms: the floor cells that join, but for ground the walls leave out of a box that is not square (on its edge, where only walls stand).
 		const { lo, hi } = boxes[n]!;
 		const isOnEdge = ({ tx, tz }:TileCoord):boolean => tx === lo.tx || tx === hi.tx || tz === lo.tz || tz === hi.tz;
-		const left = new Map(floor.map((c) => [keyOf(c), c]));
+		const left = toMap(floor, keyOf);
 		const rooms:TileCoord[][] = [];
 		for (const start of floor) {
 			if (!left.delete(keyOf(start))) {
@@ -168,7 +168,7 @@ function findSpaces(terrain:GlyphTerrain):RoomSpace[] {
 			// As its plan names it, furnished by its role as far as there are furnishings for it; else the room the front door
 			// opens into is the hall, and of the rest a closet is a storeroom.
 			const role:RoomRole = rooms.length === 1 ? 'home' : planned ? (planned.role in FURNISHINGS ? planned.role as RoomRole : 'hall') : openings.some(([tx, tz]) => tx === front.tx && tz === front.tz) ? 'hall' : room.length <= 4 ? 'storeroom' : 'bedroom';
-			const title = rooms.length === 1 ? house.name : `${house.name}${role[0]!.toUpperCase()}${role.slice(1)}`;
+			const title = rooms.length === 1 ? house.name : `${house.name}${upperFirst(role)}`;
 			const nth = (named.get(title) ?? 0) + 1;
 			named.set(title, nth);
 			return { name: planned?.name ?? (nth > 1 ? `${title}${nth}` : title), house: house.name, role, seed: seedOf(i), y: level * TILE_HEIGHT, has: [], space: { cells: room.map(cellOf), blocked: blocked(room), openings, windows: beside(room, isWindow), wallGap } };
@@ -225,6 +225,6 @@ function setEach(terrain:GlyphTerrain, place:string, part:PlacePart | undefined,
 	const names = houseSpaces(terrain)
 		.filter(({ name, house, role }) => (name === place && name !== house) || (house === place && (!part || (part === 'outside') === (role === 'yard'))))
 		.map(({ name }) => name);
-	const undos = terrain.batch(() => [...new Set(names)].map((name, i) => terrain.setFurnishing(name, how(name, i))));
+	const undos = terrain.batch(() => uniq(names).map((name, i) => terrain.setFurnishing(name, how(name, i))));
 	return undos.length > 0 ? () => terrain.batch(() => undos.forEach((undo) => undo())) : undefined;
 }

@@ -2,6 +2,7 @@ import { canOccupy, Game, type GameObject } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ArcDirector, parseArcText, showNamingText, type ArcResult } from 'arc-director';
+import { range } from 'arc-director/utils';
 import { aimTarget } from '../../characters/aim';
 import { GameHost } from '../../director/adapter';
 import type { CharacterCtx } from '../../director/game-types';
@@ -70,7 +71,7 @@ describe('camp', () => {
 		const tiles = world.terrain.chunks.flatMap((chunk) => chunk.tiles);
 		assert.ok(tiles.some((tile) => tile.def === 'stairs'), 'the road climbs the cliff');
 		// Walked up from the meadow's paving and back down, two levels in one flight.
-		const cells = Array.from({ length: 48 * 32 }, (unused, i) => ({ x: (i % 32) + 0.5, z: Math.floor(i / 32) + 0.5 }));
+		const cells = range(48 * 32).map((i) => ({ x: (i % 32) + 0.5, z: Math.floor(i / 32) + 0.5 }));
 		const stair = cells.find(({ x, z }) => world.terrain.sample(x, z)?.climbable && world.terrain.sample(x, z + 1)?.height === 0)!;
 		const [flight, foot] = [world.terrain.sample(stair.x, stair.z), world.terrain.sample(stair.x, stair.z + 1)];
 		assert.deepEqual([flight?.height, canOccupy(foot, flight), canOccupy(flight, foot)], [SHELF, true, true]);

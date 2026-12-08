@@ -4,10 +4,10 @@ import { allocSerial, resetAllocID, type GameObject } from './GameObject.js';
 import type { World } from './World.js';
 
 /** A GameObject's component states by key, and its `recipe` when it has one. */
-export type ObjectState = { recipe?:unknown; components:Record<string, ComponentState> };
+export type ObjectState = { recipe?:unknown; components:{ [id:string]:ComponentState } };
 
 /** Every object's state, by id. */
-export type WorldState = Record<string, ObjectState>;
+export type WorldState = { [id:string]:ObjectState };
 
 /** What differs from fresh among some objects: changed fields by id (whole state, with its `recipe`, for an object fresh lacked) and ids that are gone. */
 export type ChunkSave = { changed:WorldState; removed:string[] };
@@ -17,7 +17,7 @@ export type ChunkSave = { changed:WorldState; removed:string[] };
  * has loaded against its own fresh state or the restored slice still waiting for it (a chunk with nothing changed is
  * left out), and the `allocID` serial.
  */
-export type WorldSave = ChunkSave & { chunks:Record<string, ChunkSave>; serial:number };
+export type WorldSave = ChunkSave & { chunks:{ [id:string]:ChunkSave }; serial:number };
 
 /** `Container`, then `Container#1` for a second one on the same object. */
 function keyed(go:GameObject):[string, Component][] {
@@ -34,7 +34,7 @@ function keyed(go:GameObject):[string, Component][] {
 export function captureObjects(objects:Iterable<GameObject>):WorldState {
 	const out:WorldState = {};
 	for (const go of objects) {
-		const components:Record<string, ComponentState> = {};
+		const components:{ [id:string]:ComponentState } = {};
 		for (const [key, c] of keyed(go)) {
 			const state = c.saveState();
 			if (Object.keys(state).length > 0) {
@@ -65,7 +65,7 @@ export function diffState(fresh:WorldState, now:WorldState):ChunkSave {
 			changed[id] = state;
 			continue;
 		}
-		const components:Record<string, ComponentState> = {};
+		const components:{ [id:string]:ComponentState } = {};
 		for (const [key, fields] of Object.entries(state.components)) {
 			const diff:ComponentState = {};
 			for (const [field, value] of Object.entries(fields)) {

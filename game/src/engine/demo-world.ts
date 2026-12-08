@@ -45,7 +45,7 @@ export interface BoardQuest {
 export class DemoWorld extends World {
 	public override readonly terrain:GlyphTerrain = new GlyphTerrain(this);
 	/** Where the mouse points on the ground (the crosshair while the pointer is locked). Set by `GroundPick`. */
-	public groundHit:XZ | null = null;
+	public groundHit:XZ | undefined;
 	public hudMessage = '';
 	public hudMessageTimestamp = 0;
 	public hudMessageLife = 3.2;

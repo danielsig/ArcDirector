@@ -60,8 +60,8 @@ const FRAME_WINDOW_MS = 30_000;
 const DETAIL_STASH = 'kindlingDetailMaps';
 
 type DetailStash = {
-	normalMap:THREE.Texture | null;
-	metalnessMap:THREE.Texture | null;
+	normalMap:THREE.Texture | undefined;
+	metalnessMap:THREE.Texture | undefined;
 	metalness:number | undefined;
 };
 
@@ -91,10 +91,10 @@ export class Renderer {
 	public detailMaps = true;
 	/** See {@link ShadowCache}: still casters are baked per light, moving ones drawn live (`dynamic`) or not at all (`static`). */
 	public shadows:ShadowMode = 'dynamic';
-	/** World XZ box the sun's shadow map covers (see `ShadowSettings.sunArea`); null frames every still caster. */
-	public sunArea:ShadowSettings['sunArea'] = null;
+	/** World XZ box the sun's shadow map covers (see `ShadowSettings.sunArea`); undefined frames every still caster. */
+	public sunArea:ShadowSettings['sunArea'];
 	/** Where moving things cast the sun's shadow, into their own map `sunMoverSize` square (`ShadowSettings.sunFocus`). */
-	public sunFocus:ShadowSettings['sunFocus'] = null;
+	public sunFocus:ShadowSettings['sunFocus'];
 	public sunMoverSize = 2048;
 	/** Shadow map side for point lights, and for directional lights (the sun covers far more ground). Clamped to what the GPU allows. */
 	public pointShadowMapSize = 256;
@@ -144,8 +144,8 @@ export class Renderer {
 	private readonly _hemi:THREE.HemisphereLight;
 	private readonly _fill:THREE.AmbientLight;
 	private readonly _stripped = new Set<THREE.Texture>();
-	private readonly _ro:ResizeObserver | null;
-	private _sun:THREE.DirectionalLight | null = null;
+	private readonly _ro:ResizeObserver | undefined;
+	private _sun:THREE.DirectionalLight | undefined;
 	private _disposed = false;
 	/** Render timestamps inside the frame window, oldest first from `_frameHead`. */
 	private readonly _frames:number[] = [];
@@ -184,7 +184,7 @@ export class Renderer {
 		world.native.add(this._fill);
 
 		this._ro = typeof ResizeObserver === 'undefined'
-			? null
+			? undefined
 			: new ResizeObserver(() => {
 				this.resize();
 			});
@@ -254,16 +254,16 @@ export class Renderer {
 		};
 	}
 
-	public pickGround(ndcX:number, ndcY:number, planeY:number):XZ | null {
+	public pickGround(ndcX:number, ndcY:number, planeY:number):XZ | undefined {
 		const cam = this.findCamera();
 		if (!cam) {
-			return null;
+			return undefined;
 		}
 		ndc.set(ndcX, ndcY);
 		ray.setFromCamera(ndc, cam.native);
 		plane.constant = -planeY;
 		const point = ray.ray.intersectPlane(plane, hit);
-		return point ? { x: point.x, z: point.z } : null;
+		return point ? { x: point.x, z: point.z } : undefined;
 	}
 
 	public resize():void {
@@ -398,7 +398,7 @@ export class Renderer {
 		}
 		this._scene.native.traverse((obj) => {
 			if ((obj as THREE.Light).isLight) {
-				addTarget((obj as LightWithShadow).shadow?.map ?? null);
+				addTarget((obj as LightWithShadow).shadow?.map);
 			}
 			if (!(obj as THREE.Mesh).isMesh) {
 				return;
@@ -488,7 +488,7 @@ export class Renderer {
 	/** Has three build the shaders `object` draws with in the scene, for where the scene draws (the outline pass's target, or the canvas), without waiting on them; gives its materials. */
 	private prepare(object:THREE.Object3D, eye:THREE.Camera):Set<THREE.Material> {
 		const target = this.gl.getRenderTarget();
-		this.gl.setRenderTarget(this.outline.enabled ? this.outline.sceneTarget : null);
+		this.gl.setRenderTarget(this.outline.sceneTarget ?? null);
 		const materials = this.gl.compile(object, eye, this._scene.native);
 		this.gl.setRenderTarget(target);
 		return materials;
@@ -562,8 +562,8 @@ export class Renderer {
 			return;
 		}
 		const stash = (std.userData[DETAIL_STASH] as DetailStash | undefined) ?? {
-			normalMap: null,
-			metalnessMap: null,
+			normalMap: undefined,
+			metalnessMap: undefined,
 			metalness: undefined,
 		};
 		let changed = false;
@@ -602,7 +602,7 @@ export class Renderer {
 			this._scene.native.remove(this._sun);
 			this._scene.native.remove(this._sun.target);
 			this._sun.dispose();
-			this._sun = null;
+			this._sun = undefined;
 		}
 		this._shadowCache.dispose();
 		this._lightPool.dispose();

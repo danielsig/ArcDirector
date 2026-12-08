@@ -14,6 +14,7 @@ import {
 	type ExprEntity,
 } from './index.js';
 import type { CatalogInputs } from './natives.js';
+import { range } from '../utils/collections.js';
 
 type Posed = ExprEntity & { x:number; z:number };
 
@@ -718,7 +719,7 @@ describe('stringify', () => {
 		assert.equal(bool('isBusy(Mira)', host), true);
 		assert.equal(bool('doing(Mira, "go_to")', host), true);
 		assert.equal(bool('doing(Mira, "wait")', host), false);
-		const rows = Array.from({ length: 40 }, (element, i) => dummyEntity(`U${i}`, { tags: ['character'] }));
+		const rows = range(40).map((i) => dummyEntity(`U${i}`, { tags: ['character'] }));
 		const cat = buildCatalog({
 			...world(),
 			listCap: 40,

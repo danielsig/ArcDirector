@@ -13,6 +13,7 @@ import { canStand, cellWays } from '../world/path';
 import { Furniture, MATTRESS } from '../kit/furniture/furniture';
 import type { Sense } from '../kit/thing';
 import { TERRAIN } from '../world/terrain-kinds';
+import { clamp } from 'arc-director/utils';
 
 /** Hip joint height over the floor when sat (a chair seat is about 0.47 m, a mattress 0.39 m), and how far ahead of the seat's middle it sits, so the seat of the trousers clears the backrest. */
 const HIP_SEAT = 0.65;
@@ -234,7 +235,7 @@ export class Seated extends Component {
 		const model = this.gameObject.getComponent(MeshRenderer)?.mesh;
 		const bed = furniture.kind === 'bed';
 		const step = dt / (bed ? 2 * SETTLE_SECONDS : SETTLE_SECONDS);
-		this._sit = THREE.MathUtils.clamp(this._sit + (this._standing ? -step : step), 0, 1);
+		this._sit = clamp(this._sit + (this._standing ? -step : step), 0, 1);
 		this.moveOnto(seat);
 		if (this._standing && this._sit === 0) {
 			this.rise(model);

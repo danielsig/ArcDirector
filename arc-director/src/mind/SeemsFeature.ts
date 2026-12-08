@@ -12,6 +12,7 @@ import { AsyncWatchesFeature } from '../director/AsyncWatchesFeature.js';
 import { Feature, type WatchKernels } from '../director/Feature.js';
 import { sectionsOf, type PromptSections } from '../director/prompt-sections.js';
 import type { Mind } from './mind.js';
+import { defined, uniq } from '../utils/collections.js';
 
 /** Most memories `seems` reads for each name in its question, from the asking mind's own memory. */
 const RECALLED = 3;
@@ -19,7 +20,7 @@ const RECALLED = 3;
 /** What `seems` is asked, and by whom: what `withSeems`' sections read. */
 export interface SeemsAsk<TCtx = unknown> {
 	runner:ArcRunner<TCtx>;
-	mind:Mind<TCtx> | null;
+	mind?:Mind<TCtx>;
 	/** The question, its holes filled: `Cliff seems too high to climb`. */
 	question:string;
 	/** What it names, by id, with the asker's name for each. */
@@ -46,7 +47,7 @@ export class SeemsFeature<TCtx = unknown> extends Feature<TCtx> {
 	private _options:SeemsOptions<TCtx> = {};
 
 	public configure(options:SeemsOptions<TCtx>):this {
-		this._options = { ...this._options, ...options };
+		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
 
@@ -95,7 +96,7 @@ export class SeemsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The library's sections, each switched off `undefined`: what the host says each named thing is, how the asker sees it, what it remembers of it. */
-	private async defaults({ runner, mind, named }:SeemsAsk<TCtx>):Promise<Record<string, string | undefined>> {
+	private async defaults({ runner, mind, named }:SeemsAsk<TCtx>):Promise<{ [key:string]:string | undefined }> {
 		const { examine = true, sight = true, recall = true } = this._options;
 		const world = this.director.world;
 		const self = world?.find(runner.voice.id);
@@ -115,7 +116,7 @@ export class SeemsFeature<TCtx = unknown> extends Feature<TCtx> {
 		return {
 			examine: said.length > 0 ? `What they are:\n${said.join('\n')}` : undefined,
 			sight: seen.length > 0 ? `What you see:\n${seen.join('\n')}` : undefined,
-			recall: memories.length > 0 ? `What you remember:\n${[...new Set(memories)].join('\n')}` : undefined,
+			recall: memories.length > 0 ? `What you remember:\n${uniq(memories).join('\n')}` : undefined,
 		};
 	}
 }

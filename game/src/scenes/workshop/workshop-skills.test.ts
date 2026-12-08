@@ -2,6 +2,7 @@ import { type Bounds, captureWorld, GameObject, restoreWorld, saveWorld, SIDE_OF
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ArcDirector, arcSteps, arcToJSON, type Arc, type ArcResult, type DirectorJSON, type LandSurveyOptions, parseArc, parseArcText, showNamingText } from 'arc-director';
+import { range, sumBy } from 'arc-director/utils';
 import { Named } from '../../engine/components';
 import { DemoWorld } from '../../engine/demo-world';
 import { respawn } from '../../engine/game-save';
@@ -125,7 +126,7 @@ describe('workshop skills', () => {
 		const { director } = await workshop();
 		const { mind } = director.gamemaster('Gamemaster')!;
 		const picked = (query:string):string | undefined => director.getSkills()!.recalled(mind!, { query })?.rows[0]?.match(/^Skill, (\w+)/)?.[1];
-		const asked:Readonly<Record<string, string>> = {
+		const asked:{ readonly [name:string]:string } = {
 			'Build me a walled town.': 'town',
 			'Build a fortress!': 'castle',
 			'Make a quest about escorting a merchant through a forest of monsters that attack us.': 'quest',
@@ -208,7 +209,7 @@ describe('workshop skills', () => {
 		const gap = (a:Bounds, b:Bounds):number => Math.hypot(Math.max(a.minX - b.maxX, b.minX - a.maxX, 0), Math.max(a.minZ - b.maxZ, b.minZ - a.maxZ, 0));
 		const { world, run, box } = await setUp();
 		assert.match(await run('spawn(Cottage, count=8, formation=scatter, paces=6, from=Player)'), /^made Cottage1/);
-		const cottages = Array.from({ length: 8 }, (none, i) => `Cottage${i + 1}`).filter((id) => findObject(world, id)).map(box);
+		const cottages = range(8).map((i) => `Cottage${i + 1}`).filter((id) => findObject(world, id)).map(box);
 		assert.ok(cottages.length >= 6, `${cottages.length} cottages`);
 		// Measured inside their walls: 5 paces less the walls' half cells.
 		assert.ok(cottages.every((a) => cottages.every((b) => a === b || gap(a, b) >= 4)), 'no two near');
@@ -243,7 +244,7 @@ describe('workshop skills', () => {
 		addPlayer(world);
 		const doors = ():string[] => world.terrain.chunks.flatMap((c) => c.entities.filter((e) => e.def === 'door').map((e) => e.name ?? ''));
 		const houses = ():string[] => world.objects.filter((go) => go.getComponent(Interior) && !go.getComponent(Interior)!.room).map((go) => go.id);
-		const walls = ():number => world.terrain.chunks.reduce((n, c) => n + c.tiles.filter((t) => t.def === 'wood_wall').length, 0);
+		const walls = ():number => sumBy(world.terrain.chunks, (c) => c.tiles.filter((t) => t.def === 'wood_wall').length);
 		assert.equal((await run('spawn(House, as=Lodge, from=Player, toward=south, distance=4, width=6, depth=5, facing=south)')).status, 'ok');
 		const built = walls();
 		assert.equal((await run('move(Lodge, from=Player, toward=south, distance=4, facing=north)')).status, 'ok');
@@ -255,7 +256,7 @@ describe('workshop skills', () => {
 	it('puts a window and a back door in a house it built, still one house, and takes them out with it', async () => {
 		const { world, enact: run } = await workshop();
 		addPlayer(world);
-		const count = (def:string):number => world.terrain.chunks.reduce((n, c) => n + c.tiles.filter((t) => t.def === def).length, 0);
+		const count = (def:string):number => sumBy(world.terrain.chunks, (c) => c.tiles.filter((t) => t.def === def).length);
 		assert.equal((await run('spawn(House, as=Lodge, from=Player, toward=south, distance=4, width=6, depth=5, facing=south)')).status, 'ok');
 		const made = await run('spawn(Window, against=[Lodge, east])\nspawn(Door, as=BackDoor, against=[Lodge, back])');
 		assert.equal(made.status, 'ok', showNamingText(made.reason ?? ''));

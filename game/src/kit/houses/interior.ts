@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Component, inBounds, MeshRenderer, type Bounds, type GameObject, type Side } from '@arc-director/kindling';
+import { maxBy } from 'arc-director/utils';
 import { Lock, Named, idOf } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
 import { passageWhereabouts } from '../../world/passages';
@@ -48,7 +49,7 @@ const areaOf = ({ minX, maxX, minZ, maxZ }:Bounds):number => (maxX - minX) * (ma
 /** The side of `bounds` that `x`, `z` lies farthest past, and how far: below 0 inside them. */
 export function sidePast({ minX, maxX, minZ, maxZ }:Bounds, x:number, z:number):{ side:Side; by:number } {
 	const past:{ side:Side; by:number }[] = [{ side: 'north', by: minZ - z }, { side: 'south', by: z - maxZ }, { side: 'east', by: x - maxX }, { side: 'west', by: minX - x }];
-	return past.reduce((most, one) => (one.by > most.by ? one : most));
+	return maxBy(past, (one) => one.by)!;
 }
 
 /** Which of its house's walls `x`, `z` is in, as a door or a window is; none elsewhere. */

@@ -41,8 +41,8 @@ const memory = {
 
 const KEY = 'arc-director.prefs.v1';
 
-function stored():Record<string, unknown> {
-	return JSON.parse(store.get(KEY) ?? '{}') as Record<string, unknown>;
+function stored():{ [key:string]:unknown } {
+	return JSON.parse(store.get(KEY) ?? '{}') as { [key:string]:unknown };
 }
 
 beforeEach(() => {

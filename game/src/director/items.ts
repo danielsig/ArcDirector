@@ -1,5 +1,5 @@
 import { Time, type GameObject } from '@arc-director/kindling';
-import { showNamingText, type Deal, type ItemOutcome, type ItemState, type NamingText, type Outcome, type Transfer, wordKey } from 'arc-director';
+import { showNamingText, TransferKind, type Deal, type ItemOutcome, type ItemState, type NamingText, type Outcome, type Transfer, wordKey } from 'arc-director';
 import { Companion, HumanBody, Appearance, Lock, MarketplaceNPC, Named, Wallet, idOf } from '../engine/components';
 import { Container, Item, Pickupable } from '../items/item-components';
 import {
@@ -172,11 +172,12 @@ function keepsAtFeet(from:GameObject, to:GameObject):boolean {
  * what else changes hands with it: an item leaving `to` in the same trade frees a slot.
  */
 export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject>):NamingText | undefined {
-	const { verb, thing, from, to } = move;
+	const { verb, thing, kind, to } = move;
 	// From nothing it is made (a quest's escrowed reward paid out): gold, or any item the game knows.
-	if (from === null) {
+	if (kind === TransferKind.Make) {
 		return isGold(thing) || defNamed(thing) ? undefined : (name) => `there is no such thing as ${name(thing)}`;
 	}
+	const from = move.from!;
 	if (verb === 'pick_up') {
 		return takeRefusal(to!, move.itemID ?? thing, from);
 	}
@@ -213,7 +214,7 @@ export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject
 		return unwanted;
 	}
 	// Into nothing it is deleted, and made again from its kind: what a container holds would be lost with it.
-	if (to === null && stock.Container?.contents.length) {
+	if (kind === TransferKind.Destroy && stock.Container?.contents.length) {
 		return (name) => `${name(thing)} holds things: empty it first`;
 	}
 	// A whole stack leaving `to` in the same trade frees its slot first.
@@ -317,11 +318,12 @@ function unmake(from:GameObject, move:Transfer<GameObject>):()=>void {
  * take it back. A pick-up or a drop is alone in its deal, so nothing after it can fail and its undo never runs.
  */
 export function doTransfer(host:GameHost, move:Transfer<GameObject>):()=>void {
-	const { verb, thing, from, to } = move;
-	if (from === null) {
+	const { verb, thing, kind, to } = move;
+	if (kind === TransferKind.Make) {
 		return make(to!, thing, countOf(move), move.state);
 	}
-	if (to === null) {
+	const from = move.from!;
+	if (kind === TransferKind.Destroy) {
 		return unmake(from, move);
 	}
 	if (verb === 'pick_up') {

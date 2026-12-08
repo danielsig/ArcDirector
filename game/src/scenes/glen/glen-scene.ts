@@ -1,5 +1,6 @@
 import { distanceXZ, type GameObject } from '@arc-director/kindling';
 import { Feeling, type Kit, wordKey } from 'arc-director';
+import { sumBy } from 'arc-director/utils';
 import { Belly } from '../../engine/Belly';
 import { Celebrating, HumanBody } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
@@ -218,10 +219,7 @@ function feeHeld(world:DemoWorld):number {
 	if (!keeper) {
 		return 0;
 	}
-	const goods = listCarried(keeper).reduce((sum, it) => {
-		const worth = worthOf(it.defID) ?? 0;
-		return sum + worth * it.count;
-	}, 0);
+	const goods = sumBy(listCarried(keeper), (it) => (worthOf(it.defID) ?? 0) * it.count);
 	return coinsOf(keeper) + goods;
 }
 
@@ -260,7 +258,7 @@ function mayThink(host:GameHost, id:string):boolean {
  * What the glen keeps as it runs, saved with the game: whether the Forager was woken to start the errand, and the
  * farthest each leg of the way has been, so closing in reads as progress from wherever it started.
  */
-type Glen = { wokeForager:boolean; legStarts:Record<string, number> };
+type Glen = { wokeForager:boolean; legStarts:{ [name:string]:number } };
 
 function wakeForagerOnce(host:GameHost):void {
 	const state = host.sceneState<Glen>();

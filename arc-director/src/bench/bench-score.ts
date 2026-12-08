@@ -1,4 +1,6 @@
 import type { Sampling } from '../inference/provider.js';
+import { avg, range, sum, sumBy, uniq } from '../utils/collections.js';
+import { clamp } from '../utils/numbers.js';
 
 /** How hard a case is, 1 to 3. Each bench says what makes its cases harder. */
 export type BenchLevel = 1 | 2 | 3;
@@ -21,7 +23,7 @@ export type SkillScore = { right:number; harmful:number; total:number; mean:numb
 
 export type BenchScore = {
 	/** Outcomes per skill. */
-	skills:Record<string, SkillScore>;
+	skills:{ [key:string]:SkillScore };
 	/** Outcomes per {@link BenchLevel}. */
 	levels:Record<BenchLevel, SkillScore>;
 	/** Every trial: the bench's score. Doing nothing scores 0. */
@@ -79,7 +81,7 @@ export async function runBench(trials:BenchTrial[], { onTrial, parallel = 1, rep
 	const t0 = performance.now();
 	const rounds = quick ? 1 : Math.max(1, Math.round(repeats));
 	// Skills listed in trial order, however the trials finish.
-	const names = [...new Set(trials.map((t) => t.skill))];
+	const names = uniq(trials.map((t) => t.skill));
 	const total = quick ? names.length * 2 : trials.length * rounds;
 	let failed = 0;
 	let error:string | undefined;
@@ -124,15 +126,15 @@ export async function runBench(trials:BenchTrial[], { onTrial, parallel = 1, rep
 	};
 	const jobs = quick
 		? names.map((skill) => () => climb(skill))
-		: Array.from({ length: rounds }, () => trials).flat().map((trial) => () => attempt(trial));
+		: range(rounds).flatMap(() => trials).map((trial) => () => attempt(trial));
 	let next = 0;
 	const worker = async ():Promise<void> => {
 		while (next < jobs.length) {
 			await jobs[next++]();
 		}
 	};
-	const workers = Math.max(1, Math.min(parallel, jobs.length));
-	await Promise.all(Array.from({ length: workers }, worker));
+	const workers = clamp(parallel, 1, jobs.length);
+	await Promise.all(range(workers).map(worker));
 	const skills = Object.fromEntries(names.map((skill) => {
 		const score = tally(ran.filter((r) => r.trial.skill === skill));
 		return [skill, quick ? { ...score, mean: climbed.get(skill) ?? 0 } : score];
@@ -145,7 +147,7 @@ export async function runBench(trials:BenchTrial[], { onTrial, parallel = 1, rep
 	return {
 		skills,
 		levels,
-		total: quick ? { ...all, mean: names.length > 0 ? names.reduce((sum, skill) => sum + skills[skill].mean, 0) / names.length : 0 } : all,
+		total: quick ? { ...all, mean: avg(names.map((skill) => skills[skill].mean)) ?? 0 } : all,
 		repeats: rounds,
 		msPerTrial: ran.length > 0 ? ms / ran.length : 0,
 		wallMs: performance.now() - t0,
@@ -170,14 +172,14 @@ function tally(ran:Ran[]):SkillScore {
 	const runs = [...byCase.values()];
 	// The variance of a mean of case means: each case's sample variance over its own runs, averaged in.
 	const se = runs.length > 0 && runs.every((xs) => xs.length > 1)
-		? Math.sqrt(runs.reduce((sum, xs) => sum + variance(xs) / xs.length, 0)) / runs.length
+		? Math.sqrt(sumBy(runs, (xs) => variance(xs) / xs.length)) / runs.length
 		: undefined;
-	const mean = total > 0 ? ran.reduce((sum, r) => sum + r.score, 0) / total : 0;
+	const mean = avg(ran.map((r) => r.score)) ?? 0;
 	return { right, harmful, total, mean, ...se === undefined ? {} : { se } };
 }
 
 /** Sample variance (n − 1). */
 function variance(xs:number[]):number {
-	const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
-	return xs.reduce((sum, x) => sum + (x - mean) ** 2, 0) / (xs.length - 1);
+	const mean = sum(xs) / xs.length;
+	return sumBy(xs, (x) => (x - mean) ** 2) / (xs.length - 1);
 }

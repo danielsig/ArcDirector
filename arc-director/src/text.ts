@@ -8,7 +8,7 @@ export function pascalCase(name:string):string {
 	return name
 		.split(/[\s_-]+/)
 		.filter(Boolean)
-		.map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+		.map(upperFirst)
 		.join('');
 }
 
@@ -35,4 +35,14 @@ export function wordKey(text:string):string {
 /** Whether two names or lines are the same words ({@link wordKey}): `Night Guild` and `NightGuild`. */
 export function sameWords(a:string, b:string):boolean {
 	return wordKey(a) === wordKey(b);
+}
+
+/** `text` with its first letter in capitals: `iron gate` as `Iron gate`. */
+export function upperFirst(text:string):string {
+	return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** `text` with its first letter in lowercase: `IronGate` as `ironGate`. */
+export function lowerFirst(text:string):string {
+	return text.charAt(0).toLowerCase() + text.slice(1);
 }

@@ -20,7 +20,7 @@ export type Land = { surface:Surface; height:number; flow?:XZ; /** Meters the su
  * Height in tiles of the land beyond each edge tile, per side: north and south west to east, east and west north
  * to south. A missing entry keeps the edge tile's own height.
  */
-export type OutskirtHeights = Partial<Record<Side, (number | undefined)[]>>;
+export type OutskirtHeights = { [side in Side]?:(number | undefined)[] };
 
 /** A stretch of the outskirts: one land over a box, and which way is away from the map. */
 export type LandRect = Land & Bounds & { out:XZ };

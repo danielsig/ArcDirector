@@ -15,6 +15,7 @@ import type { CrowdSettings, MoveOpts } from './mover.js';
 import { groupGoal, noWayTo, type RouteGoal } from './route.js';
 import { missingPart, worldVerbs, type WorldVerbTools } from './world-verbs.js';
 import { RESERVED_TAGS, type HostWorld } from './world-types.js';
+import { defined } from '../utils/collections.js';
 
 type Kernels = ReturnType<KernelSource<unknown>> | undefined;
 
@@ -42,11 +43,11 @@ export type WorldVerbsOptions<TCtx = unknown> = {
 export class WorldVerbsFeature<TCtx = unknown> extends Feature<TCtx> {
 	private readonly _options:WorldVerbsOptions<TCtx> = {};
 	/** The stock handlers, and the world they were made for. */
-	private _handlers:{ world:HostWorld<unknown>; verbs:Record<string, VerbHandler<TCtx>> } | undefined;
+	private _handlers:{ world:HostWorld<unknown>; verbs:{ [verb:string]:VerbHandler<TCtx> } } | undefined;
 	private readonly _more = new Map<string, (tools:WorldVerbTools<TCtx>)=>VerbHandler<TCtx>>();
 
 	public configure(options:WorldVerbsOptions<TCtx>):this {
-		Object.assign(this._options, options);
+		Object.assign(this._options, defined(options));
 		return this;
 	}
 
@@ -69,7 +70,7 @@ export class WorldVerbsFeature<TCtx = unknown> extends Feature<TCtx> {
 			return undefined;
 		}
 		if (this._handlers?.world !== world) {
-			const verbs = worldVerbs<TCtx>({ director, world, mover: internalsOf(director).dispatcher.mover, more: this._more }) as Record<string, VerbHandler<TCtx>>;
+			const verbs = worldVerbs<TCtx>({ director, world, mover: internalsOf(director).dispatcher.mover, more: this._more }) as { [verb:string]:VerbHandler<TCtx> };
 			this._handlers = { world, verbs };
 		}
 		return this._handlers.verbs[verb];

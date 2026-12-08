@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { clamp, range, toMap } from 'arc-director/utils';
 import type { GoalColor, HudModel } from './hud-model';
 import HudBurst from './HudBurst.vue';
 import { usePrefs } from './use-prefs';
@@ -43,7 +44,7 @@ const RUNES = [
 /** The gold setting's points: four, six or eight in turn. */
 function points(o:Orb):number[] {
 	const n = 4 + (o.index % 3) * 2;
-	return Array.from({ length: n }, (element, i) => (i / n) * 360);
+	return range(n).map((i) => (i / n) * 360);
 }
 
 /** Circumference of the setting's ring, which fills with the goal's own progress. */
@@ -73,7 +74,7 @@ const bursting = ref(new Set<string>());
 const timers = new Set<ReturnType<typeof setTimeout>>();
 
 watch(orbs, (now, before) => {
-	const was = new Map(before.map(o => [o.key, o.done]));
+	const was = toMap(before, (o) => o.key, (o) => o.done);
 	for (const o of now) {
 		if (!o.done || was.get(o.key) !== false) continue;
 		bursting.value.add(o.key);
@@ -140,7 +141,7 @@ function layout():void {
 		top = bottom + CLEAR;
 	}
 	const width = widthWith(n, line);
-	const x = Math.max(left + CLEAR, Math.min(right - CLEAR - width, mid - width / 2));
+	const x = clamp(mid - width / 2, left + CLEAR, right - CLEAR - width);
 	place.value = { left: Math.round(x), top: Math.round(top), line: Math.floor(line) };
 }
 

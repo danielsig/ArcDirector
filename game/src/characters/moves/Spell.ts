@@ -1,6 +1,7 @@
 import { isLiving } from '../../director/names';
 import { fireball, FIREBALL_SPEED, healLight, lightning, RELEASE_GRACE, type Cast, type Outcome } from '../../render/spell-fx';
 import { THREE, MeshRenderer, ease, holdAt, palmOf, type GameObject, type HeldPose, type SfxHandle, HeldProps, cueAt, cueAtPoint, type SfxName, aheadOf, heldPose, inWorld, pointOn, stanceOf, PoseMove } from './pose-body';
+import { clamp } from 'arc-director/utils';
 
 type SpellSounds = { gather:SfxName; loose?:SfxName; hit:SfxName; miss:SfxName };
 /**
@@ -10,7 +11,7 @@ type SpellSounds = { gather:SfxName; loose?:SfxName; hit:SfxName; miss:SfxName }
  * for a heal.
  * Its sounds: gathering, as it is loosed (at the caster), and where it lands on a hit or a miss.
  */
-const SPELLS:Record<string, { fx:(scene:THREE.Object3D, cast:Cast)=>void; speed?:number; hold:HeldPose; sound:SpellSounds }> = {
+const SPELLS:{ [id:string]:{ fx:(scene:THREE.Object3D, cast:Cast)=>void; speed?:number; hold:HeldPose; sound:SpellSounds } } = {
 	hex: { fx: fireball, speed: FIREBALL_SPEED, hold: heldPose([0.149, 0.804, -0.158], [-68.2, 90, 0], [0.146, 0.653, -0.197]), sound: { gather: 'fireCast', loose: 'fireThrow', hit: 'fireHit', miss: 'fireHit' } },
 	smite: { fx: lightning, hold: heldPose([0.243, 0.742, -0.141], [101.3, 15, 180], [0.082, 0.707, -0.138]), sound: { gather: 'sparkCast', hit: 'thunder', miss: 'thunder' } },
 	heal: { fx: healLight, hold: heldPose([0.188, 0.864, -0.165], [161.6, -45, -180], [0.081, 0.881, -0.053]), sound: { gather: 'healCast', hit: 'healLand', miss: 'fizzle' } },
@@ -21,7 +22,7 @@ const CAST_HOLD = 0.15;
 const CAST_LOWER = 0.4;
 
 /** A spell under way; `gathering` is its gathering sound, playing until it is settled. */
-type Casting = { spell:(typeof SPELLS)[string]; t0:number; windUp:number; target:GameObject; outcome?:Outcome; gathering?:SfxHandle | null };
+type Casting = { spell:(typeof SPELLS)[string]; t0:number; windUp:number; target:GameObject; outcome?:Outcome; gathering?:SfxHandle | undefined };
 
 /**
  * Casting with the staff in the right hand: the hand comes up ahead of the shoulder, the staff's head toward the
@@ -108,7 +109,7 @@ export class Spell extends PoseMove<Casting> {
 		}
 		const weight = Math.min(
 			ease.inOutSine(Math.min(1, t / Math.min(CAST_RAISE, cast.windUp / 2))),
-			1 - ease.inOutSine(THREE.MathUtils.clamp((t - end) / CAST_LOWER, 0, 1)),
+			1 - ease.inOutSine(clamp((t - end) / CAST_LOWER, 0, 1)),
 		);
 		const toward = pointOn(cast.target, 0).sub(pointOn(this.go, 0)).setY(0);
 		const ahead = toward.lengthSq() > 0.01 ? toward.normalize() : aheadOf(this.go, 1);

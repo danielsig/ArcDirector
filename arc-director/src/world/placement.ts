@@ -6,6 +6,7 @@ import { axesOf, poseOf } from './lookup.js';
 import { add, distance, dot, unit } from './vec.js';
 import { Medium, type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
 import type { Repel } from './worldbuilding-types.js';
+import { range } from '../utils/collections.js';
 
 /**
  * What a step asks of where one thing goes, by IDs and words as written ({@link Placement} holds the same as entities):
@@ -239,7 +240,7 @@ export function rectsOf(axes:Axes, pose:Pose, shapes:readonly Shape[], path?:rea
 	if (path) {
 		return path.slice(1).flatMap((to, i) => {
 			const steps = Math.max(1, Math.ceil(distance(path[i], to)));
-			return Array.from({ length: steps + 1 }, (none, k) => rectsOf(axes, { point: path[i].map((v, j) => v + ((to[j] - v) * k) / steps) }, shapes)).flat();
+			return range(steps + 1).map((k) => rectsOf(axes, { point: path[i].map((v, j) => v + ((to[j] - v) * k) / steps) }, shapes)).flat();
 		});
 	}
 	const ways = groundAxes(axes).flatMap((way) => [way, way.map((v) => -v)]);

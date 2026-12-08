@@ -1,7 +1,7 @@
 import type { LocalCoord, XZ } from '@arc-director/kindling';
 import type * as THREE from 'three';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
-import { finishYMesh, makeYBuf, pushYPoly, pushYTri, type YBuf } from '../../render/ground-mesh';
+import { finishYMesh, makeYBuf, pushYPoly, pushYTri, riverBedY, type Height, type YBuf } from '../../render/ground-mesh';
 import { toonWaterMat, SURFACE_ORDER, type NatureMaps } from '../../render/nature';
 import { CELL_SIZE } from '../../world/constants';
 import type { DemoChunk } from '../../world/demo-chunk';
@@ -39,7 +39,7 @@ function fillWaterSheet(
 	terrain:GlyphTerrain,
 	chunk:DemoChunk,
 	cells:LocalCoord[],
-	y:number,
+	y:Height,
 	shoreAt:(x:number, z:number)=>number,
 ):void {
 	const ox = chunk.worldOriginX();
@@ -116,13 +116,14 @@ function addWater(group:THREE.Group, terrain:GlyphTerrain, chunk:DemoChunk, cell
 	const shoreAt = (x:number, z:number):number => shoreAmt(terrain, x, z);
 	const lower = makeYBuf();
 	const upper = makeYBuf();
-	fillWaterSheet(lower, terrain, chunk, cells, WATER_LOWER_Y, shoreAt);
+	fillWaterSheet(lower, terrain, chunk, cells, (x, z) => riverBedY(WATER_LOWER_Y, shoreAt(x, z)), shoreAt);
 	fillWaterSheet(upper, terrain, chunk, cells, WATER_UPPER_Y, shoreAt);
 	if (lower.v === 0) {
 		return;
 	}
 	group.add(finishYMesh(lower, toonWaterMat(nature.water, 'lower'), true));
-	const surface = finishYMesh(upper, toonWaterMat(nature.water, 'upper'), true);
+	// Only the bed takes shadows: the surface is lit as open water, and a shadow shows on the bed through it.
+	const surface = finishYMesh(upper, toonWaterMat(nature.water, 'upper'), false);
 	surface.renderOrder = SURFACE_ORDER;
 	group.add(surface);
 }

@@ -25,6 +25,8 @@ import { BearingMode, type SeenObject, type Sight, type SightClause, type SightO
 import { CARRIED_SALIENCE, sightSalience } from './salience.js';
 import { asMadeOut, bearingText, DEFAULT_SIGHT, DEFAULT_SIGHT_RANGE, sightingOf, formatMeasure, formatSightClauses, joinSightClauses, madeOut, mergeHiveClauses, orderSightClauses, quantizeDistance, sightClarityAt, sightTier, type SightField, type SightRange, type SightTier } from './sight.js';
 import { builtinStringifiers, proximityPairStringifier, tagCrowdStringifier } from './stringifiers.js';
+import { defined, sortBy, toMap, uniq } from '../utils/collections.js';
+import { upperFirst } from '../text.js';
 
 /** How straight ahead a thing is looked at: within 18 degrees. */
 const LOOKED_AT_COS = Math.cos(Math.PI / 10);
@@ -96,11 +98,6 @@ export type SightOptions<TCtx = unknown> = {
 /** Most things `find` names at once where `withSight({ findLimit })` says nothing. */
 const DEFAULT_FIND_LIMIT = 20;
 
-/** A noticed tag as a kind `find` takes: `tree` is `Tree`. */
-function kindName(tag:string):string {
-	return tag.charAt(0).toUpperCase() + tag.slice(1);
-}
-
 /** One way a tag is noticed (`withSight({ notice })`): while `when` holds for the one looking, with `note` on its row. */
 export interface NoticeRule<TCtx = unknown> {
 	/** A watch as the one looking sees the world (`'isCarrying(me, "Axe")'`), or a test of its context. */
@@ -129,7 +126,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	private readonly _looks = new Map<string, Sight | undefined>();
 
 	public configure(options:SightOptions<TCtx>):this {
-		Object.assign(this._options, options);
+		Object.assign(this._options, defined(options));
 		return this;
 	}
 
@@ -204,12 +201,12 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		const runner = internalsOf(this.director).runners.rows.get(snap.self.id)?.runner;
 		let view:Catalog | undefined;
 		const viewOnce = ():Catalog | undefined => (view ??= runner && internalsOf(this.director).watches.catalog(runner, ctx));
-		// Each noticed tag's first rule that holds, null where none does.
-		const held = new Map<string, NoticeRule<TCtx> | null>();
-		const ruleOf = (tag:string):NoticeRule<TCtx> | null => {
+		// Each noticed tag's first rule that holds, nothing where none does.
+		const held = new Map<string, NoticeRule<TCtx> | undefined>();
+		const ruleOf = (tag:string):NoticeRule<TCtx> | undefined => {
 			if (!held.has(tag)) {
 				const rules = notice[tag];
-				held.set(tag, (typeof rules === 'object' ? rules : [{ when: rules }]).find((rule) => isConditionMet(rule.when, ctx, viewOnce)) ?? null);
+				held.set(tag, (typeof rules === 'object' ? rules : [{ when: rules }]).find((rule) => isConditionMet(rule.when, ctx, viewOnce)));
 			}
 			return held.get(tag)!;
 		};
@@ -368,7 +365,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		const scores = new Map<string, number>();
 		const salience = new Map<string, number>();
 		// What of each thing it makes out lasts, by id: what its memory compares with what it last saw.
-		const states = new Map<string, Readonly<Record<string, string>>>();
+		const states = new Map<string, { readonly [key:string]:string }>();
 		// Where each thing that is no character was made out, and what each seer finds gone from where it last saw it.
 		const points = new Map<string, Vec>();
 		const gone:MemoryRecord[] = [];
@@ -436,12 +433,12 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	 */
 	private hiddenLine(hidden:readonly SeenObject[]):string {
 		const tags = this.noticedTags();
-		const counts = new Map(tags.map((tag) => [tag, 0]));
+		const counts = toMap(tags, (tag) => tag, () => 0);
 		for (const o of hidden) {
 			const tag = o.tags.find((t) => counts.has(t))!;
 			counts.set(tag, counts.get(tag)! + 1);
 		}
-		const kinds = tags.filter((tag) => counts.get(tag)! > 0).map((tag) => `${counts.get(tag)} ${kindName(tag)}`);
+		const kinds = tags.filter((tag) => counts.get(tag)! > 0).map((tag) => `${counts.get(tag)} ${upperFirst(tag)}`);
 		return `Hidden from you: ${kinds.join(', ')}. To work with any of them, first call the tool find(kind), before you write your Arc: it names them. Only then can you remove or use them.`;
 	}
 
@@ -454,7 +451,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	private get findTool():ToolSpec<TCtx> {
 		return {
 			description: 'Names the things of a kind hidden from your sight, each with where it is; near= a thing in your sight to start from: find(kind=Rock, near=Gate)',
-			parameters: { type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: { type: 'string', enum: this.noticedTags().map(kindName) }, near: { type: 'string' } } },
+			parameters: { type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: { type: 'string', enum: this.noticedTags().map(upperFirst) }, near: { type: 'string' } } },
 			offered: (mind) => mind.owner instanceof Gamemaster && this.noticedTags().length > 0,
 			isKeptWhole: true,
 			handler: (ctx, args, mind) => this.find(mind, ctx, args),
@@ -483,8 +480,8 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 			return `No ${near} in your sight.`;
 		}
 		const from = start?.point ?? look.self.point;
-		const kind = kindName(tag!);
-		const named = [...rows].sort((a, b) => distance(a.point, from) - distance(b.point, from)).slice(0, this._options.findLimit ?? DEFAULT_FIND_LIMIT);
+		const kind = upperFirst(tag!);
+		const named = sortBy(rows, (row) => distance(row.point, from)).slice(0, this._options.findLimit ?? DEFAULT_FIND_LIMIT);
 		const axes = this.format.axes;
 		const unit = this.unitName ?? DEFAULT_SIGHT.unitName;
 		const told = named.map((o) => {
@@ -580,7 +577,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		const name = (id:string):string => mind.nameOf(id) || id;
 		const running = step ? [stepDoing(step, this.director.verbs, name)] : [];
 		// A pose being entered is its step's words and the pose's alike: said once.
-		return [...new Set([...running, ...internalsOf(this.director).features.flatMap((feature) => feature.doing(id, name))])].join(', ') || undefined;
+		return uniq([...running, ...internalsOf(this.director).features.flatMap((feature) => feature.doing(id, name))]).join(', ') || undefined;
 	}
 
 	/** Whose thing `id` is by the world (`transfers.getOwner`), in `mind`'s words: `yours` when its voice owns it, else `Bram's`. */
@@ -670,7 +667,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!world || !from || ctx === undefined) {
 			return undefined;
 		}
-		const rows = new Map((this._options.look?.(ctx).objects ?? []).map((o) => [o.id, o]));
+		const rows = toMap(this._options.look?.(ctx).objects ?? [], (o) => o.id);
 		return (id) => {
 			const row = rows.get(id);
 			const point = row?.point ?? poseOf(world, id)?.point;

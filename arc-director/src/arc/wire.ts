@@ -18,8 +18,8 @@ function stepsJSON(arc:Arc, verbs:VerbRegistry | undefined):unknown[] {
 	return arc.map((step) => stepJSON(step, verbs));
 }
 
-function stepJSON(step:Step, verbs:VerbRegistry | undefined):Record<string, unknown> {
-	const out:Record<string, unknown> = { ...step.let ? { let: step.let } : {}, verb: step.verb };
+function stepJSON(step:Step, verbs:VerbRegistry | undefined):{ [key:string]:unknown } {
+	const out:{ [key:string]:unknown } = { ...step.let ? { let: step.let } : {}, verb: step.verb };
 	if (step.verb === CHOOSE_VERB) {
 		if (step.args.goal !== undefined) {
 			out.goal = step.args.goal;

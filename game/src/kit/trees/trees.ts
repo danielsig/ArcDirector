@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hash, lathe, ToonMaterial, tube } from '@arc-director/kindling';
+import { clamp, range } from 'arc-director/utils';
 import type { ChunkEntity, DemoChunk } from '../../world/demo-chunk';
 import { BoxCollider, Named } from '../../engine/components';
 import { Deposit, DEPOSITS } from '../deposits/deposits';
@@ -102,7 +103,7 @@ function canopy(clumps:Clump[], center:THREE.Vector3, dark:THREE.Color, light:TH
 			n.multiplyScalar(0.3).addScaledVector(crown, 0.7).normalize();
 			nrm.setXYZ(i, n.x, n.y, n.z);
 			const height = (p.y - minY) / Math.max(0.01, maxY - minY);
-			const t = THREE.MathUtils.clamp(height * 0.75 + n.y * 0.25 + tint, 0, 1);
+			const t = clamp(height * 0.75 + n.y * 0.25 + tint, 0, 1);
 			color.copy(dark).lerp(light, t * t * (3 - 2 * t));
 			col[i * 3] = color.r;
 			col[i * 3 + 1] = color.g;
@@ -185,7 +186,7 @@ function pineTier(y:number, height:number, radius:number, turn:number, t:number)
 			n.normalize();
 		}
 		nrm.push(n.x, n.y, n.z);
-		color.copy(PINE_DARK).lerp(PINE_LIGHT, THREE.MathUtils.clamp(shade * (0.55 + 0.45 * t), 0, 1));
+		color.copy(PINE_DARK).lerp(PINE_LIGHT, clamp(shade * (0.55 + 0.45 * t), 0, 1));
 		col.push(color.r, color.g, color.b);
 	};
 	for (let i = 0; i < rim.length; i++) {
@@ -281,7 +282,7 @@ function build():Built {
 	const pine:TreePart[][][] = [];
 	for (let tiers = PINE_TIERS.sapling; tiers <= PINE_TIERS.grown; tiers++) {
 		const trunk = pineTrunk(tiers);
-		pine[tiers] = Array.from({ length: TREE_VARIANTS }, (unused, v) => [{ geom: trunk, mat: bark }, { geom: pineCanopy(v + 1, tiers), mat: leaves }]);
+		pine[tiers] = range(TREE_VARIANTS).map((v) => [{ geom: trunk, mat: bark }, { geom: pineCanopy(v + 1, tiers), mat: leaves }]);
 	}
 	const farCrowns = oak.map((parts, v) => ({ geom: oakCanopy(v + 1, 1), mat: leaves }));
 	const stump = stumpParts();

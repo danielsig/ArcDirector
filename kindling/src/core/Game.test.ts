@@ -91,8 +91,8 @@ describe('Game.tick', () => {
 		const world = new World();
 		const game = new Game(world);
 		assert.equal(game.world, world);
-		assert.equal(game.renderer, null);
-		assert.equal(game.canvas, null);
+		assert.equal(game.renderer, undefined);
+		assert.equal(game.canvas, undefined);
 	});
 });
 

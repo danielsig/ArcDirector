@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { bevelBox, Component, GameObject, mergeParts, register, solidMesh, yawToForward, type PosedPart } from '@arc-director/kindling';
+import { groupBy, maxBy, minBy, range } from 'arc-director/utils';
 import { BoxCollider, Named } from '../../engine/components';
 import { Furniture } from '../furniture/furniture';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
@@ -16,7 +17,7 @@ import { thingAt, type Thing } from '../thing';
 /** A stall's look, by its def. `bench` adds a bench before the counter that customers sit on (restaurant stalls). */
 type StallStyle = { canvas:number; stripe:number; bench?:boolean; shelf?:boolean };
 
-const STALL_STYLES:Record<string, StallStyle> = {
+const STALL_STYLES:{ [name:string]:StallStyle } = {
 	stall_baker: { canvas: 0xd45a3a, stripe: 0xf0e0a8 },
 	stall_weaver: { canvas: 0xc45a8a, stripe: 0xf5d4dc },
 	stall_potter: { canvas: 0xe8c040, stripe: 0xfff3c0 },
@@ -28,7 +29,7 @@ const STALL_STYLES:Record<string, StallStyle> = {
 /** A shop counter's look, by its def: the boards, the front panels' paint, and what lines the front. */
 type CounterStyle = { wood:number; shelf?:boolean };
 
-const COUNTER_STYLES:Record<string, CounterStyle> = {
+const COUNTER_STYLES:{ [name:string]:CounterStyle } = {
 	counter_apothecary: { wood: 0x3e2a1e, shelf: true },
 	counter_toys: { wood: 0xc49a5a, shelf: true },
 };
@@ -107,7 +108,7 @@ function stripedAwning(paint:StallStyle):THREE.BufferGeometry {
 			col.push(c.r, c.g, c.b);
 			return pos.length / 3 - 1 - base;
 		};
-		const valanceRow = (v:number, t:number, z:number):number[] => Array.from({ length: nu + 1 }, (element, i) => {
+		const valanceRow = (v:number, t:number, z:number):number[] => range(nu + 1).map((i) => {
 			const u = (s + i / nu) / stripes;
 			const tongue = t < 1 ? 1 : 0.5 + 0.5 * Math.sin(Math.PI * (i / nu));
 			return vertex((u - 0.5) * width, roofY(u, v) - valance * t * tongue, z);
@@ -115,7 +116,7 @@ function stripedAwning(paint:StallStyle):THREE.BufferGeometry {
 		rows.push(valanceRow(0, 1, ROOF_BACK_Z - 0.005), valanceRow(0, 0.5, ROOF_BACK_Z - 0.005));
 		for (let j = 0; j <= nz; j++) {
 			const v = j / nz;
-			rows.push(Array.from({ length: nu + 1 }, (element, i) => {
+			rows.push(range(nu + 1).map((i) => {
 				const u = (s + i / nu) / stripes;
 				return vertex((u - 0.5) * width, roofY(u, v), roofZ(v));
 			}));
@@ -287,8 +288,8 @@ function spawnStall(world:DemoWorld, chunk:DemoChunk, run:ChunkEntity[]):void {
 	const ent = run[0]!;
 	const alongZ = run.some((e) => e.localZ !== ent.localZ);
 	const along = (e:ChunkEntity):number => (alongZ ? e.localZ : e.localX);
-	const first = run.reduce((a, b) => (along(b) < along(a) ? b : a));
-	const last = run.reduce((a, b) => (along(b) > along(a) ? b : a));
+	const first = minBy(run, along)!;
+	const last = maxBy(run, along)!;
 	const [sx, sz] = alongZ ? [0, 1] : [1, 0];
 	const reach = (e:ChunkEntity, step:number):number => wallFaceInset(chunk.tile(e.localX + sx * step, e.localZ + sz * step));
 	const start = along(first) * CELL_SIZE - reach(first, -1);
@@ -332,11 +333,7 @@ function spawnStall(world:DemoWorld, chunk:DemoChunk, run:ChunkEntity[]):void {
 export const stall:Thing = {
 	defs: [...Object.keys(STALL_STYLES), ...Object.keys(COUNTER_STYLES)],
 	spawn: (world, chunk, ents) => {
-		const posts = new Map<string, ChunkEntity[]>();
-		for (const ent of ents) {
-			const key = ent.name ?? `${ent.localX},${ent.localZ}`;
-			posts.set(key, [...(posts.get(key) ?? []), ent]);
-		}
+		const posts = groupBy(ents, (ent) => ent.name ?? `${ent.localX},${ent.localZ}`);
 		posts.forEach((run) => spawnStall(world, chunk, run));
 	},
 };

@@ -15,7 +15,7 @@ import { ExprError, RESERVED } from '../expr/expr-types.js';
  */
 
 /** Joins by operator, and how tightly each binds. */
-const JOIN_OF:Record<string, Join> = { '&&': 'if_ok', '||': 'if_failed', ';': 'always' };
+const JOIN_OF:{ [key:string]:Join } = { '&&': 'if_ok', '||': 'if_failed', ';': 'always' };
 
 /** Query functions a statement may call though no verb has its name; any `is…`, `has…`, `was…` or `can…` too. */
 const QUERY_NAMES = new Set([...RESERVED, 'distance', 'facing', 'manhattan', 'chebyshev', 'inSquare', 'doing', 'hp']);
@@ -25,7 +25,7 @@ function isQueryName(name:string):boolean {
 }
 
 /** The args a call to `name` takes as written: its verb's, or for a shorthand ({@link VerbRegistry.findShorthand}), the rest of its verb's. */
-function writtenKinds(registry:VerbRegistry, name:string):Record<string, string> | undefined {
+function writtenKinds(registry:VerbRegistry, name:string):{ [key:string]:string } | undefined {
 	const spec = registry.find(name);
 	if (spec) {
 		return argKinds(spec);
@@ -199,7 +199,7 @@ class Reader {
 		}
 		const kinds = argKinds(spec);
 		const keys = argKeys(writtenKinds(verbs, shorthand ?? name)!, written);
-		const args:Record<string, StepArg> = shorthand === undefined ? {} : { [spec.shorthandArg!]: shorthand };
+		const args:{ [arg:string]:StepArg } = shorthand === undefined ? {} : { [spec.shorthandArg!]: shorthand };
 		const put = (key:string | undefined, value:Syntax, cond = false):void => {
 			if (key === undefined) {
 				throw new ArcError(`verb '${name}' got an unexpected positional arg`);
@@ -262,7 +262,7 @@ class Reader {
 			}
 		}
 		const taken = new Set(rows.flatMap((row) => (row.name ? [row.name] : [])));
-		const args:Record<string, StepArg> = goal === undefined ? {} : { goal };
+		const args:{ [arg:string]:StepArg } = goal === undefined ? {} : { goal };
 		for (const row of rows) {
 			const name = row.name ?? freeChoiceName(deriveChoiceName(row.arc), taken);
 			taken.add(name);

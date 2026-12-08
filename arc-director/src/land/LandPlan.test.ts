@@ -6,6 +6,7 @@ import type { Vec } from '../world/world-types.js';
 import { Border, On, type BorderLine, type GridKind, type LandLot, type LineSpec, type LandZone } from './land-types.js';
 import { LandPlan } from './LandPlan.js';
 import { SiteLattice } from './SiteLattice.js';
+import { range } from '../utils/collections.js';
 
 const TOWN:GridKind = { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8] };
 
@@ -92,7 +93,7 @@ describe('LandPlan', () => {
 		plan.zone({ name: 'Oakham', kind: 'town', size: 'small', in: 'Highmoor' });
 		const town = sweep(plan, 96, 2).map((sample) => JSON.parse(sample) as { zone?:string; height:number; lot?:string });
 		assert.ok(town.some((sample) => sample.zone === 'Oakham' && sample.lot !== undefined));
-		const heights:Record<string, number> = { Oakham: 3, Highmoor: 2 };
+		const heights:{ [name:string]:number } = { Oakham: 3, Highmoor: 2 };
 		assert.ok(town.every((sample) => sample.height === (sample.zone === undefined ? 0 : heights[sample.zone])));
 	});
 
@@ -330,7 +331,7 @@ describe('LandPlan', () => {
 		const paces = (points:readonly Vec[]):Vec[] => points.slice(1).flatMap((to, k) => {
 			const from = points[k];
 			const steps = Math.ceil(distance(from, to));
-			return Array.from({ length: steps + 1 }, (element, t) => from.map((v, axis) => v + ((to[axis] - v) * t) / Math.max(1, steps)));
+			return range(steps + 1).map((t) => from.map((v, axis) => v + ((to[axis] - v) * t) / Math.max(1, steps)));
 		});
 		const sites = plan.route([far], [site.id], () => 0);
 		const toSite = plan.line({ on: On.Road, from: 'Far', to: 'Oakham', sites });

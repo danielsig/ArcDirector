@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Time, mergeParts, tube, type GameObject, type PosedPart } from '@arc-director/kindling';
 import type { NamingText } from 'arc-director';
+import { range } from 'arc-director/utils';
 import { BoxCollider, idOf } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import { getDef } from '../../items/defs';
@@ -147,7 +148,7 @@ function createCampfireMesh():THREE.Group {
 	const wood = toon(0x6b4423);
 	const char = toon(0x2a2018);
 	const ash = toon(0x6a625a, { outline: false });
-	const rocks:PosedPart[] = Array.from({ length: 9 }, (unused, i) => {
+	const rocks:PosedPart[] = range(9).map((i) => {
 		const a = (i / 9) * Math.PI * 2;
 		const geo = new THREE.IcosahedronGeometry(0.09 + (i % 3) * 0.015, 0).scale(1.2, 0.75, 1);
 		return { geo: geo.rotateY(a).translate(Math.cos(a) * RING, 0.05, Math.sin(a) * RING) };

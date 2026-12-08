@@ -8,6 +8,7 @@ import { VerbRegistry, STOCK_VERB_DEFS, STOCK_MOVE_VERBS, STOCK_TRADE_VERBS, STO
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
 import { ArcError, isArc, type Arc } from './arc-types.js';
 import { MAX_ARC_DEPTH } from './validate.js';
+import { range } from '../utils/collections.js';
 
 function verbs():VerbRegistry {
 	return new VerbRegistry().addAll(STOCK_VERB_DEFS);
@@ -184,7 +185,7 @@ describe('VerbRegistry view and remove', () => {
 	it('views a subset and remove drops names', () => {
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS, ...STOCK_MOVE_VERBS);
 		assert.deepEqual(verbs.view(['go_to', 'missing']).list().map((v) => v.name), ['go_to']);
-		assert.equal(verbs.view(null), verbs);
+		assert.equal(verbs.view(undefined), verbs);
 		verbs.remove('follow', 'flee', 'wander');
 		assert.deepEqual(verbs.list().map((v) => v.name), ['go_to']);
 		verbs.remove();
@@ -542,7 +543,7 @@ describe('choose', () => {
 		assert.throws(() => parseArcText('choose("hold", until=wait())', verbs()), ArcError);
 		assert.throws(() => parseArcText('choose("hold", a=wait(), a=go_to(EastGate))', verbs()), ArcError);
 		assert.throws(() => parseArcText('choose("hold", a=hold the gate)', verbs()), ArcError);
-		const many = Array.from({ length: 256 }, (element, n) => `c${n}=wait()`).join(', ');
+		const many = range(256).map((n) => `c${n}=wait()`).join(', ');
 		assert.throws(() => parseArcText(`choose("hold", ${many})`, verbs()), ArcError);
 	});
 

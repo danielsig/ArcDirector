@@ -20,7 +20,7 @@ const ARROW_SPEED = 28;
 /** Seconds an arrow that missed stays stuck in the ground where it fell. */
 const ARROW_STUCK = 1.5;
 /** The arrow each bow shoots. */
-const ARROWS:Record<string, string> = { short_bow: 'ShamanArrow', bone_bow: 'SkeletalArrow' };
+const ARROWS:{ [id:string]:string } = { short_bow: 'ShamanArrow', bone_bow: 'SkeletalArrow' };
 
 /**
  * A shot under way, at a character or at a spot on the ground (where its arrow lands); `outcome`
@@ -32,7 +32,7 @@ type Shot = {
 	windUp:number;
 	target:GameObject | THREE.Vector3;
 	held:boolean;
-	arrow:THREE.Object3D | null;
+	arrow:THREE.Object3D | undefined;
 	loosed:boolean;
 	outcome?:Outcome;
 	firedAt?:number;
@@ -55,7 +55,7 @@ export class Bow extends PoseMove<Shot> {
 	 */
 	public shoot(target:GameObject | THREE.Vector3, windUp:number, held = false):void {
 		this.endShot();
-		this.current = { t0: this.now, windUp, target, held, arrow: null, loosed: false };
+		this.current = { t0: this.now, windUp, target, held, arrow: undefined, loosed: false };
 		if (this.go.getComponent(HeldProps)?.prop('left')) {
 			cueAt(this.go.world, 'bowDraw', this.go);
 		}
@@ -101,7 +101,7 @@ export class Bow extends PoseMove<Shot> {
 		const bow = this.go.getComponent(HeldProps)?.prop('left');
 		if (!shot || !bow) {
 			if (bow) {
-				drawBow(bow, null);
+				drawBow(bow);
 			}
 			this._raised = 0;
 			this.endShot();
@@ -117,7 +117,7 @@ export class Bow extends PoseMove<Shot> {
 			? Math.min(1, this._raised + dt / Math.min(SHOT_DRAW, shot.windUp / 2))
 			: Math.max(0, this._raised - dt / SHOT_RECOVER);
 		if (!up && this._raised <= 0) {
-			drawBow(bow, null);
+			drawBow(bow);
 			this.endShot();
 			return;
 		}
@@ -149,7 +149,7 @@ export class Bow extends PoseMove<Shot> {
 		// Fingers hooked on the string while drawn, opening as it goes.
 		closeHand(root, 'right', 0.6 * weight * (1 - follow));
 		const fingers = humanBone(root, 'rightMiddleProximal');
-		const nock = !loosed && !cut && weight > 0.05 && fingers ? fingers.getWorldPosition(new THREE.Vector3()) : null;
+		const nock = !loosed && !cut && weight > 0.05 && fingers ? fingers.getWorldPosition(new THREE.Vector3()) : undefined;
 		drawBow(bow, nock);
 		this.nockArrow(shot, bow, nock);
 		if (loosed && !shot.loosed) {
@@ -171,11 +171,11 @@ export class Bow extends PoseMove<Shot> {
 	}
 
 	/** Keeps the arrow on the string while drawn, pointing past the grip. */
-	private nockArrow(shot:Shot, bow:THREE.Object3D, nock:THREE.Vector3 | null):void {
+	private nockArrow(shot:Shot, bow:THREE.Object3D, nock:THREE.Vector3 | undefined):void {
 		const grip = bow.getObjectByName('Grip');
 		const defID = this.go.getComponent(HeldProps)?.item('left')?.defID;
 		if (!shot.arrow && nock && grip && defID && ARROWS[defID]) {
-			shot.arrow = create(ARROWS[defID]) ?? null;
+			shot.arrow = create(ARROWS[defID]);
 			const world = this.go.world;
 			if (shot.arrow && world) {
 				world.native.add(shot.arrow);
@@ -196,7 +196,7 @@ export class Bow extends PoseMove<Shot> {
 	/** Lets the nocked arrow fly from the bow to the target (wide of them on a miss), or into the ground at the spot. */
 	private loose(shot:Shot, bow:THREE.Object3D):void {
 		const arrow = shot.arrow;
-		shot.arrow = null;
+		shot.arrow = undefined;
 		const grip = bow.getObjectByName('Grip');
 		if (!arrow || !grip) {
 			arrow?.removeFromParent();

@@ -11,7 +11,7 @@ const FIGHT_VERB_DEFS = {
 	block: { args: { target: 'id?' }, help: 'guard up against them, or the nearest enemy, for a moment', impact: 0.9 },
 	heal: { args: { target: 'id?' }, impact: 0.9 },
 	protect: { args: { target: 'id?' }, help: 'stand between an ally and the threat, then attack that threat', impact: 0.9 },
-} as const satisfies Record<string, VerbDef>;
+} as const satisfies { [verb:string]:VerbDef };
 
 /** An RPG's verbs: what characters wear, how they rest, and how they fight. Stealing is its own (`withStealing`). */
 export const STOCK_RPG_VERB_DEFS = {
@@ -20,7 +20,7 @@ export const STOCK_RPG_VERB_DEFS = {
 	sit: { args: { target: 'id?' }, help: 'goes to that chair, or the nearest free one, and stays sat until you walk off', seen: 'sitting' },
 	sleep: { args: { target: 'id?', seconds: 'number?' }, help: 'goes to that bed, or the nearest free one, and sleeps: you hear nothing until you wake', seen: 'sleeping' },
 	...FIGHT_VERB_DEFS,
-} as const satisfies Record<string, VerbDef>;
+} as const satisfies { [verb:string]:VerbDef };
 
 /** A MOBA's verbs: how its heroes fight, beside their abilities. */
 export const STOCK_MOBA_VERB_DEFS = FIGHT_VERB_DEFS;
@@ -32,11 +32,11 @@ const ABILITY_DEF = { args: { target: 'id' }, impact: 0.9 } as const satisfies V
 type GenreVerb<TCtx, TArgMap> = VerbHandler<TCtx, VerbArgs<TArgMap>> | { help?:string; handler:VerbHandler<TCtx, VerbArgs<TArgMap>> };
 
 /** What a game gives `withRPG` or `withMOBA`: a handler for each of the genre's verbs it has, and its abilities. */
-type GenreHost<TCtx, TDefs extends Readonly<Record<string, VerbDef>>> = {
+type GenreHost<TCtx, TDefs extends { readonly [verb:string]:VerbDef }> = {
 	[TVerb in keyof TDefs]?:GenreVerb<TCtx, TDefs[TVerb]['args']>;
 } & {
 	/** The game's own attacks and spells, each its own verb used on someone: `hex(target)`, `cleave(target)`. */
-	abilities?:Readonly<Record<string, GenreVerb<TCtx, typeof ABILITY_DEF.args>>>;
+	abilities?:{ readonly [arg:string]:GenreVerb<TCtx, typeof ABILITY_DEF.args> };
 };
 
 export type RPGHost<TCtx = unknown> = GenreHost<TCtx, typeof STOCK_RPG_VERB_DEFS>;
@@ -52,8 +52,8 @@ type GenreVerbEntry<TCtx> = { name:string; def:VerbDef; handler:VerbHandler<TCtx
  * The verbs `host` handles, in the genre's order, then its abilities: each with its args, its help (the game's
  * own first), and its handler.
  */
-function genreVerbs<TCtx>(defs:Readonly<Record<string, VerbDef>>, { abilities = {}, ...verbs }:RPGHost<TCtx>):GenreVerbEntry<TCtx>[] {
-	const own:Readonly<Record<string, AnyGenreVerb<TCtx> | undefined>> = verbs;
+function genreVerbs<TCtx>(defs:{ readonly [verb:string]:VerbDef }, { abilities = {}, ...verbs }:RPGHost<TCtx>):GenreVerbEntry<TCtx>[] {
+	const own:{ readonly [key:string]:AnyGenreVerb<TCtx> | undefined } = verbs;
 	const given:[string, VerbDef, AnyGenreVerb<TCtx>][] = [
 		...Object.keys(defs).flatMap((name):[string, VerbDef, AnyGenreVerb<TCtx>][] => (own[name] ? [[name, defs[name]!, own[name]!]] : [])),
 		...Object.entries(abilities).map(([name, verb]):[string, VerbDef, AnyGenreVerb<TCtx>] => [name, ABILITY_DEF, verb]),
@@ -75,7 +75,7 @@ const GENRES = {
 	rpg: { defs: STOCK_RPG_VERB_DEFS, more: STOCK_TRADE_VERBS, crowd: { crowd: 'ring', verbs: { offer: 'line', give: 'line' } } },
 	/** A MOBA: as an RPG, with its heroes' `attack`, `block`, `heal`, `protect` and `abilities`, and no `offer`. */
 	moba: { defs: STOCK_MOBA_VERB_DEFS, more: [] },
-} as const satisfies Record<string, { defs:Readonly<Record<string, VerbDef>>; more:readonly string[]; crowd?:CrowdSettings }>;
+} as const satisfies { [verb:string]:{ defs:{ readonly [verb:string]:VerbDef }; more:readonly string[]; crowd?:CrowdSettings } };
 
 /**
  * A genre to start from (`withRPG(host)`, `withMOBA(host)`): its verbs, each registered with its args and help once the

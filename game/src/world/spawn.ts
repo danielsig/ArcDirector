@@ -261,7 +261,7 @@ export type RoomDef = {
 	to:[number, number];
 	memory?:string;
 	/** What it is like for one character in particular, by id, on top of `memory`. */
-	memories?:Record<string, string>;
+	memories?:{ [name:string]:string };
 };
 
 /** A room's floor in meters: the outer edges of its corner cells. */

@@ -4,6 +4,7 @@ import type { RestsOn } from '../memory/store.js';
 import type { ArgPath } from './constraints.js';
 import { isRecord } from '../json.js';
 import { argKind, argOf, CHOOSE_VERB, GROUP_VERB, IF_VERB, INSTEAD_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
+import { isEqual } from '../utils/collections.js';
 
 /**
  * Whether the step after this one runs, judged by how this one went: `if_ok` (`&&`) only when it succeeded,
@@ -13,7 +14,7 @@ import { argKind, argOf, CHOOSE_VERB, GROUP_VERB, IF_VERB, INSTEAD_VERB, WHILE_A
 export type Join = 'if_ok' | 'always' | 'if_failed';
 
 /** How many of each item. The currency (`withMind({ currency })`) is an item like any other. */
-export type CountMap = Record<string, number>;
+export type CountMap = { [key:string]:number };
 
 export function isCountMap(v:unknown):v is CountMap {
 	return isRecord(v) && Object.values(v).every((n) => typeof n === 'number' && Number.isFinite(n));
@@ -23,7 +24,7 @@ export type StepArg = string | number | boolean | string[] | CountMap | Arc;
 
 export interface Step {
 	verb:string;
-	args:Record<string, StepArg>;
+	args:{ [arg:string]:StepArg };
 	/** How this step's result gates the next one. Missing: `if_ok`. Ignored on the last step. */
 	then?:Join;
 	/** Run this step even when the kit does not list its verb. */
@@ -108,7 +109,7 @@ export const JOIN_SYMBOL:Record<Join, string> = {
 	'if_failed': '||',
 };
 
-export const SYMBOL_JOIN:Record<string, Join> = {
+export const SYMBOL_JOIN:{ [key:string]:Join } = {
 	'&&': 'if_ok',
 	';': 'always',
 	'||': 'if_failed',
@@ -191,7 +192,7 @@ function programKey(arc:Arc):unknown {
 
 /** Whether two arcs are the same program, for all their wording. */
 export function sameProgram(a:Arc, b:Arc):boolean {
-	return JSON.stringify(programKey(a)) === JSON.stringify(programKey(b));
+	return isEqual(programKey(a), programKey(b));
 }
 
 /** The steps of `arc` past those `had` holds, each of which stands for one: written twice and held once, a step is left once. */

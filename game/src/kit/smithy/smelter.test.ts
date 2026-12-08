@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { range } from 'arc-director/utils';
 import { Light } from '../../engine/components';
 import { DemoWorld } from '../../engine/demo-world';
 import { decodeGlyphChunk } from '../../world/decode-glyph-chunk';
 
 test('a smelter shines its fire out of its mouth and down, with no flames over it', () => {
 	const world = new DemoWorld();
-	const rows = Array.from({ length: 16 }, (row, z) => (z === 4 ? '....s...........' : '.'.repeat(16)));
+	const rows = range(16).map((z) => (z === 4 ? '....s...........' : '.'.repeat(16)));
 	const legend = {
 		'.': { def: 'grass' as const, height: 0 },
 		's': { kind: 'entity' as const, def: 'smelter', over: '.', yaw: 0 },

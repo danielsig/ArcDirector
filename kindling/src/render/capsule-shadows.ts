@@ -75,15 +75,18 @@ float capsuleShadow(vec3 p, vec3 l, float far) {
 }
 `;
 
-/** Three's light loop with the capsules blocking point and directional lights, read as it stands (other patches included). */
+/**
+ * Three's light loop with the capsules blocking point and directional lights on a mesh that receives shadows, read as
+ * it stands (other patches included).
+ */
 const lights = ():string => THREE.ShaderChunk.lights_fragment_begin
 	.replace(
 		'getPointLightInfo( pointLight, geometryPosition, directLight );',
-		'$&\n\t\tif ( directLight.visible ) directLight.color *= capsuleShadow( geometryPosition, directLight.direction, distance( pointLight.position, geometryPosition ) );',
+		'$&\n\t\tif ( directLight.visible && receiveShadow ) directLight.color *= capsuleShadow( geometryPosition, directLight.direction, distance( pointLight.position, geometryPosition ) );',
 	)
 	.replace(
 		'getDirectionalLightInfo( directionalLight, directLight );',
-		'$&\n\t\tdirectLight.color *= capsuleShadow( geometryPosition, directLight.direction, 1e4 );',
+		'$&\n\t\tif ( receiveShadow ) directLight.color *= capsuleShadow( geometryPosition, directLight.direction, 1e4 );',
 	);
 
 /** Lets the point and directional lights on `material` be blocked by the capsules {@link updateCapsuleShadows} sets. */

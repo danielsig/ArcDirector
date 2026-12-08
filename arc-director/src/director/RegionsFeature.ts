@@ -6,6 +6,7 @@ import { internalsOf } from '../internals.js';
 import type { ArcDirector } from './ArcDirector.js';
 import type { Condition } from './director-types.js';
 import { Feature, type FeatureTick } from './Feature.js';
+import { sortBy } from '../utils/collections.js';
 
 /**
  * Where a region is, in the game's own `Vec`s: a box between two opposite corners (a segment in 1D, a rectangle in
@@ -108,7 +109,7 @@ export class RegionsFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override readonly order = 10;
 
 	/** Add each of `regions` by its name ({@link add}). */
-	public configure(regions:Readonly<Record<string, RegionSpec<TCtx>>>):this {
+	public configure(regions:{ readonly [region:string]:RegionSpec<TCtx> }):this {
 		Object.entries(regions).forEach(([name, spec]) => this.add(name, spec));
 		return this;
 	}
@@ -169,7 +170,7 @@ export class RegionsFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 		}
 		const present = new Set(characters);
-		const near = this._regions.size * placed.length >= SWEEP_FROM ? sweep(this._byLo ??= [...this._regions.values()].sort((a, b) => a.lo - b.lo), placed) : undefined;
+		const near = this._regions.size * placed.length >= SWEEP_FROM ? sweep(this._byLo ??= sortBy(this._regions.values(), (region) => region.lo), placed) : undefined;
 		for (const region of this._regions.values()) {
 			const { spec, extent, inside } = region;
 			const admitted = new Map<Character<TCtx>, TCtx>();
@@ -290,10 +291,10 @@ function memoryID(name:string, character:{ id:string }):string {
 declare module './ArcDirector.js' {
 	interface ArcDirector<TCtx, TEntity> {
 		/** {@link RegionsFeature}: `addRegions({ Crypt: { from, to, memory } })`. A name added before is replaced. */
-		addRegions(regions:Readonly<Record<string, RegionSpec<TCtx>>>):this;
+		addRegions(regions:{ readonly [region:string]:RegionSpec<TCtx> }):this;
 		getRegions():RegionsFeature<TCtx> | undefined;
 	}
 }
-export function addRegions<TCtx>(this:ArcDirector<TCtx>, regions:Readonly<Record<string, RegionSpec<TCtx>>>):ArcDirector<TCtx> {
+export function addRegions<TCtx>(this:ArcDirector<TCtx>, regions:{ readonly [region:string]:RegionSpec<TCtx> }):ArcDirector<TCtx> {
 	return this.configureFeature(RegionsFeature<TCtx>, () => new RegionsFeature<TCtx>(), (feature) => feature.configure(regions));
 }

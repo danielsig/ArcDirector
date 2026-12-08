@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { humanBone, restTurn } from './toon-model.js';
+import { clamp } from '../core/math.js';
 
 // Pose touches on top of a playing clip, for toon models from `scripts/build-models.mjs`: a prop in a
 // hand, the head turned toward something, an arm reaching, a bow drawn. The look and reach ones
@@ -91,7 +92,7 @@ export function holdAt(root:THREE.Object3D, hand:Hand, prop:THREE.Object3D, pose
 	const want = pose.turn.clone().multiply(prop.quaternion.clone().invert());
 	const wrist = pose.at.clone().sub(fist.multiplyScalar(bone.getWorldScale(new THREE.Vector3()).x).applyQuaternion(want));
 	const shoulder = upper.getWorldPosition(new THREE.Vector3());
-	reach(root, hand, wrist, w, pose.elbow ? pose.elbow.clone().sub(shoulder) : null);
+	reach(root, hand, wrist, w, pose.elbow ? pose.elbow.clone().sub(shoulder) : undefined);
 	const now = bone.getWorldQuaternion(new THREE.Quaternion());
 	const goal = now.clone().slerp(want, w);
 	// Its turn from a straight wrist, about the forearm, goes to the forearm.
@@ -104,12 +105,12 @@ export function holdAt(root:THREE.Object3D, hand:Hand, prop:THREE.Object3D, pose
 }
 
 /** Where `root`'s `hand` closes round a handle, in the hand bone's own space: just short of the middle knuckle, a little below the bones. */
-function fistOf(root:THREE.Object3D, hand:Hand):THREE.Vector3 | null {
+function fistOf(root:THREE.Object3D, hand:Hand):THREE.Vector3 | undefined {
 	const bone = humanBone(root, `${hand}Hand`);
 	const turn = bone && restTurn(root, bone.name);
 	const knuckle = humanBone(root, `${hand}MiddleProximal`)?.position;
 	if (!turn || !knuckle) {
-		return null;
+		return undefined;
 	}
 	const down = new THREE.Vector3(0, -1, 0).applyQuaternion(turn.clone().invert());
 	return knuckle.clone().multiplyScalar(0.65).addScaledVector(down, 0.1 * knuckle.length());
@@ -165,11 +166,11 @@ export function lookAt(root:THREE.Object3D, target:THREE.Vector3, weight:number)
  * bent it). The arm keeps its length: a target out of reach gets the hand pointed at it. Partway, the elbow
  * swings out round the body, never through it.
  */
-export function reach(root:THREE.Object3D, hand:Hand, target:THREE.Vector3, weight:number, elbow:THREE.Vector3 | null = null):void {
+export function reach(root:THREE.Object3D, hand:Hand, target:THREE.Vector3, weight:number, elbow?:THREE.Vector3):void {
 	const shoulder = humanBone(root, `${hand}UpperArm`);
 	const neck = humanBone(root, 'neck');
 	root.updateMatrixWorld(true);
-	const out = shoulder && neck ? shoulder.getWorldPosition(new THREE.Vector3()).sub(neck.getWorldPosition(new THREE.Vector3())).setY(0).normalize() : null;
+	const out = shoulder && neck ? shoulder.getWorldPosition(new THREE.Vector3()).sub(neck.getWorldPosition(new THREE.Vector3())).setY(0).normalize() : undefined;
 	limb(root, `${hand}UpperArm`, `${hand}LowerArm`, `${hand}Hand`, target, weight, elbow, out);
 }
 
@@ -178,7 +179,7 @@ export function reach(root:THREE.Object3D, hand:Hand, target:THREE.Vector3, weig
  * (0–1), the knee bending toward `knee` (a world direction) or the way the clip bent it. For lunges
  * and steps the clip does not take.
  */
-export function placeFoot(root:THREE.Object3D, side:Hand, target:THREE.Vector3, weight:number, knee:THREE.Vector3 | null = null):void {
+export function placeFoot(root:THREE.Object3D, side:Hand, target:THREE.Vector3, weight:number, knee?:THREE.Vector3):void {
 	limb(root, `${side}UpperLeg`, `${side}LowerLeg`, `${side}Foot`, target, weight, knee);
 }
 
@@ -264,7 +265,7 @@ const SWING_OUT = 0.8;
  * Two-bone IK: turns `upper` and `lower` so the end joint reaches `target` (world), `weight` of
  * the way. The middle joint bends toward `pole` (a world direction), or the way the clip bent it.
  */
-function limb(root:THREE.Object3D, upperName:string, lowerName:string, endName:string, target:THREE.Vector3, weight:number, pole:THREE.Vector3 | null, out:THREE.Vector3 | null = null):void {
+function limb(root:THREE.Object3D, upperName:string, lowerName:string, endName:string, target:THREE.Vector3, weight:number, pole:THREE.Vector3 | undefined, out?:THREE.Vector3):void {
 	const upper = humanBone(root, upperName);
 	const lower = humanBone(root, lowerName);
 	const end = humanBone(root, endName);
@@ -280,10 +281,10 @@ function limb(root:THREE.Object3D, upperName:string, lowerName:string, endName:s
 	const l2 = c.distanceTo(b);
 	const toT = t.clone().sub(a);
 	const dir = toT.lengthSq() > 1e-10 ? toT.normalize() : c.clone().sub(a).normalize();
-	const d = THREE.MathUtils.clamp(t.distanceTo(a), Math.abs(l1 - l2) + 1e-3, (l1 + l2) * 0.999);
+	const d = clamp(t.distanceTo(a), Math.abs(l1 - l2) + 1e-3, (l1 + l2) * 0.999);
 	// Where the middle joint goes: on the circle the two lengths allow, toward the pole, as far as `weight` turns it from
 	// the way the clip bent it.
-	const cosA = THREE.MathUtils.clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
+	const cosA = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
 	const bent = b.clone().sub(a).normalize();
 	const w = Math.min(1, weight);
 	const bendTo = pole ? bent.lerp(pole.clone().normalize(), w) : bent;
@@ -374,9 +375,9 @@ const BOW_FLEX = 0.35;
 
 /**
  * Draws a bow rigged by `scripts/build-models.mjs` (`bow`): the string meets at `nock` (world),
- * the limbs flexing with the pull. `null` lets it go slack.
+ * the limbs flexing with the pull. `undefined` lets it go slack.
  */
-export function drawBow(bow:THREE.Object3D, nock:THREE.Vector3 | null):void {
+export function drawBow(bow:THREE.Object3D, nock?:THREE.Vector3):void {
 	const [grip, limbUpper, limbLower, upper, lower] = ['Grip', 'LimbUpper', 'LimbLower', 'StringUpper', 'StringLower'].map((n) => bow.getObjectByName(n));
 	if (!grip || !limbUpper || !limbLower || !upper || !lower) {
 		return;
@@ -407,9 +408,9 @@ export function drawBow(bow:THREE.Object3D, nock:THREE.Vector3 | null):void {
 	bow.updateMatrixWorld(true);
 }
 
-/** The middle of `root`'s `hand` palm (halfway from the wrist to the middle knuckle, where a grip runs), world; null without the bones. */
-export function palmOf(root:THREE.Object3D, hand:Hand):THREE.Vector3 | null {
+/** The middle of `root`'s `hand` palm (halfway from the wrist to the middle knuckle, where a grip runs), world; undefined without the bones. */
+export function palmOf(root:THREE.Object3D, hand:Hand):THREE.Vector3 | undefined {
 	const wrist = humanBone(root, `${hand}Hand`);
 	const knuckle = humanBone(root, `${hand}MiddleProximal`);
-	return wrist && knuckle ? wrist.getWorldPosition(new THREE.Vector3()).lerp(knuckle.getWorldPosition(new THREE.Vector3()), 0.5) : null;
+	return wrist && knuckle ? wrist.getWorldPosition(new THREE.Vector3()).lerp(knuckle.getWorldPosition(new THREE.Vector3()), 0.5) : undefined;
 }

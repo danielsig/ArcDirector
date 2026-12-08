@@ -1,4 +1,5 @@
 import { boundsOf, distanceXZ, NEIGHBORS4, type Cover, type XZ } from '@arc-director/kindling';
+import { clamp, toMap } from 'arc-director/utils';
 import { CELL_SIZE } from '../../world/constants';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { sceneBuildings, type DoorAnchor } from './buildings';
@@ -127,7 +128,7 @@ export function allRoadCells(terrain:GlyphTerrain):XZ[] {
 export function roadLines(terrain:GlyphTerrain):RoadLine[] {
 	const roads = roadsOf(terrain);
 	const key = (x:number, z:number):string => `${Math.round(x * 2)},${Math.round(z * 2)}`;
-	const byKey = new Map(roads.flatMap((r) => r.cells).map((c) => [key(c.x, c.z), c] as const));
+	const byKey = toMap(roads.flatMap((r) => r.cells), (c) => key(c.x, c.z));
 	const cells = [...byKey.values()];
 	const spans = new Set(terrain.chunks.flatMap((chunk) => chunk.entities
 		.filter((e) => e.def === 'bridge_span')
@@ -190,7 +191,7 @@ export function segmentDistance(p:XZ, a:XZ, b:XZ):number {
 	const dx = b.x - a.x;
 	const dz = b.z - a.z;
 	const len2 = dx * dx + dz * dz;
-	const t = len2 > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / len2)) : 0;
+	const t = len2 > 0 ? clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / len2, 0, 1) : 0;
 	return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t);
 }
 

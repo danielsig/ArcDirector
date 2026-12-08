@@ -20,7 +20,7 @@ export const BEYOND = {
 	forest: tileOf({ def: 'forest', height: 0, blocked: true }),
 	meadow: tileOf({ def: 'grass', height: 0 }),
 	water: tileOf({ def: 'water', height: 0, blocked: true }),
-} as const satisfies Partial<Record<Surface, Tile>>;
+} as const satisfies { [surface in Surface]?:Tile };
 
 export type BeyondLand = keyof typeof BEYOND;
 
@@ -49,13 +49,13 @@ export class GlyphTerrain extends Terrain<Surface> {
 	private readonly _furnishing = new Map<string, Refurnishing>();
 	/** The rooms a planned house names, by each of their cells (`gridKey`). */
 	private readonly _rooms = new Map<number, NamedRoom>();
-	private readonly _beyond:Partial<Record<Side, BeyondLand>> = {};
+	private readonly _beyond:{ [side in Side]?:BeyondLand } = {};
 	/** How many of {@link batch} are running, and whether a change in them left the dressing to follow. */
 	private _batches = 0;
 	private _isDressingStale = false;
 
 	/** The land past each side of the map a gamemaster set; a side unset goes on as its edge tiles do. */
-	public get beyond():Readonly<Partial<Record<Side, BeyondLand>>> {
+	public get beyond():{ readonly [side in Side]?:BeyondLand } {
 		return this._beyond;
 	}
 

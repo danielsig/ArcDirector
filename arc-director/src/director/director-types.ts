@@ -18,6 +18,7 @@ import type { TalkStyle } from '../mind/talk.js';
 import type { Crowd, MoveOpts, ServingSpot } from '../world/mover.js';
 import type { Offer } from '../world/offers.js';
 import type { Vec } from '../world/world-types.js';
+import type { ModelRole } from './ModelRole.js';
 
 /** What every runner's spec holds, whatever it is: a kit, laws and a mind, and the persona fields. Its id is the key it is added under. */
 export interface RunnerSpec<TCtx = unknown> extends PersonaSpec {
@@ -30,11 +31,11 @@ export interface RunnerSpec<TCtx = unknown> extends PersonaSpec {
 	laws?:LawSpec[];
 	maxLaws?:number;
 	/**
-	 * The System One it picks `choose` with, by its model role on the director (`addJev`, any role); `null` for none.
+	 * The System One it picks `choose` with, by its model role on the director (`addJev`, any role); `ModelRole.None` for none.
 	 * Omit for the director's default. A collective's also picks for every character in it. Its kit must still
 	 * grant `choose`.
 	 */
-	systemOne?:string | null;
+	systemOne?:ModelRole;
 	/**
 	 * Settings for its mind (`{}` for the defaults). A collective and a gamemaster always have one; omit it for a character
 	 * the host drives. In a collective a character thinks with the collective's mind, and gets its own when it leaves.
@@ -98,13 +99,13 @@ export type StandingChoice = {
 	goal:string;
 	until?:string;
 	/** Each choice's arc text, by its name. */
-	choices:Record<string, string>;
+	choices:{ [key:string]:string };
 };
 
 /** Argument to `ArcDirector.addCollective(id, spec)`: characters sharing one mind. */
 export interface CollectiveSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	/** Its characters, by ID. Each runs steps with its own kit, or the director's default. */
-	characters?:Readonly<Record<string, CharacterSpec<TCtx>>>;
+	characters?:{ readonly [id:string]:CharacterSpec<TCtx> };
 	/** The character the mind acts through. Omit for a collective without one, like a marketplace hive. */
 	commander?:string;
 	/** Most units one `command` may address at once. Unset to allow command to address all units. */
@@ -138,7 +139,7 @@ type ArgValue<TArg> =ArgKindValue<TArg extends { kind:infer TKind } ? TKind : TA
 type ArgKindValue<TKind> = TKind extends `number${'' | '?'}` ? number
 	: TKind extends `bool${'' | '?'}` ? boolean
 		: TKind extends `duration${'' | '?'}` ? true | number | string
-			: TKind extends `bundle${'' | '?'}` ? Record<string, number>
+			: TKind extends `bundle${'' | '?'}` ? { [key:string]:number }
 				: TKind extends `string[]${'' | '?'}` ? string[]
 					: TKind extends `arc${'' | '?'}` ? Arc
 						: string;
@@ -165,7 +166,7 @@ export type StockVerbArgs<TVerb extends StockVerbName> = StockDefs[TVerb] extend
  * A step as any runner runs it, with a body or none (a gamemaster, a collective with no commander): what the handler of
  * a verb on no channel (`Channel.None`) is given, and what the gate, requirements and features see of every step.
  */
-export interface RunnerCall<TCtx = unknown, TArgs = Record<string, unknown>> {
+export interface RunnerCall<TCtx = unknown, TArgs = { [arg:string]:unknown }> {
 	verb:string;
 	/** Checked against the verb's arg map before the handler runs. */
 	args:TArgs;
@@ -189,7 +190,7 @@ export interface RunnerCall<TCtx = unknown, TArgs = Record<string, unknown>> {
 }
 
 /** A step a character runs with its body: what a host verb's handler is given. */
-export interface VerbCall<TCtx = unknown, TArgs = Record<string, unknown>> extends RunnerCall<TCtx, TArgs> {
+export interface VerbCall<TCtx = unknown, TArgs = { [arg:string]:unknown }> extends RunnerCall<TCtx, TArgs> {
 	/** The character running the step. */
 	character:Character<TCtx>;
 	ctx:TCtx;
@@ -203,7 +204,7 @@ export interface VerbCall<TCtx = unknown, TArgs = Record<string, unknown>> exten
 }
 
 /** An alias verb's arc, watch or who: a template with `{arg}` holes, or made from its args. */
-export type AliasPart = string | ((args:Readonly<Record<string, StepArg>>)=>string);
+export type AliasPart = string | ((args:{ readonly [arg:string]:StepArg })=>string);
 
 /**
  * A verb that is a named arc (`keep_distance(keep=3)` runs `flee(…)`). As a law's whole arc it brings its own `watch`,
@@ -211,12 +212,12 @@ export type AliasPart = string | ((args:Readonly<Record<string, StepArg>>)=>stri
  */
 export type VerbAlias = { arc:AliasPart; watch?:AliasPart; who?:AliasPart; rearm?:number };
 
-export type VerbHandler<TCtx = unknown, TArgs = Record<string, unknown>> = (
+export type VerbHandler<TCtx = unknown, TArgs = { [arg:string]:unknown }> = (
 	call:VerbCall<TCtx, TArgs>,
 )=>ArcResult | Promise<ArcResult>;
 
 /** What runs a verb on no channel for any runner, with a body or none: an incident a gamemaster sets off. */
-export type RunnerHandler<TCtx = unknown, TArgs = Record<string, unknown>> = (
+export type RunnerHandler<TCtx = unknown, TArgs = { [arg:string]:unknown }> = (
 	call:RunnerCall<TCtx, TArgs>,
 )=>ArcResult | Promise<ArcResult>;
 
@@ -230,7 +231,7 @@ export type DirectorLog = {
 	/** A failure the host should surface (inference threw, model failed to load). Not an abort. */
 	error?:boolean;
 	/** The response format a prompt asked for, whole (`message` names it only): what a stored log needs to replay the request. */
-	schema?:Record<string, unknown>;
+	schema?:{ [key:string]:unknown };
 };
 
 /**
@@ -260,11 +261,11 @@ export type InferClock = {
 	generateMs:number;
 	wallMs:number;
 	contextKnown:number;
-	lastContextMs:number | null;
-	lastGenerateMs:number | null;
-	lastWallMs:number | null;
+	lastContextMs?:number;
+	lastGenerateMs?:number;
+	lastWallMs?:number;
 	/** Generate milliseconds keyed by mind id. */
-	thoughtMs:Record<string, number>;
+	thoughtMs:{ [key:string]:number };
 };
 
 export function emptyInferClock():InferClock {
@@ -274,9 +275,9 @@ export function emptyInferClock():InferClock {
 		generateMs: 0,
 		wallMs: 0,
 		contextKnown: 0,
-		lastContextMs: null,
-		lastGenerateMs: null,
-		lastWallMs: null,
+		lastContextMs: undefined,
+		lastGenerateMs: undefined,
+		lastWallMs: undefined,
 		thoughtMs: {},
 	};
 }
@@ -294,7 +295,7 @@ export type KernelSource<TCtx> = (
 	me:ExprEntity;
 	others:ExprEntity[];
 	items:ExprEntity[];
-	bindings?:Record<string, ExprVal>;
+	bindings?:{ [name:string]:ExprVal };
 	/** A name no binding gives, built the first time a watch reads it (the places of a big world); absent, no such name. */
 	lookup?:(name:string)=>ExprVal | undefined;
 	nearRadius?:number;

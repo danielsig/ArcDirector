@@ -12,9 +12,9 @@ export type ToonExpressionTarget = { target:string; weight:number };
 /** What a rigged character GLB carries on its glTF scene's `extras.toon` (`scripts/build-models.mjs` writes it). */
 export type ToonModelData = {
 	/** Humanoid bone (`hips`, `head`, `leftUpperArm`, …) → node name. */
-	humanoid:Record<string, string>;
+	humanoid:{ [bone:string]:string };
 	/** Expression (`joy`, `angry`, …) → the morph targets it sets. Models without face shapes have none. */
-	expressions?:Record<string, ToonExpressionTarget[]>;
+	expressions?:{ [bone:string]:ToonExpressionTarget[] };
 };
 
 export type ToonModelOptions = {
@@ -35,7 +35,7 @@ const CHARACTER_BANDS = [0.7, 1];
  */
 type Rest = {
 	rig:RigRest;
-	humanoid:Record<string, string>;
+	humanoid:{ [bone:string]:string };
 	hips:string;
 	hipsAt:THREE.Vector3;
 	hipsParent:THREE.Quaternion;
@@ -52,7 +52,7 @@ interface Model {
 
 const models = new Map<string, Model>();
 /** Clips shared by every humanoid model, from {@link registerToonClips}. */
-const library:{ clips:Map<string, THREE.AnimationClip>; rest:Rest | null } = { clips: new Map(), rest: null };
+const library:{ clips:Map<string, THREE.AnimationClip>; rest:Rest | undefined } = { clips: new Map(), rest: undefined };
 /** Frame rate library clips are resampled at when fitted to a model. */
 const FIT_FPS = 30;
 

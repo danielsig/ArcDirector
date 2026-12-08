@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { bevelBox, GameObject, MeshRenderer, mergeParts, solidMesh, tube, type PosedPart, type SfxPatch, type XZ } from '@arc-director/kindling';
 import { showNamingText } from 'arc-director';
+import { range } from 'arc-director/utils';
 import { cueAt } from '../../audio/cue';
 import { Barrier, BoxCollider, Lock, lockedNote, lockedReason, setOpen } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
@@ -31,7 +32,7 @@ const SFX = {
 			{ kind: 'click', dur: 0.04, freq: 280, when: 0.16, gain: 0.35 },
 		],
 	},
-} satisfies Record<string, SfxPatch>;
+} satisfies { [id:string]:SfxPatch };
 
 /** How near a walker comes to a shut door before it reaches out and opens it. */
 const DOOR_REACH = 1.2;
@@ -295,7 +296,7 @@ function createGateMesh():THREE.Group {
 	]);
 	g.add(solidMesh(mergeParts(piers), stone));
 	// The arch: a half ring over the opening, between the pier caps, with a lantern hook at its crown.
-	const arch = Array.from({ length: 9 }, (element, i) => {
+	const arch = range(9).map((i) => {
 		const a = (i / 8) * Math.PI;
 		return { x: 0, y: 2.3 + Math.sin(a) * 0.5, z: -Math.cos(a) * 0.52 };
 	});

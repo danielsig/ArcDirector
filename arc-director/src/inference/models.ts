@@ -1,6 +1,7 @@
 import { isRecord } from '../json.js';
 import { loadedCopies, readLoadConfig, type HttpLoadConfig } from './load-config.js';
 import type { Sampling } from './provider.js';
+import { maxBy } from '../utils/collections.js';
 
 export type ReasoningOff = 'no_think' | 'strength';
 
@@ -193,7 +194,7 @@ function isReasoningOption(value:unknown):value is ReasoningOption {
 	return typeof value === 'string' && (REASONING_OPTIONS as readonly string[]).includes(value);
 }
 
-function rowReasoning(row:Record<string, unknown>):ModelInfo['reasoning'] {
+function rowReasoning(row:{ [key:string]:unknown }):ModelInfo['reasoning'] {
 	const caps = isRecord(row.capabilities) ? row.capabilities : {};
 	const raw = isRecord(caps.reasoning) ? caps.reasoning
 		: isRecord(row.reasoning) ? row.reasoning : undefined;
@@ -240,7 +241,7 @@ export function pickReasoningOption(
 	return undefined;
 }
 
-function rowVision(row:Record<string, unknown>):boolean | undefined {
+function rowVision(row:{ [key:string]:unknown }):boolean | undefined {
 	if (typeof row.vision === 'boolean') {
 		return row.vision;
 	}
@@ -255,7 +256,7 @@ function rowVision(row:Record<string, unknown>):boolean | undefined {
 }
 
 /** Whether a native catalog row is a mixture of experts: `qwen3moe`, `26B-A4B`, `64x1.2B`, or a copy loaded with a count of experts. */
-function hasExperts(row:Record<string, unknown>, loaded:HttpLoadConfig | undefined):boolean {
+function hasExperts(row:{ [key:string]:unknown }, loaded:HttpLoadConfig | undefined):boolean {
 	return /moe/i.test(String(row.architecture ?? '')) || /-A\d|\dx\d/i.test(String(row.params_string ?? '')) || (loaded?.numExperts ?? 0) > 0;
 }
 
@@ -378,7 +379,7 @@ export function pickSingleChatModel(
 			return hit.id;
 		}
 	}
-	return pool.slice().sort((a, b) => modelGrade(b.id) - modelGrade(a.id))[0]?.id;
+	return maxBy(pool, (m) => modelGrade(m.id))?.id;
 }
 
 function catalogURLs(root:string):string[] {
@@ -389,7 +390,7 @@ function catalogURLs(root:string):string[] {
 /** Native `/api/v0/models` includes `state`; `/v1/models` often does not. */
 export async function fetchModelCatalog(
 	root:string,
-	opts:{ timeoutMs?:number; headers?:Record<string, string>; fetch?:typeof fetch } = {},
+	opts:{ timeoutMs?:number; headers?:{ [header:string]:string }; fetch?:typeof fetch } = {},
 ):Promise<ModelInfo[]> {
 	const timeoutMs = opts.timeoutMs ?? 4000;
 	const get = opts.fetch ?? fetch;

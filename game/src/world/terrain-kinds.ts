@@ -6,9 +6,11 @@ export const GRASS_Y = 0.012;
 export const STONE_Y = 0.002;
 export const PLANK_Y = 0.03;
 export const DECK_TOP = 0.04;
-/** A river's see-through surface, and its opaque bed 1 cm under it, where feet rest. */
+/** A river's see-through surface, and 1 cm under it, where feet rest and its bed meets the banks. */
 export const WATER_UPPER_Y = GRASS_Y - 0.12;
 export const WATER_LOWER_Y = WATER_UPPER_Y - 0.01;
+/** How far a river's bed drops below {@link WATER_LOWER_Y} away from its banks, which it meets at that height. */
+export const RIVER_DEPTH = 0.45;
 
 /** What a terrain def is. `surface`, `deck`, `wade` and `climb` are Kindling's `TileSpec`, copied onto every tile of the def at decode. */
 export type TerrainKind = {
@@ -45,7 +47,7 @@ const KINDS = {
 	cliff_water: { surface: 'water', land: true, nature: true },
 	forest: { surface: 'forest', land: true, nature: true },
 	trail: { surface: 'trail', land: true, nature: true },
-} as const satisfies Record<string, TerrainKind>;
+} as const satisfies { [name:string]:TerrainKind };
 
 /** The terrain defs a legend may name. */
 export type TerrainDef = keyof typeof KINDS;

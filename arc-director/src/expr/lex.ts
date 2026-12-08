@@ -17,7 +17,7 @@ export type TokKind =
  */
 export type Tok = { kind:TokKind; raw:string; n?:number; i:number; end:number; nl?:boolean; hint?:string };
 
-const TWO:Record<string, TokKind> = {
+const TWO:{ [symbol:string]:TokKind } = {
 	'&&': 'amp',
 	'||': 'pipe',
 	'??': 'qq',
@@ -29,7 +29,7 @@ const TWO:Record<string, TokKind> = {
 	'?.': 'qdot',
 };
 
-const SINGLE:Record<string, TokKind> = {
+const SINGLE:{ [symbol:string]:TokKind } = {
 	'+': 'plus',
 	'-': 'minus',
 	'*': 'star',
@@ -52,7 +52,7 @@ const SINGLE:Record<string, TokKind> = {
 	'=': 'eq',
 };
 
-const WORDS:Record<string, TokKind> = {
+const WORDS:{ [word:string]:TokKind } = {
 	true: 'true',
 	false: 'false',
 	null: 'null',
@@ -70,10 +70,10 @@ const VALUE_ENDS = new Set<TokKind>(['num', 'str', 'ident', 'true', 'false', 'nu
 const REGEX = /^\/((?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+)\/[a-z]*/;
 
 /** Words read as operators whatever their case. */
-const LOOSE_WORDS:Record<string, TokKind> = { and: 'amp', or: 'pipe', equals: 'eq' };
+const LOOSE_WORDS:{ [word:string]:TokKind } = { and: 'amp', or: 'pipe', equals: 'eq' };
 
 /** Game seconds in one of each duration unit: `5s`, `1.5min`, `2h`. */
-const DURATION:Record<string, number> = { s: 1, min: 60, h: 3600 };
+const DURATION:{ [unit:string]:number } = { s: 1, min: 60, h: 3600 };
 
 /** The game seconds a duration such as `10s` or `1.5min` is; none for a bare number or anything else. */
 export function durationSeconds(text:string):number | undefined {

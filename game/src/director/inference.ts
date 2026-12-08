@@ -71,7 +71,7 @@ export function thinksInBrowser(p:Pick<Prefs, 'inference' | 'browserModel'>):boo
 }
 
 /** How a browser model is loaded on Auto. */
-export const BROWSER_AUTO:Readonly<Partial<Record<LoadPref, number>>> = { contextLength: 32768, maxParallel: 4 };
+export const BROWSER_AUTO:{ readonly [loadPref in LoadPref]?:number } = { contextLength: 32768, maxParallel: 4 };
 
 /**
  * How the menu runs its chat model, wherever it runs: context, reasoning (off at a budget of 0, unbounded below it) and
@@ -80,7 +80,7 @@ export const BROWSER_AUTO:Readonly<Partial<Record<LoadPref, number>>> = { contex
  */
 export function menuModel(p:Prefs, sampling:SamplingSource = 'menu'):Pick<ModelSpec, 'contextLength' | 'reasoning' | 'reasoningBudget' | 'reasoningEffort' | 'sampling' | 'maxParallel' | 'load' | 'batchWait'> {
 	const auto = thinksInBrowser(p) ? BROWSER_AUTO : {};
-	const { contextLength, maxParallel, ...load } = { ...auto, ...Object.fromEntries(LOAD_PREFS.filter((key) => p[key] !== AUTO).map((key) => [key, p[key]])) } as Partial<Pick<Prefs, LoadPref>>;
+	const { contextLength, maxParallel, ...load } = { ...auto, ...Object.fromEntries(LOAD_PREFS.filter((key) => p[key] !== AUTO).map((key) => [key, p[key]])) } as { [loadPref in LoadPref]?:Prefs[loadPref] };
 	return {
 		contextLength,
 		maxParallel,
@@ -98,7 +98,7 @@ export function menuModel(p:Prefs, sampling:SamplingSource = 'menu'):Pick<ModelS
  * scene assigns another; `quick`, without reasoning, for minds that must answer mid-fight; and `local`, the System
  * One that scores `choose` picks with it, or the menu's decision model (Skaldic Laya on its own engine, as it is).
  */
-export function menuModels(p:Prefs, sampling:SamplingSource = 'menu'):Record<'main' | 'quick' | 'local', ModelSpec> {
+export function menuModels(p:Prefs, sampling:SamplingSource = 'menu'):{ main:ModelSpec; quick:ModelSpec; local:ModelSpec } {
 	const main:ModelSpec = { id: (thinksInBrowser(p) ? p.browserModel : p.model) || undefined, ...menuModel(p, sampling) };
 	const quick = { ...main, reasoning: false };
 	const decider = decisionModelOf(p);
@@ -286,7 +286,7 @@ export const inferenceSetup = reactive({
 	unsupported: '',
 	/** The biggest model this device runs with a gigabyte left over for the game, or null when none fits or it cannot tell. */
 	recommended: fittingModel(BROWSER_MODELS, gpuMemory())?.model ?? null,
-	models: Object.fromEntries(BROWSER_MODELS.map((m) => [m.model, { cached: false, loaded: false, progress: null, error: '' }])) as Record<string, BrowserModelState>,
+	models: Object.fromEntries(BROWSER_MODELS.map((m) => [m.model, { cached: false, loaded: false, progress: null, error: '' }])) as { [id:string]:BrowserModelState },
 	/** Skaldic Laya's download, apart from the models: it runs on its own engine, beside whichever one is picked. */
 	laya: { cached: false, loaded: false, progress: null, error: '' } as BrowserModelState,
 	/** The browser model picked before was taken up again as the page opened: its download finishing, or its load. */

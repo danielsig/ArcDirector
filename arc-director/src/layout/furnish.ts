@@ -341,7 +341,7 @@ export const MODES = {
 	},
 	/** Lines running on from the way in, two back to back, a walkway before each. */
 	aisles: (floor, group, { into, right } = headOf(floor.space)) => line(floor, group, (cell) => dot(cell, right) * SPAN + dot(cell, into), () => [right, step([0, 0], right, -1)], true),
-} satisfies Record<string, Mode>;
+} satisfies { [name:string]:Mode };
 
 /** `space` furnished with `furnishing`'s groups in order, the same for the same `seed`. `sizeOf`: the ground a kind takes, across and front to back. */
 export function furnish(space:Space, furnishing:Furnishing, seed:number, sizeOf:(kind:string)=>readonly [number, number]):PiecePlacement[] {

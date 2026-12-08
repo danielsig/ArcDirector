@@ -37,7 +37,7 @@ export function bodyOf(member:SceneCharacter):NPCSpawnDef {
 }
 
 /** The specs the director gets from `characters`, by ID: the units of collective `of`, or without it, the minds of their own; each with `extra` over it. */
-export function mindsOf(characters:SceneCharacters, of?:string, extra:CharacterSpec<CharacterCtx> = {}):Record<string, CharacterSpec<CharacterCtx>> {
+export function mindsOf(characters:SceneCharacters, of?:string, extra:CharacterSpec<CharacterCtx> = {}):{ [name:string]:CharacterSpec<CharacterCtx> } {
 	return Object.fromEntries(characters.filter((member) => member.of === of).map(({ id, body, of: unitOf, ...spec }) => [id, { ...spec, ...extra }]));
 }
 

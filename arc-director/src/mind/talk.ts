@@ -19,7 +19,7 @@ export type SayTone = (typeof SayTone)[keyof typeof SayTone] | (string & {});
  */
 export type SayToneDef = { says:string; words:number; sound?:Sound; wakes?:boolean };
 
-export const SAY_TONES:Readonly<Record<(typeof SayTone)[keyof typeof SayTone], SayToneDef>> = {
+export const SAY_TONES:{ readonly [tone in (typeof SayTone)[keyof typeof SayTone]]:SayToneDef } = {
 	whisper: { says: 'whispers', words: 0.02 },
 	sing: { says: 'sings', words: SPEAKING, sound: { name: 'singing', loudness: 0.3 } },
 	laugh: { says: 'laughs', words: SPEAKING, sound: { name: 'laughter', loudness: 0.3 } },
@@ -152,7 +152,7 @@ export type SayResult = ArcResult & { heard?:string[]; to?:string[] };
 export type Muffled = { speakerID:string; spoken:string; said:TextWithIDs; targets:string[]; until:number; as?:SayTone; feeling?:Feeling };
 
 export function addressees(to?:SayTo):string[] {
-	if (to == null) {
+	if (to === undefined) {
 		return [];
 	}
 	const list = Array.isArray(to) ? to : [to];

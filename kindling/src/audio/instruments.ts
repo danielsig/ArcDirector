@@ -1,4 +1,5 @@
 import { bellHz, disconnectSoon, env, midiHz, noiseBurst, pluckHz, tAt } from './synth.js';
+import { clamp } from '../core/math.js';
 import type { Voice } from './audio-types.js';
 
 // Instruments: the registry scores play from, and the built-in ones. Each turns a note into Web
@@ -781,7 +782,7 @@ function bowed(spec:Bowed):InstrumentPlay {
 		body.Q.value = 1.4;
 		body.gain.value = 5;
 		const out = ctx.createGain();
-		const attack = Math.max(0.012, Math.min(0.18, dur * 0.2));
+		const attack = clamp(dur * 0.2, 0.012, 0.18);
 		env(out, when, dur, gain * 0.32, attack, Math.min(0.28, dur * 0.3));
 		bow.connect(body);
 		body.connect(out);
@@ -835,7 +836,7 @@ function playHorn(
 ):void {
 	const freq = midiHz(midi);
 	const t0 = tAt(ctx, when);
-	const speak = Math.max(0.03, Math.min(0.06, dur * 0.3));
+	const speak = clamp(dur * 0.3, 0.03, 0.06);
 	const bell = ctx.createBiquadFilter();
 	bell.type = 'lowpass';
 	bell.Q.value = 0.8;

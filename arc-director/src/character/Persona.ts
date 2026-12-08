@@ -24,6 +24,7 @@ import {
 	extrasWithoutPinnedFocus,
 	mergePinnedFocus,
 } from './focus.js';
+import { sortBy } from '../utils/collections.js';
 
 /**
  * What the host gives a persona. Pinned watches, sight focus and memories are the host's; the rest a mind may
@@ -55,7 +56,7 @@ export interface PersonaSpec {
 	 * what `withAcquaintance`'s rules give), so old friends know each other's voices too. What it learns
 	 * in play is saved with its names; this is from the host's spec, never saved.
 	 */
-	knows?:Readonly<Record<string, readonly Knows[] | true>>;
+	knows?:{ readonly [key:string]:readonly Knows[] | true };
 }
 
 /** A persona as a save keeps it. Its memories are the runners' (`DirectorJSON.memories`). */
@@ -235,8 +236,7 @@ export class Persona {
 		if (this.goals.length <= this.maxGoals) {
 			return;
 		}
-		this.goals = [...this.goals]
-			.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
+		this.goals = sortBy(this.goals, (goal) => goal.priority ?? 0, 'desc')
 			.slice(0, this.maxGoals);
 	}
 

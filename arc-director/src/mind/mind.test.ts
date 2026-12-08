@@ -60,7 +60,7 @@ function featured(feature:MapFeature<Ctx> | KnowledgeFeature<Ctx>):Pick<SoloOpti
 class TestMap extends MapFeature<Ctx> {
 	public draws = 0;
 
-	constructor(private readonly _points:Readonly<Record<string, Vec>> = {}, options:Partial<MapOptions> = {}, marks:Partial<Landmark> = {}) {
+	constructor(private readonly _points:{ readonly [name:string]:Vec } = {}, options:Partial<MapOptions> = {}, marks:Partial<Landmark> = {}) {
 		super({
 			draw: () => {
 				this.draws += 1;
@@ -137,7 +137,7 @@ function paragraph():string {
 	});
 }
 
-function perception():{ senses:Record<string, Sense<Ctx>>; tools:Record<string, ToolSpec<Ctx>> } {
+function perception():{ senses:{ [name:string]:Sense<Ctx> }; tools:{ [tool:string]:ToolSpec<Ctx> } } {
 	return {
 		senses: {
 			environment: (ctx) => ctx.paragraph,
@@ -200,7 +200,7 @@ describe('Agent', () => {
 			if (!hasToolResult && req.tools?.some((t) => t.name === 'recall')) {
 				sawRecall = true;
 				return {
-					content: null,
+					content: undefined,
 					toolCalls: [{
 						id: 'call_recall',
 						name: 'recall',
@@ -550,7 +550,7 @@ describe('Agent', () => {
 	});
 
 	it('runs a tool its reasoning wrote and never got to call, else asks once for the Arc, before it gives up', async () => {
-		const run = async (replies:{ content:string; reasoning?:string }[]):Promise<{ lasts:string[]; arc:Arc | null; err?:string }> => {
+		const run = async (replies:{ content:string; reasoning?:string }[]):Promise<{ lasts:string[]; arc:Arc | undefined; err?:string }> => {
 			const lasts:string[] = [];
 			const provider = new FakeProvider((req) => {
 				lasts.push(String(req.messages.at(-1)?.content ?? ''));
@@ -574,7 +574,7 @@ describe('Agent', () => {
 				return { lasts, arc: await agent.mind!.tick(1) };
 			}
 			catch (err) {
-				return { lasts, arc: null, err: String(err) };
+				return { lasts, arc: undefined, err: String(err) };
 			}
 		};
 		const thought = await run([
@@ -653,7 +653,7 @@ describe('Agent', () => {
 			},
 		});
 		assert.ok(await agent.mind!.tick(1));
-		assert.equal(await agent.mind!.tick(2), null);
+		assert.equal(await agent.mind!.tick(2), undefined);
 		assert.equal(asked, 1, 'no second request');
 		assert.equal(agent.mind!.lastTacticalTimestamp, 2, 'it counts as a thought');
 		const last = ends.at(-1);
@@ -769,7 +769,7 @@ describe('Agent', () => {
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
 				asked.push([...req.messages]);
-				return asked.length === 1 ? { content: null, toolCalls: [{ id: 'c1', name: 'count', arguments: '{}' }] } : { content: 'wait(seconds=1)', toolCalls: [] };
+				return asked.length === 1 ? { content: undefined, toolCalls: [{ id: 'c1', name: 'count', arguments: '{}' }] } : { content: 'wait(seconds=1)', toolCalls: [] };
 			}),
 			...stockVerbs(),
 			...perception(),
@@ -872,7 +872,7 @@ describe('Agent', () => {
 			provider: new FakeProvider((req) => {
 				asked.push([...req.messages]);
 				return asked.length > 1 ? { content: 'wait(seconds=1)', toolCalls: [] } : {
-					content: null,
+					content: undefined,
 					toolCalls: [{ id: 'a', name: 'see_map', arguments: '{"zoom":1}' }, { id: 'b', name: 'see_map', arguments: '{"zoom":0}' }],
 				};
 			}),
@@ -981,7 +981,7 @@ describe('Agent', () => {
 			calls += 1;
 			if (calls === 1) {
 				return {
-					content: null,
+					content: undefined,
 					toolCalls: [{ id: 'call_nope', name: 'nope', arguments: '{}' }],
 				};
 			}
@@ -1015,7 +1015,7 @@ describe('Agent', () => {
 		const provider = new FakeProvider((req) => {
 			const tool = req.messages.find((m) => m.role === 'tool');
 			if (!tool) {
-				return { content: null, toolCalls: [{ id: `c${results.length}`, name: 'recall', arguments: '{"query":"SilverTrout"}' }] };
+				return { content: undefined, toolCalls: [{ id: `c${results.length}`, name: 'recall', arguments: '{"query":"SilverTrout"}' }] };
 			}
 			results.push(String(tool.content));
 			return { content: `remember(content=Note ${results.length})`, toolCalls: [] };
@@ -1109,7 +1109,7 @@ describe('Agent', () => {
 				goals: [{ text: 'Buy SilverTrout.' }],
 				provider: new FakeProvider((req) => {
 					seen.push(req);
-					return seen.length === 1 ? { content: null, toolCalls: [{ id: 'call_1', name: 'recall', arguments: '{"query":"salt"}' }] } : goToNamedInteractable()(req);
+					return seen.length === 1 ? { content: undefined, toolCalls: [{ id: 'call_1', name: 'recall', arguments: '{"query":"salt"}' }] } : goToNamedInteractable()(req);
 				}),
 				...stockVerbs(),
 				kit: { verbs: kit },
@@ -1184,7 +1184,7 @@ describe('Agent', () => {
 			seen.push(req);
 			if (seen.length <= 2) {
 				return {
-					content: null,
+					content: undefined,
 					toolCalls: [{ id: `call_${seen.length}`, name: 'count', arguments: seen.length === 1 ? '{"q":"x"}' : '{ "q": "x" }' }],
 				};
 			}
@@ -1271,7 +1271,7 @@ describe('Agent', () => {
 			calls += 1;
 			if (calls === 1) {
 				return {
-					content: null,
+					content: undefined,
 					toolCalls: [{ id: 'call_boom', name: 'boom', arguments: '{}' }],
 				};
 			}
@@ -1699,7 +1699,7 @@ describe('Agent', () => {
 			calls += 1;
 			if (calls === 1) {
 				return {
-					content: null,
+					content: undefined,
 					toolCalls: [{
 						id: 'call_ear',
 						name: 'earshot',
@@ -2141,7 +2141,7 @@ describe('Agent', () => {
 				assert.match(system, /recall also searches what you know of the world/);
 				assert.deepEqual(req.tools?.map((t) => t.name).filter((name) => name !== 'recall' && name !== 'earshot'), []);
 				return {
-					content: null,
+					content: undefined,
 					toolCalls: [{
 						id: 'g1',
 						name: 'recall',
@@ -2269,7 +2269,7 @@ describe('Agent', () => {
 				const system = req.messages.find((m) => m.role === 'system');
 				assert.match(String(system?.content), new RegExp(`${DEFAULT_YOU_SYMBOL} = you`));
 				return {
-					content: null,
+					content: undefined,
 					toolCalls: [{ id: 'call_map', name: 'see_map', arguments: '{"zoom":1}' }],
 				};
 			}
@@ -2350,8 +2350,8 @@ describe('Agent', () => {
 
 	it('centers the map on what it calls a name, only as far as it reaches, asking the host once', async () => {
 		const points = { RockCity: [30, 0], Barn: [36, 6], FarTown: [45, 0] };
-		const answers = async (calls:Record<string, unknown>[], options:Partial<MapOptions> = {}, names:Record<string, string> = {}):Promise<Record<string, unknown>[]> => {
-			const answered:Record<string, unknown>[] = [];
+		const answers = async (calls:{ [name:string]:unknown }[], options:Partial<MapOptions> = {}, names:{ [name:string]:string } = {}):Promise<{ [name:string]:unknown }[]> => {
+			const answered:{ [key:string]:unknown }[] = [];
 			for (const args of calls) {
 				let offered:unknown;
 				const map = new TestMap(points, options);
@@ -2363,7 +2363,7 @@ describe('Agent', () => {
 						const tool = req.messages.find((m) => m.role === 'tool');
 						offered ??= req.tools?.find(({ name }) => name === 'see_map')?.parameters;
 						if (!tool) {
-							return { content: null, toolCalls: [{ id: 'call_map', name: 'see_map', arguments: JSON.stringify(args) }] };
+							return { content: undefined, toolCalls: [{ id: 'call_map', name: 'see_map', arguments: JSON.stringify(args) }] };
 						}
 						answered.push({ ...JSON.parse(String(tool.content)), offered });
 						return { content: '{"steps":[{"verb":"wait"}]}', toolCalls: [] };
@@ -2396,7 +2396,7 @@ describe('Agent', () => {
 		assert.deepEqual([self.ok, self.legend], [true, 'you'], 'about itself, by its own name on the map');
 		const [unoffered] = await answers([{ at: 'RockCity' }], { reach: () => 0 });
 		assert.equal(unoffered.legend, 'you', 'about itself');
-		const propertiesOf = ({ offered }:Record<string, unknown>):string[] => Object.keys((offered as { properties:object }).properties);
+		const propertiesOf = ({ offered }:{ [key:string]:unknown }):string[] => Object.keys((offered as { properties:object }).properties);
 		assert.deepEqual([propertiesOf(city), propertiesOf(unoffered)], [['zoom', 'at'], ['zoom']]);
 	});
 
@@ -2597,7 +2597,7 @@ describe('Agent', () => {
 		assert.equal(q.inFlight, 0);
 		assert.equal(arc?.[0].verb, 'go_to');
 		await agent.enact(arc!);
-		assert.equal(q.arcOf('Guard'), null);
+		assert.equal(q.arcOf('Guard'), undefined);
 		const me = dummyEntity('me');
 		const cat = buildCatalog({
 			me,
@@ -2639,7 +2639,7 @@ describe('Agent', () => {
 		const first = await agent.mind!.tick(1);
 		assert.equal(first?.[0].verb, 'wait');
 		const skipped = await agent.mind!.tick(2);
-		assert.equal(skipped, null);
+		assert.equal(skipped, undefined);
 		const forced = await agent.mind!.thinkNow({ about: 'the gate', enact: false });
 		assert.equal(forced?.[0].verb, 'wait');
 		assert.equal(q.inFlight, 0);
@@ -2913,7 +2913,7 @@ describe('repairs, mind verbs, and names', () => {
 		const provider = new FakeProvider((req) => {
 			reasoning.push(req.enableReasoning);
 			if (reasoning.length === 1) {
-				return { content: null, reasoning: 'The bridge is closed, so the EastGate is the way out', toolCalls: [], truncated: true };
+				return { content: undefined, reasoning: 'The bridge is closed, so the EastGate is the way out', toolCalls: [], truncated: true };
 			}
 			assert.equal(req.messages.at(-2)?.role, 'assistant');
 			assert.equal(req.messages.at(-2)?.content, 'The bridge is closed, so the EastGate is the way out');
@@ -2927,8 +2927,8 @@ describe('repairs, mind verbs, and names', () => {
 
 	it('thinks again after a tool answers the turn that answered reasoning cut short', async () => {
 		const replies:ChatResponse[] = [
-			{ content: null, reasoning: 'Where is the EastGate?', toolCalls: [], truncated: true },
-			{ content: null, toolCalls: [{ id: 'c1', name: 'count', arguments: '{}' }] },
+			{ content: undefined, reasoning: 'Where is the EastGate?', toolCalls: [], truncated: true },
+			{ content: undefined, toolCalls: [{ id: 'c1', name: 'count', arguments: '{}' }] },
 			{ content: 'go_to(EastGate)', toolCalls: [] },
 		];
 		const reasoning:(boolean | undefined)[] = [];
@@ -2943,7 +2943,7 @@ describe('repairs, mind verbs, and names', () => {
 
 	it('spends no repair on reasoning cut short', async () => {
 		const replies:ChatResponse[] = [
-			{ content: null, reasoning: 'The bridge is closed', toolCalls: [], truncated: true },
+			{ content: undefined, reasoning: 'The bridge is closed', toolCalls: [], truncated: true },
 			{ content: 'go_to(', toolCalls: [] },
 			{ content: 'go_to(EastGate)', toolCalls: [] },
 		];
@@ -2956,7 +2956,7 @@ describe('repairs, mind verbs, and names', () => {
 			pinnedWatches: { hurt: 'isHurt(me)' },
 			pinnedSightFocus: ['isHurt(it)'],
 		});
-		const run = (verb:string, args:Record<string, string>) => agent.perform({ verb, args });
+		const run = (verb:string, args:{ [key:string]:string }) => agent.perform({ verb, args });
 		assert.equal((await run('watch', { name: 'near', expr: 'isNear(me, Player)' })).status === 'ok', true);
 		assert.equal((await run('watch', { name: 'near', expr: 'isNear(me, Player, 4)' })).status === 'ok', true);
 		assert.deepEqual(agent.persona.watches, { near: 'isNear(me, Player, 4)' });

@@ -13,7 +13,7 @@ export interface Axes {
 	up?:Vec;
 	handed?:'left' | 'right';
 	/** The game's own side words, each a way in its coordinates (a hex's `northeast`, a side view's `left`), beside the compass. */
-	sides?:Readonly<Record<string, Vec>>;
+	sides?:{ readonly [name:string]:Vec };
 }
 
 /** Flat 2D: ahead down the second coordinate, right up the first. */
@@ -33,7 +33,7 @@ export const Axes = Object.freeze({
 	Plane: FLAT,
 	/** Screen `[x, y]`, y down: up the screen ahead, +X right. The same axes as {@link Axes.Plane}: +Y is down the screen. */
 	Screen: FLAT,
-} satisfies Record<string, Axes>);
+} satisfies { [name:string]:Axes });
 
 /** How far from right angles, or from `forward × up`, rounding may leave the axes. */
 const TOLERANCE = 1e-4;

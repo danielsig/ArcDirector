@@ -7,6 +7,7 @@ import { cleanReasoning, loops, stripTemplateTokens } from './wire-formats.js';
 import { ChatSystemOne, JevSystemOne, ModelSystemOne } from './system-one.js';
 import type { ChatDelta, ChatRequest } from './provider.js';
 import { PREFILL_MARKER, clearAssistantReasoningCache } from './assistant-reasoning.js';
+import { range } from '../utils/collections.js';
 
 function idWithReasoningOff(mode:ReasoningOff):string {
 	const row = MODEL_TIERS.find((t) => t.reasoning && t.reasoningOff === mode);
@@ -22,8 +23,8 @@ async function captureBody(
 	model:string,
 	catalog?:{ models:unknown[] },
 	extra?:Partial<ChatRequest>,
-):Promise<Record<string, unknown>> {
-	let body:Record<string, unknown> | undefined;
+):Promise<{ [key:string]:unknown }> {
+	let body:{ [key:string]:unknown } | undefined;
 	const provider = new HttpProvider({
 		...config,
 		baseURL: 'http://127.0.0.1:9/v1',
@@ -38,7 +39,7 @@ async function captureBody(
 			if (url.includes('/responses')) {
 				return new Response('nope', { status: 404 });
 			}
-			body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+			body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
 			return new Response(JSON.stringify({
 				choices: [{ message: { content: '{"ok":true}' } }],
 			}), { status: 200 });
@@ -95,7 +96,7 @@ describe('HttpProvider reasoning', () => {
 	});
 
 	it('turns reasoning off and shrinks output when the engine exceeds context', async () => {
-		const bodies:Record<string, unknown>[] = [];
+		const bodies:{ [key:string]:unknown }[] = [];
 		const model = 'other-llm';
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
@@ -108,7 +109,7 @@ describe('HttpProvider reasoning', () => {
 				if (url.includes('/responses')) {
 					return new Response('nope', { status: 404 });
 				}
-				bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+				bodies.push(JSON.parse(String(init?.body)) as { [key:string]:unknown });
 				if (bodies.length === 1) {
 					return new Response(
 						'event: error\ndata: {"type":"error","error":{"message":"Engine protocol predict stream returned an error: {\\"code\\":500,\\"message\\":\\"Context size has been exceeded.\\",\\"type\\":\\"server_error\\"}"}}\n\n',
@@ -132,14 +133,14 @@ describe('HttpProvider reasoning', () => {
 	});
 
 	it("samples as the model says, else by the default, and a request may override it", async () => {
-		const bodies:Record<string, unknown>[] = [];
+		const bodies:{ [key:string]:unknown }[] = [];
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
 				if (String(input).includes('/models') || String(input).includes('/responses')) {
 					return new Response('nope', { status: 404 });
 				}
-				bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+				bodies.push(JSON.parse(String(init?.body)) as { [key:string]:unknown });
 				return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
 			},
 		});
@@ -166,7 +167,7 @@ describe('HttpProvider reasoning', () => {
 
 	it('reports the prepared body before the HTTP send', async () => {
 		const order:string[] = [];
-		let logged:Record<string, unknown> | undefined;
+		let logged:{ [key:string]:unknown } | undefined;
 		const model = idWithReasoningOff('strength');
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
@@ -214,7 +215,7 @@ describe('HttpProvider reasoning', () => {
 			model: idWithReasoningOff('no_think'),
 			messages: [{ role: 'user', content: 'pong' }],
 		});
-		assert.equal(res.content, null);
+		assert.equal(res.content, undefined);
 		assert.equal(res.reasoning, 'Need emit JSON {"head": ... but never does');
 	});
 
@@ -327,7 +328,7 @@ describe('HttpProvider reasoning', () => {
 	});
 
 	it('sends reasoning low on the responses API as an effort object when the catalog allows it', async () => {
-		let body:Record<string, unknown> | undefined;
+		let body:{ [key:string]:unknown } | undefined;
 		const provider = new HttpProvider({
 			enableReasoning: true,
 			baseURL: 'http://127.0.0.1:9/v1',
@@ -345,7 +346,7 @@ describe('HttpProvider reasoning', () => {
 					}), { status: 200 });
 				}
 				if (url.includes('/responses')) {
-					body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+					body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
 					return new Response(JSON.stringify({
 						id: 'resp_1',
 						output: [{
@@ -366,7 +367,7 @@ describe('HttpProvider reasoning', () => {
 	});
 
 	it('turns reasoning off as an effort object when a responses request overflows the context', async () => {
-		const bodies:Record<string, unknown>[] = [];
+		const bodies:{ [key:string]:unknown }[] = [];
 		const provider = new HttpProvider({
 			enableReasoning: true,
 			baseURL: 'http://127.0.0.1:9/v1',
@@ -382,7 +383,7 @@ describe('HttpProvider reasoning', () => {
 					}), { status: 200 });
 				}
 				if (url.includes('/responses')) {
-					bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+					bodies.push(JSON.parse(String(init?.body)) as { [key:string]:unknown });
 					if (bodies.length === 1) {
 						return new Response(JSON.stringify({ error: { message: 'The number of tokens to keep exceeds the context' } }), { status: 400 });
 					}
@@ -401,11 +402,11 @@ describe('HttpProvider reasoning', () => {
 	});
 
 	it('puts /no_think on the system message, not image user parts', async () => {
-		let body:Record<string, unknown> | undefined;
+		let body:{ [key:string]:unknown } | undefined;
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
-				body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+				body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
 				return new Response(JSON.stringify({
 					choices: [{ message: { content: '{"ok":true}' } }],
 				}), { status: 200 });
@@ -455,7 +456,7 @@ describe('HttpProvider native server', () => {
 					return new Response(JSON.stringify({ models: [{ key: 'guard', loaded_instances: [] }] }), { status: 200 });
 				}
 				if (url.includes('/api/v1/models/load')) {
-					const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+					const body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
 					assert.equal('flash_attention' in body, false, 'what is not set is left to LM Studio');
 					assert.equal(body.eval_batch_size, 1024);
 					assert.equal(body.parallel, 2);
@@ -475,7 +476,7 @@ describe('HttpProvider native server', () => {
 	});
 
 	it('sends context_length on load when configured', async () => {
-		let loadBody:Record<string, unknown> | undefined;
+		let loadBody:{ [key:string]:unknown } | undefined;
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			load: { contextLength: 8192 },
@@ -485,7 +486,7 @@ describe('HttpProvider native server', () => {
 					return new Response(JSON.stringify({ models: [{ key: 'guard', loaded_instances: [] }] }), { status: 200 });
 				}
 				if (url.includes('/api/v1/models/load')) {
-					loadBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+					loadBody = JSON.parse(String(init?.body)) as { [key:string]:unknown };
 					return new Response(JSON.stringify({ status: 'loaded', instance_id: 'guard' }), { status: 200 });
 				}
 				return new Response(JSON.stringify({
@@ -567,7 +568,7 @@ describe('HttpProvider native server', () => {
 					}), { status: 200 });
 				}
 				if (url.includes('/api/v1/models/unload')) {
-					const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+					const body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
 					assert.equal(body.instance_id, 'other-llm');
 					return new Response(JSON.stringify({ instance_id: body.instance_id }), { status: 200 });
 				}
@@ -597,9 +598,9 @@ describe('HttpProvider native server', () => {
 	});
 
 	it('loads a model with as many slots as it thinks at once, again when a copy loaded earlier has fewer', async () => {
-		const bodies:Record<string, unknown>[] = [];
+		const bodies:{ [key:string]:unknown }[] = [];
 		const urls:string[] = [];
-		let loaded:Record<string, unknown> = { flash_attention: true, offload_kv_cache_to_gpu: true, eval_batch_size: 512, parallel: 1 };
+		let loaded:{ [key:string]:unknown } = { flash_attention: true, offload_kv_cache_to_gpu: true, eval_batch_size: 512, parallel: 1 };
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
@@ -614,7 +615,7 @@ describe('HttpProvider native server', () => {
 					return new Response(JSON.stringify({ instance_id: 'my-llm' }), { status: 200 });
 				}
 				if (url.includes('/api/v1/models/load')) {
-					const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+					const body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
 					bodies.push(body);
 					// This server gives a model three slots at most.
 					loaded = { ...loaded, parallel: Math.min(Number(body.parallel), 3) };
@@ -657,7 +658,7 @@ describe('HttpProvider native server', () => {
 					}), { status: 200 });
 				}
 				if (url.includes('/api/v1/models/unload')) {
-					const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+					const body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
 					assert.equal(body.instance_id, 'google/gemma-4-26b-a4b-qat');
 					return new Response(JSON.stringify({ instance_id: body.instance_id }), { status: 200 });
 				}
@@ -860,7 +861,7 @@ describe('HttpProvider native server', () => {
 
 	it('continues the longest cached thread with previous_response_id', async () => {
 		let n = 0;
-		const bodies:Record<string, unknown>[] = [];
+		const bodies:{ [key:string]:unknown }[] = [];
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
@@ -872,7 +873,7 @@ describe('HttpProvider native server', () => {
 				}
 				if (url.includes('/responses')) {
 					n += 1;
-					bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+					bodies.push(JSON.parse(String(init?.body)) as { [key:string]:unknown });
 					if (n === 1) {
 						return new Response(JSON.stringify({
 							id: 'resp_1',
@@ -918,7 +919,7 @@ describe('HttpProvider native server', () => {
 			messages: [
 				sys,
 				user,
-				{ role: 'assistant', content: null, toolCalls: first.toolCalls },
+				{ role: 'assistant', content: undefined, toolCalls: first.toolCalls },
 				{ role: 'tool', content: '{"ok":true}', toolCallID: first.toolCalls[0]?.id },
 			],
 			tools: [{
@@ -1048,7 +1049,7 @@ describe('HttpProvider native server', () => {
 	});
 
 	it('reads a stream that opens with keepalive comments, as a server that thinks long sends', async () => {
-		const chunk = (delta:Record<string, unknown>, finish:string | null = null):string => `data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}
+		const chunk = (delta:{ [key:string]:unknown }, finish:string | null = null):string => `data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}
 
 `;
 		const provider = new HttpProvider({
@@ -1177,7 +1178,7 @@ ${chunk({ reasoning_content: 'Hurt.' })}${chunk({ content: '{"steps":[]}' })}${c
 
 	it('retries responses without streaming when the SSE body is empty', async () => {
 		let n = 0;
-		const bodies:Record<string, unknown>[] = [];
+		const bodies:{ [key:string]:unknown }[] = [];
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
@@ -1189,7 +1190,7 @@ ${chunk({ reasoning_content: 'Hurt.' })}${chunk({ content: '{"steps":[]}' })}${c
 				}
 				if (url.includes('/responses')) {
 					n += 1;
-					bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+					bodies.push(JSON.parse(String(init?.body)) as { [key:string]:unknown });
 					if (n === 1) {
 						return new Response(
 							'event: response.created\ndata: {"type":"response.created"}\n\n',
@@ -1366,7 +1367,7 @@ describe('reply cleanup', () => {
 		);
 		assert.equal(stripTemplateTokens('<|channel|>go_to(Keep)<|end>'), 'go_to(Keep)');
 		assert.equal(stripTemplateTokens('wait(until=a<b||c>d)'), 'wait(until=a<b||c>d)');
-		assert.equal(stripTemplateTokens('<|eot|>'), null);
+		assert.equal(stripTemplateTokens('<|eot|>'), undefined);
 		// Qwen's tool calls written as text are no tokens: the mind reads them as tools.
 		const call = '<tool_call>\n<function=earshot>\n</function>\n</tool_call>';
 		assert.equal(stripTemplateTokens(call), call);
@@ -1413,7 +1414,7 @@ describe('response format', () => {
 
 	it('sends a schema to chat completions even where the responses API is up, which ignores it', async () => {
 		const urls:string[] = [];
-		let body:Record<string, unknown> | undefined;
+		let body:{ [key:string]:unknown } | undefined;
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
@@ -1422,7 +1423,7 @@ describe('response format', () => {
 					return new Response(JSON.stringify(catalogWithReasoning('m', [])), { status: 200 });
 				}
 				urls.push(url);
-				body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+				body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
 				return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200 });
 			},
 		});
@@ -1600,7 +1601,7 @@ describe('System One', () => {
 	it('reads the first answer token\'s log probabilities from responses and from chat completions, unstreamed', async () => {
 		const top = [{ token: ' A', logprob: -2 }, { token: 'B', logprob: -0.1 }];
 		for (const responses of [true, false]) {
-			let body:Record<string, unknown> | undefined;
+			let body:{ [key:string]:unknown } | undefined;
 			const provider = new HttpProvider({
 				baseURL: 'http://127.0.0.1:9/v1',
 				fetch: async (input, init) => {
@@ -1608,7 +1609,7 @@ describe('System One', () => {
 					if (url.endsWith('/api/v1/models') && init?.method !== 'POST') {
 						return new Response(JSON.stringify(catalogWithReasoning('m', [])), { status: responses ? 200 : 404 });
 					}
-					body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+					body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
 					const tokens = [{ token: 'B', logprob: -0.1, top_logprobs: top }];
 					return new Response(JSON.stringify(url.endsWith('/responses')
 						? { output: [{ type: 'message', content: [{ type: 'output_text', text: 'B', logprobs: tokens }] }] }
@@ -1680,10 +1681,10 @@ describe('configured models', () => {
 
 describe('a model unloaded under a request', () => {
 	/** A server whose `npc` is dropped by another program: its chats fail with `fails` until a load, and `failsAfterLoad` after. */
-	function serverDropping(fails:()=>Response, failsAfterLoad = false):{ provider:HttpProvider; loads:Record<string, unknown>[]; chats:()=>number } {
+	function serverDropping(fails:()=>Response, failsAfterLoad = false):{ provider:HttpProvider; loads:{ [key:string]:unknown }[]; chats:()=>number } {
 		let loaded = true;
 		let chats = 0;
-		const loads:Record<string, unknown>[] = [];
+		const loads:{ [key:string]:unknown }[] = [];
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
@@ -1693,7 +1694,7 @@ describe('a model unloaded under a request', () => {
 					return new Response(JSON.stringify({ models: [{ key: 'npc', type: 'llm', max_context_length: 131072, loaded_instances: instances }] }), { status: 200 });
 				}
 				if (url.includes('/models/load')) {
-					loads.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+					loads.push(JSON.parse(String(init?.body)) as { [key:string]:unknown });
 					loaded = true;
 					return new Response(JSON.stringify({ instance_id: 'npc', load_config: { context_length: 8192 } }), { status: 200 });
 				}
@@ -1804,7 +1805,7 @@ describe('HttpProvider reasoning budget', () => {
 		const stream = streamOf(['The ', 'guard ', 'should ', 'go ', 'to ', 'the ', 'Keep ', 'and '], ['{"steps":[]}']);
 		const res = await providerFor(stream, 3).chat({ model: 'thinker', messages: [{ role: 'user', content: 'hi' }] });
 		assert.equal(res.truncated, true);
-		assert.equal(res.content, null);
+		assert.equal(res.content, undefined);
 		assert.match(res.reasoning ?? '', /^The guard should go/);
 		assert.equal(stream.canceled(), true, 'the server stops generating');
 	});
@@ -1835,8 +1836,8 @@ describe('HttpProvider reasoning budget', () => {
 	});
 
 	/** A provider that answers each chat with the next of `streams`, and keeps the bodies it was sent. */
-	function providerOver(streams:ReturnType<typeof streamOf>[], settings:ModelSettings = {}):{ provider:HttpProvider; bodies:Record<string, unknown>[] } {
-		const bodies:Record<string, unknown>[] = [];
+	function providerOver(streams:ReturnType<typeof streamOf>[], settings:ModelSettings = {}):{ provider:HttpProvider; bodies:{ [name:string]:unknown }[] } {
+		const bodies:{ [key:string]:unknown }[] = [];
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
@@ -1844,7 +1845,7 @@ describe('HttpProvider reasoning budget', () => {
 				if (url.endsWith('/models') || url.includes('/responses')) {
 					return new Response('nope', { status: 404 });
 				}
-				bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+				bodies.push(JSON.parse(String(init?.body)) as { [key:string]:unknown });
 				return streams[bodies.length - 1]!.res();
 			},
 		});
@@ -1852,7 +1853,7 @@ describe('HttpProvider reasoning budget', () => {
 		return { provider, bodies };
 	}
 
-	const words = (n:number):string[] => Array.from({ length: n }, (element, i) => `step${i} `);
+	const words = (n:number):string[] => range(n).map((i) => `step${i} `);
 	const hi:ChatRequest = { model: 'thinker', messages: [{ role: 'user', content: 'hi' }] };
 
 	it('cuts reasoning short when reasoning is off, and hands it back as a budget cut is', async () => {
@@ -1861,7 +1862,7 @@ describe('HttpProvider reasoning budget', () => {
 		const res = await provider.chat(hi);
 		assert.equal(bodies[0]?.['reasoning_effort'], 'none');
 		assert.equal(res.truncated, true);
-		assert.equal(res.content, null);
+		assert.equal(res.content, undefined);
 		assert.match(res.reasoning ?? '', /^step0 step1/);
 		assert.equal(stream.canceled(), true);
 	});
@@ -1922,8 +1923,8 @@ describe('HttpProvider reasoning budget', () => {
 	});
 
 	it('has LM Studio end the reasoning of a turn with its own budget, and of one that cannot stop reasoning, over chat completions', async () => {
-		const asked = async (allowed:string[], req:Partial<ChatRequest>):Promise<{ url:string; body:Record<string, unknown> }> => {
-			const sent:{ url:string; body:Record<string, unknown> }[] = [];
+		const asked = async (allowed:string[], req:Partial<ChatRequest>):Promise<{ url:string; body:{ [key:string]:unknown } }> => {
+			const sent:{ url:string; body:{ [key:string]:unknown } }[] = [];
 			const provider = new HttpProvider(lmStudioConfig({
 				baseURL: 'http://127.0.0.1:9/v1',
 				enableReasoning: true,
@@ -1932,7 +1933,7 @@ describe('HttpProvider reasoning budget', () => {
 					if (url.endsWith('/api/v1/models') && init?.method !== 'POST') {
 						return new Response(JSON.stringify(catalogWithReasoning('thinker', allowed)), { status: 200 });
 					}
-					sent.push({ url: url.slice(url.lastIndexOf('/') + 1), body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+					sent.push({ url: url.slice(url.lastIndexOf('/') + 1), body: JSON.parse(String(init?.body)) as { [key:string]:unknown } });
 					return new Response(JSON.stringify(url.endsWith('/responses')
 						? { id: 'resp_1', output: [{ type: 'message', content: [{ type: 'output_text', text: '{}' }] }] }
 						: { choices: [{ message: { content: '{}' } }] }), { status: 200 });
@@ -1962,7 +1963,7 @@ describe('HttpProvider reasoning budget', () => {
 			status: 'incomplete',
 			output: [{ type: 'reasoning', content: [{ type: 'reasoning_text', text: thought }] }],
 		} })}\n\n`;
-		const bodies:Record<string, unknown>[] = [];
+		const bodies:{ [key:string]:unknown }[] = [];
 		const over = (responsesAPI:boolean):HttpProvider => {
 			const provider = new HttpProvider({
 				baseURL: 'http://127.0.0.1:9/v1',
@@ -1976,7 +1977,7 @@ describe('HttpProvider reasoning budget', () => {
 					if (url.includes('/responses') !== responsesAPI) {
 						return new Response('nope', { status: 404 });
 					}
-					bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+					bodies.push(JSON.parse(String(init?.body)) as { [key:string]:unknown });
 					return responsesAPI
 						? new Response(responses, { status: 200, headers: { 'content-type': 'text/event-stream' } })
 						: new Response(JSON.stringify(chat), { status: 200 });
@@ -1987,13 +1988,13 @@ describe('HttpProvider reasoning budget', () => {
 		};
 		for (const responsesAPI of [false, true]) {
 			const res = await over(responsesAPI).chat(hi);
-			assert.deepEqual([res.truncated, res.content, res.reasoning], [true, null, thought], responsesAPI ? 'responses' : 'chat completions');
+			assert.deepEqual([res.truncated, res.content, res.reasoning], [true, undefined, thought], responsesAPI ? 'responses' : 'chat completions');
 		}
 		assert.deepEqual(bodies.map((body) => body['max_tokens'] ?? body['max_output_tokens']), [768, 768]);
 	});
 
 	it('asks a reply stuck repeating its reasoning again, once, without reasoning', async () => {
-		const looping = streamOf(Array.from({ length: 30 }, () => 'thought\n'), ['{}']);
+		const looping = streamOf(range(30).map(() => 'thought\n'), ['{}']);
 		const { provider, bodies } = providerOver([looping, streamOf([], ['{"steps":[]}'])], { enableReasoning: true });
 		const res = await provider.chat(hi);
 		assert.equal(looping.canceled(), true);
@@ -2002,19 +2003,19 @@ describe('HttpProvider reasoning budget', () => {
 	});
 
 	it('fails a reply stuck repeating its answer', async () => {
-		const { provider } = providerOver([streamOf([], Array.from({ length: 30 }, () => 'and '))]);
+		const { provider } = providerOver([streamOf([], range(30).map(() => 'and '))]);
 		await assert.rejects(provider.chat(hi), / repeats itself in its answer/);
 	});
 
 	it('asks again without an effort when the server takes none', async () => {
-		const bodies:Record<string, unknown>[] = [];
+		const bodies:{ [key:string]:unknown }[] = [];
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
 				if (String(input).includes('/models') || String(input).includes('/responses')) {
 					return new Response('nope', { status: 404 });
 				}
-				bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+				bodies.push(JSON.parse(String(init?.body)) as { [key:string]:unknown });
 				return bodies.length === 1
 					? new Response(JSON.stringify({ error: { message: "Unsupported parameter: 'reasoning_effort' is not supported with this model." } }), { status: 400 })
 					: new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200 });

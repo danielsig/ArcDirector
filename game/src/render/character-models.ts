@@ -8,7 +8,7 @@ const MODELS_URL = '/models/';
 export type CharacterModelDef = { height:number; feminine?:boolean };
 
 /** Every 3D character, by mesh ID (the GLB's name). */
-export const CHARACTER_MODELS:Record<string, CharacterModelDef> = {
+export const CHARACTER_MODELS:{ [id:string]:CharacterModelDef } = {
 	Hero: { height: 1.7 },
 	KnightMale: { height: 1.8 },
 	KnightFemale: { height: 1.72, feminine: true },
@@ -29,7 +29,7 @@ export const CHARACTER_MODELS:Record<string, CharacterModelDef> = {
 };
 
 /** Models that are not characters, by mesh ID: what characters hold, and the raven. Height in meters. */
-export const PROP_MODELS:Record<string, number> = {
+export const PROP_MODELS:{ [id:string]:number } = {
 	Sword: 1,
 	Staff: 1.7,
 	ShamanStaff: 1.6,

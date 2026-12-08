@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Component } from '../core/Component.js';
-import { yawToward } from '../core/math.js';
+import { clamp, yawToward } from '../core/math.js';
 
 export type LightKind = 'point' | 'directional' | 'spot';
 
@@ -85,7 +85,7 @@ export function polygonCookie(points:readonly { x:number; y:number }[]):THREE.Da
 				const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
 				inside = Math.min(inside, ((b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x)) / len * COOKIE_RES / 2);
 			});
-			const v = Math.round(THREE.MathUtils.clamp(inside / COOKIE_SOFT + 0.5, 0, 1) * 255);
+			const v = Math.round(clamp(inside / COOKIE_SOFT + 0.5, 0, 1) * 255);
 			data.set([v, v, v, 255], (y * COOKIE_RES + x) * 4);
 		}
 	}
@@ -114,7 +114,7 @@ export class Light extends Component {
 	 * tinting what it lights, black blocking, and nothing outside it or nearer than `shadowNear` lit at all. Shapes a
 	 * spot past round: light through a doorway, a grate.
 	 */
-	public cookie:THREE.Texture | null = null;
+	public cookie:THREE.Texture | undefined;
 	/**
 	 * Wants a shadow, sized by the renderer's `pointShadowMapSize` or `directionalShadowMapSize`. A point light gets one
 	 * only while it is among the renderer's nearest `maxPointShadows`; a spot light always does.
@@ -129,9 +129,9 @@ export class Light extends Component {
 	public offsetX = 0;
 	public offsetY = 0;
 	public offsetZ = 0;
-	public native:THREE.Light | null = null;
+	public native:THREE.Light | undefined;
 
-	private _target:THREE.Object3D | null = null;
+	private _target:THREE.Object3D | undefined;
 
 	public override onEnable():void {
 		this.ensureNative();
@@ -233,7 +233,7 @@ export class Light extends Component {
 			lamp.decay = this.decay;
 			lamp.angle = this.angle;
 			lamp.penumbra = this.penumbra;
-			lamp.map = this.cookie;
+			lamp.map = this.cookie ?? null;
 			const cam = lamp.shadow.camera;
 			if (cam.near !== this.shadowNear) {
 				cam.near = this.shadowNear;
@@ -269,7 +269,7 @@ export class Light extends Component {
 	private dropNative():void {
 		this.native?.removeFromParent();
 		this._target?.removeFromParent();
-		this.native = null;
-		this._target = null;
+		this.native = undefined;
+		this._target = undefined;
 	}
 }

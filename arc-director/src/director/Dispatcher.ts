@@ -34,6 +34,7 @@ import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Runners.js';
 import type { RunnerCall, RunnerHandler, VerbCall, VerbHandler } from './director-types.js';
 import { fit, watchProblem } from './Watches.js';
+import { uniq } from '../utils/collections.js';
 
 /** A wait under way. `unmet` is why it fails when its time runs out before `met`; without it, running out is how it ends. */
 type Wait = { runnerID:string; verb:string; end:number; seconds:number; met?:()=>boolean; unmet?:string; done:(result:ArcResult)=>void };
@@ -307,7 +308,7 @@ export class Dispatcher<TCtx> {
 		const fail = (reason:string):ArcResult => ({ status: 'failed', verb: step.verb, reason });
 		const catalogAt = (point?:Vec):Catalog | undefined => internalsOf(this._director).watches.catalog(runner, ctx, point && new SampleCache(), point);
 		const spec = this._director.verbs.get(step.verb);
-		const args:Record<string, unknown> = { ...step.args };
+		const args:{ [arg:string]:unknown } = { ...step.args };
 		for (const [key, value] of Object.entries(args)) {
 			const kind = argKind(spec, key);
 			if (typeof value !== 'string' || !value.trim()) {
@@ -379,7 +380,7 @@ export class Dispatcher<TCtx> {
 	 * watches, and which ends it) that runs out of time first fails, so the steps after it never run as if it had come
 	 * true. With a `within`, that is all the time it has. A host `wait` handler replaces it for a character.
 	 */
-	private stockWait(id:string, args:Record<string, unknown>):Promise<ArcResult> {
+	private stockWait(id:string, args:{ [arg:string]:unknown }):Promise<ArcResult> {
 		const watching = typeof args.until === 'string' && args.until.trim() !== '';
 		const replyTo = replyTargets(args.reply);
 		const replies = (who:string):number => this._director.character(who)?.replies ?? 0;
@@ -583,11 +584,11 @@ export class Dispatcher<TCtx> {
 	 */
 	private lackedBy(troops:readonly Character<TCtx>[], arc:Arc):{ none?:NamingText; some?:(show:(id:string)=>string)=>string } {
 		const kits = new Map(troops.map((c) => [c, typeof c.kit === 'function' ? undefined : c.activeVerbs()]));
-		const ordered = [...new Set(orderedVerbs(arc))];
+		const ordered = uniq(orderedVerbs(arc));
 		const lacking = ordered.map((verb) => ({ verb, by: troops.filter((c) => kits.get(c)?.has(verb) === false) })).filter(({ by }) => by.length > 0);
 		const missed = lacking.filter(({ by }) => by.length === troops.length).map(({ verb }) => verb).join(', ');
 		if (missed) {
-			const can = [...new Set(troops.flatMap((c) => kits.get(c)!.list().map((spec) => spec.name)))].join(', ');
+			const can = uniq(troops.flatMap((c) => kits.get(c)!.list().map((spec) => spec.name))).join(', ');
 			return { none: (show) => `${troops.length === 1 ? `${show(troops[0].id)} cannot` : `none of the ${troops.length} can`} ${missed}, only ${can}` };
 		}
 		return lacking.length === 0 ? {} : { some: (show) => lacking.map(({ verb, by }) => `${by.length} of ${troops.length} cannot ${verb} (${by.map((c) => show(c.id)).join(', ')})`).join('; ') };

@@ -1,5 +1,6 @@
 import { Component, GameObject, yawToForward, type XZ } from '@arc-director/kindling';
 import { wordsOf } from 'arc-director';
+import { upperFirst } from 'arc-director/utils';
 import { nameList } from '../../director/names';
 import { Named, idOf } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
@@ -87,7 +88,7 @@ export class Prop extends Component {
 }
 
 /** The dressing props worth a name, that people meet by and talk of: a word each, as sight says it. */
-export const SEEN_PROPS:Partial<Record<string, string>> = {
+export const SEEN_PROPS:{ [name:string]:string | undefined } = {
 	well: 'Well',
 	bench: 'Bench',
 	table: 'Table',
@@ -100,7 +101,7 @@ export const SEEN_PROPS:Partial<Record<string, string>> = {
 
 /** What a dressing prop is called as a thing: its word in sight, else its own (`fallenColumn` is `FallenColumn`). */
 export function propWord(prop:string):string {
-	return SEEN_PROPS[prop] ?? prop[0]!.toUpperCase() + prop.slice(1);
+	return SEEN_PROPS[prop] ?? upperFirst(prop);
 }
 
 /** Who rests on `seat`, for the words about it. */
@@ -109,7 +110,7 @@ export function occupantNames(seat:GameObject):string[] {
 }
 
 /** The dressing props characters can use: what each is called, and what makes it so. */
-const USABLE:Partial<Record<string, { word:string; fit:(go:GameObject)=>void }>> = {
+const USABLE:{ [name:string]:{ word:string; fit:(go:GameObject)=>void } | undefined } = {
 	chair: { word: 'Chair', fit: (go) => go.addComponent(Furniture, { kind: 'chair' }) },
 	bed: { word: 'Bed', fit: (go) => go.addComponent(Furniture, { kind: 'bed' }) },
 	bedroll: { word: 'Bedroll', fit: (go) => go.addComponent(Furniture, { kind: 'bed', top: 0.05 }) },

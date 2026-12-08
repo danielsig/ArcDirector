@@ -1,5 +1,6 @@
 import { RESERVED_TAGS } from '../world/world-types.js';
 import type { SeenObject, RelationshipHit, RelationshipStringifier, StringifyCtx } from './perception-types.js';
+import { getOrAdd, toMap, uniqBy } from '../utils/collections.js';
 
 function isBareToken(text:string):boolean {
 	const body = text.replace(/^what seems to be /, '').trimStart();
@@ -46,9 +47,9 @@ export const attachmentStringifier:RelationshipStringifier = {
 	id: 'attachment',
 	tier: 90,
 	stringify(objects, ctx) {
-		const byID = new Map(objects.map((o) => [o.id, o]));
-		let bestFigure:SeenObject | null = null;
-		let bestGround:SeenObject | null = null;
+		const byID = toMap(objects, (o) => o.id);
+		let bestFigure:SeenObject | undefined;
+		let bestGround:SeenObject | undefined;
 		let bestSpan = Infinity;
 		for (const fig of objects) {
 			if (!fig.attachedTo) {
@@ -66,7 +67,7 @@ export const attachmentStringifier:RelationshipStringifier = {
 			}
 		}
 		if (!bestFigure || !bestGround) {
-			return null;
+			return undefined;
 		}
 		const ground = bestGround;
 		const mode = bestFigure.attachMode;
@@ -114,15 +115,13 @@ export const tagCrowdStringifier:RelationshipStringifier = {
 		const counts = new Map<string, SeenObject[]>();
 		for (const obj of objects) {
 			for (const tag of obj.tags) {
-				const list = counts.get(tag) ?? [];
-				list.push(obj);
-				counts.set(tag, list);
+				getOrAdd(counts, tag, () => []).push(obj);
 			}
 		}
 		let bestTag = '';
 		let bestList:SeenObject[] = [];
 		for (const [tag, list] of counts) {
-			const unique = uniqueByID(list);
+			const unique = uniqBy(list, (o) => o.id);
 			if (unique.length < 3) {
 				continue;
 			}
@@ -132,7 +131,7 @@ export const tagCrowdStringifier:RelationshipStringifier = {
 			}
 		}
 		if (bestList.length < 3) {
-			return null;
+			return undefined;
 		}
 		const claimed = new Set(bestList.map((o) => o.id));
 		const unused = objects.filter((o) => !claimed.has(o.id));
@@ -143,19 +142,6 @@ export const tagCrowdStringifier:RelationshipStringifier = {
 		};
 	},
 };
-
-function uniqueByID(list:SeenObject[]):SeenObject[] {
-	const seen = new Set<string>();
-	const out:SeenObject[] = [];
-	for (const o of list) {
-		if (seen.has(o.id)) {
-			continue;
-		}
-		seen.add(o.id);
-		out.push(o);
-	}
-	return out;
-}
 
 /** `Rosa (16/28 hp, ally Knight) next to a crate`: each named as alone, details and all. */
 function pairPhrase(figure:SeenObject, ground:SeenObject, ctx:StringifyCtx):string {
@@ -171,10 +157,10 @@ export const proximityPairStringifier:RelationshipStringifier = {
 	tier: 10,
 	stringify(objects, ctx) {
 		if (ctx.clusterFactor <= 0 || objects.length < 2) {
-			return null;
+			return undefined;
 		}
-		let bestA:SeenObject | null = null;
-		let bestB:SeenObject | null = null;
+		let bestA:SeenObject | undefined;
+		let bestB:SeenObject | undefined;
 		let bestD = ctx.clusterFactor;
 		for (let i = 0; i < objects.length; i++) {
 			for (let j = i + 1; j < objects.length; j++) {
@@ -192,7 +178,7 @@ export const proximityPairStringifier:RelationshipStringifier = {
 			}
 		}
 		if (!bestA || !bestB) {
-			return null;
+			return undefined;
 		}
 		const { ground, figure } = ctx.groundAndFigure(bestA, bestB);
 		const text = pairPhrase(figure, ground, ctx);

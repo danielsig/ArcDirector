@@ -1,5 +1,6 @@
 import { showNamingText, type NamingText } from '../character/text-with-ids.js';
 import type { Passage, Vec, WorldRoutes } from './world-types.js';
+import { getOrAdd, sumBy } from '../utils/collections.js';
 import { Heap } from './Heap.js';
 import { distance, dot, sub, unit } from './vec.js';
 
@@ -87,14 +88,6 @@ function passagesFrom<TEntity, TPoint extends Vec>(world:RouteWorld<TEntity, TPo
 	});
 }
 
-/** What `map` holds at `key`, made first when it holds nothing there. */
-function remember<K, V>(map:Map<K, V>, key:K, make:()=>V):V {
-	if (!map.has(key)) {
-		map.set(key, make());
-	}
-	return map.get(key)!;
-}
-
 /**
  * `world` asking each of its parts once per question: for several searches over a world that cannot change between
  * them, such as one thought's, which then share what the world said. It knows points by their coordinates: two points
@@ -105,9 +98,9 @@ export function memoWorld<TEntity, TPoint extends Vec = Vec>(world:RouteWorld<TE
 	const neighbors = new Map<string, TPoint[]>();
 	const passages = new Map<TEntity, Map<string, Passage | undefined>>();
 	return {
-		createAt: (pos) => remember(points, keyOf(pos), () => createAt(world, pos)),
-		getNeighbors: (node) => remember(neighbors, keyOf(node), () => world.getNeighbors(node)),
-		getPassage: (who, a, b) => remember(remember(passages, who, () => new Map()), `${keyOf(a)}>${keyOf(b)}`, () => passage(world, who, a, b)),
+		createAt: (pos) => getOrAdd(points, keyOf(pos), () => createAt(world, pos)),
+		getNeighbors: (node) => getOrAdd(neighbors, keyOf(node), () => world.getNeighbors(node)),
+		getPassage: (who, a, b) => getOrAdd(getOrAdd(passages, who, () => new Map()), `${keyOf(a)}>${keyOf(b)}`, () => passage(world, who, a, b)),
 	};
 }
 
@@ -143,7 +136,7 @@ export function groupGoal(points:readonly Vec[], floor:number):RouteGoal {
 		const mid = sorted.length >> 1;
 		return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 	});
-	const spread = Math.sqrt(points.reduce((sum, point) => sum + distance(point, center) ** 2, 0) / points.length);
+	const spread = Math.sqrt(sumBy(points, (point) => distance(point, center) ** 2) / points.length);
 	return pointGoal(center, Math.max(spread, floor));
 }
 
@@ -210,7 +203,7 @@ export function findRoute<TEntity, TPoint extends Vec = Vec>(
 	const met:{ reason:NamingText; by?:string }[] = [];
 	const open = new Heap<Node<TPoint>>(before);
 	const relax = (node:Node<TPoint>, point:TPoint, passage:Passage, key:string):void => {
-		const blocker = passage.blocked ? remember(numbers, passage.blocked, () => met.push({ reason: passage.blocked! }) - 1) : undefined;
+		const blocker = passage.blocked ? getOrAdd(numbers, passage.blocked, () => met.push({ reason: passage.blocked! }) - 1) : undefined;
 		const via = node.via ?? blocker;
 		if (blocker !== undefined && passage.by) {
 			met[blocker].by = passage.by;

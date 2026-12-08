@@ -145,7 +145,7 @@ describe('component loop', () => {
 		child.parent = parent;
 		game.world.add(parent);
 		game.world.remove(child);
-		assert.equal(child.parent, null);
+		assert.equal(child.parent, undefined);
 		assert.equal(parent.children.length, 0);
 		assert.equal(game.world.findByID('child'), undefined);
 		assert.ok(game.world.findByID('parent'));
@@ -161,15 +161,15 @@ describe('component loop', () => {
 		child.parent = parent;
 		game.world.add(parent);
 		game.world.remove(parent);
-		assert.deepEqual([game.world.findByID('parent'), game.world.findByID('child'), child.world], [undefined, undefined, null]);
+		assert.deepEqual([game.world.findByID('parent'), game.world.findByID('child'), child.world], [undefined, undefined, undefined]);
 		assert.equal(child.parent, parent);
-		assert.equal(game.world.blocker(null, 0, 0), undefined);
+		assert.equal(game.world.blocker(undefined, 0, 0), undefined);
 		game.tick(0.01);
 		assert.ok(!Probe.log.includes('onDestroy'));
 		game.world.add(parent);
 		game.world.reindex();
 		assert.ok(game.world.findByID('child'));
-		assert.equal(game.world.blocker(null, 0, 0), child);
+		assert.equal(game.world.blocker(undefined, 0, 0), child);
 	});
 
 	it('runs lateUpdate after update', () => {

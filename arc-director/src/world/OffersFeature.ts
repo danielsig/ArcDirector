@@ -65,8 +65,8 @@ export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	public override readonly saveKey = 'offers';
 
-	public override toJSON():JsonValue {
-		return structuredClone(this._offers) as unknown as JsonValue;
+	public override toJSON():Offer[] {
+		return structuredClone(this._offers);
 	}
 
 	/** Every well-formed offer in `json` (a list of {@link Offer}), and no other. */
@@ -76,7 +76,7 @@ export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
 			if (!isRecord(offer) || typeof offer.from !== 'string' || (offer.to !== undefined && typeof offer.to !== 'string') || !isCountMap(offer.give) || !isCountMap(offer.get)) {
 				continue;
 			}
-			this.post({ from: offer.from, ...offer.to === undefined ? {} : { to: offer.to }, give: offer.give, get: offer.get, ...isRecord(offer.rows) ? { rows: offer.rows as unknown as Offer['rows'] } : {} });
+			this.post({ from: offer.from, ...offer.to === undefined ? {} : { to: offer.to }, give: offer.give, get: offer.get, ...isItemRows(offer.rows) ? { rows: structuredClone(offer.rows) } : {} });
 		}
 	}
 
@@ -143,4 +143,11 @@ export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
 			});
 		return { offers: offers.join('\n') };
 	}
+}
+
+/** Whether `v` reads as the item rows of an {@link Offer}: each with its ID and type, and a count, name and note if it has them. */
+function isItemRows(v:unknown):v is NonNullable<Offer['rows']> {
+	return isRecord(v) && Object.values(v).every((row) => isRecord(row) && typeof row.id === 'string' && typeof row.type === 'string'
+		&& (row.name === undefined || typeof row.name === 'string') && (row.note === undefined || typeof row.note === 'string') && (row.count === undefined || typeof row.count === 'number')
+		&& (row.state === undefined || (isRecord(row.state) && Object.values(row.state).every((one) => ['string', 'number', 'boolean'].includes(typeof one)))));
 }

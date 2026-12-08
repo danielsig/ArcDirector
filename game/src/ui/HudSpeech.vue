@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { clamp } from 'arc-director/utils';
 import { ITEM_DEFS } from '../items/defs';
 import type { HudModel, HudSpeech } from './hud-model';
 import HudToolBadge from './HudToolBadge.vue';
@@ -26,7 +27,7 @@ function bubbleWidth(text:string):number {
 		longest = Math.max(longest, part.length);
 	}
 	const content = longest * FONT * CHAR_EM + PAD_X;
-	return Math.min(BUBBLE_W, Math.max(PAD_X + FONT, content));
+	return clamp(content, PAD_X + FONT, BUBBLE_W);
 }
 
 function bubbleHeight(text:string, width:number):number {
@@ -48,7 +49,7 @@ function belowBubble(s:HudSpeech):number {
 		h += 4 + 34;
 	}
 	if (s.status) {
-		const lines = Math.min(3, Math.max(1, Math.ceil(s.status.length / 28)));
+		const lines = clamp(Math.ceil(s.status.length / 28), 1, 3);
 		h += 4 + lines * 12 * 1.3;
 	}
 	if (carries(s)) {
@@ -119,7 +120,7 @@ function fillPct(s:HudSpeech):number {
 	if (s.maxHP <= 0) {
 		return 0;
 	}
-	return Math.max(0, Math.min(100, (s.hp / s.maxHP) * 100));
+	return clamp((s.hp / s.maxHP) * 100, 0, 100);
 }
 </script>
 

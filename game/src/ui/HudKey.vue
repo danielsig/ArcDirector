@@ -9,7 +9,7 @@ const props = defineProps<{
 	label:string;
 }>();
 
-const ICONS:Record<string, { path:string; width:number }> = {
+const ICONS:{ [key:string]:{ path:string; width:number } } = {
 	// Down from the top right, then left to an arrowhead: the return arrow.
 	Enter: { path: 'M24 5v7H10m3.5-3.5L10 12l3.5 3.5', width: 34 },
 	// A rightward arrow into a bar: the tab arrow.

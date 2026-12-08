@@ -26,7 +26,7 @@ export type Goal<TCtx = unknown> = {
 export const GOAL_PINNED_THOUGHTS = 5;
 
 /** Standing conditions: short name → watch-language expr. */
-export type Watches = Record<string, string>;
+export type Watches = { [name:string]:string };
 
 /** The verb that sets a dial (`withDials`): a kit that lists a dial has it, last among its verbs. */
 export const TUNE_VERB = 'tune';

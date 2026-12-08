@@ -1,4 +1,4 @@
-// Fails when a source file or folder breaks the naming rule (AGENTS.md, "File names"), or when two source files share a name.
+// Fails when a source file or folder breaks the naming rule (AGENTS.md, Design patterns, "Names"), or when two source files share a name.
 // A file stem (the name before `.test` and the extension) is PascalCase or kebab-case; source folders are kebab-case.
 // Two names are the same when they match ignoring case and `-` (`npc-input.ts`, `NPCInput.ts`). `index.ts`, `index.html` and config files are exempt.
 // Whether a PascalCase file really holds one class is a review rule, not checked here.

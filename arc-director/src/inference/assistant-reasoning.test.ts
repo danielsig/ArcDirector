@@ -14,7 +14,7 @@ import { cleanReasoning } from './wire-formats.js';
  * Each family's chat template (on Hugging Face) rendered for a system and a user message: with the
  * generation prompt (reasoning off where the template asks), and with a marked assistant message after them.
  */
-const FAMILIES:{ model:string; generation:string; withAssistant:string; skip:string | null; leaked:string }[] = [
+const FAMILIES:{ model:string; generation:string; withAssistant:string; skip?:string; leaked:string }[] = [
 	{
 		model: 'google/gemma-4-12b-qat',
 		generation: '<|turn>system\nx<turn|>\n<|turn>user\ny<turn|>\n<|turn>model\n<|channel>thought\n<channel|>',
@@ -33,14 +33,14 @@ const FAMILIES:{ model:string; generation:string; withAssistant:string; skip:str
 		model: 'microsoft/phi-4-reasoning-plus',
 		generation: '<|im_start|>system<|im_sep|>x<|im_end|><|im_start|>user<|im_sep|>y<|im_end|><|im_start|>assistant<|im_sep|>',
 		withAssistant: `<|im_start|>system<|im_sep|>x<|im_end|><|im_start|>user<|im_sep|>y<|im_end|><|im_start|>assistant<|im_sep|>${PREFILL_MARKER}<|im_end|>`,
-		skip: null,
+		skip: undefined,
 		leaked: '<think> Go to the Well. </think>',
 	},
 	{
 		model: 'deepseek/deepseek-r1-0528-qwen3-8b',
 		generation: 'x<｜User｜>y<｜Assistant｜>',
 		withAssistant: `x<｜User｜>y<｜Assistant｜>${PREFILL_MARKER}<｜end▁of▁sentence｜>`,
-		skip: null,
+		skip: undefined,
 		leaked: '<think>\nGo to the Well.\n</think>',
 	},
 	{
@@ -74,11 +74,11 @@ describe('assistantReasoning', () => {
 		assert.equal(prefillFromTemplates(generation, withAssistant), header);
 	});
 
-	it('returns null when the marked assistant turn matches generation', () => {
+	it('returns undefined when the marked assistant turn matches generation', () => {
 		const tail = '<|start|>assistant<|message|>';
 		const generation = `<|start|>user<|message|>y<|end|>${tail}`;
 		const withAssistant = `<|start|>user<|message|>y<|end|>${tail}${PREFILL_MARKER}`;
-		assert.equal(prefillFromTemplates(generation, withAssistant), null);
+		assert.equal(prefillFromTemplates(generation, withAssistant), undefined);
 	});
 
 	it("closes reasoning in <think>'s kin when the template writes one", () => {

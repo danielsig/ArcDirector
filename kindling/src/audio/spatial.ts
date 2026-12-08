@@ -1,5 +1,5 @@
 import type { ListenerPose } from './audio-types.js';
-import { yawToForward } from '../core/math.js';
+import { clamp, yawToForward } from '../core/math.js';
 
 /**
  * Sharp fall, long tail. Full through the first meter, then a steep drop,
@@ -31,7 +31,7 @@ export function heardAt(listener:ListenerPose, x:number, z:number):{ x:number; y
 	const dx = x - listener.x;
 	const dz = z - listener.z;
 	const flat = Math.hypot(dx, dz);
-	const spread = Math.min(1, Math.max(0, (flat - NEAR) / (FAR - NEAR)));
+	const spread = clamp((flat - NEAR) / (FAR - NEAR), 0, 1);
 	if (spread >= 1) {
 		return { x, y: listener.y, z };
 	}

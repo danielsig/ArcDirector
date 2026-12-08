@@ -1,5 +1,6 @@
 import type { EmoteCall, EmoteDef, EmotesOptions, NamingText, Pose, StepArg } from 'arc-director';
 import { EmoteKind } from 'arc-director';
+import { mapValues } from 'arc-director/utils';
 import type { GameObject } from '@arc-director/kindling';
 import { idOf } from '../engine/components';
 import { CharacterPose } from '../characters/CharacterPose';
@@ -16,10 +17,10 @@ import { findObject, isLiving } from './names';
 const BY_GAP = 0.8;
 
 type Call = EmoteCall<CharacterCtx>;
-type Args = Readonly<Record<string, StepArg>>;
+type Args = { readonly [arg:string]:StepArg };
 
 /** How this game shows emotes, for `withEmotes`: `rows` by each body's `EmoteMove`. */
-export function emoteHost(host:GameHost, rows:Readonly<Record<string, EmoteRow>> = EMOTES):EmotesOptions<CharacterCtx> {
+export function emoteHost(host:GameHost, rows:{ readonly [emote:string]:EmoteRow } = EMOTES):EmotesOptions<CharacterCtx> {
 	host.world.emoteOver = (character, part) => host.arc?.getEmotes()?.end(character.id, part);
 	const show = (row:EmoteRow, { ctx, target, spot, isResumed }:Call, { duration }:Args, isWaiting?:boolean):number => {
 		const [x, z] = spot?.facing ?? [];
@@ -41,15 +42,15 @@ export function emoteHost(host:GameHost, rows:Readonly<Record<string, EmoteRow>>
 		return spot && { point: [spot.at.x, spot.at.z], facing: [spot.facing.x, spot.facing.z] };
 	};
 	return {
-		emotes: Object.fromEntries(Object.entries(rows).map(([name, row]):[string, EmoteDef<CharacterCtx>] => {
+		emotes: mapValues(rows, (row):EmoteDef<CharacterCtx> => {
 			const shown = {
 				...row.durations ? { args: { duration: Object.keys(row.durations) } } : {},
 				play: (call:Call, args:Args) => show(row, call, args),
 			};
-			return [name, row.kind === EmoteKind.With ? { ...row, ...shown, invite: (call:Call, args:Args) => void show(row, call, args, true) }
+			return row.kind === EmoteKind.With ? { ...row, ...shown, invite: (call:Call, args:Args) => void show(row, call, args, true) }
 				: row.kind === EmoteKind.At ? { ...row, ...shown, getSpot: (call:Call) => spotFor(row, call) }
-					: { ...row, ...shown }];
-		})),
+					: { ...row, ...shown };
+		}),
 		stop: (character, part) => findObject(host.world, character.id)?.getComponent(CharacterPose)?.emote.stop(part),
 		// The player answers by an emote of its own; whoever has no mind to answer with joins in.
 		canJoinUnasked: (partner) => !partner.mind && partner.id !== 'Player',
@@ -57,7 +58,7 @@ export function emoteHost(host:GameHost, rows:Readonly<Record<string, EmoteRow>>
 }
 
 /** Why `character` cannot do the emote `args` name, by the bodies there are: none for it, its hands full, or a partner who cannot or will not. */
-export function emoteRefusal(host:GameHost, character:GameObject, { action, target }:Readonly<Record<string, unknown>>, rows:Readonly<Record<string, EmoteRow>> = EMOTES):NamingText | undefined {
+export function emoteRefusal(host:GameHost, character:GameObject, { action, target }:{ readonly [name:string]:unknown }, rows:{ readonly [emote:string]:EmoteRow } = EMOTES):NamingText | undefined {
 	const row = typeof action === 'string' && Object.hasOwn(rows, action) ? rows[action] : undefined;
 	if (!row) {
 		return undefined;

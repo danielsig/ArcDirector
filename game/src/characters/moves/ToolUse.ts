@@ -10,7 +10,7 @@ import { THREE, MeshRenderer, Time, closeHand, humanBone, palmOf, reach, type Ha
  * hand to the temple, looking up, trying to remember. A look round sweeps from side to side.
  */
 type ToolPose = { hand:{ ahead:number; up:number; out:number }; look?:{ ahead:number; away:number; up:number }; sweep?:boolean; map?:boolean };
-const TOOL_POSES:Record<string, ToolPose> = {
+const TOOL_POSES:{ [id:string]:ToolPose } = {
 	see_map: { hand: { ahead: 0.26, up: -0.2, out: 0.03 }, map: true },
 	observe: { hand: { ahead: 0.07, up: 0.05, out: 0.02 }, look: { ahead: 6, away: 0, up: 0 }, sweep: true },
 	earshot: { hand: { ahead: 0, up: 0, out: 0.085 }, look: { ahead: 3, away: 1.6, up: 0 } },

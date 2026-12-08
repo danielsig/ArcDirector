@@ -17,7 +17,7 @@ export type Thing = {
 	/** Once per chunk, with every entity of `defs` on it: one door each, every span of one bridge, a counter's row. */
 	spawn(world:DemoWorld, chunk:DemoChunk, ents:ChunkEntity[]):void;
 	/** Mesh factories by mesh id, registered before a scene spawns. Each returns `undefined` until its art is loaded; Kindling asks again next frame. */
-	meshes?:Record<string, MeshFactory>;
+	meshes?:{ [id:string]:MeshFactory };
 };
 
 /** What a component tells the minds that see its object. Perception gathers it from every enabled component with `sense()`, in component order. */
@@ -28,7 +28,7 @@ export type Sense = {
 	/** Said beside it in sight ("open", "it is raised"); the first one wins. */
 	note?:string;
 	/** What of it lasts until something changes it (`SeenObject.state`): a mind that finds it changed is told so. */
-	state?:Readonly<Record<string, string>>;
+	state?:{ readonly [name:string]:string };
 	/** Aimed at before what stands near it (a door, a chest, a web, the bridge and its lever). */
 	prominent?:true;
 	/** Seen by a gamemaster alone, who builds with it: a character's eyes make nothing of it (a window, the map's own woods). */

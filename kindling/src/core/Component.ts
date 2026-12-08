@@ -1,7 +1,7 @@
 import type { GameObject } from './GameObject.js';
 
 /** One component's saved fields. JSON data only. */
-export type ComponentState = Record<string, unknown>;
+export type ComponentState = { [id:string]:unknown };
 
 export abstract class Component {
 	/** Lower runs first within a dispatch hook. */

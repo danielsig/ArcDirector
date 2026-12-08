@@ -42,6 +42,7 @@ import { partLabel, partsText, RejectedParts, ReplyReader, restOfReply, type Rej
 import { MindMemory, takeOut, type KeptLineJSON, type Sighted } from './MindMemory.js';
 import { showInPerson } from '../character/person.js';
 import { URGENT, type ModelChat, type ModelRun } from '../director/ModelSlots.js';
+import { mapValues, minBy, uniq } from '../utils/collections.js';
 
 /**
  * How a mind thinks, and what its prompt tells it. One layer of them: a mind reads each setting from its own (its
@@ -337,8 +338,8 @@ export type MindDeps<TCtx = unknown> = {
 	thinksWith:()=>MindModel;
 	/** The director's layer of its settings (`withMind`), read live: a later change reaches it on its next thought. */
 	defaults?:MindSettings;
-	senses?:Record<string, Sense<TCtx>>;
-	tools?:Record<string, ToolSpec<TCtx>>;
+	senses?:{ [name:string]:Sense<TCtx> };
+	tools?:{ [tool:string]:ToolSpec<TCtx> };
 	/** When the voice has an executor, `tick` runs the arc unless this is false. */
 	autoEnact?:boolean;
 	/** Each arc the moment a thought chooses it, before it runs. */
@@ -390,7 +391,7 @@ function asStringArray(v:unknown):string[] {
  * The tools every mind has, unless its kit leaves them out or it cannot use one (`offered`): its memory (`recall`) and the
  * watch language (`observe`). A director registers them first in `director.tools`.
  */
-export function mindTools<TCtx>():Record<string, ToolSpec<TCtx>> {
+export function mindTools<TCtx>():{ [tool:string]:ToolSpec<TCtx> } {
 	return {
 		recall: {
 			// A feature that knows more than memory says so (`Feature.recallDescription`): the first that does.
@@ -702,12 +703,12 @@ export class Mind<TCtx = unknown> {
 		return this.owner.currentKit.tools;
 	}
 
-	private filterTools(tools:Record<string, ToolSpec<TCtx>>):Record<string, ToolSpec<TCtx>> {
+	private filterTools(tools:{ [tool:string]:ToolSpec<TCtx> }):{ [tool:string]:ToolSpec<TCtx> } {
 		const list = this.toolsAllowed();
 		if (list === undefined) {
 			return tools;
 		}
-		const next:Record<string, ToolSpec<TCtx>> = {};
+		const next:{ [tool:string]:ToolSpec<TCtx> } = {};
 		for (const name of list) {
 			if (tools[name]) {
 				next[name] = tools[name];
@@ -748,7 +749,7 @@ export class Mind<TCtx = unknown> {
 	public pushEvent(event:MindEvent):void {
 		const text = namedText(event.text);
 		const turn = event.turn && { ...event.turn, text: namedText(event.turn.text) };
-		this.hold({ ...event, text, turn, who: event.who ?? [...new Set(idsIn(text))], knownBy: Array.isArray(event.knownBy) ? event.knownBy : this.thinksFor() });
+		this.hold({ ...event, text, turn, who: event.who ?? uniq(idsIn(text)), knownBy: Array.isArray(event.knownBy) ? event.knownBy : this.thinksFor() });
 	}
 
 	/** Queues `event`, held by id, as {@link pushEvent} does. */
@@ -762,7 +763,7 @@ export class Mind<TCtx = unknown> {
 		pending.push(held);
 		const kin = event.cap === undefined ? [] : pending.filter((e) => e.kind === event.kind);
 		if (kin.length > event.cap!) {
-			const least = kin.reduce((a, b) => ((b.weight ?? 0) < (a.weight ?? 0) ? b : a));
+			const least = minBy(kin, (e) => e.weight ?? 0)!;
 			pending.splice(pending.indexOf(least), 1);
 		}
 		if (event.major && this.attached && !(HEARD_KINDS.includes(event.kind) && this._hearMidThought?.(held))) {
@@ -792,7 +793,7 @@ export class Mind<TCtx = unknown> {
 
 	/** Who knows what only this mind did or decided: its voice, which writes its notes, then its owner (one id for a character's own mind). */
 	private ownKnowers():string[] {
-		return [...new Set([this.thinkThread(), this.id])];
+		return uniq([this.thinkThread(), this.id]);
 	}
 
 	/** The collective it thinks for, whose words for itself (`we`, `our`) its notes keep as its id. */
@@ -979,7 +980,7 @@ export class Mind<TCtx = unknown> {
 	 * One tactical thought, ignoring `minThoughtInterval`, ahead of every thought waiting for its model. Occupies the thought slot so a
 	 * queued tick cannot start another. `enact` defaults to `autoEnact`. `now` is game time.
 	 */
-	public async thinkNow(opts:{ now?:number; about?:string; enact?:boolean } = {}):Promise<Arc | null> {
+	public async thinkNow(opts:{ now?:number; about?:string; enact?:boolean } = {}):Promise<Arc | undefined> {
 		if (opts.now !== undefined) {
 			this._now = opts.now;
 		}
@@ -1000,13 +1001,13 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** A thought if one is due, once its model has a slot for it. */
-	public async tick(gameTime:number, call:ThoughtCall = {}):Promise<Arc | null> {
+	public async tick(gameTime:number, call:ThoughtCall = {}):Promise<Arc | undefined> {
 		this._now = gameTime;
 		this.catchUp();
 		const strategic = this.strategicDue(gameTime);
 		const tactical = this.tacticalDue(gameTime);
 		if (!strategic && !tactical) {
-			return null;
+			return undefined;
 		}
 		return this.withThoughtSlot((this._deps.autoEnact ?? true), call, async (chat, signal) => {
 			if (strategic) {
@@ -1014,16 +1015,16 @@ export class Mind<TCtx = unknown> {
 				this.lastStrategicTimestamp = gameTime;
 			}
 			if (!tactical || signal?.aborted) {
-				return null;
+				return undefined;
 			}
 			return this.tactical(chat, true);
 		});
 	}
 
-	private async withThoughtSlot(enact:boolean, { priority = 0, why, cutOff }:ThoughtCall, body:(chat:ModelChat, signal:AbortSignal | undefined)=>Promise<Arc | null>):Promise<Arc | null> {
+	private async withThoughtSlot(enact:boolean, { priority = 0, why, cutOff }:ThoughtCall, body:(chat:ModelChat, signal:AbortSignal | undefined)=>Promise<Arc | undefined>):Promise<Arc | undefined> {
 		const signal = this._deps.queue?.beginThought(this.id);
 		const before = { followUp: this._followUp, thread: this._thread, lastPrompt: this._lastPrompt };
-		let arc:Arc | null = null;
+		let arc:Arc | undefined;
 		let error:string | undefined;
 		let started = false;
 		this._thinkingAs = this.thinkThread();
@@ -1049,7 +1050,7 @@ export class Mind<TCtx = unknown> {
 			}) });
 			if (signal?.aborted || !arc) {
 				ended([]);
-				return null;
+				return undefined;
 			}
 			this._pendingAbout = undefined;
 			this.lastArc = arc;
@@ -1064,7 +1065,7 @@ export class Mind<TCtx = unknown> {
 		catch (err) {
 			ended([]);
 			if (signal?.aborted) {
-				return null;
+				return undefined;
 			}
 			this.lastTacticalTimestamp = this._now;
 			this.capturePrevMe();
@@ -1099,7 +1100,7 @@ export class Mind<TCtx = unknown> {
 			}
 		}
 		if (signal?.aborted) {
-			return null;
+			return undefined;
 		}
 		const rest = ended(arc);
 		if (!Array.isArray(rest)) {
@@ -1395,9 +1396,9 @@ export class Mind<TCtx = unknown> {
 		return `${intro}\n${laws.map(line).join('\n')}`;
 	}
 
-	private gatherSensed():Record<string, unknown> {
+	private gatherSensed():{ [key:string]:unknown } {
 		const ctx = this.voice.context();
-		const sensed:Record<string, unknown> = {};
+		const sensed:{ [key:string]:unknown } = {};
 		for (const [name, sense] of Object.entries(this._deps.senses ?? {})) {
 			if (!this.senseAllowed(name)) {
 				continue;
@@ -1416,7 +1417,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** Its prompt's changing part, and what every feature puts in this thought's prompt, asked once what came back stirred it; `chat` is the model the thought holds. */
-	private async volatileUser(sensed:Record<string, unknown>, chat:ModelChat, extra?:string):Promise<{ user:string; parts:PromptPart }> {
+	private async volatileUser(sensed:{ [key:string]:unknown }, chat:ModelChat, extra?:string):Promise<{ user:string; parts:PromptPart }> {
 		const perceptionText = Object.values(sensed)
 			.map((v) => typeof v === 'string' ? v : JSON.stringify(v))
 			.join('\n');
@@ -1471,7 +1472,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	private namedWatches(watches:Watches):Watches {
-		return Object.fromEntries(Object.entries(watches).map(([name, expr]) => [name, this.named(expr)]));
+		return mapValues(watches, (expr) => this.named(expr));
 	}
 
 	/** How its replies are read with `verbs`: against its voice's world, in its names, checked as its settings say. */
@@ -1493,7 +1494,7 @@ export class Mind<TCtx = unknown> {
 		return format === 'text' ? formatArcBlocks(named, verbs) : arcJSONBlocks(named, verbs);
 	}
 
-	private async tactical(chat:ModelChat, rethink = false):Promise<Arc | null> {
+	private async tactical(chat:ModelChat, rethink = false):Promise<Arc | undefined> {
 		const kept:Arc = [];
 		try {
 			return await this.writeArc(kept, chat, rethink);
@@ -1517,7 +1518,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** Asks the model until it has an Arc. `kept` collects the steps of a reply that stand while others go back. */
-	private async writeArc(kept:Arc, chat:ModelChat, rethink = false):Promise<Arc | null> {
+	private async writeArc(kept:Arc, chat:ModelChat, rethink = false):Promise<Arc | undefined> {
 		this._thoughts += 1;
 		this._failed = undefined;
 		const every = this.setting('forgetEvery');
@@ -1594,7 +1595,7 @@ export class Mind<TCtx = unknown> {
 		if (rethink && asked === this._lastPrompt && !this.setting('thinkUnchanged')) {
 			this._skipped = true;
 			this.lastTacticalTimestamp = this._now;
-			return null;
+			return undefined;
 		}
 		this._lastPrompt = asked;
 		if (thread && typeof followed === 'string' && this._deps.followUps?.sumUp?.(this) !== false) {
@@ -1702,9 +1703,9 @@ export class Mind<TCtx = unknown> {
 		};
 		let warnedRepeat = freshInput;
 		let checksLeft = Math.max(1, this.setting('repairRetries'));
-		let lastErr:Error | null = null;
+		let lastErr:Error | undefined;
 		/** Sends `err` back to be written again; throws it when no repairs are left. */
-		const repair = (err:Error, res:Pick<ChatResponse, 'content' | 'toolCalls'> = { content: null, toolCalls: [] }):void => {
+		const repair = (err:Error, res:Pick<ChatResponse, 'content' | 'toolCalls'> = { toolCalls: [] }):void => {
 			lastErr = err;
 			if (repairsLeft <= 0) {
 				throw err;
@@ -1714,7 +1715,7 @@ export class Mind<TCtx = unknown> {
 			const called = res.toolCalls.map((call) => call.name);
 			const line = format === 'text' ? faultLine(res.content, err instanceof ArcError ? err.at : undefined) : '';
 			const hint = arcRepairHint(err.message, format, toolsLeft > 0 ? toolNames.filter((name) => !this._refused.has(name)) : [], this.owner.activeVerbs(), line, this.owner.voice.embodied);
-			retry(err.message, called.length > 0 ? `(tool call: ${called.join(', ')})` : null, hint);
+			retry(err.message, called.length > 0 ? `(tool call: ${called.join(', ')})` : undefined, hint);
 		};
 		/** Whether the next turn answers a step that failed as it ran: it thinks as `failedStepReasoningBudget` says. */
 		let answersFailure = false;
@@ -1760,7 +1761,7 @@ export class Mind<TCtx = unknown> {
 			messages.push(...said, ...content ? [{ role: 'user' as const, content }] : []);
 		};
 		/** One more turn on `content`, the reply as written: `hint` says what to do with it. */
-		const retry = (reason:string | undefined, content:string | null, hint:string, then?:string):void => {
+		const retry = (reason:string | undefined, content:string | undefined, hint:string, then?:string):void => {
 			if (reason) {
 				this.showThought({ kind: 'retry', reason });
 			}
@@ -1837,7 +1838,7 @@ export class Mind<TCtx = unknown> {
 						throw err;
 					}
 					// Stopped for a line it heard: what it reasoned so far is its turn, and it thinks on with the line.
-					retry(undefined, streamed.reasoning || null, '', thinkOnHint(format));
+					retry(undefined, streamed.reasoning || undefined, '', thinkOnHint(format));
 					continue;
 				}
 				// Cut off for going wrong: it is told why, like any other bad reply.
@@ -1896,7 +1897,7 @@ export class Mind<TCtx = unknown> {
 			const written = format === 'text' && res.content ? writtenToolCalls(res.content, toolFirstArgs(tools)) : fromReasoning;
 			if (written && written.calls.length > 0 && (!written.rest || fromReasoning)) {
 				if (!allowTools) {
-					repair(new ArcError(`no lookups left: write the Arc without ${[...new Set(written.calls.map((call) => call.name))].join(', ')}`), res);
+					repair(new ArcError(`no lookups left: write the Arc without ${uniq(written.calls.map((call) => call.name)).join(', ')}`), res);
 					continue;
 				}
 				const { answers, last } = await lookUpAll(written.calls.map((call) => ({ name: call.name, args: JSON.stringify(call.args) })));
@@ -2004,7 +2005,7 @@ export class Mind<TCtx = unknown> {
 			}
 			askedForArc = true;
 			lastErr = none;
-			retry(none.message, null, 'Emit the Arc now.');
+			retry(none.message, undefined, 'Emit the Arc now.');
 		}
 		throw lastErr ?? new ArcError('failed to obtain Arc');
 	}
@@ -2137,7 +2138,7 @@ export class Mind<TCtx = unknown> {
 	 * The parameters of each tool this mind is offered now, none without tool rounds and none refused this thought: what
 	 * `replySchema` lets a reply call.
 	 */
-	private replyTools():Record<string, JsonSchema> {
+	private replyTools():{ [name:string]:JsonSchema } {
 		const tools = this.setting('toolRounds') > 0 ? this.mergedTools() : {};
 		return Object.fromEntries(Object.entries(tools).filter(([name]) => !this._refused.has(name)).map(([name, spec]) => [name, this.parametersOf(spec)]));
 	}
@@ -2152,7 +2153,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** Every tool this mind may call now: its director's (`withTools`) it can use (`offered`), less what its kit leaves out. */
-	private mergedTools():Record<string, ToolSpec<TCtx>> {
+	private mergedTools():{ [tool:string]:ToolSpec<TCtx> } {
 		return this.filterTools(Object.fromEntries(Object.entries(this._deps.tools ?? {}).filter(([, spec]) => spec.offered?.(this) ?? true)));
 	}
 
@@ -2391,7 +2392,7 @@ function isThread(value:unknown):value is { messages:ChatMessage[]; user:string 
 	return typeof thread?.user === 'string'
 		&& Array.isArray(thread.messages)
 		&& thread.messages.length > 0
-		&& thread.messages.every((m:{ role?:unknown; content?:unknown } | null) => typeof m?.role === 'string' && (m.content === null || typeof m.content === 'string' || (Array.isArray(m.content) && m.content.every(isPart))));
+		&& thread.messages.every((m:{ role?:unknown; content?:unknown } | null) => typeof m?.role === 'string' && (m.content === undefined || typeof m.content === 'string' || (Array.isArray(m.content) && m.content.every(isPart))));
 }
 
 /** `arc` with `step`, the very object at any depth, carrying {@link STEP_MARK}; undefined when `step` is not in it. */
@@ -2402,7 +2403,7 @@ function markStep(arc:Arc, step:Step):Arc | undefined {
 			found = true;
 			return { ...s, args: { ...s.args, [STEP_MARK]: STEP_MARK } };
 		}
-		return { ...s, args: Object.fromEntries(Object.entries(s.args).map(([key, value]) => [key, isArc(value) ? walk(value) : value])) };
+		return { ...s, args: mapValues(s.args, (value) => (isArc(value) ? walk(value) : value)) };
 	});
 	const marked = walk(arc);
 	return found ? marked : undefined;

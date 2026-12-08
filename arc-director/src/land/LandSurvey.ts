@@ -16,6 +16,7 @@ import { RESERVED_TAGS, type HostWorld, type Outcome, type Vec } from '../world/
 import type { BuildStep, IsClear, Repel, Worldbuilding } from '../world/worldbuilding-types.js';
 import { Border, On, type GroundFacts, type LandArea, type LandKind, type LandLine, type LandOptions, type LandSite, type LandZone } from './land-types.js';
 import { LandPlan } from './LandPlan.js';
+import { isEqual, mapValues, uniq } from '../utils/collections.js';
 
 /** The verbs that lay out land: their steps are what the plan is rebuilt from. */
 export const LAND_VERBS:readonly string[] = ['zone', On.Road, On.River];
@@ -59,7 +60,7 @@ export interface LandSurveyOptions extends LandOptions {
 	 */
 	borders?:readonly string[];
 	/** How the list of kinds says the ground a fact of `needs` names, after "only on" (`coast`: `the coast`). Default: the fact and `land` (`flat land`). */
-	factWords?:Readonly<Record<string, string>>;
+	factWords?:{ readonly [name:string]:string };
 	/** How many sites a gamemaster is shown as landmarks: the nearest, those no zone holds first. Default 24. */
 	shown?:number;
 	/**
@@ -134,7 +135,7 @@ export class LandSurvey implements GroundNames {
 	}
 
 	/** `zone`, `road` and `river`, as a gamemaster reads them. */
-	public verbDefs():Record<string, VerbDef & { channel:typeof Channel.None }> {
+	public verbDefs():{ [verb:string]:VerbDef & { channel:typeof Channel.None } } {
 		return {
 			zone: {
 				args: { name: 'string', kind: 'string', at: 'string[]', size: 'string?', in: 'string?', border: 'string?' },
@@ -271,7 +272,7 @@ export class LandSurvey implements GroundNames {
 		const was = this._handBuilt;
 		this._handBuilt = new Set([...places.map((word) => word.split('.')[0]), ...things.flatMap((thing) => thing.match(LOT_OF_THING) ?? [])]);
 		this._plan.setHandBuilt(this._handBuilt);
-		const changed = [...new Set([...was, ...this._handBuilt])].filter((name) => was.has(name) !== this._handBuilt.has(name)).flatMap((name) => this._plan.getLot(name) ?? []);
+		const changed = uniq([...was, ...this._handBuilt]).filter((name) => was.has(name) !== this._handBuilt.has(name)).flatMap((name) => this._plan.getLot(name) ?? []);
 		const host = this._deps.host();
 		return changed.length > 0 && host.land ? host.land(spanOf(changed), this._plan, this._deps.isClear) : { ok: true };
 	}
@@ -296,12 +297,12 @@ export class LandSurvey implements GroundNames {
 	}
 
 	/** The landmarks' names, for a save. */
-	public toJSON():Record<string, number> {
+	public toJSON():{ [name:string]:number } {
 		return Object.fromEntries(this._sites);
 	}
 
 	/** An empty plan, drawn so, and the landmarks named as a save says, before its steps are replayed. */
-	public load(names:Readonly<Record<string, number>> = {}):void {
+	public load(names:{ readonly [name:string]:number } = {}):void {
 		this._handBuilt = new Set();
 		this.rebuild([]);
 		this._names.clear();
@@ -319,7 +320,7 @@ export class LandSurvey implements GroundNames {
 
 	/** The lots of the grid zones, a line a zone, as {@link lotsText} says them; none without one. */
 	private lotLines():string[] {
-		const zones = [...new Set(this._plan.lots().map((lot) => lot.zone))].slice(0, LOT_ZONES);
+		const zones = uniq(this._plan.lots().map((lot) => lot.zone)).slice(0, LOT_ZONES);
 		return zones.length === 0 ? [] : [
 			`Lots (the plots of a grid zone, places like any other: in=${this._plan.lots()[0].name} puts a thing on one, and takes the place of its stock thing):`,
 			...zones.map((zone) => `- ${zone}: ${this.lotsText(zone)}`),
@@ -336,7 +337,7 @@ export class LandSurvey implements GroundNames {
 			return undefined;
 		}
 		const kind = this._options.kinds?.[this._plan.getZone(zone)!.kind];
-		const fills = [...new Set(kind?.layout === 'grid' ? kind.fill : [])];
+		const fills = uniq(kind?.layout === 'grid' ? kind.fill ?? [] : []);
 		const square = lots.find((lot) => lot.isSquare && lot.fill !== undefined);
 		const bare = lots.filter((lot) => lot.fill === undefined).map((lot) => lot.name);
 		const numbers = lots.map((lot) => Number(lot.name.slice(`${zone}Lot`.length)));
@@ -512,7 +513,7 @@ export class LandSurvey implements GroundNames {
 	private runOn(way:readonly number[]):number[] {
 		const shown = new Set(this.shownFrom(this._shownAt).map((site) => site.id));
 		const isEnd = (id:number):boolean => !shown.has(id) || this.groundOf(id).facts.includes(WATER);
-		const ends = [...new Set([...shown].flatMap((id) => [id, ...Object.values(this._plan.getSite(id).neighbors)]))].filter((id) => isEnd(id) && !way.includes(id));
+		const ends = uniq([...shown].flatMap((id) => [id, ...Object.values(this._plan.getSite(id).neighbors)])).filter((id) => isEnd(id) && !way.includes(id));
 		const spacing = this._plan.spacing;
 		const cost = (open:number):((id:number)=>number) => (id) => {
 			const point = this._plan.getSite(id).point;
@@ -598,7 +599,7 @@ export class LandSurvey implements GroundNames {
 		const sample = this._plan.at(this.toPlan(point));
 		const kind = sample.lot === undefined ? undefined : this._options.kinds?.[sample.kind];
 		const grid = kind?.layout === 'grid' ? kind.repels : undefined;
-		return grid && repels ? Object.fromEntries(Object.entries(repels).map(([tag, repel]) => [tag, grid[tag] ?? repel])) : repels;
+		return grid && repels ? mapValues(repels, (repel, tag) => grid[tag] ?? repel) : repels;
 	}
 
 	/** The roads and rivers laid, as repelling goes ({@link Repel}): as wide as drawn, tagged `road` or `river`; nothing stands in a river. */
@@ -643,7 +644,7 @@ export class LandSurvey implements GroundNames {
 		const areas:LandArea[] = [];
 		for (const name of new Set([...was.zones.keys(), ...plan.zones.map((zone) => zone.name)])) {
 			const [before, now] = [was.zones.get(name), plan.getZone(name)];
-			if (!before || !now || JSON.stringify(before) !== JSON.stringify(now)) {
+			if (!before || !now || !isEqual(before, now)) {
 				[before, now].forEach((zone) => zone && areas.push(plan.areaOf(zone)));
 			}
 		}

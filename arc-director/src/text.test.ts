@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { sameWords, wordsOf } from './text.js';
+import { lowerFirst, sameWords, upperFirst, wordsOf } from './text.js';
 
 describe('wordsOf', () => {
 	it('reads a name or line as its words, however cased, joined, spaced or punctuated', () => {
@@ -15,5 +15,13 @@ describe('wordsOf', () => {
 		assert.equal(wordsOf('1,2,3'), '1 2 3');
 		assert.equal(wordsOf('12/3'), '12 3');
 		assert.equal(sameWords('1,2,3', '12/3'), false);
+	});
+});
+
+describe('upperFirst and lowerFirst', () => {
+	it('change only the first letter', () => {
+		assert.equal(upperFirst('iron gate'), 'Iron gate');
+		assert.equal(lowerFirst('IronGate'), 'ironGate');
+		assert.equal(upperFirst(''), '');
 	});
 });

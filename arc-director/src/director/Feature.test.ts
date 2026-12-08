@@ -39,7 +39,7 @@ class Recorder extends Feature<Ctx> {
 	public override runnerRemoved(runner:ArcRunner<Ctx>):void {
 		this.heard.push(`${this.name} removed ${runner.id}`);
 	}
-	public override characterMoved(character:Character<Ctx>, from:Collective<Ctx> | null, to:Collective<Ctx> | null):void {
+	public override characterMoved(character:Character<Ctx>, from?:Collective<Ctx>, to?:Collective<Ctx>):void {
 		this.heard.push(`${this.name} moved ${character.id} ${from?.id ?? '-'} ${to?.id ?? '-'}`);
 	}
 }

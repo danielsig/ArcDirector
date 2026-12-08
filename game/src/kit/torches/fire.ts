@@ -72,7 +72,7 @@ export class Fire extends Component {
 		}
 		const sound = this.gameObject.getComponent(AudioSource);
 		if (sound) {
-			sound.loop = null;
+			sound.loop = undefined;
 		}
 		if (this._flame) {
 			this._flame.sprite.removeFromParent();

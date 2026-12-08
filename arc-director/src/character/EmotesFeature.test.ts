@@ -35,7 +35,7 @@ function plays(told:string[]):{ move:Play; pose:Play; invite:(call:EmoteCall<Ctx
 	};
 }
 
-function emotesOf(told:string[], getSpot?:()=>Pose | undefined):Record<string, EmoteDef<Ctx>> {
+function emotesOf(told:string[], getSpot?:()=>Pose | undefined):{ [emote:string]:EmoteDef<Ctx> } {
 	const { move, pose, invite } = plays(told);
 	return {
 		nod: { seen: 'nodding', part: 'head', play: move },
@@ -49,7 +49,7 @@ function emotesOf(told:string[], getSpot?:()=>Pose | undefined):Record<string, E
 }
 
 interface Staging extends Partial<Omit<EmotesOptions<Ctx>, 'emotes'>> {
-	emotes?:(told:string[])=>Record<string, EmoteDef<Ctx>>;
+	emotes?:(told:string[])=>{ [emote:string]:EmoteDef<Ctx> };
 	getSpot?:()=>Pose | undefined;
 	/** Ann's System One. */
 	pick?:SystemOne['pick'];
@@ -80,11 +80,10 @@ async function staged({ emotes, pick, getSpot, ...options }:Staging = {}, saved?
 			routes: {
 				getNeighbors: ([x, y]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [Math.round(x!) + dx!, Math.round(y!) + dy!]),
 				steerToward: (id, point) => {
-					if (point) {
-						at.set(id, point);
-					}
+					at.set(id, point);
 					return true;
 				},
+				stop: () => undefined,
 			},
 			transfers: { transfer: () => () => undefined },
 		})
@@ -301,8 +300,8 @@ describe('EmotesFeature', () => {
 	});
 
 	it('has the target\'s System One pick of several reactions, told who does what; with none, one at random', async () => {
-		const asked:{ goal:string; criteria:Record<string, string> }[] = [];
-		const greet = (log:string[]):Record<string, EmoteDef<Ctx>> => ({ wave: { kind: EmoteKind.Toward, seen: 'waving', seenTo: 'waving to {target}', reactions: ['nod', 'bow', 'none'], play: plays(log).move } });
+		const asked:{ goal:string; criteria:{ [criterion:string]:string } }[] = [];
+		const greet = (log:string[]):{ [emote:string]:EmoteDef<Ctx> } => ({ wave: { kind: EmoteKind.Toward, seen: 'waving', seenTo: 'waving to {target}', reactions: ['nod', 'bow', 'none'], play: plays(log).move } });
 		const decided = await staged({ emotes: greet, pick: async (state, goal, criteria) => {
 			asked.push({ goal, criteria });
 			return 'bow';

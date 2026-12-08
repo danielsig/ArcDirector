@@ -92,7 +92,7 @@ Add [`arc-director/`](arc-director/) to your workspace (or depend on it by path)
 
 ## Contributing
 
-Issues, ideas and pull requests are very welcome.
+Issues, ideas and pull requests are very welcome. How the code is written, and why, is under "Design patterns" in [AGENTS.md](AGENTS.md#design-patterns).
 
 ## License
 

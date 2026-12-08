@@ -76,7 +76,7 @@ const RULES = [
 ];
 
 /** 10. Common words the rules read wrong, already respelled. */
-const IRREGULAR:Record<string, string> = {
+const IRREGULAR:{ [name:string]:string } = {
 	have: 'hav', give: 'giv', live: 'liv', love: 'luv', above: 'əbuv', come: 'kum', some: 'sum', done: 'dun', none: 'nun',
 	one: 'wun', once: 'wuns', gone: 'gon', were: 'wR', there: 'ther', where: 'wer', are: 'Hr', you: 'yU', your: 'yQr',
 	four: 'fQr', through: 'thrU', though: 'thO', enough: 'ənuf', young: 'yung', what: 'wut', was: 'wuz', of: 'uv',

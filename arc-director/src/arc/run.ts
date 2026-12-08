@@ -35,7 +35,7 @@ export type Reaction = {
 };
 
 /** The reaction a `when` or `law` step's args write: its watch and arc, if given, and the rest as far as they are. */
-export function reactionOf(args:Readonly<Record<string, StepArg>>):Partial<Reaction> {
+export function reactionOf(args:{ readonly [arg:string]:StepArg }):Partial<Reaction> {
 	const watch = typeof args.watch === 'string' ? args.watch.trim() : '';
 	const until = typeof args.until === 'string' ? args.until.trim() : '';
 	return {
@@ -170,7 +170,7 @@ export type LastChoice = { name:string; result:ArcResult };
  * A runner's System One: the name of the choice to run, given the goal, the choices by name, and the last choice. A
  * choice is its Arc, or the line a game's own code goes by (`ArcRunner.choose`).
  */
-export type ArcPick = (goal:string, choices:Record<string, Arc | string>, last?:LastChoice)=>Promise<string>;
+export type ArcPick = (goal:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice)=>Promise<string>;
 
 /** What a new session is given: its hooks into the world and clock. */
 export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraLanes' | 'nameOf' | 'keep' | 'from'>> & {

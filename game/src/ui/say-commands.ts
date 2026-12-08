@@ -22,7 +22,7 @@ export interface SayCatalog {
 	items:string[];
 	gold:number;
 	/** What each person offers the player, by lowercase name: what they give, and what they want for it. */
-	offers:Record<string, { give:Record<string, number>; get:Record<string, number> }>;
+	offers:{ [name:string]:{ give:{ [name:string]:number }; get:{ [name:string]:number } } };
 }
 
 /** What a word of a draft is. An `amount` is stepped, and a `word` (`for`, `and`) is only completed. */
@@ -142,8 +142,8 @@ function parseEmote(args:string[]):ParsedSlash {
 }
 
 /** `5`, `5 gold`, `gold 5`, `12 Egg and Milk 3`, `Loaf`, or `nothing`. */
-function phrase(text:string):Record<string, number> | string {
-	const bundle:Record<string, number> = {};
+function phrase(text:string):{ [name:string]:number } | string {
+	const bundle:{ [name:string]:number } = {};
 	if (/^nothing$/i.test(text.trim())) {
 		return bundle;
 	}
@@ -202,7 +202,7 @@ interface SayGroup {
 	kind:SayKind;
 	labels:readonly string[];
 	hint:string;
-	amounts?:Record<string, number>;
+	amounts?:{ [name:string]:number };
 	isOpen?:boolean;
 }
 
@@ -304,7 +304,7 @@ function people(labels:string[]):SayGroup {
 	return { kind: 'person', labels, hint: 'person' };
 }
 
-function countOf(amounts:Record<string, number>, name:string):number {
+function countOf(amounts:{ [name:string]:number }, name:string):number {
 	return Object.entries(amounts).find(([key]) => sameWords(key, name))?.[1] ?? 1;
 }
 
@@ -373,7 +373,7 @@ function offerGroups(args:string[], { peers, offers, items, gold }:SayCatalog):S
 	// Their price and their goods are the amounts written by default.
 	const theirs = offers[args[0].toLowerCase()] ?? { give: {}, get: {} };
 	/** The player may want what no one offers. */
-	const pick = (amounts?:Record<string, number>):SayGroup[] => (isWanted
+	const pick = (amounts?:{ [name:string]:number }):SayGroup[] => (isWanted
 		? goods(Object.keys(theirs.give).filter((name) => !sameWords(name, 'gold')), true, { amounts, isOpen: true }, 'offered')
 		: goods(items, gold > 0, { amounts }));
 	if (last === undefined || last === 'and') {

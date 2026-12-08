@@ -1,6 +1,6 @@
 /** Pictograms for NPC `see_map` stamps. Letters are too similar on a tiny map. */
 
-const NAMED:Record<string, string> = {
+const NAMED:{ [key:string]:string } = {
 	Forager: '🌿',
 	BridgeKeeper: '🚧',
 	Angler: '🎣',

@@ -8,7 +8,7 @@ export type Scalar = string | number | boolean;
 
 export type JsonSchema = {
 	type?:string | string[];
-	properties?:Record<string, JsonSchema>;
+	properties?:{ [property:string]:JsonSchema };
 	required?:string[];
 	additionalProperties?:boolean | JsonSchema;
 	enum?:Array<string | number | boolean | null>;
@@ -17,7 +17,7 @@ export type JsonSchema = {
 	oneOf?:JsonSchema[];
 	anyOf?:JsonSchema[];
 	$ref?:string;
-	$defs?:Record<string, JsonSchema>;
+	$defs?:{ [def:string]:JsonSchema };
 	description?:string;
 	minimum?:number;
 	maximum?:number;
@@ -176,6 +176,16 @@ function parseLooseObject(body:string):unknown {
 	}
 }
 
-export function isRecord(v:unknown):v is Record<string, unknown> {
+export function isRecord(v:unknown):v is { [key:string]:unknown } {
 	return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Whether `v` is a {@link JsonValue}: finite numbers, and only strings, booleans, `null`, lists and plain objects below. */
+export function isJson(v:unknown):v is JsonValue {
+	return v === null || typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (Array.isArray(v) ? v.every(isJson) : isRecord(v) && Object.values(v).every((one) => one === undefined || isJson(one)));
+}
+
+/** The items of `v` that `is` passes: a list that is not one holds none. */
+export function readList<T>(v:unknown, is:(one:unknown)=>one is T):T[] {
+	return Array.isArray(v) ? v.filter(is) : [];
 }

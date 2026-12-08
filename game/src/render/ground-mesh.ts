@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { distanceXZ, type Bounds, type XZ } from '@arc-director/kindling';
+import { clamp, sumBy } from 'arc-director/utils';
 import { CELL_SIZE } from '../world/constants';
 import { CLIFF_TILE, GRASS_UV_REP } from './nature';
-import { GRASS_Y } from '../world/terrain-kinds';
+import { GRASS_Y, RIVER_DEPTH } from '../world/terrain-kinds';
 
 /** Flat ground and water sheets, built triangle by triangle (with water's `flow` and `shore` attributes). */
 
@@ -17,6 +18,11 @@ const edge2 = new THREE.Vector3();
 
 /** A sheet's height: level, or a height field over world XZ (a sloping bank). */
 export type Height = number | ((x:number, z:number)=>number);
+
+/** A river's bed where its `shore` is that much land around (0 open water): at `edgeY` by the bank, {@link RIVER_DEPTH} lower out in the river. */
+export function riverBedY(edgeY:number, shore:number):number {
+	return edgeY - RIVER_DEPTH * (1 - THREE.MathUtils.smoothstep(shore, 0, 0.4));
+}
 
 export function pushYTri(
 	buf:YBuf,
@@ -68,8 +74,8 @@ export function pushYPoly(
 	}
 	const at = (x:number, z:number):XZ | undefined => flowAt?.(x, z);
 	const sh = (x:number, z:number):number | undefined => shoreAt?.(x, z);
-	const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
-	const cz = pts.reduce((s, p) => s + p.z, 0) / pts.length;
+	const cx = sumBy(pts, (p) => p.x) / pts.length;
+	const cz = sumBy(pts, (p) => p.z) / pts.length;
 	for (let i = 0; i < pts.length; i++) {
 		const a = pts[i];
 		const b = pts[(i + 1) % pts.length];
@@ -186,8 +192,8 @@ export function drawGroundSurface(buf:YBuf, ring:XZ[], top:number, ground:Ground
 		return buf.v++;
 	};
 	const ix = pts.map((p) => vert(p.x, top, p.z, 0, 1, 0, p.x / GRASS_UV_REP, p.z / GRASS_UV_REP));
-	const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
-	const cz = pts.reduce((s, p) => s + p.z, 0) / pts.length;
+	const cx = sumBy(pts, (p) => p.x) / pts.length;
+	const cz = sumBy(pts, (p) => p.z) / pts.length;
 	const ci = vert(cx, top, cz, 0, 1, 0, cx / GRASS_UV_REP, cz / GRASS_UV_REP);
 	for (let i = 0; i < pts.length; i++) {
 		buf.idx.push(ci, ix[(i + 1) % pts.length]!, ix[i]!);
@@ -232,7 +238,7 @@ export function bankUV(buf:YBuf, from:number, tile:number, wetAt:(x:number, z:nu
 			const vx = p[k * 3]!;
 			const vz = p[k * 3 + 2]!;
 			buf.uv[k * 2] = (byX ? vx : vz) / tile;
-			buf.uv[k * 2 + 1] = 1 - THREE.MathUtils.clamp(wetAt(vx, vz), 0, 1);
+			buf.uv[k * 2 + 1] = 1 - clamp(wetAt(vx, vz), 0, 1);
 		}
 	}
 }
@@ -254,7 +260,7 @@ export function pushWaterBox(lower:YBuf, upper:YBuf, box:Bounds, bedY:number, li
 			const x1 = box.minX + ((box.maxX - box.minX) * (ix + 1)) / nx;
 			const z0 = box.minZ + ((box.maxZ - box.minZ) * iz) / nz;
 			const z1 = box.minZ + ((box.maxZ - box.minZ) * (iz + 1)) / nz;
-			for (const [buf, y] of [[lower, bedY], [upper, linesY]] as const) {
+			for (const [buf, y] of [[lower, (x:number, z:number):number => riverBedY(bedY, shore(x, z))], [upper, linesY]] as const) {
 				// CCW from +Y, as `pushGround`.
 				pushYTri(buf, x0, z0, x1, z1, x1, z0, y, 1, flow, flow, flow, shore(x0, z0), shore(x1, z1), shore(x1, z0));
 				pushYTri(buf, x0, z0, x0, z1, x1, z1, y, 1, flow, flow, flow, shore(x0, z0), shore(x0, z1), shore(x1, z1));

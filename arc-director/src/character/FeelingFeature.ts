@@ -10,6 +10,8 @@ import { isRecord, type JsonValue } from '../json.js';
 import type { SeenObject } from '../perception/perception-types.js';
 import type { Manner } from '../mind/mind-types.js';
 import { FEELINGS, feelingsIn, type Feeling, type FeelingDef, type FeelingLevels, type FeelingMap, type Mood } from './feeling.js';
+import { round } from '../utils/numbers.js';
+import { defined } from '../utils/collections.js';
 
 /** Game seconds a feeling shows before it fades, by default. */
 const FEELING_SECONDS = 120;
@@ -39,7 +41,7 @@ export interface FeelingsOptions<TCtx = unknown> {
 	/** Each feeling a character starts to show, for its face, body and sound, and `undefined` once it fades. Adds a listener. */
 	onFeeling?:(id:string, feeling:Feeling | undefined)=>void;
 	/** The feeling a character is stirred to, fully, times its temperament, as it starts each verb, any verb, stock or the host's: `{ read: Feeling.Happy }`. */
-	on?:Readonly<Record<string, Feeling>>;
+	on?:{ readonly [key:string]:Feeling };
 	/**
 	 * The feeling it shows as it starts a verb of `on`: `feeling` (`on`'s), another, or `undefined` for none. Per-character
 	 * tastes go here: `(c, feeling) => (c.character.id === 'BridgeKeeper' ? feeling : undefined)`. With none, `on`'s.
@@ -89,7 +91,7 @@ export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override readonly saveKey = 'feelings';
 
 	public configure({ feelings, onFeeling, ...options }:FeelingsOptions<TCtx>):this {
-		Object.assign(this._options, options);
+		Object.assign(this._options, defined(options));
 		if (onFeeling && !this._onFeeling.includes(onFeeling)) {
 			this._onFeeling.push(onFeeling);
 		}
@@ -183,7 +185,7 @@ export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
 			return;
 		}
 		const toward = character.persona.memory.feelingsToward(now, id);
-		const targets:Record<string, number> = {};
+		const targets:{ [key:string]:number } = {};
 		for (const [other, weight] of arrived) {
 			for (const [feeling, level] of feelingsIn(toward.get(other))) {
 				targets[feeling] = Math.max(targets[feeling] ?? 0, Math.min(1, level * weight * this.temper(id, feeling)));
@@ -343,9 +345,9 @@ export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** What each character was stirred to, by feeling: how strongly now, and the seconds a full one shows. */
 	public override toJSON():JsonValue {
-		const saved:Record<string, JsonValue> = {};
+		const saved:{ [key:string]:JsonValue } = {};
 		for (const [id, felt] of this._felt) {
-			const levels = Object.fromEntries([...felt].map(([feeling, one]) => [feeling, { level: Math.round(this.faded(one) * 1000) / 1000, seconds: one.seconds }] as const).filter(([, { level }]) => level > 0));
+			const levels = Object.fromEntries([...felt].map(([feeling, one]) => [feeling, { level: round(this.faded(one), 3), seconds: one.seconds }] as const).filter(([, { level }]) => level > 0));
 			if (Object.keys(levels).length > 0) {
 				saved[id] = levels;
 			}

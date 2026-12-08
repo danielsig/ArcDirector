@@ -1,5 +1,6 @@
 import type { Flight } from '@arc-director/kindling';
 import * as THREE from 'three';
+import { getOrAdd } from 'arc-director/utils';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import { addSlabs, cellSlab, runSlab, type Slab } from '../../render/slabs';
 import { stoneStairMat, stoneWallMat } from '../../render/toon';
@@ -41,7 +42,7 @@ export const stairLayer:ChunkLayer = ({ group, chunk, terrain }) => {
 			const tread = Math.abs(dz === 0 ? dx : dz) / steps * CELL_SIZE;
 			// A stairwell's steps cast no shadow: light coming down them from far off would have each step shade the next.
 			const key = `${Math.sign(dx)},${Math.sign(dz)},${tile.blocked}`;
-			const flight = flights.get(key) ?? flights.set(key, { mat: stoneStairMat({ x: Math.sign(dx), z: Math.sign(dz) }), castShadow: !tile.blocked, steps: [] }).get(key)!;
+			const flight = getOrAdd(flights, key, () => ({ mat: stoneStairMat({ x: Math.sign(dx), z: Math.sign(dz) }), castShadow: !tile.blocked, steps: [] }));
 			for (let i = 0; i < steps; i++) {
 				const [from, to] = [f.from ?? 0, f.to ?? 1];
 				const h = bottom + (from + (to - from) * (i + 1) / steps) * (top - bottom);

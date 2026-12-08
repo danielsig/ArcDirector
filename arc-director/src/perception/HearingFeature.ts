@@ -10,6 +10,8 @@ import { Medium, type Vec } from '../world/world-types.js';
 import { AUDIBLE, clarityAt, DEFAULT_HEARING, heardText, LOUD, loudnessAfter, loudnessStep, noiseHelp, SPEAKING, WORDS, type HearingRange, type Sound, type SoundListener, type SoundSource } from './hearing.js';
 import { SightFeature } from './SightFeature.js';
 import { DEFAULT_SOUND_WAYS, soundPath, type SoundWays } from './sound-path.js';
+import { uniq } from '../utils/collections.js';
+import { clamp } from '../utils/numbers.js';
 
 /**
  * A sound going on: where, when it was made, how loud each mind was last told it was, and where its maker and each
@@ -30,7 +32,7 @@ const WORDS_PER_SECOND = 2.5;
 /** What `withHearing` takes. */
 export type HearingOptions<TCtx = unknown> = {
 	/** The sound each verb makes while it runs (`go_to: { name: 'footsteps', loudness: 0.4 }`), or with `seconds`, for that long. */
-	noise?:Record<string, Sound>;
+	noise?:{ [name:string]:Sound };
 	/** Most sounds a mind is told a thought, the loudest kept. Default 5. */
 	limit?:number;
 	/** How far sound carries: the default curve's numbers, or the game's own `(listenerID, source) => 0–1`. */
@@ -144,7 +146,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override verbsChanged():void {
 		const verbs = this.director.verbs;
 		const unitName = this.director.getFeature(SightFeature)?.unitName;
-		for (const verb of new Set([...this._baseHelp.keys(), ...this._noise.keys()])) {
+		for (const verb of uniq([...this._baseHelp.keys(), ...this._noise.keys()])) {
 			const spec = verbs.get(verb);
 			const sound = this._noise.get(verb);
 			const base = this._baseHelp.has(verb) ? this._baseHelp.get(verb) : spec?.help;
@@ -326,7 +328,7 @@ function closest(s0:Vec, s1:Vec, l0:Vec, l1:Vec):{ point:Vec; here:Vec } {
 	const gap = sub(s0, l0);
 	const drift = sub(sub(s1, s0), sub(l1, l0));
 	const speed = dot(drift, drift);
-	const t = speed > 1e-12 ? Math.max(0, Math.min(1, -dot(gap, drift) / speed)) : 1;
+	const t = speed > 1e-12 ? clamp(-dot(gap, drift) / speed, 0, 1) : 1;
 	return { point: add(s0, sub(s1, s0), t), here: add(l0, sub(l1, l0), t) };
 }
 

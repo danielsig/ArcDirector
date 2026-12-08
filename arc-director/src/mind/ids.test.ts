@@ -6,6 +6,7 @@ import { VerbRegistry, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
 import { NameBook } from '../character/NameBook.js';
 import { idsOf, mapArc, mapExpr, namesOf } from './ids.js';
+import { range } from '../utils/collections.js';
 
 const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 
@@ -77,7 +78,7 @@ describe('mind ids', () => {
 
 	it('labels the vague by kind and letters, A to Z then AA, for arcs only, until made out', () => {
 		const names = book();
-		const labels = Array.from({ length: 28 }, (unused, n) => names.vague(`Stranger${n}`, 'Figure'));
+		const labels = range(28).map((n) => names.vague(`Stranger${n}`, 'Figure'));
 		assert.deepEqual([labels[0], labels[25], labels[26], labels[27]], ['FigureA', 'FigureZ', 'FigureAA', 'FigureAB']);
 		assert.equal(names.vague('Stranger0', 'Figure'), 'FigureA', 'the same while it stays vague');
 		names.vague('Ash', 'Figure');

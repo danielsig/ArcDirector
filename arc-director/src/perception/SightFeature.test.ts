@@ -18,7 +18,7 @@ type Ctx = { id:string };
  * Ada at the origin facing north; at 1× sight Bo is clear, Cy dim, Ivo vague, Eda and Far unseen. `things`: what else
  * everyone sees; `chat`: what the model answers.
  */
-function scene(points:Record<string, Vec> = { Ada: [0, 0], Bo: [0, -3], Cy: [0, -30], Ivo: [0, -45], Eda: [0, -80], Far: [0, -120] }, things:SeenObject[] = [], chat?:FakeChatFn) {
+function scene(points:{ [name:string]:Vec } = { Ada: [0, 0], Bo: [0, -3], Cy: [0, -30], Ivo: [0, -45], Eda: [0, -80], Far: [0, -120] }, things:SeenObject[] = [], chat?:FakeChatFn) {
 	const others = (id:string):string[] => Object.keys(points).filter((other) => other !== id);
 	return new ArcDirector<Ctx>()
 		.addFake(chat ? { chat } : {})
@@ -49,7 +49,7 @@ describe('what sight makes out', () => {
 	});
 
 	it('letters each vague thing by its kind, the same while it stays vague; made out, it is shown by name and the label names no one', async () => {
-		const points:Record<string, Vec> = { Ada: [0, 0], Ivo: [0, -45], Eda: [5, -45] };
+		const points:{ [name:string]:Vec } = { Ada: [0, 0], Ivo: [0, -45], Eda: [5, -45] };
 		const tome = { id: 'RedTome', point: [0, -46], tags: [], kind: 'Book' };
 		const crate = { id: 'Crate', point: [0, -47], tags: [] };
 		const director = await scene(points, [tome, crate]).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
@@ -212,7 +212,7 @@ describe('what sight makes out', () => {
 		 * Pickaxe, and Gm, a gamemaster: trees by a watch (shorthand), rocks by callbacks with notes, pillars never.
 		 */
 		function woods(bag:string[], more:SeenObject[] = []) {
-			const points:Record<string, Vec> = { Ada: [0, 0], Woody: [0, 2], Rocky: [2, 2], Gm: [0, 0] };
+			const points:{ [name:string]:Vec } = { Ada: [0, 0], Woody: [0, 2], Rocky: [2, 2], Gm: [0, 0] };
 			const bags:{ readonly [id:string]:readonly string[] } = { Ada: bag, Woody: ['Axe'], Rocky: ['Pickaxe'] };
 			const things:SeenObject[] = [{ id: 'Oak', point: [0, -4], tags: ['tree'] }, { id: 'Boulder', point: [2, -4], tags: ['boulder', 'rock'], note: 'mossy' }, { id: 'Column', point: [-2, -4], tags: ['pillar'] }, ...more];
 			const rock = [{ when: ({ id }:Ctx) => !!bags[id]?.includes('Pickaxe'), note: 'ore in it' }, { when: ({ id }:Ctx) => !!bags[id]?.includes('Axe'), note: 'a seat' }];
@@ -289,7 +289,7 @@ describe('what sight makes out', () => {
 
 	it('sees within a field of view where one is set, a character\'s own over the director\'s; all around without', async () => {
 		// Facing north (-z): Bo ahead, Ivo to the side, Kim a little behind the side, Eda behind.
-		const points:Record<string, Vec> = { Ada: [0, 0], Owl: [0.5, 0], Cat: [0, 0.2], Bo: [0, -3], Ivo: [3, 0], Kim: [-3, 0.8], Eda: [0, 3] };
+		const points:{ [name:string]:Vec } = { Ada: [0, 0], Owl: [0.5, 0], Cat: [0, 0.2], Bo: [0, -3], Ivo: [3, 0], Kim: [-3, 0.8], Eda: [0, 3] };
 		const director = await scene(points)
 			.withSight({ fieldOfView: { clear: 120, dim: 180, vague: 220 } })
 			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
@@ -339,7 +339,7 @@ describe('what sight makes out', () => {
 	});
 
 	it('pools every unit\'s vague sightings in a collective, even of the same one', async () => {
-		const points:Record<string, Vec> = { Mira: [0, 0], Tomas: [80, 0], Stranger: [40, -3] };
+		const points:{ [name:string]:Vec } = { Mira: [0, 0], Tomas: [80, 0], Stranger: [40, -3] };
 		const director = await scene(points).addCollective('Hive', { mind: { rethinkingThreshold: 0 }, characters: { Mira: {}, Tomas: {} } }).connect();
 		const sight = String(director.senses.all.sight({ id: 'Mira' }, director.collective('Hive')!.mind!));
 		assert.equal(sight.match(/FigureA/g)?.length, 2, sight);
@@ -366,7 +366,7 @@ describe('what sight makes out', () => {
 
 describe('earshot by what a mind can tell', () => {
 	it('names whom it sees, and a voice it cannot place by a name of its own it can answer; seen speaking, the voice is theirs', async () => {
-		const points:Record<string, Vec> = { Ada: [0, 0], Bo: [0, -3], Cy: [0, -30], Ivo: [0, -45], Eda: [0, -80], Far: [0, -120] };
+		const points:{ [name:string]:Vec } = { Ada: [0, 0], Bo: [0, -3], Cy: [0, -30], Ivo: [0, -45], Eda: [0, -80], Far: [0, -120] };
 		const director = await scene(points).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const talk = director.getTalk()!;
@@ -402,7 +402,7 @@ describe('observe by sight\'s tiers', () => {
 	it('makes out twice as far as sight; dim says to get closer, and vague or farther is no one by that name', async () => {
 		const director = await scene().addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
-		const observe = (expr:string) => director.tools.all.observe.handler({ id: 'Ada' }, { expr }, mind, null as never);
+		const observe = (expr:string) => director.tools.all.observe.handler({ id: 'Ada' }, { expr }, mind, undefined as never);
 		assert.equal(await observe('isNear(Cy, me, 40)'), 'true', 'dim at sight is clear at twice its range');
 		assert.equal(await observe('isNear(Ivo, me, 50)'), 'true\nIvo: too far to make out clearly; get closer to see');
 		assert.deepEqual(await observe('isNear(Eda, me, 100)'), { error: 'Eda: you make out no one by that name from here; get closer to see' });
@@ -419,7 +419,7 @@ describe('observe by sight\'s tiers', () => {
 
 	it('keeps to its own range factor', async () => {
 		const director = await scene().withSight({ observeRangeFactor: 1 }).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
-		const observe = (expr:string) => director.tools.all.observe.handler({ id: 'Ada' }, { expr }, director.character('Ada')!.mind!, null as never);
+		const observe = (expr:string) => director.tools.all.observe.handler({ id: 'Ada' }, { expr }, director.character('Ada')!.mind!, undefined as never);
 		assert.equal(await observe('isNear(Cy, me, 40)'), 'true\nCy: too far to make out clearly; get closer to see');
 		assert.deepEqual(await observe('isNear(Ivo, me, 50)'), { error: 'Ivo: you make out no one by that name from here; get closer to see' });
 		director.dispose();
@@ -447,7 +447,7 @@ describe('a range of the game\'s own', () => {
 
 describe('the roster\'s reach', () => {
 	it('tags each one in reach, in reach with no clear shot, or out of reach, and asks light only of those in reach', () => {
-		const points:Record<string, Vec> = { Ada: [0, 0], Bo: [0, -1.5], Cy: [1.5, 0], Dee: [0, -5] };
+		const points:{ [name:string]:Vec } = { Ada: [0, 0], Bo: [0, -1.5], Cy: [1.5, 0], Dee: [0, -5] };
 		const asked:Vec[] = [];
 		const director = new ArcDirector<Ctx>()
 			.addFake({})
@@ -473,5 +473,12 @@ describe('the roster\'s reach', () => {
 		assert.deepEqual(roster, ['Bo 2 paces (in reach)', 'Cy 2 paces (in reach, no clear shot)', 'Dee 5 paces (out of reach)']);
 		assert.deepEqual(asked, [points.Bo, points.Cy], 'no light asked of Dee, out of reach');
 		director.dispose();
+	});
+});
+
+describe('sight settings', () => {
+	it('keeps a setting a later call hands over as undefined', () => {
+		const director = new ArcDirector().withSight({ unitName: 'pace' }).withSight({ unitName: undefined });
+		assert.equal(director.getSight()?.unitName, 'pace');
 	});
 });

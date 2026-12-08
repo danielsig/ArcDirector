@@ -35,7 +35,7 @@ function gridWorld(walls:string[], through = 0, rays = false):HostWorld<unknown>
 			...rays ? { castRay: (what, a, b) => { const hit = march(a, b); return hit === undefined ? undefined : { distance: hit }; } } : {},
 			getClarity: (what, a, b, hit) => (hit || march(a, b) !== undefined ? through : 1),
 		},
-		routes: { getNeighbors: around, steerToward: () => true },
+		routes: { getNeighbors: around, steerToward: () => true, stop: () => undefined },
 	};
 }
 

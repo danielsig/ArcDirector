@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Time } from '../core/time.js';
+import { clamp } from '../core/math.js';
 import { overInk } from './OutlinePass.js';
 
 /**
@@ -15,7 +16,7 @@ type Effect = { object:THREE.Object3D; t0:number; update:(age:number)=>boolean; 
 const live:Effect[] = [];
 
 /** A see-through, unlit shader material drawn on both sides, for effect meshes. */
-export function effectMaterial(vertex:string, fragment:string, uniforms:Record<string, THREE.IUniform>):THREE.ShaderMaterial {
+export function effectMaterial(vertex:string, fragment:string, uniforms:{ [name:string]:THREE.IUniform }):THREE.ShaderMaterial {
 	return new THREE.ShaderMaterial({
 		vertexShader: vertex,
 		fragmentShader: fragment,
@@ -212,14 +213,14 @@ export function sweep(scene:THREE.Object3D, inner:THREE.Vector3[], outer:THREE.V
 	};
 	shape();
 	// How old the ribbon was when its tracing last ran.
-	let traced:number | null = null;
+	let traced:number | undefined;
 	const uniforms = { uHead: { value: 0 }, uTail: { value: 0 }, uInner: { value: new THREE.Color(look.inner) }, uOuter: { value: new THREE.Color(look.outer) } };
 	addMeshEffect(scene, new THREE.Mesh(geometry, effectMaterial(SURFACE_VERTEX, SWEEP_FRAGMENT, uniforms)), (age) => {
 		if (tracing()) {
 			shape();
 			traced = age;
 		}
-		uniforms.uHead.value = traced === null ? Math.min(1, age / look.draw) : 1;
+		uniforms.uHead.value = traced === undefined ? Math.min(1, age / look.draw) : 1;
 		const fade = Math.max(0, (age - (traced ?? look.draw)) / look.fade);
 		// Erased tail first, easing out.
 		uniforms.uTail.value = 1 - (1 - Math.min(1, fade)) ** 2;
@@ -338,7 +339,7 @@ export function puff(scene:THREE.Object3D, from:THREE.Vector3, heading:number, l
 	const turn0 = Math.random() * Math.PI * 2;
 	cloud.visible = false;
 	addEffect(scene, cloud, (age) => {
-		const u = Math.min(1, Math.max(0, (age - look.delay) / look.life));
+		const u = clamp((age - look.delay) / look.life, 0, 1);
 		const out = 1 - (1 - u) ** 3;
 		const s = THREE.MathUtils.lerp(look.size[0], look.size[1], out);
 		const angle = heading + look.curl * out;

@@ -8,6 +8,7 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import { internalsOf } from '../internals.js';
 import { SightFeature } from '../perception/SightFeature.js';
 import { dummyEntity } from '../expr/natives.js';
+import { minBy, pickBy } from '../utils/collections.js';
 import type { Mover } from './mover.js';
 import { bundleText, isEmpty, offerText, type Offer } from './offers.js';
 import { isSameState } from './item-state.js';
@@ -35,7 +36,7 @@ function seenBy<TCtx>(director:ArcDirector<TCtx>, call:VerbCall<TCtx>):SeenObjec
 export type WorldPart = 'geometry' | 'routes' | 'transfers' | 'useItem' | 'getDescription';
 
 /** The `withWorld` part each stock world verb runs on. */
-export const WORLD_VERB_PART:Readonly<Record<string, WorldPart>> = {
+export const WORLD_VERB_PART:{ readonly [name:string]:WorldPart } = {
 	go_to: 'routes', follow: 'routes', flee: 'routes', wander: 'routes', spread: 'routes', circle: 'routes', hold_line: 'routes',
 	pick_up: 'transfers', drop: 'transfers', give: 'transfers', offer: 'transfers', steal: 'transfers',
 	use: 'useItem',
@@ -132,8 +133,8 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 	};
 	/** The move of the item `word` names, held by `holderID`, in a step of `call`'s: the row its mind is shown as that (`WorldVerbsFeature.rowOf`). */
 	const moveOf = (call:VerbCall<TCtx>, word:string, holderID:string, move:Omit<Transfer<unknown>, 'thing'>):Transfer<unknown> => moveOfRow(internalsOf(director).worldVerbs.rowOf(call.runner, word, holderID), word, move);
-	/** What `move` moves, as the mind of the one that made it reads it: its book's name for the item, else its type. */
-	const called = (call:VerbCall<TCtx>, move:Transfer<unknown>):string => (move.itemID && call.runner.mind?.persona.names.peek(move.itemID)) || move.thing;
+	/** The item `thing` (the copy `itemID`, where known), as `call`'s mind reads it: its book's name for that copy, else its type. */
+	const called = (call:VerbCall<TCtx>, { thing, itemID }:Pick<Transfer<unknown>, 'thing' | 'itemID'>):string => (itemID && call.runner.mind?.persona.names.peek(itemID)) || thing;
 	const take = async (call:VerbCall<TCtx>, item:string, fromID:string, found:Found, unseen:NamingText):Promise<ArcResult | undefined> => {
 		const move = [moveOf(call, item, fromID, { verb: call.verb, from: found.target, to: found.character })];
 		if (!canPickUp(call, move[0].itemID ?? item, fromID)) {
@@ -429,7 +430,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			const items = text === undefined ? [] : internalsOf(director).worldVerbs.inventorySeenBy(call.character.id, call.args.target);
 			return text === undefined
 				? fail('examine', (name) => `${name(call.args.target)} cannot be examined from here`)
-				: { status: 'ok', verb: 'examine', reason: items.length === 0 ? text : (name) => `${showNamingText(text, name)} ${name(call.args.target)} has ${items.map((row) => called(call, { verb: 'examine', thing: row.type, itemID: row.id, from: null })).join(', ')}.` };
+				: { status: 'ok', verb: 'examine', reason: items.length === 0 ? text : (name) => `${showNamingText(text, name)} ${name(call.args.target)} has ${items.map((row) => called(call, { thing: row.type, itemID: row.id })).join(', ')}.` };
 		},
 		offer,
 		...Object.fromEntries([...on.more].map(([name, make]) => [name, make({ fail, failed, resolveCharacter, take })])),
@@ -460,7 +461,7 @@ function tradeLabel(currency:string | undefined, ...bundles:CountMap[]):string {
 
 /** A bundle as an arc writes it: `{"gold":5}`. */
 function terms(bundle:CountMap):string {
-	return JSON.stringify(Object.fromEntries(Object.entries(bundle).filter(([, count]) => count > 0)));
+	return JSON.stringify(pickBy(bundle, (count) => count > 0));
 }
 
 /**
@@ -567,8 +568,8 @@ export function wanderLeg<TCtx>(call:Call<TCtx, 'wander'>, world:HostWorld<unkno
 	const [e1, e2] = groundAxes(axesOf(world)!);
 	const back = unit(sub(me, centroid(been) ?? me)) ?? e1.map(() => 0);
 	// About one leg in three drifts toward something in sight not yet been near, stopping a short way before it.
-	const lure = Math.random() < WANDER_LURE ? seen.filter((o) => (o.tags.includes(RESERVED_TAGS.landmark) || o.tags.includes(RESERVED_TAGS.item)) && !o.attachMode
-		&& been.every((point) => distance(point, o.point) > WANDER_NEAR)).sort((a, b) => distance(me, a.point) - distance(me, b.point))[0]?.point : undefined;
+	const lure = Math.random() < WANDER_LURE ? minBy(seen.filter((o) => (o.tags.includes(RESERVED_TAGS.landmark) || o.tags.includes(RESERVED_TAGS.item)) && !o.attachMode
+		&& been.every((point) => distance(point, o.point) > WANDER_NEAR)), (o) => distance(me, o.point))?.point : undefined;
 	const drift = lure && look(unit(sub(lure, me)) ?? e1, distance(me, lure) - WANDER_SHORT).at(-1)?.point;
 	if (drift) {
 		been.push(drift, lure!);

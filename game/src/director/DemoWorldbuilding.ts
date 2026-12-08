@@ -1,5 +1,6 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
 import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, type BuildStep, type Compass, type GroundFacts, type GroundPlace, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { clamp, isEqual, mapValues, minBy, range, toMap } from 'arc-director/utils';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import { BoxCollider, HumanBody, idOf, Named } from '../engine/components';
@@ -100,7 +101,7 @@ const monster = (hp:number, drop:string, equip:readonly string[] = []):Partial<P
 const APART = { character: 1 };
 
 /** People a gamemaster can put in the world, each thinking for itself. */
-const PERSON_KINDS:Readonly<Record<string, PersonKind>> = Object.fromEntries(([
+const PERSON_KINDS:{ readonly [kind:string]:PersonKind } = Object.fromEntries(([
 	['Villager', 'a man or woman of the village', ['VillagerMale', 'VillagerFemale']],
 	['Knight', 'a knight in armor, with a sword', ['KnightMale', 'KnightFemale'], fighter('Knight', 20, SWORD)],
 	['Merchant', 'a trader', ['Merchant']],
@@ -175,7 +176,9 @@ interface House {
 }
 
 /** A change made, and what takes it back. */
-type Undoable = Made & Required<Pick<Made, 'undo'>>;
+interface Undoable extends Made {
+	undo:()=>void;
+}
 
 /** Where something goes, with what its step asked of the spot when a step placed it. */
 interface Placed extends Pose {
@@ -263,7 +266,7 @@ const LIGHT:Pick<DemoKind, 'tags' | 'repels' | 'maxCount' | 'afterSpawn'> = {
 const WAY:Repel = { paces: 2, sides: ['front', 'back'] };
 
 /** The kit's things that stand alone, spawned as a map's glyph would. */
-const THING_KINDS:Readonly<Record<string, DemoKind>> = {
+const THING_KINDS:{ readonly [kind:string]:DemoKind } = {
 	Chest: { type: 'thing', def: 'chest', ...SOLID, help: 'holds things', shapes: [{ type: 'box', extent: [CHEST_SIZE.x, CHEST_SIZE.z] }] },
 	Torch: { type: 'thing', def: 'standing_torch', ...LIGHT, help: `a light: one by a door, a gate or a road; lights stand ${LIGHT_PACES} paces apart`, shapes: [{ type: 'sphere', radius: STANDING_TORCH_ACROSS / 2 }] },
 	Campfire: { type: 'thing', def: 'campfire', ...LIGHT, help: 'cooks food', shapes: [{ type: 'sphere', radius: CAMPFIRE_ACROSS / 2 }] },
@@ -313,12 +316,12 @@ const BUILDING:Pick<DemoKind, 'tags' | 'repels'> = { tags: ['building'], repels:
 const WALL:Pick<DemoKind, 'tags' | 'repels'> = { tags: ['wall'], repels: { building: 5 } };
 
 /** What a prop's kind says and keeps besides its footprint, where it says more. */
-const PROP_KINDS:Partial<Record<PropID, Partial<DemoKind>>> = {
+const PROP_KINDS:{ [propID in PropID]?:Partial<DemoKind> } = {
 	brazier: { ...LIGHT, help: `a light: one by a shrine or a gate; lights stand ${LIGHT_PACES} paces apart` },
 };
 
 /** Ground and buildings, made of the map's own tiles. */
-const BUILT_KINDS:Readonly<Record<string, DemoKind>> = {
+const BUILT_KINDS:{ readonly [kind:string]:DemoKind } = {
 	Pond: { ...GROUND, def: 'water', land: BEYOND.water, help: 'water, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
 	Woods: { ...GROUND, def: 'forest', land: BEYOND.forest, help: 'woods too thick to walk into, width by depth cells, or shape=round, oval or ring with radius' },
 	Meadow: { ...GROUND, def: 'grass', land: BEYOND.meadow, help: 'open grass, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
@@ -331,10 +334,10 @@ const BUILT_KINDS:Readonly<Record<string, DemoKind>> = {
 	Window: { type: 'thing', def: 'window', build: 'window', help: 'a window in a house\'s wall, put against=[House, side]' },
 	Door: { type: 'thing', def: 'door', build: 'door', repels: { solid: WAY, character: WAY }, help: 'a door in a wall of a House or a Fence, put against=[Fence, side]' },
 	[HOUSE]: { type: 'thing', def: 'door', build: 'house', ...BUILDING, params: { ...AREA, rooms: { kind: 'number?', min: 1, max: 5, integer: true }, part: PART, ...ROOF }, meanings: PART_MEANINGS, help: 'a wooden house with a roof, width by depth cells, one room unless rooms= says more, its door on the side it faces' },
-	...Object.fromEntries(Object.entries(BUILDING_KINDS).map(([name, kind]):[string, DemoKind] => [name, {
+	...mapValues(BUILDING_KINDS, (kind):DemoKind => ({
 		type: 'thing', def: 'door', build: 'house', ...BUILDING, help: kind.help, meanings: PART_MEANINGS,
 		params: { ...'rooms' in kind ? { rooms: { kind: 'number?', min: kind.rooms[0], max: kind.rooms[1], integer: true } } : {}, part: PART, ...ROOF },
-	}])),
+	})),
 };
 
 /** The glyphs of a house's plan. */
@@ -391,7 +394,6 @@ function tileOfChunk(cx:number, cz:number, i:number):TileCoord {
 function outskirtTile(terrain:GlyphTerrain, map:TileRect, at:TileCoord):Tile | undefined {
 	const side = sideOf(map, at);
 	const set = side && terrain.beyond[side];
-	const clamp = (v:number, min:number, max:number):number => Math.min(max, Math.max(min, v));
 	return set ? BEYOND[set] : terrain.tileAt({ tx: clamp(at.tx, map.minTX, map.maxTX), tz: clamp(at.tz, map.minTZ, map.maxTZ) });
 }
 
@@ -469,7 +471,7 @@ function cellsOf(value:unknown, or:number):number {
  * The cells of {@link GROUND} around `point`: `width` by `depth`, else a shape of its `radius` (or `paces`), as many whole
  * paces each way from the cell in its middle: 9 across for 4, and for 4.5.
  */
-function groundAt(terrain:GlyphTerrain, point:readonly number[], { width, depth, shape, radius }:Readonly<Record<string, unknown>>, paces = 0):TileCoord[] {
+function groundAt(terrain:GlyphTerrain, point:readonly number[], { width, depth, shape, radius }:{ readonly [key:string]:unknown }, paces = 0):TileCoord[] {
 	const isRound = !!shape || Number(radius) > 0;
 	const reach = isRound ? Number(radius) || paces : 0;
 	const across = reach > 0 ? Math.floor(reach) * 2 + 1 : 6;
@@ -522,7 +524,7 @@ function towerAt(terrain:GlyphTerrain, point:readonly number[], ahead:TileCoord)
 	const top = tilesOf(areaAt(terrain, point, TOWER_ACROSS, TOWER_ACROSS));
 	const { tx, tz } = top[Math.floor(top.length / 2)]!;
 	const out = (TOWER_ACROSS + 1) / 2;
-	const stair = Array.from({ length: TOWER_LEVELS }, (none, k) => ({ tx: tx + ahead.tx * (out + k), tz: tz + ahead.tz * (out + k) }));
+	const stair = range(TOWER_LEVELS).map((k) => ({ tx: tx + ahead.tx * (out + k), tz: tz + ahead.tz * (out + k) }));
 	const tile = tileOf({ def: 'floor', height: TOWER_LEVELS });
 	return { cells: [...top, ...stair], tile, tiles: [...top.map(() => tile), ...stair.map((none, k) => stairTile(TOWER_LEVELS - k, TOWER_LEVELS - k - 1))] };
 }
@@ -566,8 +568,8 @@ function openBorder(terrain:GlyphTerrain, map:TileRect, area:TileRect, clear:(at
 	const past = [map.minTZ - area.minTZ, area.maxTZ - map.maxTZ, map.minTX - area.minTX, area.maxTX - map.maxTX];
 	const [dx, dz] = [[0, 1], [0, -1], [1, 0], [-1, 0]][past.indexOf(Math.max(...past))];
 	const starts = dz === 0
-		? Array.from({ length: area.maxTZ - area.minTZ + 1 }, (unused, i) => ({ tx: dx > 0 ? area.maxTX : area.minTX, tz: area.minTZ + i }))
-		: Array.from({ length: area.maxTX - area.minTX + 1 }, (unused, i) => ({ tx: area.minTX + i, tz: dz > 0 ? area.maxTZ : area.minTZ }));
+		? range(area.maxTZ - area.minTZ + 1).map((i) => ({ tx: dx > 0 ? area.maxTX : area.minTX, tz: area.minTZ + i }))
+		: range(area.maxTX - area.minTX + 1).map((i) => ({ tx: area.minTX + i, tz: dz > 0 ? area.maxTZ : area.minTZ }));
 	const isInMap = (at:TileCoord):boolean => isInRect(map, at);
 	const spare = Math.max(0, starts.length - lanes);
 	for (let at of starts.slice(Math.floor(spare / 2), starts.length - Math.ceil(spare / 2)).filter((start) => !isInMap(start))) {
@@ -625,9 +627,9 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	/** The land plan last drawn, whose lots a house built in one fits. */
 	private _plan?:LandPlan;
 
-	private readonly _templates:Readonly<Record<string, CharacterTemplate<CharacterCtx>>>;
+	private readonly _templates:{ readonly [name:string]:CharacterTemplate<CharacterCtx> };
 
-	constructor(host:GameHost, items:readonly string[] = [], templates:Readonly<Record<string, CharacterTemplate<CharacterCtx>>> = {}) {
+	constructor(host:GameHost, items:readonly string[] = [], templates:{ readonly [name:string]:CharacterTemplate<CharacterCtx> } = {}) {
 		this._host = host;
 		this._templates = templates;
 		const itemKinds = items.map((def):[string, DemoKind] => [pascalCase(getDef(def).name), { type: 'thing', def, isItem: true, ...getDef(def).components.Blade ? { help: 'in= a Boulder stands it upright in the stone' } : {}, shapes: [{ type: 'box', extent: [ITEM_SIZE, ITEM_SIZE] }] }]);
@@ -657,16 +659,16 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	/** The sides of the map `cells` run along, as sight says them: `all round`, `north and east edge`. */
 	private edgesOf(cells:readonly TileCoord[]):string | undefined {
 		const map = tileBounds(this._host.world.terrain);
-		const at:Readonly<Record<Side, (cell:TileCoord)=>boolean>> = { north: ({ tz }) => tz === map.minTZ, south: ({ tz }) => tz === map.maxTZ, east: ({ tx }) => tx === map.maxTX, west: ({ tx }) => tx === map.minTX };
+		const at:{ readonly [side in Side]:(cell:TileCoord)=>boolean } = { north: ({ tz }) => tz === map.minTZ, south: ({ tz }) => tz === map.maxTZ, east: ({ tx }) => tx === map.maxTX, west: ({ tx }) => tx === map.minTX };
 		const sides = SIDES.filter((side) => cells.filter(at[side]).length > 2);
 		return sides.length === SIDES.length ? 'all round' : sides.length > 0 ? `${sides.join(' and ')} edge` : undefined;
 	}
 
-	public getKinds():Readonly<Record<string, DemoKind | PersonKind>> {
+	public getKinds():{ readonly [kind:string]:DemoKind | PersonKind } {
 		return { ...this._kinds, ...PERSON_KINDS };
 	}
 
-	public getTemplates():Readonly<Record<string, CharacterTemplate<CharacterCtx>>> {
+	public getTemplates():{ readonly [name:string]:CharacterTemplate<CharacterCtx> } {
 		return this._templates;
 	}
 
@@ -783,7 +785,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	 */
 	public getGroundFacts([x, z]:readonly number[]):GroundFacts {
 		const here = this.landAt([x!, z!]);
-		const round = Array.from({ length: FACT_REACH }, (none, i) => i + 1).flatMap((r) => [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [r, -r], [-r, r], [-r, -r]].map(([dx, dz]) => this.landAt([x! + dx!, z! + dz!])));
+		const round = range(FACT_REACH).map((i) => i + 1).flatMap((r) => [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [r, -r], [-r, r], [-r, -r]].map(([dx, dz]) => this.landAt([x! + dx!, z! + dz!])));
 		const isWater = (tile:Tile | undefined):boolean => groundWord(tile) === 'water';
 		// The land's own height: a wall built on it is no hill.
 		const heightOf = (tile:Tile | undefined):number => landOf(tile, 'meadow').height;
@@ -822,10 +824,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const rect = rectOf(area);
 		this._plan = plan;
 		const [roads, rivers] = [On.Road, On.River].map((on) => new Set(plan.lines().filter((line) => line.on === on).flatMap((line) => cellsAlong(terrain, line.points, LINE_WIDTH)).map(({ tx, tz }) => gridKey(tx, tz))));
-		const lots = new Map(plan.lots(area).filter((lot) => lot.fill !== undefined && this._kinds[lot.fill]).map((lot) => [lot.name, lot]));
+		const lots = toMap(plan.lots(area).filter((lot) => lot.fill !== undefined && this._kinds[lot.fill]), (lot) => lot.name);
 		const isIn = (lot:LandLot):boolean => [0, 1].every((k) => lot.min[k]! <= area.max[k]! && lot.max[k]! >= area.min[k]!);
 		for (const [name, had] of this._fills) {
-			if (isIn(had.lot) && JSON.stringify(lots.get(name)) !== JSON.stringify(had.lot)) {
+			if (isIn(had.lot) && !isEqual(lots.get(name), had.lot)) {
 				had.undo?.();
 				this._fills.delete(name);
 			}
@@ -1026,7 +1028,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			return kind ? [{ point: [x, z], shapes: cell, tags: kind.tags!, repels: kind.repels, id }] : [];
 		});
 		const near = (x:number, z:number):boolean => Math.hypot(x - point[0]!, z - point[1]!) <= reach;
-		const furniture = new Map(world.objects.map((go) => [go.name, idOf(go)]));
+		const furniture = toMap(world.objects, (go) => go.name, (go) => idOf(go));
 		const props = terrain.plan.props.filter((spot) => near(spot.x, spot.z) && PROP_FOOTPRINT[spot.prop]).map(({ x, z, yaw, prop, name }, i, all):Standing => ({
 			point: [x, z], facing: [-Math.sin(yaw), -Math.cos(yaw)], shapes: footShapes(PROP_FOOTPRINT[prop]!), tags: SOLID.tags!, repels: SOLID.repels, id: furniture.get(FURNITURE + propKey(all[i]!)) ?? name,
 		}));
@@ -1048,7 +1050,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const lot = within === undefined ? undefined : this._plan?.getLot(within);
 		const [most, mostDeep] = lot ? [0, 1].map((k) => lot.max[k]! - lot.min[k]! - 1) : [CHUNK_SIZE, CHUNK_SIZE];
 		const [w, d] = kind === HOUSE ? [cellsOf(width, 6), cellsOf(depth, 5)] : [cellsOf(width, most!), cellsOf(depth, mostDeep!)];
-		return { kind, seed: seedOf(id), rooms: typeof rooms === 'number' ? rooms : undefined, part: part === PlacePart.Outside ? part : undefined, width: Math.min(CHUNK_SIZE, Math.max(3, w)), depth: Math.min(CHUNK_SIZE, Math.max(3, d)), look: {
+		return { kind, seed: seedOf(id), rooms: typeof rooms === 'number' ? rooms : undefined, part: part === PlacePart.Outside ? part : undefined, width: clamp(w, 3, CHUNK_SIZE), depth: clamp(d, 3, CHUNK_SIZE), look: {
 			...roof === undefined ? {} : { roofShape: roof as RoofShape },
 			...roofing === undefined ? {} : { roof: roofing as RoofStyle },
 		} };
@@ -1069,9 +1071,8 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const terrain = this._host.world.terrain;
 		const { tx, tz } = terrain.tileCoordAt(point[0]!, point[1]!);
 		const away = (c:TileCoord):number => Math.hypot(c.tx - tx, c.tz - tz);
-		const [near] = tilesOf({ minTX: tx - HOUSE_REACH, maxTX: tx + HOUSE_REACH, minTZ: tz - HOUSE_REACH, maxTZ: tz + HOUSE_REACH })
-			.filter((c) => STREETS.has(terrain.tileAt(c)?.def ?? ''))
-			.sort((a, b) => away(a) - away(b));
+		const near = minBy(tilesOf({ minTX: tx - HOUSE_REACH, maxTX: tx + HOUSE_REACH, minTZ: tz - HOUSE_REACH, maxTZ: tz + HOUSE_REACH })
+			.filter((c) => STREETS.has(terrain.tileAt(c)?.def ?? '')), away);
 		const [dx, dz] = near ? [near.tx - tx, near.tz - tz] : [0, 0];
 		return !near ? undefined : Math.abs(dx) > Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz) || 1];
 	}
@@ -1173,11 +1174,11 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			return [...point];
 		}
 		const away = (at:TileCoord):number => Math.hypot(at.tx - here.tx, at.tz - here.tz);
-		const { x, z } = terrain.tileCenter(floors.filter((at) => heightAt(at) === top).sort((a, b) => away(a) - away(b))[0]!);
+		const { x, z } = terrain.tileCenter(minBy(floors.filter((at) => heightAt(at) === top), away)!);
 		return [x, z];
 	}
 
-	public spawn(kind:string, id:string, at:Settled<GameObject>, seed = 0, params:Readonly<Record<string, StepArg>> = {}):Made {
+	public spawn(kind:string, id:string, at:Settled<GameObject>, seed = 0, params:{ readonly [arg:string]:StepArg } = {}):Made {
 		const world = this._host.world;
 		const person = PERSON_KINDS[kind];
 		if (person) {
@@ -1574,7 +1575,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	}
 
 	/** A place called `id` at `x`, `z`, seen as `word`, its ground `area` as its shape, which nothing runs into: what is put against its north side stands at its north edge. Gives what takes it away. */
-	private markPlace(id:string, word:string, x:number, z:number, area:TileRect, seen:Partial<Pick<Ground, 'note' | 'isForBuilders'>> = {}):()=>void {
+	private markPlace(id:string, word:string, x:number, z:number, area:TileRect, seen:{ note?:string; isForBuilders?:boolean } = {}):()=>void {
 		const world = this._host.world;
 		// Found by its own name alone: called by its word, the first of many would be found as it (`Fence`).
 		const place = new GameObject(id, id);
@@ -1619,12 +1620,11 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		// Put in the house alone, it goes in any of its walls.
 		const isOnSide = by > -SIDE_SLACK;
 		const away = (c:TileCoord):number => Math.hypot(terrain.tileCenter(c).x - x!, terrain.tileCenter(c).z - z!);
-		const [cell] = tilesOf({ minTX: lo.tx, maxTX: hi.tx, minTZ: lo.tz, maxTZ: hi.tz })
+		const cell = minBy(tilesOf({ minTX: lo.tx, maxTX: hi.tx, minTZ: lo.tz, maxTZ: hi.tz })
 			.filter((c) => {
 				const center = terrain.tileCenter(c);
 				return terrain.tileAt(c)?.def === 'wood_wall' && straightRun(terrain, c) && (!isOnSide || sidePast(inside, center.x, center.z).side === side);
-			})
-			.sort((a, b) => away(a) - away(b));
+			}), away);
 		return cell
 			? this.open(kind, id, cell, kind === 'window' ? WINDOW_TILE : PLANK, idOf(house))
 			: { ok: false, reason: (name) => `${name(idOf(house))} has no room left for a ${kind} ${isOnSide ? `in its ${side} wall: take out what is in it, or put it in another` : 'in its walls: take out what is in them'}` };
@@ -1710,7 +1710,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	private raise(id:string, name:string, at:Settled<GameObject>):Made {
 		const terrain = this._host.world.terrain;
 		const fences = this.joinedTo(name);
-		const cells = new Map(fences.flatMap(([, fence]) => fence.cells).map((cell) => [gridKey(cell.tx, cell.tz), cell]));
+		const cells = toMap(fences.flatMap(([, fence]) => fence.cells), (cell) => gridKey(cell.tx, cell.tz));
 		const box = boundsOfTiles([...cells.values()]);
 		const isEdge = ({ tx, tz }:TileCoord):boolean => tx === box.minTX || tx === box.maxTX || tz === box.minTZ || tz === box.maxTZ;
 		const isCorner = ({ tx, tz }:TileCoord):boolean => (tx === box.minTX || tx === box.maxTX) && (tz === box.minTZ || tz === box.maxTZ);
@@ -1730,7 +1730,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const side = SIDES.find((word) => word === at.asked.against?.side);
 		const { x, z } = side ? { x: point[0]! + SIDE_OFFSETS[side].tx * w, z: point[1]! + SIDE_OFFSETS[side].tz * d } : { x: at.point[0]!, z: at.point[1]! };
 		const away = (cell:TileCoord):number => Math.hypot(terrain.tileCenter(cell).x - x, terrain.tileCenter(cell).z - z);
-		const cell = ring.filter((c) => !isCorner(c)).sort((a, b) => away(a) - away(b))[0]!;
+		const cell = minBy(ring.filter((c) => !isCorner(c)), away)!;
 		const facing = cell.tz === box.maxTZ ? [0, 1] : cell.tz === box.minTZ ? [0, -1] : cell.tx === box.maxTX ? [1, 0] : [-1, 0];
 		const center = terrain.tileCenter(cell);
 		fences.forEach(([, fence]) => fence.undo());
@@ -1749,7 +1749,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const away = ({ tx, tz }:TileCoord):number => Math.hypot(tx - asked.tx, tz - asked.tz);
 		const wall = at.asked.against?.thing && this._laid.get(idOf(at.asked.against.thing));
 		const near = wall?.isWall ? wall.cells : tilesOf({ minTX: asked.tx - GATE_REACH, maxTX: asked.tx + GATE_REACH, minTZ: asked.tz - GATE_REACH, maxTZ: asked.tz + GATE_REACH }).filter((c) => this.wallAt(c) !== undefined);
-		const cell = [...near].sort((a, b) => away(a) - away(b))[0] ?? asked;
+		const cell = minBy(near, away) ?? asked;
 		const within = this.wallAt(cell);
 		if (within === undefined && world.terrain.tileAt(cell)?.def !== 'wall') {
 			return { ok: false, reason: 'a Gate goes in a wall: against=[Wall, side]' };
@@ -1983,7 +1983,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		// Never on itself, or on what stands on it.
 		const isOnIt = (other:GameObject):boolean => other === go || (!!other.parent && isOnIt(other.parent));
 		const under = world.objects.find((other) => !isOnIt(other) && canStandOn(other) && other.getComponent(BoxCollider)!.contains(x, z));
-		go.parent = under ?? null;
+		go.parent = under;
 		const ground = (world.terrain.tileAtWorld(x, z)?.height ?? 0) * TILE_HEIGHT;
 		const y = under ? under.transform.position.y + under.getComponent(BoxCollider)!.size.y : ground;
 		const item = go.getComponent(Item);

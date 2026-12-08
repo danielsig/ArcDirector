@@ -13,6 +13,7 @@ export const OPEN_WORLD:HostWorld<string> = {
 	routes: {
 		getNeighbors: (point) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => [point[0] + dx, point[1] + dz]),
 		steerToward: () => false,
+		stop: () => undefined,
 	},
 	transfers: { transfer: () => () => undefined },
 };

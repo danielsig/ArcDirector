@@ -4,6 +4,7 @@ import MIGHT_TRACK from './herosMight.mp3';
 import TALE_TRACK from './herosTale.mp3';
 import { bar, bell, cello, choir, drum, flute, guitar, horn, koto, piece, reverb, stack, strings, timpani, track, twelveString } from '@arc-director/kindling/score';
 import { crescendo, f, mf, mp, p, pp } from '@arc-director/kindling/score';
+import { getOrAdd } from 'arc-director/utils';
 
 /** Bass, tenor, alto, soprano. */
 type Voicing = [string, string, string, string];
@@ -113,7 +114,7 @@ function fingers(picks:string[], step:number):string[] {
 	const hits = new Map<string, number[]>();
 	picks.forEach((pick, i) => {
 		for (const pitch of pick === '.' ? [] : pick.split('+')) {
-			hits.set(pitch, [...(hits.get(pitch) ?? []), i * step]);
+			getOrAdd(hits, pitch, () => []).push(i * step);
 		}
 	});
 	return [...hits].map(([pitch, at]) => {
@@ -215,7 +216,7 @@ function spread(picks:string, beats:number):string[] {
 }
 
 /** Koto voicings on the ryo strings: low, middle, octave, top. With no G or C♯ string, G rings as a G6 and A as an open fifth. */
-const KOTO_CHORDS:Record<string, Voicing> = {
+const KOTO_CHORDS:{ [key:string]:Voicing } = {
 	D: ['d3', 'a3', 'd4', 'f#4'],
 	G: ['b3', 'd4', 'e4', 'b4'],
 	A: ['a3', 'e4', 'a4', 'b4'],
@@ -231,7 +232,7 @@ const FIGURES = {
 };
 
 /** Open-position guitar chords: bass, alternate bass, two treble strings. */
-const GUITAR_CHORDS:Record<string, Voicing> = {
+const GUITAR_CHORDS:{ [key:string]:Voicing } = {
 	D: ['d3', 'a3', 'd4', 'f#4'],
 	G: ['g2', 'd3', 'b3', 'g4'],
 	A: ['a2', 'e3', 'c#4', 'e4'],
@@ -344,7 +345,7 @@ const W = {
 	G: ['g2', 'g3', 'b3', 'd4'],
 	Ab: ['ab2', 'ab3', 'c4', 'eb4'],
 	Bb: ['bb2', 'bb3', 'd4', 'f4'],
-} satisfies Record<string, Voicing>;
+} satisfies { [name:string]:Voicing };
 
 /** The empty meadow: a horn calls twice, higher the second time. The last beat is the theme's upbeat. */
 const WORKSHOP_INTRO:WorkshopBar[] = [

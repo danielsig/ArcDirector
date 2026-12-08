@@ -85,7 +85,7 @@ await Promise.all([
 
 /** Props, head turn, reach and bow draw from the query, every frame after the clip. */
 class Pose extends Component {
-	private _props:{ hand:Hand; prop:THREE.Object3D }[] | null = null;
+	private _props:{ hand:Hand; prop:THREE.Object3D }[] | undefined;
 
 	public override lateUpdate():void {
 		const root = this.gameObject.getComponent(MeshRenderer)?.mesh;
@@ -101,7 +101,7 @@ class Pose extends Component {
 		if (params.get('look') === '1') {
 			lookAt(root, cam.transform.worldPositionVec(new THREE.Vector3()), 1);
 		}
-		const side = params.get('reach') as Hand | null;
+		const side = (params.get('reach') ?? undefined) as Hand | undefined;
 		if (side) {
 			const p = this.gameObject.transform.position;
 			const ahead = new THREE.Vector3(0, 0, -0.45).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.gameObject.transform.yaw);
@@ -110,7 +110,7 @@ class Pose extends Component {
 		const bow = this._props.find((h) => h.hand === 'left')?.prop;
 		const pull = humanBone(root, 'rightHand');
 		if (bow) {
-			drawBow(bow, params.get('draw') === '1' && pull ? pull.getWorldPosition(new THREE.Vector3()) : null);
+			drawBow(bow, params.get('draw') === '1' && pull ? pull.getWorldPosition(new THREE.Vector3()) : undefined);
 		}
 	}
 }

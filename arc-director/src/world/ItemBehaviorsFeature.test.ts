@@ -13,7 +13,8 @@ import { sleep } from '../turn.js';
 import { checkDeal } from './deal.js';
 import { isSameState } from './item-state.js';
 import type { ItemBehavior, ItemKinds } from './ItemBehaviorsFeature.js';
-import type { HostWorld } from './world-types.js';
+import { TransferKind, type HostWorld } from './world-types.js';
+import { round } from '../utils/numbers.js';
 
 type Ctx = { id:string };
 
@@ -62,9 +63,9 @@ function bagWorld(bags:Bags):HostWorld<string> {
 		find: (id) => Object.keys(bags).find((holder) => bags[holder].some((one) => one.id === id)) ?? id,
 		transfers: {
 			canSeeInventoryOf: () => true,
-			validateTransfer: ({ thing, itemID, from, quantity = 1 }) => (from === null || (bags[from] ?? []).some((one) => (one.id === itemID || one.type === thing) && (one.count ?? 1) >= quantity) ? undefined : `${from} has no ${thing}`),
+			validateTransfer: ({ thing, itemID, from, quantity = 1 }) => (from === undefined || (bags[from] ?? []).some((one) => (one.id === itemID || one.type === thing) && (one.count ?? 1) >= quantity) ? undefined : `${from} has no ${thing}`),
 			transfer: ({ thing, itemID, state, from, to, quantity = 1 }) => {
-				const moved = from === null ? { id: `item${++serial}`, type: thing, count: quantity, ...state ? { state } : {} } : take(from, thing, itemID, quantity)!;
+				const moved = from === undefined ? { id: `item${++serial}`, type: thing, count: quantity, ...state ? { state } : {} } : take(from, thing, itemID, quantity)!;
 				if (to) {
 					put(to, moved);
 				}
@@ -304,7 +305,7 @@ describe('ItemBehaviorsFeature', () => {
 		await run('Mira', 'use(Flask)');
 		assert.deepEqual(bags.Mira[0].state, { leaking: true, at: director.time }, 'a write stamps the copy');
 		director.tick(10);
-		assert.equal(Math.round(Number(behaviors.stateNow('Flask', bags.Mira[0].state).remaining) * 100) / 100, 0.8, 'counted from the write, not from time 0');
+		assert.equal(round(Number(behaviors.stateNow('Flask', bags.Mira[0].state).remaining), 2), 0.8, 'counted from the write, not from time 0');
 		director.tick(100);
 		assert.equal(behaviors.stateNow('Flask', bags.Mira[0].state).remaining, 0, 'kept within its min');
 	});
@@ -354,6 +355,7 @@ describe('ItemBehaviorsFeature', () => {
 		assert.equal(reason(await run('Mira', 'drop(CursedSword)')), 'CursedSword will not leave Mira');
 		assert.equal(reason(await run('Mira', 'give(CursedSword, to=Bram)')), 'CursedSword will not leave Mira');
 		const steal = (thing:string) => showNamingText(checkDeal(director, [{ verb: 'steal', thing, from: 'Mira', to: 'Bram' }]) ?? '');
+		assert.throws(() => checkDeal(director, [{ verb: 'steal', kind: TransferKind.Make, thing: 'BoundRing', from: 'Mira', to: 'Bram' }]), /make transfer of BoundRing with from/, 'a move whose ends do not fit its kind');
 		assert.equal(steal('CursedSword'), 'CursedSword will not leave Mira');
 		assert.equal((await run('Mira', 'let Curse.lifted = true')).status, 'ok');
 		assert.equal(steal('CursedSword'), '');

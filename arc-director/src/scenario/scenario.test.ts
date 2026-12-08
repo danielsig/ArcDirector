@@ -293,7 +293,7 @@ describe('scene play', () => {
 	});
 
 	it('measures a line by its voice: words near, muffled farther, a whisper short, a shout far', async () => {
-		const heard:Record<string, string | undefined> = {};
+		const heard:{ [name:string]:string | undefined } = {};
 		const s:Scenario = {
 			me: { id: 'Ash' }, goal: 'g', thoughts: 1, seconds: 1,
 			others: { Near: { away: 3, side: 'ahead' }, Mid: { away: 12, side: 'left' }, Far: { away: 24, side: 'behind' } },
@@ -319,7 +319,7 @@ describe('scene play', () => {
 	it('takes a tone the game added: say(as) allows it, and hearing carries its words and its sound', async () => {
 		const prompts:string[] = [];
 		const sounds:string[] = [];
-		const seen:Record<string, unknown> = {};
+		const seen:{ [name:string]:unknown } = {};
 		const s:Scenario = {
 			me: { id: 'Ash' }, goal: 'g', thoughts: 1, thoughtEvery: 2, seconds: 3,
 			others: { Wolf: { away: 10, side: 'ahead' } },

@@ -111,14 +111,14 @@ export class ReplyReader {
 		return this.problemIn(arc);
 	}
 
-	/** The reply as an arc, or null when it is empty or does not read. */
-	public tryRead(content:string):Arc | null {
+	/** The reply as an arc, or undefined when it is empty or does not read. */
+	public tryRead(content:string):Arc | undefined {
 		try {
 			const arc = content.trim() ? this.read(content) : undefined;
-			return arc && firstStep(arc)?.verb ? arc : null;
+			return arc && firstStep(arc)?.verb ? arc : undefined;
 		}
 		catch {
-			return null;
+			return undefined;
 		}
 	}
 

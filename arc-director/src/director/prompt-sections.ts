@@ -8,16 +8,16 @@ export interface PromptSections<TAsk> {
 	 * The game's own sections by name, after the defaults (nearest the question), in key order; the name heads the
 	 * section (`weather: rainy`). One that answers `undefined` is left out.
 	 */
-	add?:Readonly<Record<string, (ask:TAsk)=>string | undefined>>;
+	add?:{ readonly [key:string]:(ask:TAsk)=>string | undefined };
 	/**
 	 * Only when `add` is not enough: the whole list, in its own order, from the defaults by name (a default switched off is
 	 * `undefined` there). Empty entries are dropped. Set `add` or `replace`, not both.
 	 */
-	replace?:(ask:TAsk, defaults:Readonly<Record<string, string | undefined>>)=>readonly (string | undefined)[];
+	replace?:(ask:TAsk, defaults:{ readonly [key:string]:string | undefined })=>readonly (string | undefined)[];
 }
 
 /** The sections of one prompt: `defaults` (each switched off already `undefined`), then what `options` adds or replaces. */
-export function sectionsOf<TAsk>(defaults:Readonly<Record<string, string | undefined>>, options:PromptSections<TAsk>, ask:TAsk):string[] {
+export function sectionsOf<TAsk>(defaults:{ readonly [key:string]:string | undefined }, options:PromptSections<TAsk>, ask:TAsk):string[] {
 	if (options.add && options.replace) {
 		throw new Error('ArcDirector: a prompt takes add or replace, not both');
 	}

@@ -3,7 +3,7 @@ import { seeded, seedOf } from '../random.js';
 import { Channel } from '../arc/Channel.js';
 import { withDefs, type Def } from '../arc/arc-defs.js';
 import { parseArcText } from '../arc/arc-parse.js';
-import { argKind, channelOf, CHOOSE_VERB, impactOf, FOCUS_EDIT_VERBS, groupTargets, INSTEAD_VERB, isFree, MIND_ONLY_VERBS, PASS_VERB, STOCK_MOVE_VERBS, WATCH_EDIT_VERBS, WHILE_ARG, type VerbRegistry } from '../arc/stock-verbs.js';
+import { argKind, channelOf, CHOOSE_VERB, impactOf, FOCUS_EDIT_VERBS, groupTargets, INSTEAD_VERB, isFree, MIND_ONLY_VERBS, PASS_VERB, STOCK_MOVE_VERBS, stepWithoutWhile, WATCH_EDIT_VERBS, WHILE_ARG, type VerbRegistry } from '../arc/stock-verbs.js';
 import { formatStep, HOLE_KINDS } from '../arc/arc-format.js';
 import { EFFECT_ITEM } from '../arc/validate.js';
 import { evaluate, textOf } from '../expr/eval.js';
@@ -47,6 +47,7 @@ import type { TalkFeature } from '../mind/TalkFeature.js';
 import { TUNE_VERB, type Kit, type KitSource } from './character-types.js';
 import type { Scalar } from '../json.js';
 import type { MoveOpts } from '../world/mover.js';
+import { compact, toMap, uniq } from '../utils/collections.js';
 
 /** The most ticks a thought waits on the steps its reply began, for what fails at once to have failed (`ArcRunner.stream`). */
 const SETTLE_TICKS = 10;
@@ -132,9 +133,9 @@ export type ArcRunnerJSON = {
 	cooldown?:number;
 	prevMe?:ExprEntity;
 	/** What it keeps on IDs (`let Oakham.unrest = 3`). */
-	kept?:Record<string, Record<string, Scalar>>;
+	kept?:{ [key:string]:{ [key:string]:Scalar } };
 	/** Its own macros and named queries (`def`). */
-	defs?:Record<string, Def>;
+	defs?:{ [key:string]:Def };
 	/** The program it ran when saved, and where in it: it goes on from there once loaded. */
 	program?:SavedProgram;
 };
@@ -185,7 +186,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	public laws:Law[] = [];
 	public maxLaws:number;
 	protected defaultLawWho:string;
-	public arcSession:ArcSession | null = null;
+	public arcSession:ArcSession | undefined;
 	private readonly _talk:RunnerDeps<TCtx>['talk'];
 	private readonly _goTo:RunnerDeps['goTo'];
 	private readonly _aimGroup:RunnerDeps['aimGroup'];
@@ -204,7 +205,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	/** How the current program is going, step by step and pick by pick. A new program clears it. */
 	public readonly record = new ArcRecord();
 	/** The arc running now, or parked on its `when`s. */
-	public arc:Arc | null = null;
+	public arc:Arc | undefined;
 	/** The verb of the step running now; `''` between steps. */
 	public verb = '';
 	/** What it is at, in a kit's words (`gathering Wood`, `holding Ford`): empty when no kit says. `doing(u, …)` reads it. */
@@ -225,9 +226,9 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * `Oakham.unrest`, and saved with it. A program it gives another (`command`) reads them too, and no other mind does.
 	 * Nothing the game must act on: that is a dial.
 	 */
-	public kept:Record<string, Record<string, Scalar>> = {};
+	public kept:{ [key:string]:{ [key:string]:Scalar } } = {};
 	/** Its own macros and named queries (`def`), by name: its macros are verbs of its own, and saved with it. */
-	public defs:Record<string, Def> = {};
+	public defs:{ [key:string]:Def } = {};
 	protected now = 0;
 	/** Game time its director last asked watches at: its programs' races and parked `when`s are asked then. */
 	protected watchedAt:number | undefined;
@@ -256,8 +257,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 	/** The game second it last ran each verb well: its cooldowns count from there. */
 	private readonly _ranAt = new Map<string, number>();
 
-	/** The mind that thinks for this runner, or null when the host drives it. */
-	public abstract get mind():Mind<TCtx> | null;
+	/** The mind that thinks for this runner, or undefined when the host drives it. */
+	public abstract get mind():Mind<TCtx> | undefined;
 
 	/** The runner that acts for this one: a character itself, or a collective's commander. */
 	public abstract get voice():ArcRunner<TCtx>;
@@ -620,8 +621,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 		finally {
 			if (this.arcSession === session && !session.parked) {
 				this.liveArc = false;
-				this.arcSession = null;
-				this.arc = null;
+				this.arcSession = undefined;
+				this.arc = undefined;
 				this.verb = '';
 				this.onArcEnd();
 			}
@@ -762,7 +763,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 				// Its own tick, then two whole ticks more: a verb that fails before it begins has answered by then.
 				const through = ():boolean => this._stepTick >= from && this._ticks - this._stepTick > 2;
 				for (let waited = 0; this._ticks > 0 && waited < SETTLE_TICKS && busy() && !through(); waited++) {
-					await Promise.race([this.nextTime(), ...[running?.catch(() => undefined), besideBusy].filter((work) => work !== undefined)]);
+					await Promise.race([this.nextTime(), ...compact([running?.catch(() => undefined), besideBusy])]);
 				}
 			},
 		};
@@ -847,7 +848,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		if (!systemOne || was.length === 0 || now.length === 0) {
 			return rest;
 		}
-		const choices:Record<string, Arc> = { keep: was, new: now, both: [...was, ...now], new_first: [...now, ...was] };
+		const choices:{ [choice:string]:Arc } = { keep: was, new: now, both: [...was, ...now], new_first: [...now, ...was] };
 		const name = await systemOne('Merge your new plan into the one you are running: keep the old steps, take the new, or both in either order', choices).catch(() => 'new');
 		return [...choices[name] ?? now, ...rest.slice(rest.length - tail)];
 	}
@@ -939,7 +940,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 
 	/** The channels `step` must have besides its verb's own: the body where it walks first, and what features say. */
 	private requiredChannels(step:Step):Channel[] {
-		return [...new Set([...this.walksFirst(step) ? [Channel.Body] : [], ...this._getRequiredChannels?.(step) ?? []])];
+		return uniq([...this.walksFirst(step) ? [Channel.Body] : [], ...this._getRequiredChannels?.(step) ?? []]);
 	}
 
 	/** Whether `step`, its verb free, needs the body all the same. */
@@ -1043,7 +1044,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 
 	/** Whether `a` and `b` are both there and the same step, for all their wording and their `while` parts that need no body: their work, not their chatter. */
 	private sameStep(a:Step | undefined, b:Step | undefined):boolean {
-		const work = (step:Step):Step => (this.chatter(step) ? { ...step, args: Object.fromEntries(Object.entries(step.args).filter(([key]) => key !== WHILE_ARG)) } : step);
+		const work = (step:Step):Step => (this.chatter(step) ? stepWithoutWhile(step) : step);
 		return !!a && !!b && sameProgram([work(a)], [work(b)]);
 	}
 
@@ -1130,8 +1131,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 			interruptArc(this.arcSession, { kind: 'abort' });
 		}
 		this.abortArc?.(this.id);
-		this.arcSession = null;
-		this.arc = null;
+		this.arcSession = undefined;
+		this.arc = undefined;
 		this.verb = '';
 		this.liveArc = false;
 		this.onArcEnd();
@@ -1144,7 +1145,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * runs nothing and answers `undefined`: it was stopped or left its director while it was asked, or an Arc was picked
 	 * and it began another program meanwhile, which is newer.
 	 */
-	public async choose(goal:NamingText, choices:Readonly<Record<string, Choice>>):Promise<string | undefined> {
+	public async choose(goal:NamingText, choices:{ readonly [choice:string]:Choice }):Promise<string | undefined> {
 		const names = Object.keys(choices);
 		if (names.length === 0) {
 			throw new Error(`${this.id}: choose with no choices`);
@@ -1418,9 +1419,9 @@ export abstract class ArcRunner<TCtx = unknown> {
  * one of two.
  */
 function impactOfSteps(steps:Iterable<Step>, verbs:VerbRegistry):number {
-	const all = [...new Set(steps)];
+	const all = uniq(steps);
 	const loopOf = new Map(all.filter((step) => step.verb === 'loop' && isArc(step.args.arc)).flatMap((loop) => (loop.args.arc as Arc).map((step) => [step, loop] as const)));
-	const counted = new Map(all.map((step) => [loopOf.has(step) ? `${all.indexOf(loopOf.get(step)!)} ${step.verb}` : step, step]));
+	const counted = toMap(all, (step) => (loopOf.has(step) ? `${all.indexOf(loopOf.get(step)!)} ${step.verb}` : step));
 	return 1 - [...counted.values()].reduce((rest, step) => rest * (1 - impactOf(verbs.find(step.verb))), 1);
 }
 

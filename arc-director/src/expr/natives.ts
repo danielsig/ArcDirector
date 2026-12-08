@@ -19,6 +19,7 @@ import {
 import { bindCarry, bindRoster, asEntityVal } from './me.js';
 import { bindPrev, cloneEntity, freezeMe, type PrevSpec } from './prev.js';
 import type { Vec } from '../world/world-types.js';
+import { sortBy, sum } from '../utils/collections.js';
 
 /** Below this share of its health, someone is badly hurt. */
 const BADLY_HURT = 0.35;
@@ -33,7 +34,7 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	me:ExprEntity;
 	others:ExprEntity[];
 	items:ExprEntity[];
-	bindings?:Record<string, ExprVal>;
+	bindings?:{ [name:string]:ExprVal };
 	/**
 	 * A name no binding gives, built the first time a watch reads it: the places and landmarks of a big world, which most
 	 * watches never name. Absent: no such name.
@@ -47,7 +48,7 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	isReady?:(who:ExprEntity, verb:string)=>boolean | undefined;
 	cache:SampleCache;
 	/** Functions of the host's own (`withFunctions`) and of features (`feeling(u)`), over the built-in ones. */
-	functions?:Record<string, NativeFn>;
+	functions?:{ [name:string]:NativeFn };
 	distance?:(a:ExprEntity, b:ExprEntity)=>number | undefined;
 	/** Length of the route a character would take; undefined = no way there. */
 	pathDistance?:(a:ExprEntity, b:ExprEntity)=>number | undefined;
@@ -71,7 +72,7 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	/** Override watch LIST_CAP (a collective's `who` uses its roster size). */
 	listCap?:number;
 	/** The mind's watches by name, read as values where an expression names one (`Catalog.watches`). */
-	watches?:Readonly<Record<string, string>>;
+	watches?:{ readonly [name:string]:string };
 };
 
 function hpFromFields(who:ExprEntity):{ hp:number; maxHP:number } | undefined {
@@ -411,8 +412,7 @@ function reachableList(inputs:CatalogInputs, args:ExprVal[], me:ExprEntity):Expr
 		}
 		ranked.push({ row, d });
 	}
-	ranked.sort((a, b) => a.d - b.d);
-	return { kind: 'list', value: ranked.slice(0, inputs.listCap ?? LIST_CAP).map((r) => r.row) };
+	return { kind: 'list', value: sortBy(ranked, (r) => r.d).slice(0, inputs.listCap ?? LIST_CAP).map((r) => r.row) };
 }
 
 function bindSight(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
@@ -513,7 +513,7 @@ function bindGrid(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
 		if (!g) {
 			throw new ExprError('manhattan needs two people or things');
 		}
-		return { kind: 'number', value: g.reduce((sum, v) => sum + v, 0) };
+		return { kind: 'number', value: sum(g) };
 	});
 	fns.set('chebyshev', (args) => {
 		const g = gaps(args);

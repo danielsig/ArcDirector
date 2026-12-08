@@ -45,7 +45,7 @@ export async function resolveInferenceBaseURL():Promise<string> {
 	return defaultInferenceBaseURL();
 }
 
-function authHeaders():Record<string, string> | undefined {
+function authHeaders():{ [key:string]:string } | undefined {
 	const key = envGet('ARC_DIRECTOR_API_KEY') ?? envGet('OPENAI_API_KEY');
 	return key ? { authorization: `Bearer ${key}` } : undefined;
 }

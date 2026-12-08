@@ -1,5 +1,6 @@
 import { Time, distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
 import { Channel, pascalCase, type ArcResult, type MOBAHost, type Sight, type VerbCall, type Verbs } from 'arc-director';
+import { clamp, mapValues, minBy } from 'arc-director/utils';
 import { Regen } from '../engine/Regen';
 import { CharacterAnimation } from '../characters/CharacterAnimation';
 import { CharacterPose } from '../characters/CharacterPose';
@@ -53,10 +54,10 @@ export function fightVerbs(host:GameHost):MOBAHost<CharacterCtx> {
 			handler: (call) => doHeal(host, call, call.args.target ?? ''),
 		},
 		protect: (call) => doProtect(host, call, call.args.target ?? ''),
-		abilities: Object.fromEntries(Object.entries(ATTACKS).map(([verb, spec]) => [verb, {
+		abilities: mapValues(ATTACKS, (spec, verb) => ({
 			help: spec.cover && COVER_HELP[spec.cover],
 			handler: (call:VerbCall<CharacterCtx, { target:string }>) => doAttack(host, call, verb, call.args.target),
-		}])),
+		})),
 	};
 }
 
@@ -283,13 +284,13 @@ function rangeAccuracy(spec:AttackKind, dist:number):number {
 		return spec.accuracy;
 	}
 	const span = Math.max(spec.range, 0.01);
-	const t = Math.min(1, Math.max(0, dist / span));
+	const t = clamp(dist / span, 0, 1);
 	return spec.accuracy * (1 - t * (1 - spec.falloff));
 }
 
 /** `x` as a chance to hit: never sure, never hopeless. */
 function chanceOf(x:number):number {
-	return Math.min(0.97, Math.max(0.05, x));
+	return clamp(x, 0.05, 0.97);
 }
 
 function hitChance(spec:AttackKind, dist:number, agility:number):number {
@@ -323,7 +324,7 @@ function pickMove(host:GameHost, attacker:GameObject, own:string, target:GameObj
 	if (!vitals || vitals.hp > vitals.maxHP * LOW_HEALTH) {
 		return moves[Math.floor(Math.random() * moves.length)]!;
 	}
-	const quickest = (list:string[]):string | undefined => [...list].sort((a, b) => attackFor(a, role).castTime - attackFor(b, role).castTime)[0];
+	const quickest = (list:string[]):string | undefined => minBy(list, (verb) => attackFor(verb, role).castTime);
 	return quickest(moves.filter((verb) => blowDamage(host, attacker, verb, target) >= vitals.hp)) ?? quickest(moves)!;
 }
 
@@ -541,7 +542,7 @@ function screenPoint(ward:GameObject, threat:GameObject, from:XZ):XZ {
 	if (len < 0.15) {
 		return { x: a.x, z: a.z };
 	}
-	const along = Math.min(len, Math.max(Math.min(PROTECT_COVER, len * 0.45), ((from.x - a.x) * dx + (from.z - a.z) * dz) / len));
+	const along = clamp(((from.x - a.x) * dx + (from.z - a.z) * dz) / len, Math.min(PROTECT_COVER, len * 0.45), len);
 	const on = { x: a.x + (dx / len) * along, z: a.z + (dz / len) * along };
 	return distanceXZ(from, on) <= SCREEN_SLACK ? { x: from.x, z: from.z } : on;
 }

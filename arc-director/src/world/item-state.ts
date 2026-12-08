@@ -3,6 +3,7 @@ import { evaluate, scalarVal } from '../expr/eval.js';
 import { isTruthy, SampleCache, type Catalog, type ExprVal } from '../expr/expr-types.js';
 import { buildCatalog, dummyEntity } from '../expr/natives.js';
 import type { Scalar } from '../json.js';
+import { mapValues, minBy } from '../utils/collections.js';
 import { snapValue, type ValueSpec } from './value-spec.js';
 
 /**
@@ -35,7 +36,7 @@ const LEFT_WORDS:readonly [number, string][] = [[0.1, 'a little left'], [0.25, '
 export const REMAINING_VALUE:ItemValue = {
 	start: 1,
 	min: 0,
-	show: (left) => (Number(left) >= 1 ? undefined : Number(left) <= 0 ? 'used up' : LEFT_WORDS.reduce((best, row) => (Math.abs(row[0] - Number(left)) < Math.abs(best[0] - Number(left)) ? row : best))[1]),
+	show: (left) => (Number(left) >= 1 ? undefined : Number(left) <= 0 ? 'used up' : minBy(LEFT_WORDS, (row) => Math.abs(row[0] - Number(left)))![1]),
 };
 
 /** What a `while` is read against: no one, the copy's values bound as `item`. */
@@ -78,5 +79,5 @@ export function storedState(values:ReadonlyMap<string, ItemValue>, next:ItemStat
  * reading one it lacks is a misuse that names them.
  */
 export function entityOf(values:ItemState, id = EFFECT_ITEM):ExprVal {
-	return { kind: 'entity', value: dummyEntity(id, { fields: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, scalarVal(value)])), sealed: true }) };
+	return { kind: 'entity', value: dummyEntity(id, { fields: mapValues(values, (value) => scalarVal(value)), sealed: true }) };
 }

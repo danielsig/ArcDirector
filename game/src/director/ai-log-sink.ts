@@ -46,7 +46,7 @@ export function pushLog(
 	host:GameHost,
 	name:string,
 	message:string,
-	extra:{ image?:string; error?:boolean; schema?:Record<string, unknown> } = {},
+	extra:{ image?:string; error?:boolean; schema?:{ [key:string]:unknown } } = {},
 ):void {
 	if (message.startsWith('choose')) {
 		return; // comment out for `choose` verb logs

@@ -98,7 +98,7 @@ export type HudModelOption = {
 };
 
 /** Load settings changed in the menu and not applied yet. */
-export type LoadDraft = Partial<Pick<Prefs, LoadPref>>;
+export type LoadDraft = { [loadPref in LoadPref]?:Prefs[loadPref] };
 
 /** Bytes as KB or MB; `—` for none. */
 export function fmtMem(bytes:number):string {
@@ -270,7 +270,8 @@ export type HudFrame = {
 		height:number;
 		/** Bumps only when the tile grid is rebuilt — not every frame. */
 		tileRev:number;
-		cells:MinimapCell[];
+		/** Replaced whole and frozen, so the HUD holds the grid as it is and tracks no cell of it. */
+		cells:readonly MinimapCell[];
 		playerX:number;
 		playerZ:number;
 		playerYaw:number;

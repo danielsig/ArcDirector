@@ -1,5 +1,6 @@
 import { showNamingText } from './text-with-ids.js';
 import type { ArcResult } from '../arc/arc-types.js';
+import { countBy, sortBy } from '../utils/collections.js';
 
 /** How many of the latest step results and picks a record keeps. */
 const KEPT = 12;
@@ -64,9 +65,5 @@ function keep<T>(list:T[], item:T):void {
 
 /** `finish ×3, nearest`: most picked first. */
 function tally(names:string[]):string {
-	const counts = new Map<string, number>();
-	for (const name of names) {
-		counts.set(name, (counts.get(name) ?? 0) + 1);
-	}
-	return [...counts].sort((a, b) => b[1] - a[1]).map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ');
+	return sortBy(countBy(names, (name) => name), ([, n]) => n, 'desc').map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ');
 }

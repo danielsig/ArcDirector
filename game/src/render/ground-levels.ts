@@ -1,4 +1,5 @@
 import { boundsOf, inBounds, type XZ } from '@arc-director/kindling';
+import { getOrAdd } from 'arc-director/utils';
 import { TILE_HEIGHT } from '../world/constants';
 import type { Tile } from '../world/demo-chunk';
 import type { GlyphTerrain } from '../world/GlyphTerrain';
@@ -51,13 +52,7 @@ export function makeCovers():{ add(ring:XZ[], y:number):void; at(x:number, z:num
 			for (let x = Math.floor(minX); x <= Math.floor(maxX); x++) {
 				for (let z = Math.floor(minZ); z <= Math.floor(maxZ); z++) {
 					const key = `${x},${z}`;
-					const list = cells.get(key);
-					if (list) {
-						list.push(cover);
-					}
-					else {
-						cells.set(key, [cover]);
-					}
+					getOrAdd(cells, key, () => []).push(cover);
 				}
 			}
 		},

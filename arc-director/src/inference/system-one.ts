@@ -2,13 +2,14 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import { ModelProvider, providerShortcuts } from '../director/ModelProvider.js';
 import { isRecord } from '../json.js';
 import type { InferenceProvider } from './provider.js';
+import { maxBy } from '../utils/collections.js';
 
 /**
  * A fast model that picks one name from a set of criteria: the System One behind `choose`.
  * `criteria` maps each choice name to what it does; the answer is one of those names.
  */
 export type SystemOne = {
-	pick(state:string, goal:string, criteria:Record<string, string>):Promise<string>;
+	pick(state:string, goal:string, criteria:{ [key:string]:string }):Promise<string>;
 };
 
 export type JevOpts = {
@@ -21,7 +22,7 @@ export type JevOpts = {
 	model:string;
 	fetch?:typeof fetch;
 	/** Sent with every pick: `Authorization` where no proxy adds it. */
-	headers?:Record<string, string>;
+	headers?:{ [header:string]:string };
 };
 
 /**
@@ -38,7 +39,7 @@ export class JevSystemOne implements SystemOne {
 		this._fetch = (input, init) => impl(input, init);
 	}
 
-	public async pick(state:string, goal:string, criteria:Record<string, string>):Promise<string> {
+	public async pick(state:string, goal:string, criteria:{ [key:string]:string }):Promise<string> {
 		const decisions = /\/decisions\/?$/.test(this._opts.baseURL);
 		const res = await this._fetch(this._opts.baseURL, {
 			method: 'POST',
@@ -91,7 +92,7 @@ export class ModelSystemOne implements SystemOne {
 		this._chat = new ChatSystemOne(() => model().provider, () => model().id);
 	}
 
-	public async pick(state:string, goal:string, criteria:Record<string, string>):Promise<string> {
+	public async pick(state:string, goal:string, criteria:{ [key:string]:string }):Promise<string> {
 		const { provider, id, systemOneURL } = this._model();
 		const one = systemOneURL ? new JevSystemOne({ baseURL: systemOneURL, model: id }) : await provider.systemOne?.(id);
 		return (one ?? this._chat).pick(state, goal, criteria);
@@ -116,7 +117,7 @@ export class ChatSystemOne implements SystemOne {
 		this._model = model;
 	}
 
-	public async pick(state:string, goal:string, criteria:Record<string, string>):Promise<string> {
+	public async pick(state:string, goal:string, criteria:{ [key:string]:string }):Promise<string> {
 		const names = Object.keys(criteria);
 		if (names.length > LETTERS.length) {
 			throw new Error(`System One takes at most ${LETTERS.length} choices`);
@@ -137,7 +138,7 @@ export class ChatSystemOne implements SystemOne {
 		});
 		const scored = letters.filter((letter) => res.logprobs?.[letter] !== undefined);
 		const letter = scored.length > 0
-			? scored.reduce((best, next) => (res.logprobs![next] > res.logprobs![best] ? next : best))
+			? maxBy(scored, (next) => res.logprobs![next])
 			: res.content?.trim()[0];
 		const i = letter ? letters.indexOf(letter) : -1;
 		return i >= 0 ? names[i] : (res.content ?? '');

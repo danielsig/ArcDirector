@@ -8,7 +8,7 @@ const userA:ChatMessage = { role: 'user', content: 'look' };
 const userB:ChatMessage = { role: 'user', content: 'wait' };
 const asst:ChatMessage = {
 	role: 'assistant',
-	content: null,
+	content: undefined,
 	toolCalls: [{ id: 'c1', name: 'see_map', arguments: '{}' }],
 };
 const tool:ChatMessage = { role: 'tool', content: '{"ok":true}', toolCallID: 'c1' };

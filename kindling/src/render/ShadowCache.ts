@@ -18,13 +18,13 @@ export type ShadowSettings = {
 	 * World XZ box the sun's map covers (the playable map, say), so its texels are not spread over scenery far off.
 	 * Unset: every still caster.
 	 */
-	sunArea?:Bounds | null;
+	sunArea?:Bounds | undefined;
 	/**
 	 * `dynamic` only: the square (center and half its side) where moving things cast the sun's shadow, drawn every
 	 * frame into a map `sunMoverSize` square of their own, so the sun's map holds still casters only and is never
 	 * copied per frame. Unset: they draw over a live copy of the sun's whole map instead.
 	 */
-	sunFocus?:{ x:number; z:number; half:number } | null;
+	sunFocus?:{ x:number; z:number; half:number } | undefined;
 	sunMoverSize?:number;
 };
 
@@ -60,7 +60,7 @@ THREE.ShaderChunk.lights_fragment_begin = darkPointsSkipped;
 /** How far below and above the ground the mover map reaches, in meters. */
 const MOVER_DEPTH = { below: 3, above: 12 };
 
-function areaKey(area:Bounds | null | undefined):string {
+function areaKey(area:Bounds | undefined):string {
 	return area ? `${area.minX},${area.maxX},${area.minZ},${area.maxZ}` : '';
 }
 
@@ -91,8 +91,8 @@ type ShadowLight = THREE.PointLight | THREE.SpotLight | THREE.DirectionalLight;
 
 /** A light's still map (static casters only) and live map (still plus moving casters, `dynamic` only). */
 type LightMaps = {
-	still:THREE.WebGLRenderTarget | null;
-	live:THREE.WebGLRenderTarget | null;
+	still:THREE.WebGLRenderTarget | undefined;
+	live:THREE.WebGLRenderTarget | undefined;
 	/** Where the light was when `still` was baked. */
 	at:THREE.Vector3;
 	/** Last frame the light cast; one that stops casting loses its maps. */
@@ -159,20 +159,20 @@ export class ShadowCache {
 	private readonly _movingEye = new THREE.Camera();
 	private _frame = 0;
 	/** This frame's work, run inside three's shadow pass (where its light state exists). */
-	private _scene:THREE.Scene | null = null;
+	private _scene:THREE.Scene | undefined;
 	private _bake:ShadowLight[] = [];
 	private _live:ShadowLight[] = [];
 	private _lights:ShadowLight[] = [];
 	private _moving:THREE.Object3D[] = [];
-	private _readFBO:WebGLFramebuffer | null = null;
+	private _readFBO:WebGLFramebuffer | undefined;
 	/** The sun area the sun's map was last framed to, as a key. */
 	private _sunArea = '';
 	/** Point lights that cast, and that drew moving casters, last frame. */
 	private _casting = new Set<THREE.PointLight>();
 	private _busy = new Set<THREE.PointLight>();
 	/** Helper light drawing moving casters round the focus, `dynamic` only. */
-	private _mover:THREE.DirectionalLight | null = null;
-	private _drawFBO:WebGLFramebuffer | null = null;
+	private _mover:THREE.DirectionalLight | undefined;
+	private _drawFBO:WebGLFramebuffer | undefined;
 
 	constructor(gl:THREE.WebGLRenderer) {
 		this._gl = gl;
@@ -180,7 +180,7 @@ export class ShadowCache {
 		const pass = gl.shadowMap.render.bind(gl.shadowMap);
 		gl.shadowMap.render = (lights, scene, camera):void => {
 			if (scene === this._scene) {
-				this._scene = null;
+				this._scene = undefined;
 				this.renderMaps(pass, scene, camera);
 			}
 			// Lights this cache does not keep render as three would.
@@ -193,8 +193,8 @@ export class ShadowCache {
 	 * lights of a `LightPool`'s free slots, set casting to keep the count of shadowed point lights. Call before
 	 * rendering.
 	 */
-	public update(scene:THREE.Scene, eye:THREE.Camera, settings:ShadowSettings, sun:THREE.DirectionalLight | null, spares:readonly THREE.PointLight[]):void {
-		this._scene = null;
+	public update(scene:THREE.Scene, eye:THREE.Camera, settings:ShadowSettings, sun:THREE.DirectionalLight | undefined, spares:readonly THREE.PointLight[]):void {
+		this._scene = undefined;
 		if (settings.mode === 'off') {
 			// The renderer drops every map while shadows are off.
 			return;
@@ -271,7 +271,7 @@ export class ShadowCache {
 			}
 		}
 		this.padShadows(spares, casting.length, Math.max(0, settings.maxPointShadows - (this._mover ? 1 : 0)), frame, bake);
-		const area = settings.sunArea ?? null;
+		const area = settings.sunArea;
 		const areaMoved = areaKey(area) !== this._sunArea;
 		this._sunArea = areaKey(area);
 		for (const light of suns) {
@@ -310,7 +310,7 @@ export class ShadowCache {
 			}
 			else if (!dynamic && maps.live) {
 				disposeTarget(maps.live);
-				maps.live = null;
+				maps.live = undefined;
 			}
 		}
 		this._scene = scene;
@@ -333,7 +333,7 @@ export class ShadowCache {
 
 	/** Every map this cache holds, for memory estimates. */
 	public targets():THREE.WebGLRenderTarget[] {
-		return [...this._maps.values()].flatMap((m) => [m.still, m.live].filter((t) => t !== null));
+		return [...this._maps.values()].flatMap((m) => [m.still, m.live].filter((t) => t !== undefined));
 	}
 
 	/** Frees `light`'s maps; the next frame it casts bakes them again. */
@@ -358,12 +358,12 @@ export class ShadowCache {
 	public dispose():void {
 		if (this._mover) {
 			this.removePart(this._mover);
-			this._mover = null;
+			this._mover = undefined;
 		}
 		this.dropAll();
 		const gl = this._gl.getContext();
-		gl.deleteFramebuffer(this._readFBO);
-		gl.deleteFramebuffer(this._drawFBO);
+		gl.deleteFramebuffer(this._readFBO ?? null);
+		gl.deleteFramebuffer(this._drawFBO ?? null);
 	}
 
 	private dropAll():void {
@@ -375,7 +375,7 @@ export class ShadowCache {
 	private mapsOf(light:ShadowLight, frame:number):LightMaps {
 		let maps = this._maps.get(light);
 		if (!maps) {
-			maps = { still: null, live: null, at: new THREE.Vector3(), frame };
+			maps = { still: undefined, live: undefined, at: new THREE.Vector3(), frame };
 			this._maps.set(light, maps);
 		}
 		maps.frame = frame;
@@ -422,11 +422,11 @@ export class ShadowCache {
 	 * Adds the sun's mover map beside `sun` when `dynamic` with a focus, or takes it away. Adding or removing a light
 	 * recompiles every lit shader, so a host keeps the focus set for as long as the mode lasts.
 	 */
-	private syncParts(scene:THREE.Scene, sun:THREE.DirectionalLight | null, settings:ShadowSettings, dynamic:boolean):void {
+	private syncParts(scene:THREE.Scene, sun:THREE.DirectionalLight | undefined, settings:ShadowSettings, dynamic:boolean):void {
 		const mover = !!sun && dynamic && !!settings.sunFocus;
 		if (!mover && this._mover) {
 			this.removePart(this._mover);
-			this._mover = null;
+			this._mover = undefined;
 		}
 		if (mover && !this._mover) {
 			this._mover = sunPart(sun!);
@@ -461,7 +461,7 @@ export class ShadowCache {
 	}
 
 	/** The box round every baked caster, cut down to `area` on XZ when given. */
-	private casterBox(area:Bounds | null | undefined):THREE.Box3 {
+	private casterBox(area:Bounds | undefined):THREE.Box3 {
 		const box = new THREE.Box3();
 		const part = new THREE.Box3();
 		for (const caster of this._casters.values()) {
@@ -538,7 +538,7 @@ export class ShadowCache {
 	/** Three renders (and allocates, when missing) each light's `which` map. */
 	private renderInto(pass:THREE.WebGLShadowMap['render'], lights:ShadowLight[], which:'still' | 'live', scene:THREE.Scene, camera:THREE.Camera):void {
 		for (const light of lights) {
-			light.shadow.map = this._maps.get(light)![which];
+			light.shadow.map = this._maps.get(light)![which] ?? null;
 			light.shadow.needsUpdate = true;
 		}
 		pass(lights, scene, camera);
@@ -549,7 +549,7 @@ export class ShadowCache {
 
 	/** Copies the bound live map's still map into it (the face three is about to draw). False when it has none. */
 	private restoreStill():boolean {
-		const live = this._gl.getRenderTarget() as THREE.WebGLRenderTarget | null;
+		const live = (this._gl.getRenderTarget() as THREE.WebGLRenderTarget | null) ?? undefined;
 		const face = this._gl.getActiveCubeFace();
 		// A live map three just allocated is only on its light so far.
 		const light = this._live.find((l) => l.shadow.map === live);
@@ -562,7 +562,7 @@ export class ShadowCache {
 		const side = live instanceof THREE.WebGLCubeRenderTarget ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + face : gl.TEXTURE_2D;
 		// Three keeps a texture's GL handle in its renderer properties.
 		const texture = (rt:THREE.WebGLRenderTarget):WebGLTexture => (
-			this._gl.properties.get(rt.depthTexture!) as Record<string, WebGLTexture>
+			this._gl.properties.get(rt.depthTexture!) as { [name:string]:WebGLTexture }
 		)['__webglTexture']!;
 		this._readFBO ??= gl.createFramebuffer();
 		this._drawFBO ??= gl.createFramebuffer();

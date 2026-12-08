@@ -1,9 +1,10 @@
 import type { SfxLayer, SfxPatch } from '@arc-director/kindling';
 import { seeded } from 'arc-director';
+import { range } from 'arc-director/utils';
 
 /** Tiny crackles of bent and snapping blades between `from` and `to` seconds: dense early, thinning out, quieter as they go. */
 function crackles(rand:()=>number, count:number, from:number, to:number, loud:number):SfxLayer[] {
-	return Array.from({ length: count }, (element, i) => {
+	return range(count).map((i) => {
 		const t = i / count;
 		const snap = rand() < 0.2;
 		return {
@@ -37,7 +38,7 @@ function grassStep(seed:number):SfxPatch {
 	};
 }
 
-const GRASS_TAKES = Array.from({ length: 6 }, (element, i) => grassStep(i));
+const GRASS_TAKES = range(6).map((i) => grassStep(i));
 
 /** Sound effects by name. A list holds several takes of one sound; `cueAt` picks one each time. */
 export const SFX = {
@@ -423,7 +424,7 @@ export const SFX = {
 			{ kind: 'formant', dur: 0.55, when: 1.1, freq: 140, freqTo: 95, vowel: 'o', attack: 0.06, rate: 5, gain: 0.2 },
 		],
 	},
-} as const satisfies Record<string, SfxPatch | readonly SfxPatch[]>;
+} as const satisfies { [id:string]:SfxPatch | readonly SfxPatch[] };
 
 /** Seconds into a swish that it is loudest: play it that long before the blow. */
 export const SWISH_PEAK = 0.12;

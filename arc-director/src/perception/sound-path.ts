@@ -5,6 +5,8 @@ import { createAt } from '../world/route.js';
 import { add, cross, distance, dot, perpendiculars, sub, unit } from '../world/vec.js';
 import type { HostWorld, Medium, Vec } from '../world/world-types.js';
 import { AUDIBLE } from './hearing.js';
+import { range } from '../utils/collections.js';
+import { clamp } from '../utils/numbers.js';
 
 /** How sound finds its way round things: `withHearing`'s numbers for it. */
 export type SoundWays = {
@@ -58,14 +60,14 @@ function fan(axis:Vec, spread:number, count:number, shape:'cone' | 'plane', up:V
 	if (axis.length === 3 && shape === 'cone') {
 		// A golden spiral over the cap, nearer the axis first.
 		const [u, v] = perpendiculars(axis);
-		return Array.from({ length: count }, (element, i) => {
+		return range(count).map((i) => {
 			const angle = spread * Math.sqrt((i + 0.5) / count);
 			const turn = i * Math.PI * (3 - Math.sqrt(5));
 			return { dir: add(add(ahead(angle), u, Math.sin(angle) * Math.cos(turn)), v, Math.sin(angle) * Math.sin(turn)), angle };
 		});
 	}
 	const side = axis.length === 2 ? [-axis[1], axis[0]] : (up && unit(cross(axis, up))) ?? perpendiculars(axis)[0];
-	return Array.from({ length: count }, (element, i) => (count === 1 ? 0 : -spread + (2 * spread * i) / (count - 1)))
+	return range(count).map((i) => (count === 1 ? 0 : -spread + (2 * spread * i) / (count - 1)))
 		.sort((a, b) => Math.abs(a) - Math.abs(b))
 		.map((angle) => ({ dir: add(ahead(angle), side, Math.sin(angle)), angle: Math.abs(angle) }));
 }
@@ -107,7 +109,7 @@ export function soundPath<TPoint extends Vec>(
 	const close = (a:Anchor, next:Vec):number => (a.kind && a.from ? bendFactor(a.from.point, a.point, next, ways[a.kind]) : 1);
 	/** The least a path on from `at`, coming from `from`, loses turning toward the listener over `bends` bends. */
 	const turnLeft = (from:Vec, at:Vec, bends:number):number => {
-		const angle = Math.acos(Math.max(-1, Math.min(1, dot(unit(sub(at, from)) ?? [], unit(sub(listener, at)) ?? []))));
+		const angle = Math.acos(clamp(dot(unit(sub(at, from)) ?? [], unit(sub(listener, at)) ?? []), -1, 1));
 		return angle < 1e-6 ? 1 : bends <= 0 ? 0 : (1 - (1 - softest) * (1 - Math.cos(angle / bends)) / 2) ** bends;
 	};
 	/** The most a path through `point`, straight from `anchor`, could still be heard at: exact, as factors to come are at most 1. */

@@ -1,4 +1,5 @@
-import { Time, clamp, distanceXZ, lerpAngle, type GameObject } from '@arc-director/kindling';
+import { Time, distanceXZ, lerpAngle, type GameObject } from '@arc-director/kindling';
+import { clamp } from 'arc-director/utils';
 import { AT_POST } from '../../world/constants';
 import { parseArc, pascalCase, STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, type ArcDirector, type ArcResult, type Kit, type VerbCall, wordKey } from 'arc-director';
 import { MarketplaceNPC, Merchant, Wanted, idOf } from '../../engine/components';

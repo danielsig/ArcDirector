@@ -4,6 +4,7 @@ import { STOCK_GAMEMASTER_VERB_DEFS, type StockGamemasterVerb } from '../charact
 import { meet, type ArgConstraint, type ArgPath } from './constraints.js';
 import { SayTone } from '../mind/talk.js';
 import { Channel } from './Channel.js';
+import { mapValues } from '../utils/collections.js';
 
 /**
  * `id` is a character, thing or place; the host always receives a real id, even when the model wrote its own name for it
@@ -25,7 +26,7 @@ export type VerbArgKind = 'id' | 'id?' | 'string' | 'string?' | 'text' | 'text?'
 export type ArgSpec = { kind:VerbArgKind; ignoreUnknown?:boolean; holdsIDs?:boolean } & ArgConstraint;
 
 /** Each arg of a verb, narrowed where the verb is written inside another verb's arc: `{ 'law.arc': { seconds: { max: 10 } } }`. */
-export type WhenInside = Readonly<Record<ArgPath, Readonly<Record<string, ArgConstraint>>>>;
+export type WhenInside = { readonly [a in ArgPath]:{ readonly [key:string]:ArgConstraint } };
 
 /** A kind without its optional mark: `id?` is `id`. */
 export function argBase(kind:string | undefined):string {
@@ -43,18 +44,22 @@ export function isOptional(arg:ArgSpec):boolean {
  */
 export const WHILE_ARG = 'while';
 
+/** `step` without its {@link WHILE_ARG} arc: the verb alone. */
+export function stepWithoutWhile(step:Step):Step {
+	return { ...step, args: Object.fromEntries(Object.entries(step.args).filter(([key]) => key !== WHILE_ARG)) };
+}
 
 /**
  * Args the runtime gives every verb, so no verb declares them unless it reads them itself (`wander` steers by its
  * `until`): `until` stops the step once its watch is met, `within` once that many game seconds have passed, and
  * {@link WHILE_ARG} runs during it.
  */
-export const RUNTIME_ARGS:Readonly<Record<string, ArgSpec>> = { until: { kind: 'watch?' }, within: { kind: 'number?' }, [WHILE_ARG]: { kind: 'arc?' } };
+export const RUNTIME_ARGS:{ readonly [arg:string]:ArgSpec } = { until: { kind: 'watch?' }, within: { kind: 'number?' }, [WHILE_ARG]: { kind: 'arc?' } };
 
 /** And to an endless verb: `unbreakable=10s` keeps it going that long whatever its reaction's trigger does. */
-const ENDLESS_ARGS:Readonly<Record<string, ArgSpec>> = { ...RUNTIME_ARGS, unbreakable: { kind: 'duration?' } };
+const ENDLESS_ARGS:{ readonly [arg:string]:ArgSpec } = { ...RUNTIME_ARGS, unbreakable: { kind: 'duration?' } };
 
-function runtimeArgs(spec:VerbSpec):Readonly<Record<string, ArgSpec>> {
+function runtimeArgs(spec:VerbSpec):{ readonly [arg:string]:ArgSpec } {
 	return spec.endless ? ENDLESS_ARGS : RUNTIME_ARGS;
 }
 
@@ -64,7 +69,7 @@ export function argOf(spec:VerbSpec | undefined, key:string):ArgSpec | undefined
 }
 
 /** Every arg `spec` takes by key, in order, as its kind: its own, then the runtime's. */
-export function argKinds(spec:VerbSpec):Record<string, VerbArgKind> {
+export function argKinds(spec:VerbSpec):{ [arg:string]:VerbArgKind } {
 	return Object.fromEntries([...Object.entries(spec.args), ...Object.entries(runtimeArgs(spec)).filter(([key]) => !(key in spec.args))].map(([key, arg]) => [key, arg.kind]));
 }
 
@@ -88,7 +93,7 @@ export function doingOf(verb:string):string {
 }
 
 /** `text` with its `{arg}` holes filled from `args`, each shown by `show`; a hole with no such arg stays. */
-export function fillHoles(text:string, args:Readonly<Record<string, StepArg>>, show:(value:string | number)=>string = String):string {
+export function fillHoles(text:string, args:{ readonly [arg:string]:StepArg }, show:(value:string | number)=>string = String):string {
 	return text.replace(/\{([A-Za-z_]\w*)\}/g, (hole, key:string) => {
 		const value = args[key];
 		return value === undefined ? hole : typeof value === 'string' || typeof value === 'number' ? show(value) : JSON.stringify(value);
@@ -113,7 +118,7 @@ export function groupTargets(step:Step, verbs:VerbRegistry):string[] | undefined
 export const TEXT_ARG_KINDS:readonly string[] = ['id', 'string', 'text', 'watch', 'expr', 'law'];
 
 /** A verb's args as declared: each a kind, or an {@link ArgSpec}. */
-export type VerbArgMap = Record<string, VerbArgKind | ArgSpec>;
+export type VerbArgMap = { [arg:string]:VerbArgKind | ArgSpec };
 
 /** A group, `( … )`, is the step `{ verb: 'group', args: { arc } }`. It is not a registered verb. */
 export const GROUP_VERB = 'group';
@@ -150,7 +155,7 @@ const RESERVED_ARGS:readonly string[] = ['verb', 'then', 'let', 'condition', 're
 /** A verb as a registry holds it ({@link VerbRegistry.add}): named, and each arg an {@link ArgSpec}. */
 export interface VerbSpec extends Omit<VerbDef, 'args'> {
 	name:string;
-	args:Record<string, ArgSpec>;
+	args:{ [arg:string]:ArgSpec };
 }
 
 /** What `VerbRegistry.add` takes: args written short (`'id?'`) or in full. */
@@ -163,7 +168,7 @@ export interface VerbDef {
 	 * for a verb with many optional args, which small models write right more often from what each one is for than from a list
 	 * of names. The required args stay in the line, an arg left out is not described, and the order is the order shown. Its args' limits (`min`, `names`) are left out of the line: a meaning says them.
 	 */
-	meanings?:Readonly<Record<string, string>>;
+	meanings?:{ readonly [key:string]:string };
 	/** Whole calls shown after its `meanings`, `e.g.` each; the ones a model copies most, so one for each way to use it. */
 	examples?:readonly string[];
 	/** This verb expects an answer from the character it names. After the arc, the actor waits for them if they are still nearby. Default: do not wait. */
@@ -227,7 +232,7 @@ export class VerbRegistry {
 	private readonly _verbs = new Map<string, VerbSpec>();
 
 	/** Catalog used to parse nested `arc=` args. Kit views point at the unfiltered registry. */
-	private _nestedSource:VerbRegistry | null = null;
+	private _nestedSource:VerbRegistry | undefined;
 
 	/**
 	 * Verb `name`, unless it is here already: then only its `seen` and `impact` change, so a stock verb may say how
@@ -282,7 +287,7 @@ export class VerbRegistry {
 	}
 
 	private define(name:string, { args = {}, help, reply, seen, channel, groupArg, shorthandArg, endless, isRootOnly, impact, whenInside, cooldown, meanings, examples }:VerbDef):void {
-		const specs = Object.fromEntries(Object.entries(args).map(([key, arg]) => [key, typeof arg === 'string' ? { kind: arg } : arg]));
+		const specs = mapValues(args, (arg) => (typeof arg === 'string' ? { kind: arg } : arg));
 		if (groupArg && argBase(specs[groupArg]?.kind) !== 'id') {
 			throw new Error(`verb ${name}: group arg '${groupArg}' is not an id arg`);
 		}
@@ -327,7 +332,7 @@ export class VerbRegistry {
 	}
 
 	/** Copy with `defs` as verbs of its own too, in place of any so named, nested arcs as well: a runner's own macros (`def`). */
-	public plus(defs:Readonly<Record<string, VerbDef>>):VerbRegistry {
+	public plus(defs:{ readonly [verb:string]:VerbDef }):VerbRegistry {
 		const next = this.view(this.list().map((spec) => spec.name));
 		const nested = this.nested().view(this.nested().list().map((spec) => spec.name));
 		for (const [name, def] of Object.entries(defs)) {
@@ -335,7 +340,7 @@ export class VerbRegistry {
 			nested.define(name, def);
 		}
 		// Its arcs nest on in itself, however deep.
-		nested._nestedSource = null;
+		nested._nestedSource = undefined;
 		next._nestedSource = nested;
 		return next;
 	}
@@ -386,9 +391,9 @@ export class VerbRegistry {
 		return this;
 	}
 
-	/** Catalog names in `allow`, in catalog order. `null` / omit = this registry. */
-	public view(allow?:readonly string[] | null):VerbRegistry {
-		if (allow == null) {
+	/** Catalog names in `allow`, in catalog order. Omit = this registry. */
+	public view(allow?:readonly string[]):VerbRegistry {
+		if (allow === undefined) {
 			return this;
 		}
 		const wanted = new Set(allow);
@@ -437,7 +442,7 @@ export class VerbRegistry {
 	 * Schema only: adds each of `names` from a table of verbs (`STOCK_VERB_DEFS`, `STOCK_RTS_VERB_DEFS`, …), or the whole
 	 * table when `names` is empty, in its order. Names already registered are skipped.
 	 */
-	public addAll<TDefs extends Readonly<Record<string, VerbDef>>>(defs:TDefs, ...names:(keyof TDefs & string)[]):this {
+	public addAll<TDefs extends { readonly [verb:string]:VerbDef }>(defs:TDefs, ...names:(keyof TDefs & string)[]):this {
 		for (const name of names.length > 0 ? names : Object.keys(defs)) {
 			if (!Object.hasOwn(defs, name)) {
 				throw new Error(`ArcDirector: '${name}' is not in that verb table`);

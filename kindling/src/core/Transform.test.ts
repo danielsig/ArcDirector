@@ -22,8 +22,8 @@ describe('Transform', () => {
 		assert.equal(child.parent, parent);
 		assert.deepEqual([...parent.children], [child]);
 		close(child.transform.position.x, 4);
-		child.parent = null;
-		assert.equal(child.parent, null);
+		child.parent = undefined;
+		assert.equal(child.parent, undefined);
 		assert.equal(parent.children.length, 0);
 		close(child.transform.position.x, 4);
 	});

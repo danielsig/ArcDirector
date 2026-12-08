@@ -3,7 +3,7 @@ import type { Vec } from '../world/world-types.js';
 import type { StockRTSVerb } from './rts-verbs.js';
 
 /** A game's own name for a stock RTS verb, and for its args: `gather(from)` as `harvest(source)`. */
-export type VerbName = { name:string; args?:Readonly<Record<string, string>>; help?:string };
+export type VerbName = { name:string; args?:{ readonly [name:string]:string }; help?:string };
 
 /**
  * One kind of thing in an RTS (a unit, building, tech or resource node), as plain data. The library reads it to check
@@ -60,7 +60,7 @@ export interface Policy {
  * and the reasons a failure gives. Sides are named by their collective's id.
  */
 export type RTSHost = {
-	kinds:Readonly<Record<string, KindSpec>>;
+	kinds:{ readonly [kind:string]:KindSpec };
 	/** What `id` is and whose: any unit, building, site, node or thing. `undefined` when it is gone. */
 	describe(id:string):{ kind:string; owner?:string } | undefined;
 	/** Everything `side` knows of now, seen or explored: where it looks for nodes. */
@@ -112,5 +112,5 @@ export type RTSHost = {
 	 * The game's own names for stock verbs (`gather` → `harvest`). The model sees only these; each runs its stock verb,
 	 * and units' kits carry the game's names.
 	 */
-	verbNames?:Readonly<Partial<Record<StockRTSVerb, VerbName>>>;
+	verbNames?:{ readonly [verb in StockRTSVerb]?:VerbName };
 };

@@ -80,9 +80,9 @@ export type LootSpec = { defID:string; name:string; count?:number };
 export type ChunkFile = {
 	id:string;
 	origin:ChunkCoord;
-	legend:Record<string, TerrainLegend | EntityLegend>;
+	legend:{ [name:string]:TerrainLegend | EntityLegend };
 	tiles:string[];
-	names?:Record<string, string>;
+	names?:{ [name:string]:string };
 };
 
 function isEntity(spec:TerrainLegend | EntityLegend):spec is EntityLegend {
@@ -152,7 +152,7 @@ export function splitGlyphMap(
 	prefix:string,
 	legend:ChunkFile['legend'],
 	rows:string[],
-	names:Record<string, string> = {},
+	names:{ [name:string]:string } = {},
 ):ChunkFile[] {
 	const width = rows[0]?.length ?? 0;
 	if (rows.length % CHUNK_SIZE !== 0 || width % CHUNK_SIZE !== 0 || rows.some((row) => row.length !== width)) {

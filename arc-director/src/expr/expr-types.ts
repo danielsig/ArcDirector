@@ -1,4 +1,5 @@
 import type { Scalar } from '../json.js';
+import { upperFirst } from '../text.js';
 
 export const AST_CAP = 400;
 export const LIST_CAP = 32;
@@ -23,7 +24,7 @@ export interface ExprEntity {
 	/** The observer's label for `id` (`EnemyWitch`). Only the library's naming writes it; hosts give `id`. */
 	name?:string;
 	tags:string[];
-	fields?:Record<string, ExprVal>;
+	fields?:{ [name:string]:ExprVal };
 	/** Its `fields` are all it has: reading another is a misuse that names them (an item copy's values). */
 	sealed?:boolean;
 }
@@ -68,7 +69,7 @@ export const RESERVED = new Set([
 /** One host stringifier per value kind. */
 export type StringifierKind = 'list' | 'number' | 'bool' | 'entity';
 
-export type Stringifiers = Partial<Record<StringifierKind, (value:ExprVal)=>string>>;
+export type Stringifiers = { [s in StringifierKind]?:(value:ExprVal)=>string };
 
 export type NativeFn = (args:ExprVal[], ctx:EvalCtx)=>ExprVal;
 
@@ -126,7 +127,7 @@ export interface Catalog {
 	 * The mind's watches by name: in an expression a watch's name stands for its current value (`fallen || idle`). A name
 	 * the catalog binds (a `let`, `me`, a host binding) or an entity's name wins over it.
 	 */
-	watches?:Readonly<Record<string, string>>;
+	watches?:{ readonly [name:string]:string };
 	/**
 	 * What `random()` draws, 0 up to 1: seeded by its director (`seeded`), never JavaScript's, so laws and quests draw
 	 * the same on a replay. None: `random()` draws from a seed of 0.
@@ -135,7 +136,7 @@ export interface Catalog {
 	/** What anyone carries, where its runner may know it: read as their `inventory`, and by `isCarrying(Player, Key)`. */
 	carriedBy?:(who:ExprEntity)=>ExprEntity[];
 	/** Values its runner keeps on IDs (`let Oakham.unrest = 3`), by id then name: read as that ID's fields. */
-	kept?:Readonly<Record<string, Readonly<Record<string, Scalar>>>>;
+	kept?:{ readonly [key:string]:{ readonly [key:string]:Scalar } };
 }
 
 export type EvalCtx = {
@@ -316,7 +317,7 @@ export function leftoverEnglishHint(word:string, entities:ExprEntity[]):string |
 	if (!stem) {
 		return undefined;
 	}
-	const name = stem.charAt(0).toUpperCase() + stem.slice(1);
+	const name = upperFirst(stem);
 	if (entities.some((e) => needleMatch(e, stem) || needleMatch(e, name))) {
 		return `no such name ${word} — leftover English is not a name. Use ${name}`;
 	}

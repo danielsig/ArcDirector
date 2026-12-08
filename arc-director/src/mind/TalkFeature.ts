@@ -1,4 +1,4 @@
-import { sameWords, wordsOf } from '../text.js';
+import { sameWords, upperFirst, wordsOf } from '../text.js';
 import { firstStep, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
 import { argBase, groupTargets } from '../arc/stock-verbs.js';
 import { sayToOf, type ArcRunner } from '../character/arc-runner.js';
@@ -39,6 +39,7 @@ import {
 	type TalkConfig,
 	type TalkSense,
 } from './talk.js';
+import { compact, getOrAdd, pickBy, sortBy, toMap, uniq } from '../utils/collections.js';
 
 /** Lines kept to tell a repeat from something new. */
 const SAID_CAP = 6;
@@ -92,7 +93,7 @@ export type TalkOptions = TalkSense & Partial<TalkConfig> & {
 	 */
 	onHeard?:(listenerID:string, line:Omit<SpeechUtterance, 'heardBy'> & { clarity:'clear' | 'muffled' })=>void;
 	/** Tones of the host's own, by name (`growl: { says: 'growls', words: 0.3 }`). Adds to the stock ones ({@link SAY_TONES}) and those set before. */
-	tones?:Readonly<Record<string, SayToneDef>>;
+	tones?:{ readonly [name:string]:SayToneDef };
 	/**
 	 * How a label the speaker's mind has for someone (`StrangerA`, `VoiceA`, `FigureA`) is said aloud, for it is no name
 	 * anyone else knows: to the one it stands for, and of anyone else. Default: `stranger` / `that stranger`, `you there` /
@@ -158,8 +159,8 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		this._labelAloud = labelAloud ?? this._labelAloud;
 		const config = Object.keys(DEFAULT_TALK_CONFIG);
 		// A second call adds to the first, as every `with*` does: `withTalk({ onSpoke })` keeps the range given before.
-		this._sense = { ...this._sense, ...Object.fromEntries(Object.entries(options).filter(([key, value]) => !config.includes(key) && value !== undefined)) } as TalkSense;
-		Object.assign(this.config, Object.fromEntries(Object.entries(options).filter(([key, value]) => config.includes(key) && value !== undefined)));
+		this._sense = { ...this._sense, ...pickBy(options, (value, key) => !config.includes(key) && value !== undefined) } as TalkSense;
+		Object.assign(this.config, pickBy(options, (value, key) => config.includes(key) && value !== undefined));
 		if (onSpoke && !this._onSpoke.includes(onSpoke)) {
 			this._onSpoke.push(onSpoke);
 		}
@@ -297,7 +298,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 				return word;
 			}
 			const said = this._labelAloud({ ...label, addressed: targets.includes(label.id), speakerID });
-			return /(^|[.!?])\s*$/.test(spoken.slice(0, at)) ? said.charAt(0).toUpperCase() + said.slice(1) : said;
+			return /(^|[.!?])\s*$/.test(spoken.slice(0, at)) ? upperFirst(said) : said;
 		});
 	}
 
@@ -337,12 +338,12 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 			// Others it introduces: whoever made out the words, and sees their face, learns their name, tied to it.
 			const others = introduced.filter((other) => other !== speakerID && !by.includes(other) && heard.some((id) => this.seesFace(id, other)));
-			return [
+			return compact([
 				internalsOf(acquaintance).learning(learner, book, speakerID, learn),
 				...others.map((other) => internalsOf(acquaintance).learning(learner, book, other, () => book.learn(other, [Knows.Name, Knows.Look]))),
-			].filter((tell) => tell !== undefined);
+			]);
 		};
-		for (const listener of new Set(heardBy.map((id) => this.listenerFor(id)))) {
+		for (const listener of uniq(heardBy.map((id) => this.listenerFor(id)))) {
 			const its = heardBy.filter((id) => this.listenerFor(id) === listener);
 			// A character no mind listens through is no one's own.
 			const own = !!listener && this.listenerFor(speakerID) === listener;
@@ -426,7 +427,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 			speakerID, text: showTextWithIDs(line, display), segments: () => textSegments(line, display), to: targets.length > 1 ? targets : targets[0], heardBy, timestamp, ...how,
 		};
 		this.attend(utterance);
-		const clearness = new Map(heardBy.map((id) => [id, this.clear(speakerID, id, as)]));
+		const clearness = toMap(heardBy, (id) => id, (id) => this.clear(speakerID, id, as));
 		// Whom the line introduces, its speaker or others it points out: whoever makes out the words learns their names.
 		const acquaintance = this.attached ? this.director.getAcquaintance() : undefined;
 		const introduced = acquaintance ? internalsOf(acquaintance).introduced(speakerID, spoken, targets) : [];
@@ -435,7 +436,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		const clearly:string[] = [];
 		const reached = new Set<ArcRunner<TCtx>>();
 		// Clear hearers first, so a mind listening through several characters takes the clearest.
-		for (const id of [...heardBy].sort((a, b) => Number(clearness.get(b)) - Number(clearness.get(a)))) {
+		for (const id of sortBy(heardBy, (id) => Number(clearness.get(id)), 'desc')) {
 			const clear = clearness.get(id) === true;
 			if (clear && id !== speakerID) {
 				clearly.push(id);
@@ -460,9 +461,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 			const knownBy = [...clear && this.listenerFor(speakerID) === listener ? [speakerID] : [], ...heardBy.filter((other) => other !== speakerID && clearness.get(other) === clear && this.listenerFor(other) === listener)];
 			this.hear(listener, knownBy, speakerID, targets, heard, this.wakes(listener, meant, targets, clear, timestamp), timestamp, clear ? { speakerID, to: targets, text: said, ...how } : undefined);
 			if (!clear && this.config.rehear > 0) {
-				const list = this._muffled.get(id) ?? [];
-				list.push({ speakerID, spoken, said: line, targets, until: timestamp + this.config.rehear, ...how });
-				this._muffled.set(id, list);
+				getOrAdd(this._muffled, id, () => []).push({ speakerID, spoken, said: line, targets, until: timestamp + this.config.rehear, ...how });
 			}
 		}
 		// Told after the line that taught it.
@@ -494,7 +493,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		// Said aloud: its speaker by voice, as a line names them; whom it is about stays who they are.
 		const tells = this.place(speakerID, hearers);
 		const text:NamingText = (name) => showNamingText(event.text, (id) => name(id === speakerID ? voiceOf(id) : id));
-		const who = event.who ?? [...new Set(idsIn(namedText(event.text)))];
+		const who = event.who ?? uniq(idsIn(namedText(event.text)));
 		for (const id of hearers) {
 			const listener = this.listenerFor(id);
 			if (listener?.mind && !reached.has(listener) && !saidBy(listener, speakerID)) {

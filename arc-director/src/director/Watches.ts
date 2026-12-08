@@ -22,6 +22,7 @@ import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Runners.js';
 import type { WatchKernels } from './Feature.js';
 import type { Condition, KernelSource, SeenName } from './director-types.js';
+import { mapValues, uniq } from '../utils/collections.js';
 
 /** Watch value as a 0–1 fit. A non-empty list or an entity counts as true. */
 export function fit(value:ExprVal):number {
@@ -71,7 +72,7 @@ export class Watches<TCtx> {
 	/** The host's naming policy (`withNames`). */
 	public names:SeenName<TCtx> | undefined;
 	/** The host's own watch functions (`withFunctions`), over every feature's. */
-	public functions:Record<string, NativeFn> = {};
+	public functions:{ [name:string]:NativeFn } = {};
 	/** How the host writes values in the watch language (`withStringifiers`). */
 	public stringifiers:Stringifiers | undefined;
 
@@ -179,9 +180,9 @@ export class Watches<TCtx> {
 		// The tags a character goes by on its own (its spec's, a gamemaster's labels) are read wherever it is named; a collective's own are its.
 		const tagged = (e:ExprEntity):ExprEntity => {
 			const character = director.character(e.id);
-			return character && !character.collective ? { ...e, tags: [...new Set([...e.tags, ...character.tags])] } : e;
+			return character && !character.collective ? { ...e, tags: uniq([...e.tags, ...character.tags]) } : e;
 		};
-		const named = Object.fromEntries(Object.entries(kernels.bindings ?? {}).map(([name, val]):[string, ExprVal] => [name, val.kind === 'entity' ? { kind: 'entity', value: tagged(val.value) } : val]));
+		const named = mapValues(kernels.bindings ?? {}, (val):ExprVal => (val.kind === 'entity' ? { kind: 'entity', value: tagged(val.value) } : val));
 		return {
 			...kernels,
 			...geometry,
@@ -345,12 +346,12 @@ export class Watches<TCtx> {
 	 * Host entities under `mind`'s names for them, so its model's own words still evaluate (`observe`).
 	 * A binding keyed by a character's id is bound under its id and under the name.
 	 */
-	private namedKernels<TKernels extends Pick<CatalogInputs, 'others' | 'items' | 'bindings' | 'lookup'>>(mind:Mind<TCtx> | null, kernels:TKernels):TKernels {
+	private namedKernels<TKernels extends Pick<CatalogInputs, 'others' | 'items' | 'bindings' | 'lookup'>>(mind:Mind<TCtx> | undefined, kernels:TKernels):TKernels {
 		if (!mind || !this.names) {
 			return kernels;
 		}
 		const named = (e:ExprEntity):ExprEntity => ({ ...e, name: mind.seen(e) });
-		const bindings:Record<string, ExprVal> = {};
+		const bindings:{ [name:string]:ExprVal } = {};
 		for (const [key, val] of Object.entries(kernels.bindings ?? {})) {
 			if (val.kind !== 'entity') {
 				bindings[key] = val;
@@ -386,8 +387,8 @@ export class Watches<TCtx> {
 }
 
 /** What `own` keeps on each ID over what `owner` does, field by field: a unit's own value hides only that field. */
-function keptOf<T>(owner:Readonly<Record<string, Record<string, T>>>, own:Readonly<Record<string, Record<string, T>>>):Record<string, Record<string, T>> {
-	return Object.fromEntries([...new Set([...Object.keys(owner), ...Object.keys(own)])].map((id) => [id, { ...owner[id], ...own[id] }]));
+function keptOf<T>(owner:{ readonly [key:string]:{ [key:string]:T } }, own:{ readonly [key:string]:{ [key:string]:T } }):{ [key:string]:{ [key:string]:T } } {
+	return Object.fromEntries(uniq([...Object.keys(owner), ...Object.keys(own)]).map((id) => [id, { ...owner[id], ...own[id] }]));
 }
 
 /** The mind whose watches and events `runner` reads: its own, else, for a unit, its collective's. */

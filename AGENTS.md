@@ -1,6 +1,6 @@
 # Agent notes
 
-This repo is an **LLM NPC framework** with a small 3D game attached so we can test it. The library is the product; the game is the host. No backwards compatibility below version 1.0.0: the library is still experimental, so a changed format or API replaces the old one and nothing reads the old one. From 1.0.0 on, backwards compatibility follows semantic versioning. We prioritize code quality and library easy-of-use and extendibility, and code simplicity. Do not simplify anything with large surface area (referenced a lot) without user confirmation for maximum future proofing while still avoiding overengineering. We follow SOLID and POLA principles and keep things DRY and prefer refactors that yield less code (especially less code for the game host) over solutions that look like afterthoughts. For every problem being solved, wheneever there's a more elegant solution that results in less overall code in the codebase, always propose it to the user with emphasis on the simplicity and extendability gains (if any). Push back on hacks. When asked to edits anything that reaches the context of any AI model (e.g. sight, verbs, prompt) then also check the AI log and report back those problems to the user after finishing the task with possible solutions.
+This repo is an **LLM NPC library**: a runtime for the plans (Arcs) that NPC minds write, with a small 3D game attached so we can test it. The library is the product; the game is the host. No backwards compatibility below version 1.0.0: the library is still experimental, so a changed format or API replaces the old one and nothing reads the old one. From 1.0.0 on, backwards compatibility follows semantic versioning. Every design choice is weighed as **Design patterns** below says, following SOLID and POLA and keeping things DRY, future-proof without overengineering. Do not simplify anything with large surface area (referenced a lot) without user confirmation. For every problem being solved, whenever there's a more elegant solution that results in less overall code in the codebase, always propose it to the user with emphasis on the simplicity and extendability gains (if any). Push back on hacks and on solutions that look like afterthoughts. When asked to edit anything that reaches the context of any AI model (e.g. sight, verbs, prompt) then also check the AI log and report back those problems to the user after finishing the task with possible solutions.
 
 **Code says what is.** The code, its comments, its test names and the READMEs are the product: an open source library thousands of game developers will read. They describe how this platform's code behaves now, and nothing else. The code is not a notebook for agents. Never write into it:
 
@@ -13,6 +13,15 @@ Say the present-tense reason instead, if one is needed ("so a small model does n
 
 **Never show an LLM a nested example unindented.** Tiny models need the indent to follow the nesting, so every example with nesting that reaches a model's context is indented, in any format (Arc JSON too: `arcJSONBlocks`, through `showArc` in `arc-director/src/mind/prompt.ts`), and models are expected to write nesting indented. A rare exception: a block may stay on one line when none of its verbs holds a block of its own and it is under 40 characters, braces included (`follow(Bram) while { say("Come") ; say("Hurry") }`). Keep examples from ending in long runs of closing brackets: a small model recites them from memory, even inside a string it has not closed.
 
+**When a choice fights back, step back.** These are signs the design, not the task, is the problem:
+
+- every option you are weighing has a code smell;
+- a change costs far more than what it adds: many files touched, a flag threaded through layers, special cases, or a rework out of proportion to the feature;
+- you spend long deciding where a few lines belong, which means the code has no clear home for them;
+- you are about to add a workaround to make something fit.
+
+Stop, and find the cause of the dilemma or smell before choosing. Then look for a different design that gets everything you want, outside the box if need be, not the lesser of the two evils. When much is at stake (public surface, a core structure, many files), either ask the user using AskQuestion/AskUserQuestion tool with code examples explaining the problem if the problem is easy to explain, or give that search to a subagent on the most capable model available, at reasoning effort medium, high when it is hard, and extra high only rarely. Brief it with what you want and why the options so far fall short, and have it brainstorm and research a design with minimal or no downsides. When asking the user you should include an option to delegate the decision/design to the subagent. Backwards compatibility is a cost to weigh, not a wall: below 1.0.0 and at a major version it may go. Where it must stay, the best design is often not the new grafted onto the old, but the new built whole, the old solution deleted, and the old surface kept as thin calls into the new. Bring the result to the user when it changes the design.
+
 | Folder | Package | Job |
 |--------|---------|-----|
 | `arc-director/` | `arc-director` | Engine-agnostic characters, minds and collectives: arcs, memory, perception, talk, HTTP inference. No Vue, no Three, no physics. |
@@ -24,18 +33,158 @@ pnpm workspace at the repo root (`package.json`, `pnpm-workspace.yaml`).
 
 ## Stack
 
-- **Language:** TypeScript (strict), pnpm workspaces, not a single root `src/`. 2–3 letter acronyms `ID` / `HP` / `NPC` / `URL` / `UTC` (`NPCDirector`, `npcID`; never `Id`, `Hp`, `Npc`, `Url`, `Utc`). Not units (`Mb` ≠ `MB`, `Ms` ≠ `MS`).
-- **File names** (TypeScript). Name a file as C# or C++ would. A file whose content is one class or one type, with at most what belongs to it, is PascalCase and named after it, exactly (`Persona.ts`, `SceneRTS.ts`, `NPCInput.ts`). Every other file is kebab-case: lowercase words joined by `-`, acronyms as plain lowercase words, no `_` (`sight.ts`, `game-verbs.ts`, `npc-input.ts`). A file that mixes functions, constants, types or classes is kebab-case, even when it centers on one class; it does too much, and splits later. Folders are lowercase, kebab-case when more than one word (`prompt-snapshots/`). No two files share a name anywhere in the repo, ignoring case and `-`, except `index.ts` and `index.html`; `pnpm lint` checks this and the casing. Config files are exempt from every naming rule: `package.json`, `tsconfig.json`, `.gitignore`, `vite.config.ts`, `eslint.config.ts` and the like. A test is its subject's name plus `.test` (`Persona.test.ts`). When a name is taken, use the class it holds, or a folder or purpose word in front (`rts-types.ts`, `watch-score.ts`). A host class that would share a library class's name takes the `Demo` prefix; the library keeps the plain name.
-- **Interfaces over types:** an exported object type is an `interface` (`extends` for what it adds to another), because Cursor and VS Code show each field's reference count above an interface (code lens); `type` only for unions, functions and mapped or derived types (`Omit<…>`). The most referenced are converted; write new ones as interfaces.
+- **Language:** TypeScript (strict), pnpm workspaces, not a single root `src/`.
 - **`arc-director`:** pure TS library. Local models over HTTP (LM Studio / Ollama).
 - **`kindling`:** Unity-shaped runtime. Owns canvas, `Renderer`, frame loop, `GameObject` / `Transform` / physics. Three.js is the scene graph.
 - **`game`:** Vue 3 (Composition API, one SFC per file) + Vite. Subclasses Kindling `Game` / `World` / `Component`, and registers its `DemoWorld` / `DemoChunk` in `KindlingTypes` (`game/src/engine/demo-world.ts`). Simulation is not Vue state; HUD is DOM over the canvas.
+
+## Design patterns
+
+How the code of `arc-director/`, `kindling/` and `game/` is written, and why. Rules marked **(lint)** are checked by `pnpm lint`; the rest are checked by reading. Each rule gives its reason, so a case the rule does not name can be decided the same way. "Never" is kept for rules with no exceptions. The `polish` skill (`.claude/skills/polish/SKILL.md`) is the method for checking code against them.
+
+### What every decision weighs
+
+Every choice of design, name or abstraction weighs all of these. None of them decides alone, and "less code" is only one of them.
+
+- Less code in the whole codebase.
+- Less code on the game developer's side.
+- Readability for the game developer, who reads the library to learn it.
+- Less public surface: every exported name is something to learn and to keep working.
+- Room to extend and adapt, for the library and for game developers.
+- The same shape in every language (C#, C++, TypeScript), so one design is learned once.
+
+When two of them pull apart, the game developer's side outweighs the library's side.
+
+### Dependencies
+
+- `arc-director` imports nothing from Kindling or the game. Kindling imports nothing from `arc-director` or the game. Only the game imports both. So each package can be used, tested and ported without the others. **(lint)**
+- The library reaches a game only through the host types in `host.ts`, never through a game class.
+- Simulation is never Vue state, so it runs, saves and is tested without a UI. Outside the game's UI, Vue is imported only for `reactive`, and only by a store: a module holding what the menus show, with the functions that change it (`lmStudio` and `inferenceSetup` in `director/inference.ts`, `quickBench` in `director/quick-bench.ts`). Game code and the UI read and write a store as a plain object, and the UI follows every change. The HUD's model is made `reactive` by the UI (`App.vue`), and the engine writes to it as a plain object. **(lint)**
+- Logic only the game needs stays in `game/`; general non-AI logic goes to Kindling.
+- A small function both packages need exists in both (`clamp`). A few lines twice costs less than a dependency between the two.
+
+### Names
+
+- Acronyms of 2 to 3 letters in capitals: `ID`, `HP`, `NPC`, `URL`, `UTC` (`NPCDirector`, `npcID`, `maxHP`); never `Id`, `Hp`, `Npc`, `Url`, `Utc`. Units are not acronyms (`Mb` ≠ `MB`, `Ms` ≠ `MS`). **(lint)**
+- Files are named as C# or C++ would name them. A file whose content is one class or one type, with at most what belongs to it, is PascalCase and named after it, exactly (`Persona.ts`, `SceneRTS.ts`, `NPCInput.ts`). Every other file is kebab-case: lowercase words joined by `-`, acronyms as plain lowercase words, no `_` (`sight.ts`, `game-verbs.ts`, `npc-input.ts`). A file that mixes functions, constants, types or classes is kebab-case, even when it centers on one class; it does too much (see Files). Folders are lowercase, kebab-case when more than one word (`prompt-snapshots/`). No two files share a name anywhere in the repo, ignoring case and `-`, except `index.ts` and `index.html`. When a name is taken, use the class it holds, or a folder or purpose word in front (`rts-types.ts`, `watch-score.ts`). A host class that would share a library class's name takes the `Demo` prefix; the library keeps the plain name. Config files are exempt from every naming rule: `package.json`, `tsconfig.json`, `.gitignore`, `vite.config.ts`, `eslint.config.ts` and the like. **(lint)**
+- Two-word type names whose second word stands alone as a variable (`director`, `runner`, `pool`). Story words: `Character`, `Mind`, `Collective`, `Persona`, `ArcRunner`; never `Actor`, `company`, `Author`, `Muse` or `Chorus`.
+- A boolean or a predicate reads as a question: `can`, `is` or `has` first, or a verb in the third person that cannot be read two ways (`thinksForItself`, `perceives`). A getter starts with `get`. Never a name that also reads as an action, a list or a getter (`commands(c)`, `follower(id)`, `setsOthersIdentities()`).
+- Builders: `with*` when a director has one of the thing (a second call reconfigures), `add*` when it can have many, `get*` for getters. Every built-in feature has its shortcut, written in the feature's own file (`declare module` plus an exported function) and installed once in `director/shortcuts.ts` (`withOwnMind`, `getOwnMind: featureGetter(…)`).
+- A rarely overridden setting gets a long, explicit name on purpose (`leaverKeepsMemory`, `explicitThinkAllowedInside`): it is read far more often than it is typed.
+- Names say what a thing is or does in the game's world, not its mechanism (`thinksForItself`, `perceives`, `takeAlong`). American spelling. No version suffixes (`V2`).
+- A word already in use keeps its meaning: "solo" is a character in no collective (`Cast.solo`, `soloCharacter`), so one of a collective thinking for itself for a while has its own mind (`withOwnMind`).
+- The gamemaster API is plural (one per level or server), though a game usually has one.
+- Module constants are UPPER_SNAKE (`MAX_CHANGES`, `WRITER_WORDS`); everything else camelCase or PascalCase.
+
+### Classes and access
+
+- Every member has its modifier (`public` too, not a public constructor). Private fields start with `_` and are named after the public member they back; private methods and accessors never do. Parameters never start with `_`. **(lint)**
+- Friend access only through lambdas the owner hands over in its constructor: `hand(this, { … } satisfies XFields)`, read with `internalsOf(x)`, one overload per class in `internals.ts`. Never `@internal`, never a public member made public only for another class.
+- `ArcDirector` is a facade: its parts (`Cast`, `Watches`, `Dispatcher`) are plain classes reached through `internalsOf(director)`; every public call stays on the director.
+- Behavior a game can switch on is a `Feature` subclass with hooks (`install`, the tick hooks, `runnerAdded`, `characterMoved`, `stepStarts`, `hostVerbStarted`, `perceives`, `watchKernels`, `promptPart`, `seen`, `toJSON` / `load` with a `saveKey`, …), configured through `configureFeature(Class, create, configure)`. A new extension point is a hook on `Feature`, never a branch in the core that names a feature.
+- A feature's settings are one `XOptions` type, kept as `_options` and merged by `configure(options)` (`SightOptions`, `OwnMindOptions`). An option handed over as `undefined` keeps its default, in every feature alike (`defined`). A built-in with tick hooks sets its `order`, so the library's sequence holds; a game's own run after.
+- Collaborators get what they need as one deps object (`RunnerDeps`, `MindDeps`), never a long list of parameters.
+- Every type a host writes or reads is exported from `index.ts` (`SightField`, `MemoryJSON`, `OwnMindOptions`).
+- An abstraction earns its place by the weights above. An interface with one implementation is kept only where a host or a port plugs in.
+
+### Types
+
+- Types over duck typing: a shape the library knows gets its type (`MindOwner.characters`), not a cast, and a property is never reached by its name as a string.
+- An exported object type is an `interface` (`extends` for what it adds to another), so Cursor and VS Code show each field's reference count above it; `type` only for unions, functions and mapped or derived types (`Omit<…>`). Every new object type is an interface.
+- A type reads at a glance, and its keys say what they are:
+
+  | Write | Not | Why |
+  | --- | --- | --- |
+  | `Record<Medium, number>` | | the key type says what the keys are |
+  | `{ readonly [id:string]:string }` | `Readonly<Record<string, string>>` | the key gets a name |
+  | `{ on:number; off:number }` | `Record<'on' \| 'off', number>` | two fields are plainer than a mapped union |
+  | `{ [m in Medium]?:X }` | `Partial<Record<Medium, X>>` | a utility type never wraps a `Record` |
+  | `Readonly<SomeInterface>`, `Partial<Pick<Spec, 'a' \| 'b'>>` | | a utility type over a named type reads as English |
+
+  A `Record` keyed by named types (`Record<Compass | WingSide, Cell>`) is fine. **(lint)**
+
+- Variants of a spec or an API are a union in TypeScript and subclasses in the ports.
+- A set of words a game adds to is a const object with a type of the same name (`Medium`, `SayTone`, `Channel`): `type Channel = (typeof Channel)[keyof typeof Channel] | (string & {})`, never a raw string.
+- Data that is a choice is a real `enum` (`MemorySharing`, `BearingMode`); tables of words or rows are readonly objects or arrays of rows (`AGREE`), data a port copies as it is.
+
+### Nothing and errors
+
+- `undefined` is the nothing of the library and of Kindling. `null` appears only where an outside API or JSON hands it over (the DOM, Three.js, a model's reply), and is turned into `undefined` right there; the one other `null` is the expression language's own value. One nothing is one check to write, and it is what C# and C++ have. Where nothing would mean two things, the second gets a name: a reserved word (`ModelRole.None`), a kind (`TransferKind`), or a method of its own (`stop` beside `steerToward`).
+- An exception means the code or the setup is wrong: a missing dependency, a broken invariant, a misused API. Anything normal play can cause (a blocked path, a refused verb, a reply that does not read) is a returned value with structure. Exceptions are never control flow.
+- The Arc, expression and JSON readers and the tool handlers throw for a reply that does not read, and the throw is caught where the reply is read, which returns it as a value. It never leaves a reader.
+- Errors carry structure (`ArcError(message, at, arg)`), and readers build words from the structure, never parse a message or a label back.
+
+### Functions
+
+- Guard clauses first, so the main path is not nested.
+- One level of work per function: it decides or it formats, it finds or it changes.
+- A function answers or changes, not both, unless its name says both.
+- No boolean or flag parameter that picks between two behaviors; that is two functions, or a callback (see Configuration).
+
+### Helpers and loops
+
+- The helpers in `arc-director/utils` are used wherever they fit, by the library and the game: `compact`, `sumBy`, `sum`, `avg`, `minBy`, `maxBy`, `sortBy`, `groupBy`, `partition`, `countBy`, `uniq`, `uniqBy`, `range`, `mapValues`, `pickBy`, `toMap`, `defined`, `getOrAdd`, `isEqual`, `clamp`, `round`, `upperFirst`, `lowerFirst`. They are plain functions, so they port as they are; there is no chaining wrapper, since arrays already chain.
+- A helper joins the list when it replaces about ten hand-written sites or several local copies. A function the language already has (`.at(-1)`, `??`, `structuredClone`, `??=`) is not copied.
+- A loop that computes one value is a helper call (`minBy(list, cost)`).
+- A loop stays a loop when it has side effects, leaves early, awaits, or runs every frame (physics, tick hooks): closures and intermediate arrays there are garbage every frame.
+- The game takes every helper from `arc-director/utils`, `clamp` included. Kindling uses native array methods and its own `clamp` in `core/math.ts`, since it imports nothing from the library.
+
+### Configuration
+
+- A behavior a game tunes per case is a `with*` feature taking a map of what triggers it (verb to arg name) and a callback that decides each case, with safe defaults (`withOwnMind({ on, when, mind, quiet })`), never one boolean.
+- Grouped fluent builders, `withX((x) => x.withFoo().withBar())`, only for configuration that is complex and varies; anything simpler is an object of fields. No forwarders on the big class.
+- A director's `.if(cond,` keeps its condition on the call line, each branch a bare `d => …` on its own line, and `);` alone.
+- Settings layers merge (`withMind` is the director's layer under each mind's own).
+
+### A new kind is a row
+
+- Every kind of a thing is a row in one table, and adding a kind is adding a row, nothing else: emotes (`EMOTES`), what a map can place (`THINGS`), how a room is furnished (`FURNISHINGS`). Code that handles the kinds reads the table and never names a kind.
+- Two switches over the same set of kinds are a table that has not been written yet.
+
+### Text a model reads
+
+- Text that names anyone is kept by id: `TextWithIDs` inside the library (even entries text, odd entries ids), `NamingText` from a host (a string, or a function handed `name`). Each mind shows it in its own names; no real id ever reaches a model. A model's words are read into ids once, as they are kept (`parseTextWithIDs`).
+- One person: the reader is an id too and is shown "you" (`character/person.ts`); a note keeps its `writer`, whose words for itself become its id. Nothing inside quotes or backticks changes.
+- Every change a model reads is trialed first (`scripts/trial.mjs`, judges re-checked by reading replies), guarded by the prompt snapshots (`UPDATE_SNAPSHOTS=1`, then every changed line read), and ends with an AI-log check.
+- Nested examples follow **Never show an LLM a nested example unindented** at the top, with its one exception; examples go through `showArc` for the mind's format, or say less.
+- A note that tells a mind what failed names the step and arg, never the text at fault (a quoted mistake is copied).
+
+### Data and saves
+
+- Records hold what is so, by id, with who knows it (`knownBy`) and who wrote it (`writer`) as fields, never as an order or a tag standing in for a field.
+- Saves are `toJSON` / static `fromJSON` (or a feature's `toJSON` / `load`). Below 1.0.0 nothing reads an older shape (no `legacy` branch, alias or coercion); from 1.0.0 on, semantic versioning decides.
+- One record per thing: shared data is held once and viewed (`MemoryPool.view`), never copied and merged back. A rewrite by some of those who know a record copies it for them first; the others keep it as it was.
+- What holds only while a fact the library tracks holds says so (`restsOn: { unknown: 'Bram' }` on a result, an event, a memory), and the code that ends the fact drops it (`Mind.forgetRestingOn`): never a watch or a poll per record.
+- Nothing ticks that can be worked out when read: a memory's strength fades from its `usedAt` (`strengthAt`), a feeling's level from when it was stirred, and a sighting finds its thing gone as the mind looks.
+- A setting a holder needs where it may have no mind (a character of a collective) is still a mind setting, resolved through the cast: its own mind's, its spec's `mind`, the director's, the library's (`MemoryHolding`).
+- A new stock word a model or the embeddings read (a feeling) is measured first: it must stand apart from the others in embedding space on several models, and tell apart words that were alike without it. A stock feeling is added only with the maintainer's yes.
+
+### Code and comments
+
+- Strict TypeScript, tabs, single quotes, braces always, `name:Type` with no space, explicit return types on methods, `satisfies` for handed objects, arrow callbacks with parentheses.
+- Doc comments say what a thing is or does in plain words, with `{@link}`; line comments say why, never what.
+- Both follow **Code says what is** at the top: a reason holds without its history ("so a small model does not copy it back", never "a 12B model copied it in 9 of 12 thinks").
+- Code and comments name no model, no person and no other game. A finding says "a 12B model"; the README may name other games.
+- No dead code in `game/`. No `@deprecated` before 1.0.0.
+- Chance in what a model reads is seeded (`seeded` in `random.ts`, by the game time where nothing else fits), never `Math.random`, so a run can be made again.
+
+### Files
+
+- A file splits when its parts change for different reasons, not when it is long. A long file with one reason to change stays whole.
+- Moving code into parts or features gets a net-zero line budget. File sizes are never noted in the code.
+
+### Tests
+
+- `node:test`, a test file beside its subject and named after it plus `.test` (`Persona.test.ts`) or its area (`talk.test.ts` holds `TalkFeature`'s), `describe` per subject and `it` named as the behavior in a sentence.
+- A test is of behavior that is built, and its name says the behavior, never a plan step or what changed.
+- Snapshots and the conformance corpus (`src/conformance/*.json`) are rewritten with `UPDATE_SNAPSHOTS=1`; every row that changes is read before it is kept.
+- No visual unit tests; visuals are checked by screenshots.
 
 ## Kindling (rough)
 
 Unity-shaped, not Unity. `@arc-director/kindling` owns the canvas, `Renderer`, RAF loop, and scene (`world.native`). Hosts **subclass** `Game` / `World` / `Component` and fill in `KindlingTypes` so `go.world` and chunks come back as their own types; they do not own this package. Identity on a GameObject is `id`. Deeper API: `kindling/README.md`. Playground: `pnpm --filter @arc-director/kindling dev` → `http://localhost:5174/`.
 
-### Types
+### Kindling types
 
 | Type | Role |
 |------|------|
@@ -50,7 +199,7 @@ Unity-shaped, not Unity. `@arc-director/kindling` owns the canvas, `Renderer`, R
 | `BoxCollider` | XZ AABB, or an upright cylinder (`shape: 'cylinder'`, diameter `size.x`) for static round obstacles; `solid` / `isTrigger` / `pad` (shove). |
 | `Terrain` / `Chunk` / `ChunkStreamer` | `world.terrain`: every chunk of the scene registered (tiles readable loaded or not), `sample` (what physics and routes stand on), covers, and loading. The streamer loads chunks near `StreamingAnchor`s and within a `Camera`'s `sight` (out to the fog), and parks far `ChunkBound` objects. |
 | `Camera` / `Light` / `MeshRenderer` | View. Renderer finds the first enabled `Camera`. |
-| `Renderer` | WebGL, fog/hemi/fill/sun look, resize. Null when headless. |
+| `Renderer` | WebGL, fog/hemi/fill/sun look, resize. `undefined` when headless. |
 | `Audio` | Procedural mixer on `world.audio`. Scores + HRTF stereo SFX, no sample files. Silent when headless. |
 | `captureWorld` / `saveWorld` / `restoreWorld` | Saves: fields listed in `static saved`, diffed against the freshly built scene, each chunk against its own first load. Objects the scene lacks rebuild from `GameObject.recipe`. |
 

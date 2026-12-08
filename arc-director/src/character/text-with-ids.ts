@@ -1,3 +1,4 @@
+import { upperFirst } from '../text.js';
 /**
  * Text that names characters, things and places by id, as memories, heard lines, results and events keep it: even
  * entries are plain text, odd entries ids (`['', 'npc_3', ' last saw ', 'npc_17', ' at the ', 'well_2', '.']`). The
@@ -128,5 +129,5 @@ export function displayName(name:string, character?:boolean):string {
 	if (character === undefined) {
 		return words.join(' ');
 	}
-	return words.map((word) => (/^[A-Z]+$/.test(word) ? word : character ? word.charAt(0).toUpperCase() + word.slice(1) : word.toLowerCase())).join(' ');
+	return words.map((word) => (/^[A-Z]+$/.test(word) ? word : character ? upperFirst(word) : word.toLowerCase())).join(' ');
 }

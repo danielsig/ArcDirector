@@ -12,7 +12,7 @@ export const PREFILL_MARKER = '§PREFILL§';
 const TURN_OPEN_TOKENS = ['<|start|>', '<|im_start|>', '<|start_header_id|>', '<start_of_turn>', '<|turn>', '<｜Assistant｜>'];
 
 /** Each model's skip prefill, by modelKey. */
-const prefillByModelKey = new Map<string, string | null>();
+const prefillByModelKey = new Map<string, string | undefined>();
 
 export type PromptTemplateMessage = {
 	role:'system' | 'user' | 'assistant';
@@ -56,7 +56,7 @@ function templateParts(generation:string, withAssistant:string):{ asstHeader:str
  * Harmony `to=user` wins over reasoning-tag detection (LM Studio may inject those when
  * reasoning is on).
  */
-export function prefillFromTemplates(generation:string, withAssistant:string):string | null {
+export function prefillFromTemplates(generation:string, withAssistant:string):string | undefined {
 	const { asstHeader, genTail } = templateParts(generation, withAssistant);
 	if (/to=user/i.test(asstHeader)) {
 		return asstHeader;
@@ -68,18 +68,18 @@ export function prefillFromTemplates(generation:string, withAssistant:string):st
 	if (asstHeader && asstHeader !== genTail) {
 		return asstHeader;
 	}
-	return null;
+	return undefined;
 }
 
 export function clearAssistantReasoningCache():void {
 	prefillByModelKey.clear();
 }
 
-/** The skip prefill ({@link prefillFromTemplates}) from `modelKey`'s prompt template, cached by `modelKey`; null when the template cannot be read. */
+/** The skip prefill ({@link prefillFromTemplates}) from `modelKey`'s prompt template, cached by `modelKey`; undefined when the template cannot be read. */
 export async function resolveAssistantPrefill(
 	applyPromptTemplate:ApplyPromptTemplate,
 	modelKey?:string,
-):Promise<string | null> {
+):Promise<string | undefined> {
 	if (modelKey !== undefined && prefillByModelKey.has(modelKey)) {
 		return prefillByModelKey.get(modelKey)!;
 	}
@@ -99,7 +99,7 @@ export async function resolveAssistantPrefill(
 		return skip;
 	}
 	catch {
-		return null;
+		return undefined;
 	}
 }
 

@@ -34,6 +34,7 @@ import { sleep } from '../turn.js';
 import { internalsOf } from '../internals.js';
 import { MemorySharing } from '../memory/store.js';
 import { stablePrefix } from '../mind/prompt.js';
+import { uniq } from '../utils/collections.js';
 
 type Ctx = { id:string };
 
@@ -502,7 +503,7 @@ describe('command(who)', () => {
 			calls.some((c) => c.character.id === 'Mira' && String(c.args.target) === 'WestGate')
 			&& calls.some((c) => c.character.id === 'Tomas' && String(c.args.target) === 'EastGate')
 		));
-		const goals = { Mira: 'WestGate', Tomas: 'EastGate' } as Record<string, string>;
+		const goals = { Mira: 'WestGate', Tomas: 'EastGate' } as { [id:string]:string };
 		assert.ok(calls.filter((c) => c.verb === 'go_to').every((c) => String(c.args.target) === goals[c.character.id]), 'each keeps its own order');
 		director.dispose();
 	});
@@ -906,7 +907,7 @@ describe('commander pointer and sticky command', () => {
 		await party.mind.perform({ verb: 'set_identity', args: { traits: ['steady'] } }, party.voice);
 		assert.deepEqual(party.character('Wisp')!.persona.identity.traits, ['steady'], 'who speaks changes');
 		assert.equal(party.persona.identity.traits, undefined);
-		party.commander = null;
+		party.commander = undefined;
 		await party.mind.thinkNow({ enact: false });
 		assert.match(prompt, /You are DawnParty\. Role: Party\./);
 		director.dispose();
@@ -973,7 +974,7 @@ describe('commander pointer and sticky command', () => {
 		it(`${name} aborts the in-flight thought`, async () => {
 			const h = await hangingDawn();
 			abort(h);
-			assert.equal(await h.pending, null);
+			assert.equal(await h.pending, undefined);
 			assert.equal(h.calls.length, 0);
 			h.release();
 			h.director.dispose();
@@ -1137,7 +1138,7 @@ describe('commander pointer and sticky command', () => {
 		director.dispose();
 	});
 
-	it('vacates the commander on commander = null', async () => {
+	it('vacates the commander on commander = undefined', async () => {
 		const vacant:{ collective:string; character:string }[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
@@ -1157,9 +1158,9 @@ describe('commander pointer and sticky command', () => {
 			})
 			.connect();
 		const guards = director.collective('Guards')!;
-		guards.commander = null;
+		guards.commander = undefined;
 		assert.deepEqual(vacant, [{ collective: 'Guards', character: 'Captain' }]);
-		assert.equal(guards.commander, null);
+		assert.equal(guards.commander, undefined);
 		director.dispose();
 	});
 });
@@ -1369,7 +1370,7 @@ describe('transfers', () => {
 		assert.equal(dawn.character('Tom'), undefined);
 		assert.equal(dusk.laws.find((law) => law.name === 'Tom.flee'), flee);
 		assert.equal(tom.liveArc, true);
-		tom.collective = null;
+		tom.collective = undefined;
 		assert.equal(tom.laws[0], flee);
 		assert.equal(flee.name, 'flee');
 		assert.equal(tom.mind?.owner, tom);
@@ -1388,7 +1389,7 @@ describe('transfers', () => {
 		tom.collective = dawn;
 		assert.deepEqual(events(dawn.mind), ['Tom joined']);
 		void tom.enact(parseArc('go_to(Keep)', tom.verbs));
-		tom.collective = null;
+		tom.collective = undefined;
 		assert.ok(events(dawn.mind).includes('Tom left'));
 		assert.match(events(tom.mind!).join('\n'), /You left DawnParty\. You are still doing what DawnParty gave you: go_to\(Keep\)\./);
 		release();
@@ -1417,7 +1418,7 @@ describe('transfers', () => {
 		assert.ok(dawn.addLaw({ name: 'Tom.rally', watch: 'some(units.filter(u => u.busy))', arc: 'wait()' }));
 		tom.collective = dusk;
 		assert.deepEqual(dusk.laws.map((law) => law.name), ['Tom.flee', 'Tom.rally']);
-		tom.collective = null;
+		tom.collective = undefined;
 		assert.deepEqual(tom.laws.map((law) => law.name), ['flee']);
 		assert.match(tom.mind!.events().map((e) => e.text).join('\n'), /laws that only work in a group are gone: rally/);
 		release();
@@ -1444,7 +1445,7 @@ describe('transfers', () => {
 			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
 			.addFake({ chat: () => {
 				const hive = director.collective('Hive')!;
-				hive.commander = hive.character('Tomas') ?? null;
+				hive.commander = hive.character('Tomas');
 				return { content: 'wait(seconds=1)', toolCalls: [] };
 			} })
 			.withVerbs((v) => v.addStock()
@@ -1458,7 +1459,7 @@ describe('transfers', () => {
 			.connect();
 		void director.collective('Hive')!.mind.tick(1);
 		await waitFor(() => events.some((event) => event.kind === 'end'));
-		assert.deepEqual([...new Set(events.map((event) => event.who))], ['Mira']);
+		assert.deepEqual(uniq(events.map((event) => event.who)), ['Mira']);
 		director.dispose();
 	});
 
@@ -1669,7 +1670,7 @@ describe('transfers', () => {
 		assert.equal(hive.commander?.id, 'Mira');
 		down = true;
 		director.tick(0.1);
-		assert.equal(hive.commander, null);
+		assert.equal(hive.commander, undefined);
 		assert.deepEqual(vacated, ['Mira']);
 		director.dispose();
 	});
@@ -1685,7 +1686,7 @@ describe('transfers', () => {
 			} })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['offer', 'wait'], tools: [] })
-			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined, canOffer: () => true }, routes: { getNeighbors: () => [], steerToward: () => true }, isItem: (name:string) => name === 'gold' } as never)
+			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined, canOffer: () => true }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined }, isItem: (name:string) => name === 'gold' } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
@@ -1732,7 +1733,7 @@ describe('transfers', () => {
 			.addFake({ chat: () => ({ content: replies.shift() ?? 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(kit)
-			.withWorld({ find: (id:string) => (id === 'Keep' ? {} : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true } } as never)
+			.withWorld({ find: (id:string) => (id === 'Keep' ? {} : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
@@ -1753,7 +1754,7 @@ describe('transfers', () => {
 			} })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['law', 'wait'], tools: [] })
-			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true } } as never)
+			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
@@ -1774,7 +1775,7 @@ describe('transfers', () => {
 			} })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['wait'], tools: [] })
-			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true } } as never)
+			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 }, pinnedWatches: { fallen: 'isHurt(me)', calm: 'count(others) == 0' } })
@@ -1796,7 +1797,7 @@ describe('transfers', () => {
 			} })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['go_to', 'wait'], tools: [] })
-			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true } } as never)
+			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 }, memories: [{ text: 'I last saw Cobweb: 5m in front of me', tags: ['seen:Cobweb', 'Cobweb', 'seen'], category: 'semantic' }] })
@@ -1828,7 +1829,7 @@ describe('transfers', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit({ verbs: ['command', 'law', 'wait', 'go_to', 'say'], tools: [] })
-			.withWorld({ find: (id:string) => (['Mira', 'Tomas', 'Keep'].includes(id) ? id : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true } } as never)
+			.withWorld({ find: (id:string) => (['Mira', 'Tomas', 'Keep'].includes(id) ? id : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
 			.withKernels(kernels())
 			.withContext((id) => ({ id }))
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['command', 'law', 'wait', 'go_to', 'say'], tools: [] }, commander: 'Mira', maxLaws: 1, characters: { Mira: {}, Tomas: {} } })
@@ -1881,7 +1882,7 @@ describe('transfers', () => {
 	});
 
 	it('keeps the good steps of a reply and sends back only the bad, shown only what stands', async () => {
-		const stage = async (replies:string[], retries:number):Promise<{ arc:Arc | null; asked:{ last:string; before:string }[]; hive:Collective<Ctx>; director:ArcDirector<Ctx> }> => {
+		const stage = async (replies:string[], retries:number):Promise<{ arc:Arc | undefined; asked:{ last:string; before:string }[]; hive:Collective<Ctx>; director:ArcDirector<Ctx> }> => {
 			const asked:{ last:string; before:string }[] = [];
 			const kit = { verbs: ['command', 'law', 'wait'], tools: [] };
 			const director = await new ArcDirector<Ctx>()
@@ -2068,16 +2069,16 @@ describe('transfers', () => {
 		assert.equal(tom.collective, dawn);
 		const fresh = new Mind<Ctx>({ rank: 5 });
 		tom.mind = fresh;
-		assert.equal(tom.collective, null);
+		assert.equal(tom.collective, undefined);
 		assert.equal(tom.mind, fresh);
 		assert.equal(fresh.owner, tom);
 		assert.ok(director.minds().includes(fresh));
-		tom.mind = null;
-		assert.equal(tom.mind, null);
+		tom.mind = undefined;
+		assert.equal(tom.mind, undefined);
 		assert.equal(fresh.attached, false);
 		tom.collective = dawn;
-		tom.collective = null;
-		assert.equal(tom.mind, null);
+		tom.collective = undefined;
+		assert.equal(tom.mind, undefined);
 		assert.deepEqual(director.minds().map((m) => m.id), ['DawnParty', 'DuskParty']);
 		release();
 		director.dispose();
@@ -2097,8 +2098,8 @@ describe('transfers', () => {
 		const { director, release, dawn } = await stage({ vacant });
 		const commander = dawn.commander!;
 		dawn.tagCharacters([commander], 'Point');
-		commander.collective = null;
-		assert.equal(dawn.commander, null);
+		commander.collective = undefined;
+		assert.equal(dawn.commander, undefined);
 		assert.deepEqual(vacant, ['DawnParty:Dawn']);
 		assert.deepEqual(commander.tags, []);
 		release();
@@ -2110,9 +2111,9 @@ describe('transfers', () => {
 		tom.collective = dawn;
 		director.removeCollective('DawnParty');
 		assert.equal(director.collective('DawnParty'), undefined);
-		assert.equal(tom.collective, null);
+		assert.equal(tom.collective, undefined);
 		assert.equal(tom.mind?.owner, tom);
-		assert.equal(director.character('Wisp')?.mind, null);
+		assert.equal(director.character('Wisp')?.mind, undefined);
 		release();
 		director.dispose();
 	});
@@ -2120,7 +2121,7 @@ describe('transfers', () => {
 
 describe('hearing', () => {
 	/** Bodies on a line; talk carries 2 paces. A hive with no commander, and a party whose commander is Dawn. */
-	async function stage(at:Record<string, number>) {
+	async function stage(at:{ [id:string]:number }) {
 		const talk = new TalkFeature<Ctx>({
 			inRange: (a, b) => Math.abs((at[a] ?? 1e9) - (at[b] ?? -1e9)) <= 2,
 			others: (speaker) => Object.keys(at).filter((id) => id !== speaker),
@@ -2289,7 +2290,7 @@ describe('what each character knows', () => {
 		assert.match(own.events().map((e) => e.text).join('\n'), /Tell no one/, 'it hears for itself now');
 		assert.equal(street.mind.events().some((e) => /Tell no one/.test(e.text)), false);
 		street.command([bob, director.character('Ann')!], [{ verb: 'wait', args: { seconds: 5 } }]);
-		assert.equal(bob.arc, null, 'its collective orders it no more');
+		assert.equal(bob.arc, undefined, 'its collective orders it no more');
 		assert.match(street.promptSection?.(street.mind) ?? '', /Bob \(on its own\)/);
 		await own.thinkNow({ now: 3, enact: false });
 		runners.takeOwnMind(bob);
@@ -2366,7 +2367,7 @@ describe('what each character knows', () => {
 		const seven = borg.character('Seven')!;
 		internalsOf(borg).runners.giveOwnMind(seven);
 		assert.ok(seven.persona.memory.all().some((r) => r.text.includes('shuttle')), 'shared: what any of them knows');
-		seven.collective = null;
+		seven.collective = undefined;
 		kept.push(...seven.persona.memory.all().map((r) => r.text));
 		assert.deepEqual(kept, ['Resistance is futile'], 'leaving, the doctrine the game picked, and not the shuttle');
 		borg.dispose();
@@ -2453,8 +2454,8 @@ describe('what each character knows', () => {
 		const { director, talk, knows } = await stage(['Joe|Bob']);
 		talk.say('Joe', 'The vault key is under the third stone.', 'Bob', 1);
 		await director.collective('Street')!.mind.thinkNow({ now: 2, enact: false });
-		director.character('Bob')!.collective = null;
-		director.character('Ann')!.collective = null;
+		director.character('Bob')!.collective = undefined;
+		director.character('Ann')!.collective = undefined;
 		assert.notDeepEqual(knows('Bob', 'the vault key', 'vault'), [], 'Bob heard it');
 		assert.deepEqual(knows('Ann', 'the vault key', 'vault'), [], 'Ann was out of earshot');
 		director.dispose();
@@ -2464,8 +2465,8 @@ describe('what each character knows', () => {
 		const { director, talk, threads } = await stage(['Joe|Bob']);
 		talk.say('Joe', 'The vault key is under the third stone.', 'Bob', 1);
 		await director.collective('Street')!.mind.thinkNow({ now: 2, enact: false });
-		director.character('Bob')!.collective = null;
-		director.character('Ann')!.collective = null;
+		director.character('Bob')!.collective = undefined;
+		director.character('Ann')!.collective = undefined;
 		for (let i = 0; i < 8; i++) {
 			director.tick(1);
 			await sleep(10);
@@ -2622,7 +2623,7 @@ describe('a collective with no commander', () => {
 
 describe('a collective under arcFormat schema', () => {
 	it('sends the same reply schema string as a character, and issues JSON', async () => {
-		const sent:Record<string, string> = {};
+		const sent:{ [id:string]:string } = {};
 		const prompts:string[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.withMind({ arcFormat: 'schema' })

@@ -5,13 +5,14 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import { Feature, type FeatureTick } from '../director/Feature.js';
 import { internalsOf } from '../internals.js';
 import type { MindSettings } from '../mind/mind.js';
+import { defined } from '../utils/collections.js';
 
 /** What `withOwnMind`'s `when` is asked, as `by` starts `verb` on `character`, one of a collective's characters. */
 export type OwnMindCase<TCtx = unknown> = { by:ArcRunner<TCtx>; character:Character<TCtx>; verb:string; step:Step };
 
 export type OwnMindOptions<TCtx = unknown> = {
 	/** Which arg of which verb names the character: `{ say: 'to', offer: 'to', give: 'to', kidnap: 'victim' }`. */
-	on?:Readonly<Record<string, string>>;
+	on?:{ readonly [key:string]:string };
 	/** Whether it gets a mind of its own, as `by` starts `verb` on it. With no `when`, never. */
 	when?:(named:OwnMindCase<TCtx>)=>boolean;
 	/** The mind it thinks with on its own, where its spec gives none (a crowd extra's gives none). */
@@ -27,14 +28,14 @@ export type OwnMindOptions<TCtx = unknown> = {
  * due (a rethink aside), and what it held moves back (`Runners.takeOwnMind`). Install with `withOwnMind`.
  */
 export class OwnMindFeature<TCtx = unknown> extends Feature<TCtx> {
-	private _options:OwnMindOptions<TCtx> & { on:Readonly<Record<string, string>>; quiet:number } = { on: {}, quiet: 30 };
+	private _options:OwnMindOptions<TCtx> & { on:{ readonly [key:string]:string }; quiet:number } = { on: {}, quiet: 30 };
 	/** When a verb last named each character that thinks for itself in its collective; one it has no time for (a loaded save's), when it first saw it. */
 	private readonly _named = new Map<string, number>();
 
 	public override readonly order = 50;
 
 	public configure(options:OwnMindOptions<TCtx>):this {
-		this._options = { ...this._options, ...options };
+		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
 

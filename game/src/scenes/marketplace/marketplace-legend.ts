@@ -14,7 +14,7 @@ function furnish(def:string, extra:Partial<EntityLegend> = {}):EntityLegend {
 	return { kind: 'entity', def, over: 'P', ...extra };
 }
 
-export const MARKETPLACE_LEGEND:Record<string, TerrainLegend | EntityLegend> = {
+export const MARKETPLACE_LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
 	'#': { def: 'wall', height: 2, blocked: true },
 	'.': { def: 'floor', height: 0 },
 	'"': { def: 'grass', height: 0 },

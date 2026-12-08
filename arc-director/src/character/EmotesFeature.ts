@@ -11,6 +11,7 @@ import type { NamingText } from './text-with-ids.js';
 import { EmoteKind, EmotePart, type EmoteArgs, type EmoteCall, type EmoteDef, type EmotesOptions, type ShownEmote, type WithEmote } from './emote-types.js';
 import type { ArcRunner } from './arc-runner.js';
 import { Character } from './Character.js';
+import { uniq } from '../utils/collections.js';
 
 /** The action that ends every emote a character shows, and a target a model gives where it means none. */
 export const NO_EMOTE = 'none';
@@ -38,7 +39,7 @@ interface Invitation {
 export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	private _options:EmotesOptions<TCtx> | undefined;
 	/** What the emotes take besides, all of them together: args of `emote`. */
-	private _args:Readonly<Record<string, ArgSpec>> = {};
+	private _args:{ readonly [arg:string]:ArgSpec } = {};
 	/** What each character shows, by part. */
 	private readonly _shown = new Map<string, Map<EmotePart, ShownEmote>>();
 	/** Each character's own invitation, while it waits. */
@@ -179,12 +180,12 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Only what is held: a move made once is made again by its step. */
-	public override toJSON():JsonValue | undefined {
+	public override toJSON():unknown {
 		const held = [...this._shown].flatMap(([id, shown]) => [...shown.values()]
 			.filter(({ until, isWaiting }) => until === undefined && !isWaiting)
 			.map(({ action, target, args, partnerArgs }) => ({
 				id, action, ...target === undefined ? {} : { target },
-				...args ? { args: args as Record<string, JsonValue> } : {}, ...partnerArgs ? { partnerArgs: partnerArgs as Record<string, JsonValue> } : {},
+				...args ? { args } : {}, ...partnerArgs ? { partnerArgs } : {},
 			})));
 		return held.length > 0 ? held : undefined;
 	}
@@ -436,8 +437,8 @@ function argSpec(arg:readonly string[] | VerbArgKind | ArgSpec):ArgSpec {
 }
 
 /** Every arg of `emotes` by name, of the one kind they all give it, taking any word one of them takes. */
-function argsOf<TCtx>(emotes:Readonly<Record<string, EmoteDef<TCtx>>>):Record<string, ArgSpec> {
-	const out:Record<string, ArgSpec> = {};
+function argsOf<TCtx>(emotes:{ readonly [emote:string]:EmoteDef<TCtx> }):{ [arg:string]:ArgSpec } {
+	const out:{ [arg:string]:ArgSpec } = {};
 	for (const [name, { args = {} }] of Object.entries(emotes)) {
 		for (const [key, arg] of Object.entries(args)) {
 			const spec = argSpec(arg);
@@ -446,14 +447,14 @@ function argsOf<TCtx>(emotes:Readonly<Record<string, EmoteDef<TCtx>>>):Record<st
 				throw new Error(`withEmotes: ${name}'s arg '${key}' is ${had ? `a ${argBase(had.kind)} in another emote` : 'an arg of emote'}`);
 			}
 			// Bounds are each emote's own, checked as it is done.
-			out[key] = { kind: spec.kind, ...spec.names && (!had || had.names) ? { names: [...new Set([...had?.names ?? [], ...spec.names])] } : {} };
+			out[key] = { kind: spec.kind, ...spec.names && (!had || had.names) ? { names: uniq([...had?.names ?? [], ...spec.names]) } : {} };
 		}
 	}
 	return out;
 }
 
 /** Of `given`, what `emote` takes; or why one of them is not what it takes. */
-function ownArgs<TCtx>(emote:EmoteDef<TCtx>, given:Readonly<Record<string, unknown>>):{ args:EmoteArgs; problem?:string } {
+function ownArgs<TCtx>(emote:EmoteDef<TCtx>, given:{ readonly [arg:string]:unknown }):{ args:EmoteArgs; problem?:string } {
 	const own = Object.entries(emote.args ?? {}).flatMap(([key, arg]):[string, StepArg, ArgSpec][] => {
 		const value = given[key] as StepArg | undefined;
 		return value === undefined ? [] : [[key, value, argSpec(arg)]];

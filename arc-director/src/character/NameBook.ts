@@ -1,5 +1,6 @@
 import type { Sighting } from '../perception/perception-types.js';
 import { displayName, personOf, voiceOf } from './text-with-ids.js';
+import { compact } from '../utils/collections.js';
 
 /** What a mind knows about a character it is about to name. `id` is the only identifier; the name is the mind's own. */
 export type NameTarget = {
@@ -59,17 +60,17 @@ export type Naming = { seen?:boolean; faced?:boolean; character?:boolean };
 export type Heard = { face?:boolean; named?:boolean };
 
 export type NameBookJSON = {
-	rows:Record<string, NameRow>;
+	rows:{ [key:string]:NameRow };
 	/** Every name given to an id the book still names, old ones included, so a model's old word still resolves. */
-	names:Record<string, string>;
+	names:{ [key:string]:string };
 	/** Each vague label held now, by id ({@link NameBook.vague}). */
-	vague?:Record<string, string>;
+	vague?:{ [key:string]:string };
 	/** The ids named or labeled that are characters, as each was when named. */
 	characters?:string[];
 	/** What it learned of each id ({@link NameBook.learn}). */
-	knows?:Record<string, Knows[][]>;
+	knows?:{ [key:string]:Knows[][] };
 	/** The word its mind last wrote for each id ({@link NameBook.read}). */
-	wrote?:Record<string, string>;
+	wrote?:{ [key:string]:string };
 };
 
 /**
@@ -375,7 +376,7 @@ export class NameBook {
 			return id.slice(UNKNOWN.length);
 		}
 		const wrote = this._wrote.get(id);
-		const labels = [this._vague.get(id), this.voiceLabel(id)].filter((label) => label !== undefined);
+		const labels = compact([this._vague.get(id), this.voiceLabel(id)]);
 		return labels.find((label) => label === wrote) ?? this._rows.get(id)?.name ?? (wrote === undefined ? labels[0] : undefined) ?? id;
 	}
 

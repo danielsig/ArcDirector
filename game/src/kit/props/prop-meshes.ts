@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { bevelBox, create, lathe, meshReady, tube, type ProfilePoint } from '@arc-director/kindling';
+import { range } from 'arc-director/utils';
 import { PALETTE, thatchMat, toon } from '../../render/toon';
 import { BROOM_LEAN, TABLE_TOP, type PropID } from './dressing-plan';
 import { WINDOW } from '../walls/thin-wall';
@@ -365,7 +366,7 @@ const LEG_Z = -0.3;
 const barrowLeg = box(0.045, UNDER_TUB, 0.045);
 
 function wheelbarrow():PropPart[] {
-	const spokes = Array.from({ length: 6 }, (element, i) => at('barrow-spoke', wheelSpoke, woodDark, 0, WHEEL_R, 0.62, (i / 6) * Math.PI * 2));
+	const spokes = range(6).map((i) => at('barrow-spoke', wheelSpoke, woodDark, 0, WHEEL_R, 0.62, (i / 6) * Math.PI * 2));
 	return [
 		at('barrow-tub', barrowTub, barrowTubMat),
 		at('barrow-rim', wheelRim, iron, 0, WHEEL_R, 0.62),

@@ -123,8 +123,8 @@ describe('bearing modes', () => {
 });
 
 describe('size and reach', () => {
-	const poses:Record<string, Pose> = { Ann: { point: [0, 0] }, Bo: { point: [2, 0], size: 0.5 }, Tower: { point: [10, 0], size: 4 } };
-	const reaches:Record<string, number> = { Sword: 2, steal: 1.5 };
+	const poses:{ [name:string]:Pose } = { Ann: { point: [0, 0] }, Bo: { point: [2, 0], size: 0.5 }, Tower: { point: [10, 0], size: 4 } };
+	const reaches:{ [name:string]:number } = { Sword: 2, steal: 1.5 };
 	const world:HostWorld<string> = {
 		find: (id) => id,
 		geometry: { axes: Axes.Plane, getPose: (id) => poses[id], getReach: (who, using) => (using === undefined ? 1 : reaches[using] ?? 1) },

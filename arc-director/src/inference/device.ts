@@ -1,8 +1,10 @@
+import { maxBy } from '../utils/collections.js';
+
 /**
  * How much memory this device's GPU has for a browser model. Browsers never tell, so it is estimated from the GPU's
  * name (WebGL's renderer string) and the system RAM (`navigator.deviceMemory`): a discrete card's own memory, half
  * the RAM for an integrated GPU (what Windows lends one), most of it for a Mac's unified memory. Unknown (Safari's
- * bare "Apple GPU", Firefox's blurred names) is null.
+ * bare "Apple GPU", Firefox's blurred names) is undefined.
  */
 export type GPUMemory = {
 	/** Gigabytes a model and the game's rendering share. */
@@ -35,7 +37,7 @@ const CARDS:[RegExp, number, number?][] = [
 const INTEGRATED = /Radeon\S*\s+(\d{3}M\s+)?Graphics|Radeon Vega|Intel.*(UHD|Iris|HD Graphics|Arc\S* Graphics)|Adreno|Mali|PowerVR/;
 
 /** The least RAM an Apple chip ships with, for when the browser does not say: by tier, and base chips from the M4 on. */
-const APPLE_RAM:Record<string, number> = { Pro: 16, Max: 32, Ultra: 64 };
+const APPLE_RAM:{ [key:string]:number } = { Pro: 16, Max: 32, Ultra: 64 };
 
 function appleRAM(chip:string, tier:string | undefined):number {
 	return tier ? APPLE_RAM[tier] : Number(chip.slice(1)) >= 4 ? 16 : 8;
@@ -44,16 +46,16 @@ function appleRAM(chip:string, tier:string | undefined):number {
 /** macOS lends the GPU about this much of the unified memory. */
 const APPLE_GPU_SHARE = 0.7;
 
-/** The estimate for this device, or null when it cannot be told. */
-export function gpuMemory():GPUMemory | null {
+/** The estimate for this device, or undefined when it cannot be told. */
+export function gpuMemory():GPUMemory | undefined {
 	const nav = (globalThis as { navigator?:{ deviceMemory?:number } }).navigator;
 	return memoryOf(rendererName(), nav?.deviceMemory);
 }
 
 /** The estimate for GPU `name` (a WebGL renderer string) on a device with `ramGB` of system RAM, if known. */
-export function memoryOf(name:string | undefined, ramGB?:number):GPUMemory | null {
+export function memoryOf(name:string | undefined, ramGB?:number):GPUMemory | undefined {
 	if (!name) {
-		return null;
+		return undefined;
 	}
 	const apple = /Apple (M\d+)(?: (Pro|Max|Ultra))?/.exec(name);
 	if (apple) {
@@ -67,20 +69,18 @@ export function memoryOf(name:string | undefined, ramGB?:number):GPUMemory | nul
 	if (INTEGRATED.test(name) && ramGB) {
 		return { gb: ramGB / 2, gpu: gpuName(name), shared: true };
 	}
-	return null;
+	return undefined;
 }
 
 /**
  * The biggest of `models` that fits this device with `spareGB` left over for the game's rendering, or undefined when
  * none fits or the device cannot be told.
  */
-export function fittingModel<T extends { memoryGB:number }>(models:readonly T[], memory:GPUMemory | null, spareGB = 1):T | undefined {
+export function fittingModel<T extends { memoryGB:number }>(models:readonly T[], memory?:GPUMemory, spareGB = 1):T | undefined {
 	if (!memory) {
 		return undefined;
 	}
-	return models
-		.filter((m) => m.memoryGB + spareGB <= memory.gb)
-		.sort((a, b) => b.memoryGB - a.memoryGB)[0];
+	return maxBy(models.filter((m) => m.memoryGB + spareGB <= memory.gb), (m) => m.memoryGB);
 }
 
 /** The GPU's name from an ANGLE renderer string: "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 (0x…) Direct3D11 …)". */

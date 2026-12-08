@@ -1,4 +1,5 @@
 import { THREE, MeshRenderer, Time, crouch, humanBone, reach, type Hand, Appearance, POSE_SECONDS, aheadOf, heightOf, pointOn, PoseMove } from './pose-body';
+import { clamp } from 'arc-director/utils';
 
 /** A give or take, as shares of its `POSE_SECONDS`: the hand is out by `REACH_OUT`, held there until `REACH_HOLD`, back at the end. */
 const REACH_OUT = 0.28;
@@ -64,9 +65,9 @@ export class Take extends PoseMove {
 		const away = to.length();
 		// Positive when the thing is to the left.
 		const side = away > 1e-3 ? Math.atan2(ahead.x * to.z - ahead.z * to.x, ahead.x * to.x + ahead.z * to.z) * -1 : 0;
-		const low = THREE.MathUtils.clamp((TAKE_LOW * height - (target.y - p.y)) / (TAKE_LOW * height), 0, 1);
+		const low = clamp((TAKE_LOW * height - (target.y - p.y)) / (TAKE_LOW * height), 0, 1);
 		const hand:Hand = side > 0.4 ? 'left' : 'right';
-		crouch(root, { drop: low * TAKE_DROP * height, lean: low * TAKE_LEAN, twist: THREE.MathUtils.clamp(side, -TAKE_TWIST, TAKE_TWIST) }, weight);
+		crouch(root, { drop: low * TAKE_DROP * height, lean: low * TAKE_LEAN, twist: clamp(side, -TAKE_TWIST, TAKE_TWIST) }, weight);
 		// Step in as far as the bent body's arm still falls short.
 		const stepIn = away > 1e-3 ? Math.min(TAKE_STEP, shortfall(root, hand, target, to.clone().normalize())) : 0;
 		if (stepIn > 0) {

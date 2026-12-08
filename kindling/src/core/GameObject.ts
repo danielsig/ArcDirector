@@ -22,7 +22,7 @@ export class GameObject {
 	public id:string;
 	public name:string;
 	public transform:Transform;
-	public world:WorldType | null = null;
+	public world:WorldType | undefined;
 	/** How the host rebuilds this object when a save has it and a fresh scene does not. JSON data only. */
 	public recipe:unknown;
 	/**
@@ -33,7 +33,7 @@ export class GameObject {
 	public timeScale = 1;
 
 	private _stopUntil = 0;
-	private _parent:GameObject | null = null;
+	private _parent:GameObject | undefined;
 	private readonly _children:GameObject[] = [];
 	private readonly _comps:Component[] = [];
 	/** What {@link getComponent} found for each type asked, none included, until a component is added or removed. */
@@ -133,11 +133,11 @@ export class GameObject {
 	}
 
 	/** Assigning reparents in Kindling and Three.js. World position and rotation stay. */
-	public get parent():GameObject | null {
+	public get parent():GameObject | undefined {
 		return this._parent;
 	}
 
-	public set parent(parent:GameObject | null) {
+	public set parent(parent:GameObject | undefined) {
 		const px = this.transform.position.x;
 		const py = this.transform.position.y;
 		const pz = this.transform.position.z;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { bevelBox, blob, lathe, mergeParts, ribbon as strip, tube } from '@arc-director/kindling';
 import { toon } from '../render/toon';
+import { clamp } from 'arc-director/utils';
 
 /**
  * Handheld goods as toon meshes (wares, and what is gathered with its tools), the same path as the fire mushroom:
@@ -521,7 +522,7 @@ const FLASK_INSIDE = [
 /** How high a draught's liquid stands in its flask (m over its foot) with `left` of it left, 0 to 1: as high as the share. */
 export function fillHeight(left:number):number {
 	const [bottom, top] = [FLASK_INSIDE[0]!.y, FLASK_INSIDE[FLASK_INSIDE.length - 1]!.y];
-	return bottom + (top - bottom) * THREE.MathUtils.clamp(left, 0, 1);
+	return bottom + (top - bottom) * clamp(left, 0, 1);
 }
 
 /** Fills the flask of `draught` (its mesh) to `left`, 0 to 1: its liquid cut level at {@link fillHeight}, none at 0. */
@@ -669,7 +670,7 @@ function shovel():THREE.Group {
 	return rest(group([haft(0.9, wood), blade, grip], [wood, iron]), 'x');
 }
 
-const GOODS:Record<string, ()=>THREE.Group> = {
+const GOODS:{ [name:string]:()=>THREE.Group } = {
 	item_wood: wood,
 	item_clay: clay,
 	item_iron_ore: ironOre,

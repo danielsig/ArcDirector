@@ -48,7 +48,7 @@ export function cloneEntity(e:ExprEntity):ExprEntity {
 		next.name = e.name;
 	}
 	if (fields) {
-		const copy:Record<string, ExprVal> = {};
+		const copy:{ [name:string]:ExprVal } = {};
 		for (const [k, v] of Object.entries(fields)) {
 			copy[k] = cloneVal(v);
 		}
@@ -96,7 +96,7 @@ function verbEntity(a:PrevVerb, i:number):ExprVal {
 }
 
 export function bindPrev(names:Map<string, ExprVal>, prev:PrevSpec):void {
-	const fields:Record<string, ExprVal> = {
+	const fields:{ [name:string]:ExprVal } = {
 		me: { kind: 'entity', value: cloneEntity(prev.me) },
 		verbs: {
 			kind: 'list',
@@ -142,7 +142,7 @@ export function prevMeFromJSON(raw:unknown):ExprEntity | undefined {
 		e.name = o.name;
 	}
 	if (o.fields && typeof o.fields === 'object' && !Array.isArray(o.fields)) {
-		e.fields = o.fields as Record<string, ExprVal>;
+		e.fields = o.fields as { [name:string]:ExprVal };
 		return cloneEntity(e);
 	}
 	return e;

@@ -2,7 +2,7 @@ import { extractJson, isRecord } from '../json.js';
 import { FAMILY_TAGS, type ReasoningOption } from './models.js';
 import type { ChatContent, ChatMessage, ChatRequest, ChatResponse, ToolCall, ToolDef } from './provider.js';
 
-type Json = Record<string, unknown>;
+type Json = { [key:string]:unknown };
 
 /** What a request runs with, as the provider decided it; each wire writes it in its own fields. */
 export type WireAsk = {
@@ -133,7 +133,7 @@ export const chatWire:Wire = {
 		const first = Array.isArray(json.choices) && isRecord(json.choices[0]) ? json.choices[0] : {};
 		const message = isRecord(first.message) ? first.message : isRecord(first.delta) ? first.delta : {};
 		return {
-			content: stripTemplateTokens(textFrom(message.content)) ?? jsonOrNull(textFrom(message['reasoning_content'])),
+			content: stripTemplateTokens(textFrom(message.content)) ?? jsonOnly(textFrom(message['reasoning_content'])),
 			reasoning: cleanReasoning(textFrom(message['reasoning_content'])),
 			toolCalls: parseToolCalls(message['tool_calls'] ?? message['toolCalls']),
 			truncated: first['finish_reason'] === 'length',
@@ -239,13 +239,13 @@ export const responsesWire:Wire = {
 			}
 			else if (text && item.type === 'reasoning') {
 				pieces.push(text);
-				if (jsonOrNull(text)) {
+				if (jsonOnly(text)) {
 					texts.push(text);
 				}
 			}
 		}
 		return {
-			content: stripTemplateTokens(texts.join('\n') || null),
+			content: stripTemplateTokens(texts.join('\n') || undefined),
 			reasoning: cleanReasoning(pieces.join('\n')),
 			toolCalls: parseToolCalls(output.filter((item) => item.type === 'function_call' || item.type === 'tool_call')),
 			truncated: json.status === 'incomplete',
@@ -270,24 +270,24 @@ function addTools(body:Json, req:ChatRequest, shape:(tool:ToolDef)=>unknown):voi
 	}
 }
 
-/** `text` when it holds JSON, else null: a model may write its answer into its reasoning. */
-function jsonOrNull(text:string | null):string | null {
+/** `text` when it holds JSON, else nothing: a model may write its answer into its reasoning. */
+function jsonOnly(text:string | undefined):string | undefined {
 	try {
 		extractJson(text ?? '');
 		return text;
 	}
 	catch {
-		return null;
+		return undefined;
 	}
 }
 
 /** The first answer token's top candidates from a reply's token list, or undefined without them. */
-function topLogprobs(tokens:unknown):Record<string, number> | undefined {
+function topLogprobs(tokens:unknown):{ [key:string]:number } | undefined {
 	const first = Array.isArray(tokens) && isRecord(tokens[0]) ? tokens[0] : undefined;
 	if (!first || !Array.isArray(first['top_logprobs'])) {
 		return undefined;
 	}
-	const out:Record<string, number> = {};
+	const out:{ [key:string]:number } = {};
 	for (const top of first['top_logprobs']) {
 		if (isRecord(top) && typeof top.token === 'string' && typeof top.logprob === 'number') {
 			const token = top.token.trim();
@@ -300,7 +300,7 @@ function topLogprobs(tokens:unknown):Record<string, number> | undefined {
 function toChatMessages(messages:ChatMessage[]):unknown[] {
 	return messages.map((m) => {
 		const row:Json = { role: m.role };
-		if (m.content !== null) {
+		if (m.content !== undefined) {
 			row.content = m.content;
 		}
 		if (m.name) {
@@ -320,7 +320,7 @@ function toChatMessages(messages:ChatMessage[]):unknown[] {
 	});
 }
 
-function contentToInput(content:Exclude<ChatContent, null>):unknown {
+function contentToInput(content:ChatContent):unknown {
 	if (typeof content === 'string') {
 		return content;
 	}
@@ -354,7 +354,7 @@ function messagesToInput(messages:ChatMessage[]):unknown[] {
 			}
 			continue;
 		}
-		if (m.content === null) {
+		if (m.content === undefined) {
 			continue;
 		}
 		out.push({
@@ -366,12 +366,12 @@ function messagesToInput(messages:ChatMessage[]):unknown[] {
 	return out;
 }
 
-function textFrom(value:unknown):string | null {
+function textFrom(value:unknown):string | undefined {
 	if (typeof value === 'string' && value.trim().length > 0) {
 		return value;
 	}
 	if (!Array.isArray(value)) {
-		return null;
+		return undefined;
 	}
 	const parts:string[] = [];
 	for (const item of value) {
@@ -383,15 +383,15 @@ function textFrom(value:unknown):string | null {
 		}
 	}
 	const joined = parts.join('').trim();
-	return joined.length > 0 ? joined : null;
+	return joined.length > 0 ? joined : undefined;
 }
 
 /** Chat-template tokens a model leaks into content: `<|x|>`, `<|x>`, `<x|>`, or a dangling `<|x` at the end. */
 const TEMPLATE_TOKENS = /<\|[\w-]+\|?>|<[\w-]+\|>|<\|[\w-]*$/g;
 
-/** `text` without leaked chat-template tokens (see `TEMPLATE_TOKENS`), trimmed; `null` when nothing is left. */
-export function stripTemplateTokens(text:string | null):string | null {
-	return text?.replace(TEMPLATE_TOKENS, '').trim() || null;
+/** `text` without leaked chat-template tokens (see `TEMPLATE_TOKENS`), trimmed; `undefined` when nothing is left. */
+export function stripTemplateTokens(text:string | undefined):string | undefined {
+	return text?.replace(TEMPLATE_TOKENS, '').trim() || undefined;
 }
 
 /**
@@ -409,7 +409,7 @@ function untagged(reasoning:string):string {
 }
 
 /** Reasoning as shown: no leaked reasoning tags or template tokens, trimmed; `undefined` when nothing is left. */
-export function cleanReasoning(text:string | null | undefined):string | undefined {
+export function cleanReasoning(text:string | undefined):string | undefined {
 	return (text && untagged(text).trim()) || undefined;
 }
 

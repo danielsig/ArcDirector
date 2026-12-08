@@ -6,6 +6,7 @@ import { choicePrompt, type ChoicePrompt } from '../character/choice.js';
 import { FIGHT_VERBS } from '../scenario/combat.js';
 import { sceneCatalog, type Scene } from '../scenario/scene-world.js';
 import { runBench, type BenchLevel, type BenchOpts, type BenchScore } from './bench-score.js';
+import { mapValues } from '../utils/collections.js';
 
 /**
  * One decision, its choices rated, as a scene. The bench asks it through {@link choicePrompt}, so a System
@@ -19,12 +20,12 @@ export type DecisionCase = Scene & {
 	doing:string;
 	last?:LastChoice;
 	/** Choice name to its arc, as an author writes it. */
-	choices:Record<string, string>;
+	choices:{ [key:string]:string };
 	/**
 	 * How good each choice is, 0 to 1: 1 for the best, between for one that still helps (a free kill one cast before
 	 * the target asked for), 0 for one that fails or does harm. Every choice is rated.
 	 */
-	ratings:Record<string, number>;
+	ratings:{ [key:string]:number };
 };
 
 /** {@link DECISION_BENCH}'s version. Raised whenever a case or how cases are asked changes, so only scores of one version compare. */
@@ -197,7 +198,7 @@ const VERBS = Object.entries(FIGHT_VERBS).reduce((verbs, [name, def]) => verbs.a
 
 /** What a System One reads for `c`: its scene in a catalog, worded by {@link choicePrompt}. */
 function decisionPrompt(c:DecisionCase):ChoicePrompt {
-	const choices = Object.fromEntries(Object.entries(c.choices).map(([name, arc]) => [name, parseArcText(arc, VERBS)]));
+	const choices = mapValues(c.choices, (arc) => parseArcText(arc, VERBS));
 	const prompt = choicePrompt({ id: c.me.id, verb: c.doing, last: c.last, catalog: sceneCatalog(c), choices, verbs: VERBS });
 	if (!prompt) {
 		throw new Error(`decision case for ${c.me.id}: no choice can run`);

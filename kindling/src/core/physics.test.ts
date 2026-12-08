@@ -394,7 +394,7 @@ describe('World.blocker', () => {
 		assert.equal(world.blocker(walker, 0.5, 2.15), undefined, 'it slides round a post it only brushes');
 		assert.equal(world.blocker(walker, 2.5, 2.5), undefined, 'a body that moves is no blocker');
 		assert.equal(world.blocker(walker, 2.9, 1.5), 'terrain', 'its footprint reaches the wall');
-		assert.equal(world.blocker(null, 2.9, 1.5), undefined, 'a point short of the wall');
+		assert.equal(world.blocker(undefined, 2.9, 1.5), undefined, 'a point short of the wall');
 		assert.equal(world.blocker(walker, 1.5, 2.5, { from: { x: 1.5, z: 3.5 } }), undefined, 'a step of 1 down');
 		assert.equal(world.blocker(walker, 1.5, 4.5, { from: { x: 1.5, z: 2.5 } }), 'terrain', 'too high to step to');
 		// A step counts the whole way, and what it already touches it may leave.

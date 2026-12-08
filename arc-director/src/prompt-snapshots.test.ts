@@ -39,7 +39,7 @@ function matchesSnapshot(name:string, text:string):void {
 }
 
 /** A message's content as the model reads it; an image by its hash. */
-function contentText(content:ChatContent):string {
+function contentText(content:ChatContent | undefined):string {
 	if (!Array.isArray(content)) {
 		return content ?? '(none)';
 	}
@@ -92,7 +92,7 @@ class Sent {
 }
 
 /** What the fake model writes for one thought request: Arc text, or tool calls. */
-type Reply = string | { tools:Record<string, Record<string, unknown>> } | ChatResponse;
+type Reply = string | { tools:{ [key:string]:{ [key:string]:unknown } } } | ChatResponse;
 
 /** Stock verbs, to write an Arc as JSON for a model writing `json` or `schema`. */
 const VERBS = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
@@ -108,7 +108,7 @@ function scriptedModel<TCtx>(format:ArcFormat, style:PromptStyle, replies:Reply[
 	const answer = (reply:Reply):ChatResponse => {
 		if (typeof reply !== 'string') {
 			return 'tools' in reply
-				? { content: null, toolCalls: Object.entries(reply.tools).map(([name, args]) => ({ id: `call${++calls}`, name, arguments: JSON.stringify(args) })) }
+				? { content: undefined, toolCalls: Object.entries(reply.tools).map(([name, args]) => ({ id: `call${++calls}`, name, arguments: JSON.stringify(args) })) }
 				: reply;
 		}
 		if (format === 'text') {
@@ -320,7 +320,7 @@ describe('prompt snapshots', () => {
 		const built = await director('text', [
 			'jump(target=Well)',
 			'say(text="Wait for me") ; law(name=hide, watch=me.hp < < 3, arc=wait(seconds=1))',
-			{ content: null, reasoning: 'The Well is near. I should look at it', truncated: true, toolCalls: [] },
+			{ content: undefined, reasoning: 'The Well is near. I should look at it', truncated: true, toolCalls: [] },
 			'examine(target=Well)',
 			'examine(target=Well)',
 			'go_to(target=EastGate)',

@@ -1,4 +1,5 @@
 import type { MemoryDraft } from '../memory/store.js';
+import { range } from '../utils/collections.js';
 
 /** Who and what an everyday memory is about. None of them is in a bench case, so none of them helps. */
 const FOLK = ['Aldous', 'Brielle', 'Cedric', 'Dunstan', 'Eira', 'Godric', 'Imelda', 'Jocelyn', 'Leofric', 'Mildred', 'Osric', 'Prudence'];
@@ -15,7 +16,7 @@ const CHORES = ['mended a fence', 'chopped firewood', 'swept the yard', 'fed the
 export function everydayMemories(count:number, endsAt = 0):MemoryDraft[] {
 	const at = (i:number) => endsAt - (count - i) * 3600;
 	const pick = <T>(items:readonly T[], i:number, step:number):T => items[(i * step + Math.floor(i / items.length)) % items.length];
-	return Array.from({ length: count }, (element, i) => {
+	return range(count).map((i) => {
 		const who = pick(FOLK, i, 5);
 		const where = pick(SPOTS, i, 3);
 		const lines = [

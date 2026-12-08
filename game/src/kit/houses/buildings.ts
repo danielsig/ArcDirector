@@ -1,4 +1,5 @@
 import { boundsOf, SIDE_OFFSETS, type Bounds } from '@arc-director/kindling';
+import { range } from 'arc-director/utils';
 import type { DemoChunk, ChunkEntity } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { CELL_SIZE } from '../../world/constants';
@@ -144,7 +145,7 @@ export function findBuildings(chunks:Iterable<DemoChunk>):Building[] {
 			const isFloor = (lx:number, lz:number):boolean => isNear(lx, lz) && !isRing(lx, lz) && !outdoors.has(`${lx},${lz}`) && !wallAt(lx, lz);
 			const sides = [[minLX - 1, 1, 0], [maxLX + 1, -1, 0], [minLZ - 1, 0, 1], [maxLZ + 1, 0, -1]].map(([at, dx, dz]) => {
 				const isOn = (lx:number, lz:number):boolean => (dx ? lx : lz) === at;
-				const cells = dx ? Array.from({ length: maxLZ - minLZ + 1 }, (none, k):[number, number] => [at!, minLZ + k]) : Array.from({ length: maxLX - minLX + 1 }, (none, k):[number, number] => [minLX + k, at!]);
+				const cells = dx ? range(maxLZ - minLZ + 1).map((k):[number, number] => [at!, minLZ + k]) : range(maxLX - minLX + 1).map((k):[number, number] => [minLX + k, at!]);
 				return { isOn, isAgainst: cells.some(([lx, lz]) => stoneAt(lx, lz) && isFloor(lx + dx!, lz + dz!)) };
 			});
 			const isHouse = (lx:number, lz:number):boolean => isNear(lx, lz) && !outdoors.has(`${lx},${lz}`) && (!isRing(lx, lz) || (stoneAt(lx, lz) && sides.some((side) => side.isAgainst && side.isOn(lx, lz))));

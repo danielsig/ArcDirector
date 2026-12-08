@@ -81,7 +81,7 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 
 	/** Any character its host lets it command that has a mind, or none but a feature says is its own (an extra it spawned): never the Player. */
 	public override canCommand(character:Character<TCtx>):boolean {
-		return (character.mind !== null || internalsOf(this._director).features.some((feature) => feature.canCommand(this, character))) && this._canCommand(character);
+		return (character.mind !== undefined || internalsOf(this._director).features.some((feature) => feature.canCommand(this, character))) && this._canCommand(character);
 	}
 
 	public override getFollower(id:string):Character<TCtx> | undefined {

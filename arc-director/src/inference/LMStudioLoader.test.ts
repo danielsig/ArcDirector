@@ -3,15 +3,15 @@ import { describe, it } from 'node:test';
 import { LMStudioLoader } from './LMStudioLoader.js';
 import type { HttpLoadConfig } from './load-config.js';
 
-type Instance = { id:string; config:Record<string, unknown> };
+type Instance = { id:string; config:{ [key:string]:unknown } };
 
 type Server = {
 	/** A loader on this server, each model loaded as `load` says; `configured` (default: those) are never unloaded for room. */
-	loader:(load?:Record<string, HttpLoadConfig>, configured?:string[])=>LMStudioLoader;
+	loader:(load?:{ [key:string]:HttpLoadConfig }, configured?:string[])=>LMStudioLoader;
 	/** Each load and unload asked for: `load gemma`, `unload stray`. */
 	calls:string[];
 	/** The body of each load and unload. */
-	bodies:Record<string, unknown>[];
+	bodies:{ [key:string]:unknown }[];
 };
 
 /**
@@ -19,16 +19,16 @@ type Server = {
  * `manages`, `api/v1/models` is a 404, as on Ollama or a plain OpenAI server. It gives a load at most `maxParallel` slots,
  * and adds what `onLoad` gives to what the copy says it is loaded with.
  */
-function server(models:Record<string, Instance[]>, opts:{ manages?:boolean; maxParallel?:number; embedding?:string; onLoad?:()=>Record<string, unknown> } = {}):Server {
+function server(models:{ [name:string]:Instance[] }, opts:{ manages?:boolean; maxParallel?:number; embedding?:string; onLoad?:()=>{ [name:string]:unknown } } = {}):Server {
 	const calls:string[] = [];
-	const bodies:Record<string, unknown>[] = [];
+	const bodies:{ [key:string]:unknown }[] = [];
 	const manages = opts.manages ?? true;
 	const fetch = (async () => ({
 		ok: manages,
 		status: manages ? 200 : 404,
 		json: async () => ({ models: Object.entries(models).map(([key, loaded]) => ({ key, type: key === opts.embedding ? 'embedding' : 'llm', loaded_instances: loaded })) }),
 	})) as unknown as typeof globalThis.fetch;
-	const post = async (url:string, body:Record<string, unknown>):Promise<Record<string, unknown>> => {
+	const post = async (url:string, body:{ [key:string]:unknown }):Promise<{ [key:string]:unknown }> => {
 		const unload = url.endsWith('unload');
 		calls.push(`${unload ? 'unload' : 'load'} ${String(body.instance_id ?? body.model)}`);
 		bodies.push(body);
@@ -97,8 +97,8 @@ describe('LMStudioLoader', () => {
 	});
 
 	it('loads again, once, when a loaded copy shows more of its settings apply', async () => {
-		const models:Record<string, Instance[]> = {};
-		const load:Record<string, HttpLoadConfig> = { inkling: { parallel: 2 } };
+		const models:{ [name:string]:Instance[] } = {};
+		const load:{ [key:string]:HttpLoadConfig } = { inkling: { parallel: 2 } };
 		const { loader, calls } = server(models, { onLoad: () => {
 			load.inkling = { parallel: 2, numExperts: 4 };
 			return { num_experts: 8 };

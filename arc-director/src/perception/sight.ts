@@ -16,6 +16,8 @@ import type {
 	SightClause,
 	StringifyCtx,
 } from './perception-types.js';
+import { uniq } from '../utils/collections.js';
+import { clamp } from '../utils/numbers.js';
 
 const EPS = 0.5;
 const ATTACH_BONUS = 8;
@@ -120,7 +122,7 @@ function clamp01(n:number):number {
 	if (!Number.isFinite(n)) {
 		return 0;
 	}
-	return Math.min(1, Math.max(0, n));
+	return clamp(n, 0, 1);
 }
 
 /** Who looks, for a bearing: where it stands, which way it faces, and its own up if not the world's. */
@@ -289,7 +291,7 @@ function leftoverRank(obj:SeenObject):number {
 
 function lodNoun(
 	obj:SeenObject,
-	opts:Required<Pick<SightOpts, 'farDistance'>> & Pick<SightOpts, 'lodLayers'>,
+	opts:{ farDistance:number } & Pick<SightOpts, 'lodLayers'>,
 	me:SeenObject,
 	distance:DistFn,
 	npcID:string,
@@ -517,7 +519,7 @@ function dedupIntersectingClauses(
 		const kept = clauseScore(clause, objectScores) > clauseScore(prev, objectScores) ? clause : prev;
 		// Known by both only where both claim the same ids: else the clause kept says what only its own seers saw.
 		const same = prev.claimedIDs.length === clause.claimedIDs.length && prev.claimedIDs.every((id) => set.has(id));
-		const knownBy = [...new Set([...prev.knownBy ?? [], ...clause.knownBy ?? []])];
+		const knownBy = uniq([...prev.knownBy ?? [], ...clause.knownBy ?? []]);
 		out[idx] = same && knownBy.length > 0 ? { ...kept, knownBy } : kept;
 	}
 	return out;
@@ -607,7 +609,7 @@ export function formatSightClauses(sight:Sight, opts:SightOpts = {}):SightClause
 	const hits:{ text:string; claimedIDs:string[]; prefer:boolean }[] = [];
 	let pool = remaining;
 	while (pool.length > 0) {
-		let best:{ hit:RelationshipHit; claimed:SeenObject[] } | null = null;
+		let best:{ hit:RelationshipHit; claimed:SeenObject[] } | undefined;
 		let bestScore = -Infinity;
 		for (const s of relationships) {
 			const eligible = filterEligible(s, pool, me, distance);

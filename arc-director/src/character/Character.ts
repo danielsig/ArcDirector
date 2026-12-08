@@ -12,15 +12,15 @@ import { ArcRunner, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } 
  * character's constructor hands its director {@link CharacterFields} (`internalsOf(character)`).
  */
 export type Wiring<TCtx = unknown> = {
-	setMind(character:Character<TCtx>, mind:Mind<TCtx> | null):void;
-	setCollective(character:Character<TCtx>, collective:Collective<TCtx> | null):void;
+	setMind(character:Character<TCtx>, mind:Mind<TCtx> | undefined):void;
+	setCollective(character:Character<TCtx>, collective:Collective<TCtx> | undefined):void;
 };
 
 /** What a character's constructor hands its director: the director's only way into its private fields. */
 export type CharacterFields<TCtx = unknown> = RunnerFields<TCtx> & {
-	/** Its own mind; null in a collective or when the host drives it. */
-	setMind(mind:Mind<TCtx> | null):void;
-	setCollective(collective:Collective<TCtx> | null):void;
+	/** Its own mind; undefined in a collective or when the host drives it. */
+	setMind(mind:Mind<TCtx> | undefined):void;
+	setCollective(collective:Collective<TCtx> | undefined):void;
 	/** A saved character's runner part and tags. Its persona and mind are rebuilt by the director. */
 	load(json:CharacterJSON):void;
 	/** Keep `law` itself, not a copy, so an arc it started still counts as its own after a transfer. */
@@ -58,9 +58,9 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 	public tags:string[];
 	/** Settings for its own mind. Kept while it belongs to a collective, so leaving can give it a fresh mind. */
 	public mindSettings:MindSettings | undefined;
-	/** Its own mind; null in a collective or when the host drives it. */
-	private _mind:Mind<TCtx> | null = null;
-	private _collective:Collective<TCtx> | null = null;
+	/** Its own mind; undefined in a collective or when the host drives it. */
+	private _mind:Mind<TCtx> | undefined;
+	private _collective:Collective<TCtx> | undefined;
 	private readonly _wiring:Wiring<TCtx>;
 
 	constructor(opts:CharacterOptions<TCtx>) {
@@ -84,9 +84,9 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 		} satisfies Omit<CharacterFields<TCtx>, keyof RunnerFields<TCtx>>);
 	}
 
-	/** The mind that thinks for it: its own while it has one, in a collective too, else its collective's. Null when the host drives it. */
-	public get mind():Mind<TCtx> | null {
-		return this._mind ?? this._collective?.mind ?? null;
+	/** The mind that thinks for it: its own while it has one, in a collective too, else its collective's. Undefined when the host drives it. */
+	public get mind():Mind<TCtx> | undefined {
+		return this._mind ?? this._collective?.mind;
 	}
 
 	/**
@@ -94,19 +94,19 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * the collective's mind does not order it, pool its sight or hear through it until it gives its mind up.
 	 */
 	public get thinksForItself():boolean {
-		return this._mind !== null;
+		return this._mind !== undefined;
 	}
 
 	/**
 	 * Think with `mind` from now on, out of any collective. A collective's mind joins that collective instead.
-	 * `null` hands the character to the host and forgets its mind's settings. Another character's mind throws.
+	 * `undefined` hands the character to the host and forgets its mind's settings. Another character's mind throws.
 	 * The arc it is running keeps running.
 	 */
-	public set mind(mind:Mind<TCtx> | null) {
+	public set mind(mind:Mind<TCtx> | undefined) {
 		this._wiring.setMind(this, mind);
 	}
 
-	public get collective():Collective<TCtx> | null {
+	public get collective():Collective<TCtx> | undefined {
 		return this._collective;
 	}
 
@@ -121,10 +121,10 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/**
-	 * Move into `collective`, straight from any other, or leave with `null`: then it thinks with a fresh mind of
+	 * Move into `collective`, straight from any other, or leave with `undefined`: then it thinks with a fresh mind of
 	 * its own when it had settings for one, else the host drives it. Its laws, tags and running arc come along.
 	 */
-	public set collective(collective:Collective<TCtx> | null) {
+	public set collective(collective:Collective<TCtx> | undefined) {
 		this._wiring.setCollective(this, collective);
 	}
 
@@ -134,7 +134,7 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	public get owner():ArcRunner<TCtx> | undefined {
-		return this._mind ? this : this._collective ?? undefined;
+		return this._mind ? this : this._collective;
 	}
 
 	public get embodied():boolean {

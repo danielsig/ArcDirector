@@ -11,6 +11,7 @@ import { baselineArc, BASELINES, benchArcs, playArcCase, type ArcCase } from './
 import { ARC_BENCH } from './cases.js';
 import { benchSystemOne, DECISION_BENCH, type DecisionCase } from './decision.js';
 import { runBench, type BenchLevel, type BenchOutcome } from './bench-score.js';
+import { mapValues, uniq } from '../utils/collections.js';
 
 /** A model on its own server, writing Arc text; it can see, so `see_map` is offered. `chat` answers each request. */
 function model(chat:(req:ChatRequest)=>string, spec:{ maxParallel?:number } = {}):(director:ArcDirector<SceneCtx>)=>unknown {
@@ -84,7 +85,7 @@ describe('bench scoring', () => {
 	it('climbs each skill in a quick check: medium, then easy after a miss or hard after a success', async () => {
 		const ran:string[] = [];
 		// How far up each skill passes: nothing, easy only, up to medium, everything.
-		const reach:Record<string, number> = { none: 0, easy: 1, medium: 2, all: 3 };
+		const reach:{ [key:string]:number } = { none: 0, easy: 1, medium: 2, all: 3 };
 		const trials = Object.keys(reach).flatMap((skill) => ([1, 2, 3] as BenchLevel[]).map((level) => ({
 			name: `${skill} ${level}`,
 			skill,
@@ -95,13 +96,13 @@ describe('bench scoring', () => {
 			},
 		})));
 		const score = await runBench(trials, { quick: true, repeats: 5 });
-		assert.deepEqual(Object.fromEntries(Object.entries(score.skills).map(([skill, s]) => [skill, s.mean])), { none: 0, easy: 1 / 3, medium: 2 / 3, all: 1 });
+		assert.deepEqual(mapValues(score.skills, (s) => s.mean), { none: 0, easy: 1 / 3, medium: 2 / 3, all: 1 });
 		assert.equal(score.total.mean, 0.5);
 		assert.deepEqual(ran, ['none 2', 'none 1', 'easy 2', 'easy 1', 'medium 2', 'medium 3', 'all 2', 'all 3'], 'two each, whatever the repeats');
 	});
 
 	it('benches a System One per case in both orders, rated by the worse pick', async () => {
-		const asked:[string, Record<string, string>][] = [];
+		const asked:[string, { [key:string]:string }][] = [];
 		const first:SystemOne = { pick: async (state, goal, criteria) => {
 			asked.push([state, criteria]);
 			return Object.keys(criteria)[0];
@@ -266,7 +267,7 @@ describe('arc bench play', () => {
 			.addFake({ chat: (req) => {
 				const tool = req.messages.find((m) => m.role === 'tool');
 				if (!tool) {
-					return { content: null, toolCalls: [{ id: '1', name: 'plan_stones', arguments: '{}' }] };
+					return { content: undefined, toolCalls: [{ id: '1', name: 'plan_stones', arguments: '{}' }] };
 				}
 				answer = chatContentText(tool.content);
 				return { content: 'wait(seconds=1)', toolCalls: [] };
@@ -358,7 +359,7 @@ describe('benchArcs', () => {
 
 	it('gives every skill an easy, a medium and a hard case, so a quick check climbs each', () => {
 		for (const skill of new Set(ARC_BENCH.map((c) => c.skill))) {
-			assert.deepEqual([...new Set(ARC_BENCH.filter((c) => c.skill === skill).map((c) => c.level))].sort(), [1, 2, 3], skill);
+			assert.deepEqual(uniq(ARC_BENCH.filter((c) => c.skill === skill).map((c) => c.level)).sort(), [1, 2, 3], skill);
 		}
 	});
 });

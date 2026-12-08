@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { clamp, range } from 'arc-director/utils';
 import type { HudModel } from './hud-model';
 
 const props = defineProps<{
@@ -10,7 +11,7 @@ const PER = 4;
 
 const fills = computed(() => {
 	const n = Math.max(0, Math.ceil(props.hud.maxHP / PER));
-	return Array.from({ length: n }, (element, i) => Math.max(0, Math.min(1, (props.hud.hp - i * PER) / PER)));
+	return range(n).map((i) => clamp((props.hud.hp - i * PER) / PER, 0, 1));
 });
 
 /** One heart or less left: it beats. */

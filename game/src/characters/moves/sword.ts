@@ -1,3 +1,4 @@
+import { clamp, uniq } from 'arc-director/utils';
 import { slashTrail, thrustLance } from '../../render/sword-fx';
 import { dustKick, dustLine, lungeGhost } from '../../render/fight-fx';
 import { THREE, closeHand, crouch, holdAt, humanBone, move, otherHand, palmOf, placeFoot, reach, type GameObject, type Hand, type HeldPose, type MoveTiming, HeldProps, cueAt, SWISH_PEAK, type SfxName, UP, aheadOf, frameOf, heightOf, degrees, heldPose, inWorld, isWalking, pointOn, spotBy, turnBy, PoseMove } from './pose-body';
@@ -36,7 +37,7 @@ const SWING = { sink: 0.15, carry: 0.12 };
 const GUARD:SwordPose = { ...heldPose([0.029, 0.82, -0.208], [-88.6, 11.4, -97.1], [0.182, 0.802, -0.115]), body: { twist: 0.1, lean: 0.05, drop: 0.05 } };
 
 /** Sword moves by verb. A guard (`block`) holds as long as {@link Sword.guard} says. */
-export const SWORD_MOVES:Record<string, SwordMove> = {
+export const SWORD_MOVES:{ [id:string]:SwordMove } = {
 	// Both hands on the hilt, drawn back by the hip, then a deep lunge: the front knee bent, the back
 	// leg straight out behind, the body low and leaning in, arms driving the blade straight ahead.
 	stab: {
@@ -86,7 +87,7 @@ export const SWORD_MOVES:Record<string, SwordMove> = {
  * fist, would otherwise point astray. After the blow it turns to `rest` (in the body's frame, as a pose's turn) until
  * the clip ends.
  */
-const CLIP_STRIKES:Record<string, { lead:number; dust?:boolean; hands?:number; rest?:THREE.Quaternion }> = {
+const CLIP_STRIKES:{ [id:string]:{ lead:number; dust?:boolean; hands?:number; rest?:THREE.Quaternion } } = {
 	// Two-handed, overhead and straight down in front.
 	cleave: {
 		lead: 0.06,
@@ -373,14 +374,14 @@ export class ClipStrike extends PoseMove<{ t0:number; until:number; amount:numbe
 function poseAt(move:SwordMove, u:number):SwordPose {
 	const poses = [move.cocked ?? move.ready, ...move.through ?? [], move.strike];
 	const at = u * (poses.length - 1);
-	const i = THREE.MathUtils.clamp(Math.floor(at), 0, poses.length - 2);
+	const i = clamp(Math.floor(at), 0, poses.length - 2);
 	return mixPose(poses[i]!, poses[i + 1]!, at - i);
 }
 
 /** `a` blended `u` of the way to `b` (past either end too). */
 function mixPose(a:SwordPose, b:SwordPose, u:number):SwordPose {
 	const at = (x:number | undefined, y:number | undefined):number => (x ?? 0) + ((y ?? 0) - (x ?? 0)) * u;
-	const mix = <T extends Record<string, number | undefined>>(x:T, y:T):T => Object.fromEntries([...new Set([...Object.keys(x), ...Object.keys(y)])].map((k) => [k, at(x[k], y[k])])) as T;
+	const mix = <T extends { [name:string]:number | undefined }>(x:T, y:T):T => Object.fromEntries(uniq([...Object.keys(x), ...Object.keys(y)]).map((k) => [k, at(x[k], y[k])])) as T;
 	return { at: round(a.at, b.at, u), turn: new THREE.Quaternion().slerpQuaternions(a.turn, b.turn, u), elbow: either(a.elbow, b.elbow, u), off: either(a.off, b.off, u), body: mix(a.body, b.body), hands: at(a.hands, b.hands) };
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ChunkBound, GameObject, distanceXZ, mergeParts, spotThrough, tube, type PosedPart, type XZ } from '@arc-director/kindling';
+import { range } from 'arc-director/utils';
 import { Light } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import type { DemoWorld } from '../../engine/demo-world';
@@ -167,7 +168,7 @@ function createMoonWindowMesh():THREE.Group {
 	// Set a little into the opening, their ends sunk in the stone above and below.
 	const bars = 5;
 	const end = height / 2 + 0.04;
-	const parts:PosedPart[] = Array.from({ length: bars }, (element, i) => {
+	const parts:PosedPart[] = range(bars).map((i) => {
 		const x = -width / 2 + ((i + 1) * width) / (bars + 1);
 		return { geo: tube([{ x, y: -end, z: -0.08 }, { x, y: end, z: -0.08 }], 0.018, 6) };
 	});
@@ -177,7 +178,7 @@ function createMoonWindowMesh():THREE.Group {
 	return g;
 }
 
-const PLACE:Record<string, (world:DemoWorld, chunk:DemoChunk, ent:ChunkEntity)=>void> = {
+const PLACE:{ [name:string]:(world:DemoWorld, chunk:DemoChunk, ent:ChunkEntity)=>void } = {
 	moon_window: spawnMoonWindow,
 	moonlight: spawnMoonlight,
 	// From above, as down a stairwell from the night outside.

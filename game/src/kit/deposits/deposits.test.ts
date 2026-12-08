@@ -2,6 +2,7 @@ import { captureWorld, GameObject, restoreWorld, saveWorld, type WorldSave } fro
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { showNamingText } from 'arc-director';
+import { range, sum } from 'arc-director/utils';
 import { findObject } from '../../director/names';
 import { HumanBody } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
@@ -17,7 +18,7 @@ import { IRON_ROCK_ACROSS } from './iron-rock';
 /** A meadow with a tree, an iron rock and a clay bank in a row, and a woodsman by them carrying `tools`. */
 function glade(tools:readonly string[] = ['axe', 'pickaxe', 'shovel']) {
 	const world = new DemoWorld();
-	const rows = Array.from({ length: 16 }, (row, z) => (z === 4 ? '..Y..i..c.......' : '.'.repeat(16)));
+	const rows = range(16).map((z) => (z === 4 ? '..Y..i..c.......' : '.'.repeat(16)));
 	const legend = {
 		'.': { def: 'grass' as const, height: 0 },
 		'Y': { kind: 'entity' as const, def: 'tree', over: '.' },
@@ -38,7 +39,7 @@ function glade(tools:readonly string[] = ['axe', 'pickaxe', 'shovel']) {
 		return `${done.ok ? 'ok' : 'no'}: ${showNamingText(done.reason)}`;
 	};
 	/** How many of item def `defID` lie on the ground. */
-	const lying = (defID:string):number => world.objects.flatMap((go) => go.getComponent(Item)?.defID === defID ? [go.getComponent(Item)!.count] : []).reduce((a, b) => a + b, 0);
+	const lying = (defID:string):number => sum(world.objects.flatMap((go) => go.getComponent(Item)?.defID === defID ? [go.getComponent(Item)!.count] : []));
 	return { world, chunk, use, lying };
 }
 

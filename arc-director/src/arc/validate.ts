@@ -17,6 +17,7 @@ import { isChoiceName, MAX_CHOICES } from './choose.js';
 import { RESERVED } from '../expr/expr-types.js';
 import { durationSeconds } from '../expr/lex.js';
 import { formatStep } from './arc-format.js';
+import { uniq } from '../utils/collections.js';
 
 const COORD_KEYS = new Set(['x', 'z', 'y', 'xz', 'xy', 'pos', 'position']);
 
@@ -35,7 +36,7 @@ export function exprArgs(arc:Arc, verbs:VerbRegistry):{ expr:string; arg:ArgPath
 	return out;
 }
 
-function rejectMigrationArgs(verb:string, args:Record<string, unknown>):void {
+function rejectMigrationArgs(verb:string, args:{ [arg:string]:unknown }):void {
 	const who = typeof args.who === 'string' ? args.who.trim() : '';
 	const watch = typeof args.watch === 'string' ? args.watch.trim() : '';
 	if (verb === 'when' && who) {
@@ -308,7 +309,7 @@ export function misplacedThink(arc:Arc, inside:readonly ArgPath[], here?:ArgPath
 
 /** `only inside if/else or a choose choice` for `['if.arc', 'if.else', 'choose.arc']`: those of verbs `kit` has, when given. */
 export function placesHelp(paths:readonly ArgPath[], kit?:{ has(verb:string):boolean }):string {
-	const verbs = [...new Set(paths.map((path) => path.slice(0, path.indexOf('.'))))].filter((verb) => !kit || verb === '*' || kit.has(verb));
+	const verbs = uniq(paths.map((path) => path.slice(0, path.indexOf('.')))).filter((verb) => !kit || verb === '*' || kit.has(verb));
 	const names = verbs.map((verb) => (verb === CHOOSE_VERB ? 'a choose choice' : [verb, ...paths.filter((path) => path.startsWith(`${verb}.`) && !path.endsWith('.arc')).map((path) => path.slice(verb.length + 1))].join('/')));
 	return `only inside ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0] ?? 'nothing'}`;
 }

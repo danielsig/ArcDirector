@@ -64,7 +64,7 @@ export function stepToward(world:HostWorld<unknown>, word:string, from?:Vec, of?
 		return way && unit(way);
 	}
 	const [east, north] = groundAxes(axes);
-	const ways:Record<string, Vec> = { [Side.North]: north, [Side.South]: back(north), [Side.East]: east, [Side.West]: back(east), ...axes.up ? { [Side.Above]: axes.up, [Side.Below]: back(axes.up) } : {}, ...axes.sides };
+	const ways:{ [name:string]:Vec } = { [Side.North]: north, [Side.South]: back(north), [Side.East]: east, [Side.West]: back(east), ...axes.up ? { [Side.Above]: axes.up, [Side.Below]: back(axes.up) } : {}, ...axes.sides };
 	if (axes.sides?.[word]) {
 		return unit(axes.sides[word]);
 	}
@@ -95,7 +95,7 @@ export interface FaceSpec {
 }
 
 /** How far each turn word turns toward the left, in radians; the right ones turn the other way. */
-const TURNED:Partial<Record<Turn, number>> = { [Turn.Left]: Math.PI / 2, [Turn.Right]: -Math.PI / 2, [Turn.BitLeft]: Math.PI / 4, [Turn.BitRight]: -Math.PI / 4 };
+const TURNED:{ [turn in Turn]?:number } = { [Turn.Left]: Math.PI / 2, [Turn.Right]: -Math.PI / 2, [Turn.BitLeft]: Math.PI / 4, [Turn.BitRight]: -Math.PI / 4 };
 
 /**
  * `facing` (sides and things, then at most one turn word) or `backTo` (a thing, its back to it: it says the more, so it

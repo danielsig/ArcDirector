@@ -1,3 +1,4 @@
+import { clamp } from '../utils/numbers.js';
 import type { Vec } from './world-types.js';
 
 export function sub(a:Vec, b:Vec):Vec {
@@ -39,7 +40,7 @@ export function unit(a:Vec):Vec | undefined {
 export function cosToward(dir:Vec, from:Vec, to:Vec):number {
 	const way = unit(sub(to, from));
 	const d = unit(dir);
-	return way && d ? Math.max(-1, Math.min(1, dot(d, way))) : 1;
+	return way && d ? clamp(dot(d, way), -1, 1) : 1;
 }
 
 /** Whether one at `from`, facing `dir`, shows its face to one at `to`: `to` is before it, or which way it faces is unknown. */

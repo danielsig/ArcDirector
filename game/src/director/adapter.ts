@@ -16,6 +16,7 @@ import {
 	type ModelSpec,
 	type RegionSpec,
 } from 'arc-director';
+import { uniq } from 'arc-director/utils';
 import { NPCInput } from '../characters/NPCInput';
 import { PlayerPilot } from '../characters/PlayerPilot';
 import { Reading } from '../characters/Reading';
@@ -110,7 +111,7 @@ export function addXAIReasoning<TCtx>(director:ArcDirector<TCtx>, id:string, p:P
 }
 
 /** Each room as regions: its `memory` for everyone in it, and each of its `memories` for that one character. */
-function roomRegions(rooms:RoomDef[]):Record<string, RegionSpec<CharacterCtx>> {
+function roomRegions(rooms:RoomDef[]):{ [region:string]:RegionSpec<CharacterCtx> } {
 	return Object.fromEntries(rooms.flatMap((room):[string, RegionSpec<CharacterCtx>][] => {
 		const { minX, maxX, minZ, maxZ } = roomBounds(room);
 		const box = { from: [minX, minZ], to: [maxX, maxZ] };
@@ -346,7 +347,7 @@ export class GameHost {
 		const named = character.getComponent(Named);
 		const role = mind.voice.persona.identity.role;
 		if (named && role) {
-			named.aliases = [...new Set([...(named.aliases ?? []), role])];
+			named.aliases = uniq([...(named.aliases ?? []), role]);
 		}
 		if (character.getComponent(Companion)) {
 			mind.settings.strategicInterval = 0;

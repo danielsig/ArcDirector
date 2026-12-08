@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { boundsOf, ChunkBound, Component, GameObject, MeshRenderer, mergeParts, solidMesh, type PathPoint, type PosedPart, type XZ } from '@arc-director/kindling';
+import { range } from 'arc-director/utils';
 import { Barrier, BoxCollider, HumanBody, Named, idOf } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import { Pickupable } from '../../items/item-components';
@@ -199,7 +200,7 @@ function createBridgeMesh():THREE.Group {
 	const plankN = 11;
 	const pitch = BRIDGE_LEN / plankN;
 	const plank = new THREE.BoxGeometry(BRIDGE_W, 0.07, pitch - 0.03);
-	hinge.add(solidMesh(mergeParts(Array.from({ length: plankN }, (element, i) => ({
+	hinge.add(solidMesh(mergeParts(range(plankN).map((i) => ({
 		geo: plank,
 		x: ((i * 37) % 5 - 2) * 0.012,
 		y: 0.1 + ((i * 53) % 3) * 0.006,

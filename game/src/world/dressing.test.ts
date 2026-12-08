@@ -20,7 +20,7 @@ import { solidAt } from '../kit/walls/thin-wall';
 import type { DemoChunk } from './demo-chunk';
 import { TERRAIN } from './terrain-kinds';
 
-const SCENE_MAPS:Record<string, ChunkFile[]> = {
+const SCENE_MAPS:{ [name:string]:ChunkFile[] } = {
 	glen: GLEN_CHUNKS,
 	marketplace: MARKETPLACE_CHUNKS,
 	combat: COMBAT_CHUNKS,

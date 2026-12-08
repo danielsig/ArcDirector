@@ -11,7 +11,7 @@ import { idsInVal } from '../collective/who.js';
 import { evaluate } from '../expr/eval.js';
 import { Names, type Catalog } from '../expr/expr-types.js';
 import { dummyEntity } from '../expr/natives.js';
-import type { JsonValue } from '../json.js';
+import { isRecord, readList, type JsonValue } from '../json.js';
 import { mapExpr, namesOf } from '../mind/ids.js';
 import type { Mind } from '../mind/mind.js';
 import { seenTag } from '../mind/MindMemory.js';
@@ -20,6 +20,7 @@ import { bundleText } from '../world/offers.js';
 import type { ArcRunner } from './arc-runner.js';
 import { Gamemaster } from './Gamemaster.js';
 import { showNamingText, type NamingText } from './text-with-ids.js';
+import { range } from '../utils/collections.js';
 
 /**
  * What a quest's block holds: its steps in order, alternatives, steps in any order, and its endings; checked as a quest
@@ -37,7 +38,7 @@ export const QUEST_VERB_DEFS = {
 	path: { args: { text: 'text', arc: 'arc' }, help: 'in any: one way, its steps in order', channel: Channel.None },
 	ending: { args: { name: 'string', when: 'watch', escrow: 'bool?', arc: 'arc?' }, help: 'in a quest: ends it once its watch holds and runs its block (transfer pays); none is a failure. quest.seconds: how long it was held', channel: Channel.None },
 	drop_quest: { args: { name: 'string' }, help: 'takes back a quest you gave, or puts one you took back on its board', channel: Channel.None },
-} as const satisfies Record<string, VerbDef>;
+} as const satisfies { [verb:string]:VerbDef };
 
 /** `take_quest`, for whoever has a body to go to the board. */
 const TAKE_QUEST_DEF = { args: { name: 'string' }, help: 'goes to the board a quest is up on and takes it', seen: 'taking a quest' } as const satisfies VerbDef;
@@ -73,9 +74,6 @@ export interface QuestEvent {
 	part?:string;
 }
 
-/** Where a step stands in its quest's block. */
-type At = { step:Step; path:string };
-
 /**
  * Quests (`withQuests`): library records like goals, handed out with `quest` by a gamemaster or by any mind whose kit
  * grants it, never through the host's transfers, so sight never shows one and it cannot be dropped or stolen. A quest
@@ -110,7 +108,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	public override install():void {
 		this.director.withVerbs((v) => {
-			const defs:Readonly<Record<string, Omit<VerbDef, 'args' | 'channel'> & { args:VerbArgMap; channel:typeof Channel.None }>> = QUEST_VERB_DEFS;
+			const defs:{ readonly [verb:string]:Omit<VerbDef, 'args' | 'channel'> & { args:VerbArgMap; channel:typeof Channel.None } } = QUEST_VERB_DEFS;
 			for (const [name, def] of Object.entries(defs)) {
 				v.add(name, { ...def, handler: (call:RunnerCall<TCtx>) => this.run(call) });
 			}
@@ -192,15 +190,15 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** What `quest`'s escrowed endings pay leaves its payer, into nothing, for each of `copies`, what `first` moves before it; why not, if it cannot. */
-	private setAside(quest:QuestRecord, copies:number, first:readonly { from:string | null; to:string | null; give:CountMap }[] = []):NamingText | undefined {
-		const set = this.escrowed(quest, () => true).map((p) => ({ ...p, to: null }));
-		const moves = [...first, ...Array.from({ length: copies }, () => set).flat()];
+	private setAside(quest:QuestRecord, copies:number, first:readonly { from?:string; to?:string; give:CountMap }[] = []):NamingText | undefined {
+		const set = this.escrowed(quest, () => true).map(({ from, give }) => ({ from, give }));
+		const moves = [...first, ...range(copies).map(() => set).flat()];
 		const taken = moves.length > 0 ? pay(this.director, moves) : { ok: true };
 		return taken.ok ? undefined : (show) => `the reward cannot be set aside: ${showNamingText(taken.reason ?? 'refused', show)}`;
 	}
 
 	/** Hand out a quest `runner` wrote, or put it up, or why not. */
-	private post(runner:ArcRunner<TCtx>, args:Record<string, unknown>):ArcResult {
+	private post(runner:ArcRunner<TCtx>, args:{ [arg:string]:unknown }):ArcResult {
 		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb: 'quest', reason });
 		const name = typeof args.name === 'string' ? args.name.trim() : '';
 		const text = typeof args.text === 'string' ? args.text.trim() : '';
@@ -287,7 +285,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** The moves that give back what the escrowed endings of `quest` that `which` picks set aside: made for whoever paid. */
 	private returns(quest:QuestRecord, which:(ending:Step)=>boolean) {
-		return this.escrowed(quest, which).map((p) => ({ ...p, from: null, to: p.from }));
+		return this.escrowed(quest, which).map(({ from, give }) => ({ to: from, give }));
 	}
 
 	/** Give back what the escrowed endings of `quest` that `which` picks set aside. */
@@ -371,7 +369,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		const block = this.forTaker(quest, isArc(ending.args.arc) ? ending.args.arc : []);
 		const payments = this.payments({ ...ending, args: { ...ending.args, arc: block } }, quest.giver);
 		// An escrowed reward left its payer when the quest was handed out: it is made for whom it pays.
-		const moves = ending.args.escrow === true ? payments.map((p) => ({ ...p, from: null })) : payments;
+		const moves = ending.args.escrow === true ? payments.map(({ to, give }) => ({ to, give })) : payments;
 		const paid = payments.length > 0 ? pay(this.director, moves) : { ok: true };
 		// What the other escrowed endings set aside goes back, and this one's too when the game refused to pay it.
 		this.refund(quest, (other) => other !== ending || !paid.ok);
@@ -483,13 +481,21 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		return name === 'quest' || this._quests.some((q) => q.name === name);
 	}
 
-	public override toJSON():JsonValue {
-		return this._quests.map((quest) => ({ ...quest, ended: quest.ended && { ...quest.ended, refused: quest.ended.refused === undefined ? undefined : showNamingText(quest.ended.refused) } })) as unknown as JsonValue;
+	public override toJSON():QuestRecord[] {
+		return this._quests.map((quest) => ({ ...quest, ended: quest.ended && { ...quest.ended, refused: quest.ended.refused === undefined ? undefined : showNamingText(quest.ended.refused) } }));
 	}
 
 	public override load(json:JsonValue | undefined):void {
-		this._quests = Array.isArray(json) ? structuredClone(json) as unknown as QuestRecord[] : [];
+		this._quests = structuredClone(readList(json, isQuestRecord));
 	}
+}
+
+/** Whether `v` reads as a saved {@link QuestRecord}: its fields, and an ending's, of the kinds they are. */
+function isQuestRecord(v:unknown):v is QuestRecord {
+	const words = (list:unknown):boolean => Array.isArray(list) && list.every((one) => typeof one === 'string');
+	return isRecord(v) && [v.name, v.giver, v.text, v.writer].every((one) => typeof one === 'string') && words(v.holders) && words(v.done) && typeof v.since === 'number' && isArc(v.arc)
+		&& (v.on === undefined || typeof v.on === 'string') && (v.each === undefined || typeof v.each === 'boolean')
+		&& (v.ended === undefined || (isRecord(v.ended) && typeof v.ended.ending === 'string' && typeof v.ended.at === 'number' && (v.ended.refused === undefined || typeof v.ended.refused === 'string')));
 }
 
 /** The first verb of `arc` (a quest's block, when `allowed` is its parts) that does not stand there; an ending's own block holds any. */

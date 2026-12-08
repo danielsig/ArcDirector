@@ -6,6 +6,7 @@ import { windSway } from '../../render/nature';
 import { grassCleared } from '../props/dressing-plan';
 import { sandAt } from './sand';
 import type { TerrainDef } from '../../world/terrain-kinds';
+import { clamp } from 'arc-director/utils';
 
 /**
  * Grass blades over every lawn tile: one instanced mesh of painted tufts for the whole world.
@@ -58,7 +59,7 @@ function tuftGeometry():THREE.BufferGeometry {
 		verts.forEach((v, i) => {
 			pos.push(v[0], v[1], v[2]);
 			nrm.push(dx * 0.15, 1, dz * 0.15);
-			color.copy(ROOT).lerp(TIP, THREE.MathUtils.clamp(shades[i]! + tint, 0, 1));
+			color.copy(ROOT).lerp(TIP, clamp(shades[i]! + tint, 0, 1));
 			col.push(color.r, color.g, color.b);
 		});
 	}

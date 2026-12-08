@@ -142,17 +142,21 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 			steerToward: (character, point) => {
 				const npc = character.getComponent(NPCInput);
 				if (npc) {
-					npc.destinationPoint = point ? { x: point[0], z: point[1] } : null;
+					npc.destinationPoint = { x: point[0], z: point[1] };
 				}
-				if (point) {
-					// Whoever sets off gets up first, and opens what it walks up to.
-					character.getComponent(Seated)?.stand();
-					character.getComponent(Reading)?.stop();
-					openDoorAhead(character, { x: point[0], z: point[1] });
-				}
+				// Whoever sets off gets up first, and opens what it walks up to.
+				character.getComponent(Seated)?.stand();
+				character.getComponent(Reading)?.stop();
+				openDoorAhead(character, { x: point[0], z: point[1] });
 				const p = character.transform.position;
 				const motor = character.getComponent(CharacterMotor);
-				return !!point && !!motor && Math.hypot(point[0] - p.x, point[1] - p.z) <= motor.arriveEpsilon;
+				return !!motor && Math.hypot(point[0] - p.x, point[1] - p.z) <= motor.arriveEpsilon;
+			},
+			stop: (character) => {
+				const npc = character.getComponent(NPCInput);
+				if (npc) {
+					npc.destinationPoint = null;
+				}
 			},
 		},
 		transfers: {

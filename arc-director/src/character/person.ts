@@ -1,4 +1,6 @@
 import { idSegment, joinTextWithIDs, type TextSegment, type TextWithIDs } from './text-with-ids.js';
+import { sortBy } from '../utils/collections.js';
+import { upperFirst } from '../text.js';
 
 /**
  * One person in every memory. Text keeps everyone by id, its holder too, and each reader is shown it in its own
@@ -10,14 +12,14 @@ import { idSegment, joinTextWithIDs, type TextSegment, type TextWithIDs } from '
  */
 
 /** A note's words for its writer, and what each is kept as after the writer's id. Subjects first: their verb agrees. */
-const WRITER_WORDS:Readonly<Record<string, string>> = {
+const WRITER_WORDS:{ readonly [key:string]:string } = {
 	I: '', you: '', 'I\'m': ' are', 'I\'ve': ' have', 'I\'ll': '\'ll', 'I\'d': '\'d',
 	'you\'re': ' are', 'you\'ve': ' have', 'you\'ll': '\'ll', 'you\'d': '\'d',
 	me: '', my: '\'s', your: '\'s', myself: '\'self', yourself: '\'self',
 };
 
 /** A collective's own words for itself, the same way. */
-const GROUP_WORDS:Readonly<Record<string, string>> = {
+const GROUP_WORDS:{ readonly [key:string]:string } = {
 	we: '', 'we\'re': ' are', 'we\'ve': ' have', 'we\'ll': '\'ll', 'we\'d': '\'d',
 	us: '', our: '\'s', ourselves: '\'self',
 };
@@ -62,7 +64,7 @@ export function writerToID(text:TextWithIDs, writer:string, group?:string):TextW
 	const words = { ...WRITER_WORDS, ...group ? GROUP_WORDS : {} };
 	const keys = Object.keys(words);
 	// Longest first, so `I'm` is read before `I`.
-	const spellings = [...keys].sort((a, b) => b.length - a.length).map((word) => word.replace('\'', '[\'’]'));
+	const spellings = sortBy(keys, (word) => word.length, 'desc').map((word) => word.replace('\'', '[\'’]'));
 	const pattern = new RegExp(`(?<![\\w'’])(${spellings.join('|')})(?![\\w'’])`, 'gi');
 	const swap = (piece:string):(string | TextWithIDs)[] => {
 		const bits = piece.split(pattern);
@@ -137,7 +139,7 @@ export function personSegments(text:TextWithIDs, is:(id:string)=>boolean, name:(
 			}
 		}
 		if (self && start) {
-			part = part.charAt(0).toUpperCase() + part.slice(1);
+			part = upperFirst(part);
 		}
 		out += part;
 		pieces.push(idSegment(part, text[i]));

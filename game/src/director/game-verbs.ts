@@ -1,5 +1,6 @@
 import { Time, distanceXZ, type GameObject } from '@arc-director/kindling';
 import { DEFAULT_VERB_INSTRUCTIONS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type VerbCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
+import { uniq } from 'arc-director/utils';
 import { BODY_SLOTS, Appearance, MarketplaceGate, MarketplaceNPC, Wanted, Celebrating, type BodySlot, idOf } from '../engine/components';
 import { removeFromBags } from '../items/inventory';
 import { equipItem, unequipSlot } from '../items/equip';
@@ -30,7 +31,7 @@ const PLAYER_VERBS = [...GAME_VERBS, 'offer', 'sit', 'sleep', 'close', 'read', '
 export function playerKit(director:ArcDirector<CharacterCtx, GameObject>):Kit {
 	const kit = director.defaultKit;
 	const own = typeof kit === 'object' ? kit.verbs : [];
-	return { verbs: [...new Set([...own, ...PLAYER_VERBS.filter((verb) => director.verbs.has(verb))])] };
+	return { verbs: uniq([...own, ...PLAYER_VERBS.filter((verb) => director.verbs.has(verb))]) };
 }
 
 /** Verb doctrine for scenes with buildings: going to a door stops outside it. */
@@ -77,7 +78,7 @@ export function verbGate(host:GameHost):VerbGate<CharacterCtx> {
 }
 
 /** A vendor stays at the stall they spawned on. */
-function stallBound(ctx:CharacterCtx, verb:string, args:Record<string, unknown>):ArcResult | undefined {
+function stallBound(ctx:CharacterCtx, verb:string, args:{ [key:string]:unknown }):ArcResult | undefined {
 	const npc = ctx.character.getComponent(MarketplaceNPC);
 	if (npc?.kind !== 'vendor' || !npc.post) {
 		return undefined;

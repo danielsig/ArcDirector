@@ -45,7 +45,7 @@ export function meshReady(meshID:string):boolean {
 	return isGoodsMesh(meshID) || (meshID !== 'held_torch' && !meshID.startsWith('item_')) || sheetReady();
 }
 
-const ITEM_HEIGHT:Record<string, number> = {
+const ITEM_HEIGHT:{ [name:string]:number } = {
 	'item_key': 0.42,
 	'item_bomb': 0.36,
 	'item_sword': 0.52,
@@ -182,7 +182,7 @@ function slashes(g:CanvasRenderingContext2D, w:number, h:number, n:number, lean:
  * Skins as pictures wrapped round the body: across is round the girth (the upper flank at 0 and the edges, the back
  * at a quarter, the lower flank at half, the belly at three quarters), down is from the nose to the tail.
  */
-const TROUT_LOOKS:Record<string, TroutLook> = {
+const TROUT_LOOKS:{ [name:string]:TroutLook } = {
 	item_trout: {
 		fin: 0x8a9aa6,
 		skin: (g, w, h) => {

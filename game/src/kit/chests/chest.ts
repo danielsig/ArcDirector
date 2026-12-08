@@ -31,7 +31,7 @@ const SFX = {
 			{ kind: 'noise', dur: 0.08, cutoff: 500, gain: 0.35 },
 		],
 	},
-} satisfies Record<string, SfxPatch>;
+} satisfies { [id:string]:SfxPatch };
 
 export class Chest extends Component {
 	public static override saved = ['open'];

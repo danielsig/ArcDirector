@@ -15,6 +15,7 @@ import { distance } from '../world/vec.js';
 import { RTS_COMMANDER_VERBS } from './rts.js';
 import { STOCK_CITY_VERBS } from './rts-verbs.js';
 import type { KindSpec, RTSHost } from './rts-types.js';
+import { mapValues } from '../utils/collections.js';
 
 type Ctx = { id:string };
 
@@ -24,7 +25,7 @@ function flush():Promise<void> {
 	});
 }
 
-const KINDS:Record<string, KindSpec> = {
+const KINDS:{ [kind:string]:KindSpec } = {
 	TownCenter: { cost: { Wood: 200 }, seconds: 10, provides: 5, tags: ['Building', 'DropOff:Gold', 'DropOff:Wood'], holds: { capacity: 3 } },
 	House: { cost: { Wood: 30 }, seconds: 2, provides: 5, tags: ['Building'] },
 	Barracks: { cost: { Wood: 60 }, seconds: 3, tags: ['Building'], slots: 2 },
@@ -47,19 +48,19 @@ const KINDS:Record<string, KindSpec> = {
 class Game {
 	public readonly point = new Map<string, Vec>();
 	public readonly what = new Map<string, { kind:string; owner?:string }>();
-	public readonly stock:Record<string, CountMap> = { Red: { Gold: 500, Wood: 500 }, Blue: { Gold: 0 } };
+	public readonly stock:{ [name:string]:CountMap } = { Red: { Gold: 500, Wood: 500 }, Blue: { Gold: 0 } };
 	public readonly hp = new Map<string, number>();
 	public readonly gold = new Map<string, number>();
 	public readonly carry = new Map<string, number>();
 	public readonly progress = new Map<string, number>();
 	public readonly inside = new Set<string>();
 	/** Goods a building holds, and what a hauler carries. */
-	public readonly stored = new Map<string, Record<string, number>>();
+	public readonly stored = new Map<string, { [name:string]:number }>();
 	public readonly hauling = new Map<string, [string, number]>();
 	public readonly techs:string[] = [];
 	/** Each side's rations, a policy. */
 	public readonly rations = new Map<string, string>();
-	private readonly _steering = new Map<string, Vec | null>();
+	private readonly _steering = new Map<string, Vec>();
 	private _spawned = 0;
 	public director!:ArcDirector<Ctx>;
 
@@ -73,7 +74,7 @@ class Game {
 	public step(dt:number):void {
 		for (const [id, to] of this._steering) {
 			const point = this.point.get(id);
-			if (!to || !point || this.inside.has(id)) {
+			if (!point || this.inside.has(id)) {
 				continue;
 			}
 			const gap = distance(point, to);
@@ -97,8 +98,9 @@ class Game {
 			steerToward: (character, to) => {
 				this._steering.set(character, to);
 				const point = this.point.get(character);
-				return !!(to && point && distance(point, to) < 0.05);
+				return !!point && distance(point, to) < 0.05;
 			},
+			stop: (character) => void this._steering.delete(character),
 		},
 	};
 
@@ -578,7 +580,7 @@ describe('stock verbs under a game\'s own names', () => {
 		const brann = director.character('Brann')!;
 		assert.ok(brann.activeVerbs().has('harvest'));
 		assert.equal(brann.activeVerbs().has('gather'), false);
-		const named = RTS_COMMANDER_VERBS.map((v) => ({ gather: 'harvest', train: 'recruit' } as Record<string, string>)[v] ?? v);
+		const named = RTS_COMMANDER_VERBS.map((v) => ({ gather: 'harvest', train: 'recruit' } as { [name:string]:string })[v] ?? v);
 		director.collective('Red')!.kit = { verbs: named };
 		director.character('Chief')!.kit = { verbs: named };
 		const verbs = director.collective('Red')!.activeVerbs();
@@ -728,7 +730,7 @@ describe('stock tactics, as alias verbs', () => {
 		assert.equal(seen.status === 'ok', true, showNamingText(seen.reason ?? ''));
 		director.dispose();
 		const free = new Game();
-		free.host.kinds = Object.fromEntries(Object.entries(free.host.kinds).map(([kind, spec]) => [kind, { ...spec, provides: 0 }]));
+		free.host.kinds = mapValues(free.host.kinds, (spec) => ({ ...spec, provides: 0 }));
 		const uncapped = await start(free);
 		assert.equal(/Supply/.test(uncapped.getRTS()!.rosterStatus(uncapped.collective('Red')!)!), false, 'no cap, no line');
 		assert.equal(uncapped.collective('Red')!.activeVerbs().has('supply_ahead'), false, 'nothing to build ahead of');

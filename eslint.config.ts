@@ -3,6 +3,25 @@ import globals from 'globals';
 import js from '@eslint/js';
 import ts from 'typescript-eslint';
 import stylistic from '@stylistic/eslint-plugin';
+import { builtinRules } from 'eslint/use-at-your-own-risk';
+
+// The code rules a machine can check, as a rule of their own so their severity is set apart from the style rules.
+const codeRules = { rules: { syntax: builtinRules.get('no-restricted-syntax')! } };
+
+const READABLE_TYPES = [
+	{
+		selector: "TSTypeReference[typeName.name='Record'] > TSTypeParameterInstantiation > :matches(TSStringKeyword, TSNumberKeyword):first-child",
+		message: "Name the key: { readonly [id:string]:Value } says what the keys are, Record<string, Value> does not.",
+	},
+	{
+		selector: "TSTypeReference[typeName.name='Record'] > TSTypeParameterInstantiation > :matches(TSUnionType:not(:has(TSTypeReference)), TSLiteralType):first-child",
+		message: "Write the fields out: { on:number; off:number } reads plainer than Record<'on' | 'off', number>.",
+	},
+	{
+		selector: "TSTypeReference[typeName.name=/^(Readonly|Partial|Required)$/] > TSTypeParameterInstantiation > TSTypeReference[typeName.name='Record']",
+		message: "A utility type never wraps a Record: { readonly [id:string]:Value } or { [m in Medium]?:Value } reads at a glance.",
+	},
+];
 
 // Plain JS (.mjs) has no `private`: no underscores there at all, class fields and methods included.
 const noUnderscoreDangle = ["error", {
@@ -216,9 +235,11 @@ export default defineConfig(
 		},
 		plugins: {
 			'@stylistic': stylistic,
+			'code-rules': codeRules,
 		},
 		rules: {
 			...commonRules,
+			"code-rules/syntax": ["error", ...READABLE_TYPES],
 		},
 	},
 
@@ -237,6 +258,35 @@ export default defineConfig(
 		},
 		rules: {
 			"no-underscore-dangle": noUnderscoreDangle,
+		},
+	},
+
+	// Each package imports only what it may: the library and Kindling know nothing of each other or of the game.
+	{
+		files: ['arc-director/src/**/*.ts'],
+		rules: {
+			"no-restricted-imports": ["error", { patterns: [
+				{ group: ['@arc-director/*', 'three', 'three/*', 'vue'], message: "The library imports no engine, renderer or UI." },
+			] }],
+		},
+	},
+	{
+		files: ['kindling/src/**/*.ts'],
+		rules: {
+			"no-restricted-imports": ["error", { patterns: [
+				{ group: ['arc-director', 'arc-director/*', '@arc-director/game', 'vue'], message: "Kindling imports neither the library nor the game." },
+			] }],
+		},
+	},
+
+	// Outside its UI the game takes one thing from Vue: `reactive`, for a store the menus show.
+	{
+		files: ['game/src/**/*.ts'],
+		ignores: ['game/src/ui/**', 'game/src/mount-app.ts', 'game/src/env.d.ts'],
+		rules: {
+			"no-restricted-imports": ["error", { paths: [
+				{ name: 'vue', allowImportNames: ['reactive'], message: "Outside the UI, only a store imports Vue, and only `reactive`." },
+			] }],
 		},
 	},
 

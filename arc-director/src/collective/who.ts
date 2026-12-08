@@ -10,6 +10,7 @@ import { RESERVED_TAGS } from '../world/world-types.js';
 import type { Character } from '../character/Character.js';
 import type { Collective } from './Collective.js';
 import { shortTags } from './tags.js';
+import { uniq } from '../utils/collections.js';
 
 /**
  * What a character is at, as `isBusy` and `doing` read it: `busy`, its verb, and what it is at in a kit's words where one
@@ -51,7 +52,7 @@ function collectiveKernels<TCtx>(base:CatalogInputs, collective:Collective<TCtx>
 	const self = as ?? all.find((c) => c.id === base.me?.id);
 	const member = self && memberEntity(self, collective.id);
 	const me = member && base.me?.id === self.id
-		? { ...base.me, tags: [...new Set([...base.me.tags, ...member.tags])], fields: { ...base.me.fields, ...member.fields } }
+		? { ...base.me, tags: uniq([...base.me.tags, ...member.tags]), fields: { ...base.me.fields, ...member.fields } }
 		: member ?? base.me ?? dummyEntity(collective.id, { tags: [RESERVED_TAGS.character] });
 	return {
 		...base,
@@ -86,7 +87,7 @@ export function idsInVal(value:ExprVal):string[] {
 		}
 	};
 	take(value);
-	return [...new Set(ids)];
+	return uniq(ids);
 }
 
 /** The members a `who` value names. */

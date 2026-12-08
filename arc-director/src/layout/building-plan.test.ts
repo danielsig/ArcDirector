@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { fromMiddle, PLAN_GLYPHS, planBuilding, planKind, planShell, planShellRooms, roundWing, type BuildingKind, type BuildingPlan, type Compass, type Wing } from './building-plan.js';
 import type { Cell } from './grid.js';
+import { range, sumBy, uniq } from '../utils/collections.js';
 
 const SIDES:readonly Compass[] = ['north', 'east', 'south', 'west'];
 const STEP:Record<Compass, Cell> = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
@@ -29,8 +30,8 @@ const STACK:Wing[] = [
 	{ role: 'upper', size: [3, 3, 4, 4], over: 'side', rise: 4, attach: 'upper' },
 ];
 const RECIPES = [LOOSE, ROW, HALL];
-const PLANS:BuildingPlan[] = Array.from({ length: 240 }, (none, seed) => planBuilding(RECIPES[seed % 3]!, { seed, name: 'X' }));
-const SHELLS:BuildingPlan[] = Array.from({ length: 240 }, (none, seed) => planShellRooms(planShell({ width: 4 + (seed % 9), depth: 4 + (Math.floor(seed / 9) % 8), seed }), { seed, roles: ['a', 'b', 'c', 'd', 'e'] }));
+const PLANS:BuildingPlan[] = range(240).map((seed) => planBuilding(RECIPES[seed % 3]!, { seed, name: 'X' }));
+const SHELLS:BuildingPlan[] = range(240).map((seed) => planShellRooms(planShell({ width: 4 + (seed % 9), depth: 4 + (Math.floor(seed / 9) % 8), seed }), { seed, roles: ['a', 'b', 'c', 'd', 'e'] }));
 const ALL = [...PLANS, ...SHELLS];
 
 const key = (at:Cell):string => String(at);
@@ -40,8 +41,8 @@ const heightOf = (at:Cell):number => at[2] ?? 0;
 describe('planBuilding', () => {
 	it('a building plan is the same for the same seed, and another for another', () => {
 		assert.deepEqual(planBuilding(LOOSE, { seed: 7 }), planBuilding(LOOSE, { seed: 7 }));
-		assert.ok(new Set(Array.from({ length: 20 }, (none, seed) => planBuilding(LOOSE, { seed }).rows.join('\n'))).size > 15);
-		assert.ok(new Set(Array.from({ length: 20 }, (none, seed) => SHELLS[seed * 10 + 9]!.rows.join('\n'))).size > 10);
+		assert.ok(new Set(range(20).map((seed) => planBuilding(LOOSE, { seed }).rows.join('\n'))).size > 15);
+		assert.ok(new Set(range(20).map((seed) => SHELLS[seed * 10 + 9]!.rows.join('\n'))).size > 10);
 	});
 
 	it('every room is reached from outside, through doors, and each door lists the rooms either side of it', () => {
@@ -127,9 +128,9 @@ describe('planBuilding', () => {
 			const plan = planBuilding(ROUND, { seed, facing: 'south' });
 			const [yard, ring, arms] = plan.rooms;
 			assert.ok(yard!.isOpen && yard!.windows.length === 0 && !ring!.isOpen && ring!.windows.length > 0);
-			assert.deepEqual([yard!.cells.length, arms!.cells.length, ...new Set(yard!.cells.map(heightOf))].sort(), [0, 1, 16, 2, 69]);
+			assert.deepEqual([yard!.cells.length, arms!.cells.length, ...uniq(yard!.cells.map(heightOf))].sort(), [0, 1, 16, 2, 69]);
 			assert.deepEqual(plan.doors.map(({ at, rooms }) => [heightOf(at), ...rooms]), [[0, -1, 0], [0, 0, 1], [0, 1, 2]]);
-			const middle = [0, 1].map((n) => ring!.cells.reduce((sum, cell) => sum + cell[n]!, 0) / ring!.cells.length);
+			const middle = [0, 1].map((n) => sumBy(ring!.cells, (cell) => cell[n]!) / ring!.cells.length);
 			assert.ok(glyphAt(plan, middle[0]!, middle[1]!) === PLAN_GLYPHS.wall && plan.rows.at(-1)!.startsWith(PLAN_GLYPHS.land));
 		}
 	});
@@ -166,8 +167,8 @@ describe('planBuilding', () => {
 	});
 
 	it('more wings make a bigger building of another shape', () => {
-		const built = [1, 2, 3, 4].map((rooms) => Array.from({ length: 60 }, (none, seed) => planBuilding(LOOSE.slice(0, rooms), { seed })));
-		const mean = built.map((plans) => plans.reduce((sum, { floor }) => sum + floor.length, 0) / plans.length);
+		const built = [1, 2, 3, 4].map((rooms) => range(60).map((seed) => planBuilding(LOOSE.slice(0, rooms), { seed })));
+		const mean = built.map((plans) => sumBy(plans, ({ floor }) => floor.length) / plans.length);
 		assert.deepEqual([...mean].sort((a, b) => a - b), mean);
 		// One room is a box; with three, most are not.
 		const isBox = ({ rows }:BuildingPlan):boolean => !rows.join('').includes(PLAN_GLYPHS.land);

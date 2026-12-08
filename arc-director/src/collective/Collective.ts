@@ -14,6 +14,7 @@ import { squadTag, isSquadTag, shortTag, shortTags } from './tags.js';
 import { CHOOSE_VERB, MIND_ONLY_VERBS, PASS_VERB, STOCK_ARC_VERBS, stepDoing, type VerbRegistry } from '../arc/stock-verbs.js';
 import { isFormationVerb, STOCK_COLLECTIVE_VERBS } from './collective-verbs.js';
 import { evaluateWho } from './who.js';
+import { compact, countBy, partition, sortBy, sumBy, uniq } from '../utils/collections.js';
 
 /** How many others each roster row says its units see: the nearest. */
 const SEEN_PER_UNIT = 3;
@@ -77,7 +78,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	/** What one that leaves it for good keeps of what it did not witness (`CollectiveSpec.leaverKeepsMemory`). */
 	public leaverKeepsMemory?:CollectiveSpec<TCtx>['leaverKeepsMemory'];
 	private _characters:Character<TCtx>[] = [];
-	private _commander:Character<TCtx> | null = null;
+	private _commander:Character<TCtx> | undefined;
 	/** The characters each was last issued a program with. */
 	private readonly _squads = new WeakMap<Character<TCtx>, readonly string[]>();
 	/** The group each character is in: the name of the last order that sent it with others, also a tag of it. */
@@ -112,13 +113,13 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		return this._characters.find((c) => c.id === id);
 	}
 
-	/** The character the mind acts through, or null when it has none. */
-	public get commander():Character<TCtx> | null {
+	/** The character the mind acts through, or undefined when it has none. */
+	public get commander():Character<TCtx> | undefined {
 		return this._commander;
 	}
 
-	public set commander(character:Character<TCtx> | null) {
-		if (character === null) {
+	public set commander(character:Character<TCtx> | undefined) {
+		if (character === undefined) {
 			if (this._commander) {
 				this.vacate(this._commander);
 			}
@@ -212,7 +213,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		if (this._commander !== character) {
 			return;
 		}
-		this._commander = null;
+		this._commander = undefined;
 		this.mind.abortThought();
 		internalsOf(this._director).tell('onCommanderVacant', this, character);
 	}
@@ -459,8 +460,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 			return h ? ` ${h.hp}/${h.maxHP} hp` : '';
 		};
 		return [...files.values()].map(({ name, lines, units, on }) => {
-			const running = units.filter((unit) => unit.state.running);
-			const ended = units.filter((unit) => !unit.state.running);
+			const [running, ended] = partition(units, (unit) => unit.state.running);
 			const marks = new Map<number, string>();
 			const put = (line:number, mark:string):void => {
 				marks.set(line, marks.has(line) ? `${marks.get(line)}; ${mark}` : mark);
@@ -557,7 +557,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		const you = members.includes(this._commander!);
 		// Its kind is its tags, but for the group it is in: that is the row's name.
 		const kinds = tally(members.map((c) => shortTags(this.id, c.tags).filter((t) => t !== this._groupOf.get(c)).join(', ') || 'unit'));
-		const health = members.map((c) => internalsOf(this._director).watches.healthOf(c.id)).filter((h) => h !== undefined);
+		const health = compact(members.map((c) => internalsOf(this._director).watches.healthOf(c.id)));
 		const seen = new Map<string, { away:number; text:string }>();
 		for (const c of members) {
 			for (const other of internalsOf(this._director).features.flatMap((feature) => feature.othersSeenBy(c.id, this, mind))) {
@@ -568,15 +568,15 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		}
 		const last = members.map((c) => this.lastOf(c)).filter(Boolean);
 		const failed = last.filter((l) => l.includes(' failed'));
-		const own = [...new Set(members.flatMap((c) => this.verbsOf(c).own))];
-		const lacks = [...new Set(members.flatMap((c) => this.verbsOf(c).lacks))];
+		const own = uniq(members.flatMap((c) => this.verbsOf(c).own));
+		const lacks = uniq(members.flatMap((c) => this.verbsOf(c).lacks));
 		return [
 			title,
 			members.length === 1 ? kinds[0][0] : kinds.map(([kind, n]) => `${n} ${kind}`).join(' + '),
-			health.length > 0 ? `${Math.ceil(health.reduce((sum, h) => sum + h.hp, 0))}/${health.reduce((sum, h) => sum + h.maxHP, 0)}` : '',
+			health.length > 0 ? `${Math.ceil(sumBy(health, (h) => h.hp))}/${sumBy(health, (h) => h.maxHP)}` : '',
 			you ? '' : counted(members.map((c) => this.activityOf(c, mind)), members.length),
 			you ? '' : tally(failed.length > 0 ? failed : last.slice(0, 1)).map(([text, n]) => (n > 1 ? `${text} ×${n}` : text)).join('; '),
-			[...seen.values()].sort((a, b) => a.away - b.away).slice(0, SEEN_PER_UNIT).map((o) => o.text).join('; '),
+			sortBy(seen.values(), (o) => o.away).slice(0, SEEN_PER_UNIT).map((o) => o.text).join('; '),
 			[own.length > 0 ? own.join(', ') : '', lacks.length > 0 ? `not ${lacks.join(', ')}` : ''].filter(Boolean).join('; '),
 		];
 	}
@@ -603,11 +603,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 
 /** Each distinct entry of `items` and how many times it comes, in first-seen order. */
 function tally(items:readonly string[]):[string, number][] {
-	const counts = new Map<string, number>();
-	for (const item of items) {
-		counts.set(item, (counts.get(item) ?? 0) + 1);
-	}
-	return [...counts];
+	return [...countBy(items, (item) => item)];
 }
 
 /** `items` as one phrase when all agree, else each with its count: `2 going to Mistgreen; 1 idle`. */

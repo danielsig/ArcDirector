@@ -1,4 +1,5 @@
 import { Speaker, Time, distanceXZ, type GameObject } from '@arc-director/kindling';
+import { clamp } from 'arc-director/utils';
 import { SpeechBubble } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { prefs } from '../prefs';
@@ -60,7 +61,7 @@ export class SpeechQueue {
 	}
 
 	private start({ go, text }:Line, now:number):void {
-		const seconds = Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, text.length / READ_CHARS_PER_SECOND));
+		const seconds = clamp(text.length / READ_CHARS_PER_SECOND, MIN_SECONDS, MAX_SECONDS);
 		const bubble = go.getOrAddComponent(SpeechBubble);
 		bubble.text = text;
 		bubble.timestamp = now;

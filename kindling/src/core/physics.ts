@@ -4,6 +4,7 @@ import type { GameObject } from './GameObject.js';
 import type { World } from './World.js';
 import type { TerrainSample } from './Terrain.js';
 import { inBounds, type Bounds } from './bounds.js';
+import { clamp } from './math.js';
 import type { XZ } from './xz.js';
 
 /** Padded characters: pad-only overlap shoves at this fraction of the walker’s speed. */
@@ -235,8 +236,8 @@ function resolveShove(world:World, dt:number):void {
 
 /** Push box `a` (centered on `pos`) out of an upright cylinder, away from its axis, so bodies slide around it. */
 function pushOutOfCylinder(pos:XZ, a:Bounds, center:XZ, radius:number):void {
-	const dx = Math.min(Math.max(center.x, a.minX), a.maxX) - center.x;
-	const dz = Math.min(Math.max(center.z, a.minZ), a.maxZ) - center.z;
+	const dx = clamp(center.x, a.minX, a.maxX) - center.x;
+	const dz = clamp(center.z, a.minZ, a.maxZ) - center.z;
 	const d = Math.hypot(dx, dz);
 	if (d >= radius) {
 		return;
@@ -319,7 +320,7 @@ function crossesCylinder(col:BoxCollider, from:XZ, x:number, z:number):boolean {
 	const dx = x - from.x;
 	const dz = z - from.z;
 	const length = dx * dx + dz * dz;
-	const t = length > 0 ? Math.min(1, Math.max(0, ((axis.x - from.x) * dx + (axis.z - from.z) * dz) / length)) : 0;
+	const t = length > 0 ? clamp(((axis.x - from.x) * dx + (axis.z - from.z) * dz) / length, 0, 1) : 0;
 	return col.contains(from.x + dx * t, from.z + dz * t);
 }
 
@@ -338,7 +339,7 @@ export type BlockerOpts = {
  * the two would overlap; bodies slide around a cylinder, so it stops one only over the body's middle. With no
  * `body`, what stands at the point itself.
  */
-export function blockerAt(world:World, body:GameObject | null, x:number, z:number, opts:BlockerOpts = {}):GameObject | 'terrain' | undefined {
+export function blockerAt(world:World, body:GameObject | undefined, x:number, z:number, opts:BlockerOpts = {}):GameObject | 'terrain' | undefined {
 	const col = body?.getComponent(BoxCollider);
 	const hx = (col?.size.x ?? 0) * 0.5;
 	const hz = (col?.size.z ?? 0) * 0.5;

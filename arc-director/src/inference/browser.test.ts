@@ -6,10 +6,11 @@ import { HttpProvider } from './http.js';
 import { JevSystemOne } from './system-one.js';
 import { ModelDownload } from './download.js';
 import { showLoadingBar } from './loading-bar.js';
+import { range } from '../utils/collections.js';
 
 /** A wllama that answers every chat with `chunks`, as one reply or streamed, and records what it was asked. */
-function fakeWllama(chunks:{ reasoning_content?:string; content?:string }[]):{ wllama:WllamaEngine; asked:Record<string, unknown>[]; stopped:()=>boolean } {
-	const asked:Record<string, unknown>[] = [];
+function fakeWllama(chunks:{ reasoning_content?:string; content?:string }[]):{ wllama:WllamaEngine; asked:{ [key:string]:unknown }[]; stopped:()=>boolean } {
+	const asked:{ [key:string]:unknown }[] = [];
 	let signal:AbortSignal | undefined;
 	const wllama:WllamaEngine = {
 		modelManager: { cacheManager: { list: async () => [], open: async () => null, deleteMany: async () => undefined } },
@@ -21,7 +22,7 @@ function fakeWllama(chunks:{ reasoning_content?:string; content?:string }[]):{ w
 		// A decision model's answer: the likeliest choice, as Laya's head picks it.
 		createSystemOne: async (params) => {
 			asked.push(params);
-			const questions = params['questions'] as Record<string, { criteria:Record<string, string> }>;
+			const questions = params['questions'] as { [key:string]:{ criteria:{ [key:string]:string } } };
 			const choice = Object.keys(questions['pick'].criteria).at(-1)!;
 			return { model: 'laya', answers: { pick: { type: 'choice', choice, probabilities: { [choice]: 0.9 }, confidence: 0.9 } } };
 		},
@@ -52,7 +53,7 @@ function fakeWllama(chunks:{ reasoning_content?:string; content?:string }[]):{ w
 }
 
 /** A GGUF header with `entries`: a string, a number as a u32, an array of strings, or an array of numbers as u32s. */
-function gguf(entries:Record<string, string | number | string[] | number[]>):Blob {
+function gguf(entries:{ [key:string]:string | number | string[] | number[] }):Blob {
 	const bytes:number[] = [];
 	const u32 = (n:number):void => { bytes.push(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255); };
 	const u64 = (n:number):void => { u32(n); u32(0); };
@@ -116,18 +117,18 @@ describe('browser', () => {
 	});
 
 	it('stops the model once the reasoning budget runs out', async () => {
-		const thought = Array.from({ length: 40 }, (element, i) => ({ reasoning_content: `I need to lower the Bridge, step ${i}. ` }));
+		const thought = range(40).map((i) => ({ reasoning_content: `I need to lower the Bridge, step ${i}. ` }));
 		const { wllama, stopped } = fakeWllama([...thought, { content: '{}' }]);
 		const provider = providerOn(wllama);
 		provider.configureModel('gemma', { reasoningBudget: 16 });
 		const res = await provider.chat({ model: 'gemma', messages: [{ role: 'user', content: 'hi' }], enableReasoning: true });
 		assert.equal(res.truncated, true);
-		assert.equal(res.content, null);
+		assert.equal(res.content, undefined);
 		assert.ok(stopped(), 'the model stops thinking too, not only the reader');
 	});
 
 	it("hands the engine what is left of the thought's reasoning budget, and lets it end the reasoning", async () => {
-		const { wllama, asked } = fakeWllama([...Array.from({ length: 12 }, (element, i) => ({ reasoning_content: `step ${i} ` })), { content: '{}' }]);
+		const { wllama, asked } = fakeWllama([...range(12).map((i) => ({ reasoning_content: `step ${i} ` })), { content: '{}' }]);
 		const provider = new HttpProvider({ baseURL: 'http://browser.invalid/v1', fetch: inPageFetch(() => Promise.resolve(wllama)), budgetField: 'thinking_budget_tokens' });
 		provider.configureModel('gemma', { reasoningBudget: 16, reasoningFloor: 0 });
 		const res = await provider.chat({ model: 'gemma', messages: [{ role: 'user', content: 'hi' }], enableReasoning: true, reasoningSpent: 10 });
@@ -140,8 +141,8 @@ describe('browser', () => {
 		const oom = ['ggml_aligned_malloc: insufficient memory (attempted to allocate 4873.55 MB)', "srv    load_model: failed to load model, 'models/model-00001-of-00009.gguf'"];
 		assert.match(loadFailure(oom) ?? '', /could not load: .*insufficient memory/);
 		assert.match(loadFailure(['ggml_webgpu: Failed to get an adapter: none', 'load_tensors: offloaded 0/43 layers to GPU']) ?? '', /got no GPU.*: .*Failed to get an adapter/);
-		assert.equal(loadFailure(['load_tensors: offloaded 43/43 layers to GPU']), null);
-		assert.equal(loadFailure([]), null, 'an engine that says nothing of layers is taken at its word');
+		assert.equal(loadFailure(['load_tensors: offloaded 43/43 layers to GPU']), undefined);
+		assert.equal(loadFailure([]), undefined, 'an engine that says nothing of layers is taken at its word');
 	});
 
 	it("reads a model's header, and caps its context, every thought's share together, below what one GPU dispatch can re-rope", async () => {
@@ -157,7 +158,7 @@ describe('browser', () => {
 		assert.equal(meta.has('tokenizer.ggml.tokens'), false, 'arrays of strings are skipped');
 		// The default browser model: 16 384 tokens x 2 heads x 512 is 65 536 workgroups of 256, one past WebGPU's most.
 		assert.equal(contextCap(meta), 16128);
-		assert.equal(contextCap(new Map([['general.architecture', 'gemma4']])), null, 'a header that names no heads caps nothing');
+		assert.equal(contextCap(new Map([['general.architecture', 'gemma4']])), undefined, 'a header that names no heads caps nothing');
 	});
 
 	it('loads its context in all, split evenly among its thoughts in whole blocks, the whole held to the cap', () => {
@@ -201,7 +202,7 @@ function fakeNode(tag:string):FakeNode {
 
 describe('BrowserProvider.unsupported', () => {
 	/** Calls `unsupported` as if the page's browser were `userAgent`, with WebGPU only given `gpu` and JSPI and 64-bit memory only when `fast`. */
-	async function unsupportedAs(userAgent:string, { gpu, fast = false }:{ gpu?:unknown; fast?:boolean } = {}):Promise<string | null> {
+	async function unsupportedAs(userAgent:string, { gpu, fast = false }:{ gpu?:unknown; fast?:boolean } = {}):Promise<string | undefined> {
 		const stubs = { navigator: { userAgent, gpu }, WebAssembly: fast ? { Suspending: class {}, Memory: class {} } : {} };
 		const previous = Object.keys(stubs).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
 		for (const [name, value] of Object.entries(stubs)) {
@@ -216,7 +217,7 @@ describe('BrowserProvider.unsupported', () => {
 					Object.defineProperty(globalThis, name, descriptor);
 				}
 				else {
-					delete (globalThis as Record<string, unknown>)[name];
+					delete (globalThis as { [key:string]:unknown })[name];
 				}
 			}
 		}

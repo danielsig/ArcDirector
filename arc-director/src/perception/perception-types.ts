@@ -52,7 +52,7 @@ export interface SeenObject {
 	 * `{ position: 'lowered' }`, a torch's `{ flame: 'out' }`. A mind that finds it changed since it last saw it is told
 	 * so, once. What changes all the time (where it stands, what it does) is no state.
 	 */
-	state?:Readonly<Record<string, string>>;
+	state?:{ readonly [key:string]:string };
 	facing?:Vec;
 	tags:string[];
 	count?:number;
@@ -188,5 +188,5 @@ export type RelationshipStringifier = {
 	stringify:(
 		objects:SeenObject[],
 		ctx:StringifyCtx,
-	)=>RelationshipHit | null;
+	)=>RelationshipHit | undefined;
 };

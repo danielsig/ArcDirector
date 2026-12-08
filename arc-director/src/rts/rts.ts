@@ -16,6 +16,9 @@ import type { ExprVal } from '../expr/expr-types.js';
 import type { Dial } from '../world/DialsFeature.js';
 import type { KindSpec, Policy, RTSHost, WorkDone } from './rts-types.js';
 import { STOCK_ECONOMY_VERBS, STOCK_RTS_VERB_DEFS } from './rts-verbs.js';
+import { clamp } from '../utils/numbers.js';
+import { lowerFirst } from '../text.js';
+import { countBy, getOrAdd, mapValues, minBy, range, sum, sumBy } from '../utils/collections.js';
 
 /** Seconds of game time between two ticks of a unit's work or fight. */
 const TICK = 0.25;
@@ -55,7 +58,7 @@ type SideState = {
 };
 
 function scaled(bundle:CountMap, n:number):CountMap {
-	return Object.fromEntries(Object.entries(bundle).map(([k, v]) => [k, v * n]));
+	return mapValues(bundle, (v) => v * n);
 }
 
 function str(v:unknown):string {
@@ -183,8 +186,8 @@ export class RTS<TCtx> {
 	 * The game's own names for stock verbs, as aliases: each takes the game's arg names and runs its stock verb. A
 	 * kit with the alias runs it, though it lacks the stock verb.
 	 */
-	public renamed():Record<string, { args:VerbArgMap; help?:string } & VerbAlias> {
-		const out:Record<string, { args:VerbArgMap; help?:string } & VerbAlias> = {};
+	public renamed():{ [name:string]:{ args:VerbArgMap; help?:string } & VerbAlias } {
+		const out:{ [name:string]:{ args:VerbArgMap; help?:string } & VerbAlias } = {};
 		for (const [stock, own] of Object.entries(this.host.verbNames ?? {})) {
 			const def = STOCK_RTS_VERB_DEFS[stock as keyof typeof STOCK_RTS_VERB_DEFS];
 			if (!own || !def) {
@@ -210,12 +213,7 @@ export class RTS<TCtx> {
 	}
 
 	private state(side:string):SideState {
-		let state = this._sides.get(side);
-		if (!state) {
-			state = { queues: new Map(), rally: new Map(), techs: new Set() };
-			this._sides.set(side, state);
-		}
-		return state;
+		return getOrAdd(this._sides, side, () => ({ queues: new Map(), rally: new Map(), techs: new Set() }));
 	}
 
 	/** A side's units and buildings: its collective's characters, or a lone character itself. */
@@ -297,7 +295,7 @@ export class RTS<TCtx> {
 	/** What the game calls its cap, and the names its watches read it by (`energy`, `energyCap`). */
 	private get cap():{ name:string; used:string; most:string } {
 		const name = this.host.supplyName ?? 'Supply';
-		const used = name[0].toLowerCase() + name.slice(1);
+		const used = lowerFirst(name);
 		return { name, used, most: `${used}Cap` };
 	}
 
@@ -315,7 +313,7 @@ export class RTS<TCtx> {
 		}
 		let queued = 0;
 		for (const queue of this.state(side).queues.values()) {
-			queued += queue.filter((o) => !o.tech).reduce((sum, o) => sum + (this.spec(o.kind)?.supply ?? 0), 0);
+			queued += sumBy(queue.filter((o) => !o.tech), (o) => this.spec(o.kind)?.supply ?? 0);
 		}
 		return { units, queued, cap: this.capped ? Math.min(cap, this.host.maxSupply ?? Infinity) : Infinity };
 	}
@@ -422,7 +420,7 @@ export class RTS<TCtx> {
 	// ── Verbs ──────────────────────────────────────────────────────────
 
 	/** Every stock RTS verb's handler. */
-	public handlers():Record<string, VerbHandler<TCtx>> {
+	public handlers():{ [verb:string]:VerbHandler<TCtx> } {
 		const economy = (own:(call:VerbCall<TCtx>)=>ArcResult | Promise<ArcResult>, handOut:(call:VerbCall<TCtx>)=>ArcResult | Promise<ArcResult>):VerbHandler<TCtx> => this.tracked((call) => (
 			this.isCommander(call.character) ? handOut(call) : own(call)
 		));
@@ -511,7 +509,7 @@ export class RTS<TCtx> {
 	}
 
 	/** `step` with the commander-only args gone: what each chosen worker runs as its own. */
-	private ownStep(call:VerbCall<TCtx>, extra:Record<string, Step['args'][string]> = {}):Step {
+	private ownStep(call:VerbCall<TCtx>, extra:{ [name:string]:Step['args'][string] } = {}):Step {
 		const args = { ...call.args, ...extra } as Step['args'];
 		delete args.by;
 		delete args.workers;
@@ -673,8 +671,8 @@ export class RTS<TCtx> {
 
 	/** The cheapest kind tagged `tag` that `side` may build now. */
 	private cheapest(side:string, tag:string):string | undefined {
-		const cost = (k:string):number => Object.values(this.spec(k)?.cost ?? {}).reduce((a, b) => a + b, 0);
-		return Object.keys(this.host.kinds).filter((k) => this.tagged(k, tag) && !this.needs(side, k).missing).sort((a, b) => cost(a) - cost(b))[0];
+		const cost = (k:string):number => sum(Object.values(this.spec(k)?.cost ?? {}));
+		return minBy(Object.keys(this.host.kinds).filter((k) => this.tagged(k, tag) && !this.needs(side, k).missing), cost);
 	}
 
 	/**
@@ -699,15 +697,15 @@ export class RTS<TCtx> {
 		}
 		const gateKind = tag === 'Wall' ? this.cheapest(side, 'Gate') : undefined;
 		const steps = Math.max(1, Math.ceil(distance(a, b)));
-		const cells = [...new Map(Array.from({ length: steps + 1 }, (element, i) => {
+		const cells = [...new Map(range(steps + 1).map((i) => {
 			const p = a.map((v, k) => Math.round(v + ((b[k] - v) * i) / steps));
 			return [p.join(), p] as const;
 		})).values()];
-		const gates = Math.min(cells.length, Math.max(0, Math.round(num(call.args.gates) ?? 0)));
+		const gates = clamp(Math.round(num(call.args.gates) ?? 0), 0, cells.length);
 		if (gates > 0 && !gateKind) {
 			return 'nothing you can build makes a gate';
 		}
-		const gateAt = new Set(Array.from({ length: gates }, (element, g) => Math.min(cells.length - 1, Math.round(((g + 1) * cells.length) / (gates + 1)))));
+		const gateAt = new Set(range(gates).map((g) => Math.min(cells.length - 1, Math.round(((g + 1) * cells.length) / (gates + 1)))));
 		const plan = cells.map((at, i) => ({ at, kind: gateAt.has(i) ? gateKind! : kind }));
 		const total:CountMap = {};
 		for (const { kind: k } of plan) {
@@ -895,7 +893,7 @@ export class RTS<TCtx> {
 
 	/** Seconds until `building`'s queue is empty. */
 	private queued(side:string, building:string):number {
-		return (this.state(side).queues.get(building) ?? []).reduce((sum, o) => sum + o.left, 0);
+		return sumBy(this.state(side).queues.get(building) ?? [], (o) => o.left);
 	}
 
 	private enqueue(side:string, building:string, order:Order):void {
@@ -926,7 +924,7 @@ export class RTS<TCtx> {
 		const placed = new Map<string, number>();
 		for (let i = 0; i < count; i++) {
 			// The building whose queue would finish it soonest.
-			const at = makers.reduce((best, b) => (this.queued(side, b.id) < this.queued(side, best.id) ? b : best));
+			const at = minBy(makers, (b) => this.queued(side, b.id))!;
 			this.host.addStock(side, scaled(spec.cost ?? {}, -1));
 			this.enqueue(side, at.id, { kind: what, building: at.id, side, paid: spec.cost ?? {}, left: spec.seconds ?? 0, tech: false, rally: str(call.args.rally) || undefined });
 			placed.set(at.id, (placed.get(at.id) ?? 0) + 1);
@@ -968,7 +966,7 @@ export class RTS<TCtx> {
 		if (short) {
 			return fail('research', `short ${short}`);
 		}
-		const at = makers.reduce((best, b) => (this.queued(side, b.id) < this.queued(side, best.id) ? b : best));
+		const at = minBy(makers, (b) => this.queued(side, b.id))!;
 		this.host.addStock(side, scaled(spec.cost ?? {}, -1));
 		this.enqueue(side, at.id, { kind: what, building: at.id, side, paid: spec.cost ?? {}, left: spec.seconds ?? 0, tech: true });
 		return ok('research', `${what} at ${at.id}${pending ? `; waiting for ${pending}` : ''}`);
@@ -1002,7 +1000,7 @@ export class RTS<TCtx> {
 		}
 		const site = where.find((c) => this.unfinished(c) && (!what || this.kindOf(c.id) === what));
 		if (site && this.host.removeSite) {
-			const back = Object.fromEntries(Object.entries(this.spec(this.kindOf(site.id))?.cost ?? {}).map(([k, v]) => [k, Math.floor(v * (this.host.salvage ?? SALVAGE))]));
+			const back = mapValues(this.spec(this.kindOf(site.id))?.cost ?? {}, (v) => Math.floor(v * (this.host.salvage ?? SALVAGE)));
 			this.host.removeSite(site.id);
 			this.host.addStock(side, back);
 			site.collective?.removeCharacter(site.id);
@@ -1301,7 +1299,7 @@ export class RTS<TCtx> {
 			return fail('tribute', `you have ${stock[lacking[0]] ?? 0} ${lacking[0]}`);
 		}
 		const share = this.host.tributeShare ?? 1;
-		const arrived = Object.fromEntries(Object.entries(give).map(([k, v]) => [k, Math.floor(v * share)]));
+		const arrived = mapValues(give, (v) => Math.floor(v * share));
 		this.host.addStock(side, scaled(give, -1));
 		this.host.addStock(them, arrived);
 		this.tell(them, `${side} sent you ${bundleText(arrived)}.`);
@@ -1424,9 +1422,9 @@ export class RTS<TCtx> {
 	// ── Perception ─────────────────────────────────────────────────────
 
 	/** What watches read of `side`: `supply`, `supplyCap` (by the game's name for its cap), `stock.Gold`, `gathering.Wood` (workers on it). */
-	public bindings(side:string):Record<string, ExprVal> {
+	public bindings(side:string):{ [name:string]:ExprVal } {
 		const { units, cap } = this.supply(side);
-		const counts = (row:CountMap):Record<string, ExprVal> => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, { kind: 'number', value: v }]));
+		const counts = (row:CountMap):{ [name:string]:ExprVal } => mapValues(row, (v):ExprVal => ({ kind: 'number', value: v }));
 		const gathering:CountMap = {};
 		const ours = new Set(this.members(side).map((c) => c.id));
 		for (const [id, { text }] of this._doing) {
@@ -1439,7 +1437,7 @@ export class RTS<TCtx> {
 		const resources = Object.values(this.host.kinds).flatMap((s) => s.tags ?? []).filter((t) => t.startsWith('Node:')).map((t) => t.slice(5));
 		const zero = Object.fromEntries(resources.map((r) => [r, 0]));
 		return {
-			...this.capped ? { [this.cap.used]: { kind: 'number', value: units }, [this.cap.most]: { kind: 'number', value: cap } } as Record<string, ExprVal> : {},
+			...this.capped ? { [this.cap.used]: { kind: 'number', value: units }, [this.cap.most]: { kind: 'number', value: cap } } as { [name:string]:ExprVal } : {},
 			stock: { kind: 'entity', value: dummyEntity('Stock', { fields: counts({ ...zero, ...this.host.getStock(side) }) }) },
 			gathering: { kind: 'entity', value: dummyEntity('Gathering', { fields: counts({ ...zero, ...gathering }) }) },
 		};
@@ -1450,10 +1448,10 @@ export class RTS<TCtx> {
 	 * (`keep_training`) run on it; its side's (`supply_ahead`, `share_workers`) run on the commander, handing work out.
 	 * Each brings the watch (and who) it needs as a law's whole arc: `law(name=archers, arc=keep_distance(keep=4), who=…)`.
 	 */
-	public aliases():Record<string, { args:VerbArgMap; help:string } & VerbAlias> {
+	public aliases():{ [name:string]:{ args:VerbArgMap; help:string } & VerbAlias } {
 		const n = (v:unknown, d:number):number => num(v) ?? d;
-		const from = (a:Readonly<Record<string, StepArg>>):string => `(${str(a.from) || 'others.filter(u => u.foe)'})`;
-		const supplyKind = (a:Readonly<Record<string, StepArg>>):string => str(a.what) || this.cheapestSupply();
+		const from = (a:{ readonly [arg:string]:StepArg }):string => `(${str(a.from) || 'others.filter(u => u.foe)'})`;
+		const supplyKind = (a:{ readonly [kind:string]:StepArg }):string => str(a.what) || this.cheapestSupply();
 		const cap = this.cap;
 		return {
 			keep_distance: {
@@ -1495,9 +1493,9 @@ export class RTS<TCtx> {
 				supply_ahead: {
 					help: `builds what (default: the cheapest building that raises ${cap.used}); as a law: when ${cap.used} is within margin of its cap`,
 					args: { what: 'string?', margin: 'number?' },
-					watch: (a:Readonly<Record<string, StepArg>>) => `${cap.most} - ${cap.used} <= ${n(a.margin, 2)} && count(units.filter("${supplyKind(a)}").filter("Unfinished")) == 0`,
+					watch: (a:{ readonly [arg:string]:StepArg }) => `${cap.most} - ${cap.used} <= ${n(a.margin, 2)} && count(units.filter("${supplyKind(a)}").filter("Unfinished")) == 0`,
 					who: () => 'me',
-					arc: (a:Readonly<Record<string, StepArg>>) => `build(what=${supplyKind(a)})`,
+					arc: (a:{ readonly [arg:string]:StepArg }) => `build(what=${supplyKind(a)})`,
 				},
 			} : {},
 			share_workers: {
@@ -1512,10 +1510,8 @@ export class RTS<TCtx> {
 
 	/** The cheapest building that adds supply: what `supply_ahead` builds by default. */
 	private cheapestSupply():string {
-		const cost = (s:KindSpec):number => Object.values(s.cost ?? {}).reduce((a, b) => a + b, 0);
-		return Object.entries(this.host.kinds)
-			.filter(([, s]) => (s.provides ?? 0) > 0 && s.tags?.includes('Building'))
-			.sort(([, a], [, b]) => cost(a) - cost(b))[0]?.[0] ?? 'House';
+		const cost = (s:KindSpec):number => sum(Object.values(s.cost ?? {}));
+		return minBy(Object.entries(this.host.kinds).filter(([, s]) => (s.provides ?? 0) > 0 && s.tags?.includes('Building')), ([, s]) => cost(s))?.[0] ?? 'House';
 	}
 
 	/** `side` as its commander reads it: stock, supply, queues, and its units grouped by kind and what they do. */
@@ -1529,8 +1525,7 @@ export class RTS<TCtx> {
 		const queues = [...this.state(side).queues]
 			.filter(([, q]) => q.length > 0)
 			.map(([b, q]) => {
-				const runs = new Map<string, number>();
-				q.forEach((o) => runs.set(o.kind, (runs.get(o.kind) ?? 0) + 1));
+				const runs = countBy(q, (o) => o.kind);
 				const building = this._director.character(b);
 				const wait = building && this.unfinished(building) ? `, waiting for ${b} to be finished` : '';
 				return `${b} ${[...runs].map(([k, n]) => (n > 1 ? `${k} ×${n}` : k)).join(', ')} (${Math.ceil(q[0].left)} s${wait})`;
@@ -1550,13 +1545,12 @@ export class RTS<TCtx> {
 			}
 			const kind = this.kindOf(c.id) ?? c.tags[0] ?? 'Unit';
 			const doing = this.unfinished(c) ? 'unfinished' : this._doing.get(c.id)?.text ?? (c.busy ? c.verb || 'busy' : this.spec(kind)?.tags?.includes('Building') ? '' : 'idle');
-			const counts = groups.get(kind) ?? new Map<string, number>();
+			const counts = getOrAdd(groups, kind, () => new Map<string, number>());
 			counts.set(doing, (counts.get(doing) ?? 0) + 1);
-			groups.set(kind, counts);
 		}
 		if (groups.size > 0) {
 			const roster = [...groups].map(([kind, counts]) => {
-				const total = [...counts.values()].reduce((a, b) => a + b, 0);
+				const total = sum(counts.values());
 				const parts = [...counts].filter(([d]) => d).map(([d, n]) => `${n} ${d}`);
 				return `${kind} ×${total}${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`;
 			});

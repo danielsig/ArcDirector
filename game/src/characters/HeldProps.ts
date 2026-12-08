@@ -50,7 +50,7 @@ export class HeldProps extends Component {
 	public static override order = Order.present - 2;
 
 	private _root:THREE.Object3D | null = null;
-	private readonly _held:Partial<Record<Hand, Held>> = {};
+	private readonly _held:{ [hand in Hand]?:Held } = {};
 
 	/** The model in `hand`, if it shows one (the archer's bow, for drawing). */
 	public prop(hand:Hand):THREE.Object3D | undefined {
@@ -104,7 +104,7 @@ export class HeldProps extends Component {
 			return;
 		}
 		// What one hand must grip (a bow, the left) takes it first; anything else its own hand, or the other one if taken.
-		const want:Partial<Record<Hand, ItemInstance>> = {};
+		const want:{ [hand in Hand]?:ItemInstance } = {};
 		for (const fixed of [true, false]) {
 			for (const hand of ['left', 'right'] as const) {
 				const item = slotItem(body, `hands.${hand}.held`);

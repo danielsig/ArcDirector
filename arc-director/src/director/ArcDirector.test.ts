@@ -22,6 +22,7 @@ import { formatSight } from '../perception/sight.js';
 import { formatInventory, InventoryFeature } from '../perception/carrying.js';
 import { parseArc } from '../arc/wire.js';
 import { ArcDirector } from './ArcDirector.js';
+import { ModelRole } from './ModelRole.js';
 import './shortcuts.js';
 import { TalkFeature } from '../mind/TalkFeature.js';
 import { KnowledgeFeature } from '../mind/KnowledgeFeature.js';
@@ -42,6 +43,7 @@ import type { Character } from '../character/Character.js';
 import { nextTurn, sleep } from '../turn.js';
 import { internalsOf } from '../internals.js';
 import { Feeling, FEELINGS } from '../character/feeling.js';
+import { range } from '../utils/collections.js';
 
 type Ctx = { paragraph:string; id:string };
 
@@ -346,7 +348,7 @@ describe('ArcDirector', () => {
 					}
 					if (req.tools && looked < 3) {
 						looked += 1;
-						return { content: null, toolCalls: [{ id: `c${looked}`, name: 'sniff', arguments: JSON.stringify({ what: `air ${looked}` }) }] };
+						return { content: undefined, toolCalls: [{ id: `c${looked}`, name: 'sniff', arguments: JSON.stringify({ what: `air ${looked}` }) }] };
 					}
 					return { content: 'wait(5)', toolCalls: [] };
 				}, models: { fake: { maxParallel: 1 } } })
@@ -634,7 +636,7 @@ describe('ArcDirector', () => {
 			.addCharacter('Player', { laws: [{ name: 'greet', watch: 'some(others)', arc: 'go_to(Tom)' }] })
 			.connect();
 		// Frames 10 ms apart; the default watch interval is 0.05 s, so the laws are asked at 0.01, 0.06, 0.11, …
-		const at:Record<string, string[]> = {};
+		const at:{ [id:string]:string[] } = {};
 		for (let t = 1; t <= 10; t++) {
 			near = t >= 3;
 			director.tick(0.01);
@@ -698,7 +700,7 @@ describe('ArcDirector', () => {
 		void player.enact(parseArc('wait(until=some(others))', player.activeVerbs()), undefined, undefined, 'replace').then(() => {
 			done = true;
 		});
-		const at:Record<string, boolean> = {};
+		const at:{ [id:string]:boolean } = {};
 		for (const now of [0.05, 0.1, 0.15, 0.2, 0.25]) {
 			near(now >= 0.1);
 			tick(now);
@@ -816,7 +818,7 @@ describe('ArcDirector', () => {
 			.connect();
 		const player = director.character('Player');
 		assert.ok(player);
-		assert.equal(player.mind, null);
+		assert.equal(player.mind, undefined);
 		assert.deepEqual(director.characters().map((a) => a.id), ['Player']);
 		assert.deepEqual(director.minds(), []);
 		for (let t = 1; t <= 4; t++) {
@@ -2151,7 +2153,7 @@ describe('load', () => {
 		next.load(saved);
 		await next.connect();
 		const agent = next.character('BridgeKeeper')!;
-		assert.equal(agent.collective, null);
+		assert.equal(agent.collective, undefined);
 		assert.deepEqual(agent.persona.goals, [{ text: 'Rest. The bridge is down.', priority: 1 }]);
 		assert.ok(agent.persona.memory.all().some((m) => m.text === 'Forager paid the bridge fee.'));
 		assert.deepEqual(agent.laws.map((l) => l.name), ['sluice']);
@@ -2459,7 +2461,7 @@ describe('a reply merged into the program under way', () => {
 });
 
 describe('regions', () => {
-	const at:Record<string, number[]> = {};
+	const at:{ [id:string]:number[] } = {};
 	const director = () => new ArcDirector<Ctx, string>()
 		.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: at[id] }) } })
 		.addFake({ chat: () => WAIT_REPLY })
@@ -2613,7 +2615,7 @@ describe('regions', () => {
 		at.Tom = [100, 0];
 		const calls:string[] = [];
 		// Enough regions × characters that the check sweeps.
-		const rooms = Array.from({ length: 1000 }, (element, i):[string, RegionSpec<Ctx>] => [`Room${i}`, {
+		const rooms = range(1000).map((i):[string, RegionSpec<Ctx>] => [`Room${i}`, {
 			from: [i * 10, 0],
 			to: [i * 10 + 5, 5],
 			memory: `In Room${i}.`,
@@ -2885,7 +2887,7 @@ describe('host verbs', () => {
 });
 
 describe('choose', () => {
-	type Picker = (state:string, goal:string, criteria:Record<string, string>)=>Promise<string>;
+	type Picker = (state:string, goal:string, criteria:{ [criterion:string]:string })=>Promise<string>;
 
 	function fakeSystemOne(pick:Picker):SystemOne {
 		return { pick };
@@ -2983,12 +2985,18 @@ describe('choose', () => {
 		});
 		const character = director.character('Guard')!;
 		assert.equal(character.activeVerbs().has('choose'), true);
-		director.models.withDefaultSystemOne(null);
+		director.models.withDefaultSystemOne(ModelRole.None);
 		character.replaceProgram();
 		const before = picks;
 		await ticks(director, 1, 3);
 		assert.equal(picks, before);
 		assert.equal(character.activeVerbs().has('choose'), false);
+		director.dispose();
+	});
+
+	it('refuses a model added under a reserved role', async () => {
+		const { director } = await guard(async () => 'hold');
+		assert.throws(() => director.models.providers[0]!.addModel(ModelRole.None, 'fake'), /reserved model role/);
 		director.dispose();
 	});
 
@@ -3165,7 +3173,7 @@ describe('choose', () => {
 		await assert.rejects(build('D', { systemOne: 'laya', choose: { goal: 'g', choices: { a: 'go_to(Keep)' } } }), /'D' names System One 'laya', which was never added/);
 	});
 
-	type Asked = { state:string; goal:string; criteria:Record<string, string> };
+	type Asked = { state:string; goal:string; criteria:{ [criterion:string]:string } };
 
 	/** A promise and what settles it, for a pick or a verb that is to wait. */
 	function gate<T = void>():{ wait:Promise<T>; open:(value:T)=>void } {
@@ -3318,7 +3326,7 @@ describe('choose', () => {
 });
 
 describe('models', () => {
-	function directorWith(chat:(req:ChatRequest)=>Promise<ChatResponse> | ChatResponse, models?:Record<string, ModelSpec>):ArcDirector<Ctx> {
+	function directorWith(chat:(req:ChatRequest)=>Promise<ChatResponse> | ChatResponse, models?:{ [name:string]:ModelSpec }):ArcDirector<Ctx> {
 		return new ArcDirector<Ctx>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withMind({ rethinkInterval: 100 })
@@ -3331,7 +3339,7 @@ describe('models', () => {
 	}
 
 	it('thinks each mind with its assigned model, the rest with the default', async () => {
-		const seen:Record<string, string> = {};
+		const seen:{ [key:string]:string } = {};
 		const director = await directorWith((req) => {
 			seen[req.thread ?? '?'] = req.model;
 			return WAIT_REPLY;
@@ -3511,7 +3519,7 @@ describe('models', () => {
 	});
 
 	it('feels toward whom it sees what it felt in its memories of them, as near as they stand, one way only', async () => {
-		const points:Record<string, [number, number]> = { Ann: [0, 0], Bram: [0, -3] };
+		const points:{ [id:string]:[number, number] } = { Ann: [0, 0], Bram: [0, -3] };
 		const director = await new ArcDirector<Ctx>()
 			.addFake({ chat: () => WAIT_REPLY })
 			.withVerbs((v) => v.addStock())
@@ -3551,7 +3559,7 @@ describe('models', () => {
 	});
 
 	it('stirs each character of a collective by what it feels toward whom it sees, not the collective\'s mind', async () => {
-		const points:Record<string, [number, number]> = { Ann: [0, 0], Cy: [2, 0], Bram: [0, -3] };
+		const points:{ [id:string]:[number, number] } = { Ann: [0, 0], Cy: [2, 0], Bram: [0, -3] };
 		const director = await new ArcDirector<Ctx>()
 			.addFake({ chat: () => WAIT_REPLY })
 			.withVerbs((v) => v.addStock().addStockCollective())
@@ -3601,7 +3609,7 @@ describe('models', () => {
 	});
 
 	it('brings to mind most readily a memory felt as the mood blends: a surprise gift in a happy surprise', async () => {
-		const unbidden = async (levels:Record<string, number>):Promise<string> => {
+		const unbidden = async (levels:{ [id:string]:number }):Promise<string> => {
 			const prompts:string[] = [];
 			const director = await new ArcDirector<Ctx>()
 				.addFake({ chat: (req) => {
@@ -3702,7 +3710,7 @@ describe('models', () => {
 		director.load(JSON.parse(JSON.stringify(director.toJSON())));
 		const [vow, cart] = director.character('Ann')!.persona.memory.all();
 		assert.ok(director.character('Ann')!.persona.memory.recallChanceOf(vow, 100 * 365 * 86_400) > 0.99, 'a century on');
-		assert.equal(cart.weight, null, 'unset: as heavy as any');
+		assert.equal(cart.weight, undefined, 'unset: as heavy as any');
 		director.dispose();
 	});
 
@@ -4114,7 +4122,7 @@ describe('impact', () => {
 		director.withMind({});
 		await tickFor(director, 4);
 		assert.deepEqual([...thoughts], ['Keeper'], 'idle is 0, below 0.25; a threshold of 0 never rethinks');
-		assert.equal(director.queue.rethinkSeconds('Drifter'), null, 'nor shows rethink seconds');
+		assert.equal(director.queue.rethinkSeconds('Drifter'), undefined, 'nor shows rethink seconds');
 		director.dispose();
 	});
 
@@ -4130,7 +4138,7 @@ describe('impact', () => {
 
 describe('retrospect', () => {
 	/** Minds that each thought once into their own Arc (`steps` by id), whose every host verb works: the score each one's first Arc end queues a thought at, if any. */
-	const arcEnds = async (steps:Record<string, object[]>):Promise<Map<string, number>> => {
+	const arcEnds = async (steps:{ [key:string]:object[] }):Promise<Map<string, number>> => {
 		const ended = new Map<string, number>();
 		const director = await impactDirector((req) => ({ content: JSON.stringify({ steps: steps[req.thread ?? ''] }), toolCalls: [] }), (call) => ({ status: 'ok', verb: call.verb }), Object.keys(steps), 0);
 		const enqueue = director.queue.enqueueArcEnd.bind(director.queue);

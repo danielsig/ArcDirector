@@ -147,14 +147,14 @@ export class OutlinePass {
 	 */
 	public width = 1.2;
 	/** The black-and-white impact frame to draw over this frame (the camera's), or null. */
-	public impact:ImpactFrame | null = null;
+	public impact:ImpactFrame | undefined;
 
 	private readonly _target:THREE.WebGLRenderTarget;
 	private readonly _material:THREE.ShaderMaterial;
 	private readonly _quad:THREE.Mesh;
 	private readonly _camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 	private readonly _ink = new THREE.Color();
-	private _impactAt:THREE.Vector3 | null = null;
+	private _impactAt:THREE.Vector3 | undefined;
 
 	constructor() {
 		this._target = new THREE.WebGLRenderTarget(1, 1, {
@@ -190,9 +190,9 @@ export class OutlinePass {
 		this._quad.frustumCulled = false;
 	}
 
-	/** Where the scene is drawn: the offscreen target, or the canvas (null) while disabled. */
-	public get sceneTarget():THREE.WebGLRenderTarget | null {
-		return this.enabled ? this._target : null;
+	/** Where the scene is drawn: the offscreen target, or the canvas (undefined) while disabled. */
+	public get sceneTarget():THREE.WebGLRenderTarget | undefined {
+		return this.enabled ? this._target : undefined;
 	}
 
 	/** GPU bytes of the offscreen color and depth. */
@@ -235,7 +235,7 @@ export class OutlinePass {
 		const impact = this.impact;
 		u.uImpact!.value = impact ? 1 : 0;
 		if (!impact) {
-			this._impactAt = null;
+			this._impactAt = undefined;
 			return;
 		}
 		if (this._impactAt !== impact.at) {

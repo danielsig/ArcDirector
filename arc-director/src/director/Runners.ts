@@ -52,13 +52,13 @@ const NO_MODEL:ModelRun = () => Promise.reject(new Error('ArcDirector: no chat m
 const NO_TOKENS = new TokenRatio();
 
 /** The collective `runner` acts in: itself, or the one its character belongs to. */
-export function collectiveOf<TCtx>(runner:ArcRunner<TCtx>):Collective<TCtx> | null {
-	return runner instanceof Collective ? runner : runner instanceof Character ? runner.collective : null;
+export function collectiveOf<TCtx>(runner:ArcRunner<TCtx>):Collective<TCtx> | undefined {
+	return runner instanceof Collective ? runner : runner instanceof Character ? runner.collective : undefined;
 }
 
-/** The mind a character thinks for itself with (in a collective too); null while its collective's thinks for it. */
-export function ownMindOf<TCtx>(character:Character<TCtx> | undefined):Mind<TCtx> | null {
-	return character?.thinksForItself ? character.mind : null;
+/** The mind a character thinks for itself with (in a collective too); undefined while its collective's thinks for it. */
+export function ownMindOf<TCtx>(character:Character<TCtx> | undefined):Mind<TCtx> | undefined {
+	return character?.thinksForItself ? character.mind : undefined;
 }
 
 /**
@@ -86,7 +86,7 @@ export class Runners<TCtx> {
 	public cooldown = DEFAULT_COOLDOWN;
 	/** Specs from `addCharacter`, in order: the characters on their own when the runners are built or restored. */
 	public readonly solo = new Map<string, CharacterSpec<TCtx>>();
-	public readonly collectiveSpecs = new Map<string, CollectiveSpec<TCtx> & { characters:Record<string, CharacterSpec<TCtx>> }>();
+	public readonly collectiveSpecs = new Map<string, CollectiveSpec<TCtx> & { characters:{ [id:string]:CharacterSpec<TCtx> } }>();
 	public readonly gamemasterSpecs = new Map<string, GamemasterSpec<TCtx>>();
 	/** Every character spec by id, on its own or in a collective. One id namespace covers characters and collectives. */
 	public readonly specs = new Map<string, CharacterSpec<TCtx>>();
@@ -114,7 +114,7 @@ export class Runners<TCtx> {
 	 */
 	private holdersOf(id:string):readonly string[] {
 		const runner = this.rows.get(id)?.runner;
-		const home = runner ? collectiveOf(runner) : null;
+		const home = runner ? collectiveOf(runner) : undefined;
 		return home && (runner === home || home.sharing === MemorySharing.Shared) ? [home.id, ...home.characters.map((c) => c.id)] : [id];
 	}
 
@@ -363,7 +363,7 @@ export class Runners<TCtx> {
 		for (const { runner } of this.ordered()) {
 			this.unwire(runner);
 			if (runner instanceof Character) {
-				internalsOf(runner).setCollective(null);
+				internalsOf(runner).setCollective(undefined);
 			}
 			else if (runner instanceof Collective) {
 				internalsOf(runner).setCharacters([]);
@@ -410,7 +410,7 @@ export class Runners<TCtx> {
 			return;
 		}
 		for (const character of [...collective.characters]) {
-			this.moveCharacter(character, null);
+			this.moveCharacter(character, undefined);
 		}
 		this.rows.delete(id);
 		this.unwire(collective);
@@ -434,7 +434,7 @@ export class Runners<TCtx> {
 	}
 
 	/** A spec naming a System One or a chat model this director lacks is a typo; caught when it is wired. */
-	private checkNames(id:string, spec:{ systemOne?:string | null; mind?:MindSettings; goals?:Goal<TCtx>[] }):void {
+	private checkNames(id:string, spec:{ systemOne?:string; mind?:MindSettings; goals?:Goal<TCtx>[] }):void {
 		const models = this._director.models;
 		if (spec.systemOne && !models.has(spec.systemOne)) {
 			throw new Error(`ArcDirector: '${id}' names System One '${spec.systemOne}', which was never added`);
@@ -464,7 +464,7 @@ export class Runners<TCtx> {
 		const verbs = this._director.verbs;
 		const { goal, until, choices } = spec.choose;
 		try {
-			const args:Record<string, StepArg> = { goal };
+			const args:{ [arg:string]:StepArg } = { goal };
 			for (const [name, text] of Object.entries(choices)) {
 				args[name] = parseArcText(text, verbs);
 			}
@@ -653,8 +653,8 @@ export class Runners<TCtx> {
 		};
 	}
 
-	/** `character.mind = mind`: its own mind from now on, out of any collective, or the host's hands for `null`. */
-	private setMind(character:Character<TCtx>, mind:Mind<TCtx> | null):void {
+	/** `character.mind = mind`: its own mind from now on, out of any collective, or the host's hands for `undefined`. */
+	private setMind(character:Character<TCtx>, mind:Mind<TCtx> | undefined):void {
 		if (mind === character.mind) {
 			return;
 		}
@@ -676,12 +676,12 @@ export class Runners<TCtx> {
 		}
 		this.handOver(character, had);
 		if (from) {
-			this.moved(character, from, null, dropped);
+			this.moved(character, from, undefined, dropped);
 		}
 	}
 
 	/** `character.collective = to`: straight from any collective to `to`, or out to its own mind (or the host's hands). */
-	private moveCharacter(character:Character<TCtx>, to:Collective<TCtx> | null):void {
+	private moveCharacter(character:Character<TCtx>, to:Collective<TCtx> | undefined):void {
 		const from = character.collective;
 		if (from === to) {
 			return;
@@ -703,7 +703,7 @@ export class Runners<TCtx> {
 	}
 
 	/** The mind that thinks for `character` now takes what `had`, the one that did, held for it for the moment (`MindFields.adopt`). */
-	private handOver(character:Character<TCtx>, had:Mind<TCtx> | null):void {
+	private handOver(character:Character<TCtx>, had:Mind<TCtx> | undefined):void {
 		const has = character.mind;
 		if (had && has && has !== had) {
 			internalsOf(has).adopt(had, character.id);
@@ -714,7 +714,7 @@ export class Runners<TCtx> {
 	 * `character` thinks with a mind of its own for now (`settings`, else its own), still one of its collective's
 	 * characters: what its collective's mind held for it moves to that mind. Returns that mind, or the one it has already.
 	 */
-	public giveOwnMind(character:Character<TCtx>, settings = character.mindSettings):Mind<TCtx> | null {
+	public giveOwnMind(character:Character<TCtx>, settings = character.mindSettings):Mind<TCtx> | undefined {
 		const home = character.collective;
 		if (!home || character.thinksForItself) {
 			return ownMindOf(character);
@@ -743,10 +743,10 @@ export class Runners<TCtx> {
 	 * there. Moving on to `to`, those laws are `kept` as they are. Leaving for good, they lose their `Tom.`
 	 * prefix and come home, but laws that only work in a collective (`units`, `allUnits`) are `dropped`.
 	 */
-	private leave(character:Character<TCtx>, from:Collective<TCtx>, to:Collective<TCtx> | null = null):{ kept:Law[]; dropped:Law[] } {
+	private leave(character:Character<TCtx>, from:Collective<TCtx>, to?:Collective<TCtx>):{ kept:Law[]; dropped:Law[] } {
 		this.takeAlong(character, from);
 		internalsOf(from).setCharacters(from.characters.filter((c) => c !== character));
-		internalsOf(character).setCollective(null);
+		internalsOf(character).setCollective(undefined);
 		character.tags = character.tags.filter((t) => !from.ownsTag(t));
 		const own = from.laws.filter((law) => lawGroup(law.name) === character.id);
 		from.laws = from.laws.filter((law) => !own.includes(law));
@@ -797,7 +797,7 @@ export class Runners<TCtx> {
 	}
 
 	/** Tell each mind involved what changed (a collective who left or joined it, a character what it left), and every feature. */
-	private moved(character:Character<TCtx>, from:Collective<TCtx> | null, to:Collective<TCtx> | null, dropped:Law[]):void {
+	private moved(character:Character<TCtx>, from:Collective<TCtx> | undefined, to:Collective<TCtx> | undefined, dropped:Law[]):void {
 		const tell = (mind:Mind<TCtx>, event:MindEvent):void => {
 			mind.pushEvent(event);
 			// A major event wakes a mind; this one wakes even a mind that skips them.
@@ -828,7 +828,7 @@ export class Runners<TCtx> {
 		const own = ownMindOf(character);
 		if (own) {
 			this.detachMind(own);
-			internalsOf(character).setMind(null);
+			internalsOf(character).setMind(undefined);
 		}
 	}
 

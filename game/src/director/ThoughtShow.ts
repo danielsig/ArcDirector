@@ -1,5 +1,6 @@
 import { Time, type GameObject } from '@arc-director/kindling';
 import type { ThoughtEvent } from 'arc-director';
+import { sortBy } from 'arc-director/utils';
 import { cueAt, cueAtPoint } from '../audio/cue';
 import { CharacterPose } from '../characters/CharacterPose';
 import { stanceOf } from '../characters/moves/pose-body';
@@ -71,7 +72,7 @@ export type ThoughtAnchor = { name:string; go?:GameObject; stance?:Stance };
 
 /** The middle value of `values` (not empty). */
 function median(values:number[]):number {
-	const sorted = [...values].sort((a, b) => a - b);
+	const sorted = sortBy(values, (v) => v);
 	const mid = sorted.length >> 1;
 	return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }

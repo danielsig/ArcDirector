@@ -1,5 +1,6 @@
 import { Time, distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
 import { shortTag, type Collective, type SeenName } from 'arc-director';
+import { minBy, sortBy } from 'arc-director/utils';
 import type { GameHost, CharacterCtx } from './adapter';
 import { Guard, HumanBody, Vitals, Weakness, idOf } from '../engine/components';
 import { enclosureAt, Interior } from '../kit/houses/interior';
@@ -55,7 +56,7 @@ export type AttackKind = {
 	/** Fire: cast at something that burns (a web), it sets it alight instead of failing on a thing that is no foe. */
 	burns?:boolean;
 	/** What differs for these roles: a Knight's slower stab, a Witch's slow, heavy smite. */
-	by?:Partial<Record<FightRole, Partial<Pick<AttackKind, 'damage' | 'castTime' | 'cooldown'>>>>;
+	by?:{ [fightRole in FightRole]?:{ damage?:number; castTime?:number; cooldown?:number } };
 };
 
 /** Damage and accuracy multiplier when a `soften` attack has no clear shot. */
@@ -66,7 +67,7 @@ export function softened(n:number):number {
 	return Math.max(1, Math.round(n * COVER_SOFTEN));
 }
 
-export const ATTACKS:Record<string, AttackKind> = {
+export const ATTACKS:{ [name:string]:AttackKind } = {
 	stab: { roles: ['Blade', 'Knight'], range: 1.6, damage: 1, word: 'stabbed', castTime: 0.2, cooldown: 0.55, accuracy: 0.92, by: { Knight: { castTime: 0.36, cooldown: 1 } } },
 	slice: { roles: ['Blade'], range: 1.9, damage: 2, word: 'sliced', castTime: 0.4, cooldown: 0.95, accuracy: 0.84, dodge: 0.5, knock: 1.4 },
 	smite: { roles: ['Healer', 'Witch'], range: 4, damage: 2, cover: 'block', word: 'smote', castTime: 0.4, cooldown: 1.2, accuracy: 0.95, dodge: 0.15, by: { Witch: { damage: 9, castTime: 2.4, cooldown: 14 } } },
@@ -176,8 +177,7 @@ function attackNote(verb:string, role:FightRole):string {
 
 /** A role's hp and its attacks, its own first. */
 function roleLine(role:FightRole):string {
-	const verbs = Object.keys(ATTACKS).filter((verb) => ATTACKS[verb]!.roles.includes(role))
-		.sort((a, b) => Number(b === ROLE_ATTACK[role]) - Number(a === ROLE_ATTACK[role]));
+	const verbs = sortBy(Object.keys(ATTACKS).filter((verb) => ATTACKS[verb]!.roles.includes(role)), (verb) => Number(verb === ROLE_ATTACK[role]), 'desc');
 	return `${role} ${FIGHT_HP[role]} hp, ${verbs.map((verb) => attackNote(verb, role)).join('; ')}`;
 }
 
@@ -312,20 +312,7 @@ function nearestWhere(
 	ok:(go:GameObject)=>boolean = () => true,
 ):GameObject | undefined {
 	const here = from.transform.position;
-	let best:GameObject | undefined;
-	let bestDist = Infinity;
-	for (const go of characters) {
-		if (go === from || !isLiving(go) || !ok(go)) {
-			continue;
-		}
-		const p = go.transform.position;
-		const dist = distanceXZ(p, here);
-		if (dist < bestDist) {
-			bestDist = dist;
-			best = go;
-		}
-	}
-	return best;
+	return minBy([...characters].filter((go) => go !== from && isLiving(go) && ok(go)), (go) => distanceXZ(go.transform.position, here));
 }
 
 /** Knight and Blade hold this line. Archer, Witch, and Healer sit behind it. */

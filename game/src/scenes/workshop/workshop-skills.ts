@@ -6,7 +6,7 @@ import type { Skill } from 'arc-director';
  * example's names), and starts from `me`, the Player it looks from. Those that build a town, village or farm house by house
  * are left out where `zone` lays one out whole.
  */
-export const WORKSHOP_SKILLS:Readonly<Record<string, Skill>> = {
+export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 	house: {
 		help: 'a house to live in',
 		when: ['home', 'cottage', 'hut', 'cabin'],

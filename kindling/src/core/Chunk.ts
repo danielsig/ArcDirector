@@ -1,3 +1,4 @@
+import { clamp } from './math.js';
 import type { ChunkCoord, LocalCoord, TileCoord } from './tile-coord.js';
 import type { XZ } from './xz.js';
 
@@ -77,8 +78,8 @@ export class Chunk<T = unknown> {
 		const span = this.size * this.cellSize;
 		const minX = this.worldOriginX();
 		const minZ = this.worldOriginZ();
-		const dx = x - Math.min(Math.max(x, minX), minX + span);
-		const dz = z - Math.min(Math.max(z, minZ), minZ + span);
+		const dx = x - clamp(x, minX, minX + span);
+		const dz = z - clamp(z, minZ, minZ + span);
 		return Math.hypot(dx, dz);
 	}
 }

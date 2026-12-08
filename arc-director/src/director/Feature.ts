@@ -25,7 +25,7 @@ export type FeatureFields<TCtx> = {
 };
 
 /** What a feature adds to the watch language ({@link Feature.watchKernels}): functions of its own, and values under names. */
-export type WatchKernels = { functions?:Record<string, NativeFn>; bindings?:Record<string, ExprVal>; listCap?:number; canSeeCarried?:boolean };
+export type WatchKernels = { functions?:{ [name:string]:NativeFn }; bindings?:{ [name:string]:ExprVal }; listCap?:number; canSeeCarried?:boolean };
 
 /** One tick as a feature's tick hooks see it: game seconds passed, the game time now, and which intervals fired. */
 export type FeatureTick = {
@@ -130,8 +130,8 @@ export abstract class Feature<TCtx = unknown> {
 	/** Once, when added: register verbs, tools and senses through the director's registries. */
 	public install():void {}
 
-	/** Its state for a save, under its {@link saveKey}; undefined keeps nothing. */
-	public toJSON():JsonValue | undefined {
+	/** Its state for a save, under its {@link saveKey}: anything `JSON.stringify` keeps; undefined keeps nothing. */
+	public toJSON():unknown {
 		return undefined;
 	}
 
@@ -160,8 +160,8 @@ export abstract class Feature<TCtx = unknown> {
 	public runnersWired():void {}
 	/** A character or collective left the director: removed, or every runner cleared. */
 	public runnerRemoved(runner:ArcRunner<TCtx>):void {}
-	/** `character` moved from collective `from` to `to`; `null` is on its own, with its own mind or the host's hands. */
-	public characterMoved(character:Character<TCtx>, from:Collective<TCtx> | null, to:Collective<TCtx> | null):void {}
+	/** `character` moved from collective `from` to `to`; undefined is on its own, with its own mind or the host's hands. */
+	public characterMoved(character:Character<TCtx>, from?:Collective<TCtx>, to?:Collective<TCtx>):void {}
 
 	/** The kind `tags` name, for a character or collective the director wires: all its tags (`Worker`), and its kit for a spec with none. */
 	public kindOf(tags:readonly string[] | undefined):{ tags:string[]; kit:KitSource<TCtx> } | undefined {

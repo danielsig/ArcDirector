@@ -329,7 +329,7 @@ describe('replySchema', () => {
 	it('takes times and until on law and when, as on loop', () => {
 		const branches = schemaOf(verbs()).$defs.step.anyOf;
 		for (const verb of ['law', 'when', 'loop']) {
-			const { properties } = branches.find((branch) => branch.properties.verb.const === verb)! as unknown as { properties:Record<string, unknown> };
+			const { properties } = branches.find((branch) => branch.properties.verb.const === verb)! as unknown as { properties:{ [key:string]:unknown } };
 			assert.ok(properties.times && properties.until, verb);
 		}
 	});
@@ -376,7 +376,7 @@ describe('replySchema', () => {
 			observe: { type: 'object', required: ['expr'], properties: { expr: { type: 'string' } } },
 			sell_tip: { type: 'object', properties: { to: { type: 'string' } } },
 		};
-		const schema = replySchema(verbs(), tools) as unknown as { anyOf:{ required:string[]; additionalProperties:boolean; properties:Record<string, unknown> }[]; required?:string[] };
+		const schema = replySchema(verbs(), tools) as unknown as { anyOf:{ required:string[]; additionalProperties:boolean; properties:{ [key:string]:unknown } }[]; required?:string[] };
 		assert.equal(schema.required, undefined, 'with tools the reply is one of several shapes');
 		assert.deepEqual(schema.anyOf.map((branch) => Object.keys(branch.properties)[0]), ['tool', 'tool', 'tool', 'steps']);
 		assert.deepEqual(schema.anyOf.map((branch) => (branch.properties.tool as { const:string } | undefined)?.const), ['recall', 'observe', 'sell_tip', undefined]);
@@ -406,7 +406,7 @@ describe('replySchema', () => {
 	});
 
 	it('writes group and choose as steps of their own, with the nested arc by reference', () => {
-		const schema = replySchema(verbs()) as unknown as { $defs:{ step:{ anyOf:{ required:string[]; properties:Record<string, { $ref?:string; minItems?:number; items?:{ properties:Record<string, unknown> }; const?:string }> }[] } } };
+		const schema = replySchema(verbs()) as unknown as { $defs:{ step:{ anyOf:{ required:string[]; properties:{ [key:string]:{ $ref?:string; minItems?:number; items?:{ properties:{ [key:string]:unknown } }; const?:string } } }[] } } };
 		const group = schema.$defs.step.anyOf.at(-2);
 		assert.deepEqual(group?.required, ['verb', 'arc']);
 		assert.equal(group?.properties.verb.const, 'group');
@@ -422,7 +422,7 @@ describe('replySchema', () => {
 		const schema = replySchema(verbs()) as unknown as {
 			required:string[];
 			properties:{ steps:{ $ref:string } };
-			$defs:{ arc:{ minItems:number }; step:{ anyOf:{ required:string[]; properties:Record<string, unknown> }[] } };
+			$defs:{ arc:{ minItems:number }; step:{ anyOf:{ required:string[]; properties:{ [key:string]:unknown } }[] } };
 		};
 		assert.deepEqual(schema.required, ['steps']);
 		assert.equal(schema.properties.steps.$ref, '#/$defs/arc');

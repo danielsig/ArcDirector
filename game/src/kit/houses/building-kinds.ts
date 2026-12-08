@@ -1,4 +1,5 @@
 import { PLAN_GLYPHS, planKind, planShellRooms, seeded, type BuildingKind, type BuildingPlan, type BuildingShell, type Cell, type Compass, type PlacePart, type RoomPlan, type Wing } from 'arc-director';
+import { range } from 'arc-director/utils';
 import type { RoofShape, RoofStyle } from '../../world/decode-glyph-chunk';
 import type { WallLook } from '../walls/thin-wall';
 
@@ -47,7 +48,7 @@ export const BUILDING_KINDS = {
 			{ role: 'chapel', size: [3, 4, 3, 4], attach: 'hall', side: 'back', align: 'center' },
 		],
 	},
-} satisfies Record<string, DemoBuildingKind>;
+} satisfies { [name:string]:DemoBuildingKind };
 
 /** A plain house, `width` by `depth` cells, one room unless asked for more: a box with its door in the middle of its front, no windows, and a home's rooms cut into it. */
 export const HOUSE = 'House';
@@ -90,7 +91,7 @@ export function boxShell(width:number, depth:number, facing:Compass):BuildingShe
 	const [midX, midY] = [Math.floor((width - 1) / 2), Math.floor((depth - 1) / 2)];
 	const door = ({ north: [midX, 0], south: [midX, depth - 1], east: [width - 1, midY], west: [0, midY] } satisfies Record<Compass, Cell>)[facing];
 	const isWall = (x:number, y:number):boolean => x === 0 || y === 0 || x === width - 1 || y === depth - 1;
-	const rows = Array.from({ length: depth }, (none, y) => Array.from({ length: width }, (no, x) => (x === door[0] && y === door[1] ? PLAN_GLYPHS.door : isWall(x, y) ? PLAN_GLYPHS.wall : PLAN_GLYPHS.floor)).join(''));
+	const rows = range(depth).map((y) => range(width).map((x) => (x === door[0] && y === door[1] ? PLAN_GLYPHS.door : isWall(x, y) ? PLAN_GLYPHS.wall : PLAN_GLYPHS.floor)).join(''));
 	const floor = rows.flatMap((row, y) => [...row].flatMap((glyph, x):Cell[] => (glyph === PLAN_GLYPHS.floor ? [[x, y]] : [])));
 	return { width, depth, facing, rows, door, windows: [], floor, porch: [] };
 }

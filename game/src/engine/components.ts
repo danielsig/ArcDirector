@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import {
 	BoxCollider,
-	clamp,
 	lerpAngle,
 	Light as KindlingLight,
 	MeshRenderer,
@@ -13,6 +12,7 @@ import {
 	type XZ,
 } from '@arc-director/kindling';
 import { showNamingText, type NamingText } from 'arc-director';
+import { clamp } from 'arc-director/utils';
 import { Order } from './order';
 import { cueAt } from '../audio/cue';
 import type { DemoWorld } from './demo-world';
@@ -249,7 +249,7 @@ export function setOpen(c:Openable, open:boolean, unlock:boolean, sfx:{ open:Sfx
  * Each mind reads it in its own names, and the key is looked for only then: a route search past locked doors only
  * holds it.
  */
-export function keyNameFor(world:DemoWorld | null, lock:Lock, viewer?:GameObject):NamingText {
+export function keyNameFor(world:DemoWorld | undefined, lock:Lock, viewer?:GameObject):NamingText {
 	return (name) => {
 		for (const go of world?.objects ?? []) {
 			const id = idOf(go);
@@ -268,7 +268,7 @@ export function keyNameFor(world:DemoWorld | null, lock:Lock, viewer?:GameObject
 }
 
 /** `locked — needs BrassKey`, the one failure every locked door and chest gives, worded for `viewer` ({@link keyNameFor}). */
-export function lockedReason(world:DemoWorld | null, lock:Lock, viewer?:GameObject):NamingText {
+export function lockedReason(world:DemoWorld | undefined, lock:Lock, viewer?:GameObject):NamingText {
 	return lock.keyID ? (name) => `locked — needs ${showNamingText(keyNameFor(world, lock, viewer), name)}` : 'locked';
 }
 
@@ -386,7 +386,7 @@ export type SlotFill = ItemInstance | OccupiedRef | null;
 /** A pose the character holds for a moment instead of standing or walking. */
 export type PoseClip = 'auto' | 'walk' | 'take' | 'give';
 /** Seconds a take or a give lasts. */
-export const POSE_SECONDS:Record<'take' | 'give', number> = { take: 0.8, give: 1.6 };
+export const POSE_SECONDS:{ take:number; give:number } = { take: 0.8, give: 1.6 };
 /** Seconds into a take when the hand reaches the thing: it leaves the ground (or the chest) then, with its sound. */
 export const TAKE_REACHED = 0.2;
 

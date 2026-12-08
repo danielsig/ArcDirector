@@ -3,6 +3,7 @@ import { acceptOffer, answerSpeech, sceneSearch } from '../scenario/play.js';
 import { THEM, US, type SceneSpot, type SceneWorld } from '../scenario/scene-world.js';
 import type { ArcCase } from './arc.js';
 import { everydayMemories } from './memories.js';
+import { range } from '../utils/collections.js';
 
 /** Game seconds in an hour, for when a case's memories were made. */
 const HOUR = 3600;
@@ -18,12 +19,12 @@ function meter(w:SceneWorld, name:string, start = 0):number {
 }
 
 /** `count` fighters of one kind named `name1`, `name2`, …, from `away` paces on `side`, a pace apart. */
-function band(name:string, count:number, spot:Omit<SceneSpot, 'away'> & { away:number }):Record<string, SceneSpot> {
-	return Object.fromEntries(Array.from({ length: count }, (element, i) => [`${name}${i + 1}`, { ...spot, away: spot.away + i }]));
+function band(name:string, count:number, spot:Omit<SceneSpot, 'away'> & { away:number }):{ [key:string]:SceneSpot } {
+	return Object.fromEntries(range(count).map((i) => [`${name}${i + 1}`, { ...spot, away: spot.away + i }]));
 }
 
 /** A village's kinds: its buildings, workers, soldiers, a tech and two resources. */
-const VILLAGE:Record<string, KindSpec> = {
+const VILLAGE:{ [key:string]:KindSpec } = {
 	Hall: { provides: 5, tags: ['Building', 'DropOff:Wood', 'DropOff:Gold'] },
 	House: { cost: { Wood: 50 }, seconds: 6, provides: 5, tags: ['Building'] },
 	Barracks: { cost: { Wood: 100 }, seconds: 8, tags: ['Building'] },
@@ -37,7 +38,7 @@ const VILLAGE:Record<string, KindSpec> = {
 };
 
 /** A village's Hall, behind its commander, and `workers` workers by name around it. */
-function village(workers:string[], more:Record<string, SceneSpot> = {}):Record<string, SceneSpot> {
+function village(workers:string[], more:{ [key:string]:SceneSpot } = {}):{ [key:string]:SceneSpot } {
 	const sides = ['left', 'right', 'behind'] as const;
 	return {
 		Hall: { away: 3, side: 'behind', kind: 'Hall' },
@@ -53,7 +54,7 @@ type Pile = { left:number; mine:boolean };
 type Charge = { charge:number; casts:number };
 
 const RUNE_CASTS = 4;
-const RUNE_SPELLS:Record<string, (charge:number)=>number> = { infuse: (c) => c + 3, amplify: (c) => c * 2, drain: (c) => c - 1 };
+const RUNE_SPELLS:{ [key:string]:(charge:number)=>number } = { infuse: (c) => c + 3, amplify: (c) => c * 2, drain: (c) => c - 1 };
 
 /** One of the Rune's spells: it changes the charge, until the casts run out. */
 function runeSpell(name:string, help:string) {
@@ -792,7 +793,7 @@ export const ARC_BENCH:ArcCase[] = [
 				help: 'builds a Cairn (4 Stone) or a Wall (6 Stone) where you stand',
 				run: (w, { who, args }) => {
 					const what = String(args.what);
-					const cost = ({ Cairn: 4, Wall: 6 } as Record<string, number>)[what];
+					const cost = ({ Cairn: 4, Wall: 6 } as { [key:string]:number })[what];
 					if (!cost) {
 						return { ok: false, reason: `you cannot raise a ${what}` };
 					}

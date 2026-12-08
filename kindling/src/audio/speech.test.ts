@@ -106,7 +106,7 @@ describe('speech', () => {
 
 describe('respell', () => {
 	it('reads English by its common rules', () => {
-		const heard:Record<string, string> = {
+		const heard:{ [name:string]:string } = {
 			here: 'hEr', mere: 'mEr', severe: 'sevEr', sale: 'sAl', makes: 'mAks', named: 'nAmd', races: 'rAses',
 			there: 'ther', where: 'wer', have: 'hav', wanted: 'wanted', played: 'plAd', night: 'nIt', write: 'rIt',
 			table: 'tabəl', happy: 'hapE', my: 'mI', car: 'cHr', her: 'hR', bird: 'bRd', see: 'sE', boat: 'bOt',

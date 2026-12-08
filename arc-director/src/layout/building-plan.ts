@@ -1,6 +1,7 @@
 import { seeded } from '../random.js';
 import { cellAt, step, type Cell } from './grid.js';
 import { planRooms, roomsPlan, type InnerDoor, type RoomPlan, type RoomsSpec } from './room-plan.js';
+import { range, uniq } from '../utils/collections.js';
 
 /**
  * Building plans: a building as glyph tiles and rooms, the same for the same seed.
@@ -70,7 +71,7 @@ export interface Wing {
 	/** Where a row goes: `out` from the wing it stands against, each on the one before (the default), or `along` that wing's side from its `align`, each against it (rooms off a hall). */
 	row?:'out' | 'along';
 	/** Its doors by where they lead: `inside`, into the wing it stands against (the one door when left out); `outside`, through its front or else the first outer side round from there; or out through a side. The first wing's lead outside: the entry. */
-	doors?:Partial<Record<'inside' | 'outside' | WingSide, WingDoor>>;
+	doors?:{ [side in 'inside' | 'outside' | WingSide]?:WingDoor };
 }
 
 /** A kind of building a game names (`KindA`): its wings, for the number of rooms asked for when it has `rooms`. */
@@ -181,7 +182,7 @@ function isClear(a:Rect, b:Rect):boolean {
 /** A wing in its box, standing on `side` of the wing at `to`: its floor is the cells of its `shape`, each as high as its `rise`. */
 function unitOf(wing:Wing, rect:Rect, side:WingSide, to:number):Unit {
 	const { x, y, w, h } = rect;
-	const local = Array.from({ length: w * h }, (none, i) => [i % w, h - 1 - Math.floor(i / w)] as const).filter(([i, j]) => wing.shape?.(i, j, w, h) ?? true);
+	const local = range(w * h).map((i) => [i % w, h - 1 - Math.floor(i / w)] as const).filter(([i, j]) => wing.shape?.(i, j, w, h) ?? true);
 	const cells = local.map(([i, j]) => cellAt(x + i, y + h - 1 - j, typeof wing.rise === 'function' ? wing.rise(i, j, w, h) : wing.rise));
 	const tall = cells.map((cell) => cell[2] ?? 0);
 	return { wing, rect, side, to, cells, low: Math.min(...tall), high: Math.max(...tall) };
@@ -226,12 +227,12 @@ function gridOf(grid:string[], w:number) {
 			const windows = TURNS.flatMap((side) => {
 				const spots = doorways(STEPS[side]).filter(isLit);
 				const count = Math.ceil(spots.length / WINDOW_EVERY);
-				return Array.from({ length: count }, (none, k) => spots[Math.floor(((k + 0.5) * spots.length) / count)]!);
+				return range(count).map((k) => spots[Math.floor(((k + 0.5) * spots.length) / count)]!);
 			});
 			put(windows, WINDOW);
 			return windows;
 		},
-		rows: () => Array.from({ length: grid.length / w }, (none, y) => grid.slice(y * w, (y + 1) * w).join('')),
+		rows: () => range(grid.length / w).map((y) => grid.slice(y * w, (y + 1) * w).join('')),
 	};
 }
 
@@ -311,7 +312,7 @@ export function planBuilding(recipe:readonly Wing[], spec:BuildingSpec):Building
 				: against.filter((to) => to >= 0 && (upon || wing.over === undefined)).flatMap((to) => sides.flatMap((side) => {
 					const [on, [sx, sy]] = upon ? [upon.rect, [0, 0] as Cell] : [units[to]!.rect, STEPS[side]];
 					const offsets = wing.beside && !upon
-						? Array.from({ length: (sx ? on.h + h : on.w + w) - 1 }, (none, n) => [n + 1 - w, n + 1 - h])
+						? range((sx ? on.h + h : on.w + w) - 1).map((n) => [n + 1 - w, n + 1 - h])
 						: (wing.align ? [SLIDES[wing.align]] : Object.values(SLIDES)).map((slide) => [Math.round((on.w - w) * slide), Math.round((on.h - h) * (1 - slide))]);
 					return offsets.map(([ox, oy]) => unitOf(wing, { x: sx > 0 ? on.x + on.w + 1 : sx < 0 ? on.x - w - 1 : on.x + ox!, y: sy > 0 ? on.y + on.h + 1 : sy < 0 ? on.y - h - 1 : on.y + oy!, w, h }, side, to));
 				}))
@@ -338,7 +339,7 @@ export function planBuilding(recipe:readonly Wing[], spec:BuildingSpec):Building
 	const cellOf = (i:number, h:number):Cell => cellAt(i % width, Math.floor(i / width), h);
 	const doors:InnerDoor[][] = units.map(() => []);
 	const [windows, walls]:Cell[][] = [[], []];
-	const heights = [...new Set(units.map(({ low }) => low))].sort((a, b) => a - b);
+	const heights = uniq(units.map(({ low }) => low)).sort((a, b) => a - b);
 	// A picture at each height a wing stands at, of the wings that reach it: there they meet in walls and doors. The lowest is the plan's.
 	const ground = heights.map((height, nth) => {
 		const grid = Array<string>(width * depth).fill(LAND);
@@ -362,7 +363,7 @@ export function planBuilding(recipe:readonly Wing[], spec:BuildingSpec):Building
 				const [on, along] = [way[0] + way[1] * width, Math.abs(way[1] + way[0] * width)];
 				const reach = doorways(way, past < 0 ? LAND : FLOOR).filter((wall) => owner(wall - on) === i && (owner(wall + on) ?? -1) === past);
 				const fit = reach.filter((wall) => tall(wall - on) === (past < 0 ? Math.min(...reach.map((one) => tall(one - on)!)) : tall(wall + on)));
-				const run = (from:number, n:number):number[] => Array.from({ length: n }, (none, k) => from + k * along);
+				const run = (from:number, n:number):number[] => range(n).map((k) => from + k * along);
 				for (let n = wide; n > 0; n--) {
 					const starts = fit.filter((from) => run(from, n).every((wall) => fit.includes(wall)));
 					if (starts.length > 0) {

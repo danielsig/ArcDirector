@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clamp } from 'arc-director/utils';
 import {
 	CHEST_BACK,
 	CHEST_BOTTOM,
@@ -46,7 +47,7 @@ export type SheetTextures = {
 	chest:ChestFaces;
 	chestN:ChestFaces;
 	chestM:ChestFaces;
-	items:Record<string, SpriteMaps>;
+	items:{ [name:string]:SpriteMaps };
 };
 
 let textures:SheetTextures | null = null;
@@ -255,8 +256,8 @@ function morph(src:Float32Array, w:number, h:number, radius:number, dilate:boole
 			let v = dilate ? 0 : 1;
 			for (let oy = -radius; oy <= radius; oy++) {
 				for (let ox = -radius; ox <= radius; ox++) {
-					const xx = Math.min(w - 1, Math.max(0, x + ox));
-					const yy = Math.min(h - 1, Math.max(0, y + oy));
+					const xx = clamp(x + ox, 0, w - 1);
+					const yy = clamp(y + oy, 0, h - 1);
 					const s = src[yy * w + xx];
 					v = dilate ? Math.max(v, s) : Math.min(v, s);
 				}

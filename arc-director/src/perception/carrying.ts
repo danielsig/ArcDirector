@@ -5,6 +5,7 @@ import { internalsOf } from '../internals.js';
 import type { Mind } from '../mind/mind.js';
 import type { ItemState } from '../world/item-state.js';
 import type { Transfer } from '../world/world-types.js';
+import { uniq, sumBy } from '../utils/collections.js';
 
 /** One row of what someone or something holds: a stack of one item type, or one copy. */
 export interface ItemRow {
@@ -89,7 +90,7 @@ export function moveOfRow<T>(row:ItemRow | undefined, word:string, move:Omit<Tra
 /** Every item row of `bag`, its hands' first as `held` lists them, then the rest as listed. */
 export function rowsOf(bag:Inventory):ItemRow[] {
 	const rows = [...Object.values(bag.worn ?? {}).filter((fill) => typeof fill === 'object'), ...bag.pockets ?? [], ...bag.pack?.items ?? []];
-	return [...new Set([...(bag.held ?? []).flatMap((id) => rows.find((row) => row.id === id) ?? []), ...rows])];
+	return uniq([...(bag.held ?? []).flatMap((id) => rows.find((row) => row.id === id) ?? []), ...rows]);
 }
 
 /**
@@ -127,7 +128,8 @@ export class InventoryFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** How many of item type `type` the character `id` carries, each row by its count, its purse aside; undefined where it has no context. */
 	public countOf(id:string, type:string):number | undefined {
-		return this.rowsOf(id)?.filter((row) => row.type === type).reduce((sum, row) => sum + (row.count ?? 1), 0);
+		const rows = this.rowsOf(id);
+		return rows && sumBy(rows.filter((row) => row.type === type), (row) => row.count ?? 1);
 	}
 
 	/** What the character whose context is `ctx` wears and carries. */

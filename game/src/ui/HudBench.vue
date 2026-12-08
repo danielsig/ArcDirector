@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { uniq } from 'arc-director/utils';
 import { ARC_BENCH, ARC_BENCH_VERSION, DECISION_BENCH, DECISION_BENCH_VERSION, type BenchScore, type SkillScore } from 'arc-director/bench';
 import { modelLabel, type HudModel } from './hud-model';
 import HudDialog from './HudDialog.vue';
@@ -39,7 +40,7 @@ const bench = computed(() => BENCHES[props.kind]);
 const rows = computed(() => props.hud.benchRows[props.kind]);
 /** The score columns: each skill, then each difficulty level, but for a quick check, whose cases are all one level. */
 const columns = computed(() => [
-	...[...new Set(bench.value.cases.map((c) => c.skill))].map((skill) => ({ key: skill, label: skill, level: false, of: (s:BenchScore) => s.skills[skill] })),
+	...uniq(bench.value.cases.map((c) => c.skill)).map((skill) => ({ key: skill, label: skill, level: false, of: (s:BenchScore) => s.skills[skill] })),
 	...rows.value.some((row) => row.quick) ? [] : LEVELS.map((l) => ({ key: l.label, label: l.label, level: true, of: (s:BenchScore) => s.levels[l.level] })),
 ]);
 /** A quick check: per skill, a medium case, then an easy or a hard one by how that went. The full run is the bench's score. */

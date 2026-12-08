@@ -1,5 +1,6 @@
 import { Rigidbody, distanceXZ, inBounds, yawToForward, yawToward, type GameObject, type XZ } from '@arc-director/kindling';
 import { findRoute, pointGoal } from 'arc-director';
+import { sortBy } from 'arc-director/utils';
 import { BoxCollider } from '../engine/components';
 import { Door } from '../kit/door/door';
 import { Interior } from '../kit/houses/interior';
@@ -25,7 +26,7 @@ const LEAN_HEIGHT = 1.1;
 const HOUSE_WALL = 0.6;
 
 const WAYS:readonly XZ[] = [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }];
-const MIRROR:Readonly<Record<BodySide, BodySide>> = { back: 'back', front: 'front', left: 'right', right: 'left' };
+const MIRROR:{ readonly [bodySide in BodySide]:BodySide } = { back: 'back', front: 'front', left: 'right', right: 'left' };
 
 /** The way `side` of a body facing `facing` points. */
 export function wayOf(side:BodySide, { x, z }:XZ):XZ {
@@ -73,8 +74,7 @@ export function wallSpot(body:GameObject, side:BodySide, target?:GameObject):Bod
 		}
 	}
 	const p = body.transform.position;
-	spots.sort((a, b) => distanceXZ(a.at, p) - distanceXZ(b.at, p));
-	return spots.find(({ at }) => canStand(world, body, at.x, at.z) && 'points' in findRoute(cellWays(world), body, [p.x, p.z], pointGoal([at.x, at.z])));
+	return sortBy(spots, ({ at }) => distanceXZ(at, p)).find(({ at }) => canStand(world, body, at.x, at.z) && 'points' in findRoute(cellWays(world), body, [p.x, p.z], pointGoal([at.x, at.z])));
 }
 
 /** Where `body` does something `gap` meters from the edge of `target`, on its own side of it, facing it; with no target, where it stands. */

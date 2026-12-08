@@ -1,7 +1,7 @@
 import { splitGlyphMap, type ChunkFile } from '../../world/decode-glyph-chunk';
 import type { EntityLegend, TerrainLegend } from '../../world/decode-glyph-chunk';
 
-const LEGEND:Record<string, TerrainLegend | EntityLegend> = {
+const LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
 	/** Woods too thick to walk into, all round. */
 	'F': { def: 'forest', height: 0, blocked: true },
 	'.': { def: 'grass', height: 0 },

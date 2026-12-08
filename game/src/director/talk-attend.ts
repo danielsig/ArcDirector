@@ -1,4 +1,5 @@
-import { Time, clamp, lerpAngle, yawToward, type GameObject } from '@arc-director/kindling';
+import { Time, lerpAngle, yawToward, type GameObject } from '@arc-director/kindling';
+import { clamp } from 'arc-director/utils';
 import { NPCInput } from '../characters/NPCInput';
 import { PlayerInput } from '../characters/PlayerInput';
 import { Companion, HumanBody, Named } from '../engine/components';

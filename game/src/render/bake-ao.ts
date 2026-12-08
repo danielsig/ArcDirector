@@ -5,6 +5,7 @@ import type { DemoChunk, Tile } from '../world/demo-chunk';
 import type { GlyphTerrain } from '../world/GlyphTerrain';
 import { trackNature } from './nature';
 import { TERRAIN } from '../world/terrain-kinds';
+import { clamp } from 'arc-director/utils';
 
 const RES = CHUNK_SIZE * 4;
 const AO_MIN = 0.42;
@@ -91,7 +92,7 @@ export function bakeChunkAo(chunk:DemoChunk, terrain:GlyphTerrain):THREE.DataTex
 	// A tile's shade fills its 4 × 4 texels.
 	for (let lz = 0; lz < CHUNK_SIZE; lz++) {
 		for (let lx = 0; lx < CHUNK_SIZE; lx++) {
-			const v = Math.round(THREE.MathUtils.clamp(sample(terrain, chunk.tileCoord(lx, lz)), AO_MIN, 1) * 255);
+			const v = Math.round(clamp(sample(terrain, chunk.tileCoord(lx, lz)), AO_MIN, 1) * 255);
 			for (let z = lz * 4; z < lz * 4 + 4; z++) {
 				for (let x = lx * 4; x < lx * 4 + 4; x++) {
 					const i = (z * RES + x) * 4;

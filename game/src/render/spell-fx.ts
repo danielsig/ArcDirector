@@ -1,5 +1,6 @@
 import { addEffect, effectMaterial, streaks, type Streak } from '@arc-director/kindling';
 import * as THREE from 'three';
+import { clamp, range } from 'arc-director/utils';
 
 /**
  * Spell effects, drawn from the pictures in `textures/vfx.png` and the burning fireball in
@@ -318,7 +319,7 @@ export function addSprite(scene:THREE.Object3D, sprite:THREE.Sprite, update:(age
 
 /** The middle of a body standing at `stance`, where spells strike it. */
 export const middleOf = ({ feet, height }:Stance):THREE.Vector3 => feet.clone().setY(feet.y + height * 0.55);
-const easeOut = (x:number):number => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
+const easeOut = (x:number):number => 1 - (1 - clamp(x, 0, 1)) ** 3;
 const between = ([a, b]:[number, number]):number => THREE.MathUtils.lerp(a, b, Math.random());
 const randomDirection = ():THREE.Vector3 => new THREE.Vector3().randomDirection();
 
@@ -333,7 +334,7 @@ export function missPoint(from:THREE.Vector3, feet:THREE.Vector3, past = MISS_PA
 	return feet.clone().add(new THREE.Vector3(-ahead.z, 0, ahead.x).multiplyScalar(wide)).addScaledVector(ahead, past).setY(feet.y + 0.05);
 }
 
-type Beam = { mesh:THREE.Mesh; uniforms:Record<string, THREE.IUniform> };
+type Beam = { mesh:THREE.Mesh; uniforms:{ [name:string]:THREE.IUniform } };
 
 /** A lightning strip, unplaced; {@link layBeam} puts it somewhere. */
 function beam():Beam {
@@ -716,7 +717,7 @@ function healBloom(scene:THREE.Object3D, middle:THREE.Vector3):void {
 
 /** Spikes of light shooting up from the ground round `feet`: `count` of them, `reach` times as long as most. */
 function lightSpikes(scene:THREE.Object3D, feet:THREE.Vector3, count:number, reach = 1):void {
-	const list = Array.from({ length: count }, ():Streak => {
+	const list = range(count).map(():Streak => {
 		const turn = Math.random() * Math.PI * 2;
 		const out = new THREE.Vector3(Math.cos(turn), 0, Math.sin(turn));
 		return {
