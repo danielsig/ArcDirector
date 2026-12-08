@@ -23,6 +23,7 @@ import { distance, unit } from './vec.js';
 import { wanderLeg } from './world-verbs.js';
 import { TalkFeature } from '../mind/TalkFeature.js';
 import { WorldVerbsFeature } from './WorldVerbsFeature.js';
+import { internalsOf } from '../internals.js';
 
 type Ctx = { id:string };
 
@@ -39,6 +40,8 @@ function flush():Promise<void> {
 class Grid {
 	public readonly point = new Map<string, Vec>();
 	public readonly carry = new Map<string, string>();
+	/** Who owns what: a thing nobody carries (a house) is given by its owner changing. */
+	public readonly owner = new Map<string, string>();
 	public readonly steering = new Map<string, Vec | null>();
 	public doorLocked = false;
 	public canOffer:(character:string, other:string)=>boolean = () => true;
@@ -105,6 +108,9 @@ class Grid {
 				if (refused) {
 					return refused;
 				}
+				if (this.owner.has(thing) && !this.carry.has(thing)) {
+					return this.owner.get(thing) === from ? undefined : `${from} does not own ${thing}`;
+				}
 				if (verb !== 'pick_up' && thing !== 'gold' && this.carry.get(thing) !== from) {
 					return `${from} has no ${thing}`;
 				}
@@ -112,7 +118,13 @@ class Grid {
 				const holder = this.carry.get(thing);
 				return verb === 'pick_up' && holder !== undefined && holder !== from ? `${thing} is in ${holder}` : undefined;
 			},
+			getOwner: (thing) => this.owner.get(thing),
 			transfer: ({ thing, from, to }) => {
+				const owner = this.owner.get(thing);
+				if (owner !== undefined && !this.carry.has(thing)) {
+					this.owner.set(thing, to!);
+					return () => this.owner.set(thing, owner);
+				}
 				const before = { holder: this.carry.get(thing), point: this.point.get(thing) };
 				if (thing !== 'gold') {
 					if (!to) {
@@ -827,7 +839,7 @@ describe('stock world verbs', () => {
 		grid.carry.set('Ring', 'Smith');
 		const seen = await run(grid, 'wait(seconds=1)', { kit: ['steal', 'wait'], before });
 		const row = smith(seen.director)!;
-		assert.deepEqual(row.carrying, ['Ring'], 'within 1.5 of its edge');
+		assert.deepEqual(row.carrying, [{ id: 'Ring', type: 'Ring' }], 'within 1.5 of its edge');
 		assert.match(formatSight({ self: { id: 'Ann', point: [3, 0] }, objects: [row] }), /Smith \(carrying: Ring\)/);
 		seen.director.dispose();
 	});
@@ -858,7 +870,7 @@ describe('stock world verbs', () => {
 			asked.push(`${viewer}>${holder}`);
 			return away !== undefined;
 		};
-		assert.deepEqual(seen().find((o) => o.id === 'Smith')?.carrying, ['Coin']);
+		assert.deepEqual(seen().find((o) => o.id === 'Smith')?.carrying, [{ id: 'Coin', type: 'Coin' }]);
 		assert.deepEqual(asked, ['Ann>Chest', 'Ann>Smith'], 'never Bob, who is not in sight');
 		// One that does not answer leaves it to the default: no thief, so nothing.
 		grid.world.transfers!.canSeeInventoryOf = () => undefined;
@@ -1384,5 +1396,77 @@ describe('stock world verbs', () => {
 			.withContext((id) => ({ id }))
 			.addCharacter('Ann', { mind: {}, kit: { verbs: ['go_to', 'examine', 'give', 'steal'] }, identity: { role: 'Waits.' } });
 		await assert.rejects(director.connect(), /go_to' needs withWorld routes.*examine' needs withWorld getDescription.*give' needs withWorld transfers.*steal' needs withWorld transfers/);
+	});
+});
+
+describe('ownership', () => {
+	/** Ann at the origin, Mira 8 east; Ann owns Cottage, Mira the Cart and Bo the Hut, none of them carried. */
+	const town = ():Grid => {
+		const grid = new Grid().place('Ann', [0, 0]).place('Mira', [8, 0]).place('Bo', [0, 8]).place('Cottage', [0, -6]).place('Cart', [8, 4]).place('Hut', [-6, 0]);
+		[['Cottage', 'Ann'], ['Cart', 'Mira'], ['Hut', 'Bo']].forEach(([thing, owner]) => grid.owner.set(thing, owner));
+		return grid;
+	};
+	const reason = (director:ArcDirector<Ctx>):string => showNamingText(director.character('Ann')!.lastResult?.reason ?? '');
+
+	it('gives a house where it stands, by its owner changing: no walk, no hand-over', async () => {
+		const grid = town();
+		const { director } = await run(grid, 'give(item=Cottage, to=Mira)', { kit: ['give', 'wait'] });
+		assert.deepEqual([grid.owner.get('Cottage'), grid.point.get('Ann'), reason(director)], ['Mira', [0, 0], 'gave Cottage to Mira']);
+		director.dispose();
+	});
+
+	it('refuses to give what is someone else\'s, in the giver\'s names, and the game\'s rules still decide', async () => {
+		const grid = town();
+		const theirs = await run(grid, 'give(item=Hut, to=Mira)', { kit: ['give', 'wait'], before: (d) => d.withNames((observer, target) => (target.id === 'Bo' ? 'Fisher' : target.id)) });
+		const ann = theirs.director.character('Ann')!;
+		assert.equal(showNamingText(ann.lastResult?.reason ?? '', (id) => ann.mind!.nameOf(id)), 'Hut is Fisher\'s, not yours');
+		assert.equal(grid.owner.get('Hut'), 'Bo');
+		theirs.director.dispose();
+		grid.refuse = (move) => (move.thing === 'Cottage' ? 'only at the town hall' : undefined);
+		const ruled = await run(grid, 'give(item=Cottage, to=Mira)', { kit: ['give', 'wait'] });
+		assert.deepEqual([reason(ruled.director), grid.owner.get('Cottage')], ['only at the town hall', 'Ann']);
+		ruled.director.dispose();
+	});
+
+	it('gives what it carries by hand, whoever owns it', async () => {
+		const grid = town().place('Lute', [0, 0]);
+		grid.carry.set('Lute', 'Ann');
+		grid.owner.set('Lute', 'Bo');
+		const { director } = await run(grid, 'give(item=Lute, to=Mira)', {
+			kit: ['give', 'wait'],
+			before: (d) => d.withInventory(({ id }) => ({ pockets: [...grid.carry].filter(([, holder]) => holder === id).map(([item]) => ({ id: item, type: item })) })),
+		});
+		assert.deepEqual([grid.carry.get('Lute'), grid.owner.get('Lute'), reason(director)], ['Mira', 'Bo', 'gave Lute to Mira']);
+		assert.ok(distance(grid.point.get('Ann')!, [8, 0]) <= 1.3, 'walked over to hand it');
+		director.dispose();
+	});
+
+	it('trades a house for a cart where both stand, and refuses terms that give what is a third one\'s', async () => {
+		const grid = town();
+		const traded = await run(grid, 'offer(to=Mira, give={"Cottage":1}, get={"Cart":1})', {
+			kit: ['offer', 'wait'],
+			before: (d) => d.offers.post({ from: 'Mira', give: { Cart: 1 }, get: { Cottage: 1 } }),
+		});
+		assert.deepEqual([grid.owner.get('Cottage'), grid.owner.get('Cart'), grid.point.get('Ann')], ['Mira', 'Ann', [0, 0]]);
+		assert.equal(reason(traded.director), 'traded 1 Cottage for 1 Cart with Mira');
+		traded.director.dispose();
+		const refused = await run(grid, 'offer(to=Mira, give={"gold":5}, get={"Hut":1})', { kit: ['offer', 'wait'] });
+		assert.equal(reason(refused.director), 'Hut is Bo\'s, not Mira\'s');
+		assert.equal(refused.director.offers.all.length, 0);
+		refused.director.dispose();
+	});
+
+	it('reads who owns what in a watch, and in a law', async () => {
+		const grid = town();
+		const { director } = await run(grid, 'wait(seconds=100)', {
+			kit: ['go_to', 'wait'],
+			others: ['Mira'],
+			before: (d) => d.character('Ann')!.addLaw({ name: 'home', watch: 'me owns Cottage && owner(Cart) is Mira && !(Bo owns Cottage)', arc: 'go_to(Cottage)', times: 1 }),
+		});
+		const catalog = internalsOf(director).watches.catalog(director.character('Ann')!)!;
+		const read = (expr:string):unknown => evaluate(expr, catalog).value;
+		assert.deepEqual(['Mira owns Cart', 'owns(me, Cart)', 'owner(Cottage) == me', 'owner(Cart) is Mira', 'owner(Cart) == Mira', 'owner(Hut).id', 'owner(Well) ?? "nobody"'].map(read), [true, false, true, true, true, 'Bo', 'nobody'].map((value) => ({ kind: typeof value === 'string' ? 'string' : 'bool', value })));
+		assert.ok(distance(grid.point.get('Ann')!, [0, -6]) <= 1.3, 'the law sent Ann home');
+		director.dispose();
 	});
 });

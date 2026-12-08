@@ -1,5 +1,5 @@
 import type { Channel } from '../arc/Channel.js';
-import { hand } from '../internals.js';
+import { hand, internalsOf } from '../internals.js';
 import type { Arc, ArcResult, Step } from '../arc/arc-types.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
@@ -10,8 +10,13 @@ import type { ExprVal, NativeFn } from '../expr/expr-types.js';
 import type { Goal, KitSource } from '../character/character-types.js';
 import type { JsonValue } from '../json.js';
 import type { SeenObject } from '../perception/perception-types.js';
+import type { NamingText } from '../character/text-with-ids.js';
+import type { Deal } from '../world/deal.js';
+import type { Transfer } from '../world/world-types.js';
+import type { Made } from '../world/worldbuilding-types.js';
 import type { ArcDirector } from './ArcDirector.js';
-import type { RunnerCall } from './director-types.js';
+import type { ItemRow, ItemWords } from '../perception/carrying.js';
+import type { RunnerCall, VerbCall } from './director-types.js';
 import type { ModelChat } from './ModelSlots.js';
 
 /** What a feature's constructor hands the director that adds it: the one way to set its director. */
@@ -55,6 +60,19 @@ export type PromptPart = {
 	recallKnows?:boolean;
 };
 
+/** A change a verb made to the game, as the feature that made it tells the others ({@link Feature.changeMade}). */
+export interface Change {
+	/** What it did, as its maker's conversation says it: `set wolf_hp to 40`. */
+	act:string;
+	/** What takes it back, where it can be. */
+	undo?:()=>void;
+	/**
+	 * What it sets, by a key: it stands for each change of its verb before it whose key is the same, or begins with it and
+	 * a space (`wolf_hp Gamemaster` for `wolf_hp Gamemaster Mira`), so a save need not keep those.
+	 */
+	sets?:string;
+}
+
 /**
  * Something a director can do: hearing, talk, an RTS, a game's own. Added with `addFeature`, or a built-in by its
  * `with*` shortcut (`withMap`). Every hook is empty until a feature overrides it; the director calls each hook on
@@ -97,6 +115,18 @@ export abstract class Feature<TCtx = unknown> {
 		return this._director;
 	}
 
+	/**
+	 * `made`, what `call` did, as its step's result: once made, every feature hears of it as `change` says it
+	 * ({@link changeMade}), and one that refuses it has it taken back, failing the step with why.
+	 */
+	protected reportChange(call:RunnerCall<TCtx>, made:Made, change:Omit<Change, 'undo'>):ArcResult {
+		const refused = made.ok ? internalsOf(this.director).features.reduce<NamingText | undefined>((no, feature) => no ?? feature.changeMade(call, { ...change, undo: made.undo }), undefined) : made.reason ?? 'refused';
+		if (made.ok && refused !== undefined) {
+			made.undo?.();
+		}
+		return refused === undefined ? { status: 'ok', verb: call.verb } : { status: 'failed', verb: call.verb, reason: refused };
+	}
+
 	/** Once, when added: register verbs, tools and senses through the director's registries. */
 	public install():void {}
 
@@ -126,6 +156,8 @@ export abstract class Feature<TCtx = unknown> {
 
 	/** A character or collective joined the director: wired, or the feature added once it was. */
 	public runnerAdded(runner:ArcRunner<TCtx>):void {}
+	/** Every runner is wired, from the specs or from a save once each feature loaded its part: what runs as them may run. */
+	public runnersWired():void {}
 	/** A character or collective left the director: removed, or every runner cleared. */
 	public runnerRemoved(runner:ArcRunner<TCtx>):void {}
 	/** `character` moved from collective `from` to `to`; `null` is on its own, with its own mind or the host's hands. */
@@ -252,6 +284,28 @@ export abstract class Feature<TCtx = unknown> {
 	public hostVerbStarted(call:RunnerCall<TCtx>):void {}
 	/** A host verb {@link hostVerbStarted} told of ended, how it went; a handler that threw ended `failed`. */
 	public hostVerbEnded(call:RunnerCall<TCtx>, result:ArcResult):void {}
+	/**
+	 * `call` made `change` to the game: a dial tuned (`withDials`), a recipe set (`withRecipes`), an item made
+	 * (`withItemBehaviors`). World-building journals a builder's among its own changes. A reason refuses it: the feature
+	 * that made it takes it back, and its step fails with why.
+	 */
+	public changeMade(call:RunnerCall<TCtx>, change:Change):NamingText | undefined {
+		return undefined;
+	}
+	/** `call`'s `use` of `item` on `target`, done by this feature in place of the game's `useItem`; none to leave it. The first feature that answers does it. */
+	public usesItem(call:VerbCall<TCtx>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
+		return undefined;
+	}
+	/** What this feature says of `row` to `mind`, wherever it reads it (`withInventory`): its name, words on it, how to use it. */
+	public itemWords(row:ItemRow, mind:Mind<TCtx>):ItemWords | undefined {
+		return undefined;
+	}
+	/** Why `move` may not happen, asked before the game's own rules (`validateTransfer`): an item that will not leave its holder. */
+	public refusesTransfer(move:Transfer<unknown>, deal:Deal<unknown>):NamingText | undefined {
+		return undefined;
+	}
+	/** `moves` changed hands through the library, whole: a deal the world now holds (a gift, a trade, a theft, a payout). */
+	public dealSettled(moves:readonly Transfer<unknown>[]):void {}
 }
 
 /** Feature `type`'s `get*` shortcut, which its file declares on `ArcDirector` typed with the director's context and `shortcuts.ts` builds. */

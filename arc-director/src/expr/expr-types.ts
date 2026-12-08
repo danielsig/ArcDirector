@@ -24,6 +24,8 @@ export interface ExprEntity {
 	name?:string;
 	tags:string[];
 	fields?:Record<string, ExprVal>;
+	/** Its `fields` are all it has: reading another is a misuse that names them (an item copy's values). */
+	sealed?:boolean;
 }
 
 export type ExprVal =

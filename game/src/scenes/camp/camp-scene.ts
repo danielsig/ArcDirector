@@ -1,4 +1,4 @@
-import type { LandSurveyOptions } from 'arc-director';
+import type { LandSurveyOptions, Recipe } from 'arc-director';
 import { workshopTheme } from '../../audio/songs';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
 import { DEMO_LAND } from '../../director/land-kinds';
@@ -10,6 +10,15 @@ import { CAMP_CHUNKS } from './camp-map';
 
 /** The land plan here: sites 16 paces apart, so a road between the meadow and the shelf keeps to the map. */
 export const CAMP_LAND:LandSurveyOptions = { ...DEMO_LAND, spacing: 16 };
+
+/** What the camp makes: iron smelted from ore, and a sword forged from iron; `use(IronOre, target=Smelter)` smelts too. */
+const CAMP_RECIPES:{ readonly [item:string]:Recipe } = {
+	Iron: { from: { IronOre: 2 }, at: 'smelter', seconds: 4 },
+	IronSword: { from: { Iron: 2 }, at: 'anvil', seconds: 6 },
+};
+
+/** What its gamemaster can put down besides the kit's things: what a camp gathers, and the tools to gather it. */
+const GATHERING_ITEMS = ['wood', 'clay', 'iron_ore', 'iron', 'axe', 'pickaxe', 'shovel'];
 
 export const CAMP:Scene = {
 	id: 'camp',
@@ -30,11 +39,17 @@ export const CAMP:Scene = {
 	build: CAMP_BUILD,
 	ambient: 'Wind off the mountain, over a camp on a cliff\'s shelf.',
 	brief: `A mining camp on a cliff's shelf under the mountain, with a road up from the meadow. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and builds with spawn, move, copy and remove, and lays out land with zone, road and river.`,
-	direct: (host, director) => director
-		.withRPG({ ...BODY_VERBS, ...REST_VERBS })
-		.withVerbs((v) => addHomeVerbs(v).addStockGamemaster())
-		.withDefaultKit({ verbs: [...GAME_VERBS, 'sit', 'sleep'] })
-		.withWorldbuilding(new DemoWorldbuilding(host), { land: CAMP_LAND })
-		// It thinks when spoken to, never on the timer, at the start or after what went well.
-		.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the mining camp: you build what the player asks for, and have no body' } }),
+	direct: (host, director) => {
+		const craft = new DemoWorldbuilding(host, GATHERING_ITEMS);
+		return director
+			.withRPG({ ...BODY_VERBS, ...REST_VERBS })
+			.withVerbs((v) => addHomeVerbs(v).addStockGamemaster())
+			.withDefaultKit({ verbs: [...GAME_VERBS, 'sit', 'sleep', 'make'] })
+			.withRecipes(CAMP_RECIPES)
+			.withWorldbuilding(craft, { land: CAMP_LAND })
+			.withDials((d) => craft.addDials(d))
+			.withItemBehaviors({}, craft)
+			// It thinks when spoken to, never on the timer, at the start or after what went well.
+			.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the mining camp: you build what the player asks for, and have no body' } });
+	},
 };

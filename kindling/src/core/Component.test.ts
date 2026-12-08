@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
+import { BoxCollider } from './BoxCollider.js';
 import { Component } from './Component.js';
 import { Game } from './Game.js';
 import { GameObject, resetAllocID } from './GameObject.js';
@@ -151,20 +152,24 @@ describe('component loop', () => {
 		assert.ok(Math.abs(child.transform.position.x - 5) < 1e-5);
 	});
 
-	it('remove unregisters immediately without destroying children', () => {
+	it('remove unregisters the whole tree at once without destroying it, and add brings it back', () => {
 		const game = new Game();
 		const parent = new GameObject('parent');
 		const child = new GameObject('child');
 		parent.addComponent(Probe);
+		child.addComponent(BoxCollider);
 		child.parent = parent;
 		game.world.add(parent);
 		game.world.remove(parent);
-		assert.equal(game.world.findByID('parent'), undefined);
-		assert.ok(game.world.findByID('child'));
+		assert.deepEqual([game.world.findByID('parent'), game.world.findByID('child'), child.world], [undefined, undefined, null]);
 		assert.equal(child.parent, parent);
+		assert.equal(game.world.blocker(null, 0, 0), undefined);
 		game.tick(0.01);
 		assert.ok(!Probe.log.includes('onDestroy'));
+		game.world.add(parent);
+		game.world.reindex();
 		assert.ok(game.world.findByID('child'));
+		assert.equal(game.world.blocker(null, 0, 0), child);
 	});
 
 	it('runs lateUpdate after update', () => {

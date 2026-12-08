@@ -28,6 +28,9 @@ import { withSeems, SeemsFeature } from '../mind/SeemsFeature.js';
 import { withDice, DiceFeature } from '../mind/DiceFeature.js';
 import { withQuests, QuestsFeature } from '../character/QuestsFeature.js';
 import { withWorldbuilding, WorldbuildingFeature } from '../world/WorldbuildingFeature.js';
+import { withDials, DialsFeature } from '../world/DialsFeature.js';
+import { withItemBehaviors, ItemBehaviorsFeature } from '../world/ItemBehaviorsFeature.js';
+import { withRecipes, RecipesFeature } from '../world/RecipesFeature.js';
 
 /**
  * The one place the built-in features', queues' and providers' shortcuts go onto `ArcDirector`: each `with*` / `add*`
@@ -57,6 +60,12 @@ Object.assign(ArcDirector.prototype, {
 	getQuests: featureGetter(QuestsFeature),
 	withWorldbuilding,
 	getWorldbuilding: featureGetter(WorldbuildingFeature),
+	withDials,
+	getDials: featureGetter(DialsFeature),
+	withItemBehaviors,
+	getItemBehaviors: featureGetter(ItemBehaviorsFeature),
+	withRecipes,
+	getRecipes: featureGetter(RecipesFeature),
 	withSight,
 	getSight: featureGetter(SightFeature),
 	withInventory,

@@ -63,6 +63,8 @@ export interface HouseSpec {
 	part?:PlacePart;
 	width?:number;
 	depth?:number;
+	/** Its look over its kind's (a roof asked for). */
+	look?:BuildingLook;
 }
 
 /** A house as it is built: its picture in `PLAN_GLYPHS`, its entry, its rooms (none in a shell) and its look. */
@@ -79,7 +81,8 @@ export function planHouse(spec:HouseSpec):HousePlan {
 	const plan = kind
 		? planKind(kind, { seed, name, facing, width, depth, rooms: spec.rooms })
 		: planHomeRooms(boxShell(width ?? 6, depth ?? 5, facing), { seed, name, rooms: spec.rooms ?? (spec.part === 'inside' ? undefined : 1) });
-	return spec.part === 'outside' ? { ...shellOf(plan), look: kind?.look, isShell: true } : { ...plan, look: kind?.look };
+	const look = { ...kind?.look, ...spec.look };
+	return spec.part === 'outside' ? { ...shellOf(plan), look, isShell: true } : { ...plan, look };
 }
 
 /** A box `width` by `depth` cells, its walls included, with its door in the middle of the side it faces. */

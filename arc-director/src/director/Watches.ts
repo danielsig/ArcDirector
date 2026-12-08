@@ -4,7 +4,7 @@ import { Character } from '../character/Character.js';
 import type { NameTarget } from '../character/NameBook.js';
 import { Collective } from '../collective/Collective.js';
 import { buildCollectiveCatalog, doingFields } from '../collective/who.js';
-import { catalogEntities, unboundCalls } from '../expr/eval.js';
+import { catalogEntities, evaluate, unboundCalls } from '../expr/eval.js';
 import { parse } from '../expr/expr-parse.js';
 import { leftoverFilterHint, type Catalog, type ExprEntity, type ExprVal, type NativeFn, type SampleCache, type Stringifiers } from '../expr/expr-types.js';
 import { buildCatalog, dummyEntity, type CatalogInputs } from '../expr/natives.js';
@@ -20,7 +20,8 @@ import { seeded, seedOf } from '../random.js';
 import { RESERVED_TAGS, type Pose, type Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Runners.js';
-import type { KernelSource, SeenName } from './director-types.js';
+import type { WatchKernels } from './Feature.js';
+import type { Condition, KernelSource, SeenName } from './director-types.js';
 
 /** Watch value as a 0–1 fit. A non-empty list or an entity counts as true. */
 export function fit(value:ExprVal):number {
@@ -28,6 +29,19 @@ export function fit(value:ExprVal):number {
 		return value.value.length > 0 ? 1 : 0;
 	}
 	return value.kind === 'entity' ? 1 : watchScore(value).score;
+}
+
+/**
+ * Whether `condition` is met for one with context `ctx`: the game's test of that context, or a watch that evaluates and
+ * fits over `view`, its watch-language view, built only for a watch. False with no context or view to ask.
+ */
+export function isConditionMet<TCtx>(condition:Condition<TCtx>, ctx:TCtx | undefined, view:()=>Catalog | undefined):boolean {
+	if (typeof condition !== 'string') {
+		return ctx !== undefined && condition(ctx);
+	}
+	const catalog = view();
+	const r = catalog && evaluate(condition, catalog);
+	return !!r && !r.error && fit(r.value) > 0;
 }
 
 /** Why a watch expression can never be true (bad syntax, leftover English, a function there is none of), as opposed to false right now. */
@@ -71,6 +85,16 @@ export class Watches<TCtx> {
 		const collective = collectiveOf(runner);
 		const kernels = ctx !== undefined ? this.kernelsFor(runner, ctx, cache, point) : collective ? this.pooled(collective) : undefined;
 		return kernels && (collective ? buildCollectiveCatalog(kernels, collective) : buildCatalog(kernels));
+	}
+
+	/**
+	 * {@link catalog} as a program the runner `from` gave `runner` reads it (`command`): what `from` keeps under what
+	 * `runner` keeps, as a unit reads its collective's.
+	 */
+	public catalogFrom(runner:ArcRunner<TCtx>, from:string | undefined):Catalog | undefined {
+		const catalog = this.catalog(runner);
+		const author = from === undefined ? undefined : internalsOf(this._director).runners.rows.get(from)?.runner;
+		return catalog && author ? { ...catalog, kept: keptOf(author.kept, catalog.kept ?? {}) } : catalog;
 	}
 
 	/**
@@ -143,11 +167,11 @@ export class Watches<TCtx> {
 		const ago = lastTimestamp !== undefined && Number.isFinite(lastTimestamp)
 			? Math.max(0, director.time - lastTimestamp)
 			: undefined;
-		const parts = [...internalsOf(director).features.map((feature) => feature.watchKernels(runner)), runner.watchKernels()];
+		const parts = this.partsOf(runner);
 		const sight = director.getFeature(SightFeature);
 		const added = Object.assign({}, ...parts) as Partial<CatalogInputs>;
-		// What happened since its mind last thought, as `events`: `events.filter("sound")`. A unit reads its collective's.
-		const listener = mind ?? (runner instanceof Character ? runner.collective?.mind : undefined);
+		const listener = listenerOf(runner);
+		// What happened since its mind last thought, as `events`: `events.filter("sound")`.
 		const events:ExprVal = { kind: 'list', value: (listener?.events() ?? []).map((e, i):ExprVal => ({
 			kind: 'entity',
 			value: dummyEntity(`event${i + 1}`, { tags: [e.kind, ...e.tags ?? []], fields: { secondsAgo: { kind: 'number', value: Math.max(0, director.time - (e.timestamp ?? director.time)) } } }),
@@ -169,10 +193,15 @@ export class Watches<TCtx> {
 				return character ? tagged({ ...e, fields: { ...e.fields, ...doingFields(character) } }) : e;
 			}),
 			hasFallen: (name) => world?.hasFallen?.(mind?.persona.names.resolve(name) ?? name) ?? false,
+			// Who owns what (`owner(Cart)`, `Bram owns Cart`), under its mind's name for them.
+			ownerOf: world?.transfers?.getOwner && ((name) => {
+				const owner = world.transfers!.getOwner!(mind?.persona.names.resolve(name) ?? name);
+				return owner === undefined ? undefined : tagged(dummyEntity(owner, mind ? { name: mind.nameOf(owner) } : {}));
+			}),
 			// Who sees whom: where what each sees by passes, where the world says what stands between; else by sight.
 			canSee: blocksLines(world) ? (a, b) => inLineOfSight(world, a.id, b.id, sight?.mediumOf(director.contextOf(a.id)))
 				: sight && ((a, b) => sight.sees(a.id, b.id) ?? true),
-			bindings: Object.assign({ events }, named, ...parts.map((part) => part?.bindings)),
+			bindings: { events, ...named, ...this.bind(runner, parts).bound },
 			// Ready once its cooldown is over: the library's count (`VerbDef.cooldown`, a kit's `cooldowns`) and the host's.
 			isReady: (who, verb) => (director.character(who.id)?.readyIn(verb) ?? 0) <= 0 && (kernels.isReady?.(who, verb) ?? true),
 			// Every feature's natives (`feeling(u)`), the host's own over them.
@@ -196,6 +225,45 @@ export class Watches<TCtx> {
 				verbs: last ? [{ secondsAgo: ago ?? 0, isOk: last.status === 'ok', reason: showNamingText(last.reason ?? '', (id) => mind?.nameOf(id) ?? id), verb: last.verb ?? '' }] : [],
 			},
 		} as CatalogInputs;
+	}
+
+	/** What each feature, then `runner` itself, adds to its watch language. */
+	private partsOf(runner:ArcRunner<TCtx>):(WatchKernels | undefined)[] {
+		return [...internalsOf(this._director).features.map((feature) => feature.watchKernels(runner)), runner.watchKernels()];
+	}
+
+	/**
+	 * Throws on a name two of `runner`'s watch parts bind (a feature's and a dial's), or one its mind's watches has, as one
+	 * would hide the other: the director asks it of each runner once they are wired. A clash that comes later (a type
+	 * picked up that a dial shares a name with) does not throw: its watches read the first of them.
+	 */
+	public checkBindings(runner:ArcRunner<TCtx>):void {
+		const [clash] = this.bind(runner, this.partsOf(runner)).clashes;
+		if (clash) {
+			throw new Error(`ArcDirector: ${runner.id}'s watches read two things called ${clash}: rename one`);
+		}
+	}
+
+	/** What `parts` bind for `runner` ({@link partsOf}), by name, the first of any two with one name; and each such clash. */
+	private bind(runner:ArcRunner<TCtx>, parts:readonly (WatchKernels | undefined)[]):{ bound:{ [name:string]:ExprVal }; clashes:string[] } {
+		const features = internalsOf(this._director).features;
+		const watches = listenerOf(runner)?.persona.watchList() ?? {};
+		const bound:{ [name:string]:ExprVal } = {};
+		const clashes:string[] = [];
+		const from = new Map<string, string>();
+		parts.forEach((part, i) => {
+			const by = `${features[i]?.constructor.name ?? runner.id}'s`;
+			for (const [name, value] of Object.entries(part?.bindings ?? {})) {
+				const had = from.get(name) ?? (Object.hasOwn(watches, name) ? 'a watch' : undefined);
+				if (had !== undefined) {
+					clashes.push(`'${name}', ${had} and ${by}`);
+					continue;
+				}
+				from.set(name, by);
+				bound[name] = value;
+			}
+		});
+		return { bound, clashes };
 	}
 
 	/** Spawn snapshot so the first thought can see a change. A saved prev is left alone. */
@@ -320,4 +388,9 @@ export class Watches<TCtx> {
 /** What `own` keeps on each ID over what `owner` does, field by field: a unit's own value hides only that field. */
 function keptOf<T>(owner:Readonly<Record<string, Record<string, T>>>, own:Readonly<Record<string, Record<string, T>>>):Record<string, Record<string, T>> {
 	return Object.fromEntries([...new Set([...Object.keys(owner), ...Object.keys(own)])].map((id) => [id, { ...owner[id], ...own[id] }]));
+}
+
+/** The mind whose watches and events `runner` reads: its own, else, for a unit, its collective's. */
+function listenerOf<TCtx>(runner:ArcRunner<TCtx>):Mind<TCtx> | undefined {
+	return runner.mind ?? (runner instanceof Character ? runner.collective?.mind : undefined);
 }

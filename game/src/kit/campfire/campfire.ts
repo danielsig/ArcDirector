@@ -7,7 +7,8 @@ import { getDef } from '../../items/defs';
 import { instantiateDef, itemID, type ItemInstance } from '../../items/instance';
 import { Container } from '../../items/item-components';
 import { createMesh } from '../../items/item-meshes';
-import { consume, cookingOf, fail, isFood, ok, type UseResult } from '../../items/use';
+import { takeSome } from '../../items/inventory';
+import { cookingOf, fail, isFood, ok, type UseResult } from '../../items/use';
 import { toon } from '../../render/toon';
 import { Chest } from '../chests/chest';
 import { Fire } from '../torches/fire';
@@ -59,7 +60,7 @@ export class Campfire extends Chest {
 		if (refusal) {
 			return fail(refusal);
 		}
-		consume(character, item);
+		takeSome(character, item);
 		this.gameObject.getComponent(Container)!.contents.push(instantiateDef(getDef(item.defID)));
 		const cook = cookingOf(item);
 		return ok((name) => `${name(itemID(item))} is on the spit over ${name(idOf(this.gameObject))}${cook ? `; in ${cook.seconds} seconds it is ${getDef(cook.into).name.toLowerCase()}` : ''}`);

@@ -75,6 +75,15 @@ describe('furnish', () => {
 		}
 	});
 
+	it('leaves the two steps in from a door clear, so nothing stands across the way in', () => {
+		const space = room(2, 3, { openings: [[1, 3]], windows: [] });
+		for (let seed = 1; seed <= 40; seed++) {
+			const placed = furnish(space, FURNISHED, seed, sizeOf);
+			assert.ok(placed.length > 0, `seed ${seed} puts nothing`);
+			assert.ok(walked(space, placed, [1, 2]).has('1,1'), `seed ${seed}: something across the way in`);
+		}
+	});
+
 	it('the same room laid out by another seed stands otherwise', () => {
 		const layouts = new Set([1, 2, 3, 4, 5, 6].map((seed) => JSON.stringify(furnish(room(6, 5), FURNISHED, seed, sizeOf))));
 		assert.ok(layouts.size > 3);

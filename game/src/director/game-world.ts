@@ -19,7 +19,7 @@ import { thiefOf } from './kernels';
 import { findObject, isLiving } from './names';
 import { markThief } from './game-verbs';
 import { doExamine } from './perception';
-import { doTransfer, transferRefusal, useOn } from './items';
+import { doTransfer, ownedPlace, setItemState, transferRefusal, useOn } from './items';
 import { attackFor, attackVerbFor, fightRole } from './fight';
 import { Chest, chestHolding, findChestHolding } from '../kit/chests/chest';
 import { Door, openDoorAhead } from '../kit/door/door';
@@ -121,6 +121,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 		},
 		isItem: (name) => Object.values(ITEM_DEFS).some((def) => itemMatchesName({ id: def.id, name: def.name, defID: def.id } as ItemInstance, name)) || !!holderOf(host, name),
 		useItem: (character, item, target) => useOn(host, character, item, target),
+		setItemState,
 		geometry: {
 			// Kindling's ground, as [x, z]: north −Z, east +X.
 			axes: Axes.Plane,
@@ -159,6 +160,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 			canPickUp: (character, item, from) => (from.getComponent(Chest) ? !!chestHolding(from, item) && !from.getComponent(Lock)?.locked : undefined),
 			canSeeInventoryOf: (viewer, holder) => host.hooks.canSeeInventoryOf?.(host, viewer, holder),
 			validateTransfer: (move, deal) => transferRefusal(move, deal),
+			getOwner: (thing) => ownedPlace(host.world, thing)?.owner,
 			transfer: (move) => {
 				const undo = doTransfer(host, move);
 				if (move.verb === 'steal') {

@@ -67,15 +67,32 @@ function identLookup(name:string, ctx:EvalCtx):ExprVal {
 	return inferTypeList(name, ctx) ?? kept ?? ABSENT;
 }
 
-/** A value its runner keeps as `id`'s `name` (`let Oakham.unrest = 3`), if it keeps one. */
+/**
+ * A value its runner keeps as `id`'s `name` (`let Oakham.unrest = 3`), if it keeps one. A thing is kept by its id, so a
+ * text that is the id of a thing where it stands reads as that thing (`let Oakham.lord = Rolf`, `Oakham.lord is Rolf`).
+ */
 function keptField(id:string, name:string, ctx:EvalCtx):ExprVal | undefined {
 	const value = ctx.catalog.kept?.[id]?.[name];
-	return value === undefined ? undefined : scalarVal(value);
+	const thing = typeof value === 'string' ? entityByID(value, ctx.catalog) : undefined;
+	return thing ? { kind: 'entity', value: thing } : value === undefined ? undefined : scalarVal(value);
 }
 
-/** A plain value (a gauge's, a dial's, one kept on an ID) as an expression reads it. */
+/** The thing `id` is where `catalog` stands, itself too, if it is one there. */
+export function entityByID(id:string, catalog:Catalog):ExprEntity | undefined {
+	return catalog.me?.id === id ? catalog.me : catalogEntities(catalog).find((e) => e.id === id);
+}
+
+/** A plain value (a dial's, one kept on an ID) as an expression reads it. */
 export function scalarVal(value:Scalar):ExprVal {
 	return typeof value === 'number' ? { kind: 'number', value } : typeof value === 'boolean' ? { kind: 'bool', value } : { kind: 'string', value };
+}
+
+/**
+ * `value` as a plain value to keep: a thing as its id, a name too (`Rolf` picks a list of one); none for what is none of
+ * a number, text, yes or no, or a thing.
+ */
+export function scalarOf(value:ExprVal):Scalar | undefined {
+	return entityOf(value)?.id ?? (value.kind === 'number' || value.kind === 'string' || value.kind === 'bool' ? value.value : undefined);
 }
 
 /**
@@ -181,10 +198,9 @@ function sameVal(a:ExprVal, b:ExprVal):boolean {
 	if (a.kind === 'string' && b.kind === 'string') {
 		return a.value === b.value;
 	}
-	if (a.kind === 'entity' && b.kind === 'entity') {
-		return a.value.id === b.value.id;
-	}
-	return false;
+	// A name picks a list, so a list of one thing is that thing: `owner(Cart) == Bram`.
+	const [x, y] = [entityOf(a), entityOf(b)];
+	return !!x && !!y && x.id === y.id;
 }
 
 function isNeedle(e:ExprEntity, v:ExprVal):boolean {
@@ -225,6 +241,9 @@ function fieldOf(recv:ExprVal, name:string, ctx:EvalCtx):ExprVal {
 		}
 		if (ctx.catalog.fns.has(name)) {
 			throw new ExprError(`'${name}' needs a call`, 'fieldCall');
+		}
+		if (recv.value.sealed) {
+			throw new ExprError(`no value '${name}': it has ${Object.keys(recv.value.fields ?? {}).join(', ')}`, 'misuse');
 		}
 		return ABSENT;
 	}
@@ -326,8 +345,8 @@ function entityOf(v:ExprVal):ExprEntity | undefined {
 	return asEntity(v.kind === 'list' && v.value.length === 1 ? v.value[0] : v);
 }
 
-/** Functions of what is out of view too, by name: whoever has fallen, and what is carried. */
-const BY_NAME = new Set(['hasFallen', 'isCarrying']);
+/** Functions of what is out of view too, by name: whoever has fallen, what is carried, and who owns what. */
+const BY_NAME = new Set(['hasFallen', 'isCarrying', 'owner', 'owns']);
 
 /**
  * The value the function `fn` is called with for its argument `ast`: the argument evaluated. When that finds nothing and
@@ -613,13 +632,14 @@ export const builtins:Record<string, NativeFn> = {
 		return { kind: 'bool', value: !asBool(args[0] ?? ABSENT) };
 	},
 	/**
-	 * Whether `a` is what `b` names: its id, a tag or name (`Tom is "guard"`), or the same thing. A name picks a list, so
-	 * a list of one entity reads as that entity, as in `Tom.hp`.
+	 * Whether `a` is what `b` names: its id, a tag or name (`Tom is "guard"`), or the same thing (`owner(Cart) is Bram`).
+	 * A name picks a list, so a list of one entity reads as that entity, on either side, as in `Tom.hp`.
 	 */
 	is(args) {
 		const [a = ABSENT, b = ABSENT] = args;
 		const e = entityOf(a);
-		return { kind: 'bool', value: !!e && isNeedle(e, b) };
+		const named = entityOf(b);
+		return { kind: 'bool', value: !!e && isNeedle(e, named ? { kind: 'entity', value: named } : b) };
 	},
 	/** A number from 0 up to 1, from its director's seed: the same again on a replay. */
 	random(args, ctx) {

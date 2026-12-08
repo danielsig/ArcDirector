@@ -54,6 +54,8 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	canSee?:(a:ExprEntity, b:ExprEntity)=>boolean;
 	/** Whether the one so named has fallen. */
 	hasFallen?:(name:string)=>boolean;
+	/** Who owns the thing so named (the world's `transfers.getOwner`); unset, no `owner` and `owns`. */
+	ownerOf?:(name:string)=>ExprEntity | undefined;
 	/** Whether what others carry reads too (`Player.inventory`, `isCarrying(Player, Key)`), as in a gamemaster's watches. */
 	canSeeCarried?:boolean;
 	facing?:(a:ExprEntity, b:ExprEntity)=>number;
@@ -233,6 +235,9 @@ export function buildCatalog(inputs:CatalogInputs):Catalog {
 	}
 	if (inputs.isReady) {
 		bindReady(inputs, fns);
+	}
+	if (inputs.ownerOf) {
+		bindOwner(inputs, fns);
 	}
 	bindBusy(fns);
 	for (const [k, fn] of Object.entries(inputs.functions ?? {})) {
@@ -605,6 +610,28 @@ function bindOpen(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
 		const v = !!read(who);
 		const prev = inputs.cache.rememberOpen(who.id, v);
 		return { kind: 'bool', value: v && prev === false };
+	});
+}
+
+/**
+ * `owner(Cart)`: who owns it, as seen where they are in view, else nothing; `owns(Bram, Cart)`, written `Bram owns Cart`:
+ * whether they, or any of a list, do. A name out of view is asked by name.
+ */
+function bindOwner(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
+	const read = inputs.ownerOf!;
+	const ownerOf = (thing:ExprVal | undefined):ExprEntity | undefined => {
+		const name = thing?.kind === 'string' ? thing.value : entitiesOf(thing)[0]?.id;
+		const owner = name === undefined ? undefined : read(name);
+		return owner && ([inputs.me, ...inputs.others].find((e) => e.id === owner.id) ?? owner);
+	};
+	fns.set('owner', (args) => {
+		const owner = ownerOf(args[0]);
+		return owner ? { kind: 'entity', value: owner } : ABSENT;
+	});
+	fns.set('owns', (args) => {
+		const owner = ownerOf(args[1]);
+		const who = args[0]?.kind === 'string' ? [args[0].value] : entitiesOf(args[0]).map((e) => e.id);
+		return { kind: 'bool', value: !!owner && who.some((id) => id === owner.id || id === owner.name) };
 	});
 }
 

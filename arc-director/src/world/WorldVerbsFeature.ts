@@ -6,6 +6,7 @@ import { Feature } from '../director/Feature.js';
 import type { KernelSource, VerbHandler } from '../director/director-types.js';
 import { dummyEntity } from '../expr/natives.js';
 import { internalsOf } from '../internals.js';
+import type { ItemRow } from '../perception/carrying.js';
 import type { SeenObject } from '../perception/perception-types.js';
 import { madeOut } from '../perception/sight.js';
 import { SightFeature } from '../perception/SightFeature.js';
@@ -75,12 +76,22 @@ export class WorldVerbsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * What character `viewerID` knows `holderID` carries, by id: what the watch kernels' `inventory` says it holds, where
-	 * {@link canSeeInventoryOf} says it knows; else nothing. `inSight`: it is made out in the viewer's sight now.
+	 * What character `viewerID` knows `holderID` carries, where {@link canSeeInventoryOf} says it knows; else nothing: a
+	 * character's rows by its `withInventory` look, anything else's (a chest's) by what the watch kernels' `inventory`
+	 * says it holds, each a row of its id. `inSight`: it is made out in the viewer's sight now.
 	 */
-	public inventorySeenBy(viewerID:string, holderID:string, inSight?:boolean, kernels:Kernels = this.kernelsOf(viewerID)):string[] {
-		const items = kernels?.inventory?.(dummyEntity(holderID)).map((item) => item.id) ?? [];
+	public inventorySeenBy(viewerID:string, holderID:string, inSight?:boolean, kernels:Kernels = this.kernelsOf(viewerID)):ItemRow[] {
+		const items = this.director.getInventory()?.rowsOf(holderID) ?? kernels?.inventory?.(dummyEntity(holderID)).map((item) => ({ id: item.id, type: item.id })) ?? [];
 		return items.length > 0 && this.canSeeInventoryOf(viewerID, holderID, inSight, kernels) ? items : [];
+	}
+
+	/**
+	 * The row of `holderID`'s that `word`, an item a step of `runner`'s names, means to its mind
+	 * (`InventoryFeature.itemIn`): among its own rows, else those it knows `holderID` carries.
+	 */
+	public rowOf(runner:ArcRunner<TCtx>, word:string, holderID:string):ItemRow | undefined {
+		const inventory = this.director.getInventory();
+		return inventory?.itemIn(runner, word, holderID === runner.id ? inventory.rowsOf(holderID) ?? [] : this.inventorySeenBy(runner.id, holderID));
 	}
 
 	/**
@@ -132,7 +143,7 @@ export class WorldVerbsFeature<TCtx = unknown> extends Feature<TCtx> {
 			const items = holders.includes(o) ? this.inventorySeenBy(selfID, o.id, true, kernels) : [];
 			return items.length === 0 ? [o]
 				: kernels.isOpen?.(dummyEntity(o.id)) === undefined ? [{ ...o, carrying: items }]
-					: [o, ...items.map((id):SeenObject => ({ id, point: o.point, tags: [RESERVED_TAGS.item], interesting: 1, interactable: true, movable: true, attachedTo: o.id, attachMode: 'in', clarity: o.clarity }))];
+					: [o, ...items.map(({ id, type, state }):SeenObject => ({ id, item: { type, state }, point: o.point, tags: [RESERVED_TAGS.item], interesting: 1, interactable: true, movable: true, attachedTo: o.id, attachMode: 'in', clarity: o.clarity }))];
 		});
 	}
 

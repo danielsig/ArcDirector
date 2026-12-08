@@ -55,10 +55,10 @@ export {
 } from './perception/stringifiers.js';
 export { formatSight, bearingOf, sightingOf, DEFAULT_SIGHT, DEFAULT_SIGHT_RANGE, sightClarityAt, type SightField, type SightRange } from './perception/sight.js';
 export { AUDIBLE, DEFAULT_HEARING, LOUD, loudnessFor, type SoundListener, type SoundSource } from './perception/hearing.js';
-export { formatInventory, InventoryFeature } from './perception/carrying.js';
+export { formatInventory, InventoryFeature, itemText, rowsOf } from './perception/carrying.js';
 
 export type { ConversationTurn, FollowUpOptions, LookupRound, ProgramEnd, StepFailure } from './mind/mind-types.js';
-export { GOAL_PINNED_THOUGHTS, type Identity, type Watches } from './character/character-types.js';
+export { GOAL_PINNED_THOUGHTS, TUNE_VERB, type Identity, type Watches } from './character/character-types.js';
 export { Knows, KNOWS_ALL, NameBook, STRANGER, type Heard, type NameBookJSON, type Naming } from './character/NameBook.js';
 export type { TextSegment } from './character/text-with-ids.js';
 export { Persona, type PersonaJSON, type PersonaSpec } from './character/Persona.js';
@@ -103,7 +103,7 @@ export {
 export { DEFAULT_MAX_LAWS, lawGroup, type Law } from './arc/laws.js';
 export { ArcDirector, type DirectorJSON, type ChooseAsk, type ChooseOptions } from './director/ArcDirector.js';
 export { Ticker } from './director/Ticker.js';
-export { Feature, type FeatureTick, type WatchKernels } from './director/Feature.js';
+export { Feature, type Change, type FeatureTick, type WatchKernels } from './director/Feature.js';
 export { GoalsFeature, type GoalsOptions } from './character/GoalsFeature.js';
 export { EmotesFeature, NO_EMOTE } from './character/EmotesFeature.js';
 export {
@@ -120,8 +120,12 @@ export { SeemsFeature, type SeemsAsk, type SeemsOptions } from './mind/SeemsFeat
 export { DiceFeature, MAX_DICE, MAX_SIDES, parseDice, rollDice, type DiceOptions, type DiceTerm } from './mind/DiceFeature.js';
 export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestRecord } from './character/QuestsFeature.js';
 export { WorldbuildingFeature, WORLDBUILDING_VERB_DEFS, type WorldbuildingJSON, type WorldbuildingOptions } from './world/WorldbuildingFeature.js';
+export { DialsFeature } from './world/DialsFeature.js';
+export { ItemBehaviorsFeature, type ItemBehavior, type ItemEffect, type ItemKinds } from './world/ItemBehaviorsFeature.js';
+export { isSameState, REMAINING, type ItemValue } from './world/item-state.js';
+export { RecipesFeature, type Making, type Recipe } from './world/RecipesFeature.js';
 export { sectionsOf, type PromptSections } from './director/prompt-sections.js';
-export { SightFeature, type SightOptions } from './perception/SightFeature.js';
+export { SightFeature, type Look, type NoticeRule, type SightOptions } from './perception/SightFeature.js';
 export { HearingFeature, type HearingOptions } from './perception/HearingFeature.js';
 export { MapFeature } from './mind/MapFeature.js';
 export { RTSFeature } from './rts/RTSFeature.js';
@@ -136,7 +140,7 @@ export { Registry } from './director/Registry.js';
 export { search, searchTool, type SearchCandidate, type SearchMove, type SearchResult, type SearchSpec } from './search/search.js';
 export { RTS_COMMANDER_VERBS } from './rts/rts.js';
 export { STOCK_CITY_VERBS, STOCK_ECONOMY_VERBS, STOCK_RTS_VERB_DEFS, STOCK_RTS_VERBS, STOCK_SIDE_VERBS, STOCK_UNIT_VERBS, type StockRTSVerb } from './rts/rts-verbs.js';
-export type { KindSpec, PolicySpec, WorkDone } from './rts/rts-types.js';
+export type { KindSpec, Policy, WorkDone } from './rts/rts-types.js';
 export { GenreFeature, STOCK_MOBA_VERB_DEFS, STOCK_RPG_VERB_DEFS } from './genre/genre.js';
 export { ModelRegistry, type LiveModel } from './director/model-registry.js';
 export { DEFAULT_BATCH_WAIT, DEFAULT_MAX_PARALLEL, ModelProvider, type ModelSpec, type ProvidedModel, type ProviderConfig } from './director/ModelProvider.js';
@@ -144,7 +148,7 @@ export { ModelSlots, URGENT, type LeaseClaim, type ModelChat, type ModelRun } fr
 export { TokenRatio } from './inference/TokenRatio.js';
 export { emptyInferClock } from './director/director-types.js';
 export type {
-	InferClock, KernelSource, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
+	Condition, InferClock, KernelSource, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
 } from './director/director-types.js';
 
 export type { CrowdSettings, MoveOpts, ServingSpot } from './world/mover.js';

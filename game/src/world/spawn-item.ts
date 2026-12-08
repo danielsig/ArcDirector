@@ -4,7 +4,8 @@ import { BoxCollider, Flame, Named } from '../engine/components';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import type { DemoWorld } from '../engine/demo-world';
 import { ITEM_DEFS } from '../items/defs';
-import type { ItemInstance } from '../items/instance';
+import { itemID, type ItemInstance } from '../items/instance';
+import { showPotion } from '../items/potion';
 import { Torch } from '../kit/torches/torch';
 
 /** How one part of an item goes between an instance and a component: read off `go`, or added to it. */
@@ -33,7 +34,7 @@ function part<C extends Component, F extends keyof C>(type:new ()=>C, fields:rea
 	};
 }
 
-type PartName = Exclude<keyof ItemInstance, 'id' | 'defID' | 'name' | 'count' | 'stackable' | 'maxStack' | 'meshID' | 'color'>;
+type PartName = Exclude<keyof ItemInstance, 'id' | 'defID' | 'name' | 'count' | 'stackable' | 'maxStack' | 'meshID' | 'color' | 'state'>;
 /** Each part as an instance keeps it. */
 type PartData = { [K in PartName]-?:NonNullable<ItemInstance[K]> };
 
@@ -93,6 +94,7 @@ export function captureItem(go:GameObject):ItemInstance {
 		maxStack: item.maxStack,
 		meshID: ITEM_DEFS[item.defID]?.meshID ?? mesh?.meshID ?? 'item',
 		color: mesh?.color,
+		...item.state ? { state: item.state } : {},
 	};
 	partNames().forEach((name) => readPart(go, inst, name));
 	return inst;
@@ -101,21 +103,22 @@ export function captureItem(go:GameObject):ItemInstance {
 /** How big an item lying about is to bodies and to what is put by it (m): a trigger, not solid. */
 export const ITEM_SIZE = 0.35;
 
-/** `inst` lying at `x`, `y`, `z`, called what its def's `aliases` say besides its name. */
+/** `inst` lying at `x`, `y`, `z`, called by its name as minds write it (`IronOre`) and what its def's `aliases` say. */
 export function spawnWorldItem(world:DemoWorld, inst:ItemInstance, x:number, y:number, z:number, chunkID?:string):GameObject {
 	const go = new GameObject(inst.id, inst.name);
 	go.recipe = { item: structuredClone(inst), chunkID };
 	go.transform.localPosition = { x, y, z };
-	go.addComponent(Item, { defID: inst.defID, count: inst.count, stackable: inst.stackable, maxStack: inst.maxStack });
+	go.addComponent(Item, { defID: inst.defID, count: inst.count, stackable: inst.stackable, maxStack: inst.maxStack, state: inst.state });
 	partNames().forEach((name) => addPart(go, inst, name));
 	go.addComponent(Pickupable);
-	go.addComponent(DemoMeshRenderer, { meshID: inst.meshID, color: inst.color });
+	go.addComponent(DemoMeshRenderer, { meshID: inst.meshID, color: inst.color, ...ITEM_DEFS[inst.defID]?.components.Potion ? { dress: showPotion } : {} });
 	go.addComponent(BoxCollider, { size: { x: ITEM_SIZE, y: ITEM_SIZE, z: ITEM_SIZE }, isTrigger: true, solid: false });
 	go.addComponent(Rigidbody, { kinematic: true });
 	if (chunkID) {
 		go.addComponent(ChunkBound, { chunkID });
 	}
-	go.addComponent(Named, { id: inst.name, aliases: ITEM_DEFS[inst.defID]?.aliases?.slice() });
+	// Known by its own name as minds write it (`IronOre`, `CryptKey`), shown as its def names it.
+	go.addComponent(Named, { id: itemID(inst), aliases: ITEM_DEFS[inst.defID]?.aliases?.slice() });
 	world.add(go);
 	return go;
 }

@@ -295,7 +295,6 @@ export class Runners<TCtx> {
 			mind,
 			director: this._director,
 			canCommand: spec.canCommand,
-			gauges: spec.gauges,
 			vantage: spec.vantage,
 		});
 		this.rows.set(id, { spec, runner: gamemaster, cache: new SampleCache() });
@@ -312,10 +311,12 @@ export class Runners<TCtx> {
 
 	/**
 	 * A gamemaster spec's kit, else the stock gamemaster verbs and tools this director registers ({@link GAMEMASTER_VERBS},
-	 * {@link GAMEMASTER_TOOLS}): no lookups, as its prompt lists what stands and a lookup is not worth the requests it costs a small model.
+	 * {@link GAMEMASTER_TOOLS}), and every dial, which brings `tune`: no lookup but `find`, as its prompt lists what stands
+	 * (but what its sight hides, which `find` names) and a lookup is not worth the requests it costs a small model.
 	 */
 	private gamemasterKit(spec:GamemasterSpec<TCtx>):KitSource<TCtx> {
-		return spec.kit ?? { verbs: GAMEMASTER_VERBS.filter((verb) => this._director.verbs.has(verb)), tools: GAMEMASTER_TOOLS.filter((tool) => this._director.tools.has(tool)) };
+		const director = this._director;
+		return spec.kit ?? { verbs: GAMEMASTER_VERBS.filter((verb) => director.verbs.has(verb)), tools: GAMEMASTER_TOOLS.filter((tool) => director.tools.has(tool)), dials: Object.keys(director.dials.all) };
 	}
 
 	/** The kit `runner`, built from `spec`, runs with: {@link kitFor} its kind's, a gamemaster's own default. */
@@ -326,6 +327,7 @@ export class Runners<TCtx> {
 	/**
 	 * Build every character and collective from the specs added here, or from `saved` under them: then the save
 	 * says who belongs to which collective, and who is on their own, and each feature with a `saveKey` loads its part first.
+	 * Throws for a name two things bind in a runner's watches (`Watches.checkBindings`).
 	 */
 	public wireAll(saved?:DirectorJSON):void {
 		if (saved) {
@@ -350,6 +352,10 @@ export class Runners<TCtx> {
 		for (const [id, spec] of this.gamemasterSpecs) {
 			this.wireGamemaster(id, spec, saved);
 		}
+		const { features, watches } = internalsOf(this._director);
+		// A name two things bind in a runner's watches is the game's mistake: said now, not at the first watch read.
+		this.rows.forEach(({ runner }) => watches.checkBindings(runner));
+		features.forEach((feature) => feature.runnersWired());
 	}
 
 	/** Drop every character and collective quietly: no events, no new commanders, no fresh minds. */
@@ -483,7 +489,7 @@ export class Runners<TCtx> {
 		if (!kit) {
 			throw new Error(`ArcDirector: '${id}' has no kit; give it one, or call withDefaultKit`);
 		}
-		if (typeof kit !== 'function' && kit.verbs.length === 0) {
+		if (typeof kit !== 'function' && kit.verbs.length === 0 && !kit.dials?.length) {
 			throw new Error(`ArcDirector: '${id}' has a kit with no verbs`);
 		}
 		if (!collective || spec.kit) {
@@ -542,6 +548,11 @@ export class Runners<TCtx> {
 				out.push(`tool '${name}' is not registered (${where})`);
 			}
 		}
+		for (const name of kit.dials ?? []) {
+			if (name && !director.dials.has(name)) {
+				out.push(`dial '${name}' is not registered (${where})`);
+			}
+		}
 	}
 
 	/** Throw for kit names nothing registers: in `specs`, or in the default kit and every spec waiting to be wired. */
@@ -590,7 +601,7 @@ export class Runners<TCtx> {
 			walkToGroup: (verb, ids, opts) => worldVerbs.walkToGroup(runner(), verb, ids, opts),
 			getRequiredChannels: (step) => internalsOf(director).features.flatMap((feature) => feature.getRequiredChannels(runner(), step)),
 			talk: () => director.getFeature(TalkFeature<TCtx>),
-			catalog: watches.kernels ? () => watches.catalog(runner()) : undefined,
+			catalog: watches.kernels ? (from) => watches.catalogFrom(runner(), from) : undefined,
 			systemOne: () => (systemOneOf(runner()) ? systemOne : undefined),
 			stepStarts: (step) => internalsOf(director).features.forEach((feature) => feature.stepStarts(runner(), step)),
 			stepEnded: (step, result) => internalsOf(director).features.forEach((feature) => feature.stepEnded(runner(), step, result)),
@@ -634,6 +645,7 @@ export class Runners<TCtx> {
 			seenAs: watches.seenAs(mind),
 			worldContext: () => director.contextOf(owner.voice.id) ?? (owner instanceof Collective ? watches.present(owner)?.ctx : undefined),
 			hasFallen: (id) => director.world?.hasFallen?.(id) ?? false,
+			canReadOwners: () => !!director.world?.transfers?.getOwner,
 			rules: (thinking) => internalsOf(director).rulesFor(thinking),
 			isFailureRepaired: (failure) => internalsOf(director).isFailureRepaired(failure),
 			followUps: internalsOf(director).followUps,

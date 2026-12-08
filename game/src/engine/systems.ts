@@ -16,12 +16,13 @@ export class DirectorPulse extends Component {
 
 	public override update(dt:number):void {
 		this.director.observe(dt);
-		if (!this.gameObject.world?.arcDirectorOn) {
+		const world = this.gameObject.world;
+		if (!world) {
 			return;
 		}
 		const start = performance.now();
-		this.director.pulse(dt);
-		this.gameObject.world.perf.add('director', performance.now() - start);
+		this.director.pulse(dt, world.arcDirectorOn);
+		world.perf.add('director', performance.now() - start);
 	}
 }
 

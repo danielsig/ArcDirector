@@ -4,6 +4,7 @@ import { distance } from '../world/vec.js';
 import { poseOf } from '../world/lookup.js';
 import { internalsOf } from '../internals.js';
 import type { ArcDirector } from './ArcDirector.js';
+import type { Condition } from './director-types.js';
 import { Feature, type FeatureTick } from './Feature.js';
 
 /**
@@ -32,7 +33,7 @@ export type RegionSpec<TCtx = unknown> = RegionShape & {
 	 * test of its context. Anyone else is never in it: no memory, no callbacks, and a character the filter stops
 	 * holding for leaves. Default: everyone.
 	 */
-	who?:string | ((ctx:TCtx)=>boolean);
+	who?:Condition<TCtx>;
 	/** Checked every tick. When it returns true, the region is removed and everyone in it leaves. */
 	until?:()=>boolean;
 	/**
@@ -174,7 +175,7 @@ export class RegionsFeature<TCtx = unknown> extends Feature<TCtx> {
 			const admitted = new Map<Character<TCtx>, TCtx>();
 			for (const [character, point] of near ? near.get(region) ?? [] : placed) {
 				const ctx = extent && inRegion(extent, point) ? character.context() : undefined;
-				if (ctx !== undefined && this.admits(spec, character, ctx)) {
+				if (ctx !== undefined && (spec.who === undefined || this.director.isMet(character.id, spec.who))) {
 					admitted.set(character, ctx);
 				}
 			}
@@ -199,10 +200,6 @@ export class RegionsFeature<TCtx = unknown> extends Feature<TCtx> {
 				}
 			}
 		}
-	}
-
-	private admits({ who }:RegionSpec<TCtx>, character:Character<TCtx>, ctx:TCtx):boolean {
-		return who === undefined || (typeof who === 'string' ? this.director.isMet(character.id, who) : who(ctx));
 	}
 
 	private enter(region:Region<TCtx>, character:Character<TCtx>, ctx:TCtx, now:number):void {

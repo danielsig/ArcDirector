@@ -20,6 +20,8 @@ export interface Building {
 	roof:RoofStyle;
 	roofShape:RoofShape;
 	chimney:boolean;
+	/** Who owns it, by id, as its door's legend says. */
+	owner?:string;
 	/** How tall its thin walls stand, in meters: the roof's eaves. */
 	wallHeight:number;
 	/** Out of the door: from the floor inside it to the ground outside it. */
@@ -175,6 +177,7 @@ export function findBuildings(chunks:Iterable<DemoChunk>):Building[] {
 				roof: door.roof ?? 'thatch',
 				roofShape: door.roofShape ?? 'gable',
 				chimney: door.chimney ?? true,
+				owner: door.owner,
 				wallHeight: style.height,
 				out: { x: c.x, z: c.z, dx: way.tx, dz: way.tz },
 				walls,

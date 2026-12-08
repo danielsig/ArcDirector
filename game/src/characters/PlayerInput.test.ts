@@ -12,6 +12,7 @@ import { slotItem, tryInsert } from '../items/inventory';
 import { BridgeLever } from '../kit/bridge/bridge';
 import { spawnWorldItem } from '../world/spawn-item';
 import { PlayerInput } from './PlayerInput';
+import { PlayerPilot } from './PlayerPilot';
 
 function person(world:DemoWorld, id:string, x:number):GameObject {
 	const go = new GameObject(id, 'Person');
@@ -143,4 +144,15 @@ test('the bridge lever is aimed at: KeyE looks it over, and a click with BridgeC
 	equipItem(go, instantiateDef(getDef('bridge_crank')), world);
 	frame(world, player, 'KeyF');
 	assert.deepEqual(arcs, ['use(item=BridgeCrank, target=BridgeLever)']);
+});
+
+test('moving takes the body back from an act it was sent on, as a click does', () => {
+	const { world, go, player } = scene();
+	let stopped = 0;
+	go.addComponent(PlayerPilot).claim(() => stopped++);
+	frame(world, player);
+	assert.equal(stopped, 0);
+	world.input.stickX = 1;
+	frame(world, player);
+	assert.deepEqual([stopped, go.getComponent(PlayerPilot)!.claimed], [1, false]);
 });

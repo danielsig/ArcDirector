@@ -1,4 +1,4 @@
-import { GameObject, Rigidbody } from '@arc-director/kindling';
+import { captureWorld, GameObject, restoreWorld, Rigidbody, saveWorld, type WorldSave } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ArcDirector, showNamingText, type ArcResult, type Transfer } from 'arc-director';
@@ -12,8 +12,9 @@ import { instantiateDef } from '../items/instance';
 import { itemMatchesName, listCarried, tryInsert } from '../items/inventory';
 import type { GameHost } from './adapter';
 import type { CharacterCtx } from './game-types';
+import { Interior } from '../kit/houses/interior';
 import { gameWorld } from './game-world';
-import { doTransfer, transferRefusal } from './items';
+import { doTransfer, setItemState, transferRefusal } from './items';
 import { kernelsOf } from './kernels';
 
 function body(world:DemoWorld, id:string, x:number):GameObject {
@@ -55,7 +56,7 @@ test('a marketplace thief steals what it sees in reach on someone, by the librar
 		.addCharacter('Bram', { kit: { verbs: ['wait'] } });
 	director.tick(0);
 	const seen = director.getSight()!.seenBy(ctxOf('Thief')!)!.objects[0];
-	assert.deepEqual(seen.carrying, ['Apple'], 'a thief sees what Bram carries');
+	assert.deepEqual(seen.carrying?.map((row) => row.type), ['Apple'], 'a thief sees what Bram carries');
 	let done:ArcResult | undefined;
 	void director.character('Thief')!.perform({ verb: 'steal', args: { item: 'Apple', from: 'Bram' } }).then((r) => {
 		done = r;
@@ -106,4 +107,51 @@ test('a transfer from nothing makes gold or an item, one into nothing deletes it
 	assert.equal(has(mira, 'Apple'), false, 'what was made is taken back');
 	assert.equal(make(move('gold', 99, bram, null)), 'Bram has only 10 gold');
 	assert.match(String(make(move('Unicorn', 1, null, mira))), /no such thing as Unicorn/);
+});
+
+test('an item\'s state splits one copy off its stack, stacks only with its like, and goes with it by id', () => {
+	const world = new DemoWorld();
+	const bram = body(world, 'Bram', 0);
+	const mira = body(world, 'Mira', 1);
+	const host = { world, hooks: {} } as unknown as GameHost;
+	const apples = { ...instantiateDef(getDef('apple')), count: 3 };
+	assert.equal(tryInsert(bram, apples), true);
+	const bitten = setItemState(bram, apples.id, { remaining: 0.5 });
+	assert.ok(bitten.ok && bitten.itemID !== apples.id, 'a copy of its own');
+	assert.deepEqual(listCarried(bram).map((it) => [it.count, it.state]), [[2, undefined], [1, { remaining: 0.5 }]]);
+	doTransfer(host, { verb: 'give', thing: 'Apple', itemID: bitten.itemID, from: bram, to: mira });
+	assert.deepEqual(listCarried(mira).map((it) => [it.id, it.state]), [[bitten.itemID, { remaining: 0.5 }]], 'the bitten one, by its id');
+	assert.equal(tryInsert(mira, { ...instantiateDef(getDef('apple')) }), true);
+	assert.equal(listCarried(mira).length, 2, 'a fresh apple does not stack with a bitten one');
+	doTransfer(host, { verb: 'transfer', thing: 'Apple', state: { remaining: 0.5 }, from: null, to: mira });
+	assert.deepEqual(listCarried(mira).map((it) => it.count), [2, 1], 'one made bitten stacks with the bitten one');
+});
+
+test('a house changes hands by its owner changing, only given or traded from its owner to someone, and a save keeps who owns it', () => {
+	/** Bram and Mira, and Bram's Cottage. */
+	const town = ():{ world:DemoWorld; bram:GameObject; mira:GameObject; cottage:Interior } => {
+		const world = new DemoWorld();
+		const house = new GameObject('Cottage', 'Building');
+		house.addComponent(Named, { id: 'Cottage' });
+		const cottage = house.addComponent(Interior, { owner: 'Bram' });
+		world.add(house);
+		return { world, bram: body(world, 'Bram', 0), mira: body(world, 'Mira', 1), cottage };
+	};
+	const { world, bram, mira, cottage } = town();
+	const host = { world, hooks: {} } as unknown as GameHost;
+	const transfers = gameWorld(host).transfers!;
+	assert.deepEqual([transfers.getOwner!('Cottage'), transfers.getOwner!('Bram')], ['Bram', undefined]);
+	const give = (from:GameObject, to:GameObject | undefined, verb = 'give'):Transfer<GameObject> => ({ verb, thing: 'Cottage', from, to });
+	const refused = [give(mira, bram), give(bram, undefined), give(bram, mira, 'steal')].map((move) => showNamingText(transferRefusal(move) ?? ''));
+	assert.deepEqual(refused, ['Cottage is not Mira\'s', 'Cottage can only be given or traded to someone', 'Cottage can only be given or traded to someone']);
+	assert.deepEqual([transferRefusal(give(bram, mira)), transferRefusal(give(bram, mira, 'trade'))], [undefined, undefined]);
+	const fresh = captureWorld(world);
+	const undo = doTransfer(host, give(bram, mira));
+	assert.equal(cottage.owner, 'Mira');
+	const saved = JSON.parse(JSON.stringify(saveWorld(world, fresh))) as WorldSave;
+	undo();
+	assert.equal(cottage.owner, 'Bram', 'taken back');
+	const again = town();
+	restoreWorld(again.world, saved, () => undefined);
+	assert.equal(again.cottage.owner, 'Mira', 'loaded');
 });

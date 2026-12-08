@@ -1,19 +1,25 @@
 import { sameWords, wordKey } from '../text.js';
 import type { CountMap } from '../arc/arc-types.js';
+import type { ItemRow } from '../perception/carrying.js';
 
 /**
  * What a character stands ready to trade: it hands over `give` for `get`. An offer to someone (`to`) is taken whole
  * or not at all. A standing offer, to anyone, is taken in any whole multiple: `Loaf` for `5 gold` sells three loaves
  * for 15. Nothing moves until it is taken, and then both sides move at once.
  */
-export type Offer = {
+export interface Offer {
 	/** Who makes it. */
 	from:string;
 	/** Who it is for. Leave out for a standing offer to anyone. */
 	to?:string;
 	give:CountMap;
 	get:CountMap;
-};
+	/**
+	 * The item row each name of `give` (its maker's) and `get` (its taker's) meant to its maker as posted: that row moves
+	 * while it is there, else any of its type, and the trade is refused once its state has changed.
+	 */
+	rows?:{ readonly [name:string]:ItemRow };
+}
 
 /** An offer taken: the taker hands `pay` to its maker and receives `receive`. */
 export type OfferMatch = { offer:Offer; pay:CountMap; receive:CountMap };

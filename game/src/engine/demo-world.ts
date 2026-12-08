@@ -1,6 +1,6 @@
 import { wordKey } from 'arc-director';
 import { World, Time, type GameObject, type XZ } from '@arc-director/kindling';
-import type { EmotePart } from 'arc-director';
+import type { EmotePart, ItemState } from 'arc-director';
 import { Named } from './components';
 import { PerfHistory } from './PerfHistory';
 import type { DemoChunk } from '../world/demo-chunk';
@@ -70,6 +70,8 @@ export class DemoWorld extends World {
 	public canSeeInventoryOf:(viewer:GameObject, holder:GameObject)=>boolean = () => false;
 	/** `character` just caught `name`, fishing. */
 	public caught:(character:GameObject, name:string)=>void = () => undefined;
+	/** Every value an item of def `defID` that keeps `state` has now, as ArcDirector works them out (`stateNow`). Without a director, `state`. */
+	public itemStateNow:(defID:string, state:ItemState | undefined)=>ItemState = (defID, state) => state ?? {};
 	/** `character`'s body ended the emote on `part` of it: it walks off, was hit, fell. */
 	public emoteOver:(character:GameObject, part:EmotePart)=>void = () => undefined;
 

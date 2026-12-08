@@ -72,14 +72,28 @@ function takeAway(world:DemoWorld, character:GameObject, loot:GameObject):void {
 	});
 }
 
+/**
+ * How far before a character a dropped item lands (m), and how much room it needs clear of anything solid round it:
+ * more than a collider gives, as a rock or tree is drawn wider than it blocks.
+ */
+const DROP_AHEAD = 0.7;
+const DROP_ROOM = 0.5;
+
+/**
+ * Lays `item` on the ground by `character`, where it can be seen and picked up: before it, else the nearest of its
+ * sides and back clear of anything solid by {@link DROP_ROOM} (a tree or rock it works faces it), else at its feet.
+ */
 export function dropItem(character:GameObject, item:ItemInstance):void {
 	const world = character.world;
 	if (!world) {
 		return;
 	}
 	const p = character.transform.position;
-	const fwd = yawToForward(character.transform.yaw);
-	spawnWorldItem(world, item, p.x + fwd.x * 0.7, p.y, p.z + fwd.z * 0.7);
+	const isClear = (x:number, z:number):boolean => !world.blocker(null, x, z) && Array.from({ length: 8 }, (unused, i) => i * Math.PI / 4).every((a) => !world.blocker(null, x + Math.cos(a) * DROP_ROOM, z + Math.sin(a) * DROP_ROOM));
+	const spot = [0, 1, -1, 2, -2, 3, -3, 4].map((turn) => yawToForward(character.transform.yaw + turn * Math.PI / 4))
+		.map((dir) => ({ x: p.x + dir.x * DROP_AHEAD, z: p.z + dir.z * DROP_AHEAD }))
+		.find(({ x, z }) => isClear(x, z)) ?? p;
+	spawnWorldItem(world, item, spot.x, p.y, spot.z);
 	cueAt(world, 'drop', character);
 }
 
@@ -113,9 +127,11 @@ export function spawnDefAt(
 	return spawnWorldItem(world, inst, x, y, z, chunkID);
 }
 
-/** An item a map lays on the floor, as a dropped one lands: as many as its legend's `count`, `wild` where it grows. */
+/** An item a map lays on the floor, as a dropped one lands: as many as its legend's `count`, `wild` where it grows. Of every def, one made in play too. */
 export const looseItem:Thing = {
-	defs: Object.keys(ITEM_DEFS),
+	get defs() {
+		return Object.keys(ITEM_DEFS);
+	},
 	spawn: (world, chunk, ents) => ents.forEach((ent) => {
 		const { x, y, z } = entityPoint(chunk, ent);
 		spawnDefAt(world, ent.def, x, y, z, chunk.id, ent.count, ent.name).getComponent(Pickupable)!.wild = !!ent.wild;

@@ -8,7 +8,7 @@ import type { Character } from '../character/Character.js';
 import { namingText, parseTextWithIDs, showNamingText, readTextWithIDs, type NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { CharacterSpec, RunnerCall } from '../director/director-types.js';
-import { Feature, type PromptPart } from '../director/Feature.js';
+import { Feature, type Change, type PromptPart } from '../director/Feature.js';
 import type { ModelChat } from '../director/ModelSlots.js';
 import { internalsOf } from '../internals.js';
 import type { LandPlan } from '../land/LandPlan.js';
@@ -16,11 +16,10 @@ import { LAND_VERBS, LandSurvey, type LandSurveyOptions } from '../land/LandSurv
 import type { SeenObject } from '../perception/perception-types.js';
 import { pacesToward } from '../perception/sight.js';
 import { SightFeature } from '../perception/SightFeature.js';
-import type { JsonValue, Scalar } from '../json.js';
+import type { JsonValue } from '../json.js';
 import type { Mind } from '../mind/mind.js';
 import { seedOf } from '../random.js';
 import { pay } from './deal.js';
-import { rethinkDial } from './rethink-dial.js';
 import { faceAt, FORMATION_PACES, formationOffsets, readFacing, stepToward, type FaceSpec } from './formation.js';
 import { groundAxes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
@@ -30,7 +29,7 @@ import { areaGround, Ground, renameBase, withGround, type GroundNames } from './
 import { SpotNet } from './SpotNet.js';
 import { add, distance, dot, sub, unit } from './vec.js';
 import { RESERVED_TAGS, type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
-import { Formation, PlacePart, PersonaPart, type BuildStep, type CharacterKind, type Dial, type Facing, type Made, type PlaceRow, type Placement, type Repel, type Settled, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
+import { Formation, PlacePart, PersonaPart, type BuildStep, type CharacterKind, type Facing, type Made, type PlaceRow, type Placement, type Repel, type Settled, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
 
 /** How many places beyond its sight a gamemaster with a vantage is told of. */
 const FARTHER = 8;
@@ -150,7 +149,6 @@ export const WORLDBUILDING_VERB_DEFS = {
 	},
 	remove: { args: { thing: 'id' }, help: 'takes a thing or a character away', channel: Channel.None },
 	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'expands the map: open ground, width by depth cells, made where there was none (past the map\'s edge, through woods); bare grass, no walls or roof: dig(NorthField, width=10, depth=8, from=Well, toward=north, distance=12); dig(Yard, width=5, depth=4, in=NorthField)', channel: Channel.None },
-	tune: { args: { dial: 'string', to: 'string', for: 'id?' }, help: 'sets a dial within its range, to one of its options, or true or false: tune(night_wolves, to=true); for= sets it for one alone, where its row says so: tune(rethink, to=30s, for=Bram)', channel: Channel.None },
 	furnish: {
 		args: { place: 'string[]', part: { kind: 'string?', names: Object.values(PlacePart) } },
 		help: 'new furniture for a building or room, part=outside its grounds only: furnish(Hut, part=outside); furnish(HutBedroom)',
@@ -220,8 +218,10 @@ const SLIDE = 16;
 const ROUTE_CAP = 512;
 
 /**
- * The world-building verbs (`withWorldbuilding`): `spawn`, `move`, `copy`, `remove`, `dig`, `tune`, `furnish`, `clear`, each there
+ * The world-building verbs (`withWorldbuilding`): `spawn`, `move`, `copy`, `remove`, `dig`, `furnish`, `clear`, each there
  * when the host gives the callback it runs on ({@link Worldbuilding}), placed by names (`Placement`), never by numbers.
+ * Every change another feature reports a builder made ({@link Feature.changeMade}: a dial tuned, a recipe set) is
+ * journaled with them, counted against its steps, and replayed through its own verb as the runner that made it.
  * With a land plan (its `land` option), `zone`, `road` and `river` lay out land on named landmarks ({@link LandSurvey}).
  * Every change is journaled with the seed it was made with and replayed on load, but for what the game saves itself
  * (`isSavedByGame`). A character's kind is a body the host makes and a character the library adds. Steps chained with
@@ -249,6 +249,10 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** What each mind is told in its next thought of the kinds it spawned ({@link SpawnKind.afterSpawn}), by the mind. */
 	private readonly _afterSpawn = new Map<string, Set<string>>();
 	private _changed = false;
+	/** A journal was loaded and is not replayed yet ({@link runnersWired}). */
+	private _isReplayDue = false;
+	/** The signal every replayed step runs with: what other features report as one is in the journal already, made now or later. */
+	private readonly _replay = new AbortController().signal;
 	/** The land plan, when the options give one. */
 	private _land:LandSurvey | undefined;
 
@@ -337,8 +341,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	public override install():void {
 		const host = this._host;
-		const given:Record<keyof typeof WORLDBUILDING_VERB_DEFS, unknown> = {
-			spawn: host.spawn && host.getKinds, move: host.move, copy: host.copy, remove: host.remove, dig: host.dig, tune: true, furnish: host.furnish, clear: host.clear,
+		const given:{ readonly [verb in keyof typeof WORLDBUILDING_VERB_DEFS]:unknown } = {
+			spawn: host.spawn && host.getKinds, move: host.move, copy: host.copy, remove: host.remove, dig: host.dig, furnish: host.furnish, clear: host.clear,
 		};
 		const params = this.paramArgs();
 		this.director.withVerbs((v) => {
@@ -426,7 +430,6 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
 		const kinds = Object.entries(this._host.spawn ? this._host.getKinds?.() ?? {} : {});
 		const places = this._host.getPlaces?.() ?? [];
-		const dials = Object.entries(this.dials());
 		const templates = kinds.some(([, kind]) => kind.type === 'character') ? Object.entries(this._host.getTemplates?.() ?? {}) : [];
 		// Shown only to who may build: showing a landmark names it.
 		const land = this.canBuild(mind.owner) ? this.landLines(mind, kinds.length > 0) : [];
@@ -441,8 +444,6 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			// Said once, the thought after what it is about was spawned.
 			...told,
 			...templates.length > 0 ? ['Who a character may be inside (like=):', ...templates.map(([name, template]) => `- ${name}${template.help ? `: ${template.help}` : ''}`)] : [],
-			// A row each, as the kinds: else a model learns a dial's name only from a refusal.
-			...dials.length > 0 ? ['Dials you can tune (now, and what each takes):', ...dials.map(([name, dial]) => dialRow(name, dial as Dial, (id) => mind.nameOf(id) || id))] : [],
 			...land,
 		];
 		return lines.length > 0 && this.canBuild(mind.owner) ? { section: lines.join('\n') } : undefined;
@@ -485,7 +486,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/**
 	 * Where the places stand: for a gamemaster with a vantage, those its sight does not show, by paces and compass from
 	 * there, {@link FARTHER} of them (`Farther: the Mill 34 paces east`): the nearest of those numbered from each name, so ten
-	 * Trees do not crowd out a Well, then the nearest others; else every one, from the first.
+	 * Trees do not crowd out a Well, then the nearest others; else every one, from the first. What its sight does not
+	 * notice (`notice`) is told neither way: `find` names it.
 	 */
 	private placesLine(mind:Mind<TCtx>, places:readonly PlaceRow[]):string {
 		const world = this.director.world;
@@ -493,12 +495,14 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const vantage = mind.owner instanceof Gamemaster ? mind.owner.vantage : undefined;
 		const from = vantage === undefined || !world ? undefined : poseOf(world, vantage)?.point;
 		const axes = axesOf(world);
-		if (!from || !axes) {
-			return placesRow(world, places, named);
-		}
 		const ctx = this.director.contextOf(mind.thinkThread());
-		const seen = new Set(ctx === undefined ? [] : this.director.getFeature(SightFeature)?.seenBy(ctx)?.objects.map((o) => o.id));
-		const far = places.flatMap((place) => {
+		const look = ctx === undefined ? undefined : this.director.getFeature(SightFeature)?.seenBy(ctx);
+		const noticed = places.filter((place) => !look?.unnoticed.has(place.id));
+		if (!from || !axes) {
+			return placesRow(world, noticed, named);
+		}
+		const seen = new Set(look?.objects.map((o) => o.id));
+		const far = noticed.flatMap((place) => {
 			const point = place.id === vantage || seen.has(place.id) ? undefined : poseOf(world!, place.id)?.point;
 			return point ? [{ name: named(place.id), point, away: distance(from, point) }] : [];
 		}).sort((a, b) => a.away - b.away);
@@ -580,6 +584,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		return seen.map((o) => o.id).filter((id) => new RegExp(`\\b${(mind.nameOf(id) || id).replace(/[^\w]/g, '.')}\\b`, 'i').test(line ?? '')).slice(0, 2);
 	}
 
+	/** Whether `runner` may change the world: a builder (`canBuild`, gamemasters by default). */
 	private canBuild(runner:ArcRunner<TCtx>):boolean {
 		return (this._options.canBuild ?? ((r) => r instanceof Gamemaster))(runner);
 	}
@@ -689,7 +694,9 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * The journal of a save, replayed through the host but for what the game saves itself; then the game rebuilds once.
+	 * The journal of a save, replayed in order through the host but for what the game saves itself, and another feature's
+	 * steps through their own verbs, as the runners that made them; then the game rebuilds once. The characters it spawned
+	 * join at once; the replay waits for the runners to be wired ({@link runnersWired}) where a step's maker is not yet.
 	 * A game may hand it a build of its own ({@link toJSON}'s) to start a world from.
 	 */
 	public override load(json:JsonValue | WorldbuildingJSON | undefined):void {
@@ -700,15 +707,38 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		this._acts.clear();
 		this._since = undefined;
 		this._land?.load(save?.landmarks);
+		const kinds = this._host.getKinds?.() ?? {};
+		const runners = internalsOf(this.director).runners;
+		// Wired with the rest, from the save: their bodies come with the replay.
+		for (const step of this._journal.filter((one) => one.verb === 'spawn')) {
+			const kind = kinds[String(step.args.kind)];
+			idsOf(step).filter((id) => kind?.type === 'character' && !runners.specs.has(id)).forEach((id) => runners.addSolo(id, this.characterSpec(kind as CharacterKind<TCtx>, id, step.args)));
+		}
+		this._isReplayDue = this._journal.length > 0;
+		this.markHandBuilt();
+		if (this._journal.every((step) => step.by === undefined || runners.rows.has(step.by))) {
+			this.runnersWired();
+		}
+	}
+
+	/** The journal loaded last, replayed once: a step whose maker is gone stays in it, not made again. */
+	public override runnersWired():void {
 		const world = this.director.world;
-		if (!world || this._journal.length === 0) {
-			this.markHandBuilt();
+		if (!this._isReplayDue || !world) {
 			return;
 		}
+		this._isReplayDue = false;
+		const { runners, dispatcher } = internalsOf(this.director);
 		// Each step finds the lots as it found them live: a stock thing it moves is still on its lot.
 		this._journal.forEach((step, i) => {
 			this.markHandBuilt(this._journal.slice(0, i), step);
-			this.apply(step, world, true);
+			const runner = step.by === undefined ? undefined : runners.rows.get(step.by)?.runner;
+			if (step.by === undefined) {
+				this.apply(step, world, true);
+			}
+			else if (runner) {
+				void dispatcher.dispatch(runner, { verb: step.verb, args: step.args as Step['args'] }, runner.context(), this._replay);
+			}
 		});
 		this.markHandBuilt();
 		this._host.commit?.();
@@ -733,10 +763,6 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const world = this.director.world;
 		if (!this.canBuild(runner)) {
 			return fail('only a gamemaster changes the world');
-		}
-		const made = this._made.get(runner.mind?.id ?? runner.id) ?? 0;
-		if (made >= (this._options.steps ?? 24)) {
-			return fail(`no more changes for now (${made} made): see what stands, then go on`);
 		}
 		if (!world) {
 			return fail('this world cannot be changed (no withWorld)');
@@ -763,25 +789,64 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!done.ok) {
 			return fail(done.reason ?? 'refused');
 		}
+		const found = verb === 'move' ? [String(step.args.thing)] : idsOf(step);
+		this.keep(step, runner, done.undo, new Map(found.map((id) => [id, world.find(id)])));
+		const ids = done.ids;
+		return { status: 'ok', verb, reason: ids?.length ? `made ${ids.join(', ')}${done.note ? ` (${done.note})` : ''}` : undefined, ...ids?.length ? { value: ids.length > 1 ? ids : ids[0], restsOn: { made: ids[0] } } : {} };
+	}
+
+	/** A builder's step of its own past its {@link WorldbuildingOptions.steps} this thought is refused. */
+	public override refuses({ verb, runner }:RunnerCall<TCtx>):ArcResult | undefined {
+		const isOwn = Object.hasOwn(WORLDBUILDING_VERB_DEFS, verb) || LAND_VERBS.includes(verb);
+		const reason = isOwn ? this.overSteps(runner) : undefined;
+		return reason ? { status: 'failed', verb, reason } : undefined;
+	}
+
+	/**
+	 * A builder's change another feature made is journaled as its own are, past its steps refused: replayed on load
+	 * through its verb, as `runner`, and taken back with its chain.
+	 */
+	public override changeMade({ verb, args, runner, signal }:RunnerCall<TCtx>, { act, undo, sets }:Change):NamingText | undefined {
+		if (signal === this._replay || !this.canBuild(runner)) {
+			return undefined;
+		}
+		const over = this.overSteps(runner);
+		if (!over) {
+			const step:BuildStep = { verb, args: { ...args } as BuildStep['args'], seed: seedOf(verb, this._journal.length), by: runner.id, act, ...sets === undefined ? {} : { sets } };
+			this._journal.push(step);
+			this.keep(step, runner, undo);
+		}
+		return over;
+	}
+
+	/** Why a builder's change this thought is refused: it made its {@link WorldbuildingOptions.steps} already. */
+	private overSteps(runner:ArcRunner<TCtx>):string | undefined {
+		const made = this._made.get(runner.mind?.id ?? runner.id) ?? 0;
+		return this.canBuild(runner) && made >= (this._options.steps ?? 24) ? `no more changes for now (${made} made): see what stands, then go on` : undefined;
+	}
+
+	/**
+	 * `step`, journaled, as `runner`'s change: in its mind's conversation once its chain stands, counted against its
+	 * steps, and with `undo` taken back with its chain, `found` the things it made or moved as they were found then.
+	 */
+	private keep(step:BuildStep, runner:ArcRunner<TCtx>, undo?:Built<TCtx>['undo'], found:ReadonlyMap<string, unknown> = new Map()):void {
 		if (runner.mind) {
 			this._acts.set(runner.id, [...this._acts.get(runner.id) ?? [], step]);
 		}
-		this._made.set(runner.mind?.id ?? runner.id, made + 1);
+		const by = runner.mind?.id ?? runner.id;
+		this._made.set(by, (this._made.get(by) ?? 0) + 1);
 		this._changed = true;
-		if (done.undo) {
-			const ids = verb === 'move' ? [String(step.args.thing)] : idsOf(step);
-			const built = { step, runner, found: new Map(ids.map((id) => [id, world.find(id)])), undo: done.undo };
+		if (undo) {
+			const built = { step, runner, found, undo };
 			this._chains.set(runner.id, [...this._chains.get(runner.id) ?? [], built]);
 			this._since?.built.push(built);
 		}
-		const ids = done.ids;
-		return { status: 'ok', verb, reason: ids?.length ? `made ${ids.join(', ')}${done.note ? ` (${done.note})` : ''}` : undefined, ...ids?.length ? { value: ids.length > 1 ? ids : ids[0], restsOn: { made: ids[0] } } : {} };
 	}
 
 	/**
 	 * Make `step` through the host: the things it names are found here, and the args keep their names, so a replay finds
 	 * them again; new IDs are named and kept in its args, so a replay makes the same. `replay`: from a save, whose
-	 * characters' specs may stand already and whose blocks ran before. `by`: who asked, whose authority counts.
+	 * characters joined on load and whose blocks ran before. `by`: who asked, whose authority counts.
 	 */
 	private apply(step:BuildStep, given:HostWorld<unknown>, replay:boolean, by?:ArcRunner<TCtx>):Applied {
 		const host = this._host;
@@ -914,15 +979,14 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 			case 'remove':
 				return this.remove(thing!, by);
-			case 'dig': {
+			// `dig`, the last of its verbs.
+			default: {
 				args.name = replay ? args.name : this.claimID(String(args.name));
 				// An area begins where it is put, its near edge `distance` from what it is put from.
 				const area = axesOf(world) ? areaShape(axesOf(world)!, num(args.width) ?? 1, num(args.depth) ?? 1) : [];
 				const dug = this.placer(step, world, { ask: { ...ask, isByEdge: true }, face: face as FaceSpec | undefined, own: () => area, count: 1 })(0) as Settled<unknown> | NamingText;
 				return { ...made(dug, (at) => host.dig!({ id: String(args.name), width: num(args.width) ?? 1, depth: num(args.depth) ?? 1, at }, step.seed)), ids: [String(args.name)] };
 			}
-			default:
-				return this.tune(String(args.dial), String(args.to), str(args.for));
 		}
 	}
 
@@ -1202,7 +1266,6 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const placer = place((i) => this.shapesOfKind(world, kind, ids[i]!, params, str(args.in)), count, name);
 		const undos:[id:string, undo:()=>void][] = [];
 		const undo = (kept?:ReadonlySet<string>):void => undos.reverse().filter(([id]) => !kept?.has(id)).forEach(([, u]) => u());
-		const runners = internalsOf(this.director).runners;
 		const feeling = str(args.feeling);
 		const notes:string[] = [];
 		// Those left out for breaking what repels, by index, and why the first was.
@@ -1227,26 +1290,20 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				notes.push(...made.note ? [made.note] : []);
 				this._newest.set(name, ids[i]);
 			}
-			if (kind.type === 'character' && !runners.specs.has(id)) {
-				const own = this.characterSpec(kind, id, args);
-				// From a save the director wires it with the rest; live, it joins now.
-				if (replay) {
-					runners.addSolo(id, own);
-				}
-				else {
-					this.director.addCharacter(id, own);
-					undos.push([id, () => this.director.removeCharacter(id)]);
-					const character = this.director.character(id);
-					if (character && isArc(args.arc)) {
-						character.obey(structuredClone(args.arc));
-					}
+			// From a save its character joined on load; live, it joins now.
+			if (kind.type === 'character' && !replay) {
+				this.director.addCharacter(id, this.characterSpec(kind, id, args));
+				undos.push([id, () => this.director.removeCharacter(id)]);
+				const character = this.director.character(id);
+				if (character && isArc(args.arc)) {
+					character.obey(args.arc, false, by);
 				}
 			}
 			if (kind.type === 'character' && feeling && !replay) {
 				this.director.getFeelings()?.express(id, feeling);
 			}
 			if (kind.type === 'character' && !saved && isCountMap(args.carrying)) {
-				const paid = pay(world, [{ from: null, to: id, give: args.carrying }]);
+				const paid = pay(this.director, [{ from: null, to: id, give: args.carrying }]);
 				if (!paid.ok) {
 					undo();
 					return paid;
@@ -1355,31 +1412,6 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		return { ok: gone.ok, reason: gone.reason };
 	}
 
-	/** The dials `tune` sets: the library's (`rethink`, {@link rethinkDial}), and the game's, which replace one of the same name. */
-	private dials():{ readonly [name:string]:Dial<unknown> } {
-		return { rethink: rethinkDial(this.director), ...this._host.getDials?.() };
-	}
-
-	/**
-	 * A dial set to `to` as it reads it (its own `parse`, or {@link stockParse}), for all or for `target` alone; else refused
-	 * with what it takes.
-	 */
-	private tune(name:string, to:string, target?:string):Applied {
-		const dials = this.dials();
-		const dial = dials[name];
-		if (!dial) {
-			return { ok: false, reason: `no dial ${name}: ${Object.keys(dials).join(', ')}` };
-		}
-		if (target !== undefined && !dial.setFor) {
-			return { ok: false, reason: `${name} is one for all: leave for= out` };
-		}
-		const value = dial.parse ? dial.parse(to) : stockParse(dial as Dial, to);
-		if (value === undefined) {
-			return { ok: false, reason: `${name} takes ${dial.takes ?? stockTakes(dial as Dial)}` };
-		}
-		return target === undefined ? dial.set(value) : dial.setFor!(target, value);
-	}
-
 	/**
 	 * Whether `name` is, in any case, a whole name already given: a kind's, a collective's, a character's, a place's or
 	 * something made here. Not the world's `find`, which may find a thing by part of a name (`GreenMeadow` as `Meadow`).
@@ -1421,15 +1453,16 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * The journal as a save keeps it: the last setting of each dial for all, after it the last for each one alone, and nothing
-	 * of what was made and then taken away.
+	 * The journal as a save keeps it: nothing a later change of its verb stands for ({@link BuildStep.sets}: a dial set
+	 * again), and nothing of what was made and then taken away.
 	 */
 	private folded():BuildStep[] {
 		const out:BuildStep[] = [];
 		for (const step of this._journal) {
 			const id = String(step.args.thing ?? '');
-			if (step.verb === 'tune') {
-				out.splice(0, out.length, ...out.filter((s) => s.verb !== 'tune' || s.args.dial !== step.args.dial || (str(step.args.for) !== undefined && str(s.args.for) !== str(step.args.for))));
+			const sets = step.sets;
+			if (sets !== undefined) {
+				out.splice(0, out.length, ...out.filter((s) => s.verb !== step.verb || s.sets === undefined || (s.sets !== sets && !s.sets.startsWith(`${sets} `))));
 			}
 			if (step.verb === 'remove' && out.some((s) => idsOf(s).includes(id))) {
 				out.splice(0, out.length, ...out.flatMap((s) => {
@@ -1477,7 +1510,7 @@ function actsText(acts:readonly string[]):string {
 	return `(${acts.join('; ')})`;
 }
 
-/** What `step` did: `made Bench1`, `moved Cottage`. */
+/** What `step` did: `made Bench1`, `moved Cottage`; another feature's, as it said (`set wolf_hp to 40`). */
 function actOf(step:BuildStep):string {
 	const { verb, args } = step;
 	const thing = String(args.thing);
@@ -1501,7 +1534,7 @@ function actOf(step:BuildStep):string {
 		case 'clear':
 			return `cleared ${placesOf(args).join(', ')}${exceptOf(args).length === 0 ? '' : ` but for ${exceptOf(args).join(', ')}`}`;
 		default:
-			return `set ${String(args.dial)} to ${String(args.to)}${str(args.for) ? ` for ${String(args.for)}` : ''}`;
+			return step.act ?? verb;
 	}
 }
 
@@ -1637,49 +1670,6 @@ function blockOf(arc:Arc, step:Step):Arc | undefined {
 function idsOf(step:BuildStep):string[] {
 	const { ids, as, name } = step.args;
 	return Array.isArray(ids) ? ids.map(String) : step.verb === 'copy' ? [String(as)] : step.verb === 'dig' ? [String(name)] : [];
-}
-
-/** The words that turn a switch on or off. */
-const SWITCH = new Map([['true', true], ['on', true], ['yes', true], ['false', false], ['off', false], ['no', false]]);
-
-/**
- * `to` as a stock dial reads it: `true` or `false` for one whose value is a boolean, one of its options, or a number in
- * its range snapped to its step; none for anything else (an empty `to` too).
- */
-function stockParse(dial:Dial, to:string):Scalar | undefined {
-	if (typeof dial.get() === 'boolean') {
-		return SWITCH.get(to.toLowerCase());
-	}
-	if (dial.options) {
-		return dial.options.includes(to) ? to : undefined;
-	}
-	const n = to.trim() === '' ? NaN : Number(to);
-	const base = dial.min ?? 0;
-	// Rounded to 12 digits, so steps of 0.1 do not land on 0.30000000000000004.
-	const value = dial.step ? Number((base + Math.round((n - base) / dial.step) * dial.step).toPrecision(12)) : n;
-	return Number.isFinite(value) && value >= (dial.min ?? -Infinity) && value <= (dial.max ?? Infinity) ? value : undefined;
-}
-
-/** What a stock dial takes, as a refusal says it. */
-function stockTakes(dial:Dial):string {
-	const options = dial.options ?? [];
-	return typeof dial.get() === 'boolean' ? 'true or false'
-		: options.length > 0 ? [options.slice(0, -1).join(', '), options.at(-1)].filter(Boolean).join(' or ')
-			: `${dial.step === 1 ? 'whole ' : ''}${dial.min ?? '…'} to ${dial.max ?? '…'}`;
-}
-
-/** Most values of their own a dial's row lists by name; past it, it counts them. */
-const FEW_OWN = 5;
-
-/**
- * What a dial's row in the gamemaster's prompt says, each one's own value too while they are few, by `nameOf`:
- * `- wolf_hp: 40, takes 10 to 80; how hard wolves are to kill`, `…; for= one alone (Bram never)`.
- */
-function dialRow(name:string, dial:Dial, nameOf:(id:string)=>string):string {
-	const show = (value:Scalar):string => (dial.show ? dial.show(value) : String(value));
-	const each = Object.entries(dial.getEach?.() ?? {});
-	const own = each.length === 0 ? '' : each.length > FEW_OWN ? ` (${each.length} have their own)` : ` (${each.map(([id, value]) => `${nameOf(id)} ${show(value)}`).join(', ')})`;
-	return `- ${name}: ${show(dial.get())}, takes ${dial.takes ?? stockTakes(dial)}${dial.help ? `; ${dial.help}` : ''}${dial.setFor ? `; for= one alone${own}` : ''}`;
 }
 
 const str = (value:JsonValue | undefined):string | undefined => (typeof value === 'string' && value ? value : undefined);

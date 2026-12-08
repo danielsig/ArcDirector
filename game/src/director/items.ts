@@ -1,19 +1,20 @@
 import { Time, type GameObject } from '@arc-director/kindling';
-import { showNamingText, type Deal, type NamingText, type Outcome, type Transfer, wordKey } from 'arc-director';
-import { BODY_SLOTS, Companion, HumanBody, Appearance, Lock, MarketplaceNPC, Named, Wallet, idOf } from '../engine/components';
-import { Pickupable } from '../items/item-components';
+import { showNamingText, type Deal, type ItemOutcome, type ItemState, type NamingText, type Outcome, type Transfer, wordKey } from 'arc-director';
+import { Companion, HumanBody, Appearance, Lock, MarketplaceNPC, Named, Wallet, idOf } from '../engine/components';
+import { Container, Item, Pickupable } from '../items/item-components';
 import {
+	carryBags,
 	findCarried,
 	hasRoom,
 	itemMatchesName,
-	removeFromBags,
-	slotItem,
+	takeSome,
 	tryInsert,
 } from '../items/inventory';
 import { ITEM_DEFS, type ItemDef } from '../items/defs';
 import { cloneItem, instantiateDef, isBackpack, itemID, type ItemInstance } from '../items/instance';
 import { coinsOf, noteWant, transferCoins } from '../items/wallet';
 import { dropItem, pickup } from '../items/pickup';
+import { showPotion } from '../items/potion';
 import { cueAt } from '../audio/cue';
 import { isFood, useItem } from '../items/use';
 import { captureItem } from '../world/spawn-item';
@@ -22,6 +23,8 @@ import { findObject } from './names';
 import { Bridge, BridgeLever } from '../kit/bridge/bridge';
 import { Chest, chestHolding, takeFromChest } from '../kit/chests/chest';
 import { Door } from '../kit/door/door';
+import { Interior } from '../kit/houses/interior';
+import type { DemoWorld } from '../engine/demo-world';
 
 /** The want is met, and the tag that would send them back for the same good comes off. */
 function dropBoughtTag(host:GameHost, buyer:GameObject, label:string):void {
@@ -39,6 +42,59 @@ function dropBoughtTag(host:GameHost, buyer:GameObject, label:string):void {
 
 export function findItem(character:GameObject, name:string):ItemInstance | null {
 	return findCarried(character, (it) => itemMatchesName(it, name));
+}
+
+/**
+ * The item `move` moves out of `from`: the one its `itemID` names, else any of its `thing`; `from` itself where it
+ * lies about and is that item (a copy used up where it lies).
+ */
+function stockOf(from:GameObject, move:Transfer<GameObject>):ItemInstance | null {
+	if (lyingItem(from)) {
+		const lying = captureItem(from);
+		return (move.itemID ? move.itemID === from.id || move.itemID === idOf(from) : itemMatchesName(lying, move.thing)) ? lying : null;
+	}
+	return move.itemID ? findCarried(from, (it) => it.id === move.itemID) : findItem(from, move.thing);
+}
+
+/** The item `go` is, lying about where anyone may pick it up; none once it is taken. */
+function lyingItem(go:GameObject):Item | undefined {
+	return go.getComponent(Pickupable) ? go.getComponent(Item) : undefined;
+}
+
+/**
+ * Gives the item `itemID` that `holder` carries, holds (a chest) or is (where it lies) the values `to`: one taken off
+ * its stack first, as a copy of its own beside it (`setItemState`). One lying about shows it (`showPotion`).
+ */
+export function setItemState(holder:GameObject, itemID:string, to:ItemState):ItemOutcome {
+	const state = Object.keys(to).length > 0 ? to : undefined;
+	const lying = holder.getComponent(Item);
+	// Sight names a lying item by its `Named` id, which is not its object's.
+	if (lying && (holder.id === itemID || idOf(holder) === itemID)) {
+		if (lying.count > 1) {
+			return { ok: false, reason: (name) => `pick up ${name(idOf(holder))} first` };
+		}
+		lying.state = state;
+		showPotion(holder);
+		return { ok: true, itemID };
+	}
+	const bag = [...carryBags(holder), ...holder.getComponent(Chest) ? [holder.getComponent(Container)!] : []].find((one) => one.contents.some((it) => it.id === itemID));
+	const item = bag?.contents.find((it) => it.id === itemID) ?? findCarried(holder, (it) => it.id === itemID);
+	if (!item) {
+		return { ok: false, reason: (name) => `${name(idOf(holder))} has no such item` };
+	}
+	if (item.count <= 1) {
+		item.state = state;
+		return { ok: true, itemID };
+	}
+	const one = { ...cloneItem(item, 1), state };
+	item.count -= 1;
+	if (bag && bag.contents.length < bag.size) {
+		bag.contents.splice(bag.contents.indexOf(item) + 1, 0, one);
+	}
+	else if (!tryInsert(holder, one)) {
+		dropItem(holder, one);
+	}
+	return { ok: true, itemID: one.id };
 }
 
 /** `character` uses a carried item, on `target` if given. ArcDirector already brought it in reach. */
@@ -75,26 +131,6 @@ export function useOn(host:GameHost, character:GameObject, itemName:string, targ
 	return { ok: result.ok, reason: result.reason };
 }
 
-/** Take `count` off the stack `item` that `character` carries: a split-off stack, or `item` itself when that is all of it. */
-export function takeSome(character:GameObject, item:ItemInstance, count = 1):ItemInstance {
-	const gift = item.count > count ? cloneItem(item, count) : item;
-	if (gift === item) {
-		removeFromBags(character, item);
-		const human = character.getComponent(HumanBody);
-		if (human) {
-			for (const slot of BODY_SLOTS) {
-				if (slotItem(human, slot) === item) {
-					human.slots[slot] = null;
-				}
-			}
-		}
-	}
-	else {
-		item.count -= count;
-	}
-	return gift;
-}
-
 function playHandoff(from:GameObject, to:GameObject):void {
 	const t = Time.time;
 	from.getComponent(Appearance)?.playClip('give', t, to);
@@ -120,6 +156,12 @@ function defNamed(thing:string):ItemDef | undefined {
 	return Object.values(ITEM_DEFS).find((def) => wordKey(def.id) === want || wordKey(def.name) === want);
 }
 
+/** The house or room `thing` names that someone owns: it changes hands by its owner changing (`getOwner`), not by hand. */
+export function ownedPlace(world:DemoWorld, thing:string):Interior | undefined {
+	const place = findObject(world, thing)?.getComponent(Interior);
+	return place?.owner ? place : undefined;
+}
+
 /** Whether `to` keeps what it has no room for at its feet: the player, and whoever a companion follows, never refuse a gift. */
 function keepsAtFeet(from:GameObject, to:GameObject):boolean {
 	return to.id === 'Player' || idOf(to) === from.getComponent(Companion)?.targetID;
@@ -136,10 +178,16 @@ export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject
 		return isGold(thing) || defNamed(thing) ? undefined : (name) => `there is no such thing as ${name(thing)}`;
 	}
 	if (verb === 'pick_up') {
-		return takeRefusal(to!, thing, from);
+		return takeRefusal(to!, move.itemID ?? thing, from);
 	}
 	if (verb === 'steal' && to?.getComponent(MarketplaceNPC)?.kind === 'guard') {
 		return 'the watch does not steal';
+	}
+	// An owned place changes hands only as its owner gives or trades it, to someone.
+	const place = from.world && ownedPlace(from.world, thing);
+	if (place) {
+		return place.owner !== idOf(from) ? (name) => `${name(thing)} is not ${name(idOf(from))}'s`
+			: (verb === 'give' || verb === 'trade') && to?.getComponent(HumanBody) ? undefined : (name) => `${name(thing)} can only be given or traded to someone`;
 	}
 	if (verb === 'drop') {
 		// Coins have no body to put down or put away; only a hand takes them.
@@ -156,7 +204,7 @@ export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject
 		const have = coinsOf(from);
 		return have < count ? (name) => `${name(idOf(from))} has only ${have} gold` : undefined;
 	}
-	const stock = findItem(from, thing);
+	const stock = stockOf(from, move);
 	if (!stock || stock.count < count) {
 		return stock ? (name) => `${name(idOf(from))} has only ${stock.count} ${name(thing)}` : (name) => `${name(idOf(from))} has no ${name(thing)}`;
 	}
@@ -218,7 +266,7 @@ function takeRefusal(character:GameObject, thing:string, from:GameObject):Naming
 }
 
 /** `count` of `thing` made for `to`, from its kind (a quest's escrowed reward paid out); how to take it back. */
-function make(to:GameObject, thing:string, count:number):()=>void {
+function make(to:GameObject, thing:string, count:number, state?:ItemState):()=>void {
 	if (isGold(thing)) {
 		const wallet = to.getOrAddComponent(Wallet);
 		wallet.coins += count;
@@ -226,7 +274,7 @@ function make(to:GameObject, thing:string, count:number):()=>void {
 	}
 	const def = defNamed(thing)!;
 	for (let i = 0; i < count; i++) {
-		const item = instantiateDef(def);
+		const item = { ...instantiateDef(def), ...state ? { state } : {} };
 		if (!tryInsert(to, item)) {
 			dropItem(to, item);
 		}
@@ -238,13 +286,23 @@ function make(to:GameObject, thing:string, count:number):()=>void {
 	};
 }
 
-/** `count` of `thing` deleted from `from` (a quest's escrowed reward set aside); how to give it back. */
-function unmake(from:GameObject, thing:string, count:number):()=>void {
-	const stock = findItem(from, thing);
+/** What `move` takes from `from`, deleted (a quest's escrowed reward set aside, a copy used up); how to give it back. */
+function unmake(from:GameObject, move:Transfer<GameObject>):()=>void {
+	const [thing, count, stock] = [move.thing, countOf(move), stockOf(from, move)];
 	if (isGold(thing) && !stock) {
 		const wallet = from.getOrAddComponent(Wallet);
 		wallet.coins -= count;
 		return () => void (wallet.coins += count);
+	}
+	const lying = lyingItem(from);
+	if (lying && count < lying.count) {
+		lying.count -= count;
+		return () => void (lying.count += count);
+	}
+	if (lying) {
+		const world = from.world!;
+		world.remove(from);
+		return () => world.add(from);
 	}
 	const gone = takeSome(from, stock!, count);
 	return () => {
@@ -261,17 +319,23 @@ function unmake(from:GameObject, thing:string, count:number):()=>void {
 export function doTransfer(host:GameHost, move:Transfer<GameObject>):()=>void {
 	const { verb, thing, from, to } = move;
 	if (from === null) {
-		return make(to!, thing, countOf(move));
+		return make(to!, thing, countOf(move), move.state);
 	}
 	if (to === null) {
-		return unmake(from, thing, countOf(move));
+		return unmake(from, move);
 	}
 	if (verb === 'pick_up') {
-		takeLoot(host, to!, thing, from);
+		takeLoot(host, to!, thing, from, move.itemID);
 		return () => undefined;
 	}
+	const place = ownedPlace(host.world, thing);
+	if (place) {
+		const was = place.owner;
+		place.owner = idOf(to!);
+		return () => void (place.owner = was);
+	}
 	if (!to) {
-		const item = findItem(from, thing)!;
+		const item = stockOf(from, move)!;
 		takeSome(from, item, item.count);
 		dropItem(from, item);
 		return () => undefined;
@@ -282,7 +346,7 @@ export function doTransfer(host:GameHost, move:Transfer<GameObject>):()=>void {
 		handOver(verb, from, to);
 		return () => void transferCoins(to, from, count);
 	}
-	const stock = findItem(from, thing)!;
+	const stock = stockOf(from, move)!;
 	const gift = takeSome(from, stock, count);
 	if (!tryInsert(to, gift)) {
 		dropItem(to, gift);
@@ -305,11 +369,11 @@ export function doTransfer(host:GameHost, move:Transfer<GameObject>):()=>void {
 }
 
 /**
- * `character` takes `name` from `from` (the loot itself on the ground, or the chest it is in), and everyone hears of it.
- * ArcDirector already brought it in reach.
+ * `character` takes `name` (the one `itemID` names, where given) from `from` (the loot itself on the ground, or the chest
+ * it is in), and everyone hears of it. ArcDirector already brought it in reach.
  */
-function takeLoot(host:GameHost, character:GameObject, name:string, from:GameObject):void {
-	const held = chestHolding(from, name);
+function takeLoot(host:GameHost, character:GameObject, name:string, from:GameObject, itemID?:string):void {
+	const held = chestHolding(from, itemID ?? name);
 	const reason = held ? showNamingText(takeFromChest(character, held)) : pickup(character, from);
 	if (!/^(picked up|equipped|took) /.test(reason)) {
 		throw new Error(`taking ${name} failed after its rules allowed it: ${reason}`);

@@ -60,7 +60,7 @@ function splatTrees(data:Uint8Array, chunk:DemoChunk, terrain:GlyphTerrain):void
 	const radius = 1.5;
 	const texR = radius * 4;
 	const near = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dz) => terrain.chunkAt(chunk.origin.cx + dx, chunk.origin.cz + dz)));
-	for (const { x: tx, z: tz } of near.flatMap((c) => c?.entities.filter((e) => e.def === 'tree').map((e) => c.worldCellCenter(e.localX, e.localZ)) ?? [])) {
+	for (const { x: tx, z: tz } of near.flatMap((c) => c?.entities.filter((e) => e.def === 'tree' && !e.felled).map((e) => c.worldCellCenter(e.localX, e.localZ)) ?? [])) {
 		const cx = ((tx - ox) / CELL_SIZE) * 4 - 0.5;
 		const cz = ((tz - oz) / CELL_SIZE) * 4 - 0.5;
 		const x0 = Math.max(0, Math.floor(cx - texR));

@@ -155,14 +155,16 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * Take `arc` as orders from whoever commands it (its collective's mind, a gamemaster): its program, replacing what
 	 * it ran, or, to `append`, after it (`ArcRunner.append`). The program it runs already goes on as it is, however it
 	 * was worded this time; orders that run beside what it does, or after it, leave the orders it is under standing.
+	 * `from`: the runner that gives them, when it is not its collective: they read what that one keeps (`let`), its own
+	 * values winning a field both have, and nothing else it runs does.
 	 */
-	public obey(arc:Arc, append = false):void {
+	public obey(arc:Arc, append = false, from?:ArcRunner<TCtx>):void {
 		if (this.runs(arc)) {
 			return;
 		}
 		const joins = this.liveArc && (append || this.takesNoBody(arc));
 		// Its own copy: what is appended to it later is not appended to another's.
-		const orders = this.enact(structuredClone(arc), undefined, undefined, append ? 'append' : 'merge');
+		const orders = this.enact(structuredClone(arc), undefined, from && { from: from.id }, append ? 'append' : 'merge');
 		if (joins) {
 			return;
 		}

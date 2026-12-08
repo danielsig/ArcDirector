@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hash, lathe, ToonMaterial, tube } from '@arc-director/kindling';
-import type { ChunkEntity } from '../../world/demo-chunk';
-import { Named } from '../../engine/components';
+import type { ChunkEntity, DemoChunk } from '../../world/demo-chunk';
+import { BoxCollider, Named } from '../../engine/components';
+import { Deposit, DEPOSITS } from '../deposits/deposits';
 import { windSway } from '../../render/nature';
 import { spawnProp, type Thing } from '../thing';
 
@@ -242,11 +243,24 @@ function pineTrunk(tiers:number):THREE.BufferGeometry {
 	], 6));
 }
 
+/** How tall a felled tree's stump stands (m), its top cut flat. */
+const STUMP_TALL = 0.38;
+
+/** A felled tree's stump: the foot of an oak's trunk, and its pale cut face. */
+function stumpParts():TreePart[] {
+	const bark = new ToonMaterial({ color: BARK, rim: 0.1 });
+	const cut = new ToonMaterial({ color: 0xd9b382 });
+	const foot = bare(lathe([{ r: 0.24, y: -0.05 }, { r: 0.17, y: 0.12 }, { r: 0.15, y: STUMP_TALL }], 7));
+	const face = bare(new THREE.CircleGeometry(0.15, 7).rotateX(-Math.PI / 2).translate(0, STUMP_TALL, 0));
+	return [{ geom: foot, mat: bark }, { geom: face, mat: cut }];
+}
+
 /** Oaks by variant; pines by tier count, then variant. */
 interface Built {
 	oak:TreePart[][];
 	pine:TreePart[][][];
 	farCrowns:TreePart[];
+	stump:TreePart[];
 }
 let built:Built | null = null;
 
@@ -270,18 +284,23 @@ function build():Built {
 		pine[tiers] = Array.from({ length: TREE_VARIANTS }, (unused, v) => [{ geom: trunk, mat: bark }, { geom: pineCanopy(v + 1, tiers), mat: leaves }]);
 	}
 	const farCrowns = oak.map((parts, v) => ({ geom: oakCanopy(v + 1, 1), mat: leaves }));
-	for (const { geom, mat } of [...oak.flat(), ...pine.flat(2), ...farCrowns]) {
+	const stump = stumpParts();
+	for (const { geom, mat } of [...oak.flat(), ...pine.flat(2), ...farCrowns, ...stump]) {
 		geom.userData.shared = true;
 		mat.userData.shared = true;
 	}
-	return { oak, pine, farCrowns };
+	return { oak, pine, farCrowns, stump };
 }
 
 /**
- * Parts of one tree, `age` 0 a sapling to 1 full grown: a younger pine has fewer tiers. Shared geometry and materials: instance them, never tint or dispose.
+ * Parts of one tree, `age` 0 a sapling to 1 full grown: a younger pine has fewer tiers; a felled one is its stump.
+ * Shared geometry and materials: instance them, never tint or dispose.
  */
-export function treeParts(kind:TreeKind, variant:number, age = 1):TreePart[] {
+export function treeParts(kind:TreeKind, variant:number, age = 1, isFelled = false):TreePart[] {
 	built ??= build();
+	if (isFelled) {
+		return built.stump;
+	}
 	const set = kind === 'oak' ? built.oak : built.pine[Math.round(THREE.MathUtils.lerp(PINE_TIERS.sapling, PINE_TIERS.grown, age))]!;
 	return set[((variant % set.length) + set.length) % set.length]!;
 }
@@ -314,6 +333,27 @@ export function treeKind(ent:ChunkEntity, center:{ x:number; z:number }):TreeKin
 /** A tree's trunk, over the eyes: it hides what is right behind it, and one sees between trees. Its cell stays blocked to bodies. */
 const TRUNK = { across: 0.3, tall: 3 };
 
+/**
+ * A tree, felled by an Axe ({@link Deposit}) to its stump, which its chunk draws in its place (`ChunkEntity.felled`);
+ * once felled it is no tree to sight or watches, but a stump that stands in the way as the tree did.
+ */
+export class Tree extends Deposit {
+	/** The map's entity it stands for, and its chunk, which draw it. */
+	public ent:ChunkEntity | undefined;
+	public chunk:DemoChunk | undefined;
+
+	protected override show():void {
+		super.show();
+		const terrain = this.gameObject.world?.terrain;
+		if (terrain && this.ent && this.chunk && !!this.ent.felled !== this.isSpent) {
+			this.ent.felled = this.isSpent;
+			// A stump is seen over.
+			this.gameObject.getComponent(BoxCollider)!.size.y = this.isSpent ? STUMP_TALL : TRUNK.tall;
+			terrain.redrawEntity(this.chunk, this.ent);
+		}
+	}
+}
+
 /** A tree: a collider and a name. Its mesh is an anchor only: the canopy is drawn instanced with the chunk (`dressing.ts`). */
 export const tree:Thing = {
 	defs: ['tree'],
@@ -322,7 +362,8 @@ export const tree:Thing = {
 		if (!ent.name) {
 			go.addComponent(Named, { id: go.id });
 		}
+		go.addComponent(Tree, { kind: 'Tree', count: DEPOSITS.Tree.count, spentMesh: 'tree_stump', ent, chunk });
 		world.add(go);
 	}),
-	meshes: { tree_oak: () => new THREE.Group(), tree_pine: () => new THREE.Group() },
+	meshes: { tree_oak: () => new THREE.Group(), tree_pine: () => new THREE.Group(), tree_stump: () => new THREE.Group() },
 };

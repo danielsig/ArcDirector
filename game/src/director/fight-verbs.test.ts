@@ -4,13 +4,14 @@ import { test } from 'node:test';
 import { ArcDirector, type ArcResult } from 'arc-director';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { NPCInput } from '../characters/NPCInput';
+import { Vitals } from '../engine/components';
 import { DemoWorld } from '../engine/demo-world';
 import { DUNGEON } from '../scenes/dungeon/dungeon-scene';
 import { decodeGlyphChunk } from '../world/decode-glyph-chunk';
 import { inLineOfSight } from '../world/path';
 import { spawnChunkEntities, spawnNPC } from '../world/spawn';
 import type { GameHost } from './adapter';
-import { fightVerbs } from './fight-verbs';
+import { addHurt, fightVerbs } from './fight-verbs';
 import type { CharacterCtx } from './game-types';
 import { gameWorld } from './game-world';
 
@@ -34,7 +35,7 @@ function hall():{ world:DemoWorld; director:ArcDirector<CharacterCtx, GameObject
 	world.reindex();
 	const host = { world, hooks: {} } as unknown as GameHost;
 	const director = new ArcDirector<CharacterCtx, GameObject>()
-		.withVerbs((v) => v.addStock())
+		.withVerbs((v) => addHurt(v.addStock(), host))
 		.withRPG(fightVerbs(host))
 		.withWorld(gameWorld(host))
 		.withContext((id) => {
@@ -72,5 +73,16 @@ test('an archer with a column in its way walks round it for a clear shot, and sh
 	const moved = Math.hypot(archer.transform.position.x - start.x, archer.transform.position.z - start.z);
 	assert.ok(moved > 0.3 && moved < 2.5, `it stepped out from behind the column and no farther: ${moved.toFixed(2)} m`);
 	assert.ok(line(), 'from where it shot, the line is clear');
+	director.dispose();
+});
+
+test('hurt takes hit points from whoever it names, though no kit has it, and refuses one who is not alive', async () => {
+	const { director, healer } = hall();
+	const seraphine = director.character('Seraphine')!;
+	const hurt = (target:string, amount:number) => seraphine.perform({ verb: 'hurt', args: { target, amount } }, undefined, true);
+	const done = await hurt('Seraphine', 3);
+	assert.equal(done.status, 'ok');
+	assert.equal(healer.getComponent(Vitals)!.hp, 5);
+	assert.equal((await hurt('Nobody', 3)).status, 'failed');
 	director.dispose();
 });

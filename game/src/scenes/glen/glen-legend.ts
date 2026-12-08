@@ -54,10 +54,10 @@ export const GLEN_LEGEND:Record<string, TerrainLegend | EntityLegend> = {
 	'O': { kind: 'entity', def: 'boulder', over: '~' },
 	'N': { kind: 'entity', def: 'boulder', over: '~', wake: { x: 0.24, z: -0.13, spread: 1.5 } },
 	'B': { kind: 'entity', def: 'boulder', over: '>' },
-	/** A door locked from outside only: no key needed to open it from indoors. Its house has a hip roof. */
-	'D': { kind: 'entity', def: 'door', axis: 'z', over: ',', keyID: 'brass', lockedFrom: 'outside', roofShape: 'hip' },
-	/** A door no key locks. Its house has a flat roof. */
-	'd': { kind: 'entity', def: 'door', axis: 'z', over: ',', locked: false, roofShape: 'flat' },
+	/** A door locked from outside only: no key needed to open it from indoors. Its house has a hip roof, and is BridgeKeeper's. */
+	'D': { kind: 'entity', def: 'door', axis: 'z', over: ',', keyID: 'brass', lockedFrom: 'outside', roofShape: 'hip', owner: 'BridgeKeeper' },
+	/** A door no key locks. Its house has a flat roof, and is Angler's. */
+	'd': { kind: 'entity', def: 'door', axis: 'z', over: ',', locked: false, roofShape: 'flat', owner: 'Angler' },
 	'b': { kind: 'entity', def: 'bed', over: ',' },
 	/** A chair facing north, over the river. */
 	'h': { kind: 'entity', def: 'chair', over: '.', yaw: Math.PI },

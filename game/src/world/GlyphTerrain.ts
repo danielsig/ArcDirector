@@ -128,6 +128,11 @@ export class GlyphTerrain extends Terrain<Surface> {
 		};
 	}
 
+	/** `ent` of `chunk` drawn again as it now is: a tree felled to its stump. */
+	public redrawEntity(chunk:DemoChunk, ent:ChunkEntity):void {
+		this.entityChanged(chunk, ent, true);
+	}
+
 	private entityChanged(chunk:DemoChunk, ent:ChunkEntity, isThere:boolean):void {
 		const { tx, tz } = chunk.tileCoord(ent.localX, ent.localZ);
 		const key = gridKey(tx, tz);

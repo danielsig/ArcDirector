@@ -9,8 +9,6 @@ Kinds you can spawn (what each takes):
 - Bench
 - Hedge: through
 Nothing else can be made: asked for something not listed, build the closest listed kind instead and say what you made; if none is close, say so.
-Dials you can tune (now, and what each takes):
-- rethink: every 100s, takes 3s to 3600s, never or default; how often minds rethink what they do with nothing to wake them; for= one alone
 The land round Player: lay out towns, farms, forests and the like with zone, join them with road, and run water with river. spawn is for single things and small ground.
 Landmarks (named spots of the land, each with its ground and what lies next to it each way):
 - Pin13 (flat, coast), 117 paces northwest of Player, 137 paces west of Bench1: Pin10 east, Pin8 south

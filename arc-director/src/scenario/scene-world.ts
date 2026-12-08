@@ -52,6 +52,8 @@ export type SceneSpot = {
 	kind?:string;
 	/** What a resource node has left to gather. */
 	amount?:number;
+	/** Who owns a thing here, by name (`getOwner`): it changes hands by its owner changing, and sight shows it as `Cart (Bram's)`. */
+	owner?:string;
 };
 
 /**
@@ -234,6 +236,8 @@ export class SceneWorld implements HostWorld<string> {
 	private readonly _stock = new Map<string, CountMap>();
 	/** Things and places in the scene. */
 	private readonly _things = new Set<string>();
+	/** Who owns each owned thing ({@link SceneSpot.owner}). */
+	private readonly _owners = new Map<string, string>();
 	/** Fighters inside a building or transport: out of every fight until they come out. */
 	private readonly _sheltered = new Set<string>();
 	/** How far each character may still walk this tick. */
@@ -270,6 +274,9 @@ export class SceneWorld implements HostWorld<string> {
 			this._things.add(id);
 			this._points.set(id, pointOf(spot));
 			this.join(id, spot, spot);
+			if (spot.owner !== undefined) {
+				this._owners.set(id, spot.owner);
+			}
 		}
 	}
 
@@ -523,20 +530,35 @@ export class SceneWorld implements HostWorld<string> {
 		return step >= gap;
 	}
 
-	public validateTransfer({ verb, thing, from, to, quantity = 1 }:Transfer<string>):string | undefined {
+	public getOwner(thing:string):string | undefined {
+		return this._owners.get(thing);
+	}
+
+	/** Whether `move` gives an owned thing its owner does not carry to someone: by its owner changing. */
+	private isOwnerChange({ verb, thing, from, to }:Transfer<string>):boolean {
+		return verb !== 'pick_up' && !!from && !!to && this._owners.get(thing) === from && this.count(from, thing) === 0;
+	}
+
+	public validateTransfer(move:Transfer<string>):string | undefined {
+		const { verb, thing, from, to, quantity = 1 } = move;
 		if (verb === 'pick_up') {
 			if (from !== thing || this._characters.includes(thing)) {
 				return `${from} has ${thing}`;
 			}
 			return this.sees(to!, thing) ? undefined : `too dark to see ${thing}`;
 		}
-		if (from !== null && this.count(from, thing) < quantity) {
+		if (from !== null && !this.isOwnerChange(move) && this.count(from, thing) < quantity) {
 			return verb === 'offer' ? `not enough ${thing}` : `you do not have ${quantity} ${thing}`;
 		}
 		return undefined;
 	}
 
-	public transfer({ verb, thing, from, to, quantity = 1 }:Transfer<string>):()=>void {
+	public transfer(move:Transfer<string>):()=>void {
+		const { verb, thing, from, to, quantity = 1 } = move;
+		if (this.isOwnerChange(move)) {
+			this._owners.set(thing, to!);
+			return () => this._owners.set(thing, from!);
+		}
 		if (verb === 'pick_up') {
 			const at = this._points.get(thing)!;
 			this._points.delete(thing);
@@ -547,7 +569,7 @@ export class SceneWorld implements HostWorld<string> {
 			};
 		}
 		// A null end is nothing: the move makes the thing, or deletes it.
-		const move = (n:number):void => {
+		const shift = (n:number):void => {
 			if (from !== null) {
 				this.add(from, thing, -n);
 			}
@@ -555,9 +577,9 @@ export class SceneWorld implements HostWorld<string> {
 				this.add(to, thing, n);
 			}
 		};
-		move(quantity);
+		shift(quantity);
 		if (to !== undefined || from === null) {
-			return () => move(-quantity);
+			return () => shift(-quantity);
 		}
 		this._points.set(thing, [...this._points.get(from)!]);
 		return () => {
@@ -1010,7 +1032,7 @@ export class SceneWorld implements HostWorld<string> {
 
 	public inventory(id:string):Inventory {
 		const gold = this.count(id, 'gold');
-		return { ...(gold > 0 ? { purse: gold } : {}), pockets: this.items(id).filter((item) => item !== 'gold') };
+		return { ...(gold > 0 ? { purse: gold } : {}), pockets: [...this._held.get(id) ?? []].filter(([item]) => item !== 'gold').map(([item, count]) => ({ id: item, type: item, count })) };
 	}
 
 	/** Everyone and everything on the scene from above, on plain ground. */

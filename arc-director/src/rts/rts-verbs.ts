@@ -9,8 +9,8 @@ export const STOCK_ECONOMY_VERBS = ['gather', 'build', 'wall', 'bridge', 'repair
 export const STOCK_UNIT_VERBS = ['attack', 'attack_move', 'hold', 'patrol', 'garrison', 'unload'] as const;
 /** Verbs a commander runs for its side as a whole. */
 export const STOCK_SIDE_VERBS = ['tribute'] as const;
-/** City-builder verbs: stock, for games with jobs, goods and policies. */
-export const STOCK_CITY_VERBS = ['staff', 'haul', 'set_policy'] as const;
+/** City-builder verbs: stock, for games with jobs and goods. */
+export const STOCK_CITY_VERBS = ['staff', 'haul'] as const;
 
 export const STOCK_RTS_VERBS = [...STOCK_ECONOMY_VERBS, ...STOCK_UNIT_VERBS, ...STOCK_SIDE_VERBS, ...STOCK_CITY_VERBS] as const;
 export type StockRTSVerb = (typeof STOCK_RTS_VERBS)[number];
@@ -34,5 +34,4 @@ export const STOCK_RTS_VERB_DEFS = {
 	tribute: { args: { to: 'id', give: 'bundle' }, help: 'to an ally, as {"Gold":100}' },
 	staff: { args: { at: 'expr', workers: 'number?', by: 'expr?' }, help: 'puts workers on its jobs; workers=0 frees them' },
 	haul: { args: { what: 'string', from: 'id', to: 'id', by: 'expr?', workers: 'number?', keep: 'number?' }, help: 'carries it over and over; keep: stops once there are that many there' },
-	set_policy: { args: { name: 'string', to: 'string' }, seen: 'setting a policy' },
 } as const satisfies Record<StockRTSVerb, VerbDef>;

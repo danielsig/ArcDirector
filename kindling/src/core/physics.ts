@@ -371,7 +371,10 @@ export function blockerAt(world:World, body:GameObject | null, x:number, z:numbe
 	return opts.from && !canOccupy(stand, groundAt(world, x, z)) ? 'terrain' : undefined;
 }
 
-/** Same rule as walking: up only on climbable steps of 1, down at most 1, never onto blocked but from wading into wading. */
+/**
+ * Same rule as walking: up only onto a climb, by as many tile heights as it rises (`climbLevels`); down at most 1, or as
+ * many as the climb stood on rises; never onto blocked but from wading into wading.
+ */
 export function canOccupy(from:TerrainSample | undefined, to:TerrainSample | undefined):boolean {
 	if (!to || (to.blocked && !(to.wade && from?.wade))) {
 		return false;
@@ -379,9 +382,9 @@ export function canOccupy(from:TerrainSample | undefined, to:TerrainSample | und
 	const ph = from?.height ?? 0;
 	const nh = to.height;
 	if (nh > ph) {
-		return to.climbable && nh - ph <= 1;
+		return to.climbable && nh - ph <= (to.climbLevels ?? 1);
 	}
-	return ph - nh <= 1;
+	return ph - nh <= (from?.climbLevels ?? 1);
 }
 
 function blockCliffs(go:GameObject, rb:Rigidbody, world:World):void {

@@ -24,6 +24,12 @@ export class NPCInput extends Component {
 		return at === undefined ? undefined : Time.time >= at;
 	}
 
+	/** Ready to cast and to heal again at once, whatever rest was left (a mana draught). */
+	public refresh():void {
+		this.attackReadyTimestamp = 0;
+		this.healReadyTimestamp = 0;
+	}
+
 	public faceToward(name:string, until = Number.POSITIVE_INFINITY):void {
 		this.faceName = name;
 		this.faceUntil = until;

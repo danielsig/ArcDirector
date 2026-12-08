@@ -169,17 +169,23 @@ const BUILDING = 'Building';
 
 /**
  * Every house on `chunk` built again to its walls as they now stand, roofs and inside, once walls were drawn or taken
- * away there: each called what `names` calls its door, else what its door's house was called, else after its door.
+ * away there: each called what `names` calls its door, else what its door's house was called, else after its door, and
+ * owned by whoever owned the house of that name.
  */
 export function rebuildHouses(world:DemoWorld, chunk:DemoChunk, names:{ readonly [door:string]:string } = {}):void {
-	world.objects.filter((go) => go.name === BUILDING && go.getComponent(ChunkBound)?.chunkID === chunk.id).forEach((go) => world.remove(go));
+	const owners = new Map<string, string>();
+	world.objects.filter((go) => go.name === BUILDING && go.getComponent(ChunkBound)?.chunkID === chunk.id).forEach((go) => {
+		owners.set(go.getComponent(Named)?.id ?? '', go.getComponent(Interior)?.owner ?? '');
+		world.remove(go);
+	});
 	for (const b of findBuildings([chunk])) {
 		const door = b.door.name ?? '';
-		spawnHouse(world, chunk, { ...b, name: names[door] || world.findNamed(door)?.getComponent(Door)?.buildingID || b.name });
+		const name = names[door] || world.findNamed(door)?.getComponent(Door)?.buildingID || b.name;
+		spawnHouse(world, chunk, { ...b, name, owner: owners.get(name) || b.owner });
 	}
 }
 
-/** House `b` on `chunk`: its roofs, its inside and its name, and its door told whose it is. */
+/** House `b` on `chunk`: its roofs, its inside, its name and owner, and its door told whose it is. */
 function spawnHouse(world:DemoWorld, chunk:DemoChunk, b:Building):void {
 	const name = b.name || `House_${chunk.id}_${b.door.localX}_${b.door.localZ}`;
 	const [cx, cz] = [(b.walls.minX + b.walls.maxX) * 0.5, (b.walls.minZ + b.walls.maxZ) * 0.5];
@@ -210,7 +216,7 @@ function spawnHouse(world:DemoWorld, chunk:DemoChunk, b:Building):void {
 	go.addComponent(DemoMeshRenderer, { meshID });
 	go.addComponent(BoxCollider, { size: { x: 0.4, y: 1, z: 0.4 }, solid: false, isTrigger: true });
 	go.addComponent(Named, { id: name });
-	go.addComponent(Interior, { bounds: { ...b.inside }, wings: b.wings.map((w) => ({ ...w })), facing: { x: b.out.dx, z: b.out.dz } });
+	go.addComponent(Interior, { bounds: { ...b.inside }, wings: b.wings.map((w) => ({ ...w })), facing: { x: b.out.dx, z: b.out.dz }, owner: b.owner ?? '' });
 	go.addComponent(ChunkBound, { chunkID: chunk.id });
 	world.add(go);
 	const leaf = b.door.name ? world.findNamed(b.door.name)?.getComponent(Door) : undefined;

@@ -331,6 +331,16 @@ describe('stepPhysics', () => {
 		assert.equal(canOccupy(dais, ground), true);
 	});
 
+	it('canOccupy steps onto and off a climb as many tile heights as it rises, and no more', () => {
+		const ground = { surface: undefined, wade: false, height: 0, worldY: 0, blocked: false, climbable: false };
+		const flight = { surface: undefined, wade: false, height: 2, worldY: 1.4, blocked: false, climbable: true, climbLevels: 2 };
+		const ledge = { surface: undefined, wade: false, height: 2, worldY: 1.4, blocked: false, climbable: false };
+		const tall = { surface: undefined, wade: false, height: 3, worldY: 2.1, blocked: false, climbable: true, climbLevels: 2 };
+		assert.deepEqual([canOccupy(ground, flight), canOccupy(flight, ground)], [true, true]);
+		assert.deepEqual([canOccupy(ground, ledge), canOccupy(ledge, ground)], [false, false]);
+		assert.equal(canOccupy(ground, tall), false);
+	});
+
 	it('finds a wide collider whose center is tiles away', () => {
 		resetAllocID();
 		const world = new World();

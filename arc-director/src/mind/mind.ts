@@ -6,12 +6,12 @@ import { docsFor, replySchema } from '../arc/schema.js';
 import { FOCUS_EDIT_VERBS, INSTEAD_VERB, isFree, PASS_VERB, VerbRegistry, WATCH_EDIT_VERBS, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import type { Arc, ArcResult, ArcResultJSON, Step } from '../arc/arc-types.js';
 import { ArcError, BlockedArcError, resultFromJSON, resultToJSON } from '../arc/arc-types.js';
-import { evaluate } from '../expr/eval.js';
+import { entityByID, evaluate } from '../expr/eval.js';
 import { observeExpr } from '../expr/stringify.js';
 import { cloneEntity } from '../expr/prev.js';
 import type { ChatContentPart, ChatDelta, ChatMessage, ChatResponse, JsonSchemaResponseFormat, ToolDef } from '../inference/provider.js';
 import { TokenRatio } from '../inference/TokenRatio.js';
-import { extractJson, isRecord, type JsonSchema } from '../json.js';
+import { extractJson, isRecord, type JsonSchema, type Scalar } from '../json.js';
 import { mergeTags, restsOnFact, type RestsOn } from '../memory/store.js';
 import type { ArcFormat, ConversationTurn, FollowUpOptions, HeldEvent, HeldEventJSON, LookupRound, MindEvent, Saved, Sense, StepFailure, ThoughtEvent, ToolSpec } from './mind-types.js';
 import { DEFAULT_YOU_SYMBOL } from './map.js';
@@ -365,6 +365,8 @@ export type MindDeps<TCtx = unknown> = {
 	worldContext?:()=>TCtx | undefined;
 	/** Whether the character `id` has fallen (`HostWorld.hasFallen`). Omit when none ever does. */
 	hasFallen?:(id:string)=>boolean;
+	/** Whether its world says who owns what (`WorldTransfers.getOwner`), so its watches read `owner` and `owns`. Omit when it never does. */
+	canReadOwners?:()=>boolean;
 	/** Its director's features, read live: what each puts in its prompt, and the tools each gives it. */
 	features?:readonly Feature<TCtx>[];
 	/** The game's own rules for it (`withRules`), read as it thinks. */
@@ -1222,6 +1224,7 @@ export class Mind<TCtx = unknown> {
 		const format = this.arcFormat;
 		const system = stablePrefix(this.voice.id, this.voice.persona.identity, this.owner.activeVerbs(), {
 			includeWatches: true,
+			canReadOwners: this._deps.canReadOwners?.() ?? false,
 			omitArc: true,
 			systemNote: this.setting('systemNote'),
 			style: this.thinksWith.promptStyle,
@@ -1434,6 +1437,7 @@ export class Mind<TCtx = unknown> {
 			changes,
 			lastResult: this.lastResult && { ...this.lastResult, reason: this.lastResult.reason && showNamingText(this.lastResult.reason, (id) => this.nameOf(id)) },
 			lastResultArticles: parts.lastResultArticles,
+			kept: this.keptLine(),
 			goals: this.persona.goals,
 			quests: parts.quests,
 			pinned: [...this.memory.pinned(), ...this._lawResults.map((line) => ({ text: showTextWithIDs(lawText(line), (id) => this.nameOf(id)) }))],
@@ -1452,6 +1456,18 @@ export class Mind<TCtx = unknown> {
 			compact: this.compact,
 		}), this.extraVolatile(parts), reasoningLine(this.thinksWith.reasoning, this.setting('reasoningInstructions'), this.compact)].filter(Boolean).join('\n\n');
 		return { user, parts };
+	}
+
+	/**
+	 * What its owner keeps with `let`, in its names: `Oakham.unrest = 4, Oakham.lord = Edric, Mira.mood = "sour"`. A text
+	 * that is the id of a thing where its voice stands (a thing kept is kept by its id) is that thing, by its name; any
+	 * other is quoted.
+	 */
+	private keptLine():string {
+		const kept = Object.entries(this.owner.kept).flatMap(([id, fields]) => Object.entries(fields).map(([field, value]) => [id, field, value] as const));
+		const catalog = kept.some(([, , value]) => typeof value === 'string') ? this.voice.catalog?.() : undefined;
+		const shown = (value:Scalar):string => (typeof value !== 'string' ? String(value) : catalog && entityByID(value, catalog) ? this.nameOf(value) : JSON.stringify(value));
+		return kept.map(([id, field, value]) => `${this.nameOf(id)}.${field} = ${shown(value)}`).join(', ');
 	}
 
 	private namedWatches(watches:Watches):Watches {
@@ -1538,6 +1554,7 @@ export class Mind<TCtx = unknown> {
 			includeWatches: this.persona.watchesWritable || watchCount(this.persona.watchList()) > 0,
 			watchesWritable: verbs.has('watch'),
 			canObserve: toolNames.includes('observe'),
+			canReadOwners: this._deps.canReadOwners?.() ?? false,
 			canSeeMap: toolNames.includes('see_map'),
 			canRecallKnowledge: toolNames.includes('recall') && !!parts.recallKnows,
 			youSymbol: parts.youSymbol ?? DEFAULT_YOU_SYMBOL,
@@ -1613,6 +1630,8 @@ export class Mind<TCtx = unknown> {
 		let lookedUp = false;
 		/** Where the turns of the lookups not yet kept as facts begin in `messages`. */
 		let lookupFrom:number | undefined;
+		/** Whether a tool whose answers stay word for word answered this thought (`ToolSpec.isKeptWhole`). */
+		let isKeptWhole = false;
 		/** The facts its lookups found so far, and the lines it heard as it looked. */
 		const facts:string[] = [];
 		const heardWhileLooking:string[] = [];
@@ -1626,7 +1645,7 @@ export class Mind<TCtx = unknown> {
 		 */
 		const keepLookups = async ():Promise<void> => {
 			lookedUp = false;
-			if (lookupFrom === undefined || this._deps.areLookupsKept?.({ mind: this, lookups }) === false) {
+			if (lookupFrom === undefined || isKeptWhole || this._deps.areLookupsKept?.({ mind: this, lookups }) === false) {
 				return;
 			}
 			const last = messages[messages.length - 1];
@@ -1663,6 +1682,7 @@ export class Mind<TCtx = unknown> {
 			lookups += calls.length;
 			lookedUp = true;
 			lookupFrom ??= messages.length;
+			isKeptWhole ||= calls.some((call) => this.mergedTools()[call.name]?.isKeptWhole);
 			for (const call of calls) {
 				answers.push(await this.lookUp(call.name, call.args, ctx, chat));
 			}
@@ -2126,6 +2146,11 @@ export class Mind<TCtx = unknown> {
 		return typeof parameters === 'function' ? parameters(this) : parameters;
 	}
 
+	/** Whether this mind may call tool `name` now: it is offered, its kit has it, and it has tool rounds. */
+	public canCallTool(name:string):boolean {
+		return this.setting('toolRounds') > 0 && Object.hasOwn(this.mergedTools(), name);
+	}
+
 	/** Every tool this mind may call now: its director's (`withTools`) it can use (`offered`), less what its kit leaves out. */
 	private mergedTools():Record<string, ToolSpec<TCtx>> {
 		return this.filterTools(Object.fromEntries(Object.entries(this._deps.tools ?? {}).filter(([, spec]) => spec.offered?.(this) ?? true)));
@@ -2199,11 +2224,17 @@ export class Mind<TCtx = unknown> {
 		return { status: 'ok', verb: 'think' };
 	}
 
-	/** watch(name, expr) adds or replaces an extra watch; unwatch(name) drops one. Pins fail closed. */
+	/**
+	 * watch(name, expr) adds or replaces an extra watch, never under a name watches read already (a dial's); unwatch(name)
+	 * drops one. Pins fail closed.
+	 */
 	private runWatch(step:Step):ArcResult {
 		const name = String(step.args.name ?? '');
 		if (hasWatch(this.persona.pinnedWatches, name)) {
 			return { status: 'failed', verb: step.verb, reason: `${name} is a required watch` };
+		}
+		if (step.verb === 'watch' && this.voice.catalog?.()?.names.has(name)) {
+			return { status: 'failed', verb: step.verb, reason: `${name} is a name watches read already: call it something else` };
 		}
 		const expr = String(step.args.expr ?? '');
 		const ok = step.verb === 'unwatch'

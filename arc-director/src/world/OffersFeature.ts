@@ -65,8 +65,8 @@ export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	public override readonly saveKey = 'offers';
 
-	public override toJSON():Offer[] {
-		return this._offers.map((offer) => ({ ...offer, give: { ...offer.give }, get: { ...offer.get } }));
+	public override toJSON():JsonValue {
+		return structuredClone(this._offers) as unknown as JsonValue;
 	}
 
 	/** Every well-formed offer in `json` (a list of {@link Offer}), and no other. */
@@ -76,7 +76,7 @@ export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
 			if (!isRecord(offer) || typeof offer.from !== 'string' || (offer.to !== undefined && typeof offer.to !== 'string') || !isCountMap(offer.give) || !isCountMap(offer.get)) {
 				continue;
 			}
-			this.post({ from: offer.from, ...offer.to === undefined ? {} : { to: offer.to }, give: offer.give, get: offer.get });
+			this.post({ from: offer.from, ...offer.to === undefined ? {} : { to: offer.to }, give: offer.give, get: offer.get, ...isRecord(offer.rows) ? { rows: offer.rows as unknown as Offer['rows'] } : {} });
 		}
 	}
 

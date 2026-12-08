@@ -14,6 +14,7 @@ import { settleDeal } from '../world/deal.js';
 import type { Sound } from '../perception/hearing.js';
 import type { SightField } from '../perception/sight.js';
 import type { Offer } from '../world/offers.js';
+import type { Recipe } from '../world/RecipesFeature.js';
 import type { Outcome, Vec } from '../world/world-types.js';
 import { nextTurn } from '../turn.js';
 import { ABILITIES, abilityHelp, FIGHTERS, FIGHT_VERBS } from './combat.js';
@@ -62,6 +63,8 @@ export type Scenario = Scene & SceneRules & {
 	onSound?:(world:SceneWorld, from:string | Vec, sound:Sound, heardBy:(id:string)=>number)=>void;
 	/** How wide a look is (`withSight`'s `fieldOfView`); `me` faces north. Default: all around. */
 	fieldOfView?:SightField;
+	/** How items are made (`withRecipes`): with them, `me` has `make` in its kit. */
+	recipes?:{ readonly [item:string]:Recipe };
 };
 
 /** A scenario's look-ahead tool, made on its world. */
@@ -79,7 +82,7 @@ export function acceptOffer(w:SceneWorld, director:ArcDirector<SceneCtx>, maker:
 		...Object.entries(offer.get).map(([thing, quantity]) => ({ verb: 'offer', thing, from: maker, to: offer.from, quantity })),
 		...Object.entries(offer.give).map(([thing, quantity]) => ({ verb: 'offer', thing, from: offer.from, to: maker, quantity })),
 	];
-	if (offer && moves && settleDeal(w, moves).ok) {
+	if (offer && moves && settleDeal(director, moves).ok) {
 		director.offers.prune((o) => o !== offer);
 	}
 }
@@ -143,7 +146,7 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 		const character = director.character(id);
 		return !character?.busy || character.verb === 'wait';
 	};
-	const verbs = [...STOCK_VERBS, ...STOCK_TRADE_VERBS, ...Object.keys(s.verbs ?? {})];
+	const verbs = [...STOCK_VERBS, ...STOCK_TRADE_VERBS, ...s.recipes ? ['make'] : [], ...Object.keys(s.verbs ?? {})];
 	// Its own, even as a commander, whose squad speaks as it.
 	const identity = s.role || s.me.as ? { role: s.role ?? s.me.as } : undefined;
 	const persona = {
@@ -159,6 +162,7 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 		.if(s.noise, (d) => d.withHearing({ noise: s.noise, onSound: (from, sound, heardBy) => s.onSound?.(world, from, sound, heardBy) }))
 		.onAbortArc((id) => world.abort(id))
 		.withVerbs((v) => sceneVerbs(v, s, world).addStock())
+		.if(s.recipes, (d) => d.withRecipes(s.recipes!))
 		.withMind({ currency: 'gold' })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.withWorld(world)

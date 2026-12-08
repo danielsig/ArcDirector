@@ -1,6 +1,6 @@
 import { lookYaw } from '../characters/look-yaw';
 import { BoxCollider, Time, yawToForward, distanceXZ, type GameObject } from '@arc-director/kindling';
-import { pascalCase, RESERVED_TAGS, type ArcResult, type Inventory, type SeenObject, type Sight, wordKey } from 'arc-director';
+import { itemText, RESERVED_TAGS, type ArcResult, type Inventory, type ItemRow, type SeenObject, type Sight, wordKey } from 'arc-director';
 import { BODY_SLOTS, HumanBody, Lock, Named, Vitals, Wallet, Merchant, MarketplaceNPC, Companion, Wanted, alarmActive, idOf } from '../engine/components';
 import { houseWallAt, Interior, whereabouts } from '../kit/houses/interior';
 import type { DemoWorld } from '../engine/demo-world';
@@ -13,10 +13,11 @@ import {
 	listCarried,
 	slotItem,
 } from '../items/inventory';
-import type { ItemInstance } from '../items/instance';
+import { itemID, itemType, type ItemInstance } from '../items/instance';
 import { coinsOf } from '../items/wallet';
 import { getDef, worthOf } from '../items/defs';
 import { passageDoors } from '../world/passages';
+import { captureItem } from '../world/spawn-item';
 import { inLineOfSight } from '../world/path';
 import { CELL_SIZE } from '../world/constants';
 import { talkNotices } from './talk-attend';
@@ -31,16 +32,11 @@ import { sensesOf } from '../kit/thing';
 /** How far a character sees, in meters, where nothing stands in the way. */
 export const SIGHT = 24;
 
-export function itemLabel(item:ItemInstance):string {
-	const id = pascalCase(item.name) || pascalCase(item.defID);
-	return item.count > 1 ? `${id} x${item.count}` : id;
-}
-
 export function carriedLabels(character:GameObject):string[] {
 	const seen = new Set<string>();
 	const out:string[] = [];
 	for (const it of listCarried(character)) {
-		const label = pascalCase(it.name) || it.name;
+		const label = itemID(it);
 		const key = wordKey(label);
 		if (!key || seen.has(key)) {
 			continue;
@@ -155,6 +151,11 @@ function seenOf(go:GameObject, observer?:GameObject, host?:GameHost):SeenObject 
 		row.interactable = true;
 		row.interesting = 1;
 	}
+	// An item lying where it is seen: its values read in its row and in watches (`Lantern.oil`).
+	const lying = go.getComponent(Item);
+	if (lying && go.getComponent(Pickupable)) {
+		row.item = { type: itemType(captureItem(go)), ...lying.state ? { state: lying.state } : {} };
+	}
 	if (host && observer && isCharacter) {
 		const vitals = go.getComponent(Vitals);
 		if (vitals && fightRole(host, go)) {
@@ -189,6 +190,12 @@ function seenOf(go:GameObject, observer?:GameObject, host?:GameHost):SeenObject 
 	}
 	return row;
 }
+
+/** Whether the character of `ctx` carries an item of def `defID`, held, worn or packed. */
+const carrying = (defID:string) => (ctx:Pick<CharacterCtx, 'character'>):boolean => !!findCarried(ctx.character, (it) => it.defID === defID);
+
+/** What catches whose eye (`withSight({ notice })`): trees whoever carries an axe, rocks (ore in them or none) whoever carries a pickaxe, pillars no one. */
+export const NOTICE = { tree: carrying('axe'), rock: carrying('pickaxe'), pillar: ():boolean => false };
 
 export function lookWorld(character:GameObject, ambient:string, host?:GameHost):Sight {
 	const pose = poseXZ(character);
@@ -233,9 +240,6 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost):
 		if (ours) {
 			row.always = true;
 		}
-		if (row.tags.includes('tree') || row.tags.includes('boulder') || row.tags.includes('pillar')) {
-			continue;
-		}
 		// A body is seen where it fell.
 		if (go.getComponent(HumanBody) && !isLiving(go)) {
 			row.note = 'dead';
@@ -250,15 +254,16 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost):
 	return { self, ambient: place || undefined, objects };
 }
 
-/** A carried item, with what its owner knows of it: `MoonMushroom (worth 1 gold, food)`. */
-function carriedLabel(item:ItemInstance):string {
+/** `item` as its row, with what its owner knows of it where `isNoted`: `MoonMushroom`, `worth 1 gold, food`. */
+function itemRow(item:ItemInstance, isNoted = true):ItemRow {
 	const worth = worthOf(item.defID);
-	const notes = [worth !== undefined && `worth ${worth} gold${item.count > 1 ? ' each' : ''}`, isFood(item) && (isRaw(item) ? 'raw food' : 'food')].filter(Boolean);
-	return notes.length > 0 ? `${itemLabel(item)} (${notes.join(', ')})` : itemLabel(item);
+	const note = isNoted ? [worth !== undefined && `worth ${worth} gold${item.count > 1 ? ' each' : ''}`, isFood(item) && (isRaw(item) ? 'raw food' : 'food')].filter(Boolean).join(', ') : '';
+	const [type, name] = [itemType(item), itemID(item)];
+	return { id: item.id, type, ...name !== type ? { name } : {}, count: item.count, ...item.state ? { state: item.state } : {}, ...note ? { note } : {} };
 }
 
 export function inventoryOf(character:GameObject):Inventory {
-	const worn:Record<string, string> = {};
+	const worn:{ [slot:string]:ItemRow | string } = {};
 	const human = character.getComponent(HumanBody);
 	if (human) {
 		for (const slot of BODY_SLOTS) {
@@ -266,20 +271,22 @@ export function inventoryOf(character:GameObject):Inventory {
 			if (!fill) {
 				continue;
 			}
-			worn[slot] = isOccupied(fill) ? `occupied by ${fill.occupiedBy}` : itemLabel(fill);
+			worn[slot] = isOccupied(fill) ? `occupied by ${fill.occupiedBy}` : itemRow(fill, false);
 		}
 	}
 	const purse = character.getComponent(Wallet);
-	const pocketItems = human?.pockets?.contents.map(carriedLabel) ?? [];
+	const pocketItems = human?.pockets?.contents.map((item) => itemRow(item)) ?? [];
 	const packItem = human ? slotItem(human, 'back') : null;
-	const packItems = packItem?.Container?.contents.map(carriedLabel) ?? [];
+	const packItems = packItem?.Container?.contents.map((item) => itemRow(item)) ?? [];
 	return {
 		worn: Object.keys(worn).length > 0 ? worn : undefined,
 		purse: purse ? purse.coins : undefined,
 		pockets: pocketItems.length > 0 ? pocketItems : undefined,
 		pack: packItem && packItems.length > 0
-			? { name: itemLabel(packItem), items: packItems }
+			? { name: itemID(packItem), items: packItems }
 			: undefined,
+		// The right hand is the main hand.
+		held: human && (['right', 'left'] as const).flatMap((hand) => slotItem(human, `hands.${hand}.held`)?.id ?? []),
 	};
 }
 
@@ -324,12 +331,12 @@ function locksFor(world:DemoWorld, key:ItemInstance):string[] {
 
 /** What `examine` tells about an item you carry, in sentences, naming as `nameOf` does. */
 function examineItem(world:DemoWorld, item:ItemInstance, nameOf:(id:string)=>string):string {
-	const id = pascalCase(item.name) || pascalCase(item.defID);
+	const id = itemID(item);
 	return [
 		item.count > 1 ? `You carry ${item.count} ${nameOf(id)}.` : `You carry ${nameOf(id)}.`,
 		item.Key && `It opens ${nameList(locksFor(world, item).map(nameOf), 'nothing')}.`,
 		item.Equipable && (item.Equipable.hands === 2 ? 'You can equip it, with both hands.' : 'You can equip it.'),
-		item.Container && `It contains ${item.Container.size}: ${nameList(item.Container.contents.map(itemLabel), 'nothing')}.`,
+		item.Container && `It contains ${item.Container.size}: ${nameList(item.Container.contents.map((it) => itemText(itemRow(it, false))), 'nothing')}.`,
 		getDef(item.defID).about,
 	].filter(Boolean).join(' ');
 }

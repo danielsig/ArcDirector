@@ -13,7 +13,8 @@ import { evaluate } from '../expr/eval.js';
 import { dummyEntity } from '../expr/natives.js';
 import { SightFeature } from '../perception/SightFeature.js';
 import type { ExprVal } from '../expr/expr-types.js';
-import type { KindSpec, RTSHost, WorkDone } from './rts-types.js';
+import type { Dial } from '../world/DialsFeature.js';
+import type { KindSpec, Policy, RTSHost, WorkDone } from './rts-types.js';
 import { STOCK_ECONOMY_VERBS, STOCK_RTS_VERB_DEFS } from './rts-verbs.js';
 
 /** Seconds of game time between two ticks of a unit's work or fight. */
@@ -25,7 +26,10 @@ const HOLD_SLACK = 1.5;
 const MOVE_VERBS = ['go_to', 'follow', 'flee', 'wait'];
 const BUILDING_VERBS = ['train', 'research', 'cancel', 'rally', 'keep_training', 'wait'];
 
-/** What a side's commander may run: the economy, its side's verbs, and the collective's own. A city builder adds `STOCK_CITY_VERBS`. */
+/**
+ * What a side's commander may run: the economy, its side's verbs, and the collective's own. A city builder adds
+ * `STOCK_CITY_VERBS`, and its policies' names as the kit's `dials`, which bring `tune`.
+ */
 export const RTS_COMMANDER_VERBS = [
 	...STOCK_ECONOMY_VERBS, 'tribute',
 	'keep_distance', 'pull_back', 'spread_out', 'keep_training', 'supply_ahead', 'share_workers',
@@ -442,7 +446,6 @@ export class RTS<TCtx> {
 			garrison: t((c) => this.garrison(c)),
 			unload: (c) => this.unload(c),
 			tribute: (c) => this.tribute(c),
-			set_policy: (c) => this.setPolicy(c),
 		};
 	}
 
@@ -1305,24 +1308,29 @@ export class RTS<TCtx> {
 		return ok('tribute', `${bundleText(arrived)} arrived`);
 	}
 
-	private setPolicy(call:VerbCall<TCtx>):ArcResult {
-		const side = this.sideOf(call.character);
-		const name = str(call.args.name);
-		const to = str(call.args.to);
-		const policy = this.host.policies?.[name];
-		if (!policy || !this.host.setPolicy) {
-			const known = Object.keys(this.host.policies ?? {});
-			return fail('set_policy', `no policy ${name}${known.length > 0 ? `; there are ${known.join(', ')}` : ''}`);
-		}
-		if (!policy.options.includes(to)) {
-			return fail('set_policy', `${name} can be: ${policy.options.join(', ')}`);
-		}
-		const missing = (policy.requires ?? []).find((r) => !this.owned(side).has(r));
-		if (missing) {
-			return fail('set_policy', `needs ${missing}`);
-		}
-		this.host.setPolicy(side, name, to);
-		return ok('set_policy', `${name}: ${to}`);
+	/**
+	 * `policy` as the dial its sides' commanders tune: `by`, the collective that tunes or reads it, is read as its side,
+	 * and a side without what it requires is refused (`needs Forge`).
+	 */
+	public policyDial(policy:Policy):Dial<string> {
+		const sideOf = (by:string):string => {
+			const character = this._director.character(by);
+			return character ? this.sideOf(character) : by;
+		};
+		return {
+			options: policy.options,
+			help: policy.help,
+			get: (by) => policy.get(sideOf(by)),
+			set: (value, by) => {
+				const side = sideOf(by);
+				const missing = (policy.requires ?? []).find((r) => !this.owned(side).has(r));
+				if (missing) {
+					return { ok: false, reason: `needs ${missing}` };
+				}
+				policy.set(side, value);
+				return { ok: true };
+			},
+		};
 	}
 
 	// ── City ───────────────────────────────────────────────────────────

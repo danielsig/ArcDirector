@@ -449,15 +449,15 @@ describe('formatInventory', () => {
 		assert.equal(
 			formatInventory({
 				worn: {
-					head: 'Helmet',
-					torso: 'Tunic',
-					feet: 'Boots',
-					back: "Traveler'sPack",
-					'hands.left.held': 'Torch',
+					head: { id: 'Helmet', type: 'Helmet' },
+					torso: { id: 'Tunic', type: 'Tunic' },
+					feet: { id: 'Boots', type: 'Boots' },
+					back: { id: 'Pack', type: "Traveler'sPack" },
+					'hands.left.held': { id: 'Torch', type: 'Torch' },
 				},
 				purse: 22,
-				pockets: ['CottageKey'],
-				pack: { name: "Traveler'sPack", items: ['GoldCoin', 'ChestKey'] },
+				pockets: [{ id: 'CottageKey', type: 'CottageKey' }],
+				pack: { name: "Traveler'sPack", items: [{ id: 'GoldCoin', type: 'GoldCoin' }, { id: 'ChestKey', type: 'ChestKey' }] },
 			}, 'gold'),
 			[
 				'head: Helmet',
@@ -482,10 +482,10 @@ describe('formatInventory', () => {
 		assert.equal(formatInventory({}), 'You carry nothing.');
 	});
 
-	it('keeps counts in the pocket label', () => {
+	it('reads a row as its type, count and note', () => {
 		assert.equal(
-			formatInventory({ pockets: ['Knife x2'] }),
-			'Pockets: Knife x2\nNothing else: what is not listed, you do not have.',
+			formatInventory({ pockets: [{ id: 'Knife', type: 'Knife', count: 2, note: 'sharp' }] }),
+			'Pockets: Knife x2 (sharp)\nNothing else: what is not listed, you do not have.',
 		);
 	});
 });

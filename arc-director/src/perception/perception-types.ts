@@ -1,5 +1,7 @@
 import type { Axes } from '../world/axes.js';
+import type { ItemState } from '../world/item-state.js';
 import type { Vec } from '../world/world-types.js';
+import type { ItemRow } from './carrying.js';
 
 // An enum, where `Medium`, `SayTone` and `Feeling` are named-values objects: a game adds to those; this set is closed, the library's own.
 /**
@@ -81,11 +83,20 @@ export interface SeenObject {
 	/** How it looks, in a few words: `looking angry`. Left out, a character shows the feeling it expresses (`withFeelings`). */
 	looks?:string;
 	/**
+	 * Whose it is, in a few words: `yours`, `Bram's`. Left out, sight words what the world's `transfers.getOwner` says, in
+	 * the names of the mind it shows it to: `Cottage (yours)` to its owner, `Cottage (Bram's)` to everyone else.
+	 */
+	owner?:string;
+	/**
 	 * What it carries, as the one looking knows it (`transfers.canSeeInventoryOf`; by default, one whose kit has `steal`,
 	 * within its `getReach(me, 'steal')`): shown (`carrying: Purse, Bread`), and what it may steal from it. Sight fills it
-	 * from the watch kernels' `inventory`.
+	 * from a character's `withInventory` look, else from the watch kernels' `inventory`.
 	 */
-	carrying?:string[];
+	carrying?:ItemRow[];
+	/** `carrying` as the mind it is shown to reads it (`Sword2 (rusty), Bread x2`), shown in its place. Sight fills it. */
+	carryingText?:string;
+	/** For an item lying where it is seen, or in what holds it: its type and state, its row's id the thing's `id`. Shown with its state words. */
+	item?:{ type:string; state?:ItemState };
 	/** Seen from anywhere: past sight's range, and whatever stands between (`getClarity`). A bridge everyone can see. */
 	always?:boolean;
 	/**

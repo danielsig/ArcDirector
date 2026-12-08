@@ -1,6 +1,6 @@
 import { allocID } from '@arc-director/kindling';
-import { pascalCase } from 'arc-director';
-import type { ItemDef } from './defs';
+import { pascalCase, type ItemState } from 'arc-director';
+import { ITEM_DEFS, type ItemDef } from './defs';
 
 export interface ItemInstance {
 	id:string;
@@ -11,6 +11,8 @@ export interface ItemInstance {
 	maxStack:number;
 	meshID:string;
 	color:number | undefined;
+	/** Its values that differ from its type's start values (ArcDirector's `ItemBehavior.state`): copies stack only where these are the same. */
+	state?:ItemState;
 	Key?:{ keyID:string };
 	Equipable?:{ slots:string[]; hands:0 | 1 | 2 };
 	Container?:{ size:number; contents:ItemInstance[] };
@@ -23,9 +25,14 @@ export interface ItemInstance {
 	Flame?:{ canIgnite:boolean };
 }
 
-/** What ArcDirector calls a carried `item` (`BrassKey`): what the watch kernels list it as, and what its minds name. */
-export function itemID(item:ItemInstance):string {
+/** What ArcDirector calls a carried `item` (`BrassKey`, `CryptKey`), or any of a def: what the watch kernels list it as, and what its minds name. */
+export function itemID(item:Pick<ItemInstance, 'name'>):string {
 	return pascalCase(item.name) || item.name;
+}
+
+/** The type of `item`, its def's (`IronKey`), though the copy is called otherwise (`CryptKey`): what its behaviors and values go by. */
+export function itemType(item:Pick<ItemInstance, 'defID' | 'name'>):string {
+	return itemID(ITEM_DEFS[item.defID] ?? item);
 }
 
 export function isBackpack(item:ItemInstance):boolean {

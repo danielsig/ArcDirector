@@ -88,6 +88,17 @@ describe('the workshop', () => {
 		director.dispose();
 	});
 
+	it('has the gamemaster see trees, which no one else notices without an axe', async () => {
+		const { run, play, director } = await workshop();
+		assert.equal(await run(`${LAID_OUT} ; spawn(Villager, as=Bram, from=Player, toward=west, distance=3, carrying={"axe":1}) ; spawn(Tree, as=Oak1, from=Player, toward=north, distance=3)`), 'ok');
+		await play(0.2);
+		const sight = (id:string):string => String(director.senses.all.sight(director.contextOf(id)!, (director.character(id) ?? director.gamemaster(id))!.mind!));
+		assert.match(sight('Gamemaster'), /Oak1/);
+		assert.match(sight('Bram'), /Oak1/);
+		assert.doesNotMatch(sight('Pell'), /Oak1/);
+		director.dispose();
+	});
+
 	it('has monsters go for whoever comes near and is none, never the camera, and people leave each other be', async () => {
 		const { run, play, hp, director } = await workshop();
 		assert.equal(await run(`${LAID_OUT} ; spawn(Ghoul, from=Pell, toward=north, distance=4) ; spawn(Knight, as=Rolf, from=Player, toward=south, distance=3) ; spawn(Rogue, as=Vex, by=Rolf)`), 'ok');

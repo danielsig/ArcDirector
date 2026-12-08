@@ -1,6 +1,10 @@
 import type { NamingText } from '../character/text-with-ids.js';
 import type { CountMap } from '../arc/arc-types.js';
-import type { HostWorld, Outcome, Transfer } from './world-types.js';
+import type { ArcRunner } from '../character/arc-runner.js';
+import type { ArcDirector } from '../director/ArcDirector.js';
+import { internalsOf } from '../internals.js';
+import { moveOfRow } from '../perception/carrying.js';
+import type { Outcome, Transfer } from './world-types.js';
 
 /**
  * The deal a move is part of, as `validateTransfer` sees it from that move. The world, this move and `pending` add
@@ -60,10 +64,22 @@ function cached<K, V>(map:Map<K, V>, key:K, make:()=>V):V {
 	return value;
 }
 
+/** Why `moves[at]` may not happen in its deal: a feature's reason (`Feature.refusesTransfer`), else the game's (`validateTransfer`). */
+function refusal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, moves:readonly Transfer<TEntity>[], at:number, dryRun:boolean):NamingText | undefined {
+	const deal = new Deal(moves, at, dryRun);
+	for (const feature of internalsOf(director).features) {
+		const reason = feature.refusesTransfer(moves[at], deal as Deal<unknown>);
+		if (reason) {
+			return reason;
+		}
+	}
+	return director.world?.transfers?.validateTransfer?.(moves[at], deal);
+}
+
 /** Why `moves` could not happen as they stand, or nothing: each one checked against the world now, moving none. */
-export function checkDeal<TEntity>(world:HostWorld<TEntity>, moves:readonly Transfer<TEntity>[]):NamingText | undefined {
+export function checkDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, moves:readonly Transfer<TEntity>[]):NamingText | undefined {
 	for (let i = 0; i < moves.length; i++) {
-		const reason = world.transfers?.validateTransfer?.(moves[i], new Deal(moves, i, true));
+		const reason = refusal(director, moves, i, true);
 		if (reason) {
 			return reason;
 		}
@@ -72,10 +88,12 @@ export function checkDeal<TEntity>(world:HostWorld<TEntity>, moves:readonly Tran
 }
 
 /**
- * `moves`, whole or not at all: each is checked and then made, so it is checked against the world the moves before
- * it left. A refusal or an error takes back every move made, last first; an error is thrown on after that.
+ * `moves`, whole or not at all, in `director`'s world: each is checked (a feature's rules, then the game's) and then
+ * made, so it is checked against the world the moves before it left. A refusal or an error takes back every move made,
+ * last first; an error is thrown on after that. Settled, every feature hears of it (`Feature.dealSettled`).
  */
-export function settleDeal<TEntity>(world:HostWorld<TEntity>, moves:readonly Transfer<TEntity>[]):Outcome {
+export function settleDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, moves:readonly Transfer<TEntity>[]):Outcome {
+	const world = director.world!;
 	const undo:Array<()=>void> = [];
 	const rollBack = ():void => {
 		for (const step of undo.reverse()) {
@@ -84,7 +102,7 @@ export function settleDeal<TEntity>(world:HostWorld<TEntity>, moves:readonly Tra
 	};
 	try {
 		for (let i = 0; i < moves.length; i++) {
-			const reason = world.transfers?.validateTransfer?.(moves[i], new Deal(moves, i, false));
+			const reason = refusal(director, moves, i, false);
 			if (reason) {
 				rollBack();
 				return { ok: false, reason };
@@ -96,15 +114,18 @@ export function settleDeal<TEntity>(world:HostWorld<TEntity>, moves:readonly Tra
 		rollBack();
 		throw err;
 	}
+	internalsOf(director).features.forEach((feature) => feature.dealSettled(moves));
 	return { ok: true };
 }
 
 /**
  * Each `transfer(from=Sheriff, to=Player, give={"gold":100})`, by id, made at once, as an offer accepted the moment it
  * is made: whole or not at all, refused only by the game's `validateTransfer` (no such gold, the payer locked in a
- * dungeon). A null `from` or `to` is nothing: the thing is made, or deleted.
+ * dungeon). A null `from` or `to` is nothing: the thing is made, or deleted. Written by `by`, each thing is the row of
+ * `from`'s that its mind is shown under that name (`WorldVerbsFeature.rowOf`), else by type.
  */
-export function pay<TEntity>(world:HostWorld<TEntity> | undefined, transfers:readonly { from:string | null; to:string | null; give:CountMap }[]):Outcome {
+export function pay<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, transfers:readonly { from:string | null; to:string | null; give:CountMap }[], by?:ArcRunner<TCtx>):Outcome {
+	const world = director.world;
 	if (!world?.transfers) {
 		return { ok: false, reason: 'this world moves nothing (no withWorld transfers)' };
 	}
@@ -114,7 +135,7 @@ export function pay<TEntity>(world:HostWorld<TEntity> | undefined, transfers:rea
 		if (holder === undefined || receiver === undefined) {
 			return { ok: false, reason: (name) => `there is no ${name((holder === undefined ? from : to)!)}` };
 		}
-		moves.push(...Object.entries(give).map(([thing, quantity]) => ({ verb: 'transfer', thing, quantity, from: holder, to: receiver })));
+		moves.push(...Object.entries(give).map(([thing, quantity]) => moveOfRow(by && from !== null ? internalsOf(director).worldVerbs.rowOf(by, thing, from) : undefined, thing, { verb: 'transfer', quantity, from: holder, to: receiver })));
 	}
-	return settleDeal(world, moves);
+	return settleDeal(director, moves);
 }

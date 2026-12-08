@@ -148,6 +148,11 @@ export interface ToolSpec<TCtx = unknown> {
 	offered?:(mind:Mind<TCtx>)=>boolean;
 	/** Whether it looks something up (`recall`), the default; a dice roll does not. A mind offered no lookup is not told how to look things up. */
 	isLookup?:boolean;
+	/**
+	 * Whether its answers stay in the thought word for word (`find`'s names to act on): once it has answered, the
+	 * thought's lookups are never summed up into a line of facts (`withLookupFacts`), which would drop the names.
+	 */
+	isKeptWhole?:boolean;
 	/** What the tool answers `mind`, which called it from `ctx`: a value or a promise of one. `chat` is its thought's own lease. */
 	handler:(ctx:TCtx, args:unknown, mind:Mind<TCtx>, chat:ModelChat)=>JsonValue | Promise<JsonValue>;
 }

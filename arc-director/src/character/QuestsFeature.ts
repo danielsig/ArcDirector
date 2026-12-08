@@ -195,7 +195,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	private setAside(quest:QuestRecord, copies:number, first:readonly { from:string | null; to:string | null; give:CountMap }[] = []):NamingText | undefined {
 		const set = this.escrowed(quest, () => true).map((p) => ({ ...p, to: null }));
 		const moves = [...first, ...Array.from({ length: copies }, () => set).flat()];
-		const taken = moves.length > 0 ? pay(this.director.world, moves) : { ok: true };
+		const taken = moves.length > 0 ? pay(this.director, moves) : { ok: true };
 		return taken.ok ? undefined : (show) => `the reward cannot be set aside: ${showNamingText(taken.reason ?? 'refused', show)}`;
 	}
 
@@ -294,7 +294,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	private refund(quest:QuestRecord, which:(ending:Step)=>boolean):void {
 		const back = this.returns(quest, which);
 		if (back.length > 0) {
-			pay(this.director.world, back);
+			pay(this.director, back);
 		}
 	}
 
@@ -372,7 +372,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		const payments = this.payments({ ...ending, args: { ...ending.args, arc: block } }, quest.giver);
 		// An escrowed reward left its payer when the quest was handed out: it is made for whom it pays.
 		const moves = ending.args.escrow === true ? payments.map((p) => ({ ...p, from: null })) : payments;
-		const paid = payments.length > 0 ? pay(this.director.world, moves) : { ok: true };
+		const paid = payments.length > 0 ? pay(this.director, moves) : { ok: true };
 		// What the other escrowed endings set aside goes back, and this one's too when the game refused to pay it.
 		this.refund(quest, (other) => other !== ending || !paid.ok);
 		quest.ended = { ending: String(ending.args.name ?? ''), at: this.director.time, ...paid.ok ? {} : { refused: paid.reason ?? 'refused' } };

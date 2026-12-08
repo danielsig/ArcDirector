@@ -130,6 +130,17 @@ describe('Terrain', () => {
 		assert.deepEqual(terrain.climbEnds({ tx: 0, tz: 0 }), ['north', 'east', 'south', 'west'], 'a tile that does not climb');
 	});
 
+	it('keeps a flight two tiles wide open between them, with strips on its outer edges alone', () => {
+		const terrain = ground();
+		const stair:TileSpec<string> = { surface: 'floor', height: 1, blocked: false, climb: {} };
+		const high = { ...meadow, height: 1 };
+		terrain.register(chunk('a', 0, [meadow, stair, meadow, stair]));
+		terrain.register(chunk('b', 1, [high, meadow, high, meadow]));
+		const strips = (x:number, z:number):number[][] => terrain.sample(x, z)!.solids!.map((b) => [b.minX, b.maxX, b.minZ, b.maxZ].map((v) => Math.round(v * 100) / 100));
+		assert.deepEqual(strips(1.5, 0.5), [[1.3, 1.7, 0, 0.16]]);
+		assert.deepEqual(strips(1.5, 1.5), [[1.3, 1.7, 1.84, 2]]);
+	});
+
 	it('climbs a corner on its higher flight, with an L of strips and plain ground in the rest', () => {
 		const terrain = ground();
 		terrain.stairMouth = 0.1;

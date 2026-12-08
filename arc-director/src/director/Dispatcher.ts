@@ -5,7 +5,7 @@ import { readIDList } from '../arc/id-list.js';
 import { isKeptName } from '../arc/validate.js';
 import { lawGroup } from '../arc/laws.js';
 import type { ArgPath } from '../arc/constraints.js';
-import { createArcSession } from '../arc/run.js';
+import { createArcSession, type ArcSession } from '../arc/run.js';
 import { runArc } from '../arc/arc-machine.js';
 import { argKind, argOf, CHOOSE_VERB, IF_VERB, PASS_VERB, TEST_VERB, WHILE_ARG } from '../arc/stock-verbs.js';
 import { arcArg } from '../arc/wire.js';
@@ -93,6 +93,8 @@ export class Dispatcher<TCtx> {
 	 * came between two of them, while none was there to cut short.
 	 */
 	private readonly _stops = new Map<string, number>();
+	/** The set that marks each step run in place of another ({@link runInPlace}), by its signal: an alias or macro among them marks its own steps too. */
+	private readonly _marks = new WeakMap<AbortSignal, WeakSet<AbortSignal>>();
 
 	constructor(private readonly _director:ArcDirector<TCtx>) {}
 
@@ -241,12 +243,12 @@ export class Dispatcher<TCtx> {
 			return law(runner, step);
 		}
 		if (director.verbs.alias(step.verb)) {
-			return this.runAlias(runner, step);
+			return this.runAlias(runner, step, signal);
 		}
 		// One of its own macros: its steps, as the kit grants them.
 		const macro = runner.defs[step.verb]?.arc ? runner.defs[step.verb] : undefined;
 		if (macro) {
-			return this.runInPlace(runner, step, expandDef(macro, step.args, director.verbs), false);
+			return this.runInPlace(runner, step.verb, expandDef(macro, step.args, director.verbs), false, { signals: this._marks.get(signal) });
 		}
 		const own = OWN_VERBS.has(step.verb) ? this.call(runner, step, liveCtx, signal) : undefined;
 		if (own) {
@@ -390,8 +392,8 @@ export class Dispatcher<TCtx> {
 		return this.waitFor(id, seconds, 'wait', replyTo.length > 0 ? met : undefined, unmet);
 	}
 
-	/** An alias step: its arc, filled from its args, run in its place by the same runner. */
-	private async runAlias(runner:ArcRunner<TCtx>, step:Step):Promise<ArcResult> {
+	/** An alias step: its arc, filled from its args, run in its place by the same runner; marked as the step was (`signal`). */
+	private async runAlias(runner:ArcRunner<TCtx>, step:Step, signal:AbortSignal):Promise<ArcResult> {
 		const director = this._director;
 		const text = director.verbs.aliasPart(step, 'arc') ?? '';
 		const hole = /\{([A-Za-z_]\w*)\}/.exec(text)?.[1];
@@ -406,18 +408,28 @@ export class Dispatcher<TCtx> {
 			return { status: 'failed', verb: step.verb, reason: err instanceof Error ? err.message : String(err) };
 		}
 		// Granting the alias grants what it runs: a game may offer `advance` and never `attack_move`.
-		return this.runInPlace(runner, step, arc, true);
+		return this.runInPlace(runner, step.verb, arc, true, { signals: this._marks.get(signal) });
 	}
 
 	/**
-	 * `arc` run by `runner` in place of `step`: an alias's or a macro's steps. Run inside a reaction, it follows that
-	 * reaction's trigger as the reaction's own steps do. `granted`: its steps run though the kit lacks them.
+	 * `arc` run by `runner` in place of a step of `verb`: an alias's, a macro's or an item effect's steps. Run inside a
+	 * reaction, it follows that reaction's trigger as the reaction's own steps do. `granted`: its steps run though the kit
+	 * lacks them. `own.signals` gets each step's signal, which its call carries (`RunnerCall.signal`), so a hook can tell
+	 * them, and so do the steps of an alias or macro among them; `own.session` readies the session its steps run in (names
+	 * they read, where a `let` on an ID keeps its value).
 	 */
-	private async runInPlace(runner:ArcRunner<TCtx>, step:Step, arc:Arc, granted:boolean):Promise<ArcResult> {
+	public async runInPlace(runner:ArcRunner<TCtx>, verb:string, arc:Arc, granted:boolean, own:{ signals?:WeakSet<AbortSignal>; session?:(session:ArcSession)=>void } = {}):Promise<ArcResult> {
 		const director = this._director;
 		const session = createArcSession({ verbs: director.verbs, catalog: () => runner.catalog?.(), now: () => director.time, watchedAt: internalsOf(director).watchedAt, nextTime: () => runner.nextTime(), reaction: runner.arcSession?.running.at(-1) });
-		const result = await runArc(arc, (inner, signal) => runner.perform(inner, runner.context(), granted, signal), { session });
-		return { ...result, verb: step.verb };
+		own.session?.(session);
+		const result = await runArc(arc, (inner, signal) => {
+			if (signal && own.signals) {
+				own.signals.add(signal);
+				this._marks.set(signal, own.signals);
+			}
+			return runner.perform(inner, runner.context(), granted, signal);
+		}, { session });
+		return { ...result, verb };
 	}
 
 	/** `def`: its runner's own macro or named query, by name, in place of one so named; never one that calls itself, nor a verb's name. */
@@ -444,9 +456,9 @@ export class Dispatcher<TCtx> {
 		return { status: 'ok', verb };
 	}
 
-	/** `transfer`: an offer taken at once, from anyone to anyone, refused only by the game (`pay`). */
-	private transfer({ verb, args }:RunnerCall<TCtx>):ArcResult {
-		const out = pay(this._director.world, [args as { from:string; to:string; give:CountMap }]);
+	/** `transfer`: an offer taken at once, from anyone to anyone, refused only by the game (`pay`), each thing by the row its runner is shown. */
+	private transfer({ verb, args, runner }:RunnerCall<TCtx>):ArcResult {
+		const out = pay(this._director, [args as { from:string; to:string; give:CountMap }], runner);
 		return out.ok ? { status: 'ok', verb } : { status: 'failed', verb, reason: out.reason };
 	}
 
@@ -664,7 +676,7 @@ export class Dispatcher<TCtx> {
 					fault(gone ?? `there is no ${bareName(value)}`, bareName(value), path);
 				}
 				else if (kind === 'bundle' && isCountMap(value)) {
-					const notItem = world?.isItem && Object.keys(value).find((name) => name !== currency && !world.isItem!(name));
+					const notItem = world?.isItem && Object.keys(value).find((name) => name !== currency && !world.isItem!(name) && !this.isMaking(steps, name));
 					fault(notItem ? `'${notItem}' is not an item: the terms of a trade are {"ItemName":count}` : undefined, notItem || '', path);
 				}
 			}

@@ -1,9 +1,11 @@
 import { GameObject, gridKey, inBounds, SIDE_OFFSETS, type TileCoord } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ArcDirector, LandPlan, On, parseArcText, showNamingText, type ArcResult, type LandLot, type LandSurveyOptions, type StepArg } from 'arc-director';
+import { ArcDirector, LandPlan, On, parseArcText, Registry, showNamingText, type ArcResult, type Dial, type LandLot, type LandSurveyOptions, type StepArg } from 'arc-director';
 import { Named } from '../engine/components';
-import { Container } from '../items/item-components';
+import { heldMesh } from '../characters/HeldProps';
+import { forgetMadeDefs, ITEM_DEFS } from '../items/defs';
+import { Container, Item } from '../items/item-components';
 import { DemoWorld } from '../engine/demo-world';
 import { decodeGlyphChunk } from '../world/decode-glyph-chunk';
 import type { GameHost } from './adapter';
@@ -31,7 +33,7 @@ const EAST = [1, 0];
 
 /** A gamemaster over `craft` in `host`'s world, looking from `vantage`, with the land plan with `land`: what it enacts of Arc text. */
 function gamemaster(host:GameHost, craft:DemoWorldbuilding, vantage?:string, land?:LandSurveyOptions) {
-	const director = new ArcDirector<CharacterCtx, GameObject>().withVerbs((v) => v.addStock().addStockGamemaster()).withWorld(gameWorld(host)).withWorldbuilding(craft, land && { land }).addGamemaster('Gamemaster', vantage ? { vantage } : {});
+	const director = new ArcDirector<CharacterCtx, GameObject>().withVerbs((v) => v.addStock().addStockGamemaster()).withWorld(gameWorld(host)).withWorldbuilding(craft, land && { land }).withDials().withItemBehaviors({}, craft).addGamemaster('Gamemaster', vantage ? { vantage } : {});
 	return { director, run: (text:string):Promise<ArcResult> => director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs)) };
 }
 
@@ -340,11 +342,13 @@ describe('DemoWorldbuilding', () => {
 
 	it('turns the land past an edge, ground dug out there with it, and takes a dug place back to the land, its chunks with it', () => {
 		const { world, craft } = meadow();
-		const north = craft.getDials().beyond_north!;
-		assert.equal(north.get(), 'meadow', 'the edge row is a wall: none of the lands, so a meadow');
+		const dials = new Registry<Dial<unknown>>();
+		craft.addDials(dials);
+		const north = dials.get('beyond_north')!;
+		assert.equal(north.get('Gamemaster'), 'meadow', 'the edge row is a wall: none of the lands, so a meadow');
 		const field = craft.dig({ id: 'Field', width: 4, depth: 4, at: { point: [6, -6], asked: {} }, asked: {} });
 		assert.equal(world.terrain.tileAtWorld(12.5, -6)?.def, 'wall', 'as the edge goes on');
-		const sea = north.set('water');
+		const sea = north.set('water', 'Gamemaster');
 		assert.deepEqual([world.terrain.tileAtWorld(12.5, -6)?.def, world.terrain.tileAtWorld(5.5, -6)?.def], ['water', 'grass'], 'the dug ground stays');
 		const gone = craft.remove('Field');
 		assert.deepEqual([gone.ok, world.terrain.chunks.length, findObject(world, 'Field')], [true, 1, undefined], 'back to the one chunk');
@@ -577,9 +581,9 @@ describe('DemoWorldbuilding', () => {
 		assert.equal(await run('spawn(Cottage, as=Hut, from=Tower, toward=south, distance=12, rooms=3, facing=south)'), 'ok: made Hut (rooms HutHall, HutKitchen and HutBedroom)');
 		assert.ok(doors('Hut') >= 3, 'its entry and a door into each wing');
 		assert.equal(roomOf('bed'), 'HutBedroom', 'each room furnished as its plan names it');
-		assert.equal(await run('spawn(Chest, as=Box, in=HutKitchen)'), 'ok: made Box');
+		assert.equal(await run('spawn(Chest, as=Box, in=HutHall)'), 'ok: made Box');
 		const box = findObject(world, 'Box')!.transform.position;
-		assert.equal(terrain.roomAt(terrain.tileCoordAt(box.x, box.z))?.name, 'HutKitchen', 'put in a room by its name');
+		assert.equal(terrain.roomAt(terrain.tileCoordAt(box.x, box.z))?.name, 'HutHall', 'put in a room by its name');
 		director.getWorldbuilding()!.markUndo();
 		assert.equal(await run('clear(HutBedroom)'), 'ok: ');
 		assert.equal(roomOf('bed'), undefined);
@@ -626,5 +630,26 @@ describe('DemoWorldbuilding', () => {
 		const grown = await run('move(Hut, width=12, depth=6)');
 		assert.equal(grown.status, 'ok', showNamingText(grown.reason ?? ''));
 		assert.ok(bounds('Barn').minX - bounds('Hut').maxX >= 5, `${bounds('Hut').maxX} to ${bounds('Barn').minX}`);
+	});
+
+	it('makes an item like one it puts down, held as that one is, and takes it away with a step chained to it that fails and at the game\'s end', async () => {
+		const { world, host } = meadow();
+		const craft = new DemoWorldbuilding(host, ['shaman_staff']);
+		const { director, run } = gamemaster(host, craft);
+		const staff = 'item(CursedStaff, like=ShamanStaff) {\n\teffect(receive) {\n\t\twait(1)\n\t}\n}';
+		assert.equal(showNamingText((await run('item(BrassKey, like=ShamanStaff) {\n\teffect(receive) {\n\t\twait(1)\n\t}\n}')).reason ?? ''), 'there is a BrassKey already: leave like= out to give it effects');
+		assert.equal((await run(`${staff} && spawn(CursedStaff, from=Tower)`)).status, 'failed', 'no Tower to put it by');
+		assert.deepEqual([ITEM_DEFS.cursed_staff, craft.getKinds().CursedStaff], [undefined, undefined], 'taken back');
+		addNamed(world, 'Tower', 4.5, 4.5);
+		director.getWorldbuilding()!.markUndo();
+		const made = await run(`${staff} && spawn(CursedStaff, from=Tower, as=Staff1)`);
+		assert.equal(made.status, 'ok', showNamingText(made.reason ?? ''));
+		assert.deepEqual([ITEM_DEFS.cursed_staff?.name, ITEM_DEFS.cursed_staff?.like, heldMesh('cursed_staff')], ['Cursed staff', 'shaman_staff', 'ShamanStaff']);
+		assert.equal(findObject(world, 'Staff1')?.getComponent(Item)?.defID, 'cursed_staff');
+		director.getWorldbuilding()!.undo();
+		assert.deepEqual([ITEM_DEFS.cursed_staff, craft.getKinds().CursedStaff], [undefined, undefined], 'the game takes it back');
+		assert.equal((await run(staff)).status, 'ok');
+		forgetMadeDefs();
+		assert.equal(ITEM_DEFS.cursed_staff, undefined, 'the next game knows only the game\'s own');
 	});
 });

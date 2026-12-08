@@ -1,14 +1,11 @@
 import { showNamingText } from './text-with-ids.js';
 import { stepDoing } from '../arc/stock-verbs.js';
-import { scalarVal } from '../expr/eval.js';
-import { LIST_CAP, type ExprVal } from '../expr/expr-types.js';
+import { LIST_CAP } from '../expr/expr-types.js';
 import { asList, memberEntity } from '../collective/who.js';
-import type { Scalar } from '../json.js';
 import type { VerbRegistry } from '../arc/stock-verbs.js';
 import { hand, internalsOf } from '../internals.js';
 import { Mind, type MindJSON } from '../mind/mind.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
-import type { Gauge } from '../director/director-types.js';
 import type { WatchKernels } from '../director/Feature.js';
 import { AS_GAMEMASTER } from './gamemaster-verbs.js';
 import { ArcRunner, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } from './arc-runner.js';
@@ -43,7 +40,6 @@ export interface GamemasterOptions<TCtx = unknown> extends RunnerOptions<TCtx> {
 	mind?:Mind<TCtx>;
 	/** Whom of the characters it commands, beyond having a mind (`GamemasterSpec.canCommand`). */
 	canCommand?:(character:Character<TCtx>)=>boolean;
-	gauges?:Readonly<Record<string, Gauge>>;
 	vantage?:string;
 }
 
@@ -54,8 +50,6 @@ export interface GamemasterOptions<TCtx = unknown> extends RunnerOptions<TCtx> {
  */
 export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	public readonly mind:Mind<TCtx>;
-	/** What it keeps an eye on, by name: in its prompt, and readable in its watches. */
-	public gauges:Readonly<Record<string, Gauge>>;
 	/** Whom or what it looks from, by name (`GamemasterSpec.vantage`). */
 	public vantage:string | undefined;
 	private readonly _canCommand:(character:Character<TCtx>)=>boolean;
@@ -65,7 +59,6 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		super(opts);
 		this.mind = opts.mind ?? new Mind<TCtx>();
 		this.mind.settings.precedence ??= GAMEMASTER_PRECEDENCE;
-		this.gauges = opts.gauges ?? {};
 		this.vantage = opts.vantage;
 		this._canCommand = opts.canCommand ?? (() => true);
 		this._director = opts.director;
@@ -112,21 +105,17 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		return true;
 	}
 
-	/** The characters it commands, as `units`, its gauges by name, each read as it is now, and what anyone carries. */
+	/** The characters it commands, as `units`, and what anyone carries. */
 	public override watchKernels():WatchKernels | undefined {
-		const read = Object.entries(this.gauges).flatMap(([name, gauge]):[string, ExprVal][] => {
-			const value = readGauge(gauge);
-			return value === undefined ? [] : [[name, scalarVal(value)]];
-		});
 		const commanded = this.commanded();
-		return { canSeeCarried: true, bindings: { ...Object.fromEntries(read), units: asList(commanded.map((character) => memberEntity(character, this.id))) }, listCap: Math.max(LIST_CAP, commanded.length) };
+		return { canSeeCarried: true, bindings: { units: asList(commanded.map((character) => memberEntity(character, this.id))) }, listCap: Math.max(LIST_CAP, commanded.length) };
 	}
 
 	private commanded():Character<TCtx>[] {
 		return this._director.characters().filter((character) => this.canCommand(character));
 	}
 
-	/** Its block of the prompt, in place of a character's laws: the characters it commands, its gauges, and its laws. */
+	/** Its block of the prompt, in place of a character's laws: the characters it commands, and its laws. */
 	public promptSection(mind:Mind<TCtx>):string {
 		const commanded = this.commanded();
 		const rows = commanded.slice(0, COMMANDED_ROWS).map((character) => [
@@ -143,11 +132,7 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 			...rows.map((cells) => `| ${cells.map((cell) => cell.replace(/\|/g, '/') || '—').join(' | ')} |`),
 			...commanded.length > COMMANDED_ROWS ? [`(${commanded.length - COMMANDED_ROWS} more: recall or observe them)`] : [],
 		].join('\n');
-		const gauges = Object.entries(this.gauges).flatMap(([name, gauge]) => {
-			const value = readGauge(gauge);
-			return value === undefined ? [] : [`${name} ${String(value)}`];
-		});
-		return [BODILESS, table, gauges.length > 0 ? `Gauges: ${gauges.join(', ')}.` : '', mind.lawsSection()].filter(Boolean).join('\n');
+		return [BODILESS, table, mind.lawsSection()].filter(Boolean).join('\n');
 	}
 
 	/** What `character` is at, in its step's own words, else waiting or idle. */
@@ -169,15 +154,5 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 
 	public override toJSON():GamemasterJSON {
 		return { ...super.toJSON(), mind: this.mind.toJSON() };
-	}
-}
-
-/** What `gauge` reads now; none when it throws: a broken gauge leaves its line out, never the thought. */
-function readGauge(gauge:Gauge):Scalar | undefined {
-	try {
-		return gauge();
-	}
-	catch {
-		return undefined;
 	}
 }

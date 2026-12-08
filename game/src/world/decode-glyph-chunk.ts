@@ -34,10 +34,14 @@ export type EntityLegend = {
 	roofShape?:RoofShape;
 	/** A door's house: `false` for no chimney. Houses 5 m wide or more have one when unset. */
 	chimney?:boolean;
+	/** A door's house: who owns it, by id (`Interior.owner`). No one when unset. */
+	owner?:string;
 	/** Radians. Turns a prop glyph or a stall; otherwise it faces off a wall it stands against. */
 	yaw?:number;
 	/** How grown a tree is, 0 a sapling to 1 (when unset) full grown: a young one at the edge of a wood is slender and short. */
 	age?:number;
+	/** A tree cut down: only its stump is drawn, and its cell stays blocked. */
+	felled?:boolean;
 	/** What share of trees are pines, 0 to 0.5 (every other cell, when unset); oaks grow in place of the rest. */
 	pines?:number;
 	/** Meters (world X, Z) a prop glyph stands off its cell's center: a chair drawn up to a table, oars on a wall. */

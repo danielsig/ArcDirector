@@ -2,16 +2,19 @@ import { GameObject } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { Named } from '../engine/components';
+import { HumanBody, Named } from '../engine/components';
 import { DemoWorld } from '../engine/demo-world';
-import { examineWorld, lookWorld, tagsOf } from '../director/perception';
+import { examineWorld, lookWorld, NOTICE, tagsOf } from '../director/perception';
+import { getDef } from '../items/defs';
+import { instantiateDef } from '../items/instance';
+import { Container } from '../items/item-components';
 import { SCENES } from '../scenes/scene-registry';
 import { decodeGlyphChunk } from './decode-glyph-chunk';
 import { spawnChunkEntities } from './spawn';
 import { syncDressingColliders } from '../kit/props/dressing-colliders';
 import { syncFurniture } from '../kit/furniture/furniture';
 
-/** Scenery by the hundred, which sight leaves out. */
+/** Scenery by the hundred, which minds notice only with the tool to work it, if at all (`NOTICE`). */
 const SCENERY = ['tree', 'boulder', 'pillar'];
 
 /**
@@ -50,3 +53,15 @@ for (const scene of Object.values(SCENES)) {
 		assert.equal(text, readFileSync(file, 'utf8'));
 	});
 }
+
+test('trees catch the eye of whoever carries an axe, rocks of whoever carries a pickaxe, pillars of no one', () => {
+	const character = new GameObject('Wulf', 'Person');
+	const pockets = character.addComponent(Container, { size: 8 });
+	character.addComponent(HumanBody, { pockets });
+	const noticed = ():string[] => Object.entries(NOTICE).filter(([, rule]) => rule({ character })).map(([tag]) => tag);
+	assert.deepEqual(noticed(), []);
+	pockets.contents.push(instantiateDef(getDef('axe')));
+	assert.deepEqual(noticed(), ['tree']);
+	pockets.contents.push(instantiateDef(getDef('pickaxe')));
+	assert.deepEqual(noticed(), ['tree', 'rock']);
+});

@@ -1,11 +1,14 @@
 import { Component } from '@arc-director/kindling';
+import type { ItemState } from 'arc-director';
 import type { Sense } from '../kit/thing';
 import type { ItemInstance } from './instance';
 
 export class Item extends Component {
-	public static override saved = ['count'];
+	public static override saved = ['count', 'state'];
 	public defID = '';
 	public count = 1;
+	/** Its values that differ from its type's start values, kept as it lies, as in a pack (`ItemInstance.state`). */
+	public state:ItemState | undefined = undefined;
 	public stackable = false;
 	public maxStack = 1;
 }

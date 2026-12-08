@@ -5,6 +5,7 @@ import { withDefs, type Def } from '../arc/arc-defs.js';
 import { parseArcText } from '../arc/arc-parse.js';
 import { argKind, channelOf, CHOOSE_VERB, impactOf, FOCUS_EDIT_VERBS, groupTargets, INSTEAD_VERB, isFree, MIND_ONLY_VERBS, PASS_VERB, STOCK_MOVE_VERBS, WATCH_EDIT_VERBS, WHILE_ARG, type VerbRegistry } from '../arc/stock-verbs.js';
 import { formatStep, HOLE_KINDS } from '../arc/arc-format.js';
+import { EFFECT_ITEM } from '../arc/validate.js';
 import { evaluate, textOf } from '../expr/eval.js';
 import { ABSENT, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
 import { fillTextHoles, needsFilling } from '../expr/holes.js';
@@ -43,7 +44,7 @@ import { Persona, type PersonaJSON } from './Persona.js';
 import { MemoryStore } from '../memory/store.js';
 import type { SayResult, SayTo, SayTone } from '../mind/talk.js';
 import type { TalkFeature } from '../mind/TalkFeature.js';
-import type { Kit, KitSource } from './character-types.js';
+import { TUNE_VERB, type Kit, type KitSource } from './character-types.js';
 import type { Scalar } from '../json.js';
 import type { MoveOpts } from '../world/mover.js';
 
@@ -61,6 +62,11 @@ type Chain = NonNullable<ReturnType<ArcMachine['root']>>;
 
 /** What a runner has while its kit cannot be read: a callback kit with no context. */
 const NO_KIT:Kit = Object.freeze({ verbs: [] });
+
+/** `kit` as it grants: with `tune` where it lists a dial (`Kit.dials`). */
+function granted(kit:Kit):Kit {
+	return kit.dials?.length && !kit.verbs.includes(TUNE_VERB) ? { ...kit, verbs: [...kit.verbs, TUNE_VERB] } : kit;
+}
 
 /** What a runner needs from its host to run arcs. */
 export type RunnerDeps<TCtx = unknown> = {
@@ -81,8 +87,11 @@ export type RunnerDeps<TCtx = unknown> = {
 	walkToGroup?:(verb:string, ids:readonly string[], opts?:MoveOpts)=>(()=>Promise<ArcResult>) | undefined;
 	/** The channels `step` must have besides its verb's own, by what features say (`Feature.getRequiredChannels`). */
 	getRequiredChannels?:(step:Step)=>readonly Channel[];
-	/** The watch-language view of the world from this runner now, or undefined when it has none. */
-	catalog?:()=>Catalog | undefined;
+	/**
+	 * The watch-language view of the world from this runner now, or undefined when it has none. `from`: as a program the
+	 * runner of that id gave it reads it (`command`), with what that one keeps under what this one does.
+	 */
+	catalog?:(from?:string)=>Catalog | undefined;
 	/** What it may use. Object or callback, fetched every tick, so the host can mutate it in place. */
 	kit:KitSource<TCtx>;
 	/** Its System One now, or undefined while it has none: the one way it is asked, by the `choose` verb, a merge and {@link ArcRunner.choose}. Without one, the verb is withheld. */
@@ -184,7 +193,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	private readonly _stepEnded:RunnerDeps['stepEnded'];
 	private readonly _walkToGroup:RunnerDeps['walkToGroup'];
 	private readonly _getRequiredChannels:RunnerDeps['getRequiredChannels'];
-	public catalog?:()=>Catalog | undefined;
+	public catalog?:(from?:string)=>Catalog | undefined;
 	/** Object or callback. Assign a new one any time. Fetched every tick. */
 	public kit:KitSource<TCtx>;
 	/** The kit as of the last refresh. */
@@ -213,7 +222,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 	public orders:Promise<ArcResult> | undefined;
 	/**
 	 * Values it keeps on any ID, by id and then by name (`let Oakham.unrest = 3`): its own, read by its own watches as
-	 * `Oakham.unrest`, and saved with it. Nothing the game must act on: that is a dial.
+	 * `Oakham.unrest`, and saved with it. A program it gives another (`command`) reads them too, and no other mind does.
+	 * Nothing the game must act on: that is a dial.
 	 */
 	public kept:Record<string, Record<string, Scalar>> = {};
 	/** Its own macros and named queries (`def`), by name: its macros are verbs of its own, and saved with it. */
@@ -317,16 +327,19 @@ export abstract class ArcRunner<TCtx = unknown> {
 		return !!session?.parked && (session.running.length > 0 || session.frames.some((f) => f.handlers.some((h) => !handlerFinished(h))));
 	}
 
-	/** Resolve `kit` (object, getters, or callback). Director calls this each tick. A callback without a context grants nothing. */
+	/**
+	 * Resolve `kit` (object, getters, or callback), as it grants (`tune` with its dials). Director calls this each tick. A
+	 * callback without a context grants nothing.
+	 */
 	public refreshKit():Kit {
 		const src = this.kit;
 		if (typeof src !== 'function') {
-			this.currentKit = src;
-			return src;
+			this.currentKit = granted(src);
+			return this.currentKit;
 		}
 		try {
 			const ctx = this.context();
-			this.currentKit = ctx !== undefined ? src(ctx) : NO_KIT;
+			this.currentKit = ctx !== undefined ? granted(src(ctx)) : NO_KIT;
 		}
 		catch {
 			this.currentKit = NO_KIT;
@@ -334,10 +347,13 @@ export abstract class ArcRunner<TCtx = unknown> {
 		return this.currentKit;
 	}
 
-	/** Catalog filtered by the current kit, less `withheldVerbs`. */
+	/** Catalog filtered by the current kit, less `withheldVerbs`, `tune` last as in the kit. */
 	public activeVerbs():VerbRegistry {
 		const off = this.withheldVerbs();
-		const view = withDefs(this.verbs.view(this.refreshKit().verbs.filter((name) => !off.includes(name))), this.defs);
+		const names = this.refreshKit().verbs.filter((name) => !off.includes(name));
+		const tune = names.includes(TUNE_VERB) ? this.verbs.get(TUNE_VERB) : undefined;
+		const own = withDefs(this.verbs.view(names.filter((name) => name !== TUNE_VERB)), this.defs);
+		const view = tune ? own.plus({ [TUNE_VERB]: tune }) : own;
 		const laws = this.canSetLawsForOthers() || !view.has('law') ? view : view.withoutArg('law', 'who');
 		const identities = this.canSetOthersIdentities() || !laws.has('set_identity') ? laws : laws.withoutArg('set_identity', 'who');
 		return this.mind?.setting('offerAppendedCommands') || !identities.has('command') ? identities : identities.withoutArg('command', 'append');
@@ -385,16 +401,17 @@ export abstract class ArcRunner<TCtx = unknown> {
 
 	/**
 	 * Give each of `characters` that takes its orders `arc` as its program, replacing what it ran, or, to `append`,
-	 * after it (`Character.obey`). A collective groups them under `group`; the group's name, if they are one.
+	 * after it (`Character.obey`), reading what this runner keeps. A collective groups them under `group`; the group's
+	 * name, if they are one.
 	 */
 	public command(characters:readonly Character<TCtx>[], arc:Arc, group?:string, append = false):string | undefined {
 		for (const character of characters.filter((c) => this.canCommand(c))) {
-			character.obey(arc, append);
+			character.obey(arc, append, this);
 		}
 		return undefined;
 	}
 
-	/** What it adds to its own view in the watch language, beside the features' (a gamemaster's gauges). */
+	/** What it adds to its own view in the watch language, beside the features' (a gamemaster's `units`). */
 	public watchKernels():WatchKernels | undefined {
 		return undefined;
 	}
@@ -486,7 +503,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	):Promise<ArcResult> {
 		// Nothing runs to merge into: it starts at once, before this call returns.
 		if (!handler && meet !== 'replace' && !resume && this.liveArc) {
-			const merged = await this.merge(arc, meet === 'append');
+			const merged = await this.merge(arc, meet === 'append', sessionOpts?.from);
 			if (!Array.isArray(merged)) {
 				return merged;
 			}
@@ -758,18 +775,19 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * from its first step through the one it is on, or starting at that step or a later one), changes only what comes
 	 * after that step: the same rest changes nothing, a different one is asked of the System One where there is one
 	 * (keep, new, both, new first). A rest not aligned is added after the program (`append`) when `appends`, else
-	 * replaces it. How it went, or the arc that replaces it.
+	 * replaces it. How it went, or the arc that replaces it. `author`: who gave `arc` (`command`); what runs beside reads
+	 * what it keeps.
 	 */
-	private async merge(arc:Arc, appends:boolean):Promise<ArcResult | Arc> {
+	private async merge(arc:Arc, appends:boolean, author?:string):Promise<ArcResult | Arc> {
 		const root = !this._law && !this.arcSession?.parked ? this._machine?.root() : undefined;
 		const done:ArcResult = { status: 'ok', verb: arc[0]?.verb ?? '' };
 		const lead = this.freeLead(arc);
 		if (lead < arc.length && this.runs(arc.slice(lead))) {
-			return lead > 0 ? this.runBeside(arc.slice(0, lead)) : done;
+			return lead > 0 ? this.runBeside(arc.slice(0, lead), author) : done;
 		}
 		const at = root && lead < arc.length ? this.meetAt(arc, lead, root.at) : undefined;
 		if (!root || !at) {
-			const beside = lead > 0 ? this.runBeside(arc.slice(0, lead)) : undefined;
+			const beside = lead > 0 ? this.runBeside(arc.slice(0, lead), author) : undefined;
 			const body = arc.slice(lead);
 			return body.length === 0 ? beside ?? done : appends && this.append(body) ? done : body;
 		}
@@ -781,7 +799,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		const free = k === i ? this.freeLead(after) : 0;
 		const now = [...fresh, ...said && !(was && sameProgram(said, was)) ? said : [], ...after.slice(0, free)];
 		if (now.length > 0) {
-			void this.runBeside(now);
+			void this.runBeside(now, author);
 		}
 		const rest = after.slice(free);
 		const old = program.slice(k + 1);
@@ -951,39 +969,46 @@ export abstract class ArcRunner<TCtx = unknown> {
 		return heard?.() ? undefined : this._walkToGroup?.(step.verb, ids, heard && { check: heard });
 	}
 
-	/** `value` kept as `name`'s `field` (`let Oakham.unrest = 3`), by the id its mind knows `name` as; nothing for a value that is none of a number, text, yes or no, or a thing. */
-	private keep(name:string, field:string, value:ExprVal):void {
-		const kept = value.kind === 'entity' ? value.value.id : value.kind === 'number' || value.kind === 'string' || value.kind === 'bool' ? value.value : undefined;
-		if (kept === undefined) {
-			return;
+	/**
+	 * `value` kept as `name`'s `field` (`let Oakham.unrest = 3`), by the id its mind knows `name` as. Refused on `item`,
+	 * which only an item's own effects set.
+	 */
+	private keep(name:string, field:string, value:Scalar):string | undefined {
+		if (name === EFFECT_ITEM) {
+			return `let ${name}.${field}: only an item's own effects set its values`;
 		}
 		const id = this.mind?.persona.names.resolve(name) ?? name;
-		this.kept[id] = { ...this.kept[id], [field]: kept };
+		this.kept[id] = { ...this.kept[id], [field]: value };
+		return undefined;
 	}
 
-	/** A session on its own world and clock, with `opts`. */
+	/** A session on its own world and clock, with `opts`: one another gave (`from`) reads what that one keeps, a loaded one too. */
 	private session(opts:ArcSessionOpts = {}):ArcSession {
-		return createArcSession({
+		const session:ArcSession = createArcSession({
 			verbs: this.verbs,
 			now: () => this.now,
 			watchedAt: () => this.watchedAt,
 			nextTime: () => this.nextTime(),
-			catalog: () => this.catalog?.(),
+			catalog: () => this.catalog?.(session.from),
 			extraLanes: (step, channel) => this.extraLanes(step, channel),
 			nameOf: (id) => this.mind?.nameOf(id) ?? id,
 			keep: (id, field, value) => this.keep(id, field, value),
 			...opts,
 		});
+		return session;
 	}
 
-	/** `arc` beside the program under way, which it neither stops nor counts as its own. There is nothing to wait for: the program goes on. */
-	private async runBeside(arc:Arc):Promise<ArcResult> {
+	/**
+	 * `arc` beside the program under way, which it neither stops nor counts as its own. There is nothing to wait for: the
+	 * program goes on. `from`: who gave it (`command`).
+	 */
+	private async runBeside(arc:Arc, from?:string):Promise<ArcResult> {
 		const onStepFailed = (failed:ArcResult, step:Step):void => {
 			if (this.isVoice && this.replyOf(step)) {
 				internalsOf(this.mind!).stepFailed(failed, step);
 			}
 		};
-		const result = await runArc(arc, (step, signal) => (step.verb === 'wait' ? Promise.resolve({ status: 'ok', verb: 'wait' }) : this.doStep(step, this.context(), !!step.granted, signal)), { session: this.session({ onStepFailed }) });
+		const result = await runArc(arc, (step, signal) => (step.verb === 'wait' ? Promise.resolve({ status: 'ok', verb: 'wait' }) : this.doStep(step, this.context(), !!step.granted, signal)), { session: this.session({ onStepFailed, from }) });
 		if (this.isVoice) {
 			this.talk()?.forgetReplies(this);
 			this.mind!.ingestResult(result, result.status !== 'ok');

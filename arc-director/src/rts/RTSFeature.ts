@@ -12,7 +12,7 @@ import { STOCK_RTS_VERB_DEFS } from './rts-verbs.js';
  * An RTS (`withRTS(host)`): its kinds as data and a few primitives, each acting once (`RTSHost`). Registers the stock RTS
  * verbs and runs them all: who does the work, routes, queues, supply, target picking, failure reasons. A unit or
  * building whose tags name a kind gets that kind's tags and verbs; a side's commander reads its stock, supply, queues
- * and grouped units in its prompt. Movement needs `withWorld`.
+ * and grouped units in its prompt, and tunes its policies as dials (`withDials`). Movement needs `withWorld`.
  */
 export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
 	private _rts:RTS<TCtx> | undefined;
@@ -21,11 +21,12 @@ export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
 		super();
 	}
 
-	/** Run on `host` from now on: added already, a new RTS on it, its verbs registered again. */
+	/** Run on `host` from now on: added already, a new RTS on it, its verbs and policies registered again. */
 	public configure(host:RTSHost):this {
 		const was = this._host;
 		this._host = host;
 		if (host !== was && this.attached) {
+			this.director.dials.remove(...Object.keys(was.policies ?? {}));
 			this.install();
 		}
 		return this;
@@ -46,6 +47,10 @@ export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
 				v.addAlias(name, alias);
 			}
 		});
+		const policies = Object.entries(this._host.policies ?? {});
+		if (policies.length > 0) {
+			director.withDials((d) => policies.forEach(([name, policy]) => d.add(name, rts.policyDial(policy))));
+		}
 	}
 
 	/** By the first of its tags that names a kind, as a unit it trains has. */

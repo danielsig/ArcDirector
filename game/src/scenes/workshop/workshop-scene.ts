@@ -6,6 +6,7 @@ import { fightVerbs } from '../../director/fight-verbs';
 import { addHomeVerbs, BODY_VERBS, GAME_VERBS, REST_VERBS } from '../../director/game-verbs';
 import type { GameHost } from '../../director/adapter';
 import { LM_STUDIO_ROOT } from '../../director/lm-studio-root';
+import { NOTICE } from '../../director/perception';
 import { WORKSHOP_LOOK } from '../../render/look';
 import { SWORD_KEYS, type Scene } from '../scene';
 import { WORKSHOP_CHUNKS } from './workshop-map';
@@ -14,7 +15,7 @@ import { questGoals, tellBuilds } from './workshop-status';
 import { WORKSHOP_TEMPLATES } from './workshop-templates';
 
 /** What the workshop's gamemaster may put down besides the kit's things. */
-const ITEMS = ['apple', 'loaf', 'candle', 'jug', 'brass_key', 'iron_sword', 'short_bow', 'shaman_staff'];
+const ITEMS = ['apple', 'loaf', 'candle', 'jug', 'brass_key', 'iron_sword', 'short_bow', 'shaman_staff', 'healing_draught', 'mana_draught'];
 
 /** Thoughts a request's failures may wake the gamemaster for: past them, a failure waits for the player to speak again. */
 const RETRIES = 2;
@@ -78,22 +79,29 @@ export const WORKSHOP:Scene = {
 	// What it made and what was refused shows in the chat from the journal, whatever it says it did.
 	hooks: { mayThink, tick: tellBuilds, goals: questGoals },
 	brief: `A blank slate. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and puts things down with spawn, move, copy and remove, and lays out towns, farms and forests with zone, road and river, by names, never numbers. It starts nothing unasked.`,
-	direct: (host, director) => director
-		.onThought((event) => countThought(host, event))
-		// What the player can do with what is built (`playerKit`).
-		.withRPG({ ...BODY_VERBS, ...REST_VERBS, ...fightVerbs(host) })
-		.withQuests()
-		.withVerbs((v) => addHomeVerbs(v).addStockGamemaster())
-		// What the people made here can do; the gamemaster has its own kit, and so has the player.
-		.withDefaultKit({ verbs: [...GAME_VERBS, 'offer', 'take_quest', 'sit', 'sleep', 'attack', 'block', 'protect'] })
-		// The land round the meadow, laid out by zones on landmarks: towns, farms, forests.
-		.withWorldbuilding(new DemoWorldbuilding(host, ITEMS, WORKSHOP_TEMPLATES), { land: DEMO_LAND })
-		// How to build what is asked for: a castle, a village, a person.
-		// A request that names no skill by its words picks one by meaning, with a small embedding model of its own (this
-		// scene's alone: it would change every mind's memory). The cutoff suits this model.
-		.addLMStudio({ name: 'embedder', baseURL: `${LM_STUDIO_ROOT}/v1`, models: { embed: { id: 'text-embedding-embeddinggemma-300m', embedding: true } } })
-		.withSkills((s) => Object.entries(WORKSHOP_SKILLS).reduce((skills, [name, skill]) => skills.add(name, skill), s).withMeaning({ cutoff: 0.38 }))
-		// It knows the player's voice, so a request reads as the Player's.
-		// It thinks when spoken to, never on the timer, at the start or after what went well: idle, it would narrate and wait on nothing.
-		.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the workshop: you build what the player asks for, and have no body' } }),
+	direct: (host, director) => {
+		const craft = new DemoWorldbuilding(host, ITEMS, WORKSHOP_TEMPLATES);
+		return director
+			.onThought((event) => countThought(host, event))
+			// What the player can do with what is built (`playerKit`).
+			.withRPG({ ...BODY_VERBS, ...REST_VERBS, ...fightVerbs(host) })
+			.withQuests()
+			.withVerbs((v) => addHomeVerbs(v).addStockGamemaster())
+			// What the people made here can do; the gamemaster has its own kit, and so has the player.
+			.withDefaultKit({ verbs: [...GAME_VERBS, 'offer', 'take_quest', 'sit', 'sleep', 'attack', 'block', 'protect'] })
+			// The land round the meadow, laid out by zones on landmarks: towns, farms, forests.
+			.withWorldbuilding(craft, { land: DEMO_LAND })
+			.withDials((d) => craft.addDials(d))
+			// Its gamemaster sees the trees it builds and clears, as does whoever carries an axe.
+			.withSight({ notice: { ...NOTICE, tree: [{ when: NOTICE.tree }, { when: (ctx) => !!director.gamemaster(ctx.character.id) }] } })
+			.withItemBehaviors({}, craft)
+			// How to build what is asked for: a castle, a village, a person.
+			// A request that names no skill by its words picks one by meaning, with a small embedding model of its own (this
+			// scene's alone: it would change every mind's memory). The cutoff suits this model.
+			.addLMStudio({ name: 'embedder', baseURL: `${LM_STUDIO_ROOT}/v1`, models: { embed: { id: 'text-embedding-embeddinggemma-300m', embedding: true } } })
+			.withSkills((s) => Object.entries(WORKSHOP_SKILLS).reduce((skills, [name, skill]) => skills.add(name, skill), s).withMeaning({ cutoff: 0.38 }))
+			// It knows the player's voice, so a request reads as the Player's.
+			// It thinks when spoken to, never on the timer, at the start or after what went well: idle, it would narrate and wait on nothing.
+			.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the workshop: you build what the player asks for, and have no body' } });
+	},
 };

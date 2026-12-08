@@ -8,7 +8,10 @@ import { WALL_THICKNESS } from '../walls/thin-wall';
 
 /** A named building, or a `room`: the walkable box inside it (walls excluded). */
 export class Interior extends Component {
+	public static override saved = ['owner'];
 	public bounds:Bounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+	/** Who owns it, by id, or `''` for no one: a house changes hands by this changing (`ownedPlace`), never by hand. */
+	public owner = '';
 	/** A room of a larger place (a crypt hall), not a building with an outdoors around it. */
 	public room = false;
 	/** The way a house faces: out of its door. Its front, as what is put against it reads it (`against=[Cottage, back]`). */

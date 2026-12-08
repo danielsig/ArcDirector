@@ -2,10 +2,11 @@ import { distanceXZ, type GameObject } from '@arc-director/kindling';
 import { showNamingText, type NamingText } from 'arc-director';
 import { HumanBody, Vitals } from '../engine/components';
 import { equipItem, itemInHeldSlot } from './equip';
-import { healCharacter, inBackpack, removeFromBags } from './inventory';
+import { healCharacter, inBackpack, removeFromBags, takeSome } from './inventory';
 import type { ItemInstance } from './instance';
-import { getDef } from './defs';
+import { DRINKS, getDef } from './defs';
 import { Belly } from '../engine/Belly';
+import { NPCInput } from '../characters/NPCInput';
 import { Reading } from '../characters/Reading';
 import { ATTACKS, guardStops, miss, weaponed, wound } from '../director/fight';
 
@@ -34,7 +35,7 @@ export const usable = (c:object):c is { useOn(character:GameObject, item:ItemIns
 
 /** A potion goes down without filling anyone; everything else one consumes is a meal. */
 function isDrink(item:ItemInstance):boolean {
-	return item.Consumable?.effect === 'heal';
+	return Object.hasOwn(DRINKS, item.Consumable?.effect ?? '');
 }
 
 /** What a fire makes of `item`, and how soon (`Campfire`), if it cooks. */
@@ -50,24 +51,6 @@ export function isRaw(item:ItemInstance):boolean {
 /** Whether `item` is something to eat, raw or ready. */
 export function isFood(item:ItemInstance):boolean {
 	return (!!item.Consumable && !isDrink(item)) || isRaw(item);
-}
-
-/** One of `item` used up: off its stack, and out of the bag or hand once the last is gone. */
-export function consume(character:GameObject, item:ItemInstance):void {
-	item.count -= 1;
-	if (item.count > 0) {
-		return;
-	}
-	removeFromBags(character, item);
-	const human = character.getComponent(HumanBody);
-	if (!human) {
-		return;
-	}
-	for (const slot of Object.keys(human.slots) as Array<keyof typeof human.slots>) {
-		if (human.slots[slot] === item) {
-			human.slots[slot] = null;
-		}
-	}
 }
 
 /** Whether `target` is within reach of weapon `item` swung (or shot) with `verb`: the longer of the two. */
@@ -125,12 +108,15 @@ export function useItem(character:GameObject, item:ItemInstance, target:GameObje
 	// Food and a torch are for oneself when what they are aimed at takes nothing: eaten, or lit, at a counter too.
 	if (item.Consumable) {
 		const { effect, amount, consumeOnUse } = item.Consumable;
-		const felt = isDrink(item) ? 'drank' : character.getOrAddComponent(Belly).eat(item.defID, effect, amount);
+		const felt = !isDrink(item) ? character.getOrAddComponent(Belly).eat(item.defID, effect, amount) : effect === 'mana' ? 'drank; your spells are ready' : 'drank';
 		if (effect === 'heal') {
 			healCharacter(character, amount);
 		}
+		if (effect === 'mana') {
+			character.getComponent(NPCInput)?.refresh();
+		}
 		if (consumeOnUse) {
-			consume(character, item);
+			takeSome(character, item);
 		}
 		return ok(felt);
 	}

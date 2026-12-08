@@ -3,7 +3,7 @@ import { durationSeconds } from '../expr/lex.js';
 import { internalsOf } from '../internals.js';
 import { MIND_DEFAULTS, type Mind } from '../mind/mind.js';
 import { spanText } from '../mind/prompt.js';
-import type { Dial } from './worldbuilding-types.js';
+import type { Dial } from './DialsFeature.js';
 
 /** Fewest and most game seconds `rethink` takes: below, minds would think without pause; 0 is `never`. */
 const LEAST = 3;
@@ -16,7 +16,8 @@ export type RethinkPace = number | 'default';
  * The library's `rethink` dial, beside the game's: game seconds between the rethinks that ask a mind, unasked, whether
  * to change what it does (`MindSettings.rethinkInterval`). For all, in the director's layer, every mind's own cleared
  * (its spec's and a spawned character's too), so every mind in play takes it; for one mind alone
- * (`for=` a character with one, a collective or one of its characters), in that mind's own settings, which its save keeps.
+ * (`for=` a character with one, a collective or one of its characters, or a gamemaster), in that mind's own settings,
+ * which its save keeps.
  */
 export function rethinkDial<TCtx>(director:ArcDirector<TCtx>):Dial<RethinkPace> {
 	const { runners } = internalsOf(director);

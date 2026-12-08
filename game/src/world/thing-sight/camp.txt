@@ -1,1 +1,9 @@
-
+Anvil [anvil] {"id":"Anvil","tags":["anvil"],"interactable":true,"interesting":1,"movable":false} Anvil is an anvil.
+Axe [item] {"id":"Axe","tags":["item"],"interactable":true,"interesting":1,"item":{"type":"Axe"},"movable":true} Axe lies here.
+ClayBank [clay] {"id":"ClayBank","tags":["clay"],"interactable":true,"interesting":1,"movable":false} ClayBank is a bank of clay: 10 Clay for whoever works it with a Shovel.
+HealingDraught [item] {"id":"HealingDraught","tags":["item"],"interactable":true,"interesting":1,"item":{"type":"HealingDraught"},"movable":true} HealingDraught lies here. A round flask of red draught, enough for two sips. Each closes wounds.
+IronRock [rock ore] {"id":"IronRock","tags":["rock","ore"],"interactable":true,"interesting":1,"movable":false} IronRock is a rock veined with iron ore: 6 IronOre for whoever works it with a Pickaxe.
+ManaDraught [item] {"id":"ManaDraught","tags":["item"],"interactable":true,"interesting":1,"item":{"type":"ManaDraught"},"movable":true} ManaDraught lies here. A round flask of blue draught that glows in the dark, enough for two sips. Each readies the drinker's spells.
+Pickaxe [item] {"id":"Pickaxe","tags":["item"],"interactable":true,"interesting":1,"item":{"type":"Pickaxe"},"movable":true} Pickaxe lies here.
+Shovel [item] {"id":"Shovel","tags":["item"],"interactable":true,"interesting":1,"item":{"type":"Shovel"},"movable":true} Shovel lies here.
+Smelter [smelter] {"id":"Smelter","tags":["smelter"],"interactable":true,"interesting":1,"movable":false} Smelter is a smelter.

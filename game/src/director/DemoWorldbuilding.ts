@@ -1,5 +1,5 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, type BuildStep, type Compass, type GroundFacts, type GroundPlace, type IsClear, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, type BuildStep, type Compass, type GroundFacts, type GroundPlace, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import { BoxCollider, HumanBody, idOf, Named } from '../engine/components';
@@ -14,17 +14,22 @@ import { clearFurniture, houseSpaces, refurnish } from '../kit/houses/furnishing
 import { rebuildHouses } from '../kit/houses/house';
 import { buildingOfDoor, Interior, sidePast } from '../kit/houses/interior';
 import { PILLAR_ACROSS } from '../kit/pillars/pillar';
+import { CLAY_BANK_ACROSS } from '../kit/deposits/clay-bank';
+import { IRON_ROCK_ACROSS } from '../kit/deposits/iron-rock';
+import { ANVIL_ACROSS } from '../kit/smithy/anvil';
+import { SMELTER_ACROSS } from '../kit/smithy/smelter';
+import { Tree } from '../kit/trees/trees';
 import { canStandOn, sensesOf, type Sense } from '../kit/thing';
 import { straightRun, type WallStyle } from '../kit/walls/thin-wall';
 import { THINGS } from '../kit/thing-registry';
 import { STANDING_TORCH_ACROSS } from '../kit/torches/torch';
-import { getDef, worthOf } from '../items/defs';
+import { getDef, makeDefLike, worthOf } from '../items/defs';
 import { instantiateDef, type ItemInstance } from '../items/instance';
 import { Container, Item } from '../items/item-components';
 import { ITEM_SIZE } from '../world/spawn-item';
 import { spawnNPC } from '../world/spawn';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT } from '../world/constants';
-import { decodeGlyphChunk, tileOf, type TerrainLegend } from '../world/decode-glyph-chunk';
+import { decodeGlyphChunk, tileOf, type RoofShape, type RoofStyle, type TerrainLegend } from '../world/decode-glyph-chunk';
 import { TERRAIN } from '../world/terrain-kinds';
 import { landOf, type Surface } from '../kit/land/land';
 import type { DemoChunk, Tile } from '../world/demo-chunk';
@@ -267,6 +272,10 @@ const THING_KINDS:Readonly<Record<string, DemoKind>> = {
 	Boulder: { type: 'thing', def: 'boulder', ...SOLID },
 	Tree: { type: 'thing', def: 'tree', help: 'an oak or a pine', isInChunk: true, shapes: [{ type: 'sphere', radius: CELL_SIZE / 2 }] },
 	Cobweb: { type: 'thing', def: 'cobweb' },
+	IronRock: { type: 'thing', def: 'iron_rock', ...SOLID, help: 'a rock veined with iron ore, mined with a Pickaxe', shapes: [{ type: 'sphere', radius: IRON_ROCK_ACROSS / 2 }] },
+	ClayBank: { type: 'thing', def: 'clay_bank', ...SOLID, help: 'a bank of clay, dug with a Shovel: where a river or a pond gives clay, put one on its bank', shapes: [{ type: 'sphere', radius: CLAY_BANK_ACROSS / 2 }] },
+	Smelter: { type: 'thing', def: 'smelter', ...LIGHT, help: 'a burning furnace that smelts iron ore', shapes: [{ type: 'box', extent: [SMELTER_ACROSS, SMELTER_ACROSS] }] },
+	Anvil: { type: 'thing', def: 'anvil', ...SOLID, help: 'a smith\'s anvil', shapes: [{ type: 'box', extent: [ANVIL_ACROSS, ANVIL_ACROSS] }] },
 };
 
 /** What a chunk of dug ground is called before its coordinates. */
@@ -290,6 +299,9 @@ const GROUND = {
 
 /** Which part of a house `spawn` builds, as its param. */
 const PART = { kind: 'string?', names: Object.values(PlacePart) } as const;
+
+/** A house's roof, as `spawn` may ask for it: its shape and what it is made of, else its kind's. */
+const ROOF = { roof: { kind: 'string?', names: ['gable', 'hip', 'flat'] }, roofing: { kind: 'string?', names: ['thatch', 'slate'] } } as const;
 
 /** What `part` and `rooms` mean to `spawn`. */
 const PART_MEANINGS = { part: 'outside builds only the walls and roof; inside then adds the rooms, put in=that house', rooms: 'how many rooms' };
@@ -318,10 +330,10 @@ const BUILT_KINDS:Readonly<Record<string, DemoKind>> = {
 	Gate: { type: 'thing', def: 'gate', build: 'gate', repels: { building: 4, Monster: 4, solid: WAY, character: WAY }, help: 'a way through a wall, put against=[Wall, side]' },
 	Window: { type: 'thing', def: 'window', build: 'window', help: 'a window in a house\'s wall, put against=[House, side]' },
 	Door: { type: 'thing', def: 'door', build: 'door', repels: { solid: WAY, character: WAY }, help: 'a door in a wall of a House or a Fence, put against=[Fence, side]' },
-	[HOUSE]: { type: 'thing', def: 'door', build: 'house', ...BUILDING, params: { ...AREA, rooms: { kind: 'number?', min: 1, max: 5, integer: true }, part: PART }, meanings: PART_MEANINGS, help: 'a wooden house with a roof, width by depth cells, one room unless rooms= says more, its door on the side it faces' },
+	[HOUSE]: { type: 'thing', def: 'door', build: 'house', ...BUILDING, params: { ...AREA, rooms: { kind: 'number?', min: 1, max: 5, integer: true }, part: PART, ...ROOF }, meanings: PART_MEANINGS, help: 'a wooden house with a roof, width by depth cells, one room unless rooms= says more, its door on the side it faces' },
 	...Object.fromEntries(Object.entries(BUILDING_KINDS).map(([name, kind]):[string, DemoKind] => [name, {
 		type: 'thing', def: 'door', build: 'house', ...BUILDING, help: kind.help, meanings: PART_MEANINGS,
-		params: { ...'rooms' in kind ? { rooms: { kind: 'number?', min: kind.rooms[0], max: kind.rooms[1], integer: true } } : {}, part: PART },
+		params: { ...'rooms' in kind ? { rooms: { kind: 'number?', min: kind.rooms[0], max: kind.rooms[1], integer: true } } : {}, part: PART, ...ROOF },
 	}])),
 };
 
@@ -585,11 +597,13 @@ const WINDOW_TILE = tileOf({ def: 'window', height: 0, blocked: true });
 
 /**
  * What a gamemaster builds in the game's world (`withWorldbuilding`): the kit's things, and the `items` a scene offers by
- * def, put down as a map's glyphs are. What lands within a thing's footprint stands on it, and moves with it.
+ * def, put down as a map's glyphs are. What lands within a thing's footprint stands on it, and moves with it. It makes
+ * the item kinds `item` names too (`withItemBehaviors`).
  */
-export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx> {
+export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx>, ItemKinds {
 	private readonly _host:GameHost;
-	private readonly _kinds:Readonly<Record<string, DemoKind>>;
+	/** What it puts down by name: the kit's things, the scene's items, and the items it made (`makeItemKind`). */
+	private readonly _kinds:{ [name:string]:DemoKind };
 	/** Every tile a dig cleared (by `gridKey`): the rest of a chunk made past the edge is the land beyond it. */
 	private readonly _cleared = new Map<number, TileCoord>();
 	/** Each dug place by its name: what made it, and what takes it back. */
@@ -656,6 +670,30 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return this._templates;
 	}
 
+	/**
+	 * A new item `name` made as the item `like` it puts down is: a def of its own with that def's look, hand and use
+	 * (`makeDefLike`), put down as `like` is. One it made before under that name is replaced. Refused for a `like` it puts
+	 * down no item of, and a `name` the game's own items have.
+	 */
+	public makeItemKind(name:string, like:string):Made {
+		const kind = this._kinds[like];
+		const made = kind?.isItem ? makeDefLike(kind.def, name) : undefined;
+		if (!made) {
+			return { ok: false, reason: kind?.isItem ? `there is a ${name} already: leave like= out to give it effects` : `there is no item ${like} to make it like` };
+		}
+		const before = this._kinds[name];
+		this._kinds[name] = { ...kind!, def: made.id };
+		return { ok: true, undo: () => {
+			if (before) {
+				this._kinds[name] = before;
+			}
+			else {
+				delete this._kinds[name];
+			}
+			made.undo();
+		} };
+	}
+
 	/** A character's body called `id` at `at`, one of `kind`'s models picked by `seed`; the library adds the character. */
 	private spawnPerson(kind:PersonKind, id:string, at:Pose, seed:number, gender?:StepArg):Made {
 		const world = this._host.world;
@@ -668,10 +706,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return { ok: true, undo: () => world.remove(go) };
 	}
 
-	/** The land past each side of the map (`beyond_north`): drawn to the horizon, and what ground dug out there is cut from. */
-	public getDials():Readonly<Record<string, Dial<string>>> {
+	/** The land past each side of the map (`beyond_north`), added to `dials`: drawn to the horizon, and what ground dug out there is cut from. */
+	public addDials(dials:Registry<Dial<unknown>>):void {
 		const terrain = this._host.world.terrain;
-		return Object.fromEntries(SIDES.map((side):[string, Dial<string>] => [`beyond_${side}`, {
+		SIDES.forEach((side) => dials.add(`beyond_${side}`, {
 			options: Object.keys(BEYOND),
 			help: `the land past the map's ${side} edge`,
 			get: () => terrain.beyond[side] ?? this.edgeLand(side),
@@ -684,7 +722,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 					putBack();
 				} };
 			},
-		}]));
+		}));
 	}
 
 	/** What the map's `side` edge goes on as: the land past its middle edge tile, one of `BEYOND`'s. */
@@ -1003,14 +1041,17 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	}
 
 	/**
-	 * What a house of `kind` called `id` is built from, by its params: its rooms, its part, and its size, a House's own and
-	 * another kind's most, or `within` a lot as its fill would stand, in cells; a house stands within one chunk.
+	 * What a house of `kind` called `id` is built from, by its params: its rooms, its part, its roof, and its size, a House's
+	 * own and another kind's most, or `within` a lot as its fill would stand, in cells; a house stands within one chunk.
 	 */
-	private buildOf(kind:string, id:string, { rooms, part, width, depth }:{ readonly [arg:string]:unknown }, within?:string):HouseBuild {
+	private buildOf(kind:string, id:string, { rooms, part, width, depth, roof, roofing }:{ readonly [arg:string]:unknown }, within?:string):HouseBuild {
 		const lot = within === undefined ? undefined : this._plan?.getLot(within);
 		const [most, mostDeep] = lot ? [0, 1].map((k) => lot.max[k]! - lot.min[k]! - 1) : [CHUNK_SIZE, CHUNK_SIZE];
 		const [w, d] = kind === HOUSE ? [cellsOf(width, 6), cellsOf(depth, 5)] : [cellsOf(width, most!), cellsOf(depth, mostDeep!)];
-		return { kind, seed: seedOf(id), rooms: typeof rooms === 'number' ? rooms : undefined, part: part === PlacePart.Outside ? part : undefined, width: Math.min(CHUNK_SIZE, Math.max(3, w)), depth: Math.min(CHUNK_SIZE, Math.max(3, d)) };
+		return { kind, seed: seedOf(id), rooms: typeof rooms === 'number' ? rooms : undefined, part: part === PlacePart.Outside ? part : undefined, width: Math.min(CHUNK_SIZE, Math.max(3, w)), depth: Math.min(CHUNK_SIZE, Math.max(3, d)), look: {
+			...roof === undefined ? {} : { roofShape: roof as RoofShape },
+			...roofing === undefined ? {} : { roof: roofing as RoofStyle },
+		} };
 	}
 
 	/** The plan of house `id` built from `build`, facing `forward`. */
@@ -1785,7 +1826,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			for (const ent of chunk.entities.filter((e) => e.def === 'tree')) {
 				const { x, z } = chunk.worldCellCenter(ent.localX, ent.localZ);
 				if (isIn(x, z)) {
-					const go = world.objects.find((o) => (ent.name ? o.id === ent.name : o.name === 'tree') && Math.hypot(o.transform.position.x - x, o.transform.position.z - z) < CELL_SIZE / 2);
+					const go = world.objects.find((o) => o.getComponent(Tree)?.ent === ent);
 					const plant = terrain.removeEntity(chunk, ent);
 					if (go) {
 						world.remove(go);

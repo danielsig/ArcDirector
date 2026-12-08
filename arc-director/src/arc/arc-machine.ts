@@ -1274,7 +1274,7 @@ export class ArcMachine {
 		const s = this.session;
 		const frames = this._stack.map((frame) => frame.toJSON(refs));
 		const session:SessionJSON = {
-			token: s.token, fail: failToJSON(s.fail), shields: s.shields, parked: s.parked, lastPickAt: s.lastPickAt, lastStartAt: s.lastStartAt,
+			token: s.token, fail: failToJSON(s.fail), shields: s.shields, parked: s.parked, lastPickAt: s.lastPickAt, lastStartAt: s.lastStartAt, from: s.from,
 			lastChoice: s.lastChoice && { name: s.lastChoice.name, result: resultToJSON(s.lastChoice.result) },
 			running: s.running.map((handler) => refs.handlerAt(handler)), bindings: [...s.bindings],
 			passes: [...s.passes].map(([step, n]) => [refs.path(step), n]), whens: [...s.whens].map(([step, progress]) => [refs.path(step), { ...progress }]),
@@ -1401,7 +1401,7 @@ function loadFrame<K extends keyof FrameStates>(json:FrameJSON<K>, m:ArcMachine,
 }
 
 /** A session's state as its save holds it: who runs by place in `handlers`, a loop's passes and a `when`'s runs by step. */
-type SessionJSON = Pick<ArcSession, 'token' | 'shields' | 'parked' | 'lastPickAt' | 'lastStartAt'> & {
+type SessionJSON = Pick<ArcSession, 'token' | 'shields' | 'parked' | 'lastPickAt' | 'lastStartAt' | 'from'> & {
 	fail?:FailJSON;
 	lastChoice?:{ name:string; result:ArcResultJSON };
 	running:number[];
@@ -1514,7 +1514,7 @@ export function restoreArc(json:ArcMachineJSON, program:Program, execute:StepExe
 		watchedAt: race.watchedAt, cause: race.cause, reaction: race.reaction === undefined ? undefined : refs.handlers[race.reaction], stop: new AbortController(),
 	})));
 	Object.assign(session, {
-		token: s.token, fail: failFromJSON(s.fail), shields: s.shields, parked: s.parked, lastPickAt: s.lastPickAt, lastStartAt: s.lastStartAt,
+		token: s.token, fail: failFromJSON(s.fail), shields: s.shields, parked: s.parked, lastPickAt: s.lastPickAt, lastStartAt: s.lastStartAt, from: s.from,
 		lastChoice: s.lastChoice && { name: s.lastChoice.name, result: resultFromJSON(s.lastChoice.result) },
 		running: s.running.map((at) => refs.handlers[at]), bindings: new Map(s.bindings), whens,
 		passes: new Map(s.passes.map(([path, n]):[Step, number] => [refs.step(path), n])),

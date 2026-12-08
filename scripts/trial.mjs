@@ -16,9 +16,10 @@
 //             request: `append` (a line at the end), `replace: [pattern, text]` (must match). Which message: `in`
 //             (its role, default system), `at` (the nth of that role, default 0, negative from the end), and in a
 //             message of parts, `part` (the nth text part, default 0). `verbs`: scene verbs added, so the parser and
-//             schema know them. `rewrite: (messages, task) => messages` changes a thought request's messages at will, a map's
-//             picture too. `responseFormat`: a JSON schema every thought request is held to instead of the
-//             library's, with no tools offered, or `(task) => schema`. Texts may be `(format) => text`.
+//             schema know them. `rewrite: (messages, task, run) => messages` changes a thought request's messages at
+//             will, a map's picture too (`run` as it stands: its `tools` so far). `responseFormat`: a JSON schema every
+//             thought request is held to instead of the library's, with no tools offered, or `(task) => schema`. Texts
+//             may be `(format) => text`.
 //   score     (run, task) => { name: count or boolean }: a task's own `score` wins. `run` holds `arc` (Arc text, block
 //             layout, or null), `steps` (the Arc), `valid` (an Arc with no repair), `reply` (the last reply text that
 //             carried no tool call, raw), `replies` (every thought turn's text), `repairs` (the library's reasons),
@@ -66,8 +67,10 @@
 // Progress: a `PROGRESS <n>% (<done>/<thoughts>, <s>s, ETA <s>s)` line as the thoughts to run pass each of `--progress`'s percents
 // (default 10,50), for an agent waiting on the run to report; none in the run's first 20 s.
 //
-// Pace: a model's throughput, the output tokens of its latest `PACE_REQUESTS` requests over the wall time they span
-// together (all its slots at once; one request's own tokens per second drops as more slots share the GPU, by design).
+// Pace: a model's throughput, the output tokens of its latest `PACE_REQUESTS` requests over the time the server spent
+// generating them, all its slots at once (one request's own tokens per second drops as more slots share the GPU, by
+// design): each request's generation by the server's own timings, else its whole wall time, and their overlaps counted
+// once. Reading long prompts and pictures is not generating, so short replies to long prompts do not read as slow.
 // Under `SLOW_THROUGHPUT` the model is likely partly on the CPU, its slots' context too big to fit beside its weights,
 // and the run repairs it: a `WARNING slow generation: …` line (`warning` in progress.json and on the card), no new
 // thoughts while those under way finish, then a `REPAIR slow generation: …: reloading <model> with <n> slots` line as it
@@ -180,8 +183,8 @@ const of = (x, ...args) => (typeof x === 'function' ? x(...args) : x);
 const isThought = (req) => req.topLogprobs === undefined && !!req.thread && (req.responseFormat?.name ?? 'reply') === 'reply';
 
 /** `messages` of a thought of `task` with each of `patches` applied, to the message (and text part) it names. */
-function patch(messages, patches, format, task) {
-	messages = patches.reduce((now, p) => p.rewrite?.(now, task) ?? now, messages);
+function patch(messages, patches, format, task, run) {
+	messages = patches.reduce((now, p) => p.rewrite?.(now, task, run) ?? now, messages);
 	for (const p of patches.filter((x) => x.append || x.replace)) {
 		const where = `${p.in ?? 'system'} message ${p.at ?? 0}${p.part ? ` part ${p.part}` : ''}`;
 		const at = messages.flatMap((m, i) => (m.role === (p.in ?? 'system') ? [i] : [])).at(p.at ?? 0);
@@ -244,7 +247,7 @@ async function think({ model, task, variant, format, s }) {
 	let turns = 0;
 	provider.transport.chat = async (req) => {
 		const isTurn = isThought(req);
-		const messages = isTurn ? patch(req.messages, patches, format, task) : req.messages;
+		const messages = isTurn ? patch(req.messages, patches, format, task, run) : req.messages;
 		if (isTurn && turns >= cap) {
 			run.capped = true;
 			throw new Error(`capped at ${cap} requests`);
@@ -278,7 +281,7 @@ async function think({ model, task, variant, format, s }) {
 		Object.assign(call, { ms: Date.now() - t0, reply: res.content, reasoning: res.reasoning, toolCalls: res.toolCalls, tokens: res.outputTokens, truncated: res.truncated });
 		if (res.outputTokens) {
 			call.tokensPerSecond = Math.round(res.outputTokens * 1000 / (res.generateMs || call.ms));
-			paced(model, { start: t0, end: t0 + call.ms, tokens: res.outputTokens });
+			paced(model, { start: t0 + call.ms - Math.min(call.ms, res.generateMs || call.ms), end: t0 + call.ms, tokens: res.outputTokens });
 		}
 		return res;
 	};
@@ -438,7 +441,7 @@ const rates = {};
 const SLOW_THROUGHPUT = 40;
 /** Requests of a model whose throughput is held to `SLOW_THROUGHPUT`: its latest ones, enough to span its slots. */
 const PACE_REQUESTS = 16;
-/** Each model's latest `PACE_REQUESTS` requests: when each started and ended (ms) and its output tokens. */
+/** Each model's latest `PACE_REQUESTS` requests: when each started and ended generating (ms) and its output tokens. */
 const paces = {};
 /** The slow generation warning while it holds, else empty. */
 let warning = '';
@@ -456,7 +459,13 @@ function paced(model, request) {
 	if (latest.length < PACE_REQUESTS) {
 		return;
 	}
-	const span = Math.max(...latest.map((r) => r.end)) - Math.min(...latest.map((r) => r.start));
+	// The time any of them was generating: their spans joined where they overlap.
+	let span = 0;
+	let reached = -Infinity;
+	for (const { start, end } of [...latest].sort((a, b) => a.start - b.start)) {
+		span += Math.max(0, end - Math.max(start, reached));
+		reached = Math.max(reached, end);
+	}
 	const throughput = latest.reduce((sum, r) => sum + r.tokens, 0) * 1000 / Math.max(1, span);
 	warning = throughput < SLOW_THROUGHPUT ? `slow generation: ${model} ${Math.round(throughput)} tokens/s over ${slotsText(parallel)}` : '';
 	if (warning && !slow) {

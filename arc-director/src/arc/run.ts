@@ -4,7 +4,7 @@ import { argKind, TEST_VERB, type VerbRegistry } from './stock-verbs.js';
 import { ArcError, isArc, runsInProgram, type Arc, type ArcResult, type Step, type StepArg } from './arc-types.js';
 import { expandDef } from './arc-defs.js';
 import { showIDList } from './id-list.js';
-import { evaluate } from '../expr/eval.js';
+import { evaluate, scalarOf } from '../expr/eval.js';
 import { parse } from '../expr/expr-parse.js';
 import { durationSeconds } from '../expr/lex.js';
 import { dummyEntity } from '../expr/natives.js';
@@ -12,6 +12,7 @@ import { watchScore } from '../expr/watch-score.js';
 import { stringifyVal } from '../expr/stringify.js';
 import { ABSENT, isTruthy, Names, SampleCache, type Ast, type Catalog, type ExprVal } from '../expr/expr-types.js';
 import type { Law } from './laws.js';
+import type { Scalar } from '../json.js';
 
 export const DEFAULT_COOLDOWN = 8;
 
@@ -126,8 +127,13 @@ export type ArcSession = {
 	/** How whoever runs it names `id` in what its arc reads (`fail.reason`): its mind's name for it. Default: the id. */
 	nameOf?:(id:string)=>string;
 	bindings:Map<string, ExprVal>;
-	/** Keeps `value` as `id`'s `field` for whoever runs it, for good: `let Oakham.unrest = 3`. None: such a `let` keeps nothing. */
-	keep?:(id:string, field:string, value:ExprVal)=>void;
+	/**
+	 * Keeps `value` as `id`'s `field` for whoever runs it, for good: `let Oakham.unrest = 3`; or says why it may not, and
+	 * the step fails. None: such a `let` keeps nothing.
+	 */
+	keep?:(id:string, field:string, value:Scalar)=>string | undefined;
+	/** Who gave this program, by id, when another did (`command`): what it keeps, its steps read too. */
+	from?:string;
 	catalog?:()=>Catalog | undefined;
 	now:()=>number;
 	/** Resolves once `now` moves on. Without it, a loop of instant iterations yields a turn of the event loop instead. */
@@ -167,7 +173,7 @@ export type LastChoice = { name:string; result:ArcResult };
 export type ArcPick = (goal:string, choices:Record<string, Arc | string>, last?:LastChoice)=>Promise<string>;
 
 /** What a new session is given: its hooks into the world and clock. */
-export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraLanes' | 'nameOf' | 'keep'>> & {
+export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraLanes' | 'nameOf' | 'keep' | 'from'>> & {
 	/** The reaction this session's arc runs within (an alias's arc in a law): its loops and endless verbs follow its trigger. */
 	reaction?:ArcHandler;
 };
@@ -566,7 +572,12 @@ export function raceResult(race:Race, step:Step, result?:ArcResult):ArcResult {
 	return { status: 'failed', verb: step.verb, reason: race.until ? `until not met after ${race.within}s` : `not done after ${race.within}s` };
 }
 
-/** A query as a step: it worked while its watch is true. A `let` on it names the value, not only whether it was true. */
+/**
+ * A query as a step: it worked while its watch is true. A `let` on it names the value, not only whether it was true;
+ * one that keeps the value on an ID (`let Oakham.unrest = 0`) works whatever the value, unless the keeping is refused
+ * or the value is none of a number, text, yes or no, or one thing: a name it knows nothing by (`let Oakham.lord =
+ * Rolf`) fails, saying text goes in quotes.
+ */
 export function runTest(step:Step, session:ArcSession):ArcResult {
 	const watch = String(step.args.watch ?? '');
 	const catalog = liveCatalog(session);
@@ -576,9 +587,14 @@ export function runTest(step:Step, session:ArcSession):ArcResult {
 	}
 	if (step.let && isKeptName(step.let)) {
 		const [id, field] = step.let.split('.');
-		session.keep?.(id, field, r.value);
+		const value = scalarOf(r.value);
+		const unknown = r.value.kind === 'absent' && /^\w+$/.test(watch);
+		const refused = value === undefined
+			? `let ${step.let}: ${unknown ? `you know of no ${watch} (text goes in quotes: "${watch}")` : `${watch} is no number, text, yes or no, or one thing`}`
+			: session.keep?.(id, field, value);
+		return refused ? { status: 'failed', verb: TEST_VERB, reason: refused } : { status: 'ok', verb: TEST_VERB };
 	}
-	else if (step.let) {
+	if (step.let) {
 		session.bindings.set(step.let, r.value);
 	}
 	return isTruthy(r.value) ? { status: 'ok', verb: TEST_VERB } : { status: 'failed', verb: TEST_VERB, reason: `${watch} is false` };

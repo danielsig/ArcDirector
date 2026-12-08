@@ -1,7 +1,7 @@
 import type { StepArg } from '../arc/arc-types.js';
 import type { VerbArgMap } from '../arc/stock-verbs.js';
 import type { CharacterSpec } from '../director/director-types.js';
-import type { JsonValue, Scalar } from '../json.js';
+import type { JsonValue } from '../json.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { GroundFacts, LandArea } from '../land/land-types.js';
 import type { LandPlan } from '../land/LandPlan.js';
@@ -123,32 +123,6 @@ export interface RoomSpec<TEntity> {
 }
 
 /**
- * A value the game is balanced by, as it is now: a number in a range, one of its named options (`weather`: `clear`,
- * `storm`), `true` or `false` (a dial whose value is a boolean), or a type of the game's own, read with its `parse`.
- */
-export interface Dial<T = Scalar> {
-	get():T;
-	/** Set for all: each one's own value ({@link setFor}) goes. */
-	set(value:T):Made;
-	/** Set for the one `target` names alone (`tune(…, for=Bram)`), an id. Without it, the dial is one for all and `for` is refused. */
-	setFor?(target:string, value:T):Made;
-	/** The values of their own that {@link setFor} gave, by id: the dial's row lists them when they are few. */
-	getEach?():{ readonly [target:string]:T };
-	/** A model's `to` as a value, or none to refuse it. Needed for a type of the game's own; else numbers, options and true or false are read. */
-	parse?(text:string):T | undefined;
-	/** The value as a model reads it in the dial's row. Default: `String(value)`. */
-	show?(value:T):string;
-	/** What `to` may be, as a refusal says it (`a time like 18:30`). Default: the range, the options, or true or false. */
-	takes?:string;
-	min?:number;
-	max?:number;
-	/** What a number snaps to, from `min` (or 0): `1` for whole numbers. */
-	step?:number;
-	options?:readonly string[];
-	help?:string;
-}
-
-/**
  * How `spawn`'s `count` stand: in a row, round a ring, in ranks, or scattered at random over what they are in or on
  * (round where they are put, with neither). A count with none is scattered.
  */
@@ -255,7 +229,7 @@ export interface CharacterTemplate<TCtx = unknown> extends CharacterSpec<TCtx> {
 /** One change a gamemaster made, as it was applied: its verb, its args with the IDs it made, and its seed. */
 export interface BuildStep {
 	verb:string;
-	args:Record<string, JsonValue>;
+	args:{ [arg:string]:JsonValue };
 	seed:number;
 	/** Where each thing it put down stood once settled, in the order made: a replay puts them there again, asking nothing. */
 	poses?:Pose[];
@@ -267,19 +241,25 @@ export interface BuildStep {
 	sites?:number[];
 	/** The points of the land plan a zone grows from beside its sites, as worked out: a replay asks nothing. */
 	points?:Vec[];
+	/**
+	 * Who made it, where another feature carried it out (`Feature.changeMade`): a load runs it again through its verb, as
+	 * that runner.
+	 */
+	by?:string;
+	/** What it did, as its maker's conversation says it, where another feature carried it out (`Change.act`). */
+	act?:string;
+	/** What it sets, by a key, where another feature carried it out (`Change.sets`): a save keeps only the last. */
+	sets?:string;
 }
 
 /**
- * What a game lets a gamemaster build in its world (`withWorldbuilding`): places to name, kinds to put down, and dials to
- * tune. All of it optional: a verb is there for each callback the game gives (`spawn` needs `spawn` and `getKinds`),
- * and `tune` always, for the library's own dials. Things are named, never numbered: the library works out where each goes from its
- * {@link Placement} and the things' shapes, `settle` lets the game correct it, and `spawn`, `move`, `copy` and `dig` get
+ * What a game lets a gamemaster build in its world (`withWorldbuilding`): places to name and kinds to put down. All of it
+ * optional: a verb is there for each callback the game gives (`spawn` needs `spawn` and `getKinds`). Things are named,
+ * never numbered: the library works out where each goes from its {@link Placement} and the things' shapes, `settle` lets the game correct it, and `spawn`, `move`, `copy` and `dig` get
  * the pose that stands. Every change is journaled and replayed on load, but for what `isSavedByGame` says the game saves
  * itself.
  */
 export interface Worldbuilding<TEntity, TCtx = unknown> {
-	/** The values the game is balanced by, by name: what `tune` sets, beside the library's `rethink` (`rethinkDial`), which one of the same name replaces. */
-	getDials?():{ readonly [name:string]:Dial<unknown> };
 	/** The places the gamemaster may name and build in: what `in=` names. Read only. */
 	getPlaces?():readonly PlaceRow[];
 	/**

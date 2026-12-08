@@ -4,7 +4,7 @@ import { parseArc, pascalCase, STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, ty
 import { MarketplaceNPC, Merchant, Wanted, idOf } from '../../engine/components';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { NPCInput } from '../../characters/NPCInput';
-import { findCarried, itemMatchesName, tryInsert } from '../../items/inventory';
+import { findCarried, itemMatchesName, takeSome, tryInsert } from '../../items/inventory';
 import { dropItem, USE_RANGE } from '../../items/pickup';
 import type { GameHost, CharacterCtx } from '../../director/adapter';
 import type { SceneHooks } from '../../director/game-types';
@@ -13,7 +13,6 @@ import { squareList } from './wares';
 import { mindsOf } from '../scene';
 import { coinsOf } from '../../items/wallet';
 import { findObject } from '../../director/names';
-import { takeSome } from '../../director/items';
 import { BODY_VERBS, GAME_VERBS, markThief, REST_VERBS } from '../../director/game-verbs';
 import { showSpeech } from '../../director/player-talk';
 import { answerCries, noteSecurityCry } from './marketplace-alarm';

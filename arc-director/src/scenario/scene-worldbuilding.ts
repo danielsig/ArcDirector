@@ -1,7 +1,9 @@
 import type { StepArg } from '../arc/arc-types.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { Pose, Vec } from '../world/world-types.js';
-import type { CharacterKind, Dial, PlacePart, Made, PlaceRow, RoomSpec, Spot, ThingKind, Worldbuilding } from '../world/worldbuilding-types.js';
+import type { Dial } from '../world/DialsFeature.js';
+import type { Registry } from '../director/Registry.js';
+import type { CharacterKind, PlacePart, Made, PlaceRow, RoomSpec, Spot, ThingKind, Worldbuilding } from '../world/worldbuilding-types.js';
 import type { Scalar } from '../json.js';
 import type { LandArea } from '../land/land-types.js';
 import type { LandPlan } from '../land/LandPlan.js';
@@ -38,7 +40,7 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 	private readonly _world:SceneWorld;
 	private readonly _spec:SceneWorldbuildingSpec;
 	private readonly _places:ScenePlace[];
-	private readonly _dials:Readonly<Record<string, Dial>>;
+	private readonly _dials:{ readonly [name:string]:Dial };
 
 	constructor(world:SceneWorld, spec:SceneWorldbuildingSpec) {
 		this._world = world;
@@ -141,8 +143,9 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 		this.commits += 1;
 	}
 
-	public getDials():Readonly<Record<string, Dial>> {
-		return this._dials;
+	/** Its dials, added to `dials` (`withDials`). */
+	public addDials(dials:Registry<Dial<unknown>>):void {
+		Object.entries(this._dials).forEach(([name, dial]) => dials.add(name, dial));
 	}
 
 	/** A place on the grid, as wide and deep as it says. */

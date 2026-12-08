@@ -35,19 +35,10 @@ export class GoalsFeature<TCtx = unknown> extends Feature<TCtx> {
 			return;
 		}
 		for (const mind of this.director.minds()) {
-			for (const goal of mind.persona.goals.filter((g) => g.until && this.met(mind.thinkThread(), g.until as NonNullable<Goal<TCtx>['until']>))) {
+			for (const goal of mind.persona.goals.filter((g) => g.until && this.director.isMet(mind.thinkThread(), g.until as NonNullable<Goal<TCtx>['until']>))) {
 				mind.finishGoal(goal);
 			}
 		}
-	}
-
-	/** Whether `until` is met for character `id`, as it sees the world. One without a context yet is not asked. */
-	private met(id:string, until:NonNullable<Goal<TCtx>['until']>):boolean {
-		if (typeof until === 'string') {
-			return this.director.isMet(id, until);
-		}
-		const ctx = this.director.contextOf(id);
-		return ctx !== undefined && until(ctx);
 	}
 }
 

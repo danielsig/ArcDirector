@@ -2,7 +2,7 @@ import { instanced } from '@arc-director/kindling';
 import * as THREE from 'three';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import { finishYMesh, makeYBuf, pushGround } from '../../render/ground-mesh';
-import { addSlabs, cellSlab, type Slab } from '../../render/slabs';
+import { addSlabs, type Slab } from '../../render/slabs';
 import { plankMat, stoneFloorMat, stoneWallMat } from '../../render/toon';
 import { TILE_HEIGHT } from '../../world/constants';
 import type { Tile } from '../../world/demo-chunk';
@@ -24,14 +24,14 @@ export const stoneFloorLayer:ChunkLayer = ({ group, terrain, chunk }) => {
 	});
 };
 
-/** Floor raised whole tile heights: a stone block per tile, walled at its sides. Raised land is the landforms'. */
-export const raisedFloorLayer:ChunkLayer = ({ group, chunk }) => {
-	const blocks:Slab[] = [];
-	chunk.forEachTile((tile, lx, lz) => {
-		if (!tile.blocked && tile.def !== 'stairs' && !TERRAIN[tile.def].land && tile.height > 0) {
-			blocks.push(cellSlab(chunk, lx, lz, 0, tile.height * TILE_HEIGHT));
-		}
-	});
+/** Floor raised whole tile heights: open floor that is not stairs or land. Raised land is the landforms'. */
+function isRaisedFloor(tile:Tile):boolean {
+	return !tile.blocked && tile.def !== 'stairs' && !TERRAIN[tile.def].land && tile.height > 0;
+}
+
+/** Floor raised whole tile heights: a stone block per tile, walled at its sides, and under the thin walls round it. */
+export const raisedFloorLayer:ChunkLayer = ({ group, terrain, chunk }) => {
+	const blocks:Slab[] = floorRects(terrain, chunk, isRaisedFloor).map(({ tile, bounds }) => ({ ...bounds, minY: 0, maxY: tile.height * TILE_HEIGHT }));
 	const wall = stoneWallMat();
 	const floor = stoneFloorMat();
 	addSlabs(group, [wall, wall, floor, floor, wall, wall], blocks, true);

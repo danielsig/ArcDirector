@@ -183,8 +183,12 @@ class Parser {
 	private statement():Syntax {
 		const t = this.peek();
 		const from = t.i;
-		if (t.kind === 'ident' && t.raw === 'let' && this.peek(1).kind === 'ident') {
-			this.eat();
+		// `Oakham.unrest = 3` as a statement keeps the value, as `let` does, rather than testing it.
+		const assigns = t.kind === 'ident' && this.peek(1).kind === 'dot' && this.peek(2).kind === 'ident' && this.peek(3).kind === 'eq' && this.peek(3).raw === '=';
+		if (assigns || (t.kind === 'ident' && t.raw === 'let' && this.peek(1).kind === 'ident')) {
+			if (!assigns) {
+				this.eat();
+			}
 			let name = this.eat().raw;
 			// A value kept on any ID: `let Oakham.unrest = 3`.
 			while (this.peek().kind === 'dot' && this.peek(1).kind === 'ident') {
@@ -778,7 +782,8 @@ class Parser {
 			return this.node({ type: 'lambda', params: [t.raw], body, from: t.i, to: body.to });
 		}
 		const ident = this.node({ type: 'ident', name: t.raw, from: t.i, to: t.end }) as Syntax & { type:'ident' };
-		if (!this.isVerb(t.raw) || (this.peek().kind === 'lp' && !this.peek().nl)) {
+		// A verb's name with a field is a value: `item.charges`, an item effect's copy, beside the verb `item`.
+		if (!this.isVerb(t.raw) || (this.peek().kind === 'lp' && !this.peek().nl) || this.peek().kind === 'dot') {
 			return ident;
 		}
 		// `loop { … }`, `if isHurt(me) { … }`, `go_to Keep`, `say "Hold the line"`, or a bare `wander`.

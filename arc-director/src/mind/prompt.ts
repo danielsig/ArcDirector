@@ -35,6 +35,8 @@ export type StablePrefixOpts = {
 	watchesWritable?:boolean;
 	/** `observe` is offered as a tool this thought. */
 	canObserve?:boolean;
+	/** Its watches read who owns what (`owner(Cart)`, `Bram owns Cart`): its world says (`transfers.getOwner`). */
+	canReadOwners?:boolean;
 	canSeeMap?:boolean;
 	/** Pictogram for the mind's own location. Used in the see_map hint. */
 	youSymbol?:string;
@@ -87,7 +89,7 @@ export function stablePrefix(
 		'The role is default work, not a cage. Harm, theft, and threats outrank it now — act.',
 	];
 	if (opts.includeWatches) {
-		lines.push(watchCheatSheet(opts.watchesWritable === true, opts.canObserve === true, verbs.has('go_to')));
+		lines.push(watchCheatSheet(opts.watchesWritable === true, opts.canObserve === true, verbs.has('go_to'), opts.canReadOwners === true));
 	}
 	if (opts.canRecallKnowledge) {
 		lines.push(knowledgeHint(verbs, opts.canObserve === true));
@@ -178,13 +180,17 @@ function compactArcInstructions(verbs:VerbRegistry, opts:StablePrefixOpts):strin
 	])];
 }
 
-/** `edit` names the standing-watch verbs. `observe` names the tool, only when it is offered. `goTo` names that verb in the crowd example. */
-function watchCheatSheet(edit:boolean, observe:boolean, goTo = false):string {
+/**
+ * `edit` names the standing-watch verbs. `observe` names the tool, only when it is offered. `goTo` names that verb in the
+ * crowd example. `owners`: the ownership functions, only where its world says who owns what.
+ */
+function watchCheatSheet(edit:boolean, observe:boolean, goTo = false, owners = false):string {
 	return [
 		'Watches are Arc expressions. Bindings: me, others, items, units (your roster, not others), landmarks, events, prev (when you last thought: prev.me, prev.secondsAgo, prev.verbs).',
 		edit && 'Standing: watch(name, expr) / unwatch(name).',
 		observe && 'One-shot: the observe tool evaluates any expr on what you can make out now, farther off than you see (distance(me, Cottage), count(others.filter(u => isNear(u, Cottage, 5))), isNear(Player, Cottage, 4)). Whoever it cannot make out, get closer to.',
 		WATCH_RELATIONS,
+		owners && 'Ownership: owner(Cart), me owns Hut.',
 		goTo && 'Crowd: doing(u, "go_to").',
 	].filter(Boolean).join(' ');
 }
@@ -399,7 +405,7 @@ function emitSentence(format:ArcFormat, tools:boolean):string {
  * Arc text layout: a verb's steps in braces after its call, a tab deeper, with `}` alone. On one line a small model
  * miscounts a run of `)))))`, nests the next command inside the last, or ends the run with a Python-style `:`.
  */
-const BLOCK_LAYOUT = 'A verb that contains steps takes them after its call in { }, one per line a tab deeper, and } alone: when(isHurt(me)) { … }, if (watch) { … } else { … }. let name = step keeps its result for a later if (name).';
+const BLOCK_LAYOUT = 'A verb that contains steps takes them after its call in { }, one per line a tab deeper, and } alone: when(isHurt(me)) { … }, if (watch) { … } else { … }. let name = step keeps its result for a later if (name). let Mill.sacks = Mill.sacks + 2 keeps a value on any name for later thoughts.';
 
 /** Last in the prefix so a copied Example is valid Arc, with no trailing sentence. */
 function arcExample(verbs:VerbRegistry, format:ArcFormat, chain:boolean):string | false {
@@ -604,6 +610,8 @@ export function volatileBlock(opts:{
 	lastResult?:ArcResult;
 	/** Articles for the names in a failed last result, shown under it. */
 	lastResultArticles?:string;
+	/** What it keeps with `let`, in its names (`Oakham.unrest = 4, Bram.traitor = true`): shown over its goals, so a later thought reads them. */
+	kept?:string;
 	goals?:Pick<Goal, 'text' | 'priority'>[];
 	/** The quests it gives or is on, one per line (`withQuests`). */
 	quests?:string;
@@ -649,10 +657,14 @@ export function volatileBlock(opts:{
 	if (opts.mentioned?.trim()) {
 		parts.push(`What you know about what was said:\n${opts.mentioned.trim()}`);
 	}
-	if (opts.goals && opts.goals.length > 0) {
-		const sorted = [...opts.goals].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+	const sorted = [...opts.goals ?? []].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+	const standing = [
+		opts.kept?.trim() && `Kept with let: ${opts.kept.trim()}`,
 		// A goal's later lines (an example in blocks) a tab in, under its bullet.
-		parts.push(`Goals (highest first):\n${sorted.map((g) => `- ${g.text.replaceAll('\n', '\n\t')}`).join('\n')}`);
+		sorted.length > 0 && `Goals (highest first):\n${sorted.map((g) => `- ${g.text.replaceAll('\n', '\n\t')}`).join('\n')}`,
+	].filter(Boolean).join('\n');
+	if (standing) {
+		parts.push(standing);
 	}
 	if (opts.quests?.trim()) {
 		parts.push(`Quests:\n${opts.quests.trim()}`);

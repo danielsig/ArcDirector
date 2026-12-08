@@ -9,6 +9,7 @@ import { Axes } from '../world/axes.js';
 import type { Vec } from '../world/world-types.js';
 import { internalsOf } from '../internals.js';
 import type { MemoryRecord } from '../memory/store.js';
+import type { ItemRow } from './carrying.js';
 import type { SeenObject } from './perception-types.js';
 
 type Ctx = { id:string };
@@ -191,7 +192,7 @@ describe('what sight makes out', () => {
 
 	it('finds nothing gone that it carries off itself', async () => {
 		const things:SeenObject[] = [{ id: 'Lute', point: [0, -2], tags: [] }];
-		const pockets:string[] = [];
+		const pockets:ItemRow[] = [];
 		const director = await scene(undefined, things).withInventory(() => ({ pockets })).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const look = ():string[] => {
@@ -200,9 +201,90 @@ describe('what sight makes out', () => {
 		};
 		look();
 		things.length = 0;
-		pockets.push('Lute');
+		pockets.push({ id: 'Lute', type: 'Lute' });
 		assert.deepEqual(look(), []);
 		director.dispose();
+	});
+
+	describe('notice rules', () => {
+		/**
+		 * Ada by an Oak, a Boulder, a Column and what is `more`, with what is in her bag; Woody with an Axe, Rocky with a
+		 * Pickaxe, and Gm, a gamemaster: trees by a watch (shorthand), rocks by callbacks with notes, pillars never.
+		 */
+		function woods(bag:string[], more:SeenObject[] = []) {
+			const points:Record<string, Vec> = { Ada: [0, 0], Woody: [0, 2], Rocky: [2, 2], Gm: [0, 0] };
+			const bags:{ readonly [id:string]:readonly string[] } = { Ada: bag, Woody: ['Axe'], Rocky: ['Pickaxe'] };
+			const things:SeenObject[] = [{ id: 'Oak', point: [0, -4], tags: ['tree'] }, { id: 'Boulder', point: [2, -4], tags: ['boulder', 'rock'], note: 'mossy' }, { id: 'Column', point: [-2, -4], tags: ['pillar'] }, ...more];
+			const rock = [{ when: ({ id }:Ctx) => !!bags[id]?.includes('Pickaxe'), note: 'ore in it' }, { when: ({ id }:Ctx) => !!bags[id]?.includes('Axe'), note: 'a seat' }];
+			return scene(points, things)
+				.withSight({ notice: { tree: 'isCarrying(me, "Axe")', rock, pillar: () => false } })
+				.withKernels(({ id }) => ({ me: dummyEntity(id), others: [], items: [dummyEntity('Oak', { tags: ['tree'] })], nearRadius: 5, inventory: () => (bags[id] ?? []).map((item) => dummyEntity(item)) }))
+				.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
+				.addCharacter('Woody', { mind: { rethinkingThreshold: 0 } })
+				.addCharacter('Rocky', { mind: { rethinkingThreshold: 0 } })
+				.addGamemaster('Gm');
+		}
+
+		it('sees a noticed thing only while its rule holds for the one looking, a gamemaster too', async () => {
+			const bag:string[] = [];
+			const director = await woods(bag).connect();
+			const sight = (id:string):string => String(director.senses.all.sight({ id }, (director.character(id) ?? director.gamemaster(id))!.mind!));
+			assert.doesNotMatch(sight('Ada'), /Oak|Boulder|Column/);
+			bag.push('Axe');
+			assert.match(sight('Ada'), /Oak 4 paces/, 'a watch, with no note');
+			assert.match(sight('Ada'), /Boulder \(mossy, a seat\)/, 'a later rule that holds, its note after the host\'s');
+			bag.push('Pickaxe');
+			assert.match(sight('Ada'), /Boulder \(mossy, ore in it\)/, 'the first rule that holds');
+			assert.doesNotMatch(sight('Ada'), /Column/);
+			assert.doesNotMatch(sight('Gm'), /Oak|Boulder|Column/, 'a gamemaster carries nothing');
+			director.dispose();
+		});
+
+		it('tells a gamemaster how many of each tag it does not notice, and find names them from what it sees; an NPC is told nothing', async () => {
+			const director = await woods([], [{ id: 'Elm', point: [0, -8], tags: ['tree'] }, { id: 'Ash', point: [0, -12], tags: ['tree'] }]).connect();
+			const gm = director.gamemaster('Gm')!.mind!;
+			const ada = director.character('Ada')!.mind!;
+			assert.match(String(director.senses.all.sight({ id: 'Gm' }, gm)), /\nHidden from you: 3 Tree, 1 Rock, 1 Pillar\. To work with any of them, first call the tool find\(kind\), before you write your Arc: it names them\. Only then can you remove or use them\.$/);
+			assert.doesNotMatch(String(director.senses.all.sight({ id: 'Ada' }, ada)), /Hidden/);
+			assert.equal(gm.canCallTool('find'), true);
+			assert.equal(ada.canCallTool('find'), false, 'offered to gamemasters only');
+			const sight = director.getSight()!;
+			const find = (args:unknown):string => sight.find(gm, { id: 'Gm' }, args);
+			assert.equal(find({ kind: 'Trees' }), 'Now seen: Oak 4 paces north of Ada; Elm 10 paces north of Ada; Ash 10 paces north of Ada.', 'nearest first, each from the nearest thing it sees');
+			assert.equal(gm.persona.names.resolve('Elm', false), 'Elm', 'it acts on them by name');
+			assert.equal(find({ kind: 'Rock', near: 'Rocky' }), 'Now seen: Boulder 5 paces north of Rocky.');
+			assert.equal(find({ kind: 'Rock', near: 'Bram' }), 'No Bram in your sight.');
+			assert.equal(find({ kind: 'Cloud' }), 'Nothing of that kind is hidden from you.');
+			sight.configure({ findLimit: 2 });
+			assert.equal(find({ kind: 'Tree', near: 'Woody' }), 'Now seen: Oak 5 paces north of Woody; Elm 10 paces north of Woody. …and 1 more Tree: find(kind=Tree, near=…) names those nearest another thing.');
+			director.dispose();
+		});
+
+		it('asks a watch rule over what features see, an item\'s kept values among them, without looking again', async () => {
+			const director = await woods(['Axe']).withItemBehaviors({ Lantern: { state: { oil: { start: 1, min: 0, max: 1, step: 1 } }, effects: {} } }).connect();
+			assert.match(String(director.senses.all.sight({ id: 'Ada' }, director.character('Ada')!.mind!)), /Oak 4 paces/);
+			director.dispose();
+		});
+
+		it('finds nothing gone or lost from sight that it only stops noticing', async () => {
+			const bag = ['Axe'];
+			const director = await woods(bag).connect();
+			const mind = director.character('Ada')!.mind!;
+			const look = ():string[] => {
+				director.senses.all.sight({ id: 'Ada' }, mind);
+				const told = mind.memory.noteSeen();
+				internalsOf(mind.memory).commitSeen();
+				return told;
+			};
+			assert.deepEqual(look(), []);
+			assert.equal(director.isMet('Ada', 'hasLostSight(me, Oak)'), false);
+			assert.ok(mind.persona.memory.all().some((r) => r.tags.includes('seen:Oak')));
+			bag.length = 0;
+			assert.deepEqual(look(), [], 'dropping the axe does not take the tree away');
+			assert.equal(director.isMet('Ada', 'hasLostSight(me, Oak)'), false);
+			assert.ok(mind.persona.memory.all().every((r) => !r.tags.includes('gone')));
+			director.dispose();
+		});
 	});
 
 	it('sees within a field of view where one is set, a character\'s own over the director\'s; all around without', async () => {
@@ -262,6 +344,22 @@ describe('what sight makes out', () => {
 		const sight = String(director.senses.all.sight({ id: 'Mira' }, director.collective('Hive')!.mind!));
 		assert.equal(sight.match(/FigureA/g)?.length, 2, sight);
 		assert.doesNotMatch(sight, /Stranger|\?/);
+		director.dispose();
+	});
+
+	it('marks what the mind owns and names other owners in its own names, and shows nothing of what no one owns', async () => {
+		const things:SeenObject[] = [{ id: 'Cottage', point: [10, -10], tags: [] }, { id: 'Cart', point: [-10, -10], tags: [] }, { id: 'Well', point: [0, 10], tags: [] }];
+		const owners:{ readonly [thing:string]:string } = { Cottage: 'Ada', Cart: 'Bo' };
+		const director = await scene({ Ada: [0, 0], Bo: [0, -3] }, things)
+			.withNames((observer, target) => (target.id === 'Bo' ? 'Carter' : target.id))
+			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
+			.connect();
+		director.world!.transfers = { transfer: () => () => undefined, getOwner: (thing) => owners[thing] };
+		const sight = String(director.senses.all.sight({ id: 'Ada' }, director.character('Ada')!.mind!));
+		assert.match(sight, /Cottage \(yours\)/, sight);
+		assert.match(sight, /Cart \(Carter's\)/, sight);
+		assert.match(sight, /Well(?! \()/, sight);
+		assert.doesNotMatch(sight, /\bBo\b/, sight);
 		director.dispose();
 	});
 });

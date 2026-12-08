@@ -4,6 +4,7 @@ import { add, distance as pointDistance, dot, sub } from '../world/vec.js';
 import { defaultLandmarkTier, groundAndFigure } from './ground.js';
 import { claimedOf, basicPluralize, builtinStringifiers } from './stringifiers.js';
 import { builtinLodLayers } from './lod.js';
+import { itemText } from './carrying.js';
 import { Bearing, BearingMode } from './perception-types.js';
 import type {
 	Sighting,
@@ -383,16 +384,18 @@ export function bearingPhrase(bearing:Bearing):string {
 }
 
 /**
- * ` (4/12 hp, foe Blade, looking angry, firing, carrying: Purse)`: health, the host's note, how it looks, what it is doing
- * and what it carries (last, its list running to the end), set apart so the name before them stays the only name.
+ * ` (Bram's, 4/12 hp, foe Blade, looking angry, firing, carrying: Purse)`: whose it is, health, the host's note, how it
+ * looks, what it is doing and what it carries (last, its list running to the end), set apart so the name before them
+ * stays the only name.
  */
 function detailsBit(obj:SeenObject):string {
 	const details = [
+		obj.owner?.trim() ?? '',
 		obj.hp !== undefined && obj.maxHP !== undefined ? `${obj.hp}/${obj.maxHP} hp` : '',
 		obj.note?.trim() ?? '',
 		obj.looks?.trim() ?? '',
 		obj.doing?.trim() ?? '',
-		obj.carrying?.length ? `carrying: ${obj.carrying.join(', ')}` : '',
+		obj.carryingText || obj.carrying?.length ? `carrying: ${obj.carryingText || obj.carrying!.map(itemText).join(', ')}` : '',
 	].filter(Boolean);
 	return details.length > 0 ? ` (${details.join(', ')})` : '';
 }

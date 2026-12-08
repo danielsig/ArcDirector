@@ -313,8 +313,14 @@ export function placesHelp(paths:readonly ArgPath[], kit?:{ has(verb:string):boo
 	return `only inside ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0] ?? 'nothing'}`;
 }
 
-/** Names a `let` may not take: what every watch already reads by name. */
-const BOUND = new Set([...RESERVED, 'landmarks', 'events', 'allUnits']);
+/** What every watch reads by name: no `let` or dial may take one. */
+export const BOUND_NAMES:ReadonlySet<string> = new Set([...RESERVED, 'landmarks', 'events', 'allUnits']);
+
+/**
+ * What an item behavior's effect calls the copy it runs for (`item.charges`, `withItemBehaviors`). Only those effects
+ * keep values on it (`let item.charges = …`); anywhere else such a `let` fails.
+ */
+export const EFFECT_ITEM = 'item';
 
 /** Whether a `let` names a value kept on an ID, `Oakham.unrest`, not a result its arc reads. */
 export function isKeptName(name:string):boolean {
@@ -326,8 +332,8 @@ function checkLets(arc:Arc):void {
 	for (const step of arc) {
 		// A value kept on an ID (`let Oakham.unrest = 3`) outlives its arc: it may be set again.
 		if (step.let !== undefined && !isKeptName(step.let)) {
-			if (!/^[a-z_]\w*$/.test(step.let) || BOUND.has(step.let)) {
-				throw new ArcError(`let ${step.let}: a name for a result is a new word starting in lowercase, not ${BOUND.has(step.let) ? 'one watches read' : 'that'}`);
+			if (!/^[a-z_]\w*$/.test(step.let) || BOUND_NAMES.has(step.let)) {
+				throw new ArcError(`let ${step.let}: a name for a result is a new word starting in lowercase, not ${BOUND_NAMES.has(step.let) ? 'one watches read' : 'that'}`);
 			}
 		}
 		for (const value of Object.values(step.args)) {

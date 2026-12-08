@@ -23,7 +23,7 @@ import { evaluateWho, lawMatches } from '../collective/who.js';
 import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcSession, type LastChoice } from '../arc/run.js';
 import { PriorityMindQueue, type MindQueue, type ThoughtReason, type ThoughtRow } from '../think/queue.js';
 import { FAILED_ARC_SCORE } from '../think/scheduler.js';
-import { callEach, type CharacterSpec, type CollectiveSpec, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type VerbCall, type VerbHandler } from './director-types.js';
+import { callEach, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type VerbCall, type VerbHandler } from './director-types.js';
 import { ModelRegistry, type LiveModel } from './model-registry.js';
 import type { ModelProvider } from './ModelProvider.js';
 import type { JsonValue } from '../json.js';
@@ -31,6 +31,7 @@ import type { MemoryJSON } from '../memory/store.js';
 import { checkAxes } from '../world/axes.js';
 import { OffersFeature } from '../world/OffersFeature.js';
 import type { HostWorld } from '../world/world-types.js';
+import type { Dial } from '../world/DialsFeature.js';
 import type { Feature, FeatureTick } from './Feature.js';
 import { GoalsFeature } from '../character/GoalsFeature.js';
 import { SeemsFeature } from '../mind/SeemsFeature.js';
@@ -40,7 +41,7 @@ import { Verbs } from './Verbs.js';
 import { WorldVerbsFeature } from '../world/WorldVerbsFeature.js';
 import { Runners, collectiveOf, ownMindOf } from './Runners.js';
 import { Dispatcher } from './Dispatcher.js';
-import { fit, Watches } from './Watches.js';
+import { isConditionMet, Watches } from './Watches.js';
 
 /** What `choose` is asking, and of whom: what `withChoose`'s sections read. */
 export interface ChooseAsk<TCtx = unknown> {
@@ -140,6 +141,12 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	private _time = 0;
 	private readonly _listeners:Listeners<TCtx> = { onLog: [], onStep: [], onThought: [], onAbortArc: [], onCommanderVacant: [] };
 
+	/**
+	 * Whether its minds think. False (a game's AI paused): `tick` still runs time, laws, programs, waits and moves, so a
+	 * player's own steps go on, but it neither connects on its own nor starts a thought, and what would wake one is dropped.
+	 */
+	public isThinking = true;
+
 	/** Its servers and models answered: thoughts run. Until then laws, programs and moves still run on every tick. */
 	public get connected():boolean {
 		return this._connected && !this._disposed;
@@ -194,6 +201,16 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		}
 	}
 
+	/** {@link wire}, its failure logged as `connect` logs it: how a director that does not think wires on its own. */
+	private wireOrLog():void {
+		try {
+			this.wire();
+		}
+		catch (err:unknown) {
+			this.log({ name: 'ArcDirector', message: err instanceof Error ? err.message : String(err) });
+		}
+	}
+
 	/** A setting the runners copied when they were wired changed (`Runners.rewire`). A running arc goes on; its next step sees the new kit. */
 	private rewire():void {
 		if (!this._wired) {
@@ -227,8 +244,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 
 	/**
 	 * `dt` game seconds pass: laws, programs, moves, sounds and talk run, and ready minds think once connected. Until
-	 * then it connects on its own (wiring the runners first) every 3 game seconds; what goes wrong goes to `onLog`, and
-	 * nothing runs while the runners cannot be wired. A `dt` of 0 or less (a paused game) does nothing.
+	 * then it connects on its own (wiring the runners first) every 3 game seconds, or only wires them while it is not
+	 * {@link isThinking}; what goes wrong goes to `onLog`, and nothing runs while the runners cannot be wired. A `dt` of 0 or less (a paused game) does nothing.
 	 */
 	public tick(dt:number):void {
 		if (this._disposed || !(dt > 0)) {
@@ -238,13 +255,18 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		const now = this._time;
 		if (!this._connected && !this._connecting && now >= this._retryAt) {
 			this._retryAt = now + RETRY_SECONDS;
-			void this.connect().catch(() => undefined);
+			if (this.isThinking) {
+				void this.connect().catch(() => undefined);
+			}
+			else {
+				this.wireOrLog();
+			}
 		}
 		if (!this._wired) {
 			return;
 		}
 		const watch = due(this._watchedAt, this._intervals.watch, now);
-		const think = due(this._thoughtAt ??= now, this._intervals.think, now);
+		const think = this.isThinking && due(this._thoughtAt ??= now, this._intervals.think, now);
 		if (watch) {
 			this._watchedAt = now;
 		}
@@ -514,7 +536,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * add their facts to the same line. An ask that fails (no reply, unreadable, empty) leaves the turns where they were.
 	 * Lookup budgets and repeat refusals still count every lookup made. `decide` answers before each ask (its mind and
 	 * how many lookups this thought has made); without it, every thought that looked something up keeps them.
-	 * `withLookupFacts(() => false)` keeps every lookup turn. A second call replaces the first.
+	 * `withLookupFacts(() => false)` keeps every lookup turn, as a thought does once a tool whose answers are kept whole
+	 * (`ToolSpec.isKeptWhole`) answered. A second call replaces the first.
 	 */
 	public withLookupFacts(decide:(round:LookupRound<TCtx>)=>boolean):this {
 		this._areLookupsKept = decide;
@@ -781,18 +804,25 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * collective sees as its laws do: through its commander, else through all its characters.
 	 */
 	public evaluate(id:string, expr:string):EvalResult {
+		const catalog = this.viewOf(id);
+		return catalog ? evaluate(expr, catalog) : { value: ABSENT, error: new ExprError(`${id} has no view of the world`) };
+	}
+
+	/**
+	 * Whether `condition` is met for character or collective `id` now: a watch as it sees the world, false where it does
+	 * not evaluate; a test of its context, false without one.
+	 */
+	public isMet(id:string, condition:Condition<TCtx>):boolean {
+		return isConditionMet(condition, this.contextOf(id), () => this.viewOf(id));
+	}
+
+	/** The watch-language view character or collective `id` has now, as {@link evaluate} reads it. */
+	private viewOf(id:string):Catalog | undefined {
 		const runner = this.character(id);
 		const ctx = runner?.context();
 		const kernels = runner && ctx !== undefined ? this._watches.kernelsFor(runner, ctx) : undefined;
 		const collective = runner ? undefined : this.collective(id);
-		const catalog = kernels ? buildCatalog(kernels) : collective && this._watches.catalog(collective.voice);
-		return catalog ? evaluate(expr, catalog) : { value: ABSENT, error: new ExprError(`${id} has no view of the world`) };
-	}
-
-	/** Whether watch `watch` is met for character or collective `id`, as it sees the world now: false where it does not evaluate. */
-	public isMet(id:string, watch:string):boolean {
-		const r = this.evaluate(id, watch);
-		return !r.error && fit(r.value) > 0;
+		return kernels ? buildCatalog(kernels) : collective && this._watches.catalog(collective.voice);
 	}
 
 	public withContext(fn:(id:string)=>TCtx | undefined):this {
@@ -847,6 +877,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 	/** What minds may look up as they think, by name: `withTools((t) => t.add('sniff', { description, parameters, handler }))`. */
 	public readonly tools = new Registry<ToolSpec<TCtx>>();
+	/** The dials minds tune, by name (`withDials`): what a kit's `dials` names. */
+	public readonly dials = new Registry<Dial<unknown>>(() => this.rewire());
 
 	/**
 	 * The director's layer of every mind's settings, under each mind's own: `withMind({ currency: 'gold' })`, merged into
@@ -966,8 +998,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 
 	/**
 	 * A gamemaster: a bodiless runner with a mind of its own that runs the game, commands and tells the characters' minds
-	 * (`commands` says whom), and keeps its gauges in view. Its id must be new among the runners. A spec without a `kit`
-	 * gets the gamemaster verbs this director registers (`addStockGamemaster`).
+	 * (`commands` says whom), and keeps its dials in view (`withDials`). Its id must be new among the runners. A spec
+	 * without a `kit` gets the gamemaster verbs this director registers (`addStockGamemaster`), and every dial.
 	 */
 	public addGamemaster(id:string, spec:GamemasterSpec<TCtx> = {}):this {
 		const runners = this._runners;
@@ -1071,17 +1103,18 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/**
-	 * Rebuild the runners from `toJSON`, under the specs added here. Before they are wired the save is kept, and they
-	 * are built from it then. A collective's characters come from the save, so ones that joined or died stay that way.
+	 * Rebuild the runners from `toJSON`, under the specs added here: at once where they are wired, which throws, leaving
+	 * none, as wiring does; else when they are. A collective's characters come from the save, so ones that joined or died
+	 * stay that way.
 	 */
 	public load(saved:DirectorJSON):void {
 		this._time = saved.time ?? this._time;
-		if (!this._wired) {
-			this._runners.stored = saved;
-			return;
+		this._runners.stored = saved;
+		if (this._wired) {
+			this._runners.clear();
+			this._wired = false;
+			this.wire();
 		}
-		this._runners.clear();
-		this._runners.wireAll(saved);
 	}
 
 	/**
@@ -1232,7 +1265,10 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	/** Start every ready thought, best first: each waits for a slot of its model, ranked there by its score. */
 	private drain(now:number):void {
 		const queue = this._queue;
-		if (!this._connected) {
+		if (!this.isThinking) {
+			this._readyThought.length = 0;
+		}
+		if (!this._connected || !this.isThinking) {
 			return;
 		}
 		// A rethink may wake a mind only while what remains of its program has an impact below its `rethinkingThreshold`, least impact first.

@@ -24,7 +24,7 @@ type Call = VerbCall<CharacterCtx>;
 export const GAME_VERBS = [...STOCK_VERBS, 'equip', 'unequip', 'emote'];
 
 /** What the player may do in every scene where it is registered. */
-const PLAYER_VERBS = [...GAME_VERBS, 'offer', 'sit', 'sleep', 'close', 'read', 'fish', 'take_quest'];
+const PLAYER_VERBS = [...GAME_VERBS, 'offer', 'sit', 'sleep', 'close', 'read', 'fish', 'take_quest', 'make'];
 
 /** The player's verbs: `PLAYER_VERBS`, and whatever its scene gives the rest. */
 export function playerKit(director:ArcDirector<CharacterCtx, GameObject>):Kit {

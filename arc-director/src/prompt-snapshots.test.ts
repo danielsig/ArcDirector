@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseArcText } from './arc/arc-parse.js';
+import { Channel } from './arc/Channel.js';
 import { STOCK_VERB_DEFS, STOCK_VERBS, VerbRegistry } from './arc/stock-verbs.js';
 import { arcJSONText } from './arc/wire.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from './collective/collective-verbs.js';
@@ -262,6 +263,7 @@ async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = fal
 			forest: { help: 'trees' },
 			harbor: { help: 'docks and boats', needs: ['coast'] },
 		}, factWords: { coast: 'the coast' }, shown: 12, naming } })
+		.withDials()
 		.withWorld(world)
 		.addCharacter('Guard', { identity: { role: 'Gate guard' } })
 		.addGamemaster('Gamemaster', { vantage: 'Player', mind: { rethinkingThreshold: 0, skipStrategic: true } })
@@ -388,7 +390,7 @@ describe('prompt snapshots', () => {
 		matchesSnapshot('quest-text', String(sent));
 	});
 
-	it('a gamemaster that builds: its places, the kinds it spawns, and its dials', async () => {
+	it('a gamemaster that builds: its places, the kinds it spawns, its dials, and the items it makes', async () => {
 		const sent = new Sent();
 		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
 		const craft = new SceneWorldbuilding(world, {
@@ -401,8 +403,11 @@ describe('prompt snapshots', () => {
 			dials: { wolf_hp: { min: 10, max: 80, value: 40, help: 'how hard wolves are to kill' }, weather: { options: ['clear', 'storm'], value: 'clear' }, night_wolves: { value: false } },
 		});
 		const built = await director('text', ['spawn(Bench, from=Well, toward=north, distance=3)'], sent)
-			.withVerbs((v) => v.addStockGamemaster())
+			.withVerbs((v) => v.addStockGamemaster().add('hurt', { args: { target: 'id', amount: 'number' }, help: 'takes that many hit points from them', channel: Channel.None }))
 			.withWorldbuilding(craft)
+			.withItemBehaviors({}, { makeItemKind: () => ({ ok: true }) })
+			.withDials((d) => craft.addDials(d))
+			.withRecipes({})
 			.withWorld(world)
 			.addCharacter('Guard', { identity: { role: 'Gate guard' } })
 			.addGamemaster('Gamemaster', { mind: { rethinkingThreshold: 0, skipStrategic: true } })

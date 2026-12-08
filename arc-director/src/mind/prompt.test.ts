@@ -355,6 +355,11 @@ describe('prompt split', () => {
 		assert.match(full, /the observe tool/);
 	});
 
+	it('names the ownership functions only where the world says who owns what', () => {
+		assert.equal(stablePrefix('Guard', identity, verbs, { includeWatches: true }).includes('Ownership:'), false);
+		assert.match(stablePrefix('Guard', identity, verbs, { includeWatches: true, canReadOwners: true }), /when you carry\. Ownership: owner\(Cart\), me owns Hut\./);
+	});
+
 	it('lists named watches and tells the model to add, edit, or remove', () => {
 		const user = volatileBlock({
 			senses: { environment: 'a glen' },

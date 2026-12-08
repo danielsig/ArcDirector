@@ -326,8 +326,8 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('keeps a thought\'s lookups as a line of facts, as withLookupFacts decides', async () => {
-		const play = async (opts:{ rounds?:number; summary?:(n:number)=>string; decide?:(round:lib.LookupRound<Ctx>)=>boolean } = {}):Promise<ChatRequest[]> => {
+	it('keeps a thought\'s lookups as a line of facts, as withLookupFacts decides, and every turn once a tool whose answers are kept whole answered', async () => {
+		const play = async (opts:{ rounds?:number; summary?:(n:number)=>string; decide?:(round:lib.LookupRound<Ctx>)=>boolean; isKeptWhole?:boolean } = {}):Promise<ChatRequest[]> => {
 			const asked:ChatRequest[] = [];
 			let summed = 0;
 			let looked = 0;
@@ -352,7 +352,7 @@ describe('ArcDirector', () => {
 				}, models: { fake: { maxParallel: 1 } } })
 				.withMind({ rethinkInterval: 100, arcFormat: 'text', toolRounds: opts.rounds ?? 1 })
 				.withVerbs((v) => v.addStock())
-				.withTools((t) => t.add('sniff', { description: 'Smell the air.', parameters: { type: 'object', properties: { what: { type: 'string' } } }, handler: () => 'smoke' }))
+				.withTools((t) => t.add('sniff', { description: 'Smell the air.', parameters: { type: 'object', properties: { what: { type: 'string' } } }, isKeptWhole: opts.isKeptWhole, handler: () => 'smoke' }))
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 				.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
 				.withContext((id) => ({ paragraph: scene(), id }))
@@ -396,6 +396,9 @@ describe('ArcDirector', () => {
 		const seen:number[] = [];
 		await play({ decide: ({ lookups }) => (seen.push(lookups), true) });
 		assert.deepEqual(seen, [1], 'it is told how many lookups were made');
+		const whole = await play({ isKeptWhole: true });
+		assert.equal(whole.length, 2, 'no ask');
+		assert.deepEqual(roles(whole[1]), ['system', 'user', 'assistant', 'tool', 'user'], 'the answer stays word for word');
 	});
 
 	it('tells onThought why each thought started: what woke it from the queue, or forced', async () => {
@@ -1246,6 +1249,22 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
+	it('runs time and a waiting step while not thinking, and neither connects nor starts a thought', async () => {
+		const calls:VerbCall<Ctx>[] = [];
+		const director = directorOf(calls)
+			.addCharacter('Watcher', { mind: {}, kit: KIT, goals: [{ text: 'Go to EastGate', priority: 1 }] })
+			.addCharacter('Player', { kit: { verbs: ['wait'] } });
+		director.isThinking = false;
+		let done:ArcResult | undefined;
+		void director.character('Player')!.enact(parseArcText('wait(2)', director.verbs)).then((result) => (done = result));
+		for (let t = 0; t < 4 && !done; t += 0.5) {
+			director.tick(0.5);
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		assert.deepEqual([done?.status, director.connected, director.character('Watcher')!.mind!.lastArc, calls.length], ['ok', false, undefined, 0]);
+		director.dispose();
+	});
+
 	it('chains any order, connect, tick with FakeProvider', async () => {
 		const calls:VerbCall<Ctx>[] = [];
 		const director = await directorOf(calls)
@@ -1870,15 +1889,15 @@ describe('ArcDirector', () => {
 	it('inventory gathers what formatInventory writes', async () => {
 		const bag = {
 			worn: {
-				head: 'Helmet',
-				torso: 'Tunic',
-				feet: 'Boots',
-				back: "Traveler'sPack",
-				'hands.left.held': 'Torch',
+				head: { id: 'Helmet', type: 'Helmet' },
+				torso: { id: 'Tunic', type: 'Tunic' },
+				feet: { id: 'Boots', type: 'Boots' },
+				back: { id: 'Pack', type: "Traveler'sPack" },
+				'hands.left.held': { id: 'Torch', type: 'Torch' },
 			},
 			purse: 22,
-			pockets: ['CottageKey'],
-			pack: { name: "Traveler'sPack", items: ['GoldCoin', 'ChestKey'] },
+			pockets: [{ id: 'CottageKey', type: 'CottageKey' }],
+			pack: { name: "Traveler'sPack", items: [{ id: 'GoldCoin', type: 'GoldCoin' }, { id: 'ChestKey', type: 'ChestKey' }] },
 		};
 		const director = await new ArcDirector<Ctx>()
 			.withWorld(OPEN_WORLD)

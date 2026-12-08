@@ -371,6 +371,23 @@ describe('scene play', () => {
 		assert.match(prompts[1], /Raider \([^)]*shooting\)/);
 	});
 
+	it('shows whose each owned thing is, and gives one by its owner changing', async () => {
+		const prompts:string[] = [];
+		const s:Scenario = {
+			me: { id: 'Ann' }, goal: 'g', thoughts: 1, seconds: 3,
+			others: { Mira: { away: 8, side: 'ahead' } },
+			things: { Cottage: { away: 6, side: 'left', owner: 'Ann' }, Cart: { away: 4, side: 'right', owner: 'Mira' } },
+			done: (w) => w.getOwner('Cottage') === 'Mira',
+		};
+		const { done } = await playScenario(s, model((req) => {
+			prompts.push(req.messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join(' '));
+			return req.thread ? 'give(item=Cottage, to=Mira)' : 'OK';
+		}));
+		assert.match(prompts[0], /Cottage \([^)]*yours/);
+		assert.match(prompts[0], /Cart \([^)]*Mira's/);
+		assert.ok(done, 'Mira owns the Cottage');
+	});
+
 	it('tells no mind of a sound whose maker it sees: sight says it already', async () => {
 		const prompts:string[] = [];
 		const s:Scenario = {

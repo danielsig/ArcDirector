@@ -5,8 +5,11 @@
 // The world: one interface, with parts that unlock verbs (`geometry`, `routes`, `transfers`, `useItem`, `getDescription`).
 export { Medium, RESERVED_TAGS } from './world/world-types.js';
 export { Formation, PlacePart, PersonaPart, Side, Turn } from './world/worldbuilding-types.js';
-export type { BoxShape, HostWorld, Outcome, Passage, Pose, RayHit, Shape, ShapePart, SphereShape, Transfer, Vec, WorldGeometry, WorldRoutes, WorldTransfers } from './world/world-types.js';
-export type { Against, BuildStep, CharacterKind, CharacterTemplate, Dial, Facing, GroundPlace, IsClear, Made, PlaceRow, Placement, Repel, RoomSpec, Settled, SpawnKind, Spot, Standing, ThingKind, Worldbuilding } from './world/worldbuilding-types.js';
+export type { BoxShape, HostWorld, ItemOutcome, Outcome, Passage, Pose, RayHit, Shape, ShapePart, SphereShape, Transfer, Vec, WorldGeometry, WorldRoutes, WorldTransfers } from './world/world-types.js';
+export type { Against, BuildStep, CharacterKind, CharacterTemplate, Facing, GroundPlace, IsClear, Made, PlaceRow, Placement, Repel, RoomSpec, Settled, SpawnKind, Spot, Standing, ThingKind, Worldbuilding } from './world/worldbuilding-types.js';
+export type { Dial } from './world/DialsFeature.js';
+export type { ValueSpec } from './world/value-spec.js';
+export type { ItemState } from './world/item-state.js';
 export { Axes } from './world/axes.js';
 export { WORLD_VERB_PART, type WorldPart } from './world/world-verbs.js';
 export { Deal } from './world/deal.js';
@@ -14,7 +17,7 @@ export { Deal } from './world/deal.js';
 // What a character perceives, as the host hands it over.
 export { Bearing, BearingMode } from './perception/perception-types.js';
 export type { Sighting, SeenObject, Sight } from './perception/perception-types.js';
-export type { Inventory } from './perception/carrying.js';
+export type { Inventory, ItemRow, ItemWords } from './perception/carrying.js';
 export type { HearingRange, Sound } from './perception/hearing.js';
 export { MapLabel } from './mind/map.js';
 export type { DrawMap, Landmark, MapDrawing, MapOptions, MapView, ServerCanvas } from './mind/map.js';
@@ -24,7 +27,7 @@ export type { TalkSense } from './mind/talk.js';
 export type { ExprEntity, ExprVal, NativeFn } from './expr/index.js';
 
 // Specs: who the characters are, and what they may do.
-export type { CharacterSpec, CollectiveSpec, GamemasterSpec, Gauge, Requirement, RunnerSpec, StandingChoice } from './director/director-types.js';
+export type { CharacterSpec, CollectiveSpec, GamemasterSpec, Requirement, RunnerSpec, StandingChoice } from './director/director-types.js';
 export type { Goal, Kit, KitSource } from './character/character-types.js';
 export type { LawSpec } from './arc/laws.js';
 export type { RegionSpec } from './director/RegionsFeature.js';

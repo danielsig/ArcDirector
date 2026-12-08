@@ -1,4 +1,5 @@
 import type { NamingText } from '../character/text-with-ids.js';
+import type { ItemState } from './item-state.js';
 import type { Axes } from './axes.js';
 import type { Deal } from './deal.js';
 
@@ -86,15 +87,30 @@ export interface Outcome {
 	reason?:NamingText;
 }
 
+/** What the world says to an item's state set ({@link HostWorld.setItemState}). */
+export interface ItemOutcome extends Outcome {
+	/** The id of the changed item: a new one where it left a stack. */
+	itemID?:string;
+}
+
 /**
  * One thing changing hands: picked up, put down, given, paid, traded or stolen. A thing is whatever the game lets
- * move: an item, gold, a house deed, a promise of work. What each name means is the game's call.
+ * move: an item, gold, a house (its owner, `WorldTransfers.getOwner`), a promise of work. What each name means is the
+ * game's call.
  */
 export interface Transfer<TEntity> {
-	/** The verb that moves it, which says who acts: `pick_up`, `drop`, `give`, `offer`, `steal` (`withStealing`), or the game's own. */
+	/**
+	 * The verb that moves it, which says who acts: `pick_up`, `drop`, `give`, `offer`, `steal` (`withStealing`),
+	 * `transfer` (a gamemaster's), `consume` (a copy an item behavior used up, `to: null`), `make` (a recipe: what it
+	 * spends `to: null`, what it makes `from: null`), or the game's own.
+	 */
 	verb:string;
-	/** The thing's id, as the model wrote it. Which one is meant depends on where it is, and that is the game's call. */
+	/** The item type (or gold, a house, …), by the name minds use. Which one is meant, without {@link itemID}, is the game's call. */
 	thing:string;
+	/** Which item moves, by the id of its row (`ItemRow.id`), where a mind's words named one. Omitted: any of `thing` that `from` holds. */
+	itemID?:string;
+	/** The values of an item this move makes (`from: null`). Omitted: its type's start values. */
+	state?:ItemState;
 	/**
 	 * What holds it now: a character, a chest, or the thing itself where it lies. For `pick_up`, the holder the model
 	 * named, else the one the character sees it in, else `find(thing)`. Null: nothing, so the move makes it (a quest's
@@ -249,7 +265,18 @@ export interface WorldTransfers<TEntity> {
 	 */
 	canSeeInventoryOf?(viewer:TEntity, holder:TEntity, distance:number | undefined):boolean | undefined;
 	/**
-	 * Make `move`, which `validateTransfer` allowed. Throw only on a real error: the rules are already checked.
+	 * Who owns `thing`, by id: of a thing nobody carries (a house, a plot, a cart), which changes hands by its owner
+	 * changing. A `give` or `offer` of a thing this answers for and the giver does not carry (`withInventory`) goes
+	 * straight to the deal, with no walk and no hand-over: only its owner may give it, `validateTransfer` still decides
+	 * (`only at the town hall`), and `transfer` makes the receiver its owner. Sight shows it to its owner as
+	 * `Cottage (yours)` and to everyone else as `Cart (Bram's)`, and watches read it as `owner(Cart)` and `Bram owns Cart`.
+	 * An id, as the library names the owner and tells it from the characters.
+	 * @returns `undefined` when no one owns it. Default: no one owns anything.
+	 */
+	getOwner?(thing:string):string | undefined;
+	/**
+	 * Make `move`, which `validateTransfer` allowed; for an owned thing nobody carries ({@link getOwner}), that is making
+	 * `move.to` its owner. Throw only on a real error: the rules are already checked.
 	 * @returns How to take it back. The library calls it only when a later move in the same deal fails, so the
 	 * deal moves whole or not at all.
 	 */
@@ -312,6 +339,14 @@ export interface HostWorld<TEntity, TPoint extends Vec = Vec, THit extends RayHi
 	 * @param target Already in reach of `character`.
 	 */
 	useItem?(character:TEntity, item:string, target?:string):Outcome;
+	/**
+	 * Give the item `itemID` in `holder` (a character, a chest, the item itself where it lies) the values `to`, in place of
+	 * the ones it holds, taking one off its stack first where it is stacked: a copy split off so gets an id of its own.
+	 * Unlocks item state (`ItemBehavior.state`). The game keeps `state` on its item through every move, split and save
+	 * (`Transfer.state` for one a move makes), and stacks only copies `isSameState` says are alike.
+	 * @returns The id of the changed item.
+	 */
+	setItemState?(holder:TEntity, itemID:string, to:ItemState):ItemOutcome;
 
 	// Parts
 	geometry?:WorldGeometry<TEntity, THit>;

@@ -9,7 +9,6 @@ import type { NameTarget } from '../character/NameBook.js';
 import type { PersonaSpec } from '../character/Persona.js';
 import type { FeelingLevels } from '../character/feeling.js';
 import type { SightField } from '../perception/sight.js';
-import type { Scalar } from '../json.js';
 import type { Goal, KitSource } from '../character/character-types.js';
 import type { LawSpec } from '../arc/laws.js';
 import type { MemoryRecord, MemorySharing } from '../memory/store.js';
@@ -83,6 +82,12 @@ export interface CharacterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 }
 
 /**
+ * A test of a character or collective: a watch, as it sees the world (`'isCarrying(me, "Axe")'`), or the game's own
+ * test of its context. `director.isMet(id, condition)` asks one.
+ */
+export type Condition<TCtx = unknown> = string | ((ctx:TCtx)=>boolean);
+
+/**
  * What doing `verb` needs of whoever does it: other fields are its args, matched by id or tag; `condition` a watch on
  * `me`, the doer; `reason` what it is told while that fails (else `needs <condition>`), ids in its own names.
  */
@@ -113,9 +118,6 @@ export interface CollectiveSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	leaverKeepsMemory?:(record:MemoryRecord, character:Character<TCtx>)=>boolean;
 }
 
-/** A measure of the game a gamemaster keeps an eye on (tension, wealth), read when it is asked. */
-export type Gauge = ()=>Scalar;
-
 /** Argument to `ArcDirector.addGamemaster(id, spec)`: a bodiless runner that runs the game and instructs its minds. */
 export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	/**
@@ -123,8 +125,6 @@ export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	 * character without a mind (the Player) but one `spawn` made (an extra). Default: all of those.
 	 */
 	canCommand?:(character:Character<TCtx>)=>boolean;
-	/** What it keeps an eye on, by name: shown in its prompt each thought, and read by its watches and laws (`tension > 5`). */
-	gauges?:Readonly<Record<string, Gauge>>;
 	/**
 	 * Whom or what it looks from, by name (`Player`): it sees what is around there, through every wall, with compass
 	 * bearings, and names the rest only as farther places; `me` in a placement is there. Default: nowhere, so it sees

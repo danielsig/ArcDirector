@@ -86,6 +86,8 @@ export type TerrainSample<S = unknown> = {
 	worldY:number;
 	blocked:boolean;
 	climbable:boolean;
+	/** On an open climb: how many whole tile heights it rises from its foot to its head, at least 1: how far a body steps up onto it, and down off it. */
+	climbLevels?:number;
 	wade:boolean;
 	/**
 	 * Where a tile is solid to bodies, as world XZ boxes, when that is less than the whole tile (a thin wall's boards, a
@@ -322,6 +324,7 @@ export class Terrain<S = unknown> {
 			worldY: over ?? y,
 			blocked: tile.blocked && over === undefined,
 			climbable: !!tile.climb && !tile.blocked,
+			climbLevels: tile.climb && !tile.blocked ? Math.max(1, Math.round((tile.climb.rise ?? this.tileHeight) / this.tileHeight)) : undefined,
 			wade: !!tile.wade && over === undefined,
 			solids: this.solidsAt(tile as TileType, at),
 		};
@@ -331,7 +334,8 @@ export class Terrain<S = unknown> {
 	 * Override to add solid boxes inside a blocked tile (a thin wall's boards). Default: an open climb's side strips, along
 	 * the long edges of each flight that runs along X or Z and rises more than `stepOver`, kept back `stairMouth` from an
 	 * open foot or head (inside the tile, or on an edge whose neighbor does not climb), and dropped inside another
-	 * flight's way (the inside of a corner). Else none: the whole tile. Asked once per tile, again after a chunk registers.
+	 * flight's way (the inside of a corner) and on an edge whose neighbor climbs to the same height (a flight several
+	 * tiles wide has its strips on its outer edges alone). Else none: the whole tile. Asked once per tile, again after a chunk registers.
 	 */
 	protected solidsOf(tile:TileType, at:TileCoord):readonly Bounds[] | undefined {
 		const climb = (tile as TileSpec<S>).climb;
@@ -343,6 +347,11 @@ export class Terrain<S = unknown> {
 		const open = (end:XZ):boolean => {
 			const edge = edgeOf(end);
 			return !edge || !this.spec({ tx: at.tx + SIDE_OFFSETS[edge].tx, tz: at.tz + SIDE_OFFSETS[edge].tz })?.climb;
+		};
+		/** Whether the tile `tx`, `tz` from this one climbs to its height: the same flight, wider. */
+		const isAlongside = (tx:number, tz:number):boolean => {
+			const next = this.spec({ tx: at.tx + tx, tz: at.tz + tz });
+			return !!next?.climb && !next.blocked && next.height === (tile as TileSpec<S>).height;
 		};
 		const flights = this.flightsAt(at);
 		const ways = flights.map(corridor);
@@ -359,9 +368,9 @@ export class Terrain<S = unknown> {
 			if (lo >= hi) {
 				return;
 			}
-			const sides = alongX
-				? [{ minX: lo, maxX: hi, minZ: way.minZ, maxZ: way.minZ + side }, { minX: lo, maxX: hi, minZ: way.maxZ - side, maxZ: way.maxZ }]
-				: [{ minX: way.minX, maxX: way.minX + side, minZ: lo, maxZ: hi }, { minX: way.maxX - side, maxX: way.maxX, minZ: lo, maxZ: hi }];
+			const sides = (alongX
+				? [way.minZ > 0 || !isAlongside(0, -1) ? { minX: lo, maxX: hi, minZ: way.minZ, maxZ: way.minZ + side } : undefined, way.maxZ < 1 || !isAlongside(0, 1) ? { minX: lo, maxX: hi, minZ: way.maxZ - side, maxZ: way.maxZ } : undefined]
+				: [way.minX > 0 || !isAlongside(-1, 0) ? { minX: way.minX, maxX: way.minX + side, minZ: lo, maxZ: hi } : undefined, way.maxX < 1 || !isAlongside(1, 0) ? { minX: way.maxX - side, maxX: way.maxX, minZ: lo, maxZ: hi } : undefined]).filter((s) => s !== undefined);
 			strips.push(...sides.filter((s) => !ways.some((w, j) => j !== i && w && inBounds(w, (s.minX + s.maxX) / 2, (s.minZ + s.maxZ) / 2))));
 		});
 		return strips.length > 0

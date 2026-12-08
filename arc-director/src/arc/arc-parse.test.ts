@@ -702,6 +702,12 @@ describe('one grammar: arcs', () => {
 		assert.throws(() => parseArcText('let me = wait()', verbs()), /let me/);
 	});
 
+	it('reads a value set on an ID as a statement as its let, and == there as a test', () => {
+		assert.deepEqual(parseArcText('Oakham.unrest = Oakham.unrest + 1', verbs()), parseArcText('let Oakham.unrest = Oakham.unrest + 1', verbs()));
+		assert.deepEqual(parseArcText('if (ok) {\n\tOakham.lord = Rolf\n}', verbs())[0].args.arc, [{ verb: 'test', args: { watch: 'Rolf' }, let: 'Oakham.lord' }]);
+		assert.deepEqual(parseArcText('Oakham.unrest == 3', verbs()), [{ verb: 'test', args: { watch: 'Oakham.unrest == 3' } }]);
+	});
+
 	it('writes bodies, if, let and choices back as it reads them, indented in block layout', () => {
 		const registry = crowd();
 		const text = 'let ok = pick_up(Key) ; if (ok) { go_to(Door) } else { say("It is locked.") } ; command(units) { loop { attack(Wolf) } }';

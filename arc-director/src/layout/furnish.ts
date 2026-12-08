@@ -4,7 +4,7 @@ import { cellAt, step, STEPS, type Cell } from './grid.js';
 /**
  * Furnishing by rules: a `Space` of plain grid cells (a room, a cave, a deck, a yard) and a `Furnishing` (groups of
  * the pieces that belong there, each arranged by its own `Mode`) give `PiecePlacement`s, the same for the same seed. Pieces
- * never overlap, keep apart, leave the ground before each way in clear with a way between them, and keep the ground a
+ * never overlap, keep apart, leave the ground before each way in and the step on from it clear with a way between them, and keep the ground a
  * body uses them from (`access`) reachable. Lengths are in cells; the game turns cells and facings into its own space.
  */
 
@@ -118,7 +118,7 @@ export class Floor {
 	private readonly _walls:ReadonlySet<number> | undefined;
 	private readonly _openings:ReadonlySet<number>;
 	private readonly _windows:ReadonlySet<number>;
-	/** Cells the space gave as blocked, cells something stands in (those too), and cells kept clear: before each way in, on a way a mode keeps, and where a body uses a thing from. */
+	/** Cells the space gave as blocked, cells something stands in (those too), and cells kept clear: the two steps in from each way in, on a way a mode keeps, and where a body uses a thing from. */
 	private readonly _blocked:ReadonlySet<number>;
 	private readonly _taken:Set<number>;
 	private readonly _kept = new Set<number>();
@@ -130,7 +130,8 @@ export class Floor {
 		[this._openings, this._windows, this._blocked] = [space.openings, space.windows ?? [], space.blocked ?? []].map((cells) => new Set(cells.map(keyOf)));
 		this._taken = new Set(this._blocked);
 		this._walls = space.walls && new Set(space.walls.map(keyOf));
-		this.keep(space.openings.flatMap((door) => STEPS.map((d) => step(door, d))));
+		// Two steps straight in from each way in, so nothing stands across the way a body comes in by.
+		this.keep(space.openings.flatMap((door) => STEPS.filter((d) => this._ground.has(keyOf(step(door, d)))).flatMap((d) => [step(door, d), step(door, d, 2)])));
 	}
 
 	/** `cells` of the ground are kept clear. One cut off from the first kept (a way in behind a counter across the room) is left out, so the rest can still be furnished. */

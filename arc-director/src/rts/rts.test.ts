@@ -57,6 +57,8 @@ class Game {
 	public readonly stored = new Map<string, Record<string, number>>();
 	public readonly hauling = new Map<string, [string, number]>();
 	public readonly techs:string[] = [];
+	/** Each side's rations, a policy. */
+	public readonly rations = new Map<string, string>();
 	private readonly _steering = new Map<string, Vec | null>();
 	private _spawned = 0;
 	public director!:ArcDirector<Ctx>;
@@ -196,10 +198,11 @@ class Game {
 		},
 		areAllies: (a, b) => [a, b].sort().join() === 'Gold,Red',
 		maxSupply: 50,
+		policies: { rations: { options: ['full', 'half'], requires: ['Granary'], help: 'what each unit eats', get: (side) => this.rations.get(side) ?? 'full', set: (side, value) => this.rations.set(side, value) } },
 	};
 }
 
-const COMMAND = { verbs: [...RTS_COMMANDER_VERBS, ...STOCK_CITY_VERBS] };
+const COMMAND = { verbs: [...RTS_COMMANDER_VERBS, ...STOCK_CITY_VERBS], dials: ['rations'] };
 
 /** Red: a commander, a town center, two workers, a barracks; a gold mine east. */
 async function start(game = new Game(), more:(g:Game)=>void = () => undefined, build:(d:ArcDirector<Ctx>)=>void = () => undefined):Promise<ArcDirector<Ctx>> {
@@ -228,7 +231,7 @@ async function start(game = new Game(), more:(g:Game)=>void = () => undefined, b
 		.addCollective('Red', {
 			commander: 'Chief',
 			// A game that caps nothing has no supply_ahead.
-			kit: { verbs: COMMAND.verbs.filter((v) => v !== 'supply_ahead' || Object.values(game.host.kinds).some((k) => (k.provides ?? 0) > 0)) },
+			kit: { dials: COMMAND.dials, verbs: COMMAND.verbs.filter((v) => v !== 'supply_ahead' || Object.values(game.host.kinds).some((k) => (k.provides ?? 0) > 0)) },
 			characters: { Chief: {}, ...Object.fromEntries(members.map(([id, w]) => [id, { tags: [w.kind] }])) },
 		});
 	for (const [id, w] of [...game.what].filter(([, { owner }]) => owner && owner !== 'Red')) {
@@ -470,6 +473,22 @@ describe('stock RTS verbs', () => {
 		const game = new Game();
 		const director = await start(game);
 		assert.match(showNamingText((await enact(director, 'Chief', 'gather(from=Gold, by=Hall)')).reason ?? ''), /not a worker: Hall/);
+		director.dispose();
+	});
+
+	it('runs a side by its policies: dials its commander tunes once the side has what they need, and its units read', async () => {
+		const refused = await start();
+		assert.match(showNamingText((await enact(refused, 'Chief', 'tune(rations, to=half)')).reason ?? ''), /needs Granary/);
+		refused.dispose();
+		const game = new Game();
+		const director = await start(game, (g) => g.add('Store', 'Granary', [-4, 0], 'Red'));
+		const rows = ():string => director.getDials()!.promptPart(director.collective('Red')!.mind)?.section ?? '';
+		assert.match(rows(), /\n- rations: full, takes full or half; what each unit eats$/);
+		assert.equal((await enact(director, 'Chief', 'tune(rations, to=half)')).status, 'ok');
+		assert.equal(game.rations.get('Red'), 'half');
+		assert.match(rows(), /- rations: half,/);
+		assert.equal(director.isMet('Brann', 'rations == "half"'), true);
+		assert.match(showNamingText((await enact(director, 'Chief', 'tune(rations, to=none)')).reason ?? ''), /rations takes full or half/);
 		director.dispose();
 	});
 

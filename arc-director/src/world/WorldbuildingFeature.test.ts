@@ -1,10 +1,12 @@
 import { sleep } from '../turn.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Channel } from '../arc/Channel.js';
 import { parseArcText } from '../arc/arc-parse.js';
 import type { Arc, ArcResult, StepArg } from '../arc/arc-types.js';
 import { showNamingText } from '../character/text-with-ids.js';
 import { ArcDirector } from '../director/ArcDirector.js';
+import { Feature } from '../director/Feature.js';
 import '../director/shortcuts.js';
 import { dummyEntity } from '../expr/natives.js';
 import type { ChatRequest, ChatResponse } from '../inference/provider.js';
@@ -13,7 +15,8 @@ import { SceneWorldbuilding, type SceneWorldbuildingSpec } from '../scenario/sce
 import { SceneWorld } from '../scenario/scene-world.js';
 import type { DirectorJSON } from '../director/ArcDirector.js';
 import type { Vec } from './world-types.js';
-import { PersonaPart, type CharacterKind, type CharacterTemplate, type Dial, type Settled, type ThingKind } from './worldbuilding-types.js';
+import { PersonaPart, type CharacterKind, type CharacterTemplate, type Settled, type ThingKind } from './worldbuilding-types.js';
+import type { Dial } from './DialsFeature.js';
 import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
 
 type Ctx = { id:string };
@@ -48,6 +51,7 @@ async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:Thing
 		.addFake({ chat: options.chat ?? (async () => ({ content: 'wait()', toolCalls: [] })) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withWorldbuilding(options.savedByGame ? Object.assign(craft, { isSavedByGame: () => true }) : craft, options)
+		.withDials((d) => craft.addDials(d))
 		.withDefaultKit({ verbs: ['say', 'wait'] })
 		.withWorld(world)
 		.withContext((id) => ({ id }))
@@ -69,7 +73,7 @@ async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:Thing
 }
 
 const reason = (result:ArcResult):string => showNamingText(result.reason ?? '');
-const dial = (craft:SceneWorldbuilding, name:string):unknown => craft.getDials()[name].get();
+const dial = (director:ArcDirector<Ctx, string>, name:string):unknown => director.dials.get(name)!.get('Gamemaster');
 
 /** `text` streamed to `director`'s gamemaster as a reply is written, a step more each time from the `first`th, as `written` has it, then finished. */
 async function streamTo(director:ArcDirector<Ctx, string>, text:string, first = 1, written = (steps:Arc, n:number):Arc => steps.slice(0, n)):Promise<void> {
@@ -330,7 +334,7 @@ describe('WorldbuildingFeature', () => {
 	});
 
 	it('undoes all that was made since it was marked, over several thoughts, a failed chain among them, and only that', async () => {
-		const { director, run, world, craft, journal } = await meadow();
+		const { director, run, world, journal } = await meadow();
 		const building = director.getWorldbuilding()!;
 		await run('spawn(Bench, from=Well, toward=north)');
 		assert.equal(building.canUndo, false, 'nothing is marked');
@@ -344,7 +348,7 @@ describe('WorldbuildingFeature', () => {
 		assert.equal(building.canUndo, true);
 		building.undo();
 		assert.equal(mind.lastResult, undefined, 'what its last step came to is gone');
-		assert.deepEqual([world.getPose('Bench1')?.point, world.find('Chest1'), world.find('Villager1'), director.character('Villager2'), dial(craft, 'wolf_hp')], [[0, -1], undefined, undefined, undefined, 40]);
+		assert.deepEqual([world.getPose('Bench1')?.point, world.find('Chest1'), world.find('Villager1'), director.character('Villager2'), dial(director, 'wolf_hp')], [[0, -1], undefined, undefined, undefined, 40]);
 		assert.deepEqual(journal().map((step) => step.args.ids), [['Bench1']]);
 		assert.equal(building.canUndo, false);
 		building.undo();
@@ -852,7 +856,9 @@ describe('WorldbuildingFeature', () => {
 			'- Tree: age 1 to 300, size small|large',
 			'- Guard (a character)',
 			'Nothing else can be made: asked for something not listed, build the closest listed kind instead and say what you made; if none is close, say so.',
-			'Dials you can tune (now, and what each takes):',
+		].join('\n'));
+		assert.equal(director.getDials()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section, [
+			'Dials you can tune (now, and what each takes; watches read them by name):',
 			'- rethink: every 3s, takes 3s to 3600s, never or default; how often minds rethink what they do with nothing to wake them; for= one alone',
 			'- wolf_hp: 40, takes 10 to 80',
 			'- weather: clear, takes clear or storm',
@@ -863,29 +869,29 @@ describe('WorldbuildingFeature', () => {
 	});
 
 	it('tunes a dial within its range or to one of its options, and says what it takes', async () => {
-		const { run, craft } = await meadow();
+		const { run, director } = await meadow();
 		assert.equal((await run('tune(wolf_hp, to=60)')).status, 'ok');
 		assert.match(reason(await run('tune(wolf_hp, to=200)')), /wolf_hp takes 10 to 80/);
 		assert.match(reason(await run('tune(weather, to=fog)')), /weather takes clear or storm/);
 		await run('tune(weather, to=storm)');
-		assert.deepEqual([dial(craft, 'wolf_hp'), dial(craft, 'weather')], [60, 'storm']);
+		assert.deepEqual([dial(director, 'wolf_hp'), dial(director, 'weather')], [60, 'storm']);
 	});
 
 	it('snaps a stepped dial, refuses an empty value, and switches one on and off', async () => {
-		const { run, craft } = await meadow();
+		const { run, director } = await meadow();
 		await run('tune(guards, to=2.6)');
-		assert.equal(dial(craft, 'guards'), 3);
+		assert.equal(dial(director, 'guards'), 3);
 		assert.match(reason(await run('tune(guards, to="")')), /guards takes whole 0 to 5/);
-		assert.equal(dial(craft, 'guards'), 3);
+		assert.equal(dial(director, 'guards'), 3);
 		await run('tune(night_wolves, to=true)');
-		assert.equal(dial(craft, 'night_wolves'), true);
+		assert.equal(dial(director, 'night_wolves'), true);
 		await run('tune(night_wolves, to=off)');
-		assert.equal(dial(craft, 'night_wolves'), false);
+		assert.equal(dial(director, 'night_wolves'), false);
 		assert.match(reason(await run('tune(night_wolves, to=maybe)')), /night_wolves takes true or false/);
 	});
 
 	it('reads a dial of the game\'s own type with its parse, and refuses what it cannot read with what it takes', async () => {
-		const { run, craft } = await meadow();
+		const { run, director } = await meadow();
 		let minutes = 360;
 		const clock:Dial<number> = {
 			get: () => minutes,
@@ -893,7 +899,7 @@ describe('WorldbuildingFeature', () => {
 			parse: (text) => (/^(\d\d?):(\d\d)$/.test(text) ? Number(text.split(':')[0]) * 60 + Number(text.split(':')[1]) : undefined),
 			takes: 'a time like 18:30',
 		};
-		(craft.getDials() as Record<string, Dial<unknown>>).dusk = clock;
+		director.withDials((d) => d.add('dusk', clock));
 		assert.equal((await run('tune(dusk, to="18:30")')).status, 'ok');
 		assert.equal(minutes, 1110);
 		assert.match(reason(await run('tune(dusk, to=evening)')), /dusk takes a time like 18:30/);
@@ -906,7 +912,7 @@ describe('WorldbuildingFeature', () => {
 		assert.equal((await run('tune(rethink, to=30s, for=Mira)')).status, 'ok');
 		assert.equal((await run('tune(rethink, to=never, for=Tom)')).status, 'ok');
 		assert.deepEqual([every('Mira'), every('Hive'), every('Gamemaster')], [30, null, 3]);
-		const row = ():string | undefined => director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section?.split('\n').find((line) => line.startsWith('- rethink'));
+		const row = ():string | undefined => director.getDials()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section?.split('\n').find((line) => line.startsWith('- rethink'));
 		assert.match(row() ?? '', /^- rethink: every 3s, .*; for= one alone \(Mira every 30s, Hive never\)$/);
 		assert.equal((await run('tune(rethink, to=2min)')).status, 'ok');
 		assert.deepEqual([every('Mira'), every('Hive'), every('Gamemaster')], [120, 120, 120], 'for all, each one\'s own gone');
@@ -994,13 +1000,54 @@ describe('WorldbuildingFeature', () => {
 		const save = director.toJSON();
 		assert.deepEqual((save.features!.worldbuilding as unknown as WorldbuildingJSON).steps.map((s) => s.verb), ['spawn', 'tune', 'spawn']);
 		const again = await meadow(save);
-		assert.deepEqual([again.at('Bench1'), again.world.find('Chest1'), dial(again.craft, 'wolf_hp')], [[0, -2], undefined, 30]);
+		assert.deepEqual([again.at('Bench1'), again.world.find('Chest1'), dial(again.director, 'wolf_hp')], [[0, -2], undefined, 30]);
 		assert.ok(again.director.character('Villager1')?.mind, 'the spawned villager is back with its mind');
 		assert.equal(again.world.find('Villager1'), 'Villager1');
 		// Chest1 was taken away before the save: a new chest is Chest2, so no memory of the old one passes to it.
 		await again.run('spawn(Chest, from=Well)');
 		assert.equal(again.world.find('Chest2'), 'Chest2');
 		assert.equal(again.world.find('Chest1'), undefined);
+	});
+
+	it('journals once what another feature makes after a wait, replayed or live, though one is made while a replay waits', async () => {
+		/** Raises a banner a beat after it is asked, as a maker that awaits its work. */
+		class Banners extends Feature<Ctx> {
+			public readonly raised:string[] = [];
+			public override install():void {
+				this.director.withVerbs((v) => v.add('raise', { args: { banner: 'string' }, help: 'raise a banner', channel: Channel.None, handler: async (call) => {
+					await new Promise((resolve) => setImmediate(resolve));
+					const banner = String(call.args.banner);
+					this.raised.push(banner);
+					return this.reportChange(call, { ok: true, undo: () => this.raised.splice(this.raised.indexOf(banner), 1) }, { act: `raised ${banner}` });
+				} }));
+			}
+		}
+		const build = async (save?:DirectorJSON) => {
+			const banners = new Banners();
+			const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
+			const director = await new ArcDirector<Ctx, string>()
+				.addFake()
+				.withVerbs((v) => v.addStock().addStockGamemaster())
+				.addFeature(banners)
+				.withWorldbuilding(new SceneWorldbuilding(world, { places: [], kinds: {} }), {})
+				.withWorld(world)
+				.withContext((id) => ({ id }))
+				.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
+				.addGamemaster('Gamemaster', { kit: { verbs: ['raise'] } })
+				.connect();
+			const run = (text:string):Promise<ArcResult> => director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs));
+			if (save) {
+				director.load(save);
+			}
+			return { director, banners, run, verbs: () => director.getWorldbuilding()!.journal.map((step) => `${step.verb} ${String(step.args.banner)}`) };
+		};
+		const first = await build();
+		assert.equal((await first.run('raise(banner=Red)')).status, 'ok');
+		const again = await build(first.director.toJSON());
+		const live = again.run('raise(banner=Blue)');
+		await live;
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual([again.banners.raised, again.verbs()], [['Red', 'Blue'], ['raise Red', 'raise Blue']]);
 	});
 
 	it('adds the character of a kind the game saves itself, leaving its body to the game', async () => {
@@ -1017,11 +1064,11 @@ describe('WorldbuildingFeature', () => {
 		const director = await new ArcDirector<Ctx, string>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockGamemaster())
-			.withWorldbuilding({ getDials: () => ({}), getKinds: () => ({}), spawn: () => ({ ok: true }) })
+			.withWorldbuilding({ getKinds: () => ({}), spawn: () => ({ ok: true }) })
 			.withWorld(world)
 			.withContext((id) => ({ id }))
 			.addGamemaster('Gamemaster')
 			.connect();
-		assert.deepEqual(['spawn', 'tune', 'move', 'dig'].map((verb) => director.verbs.has(verb)), [true, true, false, false]);
+		assert.deepEqual(['spawn', 'move', 'dig', 'tune', 'item'].map((verb) => director.verbs.has(verb)), [true, false, false, false, false]);
 	});
 });

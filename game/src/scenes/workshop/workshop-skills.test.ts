@@ -53,6 +53,8 @@ async function workshop(vantage?:string, land?:LandSurveyOptions):Promise<{ dire
 		.withEmotes(emoteHost(host))
 		.withWorld(gameWorld(host))
 		.withWorldbuilding(craft, land && { land })
+		.withDials()
+		.withItemBehaviors({}, craft)
 		.withSkills((s) => Object.entries(WORKSHOP_SKILLS).reduce((skills, [name, skill]) => skills.add(name, skill), s))
 		.withTalk({ inRange: (a, b) => inTalkRange(world, a, b), others: (id) => talkOthers(world, id), onSpoke: (utterance) => onSpoke(host, utterance) })
 		.addCharacter('Player', {})
@@ -148,7 +150,8 @@ describe('workshop skills', () => {
 		world.terrain.chunks.forEach((chunk) => world.terrain.load(chunk));
 		assert.equal(world.objects.filter((go) => go.id === 'CottageDoor' || go.name === 'CottageDoor').length, 1, 'one door');
 		// Furnished at its middle, nothing in it stands on another thing, and all stay inside.
-		await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Table, in=Cottage)\nspawn(Bed, in=Cottage)\nspawn(Chest, in=Cottage)\nspawn(Chair, in=Cottage)', director.verbs));
+		const furnished = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Table, in=Cottage)\nspawn(Chest, in=Cottage)\nspawn(Chair, in=Cottage)', director.verbs));
+		assert.equal(furnished.status, 'ok', showNamingText(furnished.reason ?? ''));
 		syncFurniture(world);
 		const inside = findObject(world, 'Cottage')!.getComponent(Interior)!.bounds;
 		// The house comes furnished by the kit's dressing too: what was put in keeps clear of that as well.
@@ -158,7 +161,7 @@ describe('workshop skills', () => {
 		const boxes = [...spots.map((spot) => ({ name: spot.name, x: spot.x, z: spot.z, ...PROP_FOOTPRINT[spot.prop]! })), { name: 'CottageChest1', x: chest.x, z: chest.z, w: 0.7, d: 0.48 }];
 		const isApart = (a:typeof boxes[number], b:typeof boxes[number]):boolean => Math.abs(a.x - b.x) * 2 >= Math.min(a.w, a.d) + Math.min(b.w, b.d) - 0.01 || Math.abs(a.z - b.z) * 2 >= Math.min(a.w, a.d) + Math.min(b.w, b.d) - 0.01;
 		const put = boxes.filter((box) => box.name?.startsWith('Cottage'));
-		assert.equal(put.length, 5, 'the bed put in first, and these four');
+		assert.equal(put.length, 4, 'the bed put in first, and these three');
 		assert.ok(put.every((a) => boxes.every((b) => a === b || isApart(a, b))), 'none on another thing');
 		// Nothing goes over its walls: ground painted there is turned down, by the house's name.
 		const paving = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Paving, in=Cottage, width=10, depth=10)', director.verbs));

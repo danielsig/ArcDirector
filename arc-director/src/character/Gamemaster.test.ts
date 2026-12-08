@@ -15,17 +15,21 @@ import { evaluate } from '../expr/eval.js';
 import { sleep } from '../turn.js';
 import { Axes } from '../world/axes.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
+import type { ChatRequest } from '../inference/provider.js';
 
 type Ctx = { id:string };
 
 const CHARACTERS = ['Mira', 'Rolf', 'Player'];
 
-/** A glen with Mira and Rolf, who think, the Player, who does not, and a gamemaster over them. */
-async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:VerbCall<Ctx>[]; reply?:string } = {}):Promise<ArcDirector<Ctx>> {
+/** A glen with Mira and Rolf, who think, the Player, who does not, and a gamemaster over them; every request is kept in `asked`. */
+async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:VerbCall<Ctx>[]; reply?:string; asked?:ChatRequest[] } = {}):Promise<ArcDirector<Ctx>> {
 	return new ArcDirector<Ctx>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
-		.addFake({ chat: async () => ({ content: opts.reply ?? 'wait()', toolCalls: [] }) })
+		.addFake({ chat: async (req) => {
+			opts.asked?.push(req);
+			return { content: opts.reply ?? 'wait()', toolCalls: [] };
+		} })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withDefaultKit({ verbs: ['go_to', 'say', 'wait', 'set_identity'] })
 		.withContext((id) => ({ id }))
@@ -145,23 +149,17 @@ describe('Gamemaster', () => {
 		assert.equal(director.character('Mira')!.activeVerbs().get('set_identity')?.args.who, undefined);
 	});
 
-	it('keeps gauges in its prompt and its watches', async () => {
-		let tension = 3;
-		const director = await glen({ gauges: { tension: () => tension } });
+	it('tells its prompt it has no body, and lists whom it commands', async () => {
+		const director = await glen();
 		const gamemaster = director.gamemaster('Gamemaster')!;
-		assert.equal(director.isMet('Mira', 'tension > 2'), false, 'no one else reads its gauges');
-		const catalog = director.catalogOf(gamemaster, { id: 'Gamemaster' })!;
-		assert.ok(catalog.names.has('tension'));
-		assert.match(gamemaster.promptSection(gamemaster.mind), /Gauges: tension 3\./);
 		assert.ok(gamemaster.promptSection(gamemaster.mind).startsWith('You have no body: you cannot walk, carry or use things yourself; you build and direct the world.\n'));
-		tension = 7;
-		assert.match(gamemaster.promptSection(gamemaster.mind), /Gauges: tension 7\./);
 		assert.match(gamemaster.promptSection(gamemaster.mind), /\| Mira \|/);
 		assert.doesNotMatch(gamemaster.promptSection(gamemaster.mind), /\| Player \|/);
 	});
 
-	it('keeps values on any ID with let, read by its watches and saved', async () => {
-		const director = await glen();
+	it('keeps values on any ID with let, read by its watches, shown to its next thought and saved', async () => {
+		const asked:ChatRequest[] = [];
+		const director = await glen({}, { asked, reply: 'pass()' });
 		const gamemaster = director.gamemaster('Gamemaster')!;
 		const ran = await gamemaster.enact(parseArcText('let Oakham.unrest = 3\nlet Mira.mood = "sour"', director.verbs));
 		assert.equal(ran.status, 'ok');
@@ -175,6 +173,33 @@ describe('Gamemaster', () => {
 		const again = await glen();
 		again.load(director.toJSON());
 		assert.deepEqual(again.gamemaster('Gamemaster')!.kept, { Oakham: { unrest: 3 }, Mira: { mood: 'sour' } });
+		// A thing is kept by its id.
+		gamemaster.kept.Oakham.lord = 'Rolf';
+		await gamemaster.mind.tick(1);
+		const user = asked.find((req) => req.thread === 'Gamemaster')?.messages.find((m) => m.role === 'user')?.content;
+		assert.match(String(user), /^Kept with let: Oakham\.unrest = 3, Oakham\.lord = Rolf, Mira\.mood = "sour"$/m);
+		assert.equal((await gamemaster.enact(parseArcText('let Oakham.unrest = 0\nlet Mira.sour = false', director.verbs))).status, 'ok', 'a falsy value is kept too');
+		assert.deepEqual([read('Oakham.unrest'), read('Mira.sour')], [0, false]);
+	});
+
+	it('keeps a thing named bare with let, read back as that thing', async () => {
+		const director = await glen();
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		assert.equal((await gamemaster.enact(parseArcText('let Oakham.lord = Rolf', director.verbs))).status, 'ok');
+		assert.deepEqual(gamemaster.kept, { Oakham: { lord: 'Rolf' } });
+		const catalog = director.catalogOf(gamemaster, { id: 'Gamemaster' })!;
+		assert.deepEqual(['Oakham.lord == Rolf', 'Oakham.lord is Rolf', 'Oakham.lord != Mira', 'Oakham.lord == "Rolf"'].map((expr) => evaluate(expr, catalog).value), [true, true, true, false].map((value) => ({ kind: 'bool', value })));
+	});
+
+	it('refuses with let a name it knows nothing by, and keeps the same word in quotes as text', async () => {
+		const director = await glen();
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		const refused = await gamemaster.enact(parseArcText('let Oakham.lord = Grimbold', director.verbs));
+		assert.equal(refused.status, 'failed');
+		assert.match(String(refused.reason), /let Oakham\.lord: you know of no Grimbold \(text goes in quotes: "Grimbold"\)/);
+		assert.deepEqual(gamemaster.kept, {});
+		assert.equal((await gamemaster.enact(parseArcText('let Oakham.lord = "Grimbold"', director.verbs))).status, 'ok');
+		assert.deepEqual(gamemaster.kept, { Oakham: { lord: 'Grimbold' } });
 	});
 
 	it('defines macros and named queries of its own, calls one in the reply that defines it, and saves them', async () => {
@@ -308,6 +333,29 @@ describe('a gamemaster\'s orders', () => {
 		assert.equal((await enact(director, 'script(rounds) { command(Mira) { go_to(Well) } ; wait(1s) }')).status, 'ok');
 		await ticks(director, 25);
 		assert.ok(calls.filter((call) => call.character.id === 'Mira').length >= 2, 'again each round');
+	});
+
+	it('read what it keeps, as nothing else the one it commands runs does, and after a load too', async () => {
+		const calls:VerbCall<Ctx>[] = [];
+		const director = await glen({}, { calls });
+		await enact(director, 'let Oakham.unrest = 4');
+		assert.equal((await enact(director, 'command(Mira) { when(Oakham.unrest > 3) { go_to(Well) } }')).status, 'ok');
+		await ticks(director, 5);
+		assert.deepEqual(calls.map((call) => [call.character.id, call.verb, call.args.target]), [['Mira', 'go_to', 'Well']]);
+		assert.equal(director.isMet('Mira', 'Oakham.unrest > 3'), false, 'not her own watches');
+		assert.deepEqual(reads(director, 'Mira', 'Oakham.unrest'), { kind: 'absent' });
+		const mira = director.character('Mira')!;
+		void mira.enact(parseArcText('when(Oakham.unrest > 3) { go_to(Mill) }', director.verbs));
+		await ticks(director, 5);
+		assert.ok(!calls.some((call) => call.args.target === 'Mill'), 'not an Arc of her own');
+		await enact(director, 'let Oakham.unrest = 2');
+		await enact(director, 'command(Mira) { wait(until=Oakham.unrest > 3) && go_to(Gate) }');
+		await ticks(director, 3);
+		const again = await glen({}, { calls });
+		again.load(director.toJSON());
+		await enact(again, 'let Oakham.unrest = 5');
+		await ticks(again, 5);
+		assert.ok(calls.some((call) => call.character.id === 'Mira' && call.args.target === 'Gate'));
 	});
 
 	it('run from its laws though its last arc failed and nothing may wake it', async () => {

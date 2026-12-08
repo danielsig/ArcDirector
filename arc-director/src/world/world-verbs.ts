@@ -9,7 +9,9 @@ import { internalsOf } from '../internals.js';
 import { SightFeature } from '../perception/SightFeature.js';
 import { dummyEntity } from '../expr/natives.js';
 import type { Mover } from './mover.js';
-import { bundleText, isEmpty, offerText } from './offers.js';
+import { bundleText, isEmpty, offerText, type Offer } from './offers.js';
+import { isSameState } from './item-state.js';
+import { moveOfRow } from '../perception/carrying.js';
 import { axesOf, inLineOfSight, inReach, poseOf, reachTo } from './lookup.js';
 import { awayGoal, scout, type Scouted } from './route.js';
 import { checkDeal, settleDeal } from './deal.js';
@@ -107,7 +109,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		const verdict = world.transfers?.canPickUp && (character === undefined || from === undefined ? false : world.transfers.canPickUp(character, item, from));
 		const seen = verdict === undefined ? seenBy(director, call) : undefined;
 		return verdict ?? (seen
-			? seen.some((o) => (o.id === item && (fromID === item ? o.attachMode !== 'in' : o.attachedTo === fromID)) || (o.id === fromID && o.carrying?.includes(item)))
+			? seen.some((o) => (o.id === item && (fromID === item ? o.attachMode !== 'in' : o.attachedTo === fromID)) || (o.id === fromID && o.carrying?.some((row) => row.id === item || row.type === item)))
 			: inLineOfSight(world, call.character.id, fromID));
 	};
 	/** The acting character and the thing `id` names (when given), or why the verb fails. `what` names it in the failure. */
@@ -128,12 +130,16 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		const found = resolve(call, id, 'character');
 		return failed(found) || director.character(id) ? found : fail(call.verb, (name) => `${name(id)} is not a character`);
 	};
+	/** The move of the item `word` names, held by `holderID`, in a step of `call`'s: the row its mind is shown as that (`WorldVerbsFeature.rowOf`). */
+	const moveOf = (call:VerbCall<TCtx>, word:string, holderID:string, move:Omit<Transfer<unknown>, 'thing'>):Transfer<unknown> => moveOfRow(internalsOf(director).worldVerbs.rowOf(call.runner, word, holderID), word, move);
+	/** What `move` moves, as the mind of the one that made it reads it: its book's name for the item, else its type. */
+	const called = (call:VerbCall<TCtx>, move:Transfer<unknown>):string => (move.itemID && call.runner.mind?.persona.names.peek(move.itemID)) || move.thing;
 	const take = async (call:VerbCall<TCtx>, item:string, fromID:string, found:Found, unseen:NamingText):Promise<ArcResult | undefined> => {
-		if (!canPickUp(call, item, fromID)) {
+		const move = [moveOf(call, item, fromID, { verb: call.verb, from: found.target, to: found.character })];
+		if (!canPickUp(call, move[0].itemID ?? item, fromID)) {
 			return fail(call.verb, unseen);
 		}
-		const move = [{ verb: call.verb, thing: item, from: found.target, to: found.character }];
-		const refused = checkDeal(world, move);
+		const refused = checkDeal(director, move);
 		if (refused) {
 			return fail(call.verb, refused);
 		}
@@ -141,17 +147,48 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		if (near.status !== 'ok') {
 			return near;
 		}
-		const done = settleDeal(world, move);
+		const done = settleDeal(director, move);
 		return done.ok ? undefined : outcome(call.verb, done);
 	};
 	/** One trade, gift or payment, remembered by every mind. Recall is how they read this ledger. */
 	const ledger = (text:(name:(id:string)=>string)=>string, tags:string[]):void => {
 		director.pushEvent({ kind: 'Ledger', text, tags: ['ledger', ...tags], remember: true });
 	};
-	/** `bundle` handed from `from` to `to` in a trade, one move per thing. */
-	const handOver = (from:unknown, to:unknown, bundle:CountMap):Transfer<unknown>[] => Object.entries(bundle)
+	/** `bundle` handed from `from` to `to` in a trade, one move per thing: by the row `rows` holds under its name, else by type. */
+	const handOver = (from:unknown, to:unknown, bundle:CountMap, rows:Offer['rows'] = {}):Transfer<unknown>[] => Object.entries(bundle)
 		.filter(([, quantity]) => quantity > 0)
-		.map(([thing, quantity]) => ({ verb: 'offer', thing, from, to, quantity }));
+		.map(([thing, quantity]) => moveOfRow(rows[thing], thing, { verb: 'offer', from, to, quantity }));
+	/**
+	 * The row each name of `give` means to `call`'s mind among its own rows, and of `get` among those it is shown `to`
+	 * carries: an offer's as posted. None found, none given.
+	 */
+	const posted = (call:VerbCall<TCtx>, give:CountMap, get:CountMap, to?:string):Offer['rows'] => {
+		const rows = Object.fromEntries([...thingsOf(give).map((thing) => [thing, call.character.id]), ...to ? thingsOf(get).map((thing) => [thing, to]) : []].flatMap(([thing, holder]) => {
+			const row = internalsOf(director).worldVerbs.rowOf(call.runner, thing, holder);
+			return row ? [[thing, row]] : [];
+		}));
+		return Object.keys(rows).length > 0 ? rows : undefined;
+	};
+	/**
+	 * Whether `holderID` hands over every one of `things` by its owner changing: each a thing nobody carries (a house, a
+	 * cart) that `transfers.getOwner` answers for and it does not carry (`withInventory`), which needs no walk and no
+	 * hand-over. Refused, in the acting mind's names, when one of them is someone else's.
+	 */
+	const byOwner = (call:VerbCall<TCtx>, holderID:string, things:readonly string[]):{ apart:boolean; refused?:NamingText } => {
+		let apart = true;
+		for (const thing of things) {
+			const owner = world.transfers?.getOwner?.(thing);
+			if (owner === undefined || director.getInventory()?.carries(holderID, thing)) {
+				apart = false;
+			}
+			else if (owner !== holderID) {
+				return { apart, refused: (name) => `${name(thing)} is ${name(owner)}'s, not ${holderID === call.character.id ? 'yours' : `${name(holderID)}'s`}` };
+			}
+		}
+		return { apart };
+	};
+	/** What `bundle` hands over, by name. */
+	const thingsOf = (bundle:CountMap):string[] => Object.keys(bundle).filter((thing) => bundle[thing] > 0);
 	const offer = async (call:Call<TCtx, 'offer'>):Promise<ArcResult> => {
 		const me = call.character.id;
 		const { to, give = {}, get = {} } = call.args;
@@ -159,11 +196,12 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		if (!to) {
 			// No taker yet: only the offerer's half can be checked.
 			const character = withdraw ? undefined : world.find(me);
-			const refused = character === undefined ? undefined : checkDeal(world, handOver(character, undefined, give));
+			const rows = posted(call, give, {});
+			const refused = character === undefined ? undefined : byOwner(call, me, thingsOf(give)).refused ?? checkDeal(director, handOver(character, undefined, give, rows));
 			if (refused) {
 				return fail('offer', refused);
 			}
-			director.offers.live().post({ from: me, give, get });
+			director.offers.live().post({ from: me, give, get, ...rows && { rows } });
 			if (!withdraw) {
 				director.getTalk()?.offered(me, undefined, { kind: 'Offer', text: (who) => `${who(me)} offers ${offerText({ give, get })} to anyone. To accept: offer(to=${who(me)}, give=${terms(get)}, get=${terms(give)})`, tags: ['offer'] }, director.time);
 			}
@@ -181,14 +219,18 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			return { status: 'ok', verb: 'offer', reason: (name) => `withdrew your offer to ${name(to)}` };
 		}
 		// Terms the game rules out are refused now, before anyone hears them.
-		const refused = checkDeal(world, [...handOver(found.character, found.target, give), ...handOver(found.target, found.character, get)]);
+		const [mine, theirs] = [byOwner(call, me, thingsOf(give)), byOwner(call, to, thingsOf(get))];
+		const rows = posted(call, give, get, to);
+		const refused = mine.refused ?? theirs.refused ?? checkDeal(director, [...handOver(found.character, found.target, give, rows), ...handOver(found.target, found.character, get, rows)]);
 		if (refused) {
 			return fail('offer', refused);
 		}
 		if (director.offers.live().match(me, to, give, get)) {
 			// Close enough to trade: each is within the other's reach, and an offer to them is allowed. Nearby is not enough.
-			const within = Math.min(reachTo(world, found.character, found.target), reachTo(world, found.target, found.character));
-			const together = ():string | undefined => (inReach(world, me, to) && inReach(world, to, me) && director.offers.canOffer(me, to) ? 'near' : undefined);
+			// Where only owners change (a house for a cart), nothing is handed over: an offer to them being allowed is enough.
+			const byHand = !mine.apart || !theirs.apart;
+			const within = byHand ? Math.min(reachTo(world, found.character, found.target), reachTo(world, found.target, found.character)) : undefined;
+			const together = ():string | undefined => ((!byHand || (inReach(world, me, to) && inReach(world, to, me))) && director.offers.canOffer(me, to) ? 'near' : undefined);
 			if (!together()) {
 				const near = await call.goTo(to, { within, check: together });
 				if (near.status !== 'ok') {
@@ -200,8 +242,16 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			}
 			// Their offer may have changed on the way.
 			const match = director.offers.live().match(me, to, give, get);
+			// Each row posted moves where it is still there (else by type), refused once its state changed: a draught half drunk since is not sold as full.
+			const now = [me, to].flatMap((id) => director.getInventory()?.rowsOf(id) ?? []);
+			const kept = Object.entries(match?.offer.rows ?? {}).flatMap(([thing, row]) => now.filter((one) => one.id === row.id).map((one) => [thing, one, row] as const));
+			const changed = kept.find(([, one, row]) => !isSameState(one.state, row.state));
+			if (changed) {
+				return fail('offer', `${changed[0]} is no longer what was offered`);
+			}
 			if (match) {
-				const done = settleDeal(world, [...handOver(found.character, found.target, match.pay), ...handOver(found.target, found.character, match.receive)]);
+				const rows = Object.fromEntries(kept.map(([thing, one]) => [thing, one]));
+				const done = settleDeal(director, [...handOver(found.character, found.target, match.pay, rows), ...handOver(found.target, found.character, match.receive, rows)]);
 				if (!done.ok) {
 					return outcome('offer', done);
 				}
@@ -221,7 +271,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		if (!director.offers.canOffer(me, to)) {
 			return fail('offer', (name) => director.offers.outOfRange(name(to)));
 		}
-		director.offers.live().post({ from: me, to, give, get });
+		director.offers.live().post({ from: me, to, give, get, ...rows && { rows } });
 		const told:MindEvent = { kind: 'Offer', text: (who) => `${who(me)} offers you ${offerText({ give, get })}. To accept: offer(to=${who(me)}, give=${terms(get)}, get=${terms(give)})`, tags: ['offer'], major: true };
 		// Heard as a line to them is, where there is talk.
 		const talk = director.getTalk();
@@ -297,9 +347,9 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			if (failed(found)) {
 				return found;
 			}
-			const put = [{ verb: 'drop', thing: item, from: found.character, to: found.target }];
+			const put = [moveOf(call, item, call.character.id, { verb: 'drop', from: found.character, to: found.target })];
 			if (to) {
-				const refused = checkDeal(world, put);
+				const refused = checkDeal(director, put);
 				if (refused) {
 					return fail('drop', refused);
 				}
@@ -308,8 +358,8 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 					return near;
 				}
 			}
-			const done = settleDeal(world, put);
-			return outcome('drop', done.ok ? { ok: true, reason: to ? (name) => `put ${item} in ${name(to)}` : `dropped ${item}` } : done);
+			const done = settleDeal(director, put);
+			return outcome('drop', done.ok ? { ok: true, reason: to ? (name) => `put ${called(call, put[0])} in ${name(to)}` : `dropped ${called(call, put[0])}` } : done);
 		},
 		give: async (call:Call<TCtx, 'give'>) => {
 			const { item, to } = call.args;
@@ -320,22 +370,25 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			if (found.target === found.character) {
 				return fail('give', 'cannot give to yourself');
 			}
-			const hand = [{ verb: 'give', thing: item, from: found.character, to: found.target, quantity: call.args.quantity }];
-			const refused = checkDeal(world, hand);
+			const hand = [moveOf(call, item, call.character.id, { verb: 'give', from: found.character, to: found.target, quantity: call.args.quantity })];
+			const { thing } = hand[0];
+			// A thing nobody carries (a house) is given where it stands, by its owner changing: no walk, no hand-over.
+			const owned = byOwner(call, call.character.id, [thing]);
+			const refused = owned.refused ?? checkDeal(director, hand);
 			if (refused) {
 				return fail('give', refused);
 			}
-			const near = await call.goTo(to);
-			if (near.status !== 'ok') {
+			const near = owned.apart ? undefined : await call.goTo(to);
+			if (near && near.status !== 'ok') {
 				return near;
 			}
-			const done = settleDeal(world, hand);
+			const done = settleDeal(director, hand);
 			if (!done.ok) {
 				return outcome('give', done);
 			}
-			const pays = isCurrency(item, director.mindDefaults.currency);
-			ledger((who) => `${who(call.character.id)} ${pays ? 'paid' : 'gave'} ${bundleText({ [item]: call.args.quantity ?? 1 })} to ${who(to)}.`, [pays ? 'pay' : 'give', item]);
-			return outcome('give', { ok: true, reason: (name) => `${pays ? 'paid' : 'gave'} ${call.args.quantity ? bundleText({ [item]: call.args.quantity }) : item} to ${name(to)}` });
+			const pays = isCurrency(thing, director.mindDefaults.currency);
+			ledger((who) => `${who(call.character.id)} ${pays ? 'paid' : 'gave'} ${bundleText({ [thing]: call.args.quantity ?? 1 })} to ${who(to)}.`, [pays ? 'pay' : 'give', thing]);
+			return outcome('give', { ok: true, reason: (name) => `${pays ? 'paid' : 'gave'} ${call.args.quantity ? bundleText({ [called(call, hand[0])]: call.args.quantity }) : called(call, hand[0])} to ${name(to)}` });
 		},
 		use: async (call:Call<TCtx, 'use'>) => {
 			const { item } = call.args;
@@ -352,7 +405,11 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 					return near;
 				}
 			}
-			return outcome('use', world.useItem!(found.character, item, target));
+			// A feature may use it in its place (`withItemBehaviors`: an item with a `use.item` effect).
+			const inventory = director.getInventory();
+			const row = inventory?.itemIn(call.runner, item, inventory.rowsOf(call.character.id) ?? []);
+			const done = row && internalsOf(director).features.reduce<Promise<ArcResult> | undefined>((use, feature) => use ?? feature.usesItem(call, row, target), undefined);
+			return await done ?? outcome('use', world.useItem!(found.character, row?.id ?? item, target));
 		},
 		examine: async (call:Call<TCtx, 'examine'>) => {
 			const found = resolve(call, call.args.target);
@@ -372,7 +429,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			const items = text === undefined ? [] : internalsOf(director).worldVerbs.inventorySeenBy(call.character.id, call.args.target);
 			return text === undefined
 				? fail('examine', (name) => `${name(call.args.target)} cannot be examined from here`)
-				: { status: 'ok', verb: 'examine', reason: items.length === 0 ? text : (name) => `${showNamingText(text, name)} ${name(call.args.target)} has ${items.map(name).join(', ')}.` };
+				: { status: 'ok', verb: 'examine', reason: items.length === 0 ? text : (name) => `${showNamingText(text, name)} ${name(call.args.target)} has ${items.map((row) => called(call, { verb: 'examine', thing: row.type, itemID: row.id, from: null })).join(', ')}.` };
 		},
 		offer,
 		...Object.fromEntries([...on.more].map(([name, make]) => [name, make({ fail, failed, resolveCharacter, take })])),

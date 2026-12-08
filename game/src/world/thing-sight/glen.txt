@@ -13,18 +13,18 @@ CottageDoor [door landmark] {"id":"CottageDoor","tags":["door","landmark"],"inte
 CottageHearth [torch] {"id":"CottageHearth","tags":["torch"],"state":{"flame":"lit"}} CottageHearth is nothing out of the ordinary.
 CottageTable [table] {"id":"CottageTable","tags":["table"],"movable":false} CottageTable is a table.
 Falls [waterfall river water] {"id":"Falls","tags":["waterfall","river","water"]} Falls is nothing out of the ordinary.
-FireMushroom [wild item] {"id":"FireMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} FireMushroom lies here. An orange cap, warm to the touch, smelling of smoke. They say it lightens the feet.
-FireMushroom [wild item] {"id":"FireMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} FireMushroom lies here. An orange cap, warm to the touch, smelling of smoke. They say it lightens the feet.
-FireMushroom [wild item] {"id":"FireMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} FireMushroom lies here. An orange cap, warm to the touch, smelling of smoke. They say it lightens the feet.
+FireMushroom [wild item] {"id":"FireMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"item":{"type":"FireMushroom"},"movable":true} FireMushroom lies here. An orange cap, warm to the touch, smelling of smoke. They say it lightens the feet.
+FireMushroom [wild item] {"id":"FireMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"item":{"type":"FireMushroom"},"movable":true} FireMushroom lies here. An orange cap, warm to the touch, smelling of smoke. They say it lightens the feet.
+FireMushroom [wild item] {"id":"FireMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"item":{"type":"FireMushroom"},"movable":true} FireMushroom lies here. An orange cap, warm to the touch, smelling of smoke. They say it lightens the feet.
 FishRack [fish rack] {"id":"FishRack","tags":["fish rack"],"movable":false} FishRack is a fish rack.
 Hut [building house landmark] {"id":"Hut","tags":["building","house","landmark"],"interactable":true,"interesting":1,"movable":false} Hut is nothing out of the ordinary.
 HutBed [furniture bed] {"id":"HutBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"movable":false} HutBed is a bed.
 HutChair [furniture chair] {"id":"HutChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"movable":false} HutChair is a chair.
 HutDoor [door landmark] {"id":"HutDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","state":{"door":"shut"},"movable":false} HutDoor is a door, shut.
-MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} MoonMushroom lies here. A blue cap, cool and faintly glowing. They say whoever eats one has luck for a while.
-MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} MoonMushroom lies here. A blue cap, cool and faintly glowing. They say whoever eats one has luck for a while.
-MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"movable":true} MoonMushroom lies here. A blue cap, cool and faintly glowing. They say whoever eats one has luck for a while.
+MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"item":{"type":"MoonMushroom"},"movable":true} MoonMushroom lies here. A blue cap, cool and faintly glowing. They say whoever eats one has luck for a while.
+MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"item":{"type":"MoonMushroom"},"movable":true} MoonMushroom lies here. A blue cap, cool and faintly glowing. They say whoever eats one has luck for a while.
+MoonMushroom [wild item] {"id":"MoonMushroom","tags":["wild","item"],"interactable":true,"interesting":1,"item":{"type":"MoonMushroom"},"movable":true} MoonMushroom lies here. A blue cap, cool and faintly glowing. They say whoever eats one has luck for a while.
 RiverChair [furniture chair] {"id":"RiverChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"movable":false} RiverChair is a chair.
-SpareKey [item] {"id":"SpareKey","tags":["item"],"interactable":true,"interesting":1,"movable":true} SpareKey lies here.
+SpareKey [item] {"id":"SpareKey","tags":["item"],"interactable":true,"interesting":1,"item":{"type":"BrassKey"},"movable":true} SpareKey lies here.
 Woodpile [woodpile] {"id":"Woodpile","tags":["woodpile"],"movable":false} Woodpile is a woodpile.
 Woodpile2 [woodpile] {"id":"Woodpile2","tags":["woodpile"],"movable":false} Woodpile2 is a woodpile.

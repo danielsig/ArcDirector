@@ -39,12 +39,16 @@ import { drawMap, landSize } from './map-view';
 import type { CharacterCtx, SceneHooks } from './game-types';
 import { findObject, isLiving } from './names';
 import { EXPR_STRINGIFIERS, gameFunctions, kernelsOf, scanWorld } from './kernels';
-import { lookWorld, inventoryOf, followedCarry } from './perception';
+import { lookWorld, inventoryOf, followedCarry, NOTICE } from './perception';
 import { roomBounds, type RoomDef } from '../world/spawn';
 import { emoteHost } from './emote-host';
 import { playerKit, verbGate } from './game-verbs';
-import { onStruck } from './fight-verbs';
+import { addHurt, onStruck } from './fight-verbs';
 import { gameWorld } from './game-world';
+import { forgetMadeDefs, getDef } from '../items/defs';
+import { itemID } from '../items/instance';
+import { draughtBehaviors } from '../items/potion';
+import { toolHelp } from '../kit/deposits/deposits';
 import { SKALDIC_LAYA, menuLMStudio, menuModels, queuesOrders, showDownload, thinksInBrowser, type SamplingSource } from './inference';
 import { HOSTED, defaultSystemOne } from './hosted';
 import { fightExprTags, isRival } from './fight';
@@ -148,6 +152,7 @@ export class GameHost {
 		world.struck = (blow) => onStruck(this, blow);
 		world.caught = (character, name) => this.caught(character, name);
 		world.canSeeInventoryOf = (viewer, holder) => !!this.arc?.getWorldVerbs()?.canSeeInventoryOf(idOf(viewer), idOf(holder));
+		world.itemStateNow = (defID, state) => this.arc?.getItemBehaviors()?.stateNow(itemID(getDef(defID)), state) ?? state ?? {};
 		world.questsOn = (id) => this.arc?.getQuests()?.postedOn(id) ?? [];
 		world.enact = async (arc) => {
 			const result = await this.enactPlayer(arc);
@@ -196,10 +201,12 @@ export class GameHost {
 					return ctx.reason !== 'rethink' || !go?.getComponent(Reading)?.active;
 				},
 			})
-			.withVerbs((v) => v.addStock().addStockCollective().withGate(verbGate(this)))
+			.withVerbs((v) => addHurt(v.addStock().addStockCollective(), this).withGate(verbGate(this)))
+			// What each tool gathers from, on its line in its holder's carrying list, and the draughts' sips.
+			.withItemBehaviors({ ...toolHelp(), ...draughtBehaviors() })
 			.withRequirements(this.scene.requirements ?? [])
 			.withWorld(gameWorld(this))
-			.withSight({ look: (ctx) => lookWorld(ctx.character, this.scene.ambient, this), unitName: 'm' })
+			.withSight({ look: (ctx) => lookWorld(ctx.character, this.scene.ambient, this), unitName: 'm', notice: NOTICE })
 			.withInventory((ctx) => inventoryOf(ctx.character))
 			.withSenses((s) => s.add('followed', followedCarry))
 			.withContext(this.context)
@@ -373,10 +380,11 @@ export class GameHost {
 		publishAiLog(this.log);
 	}
 
-	/** `dt` game seconds pass for the director. */
-	public pulse(dt:number):void {
-		if (!this._disposed) {
-			this.arc?.tick(dt);
+	/** `dt` game seconds pass for the director; its minds think only where `isThinking` (the player's own steps go on either way). */
+	public pulse(dt:number, isThinking = true):void {
+		if (!this._disposed && this.arc) {
+			this.arc.isThinking = isThinking;
+			this.arc.tick(dt);
 		}
 	}
 
@@ -424,5 +432,6 @@ export class GameHost {
 	public dispose():void {
 		this._disposed = true;
 		this.arc?.dispose();
+		forgetMadeDefs();
 	}
 }

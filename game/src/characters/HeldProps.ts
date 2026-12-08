@@ -3,17 +3,24 @@ import * as THREE from 'three';
 import { HumanBody, Light } from '../engine/components';
 import { bindMesh } from '../engine/demo-mesh-renderer';
 import { Order } from '../engine/order';
+import { ITEM_DEFS } from '../items/defs';
 import { slotItem } from '../items/inventory';
 import type { ItemInstance } from '../items/instance';
 import { showFlameFrame } from '../render/spritesheet';
 import { addFlameLight } from '../kit/torches/torch';
 
 /**
- * What an item looks like in the hand, by item def: its model, how the right fist holds it (handles in the model's own
- * meters, turns in degrees), the hand it shows in whichever hand slot holds it (a bow is gripped in the left, a staff in
- * the right).
+ * What an item looks like in the hand: its model, how the right fist holds it (handles in the model's own meters, turns
+ * in degrees), the hand it shows in whichever hand slot holds it (a bow is gripped in the left, a staff in the right).
  */
-const HELD:Record<string, { meshID:string; grip:Grip; hand?:Hand }> = {
+interface HeldLook {
+	meshID:string;
+	grip:Grip;
+	hand?:Hand;
+}
+
+/** Each item def's look in the hand. */
+const HELD:{ readonly [defID:string]:HeldLook } = {
 	iron_sword: { meshID: 'Sword', grip: { handle: new THREE.Vector3(0, 0.87, 0), turn: degrees(-90, 0, 120.3) } },
 	// Straight through the fist, so a hand hanging at the side carries it level.
 	short_bow: { meshID: 'ShamanBow', grip: { turn: degrees(-90, 0, 0) }, hand: 'left' },
@@ -24,8 +31,13 @@ const HELD:Record<string, { meshID:string; grip:Grip; hand?:Hand }> = {
 	wooden_torch: { meshID: 'held_torch', grip: { turn: degrees(90, 0, 179.7) } },
 };
 
+/** How item def `defID` is held: its own, or that of the def it was made as (`ItemDef.like`). */
+function heldLook(defID:string):HeldLook | undefined {
+	return HELD[defID] ?? HELD[ITEM_DEFS[defID]?.like ?? ''];
+}
+
 /** The model item def `defID` shows in the hand, if it has one. */
-export const heldMesh = (defID:string):string | undefined => HELD[defID]?.meshID;
+export const heldMesh = (defID:string):string | undefined => heldLook(defID)?.meshID;
 
 /** Torch flame frames per second. */
 const FLAME_FPS = 10;
@@ -96,7 +108,7 @@ export class HeldProps extends Component {
 		for (const fixed of [true, false]) {
 			for (const hand of ['left', 'right'] as const) {
 				const item = slotItem(body, `hands.${hand}.held`);
-				const look = item && HELD[item.defID];
+				const look = item && heldLook(item.defID);
 				if (item && look && !!look.hand === fixed) {
 					want[look.hand ?? (want[hand] ? otherHand(hand) : hand)] ??= item;
 				}
@@ -106,7 +118,7 @@ export class HeldProps extends Component {
 			const item = want[hand];
 			if (this._held[hand]?.item !== item) {
 				this.drop(hand);
-				const look = item && HELD[item.defID];
+				const look = item && heldLook(item.defID);
 				if (item && look) {
 					bindMesh(look.meshID);
 					const prop = create(look.meshID);

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { bevelBox, blob, lathe, ribbon as strip, tube } from '@arc-director/kindling';
+import { bevelBox, blob, lathe, mergeParts, ribbon as strip, tube } from '@arc-director/kindling';
 import { toon } from '../render/toon';
 
 /**
- * Handheld marketplace goods as toon meshes, the same path as the fire mushroom:
+ * Handheld goods as toon meshes (wares, and what is gathered with its tools), the same path as the fire mushroom:
  * a body the pickup pulse can scale, and materials the highlight can light.
  * Every part locks its color so a single item tint cannot flatten the model.
  */
@@ -506,11 +506,182 @@ function spinningTop():THREE.Group {
 	return group([cone, ring, handle], [paint, stripe, wood]);
 }
 
+// Draughts, drunk a sip at a time: the liquid stands as high as there is left.
+
+/** A draught's flask inside, bottom to top: its liquid's shape when full, up to the shoulder. */
+const FLASK_INSIDE = [
+	{ r: 0, y: 0.008 },
+	{ r: 0.036, y: 0.01 },
+	{ r: 0.064, y: 0.03 },
+	{ r: 0.073, y: 0.072 },
+	{ r: 0.062, y: 0.114 },
+	{ r: 0.04, y: 0.136 },
+];
+
+/** How high a draught's liquid stands in its flask (m over its foot) with `left` of it left, 0 to 1: as high as the share. */
+export function fillHeight(left:number):number {
+	const [bottom, top] = [FLASK_INSIDE[0]!.y, FLASK_INSIDE[FLASK_INSIDE.length - 1]!.y];
+	return bottom + (top - bottom) * THREE.MathUtils.clamp(left, 0, 1);
+}
+
+/** Fills the flask of `draught` (its mesh) to `left`, 0 to 1: its liquid cut level at {@link fillHeight}, none at 0. */
+export function fillFlask(draught:THREE.Object3D, left:number):void {
+	const liquid = draught.userData.liquid as THREE.Mesh;
+	liquid.visible = left > 0;
+	if (left <= 0) {
+		return;
+	}
+	const level = fillHeight(left);
+	const below = FLASK_INSIDE.filter((p) => p.y < level);
+	const [last, next] = [below[below.length - 1]!, FLASK_INSIDE[below.length] ?? FLASK_INSIDE[FLASK_INSIDE.length - 1]!];
+	const r = THREE.MathUtils.lerp(last.r, next.r, (level - last.y) / (next.y - last.y || 1));
+	liquid.geometry.dispose();
+	liquid.geometry = lathe([...below, { r, y: level }, { r: 0, y: level }], 12);
+}
+
+/**
+ * A draught: a round glass flask, its neck corked, and the liquid inside it (`userData.liquid`), full. The liquid alone
+ * takes the item's color; the glass lets it show through.
+ */
+function draught():THREE.Group {
+	const glass = toon(0xe8f4f4, { rim: 0.6, transparent: true, opacity: 0.35, depthWrite: false });
+	const cork = toon(0xc4a06a);
+	const flask = part(lathe([
+		{ r: 0, y: 0 },
+		{ r: 0.045, y: 0.004 },
+		{ r: 0.072, y: 0.026 },
+		{ r: 0.082, y: 0.072 },
+		{ r: 0.07, y: 0.118 },
+		{ r: 0.026, y: 0.152 },
+		{ r: 0.022, y: 0.2 },
+		{ r: 0.03, y: 0.212 },
+		{ r: 0.022, y: 0.218 },
+	], 14), glass);
+	// Clear glass casts no shadow of its own: the liquid's does.
+	flask.castShadow = false;
+	const stopper = part(new THREE.CylinderGeometry(0.02, 0.017, 0.04, 8), cork);
+	stopper.position.y = 0.222;
+	const liquid = part(new THREE.BufferGeometry(), toon(0xffffff, { outline: false }));
+	liquid.userData.lockColor = false;
+	const g = group([flask, stopper, liquid], [glass, cork]);
+	g.userData.liquid = liquid;
+	fillFlask(g, 1);
+	return g;
+}
+
+// What is gathered, and the tools that gather it, at their true size: they lie on the ground where they drop.
+
+/** Five split logs stacked three and two, bark round, pale end grain at each end. */
+function wood():THREE.Group {
+	const bark = toon(0x6b4a32);
+	const grain = toon(0xd9b382);
+	const at = [[-0.13, 0.06], [0, 0.06], [0.13, 0.06], [-0.065, 0.17], [0.065, 0.17]] as const;
+	const sides = mergeParts(at.map(([x, y]) => ({ geo: new THREE.CylinderGeometry(0.062, 0.062, 0.5, 7, 1, true), x, y, rx: Math.PI / 2 })));
+	const ends = mergeParts(at.flatMap(([x, y]) => [-1, 1].map((end) => ({ geo: new THREE.CircleGeometry(0.062, 7), x, y, z: end * 0.25, ry: end > 0 ? 0 : Math.PI }))));
+	return group([part(sides, bark), part(ends, grain)], [bark, grain]);
+}
+
+/** A wet lump of clay, a thumb's dent in its top. */
+function clay():THREE.Group {
+	const wet = toon(0xb0683f);
+	const lump = part(blob(0.12, 0.07, 0.1, 10, 7), wet);
+	lump.position.y = 0.06;
+	const dent = part(new THREE.SphereGeometry(0.03, 8, 6).scale(1, 0.4, 1), toon(0x8a4a2a, { outline: false }));
+	dent.position.set(0.03, 0.125, 0.01);
+	return group([lump, dent], [wet]);
+}
+
+/** Three rust-red rocks of ore, a dark glint of metal in one. */
+function ironOre():THREE.Group {
+	const rust = toon(0xa4552c);
+	const glint = toon(0x4a4250, { rim: 0.5 });
+	const rocks = [[0, 0.07, 0, 0.09], [0.1, 0.05, 0.05, 0.065], [-0.08, 0.05, 0.06, 0.06]].map(([x, y, z, r], i) => {
+		const rock = part(new THREE.IcosahedronGeometry(r, 0), i === 1 ? glint : rust);
+		rock.position.set(x!, y!, z!);
+		rock.rotation.set(i, i * 2, 0);
+		return rock;
+	});
+	return group(rocks, [rust, glint]);
+}
+
+/** A bar of iron, wider at its foot. */
+function ingot():THREE.Group {
+	const iron = toon(0x5a5a64, { rim: 0.5 });
+	const bar = part(lathe([{ r: 0.11, y: 0 }, { r: 0.08, y: 0.07 }, { r: 0, y: 0.07 }], 4).rotateY(Math.PI / 4), iron);
+	bar.scale.set(1.4, 1, 0.6);
+	return group([bar], [iron]);
+}
+
+/** A tool's ash handle, `length` m up its +Y. */
+function haft(length:number, wood:THREE.Material):THREE.Mesh {
+	return part(new THREE.CylinderGeometry(0.018, 0.022, length, 6).translate(0, length / 2, 0), wood);
+}
+
+/**
+ * A woodsman's axe: a gently curved handle, wrapped in leather at its grip over a knob at its foot, and a bearded head,
+ * its blade flaring to a curved edge to +X, honed bright along it.
+ */
+function axe():THREE.Group {
+	const wood = toon(0x8a5a32);
+	const iron = toon(0x7a8088, { rim: 0.4 });
+	const steel = toon(0xd0d4da, { rim: 0.5, outline: false });
+	const leather = toon(0x3a2a1e);
+	const handle = part(tube([{ x: 0, y: 0, z: 0 }, { x: 0.012, y: 0.25, z: 0 }, { x: 0, y: 0.5, z: 0 }, { x: -0.008, y: 0.72, z: 0 }], 0.019, 6), wood);
+	const grip = part(mergeParts([
+		{ geo: new THREE.CylinderGeometry(0.023, 0.023, 0.16, 7), y: 0.12, x: 0.006 },
+		{ geo: new THREE.SphereGeometry(0.027, 7, 5), y: 0.01 },
+	]), leather);
+	const blade = new THREE.Shape();
+	blade.moveTo(-0.045, 0.03);
+	blade.lineTo(0.02, 0.035);
+	blade.quadraticCurveTo(0.07, 0.03, 0.13, 0.07);
+	blade.quadraticCurveTo(0.165, 0, 0.135, -0.1);
+	blade.quadraticCurveTo(0.07, -0.05, 0.02, -0.035);
+	blade.lineTo(-0.045, -0.03);
+	blade.closePath();
+	const head = part(new THREE.ExtrudeGeometry(blade, { depth: 0.024, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 1, curveSegments: 8 }).translate(0, 0, -0.012), iron);
+	const edge = part(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0.13, 0.07, 0), new THREE.Vector3(0.168, 0, 0), new THREE.Vector3(0.135, -0.1, 0)), 10, 0.007, 4), steel);
+	head.position.y = 0.64;
+	edge.position.y = 0.64;
+	return rest(group([handle, grip, head, edge], [wood, iron, steel, leather]), 'x');
+}
+
+/** A miner's pickaxe: a handle, and a head curving down to a point each side. */
+function pickaxe():THREE.Group {
+	const wood = toon(0x8a5a32);
+	const iron = toon(0x8a9098, { rim: 0.4 });
+	const head = part(tube([
+		{ x: -0.26, y: 0.6, z: 0 },
+		{ x: -0.12, y: 0.68, z: 0 },
+		{ x: 0, y: 0.7, z: 0 },
+		{ x: 0.12, y: 0.68, z: 0 },
+		{ x: 0.26, y: 0.6, z: 0 },
+	], 0.022, 5), iron);
+	return rest(group([haft(0.74, wood), head], [wood, iron]), 'x');
+}
+
+/** A spade: a handle with a crossbar grip, an iron blade at its foot. */
+function shovel():THREE.Group {
+	const wood = toon(0x8a5a32);
+	const iron = toon(0x8a9098, { rim: 0.4 });
+	const blade = part(bevelBox(0.2, 0.26, 0.02, 0.04).translate(0, -0.26, 0), iron);
+	const grip = part(new THREE.CylinderGeometry(0.016, 0.016, 0.14, 6).rotateZ(Math.PI / 2).translate(0, 0.9, 0), wood);
+	return rest(group([haft(0.9, wood), blade, grip], [wood, iron]), 'x');
+}
+
 const GOODS:Record<string, ()=>THREE.Group> = {
+	item_wood: wood,
+	item_clay: clay,
+	item_iron_ore: ironOre,
+	item_iron: ingot,
+	item_axe: axe,
+	item_pickaxe: pickaxe,
+	item_shovel: shovel,
 	item_apple: apple,
 	item_pear: pear,
 	item_plum: plum,
 	item_tonic: tonic,
+	item_draught: draught,
 	item_salve: salve,
 	item_lavender: lavender,
 	item_soap: soap,

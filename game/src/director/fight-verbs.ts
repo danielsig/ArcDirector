@@ -1,5 +1,5 @@
 import { Time, distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
-import { pascalCase, type ArcResult, type MOBAHost, type Sight, type VerbCall } from 'arc-director';
+import { Channel, pascalCase, type ArcResult, type MOBAHost, type Sight, type VerbCall, type Verbs } from 'arc-director';
 import { Regen } from '../engine/Regen';
 import { CharacterAnimation } from '../characters/CharacterAnimation';
 import { CharacterPose } from '../characters/CharacterPose';
@@ -60,6 +60,31 @@ export function fightVerbs(host:GameHost):MOBAHost<CharacterCtx> {
 	};
 }
 
+/**
+ * Adds `hurt(target, amount)`: that many hit points off someone living, as a blow that lands (`wound`), felled at none as
+ * by any blow. Any runner runs it: a character's item effect (a cursed staff's `hurt(me, 3)`), or a gamemaster, from where
+ * it looks. In no character's kit: an item's effects run whatever their holder's kit.
+ */
+export function addHurt(verbs:Verbs<CharacterCtx>, host:GameHost):Verbs<CharacterCtx> {
+	return verbs.add('hurt', {
+		args: { target: 'id', amount: { kind: 'number', min: 1 } },
+		help: 'takes that many hit points from them',
+		channel: Channel.None,
+		handler: (call) => doHurt(host, call.ctx, call.args.target, call.args.amount),
+	});
+}
+
+/** `amount` hit points off `id`, by whom `ctx` is (none: the one hurt), or why not. */
+function doHurt(host:GameHost, ctx:CharacterCtx | undefined, id:string, amount:number):ArcResult {
+	const target = findObject(host.world, id);
+	const vitals = target?.getComponent(Vitals);
+	if (!isLiving(target) || !vitals) {
+		return { status: 'failed', verb: 'hurt', reason: (name) => `${name(id)} cannot be hurt` };
+	}
+	const { down } = wound(ctx?.character ?? target, target, 'hurt', amount);
+	return { status: 'ok', verb: 'hurt', reason: (name) => (down ? `${name(id)} has fallen` : `${name(id)} ${vitals.hp}/${vitals.maxHP}`) };
+}
+
 function heldWeapon(character:GameObject):{ damage:number; range:number } | undefined {
 	const human = character.getComponent(HumanBody);
 	if (human) {
@@ -83,7 +108,8 @@ export function onStruck(host:GameHost, blow:Struck):void {
 	if (blow.how === 'hit') {
 		const how = blow.weak ? ' — its weakness, it burns' : blow.target.getComponent(Weakness) ? ', barely a scratch' : '';
 		const word = ATTACKS[verb]?.word ?? 'struck';
-		const text = (name:(id:string)=>string):string => `${name(who[0])} ${word} ${name(who[1])}${cover}${how}`;
+		// What `hurt` does is no one's blow: a curse's, or a gamemaster's.
+		const text = (name:(id:string)=>string):string => (verb === 'hurt' ? `${name(who[1])} was hurt${how}` : `${name(who[0])} ${word} ${name(who[1])}${cover}${how}`);
 		host.arc?.pushEvent({ kind: 'Hurt', text, tags: ['hurt', verb, ...tags, ...(blow.weak ? ['weakness'] : [])], major: false });
 		if (blow.down) {
 			dropDown(host, blow.target);

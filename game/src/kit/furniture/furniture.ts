@@ -77,10 +77,12 @@ export class Furniture extends Component {
 /** A dressing prop characters see and the gamemaster edits, though no one uses it: a well, a table, a barrel. */
 export class Prop extends Component {
 	public word = '';
+	/** Whether it is worked at (a smelter, an anvil): aimed at, and shown to minds as something to act on. */
+	public isInteractable = false;
 
 	public sense():Sense {
 		const kind = wordsOf(this.word);
-		return { tags: [kind], movable: false, examine: (name) => `${name} is ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}.` };
+		return { tags: [kind], movable: false, ...this.isInteractable ? { interactable: true } : {}, examine: (name) => `${name} is ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}.` };
 	}
 }
 

@@ -1,4 +1,4 @@
-import { wordKey } from 'arc-director';
+import { isSameState, wordKey } from 'arc-director';
 import { type GameObject } from '@arc-director/kindling';
 import {
 	BODY_SLOTS,
@@ -10,7 +10,7 @@ import {
 	Vitals,
 } from '../engine/components';
 import { Container } from './item-components';
-import { isBackpack, type ItemInstance } from './instance';
+import { cloneItem, isBackpack, type ItemInstance } from './instance';
 
 export function itemMatchesName(item:ItemInstance, name:string):boolean {
 	const want = wordKey(name);
@@ -84,6 +84,11 @@ export function countDef(character:GameObject, defID:string):number {
 	return n;
 }
 
+/** Whether `item` tops up the stack `existing`: one def, the same state. */
+function stacksWith(existing:ItemInstance, item:ItemInstance):boolean {
+	return existing.defID === item.defID && isSameState(existing.state, item.state);
+}
+
 export function tryInsert(character:GameObject, item:ItemInstance):boolean {
 	if (isBackpack(item)) {
 		return false;
@@ -91,7 +96,7 @@ export function tryInsert(character:GameObject, item:ItemInstance):boolean {
 	for (const bag of carryBags(character)) {
 		if (item.stackable) {
 			for (const existing of bag.contents) {
-				if (existing.defID === item.defID && existing.count < existing.maxStack) {
+				if (stacksWith(existing, item) && existing.count < existing.maxStack) {
 					const room = existing.maxStack - existing.count;
 					const take = Math.min(room, item.count);
 					existing.count += take;
@@ -124,7 +129,7 @@ export function hasRoom(character:GameObject, item:ItemInstance, count:number):b
 		}
 		if (item.stackable) {
 			for (const existing of bag.contents) {
-				if (existing.defID === item.defID) {
+				if (stacksWith(existing, item)) {
 					left -= Math.max(0, existing.maxStack - existing.count);
 				}
 			}
@@ -142,6 +147,26 @@ export function removeFromBags(character:GameObject, item:ItemInstance):boolean 
 		}
 	}
 	return false;
+}
+
+/** Take `count` off the stack `item` that `character` carries: a split-off stack, or `item` itself when that is all of it. */
+export function takeSome(character:GameObject, item:ItemInstance, count = 1):ItemInstance {
+	const gift = item.count > count ? cloneItem(item, count) : item;
+	if (gift === item) {
+		removeFromBags(character, item);
+		const human = character.getComponent(HumanBody);
+		if (human) {
+			for (const slot of BODY_SLOTS) {
+				if (slotItem(human, slot) === item) {
+					human.slots[slot] = null;
+				}
+			}
+		}
+	}
+	else {
+		item.count -= count;
+	}
+	return gift;
 }
 
 const HELD_SLOTS:BodySlot[] = ['hands.left.held', 'hands.right.held'];

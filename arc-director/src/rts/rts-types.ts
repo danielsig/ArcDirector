@@ -40,8 +40,19 @@ export type KindSpec = {
 /** How one tick of work went. `stop` ends the work with that reason ("GoldMine3 is empty", "out of Wood"). */
 export type WorkDone = { full?:boolean; done?:boolean; stop?:string };
 
-/** A policy `set_policy` can change, and what it needs first. */
-export type PolicySpec = { options:readonly string[]; requires?:readonly string[] };
+/**
+ * A setting each side runs by (rations, a tax rate), which its commander tunes as a dial: `tune(rations, to=half)`, its
+ * kit listing the policy's name among its `dials`, which brings `tune`. Its row shows the side's value now.
+ */
+export interface Policy {
+	options:readonly string[];
+	/** Kinds or techs the side needs first: until it has them, `tune` is refused (`needs Forge`). */
+	requires?:readonly string[];
+	/** What it does, as its row says it. */
+	help?:string;
+	get(side:string):string;
+	set(side:string, value:string):void;
+}
 
 /**
  * What an RTS gives ArcDirector (`withRTS`): its kinds as data and a few primitives, each acting once, right now. The
@@ -81,8 +92,8 @@ export type RTSHost = {
 	withdraw?(unit:string, from:string, good:string):number;
 	/** How many of `good` `building` holds. For `haul`. */
 	holding?(building:string, good:string):number;
-	policies?:Readonly<Record<string, PolicySpec>>;
-	setPolicy?(side:string, name:string, value:string):void;
+	/** Its policies by name, each a dial (`withDials`) with a value per side. */
+	policies?:{ readonly [name:string]:Policy };
 	/** Highest supply cap, whatever is built. */
 	maxSupply?:number;
 	/**

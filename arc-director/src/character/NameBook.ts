@@ -457,6 +457,12 @@ export class NameBook {
 		return this.learned(id, Knows.Name) || (!!this.knowsByRule && this.learned(id, Knows.Look));
 	}
 
+	/** The base the name it gave `id` was made from (`Sword` for `Sword2`); none for an id it gave no name, or a stranger's label. */
+	public baseOf(id:string):string | undefined {
+		const base = this._rows.get(id)?.base;
+		return base === STRANGER_BASE ? undefined : base;
+	}
+
 	/** Every id this book has named. */
 	public ids():string[] {
 		return [...this._rows.keys()];

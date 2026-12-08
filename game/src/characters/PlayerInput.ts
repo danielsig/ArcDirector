@@ -111,6 +111,11 @@ export class PlayerInput extends Component {
 			this.lowerArms();
 			return;
 		}
+		// Moving takes the body back from an act it was sent on, as a click does.
+		const pilot = this.gameObject.getComponent(PlayerPilot);
+		if (pilot?.claimed && Math.hypot(this.moveX, this.moveZ) > 1e-6) {
+			pilot.interrupt();
+		}
 
 		for (let d = 1; d <= 8; d++) {
 			if (input.pressed(`Digit${d}`)) {

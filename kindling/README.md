@@ -90,7 +90,7 @@ Override `onStart` for one-off setup when the loop begins.
 | `native` | The `THREE.Scene`. |
 | `terrain` | The ground: chunks, tiles and what stands where. See [Terrain and chunks](#terrain-and-chunks). |
 | `add(go)` | Registers the whole tree, parents its root to the scene and runs `awakeAll`. |
-| `remove(go)` | Unregisters **this** object right away. `onDestroy` is not called, and its children stay. |
+| `remove(go)` | Unregisters the object and its children right away, still attached to it, so `add` brings the tree back. `onDestroy` is not called. |
 | `destroy(go)` | Queues the object to be destroyed at the end of `simulate`. Its children go with it. |
 | `findByID(id)` | The first object in `objects` with that ID. |
 | `forEachComponent(ctor, fn)` | Calls `fn` with one component per object, disabled ones included. |

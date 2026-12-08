@@ -61,9 +61,23 @@ export class World {
 		}
 	}
 
-	/** Unregister this object now; parked, it no longer comes back with its chunk. Does not destroy children or fire `onDestroy`. */
+	/**
+	 * Unregister this object and its children now, still attached to it, so `add` brings the tree back; parked, it no
+	 * longer comes back with its chunk. Fires no `onDestroy`.
+	 */
 	public remove(go:GameObject):void {
 		this.terrain.dropParked(go);
+		if (go.world !== this) {
+			return;
+		}
+		if (go.parent) {
+			go.parent = null;
+		}
+		go.transform.object3D.removeFromParent();
+		this.unregisterTree(go);
+	}
+
+	private unregisterTree(go:GameObject):void {
 		const col = go.getComponent(BoxCollider);
 		if (col) {
 			this.colliderGrid.drop(col);
@@ -72,15 +86,14 @@ export class World {
 		if (queued >= 0) {
 			this._doomed.splice(queued, 1);
 		}
-		if (go.parent) {
-			go.parent = null;
-		}
 		const i = this.objects.indexOf(go);
 		if (i >= 0) {
 			this.objects.splice(i, 1);
 		}
-		go.transform.object3D.removeFromParent();
 		go.world = null;
+		for (const child of go.children) {
+			this.unregisterTree(child);
+		}
 	}
 
 	/** Calls `fn` once `seconds` of game time from now (paused time does not count), before that frame's `update`. */

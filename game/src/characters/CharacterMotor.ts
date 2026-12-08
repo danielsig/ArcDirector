@@ -88,7 +88,8 @@ export class CharacterMotor extends Component {
 			return;
 		}
 
-		if (!this.gameObject.world?.arcDirectorOn) {
+		// AI paused stills the NPCs; the player's own acts still walk it.
+		if (!this.gameObject.world?.arcDirectorOn && !piloted) {
 			rb.velocity.x = 0;
 			rb.velocity.z = 0;
 			return;

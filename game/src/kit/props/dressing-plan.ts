@@ -201,7 +201,7 @@ export function planProps(terrain:GlyphTerrain):DressingProp[] {
 	return [...stallProps(terrain), ...glyphProps(terrain), ...windowProps(terrain)];
 }
 
-/** Curtains on the inside of every window: the side whose floor is a room's boards. */
+/** Curtains on the inside of every window, hung from that floor's height: the side whose floor is a room's boards. */
 function windowProps(terrain:GlyphTerrain):DressingProp[] {
 	const out:DressingProp[] = [];
 	for (const chunk of terrain.chunks) {
@@ -217,7 +217,8 @@ function windowProps(terrain:GlyphTerrain):DressingProp[] {
 			}
 			const c = chunk.worldCellCenter(lx, lz);
 			const off = wallStyle(tile).thickness / 2 + 0.02;
-			out.push(place('curtains', c.x + ax * inward * off, 0, c.z + az * inward * off, yawToward(-ax * inward, -az * inward)));
+			const floor = terrain.tileAt(chunk.tileCoord(lx + ax * inward, lz + az * inward))!.height * TILE_HEIGHT;
+			out.push(place('curtains', c.x + ax * inward * off, floor, c.z + az * inward * off, yawToward(-ax * inward, -az * inward)));
 		});
 	}
 	return out;

@@ -1,4 +1,6 @@
-export type ItemDef = {
+import { wordsOf } from 'arc-director';
+
+export interface ItemDef {
 	id:string;
 	name:string;
 	stackable?:boolean;
@@ -9,13 +11,15 @@ export type ItemDef = {
 	about?:string;
 	/** What else it is called, lying about. */
 	aliases?:string[];
+	/** The def of the game's own it was made as (`makeDefLike`), whose look in the hand it has. */
+	like?:string;
 	components:{
 		Key?:{ keyID:string };
 		Equipable?:{ slots:string[]; hands:0 | 1 | 2 };
 		Container?:{ size:number };
 		Weapon?:{ damage:number; range:number };
-		Blade?:Record<string, never>;
-		Bow?:Record<string, never>;
+		Blade?:{ readonly [key:string]:never };
+		Bow?:{ readonly [key:string]:never };
 		Armor?:{ defense:number; covers:string[] };
 		Consumable?:{ effect:string; amount:number; consumeOnUse:boolean };
 		Torch?:{ lit:boolean };
@@ -25,8 +29,14 @@ export type ItemDef = {
 		Book?:{ pages:string[] };
 		/** What it turns into after `seconds` over a fire (`Campfire`). Without `Consumable` it is raw: cooked, it is food. */
 		Cookable?:{ into:string; seconds:number };
+		/**
+		 * A draught in a glass flask (`item_draught`), with a `Consumable` drink (`DRINKS`): its liquid the def's `color`,
+		 * as high as the copy's `remaining` (`showPotion`). The liquid glows `glow` by `glowAmount` (0: not at all, 1:
+		 * bright), lighting the ground round it a little where it lies, while any is left.
+		 */
+		Potion?:{ glow:number; glowAmount:number };
 	};
-};
+}
 
 const HELD = ['hands.left.held', 'hands.right.held'];
 const WORN_HANDS = ['hands.left.worn', 'hands.right.worn'];
@@ -34,7 +44,10 @@ const WORN_HANDS = ['hands.left.worn', 'hands.right.worn'];
 /** What one eats to be full, and nothing more. */
 const MEAL = { effect: 'food', amount: 0, consumeOnUse: true };
 
-export const ITEM_DEFS:Record<string, ItemDef> = {
+/** What each drink's `Consumable.effect` does, as its holder reads it. A drink goes down without filling anyone. */
+export const DRINKS:{ readonly [effect:string]:string } = { heal: 'heals you', mana: 'readies your spells' };
+
+export const ITEM_DEFS:{ [id:string]:ItemDef } = {
 	brass_key: {
 		id: 'brass_key',
 		name: 'Brass key',
@@ -68,6 +81,35 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		color: 0xc23b4a,
 		components: {
 			Consumable: { effect: 'heal', amount: 2, consumeOnUse: true },
+		},
+	},
+	// Two sips each, drunk by the item behaviors' `use` (`draughtBehaviors`): the game's own use, then a sip gone.
+	healing_draught: {
+		id: 'healing_draught',
+		name: 'HealingDraught',
+		stackable: true,
+		maxStack: 9,
+		meshID: 'item_draught',
+		color: 0xc8283a,
+		about: 'A round flask of red draught, enough for two sips. Each closes wounds.',
+		components: {
+			Goods: { ask: 8 },
+			Consumable: { effect: 'heal', amount: 3, consumeOnUse: false },
+			Potion: { glow: 0xff6a5a, glowAmount: 0.3 },
+		},
+	},
+	mana_draught: {
+		id: 'mana_draught',
+		name: 'ManaDraught',
+		stackable: true,
+		maxStack: 9,
+		meshID: 'item_draught',
+		color: 0x2a5ad8,
+		about: 'A round flask of blue draught that glows in the dark, enough for two sips. Each readies the drinker\'s spells.',
+		components: {
+			Goods: { ask: 10 },
+			Consumable: { effect: 'mana', amount: 0, consumeOnUse: false },
+			Potion: { glow: 0x5a9aff, glowAmount: 0.9 },
 		},
 	},
 	bomb: {
@@ -589,6 +631,14 @@ export const ITEM_DEFS:Record<string, ItemDef> = {
 		color: 0xe8d9a8,
 		components: { Goods: { ask: 2 } },
 	},
+	// What is gathered (`Deposit`), and the tools that gather it. A felled tree's wood is one stack.
+	wood: { id: 'wood', name: 'Wood', stackable: true, maxStack: 20, meshID: 'item_wood', color: 0x8a5a32, components: {} },
+	clay: { id: 'clay', name: 'Clay', stackable: true, maxStack: 20, meshID: 'item_clay', color: 0xb0683f, components: {} },
+	iron_ore: { id: 'iron_ore', name: 'Iron ore', stackable: true, maxStack: 20, meshID: 'item_iron_ore', color: 0xa4552c, components: {} },
+	iron: { id: 'iron', name: 'Iron', stackable: true, maxStack: 9, meshID: 'item_iron', color: 0x5a5a64, components: {} },
+	axe: { id: 'axe', name: 'Axe', meshID: 'item_axe', color: 0x8a9098, components: {} },
+	pickaxe: { id: 'pickaxe', name: 'Pickaxe', meshID: 'item_pickaxe', color: 0x8a9098, components: {} },
+	shovel: { id: 'shovel', name: 'Shovel', meshID: 'item_shovel', color: 0x8a9098, components: {} },
 };
 
 /** What one of an item is worth in gold, if it is goods: what it sells for. */
@@ -605,4 +655,37 @@ export function getDef(defID:string):ItemDef {
 		throw new Error(`unknown item def '${defID}'`);
 	}
 	return def;
+}
+
+/**
+ * A new def for the item `name` (`CursedStaff`: `cursed_staff`, called `Cursed staff`), made as def `like` is; one made
+ * so before under that name is replaced. Its id, and what takes it away again, putting back the one it replaced; none
+ * where an item of the game's own has that id.
+ */
+export function makeDefLike(like:string, name:string):{ id:string; undo:()=>void } | undefined {
+	const words = wordsOf(name);
+	const id = words.replaceAll(' ', '_');
+	const before = ITEM_DEFS[id];
+	if (before && !before.like) {
+		return undefined;
+	}
+	const model = getDef(like);
+	ITEM_DEFS[id] = { ...structuredClone(model), id, name: words.charAt(0).toUpperCase() + words.slice(1), like: model.like ?? like };
+	return { id, undo: () => {
+		if (before) {
+			ITEM_DEFS[id] = before;
+		}
+		else {
+			delete ITEM_DEFS[id];
+		}
+	} };
+}
+
+/** Takes away every def made in play (`makeDefLike`), so the next game knows only the game's own. */
+export function forgetMadeDefs():void {
+	for (const [id, def] of Object.entries(ITEM_DEFS)) {
+		if (def.like) {
+			delete ITEM_DEFS[id];
+		}
+	}
 }
