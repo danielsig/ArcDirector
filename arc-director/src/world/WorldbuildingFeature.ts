@@ -138,7 +138,7 @@ export const WORLDBUILDING_VERB_DEFS = {
 		args: { thing: 'id', back: 'bool?', width: 'number?', depth: 'number?', ...PLACE_ARGS, ...FACE_ARGS },
 		help: 'puts a thing somewhere else, turns it, or resizes a building',
 		meanings: { back: 'true: where it was before its last move, as it stood (nothing else needed)', ...PLACE_MEANINGS, ...FACE_MEANINGS },
-		examples: ['move(Cart, from=Well, toward=north, distance=4)', 'move(Cart, back=true)', 'move(Mill, width=8, depth=6) makes it 8 by 6 cells where it stands'],
+		examples: ['move(Cart, by=Well) puts it beside the Well, wherever it stood', 'move(Cart, from=Well, toward=north, distance=4)', 'move(Cart, back=true)', 'move(Mill, width=8, depth=6) makes it 8 by 6 cells where it stands'],
 		channel: Channel.None,
 	},
 	copy: {
@@ -250,7 +250,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** What each mind is told in its next thought of the kinds it spawned ({@link SpawnKind.afterSpawn}), by the mind. */
 	private readonly _afterSpawn = new Map<string, Set<string>>();
 	private _changed = false;
-	/** A journal was loaded and is not replayed yet ({@link runnersWired}). */
+	/** A journal was loaded and is not replayed yet ({@link replayJournal}). */
 	private _isReplayDue = false;
 	/** The signal every replayed step runs with: what other features report as one is in the journal already, made now or later. */
 	private readonly _replay = new AbortController().signal;
@@ -706,8 +706,10 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/**
 	 * The journal of a save, replayed in order through the host but for what the game saves itself, and another feature's
 	 * steps through their own verbs, as the runners that made them; then the game rebuilds once. The characters it spawned
-	 * join at once; the replay waits for the runners to be wired ({@link runnersWired}) where a step's maker is not yet.
-	 * A game may hand it a build of its own ({@link toJSON}'s) to start a world from.
+	 * join at once, wired with the rest where the runners are not yet. Before they are, the replay waits for them
+	 * ({@link runnersWired}) where a step's maker is not wired yet; once they are, it runs at once, and a step whose maker
+	 * is gone stays in the journal, not made again. A game may hand it a build of its own ({@link toJSON}'s) to start a
+	 * world from.
 	 */
 	public replay(save:WorldbuildingJSON):void {
 		this._journal = structuredClone(save.steps);
@@ -718,20 +720,36 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		this._land?.load(save.landmarks);
 		const kinds = this._host.getKinds?.() ?? {};
 		const runners = internalsOf(this.director).runners;
-		// Wired with the rest, from the save: their bodies come with the replay.
 		for (const step of this._journal.filter((one) => one.verb === 'spawn')) {
 			const kind = kinds[String(step.args.kind)];
-			idsOf(step).filter((id) => kind?.type === 'character' && !runners.specs.has(id)).forEach((id) => runners.addSolo(id, this.characterSpec(kind as CharacterKind<TCtx>, id, step.args)));
+			for (const id of idsOf(step).filter((one) => kind?.type === 'character' && !runners.specs.has(one))) {
+				const spec = this.characterSpec(kind as CharacterKind<TCtx>, id, step.args);
+				// Wired with the rest, from the save, where they are not yet: their bodies come with the replay.
+				if (runners.isWired) {
+					this.director.addCharacter(id, spec);
+				}
+				else {
+					runners.addSolo(id, spec);
+				}
+			}
 		}
 		this._isReplayDue = this._journal.length > 0;
 		this.markHandBuilt();
-		if (this._journal.every((step) => step.by === undefined || runners.rows.has(step.by))) {
-			this.runnersWired();
+		if (runners.isWired || this._journal.every((step) => step.by === undefined)) {
+			this.replayJournal();
 		}
 	}
 
-	/** The journal loaded last, replayed once: a step whose maker is gone stays in it, not made again. */
+	/** A journal loaded before the runners were wired, with a step another runner made, is replayed now. */
 	public override runnersWired():void {
+		this.replayJournal();
+	}
+
+	/**
+	 * The journal loaded last, replayed once: a step whose maker is gone stays in it, not made again, and one its maker's
+	 * verb turns down now is logged.
+	 */
+	private replayJournal():void {
 		const world = this.director.world;
 		if (!this._isReplayDue || !world) {
 			return;
@@ -746,11 +764,18 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				this.apply(step, world, true);
 			}
 			else if (runner) {
-				void dispatcher.dispatch(runner, { verb: step.verb, args: step.args as Step['args'] }, runner.context(), this._replay);
+				void dispatcher.dispatch(runner, { verb: step.verb, args: step.args as Step['args'] }, runner.context(), this._replay).then((result) => this.logFailed(step, result));
 			}
 		});
 		this.markHandBuilt();
 		this._host.commit?.();
+	}
+
+	/** A replayed step of another feature's `result`, logged where it failed: it stays in the journal, not in the world. */
+	private logFailed(step:BuildStep, result:ArcResult):void {
+		if (result.status === 'failed') {
+			this.director.log({ name: 'Worldbuilding', message: `replaying ${step.by}'s ${step.act ?? step.verb} failed: ${showNamingText(result.reason ?? 'refused')}`, error: true });
+		}
 	}
 
 	/**
@@ -811,21 +836,22 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		return reason ? { status: 'failed', verb, reason } : undefined;
 	}
 
+	/** A builder's change another feature would make past its steps is refused, but on a replay. */
+	public override refusesChange({ runner, signal }:RunnerCall<TCtx>):NamingText | undefined {
+		return signal === this._replay ? undefined : this.overSteps(runner);
+	}
+
 	/**
-	 * A builder's change another feature made is journaled as its own are, past its steps refused: replayed on load
-	 * through its verb, as `runner`, and taken back with its chain.
+	 * A builder's change another feature made is journaled as its own are: replayed on load through its verb, as
+	 * `runner`, and taken back with its chain.
 	 */
-	public override changeMade({ verb, args, runner, signal }:RunnerCall<TCtx>, { act, undo, sets }:Change):NamingText | undefined {
+	public override changeMade({ verb, args, runner, signal }:RunnerCall<TCtx>, { act, undo, sets }:Change):void {
 		if (signal === this._replay || !this.canBuild(runner)) {
-			return undefined;
+			return;
 		}
-		const over = this.overSteps(runner);
-		if (!over) {
-			const step:BuildStep = { verb, args: { ...args } as BuildStep['args'], seed: seedOf(verb, this._journal.length), by: runner.id, act, ...sets === undefined ? {} : { sets } };
-			this._journal.push(step);
-			this.keep(step, runner, undo);
-		}
-		return over;
+		const step:BuildStep = { verb, args: { ...args } as BuildStep['args'], seed: seedOf(verb, this._journal.length), by: runner.id, act, ...sets === undefined ? {} : { sets } };
+		this._journal.push(step);
+		this.keep(step, runner, undo);
 	}
 
 	/** Why a builder's change this thought is refused: it made its {@link WorldbuildingOptions.steps} already. */

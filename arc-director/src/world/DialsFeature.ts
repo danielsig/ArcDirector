@@ -121,8 +121,10 @@ export class DialsFeature<TCtx = unknown> extends Feature<TCtx> {
 		const { dial, to, for: target } = call.args;
 		const owner = ownerOf(call.runner);
 		const listed = this.dialsOf(owner.refreshKit());
-		const made = listed.includes(dial) ? this.tune(dial, to, owner.id, target || undefined) : { ok: false, reason: `no dial ${dial}${listed.length > 0 ? `: ${listed.join(', ')}` : ''}` };
-		return this.reportChange(call, made, { act: `set ${dial} to ${to}${target ? ` for ${target}` : ''}`, sets: [dial, owner.id, target].filter(Boolean).join(' ') });
+		if (!listed.includes(dial)) {
+			return { status: 'failed', verb: call.verb, reason: `no dial ${dial}${listed.length > 0 ? `: ${listed.join(', ')}` : ''}` };
+		}
+		return this.reportChange(call, () => this.tune(dial, to, owner.id, target || undefined), { act: `set ${dial} to ${to}${target ? ` for ${target}` : ''}`, sets: [dial, owner.id, target].filter(Boolean).join(' ') });
 	}
 }
 

@@ -28,6 +28,7 @@ import { Mover, type Crowd, type MoveOpts } from '../world/mover.js';
 import { isPoint } from '../world/points.js';
 import { reachTo } from '../world/lookup.js';
 import { pay } from '../world/deal.js';
+import { isCurrency } from '../world/world-verbs.js';
 import { distance } from '../world/vec.js';
 import type { HostWorld, Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
@@ -650,7 +651,7 @@ export class Dispatcher<TCtx> {
 		const steps:Step[] = [];
 		eachStep(arc, director.verbs, (step) => steps.push(step));
 		// A name its mind could not tell (`$Bram`) is a name all the same: who it is, the step finds as it runs.
-		const known = (name:string):boolean => (name.startsWith('$') ? known(name.slice(1)) : bound.has(name) || this.isMaking(steps, name)) || name === currency || !!catalog?.names.has(name)
+		const known = (name:string):boolean => (name.startsWith('$') ? known(name.slice(1)) : bound.has(name) || this.isMaking(steps, name)) || isCurrency(name, currency) || !!catalog?.names.has(name)
 			|| !!director.character(name) || !!director.collective(name) || !world || internalsOf(director).features.some((feature) => feature.isKnown(name)) || world.find(name) !== undefined || !!world.isItem?.(name);
 		let problem:string | undefined;
 		/** The text of the reply the problem is about. */
@@ -677,7 +678,7 @@ export class Dispatcher<TCtx> {
 					fault(gone ?? `there is no ${bareName(value)}`, bareName(value), path);
 				}
 				else if (kind === 'bundle' && isCountMap(value)) {
-					const notItem = world?.isItem && Object.keys(value).find((name) => name !== currency && !world.isItem!(name) && !this.isMaking(steps, name));
+					const notItem = world?.isItem && Object.keys(value).find((name) => !isCurrency(name, currency) && !world.isItem!(name) && !this.isMaking(steps, name));
 					fault(notItem ? `'${notItem}' is not an item: the terms of a trade are {"ItemName":count}` : undefined, notItem || '', path);
 				}
 			}

@@ -12,7 +12,8 @@ let own;
 
 /**
  * The game's modules at `files` (paths in `game/`, or packages), in order, loaded with those `openGame` needs. Once a
- * process, so the trial and the game share one copy of each.
+ * thread, so the trial and the game share one copy of each. A thread plays one game at a time: the game's clock, prefs
+ * and page are its thread's (`trial.mjs` plays game tasks side by side, each in a worker thread, `game-workers.mjs`).
  */
 export async function loadGame(...files) {
 	if (own) {

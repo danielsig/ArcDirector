@@ -250,7 +250,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** `call`'s `recipe`: once set, every feature hears of it, with what takes it back. */
 	private setBy(call:RunnerCall<TCtx>):ArcResult {
-		return this.reportChange(call, this.set(call.args as { [arg:string]:JsonValue }), { act: `set how ${String(call.args.item)} is made`, sets: String(call.args.item) });
+		return this.reportChange(call, () => this.set(call.args as { [arg:string]:JsonValue }), { act: `set how ${String(call.args.item)} is made`, sets: String(call.args.item) });
 	}
 }
 

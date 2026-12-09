@@ -175,6 +175,10 @@ function seenOf(go:GameObject, observer?:GameObject, host?:GameHost):SeenObject 
 	if (note) {
 		row.note = note;
 	}
+	const kind = sensed.find((s) => s.kind)?.kind;
+	if (kind) {
+		row.kind = kind;
+	}
 	const state = Object.assign({}, ...sensed.map((s) => s.state ?? {})) as { [name:string]:string };
 	if (Object.keys(state).length > 0) {
 		row.state = state;

@@ -49,6 +49,8 @@ export const CAMP:Scene = {
 			.withWorldbuilding(craft, { land: CAMP_LAND })
 			.withDials((d) => craft.addDials(d))
 			.withItemBehaviors({}, craft)
+			// What its gamemaster sees, the things it has most reason to look at first: the camp grows, its prompt does not.
+			.withSight({ limit: 24 })
 			// It thinks when spoken to, never on the timer, at the start or after what went well.
 			.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the mining camp: you build what the player asks for, and have no body' } });
 	},

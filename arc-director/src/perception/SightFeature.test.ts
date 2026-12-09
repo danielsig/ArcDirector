@@ -11,6 +11,7 @@ import { internalsOf } from '../internals.js';
 import type { MemoryRecord } from '../memory/store.js';
 import type { ItemRow } from './carrying.js';
 import type { SeenObject } from './perception-types.js';
+import type { SightOptions } from './SightFeature.js';
 
 type Ctx = { id:string };
 
@@ -214,7 +215,7 @@ describe('what sight makes out', () => {
 		function woods(bag:string[], more:SeenObject[] = []) {
 			const points:{ [name:string]:Vec } = { Ada: [0, 0], Woody: [0, 2], Rocky: [2, 2], Gm: [0, 0] };
 			const bags:{ readonly [id:string]:readonly string[] } = { Ada: bag, Woody: ['Axe'], Rocky: ['Pickaxe'] };
-			const things:SeenObject[] = [{ id: 'Oak', point: [0, -4], tags: ['tree'] }, { id: 'Boulder', point: [2, -4], tags: ['boulder', 'rock'], note: 'mossy' }, { id: 'Column', point: [-2, -4], tags: ['pillar'] }, ...more];
+			const things:SeenObject[] = [{ id: 'Oak', kind: 'Tree', point: [0, -4], tags: ['tree'] }, { id: 'Boulder', kind: 'Rock', point: [2, -4], tags: ['boulder', 'rock'], note: 'mossy' }, { id: 'Column', kind: 'Pillar', point: [-2, -4], tags: ['pillar'] }, ...more];
 			const rock = [{ when: ({ id }:Ctx) => !!bags[id]?.includes('Pickaxe'), note: 'ore in it' }, { when: ({ id }:Ctx) => !!bags[id]?.includes('Axe'), note: 'a seat' }];
 			return scene(points, things)
 				.withSight({ notice: { tree: 'isCarrying(me, "Axe")', rock, pillar: () => false } })
@@ -240,10 +241,12 @@ describe('what sight makes out', () => {
 			director.dispose();
 		});
 
-		it('tells a gamemaster how many of each tag it does not notice, and find names them from what it sees; an NPC is told nothing', async () => {
-			const director = await woods([], [{ id: 'Elm', point: [0, -8], tags: ['tree'] }, { id: 'Ash', point: [0, -12], tags: ['tree'] }]).connect();
+		it('tells a gamemaster how many of each kind it does not notice, and find names them from what it sees; an NPC is told nothing', async () => {
+			const director = await woods([], [{ id: 'Elm', kind: 'Tree', point: [0, -8], tags: ['tree'] }, { id: 'Ash', kind: 'Tree', point: [0, -12], tags: ['tree'] }]).connect();
 			const gm = director.gamemaster('Gm')!.mind!;
 			const ada = director.character('Ada')!.mind!;
+			assert.match(String(director.senses.all.sight({ id: 'Gm' }, gm)), /\nHidden from you: 3 Tree, 1 Rock, 1 Pillar\. To work with any of them, first reply \{"tool":"find","kind":"Tree\|Rock\|Pillar"\}, before you write your steps: it names them\. Only then can you remove or use them\.$/, 'the call as a schema reply writes it');
+			gm.settings.arcFormat = 'text';
 			assert.match(String(director.senses.all.sight({ id: 'Gm' }, gm)), /\nHidden from you: 3 Tree, 1 Rock, 1 Pillar\. To work with any of them, first call the tool find\(kind\), before you write your Arc: it names them\. Only then can you remove or use them\.$/);
 			assert.doesNotMatch(String(director.senses.all.sight({ id: 'Ada' }, ada)), /Hidden/);
 			assert.equal(gm.canCallTool('find'), true);
@@ -257,6 +260,17 @@ describe('what sight makes out', () => {
 			assert.equal(find({ kind: 'Cloud' }), 'Nothing of that kind is hidden from you.');
 			sight.configure({ findLimit: 2 });
 			assert.equal(find({ kind: 'Tree', near: 'Woody' }), 'Now seen: Oak 5 paces north of Woody; Elm 10 paces north of Woody. …and 1 more Tree: find(kind=Tree, near=…) names those nearest another thing.');
+			director.dispose();
+		});
+
+		it('offers a gamemaster find only while its look hides something', async () => {
+			const director = await scene({ Gm: [0, 0] }, [{ id: 'Elm', point: [0, -4], tags: ['tree'] }])
+				.withSight({ notice: { tree: [{ when: 'true' }] } })
+				.addGamemaster('Gm')
+				.connect();
+			const gm = director.gamemaster('Gm')!.mind;
+			assert.equal(gm.canCallTool('find'), false);
+			assert.doesNotMatch(String(director.senses.all.sight({ id: 'Gm' }, gm)), /Hidden|find/);
 			director.dispose();
 		});
 
@@ -480,5 +494,100 @@ describe('sight settings', () => {
 	it('keeps a setting a later call hands over as undefined', () => {
 		const director = new ArcDirector().withSight({ unitName: 'pace' }).withSight({ unitName: undefined });
 		assert.equal(director.getSight()?.unitName, 'pace');
+	});
+});
+
+describe('sight by relevance', () => {
+	/** Ada at the origin facing north, among `oaks` Oak trees one pace apart northward from 8 paces off, a Well to the east and Bo beside her. */
+	function grove(oaks:number, options:SightOptions<Ctx> = {}) {
+		const trees = Array.from({ length: oaks }, (none, i):SeenObject => ({ id: `Oak${i + 1}`, kind: 'Tree', point: [0, -8 - 3 * i], tags: [] }));
+		return scene({ Ada: [0, 0], Bo: [1, 0] }, [...trees, { id: 'Well', point: [12, 0], tags: [] }, { id: 'Lantern', point: [-12, -12], tags: [] }])
+			.withSight({ limit: 4, ...options })
+			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
+			.connect();
+	}
+	const sightOf = (director:ArcDirector<Ctx>):string => String(director.senses.all.sight({ id: 'Ada' }, director.character('Ada')!.mind!));
+
+	it('keeps no kind past its share of the limit, those of it nearest the one looking, and tells a character nothing of the rest', async () => {
+		const director = await grove(6);
+		const [shown, more] = sightOf(director).split('\n');
+		assert.match(shown, /Bo .*Oak1 .*Oak2 .*Well/);
+		assert.doesNotMatch(shown, /Oak3|Lantern/);
+		assert.equal(more, undefined);
+		director.dispose();
+	});
+
+	it('keeps a collective\'s own characters in view past the limit', async () => {
+		const director = await scene({ Ada: [0, 0], Bo: [0, -10], Cy: [0, -3] }, [{ id: 'Barrel1', point: [1, 0], tags: [] }])
+			.withSight({ limit: 1 })
+			.addCollective('Team', { characters: { Ada: {}, Bo: {} } })
+			.connect();
+		const team = director.collective('Team')!;
+		const sight = String(director.senses.all.sight({ id: 'Ada' }, team.mind!));
+		assert.match(sight, /Bo 10 paces/);
+		assert.doesNotMatch(sight, /Barrel|Cy/);
+		director.dispose();
+	});
+
+	it('tells a gamemaster by kind what it does not notice apart from what its limit left out, a character by its role', async () => {
+		const director = await scene({ Gm: [0, 0], Bo: [1, 0], Cy: [2, 0] }, [{ id: 'Oak', kind: 'Tree', point: [0, -4], tags: ['tree'] }, { id: 'Barrel1', point: [3, 0], tags: [] }])
+			.withSight({ limit: 1, notice: { tree: 'false' } })
+			.addCharacter('Bo', { identity: { role: 'Smith' } })
+			.addCharacter('Cy', { identity: { role: 'Smith' } })
+			.addGamemaster('Gm')
+			.connect();
+		const sight = String(director.senses.all.sight({ id: 'Gm' }, director.gamemaster('Gm')!.mind));
+		assert.match(sight, /^Hidden from you: 1 Tree\. .*Only then can you remove or use them\.$/m);
+		assert.match(sight, /^Left out of your sight to keep it short: 1 Smith, 1 Barrel\. A name you know works as well as one in sight; /m);
+		director.dispose();
+	});
+
+	it('keeps in view what the last line heard or a goal names, by its kind or tag, over what is only near', async () => {
+		const director = await grove(6, { kindShare: 1 });
+		director.character('Ada')!.persona.goals.push({ text: 'Light the lanterns', priority: 1 });
+		assert.match(sightOf(director), /Lantern/);
+		director.dispose();
+	});
+
+	it('keeps in view what an Arc it wrote names, and nothing its prose says', async () => {
+		const director = await grove(6, { relevance: { near: 0 } });
+		const mind = director.character('Ada')!.mind!;
+		mind.lastArc = [{ verb: 'say', args: { text: 'Bring me the Lantern', to: 'Bo' } }];
+		assert.doesNotMatch(sightOf(director).split('\n')[0], /Lantern/, 'prose names nothing');
+		mind.lastArc = [{ verb: 'wait', args: { until: 'isNear(me, Lantern, 2)' } }];
+		assert.match(sightOf(director).split('\n')[0], /Lantern/);
+		director.dispose();
+	});
+
+	it('shows a gamemaster what it does not notice once it has a reason to look at it, and find asks after a kind', async () => {
+		const director = await scene({ Gm: [0, 0] }, [{ id: 'Oak', kind: 'Tree', point: [0, -4], tags: ['tree'] }, { id: 'Rock', point: [3, -4], tags: ['rock'] }])
+			.withSight({ notice: { tree: 'false', rock: 'false' } })
+			.addGamemaster('Gm')
+			.connect();
+		const sight = director.getSight()!;
+		const gm = director.gamemaster('Gm')!.mind;
+		const look = ():string => String(director.senses.all.sight({ id: 'Gm' }, gm));
+		assert.match(look(), /^Hidden from you: 1 Tree, 1 Rock\./m);
+		gm.persona.goals.push({ text: 'Fell every tree', priority: 1 });
+		assert.match(look(), /Oak 4 paces/);
+		assert.match(sight.find(gm, { id: 'Gm' }, { kind: 'Rock' }), /^Now seen: Rock/);
+		assert.match(look(), /Rock 5 paces/, 'asked after, it is kept in view');
+		director.dispose();
+	});
+
+	it('weighs a reason a game draws attention by, as its relevance says', async () => {
+		const director = await grove(6, { relevance: { threat: 9 } });
+		director.getSight()!.drawAttention(director.character('Ada')!.mind!, ['Oak6'], 'threat');
+		assert.match(sightOf(director).split('\n')[0], /Oak6/);
+		director.dispose();
+	});
+
+	it('cuts nothing and offers no find without a limit', async () => {
+		const director = await grove(6, { limit: undefined });
+		const mind = director.character('Ada')!.mind!;
+		assert.match(sightOf(director), /Oak6.*Lantern|Lantern.*Oak6/s);
+		assert.doesNotMatch(sightOf(director), /Hidden/);
+		assert.equal(mind.canCallTool('find'), false);
+		director.dispose();
 	});
 });

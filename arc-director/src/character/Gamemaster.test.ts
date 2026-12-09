@@ -182,6 +182,20 @@ describe('Gamemaster', () => {
 		assert.deepEqual([read('Oakham.unrest'), read('Mira.sour')], [0, false]);
 	});
 
+	it('shows a kept thing in its own names, seen or not, and quotes only text', async () => {
+		const asked:ChatRequest[] = [];
+		const director = await glen({}, { asked, reply: 'pass()' });
+		// Edric is out of its sight: no kernel shows him.
+		director.addCharacter('Edric', { mind: {} });
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		gamemaster.mind.persona.names.name('Edric', 'Stranger', { character: true });
+		Object.assign(gamemaster.kept, { Oakham: { lord: 'Edric', heir: 'Grimbold' } });
+		await gamemaster.mind.tick(1);
+		const user = String(asked.find((req) => req.thread === 'Gamemaster')?.messages.find((m) => m.role === 'user')?.content);
+		assert.match(user, /^Kept with let: Oakham\.lord = Stranger, Oakham\.heir = "Grimbold"$/m);
+		assert.doesNotMatch(user, /Edric/);
+	});
+
 	it('keeps a thing named bare with let, read back as that thing', async () => {
 		const director = await glen();
 		const gamemaster = director.gamemaster('Gamemaster')!;

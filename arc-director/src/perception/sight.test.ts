@@ -222,28 +222,24 @@ describe('formatSight', () => {
 		assert.match(paragraph, /\*Bridge\* \(raised\) 60 paces in front of you/);
 	});
 
-	it('sightLimit keeps people when trees would crowd the cap', () => {
-		const trees:SeenObject[] = [];
-		for (let i = 0; i < 12; i++) {
-			trees.push(seen(`tree_oak_${i}`, [i * 1.1, -1], { tags: ['tree'] }));
-			trees.push(seen(`tree_pine_${i}`, [i * 1.1 + 0.4, -1.2], { tags: ['tree'] }));
-		}
-		const clauses = planeClauses({
-			self: { id: 'Dawn', point: [0, 0], facing: [0, -1] },
-			ambient: 'A ruined colonnade.',
-			objects: [
-				person('Witch', [0, -20]),
-				person('Blade', [2, -15]),
-				person('Healer', [1, -18]),
-				...trees,
-			],
-		});
-		const limited = orderSightClauses(clauses, undefined, 6);
-		const text = joinSightClauses(limited);
-		assert.match(text, /Witch/);
-		assert.match(text, /Blade/);
-		assert.match(text, /Healer/);
-		assert.equal(limited.length <= 6, true);
+	it('a limit keeps no kind past its share, the ambient line taking no slot, and cuts the rest', () => {
+		const clauses = [
+			{ text: 'A ruined colonnade', claimedIDs: [], ambient: true },
+			...Array.from({ length: 8 }, (none, i) => ({ text: `Oak${i}`, claimedIDs: [`Oak${i}`] })),
+			{ text: 'Witch', claimedIDs: ['Witch'] },
+			{ text: 'Blade', claimedIDs: ['Blade'] },
+			{ text: 'Healer', claimedIDs: ['Healer'] },
+		];
+		const { shown, cut } = orderSightClauses(clauses, undefined, 6, { of: (name) => name.replace(/\d+$/, ''), share: 0.5 });
+		assert.deepEqual(shown.map((c) => c.text), ['A ruined colonnade', 'Oak0', 'Oak1', 'Oak2', 'Witch', 'Blade', 'Healer']);
+		assert.equal(cut.length, 5);
+	});
+
+	it('ranks clauses by the best score of what each claims, and cuts nothing without a limit', () => {
+		const clauses = [{ text: 'pebble', claimedIDs: ['Pebble'] }, { text: 'Mira and Door', claimedIDs: ['Door', 'Mira'] }];
+		const { shown, cut } = orderSightClauses(clauses, new Map([['Mira', 2], ['Pebble', 1]]));
+		assert.deepEqual(shown.map((c) => c.text), ['Mira and Door', 'pebble']);
+		assert.equal(cut.length, 0);
 	});
 
 	it('appends hp and a nearby-threat note on leftover people', () => {

@@ -1,7 +1,7 @@
 import { AudioSource, Component, Time, overInk, type GameObject, type SfxPatch } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { Light } from '../../engine/components';
-import { addFlameLight, isNearLight, torch } from './torch';
+import { addFlameLight, isInSunlight, isNearLight, torch } from './torch';
 import { disposeFlame, flameSprite } from '../../render/spell-fx';
 import { thingAt, type Thing } from '../thing';
 
@@ -29,7 +29,7 @@ export function addFireLight(go:GameObject, height:number, opts:Partial<Light>):
 /**
  * A fire burning on its object, only to look at, listen to and see by (a brazier's): the fireball's flames
  * standing up, `size` m across, their ball `height` m above the object's origin, roaring and crackling, and a
- * flickering `Light` over them, unless it burns beside another light.
+ * flickering `Light` over them, unless it burns beside another light or in sunlight ({@link isInSunlight}).
  */
 export class Fire extends Component {
 	public size = 1.1;
@@ -60,7 +60,11 @@ export class Fire extends Component {
 	public override update(dt:number):void {
 		this._flame?.burn(Time.time);
 		const light = this.gameObject.getComponent(Light);
-		if (light?.enabled) {
+		if (!light) {
+			return;
+		}
+		light.enabled = !isInSunlight(this.gameObject);
+		if (light.enabled) {
 			light.intensity = this.glow * light.pulse(dt);
 		}
 	}

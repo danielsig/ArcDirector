@@ -126,6 +126,7 @@ export { isSameState, REMAINING, type ItemValue } from './world/item-state.js';
 export { RecipesFeature, type Making, type Recipe } from './world/RecipesFeature.js';
 export { sectionsOf, type PromptSections } from './director/prompt-sections.js';
 export { SightFeature, type Look, type NoticeRule, type SightOptions } from './perception/SightFeature.js';
+export { SIGHT_RELEVANCE, SightReason, type SightNear } from './perception/relevance.js';
 export { HearingFeature, type HearingOptions } from './perception/HearingFeature.js';
 export { MapFeature } from './mind/MapFeature.js';
 export { RTSFeature } from './rts/RTSFeature.js';

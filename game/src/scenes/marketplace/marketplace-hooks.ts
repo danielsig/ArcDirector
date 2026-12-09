@@ -271,7 +271,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 	const d = director
 		.withRPG({ ...BODY_VERBS, ...REST_VERBS })
 		.withStealing()
-		.withSight({ limit: 16 })
+		.withSight({ limit: 48 })
 		.withMind({ systemNote: LEDGER_NOTE })
 		// What each of them lived stirs as they see each other, and colors what comes back to them.
 		.withFeelings()

@@ -6,7 +6,6 @@ import { fightVerbs } from '../../director/fight-verbs';
 import { addHomeVerbs, BODY_VERBS, GAME_VERBS, REST_VERBS } from '../../director/game-verbs';
 import type { GameHost } from '../../director/adapter';
 import { LM_STUDIO_ROOT } from '../../director/lm-studio-root';
-import { NOTICE } from '../../director/perception';
 import { WORKSHOP_LOOK } from '../../render/look';
 import { SWORD_KEYS, type Scene } from '../scene';
 import { WORKSHOP_CHUNKS } from './workshop-map';
@@ -92,8 +91,9 @@ export const WORKSHOP:Scene = {
 			// The land round the meadow, laid out by zones on landmarks: towns, farms, forests.
 			.withWorldbuilding(craft, { land: DEMO_LAND })
 			.withDials((d) => craft.addDials(d))
-			// Its gamemaster sees the trees it builds and clears, as does whoever carries an axe.
-			.withSight({ notice: { ...NOTICE, tree: [{ when: NOTICE.tree }, { when: (ctx) => !!director.gamemaster(ctx.character.id) }] } })
+			// Its gamemaster is shown what it has most reason to look at, and the trees, rocks and pillars it does not notice
+			// once it asks after them.
+			.withSight({ limit: 48 })
 			.withItemBehaviors({}, craft)
 			// How to build what is asked for: a castle, a village, a person.
 			// A request that names no skill by its words picks one by meaning, with a small embedding model of its own (this

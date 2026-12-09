@@ -293,6 +293,11 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		return character && this.canCommand(character) ? character : undefined;
 	}
 
+	/** Its characters still standing but the commander: its `units`. */
+	public override getFollowers():readonly Character<TCtx>[] {
+		return this.standing.filter((character) => this.canCommand(character));
+	}
+
 	/**
 	 * What `troops`, ordered together, are called: `named`; else, when most of them come from one group, its name if
 	 * they take most of it (two or more left behind are then split off from it, one left loses its name), or a split
@@ -381,11 +386,14 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 			const yours = this._commander && this.refreshKit().verbs.includes('law') ? 'a law reaches you too only with who=allUnits' : '';
 			const named = 'a group\'s name picks its units: units.filter("Alpha")';
 			const one = this.maxUnitsPerCommand === 1 ? 'a command names one unit' : '';
+			// Its first unit's own name, so a small model does not copy an invented one back.
+			const first = standing.find((character) => character !== this._commander);
+			const pick = first ? `who=units.filter("${mind.nameOf(first.id)}")` : '';
 			const header = mind.compact
 				? `Units (${[one, named, yours].filter(Boolean).join('; ')}):`
 				: one
-					? `Units (${one}; who=units.filter("Mira"), or a tag only one of them has${yours ? `; ${yours}` : ''}):`
-					: `Units (command who=units.filter("Tag") is this roster; allUnits is every troop, one program; ${named}${yours ? `; ${yours}` : ''}):`;
+					? `Units (${[one, pick && `${pick}, or a tag only one of them has`, yours].filter(Boolean).join('; ')}):`
+					: `Units (${[pick && `command ${pick} is this roster`, 'allUnits is every troop, one program', named, yours].filter(Boolean).join('; ')}):`;
 			parts.push(`${header}\n${lines.join('\n')}`);
 			const down = this._characters.filter((c) => !standing.includes(c));
 			if (down.length > 0) {

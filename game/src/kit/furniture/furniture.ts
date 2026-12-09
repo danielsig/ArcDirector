@@ -19,7 +19,7 @@ export class Bookshelf extends Chest {
 	public override open = true;
 
 	public override sense():Sense {
-		return { ...super.sense(), examine: (name, nameOf, viewer) => `${name} is a bookshelf.${this.inside(viewer)}` };
+		return { ...super.sense(), kind: 'Bookshelf', examine: (name, nameOf, viewer) => `${name} is a bookshelf.${this.inside(viewer)}` };
 	}
 }
 
@@ -66,6 +66,7 @@ export class Furniture extends Component {
 		const on = occupantNames(this.gameObject);
 		const are = on.length > 1 ? 'are' : 'is';
 		return {
+			kind: upperFirst(this.kind),
 			tags: ['furniture', this.kind],
 			interactable: true,
 			movable: false,
@@ -83,7 +84,7 @@ export class Prop extends Component {
 
 	public sense():Sense {
 		const kind = wordsOf(this.word);
-		return { tags: [kind], movable: false, ...this.isInteractable ? { interactable: true } : {}, examine: (name) => `${name} is ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}.` };
+		return { kind: this.word, tags: [kind], movable: false, ...this.isInteractable ? { interactable: true } : {}, examine: (name) => `${name} is ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}.` };
 	}
 }
 

@@ -31,18 +31,18 @@ export enum BearingMode {
  * looker's own frame (`toLocal`; left out for a thing that does not face, or a looker that does not), and its bearing:
  * from the looker, or by the compass where sight tells bearings so (`withSight({ bearing })`).
  */
-export type Sighting = {
+export interface Sighting {
 	distance:number;
 	clarity:number;
 	facing?:Vec;
 	bearing:Bearing;
-};
+}
 
-export type DescribeCtx = {
+export interface DescribeCtx {
 	npcID:string;
 	distance:number;
 	bearing:Bearing;
-};
+}
 
 export interface SeenObject {
 	id:string;
@@ -110,24 +110,22 @@ export interface SeenObject {
 }
 
 /** One irreducible phrase `formatSight` cannot union further. */
-export type SightClause = {
+export interface SightClause {
 	text:string;
 	claimedIDs:string[];
 	ambient?:boolean;
-	/** Keep ahead of scenery when `sightLimit` slices. People, not trees. */
-	prefer?:boolean;
 	/** The characters whose look showed it, where a collective pools what several see. Unset: its mind's voice. */
 	knownBy?:string[];
-};
+}
 
-export type Sight = {
+export interface Sight {
 	/** The one looking; `up` only when different from the world's up (flight, space, planets). */
 	self:{ id:string; point:Vec; facing?:Vec; up?:Vec };
 	ambient?:string;
 	objects:SeenObject[];
-};
+}
 
-export type SightOpts = {
+export interface SightOpts {
 	unitName?:string;
 	closeness?:number;
 	farDistance?:number;
@@ -143,27 +141,27 @@ export type SightOpts = {
 	axes?:Axes;
 	/** How bearings are told. Default `relative`. */
 	bearing?:BearingMode;
-};
+}
 
-export type LodCtx = DescribeCtx & {
+export interface LodCtx extends DescribeCtx {
 	farDistance:number;
-};
+}
 
-export type LodLayer = {
+export interface LodLayer {
 	id:string;
 	enabled?:boolean;
 	when:(obj:SeenObject, ctx:LodCtx)=>boolean;
 	wrap?:(text:string, obj:SeenObject, ctx:LodCtx)=>string;
-};
+}
 
-export type RelationshipHit = {
+export interface RelationshipHit {
 	text:string;
 	unused:SeenObject[];
 	mode:'reduce' | 'utter';
 	reduceTo?:SeenObject;
-};
+}
 
-export type StringifyCtx = {
+export interface StringifyCtx {
 	self:{ id:string };
 	closeness:number;
 	clusterFactor:number;
@@ -176,9 +174,9 @@ export type StringifyCtx = {
 	details:(obj:SeenObject)=>string;
 	distance:(a:SeenObject, b:SeenObject)=>number;
 	pluralize:(word:string)=>string;
-};
+}
 
-export type RelationshipStringifier = {
+export interface RelationshipStringifier {
 	id:string;
 	tier:number;
 	enabled?:boolean;
@@ -189,4 +187,4 @@ export type RelationshipStringifier = {
 		objects:SeenObject[],
 		ctx:StringifyCtx,
 	)=>RelationshipHit | undefined;
-};
+}

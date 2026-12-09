@@ -97,6 +97,7 @@ export class Deposit extends Component {
 	public sense():Sense {
 		const { yields, tool, spent, what, tags } = DEPOSITS[this.kind];
 		return {
+			kind: this.kind,
 			tags: [...tags],
 			movable: false,
 			...this.isSpent ? { note: spent } : { interactable: true },

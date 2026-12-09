@@ -16,14 +16,14 @@ import type {
 	SightClause,
 	StringifyCtx,
 } from './perception-types.js';
-import { uniq } from '../utils/collections.js';
+import { maxBy, sortBy, uniq } from '../utils/collections.js';
 import { clamp } from '../utils/numbers.js';
 
 const EPS = 0.5;
 const ATTACH_BONUS = 8;
 
 /** How far distance alone lets a thing be made out: clear up to `clear`, dim up to `dim`, vague up to `vague`, then not at all. */
-export type SightRange = { clear:number; dim:number; vague:number };
+export interface SightRange { clear:number; dim:number; vague:number }
 
 /**
  * How wide a look is, in degrees across, centered on where the looker faces: a cone (`180`), within which distance
@@ -482,24 +482,14 @@ export function joinSightClauses(clauses:SightClause[]):string {
 	return `${texts.join('. ')}.`;
 }
 
-function clauseScore(clause:SightClause, objectScores?:Map<string, number>):number {
-	if (!objectScores || clause.claimedIDs.length === 0) {
-		return 0;
-	}
-	let max = 0;
-	for (const id of clause.claimedIDs) {
-		const s = objectScores.get(id) ?? 0;
-		if (s > max) {
-			max = s;
-		}
-	}
-	return max;
+function clauseScore(clause:SightClause, objectScores?:ReadonlyMap<string, number>):number {
+	return Math.max(0, ...clause.claimedIDs.map((id) => objectScores?.get(id) ?? 0));
 }
 
 /** Intersecting claimed sets collapse to one clause. Disjoint sets stay separate. */
 function dedupIntersectingClauses(
 	clauses:SightClause[],
-	objectScores?:Map<string, number>,
+	objectScores?:ReadonlyMap<string, number>,
 ):SightClause[] {
 	const out:SightClause[] = [];
 	for (const clause of clauses) {
@@ -525,35 +515,40 @@ function dedupIntersectingClauses(
 	return out;
 }
 
+/** How many clauses of one kind a limited sight keeps: the kind of each by its name (`of`), and its `share` of the limit. */
+export interface KindShare {
+	of:(name:string)=>string;
+	share:number;
+}
+
+/**
+ * `clauses` as they are shown, and those cut: the ambient line first, which takes no slot; then the rest by the score of
+ * the best thing each claims (`scores`, by name), highest first, the order they came in between equals; with a
+ * `limit`, only that many, and no kind past its share of it (`kinds`, the kind a clause is of its best thing's), but
+ * every clause whose score is `Infinity`.
+ */
 export function orderSightClauses(
-	clauses:SightClause[],
-	objectScores?:Map<string, number>,
-	sightLimit?:number,
-	rank = false,
-):SightClause[] {
-	const doRank = rank || !!(objectScores && objectScores.size > 0);
-	let ordered:SightClause[];
-	if (doRank) {
-		const ambient = clauses.filter((c) => c.ambient);
-		const rest = clauses.filter((c) => !c.ambient);
-		const keyed = rest.map((c, i) => ({ c, i, score: clauseScore(c, objectScores) }));
-		keyed.sort((a, b) => b.score - a.score || a.i - b.i);
-		ordered = [...ambient, ...keyed.map((k) => k.c)];
+	clauses:readonly SightClause[],
+	scores?:ReadonlyMap<string, number>,
+	limit?:number,
+	kinds?:KindShare,
+):{ shown:SightClause[]; cut:SightClause[] } {
+	const ambient = clauses.filter((c) => c.ambient);
+	const ranked = sortBy(clauses.filter((c) => !c.ambient), (c) => clauseScore(c, scores), 'desc');
+	if (limit === undefined) {
+		return { shown: [...ambient, ...ranked], cut: [] };
 	}
-	else {
-		ordered = clauses;
+	const most = kinds ? Math.max(1, Math.floor(limit * kinds.share)) : Infinity;
+	const counts = new Map<string, number>();
+	const shown:SightClause[] = [];
+	const cut:SightClause[] = [];
+	for (const clause of ranked) {
+		const kind = kinds?.of(maxBy(clause.claimedIDs, (id) => scores?.get(id) ?? 0) ?? clause.text) ?? '';
+		const isKept = clauseScore(clause, scores) === Infinity || (shown.length < limit && (counts.get(kind) ?? 0) < most);
+		(isKept ? shown : cut).push(clause);
+		counts.set(kind, (counts.get(kind) ?? 0) + (isKept ? 1 : 0));
 	}
-	if (sightLimit !== undefined && Number.isFinite(sightLimit) && sightLimit >= 0) {
-		const cap = Math.max(0, Math.floor(sightLimit));
-		if (ordered.some((c) => c.prefer)) {
-			const ambient = ordered.filter((c) => c.ambient);
-			const prefer = ordered.filter((c) => !c.ambient && c.prefer);
-			const rest = ordered.filter((c) => !c.ambient && !c.prefer);
-			ordered = [...ambient, ...prefer, ...rest];
-		}
-		ordered = ordered.slice(0, cap);
-	}
-	return ordered;
+	return { shown: [...ambient, ...shown], cut };
 }
 
 export function mergeHiveClauses(
@@ -606,7 +601,7 @@ export function formatSightClauses(sight:Sight, opts:SightOpts = {}):SightClause
 		pluralize,
 	};
 
-	const hits:{ text:string; claimedIDs:string[]; prefer:boolean }[] = [];
+	const hits:{ text:string; claimedIDs:string[] }[] = [];
 	let pool = remaining;
 	while (pool.length > 0) {
 		let best:{ hit:RelationshipHit; claimed:SeenObject[] } | undefined;
@@ -639,7 +634,6 @@ export function formatSightClauses(sight:Sight, opts:SightOpts = {}):SightClause
 			hits.push({
 				text: best.hit.text,
 				claimedIDs: uniqueIDs(best.claimed.flatMap(idsOf)),
-				prefer: best.claimed.some((o) => isCharacter(o) || o.always === true),
 			});
 			pool = unusedFromPool;
 		}
@@ -660,7 +654,6 @@ export function formatSightClauses(sight:Sight, opts:SightOpts = {}):SightClause
 		.map((o) => ({
 			text: leftoverClause(o, me, distance, leftoverOpts, npcID, bearingFn, whereFn),
 			claimedIDs: idsOf(o),
-			prefer: isCharacter(o) || o.always === true,
 		}));
 
 	const clauses:SightClause[] = [];
@@ -671,14 +664,12 @@ export function formatSightClauses(sight:Sight, opts:SightOpts = {}):SightClause
 		clauses.push({
 			text: trimPeriod(h.text),
 			claimedIDs: h.claimedIDs,
-			prefer: h.prefer,
 		});
 	}
 	for (const leftover of leftovers) {
 		clauses.push({
 			text: trimPeriod(leftover.text),
 			claimedIDs: leftover.claimedIDs,
-			prefer: leftover.prefer,
 		});
 	}
 	return clauses;

@@ -55,6 +55,8 @@ export type StablePrefixOpts = {
 	currency?:string;
 	/** It is a collective's mind. */
 	isCollective?:boolean;
+	/** It has units to command. Without, a mind offered `command` is told it commands no one. */
+	hasUnits?:boolean;
 	/** Goals revision: identity only, no Arc emit rules. */
 	omitArc?:boolean;
 	/** The tools offered this thought. Never listed as Arc verbs. */
@@ -107,6 +109,7 @@ export function stablePrefix(
 			minChoices: opts.minChoices ?? DEFAULT_MIN_CHOICES,
 			explicitThinkAllowedInside: opts.explicitThinkAllowedInside ?? DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE,
 			recallKnows: opts.canRecallKnowledge,
+			hasUnits: !!opts.hasUnits,
 		}));
 	}
 	return [...lines, ...gameRules(opts), ...whoYouAre(id, identity, opts), ...orderLines(verbs, opts), ...slowLine(verbs, opts)].join('\n');
@@ -272,7 +275,7 @@ function arcInstructions(
 	verbs:VerbRegistry,
 	format:ArcFormat,
 	tools:readonly ToolDef[] = [],
-	lines:{ verbs:string; example?:string; currency?:string; minChoices:number; explicitThinkAllowedInside:readonly ArgPath[]; recallKnows?:boolean; hasLookups:boolean },
+	lines:{ verbs:string; example?:string; currency?:string; minChoices:number; explicitThinkAllowedInside:readonly ArgPath[]; recallKnows?:boolean; hasLookups:boolean; hasUnits:boolean },
 ):string {
 	const toolNames = tools.map((tool) => tool.name);
 	const has = (name:string):boolean => verbs.has(name);
@@ -296,7 +299,7 @@ function arcInstructions(
 		has('choose') && !has('command') && chooseSentence(verbs, format, '', lines.minChoices),
 		'If the order says then, after, or and then, put those steps in one chain now.',
 		spokenGo(verbs, toolNames.includes('see_map')),
-		collectiveInstructions(verbs, format, lines.minChoices),
+		collectiveInstructions(verbs, format, lines.minChoices, lines.hasUnits),
 		has('use') && 'use(item=TheItem, target=TheThing) on the name it operates.',
 		has('express') && 'When something moves you, show it: express(feeling).',
 		moneySentence(verbs, format, lines.currency),
@@ -319,11 +322,19 @@ function thinkSentence(verbs:VerbRegistry, format:ArcFormat, inside:readonly Arg
 	if (!verbs.has('if')) {
 		return `${rule}. ${never}`;
 	}
-	const shown = verbs.has('pick_up') && verbs.has('go_to')
-		? showArc('if (pick_up(Key)) { go_to(Door) } else { think("where else the Key may be") }', verbs, format)
-		: showArc('if (some(others)) { think("who came and what they want") }', verbs, format);
-	return `${rule}:\n${shown}\n${never}`;
+	const { arc } = THINK_EXAMPLES.find((row) => row.verbs.every((name) => verbs.has(name)))!;
+	return `${rule}:\n${showArc(arc, verbs, format)}\n${never}`;
 }
+
+/**
+ * The example of `think` in an if/else, by the verbs it needs: the first row whose verbs the kit has. A small model copies
+ * it, so each acts first and thinks only on what the act leaves open, on a thing few worlds have; the last needs none.
+ */
+const THINK_EXAMPLES:readonly { verbs:readonly string[]; arc:string }[] = [
+	{ verbs: ['pick_up', 'go_to'], arc: 'if (pick_up(Key)) { go_to(Door) } else { think("where else the Key may be") }' },
+	{ verbs: ['remove', 'say'], arc: 'if (remove(Rubble)) { say("The way is clear") } else { think("what else blocks the way") }' },
+	{ verbs: [], arc: 'if (some(others)) { think("who came and what they want") }' },
+];
 
 /** How `give` and `offer` move the world's money, in its own word. Nothing without a currency or those verbs. */
 function moneySentence(verbs:VerbRegistry, format:ArcFormat, currency:string | undefined):string {
@@ -408,21 +419,12 @@ function emitSentence(format:ArcFormat, tools:boolean):string {
  */
 const BLOCK_LAYOUT = 'A verb that contains steps takes them after its call in { }, one per line a tab deeper, and } alone: when(isHurt(me)) { … }, if (watch) { … } else { … }. let name = step keeps its result for a later if (name). let Mill.sacks = Mill.sacks + 2 keeps a value on any name for later thoughts.';
 
-/** Last in the prefix so a copied Example is valid Arc, with no trailing sentence. */
+/**
+ * Last in the prefix so a copied Example is valid Arc, with no trailing sentence. A commander is shown none: `command` is
+ * told in words, so it does not hand a unit an example's order or what it can do itself.
+ */
 function arcExample(verbs:VerbRegistry, format:ArcFormat, chain:boolean):string | false {
-	if (verbs.has('command')) {
-		const nested = verbs.nested();
-		const go = nested.has('go_to');
-		const wait = nested.has('wait');
-		if (go && wait) {
-			return example(showArc('command(units.filter("Guard")) { go_to(Keep) } ; command(units.filter("Scout")) { go_to(EastGate) && wait(5s) }', verbs, format));
-		}
-		if (go) {
-			return example(showArc('command(units.filter("Guard")) { go_to(Keep) }', verbs, format));
-		}
-		return false;
-	}
-	if (chain) {
+	if (chain && !verbs.has('command')) {
 		return example(showArc('pick_up(Lantern) && give(item=Lantern, to=Player)', verbs, format));
 	}
 	return false;
@@ -538,18 +540,14 @@ function chooseSentence(verbs:VerbRegistry, format:ArcFormat, wrap:string, minCh
 	return `Each choice is name: step inside choose("goal") { }${where}:\n${example}\nThe goal is choose's only quoted string: never a quoted label before a choice. A fast model runs the one that fits right now${again} without asking you.${count}`;
 }
 
-/**
- * How `command(who, append=true)` queues orders, for a mind offered it, with an example where units walk and wait. As
- * Arc text, the example leaves `who` unnamed and names `seconds=`, which the formatter does not.
- */
-function appendSentence(verbs:VerbRegistry, format:ArcFormat):string {
-	const nested = verbs.nested();
-	const written = 'command(units.filter("Archers"), append=true) {\n\tgo_to(Gate)\n\twait(seconds=30)\n}';
-	const shown = nested.has('go_to') && nested.has('wait') ? `\n${format === 'text' ? written : showArc(written, verbs, format)}\n` : ' ';
-	return `To queue orders after what units are doing now, add append=true to command: the steps run once their current program ends (an endless follow stops, a loop finishes its round). A plain command replaces what they do at once: use it for anything urgent.${shown}`;
-}
+/** How `command(who, append=true)` queues orders, for a mind offered it. */
+const APPEND_SENTENCE = 'To queue orders after what units are doing now, add append=true to command: the steps run once their current program ends (an endless follow stops, a loop finishes its round). A plain command replaces what they do at once: use it for anything urgent. ';
 
-function collectiveInstructions(verbs:VerbRegistry, format:ArcFormat, minChoices:number):string {
+/**
+ * How a mind's own steps reach others and outlast its thought: `when`, `command`, `loop`, `choose` and laws. The
+ * `command` help is told in words, naming no unit, and says so when it has none.
+ */
+function collectiveInstructions(verbs:VerbRegistry, format:ArcFormat, minChoices:number, hasUnits:boolean):string {
 	const parts:string[] = [];
 	if (verbs.has('when')) {
 		parts.push(
@@ -557,15 +555,16 @@ function collectiveInstructions(verbs:VerbRegistry, format:ArcFormat, minChoices
 		);
 	}
 	if (verbs.has('command')) {
+		const roster = hasUnits ? 'YOUR roster, never an enemy' : 'YOUR roster, never an enemy: you command no one now';
 		parts.push(
-			`command(who, arc) assigns a sticky program to matching units (never you). who is YOUR roster (units.filter("Witch")), never an enemy. `
+			`command(who, arc) assigns a sticky program to matching units (never you). who is ${roster}. `
 			+ `allUnits is one identical program for every troop. Each command arc is that unit's full chain. `
-			+ `One who per command: a program for several roles is one command per role, or one who that matches them all (units.filter(u => u is "Archer" || u is "Witch")). `
+			+ `One who per command: a program for several roles is one command per role, or one who that matches them all. `
 			+ `Ordering two or more, name them with group=Name; units.filter("Name") picks that group later. `,
 		);
 	}
 	if (verbs.get('command')?.args.append) {
-		parts.push(appendSentence(verbs, format));
+		parts.push(APPEND_SENTENCE);
 	}
 	if (verbs.has('loop')) {
 		parts.push('loop(arc) repeats until a round fails. through= / until= / times=. ');

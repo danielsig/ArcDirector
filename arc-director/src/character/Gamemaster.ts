@@ -107,17 +107,18 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 
 	/** The characters it commands, as `units`, and what anyone carries. */
 	public override watchKernels():WatchKernels | undefined {
-		const commanded = this.commanded();
+		const commanded = this.getFollowers();
 		return { canSeeCarried: true, bindings: { units: asList(commanded.map((character) => memberEntity(character, this.id))) }, listCap: Math.max(LIST_CAP, commanded.length) };
 	}
 
-	private commanded():Character<TCtx>[] {
+	/** The characters it commands, as its director lists them. */
+	public override getFollowers():Character<TCtx>[] {
 		return this._director.characters().filter((character) => this.canCommand(character));
 	}
 
 	/** Its block of the prompt, in place of a character's laws: the characters it commands, and its laws. */
 	public promptSection(mind:Mind<TCtx>):string {
-		const commanded = this.commanded();
+		const commanded = this.getFollowers();
 		const rows = commanded.slice(0, COMMANDED_ROWS).map((character) => [
 			mind.nameOf(character.id),
 			character.tags.join(', '),

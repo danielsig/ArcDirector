@@ -1,19 +1,19 @@
-Barrel [barrel] {"id":"Barrel","tags":["barrel"],"movable":false} Barrel is a barrel.
-Barrel2 [barrel] {"id":"Barrel2","tags":["barrel"],"movable":false} Barrel2 is a barrel.
-Barrel3 [barrel] {"id":"Barrel3","tags":["barrel"],"movable":false} Barrel3 is a barrel.
-Barrel4 [barrel] {"id":"Barrel4","tags":["barrel"],"movable":false} Barrel4 is a barrel.
-Barrel5 [barrel] {"id":"Barrel5","tags":["barrel"],"movable":false} Barrel5 is a barrel.
+Barrel [barrel] {"id":"Barrel","tags":["barrel"],"kind":"Barrel","movable":false} Barrel is a barrel.
+Barrel2 [barrel] {"id":"Barrel2","tags":["barrel"],"kind":"Barrel","movable":false} Barrel2 is a barrel.
+Barrel3 [barrel] {"id":"Barrel3","tags":["barrel"],"kind":"Barrel","movable":false} Barrel3 is a barrel.
+Barrel4 [barrel] {"id":"Barrel4","tags":["barrel"],"kind":"Barrel","movable":false} Barrel4 is a barrel.
+Barrel5 [barrel] {"id":"Barrel5","tags":["barrel"],"kind":"Barrel","movable":false} Barrel5 is a barrel.
 Cobweb [flammable obstacle] {"id":"Cobweb","tags":["flammable","obstacle"],"interactable":true,"interesting":1,"note":"it blocks the way; dry as tinder","movable":false} Cobweb blocks the way. It is old and dry as tinder.
-CryptGate [door landmark] {"id":"CryptGate","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","state":{"door":"shut"},"movable":false} CryptGate is a door, shut and locked; it needs CryptKey.
+CryptGate [door landmark] {"id":"CryptGate","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} CryptGate is a door, shut and locked; it needs CryptKey.
 HealthPotion [item] {"id":"HealthPotion","tags":["item"],"interactable":true,"interesting":1,"item":{"type":"HealthPotion"},"movable":true} 2 HealthPotion lie here.
 HealthPotion [item] {"id":"HealthPotion","tags":["item"],"interactable":true,"interesting":1,"item":{"type":"HealthPotion"},"movable":true} 2 HealthPotion lie here.
-HoardChest [chest furniture] {"id":"HoardChest","tags":["chest","furniture"],"interactable":true,"interesting":1,"state":{"lid":"shut"},"movable":false} HoardChest is a chest, shut.
-HoardGate [door landmark] {"id":"HoardGate","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","state":{"door":"shut"},"movable":false} HoardGate is a door, shut and locked.
-OssuaryChest [chest furniture] {"id":"OssuaryChest","tags":["chest","furniture"],"interactable":true,"interesting":1,"state":{"lid":"shut"},"movable":false} OssuaryChest is a chest, shut.
+HoardChest [chest furniture] {"id":"HoardChest","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Chest","state":{"lid":"shut"},"movable":false} HoardChest is a chest, shut.
+HoardGate [door landmark] {"id":"HoardGate","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} HoardGate is a door, shut and locked.
+OssuaryChest [chest furniture] {"id":"OssuaryChest","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Chest","state":{"lid":"shut"},"movable":false} OssuaryChest is a chest, shut.
 RiddleStone [inscription landmark] {"id":"RiddleStone","tags":["inscription","landmark"],"interactable":true,"interesting":1,"note":"carved: \"The more of me you take, the more of me you leave behind. Speak my name and pass.\"","movable":false} Carved on RiddleStone: "The more of me you take, the more of me you leave behind. Speak my name and pass."
-SealedDoor [door landmark] {"id":"SealedDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","state":{"door":"shut"},"movable":false} SealedDoor is a door, shut and locked.
-WeaponRack [weapon rack] {"id":"WeaponRack","tags":["weapon rack"],"movable":false} WeaponRack is a weapon rack.
-WeaponRack2 [weapon rack] {"id":"WeaponRack2","tags":["weapon rack"],"movable":false} WeaponRack2 is a weapon rack.
-Wheelbarrow [wheelbarrow] {"id":"Wheelbarrow","tags":["wheelbarrow"],"movable":false} Wheelbarrow is a wheelbarrow.
+SealedDoor [door landmark] {"id":"SealedDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} SealedDoor is a door, shut and locked.
+WeaponRack [weapon rack] {"id":"WeaponRack","tags":["weapon rack"],"kind":"WeaponRack","movable":false} WeaponRack is a weapon rack.
+WeaponRack2 [weapon rack] {"id":"WeaponRack2","tags":["weapon rack"],"kind":"WeaponRack","movable":false} WeaponRack2 is a weapon rack.
+Wheelbarrow [wheelbarrow] {"id":"Wheelbarrow","tags":["wheelbarrow"],"kind":"Wheelbarrow","movable":false} Wheelbarrow is a wheelbarrow.
 WoodenTorch [item] {"id":"WoodenTorch","tags":["item"],"interactable":true,"interesting":1,"item":{"type":"WoodenTorch"},"movable":true} WoodenTorch lies here.
-Woodpile [woodpile] {"id":"Woodpile","tags":["woodpile"],"movable":false} Woodpile is a woodpile.
+Woodpile [woodpile] {"id":"Woodpile","tags":["woodpile"],"kind":"Woodpile","movable":false} Woodpile is a woodpile.

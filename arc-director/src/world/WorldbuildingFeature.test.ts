@@ -1010,6 +1010,48 @@ describe('WorldbuildingFeature', () => {
 		assert.equal(again.world.find('Chest1'), undefined);
 	});
 
+	it('replays a build handed to a director already wired at once, but the steps of a maker it lacks', async () => {
+		const { director, run } = await meadow();
+		await run('spawn(Bench, from=Well)\ntune(wolf_hp, to=30)\ntune(guards, to=4)\nspawn(Villager, from=Well)');
+		const build = director.getWorldbuilding()!.toJSON();
+		build.steps.find((step) => step.args.dial === 'guards')!.by = 'Absent';
+		const again = await meadow();
+		again.director.characters();
+		again.director.getWorldbuilding()!.replay(build);
+		assert.deepEqual([again.world.find('Bench1'), dial(again.director, 'wolf_hp'), dial(again.director, 'guards'), again.world.find('Villager1')], ['Bench1', 30, 2, 'Villager1']);
+		assert.ok(again.director.character('Villager1')?.mind, 'the spawned villager is wired with its mind');
+		assert.equal(again.journal().length, 4, 'the absent maker\'s step stays');
+	});
+
+	it('logs a replayed step its verb turns down, and keeps it in the journal', async () => {
+		const { director, run } = await meadow();
+		await run('tune(wolf_hp, to=30)');
+		const save = director.toJSON();
+		const build = save.features!.worldbuilding as unknown as WorldbuildingJSON;
+		build.steps[0]!.args.to = '999';
+		const logged:string[] = [];
+		const again = await meadow();
+		again.director.onLog((entry) => logged.push(entry.message));
+		again.director.load(save);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(dial(again.director, 'wolf_hp'), 40);
+		assert.ok(logged.some((line) => /replaying Gamemaster's set wolf_hp to 30 failed: wolf_hp takes/.test(line)), logged.join('\n'));
+		assert.equal(again.journal().length, 1);
+	});
+
+	it('makes no change a feature refuses, and journals none', async () => {
+		/** Refuses every change. */
+		class Veto extends Feature<Ctx> {
+			public override refusesChange():string {
+				return 'vetoed';
+			}
+		}
+		const { director, run, journal } = await meadow();
+		director.addFeature(new Veto());
+		const result = await run('tune(wolf_hp, to=30)');
+		assert.deepEqual([result.status, reason(result), dial(director, 'wolf_hp'), journal().length], ['failed', 'vetoed', 40, 0]);
+	});
+
 	it('journals once what another feature makes after a wait, replayed or live, though one is made while a replay waits', async () => {
 		/** Raises a banner a beat after it is asked, as a maker that awaits its work. */
 		class Banners extends Feature<Ctx> {
@@ -1018,8 +1060,10 @@ describe('WorldbuildingFeature', () => {
 				this.director.withVerbs((v) => v.add('raise', { args: { banner: 'string' }, help: 'raise a banner', channel: Channel.None, handler: async (call) => {
 					await new Promise((resolve) => setImmediate(resolve));
 					const banner = String(call.args.banner);
-					this.raised.push(banner);
-					return this.reportChange(call, { ok: true, undo: () => this.raised.splice(this.raised.indexOf(banner), 1) }, { act: `raised ${banner}` });
+					return this.reportChange(call, () => {
+						this.raised.push(banner);
+						return { ok: true, undo: () => this.raised.splice(this.raised.indexOf(banner), 1) };
+					}, { act: `raised ${banner}` });
 				} }));
 			}
 		}
@@ -1049,6 +1093,78 @@ describe('WorldbuildingFeature', () => {
 		await live;
 		await new Promise((resolve) => setImmediate(resolve));
 		assert.deepEqual([again.banners.raised, again.verbs()], [['Red', 'Blue'], ['raise Red', 'raise Blue']]);
+	});
+
+	for (const steps of ['spawn(Villager, from=Well)\nspawn(Guard, from=Well)', 'spawn(Villager, from=Well)\ntune(wolf_hp, to=30)\nspawn(Guard, from=Well)\ntune(rethink, to=never, for=Guard1)']) {
+		it(`gives a save's spawned characters their bodies before any feature meets them, its steps in order (${steps.includes('tune') ? 'a gamemaster\'s among them' : 'all its own'})`, async () => {
+			/** Notes each hook it is asked for a spawned character while it has no body, and each change made, in order. */
+			class Witness extends Feature<Ctx> {
+				public readonly early:string[] = [];
+				public readonly made:string[] = [];
+				public find:(id:string)=>unknown = () => undefined;
+				private note(hook:string, id:string):void {
+					if (/^(Villager|Guard)\d/.test(id) && this.find(id) === undefined) {
+						this.early.push(`${hook} ${id}`);
+					}
+				}
+				public readonly met:string[] = [];
+				public override runnerAdded(runner:{ id:string }):void {
+					this.met.push(runner.id);
+					this.note('added', runner.id);
+				}
+				public override watchKernels(runner:{ id:string }):undefined {
+					this.note('kernels', runner.id);
+					return undefined;
+				}
+				public override changeMade(call:unknown, change:{ act:string }):void {
+					this.made.push(change.act);
+				}
+			}
+			const first = await meadow();
+			first.director.addCollective('Watch', { characters: {} });
+			await first.run(steps);
+			first.director.character('Guard1')!.collective = first.director.collective('Watch');
+			const save = JSON.parse(JSON.stringify(first.director.toJSON())) as DirectorJSON;
+			const again = await meadow();
+			const witness = new Witness();
+			witness.find = (id) => again.world.find(id);
+			again.director.addFeature(witness).addCollective('Watch', { characters: {} });
+			const spawn = again.craft.spawn.bind(again.craft);
+			again.craft.spawn = (kind, id, ...rest) => {
+				witness.made.push(`spawn ${id}`);
+				return spawn(kind, id, ...rest);
+			};
+			again.director.load(save);
+			assert.equal(again.director.character('Guard1')?.collective?.id, 'Watch');
+			assert.deepEqual(witness.early, []);
+			assert.deepEqual(witness.made, steps.includes('tune') ? ['spawn Villager1', 'set wolf_hp to 30', 'spawn Guard1', 'set rethink to never for Guard1'] : ['spawn Villager1', 'spawn Guard1']);
+			assert.deepEqual([again.world.find('Villager1'), again.world.find('Guard1')], ['Villager1', 'Guard1']);
+			assert.deepEqual(witness.met.slice(4), ['Player', 'Mira', 'Villager1', 'Guard1', 'Watch', 'Gamemaster']);
+		});
+	}
+
+	it('never has a feature meet a character the journal of a save took away', async () => {
+		class Witness extends Feature<Ctx> {
+			public readonly heard:string[] = [];
+			public override runnerAdded(runner:{ id:string }):void {
+				this.heard.push(`added ${runner.id}`);
+			}
+			public override runnerRemoved(runner:{ id:string }):void {
+				this.heard.push(`removed ${runner.id}`);
+			}
+		}
+		const first = await meadow();
+		const done = await first.run('tune(wolf_hp, to=30)');
+		assert.equal(done.status, 'ok', reason(done));
+		const save = JSON.parse(JSON.stringify(first.director.toJSON())) as DirectorJSON;
+		(save.features!.worldbuilding as unknown as WorldbuildingJSON).steps.push({ verb: 'remove', args: { thing: 'Player' }, seed: 0 });
+		const again = await meadow();
+		const witness = new Witness();
+		again.director.addFeature(witness);
+		witness.heard.length = 0;
+		again.director.load(save);
+		assert.equal(again.director.character('Player'), undefined);
+		assert.deepEqual(witness.heard.filter((line) => line.startsWith('added')), ['added Mira', 'added Gamemaster']);
 	});
 
 	it('adds the character of a kind the game saves itself, leaving its body to the game', async () => {

@@ -9,9 +9,11 @@
 //   tasks     [{ id, scene, score?, fake? }]: `scene` is a `Scenario` (arc-director/testing `playScenario`), or
 //             `(variant, format) => Scenario` for inputs that differ by variant; given `thoughts: 1, seconds: 3,
 //             done: () => false` unless it says. `fake`: Arc text replies `--fake` gives in turn, or `(variant) => replies`.
-//   play      `(scene, { provider, mind, onThought }) => end`: plays a task's scene instead of `playScenario`, one at a time,
-//             in a director given that provider, `withMind` settings and `onThought` (`trials/game-harness.mjs` sets the
-//             game up so). Scores read what it returns, plain data, as `run.end`.
+//   play      `(scene, { provider, mind, onThought }) => end`: plays a task's scene instead of `playScenario`, in a
+//             director given that provider, `withMind` settings and `onThought` (`trials/game-harness.mjs` sets the game up
+//             so). Scores read what it returns, plain data, as `run.end`. Each game plays in a worker thread
+//             (`trials/game-workers.mjs`), one game at a time each, as many at once as thoughts under way: the worker
+//             loads the trial file too, and its requests come back here to be patched, counted and sent in the waves below.
 //   variants  { name: patch or [patch, …] } (default `{ base: {} }`). A patch changes one message of every thought
 //             request: `append` (a line at the end), `replace: [pattern, text]` (must match). Which message: `in`
 //             (its role, default system), `at` (the nth of that role, default 0, negative from the end), and in a
@@ -59,10 +61,13 @@
 // Studio's load request takes no GPU offload setting: it places the layers as it loads). Its context and slots become
 // the library's `contextLength` and `maxParallel`, which size each thought to its slot. At the end, or on Ctrl+C, whatever was loaded at the start is loaded again as it was. `--budget` (default 200)
 // caps requests per run: thoughts under way when it runs out are cut off and saved, the rest are not run. `--fake` runs
-// it all on the library's fake provider, with no server: a dry run. Thoughts start in waves, as the library's `batchWait`
-// starts them (`ModelSlots`): once a slot frees while others still generate, the next thoughts wait until every slot is
-// idle or `--batch-wait` seconds (default `DEFAULT_BATCH_WAIT`; 0 for off) have passed, since a new prompt's prefill
-// stalls every slot still decoding.
+// it all on the library's fake provider, with no server: a dry run, one thought at a time unless `--parallel` says. Requests
+// start in waves, as the library's `batchWait` starts thoughts (`ModelSlots`): once a slot frees while others still
+// generate, the next requests (new thoughts, and a thought's tool rounds, repairs and next thoughts alike) wait until every
+// slot is idle or `--batch-wait` seconds (default `DEFAULT_BATCH_WAIT`; 0 for off) have passed, since a new prompt's
+// prefill stalls every slot still decoding. A game task's thought holds its slot from the
+// game's start to its end, and the run has a worker per slot loaded before the first wave, so a wave's games start
+// together.
 //
 // Progress: a `PROGRESS <n>% (<done>/<thoughts>, <s>s, ETA <s>s)` line as the thoughts to run pass each of `--progress`'s percents
 // (default 10,50), for an agent waiting on the run to report; none in the run's first 20 s.
@@ -82,6 +87,8 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { isThought, of, providerOf, sceneOf } from './trial-thought.mjs';
+import { GameWorkers } from './trials/game-workers.mjs';
 
 const { values: opt, positionals: [trialFile] } = parseArgs({
 	allowPositionals: true,
@@ -138,12 +145,14 @@ const reasoning = Number(opt.reasoning);
 // context, which must hold a trial-size thought (a prompt of about 8k tokens and its reply) in every slot at once.
 const TRIAL_PARALLEL = 8;
 const SLOT_CONTEXT = 10240;
+/** Most milliseconds a request may take: with every slot busy, one waits behind the prefill of every other prompt sent with it. */
+const REQUEST_TIMEOUT = 600_000;
 const slots = (n) => ({ parallel: n, context_length: n * SLOT_CONTEXT });
 /** A loaded copy's load settings, raised to `TRIAL_PARALLEL` slots when it has fewer. */
 const withTrialSlots = (config) => (config?.parallel >= TRIAL_PARALLEL ? config : { ...config, ...slots(TRIAL_PARALLEL) });
 // The loaded model's, once it is loaded.
 let ctx = Number(opt.ctx ?? (opt.parallel ?? TRIAL_PARALLEL) * SLOT_CONTEXT);
-let parallel = opt.fake ? 1 : Number(opt.parallel ?? TRIAL_PARALLEL);
+let parallel = Number(opt.parallel ?? (opt.fake ? 1 : TRIAL_PARALLEL));
 if (models.length === 0) {
 	fail('no models: pass --models, list them in the trial, or pass --fake');
 }
@@ -172,16 +181,6 @@ if (!opt.plan) {
 
 // ---- Variants ----
 
-const PASS = { text: 'pass()', json: '{"steps":[{"verb":"pass"}]}', schema: '{"steps":[{"verb":"pass"}]}' };
-const of = (x, ...args) => (typeof x === 'function' ? x(...args) : x);
-
-/**
- * A thought's request: a mind's (on its thread, unlike a model's warm-up), with the reply format of a thought or none;
- * not a `choose` pick's (log probabilities), nor a side request's with a format of its own (a lookup's facts, the
- * landmarks' names).
- */
-const isThought = (req) => req.topLogprobs === undefined && !!req.thread && (req.responseFormat?.name ?? 'reply') === 'reply';
-
 /** `messages` of a thought of `task` with each of `patches` applied, to the message (and text part) it names. */
 function patch(messages, patches, format, task, run) {
 	messages = patches.reduce((now, p) => p.rewrite?.(now, task, run) ?? now, messages);
@@ -204,24 +203,15 @@ function patch(messages, patches, format, task, run) {
 	return messages;
 }
 
-/** A copy of `x` deep in its objects and arrays, its functions kept, so no thought changes the next one's scene. */
-const copy = (x) => (Array.isArray(x) ? x.map(copy) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, copy(y)])) : x);
-
 // ---- A thought ----
 
 let requests = 0;
 let stopped = '';
+/** The model's slots, by request: every request starts in a wave, a thought's tool rounds, repairs and next thoughts too. */
+let requestSlots;
 const dumped = new Set();
-let played = Promise.resolve();
-/** `play` once every earlier one is over, failed or not. */
-const serial = (play) => (played = played.then(play, play));
-
-/** The fake provider's replies for `task`: its `fake` lines in turn, then `pass`. Picks get `A`. */
-function fakeChat(task, format, variant) {
-	let n = 0;
-	const replies = format === 'text' ? of(task.fake, variant) ?? [] : [];
-	return (req) => ({ toolCalls: [], content: req.topLogprobs !== undefined ? 'A' : !isThought(req) ? '{}' : replies[n++] ?? PASS[format] });
-}
+/** Where the trial's game tasks play, when it has any. */
+const games = trial.play && new GameWorkers(resolve(trialFile), dist);
 
 /** What a request's body holds besides its settings: kept as `messages`, tool names and `schema` instead. */
 const BULK = new Set(['messages', 'input', 'tools', 'response_format', 'text']);
@@ -233,19 +223,14 @@ const BULK = new Set(['messages', 'input', 'tools', 'response_format', 'text']);
 async function think({ model, task, variant, format, s }) {
 	const run = { model, variant, format, task: task.id, s, arc: null, steps: null, valid: false, reply: null, replies: [], repairs: [], tools: [], capped: false, error: undefined, calls: [] };
 	const patches = [variants[variant]].flat();
-	const scene = { thoughts: 1, seconds: 3, done: () => false, ...copy(of(task.scene, variant, format)) };
-	scene.verbs = Object.assign({ ...scene.verbs }, ...patches.map((p) => p.verbs));
 	const spec = { id: model, contextLength: ctx, maxParallel: parallel, batchWait: 0, reasoning: reasoning > 0, reasoningBudget: reasoning > 0 ? reasoning : undefined };
 	// A plan sizes its thoughts on the fake provider.
 	const isFake = opt.fake || opt.plan;
-	const config = isFake
-		? { chat: fakeChat(task, format, variant), models: { main: { id: 'fake', batchWait: 0 } } }
-		: { baseURL: `${opt.url}/v1`, models: { main: spec } };
-	const provider = (isFake ? new testing.Fake(config) : new lib.LMStudio(config)).configure(config);
-	const chat = provider.transport.chat.bind(provider.transport);
+	const config = isFake ? { models: { main: { id: 'fake', batchWait: 0 } } } : { baseURL: `${opt.url}/v1`, timeoutMs: REQUEST_TIMEOUT, models: { main: spec } };
 	// Requests of the thought under way.
 	let turns = 0;
-	provider.transport.chat = async (req) => {
+	/** `req` patched, counted and kept in `run.calls`, then sent by `chat`. */
+	const ask = async (req, chat) => {
 		const isTurn = isThought(req);
 		const messages = isTurn ? patch(req.messages, patches, format, task, run) : req.messages;
 		if (isTurn && turns >= cap) {
@@ -273,11 +258,13 @@ async function think({ model, task, variant, format, s }) {
 			dumped.add(name);
 			writeFileSync(name, messages.map((m) => `===== ${m.role}\n${typeof m.content === 'string' ? m.content : JSON.stringify(m.content, null, '\t')}`).join('\n'));
 		}
-		const t0 = Date.now();
-		const res = await chat({ ...req, messages, ...forced && { responseFormat: forced, tools: undefined, toolChoice: undefined }, onRequest: (sent) => {
+		// From when it is sent, not from when it began waiting for its wave.
+		let t0;
+		const send = () => (t0 = Date.now(), chat({ ...req, messages, ...forced && { responseFormat: forced, tools: undefined, toolChoice: undefined }, onRequest: (sent) => {
 			Object.assign(call, { path: sent.path, settings: Object.fromEntries(Object.entries(sent.body).filter(([k]) => !BULK.has(k))) });
 			req.onRequest?.(sent);
-		} });
+		} }));
+		const res = await (requestSlots ? requestSlots.run(0, send) : send());
 		Object.assign(call, { ms: Date.now() - t0, reply: res.content, reasoning: res.reasoning, toolCalls: res.toolCalls, tokens: res.outputTokens, truncated: res.truncated });
 		if (res.outputTokens) {
 			call.tokensPerSecond = Math.round(res.outputTokens * 1000 / (res.generateMs || call.ms));
@@ -286,7 +273,6 @@ async function think({ model, task, variant, format, s }) {
 		return res;
 	};
 	const settings = {
-		provider,
 		mind: { arcFormat: format, repairRetries: 1, repairPerStep: true, repairUnknownFields: true, ...trial.mind },
 		onThought: (e) => {
 			if (e.kind === 'start') {
@@ -304,11 +290,16 @@ async function think({ model, task, variant, format, s }) {
 			}
 		},
 	};
+	/** The task's scene played by the library's `playScenario`, on a provider whose requests go through `ask`. */
+	const playScenario = () => {
+		const provider = providerOf({ lib, testing }, { isFake, config, task, format, variant });
+		const chat = provider.transport.chat.bind(provider.transport);
+		provider.transport.chat = (req) => ask(req, chat);
+		return testing.playScenario(sceneOf(task, variant, format, patches), (d) => d.addProvider(provider).withMind(settings.mind).onThought(settings.onThought));
+	};
 	const t0 = Date.now();
 	try {
-		run.end = await (trial.play
-			? serial(() => trial.play(scene, settings))
-			: testing.playScenario(scene, (d) => d.addProvider(provider).withMind(settings.mind).onThought(settings.onThought)));
+		run.end = await (games ? games.play({ task: task.id, variant, format, isFake, config, mind: settings.mind }, { ask, onThought: settings.onThought }) : playScenario());
 	}
 	catch (err) {
 		// A capped thought ended as it was meant to.
@@ -740,7 +731,10 @@ try {
 			rates[model] = { seconds: 0, thoughts: 0, promptChars: 0, sized: 0, parallel };
 			paces[model] = [];
 			slow = warning = '';
-			const slots = new lib.ModelSlots(parallel, opt.fake ? 0 : Number(opt['batch-wait'] ?? lib.DEFAULT_BATCH_WAIT));
+			// Thoughts take a slot each as one frees; their requests start in waves.
+			const slots = new lib.ModelSlots(parallel);
+			requestSlots = new lib.ModelSlots(parallel, opt.fake ? 0 : Number(opt['batch-wait'] ?? lib.DEFAULT_BATCH_WAIT));
+			await games?.start(parallel);
 			await Promise.all(Array.from({ length: parallel }, async () => {
 				for (let job; !stopped && !slow && (job = todo.shift());) {
 					// A thought still waiting for its slot when the model turns slow goes back to wait for the reload.
@@ -792,6 +786,7 @@ catch (err) {
 	throw err;
 }
 finally {
+	await games?.close();
 	if (atStart.length > 0) {
 		console.log('restoring the models loaded at the start');
 		await useModels(atStart, await loaded());

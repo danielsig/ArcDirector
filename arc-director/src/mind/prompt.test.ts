@@ -211,6 +211,14 @@ describe('prompt split', () => {
 		assert.equal(system.includes('Answer immediately with only the Arc'), false);
 	});
 
+	it('shows think in an if/else built from verbs the kit has, the first row that fits', () => {
+		const think = (...names:('pick_up' | 'go_to')[]):string => stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'think', 'if', 'say', ...names)
+			.add('remove', { args: { thing: 'id' } }), { arcFormat: 'text' });
+		assert.match(think('pick_up', 'go_to'), /if \(pick_up\(Key\)\) \{\n\tgo_to\(Door\)\n\} else \{/);
+		assert.match(think(), /if \(remove\(Rubble\)\) \{\n\tsay\("The way is clear"\)\n\} else \{\n\tthink\("what else blocks the way"\)\n\}/);
+		assert.match(stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'think', 'if'), { arcFormat: 'text' }), /if \(some\(others\)\) \{/);
+	});
+
 	it('repairs a tool written as an arc verb', () => {
 		const hint = arcRepairHint("unknown verb 'see_map'", 'text', ['see_map']);
 		assert.match(hint, /see_map is a tool, not a verb/);
@@ -412,11 +420,10 @@ describe('prompt split', () => {
 		const catalog = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 		catalog.add('shoot', { args: { target: 'id' }, help: 'needs a clear line of sight' });
 		const verbs = catalog.view(['command', 'when', 'law', 'unlaw', 'loop', 'smite']);
-		const stock = stablePrefix('Guard', identity, verbs, { arcFormat: 'text' });
+		const stock = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', hasUnits: true });
 		assert.match(stock, /Give units looping programs with a bunch of when/);
 		assert.match(stock, /shoot\(target\) — needs a clear line of sight/);
 		assert.match(stock, /unlaw\(name\) — drops that law/);
-		assert.match(stock, /Example:\ncommand\(units\.filter\("Guard"\)\) \{\n\tgo_to\(Keep\)\n\}/, 'laid out as blocks, like the rule asks');
 		const system = stablePrefix('Guard', identity, verbs, {
 			arcFormat: 'text',
 			verbInstructions: 'Hold the line.',
@@ -434,21 +441,16 @@ describe('prompt split', () => {
 		assert.equal(parseArc(example[1], verbs)[0].args.who, 'units.filter("Archer")');
 	});
 
-	it('shows a collective the same examples as JSON when it writes JSON, and each parses back', () => {
+	it('shows a commander its examples as JSON when it writes JSON, and each parses back', () => {
 		const catalog = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 		catalog.add('shoot', { args: { target: 'id' }, help: 'needs a clear line of sight' });
 		const verbs = catalog.view(['command', 'when', 'law', 'unlaw', 'loop', 'choose', 'smite']);
 		for (const arcFormat of ['json', 'schema'] as const) {
-			const stock = stablePrefix('Guard', identity, verbs, { arcFormat });
+			const stock = stablePrefix('Guard', identity, verbs, { arcFormat, hasUnits: true });
 			assert.match(stock, /Answer immediately with only the Arc JSON, \{"steps":\[…\]\}/);
 			assert.equal(stock.includes('No JSON, no prose'), false);
 			assert.match(stock, /"then" joins the next step/);
 			assert.equal(stock.includes('\twho='), false, 'no block layout in JSON');
-			const example = stock.match(/Example:\n(\{"steps":\[\n[\s\S]*?\n\]\})\nYou are /);
-			assert.ok(example, 'the stock command example is Arc JSON');
-			const arc = parseArc(example[1], verbs);
-			assert.deepEqual(arc.map((step) => step.verb), ['command', 'command']);
-			assert.equal(arc[0].args.who, "units.filter('Guard')");
 			const choose = stock.match(/choose takes a goal and a list of choices, each a name and its steps, as in:\n(\{"steps"[\s\S]*?\n\]\})\n/);
 			assert.ok(choose, 'the choose example is Arc JSON');
 			assert.equal(parseArc(choose[1], verbs)[0].verb, 'command');
@@ -463,10 +465,10 @@ describe('prompt split', () => {
 		const catalog = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 		catalog.add('slash', { args: { target: 'id' } });
 		const verbs = catalog.view(['command', 'when', 'law', 'unlaw', 'loop', 'smite']);
-		const system = stablePrefix('Guard', identity, verbs, { arcFormat: 'text' });
+		const system = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', hasUnits: true });
 		assert.match(system, /command\(who, arc\) assigns a sticky program/);
-		assert.match(system, /who is YOUR roster/);
-		assert.match(system, /units\.filter\("Witch"\)/);
+		assert.match(system, /who is YOUR roster, never an enemy\. /);
+		assert.match(system, /one who that matches them all\. /);
 		assert.match(system, /allUnits is one identical program/);
 		assert.match(system, /Each command arc is that unit's full chain/);
 		assert.match(system, /law\(who\?, watch, arc, name\?\) is a standing reaction/);
@@ -477,6 +479,21 @@ describe('prompt split', () => {
 		assert.equal(system.includes('when(who'), false);
 		assert.match(system, /Answer immediately with only the Arc text/);
 		assert.equal(system.includes('Arc JSON'), false);
+	});
+
+	it('tells a mind that commands no one so, and shows it no unit to command', () => {
+		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS).view(['command', 'when', 'law', 'loop', 'go_to', 'wait']);
+		const system = stablePrefix('Guard', identity, verbs, { arcFormat: 'text' });
+		assert.match(system, /who is YOUR roster, never an enemy: you command no one now\./);
+		assert.match(system, /one who that matches them all\. /);
+		assert.equal(system.includes('Example:\ncommand('), false);
+	});
+
+	it('shows a mind with units no command example to copy', () => {
+		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS).view(['command', 'when', 'law', 'loop', 'go_to', 'wait']);
+		const system = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', hasUnits: true });
+		assert.match(system, /who is YOUR roster, never an enemy\. /);
+		assert.equal(system.includes('Example:\ncommand('), false);
 	});
 
 	it('solo law has no who', () => {

@@ -192,7 +192,7 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	private makeBy(call:RunnerCall<TCtx>):ArcResult {
 		const { name, like } = call.args;
 		const act = typeof like === 'string' && like && like !== name ? `made ${String(name)}, like ${like}` : `gave ${String(name)} effects`;
-		return this.reportChange(call, this.make(call.args as { [arg:string]:JsonValue }), { act });
+		return this.reportChange(call, () => this.make(call.args as { [arg:string]:JsonValue }), { act });
 	}
 
 	/**

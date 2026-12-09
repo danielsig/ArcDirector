@@ -55,8 +55,6 @@ export class DemoWorld extends World {
 	public arcDirectorOn = true;
 	/** Frame history for the stats overlay and `render_stats`. */
 	public readonly perf = new PerfHistory();
-	/** The scene is sunlit: fires light nothing but indoors. Set from its look before its chunks spawn. */
-	public daylight = false;
 	public sayOpen = false;
 	/** A blow landed, was blocked or went wide (`wound`, `miss`). The host tells the minds, and takes a fallen body off the director. */
 	public struck:(blow:Struck)=>void = () => undefined;

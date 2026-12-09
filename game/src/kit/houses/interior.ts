@@ -5,6 +5,7 @@ import { Lock, Named, idOf } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
 import { passageWhereabouts } from '../../world/passages';
 import { Door } from '../door/door';
+import type { Sense } from '../thing';
 import { WALL_THICKNESS } from '../walls/thin-wall';
 
 /** A named building, or a `room`: the walkable box inside it (walls excluded). */
@@ -19,6 +20,11 @@ export class Interior extends Component {
 	public facing:{ x:number; z:number } | undefined;
 	/** A house's wings, each out to its walls' line and under a roof of its own: what of `bounds` is inside it. None: all of it. */
 	public wings:Bounds[] = [];
+
+	/** A house, or a room, to the minds that see it. */
+	public sense():Sense {
+		return { kind: this.room ? 'Room' : 'House' };
+	}
 
 	/** Whether `x`, `z` is inside. */
 	public isInside(x:number, z:number):boolean {

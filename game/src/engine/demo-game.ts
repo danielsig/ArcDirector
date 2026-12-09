@@ -75,7 +75,6 @@ export function spawnScene(world:DemoWorld, scene:Scene):{ systems:GameObject; s
 	for (const thing of THINGS) {
 		Object.entries(thing.meshes ?? {}).forEach(([id, make]) => register(id, make));
 	}
-	world.daylight = scene.look.sun !== undefined;
 	world.lightLevel = scene.lightLevel ?? 1;
 	const decoded = scene.chunks.map(decodeGlyphChunk);
 	decoded.forEach((d) => world.terrain.register(d.chunk));

@@ -27,8 +27,49 @@ export function addFlameLight(go:GameObject, opts:Partial<Light>):Light {
 	});
 }
 
+/** How often a flame looks for the sun again (s): a roof can be built or taken down over it. */
+const SUN_RECHECK = 1;
+/** How far behind a flame, away from the sun, its look toward the sun starts (m), so the wall it hangs on counts. */
+const SUN_RAY_BACK = 0;
+/** Each flame's last look: when, and whether the sun shone on it. */
+const sunLooks = new WeakMap<GameObject, { at:number; isLit:boolean }>();
+const sunRay = new THREE.Raycaster();
+const toSun = new THREE.Vector3();
+
+/**
+ * Whether the sun shines on a flame on `go`, so its own light adds nothing: a ray from it toward the scene's sun meets
+ * no mesh (a roof, a canopy, a wall). A scene with no sun has none.
+ */
+export function isInSunlight(go:GameObject):boolean {
+	const scene = go.world?.native;
+	const sun = scene?.children.find((o):o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight && o.visible);
+	if (!scene || !sun) {
+		return false;
+	}
+	const last = sunLooks.get(go);
+	if (last && Time.time - last.at < SUN_RECHECK) {
+		return last.isLit;
+	}
+	const own = go.transform.object3D;
+	toSun.subVectors(sun.position, sun.target.position).normalize();
+	(go.getComponent(Light)?.native ?? own).getWorldPosition(sunRay.ray.origin).addScaledVector(toSun, -SUN_RAY_BACK);
+	sunRay.ray.direction.copy(toSun);
+	// Meshes only, its own hidden meanwhile: a sprite or an effect is no roof, and a sprite cannot be raycast without a camera.
+	const hits:THREE.Intersection[] = [];
+	const isShown = own.visible;
+	own.visible = false;
+	scene.traverseVisible((o) => {
+		if (o instanceof THREE.Mesh) {
+			o.raycast(sunRay, hits);
+		}
+	});
+	own.visible = isShown;
+	sunLooks.set(go, { at: Time.time, isLit: hits.length === 0 });
+	return hits.length === 0;
+}
+
 /** How near another light, as a share of the lesser reach, a flame's own light would add little and take a light slot. */
-const LIGHT_SPACING = 0.36;
+const LIGHT_SPACING = 0.2;
 
 /**
  * Whether a flame on `go` reaching `range` m stands so near another point light (one on something that does not move;
@@ -72,8 +113,8 @@ export class Torch extends Component {
 		if (!light) {
 			return;
 		}
-		light.enabled = this.lit;
-		if (!this.lit) {
+		light.enabled = this.lit && !isInSunlight(this.gameObject);
+		if (!light.enabled) {
 			return;
 		}
 		light.intensity = this.baseIntensity * light.pulse(dt);

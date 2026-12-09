@@ -105,6 +105,12 @@ export class Runners<TCtx> {
 	};
 	/** Every memory of the runners, once each: each persona's memory is a view of it. */
 	public pool = new MemoryPool(this._holding);
+	private _isWired = false;
+
+	/** Whether every runner is built ({@link wireAll}), and not cleared since. */
+	public get isWired():boolean {
+		return this._isWired;
+	}
 
 	constructor(private readonly _director:ArcDirector<TCtx>) {}
 
@@ -353,13 +359,18 @@ export class Runners<TCtx> {
 			this.wireGamemaster(id, spec, saved);
 		}
 		const { features, watches } = internalsOf(this._director);
+		const built = this.ordered();
+		this._isWired = true;
+		// What runs as them comes first (a journal's replay, with the bodies of whom it spawned), so every feature meets each as it stands.
+		features.forEach((feature) => feature.runnersWired());
+		built.filter(({ runner }) => this.rows.get(runner.id)?.runner === runner).forEach(({ runner }) => this.added(runner));
 		// A name two things bind in a runner's watches is the game's mistake: said now, not at the first watch read.
 		this.rows.forEach(({ runner }) => watches.checkBindings(runner));
-		features.forEach((feature) => feature.runnersWired());
 	}
 
 	/** Drop every character and collective quietly: no events, no new commanders, no fresh minds. */
 	public clear():void {
+		this._isWired = false;
 		for (const { runner } of this.ordered()) {
 			this.unwire(runner);
 			if (runner instanceof Character) {
@@ -416,8 +427,14 @@ export class Runners<TCtx> {
 		this.unwire(collective);
 	}
 
-	/** A runner joined: its names know whom its spec says ({@link knownBySpec}), and every feature meets it. */
+	/**
+	 * A runner joined: its names know whom its spec says ({@link knownBySpec}), and every feature meets it. Those
+	 * {@link wireAll} builds are met together once all are built and `runnersWired` has run.
+	 */
 	private added(runner:ArcRunner<TCtx>):void {
+		if (!this._isWired) {
+			return;
+		}
 		runner.persona.names.knowsBySpec = (id) => this.knownBySpec(runner, id);
 		internalsOf(this._director).watches.stampPrev(runner);
 		internalsOf(this._director).features.forEach((feature) => feature.runnerAdded(runner));
@@ -645,6 +662,7 @@ export class Runners<TCtx> {
 			seenAs: watches.seenAs(mind),
 			worldContext: () => director.contextOf(owner.voice.id) ?? (owner instanceof Collective ? watches.present(owner)?.ctx : undefined),
 			hasFallen: (id) => director.world?.hasFallen?.(id) ?? false,
+			isInWorld: (id) => director.character(id) !== undefined || director.world?.find(id) !== undefined,
 			canReadOwners: () => !!director.world?.transfers?.getOwner,
 			rules: (thinking) => internalsOf(director).rulesFor(thinking),
 			isFailureRepaired: (failure) => internalsOf(director).isFailureRepaired(failure),

@@ -400,6 +400,11 @@ export abstract class ArcRunner<TCtx = unknown> {
 		return undefined;
 	}
 
+	/** The characters that take its orders ({@link canCommand}), in its own order. */
+	public getFollowers():readonly Character<TCtx>[] {
+		return [];
+	}
+
 	/**
 	 * Give each of `characters` that takes its orders `arc` as its program, replacing what it ran, or, to `append`,
 	 * after it (`Character.obey`), reading what this runner keeps. A collective groups them under `group`; the group's

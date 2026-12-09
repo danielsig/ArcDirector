@@ -1,2 +1,2 @@
-EastBrazier [brazier] {"id":"EastBrazier","tags":["brazier"],"movable":false} EastBrazier is a brazier.
-WestBrazier [brazier] {"id":"WestBrazier","tags":["brazier"],"movable":false} WestBrazier is a brazier.
+EastBrazier [brazier] {"id":"EastBrazier","tags":["brazier"],"kind":"Brazier","movable":false} EastBrazier is a brazier.
+WestBrazier [brazier] {"id":"WestBrazier","tags":["brazier"],"kind":"Brazier","movable":false} WestBrazier is a brazier.

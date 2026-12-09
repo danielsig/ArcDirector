@@ -47,8 +47,7 @@ export function asList(entities:ExprEntity[]):ExprVal {
  */
 function collectiveKernels<TCtx>(base:CatalogInputs, collective:Collective<TCtx>, as?:Character<TCtx>):CatalogInputs {
 	const all = collective.standing;
-	const commander = collective.commander;
-	const troops = commander ? all.filter((c) => c !== commander) : all;
+	const troops = collective.getFollowers();
 	const self = as ?? all.find((c) => c.id === base.me?.id);
 	const member = self && memberEntity(self, collective.id);
 	const me = member && base.me?.id === self.id

@@ -7,7 +7,7 @@ import { ITEM_DEFS } from '../items/defs';
 import { slotItem } from '../items/inventory';
 import type { ItemInstance } from '../items/instance';
 import { showFlameFrame } from '../render/spritesheet';
-import { addFlameLight } from '../kit/torches/torch';
+import { addFlameLight, isInSunlight } from '../kit/torches/torch';
 
 /**
  * What an item looks like in the hand: its model, how the right fist holds it (handles in the model's own meters, turns
@@ -86,7 +86,7 @@ export class HeldProps extends Component {
 		const hand = this.litHand();
 		const light = this.gameObject.getComponent(Light) ?? (hand ? addFlameLight(this.gameObject, { range: 9, decay: 1, offsetY: 0.5, offsetZ: 0.3 }) : undefined);
 		if (light) {
-			light.enabled = !!hand;
+			light.enabled = !!hand && !isInSunlight(this.gameObject);
 			light.intensity = 32 * light.pulse(dt);
 			light.offsetX = hand === 'right' ? 0.4 : -0.4;
 		}

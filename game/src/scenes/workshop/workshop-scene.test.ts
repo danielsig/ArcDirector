@@ -88,13 +88,16 @@ describe('the workshop', () => {
 		director.dispose();
 	});
 
-	it('has the gamemaster see trees, which no one else notices without an axe', async () => {
+	it('has the gamemaster see trees once it asks after them, which no one else notices without the tool for one', async () => {
 		const { run, play, director } = await workshop();
-		assert.equal(await run(`${LAID_OUT} ; spawn(Villager, as=Bram, from=Player, toward=west, distance=3, carrying={"axe":1}) ; spawn(Tree, as=Oak1, from=Player, toward=north, distance=3)`), 'ok');
+		assert.equal(await run(`${LAID_OUT} ; spawn(Villager, as=Bram, from=Player, toward=west, distance=3, carrying={"axe":1}) ; spawn(Tree, as=Oak1, from=Player, toward=north, distance=3) ; spawn(Pillar, as=Column1, from=Player, toward=east, distance=3)`), 'ok');
 		await play(0.2);
 		const sight = (id:string):string => String(director.senses.all.sight(director.contextOf(id)!, (director.character(id) ?? director.gamemaster(id))!.mind!));
+		assert.match(sight('Gamemaster'), /^Hidden from you: .*Tree/m);
+		assert.match(director.getSight()!.find(director.gamemaster('Gamemaster')!.mind, director.contextOf('Gamemaster')!, { kind: 'Tree' }), /Oak1/);
 		assert.match(sight('Gamemaster'), /Oak1/);
 		assert.match(sight('Bram'), /Oak1/);
+		assert.doesNotMatch(sight('Bram'), /Column1/);
 		assert.doesNotMatch(sight('Pell'), /Oak1/);
 		director.dispose();
 	});

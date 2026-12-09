@@ -438,7 +438,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 }
 
 /** Whether `name` is the host's currency, as {@link sameWords} reads it. */
-function isCurrency(name:string, currency:string | undefined):boolean {
+export function isCurrency(name:string, currency:string | undefined):boolean {
 	return currency !== undefined && sameWords(name, currency);
 }
 

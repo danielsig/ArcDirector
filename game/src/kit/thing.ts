@@ -22,6 +22,8 @@ export type Thing = {
 
 /** What a component tells the minds that see its object. Perception gathers it from every enabled component with `sense()`, in component order. */
 export type Sense = {
+	/** What sort of thing it is, in one word (`Tree`, `Bed`): what sight ranks things of one kind by, and calls it when it cannot be made out. */
+	kind?:string;
 	tags?:string[];
 	interactable?:boolean;
 	movable?:boolean;

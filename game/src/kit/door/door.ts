@@ -172,6 +172,7 @@ export class Door extends Barrier {
 	public sense():Sense {
 		const state = this.open ? 'open' : 'shut';
 		return {
+			kind: 'Door',
 			tags: ['door', 'landmark'],
 			prominent: true,
 			interactable: true,

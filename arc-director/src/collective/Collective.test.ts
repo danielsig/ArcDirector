@@ -484,7 +484,6 @@ describe('command(who)', () => {
 		assert.throws(() => parseArc(appended, hive.activeVerbs()), /no arg 'append'/);
 		director.withMind({ offerAppendedCommands: true });
 		assert.equal(taught(), true);
-		assert.match(stablePrefix('Hive', {}, hive.promptVerbs(), { arcFormat: 'text' }), /\ncommand\(units\.filter\("Archers"\), append=true\) \{\n\tgo_to\(Gate\)\n\twait\(seconds=30\)\n\}\n/);
 		assert.equal(parseArc(appended, hive.activeVerbs())[0].args.append, true);
 		director.dispose();
 	});
@@ -683,7 +682,7 @@ describe('commander and sightFocus', () => {
 			{ text: 'Door', claimedIDs: ['Door'] },
 		];
 		const scores = new Map([['Mira', 1], ['Player', 0.8], ['Pebble', 0], ['Door', 0]]);
-		const ranked = orderSightClauses(clauses, scores, 3, true);
+		const ranked = orderSightClauses(clauses, scores, 2).shown;
 		assert.equal(ranked[0].ambient, true);
 		assert.equal(ranked[1].text, 'Mira hurt');
 		assert.equal(ranked[2].text, 'Player near');
@@ -1089,11 +1088,11 @@ describe('commander pointer and sticky command', () => {
 		director.dispose();
 	});
 
-	it('lists idle roster tags in the prompt section', async () => {
+	it('lists idle roster tags in the prompt section, its header picking its first unit by name', async () => {
 		const director = await hiveOf();
 		const hive = director.collective('Hive')!;
 		const text = hive.promptSection(hive.mind);
-		assert.match(text, /Units \(command who=units\.filter\("Tag"\)/);
+		assert.match(text, /Units \(command who=units\.filter\("Mira"\) is this roster;/);
 		assert.match(text, /^\| Mira \| Guard \|/m);
 		assert.match(text, /^\| Tomas \| Guard \|/m);
 		director.dispose();
@@ -1695,6 +1694,26 @@ describe('transfers', () => {
 		assert.match(asked[1]!, /'filter' is not an item/);
 		assert.match(asked[2]!, /-1 of 'gold'; each count is a whole number above 0/);
 		assert.match(asked[3]!, /unknown verb 'command'.*You can use only: /s);
+		director.dispose();
+	});
+
+	it('takes the currency in a trade however its letters are cased', async () => {
+		const asked:string[] = [];
+		const director = await new ArcDirector<Ctx>()
+			.withMind({ arcFormat: 'text', repairRetries: 3, currency: 'gold' })
+			.addFake({ chat: (req) => {
+				asked.push(String(req.messages.at(-1)?.content));
+				return { content: 'offer(give={"Gold":1})', toolCalls: [] };
+			} })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['offer', 'wait'], tools: [] })
+			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined, canOffer: () => true }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined }, isItem: () => false } as never)
+			.withKernels(kernels())
+			.withContext((id) => ({ id }))
+			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
+			.connect();
+		await director.character('Mira')!.mind!.thinkNow({ enact: false });
+		assert.equal(asked.length, 1, 'no repair turn');
 		director.dispose();
 	});
 

@@ -5,8 +5,9 @@
 // was asked and done before: the gamemaster thinks them too, its reply given. Then the player says `ask`, and the game
 // plays on until the gamemaster has thought, been woken by what was refused, and all it ordered is done. A task with a
 // `who` is that character's instead, in what the gamemaster has `built`: it thinks of what the player, in the world, says
-// and does (`does`). The world waits while a model thinks, and one task plays at a time (the game's clock is the
-// process's). Left out: the minds of everyone else it makes, pictures, and, where no `who` is, the player's own moves.
+// and does (`does`). The world waits while a model thinks; each task plays in a game of its own (`trial.mjs` plays them
+// side by side, each in a worker thread). Left out: the minds of everyone else it makes, pictures, and, where no `who`
+// is, the player's own moves.
 //
 // Counted: `right` (`right(w)` of the world as it then stands), `refused` (its steps turned down), `said` (it told the
 // player something), `noArc`, `broke` (it ended in an error, such as the model unloaded: run it again). A dry run has a
@@ -119,21 +120,23 @@ function view({ world, director }, steps, lines) {
 async function play({ turns = [], ask, yaw, right, dress, who = ME, built, does, dry, naming }, settings) {
 	// How the land's landmarks are named (`LandSurveyOptions.naming`): the variant's, else the game's own.
 	DEMO_LAND.naming = naming;
+	const { provider } = settings;
+	const { chat } = provider.transport;
+	// Replies given in the model's place, to its thoughts alone (the land's naming request goes to the model): those left,
+	// then a pass. Set before the game opens, so the game counts a dry reply's wait as a model's.
+	let given;
+	let shown;
+	provider.transport.chat = (req) => (given && req.thread && (req.responseFormat?.name ?? 'reply') === 'reply' ? Promise.resolve({ content: given.shift() ?? shown('pass()'), toolCalls: [] }) : dry ? new Promise((done) => setTimeout(done, DRY_REPLY)).then(() => chat(req)) : chat(req));
 	const game = await workshop(settings, yaw, dress, who);
 	const { host, director, heard, playOn } = game;
-	const { provider } = settings;
 	const gamemaster = director.gamemaster(ME);
 	if (built && (await gamemaster.enact(parseArcText(built, director.verbs))).status !== 'ok') {
 		throw new Error(showNamingText(gamemaster.lastResult?.reason ?? 'not built'));
 	}
 	const { mind } = director.gamemaster(who) ?? director.character(who);
 	const verbs = mind.owner.activeVerbs();
-	const shown = (arc) => mind.shownSteps(parseArcText(arc, verbs), verbs, mind.arcFormat);
+	shown = (arc) => mind.shownSteps(parseArcText(arc, verbs), verbs, mind.arcFormat);
 	const says = () => host.chat.filter((line) => line.speaker === who && !line.act).map((line) => line.text);
-	const { chat } = provider.transport;
-	// Replies given in the model's place, to its thoughts alone (the land's naming request goes to the model): those left, then a pass.
-	let given;
-	provider.transport.chat = (req) => (given && req.thread && (req.responseFormat?.name ?? 'reply') === 'reply' ? Promise.resolve({ content: given.shift() ?? shown('pass()'), toolCalls: [] }) : dry ? new Promise((done) => setTimeout(done, DRY_REPLY)).then(() => chat(req)) : chat(req));
 	try {
 		for (const [asked, arc] of turns) {
 			given = [shown(arc)];
@@ -167,8 +170,8 @@ async function play({ turns = [], ask, yaw, right, dress, who = ME, built, does,
 		return { right: !!right(w), refused: heard.refused, said: w.said, made: w.made.map(({ verb, args }) => ({ verb, ...args })) };
 	}
 	finally {
-		provider.transport.chat = chat;
 		game.dispose();
+		provider.transport.chat = chat;
 	}
 }
 

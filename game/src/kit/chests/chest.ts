@@ -63,6 +63,7 @@ export class Chest extends Component {
 	/** Furniture that holds things, as minds see it. */
 	public sense():Sense {
 		return {
+			kind: 'Chest',
 			tags: ['chest', 'furniture'],
 			prominent: true,
 			interactable: true,

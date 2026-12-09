@@ -16,27 +16,47 @@ import { isRecord } from '../json.js';
 import { mindTools, type Mind } from '../mind/mind.js';
 import { ownSighting, placedSightings, type Sighted } from '../mind/MindMemory.js';
 import type { MemoryRecord } from '../memory/store.js';
-import type { MindEvent, ToolSpec } from '../mind/mind-types.js';
+import type { ArcFormat, MindEvent, ToolSpec } from '../mind/mind-types.js';
 import { cosToward, distance, showsFace } from '../world/vec.js';
 import { axesOf, blocksLines, clarityOf, inLineOfSight, inReach, poseOf } from '../world/lookup.js';
 import { Medium, RESERVED_TAGS, type Vec } from '../world/world-types.js';
 import { rowsOf } from './carrying.js';
 import { BearingMode, type SeenObject, type Sight, type SightClause, type SightOpts } from './perception-types.js';
+import { DEFAULT_KIND_SHARE, DEFAULT_SIGHT_FADE, DEFAULT_SIGHT_NEAR, isSameKind, kindOf, SIGHT_RELEVANCE, SightLedger, SightReason, wordsInExpr, type SightNear } from './relevance.js';
 import { CARRIED_SALIENCE, sightSalience } from './salience.js';
-import { asMadeOut, bearingText, DEFAULT_SIGHT, DEFAULT_SIGHT_RANGE, sightingOf, formatMeasure, formatSightClauses, joinSightClauses, madeOut, mergeHiveClauses, orderSightClauses, quantizeDistance, sightClarityAt, sightTier, type SightField, type SightRange, type SightTier } from './sight.js';
+import { asMadeOut, bearingText, DEFAULT_SIGHT, DEFAULT_SIGHT_RANGE, sightingOf, formatMeasure, formatSightClauses, joinSightClauses, madeOut, mergeHiveClauses, orderSightClauses, quantizeDistance, sightClarityAt, sightTier, vagueKind, type SightField, type SightRange, type SightTier } from './sight.js';
 import { builtinStringifiers, proximityPairStringifier, tagCrowdStringifier } from './stringifiers.js';
-import { defined, sortBy, toMap, uniq } from '../utils/collections.js';
+import { avg, compact, countBy, defined, getOrAdd, partition, sortBy, toMap, uniq } from '../utils/collections.js';
 import { upperFirst } from '../text.js';
 
 /** How straight ahead a thing is looked at: within 18 degrees. */
 const LOOKED_AT_COS = Math.cos(Math.PI / 10);
 
 /** What `withSight` takes. */
-export type SightOptions<TCtx = unknown> = {
+export interface SightOptions<TCtx = unknown> {
 	/** What a character sees from its context, before what light does not reach is taken out. */
 	look?:(ctx:TCtx)=>Sight;
-	/** Most things a mind is shown, the closest and most in focus kept, where its persona's `sightLimit` says nothing. */
+	/**
+	 * Most clauses a mind is shown where its persona's `sightLimit` says nothing, the ambient line aside: those it has
+	 * most reason to look at ({@link SightReason}), and of one kind the nearest. Unset, it is shown all it sees.
+	 */
 	limit?:number;
+	/**
+	 * How much each reason to look at a thing weighs under a `limit`, over {@link SIGHT_RELEVANCE}: `seen` 1,
+	 * `in_arc` 3, `looked_at` 4, `mentioned` 4, `asked` 5, `near` 6, `prominent` 7, and a game's own
+	 * (`drawAttention`). 0 turns one off. A thing ranks by its heaviest reason; a collective's own characters are never
+	 * left out.
+	 */
+	relevance?:{ readonly [reason:string]:number };
+	/** Which things are `near` the one looking: the nearest `most` within `within` paces. Default `{ within: 6, most: 8 }`. */
+	near?:SightNear;
+	/** What a reason is still worth each round (each thought) after it arose, times its worth the round before. Default 0.8. */
+	fade?:number;
+	/**
+	 * The most of the `limit` one kind of thing takes, 0 to 1 (default 0.5), so a forest never fills the view. Of a kind,
+	 * those kept are those nearest the one looking, and then those nearest what its last Arc named.
+	 */
+	kindShare?:number;
 	/** What distances are told in: `m`, `paces` (default). Heard sounds and noisy verbs' help say them so too. */
 	unitName?:string;
 	/**
@@ -82,18 +102,20 @@ export type SightOptions<TCtx = unknown> = {
 	 * watch view and so costs least. A thing with several listed tags is seen while any rule of any of them holds, with
 	 * each tag's note in the order of its tags. `always` does not lift a rule: it reaches past range and walls, not past
 	 * attention. Rules hold for every viewer alike, a gamemaster too. What is not noticed casts no ray and is shown to no
-	 * mind, yet it is never found gone from where it was last seen, and who sees whom (`canSee`, who perceives an event)
-	 * and `observe` ask no rule. A gamemaster is told after its sight how many of each such tag it does not notice there
-	 * (`Hidden from you: 14 Tree, 2 Boulder.`) and how to have them named: the tool `find(kind, near?)`, offered to
-	 * gamemasters only, so an NPC learns nothing of what it does not notice.
+	 * character's mind, yet it is never found gone from where it was last seen, and who sees whom (`canSee`, who perceives
+	 * an event) and `observe` ask no rule. A gamemaster is shown what it does not notice only while it has a reason to
+	 * look at it that it gave itself (`mentioned`, `in_arc`, `looked_at`, `asked`): "remove the tree" shows it the trees.
+	 * An NPC learns nothing of what it does not notice.
 	 */
 	notice?:{ readonly [tag:string]:Condition<TCtx> | readonly NoticeRule<TCtx>[] };
 	/**
 	 * Most things `find` names at once, nearest first (to `near=`, else to where it looks from), each told from the
-	 * nearest thing it sees: `Oak3 5 paces north of Well`. Default 20.
+	 * nearest thing it sees: `Oak3 5 paces north of Well`. Default 20. A gamemaster whose last look left things out
+	 * (`notice`, `limit`) is told after its sight how many of each kind (`Hidden from you: 14 Tree, 2 Boulder.`) and
+	 * offered `find(kind, near?)` to have them named, where its kit has the tool.
 	 */
 	findLimit?:number;
-};
+}
 
 /** Most things `find` names at once where `withSight({ findLimit })` says nothing. */
 const DEFAULT_FIND_LIMIT = 20;
@@ -104,6 +126,21 @@ export interface NoticeRule<TCtx = unknown> {
 	when:Condition<TCtx>;
 	/** Added to the row's details, after the host's note: `Oak (timber)`. */
 	note?:string;
+}
+
+/** A thing a mind's look holds: its row as the host gave it, and how far it is from the nearest eye on it. */
+interface Candidate {
+	row:SeenObject;
+	away:number;
+}
+
+/** What ranks one look's clauses: its things by name, how well each fits its focus, salience, what it leaves unnoticed, and its limit. */
+interface Ranking {
+	candidates:ReadonlyMap<string, Candidate>;
+	focused:ReadonlyMap<string, number>;
+	salience:ReadonlyMap<string, number>;
+	unseen:readonly SeenObject[];
+	limit?:number;
 }
 
 /**
@@ -123,7 +160,9 @@ export interface Look extends Sight {
 export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	private readonly _options:SightOptions<TCtx> = {};
 	/** Each character's look this watch tick, for `changed`. */
-	private readonly _looks = new Map<string, Sight | undefined>();
+	private readonly _looks = new Map<string, Look | undefined>();
+	/** What each mind's sight has attended to lately. */
+	private readonly _ledgers = new WeakMap<Mind<TCtx>, SightLedger>();
 
 	public configure(options:SightOptions<TCtx>):this {
 		Object.assign(this._options, defined(options));
@@ -293,7 +332,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * What the character `id` sees now ({@link seenBy}), looked at once between two asks of the watches. Asked again while
 	 * that look is being made (a `notice` rule's watch reads what features see), nothing: a look never waits on itself.
 	 */
-	public lookNow(id:string):Sight | undefined {
+	public lookNow(id:string):Look | undefined {
 		const ctx = this.director.contextOf(id);
 		if (ctx !== undefined && !this._looks.has(id)) {
 			this._looks.set(id, undefined);
@@ -333,6 +372,11 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		return o.tags.includes(RESERVED_TAGS.character) || this.director.character(o.id) !== undefined;
 	}
 
+	/** `row` with its kind ({@link kindOf}): a character's the host gives none of is its role, else `Figure`. */
+	private kinded(row:SeenObject):SeenObject {
+		return row.kind !== undefined || !this.isCharacter(row) ? row : { ...row, kind: this.director.character(row.id)?.persona.identity.role ?? vagueKind(row, true) };
+	}
+
 	/**
 	 * Characters only, nearest first, as far as sight reaches; where the world has geometry, whether in its reach
 	 * (`getReach`), and for those in reach only, whether light passes between them (`castRay`, `getClarity`; clear
@@ -360,17 +404,29 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** What `mind`'s voice sees; for a collective with no commander, what all its characters see, pooled. */
 	private gather(mind:Mind<TCtx>, ctx:TCtx):string {
+		const ledger = this.ledgerOf(mind);
+		ledger.begin(mind.lastArc, mind.voice.verbs);
+		ledger.note(this.mentionedWords(mind), SightReason.Mentioned);
 		const focus = mind.persona.effectiveSightFocus();
 		const limit = mind.persona.sightLimit ?? this._options.limit;
-		const scores = new Map<string, number>();
+		const focused = new Map<string, number>();
 		const salience = new Map<string, number>();
 		// What of each thing it makes out lasts, by id: what its memory compares with what it last saw.
 		const states = new Map<string, { readonly [key:string]:string }>();
 		// Where each thing that is no character was made out, and what each seer finds gone from where it last saw it.
 		const points = new Map<string, Vec>();
 		const gone:MemoryRecord[] = [];
-		const keep = (sight:Look, from:TCtx, seer:string):void => {
-			for (const o of sight.objects) {
+		// Each thing under the name the mind knows it by: its row as the host gave it, and how far its nearest eye stands.
+		const candidates = new Map<string, Candidate>();
+		// What a gamemaster does not notice and has no reason to look at.
+		const unseen:SeenObject[] = [];
+		const look = (from:TCtx):Look => {
+			const { look: lifted, left } = this.lifted(this.sight(from)!, ledger);
+			unseen.push(...left);
+			return lifted;
+		};
+		const keep = (raw:Look, sight:Look, from:TCtx, seer:string):void => {
+			sight.objects.forEach((o, i) => {
 				const id = mind.persona.names.resolve(o.id);
 				if (o.state) {
 					states.set(id, o.state);
@@ -378,6 +434,14 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 				if (madeOut(o) && !this.isCharacter({ id, tags: o.tags })) {
 					points.set(id, o.point);
 				}
+				const away = distance(raw.objects[i].point, sight.self.point);
+				if (away < (candidates.get(o.id)?.away ?? Infinity)) {
+					candidates.set(o.id, { row: this.kinded(raw.objects[i]), away });
+				}
+			});
+			const ahead = this.lookedAt(raw);
+			if (ahead) {
+				ledger.note([ahead.id], SightReason.LookedAt);
 			}
 			gone.push(...this.goneFrom(mind, from, sight, seer));
 			// What stands before this seer, by id: its own, and the mind's as the most of any of its eyes.
@@ -389,6 +453,11 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		};
 		const format = this.format;
 		const owner = mind.owner;
+		const told = (clauses:SightClause[]):string => {
+			const ranked = this.ranked(mind, clauses, { candidates, focused, salience, unseen, limit });
+			const text = this.shown(mind, ranked, { salience, states, points, gone });
+			return ledger.cut.length > 0 && mind.canCallTool('find') ? `${text}\n${this.hiddenLine(ledger.cut, unseen, mind.arcFormat)}` : text;
+		};
 		if (owner instanceof Collective && owner.characters.length > 0 && !this.director.contextOf(mind.thinkThread())) {
 			const groups:{ unitID:string; clauses:ReturnType<typeof formatSightClauses> }[] = [];
 			for (const character of owner.characters) {
@@ -397,19 +466,20 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 				if (!memberCtx || character.thinksForItself) {
 					continue;
 				}
-				const snap = this.see(mind, memberCtx, character);
-				keep(snap, memberCtx, character.id);
+				const raw = look(memberCtx);
+				const snap = this.see(mind, raw, memberCtx, character);
+				keep(raw, snap, memberCtx, character.id);
 				groups.push({ unitID: character.id, clauses: formatSightClauses(snap, { ...format, fromName: character.id, skipAmbient: groups.length > 0 }) });
 				if (focus.length > 0) {
-					this.score(snap.objects, focus, memberCtx, character, scores);
+					this.score(snap.objects, focus, memberCtx, character, focused);
 				}
 			}
-			const merged = mergeHiveClauses(groups, focus.length > 0 ? scores : undefined);
-			return this.shown(mind, orderSightClauses(merged, scores, limit, focus.length > 0), { salience, states, points, gone });
+			return told(mergeHiveClauses(groups, focused));
 		}
 		// A commander's own book learns what the collective's mind makes out through its eyes.
-		const snap = this.see(mind, ctx, mind.voice.persona === mind.persona ? undefined : mind.voice);
-		keep(snap, ctx, mind.thinkThread());
+		const raw = look(ctx);
+		const snap = this.see(mind, raw, ctx, mind.voice.persona === mind.persona ? undefined : mind.voice);
+		keep(raw, snap, ctx, mind.thinkThread());
 		for (const item of this.carriedIDs(ctx)) {
 			salience.set(item, CARRIED_SALIENCE);
 		}
@@ -420,55 +490,136 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		const relationships = owner instanceof Gamemaster ? (format.relationships ?? builtinStringifiers()).filter((s) => s.id !== tagCrowdStringifier.id && s.id !== proximityPairStringifier.id) : format.relationships;
 		const clauses = formatSightClauses(snap, { ...format, relationships, ...vantage ? { bearing: BearingMode.Absolute } : {} });
 		if (focus.length > 0) {
-			this.score(snap.objects, focus, ctx, mind.voice, scores);
+			this.score(snap.objects, focus, ctx, mind.voice, focused);
 		}
-		const shown = this.shown(mind, orderSightClauses(clauses, scores, limit, focus.length > 0), { salience, states, points, gone });
-		const text = vantage ? `${this.fromVantage(mind, vantage, snap)}: ${shown}` : shown;
-		return snap.hidden.length > 0 && mind.canCallTool('find') ? `${text}\n${this.hiddenLine(snap.hidden)}` : text;
+		const text = told(clauses);
+		return vantage ? `${this.fromVantage(mind, vantage, snap)}: ${text}` : text;
+	}
+
+	/** `look` with what its viewer does not notice but has a reason of its own to look at ({@link SightLedger}), and the rest of that left out. */
+	private lifted(look:Look, ledger:SightLedger):{ look:Look; left:SeenObject[] } {
+		const [lifted, left] = partition(look.hidden, (o) => ledger.scoreOf(o, this.weights, this.fade) > 0);
+		return { look: lifted.length > 0 ? { ...look, objects: [...look.objects, ...lifted] } : look, left };
+	}
+
+	/** Each reason's weight: `relevance` over the library's. */
+	private get weights():{ readonly [reason:string]:number } {
+		return { ...SIGHT_RELEVANCE, ...this._options.relevance };
+	}
+
+	private get fade():number {
+		return this._options.fade ?? DEFAULT_SIGHT_FADE;
 	}
 
 	/**
-	 * How many of each noticed tag `hidden` holds, each thing under its first such tag, in `notice`'s order, and how to
-	 * have them named: `Hidden from you: 14 Tree, 2 Boulder. To work with any of them, first call the tool find(kind)…`.
+	 * `clauses` as `mind` is shown them, with what was left out kept in its ledger: with no limit, all of them, those its
+	 * focus fits first; under one, those it has most reason to look at ({@link relevance}), no kind past its `kindShare`.
 	 */
-	private hiddenLine(hidden:readonly SeenObject[]):string {
-		const tags = this.noticedTags();
-		const counts = toMap(tags, (tag) => tag, () => 0);
-		for (const o of hidden) {
-			const tag = o.tags.find((t) => counts.has(t))!;
-			counts.set(tag, counts.get(tag)! + 1);
-		}
-		const kinds = tags.filter((tag) => counts.get(tag)! > 0).map((tag) => `${counts.get(tag)} ${upperFirst(tag)}`);
-		return `Hidden from you: ${kinds.join(', ')}. To work with any of them, first call the tool find(kind), before you write your Arc: it names them. Only then can you remove or use them.`;
+	private ranked(mind:Mind<TCtx>, clauses:SightClause[], { candidates, focused, salience, unseen, limit }:Ranking):SightClause[] {
+		const ledger = this.ledgerOf(mind);
+		const kinds = { of: (name:string):string => kindOf(candidates.get(name)?.row ?? { id: name }), share: this._options.kindShare ?? DEFAULT_KIND_SHARE };
+		const own = new Set(mind.owner instanceof Collective ? mind.owner.characters.map((c) => c.id) : []);
+		const { shown, cut } = limit === undefined
+			? orderSightClauses(clauses, focused)
+			: orderSightClauses(clauses, this.relevance(ledger, candidates, focused, salience, own), limit, kinds);
+		const rowsOf = (list:readonly SightClause[]):SeenObject[] => list.flatMap((c) => c.claimedIDs.flatMap((name) => candidates.get(name)?.row ?? []));
+		ledger.shown = new Set(rowsOf(shown).map((o) => o.id));
+		ledger.shownKinds = new Set(rowsOf(shown).map(kindOf));
+		ledger.cut = [...rowsOf(cut), ...unseen.filter((o) => !ledger.shown.has(o.id))];
+		return shown;
 	}
 
-	/** The tags `notice` lists, in its order. */
-	private noticedTags():string[] {
-		return Object.keys(this._options.notice ?? {});
+	/**
+	 * How much reason the mind of `ledger` has to look at each thing, by name: its heaviest reason ({@link SightReason}),
+	 * faded by the rounds since it arose; then, between equals, `10 / paces from the nearest eye + 2 / paces from what its
+	 * last Arc named` (and `10 / paces from` where it was asked near), then salience. Its `own` characters (a
+	 * collective's) score `Infinity`, so they are never left out.
+	 */
+	private relevance(ledger:SightLedger, candidates:ReadonlyMap<string, Candidate>, focused:ReadonlyMap<string, number>, salience:ReadonlyMap<string, number>, own:ReadonlySet<string>):Map<string, number> {
+		const weight = (reason:SightReason):number => this.weights[reason] ?? this.weights[SightReason.Asked] ?? 0;
+		const near = { ...DEFAULT_SIGHT_NEAR, ...this._options.near };
+		const all = [...candidates];
+		const nearest = new Set(sortBy(all.filter(([, c]) => c.away <= near.within), ([, c]) => c.away).slice(0, near.most).map(([name]) => name));
+		const named = all.filter(([, c]) => ledger.arcWords.includes(c.row.id)).map(([, c]) => c.row.point);
+		const center = named.length > 0 ? named[0].map((v, i) => avg(named.map((p) => p[i] ?? v)) ?? v) : undefined;
+		const closer = (to:Vec | undefined, from:Vec, worth:number):number => (to ? worth / Math.max(1, distance(to, from)) : 0);
+		return new Map(all.map(([name, { row, away }]) => {
+			const reason = Math.max(
+				ledger.scoreOf(row, this.weights, this.fade),
+				this.isCharacter(row) || row.always ? weight(SightReason.Prominent) : 0,
+				nearest.has(name) ? weight(SightReason.Near) : 0,
+				ledger.shownKinds.has(kindOf(row)) ? weight(SightReason.Seen) : 0,
+				(focused.get(name) ?? 0) * weight(SightReason.Asked),
+			);
+			const close = 10 / Math.max(1, away) + closer(center, row.point, 2) + closer(ledger.nearOf(row), row.point, 10);
+			return [name, own.has(row.id) ? Infinity : reason + close / 1e3 + (salience.get(name) ?? 0) / 1e5];
+		}));
 	}
 
-	/** `find`, which names to a gamemaster what its sight hides (`notice`): what `install` registers. */
+	/** The words of `mind`'s goals and of the last line it heard, each as the id of whom it names, where it names one. */
+	private mentionedWords(mind:Mind<TCtx>):string[] {
+		const text = [...mind.persona.goals.map((goal) => goal.text), mind.memory.lastHeard() ?? ''].join(' ');
+		return text.split(/[^\p{L}\p{N}_]+/u).filter(Boolean).map((word) => mind.persona.names.idOf(word) ?? word);
+	}
+
+	/** What `mind`'s sight has attended to lately. */
+	private ledgerOf(mind:Mind<TCtx>):SightLedger {
+		return getOrAdd(this._ledgers, mind, () => new SightLedger());
+	}
+
+	/**
+	 * Gives `mind` a reason to look at what `words` name, by id, kind or tag, as of its next look, fading as it thinks on
+	 * (`fade`): one of the library's {@link SightReason}s, or a game's own, which weighs what `relevance` gives it, else
+	 * as `asked`. With `near`, of a kind those nearest it are kept. A state that lasts is a pinned `sightFocus` instead.
+	 */
+	public drawAttention(mind:Mind<TCtx>, words:readonly string[], reason:SightReason, near?:Vec):void {
+		this.ledgerOf(mind).note(words, reason, near);
+	}
+
+	/**
+	 * How many of each kind `cut` holds, and how to have them named, apart for what it does not notice (`unnoticed`),
+	 * whose names it cannot know: `Hidden from you: 14 Tree. To work with any of them, first call the tool find(kind)…`;
+	 * and for what its `limit` left out, which it acts on by any name it knows: `Left out of your sight…`. Under a
+	 * schema, the call as such a reply is written, its kinds those left out: `{"tool":"find","kind":"Tree|Boulder"}`.
+	 */
+	private hiddenLine(cut:readonly SeenObject[], unnoticed:readonly SeenObject[], format:ArcFormat):string {
+		const [hidden, left] = partition(cut, (o) => unnoticed.includes(o));
+		const counted = (list:readonly SeenObject[]):string => [...countBy(list, kindOf)].map(([kind, n]) => `${n} ${upperFirst(kind)}`).join(', ');
+		const call = (list:readonly SeenObject[]):string => (format === 'schema'
+			? `first reply ${JSON.stringify({ tool: 'find', kind: uniq(list.map(kindOf)).map(upperFirst).join('|') })}, before you write your steps`
+			: 'first call the tool find(kind), before you write your Arc');
+		return compact([
+			hidden.length > 0 ? `Hidden from you: ${counted(hidden)}. To work with any of them, ${call(hidden)}: it names them. Only then can you remove or use them.` : undefined,
+			left.length > 0 ? `Left out of your sight to keep it short: ${counted(left)}. A name you know works as well as one in sight; to learn their names, ${call(left)}.` : undefined,
+		]).join('\n');
+	}
+
+	/**
+	 * `find`, which names to a gamemaster what its last look left out (`limit`, `notice`): what `install` registers,
+	 * offered only while that look left something out.
+	 */
 	private get findTool():ToolSpec<TCtx> {
 		return {
 			description: 'Names the things of a kind hidden from your sight, each with where it is; near= a thing in your sight to start from: find(kind=Rock, near=Gate)',
-			parameters: { type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: { type: 'string', enum: this.noticedTags().map(upperFirst) }, near: { type: 'string' } } },
-			offered: (mind) => mind.owner instanceof Gamemaster && this.noticedTags().length > 0,
+			parameters: (mind) => ({ type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: { type: 'string', enum: uniq(this.ledgerOf(mind).cut.map(kindOf)).map(upperFirst) }, near: { type: 'string' } } }),
+			offered: (mind) => mind.owner instanceof Gamemaster && this.ledgerOf(mind).cut.length > 0,
 			isKeptWhole: true,
 			handler: (ctx, args, mind) => this.find(mind, ctx, args),
 		};
 	}
 
 	/**
-	 * What `find` answers `mind`, looking from `ctx`: the things of `kind` its sight hides, by the names it now knows them
-	 * by, nearest first to `near` (a thing it sees), else to where it looks from, at most `findLimit`; each told from
-	 * `near`, else from the nearest thing it sees (`Oak3 5 paces north of Well`); and how many more there are.
+	 * What `find` answers `mind`, looking from `ctx`: the things of `kind` its last look left out, by the names it now
+	 * knows them by, nearest first to `near` (a thing it sees), else to where it looks from, at most `findLimit`; each
+	 * told from `near`, else from the nearest thing it sees (`Oak3 5 paces north of Well`); and how many more there are.
+	 * It is asked after them (`asked`), so its next look keeps them.
 	 */
 	public find(mind:Mind<TCtx>, ctx:TCtx, args:unknown):string {
 		const row = isRecord(args) ? args : {};
-		const asked = String(row.kind ?? '').trim().toLowerCase();
-		const tag = this.noticedTags().find((t) => [asked, asked.replace(/es$/, ''), asked.replace(/s$/, '')].includes(t.toLowerCase()));
+		const ledger = this.ledgerOf(mind);
+		const kind = uniq(ledger.cut.map(kindOf)).find((k) => isSameKind(k, String(row.kind ?? '')));
 		const look = this.sight(ctx);
-		const rows = tag === undefined ? [] : look?.hidden.filter((o) => o.tags.find((t) => this.noticedTags().includes(t)) === tag) ?? [];
+		const rows = kind === undefined || !look ? [] : [...look.objects, ...look.hidden].filter((o) => kindOf(this.kinded(o)) === kind && !ledger.shown.has(o.id));
 		if (!look || rows.length === 0) {
 			return 'Nothing of that kind is hidden from you.';
 		}
@@ -479,8 +630,8 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (near !== undefined && !start) {
 			return `No ${near} in your sight.`;
 		}
+		ledger.note([kind!], SightReason.Asked, start?.point);
 		const from = start?.point ?? look.self.point;
-		const kind = upperFirst(tag!);
 		const named = sortBy(rows, (row) => distance(row.point, from)).slice(0, this._options.findLimit ?? DEFAULT_FIND_LIMIT);
 		const axes = this.format.axes;
 		const unit = this.unitName ?? DEFAULT_SIGHT.unitName;
@@ -493,7 +644,8 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 			return `${name} ${away}${way}${anchor ? ` of ${mind.nameOf(anchor.id) || anchor.id}` : ''}`;
 		});
 		const more = rows.length - named.length;
-		return `Now seen: ${told.join('; ')}.${more > 0 ? ` …and ${more} more ${kind}: find(kind=${kind}, near=…) names those nearest another thing.` : ''}`;
+		const shownKind = upperFirst(kind!);
+		return `Now seen: ${told.join('; ')}.${more > 0 ? ` …and ${more} more ${shownKind}: find(kind=${shownKind}, near=…) names those nearest another thing.` : ''}`;
 	}
 
 	/** Where a bodiless mind looks from, as its sight opens: `From the Player, who faces west`. */
@@ -515,14 +667,13 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * What `mind` sees from `ctx`, each thing as clearly as it is made out: under its name for it and with whose it is
+	 * What `mind` sees of `seen`, its look from `ctx`, each thing as clearly as it is made out: under its name for it and with whose it is
 	 * ({@link SeenObject.owner}), each character with what it is seen doing and how it looks; dim, without health, doing or looks; vague, by its kind only, under the
 	 * mind's label for it (`FigureA`, its {@link NameBook.vague}), which tells no one's name and is never remembered (its
 	 * clause claims no id). When these are the `eyes` of a character a collective's mind looks through, that character's
 	 * own book learns each name too, as the naming rule names it for that character.
 	 */
-	private see(mind:Mind<TCtx>, ctx:TCtx, eyes?:ArcRunner<TCtx>):Look {
-		const seen = this.sight(ctx)!;
+	private see(mind:Mind<TCtx>, seen:Look, ctx:TCtx, eyes?:ArcRunner<TCtx>):Look {
 		const world = this.director.world;
 		const up = seen.self.up ?? (world && poseOf(world, seen.self.id)?.up);
 		const snap = up ? { ...seen, self: { ...seen.self, up } } : seen;
@@ -610,9 +761,13 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * ranges, by sight's tiers: clear, whole; dim, by name only; vague or farther, under no name. Whoever it names or
 	 * answers with but makes out only dim, it is told it must get closer to see; one it names but cannot make out at all,
 	 * vague or farther alike (so it never learns who a vague figure is), that no one it makes out goes by that name; and
-	 * one it names by a vague label (`FigureA`), that it is too far to make out. Unmeasured without a world.
+	 * one it names by a vague label (`FigureA`), that it is too far to make out. Unmeasured without a world. It asks
+	 * after what its expression names (`asked`), so its next look keeps that in view.
 	 */
 	public observe(mind:Mind<TCtx>, args:unknown):string | { error:string } {
+		if (isRecord(args) && typeof args.expr === 'string') {
+			this.ledgerOf(mind).note(wordsInExpr(args.expr).map((word) => mind.persona.names.resolve(word)), SightReason.Asked);
+		}
 		const tierOf = this.observedBy(mind);
 		if (!tierOf) {
 			return mind.observe(args);

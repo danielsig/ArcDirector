@@ -20,28 +20,28 @@ import type { RunnerCall, VerbCall } from './director-types.js';
 import type { ModelChat } from './ModelSlots.js';
 
 /** What a feature's constructor hands the director that adds it: the one way to set its director. */
-export type FeatureFields<TCtx> = {
+export interface FeatureFields<TCtx> {
 	attach(director:ArcDirector<TCtx>):void;
-};
+}
 
 /** What a feature adds to the watch language ({@link Feature.watchKernels}): functions of its own, and values under names. */
-export type WatchKernels = { functions?:{ [name:string]:NativeFn }; bindings?:{ [name:string]:ExprVal }; listCap?:number; canSeeCarried?:boolean };
+export interface WatchKernels { functions?:{ [name:string]:NativeFn }; bindings?:{ [name:string]:ExprVal }; listCap?:number; canSeeCarried?:boolean }
 
 /** One tick as a feature's tick hooks see it: game seconds passed, the game time now, and which intervals fired. */
-export type FeatureTick = {
+export interface FeatureTick {
 	dt:number;
 	now:number;
 	/** The `watch` interval fired: laws and parked `when`s are asked this tick (`withIntervals`). */
 	watch:boolean;
 	/** The `think` interval fired: minds' watches are sampled, and goals asked. */
 	think:boolean;
-};
+}
 
 /**
  * What a feature puts in a mind's prompt, each in the place the prompt keeps for it (`mind/prompt.ts` lays them out and
  * words their headers, so the prompt reads the same whichever features fill it).
  */
-export type PromptPart = {
+export interface PromptPart {
 	/** How the mind feels now, first in its prompt's changing part. */
 	feeling?:string;
 	/** Lines for what was said and heard lately, under short-term memory. */
@@ -58,7 +58,7 @@ export type PromptPart = {
 	youSymbol?:string;
 	/** The standing rules say `recall` searches what the world knows, besides memory. */
 	recallKnows?:boolean;
-};
+}
 
 /** A change a verb made to the game, as the feature that made it tells the others ({@link Feature.changeMade}). */
 export interface Change {
@@ -116,15 +116,18 @@ export abstract class Feature<TCtx = unknown> {
 	}
 
 	/**
-	 * `made`, what `call` did, as its step's result: once made, every feature hears of it as `change` says it
-	 * ({@link changeMade}), and one that refuses it has it taken back, failing the step with why.
+	 * What `make` does for `call`, as its step's result: made only once no feature refuses `change` ({@link refusesChange}),
+	 * then every feature hears of it ({@link changeMade}).
 	 */
-	protected reportChange(call:RunnerCall<TCtx>, made:Made, change:Omit<Change, 'undo'>):ArcResult {
-		const refused = made.ok ? internalsOf(this.director).features.reduce<NamingText | undefined>((no, feature) => no ?? feature.changeMade(call, { ...change, undo: made.undo }), undefined) : made.reason ?? 'refused';
-		if (made.ok && refused !== undefined) {
-			made.undo?.();
+	protected reportChange(call:RunnerCall<TCtx>, make:()=>Made, change:Omit<Change, 'undo'>):ArcResult {
+		const features = internalsOf(this.director).features;
+		const refused = features.reduce<NamingText | undefined>((no, feature) => no ?? feature.refusesChange(call, change), undefined);
+		const made:Made = refused === undefined ? make() : { ok: false, reason: refused };
+		if (!made.ok) {
+			return { status: 'failed', verb: call.verb, reason: made.reason ?? 'refused' };
 		}
-		return refused === undefined ? { status: 'ok', verb: call.verb } : { status: 'failed', verb: call.verb, reason: refused };
+		features.forEach((feature) => feature.changeMade(call, { ...change, undo: made.undo }));
+		return { status: 'ok', verb: call.verb };
 	}
 
 	/** Once, when added: register verbs, tools and senses through the director's registries. */
@@ -154,9 +157,15 @@ export abstract class Feature<TCtx = unknown> {
 	/** Each tick, last before ready minds start thinking. */
 	public beforeThoughts(tick:FeatureTick):void {}
 
-	/** A character or collective joined the director: wired, or the feature added once it was. */
+	/**
+	 * A character or collective joined the director: added once it is wired, or the feature added once it was. Those
+	 * wired together are met once all are built and {@link runnersWired} has run, so each is met as it stands.
+	 */
 	public runnerAdded(runner:ArcRunner<TCtx>):void {}
-	/** Every runner is wired, from the specs or from a save once each feature loaded its part: what runs as them may run. */
+	/**
+	 * Every runner is built, from the specs or from a save once each feature loaded its part, and no feature has met
+	 * one yet ({@link runnerAdded}): what runs as them may run.
+	 */
 	public runnersWired():void {}
 	/** A character or collective left the director: removed, or every runner cleared. */
 	public runnerRemoved(runner:ArcRunner<TCtx>):void {}
@@ -285,13 +294,17 @@ export abstract class Feature<TCtx = unknown> {
 	/** A host verb {@link hostVerbStarted} told of ended, how it went; a handler that threw ended `failed`. */
 	public hostVerbEnded(call:RunnerCall<TCtx>, result:ArcResult):void {}
 	/**
-	 * `call` made `change` to the game: a dial tuned (`withDials`), a recipe set (`withRecipes`), an item made
-	 * (`withItemBehaviors`). World-building journals a builder's among its own changes. A reason refuses it: the feature
-	 * that made it takes it back, and its step fails with why.
+	 * Why `call` may not make `change` to the game, asked before it is made: the first feature that refuses fails its step
+	 * with why, and nothing is made.
 	 */
-	public changeMade(call:RunnerCall<TCtx>, change:Change):NamingText | undefined {
+	public refusesChange(call:RunnerCall<TCtx>, change:Omit<Change, 'undo'>):NamingText | undefined {
 		return undefined;
 	}
+	/**
+	 * `call` made `change` to the game, which no feature refused: a dial tuned (`withDials`), a recipe set (`withRecipes`),
+	 * an item made (`withItemBehaviors`). World-building journals a builder's among its own changes.
+	 */
+	public changeMade(call:RunnerCall<TCtx>, change:Change):void {}
 	/** `call`'s `use` of `item` on `target`, done by this feature in place of the game's `useItem`; none to leave it. The first feature that answers does it. */
 	public usesItem(call:VerbCall<TCtx>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
 		return undefined;

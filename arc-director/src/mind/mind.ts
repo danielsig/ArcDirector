@@ -6,7 +6,7 @@ import { docsFor, replySchema } from '../arc/schema.js';
 import { FOCUS_EDIT_VERBS, INSTEAD_VERB, isFree, PASS_VERB, VerbRegistry, WATCH_EDIT_VERBS, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import type { Arc, ArcResult, ArcResultJSON, Step } from '../arc/arc-types.js';
 import { ArcError, BlockedArcError, resultFromJSON, resultToJSON } from '../arc/arc-types.js';
-import { entityByID, evaluate } from '../expr/eval.js';
+import { evaluate } from '../expr/eval.js';
 import { observeExpr } from '../expr/stringify.js';
 import { cloneEntity } from '../expr/prev.js';
 import type { ChatContentPart, ChatDelta, ChatMessage, ChatResponse, JsonSchemaResponseFormat, ToolDef } from '../inference/provider.js';
@@ -366,6 +366,8 @@ export type MindDeps<TCtx = unknown> = {
 	worldContext?:()=>TCtx | undefined;
 	/** Whether the character `id` has fallen (`HostWorld.hasFallen`). Omit when none ever does. */
 	hasFallen?:(id:string)=>boolean;
+	/** Whether `id` is a character of its director or a thing of its world (`HostWorld.find`), seen or not. Omit when none is. */
+	isInWorld?:(id:string)=>boolean;
 	/** Whether its world says who owns what (`WorldTransfers.getOwner`), so its watches read `owner` and `owns`. Omit when it never does. */
 	canReadOwners?:()=>boolean;
 	/** Its director's features, read live: what each puts in its prompt, and the tools each gives it. */
@@ -1461,13 +1463,13 @@ export class Mind<TCtx = unknown> {
 
 	/**
 	 * What its owner keeps with `let`, in its names: `Oakham.unrest = 4, Oakham.lord = Edric, Mira.mood = "sour"`. A text
-	 * that is the id of a thing where its voice stands (a thing kept is kept by its id) is that thing, by its name; any
-	 * other is quoted.
+	 * that is the id of one its name book names or of a character or thing of its world (a thing kept is kept by its id),
+	 * seen now or not, is that one, by its name; any other is quoted.
 	 */
 	private keptLine():string {
 		const kept = Object.entries(this.owner.kept).flatMap(([id, fields]) => Object.entries(fields).map(([field, value]) => [id, field, value] as const));
-		const catalog = kept.some(([, , value]) => typeof value === 'string') ? this.voice.catalog?.() : undefined;
-		const shown = (value:Scalar):string => (typeof value !== 'string' ? String(value) : catalog && entityByID(value, catalog) ? this.nameOf(value) : JSON.stringify(value));
+		const isThing = (text:string):boolean => this.persona.names.peek(text) !== undefined || !!this._deps.isInWorld?.(text);
+		const shown = (value:Scalar):string => (typeof value !== 'string' ? String(value) : isThing(value) ? this.nameOf(value) : JSON.stringify(value));
 		return kept.map(([id, field, value]) => `${this.nameOf(id)}.${field} = ${shown(value)}`).join(', ');
 	}
 
@@ -1567,6 +1569,7 @@ export class Mind<TCtx = unknown> {
 			minChoices: this.setting('minChoices'),
 			explicitThinkAllowedInside: this.setting('explicitThinkAllowedInside'),
 			isCollective: !!this.owner.characters,
+			hasUnits: verbs.has('command') && this.owner.getFollowers().length > 0,
 			tools: offered,
 			hasLookups: toolNames.some((name) => this.mergedTools()[name]?.isLookup !== false),
 			style: this.thinksWith.promptStyle,
