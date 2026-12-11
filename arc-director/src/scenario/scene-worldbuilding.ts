@@ -16,9 +16,9 @@ export interface ScenePlace extends PlaceRow {
 }
 
 /** What a {@link SceneWorldbuilding} offers: places, kinds of thing and of character, and dials with their first values. */
-export interface SceneWorldbuildingSpec {
+export interface SceneWorldbuildingSpec<TCtx = unknown> {
 	places?:readonly ScenePlace[];
-	kinds?:{ readonly [kind:string]:CharacterKind | ThingKind };
+	kinds?:{ readonly [kind:string]:CharacterKind<TCtx> | ThingKind };
 	dials?:{ readonly [name:string]:Omit<Dial, 'get' | 'set'> & { value:Scalar } };
 }
 
@@ -27,7 +27,7 @@ export interface SceneWorldbuildingSpec {
  * the library's spots say, rooms as places, furnishing kept by place, and dials. Its one rule of its own: nothing goes
  * outside a buildable place.
  */
-export class SceneWorldbuilding implements Worldbuilding<string> {
+export class SceneWorldbuilding<TCtx = unknown> implements Worldbuilding<string, TCtx> {
 	/** How often the world was committed: once an arc that changed it. */
 	public commits = 0;
 	/** The params each thing or body was spawned with, by ID. */
@@ -39,11 +39,11 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 	/** How each place was last furnished, by its name: the seed and the part, or the kinds a clearing kept. */
 	public readonly furnished = new Map<string, { seed?:number; part?:PlacePart; only?:readonly string[] }>();
 	private readonly _world:SceneWorld;
-	private readonly _spec:SceneWorldbuildingSpec;
+	private readonly _spec:SceneWorldbuildingSpec<TCtx>;
 	private readonly _places:ScenePlace[];
 	private readonly _dials:{ readonly [name:string]:Dial };
 
-	constructor(world:SceneWorld, spec:SceneWorldbuildingSpec) {
+	constructor(world:SceneWorld, spec:SceneWorldbuildingSpec<TCtx>) {
 		this._world = world;
 		this._spec = spec;
 		this._places = [...spec.places ?? []];
@@ -64,7 +64,7 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 		return this._places.map(({ at, ...row }) => row);
 	}
 
-	public getKinds():{ readonly [kind:string]:CharacterKind | ThingKind } {
+	public getKinds():{ readonly [kind:string]:CharacterKind<TCtx> | ThingKind } {
 		return this._spec.kinds ?? {};
 	}
 

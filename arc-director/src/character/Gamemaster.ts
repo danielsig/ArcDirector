@@ -3,12 +3,12 @@ import { stepDoing } from '../arc/stock-verbs.js';
 import { LIST_CAP } from '../expr/expr-types.js';
 import { asList, memberEntity } from '../collective/who.js';
 import type { VerbRegistry } from '../arc/stock-verbs.js';
-import { hand, internalsOf } from '../internals.js';
+import { internalsOf } from '../internals.js';
 import { Mind, type MindJSON } from '../mind/mind.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { WatchKernels } from '../director/Feature.js';
 import { AS_GAMEMASTER } from './gamemaster-verbs.js';
-import { ArcRunner, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } from './arc-runner.js';
+import { ArcRunner, type ArcRunnerJSON, type RunnerOptions } from './arc-runner.js';
 import type { Character } from './Character.js';
 
 /** Most rows its table of commanded characters shows: more are reached through `recall` and `observe`. */
@@ -26,12 +26,6 @@ export const GAMEMASTER_PRECEDENCE = 1;
 /** A gamemaster's part of a save: its runner part and its mind. */
 export interface GamemasterJSON extends ArcRunnerJSON {
 	mind:MindJSON;
-}
-
-/** What a gamemaster's constructor hands its director: the director's only way into its private fields. */
-export interface GamemasterFields<TCtx> extends RunnerFields<TCtx> {
-	/** A saved gamemaster's runner part. Its persona and mind are rebuilt by the director. */
-	load(json:GamemasterJSON):void;
 }
 
 export interface GamemasterOptions<TCtx = unknown> extends RunnerOptions<TCtx> {
@@ -62,7 +56,6 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		this.vantage = opts.vantage;
 		this._canCommand = opts.canCommand ?? (() => true);
 		this._director = opts.director;
-		hand(this, { load: (json) => this.loadJSON(json) } satisfies Omit<GamemasterFields<TCtx>, keyof RunnerFields<TCtx>>);
 	}
 
 	/** It speaks for itself. */
@@ -108,7 +101,12 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	/** The characters it commands, as `units`, and what anyone carries. */
 	public override watchKernels():WatchKernels | undefined {
 		const commanded = this.getFollowers();
-		return { canSeeCarried: true, bindings: { units: asList(commanded.map((character) => memberEntity(character, this.id))) }, listCap: Math.max(LIST_CAP, commanded.length) };
+		const units = commanded.map((character) => {
+			const entity = memberEntity(character, this.id);
+			// A group's name picks its units: units.filter("Patrol").
+			return character.collective ? { ...entity, tags: [...entity.tags, character.collective.id] } : entity;
+		});
+		return { canSeeCarried: true, bindings: { units: asList(units) }, listCap: Math.max(LIST_CAP, commanded.length) };
 	}
 
 	/** The characters it commands, as its director lists them. */
@@ -116,12 +114,12 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		return this._director.characters().filter((character) => this.canCommand(character));
 	}
 
-	/** Its block of the prompt, in place of a character's laws: the characters it commands, and its laws. */
+	/** Its block of the prompt, in place of a character's laws: the characters it commands (their kind and group), and its laws. */
 	public promptSection(mind:Mind<TCtx>):string {
 		const commanded = this.getFollowers();
 		const rows = commanded.slice(0, COMMANDED_ROWS).map((character) => [
 			mind.nameOf(character.id),
-			character.tags.join(', '),
+			[...character.tags, ...character.collective ? [`in ${mind.nameOf(character.collective.id) || character.collective.id}`] : []].join(', '),
 			this.doing(character, mind),
 			character.persona.goals[0]?.text ?? '',
 			this.lastOf(character, mind),

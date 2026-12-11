@@ -1,9 +1,11 @@
 import type { ArcResult } from '../arc/arc-types.js';
 import type { STOCK_VERB_DEFS, VerbArgMap } from '../arc/stock-verbs.js';
-import type { Arc, StepArg } from '../arc/arc-types.js';
+import type { Arc, Step, StepArg } from '../arc/arc-types.js';
 import type { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
-import type { ArcRunner } from '../character/arc-runner.js';
-import type { Character } from '../character/Character.js';
+import type { ArcRunner, RunnerOptions } from '../character/arc-runner.js';
+import type { Character, CharacterOptions } from '../character/Character.js';
+import type { Gamemaster, GamemasterOptions } from '../character/Gamemaster.js';
+import type { Collective, CollectiveOptions } from '../collective/Collective.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { NameTarget } from '../character/NameBook.js';
 import type { PersonaSpec } from '../character/Persona.js';
@@ -13,7 +15,7 @@ import type { Goal, KitSource } from '../character/character-types.js';
 import type { LawSpec } from '../arc/laws.js';
 import type { MemoryRecord, MemorySharing } from '../memory/store.js';
 import type { ExprEntity, ExprVal } from '../expr/expr-types.js';
-import type { MindSettings } from '../mind/mind.js';
+import type { Mind, MindSettings } from '../mind/mind.js';
 import type { TalkStyle } from '../mind/talk.js';
 import type { Crowd, MoveOpts, ServingSpot } from '../world/mover.js';
 import type { Offer } from '../world/offers.js';
@@ -45,6 +47,8 @@ export interface RunnerSpec<TCtx = unknown> extends PersonaSpec {
 
 /** Argument to `ArcDirector.addCharacter(id, spec)` and `Collective.addCharacter(id, spec)`. */
 export interface CharacterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
+	/** Builds it, a game's own subclass (`(opts) => new Robot(opts)`), from what the director hands it. Default: a `Character`. */
+	create?(opts:CharacterOptions<TCtx>):Character<TCtx>;
 	/** Plain tags. A collective's `tag` adds its own, prefixed, on top. */
 	tags?:string[];
 	/**
@@ -104,12 +108,20 @@ export type StandingChoice = {
 
 /** Argument to `ArcDirector.addCollective(id, spec)`: characters sharing one mind. */
 export interface CollectiveSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
+	/** Builds it, a game's own subclass, from what the director hands it. Default: a `Collective`. */
+	create?(opts:CollectiveOptions<TCtx>):Collective<TCtx>;
 	/** Its characters, by ID. Each runs steps with its own kit, or the director's default. */
 	characters?:{ readonly [id:string]:CharacterSpec<TCtx> };
 	/** The character the mind acts through. Omit for a collective without one, like a marketplace hive. */
 	commander?:string;
 	/** Most units one `command` may address at once. Unset to allow command to address all units. */
 	maxUnitsPerCommand?:number;
+	/**
+	 * Which of `able`, its units that take its orders and can run `step`, runs a step it cannot run itself
+	 * (`attack(Wolf)` in its own Arc), as `command(unit) { attack(Wolf) }`. None: the step fails. Default: one idle if any,
+	 * then the nearest to the step's first `id` arg that stands anywhere, then the first on its roster.
+	 */
+	pickUnit?:(step:Step, able:readonly Character<TCtx>[])=>Character<TCtx> | undefined;
 	/** What a character of it reads while it thinks for itself: what it witnessed (the default), or what any of them knows. */
 	sharing?:MemorySharing;
 	/**
@@ -121,6 +133,8 @@ export interface CollectiveSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 
 /** Argument to `ArcDirector.addGamemaster(id, spec)`: a bodiless runner that runs the game and instructs its minds. */
 export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
+	/** Builds it, a game's own subclass, from what the director hands it. Default: a `Gamemaster`. */
+	create?(opts:GamemasterOptions<TCtx>):Gamemaster<TCtx>;
 	/**
 	 * Whom of the characters it may `command`, `tell` and re-identify (`set_identity(who=…)`): the host's say. It never reaches a
 	 * character without a mind (the Player) but one `spawn` made (an extra). Default: all of those.
@@ -132,6 +146,21 @@ export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	 * nothing but what the host's look gives it.
 	 */
 	vantage?:string;
+}
+
+/** What the director hands a game's own runner class to build it (`ArcRunnerSpec.create`): its deps, and its mind. */
+export interface ArcRunnerOptions<TCtx = unknown> extends RunnerOptions<TCtx> {
+	/** The mind its spec's `mind` settings made, which its `mind` returns; none without them, for a runner the host drives. */
+	mind?:Mind<TCtx>;
+}
+
+/**
+ * Argument to `ArcDirector.addArcRunner(id, spec)`: a runner of a game's own class, built on `ArcRunner` itself (a
+ * vehicle, a turret), which runs the verbs written for its class (`runner: Vehicle`).
+ */
+export interface ArcRunnerSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
+	/** Builds it from what the director hands it: `(opts) => new Vehicle(opts)`. */
+	create(opts:ArcRunnerOptions<TCtx>):ArcRunner<TCtx>;
 }
 
 type ArgValue<TArg> =ArgKindValue<TArg extends { kind:infer TKind } ? TKind : TArg>;
@@ -164,14 +193,14 @@ export type StockVerbArgs<TVerb extends StockVerbName> = StockDefs[TVerb] extend
 
 /**
  * A step as any runner runs it, with a body or none (a gamemaster, a collective with no commander): what the handler of
- * a verb on no channel (`Channel.None`) is given, and what the gate, requirements and features see of every step.
+ * a verb is given, `TRunner` the class it was added for (`runner`), and what requirements and features see of every step.
  */
-export interface RunnerCall<TCtx = unknown, TArgs = { [arg:string]:unknown }> {
+export interface RunnerCall<TCtx = unknown, TArgs = { [arg:string]:unknown }, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>> {
 	verb:string;
 	/** Checked against the verb's arg map before the handler runs. */
 	args:TArgs;
-	/** Who runs the step: a character, a collective or a gamemaster. */
-	runner:ArcRunner<TCtx>;
+	/** Who runs the step: a character, a collective or a gamemaster, of the class the verb was added for. */
+	runner:TRunner;
 	/** The runner's context (`withContext`); none for a bodiless one the host gave none. */
 	ctx:TCtx | undefined;
 	/**
@@ -189,10 +218,10 @@ export interface RunnerCall<TCtx = unknown, TArgs = { [arg:string]:unknown }> {
 	wait(seconds:number, until?:()=>boolean):Promise<ArcResult>;
 }
 
-/** A step a character runs with its body: what a host verb's handler is given. */
-export interface VerbCall<TCtx = unknown, TArgs = { [arg:string]:unknown }> extends RunnerCall<TCtx, TArgs> {
+/** A step a character runs with its body: what the handler of a verb added for characters (`runner: Character`) is given. */
+export interface VerbCall<TCtx = unknown, TArgs = { [arg:string]:unknown }, TCharacter extends Character<TCtx> = Character<TCtx>> extends RunnerCall<TCtx, TArgs, TCharacter> {
 	/** The character running the step. */
-	character:Character<TCtx>;
+	character:TCharacter;
 	ctx:TCtx;
 	/**
 	 * Move this character until in reach of `target` (`within`, default `withWorld` `getReach` with the step's `with`, else its verb), following it as it
@@ -212,13 +241,20 @@ export type AliasPart = string | ((args:{ readonly [arg:string]:StepArg })=>stri
  */
 export type VerbAlias = { arc:AliasPart; watch?:AliasPart; who?:AliasPart; rearm?:number };
 
-export type VerbHandler<TCtx = unknown, TArgs = { [arg:string]:unknown }> = (
-	call:VerbCall<TCtx, TArgs>,
-)=>ArcResult | Promise<ArcResult>;
+/** A class of runner, as a value (`Character`, a game's own `Robot`): whom a verb's handler is written for. */
+export interface RunnerClass<TRunner> {
+	prototype:TRunner;
+}
 
-/** What runs a verb on no channel for any runner, with a body or none: an incident a gamemaster sets off. */
-export type RunnerHandler<TCtx = unknown, TArgs = { [arg:string]:unknown }> = (
-	call:RunnerCall<TCtx, TArgs>,
+/** What a handler written for `TRunner` is given: a character's step with its body, else any runner's. */
+export type CallFor<TCtx, TArgs, TRunner extends ArcRunner<TCtx>> = TRunner extends Character<TCtx> ? VerbCall<TCtx, TArgs, TRunner> : RunnerCall<TCtx, TArgs, TRunner>;
+
+/**
+ * What runs a verb for the runners of `TRunner`: any runner, a gamemaster's incident or a faction's research, unless
+ * the verb was added for characters (`runner: Character`), whose handler gets the body to move.
+ */
+export type VerbHandler<TCtx = unknown, TArgs = { [arg:string]:unknown }, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>> = (
+	call:CallFor<TCtx, TArgs, TRunner>,
 )=>ArcResult | Promise<ArcResult>;
 
 /** Runs before every host verb a character runs. A result refuses the step; `undefined` lets it run. */

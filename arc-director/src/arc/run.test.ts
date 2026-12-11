@@ -1387,9 +1387,28 @@ describe('A while B', () => {
 
 	it('queues a step on every channel the session says it needs', async () => {
 		const { session, log, execute } = stage(3);
-		session.extraLanes = (step) => (step.verb === 'say' ? ['body'] : []);
+		session.extraChannels = (step) => (step.verb === 'say' ? ['body'] : []);
 		await runArc(parseArcText('go_to(Well) while say("Wait for me")', verbs), execute, { session });
 		assert.ok(log.indexOf('ended go_to Well') < log.indexOf('say Wait for me'), 'a line that walks first waits for the body');
+	});
+
+	it('runs a verb that takes either hand on whichever is free, and queues a third behind both', async () => {
+		const hands = new VerbRegistry().addAll(STOCK_VERB_DEFS).add('hold', { args: { target: 'id' }, channels: (c) => c.leftHand || c.rightHand });
+		let now = 0;
+		const started:{ [target:string]:number } = {};
+		const session = createArcSession({ verbs: hands, now: () => now, nextTime: async () => {
+			now += 1;
+		} });
+		await runArc(parseArcText('hold(Torch) while hold(Shield) while hold(Rope)', hands), async (step) => {
+			started[String(step.args.target)] = now;
+			const end = now + 2;
+			while (now < end) {
+				await session.nextTime!();
+			}
+			return { status: 'ok', verb: step.verb };
+		}, { session });
+		assert.ok(started.Shield! < started.Torch! + 2, 'the other hand takes the second while the first is held');
+		assert.ok(started.Rope! >= Math.min(started.Torch!, started.Shield!) + 2, 'the third waits for a free hand');
 	});
 
 	it('queues a step behind a part that holds its channel', async () => {

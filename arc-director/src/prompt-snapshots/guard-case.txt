@@ -1,0 +1,91 @@
+# request 1
+model: "fake"
+responseFormat: {
+	"name": "reply",
+	"schema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": [
+			"steps"
+		],
+		"properties": {
+			"steps": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 12,
+				"items": {
+					"anyOf": [
+						{
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"verb"
+							],
+							"properties": {
+								"verb": {
+									"const": "approve"
+								}
+							}
+						},
+						{
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"verb",
+								"part",
+								"why"
+							],
+							"properties": {
+								"verb": {
+									"const": "reject"
+								},
+								"part": {
+									"type": "number"
+								},
+								"why": {
+									"type": "string"
+								}
+							}
+						},
+						{
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"verb",
+								"expr"
+							],
+							"properties": {
+								"verb": {
+									"const": "observe"
+								},
+								"expr": {
+									"type": "string"
+								}
+							}
+						}
+					]
+				}
+			}
+		}
+	},
+	"strict": true
+}
+enableReasoning: true
+reasoningBudget: 256
+thread: "Guard (guard of Gamemaster)"
+
+## system
+You check a plan before it runs. You only judge.
+Rules:
+- nothing is built on the Well
+reject(part, why) only a part that breaks a rule, or does harm that cannot be taken back; else approve(). A part may use what the steps before it make. Whether it works, or does all that was asked, is not yours to judge: the game turns down what cannot work, and the work is checked once it has run.
+observe(expr): Evaluate a watch expression against the current world. Standing conditions belong in watches; a one-off question about now uses observe. Names only, no coordinates.
+
+## user
+Gamemaster was asked:
+	Player: "Put a bench by the well."
+part1.arc (not started)
+	spawn(kind=Bench, from=Well, distance=3)
+Looked up for you:
+	observe: {"error":"no catalog"}
+Which parts may not run?

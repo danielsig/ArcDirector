@@ -14,15 +14,16 @@ import { TokenRatio } from '../inference/TokenRatio.js';
 import { extractJson, isRecord, type JsonSchema, type Scalar } from '../json.js';
 import { mergeTags, restsOnFact, type RestsOn } from '../memory/store.js';
 import type { ArcFormat, ConversationTurn, FollowUpOptions, HeldEvent, HeldEventJSON, LookupRound, MindEvent, Saved, Sense, StepFailure, ThoughtEvent, ToolSpec } from './mind-types.js';
+import { ShownAnswer } from './ShownAnswer.js';
 import { DEFAULT_YOU_SYMBOL } from './map.js';
 import type { Feature, PromptPart } from '../director/Feature.js';
 import { jsonToolCall, toolFirstArgs, writtenToolCalls } from './tool-text.js';
-import { arcRepairHint, BESIDE_VERBS, LOOKUP_FACTS_ASK, LOOKUP_FACTS_FORMAT, lookupFactsLine, failedPart, failedStepHint, faultLine, followUpHead, followUpTurn, FOLLOW_UP_SUMMARY_ASK, FOLLOW_UP_SUMMARY_QUESTION, LAST_RESULT_HEAD, heardMidThoughtHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, spanText, thinkOnHint, reasoningCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, reasoningLine, volatileBlock, type PromptStyle, type ReasoningInstructions } from './prompt.js';
+import { sensesBlocks, arcRepairHint, BESIDE_VERBS, LOOKUP_FACTS_ASK, LOOKUP_FACTS_FORMAT, lookupFactsLine, failedPart, failedStepHint, faultLine, followUpHead, followUpTurn, FOLLOW_UP_SUMMARY_ASK, FOLLOW_UP_SUMMARY_QUESTION, LAST_RESULT_HEAD, heardMidThoughtHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, RunState, spanText, thinkOnHint, reasoningCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, reasoningLine, volatileBlock, type PromptStyle, type ReasoningInstructions } from './prompt.js';
 import type { SightClause } from '../perception/perception-types.js';
 import { idsOf, mapArc, mapExpr, mapLawName, namesOf } from './ids.js';
 import type { NameTarget } from '../character/NameBook.js';
 import type { FeelingLevels, Mood } from '../character/feeling.js';
-import { idsIn, joinTextWithIDs, namedText, namingText, personOf, readTextWithIDs, showNamingText, showTextWithIDs, type TextWithIDs } from '../character/text-with-ids.js';
+import { idsIn, joinTextWithIDs, namedText, namingText, personOf, readTextWithIDs, showNamingText, showTextWithIDs, type NamingText, type TextWithIDs } from '../character/text-with-ids.js';
 import { RESERVED_TAGS } from '../world/world-types.js';
 import type { Persona } from '../character/Persona.js';
 import type { Goal, Watches } from '../character/character-types.js';
@@ -38,11 +39,11 @@ import { FAILED_ARC_SCORE } from '../think/scheduler.js';
 import { hasWatch, watchCount } from '../character/watch.js';
 import { asFocusList } from '../character/focus.js';
 import { hand, internalsOf } from '../internals.js';
-import { partLabel, partsText, RejectedParts, ReplyReader, restOfReply, type Rejected } from '../arc/compile.js';
+import { partLabel, partsText, RejectedParts, replyUnits, ReplyReader, restOfReply, type Rejected } from '../arc/compile.js';
 import { MindMemory, takeOut, type KeptLineJSON, type Sighted } from './MindMemory.js';
 import { showInPerson } from '../character/person.js';
 import { URGENT, type ModelChat, type ModelRun } from '../director/ModelSlots.js';
-import { mapValues, minBy, uniq } from '../utils/collections.js';
+import { mapValues, minBy, partition, uniq } from '../utils/collections.js';
 
 /**
  * How a mind thinks, and what its prompt tells it. One layer of them: a mind reads each setting from its own (its
@@ -134,6 +135,11 @@ export type MindSettings = {
 	 * model that wrote one bad reply does not write it again word for word.
 	 */
 	repairRetries?:number;
+	/**
+	 * Thoughts in a row whose reply a review turned down in part (`Feature.review`, `addGuard`) that still wake it to
+	 * write those parts again. Past them it is only told what did not run. Default 2.
+	 */
+	reviewRounds?:number;
 	/**
 	 * Most tokens a repair turn may reason, and each turn after it in that thought. 0 (the default) or less turns its reasoning
 	 * off: a repair keeps the whole conversation, so long reasoning on top of it runs out of tokens.
@@ -248,6 +254,7 @@ export const MIND_DEFAULTS = {
 	toolRounds: DEFAULT_TOOL_ROUNDS,
 	maxInterruptionsPerThought: 1,
 	repairRetries: 0,
+	reviewRounds: 2,
 	repairReasoningBudget: 0,
 	failedStepReasoningBudget: 512,
 	minChoices: DEFAULT_MIN_CHOICES,
@@ -553,8 +560,6 @@ export class Mind<TCtx = unknown> {
 	private readonly _pendingEvents:HeldEvent[] = [];
 	/** What it remembers and what was said: recent lines, the conversation, and its persona's long-term memory. */
 	public readonly memory:MindMemory<TCtx>;
-	/** What a tool asked to show with its answer (a picture of the map), for the next message. */
-	private _shownNext:ChatContentPart[] | undefined;
 	private _pendingAbout:string | undefined;
 	/** Last accepted model reply, trimmed. A repeat of this is warned, not enacted. */
 	private _lastEmit = '';
@@ -568,6 +573,8 @@ export class Mind<TCtx = unknown> {
 	 * as the failure.
 	 */
 	private _failed:ArcResult | undefined;
+	/** Thoughts in a row whose reply a review turned down in part. */
+	private _reviewStreak = 0;
 	/** Whom it named since its last thought began, and in the thought before: what its last prompt showed. */
 	private _named = new Set<string>();
 	private _lastNamed = new Set<string>();
@@ -708,7 +715,7 @@ export class Mind<TCtx = unknown> {
 	private filterTools(tools:{ [tool:string]:ToolSpec<TCtx> }):{ [tool:string]:ToolSpec<TCtx> } {
 		const list = this.toolsAllowed();
 		if (list === undefined) {
-			return tools;
+			return Object.fromEntries(Object.entries(tools).filter(([, spec]) => !spec.isOptIn));
 		}
 		const next:{ [tool:string]:ToolSpec<TCtx> } = {};
 		for (const name of list) {
@@ -1050,6 +1057,8 @@ export class Mind<TCtx = unknown> {
 				cutOff();
 				this.abortThought();
 			}) });
+			// Reviewed once the model is let go: a review may ask a model of its own, the one this thought held among them.
+			arc = arc && !signal?.aborted ? await this.reviewed(arc, signal) : arc;
 			if (signal?.aborted || !arc) {
 				ended([]);
 				return undefined;
@@ -1132,7 +1141,7 @@ export class Mind<TCtx = unknown> {
 				return;
 			}
 			const sendsBack = (arc:Arc):boolean => (this._deps.features ?? []).some((feature) => feature.replyCheck(this, arc, format));
-			const steps = reader.soFar(text, format);
+			const steps = this.unheld(reader.soFar(text, format));
 			if (steps.length === 0) {
 				return;
 			}
@@ -1158,6 +1167,94 @@ export class Mind<TCtx = unknown> {
 			// The objects first handed over are those that run: a step later read again only has its join updated.
 			fed.push(...good.slice(fed.length));
 		};
+	}
+
+	/** The steps of `arc` before the first that waits for a review ({@link Feature.isReviewed}), a verb in its blocks too. */
+	private unheld(arc:Arc):Arc {
+		const features = this._deps.features ?? [];
+		const isHeld = (step:Step):boolean => {
+			let held = false;
+			eachStep([step], this.owner.voice.verbs, (inner) => {
+				held ||= features.some((feature) => feature.isReviewed(this, inner));
+			});
+			return held;
+		};
+		const from = arc.findIndex(isHeld);
+		return from < 0 ? arc : arc.slice(0, from);
+	}
+
+	/**
+	 * `arc` as its review lets it run: from its first held step on ({@link unheld}), each feature in turn turns down parts
+	 * of it ({@link Feature.review}), and what it turns down never starts; it is told why, and thinks again on the same
+	 * thread while {@link MindSettings.reviewRounds} allows.
+	 */
+	private async reviewed(arc:Arc, signal:AbortSignal | undefined):Promise<Arc> {
+		const from = this.unheld(arc).length;
+		if (from === arc.length) {
+			return arc;
+		}
+		const { units, chain } = replyUnits(arc.slice(from), this.owner.voice.verbs);
+		let parts:readonly Arc[] = chain.length > 0 ? [...units, chain] : units;
+		const notes:string[] = [];
+		const bad:Rejected[] = [];
+		for (const feature of this._deps.features ?? []) {
+			const turned = this.withWhatTheyMake(await feature.review({ mind: this, arc, parts, notes, signal }), parts);
+			bad.push(...turned);
+			parts = parts.filter((part) => !turned.some((r) => r.steps === part));
+		}
+		if (bad.length === 0) {
+			this._reviewStreak = 0;
+			return arc;
+		}
+		this._reviewStreak += 1;
+		const kept = arc.filter((step) => !bad.some((part) => part.steps.includes(step)));
+		// It reads what stood, never the parts turned down, or it writes them back word for word.
+		const last = this._thread?.messages.at(-1);
+		if (last?.role === 'assistant') {
+			last.content = this.shownSteps(kept, this.owner.voice.verbs, this.arcFormat);
+		}
+		const why = partsText(bad);
+		const failed:ArcResult = { status: 'failed', verb: bad[0].steps[0]?.verb ?? '', reason: why };
+		// A judge's word wakes it as any major news does, for its rounds in a row: a host that lets only major news wake a mind lets this through too.
+		const isWaking = this._reviewStreak <= this.setting('reviewRounds');
+		this.dropped({ text: `Part of your last reply was turned down: ${why}.`, major: isWaking }, failed);
+		// It answers on the conversation it had, which holds the reply turned down.
+		this._followUp ||= isWaking;
+		if (!isWaking) {
+			this._reviewStreak = 0;
+		}
+		return kept;
+	}
+
+	/** The lines it heard that its thought under way read, each by its speaker: what its reply answers. */
+	public getBrief():NamingText | undefined {
+		const memory = internalsOf(this.memory);
+		const lines = this._pendingEvents.filter((event) => event.turn && memory.absorbed(event)).map((event) => joinTextWithIDs(['', event.turn!.speakerID], ': "', event.turn!.text, '"'));
+		return lines.length === 0 ? undefined : namingText(joinTextWithIDs(...lines.flatMap((line, i) => (i === 0 ? [line] : ['\n', line]))));
+	}
+
+	/** `turned`, and each other of `parts` that names what a part of `turned` would make, turned down with it. */
+	private withWhatTheyMake(turned:readonly Rejected[], parts:readonly Arc[]):readonly Rejected[] {
+		const features = this._deps.features ?? [];
+		const isNamed = (step:Step, maker:Step):boolean => Object.values(step.args).some((value) => typeof value === 'string' && features.some((feature) => feature.isMaking(maker, value)));
+		const [down, standing] = partition(parts, (part) => turned.some((r) => r.steps === part));
+		const follow = standing.flatMap((part) => {
+			const by = down.find((made) => part.some((step) => made.some((maker) => isNamed(step, maker))));
+			return by ? [{ steps: part, reason: turned.find((r) => r.steps === by)!.reason }] : [];
+		});
+		return follow.length === 0 ? turned : [...turned, ...follow];
+	}
+
+	/** Part of its reply did not run: it is told `event`'s text (major, it wakes), and its program ends as `failed` however the rest goes. */
+	private dropped(event:Pick<MindEvent, 'text' | 'major'>, failed:ArcResult):void {
+		this.pushEvent({ kind: 'dropped', ...event, knownBy: this.ownKnowers(), tags: ['fail'] });
+		this._failed ??= failed;
+		this.lastResult = this._failed;
+	}
+
+	/** It thinks again after `failed`, as after any failure, though nothing of its reply runs to end. */
+	private wakeAfter(failed:ArcResult):void {
+		this._deps.queue?.enqueueArcEnd(this.id, `arc failed at ${failed.verb || 'its reply'}`, FAILED_ARC_SCORE);
 	}
 
 	public toJSON():MindJSON {
@@ -1301,11 +1398,6 @@ export class Mind<TCtx = unknown> {
 		return parts;
 	}
 
-	/** Content a tool shows with its answer, a picture above all: the next message carries it. */
-	public showNext(content:ChatContentPart[]):void {
-		this._shownNext = [...this._shownNext ?? [], ...content];
-	}
-
 	/**
 	 * The program its own body runs now, for a mind that is no commander (a commander's roster shows its units'), and the
 	 * reply that keeps it: `pass()` is free, so it runs beside the program instead of replacing it. So does a reply of only
@@ -1329,7 +1421,7 @@ export class Mind<TCtx = unknown> {
 			}
 		}
 		const { lines } = this.programLines(state.arc, undefined, voice.verbs);
-		const file = { path: 'program.arc', who: '', lines, marks, running: true, seconds: state.seconds, unit: this.setting('timeUnit'), endings: [] };
+		const file = { path: 'program.arc', who: '', lines, marks, state: RunState.Running, seconds: state.seconds, unit: this.setting('timeUnit'), endings: [] };
 		const active = voice.activeVerbs();
 		const instead = active.has(INSTEAD_VERB) && active.has('go_to') ? this.shownSteps([{ verb: INSTEAD_VERB, args: { arc: [{ verb: 'go_to', args: { target: 'Gate' } }] } }], voice.verbs, this.arcFormat) : undefined;
 		// Arc text would write the `…` bare, as a name.
@@ -1396,6 +1488,11 @@ export class Mind<TCtx = unknown> {
 		const unlaw = owned ? `unlaw(name) drops one, unlaw(${owned}) ${lawGroup(owned)}'s own` : 'unlaw(name) drops one';
 		const intro = this.compact ? 'Laws:' : `Laws (emergencies that already run on their own, first listed first; do not repeat them in your reply; ${unlaw}):`;
 		return `${intro}\n${laws.map(line).join('\n')}`;
+	}
+
+	/** What its senses show now, as its prompt shows them: a block a sense, under the sense's name. */
+	public getSenses():string {
+		return sensesBlocks(this.gatherSensed()).join('\n');
 	}
 
 	private gatherSensed():{ [key:string]:unknown } {
@@ -1508,13 +1605,10 @@ export class Mind<TCtx = unknown> {
 			}
 			// What did not run, never what was written there: any other refusal is the rest of the reply.
 			const parts = err instanceof RejectedParts ? err : new RejectedParts([restOfReply(err)]);
-			this.pushEvent({ kind: 'dropped', text: `Part of your last reply did not run: ${parts.note}.`, knownBy: this.ownKnowers(), tags: ['fail'] });
-			// The reply failed where it was dropped, however the rest goes: it thinks again, as after any failure: what is
-			// left may be only its line "I have built a house", the spawn dropped.
-			const verb = parts.parts.flatMap((part) => part.steps)[0]?.verb ?? '';
-			this._failed ??= { status: 'failed', verb, reason: parts.note };
-			this.lastResult = this._failed;
-			this._deps.queue?.enqueueArcEnd(this.id, `arc failed at ${verb || 'its reply'}`, FAILED_ARC_SCORE);
+			// What is left may be only its line "I have built a house", the spawn dropped: it thinks again all the same.
+			const failed:ArcResult = { status: 'failed', verb: parts.parts.flatMap((part) => part.steps)[0]?.verb ?? '', reason: parts.note };
+			this.dropped({ text: `Part of your last reply did not run: ${parts.note}.` }, failed);
+			this.wakeAfter(failed);
 			return kept;
 		}
 	}
@@ -1638,6 +1732,8 @@ export class Mind<TCtx = unknown> {
 		let isKeptWhole = false;
 		/** The facts its lookups found so far, and the lines it heard as it looked. */
 		const facts:string[] = [];
+		/** What the tools answered beside their words (a map's picture), for the next turn to carry. */
+		const shown:ChatContentPart[] = [];
 		const heardWhileLooking:string[] = [];
 		/** What the last turn told it of the lines it heard since the one before. */
 		let heardNote:string[] = [];
@@ -1688,7 +1784,7 @@ export class Mind<TCtx = unknown> {
 			lookupFrom ??= messages.length;
 			isKeptWhole ||= calls.some((call) => this.mergedTools()[call.name]?.isKeptWhole);
 			for (const call of calls) {
-				answers.push(await this.lookUp(call.name, call.args, ctx, chat));
+				answers.push(await this.lookUp(call.name, call.args, ctx, chat, shown));
 			}
 			toolsLeft -= this._toolRuns > ran ? 1 : 0.5;
 			return { answers, last: toolsLeft <= 0 };
@@ -1758,8 +1854,7 @@ export class Mind<TCtx = unknown> {
 			const heardLine = lines.length > 0 ? heardMidThoughtHint(lines.map((event) => this.render(event).text)) : '';
 			heardNote = heardLine ? [heardLine] : [];
 			const text = [hint, heardLine, then].filter(Boolean).join('\n');
-			const maps = this._shownNext ?? [];
-			this._shownNext = undefined;
+			const maps = shown.splice(0);
 			const content = maps.length > 0 ? [...text ? [{ type: 'text' as const, text }] : [], ...maps] : text;
 			messages.push(...said, ...content ? [{ role: 'user' as const, content }] : []);
 		};
@@ -1985,7 +2080,7 @@ export class Mind<TCtx = unknown> {
 				// A step it began that failed, at once or while it still wrote, goes back: what stands runs on, the rest is written anew.
 				// Whole, its program knows what follows each step: whether an `||` takes over from one that failed.
 				if (this._stream && repairsLeft > 0) {
-					void this._stream.finish(arc);
+					void this._stream.finish(this.unheld(arc));
 					await this._stream.settled();
 				}
 				if (failures.length > 0) {
@@ -2176,9 +2271,9 @@ export class Mind<TCtx = unknown> {
 	/**
 	 * A tool's answer as text. A repeat did not help, so it is refused: any call within this thought, which also disables
 	 * its tool for the rest of the thought (`_refused`), and a lookup within the last few. Other tools (see_map, observe)
-	 * may answer differently once the character has moved.
+	 * may answer differently once the character has moved. What it shows beside its words ({@link ShownAnswer}) goes to `shown`.
 	 */
-	private async lookUp(name:string, rawArgs:string, ctx:TCtx | undefined, chat:ModelChat):Promise<string> {
+	private async lookUp(name:string, rawArgs:string, ctx:TCtx | undefined, chat:ModelChat, shown:ChatContentPart[]):Promise<string> {
 		const key = `${name} ${rawArgs.replace(/\s+/g, '')}`;
 		const window = name === 'recall' ? LOOKUP_REPEAT : 0;
 		const last = this._calledOn.get(key) ?? -Infinity;
@@ -2193,7 +2288,11 @@ export class Mind<TCtx = unknown> {
 		this.showThought({ kind: 'tool', tool: name, args: rawArgs });
 		this._toolRuns += 1;
 		const result = await this.runTool(name, rawArgs, ctx, chat);
-		return typeof result === 'string' ? result : JSON.stringify(result);
+		const answer = result instanceof ShownAnswer ? result.answer : result;
+		if (result instanceof ShownAnswer) {
+			shown.push(...result.content);
+		}
+		return typeof answer === 'string' ? answer : JSON.stringify(answer);
 	}
 
 	private async runTool(name:string, rawArgs:string, ctx:TCtx | undefined, chat:ModelChat):Promise<unknown> {

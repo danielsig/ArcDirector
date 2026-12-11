@@ -13,7 +13,7 @@ import { ClipStrike, Sword } from './moves/sword';
 import { Take } from './moves/Take';
 import { ToolUse } from './moves/ToolUse';
 import { TorchHold } from './moves/TorchHold';
-import { THREE, MeshRenderer, Time, type GameObject, Appearance, SpeechBubble, pointOn, type PoseBody, type PoseMove } from './moves/pose-body';
+import { THREE, MeshRenderer, type GameObject, Appearance, SpeechBubble, pointOn, type PoseBody, type PoseMove } from './moves/pose-body';
 
 /** How far a character turns its head to someone talking (meters). */
 const HEED_RANGE = 8;
@@ -117,14 +117,14 @@ export class CharacterPose extends Component {
 			return pointOn(toward, 0.9);
 		}
 		const npc = go.getComponent(NPCInput);
-		const peer = npc?.faceName && Time.time < npc.faceUntil ? findObject(world, npc.faceName) : null;
+		const peer = npc?.faceName && world.time < npc.faceUntil ? findObject(world, npc.faceName) : null;
 		if (peer && peer !== go) {
 			return pointOn(peer, 0.9);
 		}
 		let best:GameObject | null = null;
 		let bestD = HEED_RANGE;
 		world.forEachComponent(SpeechBubble, (bubble, other) => {
-			if (other === go || Time.time > bubble.until) {
+			if (other === go || world.time > bubble.until) {
 				return;
 			}
 			const d = pointOn(other, 0).distanceTo(pointOn(go, 0));

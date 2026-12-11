@@ -276,7 +276,7 @@ describe('LandPlan', () => {
 		assert.deepEqual(plan.route([start.id], [end.id], east, 0), []);
 		assert.deepEqual(plan.route([end.id], [start.id], east, 0), [end.id, start.neighbors.east, start.id]);
 		// A toll sends it round a site.
-		assert.ok(!plan.route([start.id], [end.id], () => 0, 0, (id) => (id === start.neighbors.east ? 1000 : 0)).includes(start.neighbors.east));
+		assert.ok(!plan.route([start.id], [end.id], () => 0, 0, (from, to) => (to === start.neighbors.east ? 1000 : 0)).includes(start.neighbors.east));
 		const river = plan.line({ on: On.River, from: 'A', to: 'B', sites: round });
 		assert.ok(river.points.length > round.length, 'bent between its sites as a border is');
 	});

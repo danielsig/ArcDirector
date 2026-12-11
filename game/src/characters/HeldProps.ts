@@ -1,4 +1,4 @@
-import { MeshRenderer, Time, closeHand, create, degrees, holdInHand, otherHand, type Grip, type Hand, Component } from '@arc-director/kindling';
+import { MeshRenderer, closeHand, create, degrees, holdInHand, otherHand, type Grip, type Hand, Component } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { HumanBody, Light } from '../engine/components';
 import { bindMesh } from '../engine/demo-mesh-renderer';
@@ -131,7 +131,7 @@ export class HeldProps extends Component {
 			if (held) {
 				// The fist closes round it, whatever the clip does with the fingers.
 				closeHand(root, hand, 1);
-				burn(held.prop, held.item.Torch?.lit === true);
+				burn(held.prop, held.item.Torch?.lit === true, this.gameObject.world!.time);
 			}
 		}
 	}
@@ -162,7 +162,7 @@ function localBox(prop:THREE.Object3D):THREE.Box3 {
 }
 
 /** Shows and flickers a held torch's flame while it is lit. */
-function burn(prop:THREE.Object3D, lit:boolean):void {
+function burn(prop:THREE.Object3D, lit:boolean, now:number):void {
 	const flame = prop.userData.flame as THREE.Object3D | undefined;
 	const mat = prop.userData.flameMaterial as THREE.MeshBasicMaterial | undefined;
 	if (!flame || !mat) {
@@ -170,6 +170,6 @@ function burn(prop:THREE.Object3D, lit:boolean):void {
 	}
 	flame.visible = lit;
 	if (lit) {
-		showFlameFrame(mat, Time.time, FLAME_FPS);
+		showFlameFrame(mat, now, FLAME_FPS);
 	}
 }

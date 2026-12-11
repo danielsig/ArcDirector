@@ -5,7 +5,6 @@ import {
 	Light as KindlingLight,
 	MeshRenderer,
 	Rigidbody,
-	Time,
 	Component,
 	type GameObject,
 	type SfxPatch,
@@ -326,9 +325,9 @@ export class Alarm extends Component {
 }
 
 /** A cry the watch still answers: enabled, and not yet expired. */
-export function alarmActive(go:GameObject, now:number):boolean {
+export function alarmActive(go:GameObject):boolean {
 	const alarm = go.getComponent(Alarm);
-	return !!alarm?.enabled && now < alarm.until;
+	return !!alarm?.enabled && !!go.world && go.world.time < alarm.until;
 }
 
 /** What a body leaves where it falls, by item def. */
@@ -410,7 +409,7 @@ export class Appearance extends Component {
 		if (this.clip !== 'take' && this.clip !== 'give') {
 			return;
 		}
-		const t = Time.time;
+		const t = this.gameObject.world!.time;
 		if (t - this.clipT0 >= POSE_SECONDS[this.clip]) {
 			this.clip = 'auto';
 			this.clipToward = null;
@@ -449,11 +448,11 @@ export class Guard extends Component {
 	public blocked = 0;
 
 	public get up():boolean {
-		return this.enabled && Time.time < this.until;
+		return this.enabled && this.gameObject.world!.time < this.until;
 	}
 
 	public raise(seconds:number):void {
-		this.until = Time.time + seconds;
+		this.until = this.gameObject.world!.time + seconds;
 		this.blocked = 0;
 		this.enabled = true;
 	}
@@ -473,7 +472,7 @@ export class HurtFlash extends Component {
 	public vz = 0;
 
 	public get active():boolean {
-		const now = Time.time;
+		const now = this.gameObject.world!.time;
 		return this.enabled && now < this.until;
 	}
 
@@ -487,7 +486,7 @@ export class HurtFlash extends Component {
 	public override update(dt:number):void {
 		const world = this.gameObject.world;
 		const rb = this.gameObject.getComponent(Rigidbody);
-		if (!world || !rb || Time.time >= this.until) {
+		if (!world || !rb || world.time >= this.until) {
 			this.enabled = false;
 			if ((this.gameObject.getComponent(Vitals)?.hp ?? 1) <= 0) {
 				if (rb) {
@@ -501,7 +500,7 @@ export class HurtFlash extends Component {
 			}
 			return;
 		}
-		const u = Math.max(0, (this.until - Time.time) / HURT_LIFE);
+		const u = Math.max(0, (this.until - this.gameObject.world!.time) / HURT_LIFE);
 		rb.velocity.x = this.vx * u;
 		rb.velocity.z = this.vz * u;
 	}
@@ -516,7 +515,7 @@ export class SpeechBubble extends Component {
 
 	/** While its speaker walks, the line stays up twice as long: its countdown runs at half speed. */
 	public override update(dt:number):void {
-		if (this.text && Time.time < this.until && isWalking(this.gameObject)) {
+		if (this.text && this.gameObject.world!.time < this.until && isWalking(this.gameObject)) {
 			this.until += dt / 2;
 		}
 	}
@@ -542,13 +541,13 @@ export class Celebrating extends Component {
 	/** Celebrates `seconds` long. */
 	public celebrateFor(seconds:number):void {
 		this.enabled = true;
-		this.until = Time.time + seconds;
+		this.until = this.gameObject.world!.time + seconds;
 	}
 
 	/** Celebrates about `count` jumps long (a cheer lasts a few seconds instead). */
 	public beginHops(count:number):void {
 		this.enabled = true;
-		this.until = Time.time + (this.style === 'jump' ? count * JUMP_PERIOD : CHEER_SECONDS);
+		this.until = this.gameObject.world!.time + (this.style === 'jump' ? count * JUMP_PERIOD : CHEER_SECONDS);
 	}
 
 	public override onEnable():void {
@@ -558,7 +557,7 @@ export class Celebrating extends Component {
 	}
 
 	public override update():void {
-		if (Time.time >= this.until) {
+		if (this.gameObject.world!.time >= this.until) {
 			this.enabled = false;
 		}
 	}

@@ -187,11 +187,12 @@ export class LandPlan {
 	/**
 	 * The cheapest way over the sites from any of `from` to any of `to`, each step to a site beside the last, as site IDs:
 	 * a step costs its length, and a site's spacing for each height step squared, so a road goes round a hill rather than
-	 * over it (`height` asked once a site), and `toll` paces more onto a site where it gives them (`Infinity` shuts it). No
+	 * over it (`height` asked once a site), and `toll` paces more onto a step from one site to the next where it gives them
+ * (`Infinity` shuts it). No
 	 * step climbs more than `rise` levels: a river's 0, so it only runs level or down. It keeps within two sites of the
 	 * box its ends make.
 	 */
-	public route(from:readonly number[], to:readonly number[], height:(point:Vec)=>number, rise = Infinity, toll:(id:number)=>number = () => 0):number[] {
+	public route(from:readonly number[], to:readonly number[], height:(point:Vec)=>number, rise = Infinity, toll:(from:number, to:number)=>number = () => 0):number[] {
 		const ends = [...from, ...to].map((id) => unpair(id));
 		const [lo, hi] = [Math.min, Math.max].map((pick, k) => [0, 1].map((axis) => pick(...ends.map((end) => end[axis])) + (k === 0 ? -2 : 2)));
 		const heights = new Map<number, number>();
@@ -219,7 +220,7 @@ export class LandPlan {
 					continue;
 				}
 				const [a, b] = [this.pointOf(id), this.pointOf(next)];
-				const step = Math.hypot(b[0] - a[0], b[1] - a[1]) + this._sites.pitch * (heightOf(next) - heightOf(id)) ** 2 + toll(next);
+				const step = Math.hypot(b[0] - a[0], b[1] - a[1]) + this._sites.pitch * (heightOf(next) - heightOf(id)) ** 2 + toll(id, next);
 				if (cost + step < (costs.get(next) ?? Infinity)) {
 					costs.set(next, cost + step);
 					back.set(next, id);

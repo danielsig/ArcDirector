@@ -1,5 +1,5 @@
 import { lookYaw } from '../characters/look-yaw';
-import { BoxCollider, Time, yawToForward, distanceXZ, type GameObject } from '@arc-director/kindling';
+import { BoxCollider, yawToForward, distanceXZ, type GameObject } from '@arc-director/kindling';
 import { itemText, RESERVED_TAGS, type ArcResult, type Inventory, type ItemRow, type SeenObject, type Sight, wordKey } from 'arc-director';
 import { BODY_SLOTS, HumanBody, Lock, Named, Vitals, Wallet, Merchant, MarketplaceNPC, Companion, Wanted, alarmActive, idOf } from '../engine/components';
 import { houseWallAt, Interior, whereabouts } from '../kit/houses/interior';
@@ -48,13 +48,14 @@ export function carriedLabels(character:GameObject):string[] {
 }
 
 /** Each object's tags for the frame they were worked out in: the director asks for every object, for every character, every frame. */
-const frameTags = new WeakMap<GameObject, { time:number; tags:string[] }>();
+const frameTags = new WeakMap<GameObject, { time:number | undefined; tags:string[] }>();
 
 /** What kind of thing `go` is, as tags (`person`, `item`, `door`, `tree`, …). A fresh array the caller may change. */
 export function tagsOf(go:GameObject):string[] {
-	const time = Time.time;
+	const time = go.world?.time;
 	let known = frameTags.get(go);
-	if (!known || known.time !== time) {
+	// Out of any world, nothing marks a frame: worked out each time.
+	if (!known || time === undefined || known.time !== time) {
 		known = { time, tags: tagsNow(go) };
 		frameTags.set(go, known);
 	}
@@ -75,7 +76,7 @@ function tagsNow(go:GameObject):string[] {
 	if (go.getComponent(Wanted)?.enabled) {
 		tags.push('thief');
 	}
-	if (alarmActive(go, Time.time)) {
+	if (alarmActive(go)) {
 		tags.push('alarm');
 	}
 	const mesh = go.getComponent(DemoMeshRenderer)?.meshID ?? '';
@@ -170,8 +171,9 @@ function seenOf(go:GameObject, observer?:GameObject, host?:GameHost):SeenObject 
 	// A fight comes first; then everything its components tell.
 	const said = row.note || sensed.flatMap((s) => (s.note ? [s.note] : [])).join(NOTE_JOIN);
 	// A gamemaster, whose stand-in is in no world, builds by the sides: it sees which wall a door or a window is in.
+	// Its building's own, said so, or a bare "north wall" reads as a wall standing round the building.
 	const wall = observer && !observer.world && go.world ? houseWallAt(go.world, go.transform.position.x, go.transform.position.z) : undefined;
-	const note = [wall ? `${wall} wall` : '', said].filter(Boolean).join(', ');
+	const note = [wall ? `in its building's ${wall} wall` : '', said].filter(Boolean).join(', ');
 	if (note) {
 		row.note = note;
 	}

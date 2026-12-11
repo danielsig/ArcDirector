@@ -18,6 +18,7 @@ import type { CharacterCtx } from './game-types';
 import { gameWorld } from './game-world';
 import { findObject } from './names';
 import { DEMO_LAND, LAND_KINDS, PAVING } from './land-kinds';
+import { planOutskirts } from '../kit/land/land';
 import { GRASS_Y, TERRAIN } from '../world/terrain-kinds';
 
 /** A meadow chunk: a wall along its north edge, a river across row 8. */
@@ -351,6 +352,10 @@ describe('DemoWorldbuilding', () => {
 		assert.equal(world.terrain.tileAtWorld(12.5, -6)?.def, 'wall', 'as the edge goes on');
 		const sea = north.set('water', 'Gamemaster');
 		assert.deepEqual([world.terrain.tileAtWorld(12.5, -6)?.def, world.terrain.tileAtWorld(5.5, -6)?.def], ['water', 'grass'], 'the dug ground stays');
+		const sea2 = dials.get('beyond_east')!.set('water', 'Gamemaster');
+		const east = planOutskirts(world.terrain, 'meadow').land.filter((rect) => rect.out.x > 0 && rect.out.z === 0);
+		assert.deepEqual(uniq(east.map((rect) => `${rect.surface} ${rect.height}`)), ['water 0'], 'water past the wall\'s end lies at the ground\'s height, not the wall\'s top');
+		sea2.undo!();
 		const gone = craft.remove('Field');
 		assert.deepEqual([gone.ok, world.terrain.chunks.length, findObject(world, 'Field')], [true, 1, undefined], 'back to the one chunk');
 		gone.undo!();
@@ -566,6 +571,22 @@ describe('DemoWorldbuilding', () => {
 			assert.ok(Math.abs(x - 4.5) >= 0.5 || Math.abs(z - 11.5) >= 2.5, `${where}: in the gate's way at ${x}, ${z}`);
 			await run(`remove(${String(made.value)})`);
 		}
+	});
+
+	it('puts the map back as it stood at a commit, taking back what was made since, the newest first', async () => {
+		const { host, world, craft } = meadow();
+		addNamed(world, 'Tower', 8.5, 12.5);
+		const { director, run } = gamemaster(host, craft, 'Tower');
+		const building = director.getWorldbuilding()!;
+		assert.equal((await run('spawn(Chest, as=Box, from=Tower, toward=west, distance=3)')).status, 'ok');
+		director.tick(0.1);
+		assert.equal((await run('spawn(Chest, as=Crate, from=Tower, toward=east, distance=3) ; remove(Box)')).status, 'ok');
+		director.tick(0.1);
+		assert.deepEqual(building.getHistory(), ['1: made Box', '2: made Crate, took away Box']);
+		assert.ok(building.resetTo(1).ok);
+		world.step(0.02);
+		assert.ok(findObject(world, 'Box'), 'taken out since, put back');
+		assert.equal(findObject(world, 'Crate'), undefined, 'made since, taken back');
 	});
 
 	it('builds a kind\'s plan with the rooms asked for, each a place by its name, furnished anew or cleared, and a shell then its rooms', async () => {

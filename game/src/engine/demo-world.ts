@@ -1,5 +1,5 @@
-import { wordKey } from 'arc-director';
-import { World, Time, type GameObject, type XZ } from '@arc-director/kindling';
+import { seeded, seedOf, wordKey } from 'arc-director';
+import { World, type GameObject, type XZ } from '@arc-director/kindling';
 import type { EmotePart, ItemState } from 'arc-director';
 import { Named } from './components';
 import { PerfHistory } from './PerfHistory';
@@ -72,6 +72,16 @@ export class DemoWorld extends World {
 	public itemStateNow:(defID:string, state:ItemState | undefined)=>ItemState = (defID, state) => state ?? {};
 	/** `character`'s body ended the emote on `part` of it: it walks off, was hit, fell. */
 	public emoteOver:(character:GameObject, part:EmotePart)=>void = () => undefined;
+	/** What this world's chance is drawn from ({@link chance}): a stage of a trial sets its own, so its seed decides its fights. */
+	public seed = 0;
+
+	/**
+	 * A number from 0 up to 1 for what `key` decides now (`Bram hit`): the same for the same key, game time and {@link seed}, so
+	 * a run can be played again. Whatever chance decides that minds see draws from it: blows, catches, shoppers.
+	 */
+	public chance(key:string):number {
+		return seeded(seedOf(`${this.seed} ${key}`, Math.round(this.time * 1000)))();
+	}
 
 	public npcCanSee(go:GameObject):boolean {
 		return !(this.playerImperceptible && go.id === 'Player' && this.playerHits.size === 0);
@@ -79,7 +89,7 @@ export class DemoWorld extends World {
 
 	public setMessage(text:string, life = 3.2):void {
 		this.hudMessage = text;
-		this.hudMessageTimestamp = Time.time;
+		this.hudMessageTimestamp = this.time;
 		this.hudMessageLife = life;
 	}
 
@@ -120,10 +130,10 @@ export class DemoWorld extends World {
 
 	private nameIndex():NameIndex {
 		const old = this._names;
-		if (old && old.time === Time.time && old.objects.length === this.objects.length) {
+		if (old && old.time === this.time && old.objects.length === this.objects.length) {
 			return old;
 		}
-		const index:NameIndex = { time: Time.time, objects: [...this.objects], exact: new Map(), alias: new Map(), loose: [] };
+		const index:NameIndex = { time: this.time, objects: [...this.objects], exact: new Map(), alias: new Map(), loose: [] };
 		index.objects.forEach((go, i) => {
 			const named = go.getComponent(Named);
 			const aliases = named?.aliases ?? [];

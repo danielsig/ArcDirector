@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ReplyReader } from './compile.js';
 import { parseArcText } from './arc-parse.js';
+import { ArcError } from './arc-types.js';
 import { STOCK_VERB_DEFS, VerbRegistry } from './stock-verbs.js';
 
 describe('ReplyReader', () => {
@@ -19,5 +20,13 @@ describe('ReplyReader', () => {
 		const { good, bad } = reader.judge('say("A")', parseArcText('follow(Bo)', verbs));
 		assert.deepEqual(good, []);
 		assert.match(bad[0]?.reason ?? '', /follow never ends, so say\(…\) after it never runs/);
+	});
+
+	it('judges bodiless steps joined by && or || as one unit, which a ; ends', () => {
+		const picky = new ReplyReader({ verbs, ids: (word) => word, minChoices: 2, explicitThinkAllowedInside: [], repairs: true,
+			problem: (arc) => (arc.some((step) => step.args.text === 'no') ? new ArcError('not that') : undefined) });
+		const { good, bad } = picky.judge('remember("a") && say("no") || remember("b") ; remember("c")', []);
+		assert.deepEqual(bad.map((part) => part.steps.map((step) => step.verb)), [['remember', 'say', 'remember']], 'the whole run falls with its bad step');
+		assert.deepEqual(good.map((step) => step.args.content), ['c']);
 	});
 });

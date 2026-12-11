@@ -1,4 +1,4 @@
-import { Time, distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
+import { distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
 import { Channel, pascalCase, type ArcResult, type MOBAHost, type Sight, type VerbCall, type Verbs } from 'arc-director';
 import { clamp, mapValues, minBy } from 'arc-director/utils';
 import { Regen } from '../engine/Regen';
@@ -70,7 +70,7 @@ export function addHurt(verbs:Verbs<CharacterCtx>, host:GameHost):Verbs<Characte
 	return verbs.add('hurt', {
 		args: { target: 'id', amount: { kind: 'number', min: 1 } },
 		help: 'takes that many hit points from them',
-		channel: Channel.None,
+		channels: Channel.None,
 		handler: (call) => doHurt(host, call.ctx, call.args.target, call.args.amount),
 	});
 }
@@ -257,7 +257,7 @@ async function holdReady(
 	onCast?:()=>void,
 	stop?:()=>string | undefined,
 ):Promise<ArcResult> {
-	const cool = readyTimestamp - Time.time;
+	const cool = readyTimestamp - call.ctx.world.time;
 	if (cool > 0.02) {
 		const waited = await call.wait(cool);
 		if (waited.status !== 'ok') {
@@ -307,8 +307,8 @@ function blowDamage(host:GameHost, attacker:GameObject, verb:string, target:Game
 
 /**
  * The move a fighter's own `attack()` (and `protect`) swings at `target`, among the close-in moves it has (its role's,
- * and its extra `Moves`): any of them at random; at a foe low on health, the quickest that kills it in one blow, else
- * the quickest. A fighter whose own attack is a shot or a spell keeps it.
+ * and its extra `Moves`): any of them, by the world's chance; at a foe low on health, the quickest that kills it in one
+ * blow, else the quickest. A fighter whose own attack is a shot or a spell keeps it.
  */
 function pickMove(host:GameHost, attacker:GameObject, own:string, target:GameObject):string {
 	const role = fightRole(host, attacker);
@@ -322,7 +322,7 @@ function pickMove(host:GameHost, attacker:GameObject, own:string, target:GameObj
 		return own;
 	}
 	if (!vitals || vitals.hp > vitals.maxHP * LOW_HEALTH) {
-		return moves[Math.floor(Math.random() * moves.length)]!;
+		return moves[Math.floor(host.world.chance(`${idOf(attacker)} move`) * moves.length)]!;
 	}
 	const quickest = (list:string[]):string | undefined => minBy(list, (verb) => attackFor(verb, role).castTime);
 	return quickest(moves.filter((verb) => blowDamage(host, attacker, verb, target) >= vitals.hp)) ?? quickest(moves)!;
@@ -410,7 +410,7 @@ async function burnWith(host:GameHost, call:Call, attack:{ name:string; spec:Att
 		pose?.resolve('cut');
 		return { ...held, verb: attack.name };
 	}
-	ctx.npc.attackReadyTimestamp = Time.time + attack.spec.cooldown;
+	ctx.npc.attackReadyTimestamp = ctx.world.time + attack.spec.cooldown;
 	pose?.resolve('hit');
 	// It catches once the fireball lands: as long as one takes to fly the spell's whole reach, so never before.
 	await new Promise<void>((landed) => ctx.world.after(attack.spec.range / FIREBALL_SPEED, landed));
@@ -448,7 +448,7 @@ function rollBlow(
 	if (!vitals) {
 		return { landed: false, result: { status: 'failed', verb: attack.name, reason: 'no vitals' } };
 	}
-	npc.attackReadyTimestamp = Time.time + attack.spec.cooldown;
+	npc.attackReadyTimestamp = ctx.world.time + attack.spec.cooldown;
 	if (vitals.hp <= 0) {
 		return { landed: true, result: { status: 'ok', verb: attack.name, reason: 'already fallen' } };
 	}
@@ -464,7 +464,7 @@ function rollBlow(
 		chance = chanceOf(chance * COVER_SOFTEN);
 	}
 	npc.faceToward(idOf(target));
-	if (Math.random() >= chance) {
+	if (ctx.world.chance(`${idOf(ctx.character)} hit`) >= chance) {
 		miss(ctx.character, target, attack.name, 'missed', covered);
 		return { landed: false, result: { status: 'ok', verb: attack.name, reason: (name) => `missed ${name(foe)}${covered ? ' through cover' : ''}` } };
 	}
@@ -499,7 +499,7 @@ async function doBlock(host:GameHost, call:Call, name:string):Promise<ArcResult>
 	if (role && !BLOCK.roles.includes(role)) {
 		return { status: 'failed', verb: 'block', reason: `only a ${BLOCK.roles.join(' or ')} can block` };
 	}
-	const cool = ctx.npc.blockReadyTimestamp - Time.time;
+	const cool = ctx.npc.blockReadyTimestamp - ctx.world.time;
 	if (cool > 0) {
 		return { status: 'failed', verb: 'block', reason: `guard ready in ${Math.ceil(cool)}s` };
 	}
@@ -516,7 +516,7 @@ async function doBlock(host:GameHost, call:Call, name:string):Promise<ArcResult>
 	const held = await call.wait(BLOCK.seconds);
 	guard.lower();
 	ctx.character.getComponent(CharacterPose)?.sword.guard(0);
-	ctx.npc.blockReadyTimestamp = Time.time + BLOCK.cooldown;
+	ctx.npc.blockReadyTimestamp = ctx.world.time + BLOCK.cooldown;
 	if (held.status !== 'ok') {
 		return { ...held, verb: 'block' };
 	}
@@ -719,7 +719,7 @@ function landHeal(host:GameHost, ctx:CharacterCtx, target:GameObject):ArcResult 
 	}
 	const covered = target !== ctx.character && !combatSight(ctx.world, ctx.character, target);
 	const hp = covered ? softened(HEAL.hp) : HEAL.hp;
-	npc.healReadyTimestamp = Time.time + HEAL.cooldown;
+	npc.healReadyTimestamp = ctx.world.time + HEAL.cooldown;
 	healCharacter(target, hp);
 	target.getComponent(Regen)?.add(hp, HEAL.regen);
 	const ally = idOf(target);

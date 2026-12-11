@@ -11,3 +11,4 @@ brainstorming
 **/_gen/
 mcp/*.log
 training/
+/scripts/trials/experiments/

@@ -1,6 +1,7 @@
 import type { Channel } from '../arc/Channel.js';
 import { hand, internalsOf } from '../internals.js';
 import type { Arc, ArcResult, Step } from '../arc/arc-types.js';
+import type { Rejected } from '../arc/compile.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import type { Collective } from '../collective/Collective.js';
@@ -13,7 +14,8 @@ import type { SeenObject } from '../perception/perception-types.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { Deal } from '../world/deal.js';
 import type { Transfer } from '../world/world-types.js';
-import type { Made } from '../world/worldbuilding-types.js';
+import type { BuildStep, Made } from '../world/worldbuilding-types.js';
+import type { CriteriaVerdict } from '../judge/judge-types.js';
 import type { ArcDirector } from './ArcDirector.js';
 import type { ItemRow, ItemWords } from '../perception/carrying.js';
 import type { RunnerCall, VerbCall } from './director-types.js';
@@ -52,12 +54,25 @@ export interface PromptPart {
 	offers?:string;
 	/** Quests it gives or is on, one per line, under its goals. */
 	quests?:string;
-	/** A block after the rest, for a mind whose owner has no section of its own (a collective's roster). */
+	/** A block after the rest: after its owner's section (a gamemaster's), else after its laws (a collective's roster). */
 	section?:string;
 	/** The mark the map shows the mind at, which the standing rules name. */
 	youSymbol?:string;
 	/** The standing rules say `recall` searches what the world knows, besides memory. */
 	recallKnows?:boolean;
+}
+
+/** A reply held back until features review it ({@link Feature.review}). */
+export interface HeldReply<TCtx> {
+	/** The mind that wrote it. */
+	mind:Mind<TCtx>;
+	/** The whole reply, in ids. */
+	arc:Arc;
+	/** Its steps not started yet, as the parts that stand or fall apart (`replyUnits`): its units, then its body's chain. */
+	parts:readonly Arc[];
+	/** What the reviews before this one found, for those after to read: each adds its own (a simulation's report). */
+	notes:string[];
+	signal?:AbortSignal;
 }
 
 /** A change a verb made to the game, as the feature that made it tells the others ({@link Feature.changeMade}). */
@@ -76,8 +91,8 @@ export interface Change {
 /**
  * Something a director can do: hearing, talk, an RTS, a game's own. Added with `addFeature`, or a built-in by its
  * `with*` shortcut (`withMap`). Every hook is empty until a feature overrides it; the director calls each hook on
- * every feature, lowest `order` first, then in the order they were added. Hooks are synchronous, and each touches only
- * its own feature's state. The shape of a Kindling `Component`: `getFeature` is `getComponent`.
+ * every feature, lowest `order` first, then in the order they were added. Hooks are synchronous but `prepare`, `review`
+ * and `usesItem`, and each touches only its own feature's state. The shape of a Kindling `Component`: `getFeature` is `getComponent`.
  */
 export abstract class Feature<TCtx = unknown> {
 	private _director:ArcDirector<TCtx> | undefined;
@@ -249,8 +264,27 @@ export abstract class Feature<TCtx = unknown> {
 		return undefined;
 	}
 
+	/**
+	 * Whether `step`, of a reply `mind` writes, waits for {@link review}: it does not start while the reply is written, and
+	 * neither does what the reply writes after it.
+	 */
+	public isReviewed(mind:Mind<TCtx>, step:Step):boolean {
+		return false;
+	}
+
+	/**
+	 * Which parts of `reply` may not run, each with why, asked once its writer's thought let go of its model and before any
+	 * of them starts: the features in order, each one asked of the parts the ones before it let stand.
+	 */
+	public async review(reply:HeldReply<TCtx>):Promise<readonly Rejected[]> {
+		return [];
+	}
+
 	/** `mind` reached `goal`, by its `until` or its own word: it is a goal no more. */
 	public goalReached(mind:Mind<TCtx>, goal:Goal<never>):void {}
+
+	/** A Verifier ruled on the criteria it held `runner` to (`addVerifier`): met, or let go once its rounds ran out. */
+	public criteriaVerified(runner:ArcRunner<TCtx>, verdict:CriteriaVerdict):void {}
 
 	/**
 	 * What it knows that answers `args` (`recall`'s `{ query, k }`) for `mind`, looking from `ctx`, beside memory: rows `recall`
@@ -275,7 +309,7 @@ export abstract class Feature<TCtx = unknown> {
 		return false;
 	}
 
-	/** The channels `step` must have to itself besides its verb's own (`VerbDef.channel`): the body, for a gesture that walks up to someone first. */
+	/** The channels `step` must have to itself besides its verb's own (`VerbDef.channels`): the body, for a gesture that walks up to someone first. */
 	public getRequiredChannels(runner:ArcRunner<TCtx>, step:Step):readonly Channel[] {
 		return [];
 	}
@@ -305,6 +339,11 @@ export abstract class Feature<TCtx = unknown> {
 	 * an item made (`withItemBehaviors`). World-building journals a builder's among its own changes.
 	 */
 	public changeMade(call:RunnerCall<TCtx>, change:Change):void {}
+	/**
+	 * What `builder` built is at rest, and the game rebuilt for it (`Worldbuilding.commit`): `steps` are its changes since
+	 * it last was, those that still stand. Asked of a builder that runs nothing, with `withWorldbuilding`.
+	 */
+	public buildEnded(builder:ArcRunner<TCtx>, steps:readonly BuildStep[]):void {}
 	/** `call`'s `use` of `item` on `target`, done by this feature in place of the game's `useItem`; none to leave it. The first feature that answers does it. */
 	public usesItem(call:VerbCall<TCtx>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
 		return undefined;

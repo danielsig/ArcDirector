@@ -1,4 +1,4 @@
-import { BoxCollider, Component, MeshRenderer, Time, closeHand, create, crouch, humanBone, palmOf, placeFoot, reach, restFoot, underInk, yawToForward, type GameObject, type XZ } from '@arc-director/kindling';
+import { BoxCollider, Component, MeshRenderer, closeHand, create, crouch, humanBone, palmOf, placeFoot, reach, restFoot, underInk, yawToForward, type GameObject, type XZ } from '@arc-director/kindling';
 import { findRoute, pointGoal } from 'arc-director';
 import * as THREE from 'three';
 import { Belly } from '../engine/Belly';
@@ -193,7 +193,7 @@ export class Seated extends Component {
 		furniture.occupants[this.place] = this.gameObject;
 		this.seatID = seat.id;
 		this.rod = rod;
-		this.wakeAt = seconds > 0 ? Time.time + seconds : 0;
+		this.wakeAt = seconds > 0 ? this.gameObject.world!.time + seconds : 0;
 		this.setSolid(false);
 	}
 
@@ -215,7 +215,7 @@ export class Seated extends Component {
 	}
 
 	public override update():void {
-		if (this.wakeAt > 0 && Time.time >= this.wakeAt) {
+		if (this.wakeAt > 0 && this.gameObject.world!.time >= this.wakeAt) {
 			this.stand();
 		}
 	}
@@ -354,12 +354,12 @@ export class Seated extends Component {
 			this._nextBite = 0;
 			return;
 		}
-		this._nextBite ||= Time.time + BITE_SECONDS;
-		if (Time.time < this._nextBite) {
+		this._nextBite ||= this.gameObject.world!.time + BITE_SECONDS;
+		if (this.gameObject.world!.time < this._nextBite) {
 			return;
 		}
-		this._nextBite = Time.time + BITE_SECONDS;
-		if (Math.random() >= CATCH_CHANCE + (go.getComponent(Belly)?.luck ?? 0)) {
+		this._nextBite = this.gameObject.world!.time + BITE_SECONDS;
+		if ((go.world?.chance(`${go.id} catch`) ?? 1) >= CATCH_CHANCE + (go.getComponent(Belly)?.luck ?? 0)) {
 			return;
 		}
 		const trout = instantiateDef(getDef('silver_trout'));

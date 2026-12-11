@@ -76,6 +76,15 @@ export interface ItemBehavior {
 	help?:string;
 }
 
+/** What an `item` step makes (its `makes`): the item type it names, the type it is made like, and what it does. */
+export interface MadeItem {
+	name:string;
+	/** The type it is made as, where it is a new one; none where it gives effects to a type there is. */
+	like?:string;
+	/** Its behavior: `like`'s, with the step's own over it. */
+	behavior:ItemBehavior;
+}
+
 /** What makes the item kinds `item` names (`withItemBehaviors`): a game's world-building host, as a rule. */
 export interface ItemKinds {
 	/**
@@ -90,12 +99,12 @@ const ITEM_VERB_DEFS = {
 	item: {
 		args: { name: 'string', like: 'string?', help: 'string?', stays_until: 'expr?', arc: 'arc?' },
 		help: 'a new kind of item, made as the like item is and doing what it does, but for the effects in its block; without like, gives effects to an item there is; help= the line its holder reads beside it; stays_until= a watch on its holder, me: until it holds, the item will not leave them',
-		channel: Channel.None,
+		channels: Channel.None,
 	},
 	effect: {
 		args: { on: 'string', times: 'number?', consumes: 'number?', arc: 'arc' },
 		help: 'in an item: its steps, run as whoever holds it, me, each time they do the verb on names with it in hand, aimed at target; on=use.item when they use it, on=receive when they get it; times= in all, then never again; consumes=0.5 uses up half of it',
-		channel: Channel.None,
+		channels: Channel.None,
 	},
 } as const satisfies { readonly [verb:string]:VerbDef };
 
@@ -172,7 +181,7 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override install():void {
 		if (this._kinds && !this.director.verbs.has('item')) {
 			this.director.withVerbs((v) => v
-				.add('item', { ...ITEM_VERB_DEFS.item, handler: (call) => this.makeBy(call) })
+				.add('item', { ...ITEM_VERB_DEFS.item, handler: (call) => this.makeBy(call), makes: (call) => this.itemOf(call) })
 				.add('effect', { ...ITEM_VERB_DEFS.effect, handler: (call) => ({ status: 'failed', verb: call.verb, reason: 'effect stands only inside an item\'s block' }) }));
 		}
 	}
@@ -206,15 +215,42 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * like none. Its undo takes the type away and gives back the behavior it had; values already on copies stay the game's.
 	 */
 	private make(args:{ readonly [arg:string]:JsonValue }):Made {
+		const read = this.read(args);
+		if (!('checked' in read)) {
+			return { ok: false, reason: read.reason };
+		}
+		const { name, like, checked } = read;
+		const before = this._behaviors.get(name);
+		this._behaviors.set(name, checked);
+		const putBack = ():unknown => (before ? this._behaviors.set(name, before) : this._behaviors.delete(name));
+		const made = like === undefined ? { ok: true } : this._kinds!.makeItemKind(name, like);
+		if (!made.ok) {
+			putBack();
+			return made;
+		}
+		return { ...made, undo: () => {
+			putBack();
+			made.undo?.();
+		} };
+	}
+
+	/** What `call`'s `item` makes, as {@link make} would make it; none where it would be refused. */
+	private itemOf(call:RunnerCall<TCtx>):MadeItem | undefined {
+		const read = this.read(call.args as { [arg:string]:JsonValue });
+		return 'checked' in read ? { name: read.name, ...read.like === undefined ? {} : { like: read.like }, behavior: read.checked.behavior } : undefined;
+	}
+
+	/** `args` of an `item` step read: the type it names, the one it is made like, and its behavior checked; or why it is refused. */
+	private read(args:{ readonly [arg:string]:JsonValue }):{ name:string; like:string | undefined; checked:Checked } | { reason:string } {
 		const name = String(args.name ?? '');
 		const like = typeof args.like === 'string' && args.like && args.like !== name ? args.like : undefined;
 		const block = isArc(args.arc) ? args.arc : [];
 		const stray = block.find((step) => step.verb !== 'effect');
 		if (stray) {
-			return { ok: false, reason: `${stray.verb} does not stand in an item's block: only its effects do, each effect(on) { … }` };
+			return { reason: `${stray.verb} does not stand in an item's block: only its effects do, each effect(on) { … }` };
 		}
 		if (like === undefined && this.director.world?.isItem?.(name) === false) {
-			return { ok: false, reason: `there is no item ${name}: like= names the one it is made as` };
+			return { reason: `there is no item ${name}: like= names the one it is made as` };
 		}
 		const verbs = this.director.verbs;
 		const state:{ [name:string]:Scalar } = {};
@@ -236,23 +272,12 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 			...typeof args.help === 'string' && args.help ? { help: args.help } : {},
 			...typeof args.stays_until === 'string' && args.stays_until ? { staysWithHolderUntil: args.stays_until } : {},
 		};
-		const before = this._behaviors.get(name);
 		try {
-			this._behaviors.set(name, check(name, behavior, verbs));
+			return { name, like, checked: check(name, behavior, verbs) };
 		}
 		catch (err) {
-			return { ok: false, reason: messageOf(err) };
+			return { reason: messageOf(err) };
 		}
-		const putBack = ():unknown => (before ? this._behaviors.set(name, before) : this._behaviors.delete(name));
-		const made = like === undefined ? { ok: true } : this._kinds!.makeItemKind(name, like);
-		if (!made.ok) {
-			putBack();
-			return made;
-		}
-		return { ...made, undo: () => {
-			putBack();
-			made.undo?.();
-		} };
 	}
 
 	/** The line on how to use item `type`, its `help` or made from its effects; none for a type with no behavior. */

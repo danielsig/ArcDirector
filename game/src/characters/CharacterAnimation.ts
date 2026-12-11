@@ -1,4 +1,4 @@
-import { Animator, Component, MeshRenderer, Time, toonClip, Rigidbody, type GameObject } from '@arc-director/kindling';
+import { Animator, Component, MeshRenderer, toonClip, Rigidbody, type GameObject } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { Appearance, Celebrating, HurtFlash, SpeechBubble, Vitals, isWalking } from '../engine/components';
 import { Order } from '../engine/order';
@@ -92,7 +92,7 @@ export class CharacterAnimation extends Component {
 	private _painted = false;
 	/** When the line last gestured at began (`SpeechBubble.timestamp`). */
 	private _gestured = 0;
-	/** The standing clip, and when (`Time.time`) it has played through; 0 while not standing. */
+	/** The standing clip, and when (`world.time`) it has played through; 0 while not standing. */
 	private _idle = '';
 	private _idleUntil = 0;
 	/** How this character fell, while dead; '' while alive. */
@@ -132,7 +132,7 @@ export class CharacterAnimation extends Component {
 		const hurt = this.gameObject.getComponent(HurtFlash)?.active === true;
 		const root = this.gameObject.getComponent(MeshRenderer)?.mesh;
 		if (root && (hurt || this._painted)) {
-			paintHurt(root, hurt ? Math.floor(Time.time * HURT_BLINK) : -1);
+			paintHurt(root, hurt ? Math.floor(this.gameObject.world!.time * HURT_BLINK) : -1);
 			this._painted = hurt;
 		}
 		let clip = '';
@@ -176,11 +176,11 @@ export class CharacterAnimation extends Component {
 	private idle(root:THREE.Object3D | null | undefined):string {
 		const held = this.gameObject.getComponent(HeldProps);
 		const holding = !!(held?.prop('left') ?? held?.prop('right'));
-		if (Time.time >= this._idleUntil || (holding && this._idle === HANDS_ON_HIPS)) {
+		if (this.gameObject.world!.time >= this._idleUntil || (holding && this._idle === HANDS_ON_HIPS)) {
 			const feminine = characterModel(root?.userData.meshID as string)?.feminine;
 			const others = (feminine ? FEMININE_IDLES : IDLES).filter((c) => c !== this._idle && !(holding && c === HANDS_ON_HIPS));
 			this._idle = others[Math.floor(Math.random() * others.length)]!;
-			this._idleUntil = Time.time + ((root && toonClip(root, this._idle)?.duration) || 10);
+			this._idleUntil = this.gameObject.world!.time + ((root && toonClip(root, this._idle)?.duration) || 10);
 		}
 		return this._idle;
 	}

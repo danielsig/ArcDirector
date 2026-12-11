@@ -303,6 +303,25 @@ export function unboundCalls(src:string, catalog:Catalog):string[] {
 	return [...out];
 }
 
+/** Every name `src` reads that is not a call's (`isNear(me, Well, 3)`: me, Well), each once. `[]` when it does not parse. */
+export function namesIn(src:string):string[] {
+	const out = new Set<string>();
+	const ast = parsed(src);
+	if (ast) {
+		eachNode(ast, (node) => {
+			if (node.type === 'ident') {
+				out.add(node.name);
+			}
+		});
+		eachNode(ast, (node) => {
+			if (node.type === 'call' && node.callee.type === 'ident') {
+				out.delete(node.callee.name);
+			}
+		});
+	}
+	return [...out];
+}
+
 /**
  * The words that name a function in every sentence `src` writes, as `catalog` reads them (`me is near Well`: is, near;
  * `Well` is a name to look up). All of a sentence's words where they name no function.

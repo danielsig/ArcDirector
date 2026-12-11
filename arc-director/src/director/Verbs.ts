@@ -1,7 +1,9 @@
 import type { Step } from '../arc/arc-types.js';
-import { Channel } from '../arc/Channel.js';
-import { fillHoles, VerbRegistry, type VerbArgMap, type VerbDef } from '../arc/stock-verbs.js';
-import type { RunnerHandler, StockVerbArgs, StockVerbName, VerbAlias, VerbArgs, VerbGate, VerbHandler } from './director-types.js';
+import { fillHoles, STOCK_VERB_DEFS, VerbRegistry, type VerbArgMap, type VerbDef } from '../arc/stock-verbs.js';
+import type { ArcRunner } from '../character/arc-runner.js';
+import { Character } from '../character/Character.js';
+import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
+import type { CallFor, RunnerCall, RunnerClass, StockVerbArgs, StockVerbName, VerbAlias, VerbArgs, VerbCall, VerbGate, VerbHandler } from './director-types.js';
 
 /**
  * A director's verbs: the registry every character and collective parses and runs with, and what runs each verb, the
@@ -10,8 +12,10 @@ import type { RunnerHandler, StockVerbArgs, StockVerbName, VerbAlias, VerbArgs, 
 export class Verbs<TCtx = unknown> extends VerbRegistry {
 	private readonly _handlers = new Map<string, VerbHandler<TCtx>>();
 	private readonly _aliases = new Map<string, VerbAlias>();
-	/** Verbs whose handler was given with `channel: Channel.None`: each takes any runner, a bodiless one too. */
-	private readonly _anyRunner = new Set<string>();
+	/** What a step of each verb that makes something would make, by its call (`makes`). */
+	private readonly _makes = new Map<string, (call:RunnerCall<TCtx>)=>unknown>();
+	/** The class each handler was written for, where it is not any runner (`runner`). */
+	private readonly _runners = new Map<string, RunnerClass<ArcRunner<TCtx>>>();
 	private _gate:VerbGate<TCtx> | undefined;
 
 	/** `changed` hears every change but a `redefine`: its director keeps what other settings say about verbs in step. */
@@ -21,18 +25,32 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 
 	/**
 	 * Verb `name` with its schema and, optionally, the host's handler, its `args` typed from `args`. A verb here already
-	 * keeps its schema (a stock verb takes only a handler, typed from its stock args); its handler is bound or replaced,
-	 * and its `seen` and `impact` change when given. A new verb on no channel (`channel: Channel.None`) takes a handler of
-	 * a `RunnerCall`: it runs for any runner, a gamemaster or a collective with no commander too (an incident).
+	 * keeps its schema (a stock verb takes only a handler, typed from its stock args, and written for characters); its
+	 * handler is bound or replaced, and its `seen` and `impact` change when given. `runner`: the class its handler is
+	 * written for, which only runners of runs it: `Character` for one that moves the body (`call.goTo`), a game's own
+	 * `Robot`; omitted, any runner, a gamemaster or a collective with no commander too (an incident, a faction's
+	 * `research`). Which runners have it at all is their kits'. `makes`: what a step of it would make, from its call, for its
+	 * constraint to rule on before it starts (`withVerbConstraints`); a handler given without it leaves its constraint the args.
 	 */
-	public override add<TVerb extends StockVerbName>(name:TVerb, verb:{ help?:string; reply?:boolean; seen?:string; impact?:number; handler:VerbHandler<TCtx, VerbArgs<StockVerbArgs<TVerb>>> }):this;
-	public override add<const TArgMap extends VerbArgMap = Record<never, never>>(name:string, verb:Omit<VerbDef, 'args' | 'channel'> & { channel:typeof Channel.None; args?:TArgMap; handler?:RunnerHandler<TCtx, VerbArgs<TArgMap>> }):this;
-	public override add<const TArgMap extends VerbArgMap = Record<never, never>>(name:string, verb?:Omit<VerbDef, 'args'> & { args?:TArgMap; handler?:VerbHandler<TCtx, VerbArgs<TArgMap>> }):this;
-	public override add(name:string, { handler, ...def }:VerbDef & { handler?:VerbHandler<TCtx, never> | RunnerHandler<TCtx, never> } = {}):this {
+	public override add<TVerb extends StockVerbName>(name:TVerb, verb:{ help?:string; reply?:boolean; seen?:string; impact?:number; handler:VerbHandler<TCtx, VerbArgs<StockVerbArgs<TVerb>>, Character<TCtx>>; makes?:(call:VerbCall<TCtx, VerbArgs<StockVerbArgs<TVerb>>>)=>unknown }):this;
+	public override add<const TArgMap extends VerbArgMap = Record<never, never>, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>>(name:string, verb?:Omit<VerbDef, 'args'> & { runner?:RunnerClass<TRunner>; args?:TArgMap; handler?:VerbHandler<TCtx, VerbArgs<TArgMap>, NoInfer<TRunner>>; makes?:(call:CallFor<TCtx, VerbArgs<TArgMap>, NoInfer<TRunner>>)=>unknown }):this;
+	public override add(name:string, { runner, handler, makes, ...def }:VerbDef & { runner?:RunnerClass<ArcRunner<TCtx>>; handler?:VerbHandler<TCtx, never, never>; makes?:(call:never)=>unknown } = {}):this {
 		if (handler) {
 			// The schema is checked before dispatch, so the args match what this handler was typed with.
 			this._handlers.set(name, handler as VerbHandler<TCtx>);
-			this._anyRunner[def.channel === Channel.None ? 'add' : 'delete'](name);
+			const by = runner ?? (Object.hasOwn(STOCK_VERB_DEFS, name) || Object.hasOwn(STOCK_COLLECTIVE_VERB_DEFS, name) ? Character : undefined);
+			if (by) {
+				this._runners.set(name, by);
+			}
+			else {
+				this._runners.delete(name);
+			}
+		}
+		if (makes) {
+			this._makes.set(name, makes as (call:RunnerCall<TCtx>)=>unknown);
+		}
+		else if (handler) {
+			this._makes.delete(name);
 		}
 		return super.add(name, def);
 	}
@@ -52,7 +70,8 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 		for (const name of names) {
 			this._handlers.delete(name);
 			this._aliases.delete(name);
-			this._anyRunner.delete(name);
+			this._runners.delete(name);
+			this._makes.delete(name);
 		}
 		return super.remove(...names);
 	}
@@ -69,17 +88,23 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 	}
 
 	/** The host's handler for `name`, if it gave one. */
-	public handler(name:string):VerbHandler<TCtx> | undefined {
+	public getHandler(name:string):VerbHandler<TCtx> | undefined {
 		return this._handlers.get(name);
 	}
 
-	/** The host's handler for `name` when it takes any runner (given with `channel: Channel.None`). */
-	public runnerHandler(name:string):RunnerHandler<TCtx> | undefined {
-		return this._anyRunner.has(name) ? this._handlers.get(name) as RunnerHandler<TCtx> : undefined;
+	/** Whether `runner` is of the class `name`'s handler is written for (`runner`): any runner, where none was given. */
+	public canBeRunBy(name:string, runner:ArcRunner<TCtx>):boolean {
+		return this._runners.get(name)?.prototype.isPrototypeOf(runner) ?? true;
+	}
+
+	/** What `call` would make, as its verb's `makes` says; its args where the verb gave none. */
+	public madeBy(call:RunnerCall<TCtx>):unknown {
+		const makes = this._makes.get(call.verb);
+		return makes ? makes(call) : call.args;
 	}
 
 	/** `name`'s alias, if it is one. */
-	public alias(name:string):VerbAlias | undefined {
+	public getAlias(name:string):VerbAlias | undefined {
 		return this._aliases.get(name);
 	}
 

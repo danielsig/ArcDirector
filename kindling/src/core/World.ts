@@ -1,10 +1,11 @@
 import { Input } from './Input.js';
-import { Time } from './time.js';
 import { Audio } from '../audio/Audio.js';
 import * as THREE from 'three';
 import { BoxCollider } from './BoxCollider.js';
 import { ColliderGrid } from './ColliderGrid.js';
-import { blockerAt, type BlockerOpts } from './physics.js';
+import { blockerAt, stepPhysics, type BlockerOpts } from './physics.js';
+import { dispatch, flushStart } from './dispatch.js';
+import { updateEffects } from '../render/effects.js';
 import { linecast, type LineHit, type LinecastOpts } from './linecast.js';
 import type { Bounds } from './bounds.js';
 import { gridKey, Terrain } from './Terrain.js';
@@ -19,6 +20,14 @@ const pos = new THREE.Vector3();
 
 export class World {
 	public readonly objects:GameObject[] = [];
+	/** Game seconds this world has run: `Game.tick` moves it on, and only while not paused. */
+	public time = 0;
+	/** Game seconds the last frame moved {@link time} on. */
+	public deltaTime = 0;
+	/** How far the fixed steps have caught up with {@link time}. */
+	public fixedTime = 0;
+	/** Game seconds of one fixed step. */
+	public fixedDeltaTime = 0.02;
 	public readonly native = new THREE.Scene();
 	/** Procedural mixer. Silent when AudioContext is missing. */
 	public readonly audio = new Audio();
@@ -96,16 +105,53 @@ export class World {
 		}
 	}
 
+	/** Restarts this world's clock at `time` (a loaded save's), with no fixed steps owed. */
+	public resetTime(time = 0):void {
+		this.time = time;
+		this.deltaTime = 0;
+		this.fixedTime = time;
+		this.fixedDeltaTime = 0.02;
+	}
+
 	/** Calls `fn` once `seconds` of game time from now (paused time does not count), before that frame's `update`. */
 	public after(seconds:number, fn:()=>void):void {
-		const at = Time.time + seconds;
+		const at = this.time + seconds;
 		const i = this._timers.findIndex((t) => t.at > at);
 		this._timers.splice(i < 0 ? this._timers.length : i, 0, { at, fn });
 	}
 
-	/** Runs the `after` calls that are due. `Game.simulate` calls it each frame. */
+	/**
+	 * One frame of `dt` game seconds: the clock moves on, then the component loop runs (due fixed steps, `start`, due
+	 * `after` calls, `update`, physics, `lateUpdate`, effects, queued destroys). `Game.tick` calls it; a world no `Game`
+	 * runs (one played headless beside another) is stepped by calling it.
+	 */
+	public step(dt:number):void {
+		this.deltaTime = dt;
+		this.time += dt;
+		while (this.time - this.fixedTime >= this.fixedDeltaTime) {
+			this.fixedTime += this.fixedDeltaTime;
+			dispatch(this, 'fixedUpdate', this.fixedDeltaTime);
+		}
+		flushStart(this);
+		this.runTimers();
+		dispatch(this, 'update', dt);
+		stepPhysics(this, dt);
+		dispatch(this, 'lateUpdate', dt);
+		updateEffects(dt);
+		this.flushDestroy();
+	}
+
+	/** Destroys every object (`onDisable`, `onDestroy`), then lets go of input and audio. */
+	public dispose():void {
+		this.objects.filter((go) => !go.parent).forEach((go) => this.destroy(go));
+		this.flushDestroy();
+		this.input.detach();
+		this.audio.dispose();
+	}
+
+	/** Runs the `after` calls that are due. {@link step} calls it each frame. */
 	public runTimers():void {
-		while (this._timers.length > 0 && this._timers[0]!.at <= Time.time) {
+		while (this._timers.length > 0 && this._timers[0]!.at <= this.time) {
 			this._timers.shift()!.fn();
 		}
 	}

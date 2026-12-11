@@ -5,18 +5,6 @@ import type { GameHost } from './adapter';
 
 const AI_LOG_CAP = 250;
 
-type Host = {
-	aiLog:HudAiLogEntry[];
-};
-
-function host():Host {
-	return window as unknown as Host;
-}
-
-export function publishAiLog(entries:HudAiLogEntry[]):void {
-	host().aiLog = entries;
-}
-
 /** The last post to the dev server, so rows land in order. */
 let posting = Promise.resolve();
 
@@ -59,7 +47,6 @@ export function pushLog(
 	if (host.log.length > AI_LOG_CAP) {
 		host.log.splice(0, host.log.length - AI_LOG_CAP);
 	}
-	publishAiLog(host.log);
 	store({ run: host.logRun, row: aiLogRow(entry), schema: extra.schema });
 }
 

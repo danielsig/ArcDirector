@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { Component } from './Component.js';
-import { Game } from './Game.js';
+import { Game, MAX_DT } from './Game.js';
 import { GameObject, resetAllocID } from './GameObject.js';
 import { World } from './World.js';
-import { resetTime, Time, MAX_DT } from './time.js';
 
 class Stepper extends Component {
 	public fixed = 0;
@@ -28,15 +27,14 @@ class Stepper extends Component {
 
 describe('Game.tick', () => {
 	beforeEach(() => {
-		resetTime();
 		resetAllocID();
 	});
 
-	it('clamps deltaTime and advances Time.time', () => {
+	it('clamps deltaTime and advances the world clock', () => {
 		const game = new Game();
 		game.tick(1);
-		assert.equal(Time.deltaTime, MAX_DT);
-		close(Time.time, MAX_DT);
+		assert.equal(game.world.deltaTime, MAX_DT);
+		close(game.world.time, MAX_DT);
 	});
 
 	it('runs two fixed steps when dt covers them', () => {
@@ -44,7 +42,7 @@ describe('Game.tick', () => {
 		const go = new GameObject('step');
 		const stepper = go.addComponent(Stepper);
 		game.world.add(go);
-		game.tick(Time.fixedDeltaTime * 2);
+		game.tick(game.world.fixedDeltaTime * 2);
 		assert.equal(stepper.fixed, 2);
 		assert.equal(stepper.frames, 1);
 	});
@@ -55,20 +53,20 @@ describe('Game.tick', () => {
 		const stepper = go.addComponent(Stepper);
 		game.world.add(go);
 		game.paused = true;
-		game.tick(Time.fixedDeltaTime * 2);
-		assert.equal(Time.time, 0);
+		game.tick(game.world.fixedDeltaTime * 2);
+		assert.equal(game.world.time, 0);
 		assert.equal(stepper.frames, 0);
 		assert.equal(stepper.fixed, 0);
 		assert.deepEqual(stepper.lateDTs, [0]);
 	});
 
 	it('restarts the clock at a saved time with no fixed steps owed', () => {
-		resetTime(100);
 		const game = new Game();
+		game.world.resetTime(100);
 		const go = new GameObject('step');
 		const stepper = go.addComponent(Stepper);
 		game.world.add(go);
-		game.tick(Time.fixedDeltaTime * 1.5);
+		game.tick(game.world.fixedDeltaTime * 1.5);
 		assert.equal(stepper.fixed, 1);
 	});
 

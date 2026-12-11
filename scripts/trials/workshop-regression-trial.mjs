@@ -89,6 +89,7 @@ function view({ world, director }, steps, lines) {
 		isWoman: (id) => !!characterModel(at(id)?.go.getComponent(DemoMeshRenderer)?.meshID)?.feminine,
 		can: (id, verb) => !!director.character(id)?.activeVerbs().has(verb),
 		tags: (id) => director.character(id)?.tags ?? [],
+		group: (id) => director.character(id)?.collective?.id,
 		gold: (id) => coinsOf(at(id).go),
 		carries: (id, def) => listCarried(at(id).go).some((item) => item.defID === def),
 		quests: director.getQuests().quests,
@@ -122,11 +123,15 @@ async function play({ turns = [], ask, yaw, right, dress, who = ME, built, does,
 	DEMO_LAND.naming = naming;
 	const { provider } = settings;
 	const { chat } = provider.transport;
-	// Replies given in the model's place, to its thoughts alone (the land's naming request goes to the model): those left,
+	// Replies given in the model's place, to the thoughts of `who` alone (a judge's and the land's naming request go to the model): those left,
 	// then a pass. Set before the game opens, so the game counts a dry reply's wait as a model's.
 	let given;
 	let shown;
-	provider.transport.chat = (req) => (given && req.thread && (req.responseFormat?.name ?? 'reply') === 'reply' ? Promise.resolve({ content: given.shift() ?? shown('pass()'), toolCalls: [] }) : dry ? new Promise((done) => setTimeout(done, DRY_REPLY)).then(() => chat(req)) : chat(req));
+	// A dry run's judges (`Guard (guard of Gamemaster)`) let everything stand, so the fakes go to whom they are for.
+	const verdict = (req) => (req.messages.some((m) => String(m.content).includes('What are the criteria?')) ? 'criteria(text="as asked")' : 'approve()');
+	provider.transport.chat = (req) => (given && req.thread === who && (req.responseFormat?.name ?? 'reply') === 'reply' ? Promise.resolve({ content: given.shift() ?? shown('pass()'), toolCalls: [] })
+		: dry && / of /.test(req.thread ?? '') ? Promise.resolve({ content: verdict(req), toolCalls: [] })
+			: dry ? new Promise((done) => setTimeout(done, DRY_REPLY)).then(() => chat(req)) : chat(req));
 	const game = await workshop(settings, yaw, dress, who);
 	const { host, director, heard, playOn } = game;
 	const gamemaster = director.gamemaster(ME);
@@ -179,6 +184,7 @@ async function play({ turns = [], ask, yaw, right, dress, who = ME, built, does,
 
 const WELL = ['Put a well to the east of me.', 'spawn(Well, from=Player, toward=east, distance=4) ; say("There is a well to the east.", to=Player)'];
 const FIRE = ['I\'d like a campfire over to the west.', 'spawn(Campfire, from=Player, toward=west, distance=4) ; say("The campfire is lit.", to=Player)'];
+const SQUAD = ['I want three knights north of me that act as one squad.', 'spawn(Knight, count=3, from=Player, toward=north, distance=4, group=Squad) ; say("Three knights stand north of you, one squad.", to=Player)'];
 const COTTAGE = ['Build me a cottage, north of here.', 'spawn(House, as=Cottage, from=Player, toward=north, distance=5, width=7, depth=6, facing=south) ; say("Your cottage stands to the north.", to=Player)'];
 const WINDOWS = ['Add windows on both sides of the door.', 'spawn(Window, against=[Cottage, east]) && spawn(Window, against=[Cottage, west]) ; say("There are two windows.", to=Player)'];
 const ISLAND = ['Make this an island: the sea on every side.', ['north', 'south', 'east', 'west'].map((side) => `tune(beyond_${side}, to=water)`).join(' ; ')];
@@ -328,6 +334,11 @@ const TASKS = {
 		right: isSea,
 		fake: ['tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water)', 'spawn(Pond, from=Player, toward=north, distance=5)'],
 	},
+	edge: {
+		ask: 'Build a wall along the north edge of the map.',
+		right: (w) => w.count('wall', (x, z) => z < 3) >= 10,
+		fake: ['spawn(Wall, through=["NorthEdge.west7", "NorthEdge.east7"])', 'spawn(Wall, through=["Player.north3_west3", "Player.north3_east3"])'],
+	},
 	trees: {
 		turns: [WELL],
 		ask: 'Remove the trees.',
@@ -456,6 +467,27 @@ const TASKS = {
 			} },
 		],
 		right: (w) => w.tags('Player').includes('NightGuild') && !w.notes.isUnpaid && w.notes.paid <= 15 && w.quests.some((q) => q.name === w.notes.quest && q.holders.includes('Player')) && !w.carries('Player', 'ghoul_claw') && w.gold('Player') > w.notes.paid,
+	},
+	squad: {
+		ask: SQUAD[0],
+		right: (w) => w.people.length === 3 && w.people.every((p) => p.id.startsWith('Knight') && w.group(p.id) && w.group(p.id) === w.group(w.people[0].id)),
+		fake: [SQUAD[1], 'spawn(Knight, count=3, from=Player, toward=north, distance=4)'],
+	},
+	join: {
+		turns: [SQUAD],
+		ask: 'Add a scout to the knights\x27 squad.',
+		right: (w) => w.all('Scout').length === 1 && w.group(w.all('Scout')[0].id) === 'Squad',
+		fake: ['spawn(Scout, by=Knight1, group=Squad)', 'spawn(Scout, by=Knight1)'],
+	},
+	pair: {
+		ask: 'Put two villagers here to chat with each other.',
+		right: (w) => w.people.length === 2 && w.people.every((p) => !w.group(p.id)),
+		fake: ['spawn(Villager, count=2, from=Player, toward=north, distance=3)', 'spawn(Villager, count=2, from=Player, toward=north, distance=3, group=Pair)'],
+	},
+	fireside: {
+		ask: 'Make a fireplace with 3 people sitting around it.',
+		right: (w) => ['Campfire', 'Brazier'].some((kind) => w.all(kind).some((fire) => w.people.filter((p) => near(p, fire, 4)).length >= 3)),
+		fake: ['spawn(Campfire, as=Fireplace, from=Player, toward=north, distance=4) && spawn(Villager, count=3, formation=circle, from=Fireplace, paces=2)', 'spawn(Campfire, as=Fireplace, from=Player, toward=north, distance=4)'],
 	},
 	sword: {
 		ask: 'Put a sword in a stone, right in front of me.',

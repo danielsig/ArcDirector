@@ -46,3 +46,8 @@ export function upperFirst(text:string):string {
 export function lowerFirst(text:string):string {
 	return text.charAt(0).toLowerCase() + text.slice(1);
 }
+
+/** `text` a tab deeper, each line: a block under the line that names it. */
+export function indented(text:string):string {
+	return text.replace(/^/gm, '\t');
+}

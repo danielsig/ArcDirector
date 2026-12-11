@@ -1,6 +1,5 @@
 import { Transform } from './Transform.js';
 import { Component } from './Component.js';
-import { Time } from './time.js';
 import type { ComponentInit, Constructor, WorldType } from './core-types.js';
 
 let nextSerial = 1;
@@ -28,7 +27,7 @@ export class GameObject {
 	/**
 	 * How fast time runs for this object: 1 as usual, 0 stopped. Its components' `update`,
 	 * `fixedUpdate` and `lateUpdate` get their `dt` scaled by {@link timeRate}, and its `Rigidbody`
-	 * moves at that rate. Game time (`Time`, `World.after`) runs on regardless.
+	 * moves at that rate. Game time (`World.time`, `World.after`) runs on regardless.
 	 */
 	public timeScale = 1;
 
@@ -99,12 +98,12 @@ export class GameObject {
 
 	/** The rate this object's time runs at now: {@link timeScale}, or 0 while a {@link hitstop} holds. */
 	public get timeRate():number {
-		return Time.time < this._stopUntil ? 0 : this.timeScale;
+		return (this.world?.time ?? 0) < this._stopUntil ? 0 : this.timeScale;
 	}
 
 	/** Stops this object's time for `seconds` of game time (a hit landing); overlapping stops last until the latest ends. */
 	public hitstop(seconds:number):void {
-		this._stopUntil = Math.max(this._stopUntil, Time.time + seconds);
+		this._stopUntil = Math.max(this._stopUntil, (this.world?.time ?? 0) + seconds);
 	}
 
 	/** `getComponent`, else a new `ctor()` added now. */

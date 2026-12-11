@@ -47,11 +47,15 @@ export const CAMP:Scene = {
 			.withDefaultKit({ verbs: [...GAME_VERBS, 'sit', 'sleep', 'make'] })
 			.withRecipes(CAMP_RECIPES)
 			.withWorldbuilding(craft, { land: CAMP_LAND })
+			.withReachability()
 			.withDials((d) => craft.addDials(d))
 			.withItemBehaviors({}, craft)
 			// What its gamemaster sees, the things it has most reason to look at first: the camp grows, its prompt does not.
 			.withSight({ limit: 24 })
 			// It thinks when spoken to, never on the timer, at the start or after what went well.
-			.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the mining camp: you build what the player asks for, and have no body' } });
+			.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the mining camp: you build what the player asks for, and have no body' } })
+			// Judges besides the default Guard: whether what was asked is built, then a look over the whole camp once it is.
+			.addVerifier()
+			.addReviewer({ constraints: ['every house someone lives in has a road to it', 'nothing built blocks the way down from the shelf'] });
 	},
 };

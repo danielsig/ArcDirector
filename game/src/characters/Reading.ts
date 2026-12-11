@@ -1,4 +1,4 @@
-import { Component, MeshRenderer, Time, closeHand, humanBone, reach, yawToForward } from '@arc-director/kindling';
+import { Component, MeshRenderer, closeHand, humanBone, reach, yawToForward } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { Order } from '../engine/order';
 import { getDef } from '../items/defs';
@@ -97,7 +97,7 @@ export class Reading extends Component {
 
 	public open(defID:string):void {
 		this.defID = defID;
-		this.until = Time.time + READ_SECONDS;
+		this.until = this.gameObject.world!.time + READ_SECONDS;
 	}
 
 	public stop():void {
@@ -105,7 +105,7 @@ export class Reading extends Component {
 	}
 
 	public override update():void {
-		if (this.active && (Time.time >= this.until || this.gameObject.getComponent(Seated)?.asleep)) {
+		if (this.active && (this.gameObject.world!.time >= this.until || this.gameObject.getComponent(Seated)?.asleep)) {
 			this.stop();
 		}
 	}
@@ -131,7 +131,7 @@ export class Reading extends Component {
 		const ahead = new THREE.Vector3(f.x, 0, f.z);
 		const right = new THREE.Vector3(-f.z, 0, f.x);
 		const eyes = head.getWorldPosition(new THREE.Vector3());
-		this._at.copy(eyes).addScaledVector(ahead, HOLD_AHEAD).addScaledVector(UP, -HOLD_BELOW + Math.sin(Time.time * 0.9) * SWAY);
+		this._at.copy(eyes).addScaledVector(ahead, HOLD_AHEAD).addScaledVector(UP, -HOLD_BELOW + Math.sin(this.gameObject.world!.time * 0.9) * SWAY);
 		const w = this._weight;
 		const under = UP.clone().negate();
 		reach(root, 'left', this._at.clone().addScaledVector(right, -HAND_APART), w, under);
@@ -142,7 +142,7 @@ export class Reading extends Component {
 		book.group.position.copy(this._at);
 		book.group.lookAt(eyes);
 		book.group.scale.setScalar(Math.max(0.001, w));
-		const turn = (Time.time % TURN_EVERY) / TURN_SECONDS;
+		const turn = (this.gameObject.world!.time % TURN_EVERY) / TURN_SECONDS;
 		book.turning.visible = turn < 1;
 		book.turning.rotation.y = -turn * Math.PI;
 	}

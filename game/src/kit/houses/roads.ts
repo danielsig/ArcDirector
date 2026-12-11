@@ -4,20 +4,20 @@ import { CELL_SIZE } from '../../world/constants';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { sceneBuildings, type DoorAnchor } from './buildings';
 
-/** The cobbled roads: from each house's door, and each trail's head, to the nearest bridge. */
+/** The cobbled roads: from each house's door, and each trail's head, to the nearest bridge, else to the nearest gate. */
 
 export function lawnAt(terrain:GlyphTerrain, x:number, z:number):boolean {
 	const tile = terrain.tileAtWorld(x, z);
 	return !!tile && !tile.blocked && tile.def === 'grass';
 }
 
-/** The lawn tile in front of the bridge span nearest `from`. */
-function bridgeApproach(terrain:GlyphTerrain, from:XZ):XZ | undefined {
+/** The lawn tile beside the `def` entity (a bridge span, a gate) nearest `from`. */
+function approach(terrain:GlyphTerrain, from:XZ, def:string):XZ | undefined {
 	let best:XZ | undefined;
 	let bestD = Infinity;
 	for (const chunk of terrain.chunks) {
 		for (const ent of chunk.entities) {
-			if (ent.def !== 'bridge_span') {
+			if (ent.def !== def) {
 				continue;
 			}
 			const span = chunk.worldCellCenter(ent.localX, ent.localZ);
@@ -51,21 +51,17 @@ function run(terrain:GlyphTerrain, a:XZ, b:XZ):XZ[] {
 }
 
 /**
- * Path from the door: out from the house, turn halfway, then on to the bridge (an L, never a
- * staircase). Without a reachable bridge it runs straight out until the lawn ends.
+ * Path from the door: out from the house, turn halfway, then on to the nearest bridge, else the nearest gate, which
+ * lies ahead of the door (an L, never a staircase), all of it over the lawn: a gate in a wall round the house is
+ * reached on its inner side. With neither it runs straight out until the lawn ends.
  */
 export function roadCells(terrain:GlyphTerrain, door:DoorAnchor):XZ[] {
 	const start = { x: door.x + door.dx * CELL_SIZE, z: door.z + door.dz * CELL_SIZE };
-	const target = bridgeApproach(terrain, start);
-	if (target && door.dx === 0 && Math.sign(target.z - start.z) === door.dz) {
-		const half = Math.round((target.z - start.z) / 2 / CELL_SIZE) * CELL_SIZE;
-		for (const shift of [0, CELL_SIZE, -CELL_SIZE, 2 * CELL_SIZE, -2 * CELL_SIZE]) {
-			const elbow = { x: start.x, z: start.z + half + shift };
-			const turn = { x: target.x, z: elbow.z };
-			const legs = [run(terrain, start, elbow), run(terrain, elbow, turn), run(terrain, turn, target)];
-			if (legs.every((leg) => leg.length > 0)) {
-				return [...legs[0]!, ...legs[1]!.slice(1), ...legs[2]!.slice(1)];
-			}
+	for (const def of ['bridge_span', 'gate']) {
+		const target = approach(terrain, start, def);
+		const cells = target ? elbowRoad(terrain, start, door, target) : [];
+		if (cells.length > 0) {
+			return cells;
 		}
 	}
 	const cells:XZ[] = [];
@@ -73,6 +69,27 @@ export function roadCells(terrain:GlyphTerrain, door:DoorAnchor):XZ[] {
 		cells.push(c);
 	}
 	return cells;
+}
+
+/** The L from `start` out along `door`'s way to halfway, across, and on to `target` ahead of it; empty if none runs over the lawn. */
+function elbowRoad(terrain:GlyphTerrain, start:XZ, door:DoorAnchor, target:XZ):XZ[] {
+	// Along the door's own axis: `out` is how far ahead, `at` turns a distance out and a point across into a cell.
+	const isZ = door.dx === 0;
+	const out = isZ ? target.z - start.z : target.x - start.x;
+	if (Math.sign(out) !== (isZ ? door.dz : door.dx)) {
+		return [];
+	}
+	const at = (ahead:number, across:number):XZ => (isZ ? { x: across, z: start.z + ahead } : { x: start.x + ahead, z: across });
+	const [from, to] = isZ ? [start.x, target.x] : [start.z, target.z];
+	const half = Math.round(out / 2 / CELL_SIZE) * CELL_SIZE;
+	for (const shift of [0, CELL_SIZE, -CELL_SIZE, 2 * CELL_SIZE, -2 * CELL_SIZE]) {
+		const [elbow, turn] = [at(half + shift, from), at(half + shift, to)];
+		const legs = [run(terrain, start, elbow), run(terrain, elbow, turn), run(terrain, turn, target)];
+		if (legs.every((leg) => leg.length > 0)) {
+			return [...legs[0]!, ...legs[1]!.slice(1), ...legs[2]!.slice(1)];
+		}
+	}
+	return [];
 }
 
 /** A straight stretch of road center line, from `a` to `b` (the same point for a lone cell). */
@@ -121,9 +138,9 @@ export function allRoadCells(terrain:GlyphTerrain):XZ[] {
 
 /**
  * The roads as straight center lines: each road cell joins its road neighbors, a road's first cell runs on to
- * its door and any cell beside a bridge span on to the span, and every straight run is one line. Turns,
+ * its door and any cell beside a bridge span or a gate on to it, and every straight run is one line. Turns,
  * T-junctions (where roads meet), crossings and dead ends all follow from the lines; the edge of the cell is
- * where a door or span link stops.
+ * where a door, span or gate link stops.
  */
 export function roadLines(terrain:GlyphTerrain):RoadLine[] {
 	const roads = roadsOf(terrain);
@@ -131,7 +148,7 @@ export function roadLines(terrain:GlyphTerrain):RoadLine[] {
 	const byKey = toMap(roads.flatMap((r) => r.cells), (c) => key(c.x, c.z));
 	const cells = [...byKey.values()];
 	const spans = new Set(terrain.chunks.flatMap((chunk) => chunk.entities
-		.filter((e) => e.def === 'bridge_span')
+		.filter((e) => e.def === 'bridge_span' || e.def === 'gate')
 		.map((e) => chunk.worldCellCenter(e.localX, e.localZ))
 		.map((c) => key(c.x, c.z))));
 	/** How far the road runs from cell `c` toward `d`: a whole cell to another road cell, half to a door or span, else none. */

@@ -2,7 +2,6 @@ import type { AcquaintanceFeature, AcquaintanceFields } from './character/Acquai
 import type { ArcRunner, RunnerFields } from './character/arc-runner.js';
 import type { Character, CharacterFields } from './character/Character.js';
 import type { Collective, CollectiveFields } from './collective/Collective.js';
-import type { Gamemaster, GamemasterFields } from './character/Gamemaster.js';
 import type { ArcDirector, DirectorFields } from './director/ArcDirector.js';
 import type { Feature, FeatureFields } from './director/Feature.js';
 import type { MemoryFields, MemoryPool, MemoryPoolFields, MemoryStore } from './memory/store.js';
@@ -25,7 +24,6 @@ export function hand(owner:object, internals:object):void {
 /** What `owner`'s constructor handed over. */
 export function internalsOf<TCtx>(owner:Character<TCtx>):CharacterFields<TCtx>;
 export function internalsOf<TCtx>(owner:Collective<TCtx>):CollectiveFields<TCtx>;
-export function internalsOf<TCtx>(owner:Gamemaster<TCtx>):GamemasterFields<TCtx>;
 export function internalsOf<TCtx>(owner:ArcRunner<TCtx>):RunnerFields<TCtx>;
 export function internalsOf<TCtx>(owner:Mind<TCtx>):MindFields<TCtx>;
 export function internalsOf<TCtx>(owner:TalkFeature<TCtx>):TalkFields<TCtx>;

@@ -1,23 +1,14 @@
-import { ChunkStreamer, Game, register, resetAllocID, resetTime, type ShadowMode, GameObject } from '@arc-director/kindling';
+import { Game, resetAllocID, type ShadowMode } from '@arc-director/kindling';
 import { ArcDirector, gpuMemory } from 'arc-director';
 import { DemoWorld } from './demo-world';
-import { Wallet, Named } from './components';
+import { loadSceneArt, spawnScene } from './spawn-scene';
 import { GameHost } from '../director/adapter';
-import { loadNature } from '../render/nature';
-import { loadSpritesheet } from '../render/spritesheet';
 import type { HudModel } from '../ui/hud-model';
 import { prefs, type ShadowTier } from '../prefs';
-import { decodeGlyphChunk } from '../world/decode-glyph-chunk';
-import { getDef } from '../items/defs';
-import { equipItem } from '../items/equip';
-import { instantiateDef } from '../items/instance';
-import { spawnCamera, spawnRaven, spawnNPC, spawnPlayer, spawnRoom } from '../world/spawn';
-import { THINGS } from '../kit/thing-registry';
 import { flamesToCompile } from '../kit/torches/fire';
 import { DEFAULT_SCENE_ID, sceneByID } from '../scenes/scene-registry';
-import { bodyOf, type PlayerDef, type Scene } from '../scenes/scene';
-import { loadCharacterModels } from '../render/character-models';
-import { DirectorPulse, GroundPick, Hud, MapPan, WorldView } from './systems';
+import type { Scene } from '../scenes/scene';
+import { DirectorPulse, GroundPick, Hud, MapPan } from './systems';
 import { Session } from './Session';
 import { PlayerPose } from './PlayerPose';
 import { SaveSlot } from './SaveSlot';
@@ -46,72 +37,6 @@ export const SHADOWS:Record<ShadowTier, { mode:ShadowMode; point:number; sun:num
 	high: { mode: 'dynamic', point: 512, sun: 4096, mover: 2048 },
 };
 
-/** The scene's purse, gear and name for the player. */
-function dressPlayer(world:DemoWorld, def:PlayerDef | undefined):void {
-	const player = world.findByID('Player');
-	if (!player || !def) {
-		return;
-	}
-	const purse = player.getComponent(Wallet);
-	if (purse && def.wallet !== undefined) {
-		purse.coins = def.wallet;
-	}
-	for (const defID of def.equip ?? []) {
-		equipItem(player, instantiateDef(getDef(defID)), world);
-	}
-	const named = player.getComponent(Named);
-	if (named && def.name) {
-		named.aliases = [...(named.aliases ?? []), def.name];
-	}
-}
-
-/**
- * The scene on a fresh clock: its chunks, player, characters, rooms, ravens and camera into `world`, its things' meshes ready to draw, lit
- * by its look. Returns its `Systems` object (not yet in the world, the land's view on it) and the chunk streamer.
- */
-export function spawnScene(world:DemoWorld, scene:Scene):{ systems:GameObject; stream:ChunkStreamer } {
-	resetTime();
-	resetAllocID();
-	for (const thing of THINGS) {
-		Object.entries(thing.meshes ?? {}).forEach(([id, make]) => register(id, make));
-	}
-	world.lightLevel = scene.lightLevel ?? 1;
-	const decoded = scene.chunks.map(decodeGlyphChunk);
-	decoded.forEach((d) => world.terrain.register(d.chunk));
-	const startDecoded = decoded.find((d) => d.playerStart) ?? decoded[0];
-	if (!startDecoded) {
-		throw new Error(`scene ${scene.id} has no chunks`);
-	}
-	spawnPlayer(world, startDecoded.playerStart, startDecoded.chunk);
-	dressPlayer(world, scene.player);
-	scene.characters.forEach((member) => spawnNPC(world, bodyOf(member)));
-	scene.rooms?.forEach((room) => spawnRoom(world, room));
-	scene.ravens?.forEach((r, i) => spawnRaven(world, `Raven${i + 1}`, r.x, r.z, r.yaw));
-	spawnCamera(world, scene.camera);
-	world.renderer?.applyLook(scene.look);
-	const systems = new GameObject('Systems', 'Systems');
-	systems.addComponent(WorldView, { ground: scene.ground, outskirts: scene.outskirts });
-	return { systems, stream: systems.addComponent(ChunkStreamer) };
-}
-
-/** Models and art a scene draws with; cached, so a second scene loads at once. */
-export async function loadSceneArt(scene:Scene):Promise<void> {
-	const jobs:Promise<unknown>[] = [
-		loadSpritesheet(),
-		loadCharacterModels(),
-	];
-	// Sunlit scenes have trees.
-	if (scene.look.sun) {
-		jobs.push(loadNature());
-	}
-	try {
-		await Promise.all(jobs);
-	}
-	catch (err) {
-		console.error(err);
-	}
-}
-
 export class DemoGame extends Game<DemoWorld> {
 	public readonly session:Session;
 	private readonly _hud:HudModel;
@@ -133,6 +58,8 @@ export class DemoGame extends Game<DemoWorld> {
 		this._scene = sceneByID(sceneID);
 		this.syncDisplay();
 		this.world.input.captures = (code) => GAME_KEYS.has(code) || code.startsWith('Digit');
+		// Object ids from the start, so a save's match the scene's.
+		resetAllocID();
 		const { systems } = spawnScene(this.world, this._scene);
 		const host = new GameHost(this.world, hud.chat, hud.aiLog, this._scene);
 		host.bind(this._scene.direct(host, host.configure(new ArcDirector())));

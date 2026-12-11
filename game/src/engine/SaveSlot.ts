@@ -1,4 +1,4 @@
-import { Component, captureWorld, resetTime, restoreWorld, saveWorld, Time, type WorldState } from '@arc-director/kindling';
+import { Component, captureWorld, restoreWorld, saveWorld, type WorldState } from '@arc-director/kindling';
 import type { GameHost } from '../director/adapter';
 import type { HudUI } from '../ui/hud-model';
 import { readSave, respawn, writeSave, type GameSave } from './game-save';
@@ -30,7 +30,7 @@ export class SaveSlot extends Component {
 			return false;
 		}
 		restoreWorld(world, save.world, (recipe) => respawn(world, recipe));
-		resetTime(save.time);
+		world.resetTime(save.time);
 		Object.assign(this.director.sceneState(), save.scene);
 		this.director.arc?.load(save.director);
 		this.pose.apply(save.pose);
@@ -42,7 +42,7 @@ export class SaveSlot extends Component {
 		const pose = this.pose.read() ?? undefined;
 		const save:GameSave | undefined = world && pose && {
 			savedUTC: new Date().toISOString(),
-			time: Time.time,
+			time: world.time,
 			scene: structuredClone(this.director.sceneState()),
 			pose,
 			world: saveWorld(world, this._fresh),

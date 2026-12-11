@@ -60,7 +60,7 @@ describe('Gamemaster', () => {
 		assert.equal(gamemaster.voice, gamemaster);
 		assert.ok(director.minds().includes(gamemaster.mind));
 		assert.ok(gamemaster.refreshKit().verbs.includes('tell') && gamemaster.activeVerbs().has('command'));
-		assert.throws(() => director.addCharacter('Gamemaster'), /already a character, a collective or a gamemaster/);
+		assert.throws(() => director.addCharacter('Gamemaster'), /already a runner/);
 		gamemaster.addLaw({ name: 'wolves', watch: 'true', arc: 'wait(5)' });
 		const saved = director.toJSON();
 		assert.ok(saved.gamemasters?.Gamemaster);
@@ -299,7 +299,7 @@ describe('Gamemaster', () => {
 	it('runs a host verb on no channel through a RunnerCall, and no body verb', async () => {
 		const seen:RunnerCall<Ctx>[] = [];
 		const director = await glen();
-		director.withVerbs((v) => v.add('storm', { channel: Channel.None, args: { at: 'id' }, handler: (call) => {
+		director.withVerbs((v) => v.add('storm', { channels: Channel.None, args: { at: 'id' }, handler: (call) => {
 			seen.push(call);
 			return { status: 'ok', verb: 'storm' };
 		} }));

@@ -1,4 +1,4 @@
-import { Time, distanceXZ, type GameObject } from '@arc-director/kindling';
+import { distanceXZ, type GameObject } from '@arc-director/kindling';
 import { SayTone, type SpeechUtterance } from 'arc-director';
 import { Alarm, MarketplaceNPC, Wanted, idOf } from '../../engine/components';
 import { USE_RANGE } from '../../items/pickup';
@@ -40,7 +40,7 @@ export function noteSecurityCry(host:GameHost, utterance:SpeechUtterance):void {
 	}
 	const alarm = speaker.getOrAddComponent(Alarm);
 	alarm.enabled = true;
-	alarm.until = Time.time + ALARM_LIFE;
+	alarm.until = host.world.time + ALARM_LIFE;
 	alarm.word = word;
 	const who = idOf(speaker);
 	host.arc?.pushEvent({
@@ -55,7 +55,7 @@ export function noteSecurityCry(host:GameHost, utterance:SpeechUtterance):void {
 
 /** The first guard in reach speaks and the cry ends, so the rest go back to their gates. */
 export function answerCries(host:GameHost):void {
-	const now = Time.time;
+	const now = host.world.time;
 	const guards:GameObject[] = [];
 	host.world.forEachComponent(MarketplaceNPC, (npc, go) => {
 		if (npc.kind === 'guard') {

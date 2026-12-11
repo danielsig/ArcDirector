@@ -1,5 +1,5 @@
 import { chargeGlint, missPoint, RELEASE_GRACE, type Outcome } from '../../render/spell-fx';
-import { THREE, Time, closeHand, create, drawBow, holdAt, humanBone, orientHand, reach, crouch, type GameObject, HeldProps, cueAt, cueAtPoint, UP, heightOf, pointOn, PoseMove } from './pose-body';
+import { THREE, closeHand, create, drawBow, holdAt, humanBone, orientHand, reach, crouch, type GameObject, HeldProps, cueAt, cueAtPoint, UP, heightOf, pointOn, PoseMove } from './pose-body';
 
 /**
  * A shot, archer already holding the arrow: the bow comes up drawn in `SHOT_DRAW` s (at most half
@@ -207,15 +207,15 @@ export class Bow extends PoseMove<Shot> {
 		const hit = !spot && shot.outcome === 'hit';
 		const to = spot?.clone() ?? (hit ? pointOn(shot.target, 0.6) : missPoint(from, pointOn(shot.target, 0)));
 		arrow.visible = true;
-		this._flying.push({ arrow, from, to, t0: Time.time, seconds: Math.max(0.05, from.distanceTo(to) / ARROW_SPEED), hit });
+		this._flying.push({ arrow, from, to, t0: this.go.world!.time, seconds: Math.max(0.05, from.distanceTo(to) / ARROW_SPEED), hit });
 	}
 
 	/** Arrows in the air; each vanishes into whoever it hits (the hit's own feel bursts there), or sticks a while where it fell. */
 	private updateFlights():void {
 		this._flying = this._flying.filter((f) => {
-			const u = (Time.time - f.t0) / f.seconds;
+			const u = (this.go.world!.time - f.t0) / f.seconds;
 			const way = f.to.clone().sub(f.from).normalize();
-			if (u >= 1 && !f.hit && Time.time - f.t0 < f.seconds + ARROW_STUCK) {
+			if (u >= 1 && !f.hit && this.go.world!.time - f.t0 < f.seconds + ARROW_STUCK) {
 				// Where its flight ended: the head in the ground.
 				placeArrow(f.arrow, f.to, way);
 				return true;

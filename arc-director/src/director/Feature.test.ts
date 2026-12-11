@@ -8,7 +8,11 @@ import { isRecord, type JsonValue } from '../json.js';
 import { PriorityMindQueue } from '../think/queue.js';
 import { ArcDirector } from './ArcDirector.js';
 import './shortcuts.js';
-import { Feature } from './Feature.js';
+import { Feature, type HeldReply } from './Feature.js';
+import { Channel } from '../arc/Channel.js';
+import type { Step } from '../arc/arc-types.js';
+import type { Rejected } from '../arc/compile.js';
+import type { Mind } from '../mind/mind.js';
 
 type Ctx = { id:string };
 
@@ -150,5 +154,73 @@ describe('Feature', () => {
 
 	it('refuses a second feature that saves under the same key', () => {
 		assert.throws(() => director().addFeature(new Tally()).addFeature(new Tally()), /two features save as 'tally'/);
+	});
+
+	it('holds a reviewed step and what follows it until its review, runs what passes, and tells the writer why the rest did not', async () => {
+		const marked:string[] = [];
+		/** Turns down every part that asks for a bad quest. */
+		class Judge extends Feature<Ctx> {
+			public reviewed:string[][] = [];
+			public override isReviewed(mind:Mind<Ctx>, step:Step):boolean {
+				return step.verb === 'quest';
+			}
+			public override async review({ parts }:HeldReply<Ctx>):Promise<readonly Rejected[]> {
+				this.reviewed = parts.map((part) => part.map((step) => String(step.args.text)));
+				return parts.filter((part) => part.some((step) => step.args.text === 'bad')).map((steps) => ({ steps, reason: 'pays no gold' }));
+			}
+		}
+		const judge = new Judge();
+		const director = await new ArcDirector<Ctx>()
+			.withMind({ arcFormat: 'text' })
+			.addFake({ chat: () => ({ content: 'mark("a") ; quest("bad") && mark("b") ; quest("good")', toolCalls: [] }) })
+			.withVerbs((v) => v.addStock()
+				.add('mark', { channels: Channel.None, args: { text: 'string' }, handler: (call) => {
+					marked.push(String(call.args.text));
+					return { status: 'ok', verb: 'mark' };
+				} })
+				.add('quest', { channels: Channel.None, args: { text: 'string' }, handler: (call) => {
+					marked.push(`quest ${String(call.args.text)}`);
+					return { status: 'ok', verb: 'quest' };
+				} }))
+			.withContext((id) => ({ id }))
+			.addGamemaster('Keeper', { kit: { verbs: ['mark', 'quest'] } })
+			.addFeature(judge)
+			.connect();
+		const keeper = director.gamemaster('Keeper')!;
+		await keeper.mind.thinkNow();
+		assert.deepEqual(judge.reviewed, [['bad', 'b'], ['good']], 'each unit from the first held step on, once');
+		assert.deepEqual(marked, ['a', 'quest good']);
+		assert.match(String(keeper.mind.lastResult?.reason), /quest then mark: pays no gold/);
+	});
+
+	it('turns down with a part the parts that name what it would have made', async () => {
+		const marked:string[] = [];
+		/** Turns down the quest, which makes what its text names. */
+		class Judge extends Feature<Ctx> {
+			public override isReviewed(mind:Mind<Ctx>, step:Step):boolean {
+				return step.verb === 'quest';
+			}
+			public override isMaking(step:Step, name:string):boolean {
+				return step.verb === 'quest' && step.args.text === name;
+			}
+			public override async review({ parts }:HeldReply<Ctx>):Promise<readonly Rejected[]> {
+				return parts.filter((part) => part[0].verb === 'quest').map((steps) => ({ steps, reason: 'pays no gold' }));
+			}
+		}
+		const director = await new ArcDirector<Ctx>()
+			.withMind({ arcFormat: 'text' })
+			.addFake({ chat: () => ({ content: 'quest("Hunt") ; mark("Hunt") ; mark("else")', toolCalls: [] }) })
+			.withVerbs((v) => v.addStock()
+				.add('mark', { channels: Channel.None, args: { text: 'string' }, handler: (call) => {
+					marked.push(String(call.args.text));
+					return { status: 'ok', verb: 'mark' };
+				} })
+				.add('quest', { channels: Channel.None, args: { text: 'string' }, handler: () => ({ status: 'ok', verb: 'quest' }) }))
+			.withContext((id) => ({ id }))
+			.addGamemaster('Keeper', { kit: { verbs: ['mark', 'quest'] } })
+			.addFeature(new Judge())
+			.connect();
+		await director.gamemaster('Keeper')!.mind.thinkNow();
+		assert.deepEqual(marked, ['else']);
 	});
 });

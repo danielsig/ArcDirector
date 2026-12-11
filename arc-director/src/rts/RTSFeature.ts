@@ -42,7 +42,7 @@ export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
 		director.withVerbs((v) => {
 			v.addAll(STOCK_RTS_VERB_DEFS);
 			for (const [verb, handler] of Object.entries(rts.handlers())) {
-				v.add(verb, { handler });
+				v.add(verb, { runner: Character, handler });
 			}
 			for (const [name, alias] of Object.entries({ ...rts.aliases(), ...rts.renamed() })) {
 				v.addAlias(name, alias);

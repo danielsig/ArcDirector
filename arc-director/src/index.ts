@@ -103,7 +103,8 @@ export {
 export { DEFAULT_MAX_LAWS, lawGroup, type Law } from './arc/laws.js';
 export { ArcDirector, type DirectorJSON, type ChooseAsk, type ChooseOptions } from './director/ArcDirector.js';
 export { Ticker } from './director/Ticker.js';
-export { Feature, type Change, type FeatureTick, type WatchKernels } from './director/Feature.js';
+export { type Rejected } from './arc/compile.js';
+export { Feature, type Change, type FeatureTick, type HeldReply, type WatchKernels } from './director/Feature.js';
 export { GoalsFeature, type GoalsOptions } from './character/GoalsFeature.js';
 export { EmotesFeature, NO_EMOTE } from './character/EmotesFeature.js';
 export {
@@ -115,20 +116,32 @@ export { AcquaintanceFeature, type AcquaintanceOptions } from './character/Acqua
 export { FEELINGS, Feeling, feelingsIn, type FeelingMap, type FeelingDef, type FeelingLevels, type Mood } from './character/feeling.js';
 export { RegionsFeature, type RegionShape } from './director/RegionsFeature.js';
 export { RequirementsFeature } from './director/RequirementsFeature.js';
+export { VerbConstraintsFeature, type VerbConstraint, type VerbConstraints } from './director/VerbConstraintsFeature.js';
 export { AsyncWatchesFeature, type AsyncWatchOptions } from './director/AsyncWatchesFeature.js';
 export { SeemsFeature, type SeemsAsk, type SeemsOptions } from './mind/SeemsFeature.js';
 export { DiceFeature, MAX_DICE, MAX_SIDES, parseDice, rollDice, type DiceOptions, type DiceTerm } from './mind/DiceFeature.js';
 export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestRecord } from './character/QuestsFeature.js';
 export { WorldbuildingFeature, WORLDBUILDING_VERB_DEFS, type WorldbuildingJSON, type WorldbuildingOptions } from './world/WorldbuildingFeature.js';
 export { DialsFeature } from './world/DialsFeature.js';
-export { ItemBehaviorsFeature, type ItemBehavior, type ItemEffect, type ItemKinds } from './world/ItemBehaviorsFeature.js';
+export { ItemBehaviorsFeature, type ItemBehavior, type ItemEffect, type ItemKinds, type MadeItem } from './world/ItemBehaviorsFeature.js';
 export { isSameState, REMAINING, type ItemValue } from './world/item-state.js';
 export { RecipesFeature, type Making, type Recipe } from './world/RecipesFeature.js';
+export { ReachabilityFeature, type ReachabilityOptions } from './world/ReachabilityFeature.js';
+export { SimulationFeature, type SimCall, type SimMeasures, type SimStage, type SimTemplate, type SimulationOptions, type WorldSim } from './world/SimulationFeature.js';
+export { MapHistory, type Changes, type MapHistoryJSON, type MapValues } from './world/MapHistory.js';
+export { JudgeFeature, type CaseQuestion, type OpenFix } from './judge/JudgeFeature.js';
+export { GuardFeature, type GuardOptions } from './judge/GuardFeature.js';
+export { VERIFIED_VERBS, VerifierFeature, type VerifierOptions } from './judge/VerifierFeature.js';
+export { ReviewerFeature, type ReviewerOptions } from './judge/ReviewerFeature.js';
+export { GUARDED_VERBS, type JudgeVerb } from './judge/judge-verbs.js';
+export type { CriteriaVerdict, JudgeAlways, JudgeAsk, JudgeOptions, JudgeToolCalls, JudgeToolSpec } from './judge/judge-types.js';
+export { ShownAnswer } from './mind/ShownAnswer.js';
 export { sectionsOf, type PromptSections } from './director/prompt-sections.js';
 export { SightFeature, type Look, type NoticeRule, type SightOptions } from './perception/SightFeature.js';
 export { SIGHT_RELEVANCE, SightReason, type SightNear } from './perception/relevance.js';
 export { HearingFeature, type HearingOptions } from './perception/HearingFeature.js';
 export { MapFeature } from './mind/MapFeature.js';
+export { ScreenshotFeature, type ScreenshotAsk, type ScreenshotOptions, type ScreenshotView } from './mind/ScreenshotFeature.js';
 export { RTSFeature } from './rts/RTSFeature.js';
 export { KnowledgeFeature, DEFAULT_MENTION_CAP, type KnowledgeOptions } from './mind/KnowledgeFeature.js';
 export { SkillsFeature, type Skill } from './mind/SkillsFeature.js';
@@ -150,7 +163,7 @@ export { ModelSlots, URGENT, type LeaseClaim, type ModelChat, type ModelRun } fr
 export { TokenRatio } from './inference/TokenRatio.js';
 export { emptyInferClock } from './director/director-types.js';
 export type {
-	Condition, InferClock, KernelSource, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
+	ArcRunnerOptions, ArcRunnerSpec, Condition, InferClock, KernelSource, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
 } from './director/director-types.js';
 
 export type { CrowdSettings, MoveOpts, ServingSpot } from './world/mover.js';

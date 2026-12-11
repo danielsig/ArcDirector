@@ -11,6 +11,7 @@ import { addJev, getJev } from '../inference/system-one.js';
 import { withKnowledge, KnowledgeFeature } from '../mind/KnowledgeFeature.js';
 import { withSkills, SkillsFeature } from '../mind/SkillsFeature.js';
 import { withMap, MapFeature } from '../mind/MapFeature.js';
+import { withScreenshot, ScreenshotFeature } from '../mind/ScreenshotFeature.js';
 import { withTalk, TalkFeature } from '../mind/TalkFeature.js';
 import { withInventory, InventoryFeature } from '../perception/carrying.js';
 import { withHearing, HearingFeature } from '../perception/HearingFeature.js';
@@ -23,6 +24,7 @@ import { ArcDirector } from './ArcDirector.js';
 import { featureGetter } from './Feature.js';
 import { addRegions, RegionsFeature } from './RegionsFeature.js';
 import { withRequirements, RequirementsFeature } from './RequirementsFeature.js';
+import { withVerbConstraints, VerbConstraintsFeature } from './VerbConstraintsFeature.js';
 import { withAsyncWatches, AsyncWatchesFeature } from './AsyncWatchesFeature.js';
 import { withSeems, SeemsFeature } from '../mind/SeemsFeature.js';
 import { withDice, DiceFeature } from '../mind/DiceFeature.js';
@@ -31,6 +33,11 @@ import { withWorldbuilding, WorldbuildingFeature } from '../world/WorldbuildingF
 import { withDials, DialsFeature } from '../world/DialsFeature.js';
 import { withItemBehaviors, ItemBehaviorsFeature } from '../world/ItemBehaviorsFeature.js';
 import { withRecipes, RecipesFeature } from '../world/RecipesFeature.js';
+import { withReachability, ReachabilityFeature } from '../world/ReachabilityFeature.js';
+import { withSimulation, SimulationFeature } from '../world/SimulationFeature.js';
+import { addGuard, GuardFeature } from '../judge/GuardFeature.js';
+import { addVerifier, VerifierFeature } from '../judge/VerifierFeature.js';
+import { addReviewer, ReviewerFeature } from '../judge/ReviewerFeature.js';
 
 /**
  * The one place the built-in features', queues' and providers' shortcuts go onto `ArcDirector`: each `with*` / `add*`
@@ -50,6 +57,18 @@ Object.assign(ArcDirector.prototype, {
 	getRegions: featureGetter(RegionsFeature),
 	withRequirements,
 	getRequirements: featureGetter(RequirementsFeature),
+	withVerbConstraints,
+	getVerbConstraints: featureGetter(VerbConstraintsFeature),
+	addGuard,
+	getGuards: featureGetter(GuardFeature),
+	addVerifier,
+	getVerifiers: featureGetter(VerifierFeature),
+	addReviewer,
+	getReviewers: featureGetter(ReviewerFeature),
+	withReachability,
+	getReachability: featureGetter(ReachabilityFeature),
+	withSimulation,
+	getSimulation: featureGetter(SimulationFeature),
 	withAsyncWatches,
 	getAsyncWatches: featureGetter(AsyncWatchesFeature),
 	withSeems,
@@ -82,6 +101,8 @@ Object.assign(ArcDirector.prototype, {
 	getAcquaintance: featureGetter(AcquaintanceFeature),
 	withMap,
 	getMap: featureGetter(MapFeature),
+	withScreenshot,
+	getScreenshot: featureGetter(ScreenshotFeature),
 	withKnowledge,
 	getKnowledge: featureGetter(KnowledgeFeature),
 	withSkills,

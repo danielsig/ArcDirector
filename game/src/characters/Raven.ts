@@ -1,4 +1,4 @@
-import { MeshRenderer, Time, yawToward, Component, distanceXZ } from '@arc-director/kindling';
+import { MeshRenderer, yawToward, Component, distanceXZ } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { HumanBody } from '../engine/components';
 import { Order } from '../engine/order';
@@ -31,7 +31,7 @@ export class Raven extends Component {
 		if (!root) {
 			return;
 		}
-		const now = Time.time;
+		const now = this.gameObject.world!.time;
 		if (!this._flight && this.spooked()) {
 			this.takeOff(now);
 		}

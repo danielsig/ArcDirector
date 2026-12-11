@@ -1,4 +1,4 @@
-import { Time, distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
+import { distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
 import { shortTag, type Collective, type SeenName } from 'arc-director';
 import { minBy, sortBy } from 'arc-director/utils';
 import type { GameHost, CharacterCtx } from './adapter';
@@ -278,8 +278,8 @@ export function seenName(host:GameHost, observer:GameObject, target:GameObject):
  */
 export function fightTags(host:GameHost, character:GameObject):string[] {
 	const known = frameFightTags.get(character);
-	if (known?.time !== Time.time) {
-		frameFightTags.set(character, { time: Time.time, tags: fightTagsNow(host, character) });
+	if (known?.time !== host.world.time) {
+		frameFightTags.set(character, { time: host.world.time, tags: fightTagsNow(host, character) });
 	}
 	return [...frameFightTags.get(character)!.tags];
 }
@@ -516,14 +516,15 @@ const frameRooms = new WeakMap<GameObject, { time:number; room:GameObject | unde
 
 /** The room `go` stands in, if any: a room of a larger place, not a building. */
 function roomOf(go:GameObject):GameObject | undefined {
+	const world = go.world;
 	const known = frameRooms.get(go);
-	if (known?.time === Time.time) {
-		return known.room;
+	if (!world || known?.time === world.time) {
+		return known?.room;
 	}
 	const p = go.transform.position;
-	const hit = go.world && enclosureAt(go.world, p.x, p.z);
+	const hit = enclosureAt(world, p.x, p.z);
 	const room = hit?.getComponent(Interior)?.room ? hit : undefined;
-	frameRooms.set(go, { time: Time.time, room });
+	frameRooms.set(go, { time: world.time, room });
 	return room;
 }
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Component, MeshRenderer, Rigidbody, mergeParts, Time, type GameObject, type MeshFactory, type PosedPart, type Vec3 } from '@arc-director/kindling';
+import { Component, MeshRenderer, Rigidbody, mergeParts, type GameObject, type MeshFactory, type PosedPart, type Vec3 } from '@arc-director/kindling';
 import { BoxCollider, Light } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import { Order } from '../../engine/order';
@@ -47,7 +47,7 @@ export function isInSunlight(go:GameObject):boolean {
 		return false;
 	}
 	const last = sunLooks.get(go);
-	if (last && Time.time - last.at < SUN_RECHECK) {
+	if (last && go.world!.time - last.at < SUN_RECHECK) {
 		return last.isLit;
 	}
 	const own = go.transform.object3D;
@@ -64,7 +64,7 @@ export function isInSunlight(go:GameObject):boolean {
 		}
 	});
 	own.visible = isShown;
-	sunLooks.set(go, { at: Time.time, isLit: hits.length === 0 });
+	sunLooks.set(go, { at: go.world!.time, isLit: hits.length === 0 });
 	return hits.length === 0;
 }
 
@@ -141,7 +141,7 @@ export class Torch extends Component {
 		if (!this.lit || !camera) {
 			return;
 		}
-		showFlameFrame(flame.material as THREE.MeshBasicMaterial, Time.time, this.flickerRate, this.animOffset);
+		showFlameFrame(flame.material as THREE.MeshBasicMaterial, this.gameObject.world!.time, this.flickerRate, this.animOffset);
 		camera.getWorldPosition(eye);
 		for (const part of [flame, mesh.getObjectByName('stick')]) {
 			part?.lookAt(eye.x, part.getWorldPosition(at).y, eye.z);

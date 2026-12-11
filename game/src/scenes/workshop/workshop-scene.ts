@@ -1,11 +1,13 @@
-import type { ThoughtEvent, ThoughtReason } from 'arc-director';
+import type { MadeItem, SimCall, SimMeasures, ThoughtReason } from 'arc-director';
 import { workshopTheme } from '../../audio/songs';
+import { ArenaSim } from '../../director/ArenaSim';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
 import { DEMO_LAND } from '../../director/land-kinds';
 import { fightVerbs } from '../../director/fight-verbs';
 import { addHomeVerbs, BODY_VERBS, GAME_VERBS, REST_VERBS } from '../../director/game-verbs';
 import type { GameHost } from '../../director/adapter';
 import { LM_STUDIO_ROOT } from '../../director/lm-studio-root';
+import { defOfType } from '../../items/instance';
 import { WORKSHOP_LOOK } from '../../render/look';
 import { SWORD_KEYS, type Scene } from '../scene';
 import { WORKSHOP_CHUNKS } from './workshop-map';
@@ -16,35 +18,23 @@ import { WORKSHOP_TEMPLATES } from './workshop-templates';
 /** What the workshop's gamemaster may put down besides the kit's things. */
 const ITEMS = ['apple', 'loaf', 'candle', 'jug', 'brass_key', 'iron_sword', 'short_bow', 'shaman_staff', 'healing_draught', 'mana_draught'];
 
-/** Thoughts a request's failures may wake the gamemaster for: past them, a failure waits for the player to speak again. */
-const RETRIES = 2;
-
-/** Per game, how many thoughts each gamemaster began since it was last spoken to. */
-const thoughts = new WeakMap<GameHost, Map<string, number>>();
-
-/**
- * The gamemaster thinks when the player speaks to it, or when what it did failed (to fix it, or say why), at most
- * {@link RETRIES} times a request: woken by each failure, it could build a house again and again. Not at the start, nor after a
- * change that worked. The people it makes think as any do.
- */
-function mayThink(host:GameHost, id:string, reason:ThoughtReason):boolean {
-	if (!host.arc?.gamemaster(id)) {
-		return true;
-	}
-	if (reason === 'major') {
-		thoughts.get(host)?.set(id, 0);
-		return true;
-	}
-	// Only an Arc that failed asks: it does not look back on one that went well (`retrospectThreshold`).
-	return reason === 'arc' && (thoughts.get(host)?.get(id) ?? 0) <= RETRIES;
+/** A weapon the gamemaster makes is tried first: Red wields it against Blue in the arena, three times. */
+function weaponTrial(made:MadeItem):SimCall | undefined {
+	return defOfType(made.like ?? made.name)?.components.Weapon ? { template: 'arena', runs: 3, setup: made } : undefined;
 }
 
-/** Counts the thoughts gamemasters begin, for {@link mayThink}: it may be asked many times of one. */
-function countThought(host:GameHost, event:ThoughtEvent):void {
-	if (event.kind === 'start') {
-		const counts = thoughts.get(host) ?? new Map<string, number>();
-		thoughts.set(host, counts.set(event.who, (counts.get(event.who) ?? 0) + 1));
-	}
+/** A fair weapon: Red wins with it sometimes, not every time. */
+function isFair({ red_wins, runs }:SimMeasures):boolean {
+	return red_wins > 0 && red_wins < runs;
+}
+
+/**
+ * The gamemaster thinks when the player speaks to it, or when its Verifier says what is still to do, for as many rounds as
+ * the Verifier allows, and once more when its reply to either did not read. Not at the start, nor after a change, failed
+ * or not. The people it makes think as any do.
+ */
+function mayThink(host:GameHost, id:string, reason:ThoughtReason):boolean {
+	return !host.arc?.gamemaster(id) || reason === 'major';
 }
 
 export const WORKSHOP:Scene = {
@@ -68,8 +58,15 @@ export const WORKSHOP:Scene = {
 	],
 	chunks: WORKSHOP_CHUNKS,
 	characters: [],
-	// The open ground inside the woods, by the name the scene's own words give it.
-	rooms: [{ name: 'Meadow', from: [1, 1], to: [14, 14] }],
+	// The open ground inside the woods, by the name the scene's own words give it, and the strip along each edge of the map
+	// within the woods, to build along.
+	rooms: [
+		{ name: 'Meadow', from: [1, 1], to: [14, 14] },
+		{ name: 'NorthEdge', from: [1, 1], to: [14, 1] },
+		{ name: 'SouthEdge', from: [1, 14], to: [14, 14] },
+		{ name: 'EastEdge', from: [14, 1], to: [14, 14] },
+		{ name: 'WestEdge', from: [1, 1], to: [1, 14] },
+	],
 	// A camera with no body, until the player wants one (V).
 	player: { mode: 'camera' },
 	// Looking north over the meadow, from its middle; zooming out to twice the camera's own farthest, to see whole towns.
@@ -81,7 +78,6 @@ export const WORKSHOP:Scene = {
 	direct: (host, director) => {
 		const craft = new DemoWorldbuilding(host, ITEMS, WORKSHOP_TEMPLATES);
 		return director
-			.onThought((event) => countThought(host, event))
 			// What the player can do with what is built (`playerKit`).
 			.withRPG({ ...BODY_VERBS, ...REST_VERBS, ...fightVerbs(host) })
 			.withQuests()
@@ -90,11 +86,14 @@ export const WORKSHOP:Scene = {
 			.withDefaultKit({ verbs: [...GAME_VERBS, 'offer', 'take_quest', 'sit', 'sleep', 'attack', 'block', 'protect'] })
 			// The land round the meadow, laid out by zones on landmarks: towns, farms, forests.
 			.withWorldbuilding(craft, { land: DEMO_LAND })
+			.withReachability()
 			.withDials((d) => craft.addDials(d))
 			// Its gamemaster is shown what it has most reason to look at, and the trees, rocks and pillars it does not notice
 			// once it asks after them.
 			.withSight({ limit: 48 })
 			.withItemBehaviors({}, craft)
+			// A weapon it makes is fought with in the arena before it is made; its judges read how that went.
+			.withSimulation({ world: new ArenaSim(), on: { item: weaponTrial }, passes: { arena: isFair } })
 			// How to build what is asked for: a castle, a village, a person.
 			// A request that names no skill by its words picks one by meaning, with a small embedding model of its own (this
 			// scene's alone: it would change every mind's memory). The cutoff suits this model.
@@ -102,6 +101,11 @@ export const WORKSHOP:Scene = {
 			.withSkills((s) => Object.entries(WORKSHOP_SKILLS).reduce((skills, [name, skill]) => skills.add(name, skill), s).withMeaning({ cutoff: 0.38 }))
 			// It knows the player's voice, so a request reads as the Player's.
 			// It thinks when spoken to, never on the timer, at the start or after what went well: idle, it would narrate and wait on nothing.
-			.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the workshop: you build what the player asks for, and have no body' } });
+			.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the workshop: you build what the player asks for, and have no body' } })
+			// Judges besides the default Guard: whether what was asked is built, with a screenshot of the world at every check
+			// (for a model that sees), then a look over the whole world once it is, taking its own screenshots of what it
+			// wants to see, since sight does not say what a thing stands in.
+			.addVerifier({ tools: ['screenshot'], always: ({ tools }) => tools.screenshot() })
+			.addReviewer({ tools: ['screenshot'], constraints: ['every house someone lives in has a road to it', 'nothing built stands in water or on a road'] });
 	},
 };

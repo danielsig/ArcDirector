@@ -33,7 +33,7 @@ import { distance } from '../world/vec.js';
 import type { HostWorld, Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Runners.js';
-import type { RunnerCall, RunnerHandler, VerbCall, VerbHandler } from './director-types.js';
+import type { RunnerCall, VerbCall, VerbHandler } from './director-types.js';
 import { fit, watchProblem } from './Watches.js';
 import { uniq } from '../utils/collections.js';
 
@@ -86,7 +86,7 @@ function pickedEntity(value:ExprVal):ExprEntity | undefined {
  */
 export class Dispatcher<TCtx> {
 	/** What runs a verb no one else handles (`onVerb`). */
-	public catchAll:VerbHandler<TCtx> | undefined;
+	public catchAll:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> | undefined;
 	/** How characters move through the world (`withWorld`). */
 	public mover = new Mover(undefined, () => this._director.time);
 	private readonly _waits = new Set<Wait>();
@@ -244,7 +244,7 @@ export class Dispatcher<TCtx> {
 		if (LAW_VERBS.has(step.verb)) {
 			return law(runner, step);
 		}
-		if (director.verbs.alias(step.verb)) {
+		if (director.verbs.getAlias(step.verb)) {
 			return this.runAlias(runner, step, signal);
 		}
 		// One of its own macros: its steps, as the kit grants them.
@@ -257,11 +257,14 @@ export class Dispatcher<TCtx> {
 			return 'status' in own ? own : step.verb === 'command' ? this.issue(own) : step.verb === 'tell' ? this.tellTroops(own) : step.verb === 'def' ? this.define(own) : step.verb === 'transfer' ? this.transfer(own) : this.tag(own);
 		}
 		const body = runner instanceof Character;
-		// No body to hand a host: only a verb on no channel runs for it, by a handler that takes any runner.
+		// The host's handler runs for the runners it was written for (`runner`); the stock ones, and the host's catch-all, for a body only.
 		const wait = step.verb === 'wait' ? (call:RunnerCall<TCtx>) => this.stockWait(call.runner.id, call.args) : undefined;
-		const handler:RunnerHandler<TCtx> | VerbHandler<TCtx> | undefined = body
-			? director.verbs.handler(step.verb) ?? worldVerbs.handler(step.verb) ?? wait ?? this.catchAll
-			: director.verbs.runnerHandler(step.verb) ?? wait;
+		const given = director.verbs.getHandler(step.verb);
+		if (given && !director.verbs.canBeRunBy(step.verb, runner)) {
+			return body ? { status: 'failed', verb: step.verb, reason: `verb '${step.verb}' is not available` } : bodiless(step.verb);
+		}
+		// A body's call is a `VerbCall` (`call` builds one for a character), so a handler gets what it was typed with.
+		const handler = (given ?? (body ? worldVerbs.getHandler(step.verb) ?? wait ?? this.catchAll : wait)) as VerbHandler<TCtx> | undefined;
 		if (!handler) {
 			return body ? { status: 'failed', verb: step.verb, reason: `unhandled ${step.verb}` } : bodiless(step.verb);
 		}
@@ -278,8 +281,7 @@ export class Dispatcher<TCtx> {
 		if (!gated) {
 			features.forEach((feature) => feature.hostVerbStarted(call));
 		}
-		// A body's call is a `VerbCall` (`call` builds one for a character), so a host handler gets what it was typed with.
-		const out = gated ?? (handler as RunnerHandler<TCtx>)(call);
+		const out = gated ?? handler(call);
 		if (!gated && features.length > 0) {
 			const ended = (result:ArcResult):void => {
 				features.forEach((feature) => feature.hostVerbEnded(call, result));
@@ -305,7 +307,7 @@ export class Dispatcher<TCtx> {
 	 * ids already; one written as an expression becomes the character it picks (`others.filter("enemy").minBy(u =>
 	 * u.hp)`). `watch` args are checked before the host runs.
 	 */
-	private call(runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined, signal:AbortSignal):RunnerCall<TCtx> | VerbCall<TCtx> | ArcResult {
+	public call(runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined, signal:AbortSignal):RunnerCall<TCtx> | VerbCall<TCtx> | ArcResult {
 		const fail = (reason:string):ArcResult => ({ status: 'failed', verb: step.verb, reason });
 		const catalogAt = (point?:Vec):Catalog | undefined => internalsOf(this._director).watches.catalog(runner, ctx, point && new SampleCache(), point);
 		const spec = this._director.verbs.get(step.verb);
@@ -362,6 +364,7 @@ export class Dispatcher<TCtx> {
 		const using = typeof args.with === 'string' && args.with ? args.with : step.verb;
 		return {
 			...call,
+			runner,
 			character: runner,
 			ctx,
 			goTo: async (target, opts) => stopped() ?? this.goTo(runner.id, step.verb, { target }, { using, ...opts }),
@@ -673,7 +676,7 @@ export class Dispatcher<TCtx> {
 				}
 				// Only the step that runs next, of a stock verb (`say`, or one the world runs): something can come to be by a later
 				// one, and a host's own verb may aim at what only it knows.
-				else if (kind === 'id' && typeof value === 'string' && step === firstStep(arc) && (step.verb === 'say' || !!internalsOf(director).worldVerbs.handler(step.verb)) && !argOf(spec, key)?.ignoreUnknown && !known(bareName(value))) {
+				else if (kind === 'id' && typeof value === 'string' && step === firstStep(arc) && (step.verb === 'say' || !!internalsOf(director).worldVerbs.getHandler(step.verb)) && !argOf(spec, key)?.ignoreUnknown && !known(bareName(value))) {
 					gone ??= problem === undefined ? this.goneSince(voice, bareName(value)) : undefined;
 					fault(gone ?? `there is no ${bareName(value)}`, bareName(value), path);
 				}

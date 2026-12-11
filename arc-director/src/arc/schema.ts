@@ -190,6 +190,37 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 	return calls.length === 0 ? { ...steps, $defs: defs } : { anyOf: [...calls, steps], $defs: defs };
 }
 
+/** The most steps a verdict holds, so a model that falls into repeating one step stops long before its token limit. */
+const MAX_VERDICT_STEPS = 12;
+
+/**
+ * What a reply that only judges must be: `{"steps":[…]}` of `catalog`'s verbs and the `tools`, each step its verb
+ * or tool and its own args alone: no nested arc, join, `let` or runtime arg. A tool is a step like a verb, so a model
+ * that means a verdict is never steered into a call by the reply's first key.
+ */
+export function verdictSchema(catalog:VerbRegistry, tools:{ [property:string]:JsonSchema } = {}):JsonSchema {
+	const steps = catalog.list().map((spec):JsonSchema => {
+		const args = Object.entries(spec.args).map(([key, arg]) => ({ key, kind: arg.kind, isRequired: !isOptional(arg) }));
+		return {
+			type: 'object',
+			additionalProperties: false,
+			required: ['verb', ...args.filter(({ isRequired }) => isRequired).map(({ key }) => key)],
+			properties: { verb: { const: spec.name }, ...Object.fromEntries(args.map(({ key, kind }) => [key, argSchema(kind, constraintAt(spec, key), {})])) },
+		};
+	});
+	const calls = Object.entries(tools).map(([name, parameters]) => toolStep(name, parameters));
+	return { type: 'object', additionalProperties: false, required: ['steps'], properties: { steps: { type: 'array', minItems: 1, maxItems: MAX_VERDICT_STEPS, items: { anyOf: [...steps, ...calls] } } } };
+}
+
+/** One tool called as a step: `{"verb":"screenshot","from":"west"}`. The tool's own parameters sit beside `verb`. */
+function toolStep(name:string, parameters:JsonSchema):JsonSchema {
+	const properties = parameters.properties ?? {};
+	if ('verb' in properties) {
+		throw new Error(`tool ${name}: a parameter called 'verb' cannot sit beside the step's own`);
+	}
+	return { type: 'object', additionalProperties: false, required: ['verb', ...(parameters.required ?? [])], properties: { verb: { const: name }, ...properties } };
+}
+
 /** Built-in tools a help line might name. A line may name one only when this thought offers it. */
 const DOC_TOOLS = ['recall', 'observe', 'earshot', 'see_map'];
 

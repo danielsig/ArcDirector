@@ -3,7 +3,7 @@ import { STOCK_COLLECTIVE_VERB_DEFS, type StockCollectiveVerb } from '../collect
 import { STOCK_GAMEMASTER_VERB_DEFS, type StockGamemasterVerb } from '../character/gamemaster-verbs.js';
 import { meet, type ArgConstraint, type ArgPath } from './constraints.js';
 import { SayTone } from '../mind/talk.js';
-import { Channel } from './Channel.js';
+import { Channel, type ChannelTest, type FreeChannels } from './Channel.js';
 import { mapValues } from '../utils/collections.js';
 
 /**
@@ -129,14 +129,58 @@ export const GROUP_VERB = 'group';
  */
 export const TEST_VERB = 'test';
 
-/** The channel `spec` holds while it runs: `body` unless it says. */
-export function channelOf(spec:Pick<VerbDef, 'channel'> | undefined):Channel {
-	return spec?.channel ?? Channel.Body;
+/** The channel `spec` holds while it runs: `body` unless it says; for a test, the first it takes with every channel free. */
+export function channelOf(spec:Pick<VerbDef, 'channels'> | undefined):Channel {
+	const channels = spec?.channels ?? Channel.Body;
+	return typeof channels !== 'function' ? channels : takenChannels(channels, () => true)?.[0] ?? Channel.None;
+}
+
+/**
+ * The channels `channels` takes if its step starts now, `isFree` saying which are: its one channel, or for a test the
+ * fewest that pass. Those it names are in the order it names them; turned off one by one from the last, each stays off
+ * while the test still holds, so the first named is the one taken (`c.leftHand || c.rightHand` takes the left). None
+ * while it must wait.
+ */
+export function takenChannels(channels:Channel | ChannelTest, isFree:(channel:Channel)=>boolean):Channel[] | undefined {
+	if (typeof channels !== 'function') {
+		return channels === Channel.None ? [] : isFree(channels) ? [channels] : undefined;
+	}
+	const named:Channel[] = [];
+	const off = new Set<Channel>();
+	const free = (channel:Channel):boolean => channel !== Channel.None && isFree(channel) && !off.has(channel);
+	// The channels a test names are those it reads, so a test is all it takes to say them.
+	const reader = new Proxy({}, { get: (target, channel) => {
+		if (typeof channel !== 'string') {
+			return undefined;
+		}
+		if (!named.includes(channel)) {
+			named.push(channel);
+		}
+		return free(channel);
+	} }) as FreeChannels;
+	if (!channels(reader)) {
+		return undefined;
+	}
+	// A test names more as others go off (`c.left || c.right` reads `right` only once `left` is off).
+	for (let i = 0; i < named.length; i++) {
+		off.add(named[i]!);
+		channels(reader);
+		off.clear();
+	}
+	for (const channel of [...named].reverse()) {
+		if (free(channel)) {
+			off.add(channel);
+			if (!channels(reader)) {
+				off.delete(channel);
+			}
+		}
+	}
+	return named.filter(free);
 }
 
 /** How much a step of `spec` changes the world ({@link VerbDef.impact}). A step no registry lists (a group) adds none. */
 export function impactOf(spec:VerbSpec | undefined):number {
-	return !spec ? 0 : spec.impact ?? (spec.endless ? 0.1 : channelOf(spec) === Channel.None ? 0 : 0.5);
+	return !spec ? 0 : spec.impact ?? (spec.endless ? 0.1 : spec.channels === Channel.None ? 0 : 0.5);
 }
 
 /** Whether `verb` runs without the body: free, beside a program under way. `when` only sets a reaction. */
@@ -144,7 +188,7 @@ export function isFree(verbs:VerbRegistry, verb:string):boolean {
 	return verb === 'when' || (!!verbs.get(verb) && channelOf(verbs.get(verb)) !== Channel.Body);
 }
 
-const TEST_SPEC:VerbSpec = { name: TEST_VERB, args: { watch: { kind: 'watch' } }, channel: Channel.None };
+const TEST_SPEC:VerbSpec = { name: TEST_VERB, args: { watch: { kind: 'watch' } }, channels: Channel.None };
 
 /** `if (cond) { arc } else { else }`: its arcs are part of the program it is in, as a group's are. */
 export const IF_VERB = 'if';
@@ -180,11 +224,13 @@ export interface VerbDef {
 	seen?:string | ((step:Step)=>string);
 	/**
 	 * The channel it holds while it runs: `body` (default: moving, fighting, using things), `voice` (`say`), one the game
-	 * adds (`hands`, to drink while walking), or none (`Channel.None`: `remember`, `law`, `wait`). A verb that
-	 * holds no body is free: an Arc of only such verbs runs beside the program under way, instead of replacing it. Steps
-	 * that run at once (`A while B`) take turns on a channel: one waits while another holds it.
+	 * adds (`hands`, to drink while walking), or none (`Channel.None`: `remember`, `law`, `wait`); or a test of
+	 * which it can run on (`(c) => c.body && (c.leftHand || c.rightHand)`, {@link ChannelTest}), never a list, which would
+	 * not say whether it needs all or one. A verb that holds no body is free: an Arc of only such verbs runs beside the
+	 * program under way, instead of replacing it. Steps that run at once (`A while B`) take turns on a channel: one waits
+	 * while another holds it.
 	 */
-	channel?:Channel;
+	channels?:Channel | ChannelTest;
 	/**
 	 * The `id` arg that may take several at once: a name as ever, or an expression that picks a list (`units`,
 	 * `others.nearby()`). For a list, the character first walks near the group (`withWorldVerbs` `groupWalk`) and then acts once, and the
@@ -213,7 +259,7 @@ export interface VerbDef {
 	 * How much a step of it changes the world, 0–1: how unsafe it is to replace that step mid-run. A rethink may wake a
 	 * mind only while what remains of its program has little impact (`rethinkingThreshold`), and an Arc whose steps had
 	 * much brings a thought at once (`retrospectThreshold`). Default ({@link impactOf}): 0.1 for an endless verb, 0 for one
-	 * that ends at once (`channel: Channel.None`), else 0.5.
+	 * that ends at once (`channels: Channel.None`), else 0.5.
 	 */
 	impact?:number;
 	/** It is written only at an Arc's own root, never inside another verb's arc. */
@@ -286,7 +332,7 @@ export class VerbRegistry {
 		return this;
 	}
 
-	private define(name:string, { args = {}, help, reply, seen, channel, groupArg, shorthandArg, endless, isRootOnly, impact, whenInside, cooldown, meanings, examples }:VerbDef):void {
+	private define(name:string, { args = {}, help, reply, seen, channels, groupArg, shorthandArg, endless, isRootOnly, impact, whenInside, cooldown, meanings, examples }:VerbDef):void {
 		const specs = mapValues(args, (arg) => (typeof arg === 'string' ? { kind: arg } : arg));
 		if (groupArg && argBase(specs[groupArg]?.kind) !== 'id') {
 			throw new Error(`verb ${name}: group arg '${groupArg}' is not an id arg`);
@@ -313,7 +359,7 @@ export class VerbRegistry {
 				throw new Error(`verb ${name}: arg '${key}' is the runtime's, a ${argBase(runtime.kind)}`);
 			}
 		}
-		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channel !== undefined ? { channel } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(isRootOnly ? { isRootOnly } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(cooldown ? { cooldown } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
+		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channels !== undefined ? { channels } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(isRootOnly ? { isRootOnly } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(cooldown ? { cooldown } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
 	}
 
 	/** Full catalog. Nested unit / loop / law arcs may name verbs this kit does not grant the thinker. */
@@ -496,25 +542,25 @@ export const STOCK_VERB_DEFS = {
 	drop: { args: { item: 'id', to: 'id?' }, impact: 0.8 },
 	give: { args: { item: 'id', to: 'id', quantity: 'number?' }, help: 'goes to them first. to buy or sell, use offer', reply: true, seen: 'giving {item} to {to}', impact: 0.8 },
 	examine: { args: { target: 'id' } },
-	say: { args: { text: 'text', to: 'id?', as: { kind: 'string?', names: Object.values(SayTone) } }, help: 'one short sentence; {code} in its text is read when it is said: say("I see {count(others.filter("Wolf"))} wolves")', reply: true, channel: Channel.Voice, groupArg: 'to', shorthandArg: 'as', impact: 0.3 },
-	wait: { args: { seconds: { kind: 'number?', min: 0 }, until: 'watch?' }, help: 'until fails if not met within seconds (default 20)', channel: Channel.None, impact: 0.2 },
-	pass: { args: {}, help: 'keeps your current program; reply pass() when nothing needs to change', channel: Channel.None },
+	say: { args: { text: 'text', to: 'id?', as: { kind: 'string?', names: Object.values(SayTone) } }, help: 'one short sentence; {code} in its text is read when it is said: say("I see {count(others.filter("Wolf"))} wolves")', reply: true, channels: Channel.Voice, groupArg: 'to', shorthandArg: 'as', impact: 0.3 },
+	wait: { args: { seconds: { kind: 'number?', min: 0 }, until: 'watch?' }, help: 'until fails if not met within seconds (default 20)', channels: Channel.None, impact: 0.2 },
+	pass: { args: {}, help: 'keeps your current program; reply pass() when nothing needs to change', channels: Channel.None },
 	instead: { args: { arc: 'arc' }, help: 'drops your running program for these steps; at the root of a reply only' },
-	remember: { args: { content: 'text', tags: 'string[]?' }, channel: Channel.None },
-	think: { args: { about: 'text?' }, channel: Channel.None },
-	set_goal: { args: { goal: 'text', priority: 'number?' }, seen: 'thinking', channel: Channel.None },
-	drop_goal: { args: { goal: 'text?' }, seen: 'thinking', channel: Channel.None },
-	finish_goal: { args: { goal: 'text?' }, help: 'it is done', seen: 'thinking', channel: Channel.None },
-	set_identity: { args: { role: 'string?', traits: 'string[]?', who: 'id?' }, seen: 'thinking', channel: Channel.None },
-	watch: { args: { name: 'string', expr: 'expr' }, channel: Channel.None },
-	unwatch: { args: { name: 'string' }, channel: Channel.None },
-	focus: { args: { expr: 'expr' }, channel: Channel.None },
-	unfocus: { args: { expr: 'expr' }, channel: Channel.None },
+	remember: { args: { content: 'text', tags: 'string[]?' }, channels: Channel.None },
+	think: { args: { about: 'text?' }, channels: Channel.None },
+	set_goal: { args: { goal: 'text', priority: 'number?' }, seen: 'thinking', channels: Channel.None },
+	drop_goal: { args: { goal: 'text?' }, seen: 'thinking', channels: Channel.None },
+	finish_goal: { args: { goal: 'text?' }, help: 'it is done', seen: 'thinking', channels: Channel.None },
+	set_identity: { args: { role: 'string?', traits: 'string[]?', who: 'id?' }, seen: 'thinking', channels: Channel.None },
+	watch: { args: { name: 'string', expr: 'expr' }, channels: Channel.None },
+	unwatch: { args: { name: 'string' }, channels: Channel.None },
+	focus: { args: { expr: 'expr' }, channels: Channel.None },
+	unfocus: { args: { expr: 'expr' }, channels: Channel.None },
 	if: { args: { cond: 'arc', arc: 'arc', else: 'arc?' }, impact: 0 },
 	when: { args: { watch: 'watch', arc: 'arc', times: 'number?', until: 'watch?', rearm: 'number?' }, help: `this job's interrupt from where it is written; runs without you`, impact: 0 },
 	loop: { args: { arc: 'arc', through: 'watch?', until: 'watch?', times: 'number?', unbreakable: 'duration?' }, help: 'repeats until a round fails. In a when or law, it stops once the trigger is false; unbreakable=true goes on to its end, unbreakable=N for N rounds first, unbreakable=10s for 10s (on follow too)', impact: 0.1 },
-	law: { args: { who: 'expr?', watch: 'watch', arc: { kind: 'arc', not: ['law'] }, name: 'law?', times: 'number?', until: 'watch?', rearm: 'number?' }, help: 'standing reaction until unlaw; runs without you', channel: Channel.None },
-	unlaw: { args: { name: 'law' }, help: 'drops that law', channel: Channel.None },
+	law: { args: { who: 'expr?', watch: 'watch', arc: { kind: 'arc', not: ['law'] }, name: 'law?', times: 'number?', until: 'watch?', rearm: 'number?' }, help: 'standing reaction until unlaw; runs without you', channels: Channel.None },
+	unlaw: { args: { name: 'law' }, help: 'drops that law', channels: Channel.None },
 	// Its choices are named args of their own; `arc/choose.ts` reads them.
 	choose: { args: { goal: 'text' }, help: 'a fast model picks one by name each run; loop it to keep picking', impact: 0 },
 	offer: { args: { to: 'id?', give: 'bundle?', get: 'bundle?' }, help: 'goes to them first if out of earshot. each side as {"Egg":12, "Milk":3}, items and gold only. if they offer that or better, both move at once; else it waits for their answer. no to: offered to anyone', reply: true, impact: 0.8 },

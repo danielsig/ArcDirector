@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Time, mergeParts, tube, type GameObject, type PosedPart } from '@arc-director/kindling';
+import { mergeParts, tube, type GameObject, type PosedPart } from '@arc-director/kindling';
 import type { NamingText } from 'arc-director';
 import { range } from 'arc-director/utils';
 import { BoxCollider, idOf } from '../../engine/components';
@@ -77,10 +77,10 @@ export class Campfire extends Chest {
 		}
 		if (on.id !== this.cooking) {
 			this.cooking = on.id;
-			this.since = Time.time;
+			this.since = this.gameObject.world!.time;
 		}
 		const next = cookingOf(on);
-		if (next && Time.time - this.since >= next.seconds) {
+		if (next && this.gameObject.world!.time - this.since >= next.seconds) {
 			const turned = instantiateDef(getDef(next.into), on.count);
 			bag.contents[0] = turned;
 			this.cooking = turned.id;

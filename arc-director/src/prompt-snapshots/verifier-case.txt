@@ -1,0 +1,122 @@
+# request 1
+model: "fake"
+responseFormat: {
+	"name": "reply",
+	"schema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": [
+			"steps"
+		],
+		"properties": {
+			"steps": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 12,
+				"items": {
+					"anyOf": [
+						{
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"verb",
+								"text"
+							],
+							"properties": {
+								"verb": {
+									"const": "criteria"
+								},
+								"text": {
+									"type": "string"
+								}
+							}
+						}
+					]
+				}
+			}
+		}
+	},
+	"strict": true
+}
+enableReasoning: true
+reasoningBudget: 256
+thread: "Verifier (verifier of Gamemaster)"
+
+## system
+You check that what was asked gets done. You only judge.
+criteria(text): what the world must be like once the request is done, naming each thing it is about and how it stands now.
+
+## user
+Gamemaster was asked:
+	Player: "Put a bench by the well."
+What are the criteria?
+
+# request 2
+model: "fake"
+responseFormat: {
+	"name": "reply",
+	"schema": {
+		"type": "object",
+		"additionalProperties": false,
+		"required": [
+			"steps"
+		],
+		"properties": {
+			"steps": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 12,
+				"items": {
+					"anyOf": [
+						{
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"verb"
+							],
+							"properties": {
+								"verb": {
+									"const": "approve"
+								}
+							}
+						},
+						{
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"verb",
+								"what"
+							],
+							"properties": {
+								"verb": {
+									"const": "fix"
+								},
+								"what": {
+									"type": "string"
+								},
+								"where": {
+									"type": "string"
+								}
+							}
+						}
+					]
+				}
+			}
+		}
+	},
+	"strict": true
+}
+enableReasoning: true
+reasoningBudget: 256
+thread: "Verifier (verifier of Gamemaster)"
+
+## system
+You check that what was asked gets done. You only judge.
+approve() if the world meets the criteria; else fix(what, where) for each thing still to do.
+
+## user
+Gamemaster was asked:
+	Player: "Put a bench by the well."
+Criteria: a Bench stands by the Well
+Round 1 of 5.
+Are the criteria met now? Judge the world, not the plan.

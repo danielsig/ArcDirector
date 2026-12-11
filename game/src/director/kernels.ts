@@ -1,4 +1,4 @@
-import { Time, type GameObject, type XZ } from '@arc-director/kindling';
+import { type GameObject, type XZ } from '@arc-director/kindling';
 import {
 	dummyEntity,
 	RESERVED_TAGS,
@@ -95,7 +95,7 @@ const frameLandmarks = new WeakMap<DemoWorld, { time:number; landmarks:Landmark[
 /** What counts as a landmark in `world` this frame, and where it stands: no character, nothing to pick up. */
 function landmarksOf(world:DemoWorld):Landmark[] {
 	const known = frameLandmarks.get(world);
-	if (known?.time === Time.time) {
+	if (known?.time === world.time) {
 		return known.landmarks;
 	}
 	const landmarks = world.objects
@@ -105,7 +105,7 @@ function landmarksOf(world:DemoWorld):Landmark[] {
 				&& ['tree', 'waterfall', 'boulder', 'pillar', 'building', 'room', 'bridge'].some((t) => tags.includes(t));
 		})
 		.map((go) => ({ go, at: { x: go.transform.position.x, z: go.transform.position.z } }));
-	frameLandmarks.set(world, { time: Time.time, landmarks });
+	frameLandmarks.set(world, { time: world.time, landmarks });
 	return landmarks;
 }
 
@@ -135,7 +135,7 @@ const frameScans = new WeakMap<DemoWorld, { time:number; scan:Scan }>();
 
 function scanOf(world:DemoWorld):Scan {
 	const known = frameScans.get(world);
-	if (known?.time === Time.time) {
+	if (known?.time === world.time) {
 		return known.scan;
 	}
 	const scan:Scan = { characters: [], items: [], places: new Map() };
@@ -154,7 +154,7 @@ function scanOf(world:DemoWorld):Scan {
 			scan.places.set(idOf(go), go);
 		}
 	}
-	frameScans.set(world, { time: Time.time, scan });
+	frameScans.set(world, { time: world.time, scan });
 	return scan;
 }
 
@@ -177,7 +177,7 @@ export function kernelsOf(
 	const scan = scanOf(world);
 	const others:ExprEntity[] = [];
 	for (const go of scan.characters) {
-		if (go !== character && !(hidePlayer && go === player && !alarmActive(go, Time.time)) && isLiving(go)) {
+		if (go !== character && !(hidePlayer && go === player && !alarmActive(go)) && isLiving(go)) {
 			others.push(entityOf(go, extraTags?.(go)));
 		}
 	}
@@ -313,7 +313,7 @@ export function scanWorld(host:GameHost):void {
 		if (go.getComponent(Celebrating)) {
 			return;
 		}
-		if (bubble.text && Time.time >= bubble.until) {
+		if (bubble.text && host.world.time >= bubble.until) {
 			bubble.text = '';
 		}
 	});

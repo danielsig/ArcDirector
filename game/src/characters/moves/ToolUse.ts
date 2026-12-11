@@ -1,7 +1,7 @@
 import { Reading } from '../Reading';
 import { Seated } from '../Seated';
 import { heldMap } from '../../render/tool-fx';
-import { THREE, MeshRenderer, Time, closeHand, humanBone, palmOf, reach, type Hand, Celebrating, SpeechBubble, HeldProps, UP, frameOf, heightOf, PoseMove } from './pose-body';
+import { THREE, MeshRenderer, closeHand, humanBone, palmOf, reach, type Hand, Celebrating, SpeechBubble, HeldProps, UP, frameOf, heightOf, PoseMove } from './pose-body';
 
 /**
  * How a free hand shows a tool being called, while nothing else needs the arm: where it goes from the head (fractions
@@ -45,7 +45,8 @@ export class ToolUse extends PoseMove {
 				const hand = this.freeHand();
 				const palm = root && hand ? palmOf(root, hand) : null;
 				const head = root && humanBone(root, 'head');
-				if (this._tool !== shown || !palm || !head) {
+				// A body taken out of the world still has bones where it stood, so the map would stay there.
+				if (this._tool !== shown || !this.go.world || !palm || !head) {
 					return null;
 				}
 				return { palm, eyes: head.getWorldPosition(new THREE.Vector3()), weight: shown.weight };
@@ -113,7 +114,7 @@ export class ToolUse extends PoseMove {
 	private armsBusy():boolean {
 		const bubble = this.go.getComponent(SpeechBubble);
 		return this.body.movesBusy()
-			|| (!!bubble?.text && Time.time < bubble.until)
+			|| (!!bubble?.text && this.go.world!.time < bubble.until)
 			|| !!this.go.getComponent(Seated)?.held
 			|| !!this.go.getComponent(Reading)?.active
 			|| !!this.go.getComponent(Celebrating)?.enabled;

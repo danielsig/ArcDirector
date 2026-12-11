@@ -1,6 +1,6 @@
-import { BoxCollider, GameObject, Time, distanceXZ, inBounds } from '@arc-director/kindling';
+import { BoxCollider, GameObject, distanceXZ, inBounds } from '@arc-director/kindling';
 import { CharacterMotor } from '../../characters/CharacterMotor';
-import { parseArc, type ArcDirector, TalkInstructions, type CollectiveSpec, type Goal, type LawSpec, type MemoryDraft, type RegionSpec, type SpeechUtterance, type TalkStyle, wordsOf } from 'arc-director';
+import { Character, parseArc, type ArcDirector, TalkInstructions, type CollectiveSpec, type Goal, type LawSpec, type MemoryDraft, type RegionSpec, type SpeechUtterance, type TalkStyle, wordsOf } from 'arc-director';
 import { clamp, sum } from 'arc-director/utils';
 import { Confine } from '../../characters/Confine';
 import { Leash } from '../../characters/Leash';
@@ -390,8 +390,8 @@ function briefParty(host:GameHost):void {
 	}
 	const state = host.sceneState<Crawl>();
 	const before = state.briefed;
-	const since = at === before?.step ? before.since : Time.time;
-	const stalled = Time.time - since >= STALL_SECONDS;
+	const since = at === before?.step ? before.since : host.world.time;
+	const stalled = host.world.time - since >= STALL_SECONDS;
 	if (leader === before?.leader && at === before.step && stalled === before.stalled) {
 		return;
 	}
@@ -716,7 +716,7 @@ function spawnExit(host:GameHost):void {
  */
 function leaveCrypt(host:GameHost):void {
 	const out = host.sceneState<Crawl>().leaving;
-	if (!out || out.at === null || Time.time < out.at) {
+	if (!out || out.at === null || host.world.time < out.at) {
 		return;
 	}
 	// Once: they are on their way.
@@ -787,7 +787,7 @@ function tickCrypt(host:GameHost):void {
 			go.getOrAddComponent(Celebrating).celebrateFor(cheer);
 		}
 	}
-	host.sceneState<Crawl>().leaving = { at: Time.time + cheer, ids: [] };
+	host.sceneState<Crawl>().leaving = { at: host.world.time + cheer, ids: [] };
 }
 
 export const DUNGEON_HOOKS:SceneHooks<GameHost> = { tick: tickCrypt, onSpoke, goals, canSeeInventoryOf: knowsCarried };
@@ -801,13 +801,14 @@ export function directDungeon(host:GameHost, director:ArcDirector<CharacterCtx, 
 		.withVerbs((v) => v
 			.add('set_status', {
 				args: { text: 'text', seconds: 'number?' },
+				runner: Character,
 				handler: ({ ctx, args }) => {
 					const label = args.text.trim().slice(0, 72);
 					if (!label) {
 						return { status: 'failed', verb: 'set_status', reason: 'nothing to show' };
 					}
 					const life = clamp(args.seconds ?? 6, 1, 60);
-					host.labels.set(idOf(ctx.character), { text: label, until: Time.time + life });
+					host.labels.set(idOf(ctx.character), { text: label, until: host.world.time + life });
 					return { status: 'ok', verb: 'set_status', reason: `${life}s` };
 				},
 			})

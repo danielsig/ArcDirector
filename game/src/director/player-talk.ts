@@ -1,4 +1,4 @@
-import { Time, distanceXZ, yawToForward, type GameObject } from '@arc-director/kindling';
+import { distanceXZ, yawToForward, type GameObject } from '@arc-director/kindling';
 import { showNamingText, type ArcResult, type SpeechUtterance, type VerbCall, sameWords } from 'arc-director';
 import { sortBy, upperFirst } from 'arc-director/utils';
 import { HumanBody, Named, idOf } from '../engine/components';
@@ -207,7 +207,7 @@ export function talkNames(host:GameHost, id:string):string[] {
 }
 
 export function pushChat(host:GameHost, speaker:string, text:string, to?:string, act?:HudChatLine['act']):void {
-	host.chat.push({ speaker, text, to, timestamp: Time.time, act });
+	host.chat.push({ speaker, text, to, timestamp: host.world.time, act });
 	if (host.chat.length > CHAT_CAP) {
 		host.chat.splice(0, host.chat.length - CHAT_CAP);
 	}

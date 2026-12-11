@@ -5,7 +5,7 @@ import { PART_BONES, type EmoteClip, type EmoteRow } from '../emote-rows';
 import { Reading } from '../Reading';
 import { Seated } from '../Seated';
 import { WALL_CLEARANCE, wayOf } from '../wall-spots';
-import { THREE, MeshRenderer, Time, Celebrating, isWalking, pointOn, PoseMove, type GameObject, type XZ } from './pose-body';
+import { THREE, MeshRenderer, Celebrating, isWalking, pointOn, PoseMove, type GameObject, type XZ } from './pose-body';
 
 /** An emote to show: its row, whom or what it is aimed at, and the way it must face (its back to a wall). */
 export interface EmoteCue {
@@ -70,7 +70,7 @@ export class EmoteMove extends PoseMove {
 		const play:LayerClip = { ...main, only, loop: seconds > length || !!cue.isWaiting };
 		const enter = cue.isResumed ? 0 : this.lengthOf(row.enter);
 		this._leaving.delete(part);
-		this._cues.set(part, { ...cue, fade: main.fade ?? 0, ...enter > 0 ? { next: { at: Time.time + enter, play } } : {} });
+		this._cues.set(part, { ...cue, fade: main.fade ?? 0, ...enter > 0 ? { next: { at: this.go.world!.time + enter, play } } : {} });
 		this.layer(part, enter > 0 ? { ...row.enter!, only } : play);
 		return seconds;
 	}
@@ -84,7 +84,7 @@ export class EmoteMove extends PoseMove {
 		this._cues.delete(part);
 		const exit = this.lengthOf(cue.row.exit);
 		if (exit > 0 || cue.fade > 0) {
-			this._leaving.set(part, Time.time + (exit || cue.fade));
+			this._leaving.set(part, this.go.world!.time + (exit || cue.fade));
 		}
 		this.layer(part, exit > 0 ? { ...cue.row.exit!, only: cue.row.only ?? PART_BONES[part] } : undefined);
 	}
@@ -92,7 +92,7 @@ export class EmoteMove extends PoseMove {
 	/** The body sets off: a pose of the whole of it ends. Whether it may walk yet, once it has got up. */
 	public rise():boolean {
 		this.end(EmotePart.Body);
-		return Time.time >= (this._leaving.get(EmotePart.Body) ?? 0);
+		return this.go.world!.time >= (this._leaving.get(EmotePart.Body) ?? 0);
 	}
 
 	/** Every part's ends: it fights, is hit, or falls. */
@@ -111,13 +111,13 @@ export class EmoteMove extends PoseMove {
 			this.drop();
 		}
 		for (const [part, at] of this._leaving) {
-			if (Time.time >= at) {
+			if (this.go.world!.time >= at) {
 				this._leaving.delete(part);
 				this.layer(part);
 			}
 		}
 		for (const [part, cue] of this._cues) {
-			if (cue.next && Time.time >= cue.next.at) {
+			if (cue.next && this.go.world!.time >= cue.next.at) {
 				this.layer(part, cue.next.play);
 				cue.next = undefined;
 			}

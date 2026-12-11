@@ -1,4 +1,4 @@
-import { Camera, resolveBody, Time, yawToForward, Rigidbody, type GameObject } from '@arc-director/kindling';
+import { Camera, resolveBody, yawToForward, Rigidbody, type GameObject } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { Appearance, HurtFlash, Vitals } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
@@ -48,7 +48,7 @@ export function applyHit(world:DemoWorld, striker:GameObject, hurt:GameObject, k
 	b.z += nz * shove;
 	resolveBody(world, hurt);
 	const flash = hurt.getOrAddComponent(HurtFlash);
-	flash.strike(nx * speed, nz * speed, Time.time);
+	flash.strike(nx * speed, nz * speed, world.time);
 	if (rb) {
 		rb.velocity.x = nx * speed;
 		rb.velocity.z = nz * speed;

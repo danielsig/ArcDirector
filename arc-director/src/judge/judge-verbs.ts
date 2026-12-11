@@ -1,0 +1,24 @@
+import { Channel } from '../arc/Channel.js';
+import { VerbRegistry, type VerbDef } from '../arc/stock-verbs.js';
+
+/**
+ * Every verdict a judge may write, a verb each, run by no runner: a judge's reply is read with them and never enacted.
+ * Each kind of judge is offered its own few.
+ */
+export const JUDGE_VERB_DEFS = {
+	approve: { args: {}, help: 'all is well', channels: Channel.None },
+	reject: { args: { part: 'number', why: 'text' }, help: 'that part may not run, and why in a few words', channels: Channel.None },
+	fix: { args: { what: 'text', where: 'id?' }, help: 'one thing still to do, and where', channels: Channel.None },
+	revert: { args: { commit: 'number', why: 'text' }, help: 'takes back that commit and every one after it', channels: Channel.None },
+	criteria: { args: { text: 'text' }, help: 'what the world must be like once the request is done', channels: Channel.None },
+} as const satisfies { readonly [verb:string]:VerbDef };
+
+export type JudgeVerb = keyof typeof JUDGE_VERB_DEFS;
+
+/** The verbs a Guard is on unless set: those that hand out what a game is balanced by, or change the world at once. */
+export const GUARDED_VERBS:readonly string[] = ['quest', 'give', 'item', 'hurt', 'spawn'];
+
+/** A registry of the verdicts `verbs`, for a judge's reply to be read with. */
+export function judgeVerbs(verbs:readonly JudgeVerb[]):VerbRegistry {
+	return new VerbRegistry().addAll(JUDGE_VERB_DEFS, ...verbs);
+}

@@ -1,4 +1,4 @@
-import { Time, Component, type XZ } from '@arc-director/kindling';
+import { Component, type XZ } from '@arc-director/kindling';
 import { Order } from '../engine/order';
 
 /** What ArcDirector asks of an NPC body: where to head, whom to face, and its cooldowns. The motor does the moving. */
@@ -8,11 +8,11 @@ export class NPCInput extends Component {
 	public destinationPoint:XZ | null = null;
 	public faceName:string | null = null;
 	public faceUntil = 0;
-	/** Next time `Time.time` this body may start a cast. */
+	/** Next time `world.time` this body may start a cast. */
 	public attackReadyTimestamp = 0;
-	/** Next time `Time.time` this body may start a heal. */
+	/** Next time `world.time` this body may start a heal. */
 	public healReadyTimestamp = 0;
-	/** Next time `Time.time` this body may raise its guard. */
+	/** Next time `world.time` this body may raise its guard. */
 	public blockReadyTimestamp = 0;
 
 	/**
@@ -21,7 +21,7 @@ export class NPCInput extends Component {
 	 */
 	public isReady(verb:string):boolean | undefined {
 		const at = verb === 'block' ? this.blockReadyTimestamp : verb === 'heal' ? this.healReadyTimestamp : undefined;
-		return at === undefined ? undefined : Time.time >= at;
+		return at === undefined ? undefined : this.gameObject.world!.time >= at;
 	}
 
 	/** Ready to cast and to heal again at once, whatever rest was left (a mana draught). */

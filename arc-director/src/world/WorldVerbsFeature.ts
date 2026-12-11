@@ -43,8 +43,8 @@ export type WorldVerbsOptions<TCtx = unknown> = {
 export class WorldVerbsFeature<TCtx = unknown> extends Feature<TCtx> {
 	private readonly _options:WorldVerbsOptions<TCtx> = {};
 	/** The stock handlers, and the world they were made for. */
-	private _handlers:{ world:HostWorld<unknown>; verbs:{ [verb:string]:VerbHandler<TCtx> } } | undefined;
-	private readonly _more = new Map<string, (tools:WorldVerbTools<TCtx>)=>VerbHandler<TCtx>>();
+	private _handlers:{ world:HostWorld<unknown>; verbs:{ [verb:string]:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> } } | undefined;
+	private readonly _more = new Map<string, (tools:WorldVerbTools<TCtx>)=>VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>>>();
 
 	public configure(options:WorldVerbsOptions<TCtx>):this {
 		Object.assign(this._options, defined(options));
@@ -56,21 +56,21 @@ export class WorldVerbsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A world verb of a feature's own, made of the stock ones' steps (`steal`), run as they are. */
-	public add(verb:string, make:(tools:WorldVerbTools<TCtx>)=>VerbHandler<TCtx>):this {
+	public add(verb:string, make:(tools:WorldVerbTools<TCtx>)=>VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>>):this {
 		this._more.set(verb, make);
 		this._handlers = undefined;
 		return this;
 	}
 
 	/** The stock handler for `verb`, where the world has the parts it runs on. */
-	public handler(verb:string):VerbHandler<TCtx> | undefined {
+	public getHandler(verb:string):VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> | undefined {
 		const director = this.director;
 		const world = director.world;
 		if (!world || missingPart(verb, world)) {
 			return undefined;
 		}
 		if (this._handlers?.world !== world) {
-			const verbs = worldVerbs<TCtx>({ director, world, mover: internalsOf(director).dispatcher.mover, more: this._more }) as { [verb:string]:VerbHandler<TCtx> };
+			const verbs = worldVerbs<TCtx>({ director, world, mover: internalsOf(director).dispatcher.mover, more: this._more }) as { [verb:string]:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> };
 			this._handlers = { world, verbs };
 		}
 		return this._handlers.verbs[verb];

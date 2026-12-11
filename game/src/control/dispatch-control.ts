@@ -1,4 +1,4 @@
-import { Rigidbody, Time, type GameObject } from '@arc-director/kindling';
+import { Rigidbody, type GameObject } from '@arc-director/kindling';
 import { formatArc, parseArc, showNamingText, type ArcResult } from 'arc-director';
 import { filterAiLog, type AiLogQuery, type AiLogRow, type CharacterList, type CharacterRow, type Command, type ReconnectResult } from '@arc-director/control';
 import type { Session } from '../engine/Session';
@@ -204,7 +204,7 @@ async function think(
 	if (!mind) {
 		throw new Error(`${id} has no mind to think with`);
 	}
-	const out = await mind.thinkNow({ now: Time.time, about, enact });
+	const out = await mind.thinkNow({ now: session.director.world.time, about, enact });
 	return {
 		mind: mind.id,
 		arc: out ? formatArc(out, mind.owner.verbs) : null,

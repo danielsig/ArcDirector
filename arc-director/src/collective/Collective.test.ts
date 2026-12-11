@@ -89,7 +89,8 @@ async function hiveOf(opts:{
 		.withPriorityMindQueue({ processInterval: 0 })
 		.withMind({ rethinkInterval: 100 })
 		.withIntervals({ watch: 0, think: 0 })
-		.addFake()
+		// Its mind writes nothing that runs, so what its units do is what a test orders.
+		.addFake({ chat: () => ({ content: '', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock()
 			.addStockCollective())
 		.withDefaultKit(COLLECTIVE_KIT)
@@ -227,7 +228,7 @@ describe('Collective chain', () => {
 		assert.equal(pike.collective, hive(director));
 		assert.ok(hive(director).laws.some((s) => s.name === 'follow'));
 		assert.deepEqual(pike.tags, ['Flank']);
-		assert.throws(() => hive(director).addCharacter('Mira'), /already a character, a collective or a gamemaster/);
+		assert.throws(() => hive(director).addCharacter('Mira'), /already a runner/);
 		director.dispose();
 	});
 
@@ -2105,9 +2106,9 @@ describe('transfers', () => {
 
 	it('keeps one namespace for characters and collectives', async () => {
 		const { director, release } = await stage();
-		assert.throws(() => director.addCharacter('DawnParty'), /already a character, a collective or a gamemaster/);
-		assert.throws(() => director.addCollective('Tom', {}), /already a character, a collective or a gamemaster/);
-		assert.throws(() => director.addCollective('Rivals', { characters: { Wisp: {} } }), /already a character, a collective or a gamemaster/);
+		assert.throws(() => director.addCharacter('DawnParty'), /already a runner/);
+		assert.throws(() => director.addCollective('Tom', {}), /already a runner/);
+		assert.throws(() => director.addCollective('Rivals', { characters: { Wisp: {} } }), /already a runner/);
 		release();
 		director.dispose();
 	});
@@ -2206,12 +2207,12 @@ describe('hearing', () => {
 		director.dispose();
 	});
 
-	it('a collective with no commander does not speak for itself', async () => {
-		const { director } = await stage({ Player: 10 });
+	it('a collective with no commander speaks through one of its units', async () => {
+		const { director } = await stage({ Player: 10, Mira: 11 });
 		const hive = director.collective('Hive')!;
 		const result = await hive.enact(parseArc('say(text=hi)', hive.verbs));
-		assert.equal(result.status === 'ok', false);
-		assert.match(showNamingText(result.reason ?? ''), /not a character in this scene; command one of your characters to say/);
+		assert.equal(result.status, 'ok', showNamingText(result.reason ?? ''));
+		assert.equal(hive.character('Mira')!.lastResult?.verb, 'say');
 		director.dispose();
 	});
 });
@@ -2460,12 +2461,11 @@ describe('what each character knows', () => {
 		const bob = director.character('Bob')!;
 		await director.character('Joe')!.enact(parseArc('say(text="A word, Bob.", to=Bob)', director.verbs));
 		await waitFor(() => !director.queue.isThinking('Bob'), 2000);
-		// Every model busy: its reply to Joe waits in line.
-		director.queue.mayThink = () => false;
+		// A queue that seldom starts a thought: its reply to Joe waits in line.
+		director.withPriorityMindQueue({ processInterval: 1e6 });
 		director.queue.enqueueMajor('Bob', true, 'HeardSpeech');
 		director.tick(6);
 		assert.equal(bob.thinksForItself, true, 'its thought is due: it stays');
-		director.queue.mayThink = undefined;
 		director.dispose();
 	});
 
@@ -2576,17 +2576,108 @@ describe('a collective with no commander', () => {
 		director.dispose();
 	});
 
-	it('is offered only its own verbs and wait, yet still issues the rest', async () => {
-		const director = await hiveOf();
-		const hive = director.collective('Hive')!;
+	/** A hive of Mira, Tomas and Ada on a line (Wolf at 10), whose `attack` holds while `held` says, else ends as `result`. */
+	async function attackers(opts:{ held?:(id:string)=>boolean; result?:ArcResult; pickUnit?:CollectiveSpec<Ctx>['pickUnit']; fallen?:string } = {}) {
+		const at:{ [id:string]:number } = { Mira: 0, Tomas: 8, Ada: 6, Wolf: 10 };
+		const attacks:string[] = [];
+		const director = await new ArcDirector<Ctx>()
+			.withWorld({ ...OPEN_WORLD, hasFallen: (id) => id === opts.fallen, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: [at[id as string] ?? 0, 0], facing: [0, 1] }) } })
+			.addFake({ chat: () => ({ content: '', toolCalls: [] }) })
+			.withVerbs((v) => v.addStock()
+				.addStockCollective()
+				.add('attack', { args: { target: 'id' } }))
+			.withDefaultKit({ verbs: [...COLLECTIVE_KIT.verbs, 'attack'] })
+			.withKernels(kernels())
+			.withContext((id) => ({ id }))
+			.onVerb((call) => {
+				if (call.verb !== 'attack') {
+					return { status: 'ok', verb: call.verb };
+				}
+				attacks.push(call.character.id);
+				return opts.held?.(call.character.id) ? call.wait(Number.MAX_SAFE_INTEGER) : opts.result ?? { status: 'ok', verb: call.verb };
+			})
+			.addCollective('Hive', {
+				mind: { rethinkingThreshold: 0 },
+				pickUnit: opts.pickUnit,
+				characters: { Mira: {}, Tomas: {}, Ada: {} },
+			})
+			.connect();
+		return { director, hive: hive(director), attacks };
+	}
+
+	it('is offered its units\' verbs, but none that no unit of it has', async () => {
+		const { director, hive } = await attackers();
+		for (const character of hive.characters) {
+			character.kit = { verbs: ['go_to', 'say'] };
+		}
 		const offered = hive.activeVerbs();
-		assert.equal(offered.has('go_to'), false);
-		assert.equal(offered.has('say'), false);
-		assert.ok(offered.has('wait') && offered.has('command'));
-		const arc = parseArc('command(who=units, arc=go_to(Keep))', offered);
-		assert.equal(arc[0].verb, 'command');
-		hive.commander = hive.character('Mira')!;
-		assert.ok(hive.activeVerbs().has('go_to'));
+		assert.ok(offered.has('go_to') && offered.has('say') && offered.has('wait') && offered.has('command'));
+		assert.equal(offered.has('attack'), false);
+		director.dispose();
+	});
+
+	it('runs a verb only its units have as a command to the idle one nearest its target', async () => {
+		const { director, hive, attacks } = await attackers({ held: (id) => id === 'Tomas' });
+		hive.command([hive.character('Tomas')!], parseArc('attack(Wolf)', hive.verbs));
+		await waitFor(() => attacks.length === 1);
+		const result = await hive.enact(parseArc('attack(Wolf)', hive.activeVerbs()));
+		assert.equal(result.status, 'ok', showNamingText(result.reason ?? ''));
+		assert.deepEqual(attacks, ['Tomas', 'Ada'], 'Tomas is nearer, but busy');
+		director.dispose();
+	});
+
+	it('takes the unit\'s result as its step\'s, so a chain goes on as it reads', async () => {
+		const { director, hive, attacks } = await attackers({ result: { status: 'failed', verb: 'attack', reason: 'no blade' } });
+		const result = await hive.enact(parseArc('attack(Wolf) && attack(Wolf)', hive.activeVerbs()));
+		assert.equal(result.status, 'failed');
+		assert.match(showNamingText(result.reason ?? ''), /no blade/);
+		assert.deepEqual(attacks, ['Tomas'], 'the second never runs');
+		director.dispose();
+	});
+
+	it('hands a step to the unit its pickUnit picks, or fails it when that picks none', async () => {
+		let pick = 'Mira';
+		const { director, hive, attacks } = await attackers({ pickUnit: (step, able) => able.find((c) => c.id === pick) });
+		assert.equal((await hive.enact(parseArc('attack(Wolf)', hive.activeVerbs()))).status, 'ok');
+		pick = 'Nobody';
+		assert.equal((await hive.enact(parseArc('attack(Wolf)', hive.activeVerbs()))).status, 'failed');
+		assert.deepEqual(attacks, ['Mira']);
+		director.dispose();
+	});
+
+	it('fails a verb none of its units can run now, and says so', async () => {
+		const { director, hive, attacks } = await attackers({ fallen: 'Ada' });
+		hive.character('Mira')!.kit = { verbs: ['go_to'] };
+		hive.character('Tomas')!.kit = { verbs: ['go_to'] };
+		const result = await hive.enact(parseArc('attack(Wolf)', hive.activeVerbs()));
+		assert.equal(result.status, 'failed');
+		assert.equal(showNamingText(result.reason ?? ''), 'none of your units can attack now');
+		assert.deepEqual(attacks, []);
+		director.dispose();
+	});
+
+	it('is offered a host verb written for any runner, on a channel the game adds, and runs it itself', async () => {
+		const researched:string[] = [];
+		const director = await new ArcDirector<Ctx>()
+			.withPriorityMindQueue({ processInterval: 0 })
+			.withIntervals({ watch: 0, think: 0 })
+			.addFake()
+			.withVerbs((v) => v.addStock()
+				.addStockCollective()
+				.add('research', { args: { topic: 'string' }, help: 'studies a topic', channels: 'research', handler: (call) => {
+					researched.push(`${call.runner.id}: ${call.args.topic}`);
+					return { status: 'ok', verb: call.verb };
+				} }))
+			.withDefaultKit(COLLECTIVE_KIT)
+			.withKernels(kernels())
+			.onVerb(({ verb }) => ({ status: 'ok', verb }))
+			.addCollective('Guild', { kit: { verbs: [...COLLECTIVE_KIT.verbs, 'research'] }, characters: { Mira: {} } })
+			.connect();
+		const guild = director.collective('Guild')!;
+		assert.ok(guild.activeVerbs().has('research'));
+		const result = await guild.enact(parseArc('research(Ironworking)', guild.activeVerbs()));
+		assert.equal(result.status, 'ok');
+		assert.deepEqual(researched, ['Guild: Ironworking']);
 		director.dispose();
 	});
 

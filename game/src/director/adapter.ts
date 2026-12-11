@@ -34,9 +34,10 @@ import { mindsOf, type Scene } from '../scenes/scene';
 import type { HudAiLogEntry, HudChatLine } from '../ui/hud-model';
 import type { AiLogRun } from '@arc-director/control';
 import { prefs, setPrefs, type Prefs } from '../prefs';
-import { aiLogRun, publishAiLog, pushLog } from './ai-log-sink';
+import { aiLogRun, pushLog } from './ai-log-sink';
 import { talkFace, SPEECH_LIFE } from './talk-attend';
 import { drawMap, landSize } from './map-view';
+import { SCREENSHOT_ARGS, shootWorld } from './screenshot';
 import type { CharacterCtx, SceneHooks } from './game-types';
 import { findObject, isLiving } from './names';
 import { EXPR_STRINGIFIERS, gameFunctions, kernelsOf, scanWorld } from './kernels';
@@ -46,7 +47,7 @@ import { emoteHost } from './emote-host';
 import { playerKit, verbGate } from './game-verbs';
 import { addHurt, onStruck } from './fight-verbs';
 import { gameWorld } from './game-world';
-import { forgetMadeDefs, getDef } from '../items/defs';
+import { getDef } from '../items/defs';
 import { itemID } from '../items/instance';
 import { draughtBehaviors } from '../items/potion';
 import { toolHelp } from '../kit/deposits/deposits';
@@ -230,6 +231,8 @@ export class GameHost {
 			})
 			.withEmotes(emoteHost(this))
 			.withMap({ draw: (who, view) => drawMap(this.world, who, view), far: landSize(this.world) })
+			// A picture of the world as drawn, for a mind or judge whose kit or `tools` name it.
+			.withScreenshot({ shoot: shootWorld(this.world), args: SCREENSHOT_ARGS })
 			.withKnowledge({ pages: () => this.scene.knowledge })
 			.onAbortArc(this.abortArc)
 			.onLog((entry) => pushLog(this, entry.name, entry.message, entry))
@@ -378,7 +381,6 @@ export class GameHost {
 		scanWorld(this);
 		this.syncHunger();
 		this.hooks.tick?.(this);
-		publishAiLog(this.log);
 	}
 
 	/** `dt` game seconds pass for the director; its minds think only where `isThinking` (the player's own steps go on either way). */
@@ -433,6 +435,5 @@ export class GameHost {
 	public dispose():void {
 		this._disposed = true;
 		this.arc?.dispose();
-		forgetMadeDefs();
 	}
 }

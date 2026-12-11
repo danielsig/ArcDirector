@@ -1,10 +1,12 @@
 import { Channel } from '../arc/Channel.js';
+import { MapHistory, type MapHistoryJSON } from './MapHistory.js';
 import { isArc, isCountMap, type Arc, type ArcResult, type Step, type StepArg } from '../arc/arc-types.js';
 import { argProblem } from '../arc/constraints.js';
 import { argBase, type ArgSpec, type VerbArgKind, type VerbArgMap, type VerbDef } from '../arc/stock-verbs.js';
 import { Gamemaster } from '../character/Gamemaster.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
+import { Collective } from '../collective/Collective.js';
 import { namingText, parseTextWithIDs, showNamingText, readTextWithIDs, type NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { CharacterSpec, RunnerCall } from '../director/director-types.js';
@@ -24,13 +26,13 @@ import { faceAt, FORMATION_PACES, formationOffsets, readFacing, stepToward, type
 import { groundAxes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
 import { createAt, findRoute, pointGoal, type RouteWorld } from './route.js';
-import { areaShape, baseSpot, brokenBy, defaultShapes, groundAt, liesWithin, pathOf, rectsOf, scatterGap, scatterOffsets, type BaseSpot, type Footing, type ShapeSource, type SpotAsk } from './placement.js';
+import { areaShape, baseSpot, brokenBy, defaultShapes, groundAt, isNearWay, liesWithin, pathOf, rectsOf, scatterGap, scatterOffsets, type BaseSpot, type Footing, type ShapeSource, type SpotAsk } from './placement.js';
 import { areaGround, Ground, renameBase, withGround, type GroundNames } from './points.js';
 import { SpotNet } from './SpotNet.js';
 import { add, distance, dot, sub, unit } from './vec.js';
-import { RESERVED_TAGS, type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
-import { Formation, PlacePart, PersonaPart, type BuildStep, type CharacterKind, type Facing, type Made, type PlaceRow, type Placement, type Repel, type Settled, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
-import { defined, mapValues, uniq } from '../utils/collections.js';
+import { RESERVED_TAGS, type HostWorld, type Outcome, type Pose, type Shape, type Vec } from './world-types.js';
+import { Formation, PlacePart, PersonaPart, type BuildStep, type CharacterKind, type Facing, type GroundPlace, type Made, type PlaceRow, type Placement, type Repel, type Settled, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
+import { defined, mapValues, uniq, uniqBy } from '../utils/collections.js';
 
 /** How many places beyond its sight a gamemaster with a vantage is told of. */
 const FARTHER = 8;
@@ -43,6 +45,9 @@ const SPOT_PACES = 10;
 /** Draws where each spot of the ground lies, so every game's spots lie alike. */
 const SPOT_SEED = seedOf('spots');
 
+/** Paces the middle of a built thing is looked for past the way it may stand by: none reaches farther from its middle. */
+const BUILT_REACH = 24;
+
 /** What a mind writes to place something by itself, which a runner without a body cannot be placed by. */
 const ME = 'me';
 
@@ -52,7 +57,12 @@ export interface WorldbuildingJSON {
 	last:{ readonly [name:string]:number };
 	/** The land plan's landmarks, by the names they were shown by. */
 	landmarks?:{ readonly [name:string]:number };
+	/** The map's history, where the host gives what changed. */
+	history?:MapHistoryJSON;
 }
+
+/** Commits of the map's history kept unless the options say. */
+const HISTORY_KEPT = 16;
 
 /** A list of names and words, read as `id`s are: in its writer's names. */
 const NAMES = { kind: 'string[]?', holdsIDs: true } as const satisfies ArgSpec;
@@ -110,6 +120,7 @@ const CHARACTER_MEANINGS = {
 	backstory: 'what a character remembers of its past',
 	carrying: 'what a character carries, as {"Egg":12}',
 	arc: 'the steps a character takes first, written in { }',
+	group: 'a group the characters join, one mind thinking for them all: the group of that name, else a new one. Those who want the same (a band, a household, a side) go in one group; leave it out only for one who wants things of its own',
 	like: 'who a character is inside, one of its templates',
 } as const;
 
@@ -119,7 +130,7 @@ export const WORLDBUILDING_VERB_DEFS = {
 		args: {
 			kind: 'string', as: 'string?', count: 'number?', through: NAMES, ...PLACE_ARGS,
 			formation: { kind: 'string?', names: Object.values(Formation) }, paces: 'number?', ...FACE_ARGS, ranks: { kind: 'number?', min: 1, integer: true },
-			role: 'string?', traits: 'string[]?', feeling: 'string?', backstory: 'text?', carrying: 'bundle?', arc: 'arc?',
+			role: 'string?', traits: 'string[]?', feeling: 'string?', backstory: 'text?', carrying: 'bundle?', arc: 'arc?', group: 'string?',
 		},
 		help: 'puts something new down',
 		meanings: { through: THROUGH_MEANING, ...PLACE_MEANINGS, formation: 'line, circle, block or scatter (spread out at random over the in/on/from thing)', paces: 'paces apart in a formation', ranks: 'rows of a block', ...FACE_MEANINGS, as: 'its name', count: 'how many', ...CHARACTER_MEANINGS },
@@ -132,33 +143,33 @@ export const WORLDBUILDING_VERB_DEFS = {
 			'spawn(Ring, in=Box)',
 			'spawn(Guard, against=[Gate, front]) stands in front of the Gate',
 		],
-		channel: Channel.None,
+		channels: Channel.None,
 	},
 	move: {
 		args: { thing: 'id', back: 'bool?', width: 'number?', depth: 'number?', ...PLACE_ARGS, ...FACE_ARGS },
 		help: 'puts a thing somewhere else, turns it, or resizes a building',
 		meanings: { back: 'true: where it was before its last move, as it stood (nothing else needed)', ...PLACE_MEANINGS, ...FACE_MEANINGS },
 		examples: ['move(Cart, by=Well) puts it beside the Well, wherever it stood', 'move(Cart, from=Well, toward=north, distance=4)', 'move(Cart, back=true)', 'move(Mill, width=8, depth=6) makes it 8 by 6 cells where it stands'],
-		channel: Channel.None,
+		channels: Channel.None,
 	},
 	copy: {
 		args: { thing: 'id', as: 'string?', ...PLACE_ARGS, ...FACE_ARGS },
 		help: 'a copy with what it holds',
 		meanings: { ...PLACE_MEANINGS, ...FACE_MEANINGS, as: 'its name' },
 		examples: ['copy(Cart, as=Cart2, from=Gate, toward=south, distance=2)'],
-		channel: Channel.None,
+		channels: Channel.None,
 	},
-	remove: { args: { thing: 'id' }, help: 'takes a thing or a character away', channel: Channel.None },
-	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'expands the map: open ground, width by depth cells, made where there was none (past the map\'s edge, through woods); bare grass, no walls or roof: dig(NorthField, width=10, depth=8, from=Well, toward=north, distance=12); dig(Yard, width=5, depth=4, in=NorthField)', channel: Channel.None },
+	remove: { args: { thing: 'id' }, help: 'takes a thing or a character away', channels: Channel.None },
+	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'expands the map: open ground, width by depth cells, made where there was none (past the map\'s edge, through woods); bare grass, no walls or roof: dig(NorthField, width=10, depth=8, from=Well, toward=north, distance=12); dig(Yard, width=5, depth=4, in=NorthField)', channels: Channel.None },
 	furnish: {
 		args: { place: 'string[]', part: { kind: 'string?', names: Object.values(PlacePart) } },
 		help: 'new furniture for a building or room, part=outside its grounds only: furnish(Hut, part=outside); furnish(HutBedroom)',
-		channel: Channel.None,
+		channels: Channel.None,
 	},
 	clear: {
 		args: { place: 'string[]', except: 'string[]?' },
 		help: 'takes the furniture out of a building or room but for the except kinds: clear(HutBedroom); clear([Hut, Mill], except=[Bed])',
-		channel: Channel.None,
+		channels: Channel.None,
 	},
 } as const satisfies { [verb:string]:VerbDef };
 
@@ -176,6 +187,8 @@ export interface WorldbuildingOptions<TCtx = unknown> {
 	 * zones and a grid zone's lots are places the other verbs put things by.
 	 */
 	land?:LandSurveyOptions;
+	/** Commits of the map's history kept, where the host's `commit` gives what changed. Default 16. */
+	historyKept?:number;
 }
 
 /** A change to make: what the host did, the IDs it made, and what its maker is told besides. Its `undo` leaves what `kept` names of them. */
@@ -250,12 +263,16 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** What each mind is told in its next thought of the kinds it spawned ({@link SpawnKind.afterSpawn}), by the mind. */
 	private readonly _afterSpawn = new Map<string, Set<string>>();
 	private _changed = false;
+	/** Each builder's changes since its building was last at rest ({@link Feature.buildEnded}). */
+	private readonly _unsettled = new Map<ArcRunner<TCtx>, BuildStep[]>();
 	/** A journal was loaded and is not replayed yet ({@link replayJournal}). */
 	private _isReplayDue = false;
 	/** The signal every replayed step runs with: what other features report as one is in the journal already, made now or later. */
 	private readonly _replay = new AbortController().signal;
 	/** The land plan, when the options give one. */
 	private _land:LandSurvey | undefined;
+	/** The map's history: a commit for each tick the host says what changed. */
+	private _history = new MapHistory(HISTORY_KEPT);
 
 	/** Every change still standing, oldest first. */
 	public get journal():readonly BuildStep[] {
@@ -313,6 +330,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public configure(host:Worldbuilding<unknown, TCtx>, options:WorldbuildingOptions<TCtx>):this {
 		this._host = host;
 		this._options = { ...this._options, ...defined(options) };
+		this._history = new MapHistory(this._options.historyKept ?? HISTORY_KEPT);
 		const spots = this._options.spots ?? SPOT_PACES;
 		if (!Number.isInteger(spots) || spots < 4) {
 			throw new Error(`withWorldbuilding: spots must be a whole number of 4 or more, not ${spots}`);
@@ -324,8 +342,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			steps: () => this._journal,
 			isTaken: (name) => this.isNameTaken(name),
 			isClear: (kind, id, pose, params) => this.isClear(kind, id, pose, params),
-			// A thing, made or the game's: no person, and none of the land's own lines, which have no name.
-			isBuiltAt: (point, reach) => this.standingNear(this.director.world!, point, reach, new Set()).some((one) => one.id !== undefined && !one.tags.includes(RESERVED_TAGS.character)),
+			isBuiltAlong: (from, to, reach) => this.isBuiltAlong(from, to, reach),
 		});
 		return this;
 	}
@@ -347,7 +364,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		};
 		const params = this.paramArgs();
 		this.director.withVerbs((v) => {
-			const defs:{ readonly [name:string]:Omit<VerbDef, 'args' | 'channel'> & { args:VerbArgMap; channel:typeof Channel.None } } = WORLDBUILDING_VERB_DEFS;
+			const defs:{ readonly [name:string]:Omit<VerbDef, 'args'> & { args:VerbArgMap } } = WORLDBUILDING_VERB_DEFS;
 			for (const [name, def] of Object.entries(defs)) {
 				if (given[name as keyof typeof given]) {
 					v.add(name, { ...def, ...name === 'spawn' ? this.spawnShape(def.args, def.meanings ?? {}, params) : {}, handler: (call:RunnerCall<TCtx>) => this.run(call) });
@@ -369,7 +386,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const characters = kinds.filter((one) => one.type === 'character');
 		const templates = characters.length > 0 ? Object.keys(this._host.getTemplates?.() ?? {}) : [];
 		const through = this.hasRunning() ? ['through'] : [];
-		const parts = new Set<string>([...through, ...characters.length > 0 ? ['arc'] : [], ...templates.length > 0 ? ['like'] : [], ...characters.flatMap((kind) => kind.varies ?? [])]);
+		const parts = new Set<string>([...through, ...characters.length > 0 ? ['arc', 'group'] : [], ...templates.length > 0 ? ['like'] : [], ...characters.flatMap((kind) => kind.varies ?? [])]);
 		const isOffered = (key:string):boolean => (!(key in CHARACTER_MEANINGS) && key !== 'through') || parts.has(key);
 		const { kind, through: path, as, count, arc, ...more } = Object.fromEntries(Object.entries(args).filter(([key]) => isOffered(key))) as VerbArgMap;
 		return {
@@ -410,7 +427,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			? args.name === name
 			: verb === 'copy'
 				? (as ? as === name : base === String(args.thing).replace(/\d+$/, ''))
-				: verb === 'spawn' && (name === kind || (as
+				: verb === 'spawn' && (name === kind || str(args.group as JsonValue) === name || (as
 					? as === name || (base === as && Number(args.count) > 1)
 					: base === kind || base === `${String(args.in)}${kind}`));
 	}
@@ -429,11 +446,15 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** What `mind` reads of the places and of the kinds `spawn` puts down, and what each takes, when its runner may build. */
 	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+		// How to build, for who may and has a verb to: not a mind that only judges what is built.
+		if (!this.canBuild(mind.owner) || !Object.keys(WORLDBUILDING_VERB_DEFS).some((verb) => mind.owner.activeVerbs().has(verb))) {
+			return undefined;
+		}
 		const kinds = Object.entries(this._host.spawn ? this._host.getKinds?.() ?? {} : {});
 		const places = this._host.getPlaces?.() ?? [];
 		const templates = kinds.some(([, kind]) => kind.type === 'character') ? Object.entries(this._host.getTemplates?.() ?? {}) : [];
 		// Shown only to who may build: showing a landmark names it.
-		const land = this.canBuild(mind.owner) ? this.landLines(mind, kinds.length > 0) : [];
+		const land = this.landLines(mind, kinds.length > 0);
 		const told = [...this._afterSpawn.get(mind.id) ?? []];
 		this._afterSpawn.delete(mind.id);
 		const lines = [
@@ -447,7 +468,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			...templates.length > 0 ? ['Who a character may be inside (like=):', ...templates.map(([name, template]) => `- ${name}${template.help ? `: ${template.help}` : ''}`)] : [],
 			...land,
 		];
-		return lines.length > 0 && this.canBuild(mind.owner) ? { section: lines.join('\n') } : undefined;
+		return lines.length > 0 ? { section: lines.join('\n') } : undefined;
 	}
 
 	/**
@@ -685,22 +706,98 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override afterMoves():void {
 		if (this._changed) {
 			this._changed = false;
-			this._host.commit?.();
+			this.commit();
+		}
+		for (const [builder, steps] of this._unsettled) {
+			if (!builder.busy) {
+				this._unsettled.delete(builder);
+				const standing = steps.filter((step) => this._journal.includes(step));
+				internalsOf(this.director).features.forEach((feature) => feature.buildEnded(builder, standing));
+			}
 		}
 	}
 
+	/** The host rebuilds, and what it says changed is the map's next commit, with the build steps made since the last. */
+	private commit():void {
+		const changes = this._host.commit?.();
+		if (!changes || Object.keys(changes).length === 0) {
+			return;
+		}
+		const since = this._history.journalAt(this._history.numbers.at(-1) ?? -1) ?? 0;
+		this._history.commit(changes, this._journal.length, this._journal.slice(since).map(actOf));
+	}
+
+	/** The map's history, one row a commit (`3: made Wall1, Wall2`); none where the host cannot go back ({@link Worldbuilding.apply}). */
+	public getHistory():string[] {
+		return this._host.apply ? this._history.rows() : [];
+	}
+
+	/**
+	 * Takes back commit `number` and every one after it: the map as it stood at the commit before ({@link resetTo}), or
+	 * before the first. Once old commits have gone for the kept number, the oldest kept has none before it to go back to.
+	 */
+	public revert(number:number):Outcome {
+		if (!this._history.numbers.includes(number)) {
+			return { ok: false, reason: `no commit ${number} to take back` };
+		}
+		return this.resetTo(this._history.numbers.filter((kept) => kept < number).at(-1) ?? 0);
+	}
+
+	/**
+	 * The map as it stood at commit `number` (0: before the first): the host sets the keys that differ ({@link Worldbuilding.apply}), the
+	 * journal is cut back to that commit, and the characters spawned since go. The commits after it are dropped.
+	 */
+	public resetTo(number:number):Outcome {
+		const values = this._history.valuesAt(number);
+		const journal = this._history.journalAt(number);
+		if (!this._host.apply || !values || journal === undefined) {
+			return { ok: false, reason: `no commit ${number} to go back to` };
+		}
+		const outcome = this._host.apply(values);
+		if (!outcome.ok) {
+			return outcome;
+		}
+		for (const id of this._journal.slice(journal).filter((step) => step.verb === 'spawn').flatMap(idsOf)) {
+			if (this.director.character(id)) {
+				this.director.removeCharacter(id);
+			}
+		}
+		this._journal.splice(journal);
+		this._history.dropAfter(number);
+		return outcome;
+	}
+
+	/**
+	 * Every place of the ground that has a size, by name, and where it lies: the game's places with a width and a depth,
+	 * and its places of the ground ({@link Worldbuilding.getGroundPlaces}).
+	 */
+	public getSizedPlaces():{ id:string; place:GroundPlace }[] {
+		const world = this.director.world;
+		const sized = (this._host.getPlaces?.() ?? []).flatMap(({ id, width, depth }) => {
+			const point = width && depth && world ? this._host.getGroundPlace?.(id)?.point ?? poseOf(world, id)?.point : undefined;
+			return point ? [{ id, place: { point, width: width!, depth: depth! } }] : [];
+		});
+		const ground = (this._host.getGroundPlaces?.() ?? []).flatMap((id) => {
+			const place = this._host.getGroundPlace?.(id);
+			return place ? [{ id, place }] : [];
+		});
+		return uniqBy([...sized, ...ground], ({ id }) => id);
+	}
+
 	public override toJSON():WorldbuildingJSON {
-		return { steps: this.folded(), last: { ...this._last }, ...this._land ? { landmarks: this._land.toJSON() } : {} };
+		return { steps: this.folded(), last: { ...this._last }, ...this._land ? { landmarks: this._land.toJSON() } : {}, ...this._history.numbers.length > 0 ? { history: this._history.toJSON() } : {} };
 	}
 
 	/** The journal of `json`: each step that reads as one, replayed ({@link replay}). */
 	public override load(json:JsonValue | undefined):void {
 		const save = isRecord(json) ? json : {};
+		this._unsettled.clear();
 		this.replay({
 			steps: readList(save.steps, isBuildStep),
 			last: isCountMap(save.last) ? save.last : {},
 			...isCountMap(save.landmarks) ? { landmarks: save.landmarks } : {},
 		});
+		this._history = MapHistory.fromJSON(save.history, this._options.historyKept ?? HISTORY_KEPT);
 	}
 
 	/**
@@ -722,11 +819,19 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const runners = internalsOf(this.director).runners;
 		for (const step of this._journal.filter((one) => one.verb === 'spawn')) {
 			const kind = kinds[String(step.args.kind)];
+			const group = kind?.type === 'character' ? str(step.args.group) : undefined;
+			// A group a gamemaster made is in no spec of the game's: it is made again, and the save says who is in it.
+			if (group && !runners.collectiveSpecs.has(group)) {
+				this.director.addCollective(group, { characters: {} });
+			}
 			for (const id of idsOf(step).filter((one) => kind?.type === 'character' && !runners.specs.has(one))) {
 				const spec = this.characterSpec(kind as CharacterKind<TCtx>, id, step.args);
 				// Wired with the rest, from the save, where they are not yet: their bodies come with the replay.
 				if (runners.isWired) {
 					this.director.addCharacter(id, spec);
+					if (group) {
+						this.director.character(id)!.collective = this.director.collective(group);
+					}
 				}
 				else {
 					runners.addSolo(id, spec);
@@ -768,6 +873,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 		});
 		this.markHandBuilt();
+		// What the replay changed is in the history already.
 		this._host.commit?.();
 	}
 
@@ -871,6 +977,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const by = runner.mind?.id ?? runner.id;
 		this._made.set(by, (this._made.get(by) ?? 0) + 1);
 		this._changed = true;
+		this._unsettled.set(runner, [...this._unsettled.get(runner) ?? [], step]);
 		if (undo) {
 			const built = { step, runner, found, undo };
 			this._chains.set(runner.id, [...this._chains.get(runner.id) ?? [], built]);
@@ -1192,6 +1299,17 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		return [...mine, ...theirs.map((one):Footing => ({ id: one.id, pose: one, rects: rectsOf(axes, one, one.shapes), tags: one.tags, repels: this._land?.repelsAt(one.point, one.repels) ?? one.repels })), ...this._land?.getFootings() ?? []];
 	}
 
+	/**
+	 * Whether a thing, made or the game's, stands within `reach` paces of the straight way from `from` to `to`, by its
+	 * ground rectangles: no person, and none of the land's own lines, which have no name.
+	 */
+	private isBuiltAlong(from:Vec, to:Vec, reach:number):boolean {
+		const world = this.director.world!;
+		const middle = from.map((v, i) => (v + to[i]) / 2);
+		const near = this.standingNear(world, middle, distance(from, to) / 2 + reach + BUILT_REACH, new Set());
+		return near.some((one) => one.id !== undefined && !one.tags.includes(RESERVED_TAGS.character) && isNearWay(axesOf(world)!, one.rects, from, to, reach));
+	}
+
 	/** Whether `id` has a size `move` may change: a place of so many cells across and deep ({@link PlaceRow}), as a building is. */
 	private hasSize(id:string):boolean {
 		return (this._host.getPlaces?.() ?? []).some((place) => place.id === id && place.width !== undefined && place.depth !== undefined);
@@ -1301,6 +1419,10 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const placer = place((i) => this.shapesOfKind(world, kind, ids[i]!, params, str(args.in)), count, name);
 		const undos:[id:string, undo:()=>void][] = [];
 		const undo = (kept?:ReadonlySet<string>):void => undos.reverse().filter(([id]) => !kept?.has(id)).forEach(([, u]) => u());
+		const group = kind.type === 'character' && str(args.group) && !replay ? this.groupOf(str(args.group)!, undos) : undefined;
+		if (group !== undefined && !(group instanceof Collective)) {
+			return { ok: false, reason: group };
+		}
 		const feeling = str(args.feeling);
 		const notes:string[] = [];
 		// Those left out for breaking what repels, by index, and why the first was.
@@ -1330,6 +1452,9 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				this.director.addCharacter(id, this.characterSpec(kind, id, args));
 				undos.push([id, () => this.director.removeCharacter(id)]);
 				const character = this.director.character(id);
+				if (character && group) {
+					character.collective = group;
+				}
 				if (character && isArc(args.arc)) {
 					character.obey(args.arc, false, by);
 				}
@@ -1448,6 +1573,27 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
+	 * The collective called `name` that a step's characters join: the one there, else a new one, which `undos` takes away
+	 * again once none is left in it. Refused for a name something else has.
+	 */
+	private groupOf(name:string, undos:[id:string, undo:()=>void][]):Collective<TCtx> | NamingText {
+		const there = this.director.collective(name);
+		if (there) {
+			return there;
+		}
+		if (this.isNameTaken(name)) {
+			return (named) => `${named(name)} is no group: give a new group a name of its own`;
+		}
+		this.director.addCollective(name, { characters: {} });
+		undos.push([name, () => {
+			if (this.director.collective(name)?.characters.length === 0) {
+				this.director.removeCollective(name);
+			}
+		}]);
+		return this.director.collective(name)!;
+	}
+
+	/**
 	 * Whether `name` is, in any case, a whole name already given: a kind's, a collective's, a character's, a place's or
 	 * something made here. Not the world's `find`, which may find a thing by part of a name (`GreenMeadow` as `Meadow`).
 	 */
@@ -1523,7 +1669,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 function leaveOut<TCtx>(kind:CharacterKind<TCtx> | ThingKind, args:{ [kind:string]:JsonValue }):string[] {
 	const varies:readonly string[] = kind.type === 'character' ? kind.varies ?? [] : [];
 	const isEmpty = (part:string):boolean => isCountMap(args[part]) && Object.keys(args[part]).length === 0;
-	const parts:string[] = [...Object.values(PersonaPart), ...kind.type === 'character' ? [] : ['like', 'arc']];
+	const parts:string[] = [...Object.values(PersonaPart), ...kind.type === 'character' ? [] : ['like', 'arc', 'group']];
 	const left = parts.filter((part) => args[part] !== undefined && !varies.includes(part) && (part !== PersonaPart.Carrying || isEmpty(part)));
 	left.forEach((part) => delete args[part]);
 	return left.filter((part) => part !== PersonaPart.Carrying);

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { Component } from '../core/Component.js';
-import { Time } from '../core/time.js';
 
 /** An impact frame being shown: where the blow struck (world, a body's middle) and whether this frame is the inverted one. */
 export type ImpactFrame = { at:THREE.Vector3; invert:boolean };
@@ -28,13 +27,13 @@ export class Camera extends Component {
 	/** Shakes the view up to `amount` m, dying away over `seconds`. A weaker shake does not cut a stronger one short. */
 	public shake(amount:number, seconds:number):void {
 		if (amount >= this.shakeAmount()) {
-			this._shake = { amount, t0: Time.time, seconds, seed: Math.random() * 100 };
+			this._shake = { amount, t0: this.gameObject.world!.time, seconds, seed: Math.random() * 100 };
 		}
 	}
 
 	/** Kicks the view `amount` m toward where it looks, springing back over `seconds`. */
 	public punch(amount:number, seconds:number):void {
-		this._punch = { amount, t0: Time.time, seconds };
+		this._punch = { amount, t0: this.gameObject.world!.time, seconds };
 	}
 
 	/**
@@ -43,7 +42,7 @@ export class Camera extends Component {
 	 * bursting out from it, inverting halfway through.
 	 */
 	public impact(at:THREE.Vector3, seconds:number):void {
-		this._impact = { at: at.clone(), t0: Time.time, seconds };
+		this._impact = { at: at.clone(), t0: this.gameObject.world!.time, seconds };
 	}
 
 	/**
@@ -60,7 +59,7 @@ export class Camera extends Component {
 	/** The impact frame to draw now, or null. */
 	public get impactFrame():ImpactFrame | undefined {
 		const { at, t0, seconds } = this._impact;
-		const t = Time.time - t0;
+		const t = this.gameObject.world!.time - t0;
 		return t >= 0 && t < seconds ? { at, invert: t >= seconds / 2 } : undefined;
 	}
 
@@ -68,7 +67,7 @@ export class Camera extends Component {
 		this.syncNative();
 		const shake = this.shakeAmount();
 		const { seed } = this._shake;
-		const t = Time.time;
+		const t = this.gameObject.world!.time;
 		this.native.position.set(
 			shake * (Math.sin(t * 61 + seed) + 0.5 * Math.sin(t * 97 + seed * 2)) / 1.5,
 			shake * (Math.sin(t * 53 + seed * 3) + 0.5 * Math.sin(t * 89 + seed * 5)) / 1.5,
@@ -89,7 +88,7 @@ export class Camera extends Component {
 	/** How far the shake moves the view now (m). */
 	private shakeAmount():number {
 		const { amount, t0, seconds } = this._shake;
-		const u = seconds > 0 ? (Time.time - t0) / seconds : 1;
+		const u = seconds > 0 ? (this.gameObject.world!.time - t0) / seconds : 1;
 		return u >= 0 && u < 1 ? amount * (1 - u) ** 2 : 0;
 	}
 

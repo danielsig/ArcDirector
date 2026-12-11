@@ -106,10 +106,10 @@ export type ArcSession = {
 	races:Race[];
 	/** Stops the host step running now, or the one about to start: when a reaction takes over, or the program is replaced. */
 	stepStop?:AbortController;
-	/** Who holds each channel (`VerbDef.channel`) now, shared by the parts of `A while B`: a step waits for its own. */
-	lanes:Map<string, unknown>;
+	/** Who holds each channel (`VerbDef.channels`) now, shared by the parts of `A while B`: a step waits for its own. */
+	holders:Map<string, unknown>;
 	/** The channels a step holds beside its verb's (`channel`): a line said far off walks first, so the body too. */
-	extraLanes?:(step:Step, channel:string)=>string[];
+	extraChannels?:(step:Step, channel:string)=>string[];
 	/** The reactions running now, outermost first. */
 	running:ArcHandler[];
 	/** Game time a reaction last started: one start per moment. */
@@ -173,7 +173,7 @@ export type LastChoice = { name:string; result:ArcResult };
 export type ArcPick = (goal:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice)=>Promise<string>;
 
 /** What a new session is given: its hooks into the world and clock. */
-export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraLanes' | 'nameOf' | 'keep' | 'from'>> & {
+export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraChannels' | 'nameOf' | 'keep' | 'from'>> & {
 	/** The reaction this session's arc runs within (an alias's arc in a law): its loops and endless verbs follow its trigger. */
 	reaction?:ArcHandler;
 };
@@ -185,7 +185,7 @@ export function createArcSession(opts:ArcSessionOpts = {}):ArcSession {
 		token: 0,
 		running: reaction ? [reaction] : [],
 		races: [],
-		lanes: new Map(),
+		holders: new Map(),
 		rearm,
 		frames: [],
 		bindings: new Map(),

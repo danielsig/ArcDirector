@@ -249,7 +249,7 @@ function director(format:ArcFormat, replies:Reply[], sent:Sent):ArcDirector<Ctx>
 async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = false):Promise<string> {
 	const sent = new Sent();
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
-	const craft = Object.assign(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), {
+	const craft = Object.assign(new SceneWorldbuilding<Ctx>(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), {
 		getGround: () => 'meadow',
 		getGroundFacts: ([x, z]:number[]) => ({ height: 0, facts: z! < -40 ? ['flat', 'coast'] : x! < 0 ? ['steep', 'woods'] : ['flat', 'meadow'] }),
 		// The plan's land lies past the scene's grid, where it puts things anyway.
@@ -274,6 +274,46 @@ async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = fal
 	const land = built.getWorldbuilding()!.promptPart(built.gamemaster('Gamemaster')!.mind!)?.section ?? '';
 	built.dispose();
 	return isAfter ? land : String(sent);
+}
+
+/**
+ * What judges ask about a gamemaster that builds a Bench when the Player asks, then waits: the first `count` requests
+ * of theirs, each answered from `verdicts` in turn (then `approve()`); the gamemaster's own (its thread) are left out.
+ */
+async function judgedScene(dress:(scene:ArcDirector<Ctx>)=>ArcDirector<Ctx>, verdicts:string[], count:number):Promise<string> {
+	const sent = new Sent();
+	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
+	const craft = new SceneWorldbuilding<Ctx>(world, { places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
+	let isBuilt = false;
+	const scene = await dress(new ArcDirector<Ctx>()
+		.withMind({ arcFormat: 'text', rethinkInterval: 0, rethinkingThreshold: 0 })
+		.withIntervals({ watch: 0, think: 0 })
+		.addFake({ chat: (req) => {
+			if (req.thread === 'Gamemaster') {
+				const reply = isBuilt ? 'wait()' : 'spawn(Bench, from=Well, distance=3)';
+				isBuilt = true;
+				return { content: reply, toolCalls: [] };
+			}
+			sent.add(req);
+			return { content: verdicts.shift() ?? '{"steps":[{"verb":"approve"}]}', toolCalls: [] };
+		} })
+		.withVerbs((v) => v.addStock().addStockGamemaster())
+		.withDefaultKit({ verbs: ['say', 'wait'] })
+		.withWorldbuilding(craft)
+		.withWorld(world)
+		.withContext((id) => ({ id }))
+		.addCharacter('Player')
+		.addGamemaster('Gamemaster', { vantage: 'Player', mind: { skipStrategic: true } }))
+		.connect();
+	const gamemaster = scene.gamemaster('Gamemaster')!;
+	gamemaster.mind.pushEvent({ kind: 'HeardSpeech', text: (name) => `${name('Player')} says: "Put a bench by the well."`, who: ['Player'], turn: { speakerID: 'Player', text: 'Put a bench by the well.' } });
+	await gamemaster.mind.thinkNow();
+	for (let tries = 0; tries < 40 && sent.count < count; tries++) {
+		scene.tick(0.5);
+		await sleep(2);
+	}
+	scene.dispose();
+	return String(sent);
 }
 
 describe('prompt snapshots', () => {
@@ -393,7 +433,7 @@ describe('prompt snapshots', () => {
 	it('a gamemaster that builds: its places, the kinds it spawns, its dials, and the items it makes', async () => {
 		const sent = new Sent();
 		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
-		const craft = new SceneWorldbuilding(world, {
+		const craft = new SceneWorldbuilding<Ctx>(world, {
 			places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }, { id: 'Gate', kind: 'landmark', at: [-10, 10] }],
 			kinds: {
 				Bench: { type: 'thing' },
@@ -403,12 +443,14 @@ describe('prompt snapshots', () => {
 			dials: { wolf_hp: { min: 10, max: 80, value: 40, help: 'how hard wolves are to kill' }, weather: { options: ['clear', 'storm'], value: 'clear' }, night_wolves: { value: false } },
 		});
 		const built = await director('text', ['spawn(Bench, from=Well, toward=north, distance=3)'], sent)
-			.withVerbs((v) => v.addStockGamemaster().add('hurt', { args: { target: 'id', amount: 'number' }, help: 'takes that many hit points from them', channel: Channel.None }))
+			.withVerbs((v) => v.addStockGamemaster().add('hurt', { args: { target: 'id', amount: 'number' }, help: 'takes that many hit points from them', channels: Channel.None }))
 			.withWorldbuilding(craft)
 			.withItemBehaviors({}, { makeItemKind: () => ({ ok: true }) })
 			.withDials((d) => craft.addDials(d))
 			.withRecipes({})
 			.withWorld(world)
+			// What it is sent itself: no guard holds its reply.
+			.addGuard({ id: 'Guard', on: [] })
 			.addCharacter('Guard', { identity: { role: 'Gate guard' } })
 			.addGamemaster('Gamemaster', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
 			.connect();
@@ -444,5 +486,16 @@ describe('prompt snapshots', () => {
 		await waitFor(() => sent.count >= 1);
 		built.dispose();
 		matchesSnapshot('system-one', `# choiceQuestion ${JSON.stringify(question, null, 2)}\n\n${String(sent)}`);
+	});
+
+	it('a Guard\'s case: a gamemaster\'s reply held, in its names, its Arc as files not started', async () => {
+		matchesSnapshot('guard-case', await judgedScene((scene) => scene
+			.addGuard({ id: 'Guard', constraints: ['nothing is built on the Well'], tools: ['observe'], always: ({ tools }) => tools.observe({ expr: 'others' }) }), ['{"steps":[{"verb":"reject","part":1,"why":"it stands on the Well"}]}'], 1));
+	});
+
+	it('a Verifier\'s cases: the criteria written, then checked with the builder at rest', async () => {
+		matchesSnapshot('verifier-case', await judgedScene((scene) => scene
+			.addGuard({ id: 'Guard', on: [] })
+			.addVerifier({ tools: [] }), ['{"steps":[{"verb":"criteria","text":"a Bench stands by the Well"}]}'], 2));
 	});
 });

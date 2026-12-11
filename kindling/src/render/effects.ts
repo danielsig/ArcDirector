@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { Time } from '../core/time.js';
 import { clamp } from '../core/math.js';
 import { overInk } from './OutlinePass.js';
 
@@ -11,7 +10,7 @@ import { overInk } from './OutlinePass.js';
  * on after `lateUpdate`. Hosts compose the primitives here into their own effects.
  */
 
-type Effect = { object:THREE.Object3D; t0:number; update:(age:number)=>boolean; dispose:()=>void };
+type Effect = { object:THREE.Object3D; age:number; update:(age:number)=>boolean; dispose:()=>void };
 
 const live:Effect[] = [];
 
@@ -40,7 +39,7 @@ export function addEffect(scene:THREE.Object3D, object:THREE.Object3D, update:(a
 	});
 	object.renderOrder = 10;
 	scene.add(object);
-	live.push({ object, t0: Time.time, update, dispose });
+	live.push({ object, age: 0, update, dispose });
 }
 
 /** Adds a mesh effect that owns its geometry and material. */
@@ -51,11 +50,12 @@ export function addMeshEffect(scene:THREE.Object3D, mesh:THREE.Mesh, update:(age
 	});
 }
 
-/** Moves every live effect on. `Game` calls it once a frame. */
-export function updateEffects():void {
+/** Moves every live effect on by `dt` game seconds. `Game` calls it once a frame, with 0 while paused. */
+export function updateEffects(dt:number):void {
 	for (let i = live.length - 1; i >= 0; i--) {
 		const fx = live[i]!;
-		if (!fx.update(Time.time - fx.t0)) {
+		fx.age += dt;
+		if (!fx.update(fx.age)) {
 			fx.object.removeFromParent();
 			fx.dispose();
 			live.splice(i, 1);

@@ -231,7 +231,7 @@ function pickMesh(world:DemoWorld):string {
 	});
 	const fewest = Math.min(...uses.values());
 	const least = POOL_MESH.filter((m) => uses.get(m) === fewest);
-	return least[Math.floor(Math.random() * least.length)]!;
+	return least[Math.floor(world.chance('shopper mesh') * least.length)]!;
 }
 
 type CustomerTemplate = {
@@ -310,7 +310,7 @@ function pickName(world:DemoWorld):string | null {
 	if (free.length === 0) {
 		return null;
 	}
-	return free[Math.floor(Math.random() * free.length)];
+	return free[Math.floor(world.chance('shopper name') * free.length)];
 }
 
 /** A new shopper in through a gate, at random: its spec for the hive, or null when the square has no name or gate to spare. */
@@ -321,7 +321,7 @@ export function spawnRandomCustomer(world:DemoWorld):{ id:string; spec:Character
 	}
 	const west = world.findNamed('WestGate');
 	const east = world.findNamed('EastGate');
-	const spawnGate = Math.random() < 0.5 ? west : east;
+	const spawnGate = world.chance(`${id} gate`) < 0.5 ? west : east;
 	if (!spawnGate) {
 		return null;
 	}
@@ -329,9 +329,9 @@ export function spawnRandomCustomer(world:DemoWorld):{ id:string; spec:Character
 	const { tx, tz } = world.terrain.tileCoordAt(spawnGate.transform.position.x, spawnGate.transform.position.z);
 	// Behind the gate, facing in: it walks in from the street.
 	const into = intoSquare(world, spawnGate);
-	const template = TEMPLATES[Math.floor(Math.random() * TEMPLATES.length)];
+	const template = TEMPLATES[Math.floor(world.chance(`${id} wants`) * TEMPLATES.length)];
 	const [low, high] = purseFor(template.wants);
-	const wallet = low + Math.floor(Math.random() * (high - low + 1));
+	const wallet = low + Math.floor(world.chance(`${id} purse`) * (high - low + 1));
 	spawnNPC(world, {
 		id,
 		meshID: pickMesh(world),

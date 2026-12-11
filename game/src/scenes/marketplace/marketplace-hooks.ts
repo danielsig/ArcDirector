@@ -1,7 +1,7 @@
-import { Time, distanceXZ, lerpAngle, type GameObject } from '@arc-director/kindling';
+import { distanceXZ, lerpAngle, type GameObject } from '@arc-director/kindling';
 import { clamp } from 'arc-director/utils';
 import { AT_POST } from '../../world/constants';
-import { parseArc, pascalCase, STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, type ArcDirector, type ArcResult, type Kit, type VerbCall, wordKey } from 'arc-director';
+import { Character, parseArc, pascalCase, STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, type ArcDirector, type ArcResult, type Kit, type VerbCall, wordKey } from 'arc-director';
 import { MarketplaceNPC, Merchant, Wanted, idOf } from '../../engine/components';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { NPCInput } from '../../characters/NPCInput';
@@ -187,9 +187,9 @@ function browse(host:GameHost):void {
 		if (!character || character.arc) {
 			return;
 		}
-		const idle = npc.strolled && Math.random() < 0.5;
+		const idle = npc.strolled && host.world.chance(`${idOf(go)} idles`) < 0.5;
 		npc.strolled = true;
-		const seconds = idle ? IDLE_FOR[0] + Math.floor(Math.random() * (IDLE_FOR[1] - IDLE_FOR[0] + 1)) : BROWSE;
+		const seconds = idle ? IDLE_FOR[0] + Math.floor(host.world.chance(`${idOf(go)} idles for`) * (IDLE_FOR[1] - IDLE_FOR[0] + 1)) : BROWSE;
 		void character.enact(parseArc(idle ? `wait(seconds=${seconds})` : `wander(seconds=${seconds})`, character.verbs));
 	});
 }
@@ -209,7 +209,7 @@ function keepPosts(host:GameHost):void {
 			input.destinationPoint = { x: npc.postX, z: npc.postZ };
 		}
 		else if (!input.faceName) {
-			go.transform.yaw = lerpAngle(go.transform.yaw, npc.postYaw, clamp(Time.deltaTime * 4, 0, 1));
+			go.transform.yaw = lerpAngle(go.transform.yaw, npc.postYaw, clamp(host.world.deltaTime * 4, 0, 1));
 		}
 	});
 }
@@ -222,14 +222,14 @@ function tickMarketplaceNPC(host:GameHost):void {
 	seizeNearby(host);
 	answerCries(host);
 	const state = host.sceneState<Marketplace>();
-	if (Time.time < (state.nextCustomerAt ?? 12)) {
+	if (host.world.time < (state.nextCustomerAt ?? 12)) {
 		return;
 	}
-	state.nextCustomerAt = Time.time + 1 + Math.random() * 2;
+	state.nextCustomerAt = host.world.time + 1 + host.world.chance('next shopper') * 2;
 	if (customerCount(host.world) >= 14) {
 		return;
 	}
-	if (Math.random() < 0.2) {
+	if (host.world.chance('shopper stays out') < 0.2) {
 		return;
 	}
 	const spawned = spawnRandomCustomer(host.world);
@@ -293,6 +293,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 		.withVerbs((v) => v.add('stand', {
 			args: {},
 			help: 'a guard walks to their side of the gate, beside the doorway',
+			runner: Character,
 			handler: (call) => {
 				const post = guardPost(call.ctx.world, call.ctx.character);
 				if (!post) {

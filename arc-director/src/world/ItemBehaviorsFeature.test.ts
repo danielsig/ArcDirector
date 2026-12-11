@@ -1,3 +1,4 @@
+import { Character } from '../character/Character.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseArcText } from '../arc/arc-parse.js';
@@ -100,9 +101,9 @@ async function hall(behaviors:{ readonly [type:string]:ItemBehavior }, inventori
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockGamemaster()
-			.add('cast', { args: { spell: 'string', at: 'id?' }, help: 'casts a spell', handler: (call) => done('cast', `${call.character.id} casts ${call.args.spell} at ${call.args.at}`) })
+			.add('cast', { args: { spell: 'string', at: 'id?' }, help: 'casts a spell', runner: Character, handler: (call) => done('cast', `${call.character.id} casts ${call.args.spell} at ${call.args.at}`) })
 			.add('hurt', { args: { who: 'id', amount: 'number' }, help: 'hurts someone', handler: (call) => done('hurt', `${call.args.who} hurt ${call.args.amount}`) })
-			.add('hex', { args: { target: 'id' }, help: 'hexes someone', handler: (call) => done('hex', `${call.character.id} hexes ${call.args.target}`) })
+			.add('hex', { args: { target: 'id' }, help: 'hexes someone', runner: Character, handler: (call) => done('hex', `${call.character.id} hexes ${call.args.target}`) })
 			.addAlias('rehex', { args: { target: 'id' }, help: 'hexes someone again', arc: 'hex({target})' }))
 		.withItemBehaviors(behaviors, kinds)
 		.if(kinds, (d) => d.withWorldbuilding({}))

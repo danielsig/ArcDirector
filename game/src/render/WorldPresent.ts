@@ -1,4 +1,4 @@
-import { Time, underInk, type GameObject } from '@arc-director/kindling';
+import { underInk, type GameObject } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import type { DemoWorld } from '../engine/demo-world';
@@ -103,13 +103,13 @@ export class WorldPresent {
 			}
 			if (obj.userData.kind === 'item') {
 				obj.rotation.y = -go.transform.yaw;
-				this.syncItem(obj, go, go === focus, Time.time);
+				this.syncItem(obj, go, go === focus, world.time);
 			}
 			if (go === focus) {
 				focusObj = obj;
 			}
 		}
-		this.syncPickupGlow(focusObj, Time.time);
+		this.syncPickupGlow(focusObj, world.time);
 	}
 
 	public tickNature(time:number):void {

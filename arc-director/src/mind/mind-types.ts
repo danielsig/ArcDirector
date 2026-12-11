@@ -6,6 +6,7 @@ import type { SayTone } from './talk.js';
 import type { ModelChat } from '../director/ModelSlots.js';
 import type { JsonSchema, JsonValue } from '../json.js';
 import type { RestsOn } from '../memory/store.js';
+import type { ShownAnswer } from './ShownAnswer.js';
 
 /**
  * What a mind is doing as it thinks, for a host to show; none of it reaches a prompt. `who` is the character acting
@@ -14,9 +15,9 @@ import type { RestsOn } from '../memory/store.js';
 export type ThoughtEvent =
 	/**
 	 * A thought began, and `why`, in a few words for a log: what woke it from the queue (`rethink`, `heard speech`,
-	 * `watch hurt`, `verb think failed`), or `forced` for `thinkNow`. None when its host ticked it itself.
+	 * `watch hurt`, `arc failed at go_to`), or `forced` for `thinkNow`. None when its host ticked it itself.
 	 */
-	| { kind:'start'; who:string; why?:string }
+	| { kind:'start'; who:string; why?:string; judging?:Judging }
 	/**
 	 * The model's reply so far: its reasoning, and what it has written of an Arc as Arc text in block layout (`''` until
 	 * something reads as one). Restarts each time a thought asks the model again, as after a tool.
@@ -30,6 +31,18 @@ export type ThoughtEvent =
 	| { kind:'end'; who:string; arc?:Arc; error?:string; skipped?:boolean }
 	/** `who` ordered the characters `to` to run `arc`; `text` is that arc as Arc text. */
 	| { kind:'command'; who:string; to:string[]; arc:Arc; text:string };
+
+/**
+ * A judge's thought (`addGuard`, `addVerifier`, `addReviewer`), on its `start`: the judge's id, its kind, and the id of
+ * the runner it judges. Its `who` names all three, as its requests are logged: `Guard (guard of Keeper)`. A judge has
+ * no body.
+ */
+export interface Judging {
+	judge:string;
+	/** `guard`, `verifier`, `reviewer`, or a game's own kind. */
+	kind:string;
+	runner:string;
+}
 
 /**
  * How a model writes the Arc it thinks up. `text`: Arc text (`go_to() && wait()`), parsed forgivingly. `json`: Arc
@@ -146,6 +159,8 @@ export interface ToolSpec<TCtx = unknown> {
 	parameters:JsonSchema | ((mind:Mind<TCtx>)=>JsonSchema);
 	/** Whether it can work for `mind` now (`see_map` for a model that sees); omit for always. A kit's `tools` is the host's say. */
 	offered?:(mind:Mind<TCtx>)=>boolean;
+	/** Whether only a kit that names it in its `tools` has it (a judge names its own): one that names none has every other tool. */
+	isOptIn?:boolean;
 	/** Whether it looks something up (`recall`), the default; a dice roll does not. A mind offered no lookup is not told how to look things up. */
 	isLookup?:boolean;
 	/**
@@ -153,6 +168,9 @@ export interface ToolSpec<TCtx = unknown> {
 	 * thought's lookups are never summed up into a line of facts (`withLookupFacts`), which would drop the names.
 	 */
 	isKeptWhole?:boolean;
-	/** What the tool answers `mind`, which called it from `ctx`: a value or a promise of one. `chat` is its thought's own lease. */
-	handler:(ctx:TCtx, args:unknown, mind:Mind<TCtx>, chat:ModelChat)=>JsonValue | Promise<JsonValue>;
+	/**
+	 * What the tool answers `mind`, which called it from `ctx`: a value, or a {@link ShownAnswer} to show a picture with it,
+	 * or a promise of either. `chat` is its thought's own lease.
+	 */
+	handler:(ctx:TCtx, args:unknown, mind:Mind<TCtx>, chat:ModelChat)=>JsonValue | ShownAnswer | Promise<JsonValue | ShownAnswer>;
 }

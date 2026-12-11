@@ -116,7 +116,7 @@ export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
 		this.director.withVerbs((v) => v.add('express', {
 			args: { feeling: 'string' },
 			help: 'shows on your face and body until it fades',
-			channel: Channel.None,
+			channels: Channel.None,
 			handler: ({ runner, args }) => (this.express(runner.id, args.feeling)
 				? { status: 'ok', verb: 'express' }
 				: { status: 'failed', verb: 'express', reason: this._feelings.has(args.feeling) ? 'you show no feelings' : `no feeling called ${args.feeling}` }),

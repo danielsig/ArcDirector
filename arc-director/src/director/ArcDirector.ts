@@ -4,7 +4,7 @@ import { arcArg } from '../arc/wire.js';
 import { arcSteps, ArcError, BlockedArcError, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
 import { choicePrompt, type ChoicePrompt } from '../character/choice.js';
 import { lawGroup } from '../arc/laws.js';
-import type { ArcRunner } from '../character/arc-runner.js';
+import type { ArcRunner, ArcRunnerJSON } from '../character/arc-runner.js';
 import { Character, type CharacterJSON } from '../character/Character.js';
 import type { KitSource } from '../character/character-types.js';
 import type { NameTarget } from '../character/NameBook.js';
@@ -12,7 +12,7 @@ import { Collective, type CollectiveJSON } from '../collective/Collective.js';
 import { Gamemaster, type GamemasterJSON } from '../character/Gamemaster.js';
 import { idsIn, namedText } from '../character/text-with-ids.js';
 import { hand, internalsOf } from '../internals.js';
-import { Mind, mindTools, type MindSettings } from '../mind/mind.js';
+import { Mind, mindTools, type MindJSON, type MindSettings } from '../mind/mind.js';
 import type { FollowUpOptions, LookupRound, MindEvent, Sense, StepFailure, ThoughtEvent, ToolSpec } from '../mind/mind-types.js';
 import { buildCatalog } from '../expr/natives.js';
 import { evaluate, textOf, type EvalResult } from '../expr/eval.js';
@@ -22,8 +22,7 @@ import { ABSENT, ExprError, SampleCache, type Catalog, type NativeFn, type Strin
 import { evaluateWho, lawMatches } from '../collective/who.js';
 import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcSession, type LastChoice } from '../arc/run.js';
 import { PriorityMindQueue, type MindQueue, type ThoughtReason, type ThoughtRow } from '../think/queue.js';
-import { FAILED_ARC_SCORE } from '../think/scheduler.js';
-import { callEach, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type VerbCall, type VerbHandler } from './director-types.js';
+import { callEach, type ArcRunnerSpec, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type VerbCall, type VerbHandler } from './director-types.js';
 import { ModelRegistry, type LiveModel } from './model-registry.js';
 import { ModelRole } from './ModelRole.js';
 import type { ModelProvider } from './ModelProvider.js';
@@ -36,6 +35,7 @@ import type { Dial } from '../world/DialsFeature.js';
 import type { Feature, FeatureTick } from './Feature.js';
 import { GoalsFeature } from '../character/GoalsFeature.js';
 import { SeemsFeature } from '../mind/SeemsFeature.js';
+import { GuardFeature } from '../judge/GuardFeature.js';
 import { DiceFeature } from '../mind/DiceFeature.js';
 import { Registry } from './Registry.js';
 import { Verbs } from './Verbs.js';
@@ -70,6 +70,8 @@ export type DirectorJSON = {
 	characters:{ [id:string]:CharacterJSON };
 	collectives:{ [id:string]:CollectiveJSON };
 	gamemasters?:{ [id:string]:GamemasterJSON };
+	/** The runners of a game's own class (`addArcRunner`): each one's own part, and its mind if it has one. */
+	arcRunners?:{ [id:string]:ArcRunnerJSON & { mind?:MindJSON } };
 	/** Every memory of the runners, once each, with who knows it. */
 	memories:MemoryJSON[];
 	/** Each feature's own state, by its `saveKey` (`Feature.toJSON`): the open offers, the feelings shown. */
@@ -87,7 +89,7 @@ export type DirectorFields<TCtx> = {
 	dispatcher:Dispatcher<TCtx>;
 	/** Thoughts ready to start: a mind that leaves the runners leaves them. */
 	readyThought:ThoughtRow[];
-	/** Whether a thought of mind `mindID` is due: queued, or ready and waiting for a slot of its model; with `except`, one for another reason. */
+	/** Whether a thought of mind `mindID` that may start is due: queued, or ready and waiting for a slot of its model; with `except`, one for another reason. */
 	thoughtDue:(mindID:string, except?:ThoughtReason)=>boolean;
 	/** Asks a runner's System One which of `choices` serves `goal`, the one way it is asked (`RunnerDeps.systemOne`). */
 	pick:(runner:ArcRunner<TCtx>, goal:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice)=>Promise<string>;
@@ -320,7 +322,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	private readonly _watches = new Watches<TCtx>(this);
 	private readonly _dispatcher = new Dispatcher<TCtx>(this);
 
-	/** Every director has every mind's own tools, goals reached, offers, the world verbs and `seems`. */
+	/** Every director has every mind's own tools, goals reached, offers, the world verbs, `seems`, dice and a Guard. */
 	constructor() {
 		hand(this, {
 			features: this._features,
@@ -342,7 +344,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			watchedAt: () => this._watchedAt,
 		} satisfies DirectorFields<TCtx>);
 		Object.entries(mindTools<TCtx>()).forEach(([name, tool]) => this.tools.add(name, tool));
-		this.addFeature(new GoalsFeature<TCtx>()).addFeature(this.offers).addFeature(this._worldVerbs).addFeature(new SeemsFeature<TCtx>()).addFeature(new DiceFeature<TCtx>());
+		this.addFeature(new GoalsFeature<TCtx>()).addFeature(this.offers).addFeature(this._worldVerbs).addFeature(new SeemsFeature<TCtx>()).addFeature(new DiceFeature<TCtx>())
+			.addFeature(new GuardFeature<TCtx>().configure('Guard', {}));
 	}
 
 	/**
@@ -377,11 +380,11 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/**
-	 * The feature of `type` here, else `make()`; `configure` it, then add it if it is new, so it installs configured. What
+	 * The feature of `type` here, else `create()`; `configure` it, then add it if it is new, so it installs configured. What
 	 * a built-in feature's `with*` shortcut does, so a second call configures the same feature again (`withMap`, `withTalk`, …).
 	 */
-	public configureFeature<F extends Feature<TCtx>>(type:abstract new (...args:never[])=>F, make:()=>F, configure?:(feature:F)=>void):this {
-		const feature = this.getFeature(type) ?? make();
+	public configureFeature<F extends Feature<TCtx>>(type:abstract new (...args:never[])=>F, create:()=>F, configure?:(feature:F)=>void):this {
+		const feature = this.getFeature(type) ?? create();
 		configure?.(feature);
 		return this.addFeature(feature);
 	}
@@ -408,8 +411,10 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			}
 			this.tickCollectiveLaws(runner);
 		}
-		for (const runner of this.gamemasters()) {
-			this.tickLaws(runner);
+		for (const { runner } of this._runners.rows.values()) {
+			if (!(runner instanceof Character) && !(runner instanceof Collective)) {
+				this.tickLaws(runner);
+			}
 		}
 	}
 
@@ -445,6 +450,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this.models.roles.length === 0
 			|| this._runners.collectiveSpecs.size > 0
 			|| this._runners.gamemasterSpecs.size > 0
+			|| [...this._runners.arcRunnerSpecs.values()].some((spec) => spec.mind)
 			|| [...this._runners.solo.values()].some((spec) => spec.mind)
 			|| Object.values(this._runners.stored?.characters ?? {}).some((json) => json.mind);
 	}
@@ -681,14 +687,14 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 */
 	private syncVerbSchemas():void {
 		const law = this.verbs.get('law');
-		if (this.verbs.list().some((spec) => this.verbs.alias(spec.name)?.watch !== undefined) && law?.args.watch?.kind === 'watch') {
+		if (this.verbs.list().some((spec) => this.verbs.getAlias(spec.name)?.watch !== undefined) && law?.args.watch?.kind === 'watch') {
 			this.verbs.redefine('law', { ...law, args: { ...law.args, watch: { ...law.args.watch, kind: 'watch?' } } });
 		}
 		this._features.forEach((feature) => feature.verbsChanged());
 	}
 
-	/** What runs a verb that nothing else handles: one handler, since it answers how the step went. */
-	public onVerb(fn:VerbHandler<TCtx>):this {
+	/** What runs a verb that nothing else handles, for a character: one handler, since it answers how the step went. */
+	public onVerb(fn:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>>):this {
 		this._dispatcher.catchAll = fn;
 		return this;
 	}
@@ -746,8 +752,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			return { status: 'failed', verb: 'law', reason: 'law needs watch and arc' };
 		}
 		const aliasWho = arc.length === 1 && home.canSetLawsForOthers() ? this.verbs.aliasPart(arc[0], 'who') : undefined;
-		const aliasName = arc.length === 1 && this.verbs.alias(arc[0].verb) ? arc[0].verb : undefined;
-		const aliasRearm = aliasName ? this.verbs.alias(aliasName)!.rearm : undefined;
+		const aliasName = arc.length === 1 && this.verbs.getAlias(arc[0].verb) ? arc[0].verb : undefined;
+		const aliasRearm = aliasName ? this.verbs.getAlias(aliasName)!.rearm : undefined;
 		// All units shouting one line is never what is meant: it is the commander's own.
 		const speaks = home.canSetLawsForOthers() && home.voice !== home && arcSteps(arc).every((part) => part.verb === 'say');
 		if (!home.addLaw({ rearm: aliasRearm, ...reactionOf(step.args), name: name ?? aliasName, who: who ?? aliasWho ?? (speaks ? 'me' : undefined), watch, arc })) {
@@ -1020,6 +1026,34 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this;
 	}
 
+	/**
+	 * A runner of a game's own class, built on `ArcRunner` itself by `spec.create` (a vehicle, a turret): it runs the verbs
+	 * written for its class (`runner: Vehicle`), and those for any runner. It thinks with a mind of its own where its spec has
+	 * `mind` settings, else the host drives it. Its id must be new among the runners.
+	 */
+	public addArcRunner(id:string, spec:ArcRunnerSpec<TCtx>):this {
+		const runners = this._runners;
+		runners.claimID(id);
+		runners.arcRunnerSpecs.set(id, spec);
+		if (this._wired) {
+			runners.reportMissingNames([[id, spec]]);
+			runners.wireArcRunner(id, spec);
+		}
+		return this;
+	}
+
+	/** Remove a runner `addArcRunner` added: its arc and laws stop, and its mind thinks no more. */
+	public removeArcRunner(id:string):this {
+		this._runners.dropArcRunner(id);
+		return this;
+	}
+
+	/** Runner `id`, of any class: a character, a collective, a gamemaster or a game's own. */
+	public arcRunner(id:string):ArcRunner<TCtx> | undefined {
+		this.wire();
+		return this._runners.rows.get(id)?.runner;
+	}
+
 	public gamemaster(id:string):Gamemaster<TCtx> | undefined {
 		this.wire();
 		const runner = this._runners.rows.get(id)?.runner;
@@ -1099,7 +1133,11 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			}
 		}
 		const gamemasters = Object.fromEntries(this.gamemasters().map((gamemaster) => [gamemaster.id, gamemaster.toJSON()]));
-		const saved = { characters, collectives, gamemasters, memories: this._runners.pool.toJSON(), features, time: this._time };
+		const arcRunners = Object.fromEntries([...this._runners.arcRunnerSpecs.keys()].flatMap((id) => {
+			const runner = this.arcRunner(id);
+			return runner ? [[id, { ...runner.toJSON(), mind: runner.mind?.toJSON() }]] : [];
+		}));
+		const saved = { characters, collectives, gamemasters, arcRunners, memories: this._runners.pool.toJSON(), features, time: this._time };
 		return JSON.parse(JSON.stringify(saved, (key, value:unknown) => (value === Infinity ? Number.MAX_VALUE : value === -Infinity ? -Number.MAX_VALUE : Number.isNaN(value) ? undefined : value))) as DirectorJSON;
 	}
 
@@ -1186,8 +1224,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this._queue;
 	}
 
-	/** Laws and the live arc session of a runner on its own: a character in no collective, or a gamemaster. */
-	private tickLaws(character:Character<TCtx> | Gamemaster<TCtx>):void {
+	/** Laws and the live arc session of a runner on its own: a character in no collective, a gamemaster, a game's own runner. */
+	private tickLaws(character:ArcRunner<TCtx>):void {
 		if (character.laws.length === 0 && !character.arcSession) {
 			return;
 		}
@@ -1231,12 +1269,15 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		if (!this._queue.hasThoughtOnce(mindID)) {
 			return false;
 		}
-		return (this._queue.isThinking(mindID) && !this._rethinks.has(mindID)) || this.thoughtDue(mindID, 'rethink', true);
+		return (this._queue.isThinking(mindID) && !this._rethinks.has(mindID)) || this.thoughtDue(mindID, 'rethink');
 	}
 
-	/** A thought of `mindID` queued, or ready and waiting for a slot of its model; with `except`, one for another reason; `isStartable`, one that may start. */
-	private thoughtDue(mindID:string, except?:ThoughtReason, isStartable = false):boolean {
-		return (isStartable ? this._queue.hasStartable(mindID, except) : this._queue.hasPending(mindID, except)) || this._readyThought.some((row) => row.mindID === mindID && row.reason !== except);
+	/**
+	 * A thought of `mindID` that may start (`mayThink`), queued or ready and waiting for a slot of its model; with `except`,
+	 * one for another reason. One the host holds back is not due: it may never start.
+	 */
+	private thoughtDue(mindID:string, except?:ThoughtReason):boolean {
+		return this._queue.hasStartable(mindID, except) || this._readyThought.some((row) => row.mindID === mindID && row.reason !== except && this._queue.allowThink(row));
 	}
 
 	/**
@@ -1320,14 +1361,15 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 				const text = err instanceof Error ? err.message : String(err);
 				this.log({ name: mind.thinkThread(), message: `stalled: ${text}` });
 				this._queue.noteResult(mind.id);
-				// An invalid reply ends no arc, so nothing would wake this mind: think again once, told why.
-				// Aborts and inference errors are not the mind's doing.
+				// An invalid reply ends no arc, so nothing would wake this mind: what called for the thought calls for it once more,
+				// told why, and a host's gate that let that call through lets it through again. Aborts and inference errors are not
+				// the mind's doing.
 				if (err instanceof ArcError) {
 					const again = mind.lastResult?.verb !== 'think' || mind.lastResult.status === 'ok';
 					const why = err instanceof BlockedArcError ? 'your plan cannot run' : 'your reply was not a valid Arc';
 					mind.ingestResult({ status: 'failed', verb: 'think', reason: `${why}: ${text}` }, false);
-					if (again) {
-						this._queue.enqueueArcEnd(mind.id, 'verb think failed', FAILED_ARC_SCORE);
+					if (again && !this._readyThought.some((one) => one.mindID === mind.id)) {
+						this._readyThought.push(row);
 					}
 				}
 			});

@@ -1,6 +1,7 @@
 import { sameWords } from '../text.js';
 import { showNamingText, type NamingText } from '../character/text-with-ids.js';
 import type { ArcResult, CountMap } from '../arc/arc-types.js';
+import type { Character } from '../character/Character.js';
 import type { StockVerbArgs, StockVerbName, VerbArgs, VerbCall, VerbHandler } from '../director/director-types.js';
 import type { SeenObject } from '../perception/perception-types.js';
 import type { MindEvent } from '../mind/mind-types.js';
@@ -25,7 +26,7 @@ import { add, centroid, distance, dot, sub, unit } from './vec.js';
  * What the stock world verbs run on: the director, the world they were made for, the mover every walk takes, and the
  * world verbs features made of their tools (`WorldVerbsFeature.add`).
  */
-type On<TCtx> = { director:ArcDirector<TCtx>; world:HostWorld<unknown>; mover:Mover; more:ReadonlyMap<string, (tools:WorldVerbTools<TCtx>)=>VerbHandler<TCtx>> };
+type On<TCtx> = { director:ArcDirector<TCtx>; world:HostWorld<unknown>; mover:Mover; more:ReadonlyMap<string, (tools:WorldVerbTools<TCtx>)=>VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>>> };
 
 /** What the acting character sees right now; none without sight. */
 function seenBy<TCtx>(director:ArcDirector<TCtx>, call:VerbCall<TCtx>):SeenObject[] | undefined {
@@ -71,7 +72,7 @@ export type WorldVerbTools<TCtx> = {
 };
 
 type Call<TCtx, TVerb extends StockVerbName> = VerbCall<TCtx, VerbArgs<StockVerbArgs<TVerb>>>;
-type Handlers<TCtx> = { [TVerb in StockVerbName]?:VerbHandler<TCtx, VerbArgs<StockVerbArgs<TVerb>>> };
+type Handlers<TCtx> = { [TVerb in StockVerbName]?:VerbHandler<TCtx, VerbArgs<StockVerbArgs<TVerb>>, Character<TCtx>> };
 
 const SAW_CAP = 12;
 /** A wander leg: scout length, least length, headings tried (a graded `until`: ends picked from), lean of the first. */
@@ -99,7 +100,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 	const { director, world, mover } = on;
 	const fail = (verb:string, reason:NamingText):ArcResult => ({ status: 'failed', verb, reason });
 	const outcome = (verb:string, done:{ ok:boolean; reason?:NamingText }):ArcResult => ({ status: done.ok ? 'ok' : 'failed', verb, reason: done.reason });
-	const formation:VerbHandler<TCtx> = (call) => formationVerb(call, world);
+	const formation:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> = (call) => formationVerb(call, world);
 	/**
 	 * Whether the acting character may pick up or steal `item` from `fromID` (the item where it lies, what holds it, or
 	 * whom it steals from): the host's `canPickUp` where it rules, else it sees `item` there (loose where it lies, else

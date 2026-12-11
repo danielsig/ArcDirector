@@ -1,3 +1,4 @@
+import type { Changes, MapValues } from './MapHistory.js';
 import type { StepArg } from '../arc/arc-types.js';
 import type { VerbArgMap } from '../arc/stock-verbs.js';
 import type { CharacterSpec } from '../director/director-types.js';
@@ -268,6 +269,8 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	 * what made it says its name.
 	 */
 	getGroundPlace?(name:string):GroundPlace | undefined;
+	/** The names {@link getGroundPlace} answers for, as the world stands: what is judged reachable (`withReachability`). */
+	getGroundPlaces?():readonly string[];
 	/**
 	 * What the ground is at `point` (`meadow`, `woods`), as a row says it; none off the map. With it, a net of named spots
 	 * lies over the ground (`Spot12`), landmarks and places like any other: whoever builds is shown the one it looks from, the
@@ -322,8 +325,14 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	furnish?(places:readonly string[], seed:number, part?:PlacePart):Made;
 	/** Take the furniture out of each of `places` (a building, or a room of one) but for the kinds in `except`: all of it when it is empty. */
 	clear?(places:readonly string[], except:readonly string[]):Made;
-	/** Once after a tick that changed anything, and after a load's replay: rebuild meshes, routes and light. */
-	commit?():void;
+	/**
+	 * Once after a tick that changed anything, and after a load's replay: rebuild meshes, routes and light. What it gives,
+	 * what changed by the game's own keys, the library keeps as the map's history ({@link MapHistory}), which a reset goes
+	 * back through with {@link apply}.
+	 */
+	commit?():Changes | void;
+	/** These keys set to these values (`null`: gone), as they were at a commit, or why they cannot be. */
+	apply?(values:MapValues):Outcome;
 	/** Whether the game's own save already holds what `step` made. Default false: a load replays every step. */
 	isSavedByGame?(step:BuildStep):boolean;
 }

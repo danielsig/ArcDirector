@@ -250,6 +250,17 @@ export function rectsOf(axes:Axes, pose:Pose, shapes:readonly Shape[], path?:rea
 	});
 }
 
+/** Whether any of `rects` comes within `reach` paces of the straight way from `from` to `to`, looked at each pace along it. */
+export function isNearWay(axes:Axes, rects:readonly Rect[], from:Vec, to:Vec, reach:number):boolean {
+	const [east, north] = groundAxes(axes);
+	const steps = Math.max(1, Math.ceil(distance(from, to)));
+	return range(steps + 1).some((k) => {
+		const point = from.map((v, j) => v + ((to[j] - v) * k) / steps);
+		const [x, y] = [dot(point, east), dot(point, north)];
+		return rects.some(([a, b, c, d]) => Math.hypot(Math.max(a - x, x - c, 0), Math.max(b - y, y - d, 0)) <= reach);
+	});
+}
+
 /** How far apart two rectangles are, edge to edge; below 0 by as much as they overlap. */
 function gapOf(a:Rect, b:Rect):number {
 	const [x, y] = [Math.max(a[0] - b[2], b[0] - a[2]), Math.max(a[1] - b[3], b[1] - a[3])];

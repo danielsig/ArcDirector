@@ -1,4 +1,4 @@
-import { Speaker, Time, distanceXZ, type GameObject } from '@arc-director/kindling';
+import { Speaker, distanceXZ, type GameObject } from '@arc-director/kindling';
 import { clamp } from 'arc-director/utils';
 import { SpeechBubble } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
@@ -34,7 +34,7 @@ export class SpeechQueue {
 	/** Queue a line. The player never waits: their line starts now, and people in earshot wait for it. */
 	public enqueue(go:GameObject, text:string):void {
 		if (go.id === 'Player') {
-			this.start({ go, text }, Time.time);
+			this.start({ go, text }, this._world.time);
 			return;
 		}
 		this._waiting.push({ go, text });
@@ -43,7 +43,7 @@ export class SpeechQueue {
 
 	/** Start every waiting line that nobody in earshot is in the way of. Call every frame. */
 	public update():void {
-		const now = Time.time;
+		const now = this._world.time;
 		this._speaking = this._speaking.filter((s) => now < s.until + TURN_GAP && s.go.world === this._world);
 		const held:Line[] = [];
 		for (const line of this._waiting.splice(0)) {

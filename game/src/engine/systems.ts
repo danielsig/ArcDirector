@@ -1,4 +1,4 @@
-import { type Renderer, Time, Component } from '@arc-director/kindling';
+import { type Renderer, Component } from '@arc-director/kindling';
 import { clamp } from 'arc-director/utils';
 import { Order } from './order';
 import { patchAgent, patchGoals, patchInspect, patchHud, patchInfer, patchSlates, patchThoughts, statusLabels, type Overheads } from './patch-hud';
@@ -110,7 +110,7 @@ export class WorldView extends Component {
 		if (cam) {
 			this.present.sync(world, cam.native);
 		}
-		this.present.tickNature(Time.time);
+		this.present.tickNature(world.time);
 	}
 
 	public override onDestroy():void {

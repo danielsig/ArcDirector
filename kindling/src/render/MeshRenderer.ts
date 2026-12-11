@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { Component } from '../core/Component.js';
-import { Time } from '../core/time.js';
 import { applyShaderFeatures, type ShaderInsert, type ShaderUniforms } from './shader.js';
 import { create as createMesh, meshReady } from '../assets/meshes.js';
 
@@ -18,7 +17,7 @@ export class MeshRenderer extends Component {
 	public override update(dt:number):void {
 		const uTime = this.shaderUniforms.uTime;
 		if (uTime) {
-			uTime.value = Time.time;
+			uTime.value = this.gameObject.world!.time;
 		}
 		this.syncMesh();
 	}

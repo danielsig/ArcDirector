@@ -1,3 +1,4 @@
+import { Character } from './Character.js';
 import { Channel } from '../arc/Channel.js';
 import { internalsOf } from '../internals.js';
 import { watchIsTrue } from '../arc/run.js';
@@ -8,7 +9,7 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import { Feature, type FeatureTick, type PromptPart } from '../director/Feature.js';
 import { watchProblem } from '../director/Watches.js';
 import { idsInVal } from '../collective/who.js';
-import { evaluate } from '../expr/eval.js';
+import { evaluate, namesIn } from '../expr/eval.js';
 import { Names, type Catalog } from '../expr/expr-types.js';
 import { dummyEntity } from '../expr/natives.js';
 import { isRecord, readList, type JsonValue } from '../json.js';
@@ -20,7 +21,7 @@ import { bundleText } from '../world/offers.js';
 import type { ArcRunner } from './arc-runner.js';
 import { Gamemaster } from './Gamemaster.js';
 import { showNamingText, type NamingText } from './text-with-ids.js';
-import { range } from '../utils/collections.js';
+import { range, uniq } from '../utils/collections.js';
 
 /**
  * What a quest's block holds: its steps in order, alternatives, steps in any order, and its endings; checked as a quest
@@ -31,13 +32,13 @@ const STEP_PARTS = ['step', 'all', 'any', 'path'];
 
 /** The quest verbs (`withQuests`): the block verb and what its block holds, and dropping one. */
 export const QUEST_VERB_DEFS = {
-	quest: { args: { name: 'string', for: 'expr?', text: 'text', giver: 'id?', on: 'id?', each: 'bool?', arc: 'arc' }, help: 'gives a quest: its steps and endings in its block, the first ending whose watch holds ends it and runs its own block; on=a board instead of for= puts it up there for whoever takes it, me in its block (each=true: for everyone who does)', channel: Channel.None, impact: 0.3 },
-	step: { args: { text: 'text', until: 'watch' }, help: 'in a quest: done once its watch holds', channel: Channel.None },
-	all: { args: { arc: 'arc' }, help: 'in a quest: its steps in any order', channel: Channel.None },
-	any: { args: { arc: 'arc' }, help: 'in a quest: done when one of its steps or paths is', channel: Channel.None },
-	path: { args: { text: 'text', arc: 'arc' }, help: 'in any: one way, its steps in order', channel: Channel.None },
-	ending: { args: { name: 'string', when: 'watch', escrow: 'bool?', arc: 'arc?' }, help: 'in a quest: ends it once its watch holds and runs its block (transfer pays); none is a failure. quest.seconds: how long it was held', channel: Channel.None },
-	drop_quest: { args: { name: 'string' }, help: 'takes back a quest you gave, or puts one you took back on its board', channel: Channel.None },
+	quest: { args: { name: 'string', for: 'expr?', text: 'text', giver: 'id?', on: 'id?', each: 'bool?', arc: 'arc' }, help: 'gives a quest: its steps and endings in its block, the first ending whose watch holds ends it and runs its own block; on=a board instead of for= puts it up there for whoever takes it, me in its block (each=true: for everyone who does)', channels: Channel.None, impact: 0.3 },
+	step: { args: { text: 'text', until: 'watch' }, help: 'in a quest: done once its watch holds', channels: Channel.None },
+	all: { args: { arc: 'arc' }, help: 'in a quest: its steps in any order', channels: Channel.None },
+	any: { args: { arc: 'arc' }, help: 'in a quest: done when one of its steps or paths is', channels: Channel.None },
+	path: { args: { text: 'text', arc: 'arc' }, help: 'in any: one way, its steps in order', channels: Channel.None },
+	ending: { args: { name: 'string', when: 'watch', escrow: 'bool?', arc: 'arc?' }, help: 'in a quest: ends it once its watch holds and runs its block (transfer pays); none is a failure. quest.seconds: how long it was held', channels: Channel.None },
+	drop_quest: { args: { name: 'string' }, help: 'takes back a quest you gave, or puts one you took back on its board', channels: Channel.None },
 } as const satisfies { [verb:string]:VerbDef };
 
 /** `take_quest`, for whoever has a body to go to the board. */
@@ -100,6 +101,12 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		return this.open().filter((quest) => quest.on === thing && quest.holders.length === 0);
 	}
 
+	/** The things of the world `quest`'s watches name, its steps' and its endings': where its holders must go. */
+	public getTargets(quest:QuestRecord):string[] {
+		const world = this.director.world;
+		return uniq(this.watchesOf(quest.arc).flatMap(namesIn)).filter((id) => !quest.holders.includes(id) && world?.find(id) !== undefined);
+	}
+
 	/** Hear each quest handed out, step done, ending reached and quest dropped: the HUD's hook. Each call adds a listener. */
 	public onQuest(fn:(event:QuestEvent)=>void):this {
 		this._listeners.push(fn);
@@ -108,11 +115,11 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	public override install():void {
 		this.director.withVerbs((v) => {
-			const defs:{ readonly [verb:string]:Omit<VerbDef, 'args' | 'channel'> & { args:VerbArgMap; channel:typeof Channel.None } } = QUEST_VERB_DEFS;
+			const defs:{ readonly [verb:string]:Omit<VerbDef, 'args'> & { args:VerbArgMap } } = QUEST_VERB_DEFS;
 			for (const [name, def] of Object.entries(defs)) {
 				v.add(name, { ...def, handler: (call:RunnerCall<TCtx>) => this.run(call) });
 			}
-			v.add('take_quest', { ...TAKE_QUEST_DEF, handler: (call) => this.take(call, call.args.name) });
+			v.add('take_quest', { ...TAKE_QUEST_DEF, runner: Character, handler: (call) => this.take(call, call.args.name) });
 		});
 	}
 

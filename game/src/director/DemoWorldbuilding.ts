@@ -1,5 +1,5 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, type BuildStep, type Compass, type GroundFacts, type GroundPlace, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { clamp, isEqual, mapValues, minBy, range, toMap } from 'arc-director/utils';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
@@ -564,6 +564,9 @@ function tileBounds(terrain:GlyphTerrain):TileRect {
  * default). It stops at anything built. Where the area reaches into the map it has cleared its own way.
  */
 function openBorder(terrain:GlyphTerrain, map:TileRect, area:TileRect, clear:(at:TileCoord)=>void, isBuilt:(at:TileCoord)=>boolean, lanes = Infinity):void {
+	if (area.minTX <= map.maxTX && area.maxTX >= map.minTX && area.minTZ <= map.maxTZ && area.maxTZ >= map.minTZ) {
+		return;
+	}
 	// The edge it lies farthest past, and the step back toward the map.
 	const past = [map.minTZ - area.minTZ, area.maxTZ - map.maxTZ, map.minTX - area.minTX, area.maxTX - map.maxTX];
 	const [dx, dz] = [[0, 1], [0, -1], [1, 0], [-1, 0]][past.indexOf(Math.max(...past))];
@@ -626,6 +629,11 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	private readonly _fills = new Map<string, { lot:LandLot; undo?:()=>void }>();
 	/** The land plan last drawn, whose lots a house built in one fits. */
 	private _plan?:LandPlan;
+	/** The undo of each change it made that stands, by its number, oldest first: what {@link apply} takes back. */
+	private readonly _made = new Map<number, ()=>void>();
+	/** The numbers of the changes standing at the last {@link commit}. */
+	private _committed = new Set<number>();
+	private _nextMade = 1;
 
 	private readonly _templates:{ readonly [name:string]:CharacterTemplate<CharacterCtx> };
 
@@ -713,7 +721,8 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const terrain = this._host.world.terrain;
 		SIDES.forEach((side) => dials.add(`beyond_${side}`, {
 			options: Object.keys(BEYOND),
-			help: `the land past the map's ${side} edge`,
+			// Said so that a gamemaster knows what it lays on the edge runs on to the horizon.
+			help: `the land past the map's ${side} edge; each tile on that edge goes on ${side} forever (a Pond on it: water to the horizon; Meadow: endless grass)`,
 			get: () => terrain.beyond[side] ?? this.edgeLand(side),
 			set: (value) => {
 				const before = terrain.beyond[side];
@@ -763,7 +772,9 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	 */
 	private dropBare():void {
 		const terrain = this._host.world.terrain;
-		const keep = boundsOf(terrain.chunks.filter((c) => !c.id.startsWith(DUG)), [...this._cleared.values()]);
+		// With the tile past each dug one, as a dig grows the map.
+		const near = [...this._cleared.values()].flatMap(({ tx, tz }) => [{ tx: tx - 1, tz: tz - 1 }, { tx: tx + 1, tz: tz + 1 }]);
+		const keep = boundsOf(terrain.chunks.filter((c) => !c.id.startsWith(DUG)), near);
 		for (const chunk of terrain.chunks.filter((c) => c.id.startsWith(DUG))) {
 			const [tx, tz] = [chunk.origin.cx * CHUNK_SIZE, chunk.origin.cz * CHUNK_SIZE];
 			if (tx < keep.minTX || tx > keep.maxTX || tz < keep.minTZ || tz > keep.maxTZ) {
@@ -953,7 +964,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	public getPlaces():readonly PlaceRow[] {
 		const places:PlaceRow[] = [];
 		this._host.world.forEachComponent(Interior, ({ bounds, room }, go) => {
-			places.push({ id: idOf(go), kind: room ? 'room' : 'house', width: bounds.maxX - bounds.minX, depth: bounds.maxZ - bounds.minZ, isBuildable: true });
+			places.push({ id: idOf(go), kind: room ? 'room' : 'house', width: (bounds.maxX - bounds.minX) / CELL_SIZE, depth: (bounds.maxZ - bounds.minZ) / CELL_SIZE, isBuildable: true });
 		});
 		this._host.world.forEachComponent(Named, (named, go) => {
 			if (!go.getComponent(HumanBody) && !go.getComponent(Interior)) {
@@ -1091,6 +1102,11 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return lo && hi && { minX: lo.x - CELL_SIZE / 2, maxX: hi.x + CELL_SIZE / 2, minZ: lo.z - CELL_SIZE / 2, maxZ: hi.z + CELL_SIZE / 2 };
 	}
 
+	/** Every room of every house, by name: its yard is none. */
+	public getGroundPlaces():readonly string[] {
+		return houseSpaces(this._host.world.terrain).filter((space) => space.role !== 'yard').map((space) => space.name);
+	}
+
 	/** A room of a house by its name (`HutBedroom`), as a place: its middle, and its cells across and down. */
 	public getGroundPlace(name:string):GroundPlace | undefined {
 		const tiles = this.roomTiles(name);
@@ -1100,12 +1116,12 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 
 	/** Each of `places`, a house or a room of one, furnished anew (`refurnish`); refused, with nothing changed, when one is neither. */
 	public furnish(places:readonly string[], seed:number, part?:PlacePart):Made {
-		return this.eachRoom('furnish', places, (place, i) => refurnish(this._host.world.terrain, place, seed + i, part));
+		return this.kept(this.eachRoom('furnish', places, (place, i) => refurnish(this._host.world.terrain, place, seed + i, part)));
 	}
 
 	/** Each of `places`, a house or a room of one, emptied but for the kinds in `except` (`clearFurniture`); refused, with nothing changed, when one is neither. */
 	public clear(places:readonly string[], except:readonly string[]):Made {
-		return this.eachRoom('clear', places, (place) => clearFurniture(this._host.world.terrain, place, except));
+		return this.kept(this.eachRoom('clear', places, (place) => clearFurniture(this._host.world.terrain, place, except)));
 	}
 
 	/** `change` made to each of `places` for `verb`, all taken back when one is no house or room. */
@@ -1179,6 +1195,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	}
 
 	public spawn(kind:string, id:string, at:Settled<GameObject>, seed = 0, params:{ readonly [arg:string]:StepArg } = {}):Made {
+		return this.kept(this.spawnKind(kind, id, at, seed, params));
+	}
+
+	private spawnKind(kind:string, id:string, at:Settled<GameObject>, seed:number, params:{ readonly [arg:string]:StepArg }):Made {
 		const world = this._host.world;
 		const person = PERSON_KINDS[kind];
 		if (person) {
@@ -1276,7 +1296,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 
 	/** `thing` put at `at`; a house built again there, at a new `size` when given, furnished anew. */
 	public move(thing:string, at:Placed, size?:Size):Made {
-		return this.released(thing, this.moveThing(thing, at, size));
+		return this.kept(this.released(thing, this.moveThing(thing, at, size)));
 	}
 
 	private moveThing(thing:string, at:Placed, size?:Size):Made {
@@ -1339,6 +1359,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 
 	/** A thing of the same kind, holding what it holds; a house with what is in its walls. */
 	public copy(thing:string, as:string, at:Settled<GameObject>):Made {
+		return this.kept(this.copyThing(thing, as, at));
+	}
+
+	private copyThing(thing:string, as:string, at:Settled<GameObject>):Made {
 		const built = this._houses.get(thing);
 		if (built) {
 			const named = <T extends { id:string }>(one:T):T => ({ ...one, id: as + (one.id.startsWith(thing) ? one.id.slice(thing.length) : one.id) });
@@ -1362,7 +1386,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 
 	/** Takes it out of the world as a chunk parks it, so it can be put back whole. A dug place goes back to the land it was. */
 	public remove(thing:string):Made {
-		return this.released(thing, this.removeThing(thing));
+		return this.kept(this.released(thing, this.removeThing(thing)));
 	}
 
 	/**
@@ -1423,6 +1447,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	 * the edge that nothing dug is left in.
 	 */
 	public dig(room:RoomSpec<GameObject>):Made {
+		return this.kept(this.digRoom(room));
+	}
+
+	private digRoom(room:RoomSpec<GameObject>):Made {
 		const world = this._host.world;
 		const terrain = world.terrain;
 		const [x, z] = room.at.point;
@@ -1439,7 +1467,8 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		if (taken) {
 			return { ok: false, reason: taken };
 		}
-		this.grow(area);
+		// A tile past it too, so the map's edge, which the outskirts carry on to the horizon, is never ground it dug.
+		this.grow({ minTX: area.minTX - 1, maxTX: area.maxTX + 1, minTZ: area.minTZ - 1, maxTZ: area.maxTZ + 1 });
 		this.openWay(area, clear);
 		tilesOf(area).forEach(clear);
 		const takeAway = this.markPlace(room.id, 'clearing', x!, z!, area);
@@ -1967,10 +1996,54 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return verb === 'spawn' ? kind in PERSON_KINDS || (!!this._kinds[kind]?.isItem && !isInFurniture) : (verb === 'move' || verb === 'copy') && findObject(this._host.world, String(args.thing))?.recipe !== undefined;
 	}
 
-	/** What a load's replay made takes its saved state; what was added or moved blocks routes, sight and bodies this frame, not from the next physics step. */
-	public commit():void {
+	/**
+	 * What a load's replay made takes its saved state; what was added or moved blocks routes, sight and bodies this frame,
+	 * not from the next physics step. What changed is which of its changes stand: `made 12` is there (`true`) or not.
+	 */
+	public commit():Changes {
 		this._host.world.terrain.adopt();
 		this._host.world.reindex();
+		const changes:{ [key:string]:Changes[string] } = {};
+		for (const n of this._made.keys()) {
+			if (!this._committed.has(n)) {
+				changes[madeKey(n)] = { before: null, after: true };
+			}
+		}
+		for (const n of this._committed) {
+			if (!this._made.has(n)) {
+				changes[madeKey(n)] = { before: true, after: null };
+			}
+		}
+		this._committed = new Set(this._made.keys());
+		return changes;
+	}
+
+	/**
+	 * The map as it stood at a commit: each change made since taken back by its own undo, the newest first. One taken back
+	 * since that commit stays taken back (its builder took it back), and so does what the game itself saves (a person, an
+	 * item lying about), which is not the map's.
+	 */
+	public apply(values:MapValues):Outcome {
+		const gone = Object.keys(values).filter((key) => values[key] === null).map(madeNumber).filter((n) => this._made.has(n));
+		for (const n of gone.sort((a, b) => b - a)) {
+			this._made.get(n)!();
+		}
+		return { ok: true };
+	}
+
+	/** `made`, its undo kept by its number until it is taken back. */
+	private kept(made:Made):Made {
+		const undo = made.undo;
+		if (!made.ok || !undo) {
+			return made;
+		}
+		const n = this._nextMade++;
+		const takeBack = ():void => {
+			this._made.delete(n);
+			undo();
+		};
+		this._made.set(n, takeBack);
+		return { ...made, undo: takeBack };
 	}
 
 	/**
@@ -1996,4 +2069,13 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			go.transform.yaw = yawToward(at.facing[0], at.facing[1]);
 		}
 	}
+}
+
+/** The key a change numbered `n` stands under in the map's history. */
+function madeKey(n:number):string {
+	return `made ${n}`;
+}
+
+function madeNumber(key:string):number {
+	return Number(key.slice('made '.length));
 }

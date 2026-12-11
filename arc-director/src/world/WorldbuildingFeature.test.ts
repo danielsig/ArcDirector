@@ -15,7 +15,8 @@ import { SceneWorldbuilding, type SceneWorldbuildingSpec } from '../scenario/sce
 import { SceneWorld } from '../scenario/scene-world.js';
 import type { DirectorJSON } from '../director/ArcDirector.js';
 import type { Vec } from './world-types.js';
-import { PersonaPart, type CharacterKind, type CharacterTemplate, type Settled, type ThingKind } from './worldbuilding-types.js';
+import { PersonaPart, type BuildStep, type CharacterKind, type CharacterTemplate, type Settled, type ThingKind } from './worldbuilding-types.js';
+import type { ArcRunner } from '../character/arc-runner.js';
 import type { Dial } from './DialsFeature.js';
 import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
 import { round } from '../utils/numbers.js';
@@ -25,7 +26,7 @@ type Ctx = { id:string };
 /** A meadow with a Well, a buildable lot around it and another far off, a Player, a gamemaster and a villager who thinks; no walking where `blocks` says. */
 async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:ThingKind | CharacterKind }; steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:{ [name:string]:CharacterTemplate<Ctx> }; chat?:(req:ChatRequest)=>Promise<ChatResponse>; blocks?:(point:Vec)=>string | undefined } = {}) {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } }, { blocks: options.blocks && ((scene, point) => options.blocks!(point)) });
-	const craft = new SceneWorldbuilding(world, {
+	const craft = new SceneWorldbuilding<Ctx>(world, {
 		places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }, { id: 'Keep', kind: 'lot', width: 4, depth: 4, at: [40, 0] }, { id: 'Gate', kind: 'landmark', at: [-10, 10] }, { id: 'Hall', kind: 'room', in: 'Keep', at: [40, -5] }],
 		kinds: {
 			Bench: { type: 'thing' },
@@ -55,6 +56,8 @@ async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:Thing
 		.withDials((d) => craft.addDials(d))
 		.withDefaultKit({ verbs: ['say', 'wait'] })
 		.withWorld(world)
+		// Its replies stream as they are written: no guard holds them.
+		.addGuard({ id: 'Guard', on: [] })
 		.withContext((id) => ({ id }))
 		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
 		.addCharacter('Player')
@@ -89,6 +92,40 @@ async function streamTo(director:ArcDirector<Ctx, string>, text:string, first = 
 }
 
 describe('WorldbuildingFeature', () => {
+	it('tells the features what a builder built once its building is at rest, and the game rebuilt for it', async () => {
+		const { director, run } = await meadow();
+		const ended:string[][] = [];
+		director.addFeature(new class extends Feature<Ctx> {
+			public override buildEnded(builder:ArcRunner<Ctx>, steps:readonly BuildStep[]):void {
+				ended.push([builder.id, ...steps.map((step) => step.verb)]);
+			}
+		}());
+		await run('spawn(Bench, from=Well, toward=north, distance=3) && spawn(Chest, from=Well, toward=south, distance=3)');
+		director.tick(0.1);
+		director.tick(0.1);
+		assert.deepEqual(ended, [['Gamemaster', 'spawn', 'spawn']], 'once, with its steps that stand');
+	});
+
+	it('keeps the map\'s history from what the game says changed, and resets it to a commit, journal and all', async () => {
+		const { director, craft, run, journal } = await meadow();
+		const changes = [{ Bench1: { before: null, after: 'by the Well' } }, { Chest1: { before: null, after: 'by the Well' } }];
+		const applied:unknown[] = [];
+		Object.assign(craft, { commit: () => changes.shift(), apply: (values:unknown) => {
+			applied.push(values);
+			return { ok: true };
+		} });
+		const building = director.getWorldbuilding()!;
+		await run('spawn(Bench, from=Well, distance=3)');
+		director.tick(0.1);
+		await run('spawn(Chest, from=Well, distance=3)');
+		director.tick(0.1);
+		assert.deepEqual(building.getHistory(), ['1: made Bench1', '2: made Chest1']);
+		assert.deepEqual(building.resetTo(1), { ok: true });
+		assert.deepEqual(applied, [{ Chest1: null }]);
+		assert.deepEqual(journal().map((step) => step.verb), ['spawn']);
+		assert.deepEqual(building.getHistory(), ['1: made Bench1']);
+	});
+
 	it('lets a reply aim at what its own steps make, and still refuses at once what nothing makes', async () => {
 		const replies = [
 			'spawn(Guard, as=Pell, by=Well) ; spawn(Guard, as=Scout, count=2, by=Well) ; spawn(Bench, in=Field) ; dig(Pit, width=2, depth=2, in=Field) ; tag(Pell, Guild) ; command(Pell) { wait(5s) } ; command(units.filter("Guild")) { wait(6s) } ; command(Scout2) { wait(5s) } ; law(watch=count([Pell, FieldBench1, Scout1, Pit]) > 9, name=x) { say("Hi") }',
@@ -576,10 +613,10 @@ describe('WorldbuildingFeature', () => {
 
 	it('throws when a kind\'s param is named like one of spawn\'s own, or two kinds give it two kinds', async () => {
 		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
-		const build = (kinds:SceneWorldbuildingSpec['kinds']) => new ArcDirector<Ctx, string>()
+		const build = (kinds:SceneWorldbuildingSpec<Ctx>['kinds']) => new ArcDirector<Ctx, string>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockGamemaster())
-			.withWorldbuilding(new SceneWorldbuilding(world, { kinds }))
+			.withWorldbuilding(new SceneWorldbuilding<Ctx>(world, { kinds }))
 			.withWorld(world)
 			.addGamemaster('Gamemaster')
 			.connect();
@@ -590,7 +627,7 @@ describe('WorldbuildingFeature', () => {
 	it('throws when spots are not a whole number of 4 or more', () => {
 		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
 		for (const spots of [3, 7.5]) {
-			assert.throws(() => new ArcDirector<Ctx, string>().withWorldbuilding(new SceneWorldbuilding(world, { kinds: {} }), { spots }), /spots must be a whole number of 4 or more/);
+			assert.throws(() => new ArcDirector<Ctx, string>().withWorldbuilding(new SceneWorldbuilding<Ctx>(world, { kinds: {} }), { spots }), /spots must be a whole number of 4 or more/);
 		}
 	});
 
@@ -906,6 +943,22 @@ describe('WorldbuildingFeature', () => {
 		assert.match(reason(await run('tune(dusk, to=evening)')), /dusk takes a time like 18:30/);
 	});
 
+	it('puts the characters it spawns into a group, made if there is none and ordered by name in the same reply, taken away with a chain that fails, and kept in a save', async () => {
+		const { director, run } = await meadow();
+		assert.equal((await run('spawn(Guard, count=2, from=Well, group=Watch)')).status, 'ok');
+		assert.deepEqual(director.collective('Watch')?.characters.map((c) => c.id), ['Guard1', 'Guard2']);
+		assert.equal((await run('spawn(Villager, from=Well, group=Watch)')).status, 'ok');
+		assert.equal(director.character('Villager1')?.collective?.id, 'Watch');
+		{ const patrol = await run('spawn(Guard, count=2, from=Well, group=Patrol) ; command(who=units.filter("Patrol"), arc=say("Up"))'); assert.equal(patrol.status, 'ok', reason(patrol)); }
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		assert.match(gamemaster.promptSection(gamemaster.mind), /\| Villager1 \| [^|]*in Watch \|/, 'its table names each one\'s group');
+		assert.match(reason(await run('spawn(Guard, from=Well, group=Mira)')), /Mira is no group: give a new group a name of its own/);
+		assert.equal((await run('spawn(Guard, from=Well, group=Horde) && spawn(Unicorn, from=Well)')).status, 'failed');
+		assert.equal(director.collective('Horde'), undefined);
+		const again = await meadow(JSON.parse(JSON.stringify(director.toJSON())) as DirectorJSON);
+		assert.deepEqual(again.director.collective('Watch')?.characters.map((c) => c.id), ['Guard1', 'Guard2', 'Villager1']);
+	});
+
 	it('tunes how often minds rethink: one mind alone, a collective by one of its characters, then all, and back to default', async () => {
 		const { director, run } = await meadow();
 		director.withMind({ rethinkingThreshold: 0.25 }).addCollective('Hive', { characters: { Tom: {}, Ann: {} } });
@@ -1057,7 +1110,7 @@ describe('WorldbuildingFeature', () => {
 		class Banners extends Feature<Ctx> {
 			public readonly raised:string[] = [];
 			public override install():void {
-				this.director.withVerbs((v) => v.add('raise', { args: { banner: 'string' }, help: 'raise a banner', channel: Channel.None, handler: async (call) => {
+				this.director.withVerbs((v) => v.add('raise', { args: { banner: 'string' }, help: 'raise a banner', channels: Channel.None, handler: async (call) => {
 					await new Promise((resolve) => setImmediate(resolve));
 					const banner = String(call.args.banner);
 					return this.reportChange(call, () => {
@@ -1074,7 +1127,7 @@ describe('WorldbuildingFeature', () => {
 				.addFake()
 				.withVerbs((v) => v.addStock().addStockGamemaster())
 				.addFeature(banners)
-				.withWorldbuilding(new SceneWorldbuilding(world, { places: [], kinds: {} }), {})
+				.withWorldbuilding(new SceneWorldbuilding<Ctx>(world, { places: [], kinds: {} }), {})
 				.withWorld(world)
 				.withContext((id) => ({ id }))
 				.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))

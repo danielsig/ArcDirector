@@ -57,7 +57,7 @@ export class DialsFeature<TCtx = unknown> extends Feature<TCtx> {
 		this.director.withVerbs((v) => v.add(TUNE_VERB, {
 			args: { dial: 'string', to: 'string', for: 'id?' },
 			help: 'sets a dial within its range, to one of its options, or true or false: tune(night_wolves, to=true); for= sets it for one alone, where its row says so: tune(rethink, to=30s, for=Bram)',
-			channel: Channel.None,
+			channels: Channel.None,
 			handler: (call) => this.run(call),
 		}));
 	}

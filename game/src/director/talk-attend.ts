@@ -1,4 +1,4 @@
-import { Time, lerpAngle, yawToward, type GameObject } from '@arc-director/kindling';
+import { lerpAngle, yawToward, type GameObject } from '@arc-director/kindling';
 import { clamp } from 'arc-director/utils';
 import { NPCInput } from '../characters/NPCInput';
 import { PlayerInput } from '../characters/PlayerInput';
@@ -39,7 +39,7 @@ export function talkFace(world:DemoWorld, who:string, toward:string):void {
 		return;
 	}
 	character.transform.yaw = yawToward(dx, dz);
-	character.getComponent(NPCInput)?.faceToward(toward, Time.time + SPEECH_LIFE);
+	character.getComponent(NPCInput)?.faceToward(toward, world.time + SPEECH_LIFE);
 }
 
 export function facePeer(character:GameObject, dt:number):void {
@@ -48,7 +48,7 @@ export function facePeer(character:GameObject, dt:number):void {
 	if (!world || !npc?.faceName) {
 		return;
 	}
-	if (Number.isFinite(npc.faceUntil) && Time.time >= npc.faceUntil) {
+	if (Number.isFinite(npc.faceUntil) && world.time >= npc.faceUntil) {
 		npc.faceName = null;
 		npc.faceUntil = 0;
 		return;

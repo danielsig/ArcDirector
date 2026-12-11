@@ -36,7 +36,7 @@ const ground = ([x]:Vec):{ height:number; facts:string[] } => (x >= 0 ? { height
 async function land(save?:DirectorJSON, options = LAND) {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
 	// Anywhere will do: the plan's land lies past the scene's grid.
-	const craft = Object.assign(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), { getGroundFacts: ground, getGround: () => 'meadow', settle: () => undefined });
+	const craft = Object.assign(new SceneWorldbuilding<Ctx>(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), { getGroundFacts: ground, getGround: () => 'meadow', settle: () => undefined });
 	const director = await new ArcDirector<Ctx, string>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
@@ -273,7 +273,7 @@ describe('LandSurvey', () => {
 		const { run, landmark, building, craft } = await land();
 		const flat = landmark('flat');
 		building.markUndo();
-		await run(`zone(Oakham, kind=town, at=${flat}, size=small) ; road(Oakham, ${flat}) ; river(${landmark('steep')}, Oakham)`);
+		await run(`zone(Oakham, kind=town, at=${flat}, size=small) ; road(Oakham, ${landmark('steep')}) ; river(${landmark('steep')}, Oakham)`);
 		assert.equal(building.land!.lines().length, 2);
 		building.undo();
 		assert.deepEqual([building.land!.zones, building.land!.lines(), building.journal], [[], [], []]);

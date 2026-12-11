@@ -1,10 +1,11 @@
 import { World } from './World.js';
 import { updateEffects } from '../render/effects.js';
-import { Time, MAX_DT } from './time.js';
-import { dispatch, flushStart } from './dispatch.js';
-import { stepPhysics } from './physics.js';
+import { dispatch } from './dispatch.js';
 import { Renderer } from '../render/Renderer.js';
 import type { GameObject } from './GameObject.js';
+
+/** The longest frame a tick moves the clock on, in seconds: a stall plays on as a short frame, not a leap. */
+export const MAX_DT = 0.05;
 
 function canUseCanvas():boolean {
 	return typeof document !== 'undefined' && typeof document.createElement === 'function';
@@ -14,7 +15,7 @@ function canUseCanvas():boolean {
 export class Game<W extends World = World> {
 	public readonly world:W;
 	public running = false;
-	/** Frames still tick and draw, but `Time` stands still and components only present: `lateUpdate` runs, with `dt` 0. */
+	/** Frames still tick and draw, but the world's clock stands still and components only present: `lateUpdate` runs, with `dt` 0. */
 	public paused = false;
 	/** Canvas draws per second while `document` is unfocused. Simulation still runs every RAF. */
 	public unfocusedHz = 3;
@@ -69,34 +70,17 @@ export class Game<W extends World = World> {
 		}
 	}
 
-	/** One frame: advance `Time` and simulate, or only present while `paused`. Hosts override to work around it and call `super.tick`. */
+	/** One frame: the world steps (`World.step`), or only presents while `paused`. Hosts override to work around it and call `super.tick`. */
 	public tick(dt:number):void {
 		if (dt > MAX_DT) {
 			dt = MAX_DT;
 		}
 		if (this.paused) {
 			dispatch(this.world, 'lateUpdate', 0);
-			updateEffects();
+			updateEffects(0);
 			return;
 		}
-		Time.deltaTime = dt;
-		Time.time += dt;
-		this.simulate(dt);
-	}
-
-	/** Component loop: fixedUpdate, start, due `World.after` calls, update, physics, lateUpdate, effects. */
-	protected simulate(dt:number):void {
-		while (Time.time - Time.fixedTime >= Time.fixedDeltaTime) {
-			Time.fixedTime += Time.fixedDeltaTime;
-			dispatch(this.world, 'fixedUpdate', Time.fixedDeltaTime);
-		}
-		flushStart(this.world);
-		this.world.runTimers();
-		dispatch(this.world, 'update', dt);
-		stepPhysics(this.world, dt);
-		dispatch(this.world, 'lateUpdate', dt);
-		updateEffects();
-		this.world.flushDestroy();
+		this.world.step(dt);
 	}
 
 	/** Draws one frame at `now` (rAF ms). Hosts override to work around it and call `super.draw`. */
@@ -111,13 +95,10 @@ export class Game<W extends World = World> {
 		this.world.destroy(go);
 	}
 
-	/** Stops, destroys every object (`onDisable`, `onDestroy`), then lets go of input, audio and the renderer. */
+	/** Stops, disposes of the world (`World.dispose`), then lets go of the renderer. */
 	public dispose():void {
 		this.stop();
-		this.world.objects.filter((go) => !go.parent).forEach((go) => this.world.destroy(go));
-		this.world.flushDestroy();
-		this.world.input.detach();
-		this.world.audio.dispose();
+		this.world.dispose();
 		this.renderer?.dispose();
 	}
 

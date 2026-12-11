@@ -1,10 +1,11 @@
-import { Component, Game, Camera } from '@arc-director/kindling';
+import { Component, Game, Camera, resetAllocID } from '@arc-director/kindling';
 import { DemoWorld } from './demo-world';
 import { CAMERA_DISTANCE, FollowCamera } from './components';
 import { PlayerInput } from '../characters/PlayerInput';
 import { sceneByID } from '../scenes/scene-registry';
 import type { Scene } from '../scenes/scene';
-import { SHADOWS, loadSceneArt, spawnScene } from './demo-game';
+import { SHADOWS } from './demo-game';
+import { loadSceneArt, spawnScene } from './spawn-scene';
 
 /** Radians a second the camera circles. */
 const ORBIT_SPEED = 0.06;
@@ -55,6 +56,7 @@ export class Showcase extends Game<DemoWorld> {
 		// The menu stays smooth beside another window.
 		this.unfocusedHz = Infinity;
 		this._scene = sceneByID(sceneID);
+		resetAllocID();
 		const { systems, stream } = spawnScene(this.world, this._scene);
 		const renderer = this.renderer;
 		if (renderer) {

@@ -1,4 +1,4 @@
-import { AudioSource, Component, Time, overInk, type GameObject, type SfxPatch } from '@arc-director/kindling';
+import { AudioSource, Component, overInk, type GameObject, type SfxPatch } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { Light } from '../../engine/components';
 import { addFlameLight, isInSunlight, isNearLight, torch } from './torch';
@@ -58,7 +58,7 @@ export class Fire extends Component {
 	}
 
 	public override update(dt:number):void {
-		this._flame?.burn(Time.time);
+		this._flame?.burn(this.gameObject.world!.time);
 		const light = this.gameObject.getComponent(Light);
 		if (!light) {
 			return;

@@ -7,8 +7,25 @@ const ROOT = fileURLToPath(new URL('../../game/', import.meta.url));
 const { createServer } = createRequire(`${ROOT}package.json`)('vite');
 
 /** What `openGame` needs of the game, once `loadGame` has loaded it. */
-const OWN = ['@arc-director/kindling', 'arc-director', '/src/engine/demo-game.ts', '/src/director/adapter.ts', '/src/engine/demo-world.ts', '/src/engine/systems.ts', '/src/prefs.ts'];
+const OWN = ['@arc-director/kindling', 'arc-director', '/src/engine/spawn-scene.ts', '/src/director/adapter.ts', '/src/engine/demo-world.ts', '/src/engine/systems.ts', '/src/prefs.ts'];
 let own;
+
+/**
+ * Text replaced in the game's modules as they load, to trial a change to the library or the game without making it:
+ * `ARC_TRIAL_SOURCE`, JSON rows of `{ file, replace: [[from, to], …] }`, `file` the end of a module's path, each
+ * `from` replaced wherever it stands there.
+ */
+function trialSource() {
+	const rows = JSON.parse(process.env.ARC_TRIAL_SOURCE ?? '[]');
+	return {
+		name: 'trial-source',
+		enforce: 'pre',
+		transform(code, id) {
+			const mine = rows.filter((row) => id.replace(/\\/g, '/').endsWith(row.file));
+			return mine.length === 0 ? undefined : mine.flatMap((row) => row.replace).reduce((text, [from, to]) => text.split(from).join(to), code);
+		},
+	};
+}
 
 /**
  * The game's modules at `files` (paths in `game/`, or packages), in order, loaded with those `openGame` needs. Once a
@@ -19,7 +36,7 @@ export async function loadGame(...files) {
 	if (own) {
 		throw new Error('the game is loaded already');
 	}
-	const vite = await createServer({ root: ROOT, configFile: `${ROOT}vite.config.ts`, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, hmr: false, ws: false, watch: null } });
+	const vite = await createServer({ root: ROOT, configFile: `${ROOT}vite.config.ts`, appType: 'custom', logLevel: 'error', plugins: [trialSource()], optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, hmr: false, ws: false, watch: null } });
 	/** The host reads its page's address. */
 	globalThis.window = { location: { search: '', pathname: '/' } };
 	try {

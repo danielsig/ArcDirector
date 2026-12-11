@@ -1,4 +1,4 @@
-import { Time, type GameObject } from '@arc-director/kindling';
+import { type GameObject } from '@arc-director/kindling';
 import { showNamingText, TransferKind, type Deal, type ItemOutcome, type ItemState, type NamingText, type Outcome, type Transfer, wordKey } from 'arc-director';
 import { Companion, HumanBody, Appearance, Lock, MarketplaceNPC, Named, Wallet, idOf } from '../engine/components';
 import { Container, Item, Pickupable } from '../items/item-components';
@@ -132,7 +132,7 @@ export function useOn(host:GameHost, character:GameObject, itemName:string, targ
 }
 
 function playHandoff(from:GameObject, to:GameObject):void {
-	const t = Time.time;
+	const t = from.world!.time;
 	from.getComponent(Appearance)?.playClip('give', t, to);
 	to.getComponent(Appearance)?.playClip('take', t, from);
 	cueAt(from.world, 'give', from);
@@ -141,7 +141,7 @@ function playHandoff(from:GameObject, to:GameObject):void {
 /** A thief just takes it; anything else is handed over. */
 function handOver(verb:string, from:GameObject, to:GameObject):void {
 	if (verb === 'steal') {
-		to.getComponent(Appearance)?.playClip('take', Time.time);
+		to.getComponent(Appearance)?.playClip('take', to.world!.time);
 	}
 	else {
 		playHandoff(from, to);
@@ -380,7 +380,7 @@ function takeLoot(host:GameHost, character:GameObject, name:string, from:GameObj
 	if (!/^(picked up|equipped|took) /.test(reason)) {
 		throw new Error(`taking ${name} failed after its rules allowed it: ${reason}`);
 	}
-	character.getComponent(Appearance)?.playClip('take', Time.time, from);
+	character.getComponent(Appearance)?.playClip('take', host.world.time, from);
 	host.arc?.pushEvent({ kind: 'PickedUp', text: (who) => `${who(idOf(character))} picked up ${name}`, tags: ['item', name], major: false });
 	host.hooks.afterPickUp?.(host, character, name);
 }

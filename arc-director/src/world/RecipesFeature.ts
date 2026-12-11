@@ -1,3 +1,4 @@
+import { Character } from '../character/Character.js';
 import { Channel } from '../arc/Channel.js';
 import { isCountMap, type ArcResult, type CountMap } from '../arc/arc-types.js';
 import type { VerbDef } from '../arc/stock-verbs.js';
@@ -64,7 +65,7 @@ const RECIPE_VERB_DEF = {
 	args: { item: 'string', from: 'bundle?', at: 'string?', makes: 'number?', seconds: 'number?' },
 	// Worded without `make`, a verb a builder's kit lacks, whose clause its verb list would leave out.
 	help: 'how an item is crafted: from= what it uses up, at= the kind of thing it is crafted at, makes= how many one crafting gives (default 1): recipe(Bread, from={"Flour":2}, at=Oven)',
-	channel: Channel.None,
+	channels: Channel.None,
 } as const satisfies VerbDef;
 
 /** A thing a maker knows of, by its id and tags: what its `at` names. */
@@ -112,7 +113,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	public override install():void {
 		this.director.withVerbs((v) => v
-			.add('make', { ...MAKE_VERB_DEF, handler: (call) => this.make(call) })
+			.add('make', { ...MAKE_VERB_DEF, runner: Character, handler: (call) => this.make(call) })
 			.add('recipe', { ...RECIPE_VERB_DEF, handler: (call) => this.setBy(call) }));
 	}
 

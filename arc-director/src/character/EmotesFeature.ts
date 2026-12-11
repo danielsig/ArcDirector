@@ -77,9 +77,10 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 			args: this.verbArgs(),
 			help: `a gesture, or a pose kept until you walk off or emote(${NO_EMOTE})`,
 			seen: ({ args }) => (this.defOf(args.action) ? this.textOf({ action: args.action as string }, args.target === undefined ? undefined : '{target}') : 'at ease'),
-			channel: GESTURE,
+			channels: GESTURE,
 			shorthandArg: 'action',
 			impact: 0.1,
+			runner: Character,
 			handler: (call) => this.emote(call),
 		}));
 	}

@@ -1,4 +1,4 @@
-import { inBounds, SIDE_OFFSETS, SIDES, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
+import { gridKey, inBounds, SIDE_OFFSETS, SIDES, yawToward, type Bounds, type Side, type TileCoord, type XZ } from '@arc-director/kindling';
 import { CELL_SIZE, WALL_HEIGHT } from '../../world/constants';
 import type { DemoChunk, Tile } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
@@ -108,9 +108,32 @@ export function wallOffset(terrain:GlyphTerrain, at:TileCoord):{ x:number; z:num
 /** One quarter of a thin-wall cell's floor, world XZ, and the floor tile it continues. */
 export type FloorQuarter = { tile:Tile; bounds:Bounds };
 
+/** The middle of each edge of a tile, tile-local, as a climb's flights name their feet. */
+const EDGE_MIDDLES = SIDES.map((side) => ({ side, x: (SIDE_OFFSETS[side].tx + 1) / 2, z: (SIDE_OFFSETS[side].tz + 1) / 2 }));
+
+/**
+ * The open floor `at` lays beside a thin wall: its own tile, or for a stair, which is a flight and no floor, the ground
+ * it rises from, down its flights to the first tile that does not climb. `undefined` for a wall or a climb from nowhere.
+ */
+function floorBeside(terrain:GlyphTerrain, at:TileCoord):Tile | undefined {
+	const seen = new Set<number>();
+	for (let next:TileCoord | undefined = at; next && !seen.has(gridKey(next.tx, next.tz));) {
+		seen.add(gridKey(next.tx, next.tz));
+		const tile = terrain.tileAt(next);
+		if (!tile?.climb) {
+			return tile && !tile.blocked ? tile : undefined;
+		}
+		const foot:XZ | undefined = terrain.flightsAt(next)[0]?.foot;
+		const side:Side | undefined = foot && EDGE_MIDDLES.find((e) => e.x === foot.x && e.z === foot.z)?.side;
+		next = side && beside(next, side);
+	}
+	return undefined;
+}
+
 /**
  * The floor either side of a thin wall: each quarter of the cell continues the open floor beside it (the cell
- * corner-wise first, then either side), so the room's boards run up to the wall inside and the lawn outside.
+ * corner-wise first, then either side; {@link floorBeside}), so the room's boards run up to the wall inside and the lawn
+ * outside, past a stair too.
  */
 export function wallFloors(terrain:GlyphTerrain, at:TileCoord):FloorQuarter[] {
 	const c = terrain.tileCenter(at);
@@ -119,8 +142,8 @@ export function wallFloors(terrain:GlyphTerrain, at:TileCoord):FloorQuarter[] {
 	for (const qz of [-1, 1]) {
 		for (const qx of [-1, 1]) {
 			const open = [[qx, qz], [qx, 0], [0, qz]]
-				.map(([dx, dz]) => terrain.tileAt({ tx: at.tx + dx!, tz: at.tz + dz! }))
-				.find((tile) => tile && !tile.blocked);
+				.map(([dx, dz]) => floorBeside(terrain, { tx: at.tx + dx!, tz: at.tz + dz! }))
+				.find((tile) => tile !== undefined);
 			if (open) {
 				const bounds = {
 					minX: Math.min(c.x, c.x + qx * r),

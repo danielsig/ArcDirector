@@ -1,4 +1,4 @@
-import { distanceXZ, resetTime, stepPhysics, yawToForward, type GameObject } from '@arc-director/kindling';
+import { distanceXZ, stepPhysics, yawToForward, type GameObject } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ArcDirector, showNamingText, type ArcResult, type ServingSpot } from 'arc-director';
@@ -34,7 +34,6 @@ type Marketplace = { world:DemoWorld; director:ArcDirector<CharacterCtx, GameObj
 
 /** The marketplace's map, its sellers where the scene puts them, the hawkers, and a director that walks anyone. */
 function marketplace():Marketplace {
-	resetTime(0);
 	const world = new DemoWorld();
 	const decoded = MARKETPLACE.chunks.map(decodeGlyphChunk);
 	for (const { chunk } of decoded) {
@@ -257,7 +256,7 @@ test('a shopper orders sushi only sitting at its bench, and eats it only sitting
 	assert.equal(sat?.status, 'ok', String(sat?.reason));
 	assert.equal(go.getComponent(Seated)?.seatID, bench.id);
 	// A frame later, as the game's clock would have it: tags are read once a frame.
-	resetTime(1);
+	m.world.time = 1;
 	let bought:ArcResult | undefined;
 	void mira.perform(order).then((r) => {
 		bought = r;

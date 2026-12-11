@@ -1,4 +1,4 @@
-import { GameObject, Rigidbody, Time, resetTime } from '@arc-director/kindling';
+import { GameObject, Rigidbody } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ArcDirector, EmoteKind, parseArc, type ArcResult } from 'arc-director';
@@ -27,7 +27,6 @@ const ROWS:{ readonly [emote:string]:EmoteRow } = {
 const SIDES:readonly BodySide[] = ['back', 'front', 'left', 'right'];
 
 function glen():DemoWorld {
-	resetTime(0);
 	const world = new DemoWorld();
 	for (const file of GLEN_CHUNKS) {
 		const { chunk } = decodeGlyphChunk(file);
@@ -82,7 +81,7 @@ function staged():{
 	(host as { arc:typeof director }).arc = director;
 	const pass = async (seconds:number):Promise<void> => {
 		for (let s = 0; s < seconds; s += DT) {
-			Time.time += DT;
+			world.time += DT;
 			director.tick(DT);
 			world.forEachComponent(CharacterMotor, (motor) => motor.update(DT));
 			world.forEachComponent(Rigidbody, (rb, go) => {

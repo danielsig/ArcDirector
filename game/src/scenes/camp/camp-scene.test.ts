@@ -13,7 +13,7 @@ import { getDef } from '../../items/defs';
 import { instantiateDef } from '../../items/instance';
 import { sceneBuildings } from '../../kit/houses/buildings';
 import { listCarried, tryInsert } from '../../items/inventory';
-import { spawnScene } from '../../engine/demo-game';
+import { spawnScene } from '../../engine/spawn-scene';
 import { TILE_HEIGHT } from '../../world/constants';
 import { CAMP_BUILD } from './camp-build';
 import { SHELF } from './camp-map';

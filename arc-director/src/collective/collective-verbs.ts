@@ -13,9 +13,9 @@ export const STOCK_COLLECTIVE_VERBS = [
 export type StockCollectiveVerb = (typeof STOCK_COLLECTIVE_VERBS)[number];
 
 export const STOCK_COLLECTIVE_VERB_DEFS = {
-	command: { args: { who: 'expr', arc: 'arc', group: 'string?', append: 'bool?' }, help: 'assigns a sticky program to matching units, never the commander; two or more: name them, group=Name', channel: Channel.None, isRootOnly: true },
-	tag: { args: { who: 'expr', name: 'string' }, help: 'assigns only', channel: Channel.None },
-	untag: { args: { who: 'expr', name: 'string' }, help: 'assigns only', channel: Channel.None },
+	command: { args: { who: 'expr', arc: 'arc', group: 'string?', append: 'bool?' }, help: 'assigns a sticky program to matching units, never the commander; two or more: name them, group=Name', channels: Channel.None, isRootOnly: true },
+	tag: { args: { who: 'expr', name: 'string' }, help: 'assigns only', channels: Channel.None },
+	untag: { args: { who: 'expr', name: 'string' }, help: 'assigns only', channels: Channel.None },
 	spread: { args: { around: 'id?', paces: 'number?' } },
 	circle: { args: { around: 'id?', paces: 'number?' } },
 	hold_line: { args: { at: 'id?', facing: 'id?', paces: 'number?' }, seen: 'holding the line' },

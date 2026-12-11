@@ -87,8 +87,11 @@ export interface LandSurveyDeps {
 	isTaken:(name:string)=>boolean;
 	/** Whether a thing the host puts down itself keeps what repels ({@link Worldbuilding.land}). */
 	isClear:IsClear;
-	/** Whether something built stands within `reach` paces of `point`, of the world: a river goes round it. */
-	isBuiltAt:(point:Vec, reach:number)=>boolean;
+	/**
+	 * Whether something built stands within `reach` paces of the straight way from `from` to `to`, of the world (of
+	 * `from` alone where they are one point): a road and a river go round it.
+	 */
+	isBuiltAlong:(from:Vec, to:Vec, reach:number)=>boolean;
 }
 
 /** A plan's zones by name and its lines, as they stood. */
@@ -111,8 +114,9 @@ export interface LandLaid extends Outcome {
  * number (from 1 up, the nearest first), and keeps its name for good, saves included, so a name in a conversation keeps
  * its landmark. Landmarks and zones are places the other world-building verbs put things by, as they do by a thing
  * ({@link find}); `zone`, `road` and `river` take any such place in turn: a zone grows from a landmark's site or the cell
- * holding any other place, and a road or a river runs to a landmark or the site nearest any other place. A grid zone's
- * lots are places too, each the rectangle it covers; one built on by hand ({@link setHandBuilt}) takes no fill.
+ * holding any other place, and a road or a river runs to a landmark or the site nearest any other place. A road goes
+ * round what is built, and is refused where no way goes round or its ends share a site; a river is kept off what is
+ * built where it can be. A grid zone's lots are places too, each the rectangle it covers; one built on by hand ({@link setHandBuilt}) takes no fill.
  */
 export class LandSurvey implements GroundNames {
 	private readonly _options:LandSurveyOptions;
@@ -135,22 +139,22 @@ export class LandSurvey implements GroundNames {
 	}
 
 	/** `zone`, `road` and `river`, as a gamemaster reads them. */
-	public verbDefs():{ [verb:string]:VerbDef & { channel:typeof Channel.None } } {
+	public verbDefs():{ [verb:string]:VerbDef } {
 		return {
 			zone: {
 				args: { name: 'string', kind: 'string', at: 'string[]', size: 'string?', in: 'string?', border: 'string?' },
 				help: `lays out land of a kind, grown from each at= place (a list grows one zone across them); size: ${this.sizeHelp()}; in=a zone it is a district of, grown inside it${this.borderHelp()}: zone(Oakham, kind=town, at=StoneFord, size=medium, border=wall); zone(Greenwood, kind=forest, at=[OakHollow, BirchGlade], size=large); zone again by its name moves it`,
-				channel: Channel.None,
+				channels: Channel.None,
 			},
 			road: {
 				args: { a: 'string', b: 'string' },
 				help: 'a road between two places; through a border it makes a gate, across a river a bridge: road(Oakham, Greenwood)',
-				channel: Channel.None,
+				channels: Channel.None,
 			},
 			river: {
 				args: { a: 'string', b: 'string', past: 'string?' },
 				help: 'a river from where it rises to where it ends; both ends run on to water or off the land; past=a place it runs through on the way: river(Greenwood, Lake, past=Oakham)',
-				channel: Channel.None,
+				channels: Channel.None,
 			},
 		};
 	}
@@ -494,16 +498,33 @@ export class LandSurvey implements GroundNames {
 			return `there is no place ${lost}`;
 		}
 		const rise = verb === On.River ? 0 : Infinity;
+		const toll = verb === On.River ? undefined : (from:number, to:number):number => this.builtToll(from, to);
 		let way:number[] = [];
 		for (const stop of stops.slice(1)) {
-			const leg = this._plan.route(way.length > 0 ? [way.at(-1)!] : stops[0]!, stop!, (point) => this.groundAt(point).height, rise);
+			const leg = this._plan.route(way.length > 0 ? [way.at(-1)!] : stops[0]!, stop!, (point) => this.groundAt(point).height, rise, toll);
 			if (leg.length === 0) {
-				return `no way ${rise === 0 ? 'downhill ' : ''}from ${ends[0]}${past === undefined ? '' : ` past ${past}`} to ${ends[1]}`;
+				return `no way ${rise === 0 ? 'downhill ' : ''}from ${ends[0]}${past === undefined ? '' : ` past ${past}`} to ${ends[1]}${toll ? ' round what is built' : ''}`;
 			}
 			way = [...way, ...leg.slice(way.length > 0 ? 1 : 0)];
 		}
+		if (verb === On.Road && way.length < 2) {
+			return `${ends[0]} and ${ends[1]} are too near for a road, which joins places far apart: lay a path between them on the ground`;
+		}
 		step.sites = verb === On.River ? this.runOn(way) : way;
 		return undefined;
+	}
+
+	/**
+	 * A road's toll for the step from site `from` to `to`: shut where it passes something built, so it goes round,
+	 * else nothing. Within zones it is free: a road there runs along the streets, not between the sites.
+	 */
+	private builtToll(from:number, to:number):number {
+		const [a, b] = [from, to].map((id) => this._plan.getSite(id).point);
+		if (this._plan.at(a).zone !== undefined && this._plan.at(b).zone !== undefined) {
+			return 0;
+		}
+		const reach = (this._options.lineWidth ?? 1) / 2 + 0.5;
+		return this._deps.isBuiltAlong(this.toWorld(a), this.toWorld(b), reach) ? Infinity : 0;
 	}
 
 	/**
@@ -515,9 +536,9 @@ export class LandSurvey implements GroundNames {
 		const isEnd = (id:number):boolean => !shown.has(id) || this.groundOf(id).facts.includes(WATER);
 		const ends = uniq([...shown].flatMap((id) => [id, ...Object.values(this._plan.getSite(id).neighbors)])).filter((id) => isEnd(id) && !way.includes(id));
 		const spacing = this._plan.spacing;
-		const cost = (open:number):((id:number)=>number) => (id) => {
+		const cost = (open:number):((from:number, id:number)=>number) => (from, id) => {
 			const point = this._plan.getSite(id).point;
-			return id !== open && way.includes(id) ? Infinity : this._plan.at(point).zone !== undefined || this._deps.isBuiltAt(this.toWorld(point), spacing / 2) ? spacing : 0;
+			return id !== open && way.includes(id) ? Infinity : this._plan.at(point).zone !== undefined || this._deps.isBuiltAlong(this.toWorld(point), this.toWorld(point), spacing / 2) ? spacing : 0;
 		};
 		const height = (point:Vec):number => this.groundAt(point).height;
 		const [first, last] = [way[0], way.at(-1)!];

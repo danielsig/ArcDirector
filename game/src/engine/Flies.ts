@@ -1,4 +1,4 @@
-import { Component, Time } from '@arc-director/kindling';
+import { Component } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { range } from 'arc-director/utils';
 
@@ -28,7 +28,7 @@ export class Flies extends Component {
 	}
 
 	public override update():void {
-		const t = Time.time;
+		const t = this.gameObject.world!.time;
 		for (const fly of this._flies) {
 			const a = t * fly.speed + fly.phase;
 			// Two loops at odd rates, and a quick twitch on top, so no fly ever settles into a circle.

@@ -24,7 +24,7 @@ Without a `document` (headless, as in Node tests), `renderer` and `canvas` are `
 | `FixedUpdate` / `Update` / `LateUpdate` | `fixedUpdate` / `update` / `lateUpdate` |
 | `OnDisable` / `OnDestroy` | `onDisable` / `onDestroy` |
 | Script execution order | `static order` (lower runs first, per hook) |
-| `Time.deltaTime` / `fixedDeltaTime` | The `Time` object (`fixedDeltaTime` defaults to 0.02) |
+| `Time.time` / `deltaTime` / `fixedDeltaTime` | The world's own clock: `world.time`, `world.deltaTime`, `world.fixedDeltaTime` (defaults to 0.02). Each world keeps its own, so a second world stepped beside the first runs on its own time |
 | `Rigidbody` + box collider | `Rigidbody` (XZ) + `BoxCollider` |
 | Camera / light / mesh / audio | `Camera`, `Light`, `MeshRenderer`, `AudioSource` |
 
@@ -33,7 +33,7 @@ The differences that matter:
 - There is no scene file and no inspector.
 - `Transform.position`, `yaw`, `pitch` and `roll` are in **world** space. The local values are `localPosition` and `localYaw`.
 - Physics is 2.5D: things move on XZ, with an optional Y snap to the terrain.
-- Destroying an object is queued until the end of `simulate`.
+- Destroying an object is queued until the end of the world's `step`.
 
 ---
 
@@ -71,14 +71,13 @@ Creates a `World` (or uses the one you pass in) and, when there is a `document`,
 | `mount(parent)` | Appends the canvas to `parent` and sizes it. |
 | `start()` | Calls `onStart()`, then starts the animation frame loop. |
 | `stop()` | Cancels the loop. |
-| `tick(dt)` | Clamps `dt`, advances `Time` and calls `simulate`. While `paused`, only runs `lateUpdate(0)`. |
-| `simulate(dt)` | Runs the component loop (protected). |
+| `tick(dt)` | Clamps `dt` and steps the world (`world.step(dt)`). While `paused`, only runs `lateUpdate(0)`. |
 | `destroy(go)` | Queues `world.destroy(go)`. |
 | `dispose()` | Stops the loop, destroys every object (`onDisable`, `onDestroy`), then lets go of input, audio and the renderer. |
 
 `unfocusedHz` (default `3`) caps how often the canvas is drawn while the page is not focused. Set it on your `Game` instance.
 
-Set `paused` to freeze the simulation. Frames still tick and draw, but `Time` stands still and components run only `lateUpdate`, with a `dt` of 0. To do extra work every frame, override `tick` and call `super.tick(dt)`; to work around drawing (timing it, say), override `draw(now)` and call `super.draw(now)`. `resetTime(t)` restarts the clock at `t` (a loaded save's time, for example) with no fixed steps owed.
+Set `paused` to freeze the simulation. Frames still tick and draw, but the world's clock stands still and components run only `lateUpdate`, with a `dt` of 0. To do extra work every frame, override `tick` and call `super.tick(dt)`; to work around drawing (timing it, say), override `draw(now)` and call `super.draw(now)`. `world.resetTime(t)` restarts the world's clock at `t` (a loaded save's time, for example) with no fixed steps owed.
 
 Override `onStart` for one-off setup when the loop begins.
 
@@ -91,7 +90,9 @@ Override `onStart` for one-off setup when the loop begins.
 | `terrain` | The ground: chunks, tiles and what stands where. See [Terrain and chunks](#terrain-and-chunks). |
 | `add(go)` | Registers the whole tree, parents its root to the scene and runs `awakeAll`. |
 | `remove(go)` | Unregisters the object and its children right away, still attached to it, so `add` brings the tree back. `onDestroy` is not called. |
-| `destroy(go)` | Queues the object to be destroyed at the end of `simulate`. Its children go with it. |
+| `destroy(go)` | Queues the object to be destroyed at the end of `step`. Its children go with it. |
+| `step(dt)` | One frame: moves the clock on by `dt` and runs the component loop. `Game.tick` calls it; step a world no `Game` runs (one played headless beside another) yourself. |
+| `dispose()` | Destroys every object (`onDisable`, `onDestroy`), then lets go of input and audio. |
 | `findByID(id)` | The first object in `objects` with that ID. |
 | `forEachComponent(ctor, fn)` | Calls `fn` with one component per object, disabled ones included. |
 | `objectsInTile(tx, tz)` | Spatial hash lookup: the objects whose position falls in that tile (using `tileSize`, or 1 when it is 0). |
@@ -120,7 +121,7 @@ Every GameObject has a `transform`. `addComponent` refuses a second `Transform`,
 | `getComponentsInChildren(ctor)` | Matches on this object, then on its descendants. |
 | `parent` | Assigning it reparents the object in both Kindling and Three.js, keeping its world position and rotation. `undefined` unparents it. If the new parent is in a world and this object is not, this object is added to that world too. |
 | `children` | The direct children (read-only), in the order they were parented. |
-| `timeScale` | How fast time runs for this object (1 is normal, 0 is stopped). Its components' `update`, `fixedUpdate` and `lateUpdate` get `dt` scaled by `timeRate`, and its `Rigidbody` moves at that rate. `Time` and `world.after` are not affected. |
+| `timeScale` | How fast time runs for this object (1 is normal, 0 is stopped). Its components' `update`, `fixedUpdate` and `lateUpdate` get `dt` scaled by `timeRate`, and its `Rigidbody` moves at that rate. `world.time` and `world.after` are not affected. |
 | `hitstop(seconds)` | Stops this object's time for that many seconds of game time, for example when a blow lands. Overlapping stops last until the latest one ends. `timeRate` is `timeScale`, or 0 while a stop is in effect. |
 
 `allocID(prefix?)` and `resetAllocID()` are for tests and for objects without a name.
@@ -172,9 +173,9 @@ class Spin extends Component {
 |------|------|
 | `awake()` | Once: the first time the GameObject is in a world, or when the component is added to an object that already is. |
 | `onEnable()` / `onDisable()` | After `awake`, whenever `enabled` becomes true or false. Also when the object is destroyed (`onDisable`, then `onDestroy`). |
-| `start()` | Once: on the first `simulate` after `awake`, **after** any `fixedUpdate` that frame. Skipped while the component is disabled. |
-| `fixedUpdate(dt)` | On every fixed step (`Time.fixedDeltaTime`). It may run any number of times in one frame, including zero. |
-| `update(dt)` | Once per `simulate`, with the frame's `dt`. |
+| `start()` | Once: on the first `step` after `awake`, **after** any `fixedUpdate` that frame. Skipped while the component is disabled. |
+| `fixedUpdate(dt)` | On every fixed step (`world.fixedDeltaTime`). It may run any number of times in one frame, including zero. |
+| `update(dt)` | Once per `step`, with the frame's `dt`. |
 | `lateUpdate(dt)` | After `stepPhysics`. |
 | `onDestroy()` | When the object is destroyed at the end of the frame, after `onDisable`. `World.remove` does not call it. |
 
@@ -206,8 +207,8 @@ Disabled components are left out of dispatch and of `start`.
 ```text
 start() → onStart()
 every animation frame:
-  tick(dt)          // clamp to MAX_DT (0.05), advance Time.deltaTime / Time.time
-    simulate(dt)
+  tick(dt)          // clamp to MAX_DT (0.05)
+    world.step(dt)  // advance world.deltaTime / world.time
       while a fixed step is due
         fixedUpdate(fixedDeltaTime)
       start() on enabled components that have not started
@@ -215,12 +216,12 @@ every animation frame:
       update(dt)
       stepPhysics(world, dt)
       lateUpdate(dt)
-      updateEffects()     // effects from addEffect move on
+      updateEffects(dt)   // effects from addEffect move on
       world.flushDestroy()
   renderer.render()
 ```
 
-Instance hooks get `dt` multiplied by their object's `timeRate` (see `GameObject.timeScale`); type-level hooks get it unscaled. `world.after(seconds, fn)` calls `fn` once that much game time has passed (time spent paused does not count). `Time.fixedDeltaTime` defaults to `0.02`, and `resetTime()` restores the defaults, which is handy for tests and new sessions.
+Instance hooks get `dt` multiplied by their object's `timeRate` (see `GameObject.timeScale`); type-level hooks get it unscaled. `world.after(seconds, fn)` calls `fn` once that much game time has passed (time spent paused does not count). `world.fixedDeltaTime` defaults to `0.02`, and `world.resetTime()` restores the defaults.
 
 ---
 
@@ -294,7 +295,7 @@ restoreWorld(rebuilt, save, (recipe) => spawn(rebuilt, recipe));
 
 ## Rendering
 
-`Renderer` creates the WebGL canvas, a hemisphere light with an ambient fill, an optional directional sun, fog and shadows. It renders through the first **enabled** `Camera` in `world.objects`. `detailMaps` (on by default) samples normal and metalness maps; turning it off frees them from the GPU.
+`Renderer` creates the WebGL canvas, a hemisphere light with an ambient fill, an optional directional sun, fog and shadows. It renders through the first **enabled** `Camera` in `world.objects`. `detailMaps` (on by default) samples normal and metalness maps; turning it off frees them from the GPU. `snapshot(camera, width?)` draws the world as any camera sees it, its fog pushed past what the camera reaches, and returns a JPEG data URL; the frame is drawn again at once, so the screen never shows it.
 
 **Shadows.** `shadows` is a `ShadowMode`, carried out by `ShadowCache`, which mixes cached shadow maps with live ones. Every light that casts shadows keeps a still map of the casters that are not moving. That map is only redrawn when a caster within the light's reach appears, moves or disappears, or when the light itself moves. Skinned meshes, whatever their bones hold, and anything in motion count as moving casters until they settle. The modes are:
 
@@ -518,7 +519,7 @@ Kindling has no UI framework, no scene format, and no gameplay systems beyond th
 ```text
 src/
   index.ts           public API
-  core/              Game, World, GameObject, Transform, Time, physics
+  core/              Game, World, GameObject, Transform, physics
   render/            Renderer, Camera, Light, MeshRenderer, shader inserts, effects
   assets/            mesh registry, glTF
   audio/             procedural mixer, instruments, SFX, speech

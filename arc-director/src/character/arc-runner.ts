@@ -121,6 +121,8 @@ export type RunnerFields<TCtx> = {
 	beginLaw(handler:ArcHandler, sessionOpts?:ArcSessionOpts):void;
 	/** Drop each law finished for all `reached` says it reaches now. Pinned ones too: it ended by its own terms. */
 	dropFinishedLaws(reached:(law:Law)=>readonly string[]):void;
+	/** A saved runner's own part, as its class reads it (`loadJSON`). Its persona and mind are rebuilt by the director. */
+	load(json:ArcRunnerJSON):void;
 };
 
 /** A runner's part of a save: its persona, its laws and how its last arc went. */
@@ -293,6 +295,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 			dropFinishedLaws: (reached) => {
 				this.laws = this.laws.filter((law) => !lawFinished(law, () => reached(law)));
 			},
+			load: (json) => this.loadJSON(json),
 		} satisfies RunnerFields<TCtx>);
 		for (const spec of opts.laws ?? []) {
 			const group = lawGroup(spec.name ?? '');
@@ -917,7 +920,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 
 	/**
 	 * Whether every step of `arc` can run without the body the program under way is using. Its `when` and `wait` cases
-	 * decide whether a reply replaces the program, not who waits for a channel (`extraLanes`).
+	 * decide whether a reply replaces the program, not who waits for a channel (`extraChannels`).
 	 */
 	public takesNoBody(arc:Arc):boolean {
 		return arcSteps(arc).every((step) => {
@@ -953,8 +956,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 		return this.requiredChannels(step).includes(Channel.Body);
 	}
 
-	/** The channels `step` holds beside its verb's `channel` (`A while B`'s lanes). */
-	private extraLanes(step:Step, channel:string):string[] {
+	/** The channels `step` holds beside its verb's `channel` (`A while B`'s). */
+	private extraChannels(step:Step, channel:string):string[] {
 		return channel === Channel.Body ? [] : this.requiredChannels(step).filter((other) => other !== channel);
 	}
 
@@ -996,7 +999,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 			watchedAt: () => this.watchedAt,
 			nextTime: () => this.nextTime(),
 			catalog: () => this.catalog?.(session.from),
-			extraLanes: (step, channel) => this.extraLanes(step, channel),
+			extraChannels: (step, channel) => this.extraChannels(step, channel),
 			nameOf: (id) => this.mind?.nameOf(id) ?? id,
 			keep: (id, field, value) => this.keep(id, field, value),
 			...opts,
@@ -1265,6 +1268,10 @@ export abstract class ArcRunner<TCtx = unknown> {
 		if ('status' in named) {
 			return named;
 		}
+		const handed = this.handOver(named, signal);
+		if (handed) {
+			return handed;
+		}
 		const aimed = this.aimGroup(named);
 		if ('status' in aimed) {
 			return aimed;
@@ -1347,6 +1354,11 @@ export abstract class ArcRunner<TCtx = unknown> {
 	public readyIn(verb:string):number {
 		const cooldown = this.currentKit.cooldowns?.[verb] ?? this.verbs.find(verb)?.cooldown ?? 0;
 		return Math.max(0, (this._ranAt.get(verb) ?? -Infinity) + cooldown - this.now);
+	}
+
+	/** How `step` went for another that ran it in its place (a collective's unit); none when it runs it itself. */
+	protected handOver(step:Step, signal?:AbortSignal):Promise<ArcResult> | undefined {
+		return undefined;
 	}
 
 	/** A step through the host, once it has walked near the group it is aimed at, if it is. */

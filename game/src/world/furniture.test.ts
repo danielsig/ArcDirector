@@ -1,4 +1,4 @@
-import { GameObject, resetTime, stepPhysics, Time, distanceXZ, Rigidbody, yawToForward, type XZ } from '@arc-director/kindling';
+import { GameObject, stepPhysics, distanceXZ, Rigidbody, yawToForward, type XZ } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findRoute, pointGoal, showNamingText } from 'arc-director';
@@ -311,7 +311,7 @@ test('in bed it sleeps, and wakes by itself when told to', () => {
 	assert.equal(seated.asleep, true);
 	seated.update();
 	assert.equal(seated.asleep, true, 'not yet');
-	resetTime(Time.time + 11);
+	world.time += 11;
 	seated.update();
 	assert.equal(seated.asleep, false);
 });
@@ -458,7 +458,7 @@ test('someone with a book open is reading until it walks off, the sitting ends, 
 	assert.equal(readPage(instantiateDef(getDef('silver_trout'))), undefined);
 	reading.update();
 	assert.equal(reading.active, true);
-	resetTime(Time.time + 301);
+	world.time += 301;
 	reading.update();
 	assert.equal(reading.active, false, 'the sitting is over');
 	assert.ok(!tagsOf(go).includes('reading'));
@@ -515,7 +515,7 @@ test('eating fills, takes one off the stack, and each food does its own thing', 
 	feed('moon_mushroom');
 	assert.ok(belly.luck > 0, 'luckier');
 	const twentyMinutes = 20 * 60;
-	assert.ok(belly.fullUntil > Time.time + twentyMinutes - 1 && belly.fullUntil <= Time.time + twentyMinutes);
+	assert.ok(belly.fullUntil > world.time + twentyMinutes - 1 && belly.fullUntil <= world.time + twentyMinutes);
 });
 
 test('a raw trout will not be eaten: on the campfire spit it cooks in 10 seconds and burns in two minutes', () => {
@@ -540,16 +540,16 @@ test('a raw trout will not be eaten: on the campfire spit it cooks in 10 seconds
 	const onSpit = ():string | undefined => campfire.onSpit?.defID;
 	assert.equal(onSpit(), 'silver_trout');
 	assert.equal(useItem(go, instantiateDef(getDef('silver_trout')), fire).ok, false, 'one at a time');
-	resetTime(Time.time + 9);
+	world.time += 9;
 	campfire.update();
 	assert.equal(onSpit(), 'silver_trout');
-	resetTime(Time.time + 1);
+	world.time += 1;
 	campfire.update();
 	assert.equal(onSpit(), 'cooked_trout');
-	resetTime(Time.time + 109);
+	world.time += 109;
 	campfire.update();
 	assert.equal(onSpit(), 'cooked_trout', 'not burnt short of two minutes');
-	resetTime(Time.time + 1);
+	world.time += 1;
 	campfire.update();
 	assert.equal(onSpit(), 'burnt_trout', 'two minutes on the fire');
 	assert.equal(isFood(instantiateDef(getDef('burnt_trout'))), false);
@@ -565,7 +565,9 @@ test('a raw trout will not be eaten: on the campfire spit it cooks in 10 seconds
 });
 
 test('a hungry spawn is hungry until it eats', () => {
-	const belly = new Belly();
+	const go = new GameObject('Eater');
+	new DemoWorld().add(go);
+	const belly = go.addComponent(Belly);
 	assert.equal(belly.hungry, true);
 	belly.eat('silver_trout', 'food', 0);
 	assert.equal(belly.hungry, false);
@@ -608,9 +610,9 @@ test('a felling blow leaves the seat and shuts the book, and leaves the body not
 	go.addComponent(Reading).open('almanac');
 	go.addComponent(Vitals, { hp: 0, maxHP: 10 });
 	// As `wound` leaves it: the knock's flash running, the host told.
-	go.addComponent(HurtFlash).strike(0, 0, Time.time);
+	go.addComponent(HurtFlash).strike(0, 0, world.time);
 	onStruck({ world, arc: null } as never, { by: go, target: go, verb: 'stab', how: 'hit', down: true });
-	resetTime(Time.time + 1);
+	world.time += 1;
 	go.getComponent(HurtFlash)!.update(0);
 	assert.equal(go.getComponent(Reading)!.active, false);
 	for (let i = 0; i < 100; i++) {
@@ -631,7 +633,7 @@ test('a key opening a door locked from one side says opened, not unlocked', () =
 	assert.equal(lock.locked, true);
 });
 
-test('fishing brings a trout at even chances, and luck makes it likelier', () => {
+test('fishing brings a trout at even chances, and luck makes it likelier', (t) => {
 	const world = glen();
 	const seat = world.findByID('RiverChair')!;
 	const go = body(world, 'Angler', seat.transform.position.x, seat.transform.position.z);
@@ -639,27 +641,21 @@ test('fishing brings a trout at even chances, and luck makes it likelier', () =>
 	const caught:string[] = [];
 	world.caught = (character, name) => caught.push(name);
 	seated.settle(seat, { rod: true });
-	const realRandom = Math.random;
+	const chance = t.mock.method(world, 'chance', () => 0);
 	const bite = (roll:number):void => {
-		Math.random = () => roll;
-		resetTime(Time.time + 61);
+		chance.mock.mockImplementation(() => roll);
+		world.time += 61;
 		seated.lateUpdate(0.02);
 	};
-	try {
-		seated.lateUpdate(0.02);
-		Math.random = () => 0;
-		seated.lateUpdate(0.02);
-		assert.deepEqual(caught, [], 'no bite the moment the line goes out');
-		bite(0.6);
-		assert.deepEqual(caught, [], 'a 0.6 is no catch at even chances');
-		bite(0.4);
-		assert.deepEqual(caught, ['SilverTrout']);
-		assert.ok(findCarried(go, (it) => it.defID === 'silver_trout'), 'it is in the bag');
-		go.addComponent(Belly).eat('moon_mushroom', 'lucky', 0.25);
-		bite(0.6);
-		assert.equal(caught.length, 2, 'a 0.6 lands one with luck');
-	}
-	finally {
-		Math.random = realRandom;
-	}
+	seated.lateUpdate(0.02);
+	seated.lateUpdate(0.02);
+	assert.deepEqual(caught, [], 'no bite the moment the line goes out');
+	bite(0.6);
+	assert.deepEqual(caught, [], 'a 0.6 is no catch at even chances');
+	bite(0.4);
+	assert.deepEqual(caught, ['SilverTrout']);
+	assert.ok(findCarried(go, (it) => it.defID === 'silver_trout'), 'it is in the bag');
+	go.addComponent(Belly).eat('moon_mushroom', 'lucky', 0.25);
+	bite(0.6);
+	assert.equal(caught.length, 2, 'a 0.6 lands one with luck');
 });

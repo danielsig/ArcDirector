@@ -1,4 +1,6 @@
-import { channelOf, CHOOSE_VERB, IF_VERB, TEST_VERB, WHILE_ARG } from './stock-verbs.js';
+import { channelOf, CHOOSE_VERB, IF_VERB, takenChannels, TEST_VERB, WHILE_ARG } from './stock-verbs.js';
+import { Channel } from './Channel.js';
+import { uniq } from '../utils/collections.js';
 import { neverEnds } from './validate.js';
 import { choicesOf, withLoneWait } from './choose.js';
 import { firstStep, groupArc, isArc, resultFromJSON, resultToJSON, type Arc, type ArcResult, type ArcResultJSON, type Join, type Step, type StepArg } from './arc-types.js';
@@ -581,13 +583,19 @@ function partsOf(arc:Arc):{ alone?:Step; arc?:Arc }[] {
 		: [{ arc }];
 }
 
-/** The channels `step` holds while it runs: its verb's, and any the session's `extraLanes` adds; none without verbs to ask. */
-function lanesOf(s:ArcSession, step:Step):string[] {
+/**
+ * The channels `step` takes if it starts now: its verb's (`takenChannels`), and any the session's `extraChannels`
+ * adds; none without verbs to ask. None at all while one it needs is held.
+ */
+function channelsOf(s:ArcSession, step:Step):string[] | undefined {
 	if (!s.verbs) {
 		return [];
 	}
-	const channel = channelOf(s.verbs.find(step.verb));
-	return [channel, ...s.extraLanes?.(step, channel) ?? []].filter(Boolean);
+	const spec = s.verbs.find(step.verb);
+	const isFree = (channel:string):boolean => !s.holders.has(channel);
+	const taken = takenChannels(spec?.channels ?? Channel.Body, isFree);
+	const extra = s.extraChannels?.(step, channelOf(spec)).filter(Boolean) ?? [];
+	return taken && extra.every(isFree) ? uniq([...taken, ...extra]) : undefined;
 }
 
 /** The session B of `A while B` runs on: `s`'s world, clock, channels and names, shared with it. */
@@ -595,8 +603,8 @@ function partSession(s:ArcSession):ArcSession {
 	const part = createArcSession({ verbs: s.verbs, catalog: s.catalog, now: s.now, watchedAt: s.watchedAt, nextTime: s.nextTime, pick: s.pick, onStepRun: s.onStepRun });
 	part.bindings = s.bindings;
 	part.fail = s.fail;
-	part.lanes = s.lanes;
-	part.extraLanes = s.extraLanes;
+	part.holders = s.holders;
+	part.extraChannels = s.extraChannels;
 	return part;
 }
 
@@ -748,7 +756,7 @@ class HostFrame extends Frame {
 				return drain;
 			}
 			// Its channel held by a step running at once with it (`A while B`): it waits its turn.
-			const held = ():boolean => lanesOf(s, this._step).some((lane) => s.lanes.has(lane));
+			const held = ():boolean => !channelsOf(s, this._step);
 			if (held()) {
 				return s.signal?.aborted ? { done: { status: 'stopped', verb: this._step.verb } } : { wait: timeWait(this.m, () => !held() || !!s.pending || !!s.signal?.aborted) };
 			}
@@ -790,10 +798,10 @@ class HostFrame extends Frame {
 		this._stop = new AbortController();
 		follow(this._stop, s.signal);
 		s.stepStop = this._stop;
-		const lanes = lanesOf(s, this._step);
-		lanes.forEach((lane) => s.lanes.set(lane, this));
+		const channels = channelsOf(s, this._step) ?? [];
+		channels.forEach((channel) => s.holders.set(channel, this));
 		this._task = task(this.m.execute(this._live, this._stop.signal).finally(() => {
-			lanes.filter((lane) => s.lanes.get(lane) === this).forEach((lane) => s.lanes.delete(lane));
+			channels.filter((channel) => s.holders.get(channel) === this).forEach((channel) => s.holders.delete(channel));
 		}));
 	}
 

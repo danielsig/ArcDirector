@@ -104,7 +104,7 @@ export class RTS<TCtx> {
 	}
 
 	/** `handler`, with what it said its unit was doing cleared when it ends. */
-	private tracked(handler:VerbHandler<TCtx>):VerbHandler<TCtx> {
+	private tracked(handler:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>>):VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> {
 		return async (call) => {
 			try {
 				return await handler(call);
@@ -420,11 +420,11 @@ export class RTS<TCtx> {
 	// ── Verbs ──────────────────────────────────────────────────────────
 
 	/** Every stock RTS verb's handler. */
-	public handlers():{ [verb:string]:VerbHandler<TCtx> } {
-		const economy = (own:(call:VerbCall<TCtx>)=>ArcResult | Promise<ArcResult>, handOut:(call:VerbCall<TCtx>)=>ArcResult | Promise<ArcResult>):VerbHandler<TCtx> => this.tracked((call) => (
+	public handlers():{ [verb:string]:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> } {
+		const economy = (own:(call:VerbCall<TCtx>)=>ArcResult | Promise<ArcResult>, handOut:(call:VerbCall<TCtx>)=>ArcResult | Promise<ArcResult>):VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> => this.tracked((call) => (
 			this.isCommander(call.character) ? handOut(call) : own(call)
 		));
-		const t = (h:VerbHandler<TCtx>):VerbHandler<TCtx> => this.tracked(h);
+		const t = (h:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>>):VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> => this.tracked(h);
 		return {
 			gather: economy((c) => this.gather(c), (c) => this.handOut(c)),
 			build: economy((c) => this.build(c), (c) => this.buildFor(c)),

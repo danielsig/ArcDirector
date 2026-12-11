@@ -1,4 +1,4 @@
-import { GameObject, resetTime, TOUCH_TAP, yawToward } from '@arc-director/kindling';
+import { GameObject, TOUCH_TAP, yawToward } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { examineWorld } from '../director/perception';
@@ -25,7 +25,6 @@ function person(world:DemoWorld, id:string, x:number):GameObject {
 }
 
 function scene():{ world:DemoWorld; go:GameObject; player:PlayerInput } {
-	resetTime();
 	const world = new DemoWorld();
 	const go = person(world, 'Player', 0);
 	return { world, go, player: go.addComponent(PlayerInput) };

@@ -1,5 +1,5 @@
-import { Time, distanceXZ, type GameObject } from '@arc-director/kindling';
-import { DEFAULT_VERB_INSTRUCTIONS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type VerbCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
+import { distanceXZ, type GameObject } from '@arc-director/kindling';
+import { Character, DEFAULT_VERB_INSTRUCTIONS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type VerbCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
 import { uniq } from 'arc-director/utils';
 import { BODY_SLOTS, Appearance, MarketplaceGate, MarketplaceNPC, Wanted, Celebrating, type BodySlot, idOf } from '../engine/components';
 import { removeFromBags } from '../items/inventory';
@@ -51,7 +51,7 @@ export function verbGate(host:GameHost):VerbGate<CharacterCtx> {
 			return { status: 'stopped', verb, reason: 'won' };
 		}
 		const hop = ctx.character.getComponent(Celebrating);
-		if (hop?.enabled && Time.time < hop.until) {
+		if (hop?.enabled && ctx.world.time < hop.until) {
 			return { status: 'stopped', verb, reason: 'celebrating' };
 		}
 		const cannot = verb === 'emote' ? emoteRefusal(host, ctx.character, args) : undefined;
@@ -172,6 +172,7 @@ export const REST_VERBS:Pick<RPGHost<CharacterCtx>, 'sit' | 'sleep'> = {
 export const FISH_VERB = {
 	help: 'goes to the chair by the river and fishes until you walk off; a catch goes in your pack',
 	seen: 'fishing',
+	runner: Character,
 	handler: (call:Call):ArcResult | Promise<ArcResult> => {
 		const seat = nearestFree(call.ctx.character, 'chair', overWater);
 		return seat ? restOn(call, seat, { rod: true }) : { status: 'failed', verb: 'fish', reason: 'no free chair by the water' };
@@ -194,7 +195,7 @@ async function fetchBook(call:Call, name:string):Promise<ArcResult | undefined> 
 	if (!findItem(character, name)) {
 		return { status: 'failed', verb: 'read', reason: taken };
 	}
-	character.getComponent(Appearance)?.playClip('take', Time.time, held.chest);
+	character.getComponent(Appearance)?.playClip('take', world.time, held.chest);
 	const seat = seatID ? world.findByID(seatID) : undefined;
 	return seat ? restOn(call, seat, {}).then((back) => (back.status === 'ok' ? undefined : back)) : undefined;
 }
@@ -285,12 +286,14 @@ export function addHomeVerbs(verbs:Verbs<CharacterCtx>):Verbs<CharacterCtx> {
 			args: { item: 'id' },
 			help: 'reads a while from a book you carry',
 			seen: 'reading',
+			runner: Character,
 			handler: (call) => doRead(call, call.args.item),
 		})
 		.add('close', {
 			args: { target: 'id' },
 			help: 'walks to a door and shuts it',
 			seen: 'closing {target}',
+			runner: Character,
 			handler: (call) => doClose(call, call.args.target),
 		});
 }

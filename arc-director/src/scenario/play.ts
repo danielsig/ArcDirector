@@ -1,3 +1,4 @@
+import { Character } from '../character/Character.js';
 import { STOCK_TRADE_VERBS, STOCK_VERBS } from '../arc/stock-verbs.js';
 import { STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS } from '../collective/collective-verbs.js';
 import type { ArcResult, StepArg } from '../arc/arc-types.js';
@@ -189,12 +190,12 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 /** `s`'s own verbs in `v`: the abilities `me` and its squad have (only those, so no arc is offered one none has), and the scene's. */
 function sceneVerbs(v:Verbs<SceneCtx>, s:Scenario, world:SceneWorld):Verbs<SceneCtx> {
 	for (const name of new Set([s.me, ...Object.values(s.squad ?? {})].flatMap(abilitiesOf))) {
-		v.add(name, { ...FIGHT_VERBS[name], help: abilityHelp(ABILITIES[name]), handler: (call) => world.useAbility(call) });
+		v.add(name, { ...FIGHT_VERBS[name], help: abilityHelp(ABILITIES[name]), runner: Character, handler: (call) => world.useAbility(call) });
 	}
 	for (const [name, verb] of Object.entries(s.verbs ?? {})) {
 		const { args, help, seen } = verb;
 		if ('run' in verb) {
-			v.add(name, { args, help, seen, handler: (call) => runSceneVerb(world, name, verb.run, call) });
+			v.add(name, { args, help, seen, runner: Character, handler: (call) => runSceneVerb(world, name, verb.run, call) });
 		}
 		else {
 			v.addAlias(name, { args, help, seen, arc: verb.arc, watch: verb.watch, who: verb.who });

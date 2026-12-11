@@ -15,7 +15,13 @@ import { mapArc, type WordMap } from '../mind/ids.js';
  * A part of a reply that did not stand: its steps (none for what is left of a reply that does not read), why, the text
  * at fault and the arg that holds it.
  */
-export type Rejected = { steps:readonly Pick<Step, 'verb' | 'args'>[]; reason:string; at?:string; arg?:ArgPath };
+export interface Rejected {
+	steps:readonly Pick<Step, 'verb' | 'args'>[];
+	/** Why, in the words of the mind that wrote the reply. */
+	reason:string;
+	at?:string;
+	arg?:ArgPath;
+}
 
 /** `part` as the repair turn names it: `law named Gate`, `go_to then say`, or `the rest of your reply`. */
 export function partLabel(part:Rejected):string {
@@ -24,6 +30,22 @@ export function partLabel(part:Rejected):string {
 		return `${step.verb}${name}`;
 	};
 	return part.steps.length > 0 ? part.steps.map(labelOf).join(' then ') : 'the rest of your reply';
+}
+
+/**
+ * A reply's root steps as the parts that stand or fall apart: each run of steps joined by `&&` or `||` that needs no body
+ * is a unit of its own, which a `;` ends; the runs that need one are one `chain`, the body's program.
+ */
+export function replyUnits(steps:Arc, verbs:VerbRegistry):{ units:Arc[]; chain:Arc } {
+	const runs:Arc[] = [];
+	steps.forEach((step, i) => {
+		if (i === 0 || steps[i - 1].then === 'always') {
+			runs.push([]);
+		}
+		runs.at(-1)!.push(step);
+	});
+	const isBodiless = (run:Arc):boolean => run.every((step) => isFree(verbs, step.verb));
+	return { units: runs.filter(isBodiless), chain: runs.filter((run) => !isBodiless(run)).flat() };
 }
 
 /** What is left of a reply `err` refused, as a part: no steps, its reason, and the text and arg at fault. */
@@ -123,31 +145,23 @@ export class ReplyReader {
 	}
 
 	/**
-	 * What a reply comes to when its steps are judged apart, given those already `kept`. A step that needs no body, and is
-	 * not joined to one that does, stands alone: it can fail while others run. The rest are one chain that stands or falls
-	 * together. A step it restates from `kept` is not judged again.
+	 * What a reply comes to when its parts ({@link replyUnits}) are judged apart, given the steps already `kept`: a unit can
+	 * fail while the others run. A step it restates from `kept` is not judged again.
 	 */
 	public judge(content:string, kept:Arc):{ good:Arc; bad:Rejected[] } {
 		const { verbs } = this._ctx;
 		const { steps: read, unread } = this.readRoots(content);
 		const steps = stepsBeyond(kept, read);
-		const free = (step:Step | undefined):boolean => !!step && isFree(verbs, step.verb);
-		const alone = (step:Step, i:number):boolean => free(step)
-			&& (i === 0 || free(steps[i - 1]) || steps[i - 1].then === 'always')
-			&& (i === steps.length - 1 || free(steps[i + 1]) || step.then === 'always');
+		const { units, chain } = replyUnits(steps, verbs);
 		const good:Arc = [];
 		const bad = [...unread];
-		const chain = steps.filter((step, i) => !alone(step, i));
-		steps.forEach((step) => {
-			if (chain.includes(step)) {
-				return;
-			}
-			const problem = this.problemIn([...kept, ...good, step]);
+		units.forEach((unit) => {
+			const problem = this.problemIn([...kept, ...good, ...unit]);
 			if (problem) {
-				bad.push({ steps: [step], reason: problem.message, at: problem.at, arg: problem.arg });
+				bad.push({ steps: unit, reason: problem.message, at: problem.at, arg: problem.arg });
 			}
 			else {
-				good.push(step);
+				good.push(...unit);
 			}
 		});
 		if (chain.length > 0) {

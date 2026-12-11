@@ -67,7 +67,9 @@ export function planOutskirts(terrain:GlyphTerrain, ground:Surface, heights:Outs
 	const tileAt = (i:number, j:number):Tile | undefined => terrain.tileAtWorld(map.minX + (i + 0.5) * CELL_SIZE, map.minZ + (j + 0.5) * CELL_SIZE);
 	/** The land past edge cell `i`, `j`: as the tile goes on, or as a gamemaster set that side (`beyond`). */
 	const landAt = (i:number, j:number, override:number | undefined, beyond:Surface | undefined):Land => {
-		const land = beyond ? { surface: beyond, height: tileAt(i, j)?.height ?? 0 } : landOf(tileAt(i, j), ground);
+		// Set land keeps the height the tile goes on at: a wall's is the ground behind it, not its top.
+		const own = landOf(tileAt(i, j), ground);
+		const land = beyond ? { surface: beyond, height: own.height } : own;
 		return override === undefined ? land : { ...land, height: override };
 	};
 	const land:LandRect[] = [];

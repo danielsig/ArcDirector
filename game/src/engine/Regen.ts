@@ -1,4 +1,4 @@
-import { Component, Time } from '@arc-director/kindling';
+import { Component } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { Appearance, Vitals } from './components';
 import { healGlint } from '../render/spell-fx';
@@ -17,12 +17,12 @@ export class Regen extends Component {
 	/** `hp` more trickling back over the next `seconds` (added to any still to come, ending no sooner). */
 	public add(hp:number, seconds:number):void {
 		this.left += hp;
-		this.until = Math.max(this.until, Time.time + seconds);
-		this._next = Time.time + this.gap();
+		this.until = Math.max(this.until, this.gameObject.world!.time + seconds);
+		this._next = this.gameObject.world!.time + this.gap();
 	}
 
 	public override update(dt:number):void {
-		if (this.left <= 0 || Time.time < this._next) {
+		if (this.left <= 0 || this.gameObject.world!.time < this._next) {
 			return;
 		}
 		const vitals = this.gameObject.getComponent(Vitals);
@@ -32,7 +32,7 @@ export class Regen extends Component {
 		}
 		vitals.hp = Math.min(vitals.maxHP, vitals.hp + 1);
 		this.left -= 1;
-		this._next = Time.time + this.gap();
+		this._next = this.gameObject.world!.time + this.gap();
 		const world = this.gameObject.world;
 		if (world) {
 			const p = this.gameObject.transform.position;
@@ -43,6 +43,6 @@ export class Regen extends Component {
 
 	/** Seconds to the next point: what is left of the time, shared out over what is left of the hp. */
 	private gap():number {
-		return Math.max(0, this.until - Time.time) / Math.max(1, this.left);
+		return Math.max(0, this.until - this.gameObject.world!.time) / Math.max(1, this.left);
 	}
 }

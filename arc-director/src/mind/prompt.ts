@@ -678,13 +678,7 @@ export function volatileBlock(opts:{
 	if (opts.recalled && opts.recalled.length > 0) {
 		parts.push(`You remember:\n${opts.recalled.map((m) => `- ${m.text}`).join('\n')}`);
 	}
-	for (const [name, value] of Object.entries(opts.senses ?? {})) {
-		const text = stringifySense(value).trim();
-		if (!text) {
-			continue;
-		}
-		parts.push(`${name}:\n${text}`);
-	}
+	parts.push(...sensesBlocks(opts.senses ?? {}));
 	for (const line of [...opts.intrusions ?? [], ...opts.changes ?? []]) {
 		parts.push(`[unbidden: ${line}]`);
 	}
@@ -760,32 +754,54 @@ function insteadLine(example:string | undefined):string {
 	return example ? `\nTo drop it and do something else now, put the new steps in ${example.startsWith('{') ? 'an instead step' : 'instead { … }'}:\n${example}` : '';
 }
 
+/** Where a program file's runners are with it: still in it, done with it, or not yet begun (a reply's part held for review). */
+export enum RunState {
+	Running,
+	Ended,
+	NotStarted,
+}
+
 /**
  * A program as a file: its path and who runs it, a line a step, each line a runner is on marked (`marks`: line → the
  * marker, as `← now, 3s` or `⏸ Tom, while law flee runs`; a comment, so a copied one is read as space), whether any
  * still runs it and for how long, and how it ended for those it did.
  */
-export type ProgramFile = {
+export interface ProgramFile {
 	path:string;
 	who:string;
 	lines:readonly string[];
 	marks:ReadonlyMap<number, string>;
-	running:boolean;
+	state:RunState;
 	seconds:number;
 	/** The game's unit of time (`timeUnit`). Default `second`. */
 	unit?:string;
 	endings:readonly string[];
+}
+
+/** How a program file's header says where its runners are with it. */
+const RUN_STATE_WORDS:{ readonly [state in RunState]:(file:ProgramFile)=>string } = {
+	[RunState.Running]: (file) => `running ${spanText(file.seconds, file.unit)}`,
+	[RunState.Ended]: () => 'ended',
+	[RunState.NotStarted]: () => 'not started',
 };
 
 /** Letters of program files past which each shows only its header and the line it is at. */
 export const PROGRAM_FILES_CAP = 1500;
+
+/** What `senses` show, a block a sense under its name; none for a sense that shows nothing. */
+export function sensesBlocks(senses:{ [name:string]:unknown }):string[] {
+	return Object.entries(senses)
+		.map(([name, value]) => ({ name, text: stringifySense(value).trim() }))
+		.filter(({ text }) => text !== '')
+		.map(({ name, text }) => `${name}:\n${text}`);
+}
 
 /**
  * Programs as files, as an agentic coder reads them: what runs where, and how far it got. Seeing a program still fit,
  * a model leaves it be instead of re-issuing or rewriting it. Past {@link PROGRAM_FILES_CAP} letters, one line a file.
  */
 export function programFiles(files:readonly ProgramFile[]):string {
-	const header = (file:ProgramFile):string => `${file.path} (${file.who ? `${file.who}; ` : ''}${file.running ? `running ${spanText(file.seconds, file.unit)}` : 'ended'})`;
+	const header = (file:ProgramFile):string => `${file.path} (${file.who ? `${file.who}; ` : ''}${RUN_STATE_WORDS[file.state](file)})`;
 	const whole = files.map((file) => [
 		header(file),
 		...file.lines.map((line, i) => (file.marks.has(i) ? `${line} // ${file.marks.get(i)}` : line)),
@@ -1093,8 +1109,8 @@ export function blockedAgainHint(reason:string, format:ArcFormat = 'json'):strin
  * After the reasoning budget cut its reasoning short, given back as the model's own turn: decide from it now, and reply
  * with an Arc, or with goals when it was revising them.
  */
-export function reasoningCutHint(format:ArcFormat, reply:'arc' | 'goals' = 'arc'):string {
-	const then = reply === 'goals' ? 'Then reply with your goals, as asked.' : thenEmit(format);
+export function reasoningCutHint(format:ArcFormat, reply:'arc' | 'goals' | 'verdict' = 'arc'):string {
+	const then = reply === 'goals' ? 'Then reply with your goals, as asked.' : reply === 'verdict' ? 'Then reply with only your verdict.' : thenEmit(format);
 	return `Your time to think is up. Do not think again: decide from what you thought so far. ${then}`;
 }
 

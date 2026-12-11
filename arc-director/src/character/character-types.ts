@@ -41,7 +41,7 @@ export interface Kit {
 	verbs:readonly string[];
 	/** The senses its mind gets; omitted, all; `[]`, none. */
 	senses?:readonly string[];
-	/** The tools its mind may call; omitted, all; `[]`, none. */
+	/** The tools its mind may call; omitted, all but those a kit must name (`ToolSpec.isOptIn`, `screenshot`); `[]`, none. */
 	tools?:readonly string[];
 	/** The dials whose rows it reads and that it sets with `tune` (`withDials`); omitted, none, as a dial changes the game. */
 	dials?:readonly string[];

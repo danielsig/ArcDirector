@@ -1,3 +1,4 @@
+import { Character } from '../character/Character.js';
 import { STOCK_TRADE_VERBS, STOCK_VERBS, type VerbDef } from '../arc/stock-verbs.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { VerbArgs, VerbHandler } from '../director/director-types.js';
@@ -29,7 +30,7 @@ export const STOCK_MOBA_VERB_DEFS = FIGHT_VERB_DEFS;
 const ABILITY_DEF = { args: { target: 'id' }, impact: 0.9 } as const satisfies VerbDef;
 
 /** A genre verb as the game runs it: its handler, or its handler and the help line the game's own rules call for. */
-type GenreVerb<TCtx, TArgMap> = VerbHandler<TCtx, VerbArgs<TArgMap>> | { help?:string; handler:VerbHandler<TCtx, VerbArgs<TArgMap>> };
+type GenreVerb<TCtx, TArgMap> = VerbHandler<TCtx, VerbArgs<TArgMap>, Character<TCtx>> | { help?:string; handler:VerbHandler<TCtx, VerbArgs<TArgMap>, Character<TCtx>> };
 
 /** What a game gives `withRPG` or `withMOBA`: a handler for each of the genre's verbs it has, and its abilities. */
 type GenreHost<TCtx, TDefs extends { readonly [verb:string]:VerbDef }> = {
@@ -43,10 +44,10 @@ export type RPGHost<TCtx = unknown> = GenreHost<TCtx, typeof STOCK_RPG_VERB_DEFS
 export type MOBAHost<TCtx = unknown> = GenreHost<TCtx, typeof STOCK_MOBA_VERB_DEFS>;
 
 /** Any genre verb: a handler whose args the schema checks before it runs. */
-type AnyGenreVerb<TCtx> = VerbHandler<TCtx, never> | { help?:string; handler:VerbHandler<TCtx, never> };
+type AnyGenreVerb<TCtx> = VerbHandler<TCtx, never, Character<TCtx>> | { help?:string; handler:VerbHandler<TCtx, never, Character<TCtx>> };
 
 /** A verb as the director registers it. */
-type GenreVerbEntry<TCtx> = { name:string; def:VerbDef; handler:VerbHandler<TCtx> };
+type GenreVerbEntry<TCtx> = { name:string; def:VerbDef; handler:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> };
 
 /**
  * The verbs `host` handles, in the genre's order, then its abilities: each with its args, its help (the game's
@@ -61,7 +62,7 @@ function genreVerbs<TCtx>(defs:{ readonly [verb:string]:VerbDef }, { abilities =
 	return given.map(([name, def, verb]) => {
 		const { help, handler } = typeof verb === 'function' ? { help: undefined, handler: verb } : verb;
 		// The schema is checked before dispatch, so the args match what this handler was typed with.
-		return { name, def: { ...def, help: help ?? def.help }, handler: handler as VerbHandler<TCtx> };
+		return { name, def: { ...def, help: help ?? def.help }, handler: handler as VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> };
 	});
 }
 
@@ -106,7 +107,7 @@ export class GenreFeature<TCtx = unknown> extends Feature<TCtx> {
 			.withVerbs((v) => {
 				v.addStock();
 				for (const { name, def, handler } of this._verbs) {
-					v.add(name, { ...def, handler });
+					v.add(name, { ...def, runner: Character, handler });
 				}
 			})
 			.if(!director.defaultKit, (d) => d.withDefaultKit({ verbs: [...STOCK_VERBS, ...this._genre.more, ...this._verbs.map((verb) => verb.name)] }));

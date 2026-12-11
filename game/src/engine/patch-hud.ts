@@ -1,4 +1,4 @@
-import { MeshRenderer, Time, humanBone, distanceXZ, type GameObject, type Renderer } from '@arc-director/kindling';
+import { MeshRenderer, humanBone, distanceXZ, type GameObject, type Renderer } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { avg, clamp, isEqual, maxBy } from 'arc-director/utils';
 import { PlayerInput } from '../characters/PlayerInput';
@@ -160,7 +160,7 @@ function patchOverhead(
 	};
 	world.forEachComponent(SpeechBubble, (bubble, go) => {
 		// A player that is only a camera has no body to speak from.
-		if (!bubble.text || Time.time >= bubble.until || go.getComponent(PlayerInput)?.embodied === false) {
+		if (!bubble.text || world.time >= bubble.until || go.getComponent(PlayerInput)?.embodied === false) {
 			return;
 		}
 		const row = rowOf(go);
@@ -352,7 +352,7 @@ export function patchHud(
 	hud.maxHP = vitals?.maxHP ?? 5;
 	hud.gold = player?.getComponent(Wallet)?.coins ?? 0;
 	hud.showGold = sceneHasGold(world);
-	hud.message = Time.time - world.hudMessageTimestamp < world.hudMessageLife ? world.hudMessage : '';
+	hud.message = world.time - world.hudMessageTimestamp < world.hudMessageLife ? world.hudMessage : '';
 	if (hud.statsOverlay || (hud.menuOpen && hud.menuPage === 'stats')) {
 		hud.renderStats = { ...view.stats(), ...world.perf.stats() };
 	}
@@ -416,7 +416,7 @@ function overheadID(host:GameHost, mind:{ thinkThread():string }):string | undef
 }
 
 export function statusLabels(host:GameHost):OverheadNote[] {
-	const now = Time.time;
+	const now = host.world.time;
 	const out:OverheadNote[] = [];
 	const queue = host.arc?.queue;
 	for (const mind of host.arc?.minds() ?? []) {
@@ -444,7 +444,7 @@ const SLATE_GAP = 24;
 const SLATE_FADE = 0.3;
 
 /** A thought as the HUD reads it. */
-function thoughtRow(thought:ThoughtSlate):HudThought {
+function thoughtRow(thought:ThoughtSlate, now:number):HudThought {
 	return {
 		seq: thought.seq,
 		id: thought.id,
@@ -455,7 +455,7 @@ function thoughtRow(thought:ThoughtSlate):HudThought {
 		arc: thought.arc,
 		state: thought.state,
 		error: thought.error,
-		wrong: Time.time < thought.wrongUntil,
+		wrong: now < thought.wrongUntil,
 		ms: thought.state === 'writing' ? performance.now() - thought.began : thought.ms,
 		at: thought.at,
 	};
@@ -466,19 +466,19 @@ export function patchThoughts(hud:HudView, host:GameHost):void {
 	if (!hud.aiLogOpen) {
 		return;
 	}
-	showThoughts(hud.thoughts, host.thoughts.thoughts);
+	showThoughts(hud.thoughts, host.thoughts.thoughts, host.world.time);
 }
 
 /** `thoughts` as rows of `to`, each row kept while its thought is. */
-function showThoughts(to:HudThought[], thoughts:readonly ThoughtSlate[]):void {
+function showThoughts(to:HudThought[], thoughts:readonly ThoughtSlate[], now:number):void {
 	to.length = Math.min(to.length, thoughts.length);
 	thoughts.forEach((thought, i) => {
 		const shown = to[i];
 		if (shown) {
-			Object.assign(shown, thoughtRow(thought));
+			Object.assign(shown, thoughtRow(thought, now));
 		}
 		else {
-			to.push(thoughtRow(thought));
+			to.push(thoughtRow(thought, now));
 		}
 	});
 }
@@ -516,11 +516,11 @@ export function patchSlates(world:DemoWorld, hud:HudFrame, view:Renderer, host:G
 		const screen = over ? projectOverhead(over, view) : { x: 0, y: 0, visible: false };
 		slate.side ??= emptierSide(world, view, anchor?.go, screen.x);
 		const row = {
-			...thoughtRow(slate),
+			...thoughtRow(slate, world.time),
 			x: Math.round(slate.side === 'left' ? screen.x - SLATE_GAP - SLATE_WIDTH : screen.x + SLATE_GAP),
 			y: Math.round(screen.y),
 			visible: screen.visible,
-			leaving: slate.until - Time.time < SLATE_FADE,
+			leaving: slate.until - world.time < SLATE_FADE,
 		};
 		const shown = hud.slates[i];
 		if (shown) {
@@ -538,7 +538,7 @@ const AGENT_THOUGHTS = 12;
 export function patchAgent(host:GameHost, hud:HudView):void {
 	hud.agentThinking = !!hud.agent && (host.arc?.queue?.isThinking(hud.agent) ?? false);
 	hud.canUndo = !!hud.agent && (host.arc?.getWorldbuilding()?.canUndo ?? false);
-	showThoughts(hud.agentThoughts, host.thoughts.thoughts.filter((thought) => thought.id === hud.agent).slice(-AGENT_THOUGHTS));
+	showThoughts(hud.agentThoughts, host.thoughts.thoughts.filter((thought) => thought.id === hud.agent).slice(-AGENT_THOUGHTS), host.world.time);
 }
 
 export function patchInfer(host:GameHost, hud:HudView):void {
@@ -549,7 +549,7 @@ export function patchInfer(host:GameHost, hud:HudView):void {
 	}
 	const infer = host.arc?.models.infer;
 	const queue = host.arc?.queue;
-	const now = Time.time;
+	const now = host.world.time;
 	hud.mindStats = (host.arc?.minds() ?? []).map((mind) => {
 		const last = mind.lastTacticalTimestamp;
 		return {

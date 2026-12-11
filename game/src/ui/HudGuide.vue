@@ -82,16 +82,21 @@ onUnmounted(() => {
 		@click.stop="hud.guideOpen = !hud.guideOpen"
 	>
 		<svg viewBox="0 0 24 24" aria-hidden="true">
-			<!-- A question mark over a keyboard. -->
-			<path d="M8.6 4.6a3.4 3.4 0 1 1 5.3 2.8c-1.2.8-1.9 1.4-1.9 2.7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
-			<circle cx="12" cy="12.7" r="1.3" fill="currentColor" />
-			<rect x="2" y="15" width="20" height="8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6" />
-			<rect x="4.6" y="17" width="2" height="1.6" fill="currentColor" />
-			<rect x="8" y="17" width="2" height="1.6" fill="currentColor" />
-			<rect x="11.4" y="17" width="2" height="1.6" fill="currentColor" />
-			<rect x="14.8" y="17" width="2" height="1.6" fill="currentColor" />
-			<rect x="18" y="17" width="1.6" height="1.6" fill="currentColor" />
-			<rect x="7" y="19.8" width="10" height="1.5" rx="0.4" fill="currentColor" />
+			<!-- An open guidebook: lines of text, and a ribbon marking a page. -->
+			<path fill="currentColor" d="M11.2 6.2C9 4.6 6 4 2.2 4.3v14.4c3.8-.3 6.8.3 9 1.9z" />
+			<path fill="currentColor" d="M12.8 6.2C15 4.6 18 4 21.8 4.3v14.4c-3.8-.3-6.8.3-9 1.9z" />
+			<path
+				fill="currentColor"
+				d="M1 6.5v13.4c4.4-.4 8.3.3 11 2.1 2.7-1.8 6.6-2.5 11-2.1V6.5h-.6v12.6c-4.3-.2-7.9.5-10.4 2.2-2.5-1.7-6.1-2.4-10.4-2.2V6.5z"
+			/>
+			<path
+				fill="none"
+				stroke="var(--parchment)"
+				stroke-width="1.3"
+				stroke-linecap="round"
+				d="M4.4 8.3c1.8-.1 3.4.2 4.7.9M4.4 11.3c1.8-.1 3.4.2 4.7.9M4.4 14.3c1.8-.1 3.4.2 4.7.9M19.6 11.3c-1.8-.1-3.4.2-4.7.9M19.6 14.3c-1.8-.1-3.4.2-4.7.9"
+			/>
+			<path fill="var(--parchment)" d="M16.4 4h2.4v5.6l-1.2-.9-1.2.9z" />
 		</svg>
 	</button>
 	<HudDialog :open="hud.guideOpen && !!scene" :title="scene?.title ?? ''" :width="1000" :from="btn" @close="hud.guideOpen = false">

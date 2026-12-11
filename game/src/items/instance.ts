@@ -35,6 +35,11 @@ export function itemType(item:Pick<ItemInstance, 'defID' | 'name'>):string {
 	return itemID(ITEM_DEFS[item.defID] ?? item);
 }
 
+/** The def whose items are of type `type` (`IronSword`), the game's own or one made in play; none where no def is. */
+export function defOfType(type:string):ItemDef | undefined {
+	return Object.values(ITEM_DEFS).find((def) => itemID(def) === type);
+}
+
 export function isBackpack(item:ItemInstance):boolean {
 	return !!item.Equipable && !!item.Container;
 }

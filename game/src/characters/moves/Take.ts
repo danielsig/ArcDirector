@@ -1,4 +1,4 @@
-import { THREE, MeshRenderer, Time, crouch, humanBone, reach, type Hand, Appearance, POSE_SECONDS, aheadOf, heightOf, pointOn, PoseMove } from './pose-body';
+import { THREE, MeshRenderer, crouch, humanBone, reach, type Hand, Appearance, POSE_SECONDS, aheadOf, heightOf, pointOn, PoseMove } from './pose-body';
 import { clamp } from 'arc-director/utils';
 
 /** A give or take, as shares of its `POSE_SECONDS`: the hand is out by `REACH_OUT`, held there until `REACH_HOLD`, back at the end. */
@@ -34,7 +34,7 @@ export class Take extends PoseMove {
 		if (!look || (look.clip !== 'give' && look.clip !== 'take')) {
 			return;
 		}
-		const u = (Time.time - look.clipT0) / POSE_SECONDS[look.clip];
+		const u = (this.go.world!.time - look.clipT0) / POSE_SECONDS[look.clip];
 		const weight = u < REACH_OUT
 			? THREE.MathUtils.smoothstep(u, 0, REACH_OUT)
 			: 1 - THREE.MathUtils.smoothstep(u, REACH_HOLD, 1);

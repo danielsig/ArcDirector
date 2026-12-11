@@ -39,7 +39,7 @@ import { Axes } from '../world/axes.js';
 import type { ArcFormat, ThoughtEvent } from '../mind/mind-types.js';
 import type { Arc, ArcResult } from '../arc/arc-types.js';
 import { formatStep } from '../arc/arc-format.js';
-import type { Character } from '../character/Character.js';
+import { Character } from '../character/Character.js';
 import { nextTurn, sleep } from '../turn.js';
 import { internalsOf } from '../internals.js';
 import { Feeling, FEELINGS } from '../character/feeling.js';
@@ -1251,6 +1251,33 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
+	it('thinks once more for what called it when its reply never read, though its host lets only that reason through', async () => {
+		const prompts:string[] = [];
+		const director = await new ArcDirector<Ctx>()
+			.withPriorityMindQueue({ processInterval: 0, mayThink: ({ reason }) => reason === 'major' })
+			.withIntervals({ think: Infinity })
+			.addFake({ chat: (req) => {
+				prompts.push(String(req.messages.at(-1)?.content));
+				return { content: 'nope(Guard)', toolCalls: [] };
+			}, models: { fake: { maxParallel: 1 } } })
+			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: [...STOCK_VERBS] })
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
+			.withContext((id) => ({ paragraph: scene(), id }))
+			.addCharacter('Npc', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Talks.' } })
+			.connect();
+		director.queue!.enqueueMajor('Npc');
+		for (let t = 1; t <= 10; t++) {
+			director.tick(1);
+			await sleep(20);
+		}
+		assert.equal(prompts.length, 2, 'once more, not forever');
+		assert.match(prompts[1], /think failed — your reply was not a valid Arc: unknown verb 'nope'/);
+		director.dispose();
+	});
+
 	it('runs time and a waiting step while not thinking, and neither connects nor starts a thought', async () => {
 		const calls:VerbCall<Ctx>[] = [];
 		const director = directorOf(calls)
@@ -1417,6 +1444,7 @@ describe('ArcDirector', () => {
 			.withVerbs((v) => v.addStock()
 				.add('give', {
 					args: { item: 'id', to: 'id', quantity: 'number?' },
+					runner: Character,
 					handler: ({ args }) => {
 						gave.push(String(args.item));
 						return { status: 'ok', verb: 'give' };
@@ -1438,6 +1466,80 @@ describe('ArcDirector', () => {
 		director.tick(1);
 		await waitFor(() => gave.length + other.length > 0);
 		assert.ok(gave.length > 0 || other.includes('go_to'));
+		director.dispose();
+	});
+
+	it('builds a game\'s own character class from its spec, and runs a verb written for that class only on its kind', async () => {
+		class Robot extends Character<Ctx> {
+			public battery = 40;
+		}
+		const charged:number[] = [];
+		const director = await new ArcDirector<Ctx>()
+			.addFake()
+			.withVerbs((v) => v.addStock()
+				.add('recharge', { help: 'fills its battery', runner: Robot, handler: (call) => {
+					charged.push(call.character.battery);
+					return { status: 'ok', verb: call.verb };
+				} }))
+			.withDefaultKit({ verbs: ['recharge'] })
+			.withContext((id) => ({ paragraph: '', id }))
+			.addCharacter('Robo', { create: (opts) => new Robot(opts) })
+			.addCharacter('Mira')
+			.connect();
+		const robo = director.character('Robo')!;
+		assert.ok(robo instanceof Robot);
+		assert.equal((await robo.enact(parseArc('recharge()', robo.verbs))).status, 'ok');
+		const mira = director.character('Mira')!;
+		assert.equal((await mira.enact(parseArc('recharge()', mira.verbs))).status, 'failed');
+		assert.deepEqual(charged, [40]);
+		director.dispose();
+	});
+
+	it('adds a runner of a game\'s own class built on ArcRunner, which runs the verbs written for its class', async () => {
+		class Vehicle extends lib.ArcRunner<Ctx> {
+			public readonly mind:lib.Mind<Ctx> | undefined;
+			public fuel = 12;
+
+			constructor(opts:lib.ArcRunnerOptions<Ctx>) {
+				super(opts);
+				this.mind = opts.mind;
+			}
+
+			public get voice():lib.ArcRunner<Ctx> {
+				return this;
+			}
+
+			public get owner():lib.ArcRunner<Ctx> | undefined {
+				return this.mind && this;
+			}
+
+			public get embodied():boolean {
+				return false;
+			}
+		}
+		const fuelled:number[] = [];
+		const director = await new ArcDirector<Ctx>()
+			.addFake()
+			.withVerbs((v) => v.addStock()
+				.add('drive', { help: 'drives on', runner: Vehicle, handler: (call) => {
+					fuelled.push(call.runner.fuel);
+					return { status: 'ok', verb: call.verb };
+				} }))
+			.withDefaultKit({ verbs: ['drive'] })
+			.withContext((id) => ({ paragraph: '', id }))
+			.addArcRunner('Cart', { create: (opts) => new Vehicle(opts) })
+			.addCharacter('Mira')
+			.connect();
+		const cart = director.arcRunner('Cart')!;
+		assert.ok(cart instanceof Vehicle);
+		assert.equal((await cart.enact(parseArc('drive()', cart.verbs))).status, 'ok');
+		const mira = director.character('Mira')!;
+		assert.equal((await mira.enact(parseArc('drive()', mira.verbs))).status, 'failed');
+		assert.deepEqual(fuelled, [12]);
+		director.load(director.toJSON());
+		assert.ok(director.arcRunner('Cart') instanceof Vehicle);
+		director.removeArcRunner('Cart');
+		assert.equal(director.arcRunner('Cart'), undefined);
 		director.dispose();
 	});
 

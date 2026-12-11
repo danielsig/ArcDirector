@@ -1,4 +1,4 @@
-import { resetTime, type GameObject } from '@arc-director/kindling';
+import type { GameObject } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ArcDirector, type SpeechUtterance } from 'arc-director';
@@ -20,8 +20,8 @@ import { DUNGEON } from './dungeon-scene';
 
 /** The crypt with its characters at game time `time`, fresh as a new game: a director that runs the party's own minds without a model, and the scene's state as a game starts it. */
 function crypt(time:number):GameHost {
-	resetTime(time);
 	const world = new DemoWorld();
+	world.resetTime(time);
 	for (const file of DUNGEON.chunks) {
 		const { chunk } = decodeGlyphChunk(file);
 		spawnChunkEntities(world, chunk);

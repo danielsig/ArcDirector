@@ -1,4 +1,4 @@
-import { MOUSE_LEFT, TOUCH_TAP, Time, yawToForward, yawToward, Component, type GameObject, type XZ } from '@arc-director/kindling';
+import { MOUSE_LEFT, TOUCH_TAP, yawToForward, yawToward, Component, type GameObject, type XZ } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { pascalCase } from 'arc-director';
 import { FollowCamera, Guard, HumanBody, Appearance, Named, Vitals, idOf } from '../engine/components';
@@ -140,7 +140,7 @@ export class PlayerInput extends Component {
 		}
 		// A sword in hand: Shift holds the guard up; a click stabs on the move, slices standing, cleaves with Shift.
 		const sword = weapon?.Blade ? weapon : null;
-		this.holdGuard(!!sword && shift && !clicked && Time.time >= this._readyAt);
+		this.holdGuard(!!sword && shift && !clicked && this.gameObject.world!.time >= this._readyAt);
 		if (!weapon?.Bow) {
 			this.cutShot();
 		}
@@ -164,10 +164,10 @@ export class PlayerInput extends Component {
 		}
 
 		if (input.pressed('KeyT')) {
-			this.gameObject.getComponent(Appearance)?.playClip('take', Time.time);
+			this.gameObject.getComponent(Appearance)?.playClip('take', this.gameObject.world!.time);
 		}
 		if (input.pressed('KeyY')) {
-			this.gameObject.getComponent(Appearance)?.playClip('give', Time.time);
+			this.gameObject.getComponent(Appearance)?.playClip('give', this.gameObject.world!.time);
 		}
 
 		if (input.pressed('KeyX')) {
@@ -207,7 +207,7 @@ export class PlayerInput extends Component {
 			const msg = interactChest(this.gameObject, aimed);
 			world.setMessage(msg);
 			if (msg.startsWith('took ')) {
-				this.gameObject.getComponent(Appearance)?.playClip('take', Time.time, aimed);
+				this.gameObject.getComponent(Appearance)?.playClip('take', this.gameObject.world!.time, aimed);
 			}
 		}
 		else if (aimed?.getComponent(Door)) {
@@ -264,11 +264,11 @@ export class PlayerInput extends Component {
 	/** Faces `target` and plays `verb`'s move with `weapon` at them; the blow lands once the wind-up is done. */
 	private attack(weapon:ItemInstance, verb:string, target:GameObject | null):void {
 		const world = this.gameObject.world;
-		if (!world || Time.time < this._readyAt) {
+		if (!world || world.time < this._readyAt) {
 			return;
 		}
 		const { castTime, cooldown } = attackFor(verb, undefined);
-		this._readyAt = Time.time + castTime + cooldown;
+		this._readyAt = this.gameObject.world!.time + castTime + cooldown;
 		if (target) {
 			this.face(target);
 		}
@@ -286,7 +286,7 @@ export class PlayerInput extends Component {
 		if (moving) {
 			this.cutShot();
 		}
-		if (!world || moving || (!this._draw && (!clicked || Time.time < this._readyAt))) {
+		if (!world || moving || (!this._draw && (!clicked || world.time < this._readyAt))) {
 			return;
 		}
 		const { castTime, cooldown } = attackFor('shoot', undefined);
@@ -295,15 +295,15 @@ export class PlayerInput extends Component {
 		const pose = this.gameObject.getComponent(CharacterPose);
 		this.face(target);
 		if (!this._draw) {
-			this._draw = { t0: Time.time, released: false };
+			this._draw = { t0: world.time, released: false };
 			pose?.bow.shoot(target, castTime, true);
 			return;
 		}
 		pose?.bow.aim(target);
 		this._draw.released ||= !held;
-		if (this._draw.released && Time.time >= this._draw.t0 + castTime) {
+		if (this._draw.released && world.time >= this._draw.t0 + castTime) {
 			this._draw = null;
-			this._readyAt = Time.time + cooldown;
+			this._readyAt = world.time + cooldown;
 			this.land(bow, 'shoot', target);
 		}
 	}

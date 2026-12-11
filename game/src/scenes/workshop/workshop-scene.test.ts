@@ -1,15 +1,16 @@
 import { Game, yawToForward, type GameObject } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { ArcDirector, parseArcText, showNamingText, type Gamemaster } from 'arc-director';
+import { ArcDirector, parseArcText, showNamingText, type Gamemaster, type ModelProvider, type ThoughtEvent } from 'arc-director';
 import { PlayerInput } from '../../characters/PlayerInput';
 import { GameHost } from '../../director/adapter';
+import { ArenaSim } from '../../director/ArenaSim';
 import type { CharacterCtx } from '../../director/game-types';
 import { findObject } from '../../director/names';
 import { playerSay } from '../../director/player-talk';
 import { Vitals } from '../../engine/components';
 import { DemoWorld } from '../../engine/demo-world';
-import { spawnScene } from '../../engine/demo-game';
+import { spawnScene } from '../../engine/spawn-scene';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import { DirectorPulse } from '../../engine/systems';
 import { Item } from '../../items/item-components';
@@ -66,7 +67,7 @@ const LAID_OUT = 'spawn(Villager, as=Pell, from=Player, toward=east, distance=3)
 describe('the workshop', () => {
 	after(() => Reflect.deleteProperty(globalThis, 'window'));
 
-	it('lets its gamemaster think again twice after failures, each time it is spoken to, however often it is asked whether it may', async () => {
+	it('lets its gamemaster think once each time it is spoken to, not again for a failure of its own', async () => {
 		let thoughts = 0;
 		const { host, play, director } = await workshop({ chat: () => `spawn(Bench, from=Nowhere${++thoughts})` });
 		const ask = async (text:string):Promise<number> => {
@@ -75,8 +76,8 @@ describe('the workshop', () => {
 			await play(20);
 			return thoughts - before;
 		};
-		assert.equal(await ask('Put a bench there.'), 3);
-		assert.equal(await ask('And another one.'), 3);
+		assert.equal(await ask('Put a bench there.'), 1);
+		assert.equal(await ask('And another one.'), 1);
 		director.dispose();
 	});
 
@@ -216,6 +217,28 @@ describe('the workshop', () => {
 		}
 		assert.deepEqual(world.questsOn('GuildBoard').map(({ name }) => name), ['FreshApple']);
 		assert.ok(director.character('Lena')!.tags.includes('NightGuild'));
+		director.dispose();
+	});
+	it('tries a weapon the gamemaster makes in the arena before it is made, in Red\'s hand', async (t) => {
+		// The arena's knights think with fake models too: one blow at a time.
+		const addProvider = ArcDirector.prototype.addProvider;
+		t.mock.method(ArcDirector.prototype, 'addProvider', function(this:ArcDirector, provider:ModelProvider) {
+			return provider.name === 'fake'
+				? addProvider.call(this, provider)
+				: this.addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat: () => ({ content: '{"steps":[{"verb":"attack"}]}', toolCalls: [] }) });
+		});
+		const stage = ArenaSim.prototype.stage;
+		const staged:unknown[] = [];
+		t.mock.method(ArenaSim.prototype, 'stage', function(this:ArenaSim, template:string, setup:unknown, seed:number) {
+			staged.push(setup);
+			return stage.call(this, template, setup, seed);
+		});
+		let replies = 0;
+		const { host, play, director } = await workshop({ chat: () => (++replies === 1 ? 'item(FlameSword, like=IronSword) {\n\teffect(attack) {\n\t\thurt(target, 2)\n\t}\n}' : 'pass()') });
+		const ended = new Promise<ThoughtEvent>((done) => director.onThought((event) => event.kind === 'end' && event.who === 'Gamemaster' && done(event)));
+		playerSay(host, 'Make me a flaming sword.');
+		await Promise.race([ended, play(600)]);
+		assert.deepEqual(staged.map((setup) => (setup as { name:string; like?:string }).name + ' like ' + (setup as { like?:string }).like), ['FlameSword like IronSword', 'FlameSword like IronSword', 'FlameSword like IronSword']);
 		director.dispose();
 	});
 });

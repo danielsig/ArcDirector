@@ -1,4 +1,4 @@
-import { Time, type GameObject } from '@arc-director/kindling';
+import { type GameObject } from '@arc-director/kindling';
 import type { ThoughtEvent } from 'arc-director';
 import { sortBy } from 'arc-director/utils';
 import { cueAt, cueAtPoint } from '../audio/cue';
@@ -90,6 +90,8 @@ export class ThoughtShow {
 	private readonly _writing = new Map<string, ThoughtSlate>();
 	private _seq = 0;
 	private readonly _began = new Map<string, { at:number; why:string }>();
+	/** Who thinks as a judge (`ThoughtEvent` `judging`): bodiless, its thoughts in the AI log only. */
+	private readonly _judges = new Set<string>();
 	private readonly _tools = new Map<string, { tool:string; until:number }>();
 	/** The last order shown reaching each unit, and when. */
 	private readonly _orders = new Map<string, { text:string; at:number }>();
@@ -105,6 +107,9 @@ export class ThoughtShow {
 		switch (event.kind) {
 			case 'start':
 				this._began.set(event.who, { at: performance.now(), why: event.why ?? '' });
+				if (event.judging) {
+					this._judges.add(event.who);
+				}
 				return;
 			case 'reply':
 				this.write(event.who, event.reasoning, event.arc, anchor);
@@ -129,7 +134,7 @@ export class ThoughtShow {
 
 	/** Where `who`'s thoughts show now, or null when it is down (or, a collective, has no one living). */
 	public anchorOf(who:string):ThoughtAnchor | null {
-		if (this._isBodiless(who)) {
+		if (this._isBodiless(who) || this._judges.has(who)) {
 			return { name: who };
 		}
 		const crew = this._crew(who);
@@ -148,14 +153,14 @@ export class ThoughtShow {
 	/** The tool `id` is showing now, or `''`. */
 	public toolOf(id:string):string {
 		const shown = this._tools.get(id);
-		return shown && Time.time < shown.until ? shown.tool : '';
+		return shown && this._world.time < shown.until ? shown.tool : '';
 	}
 
 	/** Takes down what has had its time, or has just been switched off. */
 	public update():void {
 		const slates = this.on('arcSlates');
 		for (const [who, slate] of this.slates) {
-			if (Time.time >= slate.until || !slates || !this.anchorOf(who)) {
+			if (this._world.time >= slate.until || !slates || !this.anchorOf(who)) {
 				this.slates.delete(who);
 			}
 		}
@@ -182,7 +187,7 @@ export class ThoughtShow {
 			return writing;
 		}
 		const began = this._began.get(who);
-		const fresh:ThoughtSlate = { seq: ++this._seq, id: who, name: anchor.name, color: this.colorOf(who), why: began?.why ?? '', reasoning: '', arc: '', state: 'writing', error: '', wrongUntil: 0, began: began?.at ?? performance.now(), ms: 0, at: Time.time, until: Infinity, lastTick: 0 };
+		const fresh:ThoughtSlate = { seq: ++this._seq, id: who, name: anchor.name, color: this.colorOf(who), why: began?.why ?? '', reasoning: '', arc: '', state: 'writing', error: '', wrongUntil: 0, began: began?.at ?? performance.now(), ms: 0, at: this._world.time, until: Infinity, lastTick: 0 };
 		this._writing.set(who, fresh);
 		this.thoughts.push(fresh);
 		this.thoughts.splice(0, this.thoughts.length - THOUGHT_LOG_CAP);
@@ -212,8 +217,8 @@ export class ThoughtShow {
 			return;
 		}
 		const slate = this.thoughtOf(who, anchor);
-		if (this.shown(slate) && arc.length > slate.arc.length && Time.time - slate.lastTick >= TICK_GAP) {
-			slate.lastTick = Time.time;
+		if (this.shown(slate) && arc.length > slate.arc.length && this._world.time - slate.lastTick >= TICK_GAP) {
+			slate.lastTick = this._world.time;
 			this.cue('arcTick', anchor);
 		}
 		// Each request of a thought (after a tool, or a repair) starts its reasoning anew, often empty: the last words stay above the Arc until new ones come.
@@ -228,7 +233,7 @@ export class ThoughtShow {
 		}
 		const slate = this.thoughtOf(who, anchor);
 		slate.error = reason;
-		slate.wrongUntil = Time.time + WRONG_SECONDS;
+		slate.wrongUntil = this._world.time + WRONG_SECONDS;
 		if (this.shown(slate)) {
 			this.cue('arcWrong', anchor);
 		}
@@ -242,10 +247,10 @@ export class ThoughtShow {
 		}
 		slate.state = chose ? 'done' : error ? 'failed' : 'dropped';
 		slate.ms = performance.now() - slate.began;
-		slate.until = Time.time + (chose ? HOLD_DONE : error ? HOLD_FAILED : HOLD_DROPPED);
+		slate.until = this._world.time + (chose ? HOLD_DONE : error ? HOLD_FAILED : HOLD_DROPPED);
 		if (error) {
 			slate.error = error;
-			slate.wrongUntil = Time.time + WRONG_SECONDS;
+			slate.wrongUntil = this._world.time + WRONG_SECONDS;
 		}
 		else if (chose) {
 			// Fixed in a repair turn: the slate stops shaking and hides the turned-down reason; the AI log keeps it.
@@ -266,7 +271,7 @@ export class ThoughtShow {
 		const pose = !!go && this.on('toolPoses');
 		const fx = this.on('toolFx');
 		if (icon) {
-			this._tools.set(anchor.name, { tool, until: Time.time + TOOL_SECONDS });
+			this._tools.set(anchor.name, { tool, until: this._world.time + TOOL_SECONDS });
 		}
 		if (pose) {
 			go.getComponent(CharacterPose)?.tool.show(tool, TOOL_SECONDS);
@@ -285,13 +290,13 @@ export class ThoughtShow {
 		}
 		const units = to.map((id) => findObject(this._world, id)).filter((unit):unit is GameObject => {
 			const last = unit && this._orders.get(unit.id);
-			return !!unit && !(last?.text === text && Time.time - last.at < ORDER_REPEAT);
+			return !!unit && !(last?.text === text && this._world.time - last.at < ORDER_REPEAT);
 		});
 		if (units.length === 0) {
 			return;
 		}
 		for (const unit of units) {
-			this._orders.set(unit.id, { text, at: Time.time });
+			this._orders.set(unit.id, { text, at: this._world.time });
 		}
 		this.cue('arcLaunch', anchor);
 		orderArcs(this._world.native, anchor.stance, units.map((unit) => () => (isLiving(unit) ? stanceOf(unit) : null)), text, this.colorOf(anchor.name), ORDER_STAGGER, (i) => {

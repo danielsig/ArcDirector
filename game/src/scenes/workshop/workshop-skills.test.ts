@@ -23,6 +23,7 @@ import { lookWorld } from '../../director/perception';
 import { inTalkRange, onSpoke, playerSay, talkOthers } from '../../director/player-talk';
 import { Furniture, syncFurniture } from '../../kit/furniture/furniture';
 import { Interior } from '../../kit/houses/interior';
+import { allRoadCells } from '../../kit/houses/roads';
 import { PROP_FOOTPRINT } from '../../kit/props/dressing-plan';
 import { spawnRoom } from '../../world/spawn';
 import { WORKSHOP_CHUNKS } from './workshop-map';
@@ -105,7 +106,7 @@ describe('workshop skills', () => {
 		assert.equal(world.terrain.tileAtWorld(archer.x, archer.z)?.height, 4, 'up on the top');
 	});
 
-	it('build a castle as its example says: a keep of several rooms and a tower in each back corner, all inside the wall', async () => {
+	it('build a castle as its example says: a keep of several rooms and a tower in each north corner, all inside the wall', async () => {
 		const { director, world } = await workshop('Player');
 		addPlayer(world);
 		const castle = await director.gamemaster('Gamemaster')!.enact(parseArcText(WORKSHOP_SKILLS.castle.example!, director.verbs));
@@ -120,6 +121,32 @@ describe('workshop skills', () => {
 			const { tx, tz } = world.terrain.tileCoordAt(x, z);
 			assert.ok(tx > Math.min(...txs) && tx < Math.max(...txs) && tz > Math.min(...tzs) && tz < Math.max(...tzs), `${id} inside the wall`);
 		}
+		// The keep's road runs from its door to the gate, inside the wall.
+		const gate = findObject(world, 'MainGate')!.transform.position;
+		const road = allRoadCells(world.terrain);
+		assert.ok(road.some((c) => Math.hypot(c.x - gate.x, c.z - gate.z) <= 1.01 && c.z < gate.z), 'a road cell inside the gate');
+		assert.ok(road.every((c) => c.z < gate.z), 'none outside the wall');
+	});
+
+	it('lay a land road round a castle and up to its gate, outside its wall, and refuse one into a ring of wall', async () => {
+		const { director, world } = await workshop('Player', DEMO_LAND);
+		addPlayer(world);
+		const run = (text:string):Promise<ArcResult> => director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs));
+		assert.equal((await run(WORKSHOP_SKILLS.castle.example!)).status, 'ok');
+		assert.equal((await run('road(me.south150, MainGate)')).status, 'ok');
+		assert.equal((await run('road(me.south150, me.north150)')).status, 'ok');
+		const walls = world.terrain.chunks.flatMap((chunk) => chunk.tiles.flatMap((tile, i) => (tile.def === 'wall' ? [chunk.tileCoord(i % chunk.size, Math.floor(i / chunk.size))] : [])));
+		const [txs, tzs] = [walls.map(({ tx }) => tx), walls.map(({ tz }) => tz)];
+		const gate = world.terrain.tileCoordAt(findObject(world, 'MainGate')!.transform.position.x, findObject(world, 'MainGate')!.transform.position.z);
+		const inside = world.terrain.chunks.flatMap((chunk) => chunk.tiles.flatMap((tile, i) => {
+			const { tx, tz } = chunk.tileCoord(i % chunk.size, Math.floor(i / chunk.size));
+			// The land's road is a floor at the ground's height, as the gate's own cell is.
+			return tile.def === 'floor' && tile.height === 0 && !(tx === gate.tx && tz === gate.tz) && tx >= Math.min(...txs) && tx <= Math.max(...txs) && tz >= Math.min(...tzs) && tz <= Math.max(...tzs) ? [{ tx, tz }] : [];
+		}));
+		assert.deepEqual(inside, [], 'no road inside the castle or on its wall');
+		assert.equal((await run('spawn(Wall, as=Ring, through=["me.west150_north60", "me.west150_south60", "me.west260_south60", "me.west260_north60", "me.west150_north60"])')).status, 'ok');
+		const walled = await run('road(me.south150, me.west205)');
+		assert.match(showNamingText(walled.reason ?? ''), /no way from Player.south150 to Player.west205 round what is built/);
 	});
 
 	it('are picked by what a request is most about', async () => {
@@ -423,7 +450,7 @@ describe('workshop skills', () => {
 		assert.equal(await run('spawn(Window, against=[Lodge, south]) && spawn(Window, against=[Lodge, front])'), 'ok');
 		const door = at('LodgeDoor');
 		assert.deepEqual([at('Window1'), at('Window2')].map(([x, z]) => [x - door[0], z - door[1]]).sort((a, b) => a[0]! - b[0]!), [[-1, 0], [1, 0]], 'one on each side of the door, in its wall');
-		assert.deepEqual([seen('Window1'), seen('LodgeDoor'), tile('Window1')], ['south wall', 'south wall, shut', 'window']);
+		assert.deepEqual([seen('Window1'), seen('LodgeDoor'), tile('Window1')], ['in its building\'s south wall', 'in its building\'s south wall, shut', 'window']);
 		assert.ok(!lookWorld(me, '', host).objects.some((o) => o.id === 'Window1') && seen('LodgeDoor', me) === 'shut', 'a character sees neither');
 		assert.equal(await run('spawn(Window, against=[Lodge, south])'), 'ok');
 		assert.match(await run('spawn(Window, against=[Lodge, south])'), /Lodge has no room left for a window in its south wall: take out what is in it, or put it in another/);
@@ -432,7 +459,7 @@ describe('workshop skills', () => {
 		assert.deepEqual([findObject(world, 'Window3'), findObject(world, 'Pane'), windows()], [undefined, undefined, 2]);
 		const [x, z] = at('Window2');
 		assert.equal(await run('move(Window2, against=[Lodge, east])'), 'ok');
-		assert.deepEqual([seen('Window2'), windows(), world.terrain.tileAtWorld(x, z)?.def], ['east wall', 2, 'wood_wall']);
+		assert.deepEqual([seen('Window2'), windows(), world.terrain.tileAtWorld(x, z)?.def], ['in its building\'s east wall', 2, 'wood_wall']);
 		assert.equal(await run('move(Window2, back=true)'), 'ok');
 		assert.deepEqual(at('Window2'), [x, z]);
 		assert.match(await run('remove(Window2) && spawn(Bench, in=Nowhere)'), /Nowhere/);
@@ -440,9 +467,9 @@ describe('workshop skills', () => {
 		assert.match(await run('remove(LodgeDoor)'), /LodgeDoor is the way into Lodge/);
 		assert.match(await run('move(LodgeDoor, against=[Lodge, east])'), /turn it with move/);
 		assert.equal(await run('move(Lodge, facing=west)'), 'ok');
-		assert.deepEqual([seen('Window1'), seen('Window2'), seen('LodgeDoor'), windows()], ['west wall', 'west wall', 'west wall, shut', 2], 'turned with it');
+		assert.deepEqual([seen('Window1'), seen('Window2'), seen('LodgeDoor'), windows()], ['in its building\'s west wall', 'in its building\'s west wall', 'in its building\'s west wall, shut', 2], 'turned with it');
 		assert.equal(await run('copy(Window1, as=Pane, against=[Lodge, east])'), 'ok');
-		assert.deepEqual([seen('Pane'), windows()], ['east wall', 3]);
+		assert.deepEqual([seen('Pane'), windows()], ['in its building\'s east wall', 3]);
 		assert.equal(await run('remove(Pane)'), 'ok');
 		assert.equal(await run('copy(Lodge, as=Hut, from=Lodge, toward=north, distance=20)'), 'ok');
 		assert.deepEqual([windows(), tile('HutWindow1'), tile('HutWindow2')], [4, 'window', 'window']);

@@ -1,5 +1,5 @@
 import type { GameObject } from '@arc-director/kindling';
-import { DEFAULT_VERB_INSTRUCTIONS, type Character, type CharacterSpec, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type StandingChoice } from 'arc-director';
+import { Character, DEFAULT_VERB_INSTRUCTIONS, type CharacterSpec, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type StandingChoice } from 'arc-director';
 import { mapValues } from 'arc-director/utils';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { Celebrating, Vitals, idOf } from '../../engine/components';
@@ -429,7 +429,7 @@ If a captain dies, someone else in the squad takes over. It ends when one squad 
 		.withWorldVerbs({ groupWalk: (character) => character.collective?.commander !== character })
 		.withMOBA(fightVerbs(host))
 		// This scene's own line: Knight and Blade on the nearest enemy, the rest behind them.
-		.withVerbs((v) => v.add('rank', { handler: (call) => doRank(host, call) }))
+		.withVerbs((v) => v.add('rank', { runner: Character, handler: (call) => doRank(host, call) }))
 		.onCommanderVacant((party) => succeedCommand(host, party))
 		// Each of its own side is marked; its commander's roster says who is in reach of whose attack (`getReach`).
 		.withSight({ limit: 16, look: (ctx) => markSides(host, ctx.character, lookWorld(ctx.character, host.scene.ambient, host)) })

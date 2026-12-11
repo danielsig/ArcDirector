@@ -1,20 +1,23 @@
 import { showNamingText } from '../character/text-with-ids.js';
-import { isArc, type Arc, type ArcResult } from '../arc/arc-types.js';
+import { formatArc } from '../arc/arc-format.js';
+import { isArc, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
 import { lawGroup, lawHandler, type Law } from '../arc/laws.js';
 import type { ArcHandler } from '../arc/run.js';
 import { ArcRunner, type ArcRunnerJSON, type ProgramState, type RunnerFields, type RunnerOptions } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import { hand, internalsOf } from '../internals.js';
 import { Mind, type MindJSON } from '../mind/mind.js';
-import { programFilesSection, type ProgramFile } from '../mind/prompt.js';
+import { programFilesSection, RunState, type ProgramFile } from '../mind/prompt.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { CharacterSpec, CollectiveSpec } from '../director/director-types.js';
 import { MemorySharing } from '../memory/store.js';
 import { squadTag, isSquadTag, shortTag, shortTags } from './tags.js';
-import { CHOOSE_VERB, MIND_ONLY_VERBS, PASS_VERB, STOCK_ARC_VERBS, stepDoing, type VerbRegistry } from '../arc/stock-verbs.js';
+import { argKind, CHOOSE_VERB, MIND_ONLY_VERBS, PASS_VERB, STOCK_ARC_VERBS, stepDoing, type VerbRegistry } from '../arc/stock-verbs.js';
 import { isFormationVerb, STOCK_COLLECTIVE_VERBS } from './collective-verbs.js';
 import { evaluateWho } from './who.js';
-import { compact, countBy, partition, sortBy, sumBy, uniq } from '../utils/collections.js';
+import { compact, countBy, minBy, partition, sortBy, sumBy, uniq } from '../utils/collections.js';
+import { poseOf } from '../world/lookup.js';
+import { distance } from '../world/vec.js';
 
 /** How many others each roster row says its units see: the nearest. */
 const SEEN_PER_UNIT = 3;
@@ -47,8 +50,6 @@ export type CollectiveFields<TCtx> = RunnerFields<TCtx> & {
 	setCharacters(characters:Character<TCtx>[]):void;
 	/** The commander left: drop the post, stop the thought it was the voice for, and tell the host. */
 	vacate(character:Character<TCtx>):void;
-	/** A saved collective's runner part. Its persona, mind and characters are rebuilt by the director. */
-	load(json:CollectiveJSON):void;
 	/** Keep `law` itself, not a copy, so an arc it started still counts as its own after a transfer. */
 	keepLaw(law:Law):boolean;
 	/**
@@ -77,6 +78,8 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	public sharing = MemorySharing.PerCharacter;
 	/** What one that leaves it for good keeps of what it did not witness (`CollectiveSpec.leaverKeepsMemory`). */
 	public leaverKeepsMemory?:CollectiveSpec<TCtx>['leaverKeepsMemory'];
+	/** Which of its units runs a step it cannot run itself (`CollectiveSpec.pickUnit`). */
+	public pickUnit?:CollectiveSpec<TCtx>['pickUnit'];
 	private _characters:Character<TCtx>[] = [];
 	private _commander:Character<TCtx> | undefined;
 	/** The characters each was last issued a program with. */
@@ -94,7 +97,6 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 				this._characters = characters;
 			},
 			vacate: (character) => this.vacate(character),
-			load: (json) => this.loadJSON(json),
 			keepLaw: (law) => this.keepLaw(law),
 			lawHandlersFor: (member, matches) => this.lawHandlersFor(member, matches),
 		} satisfies Omit<CollectiveFields<TCtx>, keyof RunnerFields<TCtx>>);
@@ -184,13 +186,72 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		return own.nestedTo([...names]);
 	}
 
-	/** With no commander it has no body, so its mind is offered only the verbs it runs itself, and `wait`. */
+	/**
+	 * With no commander it has no body, so its mind is offered the verbs it runs itself, and those one of its characters
+	 * can run for it ({@link handOver}).
+	 */
 	protected override withheldVerbs():readonly string[] {
 		const withheld = super.withheldVerbs();
 		if (this._commander) {
 			return withheld;
 		}
-		return [...withheld, ...this.refreshKit().verbs.filter((verb) => !VOICE_VERBS.has(verb) && verb !== 'wait')];
+		const theirs = new Set(this._characters.flatMap((c) => c.activeVerbs().list().map((spec) => spec.name)));
+		return [...withheld, ...this.refreshKit().verbs.filter((verb) => !this.runsItself(verb) && !theirs.has(verb))];
+	}
+
+	/**
+	 * A step it cannot run itself, run as `command(unit) { step }` by the unit {@link pickUnit} picks of those that take its
+	 * orders and can: how it went for that unit. Stopped, it stops waiting; the unit keeps its orders, as any command's.
+	 */
+	protected override handOver(step:Step, signal?:AbortSignal):Promise<ArcResult> | undefined {
+		if (this.runsItself(step.verb)) {
+			return undefined;
+		}
+		const able = this.standing.filter((c) => this.takesOrders(c) && c.activeVerbs().has(step.verb));
+		const unit = able.length > 0 ? (this.pickUnit ? this.pickUnit(step, able) : this.nearestIdle(step, able)) : undefined;
+		if (!unit) {
+			return Promise.resolve({ status: 'failed', verb: step.verb, reason: `none of your units can ${step.verb} now` });
+		}
+		const arc = [step];
+		if (!unit.runs(arc)) {
+			internalsOf(this._director).tell('onThought', { kind: 'command', who: this.voice.id, to: [unit.id], arc, text: formatArc(arc, this.verbs) });
+		}
+		const done = this.send(unit, arc, undefined, [unit.id], false);
+		const stopped = signal && new Promise<ArcResult>((resolve) => {
+			if (signal.aborted) {
+				resolve({ status: 'stopped', verb: step.verb });
+			}
+			signal.addEventListener('abort', () => resolve({ status: 'stopped', verb: step.verb }), { once: true });
+		});
+		return stopped ? Promise.race([done, stopped]) : done;
+	}
+
+	/**
+	 * The default {@link pickUnit}: of `able`, those idle if any, then the nearest to where the first of the step's `id` args
+	 * that stands anywhere stands, then the first on its roster.
+	 */
+	private nearestIdle(step:Step, able:readonly Character<TCtx>[]):Character<TCtx> | undefined {
+		const idle = able.filter((c) => !c.busy);
+		const pool = idle.length > 0 ? idle : able;
+		const world = this._director.world;
+		const spec = this.verbs.find(step.verb);
+		const at = world && Object.entries(step.args)
+			.filter(([key, value]) => typeof value === 'string' && argKind(spec, key) === 'id')
+			.map(([, id]) => poseOf(world, id as string)?.point)
+			.find(Boolean);
+		if (!world || !at) {
+			return pool[0];
+		}
+		return minBy(pool, (c) => {
+			const point = poseOf(world, c.id)?.point;
+			return point ? distance(point, at) : Infinity;
+		});
+	}
+
+	/** Whether it runs `verb` with no body: its voice's verbs, `wait`, and a host's verb written for any runner (a faction's `research`). */
+	private runsItself(verb:string):boolean {
+		const { verbs } = this._director;
+		return VOICE_VERBS.has(verb) || verb === 'wait' || (!!verbs.getHandler(verb) && verbs.canBeRunBy(verb, this));
 	}
 
 	/** A new character, in this collective: `character(id)` then. Its kit is its spec's, or the director's default. */
@@ -275,11 +336,16 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		const squad = troops.map((character) => character.id);
 		const name = troops.length >= 2 ? this.groupFor(troops, group?.trim() || undefined) : undefined;
 		for (const character of troops) {
-			this.joinGroup(character, name);
-			this._squads.set(character, squad);
-			character.obey(arc, append);
+			void this.send(character, arc, name, squad, append);
 		}
 		return name;
+	}
+
+	/** `character` takes `arc` as its program, in group `name` or out of any, issued with `squad`: how these orders end. */
+	private send(character:Character<TCtx>, arc:Arc, name:string | undefined, squad:readonly string[], append:boolean):Promise<ArcResult> {
+		this.joinGroup(character, name);
+		this._squads.set(character, squad);
+		return character.obey(arc, append);
 	}
 
 	/** Its characters but the commander take its orders. */
@@ -501,7 +567,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 				who: `units.filter("${name}") = ${units.map((unit) => `${unit.name}${health(unit)}`).join(', ')}`,
 				lines,
 				marks,
-				running: running.length > 0,
+				state: running.length > 0 ? RunState.Running : RunState.Ended,
 				seconds: Math.max(0, ...running.map((unit) => unit.state.seconds)),
 				unit: mind.setting('timeUnit'),
 				endings: [...endings.values()].map(({ ending, names }) => endingText(ending, same ? undefined : names.join(', '))),
@@ -595,7 +661,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		const kit = this.refreshKit().verbs;
 		return {
 			own: active.list().map((spec) => spec.name).filter((verb) => !kit.includes(verb)),
-			lacks: kit.filter((verb) => !VOICE_VERBS.has(verb) && !active.has(verb)),
+			lacks: kit.filter((verb) => !this.runsItself(verb) && !active.has(verb)),
 		};
 	}
 

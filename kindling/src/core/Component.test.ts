@@ -4,7 +4,6 @@ import { BoxCollider } from './BoxCollider.js';
 import { Component } from './Component.js';
 import { Game } from './Game.js';
 import { GameObject, resetAllocID } from './GameObject.js';
-import { resetTime, Time } from './time.js';
 
 class Probe extends Component {
 	public static log:string[] = [];
@@ -52,7 +51,6 @@ class Batch extends Component {
 
 describe('component loop', () => {
 	beforeEach(() => {
-		resetTime();
 		resetAllocID();
 		Probe.log = [];
 		Batch.log = [];
@@ -73,7 +71,7 @@ describe('component loop', () => {
 		const go = new GameObject('probe');
 		go.addComponent(Probe);
 		game.world.add(go);
-		game.tick(Time.fixedDeltaTime);
+		game.tick(game.world.fixedDeltaTime);
 		assert.deepEqual(Probe.log, ['awake', 'onEnable', 'fixed', 'start', 'update']);
 	});
 

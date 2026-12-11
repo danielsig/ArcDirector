@@ -5,6 +5,7 @@ import { compact, defined } from '../utils/collections.js';
 import { showNamingText } from '../character/text-with-ids.js';
 import type { Mind } from './mind.js';
 import type { ToolSpec } from './mind-types.js';
+import { ShownAnswer } from './ShownAnswer.js';
 import { idsOf } from './ids.js';
 import { isRecord, type JsonSchema, type JsonValue } from '../json.js';
 import type { Axes } from '../world/axes.js';
@@ -142,7 +143,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		return this._options.you?.trim() || DEFAULT_YOU_SYMBOL;
 	}
 
-	private async answer(mind:Mind<TCtx>, zoom:number, at?:string):Promise<JsonValue> {
+	private async answer(mind:Mind<TCtx>, zoom:number, at?:string):Promise<JsonValue | ShownAnswer> {
 		let look;
 		try {
 			look = await this.look(mind, zoom, at);
@@ -154,13 +155,11 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 			return { ok: false, zoom, reason: 'no map' };
 		}
 		const { picture, hasClusters, legend, about } = look;
-		if (picture) {
-			mind.showNext([
-				{ type: 'text', text: `The map. Its legend is drawn beside it; ${hasClusters ? 'a lowercase letter marks several things close together, listed in the tool result. Names' : 'names'} only, no coordinates.` },
-				{ type: 'image_url', image_url: { url: picture } },
-			]);
-		}
-		return { ok: true, zoom, legend, ...Object.keys(about).length > 0 && { about } };
+		const answer = { ok: true, zoom, legend, ...Object.keys(about).length > 0 && { about } };
+		return picture ? new ShownAnswer(answer, [
+			{ type: 'text', text: `The map. Its legend is drawn beside it; ${hasClusters ? 'a lowercase letter marks several things close together, listed in the tool result. Names' : 'names'} only, no coordinates.` },
+			{ type: 'image_url', image_url: { url: picture } },
+		]) : answer;
 	}
 }
 

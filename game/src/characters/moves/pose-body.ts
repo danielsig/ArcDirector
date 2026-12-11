@@ -5,7 +5,7 @@ import type { Stance } from '../../render/spell-fx';
 
 // What every move needs from outside its own effects, so each move file imports it from here.
 export * as THREE from 'three';
-export { MeshRenderer, Time, closeHand, create, crouch, degrees, drawBow, ease, holdAt, humanBone, move, orientHand, otherHand, palmOf, placeFoot, reach, type GameObject, type Hand, type HeldPose, type MoveTiming, type SfxHandle, type XZ } from '@arc-director/kindling';
+export { MeshRenderer, closeHand, create, crouch, degrees, drawBow, ease, holdAt, humanBone, move, orientHand, otherHand, palmOf, placeFoot, reach, type GameObject, type Hand, type HeldPose, type MoveTiming, type SfxHandle, type XZ } from '@arc-director/kindling';
 export { Appearance, Celebrating, isWalking, POSE_SECONDS, SpeechBubble, Vitals } from '../../engine/components';
 export { HeldProps } from '../HeldProps';
 export { cueAt, cueAtPoint } from '../../audio/cue';

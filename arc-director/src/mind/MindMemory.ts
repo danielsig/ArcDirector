@@ -2,7 +2,7 @@ import type { SightClause } from '../perception/perception-types.js';
 import { isRecord, type JsonValue } from '../json.js';
 import { cosine, keptText, mergeTags, nameTags, restsOnFact, union, type Meaning, type MemoryRecord, type MemoryStore, type RestsOn } from '../memory/store.js';
 import { seeded } from '../random.js';
-import { idsIn, joinTextWithIDs, readTextWithIDs, parseTextWithIDs, showTextWithIDs, type TextWithIDs } from '../character/text-with-ids.js';
+import { idsIn, joinTextWithIDs, namedText, readTextWithIDs, parseTextWithIDs, showTextWithIDs, type NamingText, type TextWithIDs } from '../character/text-with-ids.js';
 import { hand, internalsOf } from '../internals.js';
 import { ago, nothingRecalled } from './prompt.js';
 import type { Mind, MindJSON } from './mind.js';
@@ -873,6 +873,19 @@ export class MindMemory<TCtx = unknown> {
 		const found = memory.recall({ query: searched, k, ...meaning, bonds: bondsOf(memory.feelingsToward(this.now, this._mind.thinkThread())), skip: this._onScreen });
 		memory.used(found, this.now);
 		return found.map((r) => this.aged(r));
+	}
+
+	/**
+	 * The `k` memories, of those `which` keeps, that best match `query`, by meaning where there is an
+	 * embedding model, as recall shows them: what another reads through this mind, so none counts as used by it.
+	 */
+	public async recalledFor(query:NamingText, k:number, which:(record:MemoryRecord)=>boolean = () => true):Promise<string[]> {
+		const searched = showTextWithIDs(namedText(query));
+		if (k <= 0 || !searched.trim()) {
+			return [];
+		}
+		const [meaning = {}] = await this.meaning(searched);
+		return this._mind.persona.memory.recall({ query: searched, k, ...meaning, skip: (record) => !which(record) }).map((r) => this.aged(r));
 	}
 
 	/**

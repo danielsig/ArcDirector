@@ -1,4 +1,4 @@
-import { Component, Time } from '@arc-director/kindling';
+import { Component } from '@arc-director/kindling';
 
 /** How long a meal keeps hunger away, and how long what it does beyond that lasts, game seconds. */
 const FULL_SECONDS = 20 * 60;
@@ -19,31 +19,31 @@ export class Belly extends Component {
 	public lucky = 0;
 
 	public get hungry():boolean {
-		return Time.time >= this.fullUntil;
+		return this.gameObject.world!.time >= this.fullUntil;
 	}
 
 	/** How much faster it walks, as a share of its usual speed. */
 	public get haste():number {
-		return Time.time < this.swiftUntil ? this.swift : 0;
+		return this.gameObject.world!.time < this.swiftUntil ? this.swift : 0;
 	}
 
 	/** What it adds to a chance that luck can sway. */
 	public get luck():number {
-		return Time.time < this.luckyUntil ? this.lucky : 0;
+		return this.gameObject.world!.time < this.luckyUntil ? this.lucky : 0;
 	}
 
 	/** A meal of `defID`, with `effect` by `amount` on top. Says what the eater feels. */
 	public eat(defID:string, effect:string, amount:number):string {
 		this.ate.push(defID);
-		this.fullUntil = Time.time + FULL_SECONDS;
+		this.fullUntil = this.gameObject.world!.time + FULL_SECONDS;
 		if (effect === 'swift') {
 			this.swift = amount;
-			this.swiftUntil = Time.time + BOOST_SECONDS;
+			this.swiftUntil = this.gameObject.world!.time + BOOST_SECONDS;
 			return 'ate; you are full, and your feet feel light for a while';
 		}
 		if (effect === 'lucky') {
 			this.lucky = amount;
-			this.luckyUntil = Time.time + BOOST_SECONDS;
+			this.luckyUntil = this.gameObject.world!.time + BOOST_SECONDS;
 			return 'ate; you are full, and you feel lucky for a while';
 		}
 		return 'ate; you are full';

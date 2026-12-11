@@ -18,8 +18,8 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		help: 'a walled castle with a gate',
 		when: ['fort', 'fortress', 'keep', 'stronghold', 'citadel'],
 		needs: ['spawn'],
-		text: 'Clear a square yard 28 cells across (dig, or use open ground), then one Wall through its four corners and back to the first. A Gate against the side of the wall that faces the Player, a Keep inside (stone, many rooms; never a House), a Tower in each back corner, and Knights before the front of the gate.',
-		example: 'dig(Bailey, width=28, depth=28, from=me, toward=north, distance=18)\nspawn(Wall, as=Rampart, through=["Bailey.north13_west13", "Bailey.north13_east13", "Bailey.south13_east13", "Bailey.south13_west13", "Bailey.north13_west13"])\nspawn(Gate, as=MainGate, against=[Rampart, south])\nspawn(Keep, as=Hold, in=Bailey, facing=south)\nspawn(Tower, as=WestTower, from=Bailey.north11_west11, facing=south)\nspawn(Tower, as=EastTower, from=Bailey.north11_east11, facing=south)\nspawn(Knight, as=Sentry, count=2, against=[MainGate, front], formation=line, paces=3, role=guard)',
+		text: 'Its middle is where the Player looks from, unless something stands there. Clear ground 34 cells wide and 42 deep (dig, or use open ground), then one Wall through four corners and back to the first, leaving open ground round it and more before the gate. A Gate in its south side, a Keep inside (stone, many rooms; never a House), a Tower in each north corner, and Knights before the front of the gate.',
+		example: 'dig(Bailey, width=34, depth=42, from=me)\nspawn(Wall, as=Rampart, through=["Bailey.north17_west13", "Bailey.north17_east13", "Bailey.south9_east13", "Bailey.south9_west13", "Bailey.north17_west13"])\nspawn(Gate, as=MainGate, against=[Rampart, south])\nspawn(Keep, as=Hold, in=Bailey, facing=south)\nspawn(Tower, as=WestTower, from=Bailey.north15_west11, facing=south)\nspawn(Tower, as=EastTower, from=Bailey.north15_east11, facing=south)\nspawn(Knight, as=Sentry, count=2, against=[MainGate, front], formation=line, paces=3, role=guard)',
 	},
 	tower: {
 		help: 'a stone tower to stand on',
@@ -39,7 +39,7 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		help: 'walls, fences and gates',
 		when: ['wall', 'fence', 'rampart', 'palisade', 'enclosure', 'pen'],
 		needs: ['spawn'],
-		text: 'A Wall is stone, a Fence is wood. It runs through points, straight from each to the next. To go all round, end at the first point; to leave a side open, start at one corner of that side, go round the other way and end at its other corner. A Gate lets people through: against=[the wall, a side].',
+		text: 'A Wall is stone, a Fence is wood. It runs through points, straight from each to the next. To go all round, end at the first point; to leave a side open, start at one corner of that side, go round the other way and end at its other corner. Along an edge of the map, run it from end to end of that edge: NorthEdge.west7 to NorthEdge.east7. A Gate lets people through: against=[the wall, a side].',
 		example: 'spawn(Fence, as=Paddock, through=["Barn.north3_east3", "Barn.north3_west3", "Barn.south3_west3", "Barn.south3_east3"])\nspawn(Gate, against=[Paddock, north])',
 	},
 	town: {
@@ -255,7 +255,7 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		help: 'what lies past the map\'s edge',
 		when: ['sea', 'ocean', 'coast', 'island', 'beach', 'shore', 'beyond', 'horizon', 'edge'],
 		needs: ['tune'],
-		text: 'The land past each side of the map is a dial: beyond_north, beyond_south, beyond_east, beyond_west, each forest, meadow or water. An island is water on all four, the woods round the edge taken away, the map made sea (a Pond), and on it round Sand as the beach and a smaller round Meadow.',
+		text: 'The land past each side of the map is a dial: beyond_north, beyond_south, beyond_east, beyond_west, each forest, meadow or water. An island is water on all four, the woods round the edge taken away, the map made sea (a Pond), and on it round Sand as the beach (shape=round, never ring: a ring leaves sea between the beach and the grass) and a smaller round Meadow on the beach.',
 		example: 'tune(beyond_north, to=water)\ntune(beyond_south, to=water)\ntune(beyond_east, to=water)\ntune(beyond_west, to=water)\nremove(Woods)\nspawn(Pond, as=Sea, from=Meadow, width=16, depth=16)\nspawn(Sand, as=Beach, from=Meadow, shape=round, radius=7)\nspawn(Meadow, as=Grass, from=Meadow, shape=round, radius=5)',
 	},
 	rearrange: {

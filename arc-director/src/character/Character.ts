@@ -1,7 +1,7 @@
 import type { Collective } from '../collective/Collective.js';
 import type { Mind, MindJSON, MindSettings } from '../mind/mind.js';
 import type { MindEvent } from '../mind/mind-types.js';
-import type { Arc } from '../arc/arc-types.js';
+import type { Arc, ArcResult } from '../arc/arc-types.js';
 import { lawGroup, type Law, type LawSpec } from '../arc/laws.js';
 import { hand } from '../internals.js';
 import { ArcRunner, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } from './arc-runner.js';
@@ -21,8 +21,6 @@ export type CharacterFields<TCtx = unknown> = RunnerFields<TCtx> & {
 	/** Its own mind; undefined in a collective or when the host drives it. */
 	setMind(mind:Mind<TCtx> | undefined):void;
 	setCollective(collective:Collective<TCtx> | undefined):void;
-	/** A saved character's runner part and tags. Its persona and mind are rebuilt by the director. */
-	load(json:CharacterJSON):void;
 	/** Keep `law` itself, not a copy, so an arc it started still counts as its own after a transfer. */
 	keepLaw(law:Law):boolean;
 };
@@ -74,11 +72,6 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 			},
 			setCollective: (collective) => {
 				this._collective = collective;
-			},
-			load: (json) => {
-				this.loadJSON(json);
-				this.tags = [...json.tags];
-				this.mindSettings = json.mindSettings;
 			},
 			keepLaw: (law) => this.keepLaw(law),
 		} satisfies Omit<CharacterFields<TCtx>, keyof RunnerFields<TCtx>>);
@@ -156,17 +149,17 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * it ran, or, to `append`, after it (`ArcRunner.append`). The program it runs already goes on as it is, however it
 	 * was worded this time; orders that run beside what it does, or after it, leave the orders it is under standing.
 	 * `from`: the runner that gives them, when it is not its collective: they read what that one keeps (`let`), its own
-	 * values winning a field both have, and nothing else it runs does.
+	 * values winning a field both have, and nothing else it runs does. How they end: what `arc` came to as it ran.
 	 */
-	public obey(arc:Arc, append = false, from?:ArcRunner<TCtx>):void {
+	public obey(arc:Arc, append = false, from?:ArcRunner<TCtx>):Promise<ArcResult> {
 		if (this.runs(arc)) {
-			return;
+			return this.orders ?? Promise.resolve({ status: 'ok', verb: arc[0]?.verb ?? '' });
 		}
 		const joins = this.liveArc && (append || this.takesNoBody(arc));
 		// Its own copy: what is appended to it later is not appended to another's.
 		const orders = this.enact(structuredClone(arc), undefined, from && { from: from.id }, append ? 'append' : 'merge');
 		if (joins) {
-			return;
+			return orders;
 		}
 		this.orders = orders;
 		void orders.finally(() => {
@@ -175,6 +168,7 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 				this.orders = undefined;
 			}
 		});
+		return orders;
 	}
 
 	/** Its mind is told `event`, known by this character unless the event says who perceived it. */
@@ -197,5 +191,12 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 			mind: this._mind?.toJSON(),
 			mindSettings: this.mindSettings && { ...this.mindSettings },
 		};
+	}
+
+	/** Its runner part, tags and mind settings. */
+	protected override loadJSON(json:CharacterJSON):void {
+		super.loadJSON(json);
+		this.tags = [...json.tags];
+		this.mindSettings = json.mindSettings;
 	}
 }

@@ -315,6 +315,33 @@ export class Renderer {
 		this.markFrame(performance.now());
 	}
 
+	/**
+	 * A picture of the world as `camera` sees it, `width` pixels across in the canvas's shape, as a JPEG data URL. Its fog
+	 * starts past what the camera reaches, so what is far shows as plainly as what is near; the fog stays in the scene, as
+	 * taking it out would draw every material with shaders not yet built, and nothing yet built is drawn. The frame is
+	 * drawn again at once, so the screen never shows it.
+	 */
+	public snapshot(camera:THREE.PerspectiveCamera, width = 768):string {
+		const fog = this._scene.native.fog instanceof THREE.Fog ? this._scene.native.fog : undefined;
+		const { near, far } = fog ?? {};
+		camera.aspect = Math.max(1, this.canvas.clientWidth) / Math.max(1, this.canvas.clientHeight);
+		camera.updateProjectionMatrix();
+		if (fog) {
+			Object.assign(fog, { near: camera.far, far: camera.far * 2 });
+		}
+		this.outline.impact = undefined;
+		this.outline.render(this.gl, this._scene.native, camera);
+		if (fog) {
+			Object.assign(fog, { near, far });
+		}
+		const picture = document.createElement('canvas');
+		picture.width = width;
+		picture.height = Math.round(width / camera.aspect);
+		picture.getContext('2d')?.drawImage(this.canvas, 0, 0, picture.width, picture.height);
+		this.render();
+		return picture.toDataURL('image/jpeg', 0.85);
+	}
+
 	/** Things kept hidden while three builds their shaders in the background ({@link ShaderHold}); they show once built. */
 	public get heldForShaders():number {
 		return this._shaderHold.size;

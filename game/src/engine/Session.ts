@@ -21,6 +21,7 @@ import type { PlayerPose } from './PlayerPose';
 import type { SaveSlot } from './SaveSlot';
 import { characterModel, characterOptions, resolvePlayerKind } from '../render/character-models';
 import { spaced } from '../spaced';
+import { forgetMadeDefs } from '../items/defs';
 import { bindArcControl } from '../control/bind';
 
 /** Host session: Vue calls say and the menu's buttons; Kindling runs keys, flags and prefs. */
@@ -48,6 +49,8 @@ export class Session extends Component {
 	public override onDestroy():void {
 		this.gameObject.world?.renderer?.canvas.removeEventListener('click', this._onClick);
 		this.director.dispose();
+		// The next game knows only the game's own items.
+		forgetMadeDefs();
 		this._unwatchPrefs();
 		this._unbindControl();
 	}
