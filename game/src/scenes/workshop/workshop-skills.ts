@@ -39,7 +39,7 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		help: 'walls, fences and gates',
 		when: ['wall', 'fence', 'rampart', 'palisade', 'enclosure', 'pen'],
 		needs: ['spawn'],
-		text: 'A Wall is stone, a Fence is wood. It runs through points, straight from each to the next. To go all round, end at the first point; to leave a side open, start at one corner of that side, go round the other way and end at its other corner. Along an edge of the map, run it from end to end of that edge: NorthEdge.west7 to NorthEdge.east7. A Gate lets people through: against=[the wall, a side].',
+		text: 'A Wall is stone, a Fence is wood. It runs through points, straight from each to the next. To go all round, end at the first point; to leave a side open, start at one corner of that side, go round the other way and end at its other corner. Where land meets water, run it along the shore, on the land just inside the water\'s edge. A Gate lets people through: against=[the wall, a side].',
 		example: 'spawn(Fence, as=Paddock, through=["Barn.north3_east3", "Barn.north3_west3", "Barn.south3_west3", "Barn.south3_east3"])\nspawn(Gate, against=[Paddock, north])',
 	},
 	town: {

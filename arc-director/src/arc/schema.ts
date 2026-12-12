@@ -29,7 +29,8 @@ function argSchema(kind:VerbArgKind, c:ArgConstraint, arc:JsonSchema, endless?:b
 		return { type: 'boolean' };
 	}
 	if (base === 'string[]') {
-		return { type: 'array', items: { type: 'string' } };
+		// An empty list says what leaving the arg out says, and a model that writes one for a way never fills it in.
+		return { type: 'array', minItems: 1, items: { type: 'string' } };
 	}
 	if (base === 'bundle') {
 		return { type: 'object', additionalProperties: { type: 'number' } };
@@ -258,18 +259,43 @@ function constraintsHelp(spec:VerbSpec, allowed:ReadonlySet<string>):string {
 	].filter(Boolean).join('; ');
 }
 
-/** `docs` with each arg of `spec` by what it means and its examples, for a verb whose signature is left out of the list: `as spawn(kind, name=value, …) with from=…; …. e.g. …`. */
-function meaningsHelp(spec:VerbSpec, docs:string):string {
+/**
+ * `docs` with each arg of `spec` by what it means and its examples, for a verb whose signature is left out of the list:
+ * `as spawn(kind, name=value, …) with from=…; …. e.g. …`. An arg that means what it meant for a verb earlier in the
+ * list (`told`, which this adds to) is named after that verb's instead, a run of them at once: `spawn's from, toward
+ * and in`.
+ */
+function meaningsHelp(spec:VerbSpec, docs:string, told:Map<string, string>):string {
 	const required = Object.entries(spec.args).filter(([, arg]) => !isOptional(arg)).map(([key]) => key);
-	const means = Object.entries(spec.meanings ?? {}).map(([key, meaning]) => `${key}=${meaning}`).join('; ');
+	const runs:{ verb?:string; parts:string[] }[] = [];
+	for (const [key, meaning] of Object.entries(spec.meanings ?? {})) {
+		const said = `${key}=${meaning}`;
+		const verb = told.get(said);
+		told.set(said, verb ?? spec.name);
+		const last = runs.at(-1);
+		if (verb && last?.verb === verb) {
+			last.parts.push(key);
+			continue;
+		}
+		runs.push(verb ? { verb, parts: [key] } : { parts: [said] });
+	}
+	const means = runs.map((run) => (run.verb ? `${run.verb}'s ${joinAnd(run.parts)}` : run.parts[0])).join('; ');
 	const examples = spec.examples?.length ? `. e.g. ${spec.examples.join('; ')}` : '';
 	return [docs, `as ${spec.name}(${[...required, 'name=value, …'].join(', ')}) with ${means}${examples}`].filter(Boolean).join(', ');
 }
 
-/** `spec`'s line in the verb list; `think`'s says where it goes, `explicitThinkAllowedInside`. */
-function formatVerbHelp(spec:VerbSpec, allowed:ReadonlySet<string>, catalog:readonly string[], stockHelp:boolean, explicitThinkAllowedInside:readonly ArgPath[]):string {
+/** `a`, `a and b`, `a, b and c`. */
+function joinAnd(parts:readonly string[]):string {
+	return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+}
+
+/**
+ * `spec`'s line in the verb list; `think`'s says where it goes, `explicitThinkAllowedInside`. `told` holds the arg
+ * meanings the verbs before it in the list gave, and gets its own.
+ */
+function formatVerbHelp(spec:VerbSpec, allowed:ReadonlySet<string>, catalog:readonly string[], stockHelp:boolean, explicitThinkAllowedInside:readonly ArgPath[], told:Map<string, string>):string {
 	const docs = spec.help && (stockHelp || !isStockHelp(spec)) ? docsFor(spec.help, spec.name, allowed, catalog) : '';
-	const help = [spec.name === 'think' && placesHelp(explicitThinkAllowedInside, allowed), ...spec.meanings ? [meaningsHelp(spec, docs)] : [docs, constraintsHelp(spec, allowed)]].filter(Boolean).join('; ');
+	const help = [spec.name === 'think' && placesHelp(explicitThinkAllowedInside, allowed), ...spec.meanings ? [meaningsHelp(spec, docs, told)] : [docs, constraintsHelp(spec, allowed)]].filter(Boolean).join('; ');
 	if (spec.name === CHOOSE_VERB) {
 		return help ? `${spec.name}(goal, name=arc, …) — ${help}` : `${spec.name}(goal, name=arc, …)`;
 	}
@@ -284,29 +310,69 @@ function isStockHelp(spec:VerbSpec):boolean {
 	return spec.help === stock[spec.name]?.help;
 }
 
+/** Options of {@link verbHelp}: without `stockHelp`, a stock verb's own help is left out. */
+interface VerbHelpOptions {
+	stockHelp?:boolean;
+	explicitThinkAllowedInside?:readonly ArgPath[];
+}
+
 /**
- * Every verb of `registry` with its args and help, and in a collective the verbs its nested arcs may use. Without
- * `stockHelp`, a stock verb's own help is left out: a compact prompt keeps only what this game says.
+ * A verb named in the names-only line, with the words each arg takes from a fixed set (`emote(action=pray|kneel)`): a
+ * model that only names a verb would not know them, and guesses another (a prayer said rather than shown).
  */
-export function verbHelp(registry:VerbRegistry, tools:readonly string[] = [], { stockHelp = true, explicitThinkAllowedInside = DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE }:{ stockHelp?:boolean; explicitThinkAllowedInside?:readonly ArgPath[] } = {}):string {
+function nameWithWords(spec:VerbSpec):string {
+	const words = Object.keys(spec.args).flatMap((key) => {
+		const { names } = constraintAt(spec, key);
+		return names?.length ? [`${key}=${names.join('|')}`] : [];
+	});
+	return words.length > 0 ? `${spec.name}(${words.join(', ')})` : spec.name;
+}
+
+/**
+ * Every verb of `registry` with its args and help, and in a collective or a gamemaster the verbs only those it commands
+ * run, in the arcs it gives them. Those are named ({@link nameWithWords}) where `recall` is offered, which reads their help
+ * ({@link nestedVerbHelp}), so a prompt does not carry the help of verbs it rarely writes. Without `stockHelp`, a stock
+ * verb's own help is left out: a compact prompt keeps only what this game says.
+ */
+export function verbHelp(registry:VerbRegistry, tools:readonly string[] = [], options:VerbHelpOptions = {}):string {
 	const catalog = [...registry.nested().list().map((spec) => spec.name), ...tools];
 	const own = new Set([...registry.list().map((spec) => spec.name), ...tools]);
-	const kit = registry.list().map((spec) => formatVerbHelp(spec, own, catalog, stockHelp, explicitThinkAllowedInside)).join(', ');
-	if (!registry.has('command')) {
-		return kit;
-	}
-	const nested = registry.nested();
-	if (nested === registry) {
-		return kit;
-	}
-	// Nested arcs may use the catalog. Their help may name those verbs, not a tool this thought does not offer.
-	const nestedAllowed = new Set([...nested.list().map((spec) => spec.name).filter((name) => name !== CHOOSE_VERB), ...tools]);
-	// `choose` reaches a collective's characters only when its own kit grants it, so it is never a nested extra.
-	const extras = nested.list()
-		.filter((spec) => !registry.has(spec.name) && spec.name !== CHOOSE_VERB)
-		.map((spec) => formatVerbHelp(spec, nestedAllowed, catalog, stockHelp, explicitThinkAllowedInside));
+	const told = new Map<string, string>();
+	const kit = registry.list().map((spec) => formatVerbHelp(spec, own, catalog, options.stockHelp ?? true, options.explicitThinkAllowedInside ?? DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, told)).join(', ');
+	const extras = nestedExtras(registry);
 	if (extras.length === 0) {
 		return kit;
 	}
-	return `${kit}. Nested arc verbs: ${extras.join(', ')}`;
+	if (tools.includes('recall')) {
+		return `${kit}. Verbs your characters run (in the arcs you give them): ${extras.map(nameWithWords).join(', ')}; recall one by name to read how it works`;
+	}
+	return `${kit}. Nested arc verbs: ${extras.map((spec) => nestedLine(registry, spec, tools, options, told)).join(', ')}`;
+}
+
+/**
+ * The help of each verb only those `registry`'s mind commands run that `query` names, else of every such verb where
+ * it asks for verbs: what `recall` answers, as {@link verbHelp} would have said it. Empty when it names none.
+ */
+export function nestedVerbHelp(registry:VerbRegistry, query:string, tools:readonly string[] = []):string[] {
+	const extras = nestedExtras(registry);
+	const words = new Set(query.toLowerCase().split(/[^a-z_]+/));
+	const named = extras.filter((spec) => words.has(spec.name));
+	const asked = named.length > 0 ? named : words.has('verbs') || words.has('verb') ? extras : [];
+	return asked.map((spec) => nestedLine(registry, spec, tools, {}, new Map()));
+}
+
+/** The verbs nested arcs may use that `registry` does not run itself. `choose` reaches a collective's characters only when its own kit grants it, so it is never one. */
+function nestedExtras(registry:VerbRegistry):VerbSpec[] {
+	const nested = registry.nested();
+	if (!registry.has('command') || nested === registry) {
+		return [];
+	}
+	return nested.list().filter((spec) => !registry.has(spec.name) && spec.name !== CHOOSE_VERB);
+}
+
+/** `spec`'s line among the nested verbs: its help may name any verb nested arcs use, not a tool this thought does not offer. */
+function nestedLine(registry:VerbRegistry, spec:VerbSpec, tools:readonly string[], options:VerbHelpOptions, told:Map<string, string>):string {
+	const nested = registry.nested().list().map((one) => one.name);
+	const allowed = new Set([...nested.filter((name) => name !== CHOOSE_VERB), ...tools]);
+	return formatVerbHelp(spec, allowed, [...nested, ...tools], options.stockHelp ?? true, options.explicitThinkAllowedInside ?? DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, told);
 }

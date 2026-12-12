@@ -42,6 +42,7 @@ import type { FightRole } from './fight';
 import type { CharacterCtx } from './game-types';
 import { findObject, nameList } from './names';
 import { CLIFFTOP, LAND_KINDS, LINE_WIDTH, PAVING } from './land-kinds';
+import { weatherDial } from './weather';
 
 /** A kind `spawn` puts down, and the legend `def` the kit spawns it from. */
 interface DemoKind extends ThingKind {
@@ -267,7 +268,7 @@ const WAY:Repel = { paces: 2, sides: ['front', 'back'] };
 
 /** The kit's things that stand alone, spawned as a map's glyph would. */
 const THING_KINDS:{ readonly [kind:string]:DemoKind } = {
-	Chest: { type: 'thing', def: 'chest', ...SOLID, help: 'holds things', shapes: [{ type: 'box', extent: [CHEST_SIZE.x, CHEST_SIZE.z] }] },
+	Chest: { type: 'thing', def: 'chest', ...SOLID, help: 'holds things', varies: [PersonaPart.Carrying], shapes: [{ type: 'box', extent: [CHEST_SIZE.x, CHEST_SIZE.z] }] },
 	Torch: { type: 'thing', def: 'standing_torch', ...LIGHT, help: `a light: one by a door, a gate or a road; lights stand ${LIGHT_PACES} paces apart`, shapes: [{ type: 'sphere', radius: STANDING_TORCH_ACROSS / 2 }] },
 	Campfire: { type: 'thing', def: 'campfire', ...LIGHT, help: 'cooks food', shapes: [{ type: 'sphere', radius: CAMPFIRE_ACROSS / 2 }] },
 	Pillar: { type: 'thing', def: 'pillar', ...SOLID, shapes: [{ type: 'box', extent: [PILLAR_ACROSS, PILLAR_ACROSS] }] },
@@ -716,9 +717,13 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return { ok: true, undo: () => world.remove(go) };
 	}
 
-	/** The land past each side of the map (`beyond_north`), added to `dials`: drawn to the horizon, and what ground dug out there is cut from. */
+	/**
+	 * The world's dials, added to `dials`: the land past each side of the map (`beyond_north`), drawn to the horizon and
+	 * what ground dug out there is cut from, and the `weather`.
+	 */
 	public addDials(dials:Registry<Dial<unknown>>):void {
 		const terrain = this._host.world.terrain;
+		dials.add('weather', weatherDial(this._host.world));
 		SIDES.forEach((side) => dials.add(`beyond_${side}`, {
 			options: Object.keys(BEYOND),
 			// Said so that a gamemaster knows what it lays on the edge runs on to the horizon.
@@ -1778,7 +1783,17 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const away = ({ tx, tz }:TileCoord):number => Math.hypot(tx - asked.tx, tz - asked.tz);
 		const wall = at.asked.against?.thing && this._laid.get(idOf(at.asked.against.thing));
 		const near = wall?.isWall ? wall.cells : tilesOf({ minTX: asked.tx - GATE_REACH, maxTX: asked.tx + GATE_REACH, minTZ: asked.tz - GATE_REACH, maxTZ: asked.tz + GATE_REACH }).filter((c) => this.wallAt(c) !== undefined);
-		const cell = minBy(near, away) ?? asked;
+		const isWall = ({ tx, tz }:TileCoord):boolean => this.wallAt({ tx, tz }) !== undefined || world.terrain.tileAt({ tx, tz })?.def === 'wall';
+		// Where the wall runs straight through, so the way through the gate is open on both sides; where it turns, wall stands behind it.
+		const isStraight = ({ tx, tz }:TileCoord):boolean => {
+			const [north, south, east, west] = [{ tx, tz: tz - 1 }, { tx, tz: tz + 1 }, { tx: tx + 1, tz }, { tx: tx - 1, tz }].map(isWall);
+			return north === south && east === west && north !== east;
+		};
+		const straight = near.filter(isStraight);
+		if (near.length > 0 && straight.length === 0) {
+			return { ok: false, reason: 'a Gate goes where a wall runs straight, and this one turns at every cell: build a straight stretch where the gate goes' };
+		}
+		const cell = minBy(straight, away) ?? asked;
 		const within = this.wallAt(cell);
 		if (within === undefined && world.terrain.tileAt(cell)?.def !== 'wall') {
 			return { ok: false, reason: 'a Gate goes in a wall: against=[Wall, side]' };
@@ -2026,7 +2041,8 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	public apply(values:MapValues):Outcome {
 		const gone = Object.keys(values).filter((key) => values[key] === null).map(madeNumber).filter((n) => this._made.has(n));
 		for (const n of gone.sort((a, b) => b - a)) {
-			this._made.get(n)!();
+			// An undo can take others back with it (a wall its gate): those are gone already.
+			this._made.get(n)?.();
 		}
 		return { ok: true };
 	}

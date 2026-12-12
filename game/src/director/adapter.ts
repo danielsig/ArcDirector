@@ -54,6 +54,7 @@ import { toolHelp } from '../kit/deposits/deposits';
 import { SKALDIC_LAYA, menuLMStudio, menuModels, queuesOrders, showDownload, thinksInBrowser, type SamplingSource } from './inference';
 import { HOSTED, defaultSystemOne } from './hosted';
 import { fightExprTags, isRival } from './fight';
+import { weatherSense } from './weather';
 import {
 	inTalkRange,
 	talkOthers,
@@ -210,7 +211,7 @@ export class GameHost {
 			.withWorld(gameWorld(this))
 			.withSight({ look: (ctx) => lookWorld(ctx.character, this.scene.ambient, this), unitName: 'm', notice: NOTICE })
 			.withInventory((ctx) => inventoryOf(ctx.character))
-			.withSenses((s) => s.add('followed', followedCarry))
+			.withSenses((s) => s.add('followed', followedCarry).add('weather', weatherSense(this.world)))
 			.withContext(this.context)
 			.withKernels(this.kernels)
 			.withFunctions(gameFunctions(this))

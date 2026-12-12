@@ -86,8 +86,10 @@ export async function openGame(scene, { provider, mind, onThought }, { who, play
 			}
 		};
 	};
-	// A reply, to its end; and whatever a thought asks a server before it (a model's context, an embedding).
+	// A reply, to its end; and whatever a thought asks a server before it (a model's context, an embedding). The provider
+	// took its own `fetch` before this, so its embeddings are counted on it.
 	count(provider.transport, 'chat');
+	count(provider.transport, 'embed');
 	count(globalThis, 'fetch');
 	setPrefs({ arcFormat: mind.arcFormat, model: provider.model('main').id, systemOne: 'off', player });
 	// With no page, the game makes no canvas of its own.

@@ -17,6 +17,7 @@ import { mindTools, type Mind } from '../mind/mind.js';
 import { ownSighting, placedSightings, type Sighted } from '../mind/MindMemory.js';
 import type { MemoryRecord } from '../memory/store.js';
 import type { ArcFormat, MindEvent, ToolSpec } from '../mind/mind-types.js';
+import { liesWithin, type ShapeSource } from '../world/placement.js';
 import { cosToward, distance, showsFace } from '../world/vec.js';
 import { axesOf, blocksLines, clarityOf, inLineOfSight, inReach, poseOf } from '../world/lookup.js';
 import { Medium, RESERVED_TAGS, type Vec } from '../world/world-types.js';
@@ -634,18 +635,53 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		const from = start?.point ?? look.self.point;
 		const named = sortBy(rows, (row) => distance(row.point, from)).slice(0, this._options.findLimit ?? DEFAULT_FIND_LIMIT);
 		const axes = this.format.axes;
-		const unit = this.unitName ?? DEFAULT_SIGHT.unitName;
 		const told = named.map((o) => {
 			const name = mind.seen({ ...o, sighting: sightingOf(look.self, o, axes, this.bearing) });
 			const anchor = start ?? anchors.reduce<SeenObject | undefined>((best, a) => (best && distance(best.point, o.point) <= distance(a.point, o.point) ? best : a), undefined);
-			const at = anchor?.point ?? look.self.point;
-			const away = formatMeasure(Math.max(1, quantizeDistance(distance(at, o.point), DEFAULT_SIGHT.closeness)), unit);
-			const way = axes ? ` ${bearingText({ point: at }, { point: o.point }, axes, BearingMode.Absolute)}` : '';
-			return `${name} ${away}${way}${anchor ? ` of ${mind.nameOf(anchor.id) || anchor.id}` : ''}`;
+			return `${name} ${this.awayFrom(anchor?.point ?? look.self.point, o.point)}${anchor ? ` of ${mind.nameOf(anchor.id) || anchor.id}` : ''}`;
 		});
 		const more = rows.length - named.length;
 		const shownKind = upperFirst(kind!);
 		return `Now seen: ${told.join('; ')}.${more > 0 ? ` …and ${more} more ${shownKind}: find(kind=${shownKind}, near=…) names those nearest another thing.` : ''}`;
+	}
+
+	/**
+	 * Where the thing `id` stands, as `mind` names what it sees, looking from `ctx`: what it is in (a room, a house, a
+	 * field), then the things nearest it, at most `count`, each told from it: `in Meadow, Torch1 3 paces south, Player 4
+	 * paces west`. None where it sees no such thing.
+	 */
+	public around(mind:Mind<TCtx>, ctx:TCtx, id:string, count:number):string | undefined {
+		const look = this.sight(ctx);
+		// A gamemaster looks from its vantage, which is a thing of its own (the Player), not the gamemaster.
+		const selfID = (mind.owner instanceof Gamemaster ? mind.owner.vantage : undefined) ?? look?.self.id;
+		const things = look ? [...look.objects, ...look.hidden].filter((o) => !o.attachedTo && madeOut(o) && o.id !== selfID) : [];
+		const center = selfID === id ? look?.self : things.find((o) => o.id === id);
+		const world = this.director.world;
+		if (!look || !center || !world) {
+			return undefined;
+		}
+		const axes = this.format.axes;
+		const source:ShapeSource = { spacing: 1, shapesOf: (one) => {
+			const entity = world.find(one);
+			return (entity === undefined ? undefined : world.geometry?.getShapes?.(entity)) ?? [];
+		} };
+		const [holders, others] = partition(things.filter((o) => o.id !== id), (o) => source.shapesOf(o.id).length > 0 && liesWithin(world, id, o.id, source));
+		const nameOf = (o:SeenObject):string => mind.seen({ ...o, sighting: sightingOf(look.self, o, axes, this.bearing) });
+		const nearest = [
+			...others.map((o) => ({ point: o.point, name: () => nameOf(o) })),
+			...selfID === id || selfID === undefined ? [] : [{ point: look.self.point, name: () => (selfID === mind.voice.id ? 'you' : mind.nameOf(selfID) || selfID) }],
+		];
+		return [
+			...holders.map((o) => `in ${nameOf(o)}`),
+			...sortBy(nearest, (o) => distance(o.point, center.point)).slice(0, count).map((o) => `${o.name()} ${this.awayFrom(center.point, o.point)}`),
+		].join(', ');
+	}
+
+	/** How far and which way `point` lies from `at`, a pace at least: `3 paces south`. */
+	private awayFrom(at:Vec, point:Vec):string {
+		const axes = this.format.axes;
+		const away = formatMeasure(Math.max(1, quantizeDistance(distance(at, point), DEFAULT_SIGHT.closeness)), this.unitName ?? DEFAULT_SIGHT.unitName);
+		return axes ? `${away} ${bearingText({ point: at }, { point }, axes, BearingMode.Absolute)}` : away;
 	}
 
 	/** Where a bodiless mind looks from, as its sight opens: `From the Player, who faces west`. */

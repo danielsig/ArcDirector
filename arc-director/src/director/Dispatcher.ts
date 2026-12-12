@@ -500,6 +500,12 @@ export class Dispatcher<TCtx> {
 		if (tag === undefined) {
 			return fail(`you may give only a tag you have: ${own.join(', ') || 'you have none'}`);
 		}
+		// A group's name as a tag would label them and leave them out of it: only spawn's group= puts one in a group.
+		const group = authority instanceof Gamemaster && verb === 'tag' ? this._director.collective(name) : undefined;
+		const outside = group ? characters.filter((c) => c.collective !== group) : [];
+		if (outside.length > 0) {
+			return fail((show) => `${show(name)} is a group: a tag puts no one in it; only spawn(…, group=${show(name)}) does, so remove ${outside.map((c) => show(c.id)).join(', ')} and spawn again with it`);
+		}
 		const barred = characters.filter((c) => (authority instanceof Gamemaster ? !authority.canTag(c) : !internalsOf(this._director).watches.isBy(authority.id, c.id)));
 		if (barred.length > 0) {
 			return fail((show) => `${barred.map((c) => show(c.id)).join(', ')} ${authority instanceof Gamemaster ? 'takes no orders from you' : 'is not by you'}`);

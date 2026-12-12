@@ -2,7 +2,7 @@ import type { LandSurveyOptions, Recipe } from 'arc-director';
 import { workshopTheme } from '../../audio/songs';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
 import { DEMO_LAND } from '../../director/land-kinds';
-import { addHomeVerbs, BODY_VERBS, GAME_VERBS, REST_VERBS } from '../../director/game-verbs';
+import { addHomeVerbs, BODY_VERBS, GAME_VERBS, restVerbs } from '../../director/game-verbs';
 import { GLEN_LOOK } from '../../render/look';
 import type { Scene } from '../scene';
 import { CAMP_BUILD } from './camp-build';
@@ -42,7 +42,7 @@ export const CAMP:Scene = {
 	direct: (host, director) => {
 		const craft = new DemoWorldbuilding(host, GATHERING_ITEMS);
 		return director
-			.withRPG({ ...BODY_VERBS, ...REST_VERBS })
+			.withRPG({ ...BODY_VERBS, ...restVerbs(host) })
 			.withVerbs((v) => addHomeVerbs(v).addStockGamemaster())
 			.withDefaultKit({ verbs: [...GAME_VERBS, 'sit', 'sleep', 'make'] })
 			.withRecipes(CAMP_RECIPES)

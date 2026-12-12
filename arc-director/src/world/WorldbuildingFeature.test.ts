@@ -545,6 +545,21 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual((await meadow(director.toJSON())).journal().map((s) => s.path), journal().map((s) => s.path));
 	});
 
+	it('runs a kind along a line drawn in svg, in paces east and south, where a load puts it again', async () => {
+		const { run, journal, director } = await meadow(undefined, { ground: true });
+		const path = ():number[][] => journal().at(-1)!.path!.map((p) => p.map((v) => Math.round(v * 10) / 10 + 0));
+		assert.equal(reason(await run('spawn(Hedge, svg="M -2 -3 L 2 -3 L 2 1")')), 'made Hedge1');
+		assert.deepEqual(path(), [[-2, -3], [2, -3], [2, 1]]);
+		assert.deepEqual(journal().at(-1)!.args.through, undefined, 'the line stands for its points');
+		// An element holding the path, as a model may write it; a curve read into points along it.
+		assert.equal((await run('spawn(Hedge, svg="<path d=\'M -4 0 A 4 4 0 0 1 4 0\'/>", through=[Well, Gate])')).status, 'ok');
+		assert.ok(path().length > 8 && path().every(([x, y]) => Math.abs(Math.hypot(x, y) - 4) < 0.1 && y <= 0));
+		assert.match(reason(await run('spawn(Hedge, svg="along the north")')), /svg is not SVG path data/);
+		assert.match(reason(await run('spawn(Hedge, svg="M 0 0 L 1 0 M 3 3 L 4 3")')), /one M/);
+		assert.match(director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section!, /- Hedge: through, svg\n/);
+		assert.deepEqual((await meadow(director.toJSON())).journal().map((s) => s.path), journal().map((s) => s.path));
+	});
+
 	it('numbers what is called as a spot is, makes one of what runs through points, and says when sides cancel', async () => {
 		const { run, journal } = await meadow(undefined, { ground: true });
 		assert.equal((await run('spawn(Bench, as=Spot, count=2, from=Well)')).status, 'ok');
@@ -553,6 +568,13 @@ describe('WorldbuildingFeature', () => {
 		await run('spawn(Hedge, count=3, through=[Well, "Well.north4"])');
 		assert.deepEqual(journal().at(-1)!.args.ids, ['Hedge1']);
 		assert.match(reason(await run('spawn(Bench, from=Well, toward=[north, east, south, west])')), /cancel out: say one side/);
+		assert.match(reason(await run('spawn(Bench, from=Well, toward=[Well, south])')), /toward names Well, where it is measured from: name the side alone, toward=south/);
+		assert.equal((await run('spawn(Bench, from=Well, toward=[south, 3])')).status, 'ok');
+		assert.deepEqual([journal().at(-1)!.args.toward, journal().at(-1)!.args.distance], [['south'], 3], 'a number among the ways is how far');
+		assert.equal((await run('spawn(Bench, from=Well, toward=[south, 3], distance=5)')).status, 'ok');
+		assert.deepEqual([journal().at(-1)!.args.toward, journal().at(-1)!.args.distance], [['south'], 5], 'distance= says how far over it');
+		assert.equal((await run('spawn(Bench, from=Well, toward=[south, "distance=4"])')).status, 'ok');
+		assert.deepEqual([journal().at(-1)!.args.toward, journal().at(-1)!.args.distance], [['south'], 4], 'written with its name too');
 		assert.match(reason(await run('spawn(Bench, from=Well, toward=sideways)')), /no side or place sideways/);
 	});
 
@@ -888,12 +910,13 @@ describe('WorldbuildingFeature', () => {
 			'- Bench',
 			'- Door: to',
 			'- Window',
-			'- Hedge: through',
+			'- Hedge: through, svg',
 			'- Chest',
 			'- Villager (a character): one of the village; takes role, traits, backstory, feeling, carrying',
 			'- Tree: age 1 to 300, size small|large',
 			'- Guard (a character)',
-			'Nothing else can be made: asked for something not listed, build the closest listed kind instead and say what you made; if none is close, say so.',
+			'Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name (a cabin is a House) and say what you made; if none is, say so and build nothing.',
+			'To build something that runs through points along a shape (a wall, a road), first work out its path as SVG from the map, as a coder would; then put that d in spawn\'s svg arg.',
 		].join('\n'));
 		assert.equal(director.getDials()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section, [
 			'Dials you can tune (now, and what each takes; watches read them by name):',

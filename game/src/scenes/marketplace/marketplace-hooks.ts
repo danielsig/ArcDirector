@@ -14,7 +14,7 @@ import { squareList } from './wares';
 import { mindsOf } from '../scene';
 import { coinsOf } from '../../items/wallet';
 import { findObject } from '../../director/names';
-import { BODY_VERBS, GAME_VERBS, markThief, REST_VERBS } from '../../director/game-verbs';
+import { BODY_VERBS, GAME_VERBS, markThief, restVerbs } from '../../director/game-verbs';
 import { showSpeech } from '../../director/player-talk';
 import { answerCries, noteSecurityCry } from './marketplace-alarm';
 import { Alarm } from '../../engine/components';
@@ -269,7 +269,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 	const hiveKit = { verbs: [...MARKETPLACE_VERBS, ...ORDERS, 'offer', 'steal', 'sit'] };
 	const guardVoice = { verbs: [...MARKETPLACE_VERBS, ...ORDERS] };
 	const d = director
-		.withRPG({ ...BODY_VERBS, ...REST_VERBS })
+		.withRPG({ ...BODY_VERBS, ...restVerbs(host) })
 		.withStealing()
 		.withSight({ limit: 48 })
 		.withMind({ systemNote: LEDGER_NOTE })

@@ -44,7 +44,7 @@ thread: "Verifier (verifier of Gamemaster)"
 
 ## system
 You check that what was asked gets done. You only judge.
-criteria(text): what the world must be like once the request is done, naming each thing it is about and how it stands now.
+criteria(text): what the world must be like once the request is done, naming each thing it is about. Only what the request asks: a name, number or place it leaves open stays open.
 
 ## user
 Gamemaster was asked:

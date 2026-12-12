@@ -79,8 +79,8 @@ describe('Gamemaster', () => {
 		assert.equal((await glen({ mind: { precedence: 0 } })).gamemaster('Gamemaster')!.mind.setting('precedence'), 0);
 	});
 
-	it('thinks with the dice and no lookup tools unless its spec gives it a kit with them', async () => {
-		assert.deepEqual((await glen()).gamemaster('Gamemaster')!.refreshKit().tools, ['roll']);
+	it('thinks with the dice and recall unless its spec gives it a kit of its own', async () => {
+		assert.deepEqual((await glen()).gamemaster('Gamemaster')!.refreshKit().tools, ['roll', 'recall']);
 		const kit = { verbs: ['say', 'wait'], tools: ['recall'] };
 		assert.deepEqual((await glen({ kit })).gamemaster('Gamemaster')!.refreshKit().tools, ['recall']);
 	});

@@ -21,7 +21,7 @@ function restore<TCtx>(of:Character<TCtx>, json:CharacterJSON, deps:Omit<SoloOpt
 }
 import { Axes } from '../world/axes.js';
 import type { Vec } from '../world/world-types.js';
-import { DEFAULT_YOU_SYMBOL, MapLabel, type Landmark, type MapOptions } from './map.js';
+import { DEFAULT_YOU_SYMBOL, MapForm, MapLabel, type Landmark, type MapOptions } from './map.js';
 import { KNOWS_ALL } from '../character/NameBook.js';
 import { TalkFeature } from './TalkFeature.js';
 import type { TalkSense } from './talk.js';
@@ -56,7 +56,7 @@ function featured(feature:MapFeature<Ctx> | KnowledgeFeature<Ctx>):Pick<SoloOpti
 	}
 };
 
-/** A map about the origin, as a director's world would have it: `points` of things in the world, each a landmark. */
+/** A map about the origin, as a director's world would have it: `points` of things in the world, each a landmark; a picture unless `options` say. */
 class TestMap extends MapFeature<Ctx> {
 	public draws = 0;
 
@@ -66,6 +66,7 @@ class TestMap extends MapFeature<Ctx> {
 				this.draws += 1;
 				return { colors: [[0x3d6e34]], landmarks: [...Object.keys(_points), 'Nowhere'].map((id) => ({ id, symbol: '🏠', ...marks })) };
 			},
+			form: MapForm.Picture,
 			...options,
 		});
 	}
@@ -2310,6 +2311,42 @@ describe('Agent', () => {
 		const arc = await agent.mind!.tick(1);
 		assert.equal(calls, 2);
 		assert.equal(arc?.[0].verb, 'go_to');
+	});
+
+	it('runs see_map as SVG text for a model that does not see', async () => {
+		let calls = 0;
+		let shown = '';
+		const provider = new FakeProvider((req) => {
+			calls += 1;
+			if (calls === 1) {
+				assert.ok((req.tools ?? []).some((t) => t.name === 'see_map'));
+				return { content: undefined, toolCalls: [{ id: 'call_map', name: 'see_map', arguments: '{"zoom":1}' }] };
+			}
+			shown = req.messages.map((m) => chatContentText(m.content)).join('\n');
+			return goToNamedInteractable()(req);
+		});
+		await soloCharacter<Ctx>({
+			id: 'Guard',
+			identity: { role: 'guard' },
+			goals: [{ text: 'Go to EastGate' }],
+			provider,
+			...stockVerbs(),
+			...perception(),
+			context: () => ({ paragraph: paragraph() }),
+			arcFormat: 'json',
+			model: 'fake',
+			toolRounds: 1,
+			areLookupsKept: () => false,
+			repairRetries: 0,
+			vision: false,
+			...featured(new TestMap({ EastGate: [3, 0], FarTower: [90, 0], Guard: [0, 0] }, { form: MapForm.SVG })),
+		}).mind!.tick(1);
+		assert.equal(calls, 2);
+		assert.match(shown, /Map \(SVG, exact/);
+		assert.match(shown, /<path class="c3d6e34" fill-rule="evenodd" d="M /, 'the land traced, named by its color');
+		assert.match(shown, /<circle id="EastGate" cx="3" cy="0" r="0.5"\/>/, 'east is x');
+		assert.match(shown, /<circle id="you" /);
+		assert.doesNotMatch(shown, /FarTower|Nowhere/, 'nothing off the map, or nowhere');
 	});
 
 	it('runs see_map written as arc text as the tool call it meant, picture and all', async () => {

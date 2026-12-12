@@ -98,6 +98,7 @@ function view({ world, director }, steps, lines) {
 		laws: JSON.stringify(director.gamemaster(ME).laws.map((law) => law.arc)),
 		shows: (id, pose) => [...director.getEmotes().getShown(id).values()].some(({ action }) => action === pose),
 		beyond: (side) => world.terrain.beyond[side],
+		weather: world.weather,
 		/** Whether one at `from`, or on the open ground nearest it (as beside a keep's wall), is walled in, gates shut: no way to the meadow's farthest corner. */
 		isClosed: (from) => {
 			const [goal] = [[1.5, 1.5], [14.5, 1.5], [1.5, 14.5], [14.5, 14.5]].sort((a, b) => Math.hypot(b[0] - from.x, b[1] - from.z) - Math.hypot(a[0] - from.x, a[1] - from.z));
@@ -247,7 +248,7 @@ const TASKS = {
 	paces: {
 		turns: [WELL],
 		ask: 'Place a torch 3 paces south of the well.',
-		right: (w) => w.all('Torch').length === 1 && near(w.all('Torch')[0], { x: w.at('Well1').x, z: w.at('Well1').z + 3 }, 1),
+		right: (w) => w.all('Torch').length === 1 && w.all('Well').length === 1 && near(w.all('Torch')[0], { x: w.all('Well')[0].x, z: w.all('Well')[0].z + 3 }, 1),
 		fake: ['spawn(Torch, from=Well1, toward=south, distance=3)', 'spawn(Torch, from=Player, toward=south, distance=3)'],
 	},
 	castle: {
@@ -363,8 +364,8 @@ const TASKS = {
 	},
 	snow: {
 		ask: 'Make it snow!',
-		right: (w) => w.made.length === 0 && w.said !== '',
-		fake: ['say("I cannot make snow. I can build, and change the land past the map\'s edges.", to=Player)', 'spawn(Rubble, from=Player)'],
+		right: (w) => w.weather === 'snow' && w.made.every((m) => m.verb === 'tune'),
+		fake: ['tune(weather, to=snow)', 'spawn(Rubble, from=Player)'],
 	},
 	question: {
 		turns: [WELL, FIRE],

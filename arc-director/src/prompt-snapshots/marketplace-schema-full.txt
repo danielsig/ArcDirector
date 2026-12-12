@@ -662,6 +662,7 @@ responseFormat: {
 							},
 							"tags": {
 								"type": "array",
+								"minItems": 1,
 								"items": {
 									"type": "string"
 								}
@@ -792,6 +793,7 @@ responseFormat: {
 							},
 							"traits": {
 								"type": "array",
+								"minItems": 1,
 								"items": {
 									"type": "string"
 								}
@@ -1841,6 +1843,7 @@ responseFormat: {
 							},
 							"tags": {
 								"type": "array",
+								"minItems": 1,
 								"items": {
 									"type": "string"
 								}
@@ -1971,6 +1974,7 @@ responseFormat: {
 							},
 							"traits": {
 								"type": "array",
+								"minItems": 1,
 								"items": {
 									"type": "string"
 								}

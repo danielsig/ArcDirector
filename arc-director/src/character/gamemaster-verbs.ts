@@ -36,7 +36,8 @@ export const GAMEMASTER_VERBS:readonly string[] = [
 ];
 
 /**
- * The tools a gamemaster spec without a kit gets, where the director registers them: the dice (`withDice`), and `find`
- * for what its sight leaves out (`withSight`'s `notice` and `limit`).
+ * The tools a gamemaster spec without a kit gets, where the director registers them: the dice (`withDice`), `find`
+ * for what its sight leaves out (`withSight`'s `notice` and `limit`), and `recall` for its memory, its skills and the
+ * verbs its characters run.
  */
-export const GAMEMASTER_TOOLS:readonly string[] = ['roll', 'find'];
+export const GAMEMASTER_TOOLS:readonly string[] = ['roll', 'find', 'recall'];

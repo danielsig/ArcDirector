@@ -14,7 +14,7 @@ import { decodeGlyphChunk } from '../../world/decode-glyph-chunk';
 import { syncDressingColliders } from '../../kit/props/dressing-colliders';
 import { spawnChunkEntities, spawnNPC, type NPCSpawnDef } from '../../world/spawn';
 import { bodyOf, mindsOf } from '../scene';
-import { REST_VERBS } from '../../director/game-verbs';
+import { restVerbs } from '../../director/game-verbs';
 import { kernelsOf } from '../../director/kernels';
 import { Seated } from '../../characters/Seated';
 import { findCarried, tryInsert } from '../../items/inventory';
@@ -57,7 +57,7 @@ function marketplace():Marketplace {
 	world.reindex();
 	const director = new ArcDirector<CharacterCtx, GameObject>()
 		.withVerbs((v) => v.addStock())
-		.withRPG(REST_VERBS)
+		.withRPG(restVerbs({ world, hooks: {} } as unknown as GameHost))
 		.withRequirements(MARKETPLACE.requirements ?? [])
 		.withWorld(gameWorld({ world, hooks: {} } as unknown as GameHost))
 		.withKernels((ctx) => kernelsOf(world, ctx.character))

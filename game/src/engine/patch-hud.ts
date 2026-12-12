@@ -450,6 +450,7 @@ function thoughtRow(thought:ThoughtSlate, now:number):HudThought {
 		id: thought.id,
 		name: thought.name,
 		color: thought.color,
+		judge: thought.judge,
 		why: thought.why,
 		reasoning: thought.reasoning,
 		arc: thought.arc,
@@ -532,13 +533,13 @@ export function patchSlates(world:DemoWorld, hud:HudFrame, view:Renderer, host:G
 	});
 }
 
-/** The latest thoughts of the gamemaster kept in the talk with it. */
+/** The latest thoughts of the gamemaster kept in the talk with it, its judges' among them. */
 const AGENT_THOUGHTS = 12;
 
 export function patchAgent(host:GameHost, hud:HudView):void {
 	hud.agentThinking = !!hud.agent && (host.arc?.queue?.isThinking(hud.agent) ?? false);
 	hud.canUndo = !!hud.agent && (host.arc?.getWorldbuilding()?.canUndo ?? false);
-	showThoughts(hud.agentThoughts, host.thoughts.thoughts.filter((thought) => thought.id === hud.agent).slice(-AGENT_THOUGHTS), host.world.time);
+	showThoughts(hud.agentThoughts, host.thoughts.thoughts.filter((thought) => thought.mind === hud.agent).slice(-AGENT_THOUGHTS), host.world.time);
 }
 
 export function patchInfer(host:GameHost, hud:HudView):void {

@@ -4,7 +4,7 @@ import { ArenaSim } from '../../director/ArenaSim';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
 import { DEMO_LAND } from '../../director/land-kinds';
 import { fightVerbs } from '../../director/fight-verbs';
-import { addHomeVerbs, BODY_VERBS, GAME_VERBS, REST_VERBS } from '../../director/game-verbs';
+import { addHomeVerbs, BODY_VERBS, GAME_VERBS, restVerbs } from '../../director/game-verbs';
 import type { GameHost } from '../../director/adapter';
 import { LM_STUDIO_ROOT } from '../../director/lm-studio-root';
 import { defOfType } from '../../items/instance';
@@ -79,7 +79,7 @@ export const WORKSHOP:Scene = {
 		const craft = new DemoWorldbuilding(host, ITEMS, WORKSHOP_TEMPLATES);
 		return director
 			// What the player can do with what is built (`playerKit`).
-			.withRPG({ ...BODY_VERBS, ...REST_VERBS, ...fightVerbs(host) })
+			.withRPG({ ...BODY_VERBS, ...restVerbs(host), ...fightVerbs(host) })
 			.withQuests()
 			.withVerbs((v) => addHomeVerbs(v).addStockGamemaster())
 			// What the people made here can do; the gamemaster has its own kit, and so has the player.

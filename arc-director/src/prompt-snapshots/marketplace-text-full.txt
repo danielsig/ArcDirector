@@ -168,9 +168,20 @@ Bram, Odo
 ["Bram"]
 
 ## tool answers call4
-{"ok":true,"zoom":1,"legend":"you, Bram, Odo, Well, Bell"}
+{"ok":true,"zoom":1}
 
 ## user
+Map (SVG, exact: take every shape and size from it; 1 unit is 1 pace, x runs east and y south, so north is up; each id is the name of that thing; class says what it is):
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-68 -68 136 136">
+	<path class="c3d6e34" fill-rule="evenodd" d="M -68 -68 L 68 -68 L 68 68 L -68 68 Z"/>
+	<circle id="you" class="character" cx="0" cy="0" r="0.5"/>
+	<circle id="Bram" class="character" cx="0" cy="-3" r="0.5"/>
+	<circle id="Odo" class="character" cx="30" cy="0" r="0.5"/>
+	<circle id="Well" cx="-6" cy="0" r="0.5"/>
+	<circle id="Bell" cx="0" cy="20" r="0.5"/>
+</svg>
+
+
 Before you act, one thing only: Sum up in one or two short sentences what your lookups found that matters for what you do now. Reply with only that, as {"text": "…"}.
 
 # request 3
@@ -199,7 +210,18 @@ Bram, Odo
 ["Bram"]
 
 ## tool answers call4
-{"ok":true,"zoom":1,"legend":"you, Bram, Odo, Well, Bell"}
+{"ok":true,"zoom":1}
+
+## user
+Map (SVG, exact: take every shape and size from it; 1 unit is 1 pace, x runs east and y south, so north is up; each id is the name of that thing; class says what it is):
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-68 -68 136 136">
+	<path class="c3d6e34" fill-rule="evenodd" d="M -68 -68 L 68 -68 L 68 68 L -68 68 Z"/>
+	<circle id="you" class="character" cx="0" cy="0" r="0.5"/>
+	<circle id="Bram" class="character" cx="0" cy="-3" r="0.5"/>
+	<circle id="Odo" class="character" cx="30" cy="0" r="0.5"/>
+	<circle id="Well" cx="-6" cy="0" r="0.5"/>
+	<circle id="Bell" cx="0" cy="20" r="0.5"/>
+</svg>
 
 # request 4
 model: "fake"
@@ -227,7 +249,10 @@ Bram, Odo
 ["Bram"]
 
 ## tool answers call4
-{"ok":true,"zoom":1,"legend":"you, Bram, Odo, Well, Bell"}
+{"ok":true,"zoom":1}
+
+## user
+(as in request 3)
 
 ## assistant
 law(name=flee, watch=me.hp < 3, arc=go_to(target=Well)) && examine(target=Well)
@@ -268,7 +293,10 @@ Bram, Odo
 ["Bram"]
 
 ## tool answers call4
-{"ok":true,"zoom":1,"legend":"you, Bram, Odo, Well, Bell"}
+{"ok":true,"zoom":1}
+
+## user
+(as in request 3)
 
 ## assistant
 law(name=flee, watch=me.hp < 3, arc=go_to(target=Well)) && examine(target=Well)

@@ -8,7 +8,7 @@ import { VerbRegistry, type VerbDef } from '../arc/stock-verbs.js';
 export const JUDGE_VERB_DEFS = {
 	approve: { args: {}, help: 'all is well', channels: Channel.None },
 	reject: { args: { part: 'number', why: 'text' }, help: 'that part may not run, and why in a few words', channels: Channel.None },
-	fix: { args: { what: 'text', where: 'id?' }, help: 'one thing still to do, and where', channels: Channel.None },
+	fix: { args: { what: 'text', where: 'text?' }, help: 'one thing still to do, and where', channels: Channel.None },
 	revert: { args: { commit: 'number', why: 'text' }, help: 'takes back that commit and every one after it', channels: Channel.None },
 	criteria: { args: { text: 'text' }, help: 'what the world must be like once the request is done', channels: Channel.None },
 } as const satisfies { readonly [verb:string]:VerbDef };

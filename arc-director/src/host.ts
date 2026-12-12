@@ -19,7 +19,7 @@ export { Bearing, BearingMode } from './perception/perception-types.js';
 export type { Sighting, SeenObject, Sight } from './perception/perception-types.js';
 export type { Inventory, ItemRow, ItemWords } from './perception/carrying.js';
 export type { HearingRange, Sound } from './perception/hearing.js';
-export { MapLabel } from './mind/map.js';
+export { MapForm, MapLabel } from './mind/map.js';
 export type { DrawMap, Landmark, MapDrawing, MapOptions, MapView, ServerCanvas } from './mind/map.js';
 export type { TalkSense } from './mind/talk.js';
 

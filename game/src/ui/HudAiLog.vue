@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { usePref } from './use-prefs';
 import { arcLines, thoughtTime, reasoningTail } from './arc-text';
 import HudArcLine from './HudArcLine.vue';
+import { judgeLabel } from './judge-words';
 import type { HudModel } from './hud-model';
 
 const ERRORS = 'Errors';
@@ -187,11 +188,12 @@ watch(
 						v-for="thought in thoughts"
 						:key="thought.seq"
 						class="thought"
-						:class="[`hue-${thought.color}`, thought.state, { wrong: thought.wrong }]"
+						:class="[thought.judge ? 'hue-judge' : `hue-${thought.color}`, thought.state, { wrong: thought.wrong }]"
 					>
 						<header>
 							<span class="orb" />
 							<strong>{{ thought.name }}</strong>
+							<span v-if="thought.judge" class="judge">⚖ {{ judgeLabel(thought.judge, thought.state) }}</span>
 							<span v-if="thought.why" class="why">why: {{ thought.why }}</span>
 							<span class="time">{{ thoughtTime(thought.ms) }}</span>
 						</header>
@@ -430,6 +432,13 @@ watch(
 
 .thought strong {
 	color: var(--hue-light);
+}
+
+.thought .judge {
+	flex: none;
+	color: var(--hue);
+	font: 700 11px/1.2 var(--font-mono);
+	white-space: nowrap;
 }
 
 .thought .why {

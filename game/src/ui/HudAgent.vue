@@ -3,6 +3,7 @@ import { computed, inject, nextTick, onUnmounted, ref, watch } from 'vue';
 import { sortBy } from 'arc-director/utils';
 import { arcLines, reasoningTail, type ArcLine } from './arc-text';
 import HudArcLine from './HudArcLine.vue';
+import { judgeTitle } from './judge-words';
 import type { HudChatLine, HudModel, HudThought } from './hud-model';
 import { sessionKey } from './session-key';
 
@@ -44,8 +45,11 @@ function isOpen(thought:HudThought):boolean {
 	return thought.state === 'writing' || unfolded.value.has(thought.seq);
 }
 
-function titleOf({ state, ms }:HudThought):string {
+function titleOf({ state, ms, judge }:HudThought):string {
 	const seconds = `${Math.max(0.1, ms / 1000).toFixed(1)} s`;
+	if (judge) {
+		return judgeTitle(judge, state, seconds);
+	}
 	return state === 'writing' ? `Thinking ${seconds}` : state === 'done' ? `Thought for ${seconds}` : state === 'failed' ? `Could not think: ${seconds}` : 'Stopped thinking';
 }
 
@@ -112,10 +116,10 @@ const offersUndo = computed(() => props.hud.canUndo && (props.hud.sayOpen || sta
 					<span v-else-if="kindOf(line) === 'said' && leads(i)" class="rune" aria-hidden="true" />
 					<span class="text">{{ line.text }}</span>
 				</div>
-				<div v-else-if="thought" class="thought hue-gold" :class="[thought.state, { wrong: thought.wrong, lead: leads(i) }]">
+				<div v-else-if="thought" class="thought" :class="[thought.judge ? 'hue-judge' : 'hue-gold', thought.state, { wrong: thought.wrong, lead: leads(i) }]">
 					<button type="button" class="title" :aria-expanded="isOpen(thought)" @click="fold(thought.seq)">
 						<span class="rune" :class="{ busy: thought.state === 'writing' }" aria-hidden="true" />
-						<span :class="{ shimmer: thought.state === 'writing' }">{{ titleOf(thought) }}</span>
+						<span :class="{ shimmer: thought.state === 'writing' }"><template v-if="thought.judge">⚖ </template>{{ titleOf(thought) }}</span>
 						<span v-if="thought.state !== 'writing'" class="caret" :class="{ open: isOpen(thought) }" aria-hidden="true">›</span>
 					</button>
 					<div v-if="isOpen(thought)" class="body">

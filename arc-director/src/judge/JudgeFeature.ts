@@ -1,10 +1,11 @@
 import { arcSteps, type Arc } from '../arc/arc-types.js';
 import type { ArcRunner } from '../character/arc-runner.js';
-import { joinTextWithIDs, namedText, namingText, parseTextWithIDs, showNamingText, type NamingText } from '../character/text-with-ids.js';
+import { idsIn, joinTextWithIDs, namedText, namingText, parseTextWithIDs, showNamingText, type NamingText } from '../character/text-with-ids.js';
 import { Feature } from '../director/Feature.js';
 import { internalsOf } from '../internals.js';
+import { SightFeature } from '../perception/SightFeature.js';
 import { indented, upperFirst } from '../text.js';
-import { defined, getOrAdd, range } from '../utils/collections.js';
+import { defined, getOrAdd, range, uniq } from '../utils/collections.js';
 import { JudgeCase } from './JudgeCase.js';
 import type { JudgeAsk, JudgeOptions, JudgeToolSpec } from './judge-types.js';
 import { judgeVerbs, type JudgeVerb } from './judge-verbs.js';
@@ -12,7 +13,8 @@ import { judgeVerbs, type JudgeVerb } from './judge-verbs.js';
 /** One thing a judge asked a runner to do, not yet seen done: what, and where. */
 export interface OpenFix {
 	what:NamingText;
-	where?:string;
+	/** Where, in the judge's words: a thing by name, or a place described. */
+	where?:NamingText;
 }
 
 /** What one case asks, as a kind of judge puts it. */
@@ -38,6 +40,8 @@ const DEFAULT_TOOL_ROUNDS = 3;
 const DEFAULT_REASONING_BUDGET = 256;
 /** The judged runner's memories a case shows unless its options say. */
 const DEFAULT_MEMORIES = 3;
+/** How many of the things nearest each named thing a case tells from it. */
+const AROUND_COUNT = 4;
 /** The model a case asks at, among the thoughts unless a kind says. */
 const CASE_PRIORITY = 1;
 
@@ -165,6 +169,22 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 		];
 	}
 
+	/**
+	 * What stands nearest each thing `text` names, told from it, as the runner sees it (`withSight`): what a check of
+	 * where things are needs, since the runner's own sight tells each thing only from where it looks from.
+	 */
+	protected aroundLines(runner:ArcRunner<TCtx>, text:NamingText):string[] {
+		const sight = this.director.getFeature(SightFeature<TCtx>);
+		const lens = runner.mind!;
+		const ctx = internalsOf(lens).worldContext();
+		const ids = uniq(idsIn(namedText(text)));
+		const lines = sight && ctx !== undefined ? ids.flatMap((id) => {
+			const around = sight.around(lens, ctx, id, AROUND_COUNT);
+			return around ? [`- ${lens.nameOf(id) || id}: ${around}`] : [];
+		}) : [];
+		return lines.length > 0 ? ['Nearest each thing named, from it:', ...lines] : [];
+	}
+
 	/** What the runner remembers of what it was asked and is held to, as `options.memories` say, for a case's last lines. */
 	private async rememberedLines(ask:JudgeAsk<TCtx>, options:TOptions):Promise<string[]> {
 		const about = [ask.request, ask.criteria].flatMap((text) => (text === undefined ? [] : [namedText(text), ' ']));
@@ -175,8 +195,9 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 	/** `fix` in `runner`'s names. */
 	protected fixLine(fix:OpenFix, runner:ArcRunner<TCtx>):string {
 		const lens = runner.mind!;
-		const what = showNamingText(fix.what, (id) => lens.nameOf(id));
-		return fix.where === undefined ? what : `${what} (${lens.nameOf(fix.where)})`;
+		const name = (id:string):string => lens.nameOf(id);
+		const what = showNamingText(fix.what, name);
+		return fix.where === undefined ? what : `${what} (${showNamingText(fix.where, name)})`;
 	}
 
 	/** Judge `id`'s verdict on the case `question` asks: steps of its verdict verbs, in ids, or none. */
@@ -242,18 +263,22 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 	protected fixesIn(verdict:Arc | undefined, runner:ArcRunner<TCtx>):OpenFix[] {
 		return this.said(verdict, 'fix').map((step) => ({
 			what: this.wordsOf(step.args.what, runner),
-			...typeof step.args.where === 'string' && step.args.where ? { where: step.args.where } : {},
+			...typeof step.args.where === 'string' && step.args.where.trim() ? { where: this.wordsOf(step.args.where, runner) } : {},
 		}));
 	}
 
-	/** Tells `runner` each of `fixes`, `head` first: as news that wakes it, when `major`. */
+	/** Tells `runner` each of `fixes`, `head` first and where after: as news that wakes it, when `major`. */
 	protected tellFixes(runner:ArcRunner<TCtx>, fixes:readonly OpenFix[], head:string, major:boolean):void {
-		fixes.forEach((fix, i) => runner.tell({
-			kind: 'judge_fix',
-			key: `judge_fix ${i}`,
-			major,
-			text: namingText(joinTextWithIDs(`${head}: `, namedText(fix.what))),
-			...fix.where === undefined ? {} : { who: [fix.where] },
-		}));
+		fixes.forEach((fix, i) => {
+			const where = fix.where === undefined ? undefined : namedText(fix.where);
+			const who = where === undefined ? [] : uniq(idsIn(where));
+			runner.tell({
+				kind: 'judge_fix',
+				key: `judge_fix ${i}`,
+				major,
+				text: namingText(joinTextWithIDs(`${head}: `, namedText(fix.what), ...where === undefined ? [] : [' (', where, ')'])),
+				...who.length > 0 ? { who } : {},
+			});
+		});
 	}
 }

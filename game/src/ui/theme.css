@@ -85,6 +85,13 @@
 	--hue-light: #dff0ff;
 }
 
+/* A judge thinking for a mind: its thoughts show as that mind's, in violet. */
+.hue-judge {
+	--hue: #b9a2ff;
+	--hue-deep: #6b4fc8;
+	--hue-light: #ece5ff;
+}
+
 /* A round parchment button along the top of the screen; each says where it stands. */
 .quick-btn {
 	position: absolute;

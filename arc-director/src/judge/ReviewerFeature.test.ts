@@ -81,7 +81,7 @@ describe('ReviewerFeature', () => {
 		const prompt = reviewed[0].messages.map((m) => chatContentText(m.content)).join('\n');
 		assert.match(prompt, /^You review work done in the world\. You only judge\.\nRules:\n- every Bench has a Lamp beside it\nfix\(what, where\)/);
 		assert.match(prompt, /Criteria met: a Bench stands by the Well\nReport only what you saw or looked up\.$/);
-		assert.deepEqual(told, ['major To fix: a Lamp by the Bench']);
+		assert.deepEqual(told, ['major To fix: a Lamp by the Bench (Well)']);
 		const woken = thoughts.find((req) => chatContentText(req.messages.at(-1)!.content).includes('To fix: a Lamp by the Bench'));
 		assert.deepEqual(woken?.messages.slice(0, 3).map((m) => m.role), ['system', 'user', 'assistant'], 'its last conversation goes on');
 	});

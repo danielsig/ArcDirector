@@ -152,7 +152,7 @@ describe('VerifierFeature', () => {
 		const { gamemaster, checked, thoughts, told, log, settle } = await meadow([FIX]);
 		await gamemaster.mind.thinkNow();
 		await settle(() => log.verdicts.length > 0);
-		assert.deepEqual(told, ['major Still to do: a second Bench']);
+		assert.deepEqual(told, ['major Still to do: a second Bench (Well)']);
 		const woken = thoughts.find((req) => chatContentText(req.messages.at(-1)!.content).includes('Still to do: a second Bench'));
 		assert.deepEqual(woken?.messages.slice(0, 3).map((m) => m.role), ['system', 'user', 'assistant'], 'its last conversation goes on');
 		assert.equal(checked.length, 2);
@@ -166,14 +166,14 @@ describe('VerifierFeature', () => {
 		assert.match(guarded[0] ?? '', /Gamemaster was asked:\n\tPlayer: "Put a bench by the well\."\npart1\.arc \(not started\)/);
 		assert.doesNotMatch(guarded[0] ?? '', /Criteria/);
 		await settle(() => told.length > 0);
-		assert.deepEqual(director.getVerifiers()!.getFixes('Gamemaster').map((fix) => [showNamingText(fix.what), fix.where]), [['a second Bench', 'Well']]);
+		assert.deepEqual(director.getVerifiers()!.getFixes('Gamemaster').map((fix) => [showNamingText(fix.what), fix.where && showNamingText(fix.where)]), [['a second Bench', 'Well']]);
 	});
 
 	it('lets the criteria go past its last round, telling the builder without waking it, and says it is the last', async () => {
 		const { director, gamemaster, checked, told, log, settle } = await meadow([FIX, FIX], { rounds: 2 });
 		await gamemaster.mind.thinkNow();
 		await settle(() => log.verdicts.length > 0);
-		assert.deepEqual(told, ['major Still to do: a second Bench', 'Left undone: a second Bench']);
+		assert.deepEqual(told, ['major Still to do: a second Bench (Well)', 'Left undone: a second Bench (Well)']);
 		assert.equal(log.verdicts[0]?.met, false);
 		assert.match(chatContentText(checked[1].messages[0].content), /This is the last round\. Name only the one fix that matters most\.$/);
 		assert.doesNotMatch(chatContentText(checked[0].messages[0].content), /round/);
@@ -184,7 +184,7 @@ describe('VerifierFeature', () => {
 		const { gamemaster, checked, told, log, settle } = await meadow(['no', FIX], { rounds: 4 });
 		await gamemaster.mind.thinkNow();
 		await settle(() => told.length > 0);
-		assert.deepEqual(told, ['major Still to do: a second Bench']);
+		assert.deepEqual(told, ['major Still to do: a second Bench (Well)']);
 		assert.equal(checked.length, 2);
 		const { log: lost, gamemaster: idle, settle: wait } = await meadow(['no', 'no', 'no', 'no', 'no', 'no'], { rounds: 2 });
 		await idle.mind.thinkNow();

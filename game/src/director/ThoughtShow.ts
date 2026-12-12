@@ -1,5 +1,5 @@
 import { type GameObject } from '@arc-director/kindling';
-import type { ThoughtEvent } from 'arc-director';
+import type { Judging, ThoughtEvent } from 'arc-director';
 import { sortBy } from 'arc-director/utils';
 import { cueAt, cueAtPoint } from '../audio/cue';
 import { CharacterPose } from '../characters/CharacterPose';
@@ -38,9 +38,14 @@ const ORDER_REPEAT = 3;
 export type ThoughtSlate = {
 	/** Which thought this is, of all those of this scene. */
 	seq:number;
+	/** Who thinks it: a mind, or a judge thinking for one. */
 	id:string;
+	/** The mind it shows as: its thinker, or the mind a judge judges. */
+	mind:string;
 	name:string;
 	color:GoalColor;
+	/** The kind of judge thinking it (`verifier`), or `''` for a mind's own thought. */
+	judge:string;
 	/** What started it (`rethink`, `heard speech`), or `''`. */
 	why:string;
 	/** The model's reasoning so far. */
@@ -90,8 +95,8 @@ export class ThoughtShow {
 	private readonly _writing = new Map<string, ThoughtSlate>();
 	private _seq = 0;
 	private readonly _began = new Map<string, { at:number; why:string }>();
-	/** Who thinks as a judge (`ThoughtEvent` `judging`): bodiless, its thoughts in the AI log only. */
-	private readonly _judges = new Set<string>();
+	/** Who thinks as a judge (`ThoughtEvent` `judging`), and of whom: its thoughts show as that mind's. */
+	private readonly _judges = new Map<string, Judging>();
 	private readonly _tools = new Map<string, { tool:string; until:number }>();
 	/** The last order shown reaching each unit, and when. */
 	private readonly _orders = new Map<string, { text:string; at:number }>();
@@ -108,7 +113,7 @@ export class ThoughtShow {
 			case 'start':
 				this._began.set(event.who, { at: performance.now(), why: event.why ?? '' });
 				if (event.judging) {
-					this._judges.add(event.who);
+					this._judges.set(event.who, event.judging);
 				}
 				return;
 			case 'reply':
@@ -132,9 +137,13 @@ export class ThoughtShow {
 		}
 	};
 
-	/** Where `who`'s thoughts show now, or null when it is down (or, a collective, has no one living). */
+	/** Where `who`'s thoughts show now, or null when it is down (or, a collective, has no one living). A judge's show where its mind's do. */
 	public anchorOf(who:string):ThoughtAnchor | null {
-		if (this._isBodiless(who) || this._judges.has(who)) {
+		const judging = this._judges.get(who);
+		if (judging) {
+			return this.anchorOf(judging.runner);
+		}
+		if (this._isBodiless(who)) {
 			return { name: who };
 		}
 		const crew = this._crew(who);
@@ -187,7 +196,9 @@ export class ThoughtShow {
 			return writing;
 		}
 		const began = this._began.get(who);
-		const fresh:ThoughtSlate = { seq: ++this._seq, id: who, name: anchor.name, color: this.colorOf(who), why: began?.why ?? '', reasoning: '', arc: '', state: 'writing', error: '', wrongUntil: 0, began: began?.at ?? performance.now(), ms: 0, at: this._world.time, until: Infinity, lastTick: 0 };
+		const judging = this._judges.get(who);
+		const mind = judging?.runner ?? who;
+		const fresh:ThoughtSlate = { seq: ++this._seq, id: who, mind, name: anchor.name, color: this.colorOf(mind), judge: judging?.kind ?? '', why: began?.why ?? '', reasoning: '', arc: '', state: 'writing', error: '', wrongUntil: 0, began: began?.at ?? performance.now(), ms: 0, at: this._world.time, until: Infinity, lastTick: 0 };
 		this._writing.set(who, fresh);
 		this.thoughts.push(fresh);
 		this.thoughts.splice(0, this.thoughts.length - THOUGHT_LOG_CAP);

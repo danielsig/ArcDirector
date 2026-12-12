@@ -2,7 +2,7 @@ import { sameWords } from '../text.js';
 import { parseArcText } from '../arc/arc-parse.js';
 import { formatArc, formatArcBlocks } from '../arc/arc-format.js';
 import { arcJSONBlocks, arcSoFar, finishedSteps, replyBreakdown } from '../arc/wire.js';
-import { docsFor, replySchema } from '../arc/schema.js';
+import { docsFor, nestedVerbHelp, replySchema } from '../arc/schema.js';
 import { FOCUS_EDIT_VERBS, INSTEAD_VERB, isFree, PASS_VERB, VerbRegistry, WATCH_EDIT_VERBS, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import type { Arc, ArcResult, ArcResultJSON, Step } from '../arc/arc-types.js';
 import { ArcError, BlockedArcError, resultFromJSON, resultToJSON } from '../arc/arc-types.js';
@@ -408,10 +408,12 @@ export function mindTools<TCtx>():{ [tool:string]:ToolSpec<TCtx> } {
 				?? `Search your own memory: what you know, were told, saw, or did. Query the names or keywords your goal needs (Bread, Gate). If it finds nothing, ${nothingFoundThen(mind.owner.activeVerbs())}.`,
 			parameters: { type: 'object', additionalProperties: false, required: ['query'], properties: { query: { type: 'string' }, k: { type: 'number' } } },
 			handler: async (ctx, args, mind) => {
-				// Memory's rows, then what each feature finds (`Feature.recalled`), its notes each a line of its own.
+				// The help of the verbs its characters run that it names, memory's rows, then what each feature finds
+				// (`Feature.recalled`), its notes each a line of its own.
+				const verbs = nestedVerbHelp(mind.owner.promptVerbs?.() ?? mind.owner.activeVerbs(), String((args as { query?:unknown }).query ?? ''), ['recall']);
 				const found = await mind.memory.recall(args);
 				const more = internalsOf(mind).features().flatMap((feature) => feature.recalled(mind, args, ctx) ?? []);
-				const rows = [...found, ...more.flatMap((part) => part.rows)];
+				const rows = [...verbs, ...found, ...more.flatMap((part) => part.rows)];
 				const notes = more.flatMap((part) => (part.note ? [part.note] : []));
 				return rows.length > 0 ? [listAnswer(rows), ...notes].join('\n') : notes.join('\n') || mind.memory.nothingMore(args);
 			},
@@ -1386,6 +1388,7 @@ export class Mind<TCtx = unknown> {
 		const parts:PromptPart = {};
 		const join = (a:string | undefined, b:string | undefined, by:string):string | undefined => [a, b].filter(Boolean).join(by) || a || b;
 		for (const part of (this._deps.features ?? []).map((feature) => feature.promptPart(this))) {
+			parts.map = join(parts.map, part?.map, '\n\n');
 			parts.feeling = join(parts.feeling, part?.feeling, '\n');
 			parts.mentioned = join(parts.mentioned, part?.mentioned, '\n');
 			parts.lastResultArticles = join(parts.lastResultArticles, part?.lastResultArticles, '\n');
@@ -1530,7 +1533,7 @@ export class Mind<TCtx = unknown> {
 		const last = this.lastResult && resultLine(this.lastResult);
 		const lastLine = last && showTextWithIDs(last, (id) => this.nameOf(id)).trim();
 		lines.recent = lines.recent.filter((line) => line.trim() !== lastLine);
-		const user = [extra, volatileBlock({
+		const user = [parts.map, extra, volatileBlock({
 			feeling: parts.feeling,
 			senses: sensed,
 			intrusions,

@@ -26,7 +26,7 @@ import { faceAt, FORMATION_PACES, formationOffsets, readFacing, stepToward, type
 import { groundAxes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
 import { createAt, findRoute, pointGoal, type RouteWorld } from './route.js';
-import { areaShape, baseSpot, brokenBy, defaultShapes, groundAt, isNearWay, liesWithin, pathOf, rectsOf, scatterGap, scatterOffsets, type BaseSpot, type Footing, type ShapeSource, type SpotAsk } from './placement.js';
+import { areaShape, baseSpot, brokenBy, defaultShapes, groundAt, isNearWay, liesWithin, pathOf, rectsOf, scatterGap, scatterOffsets, svgPathOf, type BaseSpot, type Footing, type ShapeSource, type SpotAsk } from './placement.js';
 import { areaGround, Ground, renameBase, withGround, type GroundNames } from './points.js';
 import { SpotNet } from './SpotNet.js';
 import { add, distance, dot, sub, unit } from './vec.js';
@@ -72,6 +72,8 @@ const ANCHORS = ['from', 'on', 'by', 'under', 'in', 'against'] as const;
 
 /** The args whose words may each name a thing: where one is put, and the way to it or that it faces. */
 const NAMING = [...ANCHORS, 'through', 'toward', 'facing', 'back_to'] as const;
+/** How far, among the ways of `toward`: `3`, or `distance=3`; the number is its first group. */
+const PACES_WORD = /^(?:distance\s*=\s*)?(\d+(?:\.\d+)?)$/;
 
 /** The args of `zone`, `road` and `river` that each name a place the land is laid from or runs by. */
 const LAND_PLACES = ['at', 'a', 'b', 'past'] as const;
@@ -87,7 +89,13 @@ const FACE_ARGS = { facing: NAMES, back_to: 'id?', force: 'bool?' } as const sat
 /** What `through` means to a kind that runs through points ({@link ThingKind.runsThrough}). */
 const THROUGH_MEANING = 'the points it runs through: [A, B] is one straight line from A to B, each point more goes on from the last; to close a shape, end at the point it began at';
 
-const THROUGH_EXAMPLE = 'spawn(Fence, through=[Barn.north3_west3, Barn.north3_east3]) runs past the Barn, 3 paces north of it';
+/** What `svg` means to a kind that runs through points: a line drawn on the map's SVG, in its paces. */
+const SVG_MEANING = 'instead of through, an SVG path d it runs along, in paces as the map\'s SVG: "M 4 13 L 10 13"';
+
+/** How to draw what runs along a shape, said beside the kinds: told to work out the path first, a model follows the shape. */
+const SVG_FIRST = 'To build something that runs through points along a shape (a wall, a road), first work out its path as SVG from the map, as a coder would; then put that d in spawn\'s svg arg.';
+
+const THROUGH_EXAMPLE ='spawn(Fence, through=[Barn.north3_west3, Barn.north3_east3]) runs past the Barn, 3 paces north of it';
 
 /** How many paces off the points shown round a thing lie. */
 const RING_PACES = 3;
@@ -118,7 +126,7 @@ const CHARACTER_MEANINGS = {
 	traits: 'a character\'s traits',
 	feeling: 'what a character feels at first',
 	backstory: 'what a character remembers of its past',
-	carrying: 'what a character carries, as {"Egg":12}',
+	carrying: 'what a character carries or a thing holds, as {"Egg":12}',
 	arc: 'the steps a character takes first, written in { }',
 	group: 'a group the characters join, one mind thinking for them all: the group of that name, else a new one. Those who want the same (a band, a household, a side) go in one group; leave it out only for one who wants things of its own',
 	like: 'who a character is inside, one of its templates',
@@ -128,12 +136,12 @@ const CHARACTER_MEANINGS = {
 export const WORLDBUILDING_VERB_DEFS = {
 	spawn: {
 		args: {
-			kind: 'string', as: 'string?', count: 'number?', through: NAMES, ...PLACE_ARGS,
+			kind: 'string', as: 'string?', count: 'number?', through: NAMES, svg: 'string?', ...PLACE_ARGS,
 			formation: { kind: 'string?', names: Object.values(Formation) }, paces: 'number?', ...FACE_ARGS, ranks: { kind: 'number?', min: 1, integer: true },
 			role: 'string?', traits: 'string[]?', feeling: 'string?', backstory: 'text?', carrying: 'bundle?', arc: 'arc?', group: 'string?',
 		},
 		help: 'puts something new down',
-		meanings: { through: THROUGH_MEANING, ...PLACE_MEANINGS, formation: 'line, circle, block or scatter (spread out at random over the in/on/from thing)', paces: 'paces apart in a formation', ranks: 'rows of a block', ...FACE_MEANINGS, as: 'its name', count: 'how many', ...CHARACTER_MEANINGS },
+		meanings: { through: THROUGH_MEANING, svg: SVG_MEANING, ...PLACE_MEANINGS, formation: 'line, circle, block or scatter (spread out at random over the in/on/from thing)', paces: 'paces apart in a formation', ranks: 'rows of a block', ...FACE_MEANINGS, as: 'its name', count: 'how many', ...CHARACTER_MEANINGS },
 		examples: [
 			'spawn(Bench, from=Well, toward=east, distance=3) is 3 paces east of the Well',
 			'spawn(Archer, count=2, on=Wall, back_to=Den)',
@@ -377,22 +385,22 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * `spawn`'s args, their meanings and its examples for the kinds the host gives: what runs along lines, and a character's
-	 * parts (`arc`, and each part some kind
-	 * `varies`) only where there is a character's kind, as a model fills in every field a reply's schema offers.
+	 * `spawn`'s args, their meanings and its examples for the kinds the host gives: what runs along lines, a character's
+	 * `arc` and `group` only where there is a character's kind, and each part only where some kind `varies` it, as a model
+	 * fills in every field a reply's schema offers.
 	 */
 	private spawnShape(args:VerbArgMap, meanings:{ readonly [name:string]:string }, params:{ [arg:string]:VerbArgKind }):{ args:VerbArgMap; meanings:{ [name:string]:string }; examples:string[] } {
 		const kinds = Object.values(this._host.getKinds?.() ?? {});
 		const characters = kinds.filter((one) => one.type === 'character');
 		const templates = characters.length > 0 ? Object.keys(this._host.getTemplates?.() ?? {}) : [];
-		const through = this.hasRunning() ? ['through'] : [];
-		const parts = new Set<string>([...through, ...characters.length > 0 ? ['arc', 'group'] : [], ...templates.length > 0 ? ['like'] : [], ...characters.flatMap((kind) => kind.varies ?? [])]);
-		const isOffered = (key:string):boolean => (!(key in CHARACTER_MEANINGS) && key !== 'through') || parts.has(key);
-		const { kind, through: path, as, count, arc, ...more } = Object.fromEntries(Object.entries(args).filter(([key]) => isOffered(key))) as VerbArgMap;
+		const through = this.hasRunning() ? ['through', 'svg'] : [];
+		const parts = new Set<string>([...through, ...characters.length > 0 ? ['arc', 'group'] : [], ...templates.length > 0 ? ['like'] : [], ...kinds.flatMap((kind) => kind.varies ?? [])]);
+		const isOffered = (key:string):boolean => (!(key in CHARACTER_MEANINGS) && key !== 'through' && key !== 'svg') || parts.has(key);
+		const { kind, through: path, svg, as, count, arc, ...more } = Object.fromEntries(Object.entries(args).filter(([key]) => isOffered(key))) as VerbArgMap;
 		return {
 			// A reply's schema takes them in this order: with the params last, a model could write no place after `width=8`,
 			// and with the name later, no points after it.
-			args: { kind, as, count, ...path ? { through: path } : {}, ...params, ...more, ...templates.length > 0 ? { like: { kind: 'string?', names: templates } } : {}, ...arc ? { arc } : {} },
+			args: { kind, as, count, ...path ? { through: path } : {}, ...svg ? { svg } : {}, ...params, ...more, ...templates.length > 0 ? { like: { kind: 'string?', names: templates } } : {}, ...arc ? { arc } : {} },
 			meanings: Object.fromEntries([...Object.entries(meanings).filter(([key]) => isOffered(key)), ...kinds.flatMap((one) => Object.entries(one.meanings ?? {}))]),
 			examples: [...WORLDBUILDING_VERB_DEFS.spawn.examples, ...through.length > 0 ? [THROUGH_EXAMPLE] : [], ...uniq(kinds.flatMap((one) => one.examples ?? []))],
 		};
@@ -462,7 +470,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			// The landmarks stand for the spots: beside them, a small model places zones on spots.
 			...this.groundLines(mind, land.length === 0),
 			// Said so that a small model does not order a unit to carry what it just spawned.
-			...kinds.length > 0 ? ['spawn puts it exactly where its args say, at once: no one needs to carry or place it there.', 'Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind)), 'Nothing else can be made: asked for something not listed, build the closest listed kind instead and say what you made; if none is close, say so.'] : [],
+			...kinds.length > 0 ? ['spawn puts it exactly where its args say, at once: no one needs to carry or place it there.', 'Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind)), 'Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name (a cabin is a House) and say what you made; if none is, say so and build nothing.'] : [],
+			...this.hasRunning() ? [SVG_FIRST] : [],
 			// Said once, the thought after what it is about was spawned.
 			...told,
 			...templates.length > 0 ? ['Who a character may be inside (like=):', ...templates.map(([name, template]) => `- ${name}${template.help ? `: ${template.help}` : ''}`)] : [],
@@ -932,7 +941,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const found = verb === 'move' ? [String(step.args.thing)] : idsOf(step);
 		this.keep(step, runner, done.undo, new Map(found.map((id) => [id, world.find(id)])));
 		const ids = done.ids;
-		return { status: 'ok', verb, reason: ids?.length ? `made ${ids.join(', ')}${done.note ? ` (${done.note})` : ''}` : undefined, ...ids?.length ? { value: ids.length > 1 ? ids : ids[0], restsOn: { made: ids[0] } } : {} };
+		return { status: 'ok', verb, reason: ids?.length ? `${madeText(ids, step)}${done.note ? ` (${done.note})` : ''}` : undefined, ...ids?.length ? { value: ids.length > 1 ? ids : ids[0], restsOn: { made: ids[0] } } : {} };
 	}
 
 	/** A builder's step of its own past its {@link WorldbuildingOptions.steps} this thought is refused. */
@@ -1027,9 +1036,12 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const kinds = this._host.getKinds?.() ?? {};
 		const kind = kinds[String(args.kind)];
-		const runs = step.verb === 'spawn' && !!kind && runsThrough(kind) && Array.isArray(args.through) && args.through.length > 0;
-		// What a reply held to a schema fills in (`through=[]`) is not asked for; what runs through points is one, however many are asked for.
-		delete args[runs ? 'count' : 'through'];
+		const isDrawn = typeof args.svg === 'string' && args.svg.trim() !== '';
+		const runs = step.verb === 'spawn' && !!kind && runsThrough(kind) && (isDrawn || (Array.isArray(args.through) && args.through.length > 0));
+		// What a reply held to a schema fills in (`through=[]`) is not asked for; what runs through points is one, however
+		// many are asked for; a line drawn in svg stands for its points.
+		const unasked = runs ? ['count', ...isDrawn ? ['through'] : ['svg']] : ['through', 'svg'];
+		unasked.forEach((key) => delete args[key]);
 		const isUnsaid = (key:string):boolean => args[key] === undefined || args[key] === '' || (Array.isArray(args[key]) && args[key].length === 0);
 		// A kind's name where no thing has it is the newest of that kind it made: a reply that spawns a Campfire, then
 		// people facing the Campfire, means the one it named MeadowCampfire1.
@@ -1082,7 +1094,17 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			const isSide = lost !== thing && !!stepToward(world, lost, undefined, { point: [] });
 			return { ok: false, reason: (name) => (isSide ? `${lost} is a side, not a thing: ${start === undefined ? 'say from=thing with' : `from=${name(start)},`} toward=${lost}` : `there is no ${name(lost)}`) };
 		}
+		// A number among the ways is how far, in paces, written bare or as distance=3, unless distance= says.
+		const pacesAmong = (args.toward as string[] | undefined)?.find((word) => PACES_WORD.test(word));
+		if (pacesAmong !== undefined) {
+			args.toward = (args.toward as string[]).filter((word) => word !== pacesAmong);
+			args.distance ??= Number(PACES_WORD.exec(pacesAmong)![1]);
+		}
 		const words = args.toward as string[] | undefined;
+		if (words?.length === 0) {
+			// Written as an empty list, it is a way left out, not "right where from= is".
+			return { ok: false, reason: 'toward names no way: give it a side or a thing, toward=south' };
+		}
 		// A share of the way to no thing, beside what says where, is only filled in.
 		if (!words?.length || (num(args.distance) !== undefined && !words.some((word) => poseOf(world, word)))) {
 			delete args.toward_amount;
@@ -1095,7 +1117,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const ask:SpotAsk = { from, toward: words, distance: paces as number | undefined, in: str(args.in), by: beside, under, on, against: against as SpotAsk['against'] };
 		if (runs && !step.path) {
-			const path = pathOf(world, (args.through as JsonValue[]).map(String));
+			const path = isDrawn ? svgPathOf(world, String(args.svg)) : pathOf(world, (args.through as JsonValue[]).map(String));
 			if (isRefusal(path)) {
 				return { ok: false, reason: path };
 			}
@@ -1462,7 +1484,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			if (kind.type === 'character' && feeling && !replay) {
 				this.director.getFeelings()?.express(id, feeling);
 			}
-			if (kind.type === 'character' && !saved && isCountMap(args.carrying)) {
+			if (!saved && isCountMap(args.carrying)) {
 				const paid = pay(this.director, [{ to: id, give: args.carrying }]);
 				if (!paid.ok) {
 					undo();
@@ -1507,7 +1529,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				return `${name}: ${problem}`;
 			}
 		}
-		const varies:readonly string[] = kind.type === 'character' ? kind.varies ?? [] : [];
+		const varies:readonly string[] = kind.varies ?? [];
 		const part = Object.values(PersonaPart).find((p) => args[p] !== undefined && !varies.includes(p));
 		if (part) {
 			return `${name} takes no ${part}`;
@@ -1667,7 +1689,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
  * with it. What it would carry stays, to be refused: goods left out are not what was asked for.
  */
 function leaveOut<TCtx>(kind:CharacterKind<TCtx> | ThingKind, args:{ [kind:string]:JsonValue }):string[] {
-	const varies:readonly string[] = kind.type === 'character' ? kind.varies ?? [] : [];
+	const varies:readonly string[] = kind.varies ?? [];
 	const isEmpty = (part:string):boolean => isCountMap(args[part]) && Object.keys(args[part]).length === 0;
 	const parts:string[] = [...Object.values(PersonaPart), ...kind.type === 'character' ? [] : ['like', 'arc', 'group']];
 	const left = parts.filter((part) => args[part] !== undefined && !varies.includes(part) && (part !== PersonaPart.Carrying || isEmpty(part)));
@@ -1691,6 +1713,12 @@ function actsText(acts:readonly string[]):string {
 	return `(${acts.join('; ')})`;
 }
 
+/** What a `spawn` or `copy` made: `made Bench1`, and the group its characters joined: `made Knight1, Knight2 in group Squad`. */
+function madeText(ids:readonly string[], step:BuildStep):string {
+	const group = str(step.args.group);
+	return `made ${ids.join(', ')}${group ? ` in group ${group}` : ''}`;
+}
+
 /** What `step` did: `made Bench1`, `moved Cottage`; another feature's, as it said (`set wolf_hp to 40`). */
 function actOf(step:BuildStep):string {
 	const { verb, args } = step;
@@ -1698,7 +1726,7 @@ function actOf(step:BuildStep):string {
 	switch (verb) {
 		case 'spawn':
 		case 'copy':
-			return `made ${idsOf(step).join(', ')}`;
+			return madeText(idsOf(step), step);
 		case 'move':
 			return args.back === true ? `put ${thing} back` : args.facing !== undefined && args.from === thing && num(args.distance) === 0 ? `turned ${thing}` : `moved ${thing}`;
 		case 'remove':
@@ -1821,7 +1849,7 @@ function placesRow(world:HostWorld<unknown> | undefined, places:readonly PlaceRo
 
 /** What a kind's row in the gamemaster's prompt says: `- Tree: age 1 to 300, size small|large: help`. */
 function kindRow<TCtx>(name:string, kind:CharacterKind<TCtx> | ThingKind):string {
-	const takes = [...Object.entries(paramsOf(kind)).map(([key, spec]) => paramText(key, spec)), ...runsThrough(kind) ? ['through'] : [], ...kind.type === 'character' ? kind.varies ?? [] : []].join(', ');
+	const takes = [...Object.entries(paramsOf(kind)).map(([key, spec]) => paramText(key, spec)), ...runsThrough(kind) ? ['through', 'svg'] : [], ...kind.varies ?? []].join(', ');
 	// Its help first, as models heed it better there: `- Tree: grows in open ground; takes age 1 to 300`.
 	const said = [kind.help, takes && (kind.help ? `takes ${takes}` : takes)].filter(Boolean).join('; ');
 	return `- ${name}${kind.type === 'character' ? ' (a character)' : ''}${said ? `: ${said}` : ''}`;

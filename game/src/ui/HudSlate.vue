@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { isEqual, range } from 'arc-director/utils';
 import { arcLines, bracketDepth, rootVerbs, thoughtTime, reasoningTail, type ArcLine } from './arc-text';
 import HudArcLine from './HudArcLine.vue';
+import { judgeLabel } from './judge-words';
 import { SLATE_HEIGHT, SLATE_WIDTH, type HudSlate } from './hud-model';
 
 const props = defineProps<{
@@ -206,9 +207,9 @@ const time = computed(() => thoughtTime(props.slate.ms));
 	<aside
 		v-show="slate.visible"
 		class="hud-slate"
-		:class="[`hue-${slate.color}`, slate.state, { leaving: slate.leaving, wrong: slate.wrong }]"
+		:class="[slate.judge ? 'hue-judge' : `hue-${slate.color}`, slate.state, { leaving: slate.leaving, wrong: slate.wrong }]"
 		:style="{ width: `${SLATE_WIDTH}px` }"
-		:aria-label="`${slate.name} writes an Arc`"
+		:aria-label="slate.judge ? `${slate.name}: ${judgeLabel(slate.judge, slate.state)}` : `${slate.name} writes an Arc`"
 	>
 		<template v-if="slate.state === 'done'">
 			<span class="halo" />
@@ -225,6 +226,7 @@ const time = computed(() => thoughtTime(props.slate.ms));
 			<header>
 				<span class="orb" />
 				<strong>{{ slate.name }}</strong>
+				<span v-if="slate.judge" class="judge">⚖ {{ judgeLabel(slate.judge, slate.state) }}</span>
 				<span v-if="scrolled.length" class="scrolled">
 					<span v-for="[verb, times] in scrolled" :key="verb">{{ verb }}<template v-if="times > 1"> ×{{ times }}</template></span>
 				</span>
@@ -414,6 +416,14 @@ header {
 strong {
 	flex: none;
 	color: var(--hue-light);
+}
+
+/* Who judges for the mind: the judge's kind and what it is doing, in the judges' own violet. */
+.judge {
+	flex: none;
+	color: var(--hue);
+	font: 700 11px/1.2 var(--font-mono);
+	white-space: nowrap;
 }
 
 /* The root verbs written and scrolled away, so it still says what the Arc did. */

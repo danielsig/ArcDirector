@@ -158,6 +158,8 @@ describe('the workshop', () => {
 		assert.ok(at('Warden').x > at('EastGate').x + 0.5, 'east of the east gate');
 		assert.equal(await run('spawn(Wall, as=Edge, through=["Player.north9_west3", "Player.north9_east3"]) ; spawn(Gate, as=WoodGate, against=[Edge, front], facing=north) ; spawn(Knight, as=Ranger, from=WoodGate, toward=north, distance=2)'), 'ok');
 		assert.match(await run('spawn(Scout, as=Archer, on=Ring)'), /no one stands on a wall: against=\[Ring, side\]/);
+		// Where a wall only steps, each cell turns, and wall would stand behind a gate.
+		assert.match(await run('spawn(Wall, as=Slant, through=["Player.south6_west9", "Player.south10_west5"]) ; spawn(Gate, against=[Slant, south])'), /a Gate goes where a wall runs straight/);
 		assert.equal(await run('spawn(Boulder, as=Stone, from=Player, toward=north, distance=2) ; spawn(IronSword, as=Excalibur, in=Stone)'), 'ok');
 		assert.ok(Math.hypot(at('Excalibur').x - at('Stone').x, at('Excalibur').z - at('Stone').z) < 0.1, 'at its middle');
 		const sword = findObject(world, 'Excalibur')!;

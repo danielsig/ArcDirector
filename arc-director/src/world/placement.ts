@@ -1,7 +1,8 @@
 import type { NamingText } from '../character/text-with-ids.js';
 import { seeded } from '../random.js';
-import { checkAxes, groundAxes, rightOf, toLocal, type Axes } from './axes.js';
+import { checkAxes, fromLattice, groundAxes, rightOf, toLocal, type Axes } from './axes.js';
 import { stepToward, wayToward } from './formation.js';
+import { svgPathLines } from './svg-path.js';
 import { axesOf, poseOf } from './lookup.js';
 import { add, distance, dot, unit } from './vec.js';
 import { Medium, type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
@@ -113,6 +114,16 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 	const words = ask.against?.side !== undefined ? [ask.against.side] : ask.toward ?? [];
 	const way = words.length > 0 ? wayToward(world, words, base.point, base) : undefined;
 	const lost = words.length > 0 && !way ? words.join(', ') : undefined;
+	// A turn of `facing`, often written as a way.
+	const turn = words.find((word) => word.startsWith('bit_'));
+	if (lost !== undefined && turn !== undefined) {
+		return `${turn} turns a facing, not a way: name the side alone, toward=${words.find((word) => word !== turn) ?? 'north'}`;
+	}
+	if (lost !== undefined && words.includes(anchor)) {
+		// The thing a way is measured from lies no way from itself.
+		const side = words.find((word) => word !== anchor) ?? 'north';
+		return (name) => `toward names ${name(anchor)}, where it is measured from: name the side alone, toward=${side}`;
+	}
 	if (lost !== undefined) {
 		// Each is one, but they cancel: all four sides at once, written for a ring.
 		return words.every((word) => wayToward(world, [word], base.point, base)) ? `${lost} cancel out: say one side` : `no side or place ${lost}`;
@@ -138,6 +149,22 @@ export function pathOf(world:HostWorld<unknown>, through:readonly string[]):Vec[
 	const poses = through.map((id) => poseOf(world, id));
 	const lost = through.find((id, i) => !poses[i]);
 	return lost !== undefined ? (name) => `there is no ${name(lost)}` : poses.length < 2 ? 'through takes two points or more' : poses.map((pose) => pose!.point);
+}
+
+/**
+ * The line an SVG path draws, on the ground in paces (`x` east, `y` south, as an SVG map shows the land), or why it
+ * cannot be told. `svg` is path data, or an element that holds it in its `d`.
+ */
+export function svgPathOf(world:HostWorld<unknown>, svg:string):Vec[] | NamingText {
+	const axes = axesOf(world);
+	const lines = svgPathLines(/\sd\s*=\s*(["'])([\s\S]*?)\1/.exec(svg)?.[2] ?? svg);
+	if (!axes) {
+		return 'this world has no ground to draw svg on';
+	}
+	if (!lines) {
+		return 'svg is not SVG path data';
+	}
+	return lines.length > 1 ? 'svg draws one line, one M; spawn again for another' : lines[0].map((point) => fromLattice(point, axes));
 }
 
 /** The ground footprint of what is at `pose`, as far as `room` says it reaches each way (less what is put there). */

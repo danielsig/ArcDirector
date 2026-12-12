@@ -156,17 +156,30 @@ function pickSeat(call:Call, kind:Furniture['kind'], name:string | undefined):Ga
 	return { status: 'failed', verb: call.verb, reason: name ? `${name} is not a ${kind}` : `no free ${kind}` };
 }
 
-/** Sitting and sleeping, for `withRPG` in a scene with chairs and beds. */
-export const REST_VERBS:Pick<RPGHost<CharacterCtx>, 'sit' | 'sleep'> = {
-	sit: (call) => {
-		const seat = pickSeat(call, 'chair', call.args.target);
-		return 'status' in seat ? seat : restOn(call, seat, {});
-	},
-	sleep: (call) => {
-		const bed = pickSeat(call, 'bed', call.args.target);
-		return 'status' in bed ? bed : restOn(call, bed, { seconds: call.args.seconds ?? SLEEP_SECONDS });
-	},
-};
+/** The emote a body shows sitting with no chair to sit on. */
+const GROUND_SIT = 'sit_down';
+
+/** Sitting and sleeping, for `withRPG` in a scene with chairs and beds: with no chair free, `sit` sits on the ground. */
+export function restVerbs(host:GameHost):Pick<RPGHost<CharacterCtx>, 'sit' | 'sleep'> {
+	return {
+		sit: {
+			help: 'goes to that chair, or the nearest free one, and stays sat until you walk off; with none free, sits on the ground',
+			handler: (call) => {
+				const seat = pickSeat(call, 'chair', call.args.target);
+				const emotes = host.arc?.getEmotes();
+				if ('status' in seat && call.args.target === undefined && emotes?.canPlay(call.character.id, GROUND_SIT)) {
+					emotes.play(call.character.id, GROUND_SIT);
+					return { status: 'ok', verb: call.verb, reason: 'on the ground' };
+				}
+				return 'status' in seat ? seat : restOn(call, seat, {});
+			},
+		},
+		sleep: (call) => {
+			const bed = pickSeat(call, 'bed', call.args.target);
+			return 'status' in bed ? bed : restOn(call, bed, { seconds: call.args.seconds ?? SLEEP_SECONDS });
+		},
+	};
+}
 
 /** Fishing, for a scene with a chair looking out over water: rod out from the nearest free one until the body walks off. */
 export const FISH_VERB = {

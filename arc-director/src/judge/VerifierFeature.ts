@@ -136,7 +136,7 @@ export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, Verifier
 			const verdict = await this.judge(id, options, {
 				ask,
 				verbs: ['criteria'],
-				how: ['criteria(text): what the world must be like once the request is done, naming each thing it is about and how it stands now.'],
+				how: ['criteria(text): what the world must be like once the request is done, naming each thing it is about. Only what the request asks: a name, number or place it leaves open stays open.'],
 				lines: this.requestLines(ask),
 				question: 'What are the criteria?',
 				// What the request asks is not in the world yet: there is nothing more to look at.
@@ -202,6 +202,7 @@ export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, Verifier
 			lines: [
 				...this.requestLines(ask),
 				`Criteria: ${showTextWithIDs(open.text, (one) => lens.nameOf(one))}`,
+				...this.aroundLines(runner, namingText(open.text)),
 				`Round ${round} of ${rounds}.`,
 				...history.length > 0 ? ['Commits, oldest first:', indented(history.join('\n'))] : [],
 			],

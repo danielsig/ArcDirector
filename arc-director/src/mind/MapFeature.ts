@@ -1,7 +1,7 @@
 import { Feature, type PromptPart } from '../director/Feature.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { Gamemaster } from '../character/Gamemaster.js';
-import { compact, defined } from '../utils/collections.js';
+import { compact, defined, uniqBy } from '../utils/collections.js';
 import { showNamingText } from '../character/text-with-ids.js';
 import type { Mind } from './mind.js';
 import type { ToolSpec } from './mind-types.js';
@@ -10,18 +10,31 @@ import { idsOf } from './ids.js';
 import { isRecord, type JsonSchema, type JsonValue } from '../json.js';
 import type { Axes } from '../world/axes.js';
 import { axesOf, poseOf } from '../world/lookup.js';
+import { toLattice } from '../world/axes.js';
 import { centroid, distance } from '../world/vec.js';
 import { RESERVED_TAGS, type Vec } from '../world/world-types.js';
-import { clusterMarks, DEFAULT_FAR, DEFAULT_YOU_SYMBOL, distinctMarks, drawMapPicture, formatLegend, frameOf, isInView, mapView, MapLabel, parseMapZoom, shareOf, type Landmark, type MapOptions, type Mark } from './map.js';
+import { clusterMarks, DEFAULT_FAR, DEFAULT_YOU_SYMBOL, distinctMarks, drawMapPicture, formatLegend, frameOf, isInView, mapView, MapForm, MapLabel, parseMapZoom, shareOf, type Landmark, type MapDrawing, type MapOptions, type MapView, type Mark } from './map.js';
+import { colorClass, mapSVG, namedAreas, traceColors, type SVGThing } from './map-svg.js';
+import { rectsOf } from '../world/placement.js';
 
 /** A mind's own name on its map. */
 const YOU = 'you';
+/** The least radius a landmark is drawn with on an SVG map, in paces, so a thing of no size is still a circle. */
+const LEAST_RADIUS = 0.5;
+/** What an SVG map is introduced by: told it is exact, a model takes its shapes and sizes from it. */
+const SVG_ABOUT = 'Map (SVG, exact: take every shape and size from it; 1 unit is 1 pace, x runs east and y south, so north is up; each id is the name of that thing; class says what it is):';
 
 /** Who a mind looks at the map as, and from where. */
 export interface Viewpoint {
 	id:string;
 	point:Vec;
 	axes:Axes;
+}
+
+/** A look at the map as SVG: its text, introduced, and what each landmark with a text says. */
+export interface MapSVGLook {
+	svg:string;
+	about:{ [key:string]:string };
 }
 
 /** A look at the map: the picture (none without a canvas), the names on it, and what each landmark with a text says. */
@@ -34,11 +47,15 @@ export interface MapLook {
 }
 
 /**
- * A map of the land a mind looks at as it thinks: the `see_map` tool, for minds whose model sees images. The host says
- * what is where (`withMap`), and each mind gets it drawn about itself, with a legend of its own names beside it.
+ * A map of the land a mind looks at as it thinks: the `see_map` tool. The host says what is where (`withMap`), and each
+ * mind gets it about itself in its own names: as SVG text by default, for any model, and the whole of it in a
+ * gamemaster's prompt besides; or as a picture with a legend beside it, for a model that sees ({@link MapForm}).
  */
 export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
-	constructor(private _options:MapOptions) {
+	/** The SVG map each mind that has it in its prompt is about to be shown, by mind id. */
+	private readonly _prompted = new Map<string, string>();
+
+	constructor(private _options:MapOptions = {}) {
 		super();
 	}
 
@@ -48,8 +65,24 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		return this;
 	}
 
-	public override promptPart():PromptPart {
-		return { youSymbol: this.you };
+	/** The whole map as SVG, for a mind shown it in its prompt ({@link MapOptions.isInPrompt}). */
+	public override async prepare(mind:Mind<TCtx>):Promise<void> {
+		if (this.formOf(mind) !== MapForm.SVG || !(this._options.isInPrompt?.(mind.thinkThread()) ?? mind.owner instanceof Gamemaster)) {
+			return;
+		}
+		const look = await this.svgLook(mind, 0).catch(() => undefined);
+		if (look) {
+			this._prompted.set(mind.id, look.svg);
+		}
+	}
+
+	public override promptPart(mind:Mind<TCtx>):PromptPart {
+		if (this.formOf(mind) === MapForm.Picture) {
+			return { youSymbol: this.you };
+		}
+		const map = this._prompted.get(mind.id);
+		this._prompted.delete(mind.id);
+		return map ? { map } : {};
 	}
 
 	public override install():void {
@@ -60,11 +93,15 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	public get tool():ToolSpec<TCtx> {
 		const zoom:JsonSchema = { type: 'number', minimum: 0, maximum: 1 };
 		const canLookAt = (mind:Mind<TCtx>):boolean => this.reach(mind) > 0;
+		const isSVG = (mind:Mind<TCtx>):boolean => this.formOf(mind) === MapForm.SVG;
 		return {
 			description: (mind) => `Map of the land: every named person, place, and thing on it, and where. Look here before you ask where something is. Look here before you wander. Never ask where something is until this cannot find it. zoom 1 is close around you, 0 is far.${canLookAt(mind) ? ' at: a name to look at instead of around you.' : ''}`,
 			parameters: (mind) => ({ type: 'object', additionalProperties: false, properties: { zoom, ...canLookAt(mind) && { at: { type: 'string' } } } }),
-			offered: (mind) => mind.thinksWith.vision,
-			handler: (ctx, args, mind) => this.answer(mind, parseMapZoom(args), isRecord(args) && typeof args.at === 'string' && args.at.trim() !== '' && canLookAt(mind) ? args.at.trim() : undefined),
+			offered: (mind) => isSVG(mind) || mind.thinksWith.vision,
+			handler: (ctx, args, mind) => {
+				const at = isRecord(args) && typeof args.at === 'string' && args.at.trim() !== '' && canLookAt(mind) ? args.at.trim() : undefined;
+				return isSVG(mind) ? this.answerSVG(mind, parseMapZoom(args), at) : this.answer(mind, parseMapZoom(args), at);
+			},
 		};
 	}
 
@@ -73,21 +110,11 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * Throws when `at` is nothing in the world, or not within reach.
 	 */
 	public async look(mind:Mind<TCtx>, zoom:number, at?:string):Promise<MapLook | undefined> {
-		const home = this.viewpoint(mind);
-		if (!home) {
+		const placed = await this.viewOf(mind, zoom, at);
+		if (!placed?.drawing) {
 			return undefined;
 		}
-		const target = at === undefined || at.toLowerCase() === YOU ? undefined : idsOf(mind.persona.names)(at);
-		const center = target === undefined ? home.point : this.pointOf(target);
-		const isInReach = center && (target === undefined || distance(center, home.point) <= this.reach(mind));
-		const view = isInReach ? { ...mapView(center, home.axes, zoom, this._options), at: target } : undefined;
-		const drawing = view && await this._options.draw(mind.thinkThread(), view);
-		if (target !== undefined && !drawing) {
-			throw new Error(`Your map shows no ${mind.persona.names.peek(target) ?? at}.`);
-		}
-		if (!view || !drawing) {
-			return undefined;
-		}
+		const { home, view, drawing } = placed;
 		const shown = drawing.landmarks.flatMap((mark) => {
 			const point = mark.id === home.id ? undefined : this.pointOf(mark.id);
 			return point ? { ...mark, ...shareOf(view, point, home.axes) } : [];
@@ -108,6 +135,68 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		};
 	}
 
+	/**
+	 * What `mind` sees of the map at `zoom` as SVG, about itself or centered on what it calls `at`; undefined where it has
+	 * none: the host's colors traced into areas, and a circle named as the mind calls it for each landmark the host draws,
+	 * each thing the mind knows by name and where it looks from, wherever the world says each is. Throws as {@link look}.
+	 */
+	public async svgLook(mind:Mind<TCtx>, zoom:number, at?:string):Promise<MapSVGLook | undefined> {
+		const placed = await this.viewOf(mind, zoom, at);
+		if (!placed) {
+			return undefined;
+		}
+		const { home, view, drawing } = placed;
+		const [from, to] = [toLattice(view.from, home.axes), toLattice(view.to, home.axes)];
+		const box = { x: from[0], y: from[1], width: to[0] - from[0], height: to[1] - from[1] };
+		const traced = traceColors(drawing?.colors ?? [], box).map(({ color, loops }) => ({ kind: drawing?.kinds?.[color] ?? colorClass(color), loops }));
+		const marks = uniqBy<Omit<Landmark, 'symbol'>, string>([...drawing?.landmarks ?? [], ...mind.persona.names.ids().map((id) => ({ id })), { id: home.id }], ({ id }) => id);
+		const own = mind.thinkThread();
+		const shown = marks.flatMap((mark):(SVGThing & { text?:Landmark['text']; spots:Vec[] })[] => {
+			const point = this.pointOf(mark.id);
+			const spot = point && toLattice(point, home.axes);
+			if (!spot || spot[0] < box.x || spot[0] > box.x + box.width || spot[1] < box.y || spot[1] > box.y + box.height) {
+				return [];
+			}
+			const name = mark.id === own ? YOU : this.labelOf(mind, mark);
+			const isCharacter = this.attached && !!this.director.character(mark.id);
+			return [{ name, kind: mark.kind ?? (isCharacter ? 'character' : undefined), point: spot, radius: Math.max(LEAST_RADIUS, this.sizeOf(mark.id)), text: mark.text, spots: [spot, ...this.partSpotsOf(mark.id, home.axes)] }];
+		});
+		// A landmark lying in land of its own kind (a road, a river) is that land, drawn as a path of its name.
+		const areas = namedAreas(traced, shown.flatMap(({ name, kind, spots }) => (kind === undefined ? [] : [{ name, kind, spots }])));
+		const lands = new Set(areas.map((area) => area.name));
+		const things = shown.filter((thing) => !lands.has(thing.name));
+		return {
+			svg: `${SVG_ABOUT}\n${mapSVG(box, areas, things)}`,
+			about: Object.fromEntries(things.flatMap(({ name, text }) => (text === undefined ? [] : [[name, showNamingText(text, (other) => mind.nameOf(other))]]))),
+		};
+	}
+
+	/**
+	 * Where `mind` looks from, the view about itself or what it calls `at` at `zoom`, and the host's drawing of it; none
+	 * where it has no viewpoint, or `at` is out of its reach. Throws when `at` is nothing the map shows, or out of reach.
+	 */
+	private async viewOf(mind:Mind<TCtx>, zoom:number, at?:string):Promise<{ home:Viewpoint; view:MapView; drawing?:MapDrawing } | undefined> {
+		const home = this.viewpoint(mind);
+		if (!home) {
+			return undefined;
+		}
+		const target = at === undefined || at.toLowerCase() === YOU ? undefined : idsOf(mind.persona.names)(at);
+		const center = target === undefined ? home.point : this.pointOf(target);
+		const isInReach = center && (target === undefined || distance(center, home.point) <= this.reach(mind));
+		const view = isInReach ? { ...mapView(center, home.axes, zoom, this._options), at: target } : undefined;
+		const drawing = view && await this._options.draw?.(mind.thinkThread(), view);
+		if (target !== undefined && (!view || (this._options.draw && !drawing))) {
+			throw new Error(`Your map shows no ${mind.persona.names.peek(target) ?? at}.`);
+		}
+		return view && { home, view, drawing };
+	}
+
+	/** How `mind` is shown the map ({@link MapOptions.form}). */
+	private formOf(mind:Mind<TCtx>):MapForm {
+		const form = this._options.form ?? MapForm.SVG;
+		return typeof form === 'function' ? form(mind.thinkThread()) : form;
+	}
+
 	/** Where `mind` looks from: its voice, else the middle of everyone it thinks for, or a gamemaster's vantage. */
 	protected viewpoint(mind:Mind<TCtx>):Viewpoint | undefined {
 		const id = mind.owner instanceof Gamemaster ? mind.owner.vantage : mind.thinkThread();
@@ -116,7 +205,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		return point && axes && id !== undefined ? { id, point, axes } : undefined;
 	}
 
-	private labelOf(mind:Mind<TCtx>, { id, label, kind }:Landmark):string {
+	private labelOf(mind:Mind<TCtx>, { id, label, kind }:Omit<Landmark, 'symbol'>):string {
 		const { names } = mind.persona;
 		const character = this.attached ? this.director.character(id) : undefined;
 		switch (label) {
@@ -134,6 +223,24 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		return world && poseOf(world, id)?.point;
 	}
 
+	/** Where on the map the middle of each part of the thing `id` lies, by the world's shapes of it; none where it gives none. */
+	protected partSpotsOf(id:string, axes:Axes):Vec[] {
+		const world = this.attached ? this.director.world : undefined;
+		const entity = world?.geometry && world.find(id);
+		const pose = entity === undefined ? undefined : world!.geometry!.getPose(entity);
+		const shapes = entity === undefined ? undefined : world!.geometry!.getShapes?.(entity);
+		if (!pose || !shapes?.length) {
+			return [];
+		}
+		return rectsOf(axes, pose, shapes).map(([west, south, east, north]) => [(west + east) / 2, -(south + north) / 2]);
+	}
+
+	/** How far the thing `id` reaches from its middle ({@link Pose.size}); 0 where the world does not say. */
+	protected sizeOf(id:string):number {
+		const world = this.attached ? this.director.world : undefined;
+		return (world && poseOf(world, id)?.size) ?? 0;
+	}
+
 	/** How far from itself `mind` may center the map. */
 	private reach(mind:Mind<TCtx>):number {
 		return this._options.reach?.(mind.thinkThread()) ?? this._options.far ?? DEFAULT_FAR;
@@ -141,6 +248,21 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	private get you():string {
 		return this._options.you?.trim() || DEFAULT_YOU_SYMBOL;
+	}
+
+	/** `see_map`'s answer as SVG: the map shown as text beside it. */
+	private async answerSVG(mind:Mind<TCtx>, zoom:number, at?:string):Promise<JsonValue | ShownAnswer> {
+		let look;
+		try {
+			look = await this.svgLook(mind, zoom, at);
+		}
+		catch (err) {
+			return { ok: false, zoom, reason: err instanceof Error ? err.message : String(err) };
+		}
+		if (!look) {
+			return { ok: false, zoom, reason: 'no map' };
+		}
+		return new ShownAnswer({ ok: true, zoom, ...Object.keys(look.about).length > 0 && { about: look.about } }, [{ type: 'text', text: look.svg }]);
 	}
 
 	private async answer(mind:Mind<TCtx>, zoom:number, at?:string):Promise<JsonValue | ShownAnswer> {

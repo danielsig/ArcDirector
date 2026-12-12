@@ -3,7 +3,7 @@ import type { Landmark, MapDrawing, MapView } from 'arc-director';
 import { HumanBody, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { CELL_SIZE } from '../world/constants';
-import { tileFill } from '../world/tile-fill';
+import { TILE_KINDS, tileFill } from '../world/tile-fill';
 import { markSymbol } from './map-marks';
 import { Bridge, BridgeLever } from '../kit/bridge/bridge';
 import { Chest } from '../kit/chests/chest';
@@ -50,7 +50,7 @@ export function drawMap(world:DemoWorld, who:string, { from, to, zoom, at }:MapV
 		const tile = world.terrain.tileAtWorld(from[0] + (column + 0.5) * CELL_SIZE, from[1] + (row + 0.5) * CELL_SIZE);
 		return tile ? tileFill(tile.def, tile.blocked, tile.height) : undefined;
 	}));
-	return { colors, landmarks: landmarksFor(world, who, zoom >= DETAIL_ZOOM) };
+	return { colors, landmarks: landmarksFor(world, who, zoom >= DETAIL_ZOOM), kinds: TILE_KINDS };
 }
 
 function landmarksFor(world:DemoWorld, who:string, detail:boolean):Landmark[] {

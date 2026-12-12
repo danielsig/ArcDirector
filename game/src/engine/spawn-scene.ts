@@ -12,6 +12,7 @@ import { loadSpritesheet } from '../render/spritesheet';
 import { bodyOf, type PlayerDef, type Scene } from '../scenes/scene';
 import { decodeGlyphChunk } from '../world/decode-glyph-chunk';
 import { spawnCamera, spawnNPC, spawnPlayer, spawnRaven, spawnRoom } from '../world/spawn';
+import { Snowfall } from '../render/Snowfall';
 
 /** The scene's purse, gear and name for the player. */
 function dressPlayer(world:DemoWorld, def:PlayerDef | undefined):void {
@@ -56,6 +57,7 @@ export function spawnScene(world:DemoWorld, scene:Scene):{ systems:GameObject; s
 	world.renderer?.applyLook(scene.look);
 	const systems = new GameObject('Systems', 'Systems');
 	systems.addComponent(WorldView, { ground: scene.ground, outskirts: scene.outskirts });
+	systems.addComponent(Snowfall);
 	return { systems, stream: systems.addComponent(ChunkStreamer) };
 }
 

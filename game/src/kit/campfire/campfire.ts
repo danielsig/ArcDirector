@@ -116,7 +116,7 @@ export class Campfire extends Chest {
 			prominent: true,
 			interactable: true,
 			movable: false,
-			note: what ? `${what} on the spit` : 'the spit is empty',
+			note: what ? `burning, ${what} on the spit` : 'burning',
 			state: { spit: what ?? 'empty' },
 			examine: (name, nameOf) => `${name} is a cooking fire with a spit over it${what ? `, ${nameOf(what)} roasting on it` : ', empty'}.`,
 		};

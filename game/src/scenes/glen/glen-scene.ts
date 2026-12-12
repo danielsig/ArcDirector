@@ -6,7 +6,7 @@ import { Celebrating, HumanBody } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
 import { Item } from '../../items/item-components';
 import type { GameHost } from '../../director/adapter';
-import { addHomeVerbs, BODY_VERBS, BUILDING_VERB_INSTRUCTIONS, GAME_VERBS, REST_VERBS } from '../../director/game-verbs';
+import { addHomeVerbs, BODY_VERBS, BUILDING_VERB_INSTRUCTIONS, GAME_VERBS, restVerbs } from '../../director/game-verbs';
 import { withReceived, type CharacterCtx, type SceneGoals } from '../../director/game-types';
 import { glenTheme } from '../../audio/songs';
 import { GLEN_LOOK } from '../../render/look';
@@ -433,7 +433,7 @@ The angler wants that mushroom, which the keeper sells for 10 gold. The angler s
 End condition: the bridge is down, the keeper has 10 gold, and the forager has eaten a cooked trout and the angler a mushroom, their favorite foods. After that they just live here: they eat what they carry when they are hungry and rest at home, the angler fishes from the chair on the bank, the keeper reads from a shelf of five books, and the forager looks over the mushrooms in the woods. The keeper lives in the Cottage, the angler in the Hut, and the forager came out of the forest and camps in a clearing in the woods.`,
 	hooks: { tick: checkBargain, mayThink, goals },
 	direct: (host, director) => director
-		.withRPG({ ...BODY_VERBS, ...REST_VERBS })
+		.withRPG({ ...BODY_VERBS, ...restVerbs(host) })
 		.withVerbs(addHomeVerbs)
 		.withDefaultKit({ verbs: [...FOLK_VERBS, 'fish'] })
 		.withMind({ skipStrategic: true, verbInstructions: BUILDING_VERB_INSTRUCTIONS })

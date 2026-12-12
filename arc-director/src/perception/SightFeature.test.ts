@@ -263,6 +263,27 @@ describe('what sight makes out', () => {
 			director.dispose();
 		});
 
+		it('tells what stands nearest a thing from it, hidden things and where it looks from too', async () => {
+			const director = await woods([]).connect();
+			const gm = director.gamemaster('Gm')!.mind!;
+			const sight = director.getSight()!;
+			assert.equal(sight.around(gm, { id: 'Gm' }, 'Oak', 3), 'Boulder 2 paces east, Column 2 paces west, Ada 4 paces south', 'nearest first, the hidden too');
+			assert.equal(sight.around(gm, { id: 'Gm' }, 'Woody', 3), 'Ada 2 paces north, Rocky 2 paces east, you 2 paces north', 'where it looks from too, itself as you');
+			assert.equal(sight.around(gm, { id: 'Gm' }, 'Nobody', 3), undefined);
+			director.dispose();
+		});
+
+		it('says what a thing is in, by the shapes of what holds it, before what stands nearest it', async () => {
+			const at:{ [id:string]:Vec } = { Gm: [0, 0], Field: [0, -4], Oak: [1, -4], Well: [0, -12] };
+			const director = await scene({ Gm: [0, 0] }, [{ id: 'Field', point: at.Field, tags: ['field'] }, { id: 'Oak', point: at.Oak, tags: ['tree'] }, { id: 'Well', point: at.Well, tags: ['well'] }])
+				.withSight({ notice: { tree: [{ when: 'true' }] } })
+				.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: at[String(id)] ?? [0, 0], facing: [0, -1] }), getShapes: (id) => (id === 'Field' ? [{ type: 'box', extent: [6, 6] }] : undefined) } })
+				.addGamemaster('Gm')
+				.connect();
+			assert.equal(director.getSight()!.around(director.gamemaster('Gm')!.mind!, { id: 'Gm' }, 'Oak', 2), 'in Field, you 5 paces south, Well 10 paces north');
+			director.dispose();
+		});
+
 		it('offers a gamemaster find only while its look hides something', async () => {
 			const director = await scene({ Gm: [0, 0] }, [{ id: 'Elm', point: [0, -4], tags: ['tree'] }])
 				.withSight({ notice: { tree: [{ when: 'true' }] } })

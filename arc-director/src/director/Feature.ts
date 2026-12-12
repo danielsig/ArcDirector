@@ -44,7 +44,9 @@ export interface FeatureTick {
  * words their headers, so the prompt reads the same whichever features fill it).
  */
 export interface PromptPart {
-	/** How the mind feels now, first in its prompt's changing part. */
+	/** A map of the land, first in its prompt's changing part, ahead of how it feels: a model takes its shapes from it best there. */
+	map?:string;
+	/** How the mind feels now, first in its prompt's changing part after the map. */
 	feeling?:string;
 	/** Lines for what was said and heard lately, under short-term memory. */
 	mentioned?:string;

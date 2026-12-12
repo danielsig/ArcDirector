@@ -6,6 +6,7 @@ import { PerfHistory } from './PerfHistory';
 import type { DemoChunk } from '../world/demo-chunk';
 import { GlyphTerrain } from '../world/GlyphTerrain';
 import type { Struck } from '../director/fight';
+import { Weather } from '../director/weather';
 
 /** Kindling hands back this game's world, chunks and terrain (`go.world`, `world.terrain`, `tileAtWorld`). */
 declare module '@arc-director/kindling' {
@@ -50,6 +51,8 @@ export class DemoWorld extends World {
 	public hudMessageTimestamp = 0;
 	public hudMessageLife = 3.2;
 	public playerImperceptible = false;
+	/** What the sky is doing (`Weather`): the `weather` dial sets it, and `Snowfall` draws snow while it is `snow`. */
+	public weather:Weather = Weather.Clear;
 	/** Body ids this player has damaged. A party that owns one treats the player as a rival. */
 	public playerHits = new Set<string>();
 	public arcDirectorOn = true;

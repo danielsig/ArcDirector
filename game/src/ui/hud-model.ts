@@ -184,6 +184,8 @@ export type HudThought = {
 	id:string;
 	name:string;
 	color:GoalColor;
+	/** The kind of judge thinking for the mind it shows as (`verifier`), or `''` for the mind's own thought. */
+	judge:string;
 	/** What started the thought (`rethink`, `heard speech`), or `''`. */
 	why:string;
 	/** The model's reasoning so far. */

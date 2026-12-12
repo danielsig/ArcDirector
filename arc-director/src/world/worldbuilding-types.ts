@@ -168,6 +168,13 @@ export interface SpawnKind {
 	maxCount?:number;
 	/** What the gamemaster that spawned it is told once, in its next thought (`Lights are costly to draw: place few, spread apart.`). */
 	afterSpawn?:string;
+	/**
+	 * What `spawn` may say of each one it adds: of a character, its `role` and `traits` (its identity), a `backstory` (a
+	 * pinned memory), a `feeling` (`withFeelings`); of a character or a thing that holds things (a chest), what it is
+	 * `carrying` (made from nothing, `withWorld` transfers). Any other is left out, and its maker told so; `carrying` is
+	 * refused.
+	 */
+	varies?:readonly PersonaPart[];
 }
 
 /** Whether one of `kind` called `id` at `pose`, made as `params` say, keeps what repels it and what it repels ({@link Repel}). */
@@ -211,11 +218,6 @@ export interface ThingKind extends SpawnKind {
  */
 export interface CharacterKind<TCtx = unknown> extends CharacterSpec<TCtx>, SpawnKind {
 	type:'character';
-	/**
-	 * What `spawn` may change of each one it adds, over this spec: `role` and `traits` (its identity), a `backstory` (a pinned
-	 * memory), a `feeling` (`withFeelings`), what it is `carrying` (made from nothing, `withWorld` transfers). Any other is left out, and its maker told so; `carrying` is refused.
-	 */
-	varies?:readonly PersonaPart[];
 }
 
 /**

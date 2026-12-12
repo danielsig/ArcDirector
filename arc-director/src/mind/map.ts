@@ -1,4 +1,4 @@
-/** Top-down maps for the `see_map` tool: what the host's land and landmarks are, drawn with a legend beside them. */
+/** Top-down maps for the `see_map` tool: what the host's land and landmarks are, drawn with a legend beside them, or as SVG. */
 
 import { isRecord } from '../json.js';
 import { sum } from '../utils/collections.js';
@@ -6,6 +6,7 @@ import { clamp } from '../utils/numbers.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import { groundAxes, type Axes } from '../world/axes.js';
 import { add, centroid, distance, dot, sub } from '../world/vec.js';
+import { colorOf } from './map-svg.js';
 import type { Vec } from '../world/world-types.js';
 
 /** What a map shows: the land from one corner to the other, at the zoom the mind asked for, 1 (close) to 0 (far). */
@@ -44,9 +45,23 @@ export interface Landmark {
 
 /** The host's answer to a {@link MapView}. */
 export interface MapDrawing {
-	/** The land's colors (`0x3d6e34`), row by row from the view's `from` corner, spread evenly over it however many there are. Nothing is off the map. */
+	/**
+	 * The land's colors (`0x3d6e34`), row by row from the view's `from` corner, spread evenly over it however many there
+	 * are. Nothing is off the map. A color's top byte is how smooth that tile is, from 0 (an SVG map keeps the corners its
+	 * tiles draw) to 127 (a corner rounded 4 tiles wide), each of its four corners as smooth as the smoothest tile there: `0x7f3a6a8a` is water at its smoothest.
+	 */
 	colors:readonly (readonly (number | undefined)[])[];
 	landmarks:readonly Landmark[];
+	/** What the land of each color is, in a word (`water`), as an SVG map names its areas; a color with none is named by its hex (`c3a6a8a`). */
+	kinds?:{ readonly [color:number]:string };
+}
+
+/** How a mind is shown the map. */
+export enum MapForm {
+	/** A picture with its legend beside it, for a model that sees. */
+	Picture = 'picture',
+	/** SVG text, for any model: the land's areas and every landmark, in paces. */
+	SVG = 'svg',
 }
 
 /**
@@ -62,7 +77,15 @@ export interface ServerCanvas {
 }
 
 export interface MapOptions {
-	draw:DrawMap;
+	/**
+	 * The land and its landmarks. Without it a picture shows nothing, and an SVG map shows each thing the mind knows by
+	 * name where the world says it is (`find`, `getPose`).
+	 */
+	draw?:DrawMap;
+	/** How `who` is shown the map. Default {@link MapForm.SVG}. */
+	form?:MapForm | ((who:string)=>MapForm);
+	/** Whether `who`, shown the map as SVG, has the whole of it in its prompt at every thought besides. Default: a gamemaster. */
+	isInPrompt?:(who:string)=>boolean;
 	/** How far the closest map (zoom 1) shows each way, in the world's units. Default 12. */
 	near?:number;
 	/** How far the farthest map (zoom 0) shows each way. Default 48. */
@@ -249,7 +272,7 @@ export async function drawMapPicture(frame:MapFrame, colors:MapDrawing['colors']
 	const edge = (i:number, count:number, start:number):number => Math.round((i / count - start) / frame.size * resolution);
 	colors.forEach((line, r) => line.forEach((color, c) => {
 		if (color !== undefined) {
-			ctx.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
+			ctx.fillStyle = `#${colorOf(color).toString(16).padStart(6, '0')}`;
 			const [x, y] = [edge(c, line.length, frame.x), edge(r, colors.length, frame.y)];
 			ctx.fillRect(x, y, edge(c + 1, line.length, frame.x) - x, edge(r + 1, colors.length, frame.y) - y);
 		}
