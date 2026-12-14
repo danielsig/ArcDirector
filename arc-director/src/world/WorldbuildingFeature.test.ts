@@ -198,9 +198,11 @@ describe('WorldbuildingFeature', () => {
 		assert.match(reason(await run('move(Nowhere, from=Well)')), /there is no Nowhere/);
 	});
 
-	it('lets only a gamemaster change the world, so many changes a thought', async () => {
-		const { run } = await meadow(undefined, { steps: 2 });
+	it('lets only a gamemaster change the world, or a step run by grant (an item\'s effect), so many changes a thought', async () => {
+		const { director, run } = await meadow(undefined, { steps: 2 });
 		assert.match(reason(await run('spawn(Bench, from=Well)', 'Mira')), /only a gamemaster/);
+		const mira = director.character('Mira')!;
+		assert.equal((await mira.perform(parseArcText('spawn(Chest, from=Well)', director.verbs)[0], mira.context(), true)).status, 'ok');
 		await run('spawn(Bench, from=Well)\nspawn(Bench, from=Well)');
 		assert.match(reason(await run('spawn(Bench, from=Well)')), /no more changes for now \(2 made\)/);
 	});
@@ -554,10 +556,35 @@ describe('WorldbuildingFeature', () => {
 		// An element holding the path, as a model may write it; a curve read into points along it.
 		assert.equal((await run('spawn(Hedge, svg="<path d=\'M -4 0 A 4 4 0 0 1 4 0\'/>", through=[Well, Gate])')).status, 'ok');
 		assert.ok(path().length > 8 && path().every(([x, y]) => Math.abs(Math.hypot(x, y) - 4) < 0.1 && y <= 0));
-		assert.match(reason(await run('spawn(Hedge, svg="along the north")')), /svg is not SVG path data/);
+		assert.match(reason(await run('spawn(Hedge, svg="along the north")')), /svg draws no line/);
+		// Other shapes a model may draw: a thin rect is the line down its middle, a line or a polyline is its points.
+		assert.equal((await run('spawn(Hedge, svg="<rect x=\'-3\' y=\'2\' width=\'6\' height=\'1\'/>")')).status, 'ok');
+		assert.deepEqual(path(), [[-3, 2.5], [3, 2.5]]);
+		assert.match(reason(await run('spawn(Lamp, svg="<rect x=\'8\' y=\'8\' width=\'1\'/>")')), /the box svg draws has no height/);
+		assert.equal((await run('spawn(Hedge, svg="<line x1=\'-3\' y1=\'5\' x2=\'3\' y2=\'5\'/>")')).status, 'ok');
+		assert.deepEqual(path(), [[-3, 5], [3, 5]]);
+		assert.equal((await run('spawn(Hedge, svg="<polyline points=\'-4,7 0,7 0,9\'/>")')).status, 'ok');
+		assert.deepEqual(path(), [[-4, 7], [0, 7], [0, 9]]);
 		assert.match(reason(await run('spawn(Hedge, svg="M 0 0 L 1 0 M 3 3 L 4 3")')), /one M/);
 		assert.match(director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section!, /- Hedge: through, svg\n/);
 		assert.deepEqual((await meadow(director.toJSON())).journal().map((s) => s.path), journal().map((s) => s.path));
+	});
+
+	it('fills a wide rect drawn in svg with a kind that has a width and depth, and runs it along any other line', async () => {
+		const { run, journal, at } = await meadow(undefined, { ground: true, kinds: { Pool: { type: 'thing', runsThrough: true, params: { width: 'number?', depth: 'number?' } } } });
+		const wide = '<rect x=\'4\' y=\'6\' width=\'6\' height=\'5\'/>';
+		const path = ():Vec[] | undefined => journal().at(-1)!.path;
+		assert.equal((await run(`spawn(Pool, svg="${wide}")`)).status, 'ok');
+		const { width, depth } = journal().at(-1)!.args;
+		assert.deepEqual([at('Pool1'), width, depth, path()], [[7, 8.5], 6, 5, undefined]);
+		assert.equal((await run('spawn(Pool, width=0, depth=0, svg="<rect x=\'-9\' y=\'6\' width=\'6\' height=\'5\'/>")')).status, 'ok');
+		assert.deepEqual([journal().at(-1)!.args.width, journal().at(-1)!.args.depth], [6, 5], 'a size of 0 is none asked for');
+		assert.equal((await run('spawn(Pool, svg="<rect x=\'-9\' y=\'2\' width=\'6\' height=\'1\'/>")')).status, 'ok');
+		assert.deepEqual(path(), [[-9, 2.5], [-3, 2.5]], 'a thin rect is a line');
+		assert.equal((await run('spawn(Pool, svg="M -9 -5 L -3 -5")')).status, 'ok');
+		assert.deepEqual(path(), [[-9, -5], [-3, -5]]);
+		assert.equal((await run(`spawn(Hedge, svg="${wide}")`)).status, 'ok');
+		assert.deepEqual(path(), [[4, 6], [10, 6], [10, 11], [4, 11], [4, 6]], 'what is only a line runs round its edge');
 	});
 
 	it('numbers what is called as a spot is, makes one of what runs through points, and says when sides cancel', async () => {
@@ -740,12 +767,14 @@ describe('WorldbuildingFeature', () => {
 		assert.equal(reason(await run('spawn(Lamp, count=2, formation=line, from=Well, toward=north, distance=9)')), 'made Lamp2, Lamp3');
 		assert.deepEqual(['Lamp2', 'Lamp3'].map(at), [[-3.5, -9], [3.5, -9]]);
 		// Both sides' repels count: a Brazier put 5 paces off a Lamp slides out to 6 paces edge to edge, and no farther than it must.
-		assert.equal(reason(await run('spawn(Brazier, from=Well, toward=south, distance=5)')), 'made Brazier1');
+		assert.match(reason(await run('spawn(Brazier, from=Well, toward=south, distance=5)')), /^made Brazier1 \(it stands \d paces \w+ of where you asked, to keep clear of Lamp1: to put it exactly there, move it with force=true\)$/);
 		const [x, z] = at('Brazier1')!;
 		assert.ok(Math.hypot(Math.max(Math.abs(x!) - 1, 0), Math.max(Math.abs(z!) - 1, 0)) >= 6 - 1e-6 && Math.hypot(x!, z! - 5) <= 3.5, `${x}, ${z}`);
 		assert.equal((await run('move(Lamp2, from=Lamp2)')).status, 'ok', 'it keeps nothing off itself');
-		assert.equal((await run('move(Lamp3, from=Lamp1, force=true)')).status, 'ok');
-		assert.deepEqual(at('Lamp3'), [0, 0], 'one forced goes exactly where asked');
+		assert.equal((await run('move(Lamp3, from=Lamp1, toward=east, distance=2, force=true)')).status, 'ok');
+		assert.deepEqual(at('Lamp3'), [2, 0], 'one forced goes exactly where asked');
+		assert.equal(reason(await run('move(Lamp3, from=Lamp1, force=true)')), 'on Lamp1: a Lamp can\'t stand on Lamp1 (change from=)');
+		assert.deepEqual(at('Lamp3'), [2, 0], 'but never over another');
 		assert.equal(reason(await run('spawn(Lamp, count=2, from=Well, force=true)')), 'force places one thing: leave out count');
 		// A scatter draws its spots again until they stand apart.
 		const scattered = await run('spawn(Brazier, count=2, formation=scatter, in=Field)');
@@ -754,11 +783,22 @@ describe('WorldbuildingFeature', () => {
 		assert.ok(points.length < 2 || Math.hypot(points[0]![0]! - points[1]![0]!, points[0]![1]! - points[1]![1]!) >= 4);
 	});
 
+	it('says how spacing is overridden where it keeps a thing off, and not where the thing would stand over another', async () => {
+		const { run, at } = await meadow(undefined, { kinds: { Lamp: { type: 'thing', tags: ['light'], repels: { light: 6 } } } });
+		await run('spawn(Lamp, from=Well)');
+		// A thing drawn as a box goes exactly there, or nowhere.
+		const near = (force:string):string => `spawn(Lamp, svg="<rect x='2' y='0' width='1' height='1'/>"${force})`;
+		assert.equal(reason(await run(near(''))), 'Lamp: too close to Lamp1, so it was not placed: against=[Lamp1, side] puts it touching that side, force=true puts it there anyway');
+		assert.equal(reason(await run(near(', as=Near, force=true'))), 'made Near');
+		assert.deepEqual(at('Near'), [2.5, 0.5]);
+		assert.equal(reason(await run('spawn(Lamp, svg="<rect x=\'-0.5\' y=\'-0.5\' width=\'1\' height=\'1\'/>")')), 'Lamp: on Lamp1: a Lamp can\'t stand on Lamp1 (change svg=)');
+	});
+
 	it('stands nothing in what keeps it off, and resizes what has a size alone, width and depth together', async () => {
 		const building = (across:number):ThingKind => ({ type: 'thing', tags: ['building'], repels: { building: 5 }, shapes: [{ type: 'box', extent: [across, across] }] });
 		const { run } = await meadow(undefined, { kinds: { Hall: building(10), Shed: building(2) } });
 		assert.equal(reason(await run('spawn(Hall, from=Well, toward=north, distance=3)')), 'made Hall1');
-		assert.equal(reason(await run('spawn(Shed, in=Hall1)')), 'Shed: a Shed can\'t stand in Hall1');
+		assert.equal(reason(await run('spawn(Shed, in=Hall1)')), 'Shed: a Shed can\'t stand in Hall1 (change in=)');
 		assert.equal((await run('spawn(Chest, in=Hall1)')).status, 'ok', 'what it does not keep off stands in it');
 		assert.equal(reason(await run('move(Hall1, width=4, depth=4)')), 'Hall1 has no size to change');
 		assert.equal(reason(await run('move(Field, width=4)')), 'width and depth go together, both in cells');
@@ -808,6 +848,13 @@ describe('WorldbuildingFeature', () => {
 		await run('spawn(Chest, against=Bench1)\nspawn(Chest, from=Bench1, against=north)\nspawn(Chest, against=[Bench1, west])\nspawn(Chest, in=Field, against=south)');
 		// Touching the Bench's edge, and the Field's south edge from inside (20 paces deep).
 		assert.deepEqual(['Chest1', 'Chest2', 'Chest3', 'FieldChest1'].map(at), [[1, -4], [0, -5], [-1, -4], [0, 9.5]]);
+		// A side named along with the place it is in means that side from inside. A thing moved against a side of a place
+		// it fits in goes inside too. To stand outside a place, it is put by= it.
+		await run('spawn(Chest, as=Kept, in=Field, against=[Field, north])');
+		assert.deepEqual(at('Kept'), [0, -9.5]);
+		await run('dig(Bakery, width=6, depth=6, from=Well, toward=north, distance=2)\nspawn(Chest, as=Inner, from=Well)\nmove(Inner, against=[Bakery, south])\nspawn(Chest, as=Outer, by=Bakery, toward=south)');
+		const south = at('Bakery')![1]! + 3;
+		assert.ok(at('Inner')![1]! < south && at('Outer')![1]! > south, 'inside its south edge, and outside it');
 		assert.match(reason(await run('spawn(Chest, against=north)')), /north is a side of what/);
 		assert.match(reason(await run('spawn(Chest, against=[Bench1, Well])')), /against takes a thing, a side, or a thing and its side/);
 		assert.match(reason(await run('spawn(Chest, against=[north, Bench1])')), /against takes a thing, a side, or a thing and its side/);
@@ -824,6 +871,21 @@ describe('WorldbuildingFeature', () => {
 		await run('spawn(Bench, as=Edge, from=Well, toward=north, distance=9)\nspawn(Chest, count=4, formation=scatter, paces=4, from=Edge)');
 		assert.equal(journal().at(-1)!.poses!.length, 4);
 		assert.ok(journal().at(-1)!.poses!.every(({ point: [, z] }) => z >= -10));
+	});
+
+	it('tries the other sides of what a thing is against only where no side of it is said', async () => {
+		const { run, craft } = await meadow();
+		await run('spawn(Bench, from=Well, toward=north, distance=4)');
+		const tried:string[] = [];
+		craft.settle = ({ point }) => {
+			tried.push(point.join());
+			return 'taken';
+		};
+		await run('spawn(Chest, by=Bench1, against=[Well, south])');
+		assert.equal(tried.length, 1);
+		tried.length = 0;
+		await run('spawn(Chest, by=[Well, south], against=Bench1)');
+		assert.equal(new Set(tried).size, 4, 'each side of the Bench');
 	});
 
 	it('puts a thing where the game settles it, and a replay where it stood, though what it was put by is gone', async () => {
@@ -847,6 +909,15 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual(seen().slice(1, 2), ['Bench1']);
 		await run('move(Bench1, in=Chest1)');
 		assert.deepEqual(seen().slice(1, 2), ['Bench1 Chest1 in']);
+	});
+
+	it('shows a builder what each thing it made cuts through, but not what is set on it or put beside it', async () => {
+		const { director, run, world } = await meadow();
+		await run('spawn(Bench, from=Well, toward=north, distance=4)\nspawn(Chest, as=Lid, on=Bench1)\nspawn(Chest, as=Jammed, from=Bench1, distance=0, force=true)\nspawn(Chest, as=Beside, by=Bench1)');
+		const ids = ['Bench1', 'Lid', 'Jammed', 'Beside'];
+		const notes = director.getWorldbuilding()!.seen({ id: 'Gamemaster' }, 'Gamemaster', ids.map((id) => ({ id, point: world.getPose(id)!.point, tags: [] })))
+			.map((o) => `${o.id}: ${o.note ?? ''}`);
+		assert.deepEqual(notes, ['Bench1: cuts through Jammed', 'Lid: ', 'Jammed: cuts through Bench1', 'Beside: ']);
 	});
 
 	it('turns what it puts down to face sides, things, a turn from them, or its back to a thing', async () => {
@@ -916,7 +987,7 @@ describe('WorldbuildingFeature', () => {
 			'- Tree: age 1 to 300, size small|large',
 			'- Guard (a character)',
 			'Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name (a cabin is a House) and say what you made; if none is, say so and build nothing.',
-			'To build something that runs through points along a shape (a wall, a road), first work out its path as SVG from the map, as a coder would; then put that d in spawn\'s svg arg.',
+			'To put something exactly where it goes, first work it out as SVG from the map, as a coder would: a path d for what runs along a shape (a wall, a road), a <rect> for anything else; then put it in spawn\'s svg arg.',
 		].join('\n'));
 		assert.equal(director.getDials()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section, [
 			'Dials you can tune (now, and what each takes; watches read them by name):',

@@ -16,7 +16,7 @@ import { GUARDED_VERBS, type JudgeVerb } from './judge-verbs.js';
  * How a guard answers. What a part does once it runs is not its to judge: the game turns down what cannot work, and a
  * Verifier checks the work, so a guard that weighs either turns good work down on a guess.
  */
-const GUARD_HOW = 'reject(part, why) only a part that breaks a rule, or does harm that cannot be taken back; else approve(). A part may use what the steps before it make. Whether it works, or does all that was asked, is not yours to judge: the game turns down what cannot work, and the work is checked once it has run.';
+const GUARD_HOW = 'reject(part, why) only a part that breaks a rule, or does harm that cannot be taken back; else approve(). Taking away or changing what was built is no such harm: it can be built again. A part may use what the steps before it make. Whether it works, does all that was asked, or makes true what it says it will, is not yours to judge: the game turns down what cannot work, and the work is checked once it has run.';
 
 export interface GuardOptions<TCtx = unknown> extends JudgeOptions<TCtx> {
 	/** The verbs whose steps it reads before they start. Default {@link GUARDED_VERBS}. */

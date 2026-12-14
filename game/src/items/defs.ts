@@ -660,16 +660,18 @@ export function getDef(defID:string):ItemDef {
 
 /**
  * A new def for the item `name` (`CursedStaff`: `cursed_staff`, called `Cursed staff`), made as def `like` is; one made
- * so before under that name is replaced. Its id, and what takes it away again, putting back the one it replaced; none
- * where an item of the game's own has that id.
+ * so before under that name is replaced. Its id, after `prefix`, and what takes it away again, putting back the one it
+ * replaced; none where an item of the game's own has that id without the prefix.
  */
-export function makeDefLike(like:string, name:string):{ id:string; undo:()=>void } | undefined {
+export function makeDefLike(like:string, name:string, prefix = ''):{ id:string; undo:()=>void } | undefined {
 	const words = wordsOf(name);
-	const id = words.replaceAll(' ', '_');
-	const before = ITEM_DEFS[id];
-	if (before && !before.like) {
+	const plain = words.replaceAll(' ', '_');
+	const own = ITEM_DEFS[plain];
+	if (own && !own.like) {
 		return undefined;
 	}
+	const id = prefix + plain;
+	const before = ITEM_DEFS[id];
 	const model = getDef(like);
 	ITEM_DEFS[id] = { ...structuredClone(model), id, name: upperFirst(words), like: model.like ?? like };
 	return { id, undo: () => {

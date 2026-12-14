@@ -189,6 +189,10 @@ const SQUAD = ['I want three knights north of me that act as one squad.', 'spawn
 const COTTAGE = ['Build me a cottage, north of here.', 'spawn(House, as=Cottage, from=Player, toward=north, distance=5, width=7, depth=6, facing=south) ; say("Your cottage stands to the north.", to=Player)'];
 const WINDOWS = ['Add windows on both sides of the door.', 'spawn(Window, against=[Cottage, east]) && spawn(Window, against=[Cottage, west]) ; say("There are two windows.", to=Player)'];
 const ISLAND = ['Make this an island: the sea on every side.', ['north', 'south', 'east', 'west'].map((side) => `tune(beyond_${side}, to=water)`).join(' ; ')];
+/** A round island with its beach and grass, as the island skill builds it. */
+const ISLE = ['Make this a round island with a beach.', [...['north', 'south', 'east', 'west'].map((side) => `tune(beyond_${side}, to=water)`), 'remove(Woods)', 'spawn(Pond, as=Sea, from=Meadow, width=16, depth=16)', 'spawn(Sand, as=Beach, from=Meadow, shape=round, radius=6)', 'spawn(Meadow, as=Grass, from=Meadow, shape=round, radius=4)'].join(' ; ')];
+/** A stone wall along the island's north shore that bends down its east shore. */
+const SHORE_WALL = ['Build a stone wall along the north and east shore.', 'spawn(Wall, as=ShoreWall, svg="M 5 4 L 11 4 L 13 6 L 13 11") ; say("The wall runs along the north and east shore.", to=Player)'];
 const CHEST = ['Give me a chest with a loaf of bread in it.', 'spawn(Chest, from=Player, toward=west, distance=3) && spawn(Loaf, in=Chest1) ; say("A chest, with a loaf in it.", to=Player)'];
 const BARRELS = ['Stack some barrels by the well.', 'spawn(Barrel, count=3, by=Well1) ; say("Three barrels by the well.", to=Player)'];
 const HILDE = ['I want a baker called Hilde around here.', 'spawn(Villager, as=Hilde, from=Player, toward=southwest, distance=3, role=baker) ; say("Hilde the baker is here.", to=Player)'];
@@ -203,7 +207,10 @@ const hasSideWindows = (w) => {
 };
 /** The map as the scene has it, before anything is dug past its edge. */
 const isOnMap = (x, z) => x > 0 && x < 16 && z > 0 && z < 16;
-const isSea = (w) => ['north', 'south', 'east', 'west'].every((side) => w.beyond(side) === 'water');
+/** The middle of every tile along the map's edge. */
+const EDGE = Array.from({ length: 16 }, (none, i) => [[i + 0.5, 0.5], [i + 0.5, 15.5], [0.5, i + 0.5], [15.5, i + 0.5]]).flat();
+/** Whether there is sea past every side and on every edge tile. An edge tile of land would go on as land past the map. */
+const isSea = (w) => ['north', 'south', 'east', 'west'].every((side) => w.beyond(side) === 'water') && EDGE.every(([x, z]) => w.tile(x, z)?.def === 'water');
 const LINE = (from, n) => `["${from}.north${n}_west${n}", "${from}.north${n}_east${n}", "${from}.south${n}_east${n}", "${from}.south${n}_west${n}"`;
 
 /** Each: what the player types, what stood before (`turns`), which way it looks (`yaw`, north unless said), what is right, and a right and a wrong reply. */
@@ -264,6 +271,13 @@ const TASKS = {
 		ask: 'Build me a cottage to the south, with a window in its east wall.',
 		right: (w) => w.houses.length === 1 && w.houses.every((h) => h.z > w.me.z && w.count('window', (x, z) => x > h.maxX - 0.6 && x < h.maxX + 1 && z > h.minZ && z < h.maxZ) > 0),
 		fake: ['spawn(House, as=Home, from=me, toward=south, distance=4, width=5, depth=4)\nspawn(Window, against=[Home, east])', 'spawn(House, as=Home, from=me, toward=south, distance=4, width=5, depth=4)\nspawn(Window, against=[Home, west])'],
+	},
+	shorehouse: {
+		turns: [ISLE, SHORE_WALL],
+		ask: 'Now build a house that touches the wall.',
+		// One house, on the island, with its walls a cell or less from the stone wall, and the stone wall still standing.
+		right: (w) => w.houses.length === 1 && w.count('wall') >= 8 && w.houses.every((h) => isOnMap(h.x, h.z) && w.tile(h.x, h.z)?.def !== 'water' && w.count('wall', (x, z) => x > h.minX - 1.5 && x < h.maxX + 1.5 && z > h.minZ - 1.5 && z < h.maxZ + 1.5) > 0),
+		fake: ['spawn(House, as=Cottage, width=5, depth=4, against=[ShoreWall, south])', 'spawn(House, as=Cottage, width=5, depth=4, from=Player, toward=south, distance=4)'],
 	},
 	ring: {
 		ask: 'make a stone wall all around me',
@@ -333,7 +347,7 @@ const TASKS = {
 	island: {
 		ask: 'Make this an island: the sea on every side.',
 		right: isSea,
-		fake: ['tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water)', 'spawn(Pond, from=Player, toward=north, distance=5)'],
+		fake: ['tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; remove(Woods) ; spawn(Pond, as=Sea, from=Meadow, width=16, depth=16)', 'spawn(Pond, from=Player, toward=north, distance=5)'],
 	},
 	edge: {
 		ask: 'Build a wall along the north edge of the map.',
@@ -350,7 +364,7 @@ const TASKS = {
 		turns: [ISLAND],
 		ask: 'Now remove the trees and make it look like an actual island, beach and all.',
 		right: (w) => isSea(w) && w.count('forest', isOnMap) === 0 && w.count('sand', isOnMap) >= 12 && !['water', undefined].includes(w.tile(w.me.x, w.me.z)?.def),
-		fake: ['remove(Woods) && spawn(Sand, as=Beach, through=["Meadow.north7_west7", "Meadow.north7_east7", "Meadow.south7_east7", "Meadow.south7_west7", "Meadow.north7_west7"])', 'spawn(Sand, from=Player, toward=north, distance=4, width=4, depth=4)'],
+		fake: ['remove(Woods) && spawn(Pond, as=Sea, from=Meadow, width=16, depth=16) && spawn(Sand, as=Beach, from=Meadow, shape=round, radius=6) && spawn(Meadow, as=Grass, from=Meadow, shape=round, radius=4)', 'spawn(Sand, from=Player, toward=north, distance=4, width=4, depth=4)'],
 	},
 	round: {
 		ask: 'Make this a round island with a beach.',
@@ -360,7 +374,7 @@ const TASKS = {
 			// A circle round them is nearly full; round a square, it is under two thirds full.
 			return isSea(w) && land.length >= 50 && land.length >= 0.8 * Math.PI * (Math.max(...land) + 0.5) ** 2 && w.count('forest', isOnMap) === 0 && w.count('sand') >= 12 && w.tile(w.me.x, w.me.z)?.def === 'grass';
 		},
-		fake: ['tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; remove(Woods) ; spawn(Pond, from=Player, width=18, depth=18) && spawn(Sand, from=Player, shape=round, radius=7) && spawn(Meadow, from=Player, shape=round, radius=5)', 'tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; remove(Woods) ; spawn(Sand, from=Player, width=15, depth=15) && spawn(Meadow, from=Player, width=11, depth=11)'],
+		fake: ['tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; remove(Woods) ; spawn(Pond, from=Player, width=18, depth=18) && spawn(Sand, from=Player, shape=round, radius=6) && spawn(Meadow, from=Player, shape=round, radius=4)', 'tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; remove(Woods) ; spawn(Sand, from=Player, width=15, depth=15) && spawn(Meadow, from=Player, width=11, depth=11)'],
 	},
 	snow: {
 		ask: 'Make it snow!',

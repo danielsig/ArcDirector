@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it, type TestContext } from 'node:test';
 import { ArcDirector, showNamingText, type MadeItem, type ModelProvider } from 'arc-director';
+import { forgetMadeDefs, ITEM_DEFS, makeDefLike } from '../items/defs';
 import { ArenaSim } from './ArenaSim';
 
 /** Every director's models a fake whose every thought is one blow at the nearest foe. */
@@ -39,5 +40,22 @@ describe('ArenaSim', () => {
 		assert.deepEqual(await fight(7), first);
 		assert.ok(first.blows.length > 4, first.blows.join('; '));
 		assert.equal(first.won.length, 1, 'one of them wins');
+	});
+
+	it('makes a trial\'s item apart from the game\'s of the same name, and from another trial\'s', async (t) => {
+		fakeModels(t);
+		makeDefLike('iron_sword', 'FlameSword');
+		const before = { ...ITEM_DEFS };
+		const sim = new ArenaSim(['iron_sword', 'shaman_staff', 'short_bow']);
+		const stage = (like:string) => sim.stage('arena', { name: 'FlameSword', like, behavior: { effects: {} } } satisfies MadeItem, 1);
+		const [staff, bow] = [await stage('ShamanStaff'), await stage('ShortBow')];
+		const likes = ():(string | undefined)[] => Object.values(ITEM_DEFS).filter((def) => def.name === 'Flame sword').map((def) => def.like);
+		assert.equal(ITEM_DEFS.flame_sword, before.flame_sword);
+		assert.deepEqual(likes(), ['iron_sword', 'shaman_staff', 'short_bow']);
+		staff.dispose?.();
+		assert.deepEqual(likes(), ['iron_sword', 'short_bow'], 'the other trial keeps its own');
+		bow.dispose?.();
+		assert.deepEqual(ITEM_DEFS, before);
+		forgetMadeDefs();
 	});
 });

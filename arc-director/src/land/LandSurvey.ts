@@ -3,6 +3,7 @@ import type { VerbDef } from '../arc/stock-verbs.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { ModelChat } from '../director/ModelSlots.js';
 import type { JsonSchemaResponseFormat } from '../inference/provider.js';
+import { orList } from '../text.js';
 import { extractJson, isRecord, type JsonValue } from '../json.js';
 import { pacesToward } from '../perception/sight.js';
 import { basicPluralize } from '../perception/stringifiers.js';
@@ -13,8 +14,8 @@ import { poseOf } from '../world/lookup.js';
 import { areaGround, Ground, type GroundNames } from '../world/points.js';
 import { areaShape, rectsOf, type Footing } from '../world/placement.js';
 import { RESERVED_TAGS, type HostWorld, type Outcome, type Vec } from '../world/world-types.js';
-import type { BuildStep, IsClear, Repel, Worldbuilding } from '../world/worldbuilding-types.js';
-import { Border, On, type GroundFacts, type LandArea, type LandKind, type LandLine, type LandOptions, type LandSite, type LandZone } from './land-types.js';
+import { Travel, type BuildStep, type IsClear, type Repel, type Worldbuilding } from '../world/worldbuilding-types.js';
+import { Border, LINE_KINDS, On, WATER, type GroundFacts, type LandArea, type LandKind, type LandLine, type LandOptions, type LandSite, type LandZone } from './land-types.js';
 import { LandPlan } from './LandPlan.js';
 import { isEqual, mapValues, uniq } from '../utils/collections.js';
 
@@ -33,9 +34,6 @@ const LINE_REACH = 8;
 /** Paces apart the points off a place a refused `zone` offers in its stead are tried at, and how far out they go. */
 const SPOT_STEP = 10;
 const SPOT_REACH = 100;
-
-/** The ground fact (`GroundFacts`) where a river may end. */
-const WATER = 'water';
 
 /** How many grid zones a gamemaster is shown the lots of. */
 const LOT_ZONES = 6;
@@ -89,9 +87,11 @@ export interface LandSurveyDeps {
 	isClear:IsClear;
 	/**
 	 * Whether something built stands within `reach` paces of the straight way from `from` to `to`, of the world (of
-	 * `from` alone where they are one point): a road and a river go round it.
+	 * `from` alone when both are the same point). A river goes round what is built.
 	 */
 	isBuiltAlong:(from:Vec, to:Vec, reach:number)=>boolean;
+	/** The points of a way to walk from the place `from` to the place `to` in `world`, `width` paces wide, or why there is none. */
+	findWalkway:(world:HostWorld<unknown>, from:string, to:string, width:number)=>Vec[] | NamingText;
 }
 
 /** A plan's zones by name and its lines, as they stood. */
@@ -114,9 +114,9 @@ export interface LandLaid extends Outcome {
  * number (from 1 up, the nearest first), and keeps its name for good, saves included, so a name in a conversation keeps
  * its landmark. Landmarks and zones are places the other world-building verbs put things by, as they do by a thing
  * ({@link find}); `zone`, `road` and `river` take any such place in turn: a zone grows from a landmark's site or the cell
- * holding any other place, and a road or a river runs to a landmark or the site nearest any other place. A road goes
- * round what is built, and is refused where no way goes round or its ends share a site; a river is kept off what is
- * built where it can be. A grid zone's lots are places too, each the rectangle it covers; one built on by hand ({@link setHandBuilt}) takes no fill.
+ * holding any other place, and a river runs to a landmark or the site nearest any other place. A road runs right up to
+ * each of its two places, the way one would walk between them ({@link LINE_KINDS}), round what is built. It is refused
+ * when no way goes round. A river is kept off what is built where it can be. A grid zone's lots are places too, each the rectangle it covers; one built on by hand ({@link setHandBuilt}) takes no fill.
  */
 export class LandSurvey implements GroundNames {
 	private readonly _options:LandSurveyOptions;
@@ -477,14 +477,23 @@ export class LandSurvey implements GroundNames {
 	}
 
 	/**
-	 * Why a `road` or a `river` cannot run as its args say, or nothing, with the sites it runs through kept in it: from
-	 * `a` to `b`, by `past` on the way when it names one. A river takes no step up.
+	 * Why a `road` or a `river` cannot run as its args say, or undefined, with the way it runs then kept in the step. How
+	 * the way is found depends on what the line is for ({@link LINE_KINDS}). A line to walk on follows the points found for
+	 * it. Any other runs over the sites from `a` to `b`, by `past` when it names one, and never up a step.
 	 */
 	private readLine(step:BuildStep, world:HostWorld<unknown>):NamingText | undefined {
 		const { verb, args } = step;
 		const ends = [args.a, args.b].map(String);
 		if (ends[0] === ends[1]) {
 			return `a ${verb} joins two places: name another`;
+		}
+		if (LINE_KINDS[verb as keyof typeof LINE_KINDS].travel === Travel.Walk) {
+			const way = this._deps.findWalkway(world, ends[0]!, ends[1]!, this._options.lineWidth ?? 1);
+			if (!Array.isArray(way)) {
+				return way;
+			}
+			step.points = way.map((point) => this.toPlan(point).map((v) => v + 0));
+			return undefined;
 		}
 		const past = str(args.past);
 		const words = [ends[0], ...past === undefined ? [] : [past], ends[1]];
@@ -497,34 +506,16 @@ export class LandSurvey implements GroundNames {
 		if (lost !== undefined) {
 			return `there is no place ${lost}`;
 		}
-		const rise = verb === On.River ? 0 : Infinity;
-		const toll = verb === On.River ? undefined : (from:number, to:number):number => this.builtToll(from, to);
 		let way:number[] = [];
 		for (const stop of stops.slice(1)) {
-			const leg = this._plan.route(way.length > 0 ? [way.at(-1)!] : stops[0]!, stop!, (point) => this.groundAt(point).height, rise, toll);
+			const leg = this._plan.route(way.length > 0 ? [way.at(-1)!] : stops[0]!, stop!, (point) => this.groundAt(point).height, 0);
 			if (leg.length === 0) {
-				return `no way ${rise === 0 ? 'downhill ' : ''}from ${ends[0]}${past === undefined ? '' : ` past ${past}`} to ${ends[1]}${toll ? ' round what is built' : ''}`;
+				return `no way downhill from ${ends[0]}${past === undefined ? '' : ` past ${past}`} to ${ends[1]}`;
 			}
 			way = [...way, ...leg.slice(way.length > 0 ? 1 : 0)];
 		}
-		if (verb === On.Road && way.length < 2) {
-			return `${ends[0]} and ${ends[1]} are too near for a road, which joins places far apart: lay a path between them on the ground`;
-		}
-		step.sites = verb === On.River ? this.runOn(way) : way;
+		step.sites = this.runOn(way);
 		return undefined;
-	}
-
-	/**
-	 * A road's toll for the step from site `from` to `to`: shut where it passes something built, so it goes round,
-	 * else nothing. Within zones it is free: a road there runs along the streets, not between the sites.
-	 */
-	private builtToll(from:number, to:number):number {
-		const [a, b] = [from, to].map((id) => this._plan.getSite(id).point);
-		if (this._plan.at(a).zone !== undefined && this._plan.at(b).zone !== undefined) {
-			return 0;
-		}
-		const reach = (this._options.lineWidth ?? 1) / 2 + 0.5;
-		return this._deps.isBuiltAlong(this.toWorld(a), this.toWorld(b), reach) ? Infinity : 0;
 	}
 
 	/**
@@ -689,7 +680,8 @@ function lay(plan:LandPlan, { verb, args, sites = [], points = [] }:BuildStep):v
 		plan.zone({ name: String(args.name), kind: String(args.kind), size: String(args.size), ...sites.length > 0 ? { at: sites } : {}, ...points.length > 0 ? { points } : {}, ...parent ? { in: parent } : {}, ...border ? { border } : {} });
 	}
 	else {
-		plan.line({ on: verb === On.River ? On.River : On.Road, from: String(args.a), to: String(args.b), sites });
+		const ends = { from: String(args.a), to: String(args.b) };
+		plan.line(verb === On.River ? { on: On.River, ...ends, sites } : { on: On.Road, ...ends, points });
 	}
 }
 
@@ -709,11 +701,6 @@ function namesFormat(count:number):JsonSchemaResponseFormat {
 /** The smallest area holding all of `areas`. */
 function spanOf(areas:readonly LandArea[]):LandArea {
 	return { min: [0, 1].map((k) => Math.min(...areas.map((area) => area.min[k]))), max: [0, 1].map((k) => Math.max(...areas.map((area) => area.max[k]))) };
-}
-
-/** `a, b or c`. */
-function orList(words:readonly string[]):string {
-	return [words.slice(0, -1).join(', '), words.at(-1)].filter(Boolean).join(' or ');
 }
 
 const str = (value:JsonValue | undefined):string | undefined => (typeof value === 'string' && value ? value : undefined);

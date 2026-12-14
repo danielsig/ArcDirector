@@ -178,6 +178,9 @@ export type HudInspect = {
 /** How a thought on a slate stands: being written, chosen, ended by an error, or cut short by a newer thought. */
 export type SlateState = 'writing' | 'done' | 'failed' | 'dropped';
 
+/** A judge's verdict: all approved, something turned down or sent back, or neither (criteria written, or not done yet). */
+export type Verdict = 'approved' | 'rejected' | '';
+
 /** A mind's thought, as it stands: on a slate, and in the AI log. */
 export type HudThought = {
 	seq:number;
@@ -186,6 +189,7 @@ export type HudThought = {
 	color:GoalColor;
 	/** The kind of judge thinking for the mind it shows as (`verifier`), or `''` for the mind's own thought. */
 	judge:string;
+	verdict:Verdict;
 	/** What started the thought (`rethink`, `heard speech`), or `''`. */
 	why:string;
 	/** The model's reasoning so far. */

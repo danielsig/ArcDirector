@@ -35,6 +35,10 @@ export interface JudgeCaseDeps<TCtx> {
 	toolRounds:number;
 	/** Most tokens it reasons before each answer; 0 for none. */
 	reasoningBudget:number;
+	/** How many tokens it reasons before it is told to wrap up, under `reasoningBudget`. Undefined: it is never told. */
+	reasoningWrapUpAt?:number;
+	/** The line it is told when it must wrap up its reasoning. */
+	reasoningWrapUpLine?:string;
 	format:ArcFormat;
 	run:ModelRun;
 	priority:number;
@@ -146,7 +150,7 @@ export class JudgeCase<TCtx = unknown> {
 				tools: format !== 'text' || offered.length === 0 ? undefined : offered,
 				toolChoice: format !== 'text' || offered.length === 0 ? undefined : 'auto',
 				enableReasoning: reasons,
-				...reasons ? { reasoningBudget: this._deps.reasoningBudget } : {},
+				...reasons ? { reasoningBudget: this._deps.reasoningBudget, reasoningWrapUpAt: this._deps.reasoningWrapUpAt, reasoningWrapUpLine: this._deps.reasoningWrapUpLine } : {},
 				signal,
 			});
 			// The reasoning budget cut its reasoning short: it answers from it, without reasoning again.

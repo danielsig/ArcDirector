@@ -385,13 +385,14 @@ async function doAttack(host:GameHost, call:Call, verb:string, name:string, lock
 	if (!blow.landed && 'result' in blow && blow.result.status === 'ok') {
 		target.getComponent(CharacterPose)?.dodge.from(ctx.character.transform.position, flight);
 	}
+	// The step's value is whom it went for, also when the fighter picked the foe itself.
 	if ('result' in blow) {
-		return blow.result;
+		return { ...blow.result, value: dest };
 	}
 	if (flight > 0) {
 		await new Promise<void>((arrived) => ctx.world.after(flight, arrived));
 	}
-	return blow.lands();
+	return { ...blow.lands(), value: dest };
 }
 
 /** A fire spell cast at something that burns: walk into range, cast, and it goes up in flames. */
@@ -415,7 +416,7 @@ async function burnWith(host:GameHost, call:Call, attack:{ name:string; spec:Att
 	// It catches once the fireball lands: as long as one takes to fly the spell's whole reach, so never before.
 	await new Promise<void>((landed) => ctx.world.after(attack.spec.range / FIREBALL_SPEED, landed));
 	fuel.burning = true;
-	return { status: 'ok', verb: attack.name, reason: 'ignited' };
+	return { status: 'ok', verb: attack.name, reason: 'ignited', value: idOf(target) };
 }
 
 /**

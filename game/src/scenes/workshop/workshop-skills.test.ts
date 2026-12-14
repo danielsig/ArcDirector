@@ -106,6 +106,15 @@ describe('workshop skills', () => {
 		assert.equal(world.terrain.tileAtWorld(archer.x, archer.z)?.height, 4, 'up on the top');
 	});
 
+	it('build walls as their example says: a paddock with a gate, and a lodge in the corner of a bent wall', async () => {
+		const { director, world } = await workshop('Player');
+		addPlayer(world);
+		const walls = await director.gamemaster('Gamemaster')!.enact(parseArcText(WORKSHOP_SKILLS.walls.example!, director.verbs));
+		assert.equal(walls.status, 'ok', showNamingText(walls.reason ?? ''));
+		const [player, lodge] = [findObject(world, 'Player')!, findObject(world, 'LodgeDoor')!].map((go) => go.transform.position);
+		assert.ok(lodge.z < player!.z && lodge.x > player!.x - 1, `in the corner north and east of the Player: ${lodge.x}, ${lodge.z}`);
+	});
+
 	it('build a castle as its example says: a keep of several rooms and a tower in each north corner, all inside the wall', async () => {
 		const { director, world } = await workshop('Player');
 		addPlayer(world);
@@ -147,6 +156,36 @@ describe('workshop skills', () => {
 		assert.equal((await run('spawn(Wall, as=Ring, through=["me.west150_north60", "me.west150_south60", "me.west260_south60", "me.west260_north60", "me.west150_north60"])')).status, 'ok');
 		const walled = await run('road(me.south150, me.west205)');
 		assert.match(showNamingText(walled.reason ?? ''), /no way from Player.south150 to Player.west205 round what is built/);
+	});
+
+	it('lay a road and a path up to a house a few paces off, round its wall and over the land laid there', async () => {
+		const { director, world } = await workshop('Player', DEMO_LAND);
+		addPlayer(world);
+		const run = async (text:string):Promise<string> => {
+			const done = await director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs));
+			return done.status === 'ok' ? 'ok' : showNamingText(done.reason ?? '');
+		};
+		assert.equal(await run('remove(Woods) ; spawn(Pond, as=Sea, width=16, depth=16, from=Meadow) ; spawn(Sand, as=Beach, shape=round, radius=7, from=Meadow) ; spawn(Meadow, as=Grass, shape=round, radius=5, from=Meadow)'), 'ok');
+		assert.equal(await run('spawn(House, as=Hut, svg="<rect x=\'5\' y=\'4\' width=\'6\' height=\'5\'/>", facing=[south])'), 'ok');
+		const cells = (def:string):string[] => world.terrain.chunks.flatMap((chunk) => chunk.tiles.flatMap((tile, i) => {
+			const { tx, tz } = chunk.tileCoord(i % chunk.size, Math.floor(i / chunk.size));
+			return tile.def === def ? [`${tx},${tz}`] : [];
+		}));
+		const planks = cells('plank');
+		const { x, z } = findObject(world, 'HutDoor')!.transform.position;
+		const step = `${Math.floor(x)},${Math.floor(z) + 1}`;
+		director.getWorldbuilding()!.markUndo();
+		assert.equal(await run('road(HutDoor, Player.south5)'), 'ok');
+		assert.ok(cells('floor').includes(step), `paved at the door ${step}: ${cells('floor').join(' ')}`);
+		assert.deepEqual(cells('plank'), planks, 'the house stands as it did');
+		director.getWorldbuilding()!.undo();
+		assert.deepEqual(cells('floor'), [], 'the grass is back');
+		assert.equal(await run('spawn(Paving, as=Path, through=[Player.south5, HutDoor])'), 'ok');
+		assert.ok(cells('floor').includes(step), `a path at the door ${step}: ${cells('floor').join(' ')}`);
+		assert.deepEqual(cells('plank'), planks);
+		assert.equal(await run('remove(Path) ; spawn(Paving, as=Out, through=[HutDoor, Meadow])'), 'ok');
+		assert.ok(cells('floor').includes(step) && cells('floor').length > 8, `from the door out to the side of the meadow the house stands in the middle of: ${cells('floor').join(' ')}`);
+		director.dispose();
 	});
 
 	it('are picked by what a request is most about', async () => {
@@ -191,9 +230,12 @@ describe('workshop skills', () => {
 		const put = boxes.filter((box) => box.name?.startsWith('Cottage'));
 		assert.equal(put.length, 4, 'the bed put in first, and these three');
 		assert.ok(put.every((a) => boxes.every((b) => a === b || isApart(a, b))), 'none on another thing');
-		// Nothing goes over its walls: ground painted there is turned down, by the house's name.
+		// Ground painted over a house stops at it and goes round it, door included: the house stays as it stands.
+		const walls = world.terrain.chunks.reduce((n, chunk) => n + chunk.tiles.filter((t) => t.def === 'wood_wall').length, 0);
 		const paving = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Paving, in=Cottage, width=10, depth=10)', director.verbs));
-		assert.match(showNamingText(paving.reason ?? ''), /taken by Cottage/);
+		assert.match(showNamingText(paving.reason ?? ''), /^made/);
+		assert.equal(world.terrain.chunks.reduce((n, chunk) => n + chunk.tiles.filter((t) => t.def === 'wood_wall').length, 0), walls, 'its walls stand');
+		assert.ok(findObject(world, 'CottageDoor'), 'and its door');
 	});
 
 	it('puts a house whose spot another takes at the nearest free one, the way asked first, spawned, moved or copied, and neither house is ruined', async () => {
@@ -242,7 +284,7 @@ describe('workshop skills', () => {
 		assert.ok(cottages.every((a) => cottages.every((b) => a === b || gap(a, b) >= 4)), 'no two near');
 		const stone = world.terrain.chunks.flatMap((chunk) => chunk.tiles.flatMap((tile, i) => (tile.def === 'wall' ? [world.terrain.tileCenter(chunk.tileCoord(i % chunk.size, Math.floor(i / chunk.size)))] : [])));
 		assert.ok(cottages.every((a) => stone.every(({ x, z }) => gap(a, { minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5 }) >= 4)), 'none by a wall');
-		assert.match(await run('spawn(Wall, through=[Cottage1.west30, Cottage1.east30])'), /^Wall: too close to Cottage1: a Wall keeps any building 5 paces off$/);
+		assert.match(await run('spawn(Wall, through=[Cottage1.west30, Cottage1.east30])'), /^Wall: on Cottage1: a Wall can't stand on Cottage1 \(change through=\)$/);
 		const other = await setUp();
 		assert.equal(await other.run('spawn(Wall, as=Rampart, through=[me.north6_west5, me.north6_east5]) && spawn(Gate, as=MainGate, against=[Rampart, south])'), 'made MainGate');
 		const gate = findObject(other.world, 'MainGate')!.transform.position;
@@ -260,7 +302,7 @@ describe('workshop skills', () => {
 		const { world, enact: run } = await workshop();
 		await run('spawn(House, as=Cottage, in=Meadow, width=5, depth=4)');
 		assert.equal(showNamingText((await run('spawn(House, as=Cottage, from=Cottage, toward=east, distance=10, width=5, depth=4)')).reason ?? ''), 'made Cottage2');
-		assert.equal(showNamingText((await run('spawn(Door, as=CottageBackDoor, against=[Cottage, back])')).reason ?? ''), 'made CottageBackDoor', 'a name that holds another is free');
+		assert.match(showNamingText((await run('spawn(Door, as=CottageBackDoor, against=[Cottage, back])')).reason ?? ''), /^made CottageBackDoor\b/, 'a name that holds another is free');
 		const [first, second] = ['Cottage', 'Cottage2'].map((id) => findObject(world, id));
 		await run('remove(Cottage)');
 		assert.deepEqual([first!.world === world, second!.world === world], [false, true]);
@@ -314,7 +356,7 @@ describe('workshop skills', () => {
 		await run('spawn(Campfire, in=Nowhere)');
 		tellBuilds(host);
 		tellBuilds(host);
-		assert.deepEqual(host.chat.map((line) => line.text), ['made MeadowCampfire1', 'could not spawn: Campfire: there is no Nowhere']);
+		assert.deepEqual(host.chat.map((line) => line.text), ['made MeadowCampfire1', 'could not spawn: Campfire: there is no Nowhere (change in=)']);
 	});
 
 	it('makes an Extra: a body with no mind of its own', async () => {
@@ -633,7 +675,10 @@ describe('workshop skills', () => {
 		assert.match(prompt, /- Spot[0-9]+ \(meadow\), Player is here:/);
 		assert.equal(await run('spawn(Fence, through=["Player.west4", "Player.north4"])'), 'ok');
 		assert.ok(count('wood_wall') > 8, 'a slant, no gaps at its corners');
-		assert.match(await run('spawn(Paving, as=Yard, through=["Player.west5", "Player.east5", "Player.north4"])'), /taken by Fence2/);
+		assert.match(await run('spawn(Sand, as=Yard, through=["Player.west5", "Player.east5", "Player.north4"])'), /taken by Fence2: build beside it or round its end, never across it/);
+		const slant = count('wood_wall');
+		assert.equal(await run('spawn(Paving, as=Walk, through=["Player.west5", "Player.north5"]) && remove(Walk)'), 'ok', 'a path to walk goes round its end');
+		assert.equal(count('wood_wall'), slant);
 		assert.equal(await run('remove(Fence2)'), 'ok');
 		assert.equal(await run('spawn(Paving, as=Yard, through=["Player.west5", "Player.east5"]) && spawn(Woods, through=["Player.north6_west4", "Player.north6_east4"])'), 'ok');
 		assert.equal(await run('remove(Yard)'), 'ok');
@@ -662,7 +707,7 @@ describe('workshop skills', () => {
 		assert.deepEqual([houses(), count('wood_wall')], [[], 0]);
 		assert.equal(await run(`spawn(Fence, as=Hut, through=${ring(3)})\nspawn(Bench, as=Seat, from=me, toward=north, distance=1)`), 'ok');
 		const walls = count('wood_wall');
-		assert.equal(await run('spawn(Door, as=HutDoor2, against=[Hut, south]) && spawn(Bench, in=Nowhere)'), 'Bench: there is no Nowhere; what the steps chained to it with && made was taken back');
+		assert.equal(await run('spawn(Door, as=HutDoor2, against=[Hut, south]) && spawn(Bench, in=Nowhere)'), 'Bench: there is no Nowhere (change in=); what the steps chained to it with && made was taken back');
 		assert.deepEqual([houses(), count('wood_wall')], [[], walls], 'the fence again when its chain fails');
 		assert.equal(await run('spawn(Door, against=[Hut, south])'), 'ok');
 		const door = director.getWorldbuilding()!.journal.at(-1)!.args.ids as string[];

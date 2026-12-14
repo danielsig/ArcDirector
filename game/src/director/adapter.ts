@@ -36,7 +36,7 @@ import type { AiLogRun } from '@arc-director/control';
 import { prefs, setPrefs, type Prefs } from '../prefs';
 import { aiLogRun, pushLog } from './ai-log-sink';
 import { talkFace, SPEECH_LIFE } from './talk-attend';
-import { drawMap, landSize } from './map-view';
+import { drawMap, landSize, type LaidLand } from './map-view';
 import { SCREENSHOT_ARGS, shootWorld } from './screenshot';
 import type { CharacterCtx, SceneHooks } from './game-types';
 import { findObject, isLiving } from './names';
@@ -135,6 +135,8 @@ export class GameHost {
 	public readonly doorOpen = new Map<string, boolean>();
 	public readonly chestOpen = new Map<string, boolean>();
 	public readonly labels = new Map<string, { text:string; until:number }>();
+	/** The land laid by name, in a scene that builds (`DemoWorldbuilding.getLaidLand`). Its maps draw it. */
+	public laidLand:()=>readonly LaidLand[] = () => [];
 	/** What minds do as they think, on show. */
 	public readonly thoughts:ThoughtShow;
 	public logSeq = 0;
@@ -231,7 +233,7 @@ export class GameHost {
 				repeats: (speakerID) => speakerID === 'Player',
 			})
 			.withEmotes(emoteHost(this))
-			.withMap({ draw: (who, view) => drawMap(this.world, who, view), far: landSize(this.world) })
+			.withMap({ draw: (who, view) => drawMap(this.world, who, view, this.laidLand()), far: landSize(this.world) })
 			// A picture of the world as drawn, for a mind or judge whose kit or `tools` name it.
 			.withScreenshot({ shoot: shootWorld(this.world), args: SCREENSHOT_ARGS })
 			.withKnowledge({ pages: () => this.scene.knowledge })

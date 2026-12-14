@@ -1810,6 +1810,32 @@ describe('HttpProvider reasoning budget', () => {
 		assert.equal(stream.canceled(), true, 'the server stops generating');
 	});
 
+	it('stops reasoning where it is to wrap up, and asks once more with what it thought and the line, for the rest of its budget', async () => {
+		const streams = [streamOf(['The ', 'wall ', 'turns ', 'south ', 'at ', 'its ', 'east ', 'end '], []), streamOf(['So ', 'west.'], ['{"steps":[]}'])];
+		const sent:{ messages:{ role:string; content:string }[]; max_tokens?:number }[] = [];
+		const provider = new HttpProvider({
+			baseURL: 'http://127.0.0.1:9/v1',
+			enableReasoning: true,
+			fetch: async (input, init) => {
+				const url = String(input);
+				if (url.endsWith('/models')) {
+					return new Response(JSON.stringify({ data: [] }), { status: 200 });
+				}
+				if (url.includes('/responses')) {
+					return new Response('nope', { status: 404 });
+				}
+				sent.push(JSON.parse(String(init?.body)));
+				return streams.shift()!.res();
+			},
+		});
+		provider.configureModel('thinker', { reasoningBudget: 12, reasoningWrapUpAt: 3 });
+		const res = await provider.chat({ model: 'thinker', messages: [{ role: 'user', content: 'hi' }], reasoningWrapUpLine: 'Time is up.' });
+		assert.equal(sent.length, 2);
+		assert.deepEqual(sent[1]!.messages.slice(-2).map((m) => [m.role, m.content]), [['assistant', 'The wall turns south'], ['user', 'Time is up.']]);
+		assert.equal(res.content, '{"steps":[]}');
+		assert.match(res.reasoning ?? '', /^The wall turns south\nSo west\.$/);
+	});
+
 	it('leaves reasoning that ends within its budget alone', async () => {
 		const stream = streamOf(['Go ', 'to ', 'the Keep.'], ['{"steps"', ':[]}']);
 		const res = await providerFor(stream, 8).chat({ model: 'thinker', messages: [{ role: 'user', content: 'hi' }] });

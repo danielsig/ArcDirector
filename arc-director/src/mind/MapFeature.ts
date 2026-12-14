@@ -14,7 +14,7 @@ import { toLattice } from '../world/axes.js';
 import { centroid, distance } from '../world/vec.js';
 import { RESERVED_TAGS, type Vec } from '../world/world-types.js';
 import { clusterMarks, DEFAULT_FAR, DEFAULT_YOU_SYMBOL, distinctMarks, drawMapPicture, formatLegend, frameOf, isInView, mapView, MapForm, MapLabel, parseMapZoom, shareOf, type Landmark, type MapDrawing, type MapOptions, type MapView, type Mark } from './map.js';
-import { colorClass, mapSVG, namedAreas, traceColors, type SVGThing } from './map-svg.js';
+import { colorClass, mapSVG, namedAreas, traceColors, type MapBox, type SVGThing } from './map-svg.js';
 import { rectsOf } from '../world/placement.js';
 
 /** A mind's own name on its map. */
@@ -159,7 +159,11 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 			const name = mark.id === own ? YOU : this.labelOf(mind, mark);
 			const isCharacter = this.attached && !!this.director.character(mark.id);
-			return [{ name, kind: mark.kind ?? (isCharacter ? 'character' : undefined), point: spot, radius: Math.max(LEAST_RADIUS, this.sizeOf(mark.id)), text: mark.text, spots: [spot, ...this.partSpotsOf(mark.id, home.axes)] }];
+			const parts = this.partsOf(mark.id, home.axes);
+			// A thing of one box (a room, a house, a table) is drawn as a rectangle: a circle would reach past its sides.
+			const rect = this.groundOf(mark, home.axes) ?? (!isCharacter && parts.length === 1 && parts[0]!.isBox ? parts[0]!.box : undefined);
+			const middles = parts.map(({ box: { x, y, width, height } }) => [x + width / 2, y + height / 2]);
+			return [{ name, kind: mark.kind ?? (isCharacter ? 'character' : undefined), point: spot, radius: Math.max(LEAST_RADIUS, this.sizeOf(mark.id)), ...rect && { box: rect }, text: mark.text, spots: [spot, ...middles, ...(mark.spots ?? []).map((at) => toLattice(at, home.axes))] }];
 		});
 		// A landmark lying in land of its own kind (a road, a river) is that land, drawn as a path of its name.
 		const areas = namedAreas(traced, shown.flatMap(({ name, kind, spots }) => (kind === undefined ? [] : [{ name, kind, spots }])));
@@ -172,7 +176,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * Where `mind` looks from, the view about itself or what it calls `at` at `zoom`, and the host's drawing of it; none
+	 * Where `mind` looks from, the view at `zoom` about itself or what it calls `at` (with the corners the host drew, if it gives them), and the host's drawing; none
 	 * where it has no viewpoint, or `at` is out of its reach. Throws when `at` is nothing the map shows, or out of reach.
 	 */
 	private async viewOf(mind:Mind<TCtx>, zoom:number, at?:string):Promise<{ home:Viewpoint; view:MapView; drawing?:MapDrawing } | undefined> {
@@ -188,7 +192,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (target !== undefined && (!view || (this._options.draw && !drawing))) {
 			throw new Error(`Your map shows no ${mind.persona.names.peek(target) ?? at}.`);
 		}
-		return view && { home, view, drawing };
+		return view && { home, view: { ...view, from: drawing?.from ?? view.from, to: drawing?.to ?? view.to }, drawing };
 	}
 
 	/** How `mind` is shown the map ({@link MapOptions.form}). */
@@ -223,8 +227,8 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		return world && poseOf(world, id)?.point;
 	}
 
-	/** Where on the map the middle of each part of the thing `id` lies, by the world's shapes of it; none where it gives none. */
-	protected partSpotsOf(id:string, axes:Axes):Vec[] {
+	/** For each shape the world gives thing `id`: the rectangle it covers on the map, and whether it is a box. Empty when it gives none. */
+	protected partsOf(id:string, axes:Axes):{ box:MapBox; isBox:boolean }[] {
 		const world = this.attached ? this.director.world : undefined;
 		const entity = world?.geometry && world.find(id);
 		const pose = entity === undefined ? undefined : world!.geometry!.getPose(entity);
@@ -232,7 +236,16 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!pose || !shapes?.length) {
 			return [];
 		}
-		return rectsOf(axes, pose, shapes).map(([west, south, east, north]) => [(west + east) / 2, -(south + north) / 2]);
+		return rectsOf(axes, pose, shapes).map(([west, south, east, north], i) => ({ box: { x: west, y: -north, width: east - west, height: north - south }, isBox: shapes[i]!.type === 'box' }));
+	}
+
+	/** The rectangle on the map between the two corners the host gives a landmark; undefined when it gives none. */
+	private groundOf({ from, to }:Omit<Landmark, 'symbol'>, axes:Axes):MapBox | undefined {
+		if (!from || !to) {
+			return undefined;
+		}
+		const [[x1, y1], [x2, y2]] = [toLattice(from, axes), toLattice(to, axes)];
+		return { x: Math.min(x1!, x2!), y: Math.min(y1!, y2!), width: Math.abs(x2! - x1!), height: Math.abs(y2! - y1!) };
 	}
 
 	/** How far the thing `id` reaches from its middle ({@link Pose.size}); 0 where the world does not say. */

@@ -115,6 +115,13 @@ export function doorInteriorAlong(doorGo:GameObject):number {
 	return side > 0 ? 1 : -1;
 }
 
+/** The way out through a door: its front if it has one, else away from the building it opens into. Undefined when it has neither. */
+export function doorFront(doorGo:GameObject):{ x:number; z:number } | undefined {
+	const door = doorGo.getComponent(Door);
+	const inward = door && !door.front ? doorInteriorAlong(doorGo) : 0;
+	return inward === 0 ? door?.front : door!.axis === 'x' ? { x: -inward, z: 0 } : { x: 0, z: -inward };
+}
+
 export function nearestDoorway(world:DemoWorld, x:number, z:number, range = DOORWAY):GameObject | undefined {
 	let best:GameObject | undefined;
 	let bestD = range;

@@ -1,4 +1,4 @@
-import type { Repel, Side } from '../world/worldbuilding-types.js';
+import { Travel, type Repel, type Side } from '../world/worldbuilding-types.js';
 import type { Vec } from '../world/world-types.js';
 
 /** How a {@link LandPlan} lays out land. Points are `[x, y]` in paces on the ground, `-y` north (`Axes.Plane`). */
@@ -100,12 +100,31 @@ export interface LandZone extends ZoneSpec {
 	cells:readonly number[];
 }
 
-/** A line to lay between two places (`from`, `to`, by name) over `sites` in order: a road, or a river, which runs from `from` down to `to`. */
-export interface LineSpec {
-	on:typeof On.Road | typeof On.River;
+/** The two places a line is laid between, `from` and `to`, by name. */
+interface LineEnds {
 	from:string;
 	to:string;
+}
+
+/** A road to lay along `points`: the way found for people to walk. */
+export interface RoadSpec extends LineEnds {
+	on:typeof On.Road;
+	points:readonly Vec[];
+}
+
+/** A river to lay over `sites`, in order. It runs downhill from `from` to `to`. */
+export interface RiverSpec extends LineEnds {
+	on:typeof On.River;
 	sites:readonly number[];
+}
+
+/** A road or a river to lay. */
+export type LineSpec = RoadSpec | RiverSpec;
+
+/** A kind of line a plan lays. */
+export interface LineKind {
+	/** What it is for, by who moves along it. This decides how its way is found. */
+	travel:Travel;
 }
 
 /**
@@ -115,13 +134,11 @@ export interface LineSpec {
 export type LandLine = LaidLine | BorderLine;
 
 /**
- * A road or a river as laid: through its sites' points. Over a grid zone a road runs along its streets, from where it
+ * A road or a river as laid. A road follows the points found for it, a river the points of its sites. Over a grid zone a road runs along its streets, from where it
  * enters or starts there to where it leaves or ends, and ends on a street; a road from or to a lot (`from` or `to` its
  * name) ends on the street beside it. A river bends as the borders do. Laid again over the zones as they stand whenever one changes. A road across a river is a bridge.
  */
-export interface LaidLine extends LineSpec {
-	points:readonly Vec[];
-}
+export type LaidLine = LineSpec & { points:readonly Vec[] };
 
 /**
  * A stretch of a zone's border along the edges of its cells, warped as the land is: once round where nothing crosses
@@ -176,6 +193,12 @@ export interface LandSite {
 /** What a pace of land is part of, beyond its zone and lot (`Road`), and what a {@link LandLine} is. */
 export const On = { Road: 'road', River: 'river', Border: 'border' } as const;
 export type On = (typeof On)[keyof typeof On] | (string & {});
+
+/** The kinds of line a plan lays, by name ({@link On}), each with what it is for. */
+export const LINE_KINDS = { [On.Road]: { travel: Travel.Walk }, [On.River]: { travel: Travel.Boat } } as const satisfies { readonly [on:string]:LineKind };
+
+/** The ground fact ({@link GroundFacts}) for water: a river may end there, and a walkway goes round it where it can. */
+export const WATER = 'water';
 
 /** The {@link ZoneSpec.border} the library knows: `Cliff`, a sheer step at the edge of land a kind's `elevation` raises or sinks. */
 export const Border = { Cliff: 'cliff' } as const;

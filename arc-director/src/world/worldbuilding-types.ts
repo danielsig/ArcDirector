@@ -9,10 +9,11 @@ import type { LandPlan } from '../land/LandPlan.js';
 import type { Outcome, Pose, Shape, Transfer, Vec } from './world-types.js';
 
 /**
- * A side of a place or a thing: the compass, above or below, and a thing's own `front`, `back`, `left` and `right` by
- * how it faces. A game adds its own ({@link Axes.sides}: a hex's six).
+ * A side of a place or a thing: a compass side, above or below, the thing's own `front`, `back`, `left` or `right` (by
+ * how it faces), or `inside` or `outside` a bend (a wall bent round a corner: `inside` is the corner it holds). A game
+ * adds its own ({@link Axes.sides}: a hex's six).
  */
-export const Side = { North: 'north', South: 'south', East: 'east', West: 'west', Above: 'above', Below: 'below', Front: 'front', Back: 'back', Left: 'left', Right: 'right' } as const;
+export const Side = { North: 'north', South: 'south', East: 'east', West: 'west', Above: 'above', Below: 'below', Front: 'front', Back: 'back', Left: 'left', Right: 'right', Inside: 'inside', Outside: 'outside' } as const;
 export type Side = (typeof Side)[keyof typeof Side] | (string & {});
 
 /**
@@ -84,7 +85,7 @@ export interface Settled<TEntity> extends Pose {
 export interface Made extends Outcome {
 	undo?:()=>void;
 	/** What its maker is told of it besides its name (`rooms HutHall and HutBedroom`). */
-	note?:string;
+	note?:NamingText;
 	/** The name of what it made, where that is not the name it was given: rooms built into a building already there are the building's. */
 	id?:string;
 }
@@ -150,10 +151,10 @@ export interface SpawnKind {
 	examples?:readonly string[];
 	/**
 	 * What one of it is made of, before it is made (`WorldGeometry.getShapes` answers once it is), in its own axes as it
-	 * faces: a function where each one differs (a house planned by its name, sized to the place it is put `in`). Default:
-	 * a box by what it is.
+	 * faces. A function when each one differs (a house planned from its name and the way it will face, sized to the place
+	 * it is put `in`); given no `facing`, it faces forward. Default: a box by what it is.
 	 */
-	shapes?:readonly Shape[] | ((id:string, params:{ readonly [arg:string]:StepArg }, within?:string)=>readonly Shape[]);
+	shapes?:readonly Shape[] | ((id:string, params:{ readonly [arg:string]:StepArg }, within?:string, facing?:Vec)=>readonly Shape[]);
 	/**
 	 * What it counts as to what repels things ({@link SpawnKind.repels}), besides its kind's name and `character` or
 	 * `landmark`. Kind names and tags are one set of words.
@@ -209,6 +210,26 @@ export interface ThingKind extends SpawnKind {
 	type:'thing';
 	/** It may run `through` points, straight from each to the next (a wall, a road, a hedge). The host gets `asked.path`. */
 	runsThrough?:boolean;
+	/**
+	 * What a kind that `runsThrough` is for: who moves along it. A kind to walk on ({@link Travel.Walk}) finds its own way
+	 * from each point to the next, round what is built, and stops in front of what it runs to. Any other kind runs
+	 * straight. One drawn with `svg` is laid as drawn.
+	 */
+	travel?:Travel;
+	/** Set when it does not stand on the ground as most things do: it is laid as the ground itself, or set in a wall. */
+	layer?:ThingLayer;
+}
+
+/** What a line on the land is for: travel on foot (a road, a path), by boat (a river, a canal), or a way of the game's own. */
+export const Travel = { Walk: 'walk', Boat: 'boat' } as const;
+export type Travel = (typeof Travel)[keyof typeof Travel] | (string & {});
+
+/** Where a kind of thing lies, when not on the ground ({@link ThingKind.layer}). */
+export enum ThingLayer {
+	/** Laid as the ground itself (a pond, sand, paving). Things stand on it, and nothing cuts through it. */
+	Ground = 'ground',
+	/** Set in a wall (a door, a window, a gate). Moved against a side of a place, it goes in that wall, not inside. */
+	Wall = 'wall',
 }
 
 /**
@@ -240,9 +261,9 @@ export interface BuildStep {
 	path?:Vec[];
 	/** How a thing it moved stood before: where `move(thing, back=true)` puts it. */
 	was?:Pose;
-	/** The sites a zone grows from, or a road or a river runs through, by ID, as worked out: a replay asks nothing. */
+	/** The sites a zone grows from, or a river runs through, by ID. Kept as worked out, so a replay works out nothing. */
 	sites?:number[];
-	/** The points of the land plan a zone grows from beside its sites, as worked out: a replay asks nothing. */
+	/** The points of the land plan a zone grows from besides its sites, or a road runs along. Kept as worked out, for a replay. */
 	points?:Vec[];
 	/**
 	 * Who made it, where another feature carried it out (`Feature.changeMade`): a load runs it again through its verb, as

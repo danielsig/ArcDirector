@@ -170,7 +170,7 @@ export type { CrowdSettings, MoveOpts, ServingSpot } from './world/mover.js';
 export { type Offer, type OfferMatch } from './world/offers.js';
 export { awayGoal, findRoute, isOpen, pointGoal, type Blocked, type Route, type RouteGoal, type RouteWorld } from './world/route.js';
 export { LandPlan } from './land/LandPlan.js';
-export { Border, On, type BaseKind, type BorderLine, type GridKind, type GroundFacts, type LandArea, type LandKind, type LandOptions, type LaidLine, type LandLine, type LandLot, type LandSample, type LandSite, type LandZone, type LineSpec, type NaturalKind, type Neighbors, type ZoneSpec } from './land/land-types.js';
+export { Border, LINE_KINDS, On, type BaseKind, type BorderLine, type GridKind, type GroundFacts, type LandArea, type LandKind, type LandOptions, type LaidLine, type LandLine, type LandLot, type LandSample, type LandSite, type LandZone, type LineKind, type LineSpec, type NaturalKind, type Neighbors, type RiverSpec, type RoadSpec, type ZoneSpec } from './land/land-types.js';
 export type { LandSurveyOptions } from './land/LandSurvey.js';
 export { fromMiddle, PLAN_GLYPHS, planBuilding, planKind, planShell, planShellRooms, roundWing, type BuildingKind, type BuildingPlan, type BuildingShell, type BuildingSpec, type Compass, type ShellSpec, type Wing, type WingCells, type WingDoor, type WingSide } from './layout/building-plan.js';
 export { Floor, furnish, MODES, type Companion, type Furnishing, type Group, type Mode, type Part, type Piece, type PiecePlacement, type PieceSpot, type Space } from './layout/furnish.js';

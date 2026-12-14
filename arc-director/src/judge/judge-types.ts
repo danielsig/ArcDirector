@@ -74,6 +74,10 @@ export interface JudgeOptions<TCtx = unknown> {
 	 * one job, where one that does not judges more than it was asked. Cut off there, it answers from what it reasoned.
 	 */
 	reasoningBudget?:number;
+	/** Tokens it reasons on one case before it is told to wrap up. It may then reason on up to its budget. Default 200. */
+	reasoningWrapUpAt?:number;
+	/** The line it is told to wrap up its reasoning. Default: to finish its thought in a few words and give its verdict. */
+	reasoningWrapUpLine?:string;
 }
 
 /** How a Verifier ruled on its criteria: met, or let go once its rounds ran out with what was still `missing`. */

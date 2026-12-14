@@ -9,7 +9,7 @@ import { ArcError, BlockedArcError, resultFromJSON, resultToJSON } from '../arc/
 import { evaluate } from '../expr/eval.js';
 import { observeExpr } from '../expr/stringify.js';
 import { cloneEntity } from '../expr/prev.js';
-import type { ChatContentPart, ChatDelta, ChatMessage, ChatResponse, JsonSchemaResponseFormat, ToolDef } from '../inference/provider.js';
+import { DEFAULT_WRAP_UP_LINE, type ChatContentPart, type ChatDelta, type ChatMessage, type ChatResponse, type JsonSchemaResponseFormat, type ToolDef } from '../inference/provider.js';
 import { TokenRatio } from '../inference/TokenRatio.js';
 import { extractJson, isRecord, type JsonSchema, type Scalar } from '../json.js';
 import { mergeTags, restsOnFact, type RestsOn } from '../memory/store.js';
@@ -140,6 +140,8 @@ export type MindSettings = {
 	 * write those parts again. Past them it is only told what did not run. Default 2.
 	 */
 	reviewRounds?:number;
+	/** The line it is told to wrap up its reasoning (`ModelSettings.reasoningWrapUpAt`). Default {@link DEFAULT_WRAP_UP_LINE}. */
+	reasoningWrapUpLine?:string;
 	/**
 	 * Most tokens a repair turn may reason, and each turn after it in that thought. 0 (the default) or less turns its reasoning
 	 * off: a repair keeps the whole conversation, so long reasoning on top of it runs out of tokens.
@@ -213,6 +215,11 @@ function resultLine(result:ArcResult):TextWithIDs | undefined {
 	return result.reason ? joinTextWithIDs(result.verb ? `${result.verb}: ` : '', namedText(result.reason)) : undefined;
 }
 
+/** The tag for the result of a walk, which gets no line of its own. */
+function walkTags({ verb }:ArcResult):string[] {
+	return verb === 'go_to' ? ['go_to'] : [];
+}
+
 /** One of its laws' results, and how many times in a row it came out so. */
 type LawLine = { text:TextWithIDs; times:number };
 
@@ -255,6 +262,7 @@ export const MIND_DEFAULTS = {
 	maxInterruptionsPerThought: 1,
 	repairRetries: 0,
 	reviewRounds: 2,
+	reasoningWrapUpLine: DEFAULT_WRAP_UP_LINE,
 	repairReasoningBudget: 0,
 	failedStepReasoningBudget: 512,
 	minChoices: DEFAULT_MIN_CHOICES,
@@ -332,6 +340,8 @@ export type MindOwner<TCtx = unknown> = ArcRunner<TCtx> & {
 	promptVerbs?():VerbRegistry;
 	/** Whether others it leads are at work (a collective's units running programs), so a thought may only wait. */
 	working?():boolean;
+	/** Whether it may give the same reply as last time though it heard nothing new. For a builder, the same step can be right again. */
+	readonly mayRepeat?:boolean;
 	/** A collective's characters. */
 	readonly characters?:readonly Character<TCtx>[];
 };
@@ -851,37 +861,28 @@ export class Mind<TCtx = unknown> {
 		if (given.status === 'failed') {
 			this._failed ??= given;
 		}
-		const result = given.status === 'ok' && this._failed ? this._failed : given;
+		// The first failure is what went wrong. The one the program ended on may only follow from it (a door for a house never built), so both are told.
+		const first = given.status === 'stopped' || (!wake && given.status === 'failed') ? undefined : this._failed;
+		if (wake && first && first !== given && given.status === 'failed') {
+			this.holdResult(given);
+		}
+		const result = first ?? given;
 		// A program's end reports its first failure once: the program after it starts clean.
 		if (wake) {
 			this._failed = undefined;
 		}
 		this.lastResult = result;
-		const walk = result.verb === 'go_to' ? ['go_to'] : [];
 		if (result.status === 'stopped') {
 			this.hold({
 				kind: 'Stopped',
 				text: resultLine(result) ?? ['stopped'],
-				tags: ['stopped', ...walk],
+				tags: ['stopped', ...walkTags(result)],
 				who: [],
 				knownBy: this.ownKnowers(),
 			});
 		}
 		else {
-			// What happened in the world is worth keeping; how its own thought went (a bad reply) is not, nor a way
-			// found blocked: that holds only until the way opens, and talk asks the live world for it. Nor who
-			// heard a line: the line is in the conversation already.
-			// A walk or a line stays off the recent lines: the next prompt still has this result once, as Last verb result.
-			const said = result.verb === 'say' ? ['said'] : [];
-			this.hold({
-				kind: 'arc_result',
-				text: resultLine(result) ?? [result.status === 'ok' ? 'ok' : 'failed'],
-				tags: [result.status === 'ok' ? 'ok' : 'fail', ...walk, ...said],
-				remember: result.verb !== 'think' && result.verb !== 'say' && !result.unreachable,
-				who: [],
-				knownBy: this.ownKnowers(),
-				...result.restsOn ? { restsOn: result.restsOn } : {},
-			});
+			this.holdResult(result);
 		}
 		if (wake && !answered) {
 			this._followUp = this._deps.followUps?.when?.({ mind: this, result }) ?? true;
@@ -893,6 +894,24 @@ export class Mind<TCtx = unknown> {
 		else if (wake && !answered) {
 			this.syncQueue(result);
 		}
+	}
+
+	/** Keeps the `result` of a step that ended, for its next thought to read. */
+	private holdResult(result:ArcResult):void {
+		// What happened in the world is remembered. How its own thought went (a bad reply) is not. Nor is a way found
+		// blocked: that holds only until the way opens, and talk asks the live world for it. Nor is who heard a line:
+		// the line is in the conversation already.
+		// A walk or a line stays off the recent lines. The next prompt still shows this result once, as Last verb result.
+		const said = result.verb === 'say' ? ['said'] : [];
+		this.hold({
+			kind: 'arc_result',
+			text: resultLine(result) ?? [result.status === 'ok' ? 'ok' : 'failed'],
+			tags: [result.status === 'ok' ? 'ok' : 'fail', ...walkTags(result), ...said],
+			remember: result.verb !== 'think' && result.verb !== 'say' && !result.unreachable,
+			who: [],
+			knownBy: this.ownKnowers(),
+			...result.restsOn ? { restsOn: result.restsOn } : {},
+		});
 	}
 
 	/**
@@ -1206,6 +1225,8 @@ export class Mind<TCtx = unknown> {
 		}
 		if (bad.length === 0) {
 			this._reviewStreak = 0;
+			// A reply passed, so what was turned down before is no longer its last reply.
+			this.forgetRestingOn({ refused: this.id });
 			return arc;
 		}
 		this._reviewStreak += 1;
@@ -1219,7 +1240,7 @@ export class Mind<TCtx = unknown> {
 		const failed:ArcResult = { status: 'failed', verb: bad[0].steps[0]?.verb ?? '', reason: why };
 		// A judge's word wakes it as any major news does, for its rounds in a row: a host that lets only major news wake a mind lets this through too.
 		const isWaking = this._reviewStreak <= this.setting('reviewRounds');
-		this.dropped({ text: `Part of your last reply was turned down: ${why}.`, major: isWaking }, failed);
+		this.dropped({ text: `Part of your last reply was turned down: ${why}.`, major: isWaking, restsOn: { refused: this.id } }, failed);
 		// It answers on the conversation it had, which holds the reply turned down.
 		this._followUp ||= isWaking;
 		if (!isWaking) {
@@ -1248,7 +1269,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** Part of its reply did not run: it is told `event`'s text (major, it wakes), and its program ends as `failed` however the rest goes. */
-	private dropped(event:Pick<MindEvent, 'text' | 'major'>, failed:ArcResult):void {
+	private dropped(event:Pick<MindEvent, 'text' | 'major' | 'restsOn'>, failed:ArcResult):void {
 		this.pushEvent({ kind: 'dropped', ...event, knownBy: this.ownKnowers(), tags: ['fail'] });
 		this._failed ??= failed;
 		this.lastResult = this._failed;
@@ -1342,6 +1363,7 @@ export class Mind<TCtx = unknown> {
 			messages,
 			responseFormat: format === 'schema' ? { name: 'goals', schema: GOALS_SCHEMA, strict: true } : undefined,
 			enableReasoning: reasoning,
+			reasoningWrapUpLine: this.setting('reasoningWrapUpLine'),
 		});
 		const asked:ChatMessage[] = [
 			{ role: 'system', content: system },
@@ -1924,6 +1946,7 @@ export class Mind<TCtx = unknown> {
 					responseFormat: reply,
 					enableReasoning: (repairing && repairBudget <= 0) || askedForArc || answersCut ? false : failedTurn || this.thinksWith.reasoning,
 					reasoningBudget: repairing && repairBudget > 0 ? repairBudget : undefined,
+					reasoningWrapUpLine: this.setting('reasoningWrapUpLine'),
 					signal: stop.signal,
 					onDelta: this.replyWatch(verbs, stop, streamed, (text) => feed(turn, text)),
 				});
@@ -2062,7 +2085,7 @@ export class Mind<TCtx = unknown> {
 					continue;
 				}
 				// What remains of the program under way (a commander's: of its units'), restated, changes nothing, as its prompt promises: no repeat.
-				if (!warnedRepeat && this.isRepeat(content) && !this.supervising(arc) && !this.owner.runs(arc)) {
+				if (!warnedRepeat && !this.owner.mayRepeat && this.isRepeat(content) && !this.supervising(arc) && !this.owner.runs(arc)) {
 					warnedRepeat = true;
 					this._emitStreak += 1;
 					kept.splice(stood);
@@ -2113,7 +2136,7 @@ export class Mind<TCtx = unknown> {
 
 	/**
 	 * `thread` gone on with a turn saying how its program ended and every part of `user`, this thought's prompt, that
-	 * differs from the one it began from. None when its system prompt changed since, or when the conversation, the turn
+	 * differs from the one it began from or holds news that wakes it. None when its system prompt changed since, or when the conversation, the turn
 	 * and the reply to come would not fit the model's context. The conversation's size is the server's count after its last
 	 * generation when it gave one, else an estimate; the turn is counted by the conversation's own ratio of characters to
 	 * tokens (the model's, before any generation was counted); and the reply to come is as much as a thought of it has
@@ -2127,7 +2150,9 @@ export class Mind<TCtx = unknown> {
 		const before = new Set(thread.user.split(/\n\n+/));
 		const blocks = user.split(/\n\n+/);
 		const last = blocks.find((block) => block.startsWith(LAST_RESULT_HEAD));
-		const changed = blocks.filter((block) => block !== last && !before.has(block));
+		// News told again in the same words (a judge repeats a fix) leaves its part of the prompt as it was. It is still news.
+		const news = this.events().filter((event) => event.major).map((event) => event.text.trim()).filter(Boolean);
+		const changed = blocks.filter((block) => block !== last && (!before.has(block) || news.some((text) => block.includes(text))));
 		const turn:ChatMessage = { role: 'user', content: followUpTurn(last, this.lastResult?.status === 'ok', changed, format) };
 		const messages:ChatMessage[] = [...thread.messages, turn];
 		const { contextTokens, tokens } = this.thinksWith;

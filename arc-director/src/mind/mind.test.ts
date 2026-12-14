@@ -21,7 +21,7 @@ function restore<TCtx>(of:Character<TCtx>, json:CharacterJSON, deps:Omit<SoloOpt
 }
 import { Axes } from '../world/axes.js';
 import type { Vec } from '../world/world-types.js';
-import { DEFAULT_YOU_SYMBOL, MapForm, MapLabel, type Landmark, type MapOptions } from './map.js';
+import { DEFAULT_YOU_SYMBOL, MapForm, MapLabel, type Landmark, type MapDrawing, type MapOptions } from './map.js';
 import { KNOWS_ALL } from '../character/NameBook.js';
 import { TalkFeature } from './TalkFeature.js';
 import type { TalkSense } from './talk.js';
@@ -1503,7 +1503,7 @@ describe('Agent', () => {
 		assert.deepEqual(waits, [arcs[2], arcs[3], arcs[4]]);
 	});
 
-	it('refuses a say that everyone it is for already heard, and lets it reach someone new', async () => {
+	it('does not say again what everyone it is for already heard, leaving its chain standing, and lets it reach someone new', async () => {
 		const listeners = ['Forager'];
 		const talk = new TalkFeature<Ctx>({ inRange: () => true, others: () => listeners });
 		const lines = [
@@ -1529,19 +1529,20 @@ describe('Agent', () => {
 			repairRetries: 0,
 			strategicInterval: 0,
 		});
-		const results:boolean[] = [];
+		const reasons:string[] = [];
 		for (let t = 1; t <= 3; t++) {
 			await agent.mind!.tick(t * 10);
-			results.push(agent.lastResult?.status === 'ok' === true);
+			assert.equal(agent.lastResult?.status, 'ok');
+			reasons.push(showNamingText(agent.lastResult?.reason ?? ''));
 		}
-		assert.deepEqual(results, [true, true, false]);
-		assert.match(showNamingText(agent.lastResult?.reason ?? ''), /already heard you say that \("Excuse me, sir\?/);
+		assert.doesNotMatch(reasons[1]!, /not said again/);
+		assert.match(reasons[2]!, /not said again: they already heard you say that \("Excuse me, sir\?/);
 		listeners.push('Angler');
 		await agent.mind!.tick(40);
 		assert.equal(agent.lastResult?.status === 'ok', true);
 	});
 
-	it('checks a say for repeats only once it has two words of five letters, and refuses one 80% said before', async () => {
+	it('checks a say for repeats only once it has two words of five letters, and does not say one 80% said before', async () => {
 		const talk = new TalkFeature<Ctx>({ inRange: () => true, others: () => ['Forager'] });
 		const lines = ['Run north!', 'Run north, now!', 'The bridge is raised, friend.', 'Friend, the raised bridge stays.', 'Friend, the bridge is raised!', 'Bridge raised.'];
 		let n = 0;
@@ -1564,7 +1565,7 @@ describe('Agent', () => {
 		const results:boolean[] = [];
 		for (let t = 1; t <= lines.length; t++) {
 			await agent.mind!.tick(t * 10);
-			results.push(agent.lastResult?.status === 'ok');
+			results.push(!/not said again/.test(showNamingText(agent.lastResult?.reason ?? '')));
 		}
 		assert.deepEqual(results, [true, true, true, true, false, false], 'one content word is never checked; three of four said before is new enough');
 	});
@@ -2349,6 +2350,109 @@ describe('Agent', () => {
 		assert.doesNotMatch(shown, /FarTower|Nowhere/, 'nothing off the map, or nowhere');
 	});
 
+	it('draws the land of an SVG map in the corners the host drew it in', async () => {
+		let calls = 0;
+		let shown = '';
+		const provider = new FakeProvider((req) => {
+			calls += 1;
+			if (calls === 1) {
+				return { content: undefined, toolCalls: [{ id: 'call_map', name: 'see_map', arguments: '{"zoom":1}' }] };
+			}
+			shown = req.messages.map((m) => chatContentText(m.content)).join('\n');
+			return goToNamedInteractable()(req);
+		});
+		const draw = ():MapDrawing => ({ colors: [[0x3d6e34, 0x3a6a8a]], from: [1, 1], to: [3, 2], landmarks: [], kinds: { [0x3d6e34]: 'grass', [0x3a6a8a]: 'water' } });
+		await soloCharacter<Ctx>({
+			id: 'Guard',
+			identity: { role: 'guard' },
+			goals: [{ text: 'Go to EastGate' }],
+			provider,
+			...stockVerbs(),
+			...perception(),
+			context: () => ({ paragraph: paragraph() }),
+			arcFormat: 'json',
+			model: 'fake',
+			toolRounds: 1,
+			areLookupsKept: () => false,
+			repairRetries: 0,
+			vision: false,
+			...featured(new TestMap({ Guard: [0, 0] }, { form: MapForm.SVG, draw })),
+		}).mind!.tick(1);
+		assert.match(shown, /<path class="grass" fill-rule="evenodd" d="M 2 1 L 2 2 L 1 2 L 1 1 Z"\/>/);
+		assert.match(shown, /<path class="water" fill-rule="evenodd" d="M 2 1 L 3 1 L 3 2 L 2 2 Z"\/>/);
+	});
+
+	it('draws a thing that is one box as its rectangle, and a character as a circle', async () => {
+		let calls = 0;
+		let shown = '';
+		const provider = new FakeProvider((req) => {
+			calls += 1;
+			if (calls === 1) {
+				return { content: undefined, toolCalls: [{ id: 'call_map', name: 'see_map', arguments: '{"zoom":1}' }] };
+			}
+			shown = req.messages.map((m) => chatContentText(m.content)).join('\n');
+			return goToNamedInteractable()(req);
+		});
+		/** A map whose world gives Meadow one box, 14 paces square. */
+		class BoxMap extends TestMap {
+			protected override partsOf(id:string):{ box:{ x:number; y:number; width:number; height:number }; isBox:boolean }[] {
+				return id === 'Meadow' ? [{ box: { x: 1, y: 1, width: 14, height: 14 }, isBox: true }] : [];
+			}
+		}
+		await soloCharacter<Ctx>({
+			id: 'Guard',
+			identity: { role: 'guard' },
+			goals: [{ text: 'Go to EastGate' }],
+			provider,
+			...stockVerbs(),
+			...perception(),
+			context: () => ({ paragraph: paragraph() }),
+			arcFormat: 'json',
+			model: 'fake',
+			toolRounds: 1,
+			areLookupsKept: () => false,
+			repairRetries: 0,
+			vision: false,
+			...featured(new BoxMap({ Guard: [0, 0], Meadow: [8, -8] }, { form: MapForm.SVG })),
+		}).mind!.tick(1);
+		assert.match(shown, /<rect id="Meadow" x="1" y="1" width="14" height="14"\/>/);
+		assert.doesNotMatch(shown, /<circle id="Meadow"/);
+	});
+
+	it('draws a landmark whose middle is off its land as a path of its name, found by its spots', async () => {
+		let calls = 0;
+		let shown = '';
+		const provider = new FakeProvider((req) => {
+			calls += 1;
+			if (calls === 1) {
+				return { content: undefined, toolCalls: [{ id: 'call_map', name: 'see_map', arguments: '{"zoom":1}' }] };
+			}
+			shown = req.messages.map((m) => chatContentText(m.content)).join('\n');
+			return goToNamedInteractable()(req);
+		});
+		// A wall bent round a corner: its middle lies on the grass inside the bend.
+		const [W, G] = [0x7a7a7a, 0x3d6e34];
+		const draw = ():MapDrawing => ({ colors: [[W, W, W], [G, G, W], [G, G, W]], from: [0, 0], to: [3, 3], landmarks: [{ id: 'BentWall', symbol: 'W', kind: 'wall', spots: [[0.5, 0.5], [2.5, 2.5]] }], kinds: { [W]: 'wall', [G]: 'grass' } });
+		await soloCharacter<Ctx>({
+			id: 'Guard',
+			identity: { role: 'guard' },
+			goals: [{ text: 'Go to EastGate' }],
+			provider,
+			...stockVerbs(),
+			...perception(),
+			context: () => ({ paragraph: paragraph() }),
+			arcFormat: 'json',
+			model: 'fake',
+			toolRounds: 1,
+			areLookupsKept: () => false,
+			repairRetries: 0,
+			vision: false,
+			...featured(new TestMap({ Guard: [0, 0], BentWall: [1.5, 1.5] }, { form: MapForm.SVG, draw })),
+		}).mind!.tick(1);
+		assert.match(shown, /<path id="BentWall" class="wall" /);
+		assert.doesNotMatch(shown, /<circle id="BentWall"/, 'the wall is its path, not a dot at its middle');
+	});
+
 	it('runs see_map written as arc text as the tool call it meant, picture and all', async () => {
 		let calls = 0;
 		const map = new TestMap();
@@ -2579,6 +2683,25 @@ describe('Agent', () => {
 		await agent.mind!.tick(1);
 		await sleep(20);
 		assert.deepEqual([agent.mind!.lastResult?.status, agent.mind!.lastResult?.verb], ['failed', 'go_to']);
+	});
+
+	it('is told its reply\'s first failure, and the one it ended on', async () => {
+		const agent = soloCharacter<Ctx>({
+			id: 'Guard',
+			identity: { role: 'guard' },
+			provider: new FakeProvider(() => ({ content: JSON.stringify({ steps: [{ verb: 'pick_up', item: 'Lamp', then: 'always' }, { verb: 'give', item: 'Lamp', to: 'Player' }, { verb: 'say', text: 'Done.' }] }), toolCalls: [] })),
+			...stockVerbs(),
+			...perception(),
+			context: () => ({ paragraph: paragraph() }),
+			execute: async (step) => ({ status: 'failed', verb: step.verb, reason: step.verb === 'give' ? 'you have no Lamp' : 'the Lamp is nailed down' }),
+			model: 'fake',
+			minThoughtInterval: 0,
+			toolRounds: 0,
+		});
+		await agent.mind!.tick(1);
+		await sleep(20);
+		assert.equal(agent.mind!.lastResult?.reason, 'the Lamp is nailed down');
+		assert.deepEqual(agent.mind!.events().filter((event) => event.kind === 'arc_result').map((event) => event.text), ['give: you have no Lamp', 'pick_up: the Lamp is nailed down']);
 	});
 
 	it('lets a think() stand in a host verb of its own once explicitThinkAllowedInside lists it', async () => {

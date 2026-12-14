@@ -31,10 +31,10 @@ const FIX = '{"steps":[{"verb":"fix","what":"a second Bench","where":"Well"}]}';
 
 /**
  * A meadow with a Well, whose gamemaster builds a Bench when asked, then waits; its verifier writes the criteria, then answers
- * each check from `checks` in turn. `build` is what the gamemaster answers the ask with. `checked` gets each check request, `thoughts` each of the gamemaster's. With
+ * each check from `checks` in turn. `build` is the gamemaster's reply to each ask, in turn; after them it waits. `checked` gets each check request, `thoughts` each of the gamemaster's. With
  * `history`, the map keeps its commits; a thought queued starts only once `processInterval` game seconds passed.
  */
-async function meadow(checks:string[], options:VerifierOptions<Ctx> = {}, history = false, processInterval = 0, build = 'spawn(Bench, from=Well, distance=3)') {
+async function meadow(checks:string[], options:VerifierOptions<Ctx> = {}, history = false, processInterval = 0, build:string | string[] = 'spawn(Bench, from=Well, distance=3)') {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
 	const craft = new SceneWorldbuilding<Ctx>(world, { places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
 	const applied:unknown[] = [];
@@ -49,7 +49,7 @@ async function meadow(checks:string[], options:VerifierOptions<Ctx> = {}, histor
 	const thoughts:ChatRequest[] = [];
 	const guarded:string[] = [];
 	const asked:string[] = [];
-	let built = false;
+	const builds = [build].flat();
 	const log = new CriteriaLog();
 	const director = await new ArcDirector<Ctx, string>()
 		.withPriorityMindQueue({ processInterval })
@@ -69,9 +69,7 @@ async function meadow(checks:string[], options:VerifierOptions<Ctx> = {}, histor
 				return { content: checks.shift() ?? '{"steps":[{"verb":"approve"}]}', toolCalls: [] };
 			}
 			thoughts.push(req);
-			const reply = built ? 'wait()' : build;
-			built = true;
-			return { content: reply, toolCalls: [] };
+			return { content: builds.shift() ?? 'wait()', toolCalls: [] };
 		} })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withWorldbuilding(craft)
@@ -119,6 +117,28 @@ describe('VerifierFeature', () => {
 		assert.doesNotMatch(prompt, /Watches are Arc expressions/);
 	});
 
+	it('writes the criteria of a request with those before it in view, not their criteria', async () => {
+		const { gamemaster, asked, log, settle } = await meadow([], {}, false, 0, ['spawn(Bench, from=Well, distance=3)', 'spawn(Bench, from=Well, distance=1)']);
+		await gamemaster.mind.thinkNow();
+		await settle(() => log.verdicts.length > 0);
+		gamemaster.mind.pushEvent({ kind: 'HeardSpeech', text: (name) => `${name('Player')} says: "Move it closer."`, who: ['Player'], turn: { speakerID: 'Player', text: 'Move it closer.' } });
+		await gamemaster.mind.thinkNow();
+		assert.equal(asked.length, 2);
+		assert.doesNotMatch(asked[0], /Asked before|asked before/);
+		assert.match(asked[1], /Asked before, oldest first:\n\tPlayer: "Put a bench by the well\."\nGamemaster was asked:\n\tPlayer: "Move it closer\."\n/);
+		assert.doesNotMatch(asked[1], /a Bench stands by the Well/);
+	});
+
+	it('writes criteria anew for a request said again in the same words, once the first is settled', async () => {
+		const { gamemaster, asked, checked, log, settle } = await meadow([], {}, false, 0, ['spawn(Bench, from=Well, distance=3)', 'spawn(Bench, from=Well, distance=6)']);
+		await gamemaster.mind.thinkNow();
+		await settle(() => log.verdicts.length > 0);
+		gamemaster.mind.pushEvent({ kind: 'HeardSpeech', text: (name) => `${name('Player')} says: "Put a bench by the well."`, who: ['Player'], turn: { speakerID: 'Player', text: 'Put a bench by the well.' } });
+		await gamemaster.mind.thinkNow();
+		await settle(() => log.verdicts.length > 1);
+		assert.deepEqual([asked.length, checked.length, log.verdicts.length], [2, 2, 2], 'criteria written, checked and ruled on for each');
+	});
+
 	it('writes no criteria for a reply that changes nothing, and checks nothing', async () => {
 		const { director, gamemaster, checked, asked, settle } = await meadow([], {}, false, 0, 'say("No bench will ever be painted", to=Player)');
 		await gamemaster.mind.thinkNow();
@@ -152,7 +172,7 @@ describe('VerifierFeature', () => {
 		const { gamemaster, checked, thoughts, told, log, settle } = await meadow([FIX]);
 		await gamemaster.mind.thinkNow();
 		await settle(() => log.verdicts.length > 0);
-		assert.deepEqual(told, ['major Still to do: a second Bench (Well)']);
+		assert.deepEqual(told, ['major IMPORTANT! Still to do: a second Bench (Well)']);
 		const woken = thoughts.find((req) => chatContentText(req.messages.at(-1)!.content).includes('Still to do: a second Bench'));
 		assert.deepEqual(woken?.messages.slice(0, 3).map((m) => m.role), ['system', 'user', 'assistant'], 'its last conversation goes on');
 		assert.equal(checked.length, 2);
@@ -173,7 +193,7 @@ describe('VerifierFeature', () => {
 		const { director, gamemaster, checked, told, log, settle } = await meadow([FIX, FIX], { rounds: 2 });
 		await gamemaster.mind.thinkNow();
 		await settle(() => log.verdicts.length > 0);
-		assert.deepEqual(told, ['major Still to do: a second Bench (Well)', 'Left undone: a second Bench (Well)']);
+		assert.deepEqual(told, ['major IMPORTANT! Still to do: a second Bench (Well)', 'IMPORTANT! Left undone: a second Bench (Well)']);
 		assert.equal(log.verdicts[0]?.met, false);
 		assert.match(chatContentText(checked[1].messages[0].content), /This is the last round\. Name only the one fix that matters most\.$/);
 		assert.doesNotMatch(chatContentText(checked[0].messages[0].content), /round/);
@@ -184,7 +204,7 @@ describe('VerifierFeature', () => {
 		const { gamemaster, checked, told, log, settle } = await meadow(['no', FIX], { rounds: 4 });
 		await gamemaster.mind.thinkNow();
 		await settle(() => told.length > 0);
-		assert.deepEqual(told, ['major Still to do: a second Bench (Well)']);
+		assert.deepEqual(told, ['major IMPORTANT! Still to do: a second Bench (Well)']);
 		assert.equal(checked.length, 2);
 		const { log: lost, gamemaster: idle, settle: wait } = await meadow(['no', 'no', 'no', 'no', 'no', 'no'], { rounds: 2 });
 		await idle.mind.thinkNow();
@@ -198,9 +218,26 @@ describe('VerifierFeature', () => {
 		await gamemaster.mind.thinkNow();
 		await settle(() => told.length > 0);
 		assert.match(JSON.stringify(checked[0].responseFormat?.schema), /"revert"/);
-		assert.match(chatContentText(checked[0].messages[1].content), /Commits, oldest first:\n\t1: made Bench1/);
+		assert.match(chatContentText(checked[0].messages[1].content), /Commits of this task, oldest first:\n\t1: made Bench1/);
 		assert.deepEqual(applied, [{ Bench1: null }]);
 		assert.deepEqual(told, ['major Commit 1 and every one after it were taken back: start over']);
 		assert.deepEqual(director.getWorldbuilding()!.getHistory(), []);
+	});
+
+	it('sees and takes back only the commits of the task at hand, not what was built for one before', async () => {
+		const revert = (commit:number):string => `{"steps":[{"verb":"revert","commit":${commit},"why":"nobody asked for it"}]}`;
+		const { director, gamemaster, checked, told, log, applied, settle } = await meadow(['{"steps":[{"verb":"approve"}]}', revert(1), revert(2)], {}, true, 0, ['spawn(Bench, from=Well, distance=3)', 'spawn(Bench, from=Well, distance=6)']);
+		await gamemaster.mind.thinkNow();
+		await settle(() => log.verdicts.length > 0);
+		gamemaster.mind.pushEvent({ kind: 'HeardSpeech', text: (name) => `${name('Player')} says: "Put one by the gate too."`, who: ['Player'], turn: { speakerID: 'Player', text: 'Put one by the gate too.' } });
+		await gamemaster.mind.thinkNow();
+		await settle(() => told.length > 0);
+		const rows = chatContentText(checked[1].messages[1].content);
+		assert.match(rows, /Commits of this task, oldest first:\n\t2: made Bench2/);
+		assert.doesNotMatch(rows, /1: made Bench1/);
+		// Told to revert the first task's commit, it reverts nothing and checks again.
+		assert.deepEqual(told, ['major Commit 2 and every one after it were taken back: nobody asked for it']);
+		assert.equal(applied.length, 1);
+		assert.deepEqual(director.getWorldbuilding()!.getHistory(), ['1: made Bench1']);
 	});
 });

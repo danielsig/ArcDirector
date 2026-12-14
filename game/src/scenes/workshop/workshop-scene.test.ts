@@ -1,7 +1,7 @@
 import { Game, yawToForward, type GameObject } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { ArcDirector, parseArcText, showNamingText, type Gamemaster, type ModelProvider, type ThoughtEvent } from 'arc-director';
+import { Tiling, ArcDirector, findRoute, parseArcText, pointGoal, showNamingText, type Gamemaster, type ModelProvider, type ThoughtEvent } from 'arc-director';
 import { PlayerInput } from '../../characters/PlayerInput';
 import { GameHost } from '../../director/adapter';
 import { ArenaSim } from '../../director/ArenaSim';
@@ -17,7 +17,9 @@ import { Item } from '../../items/item-components';
 import { captureItem } from '../../world/spawn-item';
 import { listCarried } from '../../items/inventory';
 import { QuestBoard } from '../../kit/furniture/QuestBoard';
+import { Door } from '../../kit/door/door';
 import { Interior } from '../../kit/houses/interior';
+import { range } from 'arc-director/utils';
 import { WORKSHOP } from './workshop-scene';
 import { WORKSHOP_SKILLS } from './workshop-skills';
 import { questGoals } from './workshop-status';
@@ -156,8 +158,26 @@ describe('the workshop', () => {
 		// Its way through is kept clear, so a guard put before it stands to one side of the opening.
 		assert.ok(at('Sentry').z > at('SouthGate').z + 0.5 && Math.abs(at('Sentry').x - at('SouthGate').x) <= 1.5, 'south of the south gate, beside its way through');
 		assert.ok(at('Warden').x > at('EastGate').x + 0.5, 'east of the east gate');
+		const player = findObject(world, 'Player')!;
+		const out = findRoute(director.world!.routes!, player, [player.transform.position.x, player.transform.position.z], pointGoal([at('SouthGate').x, at('SouthGate').z + 3], 0.5));
+		assert.ok(!('blockers' in out), 'its way out runs through a gate no lock holds');
+		// The gamemaster has no body, so it opens and shuts a gate from afar.
+		const gate = findObject(world, 'SouthGate')!.getComponent(Door)!;
+		assert.equal(await run('open(SouthGate)'), 'ok');
+		assert.equal(gate.open, true);
+		assert.equal(await run('close(SouthGate)'), 'ok');
+		assert.equal(gate.open, false);
 		assert.equal(await run('spawn(Wall, as=Edge, through=["Player.north9_west3", "Player.north9_east3"]) ; spawn(Gate, as=WoodGate, against=[Edge, front], facing=north) ; spawn(Knight, as=Ranger, from=WoodGate, toward=north, distance=2)'), 'ok');
 		assert.match(await run('spawn(Scout, as=Archer, on=Ring)'), /no one stands on a wall: against=\[Ring, side\]/);
+		// Against a side of a wall that turns, it touches the stretch facing that way (here the arm running south), not an end.
+		const me = at('Player');
+		assert.equal(await run('spawn(Wall, as=Bend, through=["Player.south7_east7", "Player.south7_east13", "Player.south14_east13"]) ; spawn(House, as=Lean, width=4, depth=3, against=[Bend, west])'), 'ok');
+		const lean = findObject(world, 'Lean')!.getComponent(Interior)!.bounds;
+		assert.ok(lean.maxX < me.x + 13 && lean.maxX > me.x + 11, 'west of the arm running south, touching it');
+		assert.ok(lean.minZ > me.z + 7 && lean.maxZ < me.z + 14, 'along the arm, south of its corner');
+		// A house goes beside a built wall, never over it, even when forced.
+		assert.match(await run('spawn(House, as=Over, width=6, depth=5, from=Edge, distance=0, force=true)'), /a House can't stand on Edge/);
+		assert.equal(await run('spawn(House, as=Beside, width=4, depth=3, from=Player, toward=east, distance=10) ; move(Beside, against=[Edge, south], force=true)'), 'ok');
 		// Where a wall only steps, each cell turns, and wall would stand behind a gate.
 		assert.match(await run('spawn(Wall, as=Slant, through=["Player.south6_west9", "Player.south10_west5"]) ; spawn(Gate, against=[Slant, south])'), /a Gate goes where a wall runs straight/);
 		assert.equal(await run('spawn(Boulder, as=Stone, from=Player, toward=north, distance=2) ; spawn(IronSword, as=Excalibur, in=Stone)'), 'ok');
@@ -171,6 +191,112 @@ describe('the workshop', () => {
 		director.dispose();
 	});
 
+	it('draws the land its gamemaster laid on its map by name, as land of its kind, and tells it what a wall built over it stands in', async () => {
+		const { run, director } = await workshop();
+		assert.equal(await run('spawn(Pond, as=Sea, width=16, depth=16, from=Meadow) ; spawn(Sand, as=Beach, shape=ring, radius=6, from=Meadow) ; spawn(Meadow, as=Grass, shape=round, radius=4, from=Meadow)'), 'ok');
+		const look = await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1);
+		assert.match(look!.svg, /<path id="Beach" class="sand"/);
+		assert.match(look!.svg, /<path id="Grass" class="grass"/);
+		assert.doesNotMatch(look!.svg, /<circle id="Beach"/);
+		assert.doesNotMatch(look!.svg, /id="Woods"/, 'woods the sea covers whole are not on the map');
+		assert.match(look!.svg, /<rect id="Meadow" class="place-name-nothing-built" x="1" y="1" width="14" height="14"\/>/, 'the scene\'s own ground, a place by its name');
+		assert.equal(await run('spawn(Wall, as=SeaWall, through=["Player.north2_west7", "Player.north2"])'), 'ok');
+		const seen = director.getSight()!.seenBy(director.contextOf('Gamemaster')!)!.objects.find((o) => o.id === 'SeaWall');
+		assert.equal(seen?.note, 'on water at its west end, meadow at its east end', 'its gamemaster sees what the wall stands in, under it, and where');
+		assert.equal(await run('spawn(Wall, as=BentWall, svg="M 3 12 L 13 12 L 13 14")'), 'ok');
+		const walled = (await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1))!.svg;
+		assert.match(walled, /<path id="BentWall" class="wall"/, 'a wall is drawn as a path of its name');
+		assert.doesNotMatch(walled, /<circle id="BentWall"/, 'never as a dot at its middle');
+		assert.equal(await run('spawn(House, as=Home, svg=\'<rect x="4" y="7" width="6" depth="5"/>\', facing=[west], force=true)'), 'ok');
+		const housed = (await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1))!.svg;
+		assert.match(housed, /<rect id="Home" class="house" x="4" y="7" width="6" height="5"\/>/, 'a house with its walls, up to the wall it touches');
+		assert.match(housed, /class="walls \(of the house\)"/);
+		assert.doesNotMatch(housed, /class="fence"/, 'its walls are no fence');
+		director.dispose();
+	});
+
+	it('fills a drawn rect with ground, and nothing past it', async () => {
+		const { run, director, world } = await workshop();
+		const waters = ():string[] => range(16).flatMap((tz) => range(16).filter((tx) => world.terrain.tileAt({ tx, tz })?.def === 'water').map((tx) => `${tx},${tz}`));
+		assert.equal(await run('spawn(Pond, as=Lake, svg=\'<rect x="4" y="6" width="6" height="5"/>\')'), 'ok');
+		assert.deepEqual(waters(), range(6, 11).flatMap((tz) => range(4, 10).map((tx) => `${tx},${tz}`)));
+		director.dispose();
+	});
+
+	it('tells its gamemaster that its land and walls are tiles', async () => {
+		const { director } = await workshop();
+		assert.ok(director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section!.includes(Tiling.Structures));
+		director.dispose();
+	});
+
+	it('puts a house by a bent wall inside its bend, outside it when asked, and never in the sea', async () => {
+		const { run, director, world } = await workshop();
+		assert.equal(await run(`${['north', 'south', 'east', 'west'].map((side) => `tune(beyond_${side}, to=water)`).join(' ; ')} ; remove(Woods) ; spawn(Pond, as=Sea, width=16, depth=16, from=Meadow) ; spawn(Sand, as=Beach, shape=round, radius=6, from=Meadow)`), 'ok');
+		assert.equal(await run('spawn(Wall, as=ShoreWall, svg="M 5 4 L 11 4 L 13 6 L 13 11")'), 'ok');
+		assert.match(await run('spawn(House, as=Lost, width=5, depth=4, facing=[south], force=true)'), /no from=, on=, by=, under=, in= or against= says where it goes, and here it is too close to ShoreWall, so it was not placed: against=\[ShoreWall, side\] puts it touching that side$/);
+		assert.equal(await run('spawn(House, as=Home, width=5, depth=4, by=ShoreWall, facing=[south])'), 'ok');
+		const home = findObject(world, 'HomeDoor')!.transform.position;
+		assert.ok(home.x < 13 && home.z > 4, `inside the bend, on the island: ${home.x}, ${home.z}`);
+		assert.match(await run('spawn(House, as=Away, width=5, depth=4, by=[ShoreWall, outside], facing=[north])'), /in the water/);
+		director.dispose();
+	});
+
+	it('puts a house against a wall touching it, though another wall joins that one', async () => {
+		const { run, director, world } = await workshop();
+		assert.equal(await run('spawn(Wall, as=NorthWall, svg="M 3 3 L 14 3") ; spawn(Wall, as=EastWall, svg="M 14 3 L 14 8")'), 'ok');
+		assert.equal(await run('spawn(House, as=Home, width=6, depth=5, against=[NorthWall, south], facing=[south])'), 'ok');
+		const home = world.objects.find((go) => go.getComponent(Interior) && !go.getComponent(Interior)!.room)!.getComponent(Interior)!.bounds;
+		assert.ok(home.minZ < 5 && home.maxX <= 14 && home.minX >= 3, `under the north wall, by its side: ${JSON.stringify(home)}`);
+		director.dispose();
+	});
+
+	it('builds a house in a box drawn on the map, as big as the box, and turns one down too near another where it was drawn', async () => {
+		const { run, director, world } = await workshop();
+		const bounds = (name:string):{ minX:number; maxX:number; minZ:number; maxZ:number } => world.objects.find((go) => go.getComponent(Interior) && !go.getComponent(Interior)!.room && findObject(world, `${name}Door`) && Math.hypot(go.transform.position.x - findObject(world, `${name}Door`)!.transform.position.x, go.transform.position.z - findObject(world, `${name}Door`)!.transform.position.z) < 5)!.getComponent(Interior)!.bounds;
+		assert.equal(await run('spawn(House, as=Low, svg=\'<rect x="1" y="1" width="6" height="4"/>\', facing=[south])'), 'ok');
+		assert.equal(await run('spawn(House, as=Side, svg=\'<rect x="9" y="10" width="6" height="5"/>\', facing=[east])'), 'ok');
+		assert.match(await run('spawn(House, as=Near, svg=\'<rect x="1" y="7" width="5" height="4"/>\')'), /too close to Low/, 'too near another, turned down where it was drawn, not moved');
+		// The cells it covers: its walls stand down the middle of the outer cells.
+		const cells = ({ minX, maxX, minZ, maxZ }:{ minX:number; maxX:number; minZ:number; maxZ:number }):number[] => [Math.floor(minX), Math.ceil(maxX), Math.floor(minZ), Math.ceil(maxZ)];
+		const [low, side] = [bounds('Low'), bounds('Side')];
+		assert.deepEqual(cells(low), [1, 7, 1, 5], JSON.stringify(low));
+		assert.deepEqual(cells(side), [9, 15, 10, 15], JSON.stringify(side));
+		director.dispose();
+	});
+
+	it('puts a house against a curved wall where it touches it, never over it', async () => {
+		const { run, director, world } = await workshop();
+		assert.equal(await run('spawn(Wall, as=ShoreWall, svg=\'<path d="M 8.5 1.9 A 6.6 6.6 0 0 1 15.1 8.5"/>\')'), 'ok');
+		assert.equal(await run('spawn(House, as=ShoreHouse, width=6, depth=5, against=[ShoreWall, west], facing=[east])'), 'ok');
+		const door = findObject(world, 'ShoreHouseDoor')!.transform.position;
+		assert.ok(Math.hypot(door.x - 8.5, door.z - 8.5) < 7, `inside the curve: ${door.x}, ${door.z}`);
+		director.dispose();
+	});
+
+	it('puts a house inside the bend of a wall with a slanted corner, with no cell between them', async () => {
+		const { run, director, world } = await workshop();
+		assert.equal(await run('spawn(Wall, as=ShoreWall, svg="M 5 4 L 11 4 L 13 6 L 13 11")'), 'ok');
+		assert.equal(await run('spawn(House, as=Home, width=6, depth=5, against=[ShoreWall, inside], facing=[west])'), 'ok');
+		const home = world.objects.find((go) => go.getComponent(Interior) && !go.getComponent(Interior)!.room)!.getComponent(Interior)!.bounds;
+		assert.equal(Math.floor(home.minZ), 5, `its north wall in the row next to the stone: ${JSON.stringify(home)}`);
+		director.dispose();
+	});
+
+	it('turns down inside a straight wall: it has none', async () => {
+		const { run, director } = await workshop();
+		assert.equal(await run('spawn(Wall, as=Straight, svg="M 2 13 L 6 13")'), 'ok');
+		assert.match(await run('spawn(Barrel, by=[Straight, inside])'), /runs straight, with no inside/);
+		director.dispose();
+	});
+
+	it('turns down a house whose door would open onto a wall, and builds it turned another way', async () => {
+		const { run, director } = await workshop();
+		assert.equal(await run('spawn(Wall, as=ShoreWall, svg="M 5 4 L 11 4 L 13 6 L 13 11")'), 'ok');
+		assert.match(await run('spawn(House, as=Home, width=6, depth=5, against=[ShoreWall, west], facing=[east])'), /its door would open onto a wall/);
+		assert.equal(await run('spawn(House, as=Home, width=6, depth=5, against=[ShoreWall, west], facing=[south])'), 'ok');
+		director.dispose();
+	});
+
 	it('hangs a quest board on a wall, facing the room, and says how many quests are up', async () => {
 		const { run, at, director, world } = await workshop();
 		assert.equal(await run('spawn(House, as=Hall, from=Player, toward=north, distance=8, width=9, depth=8, facing=south) ; spawn(QuestBoard, as=Board, in=Hall, against=north)'), 'ok');
@@ -178,6 +304,10 @@ describe('the workshop', () => {
 		assert.ok(Math.abs(at('Board').z - findObject(world, 'Hall')!.getComponent(Interior)!.bounds.minZ) < 0.6, 'on the north wall');
 		// Its back is the way its yaw looks.
 		assert.ok(yawToForward(board.transform.yaw).z < -0.9, 'faces the room');
+		// Moved to a wall of a house it fits in, it goes inside, against that wall.
+		assert.equal(await run('spawn(Chest, as=Box, from=Player, toward=south, distance=3) ; move(Box, against=[Hall, east])'), 'ok');
+		const hall = findObject(world, 'Hall')!.getComponent(Interior)!.bounds;
+		assert.ok(at('Box').x < hall.maxX && at('Box').x > hall.maxX - 1.5 && at('Box').z > hall.minZ && at('Box').z < hall.maxZ, 'inside, by its east wall');
 		assert.equal(await run('spawn(Villager, as=Reader, against=[Board, front])'), 'ok');
 		assert.ok(at('Reader').z > at('Board').z + 0.3, 'its front is in the room');
 		assert.equal(await run('spawn(Chair, as=Seat, from=Player, toward=east, distance=2, facing=north)'), 'ok');
@@ -221,7 +351,7 @@ describe('the workshop', () => {
 		assert.ok(director.character('Lena')!.tags.includes('NightGuild'));
 		director.dispose();
 	});
-	it('tries a weapon the gamemaster makes in the arena before it is made, in Red\'s hand', async (t) => {
+	it('tries a weapon the gamemaster makes in the arena before it is made, in Red\'s hand, its effects building as they would in the game', async (t) => {
 		// The arena's knights think with fake models too: one blow at a time.
 		const addProvider = ArcDirector.prototype.addProvider;
 		t.mock.method(ArcDirector.prototype, 'addProvider', function(this:ArcDirector, provider:ModelProvider) {
@@ -231,16 +361,24 @@ describe('the workshop', () => {
 		});
 		const stage = ArenaSim.prototype.stage;
 		const staged:unknown[] = [];
-		t.mock.method(ArenaSim.prototype, 'stage', function(this:ArenaSim, template:string, setup:unknown, seed:number) {
+		const lit:boolean[] = [];
+		t.mock.method(ArenaSim.prototype, 'stage', async function(this:ArenaSim, template:string, setup:unknown, seed:number) {
 			staged.push(setup);
-			return stage.call(this, template, setup, seed);
+			const staging = await stage.call(this, template, setup, seed);
+			const { dispose } = staging;
+			staging.dispose = () => {
+				lit.push(staging.director.world?.find('Campfire1') !== undefined);
+				dispose?.();
+			};
+			return staging;
 		});
 		let replies = 0;
-		const { host, play, director } = await workshop({ chat: () => (++replies === 1 ? 'item(FlameSword, like=IronSword) {\n\teffect(attack) {\n\t\thurt(target, 2)\n\t}\n}' : 'pass()') });
+		const { host, play, director } = await workshop({ chat: () => (++replies === 1 ? 'item(FlameSword, like=IronSword) {\n\teffect(attack) {\n\t\thurt(target, 2)\n\t\tspawn(Campfire, by=target)\n\t}\n}' : 'pass()') });
 		const ended = new Promise<ThoughtEvent>((done) => director.onThought((event) => event.kind === 'end' && event.who === 'Gamemaster' && done(event)));
 		playerSay(host, 'Make me a flaming sword.');
 		await Promise.race([ended, play(600)]);
 		assert.deepEqual(staged.map((setup) => (setup as { name:string; like?:string }).name + ' like ' + (setup as { like?:string }).like), ['FlameSword like IronSword', 'FlameSword like IronSword', 'FlameSword like IronSword']);
+		assert.ok(lit.some(Boolean), 'a blow lights a campfire by its target');
 		director.dispose();
 	});
 });

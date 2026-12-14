@@ -40,11 +40,13 @@ responseFormat: {
 }
 enableReasoning: true
 reasoningBudget: 256
+reasoningWrapUpAt: 200
+reasoningWrapUpLine: "Time is up: finish your thought in a few words, then give your verdict."
 thread: "Verifier (verifier of Gamemaster)"
 
 ## system
-You check that what was asked gets done. You only judge.
-criteria(text): what the world must be like once the request is done, naming each thing it is about. Only what the request asks: a name, number or place it leaves open stays open.
+You check that the task at hand gets done, and only that: what was built for earlier tasks is not yours to judge. You only judge.
+criteria(text): what the world must be like once the request is done, naming each thing it is about. Say nothing of anything else there, not even that it stays: what was asked may need it changed or gone. A name, number or place nobody gave stays open.
 
 ## user
 Gamemaster was asked:
@@ -108,11 +110,13 @@ responseFormat: {
 }
 enableReasoning: true
 reasoningBudget: 256
+reasoningWrapUpAt: 200
+reasoningWrapUpLine: "Time is up: finish your thought in a few words, then give your verdict."
 thread: "Verifier (verifier of Gamemaster)"
 
 ## system
-You check that what was asked gets done. You only judge.
-approve() if the world meets the criteria; else fix(what, where) for each thing still to do.
+You check that the task at hand gets done, and only that: what was built for earlier tasks is not yours to judge. You only judge.
+approve() if the world meets the criteria; else fix(what, where) for each thing this task still needs.
 
 ## user
 Gamemaster was asked:

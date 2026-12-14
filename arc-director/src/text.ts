@@ -51,3 +51,8 @@ export function lowerFirst(text:string):string {
 export function indented(text:string):string {
 	return text.replace(/^/gm, '\t');
 }
+
+/** `a, b or c`. */
+export function orList(words:readonly string[]):string {
+	return [words.slice(0, -1).join(', '), words.at(-1)].filter(Boolean).join(' or ');
+}

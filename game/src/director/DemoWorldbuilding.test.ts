@@ -21,11 +21,11 @@ import { DEMO_LAND, LAND_KINDS, PAVING } from './land-kinds';
 import { planOutskirts } from '../kit/land/land';
 import { GRASS_Y, TERRAIN } from '../world/terrain-kinds';
 
-/** A meadow chunk: a wall along its north edge, a river across row 8. */
-function meadow():{ world:DemoWorld; host:GameHost; craft:DemoWorldbuilding } {
+/** A meadow chunk: a wall along its north edge, a river across row 8; `isWooded`, woods across rows 10 and 11. */
+function meadow(isWooded = false):{ world:DemoWorld; host:GameHost; craft:DemoWorldbuilding } {
 	const world = new DemoWorld();
-	const rows = range(16).map((z) => (z === 0 ? '#' : z === 8 ? '~' : '.').repeat(16));
-	const legend = { '#': { def: 'wall' as const, height: 1 }, '.': { def: 'grass' as const, height: 0 }, '~': { def: 'water' as const, height: 0 } };
+	const rows = range(16).map((z) => (z === 0 ? '#' : z === 8 ? '~' : isWooded && (z === 10 || z === 11) ? 'T' : '.').repeat(16));
+	const legend = { '#': { def: 'wall' as const, height: 1 }, '.': { def: 'grass' as const, height: 0 }, '~': { def: 'water' as const, height: 0 }, 'T': { def: 'forest' as const, height: 0, blocked: true } };
 	world.terrain.register(decodeGlyphChunk({ id: 'meadow', origin: { cx: 0, cz: 0 }, legend, tiles: rows }).chunk);
 	const host = { world, hooks: {} } as unknown as GameHost;
 	return { world, host, craft: new DemoWorldbuilding(host, ['apple']) };
@@ -114,7 +114,7 @@ describe('DemoWorldbuilding', () => {
 		craft.land(area, plan);
 		assert.equal(floors(), floored);
 		const isOn = (lot:LandLot, defs:readonly string[]):boolean => tilesIn(lot).some((at) => defs.includes(world.terrain.tileAt(at)?.def ?? ''));
-		plan.line({ on: On.Road, from: 'Oakham', to: 'East', sites: [site!.id, site!.neighbors.east] });
+		plan.line({ on: On.Road, from: 'Oakham', to: 'East', points: [site!.id, site!.neighbors.east].map((id) => plan.getSite(id).point) });
 		craft.land(area, plan);
 		assert.deepEqual(plan.lots().filter((lot) => lot.fill === undefined || isOn(lot, [PAVING.def])), []);
 		plan.line({ on: On.River, from: 'Oakham', to: 'East', sites: [site!.id, site!.neighbors.east] });
@@ -240,7 +240,7 @@ describe('DemoWorldbuilding', () => {
 		const [site] = plan.nearestSites([40, 40], 1);
 		const { north, east, south, west } = site!.neighbors;
 		plan.line({ on: On.River, from: 'Spring', to: 'Lake', sites: [west, site!.id, east] });
-		plan.line({ on: On.Road, from: 'Mill', to: 'Ford', sites: [north, site!.id, south] });
+		plan.line({ on: On.Road, from: 'Mill', to: 'Ford', points: [north, site!.id, south].map((id) => plan.getSite(id).point) });
 		const points = [north, east, south, west].map((id) => plan.getSite(id).point);
 		const all = { min: [0, 1].map((k) => Math.min(...points.map((point) => point[k]!))), max: [0, 1].map((k) => Math.max(...points.map((point) => point[k]!))) };
 		assert.equal(craft.land(all, plan).ok, true);
@@ -253,7 +253,7 @@ describe('DemoWorldbuilding', () => {
 		const plan = new LandPlan({ kinds: { hill: { elevation: 1 } } });
 		const [site, next] = plan.nearestSites([40, 40], 2);
 		const area = plan.areaOf(plan.zone({ name: 'Knoll', kind: 'hill', size: 'small', at: site!.id, border: 'cliff' }));
-		plan.line({ on: On.Road, from: 'Knoll', to: 'Lea', sites: [site!.id, next!.id] });
+		plan.line({ on: On.Road, from: 'Knoll', to: 'Lea', points: [site!.point, next!.point] });
 		const all = { min: [Math.min(area.min[0]!, next!.point[0]! - 4), Math.min(area.min[1]!, next!.point[1]! - 4)], max: [Math.max(area.max[0]!, next!.point[0]! + 4), Math.max(area.max[1]!, next!.point[1]! + 4)] };
 		assert.equal(craft.land(all, plan).ok, true);
 		const stairs = tilesIn(all).filter((at) => world.terrain.tileAt(at)?.def === 'stairs');
@@ -403,6 +403,16 @@ describe('DemoWorldbuilding', () => {
 		assert.deepEqual([drawn({ width: 3, depth: 2 }), drawn({ width: 3, depth: 2 }, { paces: 4 })], [['ooo', 'ooo'], ['ooo', 'ooo']], 'else a rectangle');
 	});
 
+	it('leaves the gate in a wall open when a wall laid over it is taken away again', () => {
+		const { world, craft } = meadow();
+		craft.spawn('Wall', 'Wall1', { point: [4.5, 11.5], asked: { path: [[2.5, 11.5], [6.5, 11.5]] } });
+		craft.spawn('Gate', 'Gate1', { point: [4.5, 11.5], asked: {} });
+		const over = craft.spawn('Wall', 'Wall2', { point: [4.5, 11.5], asked: { path: [[3.5, 11.5], [5.5, 11.5]] } });
+		assert.equal(over.ok, true, showNamingText(over.reason ?? ''));
+		over.undo!();
+		assert.equal(world.terrain.tileAtWorld(4.5, 11.5)?.def, 'floor', 'the way through the gate');
+	});
+
 	it('builds of tiles: a pond, a wall with a gate in it, and a roofed house with its door where it faces', () => {
 		const { world, craft } = meadow();
 		const pond = craft.spawn('Pond', 'Pond1', { point: [4, 4], asked: {} }, 0, { width: 2, depth: 2 });
@@ -414,7 +424,7 @@ describe('DemoWorldbuilding', () => {
 		craft.spawn('Gate', 'Gate1', { point: [4.5, 11.5], asked: {} });
 		assert.ok(findObject(world, 'Gate1') && world.terrain.tileAtWorld(4.5, 11.5)?.def === 'floor', 'a way through the wall');
 		const dug = craft.dig({ id: 'Court', width: 4, depth: 4, at: { point: [6, 11], asked: {} }, asked: {} });
-		assert.deepEqual([dug.ok, showNamingText(dug.reason ?? ''), world.terrain.tileAtWorld(6.5, 11.5)?.def], [false, 'that spot is taken by Wall1', 'wall'], 'no dig takes a wall down');
+		assert.deepEqual([dug.ok, showNamingText(dug.reason ?? ''), world.terrain.tileAtWorld(6.5, 11.5)?.def], [false, 'that spot is taken by Wall1: build beside it or round its end, never across it', 'wall'], 'no dig takes a wall down');
 		assert.equal(showNamingText(craft.spawn('QuestBoard', 'Board1', { point: [3.5, 4.5], asked: {} }).reason ?? ''), 'it hangs on a wall: put it against one');
 		craft.spawn('QuestBoard', 'Board2', { point: [6.5, 10.5], asked: {} });
 		const isUp = ():boolean => world.terrain.plan.props.some((p) => p.name === 'Board2');
@@ -537,7 +547,7 @@ describe('DemoWorldbuilding', () => {
 		assert.equal((await run('spawn(Apple, in=Chest2)')).status, 'ok');
 		assert.deepEqual(findObject(world, 'Chest2')?.getComponent(Container)?.contents.map((item) => item.name), ['Chest2Apple1']);
 		const river = await run('spawn(Chest, from=Tower, toward=south, distance=4, as=Crate)');
-		assert.deepEqual([river.status, showNamingText(river.reason ?? '')], ['failed', 'Chest: that spot is in the water']);
+		assert.deepEqual([river.status, showNamingText(river.reason ?? '')], ['failed', 'Chest: that spot is in the water (change from=, toward= or distance=)']);
 		// A place it digs is there to build in at once, in the same chain, past the map's edge too.
 		for (const dig of ['dig(Yard, width=4, depth=4, from=Tower, toward=east, distance=3)', 'dig(FarYard, width=15, depth=10, from=Tower, toward=southeast, distance=20)']) {
 			const made = await run(`${dig} && spawn(Torch, in=${/dig\((\w+)/.exec(dig)![1]})`);
@@ -587,6 +597,54 @@ describe('DemoWorldbuilding', () => {
 		world.step(0.02);
 		assert.ok(findObject(world, 'Box'), 'taken out since, put back');
 		assert.equal(findObject(world, 'Crate'), undefined, 'made since, taken back');
+	});
+
+	it('gives the grass back on undo where a road crossed ground laid by hand that was taken away since', async () => {
+		const { host, world, craft } = meadow();
+		addNamed(world, 'Player', 8.5, 20.5);
+		const { director, run } = gamemaster(host, craft, 'Player', DEMO_LAND);
+		const building = director.getWorldbuilding()!;
+		const around = { min: [4, 10], max: [18, 30] };
+		const defs = ():string[] => tilesIn(around).map((at) => world.terrain.tileAt(at)?.def ?? 'grass');
+		building.markUndo();
+		assert.equal((await run('spawn(Sand, as=Beach, width=5, depth=5, from=Player, toward=east, distance=3)')).status, 'ok');
+		assert.equal((await run('road(Player.north6_east3, Player.south6_east3)')).status, 'ok');
+		assert.ok(defs().includes('sand') && defs().includes(PAVING.def));
+		assert.equal((await run('remove(Beach)')).status, 'ok');
+		assert.deepEqual(uniq(defs()).sort(), [PAVING.def, 'grass'], 'the road stands');
+		building.undo();
+		assert.deepEqual(uniq(defs()), ['grass']);
+	});
+
+	it('keeps ground laid by hand, the woods and the plan\'s roads apart, in whatever order each comes and goes', () => {
+		const LINES = { road: [[8.5, 1.5], [8.5, 14.5]], lane: [[1.5, 4.5], [14.5, 4.5]] };
+		const orders = [['Beach', 'road', 'Beach', 'road'], ['road', 'Beach', 'road', 'Beach'], ['road', 'Beach', 'Beach', 'road'], ['Beach', 'road', 'lane', 'road', 'Beach', 'lane'], ['road', 'Woods', 'road'], ['road', 'Fence', 'road', 'Fence']];
+		for (const order of orders) {
+			const { world, craft } = meadow(true);
+			const defs = ():string[] => tilesIn({ min: [0, 0], max: [15, 15] }).map((at) => world.terrain.tileAt(at)!.def);
+			const before = defs();
+			const standing = new Set(['Woods']);
+			/** A road drawn, or ground laid; taken away where it stands. */
+			const turn = (id:string):void => {
+				const stands = standing.delete(id);
+				if (!stands) {
+					standing.add(id);
+				}
+				if (id in LINES) {
+					const plan = new LandPlan(DEMO_LAND);
+					Object.entries(LINES).filter(([name]) => standing.has(name)).forEach(([from, points]) => plan.line({ on: On.Road, from, to: 'South', points }));
+					craft.land({ min: [0, 0], max: [15, 15] }, plan);
+				}
+				else {
+					const made = stands ? craft.remove(id) : id === 'Fence'
+						? craft.spawn('Fence', id, { point: [8.5, 12.5], asked: { path: [[3.5, 12.5], [13.5, 12.5]] } }, 0)
+						: craft.spawn('Sand', id, { point: [8.5, 4.5], asked: {} }, 0, { width: 5, depth: 5 });
+					assert.ok(made.ok);
+				}
+			};
+			order.forEach(turn);
+			assert.deepEqual(defs(), standing.has('Woods') ? before : before.map((def) => (def === 'forest' ? 'grass' : def)), order.join(', '));
+		}
 	});
 
 	it('builds a kind\'s plan with the rooms asked for, each a place by its name, furnished anew or cleared, and a shell then its rooms', async () => {

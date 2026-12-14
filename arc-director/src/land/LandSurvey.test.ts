@@ -124,7 +124,7 @@ describe('LandSurvey', () => {
 		assert.ok(stop[0] < point[0] && stop[0] > point[0] - 1 && Math.abs(stop[1] - point[1]) < 1e-6, String(stop));
 		const through = await run(`spawn(Hedge, through=[${flat}, Oakham])`);
 		assert.equal(through.status, 'ok', reason(through));
-		assert.equal(reason(await run('spawn(Bench, in=Nowhere)')), 'Bench: there is no Nowhere');
+		assert.equal(reason(await run('spawn(Bench, in=Nowhere)')), 'Bench: there is no Nowhere (change in=)');
 	});
 
 	it('lays out a zone on a landmark that fits its kind, and the host draws it', async () => {
@@ -181,7 +181,7 @@ describe('LandSurvey', () => {
 		assert.match(reason(await run('zone(Heights, kind=town, at=Scree)')), /^town goes only on flat land, and Scree is not flat: (Pin\d+(, | or )?)+ would do$/);
 		const road = await run('road(Greenwood, Scree)');
 		assert.equal(road.status, 'ok', reason(road));
-		assert.equal(laid(plan)[0].sites.at(-1), under([-300, 0]));
+		assert.deepEqual(laid(plan)[0].points.at(-1), onPlan(world.getPose('Scree')!.point), 'to the place itself');
 	});
 
 	it('centers a tiny zone at= the Player on the Player, grows one across a landmark and a place, and lays both out again on load', async () => {
@@ -224,7 +224,7 @@ describe('LandSurvey', () => {
 		assert.equal(reason(await run('zone(Docks, kind=town, at=[], in=Nowhere)')), 'there is no zone Nowhere');
 	});
 
-	it('runs a road between zones and landmarks over the sites between, and refuses ends that are neither', async () => {
+	it('runs a road from a zone to a landmark, or between two places side by side, and refuses ends that are neither', async () => {
 		const { run, landmark, building, landmarks } = await land();
 		const flat = landmark('flat');
 		assert.equal((await run(`zone(Oakham, kind=town, at=${flat}, size=small)`)).status, 'ok');
@@ -233,8 +233,11 @@ describe('LandSurvey', () => {
 		assert.equal(done.status, 'ok', reason(done));
 		const [road] = laid(building.land!);
 		assert.deepEqual([road.from, road.to], ['Oakham', other]);
-		assert.ok(road.sites.length >= 2);
-		assert.equal(reason(await run('road(Oakham, Nowhere)')), 'there is no place Nowhere');
+		assert.deepEqual(road.points.at(-1), building.land!.nearestSites(road.points.at(-1)!, 1)[0].point, 'up to the landmark');
+		assert.equal((await run('spawn(Bench, as=Seat, from=Player, toward=north, distance=9)')).status, 'ok');
+		assert.equal((await run('road(Player, Player.east12)')).status, 'ok', 'as near as it is walked');
+		assert.deepEqual(laid(building.land!)[1].points, [[0, 0], [12, 0]]);
+		assert.equal(reason(await run('road(Oakham, Nowhere)')), 'there is no Nowhere');
 		assert.equal(reason(await run('road(Oakham, Oakham)')), 'a road joins two places: name another');
 	});
 
@@ -246,6 +249,7 @@ describe('LandSurvey', () => {
 		const done = await run(`river(${steep}, ${lower}, past=Mill)`);
 		assert.equal(done.status, 'ok', reason(done));
 		const [river] = laid(building.land!);
+		assert.ok(river.on === On.River);
 		assert.deepEqual([river.on, river.from, river.to], ['river', steep, lower]);
 		assert.ok(river.sites.includes([building.land!.getZone('Mill')!.at!].flat()[0]));
 		// Both ends run on past the landmarks shown, and it bends between its sites.

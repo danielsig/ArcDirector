@@ -7,10 +7,10 @@ export const CAMP_BRIEF = 'Lay out a mining camp on the cliff\'s shelf: a tiny c
 export const CAMP_BUILD:WorldbuildingJSON = {
 	steps: [
 		{ verb: 'zone', args: { name: 'Camp', kind: 'town', at: ['Shelf'], size: 'tiny' }, seed: 59825223, sites: [], points: [[16, 14]] },
-		{ verb: 'road', args: { a: 'Meadow', b: 'Camp' }, seed: 3797316690, sites: [16, 4, 0] },
+		{ verb: 'road', args: { a: 'Meadow', b: 'Camp' }, seed: 3797316690, points: [[23.5, 28.5], [16.5, 12.5], [16.5, 5.5], [18.5, 4.5], [21.78, 4.67]] },
 		{ verb: 'spawn', args: { kind: 'Cottage', as: 'Bunkhouse', in: 'CampLot1', ids: ['Bunkhouse'] }, seed: 4006583042, poses: [{ point: [21, 10.5], facing: [0, 1] }] },
 		{ verb: 'spawn', args: { kind: 'Cottage', as: 'Cookhouse', in: 'CampLot2', ids: ['Cookhouse'] }, seed: 3588303717, poses: [{ point: [27, 10.5], facing: [0, 1] }] },
-		{ verb: 'spawn', args: { kind: 'Cottage', as: 'AssayOffice', in: 'Shelf', roof: 'hip', roofing: 'slate', ids: ['AssayOffice'] }, seed: 1789542780, poses: [{ point: [22.5, 22.5], facing: [0, -1] }] },
+		{ verb: 'spawn', args: { kind: 'Cottage', as: 'AssayOffice', in: 'Shelf', roof: 'hip', roofing: 'slate', ids: ['AssayOffice'] }, seed: 1789542780, poses: [{ point: [22.5, 22.5], facing: [0, 1] }] },
 	],
 	last: {},
 	landmarks: {},

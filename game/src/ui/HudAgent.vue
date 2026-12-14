@@ -119,7 +119,11 @@ const offersUndo = computed(() => props.hud.canUndo && (props.hud.sayOpen || sta
 				<div v-else-if="thought" class="thought" :class="[thought.judge ? 'hue-judge' : 'hue-gold', thought.state, { wrong: thought.wrong, lead: leads(i) }]">
 					<button type="button" class="title" :aria-expanded="isOpen(thought)" @click="fold(thought.seq)">
 						<span class="rune" :class="{ busy: thought.state === 'writing' }" aria-hidden="true" />
-						<span :class="{ shimmer: thought.state === 'writing' }"><template v-if="thought.judge">⚖ </template>{{ titleOf(thought) }}</span>
+						<span :class="{ shimmer: thought.state === 'writing' }">
+							<template v-if="thought.verdict === 'approved'"><span class="verdict approved" aria-label="approved">✓</span> </template>
+							<template v-else-if="thought.verdict === 'rejected'"><svg class="verdict rejected" viewBox="0 0 16 16" role="img" aria-label="rejected"><rect x="6" y="2" width="7" height="3.6" rx="0.8" transform="rotate(45 9.5 3.8)" /><path d="M8.2 6.6 2.4 12.4" /><rect x="8.5" y="12.6" width="6" height="1.8" rx="0.5" /></svg> </template>
+							<template v-else-if="thought.judge">⚖ </template>{{ titleOf(thought) }}
+						</span>
 						<span v-if="thought.state !== 'writing'" class="caret" :class="{ open: isOpen(thought) }" aria-hidden="true">›</span>
 					</button>
 					<div v-if="isOpen(thought)" class="body">
@@ -273,6 +277,29 @@ const offersUndo = computed(() => props.hud.canUndo && (props.hud.sayOpen || sta
 .mark {
 	font-weight: 700;
 	color: var(--act);
+}
+
+/* The verdict of a judge's thought: a check mark when all is approved, a gavel when something is turned down. */
+.verdict {
+	font-weight: 700;
+}
+
+.verdict.approved {
+	color: #8fd694;
+}
+
+svg.verdict {
+	width: 1em;
+	height: 1em;
+	vertical-align: -0.15em;
+	fill: #ff8f78;
+	stroke: #ff8f78;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+}
+
+svg.verdict rect {
+	stroke: none;
 }
 
 /* A thought: one line that folds open to its reasoning and the Arc it wrote. */

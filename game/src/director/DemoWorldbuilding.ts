@@ -1,6 +1,6 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
-import { clamp, isEqual, mapValues, minBy, range, toMap } from 'arc-director/utils';
+import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { clamp, isEqual, mapValues, minBy, partition, range, toMap } from 'arc-director/utils';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import { BoxCollider, HumanBody, idOf, Named } from '../engine/components';
@@ -42,6 +42,7 @@ import type { FightRole } from './fight';
 import type { CharacterCtx } from './game-types';
 import { findObject, nameList } from './names';
 import { CLIFFTOP, LAND_KINDS, LINE_WIDTH, PAVING } from './land-kinds';
+import type { LaidLand } from './map-view';
 import { weatherDial } from './weather';
 
 /** A kind `spawn` puts down, and the legend `def` the kit spawns it from. */
@@ -154,6 +155,9 @@ interface Opening {
 	kind:'window' | 'door' | 'gate';
 	id:string;
 	within?:string;
+	/** The wall cell it is in, and the tile that cell became. */
+	cell:TileCoord;
+	tile:Tile;
 	offset:readonly [number, number];
 	undo:()=>void;
 }
@@ -228,6 +232,8 @@ interface Laid {
 	tile:Tile;
 	/** Each cell's own tile, in the order of `cells`, where they are not all `tile`: a tower's top and its stair. */
 	tiles?:readonly Tile[];
+	/** What lay over it as it was taken up, by cell (`gridKey`): a road of the plan, other ground. Laid again, it goes back under that. */
+	covered?:ReadonlyMap<number, Tile>;
 	/** What it is seen as: `wall`, `woods`. */
 	word:string;
 	isWall:boolean;
@@ -296,6 +302,7 @@ const AREA = { width: 'number?', depth: 'number?' } as const;
 const GROUND = {
 	type: 'thing',
 	runsThrough: true,
+	layer: ThingLayer.Ground,
 	params: { ...AREA, shape: { kind: 'string?', names: ['round', 'oval', 'ring'] }, radius: 'number?' },
 	meanings: { shape: 'the outline of ground: round is a disc, ring only its rim, 2 cells thick, both with radius= (oval with width and depth; with no shape, a rectangle)', radius: 'how many paces a shape reaches from its middle' },
 	examples: ['spawn(Woods, shape=round, from=Well, toward=east, distance=8, radius=3)'],
@@ -323,17 +330,17 @@ const PROP_KINDS:{ [propID in PropID]?:Partial<DemoKind> } = {
 
 /** Ground and buildings, made of the map's own tiles. */
 const BUILT_KINDS:{ readonly [kind:string]:DemoKind } = {
-	Pond: { ...GROUND, def: 'water', land: BEYOND.water, help: 'water, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
+	Pond: { ...GROUND, travel: Travel.Boat, def: 'water', land: BEYOND.water, help: 'water, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
 	Woods: { ...GROUND, def: 'forest', land: BEYOND.forest, help: 'woods too thick to walk into, width by depth cells, or shape=round, oval or ring with radius' },
 	Meadow: { ...GROUND, def: 'grass', land: BEYOND.meadow, help: 'open grass, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
 	Sand: { ...GROUND, def: 'sand', land: tileOf({ def: 'sand', height: 0 }), help: 'a sandy beach, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
-	Paving: { ...GROUND, def: 'floor', land: tileOf({ def: 'floor', height: 0 }), help: 'a stone floor, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
+	Paving: { ...GROUND, travel: Travel.Walk, def: 'floor', land: tileOf({ def: 'floor', height: 0 }), help: 'a stone floor, width by depth cells, or shape=round, oval or ring with radius; as a path through=[Player, HutDoor], it finds its own way there round what is built; clears woods' },
 	Wall: { type: 'thing', runsThrough: true, def: 'wall', build: 'wall', ...WALL, land: tileOf({ def: 'wall', height: 1 }), help: 'a stone wall, straight from each point to the next' },
 	Fence: { type: 'thing', runsThrough: true, def: 'wood_wall', build: 'wall', ...WALL, land: tileOf({ def: 'wood_wall', height: 0, blocked: true }), help: 'a thin wooden wall, as a house\'s, straight from each point to the next; closed in a rectangle, with a Door in it, it becomes a house with a roof' },
 	Tower: { type: 'thing', def: 'floor', build: 'tower', tags: ['tower'], repels: { building: 3, tower: 3 }, help: 'a stone tower to stand on, its top 3 cells across, a stair up the side it faces: put archers on=it' },
-	Gate: { type: 'thing', def: 'gate', build: 'gate', repels: { building: 4, Monster: 4, solid: WAY, character: WAY }, help: 'a way through a wall, put against=[Wall, side]' },
-	Window: { type: 'thing', def: 'window', build: 'window', help: 'a window in a house\'s wall, put against=[House, side]' },
-	Door: { type: 'thing', def: 'door', build: 'door', repels: { solid: WAY, character: WAY }, help: 'a door in a wall of a House or a Fence, put against=[Fence, side]' },
+	Gate: { type: 'thing', def: 'gate', build: 'gate', layer: ThingLayer.Wall, repels: { building: 4, Monster: 4, solid: WAY, character: WAY }, help: 'a way through a wall, put against=[Wall, side]' },
+	Window: { type: 'thing', def: 'window', build: 'window', layer: ThingLayer.Wall, help: 'a window in a house\'s wall, put against=[House, side]' },
+	Door: { type: 'thing', def: 'door', build: 'door', layer: ThingLayer.Wall, repels: { solid: WAY, character: WAY }, help: 'a door in a wall of a House or a Fence, put against=[Fence, side]' },
 	[HOUSE]: { type: 'thing', def: 'door', build: 'house', ...BUILDING, params: { ...AREA, rooms: { kind: 'number?', min: 1, max: 5, integer: true }, part: PART, ...ROOF }, meanings: PART_MEANINGS, help: 'a wooden house with a roof, width by depth cells, one room unless rooms= says more, its door on the side it faces' },
 	...mapValues(BUILDING_KINDS, (kind):DemoKind => ({
 		type: 'thing', def: 'door', build: 'house', ...BUILDING, help: kind.help, meanings: PART_MEANINGS,
@@ -622,10 +629,12 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	private readonly _wentWithWall = new Set<string>();
 	/** The ground and the walls it laid, by name. */
 	private readonly _laid = new Map<string, Laid>();
-	/** The land under each cell of what it laid (by `gridKey`). */
+	/** What lies under each cell of what it laid by hand (by `gridKey`): what the land plan draws there, else the ground. */
 	private readonly _under = new Map<number, Tile>();
 	/** The ground under each cell the land plan drew (by `gridKey`). */
 	private readonly _underLand = new Map<number, Tile>();
+	/** Each cell a road of the plan is drawn over (by `gridKey`), what is laid by hand there included. */
+	private readonly _paved = new Set<number>();
 	/** What the land plan's fill put on each lot, by the lot's name: the lot as it was, and what takes the thing away. */
 	private readonly _fills = new Map<string, { lot:LandLot; undo?:()=>void }>();
 	/** The land plan last drawn, whose lots a house built in one fits. */
@@ -637,19 +646,24 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	private _nextMade = 1;
 
 	private readonly _templates:{ readonly [name:string]:CharacterTemplate<CharacterCtx> };
+	/** What the ids of the item defs it makes begin with. Every world shares the defs, so a trial's stage has a prefix of its own. */
+	private readonly _defPrefix:string;
 
-	constructor(host:GameHost, items:readonly string[] = [], templates:{ readonly [name:string]:CharacterTemplate<CharacterCtx> } = {}) {
+	constructor(host:GameHost, items:readonly string[] = [], templates:{ readonly [name:string]:CharacterTemplate<CharacterCtx> } = {}, defPrefix = '') {
 		this._host = host;
 		this._templates = templates;
+		this._defPrefix = defPrefix;
 		const itemKinds = items.map((def):[string, DemoKind] => [pascalCase(getDef(def).name), { type: 'thing', def, isItem: true, ...getDef(def).components.Blade ? { help: 'in= a Boulder stands it upright in the stone' } : {}, shapes: [{ type: 'box', extent: [ITEM_SIZE, ITEM_SIZE] }] }]);
 		const propKinds = PROP_IDS.filter((prop) => !UNSPAWNED_PROPS.has(prop)).map((prop):[string, DemoKind] => {
 			const foot = PROP_FOOTPRINT[prop];
 			return [propWord(prop), { type: 'thing', def: prop, prop, ...SOLID, ...PROP_KINDS[prop], ...foot ? { shapes: footShapes(foot) } : {} }];
 		});
-		// A house is as big as its plan by its own name, facing north at rest: each of a count its own; a shell's inside adds none.
-		const houses = Object.entries(BUILT_KINDS).filter(([, kind]) => kind.build === 'house').map(([name, kind]):[string, DemoKind] => [name, { ...kind, shapes: (id, params, within) => {
-			const plan = this.planFor(id, this.buildOf(name, id, params, within), [0, -1]);
-			return params.part === PlacePart.Inside ? [] : [{ type: 'box', extent: [plan.width, plan.depth] }];
+		// A house is as big as its plan, made from its name and the way it faces (north unless said): each of a count has its
+		// own; a shell's inside adds none. The plan lies by the compass: facing east or west, its depth is its width across.
+		const houses = Object.entries(BUILT_KINDS).filter(([, kind]) => kind.build === 'house').map(([name, kind]):[string, DemoKind] => [name, { ...kind, shapes: (id, params, within, facing = [0, -1]) => {
+			const { width, depth } = this.planFor(id, this.buildOf(name, id, params, within), facing);
+			const isSideways = stepOf(facing).tx !== 0;
+			return params.part === PlacePart.Inside ? [] : [{ type: 'box', extent: isSideways ? [depth, width] : [width, depth] }];
 		} }]);
 		this._kinds = { ...THING_KINDS, ...BUILT_KINDS, ...Object.fromEntries(houses), ...Object.fromEntries(propKinds), ...Object.fromEntries(itemKinds) };
 		this.nameWoods();
@@ -660,7 +674,6 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const terrain = this._host.world.terrain;
 		const cells = terrain.chunks.flatMap((chunk) => chunk.tiles.flatMap((tile, i) => (tile.def === 'forest' && tile.height === 0 ? [tileOfChunk(chunk.origin.cx, chunk.origin.cz, i)] : [])));
 		if (cells.length > 0) {
-			cells.forEach(({ tx, tz }) => this._under.set(gridKey(tx, tz), GRASS));
 			this.lay('Woods', { cells, tile: BEYOND.forest, word: 'woods', isWall: false, isMap: true });
 		}
 	}
@@ -684,17 +697,17 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	/**
 	 * A new item `name` made as the item `like` it puts down is: a def of its own with that def's look, hand and use
 	 * (`makeDefLike`), put down as `like` is. One it made before under that name is replaced. Refused for a `like` it puts
-	 * down no item of, and a `name` the game's own items have.
+	 * down no item of, and a `name` the game's own items have. `def` is the id of the def it made.
 	 */
-	public makeItemKind(name:string, like:string):Made {
+	public makeItemKind(name:string, like:string):Made & { def?:string } {
 		const kind = this._kinds[like];
-		const made = kind?.isItem ? makeDefLike(kind.def, name) : undefined;
+		const made = kind?.isItem ? makeDefLike(kind.def, name, this._defPrefix) : undefined;
 		if (!made) {
 			return { ok: false, reason: kind?.isItem ? `there is a ${name} already: leave like= out to give it effects` : `there is no item ${like} to make it like` };
 		}
 		const before = this._kinds[name];
 		this._kinds[name] = { ...kind!, def: made.id };
-		return { ok: true, undo: () => {
+		return { ok: true, def: made.id, undo: () => {
 			if (before) {
 				this._kinds[name] = before;
 			}
@@ -788,10 +801,19 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		}
 	}
 
-	/** The land at `point`, real or past the map's edge. */
+	/**
+	 * Each piece of land laid by name (a beach, a pond, a road) and each wall built, with its tile and the cells it covers.
+	 * A piece is left out when land laid later covers all of it, as a sea covers the woods.
+	 */
+	public getLaidLand():LaidLand[] {
+		const terrain = this._host.world.terrain;
+		return [...this._laid].filter(([, { tile, cells }]) => cells.some((cell) => terrain.tileAt(cell)?.def === tile.def)).map(([id, { tile, cells }]) => ({ id, tile, cells }));
+	}
+
+	/** The land at `point`, on the map or past its edge. Under a built wall, it is the land the wall stands on. */
 	public getGround(point:readonly number[]):string {
 		const terrain = this._host.world.terrain;
-		return `${groundWord(this.landAt(point))}${terrain.tileAt(terrain.tileCoordAt(point[0]!, point[1]!)) ? '' : ' past the map\'s edge'}`;
+		return `${groundWord(this.landUnder(point))}${terrain.tileAt(terrain.tileCoordAt(point[0]!, point[1]!)) ? '' : ' past the map\'s edge'}`;
 	}
 
 	/**
@@ -800,8 +822,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	 * `coast` where it is land with water that near.
 	 */
 	public getGroundFacts([x, z]:readonly number[]):GroundFacts {
-		const here = this.landAt([x!, z!]);
-		const round = range(FACT_REACH).map((i) => i + 1).flatMap((r) => [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [r, -r], [-r, r], [-r, -r]].map(([dx, dz]) => this.landAt([x! + dx!, z! + dz!])));
+		// The map's edges are worked out once, for all the tiles looked at round the point.
+		const bounds = tileBounds(this._host.world.terrain);
+		const here = this.landAt([x!, z!], bounds);
+		const round = range(FACT_REACH).map((i) => i + 1).flatMap((r) => [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [r, -r], [-r, r], [-r, -r]].map(([dx, dz]) => this.landAt([x! + dx!, z! + dz!], bounds)));
 		const isWater = (tile:Tile | undefined):boolean => groundWord(tile) === 'water';
 		// The land's own height: a wall built on it is no hill.
 		const heightOf = (tile:Tile | undefined):number => landOf(tile, 'meadow').height;
@@ -809,11 +833,21 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return { height: heightOf(here), facts: [...isFlat ? ['flat'] : [], groundWord(here), ...!isWater(here) && round.some(isWater) ? ['coast'] : []] };
 	}
 
+	/** The land at `point`. Under a wall built there: the land last laid under it, else the land it was built on. */
+	private landUnder(point:readonly number[]):Tile | undefined {
+		const at = this._host.world.terrain.tileCoordAt(point[0]!, point[1]!);
+		if (this.wallAt(at) === undefined) {
+			return this.landAt(point);
+		}
+		const [land] = this.laidAt(at).filter(([, laid]) => !laid.isWall);
+		return land ? laidTile(land[1], at) : this._under.get(gridKey(at.tx, at.tz)) ?? this.landAt(point);
+	}
+
 	/** The tile at `point`, or past the map's edge the land drawn there. */
-	private landAt([x, z]:readonly number[]):Tile | undefined {
+	private landAt([x, z]:readonly number[], bounds?:TileRect):Tile | undefined {
 		const terrain = this._host.world.terrain;
 		const at = terrain.tileCoordAt(x!, z!);
-		return terrain.tileAt(at) ?? outskirtTile(terrain, tileBounds(terrain), at);
+		return terrain.tileAt(at) ?? outskirtTile(terrain, bounds ?? tileBounds(terrain), at);
 	}
 
 	/**
@@ -860,12 +894,18 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			const isEdge = (name:string):boolean => Object.values(SIDE_OFFSETS).some(({ tx, tz }) => !plan.isInside(sampleAt({ tx: at.tx + tx, tz: at.tz + tz }).zone, name));
 			return !held ? undefined : held.border && isEdge(held.name) ? held.border : borderAt(at, held.in);
 		};
+		/** Whether a road runs over `at`. One along a street is as wide as the street: it paves no lot that keeps its fill. */
+		const isRoad = (at:TileCoord):boolean => {
+			const { lot } = sampleAt(at);
+			return roads.has(gridKey(at.tx, at.tz)) && (lot === undefined || !lots.has(lot));
+		};
+		/** Whether that road shows at `at`: over any land laid by hand, never over a wall. */
+		const isPaved = (at:TileCoord):boolean => isRoad(at) && this.wallAt(at) === undefined;
 		const tileFor = (at:TileCoord):Tile | undefined => {
 			const sample = sampleAt(at);
 			const key = gridKey(at.tx, at.tz);
-			// A road along a street is as wide as the street: it paves no lot that keeps its fill.
-			if (roads.has(key) && (sample.lot === undefined || !lots.has(sample.lot))) {
-				return rivers.has(key) ? BRIDGE : PAVING;
+			if (isRoad(at)) {
+				return rivers.has(key) || this.isWaterAt(at) ? BRIDGE : PAVING;
 			}
 			if (rivers.has(key)) {
 				return BEYOND.water;
@@ -877,19 +917,21 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			const kind = sample.zone === undefined ? undefined : LAND_KINDS[sample.kind];
 			return !kind ? undefined : sample.on === On.Road ? kind.streetTile ?? PAVING : kind.ground;
 		};
-		/** `tile` at `at`, raised to the plan's levels above the ground under it. */
+		/** `tile` at `at`, raised to the plan's levels above what is under it: for a road, the land laid there by hand. */
 		const raised = (at:TileCoord, tile:Tile | undefined):Tile | undefined => {
 			const { x, z } = terrain.tileCenter(at);
-			return tile && raisedBy(tile, landOf(this._underLand.get(gridKey(at.tx, at.tz)) ?? this.landAt([x, z]), 'meadow').height + sampleAt(at).height);
+			const key = gridKey(at.tx, at.tz);
+			const under = (isPaved(at) ? this.handLaidAt(at) : undefined) ?? this._underLand.get(key) ?? this._under.get(key) ?? this.landAt([x, z]);
+			return tile && raisedBy(tile, landOf(under, 'meadow').height + sampleAt(at).height);
 		};
 		const houses = [...this._houses.values()].map((house) => this.houseBox(house.at.point, [house.width, house.depth]));
-		/** Whether `at` is not the plan's to draw: a house's, laid by hand, or a thin wall or a door the plan drew nothing under (its own fence it draws again). */
-		const stays = (at:TileCoord):boolean => houses.some((box) => isInRect(box, at)) || this.laidAt(at).some(([, laid]) => !laid.isMap) || (this.isHouse(at) && !this._underLand.has(gridKey(at.tx, at.tz)));
+		/** Whether `at` is not the plan's to draw: a house's, a thin wall or a door, but for a wall laid by hand (it draws under that) and its own fence (it draws that again). */
+		const stays = (at:TileCoord):boolean => houses.some((box) => isInRect(box, at)) || (this.isHouse(at) && this.wallAt(at) === undefined && !this._underLand.has(gridKey(at.tx, at.tz)));
 		const drawn = new Map(tilesOf(rect).filter((at) => !stays(at)).map((at):[number, [TileCoord, Tile | undefined]] => [gridKey(at.tx, at.tz), [at, raised(at, tileFor(at))]]));
-		/** The tile `at` once drawn: the plan's, the ground under one it no longer draws, else what is there. */
+		/** The tile `at` once drawn: land laid by hand but where a road paves it, the plan's, the ground under one it no longer draws, else what is there. */
 		const drawnAt = (at:TileCoord):Tile | undefined => {
 			const key = gridKey(at.tx, at.tz);
-			return (drawn.has(key) ? drawn.get(key)![1] ?? this._underLand.get(key) : undefined) ?? terrain.tileAt(at);
+			return (isPaved(at) ? undefined : this.handLaidAt(at)) ?? (drawn.has(key) ? drawn.get(key)![1] ?? this._underLand.get(key) : undefined) ?? terrain.tileAt(at);
 		};
 		/**
 		 * A stair at `tile` over the step to an open side: a road's over any step down, else the plan's own step but at a
@@ -921,17 +963,30 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const changed:[TileCoord, Tile][] = [];
 		for (const [at, tile] of stepped.filter(([at]) => terrain.tileAt(at))) {
 			const key = gridKey(at.tx, at.tz);
+			const laid = this.handLaidAt(at);
+			const was = laid ? this._under.get(key)! : terrain.tileAt(at)!;
 			const under = this._underLand.get(key);
 			if (tile) {
-				this._underLand.set(key, under ?? terrain.tileAt(at)!);
+				this._underLand.set(key, under ?? was);
 				this._cleared.set(key, at);
 			}
 			else {
 				this._underLand.delete(key);
 			}
-			const now = tile ?? under;
-			if (now && terrain.tileAt(at) !== now) {
-				changed.push([at, now]);
+			const now = tile ?? under ?? was;
+			// What the plan draws goes under what is laid by hand, to show once that is taken up: only a road shows over it.
+			if (laid) {
+				this._under.set(key, now);
+			}
+			if (isPaved(at)) {
+				this._paved.add(key);
+			}
+			else {
+				this._paved.delete(key);
+			}
+			const shown = laid && !isPaved(at) ? laid : now;
+			if (terrain.tileAt(at) !== shown) {
+				changed.push([at, shown]);
 			}
 		}
 		terrain.setTiles(changed);
@@ -1006,6 +1061,14 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			const pen = tilesOf(roundOf(there)).map((at) => this.wallAt(at)).find((one) => one !== undefined && inBounds(placeBounds(findObject(this._host.world, one)!)!, point[0]!, point[1]!));
 			if (pen !== undefined && TERRAIN[this._laid.get(pen)!.tile.def].thin) {
 				return (name) => `${name(pen)} stands there: a Door put against=[${name(pen)}, side] makes it a house`;
+			}
+			// A house stands on land: not where water lies under any part of it, on the map or past its edge.
+			const isWet = (cell:TileCoord):boolean => {
+				const { x, z } = this._host.world.terrain.tileCenter(cell);
+				return groundWord(this.landAt([x, z])) === 'water';
+			};
+			if (tilesOf(there).some(isWet)) {
+				return 'that spot is in the water: a house stands on land';
 			}
 			return { point: this.middleOf(there), facing: [...forward] };
 		}
@@ -1375,7 +1438,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		}
 		const ground = this._laid.get(thing);
 		if (ground && !ground.isMap) {
-			return this.lay(as, { ...ground, cells: this.shifted(ground, at), openings: [] });
+			return this.lay(as, { ...ground, cells: this.shifted(ground, at), openings: [], covered: undefined });
 		}
 		const go = findObject(this._host.world, thing);
 		const defID = go?.getComponent(Item)?.defID;
@@ -1504,11 +1567,31 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		if (!hit) {
 			return undefined;
 		}
+		const wall = this.wallAt(hit);
+		if (wall !== undefined) {
+			// A wall is a line, so its middle says little: what would cross it goes beside it or round its end.
+			return (name) => `that spot is taken by ${name(wall)}: build beside it or round its end, never across it`;
+		}
 		const { x, z } = terrain.tileCenter(hit);
 		const house = sceneBuildings(terrain).find((b) => x >= b.walls.minX - CELL_SIZE && x <= b.walls.maxX + CELL_SIZE && z >= b.walls.minZ - CELL_SIZE && z <= b.walls.maxZ + CELL_SIZE);
-		const named = this.wallAt(hit) ?? (house?.door.name && (this._host.world.findNamed(house.door.name)?.getComponent(Door)?.buildingID ?? house.door.name.replace(/Door$/, '')));
+		const named = house?.door.name && (this._host.world.findNamed(house.door.name)?.getComponent(Door)?.buildingID ?? house.door.name.replace(/Door$/, ''));
 		const reach = house ? Math.ceil(Math.max(house.walls.maxX - house.walls.minX, house.walls.maxZ - house.walls.minZ) / 2 / CELL_SIZE) + 2 : 0;
 		return (name) => `that spot is taken by ${named ? name(named) : 'a house'}${named && reach ? `: keep ${reach} paces and more from the middle of ${name(named)} on every side` : ''}`;
+	}
+
+	/** Whether the land at `at` is water, looking under any road drawn there. */
+	private isWaterAt(at:TileCoord):boolean {
+		const { x, z } = this._host.world.terrain.tileCenter(at);
+		const key = gridKey(at.tx, at.tz);
+		return groundWord(this.handLaidAt(at) ?? this._underLand.get(key) ?? this.landAt([x, z])) === 'water';
+	}
+
+	/** The tile at `at` where something is laid by hand, looking under a road of the plan drawn over it. */
+	private handLaidAt(at:TileCoord):Tile | undefined {
+		const laid = this.laidAt(at).find(([, { isMap }]) => !isMap)?.[1];
+		const tile = this._host.world.terrain.tileAt(at);
+		const key = gridKey(at.tx, at.tz);
+		return laid && this._paved.has(key) && tile === this._under.get(key) ? laidTile(laid, at) : laid && tile;
 	}
 
 	/** What it laid that covers `at`, newest first. */
@@ -1549,8 +1632,11 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	private bandAlong(path:readonly (readonly number[])[]):TileCoord[] {
 		const { terrain } = this._host.world;
 		const isOnMap = (at:TileCoord):boolean => !!terrain.tileAt(at);
-		const band = cellsAlong(terrain, path, BAND);
-		return cellsAlong(terrain, path, 1).every(isOnMap) ? band.filter(isOnMap) : band;
+		const middle = cellsAlong(terrain, path, 1);
+		const isMiddle = new Set(middle.map(({ tx, tz }) => gridKey(tx, tz)));
+		// Next to a wall the band narrows: its side cells skip the wall, and only its middle can run into one.
+		const band = cellsAlong(terrain, path, BAND).filter((at) => isMiddle.has(gridKey(at.tx, at.tz)) || this.wallAt(at) === undefined);
+		return middle.every(isOnMap) ? band.filter(isOnMap) : band;
 	}
 
 	/** A wall called `id` of `tile` through the points `at` asks for. */
@@ -1563,21 +1649,36 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	 * Every cell of `cells` made `tile`, as a place called `id` of `word` (`wall`, `woods`), so it is seen, put by, moved and
 	 * taken away whole; the map grown to hold them. `isWall`: no way is cleared through it.
 	 */
-	private lay(id:string, ground:Omit<Laid, 'undo'>):Made {
-		const { cells, tile, word, isWall } = ground;
+	private lay(id:string, asked:Omit<Laid, 'undo'>):Made {
 		const terrain = this._host.world.terrain;
+		// Flat ground (a path, a yard, a pond) stops at a house and goes round it, door included: the house stays as it stands.
+		const houses = asked.isWall || asked.tiles ? [] : sceneBuildings(terrain).map((b) => b.walls);
+		const isInHouse = (cell:TileCoord):boolean => {
+			const { x, z } = terrain.tileCenter(cell);
+			return houses.some((walls) => x > walls.minX - CELL_SIZE / 2 && x < walls.maxX + CELL_SIZE / 2 && z > walls.minZ - CELL_SIZE / 2 && z < walls.maxZ + CELL_SIZE / 2);
+		};
+		const kept = houses.length > 0 ? asked.cells.filter((cell) => !isInHouse(cell)) : asked.cells;
+		const ground = kept.length < asked.cells.length ? { ...asked, cells: kept } : asked;
+		const { cells, tile, word, isWall } = ground;
+		if (cells.length === 0) {
+			return { ok: false, reason: 'that spot is all house: lay it beside the house' };
+		}
 		const area = boundsOfTiles(cells);
 		const taken = this.houseIn(cells, isWall);
 		if (taken) {
 			return { ok: false, reason: taken };
 		}
 		this.grow(area);
-		const takeUp = this.putTiles(cells, tile, ground.tiles);
+		const takeUp = ground.isMap ? this.putGround(cells, tile) : this.putTiles(cells, tile, ground.tiles, ground.covered);
 		const [x, z] = this.middleOf(area);
 		const takeAway = this.markPlace(id, word, x!, z!, area, ground.isMap ? { note: this.edgesOf(cells), isForBuilders: true } : undefined);
 		const laid:Laid = { ...ground, undo: () => {
 			laid.openings = this.takeOutOf(id);
 			laid.openings.forEach((opening) => this._wentWithWall.add(opening.id));
+			laid.covered = new Map(cells.flatMap((cell, k):[number, Tile][] => {
+				const over = terrain.tileAt(cell)!;
+				return over === (ground.tiles?.[k] ?? tile) ? [] : [[gridKey(cell.tx, cell.tz), over]];
+			}));
 			takeAway();
 			this._laid.delete(id);
 			takeUp();
@@ -1588,18 +1689,35 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return this.undoable(id);
 	}
 
-	/** Every cell of `cells` made `tile`, or its own of `tiles`. Gives what takes it up: each cell is then what else it laid covers it, else the land under it all. */
-	private putTiles(cells:readonly TileCoord[], tile:Tile, tiles?:readonly Tile[]):()=>void {
+	/** The ground of `cells` made `tile`, under all that is drawn or laid there. Gives what makes it grass, but where other ground was made of it since. */
+	private putGround(cells:readonly TileCoord[], tile:Tile):()=>void {
 		const terrain = this._host.world.terrain;
-		terrain.setTiles(cells.map((cell, k) => {
+		const underAt = ({ tx, tz }:TileCoord):Map<number, Tile> | undefined => [this._underLand, this._under].find((under) => under.has(gridKey(tx, tz)));
+		const put = (made:Tile, at:readonly TileCoord[]):void => {
+			const [covered, bare] = partition(at, (cell) => underAt(cell) !== undefined);
+			covered.forEach((cell) => underAt(cell)!.set(gridKey(cell.tx, cell.tz), made));
+			terrain.setTiles(bare.map((cell) => [cell, made]));
+		};
+		put(tile, cells);
+		return () => put(GRASS, cells.filter((cell) => (underAt(cell)?.get(gridKey(cell.tx, cell.tz)) ?? terrain.tileAt(cell)) === tile));
+	}
+
+	/** Every cell of `cells` made `tile`, or its own of `tiles`, but where what `covered` it still lies. Gives what takes it up: each cell is then the road it was laid over, else what else is laid there by hand, else what lies under it all. */
+	private putTiles(cells:readonly TileCoord[], tile:Tile, tiles?:readonly Tile[], covered?:ReadonlyMap<number, Tile>):()=>void {
+		const terrain = this._host.world.terrain;
+		const before = cells.map((cell) => terrain.tileAt(cell)!);
+		terrain.setTiles(cells.flatMap((cell, k):[TileCoord, Tile][] => {
 			const key = gridKey(cell.tx, cell.tz);
-			this._under.set(key, this._under.get(key) ?? terrain.tileAt(cell)!);
-			return [cell, tiles?.[k] ?? tile];
+			this._under.set(key, this._under.get(key) ?? before[k]!);
+			return covered?.get(key) === before[k] ? [] : [[cell, tiles?.[k] ?? tile]];
 		}));
 		return () => terrain.setTiles(cells.flatMap((cell, k):[TileCoord, Tile][] => {
 			const key = gridKey(cell.tx, cell.tz);
-			const [other] = this.laidAt(cell);
-			const under = other ? laidTile(other[1], cell) : this._under.get(key);
+			const other = this.laidAt(cell).find(([, { isMap }]) => !isMap);
+			// What comes back is whatever else was laid there, with the gate or window that cell had.
+			const opening = other && [...this._openings.values()].find((one) => one.within === other[0] && one.cell.tx === cell.tx && one.cell.tz === cell.tz);
+			const isOverRoad = this._paved.has(key) && this._under.get(key) === before[k];
+			const under = opening ? opening.tile : other && !isOverRoad ? laidTile(other[1], cell) : this._under.get(key);
 			if (!other) {
 				this._under.delete(key);
 			}
@@ -1697,7 +1815,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			leaf.front = leaf.axis === 'x' ? { x: Math.sign(dx) || 1, z: 0 } : { x: 0, z: Math.sign(dz) || 1 };
 		}
 		const unclear = kind === 'gate' ? this.clearRound(cell) : undefined;
-		this._openings.set(id, { kind, id, within, offset: [x - (middle?.x ?? 0), z - (middle?.z ?? 0)], undo });
+		this._openings.set(id, { kind, id, within, cell, tile, offset: [x - (middle?.x ?? 0), z - (middle?.z ?? 0)], undo });
 		return this.undoable(id);
 	}
 
@@ -1771,7 +1889,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const layAgain = ():void => fences.forEach(([called, fence]) => this.lay(called, fence));
 		const made = this.house(name, { point, facing }, { ring: [w, d] }, { id, offset: [center.x - point[0]!, center.z - point[1]!] });
 		return { ok: true, undo: () => {
-			made.undo();
+			made.undo?.();
 			layAgain();
 		} };
 	}
@@ -1805,9 +1923,20 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	 * House `id` built from `build`, planned to face as `at` does (`buildHouse`), and kept by its name, so it can be moved
 	 * and taken away whole. Its maker is told its rooms, when it has more than one.
 	 */
-	private house(id:string, at:Pose, build:HouseBuild, door?:FrontDoor):Undoable {
+	private house(id:string, at:Pose, build:HouseBuild, door?:FrontDoor):Made {
 		const plan = this.planFor(id, build, at.facing);
+		// A house over a built wall would cut that wall in pieces. Not a ring of fences: those walls are the house's own.
+		const wall = 'ring' in build ? undefined : tilesOf(this.houseBox(at.point, [plan.width, plan.depth])).map((cell) => this.wallAt(cell)).find((one) => one !== undefined);
+		if (wall !== undefined) {
+			return { ok: false, reason: (name) => `that spot is taken by ${name(wall)}: a house goes beside a wall, never over it` };
+		}
 		const made = this.buildHouse(id, at, plan, door);
+		// If the door opens onto no open ground (a wall stands right outside it), the walls do not count as a house.
+		const doorID = door?.id ?? `${id}Door`;
+		if (!sceneBuildings(this._host.world.terrain).some((b) => b.door.name === doorID)) {
+			made.undo();
+			return { ok: false, reason: 'its door would open onto a wall: turn it another way with facing=' };
+		}
 		const house:House = {
 			// Where it really stands: its chunk may have slid it.
 			at: { ...at, point: made.point }, build, width: plan.width, depth: plan.depth, door, undo: () => {
@@ -1822,10 +1951,12 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	}
 
 	/** House `was`, taken down, built again as `id` at `at`, with the windows and doors put in it since, turned with it. */
-	private rebuild(id:string, was:House, at:Pose):Undoable {
+	private rebuild(id:string, was:House, at:Pose):Made {
 		const turned = this.turned(was.at, at);
 		const made = this.house(id, at, was.build, was.door && { id: was.door.id, offset: turned(was.door.offset) });
-		this.putIn(was.openings, id, turned);
+		if (made.ok) {
+			this.putIn(was.openings, id, turned);
+		}
 		return made;
 	}
 

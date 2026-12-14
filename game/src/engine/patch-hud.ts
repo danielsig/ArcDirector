@@ -451,6 +451,7 @@ function thoughtRow(thought:ThoughtSlate, now:number):HudThought {
 		name: thought.name,
 		color: thought.color,
 		judge: thought.judge,
+		verdict: thought.verdict,
 		why: thought.why,
 		reasoning: thought.reasoning,
 		arc: thought.arc,

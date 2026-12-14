@@ -208,6 +208,11 @@ export interface RunnerCall<TCtx = unknown, TArgs = { [arg:string]:unknown }, TR
 	 * end then on their own; a verb that can still say how it went returns that (`wander`: what it saw).
 	 */
 	signal:AbortSignal;
+	/**
+	 * Set when the step runs though the runner's kit lacks its verb, because something grants it (an item's effect, an
+	 * alias). A handler that checks who may run its verb lets a granted step through, as the kit does.
+	 */
+	isGranted?:boolean;
 	/** How well a `watch` arg fits right now, 0–1, or as if the runner stood at `point`. Missing arg: 0. */
 	score(arg:keyof TArgs & string, point?:Vec):number;
 	/** Whether a `watch` arg is met now, or would be were the runner at `point`: `score(arg, point) > 0`. */

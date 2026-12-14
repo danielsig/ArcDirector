@@ -37,7 +37,7 @@ function walled():{ plan:LandPlan; keep:LandZone; road:LineSpec } {
 	const [site] = plan.nearestSites([0, 0], 1);
 	const keep = plan.zone({ name: 'Keep', kind: 'castle', size: 'medium', at: site.id, border: 'wall' });
 	const west = plan.getSite(site.neighbors.west).neighbors.west;
-	return { plan, keep, road: { on: On.Road, from: 'West', to: 'Keep', sites: plan.route([west], [site.id], () => 0) } };
+	return { plan, keep, road: { on: On.Road, from: 'West', to: 'Keep', points: plan.route([west], [site.id], () => 0).map((id) => plan.getSite(id).point) } };
 }
 
 describe('LandPlan', () => {
@@ -249,7 +249,7 @@ describe('LandPlan', () => {
 		assert.equal(plan.zones.length, 0);
 	});
 
-	it('routes a road over the sites between its ends, round a step in height rather than over it', () => {
+	it('routes over the sites between two ends, round a step in height rather than over it, and lays a road along its points', () => {
 		const plan = new LandPlan({ seed: 1 });
 		const [start] = plan.nearestSites([0, 0], 1);
 		const end = plan.getSite(plan.getSite(start.neighbors.east).neighbors.east);
@@ -259,7 +259,7 @@ describe('LandPlan', () => {
 		const round = plan.route([start.id], [end.id], (point) => (point[0] === hill[0] && point[1] === hill[1] ? 5 : 0));
 		assert.ok(!round.includes(start.neighbors.east));
 		assert.deepEqual([round[0], round.at(-1)], [start.id, end.id]);
-		const road = plan.line({ on: On.Road, from: 'A', to: 'B', sites: round });
+		const road = plan.line({ on: On.Road, from: 'A', to: 'B', points: round.map((id) => plan.getSite(id).point) });
 		assert.deepEqual(road.points, round.map((id) => plan.getSite(id).point));
 		assert.deepEqual(plan.lines(), [road]);
 	});
@@ -333,9 +333,9 @@ describe('LandPlan', () => {
 			const steps = Math.ceil(distance(from, to));
 			return range(steps + 1).map((t) => from.map((v, axis) => v + ((to[axis] - v) * t) / Math.max(1, steps)));
 		});
-		const sites = plan.route([far], [site.id], () => 0);
-		const toSite = plan.line({ on: On.Road, from: 'Far', to: 'Oakham', sites });
-		const toLot = plan.line({ on: On.Road, from: 'Far', to: 'OakhamLot5', sites });
+		const points = plan.route([far], [site.id], () => 0).map((id) => plan.getSite(id).point);
+		const toSite = plan.line({ on: On.Road, from: 'Far', to: 'Oakham', points });
+		const toLot = plan.line({ on: On.Road, from: 'Far', to: 'OakhamLot5', points });
 		for (const road of [toSite, toLot]) {
 			assert.ok(paces(road.points).every((point) => plan.at(point).lot === undefined), JSON.stringify(road.points));
 		}
@@ -405,7 +405,7 @@ describe('LandPlan', () => {
 		const isPastEnd = (route:Route):boolean => route.points.some(([, y]) => y < north || y > south);
 		const round = findRoute(plan.routes(), undefined, from, pointGoal(to, 8)) as Route;
 		assert.ok(isPastEnd(round));
-		plan.line({ on: On.Road, from: 'West', to: 'East', sites: [middle.neighbors.west, middle.id, middle.neighbors.east] });
+		plan.line({ on: On.Road, from: 'West', to: 'East', points: [middle.neighbors.west, middle.id, middle.neighbors.east].map((id) => plan.getSite(id).point) });
 		const over = findRoute(plan.routes(), undefined, from, pointGoal(to, 8)) as Route;
 		assert.ok(!isPastEnd(over) && over.cost < round.cost / 2);
 	});

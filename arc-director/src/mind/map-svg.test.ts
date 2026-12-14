@@ -112,6 +112,12 @@ describe('namedAreas', () => {
 		assert.deepEqual(named.filter((area) => area.kind === 'road').map((area) => [area.name, area.loops.length]), [['MainRoad', 2]]);
 	});
 
+	it('names a round piece of land by a spot inside it, though its outline is two arcs', () => {
+		const pond:SVGArea = { kind: 'water', loops: [{ from: [1, 5], sides: [{ to: [9, 5], arc: { radii: [4, 4], isLarge: false, isClockwise: true } }, { to: [1, 5], arc: { radii: [4, 4], isLarge: false, isClockwise: true } }] }] };
+		assert.deepEqual(namedAreas([pond], [{ name: 'Lake', kind: 'water', spots: [[5, 3]] }]).map((area) => area.name), ['Lake']);
+		assert.deepEqual(namedAreas([pond], [{ name: 'Lake', kind: 'water', spots: [[5, 9.5]] }]).map((area) => area.name), [undefined]);
+	});
+
 	it('names no land of another kind', () => {
 		const named = namedAreas(areas(), [{ name: 'Well', kind: 'well', spots: [[4.5, 1]] }]);
 		assert.ok(named.every((area) => area.name === undefined));

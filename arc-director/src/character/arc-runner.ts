@@ -1279,7 +1279,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		this._stepStarts?.(aimed);
 		const done = await this.mind?.perform(aimed, this);
 		const talk = aimed.verb === 'say' ? this.talk() : undefined;
-		const out = done ?? (talk ? await talk.speak(this, aimed) : await this.hostStep(aimed, ctx, signal));
+		const out = done ?? (talk ? await talk.speak(this, aimed) : await this.hostStep(granted ? { ...aimed, granted } : aimed, ctx, signal));
 		if (!(STOCK_MOVE_VERBS as readonly string[]).includes(aimed.verb)) {
 			this.replies += 1;
 		}

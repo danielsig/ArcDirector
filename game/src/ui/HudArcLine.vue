@@ -7,7 +7,7 @@ defineProps<{
 </script>
 
 <template>
-	<div class="line" :style="{ paddingLeft: `${line.indent * ARC_INDENT}ch` }">
+	<div class="arc-line" :style="{ paddingLeft: `${line.indent * ARC_INDENT}ch` }">
 		<span
 			v-for="(piece, p) in line.pieces"
 			:key="p"
@@ -19,7 +19,7 @@ defineProps<{
 
 <style scoped>
 /* A line too long wraps at its own indent. */
-.line {
+.arc-line {
 	min-height: 1.35em;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;

@@ -28,7 +28,7 @@ import type { Made } from './worldbuilding-types.js';
 export interface ItemEffect {
 	/**
 	 * Arc text, run as the holder's own steps whatever its kit: `me` is the holder, `target` the `target` arg of the step
-	 * that fired it, `item` the copy it runs for (`use(item)`: the game's own use of it), `item.<name>` a value of that
+	 * that fired it, or what the step found (`ArcResult.value`: whom a bare `attack()` went for), `item` the copy it runs for (`use(item)`: the game's use of it), `item.<name>` a value of that
 	 * copy (its `state`), which `let item.<name> = …` sets. Naming the copy `item`, not its type, keeps an effect right on
 	 * a type made like it (`item(X, like=…)`). Where
 	 * `target` names an item its holder carries, `target.<name>` reads and sets that copy's values the same way.
@@ -357,7 +357,7 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 		const inventory = this.director.getInventory();
 		const bag = inventory?.inventoryOf(ctx);
 		const rows = bag ? rowsOf(bag) : [];
-		const target = typeof args.target === 'string' ? args.target : undefined;
+		const target = typeof args.target === 'string' && args.target ? args.target : typeof result.value === 'string' ? result.value : undefined;
 		const named = Object.entries(args).filter((entry):entry is [string, string] => typeof entry[1] === 'string');
 		for (const [arg, word] of named) {
 			if (`${verb}.${arg}` !== 'use.item') {

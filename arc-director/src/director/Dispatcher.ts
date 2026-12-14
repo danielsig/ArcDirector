@@ -352,6 +352,7 @@ export class Dispatcher<TCtx> {
 			runner,
 			ctx,
 			signal,
+			isGranted: !!step.granted,
 			score,
 			isMet: (arg, point) => score(arg, point) > 0,
 			grader: (arg) => (valueOf(arg).kind === 'number' ? (point) => score(arg, point) : undefined),

@@ -710,8 +710,8 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/**
 	 * `step`, a `say`, as `runner` says it (`ArcRunner.speak`). A voice does not say again what everyone it is meant for
-	 * (the addressees, or everyone in earshot) heard clearly, which telling someone new or adding something is not; its
-	 * mind keeps the line in its conversation.
+	 * (the addressees, or everyone in earshot) heard clearly. Telling someone new or adding something is no repeat. A repeat is not said,
+	 * but its step succeeds, so what is chained to it runs, and its mind is told why. It keeps each line it says in its conversation.
 	 */
 	public async speak(runner:ArcRunner<TCtx>, step:Step):Promise<SayResult> {
 		const mind = runner.isVoice ? runner.mind! : undefined;
@@ -721,7 +721,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		const echo = mind && this.spoken(mind).said.find((line) => [...gist].filter((w) => line.gist.has(w)).length / gist.size >= REPEAT_OVERLAP
 			&& meantFor.length > 0 && meantFor.every((id) => line.heard.has(id)))?.text;
 		if (echo) {
-			return { status: 'failed', verb: 'say', reason: `they already heard you say that ("${echo}"). Saying it again changes nothing: act on it, or say something new` };
+			return { status: 'ok', verb: 'say', reason: `not said again: they already heard you say that ("${echo}"). Act on it, or say something new` };
 		}
 		const result = await runner.speak(step);
 		if (mind && result.status === 'ok' && text) {

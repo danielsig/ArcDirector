@@ -5,7 +5,7 @@ import { Feature } from '../director/Feature.js';
 import { internalsOf } from '../internals.js';
 import { SightFeature } from '../perception/SightFeature.js';
 import { indented, upperFirst } from '../text.js';
-import { defined, getOrAdd, range, uniq } from '../utils/collections.js';
+import { compact, defined, getOrAdd, range, uniq } from '../utils/collections.js';
 import { JudgeCase } from './JudgeCase.js';
 import type { JudgeAsk, JudgeOptions, JudgeToolSpec } from './judge-types.js';
 import { judgeVerbs, type JudgeVerb } from './judge-verbs.js';
@@ -38,6 +38,10 @@ export interface CaseQuestion<TCtx> {
 const DEFAULT_TOOLS:readonly string[] = [];
 const DEFAULT_TOOL_ROUNDS = 3;
 const DEFAULT_REASONING_BUDGET = 256;
+/** How many tokens a judge reasons before it is told to wrap up, unless its options say. */
+const DEFAULT_REASONING_WRAP_UP_AT = 200;
+/** The line a judge is told when it must wrap up its reasoning, unless its options say. */
+const DEFAULT_REASONING_WRAP_UP_LINE = 'Time is up: finish your thought in a few words, then give your verdict.';
 /** The judged runner's memories a case shows unless its options say. */
 const DEFAULT_MEMORIES = 3;
 /** How many of the things nearest each named thing a case tells from it. */
@@ -104,8 +108,9 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 		return [...this._fixes.get(runnerID)?.values() ?? []].flat();
 	}
 
-	/** Judge `id`'s open fixes for `runnerID`, in place of those it had. */
+	/** Sets judge `id`'s open fixes for `runnerID` in place of the old ones, which the runner's mind forgets being told. */
 	protected setFixes(id:string, runnerID:string, fixes:readonly OpenFix[]):void {
+		this.runnerOf(runnerID)?.mind?.forgetRestingOn({ asked: id });
 		const all = getOrAdd(this._fixes, runnerID, () => new Map<string, readonly OpenFix[]>());
 		if (fixes.length > 0) {
 			all.set(id, fixes);
@@ -151,18 +156,27 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 		return !runner.busy && !this.director.queue.isThinking(mindID) && !internalsOf(this.director).thoughtDue(mindID, 'rethink');
 	}
 
+	/** All the director's judge features, of every kind. */
+	private allJudges():JudgeFeature<TCtx>[] {
+		return internalsOf(this.director).features.filter((feature) => feature instanceof JudgeFeature) as JudgeFeature<TCtx>[];
+	}
+
 	/** What the runner was asked, for a case's first lines. */
 	protected requestLines(ask:JudgeAsk<TCtx>):string[] {
 		const lens = ask.runner.mind!;
 		return ask.request ? [`${lens.nameOf(ask.runner.voice.id)} was asked:`, indented(showNamingText(ask.request, (id) => lens.nameOf(id)))] : [];
 	}
 
+	/** The open criteria that a judge, of any kind, holds `runnerID` to. */
+	protected criteriaOf(runnerID:string):NamingText | undefined {
+		return this.allJudges().map((judge) => judge.getCriteria(runnerID)).find((one) => one !== undefined);
+	}
+
 	/** The criteria and the open fixes every judge holds `runner` to, for a case that judges work toward them. */
 	protected openLines(runner:ArcRunner<TCtx>):string[] {
 		const lens = runner.mind!;
-		const judges = internalsOf(this.director).features.filter((feature) => feature instanceof JudgeFeature) as JudgeFeature<TCtx>[];
-		const criteria = judges.map((judge) => judge.getCriteria(runner.id)).find((one) => one !== undefined);
-		const fixes = judges.flatMap((judge) => judge.getFixes(runner.id)).map((fix) => this.fixLine(fix, runner));
+		const criteria = this.criteriaOf(runner.id);
+		const fixes = this.allJudges().flatMap((judge) => judge.getFixes(runner.id)).map((fix) => this.fixLine(fix, runner));
 		return [
 			...criteria === undefined ? [] : [`Criteria: ${showNamingText(criteria, (id) => lens.nameOf(id))}`],
 			...fixes.length > 0 ? ['Asked to fix:', ...fixes.map((line) => `- ${line}`)] : [],
@@ -217,6 +231,7 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 			ask,
 			system: [
 				options.purpose ?? this.purpose,
+				...compact([this.director.world?.geometry?.tiling]),
 				...options.constraints?.length ? ['Rules:', ...options.constraints.map((rule) => `- ${rule}`)] : [],
 				...options.instructions ?? [],
 				...question.how,
@@ -228,6 +243,8 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 			always: options.always && ((calls) => options.always!({ ...ask, tools: calls })),
 			toolRounds: question.looksFurther === false ? 0 : options.toolRounds ?? DEFAULT_TOOL_ROUNDS,
 			reasoningBudget: options.reasoningBudget ?? DEFAULT_REASONING_BUDGET,
+			reasoningWrapUpAt: options.reasoningWrapUpAt ?? DEFAULT_REASONING_WRAP_UP_AT,
+			reasoningWrapUpLine: options.reasoningWrapUpLine ?? DEFAULT_REASONING_WRAP_UP_LINE,
 			format: options.arcFormat ?? 'schema',
 			run,
 			priority: this.priority,
@@ -267,16 +284,17 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 		}));
 	}
 
-	/** Tells `runner` each of `fixes`, `head` first and where after: as news that wakes it, when `major`. */
-	protected tellFixes(runner:ArcRunner<TCtx>, fixes:readonly OpenFix[], head:string, major:boolean):void {
+	/** Tells `runner` each of judge `id`'s `fixes`, marked important: `head`, the fix, then where. With `major`, the news wakes it. */
+	protected tellFixes(id:string, runner:ArcRunner<TCtx>, fixes:readonly OpenFix[], head:string, major:boolean):void {
 		fixes.forEach((fix, i) => {
 			const where = fix.where === undefined ? undefined : namedText(fix.where);
 			const who = where === undefined ? [] : uniq(idsIn(where));
 			runner.tell({
 				kind: 'judge_fix',
-				key: `judge_fix ${i}`,
+				key: `judge_fix ${id} ${i}`,
 				major,
-				text: namingText(joinTextWithIDs(`${head}: `, namedText(fix.what), ...where === undefined ? [] : [' (', where, ')'])),
+				restsOn: { asked: id },
+				text: namingText(joinTextWithIDs(`IMPORTANT! ${head}: `, namedText(fix.what), ...where === undefined ? [] : [' (', where, ')'])),
 				...who.length > 0 ? { who } : {},
 			});
 		});

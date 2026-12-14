@@ -1,5 +1,5 @@
 import { distanceXZ, type GameObject } from '@arc-director/kindling';
-import { Character, DEFAULT_VERB_INSTRUCTIONS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type VerbCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
+import { Character, DEFAULT_VERB_INSTRUCTIONS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type RunnerCall, type VerbCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
 import { uniq } from 'arc-director/utils';
 import { BODY_SLOTS, Appearance, MarketplaceGate, MarketplaceNPC, Wanted, Celebrating, type BodySlot, idOf } from '../engine/components';
 import { removeFromBags } from '../items/inventory';
@@ -230,21 +230,31 @@ export async function doRead(call:Call, name:string):Promise<ArcResult> {
 	return { status: read.ok ? 'ok' : 'failed', verb: 'read', reason: read.reason };
 }
 
-/** Walks to the door `name` and shuts it. Anyone can: a lock only has a say in opening it. */
-export async function doClose(call:Call, name:string):Promise<ArcResult> {
-	const door = findObject(call.ctx.world, name);
-	if (!door?.getComponent(Door)) {
-		return { status: 'failed', verb: 'close', reason: `${name} is not a door` };
+/**
+ * Opens (`isOpen`) or shuts the door or gate `name`. A character walks to it and works it by hand: anyone can shut it,
+ * but a lock may refuse to open. A runner with no body (a gamemaster) works it from afar, as if it held every key.
+ */
+export async function doDoor(host:GameHost, call:RunnerCall<CharacterCtx>, name:string, isOpen:boolean):Promise<ArcResult> {
+	const verb = isOpen ? 'open' : 'close';
+	const go = findObject(host.world, name);
+	const door = go?.getComponent(Door);
+	if (!go || !door) {
+		return { status: 'failed', verb, reason: (named) => `${named(name)} is not a door` };
 	}
-	if (!door.getComponent(Door)?.open) {
-		return { status: 'ok', verb: 'close', reason: `${name} is already shut` };
+	if (door.open === isOpen) {
+		return { status: 'ok', verb, reason: (named) => `${named(name)} is already ${isOpen ? 'open' : 'shut'}` };
 	}
-	const walk = await call.goTo(name);
+	if (!('character' in call)) {
+		door.setOpen(isOpen);
+		return { status: 'ok', verb };
+	}
+	const { ctx, goTo } = call as Call;
+	const walk = await goTo(name);
 	if (walk.status !== 'ok') {
-		return { ...walk, verb: 'close' };
+		return { ...walk, verb };
 	}
-	interactDoor(call.ctx.character, door);
-	return { status: 'ok', verb: 'close' };
+	const said = interactDoor(ctx.character, go);
+	return door.open === isOpen ? { status: 'ok', verb } : { status: 'failed', verb, reason: said };
 }
 
 async function doEquip(ctx:CharacterCtx, itemName:string, slotName?:string):Promise<ArcResult> {
@@ -291,8 +301,8 @@ export function markThief(host:GameHost, thief:GameObject, item:string, fromID:s
 	return true;
 }
 
-/** Life at home, for a scene with doors, books and chairs by the water. */
-export function addHomeVerbs(verbs:Verbs<CharacterCtx>):Verbs<CharacterCtx> {
+/** Life at home, for a scene with doors, books and chairs by the water. A gamemaster may use `open` and `close` too. */
+export function addHomeVerbs(verbs:Verbs<CharacterCtx>, host:GameHost):Verbs<CharacterCtx> {
 	return verbs
 		.add('fish', FISH_VERB)
 		.add('read', {
@@ -302,11 +312,16 @@ export function addHomeVerbs(verbs:Verbs<CharacterCtx>):Verbs<CharacterCtx> {
 			runner: Character,
 			handler: (call) => doRead(call, call.args.item),
 		})
+		.add('open', {
+			args: { target: 'id' },
+			help: 'opens a door or gate, walking to it if you have a body',
+			seen: 'opening {target}',
+			handler: (call) => doDoor(host, call, call.args.target, true),
+		})
 		.add('close', {
 			args: { target: 'id' },
-			help: 'walks to a door and shuts it',
+			help: 'shuts a door or gate, walking to it if you have a body',
 			seen: 'closing {target}',
-			runner: Character,
-			handler: (call) => doClose(call, call.args.target),
+			handler: (call) => doDoor(host, call, call.args.target, false),
 		});
 }

@@ -39,8 +39,8 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		help: 'walls, fences and gates',
 		when: ['wall', 'fence', 'rampart', 'palisade', 'enclosure', 'pen'],
 		needs: ['spawn'],
-		text: 'A Wall is stone, a Fence is wood. It runs through points, straight from each to the next. To go all round, end at the first point; to leave a side open, start at one corner of that side, go round the other way and end at its other corner. Where land meets water, run it along the shore, on the land just inside the water\'s edge. A Gate lets people through: against=[the wall, a side].',
-		example: 'spawn(Fence, as=Paddock, through=["Barn.north3_east3", "Barn.north3_west3", "Barn.south3_west3", "Barn.south3_east3"])\nspawn(Gate, against=[Paddock, north])',
+		text: 'A Wall is stone, a Fence is wood. It runs through points, straight from each to the next. To go all round, end at the first point; to leave a side open, start at one corner of that side, go round the other way and end at its other corner. Where land meets water, run it along the shore, on the land just inside the water\'s edge. A Gate lets people through: against=[the wall, a side]. What touches a wall that bends (a house by an L) goes against=[the wall, inside], in the corner its bend holds, or against=[the wall, outside], round the back of it; north, south, east and west are for a straight wall.',
+		example: 'spawn(Fence, as=Paddock, through=["Barn.north3_east3", "Barn.north3_west3", "Barn.south3_west3", "Barn.south3_east3"])\nspawn(Gate, against=[Paddock, north])\nspawn(Wall, as=Corner, through=["me.north6_west6", "me.north6_east6", "me.south2_east6"])\nspawn(House, as=Lodge, width=5, depth=4, against=[Corner, inside], facing=[south])',
 	},
 	town: {
 		help: 'a town: streets, trades and people at work',
@@ -255,8 +255,8 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		help: 'what lies past the map\'s edge',
 		when: ['sea', 'ocean', 'coast', 'island', 'beach', 'shore', 'beyond', 'horizon', 'edge'],
 		needs: ['tune'],
-		text: 'The land past each side of the map is a dial: beyond_north, beyond_south, beyond_east, beyond_west, each forest, meadow or water. An island is water on all four, the woods round the edge taken away, the map made sea (a Pond), and on it round Sand as the beach (shape=round, never ring: a ring leaves sea between the beach and the grass) and a smaller round Meadow on the beach.',
-		example: 'tune(beyond_north, to=water)\ntune(beyond_south, to=water)\ntune(beyond_east, to=water)\ntune(beyond_west, to=water)\nremove(Woods)\nspawn(Pond, as=Sea, from=Meadow, width=16, depth=16)\nspawn(Sand, as=Beach, from=Meadow, shape=round, radius=7)\nspawn(Meadow, as=Grass, from=Meadow, shape=round, radius=5)',
+		text: 'The land past each side of the map is a dial: beyond_north, beyond_south, beyond_east, beyond_west, each forest, meadow or water. An island is water on all four, the woods round the edge taken away, the whole map made sea (one Pond 16 wide and 16 deep, the whole map with its woods, never round, whatever shape the island is: a round sea leaves the corners of the map land, and a smaller one leaves its edge land), and on it round Sand as the beach, radius 6 at most so sea rings it (shape=round, never ring: a ring leaves sea between the beach and the grass), and a smaller round Meadow on the beach.',
+		example: 'tune(beyond_north, to=water)\ntune(beyond_south, to=water)\ntune(beyond_east, to=water)\ntune(beyond_west, to=water)\nremove(Woods)\nspawn(Pond, as=Sea, from=Meadow, width=16, depth=16)\nspawn(Sand, as=Beach, from=Meadow, shape=round, radius=6)\nspawn(Meadow, as=Grass, from=Meadow, shape=round, radius=4)',
 	},
 	rearrange: {
 		help: 'moving what is already there',

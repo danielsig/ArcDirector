@@ -1,5 +1,5 @@
 import { type GameObject } from '@arc-director/kindling';
-import type { Judging, ThoughtEvent } from 'arc-director';
+import type { Arc, Judging, ThoughtEvent } from 'arc-director';
 import { sortBy } from 'arc-director/utils';
 import { cueAt, cueAtPoint } from '../audio/cue';
 import { CharacterPose } from '../characters/CharacterPose';
@@ -10,7 +10,7 @@ import { prefs } from '../prefs';
 import { orderArcs } from '../render/arc-fx';
 import type { Stance } from '../render/spell-fx';
 import { toolFx } from '../render/tool-fx';
-import type { GoalColor, SlateState } from '../ui/hud-model';
+import type { GoalColor, SlateState, Verdict } from '../ui/hud-model';
 import { findObject, isLiving } from './names';
 import type { SceneGoals } from './game-types';
 import { idOf } from '../engine/components';
@@ -34,6 +34,15 @@ const ORDER_STAGGER = 0.05;
 /** How long a unit does not show the same order again (s): something re-ordering it non-stop is one order on screen. */
 const ORDER_REPEAT = 3;
 
+/** Whether each verdict verb of a judge approves or rejects. A verb not listed (`criteria`) does neither. */
+const VERDICT_OF:{ readonly [verb:string]:Verdict } = { approve: 'approved', reject: 'rejected', fix: 'rejected', revert: 'rejected' };
+
+/** The verdict of a judge's `arc`: rejected if any step rejects something, else approved if any step approves. */
+function verdictOf(arc:Arc):Verdict {
+	const said = arc.map((step) => VERDICT_OF[step.verb]);
+	return said.includes('rejected') ? 'rejected' : said.includes('approved') ? 'approved' : '';
+}
+
 /** One mind's thought on show. */
 export type ThoughtSlate = {
 	/** Which thought this is, of all those of this scene. */
@@ -46,6 +55,7 @@ export type ThoughtSlate = {
 	color:GoalColor;
 	/** The kind of judge thinking it (`verifier`), or `''` for a mind's own thought. */
 	judge:string;
+	verdict:Verdict;
 	/** What started it (`rethink`, `heard speech`), or `''`. */
 	why:string;
 	/** The model's reasoning so far. */
@@ -129,7 +139,7 @@ export class ThoughtShow {
 				if (event.skipped) {
 					this.write(event.who, 'Nothing changed since the last thought: skipped.', '', anchor);
 				}
-				this.finish(event.who, !!event.arc, event.error, anchor);
+				this.finish(event.who, event.arc, event.error, anchor);
 				return;
 			case 'command':
 				this.order(event.to, event.text, anchor);
@@ -198,7 +208,7 @@ export class ThoughtShow {
 		const began = this._began.get(who);
 		const judging = this._judges.get(who);
 		const mind = judging?.runner ?? who;
-		const fresh:ThoughtSlate = { seq: ++this._seq, id: who, mind, name: anchor.name, color: this.colorOf(mind), judge: judging?.kind ?? '', why: began?.why ?? '', reasoning: '', arc: '', state: 'writing', error: '', wrongUntil: 0, began: began?.at ?? performance.now(), ms: 0, at: this._world.time, until: Infinity, lastTick: 0 };
+		const fresh:ThoughtSlate = { seq: ++this._seq, id: who, mind, name: anchor.name, color: this.colorOf(mind), judge: judging?.kind ?? '', verdict: '', why: began?.why ?? '', reasoning: '', arc: '', state: 'writing', error: '', wrongUntil: 0, began: began?.at ?? performance.now(), ms: 0, at: this._world.time, until: Infinity, lastTick: 0 };
 		this._writing.set(who, fresh);
 		this.thoughts.push(fresh);
 		this.thoughts.splice(0, this.thoughts.length - THOUGHT_LOG_CAP);
@@ -250,12 +260,14 @@ export class ThoughtShow {
 		}
 	}
 
-	private finish(who:string, chose:boolean, error:string | undefined, anchor:ThoughtAnchor | null):void {
+	private finish(who:string, arc:Arc | undefined, error:string | undefined, anchor:ThoughtAnchor | null):void {
 		const slate = error && anchor ? this.thoughtOf(who, anchor) : this._writing.get(who);
 		this._writing.delete(who);
 		if (!slate) {
 			return;
 		}
+		const chose = !!arc;
+		slate.verdict = slate.judge && arc ? verdictOf(arc) : '';
 		slate.state = chose ? 'done' : error ? 'failed' : 'dropped';
 		slate.ms = performance.now() - slate.began;
 		slate.until = this._world.time + (chose ? HOLD_DONE : error ? HOLD_FAILED : HOLD_DROPPED);

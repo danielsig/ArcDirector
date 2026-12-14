@@ -434,7 +434,7 @@ End condition: the bridge is down, the keeper has 10 gold, and the forager has e
 	hooks: { tick: checkBargain, mayThink, goals },
 	direct: (host, director) => director
 		.withRPG({ ...BODY_VERBS, ...restVerbs(host) })
-		.withVerbs(addHomeVerbs)
+		.withVerbs((v) => addHomeVerbs(v, host))
 		.withDefaultKit({ verbs: [...FOLK_VERBS, 'fish'] })
 		.withMind({ skipStrategic: true, verbInstructions: BUILDING_VERB_INSTRUCTIONS })
 		.withGoals({ onReached: (id) => host.world.findByID(id)?.getOrAddComponent(Celebrating).beginHops(3) })

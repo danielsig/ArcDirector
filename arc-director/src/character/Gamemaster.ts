@@ -68,6 +68,11 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		return this;
 	}
 
+	/** A gamemaster may give the same reply as last time: what was refused before can work once the world has changed. */
+	public get mayRepeat():boolean {
+		return true;
+	}
+
 	public get embodied():boolean {
 		return false;
 	}

@@ -5,7 +5,7 @@ import { pairOf, unpair } from '../world/pairing.js';
 import type { RouteWorld } from '../world/route.js';
 import { distance } from '../world/vec.js';
 import type { Vec } from '../world/world-types.js';
-import { On, type BorderLine, type GridKind, type LaidLine, type LandArea, type LandKind, type LandLine, type LandLot, type LandOptions, type LandSample, type LandSite, type LandZone, type LineSpec, type ZoneSpec } from './land-types.js';
+import { On, type BorderLine, type GridKind, type LaidLine, type LandArea, type LandKind, type LandLine, type LandLot, type LandOptions, type LandSample, type LandSite, type LandZone, type LineSpec, type RoadSpec, type ZoneSpec } from './land-types.js';
 import { SiteLattice } from './SiteLattice.js';
 import { warpAt } from './warp.js';
 import { range, sumBy, uniq } from '../utils/collections.js';
@@ -133,9 +133,11 @@ export class LandPlan {
 		return [...this.laid(), ...borders].filter((line) => !area || overlaps(boundsOf(line.points), area));
 	}
 
-	/** A road or a river laid through its sites ({@link LaidLine}). */
+	/** Lays a road along its points, or a river through its sites, and gives it as laid ({@link LaidLine}). */
 	public line(spec:LineSpec):LaidLine {
-		spec.sites.forEach((id) => this.pointOf(id));
+		if (spec.on === On.River) {
+			spec.sites.forEach((id) => this.pointOf(id));
+		}
 		this._lines.push(spec);
 		this._laid = undefined;
 		return this.laid().at(-1)!;
@@ -186,7 +188,7 @@ export class LandPlan {
 
 	/**
 	 * The cheapest way over the sites from any of `from` to any of `to`, each step to a site beside the last, as site IDs:
-	 * a step costs its length, and a site's spacing for each height step squared, so a road goes round a hill rather than
+	 * a step costs its length, plus a site's spacing for each height step squared, so it goes round a hill rather than
 	 * over it (`height` asked once a site), and `toll` paces more onto a step from one site to the next where it gives them
  * (`Infinity` shuts it). No
 	 * step climbs more than `rise` levels: a river's 0, so it only runs level or down. It keeps within two sites of the
@@ -231,7 +233,7 @@ export class LandPlan {
 		return [];
 	}
 
-	/** The sites a road to `zone` runs from: the site nearest each point it grows from ({@link ZoneSpec}), each once. */
+	/** Where a river may end at `zone`: the site nearest each point the zone grows from ({@link ZoneSpec}), each once. */
 	public sitesOf(zone:ZoneSpec):number[] {
 		return uniq(this.originsOf(zone).map((point) => this._sites.nearest(point, 1)[0]));
 	}
@@ -467,16 +469,16 @@ export class LandPlan {
 
 	/** The roads and rivers as laid, a road along the streets of each grid zone it runs into ({@link LaidLine}). */
 	private laid():LaidLine[] {
-		return this._laid ??= this._lines.map((spec) => ({ ...spec, points: spec.on === On.Road ? this.streeted(spec) : this.bent(spec.sites.map((id) => this.pointOf(id))) }));
+		return this._laid ??= this._lines.map((spec) => (spec.on === On.Road ? { ...spec, points: this.streeted(spec) } : { ...spec, points: this.bent(spec.sites.map((id) => this.pointOf(id))) }));
 	}
 
 	/**
-	 * Road `spec`'s points: its sites', an end in a grid zone moved onto its nearest street (an end that names a lot, onto
+	 * The points of road `spec`, with an end in a grid zone moved onto its nearest street (an end that names a lot, onto
 	 * the street nearest the lot's middle), and each stretch over a grid zone, from where it enters or starts to where it
 	 * leaves or ends, along that zone's streets.
 	 */
-	private streeted({ from, to, sites }:LineSpec):Vec[] {
-		const points = sites.map((id) => this.pointOf(id));
+	private streeted({ from, to, points: found }:RoadSpec):Vec[] {
+		const points = [...found];
 		[from, to].forEach((name, end) => {
 			const k = end === 0 ? 0 : points.length - 1;
 			const lot = this.lotNamed(name);

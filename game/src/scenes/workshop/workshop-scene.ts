@@ -77,11 +77,12 @@ export const WORKSHOP:Scene = {
 	brief: `A blank slate. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and puts things down with spawn, move, copy and remove, and lays out towns, farms and forests with zone, road and river, by names, never numbers. It starts nothing unasked.`,
 	direct: (host, director) => {
 		const craft = new DemoWorldbuilding(host, ITEMS, WORKSHOP_TEMPLATES);
+		host.laidLand = () => craft.getLaidLand();
 		return director
 			// What the player can do with what is built (`playerKit`).
 			.withRPG({ ...BODY_VERBS, ...restVerbs(host), ...fightVerbs(host) })
 			.withQuests()
-			.withVerbs((v) => addHomeVerbs(v).addStockGamemaster())
+			.withVerbs((v) => addHomeVerbs(v, host).addStockGamemaster())
 			// What the people made here can do; the gamemaster has its own kit, and so has the player.
 			.withDefaultKit({ verbs: [...GAME_VERBS, 'offer', 'take_quest', 'sit', 'sleep', 'attack', 'block', 'protect'] })
 			// The land round the meadow, laid out by zones on landmarks: towns, farms, forests.
@@ -93,7 +94,7 @@ export const WORKSHOP:Scene = {
 			.withSight({ limit: 48 })
 			.withItemBehaviors({}, craft)
 			// A weapon it makes is fought with in the arena before it is made; its judges read how that went.
-			.withSimulation({ world: new ArenaSim(), on: { item: weaponTrial }, passes: { arena: isFair } })
+			.withSimulation({ world: new ArenaSim(ITEMS), on: { item: weaponTrial }, passes: { arena: isFair } })
 			// How to build what is asked for: a castle, a village, a person.
 			// A request that names no skill by its words picks one by meaning, with a small embedding model of its own (this
 			// scene's alone: it would change every mind's memory). The cutoff suits this model.
@@ -102,10 +103,11 @@ export const WORKSHOP:Scene = {
 			// It knows the player's voice, so a request reads as the Player's.
 			// It thinks when spoken to, never on the timer, at the start or after what went well: idle, it would narrate and wait on nothing.
 			.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the workshop: you build what the player asks for, and have no body' } })
-			// Judges besides the default Guard: whether what was asked is built, with a screenshot of the world at every check
-			// (for a model that sees), then a look over the whole world once it is, taking its own screenshots of what it
-			// wants to see, since sight does not say what a thing stands in.
-			.addVerifier({ tools: ['screenshot'], always: ({ tools }) => tools.screenshot() })
-			.addReviewer({ tools: ['screenshot'], constraints: ['every house someone lives in has a road to it', 'nothing built stands in water or on a road'] });
+			// Two judges besides the default Guard. A Verifier checks that what was asked is built, with a screenshot of the
+			// world (for a model that sees) and the whole map at every check. A Reviewer then looks over the whole world, with
+			// the whole map and its own screenshots, since sight does not say what a thing stands in. The map gives the
+			// shapes and sizes that a picture leaves to the eye.
+			.addVerifier({ tools: ['screenshot', 'see_map'], always: ({ tools }) => tools.screenshot().see_map({ zoom: 0 }) })
+			.addReviewer({ tools: ['screenshot', 'see_map'], always: ({ tools }) => tools.see_map({ zoom: 0 }), constraints: ['every house someone lives in has a road to it', 'nothing built stands in water or on a road', 'nothing built cuts through something else built, and nothing is built twice where one was asked'] });
 	},
 };

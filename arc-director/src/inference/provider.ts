@@ -85,6 +85,9 @@ export function reasoningTokens(reasoning:string | undefined):number {
 	return Math.ceil((reasoning?.match(/\S+/g)?.length ?? 0) * 1.3);
 }
 
+/** The line a model is told when it must wrap up its reasoning (`ChatRequest.reasoningWrapUpAt`). */
+export const DEFAULT_WRAP_UP_LINE = 'Time is up: finish your thought in a few words, then answer.';
+
 export interface ChatRequest {
 	model:string;
 	messages:ChatMessage[];
@@ -105,6 +108,13 @@ export interface ChatRequest {
 	 * 0 or less turns its reasoning off.
 	 */
 	reasoningBudget?:number;
+	/**
+	 * How many tokens it reasons before it is told to wrap up ({@link reasoningWrapUpLine}); it may then reason on up to its
+	 * budget. Default: its model's (`ModelSettings.reasoningWrapUpAt`) on the model's budget; none on a budget of its own.
+	 */
+	reasoningWrapUpAt?:number;
+	/** The line it is told when it must wrap up its reasoning. Default {@link DEFAULT_WRAP_UP_LINE}. */
+	reasoningWrapUpLine?:string;
 	/**
 	 * Tokens of reasoning the earlier requests of this one's thought spent: they share one reasoning budget, so this one gets
 	 * what is left, or half of {@link lastReasoningAllowance} when that is more, and never under the model's `reasoningFloor`. A

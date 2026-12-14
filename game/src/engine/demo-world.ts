@@ -98,7 +98,7 @@ export class DemoWorld extends World {
 
 	/**
 	 * The object called `name`: an exact id, name or alias first (aliases also in any case), else
-	 * the first whose name loosely matches (same letters and digits, or a long one inside the query).
+	 * the first whose name loosely matches (same letters and digits, or a long name inside a query of several words).
 	 * Earlier objects win. Looked up in {@link nameIndex}, not by scanning the world.
 	 */
 	public findNamed(name:string):GameObject | undefined {
@@ -118,10 +118,11 @@ export class DemoWorld extends World {
 		if (hit < Infinity) {
 			return index.objects[hit];
 		}
-		// A numbered name (`Chest7`, `Chest2Apple1`) is one of many: never found inside another (`Chest`, `Apple1`), so a free number reads free.
-		const isNumbered = /\d/.test(compact);
+		// A query of one word (`MeadowBench`) is a thing's own name, and a numbered one (`Chest 7`) is one of many. Neither is
+		// matched by a name inside it (`Meadow`, `Chest`), so a thing that is gone is not found, and a free number stays free.
+		const isOwn = /\d/.test(compact) || !/\s/.test(want.trim());
 		for (const entry of index.loose) {
-			if (entry.lower === want || entry.key === compact || (!isNumbered && entry.key.length >= 5 && compact.includes(entry.key))) {
+			if (entry.lower === want || entry.key === compact || (!isOwn && entry.key.length >= 5 && compact.includes(entry.key))) {
 				return entry.go;
 			}
 		}

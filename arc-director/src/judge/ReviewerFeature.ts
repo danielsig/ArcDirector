@@ -1,5 +1,5 @@
 import type { ArcRunner } from '../character/arc-runner.js';
-import { showNamingText } from '../character/text-with-ids.js';
+import { namedText, showNamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { FeatureTick } from '../director/Feature.js';
 import type { Mind } from '../mind/mind.js';
@@ -15,7 +15,11 @@ export interface ReviewerOptions<TCtx = unknown> extends JudgeOptions<TCtx> {
 	watches?:readonly string[];
 	/** Whether a Verifier's ruling on its criteria makes a review due. Default: once they are met. */
 	afterCriteria?:(verdict:CriteriaVerdict)=>boolean;
+	/** How many reviews in a row on one request may find fixes. Each wakes the runner, and another review follows once it rests. Past the last, fixes are told without waking, until a new request comes. Default 3. */
+	rounds?:number;
 }
+
+const DEFAULT_ROUNDS = 3;
 
 /** Where a reviewer is with one runner. */
 interface Review {
@@ -28,13 +32,20 @@ interface Review {
 	watched:Map<string, boolean>;
 	/** The Verifier's ruling that made it due. */
 	verdict?:CriteriaVerdict;
+	/** How many reviews in a row found something to fix, while the runner was held to the same criteria. */
+	round:number;
+	/** Those criteria, as one string of text and ids. New criteria (for a new request) start the rounds over. */
+	criteria?:string;
 	check?:AbortController;
 }
 
 /**
- * Reviewers (`addReviewer`): each looks over a runner's work in the world, as a broad code review does, and tells it each
- * `fix(what, where?)` its rules call for, waking it. A review is due by the clock (`reviewInterval`), a watch turning true,
+ * Reviewers (`addReviewer`): each looks over all of a runner's work in the world, across every task it was asked, as a
+ * broad code review does. It tells the runner each `fix(what, where?)` its rules call for, waking it. It alone judges the
+ * whole: a {@link VerifierFeature} judges just the task at hand. A review is due by the clock (`reviewInterval`), a watch turning true,
  * or criteria a Verifier ruled on (`afterCriteria`); it is asked only once the runner is at rest, and never twice on the same case.
+ * A review that finds something to fix is due again once the runner rests, so fixes left undone come back. That happens
+ * `rounds` times in a row at most on one request. After that, fixes are told without waking, until a new request comes.
  */
 export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, ReviewerOptions<TCtx>> {
 	/** By runner id, then by judge id. */
@@ -50,7 +61,7 @@ export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, Reviewer
 	}
 
 	protected override get purpose():string {
-		return 'You review work done in the world. You only judge.';
+		return 'You review the whole of the work done in the world, whatever task it was done for, harsh but fair: what a player would see as broken needs a fix, rule or none. You only judge.';
 	}
 
 	public override runnerAdded(runner:ArcRunner<TCtx>):void {
@@ -105,7 +116,7 @@ export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, Reviewer
 	}
 
 	private reviewOf(runnerID:string, id:string):Review {
-		return getOrAdd(getOrAdd(this._reviews, runnerID, () => new Map<string, Review>()), id, () => ({ at: this.director.time, isDue: false, watched: new Map() }));
+		return getOrAdd(getOrAdd(this._reviews, runnerID, () => new Map<string, Review>()), id, () => ({ at: this.director.time, isDue: false, watched: new Map(), round: 0 }));
 	}
 
 	/** One review of `runner`'s work, unless its case is the one it last asked. */
@@ -117,7 +128,7 @@ export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, Reviewer
 		const verdict = await this.judge(id, options, {
 			ask: { runner, ...ruled ? { criteria: ruled.criteria } : {} },
 			verbs: this.verdicts,
-			how: ['fix(what, where) for each thing that breaks a rule; else approve().'],
+			how: ['fix(what, where) for each thing that breaks a rule, its what saying what is wrong and what to do ("the Bench blocks the Door: move it aside"); approve() only when nothing does.'],
 			lines: [
 				...ruled ? [`${ruled.met ? 'Criteria met' : 'Criteria let go'}: ${showNamingText(ruled.criteria, (one) => lens.nameOf(one))}`] : [],
 				...this.openLines(runner),
@@ -137,8 +148,18 @@ export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, Reviewer
 			return;
 		}
 		const fixes = this.fixesIn(verdict, runner);
+		// New criteria mean a new request, so the rounds start over.
+		const held = ruled?.criteria ?? this.criteriaOf(runner.id);
+		const criteria = held === undefined ? undefined : namedText(held).join('\u0000');
+		if (criteria !== undefined && criteria !== review.criteria) {
+			Object.assign(review, { round: 0, criteria });
+		}
+		review.round = fixes.length > 0 ? review.round + 1 : 0;
+		const isWaking = review.round <= (options.rounds ?? DEFAULT_ROUNDS);
+		// Review again once the runner rests, with these fixes shown in the case, so what it leaves undone comes back.
+		review.isDue ||= fixes.length > 0 && isWaking;
 		this.setFixes(id, runner.id, fixes);
-		this.tellFixes(runner, fixes, 'To fix', true);
+		this.tellFixes(id, runner, fixes, 'To fix', isWaking);
 	}
 }
 

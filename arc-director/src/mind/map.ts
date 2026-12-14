@@ -41,16 +41,30 @@ export interface Landmark {
 	symbol:string;
 	/** What the mind is told of it beside the map, each one it names by id ({@link NamingText}). */
 	text?:NamingText;
+	/**
+	 * Points in the world that lie on it, for a thing whose middle may lie off it (a wall bent round a corner). An SVG map
+	 * draws the land of its `kind` at those points as a path with its name.
+	 */
+	spots?:readonly Vec[];
+	/** Two corners of the ground it takes up, when that is more than the world's shapes say (a house with its walls). An SVG map draws it as that rectangle. */
+	from?:Vec;
+	to?:Vec;
 }
 
 /** The host's answer to a {@link MapView}. */
 export interface MapDrawing {
 	/**
-	 * The land's colors (`0x3d6e34`), row by row from the view's `from` corner, spread evenly over it however many there
+	 * The land's colors (`0x3d6e34`), row by row from the `from` corner, spread evenly from it to `to` however many there
 	 * are. Nothing is off the map. A color's top byte is how smooth that tile is, from 0 (an SVG map keeps the corners its
 	 * tiles draw) to 127 (a corner rounded 4 tiles wide), each of its four corners as smooth as the smoothest tile there: `0x7f3a6a8a` is water at its smoothest.
 	 */
 	colors:readonly (readonly (number | undefined)[])[];
+	/**
+	 * The corners the colors cover, when they are not the view's own. A host whose tiles do not line up with the view
+	 * draws the whole tiles round it, and says here where they lie, so the map's land and landmarks line up.
+	 */
+	from?:Vec;
+	to?:Vec;
 	landmarks:readonly Landmark[];
 	/** What the land of each color is, in a word (`water`), as an SVG map names its areas; a color with none is named by its hex (`c3a6a8a`). */
 	kinds?:{ readonly [color:number]:string };

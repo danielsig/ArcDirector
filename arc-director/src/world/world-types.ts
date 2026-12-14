@@ -93,6 +93,24 @@ export interface ItemOutcome extends Outcome {
 	itemID?:string;
 }
 
+const LINED_UP = 'made of square tiles that line up north to south and east to west';
+/** How tiles change a shape: it says that what would look broken elsewhere is right here. */
+const BLOCKY = 'A curve or a slant of tiles is a staircase of whole ones, and a small circle comes out boxy, with straight sides: that is as round as it gets and nothing to mend.';
+
+/**
+ * Which parts of the world are made of square tiles ({@link WorldGeometry.tiling}). Each value is the very text that
+ * builders and judges are told, so a game can write its own text in place of one of these.
+ */
+export const Tiling = {
+	/** Only the land is tiles. Walls, buildings and things stand anywhere, at any angle. */
+	Land: `The land of this world is ${LINED_UP}; walls, buildings and things stand anywhere on it, at any angle. ${BLOCKY}`,
+	/** The land, walls and buildings are tiles. Things stand anywhere. */
+	Structures: `The land, walls and buildings of this world are ${LINED_UP}; things stand anywhere. ${BLOCKY}`,
+	/** Everything is tiles: things stand on whole tiles too. */
+	All: `Everything in this world is ${LINED_UP}, and things stand on whole tiles. ${BLOCKY}`,
+} as const;
+export type Tiling = (typeof Tiling)[keyof typeof Tiling] | (string & {});
+
 /** What a {@link Transfer} does with its thing, and so which of `from` and `to` it has. */
 export enum TransferKind {
 	/**
@@ -167,6 +185,12 @@ export interface RayHit {
 export interface WorldGeometry<TEntity, THit extends RayHit = RayHit> {
 	/** Which way is which: a preset such as `Axes.Unity` or `Axes.Plane`, or the game's own. Checked as the world is wired. */
 	axes:Axes;
+	/**
+	 * How the world is laid out, when it is not free-form. Builders and judges are told this text, so they accept the
+	 * shapes it gives: a {@link Tiling}, or the game's own words (`'The land is the round outside of small planets.'`).
+	 * When left out, they are told nothing.
+	 */
+	tiling?:Tiling;
 	/**
 	 * Where `entity` is now. `from`: who is going there, so a thing spread over many cells (a forest, a wall) can answer
 	 * with its part nearest them; ignore it for a thing in one place.

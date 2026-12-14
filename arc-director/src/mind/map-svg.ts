@@ -85,12 +85,13 @@ export interface LandName {
 	spots:readonly Vec[];
 }
 
-/** What an SVG map draws a landmark as: a circle named by its id. */
+/** A landmark as an SVG map draws it: a rectangle when it is one box, else a circle, named by its id. */
 export interface SVGThing {
 	name:string;
 	kind?:string;
 	point:Vec;
 	radius:number;
+	box?:MapBox;
 }
 
 /** A side of a cell on its color's border: where it ends, the color across it (none off the map), and where the border crosses it. */
@@ -725,9 +726,39 @@ function isHoleOf(loop:TracedLine, outer:TracedLine):boolean {
 	return loop !== outer && isInside(loop.from, outer) && lineArea(loop) < lineArea(outer);
 }
 
-/** Whether `point` lies inside `loop`, its arcs taken as their chords. */
+/** How many points an arc is read as. Read as chords, a circle drawn as two arcs would have no inside. */
+const ARC_STEPS = 8;
+
+/** {@link ARC_STEPS} points along `arc` from `from` to `to`, the last one `to` itself. */
+function alongArc(from:Vec, to:Vec, arc:TracedArc):Vec[] {
+	const chord = distanceOf(from, to);
+	if (chord === 0) {
+		return [to];
+	}
+	const radius = Math.max(Math.sqrt(arc.radii[0] * arc.radii[1]), chord / 2);
+	const rise = Math.sqrt(radius * radius - (chord / 2) ** 2);
+	const middle:Vec = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+	const across:Vec = [-(to[1] - from[1]) / chord, (to[0] - from[0]) / chord];
+	// Two circles pass through both ends: pick the one where the arc turns the right way and is large or small as flagged.
+	const ways = [1, -1].map((side) => {
+		const center:Vec = [middle[0] + across[0] * rise * side, middle[1] + across[1] * rise * side];
+		const [start, end] = [from, to].map(([x, y]) => Math.atan2(y - center[1], x - center[0]));
+		const round = ((end! - start!) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+		const turn = arc.isClockwise ? round : round - 2 * Math.PI;
+		return { center, start: start!, turn };
+	});
+	const { center, start, turn } = ways.find((way) => Math.abs(way.turn) > Math.PI === arc.isLarge) ?? ways[0]!;
+	return range(ARC_STEPS).map((k):Vec => (k === ARC_STEPS - 1 ? to : [center[0] + radius * Math.cos(start + turn * (k + 1) / ARC_STEPS), center[1] + radius * Math.sin(start + turn * (k + 1) / ARC_STEPS)]));
+}
+
+/** Whether `point` lies inside `loop`. Its arcs are followed along their curves, not cut straight. */
 function isInside([x, y]:Vec, loop:TracedLine):boolean {
-	const corners = [loop.from, ...loop.sides.map((side) => side.to)];
+	let at = loop.from;
+	const corners = [loop.from, ...loop.sides.flatMap((side) => {
+		const from = at;
+		at = side.to;
+		return side.arc ? alongArc(from, side.to, side.arc) : [side.to];
+	})];
 	let inside = false;
 	for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
 		const [[xi, yi], [xj, yj]] = [corners[i], corners[j]];
@@ -755,7 +786,7 @@ export function colorClass(color:number):string {
 
 /**
  * The SVG of a map: `box` its view in paces, each area a path filled by the even-odd rule, largest first, then each
- * thing a circle named by its id, one element to a line and indented under the root.
+ * thing a rectangle (when it is one box) or a circle, named by its id; one element to a line, indented under the root.
  */
 export function mapSVG(box:MapBox, areas:readonly SVGArea[], things:readonly SVGThing[]):string {
 	const n = (value:number):string => String(round(value, 1));
@@ -768,8 +799,11 @@ export function mapSVG(box:MapBox, areas:readonly SVGArea[], things:readonly SVG
 	};
 	const paths = [...areas].sort((a, b) => sumBy(b.loops, lineArea) - sumBy(a.loops, lineArea))
 		.map(({ kind, loops, name }) => `\t<path${name ? ` id="${attribute(name)}"` : ''} class="${attribute(kind)}" fill-rule="evenodd" d="${loops.map(pathOf).join(' ')}"/>`);
-	const circles = things.map(({ name, kind, point, radius }) => `\t<circle id="${attribute(name)}"${kind ? ` class="${attribute(kind)}"` : ''} cx="${n(point[0])}" cy="${n(point[1])}" r="${n(radius)}"/>`);
-	return [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${[box.x, box.y, box.width, box.height].map(n).join(' ')}">`, ...paths, ...circles, '</svg>'].join('\n');
+	const shapes = things.map(({ name, kind, point, radius, box: rect }) => {
+		const named = `id="${attribute(name)}"${kind ? ` class="${attribute(kind)}"` : ''}`;
+		return rect ? `\t<rect ${named} x="${n(rect.x)}" y="${n(rect.y)}" width="${n(rect.width)}" height="${n(rect.height)}"/>` : `\t<circle ${named} cx="${n(point[0])}" cy="${n(point[1])}" r="${n(radius)}"/>`;
+	});
+	return [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${[box.x, box.y, box.width, box.height].map(n).join(' ')}">`, ...paths, ...shapes, '</svg>'].join('\n');
 }
 
 /** `text` as an attribute's value holds it. */

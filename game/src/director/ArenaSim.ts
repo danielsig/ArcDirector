@@ -1,16 +1,20 @@
+import { allocID } from '@arc-director/kindling';
 import { ArcDirector, type LawSpec, type MadeItem, type SimStage, type SimTemplate, type WorldSim } from 'arc-director';
 import { workshopTheme } from '../audio/songs';
 import { spawnScene } from '../engine/spawn-scene';
 import { DemoWorld } from '../engine/demo-world';
 import { DirectorPulse } from '../engine/systems';
+import { getDef } from '../items/defs';
 import { equipItem } from '../items/equip';
 import { defOfType, instantiateDef } from '../items/instance';
 import { WORKSHOP_LOOK } from '../render/look';
 import type { Scene } from '../scenes/scene';
 import { splitGlyphMap, type EntityLegend, type TerrainLegend } from '../world/decode-glyph-chunk';
 import { GameHost, type CharacterCtx } from './adapter';
+import { DemoWorldbuilding } from './DemoWorldbuilding';
 import { FIGHT_HP } from './fight';
 import { fightVerbs } from './fight-verbs';
+import { addHomeVerbs } from './game-verbs';
 import { findObject } from './names';
 
 const LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
@@ -85,7 +89,7 @@ const FRAMES_PER_TURN = 20;
 
 /**
  * This game's trial stages (`withSimulation`): `arena`, where Red fights Blue holding what a trial hands it (a
- * {@link MadeItem}: what an `item` step would make, held as the type it is made like, doing what the step says). Each
+ * {@link MadeItem}: the item an `item` step would make, as a kind of its own made like another, doing what the step says). Each
  * stage is a world of its own and a director set up as the game's, on the menu's models, played headless. Its clock holds
  * while one of its minds thinks with nothing to do, so a fight goes by what the minds write, not by how long writing takes.
  */
@@ -97,6 +101,12 @@ export class ArenaSim implements WorldSim<CharacterCtx> {
 			measures: { red_wins: { as: 'Red', watch: WON }, blue_wins: { as: 'Blue', watch: WON } },
 		},
 	};
+	/** The item defs the game's own building can put down. An item made in a trial may be made like one of them. */
+	private readonly _items:readonly string[];
+
+	constructor(items:readonly string[] = []) {
+		this._items = items;
+	}
 
 	public async stage(template:string, setup:unknown, seed:number):Promise<SimStage<CharacterCtx>> {
 		const world = new DemoWorld();
@@ -104,12 +114,17 @@ export class ArenaSim implements WorldSim<CharacterCtx> {
 		world.playerImperceptible = true;
 		const { systems } = spawnScene(world, ARENA);
 		const host = new GameHost(world, [], [], ARENA);
-		const director = ARENA.direct(host, host.configure(new ArcDirector()));
+		// With the game's verbs and building, an item's effects build here as they would there. Each knight's kit still only fights.
+		const craft = new DemoWorldbuilding(host, this._items, {}, `${allocID('arena')}:`);
+		const director = ARENA.direct(host, host.configure(new ArcDirector()))
+			.withVerbs((v) => addHomeVerbs(v, host).addStockGamemaster())
+			.withWorldbuilding(craft);
 		const made = setup as MadeItem | undefined;
-		const type = made && (made.like ?? made.name);
-		const def = type && defOfType(type);
-		if (made && type && def) {
-			director.withItemBehaviors({ [type]: made.behavior });
+		// The item is a kind of its own while the stage lasts, so Blue's sword stays a plain one.
+		const kind = made?.like === undefined ? undefined : craft.makeItemKind(made.name, made.like);
+		const def = kind?.def === undefined ? made && defOfType(made.name) : getDef(kind.def);
+		if (made && def) {
+			director.withItemBehaviors({ [made.name]: made.behavior });
 			equipItem(findObject(world, 'Red')!, instantiateDef(def), world);
 		}
 		host.bind(director);
@@ -134,6 +149,7 @@ export class ArenaSim implements WorldSim<CharacterCtx> {
 			dispose: () => {
 				host.dispose();
 				world.dispose();
+				kind?.undo?.();
 			},
 		};
 	}

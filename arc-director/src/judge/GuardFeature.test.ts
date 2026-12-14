@@ -17,10 +17,12 @@ function textOf(req:ChatRequest):string {
 }
 
 /**
- * A director whose `Keeper` writes `replies` in turn (then `wait()`), and whose guard answers `verdict` (schema JSON);
+ * A director whose `Keeper` writes `replies` in turn (then `wait()`), and whose guard answers `verdict` (schema JSON).
+ * A list of verdicts is answered in turn, and its last one from then on;
  * `asked` gets each guard request, `thoughts` each of the Keeper's.
  */
-async function guarded(replies:string[], verdict:string) {
+async function guarded(replies:string[], verdict:string | string[]) {
+	const verdicts = [verdict].flat();
 	const made:string[] = [];
 	const asked:ChatRequest[] = [];
 	const thoughts:ChatRequest[] = [];
@@ -29,7 +31,7 @@ async function guarded(replies:string[], verdict:string) {
 		.addFake({ chat: (req) => {
 			if (chatContentText(req.messages[0]?.content).startsWith('You check a plan')) {
 				asked.push(req);
-				return { content: verdict, toolCalls: [] };
+				return { content: verdicts.length > 1 ? verdicts.shift()! : verdicts[0]!, toolCalls: [] };
 			}
 			thoughts.push(req);
 			return { content: replies.shift() ?? 'wait()', toolCalls: [] };
@@ -67,6 +69,25 @@ describe('GuardFeature', () => {
 		assert.deepEqual(next.messages.slice(0, 3).map((m) => m.role), ['system', 'user', 'assistant'], 'its last conversation goes on');
 		assert.match(chatContentText(next.messages.at(-1)!.content), /it pays nothing/);
 		assert.equal(asked.length, 1);
+	});
+
+	it('keeps a part turned down in mind only until a later reply passes', async () => {
+		const reject = '{"steps":[{"verb":"reject","part":1,"why":"it pays nothing"}]}';
+		const { director, thoughts } = await guarded(['quest("bad")', 'quest("good")', 'wait()'], [reject, '{"steps":[{"verb":"approve"}]}']);
+		const keeper = director.gamemaster('Keeper')!;
+		await keeper.mind.thinkNow();
+		for (let i = 0; i < 10 && thoughts.length < 2; i++) {
+			director.tick(0.5);
+			await sleep(5);
+		}
+		keeper.mind.pushEvent({ kind: 'news', text: 'A crow lands.', major: true });
+		for (let i = 0; i < 20 && thoughts.length < 3; i++) {
+			director.tick(0.5);
+			await sleep(5);
+		}
+		assert.ok(thoughts.length >= 3);
+		assert.match(textOf(thoughts[1]!), /it pays nothing/, 'told once');
+		assert.doesNotMatch(chatContentText(thoughts.at(-1)!.messages.at(-1)!.content), /it pays nothing/, 'gone from what it is told once a reply passed');
 	});
 
 	it('reads the parts as files not started, in Arc text, with its rules and what it looked up, and none of the writer\'s prompt', async () => {

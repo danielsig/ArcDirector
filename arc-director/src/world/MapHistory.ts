@@ -54,9 +54,9 @@ export class MapHistory {
 		return [...this._commits.keys()];
 	}
 
-	/** One row per commit kept: `3: made Wall1, Wall2`. */
-	public rows():string[] {
-		return [...this._commits].map(([number, commit]) => `${number}: ${commit.acts.join(', ') || 'no build step'}`);
+	/** One row per commit kept, only the commits after `after`: `3: made Wall1, Wall2`. */
+	public rows(after = 0):string[] {
+		return [...this._commits].filter(([number]) => number > after).map(([number, commit]) => `${number}: ${commit.acts.join(', ') || 'no build step'}`);
 	}
 
 	/** Keeps `changes` as a new commit, made when the journal held `journal` steps after `acts`; the oldest past the kept number goes. */

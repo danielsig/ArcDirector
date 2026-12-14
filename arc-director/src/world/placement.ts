@@ -4,21 +4,21 @@ import { checkAxes, fromLattice, groundAxes, rightOf, toLocal, type Axes } from 
 import { stepToward, wayToward } from './formation.js';
 import { svgPathLines } from './svg-path.js';
 import { axesOf, poseOf } from './lookup.js';
-import { add, distance, dot, unit } from './vec.js';
+import { add, distance, dot, sub, unit } from './vec.js';
 import { Medium, type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
-import type { Repel } from './worldbuilding-types.js';
-import { range } from '../utils/collections.js';
+import { Side, type Repel } from './worldbuilding-types.js';
+import { maxBy, range, sumBy } from '../utils/collections.js';
 
 /**
  * What a step asks of where one thing goes, by IDs and words as written ({@link Placement} holds the same as entities):
- * `against` a thing, a side, or both.
+ * `against` names a thing, a side, or both; `by` names a thing, with or without a side of it.
  */
 export interface SpotAsk {
 	from?:string;
 	toward?:readonly string[];
 	distance?:number;
 	in?:string;
-	by?:string;
+	by?:{ thing:string; side?:string };
 	under?:string;
 	on?:string;
 	against?:{ thing?:string; side?:string };
@@ -26,6 +26,8 @@ export interface SpotAsk {
 	isByEdge?:boolean;
 	/** What it runs through, worked out already ({@link pathOf}): it stands at the middle of it all. */
 	path?:readonly Vec[];
+	/** The exact point it stands at (the middle of a box drawn on the map). Nothing else in the ask moves it. */
+	at?:Vec;
 }
 
 /** Where the library puts what a step asks for, before its formation: the point, the way it slides to touch, and where a scatter may fall. */
@@ -41,7 +43,57 @@ export interface BaseSpot {
 /** What is asked of the world besides poses: each thing's shapes, and the crowd's spacing. */
 export interface ShapeSource {
 	shapesOf(id:string):readonly Shape[];
+	/** The points a wall or other line was made through, in order; undefined for anything else. Its sides are its line's, not the box's round it. */
+	pathOf?(id:string):readonly Vec[] | undefined;
 	spacing:number;
+}
+
+/** Half the width of a thing that runs through points: how far it reaches each side of its line, in paces. */
+export const RUN_HALF_WIDTH = 0.5;
+
+/** A stretch of a line faces a way when it runs nearly square to it: the cosine between the two must be under this. */
+const ACROSS = 0.5;
+
+/**
+ * The point where line `path` faces `way`: the middle of its stretch that runs across `way`, the one farthest that way
+ * (looking west, the arm of a wall that runs north to south). If no stretch runs across it, the line's end that way.
+ */
+function faceOf(path:readonly Vec[], way:Vec):Vec {
+	const across = path.slice(1).map((to, i) => [path[i]!, to] as const).filter(([from, to]) => {
+		const along = unit(sub(to, from));
+		return along !== undefined && Math.abs(dot(along, way)) < ACROSS;
+	});
+	const middles = across.map(([from, to]) => from.map((v, i) => (v + to[i]!) / 2));
+	return maxBy(middles.length > 0 ? middles : [...path], (point) => dot(point, way))!;
+}
+
+/** A line counts as straight while its middle lies at most this far, in paces, off the straight way between its ends. */
+const STRAIGHT = 0.25;
+
+/**
+ * The direction into the bend of line `path`, on the ground: from the middle of its length toward the middle of the
+ * straight way between its ends. For an L, that points into the corner it closes round. Undefined for a straight line,
+ * and for one that closes on itself (a ring: its inside is the space in it).
+ */
+function bendOf(path:readonly Vec[]):Vec | undefined {
+	const [first, last] = [path[0]!, path.at(-1)!];
+	const stretches = path.slice(1).map((to, i) => ({ middle: path[i]!.map((v, k) => (v + to[k]!) / 2), length: distance(path[i]!, to) }));
+	const length = sumBy(stretches, (stretch) => stretch.length);
+	if (length === 0 || distance(first, last) < 1) {
+		return undefined;
+	}
+	const middle = first.map((v, k) => sumBy(stretches, (stretch) => stretch.middle[k]! * stretch.length) / length);
+	const into = sub(first.map((v, k) => (v + last[k]!) / 2), middle);
+	return Math.hypot(...into) < STRAIGHT ? undefined : unit(into);
+}
+
+/** The point where line `path` turns most sharply: the corner of an L. Its inside and outside are measured from there. */
+function cornerOf(path:readonly Vec[]):Vec {
+	const turns = path.slice(1, -1).map((point, i) => {
+		const [into, out] = [unit(sub(point, path[i]!)), unit(sub(path[i + 2]!, point))];
+		return { point, turn: into && out ? 1 - dot(into, out) : 0 };
+	});
+	return maxBy(turns, (one) => one.turn)?.point ?? path[0]!;
 }
 
 /** How far a thing reaches beside what it is put by, in paces, when nothing says. */
@@ -81,18 +133,22 @@ export function defaultShapes(given:Axes, spacing:number, what:'character' | 'it
 
 /**
  * Where `ask` puts one thing made of `own` (facing `ownFacing`), or why it cannot be told: `on` a thing (on its top), `under`
- * one (at its foot), `against` a thing or a side of it (touching it), or a side alone of what it is `in` (touching it from
- * inside) or `from` (from outside), `by` a thing (a pace off it, or `distance`), `from` a thing `toward` sides and things
- * `distance` paces, or `in` a place or thing (at its middle). A side is the compass, the game's own, or the thing's own
- * front, back, left and right; beside or against a thing with no side said, on its east.
+ * one (at its foot), `against` a thing or a side of it (touching it), `against` a side of what it is `in` (touching it
+ * from inside, with the place named or not) or `from` (from outside), `by` a thing or a side of it (a pace off, or
+ * `distance`), `from` a thing `toward` sides and things for `distance` paces, or `in` a place or thing (at its middle).
+ * A side is a compass side, one of the game's own, the thing's front, back, left or right, or `inside` or `outside` its
+ * bend (inside a thing with no bend means in it). With no side said, it goes inside the bend of a bent line, else east.
  */
 export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Shape[], ownFacing:Pick<Pose, 'facing' | 'up'>, source:ShapeSource):BaseSpot | NamingText {
 	const axes = axesOf(world);
 	const { path } = ask;
+	if (ask.at) {
+		return { point: [...ask.at], isGrounded: true };
+	}
 	if (path) {
 		return { point: path[0].map((v, i) => (Math.min(...path.map((p) => p[i])) + Math.max(...path.map((p) => p[i]))) / 2), isGrounded: true };
 	}
-	const anchor = ask.on ?? ask.under ?? ask.against?.thing ?? ask.by ?? ask.from ?? ask.in;
+	const anchor = ask.on ?? ask.under ?? ask.against?.thing ?? ask.by?.thing ?? ask.from ?? ask.in;
 	if (!axes || anchor === undefined) {
 		return axes ? 'say where: from=, in=, on= or by=' : 'this world has no places to put things (no withWorld geometry)';
 	}
@@ -110,9 +166,23 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 		const point = !up ? base.point : isOn ? add(base.point, up, reach(anchor, base, up) + mine(back(up))) : add(base.point, up, mine(back(up)) - reach(anchor, base, back(up)));
 		return { point, slide: up && (isOn ? back(up) : up), isGrounded: false, ...isOn ? { area: areaOf(axes, base, (way) => reach(anchor, base, way) - mine(way)) } : {} };
 	}
+	// A thing that runs through points (a wall) is touched along its line. With no side said, that is inside its bend.
+	const isBeside = ask.against !== undefined || ask.by !== undefined;
+	const line = isBeside ? source.pathOf?.(anchor) : undefined;
+	const bend = line && line.length > 1 ? bendOf(line) : undefined;
+	const side = ask.against?.side ?? ask.by?.side;
+	if (side === Side.Inside && !bend) {
+		// Inside a thing with no bend (a house, a ring) means in it.
+		return line && line.length > 1 && distance(line[0]!, line.at(-1)!) >= 1 ? (name) => `${name(anchor)} runs straight, with no inside: say a side, north, south, east or west` : baseSpot(world, { in: anchor }, own, ownFacing, source);
+	}
+	if (side === Side.Outside && line && line.length > 1 && !bend) {
+		return (name) => `${name(anchor)} runs straight, with no outside: say a side, north, south, east or west`;
+	}
+	const isSideSaid = side !== undefined || (ask.toward?.length ?? 0) > 0;
+	const inward = side === Side.Inside || (!isSideSaid && isBeside) ? bend : side === Side.Outside ? bend && bend.map((v) => -v) : undefined;
 	// The way out from the thing it is by or against, or from: a side of it, or `toward` sides and things from it.
-	const words = ask.against?.side !== undefined ? [ask.against.side] : ask.toward ?? [];
-	const way = words.length > 0 ? wayToward(world, words, base.point, base) : undefined;
+	const words = inward || side === Side.Outside ? [] : side !== undefined ? [side] : ask.toward ?? [];
+	const way = inward ?? (words.length > 0 ? wayToward(world, words, base.point, base) : undefined);
 	const lost = words.length > 0 && !way ? words.join(', ') : undefined;
 	// A turn of `facing`, often written as a way.
 	const turn = words.find((word) => word.startsWith('bit_'));
@@ -129,13 +199,20 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 		return words.every((word) => wayToward(world, [word], base.point, base)) ? `${lost} cancel out: say one side` : `no side or place ${lost}`;
 	}
 	const [east] = groundAxes(axes);
-	if (ask.against !== undefined && ask.against.thing === undefined && anchor === ask.in) {
-		// A side of the place it is in: against it from inside.
+	if (ask.against !== undefined && (ask.against.thing ?? ask.in) === ask.in && anchor === ask.in) {
+		// A side of the place it is in, with the place named or not: it goes against that side from inside.
 		return { point: add(base.point, way!, reach(anchor, base, way!) - mine(way!)), slide: way, isGrounded: true };
 	}
 	if (ask.against !== undefined || ask.by !== undefined) {
 		const out = way ?? east;
 		const gap = ask.against !== undefined ? 0 : ask.distance ?? BY_GAP;
+		// A thing that runs through points is touched where its line faces that way, not at the box round it.
+		if (line && line.length > 1) {
+			// Into a bend or round its back: from the line's corner, and past the corner the wall's own width makes.
+			const from = inward ? cornerOf(line) : faceOf(line, out);
+			const half = inward ? RUN_HALF_WIDTH * sumBy(groundAxes(axes), (axis) => Math.abs(dot(out, axis))) : RUN_HALF_WIDTH;
+			return { point: add(from, out, half + gap + mine(back(out))), slide: back(out), isGrounded: true };
+		}
 		return { point: add(base.point, out, reach(anchor, base, out) + gap + mine(back(out))), slide: back(out), isGrounded: true };
 	}
 	if (anchor === ask.from) {
@@ -151,18 +228,102 @@ export function pathOf(world:HostWorld<unknown>, through:readonly string[]):Vec[
 	return lost !== undefined ? (name) => `there is no ${name(lost)}` : poses.length < 2 ? 'through takes two points or more' : poses.map((pose) => pose!.point);
 }
 
+/** A box drawn on the map: its middle on the ground, its `width` from west to east and its `depth` from north to south, in paces. */
+export interface DrawnBox {
+	point:Vec;
+	width:number;
+	depth:number;
+}
+
 /**
- * The line an SVG path draws, on the ground in paces (`x` east, `y` south, as an SVG map shows the land), or why it
- * cannot be told. `svg` is path data, or an element that holds it in its `d`.
+ * The box that an SVG `<rect>` draws, or the box round what a path draws, on the ground in paces (`x` east, `y` south,
+ * as an SVG map shows the land). Gives why when `svg` draws no box.
+ */
+export function svgBoxOf(world:HostWorld<unknown>, svg:string):DrawnBox | NamingText {
+	const axes = axesOf(world);
+	if (!axes) {
+		return 'this world has no ground to draw svg on';
+	}
+	const corners = svgShapeLines(svg, true)?.flat();
+	if (!corners?.length) {
+		return 'svg draws no box: give a <rect x="" y="" width="" height=""/> or a path round where it goes';
+	}
+	const [xs, ys] = [corners.map(([x]) => x!), corners.map(([, y]) => y!)];
+	const [west, east, north, south] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+	if (west === east || north === south) {
+		return `the box svg draws has no ${west === east ? 'width' : 'height'}: give a <rect x="" y="" width="" height=""/>`;
+	}
+	return { point: fromLattice([(west + east) / 2, (north + south) / 2], axes), width: east - west, depth: south - north };
+}
+
+/** A drawn `<rect>` this wide or narrower, in paces, stands for the line down its middle (a wall drawn as a strip). */
+const THIN_RECT = 2;
+
+/** The element `svg` draws its shape with, in lowercase. Undefined for a `<path>`, bare path data or anything else. */
+function svgTagOf(svg:string):string | undefined {
+	return /<\s*(rect|line|polyline|polygon)\b/i.exec(svg)?.[1]?.toLowerCase();
+}
+
+/** The number `svg` writes for its attribute `name`, if it does. */
+function svgNumberOf(svg:string, name:string):number | undefined {
+	const written = new RegExp(`\\s${name}\\s*=\\s*["']\\s*([-+.\\d]+)`).exec(svg)?.[1];
+	return written === undefined ? undefined : Number(written);
+}
+
+/** How wide and how high a `<rect>` is. A model may write its height as `depth`, the word a spawn uses for a thing's size. */
+function svgRectSize(svg:string):[number, number] {
+	return [svgNumberOf(svg, 'width') ?? 0, svgNumberOf(svg, 'height') ?? svgNumberOf(svg, 'depth') ?? 0];
+}
+
+/** Whether `svg` draws an area, not a line: a `<rect>` that is not thin. */
+export function drawsArea(svg:string):boolean {
+	return svgTagOf(svg) === 'rect' && Math.min(...svgRectSize(svg)) > THIN_RECT;
+}
+
+/**
+ * The lines an SVG shape draws, in its own units. It reads a `<path>`'s `d` (or bare path data), a `<line>`, a
+ * `<polyline>`, a `<polygon>` (closed) and a `<rect>`. A thin `<rect>` is the line down its middle, any other its edge
+ * all round. With `isBox`, a `<rect>` is just its two corners. Undefined when it draws nothing.
+ */
+function svgShapeLines(svg:string, isBox = false):Vec[][] | undefined {
+	const number = (name:string):number => svgNumberOf(svg, name) ?? 0;
+	const tag = svgTagOf(svg);
+	const read = ():Vec[][] | undefined => {
+		if (tag === 'rect') {
+			const [x, y, [w, h]] = [number('x'), number('y'), svgRectSize(svg)];
+			if (isBox) {
+				return [[[x, y], [x + w, y + h]]];
+			}
+			return drawsArea(svg)
+				? [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]]
+				: [w >= h ? [[x, y + h / 2], [x + w, y + h / 2]] : [[x + w / 2, y], [x + w / 2, y + h]]];
+		}
+		if (tag === 'line') {
+			return [[[number('x1'), number('y1')], [number('x2'), number('y2')]]];
+		}
+		if (tag === 'polyline' || tag === 'polygon') {
+			const values = (/\spoints\s*=\s*["']([^"']*)/.exec(svg)?.[1] ?? '').match(/[-+]?(?:\d+\.?\d*|\.\d+)/g)?.map(Number) ?? [];
+			const points = range(Math.floor(values.length / 2)).map((k) => [values[2 * k]!, values[2 * k + 1]!]);
+			return points.length < 2 ? undefined : [tag === 'polygon' ? [...points, points[0]!] : points];
+		}
+		return svgPathLines(/\sd\s*=\s*(["'])([\s\S]*?)\1/.exec(svg)?.[2] ?? svg);
+	};
+	const lines = read();
+	return lines?.some((line) => line.some((point) => point.some((v) => !Number.isFinite(v)))) ? undefined : lines;
+}
+
+/**
+ * The line an SVG shape draws, on the ground in paces (`x` east, `y` south, as an SVG map shows the land). It takes path
+ * data, or a `<path>`, `<line>`, `<polyline>`, `<polygon>` or `<rect>` ({@link svgShapeLines}). Gives why when it fails.
  */
 export function svgPathOf(world:HostWorld<unknown>, svg:string):Vec[] | NamingText {
 	const axes = axesOf(world);
-	const lines = svgPathLines(/\sd\s*=\s*(["'])([\s\S]*?)\1/.exec(svg)?.[2] ?? svg);
+	const lines = svgShapeLines(svg);
 	if (!axes) {
 		return 'this world has no ground to draw svg on';
 	}
 	if (!lines) {
-		return 'svg is not SVG path data';
+		return 'svg draws no line: give path data ("M 4 13 L 10 13"), or a <path>, <line>, <polyline> or <rect>';
 	}
 	return lines.length > 1 ? 'svg draws one line, one M; spawn again for another' : lines[0].map((point) => fromLattice(point, axes));
 }
@@ -251,7 +412,7 @@ export function scatterOffsets(world:HostWorld<unknown>, spot:BaseSpot, count:nu
 }
 
 /** A ground rectangle along the world's east and north: its least east, least north, most east and most north. */
-type Rect = readonly [number, number, number, number];
+export type Rect = readonly [number, number, number, number];
 
 /** A thing as repelling measures it ({@link Repel}): its ground rectangles, what it is, what it keeps off, and its pose for its sides. */
 export interface Footing {
@@ -289,27 +450,34 @@ export function isNearWay(axes:Axes, rects:readonly Rect[], from:Vec, to:Vec, re
 }
 
 /** How far apart two rectangles are, edge to edge; below 0 by as much as they overlap. */
-function gapOf(a:Rect, b:Rect):number {
+export function gapOf(a:Rect, b:Rect):number {
 	const [x, y] = [Math.max(a[0] - b[2], b[0] - a[2]), Math.max(a[1] - b[3], b[1] - a[3])];
 	return x < 0 && y < 0 ? Math.max(x, y) : Math.hypot(Math.max(x, 0), Math.max(y, 0));
 }
 
 /** Room for rounding: things touching at exactly their paces keep them. */
-const TOUCH = 1e-6;
+export const TOUCH = 1e-6;
 
-/** The tag of `to` that `from` repels and their rectangles break ({@link Repel}), with that repel; none where all are kept. `isSided`: only a repel by sides counts. */
-function brokenRepel(world:HostWorld<unknown>, from:Footing, to:Footing, isSided:boolean):[tag:string, repel:Repel] | undefined {
+/**
+ * Which repels hold between a thing being placed and another: `None`, all of them; `On` (it is on or under the other),
+ * only repels by sides; `Beside` (it is against or by the other), repels by sides, and the two may touch but not
+ * overlap; `Forced`, only that the two do not overlap.
+ */
+enum Anchoring { None, On, Beside, Forced }
+
+/** The first tag of `to` that `from` repels and their rectangles break ({@link Repel}), with that repel, under `anchoring`. Undefined if all are kept. */
+function brokenRepel(world:HostWorld<unknown>, from:Footing, to:Footing, anchoring:Anchoring):[tag:string, repel:Repel] | undefined {
 	const [east, north] = groundAxes(axesOf(world)!);
 	for (const tag of to.tags) {
 		const repel = from.repels?.[tag];
-		if (repel === undefined || (isSided && typeof repel === 'number')) {
+		if (repel === undefined || (anchoring === Anchoring.On && typeof repel === 'number')) {
 			continue;
 		}
 		// A sided repel is its rectangles grown out from those sides, which nothing may overlap.
-		const grow = typeof repel === 'number' ? [] : repel.sides.map((side) => (stepToward(world, side, undefined, from.pose) ?? []).map((v) => v * repel.paces));
+		const grow = typeof repel === 'number' || anchoring === Anchoring.Forced ? [] : repel.sides.map((side) => (stepToward(world, side, undefined, from.pose) ?? []).map((v) => v * repel.paces));
 		const [ge, gn] = [east, north].map((axis) => grow.map((way) => dot(way, axis)));
 		const rects = from.rects.map(([a, b, c, d]):Rect => [a + Math.min(0, ...ge), b + Math.min(0, ...gn), c + Math.max(0, ...ge), d + Math.max(0, ...gn)]);
-		const paces = typeof repel === 'number' ? repel : 0;
+		const paces = typeof repel === 'number' && anchoring === Anchoring.None ? repel : 0;
 		if (rects.some((a) => to.rects.some((b) => gapOf(a, b) < paces - TOUCH))) {
 			return [tag, repel];
 		}
@@ -317,11 +485,20 @@ function brokenRepel(world:HostWorld<unknown>, from:Footing, to:Footing, isSided
 	return undefined;
 }
 
-/** The first of `others` `placing` breaks a repel with ({@link Repel}), its own first: whose, the tag and the repel; with `anchors` (what it is put against, on or under), by sides alone. */
-export function brokenBy(world:HostWorld<unknown>, placing:Footing, others:readonly Footing[], anchors:ReadonlySet<string | undefined> = new Set()):{ other:Footing; from:Footing; tag:string; repel:Repel } | undefined {
+/**
+ * The first of `others` that `placing` breaks a repel with ({@link Repel}), its own repels checked first: whose repel,
+ * the tag and the repel. What it is put on or under (`on`) is held to repels by sides only. What it is put against or
+ * by (`beside`) it may touch but not overlap. With `isForced` only overlap counts, and not with what it is on or under.
+ */
+export function brokenBy(world:HostWorld<unknown>, placing:Footing, others:readonly Footing[], { on = new Set(), beside = new Set(), isForced = false }:{ on?:ReadonlySet<string | undefined>; beside?:ReadonlySet<string | undefined>; isForced?:boolean } = {}):{ other:Footing; from:Footing; tag:string; repel:Repel } | undefined {
 	for (const other of others) {
+		const isOn = on.has(other.id);
+		if (isForced && isOn) {
+			continue;
+		}
+		const anchoring = isForced ? Anchoring.Forced : isOn ? Anchoring.On : beside.has(other.id) ? Anchoring.Beside : Anchoring.None;
 		for (const [from, to] of [[placing, other], [other, placing]] as const) {
-			const [tag, repel] = brokenRepel(world, from, to, anchors.has(other.id)) ?? [];
+			const [tag, repel] = brokenRepel(world, from, to, anchoring) ?? [];
 			if (repel !== undefined) {
 				return { other, from, tag: tag!, repel };
 			}

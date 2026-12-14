@@ -1,13 +1,13 @@
 import { lookYaw } from '../characters/look-yaw';
 import { yawToForward, yawToward, type GameObject } from '@arc-director/kindling';
-import { Axes, type HostWorld, type Pose, type Shape } from 'arc-director';
+import { Axes, Tiling, type HostWorld, type Pose, type Shape } from 'arc-director';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { Reading } from '../characters/Reading';
 import { Seated } from '../characters/Seated';
 import { NPCInput } from '../characters/NPCInput';
 import { BoxCollider, HumanBody, Lock, MarketplaceNPC, idOf } from '../engine/components';
 import { FURNITURE } from '../kit/furniture/furniture';
-import { Interior } from '../kit/houses/interior';
+import { doorFront, Interior } from '../kit/houses/interior';
 import { ITEM_DEFS } from '../items/defs';
 import { listCarried, itemMatchesName } from '../items/inventory';
 import type { ItemInstance } from '../items/instance';
@@ -22,21 +22,21 @@ import { doExamine } from './perception';
 import { doTransfer, ownedPlace, setItemState, transferRefusal, useOn } from './items';
 import { attackFor, attackVerbFor, fightRole } from './fight';
 import { Chest, chestHolding, findChestHolding } from '../kit/chests/chest';
-import { Door, openDoorAhead } from '../kit/door/door';
+import { openDoorAhead } from '../kit/door/door';
 
 /** How close a character comes to act on something, and to count as there. */
 const REACH = USE_RANGE * 0.55;
+
+/** The way `go` faces: a house out of its door; a door or a gate out through itself; dressing with its back where its yaw looks; else as it looks. */
+function yawOf(go:GameObject):number {
+	const facing = go.getComponent(Interior)?.facing ?? doorFront(go);
+	return facing ? yawToward(facing.x, facing.z) : lookYaw(go) + (go.name.startsWith(FURNITURE) ? Math.PI : 0);
+}
 
 /**
  * Ground position and facing of `go`, on the XZ plane, and how far its edge is from there ({@link sizeOf}). A vendor
  * faces out across their counter, to its customer side, wherever they turn to talk: where their buyers line up.
  */
-/** The way `go` faces: a house out of its door, a gate out through it, dressing with its back the way its yaw looks, anything else as it looks. */
-function yawOf(go:GameObject):number {
-	const facing = go.getComponent(Interior)?.facing ?? go.getComponent(Door)?.front;
-	return facing ? yawToward(facing.x, facing.z) : lookYaw(go) + (go.name.startsWith(FURNITURE) ? Math.PI : 0);
-}
-
 function poseOf(host:GameHost, go:GameObject):Pose {
 	const p = go.transform.position;
 	const stall = stallOf(host, go);
@@ -125,6 +125,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 		geometry: {
 			// Kindling's ground, as [x, z]: north −Z, east +X.
 			axes: Axes.Plane,
+			tiling: Tiling.Structures,
 			getPose: (go) => poseOf(host, go),
 			getShapes: shapesOf,
 			getClarity,

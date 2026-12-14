@@ -48,8 +48,19 @@ describe('placement', () => {
 		assert.deepEqual([round(front.point), round(front.slide!)], [[1, 0, 0], [-1, 0, 0]]);
 		// Facing east, its left is north.
 		assert.deepEqual(round(spotOf(baseSpot(world, { against: { thing: 'Table', side: 'left' } }, crate, {}, source)).point), [0, 0, -1.5]);
-		assert.deepEqual(round(spotOf(baseSpot(world, { by: 'Table', toward: ['back'] }, crate, {}, source)).point), [-2, 0, 0]);
-		assert.equal(typeof baseSpot(world, { by: 'Table', toward: ['sideways'] }, crate, {}, source), 'string');
+		assert.deepEqual(round(spotOf(baseSpot(world, { by: { thing: 'Table' }, toward: ['back'] }, crate, {}, source)).point), [-2, 0, 0]);
+		assert.equal(typeof baseSpot(world, { by: { thing: 'Table' }, toward: ['sideways'] }, crate, {}, source), 'string');
+	});
+
+	it('puts a thing by a bent line inside its bend, or on the side that a side or toward says', () => {
+		const { world, source } = room();
+		// The Table as a wall: east along the north, then south down the east. Its bend holds the south-west.
+		const wall:ShapeSource = { ...source, pathOf: (id) => (id === 'Table' ? [[-5, 0, -5], [5, 0, -5], [5, 0, 5]] : undefined) };
+		const [x, , z] = round(spotOf(baseSpot(world, { by: { thing: 'Table' } }, crate, {}, wall)).point);
+		assert.ok(x < 5 && z > -5, `${x}, ${z} is not inside the bend`);
+		// North of the stretch that runs east and west: half the wall, a pace, and half the crate off its line.
+		assert.deepEqual(round(spotOf(baseSpot(world, { by: { thing: 'Table', side: 'north' } }, crate, {}, wall)).point), [0, 0, -7]);
+		assert.deepEqual(round(spotOf(baseSpot(world, { by: { thing: 'Table' }, toward: ['north'] }, crate, {}, wall)).point), [0, 0, -7]);
 	});
 
 	it('stands a spot on the ground found below it, and leaves it where nothing is cast', () => {

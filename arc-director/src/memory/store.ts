@@ -15,7 +15,11 @@ export type RestsOn =
 	/** Its holder cannot tell this one (an id) by name: learning the name ends it (`withAcquaintance`). */
 	| { unknown:string }
 	/** This one (an id) stands as it was made: taking it back ends it (`withWorldbuilding`). */
-	| { made:string };
+	| { made:string }
+	/** A reply of this mind (an id) was turned down by its reviews. It ends when one of its replies passes them. */
+	| { refused:string }
+	/** This judge (an id) asked for it in its last verdict. Its next verdict, or criteria for a new request, ends it. */
+	| { asked:string };
 
 /** Whether `held` (a memory, a line, a result) rests on `fact`. */
 export function restsOnFact(held:{ restsOn?:RestsOn }, fact:RestsOn):boolean {

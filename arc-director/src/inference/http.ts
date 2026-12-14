@@ -13,6 +13,7 @@ import {
 	type ReasoningOption,
 } from './models.js';
 import {
+	DEFAULT_WRAP_UP_LINE,
 	samplingOf,
 	type ChatContent,
 	type ChatContentPart,
@@ -65,6 +66,12 @@ export type ModelSettings = {
 	 * reasoning off.
 	 */
 	reasoningBudget?:number;
+	/**
+	 * How many tokens a thought may reason, over all its requests, before it is told to wrap up. Its reasoning is stopped
+	 * there, and it is asked once more, with what it thought so far and the line `ChatRequest.reasoningWrapUpLine`. It may
+	 * then reason on up to its budget. Must be under `reasoningBudget`. Default: none, so it reasons to its budget untold.
+	 */
+	reasoningWrapUpAt?:number;
 	/**
 	 * The lowest the reasoning cap may go after a tool call: each later request may reason at least this much. Clamped to
 	 * `reasoningBudget` (under a budget of 32 the floor is 32). Default 64; 0 lets a thought run out of reasoning.
@@ -739,6 +746,18 @@ export class HttpProvider implements InferenceProvider {
 		return this.canStopReasoning(req.model) ? REASONING_OFF_BUDGET : this.settingsOf(req.model).reasoningBudget;
 	}
 
+	/**
+	 * How many tokens `req` reasons before it is told to wrap up: its own `reasoningWrapUpAt`, or on its model's budget the
+	 * model's, less what its thought already spent. Undefined when it does not reason, or when its allowance ends first.
+	 */
+	private wrapUpAt(req:ChatRequest):number | undefined {
+		const isOwn = req.reasoningBudget !== undefined;
+		const at = req.reasoningWrapUpAt ?? (isOwn ? undefined : this.settingsOf(req.model).reasoningWrapUpAt);
+		const left = at === undefined ? undefined : at - (isOwn ? 0 : req.reasoningSpent ?? 0);
+		const allowance = this.reasoningAllowance(req);
+		return left !== undefined && left > 0 && allowance !== undefined && left < allowance && this.reasoningOn(req) ? left : undefined;
+	}
+
 	/** Whether `model` can turn its reasoning off, as far as its server says. */
 	private canStopReasoning(model:string):boolean {
 		return findModel(this._catalog, model)?.reasoning?.allowed.includes('off') ?? true;
@@ -819,9 +838,17 @@ export class HttpProvider implements InferenceProvider {
 			body[wire.capField] = cap;
 		}
 		const whole = this._loader.contextOf(req.model)?.whole;
-		const got = whole === undefined ? await this.postChat(wire, body, req)
-			: await this.roomOf(req.model).run(whole, Math.ceil(prompt * PROMPT_SLACK) + least, () => this.postChat(wire, body, req), req.signal);
+		const wrapUpAt = this.wrapUpAt(req);
+		const got = whole === undefined ? await this.postChat(wire, body, req, wrapUpAt)
+			: await this.roomOf(req.model).run(whole, Math.ceil(prompt * PROMPT_SLACK) + least, () => this.postChat(wire, body, req, wrapUpAt), req.signal);
 		const allowed = this.reasoningOn(req) && allowance !== undefined ? { reasoningAllowance: allowance } : {};
+		// Stopped at its wrap-up point: ask once more, with its thought so far and the wrap-up line, for the rest of its budget.
+		if (got.cutReasoning !== undefined && wrapUpAt !== undefined && allowance !== undefined) {
+			const thought = cleanReasoning(got.cutReasoning);
+			const rest = { ...req, reasoningBudget: allowance - wrapUpAt, reasoningWrapUpAt: undefined, reasoningSpent: undefined };
+			const then = await this.chatVia(wire, rest, [...messages, { role: 'assistant', content: thought }, { role: 'user', content: req.reasoningWrapUpLine ?? DEFAULT_WRAP_UP_LINE }], extra, held);
+			return { res: { ...then.res, reasoning: [thought, then.res.reasoning].filter(Boolean).join('\n'), ...allowed }, json: then.json };
+		}
 		if (got.cutReasoning !== undefined) {
 			return { res: { ...cutReasoningReply(got), ...allowed }, json: got.json };
 		}
@@ -957,10 +984,11 @@ export class HttpProvider implements InferenceProvider {
 		return headers;
 	}
 
-	private async postChat(wire:Wire, body:{ [key:string]:unknown }, req:ChatRequest):Promise<Got> {
+	/** Posts `req` over `wire`. Its reasoning is stopped at `stopAt` tokens when given, else at its budget. */
+	private async postChat(wire:Wire, body:{ [key:string]:unknown }, req:ChatRequest, stopAt?:number):Promise<Got> {
 		const url = joinURL(this.baseURL, wire.path);
 		let lastErr:Error | undefined;
-		const reasoningBudget = this.reasoningBudget(req);
+		const reasoningBudget = stopAt ?? this.reasoningBudget(req);
 		// Streamed logprobs come in pieces; a scored answer is one token anyway.
 		let stream = !req.topLogprobs;
 		for (let attempt = 0; attempt < 4; attempt++) {
