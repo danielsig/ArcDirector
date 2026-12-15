@@ -1,5 +1,5 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type StandingGround, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { clamp, isEqual, mapValues, minBy, range, toMap, uniqBy } from 'arc-director/utils';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
@@ -876,6 +876,18 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return ON_LAND.fitsOn!(ground);
 	}
 
+	/**
+	 * Whether the ground under `who` is reshaped from `before` to `after`: its height, or whether one can stand there. Never
+	 * under the player as a camera, with no body to stand on it.
+	 */
+	public isReshaped(before:StandingGround, after:StandingGround, who:string):boolean {
+		const character = findObject(this._host.world, who);
+		if (character && this._host.world.isBodiless(character)) {
+			return false;
+		}
+		return before.height !== after.height || before.canStand !== after.canStand;
+	}
+
 	/** The land at `point`, on the map or past its edge. Under what is built (a wall, a house, a tower), it is the land that stands on. */
 	public getGround(point:readonly number[]):string {
 		const terrain = this._host.world.terrain;
@@ -1606,7 +1618,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			return { ok: false, reason: taken };
 		}
 		// A tile past it too, so the map's edge, which the outskirts carry on to the horizon, is never ground it dug.
-		this.grow({ minTX: area.minTX - 1, maxTX: area.maxTX + 1, minTZ: area.minTZ - 1, maxTZ: area.maxTZ + 1 });
+		this.grow(roundOf(area));
 		const ground = this._layers.createSheet(TileLayer.Laid, undefined, order);
 		this._layers.draw(ground, [...this.wayFrom(area), ...tilesOf(area).map((at):[TileCoord, Tile] => [at, GRASS])]);
 		const takeAway = this.markPlace(room.id, 'clearing', x!, z!, area);
@@ -1818,7 +1830,8 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	/** Clears the woods round a gate in `cell`, so that it leads somewhere; gives back what takes it back. */
 	private clearRound({ tx, tz }:TileCoord):()=>void {
 		const area = { minTX: tx - GATE_CLEAR, maxTX: tx + GATE_CLEAR, minTZ: tz - GATE_CLEAR, maxTZ: tz + GATE_CLEAR };
-		this.grow(area);
+		// A tile past it too: the map's edge, which the outskirts carry on to the horizon, is never woods it cleared.
+		this.grow(roundOf(area));
 		return this.drawn(this._layers.createSheet(TileLayer.Laid), tilesOf(area).map((at) => [at, clearingOf('forest')]));
 	}
 
@@ -2099,8 +2112,9 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		const terrain = world.terrain;
 		const box = this.houseBox(at.point, [plan.width, plan.depth]);
 		const round = roundOf(box);
-		// Past the map's edge, its ground first.
-		this.grow(round);
+		// Past the map's edge, its ground first, and a tile past its clearing: the map's edge, which the outskirts carry on to
+		// the horizon, is never woods it cleared.
+		this.grow(roundOf(round));
 		const chunk = terrain.chunkAt(Math.floor(box.minTX / CHUNK_SIZE), Math.floor(box.minTZ / CHUNK_SIZE))!;
 		const tileAt = ([x, y]:Cell):TileCoord => ({ tx: box.minTX + x, tz: box.minTZ + y });
 		const isSame = (a:TileCoord, b:TileCoord):boolean => a.tx === b.tx && a.tz === b.tz;
@@ -2135,6 +2149,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 			closeUp();
 			putBack();
 			rebuildHouses(world, chunk);
+			this.dropBare();
 		} };
 	}
 

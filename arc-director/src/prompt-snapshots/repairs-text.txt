@@ -123,7 +123,7 @@ say("Wait for me")
 
 ## user
 Those steps already run. You also wrote these, and they failed:
-- law named hide: me.hp < < 3: unexpected <, at: law(name=hide, watch=me.hp < < 3, arc=wait(seconds=1))
+- law named hide: in law's watch: unexpected <, at: law(name=hide, watch=me.hp < < 3, arc=wait(seconds=1))
 Reply with only what replaces them, not the steps that run, or wait() to leave them out. Then emit only one valid Arc text — no JSON, no prose. Name things and places; give numbers only where an arg asks for them.
 
 # request 4

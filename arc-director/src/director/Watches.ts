@@ -51,11 +51,11 @@ export function watchProblem(expr:string, catalog:Catalog | undefined):string | 
 		parse(expr);
 	}
 	catch (err) {
-		return `${expr}: ${err instanceof Error ? err.message : String(err)}`;
+		return err instanceof Error ? err.message : String(err);
 	}
 	const unbound = catalog ? unboundCalls(expr, catalog) : [];
 	if (unbound.length > 0) {
-		return `${expr}: ${unbound.map((name) => `${name}()`).join(', ')} is not a function`;
+		return `${unbound.map((name) => `${name}()`).join(', ')} is not a function`;
 	}
 	return catalog ? leftoverFilterHint(expr, catalogEntities(catalog)) : undefined;
 }
@@ -95,7 +95,13 @@ export class Watches<TCtx> {
 	public catalogFrom(runner:ArcRunner<TCtx>, from:string | undefined):Catalog | undefined {
 		const catalog = this.catalog(runner);
 		const author = from === undefined ? undefined : internalsOf(this._director).runners.rows.get(from)?.runner;
-		return catalog && author ? { ...catalog, kept: keptOf(author.kept, catalog.kept ?? {}) } : catalog;
+		// An order reads what its giver keeps and watches, in its own view: its own watch of a name wins.
+		return catalog && author ? { ...catalog, kept: keptOf(author.kept, catalog.kept ?? {}), watches: { ...this.watchesOf(author), ...catalog.watches } } : catalog;
+	}
+
+	/** `runner`'s watches by name: its own named queries (`def threats = …`), and its mind's watches, which win a name both have. */
+	private watchesOf(runner:ArcRunner<TCtx>):{ readonly [name:string]:string } {
+		return { ...Object.fromEntries(Object.entries(runner.defs).flatMap(([name, def]) => (def.query ? [[name, def.query]] : []))), ...listenerOf(runner)?.persona.watchList() };
 	}
 
 	/**
@@ -209,8 +215,8 @@ export class Watches<TCtx> {
 			functions: Object.assign({}, ...parts.map((part) => part?.functions), this.functions),
 			stringifiers: this.stringifiers,
 			// Its watches by name, so `wait(until=fallen || idle)` reads them.
-			// Its own named queries (`def threats = …`) read as a watch's name does; its watches win a name both have.
-			watches: { ...Object.fromEntries(Object.entries(runner.defs).flatMap(([name, def]) => (def.query ? [[name, def.query]] : []))), ...listener?.persona.watchList() },
+			// Its own named queries (`def threats = …`) read as a watch's name does.
+			watches: this.watchesOf(runner),
 			// A name its mind wrote of one it could not tell finds them once it can.
 			unmark: (word) => ((runner.owner ?? runner).mind?.persona.names ?? runner.persona.names).unmark(word),
 			cache,

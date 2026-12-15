@@ -3,6 +3,7 @@ import { Character } from '../character/Character.js';
 import type { MoveOpts } from '../world/mover.js';
 import type { Vec } from '../world/world-types.js';
 import type { RunnerCall } from './director-types.js';
+import type { Verbs } from './Verbs.js';
 
 /**
  * Moves the character running `call` until in reach of `target` (`within`, default `withWorld` `getReach` with the step's
@@ -18,6 +19,26 @@ export async function goTo<TCtx, TArgs>(call:RunnerCall<TCtx, Character<TCtx>, T
 /** Moves the character running `call` to `point`, as {@link goTo} does to a target. */
 export async function goToPoint<TCtx, TArgs>(call:RunnerCall<TCtx, Character<TCtx>, TArgs>, point:Vec, opts?:MoveOpts):Promise<ArcResult> {
 	return call.stopped() ?? call.runner.move({ point }, call.verb, opts);
+}
+
+/**
+ * The time `call`'s step takes once in reach, before its effect: its runner's kit's `durations`, else its verb's
+ * ({@link Verbs.duration}). None once that time has passed, and the effect may land; else how the step ended: stopped,
+ * or failed with the reason the game gave.
+ */
+export async function timed<TCtx>(call:RunnerCall<TCtx>, verbs:Verbs<TCtx>):Promise<ArcResult | undefined> {
+	const duration = call.runner.currentKit.durations?.[call.verb] ?? verbs.getDuration(call.verb);
+	const given = typeof duration === 'function' ? duration(call) : duration;
+	if (given === undefined || typeof given === 'number') {
+		const waited = given ? await call.wait(given) : undefined;
+		return waited?.status === 'ok' ? undefined : waited;
+	}
+	const aborted = new Promise<'stopped'>((done) => (call.signal.aborted ? done('stopped') : call.signal.addEventListener('abort', () => done('stopped'), { once: true })));
+	const outcome = await Promise.race([given, aborted]);
+	if (outcome === 'stopped') {
+		return call.stopped() ?? { status: 'stopped', verb: call.verb };
+	}
+	return outcome && !outcome.ok ? { status: 'failed', verb: call.verb, reason: outcome.reason ?? 'it did not happen' } : call.stopped();
 }
 
 /** Whether a character in this scene runs `call`, with its body, not a gamemaster or a collective. */

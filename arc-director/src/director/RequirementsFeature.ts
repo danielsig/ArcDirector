@@ -11,7 +11,7 @@ import type { Mind } from '../mind/mind.js';
 import type { Catalog } from '../expr/expr-types.js';
 import type { Transfer } from '../world/world-types.js';
 import type { Made } from '../world/worldbuilding-types.js';
-import { isEqual } from '../utils/collections.js';
+import { groupBy, isEqual } from '../utils/collections.js';
 import type { ArcDirector } from './ArcDirector.js';
 import type { ItemRequirement, Requirement, RunnerCall, VerbRequirement } from './director-types.js';
 import { Feature, type PromptPart } from './Feature.js';
@@ -36,8 +36,8 @@ const REQUIREMENTS_VERB_DEF = {
 	impact: 0,
 } as const satisfies VerbDef;
 
-/** One line of a gamemaster's table: a step, its watch, and what whoever fails it is told. */
-const LINE = /^\s*(\w+)\((.*)\)\s+need=(.*?)(?:\s+why="(.*)")?\s*$/;
+/** One line of a gamemaster's table, read whole: a step (no parentheses in its args outside quotes), its watch, and what whoever fails it is told. */
+const LINE = /^(\w+)\(((?:[^()"]|"[^"]*")*)\)\s+need=(.+?)(?:\s+why="([^"]*)")?$/;
 
 /** The args written in a step's parentheses, split at the commas outside quotes: each `name=value`, or a value alone. */
 const ARGS = /(?:[^,"]|"[^"]*")+/g;
@@ -45,6 +45,41 @@ const ARGS = /(?:[^,"]|"[^"]*")+/g;
 /** Whether `rule` is on a verb, not on an item. */
 function isOnVerb(rule:Requirement):rule is VerbRequirement {
 	return 'verb' in rule;
+}
+
+/** The lines of a table: split at new lines, and at each `;` outside quotes and parentheses, as a model joins rules on one. */
+function linesOf(table:string):string[] {
+	const lines = [''];
+	let depth = 0;
+	let isQuoted = false;
+	for (const char of table) {
+		if (char === '\n' || (char === ';' && depth === 0 && !isQuoted)) {
+			lines.push('');
+			[depth, isQuoted] = [0, false];
+			continue;
+		}
+		isQuoted = char === '"' ? !isQuoted : isQuoted;
+		depth += isQuoted ? 0 : Number(char === '(') - Number(char === ')');
+		lines[lines.length - 1] += char;
+	}
+	return lines.map((line) => line.trim());
+}
+
+/** The step `rule` is on: its verb and args. */
+function stepOf({ condition, reason, ...step }:VerbRequirement):string {
+	return JSON.stringify(Object.entries(step).sort());
+}
+
+/**
+ * `rules` with those on the same step joined into one that any of them lets through. Whoever none lets through is told
+ * every way: each one's reason, else what it needs.
+ */
+function joinAlternatives(rules:readonly VerbRequirement[]):VerbRequirement[] {
+	return [...groupBy(rules, stepOf).values()].map((same) => (same.length === 1 ? same[0]! : {
+		...same[0]!,
+		condition: same.map((rule) => `(${rule.condition})`).join(' || '),
+		reason: same.map((rule) => rule.reason ?? `needs ${rule.condition}`).join('; '),
+	}));
 }
 
 /**
@@ -132,10 +167,13 @@ export class RequirementsFeature<TCtx = unknown> extends Feature<TCtx> {
 		return this.reportChange(call, () => this.setTable(table, catalog), { act: 'set the requirements', sets: REQUIREMENTS_VERB });
 	}
 
-	/** `table` in force in place of the gamemaster's own, which its undo puts back; refused naming the line at fault. */
+	/**
+	 * `table` in force in place of the gamemaster's own, which its undo puts back; refused naming the line at fault. Its
+	 * lines on the same step are alternatives: any one lets the doer through.
+	 */
 	private setTable(table:TextWithIDs, catalog:Catalog | undefined):Made {
-		const lines = showTextWithIDs(table, (id) => id).split('\n').map((line) => line.trim());
-		const rules:Requirement[] = [];
+		const lines = linesOf(showTextWithIDs(table, (id) => id));
+		const rules:VerbRequirement[] = [];
 		for (const [i, line] of lines.entries()) {
 			if (!line) {
 				continue;
@@ -147,13 +185,13 @@ export class RequirementsFeature<TCtx = unknown> extends Feature<TCtx> {
 			if (problem !== undefined) {
 				return { ok: false, reason: `line ${i + 1}: ${problem}` };
 			}
-			rules.push(rule as Requirement);
+			rules.push(rule as VerbRequirement);
 		}
 		if (rules.length > MOST_SET) {
 			return { ok: false, reason: `at most ${MOST_SET} requirements: keep those that matter most` };
 		}
 		const before = this._set;
-		this._set = { table, rules };
+		this._set = { table, rules: joinAlternatives(rules) };
 		return { ok: true, undo: () => (this._set = before) };
 	}
 

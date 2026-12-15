@@ -1,7 +1,7 @@
-import { isByCharacter } from './calls.js';
+import { isByCharacter, timed } from './calls.js';
 import { formatArc } from '../arc/arc-format.js';
 import { parseArcText } from '../arc/arc-parse.js';
-import { ArcError, arcSteps, BlockedArcError, eachStep, firstStep, groupArc, isArc, isCountMap, sameProgram, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
+import { ArcError, arcSteps, BlockedArcError, eachStep, firstStep, groupArc, isArc, isCountMap, runsInProgram, sameProgram, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
 import { readIDList } from '../arc/id-list.js';
 import { isKeptName } from '../arc/validate.js';
 import { lawGroup } from '../arc/laws.js';
@@ -282,7 +282,9 @@ export class Dispatcher<TCtx> {
 		if (!gated) {
 			features.forEach((feature) => feature.hostVerbStarted(call));
 		}
-		const out = gated ?? handler(call);
+		// A game's handler that takes time takes it first: its effect lands once that has passed, so a stop leaves none.
+		const isTimed = !!given && (runner.currentKit.durations?.[step.verb] ?? director.verbs.getDuration(step.verb)) !== undefined;
+		const out = gated ?? (isTimed ? timed(call, director.verbs).then((ended) => ended ?? handler(call)) : handler(call));
 		if (!gated && features.length > 0) {
 			const ended = (result:ArcResult):void => {
 				features.forEach((feature) => feature.hostVerbEnded(call, result));
@@ -342,13 +344,13 @@ export class Dispatcher<TCtx> {
 				const r = evaluate(value, catalog);
 				const picked = r.error ? undefined : pickedEntity(r.value);
 				if (!picked) {
-					return fail(r.error ? `${value}: ${r.error.message}` : `${value} picks no one`);
+					return fail(r.error ? `${key}: ${r.error.message}` : `${key} picks no one`);
 				}
 				args[key] = picked.id;
 			}
 			const broken = kind === 'watch' ? watchProblem(value, catalogAt()) : undefined;
 			if (broken) {
-				return fail(broken);
+				return fail(`${key}: ${broken}`);
 			}
 		}
 		// What watch arg `arg` comes to, here or as if at `point`. No catalog, or an expression that does not evaluate: absent.
@@ -660,6 +662,15 @@ export class Dispatcher<TCtx> {
 				step.args.params.forEach((param) => typeof param === 'string' && bound.add(param));
 			}
 		});
+		// A watch or named query the reply's own program sets is read by name anywhere in it, before it or in an order it
+		// gives. One set inside an order is not: the one who takes the order has no mind to watch with.
+		const ownNames = (steps:Arc):void => steps.forEach((step) => {
+			if ((step.verb === 'watch' || step.verb === 'def') && typeof step.args.name === 'string') {
+				bound.add(step.args.name);
+			}
+			Object.entries(step.args).forEach(([key, value]) => isArc(value) && runsInProgram(step, key) && ownNames(value));
+		});
+		ownNames(arc);
 		// What the Arc itself makes is there by the time what aims at it runs, or that step says it is not.
 		const steps:Step[] = [];
 		eachStep(arc, director.verbs, (step) => steps.push(step));
@@ -682,7 +693,9 @@ export class Dispatcher<TCtx> {
 				const kind = argKind(spec, key);
 				const path:ArgPath = `${step.verb}.${key}`;
 				if (typeof value === 'string' && (kind === 'watch' || kind === 'expr' || (kind === 'id' && /[(.]|=>/.test(value)))) {
-					fault(this.exprProblem(value, catalog, known), value, path);
+					const why = this.exprProblem(value, catalog, known);
+					// The step and arg, never the text at fault: a quoted mistake is copied.
+					fault(why && `in ${step.verb}'s ${key}: ${why}`, value, path);
 				}
 				// Only the step that runs next, of a stock verb (`say`, or one the world runs): something can come to be by a later
 				// one, and a host's own verb may aim at what only it knows.
@@ -717,7 +730,7 @@ export class Dispatcher<TCtx> {
 		}
 		const { error } = evaluate(expr, catalog);
 		if (error?.reason === 'fieldCall' || error?.reason === 'misuse') {
-			return `${expr}: ${error.message}`;
+			return error.message;
 		}
 		const toks = lex(expr);
 		const params = lambdaParams(toks);
@@ -727,7 +740,7 @@ export class Dispatcher<TCtx> {
 			const read = [...params].flatMap((param) => [...plain.matchAll(new RegExp(`\\b${param}\\.(\\w+)\\b(?!\\s*\\()`, 'g'))].map((m) => m[1]));
 			const unread = read.find((field) => !ALWAYS_FIELDS.has(field) && !entities.some((entity) => entity.fields?.[field] !== undefined));
 			if (unread) {
-				return `${expr}: no one has a field '${unread}'. What something is, its tag: u is "TagA"`;
+				return `no one has a field '${unread}'. What something is, its tag: u is "TagA"`;
 			}
 		}
 		const named = sentenceWords(expr, catalog);
@@ -735,7 +748,7 @@ export class Dispatcher<TCtx> {
 			.filter((tok, n) => tok.kind === 'ident' && !named.has(tok.raw) && !['dot', 'qdot'].includes(toks[n - 1]?.kind) && toks[n + 1]?.kind !== 'lp' && !params.has(tok.raw) && !WATCH_WORDS.has(tok.raw))
 			.map((tok) => tok.raw);
 		const unknown = words.find((word) => !known(word) && evaluate(word, catalog).value.kind === 'absent');
-		return unknown ? `${expr}: there is no ${unknown}` : undefined;
+		return unknown ? `there is no ${unknown}` : undefined;
 	}
 
 	/** Whether one of `steps` makes what is called `name`, or tags with it. */

@@ -158,7 +158,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	/**
 	 * What `mind` sees of the map at `zoom` as SVG, about itself or centered on what it calls `at`, of one floor as
 	 * {@link look}; undefined where it has none: the host's colors traced into areas, and a circle named as the mind calls
-	 * it for each landmark the host draws, each thing the mind knows by name and where it looks from, wherever the world
+	 * it for each landmark the host draws and each thing the mind knows by name, and `you` where it looks from, wherever the world
 	 * says each is. Throws as {@link look}.
 	 */
 	public async svgLook(mind:Mind<TCtx>, zoom:number, ask:MapAsk = {}):Promise<MapSVGLook | undefined> {
@@ -171,14 +171,13 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		const box = { x: from[0], y: from[1], width: to[0] - from[0], height: to[1] - from[1] };
 		const traced = traceColors(drawing?.colors ?? [], box).map(({ color, loops }) => ({ kind: drawing?.kinds?.[color] ?? colorClass(color), loops }));
 		const marks = uniqBy<Omit<Landmark, 'symbol'>, string>([...drawing?.landmarks ?? [], ...mind.persona.names.ids().map((id) => ({ id })), { id: home.id }], ({ id }) => id);
-		const own = mind.thinkThread();
 		const shown = marks.flatMap((mark):(SVGThing & { text?:Landmark['text']; spots:Vec[] })[] => {
 			const point = this.pointOf(mark.id);
 			const spot = point && toLattice(point, home.axes);
 			if (!spot || spot[0] < box.x || spot[0] > box.x + box.width || spot[1] < box.y || spot[1] > box.y + box.height || !this.isOnFloor(view, point)) {
 				return [];
 			}
-			const name = mark.id === own ? YOU : this.labelOf(mind, mark);
+			const name = mark.id === home.id ? YOU : this.labelOf(mind, mark);
 			const isCharacter = this.attached && !!this.director.character(mark.id);
 			const parts = this.partsOf(mark.id, home.axes);
 			// A thing of one box (a room, a house, a table) is drawn as a rectangle: a circle would reach past its sides.

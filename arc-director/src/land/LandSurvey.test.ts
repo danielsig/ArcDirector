@@ -87,11 +87,11 @@ describe('LandSurvey', () => {
 	it('shows the nearest landmarks with their ground and neighbors, and the kinds with where each may go, in place of spots', async () => {
 		const { run, shown, landmarks } = await land();
 		const text = shown();
-		assert.match(text, /^The land round Player: lay out towns, farms, forests and the like with zone, join them with road, and run water with river\. spawn is for single things and small ground\.$/m);
+		assert.match(text, /^The land round you: lay out towns, farms, forests and the like with zone, join them with road, and run water with river\. spawn is for single things and small ground\.$/m);
 		assert.equal(landmarks().size, 24);
 		assert.ok([...landmarks().keys()].every((name, i, all) => all.indexOf(name) === i));
-		assert.match(text, /^- Pin\d+ \(flat, meadow\), \d+ paces \w+ of Player: Pin\d+ (north|east|south|west)/m);
-		assert.match(text, /^- Pin\d+ \(steep, woods, level 2\), \d+ paces \w+ of Player: Pin\d+ (north|east|south|west)/m);
+		assert.match(text, /^- Pin\d+ \(flat, meadow\), \d+ paces \w+ of you: Pin\d+ (north|east|south|west)/m);
+		assert.match(text, /^- Pin\d+ \(steep, woods, level 2\), \d+ paces \w+ of you: Pin\d+ (north|east|south|west)/m);
 		assert.match(text, /^- town: streets, houses and shops in a grid, only on flat land$/m);
 		assert.match(text, /^- harbor: docks and boats, only on the coast$/m);
 		assert.match(text, /^- forest: trees$/m);
@@ -99,7 +99,7 @@ describe('LandSurvey', () => {
 		assert.match(text, /^Points \(a point is a place on the ground, named by its paces from a thing or a landmark\): /m);
 		// Told from what was built last too.
 		assert.equal((await run('spawn(Bench, as=Seat, from=Player, toward=east, distance=20)')).status, 'ok');
-		assert.match(shown(), /^- Pin\d+ \([^)]*\), \d+ paces \w+ of Player, \d+ paces \w+ of Seat: /m);
+		assert.match(shown(), /^- Pin\d+ \([^)]*\), \d+ paces \w+ of you, \d+ paces \w+ of Seat: /m);
 	});
 
 	it('puts things in a zone inside its land, by and against a landmark, and at points off either', async () => {

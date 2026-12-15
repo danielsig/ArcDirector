@@ -229,8 +229,8 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost):
 		}
 	});
 	for (const go of world.objects) {
-		// A gamemaster's stand-in, in no world, notices everyone.
-		if (go === character || go.id === 'MainCamera' || (character.world && !talkNotices(character, go))) {
+		// A gamemaster's stand-in, in no world, notices everyone with a body.
+		if (go === character || go.id === 'MainCamera' || world.isBodiless(go) || (character.world && !talkNotices(character, go))) {
 			continue;
 		}
 		// Only what has a name and is there: unnamed dressing (a wall torch) would show by its internal id, and a model goes to it.

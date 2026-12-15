@@ -4,7 +4,8 @@ import { fillHoles, STOCK_VERB_DEFS, VerbRegistry, type VerbArgMap, type VerbDef
 import type { ArcRunner } from '../character/arc-runner.js';
 import { Character } from '../character/Character.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
-import type { RunnerCall, RunnerClass, StockVerbArgs, StockVerbName, VerbAlias, VerbArgs, VerbGate, VerbHandler } from './director-types.js';
+import type { Duration, RunnerCall, RunnerClass, StockVerbArgs, StockVerbName, VerbAlias, VerbArgs, VerbGate, VerbHandler } from './director-types.js';
+import type { Outcome } from '../world/world-types.js';
 
 /**
  * A director's verbs: the registry every character and collective parses and runs with, and what runs each verb, the
@@ -18,6 +19,8 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 	/** The class each handler was written for, where it is not any runner (`runner`). */
 	private readonly _runners = new Map<string, RunnerClass<ArcRunner<TCtx>>>();
 	private _gate:VerbGate<TCtx> | undefined;
+	/** How long each verb's steps take where the game works it out per step ({@link duration}). */
+	private readonly _durations = new Map<string, (call:RunnerCall<TCtx>)=>number | Promise<Outcome | void>>();
 
 	/** `changed` hears every change but a `redefine`: its director keeps what other settings say about verbs in step. */
 	constructor(private readonly _changed:()=>void) {
@@ -73,6 +76,7 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 			this._aliases.delete(name);
 			this._runners.delete(name);
 			this._makes.delete(name);
+			this._durations.delete(name);
 		}
 		return super.remove(...names);
 	}
@@ -81,6 +85,24 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 	public withGate(gate:VerbGate<TCtx>):this {
 		this._gate = gate;
 		return this;
+	}
+
+	/**
+	 * How long a step of `name` takes once in reach, before its effect: game seconds, as its def's `duration`, or worked
+	 * out per step (`(call) => call.args.item === 'Axe' ? chop(call.signal) : 1`), a promise ending when the game is done.
+	 */
+	public duration(name:string, duration:Duration<TCtx>):this {
+		if (typeof duration !== 'number') {
+			this._durations.set(name, duration);
+			return this;
+		}
+		this._durations.delete(name);
+		return this.redefine(name, { ...this.get(name), duration });
+	}
+
+	/** How long a step of `name` takes once in reach ({@link duration}); none for a verb that takes no time of its own. */
+	public getDuration(name:string):Duration<TCtx> | undefined {
+		return this._durations.get(name) ?? this.get(name)?.duration;
 	}
 
 	/** What every host verb passes first, if anything. */

@@ -270,7 +270,7 @@ describe('Gamemaster', () => {
 		assert.ok(things.every((thing) => seen.includes(thing)), seen);
 	});
 
-	it('sees each thing with its own place, and what is looked at from its vantage', async () => {
+	it('sees each thing with its own place, and what is looked at from where it looks, never naming whom it looks from', async () => {
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockGamemaster())
@@ -283,7 +283,8 @@ describe('Gamemaster', () => {
 			.addGamemaster('Gamemaster', { vantage: 'Player' })
 			.connect();
 		const seen = String(director.senses.all.sight({ id: 'Gamemaster' }, director.gamemaster('Gamemaster')!.mind!));
-		assert.match(seen, /^From the Player, who faces \w+, looking at House1 \d+ \w+ \w+:/);
+		assert.match(seen, /^From where you look, facing \w+, looking at House1 \d+ \w+ \w+:/);
+		assert.doesNotMatch(seen, /Player/);
 		assert.doesNotMatch(seen, /next to/);
 	});
 
@@ -348,6 +349,21 @@ describe('a gamemaster\'s orders', () => {
 		assert.equal((await enact(director, 'script(rounds) { command(Mira) { go_to(Well) } ; wait(1s) }')).status, 'ok');
 		await ticks(director, 25);
 		assert.ok(calls.filter((call) => call.runner.id === 'Mira').length >= 2, 'again each round');
+	});
+
+	it('read the watches and named queries it sets, in the view of the one who takes them, whose own of a name wins', async () => {
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const director = await glen({}, { calls });
+		// Set after the order that reads it, in the same reply; read with `me` the one who takes the order.
+		assert.equal((await enact(director, 'command(Mira) { when(Herself) { go_to(Well) } } ; watch(name=Herself, expr=me is "Mira")')).status, 'ok');
+		assert.equal((await enact(director, 'def himself = me is "Rolf" ; command(Rolf) { when(himself) { go_to(Mill) } }')).status, 'ok');
+		await ticks(director, 5);
+		assert.deepEqual(calls.map((call) => [call.runner.id, call.args.target]).sort(), [['Mira', 'Well'], ['Rolf', 'Mill']]);
+		director.character('Mira')!.persona.addWatch('Herself', 'false');
+		assert.equal((await enact(director, 'command(Mira) { when(Herself) { go_to(Mill) } }')).status, 'ok');
+		await ticks(director, 5);
+		assert.equal(calls.filter((call) => call.runner.id === 'Mira').length, 1, 'her own watch of that name wins');
+		assert.equal((await enact(director, 'command(Rolf) { watch(name=Near, expr=true) && when(Near) { go_to(Well) } }')).status, 'failed', 'one set inside an order is not its giver\'s to read');
 	});
 
 	it('read what it keeps, as nothing else the one it commands runs does, and after a load too', async () => {

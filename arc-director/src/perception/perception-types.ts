@@ -119,11 +119,8 @@ export interface SightClause {
 }
 
 export interface Sight {
-	/**
-	 * The one looking; `up` only when different from the world's up (flight, space, planets); `note` what is said of
-	 * a gamemaster's vantage as of a thing seen (`dead`), since its look comes from there.
-	 */
-	self:{ id:string; point:Vec; facing?:Vec; up?:Vec; note?:string };
+	/** The one looking; `up` only when different from the world's up (flight, space, planets). */
+	self:{ id:string; point:Vec; facing?:Vec; up?:Vec };
 	ambient?:string;
 	objects:SeenObject[];
 }

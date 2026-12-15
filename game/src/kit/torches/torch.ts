@@ -54,16 +54,22 @@ export function isInSunlight(go:GameObject):boolean {
 	toSun.subVectors(sun.position, sun.target.position).normalize();
 	(go.getComponent(Light)?.native ?? own).getWorldPosition(sunRay.ray.origin).addScaledVector(toSun, -SUN_RAY_BACK);
 	sunRay.ray.direction.copy(toSun);
-	// Meshes only, its own hidden meanwhile: a sprite or an effect is no roof, and a sprite cannot be raycast without a camera.
+	// Meshes only, its own and whatever moves (a body, an item) hidden meanwhile: a sprite or an effect is no roof, a
+	// passer-by would switch the light on, and a sprite cannot be raycast without a camera.
+	const hidden = [own, ...go.world!.objects.filter((o) => o.getComponent(Rigidbody)).map((o) => o.transform.object3D)]
+		.filter((o) => o.visible);
 	const hits:THREE.Intersection[] = [];
-	const isShown = own.visible;
-	own.visible = false;
+	for (const o of hidden) {
+		o.visible = false;
+	}
 	scene.traverseVisible((o) => {
 		if (o instanceof THREE.Mesh) {
 			o.raycast(sunRay, hits);
 		}
 	});
-	own.visible = isShown;
+	for (const o of hidden) {
+		o.visible = true;
+	}
 	sunLooks.set(go, { at: go.world!.time, isLit: hits.length === 0 });
 	return hits.length === 0;
 }

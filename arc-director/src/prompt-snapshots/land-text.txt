@@ -69,32 +69,32 @@ watch(name, expr) adds or replaces a watch; unwatch(name) drops it. Required wat
 
 You have no body: you cannot walk, carry or use things yourself; you build and direct the world.
 
-Points (a point is a place on the ground, named by its paces from a thing or a landmark): Player.north3 is 3 paces north of Player, Player.north3_east3 is 3 north and 3 east of it, ThingB.south2_west4 is 2 south and 4 west of ThingB. Any thing, any numbers.
-Points round the Player, north up, 3 paces apart (any number works: Player.north5_east5; to close a shape, end at the point it began at):
-Player.north3_west3  Player.north3  Player.north3_east3
-Player.west3  Player  Player.east3
-Player.south3_west3  Player.south3  Player.south3_east3
-Things in a circle round it need no points: count=8, formation=circle, from=Player, paces=3.
+Points (a point is a place on the ground, named by its paces from a thing or a landmark): me.north3 is 3 paces north of me, me.north3_east3 is 3 north and 3 east of it, ThingB.south2_west4 is 2 south and 4 west of ThingB. Any thing, any numbers.
+Points round you, north up, 3 paces apart (any number works: me.north5_east5; to close a shape, end at the point it began at):
+me.north3_west3  me.north3  me.north3_east3
+me.west3  me  me.east3
+me.south3_west3  me.south3  me.south3_east3
+Things in a circle round it need no points: count=8, formation=circle, from=me, paces=3.
 spawn puts it exactly where its args say, at once: no one needs to carry or place it there.
 Kinds you can spawn (what each takes):
 - Bench
 - Hedge: through, svg
 Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name and say what you made; if none is, say so and build nothing.
 To put something exactly where it goes, first work it out as SVG from the map, as a coder would: a path d for what runs along a shape, a <rect> for anything else; then put it in spawn's svg arg.
-The land round Player: lay out towns, farms, forests and the like with zone, join them with road, and run water with river. spawn is for single things and small ground.
+The land round you: lay out towns, farms, forests and the like with zone, join them with road, and run water with river. spawn is for single things and small ground.
 Landmarks (named spots of the land, each with its ground and what lies next to it each way):
-- Pin10 (flat, coast), 104 paces north of Player: Pin6 east, Pin3 south
-- Pin6 (flat, coast), 86 paces north of Player: Pin2 south, Pin10 west
-- Pin8 (steep, woods), 98 paces west of Player: Pin3 east, Pin5 south
-- Pin3 (steep, woods), 50 paces west of Player: Pin10 north, Pin2 east, Pin1 south, Pin8 west
-- Pin2 (flat, meadow), 39 paces northeast of Player: Pin6 north, Pin12 east, Pin4 south, Pin3 west
-- Pin12 (flat, coast), 107 paces northeast of Player: Pin11 south, Pin2 west
-- Pin5 (steep, woods), 86 paces west of Player: Pin8 north, Pin1 east
-- Pin1 (steep, woods), 25 paces southwest of Player: Pin3 north, Pin4 east, Pin7 south, Pin5 west
-- Pin4 (flat, meadow), 57 paces southeast of Player: Pin2 north, Pin11 east, Pin9 south, Pin1 west
-- Pin11 (flat, meadow), 104 paces east of Player: Pin12 north, Pin4 west
-- Pin7 (steep, woods), 86 paces south of Player: Pin1 north, Pin9 east
-- Pin9 (flat, meadow), 100 paces south of Player: Pin4 north, Pin7 west
+- Pin10 (flat, coast), 104 paces north of you: Pin6 east, Pin3 south
+- Pin6 (flat, coast), 86 paces north of you: Pin2 south, Pin10 west
+- Pin8 (steep, woods), 98 paces west of you: Pin3 east, Pin5 south
+- Pin3 (steep, woods), 50 paces west of you: Pin10 north, Pin2 east, Pin1 south, Pin8 west
+- Pin2 (flat, meadow), 39 paces northeast of you: Pin6 north, Pin12 east, Pin4 south, Pin3 west
+- Pin12 (flat, coast), 107 paces northeast of you: Pin11 south, Pin2 west
+- Pin5 (steep, woods), 86 paces west of you: Pin8 north, Pin1 east
+- Pin1 (steep, woods), 25 paces southwest of you: Pin3 north, Pin4 east, Pin7 south, Pin5 west
+- Pin4 (flat, meadow), 57 paces southeast of you: Pin2 north, Pin11 east, Pin9 south, Pin1 west
+- Pin11 (flat, meadow), 104 paces east of you: Pin12 north, Pin4 west
+- Pin7 (steep, woods), 86 paces south of you: Pin1 north, Pin9 east
+- Pin9 (flat, meadow), 100 paces south of you: Pin4 north, Pin7 west
 Land kinds (the only words zone kind= takes):
 - town: streets, houses and shops in a grid, only on flat land
 - farm: fields in a grid, only on flat land

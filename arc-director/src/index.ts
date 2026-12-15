@@ -164,7 +164,7 @@ export { ModelSlots, URGENT, type LeaseClaim, type ModelChat, type ModelRun } fr
 export { TokenRatio } from './inference/TokenRatio.js';
 export { emptyInferClock } from './director/director-types.js';
 export type {
-	ArcRunnerOptions, ArcRunnerSpec, Condition, InferClock, KernelSource, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
+	ArcRunnerOptions, ArcRunnerSpec, Condition, Duration, InferClock, KernelSource, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
 } from './director/director-types.js';
 
 export type { CrowdSettings, MoveOpts, ServingSpot } from './world/mover.js';

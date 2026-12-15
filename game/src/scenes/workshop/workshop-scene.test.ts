@@ -7,8 +7,9 @@ import { GameHost } from '../../director/adapter';
 import { ArenaSim } from '../../director/ArenaSim';
 import type { CharacterCtx } from '../../director/game-types';
 import { findObject } from '../../director/names';
+import { lookWorld } from '../../director/perception';
 import { playerSay } from '../../director/player-talk';
-import { HumanBody, Vitals } from '../../engine/components';
+import { Companion, HumanBody, Vitals } from '../../engine/components';
 import { DemoWorld } from '../../engine/demo-world';
 import { spawnScene } from '../../engine/spawn-scene';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
@@ -19,7 +20,7 @@ import { listCarried } from '../../items/inventory';
 import { QuestBoard } from '../../kit/furniture/QuestBoard';
 import { Door } from '../../kit/door/door';
 import { Interior } from '../../kit/houses/interior';
-import { range } from 'arc-director/utils';
+import { range, uniq } from 'arc-director/utils';
 import { WORKSHOP } from './workshop-scene';
 import { WORKSHOP_SKILLS } from './workshop-skills';
 import { questGoals } from './workshop-status';
@@ -92,6 +93,23 @@ describe('the workshop', () => {
 		assert.equal(await run(`${LAID_OUT} ; law(watch=isNear(Pell, Player, 9), name=met, times=1) { say("Met", to=Player) }`), 'ok');
 		await play(2);
 		assert.ok(host.chat.some((line) => line.text === 'Met'), host.chat.map((line) => line.text).join());
+		director.dispose();
+	});
+
+	it('shows the player as a camera to no one, its gamemaster neither, though things are made from where it looks', async () => {
+		const { host, run, director, world } = await workshop();
+		assert.equal(await run(LAID_OUT), 'ok');
+		// Pell follows the player, as a companion who sees them though no one else does.
+		findObject(world, 'Pell')!.addComponent(Companion, { targetID: 'Player' });
+		const player = world.findByID('Player')!;
+		// Even once it has struck someone, as an unseen player who strikes is seen.
+		world.playerHits.add('Pell');
+		for (const id of ['Gamemaster', 'Pell']) {
+			const ctx = host.context(id)!;
+			assert.ok(!lookWorld(ctx.character, '', host).objects.some((row) => row.id === 'Player'), `${id} sees no player`);
+			assert.ok(!host.kernels(ctx).others.some((one) => one.id === 'Player'), `${id}'s watches find no player among the others`);
+		}
+		assert.equal(world.npcCanSee(player), false);
 		director.dispose();
 	});
 
@@ -266,6 +284,17 @@ describe('the workshop', () => {
 		assert.equal(await run('spawn(House, as=Home, width=6, depth=5, against=[NorthWall, south], facing=[south])'), 'ok');
 		const home = world.objects.find((go) => go.getComponent(Interior) && !go.getComponent(Interior)!.room)!.getComponent(Interior)!.bounds;
 		assert.ok(home.minZ < 5 && home.maxX <= 14 && home.minX >= 3, `under the north wall, by its side: ${JSON.stringify(home)}`);
+		director.dispose();
+	});
+
+	it('leaves the woods at the map\'s edge, which go on to the horizon, as they were by a house built against them, and the map its size once the house is gone', async () => {
+		const { run, director, world } = await workshop();
+		assert.equal(await run('spawn(House, as=Low, svg=\'<rect x="4" y="1" width="6" height="4"/>\', facing=[south])'), 'ok');
+		const map = world.terrain.bounds()!;
+		const edge = range(Math.round(map.maxX - map.minX)).map((i) => world.terrain.tileAtWorld(map.minX + i + 0.5, map.minZ + 0.5)?.def);
+		assert.deepEqual(uniq(edge), ['forest'], edge.join());
+		assert.equal(await run('remove(Low)'), 'ok');
+		assert.equal(world.terrain.bounds()!.minZ, 0, 'the map its own size again');
 		director.dispose();
 	});
 
@@ -465,7 +494,7 @@ describe('the workshop', () => {
 		const { director, world, play, run, hp } = await workshop({ embodied: true });
 		world.findByID('Player')!.getComponent(Vitals)!.hp = 0;
 		await play(0.2);
-		assert.match(String(director.senses.all.sight(director.contextOf('Gamemaster')!, director.gamemaster('Gamemaster')!.mind!)), /^From the Player \(dead\), who faces/m);
+		assert.match(String(director.senses.all.sight(director.contextOf('Gamemaster')!, director.gamemaster('Gamemaster')!.mind!)), /^From where you look, .*\bPlayer \(dead\)/m);
 		assert.equal(await run('revive(Player)'), 'ok');
 		assert.equal(hp('Player'), world.findByID('Player')!.getComponent(Vitals)!.maxHP, 'whole again');
 		assert.match(await run('revive(Player)'), /Player has not fallen/);

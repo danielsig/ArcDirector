@@ -1,4 +1,4 @@
-import { goTo, goToPoint } from '../director/calls.js';
+import { goTo, goToPoint, timed } from '../director/calls.js';
 import { sameWords } from '../text.js';
 import { showNamingText, type NamingText } from '../character/text-with-ids.js';
 import type { ArcResult, CountMap } from '../arc/arc-types.js';
@@ -149,6 +149,10 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		const near = await goTo(call, fromID);
 		if (near.status !== 'ok') {
 			return near;
+		}
+		const took = await timed(call, director.verbs);
+		if (took) {
+			return took;
 		}
 		const done = settleDeal(director, move);
 		return done.ok ? undefined : outcome(call.verb, done);
@@ -361,6 +365,10 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 					return near;
 				}
 			}
+			const took = await timed(call, director.verbs);
+			if (took) {
+				return took;
+			}
 			const done = settleDeal(director, put);
 			return outcome('drop', done.ok ? { ok: true, reason: to ? (name) => `put ${called(call, put[0])} in ${name(to)}` : `dropped ${called(call, put[0])}` } : done);
 		},
@@ -385,6 +393,10 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			if (near && near.status !== 'ok') {
 				return near;
 			}
+			const took = await timed(call, director.verbs);
+			if (took) {
+				return took;
+			}
 			const done = settleDeal(director, hand);
 			if (!done.ok) {
 				return outcome('give', done);
@@ -407,6 +419,10 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 				if (near.status !== 'ok') {
 					return near;
 				}
+			}
+			const took = await timed(call, director.verbs);
+			if (took) {
+				return took;
 			}
 			// A feature may use it in its place (`withItemBehaviors`: an item with a `use.item` effect).
 			const inventory = director.getInventory();

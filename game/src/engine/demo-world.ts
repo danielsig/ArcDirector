@@ -2,6 +2,7 @@ import { seeded, seedOf, wordKey } from 'arc-director';
 import { World, type GameObject, type XZ } from '@arc-director/kindling';
 import type { EmotePart, ItemState } from 'arc-director';
 import { Named } from './components';
+import { PlayerInput } from '../characters/PlayerInput';
 import { PerfHistory } from './PerfHistory';
 import type { DemoChunk } from '../world/demo-chunk';
 import { GlyphTerrain } from '../world/GlyphTerrain';
@@ -88,8 +89,13 @@ export class DemoWorld extends World {
 		return seeded(seedOf(`${this.seed} ${key}`, Math.round(this.time * 1000)))();
 	}
 
+	/** Whether `go` is the player as a camera, with no body: no mind perceives it, a gamemaster's neither, though it is found where it looks from. */
+	public isBodiless(go:GameObject):boolean {
+		return go.getComponent(PlayerInput)?.embodied === false;
+	}
+
 	public npcCanSee(go:GameObject):boolean {
-		return !(this.playerImperceptible && go.id === 'Player' && this.playerHits.size === 0);
+		return !this.isBodiless(go) && !(this.playerImperceptible && go.id === 'Player' && this.playerHits.size === 0);
 	}
 
 	public setMessage(text:string, life = 3.2):void {

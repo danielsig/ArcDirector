@@ -47,6 +47,8 @@ export interface Kit {
 	dials?:readonly string[];
 	/** Game seconds after a verb before it may run it again, by verb, over the verb's own (`VerbDef.cooldown`). */
 	cooldowns?:{ readonly [verb:string]:number };
+	/** Game seconds a step takes once in reach, before its effect, by verb, over the verb's own (`VerbDef.duration`): a slower troll. */
+	durations?:{ readonly [verb:string]:number };
 }
 
 /** Plain object (mutate in place, or use getters) or a callback. */

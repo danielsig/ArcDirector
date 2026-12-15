@@ -271,6 +271,11 @@ export interface VerbDef {
 	 * it sooner fails, saying how long is left; `isReady(me, verb)` reads it, and `choose` leaves out a choice it begins.
 	 */
 	cooldown?:number;
+	/**
+	 * Game seconds a step of it takes once in reach, before its effect lands: picking a lock, drawing a sword from a stone.
+	 * A kit's `durations` wins; `Verbs.duration` sets one worked out per step. Stopped meanwhile, nothing has happened.
+	 */
+	duration?:number;
 }
 
 /** The verbs arcs may name: each one's args, help, and how others see it run. A director's own adds what runs each one. */
@@ -332,7 +337,7 @@ export class VerbRegistry {
 		return this;
 	}
 
-	private define(name:string, { args = {}, help, reply, seen, channels, groupArg, shorthandArg, endless, isRootOnly, impact, whenInside, cooldown, meanings, examples }:VerbDef):void {
+	private define(name:string, { args = {}, help, reply, seen, channels, groupArg, shorthandArg, endless, isRootOnly, impact, whenInside, cooldown, duration, meanings, examples }:VerbDef):void {
 		const specs = mapValues(args, (arg) => (typeof arg === 'string' ? { kind: arg } : arg));
 		if (groupArg && argBase(specs[groupArg]?.kind) !== 'id') {
 			throw new Error(`verb ${name}: group arg '${groupArg}' is not an id arg`);
@@ -359,7 +364,7 @@ export class VerbRegistry {
 				throw new Error(`verb ${name}: arg '${key}' is the runtime's, a ${argBase(runtime.kind)}`);
 			}
 		}
-		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channels !== undefined ? { channels } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(isRootOnly ? { isRootOnly } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(cooldown ? { cooldown } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
+		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channels !== undefined ? { channels } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(isRootOnly ? { isRootOnly } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(cooldown ? { cooldown } : {}), ...(duration ? { duration } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
 	}
 
 	/** Full catalog. Nested unit / loop / law arcs may name verbs this kit does not grant the thinker. */

@@ -103,8 +103,28 @@ describe('the gamemaster\'s requirements', () => {
 		assert.equal(reason(await run('Gamemaster', table('pick_up(item=Excalibur) need=Knightly('))), 'line 1: need= does not read as a watch');
 		assert.equal(reason(await run('Gamemaster', table(KNIGHTS_ONLY, '', KNIGHTS_ONLY))), 'line 3: it says the same as a line before it');
 		assert.equal(reason(await run('Gamemaster', table('the sword is the knights\''))), 'line 1: a line is a step, then need= and why=');
+		assert.equal(reason(await run('Gamemaster', table(`${KNIGHTS_ONLY} give(to=Mira) need=true`))), 'line 1: need= does not read as a watch', 'two rules on one line are not read as one');
 		const many = range(13).map((i) => `pick_up(item=Thing${i}) need=true`);
 		assert.equal(reason(await run('Gamemaster', table(...many))), 'at most 12 requirements: keep those that matter most');
+	});
+
+	it('reads rules joined by ; outside quotes as lines of their own', async () => {
+		const { run } = await hall();
+		assert.equal((await run('Gamemaster', table('pick_up(item=Excalibur) need=me is "knight" why="his; no one else\'s"; give(to=Mira) need=false why="she wants gold"'))).status, 'ok');
+		assert.equal(reason(await run('Mira', 'pick_up(Excalibur, from=Stone)')), 'his; no one else\'s');
+		assert.equal((await run('Bram', 'pick_up(Excalibur, from=Stone)')).status, 'ok');
+		assert.equal(reason(await run('Bram', 'give(Excalibur, to=Mira)')), 'she wants gold');
+		assert.equal(reason(await run('Gamemaster', table('pick_up(item=Excalibur) need=true; draw(Excalibur) need=true'))), 'line 2: no such verb');
+	});
+
+	it('lets the doer through any of its lines on the same step, and tells one none lets through every way', async () => {
+		const { run } = await hall();
+		assert.equal((await run('Gamemaster', table('pick_up(Excalibur) need=me is "Mira" why="Mira draws it"', KNIGHTS_ONLY))).status, 'ok');
+		assert.equal((await run('Mira', 'pick_up(Excalibur, from=Stone)')).status, 'ok');
+		const other = await hall();
+		assert.equal((await other.run('Gamemaster', table('pick_up(Excalibur) need=me is "Bram" why="Bram draws it"', 'pick_up(Excalibur) need=me is "Gamemaster"'))).status, 'ok');
+		assert.equal(reason(await other.run('Mira', 'pick_up(Excalibur, from=Stone)')), 'Bram draws it; needs me is "Gamemaster"');
+		assert.equal((await other.run('Bram', 'pick_up(Excalibur, from=Stone)')).status, 'ok');
 	});
 
 	it('puts its table back when a step chained to it fails, and is journaled and set again on load', async () => {

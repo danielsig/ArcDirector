@@ -18,6 +18,7 @@ import type { CharacterCtx } from './game-types';
 import { gameWorld } from './game-world';
 import { findObject } from './names';
 import { lookWorld } from './perception';
+import { PlayerInput } from '../characters/PlayerInput';
 import { drawMap } from './map-view';
 import { tileFill } from '../world/tile-fill';
 import { DEMO_LAND, LAND_KINDS, PAVING } from './land-kinds';
@@ -619,6 +620,18 @@ describe('DemoWorldbuilding', () => {
 		const made = await run('spawn(Wall, svg="M 2 8.5 L 10 8.5")');
 		assert.deepEqual([made.status, showNamingText(made.reason ?? '')], ['ok', 'made Wall1'], 'no part of it on water');
 		assert.equal(world.terrain.tileAtWorld(5.5, 8.5)?.def, 'water', 'the water stays');
+	});
+
+	it('reshapes no ground under the player as a camera, with no body to stand on it', () => {
+		const { world, craft } = meadow();
+		const player = new GameObject('Player', 'Player');
+		player.addComponent(Named, { id: 'Player' });
+		const input = player.addComponent(PlayerInput);
+		world.add(player);
+		const [meadowGround, water] = [{ ground: 'meadow', height: 0, canStand: true }, { ground: 'water', height: 0, canStand: false }];
+		assert.equal(craft.isReshaped(meadowGround, water, 'Player'), true, 'a player with a body');
+		input.embodied = false;
+		assert.equal(craft.isReshaped(meadowGround, water, 'Player'), false);
 	});
 
 	it('finds a place drowned only where all its ground is water', () => {

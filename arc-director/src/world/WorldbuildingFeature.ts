@@ -60,6 +60,8 @@ const WALKWAY = 3;
 
 /** What a mind writes to place something by itself, which a runner without a body cannot be placed by. */
 const ME = 'me';
+/** Each word for itself a mind may place by: `me`, or `you`, as its map names where it looks from. */
+const SELF_WORDS:ReadonlySet<string> = new Set([ME, 'you']);
 
 /** What a save keeps of world-building: the journal folded, and the highest number each base name has had. */
 export interface WorldbuildingJSON {
@@ -724,9 +726,10 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const last = this._journal.at(-1);
 		const built = last && (last.verb === 'dig' || last.verb === 'zone' ? String(last.args.name) : idsOf(last)[0]);
 		const named = `${mind.memory.lastHeard() ?? ''} ${mind.persona.goals[0]?.text ?? ''}`.match(/\b[A-Z]\w*/g) ?? [];
-		const refs = uniq([this.vantageOf(mind).id ?? '', built ?? '', ...named]).flatMap((id) => {
+		const self = this.vantageOf(mind).id;
+		const refs = uniq([self ?? '', built ?? '', ...named]).flatMap((id) => {
 			const point = id ? poseOf(ground, id)?.point : undefined;
-			return point ? [{ name: id === mind.owner.id ? 'you' : mind.nameOf(id) || id, point }] : [];
+			return point ? [{ name: id === self ? 'you' : mind.nameOf(id) || id, point }] : [];
 		});
 		return this._land!.lines(refs.slice(0, LAND_REFS), canSpawn);
 	}
@@ -754,18 +757,20 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const { id, pose } = this.vantageOf(mind);
 		const net = this.spots();
 		const named = (who:string):string => mind.nameOf(who) || who;
+		// A gamemaster places things by where it looks from as `me`, never by whom it looks from.
+		const self = mind.owner instanceof Gamemaster ? ME : named(id!);
 		const out:string[] = [];
 		if (net && pose && isSpotsShown) {
 			const here = net.nameAt(pose.point);
 			const ahead = pose.facing && net.nameAt(add(pose.point, unit(pose.facing) ?? pose.facing, this._options.spots ?? SPOT_PACES));
 			const row = (spot:string, what:string):string => `- ${spot} (${this._host.getGround!(net.find(spot)!.pose.point) ?? 'off the map'}), ${what}: ${net.neighborsOf(spot).map(([side, next]) => `${next} ${side}`).join(', ')}`;
-			out.push(`Spots (a spot is a place, as in=${here}):`, row(here, id === mind.owner.id ? 'you are here' : `${named(id!)} is here`), ...ahead && ahead !== here ? [row(ahead, 'looked at')] : []);
+			out.push(`Spots (a spot is a place, as in=${here}):`, row(here, id === mind.owner.id || self === ME ? 'you are here' : `${self} is here`), ...ahead && ahead !== here ? [row(ahead, 'looked at')] : []);
 		}
 		if (world && axesOf(world) && this.hasRunning()) {
-			const who = pose ? named(id!) : 'ThingA';
+			const who = pose ? self : 'ThingA';
 			out.push(
 				`Points (a point is a place on the ground, named by its paces from a thing or a ${isSpotsShown ? 'spot' : 'landmark'}): ${who}.north3 is 3 paces north of ${who}, ${who}.north3_east3 is 3 north and 3 east of it, ThingB.south2_west4 is 2 south and 4 west of ThingB. Any thing, any numbers.`,
-				...pose ? [...ringOf(named(id!)), `Things in a circle round it need no points: count=8, formation=circle, from=${named(id!)}, paces=${RING_PACES}.`, ...this.saidThings(mind).filter((other) => other !== id).flatMap((other) => ringOf(named(other)))] : [],
+				...pose ? [...ringOf(self, self === ME ? 'you' : undefined), `Things in a circle round it need no points: count=8, formation=circle, from=${self}, paces=${RING_PACES}.`, ...this.saidThings(mind).filter((other) => other !== id).flatMap((other) => ringOf(named(other)))] : [],
 			);
 		}
 		return out;
@@ -1250,15 +1255,15 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				args[key] = Array.isArray(args[key]) ? args[key].map(word) : word(args[key]);
 			}
 		});
-		const isMe = (word:JsonValue | undefined):boolean => typeof word === 'string' && renameBase(word, (base) => (base === ME ? '' : base)) !== word;
+		const isMe = (word:JsonValue | undefined):boolean => typeof word === 'string' && renameBase(word, (base) => (SELF_WORDS.has(base) ? '' : base)) !== word;
 		const placing = [...NAMING, ...LAND_PLACES];
 		if (by && !by.embodied && placing.flatMap((key) => args[key] ?? []).some(isMe)) {
-			// Asked for "here" or "in front of me", models write `me` for whom the gamemaster looks from.
+			// Asked for "here" or "in front of me", models write `me` (or `you`, as its map has it) for where the gamemaster looks from.
 			const vantage = by instanceof Gamemaster ? by.vantage : undefined;
 			if (!vantage) {
 				return { ok: false, reason: 'you have no body to place it by: name a place or a thing' };
 			}
-			const here = (word:JsonValue):JsonValue => (typeof word === 'string' ? renameBase(word, (base) => (base === ME ? vantage : base)) : word);
+			const here = (word:JsonValue):JsonValue => (typeof word === 'string' ? renameBase(word, (base) => (SELF_WORDS.has(base) ? vantage : base)) : word);
 			rewrite(placing, here);
 		}
 		if (LAND_VERBS.includes(step.verb)) {
@@ -2286,9 +2291,9 @@ function runsThrough<TCtx>(kind:CharacterKind<TCtx> | ThingKind):boolean {
 	return kind.type === 'thing' && !!kind.runsThrough;
 }
 
-/** The points round `thing` as they lie, north up, and how to close a shape. */
-function ringOf(thing:string, n = RING_PACES):string[] {
-	return [`Points round the ${thing}, north up, ${n} paces apart (any number works: ${thing}.north5_east5; to close a shape, end at the point it began at):`, `${thing}.north${n}_west${n}  ${thing}.north${n}  ${thing}.north${n}_east${n}`, `${thing}.west${n}  ${thing}  ${thing}.east${n}`, `${thing}.south${n}_west${n}  ${thing}.south${n}  ${thing}.south${n}_east${n}`];
+/** The points round `thing` (`called` so in words) as they lie, north up, and how to close a shape. */
+function ringOf(thing:string, called = `the ${thing}`, n = RING_PACES):string[] {
+	return [`Points round ${called}, north up, ${n} paces apart (any number works: ${thing}.north5_east5; to close a shape, end at the point it began at):`, `${thing}.north${n}_west${n}  ${thing}.north${n}  ${thing}.north${n}_east${n}`, `${thing}.west${n}  ${thing}  ${thing}.east${n}`, `${thing}.south${n}_west${n}  ${thing}.south${n}  ${thing}.south${n}_east${n}`];
 }
 
 /** A kind's params, each as an arg spec. */

@@ -40,6 +40,12 @@ describe('readSvgShape', () => {
 		assert.ok(ellipse.isArea && ellipse.lines[0]!.every(([x, y]) => Math.abs((x! / 4) ** 2 + (y! / 2) ** 2 - 1) < 0.01));
 	});
 
+	it('reads a closed path or polygon round a strip as the line down its middle, as a thin rect', () => {
+		assert.deepEqual(read('<path fill-rule="evenodd" d="M 2 2 L 17 2 L 17 3 L 2 3 Z"/>').lines, [[[2, 2.5], [17, 2.5]]]);
+		assert.deepEqual(read('<polygon points="4,0 5,0 5,9 4,9"/>').lines, [[[4.5, 0], [4.5, 9]]]);
+		assert.equal(read('<polygon points="0,0 6,0 6,5 0,5"/>').isArea, true, 'a box wider than a strip is an area');
+	});
+
 	it('reads a shape\'s own attributes, not those of the svg round it', () => {
 		assert.deepEqual(read('<svg width="100" height="100"><rect x="1" y="1" width="4" height="4"/></svg>').box?.size, [4, 4]);
 	});

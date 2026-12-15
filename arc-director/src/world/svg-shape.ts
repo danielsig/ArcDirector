@@ -43,7 +43,8 @@ export function readSvgShape(svg:string):SvgShape | string {
 	}
 	const affine = (transforms as Affine[]).reduce(compose, IDENTITY);
 	const number = (name:string):number => Number(attribute(own, name) ?? 0);
-	const lines = linesOf(tag, own, svg, number);
+	const drawn = linesOf(tag, own, svg, number);
+	const lines = drawn && tag !== 'rect' ? drawn.map(middleOfStrip) : drawn;
 	if (!lines || lines.some((line) => line.some((point) => point.some((v) => !Number.isFinite(v))))) {
 		return 'svg draws no line: give path data ("M 4 13 L 10 13"), or a <path>, <line>, <polyline>, <polygon>, <rect>, <circle> or <ellipse>';
 	}
@@ -97,6 +98,21 @@ function linesOf(tag:string | undefined, own:string, svg:string, number:(name:st
 		default:
 			return svgPathLines(svg);
 	}
+}
+
+/**
+ * `line`, or where it goes round a strip, a box no wider than a strip ({@link THIN_RECT}) one way, the line down its
+ * middle, as a thin `<rect>` is read: a wall drawn as a closed path round it.
+ */
+function middleOfStrip(line:Vec[]):Vec[] {
+	const [xs, ys] = [line.map(([x]) => x!), line.map(([, y]) => y!)];
+	const [west, east, north, south] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+	const isClosed = line.length >= 4 && isSame(line[0]!, line.at(-1)!);
+	const isBox = line.every(([x, y]) => (x === west || x === east) && (y === north || y === south));
+	if (!isClosed || !isBox || Math.min(east - west, south - north) > THIN_RECT) {
+		return line;
+	}
+	return east - west >= south - north ? [[west, (north + south) / 2], [east, (north + south) / 2]] : [[(west + east) / 2, north], [(west + east) / 2, south]];
 }
 
 /** The value `element` writes for its attribute `name`, if it does. */

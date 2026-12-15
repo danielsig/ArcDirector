@@ -220,17 +220,13 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		const isBodiless = !!gamemaster;
 		const { rows: noticed, unnoticed } = only === undefined ? this.attend(ctx, snap) : { rows: snap.objects, unnoticed: new Set<string>() };
 		const rows = only !== undefined && snap.objects.some((o) => o.id === only) ? snap.objects.filter((o) => o.id === only) : noticed;
-		// What it looks from is said once, as its sight opens, not as a row of it.
 		const madeOutOf = (list:readonly SeenObject[]):SeenObject[] => list
-			.filter((o) => o.id !== gamemaster?.vantage)
 			.map((o) => (o.always ? o : { ...o, clarity: this.clarity(ctx, snap.self.point, o, 1, isBodiless) * (isBodiless ? 1 : this.inField(snap.self, o.point)) }))
 			.filter((o) => o.always || sightTier(o.clarity) !== 'none');
 		const seen = madeOutOf(rows);
 		// Only a gamemaster is told of what it does not notice (`find`).
 		const hidden = gamemaster && unnoticed.size > 0 ? madeOutOf(snap.objects.filter((o) => unnoticed.has(o.id))) : [];
-		const note = snap.objects.find((o) => o.id === gamemaster?.vantage)?.note;
-		const self = note === undefined ? snap.self : { ...snap.self, note };
-		return { ...snap, self, objects: internalsOf(this.director).features.reduce((list, feature) => feature.seen(ctx, snap.self.id, list), seen), unnoticed, hidden };
+		return { ...snap, objects: internalsOf(this.director).features.reduce((list, feature) => feature.seen(ctx, snap.self.id, list), seen), unnoticed, hidden };
 	}
 
 	/**
@@ -487,7 +483,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		for (const item of this.carriedIDs(ctx)) {
 			salience.set(item, CARRIED_SALIENCE);
 		}
-		// One with no body looks from its vantage, the world's way round: `Campfire 3 paces north`.
+		// One with no body looks from a spot, the world's way round: `Campfire 3 paces north`.
 		const vantage = owner instanceof Gamemaster ? owner.vantage : undefined;
 		// A gamemaster sees each thing by its name, never three of a kind folded into one word ("furnitures"): it moves
 		// and takes away things by name.
@@ -497,7 +493,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 			this.score(snap.objects, focus, ctx, mind.voice, focused);
 		}
 		const text = told(clauses);
-		return vantage ? `${this.fromVantage(mind, vantage, snap)}: ${text}` : text;
+		return vantage ? `${this.lookingFrom(mind, snap)}: ${text}` : text;
 	}
 
 	/** `look` with what its viewer does not notice but has a reason of its own to look at ({@link SightLedger}), and the rest of that left out. */
@@ -655,8 +651,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	 */
 	public around(mind:Mind<TCtx>, ctx:TCtx, id:string, count:number):string | undefined {
 		const look = this.sight(ctx);
-		// A gamemaster looks from its vantage, which is a thing of its own (the Player), not the gamemaster.
-		const selfID = (mind.owner instanceof Gamemaster ? mind.owner.vantage : undefined) ?? look?.self.id;
+		const selfID = look?.self.id;
 		const things = look ? [...look.objects, ...look.hidden].filter((o) => !o.attachedTo && madeOut(o) && o.id !== selfID) : [];
 		const center = selfID === id ? look?.self : things.find((o) => o.id === id);
 		const world = this.director.world;
@@ -687,14 +682,13 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		return axes ? `${away} ${bearingText({ point: at }, { point }, axes, BearingMode.Absolute)}` : away;
 	}
 
-	/** Where a bodiless mind looks from, as its sight opens: `From the Player (dead), who faces west`. */
-	private fromVantage(mind:Mind<TCtx>, vantage:string, snap:Sight):string {
+	/** Where a bodiless mind looks from, as its sight opens: `From where you look, facing west`. */
+	private lookingFrom(mind:Mind<TCtx>, snap:Sight):string {
 		const axes = this.format.axes;
 		const way = axes && snap.self.facing && bearingText({ point: snap.self.point }, { point: snap.self.point.map((v, i) => v + snap.self.facing![i]) }, axes, BearingMode.Absolute);
-		const who = this.director.character(vantage) ? 'who' : 'which';
 		const at = axes && way ? this.lookedAt(snap) : undefined;
 		const away = at && formatMeasure(quantizeDistance(distance(snap.self.point, at.point), DEFAULT_SIGHT.closeness), this.unitName ?? DEFAULT_SIGHT.unitName);
-		return `From the ${mind.nameOf(vantage) || vantage}${snap.self.note ? ` (${snap.self.note})` : ''}${way ? `, ${who} faces ${way}` : ''}${at ? `, looking at ${mind.nameOf(at.id) || at.id} ${away} ${bearingText({ point: snap.self.point }, { point: at.point }, axes!, BearingMode.Absolute)}` : ''}`;
+		return `From where you look${way ? `, facing ${way}` : ''}${at ? `, looking at ${mind.nameOf(at.id) || at.id} ${away} ${bearingText({ point: snap.self.point }, { point: at.point }, axes!, BearingMode.Absolute)}` : ''}`;
 	}
 
 	/** The nearest thing straight ahead of `snap`'s own eyes: whom "this" means to who says it. */

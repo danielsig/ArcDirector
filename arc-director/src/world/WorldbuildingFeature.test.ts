@@ -221,9 +221,10 @@ describe('WorldbuildingFeature', () => {
 		const { run, at, journal } = await meadow(undefined, { vantage: 'Player' });
 		assert.equal((await run('spawn(Bench, from=me, toward=north, distance=2)')).status, 'ok');
 		assert.equal((await run('spawn(Chest, on=Ground, from=Well, toward=south, distance=3)')).status, 'ok');
+		assert.equal((await run('spawn(Bench, by=you)')).status, 'ok', 'you, as its map names the spot');
 		assert.deepEqual([at('Bench1'), at('Chest1')], [[0, -2], [0, 3]]);
 		// The journal keeps the name, so a replay needs no vantage.
-		assert.deepEqual([journal()[0].args.from, journal()[1].args.on], ['Player', undefined]);
+		assert.deepEqual([journal()[0].args.from, journal()[1].args.on, journal()[2].args.by], ['Player', undefined, ['Player']]);
 	});
 
 	it('reads "me" as its vantage in every placement word', async () => {
@@ -538,10 +539,12 @@ describe('WorldbuildingFeature', () => {
 		await run('spawn(Bench, in="Well.south4")');
 		assert.deepEqual(journal().at(-1)!.args.ids, ['Bench2']);
 		const section = ():string => director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section!;
-		assert.match(section(), /- Spot\d+ \(meadow\), Player is here: Spot\d+ north, /);
-		assert.match(section(), /Player\.south3_east3\nThings in a circle round it need no points: count=8, formation=circle, from=Player, paces=3\.\n/);
-		assert.match(section(), /Player\.north3 is 3 paces north of Player/);
-		assert.ok(section().includes('Player.north3_west3  Player.north3  Player.north3_east3\nPlayer.west3  Player  Player.east3\n'));
+		assert.match(section(), /- Spot\d+ \(meadow\), you are here: Spot\d+ north, /);
+		assert.match(section(), /me\.south3_east3\nThings in a circle round it need no points: count=8, formation=circle, from=me, paces=3\.\n/);
+		assert.match(section(), /me\.north3 is 3 paces north of me/);
+		assert.ok(section().includes('Points round you, north up, 3 paces apart (any number works: me.north5_east5;'));
+		assert.ok(section().includes('me.north3_west3  me.north3  me.north3_east3\nme.west3  me  me.east3\n'));
+		assert.doesNotMatch(section(), /Player/, 'never whom it looks from');
 		const spot = section().match(/- (Spot\d+) /)![1];
 		assert.equal((await run(`spawn(Hedge, through=[${spot}, "${spot}.north5"])`)).status, 'ok');
 		assert.deepEqual((await meadow(director.toJSON())).journal().map((s) => s.path), journal().map((s) => s.path));

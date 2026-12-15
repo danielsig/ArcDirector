@@ -672,7 +672,7 @@ describe('workshop skills', () => {
 		assert.equal(await run('remove(Fence1)'), 'ok');
 		assert.equal(count('wood_wall'), 0);
 		const prompt = director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section!;
-		assert.match(prompt, /- Spot[0-9]+ \(meadow\), Player is here:/);
+		assert.match(prompt, /- Spot[0-9]+ \(meadow\), you are here:/);
 		assert.equal(await run('spawn(Fence, through=["Player.west4", "Player.north4"])'), 'ok');
 		assert.ok(count('wood_wall') > 8, 'a slant, no gaps at its corners');
 		assert.match(await run('spawn(Sand, as=Yard, through=["Player.west5", "Player.east5", "Player.north4"])'), /taken by Fence2: build beside it or round its end, never across it/);

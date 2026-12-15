@@ -13,10 +13,10 @@ export const HEAR_RANGE = 16;
 /** Speech bubble and glance toward a speaker last this long. */
 export const SPEECH_LIFE = 4.8;
 
-/** Hidden from NPCs unless a participant, except to the companion following them. */
+/** Hidden from NPCs unless a participant, except to the companion following them; the player as a camera, from all. */
 export function talkNotices(viewer:GameObject, go:GameObject):boolean {
 	const world = viewer.world;
-	if (!world) {
+	if (!world || world.isBodiless(go)) {
 		return false;
 	}
 	if (world.npcCanSee(go)) {

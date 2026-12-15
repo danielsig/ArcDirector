@@ -19,7 +19,7 @@ import type { Mind, MindSettings } from '../mind/mind.js';
 import type { TalkStyle } from '../mind/talk.js';
 import type { Crowd, MoveOpts, ServingSpot } from '../world/mover.js';
 import type { Offer } from '../world/offers.js';
-import type { Vec } from '../world/world-types.js';
+import type { Vec, Outcome } from '../world/world-types.js';
 import type { ModelRole } from './ModelRole.js';
 
 /** What every runner's spec holds, whatever it is: a kit, laws and a mind, and the persona fields. Its id is the key it is added under. */
@@ -161,8 +161,9 @@ export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	canCommand?:(character:Character<TCtx>)=>boolean;
 	/**
 	 * Whom or what it looks from, by name (`Player`): it sees what is around there, through every wall, with compass
-	 * bearings, and names the rest only as farther places; `me` in a placement is there. Default: nowhere, so it sees
-	 * nothing but what the host's look gives it.
+	 * bearings, and names the rest only as farther places. The spot is told as where it looks from (`you` on its map, `me`
+	 * in a placement), never as whom: what stands there shows only as the host's look shows it. Default: nowhere, so it
+	 * sees nothing but what the host's look gives it.
 	 */
 	vantage?:string;
 }
@@ -244,6 +245,12 @@ export interface RunnerCall<TCtx = unknown, TRunner extends ArcRunner<TCtx> = Ar
 	/** Let game time pass, or until `until` is true, asked each tick. Ends early, stopped, when the step is aborted. */
 	wait(seconds:number, until?:()=>boolean):Promise<ArcResult>;
 }
+
+/**
+ * How long a step takes once in reach, before its effect (`Verbs.duration`): game seconds, or worked out per step, a
+ * number or a promise the game settles when it is done (an axe through a tree), which fails the step with a reason.
+ */
+export type Duration<TCtx = unknown> = number | ((call:RunnerCall<TCtx>)=>number | Promise<Outcome | void>);
 
 /** An alias verb's arc, watch or who: a template with `{arg}` holes, or made from its args. */
 export type AliasPart = string | ((args:{ readonly [arg:string]:StepArg })=>string);

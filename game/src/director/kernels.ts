@@ -177,7 +177,7 @@ export function kernelsOf(
 	const scan = scanOf(world);
 	const others:ExprEntity[] = [];
 	for (const go of scan.characters) {
-		if (go !== character && !(hidePlayer && go === player && !alarmActive(go)) && isLiving(go)) {
+		if (go !== character && !world.isBodiless(go) && !(hidePlayer && go === player && !alarmActive(go)) && isLiving(go)) {
 			others.push(entityOf(go, extraTags?.(go)));
 		}
 	}
