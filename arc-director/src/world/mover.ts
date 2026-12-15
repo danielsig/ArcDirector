@@ -14,11 +14,14 @@ import { add, distance, dot, sub, unit } from './vec.js';
  */
 export type Crowd = 'line' | 'ring' | 'none';
 
+/** Where a verb moves its runner: a target, followed as it moves, or a point. */
+export type Destination = { target:string } | { point:Vec };
+
 /**
  * Where a move heads: a character or thing (followed as it moves), a fixed point, or any goal a route search can
  * aim at (`awayGoal`), asked again on each replan so it follows what it is about. `noWay` words a failed search.
  */
-export type MoveDest = { target:string } | { point:Vec } | { goal:()=>RouteGoal | undefined; noWay:(why:NamingText)=>NamingText };
+export type MoveDest = Destination | { goal:()=>RouteGoal | undefined; noWay:(why:NamingText)=>NamingText };
 
 export type MoveOpts = {
 	/** Arrive this close. Default: in reach (`getReach`) for a target; for a point, when `steerToward` says the character is there. */

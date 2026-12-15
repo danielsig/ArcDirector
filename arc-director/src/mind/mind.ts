@@ -18,7 +18,7 @@ import { ShownAnswer } from './ShownAnswer.js';
 import { DEFAULT_YOU_SYMBOL } from './map.js';
 import type { Feature, PromptPart } from '../director/Feature.js';
 import { jsonToolCall, toolFirstArgs, writtenToolCalls } from './tool-text.js';
-import { sensesBlocks, arcRepairHint, BESIDE_VERBS, LOOKUP_FACTS_ASK, LOOKUP_FACTS_FORMAT, lookupFactsLine, failedPart, failedStepHint, faultLine, followUpHead, followUpTurn, FOLLOW_UP_SUMMARY_ASK, FOLLOW_UP_SUMMARY_QUESTION, LAST_RESULT_HEAD, heardMidThoughtHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, RunState, spanText, thinkOnHint, reasoningCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, reasoningLine, volatileBlock, type PromptStyle, type ReasoningInstructions } from './prompt.js';
+import { sensesBlocks, arcRepairHint, BESIDE_VERBS, LOOKUP_FACTS_ASK, NAMES_OVER_NUMBERS, LOOKUP_FACTS_FORMAT, lookupFactsLine, failedPart, failedStepHint, faultLine, followUpHead, followUpTurn, FOLLOW_UP_SUMMARY_ASK, FOLLOW_UP_SUMMARY_QUESTION, LAST_RESULT_HEAD, heardMidThoughtHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, RunState, spanText, thinkOnHint, reasoningCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, reasoningLine, volatileBlock, type PromptStyle, type ReasoningInstructions } from './prompt.js';
 import type { SightClause } from '../perception/perception-types.js';
 import { idsOf, mapArc, mapExpr, mapLawName, namesOf } from './ids.js';
 import type { NameTarget } from '../character/NameBook.js';
@@ -415,7 +415,7 @@ export function mindTools<TCtx>():{ [tool:string]:ToolSpec<TCtx> } {
 		recall: {
 			// A feature that knows more than memory says so (`Feature.recallDescription`): the first that does.
 			description: (mind) => internalsOf(mind).features().map((feature) => feature.recallDescription(mind)).find(Boolean)
-				?? `Search your own memory: what you know, were told, saw, or did. Query the names or keywords your goal needs (Bread, Gate). If it finds nothing, ${nothingFoundThen(mind.owner.activeVerbs())}.`,
+				?? `Search your own memory: what you know, were told, saw, or did. Query the names or keywords your goal needs (ItemA, PlaceA). If it finds nothing, ${nothingFoundThen(mind.owner.activeVerbs())}.`,
 			parameters: { type: 'object', additionalProperties: false, required: ['query'], properties: { query: { type: 'string' }, k: { type: 'number' } } },
 			handler: async (ctx, args, mind) => {
 				// The help of the verbs its characters run that it names, memory's rows, then what each feature finds
@@ -429,7 +429,7 @@ export function mindTools<TCtx>():{ [tool:string]:ToolSpec<TCtx> } {
 			},
 		},
 		observe: {
-			description: 'Evaluate a watch expression against the current world. Standing conditions belong in watches; a one-off question about now uses observe. Names only, no coordinates.',
+			description: `Evaluate a watch expression against the current world. Standing conditions belong in watches; a one-off question about now uses observe. ${NAMES_OVER_NUMBERS}`,
 			parameters: { type: 'object', additionalProperties: false, required: ['expr'], properties: { expr: { type: 'string' } } },
 			offered: (mind) => !mind.setting('hideObserve'),
 			handler: (ctx, args, mind) => mind.observe(args),
@@ -1216,7 +1216,7 @@ export class Mind<TCtx = unknown> {
 		}
 		const { units, chain } = replyUnits(arc.slice(from), this.owner.voice.verbs);
 		let parts:readonly Arc[] = chain.length > 0 ? [...units, chain] : units;
-		const notes:string[] = [];
+		const notes:NamingText[] = [];
 		const bad:Rejected[] = [];
 		for (const feature of this._deps.features ?? []) {
 			const turned = this.withWhatTheyMake(await feature.review({ mind: this, arc, parts, notes, signal }), parts);
@@ -1448,7 +1448,7 @@ export class Mind<TCtx = unknown> {
 		const { lines } = this.programLines(state.arc, undefined, voice.verbs);
 		const file = { path: 'program.arc', who: '', lines, marks, state: RunState.Running, seconds: state.seconds, unit: this.setting('timeUnit'), endings: [] };
 		const active = voice.activeVerbs();
-		const instead = active.has(INSTEAD_VERB) && active.has('go_to') ? this.shownSteps([{ verb: INSTEAD_VERB, args: { arc: [{ verb: 'go_to', args: { target: 'Gate' } }] } }], voice.verbs, this.arcFormat) : undefined;
+		const instead = active.has(INSTEAD_VERB) && active.has('go_to') ? this.shownSteps([{ verb: INSTEAD_VERB, args: { arc: [{ verb: 'go_to', args: { target: 'PlaceA' } }] } }], voice.verbs, this.arcFormat) : undefined;
 		// Arc text would write the `…` bare, as a name.
 		const say = !isFree(active, 'say') ? undefined : this.arcFormat === 'text' ? 'say("…")' : this.shownSteps([{ verb: 'say', args: { text: '…' } }], voice.verbs, this.arcFormat);
 		const beside = BESIDE_VERBS.filter((verb) => isFree(active, verb));
@@ -1584,7 +1584,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/**
-	 * What its owner keeps with `let`, in its names: `Oakham.unrest = 4, Oakham.lord = Edric, Mira.mood = "sour"`. A text
+	 * What its owner keeps with `let`, in its names: `PlaceA.count = 4, PlaceA.owner = PersonA, Mira.mood = "sour"`. A text
 	 * that is the id of one its name book names or of a character or thing of its world (a thing kept is kept by its id),
 	 * seen now or not, is that one, by its name; any other is quoted.
 	 */

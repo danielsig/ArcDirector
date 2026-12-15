@@ -232,7 +232,7 @@ export interface WorldGeometry<TEntity, THit extends RayHit = RayHit> {
 }
 
 /**
- * Moving: unlocks `go_to`, `follow`, `wander`, crowd formations, `pathDistance` / `isReachable` and `call.goTo`.
+ * Moving: unlocks `go_to`, `follow`, `wander`, crowd formations, `pathDistance` / `isReachable` and `goTo`.
  * Given whole or not at all. `TPoint` is the game's own point, a `Vec` with its own fields (a cell that knows its
  * tile, a waypoint its links); the hooks get back exactly the points `createAt` and `getNeighbors` made, never copies.
  */
@@ -309,7 +309,7 @@ export interface WorldTransfers<TEntity> {
 	 * changing. A `give` or `offer` of a thing this answers for and the giver does not carry (`withInventory`) goes
 	 * straight to the deal, with no walk and no hand-over: only its owner may give it, `validateTransfer` still decides
 	 * (`only at the town hall`), and `transfer` makes the receiver its owner. Sight shows it to its owner as
-	 * `Cottage (yours)` and to everyone else as `Cart (Bram's)`, and watches read it as `owner(Cart)` and `Bram owns Cart`.
+	 * `ThingA (yours)` and to everyone else as `Cart (Bram's)`, and watches read it as `owner(Cart)` and `Bram owns Cart`.
 	 * An id, as the library names the owner and tells it from the characters.
 	 * @returns `undefined` when no one owns it. Default: no one owns anything.
 	 */
@@ -337,7 +337,7 @@ export interface WorldTransfers<TEntity> {
  * |--|--|
  * | `geometry` | watch geometry: `distance`, `nearby`, `isFacing`, `isLeft` / `isRight`, `manhattan`, …; bearings; hearing |
  * | `geometry.castRay`, `geometry.getClarity` | what sight sees and what sounds are muffled; the watch function `hasSightline` |
- * | `routes` (with `geometry`) | `go_to`, `follow`, `wander`, crowd formations, `pathDistance` / `isReachable`, `call.goTo` |
+ * | `routes` (with `geometry`) | `go_to`, `follow`, `wander`, crowd formations, `pathDistance` / `isReachable`, `goTo` |
  * | `transfers` (with `geometry`) | `pick_up`, `drop`, `give`, `offer`, `steal` |
  * | `useItem` | `use` |
  * | `getDescription` | `examine` |

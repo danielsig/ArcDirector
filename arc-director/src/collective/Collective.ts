@@ -146,7 +146,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** It stands nowhere itself: its commander speaks and walks for its mind, and without one a character of its must. */
-	public get embodied():boolean {
+	public get embodied():false {
 		return false;
 	}
 

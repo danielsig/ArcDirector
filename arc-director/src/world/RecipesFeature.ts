@@ -1,10 +1,11 @@
+import { goTo } from '../director/calls.js';
 import { Character } from '../character/Character.js';
 import { Channel } from '../arc/Channel.js';
 import { isCountMap, type ArcResult, type CountMap } from '../arc/arc-types.js';
 import type { VerbDef } from '../arc/stock-verbs.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
-import type { RunnerCall, VerbArgs, VerbCall } from '../director/director-types.js';
+import type { RunnerCall, VerbArgs } from '../director/director-types.js';
 import { Feature, type PromptPart } from '../director/Feature.js';
 import { catalogEntities } from '../expr/eval.js';
 import { internalsOf } from '../internals.js';
@@ -64,7 +65,7 @@ const MAKE_VERB_DEF = {
 const RECIPE_VERB_DEF = {
 	args: { item: 'string', from: 'bundle?', at: 'string?', makes: 'number?', seconds: 'number?' },
 	// Worded without `make`, a verb a builder's kit lacks, whose clause its verb list would leave out.
-	help: 'how an item is crafted: from= what it uses up, at= the kind of thing it is crafted at, makes= how many one crafting gives (default 1): recipe(Bread, from={"Flour":2}, at=Oven)',
+	help: 'how an item is crafted: from= what it uses up, at= the kind of thing it is crafted at, makes= how many one crafting gives (default 1): recipe(ItemA, from={"ItemB":2}, at=KindA)',
 	channels: Channel.None,
 } as const satisfies VerbDef;
 
@@ -156,7 +157,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `make(item, quantity?)`: enough makings for `quantity` (default one), at the nearest thing its `at` names, after its `seconds`. */
-	private make(call:VerbCall<TCtx, VerbArgs<typeof MAKE_VERB_DEF.args>>):Promise<ArcResult> | ArcResult {
+	private make(call:RunnerCall<TCtx, Character<TCtx>, VerbArgs<typeof MAKE_VERB_DEF.args>>):Promise<ArcResult> | ArcResult {
 		const { item, quantity } = call.args;
 		const recipe = this._recipes.get(item);
 		return recipe ? this.makeBy(call, item, recipe, quantity) : { status: 'failed', verb: call.verb, reason: `no recipe makes ${item}` };
@@ -166,7 +167,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * `use(item, target)` of an input of a recipe on what it is made at (`use(IronOre, target=Smelter)`): one making, there.
 	 * None where no recipe fits, so the game uses it as it would.
 	 */
-	public override usesItem(call:VerbCall<TCtx>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
+	public override usesItem(call:RunnerCall<TCtx, Character<TCtx>>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
 		const fits = [...this._recipes].filter(([, recipe]) => recipe.from?.[item.type] && recipe.at !== undefined && target !== undefined && this.isAt(call, target, recipe.at));
 		if (fits.length > 1) {
 			return Promise.resolve({ status: 'failed', verb: call.verb, reason: (name) => `${item.type} makes ${fits.map(([made]) => made).join(' or ')} at ${name(target!)}: make the one you want` });
@@ -175,10 +176,10 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `item` made by `recipe` as `make` does: `quantity` of it, at `target` (else the nearest thing its `at` names). */
-	private async makeBy(call:VerbCall<TCtx>, item:string, recipe:Recipe, quantity:number | undefined, target?:string):Promise<ArcResult> {
+	private async makeBy(call:RunnerCall<TCtx, Character<TCtx>>, item:string, recipe:Recipe, quantity:number | undefined, target?:string):Promise<ArcResult> {
 		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb: call.verb, reason });
 		const world = this.director.world;
-		const me = world?.find(call.character.id);
+		const me = world?.find(call.runner.id);
 		if (!world?.transfers || me === undefined) {
 			return fail(world?.transfers ? 'not in this scene' : 'this world moves nothing (no withWorld transfers)');
 		}
@@ -189,7 +190,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 			...Object.entries(spent).map(([thing, count]) => ({ verb: 'make', kind: TransferKind.Destroy, thing, quantity: count, from: me })),
 			{ verb: 'make', kind: TransferKind.Make, thing: item, quantity: makes * times, to: me },
 		];
-		const short = this.shortOf(call.character.id, spent);
+		const short = this.shortOf(call.runner.id, spent);
 		const refused = short ?? checkDeal(this.director, deal);
 		if (refused) {
 			return fail(refused);
@@ -199,7 +200,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 			if (at === undefined) {
 				return fail(`no ${recipe.at} near`);
 			}
-			const near = await call.goTo(at);
+			const near = await goTo(call, at);
 			if (near.status !== 'ok') {
 				return near;
 			}
@@ -211,7 +212,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 		}
 		const settle = ():Outcome => settleDeal(this.director, deal);
-		const done = recipe.make ? await recipe.make({ maker: call.character.id, ...at === undefined ? {} : { at }, item, count: makes * times, spent, settle }) : settle();
+		const done = recipe.make ? await recipe.make({ maker: call.runner.id, ...at === undefined ? {} : { at }, item, count: makes * times, spent, settle }) : settle();
 		return done.ok ? { status: 'ok', verb: call.verb, reason: `made ${bundleText({ [item]: makes * times })}` } : fail(done.reason ?? 'refused');
 	}
 
@@ -226,27 +227,27 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** What `call`'s maker knows of, by id and tags: what its watches list, and what it sees (a game's stations, as a rule). */
-	private known(call:VerbCall<TCtx>):Known[] {
-		const catalog = internalsOf(this.director).watches.catalog(call.character, call.ctx);
-		const seen = this.director.getFeature(SightFeature)?.lookNow(call.character.id)?.objects ?? [];
+	private known(call:RunnerCall<TCtx, Character<TCtx>>):Known[] {
+		const catalog = internalsOf(this.director).watches.catalog(call.runner, call.ctx);
+		const seen = this.director.getFeature(SightFeature)?.lookNow(call.runner.id)?.objects ?? [];
 		return [...catalog ? catalogEntities(catalog) : [], ...seen];
 	}
 
 	/** Whether `call`'s maker knows `id` as a thing `at` names: that id, or one with that tag. */
-	private isAt(call:VerbCall<TCtx>, id:string, at:string):boolean {
+	private isAt(call:RunnerCall<TCtx, Character<TCtx>>, id:string, at:string):boolean {
 		return id === at || this.known(call).some((thing) => thing.id === id && thing.tags.includes(at));
 	}
 
 	/** The nearest thing `at` names to `call`'s maker: the thing of that id, and those it knows with that id or tag. */
-	private nearest(call:VerbCall<TCtx>, at:string):string | undefined {
+	private nearest(call:RunnerCall<TCtx, Character<TCtx>>, at:string):string | undefined {
 		const world = this.director.world!;
 		const known = this.known(call).filter((thing) => thing.id === at || thing.tags.includes(at)).map((thing) => thing.id);
-		const here = poseOf(world, call.character.id)?.point;
+		const here = poseOf(world, call.runner.id)?.point;
 		const away = (id:string):number => {
 			const there = poseOf(world, id)?.point;
 			return here && there ? distance(here, there) : Infinity;
 		};
-		return minBy([...world.find(at) === undefined ? [] : [at], ...known].filter((id) => id !== call.character.id), away);
+		return minBy([...world.find(at) === undefined ? [] : [at], ...known].filter((id) => id !== call.runner.id), away);
 	}
 
 	/** `call`'s `recipe`: once set, every feature hears of it, with what takes it back. */

@@ -24,7 +24,7 @@ import { WORKSHOP } from './workshop-scene';
 import { WORKSHOP_SKILLS } from './workshop-skills';
 import { questGoals } from './workshop-status';
 
-/** The whole workshop, played with no page: its gamemaster's replies by `chat`, the player a camera or, `embodied`, in the world. */
+/** The whole workshop, played with no page: its gamemaster's replies by `chat`, the player a camera or, `embodied`, in the world; `asked` holds the text of every request. */
 async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>string; embodied?:boolean } = {}) {
 	Object.assign(globalThis, { window: { location: { search: '', pathname: '/' } } });
 	// Headless: no document to draw in.
@@ -37,7 +37,11 @@ async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>
 	const { systems } = spawnScene(world, scene);
 	const host = new GameHost(world, [], [], scene);
 	// A thought writes text; a request with a reply format (the landmarks' names) is no thought, and gets none.
-	const director = new ArcDirector<CharacterCtx, GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat: async (req) => ({ content: req.responseFormat ? '{}' : chat(), toolCalls: [] }) });
+	const asked:string[] = [];
+	const director = new ArcDirector<CharacterCtx, GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat: async (req) => {
+		asked.push(req.messages.map((message) => (typeof message.content === 'string' ? message.content : '')).join('\n'));
+		return { content: req.responseFormat ? '{}' : chat(), toolCalls: [] };
+	} });
 	// Its models are the fake's alone: no skills found by meaning.
 	Object.assign(director, { addProvider: () => director, addLMStudio: () => director });
 	host.bind(scene.direct(host, host.configure(director).withMind({ arcFormat: 'text' })));
@@ -61,7 +65,7 @@ async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>
 	};
 	const at = (id:string):{ x:number; z:number } => findObject(world, id)!.transform.position;
 	const hp = (id:string):number => findObject(world, id)!.getComponent(Vitals)!.hp;
-	return { world, host, director, play, run, at, hp };
+	return { world, host, director, play, run, at, hp, asked };
 }
 
 const LAID_OUT = 'spawn(Villager, as=Pell, from=Player, toward=east, distance=3)';
@@ -205,13 +209,28 @@ describe('the workshop', () => {
 		assert.equal(seen?.note, 'on water at its west end, meadow at its east end', 'its gamemaster sees what the wall stands in, under it, and where');
 		assert.equal(await run('spawn(Wall, as=BentWall, svg="M 3 12 L 13 12 L 13 14")'), 'ok');
 		const walled = (await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1))!.svg;
-		assert.match(walled, /<path id="BentWall" class="wall"/, 'a wall is drawn as a path of its name');
+		assert.match(walled, /<path id="BentWall" class="wall" d="M 3.5 12.5 L 13.5 12.5 L 13.5 14.5"\/>/, 'a wall is drawn as the line through the middles of its cells');
 		assert.doesNotMatch(walled, /<circle id="BentWall"/, 'never as a dot at its middle');
 		assert.equal(await run('spawn(House, as=Home, svg=\'<rect x="4" y="7" width="6" depth="5"/>\', facing=[west], force=true)'), 'ok');
 		const housed = (await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1))!.svg;
 		assert.match(housed, /<rect id="Home" class="house" x="4" y="7" width="6" height="5"\/>/, 'a house with its walls, up to the wall it touches');
 		assert.match(housed, /class="walls \(of the house\)"/);
 		assert.doesNotMatch(housed, /class="fence"/, 'its walls are no fence');
+		director.dispose();
+	});
+
+	it('draws a bent wall on its map through the middles of the cells it was built in, which drawn again lays the same cells, and moves the line with the wall', async () => {
+		const { run, director, world } = await workshop();
+		const line = async ():Promise<string | undefined> => /<path id="BentWall" class="wall" d="([^"]*)"\/>/.exec((await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1))!.svg)?.[1];
+		const walls = ():string[] => range(16).flatMap((tz) => range(16).filter((tx) => world.terrain.tileAt({ tx, tz })?.def === 'wall').map((tx) => `${tx},${tz}`));
+		assert.equal(await run('spawn(Wall, as=BentWall, svg="M 3 4 L 12 4 L 12 13")'), 'ok');
+		const d = await line();
+		assert.equal(d, 'M 3.5 4.5 L 12.5 4.5 L 12.5 13.5');
+		const cells = walls();
+		assert.equal(await run(`remove(BentWall) ; spawn(Wall, as=BentWall, svg="${d}")`), 'ok');
+		assert.deepEqual(walls(), cells);
+		assert.equal(await run('move(BentWall, from=BentWall, toward=south, distance=1)'), 'ok');
+		assert.equal(await line(), 'M 3.5 5.5 L 12.5 5.5 L 12.5 14.5');
 		director.dispose();
 	});
 
@@ -379,6 +398,41 @@ describe('the workshop', () => {
 		await Promise.race([ended, play(600)]);
 		assert.deepEqual(staged.map((setup) => (setup as { name:string; like?:string }).name + ' like ' + (setup as { like?:string }).like), ['FlameSword like IronSword', 'FlameSword like IronSword', 'FlameSword like IronSword']);
 		assert.ok(lit.some(Boolean), 'a blow lights a campfire by its target');
+		director.dispose();
+	});
+	it('runs an item\'s use effect once its eater has eaten it', async () => {
+		const { run, director, play, world } = await workshop({ embodied: true });
+		assert.equal(await run('item(SwordApple, like=Apple, help="eat it") { effect(use) { spawn(IronSword, as=Gift, from=me) } } ; spawn(SwordApple, as=Snack, from=Player, toward=north, distance=1)'), 'ok');
+		const eaten = director.character('Player')!.obey(parseArcText('pick_up(Snack) ; use(item=Snack)', director.verbs));
+		await Promise.race([eaten, play(12)]);
+		await play(1);
+		assert.deepEqual(listCarried(world.findByID('Player')!).map((item) => item.id), [], 'the apple is eaten');
+		assert.ok(findObject(world, 'Gift'), 'and its effect made the sword');
+		director.dispose();
+	});
+	it('tells its guard whose ground a reply would reshape, the ground as it was while it reads', async () => {
+		let replies = 0;
+		const { host, play, director, world, asked } = await workshop({ embodied: true, chat: () => (++replies === 1 ? 'spawn(Pond, as=Lake, width=6, depth=6, from=Player)' : 'pass()') });
+		const under = ():string | undefined => world.terrain.tileAtWorld(world.findByID('Player')!.transform.position.x, world.findByID('Player')!.transform.position.z)?.def;
+		const was = under();
+		// Read as the guard starts: once it approves, the lake is made.
+		const guarded = new Promise<string | undefined>((done) => director.onThought((event) => event.kind === 'start' && event.why === 'Which parts may not run?' && done(under())));
+		playerSay(host, 'Make a lake here.');
+		const read = await Promise.race([guarded, play(60).then(() => 'never guarded')]);
+		await play(1);
+		assert.ok(asked.some((text) => /part1\.arc reshapes the ground under Player, from \w+ to water/.test(text)), asked.filter((text) => text.includes('Tried first')).join('\n---\n') || 'no guard case');
+		assert.equal(read, was, 'the ground the reply was tried on is as it was while the guard reads');
+		director.dispose();
+	});
+	it('tells its guard nothing of ground that only comes to look different', async () => {
+		let replies = 0;
+		const { host, play, director, asked } = await workshop({ embodied: true, chat: () => (++replies === 1 ? 'spawn(Sand, as=Patch, width=4, depth=4, from=Player)' : 'pass()') });
+		const guarded = new Promise<void>((done) => director.onThought((event) => event.kind === 'start' && event.why === 'Which parts may not run?' && done()));
+		playerSay(host, 'Sand where I stand.');
+		await Promise.race([guarded, play(60)]);
+		await play(1);
+		assert.ok(asked.some((text) => text.includes('Which parts may not run?')), 'the guard read the reply');
+		assert.ok(!asked.some((text) => text.includes('reshapes the ground')), 'sand is no other shape than grass');
 		director.dispose();
 	});
 });

@@ -8,6 +8,9 @@ import { recallQuery } from './MindMemory.js';
 import { showArc } from './prompt.js';
 import { maxBy } from '../utils/collections.js';
 
+/** How many skills a request shows whole, the most named first, so one that names two things gets both how-tos. */
+const SHOWN = 2;
+
 /** One how-to a mind is shown whole when what it was just asked names it: how to build a castle, raise an army, make a person. */
 export interface Skill {
 	/** What it makes or does, in a few words: the line it gets among the others that fit. */
@@ -34,10 +37,10 @@ export interface MeaningOptions {
 
 /**
  * How-tos (`withSkills((s) => s.add('castle', { … }))`), kept apart from memory: a long how-to among short memories
- * would win every search by its many words. The newest line someone else said to it picks the skill it names (its name
- * or a `when` word, as a whole word or phrase, plural too), shown whole, its example in the mind's own format, while that
- * line is the newest; a line that names none shows none. The others it names are listed by name, and `recall` finds any
- * skill by name or `when` word.
+ * would win every search by its many words. The newest line someone else said to it picks the skills it names most (by
+ * name or a `when` word, as a whole word or phrase, plural too), up to two shown whole, each example in the mind's own
+ * format, while that line is the newest; a line that names none shows none. The others it names are listed by name, and
+ * `recall` finds any skill by name or `when` word.
  */
 export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 	private readonly _skills = new Map<string, Skill>();
@@ -104,9 +107,10 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 		const line = mind.memory.lastHeard();
 		const named = line === undefined ? [] : this.named(mind, line);
 		const meant = line === undefined ? undefined : this._meant.get(line);
-		const [first, ...rest] = named.length > 0 ? named : meant && this.canUse(mind, meant) ? [meant] : [];
+		const fit = named.length > 0 ? named : meant && this.canUse(mind, meant) ? [meant] : [];
+		const [whole, rest] = [fit.slice(0, SHOWN), fit.slice(SHOWN)];
 		const others = rest.length > 0 ? `\nOther skills that fit: ${rest.join(', ')}. recall one to read it.` : '';
-		return first ? { section: `${this.shown(mind, first)}${others}` } : undefined;
+		return whole.length > 0 ? { section: `${whole.map((name) => this.shown(mind, name)).join('\n')}${others}` } : undefined;
 	}
 
 	/** Whether `mind` has every verb skill `name` needs, and none it is replaced by. */

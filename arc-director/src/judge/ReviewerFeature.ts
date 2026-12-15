@@ -128,7 +128,7 @@ export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, Reviewer
 		const verdict = await this.judge(id, options, {
 			ask: { runner, ...ruled ? { criteria: ruled.criteria } : {} },
 			verbs: this.verdicts,
-			how: ['fix(what, where) for each thing that breaks a rule, its what saying what is wrong and what to do ("the Bench blocks the Door: move it aside"); approve() only when nothing does.'],
+			how: ['fix(what, where) for each thing that breaks a rule, its what saying what is wrong and what to do ("ThingA blocks ThingB: move it aside"); approve() only when nothing does.'],
 			lines: [
 				...ruled ? [`${ruled.met ? 'Criteria met' : 'Criteria let go'}: ${showNamingText(ruled.criteria, (one) => lens.nameOf(one))}`] : [],
 				...this.openLines(runner),

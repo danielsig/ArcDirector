@@ -1,6 +1,7 @@
 import { arcSteps, type Arc, type Step } from '../arc/arc-types.js';
 import type { Rejected } from '../arc/compile.js';
 import type { ArcRunner } from '../character/arc-runner.js';
+import { showNamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { HeldReply } from '../director/Feature.js';
 import { URGENT } from '../director/ModelSlots.js';
@@ -99,7 +100,7 @@ export class GuardFeature<TCtx = unknown> extends JudgeFeature<TCtx, GuardOption
 		return [
 			...this.requestLines({ runner, request: reply.mind.getBrief() }),
 			files,
-			...reply.notes.length > 0 ? ['Tried first:', indented(reply.notes.join('\n'))] : [],
+			...reply.notes.length > 0 ? ['Tried first:', indented(reply.notes.map((note) => showNamingText(note, (id) => reply.mind.nameOf(id))).join('\n'))] : [],
 		];
 	}
 }

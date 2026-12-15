@@ -4,6 +4,7 @@ import { Gamemaster } from '../character/Gamemaster.js';
 import { compact, defined, uniqBy } from '../utils/collections.js';
 import { showNamingText } from '../character/text-with-ids.js';
 import type { Mind } from './mind.js';
+import { NAMES_OVER_NUMBERS } from './prompt.js';
 import type { ToolSpec } from './mind-types.js';
 import { ShownAnswer } from './ShownAnswer.js';
 import { idsOf } from './ids.js';
@@ -21,8 +22,11 @@ import { rectsOf } from '../world/placement.js';
 const YOU = 'you';
 /** The least radius a landmark is drawn with on an SVG map, in paces, so a thing of no size is still a circle. */
 const LEAST_RADIUS = 0.5;
-/** What an SVG map is introduced by: told it is exact, a model takes its shapes and sizes from it. */
-const SVG_ABOUT = 'Map (SVG, exact: take every shape and size from it; 1 unit is 1 pace, x runs east and y south, so north is up; each id is the name of that thing; class says what it is):';
+/**
+ * What an SVG map is introduced by: told it is exact, a model takes its shapes and sizes from it; told it is its own, it
+ * does not take it for something someone sent and talk about it.
+ */
+const SVG_ABOUT = 'Your own map, drawn for you alone: nobody sent it and nobody else sees it (SVG, exact: take every shape and size from it; 1 unit is 1 pace, x runs east and y south, so north is up; each id is the name of that thing; class says what it is; a path with no fill-rule is the line a thing runs along, as svg= takes one):';
 
 /** Who a mind looks at the map as, and from where. */
 export interface Viewpoint {
@@ -163,10 +167,12 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 			// A thing of one box (a room, a house, a table) is drawn as a rectangle: a circle would reach past its sides.
 			const rect = this.groundOf(mark, home.axes) ?? (!isCharacter && parts.length === 1 && parts[0]!.isBox ? parts[0]!.box : undefined);
 			const middles = parts.map(({ box: { x, y, width, height } }) => [x + width / 2, y + height / 2]);
-			return [{ name, kind: mark.kind ?? (isCharacter ? 'character' : undefined), point: spot, radius: Math.max(LEAST_RADIUS, this.sizeOf(mark.id)), ...rect && { box: rect }, text: mark.text, spots: [spot, ...middles, ...(mark.spots ?? []).map((at) => toLattice(at, home.axes))] }];
+			const line = mark.line?.map((at) => toLattice(at, home.axes));
+			return [{ name, kind: mark.kind ?? (isCharacter ? 'character' : undefined), point: spot, radius: Math.max(LEAST_RADIUS, this.sizeOf(mark.id)), ...rect && { box: rect }, ...line && { line }, text: mark.text, spots: [spot, ...middles, ...(mark.spots ?? []).map((at) => toLattice(at, home.axes))] }];
 		});
-		// A landmark lying in land of its own kind (a road, a river) is that land, drawn as a path of its name.
-		const areas = namedAreas(traced, shown.flatMap(({ name, kind, spots }) => (kind === undefined ? [] : [{ name, kind, spots }])));
+		// A landmark lying in land of its own kind (a road, a river) is that land, drawn as a path of its name; a line's land is left out, the line drawn instead.
+		const lined = new Set(shown.flatMap(({ name, line }) => (line ? [name] : [])));
+		const areas = namedAreas(traced, shown.flatMap(({ name, kind, spots }) => (kind === undefined ? [] : [{ name, kind, spots }]))).filter(({ name }) => name === undefined || !lined.has(name));
 		const lands = new Set(areas.map((area) => area.name));
 		const things = shown.filter((thing) => !lands.has(thing.name));
 		return {
@@ -187,7 +193,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		const target = at === undefined || at.toLowerCase() === YOU ? undefined : idsOf(mind.persona.names)(at);
 		const center = target === undefined ? home.point : this.pointOf(target);
 		const isInReach = center && (target === undefined || distance(center, home.point) <= this.reach(mind));
-		const view = isInReach ? { ...mapView(center, home.axes, zoom, this._options), at: target } : undefined;
+		const view = isInReach ? { ...mapView(center, home.axes, zoom, { near: this._options.near, far: this.far(mind) }), at: target } : undefined;
 		const drawing = view && await this._options.draw?.(mind.thinkThread(), view);
 		if (target !== undefined && (!view || (this._options.draw && !drawing))) {
 			throw new Error(`Your map shows no ${mind.persona.names.peek(target) ?? at}.`);
@@ -256,7 +262,13 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** How far from itself `mind` may center the map. */
 	private reach(mind:Mind<TCtx>):number {
-		return this._options.reach?.(mind.thinkThread()) ?? this._options.far ?? DEFAULT_FAR;
+		return this._options.reach?.(mind.thinkThread()) ?? this.far(mind);
+	}
+
+	/** How far `mind`'s farthest map shows each way. */
+	private far(mind:Mind<TCtx>):number {
+		const { far = DEFAULT_FAR } = this._options;
+		return typeof far === 'number' ? far : far(mind.thinkThread());
 	}
 
 	private get you():string {
@@ -292,7 +304,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		const { picture, hasClusters, legend, about } = look;
 		const answer = { ok: true, zoom, legend, ...Object.keys(about).length > 0 && { about } };
 		return picture ? new ShownAnswer(answer, [
-			{ type: 'text', text: `The map. Its legend is drawn beside it; ${hasClusters ? 'a lowercase letter marks several things close together, listed in the tool result. Names' : 'names'} only, no coordinates.` },
+			{ type: 'text', text: `Your own map, drawn for you alone. Its legend is drawn beside it${hasClusters ? '; a lowercase letter marks several things close together, listed in the tool result' : ''}. ${NAMES_OVER_NUMBERS}` },
 			{ type: 'image_url', image_url: { url: picture } },
 		]) : answer;
 	}

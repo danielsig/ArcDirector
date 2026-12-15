@@ -125,6 +125,8 @@ export type SfxLayer = {
 	rate?:number;
 	/** The vowel of a `formant` layer. Default `a`. */
 	vowel?:Vowel;
+	/** Seconds of one swell of a looping layer, as a wave breaks: building to loud in about a second, then dying away to near silence. Unset, it holds steady. */
+	swell?:number;
 };
 
 export type SfxPatch = {

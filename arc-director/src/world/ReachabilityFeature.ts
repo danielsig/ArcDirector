@@ -22,6 +22,8 @@ interface Cut {
 export interface ReachabilityOptions<TCtx = unknown> {
 	/** Who must have a way into every place, by id: its passages are asked as its own. Default: whom the builder looks from, else the builder. */
 	walker?:(builder:ArcRunner<TCtx>)=>string | undefined;
+	/** Whether the place with a size called `place` must have a way into it: one it rejects is not asked of (a place the sea drowned). Default: every one. */
+	mustReach?:(place:string)=>boolean;
 }
 
 /**
@@ -66,7 +68,8 @@ export class ReachabilityFeature<TCtx = unknown> extends Feature<TCtx> {
 			return [];
 		}
 		const routes = memoWorld(world.routes!);
-		return (this.director.getFeature(WorldbuildingFeature)?.getSizedPlaces() ?? []).filter(({ place }) => {
+		const places = (this.director.getFeature(WorldbuildingFeature)?.getSizedPlaces() ?? []).filter((place) => this._options.mustReach?.(place.id) ?? true);
+		return places.filter(({ place }) => {
 			const route = findRoute(routes, who, from, pointGoal(place.point, Math.min(place.width, place.depth) / 2));
 			return 'blockers' in route && route.blockers.length === 0;
 		}).map((place) => ({ who: id!, to: place.id }));

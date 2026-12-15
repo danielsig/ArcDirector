@@ -1,9 +1,10 @@
+import { goTo } from './calls.js';
 import type { Step } from '../arc/arc-types.js';
 import { fillHoles, STOCK_VERB_DEFS, VerbRegistry, type VerbArgMap, type VerbDef } from '../arc/stock-verbs.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import { Character } from '../character/Character.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
-import type { CallFor, RunnerCall, RunnerClass, StockVerbArgs, StockVerbName, VerbAlias, VerbArgs, VerbCall, VerbGate, VerbHandler } from './director-types.js';
+import type { RunnerCall, RunnerClass, StockVerbArgs, StockVerbName, VerbAlias, VerbArgs, VerbGate, VerbHandler } from './director-types.js';
 
 /**
  * A director's verbs: the registry every character and collective parses and runs with, and what runs each verb, the
@@ -27,13 +28,13 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 	 * Verb `name` with its schema and, optionally, the host's handler, its `args` typed from `args`. A verb here already
 	 * keeps its schema (a stock verb takes only a handler, typed from its stock args, and written for characters); its
 	 * handler is bound or replaced, and its `seen` and `impact` change when given. `runner`: the class its handler is
-	 * written for, which only runners of runs it: `Character` for one that moves the body (`call.goTo`), a game's own
+	 * written for, which only runners of runs it: `Character` for one that moves the body (`goTo(call, …)`), a game's own
 	 * `Robot`; omitted, any runner, a gamemaster or a collective with no commander too (an incident, a faction's
 	 * `research`). Which runners have it at all is their kits'. `makes`: what a step of it would make, from its call, for its
 	 * constraint to rule on before it starts (`withVerbConstraints`); a handler given without it leaves its constraint the args.
 	 */
-	public override add<TVerb extends StockVerbName>(name:TVerb, verb:{ help?:string; reply?:boolean; seen?:string; impact?:number; handler:VerbHandler<TCtx, VerbArgs<StockVerbArgs<TVerb>>, Character<TCtx>>; makes?:(call:VerbCall<TCtx, VerbArgs<StockVerbArgs<TVerb>>>)=>unknown }):this;
-	public override add<const TArgMap extends VerbArgMap = Record<never, never>, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>>(name:string, verb?:Omit<VerbDef, 'args'> & { runner?:RunnerClass<TRunner>; args?:TArgMap; handler?:VerbHandler<TCtx, VerbArgs<TArgMap>, NoInfer<TRunner>>; makes?:(call:CallFor<TCtx, VerbArgs<TArgMap>, NoInfer<TRunner>>)=>unknown }):this;
+	public override add<TVerb extends StockVerbName>(name:TVerb, verb:{ help?:string; reply?:boolean; seen?:string; impact?:number; handler:VerbHandler<TCtx, Character<TCtx>, VerbArgs<StockVerbArgs<TVerb>>>; makes?:(call:RunnerCall<TCtx, Character<TCtx>, VerbArgs<StockVerbArgs<TVerb>>>)=>unknown }):this;
+	public override add<const TArgMap extends VerbArgMap = Record<never, never>, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>>(name:string, verb?:Omit<VerbDef, 'args'> & { runner?:RunnerClass<TRunner>; args?:TArgMap; handler?:VerbHandler<TCtx, NoInfer<TRunner>, VerbArgs<TArgMap>>; makes?:(call:RunnerCall<TCtx, NoInfer<TRunner>, VerbArgs<TArgMap>>)=>unknown }):this;
 	public override add(name:string, { runner, handler, makes, ...def }:VerbDef & { runner?:RunnerClass<ArcRunner<TCtx>>; handler?:VerbHandler<TCtx, never, never>; makes?:(call:never)=>unknown } = {}):this {
 		if (handler) {
 			// The schema is checked before dispatch, so the args match what this handler was typed with.
@@ -94,7 +95,8 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 
 	/** Whether `runner` is of the class `name`'s handler is written for (`runner`): any runner, where none was given. */
 	public canBeRunBy(name:string, runner:ArcRunner<TCtx>):boolean {
-		return this._runners.get(name)?.prototype.isPrototypeOf(runner) ?? true;
+		const by = this._runners.get(name);
+		return !by || Object.prototype.isPrototypeOf.call(by.prototype, runner);
 	}
 
 	/** What `call` would make, as its verb's `makes` says; its args where the verb gave none. */

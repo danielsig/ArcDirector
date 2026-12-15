@@ -58,7 +58,7 @@ describe('prompt split', () => {
 		assert.match(system, /args\.until/);
 		assert.match(system, /"verb":"wander"/);
 		assert.match(system, /Looking for a thing or place/);
-		assert.match(system, /isReachable\(me, Cottage\)/);
+		assert.match(system, /isReachable\(me, PlaceA\)/);
 		assert.match(system, /wrap list watches in some/);
 		assert.match(system, /Answer immediately with only the Arc JSON/);
 		assert.match(system, /Close every brace\. No prose/);
@@ -72,9 +72,9 @@ describe('prompt split', () => {
 		assert.match(system, /wander\(until\) is one step: more steps may follow it/);
 		assert.match(system, /If the order says then, after, or and then, put those steps in one chain now/);
 		assert.match(system, /A spoken go is that proper name only if you already see it/);
-		assert.match(system, /Never go_to\(trees\)/);
-		assert.match(system, /filter\("trees"\)/);
-		assert.match(system, /trees\.nearby\(\)/);
+		assert.match(system, /Never go_to\(somewhere\)/);
+		assert.match(system, /filter\("things"\)/);
+		assert.match(system, /things\.nearby\(\)/);
 		assert.match(system, /Write wander\(until\) as a program/);
 		assert.match(system, /isLeft/);
 		assert.match(system, /isRight/);
@@ -103,13 +103,13 @@ describe('prompt split', () => {
 		assert.match(system, /❌ = you/);
 		assert.equal(system.includes('Goals (highest first)'), false);
 		assert.equal(system.includes('Pinned memories'), false);
-		assert.ok(system.length < 6850, `standing prefix ${system.length} chars`);
+		assert.ok(system.length < 6880, `standing prefix ${system.length} chars`);
 		const wanderJson = system.match(/\{"steps":\[\{"verb":"wander","until":"[^"]*"\}\]\}/);
 		assert.ok(wanderJson);
 		assert.equal(parseArc(wanderJson[0], verbs)[0].verb, 'wander');
 		assert.equal(
 			parseArc(wanderJson[0], verbs)[0].args.until,
-			"some(items.filter('Lantern').nearby())",
+			"some(items.filter('ItemA').nearby())",
 			'an expression reads its string literals in single quotes, so the JSON around it needs no escapes',
 		);
 		assert.match(system, /Close every brace\. No prose/);
@@ -144,27 +144,27 @@ describe('prompt split', () => {
 	it('asks for Arc text when arcFormat is text', () => {
 		const system = stablePrefix('Guard', identity, verbs, { arcFormat: 'text' });
 		assert.match(system, /Answer immediately with only the Arc text/);
-		assert.match(system, /pick_up\(Lantern\) && give\(item=Lantern, to=Player\)/);
+		assert.match(system, /pick_up\(ItemA\) && give\(item=ItemA, to=Player\)/);
 		assert.match(system, /wander\(until=/);
 		assert.match(system, /Thinking is expensive/);
 		assert.match(system, /not only the first step of an order/);
 		assert.match(system, /wander\(until\) is one step: more steps may follow it/);
 		assert.match(system, /If the order says then, after, or and then, put those steps in one chain now/);
 		assert.match(system, /A spoken go is that proper name only if you already see it/);
-		assert.match(system, /Never go_to\(trees\)/);
-		assert.match(system, /filter\("trees"\)/);
-		assert.match(system, /trees\.nearby\(\)/);
+		assert.match(system, /Never go_to\(somewhere\)/);
+		assert.match(system, /filter\("things"\)/);
+		assert.match(system, /things\.nearby\(\)/);
 		assert.match(system, /Write wander\(until\) as a program/);
 		assert.match(system, /not go_to or follow the speaker/);
 		// How steps run comes last, its while example indented.
-		assert.ok(system.endsWith('\n\nSteps run in order: each starts once the one before has ended. && runs the next only if it succeeded, || only if it failed. A while B runs B during A: go_to(Gate) while say("This way") speaks while walking. B can be a block: follow(Bram) while { say("Come") ; say("Hurry") }. What comes after arriving goes on the next line:\ngo_to(Gate) while say("This way")\ngo_to(Well)\nwhile binds tighter than && and ||: go_to(Gate) while say("This way") && go_to(Well) walks on to Well only once it got to Gate.\nA may be a loop or a follow; this says it as the loop starts:\nloop {\n\tgo_to(Mill)\n\tgo_to(Barn)\n} while say("Off I go")'));
+		assert.ok(system.endsWith('\n\nSteps run in order: each starts once the one before has ended. && runs the next only if it succeeded, || only if it failed. A while B runs B during A: go_to(PlaceA) while say("This way") speaks while walking. B can be a block: follow(PersonA) while { say("Come") ; say("Hurry") }. What comes after arriving goes on the next line:\ngo_to(PlaceA) while say("This way")\ngo_to(PlaceB)\nwhile binds tighter than && and ||: go_to(PlaceA) while say("This way") && go_to(PlaceB) walks on to PlaceB only once it got to PlaceA.\nA may be a loop or a follow; this says it as the loop starts:\nloop {\n\tgo_to(PlaceA)\n\tgo_to(PlaceB)\n} while say("Off I go")'));
 		assert.equal(system.includes('Arc JSON'), false);
 		assert.equal(system.includes('"verb":"wander"'), false);
 		assert.equal(system.includes('JSON shape'), false);
-		const wanderText = system.match(/wander\(until=some\(items\.filter\("Lantern"\)\.nearby\(\)\)\)/);
+		const wanderText = system.match(/wander\(until=some\(items\.filter\("ItemA"\)\.nearby\(\)\)\)/);
 		assert.ok(wanderText);
 		assert.equal(parseArc(wanderText[0], verbs)[0].verb, 'wander');
-		const chainText = system.match(/pick_up\(Lantern\) && give\(item=Lantern, to=Player\)/);
+		const chainText = system.match(/pick_up\(ItemA\) && give\(item=ItemA, to=Player\)/);
 		assert.ok(chainText);
 		const chained = parseArc(chainText[0], verbs);
 		assert.deepEqual(chained.map((step) => step.verb), ['pick_up', 'give']);
@@ -195,7 +195,7 @@ describe('prompt split', () => {
 		assert.equal(lookup.includes('Bread'), false, 'no worked lookup of world knowledge where the world has none');
 		assert.match(lookup, /Look it up once; if recall finds nothing, ask someone who might know./);
 		const knowing = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', tools: toolDefs('observe', 'recall'), canRecallKnowledge: true });
-		assert.match(knowing, /Call recall with "Bread"/);
+		assert.match(knowing, /Call recall with "ItemA"/);
 		assert.equal(knowing.match(/Look it up once/g)?.length, 1, 'said once, in the knowledge hint');
 		assert.match(lookup, /Available verbs: [^\n]*\. observe and recall are tools, not verbs: call them as tools, never in the Arc\./, 'right after the verbs');
 		assert.match(lookup, /NEVER write `think` in the steps; only inside if\/else/);
@@ -214,8 +214,8 @@ describe('prompt split', () => {
 	it('shows think in an if/else built from verbs the kit has, the first row that fits', () => {
 		const think = (...names:('pick_up' | 'go_to')[]):string => stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'think', 'if', 'say', ...names)
 			.add('remove', { args: { thing: 'id' } }), { arcFormat: 'text' });
-		assert.match(think('pick_up', 'go_to'), /if \(pick_up\(Key\)\) \{\n\tgo_to\(Door\)\n\} else \{/);
-		assert.match(think(), /if \(remove\(Rubble\)\) \{\n\tsay\("The way is clear"\)\n\} else \{\n\tthink\("what else blocks the way"\)\n\}/);
+		assert.match(think('pick_up', 'go_to'), /if \(pick_up\(ItemA\)\) \{\n\tgo_to\(PlaceA\)\n\} else \{/);
+		assert.match(think(), /if \(remove\(ThingA\)\) \{\n\tsay\("The way is clear"\)\n\} else \{\n\tthink\("what else blocks the way"\)\n\}/);
 		assert.match(stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'think', 'if'), { arcFormat: 'text' }), /if \(some\(others\)\) \{/);
 	});
 
@@ -365,7 +365,7 @@ describe('prompt split', () => {
 
 	it('names the ownership functions only where the world says who owns what', () => {
 		assert.equal(stablePrefix('Guard', identity, verbs, { includeWatches: true }).includes('Ownership:'), false);
-		assert.match(stablePrefix('Guard', identity, verbs, { includeWatches: true, canReadOwners: true }), /when you carry\. Ownership: owner\(Cart\), me owns Hut\./);
+		assert.match(stablePrefix('Guard', identity, verbs, { includeWatches: true, canReadOwners: true }), /when you carry\. Ownership: owner\(ThingA\), me owns ThingB\./);
 	});
 
 	it('lists named watches and tells the model to add, edit, or remove', () => {
@@ -409,7 +409,7 @@ describe('prompt split', () => {
 		assert.equal(system.includes('There is no Forest'), false);
 		assert.equal(system.includes('Being surrounded'), false);
 		assert.equal(system.includes('filter("Tree"), never filter("trees")'), false);
-		assert.ok(system.length < 6520, `standing prefix ${system.length} chars`);
+		assert.ok(system.length < 6540, `standing prefix ${system.length} chars`);
 		const knowledgeOnly = stablePrefix('Guard', identity, verbs, { canRecallKnowledge: true });
 		assert.equal(knowledgeOnly.match(/A spoken place that is not a Capitalized or \*starred\* name/g)?.length, 1, 'the place rule once, in the arc rules');
 		assert.match(knowledgeOnly, /Look it up once; if recall finds nothing, ask someone who might know./);
@@ -527,7 +527,7 @@ describe('prompt split', () => {
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS, 'say', 'wait');
 		const system = stablePrefix('Guard', identity, verbs, { canSeeMap: true, canRecallKnowledge: true, tools: toolDefs('see_map', 'recall') });
 		assert.match(system, /wait\(until\)/);
-		assert.match(system, /Available verbs: say\(text, to\?, as\?\) — one short sentence; \{code\} in its text is read when it is said: say\("I see \{count\(others\.filter\("Wolf"\)\)\} wolves"\); as one of whisper\/sing\/laugh\/sob\/sigh\/scream\/shout, wait\(seconds\?, until\?\)/);
+		assert.match(system, /Available verbs: say\(text, to\?, as\?\) — one short sentence; \{code\} in its text is read when it is said: say\("I see \{count\(others\.filter\("enemy"\)\)\} of them"\); as one of whisper\/sing\/laugh\/sob\/sigh\/scream\/shout, wait\(seconds\?, until\?\)/);
 		assert.equal(system.includes('wander'), false);
 		assert.equal(system.includes('go_to'), false);
 		assert.equal(system.includes('pick_up'), false);

@@ -1,10 +1,11 @@
+import { goTo, isByCharacter } from '../director/calls.js';
 import { Character } from './Character.js';
 import { Channel } from '../arc/Channel.js';
 import { internalsOf } from '../internals.js';
 import { watchIsTrue } from '../arc/run.js';
 import { isArc, mapArgs, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
 import type { VerbArgMap, VerbDef } from '../arc/stock-verbs.js';
-import { callEach, type RunnerCall, type VerbCall } from '../director/director-types.js';
+import { callEach, type RunnerCall } from '../director/director-types.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { Feature, type FeatureTick, type PromptPart } from '../director/Feature.js';
 import { watchProblem } from '../director/Watches.js';
@@ -129,11 +130,11 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `quest` hands one out or puts it up, `drop_quest` takes one back or gives one up; a part of a quest's block stands only in that block. */
-	private async run(call:RunnerCall<TCtx> | VerbCall<TCtx>):Promise<ArcResult> {
+	private async run(call:RunnerCall<TCtx>):Promise<ArcResult> {
 		const { verb, args, runner } = call;
 		const name = typeof args.name === 'string' ? args.name : '';
 		if (verb === 'quest') {
-			const there = typeof args.on === 'string' && args.on && 'goTo' in call ? await call.goTo(args.on) : undefined;
+			const there = typeof args.on === 'string' && args.on && isByCharacter(call) ? await goTo(call, args.on) : undefined;
 			return there && there.status !== 'ok' ? { ...there, verb } : this.post(runner, args);
 		}
 		if (verb === 'drop_quest') {
@@ -148,8 +149,8 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `take_quest`: goes to the board quest `name` is up on and takes it, unless someone did by then. */
-	private async take(call:VerbCall<TCtx>, name:string):Promise<ArcResult> {
-		const { verb, character } = call;
+	private async take(call:RunnerCall<TCtx, Character<TCtx>>, name:string):Promise<ArcResult> {
+		const { verb, runner: character } = call;
 		const up = ():QuestRecord | undefined => this.open().find((q) => q.name === name && q.holders.length === 0);
 		const on = up()?.on;
 		if (on === undefined) {
@@ -158,7 +159,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (this.open().some((q) => q.name === name && q.holders.includes(character.id))) {
 			return { status: 'failed', verb, reason: `you have taken ${name} already` };
 		}
-		const there = await call.goTo(on);
+		const there = await goTo(call, on);
 		if (there.status !== 'ok') {
 			return { ...there, verb };
 		}
@@ -215,7 +216,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		const on = typeof args.on === 'string' && args.on ? args.on : undefined;
 		const holders = on === undefined ? this.holdersOf(runner, args.for) : [];
 		if (on === undefined && holders.length === 0) {
-			return fail('quest needs who it is for: for=Player, or for=[Player, Bram]; or on=a board, for whoever takes it');
+			return fail('quest needs who it is for: for=Player, or for=[Player, PersonA]; or on=a board, for whoever takes it');
 		}
 		if (on !== undefined && this.director.world?.find(on) === undefined) {
 			return fail((show) => `there is no ${show(on)}`);

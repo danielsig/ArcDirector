@@ -23,7 +23,7 @@ describe('walkwayBetween', () => {
 	it('is none into a ring of wall, nor from a spot to itself', () => {
 		const ring:WalkwayGround['built'] = [[10, -10, 30, -9], [10, 9, 30, 10], [10, -10, 11, 10], [29, -10, 30, 10]];
 		assert.equal(walkwayBetween(at(0.5, 0.5), at(20.5, 0.5), meadow(ring), 3), undefined);
-		assert.equal(walkwayBetween(at(0.5, 0.5), at(0.5, 0.5), meadow(), 3), undefined);
+		assert.deepEqual(walkwayBetween(at(0.5, 0.5), at(0.5, 0.5), meadow(), 3), []);
 	});
 
 	it('leaves by the front of what is built and ends at it, and beside what has none', () => {
@@ -34,6 +34,13 @@ describe('walkwayBetween', () => {
 		assert.deepEqual(walkwayBetween(at(20.5, 0.5), house, meadow([[17, 7.5, 23, 12.5], wall]), 3)!.slice(-2), [[20, 13.5], [20, 12.5]], 'at its front, though a wall leaves little room there');
 		const toWell = walkwayBetween(at(0.5, 0.5), at(20.5, 0.5), meadow([[20, 0, 21, 1]]), 3)!;
 		assert.ok(Math.abs(Math.hypot(toWell.at(-1)![0]! - 20.5, toWell.at(-1)![1]! - 0.5) - 2.5) < 1.01);
+	});
+
+	it('takes the step from a front to what stands right outside it', () => {
+		const house = { point: [20, 10], front: { edge: [20, 12.5], out: [0, 1] } };
+		for (const y of [14, 14.5, 15, 17]) {
+			assert.deepEqual(walkwayBetween(house, at(20, y), meadow([[17, 7.5, 23, 12.5]]), 3)![0], [20, 12.5], `${y - 12.5} paces out`);
+		}
 	});
 
 	it('goes round a pond, and over water too wide to go round', () => {

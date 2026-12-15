@@ -14,6 +14,7 @@ import { watchScore } from '../expr/watch-score.js';
 import { internalsOf } from '../internals.js';
 import { isRecord } from '../json.js';
 import { mindTools, type Mind } from '../mind/mind.js';
+import { NAMES_OVER_NUMBERS } from '../mind/prompt.js';
 import { ownSighting, placedSightings, type Sighted } from '../mind/MindMemory.js';
 import type { MemoryRecord } from '../memory/store.js';
 import type { ArcFormat, MindEvent, ToolSpec } from '../mind/mind-types.js';
@@ -601,7 +602,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	 */
 	private get findTool():ToolSpec<TCtx> {
 		return {
-			description: 'Names the things of a kind hidden from your sight, each with where it is; near= a thing in your sight to start from: find(kind=Rock, near=Gate)',
+			description: 'Names the things of a kind hidden from your sight, each with where it is; near= a thing in your sight to start from: find(kind=KindA, near=PlaceA)',
 			parameters: (mind) => ({ type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: { type: 'string', enum: uniq(this.ledgerOf(mind).cut.map(kindOf)).map(upperFirst) }, near: { type: 'string' } } }),
 			offered: (mind) => mind.owner instanceof Gamemaster && this.ledgerOf(mind).cut.length > 0,
 			isKeptWhole: true,
@@ -755,7 +756,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
-	 * What character `id` is seen doing, in its verb's own words and `mind`'s names (`going to Cottage`), then what features
+	 * What character `id` is seen doing, in its verb's own words and `mind`'s names (`going to ThingA`), then what features
 	 * add (`arms crossed`). Nothing while idle or waiting.
 	 */
 	private seenDoing(id:string, mind:Mind<TCtx>):string | undefined {
@@ -787,7 +788,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 	private get observeTool():ToolSpec<TCtx> {
 		return {
 			...mindTools<TCtx>().observe,
-			description: 'Evaluate a watch expression on what you can make out now, farther off than you see. Standing conditions belong in watches; a one-off question about now uses observe. Names only, no coordinates. Whoever is too far to make out answers to no name: get closer.',
+			description: `Evaluate a watch expression on what you can make out now, farther off than you see. Standing conditions belong in watches; a one-off question about now uses observe. ${NAMES_OVER_NUMBERS} Whoever is too far to make out answers to no name: get closer.`,
 			handler: (ctx, args, mind) => this.observe(mind, args),
 		};
 	}

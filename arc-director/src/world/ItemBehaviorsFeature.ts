@@ -8,7 +8,8 @@ import type { ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
-import type { RunnerCall, VerbCall } from '../director/director-types.js';
+import { isByCharacter } from '../director/calls.js';
+import type { RunnerCall } from '../director/director-types.js';
 import { Feature, type PromptPart, type WatchKernels } from '../director/Feature.js';
 import { parse } from '../expr/expr-parse.js';
 import type { ExprVal } from '../expr/expr-types.js';
@@ -137,7 +138,8 @@ const SAID = new Map([['me', 'you'], ['target', 'the target']]);
  * A trigger fires once a host verb's step ends `ok`. A bare verb fires for each item type `Inventory.held` lists, in
  * that order, main hand first; what is in a pack never does, nor an item the step names in an arg (its `verb.arg` covers
  * it). Two types both fire; two of one type fire once. The steps of an effect fire no triggers. `use.item` runs in
- * place of its step, the rest after theirs, beside whatever the holder does next. How often each effect ran is saved.
+ * place of its step; an item used with none does what the game does with it, then fires its bare `use` (an apple
+ * eaten). The rest run after their steps, beside whatever the holder does next. How often each effect ran is saved.
  *
  * An effect runs on the copy its step named, or the first of its type in hand, then carried: a change splits that copy
  * off its stack under a new id (`setItemState`), and the effect's later steps, its `consumes` and the consume at 0 stay
@@ -150,6 +152,8 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	private _runs:Runs = {};
 	/** The signals of the steps effects run, whose calls fire no triggers. */
 	private readonly _effectSteps = new WeakSet<AbortSignal>();
+	/** The item each `use` step uses, by its signal, where the game does what it does with it: its bare `use` fires once it is done. */
+	private readonly _used = new WeakMap<AbortSignal, ItemRow>();
 	/** What makes the item kinds `item` names, where the game gives it. */
 	private _kinds:ItemKinds | undefined;
 
@@ -325,12 +329,16 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * to run, or the step is an effect's own. So an effect that uses its own item (`use(HealingDraught)`, `consumes: 0.5`)
 	 * has the game do what it does with it, and then takes its share.
 	 */
-	public override usesItem(call:VerbCall<TCtx>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
+	public override usesItem(call:RunnerCall<TCtx, Character<TCtx>>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
 		if (this._effectSteps.has(call.signal)) {
 			return undefined;
 		}
 		const arc = this.fire(item.type, 'use.item');
-		return arc && this.run(call.character, item, 'use.item', arc, target, String(call.args.item));
+		if (!arc) {
+			this._used.set(call.signal, item);
+			return undefined;
+		}
+		return this.run(call.runner, item, 'use.item', arc, target, String(call.args.item));
 	}
 
 	/**
@@ -348,12 +356,12 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 		return { name: checked.behavior.name?.(now), words, help: this.helpOf(row.type) };
 	}
 
-	/** Each `verb.arg` effect of an item the step names, then each bare-verb effect of an item in hand it does not. */
+	/** Each `verb.arg` effect of an item the step names, the bare `use` of an item it used, then each bare-verb effect of an item in hand it does not name. */
 	public override hostVerbEnded(call:RunnerCall<TCtx>, result:ArcResult):void {
-		if (result.status !== 'ok' || !('character' in call) || this._effectSteps.has(call.signal)) {
+		if (result.status !== 'ok' || !isByCharacter(call) || this._effectSteps.has(call.signal)) {
 			return;
 		}
-		const { character, ctx, verb, args } = call as VerbCall<TCtx>;
+		const { runner: character, ctx, verb, args } = call;
 		const inventory = this.director.getInventory();
 		const bag = inventory?.inventoryOf(ctx);
 		const rows = bag ? rowsOf(bag) : [];
@@ -364,6 +372,10 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 				const row = inventory?.itemIn(character, word, rows);
 				this.start(character, row ?? { id: word, type: word }, `${verb}.${arg}`, target, word);
 			}
+		}
+		const used = this._used.get(call.signal);
+		if (used) {
+			this.start(character, used, verb, target, String(args.item));
 		}
 		const held = rows.filter((row) => bag?.held?.includes(row.id) && !named.some(([, word]) => word === row.id || word === row.type));
 		for (const row of held.filter((one, i) => held.findIndex((other) => other.type === one.type) === i)) {

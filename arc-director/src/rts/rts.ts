@@ -1,10 +1,11 @@
+import { goTo, goToPoint } from '../director/calls.js';
 import type { VerbArgMap } from '../arc/stock-verbs.js';
 import type { Arc, ArcResult, CountMap, Step, StepArg } from '../arc/arc-types.js';
 import type { Kit } from '../character/character-types.js';
 import type { Character } from '../character/Character.js';
 import { idsInVal } from '../collective/who.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
-import type { VerbAlias, VerbCall, VerbHandler } from '../director/director-types.js';
+import type { VerbAlias, RunnerCall, VerbHandler } from '../director/director-types.js';
 import { poseOf } from '../world/lookup.js';
 import { bundleText } from '../world/offers.js';
 import type { HostWorld } from '../world/world-types.js';
@@ -89,22 +90,22 @@ export class RTS<TCtx> {
 	 * What each unit is doing, for its side's roster and `gathering`: `gathering Wood`, `holding Ford`. It belongs to the
 	 * verb call that set it, and goes when that call ends, however it ends: a program replaced mid-job leaves nothing behind.
 	 */
-	private readonly _doing = new Map<string, { text:string; call:VerbCall<TCtx> }>();
+	private readonly _doing = new Map<string, { text:string; call:RunnerCall<TCtx, Character<TCtx>> }>();
 
-	private setDoing(call:VerbCall<TCtx>, text:string):void {
-		this._doing.set(call.character.id, { text, call });
-		call.character.work = text;
+	private setDoing(call:RunnerCall<TCtx, Character<TCtx>>, text:string):void {
+		this._doing.set(call.runner.id, { text, call });
+		call.runner.work = text;
 	}
 
-	private clearDoing(call:VerbCall<TCtx>):void {
-		if (this._doing.get(call.character.id)?.call === call) {
-			this._doing.delete(call.character.id);
-			call.character.work = '';
+	private clearDoing(call:RunnerCall<TCtx, Character<TCtx>>):void {
+		if (this._doing.get(call.runner.id)?.call === call) {
+			this._doing.delete(call.runner.id);
+			call.runner.work = '';
 		}
 	}
 
 	/** `handler`, with what it said its unit was doing cleared when it ends. */
-	private tracked(handler:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>>):VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> {
+	private tracked(handler:VerbHandler<TCtx, Character<TCtx>>):VerbHandler<TCtx, Character<TCtx>> {
 		return async (call) => {
 			try {
 				return await handler(call);
@@ -123,8 +124,8 @@ export class RTS<TCtx> {
 	}
 
 	/** The ids `expr` picks, as `call`'s character sees: `units.filter("Archer")` from a commander, `others…` from a unit. */
-	private pick(call:VerbCall<TCtx>, expr:string):string[] | { error:string } {
-		const catalog = this._director.catalogOf(call.character, call.ctx);
+	private pick(call:RunnerCall<TCtx, Character<TCtx>>, expr:string):string[] | { error:string } {
+		const catalog = this._director.catalogOf(call.runner, call.ctx);
 		const r = catalog && evaluate(expr, catalog);
 		return !r ? { error: 'nothing to pick from' } : r.error ? { error: r.error.message } : idsInVal(r.value);
 	}
@@ -420,11 +421,11 @@ export class RTS<TCtx> {
 	// ── Verbs ──────────────────────────────────────────────────────────
 
 	/** Every stock RTS verb's handler. */
-	public handlers():{ [verb:string]:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> } {
-		const economy = (own:(call:VerbCall<TCtx>)=>ArcResult | Promise<ArcResult>, handOut:(call:VerbCall<TCtx>)=>ArcResult | Promise<ArcResult>):VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> => this.tracked((call) => (
-			this.isCommander(call.character) ? handOut(call) : own(call)
+	public handlers():{ [verb:string]:VerbHandler<TCtx, Character<TCtx>> } {
+		const economy = (own:(call:RunnerCall<TCtx, Character<TCtx>>)=>ArcResult | Promise<ArcResult>, handOut:(call:RunnerCall<TCtx, Character<TCtx>>)=>ArcResult | Promise<ArcResult>):VerbHandler<TCtx, Character<TCtx>> => this.tracked((call) => (
+			this.isCommander(call.runner) ? handOut(call) : own(call)
 		));
-		const t = (h:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>>):VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> => this.tracked(h);
+		const t = (h:VerbHandler<TCtx, Character<TCtx>>):VerbHandler<TCtx, Character<TCtx>> => this.tracked(h);
 		return {
 			gather: economy((c) => this.gather(c), (c) => this.handOut(c)),
 			build: economy((c) => this.build(c), (c) => this.buildFor(c)),
@@ -452,12 +453,12 @@ export class RTS<TCtx> {
 	}
 
 	/** The members `expr` picks, as `call` sees; or why it picks none. */
-	private pickMembers(call:VerbCall<TCtx>, expr:string):Character<TCtx>[] | string {
+	private pickMembers(call:RunnerCall<TCtx, Character<TCtx>>, expr:string):Character<TCtx>[] | string {
 		const picked = this.pick(call, expr);
 		if (!Array.isArray(picked)) {
 			return `${expr}: ${picked.error}`;
 		}
-		const side = this.sideOf(call.character);
+		const side = this.sideOf(call.runner);
 		const out:Character<TCtx>[] = [];
 		for (const id of picked) {
 			const c = this._director.character(id);
@@ -473,9 +474,9 @@ export class RTS<TCtx> {
 	}
 
 	/** Workers for a commander's order: `by` (default idle ones), idle first, nearest `near` first, `workers` of them. */
-	private workersFor(call:VerbCall<TCtx>, near:string | undefined, fallback:'idle' | 'any'):Character<TCtx>[] | string {
+	private workersFor(call:RunnerCall<TCtx, Character<TCtx>>, near:string | undefined, fallback:'idle' | 'any'):Character<TCtx>[] | string {
 		const by = str(call.args.by);
-		const side = this.sideOf(call.character);
+		const side = this.sideOf(call.runner);
 		let pool:Character<TCtx>[];
 		if (by) {
 			const picked = this.pickMembers(call, by);
@@ -490,7 +491,7 @@ export class RTS<TCtx> {
 		}
 		else {
 			// Unnamed, a builder or mender stays at its job (rule 7): only `by` takes one off it.
-			pool = this.members(side).filter((c) => c !== call.character && !this.unfinished(c) && this.tagged(this.kindOf(c.id), 'Worker') && !this.atWork(c.id));
+			pool = this.members(side).filter((c) => c !== call.runner && !this.unfinished(c) && this.tagged(this.kindOf(c.id), 'Worker') && !this.atWork(c.id));
 			if (fallback === 'idle' && !pool.some((c) => !c.busy)) {
 				return 'no idle workers; name some with by';
 			}
@@ -509,7 +510,7 @@ export class RTS<TCtx> {
 	}
 
 	/** `step` with the commander-only args gone: what each chosen worker runs as its own. */
-	private ownStep(call:VerbCall<TCtx>, extra:{ [name:string]:Step['args'][string] } = {}):Step {
+	private ownStep(call:RunnerCall<TCtx, Character<TCtx>>, extra:{ [name:string]:Step['args'][string] } = {}):Step {
 		const args = { ...call.args, ...extra } as Step['args'];
 		delete args.by;
 		delete args.workers;
@@ -554,7 +555,7 @@ export class RTS<TCtx> {
 	}
 
 	/** A commander's `gather`, `repair` or `haul`: pick the workers and give each the job as its own. */
-	private handOut(call:VerbCall<TCtx>):ArcResult {
+	private handOut(call:RunnerCall<TCtx, Character<TCtx>>):ArcResult {
 		const near = str(call.args.from) || str(call.args.target) || undefined;
 		const workers = this.workersFor(call, near && this.host.describe(near) ? near : undefined, call.verb === 'repair' ? 'any' : 'idle');
 		if (typeof workers === 'string') {
@@ -565,18 +566,18 @@ export class RTS<TCtx> {
 	}
 
 	/** Walk `call`'s character into reach of `target`; `undefined` once there. */
-	private async reach(call:VerbCall<TCtx>, target:string, within?:number):Promise<ArcResult | undefined> {
-		const r = await call.goTo(target, within === undefined ? {} : { within });
+	private async reach(call:RunnerCall<TCtx, Character<TCtx>>, target:string, within?:number):Promise<ArcResult | undefined> {
+		const r = await goTo(call, target, within === undefined ? {} : { within });
 		return r.status === 'ok' ? undefined : r;
 	}
 
 	/** `seconds` of work, repeated until full, done, stopped, or interrupted. */
-	private async workAt(call:VerbCall<TCtx>, target:string, until:(w:WorkDone)=>boolean):Promise<ArcResult | WorkDone> {
+	private async workAt(call:RunnerCall<TCtx, Character<TCtx>>, target:string, until:(w:WorkDone)=>boolean):Promise<ArcResult | WorkDone> {
 		for (;;) {
 			if (!this.host.describe(target)) {
 				return { stop: `${target} is gone` };
 			}
-			const done = this.host.work(call.character.id, target, TICK);
+			const done = this.host.work(call.runner.id, target, TICK);
 			if (done.stop || until(done)) {
 				return done;
 			}
@@ -587,9 +588,9 @@ export class RTS<TCtx> {
 		}
 	}
 
-	private async gather(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
-		const side = this.sideOf(call.character);
+	private async gather(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
+		const side = this.sideOf(call.runner);
 		const from = str(call.args.from);
 		const named = this.host.describe(from) ? from : undefined;
 		const resource = named ? this.resourceOf(named) : from;
@@ -639,9 +640,9 @@ export class RTS<TCtx> {
 	}
 
 	/** A commander's `build`: checks, pays, lays out the sites, and shares them among the builders. */
-	private buildFor(call:VerbCall<TCtx>):ArcResult {
+	private buildFor(call:RunnerCall<TCtx, Character<TCtx>>):ArcResult {
 		const what = str(call.args.what);
-		const side = this.sideOf(call.character);
+		const side = this.sideOf(call.runner);
 		const count = Math.max(1, Math.round(num(call.args.count) ?? 1));
 		const refused = this.canBuild(side, what, count);
 		if (refused) {
@@ -680,9 +681,9 @@ export class RTS<TCtx> {
 	 * where the game lets it be (a wall on open ground, a bridge over water; any other cell is left out). A wall may
 	 * hold `gates`, spread along it. Paid up front for all of it, or not begun.
 	 */
-	private layLine(call:VerbCall<TCtx>, builder:string, tag:'Wall' | 'Bridge'):{ sites:string[]; kind:string } | string {
+	private layLine(call:RunnerCall<TCtx, Character<TCtx>>, builder:string, tag:'Wall' | 'Bridge'):{ sites:string[]; kind:string } | string {
 		const noun = tag.toLowerCase();
-		const side = this.sideOf(call.character);
+		const side = this.sideOf(call.runner);
 		const world = this._director.world;
 		const from = str(call.args.from);
 		const to = str(call.args.to);
@@ -730,7 +731,7 @@ export class RTS<TCtx> {
 	}
 
 	/** A commander's `wall` or `bridge`: lay the line out and share it among the builders, nearest piece first. */
-	private lineFor(call:VerbCall<TCtx>, tag:'Wall' | 'Bridge'):ArcResult {
+	private lineFor(call:RunnerCall<TCtx, Character<TCtx>>, tag:'Wall' | 'Bridge'):ArcResult {
 		const workers = this.workersFor(call, str(call.args.from) || undefined, 'any');
 		if (typeof workers === 'string') {
 			return fail(call.verb, workers);
@@ -744,12 +745,12 @@ export class RTS<TCtx> {
 	}
 
 	/** A worker's own `wall` or `bridge`: lay it out and build it, piece after piece, from the nearest. */
-	private async line(call:VerbCall<TCtx>, tag:'Wall' | 'Bridge'):Promise<ArcResult> {
-		const laid = this.layLine(call, call.character.id, tag);
+	private async line(call:RunnerCall<TCtx, Character<TCtx>>, tag:'Wall' | 'Bridge'):Promise<ArcResult> {
+		const laid = this.layLine(call, call.runner.id, tag);
 		if (typeof laid === 'string') {
 			return fail(call.verb, laid);
 		}
-		const built = await this.build({ ...call, args: { what: laid.kind, near: this.nearest(call.character.id, laid.sites) ?? laid.sites[0] } });
+		const built = await this.build({ ...call, args: { what: laid.kind, near: this.nearest(call.runner.id, laid.sites) ?? laid.sites[0] } });
 		return built.status === 'ok' ? ok(call.verb, `${tag.toLowerCase()} from ${str(call.args.from)} to ${str(call.args.to)} built`) : built;
 	}
 
@@ -786,9 +787,9 @@ export class RTS<TCtx> {
 	}
 
 	/** A worker's own `build`: lay out a site (or help with the unfinished one it is near) and build until done. */
-	private async build(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
-		const side = this.sideOf(call.character);
+	private async build(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
+		const side = this.sideOf(call.runner);
 		const what = str(call.args.what);
 		const near = str(call.args.near) || undefined;
 		let site = near && this.isSiteOf(near, what) ? near : undefined;
@@ -838,8 +839,8 @@ export class RTS<TCtx> {
 		return ok('build', `${what} built`);
 	}
 
-	private async repair(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
+	private async repair(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
 		const target = str(call.args.target);
 		this.setDoing(call, `repairing ${target}`);
 		const there = await this.reach(call, target);
@@ -855,13 +856,13 @@ export class RTS<TCtx> {
 	}
 
 	/** Buildings that make `kind`, as `call` picks them (`at`) or every one `side` has. */
-	private producers(call:VerbCall<TCtx>, kind:string):Character<TCtx>[] | string {
-		const side = this.sideOf(call.character);
+	private producers(call:RunnerCall<TCtx, Character<TCtx>>, kind:string):Character<TCtx>[] | string {
+		const side = this.sideOf(call.runner);
 		const makers = this.spec(kind)?.madeAt ?? [];
 		const at = str(call.args.at);
-		if (!at && !this.isCommander(call.character) && call.character.tags.includes('Building')) {
+		if (!at && !this.isCommander(call.runner) && call.runner.tags.includes('Building')) {
 			// A building's own program: it makes it there.
-			return makers.includes(this.kindOf(call.character.id) ?? '') ? [call.character] : `${call.character.id} can't make ${kind}`;
+			return makers.includes(this.kindOf(call.runner.id) ?? '') ? [call.runner] : `${call.runner.id} can't make ${kind}`;
 		}
 		if (at) {
 			const picked = this.pickMembers(call, at);
@@ -901,10 +902,10 @@ export class RTS<TCtx> {
 		queues.set(building, [...queues.get(building) ?? [], order]);
 	}
 
-	private train(call:VerbCall<TCtx>):ArcResult {
+	private train(call:RunnerCall<TCtx, Character<TCtx>>):ArcResult {
 		const what = str(call.args.what);
 		const spec = this.spec(what);
-		const side = this.sideOf(call.character);
+		const side = this.sideOf(call.runner);
 		if (!spec || spec.tags?.includes('Building') || spec.tags?.includes('Tech')) {
 			return fail('train', `${what} is not a unit you can train`);
 		}
@@ -940,10 +941,10 @@ export class RTS<TCtx> {
 		return ok('train', [where, ...waits].join('; '));
 	}
 
-	private research(call:VerbCall<TCtx>):ArcResult {
+	private research(call:RunnerCall<TCtx, Character<TCtx>>):ArcResult {
 		const what = str(call.args.what);
 		const spec = this.spec(what);
-		const side = this.sideOf(call.character);
+		const side = this.sideOf(call.runner);
 		if (!spec || !spec.tags?.includes('Tech')) {
 			return fail('research', `${what} is not something to research`);
 		}
@@ -972,8 +973,8 @@ export class RTS<TCtx> {
 		return ok('research', `${what} at ${at.id}${pending ? `; waiting for ${pending}` : ''}`);
 	}
 
-	private cancel(call:VerbCall<TCtx>):ArcResult {
-		const side = this.sideOf(call.character);
+	private cancel(call:RunnerCall<TCtx, Character<TCtx>>):ArcResult {
+		const side = this.sideOf(call.runner);
 		const what = str(call.args.what);
 		const at = str(call.args.at);
 		let where:Character<TCtx>[];
@@ -985,7 +986,7 @@ export class RTS<TCtx> {
 			where = picked;
 		}
 		else {
-			where = this.isCommander(call.character) ? this.members(side) : [call.character];
+			where = this.isCommander(call.runner) ? this.members(side) : [call.runner];
 		}
 		const queues = this.state(side).queues;
 		// Newest first: the last thing queued is the first taken back.
@@ -1009,8 +1010,8 @@ export class RTS<TCtx> {
 		return fail('cancel', `nothing${what ? ` ${what}` : ''} queued${at ? ` at ${at}` : ''}`);
 	}
 
-	private rally(call:VerbCall<TCtx>):ArcResult {
-		const side = this.sideOf(call.character);
+	private rally(call:RunnerCall<TCtx, Character<TCtx>>):ArcResult {
+		const side = this.sideOf(call.runner);
 		const to = str(call.args.to);
 		if (!this.host.describe(to) && !this._director.world?.find(to)) {
 			return fail('rally', `no ${to}`);
@@ -1024,8 +1025,8 @@ export class RTS<TCtx> {
 			}
 			buildings = picked;
 		}
-		else if (!this.isCommander(call.character)) {
-			buildings = [call.character];
+		else if (!this.isCommander(call.runner)) {
+			buildings = [call.runner];
 		}
 		else {
 			const makers = new Set(Object.values(this.host.kinds).flatMap((s) => s.madeAt ?? []));
@@ -1050,14 +1051,14 @@ export class RTS<TCtx> {
 
 	/** The foe to hit now: the first of `focus` within `within`, else the nearest seen foe within it. */
 	/** `out`: foes it found no way to reach this time (a bridge piece over the water): left for others. */
-	private acquire(call:VerbCall<TCtx>, within:number, focus:string[], out?:ReadonlySet<string>):string | undefined {
-		const me = call.character.id;
-		const side = this.sideOf(call.character);
+	private acquire(call:RunnerCall<TCtx, Character<TCtx>>, within:number, focus:string[], out?:ReadonlySet<string>):string | undefined {
+		const me = call.runner.id;
+		const side = this.sideOf(call.runner);
 		const seen = (this._director.getFeature(SightFeature)?.seenBy(call.ctx)?.objects.map((o) => o.id) ?? []).filter((id) => this.isFoe(side, id) && this.distance(me, id) <= within && !out?.has(id));
 		return focus.find((id) => seen.includes(id)) ?? this.nearest(me, seen);
 	}
 
-	private focusOf(call:VerbCall<TCtx>):string[] {
+	private focusOf(call:RunnerCall<TCtx, Character<TCtx>>):string[] {
 		const expr = str(call.args.focus);
 		if (!expr) {
 			return [];
@@ -1067,17 +1068,17 @@ export class RTS<TCtx> {
 	}
 
 	/** The first foe's piece that stood in the way of a failed move, still standing: what to break through. */
-	private inTheWay(call:VerbCall<TCtx>, failed:ArcResult):string | undefined {
-		const side = this.sideOf(call.character);
+	private inTheWay(call:RunnerCall<TCtx, Character<TCtx>>, failed:ArcResult):string | undefined {
+		const side = this.sideOf(call.runner);
 		return failed.blockedBy?.find((id) => this.isFoe(side, id) && !!this.host.describe(id));
 	}
 
 	/** Hit `target` until it is gone, chasing it, or until `leave` says stop. */
-	private async fight(call:VerbCall<TCtx>, target:string, leave?:()=>boolean):Promise<ArcResult | undefined> {
-		const me = call.character.id;
+	private async fight(call:RunnerCall<TCtx, Character<TCtx>>, target:string, leave?:()=>boolean):Promise<ArcResult | undefined> {
+		const me = call.runner.id;
 		while (this.host.describe(target) && !leave?.()) {
 			if (!this.host.attack(me, target, TICK)) {
-				const there = await call.goTo(target, { within: this.range(me), check: () => (leave?.() ? 'left' : undefined) });
+				const there = await goTo(call, target, { within: this.range(me), check: () => (leave?.() ? 'left' : undefined) });
 				if (there.status !== 'ok') {
 					const wall = this.inTheWay(call, there);
 					const broke = wall && await this.fight(call, wall);
@@ -1094,12 +1095,12 @@ export class RTS<TCtx> {
 		return undefined;
 	}
 
-	private async attack(call:VerbCall<TCtx>):Promise<ArcResult> {
+	private async attack(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
 		const picked = this.pick(call, str(call.args.target));
 		if (!Array.isArray(picked)) {
 			return fail('attack', picked.error);
 		}
-		const side = this.sideOf(call.character);
+		const side = this.sideOf(call.runner);
 		const targets = picked.filter((id) => this.isFoe(side, id));
 		if (targets.length === 0) {
 			return fail('attack', 'no such foe');
@@ -1115,8 +1116,8 @@ export class RTS<TCtx> {
 		return ok('attack', `${targets.join(', ')} fallen`);
 	}
 
-	private async attackMove(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
+	private async attackMove(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
 		const to = str(call.args.to);
 		const focus = this.focusOf(call);
 		const chase = this.range(me) + (this.host.chase ?? CHASE);
@@ -1135,7 +1136,7 @@ export class RTS<TCtx> {
 				}
 				continue;
 			}
-			const went = await call.goTo(to, { check: () => (this.acquire(call, chase, focus, unreached) ? 'foe' : undefined) });
+			const went = await goTo(call, to, { check: () => (this.acquire(call, chase, focus, unreached) ? 'foe' : undefined) });
 			if (went.status !== 'ok') {
 				// A foe's wall in the way: through it, and on.
 				const wall = this.inTheWay(call, went);
@@ -1152,8 +1153,8 @@ export class RTS<TCtx> {
 		}
 	}
 
-	private async hold(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
+	private async hold(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
 		const at = str(call.args.at);
 		if (at) {
 			const there = await this.reach(call, at);
@@ -1173,7 +1174,7 @@ export class RTS<TCtx> {
 			}
 			const now = world && poseOf(world, me)?.point;
 			if (spot && now && distance(spot, now) > HOLD_SLACK) {
-				const back = await call.goToPoint(spot);
+				const back = await goToPoint(call, spot);
 				if (back.status !== 'ok') {
 					return back;
 				}
@@ -1185,8 +1186,8 @@ export class RTS<TCtx> {
 		}
 	}
 
-	private async patrol(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
+	private async patrol(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
 		const to = str(call.args.to);
 		const world = this._director.world;
 		const home = world && poseOf(world, me)?.point;
@@ -1208,7 +1209,7 @@ export class RTS<TCtx> {
 				}
 				continue;
 			}
-			const went = out || !home ? await call.goTo(to, { check }) : await call.goToPoint(home, { check });
+			const went = out || !home ? await goTo(call, to, { check }) : await goToPoint(call, home, { check });
 			if (went.status !== 'ok') {
 				return went;
 			}
@@ -1218,8 +1219,8 @@ export class RTS<TCtx> {
 		}
 	}
 
-	private async garrison(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
+	private async garrison(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
 		const container = str(call.args.in);
 		const holds = this.spec(this.kindOf(container))?.holds;
 		if (!holds) {
@@ -1257,14 +1258,14 @@ export class RTS<TCtx> {
 		}
 	}
 
-	private async unload(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
+	private async unload(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
 		const inside = this._inside.get(me);
 		if (!inside || inside.size === 0) {
 			return fail('unload', 'nobody inside');
 		}
 		const at = str(call.args.at);
-		if (at && !call.character.tags.includes('Building')) {
+		if (at && !call.runner.tags.includes('Building')) {
 			const there = await this.reach(call, at);
 			if (there) {
 				return there;
@@ -1285,8 +1286,8 @@ export class RTS<TCtx> {
 
 	// ── Side verbs ─────────────────────────────────────────────────────
 
-	private tribute(call:VerbCall<TCtx>):ArcResult {
-		const side = this.sideOf(call.character);
+	private tribute(call:RunnerCall<TCtx, Character<TCtx>>):ArcResult {
+		const side = this.sideOf(call.runner);
 		const to = str(call.args.to);
 		const them = this._director.character(to)?.collective?.id ?? this.host.describe(to)?.owner ?? to;
 		if (them === side || !(this.host.areAllies?.(side, them) ?? false)) {
@@ -1334,7 +1335,7 @@ export class RTS<TCtx> {
 	// ── City ───────────────────────────────────────────────────────────
 
 	/** A commander's `staff`: fill each building's free jobs, or free them with `workers=0`. */
-	private staffFor(call:VerbCall<TCtx>):ArcResult {
+	private staffFor(call:RunnerCall<TCtx, Character<TCtx>>):ArcResult {
 		const picked = this.pickMembers(call, str(call.args.at));
 		if (typeof picked === 'string') {
 			return fail('staff', picked);
@@ -1368,8 +1369,8 @@ export class RTS<TCtx> {
 		return [...this._doing].filter(([, doing]) => doing.text === `working at ${building}`).map(([id]) => this._director.character(id)).filter((c):c is Character<TCtx> => !!c);
 	}
 
-	private async staff(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
+	private async staff(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
 		const at = str(call.args.at);
 		const there = await this.reach(call, at);
 		if (there) {
@@ -1384,8 +1385,8 @@ export class RTS<TCtx> {
 		return fail('staff', worked.stop ?? `${at} has no work`);
 	}
 
-	private async haul(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
+	private async haul(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
 		const what = str(call.args.what);
 		const from = str(call.args.from);
 		const to = str(call.args.to);
@@ -1511,7 +1512,7 @@ export class RTS<TCtx> {
 	/** The cheapest building that adds supply: what `supply_ahead` builds by default. */
 	private cheapestSupply():string {
 		const cost = (s:KindSpec):number => sum(Object.values(s.cost ?? {}));
-		return minBy(Object.entries(this.host.kinds).filter(([, s]) => (s.provides ?? 0) > 0 && s.tags?.includes('Building')), ([, s]) => cost(s))?.[0] ?? 'House';
+		return minBy(Object.entries(this.host.kinds).filter(([, s]) => (s.provides ?? 0) > 0 && s.tags?.includes('Building')), ([, s]) => cost(s))?.[0] ?? '';
 	}
 
 	/** `side` as its commander reads it: stock, supply, queues, and its units grouped by kind and what they do. */

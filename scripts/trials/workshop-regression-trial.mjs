@@ -183,6 +183,12 @@ async function play({ turns = [], ask, yaw, right, dress, who = ME, built, does,
 
 // ---- The tasks ----
 
+/** The house skill's last sentence, and what the `against` variant adds after it. */
+const HOUSE_WALLS = 'Its walls take a Window or a Door: put it against=[the house, a side].';
+/** `text` with {@link HOUSE_AGAINST} after the house skill's last sentence, where it has it. */
+const addAgainst = (text) => text.replace(HOUSE_WALLS, `${HOUSE_WALLS} ${HOUSE_AGAINST}`);
+const HOUSE_AGAINST = 'A house touching a wall goes against=[the wall, a side], or against=[the wall, inside] in the corner of one that bends; leave facing out unless a way is asked for.';
+
 const WELL = ['Put a well to the east of me.', 'spawn(Well, from=Player, toward=east, distance=4) ; say("There is a well to the east.", to=Player)'];
 const FIRE = ['I\'d like a campfire over to the west.', 'spawn(Campfire, from=Player, toward=west, distance=4) ; say("The campfire is lit.", to=Player)'];
 const SQUAD = ['I want three knights north of me that act as one squad.', 'spawn(Knight, count=3, from=Player, toward=north, distance=4, group=Squad) ; say("Three knights stand north of you, one squad.", to=Player)'];
@@ -276,6 +282,12 @@ const TASKS = {
 		turns: [ISLE, SHORE_WALL],
 		ask: 'Now build a house that touches the wall.',
 		// One house, on the island, with its walls a cell or less from the stone wall, and the stone wall still standing.
+		right: (w) => w.houses.length === 1 && w.count('wall') >= 8 && w.houses.every((h) => isOnMap(h.x, h.z) && w.tile(h.x, h.z)?.def !== 'water' && w.count('wall', (x, z) => x > h.minX - 1.5 && x < h.maxX + 1.5 && z > h.minZ - 1.5 && z < h.maxZ + 1.5) > 0),
+		fake: ['spawn(House, as=Cottage, width=5, depth=4, against=[ShoreWall, south])', 'spawn(House, as=Cottage, width=5, depth=4, from=Player, toward=south, distance=4)'],
+	},
+	touching: {
+		turns: [ISLE, SHORE_WALL],
+		ask: 'Build a house touching it',
 		right: (w) => w.houses.length === 1 && w.count('wall') >= 8 && w.houses.every((h) => isOnMap(h.x, h.z) && w.tile(h.x, h.z)?.def !== 'water' && w.count('wall', (x, z) => x > h.minX - 1.5 && x < h.maxX + 1.5 && z > h.minZ - 1.5 && z < h.maxZ + 1.5) > 0),
 		fake: ['spawn(House, as=Cottage, width=5, depth=4, against=[ShoreWall, south])', 'spawn(House, as=Cottage, width=5, depth=4, from=Player, toward=south, distance=4)'],
 	},
@@ -519,7 +531,7 @@ const TASKS = {
 export default {
 	models: ['google/gemma-4-12b-qat'],
 	play,
-	variants: process.argv.includes('--fake') ? { right: {}, wrong: {} } : { base: {}, pins: {} },
+	variants: process.argv.includes('--fake') ? { right: {}, wrong: {} } : { base: {}, pins: {}, against: { rewrite: (messages) => messages.map((m) => ({ ...m, content: typeof m.content === 'string' ? addAgainst(m.content) : m.content?.map((part) => (part.type === 'text' ? { ...part, text: addAgainst(part.text) } : part)) })) } },
 	tasks: Object.entries(TASKS).map(([id, { fake: [right, wrong] = [], ...task }]) => ({ id, scene: (variant) => ({ ...task, dry: process.argv.includes('--fake') && variant, naming: variant === 'pins' ? 'pins' : undefined }), fake: (variant) => [variant === 'right' ? right : wrong].flat() })),
 	score: ({ arc, end, error }) => ({ right: !!end?.right, refused: end?.refused.length ?? 0, said: !!end?.said, noArc: !arc, broke: !!error }),
 };

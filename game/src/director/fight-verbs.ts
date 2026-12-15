@@ -1,5 +1,5 @@
 import { distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
-import { Channel, pascalCase, type ArcResult, type MOBAHost, type Sight, type VerbCall, type Verbs } from 'arc-director';
+import { goTo, goToPoint, Channel, pascalCase, type ArcResult, type MOBAHost, type Sight, type RunnerCall, type Verbs, type Character } from 'arc-director';
 import { clamp, mapValues, minBy } from 'arc-director/utils';
 import { Regen } from '../engine/Regen';
 import { CharacterAnimation } from '../characters/CharacterAnimation';
@@ -22,7 +22,7 @@ import {
 } from './fight';
 import { Flammable } from '../kit/cobweb/cobweb';
 
-type Call = VerbCall<CharacterCtx>;
+type Call = RunnerCall<CharacterCtx, Character<CharacterCtx>>;
 
 /** A living character other than the one acting. ArcDirector already turned names and expressions into this id. */
 function otherCharacter(ctx:CharacterCtx, id:string):GameObject | undefined {
@@ -56,7 +56,7 @@ export function fightVerbs(host:GameHost):MOBAHost<CharacterCtx> {
 		protect: (call) => doProtect(host, call, call.args.target ?? ''),
 		abilities: mapValues(ATTACKS, (spec, verb) => ({
 			help: spec.cover && COVER_HELP[spec.cover],
-			handler: (call:VerbCall<CharacterCtx, { target:string }>) => doAttack(host, call, verb, call.args.target),
+			handler: (call:RunnerCall<CharacterCtx, Character<CharacterCtx>, { target:string }>) => doAttack(host, call, verb, call.args.target),
 		})),
 	};
 }
@@ -197,7 +197,7 @@ async function closeTo(host:GameHost, call:Call, target:GameObject, range:number
 	if (slot && (isBackRole(role) || isFrontRole(role))) {
 		const here = character.transform.position;
 		if (distanceXZ(here, slot) > RANK_ARRIVE) {
-			const walk = await call.goToPoint([slot.x, slot.z]);
+			const walk = await goToPoint(call, [slot.x, slot.z]);
 			if (walk.status === 'stopped') {
 				return walk;
 			}
@@ -209,7 +209,7 @@ async function closeTo(host:GameHost, call:Call, target:GameObject, range:number
 	const close = Math.max(0.9, range - 0.6);
 	if (distanceXZ(character, target) > close || !clear()) {
 		const shot = ():string | undefined => (distanceXZ(character, target) <= range && clear() ? 'a clear shot' : undefined);
-		const walk = await call.goTo(idOf(target), clear() ? { within: close } : { within: 0.9, check: shot });
+		const walk = await goTo(call, idOf(target), clear() ? { within: close } : { within: 0.9, check: shot });
 		if (walk.status !== 'ok') {
 			return walk;
 		}
@@ -234,7 +234,7 @@ export async function doRank(host:GameHost, call:Call):Promise<ArcResult> {
 		}
 		return { status: 'ok', verb: 'rank' };
 	}
-	const walk = await call.goToPoint([slot.x, slot.z]);
+	const walk = await goToPoint(call, [slot.x, slot.z]);
 	return { ...walk, verb: 'rank' };
 }
 
@@ -579,7 +579,7 @@ async function doProtect(host:GameHost, call:Call, name:string):Promise<ArcResul
 		&& !(nearest && nearest !== fighting && distanceXZ(ward, nearest) <= WARD_DANGER);
 	const threat = stay ? fighting : nearest;
 	if (!threat) {
-		const walk = await call.goTo(idOf(ward), { within: 1.4 });
+		const walk = await goTo(call, idOf(ward), { within: 1.4 });
 		if (walk.status !== 'ok') {
 			return { ...walk, verb: 'protect' };
 		}
@@ -592,7 +592,7 @@ async function doProtect(host:GameHost, call:Call, name:string):Promise<ArcResul
 	const here = ctx.character.transform.position;
 	const screen = stay ? here : standableNear(host.world, ctx.character, screenPoint(ward, threat, here));
 	if (distanceXZ(screen, here) > 0.55) {
-		const walk = await call.goToPoint([screen.x, screen.z]);
+		const walk = await goToPoint(call, [screen.x, screen.z]);
 		if (walk.status !== 'ok') {
 			return { ...walk, verb: 'protect' };
 		}

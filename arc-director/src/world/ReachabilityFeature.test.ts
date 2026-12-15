@@ -69,6 +69,12 @@ describe('ReachabilityFeature', () => {
 		assert.deepEqual(told, []);
 	});
 
+	it('asks no way into a place mustReach rejects', () => {
+		const { director, told } = builder({ open: false });
+		director.withReachability({ mustReach: (place) => place !== 'HutHall' }).getReachability()!.buildEnded(director.gamemaster('Gamemaster')!);
+		assert.deepEqual(told, ['Player has no way to Hut']);
+	});
+
 	it('tells a builder when the holder of an open quest has no way to what its watches name', () => {
 		const { director, told } = builder({ open: true });
 		director.withQuests().getQuests()!.load([{ name: 'Loot', giver: 'Gamemaster', writer: 'Gamemaster', holders: ['Player'], text: 'open the chest', since: 0, done: [],

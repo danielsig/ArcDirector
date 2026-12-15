@@ -65,6 +65,7 @@ export { Persona, type PersonaJSON, type PersonaSpec } from './character/Persona
 export { ArcRunner, type ArcRunnerJSON, type Holder, type ProgramMark, type ProgramState, type RunnerDeps, type RunnerOptions } from './character/arc-runner.js';
 export { Character, type CharacterJSON, type CharacterOptions } from './character/Character.js';
 export { Gamemaster, GAMEMASTER_PRECEDENCE, type GamemasterJSON, type GamemasterOptions } from './character/Gamemaster.js';
+export { goTo, goToPoint, isByCharacter } from './director/calls.js';
 export { GAMEMASTER_TOOLS, GAMEMASTER_VERBS, STOCK_GAMEMASTER_VERB_DEFS, type StockGamemasterVerb } from './character/gamemaster-verbs.js';
 export type { Choice, ChoicePrompt, CodeChoice } from './character/choice.js';
 export { Mind, DEFAULT_TOOL_ROUNDS, type MindDeps, type MindJSON, type MindOwner, type MindSettings, type ThoughtCall } from './mind/mind.js';

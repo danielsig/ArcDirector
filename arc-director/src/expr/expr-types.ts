@@ -135,7 +135,7 @@ export interface Catalog {
 	random?:()=>number;
 	/** What anyone carries, where its runner may know it: read as their `inventory`, and by `isCarrying(Player, Key)`. */
 	carriedBy?:(who:ExprEntity)=>ExprEntity[];
-	/** Values its runner keeps on IDs (`let Oakham.unrest = 3`), by id then name: read as that ID's fields. */
+	/** Values its runner keeps on IDs (`let PlaceA.count = 3`), by id then name: read as that ID's fields. */
 	kept?:{ readonly [key:string]:{ readonly [key:string]:Scalar } };
 }
 

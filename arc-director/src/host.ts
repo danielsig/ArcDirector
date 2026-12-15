@@ -6,7 +6,7 @@
 export { Medium, RESERVED_TAGS, Tiling, TransferKind } from './world/world-types.js';
 export { Formation, PlacePart, PersonaPart, Travel, Side, ThingLayer, Turn } from './world/worldbuilding-types.js';
 export type { BoxShape, HostWorld, ItemOutcome, Outcome, Passage, Pose, RayHit, Shape, ShapePart, SphereShape, Transfer, Vec, WorldGeometry, WorldRoutes, WorldTransfers } from './world/world-types.js';
-export type { Against, BuildStep, CharacterKind, CharacterTemplate, Facing, GroundPlace, IsClear, Made, PlaceRow, Placement, Repel, RoomSpec, Settled, SpawnKind, Spot, Standing, ThingKind, Worldbuilding } from './world/worldbuilding-types.js';
+export type { Against, BuildStep, CharacterKind, CharacterTemplate, Facing, GroundPlace, IsClear, Made, PlaceRow, Placement, Repel, RoomSpec, Settled, SpawnKind, Spot, Standing, StandingGround, ThingKind, Worldbuilding } from './world/worldbuilding-types.js';
 export type { Dial } from './world/DialsFeature.js';
 export type { ValueSpec } from './world/value-spec.js';
 export type { ItemState } from './world/item-state.js';
@@ -35,7 +35,7 @@ export type { ArgSpec, VerbArgKind, VerbDef, VerbSpec } from './arc/stock-verbs.
 export type { JsonValue } from './json.js';
 
 // What the director tells the host, and asks of it.
-export type { DirectorLog, NameObserver, SeenName, CallFor, RunnerCall, RunnerClass, VerbCall, VerbHandler } from './director/director-types.js';
+export type { DirectorLog, NameObserver, SeenName, RunnerCall, RunnerClass, VerbHandler } from './director/director-types.js';
 export type { ArcFormat, Judging, MindEvent, Sense, ThoughtEvent, ToolSpec } from './mind/mind-types.js';
 export type { NameTarget } from './character/NameBook.js';
 export type { ArcResult, ArcStatus, Join } from './arc/arc-types.js';

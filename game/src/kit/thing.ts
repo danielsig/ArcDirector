@@ -35,6 +35,8 @@ export type Sense = {
 	prominent?:true;
 	/** Seen by a gamemaster alone, who builds with it: a character's eyes make nothing of it (a window, the map's own woods). */
 	isForBuilders?:true;
+	/** Where on the ground it comes nearest `point`, for a thing no box fits (a wall that bends, a ring of sand): where it is seen from. */
+	nearestTo?:(point:readonly number[])=>number[];
 	/** Seen however far off (the bridge). */
 	always?:boolean;
 	/** What `examine` says of it: `name` is what the viewer calls it, `nameOf` how it names anyone else. */

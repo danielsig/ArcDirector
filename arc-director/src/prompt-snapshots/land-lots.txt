@@ -1,4 +1,4 @@
-Points (a point is a place on the ground, named by its paces from a thing or a landmark): Player.north3 is 3 paces north of Player, Player.north3_east3 is 3 north and 3 east of it, Well.south2_west4 is 2 south and 4 west of Well. Any thing, any numbers.
+Points (a point is a place on the ground, named by its paces from a thing or a landmark): Player.north3 is 3 paces north of Player, Player.north3_east3 is 3 north and 3 east of it, ThingB.south2_west4 is 2 south and 4 west of ThingB. Any thing, any numbers.
 Points round the Player, north up, 3 paces apart (any number works: Player.north5_east5; to close a shape, end at the point it began at):
 Player.north3_west3  Player.north3  Player.north3_east3
 Player.west3  Player  Player.east3
@@ -8,8 +8,8 @@ spawn puts it exactly where its args say, at once: no one needs to carry or plac
 Kinds you can spawn (what each takes):
 - Bench
 - Hedge: through, svg
-Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name (a cabin is a House) and say what you made; if none is, say so and build nothing.
-To put something exactly where it goes, first work it out as SVG from the map, as a coder would: a path d for what runs along a shape (a wall, a road), a <rect> for anything else; then put it in spawn's svg arg.
+Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name and say what you made; if none is, say so and build nothing.
+To put something exactly where it goes, first work it out as SVG from the map, as a coder would: a path d for what runs along a shape, a <rect> for anything else; then put it in spawn's svg arg.
 The land round Player: lay out towns, farms, forests and the like with zone, join them with road, and run water with river. spawn is for single things and small ground.
 Landmarks (named spots of the land, each with its ground and what lies next to it each way):
 - Pin13 (flat, coast), 117 paces northwest of Player, 137 paces west of Bench1: Pin10 east, Pin8 south

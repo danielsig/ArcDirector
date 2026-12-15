@@ -108,6 +108,25 @@ export const SFX = {
 			{ kind: 'noise', dur: 1, cutoff: 6200, q: 0.8, gain: 0.14, filter: 'highpass' },
 		],
 	},
+	/** Waves on a shore: a rush that builds as each wave comes in and breaks, then a fizzing wash back out, and a hush between. */
+	surf: {
+		gain: 0.16,
+		layers: [
+			{ kind: 'noise', dur: 1, cutoff: 700, q: 0.4, gain: 0.12, filter: 'bandpass' },
+			{ kind: 'noise', dur: 1, cutoff: 1100, q: 0.5, gain: 0.5, filter: 'bandpass', swell: 8 },
+			{ kind: 'noise', dur: 1, cutoff: 2800, q: 0.6, gain: 0.45, filter: 'bandpass', swell: 8 },
+			{ kind: 'noise', dur: 1, cutoff: 6500, q: 0.7, gain: 0.16, filter: 'highpass', swell: 8 },
+		],
+	},
+	/** Open sea: soft hiss and lapping, swells of two lengths, so no two are alike. */
+	sea: {
+		gain: 0.1,
+		layers: [
+			{ kind: 'noise', dur: 1, cutoff: 600, q: 0.5, gain: 0.3, filter: 'bandpass', swell: 6 },
+			{ kind: 'noise', dur: 1, cutoff: 1500, q: 0.6, gain: 0.26, filter: 'bandpass', swell: 9.5 },
+			{ kind: 'noise', dur: 1, cutoff: 4200, q: 0.7, gain: 0.06, filter: 'highpass' },
+		],
+	},
 	falls: {
 		gain: 0.82,
 		layers: [

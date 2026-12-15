@@ -1,6 +1,8 @@
+import { goTo } from '../director/calls.js';
+import type { Character } from '../character/Character.js';
 import type { VerbArgMap } from '../arc/stock-verbs.js';
 import type { ArcResult, CountMap, StepArg } from '../arc/arc-types.js';
-import type { VerbAlias, VerbCall } from '../director/director-types.js';
+import type { VerbAlias, RunnerCall } from '../director/director-types.js';
 import { buildCatalog, dummyEntity, type CatalogInputs } from '../expr/natives.js';
 import { SampleCache, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
 import type { DrawMap } from '../mind/map.js';
@@ -626,8 +628,8 @@ export class SceneWorld implements HostWorld<string> {
 	 * A basic attack keeps striking until the target has fallen; anything else lands once. A stun breaks a cast, and an
 	 * {@link abort} (a reaction taking over) ends it before it lands again.
 	 */
-	public async useAbility<TCtx>(call:VerbCall<TCtx>):Promise<ArcResult> {
-		const me = call.character.id;
+	public async useAbility<TCtx>(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+		const me = call.runner.id;
 		const name = call.verb;
 		const ability = ABILITIES[name];
 		const fail = (reason:string):ArcResult => ({ status: 'failed', verb: name, reason });
@@ -655,7 +657,7 @@ export class SceneWorld implements HostWorld<string> {
 				return { status: 'ok', verb: name, reason: (name) => `${name(target)} has fallen` };
 			}
 			if (this.distance(me, target) > ability.range) {
-				const near = await call.goTo(target, { within: ability.range });
+				const near = await goTo(call, target, { within: ability.range });
 				if (near.status !== 'ok') {
 					return near;
 				}

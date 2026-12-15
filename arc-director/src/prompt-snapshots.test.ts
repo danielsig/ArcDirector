@@ -257,7 +257,7 @@ async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = fal
 	});
 	const built = await director('text', replies, sent)
 		.withVerbs((v) => v.addStockGamemaster())
-		.withWorldbuilding(craft, { land: { seed: 1, kinds: {
+		.withWorldbuilding(craft, { land: { seed: 1, borders: ['wall', 'fence', 'cliff'], kinds: {
 			town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets, houses and shops in a grid', needs: ['flat'], fill: ['House', 'Shop'], square: 'Well' },
 			farm: { help: 'fields in a grid', needs: ['flat'] },
 			forest: { help: 'trees' },

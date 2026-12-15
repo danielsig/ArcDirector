@@ -192,17 +192,18 @@ export type StockVerbName = keyof StockDefs;
 export type StockVerbArgs<TVerb extends StockVerbName> = StockDefs[TVerb] extends { args:infer TArgMap extends VerbArgMap } ? TArgMap : Record<never, never>;
 
 /**
- * A step as any runner runs it, with a body or none (a gamemaster, a collective with no commander): what the handler of
- * a verb is given, `TRunner` the class it was added for (`runner`), and what requirements and features see of every step.
+ * A step as a runner runs it, with a body or none (a gamemaster, a collective with no commander): what the handler of a
+ * verb is given, `TRunner` the class it was added for (`runner`), and what requirements and features see of every step.
+ * What a step does with its runner is a function over its call: {@link goTo} for a character, a game's own for its own.
  */
-export interface RunnerCall<TCtx = unknown, TArgs = { [arg:string]:unknown }, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>> {
+export interface RunnerCall<TCtx = unknown, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>, TArgs = { [arg:string]:unknown }> {
 	verb:string;
 	/** Checked against the verb's arg map before the handler runs. */
 	args:TArgs;
 	/** Who runs the step: a character, a collective or a gamemaster, of the class the verb was added for. */
 	runner:TRunner;
-	/** The runner's context (`withContext`); none for a bodiless one the host gave none. */
-	ctx:TCtx | undefined;
+	/** The runner's context (`withContext`): always there for one with a body, none for a bodiless one the host gave none. */
+	ctx:TRunner['embodied'] extends true ? TCtx : TCtx | undefined;
 	/**
 	 * Aborts when the step's `until` is met (reason `'until'`) or its `within` runs out (`'within'`). Its moves and waits
 	 * end then on their own; a verb that can still say how it went returns that (`wander`: what it saw).
@@ -213,6 +214,8 @@ export interface RunnerCall<TCtx = unknown, TArgs = { [arg:string]:unknown }, TR
 	 * alias). A handler that checks who may run its verb lets a granted step through, as the kit does.
 	 */
 	isGranted?:boolean;
+	/** The result to end with once the step is over for its runner: aborted, or stopped between two waits. None while it goes on. */
+	stopped():ArcResult | undefined;
 	/** How well a `watch` arg fits right now, 0–1, or as if the runner stood at `point`. Missing arg: 0. */
 	score(arg:keyof TArgs & string, point?:Vec):number;
 	/** Whether a `watch` arg is met now, or would be were the runner at `point`: `score(arg, point) > 0`. */
@@ -221,20 +224,6 @@ export interface RunnerCall<TCtx = unknown, TArgs = { [arg:string]:unknown }, TR
 	grader(arg:keyof TArgs & string):((point:Vec)=>number) | undefined;
 	/** Let game time pass, or until `until` is true, asked each tick. Ends early, stopped, when the step is aborted. */
 	wait(seconds:number, until?:()=>boolean):Promise<ArcResult>;
-}
-
-/** A step a character runs with its body: what the handler of a verb added for characters (`runner: Character`) is given. */
-export interface VerbCall<TCtx = unknown, TArgs = { [arg:string]:unknown }, TCharacter extends Character<TCtx> = Character<TCtx>> extends RunnerCall<TCtx, TArgs, TCharacter> {
-	/** The character running the step. */
-	character:TCharacter;
-	ctx:TCtx;
-	/**
-	 * Move this character until in reach of `target` (`within`, default `withWorld` `getReach` with the step's `with`, else its verb), following it as it
-	 * moves, or sooner once `check` gives a reason. Fails only when there is no way there.
-	 */
-	goTo(target:string, opts?:MoveOpts):Promise<ArcResult>;
-	/** Move this character to a point. */
-	goToPoint(point:Vec, opts?:MoveOpts):Promise<ArcResult>;
 }
 
 /** An alias verb's arc, watch or who: a template with `{arg}` holes, or made from its args. */
@@ -251,19 +240,16 @@ export interface RunnerClass<TRunner> {
 	prototype:TRunner;
 }
 
-/** What a handler written for `TRunner` is given: a character's step with its body, else any runner's. */
-export type CallFor<TCtx, TArgs, TRunner extends ArcRunner<TCtx>> = TRunner extends Character<TCtx> ? VerbCall<TCtx, TArgs, TRunner> : RunnerCall<TCtx, TArgs, TRunner>;
-
 /**
  * What runs a verb for the runners of `TRunner`: any runner, a gamemaster's incident or a faction's research, unless
- * the verb was added for characters (`runner: Character`), whose handler gets the body to move.
+ * the verb was added for characters (`runner: Character`), whose handler can move the body ({@link goTo}).
  */
-export type VerbHandler<TCtx = unknown, TArgs = { [arg:string]:unknown }, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>> = (
-	call:CallFor<TCtx, TArgs, TRunner>,
+export type VerbHandler<TCtx = unknown, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>, TArgs = { [arg:string]:unknown }> = (
+	call:RunnerCall<TCtx, TRunner, TArgs>,
 )=>ArcResult | Promise<ArcResult>;
 
 /** Runs before every host verb a character runs. A result refuses the step; `undefined` lets it run. */
-export type VerbGate<TCtx = unknown> = (call:VerbCall<TCtx>)=>ArcResult | undefined;
+export type VerbGate<TCtx = unknown> = (call:RunnerCall<TCtx, Character<TCtx>>)=>ArcResult | undefined;
 
 export type DirectorLog = {
 	name:string;

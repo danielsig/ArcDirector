@@ -29,7 +29,7 @@ import { KnowledgeFeature } from '../mind/KnowledgeFeature.js';
 import { Ticker } from './Ticker.js';
 import { BrowserProvider, Skaldic, SKALDIC_BROWSER_MODELS } from '../inference/browser.js';
 import { ModelDownload } from '../inference/download.js';
-import type { CharacterSpec, StandingChoice, VerbCall } from './director-types.js';
+import type { CharacterSpec, StandingChoice, RunnerCall } from './director-types.js';
 import type { NameTarget } from '../character/NameBook.js';
 import type { SystemOne } from '../inference/system-one.js';
 import { ModelProvider, type ModelSpec } from './ModelProvider.js';
@@ -179,7 +179,7 @@ async function gatedTrio(batchWait:number):Promise<{
 	return { director, chats, gates };
 }
 
-function directorOf(calls?:VerbCall<Ctx>[]):ArcDirector<Ctx> {
+function directorOf(calls?:RunnerCall<Ctx, Character<Ctx>>[]):ArcDirector<Ctx> {
 	return new ArcDirector<Ctx>()
 		.withPriorityMindQueue({ processInterval: 0 })
 		.withMind({ rethinkInterval: 0.01 })
@@ -506,7 +506,7 @@ describe('ArcDirector', () => {
 	});
 
 	it('fails a wait whose until never came true, so the steps after it do not run', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
@@ -741,7 +741,7 @@ describe('ArcDirector', () => {
 	});
 
 	it('the arc of a thought starting with the verb running now lets it end and goes on from its second step', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
@@ -769,7 +769,7 @@ describe('ArcDirector', () => {
 	});
 
 	it('the arc of a thought whose first step differs in args replaces the running step at once', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
@@ -797,7 +797,7 @@ describe('ArcDirector', () => {
 
 	it('a host-driven character runs given arcs but never calls the model', async () => {
 		let chats = 0;
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ think: Infinity })
@@ -830,7 +830,7 @@ describe('ArcDirector', () => {
 		}
 		const result = await player.enact(parseArc('go_to(EastGate)', player.activeVerbs()));
 		assert.equal(result.status === 'ok', true);
-		assert.equal(calls.some((c) => c.verb === 'go_to' && c.character === player), true);
+		assert.equal(calls.some((c) => c.verb === 'go_to' && c.runner === player), true);
 		assert.equal(chats, 0);
 		director.dispose();
 	});
@@ -1279,7 +1279,7 @@ describe('ArcDirector', () => {
 	});
 
 	it('runs time and a waiting step while not thinking, and neither connects nor starts a thought', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = directorOf(calls)
 			.addCharacter('Watcher', { mind: {}, kit: KIT, goals: [{ text: 'Go to EastGate', priority: 1 }] })
 			.addCharacter('Player', { kit: { verbs: ['wait'] } });
@@ -1295,7 +1295,7 @@ describe('ArcDirector', () => {
 	});
 
 	it('chains any order, connect, tick with FakeProvider', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await directorOf(calls)
 			.addCharacter('Watcher', {
 				mind: {},
@@ -1311,7 +1311,7 @@ describe('ArcDirector', () => {
 		assert.equal(arc[0].args.target, 'EastGate');
 		await waitFor(() => calls.length > 0);
 		assert.equal(calls[0].verb, 'go_to');
-		assert.equal(calls[0].character.id, 'Watcher');
+		assert.equal(calls[0].runner.id, 'Watcher');
 		assert.equal(calls[0].ctx.id, 'Watcher');
 		director.dispose();
 	});
@@ -1478,7 +1478,7 @@ describe('ArcDirector', () => {
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.add('recharge', { help: 'fills its battery', runner: Robot, handler: (call) => {
-					charged.push(call.character.battery);
+					charged.push(call.runner.battery);
 					return { status: 'ok', verb: call.verb };
 				} }))
 			.withDefaultKit({ verbs: ['recharge'] })
@@ -1546,7 +1546,7 @@ describe('ArcDirector', () => {
 	it('rank tie-breaks after score', async () => {
 		const order:string[] = [];
 		const director = await directorOf()
-			.onVerb(({ character, verb }) => {
+			.onVerb(({ runner: character, verb }) => {
 				order.push(character.id);
 				return { status: 'ok', verb };
 			})
@@ -1630,7 +1630,7 @@ describe('ArcDirector', () => {
 			.withMind({ rethinkInterval: 0.01 })
 			.withVerbs((v) => v.addStock())
 			.onVerb((call) => {
-				seen.push(call.character.verbIndex);
+				seen.push(call.runner.verbIndex);
 				return { status: 'ok', verb: call.verb };
 			})
 			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
@@ -2763,7 +2763,7 @@ describe('regions', () => {
 
 describe('withNames', () => {
 	it('renames sight per agent and hands the host real ids', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const sight = {
 			self: { id: 'Captain', point: [0, 0] },
 			objects: [
@@ -3241,7 +3241,7 @@ describe('choose', () => {
 				.addStockCollective())
 			.addFake()
 			.onVerb((call) => {
-				ran.push(`${call.character.id}:${call.verb}`);
+				ran.push(`${call.runner.id}:${call.verb}`);
 				return { status: 'ok', verb: call.verb };
 			})
 			.withContext((id) => ({ paragraph: scene(), id }))

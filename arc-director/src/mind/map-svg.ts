@@ -85,13 +85,15 @@ export interface LandName {
 	spots:readonly Vec[];
 }
 
-/** A landmark as an SVG map draws it: a rectangle when it is one box, else a circle, named by its id. */
+/** A landmark as an SVG map draws it: a path with no fill when it is a line, a rectangle when it is one box, else a circle, named by its id. */
 export interface SVGThing {
 	name:string;
 	kind?:string;
 	point:Vec;
 	radius:number;
 	box?:MapBox;
+	/** The points it runs through, in paces; closed where the last is the first. */
+	line?:readonly Vec[];
 }
 
 /** A side of a cell on its color's border: where it ends, the color across it (none off the map), and where the border crosses it. */
@@ -786,7 +788,8 @@ export function colorClass(color:number):string {
 
 /**
  * The SVG of a map: `box` its view in paces, each area a path filled by the even-odd rule, largest first, then each
- * thing a rectangle (when it is one box) or a circle, named by its id; one element to a line, indented under the root.
+ * thing a path with no fill through its points (when it is a line), a rectangle (when it is one box) or a circle, named
+ * by its id; one element to a line, indented under the root.
  */
 export function mapSVG(box:MapBox, areas:readonly SVGArea[], things:readonly SVGThing[]):string {
 	const n = (value:number):string => String(round(value, 1));
@@ -799,8 +802,17 @@ export function mapSVG(box:MapBox, areas:readonly SVGArea[], things:readonly SVG
 	};
 	const paths = [...areas].sort((a, b) => sumBy(b.loops, lineArea) - sumBy(a.loops, lineArea))
 		.map(({ kind, loops, name }) => `\t<path${name ? ` id="${attribute(name)}"` : ''} class="${attribute(kind)}" fill-rule="evenodd" d="${loops.map(pathOf).join(' ')}"/>`);
-	const shapes = things.map(({ name, kind, point, radius, box: rect }) => {
+	const lineOf = (line:readonly Vec[]):string => {
+		const points = line.map(at).filter((point, k, all) => k === 0 || point !== all[k - 1]);
+		// A line back to where it began is the `Z`.
+		const isClosed = points.length > 2 && points[0] === points.at(-1);
+		return `M ${(isClosed ? points.slice(0, -1) : points).join(' L ')}${isClosed ? ' Z' : ''}`;
+	};
+	const shapes = things.map(({ name, kind, point, radius, box: rect, line }) => {
 		const named = `id="${attribute(name)}"${kind ? ` class="${attribute(kind)}"` : ''}`;
+		if (line && line.length > 1) {
+			return `\t<path ${named} d="${lineOf(line)}"/>`;
+		}
 		return rect ? `\t<rect ${named} x="${n(rect.x)}" y="${n(rect.y)}" width="${n(rect.width)}" height="${n(rect.height)}"/>` : `\t<circle ${named} cx="${n(point[0])}" cy="${n(point[1])}" r="${n(radius)}"/>`;
 	});
 	return [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${[box.x, box.y, box.width, box.height].map(n).join(' ')}">`, ...paths, ...shapes, '</svg>'].join('\n');

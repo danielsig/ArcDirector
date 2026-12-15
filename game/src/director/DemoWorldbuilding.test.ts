@@ -1,7 +1,7 @@
 import { GameObject, gridKey, inBounds, SIDE_OFFSETS, type TileCoord } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ArcDirector, LandPlan, On, parseArcText, Registry, showNamingText, type ArcResult, type Dial, type LandLot, type LandSurveyOptions, type StepArg } from 'arc-director';
+import { ArcDirector, Border, LandPlan, On, parseArcText, Registry, showNamingText, type ArcResult, type Dial, type LandLot, type LandSurveyOptions, type Made, type StepArg } from 'arc-director';
 import { range, round, uniq } from 'arc-director/utils';
 import { Named } from '../engine/components';
 import { heldMesh } from '../characters/HeldProps';
@@ -19,6 +19,7 @@ import { gameWorld } from './game-world';
 import { findObject } from './names';
 import { DEMO_LAND, LAND_KINDS, PAVING } from './land-kinds';
 import { planOutskirts } from '../kit/land/land';
+import { spawnRoom } from '../world/spawn';
 import { GRASS_Y, TERRAIN } from '../world/terrain-kinds';
 
 /** A meadow chunk: a wall along its north edge, a river across row 8; `isWooded`, woods across rows 10 and 11. */
@@ -562,6 +563,22 @@ describe('DemoWorldbuilding', () => {
 		}
 	});
 
+	it('tells a gamemaster how much of a wall it laid stands on water, and where, by the land under the wall', async () => {
+		const { host, world, craft } = meadow();
+		const { run } = gamemaster(host, craft);
+		addNamed(world, 'Post', 4.5, 4.5);
+		const made = await run('spawn(Wall, through=[Post, "Post.south4"])');
+		assert.deepEqual([made.status, showNamingText(made.reason ?? '')], ['ok', 'made Wall1 (1 of its 5 paces is on water, at its south end)']);
+		assert.equal(craft.getGround([4.5, 8.5]), 'water', 'the land under the wall');
+	});
+
+	it('finds a place drowned only where all its ground is water', () => {
+		const { world, craft } = meadow();
+		spawnRoom(world, { name: 'Ford', from: [2, 8], to: [6, 8] });
+		spawnRoom(world, { name: 'Bank', from: [2, 7], to: [6, 8] });
+		assert.deepEqual([craft.isDrowned('Ford'), craft.isDrowned('Bank')], [true, false]);
+	});
+
 	it('spawns lights two a step at most, apart, and nothing in the way through a gate', async () => {
 		const { host, world, craft } = meadow();
 		const { run } = gamemaster(host, craft);
@@ -647,6 +664,74 @@ describe('DemoWorldbuilding', () => {
 		}
 	});
 
+	it('puts each piece back in its own place on undo, under what was laid or built over it since', () => {
+		const { world, craft } = meadow();
+		const defAt = (tx:number, tz:number):string => world.terrain.tileAt({ tx, tz })!.def;
+		const made = (one:Made):Made => {
+			assert.ok(one.ok);
+			return one;
+		};
+		made(craft.spawn('Sand', 'Beach', { point: [4.5, 4.5], asked: {} }, 0, { width: 5, depth: 5 }));
+		made(craft.spawn('Pond', 'Pool', { point: [6.5, 4.5], asked: {} }, 0, { width: 3, depth: 3 }));
+		made(craft.spawn('Wall', 'Bar', { point: [3.5, 4.5], asked: { path: [[3.5, 1.5], [3.5, 7.5]] } }));
+		const drawing = ():string[] => [defAt(2, 4), defAt(3, 4), defAt(6, 4)];
+		assert.deepEqual(drawing(), ['sand', 'wall', 'water']);
+		const away = made(craft.remove('Beach'));
+		assert.deepEqual(drawing(), ['grass', 'wall', 'water']);
+		away.undo!();
+		assert.deepEqual(drawing(), ['sand', 'wall', 'water'], 'under the wall and the pond');
+		const opened = made(craft.remove('Bar'));
+		assert.equal(defAt(3, 4), 'sand');
+		opened.undo!();
+		made(craft.dig({ id: 'Yard', width: 1, depth: 1, at: { point: [2.5, 3.5], asked: {} } }));
+		made(craft.remove('Beach'));
+		made(craft.remove('Yard'));
+		assert.equal(defAt(2, 3), 'grass', 'a place dug in a beach that is gone leaves no sand');
+	});
+
+	it('leads a way out of a house by its door, and lays none inside it', async () => {
+		const { host, world, craft } = meadow();
+		addNamed(world, 'Tower', 8.5, 20.5);
+		const { director, run } = gamemaster(host, craft, 'Tower', DEMO_LAND);
+		assert.equal((await run('spawn(House, as=Hut, width=6, depth=6, from=Tower, facing=south)')).status, 'ok');
+		const door = findObject(world, 'HutDoor')!.transform.position;
+		addNamed(world, 'Guest', door.x, door.z - 2);
+		addNamed(world, 'Far', door.x + 14, door.z);
+		assert.equal((await run('spawn(Paving, through=[Guest, Far])')).status, 'ok');
+		const [[x, z]] = director.getWorldbuilding()!.journal.at(-1)!.path as number[][];
+		assert.ok(Math.hypot(x! - door.x, z! - door.z) < 1.5, `starts at ${x}, ${z}, the door at ${door.x}, ${door.z}`);
+		assert.match(showNamingText((await run('spawn(Paving, through=[Guest, Hut])')).reason ?? ''), /Guest is in Hut: a way runs from one place to another, not inside one/);
+	});
+
+	it('keeps the wall round a town whole where its houses open a way out to the map', () => {
+		const { world, craft } = meadow();
+		const plan = new LandPlan(DEMO_LAND);
+		const [site] = plan.nearestSites([40, 40], 1);
+		const area = plan.areaOf(plan.zone({ name: 'Oakham', kind: 'town', size: 'small', at: site!.id, border: Border.Wall }));
+		const walls = ():number => tilesIn(area).filter((at) => world.terrain.tileAt(at)?.def === 'wall').length;
+		craft.land(area, plan);
+		const first = walls();
+		assert.ok(first > 0);
+		craft.land(area, plan);
+		assert.equal(walls(), first);
+		const bare = meadow();
+		bare.craft.land(area, Object.assign(plan, { lots: () => [] }));
+		assert.equal(first, tilesIn(area).filter((at) => bare.world.terrain.tileAt(at)?.def === 'wall').length, 'as with no house');
+	});
+
+	it('shows a road of the plan over ground laid on it since, as a footbridge where that is water', () => {
+		const { world, craft } = meadow();
+		const defAt = (tz:number):string => world.terrain.tileAt({ tx: 8, tz })!.def;
+		const plan = new LandPlan(DEMO_LAND);
+		plan.line({ on: On.Road, from: 'North', to: 'South', points: [[8.5, 1.5], [8.5, 14.5]] });
+		craft.land({ min: [0, 0], max: [15, 15] }, plan);
+		assert.ok(craft.spawn('Sand', 'Beach', { point: [8.5, 4.5], asked: {} }, 0, { width: 5, depth: 3 }).ok);
+		assert.ok(craft.spawn('Pond', 'Pool', { point: [8.5, 12.5], asked: {} }, 0, { width: 5, depth: 3 }).ok);
+		assert.deepEqual([defAt(4), defAt(8), defAt(12)], [PAVING.def, 'bridge', 'bridge']);
+		assert.ok(craft.remove('Pool').ok);
+		assert.equal(defAt(12), PAVING.def);
+	});
+
 	it('builds a kind\'s plan with the rooms asked for, each a place by its name, furnished anew or cleared, and a shell then its rooms', async () => {
 		const { host, world, craft } = meadow();
 		addNamed(world, 'Tower', 8.5, 12.5);
@@ -688,7 +773,7 @@ describe('DemoWorldbuilding', () => {
 		const unroofed = ():TileCoord[] => tilesIn({ min: [-16, 0], max: [47, 47] }).filter((at) => isFloor(at) && !isRoofed(world.terrain.tileCenter(at)));
 		const bounds = (house:string) => findObject(world, house)?.getComponent(Interior)?.bounds;
 		const size = (house:string):number[] => [bounds(house)!.maxX - bounds(house)!.minX, bounds(house)!.maxZ - bounds(house)!.minZ];
-		assert.equal(await reason('spawn(House, as=Shed, in=Hut)'), 'House: a House can\'t stand in Hut: resize Hut instead, with move(Hut, width=, depth=) in cells');
+		assert.equal(await reason('spawn(House, as=Shed, in=Hut)'), 'House: a House can\'t stand in Hut: resize Hut instead, with move(Hut, width=, depth=) in paces (change in=)');
 		assert.equal(findObject(world, 'ShedDoor'), undefined);
 		const was = size('Hut');
 		director.getWorldbuilding()!.markUndo();

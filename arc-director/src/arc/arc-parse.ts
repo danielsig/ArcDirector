@@ -183,7 +183,7 @@ class Reader {
 
 	/** `let name = step`: the step, named. A chain is one step, its group. */
 	private let(name:string, value:Syntax, verbs:VerbRegistry):Step {
-		// What it names may be any value, a literal too: `let Oakham.unrest = 3`.
+		// What it names may be any value, a literal too: `let PlaceA.count = 3`.
 		const arc = this.chain(value, verbs, true);
 		const step = arc.length === 1 && !arc[0].let ? arc[0] : { verb: GROUP_VERB, args: { arc } };
 		return { ...step, let: name };
@@ -312,7 +312,7 @@ class Reader {
 		for (const entry of entries) {
 			const count = numberOf(entry.value);
 			if (count === undefined) {
-				throw new ArcError(`${key} is {"Egg":12, "Milk":3}`);
+				throw new ArcError(`${key} is {"ItemA":12, "ItemB":3}`);
 			}
 			out[entry.key] = count;
 		}
@@ -342,7 +342,7 @@ function asBundle(value:unknown, key:string):CountMap {
 	if (isCountMap(value)) {
 		return value;
 	}
-	throw new ArcError(`${key} is {"Egg":12, "Milk":3}`);
+	throw new ArcError(`${key} is {"ItemA":12, "ItemB":3}`);
 }
 
 function readJson(raw:string):unknown {
@@ -365,7 +365,7 @@ function asStringArray(value:string | string[]):string[] {
 	}
 	const parsed = readJson(raw);
 	if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string')) {
-		throw new ArcError('a list arg is strings, as ["5 Egg", "Loaf"]');
+		throw new ArcError('a list arg is strings, as ["5 ItemA", "ItemB"]');
 	}
 	return parsed;
 }

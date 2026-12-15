@@ -77,14 +77,14 @@ export interface SeenObject {
 	note?:string;
 	/**
 	 * What it is doing now, in a few words: `firing`, `reviving Bo`. Left out, a character in the director shows the verb it
-	 * runs, in that verb's own words (`going to Cottage`). So a sound it makes, being seen, is not told again.
+	 * runs, in that verb's own words (`going to ThingA`). So a sound it makes, being seen, is not told again.
 	 */
 	doing?:string;
 	/** How it looks, in a few words: `looking angry`. Left out, a character shows the feeling it expresses (`withFeelings`). */
 	looks?:string;
 	/**
 	 * Whose it is, in a few words: `yours`, `Bram's`. Left out, sight words what the world's `transfers.getOwner` says, in
-	 * the names of the mind it shows it to: `Cottage (yours)` to its owner, `Cottage (Bram's)` to everyone else.
+	 * the names of the mind it shows it to: `ThingA (yours)` to its owner, `ThingA (Bram's)` to everyone else.
 	 */
 	owner?:string;
 	/**

@@ -1,7 +1,7 @@
 import { distanceXZ, lerpAngle, type GameObject } from '@arc-director/kindling';
 import { clamp } from 'arc-director/utils';
 import { AT_POST } from '../../world/constants';
-import { Character, parseArc, pascalCase, STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, type ArcDirector, type ArcResult, type Kit, type VerbCall, wordKey } from 'arc-director';
+import { goToPoint, Character, parseArc, pascalCase, STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, type ArcDirector, type ArcResult, type Kit, type RunnerCall, wordKey } from 'arc-director';
 import { MarketplaceNPC, Merchant, Wanted, idOf } from '../../engine/components';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { NPCInput } from '../../characters/NPCInput';
@@ -50,7 +50,7 @@ function afterPickUp(host:GameHost, character:GameObject, name:string):void {
 }
 
 /** A shopper whose go_to its own gate ends in reach walks out through it (`exitGates`); a wanted thief is held there. */
-export function leaveByGate(call:VerbCall<CharacterCtx>, result:ArcResult):void {
+export function leaveByGate(call:RunnerCall<CharacterCtx, Character<CharacterCtx>>, result:ArcResult):void {
 	const shopper = call.ctx.character;
 	const npc = shopper.getComponent(MarketplaceNPC);
 	if (call.verb === 'go_to' && result.status === 'ok' && npc?.kind === 'customer' && call.args.target === npc.leaveGate && !shopper.getComponent(Wanted)?.enabled) {
@@ -299,7 +299,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 				if (!post) {
 					return { status: 'failed', verb: 'stand', reason: 'no gate to hold' };
 				}
-				return call.goToPoint([post.x, post.z], { within: 0.35 });
+				return goToPoint(call, [post.x, post.z], { within: 0.35 });
 			},
 		}))
 		.addCollective('MarketplaceHive', {

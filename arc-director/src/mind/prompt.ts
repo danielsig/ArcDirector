@@ -132,7 +132,7 @@ function orderLines(verbs:VerbRegistry, opts:StablePrefixOpts):string[] {
 	if (opts.omitArc || (format !== 'text' && !walksAndTalks)) {
 		return [];
 	}
-	const walk = 'go_to(Gate) while say("This way") ; go_to(Well)';
+	const walk = 'go_to(PlaceA) while say("This way") ; go_to(PlaceB)';
 	if (format !== 'text') {
 		return ['', `${ORDER} Steps in a step's "while" run during it: a say in a go_to's "while" speaks while walking; what comes after arriving goes after the step:\n${showArc(walk.replace(' ; ', ' && '), verbs, format)}`];
 	}
@@ -140,11 +140,14 @@ function orderLines(verbs:VerbRegistry, opts:StablePrefixOpts):string[] {
 	if (!walksAndTalks) {
 		return ['', joins];
 	}
-	const loop = verbs.has('loop') ? `\nA may be a loop${verbs.has('follow') ? ' or a follow' : ''}; this says it as the loop starts:\n${showArc('loop { go_to(Mill) ; go_to(Barn) } while say("Off I go")', verbs, format)}` : '';
-	return ['', `${joins} A while B runs B during A: go_to(Gate) while say("This way") speaks while walking. B can be a block: ${verbs.has('follow') ? 'follow(Bram)' : 'go_to(Gate)'} while { say("Come") ; say("Hurry") }. What comes after arriving goes on the next line:\n${showArc(walk, verbs, format)}\nwhile binds tighter than && and ||: go_to(Gate) while say("This way") && go_to(Well) walks on to Well only once it got to Gate.${loop}`];
+	const loop = verbs.has('loop') ? `\nA may be a loop${verbs.has('follow') ? ' or a follow' : ''}; this says it as the loop starts:\n${showArc('loop { go_to(PlaceA) ; go_to(PlaceB) } while say("Off I go")', verbs, format)}` : '';
+	return ['', `${joins} A while B runs B during A: go_to(PlaceA) while say("This way") speaks while walking. B can be a block: ${verbs.has('follow') ? 'follow(PersonA)' : 'go_to(PlaceA)'} while { say("Come") ; say("Hurry") }. What comes after arriving goes on the next line:\n${showArc(walk, verbs, format)}\nwhile binds tighter than && and ||: go_to(PlaceA) while say("This way") && go_to(PlaceB) walks on to PlaceB only once it got to PlaceA.${loop}`];
 }
 
 const ORDER = 'Steps run in order: each starts once the one before has ended.';
+
+/** How a mind points at things, said wherever it writes steps or watches: by name, so it makes up no positions. */
+export const NAMES_OVER_NUMBERS = 'Name things and places; give numbers only where an arg asks for them.';
 
 /**
  * Last for a collective's mind that commands: it is slow, and each order starts as its text closes.
@@ -192,16 +195,16 @@ function watchCheatSheet(edit:boolean, observe:boolean, goTo = false, owners = f
 	return [
 		'Watches are Arc expressions. Bindings: me, others, items, units (your roster, not others), landmarks, events, prev (when you last thought: prev.me, prev.secondsAgo, prev.verbs).',
 		edit && 'Standing: watch(name, expr) / unwatch(name).',
-		observe && 'One-shot: the observe tool evaluates any expr on what you can make out now, farther off than you see (distance(me, Cottage), count(others.filter(u => isNear(u, Cottage, 5))), isNear(Player, Cottage, 4)). Whoever it cannot make out, get closer to.',
+		observe && 'One-shot: the observe tool evaluates any expr on what you can make out now, farther off than you see (distance(me, PlaceA), count(others.filter(u => isNear(u, PlaceA, 5))), isNear(Player, PlaceA, 4)). Whoever it cannot make out, get closer to.',
 		WATCH_RELATIONS,
-		owners && 'Ownership: owner(Cart), me owns Hut.',
+		owners && 'Ownership: owner(ThingA), me owns ThingB.',
 		goTo && 'Crowd: doing(u, "go_to").',
 	].filter(Boolean).join(' ');
 }
 
 const WATCH_RELATIONS = [
-	'Relations: distance(me, Player), isNear(me, Player, 16), hasSightline, isFacing, manhattan(me, Player), isReachable(me, Cottage); wrap list watches in some.',
-	'i is "Lantern", units.filter(u => u is "Witch"). filter/count/find/some/all/minBy/maxBy. Regex: u.name.matches("^Fire"), u.name.search("Moon"). others.nearby(16), isLeft, isRight, events.filter("theft"). &&/|| numbers=min/max, bools=and/or. isCarrying / wasCarrying / hasJustReceived / hasJustLost when you carry.',
+	'Relations: distance(me, Player), isNear(me, Player, 16), hasSightline, isFacing, manhattan(me, Player), isReachable(me, PlaceA); wrap list watches in some.',
+	'i is "ItemA", units.filter(u => u is "TagA"). filter/count/find/some/all/minBy/maxBy. Regex: u.name.matches("^Item"), u.name.search("Thing"). others.nearby(16), isLeft, isRight, events.filter("TagA"). &&/|| numbers=min/max, bools=and/or. isCarrying / wasCarrying / hasJustReceived / hasJustLost when you carry.',
 ].join(' ');
 
 /**
@@ -285,14 +288,14 @@ function arcInstructions(
 		'Goals are standing wants, not the next verb.',
 		has('set_identity') && 'Do not emit identity or set_identity unless who you are changed for good.',
 		// Arc JSON shows only the content: a whole step would be a nested example on one line.
-		has('remember') && `remember(content, tags?) keeps a lasting fact. Write it as "I"${arcText ? ': remember("I lent Odo my cart")' : ', as in "I lent Odo my cart"'}.`,
+		has('remember') && `remember(content, tags?) keeps a lasting fact. Write it as "I"${arcText ? ': remember("I lent PersonA my ItemA")' : ', as in "I lent PersonA my ItemA"'}.`,
 		has('think') && thinkSentence(verbs, format, lines.explicitThinkAllowedInside),
 		toolInstructions(verbs, tools, format, lines.recallKnows, lines.hasLookups),
 		has('wait') && 'wait(until) is a one-shot watch, dropped the next time you think.',
 		'Any step takes until= (a watch that ends it once true) and within= (how long it may take: within=20s).',
 		has('wait') && 'Steps run back to back and never wait for others on their own. A step that needs someone else to act first (pay, give, answer) goes after wait(until) on that act, or the next time you think.',
 		lookFor(verbs, toolNames.includes('see_map')),
-		has('wander') && `Example: ${showArc('wander(until=some(items.filter("Lantern").nearby()))', verbs, format)}`,
+		has('wander') && `Example: ${showArc('wander(until=some(items.filter("ItemA").nearby()))', verbs, format)}`,
 		unnamedPlace(verbs),
 		afterWander(verbs),
 		has('wander') && 'wander(until) is one step: more steps may follow it.',
@@ -306,7 +309,7 @@ function arcInstructions(
 		lines.verbs,
 		!arcText && '"then" joins the next step: "if_ok" (the default) only when it must not run if this one failed, else "always"; "if_failed" runs it only on failure.',
 		emitSentence(format, lines.hasLookups),
-		`Names only, no coordinates. Available verbs: ${verbHelp(verbs, toolNames, { explicitThinkAllowedInside: lines.explicitThinkAllowedInside })}.`,
+		`${NAMES_OVER_NUMBERS} Available verbs: ${verbHelp(verbs, toolNames, { explicitThinkAllowedInside: lines.explicitThinkAllowedInside })}.`,
 		toolsNotVerbs(toolNames, format),
 		lines.example ? example(format === 'text' ? lines.example : showArc(lines.example, verbs, format)) : arcExample(verbs, format, chain),
 	]);
@@ -331,8 +334,8 @@ function thinkSentence(verbs:VerbRegistry, format:ArcFormat, inside:readonly Arg
  * it, so each acts first and thinks only on what the act leaves open, on a thing few worlds have; the last needs none.
  */
 const THINK_EXAMPLES:readonly { verbs:readonly string[]; arc:string }[] = [
-	{ verbs: ['pick_up', 'go_to'], arc: 'if (pick_up(Key)) { go_to(Door) } else { think("where else the Key may be") }' },
-	{ verbs: ['remove', 'say'], arc: 'if (remove(Rubble)) { say("The way is clear") } else { think("what else blocks the way") }' },
+	{ verbs: ['pick_up', 'go_to'], arc: 'if (pick_up(ItemA)) { go_to(PlaceA) } else { think("where else ItemA may be") }' },
+	{ verbs: ['remove', 'say'], arc: 'if (remove(ThingA)) { say("The way is clear") } else { think("what else blocks the way") }' },
 	{ verbs: [], arc: 'if (some(others)) { think("who came and what they want") }' },
 ];
 
@@ -388,8 +391,8 @@ function toolInstructions(verbs:VerbRegistry, tools:readonly ToolDef[], format:A
 		'Never guess a fact a tool can check. When a goal needs something this prompt does not say (who has it, where it is, what is in the way), call one tool, read its result, then call the next tool or act.',
 		'After an error or an empty result, change the query or the tool; never repeat a call.',
 		toolNames.includes('recall') && recallKnows && (schema
-			? `Example: your goal is to get Bread and you do not know who has it. Reply {"tool":"recall","query":"Bread"}; it says Baker has Bread at Bakery. Now emit the steps that go there and trade for it.`
-			: `Example: your goal is to get Bread and you do not know who has it. Call recall with "Bread"; it says Baker has Bread at Bakery. Now emit the arc that goes there and trades for it.`),
+			? `Example: your goal is to get ItemA and you do not know who has it. Reply {"tool":"recall","query":"ItemA"}; it says PersonA has ItemA at PlaceA. Now emit the steps that go there and trade for it.`
+			: `Example: your goal is to get ItemA and you do not know who has it. Call recall with "ItemA"; it says PersonA has ItemA at PlaceA. Now emit the arc that goes there and trades for it.`),
 		toolNames.includes('recall') && !recallKnows && lookOnce(verbs),
 	]);
 }
@@ -417,7 +420,7 @@ function emitSentence(format:ArcFormat, tools:boolean):string {
  * Arc text layout: a verb's steps in braces after its call, a tab deeper, with `}` alone. On one line a small model
  * miscounts a run of `)))))`, nests the next command inside the last, or ends the run with a Python-style `:`.
  */
-const BLOCK_LAYOUT = 'A verb that contains steps takes them after its call in { }, one per line a tab deeper, and } alone: when(isHurt(me)) { … }, if (watch) { … } else { … }. let name = step keeps its result for a later if (name). let Mill.sacks = Mill.sacks + 2 keeps a value on any name for later thoughts.';
+const BLOCK_LAYOUT = 'A verb that contains steps takes them after its call in { }, one per line a tab deeper, and } alone: when(isHurt(me)) { … }, if (watch) { … } else { … }. let name = step keeps its result for a later if (name). let PlaceA.count = PlaceA.count + 2 keeps a value on any name for later thoughts.';
 
 /**
  * Last in the prefix so a copied Example is valid Arc, with no trailing sentence. A commander is shown none: `command` is
@@ -425,7 +428,7 @@ const BLOCK_LAYOUT = 'A verb that contains steps takes them after its call in { 
  */
 function arcExample(verbs:VerbRegistry, format:ArcFormat, chain:boolean):string | false {
 	if (chain && !verbs.has('command')) {
-		return example(showArc('pick_up(Lantern) && give(item=Lantern, to=Player)', verbs, format));
+		return example(showArc('pick_up(ItemA) && give(item=ItemA, to=Player)', verbs, format));
 	}
 	return false;
 }
@@ -451,8 +454,8 @@ export function showArc(text:string, verbs:VerbRegistry, format:ArcFormat):strin
 
 function unnamedPlace(verbs:VerbRegistry):string {
 	const lines = [
-		verbs.has('go_to') ? 'is not reachable with go_to. Never go_to(trees).' : '',
-		verbs.has('wander') ? 'is reachable via wander(until). Write wander(until) as a program that is true when you are in that place: count, some, nearby, isFacing, isBehind, isLeft, isRight, &&, >. Leftover English is not a name. Never filter("trees") or trees.nearby().' : '',
+		verbs.has('go_to') ? 'is not reachable with go_to. Never go_to(somewhere).' : '',
+		verbs.has('wander') ? 'is reachable via wander(until). Write wander(until) as a program that is true when you are in that place: count, some, nearby, isFacing, isBehind, isLeft, isRight, &&, >. Leftover English is not a name. Never filter("things") or things.nearby().' : '',
 	].filter(Boolean);
 	return lines.length
 		? 'A spoken place that is not a Capitalized or *starred* name ' + lines.join(' It ')
@@ -610,7 +613,7 @@ export function volatileBlock(opts:{
 	lastResult?:ArcResult;
 	/** Articles for the names in a failed last result, shown under it. */
 	lastResultArticles?:string;
-	/** What it keeps with `let`, in its names (`Oakham.unrest = 4, Bram.traitor = true`): shown over its goals, so a later thought reads them. */
+	/** What it keeps with `let`, in its names (`PlaceA.count = 4, Bram.traitor = true`): shown over its goals, so a later thought reads them. */
 	kept?:string;
 	goals?:Pick<Goal, 'text' | 'priority'>[];
 	/** The quests it gives or is on, one per line (`withQuests`). */
@@ -880,7 +883,7 @@ export function reviseGoalsAsk(format:ArcFormat, maxGoals:number):string {
 	if (format === 'text') {
 		return `${lead}Leave set_identity out otherwise. Do not rewrite the role to summarize this moment. `
 			+ 'Reply with only Arc text, one verb per line: set_goal(goal, priority?) adds a goal, drop_goal(goal?) drops one (the last if none is named), finish_goal(goal?) ends one that is done, '
-			+ `set_identity(role?, traits?) changes who you are. Name every argument, as in set_goal(goal=Hold the bridge, priority=2). Reply with nothing if nothing changes. ${tail}`;
+			+ `set_identity(role?, traits?) changes who you are. Name every argument, as in set_goal(goal=what you want, priority=2). Reply with nothing if nothing changes. ${tail}`;
 	}
 	// Indented, as every nested example a model sees.
 	const reply = format === 'schema'
@@ -893,8 +896,8 @@ export function reviseGoalsAsk(format:ArcFormat, maxGoals:number):string {
 export function repeatOutputHint(times:number, format:ArcFormat = 'json'):string {
 	const n = times === 2 ? 'twice' : `${times} times`;
 	const emit = format === 'text'
-		? 'Emit a different Arc text now — no JSON, no prose. Names only, no coordinates.'
-		: 'Emit a different Arc JSON now — no prose. Names only, no coordinates. Close every brace.';
+		? `Emit a different Arc text now — no JSON, no prose. ${NAMES_OVER_NUMBERS}`
+		: `Emit a different Arc JSON now — no prose. ${NAMES_OVER_NUMBERS} Close every brace.`;
 	return `Same output again. You returned this exact output ${n} in a row. Stop. Do not return it again. ${emit}`;
 }
 
@@ -932,8 +935,8 @@ export function arcRepairHint(fault:string, format:ArcFormat = 'json', tools:str
 	const name = asVerb?.[1];
 	const schema = format === 'schema';
 	const emit = format === 'text'
-		? `Emit only one valid Arc text now — no JSON, no prose. Names only, no coordinates.`
-		: `Emit only one valid Arc JSON now — no prose. Names only, no coordinates. Close every brace.`;
+		? `Emit only one valid Arc text now — no JSON, no prose. ${NAMES_OVER_NUMBERS}`
+		: `Emit only one valid Arc JSON now — no prose. ${NAMES_OVER_NUMBERS} Close every brace.`;
 	if (name && tools.includes(name)) {
 		return schema
 			? `${name} is a tool, not a verb. Reply {"tool":"${name}", …its arguments} to use it. Never put it in the steps. Keep this conversation. ${thenEmit(format)}`
@@ -1054,6 +1057,7 @@ Goal: what you were after
 Did: what you did and how it went
 Learned: what you found out
 Next: what to do or avoid next
+Say what you did and found out about the world, never how you wrote a step (no arg syntax, no formats).
 Reply with only that, as {"text": "…"}.`;
 
 /** The question a thought that starts anew puts to its summary, which stands as its own answer. */
@@ -1087,7 +1091,7 @@ export function toolResultHint(name:string, result:string, last:boolean, compact
 		return last ? `${answer}\nThat was your last lookup; reply with the steps now.` : answer;
 	}
 	const next = last ? 'That was your last lookup; reply with the steps now.' : 'Look up something else, or reply with the steps.';
-	return `${answer}\n${next} Names only, no coordinates.`;
+	return `${answer}\n${next} ${NAMES_OVER_NUMBERS}`;
 }
 
 /** Follow-up after a say arc whose audience is out of range. Speech did not happen. */
@@ -1126,6 +1130,6 @@ export function thinkOnHint(format:ArcFormat):string {
 
 function thenEmit(format:ArcFormat):string {
 	return format === 'text'
-		? 'Then emit only one valid Arc text — no JSON, no prose. Names only, no coordinates.'
-		: 'Then emit only one valid Arc JSON — no prose. Names only, no coordinates. Close every brace.';
+		? `Then emit only one valid Arc text — no JSON, no prose. ${NAMES_OVER_NUMBERS}`
+		: `Then emit only one valid Arc JSON — no prose. ${NAMES_OVER_NUMBERS} Close every brace.`;
 }

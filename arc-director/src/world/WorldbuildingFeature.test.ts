@@ -773,7 +773,7 @@ describe('WorldbuildingFeature', () => {
 		assert.equal((await run('move(Lamp2, from=Lamp2)')).status, 'ok', 'it keeps nothing off itself');
 		assert.equal((await run('move(Lamp3, from=Lamp1, toward=east, distance=2, force=true)')).status, 'ok');
 		assert.deepEqual(at('Lamp3'), [2, 0], 'one forced goes exactly where asked');
-		assert.equal(reason(await run('move(Lamp3, from=Lamp1, force=true)')), 'on Lamp1: a Lamp can\'t stand on Lamp1 (change from=)');
+		assert.equal(reason(await run('move(Lamp3, from=Lamp1, force=true)')), 'on Lamp1: a Lamp can\'t stand on Lamp1; against=[Lamp1, side] puts it touching that side (change from=)');
 		assert.deepEqual(at('Lamp3'), [2, 0], 'but never over another');
 		assert.equal(reason(await run('spawn(Lamp, count=2, from=Well, force=true)')), 'force places one thing: leave out count');
 		// A scatter draws its spots again until they stand apart.
@@ -788,10 +788,10 @@ describe('WorldbuildingFeature', () => {
 		await run('spawn(Lamp, from=Well)');
 		// A thing drawn as a box goes exactly there, or nowhere.
 		const near = (force:string):string => `spawn(Lamp, svg="<rect x='2' y='0' width='1' height='1'/>"${force})`;
-		assert.equal(reason(await run(near(''))), 'Lamp: too close to Lamp1, so it was not placed: against=[Lamp1, side] puts it touching that side, force=true puts it there anyway');
+		assert.equal(reason(await run(near(''))), 'Lamp: too close to Lamp1, so it was not placed: against=[Lamp1, side] puts it touching that side, force=true puts it there anyway (change svg=)');
 		assert.equal(reason(await run(near(', as=Near, force=true'))), 'made Near');
 		assert.deepEqual(at('Near'), [2.5, 0.5]);
-		assert.equal(reason(await run('spawn(Lamp, svg="<rect x=\'-0.5\' y=\'-0.5\' width=\'1\' height=\'1\'/>")')), 'Lamp: on Lamp1: a Lamp can\'t stand on Lamp1 (change svg=)');
+		assert.equal(reason(await run('spawn(Lamp, svg="<rect x=\'-0.5\' y=\'-0.5\' width=\'1\' height=\'1\'/>")')), 'Lamp: on Lamp1: a Lamp can\'t stand on Lamp1; against=[Lamp1, side] puts it touching that side (change svg=)');
 	});
 
 	it('stands nothing in what keeps it off, and resizes what has a size alone, width and depth together', async () => {
@@ -801,7 +801,7 @@ describe('WorldbuildingFeature', () => {
 		assert.equal(reason(await run('spawn(Shed, in=Hall1)')), 'Shed: a Shed can\'t stand in Hall1 (change in=)');
 		assert.equal((await run('spawn(Chest, in=Hall1)')).status, 'ok', 'what it does not keep off stands in it');
 		assert.equal(reason(await run('move(Hall1, width=4, depth=4)')), 'Hall1 has no size to change');
-		assert.equal(reason(await run('move(Field, width=4)')), 'width and depth go together, both in cells');
+		assert.equal(reason(await run('move(Field, width=4)')), 'width and depth go together, both in paces');
 	});
 
 	it('slides a thing that would cut the way across it, front to back, to where it leaves one', async () => {
@@ -920,6 +920,16 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual(notes, ['Bench1: cuts through Jammed', 'Lid: ', 'Jammed: cuts through Bench1', 'Beside: ']);
 	});
 
+	it('tells its maker how much of what it put down stands on ground its kind does not fit on, and where', async () => {
+		const fitsOn = (ground:string):boolean => ground !== 'water';
+		const { run, craft } = await meadow(undefined, { kinds: { ShoreWall: { type: 'thing', runsThrough: true, fitsOn }, Hut: { type: 'thing', fitsOn } } });
+		Object.assign(craft, { getGround: ([x]:Vec) => (x! > 2 ? 'water' : 'meadow') });
+		assert.equal(reason(await run('spawn(ShoreWall, through=["Well.west4", "Well.east4"])')), 'made ShoreWall1 (2 of its 9 paces are on water, at its east end)');
+		assert.equal(reason(await run('spawn(Hedge, through=["Well.west4", "Well.east4"])')), 'made Hedge1', 'a kind with no fitsOn stands anywhere');
+		assert.equal(reason(await run('spawn(Hut, from=Well, toward=west, distance=5)')), 'made Hut1');
+		assert.equal(reason(await run('move(Hut1, from=Well, toward=east, distance=8)')), '5 of its 5 parts are on water', 'told of a move too, and of all of it');
+	});
+
 	it('turns what it puts down to face sides, things, a turn from them, or its back to a thing', async () => {
 		const { run, craft } = await meadow();
 		const way = (id:string) => craft.facings.get(id)?.map((v) => round(v, 2) + 0);
@@ -975,7 +985,7 @@ describe('WorldbuildingFeature', () => {
 		const section = director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section;
 		assert.equal(section, [
 			'Places and things: Field (a lot); Keep (a lot, 40 paces east of Field); Gate (a landmark, 14 paces southwest of Field); Hall (a room, 5 paces north of Keep)',
-			'Points (a point is a place on the ground, named by its paces from a thing or a spot): Barn.north3 is 3 paces north of Barn, Barn.north3_east3 is 3 north and 3 east of it, Well.south2_west4 is 2 south and 4 west of Well. Any thing, any numbers.',
+			'Points (a point is a place on the ground, named by its paces from a thing or a spot): ThingA.north3 is 3 paces north of ThingA, ThingA.north3_east3 is 3 north and 3 east of it, ThingB.south2_west4 is 2 south and 4 west of ThingB. Any thing, any numbers.',
 			'spawn puts it exactly where its args say, at once: no one needs to carry or place it there.',
 			'Kinds you can spawn (what each takes):',
 			'- Bench',
@@ -986,8 +996,8 @@ describe('WorldbuildingFeature', () => {
 			'- Villager (a character): one of the village; takes role, traits, backstory, feeling, carrying',
 			'- Tree: age 1 to 300, size small|large',
 			'- Guard (a character)',
-			'Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name (a cabin is a House) and say what you made; if none is, say so and build nothing.',
-			'To put something exactly where it goes, first work it out as SVG from the map, as a coder would: a path d for what runs along a shape (a wall, a road), a <rect> for anything else; then put it in spawn\'s svg arg.',
+			'Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name and say what you made; if none is, say so and build nothing.',
+			'To put something exactly where it goes, first work it out as SVG from the map, as a coder would: a path d for what runs along a shape, a <rect> for anything else; then put it in spawn\'s svg arg.',
 		].join('\n'));
 		assert.equal(director.getDials()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section, [
 			'Dials you can tune (now, and what each takes; watches read them by name):',

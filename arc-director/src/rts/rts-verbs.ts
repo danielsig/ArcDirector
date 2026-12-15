@@ -16,7 +16,7 @@ export const STOCK_RTS_VERBS = [...STOCK_ECONOMY_VERBS, ...STOCK_UNIT_VERBS, ...
 export type StockRTSVerb = (typeof STOCK_RTS_VERBS)[number];
 
 export const STOCK_RTS_VERB_DEFS = {
-	gather: { args: { from: 'string', by: 'expr?', workers: 'number?', drop_at: 'id?' }, help: 'from a node, or a resource (Wood) for the nearest of it; they carry it back until told otherwise', endless: true },
+	gather: { args: { from: 'string', by: 'expr?', workers: 'number?', drop_at: 'id?' }, help: 'from a node, or a resource by its name for the nearest of it; they carry it back until told otherwise', endless: true },
 	build: { args: { what: 'string', near: 'id?', count: 'number?', by: 'expr?', workers: 'number?' }, help: 'pays up front; near an unfinished one of it: helps build that' },
 	wall: { args: { from: 'id', to: 'id', what: 'string?', gates: 'number?', by: 'expr?', workers: 'number?' }, help: 'a line of wall from one place to the other, paid up front; gates: how many in it your side walks through' },
 	bridge: { args: { from: 'id', to: 'id', what: 'string?', by: 'expr?', workers: 'number?' }, help: 'a bridge over the water from one shore to the other, paid up front; it is built out from the near shore' },
@@ -31,7 +31,7 @@ export const STOCK_RTS_VERB_DEFS = {
 	patrol: { args: { to: 'id', focus: 'expr?' }, help: 'back and forth from here, fighting what it meets', endless: true },
 	garrison: { args: { in: 'id' }, help: 'a building or transport; stays inside until let out' },
 	unload: { args: { at: 'id?' }, help: 'a building or transport lets everyone out, at a place first if it moves' },
-	tribute: { args: { to: 'id', give: 'bundle' }, help: 'to an ally, as {"Gold":100}' },
+	tribute: { args: { to: 'id', give: 'bundle' }, help: 'to an ally, as {"ItemA":100}' },
 	staff: { args: { at: 'expr', workers: 'number?', by: 'expr?' }, help: 'puts workers on its jobs; workers=0 frees them' },
 	haul: { args: { what: 'string', from: 'id', to: 'id', by: 'expr?', workers: 'number?', keep: 'number?' }, help: 'carries it over and over; keep: stops once there are that many there' },
 } as const satisfies Record<StockRTSVerb, VerbDef>;

@@ -22,7 +22,7 @@ import { ABSENT, ExprError, SampleCache, type Catalog, type NativeFn, type Strin
 import { evaluateWho, lawMatches } from '../collective/who.js';
 import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcSession, type LastChoice } from '../arc/run.js';
 import { PriorityMindQueue, type MindQueue, type ThoughtReason, type ThoughtRow } from '../think/queue.js';
-import { callEach, type ArcRunnerSpec, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type VerbCall, type VerbHandler } from './director-types.js';
+import { callEach, type ArcRunnerSpec, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type RunnerCall, type VerbHandler } from './director-types.js';
 import { ModelRegistry, type LiveModel } from './model-registry.js';
 import { ModelRole } from './ModelRole.js';
 import type { ModelProvider } from './ModelProvider.js';
@@ -116,7 +116,7 @@ export type DirectorFields<TCtx> = {
 /** What each `on*` added, by the method's name, in order: every one is called. */
 type Listeners<TCtx> = {
 	onLog:((entry:DirectorLog)=>void)[];
-	onStep:((call:VerbCall<TCtx>, result:ArcResult)=>void)[];
+	onStep:((call:RunnerCall<TCtx, Character<TCtx>>, result:ArcResult)=>void)[];
 	onThought:((event:ThoughtEvent)=>void)[];
 	onAbortArc:((id:string)=>void)[];
 	onCommanderVacant:((collective:Collective<TCtx>, character:Character<TCtx>)=>void)[];
@@ -372,7 +372,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/**
-	 * The feature of `type` on this director, if any: Kindling's `getComponent`. For a game's own: a built-in
+	 * The feature of `type` on this director, if any, as a component of it is found. For a game's own: a built-in
 	 * has its `get*` shortcut (`getSight()`), typed with this director's context.
 	 */
 	public getFeature<F>(type:abstract new (...args:never[])=>F):F | undefined {
@@ -694,7 +694,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** What runs a verb that nothing else handles, for a character: one handler, since it answers how the step went. */
-	public onVerb(fn:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>>):this {
+	public onVerb(fn:VerbHandler<TCtx, Character<TCtx>>):this {
 		this._dispatcher.catchAll = fn;
 		return this;
 	}
@@ -706,7 +706,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** After a host verb a character runs resolves. `say` does not come through here. Each call adds a listener. */
-	public onStep(fn:(call:VerbCall<TCtx>, result:ArcResult)=>void):this {
+	public onStep(fn:(call:RunnerCall<TCtx, Character<TCtx>>, result:ArcResult)=>void):this {
 		this._listeners.onStep.push(fn);
 		return this;
 	}

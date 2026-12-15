@@ -14,7 +14,7 @@ export const DEFAULT_MENTION_CAP = 2;
 const MENTION_REPEAT = 5;
 /** `recall`'s description where the world has articles, for a mind with `verbs`. */
 function knowledgeRecall(verbs:{ has(name:string):boolean }):string {
-	return `Search what you remember (what you were told, saw, or did) and what you know of the world (places, items, people, who sells or makes what, how things work). Query a name or keyword your goal needs (Bread, Gate), or a plain word (trees, house) to learn its Capitalized name. Empty query lists the topics you know. It answers any question. If it finds nothing, ${nothingFoundThen(verbs)}.`;
+	return `Search what you remember (what you were told, saw, or did) and what you know of the world (places, items, people, who sells or makes what, how things work). Query a name or keyword your goal needs (ItemA, PlaceA), or a plain word to learn its Capitalized name. Empty query lists the topics you know. It answers any question. If it finds nothing, ${nothingFoundThen(verbs)}.`;
 }
 
 /** What `withKnowledge` takes. */

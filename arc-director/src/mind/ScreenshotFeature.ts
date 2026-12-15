@@ -104,7 +104,7 @@ export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
 				const own = Object.fromEntries(Object.keys(this._options.args ?? {}).flatMap((name) => (row[name] === undefined ? [] : [[name, row[name]]])));
 				const picture = view && await this._options.shoot({ ...view, args: own });
 				return picture ? new ShownAnswer({ ok: true }, [
-					{ type: 'text', text: 'The world from above. Names are not drawn; judge by shapes.' },
+					{ type: 'text', text: 'Your own view of the world from above, for you alone. Names are not drawn; judge by shapes.' },
 					{ type: 'image_url', image_url: { url: picture } },
 				]) : { error: 'nothing to see' };
 			},

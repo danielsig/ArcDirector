@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import {
 	BoxCollider,
-	lerpAngle,
 	Light as KindlingLight,
 	MeshRenderer,
 	Rigidbody,
@@ -618,7 +617,8 @@ export class FollowCamera extends Component {
 			this.minDistance,
 			this.maxDistance,
 		);
-		this.yaw = lerpAngle(this.yaw, this.orbitYaw, 1 - Math.exp(-this.easeBehind * dt));
+		// The look turns as far as the mouse did, never the short way round: a fast whole turn is a whole turn.
+		this.yaw += (this.orbitYaw - this.yaw) * (1 - Math.exp(-this.easeBehind * dt));
 		this.place();
 	}
 

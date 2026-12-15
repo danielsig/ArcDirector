@@ -26,7 +26,7 @@ export const LAND_VERBS:readonly string[] = ['zone', On.Road, On.River];
 const SHOWN = 24;
 
 /** What `border=` takes when nothing says: `cliff` only where a kind has an `elevation`. */
-const BORDERS:readonly string[] = ['wall', 'fence', Border.Cliff];
+const BORDERS:readonly string[] = [Border.Cliff];
 
 /** Paces round a road's or a river's line that the host may draw it over. */
 const LINE_REACH = 8;
@@ -53,7 +53,7 @@ const PIN = /^Pin\d+$/;
 /** The land plan's settings for a director (`withWorldbuilding`'s `land`), and how a gamemaster is told of it. */
 export interface LandSurveyOptions extends LandOptions {
 	/**
-	 * What `border=` takes, as the host draws it. Default `wall`, `fence` and `cliff`. `cliff` is offered only where a
+	 * What `border=` takes, as the host draws it. Default `cliff` alone, which is offered only where a
 	 * kind has an `elevation`, and goes only round such a kind.
 	 */
 	borders?:readonly string[];
@@ -142,21 +142,28 @@ export class LandSurvey implements GroundNames {
 	public verbDefs():{ [verb:string]:VerbDef } {
 		return {
 			zone: {
-				args: { name: 'string', kind: 'string', at: 'string[]', size: 'string?', in: 'string?', border: 'string?' },
-				help: `lays out land of a kind, grown from each at= place (a list grows one zone across them); size: ${this.sizeHelp()}; in=a zone it is a district of, grown inside it${this.borderHelp()}: zone(Oakham, kind=town, at=StoneFord, size=medium, border=wall); zone(Greenwood, kind=forest, at=[OakHollow, BirchGlade], size=large); zone again by its name moves it`,
+				args: { name: 'string', kind: 'string', at: 'string[]', size: 'string?', in: 'string?', ...this.borders().length > 0 ? { border: 'string?' } : {} },
+				help: `lays out land of a kind, grown from each at= place (a list grows one zone across them); size: ${this.sizeHelp()}; in=a zone it is a district of, grown inside it${this.borderHelp()}: ${this.zoneExamples().join('; ')}; zone again by its name moves it`,
 				channels: Channel.None,
 			},
 			road: {
 				args: { a: 'string', b: 'string' },
-				help: 'a road between two places; through a border it makes a gate, across a river a bridge: road(Oakham, Greenwood)',
+				help: 'a road between two places; through a border it makes a gate, across a river a bridge: road(ZoneA, ZoneB)',
 				channels: Channel.None,
 			},
 			river: {
 				args: { a: 'string', b: 'string', past: 'string?' },
-				help: 'a river from where it rises to where it ends; both ends run on to water or off the land; past=a place it runs through on the way: river(Greenwood, Lake, past=Oakham)',
+				help: 'a river from where it rises to where it ends; both ends run on to water or off the land; past=a place it runs through on the way: river(ZoneA, ZoneB, past=PlaceA)',
 				channels: Channel.None,
 			},
 		};
+	}
+
+	/** `zone` called with the game's own kinds and borders: at one place with a border, and across two. */
+	private zoneExamples():string[] {
+		const [first = 'kind', second = first] = Object.keys(this._options.kinds ?? {});
+		const [border] = this.borders();
+		return [`zone(ZoneA, kind=${first}, at=PlaceA, size=medium${border ? `, border=${border}` : ''})`, `zone(ZoneB, kind=${second}, at=[PlaceB, PlaceC], size=large)`];
 	}
 
 	/**
@@ -353,7 +360,7 @@ export class LandSurvey implements GroundNames {
 		return `${runs.join(', ')}${stock}${square ? `; ${square.name} a ${square.fill}` : ''}`;
 	}
 
-	/** `RiverBank (flat, river, level 2, in Oakham), 30 paces south of you: Ford north, Ridge east`: `site` by `name`, its ground, how far it is (`away`), and those of `ids` beside it. */
+	/** `SpotA (flat, river, level 2, in ZoneA), 30 paces south of you: SpotB north, SpotC east`: `site` by `name`, its ground, how far it is (`away`), and those of `ids` beside it. */
 	private siteLine(site:LandSite, ids:ReadonlySet<number>, name:(id:number)=>string, away = ''):string {
 		const holder = this.holderOf(site);
 		const { facts: ground, height } = this.groundOf(site.id);
@@ -368,7 +375,7 @@ export class LandSurvey implements GroundNames {
 		const ids = new Set(shown.filter((site) => numbers.has(site.id) || this._names.has(site.id)).map((site) => site.id));
 		const used = [...this._plan.zones.map((zone) => zone.name), ...shown.flatMap((site) => this._names.get(site.id) ?? [])];
 		return [
-			`Name these spots of a land for its map. Each name is two English words written as one, each word starting with a capital letter (RiverBank, DeepForest, SandyCoast), that fit the spot's ground and what lies next to it. Make every name easy to tell from the others, with no digits${used.length > 0 ? `, and use none of these names, which are taken: ${used.join(', ')}` : ''}.`,
+			`Name these spots of a land for its map. Each name is two English words written as one, each word starting with a capital letter (LikeThis), that fit the spot's ground and what lies next to it. Make every name easy to tell from the others, with no digits${used.length > 0 ? `, and use none of these names, which are taken: ${used.join(', ')}` : ''}.`,
 			...fresh.map((site) => this.siteLine(site, ids, (id) => numbers.get(id) ?? this._names.get(id)!)),
 			`Reply with only the ${fresh.length} names, in this order, as {"names": ["…", "…"]}.`,
 		].join('\n');
@@ -436,7 +443,7 @@ export class LandSurvey implements GroundNames {
 			return `no size ${size}: ${orList(sizes)}`;
 		}
 		if (str(args.border) && !borders.includes(String(args.border))) {
-			return `no border ${String(args.border)}: ${orList(borders)}`;
+			return borders.length > 0 ? `no border ${String(args.border)}: ${orList(borders)}` : 'border= is not for this land: leave it out';
 		}
 		if (args.border === Border.Cliff && !kind.elevation) {
 			return `border=cliff goes only round a kind that stands above or below the land round it: ${orList(this.steppedKinds())}`;

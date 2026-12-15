@@ -65,14 +65,14 @@ function identLookup(name:string, ctx:EvalCtx):ExprVal {
 	if (leftover) {
 		throw new ExprError(leftover);
 	}
-	// An ID that is nothing in the world but has values kept on it: `Oakham.unrest`.
+	// An ID that is nothing in the world but has values kept on it: `PlaceA.count`.
 	const kept = ctx.catalog.kept && Object.hasOwn(ctx.catalog.kept, name) ? { kind: 'entity' as const, value: { id: name, tags: [] } } : undefined;
 	return inferTypeList(name, ctx) ?? kept ?? ABSENT;
 }
 
 /**
- * A value its runner keeps as `id`'s `name` (`let Oakham.unrest = 3`), if it keeps one. A thing is kept by its id, so a
- * text that is the id of a thing where it stands reads as that thing (`let Oakham.lord = Rolf`, `Oakham.lord is Rolf`).
+ * A value its runner keeps as `id`'s `name` (`let PlaceA.count = 3`), if it keeps one. A thing is kept by its id, so a
+ * text that is the id of a thing where it stands reads as that thing (`let PlaceA.owner = PersonA`, `PlaceA.owner is PersonA`).
  */
 function keptField(id:string, name:string, ctx:EvalCtx):ExprVal | undefined {
 	const value = ctx.catalog.kept?.[id]?.[name];

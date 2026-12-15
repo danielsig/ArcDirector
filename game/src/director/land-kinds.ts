@@ -1,4 +1,4 @@
-import type { LandKind, LandSurveyOptions } from 'arc-director';
+import { Border, type LandKind, type LandSurveyOptions } from 'arc-director';
 import { tileOf } from '../world/decode-glyph-chunk';
 import type { Tile } from '../world/demo-chunk';
 import { BEYOND } from '../world/GlyphTerrain';
@@ -34,4 +34,4 @@ export const LAND_KINDS:{ readonly [kind:string]:DemoLandKind } = {
 export const LINE_WIDTH = 3;
 
 /** The land plan of a scene whose gamemaster lays out land. */
-export const DEMO_LAND:LandSurveyOptions = { kinds: LAND_KINDS, factWords: { coast: 'the coast' }, lineWidth: LINE_WIDTH };
+export const DEMO_LAND:LandSurveyOptions = { kinds: LAND_KINDS, borders: ['wall', 'fence', Border.Cliff], factWords: { coast: 'the coast' }, lineWidth: LINE_WIDTH };

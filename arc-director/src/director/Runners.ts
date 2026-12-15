@@ -630,7 +630,7 @@ export class Runners<TCtx> {
 			execute: async (step, ctx, signal) => dispatcher.dispatch(runner(), step, ctx, signal),
 			abortArc: (id) => director.abortArc(id),
 			cooldown: spec.cooldown ?? this.cooldown,
-			goTo: (target, opts) => dispatcher.goTo(runner().id, 'go_to', { target }, opts),
+			move: (to, verb, opts) => dispatcher.move(runner().id, verb, to, opts),
 			aimGroup: (step) => dispatcher.aimGroup(runner(), step),
 			walkToGroup: (verb, ids, opts) => worldVerbs.walkToGroup(runner(), verb, ids, opts),
 			getRequiredChannels: (step) => internalsOf(director).features.flatMap((feature) => feature.getRequiredChannels(runner(), step)),

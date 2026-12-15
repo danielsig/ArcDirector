@@ -1070,7 +1070,7 @@
 		},
 		{
 			"text": "choose(a=wait())",
-			"error": "choose needs a goal: choose(\"hold the gate\", name=arc, …)"
+			"error": "choose needs a goal: choose(\"what to settle\", name=arc, …)"
 		},
 		{
 			"text": "choose(\"hold\")",
@@ -1983,7 +1983,7 @@
 		},
 		{
 			"text": "command(units.filter(\"Archers\")) {\n\tinstead {\n\t\tgo_to(Gate)\n\t}\n}",
-			"error": "orders already replace what units do: write command(Archers) { … } without instead"
+			"error": "orders already replace what units do: write command(GroupA) { … } without instead"
 		},
 		{
 			"text": "loop {\n\tinstead {\n\t\tgo_to(Gate)\n\t}\n}",

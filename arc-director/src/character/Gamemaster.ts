@@ -73,7 +73,7 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 		return true;
 	}
 
-	public get embodied():boolean {
+	public get embodied():false {
 		return false;
 	}
 

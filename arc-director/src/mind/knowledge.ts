@@ -8,7 +8,7 @@ import type { SeenObject } from '../perception/perception-types.js';
 import { nothingFoundThen } from './prompt.js';
 
 export type KnowledgeEntry = {
-	/** Capitalized name used in arcs (`Tree`, `Cottage`). */
+	/** Capitalized name used in arcs (`Tree`, `ThingA`). */
 	name:string;
 	/** Leftover or spoken English (`trees`, `house`, `forest`). */
 	aliases?:string[];

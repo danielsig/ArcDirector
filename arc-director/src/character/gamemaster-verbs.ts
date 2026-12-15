@@ -4,7 +4,7 @@ import type { VerbDef, VerbSpec } from '../arc/stock-verbs.js';
 /** Verbs a runner with authority over others runs (a gamemaster above all): what it tells them, and its scripts. */
 export const STOCK_GAMEMASTER_VERB_DEFS = {
 	tell: { args: { who: 'expr', text: 'text' }, help: 'they learn it and decide for themselves what to do', channels: Channel.None },
-	transfer: { args: { from: 'id', to: 'id', give: 'bundle' }, help: 'an offer taken at once, from anyone to anyone: transfer(from=Sheriff, to=Player, give={"gold":100})', channels: Channel.None, impact: 0.8 },
+	transfer: { args: { from: 'id', to: 'id', give: 'bundle' }, help: 'an offer taken at once, from anyone to anyone: transfer(from=PersonA, to=Player, give={"ItemA":3})', channels: Channel.None, impact: 0.8 },
 	script: { args: { name: 'law', arc: { kind: 'arc', not: ['law', 'script'] } }, help: 'runs its steps over and over, beside all else, until unscript', channels: Channel.None },
 	unscript: { args: { name: 'law' }, help: 'stops that script', channels: Channel.None },
 	// Written `def fetch(item) { … }` or `def threats = …`; `arc-parse.ts` reads that form.
@@ -17,7 +17,7 @@ export const STOCK_GAMEMASTER_VERB_DEFS = {
  */
 export const AS_GAMEMASTER:{ readonly [verb:string]:(spec:VerbSpec)=>VerbDef } = {
 	command: (spec) => ({ ...spec, args: { ...spec.args, arc: { kind: 'arc', not: ['command'] } }, isRootOnly: false }),
-	tag: (spec) => ({ ...spec, help: 'a label on whomever who picks, the Player too: units.filter("Guild") picks them, u is "Guild" reads it' }),
+	tag: (spec) => ({ ...spec, help: 'a label on whomever who picks, the Player too: units.filter("TagA") picks them, u is "TagA" reads it' }),
 	untag: (spec) => ({ ...spec, help: 'takes that label off' }),
 };
 

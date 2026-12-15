@@ -4,6 +4,7 @@ import type { MindEvent } from '../mind/mind-types.js';
 import type { Arc, ArcResult } from '../arc/arc-types.js';
 import { lawGroup, type Law, type LawSpec } from '../arc/laws.js';
 import { hand } from '../internals.js';
+import type { Destination, MoveOpts } from '../world/mover.js';
 import { ArcRunner, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } from './arc-runner.js';
 
 /**
@@ -130,8 +131,17 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 		return this._mind ? this : this._collective;
 	}
 
-	public get embodied():boolean {
+	public get embodied():true {
 		return true;
+	}
+
+	/**
+	 * Moves its body to `to`, for `verb` (how those bound for the same target share it goes by the verb): until in reach
+	 * of a target, followed as it moves, or at a point. A new move replaces the one under way. A verb's handler moves the
+	 * one running it with {@link goTo}, which ends with its step.
+	 */
+	public move(to:Destination, verb = 'go_to', opts?:MoveOpts):Promise<ArcResult> {
+		return this.walk(to, verb, opts) ?? Promise.resolve({ status: 'failed', verb, reason: 'cannot move' });
 	}
 
 	/** In a collective, its laws live there as its own: `flee` is kept as `Tom.flee` and reaches only it. */

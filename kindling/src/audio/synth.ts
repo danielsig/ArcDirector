@@ -684,6 +684,32 @@ export type LoopNodes = {
 	stop:(when:number)=>void;
 };
 
+/** The low-pass, in Hz, that rounds a swell's rise: about a second, as a wave builds before it breaks. */
+const SWELL_RISE_HZ = 0.5;
+
+/**
+ * `level` made to swell every `seconds`: from its value, a falling ramp turned over, so each swell builds up and dies
+ * away. Gives the ramp's oscillator; what it made joins `nodes`.
+ */
+function swellOf(ctx:AudioContext, level:AudioParam, seconds:number, nodes:AudioNode[]):OscillatorNode {
+	const full = level.value;
+	level.value = full / 2;
+	const ramp = ctx.createOscillator();
+	ramp.type = 'sawtooth';
+	ramp.frequency.value = 1 / seconds;
+	const smooth = ctx.createBiquadFilter();
+	smooth.type = 'lowpass';
+	smooth.frequency.value = SWELL_RISE_HZ;
+	const depth = ctx.createGain();
+	depth.gain.value = -full / 2;
+	ramp.connect(smooth);
+	smooth.connect(depth);
+	depth.connect(level);
+	ramp.start();
+	nodes.push(ramp, smooth, depth);
+	return ramp;
+}
+
 /** Looping filtered-noise bed (`crackle` layers loop their pops instead). Two detuned copies hide the buffer seam. */
 export function startLoopLayers(
 	ctx:AudioContext,
@@ -704,6 +730,9 @@ export function startLoopLayers(
 		mix.gain.value = gain * (layer.gain ?? 1);
 		mix.connect(dest);
 		nodes.push(mix);
+		if (layer.swell) {
+			oscs.push(swellOf(ctx, mix.gain, layer.swell, nodes));
+		}
 		for (const rate of [0.89, 1.12]) {
 			const src = ctx.createBufferSource();
 			src.buffer = crackle ? crackleBuffer(ctx, layer.rate ?? 40) : noise;

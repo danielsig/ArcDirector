@@ -61,7 +61,7 @@ export interface SimulationOptions<TCtx = unknown> {
 	/** The game's stages. */
 	world?:WorldSim<TCtx>;
 	/**
-	 * By verb: handed what a step would make (`Verbs.add`'s `makes`, else its args), the trial it must pass, or none.
+	 * By verb: handed what a step would make (`Verbs.add`'s `makes`, else its args), the trial it must pass, or none. A step that would make nothing (refused) is not tried.
 	 * `{ forge: (sword:Sword) => ({ template: 'arena', runs: 5, setup: { red: { carrying: sword } } }) }`.
 	 */
 	on?:{ readonly [verb:string]:(made:never, call:RunnerCall<TCtx>)=>SimCall | undefined };
@@ -125,7 +125,9 @@ export class SimulationFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!call || 'status' in call) {
 			return undefined;
 		}
-		const asked = on(this.director.verbs.madeBy(call) as never, call);
+		// A step that would be refused makes nothing to try.
+		const made = this.director.verbs.madeBy(call);
+		const asked = made === undefined ? undefined : on(made as never, call);
 		if (!asked || signal.aborted) {
 			return undefined;
 		}

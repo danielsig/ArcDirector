@@ -88,6 +88,8 @@ export interface Made extends Outcome {
 	note?:NamingText;
 	/** The name of what it made, where that is not the name it was given: rooms built into a building already there are the building's. */
 	id?:string;
+	/** The points it was laid through, where those are not the points asked for: a world of cells lays a line through the middles of its cells. */
+	path?:readonly Vec[];
 }
 
 /** A place the gamemaster may name: a lot, a room, a landmark, with its size in cells where it has one. */
@@ -218,6 +220,24 @@ export interface ThingKind extends SpawnKind {
 	travel?:Travel;
 	/** Set when it does not stand on the ground as most things do: it is laid as the ground itself, or set in a wall. */
 	layer?:ThingLayer;
+	/**
+	 * Whether it may stand on `ground`, a word {@link Worldbuilding.getGround} answers (`ground !== 'water'`). Where `spawn`,
+	 * `move` or `copy` puts some of it on ground this refuses, the step still stands, and its maker is told how much and
+	 * where (`made ShoreWall (9 of its 27 paces are on water, at its northeast end)`). Default: any ground.
+	 */
+	fitsOn?:(ground:string)=>boolean;
+}
+
+/** The ground under a character standing there, as a change of it is weighed ({@link Worldbuilding.isReshaped}). */
+export interface StandingGround {
+	/** As {@link Worldbuilding.getGround} words it. */
+	ground:string;
+	/** As {@link Worldbuilding.getGroundFacts} counts it; 0 without. */
+	height:number;
+	/** As {@link Worldbuilding.canStandOn} says; true without. */
+	canStand:boolean;
+	/** How many steps out of it are open to them at all ({@link WorldRoutes.getPassage}); 0 in a world with no routes. */
+	waysOut:number;
 }
 
 /** What a line on the land is for: travel on foot (a road, a path), by boat (a river, a canal), or a way of the game's own. */
@@ -300,6 +320,17 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	 * one ahead, and what is next to each.
 	 */
 	getGround?(point:Vec):string | undefined;
+	/**
+	 * Whether character `who` can stand on `ground`, as {@link getGround} words it: a change that takes that from one
+	 * standing there reshapes the ground under them, which the judges of a reply are told. Default: any ground.
+	 */
+	canStandOn?(ground:string, who:string):boolean;
+	/**
+	 * Whether the ground under character `who` is another shape `after` a change than `before`, so the judges of a reply
+	 * are told: a game with smooth heights may let a small dent pass. Default: its height, whether it can stand there, or
+	 * how many steps out of it are open, changed.
+	 */
+	isReshaped?(before:StandingGround, after:StandingGround, who:string):boolean;
 	/**
 	 * What the ground is at `point` to the land plan: its height in levels as the host counts them, and the facts
 	 * a land kind's `needs` name (`flat`, `coast`), each said as a landmark's line says it (`Pin3 (flat, woods, level 2)`).

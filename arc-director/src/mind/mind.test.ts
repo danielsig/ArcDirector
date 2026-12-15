@@ -547,7 +547,7 @@ describe('Agent', () => {
 		assert.equal(seen[1].tools, undefined);
 		assert.match(last[2], /^That was not a valid Arc \(no lookups left: write the Arc without recall/);
 		assert.equal(last[2].includes('call them'), false, 'no tool is offered to call');
-		assert.match(last[3], /\(observe is a tool, not a function: write the expression itself, e\.g\. until=isNear\(me, Well, 3\)/);
+		assert.match(last[3], /\(observe is a tool, not a function: write the expression itself, e\.g\. until=isNear\(me, PlaceA, 3\)/);
 	});
 
 	it('runs a tool its reasoning wrote and never got to call, else asks once for the Arc, before it gives up', async () => {
@@ -2087,7 +2087,7 @@ describe('Agent', () => {
 		assert.equal(seen.length, 2, 'the goal pass, then the arc');
 		assert.equal(seen[0].responseFormat, undefined);
 		assert.match(chatContentText(seen[0].messages[1].content), /Reply with only Arc text, one verb per line: set_goal\(goal, priority\?\) adds a goal/);
-		assert.match(chatContentText(seen[0].messages[1].content), /Name every argument, as in set_goal\(goal=Hold the bridge, priority=2\)/);
+		assert.match(chatContentText(seen[0].messages[1].content), /Name every argument, as in set_goal\(goal=what you want, priority=2\)/);
 		assert.equal(chatContentText(seen[0].messages[1].content).includes('Emit JSON'), false);
 		assert.deepEqual(agent.persona.goals.map((goal) => goal.text), ['Go to the waterfall']);
 		assert.equal(agent.persona.goals[0].priority, 3);
@@ -2343,7 +2343,7 @@ describe('Agent', () => {
 			...featured(new TestMap({ EastGate: [3, 0], FarTower: [90, 0], Guard: [0, 0] }, { form: MapForm.SVG })),
 		}).mind!.tick(1);
 		assert.equal(calls, 2);
-		assert.match(shown, /Map \(SVG, exact/);
+		assert.match(shown, /Your own map, drawn for you alone: nobody sent it and nobody else sees it \(SVG, exact/);
 		assert.match(shown, /<path class="c3d6e34" fill-rule="evenodd" d="M /, 'the land traced, named by its color');
 		assert.match(shown, /<circle id="EastGate" cx="3" cy="0" r="0.5"\/>/, 'east is x');
 		assert.match(shown, /<circle id="you" /);
@@ -2451,6 +2451,16 @@ describe('Agent', () => {
 		}).mind!.tick(1);
 		assert.match(shown, /<path id="BentWall" class="wall" /);
 		assert.doesNotMatch(shown, /<circle id="BentWall"/, 'the wall is its path, not a dot at its middle');
+	});
+
+	it('draws a landmark with a line as the line it runs along on an SVG map, in place of its land', async () => {
+		const [W, G] = [0x7a7a7a, 0x3d6e34];
+		const draw = ():MapDrawing => ({ colors: [[W, W, W], [G, G, W], [G, G, W]], from: [0, 0], to: [3, 3], landmarks: [{ id: 'BentWall', symbol: 'W', kind: 'wall', spots: [[0.5, 0.5], [2.5, 2.5]], line: [[0.5, 0.5], [2.5, 0.5], [2.5, 2.5]] }], kinds: { [W]: 'wall', [G]: 'grass' } });
+		const map = new TestMap({ Guard: [0, 0], BentWall: [1.5, 1.5] }, { form: MapForm.SVG, draw });
+		const mind = soloCharacter<Ctx>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(goToNamedInteractable()), ...stockVerbs(), context: () => ({ paragraph: paragraph() }), model: 'fake', ...featured(map) }).mind!;
+		const { svg } = (await map.svgLook(mind, 1))!;
+		assert.match(svg, /<path id="BentWall" class="wall" d="M 0.5 0.5 L 2.5 0.5 L 2.5 2.5"\/>/);
+		assert.doesNotMatch(svg, /id="BentWall"[^>]*fill-rule/, 'not the outline of its land');
 	});
 
 	it('runs see_map written as arc text as the tool call it meant, picture and all', async () => {
@@ -2905,7 +2915,7 @@ describe('Agent', () => {
 		assert.equal(users[0].includes('Your program'), false, 'nothing runs yet');
 		const before = aborted;
 		await agent.mind!.tick(2);
-		assert.match(users[1], /Your program, still running\. A reply that starts at the step marked ← now continues from there; nothing above it runs again\. A reply identical to what remains changes nothing \(or \{"steps":\[\{"verb":"pass"\}\]\}\)\. Other steps run after the program; a step marked ← now that never ends stops for them\.\nprogram\.arc \(running \d+s\)\n\{"steps":\[\{"verb":"go_to","target":"EastGate"\}\]\} \/\/ ← now, \d+s\nTo speak and keep it running, reply with only the say: \{"steps":\[\{"verb":"say","text":"…"\}\]\}\. A law, watch or remember runs beside it too\.\nTo drop it and do something else now, put the new steps in an instead step:\n\{"steps":\[\n\t\{"verb":"instead",\n\t\t"arc":\[\{"verb":"go_to","target":"Gate"\}\]\n\t\}\n\]\}\n\nThink in 5 sentences: what you want, what you know, and what is still missing\.$/, 'the think line comes last, just before the answer');
+		assert.match(users[1], /Your program, still running\. A reply that starts at the step marked ← now continues from there; nothing above it runs again\. A reply identical to what remains changes nothing \(or \{"steps":\[\{"verb":"pass"\}\]\}\)\. Other steps run after the program; a step marked ← now that never ends stops for them\.\nprogram\.arc \(running \d+s\)\n\{"steps":\[\{"verb":"go_to","target":"EastGate"\}\]\} \/\/ ← now, \d+s\nTo speak and keep it running, reply with only the say: \{"steps":\[\{"verb":"say","text":"…"\}\]\}\. A law, watch or remember runs beside it too\.\nTo drop it and do something else now, put the new steps in an instead step:\n\{"steps":\[\n\t\{"verb":"instead",\n\t\t"arc":\[\{"verb":"go_to","target":"PlaceA"\}\]\n\t\}\n\]\}\n\nThink in 5 sentences: what you want, what you know, and what is still missing\.$/, 'the think line comes last, just before the answer');
 		assert.deepEqual([agent.verb, walks, aborted], ['go_to', ['EastGate'], before], 'pass needs no body: the walk goes on, never stopped');
 		await agent.mind!.tick(3);
 		assert.deepEqual([walks, aborted], [['EastGate'], before], 'a step that needs the body waits for the walk under way');
@@ -3232,7 +3242,7 @@ describe('arcFormat schema', () => {
 		assert.equal(call.role, 'assistant');
 		assert.equal(chatContentText(call.content), recall('gate'));
 		assert.equal(answer.role, 'user');
-		assert.match(chatContentText(answer.content), /^recall: Nothing more on "gate" than what you see and hear above\..*\nLook up something else, or reply with the steps\. Names only/s, 'the fact it remembers is on screen already');
+		assert.match(chatContentText(answer.content), /^recall: Nothing more on "gate" than what you see and hear above\..*\nLook up something else, or reply with the steps\. Name things and places/s, 'the fact it remembers is on screen already');
 	});
 
 	it('tells the model when a lookup was its last', async () => {

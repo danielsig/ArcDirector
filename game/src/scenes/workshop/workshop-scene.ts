@@ -77,7 +77,6 @@ export const WORKSHOP:Scene = {
 	brief: `A blank slate. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and puts things down with spawn, move, copy and remove, and lays out towns, farms and forests with zone, road and river, by names, never numbers. It starts nothing unasked.`,
 	direct: (host, director) => {
 		const craft = new DemoWorldbuilding(host, ITEMS, WORKSHOP_TEMPLATES);
-		host.laidLand = () => craft.getLaidLand();
 		return director
 			// What the player can do with what is built (`playerKit`).
 			.withRPG({ ...BODY_VERBS, ...restVerbs(host), ...fightVerbs(host) })
@@ -87,7 +86,8 @@ export const WORKSHOP:Scene = {
 			.withDefaultKit({ verbs: [...GAME_VERBS, 'offer', 'take_quest', 'sit', 'sleep', 'attack', 'block', 'protect'] })
 			// The land round the meadow, laid out by zones on landmarks: towns, farms, forests.
 			.withWorldbuilding(craft, { land: DEMO_LAND })
-			.withReachability()
+			// A place the sea drowned (an edge, once the meadow is an island) is no place to reach.
+			.withReachability({ mustReach: (place) => !craft.isDrowned(place) })
 			.withDials((d) => craft.addDials(d))
 			// Its gamemaster is shown what it has most reason to look at, and the trees, rocks and pillars it does not notice
 			// once it asks after them.
@@ -103,7 +103,9 @@ export const WORKSHOP:Scene = {
 			// It knows the player's voice, so a request reads as the Player's.
 			// It thinks when spoken to, never on the timer, at the start or after what went well: idle, it would narrate and wait on nothing.
 			.addGamemaster('Gamemaster', { knows: { Player: true }, vantage: 'Player', mind: { rethinkingThreshold: 0, retrospectThreshold: 0, skipStart: true, skipStrategic: true }, identity: { role: 'Gamemaster of the workshop: you build what the player asks for, and have no body' } })
-			// Two judges besides the default Guard. A Verifier checks that what was asked is built, with a screenshot of the
+			// The Guard is told whose ground a part would reshape, and keeps it as it is.
+			.addGuard({ id: 'Guard', constraints: ['the ground under anyone standing on it is never reshaped, though it may come to look different'] })
+			// Two judges more. A Verifier checks that what was asked is built, with a screenshot of the
 			// world (for a model that sees) and the whole map at every check. A Reviewer then looks over the whole world, with
 			// the whole map and its own screenshots, since sight does not say what a thing stands in. The map gives the
 			// shapes and sizes that a picture leaves to the eye.

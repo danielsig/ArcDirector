@@ -18,7 +18,7 @@ import type { BuildStep, Made } from '../world/worldbuilding-types.js';
 import type { CriteriaVerdict } from '../judge/judge-types.js';
 import type { ArcDirector } from './ArcDirector.js';
 import type { ItemRow, ItemWords } from '../perception/carrying.js';
-import type { RunnerCall, VerbCall } from './director-types.js';
+import type { RunnerCall } from './director-types.js';
 import type { ModelChat } from './ModelSlots.js';
 
 /** What a feature's constructor hands the director that adds it: the one way to set its director. */
@@ -73,7 +73,7 @@ export interface HeldReply<TCtx> {
 	/** Its steps not started yet, as the parts that stand or fall apart (`replyUnits`): its units, then its body's chain. */
 	parts:readonly Arc[];
 	/** What the reviews before this one found, for those after to read: each adds its own (a simulation's report). */
-	notes:string[];
+	notes:NamingText[];
 	signal?:AbortSignal;
 }
 
@@ -94,7 +94,7 @@ export interface Change {
  * Something a director can do: hearing, talk, an RTS, a game's own. Added with `addFeature`, or a built-in by its
  * `with*` shortcut (`withMap`). Every hook is empty until a feature overrides it; the director calls each hook on
  * every feature, lowest `order` first, then in the order they were added. Hooks are synchronous but `prepare`, `review`
- * and `usesItem`, and each touches only its own feature's state. The shape of a Kindling `Component`: `getFeature` is `getComponent`.
+ * and `usesItem`, and each touches only its own feature's state.
  */
 export abstract class Feature<TCtx = unknown> {
 	private _director:ArcDirector<TCtx> | undefined;
@@ -347,7 +347,7 @@ export abstract class Feature<TCtx = unknown> {
 	 */
 	public buildEnded(builder:ArcRunner<TCtx>, steps:readonly BuildStep[]):void {}
 	/** `call`'s `use` of `item` on `target`, done by this feature in place of the game's `useItem`; none to leave it. The first feature that answers does it. */
-	public usesItem(call:VerbCall<TCtx>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
+	public usesItem(call:RunnerCall<TCtx, Character<TCtx>>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
 		return undefined;
 	}
 	/** What this feature says of `row` to `mind`, wherever it reads it (`withInventory`): its name, words on it, how to use it. */

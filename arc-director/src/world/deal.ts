@@ -122,7 +122,7 @@ export function settleDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, m
 }
 
 /**
- * Each `transfer(from=Sheriff, to=Player, give={"gold":100})`, by id, made at once, as an offer accepted the moment it
+ * Each `transfer(from=PersonA, to=Player, give={"ItemA":3})`, by id, made at once, as an offer accepted the moment it
  * is made: whole or not at all, refused only by the game's `validateTransfer` (no such gold, the payer locked in a
  * dungeon). A left-out `from` or `to` is nothing: the thing is made, or deleted. Written by `by`, each thing is the row of
  * `from`'s that its mind is shown under that name (`WorldVerbsFeature.rowOf`), else by type.

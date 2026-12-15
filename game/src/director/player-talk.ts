@@ -1,5 +1,5 @@
 import { distanceXZ, yawToForward, type GameObject } from '@arc-director/kindling';
-import { showNamingText, type ArcResult, type SpeechUtterance, type VerbCall, sameWords } from 'arc-director';
+import { showNamingText, type ArcResult, type SpeechUtterance, type RunnerCall, sameWords, type Character } from 'arc-director';
 import { sortBy, upperFirst } from 'arc-director/utils';
 import { HumanBody, Named, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
@@ -214,7 +214,7 @@ export function pushChat(host:GameHost, speaker:string, text:string, to?:string,
 }
 
 /** A successful verb aimed at another living character. `say` is already logged by talk. A walk is not chat. */
-export function noteAct(host:GameHost, call:VerbCall<CharacterCtx>, result:ArcResult):void {
+export function noteAct(host:GameHost, call:RunnerCall<CharacterCtx, Character<CharacterCtx>>, result:ArcResult):void {
 	if (result.status !== 'ok' || result.verb === 'say' || (result.verb ?? call.verb) === 'go_to') {
 		return;
 	}

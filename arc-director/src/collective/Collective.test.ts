@@ -16,7 +16,7 @@ import {
 } from '../perception/sight.js';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
-import type { CollectiveSpec, VerbCall } from '../director/director-types.js';
+import type { CollectiveSpec, RunnerCall } from '../director/director-types.js';
 import type { Collective, CollectiveJSON } from './Collective.js';
 import type { Law } from '../arc/laws.js';
 import { STOCK_COLLECTIVE_VERB_DEFS, STOCK_COLLECTIVE_VERBS } from './collective-verbs.js';
@@ -77,11 +77,11 @@ function kernels(hurt:Set<string> = new Set()) {
 }
 
 async function hiveOf(opts:{
-	calls?:VerbCall<Ctx>[];
+	calls?:RunnerCall<Ctx, Character<Ctx>>[];
 	hurt?:Set<string>;
 	slow?:boolean;
 	/** Calls that never finish on their own: still running however long a test takes to look, till they are stopped. */
-	hold?:(call:VerbCall<Ctx>)=>boolean;
+	hold?:(call:RunnerCall<Ctx, Character<Ctx>>)=>boolean;
 	kit?:{ verbs:string[] };
 	commander?:string;
 } = {}):Promise<ArcDirector<Ctx>> {
@@ -138,11 +138,11 @@ function hive(director:ArcDirector<Ctx>):Collective<Ctx> {
 async function hangingDawn():Promise<{
 	director:ArcDirector<Ctx>;
 	party:Collective<Ctx>;
-	calls:VerbCall<Ctx>[];
+	calls:RunnerCall<Ctx, Character<Ctx>>[];
 	pending:Promise<unknown>;
 	release:()=>void;
 }> {
-	const calls:VerbCall<Ctx>[] = [];
+	const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 	let release:()=>void = () => undefined;
 	const hang = new Promise<void>((resolve) => {
 		release = resolve;
@@ -242,7 +242,7 @@ describe('Collective chain', () => {
 	});
 
 	it('removeCharacter drops them from the roster and command who', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls });
 		hive(director).removeCharacter('Mira');
 		const hive1 = hive(director);
@@ -252,8 +252,8 @@ describe('Collective chain', () => {
 		assert.equal(/Mira/.test(text), false);
 		await hive1.enact(parseArc('command(who=allUnits, arc=go_to(Keep))', hive1.verbs));
 		await waitFor(() => calls.some((c) => c.verb === 'go_to'));
-		assert.equal(calls.some((c) => c.character.id === 'Mira'), false);
-		assert.equal(calls.some((c) => c.character.id === 'Tomas' && c.verb === 'go_to'), true);
+		assert.equal(calls.some((c) => c.runner.id === 'Mira'), false);
+		assert.equal(calls.some((c) => c.runner.id === 'Tomas' && c.verb === 'go_to'), true);
 		director.dispose();
 	});
 
@@ -388,15 +388,15 @@ describe('Collective chain', () => {
 	});
 
 	it('enact on a character runs the arc on that character and returns the result', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls });
 		const mira = hive(director).character('Mira');
 		assert.ok(mira);
 		const result = await mira.enact(parseArc('go_to(Keep)', mira.verbs));
 		assert.equal(result.status === 'ok', true);
 		assert.equal(result.verb, 'go_to');
-		assert.equal(calls.some((c) => c.character.id === 'Mira' && c.verb === 'go_to'), true);
-		assert.equal(calls.some((c) => c.character.id === 'Tomas'), false);
+		assert.equal(calls.some((c) => c.runner.id === 'Mira' && c.verb === 'go_to'), true);
+		assert.equal(calls.some((c) => c.runner.id === 'Tomas'), false);
 		director.dispose();
 	});
 });
@@ -420,7 +420,7 @@ describe('command(who)', () => {
 	});
 
 	it('is instantaneous and fans out to each character', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls, slow: true });
 		const hive = director.collective('Hive')!;
 		const t0 = Date.now();
@@ -431,18 +431,18 @@ describe('command(who)', () => {
 		assert.ok(Date.now() - t0 < 30);
 		assert.equal(result.status === 'ok', true);
 		assert.equal(result.verb, 'command');
-		await waitFor(() => calls.some((c) => c.verb === 'go_to' && c.character.id === 'Mira'));
-		assert.ok(calls.some((c) => c.verb === 'go_to' && c.character.id === 'Tomas'));
+		await waitFor(() => calls.some((c) => c.verb === 'go_to' && c.runner.id === 'Mira'));
+		assert.ok(calls.some((c) => c.verb === 'go_to' && c.runner.id === 'Tomas'));
 		assert.equal(calls.some((c) => c.verb === 'command'), false);
 		director.dispose();
 	});
 
 	it('queues orders after what a unit does with append=true, its follow stopping at once; a plain command replaces it', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls, hold: (call) => call.verb === 'follow' || call.args.target === 'Gate' });
 		const hive = director.collective('Hive')!;
 		const mira = director.character('Mira')!;
-		const did = ():string[] => calls.filter((c) => c.character.id === 'Mira').map((c) => `${c.verb} ${String(c.args.target ?? '')}`);
+		const did = ():string[] => calls.filter((c) => c.runner.id === 'Mira').map((c) => `${c.verb} ${String(c.args.target ?? '')}`);
 		await hive.enact(parseArc('command(units.filter("Mira")) {\n\tgo_to(Keep)\n\tfollow(Tomas)\n}', hive.verbs));
 		await waitFor(() => did().includes('follow Tomas'));
 		await hive.enact(parseArc('command(units.filter("Mira"), append=true) {\n\texamine(Tomas)\n}', hive.verbs));
@@ -457,10 +457,10 @@ describe('command(who)', () => {
 	});
 
 	it('queues orders after a unit\'s loop once it ends its round', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls, slow: true });
 		const hive = director.collective('Hive')!;
-		const did = ():string[] => calls.filter((c) => c.character.id === 'Mira').map((c) => `${c.verb} ${String(c.args.target ?? '')}`);
+		const did = ():string[] => calls.filter((c) => c.runner.id === 'Mira').map((c) => `${c.verb} ${String(c.args.target ?? '')}`);
 		await hive.enact(parseArc('command(units.filter("Mira")) {\n\tloop {\n\t\tgo_to(Keep)\n\t\texamine(Tomas)\n\t}\n}', hive.verbs));
 		await waitFor(() => did().includes('go_to Keep'), 2000);
 		await hive.enact(parseArc('command(units.filter("Mira"), append=true) {\n\tgo_to(Gate)\n}', hive.verbs));
@@ -490,7 +490,7 @@ describe('command(who)', () => {
 	});
 
 	it('command ; command starts both groups without waiting on characters', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls, slow: true });
 		const hive = director.collective('Hive')!;
 		const result = await hive.enact(parseArc(
@@ -500,30 +500,30 @@ describe('command(who)', () => {
 		));
 		assert.equal(result.status === 'ok', true);
 		await waitFor(() => (
-			calls.some((c) => c.character.id === 'Mira' && String(c.args.target) === 'WestGate')
-			&& calls.some((c) => c.character.id === 'Tomas' && String(c.args.target) === 'EastGate')
+			calls.some((c) => c.runner.id === 'Mira' && String(c.args.target) === 'WestGate')
+			&& calls.some((c) => c.runner.id === 'Tomas' && String(c.args.target) === 'EastGate')
 		));
 		const goals = { Mira: 'WestGate', Tomas: 'EastGate' } as { [id:string]:string };
-		assert.ok(calls.filter((c) => c.verb === 'go_to').every((c) => String(c.args.target) === goals[c.character.id]), 'each keeps its own order');
+		assert.ok(calls.filter((c) => c.verb === 'go_to').every((c) => String(c.args.target) === goals[c.runner.id]), 'each keeps its own order');
 		director.dispose();
 	});
 
 	it('inner arc= is sequential per unit', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc(
 			'command(who=units.filter("Mira"), arc=go_to(Tomas) && examine(Tomas))',
 			hive.verbs,
 		));
-		await waitFor(() => calls.filter((c) => c.character.id === 'Mira').length >= 2);
-		const mine = calls.filter((c) => c.character.id === 'Mira').map((c) => c.verb);
+		await waitFor(() => calls.filter((c) => c.runner.id === 'Mira').length >= 2);
+		const mine = calls.filter((c) => c.runner.id === 'Mira').map((c) => c.verb);
 		assert.deepEqual(mine.slice(0, 2), ['go_to', 'examine']);
 		director.dispose();
 	});
 
 	it('who= uses units not others; later when interrupts that unit only', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls, hold: (call) => call.args.target === 'Keep' });
 		const hive = director.collective('Hive')!;
 		void hive.enact(parseArc(
@@ -535,13 +535,13 @@ describe('command(who)', () => {
 			'command(who=units.filter("Mira"), arc=go_to(Home))',
 			hive.verbs,
 		));
-		await waitFor(() => calls.some((c) => c.character.id === 'Mira' && String(c.args.target) === 'Home'));
+		await waitFor(() => calls.some((c) => c.runner.id === 'Mira' && String(c.args.target) === 'Home'));
 		assert.ok(hive.character('Tomas')?.busy);
 		director.dispose();
 	});
 
 	it('meetup wander(until) uses inner me = unit', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc(
@@ -551,15 +551,15 @@ describe('command(who)', () => {
 			hive.verbs,
 		));
 		await waitFor(() => calls.filter((c) => c.verb === 'wander').length >= 2);
-		const mira = calls.find((c) => c.character.id === 'Mira' && c.verb === 'wander');
-		const tomas = calls.find((c) => c.character.id === 'Tomas' && c.verb === 'wander');
+		const mira = calls.find((c) => c.runner.id === 'Mira' && c.verb === 'wander');
+		const tomas = calls.find((c) => c.runner.id === 'Tomas' && c.verb === 'wander');
 		assert.equal(mira?.args.until, 'isNear(me, Tomas, 1)');
 		assert.equal(tomas?.args.until, 'isNear(me, Mira, 1)');
 		director.dispose();
 	});
 
 	it('each character issued a formation takes its own place in the same squad', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc(
@@ -568,9 +568,9 @@ describe('command(who)', () => {
 		));
 		await waitFor(() => calls.filter((c) => c.verb === 'hold_line').length === 2);
 		const lines = calls.filter((c) => c.verb === 'hold_line');
-		assert.deepEqual(lines.map((c) => c.character.id).sort(), ['Mira', 'Tomas']);
+		assert.deepEqual(lines.map((c) => c.runner.id).sort(), ['Mira', 'Tomas']);
 		for (const line of lines) {
-			assert.deepEqual(line.character.squad, ['Mira', 'Tomas']);
+			assert.deepEqual(line.runner.squad, ['Mira', 'Tomas']);
 		}
 		director.dispose();
 	});
@@ -578,28 +578,28 @@ describe('command(who)', () => {
 
 describe('laws and tags', () => {
 	it('hurt unit gets go_to without a thought; no per-tick restart; when(who) wins', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const hurt = new Set(['Mira']);
 		const director = await hiveOf({ calls, hurt, slow: true });
 		const hive = director.collective('Hive')!;
 		assert.equal(hive.mind.lastArc, undefined);
 		director.tick(1);
-		await waitFor(() => calls.some((c) => c.character.id === 'Mira' && c.verb === 'go_to'));
+		await waitFor(() => calls.some((c) => c.runner.id === 'Mira' && c.verb === 'go_to'));
 		assert.equal(hive.mind.lastArc, undefined);
-		const n = calls.filter((c) => c.character.id === 'Mira' && c.verb === 'go_to').length;
+		const n = calls.filter((c) => c.runner.id === 'Mira' && c.verb === 'go_to').length;
 		director.tick(1);
 		await sleep(20);
-		assert.equal(calls.filter((c) => c.character.id === 'Mira' && c.verb === 'go_to').length, n);
+		assert.equal(calls.filter((c) => c.runner.id === 'Mira' && c.verb === 'go_to').length, n);
 		await hive.enact(parseArc(
 			'command(who=units.filter("Mira"), arc=go_to(Home))',
 			hive.verbs,
 		));
-		await waitFor(() => calls.some((c) => c.character.id === 'Mira' && String(c.args.target) === 'Home'));
+		await waitFor(() => calls.some((c) => c.runner.id === 'Mira' && String(c.args.target) === 'Home'));
 		director.dispose();
 	});
 
 	it('tags are namespaced per conductor', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
@@ -628,8 +628,8 @@ describe('laws and tags', () => {
 		const blue = director.collective('Blue')!;
 		assert.deepEqual(red.character('Able')?.tags, ['Guard']);
 		await red.enact(parseArc('command(who=units.filter("Guard"), arc=go_to(Keep))', red.verbs));
-		await waitFor(() => calls.some((c) => c.character.id === 'Able'));
-		assert.equal(calls.some((c) => c.character.id === 'Baker'), false);
+		await waitFor(() => calls.some((c) => c.runner.id === 'Able'));
+		assert.equal(calls.some((c) => c.runner.id === 'Baker'), false);
 		await red.enact(parseArc('tag(who=units.filter("Able"), name=Flank)', red.verbs));
 		assert.ok(red.character('Able')?.tags.includes(squadTag('Red', 'Flank')));
 		assert.equal(blue.character('Baker')?.tags.includes(squadTag('Red', 'Flank')), false);
@@ -641,7 +641,7 @@ describe('laws and tags', () => {
 
 describe('commander and sightFocus', () => {
 	it('commander mixes own go_to with when(who)', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
@@ -668,8 +668,8 @@ describe('commander and sightFocus', () => {
 			captain.verbs,
 		));
 		await waitFor(() => (
-			calls.some((c) => c.character.id === 'Mira' && c.verb === 'go_to')
-			&& calls.some((c) => c.character.id === 'Captain' && String(c.args.target) === 'WestGate')
+			calls.some((c) => c.runner.id === 'Mira' && c.verb === 'go_to')
+			&& calls.some((c) => c.runner.id === 'Captain' && String(c.args.target) === 'WestGate')
 		));
 		director.dispose();
 	});
@@ -772,16 +772,16 @@ describe('characters, laws, dummy me', () => {
 	});
 
 	it('a unit reads itself as me in its law, not its commander', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls, hurt: new Set(['Tomas']), commander: 'Mira' });
 		director.tick(1);
 		// Only Tomas is hurt: read as the unhurt commander, his law would never start.
-		await waitFor(() => calls.some((c) => c.character.id === 'Tomas' && c.verb === 'go_to'));
+		await waitFor(() => calls.some((c) => c.runner.id === 'Tomas' && c.verb === 'go_to'));
 		director.dispose();
 	});
 
 	it('watch false aborts a running law', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const hurt = new Set(['Mira']);
 		const director = await hiveOf({ calls, hurt, slow: true });
 		const hive = director.collective('Hive')!;
@@ -825,7 +825,7 @@ describe('characters, laws, dummy me', () => {
 	});
 
 	it('a formation after other steps runs when they are done', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc(
@@ -834,8 +834,8 @@ describe('characters, laws, dummy me', () => {
 		));
 		await waitFor(() => calls.some((c) => c.verb === 'hold_line'));
 		const line = calls.find((c) => c.verb === 'hold_line')!;
-		assert.equal(line.character.id, 'Mira');
-		assert.deepEqual(line.character.squad, ['Mira']);
+		assert.equal(line.runner.id, 'Mira');
+		assert.deepEqual(line.runner.squad, ['Mira']);
 		assert.ok(calls.findIndex((c) => c.verb === 'go_to') < calls.indexOf(line));
 		director.dispose();
 	});
@@ -982,7 +982,7 @@ describe('commander pointer and sticky command', () => {
 	}
 
 	it('command(me) fails, as does a command that picks no unit; allUnits skips the commander', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
@@ -1010,18 +1010,18 @@ describe('commander pointer and sticky command', () => {
 		const captain = guards.voice;
 		const me = await captain.enact(parseArc('command(who=me, arc=go_to(Keep))', captain.verbs));
 		assert.equal(me.status === 'ok', false);
-		assert.equal(calls.some((c) => c.character.id === 'Captain' && c.verb === 'go_to'), false);
+		assert.equal(calls.some((c) => c.runner.id === 'Captain' && c.verb === 'go_to'), false);
 		const nobody = await captain.enact(parseArc('command(who=units.filter("Archer"), arc=go_to(Keep))', captain.verbs));
 		assert.equal(nobody.status === 'ok', false);
 		assert.match(showNamingText(nobody.reason ?? ''), /picks no unit/);
 		await captain.enact(parseArc('command(who=allUnits, arc=go_to(Home))', captain.verbs));
-		await waitFor(() => calls.some((c) => c.character.id === 'Mira' && String(c.args.target) === 'Home'));
-		assert.equal(calls.some((c) => c.character.id === 'Captain' && String(c.args.target) === 'Home'), false);
+		await waitFor(() => calls.some((c) => c.runner.id === 'Mira' && String(c.args.target) === 'Home'));
+		assert.equal(calls.some((c) => c.runner.id === 'Captain' && String(c.args.target) === 'Home'), false);
 		director.dispose();
 	});
 
 	it('refuses a command that names more units than maxUnitsPerCommand', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
@@ -1051,8 +1051,8 @@ describe('commander pointer and sticky command', () => {
 		assert.equal(calls.length, 0);
 		const one = await hive.enact(parseArc('command(who=units.filter("Mira"), arc=go_to(Baker))', hive.verbs));
 		assert.equal(one.status === 'ok', true);
-		await waitFor(() => calls.some((c) => c.character.id === 'Mira'));
-		assert.equal(calls.some((c) => c.character.id === 'Tomas'), false);
+		await waitFor(() => calls.some((c) => c.runner.id === 'Mira'));
+		assert.equal(calls.some((c) => c.runner.id === 'Tomas'), false);
 		assert.match(hive.promptSection(hive.mind), /a command names one unit/);
 		director.dispose();
 	});
@@ -1100,7 +1100,7 @@ describe('commander pointer and sticky command', () => {
 	});
 
 	it('does not start a law on a unit with no host context', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withMind({ rethinkInterval: 100 })
@@ -1133,8 +1133,8 @@ describe('commander pointer and sticky command', () => {
 			})
 			.connect();
 		director.tick(1);
-		await waitFor(() => calls.some((c) => c.character.id === 'Tomas' && c.verb === 'go_to'));
-		assert.equal(calls.some((c) => c.character.id === 'Mira'), false);
+		await waitFor(() => calls.some((c) => c.runner.id === 'Tomas' && c.verb === 'go_to'));
+		assert.equal(calls.some((c) => c.runner.id === 'Mira'), false);
 		director.dispose();
 	});
 
@@ -1167,7 +1167,7 @@ describe('commander pointer and sticky command', () => {
 
 describe('laws with an exit', () => {
 	it('times=1 runs once for each unit it reaches, then the law is gone, pinned or not', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		hive.addLaw({ name: 'cheer', watch: '1 > 0', arc: 'go_to(Home)', times: 1 }, true);
@@ -1177,19 +1177,19 @@ describe('laws with an exit', () => {
 		await sleep(20);
 		director.tick(1);
 		await sleep(20);
-		assert.deepEqual(calls.map((c) => c.character.id).sort(), ['Mira', 'Tomas']);
+		assert.deepEqual(calls.map((c) => c.runner.id).sort(), ['Mira', 'Tomas']);
 		director.dispose();
 	});
 
 	it('counts and reads until per unit, and keeps its progress in a save', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		hive.addLaw({ name: 'mira', watch: 'me.id == "Mira"', arc: 'go_to(Home)', times: 1 });
 		hive.addLaw({ name: 'tomas', watch: '1 > 2', arc: 'go_to(Home)', until: 'me.id == "Tomas"' });
 		director.tick(1);
 		await waitFor(() => calls.length === 1);
-		assert.equal(calls[0].character.id, 'Mira');
+		assert.equal(calls[0].runner.id, 'Mira');
 		const named = (name:string):Law | undefined => hive.laws.find((law) => law.name === name);
 		assert.deepEqual(named('mira')?.progress, { Mira: { runs: 1 }, Tomas: { runs: 0 } }, 'Tomas has not run it, so it stays');
 		assert.deepEqual(named('tomas')?.progress, { Mira: { runs: 0 }, Tomas: { runs: 0, ended: true } }, 'over for Tomas alone');
@@ -1199,7 +1199,7 @@ describe('laws with an exit', () => {
 	});
 
 	it('a solo law with times=1 goes by itself, and comes back from a save with its count', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const build = ():ArcDirector<Ctx> => new ArcDirector<Ctx>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
@@ -1249,7 +1249,7 @@ describe('laws with an exit', () => {
 	});
 
 	it('a parked program whose when has finished is no longer busy, and goes on', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls });
 		const mira = director.character('Mira')!;
 		void mira.enact(parseArc('when(watch=1 > 0, arc=go_to(Home), times=1)', mira.verbs));
@@ -1301,7 +1301,7 @@ describe('solo law', () => {
 describe('transfers', () => {
 	/** Tom on his own with a `flee` law, and two parties. A held go_to keeps an arc running until `release`. */
 	async function stage(opts:{ hurt?:Set<string>; vacant?:string[] } = {}) {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		let release:()=>void = () => undefined;
 		const held = new Promise<void>((resolve) => {
 			release = resolve;
@@ -1355,7 +1355,7 @@ describe('transfers', () => {
 		const { director, calls, release, tom, dawn, dusk } = await stage({ hurt: new Set(['Tom']) });
 		const flee = tom.laws[0];
 		director.tick(1);
-		await waitFor(() => calls.some((c) => c.character.id === 'Tom' && c.verb === 'go_to'));
+		await waitFor(() => calls.some((c) => c.runner.id === 'Tom' && c.verb === 'go_to'));
 		const ownMind = tom.mind;
 		tom.collective = dawn;
 		assert.equal(tom.mind, dawn.mind);
@@ -1365,7 +1365,7 @@ describe('transfers', () => {
 		assert.equal(tom.liveArc, true);
 		director.tick(1);
 		await sleep(20);
-		assert.equal(calls.filter((c) => c.character.id === 'Tom' && c.verb === 'go_to').length, 1);
+		assert.equal(calls.filter((c) => c.runner.id === 'Tom' && c.verb === 'go_to').length, 1);
 		tom.collective = dusk;
 		assert.equal(dawn.character('Tom'), undefined);
 		assert.equal(dusk.laws.find((law) => law.name === 'Tom.flee'), flee);
@@ -1378,7 +1378,7 @@ describe('transfers', () => {
 		assert.equal(tom.liveArc, true);
 		director.tick(1);
 		await sleep(20);
-		assert.equal(calls.filter((c) => c.character.id === 'Tom' && c.verb === 'go_to').length, 1);
+		assert.equal(calls.filter((c) => c.runner.id === 'Tom' && c.verb === 'go_to').length, 1);
 		release();
 		director.dispose();
 	});
@@ -1464,7 +1464,7 @@ describe('transfers', () => {
 	});
 
 	it('runs an arc that needs no body beside the program under way, and keeps a program it runs already', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls, hold: (call) => call.verb === 'go_to' });
 		const mira = director.collective('Hive')!.character('Mira')!;
 		void mira.enact(parseArc('go_to(Keep)', mira.verbs));
@@ -1480,7 +1480,7 @@ describe('transfers', () => {
 	});
 
 	it('a commander\'s pass keeps every unit\'s program running and changes no law', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls, hold: (call) => call.verb === 'go_to' });
 		const hive = director.collective('Hive')!;
 		void hive.enact(parseArc('command(who=units, arc=go_to(Keep)) ; law(who=units, watch=1 > 2, arc=wait(), name=x)', hive.verbs));
@@ -1496,7 +1496,7 @@ describe('transfers', () => {
 	});
 
 	it('a command that is what remains of each unit\'s program, from the step each is on, changes nothing', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls, hold: (call) => call.args.target === 'Gate' });
 		const hive = director.collective('Hive')!;
 		void hive.enact(parseArc('command(who=units, arc=go_to(Keep) && go_to(Gate))', hive.verbs));
@@ -1538,17 +1538,17 @@ describe('transfers', () => {
 	});
 
 	it('a pass a commander wrote into a unit\'s program does nothing there, and the program goes on', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc('command(who=units.filter("Mira"), arc=pass() && go_to(Keep))', hive.verbs));
 		await waitFor(() => calls.length === 1);
-		assert.deepEqual([calls[0].character.id, calls[0].verb], ['Mira', 'go_to']);
+		assert.deepEqual([calls[0].runner.id, calls[0].verb], ['Mira', 'go_to']);
 		director.dispose();
 	});
 
 	it('shows its units\' programs as files: one a program, every step a unit is on marked with who, and who finished how', async () => {
-		const held = (call:VerbCall<Ctx>):boolean => (call.character.id === 'Mira' && call.args.target === 'Keep') || (call.character.id === 'Tomas' && call.args.target === 'Gate');
+		const held = (call:RunnerCall<Ctx, Character<Ctx>>):boolean => (call.runner.id === 'Mira' && call.args.target === 'Keep') || (call.runner.id === 'Tomas' && call.args.target === 'Gate');
 		const director = await new ArcDirector<Ctx>()
 			.withIntervals({ watch: 0, think: 0 })
 			.withMind({ arcFormat: 'text' })
@@ -1584,7 +1584,7 @@ describe('transfers', () => {
 	});
 
 	it('names a program file as its units are addressed: its group, which reaches exactly them', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await new ArcDirector<Ctx>()
 			.withIntervals({ watch: 0, think: 0 })
 			.withMind({ arcFormat: 'text' })
@@ -1610,10 +1610,10 @@ describe('transfers', () => {
 		assert.match(text, /^programs\/Ash\.arc \(units\.filter\("Ash"\) = Ash 5\/5 hp; running 0s\)\ngo_to\(Keep\) \/\/ ← now, 0s$/m, 'the same program, another file: it is addressed apart');
 		await hive.enact(parseArc('command(who=units.filter("Vanguard"), arc=go_to(Gate))', hive.verbs));
 		await waitFor(() => calls.length === 5);
-		assert.deepEqual(calls.slice(3).map((call) => call.character.id).sort(), ['Mira', 'Tomas'], 'the file\'s name re-targets exactly its units');
+		assert.deepEqual(calls.slice(3).map((call) => call.runner.id).sort(), ['Mira', 'Tomas'], 'the file\'s name re-targets exactly its units');
 		await hive.enact(parseArc('command(who=units.filter("Tomas"), arc=go_to(Well))', hive.verbs));
 		await waitFor(() => calls.length === 6);
-		assert.equal(calls[5].character.id, 'Tomas', 'and the name beside each unit picks it alone');
+		assert.equal(calls[5].runner.id, 'Tomas', 'and the name beside each unit picks it alone');
 		director.dispose();
 	});
 
@@ -2593,8 +2593,8 @@ describe('a collective with no commander', () => {
 				if (call.verb !== 'attack') {
 					return { status: 'ok', verb: call.verb };
 				}
-				attacks.push(call.character.id);
-				return opts.held?.(call.character.id) ? call.wait(Number.MAX_SAFE_INTEGER) : opts.result ?? { status: 'ok', verb: call.verb };
+				attacks.push(call.runner.id);
+				return opts.held?.(call.runner.id) ? call.wait(Number.MAX_SAFE_INTEGER) : opts.result ?? { status: 'ok', verb: call.verb };
 			})
 			.addCollective('Hive', {
 				mind: { rethinkingThreshold: 0 },
@@ -2682,7 +2682,7 @@ describe('a collective with no commander', () => {
 	});
 
 	it('picks one unit by health or distance as a who, and as a verb target', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await hiveOf({ calls, hurt: new Set(['Tomas']), hold: (call) => call.verb === 'go_to' });
 		const hive = director.collective('Hive')!;
 		const ran = async (arc:string):Promise<string[]> => {
@@ -2690,7 +2690,7 @@ describe('a collective with no commander', () => {
 			const result = await hive.enact(parseArc(arc, hive.verbs));
 			assert.equal(result.status, 'ok', `${arc}: ${result.reason}`);
 			await waitFor(() => calls.length > 0);
-			return calls.map((call) => `${call.character.id} ${call.verb} ${String(call.args.target)}`);
+			return calls.map((call) => `${call.runner.id} ${call.verb} ${String(call.args.target)}`);
 		};
 		assert.deepEqual(await ran('command(units.minBy(u => u.hp)) { go_to(Keep) }'), ['Tomas go_to Keep']);
 		assert.deepEqual(await ran('command(units.maxBy(u => u.hp)) { go_to(Well) }'), ['Mira go_to Well']);

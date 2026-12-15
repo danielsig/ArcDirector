@@ -24,6 +24,8 @@ export interface SpotAsk {
 	against?:{ thing?:string; side?:string };
 	/** Placed `from` a thing by its near edge, not its middle: `distance` runs to where it begins (an area dug out). */
 	isByEdge?:boolean;
+	/** The thing being moved, when this asks where it goes: from= itself is where it stands, not its line. */
+	moving?:string;
 	/** What it runs through, worked out already ({@link pathOf}): it stands at the middle of it all. */
 	path?:readonly Vec[];
 	/** The exact point it stands at (the middle of a box drawn on the map). Nothing else in the ask moves it. */
@@ -216,7 +218,10 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 		return { point: add(base.point, out, reach(anchor, base, out) + gap + mine(back(out))), slide: back(out), isGrounded: true };
 	}
 	if (anchor === ask.from) {
-		return { point: way ? add(base.point, way, (ask.distance ?? 1) + (ask.isByEdge ? mine(back(way)) : 0)) : base.point, isGrounded: true };
+		// From a thing that runs through points (a wall), a way is measured from its line on that side, as by= is.
+		const path = way && anchor !== ask.moving ? source.pathOf?.(anchor) : undefined;
+		const start = path && path.length > 1 ? faceOf(path, way!) : base.point;
+		return { point: way ? add(start, way, (ask.distance ?? 1) + (ask.isByEdge ? mine(back(way)) : 0)) : base.point, isGrounded: true };
 	}
 	return { point: base.point, area: areaOf(axes, base, (w) => reach(anchor, base, w) - mine(w)), isGrounded: false };
 }

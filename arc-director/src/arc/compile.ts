@@ -194,7 +194,7 @@ export class ReplyReader {
 		// The observe tool takes a watch, so a model wraps its watches in it.
 		const observe = unbound.find(({ name }) => name === 'observe');
 		if (observe) {
-			return new ArcError('observe is a tool, not a function: write the expression itself, e.g. until=isNear(me, Well, 3)', 'observe', observe.arg);
+			return new ArcError('observe is a tool, not a function: write the expression itself, e.g. until=isNear(me, PlaceA, 3)', 'observe', observe.arg);
 		}
 		if (unbound.length > 0) {
 			return new ArcError(`${unbound.map(({ name }) => `${name}()`).join(', ')} is not a watch function`, unbound[0].name, unbound[0].arg);

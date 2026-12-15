@@ -46,6 +46,11 @@ export interface Landmark {
 	 * draws the land of its `kind` at those points as a path with its name.
 	 */
 	spots?:readonly Vec[];
+	/**
+	 * The points in the world a thing runs through, in order, for a thing that is a line (a wall, a pipe, a rail). An SVG
+	 * map draws it as a path through them with no fill, in place of its land; closed where the last point is the first.
+	 */
+	line?:readonly Vec[];
 	/** Two corners of the ground it takes up, when that is more than the world's shapes say (a house with its walls). An SVG map draws it as that rectangle. */
 	from?:Vec;
 	to?:Vec;
@@ -102,8 +107,8 @@ export interface MapOptions {
 	isInPrompt?:(who:string)=>boolean;
 	/** How far the closest map (zoom 1) shows each way, in the world's units. Default 12. */
 	near?:number;
-	/** How far the farthest map (zoom 0) shows each way. Default 48. */
-	far?:number;
+	/** How far the farthest map (zoom 0) shows each way, or that by who looks, for a land that grows. Default 48. */
+	far?:number | ((who:string)=>number);
 	/** The land's side in pixels; the legend is beside it. Default {@link DEFAULT_MAP_RESOLUTION}. */
 	resolution?:number;
 	/** Marks closer than this many mark widths, as drawn, become one lowercase letter, which the names say what is at. Default 1: those that overlap. */
@@ -139,7 +144,7 @@ export function parseMapZoom(args:unknown):number {
 }
 
 /** The view about `center` at `zoom`. */
-export function mapView(center:Vec, axes:Axes, zoom:number, { near = DEFAULT_NEAR, far = DEFAULT_FAR }:Pick<MapOptions, 'near' | 'far'> = {}):MapView {
+export function mapView(center:Vec, axes:Axes, zoom:number, { near = DEFAULT_NEAR, far = DEFAULT_FAR }:{ near?:number; far?:number } = {}):MapView {
 	const half = far + (near - far) * zoom;
 	const [right, forward] = groundAxes(axes);
 	const corner = (side:number):Vec => add(add(center, right, side * half), forward, -side * half);

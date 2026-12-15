@@ -10,7 +10,8 @@ import { Collective } from '../collective/Collective.js';
 import { namingText, parseTextWithIDs, showNamingText, readTextWithIDs, type NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { CharacterSpec, RunnerCall } from '../director/director-types.js';
-import { Feature, type Change, type PromptPart } from '../director/Feature.js';
+import { Feature, type Change, type HeldReply, type PromptPart } from '../director/Feature.js';
+import type { Rejected } from '../arc/compile.js';
 import type { ModelChat } from '../director/ModelSlots.js';
 import { internalsOf } from '../internals.js';
 import type { LandPlan } from '../land/LandPlan.js';
@@ -25,7 +26,7 @@ import { seedOf } from '../random.js';
 import { orList } from '../text.js';
 import { pay } from './deal.js';
 import { faceAt, FORMATION_PACES, formationOffsets, readFacing, stepToward, type FaceSpec } from './formation.js';
-import { fromLattice, groundAxes, toLattice } from './axes.js';
+import { fromLattice, groundAxes, toLattice, type Axes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
 import { createAt, findRoute, pointGoal, type RouteWorld } from './route.js';
 import { areaShape, baseSpot, reachAlong, brokenBy, defaultShapes, drawsArea, gapOf, groundAt, RUN_HALF_WIDTH, isNearWay, liesWithin, pathOf, rectsOf, scatterGap, scatterOffsets, svgBoxOf, svgPathOf, TOUCH, type BaseSpot, type Footing, type Rect, type ShapeSource, type SpotAsk } from './placement.js';
@@ -34,8 +35,8 @@ import { SpotNet } from './SpotNet.js';
 import { walkwayBetween, walkwayMargin, type WalkwayEnd, type WalkwayGround } from './walkway.js';
 import { add, centroid, distance, dot, sub, unit } from './vec.js';
 import { RESERVED_TAGS, type HostWorld, type Outcome, type Pose, type Shape, type Vec } from './world-types.js';
-import { Formation, PlacePart, PersonaPart, Side, ThingLayer, Travel, type BuildStep, type CharacterKind, type Facing, type GroundPlace, type Made, type PlaceRow, type Placement, type Repel, type Settled, type SpawnKind, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
-import { compact, defined, getOrAdd, groupBy, isEqual, mapValues, minBy, range, uniq, uniqBy } from '../utils/collections.js';
+import { Formation, PlacePart, PersonaPart, Side, ThingLayer, Travel, type BuildStep, type CharacterKind, type Facing, type GroundPlace, type Made, type PlaceRow, type Placement, type Repel, type Settled, type SpawnKind, type StandingGround, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
+import { compact, defined, getOrAdd, groupBy, isEqual, mapValues, maxBy, minBy, range, uniq, uniqBy } from '../utils/collections.js';
 import { round } from '../utils/numbers.js';
 
 /** How many places beyond its sight a gamemaster with a vantage is told of. */
@@ -105,12 +106,10 @@ const FACE_ARGS = { facing: NAMES, back_to: 'id?', force: 'bool?' } as const sat
 const THROUGH_MEANING = 'the points it runs through: [A, B] is one straight line from A to B, each point more goes on from the last; to close a shape, end at the point it began at';
 
 /** What `svg` means: a line for a kind that runs through points, else a box the thing stands in, in map paces. */
-const SVG_MEANING = 'drawn on the map, in paces as the map\'s SVG: a path d a wall or road runs along, instead of through ("M 4 13 L 10 13"); for anything else, a <rect> it stands in, as big as the rect where it has a width and depth (<rect x="4" y="9" width="6" height="5"/> puts a house 6 across and 5 deep there)';
+const SVG_MEANING = 'drawn on the map, in paces as the map\'s SVG: a path d for what runs along a line, instead of through ("M 4 13 L 10 13"); for anything else, a <rect> it stands in, as big as the rect where it has a width and depth (<rect x="4" y="9" width="6" height="5"/> is 6 across and 5 deep)';
 
 /** Shown beside the kinds: how to place a thing exactly. A model that works out the SVG first follows the shape. */
-const SVG_FIRST = 'To put something exactly where it goes, first work it out as SVG from the map, as a coder would: a path d for what runs along a shape (a wall, a road), a <rect> for anything else; then put it in spawn\'s svg arg.';
-
-const THROUGH_EXAMPLE ='spawn(Fence, through=[Barn.north3_west3, Barn.north3_east3]) runs past the Barn, 3 paces north of it';
+const SVG_FIRST = 'To put something exactly where it goes, first work it out as SVG from the map, as a coder would: a path d for what runs along a shape, a <rect> for anything else; then put it in spawn\'s svg arg.';
 
 /** How many paces off the points shown round a thing lie. */
 const RING_PACES = 3;
@@ -122,9 +121,9 @@ const PLACE_MEANINGS:{ readonly [arg in keyof typeof PLACE_ARGS]:string } = {
 	distance: 'paces along that way (default 1)',
 	toward_amount: '0 to 1: instead of distance, the share of the way to a toward thing',
 	in: 'a place or thing it is inside',
-	by: 'a thing it is beside, or [thing, side]: by=[Well, south] is a pace south of the Well; beside a bent wall it goes inside the bend unless a side is said, by=[Wall, outside] outside it',
+	by: 'a thing it is beside, or [thing, side]: by=[ThingA, south] is a pace south of ThingA; beside a line that bends it goes inside the bend unless a side is said, by=[LineA, outside] outside it',
 	under: 'a thing it is beneath',
-	against: 'a thing it touches, or a side of the in/from thing, or [thing, side]: against=[Cart, back] touches the Cart\x27s back, and in=House, against=north is inside the House on its north wall; a side is north, south, east, west, or front, back, left or right by how the thing faces, or inside or outside a wall that bends (the corner it holds, or round its back)',
+	against: 'a thing it touches, or a side of the in/from thing, or [thing, side]: against=[ThingA, back] touches the back of ThingA, and in=ThingA, against=north is inside ThingA, on its north side; a side is north, south, east, west, or front, back, left or right by how the thing faces, or inside or outside a line that bends (the corner it holds, or round its back)',
 	on: 'a thing it stands on',
 };
 
@@ -141,11 +140,27 @@ const CHARACTER_MEANINGS = {
 	traits: 'a character\'s traits',
 	feeling: 'what a character feels at first',
 	backstory: 'what a character remembers of its past',
-	carrying: 'what a character carries or a thing holds, as {"Egg":12}',
+	carrying: 'what a character carries or a thing holds, as {"ItemA":12}',
 	arc: 'the steps a character takes first, written in { }',
-	group: 'a group the characters join, one mind thinking for them all: the group of that name, else a new one. Those who want the same (a band, a household, a side) go in one group; leave it out only for one who wants things of its own',
+	group: 'a group the characters join, one mind thinking for them all: the group of that name, else a new one. Those who want the same go in one group; leave it out only for one who wants things of its own',
 	like: 'who a character is inside, one of its templates',
 } as const;
+
+/**
+ * `spawn` called with the game's own kinds, beside things of no kind (`ThingA`): one that is a `thing`, one that is a
+ * `person`, and one that runs along a `line`, where it has one.
+ */
+function spawnExamples({ thing = 'KindA', person = thing, line }:{ thing?:string; person?:string; line?:string }):string[] {
+	return [
+		`spawn(${thing}, from=ThingA, toward=east, distance=3) is 3 paces east of ThingA`,
+		`spawn(${person}, count=2, on=ThingA, back_to=ThingB)`,
+		`spawn(${thing}, in=PlaceA, facing=[ThingA, bit_right])`,
+		`spawn(${person}, count=4, formation=circle, from=PlaceA, facing=outward)`,
+		`spawn(${thing}, count=6, formation=scatter, in=PlaceA)`,
+		`spawn(${person}, against=[ThingA, front]) stands in front of ThingA`,
+		...line === undefined ? [] : [`spawn(${line}, through=[ThingA.north3_west3, ThingA.north3_east3]) runs past ThingA, 3 paces north of it`],
+	];
+}
 
 /** The world-building verbs (`withWorldbuilding`), each there when the host gives the callback it runs on. */
 export const WORLDBUILDING_VERB_DEFS = {
@@ -157,41 +172,33 @@ export const WORLDBUILDING_VERB_DEFS = {
 		},
 		help: 'puts something new down',
 		meanings: { through: THROUGH_MEANING, svg: SVG_MEANING, ...PLACE_MEANINGS, formation: 'line, circle, block or scatter (spread out at random over the in/on/from thing)', paces: 'paces apart in a formation', ranks: 'rows of a block', ...FACE_MEANINGS, as: 'its name', count: 'how many', ...CHARACTER_MEANINGS },
-		examples: [
-			'spawn(Bench, from=Well, toward=east, distance=3) is 3 paces east of the Well',
-			'spawn(Archer, count=2, on=Wall, back_to=Den)',
-			'spawn(Cart, in=Barn, facing=[Gate, bit_right])',
-			'spawn(Wolf, count=4, formation=circle, from=Camp, facing=outward)',
-			'spawn(Rock, count=6, formation=scatter, in=Field)',
-			'spawn(Ring, in=Box)',
-			'spawn(Guard, against=[Gate, front]) stands in front of the Gate',
-		],
+		examples: spawnExamples({}),
 		channels: Channel.None,
 	},
 	move: {
 		args: { thing: 'id', back: 'bool?', width: 'number?', depth: 'number?', ...PLACE_ARGS, ...FACE_ARGS },
 		help: 'puts a thing somewhere else, turns it, or resizes a building',
 		meanings: { back: 'true: where it was before its last move, as it stood (nothing else needed)', ...PLACE_MEANINGS, ...FACE_MEANINGS },
-		examples: ['move(Cart, by=Well) puts it beside the Well, wherever it stood', 'move(Cart, from=Well, toward=north, distance=4)', 'move(Cart, back=true)', 'move(Mill, width=8, depth=6) makes it 8 by 6 cells where it stands'],
+		examples: ['move(ThingA, by=ThingB) puts it beside ThingB, wherever it stood', 'move(ThingA, from=ThingB, toward=north, distance=4)', 'move(ThingA, back=true)', 'move(ThingA, width=8, depth=6) makes it 8 by 6 paces where it stands'],
 		channels: Channel.None,
 	},
 	copy: {
 		args: { thing: 'id', as: 'string?', ...PLACE_ARGS, ...FACE_ARGS },
 		help: 'a copy with what it holds',
 		meanings: { ...PLACE_MEANINGS, ...FACE_MEANINGS, as: 'its name' },
-		examples: ['copy(Cart, as=Cart2, from=Gate, toward=south, distance=2)'],
+		examples: ['copy(ThingA, as=ThingB, from=PlaceA, toward=south, distance=2)'],
 		channels: Channel.None,
 	},
 	remove: { args: { thing: 'id' }, help: 'takes a thing or a character away', channels: Channel.None },
-	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'expands the map: open ground, width by depth cells, made where there was none (past the map\'s edge, through woods); bare grass, no walls or roof: dig(NorthField, width=10, depth=8, from=Well, toward=north, distance=12); dig(Yard, width=5, depth=4, in=NorthField)', channels: Channel.None },
+	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'expands the map: open ground, width by depth paces, made where there was none, past the map\'s edge too, with nothing on it: dig(PlaceA, width=10, depth=8, from=ThingA, toward=north, distance=12); dig(PlaceB, width=5, depth=4, in=PlaceA)', channels: Channel.None },
 	furnish: {
 		args: { place: 'string[]', part: { kind: 'string?', names: Object.values(PlacePart) } },
-		help: 'new furniture for a building or room, part=outside its grounds only: furnish(Hut, part=outside); furnish(HutBedroom)',
+		help: 'new furniture for a building or room, part=outside its grounds only: furnish(PlaceA, part=outside); furnish([PlaceA, PlaceB])',
 		channels: Channel.None,
 	},
 	clear: {
 		args: { place: 'string[]', except: 'string[]?' },
-		help: 'takes the furniture out of a building or room but for the except kinds: clear(HutBedroom); clear([Hut, Mill], except=[Bed])',
+		help: 'takes the furniture out of a building or room but for the except kinds: clear(PlaceA); clear([PlaceA, PlaceB], except=[KindA])',
 		channels: Channel.None,
 	},
 } as const satisfies { [verb:string]:VerbDef };
@@ -235,6 +242,20 @@ interface ActsLine {
 interface Relation {
 	ground:string;
 	mode:'on' | 'in' | 'under';
+}
+
+/** The ground under a thing: the points it stands on, the rectangles it covers, and whether it runs through points. */
+interface Underfoot {
+	points:Vec[];
+	rects:readonly Rect[];
+	isRun:boolean;
+}
+
+/** One kind of ground under a thing: how many of its points are on it, and where (` at its northeast end`, empty when it is all of it). */
+interface GroundUnder {
+	ground:string;
+	count:number;
+	way:string;
 }
 
 /** Where one thing goes, with a note for its maker about that spot. */
@@ -413,7 +434,9 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * fills in every field a reply's schema offers.
 	 */
 	private spawnShape(args:VerbArgMap, meanings:{ readonly [name:string]:string }, params:{ [arg:string]:VerbArgKind }):{ args:VerbArgMap; meanings:{ [name:string]:string }; examples:string[] } {
-		const kinds = Object.values(this._host.getKinds?.() ?? {});
+		const named = Object.entries(this._host.getKinds?.() ?? {});
+		const kinds = named.map(([, one]) => one);
+		const nameOf = (isIt:(one:CharacterKind<TCtx> | ThingKind)=>boolean):string | undefined => named.find(([, one]) => isIt(one))?.[0];
 		const characters = kinds.filter((one) => one.type === 'character');
 		const templates = characters.length > 0 ? Object.keys(this._host.getTemplates?.() ?? {}) : [];
 		const through = this.hasRunning() ? ['through'] : [];
@@ -425,7 +448,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			// and with the name later, no points after it.
 			args: { kind, as, count, ...path ? { through: path } : {}, ...svg ? { svg } : {}, ...params, ...more, ...templates.length > 0 ? { like: { kind: 'string?', names: templates } } : {}, ...arc ? { arc } : {} },
 			meanings: Object.fromEntries([...Object.entries(meanings).filter(([key]) => isOffered(key)), ...kinds.flatMap((one) => Object.entries(one.meanings ?? {}))]),
-			examples: [...WORLDBUILDING_VERB_DEFS.spawn.examples, ...through.length > 0 ? [THROUGH_EXAMPLE] : [], ...uniq(kinds.flatMap((one) => one.examples ?? []))],
+			examples: [...spawnExamples({ thing: nameOf((one) => one.type === 'thing' && !runsThrough(one) && one.layer === undefined), person: nameOf((one) => one.type === 'character'), line: nameOf(runsThrough) }), ...uniq(kinds.flatMap((one) => one.examples ?? []))],
 		};
 	}
 
@@ -493,7 +516,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			// The landmarks stand for the spots: beside them, a small model places zones on spots.
 			...this.groundLines(mind, land.length === 0),
 			// Said so that a small model does not order a unit to carry what it just spawned.
-			...kinds.length > 0 ? ['spawn puts it exactly where its args say, at once: no one needs to carry or place it there.', 'Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind)), 'Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name (a cabin is a House) and say what you made; if none is, say so and build nothing.'] : [],
+			...kinds.length > 0 ? ['spawn puts it exactly where its args say, at once: no one needs to carry or place it there.', 'Kinds you can spawn (what each takes):', ...kinds.map(([name, kind]) => kindRow(name, kind)), 'Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name and say what you made; if none is, say so and build nothing.'] : [],
 			SVG_FIRST,
 			...compact([this.director.world?.geometry?.tiling]),
 			// Said once, the thought after what it is about was spawned.
@@ -522,7 +545,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/**
 	 * Adds a note to each thing in `objects` that a builder made: the ground it stands on (`Wall (on sand, water)`, from the
-	 * host's {@link Worldbuilding.getGround}) and the other made things it cuts through (`Cottage (on meadow, cuts through
+	 * host's {@link Worldbuilding.getGround}) and the other made things it cuts through (`ThingA (on meadow, cuts through
 	 * Rampart)`). The builder then sees what a player would see. Names are shown as `viewer` knows them. These never cut
 	 * or get cut: characters, items, things on, in or under another, and things laid as ground or set in a wall
 	 * ({@link ThingKind.layer}). Two things that run through points (walls that meet) do not cut each other, nor does a place.
@@ -536,33 +559,12 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		// A place with a size holds things, so nothing cuts it. A landmark (a Well) is a thing like any other.
 		const places = new Set(this.getSizedPlaces().map(({ id }) => id));
 		const kinds = this._host.getKinds?.() ?? {};
-		const [east, north] = groundAxes(axes);
-		const source = this.shapeSource(world);
-		/** The points and rectangles of thing `id`: a point each pace along its line, else the middle and near each corner of each shape. */
-		const footing = (id:string, step:BuildStep):{ points:Vec[]; rects:readonly Rect[]; isRun:boolean } | undefined => {
-			const pose = poseOf(world, id);
-			if (!pose) {
-				return undefined;
-			}
-			const path = step.path;
-			if (path) {
-				const points = path.slice(1).flatMap((to, i) => {
-					const steps = Math.max(1, Math.ceil(distance(path[i]!, to)));
-					return range(steps + 1).map((k) => add(path[i]!, sub(to, path[i]!), k / steps));
-				});
-				const half = RUN_HALF_WIDTH;
-				return { points, rects: points.map((point):Rect => [dot(point, east) - half, dot(point, north) - half, dot(point, east) + half, dot(point, north) + half]), isRun: true };
-			}
-			const rects = rectsOf(axes, pose, source.shapesOf(id));
-			const points = rects.flatMap(([w, s, e, n]) => [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]].map(([u, v]) => add(east.map((x) => x * (w + (e - w) * u!)), north, s + (n - s) * v!)));
-			return { points, rects, isRun: false };
-		};
 		const footings = new Map([...made].flatMap(([id, step]) => {
 			const kind = kinds[this.kindOfMade(id) ?? ''];
 			// Only what stands on the ground counts: not a character (it walks), not an item (it is carried), nor a thing put on, in or under another.
 			const isHeld = ['on', 'in', 'under'].some((arg) => typeof step.args[arg] === 'string' && !places.has(String(step.args[arg])));
 			const isStructure = kind?.type === 'thing' && kind.layer === undefined && !places.has(id) && !isHeld && !world.isItem?.(id);
-			const one = isStructure ? footing(id, step) : undefined;
+			const one = isStructure ? this.underfootOf(world, id, step) : undefined;
 			return one ? [[id, one] as const] : [];
 		}));
 		return objects.map((o) => {
@@ -570,25 +572,75 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			// A thing laid as ground stands on nothing: its note would only name what was laid over its middle.
 			const kind = kinds[this.kindOfMade(o.id) ?? ''];
 			const isGround = kind?.type === 'thing' && kind.layer === ThingLayer.Ground;
-			const own = step && !o.attachedTo && !isGround ? footings.get(o.id) ?? footing(o.id, step) : undefined;
+			const own = step && !o.attachedTo && !isGround ? footings.get(o.id) ?? this.underfootOf(world, o.id, step) : undefined;
 			if (!own) {
 				return o;
 			}
-			const grounds = groupBy(compact(own.points.map((point) => {
-				const ground = this._host.getGround?.(point);
-				return ground === undefined ? undefined : { ground, point };
-			})), (one) => one.ground);
-			// On more than one kind of ground, say which end or side each is at, so a complaint about one end can be matched to it.
-			const words = [...grounds].map(([ground, at]) => {
-				const rest = centroid([...grounds].flatMap(([other, them]) => (other === ground ? [] : them.map((one) => one.point))));
-				const mean = centroid(at.map((one) => one.point))!;
-				const way = rest === undefined || distance(mean, rest) < 1 ? '' : ` at its ${bearingOf({ point: rest }, { point: mean }, axes, BearingMode.Absolute)} ${own.isRun ? 'end' : 'side'}`;
-				return `${ground}${way}`;
-			});
+			const words = this.groundsUnder(own, axes).map(({ ground, way }) => `${ground}${way}`);
 			const cut = !footings.has(o.id) ? [] : [...footings].filter(([id, other]) => id !== o.id && !(own.isRun && other.isRun) && own.rects.some((a) => other.rects.some((b) => gapOf(a, b) < -OVERLAP)));
 			const notes = [...words.length > 0 ? [`on ${words.join(', ')}`] : [], ...cut.length > 0 ? [`cuts through ${cut.map(([id]) => viewer.mind?.nameOf(id) || id).join(', ')}`] : []];
 			return notes.length === 0 ? o : { ...o, note: [o.note, ...notes].filter(Boolean).join(', ') };
 		});
+	}
+
+	/** What thing `id`, put down by `step`, stands on: a point each pace along its line, else the middle and near each corner of each shape. */
+	private underfootOf(world:HostWorld<unknown>, id:string, step:BuildStep):Underfoot | undefined {
+		const axes = axesOf(world);
+		const pose = poseOf(world, id);
+		if (!axes || !pose) {
+			return undefined;
+		}
+		const [east, north] = groundAxes(axes);
+		const path = step.path;
+		if (path) {
+			const points = path.slice(1).flatMap((to, i) => {
+				const steps = Math.max(1, Math.ceil(distance(path[i]!, to)));
+				return range(steps + 1).map((k) => add(path[i]!, sub(to, path[i]!), k / steps));
+			});
+			const half = RUN_HALF_WIDTH;
+			return { points, rects: points.map((point):Rect => [dot(point, east) - half, dot(point, north) - half, dot(point, east) + half, dot(point, north) + half]), isRun: true };
+		}
+		const rects = rectsOf(axes, pose, this.shapeSource(world).shapesOf(id));
+		const points = rects.flatMap(([w, s, e, n]) => [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]].map(([u, v]) => add(east.map((x) => x * (w + (e - w) * u!)), north, s + (n - s) * v!)));
+		return { points, rects, isRun: false };
+	}
+
+	/**
+	 * Each kind of ground under `own`, by the host's {@link Worldbuilding.getGround}: how many of its points are on it, and,
+	 * on more than one kind, which end or side it is at, so a complaint about one end can be matched to it.
+	 */
+	private groundsUnder(own:Underfoot, axes:Axes):GroundUnder[] {
+		const grounds = groupBy(compact(own.points.map((point) => {
+			const ground = this._host.getGround?.(point);
+			return ground === undefined ? undefined : { ground, point };
+		})), (one) => one.ground);
+		return [...grounds].map(([ground, at]) => {
+			const rest = centroid([...grounds].flatMap(([other, them]) => (other === ground ? [] : them.map((one) => one.point))));
+			const mean = centroid(at.map((one) => one.point))!;
+			const way = rest === undefined || distance(mean, rest) < 1 ? '' : ` at its ${bearingOf({ point: rest }, { point: mean }, axes, BearingMode.Absolute)} ${own.isRun ? 'end' : 'side'}`;
+			return { ground, count: at.length, way };
+		});
+	}
+
+	/**
+	 * Where things of `ids` stand on ground their kind does not fit on ({@link ThingKind.fitsOn}), in the game's own word
+	 * for it: `9 of its 27 paces are on water, at its northeast end`. Put down by `step`.
+	 */
+	private misfitNote(world:HostWorld<unknown>, ids:readonly string[], step:BuildStep):NamingText | undefined {
+		const axes = axesOf(world);
+		const kinds = this._host.getKinds?.() ?? {};
+		const notes = ids.flatMap((id):NamingText[] => {
+			const kind = kinds[this.kindOfMade(id) ?? ''];
+			const fitsOn = kind?.type === 'thing' ? kind.fitsOn : undefined;
+			const own = fitsOn ? this.underfootOf(world, id, step) : undefined;
+			if (!axes || !own || !fitsOn) {
+				return [];
+			}
+			const unit = own.isRun ? 'paces' : 'parts';
+			const words = this.groundsUnder(own, axes).filter(({ ground }) => !fitsOn(ground)).map(({ ground, count, way }) => `${count} of its ${own.points.length} ${unit} ${count === 1 ? 'is' : 'are'} on ${ground}${way && `,${way}`}`).join('; ');
+			return words === '' ? [] : [ids.length > 1 ? (name) => `${name(id)}: ${words}` : words];
+		});
+		return notes.length > 0 ? joinNotes(notes) : undefined;
 	}
 
 	/** By id, the step that last placed each thing it made: the one that made it, or the move that put it where it is. */
@@ -706,9 +758,9 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			out.push(`Spots (a spot is a place, as in=${here}):`, row(here, id === mind.owner.id ? 'you are here' : `${named(id!)} is here`), ...ahead && ahead !== here ? [row(ahead, 'looked at')] : []);
 		}
 		if (world && axesOf(world) && this.hasRunning()) {
-			const who = pose ? named(id!) : 'Barn';
+			const who = pose ? named(id!) : 'ThingA';
 			out.push(
-				`Points (a point is a place on the ground, named by its paces from a thing or a ${isSpotsShown ? 'spot' : 'landmark'}): ${who}.north3 is 3 paces north of ${who}, ${who}.north3_east3 is 3 north and 3 east of it, Well.south2_west4 is 2 south and 4 west of Well. Any thing, any numbers.`,
+				`Points (a point is a place on the ground, named by its paces from a thing or a ${isSpotsShown ? 'spot' : 'landmark'}): ${who}.north3 is 3 paces north of ${who}, ${who}.north3_east3 is 3 north and 3 east of it, ThingB.south2_west4 is 2 south and 4 west of ThingB. Any thing, any numbers.`,
 				...pose ? [...ringOf(named(id!)), `Things in a circle round it need no points: count=8, formation=circle, from=${named(id!)}, paces=${RING_PACES}.`, ...this.saidThings(mind).filter((other) => other !== id).flatMap((other) => ringOf(named(other)))] : [],
 			);
 		}
@@ -1053,7 +1105,9 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const found = verb === 'move' ? [String(step.args.thing)] : idsOf(step);
 		this.keep(step, runner, done.undo, new Map(found.map((id) => [id, world.find(id)])));
-		const { ids, note } = done;
+		const misfit = ['spawn', 'move', 'copy'].includes(verb) ? this.misfitNote(world, found, step) : undefined;
+		const { ids } = done;
+		const note = done.note === undefined || misfit === undefined ? done.note ?? misfit : joinNotes([done.note, misfit]);
 		const what = ids?.length ? madeText(ids, step) : undefined;
 		const reason:NamingText | undefined = note === undefined ? what : (name) => (what === undefined ? showNamingText(note, name) : `${what} (${showNamingText(note, name)})`);
 		return { status: 'ok', verb, reason, ...ids?.length ? { value: ids.length > 1 ? ids : ids[0], restsOn: { made: ids[0] } } : {} };
@@ -1061,9 +1115,86 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/** A builder's step of its own past its {@link WorldbuildingOptions.steps} this thought is refused. */
 	public override refuses({ verb, runner }:RunnerCall<TCtx>):ArcResult | undefined {
-		const isOwn = Object.hasOwn(WORLDBUILDING_VERB_DEFS, verb) || LAND_VERBS.includes(verb);
-		const reason = isOwn ? this.overSteps(runner) : undefined;
+		const reason = isOwn(verb) ? this.overSteps(runner) : undefined;
 		return reason ? { status: 'failed', verb, reason } : undefined;
+	}
+
+	/** A builder's change of the world waits to be tried ({@link review}) where the game says what ground is where. */
+	public override isReviewed(mind:Mind<TCtx>, { verb }:Step):boolean {
+		return isOwn(verb) && !!this._host.getGround && this.canBuild(mind.voice);
+	}
+
+	/**
+	 * Each part of `reply` tried on the world, each on what those before it made, and all taken back at once: where one
+	 * reshapes the ground under a character, a note says so for the judges after, in the game's words for the ground
+	 * (`part2.arc reshapes the ground under Pell, from meadow to water`). Its shape is its height
+	 * ({@link Worldbuilding.getGroundFacts}), whether the one standing there can stand on it
+	 * ({@link Worldbuilding.canStandOn}), and the steps out of it open to them ({@link WorldRoutes.getPassage}); a ground
+	 * that only looks different (grass to sand) is no other shape. Only its own
+	 * verbs' steps are tried; one that adds a character is not, nor what comes after it in its part. Turns nothing down
+	 * itself.
+	 */
+	public override async review(reply:HeldReply<TCtx>):Promise<readonly Rejected[]> {
+		const world = this.director.world;
+		if (!world || !reply.parts.some((part) => part.some((step) => this.isReviewed(reply.mind, step)))) {
+			return [];
+		}
+		const kinds = this._host.getKinds?.() ?? {};
+		const heightAt = (point:Vec):number => this._host.getGroundFacts?.(point).height ?? 0;
+		const routes = world.routes;
+		// Which steps out of where it stands are open to it at all: something standing in the way for now does not count.
+		const waysOut = (who:unknown, point:Vec):number => {
+			if (!routes || who === undefined) {
+				return 0;
+			}
+			const at = createAt(routes, point);
+			return routes.getNeighbors(at).filter((to) => !routes.getPassage || routes.getPassage(who, at, to) !== undefined).length;
+		};
+		const isReshaped = (before:StandingGround, after:StandingGround, id:string):boolean => this._host.isReshaped?.(before, after, id)
+			?? (before.height !== after.height || before.canStand !== after.canStand || before.waysOut !== after.waysOut);
+		const standing = this.director.characters().flatMap((character) => {
+			const point = poseOf(world, character.id)?.point;
+			return point ? [{ id: character.id, point, who: world.find(character.id) }] : [];
+		});
+		const grounds = ():StandingGround[] => standing.map(({ id, point, who }) => {
+			const ground = this._host.getGround!(point) ?? 'nothing';
+			return { ground, height: heightAt(point), canStand: this._host.canStandOn?.(ground, id) ?? true, waysOut: waysOut(who, point) };
+		});
+		const wordOf = ({ ground, height }:StandingGround):string => `${ground}${height === 0 ? '' : ` at level ${height}`}`;
+		const was = grounds();
+		const [last, newest] = [{ ...this._last }, new Map(this._newest)];
+		const undos:(()=>void)[] = [];
+		try {
+			for (const [i, part] of reply.parts.entries()) {
+				const before = grounds();
+				for (const step of part) {
+					if (!isOwn(step.verb)) {
+						continue;
+					}
+					if (kinds[String(step.args.kind)]?.type === 'character') {
+						break;
+					}
+					const tried = this.apply({ verb: step.verb, args: structuredClone(step.args) as BuildStep['args'], seed: seedOf(step.verb, this._journal.length) }, world, false, reply.mind.voice);
+					if (!tried.ok) {
+						break;
+					}
+					undos.push(() => tried.undo?.());
+				}
+				const after = grounds();
+				reply.notes.push(...standing.flatMap(({ id }, k) => (isReshaped(before[k]!, after[k]!, id) ? [(name:(id:string)=>string):string => `part${i + 1}.arc reshapes the ground under ${name(id)}, from ${wordOf(before[k]!)} to ${wordOf(after[k]!)}`] : [])));
+			}
+		}
+		finally {
+			undos.reverse().forEach((undo) => undo());
+			this._last = last;
+			this._newest.clear();
+			newest.forEach((id, name) => this._newest.set(name, id));
+		}
+		// What was tried leaves the world as it was: a ground it did not put back would be a bug, not a note.
+		if (!isEqual(grounds(), was)) {
+			throw new Error('trying a reply\'s parts left the ground under a character changed');
+		}
+		return [];
 	}
 
 	/** A builder's change another feature would make past its steps is refused, but on a replay. */
@@ -1171,7 +1302,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		/** `why` with the args to change added, unless it names one. Args are named, never quoted with their values. */
 		const blamed = (why:NamingText):NamingText => (name) => {
 			const text = showNamingText(why, name);
-			return /\w=/.test(text) ? text : `${text} (${said.length > 0 ? `change ${orList(said.map((key) => `${key}=`))}` : `say where: ${orList(ANCHORS.map((key) => `${key}=`))}`})`;
+			return /\(change \w+=|says where/.test(text) ? text : `${text} (${said.length > 0 ? `change ${orList(said.map((key) => `${key}=`))}` : `say where: ${orList(ANCHORS.map((key) => `${key}=`))}`})`;
 		};
 		const isAnywhere = !!looksFrom && !runs && [...ANCHORS, 'toward', 'distance', 'svg'].every(isUnsaid);
 		if (looksFrom && !runs && ANCHORS.every(isUnsaid)) {
@@ -1189,7 +1320,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				return { ok: false, reason: (name) => `${name(thing)} has no size to change` };
 			}
 			if (size.length < 2) {
-				return { ok: false, reason: 'width and depth go together, both in cells' };
+				return { ok: false, reason: 'width and depth go together, both in paces' };
 			}
 		}
 		// Put by nothing, a thing goes toward a side from where it stands, or is turned or resized there. Toward a thing may mean beside it.
@@ -1243,7 +1374,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!isPlaced && (isRefusal(paces) || isRefusal(against) || isRefusal(face))) {
 			return { ok: false, reason: [paces, against, face].find(isRefusal) };
 		}
-		const ask:SpotAsk = { from, toward: words, distance: paces as number | undefined, in: str(args.in), by: beside === undefined ? undefined : { thing: beside, ...bySide === undefined ? {} : { side: bySide } }, under, on, against: against as SpotAsk['against'] };
+		const ask:SpotAsk = { ...step.verb === 'move' ? { moving: thing } : {}, from, toward: words, distance: paces as number | undefined, in: str(args.in), by: beside === undefined ? undefined : { thing: beside, ...bySide === undefined ? {} : { side: bySide } }, under, on, against: against as SpotAsk['against'] };
 		if (runs && !step.path) {
 			const through = (args.through as JsonValue[] ?? []).map(String);
 			const path = isDrawn ? svgPathOf(world, String(args.svg)) : kind.type === 'thing' && kind.travel === Travel.Walk && through.length > 1 ? this.findWalkway(world, through, WALKWAY) : pathOf(world, through);
@@ -1397,10 +1528,10 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			// It may stand over what it is put on or under. It may touch, but not stand over, what it is put against or by, and
 			// whatever meets that thing (a wall joined to the wall it is against).
 			beside ??= this.anchorsOf(near, [ask.against?.thing, ask.by?.thing]);
-			const { other, from, tag, repel } = brokenBy(world, placing, others, { on: new Set([ask.on, ask.under]), beside, isForced }) ?? {};
+			const { other, from, tag, repel } = brokenBy(world, placing, others, { on: new Set([ask.on, ask.under].filter((id) => id !== undefined)), beside, isForced }) ?? {};
 			if (other?.id !== undefined && other.id === ask.in) {
 				const [inside, hasSize] = [other.id, this.hasSize(other.id)];
-				return { leftOut: `in a ${other.tags[0]}`, isFinal: true, reason: (name) => `${kind === undefined ? name(names[i]!) : `a ${kind}`} can't stand in ${name(inside)}${hasSize ? `: resize ${name(inside)} instead, with move(${name(inside)}, width=, depth=) in cells` : ''}` };
+				return { leftOut: `in a ${other.tags[0]}`, isFinal: true, reason: (name) => `${kind === undefined ? name(names[i]!) : `a ${kind}`} can't stand in ${name(inside)}${hasSize ? `: resize ${name(inside)} instead, with move(${name(inside)}, width=, depth=) in paces` : ''}` };
 			}
 			const [at, where] = [(name:(id:string)=>string):string => (other!.id === undefined ? `a ${other!.tags[0]}` : name(other!.id)), from === placing ? 'on' : 'in'];
 			if (!other) {
@@ -1410,7 +1541,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			const parts = other.id === undefined ? [other] : others.filter((one) => one.id === other.id);
 			const isOver = placing.rects.some((a) => parts.some((one) => one.rects.some((b) => gapOf(a, b) < -TOUCH)));
 			if (repel === 0 || isOver) {
-				return { leftOut: `${where} a ${from === placing ? tag : other.tags[0]}`, reason: (name) => `${where} ${at(name)}: ${from === placing ? `a ${kind} can't stand` : 'nothing stands'} ${where} ${at(name)}` };
+				return { leftOut: `${where} a ${from === placing ? tag : other.tags[0]}`, reason: (name) => `${where} ${at(name)}: ${from === placing ? `a ${kind} can't stand` : 'nothing stands'} ${where} ${at(name)}${other.id === undefined || ask.path ? '' : `; against=[${at(name)}, side] puts it touching that side`}` };
 			}
 			return { leftOut: `too close to a ${other.tags[0]}: one alone with force=true goes there anyway`, crowdedBy: at, reason: (name) => `${isAnywhere ? `no ${orList(ANCHORS.map((key) => `${key}=`))} says where it goes, and here it is ` : ''}too close to ${at(name)}, so it was not placed: ${[...other.id === undefined || ask.path ? [] : [`against=[${at(name)}, side] puts it touching that side`], ...isAnywhere ? [] : ['force=true puts it there anyway']].join(', ') || 'say where'}` };
 		};
@@ -1445,9 +1576,10 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 					const angle = ahead + (2 * Math.PI * (k % 2 ? 1 : -1) * Math.ceil(k / 2)) / n;
 					const moved = add(add(at, east, r * Math.cos(angle)), north, r * Math.sin(angle));
 					const facing = turnedAt(moved, offset);
-					const early = r > 0 ? breaks(i, { point: moved, ...facingOf(facing) }) : undefined;
-					if (early) {
-						crowdedBy ??= early.crowdedBy;
+					// One that faces no way yet may be turned by the game as it settles there, so it is tried both ways round.
+					const early = r > 0 ? (facing ? [facingOf(facing)] : [{}, { facing: east }]).map((turned) => breaks(i, { point: moved, ...turned })) : [];
+					if (early.length > 0 && early.every((broken) => broken !== undefined)) {
+						crowdedBy ??= early[0]!.crowdedBy;
 						continue;
 					}
 					const point = (spot as BaseSpot).isGrounded ? groundAt(world, moved, own(i, facing?.forward), facingOf(facing)) : moved;
@@ -1510,8 +1642,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const kinds = this._host.getKinds?.() ?? {};
 		const theirs = (this._host.getStanding?.(point, reach) ?? []).filter((one) => one.id === undefined || !skip.has(one.id));
 		const reported = new Set(theirs.map(({ id }) => id));
-		const made = new Map(this._journal.flatMap((step) => (step.verb === 'spawn' || step.verb === 'copy' ? idsOf(step).map((id):[string, BuildStep] => [id, step]) : [])));
-		const mine = [...made].flatMap(([id, step]):Footing[] => {
+		const mine = [...this.madeSteps()].flatMap(([id, step]):Footing[] => {
 			const pose = skip.has(id) || reported.has(id) ? undefined : poseOf(world, id);
 			const name = this.kindOfMade(id);
 			const shapes = step.path ? defaultShapes(axes, this.shapeSource(world).spacing, 'thing') : this.shapeSource(world).shapesOf(id);
@@ -1559,21 +1690,42 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				return { height, isWater: facts.includes(WATER) };
 			},
 		};
-		const ends = through.map((id, i):WalkwayEnd => {
-			const point = toLattice(points[i]!, axes!);
+		const source = this.shapeSource(world);
+		const footprint = (id:string):Rect[] => {
 			const pose = poseOf(world, id);
-			const front = ids.has(id) && pose?.facing ? unit(pose.facing) : undefined;
-			if (!front) {
+			return pose ? rectsOf(axes!, pose, source.shapesOf(id)) : [];
+		};
+		const sizeOf = (id:string):number => Math.max(0, ...footprint(id).map(([a, b, c, d]) => (c - a) * (d - b)));
+		// What a way to each runs up to the front of: itself, or the largest built thing it stands in. A line (a ring of wall) has none.
+		const fronted = [...ids].filter((id):id is string => id !== undefined && !source.pathOf!(id) && poseOf(world, id)?.facing !== undefined);
+		const holders = through.map((id, i) => {
+			const [x, y] = groundAxes(axes!).map((axis) => dot(points[i]!, axis));
+			const isIn = (one:string):boolean => sizeOf(one) > sizeOf(id) && footprint(one).some(([a, b, c, d]) => x! > a && x! < c && y! > b && y! < d);
+			return fronted.includes(id) ? id : maxBy(fronted.filter(isIn), sizeOf);
+		});
+		const inside = through.slice(1).flatMap((id, i) => (holders[i] !== undefined && holders[i] === holders[i + 1] ? [through[i]!, id].filter((one) => one !== holders[i]).map((one) => [one, holders[i]!]) : []))[0];
+		if (inside) {
+			return (name) => `${name(inside[0]!)} is in ${name(inside[1]!)}: a way runs from one place to another, not inside one`;
+		}
+		const ends = through.map((id, i):WalkwayEnd => {
+			const holder = holders[i];
+			const pose = holder === undefined ? undefined : poseOf(world, holder)!;
+			const point = toLattice(pose?.point ?? points[i]!, axes!);
+			const front = unit(pose?.facing ?? []);
+			if (!pose || !front) {
 				return { point: this.openOf(world, id, points[i - 1] ?? points[i + 1]!, ground) ?? point };
 			}
-			const edge = reachAlong(this.shapeSource(world).shapesOf(id), pose!, front, axes!);
-			return { point, front: { edge: toLattice(add(points[i]!, front, edge), axes!), out: toLattice(front, axes!) } };
+			const edge = reachAlong(source.shapesOf(holder!), pose, front, axes!);
+			return { point, front: { edge: toLattice(add(pose.point, front, edge), axes!), out: toLattice(front, axes!) } };
 		});
 		const way:Vec[] = [];
 		for (const [i, to] of ends.slice(1).entries()) {
 			const leg = walkwayBetween(ends[i]!, to, ground, width);
 			if (!leg) {
 				return (name) => `no way from ${name(through[i]!)} to ${name(through[i + 1]!)} round what is built`;
+			}
+			if (leg.length === 0) {
+				return (name) => `${name(through[i]!)} and ${name(through[i + 1]!)} are side by side: there is nothing to walk between them`;
 			}
 			way.push(...leg.slice(way.length > 0 && isEqual(way.at(-1), leg[0]) ? 1 : 0));
 		}
@@ -1759,6 +1911,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				}
 				// Kept in the step, so what it says it made, and a replay, go by that name.
 				ids[i] = one.id ?? id;
+				// Where it was laid, so what is put by it, and a replay, go by that line.
+				step.path = one.path ? [...one.path] : step.path;
 				undos.push([ids[i], one.undo ?? (() => undefined)]);
 				notes.push(...one.note ? [one.note] : []);
 				this._newest.set(name, ids[i]);
@@ -1924,7 +2078,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	private claimID(id:string):string {
 		const [, base, n] = id.match(/^(.*\D)(\d+)$/) ?? [];
 		const isTaken = internalsOf(this.director).runners.specs.has(id) || this._host.getPlaces?.().some((place) => place.id === id) || !!this._host.getGroundPlace?.(id)
-			// A world may find it by a part of it (`CottageBench` as `Cottage`): only what was made by it has it.
+			// A world may find it by a part of it (`ThingABench` as `ThingA`): only what was made by it has it.
 			|| (this.director.world!.find(id) !== undefined && this._journal.some((step) => idsOf(step).includes(id)));
 		if (base || isTaken) {
 			this._last[base ?? id] = Math.max(this._last[base ?? id] ?? 0, Number(n ?? 1));
@@ -2002,7 +2156,7 @@ function without(step:BuildStep, gone:ReadonlySet<string>):BuildStep {
 	return { ...step, args: { ...step.args, ids: left, ...step.args.count === undefined ? {} : { count: left.length } }, ...step.poses ? { poses: step.poses.filter(isLeft) } : {} };
 }
 
-/** Acts as a line of a conversation: `(made Bench1; moved Cottage)`. */
+/** Acts as a line of a conversation: `(made Bench1; moved ThingA)`. */
 function actsText(acts:readonly string[]):string {
 	return `(${acts.join('; ')})`;
 }
@@ -2013,7 +2167,7 @@ function madeText(ids:readonly string[], step:BuildStep):string {
 	return `made ${ids.join(', ')}${group ? ` in group ${group}` : ''}`;
 }
 
-/** What `step` did: `made Bench1`, `moved Cottage`; another feature's, as it said (`set wolf_hp to 40`). */
+/** What `step` did: `made Bench1`, `moved ThingA`; another feature's, as it said (`set wolf_hp to 40`). */
 function actOf(step:BuildStep):string {
 	const { verb, args } = step;
 	const thing = String(args.thing);
@@ -2112,6 +2266,11 @@ function made(at:Placed | NamingText, make:(at:Settled<unknown>)=>Made):Made {
 	const { note, ...spot } = at;
 	const done = make(spot);
 	return done.ok && note !== undefined ? { ...done, note: joinNotes([...done.note === undefined ? [] : [done.note], note]) } : done;
+}
+
+/** Whether `verb` is one of world-building's own, or of its land plan. */
+function isOwn(verb:string):boolean {
+	return Object.hasOwn(WORLDBUILDING_VERB_DEFS, verb) || LAND_VERBS.includes(verb);
 }
 
 /** `notes` joined into one, each shown in the reader's names. */

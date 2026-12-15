@@ -114,6 +114,10 @@ const SEEN_OUTSET = 0.05;
  * hide it from everywhere; one to an end would graze the walls it spans between.
  */
 function seenPoint(go:GameObject, observer?:GameObject):number[] {
+	const nearest = observer && sensesOf(go).find((sense) => sense.nearestTo)?.nearestTo;
+	if (nearest) {
+		return nearest([observer.transform.position.x, observer.transform.position.z]);
+	}
 	const p = go.transform.position;
 	const size = go.getComponent(BoxCollider)?.size;
 	if (!observer || !size || Math.max(size.x, size.z) <= CELL_SIZE) {

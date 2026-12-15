@@ -1,3 +1,4 @@
+import type { Character } from './Character.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseArcText } from '../arc/arc-parse.js';
@@ -7,7 +8,7 @@ import { Channel } from '../arc/Channel.js';
 import type { ArcResult } from '../arc/arc-types.js';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
-import type { GamemasterSpec, RunnerCall, VerbCall } from '../director/director-types.js';
+import type { GamemasterSpec, RunnerCall } from '../director/director-types.js';
 import { GAMEMASTER_PRECEDENCE } from './Gamemaster.js';
 import { showNamingText } from './text-with-ids.js';
 import { dummyEntity } from '../expr/natives.js';
@@ -22,7 +23,7 @@ type Ctx = { id:string };
 const CHARACTERS = ['Mira', 'Rolf', 'Player'];
 
 /** A glen with Mira and Rolf, who think, the Player, who does not, and a gamemaster over them; every request is kept in `asked`. */
-async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:VerbCall<Ctx>[]; reply?:string; asked?:ChatRequest[] } = {}):Promise<ArcDirector<Ctx>> {
+async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:RunnerCall<Ctx, Character<Ctx>>[]; reply?:string; asked?:ChatRequest[] } = {}):Promise<ArcDirector<Ctx>> {
 	return new ArcDirector<Ctx>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
@@ -97,31 +98,31 @@ describe('Gamemaster', () => {
 	});
 
 	it('commands a character with a mind, and is refused the Player', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await glen({}, { calls });
 		const ok = await run(director, 'command(who=Mira) { go_to(Well) }');
 		assert.equal(ok.status, 'ok');
 		await sleep(10);
-		assert.deepEqual(calls.map((call) => [call.character.id, call.verb]), [['Mira', 'go_to']]);
+		assert.deepEqual(calls.map((call) => [call.runner.id, call.verb]), [['Mira', 'go_to']]);
 		const refused = await run(director, 'command(who=Player) { go_to(Well) }');
 		assert.equal(refused.status, 'failed');
 		assert.match(showNamingText(refused.reason ?? ''), /Player takes no orders from you/);
 	});
 
 	it('reads whom it commands as units, all of a big roster, and never the Player', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await glen({}, { calls });
 		assert.equal((await run(director, 'command(who=units.filter(u => u is "Mira")) { go_to(Well) }')).status, 'ok');
 		assert.equal((await run(director, 'command(who=units.filter("Player")) { go_to(Well) }')).status, 'failed');
 		await sleep(10);
-		assert.deepEqual(calls.map((call) => call.character.id), ['Mira']);
+		assert.deepEqual(calls.map((call) => call.runner.id), ['Mira']);
 		for (let i = 0; i < 60; i++) {
 			director.addCharacter(`Wolf${i}`, { mind: {}, tags: ['Wolf'] });
 		}
 		calls.length = 0;
 		assert.equal((await run(director, 'command(who=units.filter("Wolf")) { go_to(Well) }')).status, 'ok');
 		await sleep(10);
-		assert.equal(new Set(calls.map((call) => call.character.id)).size, 60);
+		assert.equal(new Set(calls.map((call) => call.runner.id)).size, 60);
 	});
 
 	it('commands only whom its host lets it', async () => {
@@ -333,29 +334,29 @@ async function ticks(director:ArcDirector<Ctx>, n:number):Promise<void> {
 
 describe('a gamemaster\'s orders', () => {
 	it('stand inside its laws, scripts and macros too, never inside an order', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await glen({}, { calls });
 		const gamemaster = director.gamemaster('Gamemaster')!;
 		assert.throws(() => parseArcText('command(Mira) { loop { command(Rolf) { wait(1s) } } }', gamemaster.activeVerbs()), /may not contain command/);
 		assert.throws(() => parseArcText('law(watch=true, name=x) { command(Mira) { wait(1s) } }', director.verbs), /goes at the root/, 'a collective\'s stays at the root');
 		assert.equal((await enact(director, 'law(some(units.filter(u => u is "Mira")), name=off, times=1) { command(Mira) { go_to(Well) } }')).status, 'ok');
 		await ticks(director, 30);
-		assert.deepEqual(calls.map((call) => [call.character.id, call.verb]), [['Mira', 'go_to']]);
+		assert.deepEqual(calls.map((call) => [call.runner.id, call.verb]), [['Mira', 'go_to']]);
 		assert.equal((await enact(director, 'def send(who) { command(who) { go_to(Mill) } } ; send(Rolf)')).status, 'ok');
 		await sleep(5);
-		assert.deepEqual(calls.at(-1)?.character.id, 'Rolf');
+		assert.deepEqual(calls.at(-1)?.runner.id, 'Rolf');
 		assert.equal((await enact(director, 'script(rounds) { command(Mira) { go_to(Well) } ; wait(1s) }')).status, 'ok');
 		await ticks(director, 25);
-		assert.ok(calls.filter((call) => call.character.id === 'Mira').length >= 2, 'again each round');
+		assert.ok(calls.filter((call) => call.runner.id === 'Mira').length >= 2, 'again each round');
 	});
 
 	it('read what it keeps, as nothing else the one it commands runs does, and after a load too', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await glen({}, { calls });
 		await enact(director, 'let Oakham.unrest = 4');
 		assert.equal((await enact(director, 'command(Mira) { when(Oakham.unrest > 3) { go_to(Well) } }')).status, 'ok');
 		await ticks(director, 5);
-		assert.deepEqual(calls.map((call) => [call.character.id, call.verb, call.args.target]), [['Mira', 'go_to', 'Well']]);
+		assert.deepEqual(calls.map((call) => [call.runner.id, call.verb, call.args.target]), [['Mira', 'go_to', 'Well']]);
 		assert.equal(director.isMet('Mira', 'Oakham.unrest > 3'), false, 'not her own watches');
 		assert.deepEqual(reads(director, 'Mira', 'Oakham.unrest'), { kind: 'absent' });
 		const mira = director.character('Mira')!;
@@ -369,11 +370,11 @@ describe('a gamemaster\'s orders', () => {
 		again.load(director.toJSON());
 		await enact(again, 'let Oakham.unrest = 5');
 		await ticks(again, 5);
-		assert.ok(calls.some((call) => call.character.id === 'Mira' && call.args.target === 'Gate'));
+		assert.ok(calls.some((call) => call.runner.id === 'Mira' && call.args.target === 'Gate'));
 	});
 
 	it('run from its laws though its last arc failed and nothing may wake it', async () => {
-		const calls:VerbCall<Ctx>[] = [];
+		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = await glen({}, { calls });
 		await ticks(director, 30);
 		director.withPriorityMindQueue({ mayThink: ({ mindID }) => mindID !== 'Gamemaster' });
@@ -384,7 +385,7 @@ describe('a gamemaster\'s orders', () => {
 		director.queue.noteResult(gamemaster.mind.id);
 		director.queue.enqueueArcEnd(gamemaster.mind.id, 'arc failed at transfer', 1);
 		await ticks(director, 30);
-		assert.ok(calls.some((call) => call.character.id === 'Mira'));
+		assert.ok(calls.some((call) => call.runner.id === 'Mira'));
 	});
 
 	it('are refused when no one they reach can do them, and say who of them cannot', async () => {

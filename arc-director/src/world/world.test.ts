@@ -394,7 +394,7 @@ function seeded<T>(seed:number, body:()=>T):T {
 }
 
 describe('wanderLeg', () => {
-	const call = (grader?:(point:Vec)=>number) => ({ character: { id: 'Ann' }, grader: () => grader }) as never;
+	const call = (grader?:(point:Vec)=>number) => ({ runner: { id: 'Ann' }, grader: () => grader }) as never;
 	/** Two rooms side by side, floors x -9…-1 and 1…9 by z -4…4, joined by a door at the origin. */
 	const rooms = ():Grid => {
 		const walls = new Set<string>();

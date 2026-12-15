@@ -2763,10 +2763,10 @@ You are Cap. Role: Rifleman.
 
 Steps run in order: each starts once the one before has ended. Steps in a step's "while" run during it: a say in a go_to's "while" speaks while walking; what comes after arriving goes after the step:
 {"steps":[
-	{"verb":"go_to","target":"Gate",
+	{"verb":"go_to","target":"PlaceA",
 		"while":[{"verb":"say","text":"This way"}]
 	},
-	{"verb":"go_to","target":"Well"}
+	{"verb":"go_to","target":"PlaceB"}
 ]}
 IMPORTANT: YOU ARE SLOW, and each command starts once you finish writing it. IF ANY UNIT NEEDS HELP RIGHT NOW, WRITE THE ORDER FOR THE ONE IN MOST TROUBLE FIRST, then the rest.
 

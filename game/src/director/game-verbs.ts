@@ -1,5 +1,5 @@
 import { distanceXZ, type GameObject } from '@arc-director/kindling';
-import { Character, DEFAULT_VERB_INSTRUCTIONS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type RunnerCall, type VerbCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
+import { goTo, goToPoint, isByCharacter, Character, DEFAULT_VERB_INSTRUCTIONS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type RunnerCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
 import { uniq } from 'arc-director/utils';
 import { BODY_SLOTS, Appearance, MarketplaceGate, MarketplaceNPC, Wanted, Celebrating, type BodySlot, idOf } from '../engine/components';
 import { removeFromBags } from '../items/inventory';
@@ -19,7 +19,7 @@ import { Door, interactDoor } from '../kit/door/door';
 import { Furniture, occupantNames } from '../kit/furniture/furniture';
 import { findChestHolding, takeFromChest } from '../kit/chests/chest';
 
-type Call = VerbCall<CharacterCtx>;
+type Call = RunnerCall<CharacterCtx, Character<CharacterCtx>>;
 
 /** Every verb this game's NPCs may use, before a scene adds its own. */
 export const GAME_VERBS = [...STOCK_VERBS, 'equip', 'unequip', 'emote'];
@@ -132,7 +132,7 @@ async function restOn(call:Call, seat:GameObject, opts:Parameters<Seated['settle
 	const body = call.ctx.character;
 	if (body.getComponent(Seated)?.seatID !== seat.id) {
 		const spot = approachSpot(seat, body);
-		const walk = await (spot ? call.goToPoint([spot.x, spot.z]) : call.goTo(name));
+		const walk = await (spot ? goToPoint(call, [spot.x, spot.z]) : goTo(call, name));
 		// In a tight room there may be no route to step along. Within arm's reach, it needs none.
 		if (walk.status !== 'ok' && (walk.status === 'stopped' || distanceXZ(body, seat) > USE_RANGE)) {
 			return { ...walk, verb: call.verb };
@@ -167,8 +167,8 @@ export function restVerbs(host:GameHost):Pick<RPGHost<CharacterCtx>, 'sit' | 'sl
 			handler: (call) => {
 				const seat = pickSeat(call, 'chair', call.args.target);
 				const emotes = host.arc?.getEmotes();
-				if ('status' in seat && call.args.target === undefined && emotes?.canPlay(call.character.id, GROUND_SIT)) {
-					emotes.play(call.character.id, GROUND_SIT);
+				if ('status' in seat && call.args.target === undefined && emotes?.canPlay(call.runner.id, GROUND_SIT)) {
+					emotes.play(call.runner.id, GROUND_SIT);
 					return { status: 'ok', verb: call.verb, reason: 'on the ground' };
 				}
 				return 'status' in seat ? seat : restOn(call, seat, {});
@@ -200,7 +200,7 @@ async function fetchBook(call:Call, name:string):Promise<ArcResult | undefined> 
 		return { status: 'failed', verb: 'read', reason: `no book called ${name} here` };
 	}
 	const seatID = character.getComponent(Seated)?.seatID;
-	const walk = await call.goTo(idOf(held.chest));
+	const walk = await goTo(call, idOf(held.chest));
 	if (walk.status !== 'ok') {
 		return { ...walk, verb: 'read' };
 	}
@@ -244,16 +244,15 @@ export async function doDoor(host:GameHost, call:RunnerCall<CharacterCtx>, name:
 	if (door.open === isOpen) {
 		return { status: 'ok', verb, reason: (named) => `${named(name)} is already ${isOpen ? 'open' : 'shut'}` };
 	}
-	if (!('character' in call)) {
+	if (!isByCharacter(call)) {
 		door.setOpen(isOpen);
 		return { status: 'ok', verb };
 	}
-	const { ctx, goTo } = call as Call;
-	const walk = await goTo(name);
+	const walk = await goTo(call, name);
 	if (walk.status !== 'ok') {
 		return { ...walk, verb };
 	}
-	const said = interactDoor(ctx.character, go);
+	const said = interactDoor(call.ctx.character, go);
 	return door.open === isOpen ? { status: 'ok', verb } : { status: 'failed', verb, reason: said };
 }
 

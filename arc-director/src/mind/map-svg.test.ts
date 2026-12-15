@@ -143,6 +143,16 @@ describe('mapSVG', () => {
 		].join('\n'));
 	});
 
+	it('draws a thing that is a line as an open path through its points, with no fill', () => {
+		const svg = mapSVG({ x: 0, y: 0, width: 16, height: 16 }, [], [{ name: 'Wall1', kind: 'wall', point: [8.5, 8.5], radius: 0.5, line: [[4, 4], [13.04, 4], [13.04, 4], [13, 13]] }]);
+		assert.match(svg, /^\t<path id="Wall1" class="wall" d="M 4 4 L 13 4 L 13 13"\/>$/m);
+	});
+
+	it('closes a line that ends where it began with Z', () => {
+		const svg = mapSVG({ x: 0, y: 0, width: 16, height: 16 }, [], [{ name: 'Pen', kind: 'fence', point: [3, 3], radius: 0.5, line: [[1, 1], [5, 1], [5, 5], [1, 1]] }]);
+		assert.match(svg, /<path id="Pen" class="fence" d="M 1 1 L 5 1 L 5 5 Z"\/>/);
+	});
+
 	it('names a color with no word by its hex', () => {
 		assert.equal(colorClass(0x3a6a8a), 'c3a6a8a');
 	});

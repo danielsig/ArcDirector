@@ -2426,10 +2426,10 @@ You are Hilde. Role: Herbalist.
 
 Steps run in order: each starts once the one before has ended. Steps in a step's "while" run during it: a say in a go_to's "while" speaks while walking; what comes after arriving goes after the step:
 {"steps":[
-	{"verb":"go_to","target":"Gate",
+	{"verb":"go_to","target":"PlaceA",
 		"while":[{"verb":"say","text":"This way"}]
 	},
-	{"verb":"go_to","target":"Well"}
+	{"verb":"go_to","target":"PlaceB"}
 ]}
 
 ## user
@@ -2546,7 +2546,7 @@ What changed since your reply:
 Laws:
 - flee: when me.hp < 3, it runs go_to(Well)
 
-Reply with what you do now. Then emit only one valid Arc JSON — no prose. Names only, no coordinates. Close every brace.
+Reply with what you do now. Then emit only one valid Arc JSON — no prose. Name things and places; give numbers only where an arg asks for them. Close every brace.
 
 # request 5
 model: "fake"
@@ -2578,4 +2578,4 @@ recall:
 {"steps":[{"verb":"say","text":"Come here","to":"Odo"}]}
 
 ## user
-no way to Odo, blocked on the way: the river. That say did not happen. In talking range: Bram. Keep this conversation. Get closer to them first, or say to someone already in range. Then emit only one valid Arc JSON — no prose. Names only, no coordinates. Close every brace.
+no way to Odo, blocked on the way: the river. That say did not happen. In talking range: Bram. Keep this conversation. Get closer to them first, or say to someone already in range. Then emit only one valid Arc JSON — no prose. Name things and places; give numbers only where an arg asks for them. Close every brace.

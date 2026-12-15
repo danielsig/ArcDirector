@@ -3,7 +3,7 @@ import { STOCK_TRADE_VERBS, STOCK_VERBS } from '../arc/stock-verbs.js';
 import { STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS } from '../collective/collective-verbs.js';
 import type { ArcResult, StepArg } from '../arc/arc-types.js';
 import { ArcDirector } from '../index.js';
-import type { CharacterSpec, CollectiveSpec, VerbCall } from '../director/director-types.js';
+import type { CharacterSpec, CollectiveSpec, RunnerCall } from '../director/director-types.js';
 import type { Verbs } from '../director/Verbs.js';
 import type { MemoryDraft } from '../memory/store.js';
 import type { KnowledgeEntry } from '../mind/knowledge.js';
@@ -205,9 +205,9 @@ function sceneVerbs(v:Verbs<SceneCtx>, s:Scenario, world:SceneWorld):Verbs<Scene
 }
 
 /** A scene verb's `run`, as a step: one that ends at once stays in step; one that waits ends with its promise, or stopped. */
-function runSceneVerb(world:SceneWorld, name:string, run:Extract<SceneVerb, { run:unknown }>['run'], call:VerbCall<SceneCtx>):ArcResult | Promise<ArcResult> {
+function runSceneVerb(world:SceneWorld, name:string, run:Extract<SceneVerb, { run:unknown }>['run'], call:RunnerCall<SceneCtx, Character<SceneCtx>>):ArcResult | Promise<ArcResult> {
 	const result = (done:string | Outcome):ArcResult => (typeof done === 'string' ? { status: 'ok', verb: name, reason: done } : { status: done.ok ? 'ok' : 'failed', verb: name, reason: done.reason });
-	const who = call.character.id;
+	const who = call.runner.id;
 	const stop = new AbortController();
 	const done = run(world, { who, args: call.args as { [arg:string]:StepArg }, signal: stop.signal });
 	if (!(done instanceof Promise)) {

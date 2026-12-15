@@ -1,8 +1,9 @@
+import { goTo, goToPoint } from '../director/calls.js';
 import { sameWords } from '../text.js';
 import { showNamingText, type NamingText } from '../character/text-with-ids.js';
 import type { ArcResult, CountMap } from '../arc/arc-types.js';
 import type { Character } from '../character/Character.js';
-import type { StockVerbArgs, StockVerbName, VerbArgs, VerbCall, VerbHandler } from '../director/director-types.js';
+import type { StockVerbArgs, StockVerbName, VerbArgs, RunnerCall, VerbHandler } from '../director/director-types.js';
 import type { SeenObject } from '../perception/perception-types.js';
 import type { MindEvent } from '../mind/mind-types.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
@@ -26,10 +27,10 @@ import { add, centroid, distance, dot, sub, unit } from './vec.js';
  * What the stock world verbs run on: the director, the world they were made for, the mover every walk takes, and the
  * world verbs features made of their tools (`WorldVerbsFeature.add`).
  */
-type On<TCtx> = { director:ArcDirector<TCtx>; world:HostWorld<unknown>; mover:Mover; more:ReadonlyMap<string, (tools:WorldVerbTools<TCtx>)=>VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>>> };
+type On<TCtx> = { director:ArcDirector<TCtx>; world:HostWorld<unknown>; mover:Mover; more:ReadonlyMap<string, (tools:WorldVerbTools<TCtx>)=>VerbHandler<TCtx, Character<TCtx>>> };
 
 /** What the acting character sees right now; none without sight. */
-function seenBy<TCtx>(director:ArcDirector<TCtx>, call:VerbCall<TCtx>):SeenObject[] | undefined {
+function seenBy<TCtx>(director:ArcDirector<TCtx>, call:RunnerCall<TCtx, Character<TCtx>>):SeenObject[] | undefined {
 	return director.getFeature(SightFeature)?.seenBy(call.ctx)?.objects;
 }
 
@@ -62,17 +63,17 @@ export type WorldVerbTools<TCtx> = {
 	/** Whether finding failed. */
 	failed(found:Found | ArcResult):found is ArcResult;
 	/** The acting character and the character `id` names, or why the verb fails: a thing or a place is refused. */
-	resolveCharacter(call:VerbCall<TCtx>, id:string):Found | ArcResult;
+	resolveCharacter(call:RunnerCall<TCtx, Character<TCtx>>, id:string):Found | ArcResult;
 	/**
 	 * `found.character` takes `item` from `fromID` (`found.target`) by `call`'s verb: unless it may not (the host's
 	 * `canPickUp`, else it sees `item` there; saying `unseen`) or the game refuses the move, it goes there and the move
 	 * is made. Undefined once made, else how it failed.
 	 */
-	take(call:VerbCall<TCtx>, item:string, fromID:string, found:Found, unseen:NamingText):Promise<ArcResult | undefined>;
+	take(call:RunnerCall<TCtx, Character<TCtx>>, item:string, fromID:string, found:Found, unseen:NamingText):Promise<ArcResult | undefined>;
 };
 
-type Call<TCtx, TVerb extends StockVerbName> = VerbCall<TCtx, VerbArgs<StockVerbArgs<TVerb>>>;
-type Handlers<TCtx> = { [TVerb in StockVerbName]?:VerbHandler<TCtx, VerbArgs<StockVerbArgs<TVerb>>, Character<TCtx>> };
+type Call<TCtx, TVerb extends StockVerbName> = RunnerCall<TCtx, Character<TCtx>, VerbArgs<StockVerbArgs<TVerb>>>;
+type Handlers<TCtx> = { [TVerb in StockVerbName]?:VerbHandler<TCtx, Character<TCtx>, VerbArgs<StockVerbArgs<TVerb>>> };
 
 const SAW_CAP = 12;
 /** A wander leg: scout length, least length, headings tried (a graded `until`: ends picked from), lean of the first. */
@@ -100,23 +101,23 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 	const { director, world, mover } = on;
 	const fail = (verb:string, reason:NamingText):ArcResult => ({ status: 'failed', verb, reason });
 	const outcome = (verb:string, done:{ ok:boolean; reason?:NamingText }):ArcResult => ({ status: done.ok ? 'ok' : 'failed', verb, reason: done.reason });
-	const formation:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> = (call) => formationVerb(call, world);
+	const formation:VerbHandler<TCtx, Character<TCtx>> = (call) => formationVerb(call, world);
 	/**
 	 * Whether the acting character may pick up or steal `item` from `fromID` (the item where it lies, what holds it, or
 	 * whom it steals from): the host's `canPickUp` where it rules, else it sees `item` there (loose where it lies, else
 	 * on or in `fromID`, or carried by them as a thief sees it), else `fromID` is in its line of sight, else yes.
 	 */
-	const canPickUp = (call:VerbCall<TCtx>, item:string, fromID:string):boolean => {
-		const [character, from] = [world.find(call.character.id), world.find(fromID)];
+	const canPickUp = (call:RunnerCall<TCtx, Character<TCtx>>, item:string, fromID:string):boolean => {
+		const [character, from] = [world.find(call.runner.id), world.find(fromID)];
 		const verdict = world.transfers?.canPickUp && (character === undefined || from === undefined ? false : world.transfers.canPickUp(character, item, from));
 		const seen = verdict === undefined ? seenBy(director, call) : undefined;
 		return verdict ?? (seen
 			? seen.some((o) => (o.id === item && (fromID === item ? o.attachMode !== 'in' : o.attachedTo === fromID)) || (o.id === fromID && o.carrying?.some((row) => row.id === item || row.type === item)))
-			: inLineOfSight(world, call.character.id, fromID));
+			: inLineOfSight(world, call.runner.id, fromID));
 	};
 	/** The acting character and the thing `id` names (when given), or why the verb fails. `what` names it in the failure. */
-	const resolve = (call:VerbCall<TCtx>, id?:string, what = 'thing'):Found | ArcResult => {
-		const character = world.find(call.character.id);
+	const resolve = (call:RunnerCall<TCtx, Character<TCtx>>, id?:string, what = 'thing'):Found | ArcResult => {
+		const character = world.find(call.runner.id);
 		if (character === undefined) {
 			return fail(call.verb, 'not in this scene');
 		}
@@ -128,15 +129,15 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 	};
 	const failed = (found:Found | ArcResult):found is ArcResult => 'status' in found;
 	/** As `resolve`, for a character to give to or trade with: a thing or a place is refused. */
-	const resolveCharacter = (call:VerbCall<TCtx>, id:string):Found | ArcResult => {
+	const resolveCharacter = (call:RunnerCall<TCtx, Character<TCtx>>, id:string):Found | ArcResult => {
 		const found = resolve(call, id, 'character');
 		return failed(found) || director.character(id) ? found : fail(call.verb, (name) => `${name(id)} is not a character`);
 	};
 	/** The move of the item `word` names, held by `holderID`, in a step of `call`'s: the row its mind is shown as that (`WorldVerbsFeature.rowOf`). */
-	const moveOf = (call:VerbCall<TCtx>, word:string, holderID:string, move:Omit<Transfer<unknown>, 'thing'>):Transfer<unknown> => moveOfRow(internalsOf(director).worldVerbs.rowOf(call.runner, word, holderID), word, move);
+	const moveOf = (call:RunnerCall<TCtx, Character<TCtx>>, word:string, holderID:string, move:Omit<Transfer<unknown>, 'thing'>):Transfer<unknown> => moveOfRow(internalsOf(director).worldVerbs.rowOf(call.runner, word, holderID), word, move);
 	/** The item `thing` (the copy `itemID`, where known), as `call`'s mind reads it: its book's name for that copy, else its type. */
-	const called = (call:VerbCall<TCtx>, { thing, itemID }:Pick<Transfer<unknown>, 'thing' | 'itemID'>):string => (itemID && call.runner.mind?.persona.names.peek(itemID)) || thing;
-	const take = async (call:VerbCall<TCtx>, item:string, fromID:string, found:Found, unseen:NamingText):Promise<ArcResult | undefined> => {
+	const called = (call:RunnerCall<TCtx, Character<TCtx>>, { thing, itemID }:Pick<Transfer<unknown>, 'thing' | 'itemID'>):string => (itemID && call.runner.mind?.persona.names.peek(itemID)) || thing;
+	const take = async (call:RunnerCall<TCtx, Character<TCtx>>, item:string, fromID:string, found:Found, unseen:NamingText):Promise<ArcResult | undefined> => {
 		const move = [moveOf(call, item, fromID, { verb: call.verb, from: found.target, to: found.character })];
 		if (!canPickUp(call, move[0].itemID ?? item, fromID)) {
 			return fail(call.verb, unseen);
@@ -145,7 +146,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		if (refused) {
 			return fail(call.verb, refused);
 		}
-		const near = await call.goTo(fromID);
+		const near = await goTo(call, fromID);
 		if (near.status !== 'ok') {
 			return near;
 		}
@@ -164,8 +165,8 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 	 * The row each name of `give` means to `call`'s mind among its own rows, and of `get` among those it is shown `to`
 	 * carries: an offer's as posted. None found, none given.
 	 */
-	const posted = (call:VerbCall<TCtx>, give:CountMap, get:CountMap, to?:string):Offer['rows'] => {
-		const rows = Object.fromEntries([...thingsOf(give).map((thing) => [thing, call.character.id]), ...to ? thingsOf(get).map((thing) => [thing, to]) : []].flatMap(([thing, holder]) => {
+	const posted = (call:RunnerCall<TCtx, Character<TCtx>>, give:CountMap, get:CountMap, to?:string):Offer['rows'] => {
+		const rows = Object.fromEntries([...thingsOf(give).map((thing) => [thing, call.runner.id]), ...to ? thingsOf(get).map((thing) => [thing, to]) : []].flatMap(([thing, holder]) => {
 			const row = internalsOf(director).worldVerbs.rowOf(call.runner, thing, holder);
 			return row ? [[thing, row]] : [];
 		}));
@@ -176,7 +177,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 	 * cart) that `transfers.getOwner` answers for and it does not carry (`withInventory`), which needs no walk and no
 	 * hand-over. Refused, in the acting mind's names, when one of them is someone else's.
 	 */
-	const byOwner = (call:VerbCall<TCtx>, holderID:string, things:readonly string[]):{ apart:boolean; refused?:NamingText } => {
+	const byOwner = (call:RunnerCall<TCtx, Character<TCtx>>, holderID:string, things:readonly string[]):{ apart:boolean; refused?:NamingText } => {
 		let apart = true;
 		for (const thing of things) {
 			const owner = world.transfers?.getOwner?.(thing);
@@ -184,7 +185,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 				apart = false;
 			}
 			else if (owner !== holderID) {
-				return { apart, refused: (name) => `${name(thing)} is ${name(owner)}'s, not ${holderID === call.character.id ? 'yours' : `${name(holderID)}'s`}` };
+				return { apart, refused: (name) => `${name(thing)} is ${name(owner)}'s, not ${holderID === call.runner.id ? 'yours' : `${name(holderID)}'s`}` };
 			}
 		}
 		return { apart };
@@ -192,7 +193,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 	/** What `bundle` hands over, by name. */
 	const thingsOf = (bundle:CountMap):string[] => Object.keys(bundle).filter((thing) => bundle[thing] > 0);
 	const offer = async (call:Call<TCtx, 'offer'>):Promise<ArcResult> => {
-		const me = call.character.id;
+		const me = call.runner.id;
 		const { to, give = {}, get = {} } = call.args;
 		const withdraw = isEmpty(give) && isEmpty(get);
 		if (!to) {
@@ -234,7 +235,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			const within = byHand ? Math.min(reachTo(world, found.character, found.target), reachTo(world, found.target, found.character)) : undefined;
 			const together = ():string | undefined => ((!byHand || (inReach(world, me, to) && inReach(world, to, me))) && director.offers.canOffer(me, to) ? 'near' : undefined);
 			if (!together()) {
-				const near = await call.goTo(to, { within, check: together });
+				const near = await goTo(call, to, { within, check: together });
 				if (near.status !== 'ok') {
 					return { ...near, verb: 'offer' };
 				}
@@ -265,7 +266,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		}
 		// Out of earshot, it goes to them first, as a gift does.
 		if (!director.offers.canOffer(me, to)) {
-			const near = await call.goTo(to, { check: () => (director.offers.canOffer(me, to) ? 'near' : undefined) });
+			const near = await goTo(call, to, { check: () => (director.offers.canOffer(me, to) ? 'near' : undefined) });
 			if (near.status !== 'ok') {
 				return { ...near, verb: 'offer' };
 			}
@@ -291,7 +292,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			if (failed(found)) {
 				return found;
 			}
-			return call.goTo(call.args.target);
+			return goTo(call, call.args.target);
 		},
 		follow: (call:Call<TCtx, 'follow'>) => {
 			const found = resolve(call, call.args.target, 'character');
@@ -300,14 +301,14 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			}
 			// How far behind to keep: it closes in again whenever they get farther than that.
 			const within = call.args.distance !== undefined && call.args.distance > 0 ? call.args.distance : undefined;
-			return mover.go(call.character.id, { target: call.args.target }, 'follow', { sticky: true, within });
+			return mover.go(call.runner.id, { target: call.args.target }, 'follow', { sticky: true, within });
 		},
 		flee: async (call:Call<TCtx, 'flee'>) => {
 			const found = resolve(call, call.args.from, 'character');
 			if (failed(found)) {
 				return found;
 			}
-			const keep = call.args.distance ?? internalsOf(director).watches.kernelsFor(call.character, call.ctx)?.nearRadius;
+			const keep = call.args.distance ?? internalsOf(director).watches.kernelsFor(call.runner, call.ctx)?.nearRadius;
 			return keep === undefined ? fail('flee', 'say how far: flee(from, distance)') : flee(call, on, keep);
 		},
 		wander: (call:Call<TCtx, 'wander'>) => wander(call, on),
@@ -317,13 +318,13 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		pick_up: async (call:Call<TCtx, 'pick_up'>) => {
 			const { item } = call.args;
 			// Wherever it says to take it from, one it carries is had already.
-			if (internalsOf(director).watches.kernels?.(call.ctx).inventory?.(dummyEntity(call.character.id)).some((held) => held.id === item)) {
+			if (internalsOf(director).watches.kernels?.(call.ctx).inventory?.(dummyEntity(call.runner.id)).some((held) => held.id === item)) {
 				return { status: 'ok', verb: 'pick_up', reason: `${item} already carried` };
 			}
 			// A `from` that names nothing is left out: it is looked for where it lies, and told so.
 			const unknown = call.args.from && world.find(call.args.from) === undefined ? call.args.from : undefined;
 			const from = unknown ? undefined : call.args.from;
-			if (from === call.character.id) {
+			if (from === call.runner.id) {
 				return fail('pick_up', `you carry no ${item}`);
 			}
 			if (from && director.character(from)) {
@@ -349,13 +350,13 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			if (failed(found)) {
 				return found;
 			}
-			const put = [moveOf(call, item, call.character.id, { verb: 'drop', from: found.character, to: found.target })];
+			const put = [moveOf(call, item, call.runner.id, { verb: 'drop', from: found.character, to: found.target })];
 			if (to) {
 				const refused = checkDeal(director, put);
 				if (refused) {
 					return fail('drop', refused);
 				}
-				const near = await call.goTo(to);
+				const near = await goTo(call, to);
 				if (near.status !== 'ok') {
 					return near;
 				}
@@ -372,15 +373,15 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			if (found.target === found.character) {
 				return fail('give', 'cannot give to yourself');
 			}
-			const hand = [moveOf(call, item, call.character.id, { verb: 'give', from: found.character, to: found.target, quantity: call.args.quantity })];
+			const hand = [moveOf(call, item, call.runner.id, { verb: 'give', from: found.character, to: found.target, quantity: call.args.quantity })];
 			const { thing } = hand[0];
 			// A thing nobody carries (a house) is given where it stands, by its owner changing: no walk, no hand-over.
-			const owned = byOwner(call, call.character.id, [thing]);
+			const owned = byOwner(call, call.runner.id, [thing]);
 			const refused = owned.refused ?? checkDeal(director, hand);
 			if (refused) {
 				return fail('give', refused);
 			}
-			const near = owned.apart ? undefined : await call.goTo(to);
+			const near = owned.apart ? undefined : await goTo(call, to);
 			if (near && near.status !== 'ok') {
 				return near;
 			}
@@ -389,27 +390,27 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 				return outcome('give', done);
 			}
 			const pays = isCurrency(thing, director.mindDefaults.currency);
-			ledger((who) => `${who(call.character.id)} ${pays ? 'paid' : 'gave'} ${bundleText({ [thing]: call.args.quantity ?? 1 })} to ${who(to)}.`, [pays ? 'pay' : 'give', thing]);
+			ledger((who) => `${who(call.runner.id)} ${pays ? 'paid' : 'gave'} ${bundleText({ [thing]: call.args.quantity ?? 1 })} to ${who(to)}.`, [pays ? 'pay' : 'give', thing]);
 			return outcome('give', { ok: true, reason: (name) => `${pays ? 'paid' : 'gave'} ${call.args.quantity ? bundleText({ [called(call, hand[0])]: call.args.quantity }) : called(call, hand[0])} to ${name(to)}` });
 		},
 		use: async (call:Call<TCtx, 'use'>) => {
 			const { item } = call.args;
 			// A model that eats or drinks something often names itself as what it is used on.
-			const target = call.args.target === 'me' ? call.character.id : call.args.target;
+			const target = call.args.target === 'me' ? call.runner.id : call.args.target;
 			const found = resolve(call, target);
 			if (failed(found)) {
 				return found;
 			}
 			// Used on yourself, it is already in reach.
-			if (target && target !== call.character.id) {
-				const near = await call.goTo(target);
+			if (target && target !== call.runner.id) {
+				const near = await goTo(call, target);
 				if (near.status !== 'ok') {
 					return near;
 				}
 			}
 			// A feature may use it in its place (`withItemBehaviors`: an item with a `use.item` effect).
 			const inventory = director.getInventory();
-			const row = inventory?.itemIn(call.runner, item, inventory.rowsOf(call.character.id) ?? []);
+			const row = inventory?.itemIn(call.runner, item, inventory.rowsOf(call.runner.id) ?? []);
 			const done = row && internalsOf(director).features.reduce<Promise<ArcResult> | undefined>((use, feature) => use ?? feature.usesItem(call, row, target), undefined);
 			return await done ?? outcome('use', world.useItem!(found.character, row?.id ?? item, target));
 		},
@@ -421,14 +422,14 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			const look = ():NamingText | undefined => world.getDescription!(found.character, call.args.target);
 			// Out of sight, it goes only as far as it takes to see it, as an offer does to be heard.
 			if (look() === undefined) {
-				const near = await call.goTo(call.args.target, { check: () => (look() === undefined ? undefined : 'in sight') });
+				const near = await goTo(call, call.args.target, { check: () => (look() === undefined ? undefined : 'in sight') });
 				if (near.status !== 'ok') {
 					return { ...near, verb: 'examine' };
 				}
 			}
 			const text = look();
 			// What it carries or holds, as far as the character knows (`canSeeInventoryOf`).
-			const items = text === undefined ? [] : internalsOf(director).worldVerbs.inventorySeenBy(call.character.id, call.args.target);
+			const items = text === undefined ? [] : internalsOf(director).worldVerbs.inventorySeenBy(call.runner.id, call.args.target);
 			return text === undefined
 				? fail('examine', (name) => `${name(call.args.target)} cannot be examined from here`)
 				: { status: 'ok', verb: 'examine', reason: items.length === 0 ? text : (name) => `${showNamingText(text, name)} ${name(call.args.target)} has ${items.map((row) => called(call, { thing: row.type, itemID: row.id })).join(', ')}.` };
@@ -485,7 +486,7 @@ async function flee<TCtx>(call:Call<TCtx, 'flee'>, { director, world, mover }:On
 	};
 	let safeSince = director.time;
 	for (;;) {
-		const me = poseOf(world, call.character.id)?.point;
+		const me = poseOf(world, call.runner.id)?.point;
 		const at = threat();
 		if (!me || !at) {
 			return me ? { status: 'ok', verb: 'flee', reason: (name) => `${name(from)} ${world.hasFallen?.(from) ? 'has fallen' : 'is gone'}` } : { status: 'failed', verb: 'flee', reason: 'not in this scene' };
@@ -500,7 +501,7 @@ async function flee<TCtx>(call:Call<TCtx, 'flee'>, { director, world, mover }:On
 			}
 			continue;
 		}
-		const leg = await mover.go(call.character.id, dest, 'flee');
+		const leg = await mover.go(call.runner.id, dest, 'flee');
 		if (leg.status !== 'ok' && threat()) {
 			return { ...leg, verb: 'flee' };
 		}
@@ -531,7 +532,7 @@ async function wander<TCtx>(call:Call<TCtx, 'wander'>, { director, world, mover 
 		}
 		return director.time >= end ? 'time' : undefined;
 	};
-	const start = poseOf(world, call.character.id)?.point;
+	const start = poseOf(world, call.runner.id)?.point;
 	const been = start ? [start] : [];
 	for (let misses = 0; misses < WANDER_MISSES;) {
 		if (check()) {
@@ -541,7 +542,7 @@ async function wander<TCtx>(call:Call<TCtx, 'wander'>, { director, world, mover 
 		if (!dest) {
 			break;
 		}
-		const leg = await mover.go(call.character.id, { point: dest }, 'wander', { check });
+		const leg = await mover.go(call.runner.id, { point: dest }, 'wander', { check });
 		if (leg.status === 'stopped') {
 			return call.signal.aborted && call.signal.reason !== 'stopped' ? report(call.signal.reason === 'until') : { ...leg, verb: 'wander' };
 		}
@@ -559,7 +560,7 @@ async function wander<TCtx>(call:Call<TCtx, 'wander'>, { director, world, mover 
  * from `been`. A graded `until` picks the best fit of several ends. In a cramped spot, the roomiest one near.
  */
 export function wanderLeg<TCtx>(call:Call<TCtx, 'wander'>, world:HostWorld<unknown>, been:Vec[], seen:readonly SeenObject[]):Vec | undefined {
-	const character = world.find(call.character.id);
+	const character = world.find(call.runner.id);
 	const me = character === undefined ? undefined : world.geometry?.getPose(character)?.point;
 	if (!me) {
 		return undefined;
@@ -595,9 +596,9 @@ export function wanderLeg<TCtx>(call:Call<TCtx, 'wander'>, world:HostWorld<unkno
 }
 
 /** This character's place in its squad's formation: every one of them works out the same slots and takes its own. */
-function formationVerb<TCtx>(call:VerbCall<TCtx>, world:HostWorld<unknown>):Promise<ArcResult> | ArcResult {
-	const units = call.character.squad.filter((id) => poseOf(world, id));
-	const mine = units.indexOf(call.character.id);
+function formationVerb<TCtx>(call:RunnerCall<TCtx, Character<TCtx>>, world:HostWorld<unknown>):Promise<ArcResult> | ArcResult {
+	const units = call.runner.squad.filter((id) => poseOf(world, id));
+	const mine = units.indexOf(call.runner.id);
 	if (mine < 0) {
 		return { status: 'failed', verb: call.verb, reason: 'not in this scene' };
 	}
@@ -615,5 +616,5 @@ function formationVerb<TCtx>(call:VerbCall<TCtx>, world:HostWorld<unknown>):Prom
 	const offsets = call.verb === 'hold_line'
 		? lineSlots(units.length, paces, (facing && acrossOf(facing, plane)) ?? plane[0])
 		: ringSlots(units.length, call.verb === 'spread' ? spreadRadius(units.length, paces) : paces, plane);
-	return call.goToPoint(add(center, offsets[mine]));
+	return goToPoint(call, add(center, offsets[mine]));
 }

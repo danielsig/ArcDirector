@@ -56,7 +56,7 @@ export class DialsFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		this.director.withVerbs((v) => v.add(TUNE_VERB, {
 			args: { dial: 'string', to: 'string', for: 'id?' },
-			help: 'sets a dial within its range, to one of its options, or true or false: tune(night_wolves, to=true); for= sets it for one alone, where its row says so: tune(rethink, to=30s, for=Bram)',
+			help: 'sets a dial within its range, to one of its options, or true or false: tune(dial_a, to=true); for= sets it for one alone, where its row says so: tune(rethink, to=30s, for=PersonA)',
 			channels: Channel.None,
 			handler: (call) => this.run(call),
 		}));
@@ -117,7 +117,7 @@ export class DialsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `call`'s `tune`, of a dial its owner's kit lists: once set, every feature hears of it, with what takes it back. */
-	private run(call:RunnerCall<TCtx, { dial:string; to:string; for?:string }>):ArcResult {
+	private run(call:RunnerCall<TCtx, ArcRunner<TCtx>, { dial:string; to:string; for?:string }>):ArcResult {
 		const { dial, to, for: target } = call.args;
 		const owner = ownerOf(call.runner);
 		const listed = this.dialsOf(owner.refreshKit());

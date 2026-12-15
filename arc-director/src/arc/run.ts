@@ -128,7 +128,7 @@ export type ArcSession = {
 	nameOf?:(id:string)=>string;
 	bindings:Map<string, ExprVal>;
 	/**
-	 * Keeps `value` as `id`'s `field` for whoever runs it, for good: `let Oakham.unrest = 3`; or says why it may not, and
+	 * Keeps `value` as `id`'s `field` for whoever runs it, for good: `let PlaceA.count = 3`; or says why it may not, and
 	 * the step fails. None: such a `let` keeps nothing.
 	 */
 	keep?:(id:string, field:string, value:Scalar)=>string | undefined;
@@ -574,8 +574,8 @@ export function raceResult(race:Race, step:Step, result?:ArcResult):ArcResult {
 
 /**
  * A query as a step: it worked while its watch is true. A `let` on it names the value, not only whether it was true;
- * one that keeps the value on an ID (`let Oakham.unrest = 0`) works whatever the value, unless the keeping is refused
- * or the value is none of a number, text, yes or no, or one thing: a name it knows nothing by (`let Oakham.lord =
+ * one that keeps the value on an ID (`let PlaceA.count = 0`) works whatever the value, unless the keeping is refused
+ * or the value is none of a number, text, yes or no, or one thing: a name it knows nothing by (`let PlaceA.owner =
  * Rolf`) fails, saying text goes in quotes.
  */
 export function runTest(step:Step, session:ArcSession):ArcResult {

@@ -2,7 +2,7 @@ import type { Skill } from 'arc-director';
 
 /**
  * How the workshop's gamemaster builds what it is asked for, a skill each (`withSkills`): picked by the words of the
- * request, one shown whole. Every example uses only kinds the game has, names no one real (a small model copies an
+ * request, the two it names most shown whole. Every example uses only kinds the game has, names no one real (a small model copies an
  * example's names), and starts from `me`, the Player it looks from. Those that build a town, village or farm house by house
  * are left out where `zone` lays one out whole.
  */

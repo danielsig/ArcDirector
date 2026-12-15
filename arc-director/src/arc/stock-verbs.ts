@@ -9,7 +9,7 @@ import { mapValues } from '../utils/collections.js';
 /**
  * `id` is a character, thing or place; the host always receives a real id, even when the model wrote its own name for it
  * or an expression that picks one. `text` is prose: unquoted, it runs to the closing `)` or the next `, key=`.
- * `watch` is a watch-language expression; the host reads it through `VerbCall.isMet` / `score`.
+ * `watch` is a watch-language expression; the host reads it through `RunnerCall.isMet` / `score`.
  * `expr` is any other expression (`units.filter("Archer")`), and `law` a law's name.
  * `bundle` is `{ [item: string]: number }` (how many of each thing). `bool` is `true` or `false`.
  * `duration` is how long a step goes on unbroken: `true` to its end, a whole number of rounds (not seconds, as a
@@ -100,7 +100,7 @@ export function fillHoles(text:string, args:{ readonly [arg:string]:StepArg }, s
 	});
 }
 
-/** What one running `step` is doing, in its verb's own words from `verbs` (`going to Cottage`), names shown by `show`. */
+/** What one running `step` is doing, in its verb's own words from `verbs` (`going to ThingA`), names shown by `show`. */
 export function stepDoing(step:Step, verbs:VerbRegistry, show:(id:string)=>string = String):string {
 	const said = verbs.get(step.verb)?.seen;
 	const seen = typeof said === 'function' ? said(step) : said;
@@ -542,7 +542,7 @@ export const STOCK_VERB_DEFS = {
 	drop: { args: { item: 'id', to: 'id?' }, impact: 0.8 },
 	give: { args: { item: 'id', to: 'id', quantity: 'number?' }, help: 'goes to them first. to buy or sell, use offer', reply: true, seen: 'giving {item} to {to}', impact: 0.8 },
 	examine: { args: { target: 'id' } },
-	say: { args: { text: 'text', to: 'id?', as: { kind: 'string?', names: Object.values(SayTone) } }, help: 'one short sentence; {code} in its text is read when it is said: say("I see {count(others.filter("Wolf"))} wolves")', reply: true, channels: Channel.Voice, groupArg: 'to', shorthandArg: 'as', impact: 0.3 },
+	say: { args: { text: 'text', to: 'id?', as: { kind: 'string?', names: Object.values(SayTone) } }, help: 'one short sentence; {code} in its text is read when it is said: say("I see {count(others.filter("enemy"))} of them")', reply: true, channels: Channel.Voice, groupArg: 'to', shorthandArg: 'as', impact: 0.3 },
 	wait: { args: { seconds: { kind: 'number?', min: 0 }, until: 'watch?' }, help: 'until fails if not met within seconds (default 20)', channels: Channel.None, impact: 0.2 },
 	pass: { args: {}, help: 'keeps your current program; reply pass() when nothing needs to change', channels: Channel.None },
 	instead: { args: { arc: 'arc' }, help: 'drops your running program for these steps; at the root of a reply only' },
@@ -563,5 +563,5 @@ export const STOCK_VERB_DEFS = {
 	unlaw: { args: { name: 'law' }, help: 'drops that law', channels: Channel.None },
 	// Its choices are named args of their own; `arc/choose.ts` reads them.
 	choose: { args: { goal: 'text' }, help: 'a fast model picks one by name each run; loop it to keep picking', impact: 0 },
-	offer: { args: { to: 'id?', give: 'bundle?', get: 'bundle?' }, help: 'goes to them first if out of earshot. each side as {"Egg":12, "Milk":3}, items and gold only. if they offer that or better, both move at once; else it waits for their answer. no to: offered to anyone', reply: true, impact: 0.8 },
+	offer: { args: { to: 'id?', give: 'bundle?', get: 'bundle?' }, help: 'goes to them first if out of earshot. each side as {"ItemA":12, "ItemB":3}, only items and what is paid with. if they offer that or better, both move at once; else it waits for their answer. no to: offered to anyone', reply: true, impact: 0.8 },
 } as const satisfies Record<StockVerb, VerbDef>;

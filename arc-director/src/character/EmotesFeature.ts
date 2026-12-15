@@ -1,9 +1,10 @@
+import { goTo, goToPoint } from '../director/calls.js';
 import type { ArcResult, Step, StepArg } from '../arc/arc-types.js';
 import { Channel } from '../arc/Channel.js';
 import { argProblem } from '../arc/constraints.js';
 import { argBase, fillHoles, type ArgSpec, type VerbArgKind, type VerbArgMap } from '../arc/stock-verbs.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
-import type { VerbCall } from '../director/director-types.js';
+import type { RunnerCall } from '../director/director-types.js';
 import { Feature, type FeatureTick } from '../director/Feature.js';
 import { isRecord, type JsonValue } from '../json.js';
 import { inLineOfSight } from '../world/lookup.js';
@@ -288,10 +289,10 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 		}])));
 	}
 
-	private async emote(call:VerbCall<TCtx>):Promise<ArcResult> {
+	private async emote(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
 		const action = String(call.args.action);
 		const named = typeof call.args.target === 'string' ? call.args.target : undefined;
-		const me = call.character.id;
+		const me = call.runner.id;
 		if (action === NO_EMOTE) {
 			this.end(me);
 			return { status: 'ok', verb: call.verb };
@@ -324,8 +325,8 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 			return this.failed(call, target === undefined ? 'nowhere near to do that' : (name) => `nowhere to do that by ${name(target)}`);
 		}
 		const reach = reachOf(emote);
-		const walk = spot ? await call.goToPoint(spot.point)
-			: target !== undefined && (kind !== EmoteKind.Toward || reach !== undefined) ? await call.goTo(target, reach === undefined ? {} : { within: reach })
+		const walk = spot ? await goToPoint(call, spot.point)
+			: target !== undefined && (kind !== EmoteKind.Toward || reach !== undefined) ? await goTo(call, target, reach === undefined ? {} : { within: reach })
 				: undefined;
 		if (walk && walk.status !== 'ok') {
 			return { ...walk, verb: call.verb };
@@ -337,7 +338,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Once `todo` is shown for `seconds`: held, its step is done; else it goes on until it is over or the host ends it, and is ended as its step is stopped. */
-	private async perform(call:VerbCall<TCtx>, todo:EmoteCall<TCtx>, seconds:number):Promise<ArcResult> {
+	private async perform(call:RunnerCall<TCtx, Character<TCtx>>, todo:EmoteCall<TCtx>, seconds:number):Promise<ArcResult> {
 		if (!(seconds > 0)) {
 			return this.failed(call, `could not ${todo.action}`);
 		}
@@ -349,7 +350,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (isOver()) {
 			return { status: waited.status, verb: call.verb };
 		}
-		this.end(call.character.id, partOf(todo.emote));
+		this.end(call.runner.id, partOf(todo.emote));
 		return { ...waited, verb: call.verb };
 	}
 
@@ -361,8 +362,8 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `todo` with its partner: joining the one that waits for it, with one that joins unasked, or once they do the same. */
-	private async together(call:VerbCall<TCtx>, todo:EmoteCall<TCtx>, emote:WithEmote<TCtx>, args:EmoteArgs):Promise<ArcResult> {
-		const me = call.character.id;
+	private async together(call:RunnerCall<TCtx, Character<TCtx>>, todo:EmoteCall<TCtx>, emote:WithEmote<TCtx>, args:EmoteArgs):Promise<ArcResult> {
+		const me = call.runner.id;
 		const target = todo.target!;
 		const partner = this.director.character(target);
 		const answer = emote.answer ?? todo.action;
@@ -414,7 +415,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 		return this.director.getSight()?.sees(id, target) ?? inLineOfSight(this.director.world, id, target);
 	}
 
-	private failed(call:VerbCall<TCtx>, reason?:NamingText):ArcResult {
+	private failed(call:RunnerCall<TCtx, Character<TCtx>>, reason?:NamingText):ArcResult {
 		return { status: 'failed', verb: call.verb, reason };
 	}
 }

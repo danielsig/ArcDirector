@@ -183,14 +183,14 @@ class Parser {
 	private statement():Syntax {
 		const t = this.peek();
 		const from = t.i;
-		// `Oakham.unrest = 3` as a statement keeps the value, as `let` does, rather than testing it.
+		// `PlaceA.count = 3` as a statement keeps the value, as `let` does, rather than testing it.
 		const assigns = t.kind === 'ident' && this.peek(1).kind === 'dot' && this.peek(2).kind === 'ident' && this.peek(3).kind === 'eq' && this.peek(3).raw === '=';
 		if (assigns || (t.kind === 'ident' && t.raw === 'let' && this.peek(1).kind === 'ident')) {
 			if (!assigns) {
 				this.eat();
 			}
 			let name = this.eat().raw;
-			// A value kept on any ID: `let Oakham.unrest = 3`.
+			// A value kept on any ID: `let PlaceA.count = 3`.
 			while (this.peek().kind === 'dot' && this.peek(1).kind === 'ident') {
 				this.eat();
 				name += `.${this.eat().raw}`;
@@ -387,7 +387,7 @@ class Parser {
 		}
 		if (words.length === 0) {
 			if (negated) {
-				throw new ExprError('not stands among a function\'s words: me is not near Well');
+				throw new ExprError('not stands among a function\'s words: me is not near PlaceA');
 			}
 			return subject;
 		}
@@ -403,7 +403,7 @@ class Parser {
 			const t = this.peek();
 			if (t.kind === 'dot' || t.kind === 'qdot') {
 				// `.` after a call on a new line, then a name: a method chain going on. Anything else: a stray period.
-				// `is` too, the function: `u.is("Witch")`.
+				// `is` too, the function: `u.is("TagA")`.
 				if (this.peek(1).kind !== 'ident' && this.peek(1).kind !== 'is') {
 					return expr;
 				}
@@ -746,7 +746,7 @@ class Parser {
 				if (this.peek(1).kind === 'lp') {
 					return this.name({ ...t, kind: 'ident' });
 				}
-				throw new ExprError('is needs something before it: Tom is "guard"');
+				throw new ExprError('is needs something before it: PersonA is "TagA"');
 			case 'lp':
 				return this.paren(t);
 			case 'lb': {

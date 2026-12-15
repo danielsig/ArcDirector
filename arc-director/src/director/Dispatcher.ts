@@ -1,3 +1,4 @@
+import { isByCharacter } from './calls.js';
 import { formatArc } from '../arc/arc-format.js';
 import { parseArcText } from '../arc/arc-parse.js';
 import { ArcError, arcSteps, BlockedArcError, eachStep, firstStep, groupArc, isArc, isCountMap, sameProgram, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
@@ -24,7 +25,7 @@ import { internalsOf } from '../internals.js';
 import { mapExpr, namesOf } from '../mind/ids.js';
 import { seenTag } from '../mind/MindMemory.js';
 import { bareName } from '../perception/lod.js';
-import { Mover, type Crowd, type MoveOpts } from '../world/mover.js';
+import { Mover, type Crowd, type MoveOpts, type Destination } from '../world/mover.js';
 import { isPoint } from '../world/points.js';
 import { reachTo } from '../world/lookup.js';
 import { pay } from '../world/deal.js';
@@ -33,7 +34,7 @@ import { distance } from '../world/vec.js';
 import type { HostWorld, Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Runners.js';
-import type { RunnerCall, VerbCall, VerbHandler } from './director-types.js';
+import type { RunnerCall, VerbHandler } from './director-types.js';
 import { fit, watchProblem } from './Watches.js';
 import { uniq } from '../utils/collections.js';
 
@@ -86,7 +87,7 @@ function pickedEntity(value:ExprVal):ExprEntity | undefined {
  */
 export class Dispatcher<TCtx> {
 	/** What runs a verb no one else handles (`onVerb`). */
-	public catchAll:VerbHandler<TCtx, { [arg:string]:unknown }, Character<TCtx>> | undefined;
+	public catchAll:VerbHandler<TCtx, Character<TCtx>> | undefined;
 	/** How characters move through the world (`withWorld`). */
 	public mover = new Mover(undefined, () => this._director.time);
 	private readonly _waits = new Set<Wait>();
@@ -163,7 +164,7 @@ export class Dispatcher<TCtx> {
 	 * Move `characterID`, or, in a world where characters do not move, succeed only when already in reach. Already
 	 * close enough by `opts.check`, it does not take a step.
 	 */
-	public goTo(characterID:string, verb:string, dest:{ target:string } | { point:Vec }, moveOpts:MoveOpts = {}):Promise<ArcResult> {
+	public move(characterID:string, verb:string, dest:Destination, moveOpts:MoveOpts = {}):Promise<ArcResult> {
 		// It reaches for what the verb does, unless told what it uses.
 		const opts = { using: verb, ...moveOpts };
 		const met = opts.check?.();
@@ -263,12 +264,12 @@ export class Dispatcher<TCtx> {
 		if (given && !director.verbs.canBeRunBy(step.verb, runner)) {
 			return body ? { status: 'failed', verb: step.verb, reason: `verb '${step.verb}' is not available` } : bodiless(step.verb);
 		}
-		// A body's call is a `VerbCall` (`call` builds one for a character), so a handler gets what it was typed with.
+		// `canBeRunBy` let only runners of its class by, so a handler gets what it was typed with.
 		const handler = (given ?? (body ? worldVerbs.getHandler(step.verb) ?? wait ?? this.catchAll : wait)) as VerbHandler<TCtx> | undefined;
 		if (!handler) {
 			return body ? { status: 'failed', verb: step.verb, reason: `unhandled ${step.verb}` } : bodiless(step.verb);
 		}
-		if (body && liveCtx === undefined) {
+		if (runner.embodied && liveCtx === undefined) {
 			return { status: 'failed', verb: step.verb, reason: 'not in this scene' };
 		}
 		const call = this.call(runner, step, liveCtx, signal);
@@ -276,7 +277,7 @@ export class Dispatcher<TCtx> {
 			return call;
 		}
 		// The host's gate and its onStep hear only what a character's body does.
-		const bodily = 'character' in call ? call : undefined;
+		const bodily = isByCharacter(call) ? call : undefined;
 		const gated = this.unmet(call) ?? (bodily && director.verbs.gate?.(bodily));
 		if (!gated) {
 			features.forEach((feature) => feature.hostVerbStarted(call));
@@ -303,11 +304,11 @@ export class Dispatcher<TCtx> {
 	}
 
 	/**
-	 * The call a handler sees: a {@link VerbCall} for a character in this scene, else a {@link RunnerCall}. `id` args are
+	 * The call a handler sees. `id` args are
 	 * ids already; one written as an expression becomes the character it picks (`others.filter("enemy").minBy(u =>
 	 * u.hp)`). `watch` args are checked before the host runs.
 	 */
-	public call(runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined, signal:AbortSignal):RunnerCall<TCtx> | VerbCall<TCtx> | ArcResult {
+	public call(runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined, signal:AbortSignal):RunnerCall<TCtx> | ArcResult {
 		const fail = (reason:string):ArcResult => ({ status: 'failed', verb: step.verb, reason });
 		const catalogAt = (point?:Vec):Catalog | undefined => internalsOf(this._director).watches.catalog(runner, ctx, point && new SampleCache(), point);
 		const spec = this._director.verbs.get(step.verb);
@@ -346,31 +347,19 @@ export class Dispatcher<TCtx> {
 		const score = (arg:string, point?:Vec):number => fit(valueOf(arg, point));
 		const stops = this._stops.get(runner.id) ?? 0;
 		const stopped = ():ArcResult | undefined => ((this._stops.get(runner.id) ?? 0) === stops && !signal.aborted ? undefined : { status: 'stopped', verb: step.verb });
-		const call:RunnerCall<TCtx> = {
+		return {
 			verb: step.verb,
 			args,
 			runner,
 			ctx,
 			signal,
 			isGranted: !!step.granted,
+			stopped,
 			score,
 			isMet: (arg, point) => score(arg, point) > 0,
 			grader: (arg) => (valueOf(arg).kind === 'number' ? (point) => score(arg, point) : undefined),
 			wait: async (seconds, until) => stopped() ?? this.waitFor(runner.id, seconds, step.verb, until),
 		};
-		if (!(runner instanceof Character) || ctx === undefined) {
-			return call;
-		}
-		// It reaches with what the step uses: its `with` (`strike(Wolf, with=Sword)`), else the verb (`steal`).
-		const using = typeof args.with === 'string' && args.with ? args.with : step.verb;
-		return {
-			...call,
-			runner,
-			character: runner,
-			ctx,
-			goTo: async (target, opts) => stopped() ?? this.goTo(runner.id, step.verb, { target }, { using, ...opts }),
-			goToPoint: async (point, opts) => stopped() ?? this.goTo(runner.id, step.verb, { point }, opts),
-		} satisfies VerbCall<TCtx>;
 	}
 
 	private waitFor(runnerID:string, seconds:number, verb:string, met?:()=>boolean, unmet?:string):Promise<ArcResult> {
@@ -724,7 +713,7 @@ export class Dispatcher<TCtx> {
 			const read = [...params].flatMap((param) => [...plain.matchAll(new RegExp(`\\b${param}\\.(\\w+)\\b(?!\\s*\\()`, 'g'))].map((m) => m[1]));
 			const unread = read.find((field) => !ALWAYS_FIELDS.has(field) && !entities.some((entity) => entity.fields?.[field] !== undefined));
 			if (unread) {
-				return `${expr}: no one has a field '${unread}'. What something is, its tag: u is "Witch"`;
+				return `${expr}: no one has a field '${unread}'. What something is, its tag: u is "TagA"`;
 			}
 		}
 		const named = sentenceWords(expr, catalog);

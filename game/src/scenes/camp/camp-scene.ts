@@ -41,7 +41,6 @@ export const CAMP:Scene = {
 	brief: `A mining camp on a cliff's shelf under the mountain, with a road up from the meadow. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and builds with spawn, move, copy and remove, and lays out land with zone, road and river.`,
 	direct: (host, director) => {
 		const craft = new DemoWorldbuilding(host, GATHERING_ITEMS);
-		host.laidLand = () => craft.getLaidLand();
 		return director
 			.withRPG({ ...BODY_VERBS, ...restVerbs(host) })
 			.withVerbs((v) => addHomeVerbs(v, host).addStockGamemaster())

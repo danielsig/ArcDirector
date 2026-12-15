@@ -1,8 +1,9 @@
+import type { Character } from '../character/Character.js';
 import type { ArcResult } from '../arc/arc-types.js';
 import type { VerbDef } from '../arc/stock-verbs.js';
 import type { Kit } from '../character/character-types.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
-import type { VerbArgs, VerbCall } from '../director/director-types.js';
+import type { VerbArgs, RunnerCall } from '../director/director-types.js';
 import { Feature } from '../director/Feature.js';
 import { internalsOf } from '../internals.js';
 import type { WorldVerbTools } from './world-verbs.js';
@@ -26,7 +27,7 @@ function withSteal(kit:Kit):Kit {
 export class StealingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override install():void {
 		const director = this.director.withVerbs((v) => v.add('steal', STEAL_VERB_DEF));
-		internalsOf(director).worldVerbs.add('steal', (tools) => (call) => this.steal(call as VerbCall<TCtx, VerbArgs<typeof STEAL_VERB_DEF.args>>, tools));
+		internalsOf(director).worldVerbs.add('steal', (tools) => (call) => this.steal(call as RunnerCall<TCtx, Character<TCtx>, VerbArgs<typeof STEAL_VERB_DEF.args>>, tools));
 		const kit = director.defaultKit;
 		if (kit) {
 			director.withDefaultKit(typeof kit === 'function' ? (ctx) => withSteal(kit(ctx)) : withSteal(kit));
@@ -34,7 +35,7 @@ export class StealingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `steal(item, from)`, as `pick_up` from a character, heard of by every mind. */
-	private async steal(call:VerbCall<TCtx, VerbArgs<typeof STEAL_VERB_DEF.args>>, { fail, failed, resolveCharacter, take }:WorldVerbTools<TCtx>):Promise<ArcResult> {
+	private async steal(call:RunnerCall<TCtx, Character<TCtx>, VerbArgs<typeof STEAL_VERB_DEF.args>>, { fail, failed, resolveCharacter, take }:WorldVerbTools<TCtx>):Promise<ArcResult> {
 		const { item, from } = call.args;
 		const found = resolveCharacter(call, from);
 		if (failed(found)) {
@@ -47,7 +48,7 @@ export class StealingFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (taken) {
 			return taken;
 		}
-		this.director.pushEvent({ kind: 'Theft', text: (who) => `${who(call.character.id)} stole ${item} from ${who(from)}`, tags: ['theft', item], major: true });
+		this.director.pushEvent({ kind: 'Theft', text: (who) => `${who(call.runner.id)} stole ${item} from ${who(from)}`, tags: ['theft', item], major: true });
 		return { status: 'ok', verb: 'steal', reason: (name) => `stole ${item} from ${name(from)}` };
 	}
 

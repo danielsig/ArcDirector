@@ -11,7 +11,7 @@ import { SceneWorld } from '../scenario/scene-world.js';
 import type { ChatRequest, ChatResponse } from '../inference/provider.js';
 import { toLattice } from '../world/axes.js';
 import type { Vec } from '../world/world-types.js';
-import { On, type GridKind, type LaidLine } from './land-types.js';
+import { Border, On, type GridKind, type LaidLine } from './land-types.js';
 import type { LandPlan } from './LandPlan.js';
 import type { LandSurveyOptions } from './LandSurvey.js';
 import { range } from '../utils/collections.js';
@@ -20,6 +20,7 @@ type Ctx = { id:string };
 
 const LAND:LandSurveyOptions = {
 	seed: 3,
+	borders: ['wall', 'fence', Border.Cliff],
 	kinds: {
 		town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets, houses and shops in a grid', needs: ['flat'] },
 		farm: { help: 'fields', needs: ['flat'] },

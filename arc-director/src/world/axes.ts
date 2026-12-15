@@ -27,7 +27,7 @@ export const Axes = Object.freeze({
 	Unreal: { forward: [1, 0, 0], up: [0, 0, 1], handed: 'left' },
 	/** Godot: −Z forward (`Vector3.FORWARD`), +Y up, +X right; right-handed. */
 	Godot: { forward: [0, 0, -1], up: [0, 1, 0], handed: 'right' },
-	/** Three.js, and Kindling: −Z forward, +Y up, +X right; right-handed. */
+	/** Three.js: −Z forward, +Y up, +X right; right-handed. */
 	ThreeJS: { forward: [0, 0, -1], up: [0, 1, 0], handed: 'right' },
 	/** The ground of a Y-up world as 2D `[x, z]`: −Z ahead, +X right. The same axes as {@link Axes.Screen}: +Z is south. */
 	Plane: FLAT,

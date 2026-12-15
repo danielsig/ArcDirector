@@ -364,7 +364,7 @@ describe('replySchema', () => {
 		const kit = crowd();
 		assert.deepEqual(parseArcText('say("Change of plan") ; instead {\n\tgo_to(Gate)\n}', kit)[1].args.arc, [{ verb: 'go_to', args: { target: 'Gate' } }]);
 		assert.deepEqual(parseArc({ steps: [{ verb: 'instead', arc: [{ verb: 'go_to', target: 'Gate' }] }] }, kit), [{ verb: 'instead', args: { arc: [{ verb: 'go_to', args: { target: 'Gate' } }] } }]);
-		assert.throws(() => parseArcText('command(units) {\n\tinstead {\n\t\tgo_to(Gate)\n\t}\n}', kit), /orders already replace what units do: write command\(Archers\) \{ … \} without instead/);
+		assert.throws(() => parseArcText('command(units) {\n\tinstead {\n\t\tgo_to(Gate)\n\t}\n}', kit), /orders already replace what units do: write command\(GroupA\) \{ … \} without instead/);
 		for (const text of ['loop {\n\tinstead {\n\t\tgo_to(Gate)\n\t}\n}', 'if (isHurt(me)) {\n\tinstead {\n\t\tgo_to(Gate)\n\t}\n}', 'instead {\n\tinstead {\n\t\tgo_to(Gate)\n\t}\n}']) {
 			assert.throws(() => parseArcText(text, kit), /instead goes at the root of a reply/, text);
 		}

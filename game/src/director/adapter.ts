@@ -233,7 +233,7 @@ export class GameHost {
 				repeats: (speakerID) => speakerID === 'Player',
 			})
 			.withEmotes(emoteHost(this))
-			.withMap({ draw: (who, view) => drawMap(this.world, who, view, this.laidLand()), far: landSize(this.world) })
+			.withMap({ draw: (who, view) => drawMap(this.world, who, view, this.laidLand()), far: () => landSize(this.world) })
 			// A picture of the world as drawn, for a mind or judge whose kit or `tools` name it.
 			.withScreenshot({ shoot: shootWorld(this.world), args: SCREENSHOT_ARGS })
 			.withKnowledge({ pages: () => this.scene.knowledge })

@@ -26,7 +26,8 @@ async function workshop(asked:string[], cutoff?:number):Promise<ArcDirector<Ctx>
 		.withSkills((s) => s
 			.add('castle', { help: 'a walled castle', when: ['fort', 'stronghold'], text: 'A ring of walls round a yard.', example: 'say("Walls first")' })
 			.add('army', { help: 'soldiers in ranks', when: ['soldiers'], text: 'Spawn them in a block.' })
-			.add('smithing', { help: 'how to forge', text: 'Heat the iron.', needs: ['forge'] })
+			.add('moat', { help: 'water round walls', text: 'Dig a ring and fill it.' })
+			.add('smithing',{ help: 'how to forge', text: 'Heat the iron.', needs: ['forge'] })
 			.withMeaning({ cutoff: cutoff ?? 2 }))
 		.addCharacter('Player')
 		.addGamemaster('Gamemaster', {})
@@ -34,7 +35,7 @@ async function workshop(asked:string[], cutoff?:number):Promise<ArcDirector<Ctx>
 }
 
 describe('SkillsFeature', () => {
-	it('shows the skill the newest line names, plural or by a when word, the others listed, and none a mind cannot use', async () => {
+	it('shows the two skills the newest line names most, plural or by a when word, the others listed, and none a mind cannot use', async () => {
 		const asked:string[] = [];
 		const director = await workshop(asked);
 		const mind = director.gamemaster('Gamemaster')!.mind!;
@@ -45,8 +46,8 @@ describe('SkillsFeature', () => {
 			return /(?:^|\n)(Skill, [\s\S]*?)(?=\n\n|$)/.exec(asked.at(-1) ?? '')?.[1] ?? '';
 		};
 		assert.equal(await section(), '');
-		await say('Build me two forts with soldiers on the walls, and teach me smithing.');
-		assert.match(await section(), /^Skill, castle \(a walled castle\): A ring of walls round a yard\.\nFor example:\nsay\("Walls first"\)\nOther skills that fit: army\. recall one to read it\.$/);
+		await say('Build me a moat round a castle of two forts, a stronghold with an army of soldiers on the walls, and teach me smithing.');
+		assert.match(await section(), /^Skill, castle \(a walled castle\): A ring of walls round a yard\.\nFor example:\nsay\("Walls first"\)\nSkill, army \(soldiers in ranks\): Spawn them in a block\.\nOther skills that fit: moat\. recall one to read it\.$/);
 		await say('Now raise an army.');
 		assert.match(await section(), /^Skill, army/, 'the newest line decides');
 		assert.match(director.getSkills()!.recalled(mind, { query: 'stronghold' })?.rows[0] ?? '', /^Skill, castle/);

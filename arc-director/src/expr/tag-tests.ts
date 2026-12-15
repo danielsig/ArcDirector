@@ -4,8 +4,8 @@ import { lambdaParams, lex, type Tok } from './lex.js';
 const TAG_FIELDS = new Set(['kind', 'role', 'type', 'class', 'name']);
 
 /**
- * `expr` with what a model writes for "is this a Witch" as the language writes it: `u.is("Witch")`, `u.kind == "Witch"`,
- * and `u == "Witch"` of a lambda's own `u` all become `u is "Witch"`, and `!=` its opposite. Each otherwise matches no one,
+ * `expr` with what a model writes for "is this a TagA" as the language writes it: `u.is("TagA")`, `u.kind == "TagA"`,
+ * and `u == "TagA"` of a lambda's own `u` all become `u is "TagA"`, and `!=` its opposite. Each otherwise matches no one,
  * without a word. Stored so, it is also shown back that way, so the model reads the real form. A field the host really
  * gives (`hasField`) is left alone. Text that does not lex comes back as it was.
  */

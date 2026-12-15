@@ -190,9 +190,8 @@ export class LandPlan {
 	 * The cheapest way over the sites from any of `from` to any of `to`, each step to a site beside the last, as site IDs:
 	 * a step costs its length, plus a site's spacing for each height step squared, so it goes round a hill rather than
 	 * over it (`height` asked once a site), and `toll` paces more onto a step from one site to the next where it gives them
- * (`Infinity` shuts it). No
-	 * step climbs more than `rise` levels: a river's 0, so it only runs level or down. It keeps within two sites of the
-	 * box its ends make.
+	 * (`Infinity` shuts it). No step climbs more than `rise` levels: a river's 0, so it only runs level or down. It keeps
+	 * within two sites of the box its ends make.
 	 */
 	public route(from:readonly number[], to:readonly number[], height:(point:Vec)=>number, rise = Infinity, toll:(from:number, to:number)=>number = () => 0):number[] {
 		const ends = [...from, ...to].map((id) => unpair(id));

@@ -93,7 +93,7 @@ function validateStep(step:Step, registry:VerbRegistry, at:Place):void {
 	}
 	// Only the reply's own root steps are its writer's program; a unit's orders already replace what it does.
 	if (step.verb === INSTEAD_VERB && (at.path || at.opened)) {
-		throw new ArcError(at.path?.startsWith('command.') ? 'orders already replace what units do: write command(Archers) { … } without instead' : 'instead goes at the root of a reply, never inside another step', step.verb);
+		throw new ArcError(at.path?.startsWith('command.') ? 'orders already replace what units do: write command(GroupA) { … } without instead' : 'instead goes at the root of a reply, never inside another step', step.verb);
 	}
 	const spec = registry.get(step.verb);
 	if (!spec) {
@@ -183,7 +183,7 @@ function validateStep(step:Step, registry:VerbRegistry, at:Place):void {
 function validateChoose(step:Step, registry:VerbRegistry, inside:Place):void {
 	const goal = step.args.goal;
 	if (typeof goal !== 'string' || !goal.trim()) {
-		throw new ArcError('choose needs a goal: choose("hold the gate", name=arc, …)');
+		throw new ArcError('choose needs a goal: choose("what to settle", name=arc, …)');
 	}
 	const names = Object.keys(step.args).filter((key) => key !== 'goal');
 	if (names.length === 0) {
@@ -323,7 +323,7 @@ export const BOUND_NAMES:ReadonlySet<string> = new Set([...RESERVED, 'landmarks'
  */
 export const EFFECT_ITEM = 'item';
 
-/** Whether a `let` names a value kept on an ID, `Oakham.unrest`, not a result its arc reads. */
+/** Whether a `let` names a value kept on an ID, `PlaceA.count`, not a result its arc reads. */
 export function isKeptName(name:string):boolean {
 	return /^[A-Za-z_$][\w$]*\.[a-z_]\w*$/.test(name);
 }
@@ -331,7 +331,7 @@ export function isKeptName(name:string):boolean {
 /** Each `let` name is a word, and not one a watch already reads (`me`, `fail`, …). A later `let` of a name gives it a new value. */
 function checkLets(arc:Arc):void {
 	for (const step of arc) {
-		// A value kept on an ID (`let Oakham.unrest = 3`) outlives its arc: it may be set again.
+		// A value kept on an ID (`let PlaceA.count = 3`) outlives its arc: it may be set again.
 		if (step.let !== undefined && !isKeptName(step.let)) {
 			if (!/^[a-z_]\w*$/.test(step.let) || BOUND_NAMES.has(step.let)) {
 				throw new ArcError(`let ${step.let}: a name for a result is a new word starting in lowercase, not ${BOUND_NAMES.has(step.let) ? 'one watches read' : 'that'}`);

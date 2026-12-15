@@ -46,7 +46,7 @@ const cellOf = (point:Vec):string => point.map(Math.floor).join(',');
  * characters. It goes round what is built, and round water and steps in height when that is not much longer, and runs
  * straight wherever nothing is in the way. It reaches an end that has a front at that front if any way leads there,
  * else beside it. It keeps its whole width clear of what is built where it can, else only its middle. Undefined when
- * no way goes round, or both ends are the same spot.
+ * no way goes round, and no points when the ends are side by side, with nothing to walk between them.
  */
 export function walkwayBetween(from:WalkwayEnd, to:WalkwayEnd, ground:WalkwayGround, width:number):Vec[] | undefined {
 	const step = Math.max(1, Math.ceil(distance(from.point, to.point) / STEPS));
@@ -54,15 +54,17 @@ export function walkwayBetween(from:WalkwayEnd, to:WalkwayEnd, ground:WalkwayGro
 	const grounds = new Map<string, ReturnType<WalkwayGround['getGround']>>();
 	const known = { ...ground, getGround: (point:Vec):ReturnType<WalkwayGround['getGround']> => getOrAdd(grounds, cellOf(point), () => ground.getGround(point)) };
 	const sides = ({ point }:WalkwayEnd):WalkwayEnd => ({ point });
+	let isBeside = false;
 	for (const [a, b] of from.front || to.front ? [[from, to], [sides(from), sides(to)]] : [[from, to]]) {
 		for (const [clear, stride] of [[width / 2 + SQUEEZED, step], [SQUEEZED, step], ...step > 1 ? [[SQUEEZED, 1]] : []]) {
 			const way = wayWith(a!, b!, known, clear!, stride!);
-			if (way) {
+			if (way && way.length > 0) {
 				return way;
 			}
+			isBeside ||= way !== undefined;
 		}
 	}
-	return undefined;
+	return isBeside ? [] : undefined;
 }
 
 /** One search for {@link walkwayBetween}: its middle `clear` paces off what is built, on points `stride` paces apart. */
@@ -92,8 +94,12 @@ function wayWith(from:WalkwayEnd, to:WalkwayEnd, { built, getGround: groundAt }:
 		return cost;
 	};
 	const [start, end] = [from, to].map((one) => standAt(one, clear, isShut));
-	if (!start || !end || distance(start, end) < 1) {
+	if (!start || !end) {
 		return undefined;
+	}
+	if (distance(start, end) < 1) {
+		// Right outside a front, the way is the step from there to it.
+		return from.front || to.front ? [from.front?.edge ?? start, to.front?.edge ?? end] : [];
 	}
 	const margin = walkwayMargin(distance(from.point, to.point));
 	const [least, most] = [start.map((v, axis) => Math.min(v, end[axis]!) - margin), start.map((v, axis) => Math.max(v, end[axis]!) + margin)];

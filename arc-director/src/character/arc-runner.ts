@@ -46,7 +46,7 @@ import type { SayResult, SayTo, SayTone } from '../mind/talk.js';
 import type { TalkFeature } from '../mind/TalkFeature.js';
 import { TUNE_VERB, type Kit, type KitSource } from './character-types.js';
 import type { Scalar } from '../json.js';
-import type { MoveOpts } from '../world/mover.js';
+import type { Destination, MoveOpts } from '../world/mover.js';
 import { compact, toMap, uniq } from '../utils/collections.js';
 
 /** The most ticks a thought waits on the steps its reply began, for what fails at once to have failed (`ArcRunner.stream`). */
@@ -80,8 +80,8 @@ export type RunnerDeps<TCtx = unknown> = {
 	cooldown?:number;
 	/** Talk, while there is any: `say` goes through it. Asked each time, so talk added later is heard. */
 	talk?:()=>TalkFeature<TCtx> | undefined;
-	/** Walk this runner up to `target`, as `VerbCall.goTo` does. */
-	goTo?:(target:string, opts?:MoveOpts)=>Promise<ArcResult>;
+	/** Move this runner's body to `to`, for `verb`. */
+	move?:(to:Destination, verb:string, opts?:MoveOpts)=>Promise<ArcResult>;
 	/** `step` with its group arg read (`VerbDef.groupArg`): the ids of a list, the id of one, as it was for a name, or why it picks no one. */
 	aimGroup?:(step:Step)=>Step | ArcResult;
 	/** The walk that takes this runner near the group `ids` for `verb`, or undefined when it is near already or the host says not to. */
@@ -134,7 +134,7 @@ export type ArcRunnerJSON = {
 	maxLaws?:number;
 	cooldown?:number;
 	prevMe?:ExprEntity;
-	/** What it keeps on IDs (`let Oakham.unrest = 3`). */
+	/** What it keeps on IDs (`let PlaceA.count = 3`). */
 	kept?:{ [key:string]:{ [key:string]:Scalar } };
 	/** Its own macros and named queries (`def`). */
 	defs?:{ [key:string]:Def };
@@ -190,7 +190,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	protected defaultLawWho:string;
 	public arcSession:ArcSession | undefined;
 	private readonly _talk:RunnerDeps<TCtx>['talk'];
-	private readonly _goTo:RunnerDeps['goTo'];
+	private readonly _move:RunnerDeps['move'];
 	private readonly _aimGroup:RunnerDeps['aimGroup'];
 	private readonly _stepStarts:RunnerDeps['stepStarts'];
 	private readonly _stepEnded:RunnerDeps['stepEnded'];
@@ -224,8 +224,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 	/** The program its commander issued it, while that runs. */
 	public orders:Promise<ArcResult> | undefined;
 	/**
-	 * Values it keeps on any ID, by id and then by name (`let Oakham.unrest = 3`): its own, read by its own watches as
-	 * `Oakham.unrest`, and saved with it. A program it gives another (`command`) reads them too, and no other mind does.
+	 * Values it keeps on any ID, by id and then by name (`let PlaceA.count = 3`): its own, read by its own watches as
+	 * `PlaceA.count`, and saved with it. A program it gives another (`command`) reads them too, and no other mind does.
 	 * Nothing the game must act on: that is a dial.
 	 */
 	public kept:{ [key:string]:{ [key:string]:Scalar } } = {};
@@ -280,7 +280,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		this.maxLaws = opts.maxLaws ?? DEFAULT_MAX_LAWS;
 		this.defaultLawWho = opts.defaultLawWho ?? 'me';
 		this._talk = opts.talk;
-		this._goTo = opts.goTo;
+		this._move = opts.move;
 		this._aimGroup = opts.aimGroup;
 		this._stepStarts = opts.stepStarts;
 		this._stepEnded = opts.stepEnded;
@@ -979,7 +979,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	}
 
 	/**
-	 * `value` kept as `name`'s `field` (`let Oakham.unrest = 3`), by the id its mind knows `name` as. Refused on `item`,
+	 * `value` kept as `name`'s `field` (`let PlaceA.count = 3`), by the id its mind knows `name` as. Refused on `item`,
 	 * which only an item's own effects set.
 	 */
 	private keep(name:string, field:string, value:Scalar):string | undefined {
@@ -1361,6 +1361,11 @@ export abstract class ArcRunner<TCtx = unknown> {
 		return undefined;
 	}
 
+	/** Moves this runner's body to `to`, for `verb`. Undefined where its host moves no one. */
+	protected walk(to:Destination, verb:string, opts?:MoveOpts):Promise<ArcResult> | undefined {
+		return this._move?.(to, verb, opts);
+	}
+
 	/** A step through the host, once it has walked near the group it is aimed at, if it is. */
 	private async hostStep(step:Step, ctx:TCtx | undefined, signal?:AbortSignal):Promise<ArcResult> {
 		if (!this.execute) {
@@ -1380,7 +1385,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		const to = sayToOf(step.args);
 		// Close enough to talk is where they make out every word, wherever that is for the host.
 		for (const id of [to ?? []].flat()) {
-			const near = await this._goTo?.(id, { check: () => (this.inEarshot(id, toneOf(step.args)) ? 'in earshot' : undefined) });
+			const near = await this.walk({ target: id }, 'go_to', { check: () => (this.inEarshot(id, toneOf(step.args)) ? 'in earshot' : undefined) });
 			if (near && near.status !== 'ok') {
 				return { ...near, verb: 'say' };
 			}
