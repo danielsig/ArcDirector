@@ -1,9 +1,9 @@
 import type { Collective } from '../collective/Collective.js';
 import type { Mind, MindJSON, MindSettings } from '../mind/mind.js';
 import type { MindEvent } from '../mind/mind-types.js';
-import type { Arc, ArcResult } from '../arc/arc-types.js';
+import type { Arc, ArcResult, Step } from '../arc/arc-types.js';
 import { lawGroup, type Law, type LawSpec } from '../arc/laws.js';
-import { hand } from '../internals.js';
+import { hand, internalsOf } from '../internals.js';
 import type { Destination, MoveOpts } from '../world/mover.js';
 import { ArcRunner, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } from './arc-runner.js';
 
@@ -201,6 +201,12 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 			mind: this._mind?.toJSON(),
 			mindSettings: this.mindSettings && { ...this.mindSettings },
 		};
+	}
+
+	/** A step of its collective's mind it cannot run as its commander, run by one of the units: how it went for that unit. */
+	protected override handOver(step:Step, signal?:AbortSignal):Promise<ArcResult> | undefined {
+		const collective = this._collective;
+		return collective?.commander === this && !this.activeVerbs().has(step.verb) ? internalsOf(collective).handToUnit(step, signal) : undefined;
 	}
 
 	/** Its runner part, tags and mind settings. */

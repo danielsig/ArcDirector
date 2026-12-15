@@ -306,6 +306,39 @@ export function svgPathOf(world:HostWorld<unknown>, svg:string):Vec[] | NamingTe
 	return shape.lines.length > 1 ? 'svg draws one line, one M; spawn again for another' : shape.lines[0]!.map((point) => fromLattice(point, axes));
 }
 
+/** How far round a point drawn on ground its kind does not fit on the nearest that it does is looked for, in paces. */
+const NUDGE_REACH = 4;
+
+/** How many ways round a point that ground is looked for, at each distance. */
+const NUDGE_WAYS = 16;
+
+/**
+ * `path` with each point where `fits` is false moved onto the nearest ground where it is true, within {@link NUDGE_REACH}
+ * paces, straight in, and a pace further in where that fits too: a wall drawn a little out in a lake runs along its shore. A point
+ * with no such ground near stays.
+ */
+export function ontoFitting(path:readonly Vec[], fits:(point:Vec)=>boolean, axes:Axes):Vec[] {
+	const [east, north] = groundAxes(checkAxes(axes));
+	const toward = (point:Vec, angle:number, paces:number):Vec => add(add(point, east, paces * Math.cos(angle)), north, paces * Math.sin(angle));
+	return path.map((point) => {
+		if (fits(point)) {
+			return point;
+		}
+		for (let r = 0.5; r <= NUDGE_REACH; r += 0.5) {
+			const ways = range(NUDGE_WAYS).map((k) => (2 * Math.PI * k) / NUDGE_WAYS).filter((angle) => fits(toward(point, angle, r)));
+			if (ways.length === 0) {
+				continue;
+			}
+			// Straight in: the middle of every way that fits, else the first.
+			const middle = Math.atan2(sumBy(ways, Math.sin), sumBy(ways, Math.cos));
+			const angle = fits(toward(point, middle, r)) ? middle : ways[0]!;
+			const further = toward(point, angle, r + 1);
+			return fits(further) ? further : toward(point, angle, r);
+		}
+		return point;
+	});
+}
+
 /** The ground footprint of what is at `pose`, as far as `room` says it reaches each way (less what is put there). */
 function areaOf(axes:Axes, pose:Pose, room:(way:Vec)=>number):BaseSpot['area'] {
 	const ahead = unit(pose.facing ?? axes.forward) ?? axes.forward;

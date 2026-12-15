@@ -1253,6 +1253,11 @@ export abstract class ArcRunner<TCtx = unknown> {
 			return { status: 'ok', verb: PASS_VERB };
 		}
 		if (!granted && !step.granted && !this.activeVerbs().has(step.verb)) {
+			// Another may run it in its place: a commander's unit.
+			const handed = this.handOver(step, signal);
+			if (handed) {
+				return handed;
+			}
 			// Its kit grants it, but it has no body to run it with.
 			return !this.embodied && this.currentKit.verbs.includes(step.verb)
 				? bodiless(step.verb)

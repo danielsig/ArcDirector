@@ -29,7 +29,7 @@ import { faceAt, FORMATION_PACES, formationOffsets, readFacing, stepToward, type
 import { fromLattice, groundAxes, toLattice, type Axes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
 import { createAt, findRoute, pointGoal, type RouteWorld } from './route.js';
-import { areaShape, baseSpot, reachAlong, brokenBy, defaultShapes, drawsArea, gapOf, groundAt, heightsOf, liftOf, RUN_HALF_WIDTH, isNearWay, liesWithin, pathOf, rectsOf, scatterGap, scatterOffsets, svgBoxOf, svgPathOf, TOUCH, type BaseSpot, type Footing, type Heights, type Rect, type ShapeSource, type SpotAsk } from './placement.js';
+import { areaShape, baseSpot, reachAlong, brokenBy, defaultShapes, drawsArea, ontoFitting, gapOf, groundAt, heightsOf, liftOf, RUN_HALF_WIDTH, isNearWay, liesWithin, pathOf, rectsOf, scatterGap, scatterOffsets, svgBoxOf, svgPathOf, TOUCH, type BaseSpot, type Footing, type Heights, type Rect, type ShapeSource, type SpotAsk } from './placement.js';
 import { areaGround, Ground, renameBase, withGround, type GroundNames } from './points.js';
 import { SpotNet } from './SpotNet.js';
 import { walkwayBetween, walkwayMargin, type WalkwayEnd, type WalkwayGround } from './walkway.js';
@@ -1371,7 +1371,11 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			if (isRefusal(path)) {
 				return { ok: false, reason: blamed(path) };
 			}
-			step.path = path;
+			// A line drawn a little off the ground its kind stands on (a wall just out in the lake) is moved onto it.
+			const fitsOn = kind.type === 'thing' ? kind.fitsOn : undefined;
+			const getGround = this._host.getGround?.bind(this._host);
+			const axes = axesOf(world);
+			step.path = isDrawn && fitsOn && getGround && axes ? ontoFitting(path, (point) => fitsOn(getGround(point) ?? ''), axes) : path;
 		}
 		ask.path = step.path;
 		// A box drawn on the map: what does not run along its line stands in it, faces as the box is turned, and takes its size

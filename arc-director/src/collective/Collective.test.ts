@@ -2531,6 +2531,36 @@ describe('what each character knows', () => {
 	});
 });
 
+/** A hive of Mira, Tomas and Ada on a line (Wolf at 10), whose `attack` holds while `held` says, else ends as `result`. */
+async function attackers(opts:{ held?:(id:string)=>boolean; result?:ArcResult; pickUnit?:CollectiveSpec<Ctx>['pickUnit']; fallen?:string; commander?:string } = {}) {
+	const at:{ [id:string]:number } = { Mira: 0, Tomas: 8, Ada: 6, Wolf: 10 };
+	const attacks:string[] = [];
+	const director = await new ArcDirector<Ctx>()
+		.withWorld({ ...OPEN_WORLD, hasFallen: (id) => id === opts.fallen, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: [at[id as string] ?? 0, 0], facing: [0, 1] }) } })
+		.addFake({ chat: () => ({ content: '', toolCalls: [] }) })
+		.withVerbs((v) => v.addStock()
+			.addStockCollective()
+			.add('attack', { args: { target: 'id' } }))
+		.withDefaultKit({ verbs: [...COLLECTIVE_KIT.verbs, 'attack'] })
+		.withKernels(kernels())
+		.withContext((id) => ({ id }))
+		.onVerb((call) => {
+			if (call.verb !== 'attack') {
+				return { status: 'ok', verb: call.verb };
+			}
+			attacks.push(call.runner.id);
+			return opts.held?.(call.runner.id) ? call.wait(Number.MAX_SAFE_INTEGER) : opts.result ?? { status: 'ok', verb: call.verb };
+		})
+		.addCollective('Hive', {
+			mind: { rethinkingThreshold: 0 },
+			pickUnit: opts.pickUnit,
+			commander: opts.commander,
+			characters: { Mira: {}, Tomas: {}, Ada: {} },
+		})
+		.connect();
+	return { director, hive: hive(director), attacks };
+}
+
 describe('a collective with no commander', () => {
 	it('looks things up from its characters, and waits on the director\'s clock', async () => {
 		const toolResults:string[] = [];
@@ -2575,35 +2605,6 @@ describe('a collective with no commander', () => {
 		assert.equal(hive.lastResult?.status === 'ok', true);
 		director.dispose();
 	});
-
-	/** A hive of Mira, Tomas and Ada on a line (Wolf at 10), whose `attack` holds while `held` says, else ends as `result`. */
-	async function attackers(opts:{ held?:(id:string)=>boolean; result?:ArcResult; pickUnit?:CollectiveSpec<Ctx>['pickUnit']; fallen?:string } = {}) {
-		const at:{ [id:string]:number } = { Mira: 0, Tomas: 8, Ada: 6, Wolf: 10 };
-		const attacks:string[] = [];
-		const director = await new ArcDirector<Ctx>()
-			.withWorld({ ...OPEN_WORLD, hasFallen: (id) => id === opts.fallen, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: [at[id as string] ?? 0, 0], facing: [0, 1] }) } })
-			.addFake({ chat: () => ({ content: '', toolCalls: [] }) })
-			.withVerbs((v) => v.addStock()
-				.addStockCollective()
-				.add('attack', { args: { target: 'id' } }))
-			.withDefaultKit({ verbs: [...COLLECTIVE_KIT.verbs, 'attack'] })
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
-			.onVerb((call) => {
-				if (call.verb !== 'attack') {
-					return { status: 'ok', verb: call.verb };
-				}
-				attacks.push(call.runner.id);
-				return opts.held?.(call.runner.id) ? call.wait(Number.MAX_SAFE_INTEGER) : opts.result ?? { status: 'ok', verb: call.verb };
-			})
-			.addCollective('Hive', {
-				mind: { rethinkingThreshold: 0 },
-				pickUnit: opts.pickUnit,
-				characters: { Mira: {}, Tomas: {}, Ada: {} },
-			})
-			.connect();
-		return { director, hive: hive(director), attacks };
-	}
 
 	it('is offered its units\' verbs, but none that no unit of it has', async () => {
 		const { director, hive } = await attackers();
@@ -2727,6 +2728,22 @@ describe('a collective with no commander', () => {
 		await hive.enact(parseArc('tag(who=units.filter("Mira"), name=Guard)', hive.verbs));
 		const mira = hive.promptSection(hive.mind).split('\n').find((line) => line.startsWith('| Mira '));
 		assert.equal(mira?.match(/Guard/g)?.length, 1);
+		director.dispose();
+	});
+});
+
+describe('a collective\'s commander', () => {
+	it('runs a verb its commander lacks and its units have as a command to one of them, and refuses one none has', async () => {
+		const { director, hive, attacks } = await attackers({ commander: 'Mira' });
+		const mira = hive.character('Mira')!;
+		mira.kit = { verbs: ['go_to', 'say', 'wait', 'command'] };
+		const result = await mira.enact(parseArc('attack(Wolf)', hive.verbs));
+		assert.equal(result.status, 'ok', showNamingText(result.reason ?? ''));
+		assert.deepEqual(attacks, ['Tomas'], 'the nearest to the Wolf, never the commander');
+		for (const character of hive.characters) {
+			character.kit = { verbs: ['go_to', 'say', 'wait', 'command'] };
+		}
+		assert.equal(showNamingText((await mira.enact(parseArc('attack(Wolf)', hive.verbs))).reason ?? ''), "verb 'attack' is not available");
 		director.dispose();
 	});
 });

@@ -612,6 +612,15 @@ describe('DemoWorldbuilding', () => {
 		assert.equal(craft.getGround([4.5, 8.5]), 'water', 'the land under the wall');
 	});
 
+	it('moves a wall drawn in the water onto the shore beside it, where it stands on land', async () => {
+		const { host, world, craft } = meadow();
+		addNamed(world, 'Post', 4.5, 4.5);
+		const { run } = gamemaster(host, craft);
+		const made = await run('spawn(Wall, svg="M 2 8.5 L 10 8.5")');
+		assert.deepEqual([made.status, showNamingText(made.reason ?? '')], ['ok', 'made Wall1'], 'no part of it on water');
+		assert.equal(world.terrain.tileAtWorld(5.5, 8.5)?.def, 'water', 'the water stays');
+	});
+
 	it('finds a place drowned only where all its ground is water', () => {
 		const { world, craft } = meadow();
 		spawnRoom(world, { name: 'Ford', from: [2, 8], to: [6, 8] });

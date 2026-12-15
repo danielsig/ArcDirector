@@ -57,6 +57,8 @@ export type CollectiveFields<TCtx> = RunnerFields<TCtx> & {
 	 * own `member.name` laws. Ranks follow that order, so the collective's own laws outrank a member's.
 	 */
 	lawHandlersFor(member:Character<TCtx>, matches:(law:Law)=>boolean):ArcHandler[];
+	/** `step`, which its commander cannot run, run by one of its units ({@link Collective.handToUnit}). */
+	handToUnit(step:Step, signal?:AbortSignal):Promise<ArcResult> | undefined;
 };
 
 export type CollectiveOptions<TCtx = unknown> = RunnerOptions<TCtx> & {
@@ -99,6 +101,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 			vacate: (character) => this.vacate(character),
 			keepLaw: (law) => this.keepLaw(law),
 			lawHandlersFor: (member, matches) => this.lawHandlersFor(member, matches),
+			handToUnit: (step, signal) => this.handToUnit(step, signal),
 		} satisfies Omit<CollectiveFields<TCtx>, keyof RunnerFields<TCtx>>);
 	}
 
@@ -199,12 +202,18 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		return [...withheld, ...this.refreshKit().verbs.filter((verb) => !this.runsItself(verb) && !theirs.has(verb))];
 	}
 
-	/**
-	 * A step it cannot run itself, run as `command(unit) { step }` by the unit {@link pickUnit} picks of those that take its
-	 * orders and can: how it went for that unit. Stopped, it stops waiting; the unit keeps its orders, as any command's.
-	 */
+	/** A step it cannot run itself, run by one of its units ({@link handToUnit}). */
 	protected override handOver(step:Step, signal?:AbortSignal):Promise<ArcResult> | undefined {
-		if (this.runsItself(step.verb)) {
+		return this.runsItself(step.verb) ? undefined : this.handToUnit(step, signal);
+	}
+
+	/**
+	 * `step` run as `command(unit) { step }` by the unit {@link pickUnit} picks of those that take its orders and can: how it
+	 * went for that unit. Stopped, it stops waiting; the unit keeps its orders, as any command's. None where no unit of it
+	 * has the verb at all.
+	 */
+	private handToUnit(step:Step, signal?:AbortSignal):Promise<ArcResult> | undefined {
+		if (!this._characters.some((c) => c !== this._commander && c.activeVerbs().has(step.verb))) {
 			return undefined;
 		}
 		const able = this.standing.filter((c) => this.takesOrders(c) && c.activeVerbs().has(step.verb));

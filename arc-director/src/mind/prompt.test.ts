@@ -60,7 +60,7 @@ describe('prompt split', () => {
 		assert.match(system, /Looking for a thing or place/);
 		assert.match(system, /isReachable\(me, PlaceA\)/);
 		assert.match(system, /wrap list watches in some/);
-		assert.match(system, /Answer immediately with only the Arc JSON/);
+		assert.match(system, /Reply with only the Arc JSON/);
 		assert.match(system, /Close every brace\. No prose/);
 		assert.match(system, /No prose/);
 		assert.match(system, /NEVER write `think` in the steps; only inside if\/else or a choose choice\./);
@@ -143,7 +143,7 @@ describe('prompt split', () => {
 
 	it('asks for Arc text when arcFormat is text', () => {
 		const system = stablePrefix('Guard', identity, verbs, { arcFormat: 'text' });
-		assert.match(system, /Answer immediately with only the Arc text/);
+		assert.match(system, /Reply with only the Arc text/);
 		assert.match(system, /pick_up\(ItemA\) && give\(item=ItemA, to=Player\)/);
 		assert.match(system, /wander\(until=/);
 		assert.match(system, /Thinking is expensive/);
@@ -208,7 +208,7 @@ describe('prompt split', () => {
 		assert.match(system, /see_map is a tool, not a verb/);
 		assert.equal(system.includes('see_map({'), false);
 		assert.equal(system.includes('observe({expr})'), false);
-		assert.equal(system.includes('Answer immediately with only the Arc'), false);
+		assert.equal(system.includes('Reply with only the Arc'), false);
 	});
 
 	it('shows think in an if/else built from verbs the kit has, the first row that fits', () => {
@@ -433,7 +433,7 @@ describe('prompt split', () => {
 		assert.equal(system.includes('Give units looping programs'), false);
 		assert.ok(system.includes('Example: command(who=units.filter("Archer"), arc=loop(shoot(others.filter("enemy").minBy(u => u.hp))))\nYou are Guard'), 'the example ends the rules; who it is comes after');
 		assert.match(system, /Prefer law for any reaction that should apply to more than one unit/);
-		assert.match(system, /Answer immediately with only the Arc text/);
+		assert.match(system, /Reply with only the Arc text/);
 		assert.match(system, /No JSON, no prose/);
 		assert.equal(system.includes('Arc JSON'), false);
 		const example = system.match(/Example: (.+)\nYou are /);
@@ -447,7 +447,7 @@ describe('prompt split', () => {
 		const verbs = catalog.view(['command', 'when', 'law', 'unlaw', 'loop', 'choose', 'smite']);
 		for (const arcFormat of ['json', 'schema'] as const) {
 			const stock = stablePrefix('Guard', identity, verbs, { arcFormat, hasUnits: true });
-			assert.match(stock, /Answer immediately with only the Arc JSON, \{"steps":\[…\]\}/);
+			assert.match(stock, /Reply with only the Arc JSON, \{"steps":\[…\]\}/);
 			assert.equal(stock.includes('No JSON, no prose'), false);
 			assert.match(stock, /"then" joins the next step/);
 			assert.equal(stock.includes('\twho='), false, 'no block layout in JSON');
@@ -477,7 +477,7 @@ describe('prompt split', () => {
 		assert.match(system, /Nested arc verbs/);
 		assert.match(system, /slash\(target\)/);
 		assert.equal(system.includes('when(who'), false);
-		assert.match(system, /Answer immediately with only the Arc text/);
+		assert.match(system, /Reply with only the Arc text/);
 		assert.equal(system.includes('Arc JSON'), false);
 	});
 

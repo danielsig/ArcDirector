@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Axes, checkAxes } from './axes.js';
-import { baseSpot, brokenBy, defaultShapes, groundAt, heightsOf, liesWithin, reachAlong, rectsOf, scatterOffsets, type BaseSpot, type Footing, type ShapeSource } from './placement.js';
+import { baseSpot, brokenBy, defaultShapes, groundAt, heightsOf, liesWithin, ontoFitting, reachAlong, rectsOf, scatterOffsets, type BaseSpot, type Footing, type ShapeSource } from './placement.js';
 import { Medium, type HostWorld, type Pose, type Shape } from './world-types.js';
 
 /** A Three.js world (−Z north, +Y up) with a Table two wide and one deep, facing east, and the ground raised to 2 east of x = 5. */
@@ -30,6 +30,15 @@ const spotOf = (spot:BaseSpot | unknown) => {
 	assert.equal(typeof spot, 'object', String(spot));
 	return spot as BaseSpot;
 };
+
+describe('ontoFitting', () => {
+	it('moves a point off the ground it fits onto the nearest that fits, a pace further in, and leaves one with none near', () => {
+		// Water north of 0 (y above 0 in a plane's lattice is north), land south of it.
+		const isLand = ([, y]:number[]):boolean => y! < 0;
+		const moved = ontoFitting([[0, -2], [5, 1.5], [9, 20]], isLand, Axes.Plane);
+		assert.deepEqual(moved.map((point) => point.map((v) => Math.round(v * 100) / 100 + 0)), [[0, -2], [5, -1.5], [9, 20]]);
+	});
+});
 
 describe('placement', () => {
 	it('reaches as far as a box turned with its thing, and as a sphere', () => {

@@ -207,9 +207,9 @@ describe('the workshop', () => {
 		assert.equal(await run('spawn(Wall, as=SeaWall, through=["Player.north2_west7", "Player.north2"])'), 'ok');
 		const seen = director.getSight()!.seenBy(director.contextOf('Gamemaster')!)!.objects.find((o) => o.id === 'SeaWall');
 		assert.equal(seen?.note, 'on water at its west end, meadow at its east end', 'its gamemaster sees what the wall stands in, under it, and where');
-		assert.equal(await run('spawn(Wall, as=BentWall, svg="M 3 12 L 13 12 L 13 14")'), 'ok');
+		assert.equal(await run('spawn(Wall, as=BentWall, svg="M 4 12 L 11 12 L 11 11")'), 'ok');
 		const walled = (await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1))!.svg;
-		assert.match(walled, /<path id="BentWall" class="wall" d="M 3.5 12.5 L 13.5 12.5 L 13.5 14.5"\/>/, 'a wall is drawn as the line through the middles of its cells');
+		assert.match(walled, /<path id="BentWall" class="wall" d="M 4.5 12.5 L 11.5 12.5 L 11.5 11.5"\/>/, 'a wall is drawn as the line through the middles of its cells');
 		assert.doesNotMatch(walled, /<circle id="BentWall"/, 'never as a dot at its middle');
 		assert.equal(await run('spawn(House, as=Home, svg=\'<rect x="4" y="7" width="6" depth="5"/>\', facing=[west], force=true)'), 'ok');
 		const housed = (await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1))!.svg;

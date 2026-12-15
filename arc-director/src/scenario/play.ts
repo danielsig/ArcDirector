@@ -67,6 +67,8 @@ export type Scenario = Scene & SceneRules & {
 	fieldOfView?:SightField;
 	/** How items are made (`withRecipes`): with them, `me` has `make` in its kit. */
 	recipes?:{ readonly [item:string]:Recipe };
+	/** The tools `me` may call, as a kit's (`Kit.tools`): `[]` for none, as a game whose minds call no tools gives them. Omitted, all. */
+	tools?:readonly string[];
 };
 
 /** A scenario's look-ahead tool, made on its world. */
@@ -182,7 +184,7 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 		.withContext((id) => (world.find(id) === id ? { id } : undefined))
 		.withDefaultKit({ verbs })
 		.if(!s.squad,
-			d => d.addCharacter(s.me.id, { ...persona, identity, talk: s.talk, kit: { verbs: [...verbs, ...abilitiesOf(s.me)] } }),
+			d => d.addCharacter(s.me.id, { ...persona, identity, talk: s.talk, kit: { verbs: [...verbs, ...abilitiesOf(s.me)], ...s.tools ? { tools: s.tools } : {} } }),
 			d => d.withVerbs((v) => v.addStockCollective()).addCollective(squadOf(s), { ...squadSpec(s, world, verbs, identity), ...persona })
 		);
 }

@@ -409,7 +409,7 @@ function toolCall({ name, parameters }:Pick<ToolDef, 'name' | 'parameters'>):str
 }
 
 function emitSentence(format:ArcFormat, tools:boolean):string {
-	const lead = tools ? 'Once you know enough, emit only' : 'Answer immediately with only';
+	const lead = tools ? 'Once you know enough, emit only' : 'Reply with only';
 	const text = format === 'text';
 	const kind = text ? 'the Arc text' : 'the Arc JSON, {"steps":[…]}';
 	const ban = text ? `No JSON, no prose. ${BLOCK_LAYOUT}` : 'Arguments sit beside verb. Close every brace. No prose.';
