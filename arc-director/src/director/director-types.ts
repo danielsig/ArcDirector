@@ -96,7 +96,26 @@ export type Condition<TCtx = unknown> = string | ((ctx:TCtx)=>boolean);
  * What doing `verb` needs of whoever does it: other fields are its args, matched by id or tag; `condition` a watch on
  * `me`, the doer; `reason` what it is told while that fails (else `needs <condition>`), ids in its own names.
  */
-export type Requirement = { verb:string; condition:string; reason?:NamingText; [arg:string]:NamingText | undefined };
+export interface VerbRequirement {
+	verb:string;
+	condition:string;
+	reason?:NamingText;
+	[arg:string]:NamingText | undefined;
+}
+
+/**
+ * What coming to hold `item` (by its type or its id) needs of whoever would hold it, however it comes to them: picked up,
+ * stolen, given, bought or taken out of a chest. `condition` a watch on `me`, the one it would pass to; `reason` as a
+ * {@link VerbRequirement}'s.
+ */
+export interface ItemRequirement {
+	item:string;
+	condition:string;
+	reason?:NamingText;
+}
+
+/** A rule `withRequirements` holds: on a verb, or on an item. */
+export type Requirement = VerbRequirement | ItemRequirement;
 
 /** A character spec's `choose`: `{ goal, until?, choices: { hold: 'go_to(EastGate) && wait()', … } }`. */
 export type StandingChoice = {

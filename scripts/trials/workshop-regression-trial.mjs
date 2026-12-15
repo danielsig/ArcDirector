@@ -119,7 +119,7 @@ function view({ world, director }, steps, lines) {
 	};
 }
 
-async function play({ turns = [], ask, yaw, right, dress, who = ME, built, does, dry, naming }, settings) {
+export async function play({ turns = [], ask, yaw, right, dress, who = ME, built, does, dry, naming }, settings) {
 	// How the land's landmarks are named (`LandSurveyOptions.naming`): the variant's, else the game's own.
 	DEMO_LAND.naming = naming;
 	const { provider } = settings;
