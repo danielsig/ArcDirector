@@ -6,6 +6,7 @@ import type { BoardQuest } from '../engine/demo-world';
 import type { PerfStats } from '../engine/PerfHistory';
 import { readURLStats } from '../engine/url-view';
 import type { BenchKind, BenchRow } from '../director/bench';
+import type { StageView } from '../director/ArenaSim';
 import type { SayCatalog } from './say-commands';
 import { CHUNK_SIZE } from '../world/constants';
 
@@ -264,6 +265,8 @@ export type HudFrame = {
 	fps:number;
 	/** Minds at work, each on its slate. */
 	slates:HudSlate[];
+	/** The trial stage playing now, from above; none while none plays, or while its view is off. */
+	stage:StageView | undefined;
 	/** The model NPCs think with, as the director resolved it; empty until it has. */
 	activeModel:string;
 	/** The model's clocks. Updated only while the menu's Stats page shows them. */
@@ -369,6 +372,7 @@ export function emptyHud():HudModel {
 		renderStats: { calls: 0, triangles: 0, geometries: 0, textures: 0, framebufferMemory: 0, sceneMemory: 0, frameMS: 0, frameMSNow: 0, lightSlots: 0, lightsLit: 0, lightsWaiting: 0, fps: [], phaseMS: { director: 0, simulate: 0, render: 0 }, heapMB: undefined },
 		fps: 0,
 		slates: [],
+		stage: undefined,
 		activeModel: '',
 		infer: emptyInferClock(),
 		mindStats: [],

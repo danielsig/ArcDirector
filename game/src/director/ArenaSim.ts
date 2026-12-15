@@ -1,9 +1,11 @@
-import { allocID } from '@arc-director/kindling';
+import { allocID, type GameObject, type SfxPatch } from '@arc-director/kindling';
 import { ArcDirector, type LawSpec, type MadeItem, type SimStage, type SimTemplate, type WorldSim } from 'arc-director';
+import { soundName } from '../audio/sfx';
 import { workshopTheme } from '../audio/songs';
 import { spawnScene } from '../engine/spawn-scene';
 import { DemoWorld } from '../engine/demo-world';
 import { DirectorPulse } from '../engine/systems';
+import { Vitals } from '../engine/components';
 import { getDef } from '../items/defs';
 import { equipItem } from '../items/equip';
 import { defOfType, instantiateDef } from '../items/instance';
@@ -16,6 +18,7 @@ import { FIGHT_HP } from './fight';
 import { fightVerbs } from './fight-verbs';
 import { addHomeVerbs } from './game-verbs';
 import { findObject } from './names';
+import { prefs } from '../prefs';
 
 const LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
 	'F': { def: 'forest', height: 0, blocked: true },
@@ -87,6 +90,52 @@ const FRAME = 0.05;
 /** Frames a stage plays between turns it gives the page and the models. */
 const FRAMES_PER_TURN = 20;
 
+/** A sound heard while a stage plays: its name, whether the stage made it or the world it is tried for, and when. */
+export interface HeardSound {
+	name:string;
+	isStage:boolean;
+	/** Game seconds into the run. */
+	at:number;
+}
+
+/** A knight of a stage as its view shows it. */
+export interface StageKnight {
+	id:string;
+	x:number;
+	z:number;
+	hp:number;
+	maxHP:number;
+	/** The verb it ran last, or none yet. */
+	doing:string;
+}
+
+/** What the stage playing now shows of itself, from above ({@link ArenaSim.getView}). */
+export interface StageView {
+	/** Its ground's corners, in meters. */
+	from:{ x:number; z:number };
+	to:{ x:number; z:number };
+	knights:StageKnight[];
+	/** The latest sounds, oldest first. */
+	sounds:HeardSound[];
+	/** Game seconds into the run. */
+	seconds:number;
+	/** What Red holds, made for the trial. */
+	item?:string;
+}
+
+/** Sounds a view keeps. */
+const SOUNDS_KEPT = 12;
+
+/** What of the stage playing now its view reads. */
+interface LiveStage {
+	world:DemoWorld;
+	knights:GameObject[];
+	doing:Map<string, string>;
+	sounds:HeardSound[];
+	played:()=>number;
+	item?:string;
+}
+
 /**
  * This game's trial stages (`withSimulation`): `arena`, where Red fights Blue holding what a trial hands it (a
  * {@link MadeItem}: the item an `item` step would make, as a kind of its own made like another, doing what the step says). Each
@@ -103,14 +152,46 @@ export class ArenaSim implements WorldSim<CharacterCtx> {
 	};
 	/** The item defs the game's own building can put down. An item made in a trial may be made like one of them. */
 	private readonly _items:readonly string[];
+	/** The world each item is tried for: what it plays is listed beside the stage's own sounds. */
+	private readonly _home:DemoWorld | undefined;
+	private _live:LiveStage | undefined;
 
-	constructor(items:readonly string[] = []) {
+	constructor(items:readonly string[] = [], home?:DemoWorld) {
 		this._items = items;
+		this._home = home;
+	}
+
+	/** The stage playing now, from above, with the sounds of it and of the home world; none while none plays. */
+	public getView():StageView | undefined {
+		const live = this._live;
+		const bounds = live?.world.terrain.bounds();
+		if (!live || !bounds) {
+			return undefined;
+		}
+		return {
+			from: { x: bounds.minX, z: bounds.minZ },
+			to: { x: bounds.maxX, z: bounds.maxZ },
+			knights: live.knights.map((knight) => {
+				const { hp, maxHP } = knight.getComponent(Vitals)!;
+				return { id: knight.id, x: knight.transform.position.x, z: knight.transform.position.z, hp: Math.max(0, hp), maxHP, doing: live.doing.get(knight.id) ?? '' };
+			}),
+			sounds: [...live.sounds],
+			seconds: live.played(),
+			...live.item === undefined ? {} : { item: live.item },
+		};
 	}
 
 	public async stage(template:string, setup:unknown, seed:number):Promise<SimStage<CharacterCtx>> {
 		const world = new DemoWorld();
 		world.seed = seed;
+		// Heard only while the minds at work and their simulations are, at the game's own volume; set before anything sounds.
+		const hear = ():void => {
+			const p = prefs();
+			world.audio.muted = p.muted || !p.mindVisuals || !p.simulationSounds;
+			world.audio.sfxVolume = p.sfx;
+			world.audio.update();
+		};
+		hear();
 		world.playerImperceptible = true;
 		const { systems } = spawnScene(world, ARENA);
 		const host = new GameHost(world, [], [], ARENA);
@@ -131,22 +212,52 @@ export class ArenaSim implements WorldSim<CharacterCtx> {
 		systems.addComponent(DirectorPulse, { director: host });
 		world.add(systems);
 		await director.connect();
+		// When each knight fell, in game seconds into the run.
+		const fell = new Map<string, number>();
+		const knights = ARENA.characters.map(({ id }) => findObject(world, id)!).filter(Boolean);
+		let played = 0;
+		const live:LiveStage = { world, knights, doing: new Map(), sounds: [], played: () => played, ...made ? { item: made.name } : {} };
+		director.onStep((call) => live.doing.set(call.runner.id, call.verb));
+		const heard = (isStage:boolean) => (patch:SfxPatch):void => {
+			live.sounds.push({ name: soundName(patch), isStage, at: played });
+			live.sounds.splice(0, live.sounds.length - SOUNDS_KEPT);
+		};
+		world.audio.onPlay = heard(true);
+		if (this._home) {
+			this._home.audio.onPlay = heard(false);
+		}
+		this._live = live;
 		return {
 			director,
+			account: () => knights.map((knight) => {
+				const { hp, maxHP } = knight.getComponent(Vitals)!;
+				const held = made && knight.id === 'Red' ? ` with ${made.name}` : '';
+				const down = fell.has(knight.id) ? `, down at ${Math.round(fell.get(knight.id)!)} s` : '';
+				return `${knight.id}${held} ${Math.max(0, hp)}/${maxHP} hp${down}`;
+			}).join('; ') + ` (${Math.round(played)} s played)`,
 			play: async (seconds) => {
 				for (let frames = 0; frames * FRAME < seconds;) {
 					// A mind writing with nothing to do holds the clock till its model answers; the page and the models get a turn each game second.
 					const held = director.minds().some((mind) => director.queue.isThinking(mind.id) && !mind.voice.busy);
 					if (held || frames % FRAMES_PER_TURN === 0) {
 						await new Promise((next) => setTimeout(next, 0));
+						hear();
 					}
 					if (!held) {
 						world.step(FRAME);
 						frames += 1;
+						played += FRAME;
+						knights.filter((knight) => !fell.has(knight.id) && knight.getComponent(Vitals)!.hp <= 0).forEach((knight) => fell.set(knight.id, played));
 					}
 				}
 			},
 			dispose: () => {
+				if (this._live === live) {
+					this._live = undefined;
+				}
+				if (this._home) {
+					this._home.audio.onPlay = undefined;
+				}
 				host.dispose();
 				world.dispose();
 				kind?.undo?.();

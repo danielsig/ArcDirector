@@ -76,7 +76,7 @@ export {
 export {
 	DEFAULT_MAP_RESOLUTION, DEFAULT_YOU_SYMBOL,
 } from './mind/map.js';
-export { type MapLook, type MapSVGLook } from './mind/MapFeature.js';
+export { type MapAsk, type MapLook, type MapSVGLook } from './mind/MapFeature.js';
 export {
 	crowdKnowledge, type KnowledgeEntry, type KnowledgeSource, type CrowdKnowledgeSpec,
 } from './mind/knowledge.js';

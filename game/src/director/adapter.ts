@@ -2,6 +2,7 @@ import { lookYaw } from '../characters/look-yaw';
 import { GameObject, type XZ } from '@arc-director/kindling';
 import { SpeechQueue } from './SpeechQueue';
 import { ThoughtShow } from './ThoughtShow';
+import type { StageView } from './ArenaSim';
 import {
 	showNamingText,
 	ArcDirector,
@@ -45,7 +46,7 @@ import { lookWorld, inventoryOf, followedCarry, NOTICE } from './perception';
 import { roomBounds, type RoomDef } from '../world/spawn';
 import { emoteHost } from './emote-host';
 import { playerKit, verbGate } from './game-verbs';
-import { addHurt, onStruck } from './fight-verbs';
+import { addHurt, addRevive, onStruck } from './fight-verbs';
 import { gameWorld } from './game-world';
 import { getDef } from '../items/defs';
 import { itemID } from '../items/instance';
@@ -137,6 +138,8 @@ export class GameHost {
 	public readonly labels = new Map<string, { text:string; until:number }>();
 	/** The land laid by name, in a scene that builds (`DemoWorldbuilding.getLaidLand`). Its maps draw it. */
 	public laidLand:()=>readonly LaidLand[] = () => [];
+	/** The trial stage playing now, from above, in a scene that tries what it builds (`ArenaSim.getView`). */
+	public stageView:()=>StageView | undefined = () => undefined;
 	/** What minds do as they think, on show. */
 	public readonly thoughts:ThoughtShow;
 	public logSeq = 0;
@@ -159,6 +162,7 @@ export class GameHost {
 		world.canSeeInventoryOf = (viewer, holder) => !!this.arc?.getWorldVerbs()?.canSeeInventoryOf(idOf(viewer), idOf(holder));
 		world.itemStateNow = (defID, state) => this.arc?.getItemBehaviors()?.stateNow(itemID(getDef(defID)), state) ?? state ?? {};
 		world.questsOn = (id) => this.arc?.getQuests()?.postedOn(id) ?? [];
+		world.reportStep = (character, verb, args) => this.arc?.reportStep(idOf(character), { verb, args: { ...args } });
 		world.enact = async (arc) => {
 			const result = await this.enactPlayer(arc);
 			return { ...result, reason: result.reason && showNamingText(result.reason) };
@@ -206,7 +210,7 @@ export class GameHost {
 					return ctx.reason !== 'rethink' || !go?.getComponent(Reading)?.active;
 				},
 			})
-			.withVerbs((v) => addHurt(v.addStock().addStockCollective(), this).withGate(verbGate(this)))
+			.withVerbs((v) => addRevive(addHurt(v.addStock().addStockCollective(), this), this).withGate(verbGate(this)))
 			// What each tool gathers from, on its line in its holder's carrying list, and the draughts' sips.
 			.withItemBehaviors({ ...toolHelp(), ...draughtBehaviors() })
 			.withRequirements(this.scene.requirements ?? [])

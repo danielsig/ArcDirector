@@ -25,6 +25,8 @@ import { straightRun, type WallStyle } from '../kit/walls/thin-wall';
 import { THINGS } from '../kit/thing-registry';
 import { STANDING_TORCH_ACROSS } from '../kit/torches/torch';
 import { getDef, makeDefLike, worthOf } from '../items/defs';
+import { equipItem, freeSlotFor, takeOff } from '../items/equip';
+import { carryBags, removeFromBags } from '../items/inventory';
 import { instantiateDef, type ItemInstance } from '../items/instance';
 import { Container, Item } from '../items/item-components';
 import { ITEM_SIZE } from '../world/spawn-item';
@@ -1291,6 +1293,27 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 				made.undo?.();
 				lit.undo?.();
 			} } : made;
+		}
+		// An item put on someone is held or worn by them; with no free hand or place for it, it goes in what they carry,
+		// else at their feet. Nothing they hold is moved to make room, so taking it back leaves them as they were.
+		const wearer = isItem && at.asked.on?.getComponent(HumanBody) ? at.asked.on : undefined;
+		if (wearer) {
+			const item = instantiateDef(getDef(def), 1);
+			item.name = id;
+			item.id = id;
+			const slot = freeSlotFor(wearer, item);
+			if (slot && !equipItem(wearer, item, world, slot)) {
+				return { ok: true, undo: () => takeOff(wearer, item) };
+			}
+			const why = item.Equipable ? 'no free hand or place for it' : 'not something to hold or wear';
+			// An empty place in a bag: merged into a stack, it would lose its name.
+			const pack = carryBags(wearer).find((bag) => bag.contents.length < bag.size);
+			if (pack) {
+				pack.contents.push(item);
+				return { ok: true, note: (name) => `in what ${name(idOf(wearer))} carries: ${why}`, undo: () => removeFromBags(wearer, item) };
+			}
+			const dropped = this.spawnThing(def, id, at, !!isInChunk);
+			return dropped.ok ? { ...dropped, note: (name) => `at ${name(idOf(wearer))}'s feet: ${why}, and no room in what they carry` } : dropped;
 		}
 		const bag = isItem ? at.asked.in && findObject(world, at.asked.in)?.getComponent(Container) : undefined;
 		if (bag) {

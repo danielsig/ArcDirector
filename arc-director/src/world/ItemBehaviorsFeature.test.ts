@@ -462,6 +462,17 @@ describe('the gamemaster\'s item', () => {
 		assert.deepEqual(second.log, ['Mira hexes Bram', 'Mira hurt 3']);
 	});
 
+	it('runs two effects on one trigger as one, refuses two that say times apart, and says what an item given again dropped', async () => {
+		const { log, run } = await hall({}, inHand('CursedStaff'), undefined, smithy(new Set(['ShamanStaff'])));
+		const twice = (times:string):string => `item(CursedStaff, like=ShamanStaff) {\n\teffect(hex) {\n\t\thurt(me, 1)\n\t}\n\teffect(hex${times}) {\n\t\thurt(me, 2)\n\t}\n}`;
+		assert.equal(showNamingText((await run('Gamemaster', twice(', times=1'))).reason ?? ''), 'two effects on hex say times= or consumes= apart: put all their steps in one effect(hex) { … }');
+		assert.equal((await run('Gamemaster', twice(''))).status, 'ok');
+		await run('Mira', 'hex(Bram)');
+		assert.deepEqual(log, ['Mira hexes Bram', 'Mira hurt 1', 'Mira hurt 2']);
+		const again = await run('Gamemaster', 'item(CursedStaff) {\n\teffect(use.item) {\n\t\thurt(me, 1)\n\t}\n}');
+		assert.equal(showNamingText(again.reason ?? ''), 'effects now on use.item (hex dropped)', 'what it dropped is said');
+	});
+
 	it('takes the item and its effects back when a step chained to it fails', async () => {
 		const kinds = new Set(['ShamanStaff']);
 		const { log, run } = await hall({}, inHand('CursedStaff'), undefined, smithy(kinds));

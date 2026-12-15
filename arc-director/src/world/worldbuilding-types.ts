@@ -236,8 +236,6 @@ export interface StandingGround {
 	height:number;
 	/** As {@link Worldbuilding.canStandOn} says; true without. */
 	canStand:boolean;
-	/** How many steps out of it are open to them at all ({@link WorldRoutes.getPassage}); 0 in a world with no routes. */
-	waysOut:number;
 }
 
 /** What a line on the land is for: travel on foot (a road, a path), by boat (a river, a canal), or a way of the game's own. */
@@ -327,8 +325,8 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	canStandOn?(ground:string, who:string):boolean;
 	/**
 	 * Whether the ground under character `who` is another shape `after` a change than `before`, so the judges of a reply
-	 * are told: a game with smooth heights may let a small dent pass. Default: its height, whether it can stand there, or
-	 * how many steps out of it are open, changed.
+	 * are told: a game with smooth heights may let a small dent pass. Default: its height, or whether it can stand there,
+	 * changed.
 	 */
 	isReshaped?(before:StandingGround, after:StandingGround, who:string):boolean;
 	/**

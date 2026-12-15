@@ -329,6 +329,8 @@ export class PlayerInput extends Component {
 	private land(weapon:ItemInstance, verb:string, target:GameObject | THREE.Vector3 | null):void {
 		const world = this.gameObject.world;
 		const pose = this.gameObject.getComponent(CharacterPose);
+		// A swing of the player's is an attack to what fires on one (an item's effects), as an NPC's is, hit or miss.
+		world?.reportStep(this.gameObject, 'attack', target && !(target instanceof THREE.Vector3) ? { target: idOf(target) } : {});
 		if (!world || !target || target instanceof THREE.Vector3) {
 			pose?.resolve('miss');
 			return;

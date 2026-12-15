@@ -228,7 +228,9 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		const seen = madeOutOf(rows);
 		// Only a gamemaster is told of what it does not notice (`find`).
 		const hidden = gamemaster && unnoticed.size > 0 ? madeOutOf(snap.objects.filter((o) => unnoticed.has(o.id))) : [];
-		return { ...snap, objects: internalsOf(this.director).features.reduce((list, feature) => feature.seen(ctx, snap.self.id, list), seen), unnoticed, hidden };
+		const note = snap.objects.find((o) => o.id === gamemaster?.vantage)?.note;
+		const self = note === undefined ? snap.self : { ...snap.self, note };
+		return { ...snap, self, objects: internalsOf(this.director).features.reduce((list, feature) => feature.seen(ctx, snap.self.id, list), seen), unnoticed, hidden };
 	}
 
 	/**
@@ -685,14 +687,14 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 		return axes ? `${away} ${bearingText({ point: at }, { point }, axes, BearingMode.Absolute)}` : away;
 	}
 
-	/** Where a bodiless mind looks from, as its sight opens: `From the Player, who faces west`. */
+	/** Where a bodiless mind looks from, as its sight opens: `From the Player (dead), who faces west`. */
 	private fromVantage(mind:Mind<TCtx>, vantage:string, snap:Sight):string {
 		const axes = this.format.axes;
 		const way = axes && snap.self.facing && bearingText({ point: snap.self.point }, { point: snap.self.point.map((v, i) => v + snap.self.facing![i]) }, axes, BearingMode.Absolute);
 		const who = this.director.character(vantage) ? 'who' : 'which';
 		const at = axes && way ? this.lookedAt(snap) : undefined;
 		const away = at && formatMeasure(quantizeDistance(distance(snap.self.point, at.point), DEFAULT_SIGHT.closeness), this.unitName ?? DEFAULT_SIGHT.unitName);
-		return `From the ${mind.nameOf(vantage) || vantage}${way ? `, ${who} faces ${way}` : ''}${at ? `, looking at ${mind.nameOf(at.id) || at.id} ${away} ${bearingText({ point: snap.self.point }, { point: at.point }, axes!, BearingMode.Absolute)}` : ''}`;
+		return `From the ${mind.nameOf(vantage) || vantage}${snap.self.note ? ` (${snap.self.note})` : ''}${way ? `, ${who} faces ${way}` : ''}${at ? `, looking at ${mind.nameOf(at.id) || at.id} ${away} ${bearingText({ point: snap.self.point }, { point: at.point }, axes!, BearingMode.Absolute)}` : ''}`;
 	}
 
 	/** The nearest thing straight ahead of `snap`'s own eyes: whom "this" means to who says it. */

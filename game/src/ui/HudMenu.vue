@@ -84,6 +84,8 @@ const MIND_VISUALS = [
 	{ key: 'toolIcons', name: 'Tool icons' },
 	{ key: 'toolPoses', name: 'Tool animations' },
 	{ key: 'toolFx', name: 'Tool effects' },
+	{ key: 'simulationSounds', name: 'Simulation sounds' },
+	{ key: 'simulationView', name: 'Simulation view' },
 ] as const;
 
 function pickCharacter():void {

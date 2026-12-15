@@ -31,6 +31,8 @@ export interface SimStage<TCtx = unknown> {
 	director:ArcDirector<TCtx>;
 	/** Plays `seconds` of game time, its minds thinking as in play. */
 	play(seconds:number):Promise<void>;
+	/** What happened on it, in a line or two, once it has played: the log tells it beside the run's measures. */
+	account?():string;
 	/** Takes the stage down once its measures are read. */
 	dispose?():void;
 }
@@ -77,12 +79,15 @@ const RUNS = 3;
  * neutral arena, never the live world), a few runs on fresh stages, each in a director of its own. Its measures are
  * summed over the runs and its template's `passes` decides: a part whose trial fails never starts, its report the
  * reason; one that passes leaves its report for the reviews after (a Guard reads it). Only the steps of replies are
- * tried. A judge may play them itself, as a tool ({@link judgeTool}).
+ * tried, and a trial asked again as it was asked before (its template, runs and setup) is not played again: its measures
+ * stand. A judge may play them itself, as a tool ({@link judgeTool}).
  */
 export class SimulationFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** Before the judges, which read its reports. */
 	public override readonly order = 90;
 	private _options:SimulationOptions<TCtx> = {};
+	/** The measures of each trial played, by what it was asked. */
+	private readonly _played = new Map<string, SimMeasures>();
 
 	public configure(options:SimulationOptions<TCtx>):this {
 		this._options = { ...this._options, ...defined(options) };
@@ -161,16 +166,36 @@ export class SimulationFeature<TCtx = unknown> extends Feature<TCtx> {
 		};
 	}
 
-	/** `asked`'s runs, one fresh stage each, and its measures summed over them. */
+	/**
+	 * `asked`'s runs, one fresh stage each, and its measures summed over them. Each run is logged, its measures and what
+	 * the stage tells of it ({@link SimStage.account}), and so is all its own director logs, under `Simulation`.
+	 */
 	private async play(asked:SimCall):Promise<SimMeasures> {
+		const key = JSON.stringify([asked.template, asked.runs ?? RUNS, asked.setup]);
+		const known = this._played.get(key);
+		if (known) {
+			return known;
+		}
+		const measures = await this.playAll(asked);
+		this._played.set(key, measures);
+		return measures;
+	}
+
+	/** `asked`'s runs played, as {@link play} tells. */
+	private async playAll(asked:SimCall):Promise<SimMeasures> {
 		const template = this.template(asked.template);
 		const runs = asked.runs ?? RUNS;
 		const read:{ [measure:string]:number }[] = [];
 		for (const run of range(runs)) {
 			const stage = await this._options.world!.stage(asked.template, asked.setup, seedOf(`${asked.template} ${run}`, Math.round(this.director.time * 1000)));
+			const name = `Simulation ${asked.template} ${run + 1}/${runs}`;
+			stage.director.onLog((entry) => this.director.log({ ...entry, name: `${name} · ${entry.name}` }));
 			try {
 				await stage.play(template.seconds);
-				read.push(mapValues(template.measures, ({ as, watch }) => counted(stage.director.evaluate(as, watch).value)));
+				const measures = mapValues(template.measures, ({ as, watch }) => counted(stage.director.evaluate(as, watch).value));
+				read.push(measures);
+				const account = stage.account?.();
+				this.director.log({ name, message: `${Object.entries(measures).map(([measure, n]) => `${measure} ${n}`).join(', ')}${account ? `: ${account}` : ''}` });
 			}
 			finally {
 				stage.dispose?.();

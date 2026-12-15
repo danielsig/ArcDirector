@@ -705,6 +705,17 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this;
 	}
 
+	/**
+	 * Character `id` did `step` by the game's own hand, not by an Arc (a player swinging a sword with a click): every
+	 * feature hears it as a step of that verb ending with `result`, so what fires on that verb fires (an item's effects).
+	 */
+	public reportStep(id:string, step:Step, result:ArcResult = { status: 'ok', verb: step.verb }):void {
+		const character = this.character(id);
+		if (character) {
+			this._dispatcher.heardDone(character, step, result);
+		}
+	}
+
 	/** After a host verb a character runs resolves. `say` does not come through here. Each call adds a listener. */
 	public onStep(fn:(call:RunnerCall<TCtx, Character<TCtx>>, result:ArcResult)=>void):this {
 		this._listeners.onStep.push(fn);

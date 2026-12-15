@@ -96,6 +96,8 @@ export class Audio {
 	public muted = false;
 	/** `console.warn` once per drop reason (`sfx before resume`, `late music note`). */
 	public warnDropped = true;
+	/** Told of each sound effect asked of it, muted or not: what a host watching its sounds reads. */
+	public onPlay:((patch:SfxPatch)=>void) | undefined;
 
 	private _ctx:AudioContext | undefined;
 	private _master:GainNode | undefined;
@@ -458,6 +460,7 @@ export class Audio {
 		if (bad.length) {
 			throw new Error(`sfx: ${bad.join(', ')}`);
 		}
+		this.onPlay?.(patch);
 		const ctx = this.ensure();
 		const bus = this._sfxGain;
 		const noise = this._noise;
@@ -871,6 +874,10 @@ export class Audio {
 		const master = ctx.createGain();
 		const musicGain = ctx.createGain();
 		const sfxGain = ctx.createGain();
+		// Made at the levels the mix glides to after, so nothing sounds at full while a muted one fades its mute in.
+		master.gain.value = this.muted ? 0.0001 : 1;
+		musicGain.gain.value = 0.0001;
+		sfxGain.gain.value = Math.max(0.0001, this.sfxVolume);
 		const musicBus = ctx.createGain();
 		musicBus.gain.value = 1;
 		const dry = ctx.createGain();

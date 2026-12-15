@@ -449,3 +449,11 @@ export const SFX = {
 export const SWISH_PEAK = 0.12;
 
 export type SfxName = keyof typeof SFX;
+
+/** Each patch of {@link SFX} by its name, every take of one with several. */
+const NAMES = new Map<SfxPatch, string>(Object.entries(SFX).flatMap(([name, patch]) => [patch as SfxPatch | readonly SfxPatch[]].flat().map((one):[SfxPatch, string] => [one, name])));
+
+/** What `patch` is called in {@link SFX}; `voice or other` for one made apart (a line's babble, a thing's own sound). */
+export function soundName(patch:SfxPatch):string {
+	return NAMES.get(patch) ?? 'voice or other';
+}

@@ -29,7 +29,7 @@ import { faceAt, FORMATION_PACES, formationOffsets, readFacing, stepToward, type
 import { fromLattice, groundAxes, toLattice, type Axes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
 import { createAt, findRoute, pointGoal, type RouteWorld } from './route.js';
-import { areaShape, baseSpot, reachAlong, brokenBy, defaultShapes, drawsArea, gapOf, groundAt, RUN_HALF_WIDTH, isNearWay, liesWithin, pathOf, rectsOf, scatterGap, scatterOffsets, svgBoxOf, svgPathOf, TOUCH, type BaseSpot, type Footing, type Rect, type ShapeSource, type SpotAsk } from './placement.js';
+import { areaShape, baseSpot, reachAlong, brokenBy, defaultShapes, drawsArea, gapOf, groundAt, heightsOf, liftOf, RUN_HALF_WIDTH, isNearWay, liesWithin, pathOf, rectsOf, scatterGap, scatterOffsets, svgBoxOf, svgPathOf, TOUCH, type BaseSpot, type Footing, type Heights, type Rect, type ShapeSource, type SpotAsk } from './placement.js';
 import { areaGround, Ground, renameBase, withGround, type GroundNames } from './points.js';
 import { SpotNet } from './SpotNet.js';
 import { walkwayBetween, walkwayMargin, type WalkwayEnd, type WalkwayGround } from './walkway.js';
@@ -120,11 +120,11 @@ const PLACE_MEANINGS:{ readonly [arg in keyof typeof PLACE_ARGS]:string } = {
 	toward: 'a side or a thing: the way from there',
 	distance: 'paces along that way (default 1)',
 	toward_amount: '0 to 1: instead of distance, the share of the way to a toward thing',
-	in: 'a place or thing it is inside',
+	in: 'a place or thing it is inside, or someone who carries it',
 	by: 'a thing it is beside, or [thing, side]: by=[ThingA, south] is a pace south of ThingA; beside a line that bends it goes inside the bend unless a side is said, by=[LineA, outside] outside it',
 	under: 'a thing it is beneath',
 	against: 'a thing it touches, or a side of the in/from thing, or [thing, side]: against=[ThingA, back] touches the back of ThingA, and in=ThingA, against=north is inside ThingA, on its north side; a side is north, south, east, west, or front, back, left or right by how the thing faces, or inside or outside a line that bends (the corner it holds, or round its back)',
-	on: 'a thing it stands on',
+	on: 'a thing it stands on, or someone who holds or wears it',
 };
 
 /** And which way it faces. */
@@ -244,10 +244,11 @@ interface Relation {
 	mode:'on' | 'in' | 'under';
 }
 
-/** The ground under a thing: the points it stands on, the rectangles it covers, and whether it runs through points. */
+/** The ground under a thing: the points it stands on, the rectangles it covers, how low and high it reaches, and whether it runs through points. */
 interface Underfoot {
 	points:Vec[];
 	rects:readonly Rect[];
+	heights?:Heights;
 	isRun:boolean;
 }
 
@@ -577,13 +578,13 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				return o;
 			}
 			const words = this.groundsUnder(own, axes).map(({ ground, way }) => `${ground}${way}`);
-			const cut = !footings.has(o.id) ? [] : [...footings].filter(([id, other]) => id !== o.id && !(own.isRun && other.isRun) && own.rects.some((a) => other.rects.some((b) => gapOf(a, b) < -OVERLAP)));
+			const cut = !footings.has(o.id) ? [] : [...footings].filter(([id, other]) => id !== o.id && !(own.isRun && other.isRun) && own.rects.some((a) => other.rects.some((b) => gapOf(a, b, liftOf(own, other)) < -OVERLAP)));
 			const notes = [...words.length > 0 ? [`on ${words.join(', ')}`] : [], ...cut.length > 0 ? [`cuts through ${cut.map(([id]) => viewer.mind?.nameOf(id) || id).join(', ')}`] : []];
 			return notes.length === 0 ? o : { ...o, note: [o.note, ...notes].filter(Boolean).join(', ') };
 		});
 	}
 
-	/** What thing `id`, put down by `step`, stands on: a point each pace along its line, else the middle and near each corner of each shape. */
+	/** What thing `id`, put down by `step`, stands on: a point each pace along its line, else the middle and near each corner of each shape, at its foot. */
 	private underfootOf(world:HostWorld<unknown>, id:string, step:BuildStep):Underfoot | undefined {
 		const axes = axesOf(world);
 		const pose = poseOf(world, id);
@@ -598,11 +599,14 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				return range(steps + 1).map((k) => add(path[i]!, sub(to, path[i]!), k / steps));
 			});
 			const half = RUN_HALF_WIDTH;
-			return { points, rects: points.map((point):Rect => [dot(point, east) - half, dot(point, north) - half, dot(point, east) + half, dot(point, north) + half]), isRun: true };
+			const heights = heightsOf(axes, pose, defaultShapes(axes, this.shapeSource(world).spacing, 'thing'), path);
+			return { points, rects: points.map((point):Rect => [dot(point, east) - half, dot(point, north) - half, dot(point, east) + half, dot(point, north) + half]), heights, isRun: true };
 		}
-		const rects = rectsOf(axes, pose, this.shapeSource(world).shapesOf(id));
-		const points = rects.flatMap(([w, s, e, n]) => [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]].map(([u, v]) => add(east.map((x) => x * (w + (e - w) * u!)), north, s + (n - s) * v!)));
-		return { points, rects, isRun: false };
+		const shapes = this.shapeSource(world).shapesOf(id);
+		const [rects, heights] = [rectsOf(axes, pose, shapes), heightsOf(axes, pose, shapes)];
+		const foot = axes.up ? axes.up.map((v) => v * heights![0]) : east.map(() => 0);
+		const points = rects.flatMap(([w, s, e, n]) => [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]].map(([u, v]) => add(add(foot, east, w + (e - w) * u!), north, s + (n - s) * v!)));
+		return { points, rects, heights, isRun: false };
 	}
 
 	/**
@@ -1128,9 +1132,9 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * Each part of `reply` tried on the world, each on what those before it made, and all taken back at once: where one
 	 * reshapes the ground under a character, a note says so for the judges after, in the game's words for the ground
 	 * (`part2.arc reshapes the ground under Pell, from meadow to water`). Its shape is its height
-	 * ({@link Worldbuilding.getGroundFacts}), whether the one standing there can stand on it
-	 * ({@link Worldbuilding.canStandOn}), and the steps out of it open to them ({@link WorldRoutes.getPassage}); a ground
-	 * that only looks different (grass to sand) is no other shape. Only its own
+	 * ({@link Worldbuilding.getGroundFacts}) and whether the one standing there can stand on it
+	 * ({@link Worldbuilding.canStandOn}); a ground that only looks different (grass to sand), or a thing put beside them, is
+	 * no other shape. Only its own
 	 * verbs' steps are tried; one that adds a character is not, nor what comes after it in its part. Turns nothing down
 	 * itself.
 	 */
@@ -1141,27 +1145,17 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const kinds = this._host.getKinds?.() ?? {};
 		const heightAt = (point:Vec):number => this._host.getGroundFacts?.(point).height ?? 0;
-		const routes = world.routes;
-		// Which steps out of where it stands are open to it at all: something standing in the way for now does not count.
-		const waysOut = (who:unknown, point:Vec):number => {
-			if (!routes || who === undefined) {
-				return 0;
-			}
-			const at = createAt(routes, point);
-			return routes.getNeighbors(at).filter((to) => !routes.getPassage || routes.getPassage(who, at, to) !== undefined).length;
-		};
 		const isReshaped = (before:StandingGround, after:StandingGround, id:string):boolean => this._host.isReshaped?.(before, after, id)
-			?? (before.height !== after.height || before.canStand !== after.canStand || before.waysOut !== after.waysOut);
+			?? (before.height !== after.height || before.canStand !== after.canStand);
 		const standing = this.director.characters().flatMap((character) => {
 			const point = poseOf(world, character.id)?.point;
-			return point ? [{ id: character.id, point, who: world.find(character.id) }] : [];
+			return point ? [{ id: character.id, point }] : [];
 		});
-		const grounds = ():StandingGround[] => standing.map(({ id, point, who }) => {
+		const grounds = ():StandingGround[] => standing.map(({ id, point }) => {
 			const ground = this._host.getGround!(point) ?? 'nothing';
-			return { ground, height: heightAt(point), canStand: this._host.canStandOn?.(ground, id) ?? true, waysOut: waysOut(who, point) };
+			return { ground, height: heightAt(point), canStand: this._host.canStandOn?.(ground, id) ?? true };
 		});
 		const wordOf = ({ ground, height }:StandingGround):string => `${ground}${height === 0 ? '' : ` at level ${height}`}`;
-		const was = grounds();
 		const [last, newest] = [{ ...this._last }, new Map(this._newest)];
 		const undos:(()=>void)[] = [];
 		try {
@@ -1189,10 +1183,6 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			this._last = last;
 			this._newest.clear();
 			newest.forEach((id, name) => this._newest.set(name, id));
-		}
-		// What was tried leaves the world as it was: a ground it did not put back would be a bug, not a note.
-		if (!isEqual(grounds(), was)) {
-			throw new Error('trying a reply\'s parts left the ground under a character changed');
 		}
 		return [];
 	}
@@ -1500,7 +1490,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const isFree = step.verb === 'dig';
 		// With no place said, there is no spot to force it onto.
 		const isForced = step.args.force === true && count === 1 && !isAnywhere;
-		const footing = (i:number, pose:Pose):Footing => ({ id: names[i], pose, rects: rectsOf(axes, pose, own(i, pose.facing), ask.path), tags, repels: this._land?.repelsAt(pose.point, repels) ?? repels });
+		const footing = (i:number, pose:Pose):Footing => ({ id: names[i], pose, rects: rectsOf(axes, pose, own(i, pose.facing), ask.path), heights: heightsOf(axes, pose, own(i, pose.facing), ask.path), tags, repels: this._land?.repelsAt(pose.point, repels) ?? repels });
 		const skip = new Set(names.slice(0, step.verb === 'move' ? 1 : 0));
 		const spread = Math.max(0, ...isRefusal(offsets) ? [] : offsets.map((offset) => distance(offset, offset.map(() => 0))));
 		const [east, north] = groundAxes(axes);
@@ -1539,7 +1529,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 			// Standing over any part of it (a wall has a part for each cell) is not a spacing problem, so `force` cannot help.
 			const parts = other.id === undefined ? [other] : others.filter((one) => one.id === other.id);
-			const isOver = placing.rects.some((a) => parts.some((one) => one.rects.some((b) => gapOf(a, b) < -TOUCH)));
+			const isOver = placing.rects.some((a) => parts.some((one) => one.rects.some((b) => gapOf(a, b, liftOf(placing, one)) < -TOUCH)));
 			if (repel === 0 || isOver) {
 				return { leftOut: `${where} a ${from === placing ? tag : other.tags[0]}`, reason: (name) => `${where} ${at(name)}: ${from === placing ? `a ${kind} can't stand` : 'nothing stands'} ${where} ${at(name)}${other.id === undefined || ask.path ? '' : `; against=[${at(name)}, side] puts it touching that side`}` };
 			}
@@ -1646,9 +1636,9 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			const pose = skip.has(id) || reported.has(id) ? undefined : poseOf(world, id);
 			const name = this.kindOfMade(id);
 			const shapes = step.path ? defaultShapes(axes, this.shapeSource(world).spacing, 'thing') : this.shapeSource(world).shapesOf(id);
-			return pose && (step.path || distance(pose.point, point) <= reach) ? [{ id, pose, rects: rectsOf(axes, pose, shapes, step.path), tags: tagsOf(name, kinds[name ?? ''], kinds[name ?? '']?.type === 'character'), repels: this._land?.repelsAt(pose.point, kinds[name ?? '']?.repels) ?? kinds[name ?? '']?.repels }] : [];
+			return pose && (step.path || distance(pose.point, point) <= reach) ? [{ id, pose, rects: rectsOf(axes, pose, shapes, step.path), heights: heightsOf(axes, pose, shapes, step.path), tags: tagsOf(name, kinds[name ?? ''], kinds[name ?? '']?.type === 'character'), repels: this._land?.repelsAt(pose.point, kinds[name ?? '']?.repels) ?? kinds[name ?? '']?.repels }] : [];
 		});
-		return [...mine, ...theirs.map((one):Footing => ({ id: one.id, pose: one, rects: rectsOf(axes, one, one.shapes), tags: one.tags, repels: this._land?.repelsAt(one.point, one.repels) ?? one.repels })), ...this._land?.getFootings() ?? []];
+		return [...mine, ...theirs.map((one):Footing => ({ id: one.id, pose: one, rects: rectsOf(axes, one, one.shapes), heights: heightsOf(axes, one, one.shapes), tags: one.tags, repels: this._land?.repelsAt(one.point, one.repels) ?? one.repels })), ...this._land?.getFootings() ?? []];
 	}
 
 	/**
@@ -1759,8 +1749,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	private isClear(kind:string, id:string, pose:Pose, params:{ readonly [arg:string]:StepArg } = {}):boolean {
 		const world = this.director.world!;
 		const spec = this._host.getKinds?.()[kind];
-		const rects = rectsOf(axesOf(world)!, pose, spec ? this.shapesOfKind(world, spec, id, params, undefined, pose.facing) : []);
-		const placing = { id, pose, rects, tags: tagsOf(kind, spec, spec?.type === 'character'), repels: this._land?.repelsAt(pose.point, spec?.repels) ?? spec?.repels };
+		const shapes = spec ? this.shapesOfKind(world, spec, id, params, undefined, pose.facing) : [];
+		const placing = { id, pose, rects: rectsOf(axesOf(world)!, pose, shapes), heights: heightsOf(axesOf(world)!, pose, shapes), tags: tagsOf(kind, spec, spec?.type === 'character'), repels: this._land?.repelsAt(pose.point, spec?.repels) ?? spec?.repels };
 		return !brokenBy(world, placing, this.standingNear(world, pose.point, 2 * SLIDE, new Set([id])));
 	}
 
@@ -1800,7 +1790,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	private anchorsOf(near:readonly Footing[], named:readonly (string | undefined)[]):ReadonlySet<string | undefined> {
 		const ids = new Set(named.filter((id) => id !== undefined));
 		const anchors = near.filter((one) => ids.has(one.id!));
-		const meets = near.filter((one) => one.id !== undefined && !ids.has(one.id) && anchors.some((anchor) => anchor.tags.some((tag) => one.tags.includes(tag)) && one.rects.some((a) => anchor.rects.some((b) => gapOf(a, b) <= MEETS))));
+		const meets = near.filter((one) => one.id !== undefined && !ids.has(one.id) && anchors.some((anchor) => anchor.tags.some((tag) => one.tags.includes(tag)) && one.rects.some((a) => anchor.rects.some((b) => gapOf(a, b, liftOf(one, anchor)) <= MEETS))));
 		return new Set([...ids, ...meets.map((one) => one.id)]);
 	}
 

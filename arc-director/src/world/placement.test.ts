@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Axes } from './axes.js';
-import { baseSpot, defaultShapes, groundAt, reachAlong, scatterOffsets, type BaseSpot, type ShapeSource } from './placement.js';
+import { Axes, checkAxes } from './axes.js';
+import { baseSpot, brokenBy, defaultShapes, groundAt, heightsOf, liesWithin, reachAlong, rectsOf, scatterOffsets, type BaseSpot, type Footing, type ShapeSource } from './placement.js';
 import { Medium, type HostWorld, type Pose, type Shape } from './world-types.js';
 
 /** A Three.js world (−Z north, +Y up) with a Table two wide and one deep, facing east, and the ground raised to 2 east of x = 5. */
 function room() {
-	const poses:{ [name:string]:Pose } = { Table: { point: [0, 0, 0], facing: [1, 0, 0] }, Post: { point: [10, 2, 0] } };
-	const shapes:{ [name:string]:Shape[] } = { Table: [{ type: 'box', extent: [2, 1, 1], center: [0, 0.5, 0] }] };
+	const poses:{ [name:string]:Pose } = { Table: { point: [0, 0, 0], facing: [1, 0, 0] }, Post: { point: [10, 2, 0] }, Deck: { point: [0, 4.5, 0] }, Cup: { point: [0, 1, 0] }, Kite: { point: [0, 4, 0] } };
+	// The Deck is a floor 3 paces up, its pivot halfway to its ceiling.
+	const shapes:{ [name:string]:Shape[] } = { Table: [{ type: 'box', extent: [2, 1, 1], center: [0, 0.5, 0] }], Deck: [{ type: 'box', extent: [10, 3, 10] }] };
 	const world = {
 		find: (id:string) => (poses[id] ? id : undefined),
 		geometry: {
@@ -79,5 +80,39 @@ describe('placement', () => {
 			assert.ok(Math.abs(x) <= 0.375 + 1e-9 && Math.abs(z) <= 0.875 + 1e-9, `${x}, ${z} is off the table`);
 		}
 		assert.deepEqual(scatterOffsets(world, spot, 3, 0.4, 7), offsets);
+	});
+
+	it('puts a thing in a place on its floor, at that floor\'s height', () => {
+		const { world, source } = room();
+		assert.deepEqual(round(spotOf(baseSpot(world, { in: 'Deck' }, crate, {}, source)).point), [0, 3, 0]);
+	});
+
+	it('keeps a thing put above or below another at that height, and stands one put beside it on the ground', () => {
+		const { world, source } = room();
+		const above = spotOf(baseSpot(world, { by: { thing: 'Table', side: 'above' } }, cup, {}, source));
+		assert.deepEqual([round(above.point), above.isGrounded], [[0, 2, 0], false]);
+		const below = spotOf(baseSpot(world, { against: { thing: 'Deck', side: 'below' } }, cup, {}, source));
+		assert.deepEqual([round(below.point), below.isGrounded], [[0, 2.75, 0], false]);
+		assert.equal(spotOf(baseSpot(world, { from: 'Table', toward: ['above'], distance: 3 }, cup, {}, source)).isGrounded, false);
+		assert.equal(spotOf(baseSpot(world, { by: { thing: 'Table', side: 'east' } }, cup, {}, source)).isGrounded, true);
+	});
+
+	it('keeps spacing between things one above the other only as far as the height between them', () => {
+		const { world } = room();
+		const axes = checkAxes(Axes.ThreeJS);
+		const footing = (id:string, y:number, repels?:Footing['repels']):Footing => {
+			const pose = { point: [0, y, 0] };
+			return { id, pose, rects: rectsOf(axes, pose, crate), heights: heightsOf(axes, pose, crate), tags: ['crate'], repels };
+		};
+		// Crates a pace high: one on the floor 3 paces up is 2 paces above the other.
+		assert.equal(brokenBy(world, footing('A', 0, { crate: 1 }), [footing('B', 3)]), undefined);
+		assert.equal(brokenBy(world, footing('A', 0, { crate: 3 }), [footing('B', 3)])?.other.id, 'B');
+		assert.equal(brokenBy(world, footing('A', 0, { crate: 0 }), [footing('B', 0.5)])?.other.id, 'B');
+	});
+
+	it('tells a thing on another from one over it a floor up', () => {
+		const { world, source } = room();
+		assert.equal(liesWithin(world, 'Cup', 'Table', source), true);
+		assert.equal(liesWithin(world, 'Kite', 'Table', source), false);
 	});
 });

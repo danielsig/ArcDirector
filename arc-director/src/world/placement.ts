@@ -38,7 +38,7 @@ export interface BaseSpot {
 	slide?:Vec;
 	/** Two ways along the ground and how far each reaches either side of `point`: the top of what it is on, the inside of what it is in. */
 	area?:{ ways:[Vec, Vec]; from:[number, number]; to:[number, number] };
-	/** Whether it stands on the ground under `point`, found by a cast down ({@link groundAt}); not what is on or in a thing. */
+	/** Whether it stands on the ground under `point`, found by a cast down ({@link groundAt}); not what is on or in a thing, nor what is put above or below one. */
 	isGrounded:boolean;
 }
 
@@ -137,9 +137,11 @@ export function defaultShapes(given:Axes, spacing:number, what:'character' | 'it
  * Where `ask` puts one thing made of `own` (facing `ownFacing`), or why it cannot be told: `on` a thing (on its top), `under`
  * one (at its foot), `against` a thing or a side of it (touching it), `against` a side of what it is `in` (touching it
  * from inside, with the place named or not) or `from` (from outside), `by` a thing or a side of it (a pace off, or
- * `distance`), `from` a thing `toward` sides and things for `distance` paces, or `in` a place or thing (at its middle).
- * A side is a compass side, one of the game's own, the thing's front, back, left or right, or `inside` or `outside` its
- * bend (inside a thing with no bend means in it). With no side said, it goes inside the bend of a bent line, else east.
+ * `distance`), `from` a thing `toward` sides and things for `distance` paces, or `in` a place or thing (at its middle, on
+ * its bottom: a floor of a building is a place). A side is a compass side, `above` or `below` (where the world has up),
+ * one of the game's own, the thing's front, back, left or right, or `inside` or `outside` its bend (inside a thing with no
+ * bend means in it). With no side said, it goes inside the bend of a bent line, else east. Beside or from a thing, it
+ * stands on the ground there, unless `above` or `below` is said: then it stays at that height.
  */
 export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Shape[], ownFacing:Pick<Pose, 'facing' | 'up'>, source:ShapeSource):BaseSpot | NamingText {
 	const axes = axesOf(world);
@@ -163,9 +165,11 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 	const mine = (way:Vec):number => reachAlong(own, ownFacing, way, axes);
 	const back = (way:Vec):Vec => way.map((v) => -v);
 	const { up } = axes;
+	// Its own foot at the anchor's.
+	const foot = ():Vec => (up ? add(base.point, up, mine(back(up)) - reach(anchor, base, back(up))) : base.point);
 	if (ask.on !== undefined || ask.under !== undefined) {
 		const isOn = ask.on !== undefined;
-		const point = !up ? base.point : isOn ? add(base.point, up, reach(anchor, base, up) + mine(back(up))) : add(base.point, up, mine(back(up)) - reach(anchor, base, back(up)));
+		const point = !up ? base.point : isOn ? add(base.point, up, reach(anchor, base, up) + mine(back(up))) : foot();
 		return { point, slide: up && (isOn ? back(up) : up), isGrounded: false, ...isOn ? { area: areaOf(axes, base, (way) => reach(anchor, base, way) - mine(way)) } : {} };
 	}
 	// A thing that runs through points (a wall) is touched along its line. With no side said, that is inside its bend.
@@ -186,6 +190,8 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 	const words = inward || side === Side.Outside ? [] : side !== undefined ? [side] : ask.toward ?? [];
 	const way = inward ?? (words.length > 0 ? wayToward(world, words, base.point, base) : undefined);
 	const lost = words.length > 0 && !way ? words.join(', ') : undefined;
+	// Said with `above` or `below`, it stays at the height asked (a lamp under a ceiling), not cast down to the ground.
+	const isGrounded = !up || !words.some((word) => Math.abs(dot(stepToward(world, word) ?? up.map(() => 0), up)) > TOUCH);
 	// A turn of `facing`, often written as a way.
 	const turn = words.find((word) => word.startsWith('bit_'));
 	if (lost !== undefined && turn !== undefined) {
@@ -203,7 +209,7 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 	const [east] = groundAxes(axes);
 	if (ask.against !== undefined && (ask.against.thing ?? ask.in) === ask.in && anchor === ask.in) {
 		// A side of the place it is in, with the place named or not: it goes against that side from inside.
-		return { point: add(base.point, way!, reach(anchor, base, way!) - mine(way!)), slide: way, isGrounded: true };
+		return { point: add(base.point, way!, reach(anchor, base, way!) - mine(way!)), slide: way, isGrounded };
 	}
 	if (ask.against !== undefined || ask.by !== undefined) {
 		const out = way ?? east;
@@ -213,17 +219,18 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 			// Into a bend or round its back: from the line's corner, and past the corner the wall's own width makes.
 			const from = inward ? cornerOf(line) : faceOf(line, out);
 			const half = inward ? RUN_HALF_WIDTH * sumBy(groundAxes(axes), (axis) => Math.abs(dot(out, axis))) : RUN_HALF_WIDTH;
-			return { point: add(from, out, half + gap + mine(back(out))), slide: back(out), isGrounded: true };
+			return { point: add(from, out, half + gap + mine(back(out))), slide: back(out), isGrounded };
 		}
-		return { point: add(base.point, out, reach(anchor, base, out) + gap + mine(back(out))), slide: back(out), isGrounded: true };
+		return { point: add(base.point, out, reach(anchor, base, out) + gap + mine(back(out))), slide: back(out), isGrounded };
 	}
 	if (anchor === ask.from) {
 		// From a thing that runs through points (a wall), a way is measured from its line on that side, as by= is.
 		const path = way && anchor !== ask.moving ? source.pathOf?.(anchor) : undefined;
 		const start = path && path.length > 1 ? faceOf(path, way!) : base.point;
-		return { point: way ? add(start, way, (ask.distance ?? 1) + (ask.isByEdge ? mine(back(way)) : 0)) : base.point, isGrounded: true };
+		return { point: way ? add(start, way, (ask.distance ?? 1) + (ask.isByEdge ? mine(back(way)) : 0)) : base.point, isGrounded };
 	}
-	return { point: base.point, area: areaOf(axes, base, (w) => reach(anchor, base, w) - mine(w)), isGrounded: false };
+	// In a place or a thing, it stands on the bottom of it: the floor of a room, or of a ship's deck.
+	return { point: foot(), area: areaOf(axes, base, (w) => reach(anchor, base, w) - mine(w)), isGrounded: false };
 }
 
 /** The points `through` names, in order, or why they cannot be told. */
@@ -360,8 +367,8 @@ export function groundAt(world:HostWorld<unknown>, point:Vec, own:readonly Shape
 }
 
 /**
- * Whether where `id` stands lies within what `ground` is made of, along the ground each way: still on, in or under it,
- * as far as its footprint tells (a flat world has nothing more to tell them apart by).
+ * Whether where `id` stands lies within what `ground` is made of, along the ground each way, and meets it in height:
+ * still on, in or under it, as far as its footprint tells (a flat world has nothing more to tell them apart by).
  */
 export function liesWithin(world:HostWorld<unknown>, id:string, ground:string, source:ShapeSource):boolean {
 	const axes = axesOf(world);
@@ -371,7 +378,8 @@ export function liesWithin(world:HostWorld<unknown>, id:string, ground:string, s
 	}
 	const off = here.point.map((v, i) => v - base.point[i]);
 	const shapes = source.shapesOf(ground);
-	return groundAxes(axes).flatMap((way) => [way, way.map((v) => -v)]).every((way) => dot(off, way) <= reachAlong(shapes, base, way, axes) + 1e-6);
+	const isOver = groundAxes(axes).flatMap((way) => [way, way.map((v) => -v)]).every((way) => dot(off, way) <= reachAlong(shapes, base, way, axes) + TOUCH);
+	return isOver && liftOf({ heights: heightsOf(axes, here, source.shapesOf(id)) }, { heights: heightsOf(axes, base, shapes) }) <= TOUCH;
 }
 
 /** How far apart a scatter of things made of `own` falls when nothing says: three times as far as one reaches across the ground, a pace at least. */
@@ -419,11 +427,13 @@ export function scatterOffsets(world:HostWorld<unknown>, spot:BaseSpot, count:nu
 /** A ground rectangle along the world's east and north: its least east, least north, most east and most north. */
 export type Rect = readonly [number, number, number, number];
 
-/** A thing as repelling measures it ({@link Repel}): its ground rectangles, what it is, what it keeps off, and its pose for its sides. */
+/** A thing as repelling measures it ({@link Repel}): its ground rectangles and heights, what it is, what it keeps off, and its pose for its sides. */
 export interface Footing {
 	id?:string;
 	pose:Pose;
 	rects:readonly Rect[];
+	/** How low and how high it reaches along the world's up ({@link heightsOf}); none where it reaches every height (the land's roads and rivers). */
+	heights?:Heights;
 	tags:readonly string[];
 	repels?:{ readonly [tag:string]:Repel };
 }
@@ -454,10 +464,31 @@ export function isNearWay(axes:Axes, rects:readonly Rect[], from:Vec, to:Vec, re
 	});
 }
 
-/** How far apart two rectangles are, edge to edge; below 0 by as much as they overlap. */
-export function gapOf(a:Rect, b:Rect):number {
+/** How low and how high a thing reaches along the world's up. */
+export type Heights = readonly [low:number, high:number];
+
+/** How low and how high `shapes` at `pose` reach along the world's up, or along `path`; none where the world has no up. */
+export function heightsOf(axes:Axes, pose:Pose, shapes:readonly Shape[], path?:readonly Vec[]):Heights | undefined {
+	const { up } = axes;
+	if (!up) {
+		return undefined;
+	}
+	const levels = (path ?? [pose.point]).map((point) => dot(point, up));
+	return [Math.min(...levels) - reachAlong(shapes, pose, up.map((v) => -v), axes), Math.max(...levels) + reachAlong(shapes, pose, up, axes)];
+}
+
+/** How far one of two things lies above the other: 0 where their heights meet, or either has none ({@link heightsOf}). */
+export function liftOf(a:{ heights?:Heights }, b:{ heights?:Heights }):number {
+	return a.heights && b.heights ? Math.max(0, a.heights[0] - b.heights[1], b.heights[0] - a.heights[1]) : 0;
+}
+
+/**
+ * How far apart two rectangles are, edge to edge; below 0 by as much as they overlap. With `lift` ({@link liftOf}),
+ * one lies that far above the other, and they are as far apart as that and their gap on the ground make together.
+ */
+export function gapOf(a:Rect, b:Rect, lift = 0):number {
 	const [x, y] = [Math.max(a[0] - b[2], b[0] - a[2]), Math.max(a[1] - b[3], b[1] - a[3])];
-	return x < 0 && y < 0 ? Math.max(x, y) : Math.hypot(Math.max(x, 0), Math.max(y, 0));
+	return x < 0 && y < 0 && lift <= 0 ? Math.max(x, y) : Math.hypot(Math.max(x, 0), Math.max(y, 0), lift);
 }
 
 /** Room for rounding: things touching at exactly their paces keep them. */
@@ -483,7 +514,8 @@ function brokenRepel(world:HostWorld<unknown>, from:Footing, to:Footing, anchori
 		const [ge, gn] = [east, north].map((axis) => grow.map((way) => dot(way, axis)));
 		const rects = from.rects.map(([a, b, c, d]):Rect => [a + Math.min(0, ...ge), b + Math.min(0, ...gn), c + Math.max(0, ...ge), d + Math.max(0, ...gn)]);
 		const paces = typeof repel === 'number' && anchoring === Anchoring.None ? repel : 0;
-		if (rects.some((a) => to.rects.some((b) => gapOf(a, b) < paces - TOUCH))) {
+		const lift = liftOf(from, to);
+		if (rects.some((a) => to.rects.some((b) => gapOf(a, b, lift) < paces - TOUCH))) {
 			return [tag, repel];
 		}
 	}

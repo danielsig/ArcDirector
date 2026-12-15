@@ -18,9 +18,10 @@ import { WORKSHOP_TEMPLATES } from './workshop-templates';
 /** What the workshop's gamemaster may put down besides the kit's things. */
 const ITEMS = ['apple', 'loaf', 'candle', 'jug', 'brass_key', 'iron_sword', 'short_bow', 'shaman_staff', 'healing_draught', 'mana_draught'];
 
-/** A weapon the gamemaster makes is tried first: Red wields it against Blue in the arena, three times. */
+/** A weapon the gamemaster makes is tried first: Red wields it against Blue in the arena, three times. Its help line is no part of how it fights, so a weapon only worded anew is not tried again. */
 function weaponTrial(made:MadeItem):SimCall | undefined {
-	return defOfType(made.like ?? made.name)?.components.Weapon ? { template: 'arena', runs: 3, setup: made } : undefined;
+	const { help, ...fights } = made.behavior;
+	return defOfType(made.like ?? made.name)?.components.Weapon ? { template: 'arena', runs: 3, setup: { ...made, behavior: fights } } : undefined;
 }
 
 /** A fair weapon: Red wins with it sometimes, not every time. */
@@ -77,6 +78,8 @@ export const WORKSHOP:Scene = {
 	brief: `A blank slate. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and puts things down with spawn, move, copy and remove, and lays out towns, farms and forests with zone, road and river, by names, never numbers. It starts nothing unasked.`,
 	direct: (host, director) => {
 		const craft = new DemoWorldbuilding(host, ITEMS, WORKSHOP_TEMPLATES);
+		const arena = new ArenaSim(ITEMS, host.world);
+		host.stageView = () => arena.getView();
 		return director
 			// What the player can do with what is built (`playerKit`).
 			.withRPG({ ...BODY_VERBS, ...restVerbs(host), ...fightVerbs(host) })
@@ -94,7 +97,7 @@ export const WORKSHOP:Scene = {
 			.withSight({ limit: 48 })
 			.withItemBehaviors({}, craft)
 			// A weapon it makes is fought with in the arena before it is made; its judges read how that went.
-			.withSimulation({ world: new ArenaSim(ITEMS), on: { item: weaponTrial }, passes: { arena: isFair } })
+			.withSimulation({ world: arena, on: { item: weaponTrial }, passes: { arena: isFair } })
 			// How to build what is asked for: a castle, a village, a person.
 			// A request that names no skill by its words picks one by meaning, with a small embedding model of its own (this
 			// scene's alone: it would change every mind's memory). The cutoff suits this model.

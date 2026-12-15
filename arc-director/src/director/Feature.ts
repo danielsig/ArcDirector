@@ -144,7 +144,7 @@ export abstract class Feature<TCtx = unknown> {
 			return { status: 'failed', verb: call.verb, reason: made.reason ?? 'refused' };
 		}
 		features.forEach((feature) => feature.changeMade(call, { ...change, undo: made.undo }));
-		return { status: 'ok', verb: call.verb };
+		return { status: 'ok', verb: call.verb, ...made.note === undefined ? {} : { reason: made.note } };
 	}
 
 	/** Once, when added: register verbs, tools and senses through the director's registries. */

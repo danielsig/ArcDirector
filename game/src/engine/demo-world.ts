@@ -67,6 +67,8 @@ export class DemoWorld extends World {
 	public readBoard:(id:string)=>void = () => {};
 	/** The player's character runs this arc, as an NPC would. Rejects when it cannot: no director running, or no such verb here. */
 	public enact:(arc:string)=>Promise<{ status:'ok' | 'failed' | 'stopped'; reason?:string }> = () => Promise.reject(new Error('no director'));
+	/** `character` did a verb by the game's own hand (a player's click), not by an Arc: ArcDirector hears it as that verb's step (`ArcDirector.reportStep`). Without a director, nothing. */
+	public reportStep:(character:GameObject, verb:string, args:{ readonly [arg:string]:string })=>void = () => undefined;
 	/** Whether `viewer` knows what `holder` carries, as ArcDirector has it (`canSeeInventoryOf`). Without a director, no. */
 	public canSeeInventoryOf:(viewer:GameObject, holder:GameObject)=>boolean = () => false;
 	/** `character` just caught `name`, fishing. */

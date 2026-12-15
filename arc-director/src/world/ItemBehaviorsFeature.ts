@@ -23,6 +23,7 @@ import { SightFeature } from '../perception/SightFeature.js';
 import { settleDeal } from './deal.js';
 import { entityOf, REMAINING, REMAINING_VALUE, STATE_AT, stateNow, storedState, type ItemState, type ItemValue } from './item-state.js';
 import { TransferKind, type ItemOutcome, type Transfer } from './world-types.js';
+import { groupBy } from '../utils/collections.js';
 import type { Made } from './worldbuilding-types.js';
 
 /** What runs when one of an item behavior's triggers fires. */
@@ -216,7 +217,8 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * with `help` and `stays_until` (its `staysWithHolderUntil`) over those. A value its effects
 	 * keep with `let item.<name> = …` starts at 0 on each new copy, and is never shown. A type given again is replaced.
 	 * Refused where its block holds anything but effects, an effect does not check, or the type is no item and is made
-	 * like none. Its undo takes the type away and gives back the behavior it had; values already on copies stay the game's.
+	 * like none. Its note says the triggers it has effects on now, and those whose effect it replaced or dropped. Its undo
+ * takes the type away and gives back the behavior it had; values already on copies stay the game's.
 	 */
 	private make(args:{ readonly [arg:string]:JsonValue }):Made {
 		const read = this.read(args);
@@ -226,13 +228,19 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 		const { name, like, checked } = read;
 		const before = this._behaviors.get(name);
 		this._behaviors.set(name, checked);
+		// What it does now, and what of what it did is gone, so a step that drops an effect never does so unseen.
+		const [had, has] = [before?.behavior.effects ?? {}, checked.behavior.effects];
+		const replaced = Object.keys(has).filter((on) => had[on] && had[on]!.arc !== has[on]!.arc);
+		const dropped = Object.keys(had).filter((on) => !has[on]);
+		const changes = [...replaced.length > 0 ? [`${replaced.join(', ')} replaced`] : [], ...dropped.length > 0 ? [`${dropped.join(', ')} dropped`] : []];
+		const note = `${Object.keys(has).length > 0 ? `effects now on ${Object.keys(has).join(', ')}` : 'no effects now'}${changes.length > 0 ? ` (${changes.join('; ')})` : ''}`;
 		const putBack = ():unknown => (before ? this._behaviors.set(name, before) : this._behaviors.delete(name));
 		const made = like === undefined ? { ok: true } : this._kinds!.makeItemKind(name, like);
 		if (!made.ok) {
 			putBack();
 			return made;
 		}
-		return { ...made, undo: () => {
+		return { ...made, note, undo: () => {
 			putBack();
 			made.undo?.();
 		} };
@@ -258,14 +266,22 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const verbs = this.director.verbs;
 		const state:{ [name:string]:Scalar } = {};
-		const effects = Object.fromEntries(block.map(({ args: { on, arc, times, consumes } }):[string, ItemEffect] => {
-			eachStep(isArc(arc) ? arc : [], verbs, (step) => {
+		// Two effects on one trigger run as one, the steps of each in turn, where they agree on how often and how much.
+		const byTrigger = groupBy(block, ({ args }) => String(args.on));
+		const clash = [...byTrigger].find(([, same]) => same.some(({ args }) => args.times !== same[0]!.args.times || args.consumes !== same[0]!.args.consumes));
+		if (clash) {
+			return { reason: `two effects on ${clash[0]} say times= or consumes= apart: put all their steps in one effect(${clash[0]}) { … }` };
+		}
+		const effects = Object.fromEntries([...byTrigger].map(([on, same]):[string, ItemEffect] => {
+			const arc = same.flatMap(({ args }) => (isArc(args.arc) ? args.arc : []));
+			const { times, consumes } = same[0]!.args;
+			eachStep(arc, verbs, (step) => {
 				const [id, field] = step.let?.split('.') ?? [];
 				if (id === EFFECT_ITEM && field !== REMAINING) {
 					state[field] = 0;
 				}
 			});
-			return [String(on), { arc: formatArc(isArc(arc) ? arc : [], verbs), ...typeof times === 'number' ? { times } : {}, ...typeof consumes === 'number' ? { consumes } : {} }];
+			return [on, { arc: formatArc(arc, verbs), ...typeof times === 'number' ? { times } : {}, ...typeof consumes === 'number' ? { consumes } : {} }];
 		}));
 		const base = like === undefined ? undefined : this._behaviors.get(like)?.behavior;
 		const behavior:ItemBehavior = {

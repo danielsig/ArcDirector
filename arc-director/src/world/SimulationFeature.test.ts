@@ -67,6 +67,21 @@ describe('SimulationFeature', () => {
 		assert.match(String(smith.mind.lastResult?.reason), /forge: it failed its trial: forge tried in arena \(two fighters until one is down\), 4 runs: red_wins 4/);
 	});
 
+	it('plays a trial asked again as before only once, its measures standing', async () => {
+		const staged = { count: 0 };
+		const director = await new ArcDirector<Ctx>()
+			.withMind({ arcFormat: 'text' })
+			.addFake({ chat: () => ({ content: 'forge(power=10) ; forge(power=10) ; forge(power=20)', toolCalls: [] }) })
+			.withVerbs((v) => v.addStock()
+				.add('forge', { channels: Channel.None, args: { power: 'number' }, makes: (call):Sword => ({ power: Number(call.args.power) }), handler: () => ({ status: 'ok', verb: 'forge' }) }))
+			.withContext((id) => ({ id }))
+			.addGamemaster('Smith', { kit: { verbs: ['forge'] } })
+			.withSimulation({ world: arena(staged), on: { forge: (sword:Sword) => ({ template: 'arena', runs: 2, setup: sword }) } })
+			.connect();
+		await director.gamemaster('Smith')!.mind.thinkNow();
+		assert.equal(staged.count, 4, 'two runs of each sword, once');
+	});
+
 	it('plays a part of a judge\'s case as its tool, and answers how its trials went', async () => {
 		const judged:string[] = [];
 		const director = await new ArcDirector<Ctx>()

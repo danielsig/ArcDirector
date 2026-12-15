@@ -18,6 +18,8 @@ export interface MapView {
 	zoom:number;
 	/** The id the mind looks at instead of around itself, at the middle. */
 	at?:string;
+	/** The floor it shows, in a world of several ({@link MapOptions.floorOf}): the game draws that floor alone. */
+	floor?:number;
 }
 
 /** What a landmark is called on a map. The mind may act on any of them. */
@@ -113,6 +115,12 @@ export interface MapOptions {
 	resolution?:number;
 	/** Marks closer than this many mark widths, as drawn, become one lowercase letter, which the names say what is at. Default 1: those that overlap. */
 	cluster?:number;
+	/**
+	 * Which floor `point` is on, in a world of several (a building's stories, a ship's decks, a voxel world's levels), in
+	 * the game's own numbers. With it, a map shows one floor at a time: where the mind looks from or at, or the floor
+	 * `see_map` asks for. Without it, everything is on one floor.
+	 */
+	floorOf?:(point:Vec)=>number;
 	/** How far from itself `who` may center the map on a name, in the world's units; 0 for not at all. Default `far`. */
 	reach?:(who:string)=>number;
 	/** What marks the mind itself. Default {@link DEFAULT_YOU_SYMBOL}. */
@@ -141,6 +149,13 @@ export function parseMapZoom(args:unknown):number {
 		return 1;
 	}
 	return typeof args.zoom === 'number' || typeof args.zoom === 'string' ? clampMapZoom(Number(args.zoom)) : 1;
+}
+
+/** The `floor` of `see_map` args: a whole number, or none. */
+export function parseMapFloor(args:unknown):number | undefined {
+	const written = isRecord(args) ? args.floor : undefined;
+	const floor = typeof written === 'number' || (typeof written === 'string' && written.trim() !== '') ? Number(written) : NaN;
+	return Number.isInteger(floor) ? floor : undefined;
 }
 
 /** The view about `center` at `zoom`. */

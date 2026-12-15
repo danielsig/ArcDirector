@@ -534,6 +534,12 @@ export function patchSlates(world:DemoWorld, hud:HudFrame, view:Renderer, host:G
 	});
 }
 
+/** The trial stage playing now, while the minds at work and their simulation view are shown. */
+export function patchStage(hud:HudFrame, host:GameHost):void {
+	const p = prefs();
+	hud.stage = p.mindVisuals && p.simulationView ? host.stageView() : undefined;
+}
+
 /** The latest thoughts of the gamemaster kept in the talk with it, its judges' among them. */
 const AGENT_THOUGHTS = 12;
 

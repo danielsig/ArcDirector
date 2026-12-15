@@ -308,6 +308,20 @@ export class Dispatcher<TCtx> {
 	 * ids already; one written as an expression becomes the character it picks (`others.filter("enemy").minBy(u =>
 	 * u.hp)`). `watch` args are checked before the host runs.
 	 */
+	/**
+	 * `character` did `step` by the game's own hand, not by an Arc (a player's click): every feature hears it as a step of
+	 * that verb that started and ended with `result`, as one run is heard. Nothing where its args do not read.
+	 */
+	public heardDone(character:Character<TCtx>, step:Step, result:ArcResult):void {
+		const call = this.call(character, step, this._director.contextOf(character.id), new AbortController().signal);
+		if ('status' in call) {
+			return;
+		}
+		const { features } = internalsOf(this._director);
+		features.forEach((feature) => feature.hostVerbStarted(call));
+		features.forEach((feature) => feature.hostVerbEnded(call, result));
+	}
+
 	public call(runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined, signal:AbortSignal):RunnerCall<TCtx> | ArcResult {
 		const fail = (reason:string):ArcResult => ({ status: 'failed', verb: step.verb, reason });
 		const catalogAt = (point?:Vec):Catalog | undefined => internalsOf(this._director).watches.catalog(runner, ctx, point && new SampleCache(), point);

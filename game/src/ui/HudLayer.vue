@@ -5,6 +5,7 @@ import HudGoals from './HudGoals.vue';
 import HudInspect from './HudInspect.vue';
 import HudCounts from './HudCounts.vue';
 import HudMinimap from './HudMinimap.vue';
+import HudStage from './HudStage.vue';
 import HudMessage from './HudMessage.vue';
 import HudModelName from './HudModelName.vue';
 import HudInventory from './HudInventory.vue';
@@ -57,6 +58,7 @@ const live = usePrefs();
 		<HudChat v-else-if="!hud.agent" :hud="hud" />
 		<HudAiLog :hud="hud" />
 		<HudMinimap :hud="hud" />
+		<HudStage :hud="hud" />
 		<HudGuide :hud="hud" :sceneID="sceneID" />
 		<HudBoard :hud="hud" />
 		<HudQuick :hud="hud" @scenes="emit('scenes')" />

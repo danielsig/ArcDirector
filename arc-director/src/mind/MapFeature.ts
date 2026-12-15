@@ -14,7 +14,7 @@ import { axesOf, poseOf } from '../world/lookup.js';
 import { toLattice } from '../world/axes.js';
 import { centroid, distance } from '../world/vec.js';
 import { RESERVED_TAGS, type Vec } from '../world/world-types.js';
-import { clusterMarks, DEFAULT_FAR, DEFAULT_YOU_SYMBOL, distinctMarks, drawMapPicture, formatLegend, frameOf, isInView, mapView, MapForm, MapLabel, parseMapZoom, shareOf, type Landmark, type MapDrawing, type MapOptions, type MapView, type Mark } from './map.js';
+import { clusterMarks, DEFAULT_FAR, DEFAULT_YOU_SYMBOL, distinctMarks, drawMapPicture, formatLegend, frameOf, isInView, mapView, MapForm, MapLabel, parseMapFloor, parseMapZoom, shareOf, type Landmark, type MapDrawing, type MapOptions, type MapView, type Mark } from './map.js';
 import { colorClass, mapSVG, namedAreas, traceColors, type MapBox, type SVGThing } from './map-svg.js';
 import { rectsOf } from '../world/placement.js';
 
@@ -35,19 +35,27 @@ export interface Viewpoint {
 	axes:Axes;
 }
 
-/** A look at the map as SVG: its text, introduced, and what each landmark with a text says. */
+/** A look at the map as SVG: its text, introduced, what each landmark with a text says, and the floor it shows ({@link MapView.floor}). */
 export interface MapSVGLook {
 	svg:string;
 	about:{ [key:string]:string };
+	floor?:number;
 }
 
-/** A look at the map: the picture (none without a canvas), the names on it, and what each landmark with a text says. */
+/** What a look at the map is of, besides its zoom: what the mind calls the thing at its middle, else itself, and the floor, else that one's. */
+export interface MapAsk {
+	at?:string;
+	floor?:number;
+}
+
+/** A look at the map: the picture (none without a canvas), the names on it, what each landmark with a text says, and the floor it shows ({@link MapView.floor}). */
 export interface MapLook {
 	picture?:string;
 	/** Some marks are drawn as one letter, which `legend` says the names at. */
 	hasClusters:boolean;
 	legend:string;
 	about:{ [key:string]:string };
+	floor?:number;
 }
 
 /**
@@ -98,33 +106,40 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		const zoom:JsonSchema = { type: 'number', minimum: 0, maximum: 1 };
 		const canLookAt = (mind:Mind<TCtx>):boolean => this.reach(mind) > 0;
 		const isSVG = (mind:Mind<TCtx>):boolean => this.formOf(mind) === MapForm.SVG;
+		const { floorOf } = this._options;
+		const floorAbout = (mind:Mind<TCtx>):string => {
+			const home = floorOf && this.viewpoint(mind);
+			return !floorOf ? '' : ` floor: the number of a floor to look at instead of yours${home ? ` (${floorOf(home.point)})` : ''}.`;
+		};
 		return {
-			description: (mind) => `Map of the land: every named person, place, and thing on it, and where. Look here before you ask where something is. Look here before you wander. Never ask where something is until this cannot find it. zoom 1 is close around you, 0 is far.${canLookAt(mind) ? ' at: a name to look at instead of around you.' : ''}`,
-			parameters: (mind) => ({ type: 'object', additionalProperties: false, properties: { zoom, ...canLookAt(mind) && { at: { type: 'string' } } } }),
+			description: (mind) => `Map of the land: every named person, place, and thing on it, and where. Look here before you ask where something is. Look here before you wander. Never ask where something is until this cannot find it. zoom 1 is close around you, 0 is far.${canLookAt(mind) ? ' at: a name to look at instead of around you.' : ''}${floorAbout(mind)}`,
+			parameters: (mind) => ({ type: 'object', additionalProperties: false, properties: { zoom, ...canLookAt(mind) && { at: { type: 'string' } }, ...floorOf && { floor: { type: 'integer' } } } }),
 			offered: (mind) => isSVG(mind) || mind.thinksWith.vision,
 			handler: (ctx, args, mind) => {
 				const at = isRecord(args) && typeof args.at === 'string' && args.at.trim() !== '' && canLookAt(mind) ? args.at.trim() : undefined;
-				return isSVG(mind) ? this.answerSVG(mind, parseMapZoom(args), at) : this.answer(mind, parseMapZoom(args), at);
+				const ask = { at, floor: floorOf && parseMapFloor(args) };
+				return isSVG(mind) ? this.answerSVG(mind, parseMapZoom(args), ask) : this.answer(mind, parseMapZoom(args), ask);
 			},
 		};
 	}
 
 	/**
-	 * What `mind` sees of the map at `zoom`, about itself or centered on what it calls `at`; undefined where it has none.
-	 * Throws when `at` is nothing in the world, or not within reach.
+	 * What `mind` sees of the map at `zoom`, about itself or centered on what it calls `at`, of the floor `ask` says or
+	 * that one's ({@link MapOptions.floorOf}); undefined where it has none. Throws when `at` is nothing in the world, or
+	 * not within reach.
 	 */
-	public async look(mind:Mind<TCtx>, zoom:number, at?:string):Promise<MapLook | undefined> {
-		const placed = await this.viewOf(mind, zoom, at);
+	public async look(mind:Mind<TCtx>, zoom:number, ask:MapAsk = {}):Promise<MapLook | undefined> {
+		const placed = await this.viewOf(mind, zoom, ask);
 		if (!placed?.drawing) {
 			return undefined;
 		}
 		const { home, view, drawing } = placed;
 		const shown = drawing.landmarks.flatMap((mark) => {
 			const point = mark.id === home.id ? undefined : this.pointOf(mark.id);
-			return point ? { ...mark, ...shareOf(view, point, home.axes) } : [];
+			return point && this.isOnFloor(view, point) ? { ...mark, ...shareOf(view, point, home.axes) } : [];
 		}).filter(isInView).map((mark) => ({ ...mark, name: this.labelOf(mind, mark) }));
 		const self = { name: YOU, symbol: this.you, ...shareOf(view, home.point, home.axes) };
-		const all = distinctMarks([self, ...shown.map(({ name, symbol, x, y }) => ({ name, symbol, x, y }))]).filter(isInView);
+		const all = distinctMarks([...this.isOnFloor(view, home.point) ? [self] : [], ...shown.map(({ name, symbol, x, y }) => ({ name, symbol, x, y }))]).filter(isInView);
 		const frame = frameOf(drawing.colors, all);
 		const marks = all.map((mark) => ({ ...mark, x: (mark.x - frame.x) / frame.size, y: (mark.y - frame.y) / frame.size }));
 		const groups = [...marks.filter(({ name }) => name === self.name).map((mark) => [mark]), ...clusterMarks(marks.filter(({ name }) => name !== self.name), this._options.cluster)];
@@ -136,16 +151,18 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 			hasClusters: clusters.length > 0,
 			legend: picture ? formatLegend(namesOf(lone), clusters.map(namesOf)) : formatLegend(namesOf(marks)),
 			about: Object.fromEntries(shown.flatMap(({ name, text }) => (text === undefined ? [] : [[name, showNamingText(text, (other) => mind.nameOf(other))]]))),
+			...view.floor !== undefined && { floor: view.floor },
 		};
 	}
 
 	/**
-	 * What `mind` sees of the map at `zoom` as SVG, about itself or centered on what it calls `at`; undefined where it has
-	 * none: the host's colors traced into areas, and a circle named as the mind calls it for each landmark the host draws,
-	 * each thing the mind knows by name and where it looks from, wherever the world says each is. Throws as {@link look}.
+	 * What `mind` sees of the map at `zoom` as SVG, about itself or centered on what it calls `at`, of one floor as
+	 * {@link look}; undefined where it has none: the host's colors traced into areas, and a circle named as the mind calls
+	 * it for each landmark the host draws, each thing the mind knows by name and where it looks from, wherever the world
+	 * says each is. Throws as {@link look}.
 	 */
-	public async svgLook(mind:Mind<TCtx>, zoom:number, at?:string):Promise<MapSVGLook | undefined> {
-		const placed = await this.viewOf(mind, zoom, at);
+	public async svgLook(mind:Mind<TCtx>, zoom:number, ask:MapAsk = {}):Promise<MapSVGLook | undefined> {
+		const placed = await this.viewOf(mind, zoom, ask);
 		if (!placed) {
 			return undefined;
 		}
@@ -158,7 +175,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		const shown = marks.flatMap((mark):(SVGThing & { text?:Landmark['text']; spots:Vec[] })[] => {
 			const point = this.pointOf(mark.id);
 			const spot = point && toLattice(point, home.axes);
-			if (!spot || spot[0] < box.x || spot[0] > box.x + box.width || spot[1] < box.y || spot[1] > box.y + box.height) {
+			if (!spot || spot[0] < box.x || spot[0] > box.x + box.width || spot[1] < box.y || spot[1] > box.y + box.height || !this.isOnFloor(view, point)) {
 				return [];
 			}
 			const name = mark.id === own ? YOU : this.labelOf(mind, mark);
@@ -178,14 +195,16 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		return {
 			svg: `${SVG_ABOUT}\n${mapSVG(box, areas, things)}`,
 			about: Object.fromEntries(things.flatMap(({ name, text }) => (text === undefined ? [] : [[name, showNamingText(text, (other) => mind.nameOf(other))]]))),
+			...view.floor !== undefined && { floor: view.floor },
 		};
 	}
 
 	/**
-	 * Where `mind` looks from, the view at `zoom` about itself or what it calls `at` (with the corners the host drew, if it gives them), and the host's drawing; none
-	 * where it has no viewpoint, or `at` is out of its reach. Throws when `at` is nothing the map shows, or out of reach.
+	 * Where `mind` looks from, the view at `zoom` about itself or what it calls `at` (with the corners the host drew, if it
+	 * gives them) and of the floor asked, else of the floor at its middle, and the host's drawing; none where it has no
+	 * viewpoint, or `at` is out of its reach. Throws when `at` is nothing the map shows, or out of reach.
 	 */
-	private async viewOf(mind:Mind<TCtx>, zoom:number, at?:string):Promise<{ home:Viewpoint; view:MapView; drawing?:MapDrawing } | undefined> {
+	private async viewOf(mind:Mind<TCtx>, zoom:number, { at, floor }:MapAsk):Promise<{ home:Viewpoint; view:MapView; drawing?:MapDrawing } | undefined> {
 		const home = this.viewpoint(mind);
 		if (!home) {
 			return undefined;
@@ -193,12 +212,18 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		const target = at === undefined || at.toLowerCase() === YOU ? undefined : idsOf(mind.persona.names)(at);
 		const center = target === undefined ? home.point : this.pointOf(target);
 		const isInReach = center && (target === undefined || distance(center, home.point) <= this.reach(mind));
-		const view = isInReach ? { ...mapView(center, home.axes, zoom, { near: this._options.near, far: this.far(mind) }), at: target } : undefined;
+		const { floorOf } = this._options;
+		const view = isInReach ? { ...mapView(center, home.axes, zoom, { near: this._options.near, far: this.far(mind) }), at: target, ...floorOf && { floor: floor ?? floorOf(center) } } : undefined;
 		const drawing = view && await this._options.draw?.(mind.thinkThread(), view);
 		if (target !== undefined && (!view || (this._options.draw && !drawing))) {
 			throw new Error(`Your map shows no ${mind.persona.names.peek(target) ?? at}.`);
 		}
 		return view && { home, view: { ...view, from: drawing?.from ?? view.from, to: drawing?.to ?? view.to }, drawing };
+	}
+
+	/** Whether `point` is on the floor `view` shows: anywhere, where the world has one floor. */
+	private isOnFloor(view:MapView, point:Vec):boolean {
+		return view.floor === undefined || this._options.floorOf?.(point) === view.floor;
 	}
 
 	/** How `mind` is shown the map ({@link MapOptions.form}). */
@@ -276,10 +301,10 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `see_map`'s answer as SVG: the map shown as text beside it. */
-	private async answerSVG(mind:Mind<TCtx>, zoom:number, at?:string):Promise<JsonValue | ShownAnswer> {
+	private async answerSVG(mind:Mind<TCtx>, zoom:number, ask:MapAsk):Promise<JsonValue | ShownAnswer> {
 		let look;
 		try {
-			look = await this.svgLook(mind, zoom, at);
+			look = await this.svgLook(mind, zoom, ask);
 		}
 		catch (err) {
 			return { ok: false, zoom, reason: err instanceof Error ? err.message : String(err) };
@@ -287,13 +312,13 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!look) {
 			return { ok: false, zoom, reason: 'no map' };
 		}
-		return new ShownAnswer({ ok: true, zoom, ...Object.keys(look.about).length > 0 && { about: look.about } }, [{ type: 'text', text: look.svg }]);
+		return new ShownAnswer({ ok: true, zoom, ...look.floor !== undefined && { floor: look.floor }, ...Object.keys(look.about).length > 0 && { about: look.about } }, [{ type: 'text', text: look.svg }]);
 	}
 
-	private async answer(mind:Mind<TCtx>, zoom:number, at?:string):Promise<JsonValue | ShownAnswer> {
+	private async answer(mind:Mind<TCtx>, zoom:number, ask:MapAsk):Promise<JsonValue | ShownAnswer> {
 		let look;
 		try {
-			look = await this.look(mind, zoom, at);
+			look = await this.look(mind, zoom, ask);
 		}
 		catch (err) {
 			return { ok: false, zoom, reason: err instanceof Error ? err.message : String(err) };
@@ -301,8 +326,8 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!look) {
 			return { ok: false, zoom, reason: 'no map' };
 		}
-		const { picture, hasClusters, legend, about } = look;
-		const answer = { ok: true, zoom, legend, ...Object.keys(about).length > 0 && { about } };
+		const { picture, hasClusters, legend, about, floor } = look;
+		const answer = { ok: true, zoom, ...floor !== undefined && { floor }, legend, ...Object.keys(about).length > 0 && { about } };
 		return picture ? new ShownAnswer(answer, [
 			{ type: 'text', text: `Your own map, drawn for you alone. Its legend is drawn beside it${hasClusters ? '; a lowercase letter marks several things close together, listed in the tool result' : ''}. ${NAMES_OVER_NUMBERS}` },
 			{ type: 'image_url', image_url: { url: picture } },

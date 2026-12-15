@@ -1,5 +1,5 @@
 import { distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
-import { goTo, goToPoint, Channel, pascalCase, type ArcResult, type MOBAHost, type Sight, type RunnerCall, type Verbs, type Character } from 'arc-director';
+import { goTo, goToPoint, Channel, Gamemaster, pascalCase, type ArcResult, type MOBAHost, type Sight, type RunnerCall, type Verbs, type Character } from 'arc-director';
 import { clamp, mapValues, minBy } from 'arc-director/utils';
 import { Regen } from '../engine/Regen';
 import { CharacterAnimation } from '../characters/CharacterAnimation';
@@ -84,6 +84,39 @@ function doHurt(host:GameHost, ctx:CharacterCtx | undefined, id:string, amount:n
 	}
 	const { down } = wound(ctx?.character ?? target, target, 'hurt', amount);
 	return { status: 'ok', verb: 'hurt', reason: (name) => (down ? `${name(id)} has fallen` : `${name(id)} ${vitals.hp}/${vitals.maxHP}`) };
+}
+
+/**
+ * Adds `revive(target)`: one who has fallen back on their feet, whole. A gamemaster's alone, so a fight's fallen stay
+ * down. One whose mind left the director with their fall (see `dropDown`) is not brought back: nothing would think for them.
+ */
+export function addRevive(verbs:Verbs<CharacterCtx>, host:GameHost):Verbs<CharacterCtx> {
+	return verbs.add('revive', {
+		args: { target: 'id' },
+		help: 'brings one who has fallen back to their feet, whole',
+		channels: Channel.None,
+		runner: Gamemaster,
+		handler: (call) => doRevive(host, call.args.target),
+	});
+}
+
+/** `id` back on their feet at full health, or why not. */
+function doRevive(host:GameHost, id:string):ArcResult {
+	const target = findObject(host.world, id);
+	const vitals = target?.getComponent(Vitals);
+	if (!target || !vitals || vitals.hp > 0) {
+		return { status: 'failed', verb: 'revive', reason: (name) => `${name(id)} has not fallen` };
+	}
+	if (!host.arc?.character(idOf(target))) {
+		return { status: 'failed', verb: 'revive', reason: (name) => `${name(id)}'s mind left with their fall: nothing would think for them` };
+	}
+	vitals.hp = vitals.maxHP;
+	const npc = target.getComponent(NPCInput);
+	if (npc) {
+		npc.enabled = true;
+	}
+	host.arc.pushEvent({ kind: 'Revived', text: (name) => `${name(idOf(target))} stands again`, tags: ['revived'], major: true });
+	return { status: 'ok', verb: 'revive', reason: (name) => `${name(idOf(target))} is on their feet again, ${vitals.hp}/${vitals.maxHP}` };
 }
 
 function heldWeapon(character:GameObject):{ damage:number; range:number } | undefined {

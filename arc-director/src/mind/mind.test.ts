@@ -21,11 +21,12 @@ function restore<TCtx>(of:Character<TCtx>, json:CharacterJSON, deps:Omit<SoloOpt
 }
 import { Axes } from '../world/axes.js';
 import type { Vec } from '../world/world-types.js';
-import { DEFAULT_YOU_SYMBOL, MapForm, MapLabel, type Landmark, type MapDrawing, type MapOptions } from './map.js';
+import { DEFAULT_YOU_SYMBOL, MapForm, MapLabel, type Landmark, type MapDrawing, type MapOptions, type MapView } from './map.js';
 import { KNOWS_ALL } from '../character/NameBook.js';
 import { TalkFeature } from './TalkFeature.js';
 import type { TalkSense } from './talk.js';
 import { MapFeature } from './MapFeature.js';
+import type { ShownAnswer } from './ShownAnswer.js';
 import { KnowledgeFeature } from './KnowledgeFeature.js';
 import { mindTools } from './mind.js';
 import type { MindEvent, Sense, ThoughtEvent, ToolSpec } from './mind-types.js';
@@ -2461,6 +2462,47 @@ describe('Agent', () => {
 		const { svg } = (await map.svgLook(mind, 1))!;
 		assert.match(svg, /<path id="BentWall" class="wall" d="M 0.5 0.5 L 2.5 0.5 L 2.5 2.5"\/>/);
 		assert.doesNotMatch(svg, /id="BentWall"[^>]*fill-rule/, 'not the outline of its land');
+	});
+
+	it('shows one floor at a time on an SVG map: the looker\'s own, or the floor see_map asks for', async () => {
+		/** A Three.js world of floors 3 paces high: a Stool on the Guard's floor, a Lamp on the one above. */
+		class FloorMap extends TestMap {
+			protected override viewpoint():{ id:string; point:Vec; axes:Axes } {
+				return { id: 'Guard', point: [0, 0, 0], axes: Axes.ThreeJS };
+			}
+		}
+		const floors:(number | undefined)[] = [];
+		const draw = (who:string, view:MapView):MapDrawing => {
+			floors.push(view.floor);
+			return { colors: [[0x3d6e34]], landmarks: ['Stool', 'Lamp'].map((id) => ({ id, symbol: '🏠' })) };
+		};
+		const map = new FloorMap({ Guard: [0, 0, 0], Stool: [2, 0, 0], Lamp: [2, 3.5, 0] }, { form: MapForm.SVG, draw, floorOf: ([, y]) => Math.floor(y! / 3) });
+		const mind = soloCharacter<Ctx>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(goToNamedInteractable()), ...stockVerbs(), context: () => ({ paragraph: paragraph() }), model: 'fake', ...featured(map) }).mind!;
+		const own = (await map.svgLook(mind, 1))!;
+		assert.equal(own.floor, 0);
+		assert.match(own.svg, /id="Stool"/);
+		assert.match(own.svg, /id="you"/);
+		assert.doesNotMatch(own.svg, /id="Lamp"/, 'the Lamp is a floor up');
+		const tool = map.tool;
+		assert.match(typeof tool.description === 'function' ? tool.description(mind) : tool.description, /floor: the number of a floor to look at instead of yours \(0\)\./);
+		const answer = await tool.handler({ paragraph: paragraph() }, { zoom: 1, floor: 1 }, mind, undefined as never) as ShownAnswer;
+		assert.equal((answer.answer as { floor:number }).floor, 1);
+		const above = answer.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
+		assert.match(above, /id="Lamp"/);
+		assert.doesNotMatch(above, /id="Stool"|id="you"/, 'the Stool and the Guard are a floor down');
+		assert.deepEqual(floors, [0, 1], 'the game is told the floor it draws');
+	});
+
+	it('shows everything on one map, with no floor to ask for, where the world has one floor', async () => {
+		const map = new TestMap({ Guard: [0, 0], Stool: [2, 0] }, { form: MapForm.SVG });
+		const mind = soloCharacter<Ctx>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(goToNamedInteractable()), ...stockVerbs(), context: () => ({ paragraph: paragraph() }), model: 'fake', ...featured(map) }).mind!;
+		const look = (await map.svgLook(mind, 1, { floor: 3 }))!;
+		assert.equal(look.floor, undefined);
+		assert.match(look.svg, /id="Stool"/);
+		const tool = map.tool;
+		const parameters = typeof tool.parameters === 'function' ? tool.parameters(mind) : tool.parameters;
+		assert.equal('floor' in (parameters.properties ?? {}), false);
+		assert.doesNotMatch(typeof tool.description === 'function' ? tool.description(mind) : tool.description, /floor/);
 	});
 
 	it('runs see_map written as arc text as the tool call it meant, picture and all', async () => {

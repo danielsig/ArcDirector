@@ -103,6 +103,34 @@ export function equipItem(
 	return null;
 }
 
+/**
+ * The slot `item` goes to on `character` with nothing taken off to make room, as {@link equipItem} would choose it: a
+ * weapon's right hand first. None where it is no equipment, or each slot it could take is full (a free hand each, for
+ * one held in both).
+ */
+export function freeSlotFor(character:GameObject, item:ItemInstance):BodySlot | undefined {
+	const human = character.getComponent(HumanBody);
+	if (!human || !item.Equipable) {
+		return undefined;
+	}
+	const isFree = (slot:BodySlot):boolean => !human.slots[slot];
+	const slots = legalSlots(item);
+	if (item.Equipable.hands === 2) {
+		return HELD_SLOTS.every(isFree) ? slots.find((slot) => HELD_SLOTS.includes(slot)) : undefined;
+	}
+	return item.Weapon && slots.includes('hands.right.held') && isFree('hands.right.held') ? 'hands.right.held' : slots.find(isFree);
+}
+
+/** Takes `item` off whatever of `character`'s body holds it, into nothing: what a made thing taken back leaves. */
+export function takeOff(character:GameObject, item:ItemInstance):void {
+	const human = character.getComponent(HumanBody);
+	for (const slot of human ? BODY_SLOTS : []) {
+		if (slotItem(human!, slot) === item) {
+			clearSlot(human!, slot);
+		}
+	}
+}
+
 export function itemInHeldSlot(character:GameObject, item:ItemInstance):boolean {
 	const human = character.getComponent(HumanBody);
 	if (!human) {

@@ -105,6 +105,10 @@ const DEFAULT = {
 	toolPoses: true,
 	/** Light round whoever is calling a tool. */
 	toolFx: true,
+	/** The trials a gamemaster's work is tried in first (a fight in an arena) are heard while they run. */
+	simulationSounds: true,
+	/** The trial playing now, from above in a corner: the knights, what each does, and every sound heard. */
+	simulationView: true,
 	/** Music volume, as `MUSIC_SLIDER` sets it. */
 	music: MUSIC_ON_VOLUME,
 	/** Sound effects volume, as `SFX_SLIDER` sets it. */
@@ -164,6 +168,8 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 	toolIcons: bool,
 	toolPoses: bool,
 	toolFx: bool,
+	simulationSounds: bool,
+	simulationView: bool,
 	music: volume(MUSIC_SLIDER),
 	sfx: volume(SFX_SLIDER),
 	voices: bool,
