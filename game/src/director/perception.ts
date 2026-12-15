@@ -233,8 +233,8 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost):
 		if (go === character || go.id === 'MainCamera' || (character.world && !talkNotices(character, go))) {
 			continue;
 		}
-		// Only what has a name: unnamed dressing (a wall torch) would show by its internal id, and a model goes to it.
-		if (!go.getComponent(Named)) {
+		// Only what has a name and is there: unnamed dressing (a wall torch) would show by its internal id, and a model goes to it.
+		if (!go.getComponent(Named) || sensesOf(go).some((s) => s.isGone)) {
 			continue;
 		}
 		// A gamemaster's stand-in is in no world.

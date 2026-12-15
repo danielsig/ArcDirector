@@ -37,6 +37,8 @@ export type Sense = {
 	isForBuilders?:true;
 	/** Where on the ground it comes nearest `point`, for a thing no box fits (a wall that bends, a ring of sand): where it is seen from. */
 	nearestTo?:(point:readonly number[])=>number[];
+	/** Not there to be seen now, by anyone, though it stands (a room the sea drowned): left out of sight and off the map. */
+	isGone?:true;
 	/** Seen however far off (the bridge). */
 	always?:boolean;
 	/** What `examine` says of it: `name` is what the viewer calls it, `nameOf` how it names anyone else. */

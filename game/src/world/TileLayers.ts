@@ -46,9 +46,12 @@ export class TileLayers {
 	private readonly _stale = new Map<number, TileCoord>();
 	private _batches = 0;
 	private _nextOrder = 1;
+	/** Told of the cells that came to show another tile, once the terrain shows it: what follows from them is drawn then. */
+	private readonly _shown:((cells:readonly TileCoord[])=>void) | undefined;
 
-	constructor(terrain:GlyphTerrain) {
+	constructor(terrain:GlyphTerrain, shown?:(cells:readonly TileCoord[])=>void) {
 		this._terrain = terrain;
+		this._shown = shown;
 	}
 
 	/** An empty sheet of `layer`, over all that is there, or at the `order` another had. */
@@ -101,10 +104,10 @@ export class TileLayers {
 		return this._stacks.get(gridKey(at.tx, at.tz))?.ground ?? this._terrain.tileAt(at);
 	}
 
-	/** The tile at `at`, with nothing over layer `top` drawn. Undefined off the map. */
-	public tileAt(at:TileCoord, top = TileLayer.Built):Tile | undefined {
+	/** The tile at `at`, with nothing over layer `top` drawn, nor the sheets `without`. Undefined off the map. */
+	public tileAt(at:TileCoord, top = TileLayer.Built, without?:ReadonlySet<TileSheet>):Tile | undefined {
 		const stack = this._stacks.get(gridKey(at.tx, at.tz));
-		return stack ? stack.tiles.reduce((under, { sheet, tile }) => (sheet.layer > top ? under : typeof tile === 'function' ? tile(under) : tile), stack.ground) : this._terrain.tileAt(at);
+		return stack ? stack.tiles.reduce((under, { sheet, tile }) => (sheet.layer > top || without?.has(sheet) ? under : typeof tile === 'function' ? tile(under) : tile), stack.ground) : this._terrain.tileAt(at);
 	}
 
 	/** The tile that `layer` itself draws at `at`. What it only makes of the tile beneath does not count. */
@@ -147,6 +150,7 @@ export class TileLayers {
 		this._stale.clear();
 		if (changed.length > 0) {
 			this._terrain.setTiles(changed);
+			this._shown?.(changed.map(([at]) => at));
 		}
 	}
 }

@@ -15,7 +15,7 @@ import { SceneWorldbuilding, type SceneWorldbuildingSpec } from '../scenario/sce
 import { SceneWorld } from '../scenario/scene-world.js';
 import type { DirectorJSON } from '../director/ArcDirector.js';
 import type { Vec } from './world-types.js';
-import { PersonaPart, type BuildStep, type CharacterKind, type CharacterTemplate, type Settled, type ThingKind } from './worldbuilding-types.js';
+import { PersonaPart, ThingLayer, type BuildStep, type CharacterKind, type CharacterTemplate, type Settled, type ThingKind } from './worldbuilding-types.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { Dial } from './DialsFeature.js';
 import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
@@ -585,6 +585,39 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual(path(), [[-9, -5], [-3, -5]]);
 		assert.equal((await run(`spawn(Hedge, svg="${wide}")`)).status, 'ok');
 		assert.deepEqual(path(), [[4, 6], [10, 6], [10, 11], [4, 11], [4, 6]], 'what is only a line runs round its edge');
+	});
+
+	it('reads a shape as its transforms turn, move and scale it: a box faces the way it turned and keeps its size, ground covers an area', async () => {
+		const kinds:{ [name:string]:ThingKind } = { Shed: { type: 'thing', params: { width: 'number?', depth: 'number?' } }, Sand: { type: 'thing', runsThrough: true, layer: ThingLayer.Ground, params: { width: 'number?', depth: 'number?' } } };
+		const { run, journal, craft } = await meadow(undefined, { ground: true, kinds });
+		const made:Settled<string>[] = [];
+		const spawn = craft.spawn.bind(craft);
+		craft.spawn = (kind, id, at, seed, params) => {
+			made.push(at as Settled<string>);
+			return spawn(kind, id, at, seed, params);
+		};
+		const near = (v:readonly number[] | undefined):number[] | undefined => v?.map((x) => round(x, 2) + 0);
+		const size = ():unknown[] => [journal().at(-1)!.args.width, journal().at(-1)!.args.depth];
+		// A quarter turn: its south side faces west, and it is 4 from west to east and 6 from north to south.
+		assert.equal(reason(await run('spawn(Shed, svg="<rect x=\'2\' y=\'-8\' width=\'6\' height=\'4\' transform=\'rotate(90 5 -6)\'/>")')), 'made Shed1');
+		assert.deepEqual([near(made.at(-1)!.point), near(made.at(-1)!.facing), ...size()], [[5, -6], [-1, 0], 4, 6]);
+		// Told to face north as well, it does, and covers what was drawn.
+		assert.equal(reason(await run('spawn(Shed, facing=north, svg="<rect x=\'-8\' y=\'2\' width=\'6\' height=\'4\' transform=\'rotate(90 -5 4)\'/>")')), 'made Shed2');
+		assert.deepEqual([near(made.at(-1)!.facing), ...size()], [[0, -1], 4, 6]);
+		// Unturned, it faces as nothing else says; the transforms of a group round it count too.
+		assert.equal((await run('spawn(Shed, svg="<g transform=\'translate(4 4)\'><rect x=\'0\' y=\'0\' width=\'2\' height=\'2\' transform=\'scale(1.5)\'/></g>")')).status, 'ok');
+		assert.deepEqual([near(made.at(-1)!.point), made.at(-1)!.facing, ...size()], [[5.5, 5.5], undefined, 3, 3]);
+		// Ground drawn as an area is laid over its outline: a polygon, a circle, a turned rect.
+		assert.equal((await run('spawn(Sand, svg="<polygon points=\'-9,-9 -6,-9 -9,-6\'/>")')).status, 'ok');
+		assert.deepEqual(made.at(-1)!.asked.area?.map(near), [[-9, -9], [-6, -9], [-9, -6], [-9, -9]]);
+		assert.equal((await run('spawn(Sand, svg="<circle cx=\'-5\' cy=\'-5\' r=\'1.5\'/>")')).status, 'ok');
+		assert.ok(made.at(-1)!.asked.area!.every((p) => Math.abs(Math.hypot(p[0]! + 5, p[1]! + 5) - 1.5) < 1e-6));
+		assert.equal((await run('spawn(Sand, svg="<rect x=\'-0.25\' y=\'6.25\' width=\'2.5\' height=\'2.5\' transform=\'rotate(45 1 7.5)\'/>")')).status, 'ok');
+		assert.deepEqual(near(made.at(-1)!.asked.area![0]), [1, round(7.5 - 1.25 * Math.SQRT2, 2)]);
+		// A line of ground still runs along it, and a transform that does not read says so.
+		assert.equal((await run('spawn(Sand, svg="M -9 9 L -6 9")')).status, 'ok');
+		assert.equal(made.at(-1)!.asked.area, undefined);
+		assert.match(reason(await run('spawn(Shed, svg="<rect x=\'0\' y=\'0\' width=\'4\' height=\'4\' transform=\'wobble(3)\'/>")')), /svg transform wobble\(3\) does not read: use translate, rotate/);
 	});
 
 	it('numbers what is called as a spot is, makes one of what runs through points, and says when sides cancel', async () => {

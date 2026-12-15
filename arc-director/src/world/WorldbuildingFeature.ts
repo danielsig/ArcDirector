@@ -1374,13 +1374,17 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			step.path = path;
 		}
 		ask.path = step.path;
-		// A box drawn on the map: what does not run along its line stands in it, and takes its size if its kind has one.
+		// A box drawn on the map: what does not run along its line stands in it, faces as the box is turned, and takes its size
+		// if its kind has one. A kind of ground drawn as an area is laid over all of it.
 		if (isDrawn && !runs && step.verb === 'spawn') {
 			const box = svgBoxOf(world, String(args.svg));
 			if (isRefusal(box)) {
 				return { ok: false, reason: box };
 			}
 			ask.at = box.point;
+			ask.facing = box.facing;
+			const outline = isFilled && kind?.type === 'thing' && kind.layer === ThingLayer.Ground ? svgPathOf(world, String(args.svg)) : undefined;
+			ask.area = isRefusal(outline) ? undefined : outline;
 			// A reply held to a schema fills in 0 for a size not asked for.
 			if (isSized && !num(args.width) && box.width >= 1 && box.depth >= 1) {
 				[args.width, args.depth] = [box.width, box.depth].map(Math.round);
@@ -1465,7 +1469,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const source = this.shapeSource(world);
 		const axes = axesOf(world)!;
 		const start = ask.from === undefined ? undefined : poseOf(world, ask.from)?.point;
-		const turnedAt = (point:Vec, offset?:Vec):Facing | undefined => face && faceAt(world, face, point, start, offset);
+		const turnedAt = (point:Vec, offset?:Vec):Facing | undefined => (face ? faceAt(world, face, point, start, offset) : ask.facing && { forward: ask.facing, ...axes.up ? { up: axes.up } : {} });
 		const facingOf = (facing:Facing | undefined):Pick<Pose, 'facing' | 'up'> => (facing ? { facing: facing.forward, up: facing.up } : {});
 		// Where it lands as it stands at rest, then again as it turns there, so its own shape reaches the right way.
 		const rest = baseSpot(world, ask, own(0), {}, source);
@@ -1800,7 +1804,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		// A word that names no thing is a side.
 		const toward = ask.toward?.map((word) => world.find(word) ?? word);
 		const against = ask.against && { thing: find(ask.against.thing), side: ask.against.side };
-		return { from: find(ask.from), toward, distance: ask.distance, in: ask.in, by: find(ask.by?.thing), under: find(ask.under), against, on: find(ask.on), ...ask.path ? { path: ask.path } : {} };
+		return { from: find(ask.from), toward, distance: ask.distance, in: ask.in, by: find(ask.by?.thing), under: find(ask.under), against, on: find(ask.on), ...ask.path ? { path: ask.path } : {}, ...ask.area ? { area: ask.area } : {} };
 	}
 
 	/** The host's places of the ground ({@link Worldbuilding.getGroundPlace}), each the rectangle it covers. */

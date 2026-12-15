@@ -1,4 +1,4 @@
-import type { Bounds, Side, XZ } from '@arc-director/kindling';
+import type { Bounds, Side, TileCoord, XZ } from '@arc-director/kindling';
 import type { Tile } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { CELL_SIZE } from '../../world/constants';
@@ -44,6 +44,22 @@ export function landOf(tile:Tile | undefined, ground:Surface):Land {
 		return { surface: ground, height: tile.height, deck: STONE_Y };
 	}
 	return { surface: ground, height: tile.blocked ? 0 : tile.height };
+}
+
+/**
+ * Whether all the land `bounds` covers is water: a place the sea drowned. Each tile is read by `landAt`, the terrain's
+ * own tile unless the caller knows better (what lies under what is built, the land past the map).
+ */
+export function isDrowned(terrain:GlyphTerrain, bounds:Bounds, landAt = (at:TileCoord):Tile | undefined => terrain.tileAt(at)):boolean {
+	const [from, to] = [terrain.tileCoordAt(bounds.minX + CELL_SIZE / 2, bounds.minZ + CELL_SIZE / 2), terrain.tileCoordAt(bounds.maxX - CELL_SIZE / 2, bounds.maxZ - CELL_SIZE / 2)];
+	for (let tz = from.tz; tz <= to.tz; tz++) {
+		for (let tx = from.tx; tx <= to.tx; tx++) {
+			if (landOf(landAt({ tx, tz }), 'meadow').surface !== 'water') {
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 function sameLand(a:Land, b:Land):boolean {

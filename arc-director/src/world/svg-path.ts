@@ -3,7 +3,7 @@
 import type { Vec } from './world-types.js';
 
 /** About how far apart the points a curve is read into lie, in the path's units. */
-const CURVE_STEP = 0.5;
+export const CURVE_STEP = 0.5;
 
 const COMMAND = /[MmLlHhVvCcSsQqTtAaZz]/;
 const TOKENS = /[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;

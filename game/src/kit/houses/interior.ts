@@ -5,6 +5,7 @@ import { Lock, Named, idOf } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
 import { passageWhereabouts } from '../../world/passages';
 import { Door } from '../door/door';
+import { isDrowned } from '../land/land';
 import type { Sense } from '../thing';
 import { WALL_THICKNESS } from '../walls/thin-wall';
 
@@ -21,9 +22,10 @@ export class Interior extends Component {
 	/** A house's wings, each out to its walls' line and under a roof of its own: what of `bounds` is inside it. None: all of it. */
 	public wings:Bounds[] = [];
 
-	/** A house, or a room, to the minds that see it. */
+	/** A house, or a room, to the minds that see it. A room all under water is gone: nothing marks it on the ground any more. */
 	public sense():Sense {
-		return { kind: this.room ? 'Room' : 'House' };
+		const terrain = this.gameObject.world?.terrain;
+		return { kind: this.room ? 'Room' : 'House', ...this.room && terrain && isDrowned(terrain, this.bounds) ? { isGone: true } : {} };
 	}
 
 	/** Whether `x`, `z` is inside. */

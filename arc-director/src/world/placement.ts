@@ -2,7 +2,7 @@ import type { NamingText } from '../character/text-with-ids.js';
 import { seeded } from '../random.js';
 import { checkAxes, fromLattice, groundAxes, rightOf, toLocal, type Axes } from './axes.js';
 import { stepToward, wayToward } from './formation.js';
-import { svgPathLines } from './svg-path.js';
+import { isTurned, readSvgShape, type SvgShape } from './svg-shape.js';
 import { axesOf, poseOf } from './lookup.js';
 import { add, distance, dot, sub, unit } from './vec.js';
 import { Medium, type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
@@ -30,6 +30,10 @@ export interface SpotAsk {
 	path?:readonly Vec[];
 	/** The exact point it stands at (the middle of a box drawn on the map). Nothing else in the ask moves it. */
 	at?:Vec;
+	/** Which way it faces where nothing else says: a box drawn on the map turned ({@link DrawnBox.facing}). */
+	facing?:Vec;
+	/** The outline of an area drawn on the map for it, closed, on the ground: what a kind of ground is laid over. */
+	area?:readonly Vec[];
 }
 
 /** Where the library puts what a step asks for, before its formation: the point, the way it slides to touch, and where a scatter may fall. */
@@ -240,104 +244,66 @@ export function pathOf(world:HostWorld<unknown>, through:readonly string[]):Vec[
 	return lost !== undefined ? (name) => `there is no ${name(lost)}` : poses.length < 2 ? 'through takes two points or more' : poses.map((pose) => pose!.point);
 }
 
-/** A box drawn on the map: its middle on the ground, its `width` from west to east and its `depth` from north to south, in paces. */
+/**
+ * A box drawn on the map: its middle on the ground, its `width` from west to east and its `depth` from north to south, in
+ * paces. Drawn turned, its own sides are measured, each by the way it runs nearer.
+ */
 export interface DrawnBox {
 	point:Vec;
 	width:number;
 	depth:number;
+	/** Which way what stands in it faces, where it is drawn turned: the way its height runs, out of what was its south side. */
+	facing?:Vec;
 }
 
 /**
- * The box that an SVG `<rect>` draws, or the box round what a path draws, on the ground in paces (`x` east, `y` south,
- * as an SVG map shows the land). Gives why when `svg` draws no box.
+ * The box that an SVG `<rect>` draws, turned as it is drawn, or the box round what any other shape draws, on the ground
+ * in paces (`x` east, `y` south, as an SVG map shows the land). Gives why when `svg` draws no box.
  */
 export function svgBoxOf(world:HostWorld<unknown>, svg:string):DrawnBox | NamingText {
 	const axes = axesOf(world);
 	if (!axes) {
 		return 'this world has no ground to draw svg on';
 	}
-	const corners = svgShapeLines(svg, true)?.flat();
-	if (!corners?.length) {
-		return 'svg draws no box: give a <rect x="" y="" width="" height=""/> or a path round where it goes';
+	const shape = readSvgShape(svg);
+	if (typeof shape === 'string') {
+		return shape;
 	}
+	const corners = shape.lines.flat();
 	const [xs, ys] = [corners.map(([x]) => x!), corners.map(([, y]) => y!)];
 	const [west, east, north, south] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-	if (west === east || north === south) {
-		return `the box svg draws has no ${west === east ? 'width' : 'height'}: give a <rect x="" y="" width="" height=""/>`;
+	const [wide, high] = shape.box?.size ?? [east - west, south - north];
+	if (wide === 0 || high === 0) {
+		return `the box svg draws has no ${wide === 0 ? 'width' : 'height'}: give a <rect x="" y="" width="" height=""/>`;
+	}
+	if (shape.box) {
+		const { middle, size, ways } = shape.box;
+		const [width, depth] = Math.abs(ways[0][0]!) >= Math.abs(ways[1][0]!) ? size : [size[1], size[0]];
+		return { point: fromLattice(middle, axes), width, depth, ...isTurned(ways[0]) ? { facing: fromLattice(ways[1], axes) } : {} };
 	}
 	return { point: fromLattice([(west + east) / 2, (north + south) / 2], axes), width: east - west, depth: south - north };
 }
 
-/** A drawn `<rect>` this wide or narrower, in paces, stands for the line down its middle (a wall drawn as a strip). */
-const THIN_RECT = 2;
-
-/** The element `svg` draws its shape with, in lowercase. Undefined for a `<path>`, bare path data or anything else. */
-function svgTagOf(svg:string):string | undefined {
-	return /<\s*(rect|line|polyline|polygon)\b/i.exec(svg)?.[1]?.toLowerCase();
-}
-
-/** The number `svg` writes for its attribute `name`, if it does. */
-function svgNumberOf(svg:string, name:string):number | undefined {
-	const written = new RegExp(`\\s${name}\\s*=\\s*["']\\s*([-+.\\d]+)`).exec(svg)?.[1];
-	return written === undefined ? undefined : Number(written);
-}
-
-/** How wide and how high a `<rect>` is. A model may write its height as `depth`, the word a spawn uses for a thing's size. */
-function svgRectSize(svg:string):[number, number] {
-	return [svgNumberOf(svg, 'width') ?? 0, svgNumberOf(svg, 'height') ?? svgNumberOf(svg, 'depth') ?? 0];
-}
-
-/** Whether `svg` draws an area, not a line: a `<rect>` that is not thin. */
+/** Whether `svg` draws an area, not a line ({@link SvgShape.isArea}). */
 export function drawsArea(svg:string):boolean {
-	return svgTagOf(svg) === 'rect' && Math.min(...svgRectSize(svg)) > THIN_RECT;
+	const shape = readSvgShape(svg);
+	return typeof shape !== 'string' && shape.isArea;
 }
 
 /**
- * The lines an SVG shape draws, in its own units. It reads a `<path>`'s `d` (or bare path data), a `<line>`, a
- * `<polyline>`, a `<polygon>` (closed) and a `<rect>`. A thin `<rect>` is the line down its middle, any other its edge
- * all round. With `isBox`, a `<rect>` is just its two corners. Undefined when it draws nothing.
- */
-function svgShapeLines(svg:string, isBox = false):Vec[][] | undefined {
-	const number = (name:string):number => svgNumberOf(svg, name) ?? 0;
-	const tag = svgTagOf(svg);
-	const read = ():Vec[][] | undefined => {
-		if (tag === 'rect') {
-			const [x, y, [w, h]] = [number('x'), number('y'), svgRectSize(svg)];
-			if (isBox) {
-				return [[[x, y], [x + w, y + h]]];
-			}
-			return drawsArea(svg)
-				? [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]]
-				: [w >= h ? [[x, y + h / 2], [x + w, y + h / 2]] : [[x + w / 2, y], [x + w / 2, y + h]]];
-		}
-		if (tag === 'line') {
-			return [[[number('x1'), number('y1')], [number('x2'), number('y2')]]];
-		}
-		if (tag === 'polyline' || tag === 'polygon') {
-			const values = (/\spoints\s*=\s*["']([^"']*)/.exec(svg)?.[1] ?? '').match(/[-+]?(?:\d+\.?\d*|\.\d+)/g)?.map(Number) ?? [];
-			const points = range(Math.floor(values.length / 2)).map((k) => [values[2 * k]!, values[2 * k + 1]!]);
-			return points.length < 2 ? undefined : [tag === 'polygon' ? [...points, points[0]!] : points];
-		}
-		return svgPathLines(/\sd\s*=\s*(["'])([\s\S]*?)\1/.exec(svg)?.[2] ?? svg);
-	};
-	const lines = read();
-	return lines?.some((line) => line.some((point) => point.some((v) => !Number.isFinite(v)))) ? undefined : lines;
-}
-
-/**
- * The line an SVG shape draws, on the ground in paces (`x` east, `y` south, as an SVG map shows the land). It takes path
- * data, or a `<path>`, `<line>`, `<polyline>`, `<polygon>` or `<rect>` ({@link svgShapeLines}). Gives why when it fails.
+ * The line an SVG shape draws, on the ground in paces (`x` east, `y` south, as an SVG map shows the land), turned, moved
+ * and scaled as its transforms say ({@link readSvgShape}); round the edge, for an area. Gives why when it fails.
  */
 export function svgPathOf(world:HostWorld<unknown>, svg:string):Vec[] | NamingText {
 	const axes = axesOf(world);
-	const lines = svgShapeLines(svg);
 	if (!axes) {
 		return 'this world has no ground to draw svg on';
 	}
-	if (!lines) {
-		return 'svg draws no line: give path data ("M 4 13 L 10 13"), or a <path>, <line>, <polyline> or <rect>';
+	const shape = readSvgShape(svg);
+	if (typeof shape === 'string') {
+		return shape;
 	}
-	return lines.length > 1 ? 'svg draws one line, one M; spawn again for another' : lines[0].map((point) => fromLattice(point, axes));
+	return shape.lines.length > 1 ? 'svg draws one line, one M; spawn again for another' : shape.lines[0]!.map((point) => fromLattice(point, axes));
 }
 
 /** The ground footprint of what is at `pose`, as far as `room` says it reaches each way (less what is put there). */

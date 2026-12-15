@@ -20,6 +20,13 @@ export interface LaidLand {
 	line?:readonly (readonly number[])[];
 }
 
+/** What a scene that builds adds to its maps: the land laid by name, and the land under each wall. */
+export interface BuiltLand {
+	laid:readonly LaidLand[];
+	/** The tile under the wall at `at`, where a wall stands: the wall is drawn as its line, over the land it stands in. */
+	underWall(at:TileCoord):Tile | undefined;
+}
+
 /** The class an SVG map gives a room of the scene. It says the room is a place, not a thing that could be in the way. */
 const PLACE_KIND = 'place-name-nothing-built';
 /** The class an SVG map gives a house. */
@@ -62,7 +69,7 @@ export function landSize(world:DemoWorld):number {
  * not see. Each piece of `land` laid by name, and each wall, is a landmark with its land's kind and its cells, so an
  * SVG map draws that land under its name; a wall built through points is drawn as the line through them.
  */
-export function drawMap(world:DemoWorld, who:string, { from, to, zoom, at }:MapView, land:readonly LaidLand[] = []):MapDrawing | undefined {
+export function drawMap(world:DemoWorld, who:string, { from, to, zoom, at }:MapView, { laid, underWall }:BuiltLand = { laid: [], underWall: () => undefined }):MapDrawing | undefined {
 	const target = at === undefined ? undefined : world.findNamed(at);
 	if (target?.getComponent(HumanBody) && !world.npcCanSee(target)) {
 		return undefined;
@@ -82,16 +89,17 @@ export function drawMap(world:DemoWorld, who:string, { from, to, zoom, at }:MapV
 		if (tile && TERRAIN[tile.def].thin && houses.some((house) => x > house.from[0] && x < house.to[0] && z > house.from[1] && z < house.to[1])) {
 			return HOUSE_WALL_COLOR;
 		}
-		return tile ? tileFill(tile.def, tile.blocked, tile.height) : undefined;
+		const land = tile && (underWall(world.terrain.tileCoordAt(x, z)) ?? tile);
+		return land ? tileFill(land.def, land.blocked, land.height) : undefined;
 	}));
-	const laid = land.map(({ id, tile, cells, line }):Landmark => ({
+	const marks = laid.map(({ id, tile, cells, line }):Landmark => ({
 		id,
 		symbol: symbolFor(id),
 		kind: tileKind(tile.def, tile.blocked, tile.height),
 		spots: cells.map((cell) => world.terrain.tileCenter(cell)).map(({ x, z }) => [x, z]),
 		...line && { line: line.map(([x, z]) => [x!, z!]) },
 	}));
-	return { colors, from: first, to: last, landmarks: [...laid, ...landmarksFor(world, who, zoom >= DETAIL_ZOOM)], kinds: TILE_KINDS };
+	return { colors, from: first, to: last, landmarks: [...marks, ...landmarksFor(world, who, zoom >= DETAIL_ZOOM)], kinds: TILE_KINDS };
 }
 
 /** Two corners of the tiles a house stands on, its walls' tiles included. */
@@ -114,7 +122,7 @@ function landmarksFor(world:DemoWorld, who:string, detail:boolean):Landmark[] {
 	// A room of the scene (a meadow, a crypt hall) is a named place on the ground, nothing built. A house takes up every tile its walls stand on.
 	world.forEachComponent(Interior, (inside, go) => {
 		const id = markName(go);
-		if (id && !out.has(id)) {
+		if (id && !out.has(id) && !inside.sense().isGone) {
 			out.set(id, { id, symbol: symbolFor(id), ...inside.room ? { kind: PLACE_KIND } : { kind: HOUSE_KIND, ...tilesRound(inside) } });
 		}
 	});

@@ -59,6 +59,8 @@ export interface Placement<TEntity> {
 	on?:TEntity;
 	/** The points a kind that `runsThrough` runs through, in order. */
 	path?:readonly Vec[];
+	/** The outline of an area drawn on the map for a kind of ground ({@link ThingLayer.Ground}), closed: the ground it covers is laid, all of it inside. */
+	area?:readonly Vec[];
 	/** The paces `spawn` was given: apart in a formation, or the size of what a game lays by them. */
 	paces?:number;
 }

@@ -17,6 +17,9 @@ import { DemoWorldbuilding } from './DemoWorldbuilding';
 import type { CharacterCtx } from './game-types';
 import { gameWorld } from './game-world';
 import { findObject } from './names';
+import { lookWorld } from './perception';
+import { drawMap } from './map-view';
+import { tileFill } from '../world/tile-fill';
 import { DEMO_LAND, LAND_KINDS, PAVING } from './land-kinds';
 import { planOutskirts } from '../kit/land/land';
 import { spawnRoom } from '../world/spawn';
@@ -206,6 +209,22 @@ describe('DemoWorldbuilding', () => {
 		assert.equal(findObject(world, 'Apple1')!.transform.position.y - findObject(world, 'Chest1')!.transform.position.y, apple, 'on the chest, moving with it');
 	});
 
+	it('works a zone\'s stairs out again as the ground round them changes: none where woods laid by hand close the way down', () => {
+		const { world, craft } = meadow();
+		const plan = new LandPlan({ kinds: { hill: { elevation: 1 } } });
+		const [site] = plan.nearestSites([40, 40], 1);
+		const area = plan.areaOf(plan.zone({ name: 'Knoll', kind: 'hill', size: 'small', at: site!.id }));
+		assert.equal(craft.land(area, plan).ok, true);
+		const stair = tilesIn(area).find((at) => world.terrain.tileAt(at)?.def === 'stairs')!;
+		const below = sidesOf(stair).filter((side) => world.terrain.tileAt(side)!.height < 1 && !world.terrain.tileAt(side)!.blocked);
+		assert.ok(below.length > 0);
+		const woods = below.map(({ tx, tz }, i) => craft.spawn('Woods', `Thicket${i}`, { point: [tx + 0.5, tz + 0.5], asked: {} }, i, { width: 1, depth: 1 }));
+		assert.ok(woods.every((made) => made.ok));
+		assert.notEqual(world.terrain.tileAt(stair)?.def, 'stairs', 'a clifftop where no way leads down');
+		[...woods].reverse().forEach((made) => made.undo!());
+		assert.equal(world.terrain.tileAt(stair)?.def, 'stairs', 'and the stair again once the way is open');
+	});
+
 	it('terraces a peak kind up its rings, with stairs up each step, and draws a tiny one a level', () => {
 		const { world, craft } = meadow();
 		const plan = new LandPlan({ kinds: { hill: { elevation: 2, rise: 'peak' } } });
@@ -364,6 +383,27 @@ describe('DemoWorldbuilding', () => {
 		sea.undo!();
 		assert.equal(world.terrain.tileAtWorld(12.5, -6)?.def, 'wall');
 		field.undo!();
+	});
+
+	it('draws on its map the land under a wall where the wall stands, the wall as its line over it', () => {
+		const { world, craft } = meadow();
+		assert.equal(craft.spawn('Wall', 'Dyke', { point: [8, 4.5], asked: { path: [[2, 4.5], [14, 4.5]] } }, 1, {}).ok, true);
+		assert.equal(world.terrain.tileAtWorld(8.5, 4.5)?.def, 'wall');
+		const drawn = drawMap(world, 'Gamemaster', { from: [0, 0], to: [16, 16], zoom: 1 }, craft.getBuiltLand())!;
+		assert.equal(drawn.colors[4]![8], tileFill('grass', false, 0), 'the meadow it stands in');
+		assert.ok(drawn.landmarks.some((mark) => mark.id === 'Dyke' && mark.line), 'and the wall as its line');
+	});
+
+	it('puts a house taken away back by undo under the ground laid round it since', () => {
+		const { world, craft } = meadow();
+		assert.equal(craft.spawn('House', 'Hut', { point: [8.5, 12.5], facing: [0, 1], asked: {} }, 1, { width: 4, depth: 4 }).ok, true);
+		const grove = craft.spawn('Woods', 'Grove', { point: [4.5, 12.5], asked: {} }, 2, { width: 6, depth: 6 });
+		assert.equal(grove.ok, true, showNamingText(grove.reason ?? ''));
+		const look = ():string => range(6).map((z) => range(10).map((x) => world.terrain.tileAtWorld(x + 1.5, z + 9.5)?.def[0]).join('')).join('|');
+		const was = look();
+		assert.match(was, /f/, 'the woods reach the clearing round the house');
+		craft.remove('Hut').undo!();
+		assert.equal(look(), was);
 	});
 
 	it('spawns any of the kit: a tree drawn with its chunk, a lit brazier, every prop by name', () => {
@@ -577,6 +617,25 @@ describe('DemoWorldbuilding', () => {
 		spawnRoom(world, { name: 'Ford', from: [2, 8], to: [6, 8] });
 		spawnRoom(world, { name: 'Bank', from: [2, 7], to: [6, 8] });
 		assert.deepEqual([craft.isDrowned('Ford'), craft.isDrowned('Bank')], [true, false]);
+	});
+
+	it('lays ground over every cell inside an area drawn on the map, and turns a house drawn turned to face a side', async () => {
+		const { host, world, craft } = meadow();
+		addNamed(world, 'Post', 1.5, 14.5);
+		const { run } = gamemaster(host, craft, 'Post');
+		assert.equal((await run('spawn(Sand, as=Beach, svg="<polygon points=\'2,2 8,2 2,8\'/>")')).status, 'ok');
+		const def = (x:number, z:number):string | undefined => world.terrain.tileAtWorld(x, z)?.def;
+		assert.deepEqual([def(3.5, 3.5), def(4.5, 4.5), def(6.5, 6.5)], ['sand', 'sand', 'grass']);
+		const made = await run('spawn(House, as=Hut, svg="<rect x=\'7\' y=\'11\' width=\'4\' height=\'3\' transform=\'rotate(30 9 12.5)\'/>")');
+		assert.equal(showNamingText(made.reason ?? ''), 'made Hut (turned to face south: a house faces north, south, east or west)');
+	});
+
+	it('leaves a room of the scene that is all under water out of sight', () => {
+		const { world, host } = meadow();
+		spawnRoom(world, { name: 'Ford', from: [2, 8], to: [6, 8] });
+		spawnRoom(world, { name: 'Bank', from: [2, 7], to: [6, 8] });
+		const seen = lookWorld(new GameObject('Gamemaster', 'Gamemaster'), '', host).objects.map((o) => o.id);
+		assert.deepEqual([seen.includes('Ford'), seen.includes('Bank')], [false, true]);
 	});
 
 	it('spawns lights two a step at most, apart, and nothing in the way through a gate', async () => {
