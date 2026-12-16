@@ -27,7 +27,7 @@ import { idsIn, joinTextWithIDs, namedText, namingText, personOf, readTextWithID
 import { RESERVED_TAGS } from '../world/world-types.js';
 import type { Persona } from '../character/Persona.js';
 import type { Goal, Watches } from '../character/character-types.js';
-import type { ArcRunner, Holder } from '../character/arc-runner.js';
+import { Meet, type ArcRunner, type Holder } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import { lawGroup, type Law } from '../arc/laws.js';
 import { arcSteps, eachStep, insteadOf, isArc, stepsBeyond } from '../arc/arc-types.js';
@@ -1140,7 +1140,7 @@ export class Mind<TCtx = unknown> {
 		}
 		else if (rest.length > 0 && enact && this.voice.execute) {
 			const instead = insteadOf(rest);
-			await this.voice.enact(instead ?? rest, undefined, undefined, instead ? 'replace' : 'append');
+			await this.voice.enact(instead ?? rest, undefined, undefined, instead ? Meet.Replace : Meet.Append);
 		}
 		return arc;
 	}

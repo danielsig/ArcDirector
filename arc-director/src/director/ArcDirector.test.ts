@@ -1,6 +1,6 @@
 import { showNamingText } from '../character/text-with-ids.js';
 import { PriorityMindQueue } from '../think/queue.js';
-import { FAILED_ARC_SCORE } from '../think/scheduler.js';
+import { FAILED_ARC_SCORE, ThoughtReason } from '../think/scheduler.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { STOCK_MOVE_VERBS, STOCK_VERBS } from '../arc/stock-verbs.js';
@@ -22,6 +22,7 @@ import { formatSight } from '../perception/sight.js';
 import { formatInventory, InventoryFeature } from '../perception/carrying.js';
 import { parseArc } from '../arc/wire.js';
 import { ArcDirector } from './ArcDirector.js';
+import { Meet } from '../character/arc-runner.js';
 import { ModelRole } from './ModelRole.js';
 import './shortcuts.js';
 import { TalkFeature } from '../mind/TalkFeature.js';
@@ -548,7 +549,7 @@ describe('ArcDirector', () => {
 			.addCharacter('Player', { laws: [{ name: 'greet', watch: 'some(others)', arc: 'go_to(Tom) ; wait(seconds=3) ; go_to(Keep)' }] })
 			.connect();
 		const player = director.character('Player')!;
-		void player.enact(parseArc('go_to(Gate) ; when(some(others)) { say("Hi") }', player.activeVerbs()), undefined, undefined, 'replace');
+		void player.enact(parseArc('go_to(Gate) ; when(some(others)) { say("Hi") }', player.activeVerbs()), undefined, undefined, Meet.Replace);
 		const tick = async (n:number):Promise<void> => {
 			for (let i = 0; i < n; i++) {
 				director.tick(1);
@@ -679,7 +680,7 @@ describe('ArcDirector', () => {
 		const { director, tick, at, calls, player, near } = await timedDirector({ watch: 0, think: 0 });
 		tick(1);
 		let waited:ArcResult | undefined;
-		void player.enact(parseArc('wait(seconds=1)', player.activeVerbs()), undefined, undefined, 'replace').then((result) => {
+		void player.enact(parseArc('wait(seconds=1)', player.activeVerbs()), undefined, undefined, Meet.Replace).then((result) => {
 			waited = result;
 		});
 		near(true);
@@ -697,7 +698,7 @@ describe('ArcDirector', () => {
 	it('ends a step on its until at the next watch, not on the tick it came true', async () => {
 		const { director, tick, player, near } = await timedDirector({ watch: 0.2 });
 		let done = false;
-		void player.enact(parseArc('wait(until=some(others))', player.activeVerbs()), undefined, undefined, 'replace').then(() => {
+		void player.enact(parseArc('wait(until=some(others))', player.activeVerbs()), undefined, undefined, Meet.Replace).then(() => {
 			done = true;
 		});
 		const at:{ [id:string]:boolean } = {};
@@ -725,7 +726,7 @@ describe('ArcDirector', () => {
 		const player = director.character('Player')!;
 		const run = async (arc:string, openAt:number):Promise<ArcResult> => {
 			open = false;
-			const running = player.enact(parseArc(arc, player.activeVerbs()), undefined, undefined, 'replace');
+			const running = player.enact(parseArc(arc, player.activeVerbs()), undefined, undefined, Meet.Replace);
 			for (let t = 1; t <= 6; t++) {
 				open = t >= openAt;
 				director.tick(1);
@@ -1254,7 +1255,7 @@ describe('ArcDirector', () => {
 	it('thinks once more for what called it when its reply never read, though its host lets only that reason through', async () => {
 		const prompts:string[] = [];
 		const director = await new ArcDirector<Ctx>()
-			.withPriorityMindQueue({ processInterval: 0, mayThink: ({ reason }) => reason === 'major' })
+			.withPriorityMindQueue({ processInterval: 0, mayThink: ({ reason }) => reason === ThoughtReason.Major })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: (req) => {
 				prompts.push(String(req.messages.at(-1)?.content));
@@ -2381,7 +2382,7 @@ describe('a reply merged into the program under way', () => {
 				await sleep(5);
 			}
 		};
-		const reply = (text:string):Promise<ArcResult> => player.enact(parseArc(text, player.activeVerbs()), undefined, undefined, 'append');
+		const reply = (text:string):Promise<ArcResult> => player.enact(parseArc(text, player.activeVerbs()), undefined, undefined, Meet.Append);
 		return { director, player, calls, tick, reply };
 	};
 
@@ -2482,14 +2483,14 @@ describe('a reply merged into the program under way', () => {
 				stream.update(steps.slice(0, j));
 			}
 			const rest = stream.finish(steps);
-			await (Array.isArray(rest) ? player.enact(rest, undefined, undefined, 'append') : rest);
+			await (Array.isArray(rest) ? player.enact(rest, undefined, undefined, Meet.Append) : rest);
 		};
 		void player.enact(parseArc('follow(Tom, within=100)', player.activeVerbs()));
 		await tick(2);
 		await streamed('follow(Tom, within=100) && say("Torches")');
 		await tick(1);
 		assert.deepEqual(calls, ['follow Tom', 'say Torches'], 'the line at once, the follow never begun again');
-		void player.enact(parseArc('wander(seconds=100) && go_to(Well)', player.activeVerbs()), undefined, undefined, 'replace');
+		void player.enact(parseArc('wander(seconds=100) && go_to(Well)', player.activeVerbs()), undefined, undefined, Meet.Replace);
 		await tick(2);
 		await streamed('go_to(Well) while say("Cold") && wait(seconds=1)');
 		assert.deepEqual(verbsOf(player), ['wander', 'go_to', 'wait'], 'one go_to');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MODEL_TIERS, type ReasoningOff } from './models.js';
+import { MODEL_TIERS, ReasoningOff } from './models.js';
 import { HttpProvider, loadConfigFits, parseChatTimings, type ModelSettings } from './http.js';
 import { lmStudioConfig } from './presets.js';
 import { cleanReasoning, loops, stripTemplateTokens } from './wire-formats.js';
@@ -14,7 +14,7 @@ function idWithReasoningOff(mode:ReasoningOff):string {
 	if (row) {
 		return row.id;
 	}
-	assert.equal(mode, 'no_think');
+	assert.equal(mode, ReasoningOff.NoThink);
 	return 'qwen3.8-27b';
 }
 
@@ -154,7 +154,7 @@ describe('HttpProvider reasoning', () => {
 	});
 
 	it('reasoning-off no_think prefixes /no_think and prefills', async () => {
-		const model = idWithReasoningOff('no_think');
+		const model = idWithReasoningOff(ReasoningOff.NoThink);
 		const body = await captureBody({ maxTokens: 384 }, model);
 		assert.equal(body['enable_thinking'], false);
 		const messages = body.messages as Array<{ role?:string; content?:string }>;
@@ -168,7 +168,7 @@ describe('HttpProvider reasoning', () => {
 	it('reports the prepared body before the HTTP send', async () => {
 		const order:string[] = [];
 		let logged:{ [key:string]:unknown } | undefined;
-		const model = idWithReasoningOff('strength');
+		const model = idWithReasoningOff(ReasoningOff.Strength);
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
 			fetch: async (input, init) => {
@@ -212,7 +212,7 @@ describe('HttpProvider reasoning', () => {
 			}), { status: 200 }),
 		});
 		const res = await provider.chat({
-			model: idWithReasoningOff('no_think'),
+			model: idWithReasoningOff(ReasoningOff.NoThink),
 			messages: [{ role: 'user', content: 'pong' }],
 		});
 		assert.equal(res.content, undefined);
@@ -232,7 +232,7 @@ describe('HttpProvider reasoning', () => {
 			}), { status: 200 }),
 		});
 		const res = await provider.chat({
-			model: idWithReasoningOff('no_think'),
+			model: idWithReasoningOff(ReasoningOff.NoThink),
 			messages: [{ role: 'user', content: 'pong' }],
 		});
 		assert.equal(res.content, '{"head":{"verb":"wait","args":{"seconds":1}}}');
@@ -242,13 +242,13 @@ describe('HttpProvider reasoning', () => {
 		const body = await captureBody({
 			enableReasoning: true,
 			maxTokens: 384,
-		}, idWithReasoningOff('no_think'));
+		}, idWithReasoningOff(ReasoningOff.NoThink));
 		assert.equal(body['enable_thinking'], true);
 		assert.deepEqual(body['chat_template_kwargs'], { enable_thinking: true });
 	});
 
 	it('asks an unlisted model for its default effort, or none, rather than leaving it out', async () => {
-		const model = idWithReasoningOff('strength');
+		const model = idWithReasoningOff(ReasoningOff.Strength);
 		const body = await captureBody({
 			enableReasoning: true,
 			maxTokens: 384,
@@ -258,7 +258,7 @@ describe('HttpProvider reasoning', () => {
 	});
 
 	it('sends reasoning low when the listed model allows low', async () => {
-		const model = idWithReasoningOff('strength');
+		const model = idWithReasoningOff(ReasoningOff.Strength);
 		const body = await captureBody({
 			enableReasoning: true,
 			maxTokens: 384,
@@ -270,7 +270,7 @@ describe('HttpProvider reasoning', () => {
 	});
 
 	it('sends reasoning off when reasoning is off and off is allowed', async () => {
-		const model = idWithReasoningOff('strength');
+		const model = idWithReasoningOff(ReasoningOff.Strength);
 		const body = await captureBody({
 			maxTokens: 384,
 		}, model, catalogWithReasoning(model, ['off', 'on', 'low', 'medium', 'high']));
@@ -281,7 +281,7 @@ describe('HttpProvider reasoning', () => {
 	});
 
 	it('does not prefill when reasoning is on', async () => {
-		const model = idWithReasoningOff('strength');
+		const model = idWithReasoningOff(ReasoningOff.Strength);
 		const body = await captureBody({
 			enableReasoning: true,
 			maxTokens: 384,
@@ -292,7 +292,7 @@ describe('HttpProvider reasoning', () => {
 	});
 
 	it('turns reasoning off for one request even when the provider has it on', async () => {
-		const model = idWithReasoningOff('strength');
+		const model = idWithReasoningOff(ReasoningOff.Strength);
 		const body = await captureBody({
 			enableReasoning: true,
 			maxTokens: 384,
@@ -306,7 +306,7 @@ describe('HttpProvider reasoning', () => {
 	it('uses the Harmony to=user prefill from applyPromptTemplate', async () => {
 		clearAssistantReasoningCache();
 		const header = '<|start|>assistant to=user<|channel|>final<|message|>';
-		const model = idWithReasoningOff('strength');
+		const model = idWithReasoningOff(ReasoningOff.Strength);
 		const body = await captureBody({
 			applyPromptTemplate: async (messages) => {
 				const marked = messages.at(-1)?.role === 'assistant' ? PREFILL_MARKER : '';
@@ -413,7 +413,7 @@ describe('HttpProvider reasoning', () => {
 			},
 		});
 		await provider.chat({
-			model: idWithReasoningOff('no_think'),
+			model: idWithReasoningOff(ReasoningOff.NoThink),
 			messages: [{
 				role: 'user',
 				content: [
@@ -1404,7 +1404,7 @@ describe('response format', () => {
 	});
 
 	it('skips the reasoning prefill when a schema grammar would have to accept it', async () => {
-		const model = idWithReasoningOff('no_think');
+		const model = idWithReasoningOff(ReasoningOff.NoThink);
 		const body = await captureBody({}, model, undefined, { responseFormat: format });
 		const messages = body.messages as Array<{ role?:string; content?:string }>;
 		assert.equal(messages.at(-1)?.role, 'user');

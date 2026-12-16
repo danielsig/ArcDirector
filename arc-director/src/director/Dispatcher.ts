@@ -19,7 +19,7 @@ import { Collective } from '../collective/Collective.js';
 import { namingText, parseTextWithIDs, showNamingText, type NamingText } from '../character/text-with-ids.js';
 import { evaluateWho, idsInVal, noUnitReason } from '../collective/who.js';
 import { catalogEntities, evaluate, sentenceWords } from '../expr/eval.js';
-import { ABSENT, SampleCache, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
+import { ABSENT, SampleCache, ScoldReason, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
 import { lambdaParams, lex } from '../expr/lex.js';
 import { internalsOf } from '../internals.js';
 import { mapExpr, namesOf } from '../mind/ids.js';
@@ -729,7 +729,7 @@ export class Dispatcher<TCtx> {
 			return broken;
 		}
 		const { error } = evaluate(expr, catalog);
-		if (error?.reason === 'fieldCall' || error?.reason === 'misuse') {
+		if (error?.reason === ScoldReason.FieldCall || error?.reason === ScoldReason.Misuse) {
 			return error.message;
 		}
 		const toks = lex(expr);

@@ -1,5 +1,5 @@
 import type { GameObject } from '@arc-director/kindling';
-import { Character, DEFAULT_VERB_INSTRUCTIONS, type CharacterSpec, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type StandingChoice } from 'arc-director';
+import { Character, DEFAULT_VERB_INSTRUCTIONS, ThoughtReason, type CharacterSpec, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type StandingChoice } from 'arc-director';
 import { mapValues } from 'arc-director/utils';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { Celebrating, Vitals, idOf } from '../../engine/components';
@@ -423,7 +423,7 @@ A captain writes orders the squad keeps following, who to hit and who stays back
 
 If a captain dies, someone else in the squad takes over. It ends when one squad is gone.`,
 	// Once it is won only being spoken to or given something wakes a mind: a line ending must not lead to the next line.
-	hooks: { tick: tickFight, goals, mayThink: (h, m, reason) => !h.sceneState().bargainDone || reason === 'watch' },
+	hooks: { tick: tickFight, goals, mayThink: (h, m, reason) => !h.sceneState().bargainDone || reason === ThoughtReason.Watch },
 	direct: (host, director) => director
 		// A captain stays where its doctrine and its own laws keep it: a line to its units reaches those in earshot.
 		.withWorldVerbs({ groupWalk: (character) => character.collective?.commander !== character })

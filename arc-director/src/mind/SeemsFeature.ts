@@ -1,7 +1,7 @@
 import type { ArcRunner } from '../character/arc-runner.js';
 import { showNamingText } from '../character/text-with-ids.js';
 import { evaluate, textOf } from '../expr/eval.js';
-import { entityName, ExprError, type EvalCtx, type ExprVal } from '../expr/expr-types.js';
+import { entityName, ExprError, ScoldReason, type EvalCtx, type ExprVal } from '../expr/expr-types.js';
 import { fillTextHoles, needsFilling } from '../expr/holes.js';
 import { internalsOf } from '../internals.js';
 import { sightTier } from '../perception/sight.js';
@@ -67,7 +67,7 @@ export class SeemsFeature<TCtx = unknown> extends Feature<TCtx> {
 		};
 		const question = (args.length >= 2 ? `${text(args[0])} seems ${text(args[1])}` : text(args[0])).trim();
 		if (!question) {
-			throw new ExprError('seems asks something: seems(Cliff, "too high to climb") or seems("Bob can\'t climb Cliff")', 'misuse');
+			throw new ExprError('seems asks something: seems(Cliff, "too high to climb") or seems("Bob can\'t climb Cliff")', ScoldReason.Misuse);
 		}
 		const named = new Map<string, string>();
 		for (const word of question.match(/\b[A-Z][A-Za-z0-9]*\b/g) ?? []) {

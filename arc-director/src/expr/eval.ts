@@ -14,6 +14,7 @@ import {
 	LIST_CAP,
 	leftoverEnglishHint,
 	needleMatch,
+	ScoldReason,
 	type Ast,
 	type Catalog,
 	type EvalCtx,
@@ -181,7 +182,7 @@ function asEntity(v:ExprVal):ExprEntity | undefined {
 
 /** `fn` was not given a list. A value that is not there now may be one later; anything else never will. */
 function needsList(fn:string, arg:ExprVal | undefined):ExprError {
-	return new ExprError(`${fn} needs a list`, !arg || arg.kind === 'absent' ? 'typeError' : 'misuse');
+	return new ExprError(`${fn} needs a list`, !arg || arg.kind === 'absent' ? ScoldReason.TypeError : ScoldReason.Misuse);
 }
 
 function asList(v:ExprVal):ExprVal[] | undefined {
@@ -243,15 +244,15 @@ function fieldOf(recv:ExprVal, name:string, ctx:EvalCtx):ExprVal {
 			};
 		}
 		if (ctx.catalog.fns.has(name)) {
-			throw new ExprError(`'${name}' needs a call`, 'fieldCall');
+			throw new ExprError(`'${name}' needs a call`, ScoldReason.FieldCall);
 		}
 		if (recv.value.sealed) {
-			throw new ExprError(`no value '${name}': it has ${Object.keys(recv.value.fields ?? {}).join(', ')}`, 'misuse');
+			throw new ExprError(`no value '${name}': it has ${Object.keys(recv.value.fields ?? {}).join(', ')}`, ScoldReason.Misuse);
 		}
 		return ABSENT;
 	}
 	if (recv.kind === 'list' && ctx.catalog.fns.has(name)) {
-		throw new ExprError(`'${name}' needs a call`, 'fieldCall');
+		throw new ExprError(`'${name}' needs a call`, ScoldReason.FieldCall);
 	}
 	return ABSENT;
 }
@@ -448,7 +449,7 @@ function evalAst(ast:Ast, ctx:EvalCtx):ExprVal {
 			if (callee.kind === 'absent') {
 				throw new ExprError('unbound call');
 			}
-			throw new ExprError('not a function', 'misuse');
+			throw new ExprError('not a function', ScoldReason.Misuse);
 		}
 		case 'sentence': {
 			const out = sentenceCall(ast, ctx);
@@ -603,7 +604,7 @@ function logic(op:'&&' | '||', l:ExprVal, r:ExprVal):ExprVal {
 	const lb = left.kind === 'bool';
 	const rb = right.kind === 'bool';
 	if (lb !== rb) {
-		throw new ExprError('mixed && / ||', 'misuse');
+		throw new ExprError('mixed && / ||', ScoldReason.Misuse);
 	}
 	if (lb && rb) {
 		const a = (left as { kind:'bool'; value:boolean }).value;
@@ -924,7 +925,7 @@ export function evaluate(expr:string, catalog:Catalog, env:ReadonlyMap<string, E
 		const ctx:EvalCtx = { catalog, env: new Map(env), nodes: 0 };
 		const value = evalAst(ast, ctx);
 		if (value.kind === 'list' && value.value.length > (catalog.listCap ?? LIST_CAP)) {
-			throw new ExprError('list cap', 'capTie');
+			throw new ExprError('list cap', ScoldReason.CapTie);
 		}
 		return { value };
 	}

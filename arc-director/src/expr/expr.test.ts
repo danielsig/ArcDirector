@@ -9,6 +9,7 @@ import {
 	FACING_COS,
 	leftoverFilterHint,
 	SampleCache,
+	ScoldReason,
 	stringifyVal,
 	watchScore,
 	type ExprEntity,
@@ -676,8 +677,8 @@ describe('watchScore', () => {
 		assert.equal(watchScore({ kind: 'number', value: 0.2 }).score, 0.2);
 		const over = watchScore({ kind: 'number', value: 4 });
 		assert.equal(over.score, 1);
-		assert.equal(over.scold, 'rawOverOne');
-		assert.equal(watchScore({ kind: 'list', value: [] }).scold, 'typeError');
+		assert.equal(over.scold, ScoldReason.RawOverOne);
+		assert.equal(watchScore({ kind: 'list', value: [] }).scold, ScoldReason.TypeError);
 	});
 });
 

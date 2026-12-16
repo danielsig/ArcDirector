@@ -6,6 +6,7 @@ import { Feature, type FeatureTick } from '../director/Feature.js';
 import { internalsOf } from '../internals.js';
 import type { MindSettings } from '../mind/mind.js';
 import { defined } from '../utils/collections.js';
+import { ThoughtReason } from '../think/scheduler.js';
 
 /** What `withOwnMind`'s `when` is asked, as `by` starts `verb` on `character`, one of a collective's characters. */
 export type OwnMindCase<TCtx = unknown> = { by:ArcRunner<TCtx>; character:Character<TCtx>; verb:string; step:Step };
@@ -59,7 +60,7 @@ export class OwnMindFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override afterMoves({ now }:FeatureTick):void {
 		const own = this.director.characters().filter((character) => character.collective && character.thinksForItself);
 		// Its reply to whoever named it may wait for a model slot: it stays for that.
-		const thinking = (id:string):boolean => this.director.queue.isThinking(id) || internalsOf(this.director).thoughtDue(id, 'rethink');
+		const thinking = (id:string):boolean => this.director.queue.isThinking(id) || internalsOf(this.director).thoughtDue(id, ThoughtReason.Rethink);
 		const named = new Map(own.map((character) => [character.id, this._named.get(character.id) ?? now]));
 		this._named.clear();
 		for (const character of own) {

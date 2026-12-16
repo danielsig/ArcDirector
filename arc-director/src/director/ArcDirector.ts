@@ -21,7 +21,7 @@ import { sectionsOf, type PromptSections } from './prompt-sections.js';
 import { ABSENT, ExprError, SampleCache, type Catalog, type NativeFn, type Stringifiers } from '../expr/expr-types.js';
 import { evaluateWho, lawMatches } from '../collective/who.js';
 import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcSession, type LastChoice } from '../arc/run.js';
-import { PriorityMindQueue, type MindQueue, type ThoughtReason, type ThoughtRow } from '../think/queue.js';
+import { PriorityMindQueue, type MindQueue, ThoughtReason, type ThoughtRow } from '../think/queue.js';
 import { callEach, type ArcRunnerSpec, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type RunnerCall, type VerbHandler } from './director-types.js';
 import { ModelRegistry, type LiveModel } from './model-registry.js';
 import { ModelRole } from './ModelRole.js';
@@ -1280,7 +1280,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		if (!this._queue.hasThoughtOnce(mindID)) {
 			return false;
 		}
-		return (this._queue.isThinking(mindID) && !this._rethinks.has(mindID)) || this.thoughtDue(mindID, 'rethink');
+		return (this._queue.isThinking(mindID) && !this._rethinks.has(mindID)) || this.thoughtDue(mindID, ThoughtReason.Rethink);
 	}
 
 	/**
@@ -1325,7 +1325,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			return;
 		}
 		// A rethink may wake a mind only while what remains of its program has an impact below its `rethinkingThreshold`, least impact first.
-		const impact = new Map(this._readyThought.filter((row) => row.reason === 'rethink').map((row) => [row, this.mindByID(row.mindID)?.voice.impact() ?? 0]));
+		const impact = new Map(this._readyThought.filter((row) => row.reason === ThoughtReason.Rethink).map((row) => [row, this.mindByID(row.mindID)?.voice.impact() ?? 0]));
 		const score = (row:ThoughtRow):number => queue.rankScore(row.mindID, row.score * (1 - (impact.get(row) ?? 0)));
 		this._readyThought.sort((a, b) => score(b) - score(a) || (this.mindByID(b.mindID)?.setting('rank') ?? 0) - (this.mindByID(a.mindID)?.setting('rank') ?? 0));
 		const held:ThoughtRow[] = [];
@@ -1339,7 +1339,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 				continue;
 			}
 			queue.drop(row.mindID);
-			this._rethinks[row.reason === 'rethink' ? 'add' : 'delete'](row.mindID);
+			this._rethinks[row.reason === ThoughtReason.Rethink ? 'add' : 'delete'](row.mindID);
 			this.fireThought(mind, now, row, score(row));
 		}
 		this._readyThought.length = 0;

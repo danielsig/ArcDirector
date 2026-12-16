@@ -1,4 +1,4 @@
-import { AST_CAP, ABSENT, ExprError, type Ast, type ExprVal } from './expr-types.js';
+import { AST_CAP, ABSENT, ExprError, ScoldReason, type Ast, type ExprVal } from './expr-types.js';
 import { lexAt, METERS_HINT, type Tok, type TokKind } from './lex.js';
 
 /**
@@ -988,7 +988,7 @@ export function parse(src:string):ParseResult {
 	const p = new Parser(src, NO_VERBS);
 	const syntax = p.expression();
 	if (p.nodes > AST_CAP) {
-		throw new ExprError('expression too large', 'capTie');
+		throw new ExprError('expression too large', ScoldReason.CapTie);
 	}
 	const result = { ast: toAst(syntax), nodes: p.nodes };
 	if (cache.size > 256) {

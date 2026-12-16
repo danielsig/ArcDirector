@@ -1,5 +1,5 @@
 import { clamp } from '../utils/numbers.js';
-import { DEFAULT_TRUE_SCORE, isTruthy, type ExprVal, type ScoldReason } from './expr-types.js';
+import { DEFAULT_TRUE_SCORE, isTruthy, ScoldReason, type ExprVal } from './expr-types.js';
 
 export function clampTrueScore(n:number | undefined):number {
 	if (n === undefined || !Number.isFinite(n) || n <= 0 || n > 1) {
@@ -18,12 +18,12 @@ export function watchScore(value:ExprVal, trueScore = DEFAULT_TRUE_SCORE):{ scor
 	}
 	if (value.kind === 'number') {
 		if (!Number.isFinite(value.value)) {
-			return { score: 0, scold: 'typeError' };
+			return { score: 0, scold: ScoldReason.TypeError };
 		}
 		if (value.value > 1) {
-			return { score: 1, scold: 'rawOverOne' };
+			return { score: 1, scold: ScoldReason.RawOverOne };
 		}
 		return { score: clamp(value.value, 0, 1) };
 	}
-	return { score: 0, scold: 'typeError' };
+	return { score: 0, scold: ScoldReason.TypeError };
 }

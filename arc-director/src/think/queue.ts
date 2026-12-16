@@ -55,7 +55,7 @@ export {
 	type MayThink,
 	type MindQueue,
 	type MindQueueOpts,
-	type ThoughtReason,
+	ThoughtReason,
 	type ThoughtRow,
 } from './scheduler.js';
 export { SimpleMindQueue, type SimpleMindQueueOpts } from './SimpleMindQueue.js';

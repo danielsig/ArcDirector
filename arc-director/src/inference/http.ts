@@ -9,6 +9,7 @@ import {
 	pickReasoningOption,
 	reasoningOffMode,
 	reasoningTagsOf,
+	ReasoningOff,
 	type ModelInfo,
 	type ReasoningOption,
 } from './models.js';
@@ -801,7 +802,7 @@ export class HttpProvider implements InferenceProvider {
 			return messages;
 		}
 		const off = reasoningOffMode(req.model);
-		if (off === 'no_think') {
+		if (off === ReasoningOff.NoThink) {
 			messages = withoutReasoning(messages);
 		}
 		if (grammar) {
@@ -875,7 +876,7 @@ export class HttpProvider implements InferenceProvider {
 	private wireAsk(req:ChatRequest):WireAsk {
 		const reasoningOn = this.reasoningOn(req);
 		const prefer = reasoningOn ? this.settingsOf(req.model).reasoningEffort ?? this._reasoningEffort : undefined;
-		const noThink = reasoningOffMode(req.model) === 'no_think';
+		const noThink = reasoningOffMode(req.model) === ReasoningOff.NoThink;
 		return {
 			reasoning: pickReasoningOption(findModel(this._catalog, req.model)?.reasoning?.allowed, reasoningOn, prefer),
 			templateReasoning: !noThink ? undefined : reasoningOn ? (isReasoningModel(req.model) || undefined) : false,

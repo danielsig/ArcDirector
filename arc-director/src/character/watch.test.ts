@@ -7,6 +7,7 @@ import {
 	evaluate,
 	observeExpr,
 	SampleCache,
+	ScoldReason,
 	stringifyVal,
 	type Catalog,
 	type ExprEntity,
@@ -303,7 +304,7 @@ describe('agent watches', () => {
 	it('scold on Player.isNear does not fire on unary isNear(Player)', () => {
 		const { cat } = hostAt(5);
 		assert.ok(evaluate('Player.isNear', cat).error);
-		assert.equal(evaluate('Player.isNear', cat).error?.reason, 'fieldCall');
+		assert.equal(evaluate('Player.isNear', cat).error?.reason, ScoldReason.FieldCall);
 		assert.equal(evaluate('isNear(Player)', cat).error, undefined);
 	});
 });

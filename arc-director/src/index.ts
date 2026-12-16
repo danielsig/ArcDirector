@@ -23,7 +23,7 @@ export {
 	PREFERRED_MODELS, MODEL_TIERS, asModelList, fetchModelCatalog, isEmbeddingModel, isLoadedModel, isReasoningModel,
 	isVisionModel, reasoningOffMode, pickReasoningOption, modelGrade, isDecisionModel, isEncoderModel, findModel,
 	pickSingleChatModel, modelIDsMatch, recommendedSampling, trainedOnArcDirector, type ModelInfo, type ModelTier,
-	type ReasoningOff, type ReasoningOption, REASONING_OPTIONS,
+	ReasoningOff, type ReasoningOption, REASONING_OPTIONS,
 } from './inference/models.js';
 export {
 	lmStudioConfig, ollamaConfig, LM_STUDIO_URL, OLLAMA_URL, Http, LMStudio, Ollama, type HttpConfig,
@@ -62,7 +62,7 @@ export { GOAL_PINNED_THOUGHTS, TUNE_VERB, type Identity, type Watches } from './
 export { Knows, KNOWS_ALL, NameBook, STRANGER, type Heard, type NameBookJSON, type Naming } from './character/NameBook.js';
 export type { TextSegment } from './character/text-with-ids.js';
 export { Persona, type PersonaJSON, type PersonaSpec } from './character/Persona.js';
-export { ArcRunner, type ArcRunnerJSON, type Holder, type ProgramMark, type ProgramState, type RunnerDeps, type RunnerOptions } from './character/arc-runner.js';
+export { ArcRunner, Meet, type ArcRunnerJSON, type Holder, type ProgramMark, type ProgramState, type RunnerDeps, type RunnerOptions } from './character/arc-runner.js';
 export { Character, type CharacterJSON, type CharacterOptions } from './character/Character.js';
 export { Gamemaster, GAMEMASTER_PRECEDENCE, type GamemasterJSON, type GamemasterOptions } from './character/Gamemaster.js';
 export { goTo, goToPoint, isByCharacter } from './director/calls.js';
@@ -90,7 +90,7 @@ export {
 } from './mind/talk.js';
 
 export {
-	evaluate, parse, dummyEntity, watchScore, ExprError, DEFAULT_TRUE_SCORE, type Catalog, type EvalResult,
+	evaluate, parse, dummyEntity, watchScore, ExprError, ScoldReason, DEFAULT_TRUE_SCORE, type Catalog, type EvalResult,
 	type StringifierKind, type Stringifiers,
 } from './expr/index.js';
 export {

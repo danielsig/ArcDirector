@@ -9,6 +9,7 @@ import { compact, defined, getOrAdd, range, uniq } from '../utils/collections.js
 import { JudgeCase } from './JudgeCase.js';
 import type { JudgeAsk, JudgeOptions, JudgeToolSpec } from './judge-types.js';
 import { judgeVerbs, type JudgeVerb } from './judge-verbs.js';
+import { ThoughtReason } from '../think/scheduler.js';
 
 /** One thing a judge asked a runner to do, not yet seen done: what, and where. */
 export interface OpenFix {
@@ -153,7 +154,7 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 	/** Whether `runner` is at rest: running nothing, and neither thinking nor due to think but for a rethink. */
 	protected isAtRest(runner:ArcRunner<TCtx>):boolean {
 		const mindID = runner.mind?.id ?? runner.id;
-		return !runner.busy && !this.director.queue.isThinking(mindID) && !internalsOf(this.director).thoughtDue(mindID, 'rethink');
+		return !runner.busy && !this.director.queue.isThinking(mindID) && !internalsOf(this.director).thoughtDue(mindID, ThoughtReason.Rethink);
 	}
 
 	/** All the director's judge features, of every kind. */

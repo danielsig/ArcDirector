@@ -3,7 +3,10 @@ import { loadedCopies, readLoadConfig, type HttpLoadConfig } from './load-config
 import type { Sampling } from './provider.js';
 import { maxBy } from '../utils/collections.js';
 
-export type ReasoningOff = 'no_think' | 'strength';
+export enum ReasoningOff {
+	NoThink = 'no_think',
+	Strength = 'strength',
+}
 
 export type ModelTier = {
 	id:string;
@@ -15,11 +18,11 @@ export type ModelTier = {
 /** Reasoning-off hints. Not a model preference; `modelGrade` picks the default. */
 export const MODEL_TIERS:ModelTier[] = [
 	/** Harmony reasoning-off. Not chosen unless a catalog id contains this string. */
-	{ id: 'harmony/think-off', reasoning: true, reasoningOff: 'strength' },
+	{ id: 'harmony/think-off', reasoning: true, reasoningOff: ReasoningOff.Strength },
 ];
 
 export const PREFERRED_MODELS = MODEL_TIERS
-	.filter((t) => t.reasoningOff !== 'strength')
+	.filter((t) => t.reasoningOff !== ReasoningOff.Strength)
 	.map((t) => t.id);
 
 /** Public LM Studio reasoning settings. Sending any other value errors. */
@@ -92,20 +95,20 @@ export function isReasoningModel(id:string):boolean {
 	if (matchingTier(id)?.reasoning === true) {
 		return true;
 	}
-	return reasoningOffMode(id) === 'no_think';
+	return reasoningOffMode(id) === ReasoningOff.NoThink;
 }
 
 export function reasoningOffMode(id:string):ReasoningOff | undefined {
 	const row = matchingTier(id);
 	if (row?.reasoning) {
-		return row.reasoningOff ?? 'no_think';
+		return row.reasoningOff ?? ReasoningOff.NoThink;
 	}
 	if (row) {
 		return undefined;
 	}
 	// Hybrid Qwen3 takes /no_think; its Instruct and Thinking splits (2507 on) never or always think, and ignore it.
 	if (/qwen3|qwq/i.test(id) && !/instruct|thinking/i.test(id)) {
-		return 'no_think';
+		return ReasoningOff.NoThink;
 	}
 	return undefined;
 }

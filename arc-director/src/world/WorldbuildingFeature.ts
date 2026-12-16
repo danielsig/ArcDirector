@@ -531,11 +531,13 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const [as, kind] = [str(args.as as JsonValue), String(args.kind)];
 		return verb === 'dig' || verb === 'zone'
 			? args.name === name
-			: verb === 'copy'
-				? (as ? as === name : base === String(args.thing).replace(/\d+$/, ''))
-				: verb === 'spawn' && (name === kind || str(args.group as JsonValue) === name || (as
-					? as === name || (base === as && Number(args.count) > 1)
-					: base === kind || base === `${String(args.in)}${kind}`));
+			: verb === 'lay'
+				? as === name
+				: verb === 'copy'
+					? (as ? as === name : base === String(args.thing).replace(/\d+$/, ''))
+					: verb === 'spawn' && (name === kind || str(args.group as JsonValue) === name || (as
+						? as === name || (base === as && Number(args.count) > 1)
+						: base === kind || base === `${String(args.in)}${kind}`));
 	}
 
 	/** A builder commands whom `spawn` made. */
@@ -1961,8 +1963,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const spacing = internalsOf(this.director).worldVerbs.crowd?.spacing ?? 1;
 		return {
 			spacing,
-			pathOf: (id) => this.madeSteps().get(id)?.path,
-			halfWidthOf: (id) => (this.madeSteps().get(id)?.path ? halfWidthOf(this._host.getKinds?.()[this.kindOfMade(id) ?? '']) : undefined),
+			pathOf: (id) => this.madeSteps().get(id)?.path ?? this._land?.pathOf(id),
+			halfWidthOf: (id) => (this.madeSteps().get(id)?.path ? halfWidthOf(this._host.getKinds?.()[this.kindOfMade(id) ?? '']) : this._land?.halfWidthOf(id)),
 			shapesOf: (id) => {
 				const entity = world.find(id);
 				const own = entity === undefined ? undefined : world.geometry?.getShapes?.(entity);
@@ -2308,7 +2310,7 @@ function actOf(step:BuildStep):string {
 		case 'zone':
 			return `laid out ${String(args.name)}`;
 		case 'lay':
-			return `made a ${String(args.kind)} from ${String(args.a)} to ${String(args.b)}`;
+			return `made ${str(args.as) ?? 'a line'}, a ${String(args.kind)} from ${String(args.a)} to ${String(args.b)}`;
 		case 'furnish':
 			return `furnished ${placesOf(args).join(', ')}${args.part === undefined ? '' : ` ${String(args.part)}`}`;
 		case 'clear':

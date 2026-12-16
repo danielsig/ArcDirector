@@ -8,11 +8,17 @@ export const DEFAULT_TRUE_SCORE = 0.51;
 export const DEFAULT_EPSILON = 0.05;
 export const FACING_COS = 0.70710678118;
 
-export type ScoldReason = 'typeError' | 'rawOverOne' | 'capTie' | 'fieldCall' | 'misuse';
+export enum ScoldReason {
+	TypeError = 'typeError',
+	RawOverOne = 'rawOverOne',
+	CapTie = 'capTie',
+	FieldCall = 'fieldCall',
+	Misuse = 'misuse',
+}
 
 export class ExprError extends Error {
 	public readonly reason:ScoldReason;
-	constructor(message:string, reason:ScoldReason = 'typeError') {
+	constructor(message:string, reason:ScoldReason = ScoldReason.TypeError) {
 		super(message);
 		this.name = 'ExprError';
 		this.reason = reason;
@@ -346,7 +352,7 @@ export function leftoverFilterHint(expr:string, entities:ExprEntity[]):string | 
 
 export function capList(items:ExprVal[], cap = LIST_CAP):ExprVal {
 	if (items.length > cap) {
-		throw new ExprError('list cap', 'capTie');
+		throw new ExprError('list cap', ScoldReason.CapTie);
 	}
 	return { kind: 'list', value: items };
 }

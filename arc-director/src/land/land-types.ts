@@ -131,6 +131,8 @@ export interface LaidLine {
 	from:string;
 	to:string;
 	points:readonly Vec[];
+	/** The name it goes by, a place things are put by or along. */
+	name?:string;
 }
 
 /**

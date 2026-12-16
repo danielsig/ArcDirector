@@ -24,7 +24,13 @@ export type WatchCatalogs = { get(mindID:string):Catalog | readonly Catalog[] | 
  * Arc ended. `rethink`: the timer that asks it to rethink what it is doing, which wakes it only while its program has
  * little impact.
  */
-export type ThoughtReason = 'start' | 'watch' | 'major' | 'arc' | 'rethink';
+export enum ThoughtReason {
+	Start = 'start',
+	Watch = 'watch',
+	Major = 'major',
+	Arc = 'arc',
+	Rethink = 'rethink',
+}
 
 export type ThoughtRow = {
 	mindID:string;
@@ -239,7 +245,7 @@ export abstract class MindScheduler implements MindQueue {
 			this.minds.set(mindID, m);
 			// Rethinking on the timer or not, a new mind thinks once: one that waits for events would otherwise idle until one.
 			if (!opts?.skipStart) {
-				this.insert({ mindID, score: START_SCORE, reason: 'start', why: 'start' });
+				this.insert({ mindID, score: START_SCORE, reason: ThoughtReason.Start, why: 'start' });
 			}
 		}
 		if (opts?.rethinks !== undefined) {
@@ -334,7 +340,7 @@ export abstract class MindScheduler implements MindQueue {
 		}
 		const max = this.scoreWatches(mindID, catalog);
 		if (max > this.epsilon) {
-			this.insert({ mindID, score: max, reason: 'watch', why: mind.topWatch ?? 'watch' });
+			this.insert({ mindID, score: max, reason: ThoughtReason.Watch, why: mind.topWatch ?? 'watch' });
 		}
 	}
 
@@ -344,12 +350,12 @@ export abstract class MindScheduler implements MindQueue {
 			return;
 		}
 		const why = event ? event.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase() : 'major event';
-		this.insert({ mindID, score: MAJOR_SCORE, reason: 'major', why });
+		this.insert({ mindID, score: MAJOR_SCORE, reason: ThoughtReason.Major, why });
 	}
 
 	public enqueueArcEnd(mindID:string, why:string, score:number):void {
 		if (this.ensure(mindID).aiOn) {
-			this.insert({ mindID, score, reason: 'arc', why });
+			this.insert({ mindID, score, reason: ThoughtReason.Arc, why });
 		}
 	}
 
@@ -375,7 +381,7 @@ export abstract class MindScheduler implements MindQueue {
 				}
 				mind.sinceRethink += dt;
 				if (mind.sinceRethink >= mind.rethinkInterval) {
-					this.insert({ mindID: id, score: RETHINK_SCORE, reason: 'rethink', why: 'rethink' });
+					this.insert({ mindID: id, score: RETHINK_SCORE, reason: ThoughtReason.Rethink, why: 'rethink' });
 					mind.sinceRethink = 0;
 				}
 			}

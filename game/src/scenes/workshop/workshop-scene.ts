@@ -1,4 +1,4 @@
-import type { MadeItem, SimCall, SimMeasures, ThoughtReason } from 'arc-director';
+import { ThoughtReason, type MadeItem, type SimCall, type SimMeasures } from 'arc-director';
 import { workshopTheme } from '../../audio/songs';
 import { ArenaSim } from '../../director/ArenaSim';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
@@ -35,7 +35,7 @@ function isFair({ red_wins, runs }:SimMeasures):boolean {
  * or not. The people it makes think as any do.
  */
 function mayThink(host:GameHost, id:string, reason:ThoughtReason):boolean {
-	return !host.arc?.gamemaster(id) || reason === 'major';
+	return !host.arc?.gamemaster(id) || reason === ThoughtReason.Major;
 }
 
 export const WORKSHOP:Scene = {

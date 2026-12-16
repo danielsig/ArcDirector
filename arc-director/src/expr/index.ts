@@ -21,7 +21,7 @@ export {
 	type ExprEntity,
 	type ExprVal,
 	type NativeFn,
-	type ScoldReason,
+	ScoldReason,
 	type StringifierKind,
 	type Stringifiers,
 } from './expr-types.js';

@@ -5,7 +5,7 @@ import type { Arc, ArcResult, Step } from '../arc/arc-types.js';
 import { lawGroup, type Law, type LawSpec } from '../arc/laws.js';
 import { hand, internalsOf } from '../internals.js';
 import type { Destination, MoveOpts } from '../world/mover.js';
-import { ArcRunner, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } from './arc-runner.js';
+import { ArcRunner, Meet, type ArcRunnerJSON, type RunnerFields, type RunnerOptions } from './arc-runner.js';
 
 /**
  * How a character and its director reach each other, one for each character. The director gives `setMind` and
@@ -167,7 +167,7 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 		}
 		const joins = this.liveArc && (append || this.takesNoBody(arc));
 		// Its own copy: what is appended to it later is not appended to another's.
-		const orders = this.enact(structuredClone(arc), undefined, from && { from: from.id }, append ? 'append' : 'merge');
+		const orders = this.enact(structuredClone(arc), undefined, from && { from: from.id }, append ? Meet.Append : Meet.Merge);
 		if (joins) {
 			return orders;
 		}

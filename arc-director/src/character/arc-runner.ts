@@ -56,7 +56,11 @@ const SETTLE_TICKS = 10;
  * How a new program meets the one running (`ArcRunner.enact`): `merge`d where it aligns with it, else replacing it;
  * merged, else added after it (`append`), as a mind's reply is; or replacing it whatever it says.
  */
-export type Meet = 'merge' | 'append' | 'replace';
+export enum Meet {
+	Merge = 'merge',
+	Append = 'append',
+	Replace = 'replace',
+}
 
 /** A program's own steps as they run: what is added to it goes there. */
 type Chain = NonNullable<ReturnType<ArcMachine['root']>>;
@@ -484,7 +488,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		const resume = this._resume;
 		this._resume = undefined;
 		if (resume) {
-			void this.enact(resume.work, undefined, undefined, 'replace', resume).catch(() => {
+			void this.enact(resume.work, undefined, undefined, Meet.Replace, resume).catch(() => {
 				this.liveArc = false;
 			});
 		}
@@ -506,20 +510,20 @@ export abstract class ArcRunner<TCtx = unknown> {
 		arc:Arc,
 		handler?:ArcHandler,
 		sessionOpts?:ArcSessionOpts,
-		meet:Meet = 'merge',
+		meet:Meet = Meet.Merge,
 		resume?:SavedProgram,
 		open = false,
 	):Promise<ArcResult> {
 		// Nothing runs to merge into: it starts at once, before this call returns.
-		if (!handler && meet !== 'replace' && !resume && this.liveArc) {
-			const merged = await this.merge(arc, meet === 'append', sessionOpts?.from);
+		if (!handler && meet !== Meet.Replace && !resume && this.liveArc) {
+			const merged = await this.merge(arc, meet === Meet.Append, sessionOpts?.from);
 			if (!Array.isArray(merged)) {
 				return merged;
 			}
 			arc = merged;
 		}
 		const program = ++this._programs;
-		if (meet !== 'replace') {
+		if (meet !== Meet.Replace) {
 			const finishing = this.finishStepOf(arc);
 			if (finishing) {
 				const first = await finishing;
@@ -701,7 +705,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 						added = undefined;
 						ran.splice(0, ran.length, ...sent);
 						work = insteadOf(sent.slice(beside));
-						running = this.enact(work!, undefined, undefined, 'replace', undefined, true);
+						running = this.enact(work!, undefined, undefined, Meet.Replace, undefined, true);
 						void running.then(end, end);
 					}
 					else if (mode === 'adding') {
@@ -741,7 +745,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 						}
 						else {
 							work = [step];
-							running = this.enact(work, undefined, undefined, 'replace', undefined, true);
+							running = this.enact(work, undefined, undefined, Meet.Replace, undefined, true);
 							void running.then(end, end);
 						}
 					}

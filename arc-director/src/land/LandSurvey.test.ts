@@ -16,6 +16,7 @@ import { Border, type GridKind } from './land-types.js';
 import type { LandPlan } from './LandPlan.js';
 import type { LandSurveyOptions } from './LandSurvey.js';
 import { range, uniq } from '../utils/collections.js';
+import { clamp } from '../utils/numbers.js';
 
 type Ctx = { id:string };
 
@@ -75,6 +76,21 @@ async function land(save?:DirectorJSON, options = LAND) {
 }
 
 const reason = (result:ArcResult):string => showNamingText(result.reason ?? '');
+
+/** How far `point` lies from the way through `points`, signed by the side of it it is on. */
+function offLine(point:Vec, points:readonly Vec[]):number {
+	let [best, side] = [Infinity, 0];
+	for (const [i, a] of points.slice(0, -1).entries()) {
+		const b = points[i + 1]!;
+		const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+		const t = clamp(((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+		const off = Math.hypot(point[0] - a[0] - t * dx, point[1] - a[1] - t * dy);
+		if (off < best) {
+			[best, side] = [off, Math.sign(dx * (point[1] - a[1]) - dy * (point[0] - a[0]))];
+		}
+	}
+	return best * side;
+}
 
 /** A model that answers every request with `content`, and the requests it was asked. */
 function namer(content:string):{ asked:Omit<ChatRequest, 'model'>[]; chat:(req:Omit<ChatRequest, 'model'>)=>Promise<ChatResponse> } {
@@ -269,6 +285,30 @@ describe('LandSurvey', () => {
 		assert.ok(river.points.length > sites.length);
 		assert.equal(reason(await run(`lay(river, ${flat}, ${steep})`)), `no way downhill from ${flat} to ${steep}`);
 		assert.equal(reason(await run(`lay(river, ${steep}, ${flat}, past=Nowhere)`)), 'there is no Nowhere');
+	});
+
+	it('names a line as as= says, else after its kind and a number, and stands a count along both its sides by that name, again on load', async () => {
+		const first = await land();
+		const { run, landmark, landmarks, building, world } = first;
+		const [steep, flat] = [landmark('steep'), landmark('flat')];
+		const lower = [...landmarks()].find(([name, rest]) => name !== flat && rest.startsWith(' (flat'))![0];
+		const laid = await run(`lay(river, ${steep}, ${lower}, as=Silverrun)`);
+		assert.equal(reason(laid), 'made Silverrun');
+		const along = await run('spawn(Bench, as=Willow, count=4, along=Silverrun)');
+		assert.equal(along.status, 'ok', reason(along));
+		const willows = ['Willow1', 'Willow2', 'Willow3', 'Willow4'];
+		const [river] = building.land!.lines();
+		const offsets = willows.map((id) => offLine(toLattice(world.getPose(id)!.point, world.axes), river.points));
+		assert.deepEqual([offsets.some((off) => off > 0), offsets.some((off) => off < 0)], [true, true], 'both sides');
+		assert.ok(offsets.every((off) => Math.abs(off) > 0.5), 'off the water');
+		assert.equal(reason(await run('spawn(Bench, count=2, along=Nowhere)')), 'there is no Nowhere (change along=)');
+		assert.equal(reason(await run('lay(road, Player, Player.east12, as=Silverrun)')), 'Silverrun is the name of something else: give the road a name of its own');
+		assert.equal(reason(await run('road(Player, Player.east12)')), 'made Road1');
+		const again = await land(JSON.parse(JSON.stringify(first.director.toJSON())) as DirectorJSON);
+		assert.deepEqual(again.building.land!.lines().map((line) => line.name), ['Silverrun', 'Road1']);
+		assert.deepEqual(willows.map((id) => again.world.getPose(id)?.point), willows.map((id) => world.getPose(id)!.point));
+		const more = await again.run('spawn(Bench, as=Reed, count=2, along=[Silverrun, north])');
+		assert.equal(more.status, 'ok', reason(more));
 	});
 
 	it('lays the plan out again from the journal on load, its landmarks named as they were', async () => {

@@ -3,7 +3,7 @@ import type { VerbDef } from '../arc/stock-verbs.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { ModelChat } from '../director/ModelSlots.js';
 import type { JsonSchemaResponseFormat } from '../inference/provider.js';
-import { orList } from '../text.js';
+import { orList, upperFirst } from '../text.js';
 import { extractJson, isRecord, type JsonValue } from '../json.js';
 import { pacesToward } from '../perception/sight.js';
 import { basicPluralize } from '../perception/stringifiers.js';
@@ -12,10 +12,10 @@ import { unpair } from '../world/pairing.js';
 import { distance } from '../world/vec.js';
 import { poseOf } from '../world/lookup.js';
 import { areaGround, Ground, type GroundNames } from '../world/points.js';
-import { areaShape, rectsOf, type Footing } from '../world/placement.js';
+import { areaShape, middleOf, rectsOf, type Footing } from '../world/placement.js';
 import { RESERVED_TAGS, type HostWorld, type Outcome, type Vec } from '../world/world-types.js';
 import { Formation, type BuildStep, type FormationAsk, type IsClear, type Repel, type WayFormation, type Worldbuilding } from '../world/worldbuilding-types.js';
-import { Border, GroundFact, type BorderKind, type GroundFacts, type LandArea, type LandKind, type LandOptions, type LandSite, type LandZone } from './land-types.js';
+import { Border, GroundFact, type BorderKind, type GroundFacts, type LaidLine, type LandArea, type LandKind, type LandOptions, type LandSite, type LandZone } from './land-types.js';
 import { LandPlan } from './LandPlan.js';
 import { groupBy, isEqual, mapValues, uniq } from '../utils/collections.js';
 
@@ -115,9 +115,9 @@ export interface LandLaid extends Outcome {
  * `zone` and `lay` checked against them and laid, and the host told where to draw again. The plan is rebuilt
  * from the journal's land steps. A landmark is named as it is first shown, by the model ({@link nameSites}) or `Pin` and a
  * number (from 1 up, the nearest first), and keeps its name for good, saves included, so a name in a conversation keeps
- * its landmark. Landmarks and zones are places the other world-building verbs put things by, as they do by a thing
- * ({@link find}); `zone` and `lay` take any such place in turn: a zone grows from a landmark's site or the cell
- * holding any other place, and a line runs between two places as its kind's formation finds its way ({@link LandOptions.lines}):
+ * its landmark. Landmarks, zones and lines, by the name each goes by, are places the other world-building verbs put
+ * things by, as they do by a thing ({@link find}); `zone` and `lay` take any such place in turn: a zone grows from a
+ * landmark's site or the cell holding any other place, and a line runs between two places as its kind's formation finds its way ({@link LandOptions.lines}):
  * a walkway right up to each, the way one would walk between them, round what is built, refused when no way goes round;
  * one run downhill ({@link getFormations}) from a landmark or the site nearest any other place, kept off what is built
  * where it can be. A grid zone's lots are places too, each the rectangle it covers; one built on by hand ({@link setHandBuilt}) takes no fill.
@@ -154,9 +154,9 @@ export class LandSurvey implements GroundNames {
 			},
 			...lines.length > 0 && {
 				[LINE_VERB]: {
-					args: { kind: { kind: 'string', names: lines }, a: 'string', b: 'string', past: 'string?' },
+					args: { kind: { kind: 'string', names: lines }, a: 'string', b: 'string', past: 'string?', as: 'string?' },
 					shorthandArg: 'kind',
-					help: `lays a line of a kind from one place to another; past=a place it runs through on the way: ${LINE_VERB}(${first}, ZoneA, ZoneB); ${LINE_VERB}(${second}, ZoneA, ZoneB, past=PlaceA)`,
+					help: `lays a line of a kind from one place to another; past=a place it runs through on the way; as=its name, which along= and by= take: ${LINE_VERB}(${first}, ZoneA, ZoneB); ${LINE_VERB}(${second}, ZoneA, ZoneB, past=PlaceA, as=LineA)`,
 					channels: Channel.None,
 				},
 			},
@@ -262,7 +262,8 @@ export class LandSurvey implements GroundNames {
 			return drawn;
 		}
 		const lots = step.verb === 'zone' ? this.lotsText(String(step.args.name)) : undefined;
-		return { ok: true, undo: () => this.rebuild(this._deps.steps().filter((other) => other !== step)), ...step.verb === 'zone' ? { ids: [String(step.args.name)] } : {}, ...lots && { note: `lots ${lots}` } };
+		const made = str(step.verb === 'zone' ? step.args.name : step.args.as);
+		return { ok: true, undo: () => this.rebuild(this._deps.steps().filter((other) => other !== step)), ...made && { ids: [made] }, ...lots && { note: `lots ${lots}` } };
 	}
 
 	/** The plan laid out anew from the land steps of `steps`, but those it cannot lay, and drawn again where it changed. */
@@ -296,9 +297,9 @@ export class LandSurvey implements GroundNames {
 	}
 
 	/**
-	 * Where a named landmark, a zone or a lot lies, as a place to put things by: a landmark is a point; a zone is its middle
-	 * and the ground round it each way its {@link LandPlan.coreOf} reaches; a lot its middle and its rectangle. None for
-	 * any other word.
+	 * Where a named landmark, a zone, a lot or a line lies, as a place to put things by: a landmark is a point; a zone is
+	 * its middle and the ground round it each way its {@link LandPlan.coreOf} reaches; a lot its middle and its rectangle; a
+	 * line the middle of the box round it, its own way read by {@link pathOf}. None for any other word.
 	 */
 	public find(name:string):Ground | undefined {
 		const lot = this._plan.getLot(name);
@@ -311,7 +312,25 @@ export class LandSurvey implements GroundNames {
 		const site = this._sites.get(name);
 		const zone = this._plan.getZone(name);
 		const core = zone ? this._plan.coreOf(zone) : site === undefined ? undefined : { point: this._plan.getSite(site).point, reach: 0 };
-		return core && new Ground({ point: this.toWorld(core.point) }, [{ type: 'sphere', radius: core.reach }]);
+		const path = core ? undefined : this.pathOf(name);
+		const point = core ? this.toWorld(core.point) : path && middleOf(path);
+		return point && new Ground({ point }, [{ type: 'sphere', radius: core?.reach ?? 0 }]);
+	}
+
+	/** The points of the world the line called `name` runs through as it lies, in order; none for any other word. */
+	public pathOf(name:string):Vec[] | undefined {
+		return this.lineNamed(name)?.points.map((point) => this.toWorld(point));
+	}
+
+	/** How far the line called `name` reaches each side of its way, in paces, as wide as its kind says; none for any other word. */
+	public halfWidthOf(name:string):number | undefined {
+		const line = this.lineNamed(name);
+		return line && (this._options.lines?.[line.kind]?.width ?? 1) / 2;
+	}
+
+	/** The line laid that goes by `name`. */
+	private lineNamed(name:string):LaidLine | undefined {
+		return this._plan.lines().find((line) => line.name === name);
 	}
 
 	/** The landmarks' names, for a save. */
@@ -390,10 +409,10 @@ export class LandSurvey implements GroundNames {
 		].join('\n');
 	}
 
-	/** Whether `name` is a landmark's, a zone's or a land kind's, in any case, or the world's for something else. */
+	/** Whether `name` is a landmark's, a zone's, a line's or a land kind's, in any case, or the world's for something else. */
 	private isTaken(name:string):boolean {
 		const lower = name.toLowerCase();
-		return [...this._sites.keys(), ...this._plan.zones.map((zone) => zone.name), ...Object.keys(this._options.kinds ?? {})].some((other) => other.toLowerCase() === lower)
+		return [...this._sites.keys(), ...this._plan.zones.map((zone) => zone.name), ...this._plan.lines().flatMap((line) => line.name ?? []), ...Object.keys(this._options.kinds ?? {})].some((other) => other.toLowerCase() === lower)
 			|| this._deps.isTaken(name);
 	}
 
@@ -491,7 +510,8 @@ export class LandSurvey implements GroundNames {
 
 	/**
 	 * Why a line cannot run as `step`'s args say, or undefined, with the way it runs then kept in the step: the points its
-	 * kind's formation finds ({@link LandOptions.lines}) through `a`, `past` when it names one, and `b`.
+	 * kind's formation finds ({@link LandOptions.lines}) through `a`, `past` when it names one, and `b`; and its name, `as`,
+	 * else its kind's and the first number no name has (`River1`), as a thing spawned is named.
 	 */
 	private readLine(step:BuildStep, world:HostWorld<unknown>):NamingText | undefined {
 		const { args } = step;
@@ -503,6 +523,10 @@ export class LandSurvey implements GroundNames {
 		if (ends[0] === ends[1]) {
 			return `a ${String(args.kind)} joins two places: name another`;
 		}
+		const as = str(args.as);
+		if (as !== undefined && this.isTaken(as)) {
+			return `${as} is the name of something else: give the ${String(args.kind)} a name of its own`;
+		}
 		const past = str(args.past);
 		const through = [ends[0], ...past === undefined ? [] : [past], ends[1]];
 		const way = this._deps.runLine(step, world, kind.formation ?? Formation.Straight, through, kind.width ?? 1);
@@ -510,6 +534,7 @@ export class LandSurvey implements GroundNames {
 			return way;
 		}
 		step.points = way.map((point) => this.toPlan(point).map((v) => v + 0));
+		args.as = as ?? this.freshName(upperFirst(String(args.kind)));
 		return undefined;
 	}
 
@@ -617,13 +642,18 @@ export class LandSurvey implements GroundNames {
 		if (given !== undefined) {
 			return given;
 		}
-		let n = [...this._sites.keys()].filter((name) => PIN.test(name)).length + 1;
-		// A number another took (a thing the world calls Pin3) is skipped.
-		while (this.isTaken(`Pin${n}`)) {
+		const name = this.freshName('Pin', [...this._sites.keys()].filter((one) => PIN.test(one)).length + 1);
+		this.give(id, name);
+		return name;
+	}
+
+	/** `base` and the first number from `from` up that no name has: a number another took (a thing the world calls Pin3) is skipped. */
+	private freshName(base:string, from = 1):string {
+		let n = from;
+		while (this.isTaken(`${base}${n}`)) {
 			n += 1;
 		}
-		this.give(id, `Pin${n}`);
-		return `Pin${n}`;
+		return `${base}${n}`;
 	}
 
 	/**
@@ -704,7 +734,8 @@ function lay(plan:LandPlan, { verb, args, sites = [], points = [] }:BuildStep):v
 		plan.zone({ name: String(args.name), kind: String(args.kind), size: String(args.size), ...sites.length > 0 ? { at: sites } : {}, ...points.length > 0 ? { points } : {}, ...parent ? { in: parent } : {}, ...border ? { border } : {} });
 	}
 	else {
-		plan.line({ kind: String(args.kind), from: String(args.a), to: String(args.b), points });
+		const name = str(args.as);
+		plan.line({ kind: String(args.kind), from: String(args.a), to: String(args.b), points, ...name && { name } });
 	}
 }
 
