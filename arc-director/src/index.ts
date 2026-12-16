@@ -33,7 +33,7 @@ export type { Arc, CountMap, Step, StepArg } from './arc/arc-types.js';
 export { arcSteps, firstStep, isArc } from './arc/arc-types.js';
 export { ArcError, BlockedArcError } from './arc/arc-types.js';
 export { Channel } from './arc/Channel.js';
-export { VerbRegistry, STOCK_VERBS, STOCK_MOVE_VERBS, STOCK_ITEM_VERBS, STOCK_TRADE_VERBS, STOCK_MIND_VERBS, STOCK_ARC_VERBS, CHOOSE_VERB, GROUP_VERB, PASS_VERB, STOCK_VERB_DEFS, MIND_ONLY_VERBS, type StockVerb, type VerbArgMap } from './arc/stock-verbs.js';
+export { VerbRegistry, STOCK_VERBS, STOCK_MOVE_VERBS, STOCK_ITEM_VERBS, STOCK_TRADE_VERBS, STOCK_HOLDER_VERBS, STOCK_MIND_VERBS, STOCK_ARC_VERBS, CHOOSE_VERB, GROUP_VERB, PASS_VERB, STOCK_VERB_DEFS, MIND_ONLY_VERBS, type StockVerb, type VerbArgMap } from './arc/stock-verbs.js';
 export type { ArgCheck, ArgConstraint, ArgPath } from './arc/constraints.js';
 export { replySchema, verbHelp } from './arc/schema.js';
 export { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, MAX_ARC_DEPTH, validateArc } from './arc/validate.js';

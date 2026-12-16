@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { bevelBox, create, lathe, meshReady, tube, type ProfilePoint } from '@arc-director/kindling';
 import { range } from 'arc-director/utils';
 import { PALETTE, thatchMat, toon } from '../../render/toon';
-import { BROOM_LEAN, TABLE_TOP, type PropID } from './dressing-plan';
+import { BROOM_LEAN, CART_FLOOR, PROP_TOP, TABLE_TOP, type PropID } from './dressing-plan';
 import { WINDOW } from '../walls/thin-wall';
 
 /** One instanced piece of a prop, posed in the prop's frame (meters, Y up, +Z its front). */
@@ -378,6 +378,44 @@ function wheelbarrow():PropPart[] {
 		at('barrow-grip-r', barrowGrip(1), woodDark),
 		at('barrow-leg', barrowLeg, woodDark, -0.225, 0, LEG_Z),
 		at('barrow-leg', barrowLeg, woodDark, 0.225, 0, LEG_Z),
+	];
+}
+
+// Cart: a plank bed with low sides on two spoked wheels, a bench across it for two at a chair's height over the bed, and
+// shafts out the way they face.
+
+const CART_WHEEL_R = 0.36;
+const CART_BENCH = PROP_TOP.chair! - 0.05;
+const cartWheelRim = (():THREE.BufferGeometry => {
+	const geo = new THREE.TorusGeometry(CART_WHEEL_R, 0.035, 6, 20);
+	geo.rotateY(Math.PI / 2);
+	return keep(geo);
+})();
+const cartSpoke = box(0.03, CART_WHEEL_R, 0.03);
+const cartFloor = keep(bevelBox(1.0, 0.05, 1.3, 0.015));
+const cartSide = box(0.05, 0.25, 1.3);
+const cartEnd = box(1.0, 0.25, 0.05);
+const cartBench = keep(bevelBox(0.9, 0.05, 0.3, 0.015));
+const cartBenchLeg = box(0.05, CART_BENCH, 0.26);
+const cartAxle = rod(1.2, 0.03);
+const cartShaft = rod(1.1, 0.03);
+
+function cart():PropPart[] {
+	const wheels = [-1, 1].flatMap((side) => [
+		at('cart-rim', cartWheelRim, iron, side * 0.56, CART_WHEEL_R, 0),
+		...range(6).map((i) => at('cart-spoke', cartSpoke, woodDark, side * 0.56, CART_WHEEL_R, 0, (i / 6) * Math.PI * 2)),
+	]);
+	return [
+		at('cart-floor', cartFloor, wood, 0, CART_FLOOR - 0.05, 0),
+		at('cart-side', cartSide, wood, -0.5, CART_FLOOR, 0),
+		at('cart-side', cartSide, wood, 0.5, CART_FLOOR, 0),
+		at('cart-end', cartEnd, wood, 0, CART_FLOOR, -0.65),
+		// Its riders' hips just ahead of its middle, as on a chair, and their feet on the bed ahead.
+		at('cart-bench', cartBench, wood, 0, CART_FLOOR + CART_BENCH, 0),
+		...[-1, 1].map((side) => at('cart-bench-leg', cartBenchLeg, woodDark, side * 0.4, CART_FLOOR, 0)),
+		at('cart-axle', cartAxle, woodDark, 0, CART_WHEEL_R, 0),
+		...wheels,
+		...[-1, 1].map((side) => at('cart-shaft', cartShaft, woodDark, side * 0.3, 0.32, 1.15, 0, Math.PI / 2, -0.25)),
 	];
 }
 
@@ -1010,6 +1048,7 @@ const catalog:Record<PropID, PropPart[]> = {
 	well: well(),
 	woodpile: woodpile(),
 	wheelbarrow: wheelbarrow(),
+	cart: cart(),
 	sacks: sacks(),
 	lantern: lantern(),
 	shelf: shelf(),

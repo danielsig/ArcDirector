@@ -24,7 +24,7 @@ import { isJson, isRecord, readList, type JsonValue } from '../json.js';
 import type { Mind } from '../mind/mind.js';
 import { seedOf } from '../random.js';
 import { orList } from '../text.js';
-import { pay } from './deal.js';
+import { holderMove, pay, settleDeal } from './deal.js';
 import { alongPath, faceAt, FORMATIONS, readFacing, stepToward, STRAIGHT, type FaceSpec } from './formation.js';
 import { fromLattice, groundAxes, toLattice, type Axes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
@@ -1329,6 +1329,10 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (step.verb === 'clear') {
 			return host.clear!(placesOf(args), exceptOf(args));
 		}
+		const putIn = step.verb === 'move' ? this.putIn(String(args.thing), str(args.in), given) : undefined;
+		if (putIn) {
+			return putIn;
+		}
 		const kinds = this._host.getKinds?.() ?? {};
 		const kind = kinds[String(args.kind)];
 		const isDrawn = typeof args.svg === 'string' && args.svg.trim() !== '';
@@ -1506,7 +1510,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				// Resized, it is made of its new size as it faces.
 				const resized = args.width === undefined ? undefined : { width: Number(args.width), depth: Number(args.depth) };
 				const shapes = resized && axesOf(world) ? () => areaShape(axesOf(world)!, resized.width, resized.depth) : undefined;
-				return made(placeOne(shapes), (at) => host.move!(thing!, at, resized));
+				return made(placeOne(shapes), (at) => this.outOfHolder(thing!, () => host.move!(thing!, at, resized)));
 			}
 			case 'copy': {
 				const named = str(args.as);
@@ -1885,6 +1889,34 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const [[west, south, east, north]] = rectsOf(axes, pose, [shape]) as [Rect];
 		const sides = [...range(Math.floor(east - west)).flatMap((k) => [[west + k + 0.5, 0.5 - north], [west + k + 0.5, -south - 0.5]]), ...range(Math.floor(north - south)).flatMap((k) => [[west + 0.5, k + 0.5 - north], [east - 0.5, k + 0.5 - north]])];
 		return minBy(sides.filter((at) => isOpen(at) && !getGround(at).isWater), (at) => distance(at, toLattice(other, axes)));
+	}
+
+	/**
+	 * Character `who` put by `move` in the holder `holderID` names (`WorldTransfers.getHolder`): a thing, not a place with a
+	 * size, as one gets in by `enter`, the game's `validateTransfer` saying whether it holds them. None where the move is
+	 * no such one.
+	 */
+	private putIn(who:string, holderID:string | undefined, world:HostWorld<unknown>):Made | undefined {
+		if (!world.transfers?.getHolder || !this.director.character(who) || holderID === undefined || world.find(holderID) === undefined || this.hasSize(holderID)) {
+			return undefined;
+		}
+		const move = holderMove(this.director, who, holderID, 'move');
+		return move ? settleDeal(this.director, [move]) : { ok: true };
+	}
+
+	/** `make`, a character `who` taken by `move` out of what holds it first, and put back in where `make` fails or is undone. */
+	private outOfHolder(who:string, make:()=>Made):Made {
+		const move = this.director.character(who) ? holderMove(this.director, who, undefined, 'move') : undefined;
+		const out = move ? settleDeal(this.director, [move]) : { ok: true };
+		const made = out.ok ? make() : out;
+		if (!made.ok) {
+			out.undo?.();
+			return made;
+		}
+		return { ...made, undo: () => {
+			made.undo?.();
+			out.undo?.();
+		} };
 	}
 
 	/** Whether `id` has a size `move` may change: a place of so many cells across and deep ({@link PlaceRow}), as a building is. */

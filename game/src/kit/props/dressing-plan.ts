@@ -24,6 +24,7 @@ export const PROP_IDS = [
 	'well',
 	'woodpile',
 	'wheelbarrow',
+	'cart',
 	'sacks',
 	'lantern',
 	'shelf',
@@ -72,6 +73,7 @@ export const DRESSING_SIGHT_WORDS = [
 	'Well',
 	'Woodpile',
 	'Wheelbarrow',
+	'Cart',
 	'Sacks',
 	'Lantern',
 	'Shelf',
@@ -117,6 +119,7 @@ export const PROP_FOOTPRINT:Record<PropID, { w:number; d:number; round?:boolean 
 	well: { w: 1.24, d: 1.24, round: true },
 	woodpile: { w: 0.62, d: 0.45 },
 	wheelbarrow: { w: 0.7, d: 1.6 },
+	cart: { w: 1.2, d: 1.4 },
 	sacks: { w: 0.55, d: 0.5 },
 	lantern: null,
 	shelf: null,
@@ -161,6 +164,9 @@ export const PROP_HEIGHT:{ [propID in PropID]?:number } = {
 
 /** Height of a table's top: tall enough for the thighs and knees of whoever sits at it, robes included. */
 export const TABLE_TOP = 0.84;
+
+/** Height of a cart's bed, the floor its riders' feet rest on: its bench stands a chair's height over it. */
+export const CART_FLOOR = 0.35;
 
 /** Height of the top of props other props can rest on (`on` in a map legend). */
 export const PROP_TOP:{ [propID in PropID]?:number } = {

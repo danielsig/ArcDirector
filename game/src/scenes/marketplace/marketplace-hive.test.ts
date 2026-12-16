@@ -55,16 +55,18 @@ function marketplace():Marketplace {
 		spawnNPC(world, { id, meshID: 'Merchant', cell, yaw: 0, marketplaceNPC: { kind: 'vendor', wants: [] } });
 	}
 	world.reindex();
+	const host = { world, hooks: {} } as unknown as GameHost;
 	const director = new ArcDirector<CharacterCtx, GameObject>()
 		.withVerbs((v) => v.addStock())
-		.withRPG(restVerbs({ world, hooks: {} } as unknown as GameHost))
+		.withRPG(restVerbs(host))
 		.withRequirements(MARKETPLACE.requirements ?? [])
-		.withWorld(gameWorld({ world, hooks: {} } as unknown as GameHost))
+		.withWorld(gameWorld(host))
 		.withKernels((ctx) => kernelsOf(world, ctx.character))
 		.withContext((id) => {
 			const go = world.findNamed(id);
 			return go && { world, character: go, npc: go.getComponent(NPCInput)! };
 		});
+	host.arc = director;
 	for (const [id, unit] of Object.entries(mindsOf(MARKETPLACE.characters, 'Sellers'))) {
 		director.addCharacter(id, { crowd: unit.crowd, servingSpot: unit.servingSpot, offers: unit.offers, kit: { verbs: ['wait'] } });
 	}

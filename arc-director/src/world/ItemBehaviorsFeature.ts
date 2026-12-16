@@ -100,7 +100,7 @@ export interface ItemKinds {
 const ITEM_VERB_DEFS = {
 	item: {
 		args: { name: 'string', like: 'string?', help: 'string?', stays_until: 'expr?', arc: 'arc?' },
-		help: 'a new kind of item, made as the like item is and doing what it does, but for the effects in its block; without like, gives effects to an item there is; help= the line its holder reads beside it; stays_until= a watch on its holder, me: until it holds, the item will not leave them',
+		help: 'a new kind of item, made as the like item is and doing what it does, but for the effects in its block; without like, gives effects to an item there is; help= the line its holder reads beside it; stays_until= a watch on its holder, me: until it holds, the item stays with them',
 		channels: Channel.None,
 	},
 	effect: {

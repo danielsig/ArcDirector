@@ -677,7 +677,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	public get tool():ToolSpec<TCtx> {
 		return {
-			description: 'Who is in range right now. Who you can say(to) is this list. Pass to to check one name before you arc a say. Out of range: error, no speech; get closer first. Omit to to list everyone in range.',
+			description: 'Who is in range right now. Who you can say(to) is this list. Pass to to check one name before you arc a `say`. Out of range: error, no speech; get closer first. Omit to to list everyone in range.',
 			parameters: { type: 'object', additionalProperties: false, properties: { to: { type: 'string' } } },
 			offered: (mind) => mind.voice.embodied,
 			handler: (ctx, args, mind) => {

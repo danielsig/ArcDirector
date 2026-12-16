@@ -1257,6 +1257,64 @@ responseFormat: {
 						"additionalProperties": false,
 						"required": [
 							"verb",
+							"target"
+						],
+						"properties": {
+							"let": {
+								"type": "string"
+							},
+							"verb": {
+								"const": "enter"
+							},
+							"target": {
+								"type": "string"
+							},
+							"until": {
+								"type": "string"
+							},
+							"within": {
+								"type": "number"
+							},
+							"while": {
+								"$ref": "#/$defs/arc"
+							},
+							"then": {
+								"$ref": "#/$defs/then"
+							}
+						}
+					},
+					{
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"verb"
+						],
+						"properties": {
+							"let": {
+								"type": "string"
+							},
+							"verb": {
+								"const": "leave"
+							},
+							"until": {
+								"type": "string"
+							},
+							"within": {
+								"type": "number"
+							},
+							"while": {
+								"$ref": "#/$defs/arc"
+							},
+							"then": {
+								"$ref": "#/$defs/then"
+							}
+						}
+					},
+					{
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"verb",
 							"who",
 							"name"
 						],
@@ -2517,6 +2575,64 @@ responseFormat: {
 								"additionalProperties": {
 									"type": "number"
 								}
+							},
+							"until": {
+								"type": "string"
+							},
+							"within": {
+								"type": "number"
+							},
+							"while": {
+								"$ref": "#/$defs/arc_in_law"
+							},
+							"then": {
+								"$ref": "#/$defs/then"
+							}
+						}
+					},
+					{
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"verb",
+							"target"
+						],
+						"properties": {
+							"let": {
+								"type": "string"
+							},
+							"verb": {
+								"const": "enter"
+							},
+							"target": {
+								"type": "string"
+							},
+							"until": {
+								"type": "string"
+							},
+							"within": {
+								"type": "number"
+							},
+							"while": {
+								"$ref": "#/$defs/arc_in_law"
+							},
+							"then": {
+								"$ref": "#/$defs/then"
+							}
+						}
+					},
+					{
+						"type": "object",
+						"additionalProperties": false,
+						"required": [
+							"verb"
+						],
+						"properties": {
+							"let": {
+								"type": "string"
+							},
+							"verb": {
+								"const": "leave"
 							},
 							"until": {
 								"type": "string"

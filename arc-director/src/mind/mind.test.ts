@@ -2259,7 +2259,7 @@ describe('Agent', () => {
 			vision: true,
 			...featured(new TestMap()),
 		}).mind!.tick(1);
-		assert.match(description, /Look here before you wander/);
+		assert.match(description, /Look here before you `wander`/);
 	});
 
 	it('runs see_map and injects the image on the next user turn', async () => {

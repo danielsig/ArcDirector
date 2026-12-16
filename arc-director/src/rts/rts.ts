@@ -1456,7 +1456,7 @@ export class RTS<TCtx> {
 		const cap = this.cap;
 		return {
 			keep_distance: {
-				help: 'steps back from the nearest of from (default: foes); as a law: whenever one is nearer than keep',
+				help: 'steps back from the nearest of from (default: foes); as a `law`: whenever one is nearer than keep',
 				args: { from: 'expr?', keep: 'number?' },
 				watch: (a) => `${from(a)}.some(u => distance(me, u) < ${n(a.keep, 3)})`,
 				// It keeps distance, no more: it steps back from the nearest, again while one is still nearer than keep, and then
@@ -1466,20 +1466,20 @@ export class RTS<TCtx> {
 				rearm: 0,
 			},
 			pull_back: {
-				help: 'goes to to (default: nearest own building) until healed; as a law: whenever below hp %',
+				help: 'goes to to (default: nearest own building) until healed; as a `law`: whenever below hp %',
 				args: { below: 'number?', to: 'id?' },
 				watch: (a) => `me.hp * 100 < me.maxHP * ${n(a.below, 35)}`,
 				arc: (a) => `go_to(${str(a.to) || 'units.filter("Building").minBy(u => distance(me, u))'}) && wait(until=me.hp >= me.maxHP, seconds=120)`,
 			},
 			// It holds once spread, fighting what comes in range, instead of standing idle in its slot.
 			spread_out: {
-				help: 'spreads apart and holds there, fighting what comes in range; as a law: whenever a foe that hits many at once (Splash) is seen',
+				help: 'spreads apart and holds there, fighting what comes in range; as a `law`: whenever a foe that hits many at once (Splash) is seen',
 				args: { paces: 'number?' },
 				watch: () => 'others.filter("Splash").some(u => u.foe)',
 				arc: (a) => `spread(paces=${n(a.paces, 4)}) && hold()`,
 			},
 			keep_training: {
-				help: 'a building trains what, one at a time, until there are to; as a law: whenever there are fewer',
+				help: 'a building trains what, one at a time, until there are to; as a `law`: whenever there are fewer',
 				args: { what: 'string', to: 'number?' },
 				watch: (a) => `count(units.filter("${str(a.what)}")) < ${n(a.to, 999)}`,
 				who: (a) => `units.filter("${this.spec(str(a.what))?.madeAt?.[0] ?? 'Building'}")`,
@@ -1492,7 +1492,7 @@ export class RTS<TCtx> {
 			},
 			...this.capped ? {
 				supply_ahead: {
-					help: `builds what (default: the cheapest building that raises ${cap.used}); as a law: when ${cap.used} is within margin of its cap`,
+					help: `builds what (default: the cheapest building that raises ${cap.used}); as a \`law\`: when ${cap.used} is within margin of its cap`,
 					args: { what: 'string?', margin: 'number?' },
 					watch: (a:{ readonly [arg:string]:StepArg }) => `${cap.most} - ${cap.used} <= ${n(a.margin, 2)} && count(units.filter("${supplyKind(a)}").filter("Unfinished")) == 0`,
 					who: () => 'me',
@@ -1500,7 +1500,7 @@ export class RTS<TCtx> {
 				},
 			} : {},
 			share_workers: {
-				help: 'sends idle workers to gather on, one at a time, until of gather it; as a law: whenever fewer do',
+				help: 'sends idle workers to gather on, one at a time, until of gather it; as a `law`: whenever fewer do',
 				args: { on: 'string', of: 'number?' },
 				watch: (a) => `gathering.${str(a.on)} < ${n(a.of, 1)} && count(units.filter("Worker").filter(u => !u.busy)) > 0`,
 				who: () => 'me',

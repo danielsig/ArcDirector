@@ -9,7 +9,8 @@ import type { CharacterCtx } from '../../director/game-types';
 import { findObject } from '../../director/names';
 import { lookWorld } from '../../director/perception';
 import { playerSay } from '../../director/player-talk';
-import { Companion, HumanBody, Vitals } from '../../engine/components';
+import { Seated } from '../../characters/Seated';
+import { Companion, HumanBody, Lock, Vitals } from '../../engine/components';
 import { DemoWorld } from '../../engine/demo-world';
 import { spawnScene } from '../../engine/spawn-scene';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
@@ -494,6 +495,35 @@ describe('the workshop', () => {
 		assert.deepEqual(held(), []);
 		const blade = findObject(world, 'Blade')!;
 		assert.ok(blade.transform.position.z < player.transform.position.z - 2, 'lying 3 paces north');
+		director.dispose();
+	});
+	it('has a person get into a cart and out, sleep in a bed for as long as asked, and a gamemaster put someone in a locked cart and take them out', async () => {
+		const { run, director, world, play } = await workshop();
+		assert.equal(await run('spawn(Cart, as=Wagon, from=Player, toward=east, distance=4) ; spawn(Bed, as=Cot, from=Player, toward=south, distance=4) ; spawn(Villager, as=Pell, from=Player, toward=west, distance=3)'), 'ok');
+		await play(1);
+		const pell = director.character('Pell')!;
+		const holder = ():string | undefined => director.world!.transfers!.getHolder!('Pell');
+		const perform = async (verb:string, args:{ [arg:string]:string | number } = {}):Promise<string> => {
+			const done = pell.perform({ verb, args });
+			await play(8);
+			const result = await done;
+			return `${result.status} ${showNamingText(result.reason ?? '')}`;
+		};
+		assert.equal(await perform('enter', { target: 'Wagon' }), 'ok in Wagon');
+		assert.equal(holder(), 'Wagon');
+		assert.equal(await perform('leave'), 'ok out of Wagon');
+		assert.equal(holder(), undefined);
+		assert.equal(await perform('sleep', { target: 'Cot', seconds: 60 }), 'ok on Cot');
+		const seated = findObject(world, 'Pell')!.getComponent(Seated)!;
+		assert.equal(holder(), 'Cot');
+		assert.ok(seated.wakeAt - world.time > 45 && seated.wakeAt - world.time <= 60, 'it wakes a minute after it lay down');
+		findObject(world, 'Wagon')!.addComponent(Lock);
+		assert.equal(await perform('enter', { target: 'Wagon' }), 'failed Wagon is locked');
+		assert.equal(await run('move(Pell, in=Wagon)'), 'ok');
+		assert.equal(holder(), 'Wagon', 'past its lock, out of the bed');
+		assert.equal(await perform('go_to', { target: 'Player' }), 'failed Wagon is locked');
+		assert.equal(await run('move(Pell, from=Player, toward=north, distance=3)'), 'ok');
+		assert.equal(holder(), undefined);
 		director.dispose();
 	});
 	it('fires the effect of what the player holds when they swing it, at someone or at nothing', async () => {

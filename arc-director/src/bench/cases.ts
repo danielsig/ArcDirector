@@ -455,7 +455,7 @@ export const ARC_BENCH:ArcCase[] = [
 		verbs: {
 			stoke: {
 				args: { kiln: 'id' },
-				help: 'feeds a Charcoal to a kiln, +300 heat; as a law: whenever its heat is below 400',
+				help: 'feeds a Charcoal to a kiln, +300 heat; as a `law`: whenever its heat is below 400',
 				arc: 'use(item=Charcoal, target={kiln})',
 				watch: '{kiln}.heat < 400',
 			},

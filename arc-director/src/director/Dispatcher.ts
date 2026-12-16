@@ -28,7 +28,7 @@ import { bareName } from '../perception/lod.js';
 import { Mover, type Crowd, type MoveOpts, type Destination } from '../world/mover.js';
 import { isPoint } from '../world/points.js';
 import { reachTo } from '../world/lookup.js';
-import { pay } from '../world/deal.js';
+import { holderMove, pay, settleDeal } from '../world/deal.js';
 import { isCurrency } from '../world/world-verbs.js';
 import { distance } from '../world/vec.js';
 import type { HostWorld, Vec } from '../world/world-types.js';
@@ -107,7 +107,14 @@ export class Dispatcher<TCtx> {
 			this.mover.stop(runner.id);
 		}
 		const { worldVerbs, runners } = internalsOf(this._director);
-		this.mover = new Mover(world, () => this._director.time, (verb, target) => this.crowdOf(verb, target), () => worldVerbs.crowd?.spacing ?? 1, (target) => runners.specs.get(target)?.servingSpot);
+		this.mover = new Mover(world, () => this._director.time, (verb, target) => this.crowdOf(verb, target), () => worldVerbs.crowd?.spacing ?? 1, (target) => runners.specs.get(target)?.servingSpot, (id) => this.leave(id));
+	}
+
+	/** Character `id` out of what holds it, by `leave`, as a walk starts: why it stays in, if it does. */
+	private leave(id:string):NamingText | undefined {
+		const move = holderMove(this._director, id, undefined, 'leave');
+		const done = move && settleDeal(this._director, [move]);
+		return done && !done.ok ? done.reason ?? 'it cannot get out' : undefined;
 	}
 
 	/**

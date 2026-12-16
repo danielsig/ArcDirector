@@ -1,5 +1,4 @@
 import type { JsonSchema } from '../json.js';
-import { namesWord } from '../text.js';
 import { JOINS } from './arc-types.js';
 import { DEFAULT_MIN_CHOICES } from './choose.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
@@ -231,7 +230,7 @@ function mentionsUnavailable(piece:string, self:string, allowed:ReadonlySet<stri
 		if (name === self || allowed.has(name)) {
 			continue;
 		}
-		if (namesWord(piece, name)) {
+		if (namesInCode(piece, name)) {
 			return true;
 		}
 	}
@@ -239,14 +238,24 @@ function mentionsUnavailable(piece:string, self:string, allowed:ReadonlySet<stri
 }
 
 /**
+ * Whether `piece` names `name` as code: `name(`, `name=` or `` `name` ``. A verb named after an English word (`say`,
+ * `read`, `leave`) is never read out of plain prose.
+ */
+function namesInCode(piece:string, name:string):boolean {
+	const word = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return new RegExp(`(?<![A-Za-z0-9_])${word}(?=[(=])|\`${word}\``).test(piece);
+}
+
+/**
  * Documentation of `self` (a verb help line or a tool description). Sentences and `;` clauses that name some other
- * registered verb or tool are dropped unless that name is available: registered, and in this persona's kit or offered
- * this thought.
+ * registered verb or tool as code (`name(`, `name=` or `` `name` ``) are dropped unless that name is available:
+ * registered, and in this persona's kit or offered this thought.
  */
 export function docsFor(text:string, self:string, allowed:ReadonlySet<string>, catalog:readonly string[]):string {
 	const names = uniq([...catalog, ...DOC_TOOLS]);
 	const kept = text.split(/(?<=[.;])\s+/).filter((piece) => piece.trim() !== '' && !mentionsUnavailable(piece, self, allowed, names));
-	return kept.join(' ').replace(/\s+/g, ' ').trim();
+	// A clause dropped from the end takes the `;` before it along.
+	return kept.join(' ').replace(/\s+/g, ' ').trim().replace(/;$/, '');
 }
 
 /** What constraints say of `spec`'s args, in its help line: `seconds at most 10 inside a law`. Only verbs in `allowed` are named. */

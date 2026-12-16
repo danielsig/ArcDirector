@@ -515,6 +515,8 @@ export const STOCK_MOVE_VERBS = ['go_to', 'follow', 'flee', 'wander'] as const;
 export const STOCK_ITEM_VERBS = ['use', 'pick_up', 'drop', 'give', 'examine'] as const;
 /** Registered with the rest; not in `STOCK_VERBS`, so a kit grants them only where there is trade. */
 export const STOCK_TRADE_VERBS = ['offer'] as const;
+/** Registered with the rest; not in `STOCK_VERBS`, so a kit grants them only where something holds characters (`WorldTransfers.getHolder`). */
+export const STOCK_HOLDER_VERBS = ['enter', 'leave'] as const;
 /** Does nothing, and needs no body: the reply that keeps the program under way as it is. */
 export const PASS_VERB = 'pass';
 /** `instead { … }` at a reply's root: its steps replace the writer's own program under way (`insteadOf`). */
@@ -534,7 +536,7 @@ export const STOCK_ARC_VERBS = ['if', 'when', 'loop', 'law', 'unlaw'] as const;
 /** A System One model picks one of its arcs. Withheld from any runner without a System One, whatever its kit says. */
 export const CHOOSE_VERB = 'choose';
 export const STOCK_VERBS = [...STOCK_MOVE_VERBS, ...STOCK_ITEM_VERBS, ...STOCK_MIND_VERBS, ...STOCK_ARC_VERBS, CHOOSE_VERB] as const;
-export type StockVerb = (typeof STOCK_VERBS)[number] | (typeof STOCK_TRADE_VERBS)[number];
+export type StockVerb = (typeof STOCK_VERBS)[number] | (typeof STOCK_TRADE_VERBS)[number] | (typeof STOCK_HOLDER_VERBS)[number];
 
 /** Every stock verb, in the order `VerbRegistry.addAll` registers them. */
 export const STOCK_VERB_DEFS = {
@@ -545,7 +547,7 @@ export const STOCK_VERB_DEFS = {
 	use: { args: { item: 'id', target: 'id?' }, help: 'goes to the target first', impact: 0.8 },
 	pick_up: { args: { item: 'id', from: { kind: 'id?', ignoreUnknown: true } }, help: 'goes to it first; from: its container', seen: 'picking up {item}', impact: 0.8 },
 	drop: { args: { item: 'id', to: 'id?' }, impact: 0.8 },
-	give: { args: { item: 'id', to: 'id', quantity: 'number?' }, help: 'goes to them first. to buy or sell, use offer', reply: true, seen: 'giving {item} to {to}', impact: 0.8 },
+	give: { args: { item: 'id', to: 'id', quantity: 'number?' }, help: 'goes to them first. to buy or sell, use `offer`', reply: true, seen: 'giving {item} to {to}', impact: 0.8 },
 	examine: { args: { target: 'id' } },
 	say: { args: { text: 'text', to: 'id?', as: { kind: 'string?', names: Object.values(SayTone) } }, help: 'one short sentence; {code} in its text is read when it is said: say("I see {count(others.filter("enemy"))} of them")', reply: true, channels: Channel.Voice, groupArg: 'to', shorthandArg: 'as', impact: 0.3 },
 	wait: { args: { seconds: { kind: 'number?', min: 0 }, until: 'watch?' }, help: 'until fails if not met within seconds (default 20)', channels: Channel.None, impact: 0.2 },
@@ -563,10 +565,12 @@ export const STOCK_VERB_DEFS = {
 	unfocus: { args: { expr: 'expr' }, channels: Channel.None },
 	if: { args: { cond: 'arc', arc: 'arc', else: 'arc?' }, impact: 0 },
 	when: { args: { watch: 'watch', arc: 'arc', times: 'number?', until: 'watch?', rearm: 'number?' }, help: `this job's interrupt from where it is written; runs without you`, impact: 0 },
-	loop: { args: { arc: 'arc', through: 'watch?', until: 'watch?', times: 'number?', unbreakable: 'duration?' }, help: 'repeats until a round fails. In a when or law, it stops once the trigger is false; unbreakable=true goes on to its end, unbreakable=N for N rounds first, unbreakable=10s for 10s (on follow too)', impact: 0.1 },
-	law: { args: { who: 'expr?', watch: 'watch', arc: { kind: 'arc', not: ['law'] }, name: 'law?', times: 'number?', until: 'watch?', rearm: 'number?' }, help: 'standing reaction until unlaw; runs without you', channels: Channel.None },
+	loop: { args: { arc: 'arc', through: 'watch?', until: 'watch?', times: 'number?', unbreakable: 'duration?' }, help: 'repeats until a round fails. In a when or law, it stops once the trigger is false; unbreakable=true goes on to its end, unbreakable=N for N rounds first, unbreakable=10s for 10s; `follow` takes it too', impact: 0.1 },
+	law: { args: { who: 'expr?', watch: 'watch', arc: { kind: 'arc', not: ['law'] }, name: 'law?', times: 'number?', until: 'watch?', rearm: 'number?' }, help: 'standing reaction until unlaw(name); runs without you', channels: Channel.None },
 	unlaw: { args: { name: 'law' }, help: 'drops that law', channels: Channel.None },
 	// Its choices are named args of their own; `arc/choose.ts` reads them.
-	choose: { args: { goal: 'text' }, help: 'a fast model picks one by name each run; loop it to keep picking', impact: 0 },
+	choose: { args: { goal: 'text' }, help: 'a fast model picks one by name each run; `loop` it to keep picking', impact: 0 },
 	offer: { args: { to: 'id?', give: 'bundle?', get: 'bundle?' }, help: 'goes to them first if out of earshot. each side as {"ItemA":12, "ItemB":3}, only items and what is paid with. if they offer that or better, both move at once; else it waits for their answer. no to: offered to anyone', reply: true, impact: 0.8 },
+	enter: { args: { target: 'id' }, help: 'goes to it and gets in, until you leave or walk off', seen: 'getting into {target}', impact: 0.5 },
+	leave: { args: {}, help: 'gets out of what you are in', seen: 'getting out', impact: 0.5 },
 } as const satisfies Record<StockVerb, VerbDef>;

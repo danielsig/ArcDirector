@@ -89,6 +89,8 @@ type Errand = {
 	spot?:Vec;
 	/** No way there: how it fails once it has come as near as it can. */
 	noWay?:ArcResult;
+	/** Out of what held it, as it set off. */
+	isOut?:boolean;
 	done:(result:ArcResult)=>void;
 };
 
@@ -148,6 +150,8 @@ export class Mover {
 		private readonly _spacing:()=>number = () => 1,
 		/** Where a lined-up target serves, by target; default just clear of its edge ({@link ServingSpot}). */
 		private readonly _servingSpot:(target:string)=>ServingSpot | undefined = () => undefined,
+		/** Takes a character out of what holds it as it sets off (`WorldTransfers.getHolder`): why it stays, if it does. */
+		private readonly _leave:(characterID:string)=>NamingText | undefined = () => undefined,
 	) {}
 
 	public get canMove():boolean {
@@ -261,6 +265,12 @@ export class Mover {
 		if (!place?.waiting && settled && goal.reached(me)) {
 			return e.noWay ?? this.arrive(id, e, character, now);
 		}
+		// Out of what holds it only once it walks: one served where it sits stays in.
+		const held = e.isOut ? undefined : this._leave(id);
+		if (held) {
+			return { status: 'failed', verb: e.verb, reason: held };
+		}
+		e.isOut = true;
 		const toward = place?.point ?? dest;
 		const target = 'target' in e.dest ? e.dest.target : undefined;
 		const moved = target !== undefined && e.plannedTo && toward && distance(toward, e.plannedTo) > Math.max(place ? this._spacing() / 2 : within, distance(me, toward) * KEEP_ROUTE);

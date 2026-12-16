@@ -34,6 +34,9 @@ function flush():Promise<void> {
 	});
 }
 
+/** The verbs that move a character in or out of what holds it. */
+const HOLDER_VERBS = new Set(['enter', 'leave', 'move']);
+
 /**
  * A 2D grid, 17 cells deep, with walls and one door. Characters move toward where they are steered at `speed` cells a second.
  * `carry` is who holds which item; an item on the ground is at its own spot.
@@ -44,6 +47,9 @@ class Grid {
 	/** Who owns what: a thing nobody carries (a house) is given by its owner changing. */
 	public readonly owner = new Map<string, string>();
 	public readonly steering = new Map<string, Vec>();
+	/** What holds which character (a cart, a cage), and the holders that let no one in or out but a gamemaster's hand. */
+	public readonly held = new Map<string, string>();
+	public readonly locked = new Set<string>();
 	public doorLocked = false;
 	public canOffer:(character:string, other:string)=>boolean = () => true;
 	public canSee:(character:string, target:string)=>boolean = () => true;
@@ -110,6 +116,10 @@ class Grid {
 				if (refused) {
 					return refused;
 				}
+				if (HOLDER_VERBS.has(verb)) {
+					const shut = [move.from, move.to].find((holder) => holder !== undefined && this.locked.has(holder));
+					return shut && verb !== 'move' ? `${shut} is locked` : undefined;
+				}
 				if (this.owner.has(thing) && !this.carry.has(thing)) {
 					return this.owner.get(thing) === from ? undefined : `${from} does not own ${thing}`;
 				}
@@ -121,7 +131,16 @@ class Grid {
 				return verb === 'pick_up' && holder !== undefined && holder !== from ? `${thing} is in ${holder}` : undefined;
 			},
 			getOwner: (thing) => this.owner.get(thing),
-			transfer: ({ thing, kind, from, to }) => {
+			getHolder: (id) => this.held.get(id),
+			transfer: ({ verb, thing, kind, from, to }) => {
+				if (HOLDER_VERBS.has(verb)) {
+					const was = this.held.get(thing);
+					this.held.delete(thing);
+					if (to !== undefined) {
+						this.held.set(thing, to);
+					}
+					return () => (was === undefined ? this.held.delete(thing) : this.held.set(thing, was));
+				}
 				const owner = this.owner.get(thing);
 				if (owner !== undefined && !this.carry.has(thing)) {
 					this.owner.set(thing, to!);
@@ -1399,8 +1418,97 @@ describe('stock world verbs', () => {
 			.withStealing()
 			.withWorld({ find: () => undefined })
 			.withContext((id) => ({ id }))
-			.addCharacter('Ann', { mind: {}, kit: { verbs: ['go_to', 'examine', 'give', 'steal'] }, identity: { role: 'Waits.' } });
-		await assert.rejects(director.connect(), /go_to' needs withWorld routes.*examine' needs withWorld getDescription.*give' needs withWorld transfers.*steal' needs withWorld transfers/);
+			.addCharacter('Ann', { mind: {}, kit: { verbs: ['go_to', 'examine', 'give', 'steal', 'enter'] }, identity: { role: 'Waits.' } });
+		await assert.rejects(director.connect(), /go_to' needs withWorld routes.*examine' needs withWorld getDescription.*give' needs withWorld transfers.*steal' needs withWorld transfers.*enter' needs withWorld transfers.getHolder/);
+	});
+});
+
+describe('holders', () => {
+	const HOLDING = ['enter', 'leave', 'go_to', 'wait'];
+	const result = (director:ArcDirector<Ctx>):[string | undefined, string] => {
+		const last = director.character('Ann')!.lastResult;
+		return [last?.status, showNamingText(last?.reason ?? '')];
+	};
+
+	it('walks to what it enters, takes the time the verb takes there, and is in it', async () => {
+		const grid = new Grid().place('Ann', [0, 0]).place('Cart', [2, 0]);
+		const { director } = await run(grid, 'enter(Cart)', { kit: HOLDING, seconds: 2, before: (d) => d.verbs.duration('enter', 3) });
+		assert.ok(distance(grid.point.get('Ann')!, [2, 0]) <= 1.3);
+		assert.equal(grid.held.get('Ann'), undefined, 'not in yet: it takes 3 seconds');
+		for (let t = 0; t < 20; t++) {
+			director.tick(0.1);
+			await flush();
+		}
+		assert.deepEqual([grid.held.get('Ann'), ...result(director)], ['Cart', 'ok', 'in Cart']);
+		director.dispose();
+	});
+
+	it('is not in it when stopped while getting in', async () => {
+		const grid = new Grid().place('Ann', [0, 0]).place('Cart', [2, 0]);
+		const { director } = await run(grid, 'enter(Cart)', { kit: HOLDING, seconds: 2, before: (d) => d.verbs.duration('enter', 3) });
+		director.abortArc('Ann');
+		for (let t = 0; t < 20; t++) {
+			director.tick(0.1);
+			await flush();
+		}
+		assert.equal(grid.held.get('Ann'), undefined);
+		director.dispose();
+	});
+
+	it('is in what it enters already, and refuses a locked one before it walks', async () => {
+		const grid = new Grid().place('Ann', [0, 0]).place('Cart', [0, 0]).place('Cage', [6, 0]);
+		grid.held.set('Ann', 'Cart');
+		const already = await run(grid, 'enter(Cart)', { kit: HOLDING });
+		assert.deepEqual(result(already.director), ['ok', 'already in Cart']);
+		already.director.dispose();
+		grid.held.clear();
+		grid.locked.add('Cage');
+		const locked = await run(grid, 'enter(Cage)', { kit: HOLDING });
+		assert.deepEqual([grid.held.get('Ann'), grid.point.get('Ann'), ...result(locked.director)], [undefined, [0, 0], 'failed', 'Cage is locked']);
+		locked.director.dispose();
+	});
+
+	it('refuses a character handed over as an item, asking them to get in where they can', async () => {
+		const grid = new Grid().place('Ann', [0, 0]).place('Bo', [1, 0]).place('Cart', [2, 0]).place('Cage', [3, 0]);
+		grid.locked.add('Cage');
+		const cases:[string, string[], string][] = [
+			['give(item=Bo, to=Cart)', [...HOLDING, 'give'], 'Bo is a character, not an item: ask Bo to enter(Cart)'],
+			['drop(item=Bo, to=Cart)', [...HOLDING, 'drop'], 'Bo is a character, not an item: ask Bo to enter(Cart)'],
+			['drop(item=Bo, to=Cage)', [...HOLDING, 'drop'], 'Bo is a character, not an item'],
+			['give(item=Bo, to=Cart)', ['give', 'wait'], 'Bo is a character, not an item'],
+			['pick_up(Bo)', [...HOLDING, 'pick_up'], 'Bo is a character, not an item'],
+		];
+		for (const [reply, kit, reason] of cases) {
+			const { director } = await run(grid, reply, { kit });
+			assert.deepEqual([grid.held.get('Bo'), grid.point.get('Ann'), ...result(director)], [undefined, [0, 0], 'failed', reason], reply);
+			director.dispose();
+		}
+	});
+
+	it('leaves what holds it, and says so when nothing does', async () => {
+		const grid = new Grid().place('Ann', [0, 0]).place('Cart', [0, 0]);
+		grid.held.set('Ann', 'Cart');
+		const left = await run(grid, 'leave()', { kit: HOLDING });
+		assert.deepEqual([grid.held.get('Ann'), ...result(left.director)], [undefined, 'ok', 'out of Cart']);
+		left.director.dispose();
+		const again = await run(grid, 'leave()', { kit: HOLDING });
+		assert.deepEqual(result(again.director), ['failed', 'you are in nothing']);
+		again.director.dispose();
+	});
+
+	it('gets out before it walks anywhere, and stays where a locked holder keeps it', async () => {
+		const grid = new Grid().place('Ann', [0, 0]).place('Cart', [0, 0]).place('Well', [6, 0]);
+		grid.held.set('Ann', 'Cart');
+		const walked = await run(grid, 'go_to(Well)', { kit: HOLDING });
+		assert.equal(grid.held.get('Ann'), undefined);
+		assert.ok(distance(grid.point.get('Ann')!, [6, 0]) <= 1.3);
+		walked.director.dispose();
+		const kept = new Grid().place('Ann', [0, 0]).place('Cage', [0, 0]).place('Well', [6, 0]);
+		kept.held.set('Ann', 'Cage');
+		kept.locked.add('Cage');
+		const refused = await run(kept, 'go_to(Well)', { kit: HOLDING });
+		assert.deepEqual([kept.held.get('Ann'), kept.point.get('Ann'), ...result(refused.director)], ['Cage', [0, 0], 'failed', 'Cage is locked']);
+		refused.director.dispose();
 	});
 });
 

@@ -103,7 +103,7 @@ describe('prompt split', () => {
 		assert.match(system, /❌ = you/);
 		assert.equal(system.includes('Goals (highest first)'), false);
 		assert.equal(system.includes('Pinned memories'), false);
-		assert.ok(system.length < 6880, `standing prefix ${system.length} chars`);
+		assert.ok(system.length < 7020, `standing prefix ${system.length} chars`);
 		const wanderJson = system.match(/\{"steps":\[\{"verb":"wander","until":"[^"]*"\}\]\}/);
 		assert.ok(wanderJson);
 		assert.equal(parseArc(wanderJson[0], verbs)[0].verb, 'wander');
@@ -409,7 +409,7 @@ describe('prompt split', () => {
 		assert.equal(system.includes('There is no Forest'), false);
 		assert.equal(system.includes('Being surrounded'), false);
 		assert.equal(system.includes('filter("Tree"), never filter("trees")'), false);
-		assert.ok(system.length < 6540, `standing prefix ${system.length} chars`);
+		assert.ok(system.length < 6670, `standing prefix ${system.length} chars`);
 		const knowledgeOnly = stablePrefix('Guard', identity, verbs, { canRecallKnowledge: true });
 		assert.equal(knowledgeOnly.match(/A spoken place that is not a Capitalized or \*starred\* name/g)?.length, 1, 'the place rule once, in the arc rules');
 		assert.match(knowledgeOnly, /Look it up once; if recall finds nothing, ask someone who might know./);
@@ -619,10 +619,19 @@ describe('choose in prompts', () => {
 		const watches = stablePrefix('Guard', {}, catalog.view(['say', 'wait']), { includeWatches: true });
 		assert.equal(watches.includes('go_to'), false);
 		assert.equal(watches.includes('doing(u'), false);
-		const earshot = 'Who is in range right now. Who you can say(to) is this list. Pass to to check one name before you arc a say. Out of range: error, no speech; get closer first.';
+		const earshot = 'Who is in range right now. Who you can say(to) is this list. Pass to to check one name before you arc a `say`. Out of range: error, no speech; get closer first.';
 		const names = ['say', 'wander', 'go_to', 'earshot'];
 		assert.equal(docsFor(earshot, 'earshot', new Set(['wait', 'earshot']), names).includes('say'), false);
 		assert.match(docsFor(earshot, 'earshot', new Set(['say', 'earshot']), names), /say\(to\)/);
+		assert.equal(docsFor('one short sentence; read(book) reads it', 'say', new Set(['say']), ['say', 'read']), 'one short sentence', 'no ; left where the clause after it went');
+	});
+
+	it('drops a help clause only for a verb it names as code', () => {
+		const names = ['say', 'read', 'offer'];
+		const allowed = new Set(['say']);
+		assert.equal(docsFor('{code} in its text is read when it is said', 'say', allowed, names), '{code} in its text is read when it is said');
+		assert.equal(docsFor('goes to them first. to buy or sell, use `offer`', 'give', allowed, names), 'goes to them first.');
+		assert.equal(docsFor('one short sentence; offer=a price', 'say', allowed, names), 'one short sentence');
 	});
 });
 
@@ -666,7 +675,7 @@ describe('constraints in help lines', () => {
 		assert.match(system, /go_to\(target\) — target one of Keep\/Gate, /);
 		assert.match(system, /wait\(seconds\?, until\?\) — until fails if not met within seconds \(default 20\); seconds a whole number and at least 1; seconds at most 10 inside a law, /);
 		assert.match(system, /loop\(arc, through\?, until\?, times\?, unbreakable\?\) — [^,]*,[^—]*; arc only go_to\/wait, /);
-		assert.match(system, /law\(who\?, watch, arc, name\?, times\?, until\?, rearm\?\) — standing reaction until unlaw; runs without you; arc without law and at most 6 steps and with no arc inside/);
+		assert.match(system, /law\(who\?, watch, arc, name\?, times\?, until\?, rearm\?\) — standing reaction until unlaw\(name\); runs without you; arc without law and at most 6 steps and with no arc inside/);
 		const solo = stablePrefix('Guard', identity, verbs.view(['go_to', 'wait']));
 		assert.match(solo, /wait\(seconds\?, until\?\) — until fails if not met within seconds \(default 20\); seconds a whole number and at least 1\./, 'no law, no word of one');
 	});

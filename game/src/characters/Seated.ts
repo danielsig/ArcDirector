@@ -252,11 +252,11 @@ export class Seated extends Component {
 		if (bed) {
 			// Every height in a bed is for a mattress at `MATTRESS`: a lower one lowers them all.
 			const sink = MATTRESS - furniture.top;
-			this.poseSitting(model, this.edge(seat), HIP_EDGE - sink, THREE.MathUtils.smoothstep(this._sit, 0, 0.5), furniture.top <= LOW_BED);
+			this.poseSitting(model, this.edge(seat), HIP_EDGE - sink, THREE.MathUtils.smoothstep(this._sit, 0, 0.5), { legsOut: furniture.top <= LOW_BED });
 			this.poseLying(model, seat, THREE.MathUtils.smoothstep(this._sit, 0.5, 1), sink);
 		}
 		else {
-			this.poseSitting(model, furniture.placeAt(this.place), HIP_SEAT, THREE.MathUtils.smoothstep(this._sit, 0, 1));
+			this.poseSitting(model, furniture.placeAt(this.place), HIP_SEAT, THREE.MathUtils.smoothstep(this._sit, 0, 1), { floor: furniture.floor });
 		}
 	}
 
@@ -369,10 +369,14 @@ export class Seated extends Component {
 		go.world?.caught(go, 'SilverTrout');
 	}
 
-	/** Sat with its hip joints `hipHeight` over the floor at `s`, the seat's middle: on the ground with `legsOut` straight. */
-	private poseSitting(root:THREE.Object3D, s:XZ, hipHeight:number, w:number, legsOut = false):void {
+	/**
+	 * Sat with its hip joints `hipHeight` over a floor `floor` m up (a cart's bed) at `s`, the seat's middle, its feet on
+	 * that floor: on the ground with `legsOut` straight.
+	 */
+	private poseSitting(root:THREE.Object3D, s:XZ, hipHeight:number, w:number, { floor = 0, legsOut = false } = {}):void {
 		const go = this.gameObject;
 		const p = go.transform.position;
+		const floorY = p.y + floor;
 		const f = yawToForward(go.transform.yaw);
 		const ahead = new THREE.Vector3(f.x, 0, f.z);
 		const side = new THREE.Vector3(-f.z, 0, f.x);
@@ -389,12 +393,14 @@ export class Seated extends Component {
 				const at = parent.getWorldPosition(new THREE.Vector3());
 				at.x += (s.x + ahead.x * HIP_AHEAD - sat.x) * w;
 				at.z += (s.z + ahead.z * HIP_AHEAD - sat.z) * w;
+				// And lift it onto a raised floor, crouched as over the ground.
+				at.y += floor * w;
 				root.position.copy(parent.worldToLocal(at));
 				root.updateMatrixWorld(true);
 			}
 		}
 		for (const hand of [-1, 1] as const) {
-			const foot = new THREE.Vector3(p.x, p.y + (legsOut ? 0.06 : 0.14), p.z).addScaledVector(ahead, legsOut ? LEGS_OUT : 0.5).addScaledVector(side, hand * 0.13);
+			const foot = new THREE.Vector3(p.x, floorY + (legsOut ? 0.06 : 0.14), p.z).addScaledVector(ahead, legsOut ? LEGS_OUT : 0.5).addScaledVector(side, hand * 0.13);
 			placeFoot(root, hand < 0 ? 'left' : 'right', foot, w, ahead);
 			restFoot(root, hand < 0 ? 'left' : 'right', w);
 		}
@@ -404,7 +410,7 @@ export class Seated extends Component {
 		}
 		// Both fists on the butt in the lap, the rod pointing up and out over the water.
 		const dir = ahead.clone().multiplyScalar(Math.cos(ROD_RISE)).addScaledVector(UP, Math.sin(ROD_RISE));
-		const grip = new THREE.Vector3(p.x, p.y + 0.62, p.z).addScaledVector(ahead, 0.3).addScaledVector(side, 0.06);
+		const grip = new THREE.Vector3(p.x, floorY + 0.62, p.z).addScaledVector(ahead, 0.3).addScaledVector(side, 0.06);
 		reach(root, 'right', grip, w, side.clone().negate());
 		reach(root, 'left', grip.clone().addScaledVector(dir, 0.28).addScaledVector(side, -0.06), w);
 		closeHand(root, 'right', 1);

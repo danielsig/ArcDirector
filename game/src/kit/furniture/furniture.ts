@@ -11,7 +11,7 @@ import { freeWorldID } from '../../items/pickup';
 import { enclosureAt } from '../houses/interior';
 import { Chest } from '../chests/chest';
 import { QuestBoard } from './QuestBoard';
-import { propKey } from '../props/dressing-plan';
+import { CART_FLOOR, propKey } from '../props/dressing-plan';
 import type { Sense } from '../thing';
 
 /** A chest with no lid: what it holds stands in plain sight, for anyone to take down. */
@@ -27,13 +27,15 @@ export class Bookshelf extends Chest {
 export const MATTRESS = 0.39;
 
 /**
- * Something to rest on: a `chair` to sit on or a `bed` to sleep in, one body at a time; or a bench, a chair with
- * `places` side by side across its `width` (meters).
+ * Something to rest on: a `chair` to sit on or a `bed` to sleep in, one body at a time; a bench, a chair with
+ * `places` side by side across its `width` (meters); or a `cart` to ride in, sat in as on a bench.
  */
 export class Furniture extends Component {
-	public kind:'chair' | 'bed' = 'chair';
+	public kind:'chair' | 'bed' | 'cart' = 'chair';
 	/** How high a bed's mattress is (m): a bedroll on the ground is low enough to sit on with the legs out straight. */
 	public top = MATTRESS;
+	/** How high the floor its sitters' feet rest on is (m): a cart's bed. Its seat stands a chair's height over it. */
+	public floor = 0;
 	public places = 1;
 	public width = 0;
 	/** Who rests on each of its places; a free one is null. */
@@ -65,13 +67,14 @@ export class Furniture extends Component {
 	public sense():Sense {
 		const on = occupantNames(this.gameObject);
 		const are = on.length > 1 ? 'are' : 'is';
+		const where = this.kind === 'cart' ? 'in' : 'on';
 		return {
 			kind: upperFirst(this.kind),
 			tags: ['furniture', this.kind],
 			interactable: true,
 			movable: false,
-			note: on.length > 0 ? `${nameList(on)} ${are} on it` : undefined,
-			examine: (name, nameOf) => `${name} is a ${this.places > 1 ? 'bench' : this.kind}${on.length > 0 ? `, and ${nameList(on.map(nameOf))} ${are} on it` : ''}.`,
+			note: on.length > 0 ? `${nameList(on)} ${are} ${where} it` : undefined,
+			examine: (name, nameOf) => `${name} is a ${this.places > 1 && this.kind === 'chair' ? 'bench' : this.kind}${on.length > 0 ? `, and ${nameList(on.map(nameOf))} ${are} ${where} it` : ''}.`,
 		};
 	}
 }
@@ -115,6 +118,7 @@ const USABLE:{ [name:string]:{ word:string; fit:(go:GameObject)=>void } | undefi
 	chair: { word: 'Chair', fit: (go) => go.addComponent(Furniture, { kind: 'chair' }) },
 	bed: { word: 'Bed', fit: (go) => go.addComponent(Furniture, { kind: 'bed' }) },
 	bedroll: { word: 'Bedroll', fit: (go) => go.addComponent(Furniture, { kind: 'bed', top: 0.05 }) },
+	cart: { word: 'Cart', fit: (go) => go.addComponent(Furniture, { kind: 'cart', places: 2, width: 0.9, floor: CART_FLOOR }) },
 	questBoard: { word: 'QuestBoard', fit: (go) => go.addComponent(QuestBoard) },
 	bookshelf: {
 		word: 'Bookshelf',

@@ -28,6 +28,8 @@ const GUARD_REFRESH = 0.1;
 const GUARD_HELD = 3600;
 /** How many times faster a bodiless player moves with Shift down. */
 const CAMERA_RUSH = 3;
+/** What the player does with each kind of furniture it uses. */
+const REST_VERBS:{ readonly [kind in Furniture['kind']]:string } = { chair: 'sit', bed: 'sleep', cart: 'enter' };
 
 export class PlayerInput extends Component {
 	public static override order = Order.playerInput;
@@ -238,7 +240,7 @@ export class PlayerInput extends Component {
 			world?.setMessage(`${nameList(on)} ${on.length > 1 ? 'are' : 'is'} there`);
 			return;
 		}
-		const verb = seat.getComponent(Furniture)?.kind === 'bed' ? 'sleep' : 'sit';
+		const verb = REST_VERBS[seat.getComponent(Furniture)!.kind];
 		world.enact(`${verb}(target=${seat.id})`).then(
 			(result) => {
 				if (result.status !== 'ok' && result.reason) {

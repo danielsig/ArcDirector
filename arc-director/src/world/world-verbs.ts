@@ -17,7 +17,7 @@ import { isSameState } from './item-state.js';
 import { moveOfRow } from '../perception/carrying.js';
 import { axesOf, inLineOfSight, inReach, poseOf, reachTo } from './lookup.js';
 import { awayGoal, scout, type Scouted } from './route.js';
-import { checkDeal, settleDeal } from './deal.js';
+import { checkDeal, holderMove, settleDeal } from './deal.js';
 import { RESERVED_TAGS, type HostWorld, type Transfer, type Vec } from './world-types.js';
 import { groundAxes } from './axes.js';
 import { acrossOf, FORMATION_PACES, lineSlots, ringSlots, spreadRadius, wayToward } from './formation.js';
@@ -35,12 +35,13 @@ function seenBy<TCtx>(director:ArcDirector<TCtx>, call:RunnerCall<TCtx, Characte
 }
 
 /** A part of a {@link HostWorld} that unlocks verbs. */
-export type WorldPart = 'geometry' | 'routes' | 'transfers' | 'useItem' | 'getDescription';
+export type WorldPart = 'geometry' | 'routes' | 'transfers' | 'transfers.getHolder' | 'useItem' | 'getDescription';
 
 /** The `withWorld` part each stock world verb runs on. */
 export const WORLD_VERB_PART:{ readonly [name:string]:WorldPart } = {
 	go_to: 'routes', follow: 'routes', flee: 'routes', wander: 'routes', spread: 'routes', circle: 'routes', hold_line: 'routes',
 	pick_up: 'transfers', drop: 'transfers', give: 'transfers', offer: 'transfers', steal: 'transfers',
+	enter: 'transfers.getHolder', leave: 'transfers.getHolder',
 	use: 'useItem',
 	examine: 'getDescription',
 };
@@ -48,9 +49,10 @@ export const WORLD_VERB_PART:{ readonly [name:string]:WorldPart } = {
 /** The part of `world` that `verb` needs and it does not have, if any: `routes` and `transfers` need `geometry` too. */
 export function missingPart(verb:string, world:HostWorld<unknown> | undefined):WorldPart | undefined {
 	const part = WORLD_VERB_PART[verb];
+	const has = part === 'transfers.getHolder' ? !!world?.transfers?.getHolder : !!part && !!world?.[part];
 	return !part ? undefined
-		: !world?.[part] ? part
-			: (part === 'routes' || part === 'transfers') && !world.geometry ? 'geometry' : undefined;
+		: !has ? part
+			: part !== 'useItem' && part !== 'getDescription' && !world!.geometry ? 'geometry' : undefined;
 }
 
 /** The acting character and the thing a verb is about. */
@@ -133,6 +135,19 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		const found = resolve(call, id, 'character');
 		return failed(found) || director.character(id) ? found : fail(call.verb, (name) => `${name(id)} is not a character`);
 	};
+	/**
+	 * Why `call` fails where `item` names a character, or nothing: they are no item, and where they can get into `into`
+	 * themselves (`enter` in their kit, and the game lets them), that they are asked to.
+	 */
+	const notAnItem = (call:RunnerCall<TCtx, Character<TCtx>>, item:string, into?:string):ArcResult | undefined => {
+		const someone = director.character(item);
+		if (!someone) {
+			return undefined;
+		}
+		const move = into && someone.activeVerbs().has('enter') ? holderMove(director, item, into, 'enter') : undefined;
+		const canEnter = move !== undefined && checkDeal(director, [move]) === undefined;
+		return fail(call.verb, (name) => `${name(item)} is a character, not an item${canEnter ? `: ask ${name(item)} to enter(${name(into!)})` : ''}`);
+	};
 	/** The move of the item `word` names, held by `holderID`, in a step of `call`'s: the row its mind is shown as that (`WorldVerbsFeature.rowOf`). */
 	const moveOf = (call:RunnerCall<TCtx, Character<TCtx>>, word:string, holderID:string, move:Omit<Transfer<unknown>, 'thing'>):Transfer<unknown> => moveOfRow(internalsOf(director).worldVerbs.rowOf(call.runner, word, holderID), word, move);
 	/** The item `thing` (the copy `itemID`, where known), as `call`'s mind reads it: its book's name for that copy, else its type. */
@@ -156,6 +171,30 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		}
 		const done = settleDeal(director, move);
 		return done.ok ? undefined : outcome(call.verb, done);
+	};
+	/**
+	 * The acting character into `holderID`, walking there first, or with none out of what holds it
+	 * (`transfers.getHolder`): `unmoved` where it is so already, refused before it walks where the game says no, made
+	 * once its time has passed (`timed`), `done` saying so.
+	 */
+	const holderStep = async (call:RunnerCall<TCtx, Character<TCtx>>, holderID:string | undefined, unmoved:ArcResult, done:NamingText):Promise<ArcResult> => {
+		// Made anew once there: the walk took it out of what held it.
+		const move = ():Transfer<unknown> | undefined => holderMove(director, call.runner.id, holderID, call.verb);
+		const refused = move() && checkDeal(director, [move()!]);
+		if (!move() || refused) {
+			return refused ? fail(call.verb, refused) : unmoved;
+		}
+		const near = holderID === undefined ? undefined : await goTo(call, holderID);
+		if (near && near.status !== 'ok') {
+			return near;
+		}
+		const took = await timed(call, director.verbs);
+		if (took) {
+			return took;
+		}
+		const now = move();
+		const settled = now ? settleDeal(director, [now]) : { ok: true };
+		return outcome(call.verb, settled.ok ? { ok: true, reason: done } : settled);
 	};
 	/** One trade, gift or payment, remembered by every mind. Recall is how they read this ledger. */
 	const ledger = (text:(name:(id:string)=>string)=>string, tags:string[]):void => {
@@ -321,6 +360,10 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		hold_line: formation,
 		pick_up: async (call:Call<TCtx, 'pick_up'>) => {
 			const { item } = call.args;
+			const someone = notAnItem(call, item);
+			if (someone) {
+				return someone;
+			}
 			// Wherever it says to take it from, one it carries is had already.
 			if (internalsOf(director).watches.kernels?.(call.ctx).inventory?.(dummyEntity(call.runner.id)).some((held) => held.id === item)) {
 				return { status: 'ok', verb: 'pick_up', reason: `${item} already carried` };
@@ -345,8 +388,21 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			return await take(call, item, source, found, unseen)
 				?? outcome('pick_up', { ok: true, reason: from ? (name) => `took ${item} from ${name(from)}` : unknown ? (name) => `no ${name(unknown)}; took ${item} from where it lay` : `picked up ${item}` });
 		},
+		enter: (call:Call<TCtx, 'enter'>) => {
+			const { target } = call.args;
+			const found = resolve(call, target);
+			return failed(found) ? found : holderStep(call, target, outcome(call.verb, { ok: true, reason: (name) => `already in ${name(target)}` }), (name) => `in ${name(target)}`);
+		},
+		leave: (call:Call<TCtx, 'leave'>) => {
+			const holder = world.transfers!.getHolder!(call.runner.id);
+			return holderStep(call, undefined, fail(call.verb, 'you are in nothing'), (name) => `out of ${name(holder!)}`);
+		},
 		drop: async (call:Call<TCtx, 'drop'>) => {
 			const { item, to } = call.args;
+			const someone = notAnItem(call, item, to);
+			if (someone) {
+				return someone;
+			}
 			if (to && director.character(to)) {
 				return fail('drop', (name) => `to hand ${item} to ${name(to)}, use give`);
 			}
@@ -374,7 +430,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 		},
 		give: async (call:Call<TCtx, 'give'>) => {
 			const { item, to } = call.args;
-			const found = resolveCharacter(call, to);
+			const found = notAnItem(call, item, to) ?? resolveCharacter(call, to);
 			if (failed(found)) {
 				return found;
 			}
@@ -409,7 +465,7 @@ export function worldVerbs<TCtx>(on:On<TCtx>):Handlers<TCtx> {
 			const { item } = call.args;
 			// A model that eats or drinks something often names itself as what it is used on.
 			const target = call.args.target === 'me' ? call.runner.id : call.args.target;
-			const found = resolve(call, target);
+			const found = notAnItem(call, item, target) ?? resolve(call, target);
 			if (failed(found)) {
 				return found;
 			}

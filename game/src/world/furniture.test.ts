@@ -20,7 +20,7 @@ import { pickup, USE_RANGE } from '../items/pickup';
 import { Reading } from '../characters/Reading';
 import { isFood, readPage, useItem } from '../items/use';
 import type { GameHost } from '../director/adapter';
-import { FISH_VERB } from '../director/game-verbs';
+import { fishVerb } from '../director/game-verbs';
 import { onStruck } from '../director/fight-verbs';
 import { transferRefusal } from '../director/items';
 import { examineWorld, tagsOf } from '../director/perception';
@@ -595,7 +595,7 @@ test('fishing again from the chair it already holds keeps it there, rod out', as
 	const go = body(world, 'Angler', seat.transform.position.x, seat.transform.position.z);
 	const seated = go.getComponent(Seated)!;
 	seated.settle(seat);
-	const result = await FISH_VERB.handler({ ctx: { character: go, world }, verb: 'fish' } as never);
+	const result = await fishVerb({} as GameHost).handler({ ctx: { character: go, world }, verb: 'fish' } as never);
 	assert.equal(result.status, 'ok', result.reason);
 	assert.equal(seated.seatID, 'RiverChair');
 	assert.equal(seated.rod, true);

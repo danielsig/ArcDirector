@@ -298,7 +298,7 @@ describe('ArcDirector', () => {
 		};
 		assert.deepEqual(tools('Able'), ['recall', 'observe', 'sniff']);
 		assert.deepEqual(tools('Baker'), ['recall']);
-		assert.ok(sent[0].format.length < 21_000);
+		assert.ok(sent[0].format.length < 22_000);
 		director.dispose();
 	});
 

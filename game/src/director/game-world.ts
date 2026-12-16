@@ -3,7 +3,6 @@ import { yawToForward, yawToward, type GameObject } from '@arc-director/kindling
 import { Axes, Tiling, type HostWorld, type Pose, type Shape } from 'arc-director';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { Reading } from '../characters/Reading';
-import { Seated } from '../characters/Seated';
 import { NPCInput } from '../characters/NPCInput';
 import { BoxCollider, HumanBody, Lock, MarketplaceNPC, idOf } from '../engine/components';
 import { FURNITURE } from '../kit/furniture/furniture';
@@ -23,6 +22,7 @@ import { doTransfer, ownedPlace, setItemState, transferRefusal, useOn } from './
 import { attackFor, attackVerbFor, fightRole } from './fight';
 import { Chest, chestHolding, findChestHolding } from '../kit/chests/chest';
 import { openDoorAhead } from '../kit/door/door';
+import { bodyHolder, bodyOf, hold, holdRefusal } from '../kit/furniture/holders';
 
 /** How close a character comes to act on something, and to count as there. */
 const REACH = USE_RANGE * 0.55;
@@ -145,8 +145,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 				if (npc) {
 					npc.destinationPoint = { x: point[0], z: point[1] };
 				}
-				// Whoever sets off gets up first, and opens what it walks up to.
-				character.getComponent(Seated)?.stand();
+				// Whoever sets off puts its book away, and opens what it walks up to.
 				character.getComponent(Reading)?.stop();
 				openDoorAhead(character, { x: point[0], z: point[1] });
 				const p = character.transform.position;
@@ -164,9 +163,17 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 			// What is in a shut chest is out of sight, but whoever comes to an unlocked one lifts the lid and takes it.
 			canPickUp: (character, item, from) => (from.getComponent(Chest) ? !!chestHolding(from, item) && !from.getComponent(Lock)?.locked : undefined),
 			canSeeInventoryOf: (viewer, holder) => host.hooks.canSeeInventoryOf?.(host, viewer, holder),
-			validateTransfer: (move, deal) => transferRefusal(move, deal),
+			validateTransfer: (move, deal) => {
+				const body = bodyOf(host.world, move);
+				return body ? holdRefusal(body, move) : transferRefusal(move, deal);
+			},
 			getOwner: (thing) => ownedPlace(host.world, thing)?.owner,
+			getHolder: (id) => bodyHolder(host.world, id),
 			transfer: (move) => {
+				const body = bodyOf(host.world, move);
+				if (body) {
+					return hold(body, move);
+				}
 				const undo = doTransfer(host, move);
 				if (move.verb === 'steal') {
 					// A thief is wanted from then on; ArcDirector tells every mind of the theft.

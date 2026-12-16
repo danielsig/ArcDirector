@@ -679,7 +679,7 @@ describe('stock tactics, as alias verbs', () => {
 		const game = new Game();
 		const director = await start(game, (g) => g.add('Brute', 'Raider', [2, 2], 'Blue'));
 		const verbs = director.collective('Red')!.activeVerbs();
-		assert.match(verbs.get('keep_distance')!.help ?? '', /as a law: whenever one is nearer than keep/);
+		assert.match(verbs.get('keep_distance')!.help ?? '', /as a `law`: whenever one is nearer than keep/);
 		assert.equal(verbs.get('law')!.args.watch?.kind, 'watch?');
 		const [ran] = await Promise.all([enact(director, 'Brann', 'keep_distance(keep=4)'), play(game, director, 12)]);
 		assert.equal(ran.status === 'ok', true, showNamingText(ran.reason ?? ''));

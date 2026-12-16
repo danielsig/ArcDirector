@@ -6,6 +6,7 @@ import { internalsOf } from '../internals.js';
 import { moveOfRow } from '../perception/carrying.js';
 import { getOrAdd } from '../utils/collections.js';
 import { TransferKind, type Outcome, type Transfer } from './world-types.js';
+import type { Made } from './worldbuilding-types.js';
 
 /**
  * The deal a move is part of, as `validateTransfer` sees it from that move. The world, this move and `pending` add
@@ -93,13 +94,14 @@ export function checkDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, mo
 /**
  * `moves`, whole or not at all, in `director`'s world: each is checked (a feature's rules, then the game's) and then
  * made, so it is checked against the world the moves before it left. A refusal or an error takes back every move made,
- * last first; an error is thrown on after that. Settled, every feature hears of it (`Feature.dealSettled`).
+ * last first; an error is thrown on after that. Settled, every feature hears of it (`Feature.dealSettled`), and its
+ * `undo` takes back every move, last first.
  */
-export function settleDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, moves:readonly Transfer<TEntity>[]):Outcome {
+export function settleDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, moves:readonly Transfer<TEntity>[]):Made {
 	const world = director.world!;
 	const undo:Array<()=>void> = [];
 	const rollBack = ():void => {
-		for (const step of undo.reverse()) {
+		for (const step of [...undo].reverse()) {
 			step();
 		}
 	};
@@ -118,7 +120,22 @@ export function settleDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, m
 		throw err;
 	}
 	internalsOf(director).features.forEach((feature) => feature.dealSettled(moves));
-	return { ok: true };
+	return { ok: true, undo: rollBack };
+}
+
+/**
+ * The move of character `characterID` into `holderID`, or, with none, out of what holds it to the ground there
+ * (`WorldTransfers.getHolder`), by `verb`: from what holds it now, else from where it stands. None where it is so
+ * already, or it is gone.
+ */
+export function holderMove<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, characterID:string, holderID:string | undefined, verb:string):Transfer<TEntity> | undefined {
+	const world = director.world!;
+	const now = world.transfers?.getHolder?.(characterID);
+	const character = world.find(characterID);
+	if (now === holderID || character === undefined) {
+		return undefined;
+	}
+	return { verb, thing: characterID, from: (now === undefined ? undefined : world.find(now)) ?? character, to: holderID === undefined ? undefined : world.find(holderID) };
 }
 
 /**

@@ -1,22 +1,22 @@
 import { distanceXZ, type GameObject } from '@arc-director/kindling';
-import { goTo, goToPoint, isByCharacter, Character, DEFAULT_VERB_INSTRUCTIONS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type RunnerCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
+import { goTo, goToPoint, isByCharacter, Character, DEFAULT_VERB_INSTRUCTIONS, STOCK_HOLDER_VERBS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type RunnerCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
 import { uniq } from 'arc-director/utils';
 import { BODY_SLOTS, Appearance, MarketplaceGate, MarketplaceNPC, Wanted, Celebrating, type BodySlot, idOf } from '../engine/components';
 import { removeFromBags } from '../items/inventory';
 import { equipItem, unequipSlot } from '../items/equip';
 import { USE_RANGE } from '../items/pickup';
-import { CharacterPose } from '../characters/CharacterPose';
 import { approachSpot, overWater, Seated } from '../characters/Seated';
 import type { GameHost } from './adapter';
 import { readPage, useItem } from '../items/use';
 import { findItem } from './items';
-import { findObject, nameList } from './names';
+import { findObject } from './names';
 import { ATTACKS, fightRole, isRival } from './fight';
 import { emoteRefusal } from './emote-host';
 import { STALL_LEASH } from '../world/constants';
 import type { CharacterCtx } from './game-types';
 import { Door, interactDoor } from '../kit/door/door';
-import { Furniture, occupantNames } from '../kit/furniture/furniture';
+import { Furniture } from '../kit/furniture/furniture';
+import { hold } from '../kit/furniture/holders';
 import { findChestHolding, takeFromChest } from '../kit/chests/chest';
 
 type Call = RunnerCall<CharacterCtx, Character<CharacterCtx>>;
@@ -25,7 +25,7 @@ type Call = RunnerCall<CharacterCtx, Character<CharacterCtx>>;
 export const GAME_VERBS = [...STOCK_VERBS, 'equip', 'unequip', 'emote'];
 
 /** What the player may do in every scene where it is registered. */
-const PLAYER_VERBS = [...GAME_VERBS, 'offer', 'sit', 'sleep', 'close', 'read', 'fish', 'take_quest', 'make'];
+const PLAYER_VERBS = [...GAME_VERBS, ...STOCK_HOLDER_VERBS, 'offer', 'sit', 'sleep', 'close', 'read', 'fish', 'take_quest', 'make'];
 
 /** The player's verbs: `PLAYER_VERBS`, and whatever its scene gives the rest. */
 export function playerKit(director:ArcDirector<CharacterCtx, GameObject>):Kit {
@@ -109,9 +109,6 @@ export const BODY_VERBS:RPGHost<CharacterCtx> = {
 	unequip: ({ ctx, args }) => doUnequip(ctx, args.slot),
 };
 
-/** How long a sleep lasts when the verb does not say, game seconds. */
-const SLEEP_SECONDS = 300;
-
 /** The `Furniture` of `kind` that fits, free or already its own, nearest `character`. */
 function nearestFree(character:GameObject, kind:Furniture['kind'], fits:(seat:GameObject)=>boolean = () => true):GameObject | undefined {
 	let best:GameObject | undefined;
@@ -124,27 +121,26 @@ function nearestFree(character:GameObject, kind:Furniture['kind'], fits:(seat:Ga
 }
 
 /**
- * Walks to beside `seat`, on whichever side is nearer, and settles on it from there, unless someone is on it by then.
- * The arc ends here: the body stays, and the mind may rest until something comes up.
+ * Walks to beside `seat`, on whichever side is nearer, and gets on it from there as the stock `enter` does, by
+ * `call`'s verb, which picks the posture (`hold`); unless someone is on it by then. Already on it, only the posture
+ * changes. The arc ends here: the body stays, and the mind may rest until something comes up.
  */
-async function restOn(call:Call, seat:GameObject, opts:Parameters<Seated['settle']>[1]):Promise<ArcResult> {
+async function restOn(host:GameHost, call:Call, seat:GameObject):Promise<ArcResult> {
 	const name = idOf(seat);
 	const body = call.ctx.character;
-	if (body.getComponent(Seated)?.seatID !== seat.id) {
-		const spot = approachSpot(seat, body);
-		const walk = await (spot ? goToPoint(call, [spot.x, spot.z]) : goTo(call, name));
-		// In a tight room there may be no route to step along. Within arm's reach, it needs none.
-		if (walk.status !== 'ok' && (walk.status === 'stopped' || distanceXZ(body, seat) > USE_RANGE)) {
-			return { ...walk, verb: call.verb };
-		}
+	const done:ArcResult = { status: 'ok', verb: call.verb, reason: `on ${name}` };
+	if (body.getComponent(Seated)?.seatID === seat.id) {
+		hold(body, { verb: call.verb, thing: idOf(body), from: seat, to: seat });
+		return done;
 	}
-	if (seat.getComponent(Furniture)!.placeFor(body) < 0) {
-		const on = occupantNames(seat);
-		return { status: 'failed', verb: call.verb, reason: (who) => `${nameList(on.map(who))} ${on.length > 1 ? 'are' : 'is'} on ${name}` };
+	const spot = approachSpot(seat, body);
+	const walk = await (spot ? goToPoint(call, [spot.x, spot.z]) : goTo(call, name));
+	// In a tight room there may be no route to step along. Within arm's reach, it needs none.
+	if (walk.status !== 'ok' && (walk.status === 'stopped' || distanceXZ(body, seat) > USE_RANGE)) {
+		return { ...walk, verb: call.verb };
 	}
-	call.ctx.character.getComponent(CharacterPose)?.emote.drop();
-	call.ctx.character.getComponent(Seated)?.settle(seat, opts);
-	return { status: 'ok', verb: call.verb, reason: `on ${name}` };
+	const entered = await host.arc!.getWorldVerbs()!.getHandler('enter')!({ ...call, args: { target: name } });
+	return entered.status === 'ok' ? done : entered;
 }
 
 /** The `Furniture` of `kind` that `name` calls for, or the nearest free one; or why there is none. */
@@ -171,29 +167,36 @@ export function restVerbs(host:GameHost):Pick<RPGHost<CharacterCtx>, 'sit' | 'sl
 					emotes.play(call.runner.id, GROUND_SIT);
 					return { status: 'ok', verb: call.verb, reason: 'on the ground' };
 				}
-				return 'status' in seat ? seat : restOn(call, seat, {});
+				return 'status' in seat ? seat : restOn(host, call, seat);
 			},
 		},
-		sleep: (call) => {
+		sleep: async (call) => {
 			const bed = pickSeat(call, 'bed', call.args.target);
-			return 'status' in bed ? bed : restOn(call, bed, { seconds: call.args.seconds ?? SLEEP_SECONDS });
+			const slept = 'status' in bed ? bed : await restOn(host, call, bed);
+			const seated = call.ctx.character.getComponent(Seated);
+			if (slept.status === 'ok' && seated && call.args.seconds !== undefined) {
+				seated.wakeAt = call.ctx.world.time + call.args.seconds;
+			}
+			return slept;
 		},
 	};
 }
 
 /** Fishing, for a scene with a chair looking out over water: rod out from the nearest free one until the body walks off. */
-export const FISH_VERB = {
-	help: 'goes to the chair by the river and fishes until you walk off; a catch goes in your pack',
-	seen: 'fishing',
-	runner: Character,
-	handler: (call:Call):ArcResult | Promise<ArcResult> => {
-		const seat = nearestFree(call.ctx.character, 'chair', overWater);
-		return seat ? restOn(call, seat, { rod: true }) : { status: 'failed', verb: 'fish', reason: 'no free chair by the water' };
-	},
-};
+export function fishVerb(host:GameHost):{ help:string; seen:string; runner:typeof Character; handler:(call:Call)=>ArcResult | Promise<ArcResult> } {
+	return {
+		help: 'goes to the chair by the river and fishes until you walk off; a catch goes in your pack',
+		seen: 'fishing',
+		runner: Character,
+		handler: (call:Call):ArcResult | Promise<ArcResult> => {
+			const seat = nearestFree(call.ctx.character, 'chair', overWater);
+			return seat ? restOn(host, call, seat) : { status: 'failed', verb: 'fish', reason: 'no free chair by the water' };
+		},
+	};
+}
 
 /** Fetches the book `name` from the shelf that holds it and comes back to the seat it got up from, if any. Says why not, if it cannot. */
-async function fetchBook(call:Call, name:string):Promise<ArcResult | undefined> {
+async function fetchBook(host:GameHost, call:Call, name:string):Promise<ArcResult | undefined> {
 	const { character, world } = call.ctx;
 	const held = findChestHolding(world, name);
 	if (!held) {
@@ -210,15 +213,15 @@ async function fetchBook(call:Call, name:string):Promise<ArcResult | undefined> 
 	}
 	character.getComponent(Appearance)?.playClip('take', world.time, held.chest);
 	const seat = seatID ? world.findByID(seatID) : undefined;
-	return seat ? restOn(call, seat, {}).then((back) => (back.status === 'ok' ? undefined : back)) : undefined;
+	return seat ? restOn(host, call, seat).then((back) => (back.status === 'ok' ? undefined : back)) : undefined;
 }
 
 /**
  * Settles down with the book `name`, fetching it first if it is not carried, and says what the page said. It reads on
  * until it walks off or the sitting is over, and owes no next thought: the mind stays with the book until a watch wakes it.
  */
-export async function doRead(call:Call, name:string):Promise<ArcResult> {
-	const fetching = findItem(call.ctx.character, name) ? undefined : await fetchBook(call, name);
+export async function doRead(host:GameHost, call:Call, name:string):Promise<ArcResult> {
+	const fetching = findItem(call.ctx.character, name) ? undefined : await fetchBook(host, call, name);
 	if (fetching) {
 		return fetching;
 	}
@@ -303,13 +306,13 @@ export function markThief(host:GameHost, thief:GameObject, item:string, fromID:s
 /** Life at home, for a scene with doors, books and chairs by the water. A gamemaster may use `open` and `close` too. */
 export function addHomeVerbs(verbs:Verbs<CharacterCtx>, host:GameHost):Verbs<CharacterCtx> {
 	return verbs
-		.add('fish', FISH_VERB)
+		.add('fish', fishVerb(host))
 		.add('read', {
 			args: { item: 'id' },
 			help: 'reads a while from a book you carry',
 			seen: 'reading',
 			runner: Character,
-			handler: (call) => doRead(call, call.args.item),
+			handler: (call) => doRead(host, call, call.args.item),
 		})
 		.add('open', {
 			args: { target: 'id' },

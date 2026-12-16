@@ -384,7 +384,7 @@ describe('replySchema', () => {
 		assert.deepEqual(Object.keys(schema.anyOf[0].properties), ['tool', 'query', 'k']);
 		assert.deepEqual(schema.anyOf[2].required, ['tool']);
 		assert.equal(schema.anyOf[0].additionalProperties, false);
-		assert.ok(JSON.stringify(schema).length < 21_000);
+		assert.ok(JSON.stringify(schema).length < 22_000);
 	});
 
 	it('refuses a tool with a parameter called tool', () => {
@@ -434,7 +434,7 @@ describe('replySchema', () => {
 		const loop = schema.$defs.step.anyOf.find((branch) => (branch.properties.verb as { const:string }).const === 'loop');
 		assert.deepEqual((loop?.properties.arc as { $ref:string }).$ref, '#/$defs/arc');
 		assert.deepEqual(loop?.properties.while, { $ref: '#/$defs/arc' }, 'a loop takes a while too');
-		assert.ok(JSON.stringify(schema).length < 21_000);
+		assert.ok(JSON.stringify(schema).length < 22_000);
 	});
 });
 

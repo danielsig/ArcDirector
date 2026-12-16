@@ -112,7 +112,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 			return !floorOf ? '' : ` floor: the number of a floor to look at instead of yours${home ? ` (${floorOf(home.point)})` : ''}.`;
 		};
 		return {
-			description: (mind) => `Map of the land: every named person, place, and thing on it, and where. Look here before you ask where something is. Look here before you wander. Never ask where something is until this cannot find it. zoom 1 is close around you, 0 is far.${canLookAt(mind) ? ' at: a name to look at instead of around you.' : ''}${floorAbout(mind)}`,
+			description: (mind) => `Map of the land: every named person, place, and thing on it, and where. Look here before you ask where something is. Look here before you \`wander\`. Never ask where something is until this cannot find it. zoom 1 is close around you, 0 is far.${canLookAt(mind) ? ' at: a name to look at instead of around you.' : ''}${floorAbout(mind)}`,
 			parameters: (mind) => ({ type: 'object', additionalProperties: false, properties: { zoom, ...canLookAt(mind) && { at: { type: 'string' } }, ...floorOf && { floor: { type: 'integer' } } } }),
 			offered: (mind) => isSVG(mind) || mind.thinksWith.vision,
 			handler: (ctx, args, mind) => {

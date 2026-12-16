@@ -132,12 +132,17 @@ export enum TransferKind {
 export interface Transfer<TEntity> {
 	/**
 	 * The verb that moves it, which says who acts: `pick_up`, `drop`, `give`, `offer`, `steal` (`withStealing`),
-	 * `transfer` (a gamemaster's), `consume` (a copy an item behavior used up), `make` (a recipe's), or the game's own.
+	 * `transfer` (a gamemaster's), `consume` (a copy an item behavior used up), `make` (a recipe's), `enter` and `leave`
+	 * (a character getting in and out of a holder, {@link WorldTransfers.getHolder}), `move` (a gamemaster putting one in
+	 * or taking one out), or the game's own (`sit`).
 	 */
 	verb:string;
 	/** What it does with the thing. Left out: {@link TransferKind.Move}. */
 	kind?:TransferKind;
-	/** The item type (or gold, a house, …), by the name minds use. Which one is meant, without {@link itemID}, is the game's call. */
+	/**
+	 * The item type (or gold, a house, …), by the name minds use. Which one is meant, without {@link itemID}, is the game's
+	 * call. A character getting in or out of a holder is its id.
+	 */
 	thing:string;
 	/** Which item moves, by the id of its row (`ItemRow.id`), where a mind's words named one. Omitted: any of `thing` that `from` holds. */
 	itemID?:string;
@@ -268,7 +273,10 @@ export interface WorldRoutes<TEntity, TPoint extends Vec = Vec> {
 	stop(character:TEntity):void;
 }
 
-/** Things changing hands: unlocks `pick_up`, `drop`, `give`, `offer` and `steal` (`withStealing`). Given whole or not at all. */
+/**
+ * Things changing hands: unlocks `pick_up`, `drop`, `give`, `offer` and `steal` (`withStealing`), and with
+ * {@link getHolder} `enter` and `leave`. Given whole or not at all, `getHolder` aside.
+ */
 export interface WorldTransfers<TEntity> {
 	/**
 	 * Why `move` cannot happen, or nothing when it can: the game's rules for what may change hands, such as who owns
@@ -315,6 +323,15 @@ export interface WorldTransfers<TEntity> {
 	 */
 	getOwner?(thing:string):string | undefined;
 	/**
+	 * What holds the character `id` (a seat, a bed, a cart, a cage), by id. Unlocks `enter` and `leave`. Getting in and
+	 * out are moves whose thing is the character: `enter` from where it is (the character itself, else what held it) to
+	 * the holder, `leave` from the holder to nothing, the ground where it is. So `validateTransfer` refuses them as any
+	 * move ("Cage is locked"), and `transfer` makes them. Every walk starts with a `leave`: a character its holder will
+	 * not let go stays where it is.
+	 * @returns `undefined` when nothing holds it. Default: nothing holds anyone.
+	 */
+	getHolder?(id:string):string | undefined;
+	/**
 	 * Make `move`, which `validateTransfer` allowed; for an owned thing nobody carries ({@link getOwner}), that is making
 	 * `move.to` its owner. Throw only on a real error: the rules are already checked.
 	 * @returns How to take it back. The library calls it only when a later move in the same deal fails, so the
@@ -339,6 +356,7 @@ export interface WorldTransfers<TEntity> {
  * | `geometry.castRay`, `geometry.getClarity` | what sight sees and what sounds are muffled; the watch function `hasSightline` |
  * | `routes` (with `geometry`) | `go_to`, `follow`, `wander`, crowd formations, `pathDistance` / `isReachable`, `goTo` |
  * | `transfers` (with `geometry`) | `pick_up`, `drop`, `give`, `offer`, `steal` |
+ * | `transfers.getHolder` (with `geometry`) | `enter`, `leave` |
  * | `useItem` | `use` |
  * | `getDescription` | `examine` |
  */

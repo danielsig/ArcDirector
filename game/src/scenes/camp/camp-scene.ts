@@ -1,4 +1,4 @@
-import type { LandSurveyOptions, Recipe } from 'arc-director';
+import { STOCK_HOLDER_VERBS, type LandSurveyOptions, type Recipe } from 'arc-director';
 import { workshopTheme } from '../../audio/songs';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
 import { DEMO_LAND } from '../../director/land-kinds';
@@ -44,7 +44,7 @@ export const CAMP:Scene = {
 		return director
 			.withRPG({ ...BODY_VERBS, ...restVerbs(host) })
 			.withVerbs((v) => addHomeVerbs(v, host).addStockGamemaster())
-			.withDefaultKit({ verbs: [...GAME_VERBS, 'sit', 'sleep', 'make'] })
+			.withDefaultKit({ verbs: [...GAME_VERBS, ...STOCK_HOLDER_VERBS, 'sit', 'sleep', 'make'] })
 			.withRecipes(CAMP_RECIPES)
 			.withWorldbuilding(craft, { land: CAMP_LAND })
 			.withReachability()

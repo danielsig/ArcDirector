@@ -4,7 +4,7 @@ import { parseArcText } from './arc-parse.js';
 import { formatArc, formatArcBlocks } from './arc-format.js';
 import { arcToJSON, parseArc } from './wire.js';
 import { parse } from '../expr/expr-parse.js';
-import { VerbRegistry, STOCK_VERB_DEFS, STOCK_MOVE_VERBS, STOCK_TRADE_VERBS, STOCK_VERBS } from './stock-verbs.js';
+import { VerbRegistry, STOCK_VERB_DEFS, STOCK_MOVE_VERBS, STOCK_TRADE_VERBS, STOCK_HOLDER_VERBS, STOCK_VERBS } from './stock-verbs.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
 import { ArcError, isArc, type Arc } from './arc-types.js';
 import { MAX_ARC_DEPTH } from './validate.js';
@@ -165,7 +165,7 @@ describe('VerbRegistry.addAll', () => {
 
 	it('registers the full stock set when called with no verbs', () => {
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS);
-		assert.equal(verbs.list().length, STOCK_VERBS.length + STOCK_TRADE_VERBS.length);
+		assert.equal(verbs.list().length, STOCK_VERBS.length + STOCK_TRADE_VERBS.length + STOCK_HOLDER_VERBS.length);
 		assert.ok(verbs.has('go_to'));
 		assert.ok(verbs.has('set_identity'));
 		assert.ok(verbs.has('law'));
