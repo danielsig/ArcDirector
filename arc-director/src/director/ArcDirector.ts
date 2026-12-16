@@ -31,6 +31,7 @@ import type { MemoryJSON } from '../memory/store.js';
 import { checkAxes } from '../world/axes.js';
 import { OffersFeature } from '../world/OffersFeature.js';
 import type { HostWorld } from '../world/world-types.js';
+import { withGround } from '../world/points.js';
 import type { Dial } from '../world/DialsFeature.js';
 import type { Feature, FeatureTick } from './Feature.js';
 import { GoalsFeature } from '../character/GoalsFeature.js';
@@ -111,6 +112,8 @@ export type DirectorFields<TCtx> = {
 	law:(runner:ArcRunner<TCtx>, step:Step)=>ArcResult;
 	/** The game time the watches were last asked. */
 	watchedAt:()=>number | undefined;
+	/** `world` with the places of the ground every feature names ({@link Feature.namedGround}) found in it as things are. */
+	ground:(world:HostWorld<unknown>)=>HostWorld<unknown>;
 };
 
 /** What each `on*` added, by the method's name, in order: every one is called. */
@@ -342,6 +345,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			tell: (on, ...args) => this.tell(on, ...args),
 			law: (runner, step) => this.handleLaw(runner, step),
 			watchedAt: () => this._watchedAt,
+			ground: (world) => withGround(world, ...this._features.map((feature) => feature.namedGround())),
 		} satisfies DirectorFields<TCtx>);
 		Object.entries(mindTools<TCtx>()).forEach(([name, tool]) => this.tools.add(name, tool));
 		this.addFeature(new GoalsFeature<TCtx>()).addFeature(this.offers).addFeature(this._worldVerbs).addFeature(new SeemsFeature<TCtx>()).addFeature(new DiceFeature<TCtx>())
@@ -855,7 +859,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/**
-	 * The game's own functions in the watch language, by name (`isInside(me, Hut)`), over the built-in and features'
+	 * The game's own functions in the watch language, by name (`isLit(Torch)`), over the built-in and features'
 	 * ones. Each gets its args and the catalog it runs in: `me`, and `point(who)` to measure where someone is (as if
 	 * `me` stood where a verb asks). A second call replaces the first.
 	 */

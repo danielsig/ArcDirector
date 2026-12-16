@@ -103,7 +103,7 @@ describe('prompt split', () => {
 		assert.match(system, /❌ = you/);
 		assert.equal(system.includes('Goals (highest first)'), false);
 		assert.equal(system.includes('Pinned memories'), false);
-		assert.ok(system.length < 7020, `standing prefix ${system.length} chars`);
+		assert.ok(system.length < 7040, `standing prefix ${system.length} chars`);
 		const wanderJson = system.match(/\{"steps":\[\{"verb":"wander","until":"[^"]*"\}\]\}/);
 		assert.ok(wanderJson);
 		assert.equal(parseArc(wanderJson[0], verbs)[0].verb, 'wander');

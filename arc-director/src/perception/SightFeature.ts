@@ -18,7 +18,7 @@ import { NAMES_OVER_NUMBERS } from '../mind/prompt.js';
 import { ownSighting, placedSightings, type Sighted } from '../mind/MindMemory.js';
 import type { MemoryRecord } from '../memory/store.js';
 import type { ArcFormat, MindEvent, ToolSpec } from '../mind/mind-types.js';
-import { liesWithin, type ShapeSource } from '../world/placement.js';
+import { liesWithin, shapeSourceOf } from '../world/placement.js';
 import { cosToward, distance, showsFace } from '../world/vec.js';
 import { axesOf, blocksLines, clarityOf, inLineOfSight, inReach, poseOf } from '../world/lookup.js';
 import { Medium, RESERVED_TAGS, type Vec } from '../world/world-types.js';
@@ -659,10 +659,7 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 			return undefined;
 		}
 		const axes = this.format.axes;
-		const source:ShapeSource = { spacing: 1, shapesOf: (one) => {
-			const entity = world.find(one);
-			return (entity === undefined ? undefined : world.geometry?.getShapes?.(entity)) ?? [];
-		} };
+		const source = shapeSourceOf(world);
 		const [holders, others] = partition(things.filter((o) => o.id !== id), (o) => source.shapesOf(o.id).length > 0 && liesWithin(world, id, o.id, source));
 		const nameOf = (o:SeenObject):string => mind.seen({ ...o, sighting: sightingOf(look.self, o, axes, this.bearing) });
 		const nearest = [

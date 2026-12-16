@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Axes, checkAxes } from './axes.js';
-import { baseSpot, brokenBy, defaultShapes, groundAt, heightsOf, liesWithin, ontoFitting, reachAlong, rectsOf, type BaseSpot, type Footing, type ShapeSource } from './placement.js';
+import { baseSpot, brokenBy, defaultShapes, groundAt, heightsOf, isInside, liesWithin, ontoFitting, reachAlong, rectsOf, shapeSourceOf, type BaseSpot, type Footing, type ShapeSource } from './placement.js';
 import { Medium, type HostWorld, type Pose, type Shape } from './world-types.js';
 
 /** A Three.js world (−Z north, +Y up) with a Table two wide and one deep, facing east, and the ground raised to 2 east of x = 5. */
@@ -128,5 +128,11 @@ describe('placement', () => {
 		const { world, source } = room();
 		assert.equal(liesWithin(world, 'Cup', 'Table', source), true);
 		assert.equal(liesWithin(world, 'Kite', 'Table', source), false);
+	});
+
+	it('is in a thing as if standing where asked, and never in one the world gives no shape', () => {
+		const { world } = room();
+		assert.deepEqual([isInside(world, 'Cup', 'Table'), isInside(world, 'Cup', 'Table', { point: [0, 4, 0] }), isInside(world, 'Cup', 'Post'), isInside(world, 'Cup', 'Nowhere')], [true, false, false, false]);
+		assert.deepEqual([shapeSourceOf(world).shapesOf('Post'), shapeSourceOf(world, 1, () => 'thing').shapesOf('Post')], [[], crate]);
 	});
 });

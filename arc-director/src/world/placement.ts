@@ -421,11 +421,12 @@ export function groundAt(world:HostWorld<unknown>, point:Vec, own:readonly Shape
 
 /**
  * Whether where `id` stands lies within what `ground` is made of, along the ground each way, and meets it in height:
- * still on, in or under it, as far as its footprint tells (a flat world has nothing more to tell them apart by).
+ * still on, in or under it, as far as its footprint tells (a flat world has nothing more to tell them apart by). `here`:
+ * as if `id` stood there.
  */
-export function liesWithin(world:HostWorld<unknown>, id:string, ground:string, source:ShapeSource):boolean {
+export function liesWithin(world:HostWorld<unknown>, id:string, ground:string, source:ShapeSource, here = poseOf(world, id)):boolean {
 	const axes = axesOf(world);
-	const [here, base] = [poseOf(world, id), poseOf(world, ground)];
+	const base = poseOf(world, ground);
 	if (!axes || !here || !base) {
 		return false;
 	}
@@ -433,6 +434,28 @@ export function liesWithin(world:HostWorld<unknown>, id:string, ground:string, s
 	const shapes = source.shapesOf(ground);
 	const isOver = groundAxes(axes).flatMap((way) => [way, way.map((v) => -v)]).every((way) => dot(off, way) <= reachAlong(shapes, base, way, axes) + TOUCH);
 	return isOver && liftOf({ heights: heightsOf(axes, here, source.shapesOf(id)) }, { heights: heightsOf(axes, base, shapes) }) <= TOUCH;
+}
+
+/**
+ * What each thing of `world` is made of: what the world says (`WorldGeometry.getShapes`), else, where `kindOf` tells what
+ * it is, a box by that at the crowd's `spacing` ({@link defaultShapes}); else nothing.
+ */
+export function shapeSourceOf(world:HostWorld<unknown>, spacing = 1, kindOf?:(id:string)=>'character' | 'item' | 'thing'):ShapeSource {
+	return { spacing, shapesOf: (id) => {
+		const entity = world.find(id);
+		const own = entity === undefined ? undefined : world.geometry?.getShapes?.(entity);
+		const axes = axesOf(world);
+		return own?.length || !kindOf || !axes ? own ?? [] : defaultShapes(axes, spacing, kindOf(id));
+	} };
+}
+
+/**
+ * Whether `id` is in `place`: held by it (`WorldTransfers.getHolder`), else standing within what it is made of
+ * ({@link liesWithin}), `here` if said. Nothing is within a place the world gives no shape.
+ */
+export function isInside(world:HostWorld<unknown>, id:string, place:string, here = poseOf(world, id)):boolean {
+	const source = shapeSourceOf(world);
+	return world.transfers?.getHolder?.(id) === place || (source.shapesOf(place).length > 0 && liesWithin(world, id, place, source, here));
 }
 
 /** A ground rectangle along the world's east and north: its least east, least north, most east and most north. */

@@ -4,19 +4,16 @@ import {
 	RESERVED_TAGS,
 	type ExprEntity,
 	type ExprVal,
-	type NativeFn,
 	type Stringifiers,
 } from 'arc-director';
 import { sortBy } from 'arc-director/utils';
 import { Celebrating, Named, SpeechBubble, Vitals, Wanted, alarmActive, idOf } from '../engine/components';
-import { Interior } from '../kit/houses/interior';
 import type { DemoWorld } from '../engine/demo-world';
 import { NPCInput } from '../characters/NPCInput';
 import { Pickupable } from '../items/item-components';
 import { listCarried } from '../items/inventory';
 import { itemID, type ItemInstance } from '../items/instance';
 import { coinsOf } from '../items/wallet';
-import { enclosureAt } from '../kit/houses/interior';
 import { CLEAR_RANGE } from './talk-attend';
 import { isLiving } from './names';
 import { tagsOf } from './perception';
@@ -228,48 +225,6 @@ export function kernelsOf(
 			return (go?.getComponent(Door) ?? go?.getComponent(Bridge) ?? go?.getComponent(Chest))?.open;
 		},
 		isReady: (who:ExprEntity, verb:string) => lookupGo(world, who.id)?.getComponent(NPCInput)?.isReady(verb),
-	};
-}
-
-/**
- * The game's own watch functions (`withFunctions`). `isInside(who?, building?)`: whether someone (`me` by default) is
- * inside that building, or any, measured where the catalog says they are (as if `me` stood where a verb asks).
- */
-export function gameFunctions(host:GameHost):{ [name:string]:NativeFn } {
-	return {
-		isInside: (args, { catalog }) => {
-			const world = host.world;
-			let who = catalog.me;
-			let buildingID:string | undefined;
-			const [a0, a1] = args;
-			if (a0?.kind === 'entity') {
-				if (lookupGo(world, a0.value.id)?.getComponent(Interior)) {
-					buildingID = a0.value.id;
-				}
-				else {
-					who = a0.value;
-				}
-			}
-			if (a1?.kind === 'entity') {
-				buildingID = a1.value.id;
-			}
-			else if (a1?.kind === 'string') {
-				buildingID = a1.value;
-			}
-			else if (a0?.kind === 'string') {
-				buildingID = a0.value;
-			}
-			const at = catalog.point?.(who);
-			if (!at) {
-				return { kind: 'bool', value: false };
-			}
-			const [x, z] = at;
-			if (buildingID) {
-				const box = lookupGo(world, buildingID)?.getComponent(Interior);
-				return { kind: 'bool', value: !!box?.isInside(x, z) };
-			}
-			return { kind: 'bool', value: !!enclosureAt(world, x, z) };
-		},
 	};
 }
 

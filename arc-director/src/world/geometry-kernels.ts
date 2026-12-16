@@ -4,10 +4,11 @@ import type { ExprEntity } from '../expr/expr-types.js';
 import { blockedReason, findRoute, memoWorld, pointGoal } from './route.js';
 import { rightOf } from './axes.js';
 import { axesOf, edgeDistance, poseOf, reachTo } from './lookup.js';
+import { isInside } from './placement.js';
 import type { HostWorld, Pose, Vec } from './world-types.js';
 import { cosToward, distance } from './vec.js';
 
-type GeometryKernels = Pick<CatalogInputs, 'point' | 'distance' | 'facing' | 'side' | 'pathDistance'>;
+type GeometryKernels = Pick<CatalogInputs, 'point' | 'distance' | 'facing' | 'side' | 'pathDistance' | 'isInside'>;
 
 /**
  * Watch geometry from the host's poses. `poses` overrides where some ids are (`me` standing somewhere
@@ -42,6 +43,7 @@ export function geometryKernels(
 			const right = p?.[0].facing && axes && rightOf(p[0].facing, axes, p[0].up);
 			return right ? cosToward(right, p[0].point, p[1].point) : 0;
 		},
+		isInside: (who, place) => isInside(world, who.id, place, whereIs(who)),
 		pathDistance: routes
 			? (a, b) => {
 				const p = pair(a, b);

@@ -575,7 +575,6 @@ function lairRegions(host:GameHost):{ [region:string]:RegionSpec<CharacterCtx> }
 	const regions:{ [region:string]:RegionSpec<CharacterCtx> } = {};
 	for (const room of host.scene.rooms ?? []) {
 		const bounds = roomBounds(room);
-		const { minX, maxX, minZ, maxZ } = bounds;
 		const lair = lairOf(host, room.name);
 		if (lair.length === 0) {
 			continue;
@@ -588,8 +587,7 @@ function lairRegions(host:GameHost):{ [region:string]:RegionSpec<CharacterCtx> }
 		}
 		const living = ():typeof lair => lair.filter(({ id }) => isLiving(findObject(host.world, id)));
 		regions[`${room.name}Lair`] = {
-			from: [minX, minZ],
-			to: [maxX, maxZ],
+			on: room.name,
 			who: ({ character }) => PARTY.includes(idOf(character)),
 			memory: () => {
 				// By kind, never by name: "2 ghouls, who hit hard up close".

@@ -391,7 +391,7 @@ The library knows characters and collectives by **ID**, and a mind goes by its o
 
 - **`withContext((id) => ctx)`** gives the context a character acts in. Its type is `TCtx`, and it holds whatever the game wants. Senses, kernels, kits and verb handlers all receive it. A mind senses through its voice's context. Generic parameters follow one rule: they start with `T` (`TCtx`, `TEntity`, `TArgs`), so a slot the host fills never reads like a library type.
 - **`withKernels((ctx, point?) => kernels)`** gives what a mind sees for its watches: `me`, `others`, `items`, `bindings`, `lookup`, `nearRadius`, and how to read `hp`, `inventory`, `isOpen` and `isReady`. When `point` is set, a verb is asking what would be true if this character stood there, so answer as if it did (who it would see from there, for example). Everything else the director fills: geometry (`distance`, `nearby`, `isFacing`, `isLeft`, `pathDistance`, `manhattan`, …) from the `withWorld` poses and routes, `canSee` from light passing (`castRay`, `getClarity`, else sight), its cache, `hasHeard` and `prev`, so kernels never measure space themselves.
-- **`withFunctions({ name: (args, { catalog }) => value })`** adds the game's own watch functions (`isInside(me, Hut)`), over the built-in and features' ones; `catalog.point(who)` measures where someone is, as if `me` stood where a verb asks. **`withStringifiers({ number, bool, entity, list })`** writes values back as text. One of each per director: a second call replaces the first.
+- **`withFunctions({ name: (args, { catalog }) => value })`** adds the game's own watch functions (`isLit(Torch)`), over the built-in and features' ones; `catalog.point(who)` measures where someone is, as if `me` stood where a verb asks. **`withStringifiers({ number, bool, entity, list })`** writes values back as text. One of each per director: a second call replaces the first.
 
 Verbs need objects and watches need measurements; the same `ctx` serves both.
 
@@ -449,8 +449,10 @@ director.addRegions({
 	},
 	// Only for some: a watch, as each character sees the world, or a test of its ctx.
 	Lair: { from: [30, 10], to: [40, 20], memory: 'This is our lair.', who: 'me is "Undead"' },
-	// On an entity: the ball goes where it goes (an item in a pocket, with whoever carries it).
-	LanternGlow: { center: 'Lantern', radius: 4, memory: 'Warm lantern light falls around you.' },
+	// On a thing: whoever is in it (a cart, a house, a zone of the land), as the watch isInside says.
+	Wagon: { on: 'Wagon', memory: 'The wagon creaks under you.' },
+	// A ball round a thing goes where it goes (an item in a pocket, with whoever carries it).
+	LanternGlow: { on: 'Lantern', radius: 4, memory: 'Warm lantern light falls around you.' },
 	// Gone once its condition is met.
 	Throne: { from: [46, 9], to: [63, 32], memory: 'The king watches from his throne.', until: () => kingDead },
 });
@@ -459,7 +461,8 @@ director.addRegions({
 | Field | Meaning |
 | --- | --- |
 | `from`, `to` | Opposite corners of a box, in the game's `Vec`s. An infinite number leaves that axis open: `from: [0, -Infinity, 40], to: [16, Infinity, 56]` is a room at any height. |
-| `center`, `radius` | A ball. `center` can be an entity's ID instead (an item, a character, anything `find` knows): the ball is placed where `getPose` puts it each tick, and holds no one while it has no pose (everyone inside leaves; the region stays until removed). A character the region is on is inside it too; leave it out with `who`. |
+| `center`, `radius` | A ball round a point. |
+| `on`, `radius` | On a thing or a place of the ground, by its ID (anything `find` knows, or a feature's `namedGround`: a zone, a room of a house): whoever is in it, as the watch `isInside` says (held by it, else within its `getShapes`); with `radius`, a ball round it, placed where `getPose` puts it each tick. Either holds no one while it has no pose (everyone inside leaves; the region stays until removed). A character a ball is on is inside it too; leave it out with `who`. |
 | `memory` | What it is like to be here, or what is going on: pinned in the character's mind (the "Pinned memories" of its prompt) while it is inside, and forgotten when it leaves. Write it as the character would put it. In a collective, the line says who is there: `Tom: This room smells putrid.` It can also be a function, given the character's context as the callbacks are (`(ctx) => …`). It is read once per tick for each character inside, so a function or a getter can change the line while they stay, or return nothing to unpin it. Don't spread such a spec into a new object: the spread reads the getter once and keeps that value. |
 | `who` | Who the region is for: a watch evaluated as each character sees the world (`'me is "Undead"'`, `'isHurt(me)'`; needs `withKernels`), or `(ctx) => boolean`, given the character's context. Anyone else is never in the region, and a character the filter stops holding for leaves it. Default: everyone. |
 | `until` | `() => boolean`, checked every tick. Once it is true, the region is removed and everyone in it leaves, as with `remove`. |
@@ -972,7 +975,7 @@ A watch's name stands for its current value in any expression of the mind's (`wa
 | List filters | `others.nearby()`, `.nearby(16)`, `others.reachable()`, `.approaching()`, `.departing()` |
 | Lists | `filter` / `find` / `some` (the first match, nearest first in `nearby()`, or nothing; a thing found is true) / `all`, `map`, `sortBy`, `count`, `includes`, `first`, `max` / `min`, `sum`, `avg` (each also through a function: `others.min(u => u.hp / u.maxHP)`; none for an empty list), `maxBy` / `minBy` (the item, not the number; an item the function gives no number for, such as a door's hp, is passed over), `reduce` |
 | Logic | `&&` / `\|\|`, `*`, ternary, `??` (only for absent values), `!` / `!!` |
-| Host extras | `hp` / `maxHP`, `isHurt`, `isHPFalling`; `isCarrying` / `wasCarrying` / `hasJustReceived` / `hasJustLost` (only with an `inventory` kernel); `isOpen` / `hasJustOpened`; `owner(Cart)` / `owns(Bram, Cart)` (`Bram owns Cart`; only with `transfers.getOwner`); `isReady(me, "verb")` (a `choose` leaves out a choice whose first verb is not ready); `feeling(u)` (with `withFeelings`) |
+| Host extras | `hp` / `maxHP`, `isHurt`, `isHPFalling`; `isCarrying` / `wasCarrying` / `hasJustReceived` / `hasJustLost` (only with an `inventory` kernel); `isOpen` / `hasJustOpened`; `owner(Cart)` / `owns(Bram, Cart)` (`Bram owns Cart`; only with `transfers.getOwner`); `isInside(Bram, Wagon)` (`Bram is inside Wagon`: held by it, as `transfers.getHolder` says, else standing within its `getShapes`, a place of the ground's too; a place out of view is asked by name); `isReady(me, "verb")` (a `choose` leaves out a choice whose first verb is not ready); `feeling(u)` (with `withFeelings`) |
 
 In identifiers, a leading acronym is lowercase (`id`, `hp`, `npc`); later in a name it stays in capitals (`maxHP`, `npcID`).
 

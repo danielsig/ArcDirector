@@ -41,9 +41,9 @@ import { drawMap, landSize, type BuiltLand } from './map-view';
 import { SCREENSHOT_ARGS, shootWorld } from './screenshot';
 import type { CharacterCtx, SceneHooks } from './game-types';
 import { findObject, isLiving } from './names';
-import { EXPR_STRINGIFIERS, gameFunctions, kernelsOf, scanWorld } from './kernels';
+import { EXPR_STRINGIFIERS, kernelsOf, scanWorld } from './kernels';
 import { lookWorld, inventoryOf, followedCarry, NOTICE } from './perception';
-import { roomBounds, type RoomDef } from '../world/spawn';
+import type { RoomDef } from '../world/spawn';
 import { emoteHost } from './emote-host';
 import { playerKit, verbGate } from './game-verbs';
 import { addHurt, addRevive, onStruck } from './fight-verbs';
@@ -116,10 +116,8 @@ export function addXAIReasoning<TCtx>(director:ArcDirector<TCtx>, id:string, p:P
 /** Each room as regions: its `memory` for everyone in it, and each of its `memories` for that one character. */
 function roomRegions(rooms:RoomDef[]):{ [region:string]:RegionSpec<CharacterCtx> } {
 	return Object.fromEntries(rooms.flatMap((room):[string, RegionSpec<CharacterCtx>][] => {
-		const { minX, maxX, minZ, maxZ } = roomBounds(room);
-		const box = { from: [minX, minZ], to: [maxX, maxZ] };
-		const theirs = Object.entries(room.memories ?? {}).map(([id, memory]):[string, RegionSpec<CharacterCtx>] => [`${room.name}:${id}`, { ...box, who: ({ character }) => idOf(character) === id, memory }]);
-		return room.memory ? [[room.name, { ...box, memory: room.memory }], ...theirs] : theirs;
+		const theirs = Object.entries(room.memories ?? {}).map(([id, memory]):[string, RegionSpec<CharacterCtx>] => [`${room.name}:${id}`, { on: room.name, who: ({ character }) => idOf(character) === id, memory }]);
+		return room.memory ? [[room.name, { on: room.name, memory: room.memory }], ...theirs] : theirs;
 	}));
 }
 
@@ -220,7 +218,6 @@ export class GameHost {
 			.withSenses((s) => s.add('followed', followedCarry).add('weather', weatherSense(this.world)))
 			.withContext(this.context)
 			.withKernels(this.kernels)
-			.withFunctions(gameFunctions(this))
 			.withStringifiers(EXPR_STRINGIFIERS)
 			// Hearing measures each line: its words to about 8 m, muffled farther or through a wall, drowned in a din.
 			.withHearing({})

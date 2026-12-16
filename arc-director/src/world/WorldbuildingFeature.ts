@@ -29,8 +29,8 @@ import { alongPath, faceAt, FORMATIONS, readFacing, stepToward, STRAIGHT, type F
 import { fromLattice, groundAxes, toLattice, type Axes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
 import { createAt, findRoute, pointGoal, type RouteWorld } from './route.js';
-import { areaShape, baseSpot, reachAlong, brokenBy, defaultShapes, drawsArea, ontoFitting, gapOf, groundAt, heightsOf, liftOf, RUN_HALF_WIDTH, isNearWay, liesWithin, middleOf, pathOf, rectsOf, svgBoxOf, svgPathOf, TOUCH, type BaseSpot, type Footing, type Heights, type Rect, type ShapeSource, type SpotAsk } from './placement.js';
-import { areaGround, Ground, renameBase, withGround, type GroundNames } from './points.js';
+import { areaShape, baseSpot, reachAlong, brokenBy, defaultShapes, drawsArea, shapeSourceOf, ontoFitting, gapOf, groundAt, heightsOf, liftOf, RUN_HALF_WIDTH, isNearWay, liesWithin, middleOf, pathOf, rectsOf, svgBoxOf, svgPathOf, TOUCH, type BaseSpot, type Footing, type Heights, type Rect, type ShapeSource, type SpotAsk } from './placement.js';
+import { areaGround, Ground, renameBase, type GroundNames } from './points.js';
 import { SpotNet } from './SpotNet.js';
 import { walkwayBetween, walkwayMargin, type WalkwayEnd, type WalkwayGround } from './walkway.js';
 import { add, centroid, distance, dot, sub, unit } from './vec.js';
@@ -776,7 +776,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		if (!this.landShown() || !world) {
 			return [];
 		}
-		const ground = withGround(world, this.spots(), this._land, this.groundPlaces(world));
+		const ground = internalsOf(this.director).ground(world);
 		const last = this._journal.at(-1);
 		const built = last && (last.verb === 'dig' || last.verb === 'zone' ? String(last.args.name) : idsOf(last)[0]);
 		const named = `${mind.memory.lastHeard() ?? ''} ${mind.persona.goals[0]?.text ?? ''}`.match(/\b[A-Z]\w*/g) ?? [];
@@ -1296,8 +1296,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 */
 	private apply(step:BuildStep, given:HostWorld<unknown>, replay:boolean, by?:ArcRunner<TCtx>):Applied {
 		const host = this._host;
-		// The ground is named too: its spots, the land's landmarks and zones, the host's places of the ground, and the points off anything.
-		const world = withGround(given, this.spots(), this.landShown() ? this._land : undefined, this.groundPlaces(given));
+		// The ground is named too: every feature's (its own spots, landmarks and zones), and the points off anything.
+		const world = internalsOf(this.director).ground(given);
 		const args = step.args;
 		// What the game's own save holds is not made again; a spawned character is still the library's to add.
 		const saved = replay && !!host.isSavedByGame?.(step);
@@ -1982,27 +1982,23 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		return { from: find(ask.from), toward, distance: ask.distance, in: ask.in, by: find(ask.by?.thing), under: find(ask.under), against, on: find(ask.on), ...ask.path ? { path: ask.path } : {}, ...ask.area ? { area: ask.area } : {} };
 	}
 
-	/** The host's places of the ground ({@link Worldbuilding.getGroundPlace}), each the rectangle it covers. */
-	private groundPlaces(world:HostWorld<unknown>):GroundNames {
-		return { find: (name) => {
-			const place = this._host.getGroundPlace?.(name);
-			return place && areaGround(place.point, place.width, place.depth, axesOf(world));
-		} };
+	/**
+	 * The ground it names: its spots, the land's landmarks, zones, lots and lines where builders lay out land, and the
+	 * host's places of the ground ({@link Worldbuilding.getGroundPlace}), each the rectangle it covers.
+	 */
+	public override namedGround():GroundNames {
+		const [spots, land] = [this.spots(), this.landShown() ? this._land : undefined];
+		const placeOf = (place:GroundPlace | undefined):Ground | undefined => place && areaGround(place.point, place.width, place.depth, axesOf(this.director.world));
+		return { find: (name) => spots?.find(name) ?? land?.find(name) ?? placeOf(this._host.getGroundPlace?.(name)) };
 	}
 
 	/** What each thing is made of (the game's shapes, else a box by what it is), and the crowd's spacing that scales those boxes. */
 	private shapeSource(world:HostWorld<unknown>):ShapeSource {
 		const spacing = internalsOf(this.director).worldVerbs.crowd?.spacing ?? 1;
 		return {
-			spacing,
+			...shapeSourceOf(world, spacing, (id) => (this.director.character(id) ? 'character' : world.isItem?.(id) ? 'item' : 'thing')),
 			pathOf: (id) => this.madeSteps().get(id)?.path ?? this._land?.pathOf(id),
 			halfWidthOf: (id) => (this.madeSteps().get(id)?.path ? halfWidthOf(this._host.getKinds?.()[this.kindOfMade(id) ?? '']) : this._land?.halfWidthOf(id)),
-			shapesOf: (id) => {
-				const entity = world.find(id);
-				const own = entity === undefined ? undefined : world.geometry?.getShapes?.(entity);
-				const axes = axesOf(world);
-				return own?.length ? own : axes ? defaultShapes(axes, spacing, this.director.character(id) ? 'character' : world.isItem?.(id) ? 'item' : 'thing') : [];
-			},
 		};
 	}
 

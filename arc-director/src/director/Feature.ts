@@ -14,6 +14,7 @@ import type { SeenObject } from '../perception/perception-types.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { Deal } from '../world/deal.js';
 import type { Transfer } from '../world/world-types.js';
+import type { GroundNames } from '../world/points.js';
 import type { BuildStep, Made } from '../world/worldbuilding-types.js';
 import type { CriteriaVerdict } from '../judge/judge-types.js';
 import type { ArcDirector } from './ArcDirector.js';
@@ -222,6 +223,11 @@ export abstract class Feature<TCtx = unknown> {
 
 	/** What it adds to the watch language for `runner`: bindings (an RTS side's numbers), or kernels of its own. */
 	public watchKernels(runner:ArcRunner<TCtx>):WatchKernels | undefined {
+		return undefined;
+	}
+
+	/** Places of the ground it names, where no thing need stand (a zone, a room of a house): found as things are, by watches (`isInside`), regions and building. */
+	public namedGround():GroundNames | undefined {
 		return undefined;
 	}
 

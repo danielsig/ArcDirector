@@ -526,6 +526,18 @@ describe('the workshop', () => {
 		assert.equal(holder(), undefined);
 		director.dispose();
 	});
+	it('reads in a watch who is in a cart, held by it, and who is in a house, within its walls', async () => {
+		const { run, director, play } = await workshop();
+		assert.equal(await run('spawn(Cart, as=Wagon, from=Player, toward=east, distance=4) ; spawn(House, as=Cottage, from=Player, toward=north, distance=6, width=6, depth=5, facing=south) ; spawn(Villager, as=Pell, from=Player, toward=west, distance=3)'), 'ok');
+		await play(1);
+		const asked = ():boolean[] => ['me is inside Wagon', 'isInside(me, Cottage)'].map((watch) => director.isMet('Pell', watch));
+		assert.deepEqual(asked(), [false, false]);
+		assert.equal(await run('move(Pell, in=Wagon)'), 'ok');
+		assert.deepEqual(asked(), [true, false]);
+		assert.equal(await run('move(Pell, in=Cottage)'), 'ok');
+		assert.deepEqual(asked(), [false, true]);
+		director.dispose();
+	});
 	it('fires the effect of what the player holds when they swing it, at someone or at nothing', async () => {
 		const { run, director, world, play, hp } = await workshop({ embodied: true });
 		assert.equal(await run('item(Backbite, like=IronSword) {\n\teffect(attack) {\n\t\thurt(me, 3)\n\t}\n}'), 'ok');

@@ -167,7 +167,7 @@ export class Watches<TCtx> {
 		const kernels = this.namedKernels(mind, this.kernels(ctx, point));
 		const here = point && world && poseOf(world, kernels.me.id);
 		const geometry = world
-			? geometryKernels(world, kernels.me.id, here ? new Map([[kernels.me.id, { ...here, point }]]) : undefined)
+			? geometryKernels(internalsOf(director).ground(world), kernels.me.id, here ? new Map([[kernels.me.id, { ...here, point }]]) : undefined)
 			: {};
 		const lastTimestamp = mind?.lastTacticalTimestamp;
 		const last = runner.lastResult;
@@ -200,6 +200,8 @@ export class Watches<TCtx> {
 				return character ? tagged({ ...e, fields: { ...e.fields, ...doingFields(character) } }) : e;
 			}),
 			hasFallen: (name) => world?.hasFallen?.(mind?.persona.names.resolve(name) ?? name) ?? false,
+			// Where someone is (`isInside(Bram, Wagon)`), the place under its mind's name for it.
+			isInside: geometry.isInside && ((who, place) => geometry.isInside!(who, mind?.persona.names.resolve(place) ?? place)),
 			// Who owns what (`owner(Cart)`, `Bram owns Cart`), under its mind's name for them.
 			ownerOf: world?.transfers?.getOwner && ((name) => {
 				const owner = world.transfers!.getOwner!(mind?.persona.names.resolve(name) ?? name);
@@ -342,7 +344,7 @@ export class Watches<TCtx> {
 		const poses = new Map<string, Pose>(center ? [[collective.id, { point: center }]] : []);
 		return {
 			...sample,
-			...(world ? geometryKernels(world, first.character.id, poses) : {}),
+			...(world ? geometryKernels(internalsOf(this._director).ground(world), first.character.id, poses) : {}),
 			me: dummyEntity(collective.id, { tags: [RESERVED_TAGS.character] }),
 			inventory: undefined,
 		};

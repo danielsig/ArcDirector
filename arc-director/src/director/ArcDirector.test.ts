@@ -2613,6 +2613,22 @@ describe('regions', () => {
 		d.dispose();
 	});
 
+	it('on a thing holds whoever is in it, held by it or within its shape, and with a radius is a ball that goes where it goes', async () => {
+		Object.assign(at, { Keeper: [0, 0], Tom: [9, 9], Hut: [10, 10], Cart: [20, 0], Lantern: [0, 0] });
+		const held:{ [id:string]:string } = {};
+		const d = await director()
+			.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => (at[id] ? { point: at[id] } : undefined), getShapes: (id) => (id === 'Hut' ? [{ type: 'box', extent: [4, 4] }] : undefined) }, transfers: { ...OPEN_WORLD.transfers!, getHolder: (id) => held[id] } })
+			.addRegions({ Hut: { on: 'Hut', memory: 'Snug.' }, Cart: { on: 'Cart', memory: 'Bumpy.' }, Glow: { on: 'Lantern', radius: 2, memory: 'Lit.' } })
+			.connect();
+		d.tick(1);
+		assert.deepEqual([pinned(d, 'Keeper'), pinned(d, 'Hive')], [['Lit.'], ['Tom: Snug.']]);
+		held.Keeper = 'Cart';
+		at.Lantern = [9, 9];
+		d.tick(1);
+		assert.deepEqual([pinned(d, 'Keeper'), pinned(d, 'Hive').sort()], [['Bumpy.'], ['Tom: Lit.', 'Tom: Snug.']]);
+		d.dispose();
+	});
+
 	it('who keeps everyone else out, and one it stops holding for leaves', async () => {
 		at.Keeper = [0, 0];
 		at.Tom = [0, 0];

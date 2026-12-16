@@ -14,7 +14,9 @@ import { geometryKernels } from './geometry-kernels.js';
 import { Mover, type Crowd, type ServingSpot } from './mover.js';
 import { awayGoal, findRoute, groupGoal, memoWorld, pointGoal, scout, type Blocked, type Route, type RouteWorld } from './route.js';
 import type { Deal } from './deal.js';
-import { TransferKind, type HostWorld, type Transfer, type Vec } from './world-types.js';
+import { TransferKind, type HostWorld, type Shape, type Transfer, type Vec } from './world-types.js';
+import { Feature } from '../director/Feature.js';
+import { Ground, type GroundNames } from './points.js';
 import { Axes } from './axes.js';
 import { PAGE_AXES } from '../testing/open-world.js';
 import type { SeenObject } from '../perception/perception-types.js';
@@ -50,6 +52,8 @@ class Grid {
 	/** What holds which character (a cart, a cage), and the holders that let no one in or out but a gamemaster's hand. */
 	public readonly held = new Map<string, string>();
 	public readonly locked = new Set<string>();
+	/** What things are made of, where the world says (a house's floor). */
+	public readonly shapes = new Map<string, Shape[]>();
 	public doorLocked = false;
 	public canOffer:(character:string, other:string)=>boolean = () => true;
 	public canSee:(character:string, target:string)=>boolean = () => true;
@@ -89,6 +93,7 @@ class Grid {
 				return point ? { point, facing: [0, 1] } : undefined;
 			},
 			getReach: (character, using) => this.reach(character, using),
+			getShapes: (id) => this.shapes.get(id),
 		},
 		routes: {
 			getNeighbors: (point) => {
@@ -1509,6 +1514,28 @@ describe('holders', () => {
 		const refused = await run(kept, 'go_to(Well)', { kit: HOLDING });
 		assert.deepEqual([kept.held.get('Ann'), kept.point.get('Ann'), ...result(refused.director)], ['Cage', [0, 0], 'failed', 'Cage is locked']);
 		refused.director.dispose();
+	});
+});
+
+describe('isInside', () => {
+	/** A feature naming one place of the ground: a Square 2 paces round the middle. */
+	class SquareFeature extends Feature<Ctx> {
+		public override namedGround():GroundNames {
+			return { find: (name) => (name === 'Square' ? new Ground({ point: [0, 0] }, [{ type: 'sphere', radius: 2 }]) : undefined) };
+		}
+	}
+
+	it('reads who is in what: held by it first, else within its shape or a place of the ground, and never in a thing with none', async () => {
+		const grid = new Grid().place('Ann', [0, 0]).place('Bo', [5, 0]).place('Cy', [5, 0]).place('Cart', [9, 0]).place('Hut', [5, 0]).place('Well', [0, 0]);
+		grid.shapes.set('Hut', [{ type: 'box', extent: [2, 2] }]);
+		grid.held.set('Ann', 'Cart');
+		const { director } = await run(grid, 'wait(seconds=100)', { kit: ['wait'], others: ['Bo'], before: (d) => d.addFeature(new SquareFeature()) });
+		const catalog = internalsOf(director).watches.catalog(director.character('Ann')!)!;
+		const read = (expr:string):unknown => evaluate(expr, catalog).value;
+		const asked = ['isInside(me, Cart)', 'me is inside Cart', 'Bo is inside Hut', 'isInside(Bo, Cart)', 'isInside(me, Hut)', 'isInside(me, Well)', 'isInside(me, Nowhere)', 'isInside(others, Hut)', 'me is inside Square', 'Bo is inside Square', 'isInside(Cy, Hut)'];
+		assert.deepEqual(asked.map(read), [true, true, true, false, false, false, false, true, true, false, false].map((value) => ({ kind: 'bool', value })));
+		assert.match(String(evaluate('isInside(me)', catalog).error), /isInside needs who and a place/);
+		director.dispose();
 	});
 });
 

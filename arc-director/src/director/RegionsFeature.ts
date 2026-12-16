@@ -2,6 +2,7 @@ import type { Character } from '../character/Character.js';
 import type { Vec } from '../world/world-types.js';
 import { distance } from '../world/vec.js';
 import { poseOf } from '../world/lookup.js';
+import { isInside } from '../world/placement.js';
 import { internalsOf } from '../internals.js';
 import type { ArcDirector } from './ArcDirector.js';
 import type { Condition } from './director-types.js';
@@ -11,14 +12,15 @@ import { sortBy } from '../utils/collections.js';
 /**
  * Where a region is, in the game's own `Vec`s: a box between two opposite corners (a segment in 1D, a rectangle in
  * 2D, a box in 3D), or a ball around `center` (an interval, a circle, a sphere). An infinite corner leaves its axis
- * open: `from: [0, -Infinity, 40], to: [16, Infinity, 56]` is a room at any height. A ball's `center` can be an
- * entity's ID instead (an item, a character, anything `find` knows): the ball goes where it goes, and holds no one while
- * it has no pose.
+ * open: `from: [0, -Infinity, 40], to: [16, Infinity, 56]` is a room at any height. Or `on` a thing or a place of
+ * the ground, by its ID (anything `find` or a feature's `namedGround` knows): whoever is in it, as the watch `isInside`
+ * says (held by it, else within its shape), or with `radius`, a ball round it that goes where it goes. Either holds no
+ * one while it has no pose.
  */
-export type RegionShape = { from:Vec; to:Vec } | { center:Vec | string; radius:number };
+export type RegionShape = { from:Vec; to:Vec } | { center:Vec; radius:number } | { on:string; radius?:number };
 
-/** A shape where it is this tick: a ball on an entity centered where that entity stands. */
-type Extent = { from:Vec; to:Vec } | { center:Vec; radius:number };
+/** A shape where it is this tick: a ball on a thing centered where that thing stands. */
+type Extent = { from:Vec; to:Vec } | { center:Vec; radius:number } | { on:string };
 
 /** Argument to `RegionsFeature.add`: where it is, and what it does to each character in it. */
 export type RegionSpec<TCtx = unknown> = RegionShape & {
@@ -48,19 +50,26 @@ export type RegionSpec<TCtx = unknown> = RegionShape & {
 	onExit?(ctx:TCtx, stayed:number):void;
 };
 
-function inRegion(shape:Extent, point:Vec):boolean {
+/** Whether one at `point` is in `shape`, with `isWithin` saying whether it is in a thing or place. */
+function inRegion(shape:Extent, point:Vec, isWithin:(place:string)=>boolean):boolean {
+	if ('on' in shape) {
+		return isWithin(shape.on);
+	}
 	if ('radius' in shape) {
 		return distance(point, shape.center) <= shape.radius;
 	}
 	return shape.from.every((a, i) => point[i] >= Math.min(a, shape.to[i]) && point[i] <= Math.max(a, shape.to[i]));
 }
 
-/** Where `shape` is now, with `pointOf` placing the entity a ball is on; none while that entity has no point. */
+/** Where `shape` is now, with `pointOf` placing the thing a ball is on; none while that thing has no point. */
 function extentOf(shape:RegionShape, pointOf:(id:string)=>Vec | undefined):Extent | undefined {
-	if ('from' in shape) {
+	if (!('on' in shape)) {
 		return shape;
 	}
-	const center = typeof shape.center === 'string' ? pointOf(shape.center) : shape.center;
+	if (shape.radius === undefined) {
+		return { on: shape.on };
+	}
+	const center = pointOf(shape.on);
 	return center && { center, radius: shape.radius };
 }
 
@@ -75,7 +84,7 @@ type Pinned<TCtx> = { since:number; ctx:TCtx; text?:string; group?:string };
 type Region<TCtx> = {
 	name:string;
 	spec:RegionSpec<TCtx>;
-	/** The entity it is on, placed again every tick. */
+	/** The thing it is on, placed again every tick. */
 	on:string | undefined;
 	/** Where it is; none while the entity it is on has no pose. */
 	extent:Extent | undefined;
@@ -117,7 +126,7 @@ export class RegionsFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** Region `name` ({@link RegionSpec}). The same name again replaces it: everyone in the old one leaves first. */
 	public add(name:string, spec:RegionSpec<TCtx>):this {
 		this.remove(name);
-		const on = 'radius' in spec && typeof spec.center === 'string' ? spec.center : undefined;
+		const on = 'on' in spec ? spec.on : undefined;
 		const region:Region<TCtx> = { name, spec, on, extent: undefined, lo: Infinity, hi: -Infinity, inside: new Map() };
 		place(region, extentOf(spec, () => undefined));
 		this._regions.set(name, region);
@@ -138,9 +147,9 @@ export class RegionsFeature<TCtx = unknown> extends Feature<TCtx> {
 		return this;
 	}
 
-	/** Enter, stay or leave, for each character where the world puts it now, and each region on an entity where it puts that. One with no point is nowhere. */
+	/** Enter, stay or leave, for each character where the world puts it now, and each region on a thing where it puts that. One with no point is nowhere. */
 	public override beforeWatches({ dt, now }:FeatureTick):void {
-		const world = this.director.world;
+		const world = this.director.world && internalsOf(this.director).ground(this.director.world);
 		if (!world) {
 			return;
 		}
@@ -175,7 +184,7 @@ export class RegionsFeature<TCtx = unknown> extends Feature<TCtx> {
 			const { spec, extent, inside } = region;
 			const admitted = new Map<Character<TCtx>, TCtx>();
 			for (const [character, point] of near ? near.get(region) ?? [] : placed) {
-				const ctx = extent && inRegion(extent, point) ? character.context() : undefined;
+				const ctx = extent && inRegion(extent, point, (place) => isInside(world, character.id, place)) ? character.context() : undefined;
 				if (ctx !== undefined && (spec.who === undefined || this.director.isMet(character.id, spec.who))) {
 					admitted.set(character, ctx);
 				}
@@ -237,10 +246,11 @@ export class RegionsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 }
 
-/** Put `region` at `extent`, and its span on the first axis with it; one with no extent spans nothing. */
+/** Put `region` at `extent`, and its span on the first axis with it; one with no extent spans nothing, one in a thing everything. */
 function place<TCtx>(region:Region<TCtx>, extent:Extent | undefined):void {
 	region.extent = extent;
 	[region.lo, region.hi] = !extent ? [Infinity, -Infinity]
+		: 'on' in extent ? [-Infinity, Infinity]
 		: 'radius' in extent ? [extent.center[0] - extent.radius, extent.center[0] + extent.radius]
 		: [Math.min(extent.from[0], extent.to[0]), Math.max(extent.from[0], extent.to[0])];
 }

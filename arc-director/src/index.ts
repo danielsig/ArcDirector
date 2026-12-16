@@ -124,6 +124,7 @@ export { DiceFeature, MAX_DICE, MAX_SIDES, parseDice, rollDice, type DiceOptions
 export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestRecord } from './character/QuestsFeature.js';
 export { WorldbuildingFeature, WORLDBUILDING_VERB_DEFS, type WorldbuildingJSON, type WorldbuildingOptions } from './world/WorldbuildingFeature.js';
 export { alongPath } from './world/formation.js';
+export { Ground, type GroundNames } from './world/points.js';
 export { DialsFeature } from './world/DialsFeature.js';
 export { ItemBehaviorsFeature, type ItemBehavior, type ItemEffect, type ItemKinds, type MadeItem } from './world/ItemBehaviorsFeature.js';
 export { isSameState, REMAINING, type ItemValue } from './world/item-state.js';

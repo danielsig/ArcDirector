@@ -55,6 +55,11 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	canSee?:(a:ExprEntity, b:ExprEntity)=>boolean;
 	/** Whether the one so named has fallen. */
 	hasFallen?:(name:string)=>boolean;
+	/**
+	 * Whether `who` is in the place `place` names (its ID, or the word written for one out of view): held by it, else
+	 * standing within its shape. Unset, no `isInside`.
+	 */
+	isInside?:(who:ExprEntity, place:string)=>boolean;
 	/** Who owns the thing so named (the world's `transfers.getOwner`); unset, no `owner` and `owns`. */
 	ownerOf?:(name:string)=>ExprEntity | undefined;
 	/** Whether what others carry reads too (`Player.inventory`, `isCarrying(Player, Key)`), as in a gamemaster's watches. */
@@ -239,6 +244,9 @@ export function buildCatalog(inputs:CatalogInputs):Catalog {
 	}
 	if (inputs.ownerOf) {
 		bindOwner(inputs, fns);
+	}
+	if (inputs.isInside) {
+		bindInside(inputs, fns);
 	}
 	bindBusy(fns);
 	for (const [k, fn] of Object.entries(inputs.functions ?? {})) {
@@ -632,6 +640,21 @@ function bindOwner(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
 		const owner = ownerOf(args[1]);
 		const who = args[0]?.kind === 'string' ? [args[0].value] : entitiesOf(args[0]).map((e) => e.id);
 		return { kind: 'bool', value: !!owner && who.some((id) => id === owner.id || id === owner.name) };
+	});
+}
+
+/**
+ * `isInside(Bram, Wagon)`, written `Bram is inside Wagon`: whether they, or any of a list, are in that place, or any of a list;
+ * a place out of view is asked by name.
+ */
+function bindInside(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
+	const read = inputs.isInside!;
+	fns.set('isInside', (args) => {
+		if (args.length < 2) {
+			throw new ExprError('isInside needs who and a place, as isInside(me, PlaceA)');
+		}
+		const places = args[1].kind === 'string' ? [args[1].value] : entitiesOf(args[1]).map((place) => place.id);
+		return { kind: 'bool', value: entitiesOf(args[0]).some((who) => places.some((place) => read(who, place))) };
 	});
 }
 

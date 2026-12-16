@@ -203,7 +203,7 @@ function watchCheatSheet(edit:boolean, observe:boolean, goTo = false, owners = f
 }
 
 const WATCH_RELATIONS = [
-	'Relations: distance(me, Player), isNear(me, Player, 16), hasSightline, isFacing, manhattan(me, Player), isReachable(me, PlaceA); wrap list watches in some.',
+	'Relations: distance(me, Player), isNear(me, Player, 16), isInside(Player, PlaceA), hasSightline, isFacing, manhattan(me, Player), isReachable(me, PlaceA); wrap list watches in some.',
 	'i is "ItemA", units.filter(u => u is "TagA"). filter/count/find/some/all/minBy/maxBy. Regex: u.name.matches("^Item"), u.name.search("Thing"). others.nearby(16), isLeft, isRight, events.filter("TagA"). &&/|| numbers=min/max, bools=and/or. isCarrying / wasCarrying / hasJustReceived / hasJustLost when you carry.',
 ].join(' ');
 
