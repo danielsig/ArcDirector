@@ -14,7 +14,7 @@ import { poseOf } from '../world/lookup.js';
 import { areaGround, Ground, type GroundNames } from '../world/points.js';
 import { areaShape, rectsOf, type Footing } from '../world/placement.js';
 import { RESERVED_TAGS, type HostWorld, type Outcome, type Vec } from '../world/world-types.js';
-import { Travel, type BuildStep, type IsClear, type Repel, type Worldbuilding } from '../world/worldbuilding-types.js';
+import { type BuildStep, type Formation, type IsClear, type Repel, type Worldbuilding } from '../world/worldbuilding-types.js';
 import { Border, LINE_KINDS, On, WATER, type GroundFacts, type LandArea, type LandKind, type LandLine, type LandOptions, type LandSite, type LandZone } from './land-types.js';
 import { LandPlan } from './LandPlan.js';
 import { isEqual, mapValues, uniq } from '../utils/collections.js';
@@ -90,8 +90,8 @@ export interface LandSurveyDeps {
 	 * `from` alone when both are the same point). A river goes round what is built.
 	 */
 	isBuiltAlong:(from:Vec, to:Vec, reach:number)=>boolean;
-	/** The points of a way to walk from the place `from` to the place `to` in `world`, `width` paces wide, or why there is none. */
-	findWalkway:(world:HostWorld<unknown>, from:string, to:string, width:number)=>Vec[] | NamingText;
+	/** The points of a line run by `formation` through the places `through` in `world`, `width` paces wide, for `step`, or why there is none. */
+	runLine:(step:BuildStep, world:HostWorld<unknown>, formation:Formation, through:readonly string[], width:number)=>readonly Vec[] | NamingText;
 }
 
 /** A plan's zones by name and its lines, as they stood. */
@@ -485,8 +485,8 @@ export class LandSurvey implements GroundNames {
 
 	/**
 	 * Why a `road` or a `river` cannot run as its args say, or undefined, with the way it runs then kept in the step. How
-	 * the way is found depends on what the line is for ({@link LINE_KINDS}). A line to walk on follows the points found for
-	 * it. Any other runs over the sites from `a` to `b`, by `past` when it names one, and never up a step.
+	 * the way is found is its kind's ({@link LINE_KINDS}): a kind with a formation follows the points that formation finds
+	 * for it. Any other runs over the sites from `a` to `b`, by `past` when it names one, and never up a step.
 	 */
 	private readLine(step:BuildStep, world:HostWorld<unknown>):NamingText | undefined {
 		const { verb, args } = step;
@@ -494,9 +494,10 @@ export class LandSurvey implements GroundNames {
 		if (ends[0] === ends[1]) {
 			return `a ${verb} joins two places: name another`;
 		}
-		if (LINE_KINDS[verb as keyof typeof LINE_KINDS].travel === Travel.Walk) {
-			const way = this._deps.findWalkway(world, ends[0]!, ends[1]!, this._options.lineWidth ?? 1);
-			if (!Array.isArray(way)) {
+		const formation = LINE_KINDS[verb]!.formation;
+		if (formation !== undefined) {
+			const way = this._deps.runLine(step, world, formation, ends, this._options.lineWidth ?? 1);
+			if (typeof way === 'string' || typeof way === 'function') {
 				return way;
 			}
 			step.points = way.map((point) => this.toPlan(point).map((v) => v + 0));
@@ -621,13 +622,13 @@ export class LandSurvey implements GroundNames {
 		return grid && repels ? mapValues(repels, (repel, tag) => grid[tag] ?? repel) : repels;
 	}
 
-	/** The roads and rivers laid, as repelling goes ({@link Repel}): as wide as drawn, tagged `road` or `river`; nothing stands in a river. */
+	/** The roads and rivers laid, as repelling goes ({@link Repel}): as wide as drawn, tagged `road` or `river`; nothing stands in one whose kind stops anyone (a river). */
 	public getFootings():Footing[] {
 		const axes = this._deps.axes();
 		const across = this._options.lineWidth ?? 1;
 		return !axes ? [] : this._plan.lines().filter((line) => line.on !== On.Border).map((line) => {
 			const path = line.points.map((point) => this.toWorld(point));
-			return { pose: { point: path[0]! }, rects: rectsOf(axes, { point: path[0]! }, areaShape(axes, across, across), path), tags: [line.on], ...line.on === On.River && { repels: { [RESERVED_TAGS.landmark]: 0, [RESERVED_TAGS.character]: 0 } } };
+			return { pose: { point: path[0]! }, rects: rectsOf(axes, { point: path[0]! }, areaShape(axes, across, across), path), tags: [line.on], ...!!LINE_KINDS[line.on]?.stops?.length && { repels: { [RESERVED_TAGS.landmark]: 0, [RESERVED_TAGS.character]: 0 } } };
 		});
 	}
 

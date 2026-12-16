@@ -1,4 +1,4 @@
-import { Travel, type Repel, type Side } from '../world/worldbuilding-types.js';
+import { Formation, Travel, type LineFacts, type Repel, type Side } from '../world/worldbuilding-types.js';
 import type { Vec } from '../world/world-types.js';
 
 /** How a {@link LandPlan} lays out land. Points are `[x, y]` in paces on the ground, `-y` north (`Axes.Plane`). */
@@ -121,10 +121,9 @@ export interface RiverSpec extends LineEnds {
 /** A road or a river to lay. */
 export type LineSpec = RoadSpec | RiverSpec;
 
-/** A kind of line a plan lays. */
-export interface LineKind {
-	/** What it is for, by who moves along it. This decides how its way is found. */
-	travel:Travel;
+/** A kind of line a plan lays: what it is to those who travel, and the formation that finds its way, where one does ({@link Formation.Walkway}); without one it runs over the plan's sites. */
+export interface LineKind extends LineFacts {
+	formation?:Formation;
 }
 
 /**
@@ -194,8 +193,8 @@ export interface LandSite {
 export const On = { Road: 'road', River: 'river', Border: 'border' } as const;
 export type On = (typeof On)[keyof typeof On] | (string & {});
 
-/** The kinds of line a plan lays, by name ({@link On}), each with what it is for. */
-export const LINE_KINDS = { [On.Road]: { travel: Travel.Walk }, [On.River]: { travel: Travel.Boat } } as const satisfies { readonly [on:string]:LineKind };
+/** The kinds of line a plan lays, by name ({@link On}). */
+export const LINE_KINDS:{ readonly [on:string]:LineKind } = { [On.Road]: { carries: [Travel.Walk], formation: Formation.Walkway }, [On.River]: { carries: [Travel.Boat], stops: [Travel.Walk] } };
 
 /** The ground fact ({@link GroundFacts}) for water: a river may end there, and a walkway goes round it where it can. */
 export const WATER = 'water';

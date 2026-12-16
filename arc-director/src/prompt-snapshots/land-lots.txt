@@ -7,7 +7,7 @@ Things in a circle round it need no points: count=8, formation=circle, from=me, 
 spawn puts it exactly where its args say, at once: no one needs to carry or place it there.
 Kinds you can spawn (what each takes):
 - Bench
-- Hedge: through, svg
+- Hedge: through, svg; stops all
 Nothing else can be made: asked for something not listed, build the listed kind that is the same thing by another name and say what you made; if none is, say so and build nothing.
 To put something exactly where it goes, first work it out as SVG from the map, as a coder would: a path d for what runs along a shape, a <rect> for anything else; then put it in spawn's svg arg.
 The land round you: lay out towns, farms, forests and the like with zone, join them with road, and run water with river. spawn is for single things and small ground.

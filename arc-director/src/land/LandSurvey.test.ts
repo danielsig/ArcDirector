@@ -11,6 +11,7 @@ import { SceneWorld } from '../scenario/scene-world.js';
 import type { ChatRequest, ChatResponse } from '../inference/provider.js';
 import { toLattice } from '../world/axes.js';
 import type { Vec } from '../world/world-types.js';
+import { Travel } from '../world/worldbuilding-types.js';
 import { Border, On, type GridKind, type LaidLine } from './land-types.js';
 import type { LandPlan } from './LandPlan.js';
 import type { LandSurveyOptions } from './LandSurvey.js';
@@ -37,7 +38,7 @@ const ground = ([x]:Vec):{ height:number; facts:string[] } => (x >= 0 ? { height
 async function land(save?:DirectorJSON, options = LAND) {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
 	// Anywhere will do: the plan's land lies past the scene's grid.
-	const craft = Object.assign(new SceneWorldbuilding<Ctx>(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), { getGroundFacts: ground, getGround: () => 'meadow', settle: () => undefined });
+	const craft = Object.assign(new SceneWorldbuilding<Ctx>(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', line: { stops: [Travel.All] } } } }), { getGroundFacts: ground, getGround: () => 'meadow', settle: () => undefined });
 	const director = await new ArcDirector<Ctx, string>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })

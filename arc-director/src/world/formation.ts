@@ -1,9 +1,11 @@
 import type { NamingText } from '../character/text-with-ids.js';
 import { groundAxes, rightOf, type Axes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
-import { add, dot, perpendiculars, sub, unit } from './vec.js';
+import { add, distance, dot, perpendiculars, sub, unit } from './vec.js';
 import { type HostWorld, type Pose, type Vec } from './world-types.js';
-import { Formation, Side, Turn, type Facing } from './worldbuilding-types.js';
+import { Formation, Side, Turn, type AskedPlace, type CountFormation, type Facing, type FormationAsk, type LineFormation } from './worldbuilding-types.js';
+import { seeded } from '../random.js';
+import { range, sum } from '../utils/collections.js';
 
 /** How far apart a formation stands, in paces, when nothing says. */
 export const FORMATION_PACES = 2;
@@ -168,31 +170,121 @@ function upFor(forward:Vec, axes:Axes, point:Vec | undefined, from:Vec | undefin
 	return (away && unit(sub(away, forward.map((v) => v * dot(away, forward))))) ?? perpendiculars(forward)[0];
 }
 
-/** What {@link formationOffsets} is told of where the group lands: placed `from` a thing, `distance` paces `toward` sides and things. */
-export interface Landing {
-	from?:string;
-	toward?:readonly string[];
-	distance?:number;
+/** Where `paces` along the line through `points` lies, and the way its stretch there runs; past its end, at its end. */
+function pointAlong(points:readonly Vec[], paces:number):{ point:Vec; way:Vec } {
+	let left = paces;
+	for (const [i, to] of points.slice(1).entries()) {
+		const leg = distance(points[i]!, to);
+		if (left <= leg || i === points.length - 2) {
+			return { point: add(points[i]!, sub(to, points[i]!), leg > 0 ? Math.min(left, leg) / leg : 0), way: sub(to, points[i]!) };
+		}
+		left -= leg;
+	}
+	return { point: points[0]!, way: points[0]!.map(() => 0) };
+}
+
+/** How long the line through `points` is, in paces. */
+function lengthOf(points:readonly Vec[]):number {
+	return sum(points.slice(1).map((to, i) => distance(points[i]!, to)));
 }
 
 /**
- * Where each of `count` stands, as paces from where the rest land: a `shape` of them, a ring wide enough to keep them
- * `paces` apart. `facing` is what a row stands across and a block's first rank faces ({@link readFacing}), a thing faced from
- * where the group lands (`landing`: its `from`, then `toward` for `distance`, 1 pace without one); with none, or none that
- * can be told, a row runs east and west. Else why it cannot be: a world with no ground.
+ * Where each of `count` stands along the line through `points`: with `paces`, that far apart from its start, as many
+ * as it holds; else evenly from end to end (round a closed line, no end twice), one alone at its middle. Never closer
+ * than `least`.
  */
-export function formationOffsets(world:HostWorld<unknown>, shape:Formation, count:number, paces:number, ranks:number, facing:FaceSpec | undefined, landing:Landing):Vec[] | NamingText {
-	const axes = axesOf(world);
-	if (!axes) {
-		return 'this world has no ground to line them up on (no withWorld geometry)';
-	}
-	const plane = groundAxes(axes);
-	const { from, toward = [], distance = 1 } = landing;
-	const here = from === undefined ? undefined : poseOf(world, from)?.point;
-	const lands = here && add(here, wayToward(world, toward, here) ?? here.map(() => 0), distance);
-	const way = facing && faceAt(world, facing, lands, here)?.forward;
-	const across = (way && acrossOf(way, plane)) ?? plane[0];
-	return shape === Formation.Line ? lineSlots(count, paces, across)
-		: shape === Formation.Block ? blockSlots(count, paces, ranks, way ?? plane[1], across)
-			: ringSlots(count, spreadRadius(count, paces), plane);
+export function alongPath(points:readonly Vec[], count:number, paces:number | undefined, least:number):Vec[] {
+	const length = lengthOf(points);
+	const isClosed = points.length > 2 && distance(points[0]!, points.at(-1)!) < 1e-6;
+	const even = count < 2 ? 0 : length / (isClosed ? count : count - 1);
+	const gap = Math.max(paces ?? even, least);
+	const first = count < 2 && paces === undefined ? length / 2 : 0;
+	return range(count).map((i) => first + i * gap).filter((far) => far <= length + 1e-6).map((far) => pointAlong(points, far).point);
 }
+
+/** Of a line asked for, its points. */
+const pointsOf = (line:readonly AskedPlace[]):Vec[] => line.map((place) => place.point);
+
+/** How far apart a row, a ring or ranks stand: `paces`, else {@link FORMATION_PACES}, never closer than `apart`. */
+const gapOf = ({ paces, apart }:FormationAsk):number => Math.max(paces ?? FORMATION_PACES, apart);
+
+/** The way across the one the group faces, on the ground: east where it faces none. */
+const acrossAhead = ({ ahead, plane }:FormationAsk):Vec => (ahead && acrossOf(ahead, plane)) ?? plane[0];
+
+/**
+ * Scattered at random, `paces` apart where there is room (three times as far as one reaches across, a pace at least,
+ * when unsaid): within `spread` paces either side of the line asked for, else over the area (the top of what they are
+ * on, the inside of what they are in), else round the spot, wide enough for them all. Past `count`, spares to draw from
+ * when the game turns one down.
+ */
+const scatter:CountFormation = {
+	help: 'spread out at random over the in/on/from thing',
+	args: { spread: { kind: 'number?', min: 0 } },
+	meanings: { spread: 'paces either side of the line a scatter along one falls within' },
+	place: ({ at, line, area, count, paces, apart, size, plane, args, seed }) => {
+		// Said with no line, spread would be left unread.
+		if (args.spread !== undefined && !line) {
+			return 'spread= is how far either side of a line they fall: name the line with along=, through= or svg=';
+		}
+		const rand = seeded(seed);
+		const [east, north] = plane;
+		const spacing = Math.max(paces ?? Math.max(1, 3 * size), apart);
+		const points = line && pointsOf(line);
+		const spread = typeof args.spread === 'number' && args.spread > 0 ? args.spread : spacing;
+		const radius = spacing * Math.max(1, Math.sqrt(count));
+		const sample = ():Vec => {
+			if (points) {
+				const { point, way } = pointAlong(points, rand() * lengthOf(points));
+				return add(point, acrossOf(way, plane) ?? east, (2 * rand() - 1) * spread);
+			}
+			if (area) {
+				const along = (i:number):number => area.from[i] + rand() * (area.to[i] - area.from[i]);
+				return add(add(at, area.ways[0], along(0)), area.ways[1], along(1));
+			}
+			const [angle, r] = [rand() * Math.PI * 2, radius * Math.sqrt(rand())];
+			return add(add(at, east, Math.cos(angle) * r), north, Math.sin(angle) * r);
+		};
+		const out:Vec[] = [];
+		let gap = spacing;
+		for (let tries = 1; out.length < count * 3 && tries <= count * 90; tries++) {
+			const next = sample();
+			if (out.every((other) => distance(other, next) >= gap)) {
+				out.push(next);
+			}
+			// Too crowded to keep them all apart: closer, a little at a time.
+			if (tries % (count * 30) === 0) {
+				gap *= 0.7;
+			}
+		}
+		while (out.length < count) {
+			out.push(sample());
+		}
+		return out.map((point) => ({ point }));
+	},
+};
+
+/**
+ * The library's formations ({@link Worldbuilding.getFormations}): `line` (along the line asked for, else a row across
+ * the way faced), `circle`, `block` (in `ranks`), `scatter`, and `path`, straight through the line's points. `walkway`
+ * is the world-building feature's, which holds what it needs.
+ */
+export const FORMATIONS:{ readonly [name:string]:CountFormation | LineFormation } = {
+	[Formation.Line]: {
+		place: (ask) => (ask.line
+			? alongPath(pointsOf(ask.line), ask.count, ask.paces, ask.apart)
+			: lineSlots(ask.count, gapOf(ask), acrossAhead(ask)).map((offset) => add(ask.at, offset))).map((point) => ({ point })),
+	},
+	[Formation.Circle]: {
+		place: (ask) => ringSlots(ask.count, spreadRadius(ask.count, gapOf(ask)), ask.plane).map((offset) => ({ point: add(ask.at, offset) })),
+	},
+	[Formation.Block]: {
+		args: { ranks: { kind: 'number?', min: 1, integer: true } },
+		meanings: { ranks: 'rows of a block' },
+		place: (ask) => {
+			const ranks = typeof ask.args.ranks === 'number' ? Math.floor(ask.args.ranks) : Math.ceil(Math.sqrt(ask.count));
+			return blockSlots(ask.count, gapOf(ask), ranks, ask.ahead ?? ask.plane[1], acrossAhead(ask)).map((offset) => ({ point: add(ask.at, offset) }));
+		},
+	},
+	[Formation.Scatter]: scatter,
+	[Formation.Path]: { run: ({ line }) => (line && line.length > 1 ? pointsOf(line) : 'through takes two points or more') },
+};

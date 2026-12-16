@@ -1,9 +1,9 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { Border, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type StandingGround, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { Border, Formation, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type StandingGround, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { clamp, isEqual, mapValues, minBy, range, toMap, uniqBy } from 'arc-director/utils';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
-import { BoxCollider, HumanBody, idOf, Named } from '../engine/components';
+import { BODY_SLOTS, BoxCollider, HumanBody, idOf, Named } from '../engine/components';
 import { CAMPFIRE_ACROSS } from '../kit/campfire/campfire';
 import { FURNITURE, Prop, propWord } from '../kit/furniture/furniture';
 import { onWall, PROP_FOOTPRINT, PROP_IDS, propKey, WALL_MOUNTED, type PropID } from '../kit/props/dressing-plan';
@@ -26,10 +26,10 @@ import { THINGS } from '../kit/thing-registry';
 import { STANDING_TORCH_ACROSS } from '../kit/torches/torch';
 import { getDef, makeDefLike, worthOf } from '../items/defs';
 import { equipItem, freeSlotFor, takeOff } from '../items/equip';
-import { carryBags, removeFromBags } from '../items/inventory';
+import { carryBags, removeFromBags, slotItem } from '../items/inventory';
 import { instantiateDef, type ItemInstance } from '../items/instance';
 import { Container, Item } from '../items/item-components';
-import { ITEM_SIZE } from '../world/spawn-item';
+import { ITEM_SIZE, spawnWorldItem } from '../world/spawn-item';
 import { spawnNPC } from '../world/spawn';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT } from '../world/constants';
 import { decodeGlyphChunk, tileOf, type RoofShape, type RoofStyle, type TerrainLegend } from '../world/decode-glyph-chunk';
@@ -323,10 +323,13 @@ function landChunk(cx:number, cz:number, land:TerrainLegend = { def: 'grass', he
 
 const AREA = { width: 'number?', depth: 'number?' } as const;
 
+/** How many cells across ground that runs through points is. */
+const BAND = 3;
+
 /** What every kind of ground is. */
 const GROUND = {
 	type: 'thing',
-	runsThrough: true,
+	line: { width: BAND },
 	layer: ThingLayer.Ground,
 	params: { ...AREA, shape: { kind: 'string?', names: ['round', 'oval', 'ring'] }, radius: 'number?' },
 	meanings: { shape: 'the outline of ground: round is a disc, ring only its rim, 2 cells thick, both with radius= (oval with width and depth; with no shape, a rectangle)', radius: 'how many paces a shape reaches from its middle' },
@@ -355,13 +358,13 @@ const PROP_KINDS:{ [propID in PropID]?:Partial<DemoKind> } = {
 
 /** Ground and buildings, made of the map's own tiles. */
 const BUILT_KINDS:{ readonly [kind:string]:DemoKind } = {
-	Pond: { ...GROUND, travel: Travel.Boat, def: 'water', land: BEYOND.water, help: 'water, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
+	Pond: { ...GROUND, line: { carries: [Travel.Boat], stops: [Travel.Walk], width: BAND }, def: 'water', land: BEYOND.water, help: 'water, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
 	Woods: { ...GROUND, def: 'forest', land: BEYOND.forest, help: 'woods too thick to walk into, width by depth cells, or shape=round, oval or ring with radius' },
 	Meadow: { ...GROUND, def: 'grass', land: BEYOND.meadow, help: 'open grass, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
 	Sand: { ...GROUND, def: 'sand', land: tileOf({ def: 'sand', height: 0 }), help: 'a sandy beach, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
-	Paving: { ...GROUND, travel: Travel.Walk, def: 'floor', land: tileOf({ def: 'floor', height: 0 }), help: 'a stone floor, width by depth cells, or shape=round, oval or ring with radius; as a path through=[Player, HutDoor], it finds its own way there round what is built; clears woods' },
-	Wall: { type: 'thing', runsThrough: true, def: 'wall', build: 'wall', ...WALL, land: tileOf({ def: 'wall', height: 1 }), help: 'a stone wall, straight from each point to the next' },
-	Fence: { type: 'thing', runsThrough: true, def: 'wood_wall', build: 'wall', ...WALL, land: tileOf({ def: 'wood_wall', height: 0, blocked: true }), help: 'a thin wooden wall, as a house\'s, straight from each point to the next; closed in a rectangle, with a Door in it, it becomes a house with a roof' },
+	Paving: { ...GROUND, line: { carries: [Travel.Walk], width: BAND }, formation: Formation.Walkway, def: 'floor', land: tileOf({ def: 'floor', height: 0 }), help: 'a stone floor, width by depth cells, or shape=round, oval or ring with radius; as a path through=[Player, HutDoor], it finds its own way there round what is built; clears woods' },
+	Wall: { type: 'thing', line: { stops: [Travel.All] }, def: 'wall', build: 'wall', ...WALL, land: tileOf({ def: 'wall', height: 1 }), help: 'a stone wall, straight from each point to the next' },
+	Fence: { type: 'thing', line: { stops: [Travel.All] }, def: 'wood_wall', build: 'wall', ...WALL, land: tileOf({ def: 'wood_wall', height: 0, blocked: true }), help: 'a thin wooden wall, as a house\'s, straight from each point to the next; closed in a rectangle, with a Door in it, it becomes a house with a roof' },
 	Tower: { type: 'thing', def: 'floor', build: 'tower', tags: ['tower'], repels: { building: 3, tower: 3 }, ...ON_LAND, help: 'a stone tower to stand on, its top 3 cells across, a stair up the side it faces: put archers on=it' },
 	Gate: { type: 'thing', def: 'gate', build: 'gate', layer: ThingLayer.Wall, repels: { building: 4, Monster: 4, solid: WAY, character: WAY }, help: 'a way through a wall, put against=[Wall, side]' },
 	Window: { type: 'thing', def: 'window', build: 'window', layer: ThingLayer.Wall, help: 'a window in a house\'s wall, put against=[House, side]' },
@@ -394,8 +397,6 @@ function sideOf(map:TileRect, { tx, tz }:TileCoord):Side | undefined {
 /** How many cells from where it is put a gate finds its wall. */
 const GATE_REACH = 2;
 
-/** How many cells across ground that runs through points is. */
-const BAND = 3;
 
 /** How many cells from where it is put a house finds a free spot. */
 const HOUSE_REACH = 16;
@@ -1338,7 +1339,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		if (person) {
 			return this.spawnPerson(person, id, at, seed, params.gender);
 		}
-		const { def, isItem, prop, isInChunk, land, build } = this._kinds[kind]!;
+		const { def, isItem, prop, isInChunk, land, build, line } = this._kinds[kind]!;
 		if (build) {
 			return build === 'house'
 				? params.part === PlacePart.Inside ? this.fillShell(at.asked.in ?? '', params.rooms) : this.house(id, at, this.buildOf(kind, id, params, at.asked.in))
@@ -1346,7 +1347,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 					: build === 'tower' ? this.lay(id, { ...towerAt(world.terrain, at.point, stepOf(at.facing)), word: 'tower', isWall: false }) : this.buildOpening(build, id, at);
 		}
 		if (land) {
-			return this.lay(id, { cells: at.asked.area ? cellsWithin(world.terrain, at.asked.area) : at.asked.path ? this.bandAlong(at.asked.path) : groundAt(world.terrain, at.point, params, at.asked.paces), tile: land, word: kind.toLowerCase(), isWall: false });
+			return this.lay(id, { cells: at.asked.area ? cellsWithin(world.terrain, at.asked.area) : at.asked.path ? this.bandAlong(at.asked.path, line?.width ?? BAND) : groundAt(world.terrain, at.point, params, at.asked.paces), tile: land, word: kind.toLowerCase(), isWall: false });
 		}
 		// A prop the kit also lights (a brazier's fire) gets that thing too, as a map's glyph does.
 		const lit = prop && THINGS.find((thing) => thing.defs.includes(prop)) ? this.spawnThing(def, `${id}Fire`, at, false) : undefined;
@@ -1456,6 +1457,26 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 
 	private moveThing(thing:string, at:Placed, size?:Size):Made {
 		const world = this._host.world;
+		const held = findObject(world, thing) ? undefined : this.heldItem(thing);
+		if (held) {
+			// Out of the hands, the pack or the chest that holds it, it lies where they are, and moves as anything lying about.
+			const putBack = held.takeOut();
+			const { x, y, z } = held.holder.transform.position;
+			const loose = spawnWorldItem(world, held.item, x, y, z);
+			const moved = this.moveThing(thing, at, size);
+			const undo = ():void => {
+				world.remove(loose);
+				putBack();
+			};
+			if (!moved.ok) {
+				undo();
+				return moved;
+			}
+			return { ...moved, undo: () => {
+				moved.undo?.();
+				undo();
+			} };
+		}
 		const built = this.built(thing);
 		if (built?.to) {
 			built.undo();
@@ -1496,6 +1517,35 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 				showItem(go, shown);
 			}
 		} };
+	}
+
+	/**
+	 * The item called `thing` that someone holds, wears or carries, or a chest or the like holds: who or what has it, and
+	 * how to take it out of there, which gives back how to put it where it was.
+	 */
+	private heldItem(thing:string):{ item:ItemInstance; holder:GameObject; takeOut:()=>()=>void } | undefined {
+		const world = this._host.world;
+		const isIt = (item:ItemInstance | null | undefined):item is ItemInstance => !!item && (item.name === thing || item.id === thing);
+		for (const holder of world.objects) {
+			const human = holder.getComponent(HumanBody);
+			const slot = human && BODY_SLOTS.find((one) => isIt(slotItem(human, one)));
+			if (slot) {
+				const item = slotItem(human!, slot)!;
+				return { item, holder, takeOut: () => {
+					takeOff(holder, item);
+					return () => void equipItem(holder, item, world, slot);
+				} };
+			}
+			const bag = carryBags(holder).find((one) => one.contents.some(isIt));
+			const bagged = bag?.contents.find(isIt);
+			if (bag && bagged) {
+				return { item: bagged, holder, takeOut: () => {
+					removeFromBags(holder, bagged);
+					return () => void bag.contents.push(bagged);
+				} };
+			}
+		}
+		return undefined;
 	}
 
 	/** Why `thing` is neither moved nor taken away. */
@@ -1577,6 +1627,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		// A gate asked away after its wall: gone already.
 		if (!go && this._wentWithWall.has(thing)) {
 			return { ok: true };
+		}
+		const held = go ? undefined : this.heldItem(thing);
+		if (held) {
+			return { ok: true, undo: held.takeOut() };
 		}
 		const stays = this.whyFixed(thing, go);
 		if (!go || stays) {
@@ -1689,14 +1743,14 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return cleared;
 	}
 
-	/** The cells of ground through `path`: along the map's edge, those on the map. */
-	private bandAlong(path:readonly (readonly number[])[]):TileCoord[] {
+	/** The cells of ground through `path`, `thick` cells across: along the map's edge, those on the map. */
+	private bandAlong(path:readonly (readonly number[])[], thick:number):TileCoord[] {
 		const { terrain } = this._host.world;
 		const isOnMap = (at:TileCoord):boolean => !!terrain.tileAt(at);
 		const middle = cellsAlong(terrain, path, 1);
 		const isMiddle = new Set(middle.map(({ tx, tz }) => gridKey(tx, tz)));
 		// Next to a wall the band narrows: its side cells skip the wall, and only its middle can run into one.
-		const band = cellsAlong(terrain, path, BAND).filter((at) => isMiddle.has(gridKey(at.tx, at.tz)) || this.wallAt(at) === undefined);
+		const band = cellsAlong(terrain, path, thick).filter((at) => isMiddle.has(gridKey(at.tx, at.tz)) || this.wallAt(at) === undefined);
 		return middle.every(isOnMap) ? band.filter(isOnMap) : band;
 	}
 

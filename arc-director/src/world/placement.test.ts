@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Axes, checkAxes } from './axes.js';
-import { baseSpot, brokenBy, defaultShapes, groundAt, heightsOf, liesWithin, ontoFitting, reachAlong, rectsOf, scatterOffsets, type BaseSpot, type Footing, type ShapeSource } from './placement.js';
+import { baseSpot, brokenBy, defaultShapes, groundAt, heightsOf, liesWithin, ontoFitting, reachAlong, rectsOf, type BaseSpot, type Footing, type ShapeSource } from './placement.js';
 import { Medium, type HostWorld, type Pose, type Shape } from './world-types.js';
 
 /** A Three.js world (−Z north, +Y up) with a Table two wide and one deep, facing east, and the ground raised to 2 east of x = 5. */
@@ -73,22 +73,27 @@ describe('placement', () => {
 		assert.deepEqual(round(spotOf(baseSpot(world, { by: { thing: 'Table' }, toward: ['north'] }, crate, {}, wall)).point), [0, 0, -7]);
 	});
 
+	it('gives the line beside a line, all along the side that faces the way asked, and along one stretch of a ring', () => {
+		const { world, source } = room();
+		const bent:ShapeSource = { ...source, pathOf: (id) => (id === 'Table' ? [[-5, 0, -5], [5, 0, -5], [5, 0, 5]] : undefined) };
+		// Out round the bend from the north: north of its east-west stretch, east of its north-south one.
+		assert.deepEqual(spotOf(baseSpot(world, { by: { thing: 'Table', side: 'north' } }, crate, {}, bent)).lines?.map((line) => line.map(round)), [[[-5, 0, -7], [7, 0, -7], [7, 0, 5]]]);
+		const ring:ShapeSource = { ...source, pathOf: (id) => (id === 'Table' ? [[-5, 0, -5], [5, 0, -5], [5, 0, 5], [-5, 0, 5], [-5, 0, -5]] : undefined) };
+		assert.deepEqual(spotOf(baseSpot(world, { by: { thing: 'Table', side: 'south' } }, crate, {}, ring)).lines?.map((line) => line.map(round)), [[[5, 0, 7], [-5, 0, 7]]]);
+	});
+
+	it('gives a line along each side of a line with no side said, and refuses along a thing with no line', () => {
+		const { world, source } = room();
+		const road:ShapeSource = { ...source, pathOf: (id) => (id === 'Table' ? [[-5, 0, 0], [5, 0, 0]] : undefined) };
+		assert.deepEqual(spotOf(baseSpot(world, { by: { thing: 'Table' }, isAlong: true }, crate, {}, road)).lines?.map((line) => line.map(round)), [[[-5, 0, -2], [5, 0, -2]], [[-5, 0, 2], [5, 0, 2]]]);
+		assert.deepEqual(spotOf(baseSpot(world, { by: { thing: 'Table', side: 'south' }, isAlong: true }, crate, {}, road)).lines?.map((line) => line.map(round)), [[[-5, 0, 2], [5, 0, 2]]]);
+		assert.equal(typeof baseSpot(world, { by: { thing: 'Table' }, isAlong: true }, crate, {}, source), 'function');
+	});
+
 	it('stands a spot on the ground found below it, and leaves it where nothing is cast', () => {
 		const { world } = room();
 		assert.deepEqual(round(groundAt(world, [8, 0, 0], crate, {})), [8, 2, 0]);
 		assert.deepEqual(round(groundAt(world, [1, 5, 0], crate, {})), [1, 0, 0]);
-	});
-
-	it('scatters over the top of what they are on, apart, the same for the same seed', () => {
-		const { world, source } = room();
-		const spot = spotOf(baseSpot(world, { on: 'Table' }, cup, {}, source));
-		const offsets = scatterOffsets(world, spot, 3, 0.4, 7);
-		assert.ok(offsets.length >= 3);
-		for (const [x, , z] of offsets.slice(0, 3)) {
-			// The table runs a pace each way north and south and half a pace east and west, less the cup's half.
-			assert.ok(Math.abs(x) <= 0.375 + 1e-9 && Math.abs(z) <= 0.875 + 1e-9, `${x}, ${z} is off the table`);
-		}
-		assert.deepEqual(scatterOffsets(world, spot, 3, 0.4, 7), offsets);
 	});
 
 	it('puts a thing in a place on its floor, at that floor\'s height', () => {

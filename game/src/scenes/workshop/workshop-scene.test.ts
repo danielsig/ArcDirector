@@ -224,7 +224,7 @@ describe('the workshop', () => {
 		assert.match(look!.svg, /<rect id="Meadow" class="place-name-nothing-built" x="1" y="1" width="14" height="14"\/>/, 'the scene\'s own ground, a place by its name');
 		assert.equal(await run('spawn(Wall, as=SeaWall, through=["Player.north2_west7", "Player.north2"])'), 'ok');
 		const seen = director.getSight()!.seenBy(director.contextOf('Gamemaster')!)!.objects.find((o) => o.id === 'SeaWall');
-		assert.equal(seen?.note, 'on water at its west end, meadow at its east end', 'its gamemaster sees what the wall stands in, under it, and where');
+		assert.equal(seen?.note, 'on water at its west end, meadow at its east end, stops all', 'its gamemaster sees what the wall stands in, under it, and where, and whom it stops');
 		assert.equal(await run('spawn(Wall, as=BentWall, svg="M 4 12 L 11 12 L 11 11")'), 'ok');
 		const walled = (await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1))!.svg;
 		assert.match(walled, /<path id="BentWall" class="wall" d="M 4.5 12.5 L 11.5 12.5 L 11.5 11.5"\/>/, 'a wall is drawn as the line through the middles of its cells');
@@ -478,6 +478,22 @@ describe('the workshop', () => {
 		assert.ok(findObject(world, 'Snack'), 'and with no room there either, at their feet');
 		assert.equal((player.getComponent(HumanBody)!.slots['hands.right.held'] as { id?:string }).id, 'Blade', 'what they held stays in hand');
 		assert.equal((player.getComponent(HumanBody)!.slots['hands.left.held'] as { id?:string }).id, 'Other');
+		director.dispose();
+	});
+	it('takes away or moves an item from someone\'s hand or pack, and puts it back there when that is undone', async () => {
+		const { run, director, world } = await workshop({ embodied: true });
+		const player = world.findByID('Player')!;
+		const held = ():string[] => listCarried(player).map((item) => item.id);
+		assert.equal(await run('spawn(IronSword, as=Blade, on=Player) ; spawn(Apple, as=Snack, in=Player)'), 'ok');
+		assert.deepEqual(held(), ['Blade', 'Snack']);
+		assert.match(await run('remove(Blade) && remove(Nowhere)'), /there is no Nowhere.*taken back/);
+		assert.equal((player.getComponent(HumanBody)!.slots['hands.right.held'] as { id?:string }).id, 'Blade', 'back in the hand it was in');
+		assert.equal(await run('remove(Snack)'), 'ok');
+		assert.deepEqual(held(), ['Blade']);
+		assert.equal(await run('move(Blade, from=Player, toward=north, distance=3)'), 'ok');
+		assert.deepEqual(held(), []);
+		const blade = findObject(world, 'Blade')!;
+		assert.ok(blade.transform.position.z < player.transform.position.z - 2, 'lying 3 paces north');
 		director.dispose();
 	});
 	it('fires the effect of what the player holds when they swing it, at someone or at nothing', async () => {

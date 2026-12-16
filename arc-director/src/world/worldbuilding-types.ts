@@ -57,7 +57,7 @@ export interface Placement<TEntity> {
 	under?:TEntity;
 	against?:Against<TEntity>;
 	on?:TEntity;
-	/** The points a kind that `runsThrough` runs through, in order. */
+	/** The points a kind with a {@link ThingKind.line} runs through, in order. */
 	path?:readonly Vec[];
 	/** The outline of an area drawn on the map for a kind of ground ({@link ThingLayer.Ground}), closed: the ground it covers is laid, all of it inside. */
 	area?:readonly Vec[];
@@ -129,11 +129,77 @@ export interface RoomSpec<TEntity> {
 }
 
 /**
- * How `spawn`'s `count` stand: in a row, round a ring, in ranks, or scattered at random over what they are in or on
- * (round where they are put, with neither). A count with none is scattered.
+ * A row of the formations ({@link Worldbuilding.getFormations}), by name. How `spawn`'s `count` stand: in a row, round a
+ * ring, in ranks, or scattered at random over what they are in or on (round where they are put, with neither); and how
+ * a kind with a {@link ThingKind.line} runs: straight through its points (`path`), or finding its way round what is
+ * built (`walkway`). A game adds its own.
  */
-export const Formation = { Line: 'line', Circle: 'circle', Block: 'block', Scatter: 'scatter' } as const;
-export type Formation = (typeof Formation)[keyof typeof Formation];
+export const Formation = { Line: 'line', Circle: 'circle', Block: 'block', Scatter: 'scatter', Path: 'path', Walkway: 'walkway' } as const;
+export type Formation = (typeof Formation)[keyof typeof Formation] | (string & {});
+
+/** What a mind reads of a formation, and the args of `spawn` that only it takes. */
+export interface FormationSpec {
+	/** What a mind reads beside its name, in a few words. */
+	help?:string;
+	/** Args of `spawn` that only it takes, as a kind's {@link SpawnKind.params}; they reach it as `ask.args`. */
+	args?:VerbArgMap;
+	/** What its args mean, said in `spawn`'s help as its own args are. */
+	meanings?:{ readonly [arg:string]:string };
+}
+
+/** How a count stands: in a row, round a ring, a game's market square. `spawn`'s `formation` offers it by name. */
+export interface CountFormation extends FormationSpec {
+	/** Where each stands, `ask.count` of them or more (the rest are spares for a spot turned down), or why it cannot be, naming the arg to change. */
+	place(ask:FormationAsk):readonly Pose[] | NamingText;
+}
+
+/** How a line finds its way through the places asked for: straight, round what is built, a game's rails. A kind with a `line` names it. */
+export interface LineFormation extends FormationSpec {
+	/** The points it runs through, in order, or why there is no way. */
+	run(ask:FormationAsk):readonly Vec[] | NamingText;
+}
+
+/** A place a line is asked through: its point, and its name where it has one. */
+export interface AskedPlace {
+	point:Vec;
+	id?:string;
+}
+
+/** Room to stand in: two ways along the ground, and how far each reaches either side of the spot. */
+export interface SpotArea {
+	ways:[Vec, Vec];
+	from:[number, number];
+	to:[number, number];
+}
+
+/** What a formation is asked. Points are the world's; nothing here is a number a model wrote but `paces` and `args`. */
+export interface FormationAsk {
+	/** Where the group lands: the spot the placement args name, or the middle of `line`. */
+	at:Vec;
+	/** The line asked for: what `through` names or `svg` draws, else the line of the thing it is put `by` or `against`, moved out to that side. */
+	line?:readonly AskedPlace[];
+	/** The top of what they are `on`, the inside of what they are `in`. */
+	area?:SpotArea;
+	count:number;
+	/** `paces` as written; none when unsaid: the formation's own. */
+	paces?:number;
+	/** The least they stand apart: one's width and what it repels of its own kind. */
+	apart:number;
+	/** How far one reaches from its middle across the ground, the farthest way. */
+	size:number;
+	/** The way the group faces (`facing`, `back_to`), where it is told. */
+	ahead?:Vec;
+	/** The ground's axes, east then north. */
+	plane:[Vec, Vec];
+	/** The formation's own args, as written. */
+	args:{ readonly [arg:string]:StepArg };
+	/** Whether the kind may stand on the ground at `point` ({@link ThingKind.fitsOn} over {@link Worldbuilding.getGround}). */
+	fits(point:Vec):boolean;
+	/** Whether one standing at `pose` keeps what repels it and what it repels ({@link Repel}). */
+	isClear(pose:Pose):boolean;
+	/** For anything random, so the same step lands the same. */
+	seed:number;
+}
 
 /** What of a new character `spawn` may vary, each an arg of the same name (`spawn(Villager, role=Baker, carrying={"Bread":3})`). A kind lists the ones it allows. */
 export const PersonaPart = { Role: 'role', Traits: 'traits', Backstory: 'backstory', Feeling: 'feeling', Carrying: 'carrying' } as const;
@@ -180,6 +246,11 @@ export interface SpawnKind {
 	 * refused.
 	 */
 	varies?:readonly PersonaPart[];
+	/**
+	 * How it runs, or a count of it stands, when `spawn` names no formation ({@link Worldbuilding.getFormations}). Default:
+	 * `path` for a kind with a `line`; else `line` along a line asked by `through` or `svg`, `scatter` with none.
+	 */
+	formation?:Formation;
 }
 
 /** Whether one of `kind` called `id` at `pose`, made as `params` say, keeps what repels it and what it repels ({@link Repel}). */
@@ -212,14 +283,13 @@ export interface Standing extends Pose {
  */
 export interface ThingKind extends SpawnKind {
 	type:'thing';
-	/** It may run `through` points, straight from each to the next (a wall, a road, a hedge). The host gets `asked.path`. */
-	runsThrough?:boolean;
 	/**
-	 * What a kind that `runsThrough` is for: who moves along it. A kind to walk on ({@link Travel.Walk}) finds its own way
-	 * from each point to the next, round what is built, and stops in front of what it runs to. Any other kind runs
-	 * straight. One drawn with `svg` is laid as drawn.
+	 * Set when it runs along a line (a wall, a road, a river, a trench): it takes `through` and `svg`, runs as its
+	 * `formation` finds its way (straight unless it says), or as drawn, and the host gets `asked.path`. What the line is
+	 * to those who travel is said in its row and in its maker's sight, and the library's own way-finding reads it; what
+	 * stops a body is still the game's.
 	 */
-	travel?:Travel;
+	line?:LineFacts;
 	/** Set when it does not stand on the ground as most things do: it is laid as the ground itself, or set in a wall. */
 	layer?:ThingLayer;
 	/**
@@ -240,9 +310,19 @@ export interface StandingGround {
 	canStand:boolean;
 }
 
-/** What a line on the land is for: travel on foot (a road, a path), by boat (a river, a canal), or a way of the game's own. */
-export const Travel = { Walk: 'walk', Boat: 'boat' } as const;
+/** A way of travel: on foot, by boat, one of the game's own (`'cart'`, `'wing'`), or all of them. */
+export const Travel = { Walk: 'walk', Boat: 'boat', All: 'all' } as const;
 export type Travel = (typeof Travel)[keyof typeof Travel] | (string & {});
+
+/** What a kind that runs along a line is to those who travel. */
+export interface LineFacts {
+	/** Who moves along it: `[Travel.Walk]` for a road, `[Travel.Boat]` for a river. None: no one (a wall). */
+	carries?:readonly Travel[];
+	/** Whom it stops from crossing: `[Travel.Walk]` for a river or a trench, `[Travel.All]` for a wall. None: no one (a road). */
+	stops?:readonly Travel[];
+	/** How wide it lies across its line, in paces: what is put beside or along it stands clear of that. 1 unless said. */
+	width?:number;
+}
 
 /** Where a kind of thing lies, when not on the ground ({@link ThingKind.layer}). */
 export enum ThingLayer {
@@ -345,6 +425,12 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	land?(area:LandArea, plan:LandPlan, isClear:IsClear):Outcome;
 	/** What `spawn` may put down, by name: a thing, or a character, whose spec is the library half of it. */
 	getKinds?():{ readonly [name:string]:CharacterKind<TCtx> | ThingKind };
+	/**
+	 * The game's own formations, by name, laid over the library's: one with a stock name replaces it (rows on a hex grid).
+	 * `spawn`'s `formation` offers those that place a count; a kind's {@link SpawnKind.formation} names any. Read as
+	 * `withWorldbuilding` installs.
+	 */
+	getFormations?():{ readonly [name:string]:CountFormation | LineFormation };
 	/** Who a character of any kind may be inside, by name: what `spawn`'s `like` picks. */
 	getTemplates?():{ readonly [name:string]:CharacterTemplate<TCtx> };
 	/**

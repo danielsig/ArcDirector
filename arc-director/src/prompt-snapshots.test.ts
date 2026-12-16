@@ -18,7 +18,7 @@ import { TalkInstructions } from './mind/talk.js';
 import { playScenario, type Scenario, type SceneCtx } from './scenario/play.js';
 import { SceneWorld, US } from './scenario/scene-world.js';
 import { SceneWorldbuilding } from './scenario/scene-worldbuilding.js';
-import { PersonaPart } from './world/worldbuilding-types.js';
+import { PersonaPart, Travel } from './world/worldbuilding-types.js';
 import { sleep } from './turn.js';
 
 /**
@@ -249,7 +249,7 @@ function director(format:ArcFormat, replies:Reply[], sent:Sent):ArcDirector<Ctx>
 async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = false):Promise<string> {
 	const sent = new Sent();
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
-	const craft = Object.assign(new SceneWorldbuilding<Ctx>(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', runsThrough: true } } }), {
+	const craft = Object.assign(new SceneWorldbuilding<Ctx>(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', line: { stops: [Travel.All] } } } }), {
 		getGround: () => 'meadow',
 		getGroundFacts: ([x, z]:number[]) => ({ height: 0, facts: z! < -40 ? ['flat', 'coast'] : x! < 0 ? ['steep', 'woods'] : ['flat', 'meadow'] }),
 		// The plan's land lies past the scene's grid, where it puts things anyway.

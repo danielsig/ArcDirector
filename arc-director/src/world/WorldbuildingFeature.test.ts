@@ -14,8 +14,11 @@ import { mapArc } from '../mind/ids.js';
 import { SceneWorldbuilding, type SceneWorldbuildingSpec } from '../scenario/scene-worldbuilding.js';
 import { SceneWorld } from '../scenario/scene-world.js';
 import type { DirectorJSON } from '../director/ArcDirector.js';
+import type { SeenObject } from '../perception/perception-types.js';
+import { range } from '../utils/collections.js';
+import { add, sub } from './vec.js';
 import type { Vec } from './world-types.js';
-import { PersonaPart, ThingLayer, type BuildStep, type CharacterKind, type CharacterTemplate, type Settled, type ThingKind } from './worldbuilding-types.js';
+import { PersonaPart, ThingLayer, Travel, type BuildStep, type CharacterKind, type CharacterTemplate, type CountFormation, type FormationAsk, type LineFormation, type Settled, type ThingKind } from './worldbuilding-types.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { Dial } from './DialsFeature.js';
 import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
@@ -24,7 +27,7 @@ import { round } from '../utils/numbers.js';
 type Ctx = { id:string };
 
 /** A meadow with a Well, a buildable lot around it and another far off, a Player, a gamemaster and a villager who thinks; no walking where `blocks` says. */
-async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:ThingKind | CharacterKind }; steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:{ [name:string]:CharacterTemplate<Ctx> }; chat?:(req:ChatRequest)=>Promise<ChatResponse>; blocks?:(point:Vec)=>string | undefined } = {}) {
+async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:ThingKind | CharacterKind }; steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:{ [name:string]:CharacterTemplate<Ctx> }; chat?:(req:ChatRequest)=>Promise<ChatResponse>; blocks?:(point:Vec)=>string | undefined; formations?:{ [name:string]:CountFormation | LineFormation } } = {}) {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } }, { blocks: options.blocks && ((scene, point) => options.blocks!(point)) });
 	const craft = new SceneWorldbuilding<Ctx>(world, {
 		places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }, { id: 'Keep', kind: 'lot', width: 4, depth: 4, at: [40, 0] }, { id: 'Gate', kind: 'landmark', at: [-10, 10] }, { id: 'Hall', kind: 'room', in: 'Keep', at: [40, -5] }],
@@ -32,7 +35,7 @@ async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:Thing
 			Bench: { type: 'thing' },
 			Door: { type: 'thing', params: { to: 'id?' } },
 			Window: { type: 'thing' },
-			Hedge: { type: 'thing', runsThrough: true },
+			Hedge: { type: 'thing', line: { stops: [Travel.All] } },
 			Chest: { type: 'thing' },
 			Villager: { type: 'character', mind: {}, identity: { role: 'Villager' }, varies: [PersonaPart.Role, PersonaPart.Traits, PersonaPart.Backstory, PersonaPart.Feeling, PersonaPart.Carrying], help: 'one of the village' },
 			Tree: { type: 'thing', params: { age: { kind: 'number', min: 1, max: 300 }, size: { kind: 'string', names: ['small', 'large'] } }, meanings: { size: 'how tall it grows' }, examples: ['spawn(Tree, from=Well, size=small)'] },
@@ -46,6 +49,9 @@ async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:Thing
 	}
 	if (options.templates) {
 		Object.assign(craft, { getTemplates: () => options.templates });
+	}
+	if (options.formations) {
+		Object.assign(craft, { getFormations: () => options.formations });
 	}
 	const director = await new ArcDirector<Ctx, string>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
@@ -530,9 +536,9 @@ describe('WorldbuildingFeature', () => {
 		assert.match(reason(await run('spawn(Hedge, through=[Well])')), /two points/);
 		assert.match(reason(await run('spawn(Hedge, through=[Well, "Nowhere.north3"])')), /there is no Nowhere.north3/);
 		assert.match(reason(await run('spawn(Hedge, through=[Well, "Well.sideways3"])')), /there is no Well.sideways3/);
-		// A point is a place for any kind, and none is named after it; one that does not run leaves `through` be.
+		// A point is a place for any kind, and none is named after it; one that does not run stands along `through`, alone at its middle.
 		assert.equal(reason(await run('spawn(Bench, from="Well.south2_east1", through=[Well, Gate])')), 'made Bench1');
-		assert.deepEqual([at('Bench1'), journal().at(-1)!.path], [[1, 2], undefined]);
+		assert.deepEqual([at('Bench1'), journal().at(-1)!.path], [[-5, 5], undefined]);
 		// As the help shows it, unquoted.
 		assert.equal(reason(await run('spawn(Hedge, through=[Well.north2_west2, Well.east3])')), 'made Hedge3');
 		assert.deepEqual(path(), [[-2, -2], [3, 0]]);
@@ -569,12 +575,12 @@ describe('WorldbuildingFeature', () => {
 		assert.equal((await run('spawn(Hedge, svg="<polyline points=\'-4,7 0,7 0,9\'/>")')).status, 'ok');
 		assert.deepEqual(path(), [[-4, 7], [0, 7], [0, 9]]);
 		assert.match(reason(await run('spawn(Hedge, svg="M 0 0 L 1 0 M 3 3 L 4 3")')), /one M/);
-		assert.match(director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section!, /- Hedge: through, svg\n/);
+		assert.match(director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section!, /- Hedge: through, svg; stops all\n/);
 		assert.deepEqual((await meadow(director.toJSON())).journal().map((s) => s.path), journal().map((s) => s.path));
 	});
 
 	it('fills a wide rect drawn in svg with a kind that has a width and depth, and runs it along any other line', async () => {
-		const { run, journal, at } = await meadow(undefined, { ground: true, kinds: { Pool: { type: 'thing', runsThrough: true, params: { width: 'number?', depth: 'number?' } } } });
+		const { run, journal, at } = await meadow(undefined, { ground: true, kinds: { Pool: { type: 'thing', line: {}, params: { width: 'number?', depth: 'number?' } } } });
 		const wide = '<rect x=\'4\' y=\'6\' width=\'6\' height=\'5\'/>';
 		const path = ():Vec[] | undefined => journal().at(-1)!.path;
 		assert.equal((await run(`spawn(Pool, svg="${wide}")`)).status, 'ok');
@@ -591,7 +597,7 @@ describe('WorldbuildingFeature', () => {
 	});
 
 	it('reads a shape as its transforms turn, move and scale it: a box faces the way it turned and keeps its size, ground covers an area', async () => {
-		const kinds:{ [name:string]:ThingKind } = { Shed: { type: 'thing', params: { width: 'number?', depth: 'number?' } }, Sand: { type: 'thing', runsThrough: true, layer: ThingLayer.Ground, params: { width: 'number?', depth: 'number?' } } };
+		const kinds:{ [name:string]:ThingKind } = { Shed: { type: 'thing', params: { width: 'number?', depth: 'number?' } }, Sand: { type: 'thing', line: {}, layer: ThingLayer.Ground, params: { width: 'number?', depth: 'number?' } } };
 		const { run, journal, craft } = await meadow(undefined, { ground: true, kinds });
 		const made:Settled<string>[] = [];
 		const spawn = craft.spawn.bind(craft);
@@ -651,7 +657,7 @@ describe('WorldbuildingFeature', () => {
 	it('takes a kind\'s own params before the places, as a reply\'s schema takes args in the order they stand', async () => {
 		const { director } = await meadow();
 		const args = Object.keys(director.verbs.get('spawn')!.args);
-		assert.deepEqual(args.slice(0, 4), ['kind', 'as', 'count', 'through']);
+		assert.deepEqual(args.slice(0, 5), ['kind', 'as', 'count', 'along', 'through']);
 		assert.ok(args.indexOf('age') < args.indexOf('from') && args.indexOf('to') < args.indexOf('in'));
 		const { director: named } = await meadow(undefined, { templates: { Hero: { help: 'steps up' } } });
 		assert.deepEqual(Object.keys(named.verbs.get('spawn')!.args).slice(-2), ['like', 'arc'], 'a program last, after who it is');
@@ -793,6 +799,89 @@ describe('WorldbuildingFeature', () => {
 		await run('spawn(Bench, count=2, formation=line, paces=2, facing=southwest, from=Well, toward=east, distance=6)');
 		assert.deepEqual(['Bench6', 'Bench7'].map(at), [[5.29, -0.71], [6.71, 0.71]]);
 		assert.match(reason(await run('spawn(Bench, count=2, formation=line, facing=Nowhere, from=Well)')), /there is no Nowhere|no side or thing Nowhere/);
+	});
+
+	it('stands a count of any kind along a line through points, drawn in svg, or beside a line it made', async () => {
+		const { run, at } = await meadow();
+		assert.equal(reason(await run('spawn(Bench, count=3, through=["Well.north5_west4", "Well.north5_east4"])')), 'made Bench1, Bench2, Bench3');
+		assert.deepEqual(['Bench1', 'Bench2', 'Bench3'].map(at), [[-4, -5], [0, -5], [4, -5]]);
+		await run('spawn(Chest, count=2, svg="M -4 8 L 4 8")');
+		assert.deepEqual(['Chest1', 'Chest2'].map(at), [[-4, 8], [4, 8]]);
+		// Beside a hedge it made, along all of it: half the hedge, a pace and half a tree off its line.
+		await run('spawn(Hedge, through=["Well.west6", "Well.east6"])\nspawn(Tree, count=3, by=[Hedge1, south], formation=line)');
+		assert.deepEqual(['Tree1', 'Tree2', 'Tree3'].map(at), [[-6, 2], [0, 2], [6, 2]]);
+	});
+
+	it('stands a count along both sides of a line, or along the side said, in a row or scattered, and never on the line', async () => {
+		const { director, run, at } = await meadow();
+		await run('spawn(Hedge, through=["Well.west6", "Well.east6"])\nspawn(Tree, count=4, along=Hedge1)');
+		assert.deepEqual(['Tree1', 'Tree2', 'Tree3', 'Tree4'].map(at), [[-6, -2], [-6, 2], [6, -2], [6, 2]]);
+		await run('spawn(Hedge, through=["Well.south6_west6", "Well.south6_east6"])\nspawn(Tree, count=3, along=[Hedge2, south])');
+		assert.deepEqual(['Tree5', 'Tree6', 'Tree7'].map(at), [[-6, 8], [0, 8], [6, 8]]);
+		await run('spawn(Hedge, through=["Well.north7_west8", "Well.north7_east8"])\nspawn(Tree, count=6, along=Hedge3, formation=scatter, spread=1)');
+		const across = ['Tree8', 'Tree9', 'Tree10', 'Tree11', 'Tree12', 'Tree13'].map((id) => at(id)![1] + 7);
+		assert.ok(across.every((dz) => Math.abs(dz) >= 1 && Math.abs(dz) <= 3), `${across.join(', ')} off the hedge's line`);
+		assert.ok(across.some((dz) => dz < 0) && across.some((dz) => dz > 0), 'scattered on both sides');
+		assert.match(reason(await run('spawn(Tree, count=2, along=Well)')), /Well runs along no line: along= is for/);
+		const again = await meadow(director.toJSON());
+		assert.deepEqual(range(13).map((i) => again.at(`Tree${i + 1}`)), range(13).map((i) => at(`Tree${i + 1}`)));
+	});
+
+	it('stands a count along a line clear of the width its kind lies at, scattered too, [line, both] on both sides', async () => {
+		const { run, at } = await meadow(undefined, { kinds: { Road: { type: 'thing', line: { carries: [Travel.Walk], width: 3 } } } });
+		// Half the road, a pace and half a tree off its line.
+		await run('spawn(Road, through=["Well.west6", "Well.east6"])\nspawn(Tree, count=2, along=[Road1, both])');
+		assert.deepEqual(['Tree1', 'Tree2'].map(at), [[0, -3], [0, 3]]);
+		// Scattered past the side lines, though nothing repels, none stands on the road: half of it and half a tree off its line.
+		await run('spawn(Tree, count=6, along=Road1, formation=scatter, spread=2)');
+		const across = range(6).map((i) => Math.abs(at(`Tree${i + 3}`)![1]));
+		assert.ok(across.every((dz) => dz >= 2 - 1e-6), `${across.join(', ')} over the road`);
+	});
+
+	it('stands a count by a game\'s own formation, offered by name with its help, args and meanings', async () => {
+		const spiral:CountFormation = {
+			help: 'winding out from the middle',
+			args: { turns: { kind: 'number?', min: 1 } },
+			meanings: { turns: 'times round' },
+			place: ({ at, count, args }) => range(count).map((i) => ({ point: add(at, [Math.cos(i * Number(args.turns ?? 1)) * (i + 1) * 2, Math.sin(i * Number(args.turns ?? 1)) * (i + 1) * 2]) })),
+		};
+		// Along both sides of the line asked for, two paces out.
+		const avenue:CountFormation = {
+			place: ({ line, count, plane: [, north] }) => (line ? [1, -1].flatMap((side) => range(Math.ceil(count / 2)).map((i) => ({ point: add(add(line[0]!.point, sub(line.at(-1)!.point, line[0]!.point), i / Math.max(1, Math.ceil(count / 2) - 1)), north, 2 * side) }))) : 'an avenue needs a line: through or svg'),
+		};
+		const { run, at, director } = await meadow(undefined, { formations: { spiral, avenue } });
+		const spawn = director.verbs.get('spawn')!;
+		assert.deepEqual([spawn.args.formation, spawn.args.turns], [{ kind: 'string?', names: ['line', 'circle', 'block', 'scatter', 'spiral', 'avenue'] }, { kind: 'number?', min: 1 }]);
+		assert.match(spawn.meanings!.formation!, /scatter \(spread out at random over the in\/on\/from thing\), spiral \(winding out from the middle\) or avenue$/);
+		assert.equal(spawn.meanings!.turns, 'times round');
+		assert.equal(reason(await run('spawn(Bench, count=2, formation=spiral, turns=2, from=Well, toward=north, distance=5)')), 'made Bench1, Bench2');
+		assert.deepEqual(['Bench1', 'Bench2'].map(at), [[2, -5], [round(4 * Math.cos(2), 2), round(-5 + 4 * Math.sin(2), 2)]]);
+		await run('spawn(Chest, count=4, formation=avenue, through=["Well.west4", "Well.east4"])');
+		assert.deepEqual(['Chest1', 'Chest2', 'Chest3', 'Chest4'].map(at), [[-4, -2], [4, -2], [-4, 2], [4, 2]]);
+		assert.match(reason(await run('spawn(Chest, count=2, formation=avenue, from=Well)')), /an avenue needs a line: through or svg$/);
+	});
+
+	it('runs a kind as its own formation finds its way, with that formation\'s args', async () => {
+		const asked:FormationAsk[] = [];
+		const rails:LineFormation = { args: { gauge: 'number?' }, run: (ask) => {
+			asked.push(ask);
+			return [ask.line![0]!.point, add(ask.line![0]!.point, [0, 1]), ask.line!.at(-1)!.point];
+		} };
+		const { run, journal } = await meadow(undefined, { formations: { rails }, kinds: { Track: { type: 'thing', line: { carries: ['train'], stops: [Travel.Walk] }, formation: 'rails' } } });
+		await run('spawn(Track, gauge=2, through=["Well.west4", "Well.east4"])');
+		assert.deepEqual([journal().at(-1)!.path, asked[0]!.args], [[[-4, 0], [-4, 1], [4, 0]], { gauge: 2 }]);
+		// Drawn, it is laid as drawn.
+		await run('spawn(Track, svg="M -4 6 L 4 6")');
+		assert.deepEqual([journal().at(-1)!.path, asked.length], [[[-4, 6], [4, 6]], 1]);
+	});
+
+	it('says what a line kind is to travel in its row, and whom one it made stops in its maker\'s sight', async () => {
+		const { run, director } = await meadow(undefined, { kinds: { Canal: { type: 'thing', line: { carries: [Travel.Boat], stops: [Travel.Walk] } } } });
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		assert.match(director.getWorldbuilding()!.promptPart(gamemaster.mind!)!.section!, /- Canal: through, svg; carries boat, stops walk\n/);
+		await run('spawn(Hedge, as=Rampart, through=["Well.west3", "Well.east3"])');
+		const seen = director.getWorldbuilding()!.seen({ id: 'Gamemaster' }, 'Gamemaster', [{ id: 'Rampart', point: [0, 0] } as SeenObject]);
+		assert.match(seen[0]!.note ?? '', /stops all$/);
 	});
 
 	it('keeps what repels, edge to edge: slides one to the nearest spot that keeps it, spreads a count, and keeps nothing off itself', async () => {
@@ -958,7 +1047,7 @@ describe('WorldbuildingFeature', () => {
 
 	it('tells its maker how much of what it put down stands on ground its kind does not fit on, and where', async () => {
 		const fitsOn = (ground:string):boolean => ground !== 'water';
-		const { run, craft } = await meadow(undefined, { kinds: { ShoreWall: { type: 'thing', runsThrough: true, fitsOn }, Hut: { type: 'thing', fitsOn } } });
+		const { run, craft } = await meadow(undefined, { kinds: { ShoreWall: { type: 'thing', line: { stops: [Travel.All] }, fitsOn }, Hut: { type: 'thing', fitsOn } } });
 		Object.assign(craft, { getGround: ([x]:Vec) => (x! > 2 ? 'water' : 'meadow') });
 		assert.equal(reason(await run('spawn(ShoreWall, through=["Well.west4", "Well.east4"])')), 'made ShoreWall1 (2 of its 9 paces are on water, at its east end)');
 		assert.equal(reason(await run('spawn(Hedge, through=["Well.west4", "Well.east4"])')), 'made Hedge1', 'a kind with no fitsOn stands anywhere');
@@ -1027,7 +1116,7 @@ describe('WorldbuildingFeature', () => {
 			'- Bench',
 			'- Door: to',
 			'- Window',
-			'- Hedge: through, svg',
+			'- Hedge: through, svg; stops all',
 			'- Chest',
 			'- Villager (a character): one of the village; takes role, traits, backstory, feeling, carrying',
 			'- Tree: age 1 to 300, size small|large',

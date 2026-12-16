@@ -6,7 +6,7 @@
 export { Medium, RESERVED_TAGS, Tiling, TransferKind } from './world/world-types.js';
 export { Formation, PlacePart, PersonaPart, Travel, Side, ThingLayer, Turn } from './world/worldbuilding-types.js';
 export type { BoxShape, HostWorld, ItemOutcome, Outcome, Passage, Pose, RayHit, Shape, ShapePart, SphereShape, Transfer, Vec, WorldGeometry, WorldRoutes, WorldTransfers } from './world/world-types.js';
-export type { Against, BuildStep, CharacterKind, CharacterTemplate, Facing, GroundPlace, IsClear, Made, PlaceRow, Placement, Repel, RoomSpec, Settled, SpawnKind, Spot, Standing, StandingGround, ThingKind, Worldbuilding } from './world/worldbuilding-types.js';
+export type { Against, AskedPlace, BuildStep, CharacterKind, CharacterTemplate, CountFormation, Facing, FormationAsk, FormationSpec, GroundPlace, IsClear, LineFacts, LineFormation, Made, PlaceRow, Placement, Repel, RoomSpec, Settled, SpawnKind, Spot, SpotArea, Standing, StandingGround, ThingKind, Worldbuilding } from './world/worldbuilding-types.js';
 export type { Dial } from './world/DialsFeature.js';
 export type { ValueSpec } from './world/value-spec.js';
 export type { ItemState } from './world/item-state.js';

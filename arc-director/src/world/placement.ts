@@ -1,13 +1,12 @@
 import type { NamingText } from '../character/text-with-ids.js';
-import { seeded } from '../random.js';
 import { checkAxes, fromLattice, groundAxes, rightOf, toLocal, type Axes } from './axes.js';
-import { stepToward, wayToward } from './formation.js';
+import { acrossOf, stepToward, wayToward } from './formation.js';
 import { isTurned, readSvgShape, type SvgShape } from './svg-shape.js';
 import { axesOf, poseOf } from './lookup.js';
 import { add, distance, dot, sub, unit } from './vec.js';
 import { Medium, type HostWorld, type Pose, type Shape, type Vec } from './world-types.js';
-import { Side, type Repel } from './worldbuilding-types.js';
-import { maxBy, range, sumBy } from '../utils/collections.js';
+import { Side, type AskedPlace, type Repel, type SpotArea } from './worldbuilding-types.js';
+import { maxBy, range, sum, sumBy } from '../utils/collections.js';
 
 /**
  * What a step asks of where one thing goes, by IDs and words as written ({@link Placement} holds the same as entities):
@@ -24,10 +23,14 @@ export interface SpotAsk {
 	against?:{ thing?:string; side?:string };
 	/** Placed `from` a thing by its near edge, not its middle: `distance` runs to where it begins (an area dug out). */
 	isByEdge?:boolean;
+	/** Put `by` a thing that runs through points along its line (`along=`): a count stands along the side said, else along both. */
+	isAlong?:boolean;
 	/** The thing being moved, when this asks where it goes: from= itself is where it stands, not its line. */
 	moving?:string;
 	/** What it runs through, worked out already ({@link pathOf}): it stands at the middle of it all. */
 	path?:readonly Vec[];
+	/** The line `through` names or `svg` draws for a count to stand along: the group lands at the middle of it all. */
+	line?:readonly AskedPlace[];
 	/** The exact point it stands at (the middle of a box drawn on the map). Nothing else in the ask moves it. */
 	at?:Vec;
 	/** Which way it faces where nothing else says: a box drawn on the map turned ({@link DrawnBox.facing}). */
@@ -40,8 +43,10 @@ export interface SpotAsk {
 export interface BaseSpot {
 	point:Vec;
 	slide?:Vec;
-	/** Two ways along the ground and how far each reaches either side of `point`: the top of what it is on, the inside of what it is in. */
-	area?:{ ways:[Vec, Vec]; from:[number, number]; to:[number, number] };
+	/** The top of what it is on, the inside of what it is in. */
+	area?:SpotArea;
+	/** The line of the thing it is put by or against, moved out to that side, or to each side: what a count stands along, split between them. */
+	lines?:Vec[][];
 	/** Whether it stands on the ground under `point`, found by a cast down ({@link groundAt}); not what is on or in a thing, nor what is put above or below one. */
 	isGrounded:boolean;
 }
@@ -51,26 +56,65 @@ export interface ShapeSource {
 	shapesOf(id:string):readonly Shape[];
 	/** The points a wall or other line was made through, in order; undefined for anything else. Its sides are its line's, not the box's round it. */
 	pathOf?(id:string):readonly Vec[] | undefined;
+	/** How far a wall or other line reaches each side of its line, in paces; undefined: {@link RUN_HALF_WIDTH}. */
+	halfWidthOf?(id:string):number | undefined;
 	spacing:number;
 }
 
-/** Half the width of a thing that runs through points: how far it reaches each side of its line, in paces. */
+/** Half the width of a thing that runs through points whose width is not said: how far it reaches each side of its line, in paces. */
 export const RUN_HALF_WIDTH = 0.5;
 
 /** A stretch of a line faces a way when it runs nearly square to it: the cosine between the two must be under this. */
 const ACROSS = 0.5;
 
 /**
- * The point where line `path` faces `way`: the middle of its stretch that runs across `way`, the one farthest that way
- * (looking west, the arm of a wall that runs north to south). If no stretch runs across it, the line's end that way.
+ * The stretch of line `path` that runs across `way`, the one farthest that way (looking west, the arm of a wall that
+ * runs north to south); none where no stretch runs across it.
  */
-function faceOf(path:readonly Vec[], way:Vec):Vec {
+function stretchFacing(path:readonly Vec[], way:Vec):readonly [Vec, Vec] | undefined {
 	const across = path.slice(1).map((to, i) => [path[i]!, to] as const).filter(([from, to]) => {
 		const along = unit(sub(to, from));
 		return along !== undefined && Math.abs(dot(along, way)) < ACROSS;
 	});
-	const middles = across.map(([from, to]) => from.map((v, i) => (v + to[i]!) / 2));
-	return maxBy(middles.length > 0 ? middles : [...path], (point) => dot(point, way))!;
+	return maxBy(across, ([from, to]) => dot(from, way) + dot(to, way));
+}
+
+/** The point where line `path` faces `way`: the middle of its stretch that faces it ({@link stretchFacing}), else the line's end that way. */
+function faceOf(path:readonly Vec[], way:Vec):Vec {
+	const stretch = stretchFacing(path, way);
+	return stretch ? stretch[0].map((v, i) => (v + stretch[1][i]!) / 2) : maxBy([...path], (point) => dot(point, way))!;
+}
+
+/**
+ * The line `paces` out from line `path` to the side `out` faces: an open line all along, on the side of it that faces
+ * `out` the most; a closed one (a ring of wall) only along its stretch that faces `out`, where one does.
+ */
+function lineBeside(path:readonly Vec[], out:Vec, paces:number, axes:Axes):Vec[] {
+	const stretch = distance(path[0]!, path.at(-1)!) < 1 ? stretchFacing(path, out) : undefined;
+	const line = stretch ?? path;
+	const lefts = leftsOf(line, out, axes);
+	return shifted(line, lefts, sum(lefts.map((left, i) => dot(left, out) * distance(line[i]!, line[i + 1]!))) < 0 ? -paces : paces);
+}
+
+/** The lines `paces` out from line `path` on both its sides, all along it: its left first. */
+function linesBothSides(path:readonly Vec[], paces:number, axes:Axes):Vec[][] {
+	const lefts = leftsOf(path, groundAxes(axes)[0], axes);
+	return [shifted(path, lefts, paces), shifted(path, lefts, -paces)];
+}
+
+/** The way to the left of each stretch of line `path`, on the ground (`stuck` where a stretch has no length). */
+function leftsOf(path:readonly Vec[], stuck:Vec, axes:Axes):Vec[] {
+	return path.slice(1).map((to, i) => acrossOf(sub(to, path[i]!), groundAxes(axes)) ?? stuck);
+}
+
+/** Line `path` moved `paces` to the left of each stretch (`lefts`), to the right where less than 0. */
+function shifted(path:readonly Vec[], lefts:readonly Vec[], paces:number):Vec[] {
+	return path.map((point, k) => {
+		const near = [lefts[k - 1], lefts[k]].filter((left) => left !== undefined);
+		// Where two stretches meet, out along the way between them, far enough to be `paces` from each.
+		const way = unit(add(near[0]!, near.at(-1)!)) ?? near[0]!;
+		return add(point, way, paces / Math.max(dot(way, near[0]!), 0.5));
+	});
 }
 
 /** A line counts as straight while its middle lies at most this far, in paces, off the straight way between its ends. */
@@ -149,12 +193,12 @@ export function defaultShapes(given:Axes, spacing:number, what:'character' | 'it
  */
 export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Shape[], ownFacing:Pick<Pose, 'facing' | 'up'>, source:ShapeSource):BaseSpot | NamingText {
 	const axes = axesOf(world);
-	const { path } = ask;
+	const path = ask.path ?? ask.line?.map((place) => place.point);
 	if (ask.at) {
 		return { point: [...ask.at], isGrounded: true };
 	}
 	if (path) {
-		return { point: path[0].map((v, i) => (Math.min(...path.map((p) => p[i])) + Math.max(...path.map((p) => p[i]))) / 2), isGrounded: true };
+		return { point: middleOf(path), isGrounded: true };
 	}
 	const anchor = ask.on ?? ask.under ?? ask.against?.thing ?? ask.by?.thing ?? ask.from ?? ask.in;
 	if (!axes || anchor === undefined) {
@@ -222,8 +266,13 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 		if (line && line.length > 1) {
 			// Into a bend or round its back: from the line's corner, and past the corner the wall's own width makes.
 			const from = inward ? cornerOf(line) : faceOf(line, out);
-			const half = inward ? RUN_HALF_WIDTH * sumBy(groundAxes(axes), (axis) => Math.abs(dot(out, axis))) : RUN_HALF_WIDTH;
-			return { point: add(from, out, half + gap + mine(back(out))), slide: back(out), isGrounded };
+			const reaches = source.halfWidthOf?.(anchor) ?? RUN_HALF_WIDTH;
+			const half = inward ? reaches * sumBy(groundAxes(axes), (axis) => Math.abs(dot(out, axis))) : reaches;
+			const paces = reaches + gap + mine(back(out));
+			return { point: add(from, out, half + gap + mine(back(out))), slide: back(out), isGrounded, lines: ask.isAlong && !side ? linesBothSides(line, paces, axes) : [lineBeside(line, out, paces, axes)] };
+		}
+		if (ask.isAlong) {
+			return (name) => `${name(anchor)} runs along no line: along= is for a road, a wall or another line; by=${name(anchor)} puts them beside it`;
 		}
 		return { point: add(base.point, out, reach(anchor, base, out) + gap + mine(back(out))), slide: back(out), isGrounded };
 	}
@@ -235,6 +284,11 @@ export function baseSpot(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Sha
 	}
 	// In a place or a thing, it stands on the bottom of it: the floor of a room, or of a ship's deck.
 	return { point: foot(), area: areaOf(axes, base, (w) => reach(anchor, base, w) - mine(w)), isGrounded: false };
+}
+
+/** The middle of the box round `points`. */
+export function middleOf(points:readonly Vec[]):Vec {
+	return points[0]!.map((v, i) => (Math.min(...points.map((p) => p[i]!)) + Math.max(...points.map((p) => p[i]!))) / 2);
 }
 
 /** The points `through` names, in order, or why they cannot be told. */
@@ -340,7 +394,7 @@ export function ontoFitting(path:readonly Vec[], fits:(point:Vec)=>boolean, axes
 }
 
 /** The ground footprint of what is at `pose`, as far as `room` says it reaches each way (less what is put there). */
-function areaOf(axes:Axes, pose:Pose, room:(way:Vec)=>number):BaseSpot['area'] {
+function areaOf(axes:Axes, pose:Pose, room:(way:Vec)=>number):SpotArea {
 	const ahead = unit(pose.facing ?? axes.forward) ?? axes.forward;
 	const right = rightOf(ahead, axes, pose.up) ?? groundAxes(axes)[0];
 	const span = (way:Vec):[number, number] => [-Math.max(0, room(way.map((v) => -v))), Math.max(0, room(way))];
@@ -379,48 +433,6 @@ export function liesWithin(world:HostWorld<unknown>, id:string, ground:string, s
 	const shapes = source.shapesOf(ground);
 	const isOver = groundAxes(axes).flatMap((way) => [way, way.map((v) => -v)]).every((way) => dot(off, way) <= reachAlong(shapes, base, way, axes) + TOUCH);
 	return isOver && liftOf({ heights: heightsOf(axes, here, source.shapesOf(id)) }, { heights: heightsOf(axes, base, shapes) }) <= TOUCH;
-}
-
-/** How far apart a scatter of things made of `own` falls when nothing says: three times as far as one reaches across the ground, a pace at least. */
-export function scatterGap(axes:Axes, own:readonly Shape[]):number {
-	return Math.max(1, 3 * Math.max(...groundAxes(axes).map((way) => reachAlong(own, {}, way, axes))));
-}
-
-/**
- * Offsets from `spot` for a scatter of `count`, `spacing` apart where there is room: over its area (the top of what it is
- * on, the inside of what it is in), else round it, wide enough for them all. Seeded, so a step lands them the same again;
- * past `count`, spares to draw from when the game turns one down.
- */
-export function scatterOffsets(world:HostWorld<unknown>, spot:BaseSpot, count:number, spacing:number, seed:number):Vec[] {
-	const axes = axesOf(world)!;
-	const rand = seeded(seed);
-	const [east, north] = groundAxes(axes);
-	const radius = spacing * Math.max(1, Math.sqrt(count));
-	const area = spot.area;
-	const sample = ():Vec => {
-		if (area) {
-			const along = (i:number):number => area.from[i] + rand() * (area.to[i] - area.from[i]);
-			return add(area.ways[0].map((v) => v * along(0)), area.ways[1], along(1));
-		}
-		const [angle, r] = [rand() * Math.PI * 2, radius * Math.sqrt(rand())];
-		return add(east.map((v) => v * Math.cos(angle) * r), north, Math.sin(angle) * r);
-	};
-	const out:Vec[] = [];
-	let gap = spacing;
-	for (let tries = 1; out.length < count * 3 && tries <= count * 90; tries++) {
-		const next = sample();
-		if (out.every((other) => distance(other, next) >= gap)) {
-			out.push(next);
-		}
-		// Too crowded to keep them all apart: closer, a little at a time.
-		if (tries % (count * 30) === 0) {
-			gap *= 0.7;
-		}
-	}
-	while (out.length < count) {
-		out.push(sample());
-	}
-	return out;
 }
 
 /** A ground rectangle along the world's east and north: its least east, least north, most east and most north. */
