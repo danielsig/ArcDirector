@@ -18,8 +18,7 @@ import { clamp } from '../utils/numbers.js';
  *   under a tenth of a second.
  */
 // Each value is the model's own name, as LM Studio and its files call it: never one an original model could share.
-export const Skaldic = { Gemma4E4B: 'skaldic-gemma-4-e4b', Laya: 'skaldic-laya' } as const;
-export type Skaldic = (typeof Skaldic)[keyof typeof Skaldic];
+export enum Skaldic { Gemma4E4B = 'skaldic-gemma-4-e4b', Laya = 'skaldic-laya' }
 
 /** Each Skaldic model's browser build (Q4_K_M split into files a browser can hold; Laya's Q8_0), pinned to its `v1` release. */
 export const SKALDIC_BROWSER_MODELS:{ readonly [model in Skaldic]:string } = {

@@ -30,9 +30,8 @@ function changeLine(step:BuildStep):string | undefined {
 			return `dug ${String(args.name)}`;
 		case 'zone':
 			return `laid out ${String(args.name)}`;
-		case 'road':
-		case 'river':
-			return `made a ${verb} from ${String(args.a)} to ${String(args.b)}`;
+		case 'lay':
+			return `made a ${String(args.kind)} from ${String(args.a)} to ${String(args.b)}`;
 		case 'tune':
 			return `set ${String(args.dial)} to ${String(args.to)}`;
 		case 'furnish':

@@ -443,7 +443,7 @@ export interface Footing {
 	id?:string;
 	pose:Pose;
 	rects:readonly Rect[];
-	/** How low and how high it reaches along the world's up ({@link heightsOf}); none where it reaches every height (the land's roads and rivers). */
+	/** How low and how high it reaches along the world's up ({@link heightsOf}); none where it reaches every height (the land's lines). */
 	heights?:Heights;
 	tags:readonly string[];
 	repels?:{ readonly [tag:string]:Repel };

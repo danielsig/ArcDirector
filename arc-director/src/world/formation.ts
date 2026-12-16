@@ -3,7 +3,7 @@ import { groundAxes, rightOf, type Axes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
 import { add, distance, dot, perpendiculars, sub, unit } from './vec.js';
 import { type HostWorld, type Pose, type Vec } from './world-types.js';
-import { Formation, Side, Turn, type AskedPlace, type CountFormation, type Facing, type FormationAsk, type LineFormation } from './worldbuilding-types.js';
+import { Formation, Side, Turn, type AskedPlace, type CountFormation, type Facing, type FormationAsk, type WayFormation } from './worldbuilding-types.js';
 import { seeded } from '../random.js';
 import { range, sum } from '../utils/collections.js';
 
@@ -218,6 +218,7 @@ const acrossAhead = ({ ahead, plane }:FormationAsk):Vec => (ahead && acrossOf(ah
  * when the game turns one down.
  */
 const scatter:CountFormation = {
+	type: 'count',
 	help: 'spread out at random over the in/on/from thing',
 	args: { spread: { kind: 'number?', min: 0 } },
 	meanings: { spread: 'paces either side of the line a scatter along one falls within' },
@@ -263,21 +264,27 @@ const scatter:CountFormation = {
 	},
 };
 
+/** Straight through the points of the line asked for. */
+export const STRAIGHT:WayFormation = { type: 'way', run: ({ line }) => (line && line.length > 1 ? pointsOf(line) : 'through takes two points or more') };
+
 /**
  * The library's formations ({@link Worldbuilding.getFormations}): `line` (along the line asked for, else a row across
- * the way faced), `circle`, `block` (in `ranks`), `scatter`, and `path`, straight through the line's points. `walkway`
- * is the world-building feature's, which holds what it needs.
+ * the way faced), `circle`, `block` (in `ranks`), `scatter`, and `straight`, through the line's points. `walkway`
+ * is the world-building feature's and `downhill` its land plan's, which hold what they need.
  */
-export const FORMATIONS:{ readonly [name:string]:CountFormation | LineFormation } = {
+export const FORMATIONS:{ readonly [name:string]:CountFormation | WayFormation } = {
 	[Formation.Line]: {
+		type: 'count',
 		place: (ask) => (ask.line
 			? alongPath(pointsOf(ask.line), ask.count, ask.paces, ask.apart)
 			: lineSlots(ask.count, gapOf(ask), acrossAhead(ask)).map((offset) => add(ask.at, offset))).map((point) => ({ point })),
 	},
 	[Formation.Circle]: {
+		type: 'count',
 		place: (ask) => ringSlots(ask.count, spreadRadius(ask.count, gapOf(ask)), ask.plane).map((offset) => ({ point: add(ask.at, offset) })),
 	},
 	[Formation.Block]: {
+		type: 'count',
 		args: { ranks: { kind: 'number?', min: 1, integer: true } },
 		meanings: { ranks: 'rows of a block' },
 		place: (ask) => {
@@ -286,5 +293,5 @@ export const FORMATIONS:{ readonly [name:string]:CountFormation | LineFormation 
 		},
 	},
 	[Formation.Scatter]: scatter,
-	[Formation.Path]: { run: ({ line }) => (line && line.length > 1 ? pointsOf(line) : 'through takes two points or more') },
+	[Formation.Straight]: STRAIGHT,
 };

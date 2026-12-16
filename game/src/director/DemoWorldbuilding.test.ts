@@ -1,7 +1,7 @@
 import { GameObject, gridKey, inBounds, SIDE_OFFSETS, type TileCoord } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ArcDirector, Border, LandPlan, On, parseArcText, Registry, showNamingText, type ArcResult, type Dial, type LandLot, type LandSurveyOptions, type Made, type StepArg } from 'arc-director';
+import { ArcDirector, Border, LandPlan, parseArcText, Registry, showNamingText, type ArcResult, type Dial, type LandLot, type LandSurveyOptions, type Made, type StepArg } from 'arc-director';
 import { range, round, uniq } from 'arc-director/utils';
 import { Named } from '../engine/components';
 import { heldMesh } from '../characters/HeldProps';
@@ -21,7 +21,7 @@ import { lookWorld } from './perception';
 import { PlayerInput } from '../characters/PlayerInput';
 import { drawMap } from './map-view';
 import { tileFill } from '../world/tile-fill';
-import { DEMO_LAND, LAND_KINDS, PAVING } from './land-kinds';
+import { DEMO_LAND, LAND_KINDS, LAND_LINES, PAVING } from './land-kinds';
 import { planOutskirts } from '../kit/land/land';
 import { spawnRoom } from '../world/spawn';
 import { GRASS_Y, TERRAIN } from '../world/terrain-kinds';
@@ -119,10 +119,10 @@ describe('DemoWorldbuilding', () => {
 		craft.land(area, plan);
 		assert.equal(floors(), floored);
 		const isOn = (lot:LandLot, defs:readonly string[]):boolean => tilesIn(lot).some((at) => defs.includes(world.terrain.tileAt(at)?.def ?? ''));
-		plan.line({ on: On.Road, from: 'Oakham', to: 'East', points: [site!.id, site!.neighbors.east].map((id) => plan.getSite(id).point) });
+		plan.line({ kind: 'road', from: 'Oakham', to: 'East', points: [site!.id, site!.neighbors.east].map((id) => plan.getSite(id).point) });
 		craft.land(area, plan);
 		assert.deepEqual(plan.lots().filter((lot) => lot.fill === undefined || isOn(lot, [PAVING.def])), []);
-		plan.line({ on: On.River, from: 'Oakham', to: 'East', sites: [site!.id, site!.neighbors.east] });
+		plan.line({ kind: 'river', from: 'Oakham', to: 'East', points: plan.pointsThrough([site!.id, site!.neighbors.east]) });
 		craft.land(area, plan);
 		const crossed = plan.lots().filter((lot) => isOn(lot, ['water', 'bridge']));
 		assert.ok(crossed.length > 0);
@@ -257,11 +257,11 @@ describe('DemoWorldbuilding', () => {
 
 	it('runs a river as water, and a road across it on a footbridge', () => {
 		const { world, craft } = meadow();
-		const plan = new LandPlan();
+		const plan = new LandPlan({ lines: LAND_LINES });
 		const [site] = plan.nearestSites([40, 40], 1);
 		const { north, east, south, west } = site!.neighbors;
-		plan.line({ on: On.River, from: 'Spring', to: 'Lake', sites: [west, site!.id, east] });
-		plan.line({ on: On.Road, from: 'Mill', to: 'Ford', points: [north, site!.id, south].map((id) => plan.getSite(id).point) });
+		plan.line({ kind: 'river', from: 'Spring', to: 'Lake', points: plan.pointsThrough([west, site!.id, east]) });
+		plan.line({ kind: 'road', from: 'Mill', to: 'Ford', points: [north, site!.id, south].map((id) => plan.getSite(id).point) });
 		const points = [north, east, south, west].map((id) => plan.getSite(id).point);
 		const all = { min: [0, 1].map((k) => Math.min(...points.map((point) => point[k]!))), max: [0, 1].map((k) => Math.max(...points.map((point) => point[k]!))) };
 		assert.equal(craft.land(all, plan).ok, true);
@@ -271,10 +271,10 @@ describe('DemoWorldbuilding', () => {
 
 	it('takes a road up a cliff by stairs, each from the road below', () => {
 		const { world, craft } = meadow();
-		const plan = new LandPlan({ kinds: { hill: { elevation: 1 } } });
+		const plan = new LandPlan({ lines: LAND_LINES, kinds: { hill: { elevation: 1 } } });
 		const [site, next] = plan.nearestSites([40, 40], 2);
 		const area = plan.areaOf(plan.zone({ name: 'Knoll', kind: 'hill', size: 'small', at: site!.id, border: 'cliff' }));
-		plan.line({ on: On.Road, from: 'Knoll', to: 'Lea', points: [site!.point, next!.point] });
+		plan.line({ kind: 'road', from: 'Knoll', to: 'Lea', points: [site!.point, next!.point] });
 		const all = { min: [Math.min(area.min[0]!, next!.point[0]! - 4), Math.min(area.min[1]!, next!.point[1]! - 4)], max: [Math.max(area.max[0]!, next!.point[0]! + 4), Math.max(area.max[1]!, next!.point[1]! + 4)] };
 		assert.equal(craft.land(all, plan).ok, true);
 		const stairs = tilesIn(all).filter((at) => world.terrain.tileAt(at)?.def === 'stairs');
@@ -706,7 +706,7 @@ describe('DemoWorldbuilding', () => {
 		const defs = ():string[] => tilesIn(around).map((at) => world.terrain.tileAt(at)?.def ?? 'grass');
 		building.markUndo();
 		assert.equal((await run('spawn(Sand, as=Beach, width=5, depth=5, from=Player, toward=east, distance=3)')).status, 'ok');
-		assert.equal((await run('road(Player.north6_east3, Player.south6_east3)')).status, 'ok');
+		assert.equal((await run('lay(road, Player.north6_east3, Player.south6_east3)')).status, 'ok');
 		assert.ok(defs().includes('sand') && defs().includes(PAVING.def));
 		assert.equal((await run('remove(Beach)')).status, 'ok');
 		assert.deepEqual(uniq(defs()).sort(), [PAVING.def, 'grass'], 'the road stands');
@@ -730,7 +730,7 @@ describe('DemoWorldbuilding', () => {
 				}
 				if (id in LINES) {
 					const plan = new LandPlan(DEMO_LAND);
-					Object.entries(LINES).filter(([name]) => standing.has(name)).forEach(([from, points]) => plan.line({ on: On.Road, from, to: 'South', points }));
+					Object.entries(LINES).filter(([name]) => standing.has(name)).forEach(([from, points]) => plan.line({ kind: 'road', from, to: 'South', points }));
 					craft.land({ min: [0, 0], max: [15, 15] }, plan);
 				}
 				else {
@@ -804,7 +804,7 @@ describe('DemoWorldbuilding', () => {
 		const { world, craft } = meadow();
 		const defAt = (tz:number):string => world.terrain.tileAt({ tx: 8, tz })!.def;
 		const plan = new LandPlan(DEMO_LAND);
-		plan.line({ on: On.Road, from: 'North', to: 'South', points: [[8.5, 1.5], [8.5, 14.5]] });
+		plan.line({ kind: 'road', from: 'North', to: 'South', points: [[8.5, 1.5], [8.5, 14.5]] });
 		craft.land({ min: [0, 0], max: [15, 15] }, plan);
 		assert.ok(craft.spawn('Sand', 'Beach', { point: [8.5, 4.5], asked: {} }, 0, { width: 5, depth: 3 }).ok);
 		assert.ok(craft.spawn('Pond', 'Pool', { point: [8.5, 12.5], asked: {} }, 0, { width: 5, depth: 3 }).ok);

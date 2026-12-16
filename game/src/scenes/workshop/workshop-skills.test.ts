@@ -142,8 +142,8 @@ describe('workshop skills', () => {
 		addPlayer(world);
 		const run = (text:string):Promise<ArcResult> => director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs));
 		assert.equal((await run(WORKSHOP_SKILLS.castle.example!)).status, 'ok');
-		assert.equal((await run('road(me.south150, MainGate)')).status, 'ok');
-		assert.equal((await run('road(me.south150, me.north150)')).status, 'ok');
+		assert.equal((await run('lay(road, me.south150, MainGate)')).status, 'ok');
+		assert.equal((await run('lay(road, me.south150, me.north150)')).status, 'ok');
 		const walls = world.terrain.chunks.flatMap((chunk) => chunk.tiles.flatMap((tile, i) => (tile.def === 'wall' ? [chunk.tileCoord(i % chunk.size, Math.floor(i / chunk.size))] : [])));
 		const [txs, tzs] = [walls.map(({ tx }) => tx), walls.map(({ tz }) => tz)];
 		const gate = world.terrain.tileCoordAt(findObject(world, 'MainGate')!.transform.position.x, findObject(world, 'MainGate')!.transform.position.z);
@@ -154,7 +154,7 @@ describe('workshop skills', () => {
 		}));
 		assert.deepEqual(inside, [], 'no road inside the castle or on its wall');
 		assert.equal((await run('spawn(Wall, as=Ring, through=["me.west150_north60", "me.west150_south60", "me.west260_south60", "me.west260_north60", "me.west150_north60"])')).status, 'ok');
-		const walled = await run('road(me.south150, me.west205)');
+		const walled = await run('lay(road, me.south150, me.west205)');
 		assert.match(showNamingText(walled.reason ?? ''), /no way from Player.south150 to Player.west205 round what is built/);
 	});
 
@@ -175,7 +175,7 @@ describe('workshop skills', () => {
 		const { x, z } = findObject(world, 'HutDoor')!.transform.position;
 		const step = `${Math.floor(x)},${Math.floor(z) + 1}`;
 		director.getWorldbuilding()!.markUndo();
-		assert.equal(await run('road(HutDoor, Player.south5)'), 'ok');
+		assert.equal(await run('lay(road, HutDoor, Player.south5)'), 'ok');
 		assert.ok(cells('floor').includes(step), `paved at the door ${step}: ${cells('floor').join(' ')}`);
 		assert.deepEqual(cells('plank'), planks, 'the house stands as it did');
 		director.getWorldbuilding()!.undo();

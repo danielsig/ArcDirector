@@ -16,13 +16,15 @@ import type { Outcome, Pose, Shape, Transfer, Vec } from './world-types.js';
 export const Side = { North: 'north', South: 'south', East: 'east', West: 'west', Above: 'above', Below: 'below', Front: 'front', Back: 'back', Left: 'left', Right: 'right', Inside: 'inside', Outside: 'outside' } as const;
 export type Side = (typeof Side)[keyof typeof Side] | (string & {});
 
+/** The four compass sides. */
+export type Compass = typeof Side.North | typeof Side.East | typeof Side.South | typeof Side.West;
+
 /**
  * The words that turn what is faced, in `spawn`'s `facing`: one at most, and last (`facing=[Well, bit_left]`). `left` and
  * `right` turn a quarter from the way faced, the `bit_` ones an eighth; `away` turns about (`facing=[Well, away]`, its back
  * to the Well). `inward` and `outward` face the middle of a formation, or away from it.
  */
-export const Turn = { Left: 'left', Right: 'right', BitLeft: 'bit_left', BitRight: 'bit_right', Away: 'away', Inward: 'inward', Outward: 'outward' } as const;
-export type Turn = (typeof Turn)[keyof typeof Turn];
+export enum Turn { Left = 'left', Right = 'right', BitLeft = 'bit_left', BitRight = 'bit_right', Away = 'away', Inward = 'inward', Outward = 'outward' }
 
 /** Which way something faces: a unit `forward`, and its `up`. */
 export interface Facing {
@@ -114,8 +116,7 @@ export interface GroundPlace {
 }
 
 /** Of a building, its rooms (`inside`) or the grounds round it (`outside`). */
-export const PlacePart = { Inside: 'inside', Outside: 'outside' } as const;
-export type PlacePart = (typeof PlacePart)[keyof typeof PlacePart];
+export enum PlacePart { Inside = 'inside', Outside = 'outside' }
 
 /** A room or open ground the gamemaster digs, `width` by `depth` cells. */
 export interface RoomSpec<TEntity> {
@@ -131,10 +132,10 @@ export interface RoomSpec<TEntity> {
 /**
  * A row of the formations ({@link Worldbuilding.getFormations}), by name. How `spawn`'s `count` stand: in a row, round a
  * ring, in ranks, or scattered at random over what they are in or on (round where they are put, with neither); and how
- * a kind with a {@link ThingKind.line} runs: straight through its points (`path`), or finding its way round what is
- * built (`walkway`). A game adds its own.
+ * a kind with a {@link ThingKind.line} runs: straight through its points (`straight`), finding its way round what is
+ * built (`walkway`), or over a land plan's sites, never uphill (`downhill`, there with a land plan). A game adds its own.
  */
-export const Formation = { Line: 'line', Circle: 'circle', Block: 'block', Scatter: 'scatter', Path: 'path', Walkway: 'walkway' } as const;
+export const Formation = { Line: 'line', Circle: 'circle', Block: 'block', Scatter: 'scatter', Straight: 'straight', Walkway: 'walkway', Downhill: 'downhill' } as const;
 export type Formation = (typeof Formation)[keyof typeof Formation] | (string & {});
 
 /** What a mind reads of a formation, and the args of `spawn` that only it takes. */
@@ -149,12 +150,14 @@ export interface FormationSpec {
 
 /** How a count stands: in a row, round a ring, a game's market square. `spawn`'s `formation` offers it by name. */
 export interface CountFormation extends FormationSpec {
+	type:'count';
 	/** Where each stands, `ask.count` of them or more (the rest are spares for a spot turned down), or why it cannot be, naming the arg to change. */
 	place(ask:FormationAsk):readonly Pose[] | NamingText;
 }
 
 /** How a line finds its way through the places asked for: straight, round what is built, a game's rails. A kind with a `line` names it. */
-export interface LineFormation extends FormationSpec {
+export interface WayFormation extends FormationSpec {
+	type:'way';
 	/** The points it runs through, in order, or why there is no way. */
 	run(ask:FormationAsk):readonly Vec[] | NamingText;
 }
@@ -202,8 +205,7 @@ export interface FormationAsk {
 }
 
 /** What of a new character `spawn` may vary, each an arg of the same name (`spawn(Villager, role=Baker, carrying={"Bread":3})`). A kind lists the ones it allows. */
-export const PersonaPart = { Role: 'role', Traits: 'traits', Backstory: 'backstory', Feeling: 'feeling', Carrying: 'carrying' } as const;
-export type PersonaPart = (typeof PersonaPart)[keyof typeof PersonaPart];
+export enum PersonaPart { Role = 'role', Traits = 'traits', Backstory = 'backstory', Feeling = 'feeling', Carrying = 'carrying' }
 
 /** What a gamemaster reads beside a kind's name, when the game says more of it. */
 export interface SpawnKind {
@@ -248,7 +250,7 @@ export interface SpawnKind {
 	varies?:readonly PersonaPart[];
 	/**
 	 * How it runs, or a count of it stands, when `spawn` names no formation ({@link Worldbuilding.getFormations}). Default:
-	 * `path` for a kind with a `line`; else `line` along a line asked by `through` or `svg`, `scatter` with none.
+	 * `straight` for a kind with a `line`; else `line` along a line asked by `through` or `svg`, `scatter` with none.
 	 */
 	formation?:Formation;
 }
@@ -284,10 +286,11 @@ export interface Standing extends Pose {
 export interface ThingKind extends SpawnKind {
 	type:'thing';
 	/**
-	 * Set when it runs along a line (a wall, a road, a river, a trench): it takes `through` and `svg`, runs as its
-	 * `formation` finds its way (straight unless it says), or as drawn, and the host gets `asked.path`. What the line is
-	 * to those who travel is said in its row and in its maker's sight, and the library's own way-finding reads it; what
-	 * stops a body is still the game's.
+	 * Set when it runs along a line (a wall, a fence, a path, a road, a river, a trench): it takes `through` and `svg`,
+	 * runs as its `formation` finds its way (straight unless it says), or as drawn, and the host gets `asked.path`. What
+	 * the line is to those who travel is said in its row and in its maker's sight, and the library's own way-finding reads
+	 * it; what stops a body is still the game's. This is a line `spawn` makes in a scene; the long lines `lay` runs
+	 * between the zones of a land plan are `LandOptions.lines`, with the same facts.
 	 */
 	line?:LineFacts;
 	/** Set when it does not stand on the ground as most things do: it is laid as the ground itself, or set in a wall. */
@@ -310,18 +313,23 @@ export interface StandingGround {
 	canStand:boolean;
 }
 
-/** A way of travel: on foot, by boat, one of the game's own (`'cart'`, `'wing'`), or all of them. */
-export const Travel = { Walk: 'walk', Boat: 'boat', All: 'all' } as const;
+/** A way of travel: on foot, one of the game's own (`'boat'`, `'cart'`, `'wing'`), or all of them. */
+export const Travel = { Walk: 'walk', All: 'all' } as const;
 export type Travel = (typeof Travel)[keyof typeof Travel] | (string & {});
 
-/** What a kind that runs along a line is to those who travel. */
+/** What a kind that runs along a line is to those who travel: a thing's (`ThingKind.line`) or a land plan's (`LandOptions.lines`). */
 export interface LineFacts {
-	/** Who moves along it: `[Travel.Walk]` for a road, `[Travel.Boat]` for a river. None: no one (a wall). */
+	/** Who moves along it: `[Travel.Walk]` for a road, `['boat']` for a river. None: no one (a wall). */
 	carries?:readonly Travel[];
 	/** Whom it stops from crossing: `[Travel.Walk]` for a river or a trench, `[Travel.All]` for a wall. None: no one (a road). */
 	stops?:readonly Travel[];
 	/** How wide it lies across its line, in paces: what is put beside or along it stands clear of that. 1 unless said. */
 	width?:number;
+}
+
+/** Whether `who` is among `travels` (a line's `carries` or `stops`): named there, or all are. */
+export function hasTravel(travels:readonly Travel[] | undefined, who:Travel):boolean {
+	return !!travels?.some((one) => one === who || one === Travel.All);
 }
 
 /** Where a kind of thing lies, when not on the ground ({@link ThingKind.layer}). */
@@ -361,9 +369,9 @@ export interface BuildStep {
 	path?:Vec[];
 	/** How a thing it moved stood before: where `move(thing, back=true)` puts it. */
 	was?:Pose;
-	/** The sites a zone grows from, or a river runs through, by ID. Kept as worked out, so a replay works out nothing. */
+	/** The sites a zone grows from, by ID. Kept as worked out, so a replay works out nothing. */
 	sites?:number[];
-	/** The points of the land plan a zone grows from besides its sites, or a road runs along. Kept as worked out, for a replay. */
+	/** The points of the land plan a zone grows from besides its sites, or a line of the land runs along. Kept as worked out, for a replay. */
 	points?:Vec[];
 	/**
 	 * Who made it, where another feature carried it out (`Feature.changeMade`): a load runs it again through its verb, as
@@ -420,7 +428,7 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	 * The land plan changed in `area` (the plan's `[x, y]` paces, `-y` north): read it again there (`plan.at` per tile,
 	 * `plan.lines(area)`, `plan.lots(area)`) and draw what it says, and the ground as it was where it no longer says anything:
 	 * each lot's `fill` its own thing where `isClear` says it keeps what repels, and none where a lot has none. With it and
-	 * the director's `land` option, a gamemaster lays out zones, roads and rivers.
+	 * the director's `land` option, a gamemaster lays out zones and the lines between them.
 	 */
 	land?(area:LandArea, plan:LandPlan, isClear:IsClear):Outcome;
 	/** What `spawn` may put down, by name: a thing, or a character, whose spec is the library half of it. */
@@ -430,7 +438,7 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	 * `spawn`'s `formation` offers those that place a count; a kind's {@link SpawnKind.formation} names any. Read as
 	 * `withWorldbuilding` installs.
 	 */
-	getFormations?():{ readonly [name:string]:CountFormation | LineFormation };
+	getFormations?():{ readonly [name:string]:CountFormation | WayFormation };
 	/** Who a character of any kind may be inside, by name: what `spawn`'s `like` picks. */
 	getTemplates?():{ readonly [name:string]:CharacterTemplate<TCtx> };
 	/**

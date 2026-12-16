@@ -4,7 +4,7 @@ import { Axes } from './axes.js';
 import { faceAt, FORMATIONS, readFacing, type FaceSpec } from './formation.js';
 import { dot } from './vec.js';
 import type { HostWorld, Pose, Vec } from './world-types.js';
-import type { AskedPlace, CountFormation, FormationAsk, LineFormation, SpotArea } from './worldbuilding-types.js';
+import type { AskedPlace, CountFormation, FormationAsk, SpotArea, WayFormation } from './worldbuilding-types.js';
 
 /** A Y-up world with the Well at the origin and a Tower to its east. */
 function yard(axes:Axes = Axes.Unity):HostWorld<string> {
@@ -114,6 +114,6 @@ describe('FORMATIONS', () => {
 	});
 
 	it('runs a path straight through the line asked', () => {
-		assert.deepEqual((FORMATIONS.path as LineFormation).run(asked({ line: lineOf([0, 0, 0], [4, 0, 0]) })), [[0, 0, 0], [4, 0, 0]]);
+		assert.deepEqual((FORMATIONS.straight as WayFormation).run(asked({ line: lineOf([0, 0, 0], [4, 0, 0]) })), [[0, 0, 0], [4, 0, 0]]);
 	});
 });

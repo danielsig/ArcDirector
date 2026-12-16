@@ -132,14 +132,14 @@ function fromPlan(plan, isGrid = false) {
 	return (x, y) => {
 		const sample = plan.at([x, y]);
 		let color = COLORS[sample.kind] ?? COLORS.wild;
-		if (isGrid && sample.on === 'road') {
+		if (isGrid && sample.isStreet) {
 			color = [90, 80, 70];
 		}
 		else if (isGrid && sample.lot) {
 			const tint = Number(sample.lot.match(/\d+$/)[0]) % 3;
 			color = color.map((v) => Math.min(255, v + 18 * tint));
 		}
-		const key = isGrid ? `${sample.zone}|${sample.lot}|${sample.on}` : sample.zone;
+		const key = isGrid ? `${sample.zone}|${sample.lot}|${sample.isStreet}` : sample.zone;
 		return { key, cell: isGrid ? key : sample.cell, color };
 	};
 }

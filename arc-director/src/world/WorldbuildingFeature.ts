@@ -15,7 +15,7 @@ import type { Rejected } from '../arc/compile.js';
 import type { ModelChat } from '../director/ModelSlots.js';
 import { internalsOf } from '../internals.js';
 import type { LandPlan } from '../land/LandPlan.js';
-import { WATER } from '../land/land-types.js';
+import { GroundFact } from '../land/land-types.js';
 import { LAND_VERBS, LandSurvey, type LandSurveyOptions } from '../land/LandSurvey.js';
 import { BearingMode, type SeenObject } from '../perception/perception-types.js';
 import { bearingOf, pacesToward } from '../perception/sight.js';
@@ -25,7 +25,7 @@ import type { Mind } from '../mind/mind.js';
 import { seedOf } from '../random.js';
 import { orList } from '../text.js';
 import { pay } from './deal.js';
-import { alongPath, faceAt, FORMATIONS, readFacing, stepToward, type FaceSpec } from './formation.js';
+import { alongPath, faceAt, FORMATIONS, readFacing, stepToward, STRAIGHT, type FaceSpec } from './formation.js';
 import { fromLattice, groundAxes, toLattice, type Axes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
 import { createAt, findRoute, pointGoal, type RouteWorld } from './route.js';
@@ -35,7 +35,7 @@ import { SpotNet } from './SpotNet.js';
 import { walkwayBetween, walkwayMargin, type WalkwayEnd, type WalkwayGround } from './walkway.js';
 import { add, centroid, distance, dot, sub, unit } from './vec.js';
 import { RESERVED_TAGS, type HostWorld, type Outcome, type Pose, type Shape, type Vec } from './world-types.js';
-import { Formation, PlacePart, PersonaPart, Side, ThingLayer, Travel, type AskedPlace, type BuildStep, type CharacterKind, type CountFormation, type Facing, type FormationAsk, type FormationSpec, type LineFacts, type LineFormation, type GroundPlace, type Made, type PlaceRow, type Placement, type Repel, type Settled, type SpawnKind, type StandingGround, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
+import { Formation, hasTravel, PlacePart, PersonaPart, Side, ThingLayer, Travel, type AskedPlace, type BuildStep, type CharacterKind, type CountFormation, type Facing, type FormationAsk, type FormationSpec, type LineFacts, type WayFormation, type GroundPlace, type Made, type PlaceRow, type Placement, type Repel, type Settled, type SpawnKind, type StandingGround, type ThingKind, type Worldbuilding } from './worldbuilding-types.js';
 import { compact, defined, getOrAdd, groupBy, isEqual, mapValues, maxBy, minBy, range, uniq, uniqBy } from '../utils/collections.js';
 import { round } from '../utils/numbers.js';
 
@@ -98,7 +98,7 @@ const NAMING = [...PUT_BY, 'through', 'toward', 'facing', 'back_to'] as const;
 /** How far, among the ways of `toward`: `3`, or `distance=3`; the number is its first group. */
 const PACES_WORD = /^(?:distance\s*=\s*)?(\d+(?:\.\d+)?)$/;
 
-/** The args of `zone`, `road` and `river` that each name a place the land is laid from or runs by. */
+/** The args of `zone` and `lay` that each name a place the land is laid from or runs by. */
 const LAND_PLACES = ['at', 'a', 'b', 'past'] as const;
 
 /** Where a world-making verb puts something: one placement syntax for all of them (`Placement`). */
@@ -220,7 +220,7 @@ export interface WorldbuildingOptions<TCtx = unknown> {
 	spots?:number;
 	/**
 	 * The land plan: with it and the host's `land`, a builder lays out zones of these kinds on named landmarks (`zone`),
-	 * joins them (`road`), runs rivers (`river`), and is shown the landmarks and kinds in place of the spots. Landmarks,
+	 * lays lines of its kinds between them (`lay`), and is shown the landmarks and kinds in place of the spots. Landmarks,
 	 * zones and a grid zone's lots are places the other verbs put things by.
 	 */
 	land?:LandSurveyOptions;
@@ -295,7 +295,7 @@ const ROUTE_CAP = 512;
  * when the host gives the callback it runs on ({@link Worldbuilding}), placed by names (`Placement`), never by numbers.
  * Every change another feature reports a builder made ({@link Feature.changeMade}: a dial tuned, a recipe set) is
  * journaled with them, counted against its steps, and replayed through its own verb as the runner that made it.
- * With a land plan (its `land` option), `zone`, `road` and `river` lay out land on named landmarks ({@link LandSurvey}).
+ * With a land plan (its `land` option), `zone` and `lay` lay out land on named landmarks ({@link LandSurvey}).
  * Every change is journaled with the seed it was made with and replayed on load, but for what the game saves itself
  * (`isSavedByGame`). A character's kind is a body the host makes and a character the library adds. Steps chained with
  * `&&` stand or fall together: when one fails, the changes its chain already made are taken back. A game takes back all
@@ -404,7 +404,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			isBuiltAlong: (from, to, reach) => this.isBuiltAlong(from, to, reach),
 			runLine: (step, world, formation, through, width) => {
 				const points = pathOf(world, through);
-				const row = this.formations(world)[formation] as LineFormation;
+				const row = this.wayRow(this.formations(world), [formation]);
 				return isRefusal(points) ? points : row.run(this.formationAsk(world, step, row, { at: middleOf(points), line: points.map((point, i) => ({ point, id: through[i] })), count: 1, apart: 0, size: width / 2 }));
 			},
 		});
@@ -456,7 +456,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const parts = new Set<string>([...lineArgs, 'svg', ...characters.length > 0 ? ['arc', 'group'] : [], ...templates.length > 0 ? ['like'] : [], ...kinds.flatMap((kind) => kind.varies ?? [])]);
 		const isOffered = (key:string):boolean => (!(key in CHARACTER_MEANINGS) && !['along', 'through', 'svg'].includes(key)) || parts.has(key);
 		const rows = Object.entries(this.formations());
-		const placing = rows.filter(([, row]) => 'place' in row);
+		const placing = rows.filter(([, row]) => row.type === 'count');
 		// Each formation's own args stand where the facing args end, and their meanings after `paces`.
 		const own = Object.fromEntries(Object.entries(args).filter(([key]) => isOffered(key)).flatMap(([key, spec]) => [
 			[key, key === 'formation' ? { kind: 'string?', names: placing.map(([name]) => name) } : spec],
@@ -483,22 +483,33 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/**
 	 * Every formation by name: the library's ({@link FORMATIONS}), the walkway laid in `world` (the world as named for
-	 * the step, else the director's), and the game's over them ({@link Worldbuilding.getFormations}).
+	 * the step, else the director's), the land plan's ({@link LandSurvey.getFormations}), and the game's over them
+	 * ({@link Worldbuilding.getFormations}).
 	 */
-	private formations(world?:HostWorld<unknown>):{ readonly [name:string]:CountFormation | LineFormation } {
-		const walkway:LineFormation = { run: (ask) => this.findWalkway(world ?? this.director.world!, ask.line ?? [], Math.max(WALKWAY, 2 * ask.size)) };
-		return { ...FORMATIONS, [Formation.Walkway]: walkway, ...this._host.getFormations?.() };
+	private formations(world?:HostWorld<unknown>):{ readonly [name:string]:CountFormation | WayFormation } {
+		const walkway:WayFormation = { type: 'way', run: (ask) => this.findWalkway(world ?? this.director.world!, ask.line ?? [], Math.max(WALKWAY, 2 * ask.size)) };
+		return { ...FORMATIONS, [Formation.Walkway]: walkway, ...this._land?.getFormations(), ...this._host.getFormations?.() };
+	}
+
+	/** The first of `names` that is a row of `rows` running a line, else the one that runs straight. */
+	private wayRow(rows:{ readonly [name:string]:CountFormation | WayFormation }, names:readonly (string | undefined)[]):WayFormation {
+		return [...names, Formation.Straight].map((name) => (name === undefined ? undefined : rows[name])).find((one) => one?.type === 'way') ?? STRAIGHT;
 	}
 
 	/**
 	 * What each kind's params are to `spawn`: one optional arg each name, of the kind they all give it. The values are
-	 * checked per kind as it is spawned. A param that is an arg of `spawn` or of a formation, or a kind's formation that is
-	 * none, is the game's mistake.
+	 * checked per kind as it is spawned. A param that is an arg of `spawn` or of a formation, a kind's formation that is
+	 * none, or a land line kind's that runs no line, is the game's mistake.
 	 */
 	private paramArgs():{ [arg:string]:VerbArgKind } {
 		const rows = this.formations();
 		const own = [...Object.keys(WORLDBUILDING_VERB_DEFS.spawn.args), ...Object.values(rows).flatMap((row) => Object.keys(row.args ?? {}))];
 		const out:{ [arg:string]:VerbArgKind } = {};
+		for (const [name, { formation }] of Object.entries(this._options.land?.lines ?? {})) {
+			if (formation !== undefined && rows[formation]?.type !== 'way') {
+				throw new Error(`withWorldbuilding: the land's line kind ${name} has the formation '${formation}', which is none of ${Object.keys(rows).filter((row) => rows[row]!.type === 'way').join(', ')}`);
+			}
+		}
 		for (const [name, kind] of Object.entries(this._host.getKinds?.() ?? {})) {
 			if (kind.formation !== undefined && !rows[kind.formation]) {
 				throw new Error(`withWorldbuilding: ${name}'s formation '${kind.formation}' is none of ${Object.keys(rows).join(', ')}`);
@@ -1427,8 +1438,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		if (runs && !step.path) {
 			// A line drawn is laid as drawn; through its points, it runs as the formation asked for or its kind's finds its way.
-			const name = isLineDrawn ? Formation.Path : [str(args.formation), kind.formation].find((one) => one !== undefined && rows[one] && 'run' in rows[one]) ?? Formation.Path;
-			const row = rows[name] as LineFormation;
+			const row = this.wayRow(rows, isLineDrawn ? [] : [str(args.formation), kind.formation]);
 			const lineAsk = this.formationAsk(world, step, row, { at: middleOf(ask.line!.map((place) => place.point)), line: ask.line, count: 1, apart: 0, size: halfWidthOf(kind) });
 			const path = row.run(lineAsk);
 			if (isRefusal(path)) {
@@ -1717,13 +1727,16 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const rows = this.formations(world);
 		const lines = ask.line ? [ask.line] : spot.lines?.map((line) => line.map((point) => ({ point }))) ?? [undefined];
-		const name = [str(step.args.formation), this._host.getKinds?.()[String(step.args.kind)]?.formation].find((one) => one !== undefined && rows[one] && ('place' in rows[one] || lines[0])) ?? (ask.line || ask.isAlong ? Formation.Line : Formation.Scatter);
-		const row = rows[name]!;
+		const row = [str(step.args.formation), this._host.getKinds?.()[String(step.args.kind)]?.formation].map((name) => (name === undefined ? undefined : rows[name])).find((one) => one && (one.type === 'count' || lines[0]))
+			?? rows[ask.line || ask.isAlong ? Formation.Line : Formation.Scatter]!;
 		// The count split between the lines, then taken from each in turn, so the first `count` stand on every side.
-		const sides = lines.map((line, k) => {
+		const sides = lines.map((line, k):readonly Pose[] | NamingText => {
 			const formationAsk = this.formationAsk(world, step, row, { ...part, count: Math.ceil((part.count - k) / lines.length), at: spot.point, line, area: spot.area });
-			const placed = 'place' in row ? row.place(formationAsk) : row.run(formationAsk);
-			return isRefusal(placed) || 'place' in row ? placed as readonly Pose[] | NamingText : alongPath(placed as readonly Vec[], formationAsk.count, formationAsk.paces, part.apart).map((point) => ({ point }));
+			if (row.type === 'count') {
+				return row.place(formationAsk);
+			}
+			const way = row.run(formationAsk);
+			return isRefusal(way) ? way : alongPath(way, formationAsk.count, formationAsk.paces, part.apart).map((point) => ({ point }));
 		});
 		const refused = sides.find(isRefusal);
 		return refused ?? range(Math.max(...sides.map((poses) => poses.length))).flatMap((i) => compact(sides.map((poses) => (poses as readonly Pose[])[i])));
@@ -1754,7 +1767,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/**
 	 * What stands within `reach` of `point` as repelling goes ({@link Repel}), but what `skip` names (what is moved): what
 	 * the game reports ({@link Worldbuilding.getStanding}), what else world-building made, one that runs through points as
-	 * pieces along them, and the roads and rivers of the land plan; each repelling as its lot's grid says.
+	 * pieces along them, and the lines of the land plan; each repelling as its lot's grid says.
 	 */
 	private standingNear(world:HostWorld<unknown>, point:Vec, reach:number, skip:ReadonlySet<string>):Footing[] {
 		const axes = axesOf(world)!;
@@ -1796,7 +1809,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		const kinds = this._host.getKinds?.() ?? {};
 		const isCrossed = (id:string):boolean => {
 			const kind = kinds[this.kindOfMade(id) ?? ''];
-			return kind?.type === 'thing' && (kind.layer === ThingLayer.Ground || (!!kind.line && !kind.line.stops?.some((who) => who === Travel.All || who === Travel.Walk)));
+			return kind?.type === 'thing' && (kind.layer === ThingLayer.Ground || (!!kind.line && !hasTravel(kind.line.stops, Travel.Walk)));
 		};
 		const middle = centroid(points)!;
 		const longest = Math.max(...points.slice(1).map((point, i) => distance(points[i]!, point)));
@@ -1808,7 +1821,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			built: built.flatMap((one) => one.rects.map(([west, south, east, north]):Rect => [west, -north, east, -south])),
 			getGround: (point:Vec):{ height:number; isWater:boolean } => {
 				const { height, facts } = this._host.getGroundFacts?.(fromLattice(point, axes!)) ?? { height: 0, facts: [] };
-				return { height, isWater: facts.includes(WATER) };
+				return { height, isWater: facts.includes(GroundFact.Water) };
 			},
 		};
 		const source = this.shapeSource(world);
@@ -2294,9 +2307,8 @@ function actOf(step:BuildStep):string {
 			return `dug ${String(args.name)}`;
 		case 'zone':
 			return `laid out ${String(args.name)}`;
-		case 'road':
-		case 'river':
-			return `made a ${verb} from ${String(args.a)} to ${String(args.b)}`;
+		case 'lay':
+			return `made a ${String(args.kind)} from ${String(args.a)} to ${String(args.b)}`;
 		case 'furnish':
 			return `furnished ${placesOf(args).join(', ')}${args.part === undefined ? '' : ` ${String(args.part)}`}`;
 		case 'clear':

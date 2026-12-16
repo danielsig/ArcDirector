@@ -2,6 +2,7 @@ import { seeded } from '../random.js';
 import { cellAt, step, type Cell } from './grid.js';
 import { planRooms, roomsPlan, type InnerDoor, type RoomPlan, type RoomsSpec } from './room-plan.js';
 import { range, uniq } from '../utils/collections.js';
+import type { Compass } from '../world/worldbuilding-types.js';
 
 /**
  * Building plans: a building as glyph tiles and rooms, the same for the same seed.
@@ -18,9 +19,6 @@ import { range, uniq } from '../utils/collections.js';
  *
  * Either way the outer cells are walls, with windows evenly along every side.
  */
-
-/** A side of a building as it stands: `north` is -y. */
-export type Compass = 'north' | 'east' | 'south' | 'west';
 
 /** A side of a building as it faces: its `front` is the street's, its `left` as seen from there. */
 export type WingSide = 'front' | 'right' | 'back' | 'left';

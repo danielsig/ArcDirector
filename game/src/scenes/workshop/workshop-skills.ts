@@ -31,9 +31,9 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 	riverTown: {
 		help: 'land laid out: a town by a river, a road over a bridge, the woods beyond',
 		when: ['river', 'bridge', 'stream', 'valley', 'countryside', 'landscape', 'region'],
-		needs: ['zone', 'road', 'river', 'spawn'],
-		text: 'Lay the land out first: zone for the town and the woods, river between them (its ends run on to water or off the land), then road between the town and the woods: across the river it makes a bridge. Then build in its lots: a Cottage with rooms= comes furnished, each room a place by its name.',
-		example: 'zone(Millford, kind=town, at=me, size=small)\nzone(Ashwood, kind=forest, at=me.east200, size=small)\nriver(me.north200, me.south200, past=me.east100)\nroad(Millford, Ashwood)\nspawn(Cottage, as=Mill, in=MillfordLot1, rooms=3)',
+		needs: ['zone', 'lay', 'spawn'],
+		text: 'Lay the land out first: zone for the town and the woods, lay a river between them (its ends run on to water or off the land), then lay a road between the town and the woods: across the river it makes a bridge. Then build in its lots: a Cottage with rooms= comes furnished, each room a place by its name.',
+		example: 'zone(Millford, kind=town, at=me, size=small)\nzone(Ashwood, kind=forest, at=me.east200, size=small)\nlay(river, me.north200, me.south200, past=me.east100)\nlay(road, Millford, Ashwood)\nspawn(Cottage, as=Mill, in=MillfordLot1, rooms=3)',
 	},
 	walls: {
 		help: 'walls, fences and gates',

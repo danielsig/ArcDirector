@@ -1,5 +1,5 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { Border, Formation, PlacePart, On, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type StandingGround, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { Border, Formation, PlacePart, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type StandingGround, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { clamp, isEqual, mapValues, minBy, range, toMap, uniqBy } from 'arc-director/utils';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
@@ -44,7 +44,7 @@ import type { GameHost } from './adapter';
 import type { FightRole } from './fight';
 import type { CharacterCtx } from './game-types';
 import { findObject, nameList } from './names';
-import { CLIFFTOP, LAND_KINDS, LINE_WIDTH, PAVING } from './land-kinds';
+import { BOAT, CLIFFTOP, LAND_KINDS, LAND_LINES, PAVING } from './land-kinds';
 import type { BuiltLand, LaidLand } from './map-view';
 import { weatherDial } from './weather';
 
@@ -358,7 +358,7 @@ const PROP_KINDS:{ [propID in PropID]?:Partial<DemoKind> } = {
 
 /** Ground and buildings, made of the map's own tiles. */
 const BUILT_KINDS:{ readonly [kind:string]:DemoKind } = {
-	Pond: { ...GROUND, line: { carries: [Travel.Boat], stops: [Travel.Walk], width: BAND }, def: 'water', land: BEYOND.water, help: 'water, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
+	Pond: { ...GROUND, line: { carries: [BOAT], stops: [Travel.Walk], width: BAND }, def: 'water', land: BEYOND.water, help: 'water, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
 	Woods: { ...GROUND, def: 'forest', land: BEYOND.forest, help: 'woods too thick to walk into, width by depth cells, or shape=round, oval or ring with radius' },
 	Meadow: { ...GROUND, def: 'grass', land: BEYOND.meadow, help: 'open grass, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
 	Sand: { ...GROUND, def: 'sand', land: tileOf({ def: 'sand', height: 0 }), help: 'a sandy beach, width by depth cells, or shape=round, oval or ring with radius; clears woods' },
@@ -961,7 +961,9 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		};
 		const rect = rectOf(area);
 		this._plan = plan;
-		const [roads, rivers] = [On.Road, On.River].map((on) => new Set(plan.lines().filter((line) => line.on === on).flatMap((line) => cellsAlong(terrain, line.points, LINE_WIDTH)).map(({ tx, tz }) => gridKey(tx, tz))));
+		/** The tiles the plan's lines of `kind` run over, as wide as the kind says. */
+		const tilesAlong = (kind:keyof typeof LAND_LINES):Set<number> => new Set(plan.lines().filter((line) => line.kind === kind).flatMap((line) => cellsAlong(terrain, line.points, LAND_LINES[kind].width)).map(({ tx, tz }) => gridKey(tx, tz)));
+		const [roads, rivers] = [tilesAlong('road'), tilesAlong('river')];
 		const lots = toMap(plan.lots(area).filter((lot) => lot.fill !== undefined && this._kinds[lot.fill]), (lot) => lot.name);
 		const isIn = (lot:LandLot):boolean => [0, 1].every((k) => lot.min[k]! <= area.max[k]! && lot.max[k]! >= area.min[k]!);
 		for (const [name, had] of this._fills) {
@@ -999,7 +1001,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 				return (border === 'fence' ? BUILT_KINDS.Fence : BUILT_KINDS.Wall).land;
 			}
 			const kind = sample.zone === undefined ? undefined : LAND_KINDS[sample.kind];
-			return !kind ? undefined : sample.on === On.Road ? kind.streetTile ?? PAVING : kind.ground;
+			return !kind ? undefined : sample.isStreet ? kind.streetTile ?? PAVING : kind.ground;
 		};
 		const layers = this._layers;
 		/** Whether `at` is a house's of the map's own, which is not the plan's to draw over. */

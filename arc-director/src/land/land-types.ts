@@ -1,4 +1,4 @@
-import { Formation, Travel, type LineFacts, type Repel, type Side } from '../world/worldbuilding-types.js';
+import type { Compass, Formation, LineFacts, Repel } from '../world/worldbuilding-types.js';
 import type { Vec } from '../world/world-types.js';
 
 /** How a {@link LandPlan} lays out land. Points are `[x, y]` in paces on the ground, `-y` north (`Axes.Plane`). */
@@ -17,8 +17,13 @@ export interface LandOptions {
 	sizes?:{ readonly [size:string]:number };
 	/** The kind of land no zone holds. Default `wild`. */
 	ground?:string;
-	/** Paces across a road or a river as the host draws it, an odd number: a lot one runs over takes no fill. Default 1. */
-	lineWidth?:number;
+	/**
+	 * The kinds of line `lay` runs between the places of the plan, by the game's own names (`road`, `river`, `canal`).
+	 * A line of a kind not listed is its points and no more: no one moves along it, it stops no one, and it is a pace wide.
+	 * A line `spawn` makes in a scene (a wall, a fence, a path in a yard) is a thing kind's `line` instead, with the
+	 * same facts ({@link LineFacts}).
+	 */
+	lines?:{ readonly [kind:string]:LineKind };
 }
 
 /** A zone kind: natural land, or a grid of streets, blocks and lots. */
@@ -31,7 +36,7 @@ export interface BaseKind {
 	/** What it is, in a few words, as a gamemaster's list of kinds says it (`streets, houses and shops in a grid`). */
 	help?:string;
 	/** The ground facts every site of one must have (`flat`, `coast`), as the host says them ({@link GroundFacts}). */
-	needs?:readonly string[];
+	needs?:readonly GroundFact[];
 	/** Levels its land stands above the ground under it, as the host counts heights (a plateau 2, a sunken garden -1); a district's stand above its zone's. Default 0. */
 	elevation?:number;
 	/**
@@ -60,7 +65,7 @@ export interface GridKind extends BaseKind {
 	/** Paces across and down a lot. */
 	lot:readonly [number, number];
 	/**
-	 * What stands on each lot no hand has built on and no road or river runs over (a road along its street does not), in the host's own words for its
+	 * What stands on each lot no hand has built on and no line runs over (one that keeps to its street does not), in the host's own words for its
 	 * things (`House`): one word a lot, picked by the plan's seed, so a word given twice is picked twice as often. None:
 	 * its lots stay empty. A host names the thing after its lot (`OakhamLot3House`), so a gamemaster that moves or
 	 * removes it builds on that lot by hand.
@@ -91,8 +96,8 @@ export interface ZoneSpec {
 	points?:readonly Vec[];
 	/** The zone this is a district of: it grows only over that zone's cells no other district holds. */
 	in?:string;
-	/** What runs round its edge (`wall`, `fence`), as the host draws it, with gates where roads cross; {@link Border.Cliff}, a sheer step. */
-	border?:string;
+	/** What runs round its edge (`wall`, `fence`), as the host draws it, open where a line that carries walkers crosses; {@link Border.Cliff}, a sheer step. */
+	border?:Border;
 }
 
 /** A zone as grown: its spec and its cells, which nothing added later moves. */
@@ -100,53 +105,42 @@ export interface LandZone extends ZoneSpec {
 	cells:readonly number[];
 }
 
-/** The two places a line is laid between, `from` and `to`, by name. */
-interface LineEnds {
-	from:string;
-	to:string;
+/**
+ * A kind of line a plan lays between two places ({@link LandOptions.lines}): what it is to those who travel, how wide
+ * it lies (an odd number of paces: a lot it runs over takes no fill), and the formation that finds its way there
+ * (straight through its places, unless it says).
+ */
+export interface LineKind extends LineFacts {
+	formation?:Formation;
+	/** What it is, in a few words, as a gamemaster's list of line kinds says it (`a paved way, with a gate where it crosses a wall`). */
+	help?:string;
 }
 
-/** A road to lay along `points`: the way found for people to walk. */
-export interface RoadSpec extends LineEnds {
-	on:typeof On.Road;
+/**
+ * A line of the plan between two places, which the host draws as wide as its kind says. As it is laid
+ * ({@link LandPlan.line}), its `points` are the way found for it. As it lies ({@link LandPlan.lines}), one whose kind carries walkers
+ * ({@link LineFacts.carries}) runs along the streets of each grid zone it crosses, from where it enters or starts there
+ * to where it leaves or ends, and ends on a street; from or to a lot (`from` or `to` its name), it ends on the street
+ * beside it. It is laid again over the zones as they stand whenever one changes. Where it crosses a line that stops
+ * walkers ({@link LineFacts.stops}), it is the way over.
+ */
+export interface LaidLine {
+	/** Its kind, a name of {@link LandOptions.lines}. */
+	kind:string;
+	/** The two places it is laid between, by name. */
+	from:string;
+	to:string;
 	points:readonly Vec[];
 }
 
-/** A river to lay over `sites`, in order. It runs downhill from `from` to `to`. */
-export interface RiverSpec extends LineEnds {
-	on:typeof On.River;
-	sites:readonly number[];
-}
-
-/** A road or a river to lay. */
-export type LineSpec = RoadSpec | RiverSpec;
-
-/** A kind of line a plan lays: what it is to those who travel, and the formation that finds its way, where one does ({@link Formation.Walkway}); without one it runs over the plan's sites. */
-export interface LineKind extends LineFacts {
-	formation?:Formation;
-}
-
-/**
- * A line of the plan, with no width, as the host draws it: a road or a river as laid ({@link LaidLine}), or a stretch
- * of a zone's border ({@link BorderLine}).
- */
-export type LandLine = LaidLine | BorderLine;
-
-/**
- * A road or a river as laid. A road follows the points found for it, a river the points of its sites. Over a grid zone a road runs along its streets, from where it
- * enters or starts there to where it leaves or ends, and ends on a street; a road from or to a lot (`from` or `to` its
- * name) ends on the street beside it. A river bends as the borders do. Laid again over the zones as they stand whenever one changes. A road across a river is a bridge.
- */
-export type LaidLine = LineSpec & { points:readonly Vec[] };
-
 /**
  * A stretch of a zone's border along the edges of its cells, warped as the land is: once round where nothing crosses
- * it, back to its start, and broken where a road crosses, the gate the cell edge it crosses leaves open.
+ * it, back to its start, and broken where a line that carries walkers crosses, the way through that the cell edge it
+ * crosses leaves open.
  */
 export interface BorderLine {
-	on:typeof On.Border;
 	/** The zone's {@link ZoneSpec.border} (`wall`, `fence`, `cliff`). */
-	border:string;
+	border:Border;
 	zone:string;
 	points:readonly Vec[];
 }
@@ -157,10 +151,10 @@ export interface LandLot extends LandArea {
 	name:string;
 	zone:string;
 	/** The side of it a street runs along, north or south first; none for a lot inside its block. */
-	front?:keyof Neighbors;
+	front?:Compass;
 	/**
 	 * What the host puts on it, a word of its kind's {@link GridKind.fill} or its `square`; none for a kind with none, a
-	 * lot built on by hand ({@link LandPlan.setHandBuilt}), or one a road or a river runs over ({@link LandOptions.lineWidth}).
+	 * lot built on by hand ({@link LandPlan.setHandBuilt}), or one a line runs over, as wide as its kind says ({@link LineFacts.width}).
 	 */
 	fill?:string;
 	/** Whether it is its zone's square ({@link GridKind.square}). */
@@ -173,14 +167,14 @@ export interface LandArea {
 	max:Vec;
 }
 
-/** What the host says of its ground at a point: its height, and the facts a kind's `needs` name (`flat`, `woods`, `coast`); `water` where a river may end. */
+/** What the host says of its ground at a point: its height, and the facts a kind's `needs` name (`flat`, `woods`, `coast`); `water` where a line run downhill may end. */
 export interface GroundFacts {
 	height:number;
-	facts:readonly string[];
+	facts:readonly GroundFact[];
 }
 
 /** The four squares beside a square of a site lattice, by side, `-y` north. */
-export type Neighbors = { readonly [side in typeof Side.North | typeof Side.East | typeof Side.South | typeof Side.West]:number };
+export type Neighbors = { readonly [side in Compass]:number };
 
 /** A site of the plan's coarse lattice, which never moves, with the sites beside it. */
 export interface LandSite {
@@ -189,18 +183,28 @@ export interface LandSite {
 	neighbors:Neighbors;
 }
 
-/** What a pace of land is part of, beyond its zone and lot (`Road`), and what a {@link LandLine} is. */
-export const On = { Road: 'road', River: 'river', Border: 'border' } as const;
-export type On = (typeof On)[keyof typeof On] | (string & {});
+/**
+ * A fact of the ground at a point ({@link GroundFacts.facts}): the game's own words (`flat`, `coast`), and the one the
+ * library reads, `Water`: a line run downhill may end there, and a walkway goes round it where it can.
+ */
+export const GroundFact = { Water: 'water' } as const;
+export type GroundFact = (typeof GroundFact)[keyof typeof GroundFact] | (string & {});
 
-/** The kinds of line a plan lays, by name ({@link On}). */
-export const LINE_KINDS:{ readonly [on:string]:LineKind } = { [On.Road]: { carries: [Travel.Walk], formation: Formation.Walkway }, [On.River]: { carries: [Travel.Boat], stops: [Travel.Walk] } };
-
-/** The ground fact ({@link GroundFacts}) for water: a river may end there, and a walkway goes round it where it can. */
-export const WATER = 'water';
-
-/** The {@link ZoneSpec.border} the library knows: `Cliff`, a sheer step at the edge of land a kind's `elevation` raises or sinks. */
+/**
+ * What runs round a zone's edge ({@link ZoneSpec.border}): the game's own words (`wall`, `fence`), and the one the
+ * library knows, `Cliff`, a sheer step at the edge of land a kind's `elevation` raises or sinks.
+ */
 export const Border = { Cliff: 'cliff' } as const;
+export type Border = (typeof Border)[keyof typeof Border] | (string & {});
+
+/** A kind of border a zone may take ({@link LandSurveyOptions.borders}). */
+export interface BorderKind {
+	/**
+	 * What it does, as `zone`'s help says it after `border=` and its name (`runs round its edge, with gates where roads
+	 * cross`). Default `runs round its edge`, and of {@link Border.Cliff} `is a sheer step`.
+	 */
+	help?:string;
+}
 
 /** What the land is at a point. */
 export interface LandSample {
@@ -215,8 +219,8 @@ export interface LandSample {
 	 * zone that zone is a district of (of a `peak` kind, as far as its ring there rises), added up; 0 in the wild. The host adds it to the height its ground has.
 	 */
 	height:number;
-	/** {@link On.Road} on a grid's street. */
-	on?:On;
+	/** Whether it is on a grid's street. */
+	isStreet?:boolean;
 	/**
 	 * The lot of a grid it lies in, named after its zone and numbered west to east, then north to south, as the zone is
 	 * first laid (`OakhamLot12`). Laid again, the zone keeps each lot's number by its place in the grid, and numbers the

@@ -18,7 +18,7 @@ import type { SeenObject } from '../perception/perception-types.js';
 import { range } from '../utils/collections.js';
 import { add, sub } from './vec.js';
 import type { Vec } from './world-types.js';
-import { PersonaPart, ThingLayer, Travel, type BuildStep, type CharacterKind, type CharacterTemplate, type CountFormation, type FormationAsk, type LineFormation, type Settled, type ThingKind } from './worldbuilding-types.js';
+import { PersonaPart, ThingLayer, Travel, type BuildStep, type CharacterKind, type CharacterTemplate, type CountFormation, type FormationAsk, type WayFormation, type Settled, type ThingKind } from './worldbuilding-types.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { Dial } from './DialsFeature.js';
 import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
@@ -27,7 +27,7 @@ import { round } from '../utils/numbers.js';
 type Ctx = { id:string };
 
 /** A meadow with a Well, a buildable lot around it and another far off, a Player, a gamemaster and a villager who thinks; no walking where `blocks` says. */
-async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:ThingKind | CharacterKind }; steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:{ [name:string]:CharacterTemplate<Ctx> }; chat?:(req:ChatRequest)=>Promise<ChatResponse>; blocks?:(point:Vec)=>string | undefined; formations?:{ [name:string]:CountFormation | LineFormation } } = {}) {
+async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:ThingKind | CharacterKind }; steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:{ [name:string]:CharacterTemplate<Ctx> }; chat?:(req:ChatRequest)=>Promise<ChatResponse>; blocks?:(point:Vec)=>string | undefined; formations?:{ [name:string]:CountFormation | WayFormation } } = {}) {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } }, { blocks: options.blocks && ((scene, point) => options.blocks!(point)) });
 	const craft = new SceneWorldbuilding<Ctx>(world, {
 		places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }, { id: 'Keep', kind: 'lot', width: 4, depth: 4, at: [40, 0] }, { id: 'Gate', kind: 'landmark', at: [-10, 10] }, { id: 'Hall', kind: 'room', in: 'Keep', at: [40, -5] }],
@@ -840,6 +840,7 @@ describe('WorldbuildingFeature', () => {
 
 	it('stands a count by a game\'s own formation, offered by name with its help, args and meanings', async () => {
 		const spiral:CountFormation = {
+			type: 'count',
 			help: 'winding out from the middle',
 			args: { turns: { kind: 'number?', min: 1 } },
 			meanings: { turns: 'times round' },
@@ -847,6 +848,7 @@ describe('WorldbuildingFeature', () => {
 		};
 		// Along both sides of the line asked for, two paces out.
 		const avenue:CountFormation = {
+			type: 'count',
 			place: ({ line, count, plane: [, north] }) => (line ? [1, -1].flatMap((side) => range(Math.ceil(count / 2)).map((i) => ({ point: add(add(line[0]!.point, sub(line.at(-1)!.point, line[0]!.point), i / Math.max(1, Math.ceil(count / 2) - 1)), north, 2 * side) }))) : 'an avenue needs a line: through or svg'),
 		};
 		const { run, at, director } = await meadow(undefined, { formations: { spiral, avenue } });
@@ -863,7 +865,7 @@ describe('WorldbuildingFeature', () => {
 
 	it('runs a kind as its own formation finds its way, with that formation\'s args', async () => {
 		const asked:FormationAsk[] = [];
-		const rails:LineFormation = { args: { gauge: 'number?' }, run: (ask) => {
+		const rails:WayFormation = { type: 'way', args: { gauge: 'number?' }, run: (ask) => {
 			asked.push(ask);
 			return [ask.line![0]!.point, add(ask.line![0]!.point, [0, 1]), ask.line!.at(-1)!.point];
 		} };
@@ -876,7 +878,7 @@ describe('WorldbuildingFeature', () => {
 	});
 
 	it('says what a line kind is to travel in its row, and whom one it made stops in its maker\'s sight', async () => {
-		const { run, director } = await meadow(undefined, { kinds: { Canal: { type: 'thing', line: { carries: [Travel.Boat], stops: [Travel.Walk] } } } });
+		const { run, director } = await meadow(undefined, { kinds: { Canal: { type: 'thing', line: { carries: ['boat'], stops: [Travel.Walk] } } } });
 		const gamemaster = director.gamemaster('Gamemaster')!;
 		assert.match(director.getWorldbuilding()!.promptPart(gamemaster.mind!)!.section!, /- Canal: through, svg; carries boat, stops walk\n/);
 		await run('spawn(Hedge, as=Rampart, through=["Well.west3", "Well.east3"])');

@@ -18,7 +18,7 @@ import { TalkInstructions } from './mind/talk.js';
 import { playScenario, type Scenario, type SceneCtx } from './scenario/play.js';
 import { SceneWorld, US } from './scenario/scene-world.js';
 import { SceneWorldbuilding } from './scenario/scene-worldbuilding.js';
-import { PersonaPart, Travel } from './world/worldbuilding-types.js';
+import { Formation, PersonaPart, Travel } from './world/worldbuilding-types.js';
 import { sleep } from './turn.js';
 
 /**
@@ -257,7 +257,10 @@ async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = fal
 	});
 	const built = await director('text', replies, sent)
 		.withVerbs((v) => v.addStockGamemaster())
-		.withWorldbuilding(craft, { land: { seed: 1, borders: ['wall', 'fence', 'cliff'], kinds: {
+		.withWorldbuilding(craft, { land: { seed: 1, borders: { wall: { help: 'runs round its edge, with gates where roads cross' }, fence: { help: 'runs round its edge, with gates where roads cross' }, cliff: {} }, lines: {
+			road: { carries: [Travel.Walk], formation: Formation.Walkway, help: 'a way to walk; through a border it makes a gate, across a river a bridge' },
+			river: { carries: ['boat'], stops: [Travel.Walk], formation: Formation.Downhill, help: 'water from where it rises to where it ends; both ends run on to water or off the land' },
+		}, kinds: {
 			town: { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8], help: 'streets, houses and shops in a grid', needs: ['flat'], fill: ['House', 'Shop'], square: 'Well' },
 			farm: { help: 'fields in a grid', needs: ['flat'] },
 			forest: { help: 'trees' },

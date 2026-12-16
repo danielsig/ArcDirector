@@ -32,7 +32,7 @@ export type StockGamemasterVerb = keyof typeof STOCK_GAMEMASTER_VERB_DEFS;
 export const GAMEMASTER_VERBS:readonly string[] = [
 	'command', 'tell', 'transfer', 'quest', 'drop_quest', 'say', 'set_identity', 'tag', 'untag', 'law', 'unlaw', 'script', 'unscript', 'def', 'when', 'loop', 'if', 'wait', 'pass',
 	'remember', 'think', 'set_goal', 'drop_goal', 'finish_goal', 'watch', 'unwatch',
-	'spawn', 'move', 'copy', 'remove', 'dig', 'furnish', 'clear', 'zone', 'road', 'river', 'item', 'recipe', 'requirements', 'hurt', 'revive', 'open', 'close',
+	'spawn', 'move', 'copy', 'remove', 'dig', 'furnish', 'clear', 'zone', 'lay', 'item', 'recipe', 'requirements', 'hurt', 'revive', 'open', 'close',
 ];
 
 /**

@@ -3,12 +3,16 @@ import { describe, it } from 'node:test';
 import { findRoute, pointGoal, type Route } from '../world/route.js';
 import { distance } from '../world/vec.js';
 import type { Vec } from '../world/world-types.js';
-import { Border, On, type BorderLine, type GridKind, type LandLot, type LineSpec, type LandZone } from './land-types.js';
+import { Travel } from '../world/worldbuilding-types.js';
+import { Border, type GridKind, type LaidLine, type LandLot, type LandZone } from './land-types.js';
 import { LandPlan } from './LandPlan.js';
 import { SiteLattice } from './SiteLattice.js';
 import { range } from '../utils/collections.js';
 
 const TOWN:GridKind = { layout: 'grid', street: 2, block: [3, 2], lot: [6, 8] };
+
+/** A game's kinds of line: one walked along, one that stops walkers. */
+const LINES = { road: { carries: [Travel.Walk] }, river: { stops: [Travel.Walk] } };
 
 /** A plan with a town on the site nearest the middle and a forest on the one east of it. */
 function village(seed = 1, warp?:number):{ plan:LandPlan; town:number; forest:number } {
@@ -32,12 +36,12 @@ function sweep(plan:LandPlan, range = 128, step = 1):string[] {
 }
 
 /** A walled keep on the site nearest the middle, and a road from two sites west into it, not yet laid. */
-function walled():{ plan:LandPlan; keep:LandZone; road:LineSpec } {
-	const plan = new LandPlan({ seed: 1 });
+function walled():{ plan:LandPlan; keep:LandZone; road:LaidLine } {
+	const plan = new LandPlan({ seed: 1, lines: LINES });
 	const [site] = plan.nearestSites([0, 0], 1);
 	const keep = plan.zone({ name: 'Keep', kind: 'castle', size: 'medium', at: site.id, border: 'wall' });
 	const west = plan.getSite(site.neighbors.west).neighbors.west;
-	return { plan, keep, road: { on: On.Road, from: 'West', to: 'Keep', points: plan.route([west], [site.id], () => 0).map((id) => plan.getSite(id).point) } };
+	return { plan, keep, road: { kind: 'road', from: 'West', to: 'Keep', points: plan.route([west], [site.id], () => 0).map((id) => plan.getSite(id).point) } };
 }
 
 describe('LandPlan', () => {
@@ -212,7 +216,7 @@ describe('LandPlan', () => {
 							}
 						}
 						if (((col % TOWN.block[0]) + TOWN.block[0]) % TOWN.block[0] === 0) {
-							assert.equal(plan.at([x - 1, y + 1]).on, On.Road);
+							assert.equal(plan.at([x - 1, y + 1]).isStreet, true);
 						}
 						atEdge += Number(!(isTown(x + w, y) && isTown(x, y + h) && isTown(x + w, y + h)));
 					}
@@ -250,7 +254,7 @@ describe('LandPlan', () => {
 	});
 
 	it('routes over the sites between two ends, round a step in height rather than over it, and lays a road along its points', () => {
-		const plan = new LandPlan({ seed: 1 });
+		const plan = new LandPlan({ seed: 1, lines: LINES });
 		const [start] = plan.nearestSites([0, 0], 1);
 		const end = plan.getSite(plan.getSite(start.neighbors.east).neighbors.east);
 		const flat = plan.route([start.id], [end.id], () => 0);
@@ -259,13 +263,13 @@ describe('LandPlan', () => {
 		const round = plan.route([start.id], [end.id], (point) => (point[0] === hill[0] && point[1] === hill[1] ? 5 : 0));
 		assert.ok(!round.includes(start.neighbors.east));
 		assert.deepEqual([round[0], round.at(-1)], [start.id, end.id]);
-		const road = plan.line({ on: On.Road, from: 'A', to: 'B', points: round.map((id) => plan.getSite(id).point) });
+		const road = plan.line({ kind: 'road', from: 'A', to: 'B', points: round.map((id) => plan.getSite(id).point) });
 		assert.deepEqual(road.points, round.map((id) => plan.getSite(id).point));
 		assert.deepEqual(plan.lines(), [road]);
 	});
 
 	it('routes a river only level or down, round a step up and never up to its end', () => {
-		const plan = new LandPlan({ seed: 1 });
+		const plan = new LandPlan({ seed: 1, lines: LINES });
 		const [start] = plan.nearestSites([0, 0], 1);
 		const end = plan.getSite(plan.getSite(start.neighbors.east).neighbors.east);
 		const bump = plan.getSite(start.neighbors.east).point;
@@ -277,7 +281,7 @@ describe('LandPlan', () => {
 		assert.deepEqual(plan.route([end.id], [start.id], east, 0), [end.id, start.neighbors.east, start.id]);
 		// A toll sends it round a site.
 		assert.ok(!plan.route([start.id], [end.id], () => 0, 0, (from, to) => (to === start.neighbors.east ? 1000 : 0)).includes(start.neighbors.east));
-		const river = plan.line({ on: On.River, from: 'A', to: 'B', sites: round });
+		const river = plan.line({ kind: 'river', from: 'A', to: 'B', points: plan.pointsThrough(round) });
 		assert.ok(river.points.length > round.length, 'bent between its sites as a border is');
 	});
 
@@ -310,12 +314,12 @@ describe('LandPlan', () => {
 		assert.deepEqual(plan.lots(), small);
 	});
 
-	it('fills no lot a river runs over, as wide as the host draws it', () => {
-		const lots = (lineWidth:number):LandLot[] => {
-			const plan = new LandPlan({ seed: 1, lineWidth, kinds: { town: { ...TOWN, fill: ['House'] } } });
+	it('fills no lot a river runs over, as wide as its kind says', () => {
+		const lots = (width:number):LandLot[] => {
+			const plan = new LandPlan({ seed: 1, lines: { river: { ...LINES.river, width } }, kinds: { town: { ...TOWN, fill: ['House'] } } });
 			const [site] = plan.nearestSites([0, 0], 1);
 			plan.zone({ name: 'Oakham', kind: 'town', size: 'medium', at: site.id });
-			plan.line({ on: On.River, from: 'Oakham', to: 'East', sites: [site.id, site.neighbors.east] });
+			plan.line({ kind: 'river', from: 'Oakham', to: 'East', points: plan.pointsThrough([site.id, site.neighbors.east]) });
 			return plan.lots();
 		};
 		const [narrow, wide] = [lots(1), lots(9)].map((all) => all.filter((lot) => lot.fill === undefined));
@@ -324,7 +328,7 @@ describe('LandPlan', () => {
 	});
 
 	it('lays a road into a town along its streets, to its site or the lot it ends at, over no lot', () => {
-		const plan = new LandPlan({ seed: 1, lineWidth: 3, kinds: { town: { ...TOWN, fill: ['House'] } } });
+		const plan = new LandPlan({ seed: 1, lines: { road: { ...LINES.road, width: 3 } }, kinds: { town: { ...TOWN, fill: ['House'] } } });
 		const [site] = plan.nearestSites([0, 0], 1);
 		plan.zone({ name: 'Oakham', kind: 'town', size: 'medium', at: site.id });
 		const far = plan.getSite(plan.getSite(site.neighbors.east).neighbors.south).neighbors.south;
@@ -334,14 +338,14 @@ describe('LandPlan', () => {
 			return range(steps + 1).map((t) => from.map((v, axis) => v + ((to[axis] - v) * t) / Math.max(1, steps)));
 		});
 		const points = plan.route([far], [site.id], () => 0).map((id) => plan.getSite(id).point);
-		const toSite = plan.line({ on: On.Road, from: 'Far', to: 'Oakham', points });
-		const toLot = plan.line({ on: On.Road, from: 'Far', to: 'OakhamLot5', points });
+		const toSite = plan.line({ kind: 'road', from: 'Far', to: 'Oakham', points });
+		const toLot = plan.line({ kind: 'road', from: 'Far', to: 'OakhamLot5', points });
 		for (const road of [toSite, toLot]) {
 			assert.ok(paces(road.points).every((point) => plan.at(point).lot === undefined), JSON.stringify(road.points));
 		}
 		const lot = plan.getLot('OakhamLot5')!;
 		const [atSite, atLot] = [toSite, toLot].map((road) => road.points.at(-1)!);
-		assert.deepEqual([plan.at(atSite).on, plan.at(atLot).on], [On.Road, On.Road]);
+		assert.deepEqual([plan.at(atSite).isStreet, plan.at(atLot).isStreet], [true, true]);
 		assert.ok(distance(atSite, site.point) <= TOWN.street, JSON.stringify([atSite, site.point]));
 		assert.ok([0, 1].every((k) => atLot[k] >= lot.min[k] - TOWN.street && atLot[k] <= lot.max[k] + 1 + TOWN.street), JSON.stringify([atLot, lot]));
 		assert.ok(plan.lots().every((one) => one.fill === 'House'));
@@ -355,25 +359,24 @@ describe('LandPlan', () => {
 		assert.deepEqual([0, 1].map((k) => lot.max[k] - lot.min[k] + 1), [...TOWN.lot]);
 		const step = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[lot.front!]!;
 		const past = step[1] < 0 ? lot.min : lot.max;
-		assert.equal(plan.at([past[0] - (step[0] < 0 ? 1 : 0), past[1] + step[1]]).on, On.Road);
+		assert.equal(plan.at([past[0] - (step[0] < 0 ? 1 : 0), past[1] + step[1]]).isStreet, true);
 		assert.equal(plan.getLot('OakhamLot0'), undefined);
 		plan.zone({ name: 'OakhamLot', kind: 'town', size: 'small', at: plan.getSite(town).neighbors.west });
 		assert.equal(plan.getLot('OakhamLotLot1')?.zone, 'OakhamLot');
 		assert.deepEqual(plan.lots({ min: lot.min, max: lot.min }).map((one) => one.name), ['OakhamLot3']);
 	});
 
-	it('draws a border once round its zone, along where the land changes, and opens a gate where a road crosses', () => {
+	it('draws a border once round its zone, along where the land changes, and leaves it open where a line that carries walkers crosses', () => {
 		const { plan, keep, road } = walled();
-		const borders = ():BorderLine[] => plan.lines().filter((line) => line.on === On.Border);
-		const [wall] = borders();
+		const [wall] = plan.borders();
 		assert.deepEqual([wall.border, wall.zone, wall.points[0]], ['wall', 'Keep', wall.points.at(-1)]);
 		const round = [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, 2], [-2, 2], [2, -2]];
 		assert.ok(wall.points.every(([x, y]) => new Set(round.map(([dx, dy]) => plan.at([x + dx, y + dy]).zone)).size === 2));
 		plan.line(road);
-		const walls = borders();
+		const walls = plan.borders();
 		assert.equal(walls.length, 1);
 		assert.notDeepEqual(walls[0].points[0], walls[0].points.at(-1));
-		assert.deepEqual(plan.lines({ min: [1000, 1000], max: [1001, 1001] }), []);
+		assert.deepEqual([plan.lines({ min: [1000, 1000], max: [1001, 1001] }), plan.borders({ min: [1000, 1000], max: [1001, 1001] })], [[], []]);
 		assert.equal(keep.border, 'wall');
 	});
 
@@ -391,21 +394,21 @@ describe('LandPlan', () => {
 		assert.deepEqual(findRoute(routes, undefined, outside, pointGoal(inside, 8)), way);
 	});
 
-	it('routes over a river only at a bridge', () => {
-		const plan = new LandPlan({ seed: 2 });
+	it('routes over a line that stops walkers only along one that carries them', () => {
+		const plan = new LandPlan({ seed: 2, lines: LINES });
 		const [middle] = plan.nearestSites([0, 0], 1);
 		const column = [middle.id];
 		for (let k = 0; k < 4; k++) {
 			column.unshift(plan.getSite(column[0]).neighbors.north);
 			column.push(plan.getSite(column.at(-1)!).neighbors.south);
 		}
-		const river = plan.line({ on: On.River, from: 'Spring', to: 'Mouth', sites: column });
+		const river = plan.line({ kind: 'river', from: 'Spring', to: 'Mouth', points: plan.pointsThrough(column) });
 		const [from, to]:Vec[] = [-60, 60].map((dx) => [middle.point[0] + dx, middle.point[1]]);
 		const [north, south] = [river.points[0][1], river.points.at(-1)![1]];
 		const isPastEnd = (route:Route):boolean => route.points.some(([, y]) => y < north || y > south);
 		const round = findRoute(plan.routes(), undefined, from, pointGoal(to, 8)) as Route;
 		assert.ok(isPastEnd(round));
-		plan.line({ on: On.Road, from: 'West', to: 'East', points: [middle.neighbors.west, middle.id, middle.neighbors.east].map((id) => plan.getSite(id).point) });
+		plan.line({ kind: 'road', from: 'West', to: 'East', points: [middle.neighbors.west, middle.id, middle.neighbors.east].map((id) => plan.getSite(id).point) });
 		const over = findRoute(plan.routes(), undefined, from, pointGoal(to, 8)) as Route;
 		assert.ok(!isPastEnd(over) && over.cost < round.cost / 2);
 	});

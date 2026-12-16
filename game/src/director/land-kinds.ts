@@ -1,4 +1,4 @@
-import { Border, type LandKind, type LandSurveyOptions } from 'arc-director';
+import { Border, Formation, Travel, type LandKind, type LandSurveyOptions, type LineKind } from 'arc-director';
 import { tileOf } from '../world/decode-glyph-chunk';
 import type { Tile } from '../world/demo-chunk';
 import { BEYOND } from '../world/GlyphTerrain';
@@ -30,8 +30,25 @@ export const LAND_KINDS:{ readonly [kind:string]:DemoLandKind } = {
 	lake: { roughness: 2, help: 'still water', ground: BEYOND.water },
 };
 
+/** How boats travel, among the library's ways of travel (`Travel`). */
+export const BOAT = 'boat';
+
 /** Tiles across a road or a river of the land plan. */
-export const LINE_WIDTH = 3;
+const LINE_WIDTH = 3;
+
+/** The lines a gamemaster may lay between places (`lay`): a road finds a way to walk, a river runs downhill. */
+export const LAND_LINES = {
+	road: { carries: [Travel.Walk], width: LINE_WIDTH, formation: Formation.Walkway, help: 'a road between two places; through a border it makes a gate, across a river a bridge' },
+	river: { carries: [BOAT], stops: [Travel.Walk], width: LINE_WIDTH, formation: Formation.Downhill, help: 'a river from where it rises to where it ends; both ends run on to water or off the land' },
+} satisfies { readonly [kind:string]:LineKind };
+
+/** What a border that is built does, as `zone`'s help says it. */
+const GATED = 'runs round its edge, with gates where roads cross';
 
 /** The land plan of a scene whose gamemaster lays out land. */
-export const DEMO_LAND:LandSurveyOptions = { kinds: LAND_KINDS, borders: ['wall', 'fence', Border.Cliff], factWords: { coast: 'the coast' }, lineWidth: LINE_WIDTH };
+export const DEMO_LAND:LandSurveyOptions = {
+	kinds: LAND_KINDS,
+	lines: LAND_LINES,
+	borders: { wall: { help: GATED }, fence: { help: GATED }, [Border.Cliff]: { help: 'is a sheer step, stairs where roads cross' } },
+	factWords: { coast: 'the coast' },
+};

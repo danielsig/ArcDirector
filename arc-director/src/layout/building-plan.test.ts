@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { fromMiddle, PLAN_GLYPHS, planBuilding, planKind, planShell, planShellRooms, roundWing, type BuildingKind, type BuildingPlan, type Compass, type Wing } from './building-plan.js';
+import { fromMiddle, PLAN_GLYPHS, planBuilding, planKind, planShell, planShellRooms, roundWing, type BuildingKind, type BuildingPlan, type Wing } from './building-plan.js';
 import type { Cell } from './grid.js';
+import type { Compass } from '../world/worldbuilding-types.js';
 import { range, sumBy, uniq } from '../utils/collections.js';
 
 const SIDES:readonly Compass[] = ['north', 'east', 'south', 'west'];

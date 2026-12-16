@@ -22,7 +22,7 @@ import { CAMP } from './camp-scene';
 /** What a gamemaster writes for `CAMP_BRIEF`: the steps `CAMP_BUILD` keeps. */
 const STAGE_ARC = [
 	'zone(Camp, kind=town, at=Shelf, size=tiny)',
-	'road(Meadow, Camp)',
+	'lay(road, Meadow, Camp)',
 	'spawn(Cottage, as=Bunkhouse, in=CampLot1)',
 	'spawn(Cottage, as=Cookhouse, in=CampLot2)',
 	'spawn(Cottage, as=AssayOffice, in=Shelf, roof=hip, roofing=slate)',

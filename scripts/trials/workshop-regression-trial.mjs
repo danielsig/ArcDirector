@@ -440,7 +440,7 @@ const TASKS = {
 	riverTown: {
 		ask: 'Lay out a town by a river, with a road over a bridge to the woods, and build a cottage with three rooms in the town.',
 		right: (w) => w.made.some((step) => step.verb === 'zone' && step.args.kind === 'town') && w.count('water') > 0 && w.count('bridge') > 0 && w.all('Cottage').length > 0,
-		fake: [WORKSHOP_SKILLS.riverTown.example, WORKSHOP_SKILLS.riverTown.example.replace(/\nroad\(.*/, '')],
+		fake: [WORKSHOP_SKILLS.riverTown.example, WORKSHOP_SKILLS.riverTown.example.replace(/\nlay\(road.*/, '')],
 	},
 	characters: {
 		ask: 'Fill this place with five colorful characters, each with a story of their own.',
