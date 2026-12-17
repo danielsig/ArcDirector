@@ -17,12 +17,12 @@ export function homeRoles(count:number):HomeRole[] {
 	return count < 3 ? (['hall', 'bedroom'] as const).slice(0, count) : ['hall', 'kitchen', ...Array<HomeRole>(Math.max(1, count - 3)).fill('bedroom'), ...(count > 3 ? ['storeroom' as const] : [])];
 }
 
-/** How a building looks past its plan: its walls, its roof, and whether it has a chimney. Boards, a thatched gable roof and a chimney when unset. */
+/** How a building looks past its plan: its walls, its roof, and how many chimneys it has. Boards, a thatched gable roof and one chimney when unset. */
 export interface BuildingLook {
 	wall?:WallLook;
 	roof?:RoofStyle;
 	roofShape?:RoofShape;
-	chimney?:boolean;
+	chimneys?:number;
 }
 
 /** A kind of building in the demo: its plan's recipe, what a gamemaster reads of it, and how it looks. */
@@ -40,7 +40,7 @@ export const BUILDING_KINDS = {
 	},
 	Keep: {
 		help: 'a castle\'s stone keep, a great hall with a tower at each back corner and a chapel behind',
-		look: { wall: 'stone', roof: 'slate', roofShape: 'flat', chimney: false },
+		look: { wall: 'stone', roof: 'slate', roofShape: 'flat', chimneys: 0 },
 		recipe: [
 			{ role: 'hall', size: [5, 6, 5, 6] },
 			{ role: 'tower', size: [2, 2, 2, 2], attach: 'hall', side: 'left', align: 'end' },

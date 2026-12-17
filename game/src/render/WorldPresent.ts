@@ -1,4 +1,4 @@
-import { underInk, type GameObject } from '@arc-director/kindling';
+import { underInk, type Camera, type GameObject } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import type { DemoWorld } from '../engine/demo-world';
@@ -17,6 +17,8 @@ const worldPos = new THREE.Vector3();
 const camPos = new THREE.Vector3();
 const camQuat = new THREE.Quaternion();
 const camEuler = new THREE.Euler();
+/** Meters past the camera's sight a chunk's ground stays built, so a camera moving along a chunk's edge does not build it again and again. */
+const GROUND_KEPT_PAST_SIGHT = 8;
 
 /** Chunk, item and glow presentation on Kindling's scene graph. Things present themselves, in their own `lateUpdate`. */
 export class WorldPresent {
@@ -57,7 +59,11 @@ export class WorldPresent {
 		world.native.add(this._outskirts);
 	}
 
-	public syncChunks(world:DemoWorld):void {
+	/**
+	 * The ground, walls, dressing and grass of each loaded chunk within `camera`'s sight (of every loaded one without a
+	 * camera), built again when its tiles change; those of the rest are freed.
+	 */
+	public syncChunks(world:DemoWorld, camera?:Camera):void {
 		if (!sheetReady()) {
 			return;
 		}
@@ -65,9 +71,16 @@ export class WorldPresent {
 			return;
 		}
 		this._liveChunks.clear();
+		const eye = camera?.gameObject.transform.position;
+		const sight = camera?.sight ?? Infinity;
+		const shown:DemoChunk[] = [];
 		for (const chunk of world.terrain.loaded) {
-			this._liveChunks.add(chunk.id);
 			const built = this._chunkMeshes.get(chunk.id);
+			if (eye && chunk.distanceTo(eye.x, eye.z) > sight + (built ? GROUND_KEPT_PAST_SIGHT : 0)) {
+				continue;
+			}
+			this._liveChunks.add(chunk.id);
+			shown.push(chunk);
 			if (built?.userData.revision !== world.terrain.revision(chunk)) {
 				if (built) {
 					this.releaseObject(built);
@@ -83,7 +96,7 @@ export class WorldPresent {
 				this._chunkMeshes.delete(id);
 			}
 		}
-		syncGrassBatch(world.native, world);
+		syncGrassBatch(world.native, world, shown);
 	}
 
 	public sync(world:DemoWorld, camera:THREE.Camera):void {
@@ -92,7 +105,7 @@ export class WorldPresent {
 		this._camera.getWorldPosition(camPos);
 		this._camera.getWorldQuaternion(camQuat);
 		this._camPitch = camEuler.setFromQuaternion(camQuat, 'YXZ').x;
-		const player = world.findByID('Player');
+		const player = world.player;
 		const focus = player ? nearestPickup(player) : null;
 		let focusObj:THREE.Object3D | null = null;
 		for (const go of world.objects) {

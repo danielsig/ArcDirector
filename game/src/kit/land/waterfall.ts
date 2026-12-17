@@ -1,10 +1,26 @@
 import * as THREE from 'three';
+import type { PreviewAnimator } from '@arc-director/kindling';
 import { BoxCollider } from '../../engine/components';
 import { WALL_HEIGHT } from '../../world/constants';
 import { claimFallSlot, getNature, fallFoamMat, fallMistMat, fallSheetMat, markFallLanding, natureReady } from '../../render/nature';
 import { riverRockMat } from '../../render/toon';
 import { spawnProp, type Thing } from '../thing';
 import { WATER_UPPER_Y } from '../../world/terrain-kinds';
+
+/** What a fall's foam animates as in a scene preview: `{ kind, landing }`, where the fall lands in the foam's own frame. */
+export const FALL_LANDING = 'fallLanding';
+
+const landingAt = new THREE.Vector3();
+
+/** Tells the river where the fall whose `foam` this is lands, so it rings there ({@link markFallLanding}). */
+function markLanding(foam:THREE.Object3D):void {
+	const { landing } = foam.userData.animate as { landing:[number, number, number] };
+	const slot = foam.userData.fallSlot as number | undefined ?? (foam.userData.fallSlot = claimFallSlot());
+	markFallLanding(slot, foam.localToWorld(landingAt.fromArray(landing)));
+}
+
+/** A fall ringing the river where it lands in a scene preview, as in play. */
+export const animateFallLanding:PreviewAnimator = (object) => markLanding(object);
 
 const FALL_W = 1.9;
 /** Where the sheet starts: on the surface of the river up on the cliff (a cliff is a wall high), just over its current lines. */
@@ -97,11 +113,8 @@ function createWaterfallMesh():THREE.Group {
 	g.add(foam);
 	// Tell the river where this fall lands every frame (never culled, so rings keep going off-screen).
 	foam.frustumCulled = false;
-	const slot = claimFallSlot();
-	const landing = new THREE.Vector3();
-	foam.onBeforeRender = () => {
-		markFallLanding(slot, g.localToWorld(landing.set(0, 0, landZ + 0.15)));
-	};
+	foam.userData.animate = { kind: FALL_LANDING, landing: [0, 0, landZ + 0.15] };
+	foam.onBeforeRender = () => markLanding(foam);
 	// Spray mist rising from the landing, drawn after the water so it veils the foot of the fall.
 	const mists = 12;
 	const mist = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.3, 1), fallMistMat(), mists);

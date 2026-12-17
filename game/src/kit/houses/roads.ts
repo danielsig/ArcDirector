@@ -1,4 +1,4 @@
-import { boundsOf, distanceXZ, NEIGHBORS4, type Cover, type XZ } from '@arc-director/kindling';
+import { boundsOf, distanceXZ, inBounds, NEIGHBORS4, type Cover, type XZ } from '@arc-director/kindling';
 import { clamp, toMap } from 'arc-director/utils';
 import { CELL_SIZE } from '../../world/constants';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
@@ -222,8 +222,11 @@ export function roadCover(terrain:GlyphTerrain, lines:RoadLine[]):Cover | undefi
 	if (lines.length === 0) {
 		return undefined;
 	}
+	// A line farther from a point than the road's half width and twice its fillet says nothing of it: only those near are measured.
+	const near = lines.map((line) => ({ line, bounds: boundsOf([line.a, line.b], ROAD_HALF_WIDTH + 2 * ROAD_FILLET) }));
+	const linesAt = (x:number, z:number):RoadLine[] => near.flatMap(({ line, bounds }) => (inBounds(bounds, x, z) ? [line] : []));
 	return {
 		bounds: boundsOf(lines.flatMap((l) => [l.a, l.b]), ROAD_HALF_WIDTH + ROAD_FILLET),
-		sample: (x, z) => (terrain.tileAtWorld(x, z)?.def === 'grass' && roadInside(lines, x, z) >= 0 ? ROAD_Y : undefined),
+		sample: (x, z) => (terrain.tileAtWorld(x, z)?.def === 'grass' && roadInside(linesAt(x, z), x, z) >= 0 ? ROAD_Y : undefined),
 	};
 }

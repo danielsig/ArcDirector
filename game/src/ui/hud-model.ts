@@ -10,12 +10,6 @@ import type { StageView } from '../director/ArenaSim';
 import type { SayCatalog } from './say-commands';
 import { CHUNK_SIZE } from '../world/constants';
 
-export type MinimapCell = {
-	def:string;
-	blocked:boolean;
-	height:number;
-};
-
 export type HudItem = {
 	name:string;
 	count:number;
@@ -41,6 +35,8 @@ export type HudSpeech = {
 	x:number;
 	y:number;
 	visible:boolean;
+	/** How much shows, 0 to 1: less the farther from the camera, where the scene's camera fades it, and none behind a wall where it hides it. */
+	fade:number;
 	/** World time the line was shown. 0 when this row has no bubble text. */
 	timestamp:number;
 };
@@ -214,6 +210,8 @@ export type HudSlate = HudThought & {
 	x:number;
 	y:number;
 	visible:boolean;
+	/** How much shows, 0 to 1, as {@link HudSpeech.fade}. */
+	fade:number;
 	/** About to go. */
 	leaving:boolean;
 };
@@ -229,6 +227,8 @@ export type MenuPage = 'game' | 'display' | 'audio' | 'testing' | 'stats';
 
 /** What the game shows: written by the `Hud` component each frame (the chat and the AI log by the director). Vue only reads it. */
 export type HudFrame = {
+	/** The id of the body the player drives now; `''` with none. */
+	playerID:string;
 	hp:number;
 	maxHP:number;
 	gold:number;
@@ -279,8 +279,8 @@ export type HudFrame = {
 		height:number;
 		/** Bumps only when the tile grid is rebuilt — not every frame. */
 		tileRev:number;
-		/** Replaced whole and frozen, so the HUD holds the grid as it is and tracks no cell of it. */
-		cells:readonly MinimapCell[];
+		/** Each tile's color, row by row. Replaced whole and frozen, so the HUD holds the grid as it is and tracks no cell of it. */
+		cells:readonly number[];
 		playerX:number;
 		playerZ:number;
 		playerYaw:number;
@@ -290,6 +290,8 @@ export type HudFrame = {
 /** The HUD's own state: owned by Vue, read and set by `Session`, read by the frame. */
 export type HudUI = {
 	chatOpen:boolean;
+	/** The hero Tab plays next, in a scene with heroes; empty in the rest. */
+	nextHero:string;
 	aiLogOpen:boolean;
 	sayOpen:boolean;
 	sayPeers:string[];
@@ -342,6 +344,7 @@ export type HudView = HudFrame & Readonly<HudUI>;
 
 export function emptyHud():HudModel {
 	return {
+		playerID: '',
 		hp: 5,
 		maxHP: 5,
 		gold: 0,
@@ -388,6 +391,7 @@ export function emptyHud():HudModel {
 			playerYaw: 0,
 		},
 		chatOpen: false,
+		nextHero: '',
 		aiLogOpen: false,
 		sayOpen: false,
 		sayPeers: [],

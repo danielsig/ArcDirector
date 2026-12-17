@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ArcDirector, Border, LandPlan, parseArcText, Registry, showNamingText, type ArcResult, type Dial, type LandLot, type LandSurveyOptions, type Made, type StepArg } from 'arc-director';
 import { range, round, uniq } from 'arc-director/utils';
-import { Named } from '../engine/components';
+import { Bodiless, Named } from '../engine/components';
 import { heldMesh } from '../characters/HeldProps';
 import { forgetMadeDefs, ITEM_DEFS } from '../items/defs';
 import { Container, Item } from '../items/item-components';
@@ -626,11 +626,11 @@ describe('DemoWorldbuilding', () => {
 		const { world, craft } = meadow();
 		const player = new GameObject('Player', 'Player');
 		player.addComponent(Named, { id: 'Player' });
-		const input = player.addComponent(PlayerInput);
+		player.addComponent(PlayerInput);
 		world.add(player);
 		const [meadowGround, water] = [{ ground: 'meadow', height: 0, canStand: true }, { ground: 'water', height: 0, canStand: false }];
 		assert.equal(craft.isReshaped(meadowGround, water, 'Player'), true, 'a player with a body');
-		input.embodied = false;
+		player.addComponent(Bodiless);
 		assert.equal(craft.isReshaped(meadowGround, water, 'Player'), false);
 	});
 

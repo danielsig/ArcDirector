@@ -1,21 +1,10 @@
-import { AudioSource, Component, overInk, type GameObject, type SfxPatch } from '@arc-director/kindling';
+import { AudioSource, Component, overInk, type GameObject } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { Light } from '../../engine/components';
 import { addFlameLight, isInSunlight, isNearLight, torch } from './torch';
 import { disposeFlame, flameSprite } from '../../render/spell-fx';
 import { thingAt, type Thing } from '../thing';
-
-/** How far off a fire is heard crackling (m). */
-const HEAR = 6;
-
-/** A fire burning (a loop): a low roar of flame with a crackle of wood through it. */
-const ROAR:SfxPatch = {
-	gain: 0.15,
-	layers: [
-		{ kind: 'noise', dur: 1, cutoff: 500, gain: 0.4 },
-		{ kind: 'crackle', dur: 1, rate: 25, cutoff: 2200, q: 0.8, gain: 0.9 },
-	],
-};
+import { playFireSound } from '../../audio/fire-sound';
 
 /** How far a fire's light reaches (m). */
 const FIRE_RANGE = 11;
@@ -32,6 +21,7 @@ export function addFireLight(go:GameObject, height:number, opts:Partial<Light>):
  * flickering `Light` over them, unless it burns beside another light or in sunlight ({@link isInSunlight}).
  */
 export class Fire extends Component {
+	public static override restsUnseen = true;
 	public size = 1.1;
 	public height = 0.92;
 	/** Intensity of the light it casts. */
@@ -52,9 +42,7 @@ export class Fire extends Component {
 		overInk(flame.sprite.material);
 		this.gameObject.transform.object3D.add(flame.sprite);
 		this._flame = flame;
-		const sound = this.gameObject.getOrAddComponent(AudioSource);
-		sound.hear = HEAR;
-		sound.loop = ROAR;
+		playFireSound(this.gameObject.getOrAddComponent(AudioSource), this.size);
 	}
 
 	public override update(dt:number):void {

@@ -13,6 +13,7 @@ import { BODY_VERBS, BUILDING_VERB_INSTRUCTIONS, GAME_VERBS } from '../../direct
 import { fightVerbs } from '../../director/fight-verbs';
 import { roomBounds, type NPCSpawnDef } from '../../world/spawn';
 import { STAFF, SWORD, lived, mindsOf, type SceneCharacter, type SceneCharacters } from '../scene';
+import { MORRIGAN, VALERIUS } from '../party-heroes';
 import type { CharacterCtx, SceneGoals, SceneHooks } from '../../director/game-types';
 import { Door } from '../../kit/door/door';
 import { Inscription } from '../../kit/inscription/inscription';
@@ -436,22 +437,14 @@ function forgetTeam(host:GameHost):void {
  * has not the faintest idea, and Morrigan has noticed. Kaelen, the party's archer, is the player.
  */
 export const KNIGHT:SceneCharacter = {
-	id: 'Valerius',
+	...VALERIUS,
 	body: delver('KnightMale', 8, 40.9, 90, { yaw: 0, streams: true, equip: SWORD, moves: ['cleave'] }),
 	mind: {},
 	watchesWritable: false,
-	// A knight by title who fights as a Blade: quick stabs and slices, not slow cleaves.
-	tags: ['Blade'],
-	identity: { role: 'Knight', traits: ['meek', 'brave', 'very strategic', 'soft-spoken', 'terrified of spiders'] },
 	talk: TALK,
 	memories: [
-		{
-			text: 'I am Valerius, a knight twenty years past my prime, and no boaster: the party is the strength, not me. I swore to Morrigan\'s late mother I would keep the girl alive, and I will. I plan much and say it plainly: I think a step ahead, put each friend where they do best, and give the credit to them. When it comes to it, I stand between my friends and whatever comes. Spiders, though: I will not touch a web.',
-			tags: ['backstory', 'Valerius', 'Morrigan', 'spiders'],
-			pinned: true,
-		},
+		...VALERIUS.memories!,
 		...QUEST_MEMORIES,
-		lived((name) => `I held the hand of ${name('Morrigan')}'s mother as she died, and I swore on my sword I would keep her girl alive.`, { loving: 0.8, sad: 0.6 }),
 		lived((name) => `A cave spider as big as a hound dragged my squire Tobin into the dark at Blackmere, and my legs would not move. Every ${name('Cobweb')} brings back his call.`, { afraid: 0.9, sad: 0.7 }),
 		lived((name) => `${name('Seraphine')} sat up with me three nights when the marsh fever took me. A truer friend I never had.`, { loving: 0.5, happy: 0.4 }),
 		lived((name) => `${name('Seraphine')} tucked a sprig of heather into my glove before the Ashford fight. Healers and their herbs: it kept the moths off, I suppose.`, { happy: 0.3 }),
@@ -485,25 +478,16 @@ export const HEALER:SceneCharacter = {
 };
 
 export const WITCH:SceneCharacter = {
-	id: 'Morrigan',
+	...MORRIGAN,
 	body: delver('Witch', 7, 40, 50, { yaw: 0, streams: true, equip: STAFF }),
 	mind: {},
 	watchesWritable: false,
-	tags: ['Witch'],
-	identity: { role: 'Witch', traits: ['brilliant', 'cocky', 'sharp-tongued', 'loves riddles', 'braver than she feels', 'hates the very sight of cobwebs'] },
 	talk: TALK,
 	memories: [
-		{
-			text: 'I am Morrigan, a fire witch, nineteen and the cleverest person in any room, as I like to remind Valerius. My hex is witchfire. I adore riddles. I tease Valerius about spiders, but I would walk into fire for him and Seraphine. I keep my distance in a fight and burn things from behind Valerius.',
-			tags: ['backstory', 'Morrigan', 'hex', 'riddle'],
-			pinned: true,
-		},
+		...MORRIGAN.memories!,
 		SUCCESSION,
 		...QUEST_MEMORIES,
-		lived('My mother taught me witchfire by candlelight, the winter before the sickness took her.', { sad: 0.6, loving: 0.8 }),
-		lived((name) => `${name('Valerius')} once fled from a spider the size of a coin, and I will never let him forget it.`, { happy: 0.8, loving: 0.4 }),
 		lived((name) => `${name('Seraphine')} hums louder whenever ${name('Valerius')} walks past. She is sweet on him, and the great oaf has not noticed a thing.`, { happy: 0.6 }),
-		lived('I burned down the old library at Vell showing off a hex. Nobody knows it was me.', { sad: 0.6, stressed: 0.6 }),
 		lived((name) => `${name('Player')} shot an apple off my head on a dare, and I never told anyone my knees were shaking.`, { stressed: 0.6, happy: 0.6 }),
 	],
 	// No GUARD: protect pulled her into the melee, behind Valerius. She hexes from where she stands.

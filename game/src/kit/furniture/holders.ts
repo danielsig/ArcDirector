@@ -3,7 +3,7 @@ import type { NamingText, Transfer } from 'arc-director';
 import { CharacterPose } from '../../characters/CharacterPose';
 import { Seated } from '../../characters/Seated';
 import { findObject, nameList } from '../../director/names';
-import { idOf, Lock } from '../../engine/components';
+import { HumanBody, idOf, Lock } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
 import { Interior } from '../houses/interior';
 import { Furniture, occupantNames } from './furniture';
@@ -14,7 +14,7 @@ export const SLEEP_SECONDS = 300;
 /** The body a move gets in or out of a holder: the character it moves, where its thing is one. */
 export function bodyOf(world:DemoWorld, move:Transfer<GameObject>):GameObject | undefined {
 	const body = findObject(world, move.thing);
-	return body?.getComponent(Seated) ? body : undefined;
+	return body?.getComponent(HumanBody) ? body : undefined;
 }
 
 /** The id of the `Furniture` that `id`'s body rests on, if it does: what holds it (`WorldTransfers.getHolder`). */
@@ -25,10 +25,13 @@ export function bodyHolder(world:DemoWorld, id:string):string | undefined {
 }
 
 /**
- * Why `body` may not get in or out by `move`: into what is no `Furniture` (a house is gone into on foot), a full one,
- * or a locked one; a gamemaster's `move` opens any lock.
+ * Why `body` may not get in or out by `move`: it is a body nothing seats (a beast), or into what is no `Furniture` (a
+ * house is gone into on foot), a full one, or a locked one; a gamemaster's `move` opens any lock.
  */
 export function holdRefusal(body:GameObject, move:Transfer<GameObject>):NamingText | undefined {
+	if (!body.getComponent(Seated)) {
+		return (name) => `${name(idOf(body))} cannot get in or out of things`;
+	}
 	const { to } = move;
 	const furniture = to?.getComponent(Furniture);
 	if (to && !furniture) {
@@ -44,7 +47,8 @@ export function holdRefusal(body:GameObject, move:Transfer<GameObject>):NamingTe
 
 /**
  * `body` into the holder `move` takes it to, or out of the one it is in: in a posture the verb picks (a rod out to
- * `fish`), a bed's sleeper waking after {@link SLEEP_SECONDS}. Its undo puts it back as it was.
+ * `fish`), a bed's sleeper waking after {@link SLEEP_SECONDS}. Its undo puts it back as it was. Only a body
+ * {@link holdRefusal} lets by.
  */
 export function hold(body:GameObject, move:Transfer<GameObject>):()=>void {
 	const seated = body.getComponent(Seated)!;

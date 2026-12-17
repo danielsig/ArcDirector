@@ -2,7 +2,6 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { MINIMAP_SIZE, type HudModel } from './hud-model';
 import { CHUNK_SIZE } from '../world/constants';
-import { tileFill } from '../world/tile-fill';
 
 const props = defineProps<{
 	hud:HudModel;
@@ -43,8 +42,7 @@ function paint():void {
 	const cells = m.cells;
 	const cols = Math.max(1, m.width);
 	for (let i = 0; i < cells.length; i++) {
-		const c = cells[i];
-		ctx.fillStyle = `#${tileFill(c.def, c.blocked, c.height).toString(16).padStart(6, '0')}`;
+		ctx.fillStyle = `#${cells[i]!.toString(16).padStart(6, '0')}`;
 		ctx.fillRect((i % cols) * cell, Math.floor(i / cols) * cell, cell, cell);
 	}
 }

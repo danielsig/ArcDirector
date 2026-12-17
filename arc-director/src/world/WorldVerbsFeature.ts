@@ -120,8 +120,8 @@ export class WorldVerbsFeature<TCtx = unknown> extends Feature<TCtx> {
 			return open && (inSight ?? director.getFeature(SightFeature)?.sees(viewerID, holderID) ?? inLineOfSight(world, viewerID, holderID));
 		}
 		const thief = director.character(viewerID);
-		const steals = !!thief && [thief, thief.collective].some((runner) => runner?.activeVerbs().has('steal'));
-		return steals && distance !== undefined && distance <= reachOf(world, viewer, 'steal');
+		// Reach first: whether its kit has `steal` is the dearer ask, and matters only for whom it could reach.
+		return !!thief && distance !== undefined && distance <= reachOf(world, viewer, 'steal') && [thief, thief.collective].some((runner) => runner?.activeVerbs().has('steal'));
 	}
 
 	/** The host's watch kernels from character `id`'s context, unnamed; none without either. */

@@ -6,7 +6,7 @@ const CANAL_FLOW = { x: 1, z: 0 };
 
 /** A shop's door: open all day, no key, named after the shop. A shop keeps no hearth, so no chimney. */
 function shopDoor(roof?:EntityLegend['roof'], flipped = false):EntityLegend {
-	return { kind: 'entity', def: flipped ? 'door_flipped' : 'door', axis: 'z', over: 'P', locked: false, open: true, roof, chimney: false };
+	return { kind: 'entity', def: flipped ? 'door_flipped' : 'door', axis: 'z', over: 'P', locked: false, open: true, roof, chimneys: 0 };
 }
 
 /** A prop standing on a shop's floorboards. */
@@ -40,22 +40,22 @@ export const MARKETPLACE_LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } 
 	'u': { kind: 'entity', def: 'wall_torch', over: 'P' },
 	'*': { kind: 'entity', def: 'tree', over: '"' },
 	'@': { kind: 'entity', def: 'player_start' },
-	/** The stalls: their wares spill out beside them. */
-	a: postLegend('BakerStall', [
+	/** The stalls: their wares spill out beside them; the baker's and the potter's hang a banner of their sign. */
+	a: { ...postLegend('BakerStall', [
 		{ prop: 'sacks', right: -1.35, forward: -0.1, yaw: 0.3 },
 		{ prop: 'barrel', right: 1.25, forward: -0.25 },
 		{ prop: 'crate', right: 1.3, forward: 0.4, yaw: 0.2 },
-	]),
+	]), banner: 'loaf' },
 	b: postLegend('WeaverStall', [
 		{ prop: 'basket', right: -1.25, forward: 0.2 },
 		{ prop: 'crate', right: 1.3, forward: -0.1, yaw: -0.15 },
 	]),
-	c: postLegend('PotterStall', [
+	c: { ...postLegend('PotterStall', [
 		{ prop: 'pots', right: -1.45, forward: 0.05, yaw: 0.4 },
 		{ prop: 'urn', right: -1.2, forward: -0.75 },
 		{ prop: 'urn', right: 1.2, forward: -0.35, yaw: 1.2 },
 		{ prop: 'pots', right: 1.5, forward: 0.45, yaw: 2.2 },
-	]),
+	]), banner: 'pot' },
 	d: postLegend('CutlerStall', [
 		{ prop: 'weaponRack', right: 1.45, forward: -0.15, yaw: -Math.PI / 2 },
 		{ prop: 'crate', right: -1.3, forward: -0.05 },

@@ -9,7 +9,7 @@ const props = defineProps<{
 }>();
 const live = usePrefs();
 
-type KeyHint = { key:string; label:string; when:(hud:HudModel) => boolean };
+type KeyHint = { key:string; label:string | ((hud:HudModel) => string); when:(hud:HudModel) => boolean };
 
 /** Nothing else has the keys: no prompt, menu or guide open. */
 const calm = (h:HudModel):boolean => !h.sayOpen && !h.menuOpen && !h.guideOpen;
@@ -17,13 +17,15 @@ const calm = (h:HudModel):boolean => !h.sayOpen && !h.menuOpen && !h.guideOpen;
 /** Every key hint the strip can show, in order. Adding a hint is one line. */
 const HINTS:KeyHint[] = [
 	{ key: 'Enter', label: 'Talk', when: (h) => live.player !== 'camera' && calm(h) },
-	{ key: 'Tab', label: 'Chat', when: (h) => live.player === 'camera' && calm(h) },
+	{ key: 'C', label: 'Chat', when: (h) => live.player === 'camera' && calm(h) },
+	{ key: 'Tab', label: (h) => `Play ${h.nextHero}`, when: (h) => !!h.nextHero && calm(h) },
+	{ key: 'H', label: 'Put away', when: (h) => (!!h.heldLeft || !!h.heldRight) && calm(h) },
 	{ key: 'Esc', label: 'Close', when: (h) => h.sayOpen },
 	{ key: 'Esc', label: 'Free cursor', when: (h) => h.pointerLocked && !h.sayOpen },
 ];
 
 // Keyboard hints mean nothing on touch.
-const shown = computed(() => (props.hud.touch ? [] : HINTS.filter((hint) => hint.when(props.hud))));
+const shown = computed(() => (props.hud.touch ? [] : HINTS.filter((hint) => hint.when(props.hud)).map(({ key, label }) => ({ key, label: typeof label === 'string' ? label : label(props.hud) }))));
 const signature = computed(() => shown.value.map((hint) => hint.label).join('|'));
 
 // Bumped whenever the hints change, so the strip remounts and its fade (in, then dim) starts over.

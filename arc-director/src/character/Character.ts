@@ -159,13 +159,14 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * it ran, or, to `append`, after it (`ArcRunner.append`). The program it runs already goes on as it is, however it
 	 * was worded this time; orders that run beside what it does, or after it, leave the orders it is under standing.
 	 * `from`: the runner that gives them, when it is not its collective: they read what that one keeps (`let`), its own
-	 * values winning a field both have, and nothing else it runs does. How they end: what `arc` came to as it ran.
+	 * values winning a field both have, and nothing else it runs does. Its routine is no program to add to: orders replace
+	 * it, but for what runs beside it. How they end: what `arc` came to as it ran.
 	 */
 	public obey(arc:Arc, append = false, from?:ArcRunner<TCtx>):Promise<ArcResult> {
 		if (this.runs(arc)) {
 			return this.orders ?? Promise.resolve({ status: 'ok', verb: arc[0]?.verb ?? '' });
 		}
-		const joins = this.liveArc && (append || this.takesNoBody(arc));
+		const joins = this.liveArc && ((append && !this.isOnRoutine) || this.takesNoBody(arc));
 		// Its own copy: what is appended to it later is not appended to another's.
 		const orders = this.enact(structuredClone(arc), undefined, from && { from: from.id }, append ? Meet.Append : Meet.Merge);
 		if (joins) {

@@ -15,6 +15,8 @@ export const PALETTE = {
 	floor: 0x857d70,
 	iron: 0x3a3a42,
 	dirt: 0xc48a4e,
+	/** Bare earth trodden flat. */
+	bareEarth: 0x8a6a46,
 	/** Riverbank earth: tints the gray wet-sand picture brown. */
 	earth: 0xf0d2b0,
 	leaf: 0x2f6e2e,
@@ -23,6 +25,9 @@ export const PALETTE = {
 	flower: 0xd64545,
 	flowerGold: 0xe6c14a,
 	linen: 0xd9c7a2,
+	/** Lime plaster between a half-timbered wall's beams, and the beams. */
+	plaster: 0xe6d3a3,
+	timber: 0x5a3a20,
 } as const;
 
 const shared = new Map<string, ToonMaterial>();
@@ -82,7 +87,7 @@ export function slateMat():ToonMaterial {
 const STONE_WALL:ToonMaterialParameters = {
 	color: PALETTE.wall,
 	pattern: 'brick',
-	// One course per stair step (TILE_HEIGHT / 4); WALL_HEIGHT is 14 courses.
+	// One course per stair step (TILE_HEIGHT / 4); WALL_HEIGHT is 14 courses, HOUSE_WALL_HEIGHT 17.
 	patternScale: TILE_HEIGHT / 4,
 	// One row per stair tread (CELL_SIZE / 4).
 	topScale: CELL_SIZE / 4,
@@ -94,6 +99,11 @@ const STONE_WALL:ToonMaterialParameters = {
 /** Masonry: bricks on sides, the same bricks laid flat on tops. */
 export function stoneWallMat():ToonMaterial {
 	return remember('stoneWall', STONE_WALL);
+}
+
+/** Lime plaster: the fill of a half-timbered wall. Shared; do not tint. */
+export function plasterMat():ToonMaterial {
+	return remember('plaster', { color: PALETTE.plaster, sideDark: 0.35, shadowSide: THREE.FrontSide });
 }
 
 /** Masonry aglow with moonlight, as inside a window open to the night. */
@@ -242,6 +252,18 @@ export function beachMat():ToonMaterial {
 			diffuseColor *= texture2D(map, vec2(beachUv.x, 1.0 - 0.5 * abs(fract(beachUv.y) * 2.0 - 1.0)));`);
 	});
 	return mat;
+}
+
+/** Bare earth: the lawn's patches in brown. No ink, like the lawn. */
+export function bareEarthMat():ToonMaterial {
+	return remember('bareEarth', {
+		color: PALETTE.bareEarth,
+		pattern: 'meadow',
+		...MEADOW,
+		sideDark: 0.5,
+		shadowSide: THREE.FrontSide,
+		outline: false,
+	});
 }
 
 /** Lawn: painted patches and blade strokes, no texture. No ink: grass edges are soft. */

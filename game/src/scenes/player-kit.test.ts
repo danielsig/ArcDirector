@@ -3,7 +3,8 @@ import { describe, it } from 'node:test';
 import { ArcDirector } from 'arc-director';
 import { GameHost } from '../director/adapter';
 import { DemoWorld } from '../engine/demo-world';
-import { MENU_SCENES, SCENES } from './scene-registry';
+import { SCENES } from './scene-registry';
+import { WORKSHOP } from './workshop/workshop-scene';
 
 describe('the player', () => {
 	for (const scene of Object.values(SCENES)) {
@@ -16,9 +17,9 @@ describe('the player', () => {
 			const verbs = host.arc!.character('Player')?.activeVerbs();
 			const lacks = ['say', 'go_to', 'emote', 'pick_up', 'drop', 'use', 'give', 'offer', 'examine'].filter((verb) => !verbs?.has(verb));
 			assert.deepEqual(lacks, []);
-			assert.ok(MENU_SCENES.includes(scene) || ['equip', 'unequip', 'sit', 'sleep', 'close', 'read', 'fish'].every((verb) => verbs!.has(verb)), 'and lives in what the workshop builds');
+			assert.ok(scene !== WORKSHOP || ['equip', 'unequip', 'sit', 'sleep', 'close', 'read', 'fish'].every((verb) => verbs!.has(verb)), 'and lives in what the workshop builds');
 			const people = host.arc!.defaultKit;
-			assert.ok(scene.id !== 'workshop' || (typeof people === 'object' && ['sit', 'sleep'].every((verb) => people.verbs.includes(verb))), 'as do the people there');
+			assert.ok(scene !== WORKSHOP || (typeof people === 'object' && ['sit', 'sleep'].every((verb) => people.verbs.includes(verb))), 'as do the people there');
 		});
 	}
 });

@@ -140,7 +140,16 @@ export function itemInHeldSlot(character:GameObject, item:ItemInstance):boolean 
 		|| slotItem(human, 'hands.right.held') === item;
 }
 
-/** Puts `item` back from hand, or takes it from the bags in hand. Says what happened. */
+/** The hand `item` belongs in: a weapon's right where it may go there, else the first hand its slots list (a torch's or shield's left). */
+function naturalHand(item:ItemInstance):BodySlot | undefined {
+	const slots = legalSlots(item);
+	return item.Weapon && slots.includes('hands.right.held') ? 'hands.right.held' : slots.find((slot) => HELD_SLOTS.includes(slot));
+}
+
+/**
+ * Puts `item` back from hand, or takes it from the bags into the hand it belongs in, putting away what that hand held.
+ * So toggling an item twice always leaves that hand empty. Says what happened.
+ */
 export function toggleHeld(character:GameObject, item:ItemInstance, world:DemoWorld):string {
 	const human = character.getComponent(HumanBody);
 	const held = HELD_SLOTS.find((slot) => human && slotItem(human, slot) === item);
@@ -150,11 +159,24 @@ export function toggleHeld(character:GameObject, item:ItemInstance, world:DemoWo
 	}
 	// Out of the bags first: what it replaces may need the room.
 	removeFromBags(character, item);
-	const err = equipItem(character, item, world);
+	const err = equipItem(character, item, world, naturalHand(item));
 	if (err) {
 		displace(character, item, world);
 	}
 	return err ?? `equipped ${item.name}`;
+}
+
+/** Puts away whatever `character` holds, in either hand. Says what happened. */
+export function putAwayHeld(character:GameObject, world:DemoWorld):string {
+	const human = character.getComponent(HumanBody);
+	const held = HELD_SLOTS.filter((slot) => human && slotItem(human, slot));
+	if (held.length === 0) {
+		return 'empty hands';
+	}
+	for (const slot of held) {
+		unequipSlot(character, slot, world);
+	}
+	return 'put everything away';
 }
 
 export function swapHeldHands(character:GameObject):string {

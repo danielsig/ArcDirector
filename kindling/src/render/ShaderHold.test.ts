@@ -9,10 +9,12 @@ function fakeHold():{ hold:ShaderHold; built:THREE.Material[]; ready:Set<THREE.M
 	const ready = new Set<THREE.Material>();
 	const programs = new Map<THREE.Material, BuildingProgram>();
 	const hold = new ShaderHold(
-		(object) => {
-			const material = (object as THREE.Mesh).material as THREE.Material;
-			built.push(material);
-			programs.set(material, { isReady: () => ready.has(material) } as BuildingProgram);
+		(objects) => {
+			for (const object of objects) {
+				const material = (object as THREE.Mesh).material as THREE.Material;
+				built.push(material);
+				programs.set(material, { isReady: () => ready.has(material) } as BuildingProgram);
+			}
 		},
 		(material) => programs.get(material),
 	);
@@ -57,10 +59,12 @@ describe('ShaderHold', () => {
 		const built:string[] = [];
 		const programs = new Map<THREE.Material, BuildingProgram>();
 		const hold = new ShaderHold(
-			(object) => {
-				const material = (object as THREE.Mesh).material as THREE.Material;
-				built.push(`${(object as THREE.InstancedMesh).isInstancedMesh ? 'instanced' : 'plain'} v${material.version}`);
-				programs.set(material, { isReady: () => true } as BuildingProgram);
+			(objects) => {
+				for (const object of objects) {
+					const material = (object as THREE.Mesh).material as THREE.Material;
+					built.push(`${(object as THREE.InstancedMesh).isInstancedMesh ? 'instanced' : 'plain'} v${material.version}`);
+					programs.set(material, { isReady: () => true } as BuildingProgram);
+				}
 			},
 			(material) => programs.get(material),
 		);
@@ -73,6 +77,38 @@ describe('ShaderHold', () => {
 		hold.update(scene);
 		hold.update(scene);
 		assert.deepEqual(built, ['instanced v0', 'plain v0', 'instanced v1', 'plain v1']);
+	});
+
+	it('builds all that arrives in one frame in one build, and a material drawn two ways one way a frame', () => {
+		const scene = new THREE.Scene();
+		const builds:string[][] = [];
+		const programs = new Map<THREE.Material, BuildingProgram>();
+		const hold = new ShaderHold(
+			(objects) => {
+				builds.push(objects.map((object) => object.name));
+				for (const object of objects) {
+					programs.set((object as THREE.Mesh).material as THREE.Material, { isReady: () => true } as BuildingProgram);
+				}
+			},
+			(material) => programs.get(material),
+		);
+		const stone = new THREE.MeshStandardMaterial();
+		const add = (name:string, mesh:THREE.Mesh):THREE.Mesh => {
+			mesh.name = name;
+			scene.add(mesh);
+			return mesh;
+		};
+		add('wall', new THREE.Mesh(new THREE.BoxGeometry(), stone));
+		add('tower', new THREE.Mesh(new THREE.BoxGeometry(), stone));
+		add('roof', new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+		const paving = add('paving', new THREE.InstancedMesh(new THREE.BoxGeometry(), stone, 4));
+		hold.update(scene);
+		assert.deepEqual(builds, [['wall', 'roof']]);
+		assert.equal(paving.visible, false, 'drawn another way, it waits its turn');
+		hold.update(scene);
+		hold.update(scene);
+		assert.deepEqual(builds, [['wall', 'roof'], ['paving']]);
+		assert.equal(paving.visible, true);
 	});
 
 	it('never lets a frame draw a shader still building, however things arrive', () => {

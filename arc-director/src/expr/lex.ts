@@ -66,6 +66,9 @@ const WORDS:{ [word:string]:TokKind } = {
 /** Tokens a value ends with: after one `/` divides, and anywhere else it opens a regex literal, as in JavaScript. */
 const VALUE_ENDS = new Set<TokKind>(['num', 'str', 'ident', 'true', 'false', 'null', 'undefined', 'rp', 'rb']);
 
+/** A character a value may start with: after a name, a `*` before one multiplies. */
+const VALUE_STARTS = /[\w$"'([{.!+\-/]/;
+
 /** A regex literal on one line, `/^Fire/i`: its pattern. Its flags are read and dropped: patterns ignore case. */
 const REGEX = /^\/((?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+)\/[a-z]*/;
 
@@ -174,12 +177,18 @@ export function lexAt(src:string, i:number, after?:TokKind):Tok {
 		const seconds = Object.hasOwn(DURATION, unit) ? DURATION[unit] : undefined;
 		return seconds === undefined ? tok('num', raw, i, Number(raw)) : tok('num', raw + unit, i + unit.length, Number(raw) * seconds);
 	}
-	if (/[A-Za-z_$]/.test(c)) {
+	// A model copies the stars sight puts round a name (`*Loom*`, `*Loom`): a `*` touching a name where it cannot multiply is not read.
+	const starred = c === '*' && !(after && VALUE_ENDS.has(after)) && /[A-Za-z_$]/.test(src[i + 1] ?? '');
+	if (/[A-Za-z_$]/.test(c) || starred) {
+		const from = starred ? i + 1 : i;
+		i = from;
 		while (i < src.length && /[A-Za-z0-9_$]/.test(src[i])) {
 			i += 1;
 		}
-		const raw = src.slice(start, i);
-		return tok(Object.hasOwn(WORDS, raw) ? WORDS[raw] : LOOSE_WORDS[raw.toLowerCase()] ?? 'ident', raw, i);
+		const raw = src.slice(from, i);
+		const kind = Object.hasOwn(WORDS, raw) ? WORDS[raw] : LOOSE_WORDS[raw.toLowerCase()] ?? 'ident';
+		const isStarredAfter = kind === 'ident' && src[i] === '*' && !VALUE_STARTS.test(src.slice(i + 1).trimStart().charAt(0));
+		return tok(kind, raw, isStarredAfter ? i + 1 : i);
 	}
 	return tok(SINGLE[c] ?? 'bad', c, i + 1);
 }

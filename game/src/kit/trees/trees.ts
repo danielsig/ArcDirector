@@ -265,16 +265,19 @@ interface Built {
 }
 let built:Built | null = null;
 
+/** How far trees sway in the wind ({@link windSway}). */
+export const TREE_SWAY = 0.01;
+
 function build():Built {
 	const bark = new ToonMaterial({ color: BARK, rim: 0.1 });
-	windSway(bark, 0.01);
+	windSway(bark, TREE_SWAY);
 	const leaves = new ToonMaterial({
 		vertexColors: true,
 		bands: [0.5, 0.8, 1],
 		shade: 0xa9c4e8,
 		rim: 0.22,
 	});
-	windSway(leaves, 0.01);
+	windSway(leaves, TREE_SWAY);
 	const oak:TreePart[][] = [];
 	for (let v = 0; v < TREE_VARIANTS; v++) {
 		oak.push([{ geom: oakTrunk(v + 1), mat: bark }, { geom: oakCanopy(v + 1), mat: leaves }]);
@@ -304,6 +307,34 @@ export function treeParts(kind:TreeKind, variant:number, age = 1, isFelled = fal
 	}
 	const set = kind === 'oak' ? built.oak : built.pine[Math.round(THREE.MathUtils.lerp(PINE_TIERS.sapling, PINE_TIERS.grown, age))]!;
 	return set[((variant % set.length) + set.length) % set.length]!;
+}
+
+/** Meters from the camera to the middle of a patch of trees past which it is drawn as from afar. */
+const DISTANT_TREES = 24;
+/** Share of {@link DISTANT_TREES} the camera goes past it before a patch changes how it is drawn, so it does not flicker. */
+const DISTANT_SLACK = 0.1;
+
+/**
+ * A patch of trees in `parent` around `middle` (world): drawn by `near` while the camera is within
+ * {@link DISTANT_TREES} m of `middle`, else by `far` ({@link distantTreeParts}, {@link farCrown}). Each draws in world
+ * coordinates into the level it is handed.
+ */
+export function addTreePatch(parent:THREE.Object3D, middle:THREE.Vector3, near:(level:THREE.Object3D)=>void, far:(level:THREE.Object3D)=>void):void {
+	const lod = new THREE.LOD();
+	lod.position.copy(middle);
+	[near, far].forEach((draw, i) => {
+		const level = new THREE.Group();
+		level.position.copy(middle).negate();
+		draw(level);
+		lod.addLevel(level, i * DISTANT_TREES, DISTANT_SLACK);
+	});
+	parent.add(lod);
+}
+
+/** The parts of `treeParts`' tree as it is drawn from afar: an oak's crown is its {@link farCrown}, the rest as near. */
+export function distantTreeParts(kind:TreeKind, variant:number, age = 1, isFelled = false):TreePart[] {
+	const parts = treeParts(kind, variant, age, isFelled);
+	return kind === 'oak' && !isFelled ? [parts[0]!, farCrown(variant)] : parts;
 }
 
 /** A sapling's width and height against a full-grown tree's: slender sooner than short, a pine shorter for its fewer tiers too. */

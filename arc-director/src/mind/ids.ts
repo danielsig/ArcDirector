@@ -73,8 +73,8 @@ export function mapArc(arc:Arc, verbs:VerbRegistry, map:WordMap):Arc {
 
 function mapArg(kind:string, value:string, map:WordMap):string {
 	if (kind === 'id') {
-		// A model copies the stars of the prompt's `*starred*` names: `*SealedDoor*` is SealedDoor.
-		const word = value.trim().replace(/^\*+([^*]+)\*+$/, '$1');
+		// A model copies the stars of the prompt's `*starred*` names: `*SealedDoor*` and `*SealedDoor` are SealedDoor.
+		const word = value.trim().replace(/^\*+(?=[^*])|(?<=[^*])\*+$/g, '');
 		const whole = map(word);
 		return whole !== word || word !== value.trim() ? whole : mapExpr(value, map);
 	}

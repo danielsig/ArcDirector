@@ -16,10 +16,33 @@ import type { Vec3 } from './Transform.js';
 import type { Constructor, TerrainType, WorldType } from './core-types.js';
 
 const NONE:readonly GameObject[] = [];
+
+/** An object as `World.reindex` last found it: its collider, its position and tile, and, while its collider is enabled, the footprint it was placed with and whether it stops bodies. */
+interface Indexed {
+	col:BoxCollider | undefined;
+	x:number;
+	z:number;
+	tile:number | undefined;
+	sizeX:number | undefined;
+	sizeZ:number | undefined;
+	pad:number | undefined;
+	shape:BoxCollider['shape'] | undefined;
+	isSolid:boolean | undefined;
+}
 const pos = new THREE.Vector3();
 
 export class World {
 	public readonly objects:GameObject[] = [];
+	/**
+	 * Counts each change to what this world holds: an object joining or leaving, a component added to one of its objects
+	 * or removed. What is listed by component (each frame hook's) is listed again once it has moved on.
+	 */
+	public structure = 0;
+	/**
+	 * Counts each `reindex` that found something moved, joined or gone: what was worked out from where things stand
+	 * (`blocker`, `linecast`, `forEachNear`) holds until it has moved on.
+	 */
+	public placement = 0;
 	/** Game seconds this world has run: `Game.tick` moves it on, and only while not paused. */
 	public time = 0;
 	/** Game seconds the last frame moved {@link time} on. */
@@ -44,8 +67,15 @@ export class World {
 	private readonly _doomed:GameObject[] = [];
 	/** Calls waiting on game time, soonest first. */
 	private _timers:{ at:number; fn:()=>void }[] = [];
+	/** The components {@link forEachComponent} was asked for, by type, as of the `structure` they were listed at. */
+	private _listed = { structure: -1, byType: new Map<Constructor<Component>, Component[]>() };
+	/** The first object of each id, as of the `structure` they were listed at. */
+	private _byID = { structure: -1, first: new Map<string, GameObject>() };
 	/** Spatial hash: objects by the tile under their position, as of the last `reindex`. */
 	private _tiles = new Map<number, GameObject[]>();
+	/** How the last `reindex` found each of `objects`, in their order, and the `structure` and tile size the spatial hash was last listed whole for. */
+	private _indexed:Indexed[] = [];
+	private _indexedFor = { structure: -1, tileSize: 0 };
 
 	public add(go:GameObject):GameObject {
 		if (go.world && go.world !== this) {
@@ -56,7 +86,7 @@ export class World {
 			return go;
 		}
 		this.registerTree(go);
-		if (!go.parent) {
+		if (!go.parent && go.isInSight) {
 			this.native.add(go.transform.object3D);
 		}
 		go.awakeAll();
@@ -98,6 +128,7 @@ export class World {
 		const i = this.objects.indexOf(go);
 		if (i >= 0) {
 			this.objects.splice(i, 1);
+			this.structure += 1;
 		}
 		go.world = undefined;
 		for (const child of go.children) {
@@ -163,26 +194,50 @@ export class World {
 		}
 	}
 
+	/** The first of `objects` with that id. */
 	public findByID(id:string):GameObject | undefined {
-		for (const go of this.objects) {
-			if (go.id === id) {
-				return go;
+		if (this._byID.structure !== this.structure) {
+			this._byID = { structure: this.structure, first: new Map() };
+			for (const go of this.objects) {
+				if (!this._byID.first.has(go.id)) {
+					this._byID.first.set(go.id, go);
+				}
 			}
 		}
-		return undefined;
+		const listed = this._byID.first.get(id);
+		// An object given another id since they were listed is found by looking through them all.
+		return listed?.id === id ? listed : this.objects.find((go) => go.id === id);
 	}
 
-	/** Calls `fn` with each object's enabled `ctor` component. */
+	/** Calls `fn` with each object's enabled `ctor` component, those of the objects here as it starts. */
 	public forEachComponent<T extends Component>(
 		ctor:Constructor<T>,
 		fn:(c:T, go:GameObject)=>void,
 	):void {
-		for (const go of this.objects) {
-			const c = go.getComponent(ctor);
-			if (c?.enabled) {
-				fn(c, go);
+		for (const c of this.componentsOf(ctor)) {
+			if (c.enabled && c.gameObject.world === this) {
+				fn(c, c.gameObject);
 			}
 		}
+	}
+
+	/** Each object's `ctor` component, in the objects' order: listed once per type, and again when {@link structure} has moved on. */
+	private componentsOf<T extends Component>(ctor:Constructor<T>):readonly T[] {
+		if (this._listed.structure !== this.structure) {
+			this._listed = { structure: this.structure, byType: new Map() };
+		}
+		let list = this._listed.byType.get(ctor) as T[] | undefined;
+		if (!list) {
+			list = [];
+			for (const go of this.objects) {
+				const c = go.getComponent(ctor);
+				if (c) {
+					list.push(c);
+				}
+			}
+			this._listed.byType.set(ctor, list);
+		}
+		return list;
 	}
 
 	/** Objects whose position is in tile `(tx, tz)`. Tiles are `tileSize` (1 when 0). */
@@ -226,33 +281,56 @@ export class World {
 		return linecast(this, from, to, opts);
 	}
 
-	/** Updates the spatial hash and moves each collider that crossed into other tiles in `colliderGrid`. Physics calls this after moving bodies and resolving collisions.
+	/** Updates the spatial hash and `colliderGrid` for each object that moved or whose collider changed size since the last call (every object, once one has joined or left). Physics calls this after moving bodies and resolving collisions.
 	 * If you've moved things around and need functions such as {@link objectsInTile} or {@link forEachNear}
 	 * to use updated positions without waiting for the next step, call this beforehand.
 	*/
 	public reindex():void {
 		const size = this.terrain.tileSize || 1;
-		this._tiles = new Map();
-		for (const go of this.objects) {
-			const col = go.getComponent(BoxCollider);
-			if (col?.enabled) {
-				this.colliderGrid.place(col);
-			}
+		// Objects came or went, or the tiles changed size: every tile is listed anew. Else only what moved is moved.
+		let isChanged = false;
+		if (this._indexedFor.structure !== this.structure || this._indexedFor.tileSize !== size) {
+			isChanged = true;
+			this._indexedFor = { structure: this.structure, tileSize: size };
+			this._tiles = new Map();
+			this._indexed = this.objects.map((go) => ({ col: go.getComponent(BoxCollider), x: NaN, z: NaN, tile: undefined, sizeX: undefined, sizeZ: undefined, pad: undefined, shape: undefined, isSolid: undefined }));
+		}
+		for (let i = 0; i < this.objects.length; i++) {
+			const go = this.objects[i]!;
+			const at = this._indexed[i]!;
 			const p = go.transform.worldPositionVec(pos);
-			const key = gridKey(Math.floor(p.x / size), Math.floor(p.z / size));
-			const tile = this._tiles.get(key);
-			if (tile) {
-				tile.push(go);
+			const footprint = at.col?.enabled ? at.col : undefined;
+			const isSolid = footprint && footprint.solid && !footprint.isTrigger;
+			if (at.x === p.x && at.z === p.z && at.sizeX === footprint?.size.x && at.sizeZ === footprint?.size.z && at.pad === footprint?.pad && at.shape === footprint?.shape && at.isSolid === isSolid) {
+				continue;
 			}
-			else {
-				this._tiles.set(key, [go]);
+			isChanged = true;
+			if (footprint) {
+				this.colliderGrid.place(footprint);
 			}
+			const tile = gridKey(Math.floor(p.x / size), Math.floor(p.z / size));
+			if (at.tile !== tile) {
+				const left = at.tile === undefined ? undefined : this._tiles.get(at.tile);
+				left?.splice(left.indexOf(go), 1);
+				const entered = this._tiles.get(tile);
+				if (entered) {
+					entered.push(go);
+				}
+				else {
+					this._tiles.set(tile, [go]);
+				}
+			}
+			Object.assign(at, { x: p.x, z: p.z, tile, sizeX: footprint?.size.x, sizeZ: footprint?.size.z, pad: footprint?.pad, shape: footprint?.shape, isSolid });
+		}
+		if (isChanged) {
+			this.placement += 1;
 		}
 	}
 
 	private registerTree(go:GameObject):void {
 		if (!this.objects.includes(go)) {
 			this.objects.push(go);
+			this.structure += 1;
 		}
 		go.world = this;
 		go.transform.object3D.name = go.name;
@@ -281,6 +359,7 @@ export class World {
 		const i = this.objects.indexOf(go);
 		if (i >= 0) {
 			this.objects.splice(i, 1);
+			this.structure += 1;
 		}
 		go.transform.object3D.removeFromParent();
 		go.world = undefined;

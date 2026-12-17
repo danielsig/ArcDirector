@@ -149,7 +149,7 @@ async function main():Promise<void> {
 		inputSchema: {
 			session: sessionField,
 			focus: z.string().optional().describe('Watch expression whose characters the camera follows; empty to stop'),
-			zoom: z.number().positive().optional().describe('Camera distance from its target in meters (3 to the scene\'s farthest: 24, or 48 in the workshop)'),
+			zoom: z.number().positive().optional().describe('Camera distance from its target in meters (within its rig\'s range: 3 to 24 from above, or 48 in the workshop; 1.4 to 7 over the shoulder, in the town)'),
 			view: z.object({ x: z.number(), y: z.number(), z: z.number(), yaw: z.number() }).optional()
 				.describe('Move the player (the camera\'s rig) and turn the camera: x and z in meters on the ground, y height, '
 					+ 'yaw in radians (0 north, 1.5708 west, 3.1416 south)'),

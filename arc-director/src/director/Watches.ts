@@ -22,7 +22,7 @@ import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Runners.js';
 import type { WatchKernels } from './Feature.js';
 import type { Condition, KernelSource, SeenName } from './director-types.js';
-import { mapValues, uniq } from '../utils/collections.js';
+import { compact, getOrAdd, mapValues, uniq } from '../utils/collections.js';
 
 /** Watch value as a 0–1 fit. A non-empty list or an entity counts as true. */
 export function fit(value:ExprVal):number {
@@ -75,6 +75,9 @@ export class Watches<TCtx> {
 	public functions:{ [name:string]:NativeFn } = {};
 	/** How the host writes values in the watch language (`withStringifiers`). */
 	public stringifiers:Stringifiers | undefined;
+
+	/** What each mind has named in the tick at `time` ({@link namedNow}). */
+	private _named = { time: NaN, byMind: new WeakMap<Mind<TCtx>, WeakMap<ExprEntity, ExprEntity>>() };
 
 	constructor(private readonly _director:ArcDirector<TCtx>) {}
 
@@ -177,12 +180,13 @@ export class Watches<TCtx> {
 		const parts = this.partsOf(runner);
 		const sight = director.getFeature(SightFeature);
 		const added = Object.assign({}, ...parts) as Partial<CatalogInputs>;
+		const lookups = compact([...parts.map((part) => part?.lookup), kernels.lookup]);
 		const listener = listenerOf(runner);
-		// What happened since its mind last thought, as `events`: `events.filter("sound")`.
-		const events:ExprVal = { kind: 'list', value: (listener?.events() ?? []).map((e, i):ExprVal => ({
+		// What happened since its mind last thought, as `events` (`events.filter("sound")`): read in its mind's names only for a watch that names them.
+		const events = ():ExprVal => ({ kind: 'list', value: (listener?.events() ?? []).map((e, i):ExprVal => ({
 			kind: 'entity',
 			value: dummyEntity(`event${i + 1}`, { tags: [e.kind, ...e.tags ?? []], fields: { secondsAgo: { kind: 'number', value: Math.max(0, director.time - (e.timestamp ?? director.time)) } } }),
-		})) };
+		})) });
 		// The tags a character goes by on its own (its spec's, a gamemaster's labels) are read wherever it is named; a collective's own are its.
 		const tagged = (e:ExprEntity):ExprEntity => {
 			const character = director.character(e.id);
@@ -210,7 +214,9 @@ export class Watches<TCtx> {
 			// Who sees whom: where what each sees by passes, where the world says what stands between; else by sight.
 			canSee: blocksLines(world) ? (a, b) => inLineOfSight(world, a.id, b.id, sight?.mediumOf(director.contextOf(a.id)))
 				: sight && ((a, b) => sight.sees(a.id, b.id) ?? true),
-			bindings: { events, ...named, ...this.bind(runner, parts).bound },
+			bindings: { ...named, ...this.bind(runner, parts).bound },
+			// A name no binding gives, found when a watch first reads it: `events`, then each feature's, then the host's.
+			lookup: (name) => (name === 'events' ? events() : lookups.reduce<ExprVal | undefined>((found, find) => found ?? find(name), undefined)),
 			// Ready once its cooldown is over: the library's count (`VerbDef.cooldown`, a kit's `cooldowns`) and the host's.
 			isReady: (who, verb) => (director.character(who.id)?.readyIn(verb) ?? 0) <= 0 && (kernels.isReady?.(who, verb) ?? true),
 			// Every feature's natives (`feeling(u)`), the host's own over them.
@@ -358,7 +364,9 @@ export class Watches<TCtx> {
 		if (!mind || !this.names) {
 			return kernels;
 		}
-		const named = (e:ExprEntity):ExprEntity => ({ ...e, name: mind.seen(e) });
+		// An entity the host hands several runners of one mind in a tick (a collective's units) is named once for them all.
+		const known = this.namedNow(mind);
+		const named = (e:ExprEntity):ExprEntity => getOrAdd(known, e, () => ({ ...e, name: mind.seen(e) }));
 		const bindings:{ [name:string]:ExprVal } = {};
 		for (const [key, val] of Object.entries(kernels.bindings ?? {})) {
 			if (val.kind !== 'entity') {
@@ -374,6 +382,14 @@ export class Watches<TCtx> {
 		}
 		const lookup = kernels.lookup && this.namedLookup(mind, kernels.lookup);
 		return { ...kernels, others: kernels.others.map(named), items: kernels.items.map(named), bindings, ...lookup ? { lookup } : {} };
+	}
+
+	/** The entities `mind` has named this tick, each by the entity its host handed over; started anew as the director's time moves on. */
+	private namedNow(mind:Mind<TCtx>):WeakMap<ExprEntity, ExprEntity> {
+		if (this._named.time !== this._director.time) {
+			this._named = { time: this._director.time, byMind: new WeakMap() };
+		}
+		return getOrAdd(this._named.byMind, mind, () => new WeakMap<ExprEntity, ExprEntity>());
 	}
 
 	/**

@@ -7,6 +7,7 @@ import type { ItemInstance } from './instance';
 import { DRINKS, getDef } from './defs';
 import { Belly } from '../engine/Belly';
 import { NPCInput } from '../characters/NPCInput';
+import { CharacterPose } from '../characters/CharacterPose';
 import { Reading } from '../characters/Reading';
 import { ATTACKS, guardStops, miss, weaponed, wound } from '../director/fight';
 
@@ -108,6 +109,7 @@ export function useItem(character:GameObject, item:ItemInstance, target:GameObje
 	// Food and a torch are for oneself when what they are aimed at takes nothing: eaten, or lit, at a counter too.
 	if (item.Consumable) {
 		const { effect, amount, consumeOnUse } = item.Consumable;
+		character.getComponent(CharacterPose)?.drink.sip(item.defID);
 		const felt = !isDrink(item) ? character.getOrAddComponent(Belly).eat(item.defID, effect, amount) : effect === 'mana' ? 'drank; your spells are ready' : 'drank';
 		if (effect === 'heal') {
 			healCharacter(character, amount);

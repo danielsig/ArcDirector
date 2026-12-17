@@ -13,23 +13,23 @@ import { decodeGlyphChunk } from './decode-glyph-chunk';
 import { spawnChunkEntities } from './spawn';
 import { syncDressingColliders } from '../kit/props/dressing-colliders';
 import { syncFurniture } from '../kit/furniture/furniture';
+import { Interior } from '../kit/houses/interior';
 
 /** Scenery by the hundred, which minds notice only with the tool to work it, if at all (`NOTICE`). */
 const SCENERY = ['tree', 'boulder', 'pillar'];
 
 /**
  * What a mind is told of every named thing of every scene's map, as it stands at the start: its tags, how it is seen
- * from beside it, and what `examine` says. This text reaches the models, so it may change only on purpose:
+ * from beside it (a house or a room from just outside it), and what `examine` says. This text reaches the models, so it may change only on purpose:
  * `UPDATE_SNAPSHOTS=1` writes it anew to `thing-sight/<scene>.txt`.
  */
 for (const scene of Object.values(SCENES)) {
 	test(`what minds are told of the ${scene.id}'s things is unchanged`, () => {
 		const world = new DemoWorld();
-		for (const file of scene.chunks) {
-			const chunk = decodeGlyphChunk(file).chunk;
-			spawnChunkEntities(world, chunk);
-			world.terrain.register(chunk);
-		}
+		// Every chunk's tiles first, as a game starts: a house's walls may run on into the next chunk.
+		const chunks = scene.chunks.map((file) => decodeGlyphChunk(file).chunk);
+		chunks.forEach((chunk) => world.terrain.register(chunk));
+		chunks.forEach((chunk) => spawnChunkEntities(world, chunk));
 		syncDressingColliders(world);
 		syncFurniture(world);
 		world.reindex();
@@ -39,7 +39,10 @@ for (const scene of Object.values(SCENES)) {
 		const things = world.objects.filter((go) => go !== watcher && go.getComponent(Named) && !SCENERY.some((tag) => tagsOf(go).includes(tag)));
 		const lines = things.map((go) => {
 			const id = go.getComponent(Named)!.id;
-			watcher.transform.localPosition = { x: go.transform.position.x + 0.5, y: 0, z: go.transform.position.z + 0.5 };
+			const place = go.getComponent(Interior)?.bounds;
+			watcher.transform.localPosition = place
+				? { x: place.maxX + 0.5, y: 0, z: (place.minZ + place.maxZ) / 2 }
+				: { x: go.transform.position.x + 0.5, y: 0, z: go.transform.position.z + 0.5 };
 			const seen = lookWorld(watcher, '').objects.find((row) => row.id === id);
 			const told = seen ? JSON.stringify({ ...seen, point: undefined, facing: undefined }) : 'unseen';
 			return `${id} [${tagsOf(go).join(' ')}] ${told} ${examineWorld(go, watcher)}`;

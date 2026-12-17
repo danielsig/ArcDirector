@@ -11,7 +11,13 @@ export type ImpactFrame = { at:THREE.Vector3; invert:boolean };
 export class Camera extends Component {
 	public fov = 50;
 	public near = 0.1;
+	/** How far it draws (m): nothing past it is drawn, and the `Renderer`'s backdrop shrinks toward it to stay within. */
 	public far = 120;
+	/**
+	 * Width over height of a picture the view is framed as, if any: on a wider canvas the lens narrows, so the view crops
+	 * top and bottom as that picture covering the canvas would; on a narrower one its height crops the sides alike.
+	 */
+	public coverAspect:number | undefined;
 	public readonly native = new THREE.PerspectiveCamera(50, 1, 0.1, 120);
 
 	private _shake = { amount: 0, t0: 0, seconds: 0, seed: 0 };
@@ -93,7 +99,9 @@ export class Camera extends Component {
 	}
 
 	private syncNative():void {
-		this.native.fov = this.fov;
+		const aspect = this.native.aspect;
+		const cover = this.coverAspect;
+		this.native.fov = cover && aspect > cover ? Math.atan(Math.tan(this.fov * Math.PI / 360) * cover / aspect) * 360 / Math.PI : this.fov;
 		this.native.near = this.near;
 		this.native.far = this.far;
 		this.native.updateProjectionMatrix();

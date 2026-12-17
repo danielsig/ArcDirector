@@ -136,7 +136,18 @@ export type SfxPatch = {
 	vary?:number;
 	/** Insert before spatialization. Posed sounds do not use the music-bus room. */
 	filters?:SoundFilter[];
+	/** One-shots a looping patch plays now and then where it stands, each at random (a fire's pops, a drip in a cave). A one-shot play leaves them out. */
+	sporadic?:readonly Sporadic[];
 };
+
+/**
+ * A one-shot a loop plays now and then: on average every `every` seconds, each time at random (a Poisson process),
+ * so a stretch may hold none or several. Its `vary` makes each play differ.
+ */
+export interface Sporadic {
+	patch:SfxPatch;
+	every:number;
+}
 
 /** A one-shot playing: `stop(fade)` fades it out over about `fade` s (default 0.1), however long it was meant to run. */
 export type SfxHandle = { stop:(fade?:number)=>void };

@@ -1,6 +1,5 @@
-import { Component, Rigidbody } from '@arc-director/kindling';
+import { CameraRig, Component, Rigidbody } from '@arc-director/kindling';
 import { clamp } from 'arc-director/utils';
-import { FollowCamera } from './components';
 import { Order } from './order';
 import { PlayerInput } from '../characters/PlayerInput';
 import { prefs } from '../prefs';
@@ -53,8 +52,8 @@ export class PlayerPose extends Component {
 
 	public read():ViewPose | null {
 		const world = this.gameObject.world;
-		const player = world?.findByID('Player');
-		const cam = world?.findByID('MainCamera')?.getComponent(FollowCamera);
+		const player = world?.player;
+		const cam = world?.findByID('MainCamera')?.getComponent(CameraRig);
 		if (!player || !cam) {
 			return null;
 		}
@@ -72,8 +71,8 @@ export class PlayerPose extends Component {
 
 	public apply(pose:ViewPose):void {
 		const world = this.gameObject.world;
-		const player = world?.findByID('Player');
-		const cam = world?.findByID('MainCamera')?.getComponent(FollowCamera);
+		const player = world?.player;
+		const cam = world?.findByID('MainCamera')?.getComponent(CameraRig);
 		if (!player || !cam) {
 			return;
 		}

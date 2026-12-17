@@ -54,18 +54,33 @@ function later(ms:number, fn:()=>void):ReturnType<typeof setTimeout> {
 	return setTimeout(fn, Math.max(0, ms));
 }
 
+/** How often nodes due to be disconnected are swept (ms): one timer for them all, as a crowd's footsteps make hundreds. */
+const SWEEP_EVERY = 250;
+/** Nodes waiting to be disconnected, each group once its context's clock reaches `due`. */
+const sweeps:{ ctx:AudioContext; due:number; nodes:AudioNode[] }[] = [];
+let isSweeping = false;
+
+/** Disconnects `nodes` once `ctx`'s clock passes `when` + `hold` seconds, at the next sweep after. */
 export function disconnectSoon(nodes:AudioNode[], when:number, ctx:AudioContext, hold:number):void {
-	const due = when + hold;
-	const fire = ():void => {
-		if (ctx.state === 'closed') {
-			return;
+	sweeps.push({ ctx, due: when + hold, nodes });
+	if (!isSweeping) {
+		isSweeping = true;
+		later(SWEEP_EVERY, disconnectDue);
+	}
+}
+
+/** Disconnects every group that is due, or whose context closed; again later while any wait. */
+function disconnectDue():void {
+	let kept = 0;
+	for (const group of sweeps) {
+		if (group.ctx.state !== 'closed' && group.ctx.currentTime < group.due) {
+			sweeps[kept++] = group;
+			continue;
 		}
-		const wait = due - ctx.currentTime;
-		if (wait > 0.03) {
-			later(wait * 1000, fire);
-			return;
+		if (group.ctx.state === 'closed') {
+			continue;
 		}
-		for (const n of nodes) {
+		for (const n of group.nodes) {
 			try {
 				n.disconnect();
 			}
@@ -73,8 +88,12 @@ export function disconnectSoon(nodes:AudioNode[], when:number, ctx:AudioContext,
 				// already gone
 			}
 		}
-	};
-	later((due - ctx.currentTime) * 1000, fire);
+	}
+	sweeps.length = kept;
+	isSweeping = kept > 0;
+	if (isSweeping) {
+		later(SWEEP_EVERY, disconnectDue);
+	}
 }
 
 export function bellHz(
@@ -184,7 +203,8 @@ export function noiseBurst(
 	src.connect(filter);
 	filter.connect(out);
 	out.connect(dest);
-	src.start(t0);
+	// From anywhere in the noise, so bursts played one after another are each a grain of their own.
+	src.start(t0, Math.random() * Math.max(0, noise.duration - dur - 0.03));
 	src.stop(t1 + 0.02);
 	disconnectSoon([src, filter, out], t0, ctx, dur + 0.1);
 }
@@ -735,7 +755,8 @@ export function startLoopLayers(
 		}
 		for (const rate of [0.89, 1.12]) {
 			const src = ctx.createBufferSource();
-			src.buffer = crackle ? crackleBuffer(ctx, layer.rate ?? 40) : noise;
+			const buffer = crackle ? crackleBuffer(ctx, layer.rate ?? 40) : noise;
+			src.buffer = buffer;
 			src.loop = true;
 			src.playbackRate.value = rate;
 			const filter = ctx.createBiquadFilter();
@@ -753,7 +774,8 @@ export function startLoopLayers(
 			src.connect(filter);
 			filter.connect(g);
 			g.connect(mix);
-			src.start(now);
+			// From anywhere in its buffer, so loops started together (a room's fires) do not crackle in step.
+			src.start(now, Math.random() * buffer.duration);
 			lfo.start(now);
 			sources.push(src);
 			oscs.push(lfo);

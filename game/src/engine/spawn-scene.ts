@@ -12,11 +12,12 @@ import { loadSpritesheet } from '../render/spritesheet';
 import { bodyOf, type PlayerDef, type Scene } from '../scenes/scene';
 import { decodeGlyphChunk } from '../world/decode-glyph-chunk';
 import { spawnCamera, spawnNPC, spawnPlayer, spawnRaven, spawnRoom } from '../world/spawn';
+import { SkyClock } from '../render/SkyClock';
 import { Snowfall } from '../render/Snowfall';
 
 /** The scene's purse, gear and name for the player. */
 function dressPlayer(world:DemoWorld, def:PlayerDef | undefined):void {
-	const player = world.findByID('Player');
+	const player = world.player;
 	if (!player || !def) {
 		return;
 	}
@@ -34,10 +35,10 @@ function dressPlayer(world:DemoWorld, def:PlayerDef | undefined):void {
 }
 
 /**
- * The scene: its chunks, player, characters, rooms, ravens and camera into `world`, its things' meshes ready to draw, lit
- * by its look. Returns its `Systems` object (not yet in the world, the land's view on it) and the chunk streamer.
+ * The scene: its chunks, player, characters, rooms, ravens and `camera` (the scene's own when unset) into `world`, its
+ * things' meshes ready to draw, lit by its look. Returns its `Systems` object (not yet in the world, the land's view on it) and the chunk streamer.
  */
-export function spawnScene(world:DemoWorld, scene:Scene):{ systems:GameObject; stream:ChunkStreamer } {
+export function spawnScene(world:DemoWorld, scene:Scene, camera = scene.camera):{ systems:GameObject; stream:ChunkStreamer } {
 	for (const thing of THINGS) {
 		Object.entries(thing.meshes ?? {}).forEach(([id, make]) => register(id, make));
 	}
@@ -53,12 +54,17 @@ export function spawnScene(world:DemoWorld, scene:Scene):{ systems:GameObject; s
 	scene.characters.forEach((member) => spawnNPC(world, bodyOf(member)));
 	scene.rooms?.forEach((room) => spawnRoom(world, room));
 	scene.ravens?.forEach((r, i) => spawnRaven(world, `Raven${i + 1}`, r.x, r.z, r.yaw));
-	spawnCamera(world, scene.camera);
+	spawnCamera(world, camera);
 	world.renderer?.applyLook(scene.look);
+	world.renderer?.backdrop.clear();
+	if (scene.backdrop) {
+		world.renderer?.backdrop.add(scene.backdrop());
+	}
 	const systems = new GameObject('Systems', 'Systems');
 	systems.addComponent(WorldView, { ground: scene.ground, outskirts: scene.outskirts });
 	systems.addComponent(Snowfall);
-	return { systems, stream: systems.addComponent(ChunkStreamer) };
+	systems.addComponent(SkyClock, { cycle: scene.day });
+	return { systems, stream: systems.addComponent(ChunkStreamer, { loadsEveryChunk: scene.loadsEveryChunk === true }) };
 }
 
 /** Models and art a scene draws with; cached, so a second scene loads at once. */

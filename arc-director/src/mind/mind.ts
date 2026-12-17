@@ -215,6 +215,12 @@ function resultLine(result:ArcResult):TextWithIDs | undefined {
 	return result.reason ? joinTextWithIDs(result.verb ? `${result.verb}: ` : '', namedText(result.reason)) : undefined;
 }
 
+/** How an arc ended, as the thought it wakes says why (`arc failed at go_to: Door is locked`): its first line, in ids. */
+function arcEndWhy(result:ArcResult, verb = result.verb):string {
+	const reason = result.reason === undefined ? '' : showNamingText(result.reason).split('\n')[0].trim();
+	return `arc ${result.status}${verb ? ` at ${verb}` : ''}${reason ? `: ${reason}` : ''}`;
+}
+
 /** The tag for the result of a walk, which gets no line of its own. */
 function walkTags({ verb }:ArcResult):string[] {
 	return verb === 'go_to' ? ['go_to'] : [];
@@ -479,6 +485,11 @@ const HEARD_KINDS = ['HeardSpeech', 'Offer'];
 const LOOKUP_REPEAT = 5;
 /** The most characters of a `think`'s `about` the next thought is told. */
 const THINK_ABOUT_CAP = 200;
+/**
+ * How often a reply coming in is shown to a thought's watcher at the most (ms): each showing reads the whole reply so far,
+ * which comes a token at a time. Its end is always shown.
+ */
+const REPLY_SHOWN_EVERY_MS = 100;
 /** A prompt's hash with its elapsed times (`3s`, `running 12s`) left out: they tick on with nothing else changed. */
 function promptHash(prompt:string):number {
 	let hash = 0x811c9dc5;
@@ -1156,13 +1167,20 @@ export class Mind<TCtx = unknown> {
 	private feeder(reader:ReplyReader, format:ArcFormat, fed:Arc, halted:()=>boolean):(turn:number, text:string)=>void {
 		let owner:number | undefined;
 		const verdicts:boolean[] = [];
+		/** The finished steps last read: a piece that finishes none hands over nothing new. */
+		let read:Arc | undefined;
 		return (turn, text) => {
 			const stream = this._stream;
 			if (!stream || halted() || (owner !== undefined && owner !== turn)) {
 				return;
 			}
+			const finished = reader.soFar(text, format);
+			if (finished === read) {
+				return;
+			}
+			read = finished;
 			const sendsBack = (arc:Arc):boolean => (this._deps.features ?? []).some((feature) => feature.replyCheck(this, arc, format));
-			const steps = this.unheld(reader.soFar(text, format));
+			const steps = this.unheld(finished);
 			if (steps.length === 0) {
 				return;
 			}
@@ -1277,7 +1295,7 @@ export class Mind<TCtx = unknown> {
 
 	/** It thinks again after `failed`, as after any failure, though nothing of its reply runs to end. */
 	private wakeAfter(failed:ArcResult):void {
-		this._deps.queue?.enqueueArcEnd(this.id, `arc failed at ${failed.verb || 'its reply'}`, FAILED_ARC_SCORE);
+		this._deps.queue?.enqueueArcEnd(this.id, arcEndWhy(failed, failed.verb || 'its reply'), FAILED_ARC_SCORE);
 	}
 
 	public toJSON():MindJSON {
@@ -2195,6 +2213,8 @@ export class Mind<TCtx = unknown> {
 	private replyWatch(verbs:VerbRegistry, stop:AbortController, written:{ text:string; reasoning:string }, feed:(text:string)=>void):(delta:ChatDelta)=>void {
 		const breakdown = replyBreakdown(verbs);
 		let arc = '';
+		/** When the watcher was last told, on the wall clock: the reply as it is written is read again for it at most so often. */
+		let shownAt = -Infinity;
 		return ({ content, reasoning }) => {
 			written.text += content ?? '';
 			written.reasoning += reasoning ?? '';
@@ -2206,8 +2226,10 @@ export class Mind<TCtx = unknown> {
 			if (content) {
 				feed(written.text);
 			}
-			if (this._deps.thoughtWatch?.()) {
-				arc = (content ? arcSoFar(written.text, verbs) : undefined) ?? arc;
+			const now = performance.now();
+			if (this._deps.thoughtWatch?.() && now - shownAt >= REPLY_SHOWN_EVERY_MS) {
+				shownAt = now;
+				arc = arcSoFar(written.text, verbs) ?? arc;
 				this.showThought({ kind: 'reply', reasoning: written.reasoning, arc });
 			}
 		};
@@ -2402,7 +2424,7 @@ export class Mind<TCtx = unknown> {
 		// What ran says how much there is to look back on: little, and it idles until its next rethink.
 		const ran = this.voice.ranImpact();
 		if (result.status === 'failed' || ran > 1 - this.setting('retrospectThreshold')) {
-			this._deps.queue.enqueueArcEnd(this.id, `arc ${result.status}${result.verb ? ` at ${result.verb}` : ''}`, result.status === 'failed' ? Math.max(FAILED_ARC_SCORE, ran) : ran);
+			this._deps.queue.enqueueArcEnd(this.id, arcEndWhy(result), result.status === 'failed' ? Math.max(FAILED_ARC_SCORE, ran) : ran);
 		}
 	}
 

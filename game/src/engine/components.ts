@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import {
+	AudioSource,
 	BoxCollider,
+	CameraRig,
+	ShoulderCamera,
 	Light as KindlingLight,
 	MeshRenderer,
 	Rigidbody,
@@ -388,6 +391,30 @@ export const POSE_SECONDS:{ take:number; give:number } = { take: 0.8, give: 1.6 
 /** Seconds into a take when the hand reaches the thing: it leaves the ground (or the chest) then, with its sound. */
 export const TAKE_REACHED = 0.2;
 
+/**
+ * A body that is not there: a camera player's. Nothing draws it, bumps into it or hears it, no one sees it, and it
+ * walks and looks with nothing in its hands.
+ */
+export class Bodiless extends Component {
+	public override onEnable():void {
+		this.show(false);
+	}
+
+	public override onDisable():void {
+		this.show(true);
+	}
+
+	private show(isShown:boolean):void {
+		const go = this.gameObject;
+		go.transform.object3D.visible = isShown;
+		for (const part of [go.getComponent(BoxCollider), go.getComponent(AudioSource)]) {
+			if (part) {
+				part.enabled = isShown;
+			}
+		}
+	}
+}
+
 /** How tall the character's model stands, and a held pose (take, give) its animation plays. */
 export class Appearance extends Component {
 	public static override order = Order.appearance;
@@ -580,27 +607,26 @@ export class Celebrating extends Component {
 	}
 }
 
+/** The share of a body's height a camera looks at and turns about. */
+const EYE_LINE = 0.82;
 const CAMERA_HEIGHT = 11;
 const CAMERA_BEHIND = 7.4;
 /** The camera's default distance from its target, in meters. */
 export const CAMERA_DISTANCE = Math.hypot(CAMERA_HEIGHT, CAMERA_BEHIND);
 
-export class FollowCamera extends Component {
+/** A view from above and behind its target, the pointer's up and down a dolly. */
+export class FollowCamera extends CameraRig {
 	public static override order = Order.camera;
-	public targetID = 'Player';
+	public override targetID = 'Player';
 	public height = CAMERA_HEIGHT;
 	public behind = CAMERA_BEHIND;
 	/** Radians down from horizontal. */
-	public pitch = 40 * Math.PI / 180;
+	public override pitch = 40 * Math.PI / 180;
 	public easeBehind = 3.2;
-	/** Independent of player body yaw; eases toward `orbitYaw` (mouse look). */
-	public yaw = 0;
-	/** Desired orbit yaw in radians. PlayerInput writes look here; body facing does not. */
-	public orbitYaw = 0;
 	/** Dolly along the follow offset; pitch stays fixed. */
-	public distance = CAMERA_DISTANCE;
-	public minDistance = 3;
-	public maxDistance = 24;
+	public override distance = CAMERA_DISTANCE;
+	public override minDistance = 3;
+	public override maxDistance = 24;
 	public dollySens = 0.028;
 	public wheelSens = 0.012;
 	/** Look-at height above the target's feet (torso, not the ground). */
@@ -623,7 +649,7 @@ export class FollowCamera extends Component {
 	}
 
 	/** Jumps to where the camera eases to: behind its target at `orbitYaw`, `distance` away. */
-	public snap():void {
+	public override snap():void {
 		this.yaw = this.orbitYaw;
 		this.place();
 	}
@@ -637,11 +663,27 @@ export class FollowCamera extends Component {
 		}
 		const t = target.transform.position;
 		const body = target.getComponent(Appearance);
-		const lookAt = body ? body.height * 0.82 : this.lookHeight;
+		const lookAt = body ? body.height * EYE_LINE : this.lookHeight;
 		this.gameObject.transform.position.x = t.x + Math.sin(this.yaw) * this.behind;
 		this.gameObject.transform.position.y = t.y + lookAt + this.height;
 		this.gameObject.transform.position.z = t.z + Math.cos(this.yaw) * this.behind;
 		this.gameObject.transform.yaw = this.yaw;
 		this.gameObject.transform.pitch = -this.pitch;
+	}
+}
+
+/** Kindling's view over the shoulder, turning about the body it follows where {@link FollowCamera} looks. */
+export class DemoShoulderCamera extends ShoulderCamera {
+	public static override order = Order.camera;
+	// Close over the right shoulder, the body filling the left of the view.
+	public override distance = 2.3;
+	public override shoulder = 0.75;
+
+	public override lateUpdate(dt:number):void {
+		const body = this.gameObject.world?.findByID(this.targetID)?.getComponent(Appearance);
+		if (body) {
+			this.pivotHeight = body.height * EYE_LINE;
+		}
+		super.lateUpdate(dt);
 	}
 }

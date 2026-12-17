@@ -482,7 +482,7 @@ describe('prompt snapshots', () => {
 		const scene = director('text', ['wait(seconds=1)'], sent);
 		scene.getFake()!.addModel('decider', 'fake');
 		const built = await scene
-			.addCharacter('Sentry', { systemOne: 'decider', choose: { goal: 'Keep the gate', choices: { hold: 'wait(seconds=1)', patrol: 'go_to(target=EastGate)' } } })
+			.addCharacter('Sentry', { systemOne: 'decider', routine: { arc: 'choose("Keep the gate") {\n\thold: wait(seconds=1)\n\tpatrol: go_to(target=EastGate)\n}' } })
 			.connect();
 		const question = built.choiceQuestion('Sentry', { look: 'examine(target=Well)', leave: 'go_to(target=EastGate)' }, { doing: 'wait' });
 		built.tick(1);

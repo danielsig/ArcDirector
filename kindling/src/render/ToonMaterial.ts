@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { patchCapsuleShadows } from './capsule-shadows.js';
 import { underInk } from './OutlinePass.js';
-import { patchShader } from './shader.js';
+import { copyShaderPatches, patchShader } from './shader.js';
+import { HAZE_FOG, HAZE_FRAGMENT_COMMON, HAZE_UNIFORMS, HAZE_VERTEX, HAZE_VERTEX_COMMON } from './haze.js';
 import type { XZ } from '../core/xz.js';
 import { clamp } from '../core/math.js';
 
@@ -40,7 +41,7 @@ export type ToonMaterialParameters = THREE.MeshToonMaterialParameters & {
 const DEFAULT_BANDS = [0.42, 0.74, 1];
 const ramps = new Map<string, THREE.DataTexture>();
 
-/** A cached 1×N ramp with hard steps, for `gradientMap`. */
+/** A cached 1×N ramp with hard steps, for `gradientMap`; its `userData.bands` keeps `bands`. */
 export function toonRamp(bands:number[] = DEFAULT_BANDS):THREE.DataTexture {
 	const key = bands.join(',');
 	let tex = ramps.get(key);
@@ -50,6 +51,7 @@ export function toonRamp(bands:number[] = DEFAULT_BANDS):THREE.DataTexture {
 		tex.minFilter = THREE.NearestFilter;
 		tex.magFilter = THREE.NearestFilter;
 		tex.generateMipmaps = false;
+		tex.userData.bands = [...bands];
 		tex.needsUpdate = true;
 		ramps.set(key, tex);
 	}
@@ -249,7 +251,8 @@ const TOON_NO_OUTLINE = `
 
 /**
  * `MeshToonMaterial` with a hard-stepped ramp, tinted shadow side, rim light and drawn patterns.
- * Keeps Three's lights, shadows, fog, maps and instancing; stacks with other {@link patchShader} edits.
+ * Keeps Three's lights, shadows, maps and instancing, and fogs into the sky's haze ({@link hazeAt}); stacks with other
+ * {@link patchShader} edits.
  */
 export class ToonMaterial extends THREE.MeshToonMaterial {
 	public readonly shade:THREE.Color;
@@ -286,12 +289,13 @@ export class ToonMaterial extends THREE.MeshToonMaterial {
 		this.outline = outline ?? true;
 		const uniforms = this._uniforms;
 		patchShader(this, 'toon', (shader) => {
-			Object.assign(shader.uniforms, uniforms);
+			Object.assign(shader.uniforms, uniforms, HAZE_UNIFORMS);
 			shader.vertexShader = shader.vertexShader
-				.replace('#include <common>', `#include <common>\n${TOON_COMMON_VERTEX}`)
-				.replace('#include <project_vertex>', `#include <project_vertex>\n${TOON_VERTEX}`);
+				.replace('#include <common>', `#include <common>\n${TOON_COMMON_VERTEX}\n${HAZE_VERTEX_COMMON}`)
+				.replace('#include <project_vertex>', `#include <project_vertex>\n${TOON_VERTEX}\n${HAZE_VERTEX}`);
 			shader.fragmentShader = shader.fragmentShader
-				.replace('#include <common>', `#include <common>\n${TOON_COMMON_FRAGMENT}`)
+				.replace('#include <common>', `#include <common>\n${TOON_COMMON_FRAGMENT}\n${HAZE_FRAGMENT_COMMON}`)
+				.replace('#include <fog_fragment>', HAZE_FOG)
 				.replace('#include <color_fragment>', `#include <color_fragment>\n${TOON_COLOR}`)
 				.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${TOON_LIGHTS}`)
 				.replace('#include <dithering_fragment>', `#include <dithering_fragment>\n${TOON_NO_OUTLINE}`);
@@ -299,6 +303,7 @@ export class ToonMaterial extends THREE.MeshToonMaterial {
 		patchCapsuleShadows(this);
 	}
 
+	/** Takes on `source`'s settings and its shader edits ({@link patchShader}), so a copy draws as it does. */
 	public override copy(source:ToonMaterial):this {
 		super.copy(source);
 		this.defines = { ...source.defines };
@@ -311,7 +316,24 @@ export class ToonMaterial extends THREE.MeshToonMaterial {
 		this._uniforms.uTopAxis.value.copy(source._uniforms.uTopAxis.value);
 		this.patternInk = source.patternInk;
 		this.sideDark = source.sideDark;
+		copyShaderPatches(source, this);
 		return this;
+	}
+
+	/** Light levels from shadow to lit, as its ramp has them. */
+	public get bands():number[] {
+		return [...(this.gradientMap?.userData.bands as number[] | undefined) ?? DEFAULT_BANDS];
+	}
+
+	public get pattern():ToonPattern {
+		const id = this.defines?.TOON_PATTERN as number | undefined;
+		return (Object.keys(PATTERN_ID) as ToonPattern[]).find((p) => PATTERN_ID[p] === id) ?? 'none';
+	}
+
+	/** The way courses count along on flat tops, of length 1. */
+	public get topAxis():XZ {
+		const axis = this._uniforms.uTopAxis.value;
+		return { x: axis.x, z: axis.y };
 	}
 
 	public get rim():number {

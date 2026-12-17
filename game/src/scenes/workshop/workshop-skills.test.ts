@@ -12,6 +12,7 @@ import { TILE_HEIGHT } from '../../world/constants';
 import { decodeGlyphChunk } from '../../world/decode-glyph-chunk';
 import type { GameHost } from '../../director/adapter';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
+import { PlayerInput } from '../../characters/PlayerInput';
 import { NPCInput } from '../../characters/NPCInput';
 import { emoteHost } from '../../director/emote-host';
 import { fightVerbs } from '../../director/fight-verbs';
@@ -74,6 +75,7 @@ async function workshop(vantage?:string, land?:LandSurveyOptions):Promise<{ dire
 function addPlayer(world:DemoWorld, z = 8.5):GameObject {
 	const me = new GameObject('Player', 'Player');
 	me.addComponent(Named, { id: 'Player' });
+	me.addComponent(PlayerInput);
 	me.transform.localPosition = { x: 8.5, y: 0, z };
 	world.add(me);
 	return me;

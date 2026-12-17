@@ -10,7 +10,7 @@ import { findObject } from '../../director/names';
 import { lookWorld } from '../../director/perception';
 import { playerSay } from '../../director/player-talk';
 import { Seated } from '../../characters/Seated';
-import { Companion, HumanBody, Lock, Vitals } from '../../engine/components';
+import { Bodiless, Companion, HumanBody, Lock, Vitals } from '../../engine/components';
 import { DemoWorld } from '../../engine/demo-world';
 import { spawnScene } from '../../engine/spawn-scene';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
@@ -51,7 +51,7 @@ async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>
 	world.add(systems);
 	if (!embodied) {
 		world.playerImperceptible = true;
-		world.findByID('Player')!.getComponent(PlayerInput)!.embodied = false;
+		world.findByID('Player')!.addComponent(Bodiless);
 	}
 	await director.connect();
 	const gamemaster = director.gamemaster('Gamemaster') as Gamemaster<CharacterCtx>;

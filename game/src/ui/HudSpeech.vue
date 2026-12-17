@@ -133,7 +133,7 @@ function fillPct(s:HudSpeech):number {
 				v-show="s.visible"
 				:key="s.id"
 				class="overhead"
-				:style="{ left: `${s.x}px`, top: `${s.y}px`, zIndex: s.text ? s.timestamp : 0 }"
+				:style="{ left: `${s.x}px`, top: `${s.y}px`, zIndex: s.text ? s.timestamp : 0, opacity: s.fade }"
 			>
 				<div
 					v-if="s.text"
@@ -188,7 +188,7 @@ function fillPct(s:HudSpeech):number {
 				v-show="s.visible && s.text"
 				:key="s.id"
 				class="overhead"
-				:style="{ left: `${s.x}px`, top: `${s.y}px`, zIndex: s.timestamp }"
+				:style="{ left: `${s.x}px`, top: `${s.y}px`, zIndex: s.timestamp, opacity: s.fade }"
 			>
 				<div
 					class="bubble"

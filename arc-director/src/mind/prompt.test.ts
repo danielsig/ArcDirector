@@ -40,7 +40,7 @@ describe('prompt split', () => {
 	it('shows give and offer moving the host currency, and says nothing about money without one', () => {
 		const system = stablePrefix('Baker', identity, verbs, { arcFormat: 'text', currency: 'shells' });
 		assert.ok(system.includes('give(item=shells, to=Player, quantity=5) pays 5 shells; saying so does not.'));
-		assert.ok(system.includes('In an offer, shells counts like any item: {"shells":5}.'));
+		assert.ok(system.includes('In an offer, shells counts like any item: to sell ItemA for 5 shells, give {"ItemA":1} and get {"shells":5}.'));
 		assert.equal(/pays|shells/.test(stablePrefix('Baker', identity, verbs, { arcFormat: 'text' })), false);
 	});
 
@@ -103,7 +103,7 @@ describe('prompt split', () => {
 		assert.match(system, /❌ = you/);
 		assert.equal(system.includes('Goals (highest first)'), false);
 		assert.equal(system.includes('Pinned memories'), false);
-		assert.ok(system.length < 7040, `standing prefix ${system.length} chars`);
+		assert.ok(system.length < 7140, `standing prefix ${system.length} chars`);
 		const wanderJson = system.match(/\{"steps":\[\{"verb":"wander","until":"[^"]*"\}\]\}/);
 		assert.ok(wanderJson);
 		assert.equal(parseArc(wanderJson[0], verbs)[0].verb, 'wander');
@@ -409,7 +409,7 @@ describe('prompt split', () => {
 		assert.equal(system.includes('There is no Forest'), false);
 		assert.equal(system.includes('Being surrounded'), false);
 		assert.equal(system.includes('filter("Tree"), never filter("trees")'), false);
-		assert.ok(system.length < 6670, `standing prefix ${system.length} chars`);
+		assert.ok(system.length < 6770, `standing prefix ${system.length} chars`);
 		const knowledgeOnly = stablePrefix('Guard', identity, verbs, { canRecallKnowledge: true });
 		assert.equal(knowledgeOnly.match(/A spoken place that is not a Capitalized or \*starred\* name/g)?.length, 1, 'the place rule once, in the arc rules');
 		assert.match(knowledgeOnly, /Look it up once; if recall finds nothing, ask someone who might know./);

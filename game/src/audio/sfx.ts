@@ -443,6 +443,34 @@ export const SFX = {
 			{ kind: 'formant', dur: 0.55, when: 1.1, freq: 140, freqTo: 95, vowel: 'o', attack: 0.06, rate: 5, gain: 0.2 },
 		],
 	},
+	/** A room of people talking low (a loop): voices at a murmur, rising and falling as talk does, under the room's hum. */
+	murmur: {
+		gain: 0.2,
+		layers: [
+			{ kind: 'noise', dur: 1, cutoff: 480, q: 1.1, gain: 0.35, filter: 'bandpass', swell: 3.1 },
+			{ kind: 'noise', dur: 1, cutoff: 1250, q: 1.6, gain: 0.25, filter: 'bandpass', swell: 4.7 },
+			{ kind: 'formant', dur: 1, freq: 130, vowel: 'o', rate: 3, gain: 0.12, swell: 5.3 },
+			{ kind: 'formant', dur: 1, freq: 210, vowel: 'e', rate: 4, gain: 0.08, swell: 3.7 },
+		],
+	},
+	/** A burst of laughter: four falling ha's, each a breath of voice. `pitch` gives each laugher a voice of their own. */
+	laugh: {
+		gain: 0.55,
+		vary: 0.4,
+		layers: [0, 0.17, 0.33, 0.48].flatMap((when, i) => [
+			{ kind: 'formant' as const, dur: 0.12, when, freq: 270 - i * 14, freqTo: 240 - i * 14, vowel: 'a' as const, attack: 0.015, gain: 0.5 - i * 0.08 },
+			{ kind: 'noise' as const, dur: 0.1, when, cutoff: 1300, filter: 'bandpass' as const, q: 1.5, attack: 0.01, gain: 0.25 - i * 0.04 },
+		]),
+	},
+	/** Cups knocked together: a bright, short ring. */
+	clink: {
+		gain: 0.4,
+		vary: 0.3,
+		layers: [
+			{ kind: 'metal', dur: 0.18, freq: 2900, gain: 0.3 },
+			{ kind: 'click', dur: 0.02, freq: 1800, cutoff: 4000, gain: 0.3 },
+		],
+	},
 } as const satisfies { [id:string]:SfxPatch | readonly SfxPatch[] };
 
 /** Seconds into a swish that it is loudest: play it that long before the blow. */

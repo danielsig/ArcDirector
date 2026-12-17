@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { lowerFirst, sameWords, upperFirst, wordsOf } from './text.js';
+import { lowerFirst, pascalCase, sameWords, upperFirst, wordsOf } from './text.js';
 
 describe('wordsOf', () => {
 	it('reads a name or line as its words, however cased, joined, spaced or punctuated', () => {
@@ -15,6 +15,16 @@ describe('wordsOf', () => {
 		assert.equal(wordsOf('1,2,3'), '1 2 3');
 		assert.equal(wordsOf('12/3'), '12 3');
 		assert.equal(sameWords('1,2,3', '12/3'), false);
+	});
+});
+
+describe('pascalCase', () => {
+	it('joins a name\'s words into one of letters and digits', () => {
+		for (const name of ['iron gate', 'iron_gate', 'iron-gate']) {
+			assert.equal(pascalCase(name), 'IronGate', name);
+		}
+		assert.equal(pascalCase("Traveler's pack"), 'TravelersPack');
+		assert.equal(pascalCase('St. Brigid\u2019s well 2'), 'StBrigidsWell2');
 	});
 });
 

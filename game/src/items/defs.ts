@@ -632,6 +632,11 @@ export const ITEM_DEFS:{ [id:string]:ItemDef } = {
 		color: 0xe8d9a8,
 		components: { Goods: { ask: 2 } },
 	},
+	greens: { id: 'greens', name: 'Greens', stackable: true, maxStack: 9, meshID: 'item_lavender', color: 0x5a9a3a, components: { Goods: { ask: 2 }, Consumable: MEAL } },
+	ale: { id: 'ale', name: 'Ale', stackable: true, maxStack: 9, meshID: 'item_jug', color: 0xc8902f, components: { Goods: { ask: 2 }, Consumable: MEAL } },
+	cider: { id: 'cider', name: 'Cider', stackable: true, maxStack: 9, meshID: 'item_jug', color: 0xd8a23a, components: { Goods: { ask: 3 }, Consumable: MEAL } },
+	hide: { id: 'hide', name: 'Hide', stackable: true, maxStack: 9, meshID: 'item_scarf', color: 0x8a6440, components: { Goods: { ask: 4 } } },
+	plank: { id: 'plank', name: 'Plank', stackable: true, maxStack: 20, meshID: 'item_wood', color: 0xc49a5a, components: {} },
 	// What is gathered (`Deposit`), and the tools that gather it. A felled tree's wood is one stack.
 	wood: { id: 'wood', name: 'Wood', stackable: true, maxStack: 20, meshID: 'item_wood', color: 0x8a5a32, components: {} },
 	clay: { id: 'clay', name: 'Clay', stackable: true, maxStack: 20, meshID: 'item_clay', color: 0xb0683f, components: {} },

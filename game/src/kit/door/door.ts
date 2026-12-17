@@ -235,7 +235,12 @@ function createDoorMesh(flipped = false):THREE.Group {
 	const leaf = solidMesh(new THREE.BoxGeometry(DOOR_LEAF_T, DOOR_LEAF_H, DOOR_LEAF_W), leafMat);
 	leaf.position.set(DOOR_LEAF_T * 0.5 * sign, DOOR_LEAF_H * 0.5, DOOR_LEAF_W * 0.5);
 	hinge.add(leaf);
-	g.add(hinge);
+	g.add(hinge, doorOccluder(sign));
+	return g;
+}
+
+/** A sheet across a doorway that writes no color: it stops light, and casts the shadow of a shut door. */
+function doorOccluder(sign:number):THREE.Mesh {
 	const occH = DOOR_LEAF_H - 0.06;
 	const occ = new THREE.Mesh(
 		new THREE.PlaneGeometry(0.98, occH),
@@ -247,7 +252,76 @@ function createDoorMesh(flipped = false):THREE.Group {
 	occ.position.y = 0.06 + occH * 0.5;
 	occ.castShadow = true;
 	occ.receiveShadow = false;
-	g.add(occ);
+	// Drawn after the world's other solids: it writes depth and no color, so anything behind it drawn later would be
+	// hidden there, leaving a dark slab of the sky or the backdrop in the doorway.
+	occ.renderOrder = 1;
+	return occ;
+}
+
+/**
+ * An arched doorway: half its opening's width, where its arch springs and its crown, how wide its ring of stones is and
+ * how much thicker than the wall, how far the surround's opening is tucked in behind the ring, and how far the leaf
+ * stands in from the ring all round.
+ */
+const ARCH = { half: 0.47, spring: 1.95, crown: 2.32, ring: 0.2, proud: 0.2, tucked: 0.03, clearance: 0.005 };
+
+/** The curve of an arch over a doorway `half` wide either side of its middle, `out` past its opening, from one springing to the other. */
+function archCurve(half:number, out:number):THREE.Vector2[] {
+	// A segment of a circle through both springings and the crown.
+	const rise = ARCH.crown - ARCH.spring;
+	const r = (half * half + rise * rise) / (2 * rise);
+	const cy = ARCH.crown - r;
+	const reach = Math.asin(half / r);
+	return range(13).map((i) => {
+		const a = -reach + (i / 12) * reach * 2;
+		return new THREE.Vector2(Math.sin(a) * (r + out), cy + Math.cos(a) * (r + out));
+	});
+}
+
+/** A flat shape along Z (its outline's X) and up, `depth` thick across the wall (X), centered on it. */
+function across(shape:THREE.Shape, depth:number):THREE.BufferGeometry {
+	const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 12 });
+	geo.translate(0, 0, -depth / 2);
+	geo.rotateY(Math.PI / 2);
+	return geo;
+}
+
+/**
+ * A door under a stone arch, its leaf rounded to it: a stone surround from the floor to the wall's top with the
+ * doorway cut through it, a ring of cut stones round the arch standing out of the wall on both faces, and a low step.
+ */
+function createArchedDoorMesh(flipped = false):THREE.Group {
+	const g = new THREE.Group();
+	const stone = toon(PALETTE.wall, { pattern: 'stone', patternScale: 0.18, patternInk: 0.5 });
+	const ring = toon(0x8a8276, { pattern: 'stone', patternScale: 0.12, patternInk: 0.6 });
+	const half = ARCH.half;
+	const outline = (out:number, top:number):THREE.Shape => {
+		const shape = new THREE.Shape();
+		shape.moveTo(-0.5 - out, 0).lineTo(-0.5 - out, top).lineTo(0.5 + out, top).lineTo(0.5 + out, 0).lineTo(half + ARCH.tucked, 0);
+		archCurve(half, ARCH.tucked).reverse().forEach((p) => shape.lineTo(p.x, p.y));
+		shape.lineTo(-half - ARCH.tucked, 0).closePath();
+		return shape;
+	};
+	// The surround's opening is cut a little wider than the ring's, inside it, so the doorway's sides are the ring's alone.
+	g.add(solidMesh(across(outline(0, WALL_HEIGHT), 0.34), stone));
+	// The ring: the arch's curve out `ring` past the opening, and down both jambs.
+	const band = new THREE.Shape([new THREE.Vector2(-half - ARCH.ring, 0), ...archCurve(half, ARCH.ring), new THREE.Vector2(half + ARCH.ring, 0), new THREE.Vector2(half, 0), ...archCurve(half, 0).reverse(), new THREE.Vector2(-half, 0)]);
+	const ringMesh = solidMesh(across(band, 0.34 + ARCH.proud), ring);
+	ringMesh.name = 'archRing';
+	g.add(ringMesh);
+	g.add(solidMesh(bevelBox(1.5, 0.05, 1.3, 0.04), stone));
+	const sign = flipped ? 1 : -1;
+	const hinge = new THREE.Group();
+	hinge.name = 'hinge';
+	// The leaf: the opening's own curve, in from the ring by its clearance at the jambs and all round the arch.
+	const leafHalf = half - ARCH.clearance;
+	hinge.position.set(0, 0, leafHalf * sign);
+	const leafShape = new THREE.Shape([new THREE.Vector2(-leafHalf, 0.08), ...archCurve(half, -ARCH.clearance), new THREE.Vector2(leafHalf, 0.08)]);
+	const leaf = solidMesh(across(leafShape, DOOR_LEAF_T), toon(0x6b3f22));
+	// Hung by the face it swings toward, so the open leaf stands in its doorway, not out of the ring's stones.
+	leaf.position.set(-DOOR_LEAF_T * 0.5 * sign, 0, leafHalf);
+	hinge.add(leaf);
+	g.add(hinge, doorOccluder(sign));
 	return g;
 }
 
@@ -318,6 +392,22 @@ function createGateMesh():THREE.Group {
 	return g;
 }
 
+/**
+ * A solid for each of `gate`'s piers. The wall it stands in stops bodies only at its middle board, and a pier stands
+ * out from that board on either side.
+ */
+function addPierColliders(gate:GameObject):void {
+	const cos = Math.abs(Math.cos(gate.transform.yaw));
+	const sin = Math.abs(Math.sin(gate.transform.yaw));
+	for (const s of [-1, 1]) {
+		const pier = new GameObject();
+		pier.parent = gate;
+		pier.transform.localPosition = { x: 0, y: 0, z: s * (PIER_FACE + PIER.along / 2) };
+		// Widened to stay axis-aligned as the gate is turned.
+		pier.addComponent(BoxCollider, { size: { x: PIER.across * cos + PIER.along * sin, y: PIER.height, z: PIER.across * sin + PIER.along * cos } });
+	}
+}
+
 /** Doors in walls, and gates (`gate`: stone piers and iron leaves) in town walls. Both open and shut as a `Door`. */
 export const door:Thing = {
 	defs: ['door', 'door_flipped', 'gate'],
@@ -330,14 +420,19 @@ export const door:Thing = {
 		// Its open leaf lies to its left: a legend's `yaw` turns it around, to open the other way.
 		go.transform.yaw = ent.yaw ?? (axis === 'x' ? 0 : Math.PI / 2);
 		panel.parent = go;
+		if (ent.def === 'gate') {
+			addPierColliders(go);
+		}
 		go.addComponent(Lock, { keyID: ent.keyID ?? 'brass', locked: ent.locked ?? true, lockedFrom: ent.lockedFrom ?? 'both' });
-		go.addComponent(DemoMeshRenderer, { meshID: ent.def });
+		go.addComponent(DemoMeshRenderer, { meshID: ent.arch ? `${ent.def}_arch` : ent.def });
 		world.add(go);
 		door.syncCollision();
 	}),
 	meshes: {
 		door: sharedMesh(() => createDoorMesh(false)),
 		door_flipped: sharedMesh(() => createDoorMesh(true)),
+		door_arch: sharedMesh(() => createArchedDoorMesh(false)),
+		door_flipped_arch: sharedMesh(() => createArchedDoorMesh(true)),
 		gate: sharedMesh(createGateMesh),
 	},
 };

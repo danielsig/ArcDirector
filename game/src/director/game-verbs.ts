@@ -88,8 +88,10 @@ function stallBound(ctx:CharacterCtx, verb:string, args:{ [key:string]:unknown }
 	if (!roaming && !stepping) {
 		return undefined;
 	}
+	const post = npc.post;
+	const kept:ArcResult = { status: 'failed', verb, reason: (name) => `you keep ${name(post)} and never leave it: call whoever you want over to you` };
 	if (roaming) {
-		return { status: 'failed', verb, reason: `stay at ${npc.post}` };
+		return kept;
 	}
 	const raw = verb === 'offer' ? args.to : args.target;
 	const dest = typeof raw === 'string' && raw ? findObject(ctx.world, raw) : undefined;
@@ -97,10 +99,7 @@ function stallBound(ctx:CharacterCtx, verb:string, args:{ [key:string]:unknown }
 		return undefined;
 	}
 	const place = dest.transform.position;
-	if (Math.hypot(place.x - npc.postX, place.z - npc.postZ) > STALL_LEASH) {
-		return { status: 'failed', verb, reason: `stay at ${npc.post}` };
-	}
-	return undefined;
+	return Math.hypot(place.x - npc.postX, place.z - npc.postZ) > STALL_LEASH ? kept : undefined;
 }
 
 /** What this game's characters wear and hold, for `withRPG`. ArcDirector runs the stock world verbs through `withWorld`. */
@@ -110,7 +109,7 @@ export const BODY_VERBS:RPGHost<CharacterCtx> = {
 };
 
 /** The `Furniture` of `kind` that fits, free or already its own, nearest `character`. */
-function nearestFree(character:GameObject, kind:Furniture['kind'], fits:(seat:GameObject)=>boolean = () => true):GameObject | undefined {
+export function nearestFree(character:GameObject, kind:Furniture['kind'], fits:(seat:GameObject)=>boolean = () => true):GameObject | undefined {
 	let best:GameObject | undefined;
 	character.world?.forEachComponent(Furniture, (furniture, go) => {
 		if (furniture.kind === kind && furniture.placeFor(character) >= 0 && fits(go) && (!best || distanceXZ(character, go) < distanceXZ(character, best))) {
@@ -125,7 +124,7 @@ function nearestFree(character:GameObject, kind:Furniture['kind'], fits:(seat:Ga
  * `call`'s verb, which picks the posture (`hold`); unless someone is on it by then. Already on it, only the posture
  * changes. The arc ends here: the body stays, and the mind may rest until something comes up.
  */
-async function restOn(host:GameHost, call:Call, seat:GameObject):Promise<ArcResult> {
+export async function restOn(host:GameHost, call:Call, seat:GameObject):Promise<ArcResult> {
 	const name = idOf(seat);
 	const body = call.ctx.character;
 	const done:ArcResult = { status: 'ok', verb: call.verb, reason: `on ${name}` };

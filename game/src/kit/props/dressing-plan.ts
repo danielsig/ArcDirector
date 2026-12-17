@@ -25,6 +25,8 @@ export const PROP_IDS = [
 	'woodpile',
 	'wheelbarrow',
 	'cart',
+	'handCart',
+	'sawhorse',
 	'sacks',
 	'lantern',
 	'shelf',
@@ -52,6 +54,40 @@ export const PROP_IDS = [
 	'leanTo',
 	'bedroll',
 	'questBoard',
+	'bottles',
+	'bottleShelf',
+	'kegs',
+	'tankards',
+	'candles',
+	'hangingLantern',
+	'roundTable',
+	'longTable',
+	'stool',
+	'barStool',
+	'armchair',
+	'bigBed',
+	'armorStand',
+	'shield',
+	'trophy',
+	'wallBanner',
+	'furRug',
+	'rug',
+	'trash',
+	'trinkets',
+	'herbs',
+	'lavender',
+	'breadBasket',
+	'mortar',
+	'chalkboard',
+	'stairs',
+	'vegetableBed',
+	'herbBed',
+	'beehive',
+	'loom',
+	'potterWheel',
+	'washTub',
+	'choppingBlock',
+	'hideBeam',
 ] as const;
 
 export type PropID = (typeof PROP_IDS)[number];
@@ -74,6 +110,8 @@ export const DRESSING_SIGHT_WORDS = [
 	'Woodpile',
 	'Wheelbarrow',
 	'Cart',
+	'HandCart',
+	'Sawhorse',
 	'Sacks',
 	'Lantern',
 	'Shelf',
@@ -120,6 +158,8 @@ export const PROP_FOOTPRINT:Record<PropID, { w:number; d:number; round?:boolean 
 	woodpile: { w: 0.62, d: 0.45 },
 	wheelbarrow: { w: 0.7, d: 1.6 },
 	cart: { w: 1.2, d: 1.4 },
+	handCart: { w: 1.25, d: 2.6 },
+	sawhorse: { w: 1.4, d: 0.6 },
 	sacks: { w: 0.55, d: 0.5 },
 	lantern: null,
 	shelf: null,
@@ -148,6 +188,40 @@ export const PROP_FOOTPRINT:Record<PropID, { w:number; d:number; round?:boolean 
 	// Too low to stand under: a bedroll under it is got into from its open front.
 	leanTo: { w: 1.95, d: 1.2 },
 	bedroll: null,
+	bottles: null,
+	bottleShelf: { w: 1.06, d: 0.32 },
+	kegs: { w: 1.4, d: 0.6 },
+	tankards: null,
+	candles: null,
+	hangingLantern: null,
+	roundTable: { w: 1.1, d: 1.1, round: true },
+	longTable: { w: 2.0, d: 0.8 },
+	stool: { w: 0.36, d: 0.36, round: true },
+	barStool: { w: 0.4, d: 0.4, round: true },
+	armchair: { w: 0.62, d: 0.6 },
+	bigBed: { w: 1.6, d: 2.0 },
+	armorStand: { w: 0.5, d: 0.45 },
+	shield: null,
+	trophy: null,
+	wallBanner: null,
+	furRug: null,
+	rug: null,
+	trash: null,
+	trinkets: null,
+	herbs: null,
+	lavender: null,
+	breadBasket: null,
+	mortar: null,
+	chalkboard: { w: 0.66, d: 0.3 },
+	stairs: { w: 3.1, d: 1.0 },
+	vegetableBed: { w: 2.0, d: 1.0 },
+	herbBed: { w: 2.0, d: 1.0 },
+	beehive: { w: 0.55, d: 0.55, round: true },
+	loom: { w: 1.45, d: 0.7 },
+	potterWheel: { w: 1.0, d: 0.6 },
+	washTub: { w: 0.75, d: 0.75, round: true },
+	choppingBlock: { w: 0.55, d: 0.55, round: true },
+	hideBeam: { w: 0.6, d: 1.5 },
 };
 
 /** Props fixed to a wall, by depth: a map glyph puts its back flat on the nearest wall (`onWall`), facing out. */
@@ -155,6 +229,10 @@ export const WALL_MOUNTED:{ [propID in PropID]?:number } = {
 	shelf: 0.2,
 	wallShelf: 0.38,
 	questBoard: 0.08,
+	shield: 0.08,
+	trophy: 0.3,
+	wallBanner: 0.06,
+	herbs: 0.2,
 };
 
 /** Height of the top of props that something hovers over, such as flies over rotten fruit. */
@@ -168,10 +246,21 @@ export const TABLE_TOP = 0.84;
 /** Height of a cart's bed, the floor its riders' feet rest on: its bench stands a chair's height over it. */
 export const CART_FLOOR = 0.35;
 
+/** Height of a hand cart's bed, on its four tall wheels. */
+export const HAND_CART_FLOOR = 0.72;
+
+/**
+ * Height of the top of a bar stool's footrest ring, the floor its sitter's feet rest on: its seat stands a stool's height
+ * over it, about as far under a bar's top as a chair's is under a table's, so a sitter's elbows reach the bar.
+ */
+export const BAR_STOOL_FOOTREST = 0.18;
+
 /** Height of the top of props other props can rest on (`on` in a map legend). */
 export const PROP_TOP:{ [propID in PropID]?:number } = {
 	chair: 0.47,
 	table: TABLE_TOP,
+	roundTable: TABLE_TOP,
+	longTable: TABLE_TOP,
 	shelf: 1.32,
 	wallShelf: 0.645,
 	crate: 0.42,
@@ -235,8 +324,8 @@ export function stallYaw(localZ:number):number {
 	return localZ > CHUNK_SIZE / 2 ? Math.PI : 0;
 }
 
-/** One prop beside a stall: `right` and `forward` in meters in the stall's frame (+Z its customer side). */
-export type BesideProp = { prop:PropID; right:number; forward:number; yaw?:number };
+/** One prop beside a stall: `right` and `forward` in meters in the stall's frame (+Z its customer side), and `up` over the ground (on its counter, under its roof). */
+export type BesideProp = { prop:PropID; right:number; forward:number; up?:number; yaw?:number };
 
 function stallProps(terrain:GlyphTerrain):DressingProp[] {
 	const out:DressingProp[] = [];
@@ -246,14 +335,14 @@ function stallProps(terrain:GlyphTerrain):DressingProp[] {
 				continue;
 			}
 			const center = chunk.worldCellCenter(ent.localX, ent.localZ);
-			const yaw = stallYaw(ent.localZ);
+			const yaw = ent.yaw ?? stallYaw(ent.localZ);
 			const cos = Math.cos(yaw);
 			const sin = Math.sin(yaw);
 			for (const spot of ent.beside) {
 				// The stall's own frame turned by its yaw, as Three.js turns the mesh.
 				const x = center.x + spot.right * cos + spot.forward * sin;
 				const z = center.z - spot.right * sin + spot.forward * cos;
-				out.push(place(spot.prop, x, 0, z, yaw + (spot.yaw ?? 0)));
+				out.push(place(spot.prop, x, spot.up ?? 0, z, yaw + (spot.yaw ?? 0)));
 			}
 		}
 	}

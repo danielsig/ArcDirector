@@ -32,6 +32,7 @@ export class GameObject {
 	public timeScale = 1;
 
 	private _stopUntil = 0;
+	private _isInSight = true;
 	private _parent:GameObject | undefined;
 	private readonly _children:GameObject[] = [];
 	private readonly _comps:Component[] = [];
@@ -58,6 +59,7 @@ export class GameObject {
 		this._comps.push(c);
 		this._found.clear();
 		if (this.world) {
+			this.world.structure += 1;
 			c.awoken = true;
 			c.awake();
 			if (c.enabled) {
@@ -77,6 +79,9 @@ export class GameObject {
 		});
 		if (doomed.length > 0) {
 			this._found.clear();
+			if (this.world) {
+				this.world.structure += 1;
+			}
 		}
 		for (const c of doomed) {
 			this._comps.splice(this._comps.indexOf(c), 1);
@@ -104,6 +109,29 @@ export class GameObject {
 	/** Stops this object's time for `seconds` of game time (a hit landing); overlapping stops last until the latest ends. */
 	public hitstop(seconds:number):void {
 		this._stopUntil = Math.max(this._stopUntil, (this.world?.time ?? 0) + seconds);
+	}
+
+	/**
+	 * Whether a camera could see this object; the `ChunkStreamer` sets it for every `ChunkBound` object, by its chunk.
+	 * Out of sight it is out of its world's scene (no camera draws it, it casts no shadow, no pass walks it) and its
+	 * components that rest unseen (`Component.restsUnseen`) get no per-frame hooks, while the rest run on and its
+	 * colliders still stand. Its children follow it.
+	 */
+	public get isInSight():boolean {
+		return this._isInSight;
+	}
+
+	public set isInSight(isInSight:boolean) {
+		if (isInSight === this._isInSight) {
+			return;
+		}
+		this._isInSight = isInSight;
+		for (const child of this._children) {
+			child.isInSight = isInSight;
+		}
+		if (!this._parent && this.world) {
+			this.placeRoot();
+		}
 	}
 
 	/** `getComponent`, else a new `ctor()` added now. */
@@ -152,6 +180,8 @@ export class GameObject {
 			}
 		}
 		this._parent = parent;
+		// In sight as its parent is; a root is until its chunk says otherwise.
+		this.isInSight = parent?.isInSight ?? true;
 		if (parent) {
 			parent._children.push(this);
 			parent.transform.object3D.add(this.transform.object3D);
@@ -159,15 +189,22 @@ export class GameObject {
 				parent.world.add(this);
 			}
 		}
-		else if (this.world) {
+		else {
+			this.placeRoot();
+		}
+
+		this.transform.setWorldPosition(px, py, pz);
+		this.transform.setWorldRotation(pitch, yaw, roll);
+	}
+
+	/** A root's Three.js object in its world's scene while in sight, else in none. */
+	private placeRoot():void {
+		if (this.world && this._isInSight) {
 			this.world.native.add(this.transform.object3D);
 		}
 		else {
 			this.transform.object3D.removeFromParent();
 		}
-
-		this.transform.setWorldPosition(px, py, pz);
-		this.transform.setWorldRotation(pitch, yaw, roll);
 	}
 
 	/** Direct children, in parenting order. */

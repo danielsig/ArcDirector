@@ -38,6 +38,8 @@ export type ComponentInit<T> = Partial<Omit<T, keyof Component>> & { enabled?:bo
 export type ComponentClass<T> = Constructor<T> & {
 	/** Lower runs first within `update` / `fixedUpdate` / `lateUpdate`. */
 	order?:number;
+	/** `Component.restsUnseen`. */
+	restsUnseen?:boolean;
 	update?(dt:number, list:T[]):void;
 	fixedUpdate?(dt:number, list:T[]):void;
 	lateUpdate?(dt:number, list:T[]):void;

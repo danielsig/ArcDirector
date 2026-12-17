@@ -1,8 +1,9 @@
-import { Animator, Component, MeshRenderer, toonClip, Rigidbody, type GameObject } from '@arc-director/kindling';
+import { Animator, MeshRenderer, toonClip, Rigidbody, type GameObject } from '@arc-director/kindling';
 import * as THREE from 'three';
-import { Appearance, Celebrating, HurtFlash, SpeechBubble, Vitals, isWalking } from '../engine/components';
+import { Appearance, Celebrating, SpeechBubble, Vitals, isWalking } from '../engine/components';
 import { Order } from '../engine/order';
 import { characterModel } from '../render/character-models';
+import { BodyAnimation } from './BodyAnimation';
 import { CharacterPose } from './CharacterPose';
 import { HeldProps } from './HeldProps';
 import { Seated } from './Seated';
@@ -19,6 +20,8 @@ export const WALK_PACE = 1.2;
 export const WALK_STRIDE = (7 / 12) * WALK_PACE;
 /** Standing clips: each plays through once, then another, picked at random, fades in. Hands stay free of the body, so held gear does not clip. */
 const IDLES = ['standing_relax', 'look_around'];
+/** Leaning on a table: the stillest of them, so the forearms and the cup stay where they lie. */
+const AT_TABLE = 'standing_relax';
 /** Feminine models also stand legs together (`idle`) and, with nothing in hand, hands on hips. */
 const HANDS_ON_HIPS = 'wait';
 const FEMININE_IDLES = [...IDLES, 'idle', HANDS_ON_HIPS];
@@ -27,38 +30,6 @@ const ASLEEP = { clip: 'standing_relax', rate: 0.25 };
 
 /** Ways to drop dead, one picked at random per death; each ends lying down and holds there. */
 const DEATHS = ['fall', 'defeat_03'];
-
-/** Blinks per second while hurt, and the two reds it blinks between: [color, glow]. */
-const HURT_BLINK = 14;
-const HURT_REDS:[number, number][] = [[0xff3020, 0x5a0800], [0xff8a6a, 0x2a0400]];
-/** Red copies of each material, one per blink step, shared by every hurt character. */
-const hurtMaterials = new Map<THREE.Material, THREE.Material[]>();
-
-function hurtMaterial(base:THREE.Material, step:number):THREE.Material {
-	let reds = hurtMaterials.get(base);
-	if (!reds) {
-		reds = HURT_REDS.map(([color, glow]) => {
-			const red = base.clone() as THREE.MeshToonMaterial;
-			red.color?.setHex(color);
-			red.emissive?.setHex(glow);
-			return red;
-		});
-		hurtMaterials.set(base, reds);
-	}
-	return reds[step % reds.length]!;
-}
-
-/** Blinks a model red while hurt (`step` ≥ 0), or restores its own materials (`step` < 0). */
-function paintHurt(root:THREE.Object3D, step:number):void {
-	root.traverse((obj) => {
-		const mesh = obj as THREE.Mesh;
-		if (!mesh.isMesh) {
-			return;
-		}
-		const base = (mesh.userData.baseMaterial ??= mesh.material) as THREE.Material;
-		mesh.material = step < 0 ? base : hurtMaterial(base, step);
-	});
-}
 
 /**
  * Attack verbs with a move: the clip, where in it to start and stop (seconds), and the moment the
@@ -85,13 +56,12 @@ const GESTURES = {
  * full speed); a new line of speech adds a
  * gesture, an attack its move. Giving, taking and looking are {@link CharacterPose}'s.
  */
-export class CharacterAnimation extends Component {
+export class CharacterAnimation extends BodyAnimation {
 	public static override order = Order.hurt + 1;
 
-	/** Whether the model wears the hurt reds now. */
-	private _painted = false;
-	/** When the line last gestured at began (`SpeechBubble.timestamp`). */
+	/** When the line last gestured at began (`SpeechBubble.timestamp`), and when (`world.time`) its gesture is over. */
 	private _gestured = 0;
+	private _gestureUntil = 0;
 	/** The standing clip, and when (`world.time`) it has played through; 0 while not standing. */
 	private _idle = '';
 	private _idleUntil = 0;
@@ -103,7 +73,7 @@ export class CharacterAnimation extends Component {
 	 * `target` for `shoot`, a sword move (stab, slice), or a spell cast at `target` (hex, smite,
 	 * heal). Verbs without one do nothing.
 	 */
-	public strike(verb:string, windUp:number, target?:GameObject):void {
+	public override strike(verb:string, windUp:number, target?:GameObject):void {
 		const pose = this.gameObject.getComponent(CharacterPose);
 		pose?.emote.drop();
 		if (verb === 'shoot' && target) {
@@ -129,12 +99,8 @@ export class CharacterAnimation extends Component {
 		}
 		const speed = this.gameObject.getComponent(Rigidbody)?.speed ?? 0;
 		const pose = this.gameObject.getComponent(Appearance)?.clip ?? 'auto';
-		const hurt = this.gameObject.getComponent(HurtFlash)?.active === true;
+		const hurt = this.showHurt();
 		const root = this.gameObject.getComponent(MeshRenderer)?.mesh;
-		if (root && (hurt || this._painted)) {
-			paintHurt(root, hurt ? Math.floor(this.gameObject.world!.time * HURT_BLINK) : -1);
-			this._painted = hurt;
-		}
 		let clip = '';
 		let loop = true;
 		let rate = 1;
@@ -171,9 +137,14 @@ export class CharacterAnimation extends Component {
 
 	/**
 	 * The standing clip: a fresh pick from {@link IDLES} on standing still, and each time the last one
-	 * has played through (or at once when hands on hips would put them through something held).
+	 * has played through (or at once when hands on hips would put them through something held); {@link AT_TABLE} at a table.
 	 */
 	private idle(root:THREE.Object3D | null | undefined):string {
+		if (this.gameObject.getComponent(Seated)?.table) {
+			this._idleUntil = 0;
+			this._idle = AT_TABLE;
+			return AT_TABLE;
+		}
 		const held = this.gameObject.getComponent(HeldProps);
 		const holding = !!(held?.prop('left') ?? held?.prop('right'));
 		if (this.gameObject.world!.time >= this._idleUntil || (holding && this._idle === HANDS_ON_HIPS)) {
@@ -195,6 +166,12 @@ export class CharacterAnimation extends Component {
 		if (standing && bubble.text) {
 			const { clip, ...move } = GREETING.test(bubble.text) ? GESTURES.greet : GESTURES.talk;
 			animator.playOnce(clip, move);
+			this._gestureUntil = this.gameObject.world!.time + move.to - move.from;
 		}
+	}
+
+	/** Whether a line's gesture has the arms now. */
+	public get isGesturing():boolean {
+		return (this.gameObject.world?.time ?? 0) < this._gestureUntil;
 	}
 }

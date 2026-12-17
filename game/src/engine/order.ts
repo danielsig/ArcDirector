@@ -11,6 +11,8 @@ export const Order = {
 	hurt: 45,
 	door: 50,
 	torch: 60,
+	/** A room's fill, after the light it fills for is set. */
+	fill: 70,
 	light: 80,
 	mesh: 90,
 	celebrating: 0,

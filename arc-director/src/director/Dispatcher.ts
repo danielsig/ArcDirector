@@ -438,7 +438,7 @@ export class Dispatcher<TCtx> {
 	 */
 	public async runInPlace(runner:ArcRunner<TCtx>, verb:string, arc:Arc, granted:boolean, own:{ signals?:WeakSet<AbortSignal>; session?:(session:ArcSession)=>void } = {}):Promise<ArcResult> {
 		const director = this._director;
-		const session = createArcSession({ verbs: director.verbs, catalog: () => runner.catalog?.(), now: () => director.time, watchedAt: internalsOf(director).watchedAt, nextTime: () => runner.nextTime(), reaction: runner.arcSession?.running.at(-1) });
+		const session = createArcSession({ verbs: director.verbs, catalog: () => runner.catalog?.(), now: () => director.time, watchedAt: internalsOf(runner).watchedAt, nextTime: () => runner.nextTime(), reaction: runner.arcSession?.running.at(-1) });
 		own.session?.(session);
 		const result = await runArc(arc, (inner, signal) => {
 			if (signal && own.signals) {

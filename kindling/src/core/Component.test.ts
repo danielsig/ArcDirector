@@ -273,4 +273,78 @@ describe('component loop', () => {
 		game.tick(0.01);
 		assert.ok(!Probe.log.includes('update'));
 	});
+
+	it('starts and updates a component added to an object in the world, and one on an object added later', () => {
+		const game = new Game();
+		const first = new GameObject('first');
+		game.world.add(first);
+		game.tick(0.005);
+		first.addComponent(Probe);
+		game.tick(0.005);
+		assert.deepEqual(Probe.log, ['awake', 'onEnable', 'start', 'update']);
+		const second = new GameObject('second');
+		second.addComponent(Batch);
+		game.world.add(second);
+		game.tick(0.005);
+		assert.deepEqual(Batch.log, ['static:1', 'instance']);
+		game.world.remove(second);
+		game.tick(0.005);
+		assert.deepEqual(Batch.log, ['static:1', 'instance'], 'gone with its object');
+	});
+
+	it('starts a component its object\'s start adds, in the same frame', () => {
+		class Adder extends Component {
+			public override start():void {
+				this.gameObject.addComponent(Probe);
+			}
+		}
+		const game = new Game();
+		const go = new GameObject('adder');
+		go.addComponent(Adder);
+		game.world.add(go);
+		game.tick(0.01);
+		assert.deepEqual(Probe.log, ['awake', 'onEnable', 'start', 'update']);
+	});
+
+	it('forEachComponent gives the components as they are now: one added since, none removed', () => {
+		const game = new Game();
+		const [a, b] = [new GameObject('a'), new GameObject('b')];
+		a.addComponent(Probe);
+		game.world.add(a);
+		game.world.add(b);
+		const seen = ():string[] => {
+			const ids:string[] = [];
+			game.world.forEachComponent(Probe, (c, go) => ids.push(go.id));
+			return ids;
+		};
+		assert.deepEqual(seen(), ['a']);
+		b.addComponent(Probe);
+		assert.deepEqual(seen(), ['a', 'b']);
+		a.removeComponent(Probe);
+		assert.deepEqual(seen(), ['b']);
+		game.world.remove(b);
+		assert.deepEqual(seen(), []);
+	});
+
+	it('reindex finds an object in the tile it moved to, one that joined since, and none that left', () => {
+		const game = new Game();
+		game.world.terrain.tileSize = 1;
+		const [a, b] = [new GameObject('a'), new GameObject('b')];
+		game.world.add(a);
+		game.world.reindex();
+		const at = (tx:number, tz:number):string[] => game.world.objectsInTile(tx, tz).map((go) => go.id);
+		assert.deepEqual([at(0, 0), at(3, 2)], [['a'], []]);
+		a.transform.position.x = 3.5;
+		a.transform.position.z = 2.5;
+		game.world.add(b);
+		game.world.reindex();
+		assert.deepEqual([at(0, 0), at(3, 2)], [['b'], ['a']]);
+		b.transform.position.x = 3.2;
+		b.transform.position.z = 2.2;
+		game.world.reindex();
+		assert.deepEqual([at(0, 0), at(3, 2)], [[], ['a', 'b']]);
+		game.world.remove(a);
+		game.world.reindex();
+		assert.deepEqual(at(3, 2), ['b']);
+	});
 });

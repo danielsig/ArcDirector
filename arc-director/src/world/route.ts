@@ -80,11 +80,12 @@ function passageCost(from:Vec, to:Vec, passage:Passage):number {
 	return distance(from, to) * Math.max(1, passage.weight ?? 1);
 }
 
-/** Each node `who` can step to from `node`, and its passage there. */
-function passagesFrom<TEntity, TPoint extends Vec>(world:RouteWorld<TEntity, TPoint>, who:TEntity, node:Node<TPoint>):[TPoint, Passage][] {
-	return world.getNeighbors(node.point).flatMap((next):[TPoint, Passage][] => {
-		const there = passage(world, who, node.point, next);
-		return there ? [[next, there]] : [];
+/** What each step along `points` costs `who` now, setting out from `from`: `Infinity` where it has no open passage. */
+export function stepCosts<TEntity, TPoint extends Vec>(world:RouteWorld<TEntity, TPoint>, who:TEntity, from:TPoint, points:readonly TPoint[]):number[] {
+	return points.map((point, i) => {
+		const start = i === 0 ? from : points[i - 1];
+		const there = passage(world, who, start, point);
+		return there && isOpen(there) ? passageCost(start, point, there) : Infinity;
 	});
 }
 
@@ -114,12 +115,18 @@ export type RouteGoal = {
 	toll?(point:Vec, length:number):number;
 	/** A point the route may end on, though no neighbor names it, arriving through the steps into it. */
 	at?:Vec;
+	/**
+	 * How far what stands at `at` reaches around it (`Pose.size`). Where no step leads onto `at` itself (a pond, a
+	 * fountain), a route ends beside any point it covers.
+	 */
+	size?:number;
 };
 
-/** Within `near` of `to`. */
-export function pointGoal(to:Vec, near = 0):RouteGoal {
+/** Within `near` of `to`, where a thing reaching `size` around it stands. */
+export function pointGoal(to:Vec, near = 0, size = 0):RouteGoal {
 	return {
 		at: to,
+		size,
 		reached: (point) => distance(point, to) <= near,
 		// Never more than the cost left while step costs are at least their length.
 		estimate: (point) => Math.max(0, distance(point, to) - near),
@@ -175,6 +182,26 @@ export function findRoute<TEntity, TPoint extends Vec = Vec>(
 	goal:RouteGoal,
 	cap = SEARCH_CAP,
 ):Route<TPoint> | Blocked {
+	const search = searchRoute(world, who, from, goal, cap);
+	for (;;) {
+		const step = search.next();
+		if (step.done) {
+			return step.value;
+		}
+	}
+}
+
+/**
+ * {@link findRoute} as a search to go on with: it stops after each point it settles, and gives what `findRoute` gives
+ * once done. For a route planned over several ticks, a few points each, so a long search holds no frame up.
+ */
+export function* searchRoute<TEntity, TPoint extends Vec = Vec>(
+	world:RouteWorld<TEntity, TPoint>,
+	who:TEntity,
+	from:Vec,
+	goal:RouteGoal,
+	cap = SEARCH_CAP,
+):Generator<undefined, Route<TPoint> | Blocked, undefined> {
 	const end = goal.at && createAt(world, goal.at);
 	// The steps into the goal's own point, by where each leaves from: the only ways a route ends on it.
 	const entries = new Map<string, Passage>();
@@ -187,6 +214,14 @@ export function findRoute<TEntity, TPoint extends Vec = Vec>(
 		}
 		if (isOpen(into) || isOpen(passage(world, who, end!, point))) {
 			beside.add(keyOf(point));
+		}
+	}
+	// No step onto it: what stands there is reached from beside any point it covers.
+	for (const inside of end && entries.size === 0 ? covered(world, end, goal.at!, goal.size ?? 0) : []) {
+		for (const point of world.getNeighbors(inside)) {
+			if (isOpen(passage(world, who, point, inside)) || isOpen(passage(world, who, inside, point))) {
+				beside.add(keyOf(point));
+			}
 		}
 	}
 	const stateOf = (key:string, via?:number):string => (via === undefined ? key : `${key}|${via}`);
@@ -250,11 +285,35 @@ export function findRoute<TEntity, TPoint extends Vec = Vec>(
 		if (entry) {
 			relax(node, end!, entry, END);
 		}
-		for (const [point, passage] of passagesFrom(world, who, node)) {
-			relax(node, point, passage, keyOf(point));
+		for (const point of world.getNeighbors(node.point)) {
+			const next = keyOf(point);
+			// A step costs at least its length: one that cannot better what is known of where it leads is not asked for.
+			if (node.cost + distance(node.point, point) >= (best.get(stateOf(next, node.via)) ?? Infinity)) {
+				continue;
+			}
+			const there = passage(world, who, node.point, point);
+			if (there) {
+				relax(node, point, there, next);
+			}
 		}
+		yield;
 	}
 	return { blockers: [...blockers].map(([blocker, cost]) => ({ ...met[blocker], cost })), nearest: routeTo(nearest) };
+}
+
+/** The points around `end`, not itself, within `size` of `at`: what a thing that big standing there covers. */
+function covered<TEntity, TPoint extends Vec>(world:RouteWorld<TEntity, TPoint>, end:TPoint, at:Vec, size:number):TPoint[] {
+	const found = new Map<string, TPoint>([[keyOf(end), end]]);
+	const reached = [end];
+	for (const inside of reached) {
+		for (const point of world.getNeighbors(inside)) {
+			if (!found.has(keyOf(point)) && distance(point, at) <= size) {
+				found.set(keyOf(point), point);
+				reached.push(point);
+			}
+		}
+	}
+	return reached.slice(1);
 }
 
 /**

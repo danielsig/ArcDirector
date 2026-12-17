@@ -166,12 +166,15 @@ describe('RecipesFeature', () => {
 		assert.equal((await run('Mira', 'make(IronSword)')).status, 'ok');
 	});
 
-	it('shows a mind with make what it can make, those it carries an input of first, twelve at most', async () => {
+	it('shows a mind with make what it carries an input of and what needs none, twelve at most', async () => {
 		const many = Object.fromEntries(range(14).map((i) => [`Thing${i}`, { from: { [`Part${i}`]: 1 } }]));
-		const { director } = await smithy({ ...many, ...SWORD }, { Mira: { Wood: 1 } });
-		const section = director.getRecipes()!.promptPart(director.character('Mira')!.mind!)?.section ?? '';
-		assert.match(section, /^You can make: IronSword \(2 Iron, 1 Wood, at an Anvil\); Thing0 \(1 Part0\); /);
-		assert.equal(section.split('; ').length, 12);
+		const { director } = await smithy({ ...SWORD, Whistle: {}, ...many }, { Mira: { Wood: 1, Part0: 1 } });
+		const sectionOf = (id:string):string | undefined => director.getRecipes()!.promptPart(director.character(id)!.mind!)?.section;
+		assert.equal(sectionOf('Mira'), 'You can make: IronSword (2 Iron, 1 Wood, at an Anvil); Whistle; Thing0 (1 Part0).');
+		const { director: stocked } = await smithy(many, { Mira: Object.fromEntries(range(14).map((i) => [`Part${i}`, 1])) });
+		assert.equal(stocked.getRecipes()!.promptPart(stocked.character('Mira')!.mind!)?.section?.split('; ').length, 12);
+		const { director: empty } = await smithy(SWORD, { Mira: {} });
+		assert.equal(empty.getRecipes()!.promptPart(empty.character('Mira')!.mind!), undefined, 'none it carries an input of');
 		const gamemaster = director.gamemaster('Gamemaster')!.mind!;
 		assert.equal(director.getRecipes()!.promptPart(gamemaster), undefined, 'a kit with no make reads none');
 	});

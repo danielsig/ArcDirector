@@ -1,4 +1,4 @@
-import { type Renderer, Component } from '@arc-director/kindling';
+import { type Renderer, CameraRig, Component } from '@arc-director/kindling';
 import { clamp } from 'arc-director/utils';
 import { Order } from './order';
 import { patchAgent, patchGoals, patchInspect, patchHud, patchInfer, patchSlates, patchStage, patchThoughts, statusLabels, type Overheads } from './patch-hud';
@@ -7,7 +7,6 @@ import { WorldPresent } from '../render/WorldPresent';
 import type { OutskirtHeights, Surface } from '../kit/land/land';
 import type { HudView } from '../ui/hud-model';
 import type { DemoWorld } from './demo-world';
-import { FollowCamera } from './components';
 import { CELL_SIZE, CHUNK_SIZE } from '../world/constants';
 import { PlayerInput } from '../characters/PlayerInput';
 
@@ -39,7 +38,7 @@ export class GroundPick extends Component {
 			}
 			return;
 		}
-		const y = world.findByID('Player')?.transform.position.y ?? 0;
+		const y = world.player?.transform.position.y ?? 0;
 		const locked = world.input.pointerLocked;
 		world.groundHit = renderer.pickGround(
 			locked ? 0 : world.input.mouseNdcX,
@@ -59,8 +58,8 @@ export class MapPan extends Component {
 	public override update(dt:number):void {
 		const world = this.gameObject.world;
 		const input = world?.input;
-		const player = world?.findByID('Player');
-		const cam = world?.findByID('MainCamera')?.getComponent(FollowCamera);
+		const player = world?.player;
+		const cam = world?.findByID('MainCamera')?.getComponent(CameraRig);
 		const view = world?.renderer;
 		const fov = view?.findCamera()?.fov;
 		if (!input?.touch || !player || !cam || !view || !fov || player.getComponent(PlayerInput)?.embodied !== false) {
@@ -100,13 +99,13 @@ export class WorldView extends Component {
 			return;
 		}
 		this.present.detailMaps = renderer.detailMaps;
-		this.present.syncChunks(world);
+		const cam = renderer.findCamera();
+		this.present.syncChunks(world, cam);
 		this.present.mountOutskirts(world, this.ground, this.outskirts);
 		// The sun's shadows cover the map and a margin; the woods past it are shaded by the outskirts' own shade.
 		const map = world.terrain.bounds();
 		renderer.sunArea = map && { minX: map.minX - SUN_MARGIN, maxX: map.maxX + SUN_MARGIN, minZ: map.minZ - SUN_MARGIN, maxZ: map.maxZ + SUN_MARGIN };
 		this.syncSunParts(world, renderer);
-		const cam = renderer.findCamera();
 		if (cam) {
 			this.present.sync(world, cam.native);
 		}
@@ -122,8 +121,8 @@ export class WorldView extends Component {
 	 * set (on the map's middle without a player), so its light never comes and goes and shaders never recompile.
 	 */
 	private syncSunParts(world:DemoWorld, renderer:Renderer):void {
-		const player = world.findByID('Player');
-		const cam = world.findByID('MainCamera')?.getComponent(FollowCamera);
+		const player = world.player;
+		const cam = world.findByID('MainCamera')?.getComponent(CameraRig);
 		const area = renderer.sunArea;
 		const { x, z } = player?.transform.position ?? (area ? { x: (area.minX + area.maxX) / 2, z: (area.minZ + area.maxZ) / 2 } : { x: 0, z: 0 });
 		const t = cam ? (cam.distance - cam.minDistance) / Math.max(1e-3, cam.maxDistance - cam.minDistance) : 0.5;
@@ -148,7 +147,7 @@ export class Hud extends Component {
 			return;
 		}
 		patchHud(world, this.model, renderer, statusLabels(this.director), this.overheads, this._shown);
-		patchSlates(world, this.model, renderer, this.director);
+		patchSlates(world, this.model, renderer, this.director, this.overheads);
 		patchStage(this.model, this.director);
 		patchThoughts(this.model, this.director);
 		patchInfer(this.director, this.model);

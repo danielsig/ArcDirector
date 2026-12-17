@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Component, inBounds, MeshRenderer, type Bounds, type GameObject, type Side } from '@arc-director/kindling';
+import { CameraRig, Component, inBounds, MeshRenderer, type Bounds, type GameObject, type Side } from '@arc-director/kindling';
 import { maxBy } from 'arc-director/utils';
 import { Lock, Named, idOf } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
@@ -9,8 +9,14 @@ import { isDrowned } from '../land/land';
 import type { Sense } from '../thing';
 import { WALL_THICKNESS } from '../walls/thin-wall';
 
+/** How high over a house's floor a camera sees over a standing body's head (m). */
+const SEES_OVER = 1.6;
+/** How far down from level a camera looks into a room (radians, about 25°): over head height, tilted more, the floors above it vanish. */
+const LOOKS_DOWN = 0.44;
+
 /** A named building, or a `room`: the walkable box inside it (walls excluded). */
 export class Interior extends Component {
+	public static override restsUnseen = true;
 	public static override saved = ['owner'];
 	public bounds:Bounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
 	/** Who owns it, by id, or `''` for no one: a house changes hands by this changing (`ownedPlace`), never by hand. */
@@ -21,6 +27,8 @@ export class Interior extends Component {
 	public facing:{ x:number; z:number } | undefined;
 	/** A house's wings, each out to its walls' line and under a roof of its own: what of `bounds` is inside it. None: all of it. */
 	public wings:Bounds[] = [];
+	/** How high its ceiling is over its floor (m): a camera below it sees the ceiling, one above sees through the roof. */
+	public ceiling = 0;
 
 	/** A house, or a room, to the minds that see it. A room all under water is gone: nothing marks it on the ground any more. */
 	public sense():Sense {
@@ -33,18 +41,27 @@ export class Interior extends Component {
 		return inBounds(this.bounds, x, z) && (this.wings.length === 0 || this.wings.some((wing) => inBounds(wing, x, z)));
 	}
 
-	/** A house's roofs fade while the player stands under them. */
+	/**
+	 * A house's roofs and the floors over its ground floor vanish while the player stands under them and the camera looks
+	 * down into the room: from over its ceiling, or from over head height ({@link SEES_OVER}) tilted down past
+	 * {@link LOOKS_DOWN}. A camera looking out level keeps them, so the room keeps its ceiling. They still cast their
+	 * shadows: only their color and depth go.
+	 */
 	public override lateUpdate():void {
 		const roofs = this.gameObject.getComponent(MeshRenderer)?.mesh?.getObjectsByProperty('name', 'roof') ?? [];
-		const player = this.gameObject.world?.findByID('Player')?.transform.position;
-		const under = !!player && this.wings.some((wing) => inBounds(wing, player.x, player.z));
+		const world = this.gameObject.world;
+		const player = world?.player?.transform.position;
+		const camera = world?.findByID('MainCamera');
+		const eye = camera?.transform.position.y ?? Infinity;
+		const floor = this.gameObject.transform.position.y;
+		const looksDown = eye > floor + this.ceiling || (eye > floor + SEES_OVER && (camera?.getComponent(CameraRig)?.pitch ?? 0) > LOOKS_DOWN);
+		const under = !!player && looksDown && this.wings.some((wing) => inBounds(wing, player.x, player.z));
 		roofs.forEach((roof) => roof.traverse((child) => {
 			const mat = child instanceof THREE.Mesh ? child.material : undefined;
 			if (!mat || Array.isArray(mat)) {
 				return;
 			}
-			mat.transparent = under;
-			mat.opacity = under ? 0.08 : 1;
+			mat.colorWrite = !under;
 			mat.depthWrite = !under;
 		}));
 	}

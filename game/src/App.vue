@@ -7,7 +7,7 @@ import HudLayer from './ui/HudLayer.vue';
 import CursorLayer from './ui/CursorLayer.vue';
 import MusicPlayer from './ui/MusicPlayer.vue';
 import SceneBackdrop from './ui/SceneBackdrop.vue';
-import { Showcase } from './engine/Showcase';
+import { disposeMenuPreview, fetchPreviewsAhead } from './ui/menu-preview';
 import { REVEAL, REVEAL_EASE, REVEAL_FEATHER, REVEAL_REACH, revealCovers } from './ui/menu-reveal';
 import InferencePicker from './ui/InferencePicker.vue';
 import MindMenu from './ui/MindMenu.vue';
@@ -91,19 +91,16 @@ const menuHandle = shallowRef<MenuAudioHandle | null>(null);
 
 /**
  * The demos on the main menu, in the registry's order, each with its blurb. Card screenshots are `public/menu/<id>.jpg`,
- * full-screen stills of where each backdrop starts circling `public/menu/backdrop/<id>.jpg`; `pnpm --filter @arc-director/game
- * backdrops` shoots both.
+ * full-screen stills of where each preview starts circling `public/menu/backdrop/<id>.jpg`, and the previews
+ * `public/menu/preview/<id>/`; `pnpm --filter @arc-director/game backdrops` shoots and exports them all.
  */
 const CARDS = MENU_SCENES;
-/**
- * Seconds a card stays hovered before its scene goes live behind the menu, well after the still has spread: booting a scene
- * stalls a frame or two, so a quick pass over the cards boots none. A scene shown before is parked and goes live at once.
- */
-const BOOT_DELAY = 2;
+/** Seconds a card stays hovered before its preview loads behind the menu, so a quick pass over the cards loads none. */
+const PREVIEW_DELAY = 0.3;
 
 /** The card hovered or focused: it widens and shows its blurb at once. */
 const hovered = ref<string | null>(null);
-/** The scene live behind the menu once its still has spread; null shows the still, or the painted background. */
+/** The scene whose preview circles behind the menu, over its still once it has drawn; null shows the still, or the painted background. */
 const backdrop = ref<string | null>(null);
 /** Where on screen the still spreads from: the middle of the hovered card. */
 const revealFrom = ref({ x: 0, y: 0 });
@@ -121,14 +118,10 @@ function preview(scene:Scene, card:EventTarget | null):void {
 	hovered.value = id;
 	menuHandle.value?.reveal(scene.reveal ?? MENU_REVEAL, revealCovers(revealFrom.value.x, revealFrom.value.y), REVEAL);
 	window.clearTimeout(backdropTimer);
-	if (Showcase.parked.has(id)) {
-		backdrop.value = id;
-		return;
-	}
 	backdrop.value = null;
 	backdropTimer = window.setTimeout(() => {
 		backdrop.value = id;
-	}, BOOT_DELAY * 1000);
+	}, PREVIEW_DELAY * 1000);
 }
 
 function unpreview():void {
@@ -141,15 +134,18 @@ function unpreview():void {
 watch(picker, (el) => {
 	menuHandle.value?.stop();
 	menuHandle.value = el ? startMenuAudio(el) : null;
-	if (!el) {
-		Showcase.disposeParked();
+	if (el) {
+		fetchPreviewsAhead(CARDS.map((card) => card.id));
+	}
+	else {
+		disposeMenuPreview();
 	}
 });
 onUnmounted(() => {
 	window.clearTimeout(backdropTimer);
 	menuHandle.value?.stop();
 	menuHandle.value = null;
-	Showcase.disposeParked();
+	disposeMenuPreview();
 });
 
 const liveAudio = computed(():Audio | null => {

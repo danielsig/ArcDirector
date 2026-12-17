@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Component, MeshRenderer, Rigidbody, mergeParts, type GameObject, type MeshFactory, type PosedPart, type Vec3 } from '@arc-director/kindling';
+import { AudioSource, Component, MeshRenderer, Rigidbody, mergeParts, type GameObject, type MeshFactory, type PosedPart, type PreviewAnimator, type Vec3 } from '@arc-director/kindling';
 import { BoxCollider, Light } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import { Order } from '../../engine/order';
@@ -8,6 +8,27 @@ import { flameMaterial, getSheet, sheetReady, showFlameFrame, unlitSpriteMateria
 import { toon } from '../../render/toon';
 import { sharedMesh, thingAt, type Sense, type Thing } from '../thing';
 import { wallOffset } from '../walls/thin-wall';
+import { playFireSound } from '../../audio/fire-sound';
+
+/** What a torch's flame and its stick animate as in a scene preview: the flame `{ kind, fps, phase }`, the stick `{ kind }`. */
+export const TORCH_FLAME = 'torchFlame';
+export const TURN_TO_EYE = 'turnToEye';
+
+/** `part` turned about the upright to face `eye`, as a flat flame or stick is. */
+function turnToEye(part:THREE.Object3D, eye:THREE.Vector3):void {
+	part.lookAt(eye.x, part.getWorldPosition(at).y, eye.z);
+}
+
+/** A torch's `flame` showing its frame at `time` (its `userData.animate` says how fast), turned to `eye`. */
+function showTorchFlame(flame:THREE.Object3D, time:number, eye:THREE.Vector3):void {
+	const { fps, phase } = flame.userData.animate as { fps:number; phase:number };
+	showFlameFrame((flame as THREE.Mesh).material as THREE.MeshBasicMaterial, time, fps, phase);
+	turnToEye(flame, eye);
+}
+
+/** A torch's flame and stick moving in a scene preview as they do in play. */
+export const animateTorchFlame:PreviewAnimator = (object, clock) => showTorchFlame(object, clock.time, clock.eye);
+export const animateTurnToEye:PreviewAnimator = (object, clock) => turnToEye(object, clock.eye);
 
 /** Where the camera is, and a flame or stick turned to it. */
 const eye = new THREE.Vector3();
@@ -27,36 +48,47 @@ export function addFlameLight(go:GameObject, opts:Partial<Light>):Light {
 	});
 }
 
-/** How often a flame looks for the sun again (s): a roof can be built or taken down over it. */
+/** How bright the sun shines at the least for a flame under it to add nothing: dimmer, it is dusk or the moon. */
+const DAYLIGHT = 1.5;
+/**
+ * How often a flame looks for the sun again at the most (s), and only when it has moved, the sun has, or something was
+ * added to the world or taken away (a roof built or taken down over it): each look casts a ray through the whole scene.
+ */
 const SUN_RECHECK = 1;
+/** How far a flame moves before it looks again (m). */
+const SUN_MOVED = 0.05;
 /** How far behind a flame, away from the sun, its look toward the sun starts (m), so the wall it hangs on counts. */
 const SUN_RAY_BACK = 0;
-/** Each flame's last look: when, and whether the sun shone on it. */
-const sunLooks = new WeakMap<GameObject, { at:number; isLit:boolean }>();
+/** Each flame's last look: when, whether the sun shone on it, and what it looked from: the world as it stood, where the flame and the sun were. */
+const sunLooks = new WeakMap<GameObject, { at:number; isLit:boolean; structure:number; from:THREE.Vector3; toSun:THREE.Vector3 }>();
+const flameAt = new THREE.Vector3();
 const sunRay = new THREE.Raycaster();
 const toSun = new THREE.Vector3();
 
 /**
  * Whether the sun shines on a flame on `go`, so its own light adds nothing: a ray from it toward the scene's sun meets
- * no mesh (a roof, a canopy, a wall). A scene with no sun has none.
+ * no mesh (a roof, a canopy, a wall). A scene with no sun has none, nor one at dusk or under the moon.
  */
 export function isInSunlight(go:GameObject):boolean {
 	const scene = go.world?.native;
 	const sun = scene?.children.find((o):o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight && o.visible);
-	if (!scene || !sun) {
+	if (!scene || !sun || sun.intensity < DAYLIGHT) {
 		return false;
 	}
-	const last = sunLooks.get(go);
-	if (last && go.world!.time - last.at < SUN_RECHECK) {
-		return last.isLit;
-	}
+	const world = go.world!;
 	const own = go.transform.object3D;
 	toSun.subVectors(sun.position, sun.target.position).normalize();
-	(go.getComponent(Light)?.native ?? own).getWorldPosition(sunRay.ray.origin).addScaledVector(toSun, -SUN_RAY_BACK);
+	(go.getComponent(Light)?.native ?? own).getWorldPosition(flameAt);
+	const last = sunLooks.get(go);
+	if (last && (world.time - last.at < SUN_RECHECK
+		|| (last.structure === world.structure && last.from.distanceTo(flameAt) < SUN_MOVED && last.toSun.equals(toSun)))) {
+		return last.isLit;
+	}
+	sunRay.ray.origin.copy(flameAt).addScaledVector(toSun, -SUN_RAY_BACK);
 	sunRay.ray.direction.copy(toSun);
 	// Meshes only, its own and whatever moves (a body, an item) hidden meanwhile: a sprite or an effect is no roof, a
 	// passer-by would switch the light on, and a sprite cannot be raycast without a camera.
-	const hidden = [own, ...go.world!.objects.filter((o) => o.getComponent(Rigidbody)).map((o) => o.transform.object3D)]
+	const hidden = [own, ...world.objects.filter((o) => o.getComponent(Rigidbody)).map((o) => o.transform.object3D)]
 		.filter((o) => o.visible);
 	const hits:THREE.Intersection[] = [];
 	for (const o of hidden) {
@@ -70,29 +102,41 @@ export function isInSunlight(go:GameObject):boolean {
 	for (const o of hidden) {
 		o.visible = true;
 	}
-	sunLooks.set(go, { at: go.world!.time, isLit: hits.length === 0 });
+	sunLooks.set(go, { at: world.time, isLit: hits.length === 0, structure: world.structure, from: flameAt.clone(), toSun: toSun.clone() });
 	return hits.length === 0;
+}
+
+/**
+ * Whether `light`, on `go`, lights a room: a lamp or a fire that stays where it is and casts shadows. A glow (a potion's,
+ * moonlight spilled on the floor, a room's fill) and a light carried about do not.
+ */
+export function isRoomLight(go:GameObject, light:Light):boolean {
+	return light.kind !== 'directional' && light.castShadow && !go.getComponent(Rigidbody);
 }
 
 /** How near another light, as a share of the lesser reach, a flame's own light would add little and take a light slot. */
 const LIGHT_SPACING = 0.2;
 
 /**
- * Whether a flame on `go` reaching `range` m stands so near another point light (one on something that does not move;
- * a carried light comes and goes) that it is lit by that light rather than its own.
+ * Whether a flame on `go` reaching `range` m stands so near another point light that lights a room ({@link isRoomLight}:
+ * a glow or a carried light does not) that it is lit by that light rather than its own.
  */
 export function isNearLight(go:GameObject, range:number):boolean {
 	const p = go.transform.position;
 	return !!go.world?.objects.some((other) => {
-		const light = other !== go && !other.getComponent(Rigidbody) ? other.getComponent(Light) : undefined;
+		const light = other !== go ? other.getComponent(Light) : undefined;
 		const q = other.transform.position;
-		return light?.kind === 'point' && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < Math.min(range, light.range) * LIGHT_SPACING;
+		return light?.kind === 'point' && isRoomLight(other, light) && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < Math.min(range, light.range) * LIGHT_SPACING;
 	});
 }
+
+/** How wide a torch's flames sound (m). */
+const TORCH_FLAMES = 0.3;
 
 export class Torch extends Component {
 	// Its `lateUpdate` too: after the camera's (`Order.camera`), so the flame faces where the camera is this frame.
 	public static override order = Order.torch;
+	public static override restsUnseen = true;
 	public static override saved = ['lit'];
 	public lit = true;
 	public baseIntensity = 48;
@@ -115,6 +159,7 @@ export class Torch extends Component {
 	}
 
 	public override update(dt:number):void {
+		this.syncSound();
 		const light = this.gameObject.getComponent(Light);
 		if (!light) {
 			return;
@@ -124,6 +169,22 @@ export class Torch extends Component {
 			return;
 		}
 		light.intensity = this.baseIntensity * light.pulse(dt);
+	}
+
+	/** A wall or standing torch's flames heard while it is lit; one carried as an item is silent. */
+	private syncSound():void {
+		if (this.gameObject.getComponent(Item)) {
+			return;
+		}
+		const source = this.gameObject.getOrAddComponent(AudioSource);
+		if (this.lit === !!source.loop) {
+			return;
+		}
+		if (this.lit) {
+			playFireSound(source, TORCH_FLAMES);
+			return;
+		}
+		source.loop = undefined;
 	}
 
 	/**
@@ -147,11 +208,13 @@ export class Torch extends Component {
 		if (!this.lit || !camera) {
 			return;
 		}
-		showFlameFrame(flame.material as THREE.MeshBasicMaterial, this.gameObject.world!.time, this.flickerRate, this.animOffset);
-		camera.getWorldPosition(eye);
-		for (const part of [flame, mesh.getObjectByName('stick')]) {
-			part?.lookAt(eye.x, part.getWorldPosition(at).y, eye.z);
+		flame.userData.animate ??= { kind: TORCH_FLAME, fps: this.flickerRate, phase: this.animOffset };
+		const stick = mesh.getObjectByName('stick');
+		if (stick) {
+			stick.userData.animate ??= { kind: TURN_TO_EYE };
+			turnToEye(stick, camera.getWorldPosition(eye));
 		}
+		showTorchFlame(flame, this.gameObject.world!.time, camera.getWorldPosition(eye));
 	}
 
 	/** Seen as a torch on a wall or a pole; one carried as an item is an item. */

@@ -1,5 +1,7 @@
+import type * as THREE from 'three';
+import type { DayCycle } from '../render/day-cycle';
 import type { GameObject, RendererLook, Score, Track, XZ } from '@arc-director/kindling';
-import type { ArcDirector, CharacterSpec, FeelingLevels, KnowledgeEntry, MemoryDraft, NamingText, Requirement, WorldbuildingJSON } from 'arc-director';
+import type { ArcDirector, CharacterSpec, FeelingLevels, KnowledgeEntry, MemoryDraft, NamingText, Requirement } from 'arc-director';
 import type { ChunkFile } from '../world/decode-glyph-chunk';
 import type { CameraLook, NPCSpawnDef, RoomDef } from '../world/spawn';
 import type { OutskirtHeights, Surface } from '../kit/land/land';
@@ -90,6 +92,8 @@ export type Scene = {
 	blurb:string;
 	/** Lights, fog and ink. With a `sun` the scene is sunlit and has trees. */
 	look:RendererLook;
+	/** How its look turns through a day and a night as it is played, from `look` at the start. It stands still at `look` when unset. */
+	day?:DayCycle;
 	music:Score | Track;
 	/** What its still sounds like as it spreads from its card on the main menu; `MENU_REVEAL` when unset. */
 	reveal?:RevealTimbre;
@@ -110,6 +114,12 @@ export type Scene = {
 	/** A card beside whoever the player points at or stands close to: their name, traits, goal and what they carry. */
 	inspect?:boolean;
 	chunks:ChunkFile[];
+	/**
+	 * Every chunk loaded from the start and kept so (`ChunkStreamer.loadsEveryChunk`), so what stands anywhere works for the
+	 * characters there; the camera still draws only out to its `far`, and the ground only within its sight. Unset, chunks
+	 * load around the camera and the characters that stream.
+	 */
+	loadsEveryChunk?:boolean;
 	/** Every character but the player. */
 	characters:SceneCharacters;
 	ambient:string;
@@ -118,14 +128,20 @@ export type Scene = {
 	/** One paragraph: what this scene is for, and how the characters usually get there. */
 	brief:string;
 	player?:PlayerDef;
+	/** The characters the player plays, by id; Tab takes the next. None: the player has a body of its own. */
+	heroes?:readonly string[];
 	/** Named rooms, by the cells of the scene's map: places to go to and to be in. */
 	rooms?:RoomDef[];
 	/** Ravens on the ground at the start, at world `x`, `z`. */
 	ravens?:{ x:number; z:number; yaw?:number }[];
-	/** World `x`, `z` the main-menu backdrop's camera circles (`Showcase`); the player's start when unset. */
+	/** World `x`, `z` the main menu's preview circles (exported from `Showcase`); the player's start when unset. */
 	orbit?:XZ;
+	/** The main-menu backdrop and its stills draw it in clear air, with no fog (`Renderer.isClearOfFog`). */
+	isClearInMenu?:boolean;
 	/** How the camera starts. */
 	camera?:CameraLook;
+	/** Far scenery round the camera (mountains on the horizon), put in `Renderer.backdrop`: in no fog, shrunk to within the camera's `far`. */
+	backdrop?:()=>THREE.Object3D;
 	/** Player stays centered and the chunk-sized map scrolls. `false` = current chunk, moving arrow. */
 	minimapFollow?:boolean;
 	/** Chunks across the minimap, at the same size on screen: 2 shows twice the land across, at half the scale. 1 when unset. */
@@ -134,8 +150,6 @@ export type Scene = {
 	agentChat?:string;
 	/** Requests to click in the invitation the scene opens with, over its open say box. A scene that has them opens no guide. */
 	starters?:readonly string[];
-	/** What its gamemasters built before play, as world-building saves it: replayed when the scene starts afresh (a save holds it already). */
-	build?:WorldbuildingJSON;
 	/** What the host calls as the scene runs. */
 	hooks?:SceneHooks<GameHost>;
 	/** The scene's verbs, doctrine and collectives, onto a director the host has configured with the characters' own minds. */

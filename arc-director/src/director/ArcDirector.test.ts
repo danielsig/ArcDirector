@@ -30,7 +30,7 @@ import { KnowledgeFeature } from '../mind/KnowledgeFeature.js';
 import { Ticker } from './Ticker.js';
 import { BrowserProvider, Skaldic, SKALDIC_BROWSER_MODELS } from '../inference/browser.js';
 import { ModelDownload } from '../inference/download.js';
-import type { CharacterSpec, StandingChoice, RunnerCall } from './director-types.js';
+import type { CharacterSpec, Routine, RunnerCall } from './director-types.js';
 import type { NameTarget } from '../character/NameBook.js';
 import type { SystemOne } from '../inference/system-one.js';
 import { ModelProvider, type ModelSpec } from './ModelProvider.js';
@@ -671,8 +671,36 @@ describe('ArcDirector', () => {
 		for (const now of [0.1, 0.2, 0.35, 0.4, 1, 1.1, 1.3]) {
 			tick(now);
 		}
-		assert.deepEqual(at.watch, ['0.10', '0.35', '1.00', '1.30'], 'the first tick, then 0.2 s on from the last');
+		assert.deepEqual(at.watch, ['0.10', '0.20', '0.40', '1.00', '1.30'], 'the first tick, the second runner\'s turn half an interval on, then 0.2 s on from the last');
 		assert.deepEqual(at.think, ['0.40', '1.00', '1.30'], '0.3 s on, counted from the first tick');
+		director.dispose();
+	});
+
+	it('asks every runner\'s watches on the first tick, then each at a turn of its own within the watch interval', async () => {
+		let clock = 0;
+		const asked:{ [time:string]:string } = {};
+		const director = new ArcDirector<Ctx>()
+			.addFake()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: [...STOCK_VERBS] })
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.withContext((id) => ({ paragraph: scene(), id }))
+			.withKernels(({ id }) => {
+				// Not connect's own look before the first tick.
+				if (clock > 0) {
+					asked[clock.toFixed(2)] = (asked[clock.toFixed(2)] ?? '') + id;
+				}
+				return { me: dummyEntity(id), others: [], items: [] };
+			})
+			.withIntervals({ watch: 0.2 });
+		for (const id of ['A', 'B', 'C', 'D']) {
+			director.addCharacter(id, { laws: [{ name: 'greet', watch: 'some(others)', arc: 'wait()' }] });
+		}
+		await director.connect();
+		for (clock = 0.05; clock < 0.52; clock += 0.05) {
+			director.tick(clock - director.time);
+		}
+		assert.deepEqual(asked, { '0.05': 'ABCD', '0.10': 'D', '0.15': 'C', '0.20': 'B', '0.25': 'A', '0.30': 'D', '0.35': 'C', '0.40': 'B', '0.45': 'A', '0.50': 'D' });
 		director.dispose();
 	});
 
@@ -1279,6 +1307,42 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
+	it('starts no thought it had already picked once its mind is switched off, nor once it is switched back on', async () => {
+		let thoughts = 0;
+		const director = await new ArcDirector<Ctx>()
+			.withPriorityMindQueue({ processInterval: 0 })
+			.withIntervals({ think: Infinity })
+			.addFake({ chat: () => {
+				thoughts++;
+				return { content: 'nope(Guard)', toolCalls: [] };
+			}, models: { fake: { maxParallel: 1 } } })
+			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: [...STOCK_VERBS] })
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.withSenses((s) => s.add('scene', (ctx) => ctx.paragraph))
+			.withContext((id) => ({ paragraph: scene(), id }))
+			.addCharacter('Npc', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Talks.' } })
+			.connect();
+		director.queue!.enqueueMajor('Npc');
+		director.tick(1);
+		// Its reply did not read, so the thought that called for it is picked to run once more.
+		await waitFor(() => thoughts === 1);
+		await sleep(20);
+		director.queue!.setAiOn('Npc', false);
+		for (let t = 1; t <= 3; t++) {
+			director.tick(1);
+			await sleep(20);
+		}
+		director.queue!.setAiOn('Npc', true);
+		for (let t = 1; t <= 3; t++) {
+			director.tick(1);
+			await sleep(20);
+		}
+		assert.equal(thoughts, 1);
+		director.dispose();
+	});
+
 	it('runs time and a waiting step while not thinking, and neither connects nor starts a thought', async () => {
 		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
 		const director = directorOf(calls)
@@ -1389,9 +1453,9 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('connect without inference rejects', async () => {
+	it('connect without inference rejects once a runner has a mind', async () => {
 		await assert.rejects(
-			() => new ArcDirector().withVerbs((v) => v.addStock()).connect(),
+			() => new ArcDirector().withVerbs((v) => v.addStock()).withDefaultKit({ verbs: ['wait'] }).addCharacter('Ann', { mind: {} }).connect(),
 			/no inference/,
 		);
 	});
@@ -1997,12 +2061,12 @@ describe('ArcDirector', () => {
 				head: { id: 'Helmet', type: 'Helmet' },
 				torso: { id: 'Tunic', type: 'Tunic' },
 				feet: { id: 'Boots', type: 'Boots' },
-				back: { id: 'Pack', type: "Traveler'sPack" },
+				back: { id: 'Pack', type: 'TravelersPack' },
 				'hands.left.held': { id: 'Torch', type: 'Torch' },
 			},
 			purse: 22,
 			pockets: [{ id: 'CottageKey', type: 'CottageKey' }],
-			pack: { name: "Traveler'sPack", items: [{ id: 'GoldCoin', type: 'GoldCoin' }, { id: 'ChestKey', type: 'ChestKey' }] },
+			pack: { name: 'TravelersPack', items: [{ id: 'GoldCoin', type: 'GoldCoin' }, { id: 'ChestKey', type: 'ChestKey' }] },
 		};
 		const director = await new ArcDirector<Ctx>()
 			.withWorld(OPEN_WORLD)
@@ -3012,8 +3076,8 @@ describe('choose', () => {
 		return { pick };
 	}
 
-	/** A director of one standing `choose` guard with no chat inference; `done` is its until watch. */
-	async function guard(pick:Picker, choose?:Partial<StandingChoice>, opts:{ chat?:string } = {}):Promise<{
+	/** A director of one guard whose routine is a `choose`, with no chat inference; `done` is its until watch. */
+	async function guard(pick:Picker, routine?:Partial<Routine>, opts:{ chat?:string } = {}):Promise<{
 		director:ArcDirector<Ctx>;
 		ran:string[];
 		flags:{ done:boolean };
@@ -3036,7 +3100,7 @@ describe('choose', () => {
 			}))
 			.addCharacter('Guard', {
 				cooldown: 3,
-				choose: { goal: 'hold the gate', until: 'done', choices: { hold: 'go_to(EastGate)', flee: 'go_to(Keep)' }, ...choose },
+				routine: { arc: 'choose("hold the gate") {\n\thold: go_to(EastGate)\n\tflee: go_to(Keep)\n}', until: 'done', ...routine },
 			})
 			.if(opts.chat !== undefined, (d) => d.addFake({ chat: () => ({ content: opts.chat ?? '', toolCalls: [] }) }))
 			.addFake({ name: 'picker', pick });
@@ -3052,7 +3116,7 @@ describe('choose', () => {
 		}
 	}
 
-	it('starts with System One alone and keeps picking by name', async () => {
+	it('keeps picking by name in a routine, with System One alone', async () => {
 		const asked:{ goal:string; names:string[]; state:string }[] = [];
 		const { director, ran } = await guard(async (state, goal, criteria) => {
 			asked.push({ goal, names: Object.keys(criteria), state });
@@ -3068,22 +3132,7 @@ describe('choose', () => {
 		director.dispose();
 	});
 
-	it('stays idle while until holds and picks again once it does not', async () => {
-		let picks = 0;
-		const { director, flags } = await guard(async () => {
-			picks += 1;
-			return 'hold';
-		});
-		flags.done = true;
-		await ticks(director, 1, 3);
-		assert.equal(picks, 0);
-		flags.done = false;
-		await ticks(director, 4, 6);
-		assert.ok(picks > 0);
-		director.dispose();
-	});
-
-	it('rests for its cooldown after a failed pick', async () => {
+	it('rests a routine for its cooldown after a failed pick', async () => {
 		let picks = 0;
 		const { director } = await guard(async () => {
 			picks += 1;
@@ -3096,9 +3145,9 @@ describe('choose', () => {
 		director.dispose();
 	});
 
-	it('withholds choose and idles while System One is off', async () => {
+	it('withholds choose while System One is off, and a routine\'s choose then fails its round unasked', async () => {
 		let picks = 0;
-		const { director } = await guard(async () => {
+		const { director, ran } = await guard(async () => {
 			picks += 1;
 			return 'hold';
 		});
@@ -3106,9 +3155,10 @@ describe('choose', () => {
 		assert.equal(character.activeVerbs().has('choose'), true);
 		director.models.withDefaultSystemOne(ModelRole.None);
 		character.replaceProgram();
-		const before = picks;
+		internalsOf(character).forgetRoutinePlace();
+		const before = { picks, ran: ran.length };
 		await ticks(director, 1, 3);
-		assert.equal(picks, before);
+		assert.deepEqual({ picks, ran: ran.length }, before);
 		assert.equal(character.activeVerbs().has('choose'), false);
 		director.dispose();
 	});
@@ -3277,7 +3327,7 @@ describe('choose', () => {
 		director.dispose();
 	});
 
-	it('throws at connect on a bad choice, a bad until, or a mind beside it', async () => {
+	it('throws at connect on a routine that does not read, a bad until, or a System One never added', async () => {
 		const build = (id:string, spec:CharacterSpec<Ctx>):Promise<unknown> => new ArcDirector<Ctx>()
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
@@ -3286,10 +3336,9 @@ describe('choose', () => {
 			.addFake()
 			.addJev()
 			.connect();
-		await assert.rejects(build('A', { choose: { goal: 'g', choices: { a: 'go_to(' } } }), /'A' choose/);
-		await assert.rejects(build('B', { choose: { goal: 'g', until: 'isNear(', choices: { a: 'go_to(Keep)' } } }), /'B' choose/);
-		await assert.rejects(build('C', { choose: { goal: 'g', choices: { a: 'go_to(Keep)' } }, mind: {} }), /both choose and mind/);
-		await assert.rejects(build('D', { systemOne: 'laya', choose: { goal: 'g', choices: { a: 'go_to(Keep)' } } }), /'D' names System One 'laya', which was never added/);
+		await assert.rejects(build('A', { routine: { arc: 'go_to(' } }), /'A' routine/);
+		await assert.rejects(build('B', { routine: { arc: 'go_to(Keep)', until: 'isNear(' } }), /'B' routine/);
+		await assert.rejects(build('D', { systemOne: 'laya', routine: { arc: 'go_to(Keep)' } }), /'D' names System One 'laya', which was never added/);
 	});
 
 	type Asked = { state:string; goal:string; criteria:{ [criterion:string]:string } };
@@ -3440,6 +3489,186 @@ describe('choose', () => {
 		hold.open();
 		await program;
 		assert.deepEqual(ran, ['go_to(Keep)', 'go_to(EastGate)', 'go_to(Well)']);
+		director.dispose();
+	});
+});
+
+describe('routine', () => {
+	/** Hilda's day: to the Oven, five seconds there, then she calls out. */
+	const DAY = 'go_to(Oven)\nwait(seconds=5)\nsay("Fresh bread!")';
+
+	/**
+	 * Hilda, keeping to a routine of `arc` that stops while the binding `heeded` holds, with no model added unless `spec`
+	 * gives her a mind and `chat` answers it. Her host runs every verb at once, failing those `fail` names by target:
+	 * `ran` lists each with its target or text. `alarm` is a binding her laws may watch.
+	 */
+	async function hilda(arc = DAY, spec:CharacterSpec<Ctx> = {}, chat?:()=>Promise<ChatResponse>):Promise<{
+		director:ArcDirector<Ctx>;
+		hilda:Character<Ctx>;
+		ran:string[];
+		flags:{ heeded:boolean; alarm:boolean; fail:Set<string> };
+		tick:(n:number)=>Promise<void>;
+	}> {
+		const ran:string[] = [];
+		const flags = { heeded: false, alarm: false, fail: new Set<string>() };
+		const bool = (value:boolean) => ({ kind: 'bool', value } as const);
+		const director = await new ArcDirector<Ctx>()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.if(chat !== undefined, (d) => d.addFake({ chat: chat! }))
+			.onVerb((call) => {
+				const target = String(call.args.target ?? call.args.text ?? '');
+				ran.push(`${call.verb} ${target}`);
+				return { status: flags.fail.has(target) ? 'failed' : 'ok', verb: call.verb, reason: 'blocked' };
+			})
+			.withContext((id) => ({ paragraph: scene(), id }))
+			.withKernels(({ id }) => ({ me: dummyEntity(id), others: [], items: [], bindings: { heeded: bool(flags.heeded), alarm: bool(flags.alarm) } }))
+			.addCharacter('Hilda', { cooldown: 3, routine: { arc, until: 'heeded' }, ...spec })
+			.connect();
+		const tick = async (n:number):Promise<void> => {
+			for (let i = 0; i < n; i++) {
+				director.tick(1);
+				await sleep(5);
+			}
+		};
+		return { director, hilda: director.character('Hilda')!, ran, flags, tick };
+	}
+
+	it('goes round and round with no model added, and is no program of its own', async () => {
+		const { director, hilda: baker, ran, tick } = await hilda();
+		await tick(14);
+		assert.deepEqual(ran.slice(0, 4), ['go_to Oven', 'say Fresh bread!', 'go_to Oven', 'say Fresh bread!']);
+		assert.equal(baker.isOnRoutine, true);
+		assert.equal(baker.programState(), undefined, 'it never had a program');
+		director.dispose();
+	});
+
+	it('stops at once while its until holds, and starts over once it does not', async () => {
+		const { director, hilda: baker, ran, flags, tick } = await hilda();
+		await tick(2);
+		flags.heeded = true;
+		await tick(1);
+		assert.equal(baker.busy, false, 'stopped in its wait');
+		await tick(8);
+		assert.deepEqual(ran, ['go_to Oven']);
+		flags.heeded = false;
+		await tick(2);
+		assert.deepEqual(ran, ['go_to Oven', 'go_to Oven'], 'from its start');
+		director.dispose();
+	});
+
+	it('gives way to an order at once, appended or not, and goes on from where it left off once the order is done', async () => {
+		const { director, hilda: baker, ran, tick } = await hilda();
+		await tick(2);
+		void baker.obey(parseArc('go_to(Well)', baker.verbs), true);
+		await sleep(5);
+		assert.deepEqual([baker.isOnRoutine, ran], [false, ['go_to Oven', 'go_to Well']], 'the appended order did not wait for the round to end');
+		await tick(5);
+		assert.deepEqual(ran.slice(2), ['say Fresh bread!', 'go_to Oven'], 'it took up its wait where it was');
+		await tick(2);
+		void baker.obey(parseArc('go_to(Gate)', baker.verbs));
+		await tick(5);
+		assert.deepEqual(ran.slice(4, 6), ['go_to Gate', 'say Fresh bread!']);
+		const last = baker.programState();
+		assert.deepEqual([formatStep(last!.arc[0]!), last!.running], ['go_to(target=Gate)', false], 'its last order is what it reads of its program');
+		director.dispose();
+	});
+
+	it('runs an order\'s line of speech beside it', async () => {
+		const { director, hilda: baker, ran, tick } = await hilda();
+		await tick(2);
+		await baker.obey(parseArc('say("Coming!")', baker.verbs));
+		assert.deepEqual([baker.isOnRoutine, ran], [true, ['go_to Oven', 'say Coming!']]);
+		await tick(5);
+		assert.deepEqual(ran.slice(2, 3), ['say Fresh bread!']);
+		director.dispose();
+	});
+
+	it('fills the holes of its lines of speech as they run', async () => {
+		const { director, ran, tick } = await hilda('say("{1 + 1} loaves")');
+		await tick(2);
+		assert.deepEqual(ran.slice(0, 1), ['say 2 loaves']);
+		director.dispose();
+	});
+
+	it('lets a law cut in, and goes on after it', async () => {
+		const { director, hilda: baker, ran, flags, tick } = await hilda(DAY, { laws: [{ name: 'fire', watch: 'alarm', arc: 'go_to(Well)' }] });
+		await tick(2);
+		flags.alarm = true;
+		await tick(1);
+		flags.alarm = false;
+		assert.deepEqual(ran, ['go_to Oven', 'go_to Well']);
+		await tick(5);
+		assert.equal(baker.isOnRoutine, true);
+		assert.deepEqual(ran.slice(2, 3), ['say Fresh bread!']);
+		director.dispose();
+	});
+
+	it('rests its cooldown after a round that failed, then starts from the top', async () => {
+		const { director, ran, flags, tick } = await hilda('go_to(Oven)\ngo_to(Well)');
+		flags.fail.add('Well');
+		await tick(3);
+		assert.deepEqual(ran, ['go_to Oven', 'go_to Well']);
+		flags.fail.clear();
+		await tick(3);
+		assert.deepEqual(ran.slice(2, 3), ['go_to Oven']);
+		director.dispose();
+	});
+
+	it('keeps beside a mind of its own: its Arc replaces it, it goes on after, and never starts while a thought of it is under way', async () => {
+		const replies = ['{"steps":[{"verb":"go_to","target":"Gate"}]}', '{"steps":[{"verb":"pass"}]}'];
+		const { director, hilda: baker, ran, tick } = await hilda(DAY, { mind: {} }, () => (replies.length > 0
+			? Promise.resolve({ content: replies.shift()!, toolCalls: [] })
+			: new Promise<never>(() => undefined)));
+		director.queue.enqueueMajor('Hilda');
+		for (let i = 0; i < 20 && !(replies.length === 0 && baker.isOnRoutine); i++) {
+			await tick(1);
+		}
+		assert.deepEqual([ran.includes('go_to Gate'), baker.isOnRoutine], [true, true], 'back at its routine once its mind passed');
+		director.queue.enqueueMajor('Hilda');
+		await tick(1);
+		assert.equal(director.queue.isThinking('Hilda'), true);
+		baker.replaceProgram();
+		const before = ran.length;
+		await tick(3);
+		assert.deepEqual([baker.busy, ran.length], [false, before], 'it waits for the thought');
+		director.dispose();
+	});
+
+	it('keeps a place in a save: loaded, it goes on from there', async () => {
+		const first = await hilda();
+		await first.tick(2);
+		const saved = first.director.toJSON();
+		first.director.dispose();
+		assert.deepEqual([saved.characters.Hilda!.liveArc, saved.characters.Hilda!.program], [false, undefined]);
+		const second = await hilda();
+		second.director.load(saved);
+		await second.tick(5);
+		assert.deepEqual(second.ran.slice(0, 1), ['say Fresh bread!']);
+		second.director.dispose();
+	});
+
+	it('shows a commander only what a unit on its routine is doing: no program file, no record', async () => {
+		const prompts:string[] = [];
+		const director = await new ArcDirector<Ctx>()
+			.withVerbs((v) => v.addStock().addStockCollective())
+			.addFake({ chat: async (req) => {
+				prompts.push(req.messages.map((m) => String(m.content)).join('\n'));
+				return { content: '{"steps":[{"verb":"pass"}]}', toolCalls: [] };
+			} })
+			.onVerb((call) => (call.verb === 'go_to' ? call.wait(1000) : { status: 'ok', verb: call.verb }))
+			.withContext((id) => ({ paragraph: scene(), id }))
+			.withKernels(({ id }) => ({ me: dummyEntity(id), others: [], items: [] }))
+			.addCollective('Smithy', { kit: { verbs: ['command', 'pass'] }, characters: { Ingram: { kit: KIT, routine: { arc: 'go_to(Forge)' } } } })
+			.connect();
+		director.tick(1);
+		await waitFor(() => director.character('Ingram')!.isOnRoutine);
+		prompts.length = 0;
+		director.queue.enqueueMajor('Smithy');
+		director.tick(1);
+		await waitFor(() => prompts.length > 0);
+		assert.match(prompts[0]!, /Ingram/);
+		assert.doesNotMatch(prompts[0]!, /programs\/Ingram|How each program is going/);
 		director.dispose();
 	});
 });

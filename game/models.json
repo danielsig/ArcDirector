@@ -108,6 +108,9 @@
 				"rightLittleIntermediate": "R_Pinky2",
 				"rightLittleDistal": "R_Pinky3"
 			}
+		},
+		"Wolf": {
+			"quadruped": true
 		}
 	}
 }

@@ -421,7 +421,8 @@ export const GLEN:Scene = {
 	inspect: true,
 	chunks: GLEN_CHUNKS,
 	characters: [FORAGER, BRIDGE_KEEPER, ANGLER].map(withReceived),
-	ravens: [{ x: 8.5, z: 12.5, yaw: 1 }, { x: 9.3, z: 13.4, yaw: -2 }, { x: 15.5, z: 26.5 }],
+	// Two in the open by the campfire, in sight of the menu's card past the saplings east of it.
+	ravens: [{ x: 7, z: 11.3, yaw: 1 }, { x: 8, z: 11.7, yaw: -2 }, { x: 15.5, z: 26.5 }],
 	ambient: 'A windy river glen.',
 	keys: [{ key: 'E on a chair or bed', action: 'Sit or Sleep' }, { key: 'F on RiverChair', action: 'Fish' }],
 	brief: `The forager, the bridge keeper, and the angler each need a different end to the same errand.

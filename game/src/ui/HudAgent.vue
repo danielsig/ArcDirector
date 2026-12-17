@@ -25,7 +25,7 @@ type Entry = { key:string; at:number; who:string; line?:HudChatLine; thought?:Hu
 /** The talk with the gamemaster in order: what the player and it said, what it did, and its thoughts. */
 const entries = computed(():Entry[] => sortBy([
 	...props.hud.chat
-		.filter((line) => line.speaker === 'Player' || line.speaker === props.hud.agent)
+		.filter((line) => line.speaker === props.hud.playerID || line.speaker === props.hud.agent)
 		.map((line, i):Entry => ({ key: `line:${line.timestamp}:${i}`, at: line.timestamp, who: line.speaker, line })),
 	...props.hud.agentThoughts.map((thought):Entry => ({ key: `thought:${thought.seq}`, at: thought.at, who: props.hud.agent, thought })),
 ], (entry) => entry.at).slice(-SHOWN));
@@ -63,7 +63,7 @@ const isWaiting = computed(() => props.hud.agentThinking && props.hud.agentThoug
 const MARK:{ readonly [act in NonNullable<HudChatLine['act']>]:string } = { did: '✓', undid: '↺', refused: '✕' };
 
 function kindOf(line:HudChatLine):string {
-	return line.act ?? (line.speaker === 'Player' ? 'mine' : 'said');
+	return line.act ?? (line.speaker === props.hud.playerID ? 'mine' : 'said');
 }
 
 /** The first of a run of lines by one speaker. */
@@ -111,7 +111,7 @@ const offersUndo = computed(() => props.hud.canUndo && (props.hud.sayOpen || sta
 		<!-- The talk shows while the say box is open, over the world otherwise clear. -->
 		<div v-if="hud.sayOpen && (entries.length || hud.agentThinking)" ref="logEl" class="log" role="log" aria-label="chat with the gamemaster" @wheel.stop>
 			<template v-for="({ key, line, thought }, i) in entries" :key="key">
-				<div v-if="line" class="line" :class="[kindOf(line), { lead: leads(i), own: line.speaker === 'Player' }]">
+				<div v-if="line" class="line" :class="[kindOf(line), { lead: leads(i), own: line.speaker === props.hud.playerID }]">
 					<span v-if="line.act" class="mark" aria-hidden="true">{{ MARK[line.act] }}</span>
 					<span v-else-if="kindOf(line) === 'said' && leads(i)" class="rune" aria-hidden="true" />
 					<span class="text">{{ line.text }}</span>

@@ -5,6 +5,7 @@ import '../director/shortcuts.js';
 import { OffersFeature } from './OffersFeature.js';
 import type { HostWorld, Vec } from './world-types.js';
 import { Axes } from './axes.js';
+import { OPEN_WORLD } from '../testing/open-world.js';
 
 describe('OffersFeature', () => {
 	it('takes a standing offer in whole lots, and a directed one only whole', () => {
@@ -77,5 +78,26 @@ describe('OffersFeature', () => {
 		assert.equal(talk.offers.canOffer('Ann', 'Baker'), false, 'out of talk\'s range');
 		assert.equal(talk.offers.canOffer('Ann', 'Far'), false, 'in range, too far to make out the words');
 		assert.deepEqual([plain, heard, talk].map((d) => d.offers.outOfRange('Far')), ['Far is out of sight', 'Far is out of earshot', 'Far is out of earshot']);
+	});
+
+	it('shows a mind its own offers, and the standing offers of those in earshot', async () => {
+		const points:{ [name:string]:Vec } = { Ann: [0, 0], Baker: [5, 0], Far: [30, 0] };
+		const world:HostWorld<string> = { ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] }) } };
+		const director = await new ArcDirector<{ id:string }, string>()
+			.withMind({ arcFormat: 'text' })
+			.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['offer', 'wait'] })
+			.withWorld(world)
+			.withHearing({})
+			.withContext((id) => ({ id }))
+			.addCharacter('Ann', { mind: {}, offers: [{ give: { Egg: 1 }, get: { gold: 1 } }] })
+			.addCharacter('Baker', { offers: [{ give: { Loaf: 1 }, get: { gold: 5 } }] })
+			.addCharacter('Far', { offers: [{ give: { Scarf: 1 }, get: { gold: 9 } }] })
+			.connect();
+		assert.deepEqual(director.offers.promptPart(director.character('Ann')!.mind!).offers?.split('\n'), [
+			'- You offer 1 Egg for 1 gold to anyone',
+			'- Baker offers 1 Loaf for 5 gold to anyone',
+		]);
 	});
 });

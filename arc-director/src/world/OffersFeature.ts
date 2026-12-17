@@ -10,8 +10,9 @@ import { isEmpty, lots, offerText, sameGoods, times, type Offer, type OfferMatch
 
 /**
  * Every open offer in the scene (`director.offers`, saved with the director). Characters make them with the `offer` verb, a
- * character spec's `offers` stand from the start, and the host may post its own. Each mind is shown every standing
- * offer and each one by or to a character it thinks for.
+ * character spec's `offers` stand from the start, and the host may post its own. Each mind is shown each offer by or to
+ * a character it thinks for, and the standing offers of those one of them could make an offer to now ({@link canOffer}):
+ * what is sold farther off, it learns as it learns of the world.
  */
 export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
 	private _offers:Offer[] = [];
@@ -123,7 +124,10 @@ export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
 		this.prune((offer) => offer.from !== runner.id && offer.to !== runner.id);
 	}
 
-	/** A collective with no body of its own does not have `offer` (its units do), and it still has to see the prices to send them. */
+	/**
+	 * A collective with no body of its own does not have `offer` (its units do), and it still has to see the prices to
+	 * send them: a standing offer shows while any of its characters could take it.
+	 */
 	public override promptPart(mind:Mind<TCtx>):PromptPart {
 		const owner = mind.owner;
 		const traders = owner instanceof Collective ? [owner, ...owner.characters] : [owner];
@@ -133,8 +137,9 @@ export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
 		const mine = new Set(traders.map((runner) => runner.id));
 		const voice = mind.voice.id;
 		const name = (id:string):string => (id === voice ? 'you' : mind.nameOf(id));
+		const canReach = (maker:string):boolean => traders.some((runner) => this.canOffer(runner.id, maker));
 		const offers = this.live().all
-			.filter((offer) => offer.to === undefined || mine.has(offer.from) || mine.has(offer.to))
+			.filter((offer) => mine.has(offer.from) || (offer.to === undefined ? canReach(offer.from) : mine.has(offer.to)))
 			.map((offer) => {
 				const who = offer.from === voice ? 'You offer' : `${name(offer.from)} offers`;
 				return offer.to === undefined

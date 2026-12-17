@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DemoWorld } from '../../engine/demo-world';
+import { minBy, uniq } from 'arc-director/utils';
 import { GLEN_CHUNKS } from '../../scenes/glen/glen-map';
+import { TOWN_CHUNKS } from '../../scenes/town/town-map';
 import { decodeGlyphChunk } from '../../world/decode-glyph-chunk';
 import { propKey } from '../props/dressing-plan';
 import { findBuildings } from './buildings';
-import { clearFurniture, FURNISHINGS, houseSpaces, refurnish, roomProps } from './furnishings';
+import { clearFurniture, FURNISHINGS, houseSpaces, isYard, refurnish, roomProps, type RoomSpace } from './furnishings';
 import { allRoadCells } from './roads';
 
 function glen():DemoWorld {
@@ -50,4 +52,38 @@ test('a house is furnished anew as a whole, inside or outside, or cleared but fo
 	assert.equal(clearFurniture(terrain, 'CottageYard') !== undefined && roomProps(terrain).every((p) => p.z < 7.6 && p.z > 3.4 && p.x > 22.4 && p.x < 27.6), true, 'the yard is not empty');
 	assert.equal(refurnish(terrain, 'Mill', 1), undefined);
 	assert.ok(FURNISHINGS.yard.every((group) => group.pieces.every((piece) => piece.kind !== 'bed')));
+});
+
+test('a house\'s yard is furnished for what its door says the house is for: weapon racks by the smithy, wheelbarrows by workshops and farms', () => {
+	const { terrain } = new DemoWorld();
+	TOWN_CHUNKS.forEach((file) => terrain.register(decodeGlyphChunk(file).chunk));
+	const yards = houseSpaces(terrain).filter(({ role }) => isYard(role));
+	assert.deepEqual(yards.filter(({ house }) => ['Smithy', 'StagTavern', 'RiverHouse', 'Farmstead'].includes(house)).map(({ house, role }) => `${house}:${role}`).sort(), [
+		'Farmstead:farmYard', 'RiverHouse:shopYard', 'Smithy:smithyYard', 'StagTavern:tavernYard',
+	]);
+	const props = roomProps(terrain);
+	// What stands against a wall stands at its yard cell's edge.
+	const yardOf = (p:{ x:number; z:number }):RoomSpace | undefined => minBy(yards, ({ space }) => Math.min(...space.cells.map(([x, z]) => Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z))));
+	const rolesWith = (prop:string):string[] => uniq(props.filter((p) => p.prop === prop).map((p) => yardOf(p)?.role).filter((role) => role !== undefined)).sort();
+	assert.deepEqual(rolesWith('weaponRack'), ['smithyYard']);
+	assert.ok(rolesWith('wheelbarrow').every((role) => role === 'workshopYard' || role === 'farmYard'), rolesWith('wheelbarrow').join());
+});
+
+test('a house of one room is furnished for what it is for, else with stairs up when it has floors over it, and a cottage as a home', () => {
+	const { terrain } = new DemoWorld();
+	TOWN_CHUNKS.forEach((file) => terrain.register(decodeGlyphChunk(file).chunk));
+	const rooms = houseSpaces(terrain).filter(({ role }) => !isYard(role));
+	const roleOf = (house:string):string | undefined => rooms.find((room) => room.house === house)?.role;
+	assert.deepEqual(['StagTavern', 'GuildHouse', 'HerbCottage'].map(roleOf), ['tavern', 'townhouse', 'home']);
+	const props = roomProps(terrain);
+	const inRoom = (house:string, prop:string):number => {
+		const inside = findBuildings(terrain.chunks).find((b) => b.name === house)!.inside;
+		return props.filter((p) => p.prop === prop && p.x > inside.minX && p.x < inside.maxX && p.z > inside.minZ && p.z < inside.maxZ).length;
+	};
+	for (const prop of ['stairs', 'stool', 'bench', 'hangingLantern', 'tankards']) {
+		assert.ok(inRoom('StagTavern', prop) > 0, `the tavern has no ${prop}`);
+	}
+	assert.equal(inRoom('StagTavern', 'bed'), 0, 'the tavern sleeps no one on its ground floor');
+	assert.equal(inRoom('GuildHouse', 'stairs'), 1);
+	assert.equal(inRoom('HerbCottage', 'stairs'), 0);
 });

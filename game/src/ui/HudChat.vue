@@ -31,7 +31,7 @@ watch(
 
 <template>
 	<div v-if="hud.chatOpen" class="hud-chat" aria-label="chat history">
-		<div class="head">Chat <span class="hint">Tab to close</span></div>
+		<div class="head">Chat <span class="hint">C to close</span></div>
 		<div ref="logEl" class="log">
 			<div v-if="hud.chat.length === 0" class="empty">No one has spoken yet.</div>
 			<div v-for="(line, i) in hud.chat" :key="i" class="line" :class="{ act: line.act }">

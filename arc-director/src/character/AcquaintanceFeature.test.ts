@@ -177,13 +177,13 @@ describe('who knows whom', () => {
 		director.dispose();
 	});
 
-	it('knows the voices its spec says, by rules of who knows whom or by none', async () => {
+	it('knows the voices its spec says, and one it knows on sight seen speaking from behind, by rules of who knows whom or by none', async () => {
 		for (const rules of [{}, undefined]) {
 			for (const knows of [{ Bram: true as const }, undefined]) {
-				// Bram speaks with his back to her: a voice she never saw speak is a stranger's.
+				// Bram speaks with his back to her: a voice she never saw speak is a stranger's, unless she knows him on sight, as with no rules.
 				const director = await scene(rules, { Ada: { knows } }, { Bram: [0, -1] }).connect();
 				director.getTalk()!.say('Bram', 'Still here.', 'Ada', 1);
-				assert.equal(director.character('Ada')!.mind!.events().at(-1)?.text, `${knows ? 'Bram' : 'VoiceA'} says to you: "Still here."`, `rules: ${!!rules}`);
+				assert.equal(director.character('Ada')!.mind!.events().at(-1)?.text, `${knows || !rules ? 'Bram' : 'VoiceA'} says to you: "Still here."`, `rules: ${!!rules}`);
 				director.dispose();
 			}
 		}

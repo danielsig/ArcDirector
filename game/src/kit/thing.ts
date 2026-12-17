@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { ChunkBound, GameObject, hash, Rigidbody, type MeshFactory } from '@arc-director/kindling';
+import { ChunkBound, GameObject, hash, mergeStill, Rigidbody, type MeshFactory } from '@arc-director/kindling';
 import { BoxCollider, Named } from '../engine/components';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import type { DemoWorld } from '../engine/demo-world';
@@ -114,7 +114,8 @@ function markShared(root:THREE.Object3D):THREE.Object3D {
 
 /**
  * A kind's mesh, built once (when `ready`) and copied for every object that shows it, the copies sharing its geometry
- * and materials. A copy's `userData` is copied as JSON, so a thing finds its moving parts by name.
+ * and materials. A copy's `userData` is copied as JSON, so a thing finds its moving parts by name; its still pieces
+ * are merged, one draw per material under each named part (`mergeStill`).
  */
 export function sharedMesh(build:()=>THREE.Object3D, ready = ():boolean => true):MeshFactory {
 	let template:THREE.Object3D | undefined;
@@ -122,7 +123,7 @@ export function sharedMesh(build:()=>THREE.Object3D, ready = ():boolean => true)
 		if (!ready()) {
 			return undefined;
 		}
-		template ??= markShared(build());
+		template ??= markShared(mergeStill(build()));
 		const copy = template.clone(true);
 		copyDepthMats(template, copy);
 		return copy;

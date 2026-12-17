@@ -1,4 +1,4 @@
-import { addEffect, effectMaterial, streaks, type Streak } from '@arc-director/kindling';
+import { addEffect, effectMaterial, streaks, type PreviewAnimator, type Streak } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { clamp, range } from 'arc-director/utils';
 
@@ -510,14 +510,27 @@ export function flameSprite():{ sprite:THREE.Sprite; burn:(age:number)=>void } {
 	const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }));
 	sprite.visible = false;
 	const start = Math.floor(Math.random() * columns * rows);
-	return {
-		sprite,
-		burn: (age) => {
-			const frame = (start + Math.floor(age * FIRE_FPS)) % (columns * rows);
-			texture.offset.set((frame % columns) / columns, 1 - (Math.floor(frame / columns) + 1) / rows);
-		},
-	};
+	sprite.userData.animate = { kind: FIRE_ANIMATION, start };
+	return { sprite, burn: (age) => showFireFrame(texture, start, age) };
 }
+
+/** What a flame sprite's animation is called in a scene preview: `{ kind, start }`, the frame it starts on. */
+export const FIRE_ANIMATION = 'fire';
+
+/** The fire sheet's frame `age` s on from frame `start`, shown through `texture` (the sheet, a frame of it across). */
+function showFireFrame(texture:THREE.Texture, start:number, age:number):void {
+	const [columns, rows] = FIRE_GRID;
+	const frame = (start + Math.floor(age * FIRE_FPS)) % (columns * rows);
+	texture.offset.set((frame % columns) / columns, 1 - (Math.floor(frame / columns) + 1) / rows);
+}
+
+/** A flame sprite's flames moving on in a scene preview, as `burn` moves them in play. */
+export const animateFire:PreviewAnimator = (object, clock) => {
+	const map = (object as THREE.Sprite).material?.map;
+	if (map) {
+		showFireFrame(map, (object.userData.animate as { start:number }).start, clock.time);
+	}
+};
 
 /** Frees a flame sprite's material and its own texture. */
 export function disposeFlame(sprite:THREE.Sprite):void {

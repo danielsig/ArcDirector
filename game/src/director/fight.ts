@@ -147,7 +147,7 @@ export function wound(by:GameObject, target:GameObject, verb:string, damage:numb
 	const vitals = target.getComponent(Vitals)!;
 	const struck = weaknessDamage(target, verb, damage);
 	vitals.hp = Math.max(0, vitals.hp - struck.damage);
-	if (by.id === 'Player') {
+	if (by === world.player) {
 		world.playerHits.add(idOf(target));
 	}
 	applyHit(world, by, target, knock);
@@ -240,7 +240,7 @@ export function isRival(host:GameHost, character:GameObject, target:GameObject):
 	if (mine && theirs) {
 		return mine !== theirs;
 	}
-	if (!mine || target.id !== 'Player') {
+	if (!mine || target !== host.world.player) {
 		return false;
 	}
 	// A player outside the fight turns rival by striking someone on this side.
@@ -493,7 +493,7 @@ function lineSlot(host:GameHost, character:GameObject):XZ | undefined {
 
 /**
  * Expr tags so `others.filter("enemy")` / `u is "Healer"` work on living fight characters, and `u is "sameRoom"` on
- * anyone in the same room of a larger place (a crypt hall) as the observer.
+ * any of them in the same room of a larger place (a crypt hall) as the observer.
  */
 export function fightExprTags(host:GameHost, observer:GameObject, go:GameObject):string[] {
 	const tags:string[] = [];
@@ -504,7 +504,7 @@ export function fightExprTags(host:GameHost, observer:GameObject, go:GameObject)
 	if (isRival(host, observer, go)) {
 		tags.push('enemy');
 	}
-	const room = roomOf(observer);
+	const room = role ? roomOf(observer) : undefined;
 	if (room && roomOf(go) === room) {
 		tags.push('sameRoom');
 	}

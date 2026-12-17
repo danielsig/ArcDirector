@@ -1,9 +1,11 @@
 import { Belly } from '../engine/Belly';
 import { Regen } from '../engine/Regen';
+import type { BodyAnimation } from '../characters/BodyAnimation';
 import { CharacterAnimation } from '../characters/CharacterAnimation';
 import { CharacterPose } from '../characters/CharacterPose';
 import { HeldProps } from '../characters/HeldProps';
 import { Raven } from '../characters/Raven';
+import { WolfAnimation } from '../characters/WolfAnimation';
 import { Reading } from '../characters/Reading';
 import { Seated } from '../characters/Seated';
 import { CharacterMotor } from '../characters/CharacterMotor';
@@ -11,7 +13,7 @@ import { NPCInput } from '../characters/NPCInput';
 import { PlayerInput } from '../characters/PlayerInput';
 import { PlayerPilot } from '../characters/PlayerPilot';
 import { TeamRing, type TeamColors } from '../engine/TeamRing';
-import { Animator, Camera, StreamingAnchor, Speaker, voiceFor, Rigidbody, type SpeechVoice, GameObject, type Bounds, type XZ } from '@arc-director/kindling';
+import { Animator, Camera, type CameraRig, StreamingAnchor, Speaker, voiceFor, Rigidbody, type SpeechVoice, GameObject, type Bounds, type XZ } from '@arc-director/kindling';
 import {
 	BoxCollider,
 	FollowCamera,
@@ -40,6 +42,7 @@ import { characterModel, resolvePlayerKind } from '../render/character-models';
 import { prefs } from '../prefs';
 import { makeLoot } from '../kit/thing';
 import { THINGS } from '../kit/thing-registry';
+import { defined } from 'arc-director/utils';
 import { CELL_SIZE, TILE_HEIGHT } from './constants';
 import type { DemoChunk } from './demo-chunk';
 import type { LootSpec } from './decode-glyph-chunk';
@@ -84,6 +87,8 @@ export type NPCSpawnDef = {
 	voice?:SpeechVoice;
 	/** Item defs put in its hands (a knight's sword, an archer's bow). */
 	equip?:string[];
+	/** Colors its clothes are dyed, by its model's `dyeable` parts (`{ shirt: 0x4a6a9a }`). */
+	dye?:{ [part:string]:number };
 	/** Its team's colors, shown in a ring on the ground under it. */
 	team?:TeamColors;
 	/** Sat on the chair named `on` from the start (`Seated`), with `rod` fishing the water ahead. */
@@ -97,7 +102,10 @@ function voiceOf(id:string, meshID:string):SpeechVoice {
 	return voiceFor(id, characterModel(meshID)?.feminine ? [300, 420] : [170, 240]);
 }
 
-/** A character's model, its height, and the clips picked from what it does. */
+/** What poses each beast (`CharacterModelDef.beast`) from code, by mesh ID. */
+const BEAST_ANIMATIONS:{ [meshID:string]:new ()=>BodyAnimation } = { Wolf: WolfAnimation };
+
+/** A character's model, its height, and the clips picked from what it does, or a beast's own animation. */
 function addAppearance(go:GameObject, meshID:string):void {
 	const model = characterModel(meshID);
 	if (!model) {
@@ -105,6 +113,14 @@ function addAppearance(go:GameObject, meshID:string):void {
 	}
 	go.addComponent(DemoMeshRenderer, { meshID });
 	go.addComponent(Appearance, { height: model.height });
+	if (model.beast) {
+		const animation = BEAST_ANIMATIONS[meshID];
+		if (!animation) {
+			throw new Error(`${go.id}: no animation for the beast ${meshID}`);
+		}
+		go.addComponent(animation);
+		return;
+	}
 	go.addComponent(Animator);
 	go.addComponent(CharacterAnimation);
 	go.addComponent(HeldProps);
@@ -114,6 +130,18 @@ function addAppearance(go:GameObject, meshID:string):void {
 	go.addComponent(Seated);
 }
 
+/** Dyes `go`'s model: each part of `dye` in its color, found as its model's `dyeable` part says. */
+function dyeBody(go:GameObject, meshID:string, dye:{ readonly [part:string]:number }):void {
+	const dyeable = characterModel(meshID)?.dyeable ?? {};
+	go.getComponent(DemoMeshRenderer)!.recolor(Object.entries(dye).map(([part, to]) => {
+		const found = dyeable[part];
+		if (!found) {
+			throw new Error(`${go.id}: ${meshID} has no dyeable ${part}`);
+		}
+		return { ...found, to, amount: 1 };
+	}));
+}
+
 /** How far a streaming NPC keeps chunks loaded: its room and the next, not the whole map. */
 const NPC_STREAM_RADIUS = 10;
 /** A character's collider: a footprint bodies stand apart by, as tall as a body, which hides what is behind it. */
@@ -121,23 +149,26 @@ const BODY_SIZE = { x: 0.45, y: 1.8, z: 0.45 };
 
 /**
  * A body of either side, not yet in the world: `id` drawn as `meshID` at `at`, with `hp`, its motor, collider,
- * pockets, voice and purse. NPCs and the player add what drives them.
+ * voice, and a person's pockets and purse (a beast has neither). NPCs and the player add what drives them.
  */
 function spawnCharacter(id:string, kind:'NPC' | 'Player', meshID:string, at:{ x:number; y:number; z:number }, hp:number):GameObject {
 	const go = new GameObject(id, kind);
 	go.transform.localPosition = at;
 	addAppearance(go, meshID);
+	const beast = characterModel(meshID)?.beast;
 	go.addComponent(HurtFlash, { enabled: false });
 	go.addComponent(NPCInput);
 	go.addComponent(CharacterMotor);
 	go.addComponent(Rigidbody, { kinematic: true });
-	go.addComponent(BoxCollider, { size: { ...BODY_SIZE }, pad: 0.36 });
-	go.addComponent(HumanBody, { pockets: go.addComponent(Container, { size: 2 }) });
+	go.addComponent(BoxCollider, { size: { ...beast?.collider ?? BODY_SIZE }, pad: 0.36 });
+	go.addComponent(HumanBody, { pockets: beast ? null : go.addComponent(Container, { size: 2 }) });
 	go.addComponent(Vitals, { hp, maxHP: hp });
 	go.addComponent(Regen);
 	go.addComponent(Named, { id });
 	go.addComponent(Speaker, { voice: voiceOf(id, meshID) });
-	go.addComponent(Wallet);
+	if (!beast) {
+		go.addComponent(Wallet);
+	}
 	return go;
 }
 
@@ -162,7 +193,7 @@ export function spawnNPC(world:DemoWorld, opts:NPCSpawnDef):GameObject {
 		go.transform.yaw = opts.yaw;
 	}
 	const body = go.getComponent(HumanBody)!;
-	if (opts.pack !== false) {
+	if (opts.pack !== false && body.pockets) {
 		const pack = instantiateDef(getDef('traveler_pack'));
 		pack.Container?.contents.push(...(opts.packLoot ?? []).map(makeLoot));
 		body.slots.back = pack;
@@ -170,13 +201,19 @@ export function spawnNPC(world:DemoWorld, opts:NPCSpawnDef):GameObject {
 	for (const defID of opts.equip ?? []) {
 		equipItem(go, instantiateDef(getDef(defID)), world);
 	}
+	if (opts.dye) {
+		dyeBody(go, opts.meshID, opts.dye);
+	}
 	go.getComponent(Vitals)!.evasive = opts.evasive ?? true;
 	if (opts.team) {
 		go.addComponent(TeamRing, { colors: opts.team });
 	}
 	const speaker = go.getComponent(Speaker)!;
 	speaker.voice = { ...speaker.voice, ...opts.voice };
-	go.getComponent(Wallet)!.coins = opts.wallet ?? 0;
+	const purse = go.getComponent(Wallet);
+	if (purse) {
+		purse.coins = opts.wallet ?? 0;
+	}
 	if (opts.merchant) {
 		go.addComponent(Merchant, { goods: [...opts.merchant.goods] });
 	}
@@ -228,7 +265,7 @@ export function spawnPlayer(
 	start:XZ | null,
 	chunk:DemoChunk,
 ):void {
-	if (world.findByID('Player')) {
+	if (world.player) {
 		return;
 	}
 	const pos = start ?? chunk.worldCellCenter(2, 2);
@@ -288,24 +325,38 @@ export function spawnRoom(world:DemoWorld, room:RoomDef):void {
 	world.add(go);
 }
 
+/** How far from the camera what the HUD pins to the world (names, bars, bubbles, slates) shows: whole up to `full` meters, gone from `gone`. */
+export interface UIFade {
+	full:number;
+	gone:number;
+}
+
 /** The camera's start. Each is the camera's own default when unset. */
 export type CameraLook = {
+	/** Fades the HUD pinned to far characters; unset, it shows at any distance. */
+	uiFade?:UIFade;
+	/** Hides what the HUD pins to a character while something solid (a wall, a shut door, rock) stands between the camera and its head. */
+	uiHidesBehindWalls?:boolean;
 	/** The way the camera and the player face; 0 is north. */
 	yaw?:number;
 	/** Distance from the player, in meters. */
 	zoom?:number;
 	/** The farthest the camera zooms out, in meters. */
 	maxZoom?:number;
+	/** How far the camera draws, in meters (`Camera.far`). */
+	far?:number;
+	/** What carries the camera: a view from above (`FollowCamera`) when unset. */
+	rig?:new ()=>CameraRig;
 };
 
-/** The main camera behind the player. */
+/** The main camera behind the player, on the look's rig. */
 export function spawnCamera(world:DemoWorld, look:CameraLook = {}):void {
 	if (world.findByID('MainCamera')) {
 		return;
 	}
-	const player = world.findByID('Player');
+	const player = world.player;
 	const go = new GameObject('MainCamera', 'Camera');
-	const cam = go.addComponent(FollowCamera, { targetID: 'Player' });
+	const cam = go.addComponent(look.rig ?? FollowCamera, { targetID: player?.id ?? '' });
 	cam.distance = look.zoom ?? cam.distance;
 	cam.maxDistance = look.maxZoom ?? cam.maxDistance;
 	if (player) {
@@ -318,7 +369,7 @@ export function spawnCamera(world:DemoWorld, look:CameraLook = {}):void {
 		}
 		cam.orbitYaw = input?.lookYaw ?? player.transform.yaw;
 	}
-	go.addComponent(Camera);
+	go.addComponent(Camera, defined({ far: look.far }));
 	world.add(go);
 	cam.snap();
 }

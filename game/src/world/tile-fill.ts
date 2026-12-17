@@ -19,6 +19,9 @@ const TILE_LOOKS:readonly { kind:string; color:number; fits:(def:string, blocked
 /** The color of a house's own walls: one shade off a fence's color, so a map can tell the two apart. */
 export const HOUSE_WALL_COLOR = 0x8a6a45;
 
+/** The color of a deck laid over a tile no one could stand on (a bridge over water): timber, a shade off the roads it joins. */
+export const BRIDGE_COLOR = 0xb0814f;
+
 /** What each tile color is, in a word, as `see_map` names the land it traces. */
 export const TILE_KINDS:{ readonly [color:number]:string } = { ...Object.fromEntries(TILE_LOOKS.map(({ color, kind }) => [color, kind])), [HOUSE_WALL_COLOR]: 'walls (of the house)' };
 

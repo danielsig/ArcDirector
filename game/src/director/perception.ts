@@ -1,6 +1,7 @@
 import { lookYaw } from '../characters/look-yaw';
 import { BoxCollider, yawToForward, distanceXZ, type GameObject } from '@arc-director/kindling';
 import { itemText, RESERVED_TAGS, type ArcResult, type Inventory, type ItemRow, type SeenObject, type Sight, wordKey } from 'arc-director';
+import { getOrAdd } from 'arc-director/utils';
 import { BODY_SLOTS, HumanBody, Lock, Named, Vitals, Wallet, Merchant, MarketplaceNPC, Companion, Wanted, alarmActive, idOf } from '../engine/components';
 import { houseWallAt, Interior, whereabouts } from '../kit/houses/interior';
 import type { DemoWorld } from '../engine/demo-world';
@@ -27,6 +28,7 @@ import type { GameHost } from './adapter';
 import { fightExprTags, fightProximityNote, fightRole } from './fight';
 import { isFood, isRaw } from '../items/use';
 import { Bridge } from '../kit/bridge/bridge';
+import { chestHolding } from '../kit/chests/chest';
 import { sensesOf } from '../kit/thing';
 
 /** How far a character sees, in meters, where nothing stands in the way. */
@@ -62,15 +64,24 @@ export function tagsOf(go:GameObject):string[] {
 	return [...known.tags];
 }
 
+/** Whether `go` is an item, lying where it is or to be picked up. */
+export function isTaggedItem(go:GameObject):boolean {
+	return !!(go.getComponent(Pickupable) || go.getComponent(Item));
+}
+
+/** Whether `go` is a character: a body that has fallen is none any more, but a thing, nothing to pick up or deal with. */
+export function isTaggedCharacter(go:GameObject):boolean {
+	return !!go.getComponent(HumanBody) && isLiving(go);
+}
+
 function tagsNow(go:GameObject):string[] {
 	const interior = go.getComponent(Interior);
 	const tags = interior ? [...(interior.room ? ['room'] : ['building', 'house']), 'landmark'] : [];
 	tags.push(...sensesOf(go).flatMap((s) => s.tags ?? []));
-	if (go.getComponent(Pickupable) || go.getComponent(Item)) {
+	if (isTaggedItem(go)) {
 		tags.push('item');
 	}
-	// A body that has fallen is no character any more: a thing, nothing to pick up or deal with.
-	if (go.getComponent(HumanBody) && isLiving(go)) {
+	if (isTaggedCharacter(go)) {
 		tags.push(RESERVED_TAGS.character);
 	}
 	if (go.getComponent(Wanted)?.enabled) {
@@ -207,7 +218,27 @@ const carrying = (defID:string) => (ctx:Pick<CharacterCtx, 'character'>):boolean
 /** What catches whose eye (`withSight({ notice })`): trees whoever carries an axe, rocks (ore in them or none) whoever carries a pickaxe, pillars no one. */
 export const NOTICE = { tree: carrying('axe'), rock: carrying('pickaxe'), pillar: ():boolean => false };
 
-export function lookWorld(character:GameObject, ambient:string, host?:GameHost):Sight {
+/** What each world's looks asked after one id look at, for the frame it was asked in: an event asks it of every character. */
+const frameAsked = new WeakMap<DemoWorld, { time:number; byID:Map<string, GameObject[]> }>();
+
+/**
+ * The objects a look asked after `only` looks at: the one of that id, else every chest that holds something so named,
+ * whose open lid shows it. What someone carries is in no one's sight.
+ */
+function askedAfter(world:DemoWorld, only:string):GameObject[] {
+	let known = frameAsked.get(world);
+	if (known?.time !== world.time) {
+		known = { time: world.time, byID: new Map() };
+		frameAsked.set(world, known);
+	}
+	return getOrAdd(known.byID, only, () => {
+		const one = world.findNamed(only);
+		return one && idOf(one) === only ? [one] : world.objects.filter((go) => chestHolding(go, only));
+	});
+}
+
+/** What `character` could see around it, each thing as a row; asked after one thing (`only`, its id), of {@link askedAfter} alone. */
+export function lookWorld(character:GameObject, ambient:string, host?:GameHost, only?:string):Sight {
 	const pose = poseXZ(character);
 	const self = { id: idOf(character), point: pose.point, facing: pose.facing };
 	const place = [whereabouts(character), ambient].filter(Boolean).join(' ');
@@ -228,7 +259,7 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost):
 			onSpan.set(occupant, idOf(go));
 		}
 	});
-	for (const go of world.objects) {
+	for (const go of only === undefined ? world.objects : askedAfter(world, only)) {
 		// A gamemaster's stand-in, in no world, notices everyone with a body.
 		if (go === character || go.id === 'MainCamera' || world.isBodiless(go) || (character.world && !talkNotices(character, go))) {
 			continue;
@@ -239,6 +270,10 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost):
 		}
 		// A gamemaster's stand-in is in no world.
 		if (character.world && sensesOf(go).some((s) => s.isForBuilders)) {
+			continue;
+		}
+		// A place it stands in is where it is (its whereabouts say so), not somewhere to go to.
+		if (character.world && go.getComponent(Interior)?.isInside(ax, az)) {
 			continue;
 		}
 		const gp = go.transform.position;

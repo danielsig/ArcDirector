@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import * as THREE from 'three';
 import { Camera } from '../render/Camera.js';
 import { Chunk } from './Chunk.js';
+import { Component } from './Component.js';
 import { ChunkBound, ChunkStreamer, StreamingAnchor } from './ChunkStreamer.js';
 import { GameObject } from './GameObject.js';
 import { Terrain } from './Terrain.js';
@@ -120,6 +121,48 @@ describe('ChunkStreamer', () => {
 		world.add(eye);
 		streamer.stream();
 		assert.deepEqual(loaded(world), ['c0', 'c1'], 'fog at 4 m, widened to the corners of a square 90° view: about 6.9 m');
+	});
+
+	it('loads every chunk and parks none when it loads every chunk, however far the anchor', () => {
+		const { world, streamer, anchor } = scene();
+		streamer.loadsEveryChunk = true;
+		streamer.stream();
+		anchor.transform.position.x = 100;
+		streamer.stream();
+		assert.deepEqual(loaded(world), ['c0', 'c1', 'c2', 'c3']);
+		assert.ok(world.findByID('crate_c0'));
+	});
+
+	it('puts out of sight what no camera can see, resting only what rests unseen, and brings it back as the camera comes', () => {
+		class Spin extends Component {
+			public static override restsUnseen = true;
+			public turns = 0;
+			public override update():void {
+				this.turns++;
+			}
+		}
+		class Clock extends Component {
+			public ticks = 0;
+			public override update():void {
+				this.ticks++;
+			}
+		}
+		const { world, streamer } = scene();
+		streamer.loadsEveryChunk = true;
+		world.native.fog = new THREE.Fog(0, 1, 2);
+		const eye = new GameObject('Eye');
+		eye.addComponent(Camera, { fov: 90 });
+		world.add(eye);
+		streamer.stream();
+		const far = world.findByID('crate_c3')!;
+		const [spin, clock] = [far.addComponent(Spin), far.addComponent(Clock)];
+		world.step(0.02);
+		assert.deepEqual([far.isInSight, far.transform.object3D.parent, spin.turns, clock.ticks], [false, null, 0, 1]);
+		assert.equal(world.findByID('crate_c0')!.transform.object3D.parent, world.native);
+		eye.transform.position.x = 14;
+		world.step(0.02);
+		world.step(0.02);
+		assert.deepEqual([far.isInSight, far.transform.object3D.parent, spin.turns, clock.ticks], [true, world.native, 1, 3]);
 	});
 
 	it('changes nothing without anchors, and loadAll brings everything in', () => {

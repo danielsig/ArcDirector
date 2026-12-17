@@ -6,7 +6,7 @@ import { getNature, natureReady, type NatureMaps } from './nature';
 import { levelsAt, makeCovers, type Covers } from './ground-levels';
 import type { GroundAt } from './ground-mesh';
 import { footbridgeLayer } from '../kit/bridge/footbridge-layer';
-import { plankFloorLayer, raisedFloorLayer, stoneFloorLayer } from '../kit/floors/floor-layers';
+import { cobbleLayer, plankFloorLayer, raisedFloorLayer, stoneFloorLayer } from '../kit/floors/floor-layers';
 import { roadLayer } from '../kit/houses/road-layer';
 import { landformLayer } from '../kit/land/land-mesh';
 import { lawnLayer } from '../kit/land/lawn-layer';
@@ -40,6 +40,7 @@ const LAYERS:ChunkLayer[] = [
 	wallLayer,
 	thinWallLayer,
 	plankFloorLayer,
+	cobbleLayer,
 	footbridgeLayer,
 	stairLayer,
 	lawnLayer,

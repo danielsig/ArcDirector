@@ -168,7 +168,7 @@ function paceMarketplace(host:GameHost):void {
 	for (const go of host.world.objects) {
 		const motor = go.getComponent(CharacterMotor);
 		if (motor) {
-			motor.maxSpeed = go.id === 'Player' ? PLAYER_WALK : MARKETPLACE_WALK;
+			motor.maxSpeed = go === host.world.player ? PLAYER_WALK : MARKETPLACE_WALK;
 		}
 	}
 }

@@ -1,5 +1,5 @@
 import { gridKey, inBounds, SIDE_OFFSETS, SIDES, yawToward, type Bounds, type Side, type TileCoord, type XZ } from '@arc-director/kindling';
-import { CELL_SIZE, WALL_HEIGHT } from '../../world/constants';
+import { CELL_SIZE, HOUSE_WALL_HEIGHT } from '../../world/constants';
 import type { DemoChunk, Tile } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { TERRAIN } from '../../world/terrain-kinds';
@@ -14,8 +14,8 @@ import { TERRAIN } from '../../world/terrain-kinds';
 /** A timber wall's thickness, in meters. */
 export const WALL_THICKNESS = 0.16;
 
-/** What a thin wall is made of: boards or stone; or a fence, of pickets or of rails between posts. */
-export type WallLook = 'plank' | 'stone' | 'picket' | 'rail';
+/** What a thin wall is made of: boards, stone, or plaster in a timber frame; or a fence, of pickets or of rails between posts, or a palisade of stakes. */
+export type WallLook = 'plank' | 'stone' | 'halfTimber' | 'picket' | 'rail' | 'palisade';
 
 /** How a thin wall is built, as its legend gives it (`TerrainLegend.wall`): its look, and its thickness and height in meters, each its look's own when unset. */
 export interface WallStyle {
@@ -24,12 +24,14 @@ export interface WallStyle {
 	height?:number;
 }
 
-/** Each look's thickness and height. A fence is low enough to see over. */
-const LOOKS:Record<WallLook, { thickness:number; height:number }> = {
-	plank: { thickness: WALL_THICKNESS, height: WALL_HEIGHT },
-	stone: { thickness: 0.3, height: WALL_HEIGHT },
-	picket: { thickness: 0.08, height: 0.95 },
-	rail: { thickness: 0.12, height: 1.15 },
+/** Each look's thickness and height, and whether it is a fence: a line round a yard, never a house's wall. */
+const LOOKS:Record<WallLook, { thickness:number; height:number; fence?:true }> = {
+	plank: { thickness: WALL_THICKNESS, height: HOUSE_WALL_HEIGHT },
+	stone: { thickness: 0.3, height: HOUSE_WALL_HEIGHT },
+	halfTimber: { thickness: 0.2, height: HOUSE_WALL_HEIGHT },
+	picket: { thickness: 0.08, height: 0.95, fence: true },
+	rail: { thickness: 0.12, height: 1.15, fence: true },
+	palisade: { thickness: 0.16, height: 1.5, fence: true },
 };
 
 /** A thin wall's style with every field filled in (boards when it names none). */
@@ -39,7 +41,7 @@ export function wallStyle(tile:{ wall?:WallStyle } | undefined):Required<WallSty
 }
 
 /** Whether a style is a fence: a line round a yard, never a house's wall. */
-export const isFence = ({ look }:WallStyle):boolean => look === 'picket' || look === 'rail';
+export const isFence = ({ look = 'plank' }:WallStyle):boolean => !!LOOKS[look].fence;
 
 /** The opening of a `window` tile: its width along the wall, and its sill and head heights. */
 export const WINDOW = { width: 0.64, sill: 0.95, top: 1.8 } as const;

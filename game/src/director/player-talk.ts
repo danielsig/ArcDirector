@@ -73,14 +73,14 @@ export function facedPeer(world:DemoWorld, speakerID:string, ids:readonly string
 }
 
 export function playerSayCatalog(host:GameHost):SayCatalog {
-	const player = host.world.findByID('Player');
+	const player = host.world.player;
 	// A gamemaster hears what is said to it from anywhere.
-	const peers = [...nearbyTalkPeers(host.world, 'Player'), ...host.arc?.gamemasters().map((g) => g.id) ?? []];
+	const peers = [...player ? nearbyTalkPeers(host.world, idOf(player)) : [], ...host.arc?.gamemasters().map((g) => g.id) ?? []];
 	const items = player ? carriedLabels(player) : [];
 	const gold = player ? coinsOf(player) : 0;
 	const offers:SayCatalog['offers'] = {};
 	for (const offer of host.arc?.offers.all ?? []) {
-		if (offer.to === undefined || offer.to === 'Player') {
+		if (offer.to === undefined || offer.to === player?.id) {
 			// The first offer of each good wins.
 			const theirs = offers[offer.from.toLowerCase()] ??= { give: {}, get: {} };
 			theirs.give = { ...offer.give, ...theirs.give };
@@ -149,13 +149,19 @@ export function playerSay(host:GameHost, text:string):void {
 		playerSlash(host, slash);
 		return;
 	}
-	const directed = parseDirectedLine(spoken, talkOthers(host.world, 'Player'));
+	const player = host.world.player;
+	if (!player) {
+		return;
+	}
+	const me = idOf(player);
+	// A gamemaster is said to by name from anywhere: `Gamemaster, …` or `@Gamemaster …`.
+	const directed = parseDirectedLine(spoken, [...talkOthers(host.world, me), ...host.arc?.gamemasters().map((g) => g.id) ?? []]);
 	// A name after an `@` amid the line is said as the name.
 	const line = (directed?.text ?? spoken).replace(/(?<=^|\s)@(?=\w)/g, '');
 	// Said to no one by name: in a gamemaster's chat, to the gamemaster, whoever stands in front (a person it made took every
-	// request after); else to the one in front who can answer (the rest only overhear it), else to the gamemaster.
-	const answers = nearbyTalkPeers(host.world, 'Player').filter((id) => !!host.arc?.character(id)?.mind);
-	const to = directed?.to ?? host.scene.agentChat ?? facedPeer(host.world, 'Player', answers) ?? host.arc?.gamemasters()[0]?.id;
+	// request after); else to the one in front who can answer (the rest only overhear it), else to no one.
+	const answers = nearbyTalkPeers(host.world, me).filter((id) => !!host.arc?.character(id)?.mind);
+	const to = directed?.to ?? host.scene.agentChat ?? facedPeer(host.world, me, answers);
 	if (to !== undefined && host.arc?.gamemaster(to)) {
 		// A request: what is made for it can be taken back as one.
 		host.arc.getWorldbuilding()?.markUndo();
@@ -172,7 +178,7 @@ export function playerSlash(host:GameHost, slash:ParsedSlash):void {
 		host.world.setMessage(slash.reason);
 		return;
 	}
-	if (host.world.findByID('Player')?.getComponent(PlayerInput)?.embodied === false) {
+	if (host.world.player?.getComponent(PlayerInput)?.embodied === false) {
 		host.world.setMessage('You have no body to do that with (V)');
 		return;
 	}

@@ -1,5 +1,5 @@
 import type { GameObject } from '@arc-director/kindling';
-import { Character, DEFAULT_VERB_INSTRUCTIONS, ThoughtReason, type CharacterSpec, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type StandingChoice } from 'arc-director';
+import { Character, DEFAULT_VERB_INSTRUCTIONS, ThoughtReason, type CharacterSpec, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type Routine } from 'arc-director';
 import { mapValues } from 'arc-director/utils';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { Celebrating, Vitals, idOf } from '../../engine/components';
@@ -87,11 +87,8 @@ const CLOSE_ENEMY = `others.filter(u => u is "enemy" && distance(me, u) < ${BLOC
  * where it is; an Archer or Witch keeps behind its front line, clear of the enemy (`rank`, which for them only ever
  * pulls back). Moving on the enemy and attacking are its captain's to order.
  */
-function roleChoice(role:'Knight' | 'Blade' | 'Archer' | 'Witch'):StandingChoice {
-	if (role === 'Knight' || role === 'Blade') {
-		return { goal: 'Defend: block an enemy up close', choices: { block: `block(${CLOSE_ENEMY})` } };
-	}
-	return { goal: 'Stay alive: keep behind your line', choices: { back: 'rank()' } };
+function roleRoutine(role:'Knight' | 'Blade' | 'Archer' | 'Witch'):Routine {
+	return { arc: role === 'Knight' || role === 'Blade' ? `block(${CLOSE_ENEMY})` : 'rank()' };
 }
 
 /** Every hurt enemy: a law's trigger for focusing the weakest. */
@@ -179,12 +176,12 @@ const LIVES:{ [name:string]:MemoryDraft[] } = {
 
 /**
  * A fighter in the temple at map cell `x`, `z`, with `equip` in hand: Dawn's party on the west half, Dusk's on the
- * east. A captain keeps its own laws; a unit defends on its own (`roleChoice`) whenever its captain has issued it
+ * east. A captain keeps its own laws; a unit defends on its own (`roleRoutine`) whenever its captain has issued it
  * nothing: it holds its line and blocks, and attacks only on its orders.
  */
 function fighter(id:string, role:'Captain' | 'Witch' | 'Knight' | 'Archer' | 'Blade', meshID:string, x:number, z:number, hp:number, equip:string[]):SceneCharacter {
 	const dawn = x < 32;
-	const mind = role === 'Captain' ? { tags: ['Captain', 'Healer'], laws: CAPTAIN_LAWS } : { tags: [role], kit: ROLE_KITS[role], choose: roleChoice(role) };
+	const mind = role === 'Captain' ? { tags: ['Captain', 'Healer'], laws: CAPTAIN_LAWS } : { tags: [role], kit: ROLE_KITS[role], routine: roleRoutine(role) };
 	const body = { meshID, cell: [x, z] as [number, number], yaw: dawn ? -Math.PI / 2 : Math.PI / 2, equip, hp, team: dawn ? DAWN_COLORS : DUSK_COLORS };
 	return { id, ...mind, of: dawn ? 'DawnParty' : 'DuskParty', body, memories: LIVES[id] ?? [] };
 }
@@ -432,7 +429,7 @@ If a captain dies, someone else in the squad takes over. It ends when one squad 
 		.withVerbs((v) => v.add('rank', { runner: Character, handler: (call) => doRank(host, call) }))
 		.onCommanderVacant((party) => succeedCommand(host, party))
 		// Each of its own side is marked; its commander's roster says who is in reach of whose attack (`getReach`).
-		.withSight({ limit: 16, look: (ctx) => markSides(host, ctx.character, lookWorld(ctx.character, host.scene.ambient, host)) })
+		.withSight({ limit: 16, look: (ctx, only) => markSides(host, ctx.character, lookWorld(ctx.character, host.scene.ambient, host, only)) })
 		.withNames(seenInFight)
 		// What each fighter lived stirs as it sees old friends and foes across the line, and shows in its face and voice.
 		.withFeelings()

@@ -39,11 +39,17 @@ describe('mind ids', () => {
 
 	it('reads a *starred* name in an id arg as the name', () => {
 		const names = book();
-		const reply = parseArcText('go_to(target=*SealedDoor*) && say(text="*Hi*", to=*EnemyWitch2*)', verbs);
+		const reply = parseArcText('go_to(target=*SealedDoor*) && say(text="*Hi*", to=*EnemyWitch2*) && go_to(target=*Well) && go_to(target=Gate*)', verbs);
 		const stored = mapArc(reply, verbs, idsOf(names));
 		assert.equal(stored[0].args.target, 'SealedDoor');
 		assert.equal(stored[1].args.to, 'Nyx');
 		assert.equal(stored[1].args.text, '*Hi*');
+		assert.deepEqual([stored[2].args.target, stored[3].args.target], ['Well', 'Gate']);
+	});
+
+	it('reads a *starred* name in a watch as the name', () => {
+		const stored = mapArc(parseArcText('wait(until=isNear(*EnemyWitch2*, *Well) && isInside(me, Hut*))', verbs), verbs, idsOf(book()));
+		assert.equal(stored[0].args.until, 'isNear(Nyx, *Well) && isInside(me, Hut*)');
 	});
 
 	it('keeps a group expression in a verb\'s id arg, names rewritten, both ways', () => {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ToonMaterial, hash, instanced } from '@arc-director/kindling';
 import type { DemoWorld } from '../../engine/demo-world';
+import type { DemoChunk } from '../../world/demo-chunk';
 import { CELL_SIZE, TILE_HEIGHT } from '../../world/constants';
 import { windSway } from '../../render/nature';
 import { grassCleared } from '../props/dressing-plan';
@@ -8,8 +9,11 @@ import { sandAt } from './sand';
 import type { TerrainDef } from '../../world/terrain-kinds';
 import { clamp } from 'arc-director/utils';
 
+/** How far grass blades sway in the wind ({@link windSway}). */
+export const GRASS_SWAY = 0.35;
+
 /**
- * Grass blades over every lawn tile: one instanced mesh of painted tufts for the whole world.
+ * Grass blades over every lawn tile of the chunks drawn: one instanced mesh of painted tufts for them all.
  * Tapered, curved blades shade from the lawn's dark green at the root to sunlit tips, with
  * upward normals so they light like the ground they grow from. No ink, no shadows cast.
  */
@@ -71,19 +75,19 @@ function tuftGeometry():THREE.BufferGeometry {
 	return geo;
 }
 
-function chunkStamp(world:DemoWorld):string {
+function chunkStamp(world:DemoWorld, chunks:readonly DemoChunk[]):string {
 	let s = '';
-	for (const chunk of world.terrain.loaded) {
+	for (const chunk of chunks) {
 		s += `${chunk.id}:${world.terrain.revision(chunk)};`;
 	}
 	return s;
 }
 
 /** Where tufts stand on their tile's ground, turned `yaw` and `s` wide, `sy` tall: a few per lawn tile, kept off paths, riverbank sand and the ground props stand on. */
-function tufts(world:DemoWorld):{ x:number; y:number; z:number; yaw:number; s:number; sy:number }[] {
+function tufts(world:DemoWorld, chunks:readonly DemoChunk[]):{ x:number; y:number; z:number; yaw:number; s:number; sy:number }[] {
 	const out:{ x:number; y:number; z:number; yaw:number; s:number; sy:number }[] = [];
 	const defAt = (x:number, z:number):TerrainDef | undefined => world.terrain.tileNear(x, z)?.def;
-	for (const chunk of world.terrain.loaded) {
+	for (const chunk of chunks) {
 		const ox = chunk.worldOriginX();
 		const oz = chunk.worldOriginZ();
 		chunk.forEachTile((tile, lx, lz) => {
@@ -120,15 +124,16 @@ function dropBatch():void {
 	batch = null;
 }
 
-export function syncGrassBatch(scene:THREE.Scene, world:DemoWorld):void {
-	const next = chunkStamp(world);
+/** The grass of `chunks`, built again when they or their tiles change. */
+export function syncGrassBatch(scene:THREE.Scene, world:DemoWorld, chunks:readonly DemoChunk[]):void {
+	const next = chunkStamp(world, chunks);
 	if (next === stamp) {
 		return;
 	}
 	stamp = next;
 	host = scene;
 	dropBatch();
-	const placed = tufts(world);
+	const placed = tufts(world, chunks);
 	if (placed.length === 0) {
 		return;
 	}
@@ -139,7 +144,7 @@ export function syncGrassBatch(scene:THREE.Scene, world:DemoWorld):void {
 			side: THREE.DoubleSide,
 			outline: false,
 		});
-		windSway(bladeMat, 0.35);
+		windSway(bladeMat, GRASS_SWAY);
 	}
 	batch = instanced(scene, tuftGeo, bladeMat, placed, false, (t, o) => {
 		o.position.set(t.x, t.y, t.z);

@@ -16,32 +16,42 @@ import { readURLCamera, readURLMinFps } from './url-view';
 import { CameraFocus } from './CameraFocus';
 import { syncWaterAudio } from '../audio/water';
 import { autoShadowTier } from './auto-shadows';
+import { OverheadSight } from './OverheadSight';
 
 /** Seconds per step a scrub runs the game to its moment in. */
 const SCRUB_STEP = 1 / 60;
 /** Keys the game uses, so the browser does not also scroll, move focus or open Quick Find. */
 const GAME_KEYS = new Set([
-	'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyF', 'KeyG', 'KeyX',
+	'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyF', 'KeyG', 'KeyH', 'KeyX',
 	'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
 	'Space', 'Tab', 'Backquote', 'Enter', 'NumpadEnter', 'Escape',
 ]);
 
 /** What each shadow tier asks of the renderer.
  * Each tier's shadows (map sides in texels):
- * `point` lights, the `sun`'s still map, and the `mover` map moving things cast into round the player (`dynamic` only).
+ * `point` lights, the `sun`'s still map, and the `mover` map moving things cast into round the player (`dynamic` only);
+ * how many point lights cast shadows, the nearest (`points`), and of those how many show moving things too (`moving`);
+ * and how many point lights shine at once, those that matter most where the camera looks (`lights`, the renderer's
+ * `pointLightSlots`): a change builds every lit shader again, so it follows the tier and never play.
  **/
-export const SHADOWS:Record<ShadowTier, { mode:ShadowMode; point:number; sun:number; mover:number }> = {
-	off: { mode: 'off', point: 256, sun: 2048, mover: 1024 },
-	simple: { mode: 'static', point: 256, sun: 2048, mover: 1024 },
-	low: { mode: 'dynamic', point: 256, sun: 2048, mover: 1024 },
-	high: { mode: 'dynamic', point: 512, sun: 4096, mover: 2048 },
+export const SHADOWS:Record<ShadowTier, { mode:ShadowMode; point:number; sun:number; mover:number; points:number; moving:number; lights:number }> = {
+	off: { mode: 'off', point: 256, sun: 2048, mover: 1024, points: 0, moving: 0, lights: 16 },
+	simple: { mode: 'static', point: 256, sun: 2048, mover: 1024, points: 4, moving: 0, lights: 16 },
+	low: { mode: 'dynamic', point: 256, sun: 2048, mover: 1024, points: 4, moving: 2, lights: 20 },
+	high: { mode: 'dynamic', point: 512, sun: 4096, mover: 2048, points: 8, moving: 8, lights: 24 },
 };
+
+/**
+ * The most device pixels a GPU of each tier draws across a CSS pixel (`Renderer.maxPixelRatio`): a slower one draws a
+ * dense display at its CSS size, a fraction of the pixels to fill.
+ */
+const PIXEL_RATIOS:Record<ShadowTier, number> = { off: 1, simple: 1, low: 1, high: 2 };
 
 export class DemoGame extends Game<DemoWorld> {
 	public readonly session:Session;
 	private readonly _hud:HudModel;
 	private readonly _scene:Scene;
-	/** What `auto` shadows run as on this GPU. */
+	/** The tier of this GPU: what `auto` shadows run as, and how many pixels it is asked to fill. */
 	private readonly _autoShadows = autoShadowTier(gpuMemory());
 
 	constructor(hud:HudModel, sceneID = DEFAULT_SCENE_ID) {
@@ -68,7 +78,13 @@ export class DemoGame extends Game<DemoWorld> {
 		systems.addComponent(Hud, {
 			model: hud,
 			director: host,
-			overheads: { healthBars: this._scene.healthBars ?? false, carried: this._scene.carried, inspect: this._scene.inspect },
+			overheads: {
+				healthBars: this._scene.healthBars ?? false,
+				carried: this._scene.carried,
+				inspect: this._scene.inspect,
+				fade: this._scene.camera?.uiFade,
+				sight: this._scene.camera?.uiHidesBehindWalls ? new OverheadSight() : undefined,
+			},
 		});
 		systems.addComponent(DirectorPulse, { director: host });
 		systems.addComponent(CameraFocus, { director: host, expr: readURLCamera().focus });
@@ -133,8 +149,13 @@ export class DemoGame extends Game<DemoWorld> {
 		this.renderer.detailMaps = display.detailMaps;
 		this.renderer.shadows = shadows.mode;
 		this.renderer.pointShadowMapSize = shadows.point;
+		this.renderer.maxPointShadows = shadows.points;
+		this.renderer.maxMovingShadows = shadows.moving;
+		this.renderer.pointLightSlots = shadows.lights;
 		this.renderer.directionalShadowMapSize = shadows.sun;
 		this.renderer.sunMoverSize = shadows.mover;
+		// By the GPU, whatever shadows are chosen.
+		this.renderer.maxPixelRatio = PIXEL_RATIOS[this._autoShadows];
 		this.renderer.checkShaderErrors = import.meta.env.DEV;
 	}
 
@@ -144,7 +165,7 @@ export class DemoGame extends Game<DemoWorld> {
 		// The menu quiets the world, not its music.
 		this.world.audio.sfxVolume = this._hud.menuOpen ? sound.sfx * 0.2 : sound.sfx;
 		this.world.audio.muted = sound.muted;
-		const player = this.world.findByID('Player');
+		const player = this.world.player;
 		if (!player) {
 			return;
 		}

@@ -64,7 +64,7 @@ export interface CharacterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	temperament?:number | FeelingLevels;
 	/** How wide its look is, over the director's (`withSight({ fieldOfView })`); never saved. */
 	fieldOfView?:SightField;
-	/** Game seconds its standing `choose` rests after a failed pick; overrides `withCooldown`. */
+	/** Game seconds its routine rests after a round that failed; overrides `withCooldown`. */
 	cooldown?:number;
 	/**
 	 * How it talks unasked, shown with who is in earshot (`withTalk`): `{ instructions: TalkInstructions.Banter, avoid:
@@ -73,11 +73,11 @@ export interface CharacterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	 */
 	talk?:TalkStyle;
 	/**
-	 * Act without a mind: a System One model keeps picking one of its `choices` by name for `goal`. `until` is a watch
-	 * that ends the picking while it is true. Runs whenever the character is idle and the director has a System One; in a
-	 * collective, that is whenever its commander has issued it nothing.
+	 * What it does with no thought, round and round, whenever nothing else gives it a program: in a collective, whenever
+	 * its commander has issued it nothing. An order, its own mind's Arc or the host's replaces it at once, and it picks up
+	 * where it left off once that is over; a law cuts in and it goes on after. A round that fails rests its `cooldown`.
 	 */
-	choose?:StandingChoice;
+	routine?:Routine;
 	/** Standing offers it makes from the start, to anyone: `{ give: { Loaf: 1 }, get: { gold: 5 } }`. A save keeps its own. */
 	offers?:Pick<Offer, 'give' | 'get'>[];
 	/** How others coming to it share it, whatever the director's `withWorldVerbs` `crowd` says for their verb: `line` for a vendor. A move's own `crowd` still wins. */
@@ -117,13 +117,13 @@ export interface ItemRequirement {
 /** A rule `withRequirements` holds: on a verb, or on an item. */
 export type Requirement = VerbRequirement | ItemRequirement;
 
-/** A character spec's `choose`: `{ goal, until?, choices: { hold: 'go_to(EastGate) && wait()', … } }`. */
-export type StandingChoice = {
-	goal:string;
+/** A character spec's `routine`: `{ arc: 'go_to(Forge)\nwait(30)', until: 'isNear(me, Player, 2)' }`. */
+export interface Routine {
+	/** What it does, round and round, while nothing else gives it a program. */
+	arc:Arc | string;
+	/** A watch: while it is true the routine stops at once, and starts over once it is not. */
 	until?:string;
-	/** Each choice's arc text, by its name. */
-	choices:{ [key:string]:string };
-};
+}
 
 /** Argument to `ArcDirector.addCollective(id, spec)`: characters sharing one mind. */
 export interface CollectiveSpec<TCtx = unknown> extends RunnerSpec<TCtx> {

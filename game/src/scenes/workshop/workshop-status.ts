@@ -79,7 +79,8 @@ const ENDED_FOR = 8;
 
 /** The player's newest quest on the goal track: its steps, each reached as it is done, then the quest itself; and what to do now. */
 export function questGoals(host:GameHost):SceneGoals | undefined {
-	const quest = host.arc?.getQuests()?.quests.filter((q) => q.holders.includes('Player') && (!q.ended || host.arc!.time - q.ended.at < ENDED_FOR)).at(-1);
+	const me = host.playerCharacter?.id;
+	const quest = host.arc?.getQuests()?.quests.filter((q) => !!me && q.holders.includes(me) && (!q.ended || host.arc!.time - q.ended.at < ENDED_FOR)).at(-1);
 	if (!quest) {
 		return undefined;
 	}

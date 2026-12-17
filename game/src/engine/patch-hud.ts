@@ -4,7 +4,7 @@ import { avg, clamp, isEqual, maxBy } from 'arc-director/utils';
 import { PlayerInput } from '../characters/PlayerInput';
 import { lookYaw } from '../characters/look-yaw';
 import { Seated } from '../characters/Seated';
-import { HumanBody, Appearance, FollowCamera, Merchant, Named, SpeechBubble, Vitals, Wallet, idOf } from './components';
+import { HumanBody, Appearance, Merchant, Named, SpeechBubble, Vitals, Wallet, idOf } from './components';
 import type { DemoWorld } from './demo-world';
 import { CELL_SIZE, CHUNK_SIZE } from '../world/constants';
 import { Container, Item } from '../items/item-components';
@@ -12,7 +12,7 @@ import { allEquipped, countDef, listCarried, slotItem } from '../items/inventory
 import { coinsOf } from '../items/wallet';
 import { isBackpack, type ItemInstance } from '../items/instance';
 import { nearestPickup, pickupLabel } from '../items/pickup';
-import { CARRY_ICONS, SLATE_WIDTH, noGoals, type HudGoalSide, type HudInspect, type HudFrame, type HudThought, type HudView, type MinimapCell } from '../ui/hud-model';
+import { CARRY_ICONS, SLATE_WIDTH, noGoals, type HudGoalSide, type HudInspect, type HudFrame, type HudThought, type HudView } from '../ui/hud-model';
 import type { SceneGoalSide, SceneGoals } from '../director/game-types';
 import type { CarriedOverhead } from '../scenes/scene';
 import type { GameHost } from '../director/adapter';
@@ -20,6 +20,9 @@ import type { ThoughtSlate } from '../director/ThoughtShow';
 import type { Stance } from '../render/spell-fx';
 import { findObject, isLiving } from '../director/names';
 import { prefs } from '../prefs';
+import { BRIDGE_COLOR, tileFill } from '../world/tile-fill';
+import type { UIFade } from '../world/spawn';
+import type { OverheadSight } from './OverheadSight';
 
 function chunkStamp(world:DemoWorld):string {
 	let s = '';
@@ -29,16 +32,16 @@ function chunkStamp(world:DemoWorld):string {
 	return s;
 }
 
-function voidCell():MinimapCell {
-	return { def: 'void', blocked: true, height: 0 };
-}
-
-function fillTile(world:DemoWorld, x:number, z:number):MinimapCell {
+/** A tile's color on the minimap: where a cover lets feet onto a tile no one could stand on, the bridge it is. */
+function fillTile(world:DemoWorld, x:number, z:number):number {
 	const tile = world.terrain.tileAtWorld(x, z);
 	if (!tile) {
-		return voidCell();
+		return tileFill('void', true, 0);
 	}
-	return { def: tile.def, blocked: tile.blocked, height: tile.height };
+	if (tile.blocked && world.terrain.sample(x, z)?.blocked === false) {
+		return BRIDGE_COLOR;
+	}
+	return tileFill(tile.def, tile.blocked, tile.height);
 }
 
 /**
@@ -62,7 +65,7 @@ function minimapStamp(world:DemoWorld, hud:HudView, x:number, z:number):string {
 
 function rebuildMinimap(world:DemoWorld, hud:HudView, x:number, z:number):void {
 	const { originX, originZ, side } = minimapFrame(hud, x, z);
-	const cells:MinimapCell[] = new Array(side * side);
+	const cells:number[] = new Array(side * side);
 	for (let lz = 0; lz < side; lz++) {
 		for (let lx = 0; lx < side; lx++) {
 			cells[lz * side + lx] = fillTile(
@@ -87,22 +90,55 @@ const HEAD_PAD = 0.28;
 const ASLEEP_LABEL = 'Zzz';
 /** From the head bone (the base of the skull) up to the crown, as a share of standing height. */
 const SKULL = 0.13;
-const headAt = new THREE.Vector3();
+const overAt = new THREE.Vector3();
 
-/** Screen point just over the top of the head, wherever the pose has put it: lower sitting or crouched. A bare stance stands upright. */
-function projectOverhead(go:GameObject | Stance, view:Renderer):{ x:number; y:number; visible:boolean } {
+/** The point just over the top of the head, wherever the pose has put it: lower sitting or crouched. A bare stance stands upright. Reused. */
+function overheadAt(go:GameObject | Stance):THREE.Vector3 {
 	if ('feet' in go) {
-		return view.projectToCanvas(go.feet.x, go.feet.y + go.height + HEAD_PAD, go.feet.z);
+		return overAt.set(go.feet.x, go.feet.y + go.height + HEAD_PAD, go.feet.z);
 	}
 	const height = go.getComponent(Appearance)?.height ?? 1.7;
 	const mesh = go.getComponent(MeshRenderer)?.mesh;
 	const head = mesh && humanBone(mesh, 'head');
 	if (head) {
-		head.getWorldPosition(headAt);
-		return view.projectToCanvas(headAt.x, headAt.y + SKULL * height + HEAD_PAD, headAt.z);
+		head.getWorldPosition(overAt);
+		return overAt.setY(overAt.y + SKULL * height + HEAD_PAD);
 	}
 	const p = go.transform.position;
-	return view.projectToCanvas(p.x, p.y + height + HEAD_PAD, p.z);
+	return overAt.set(p.x, p.y + height + HEAD_PAD, p.z);
+}
+
+/** Screen point just over the top of the head ({@link overheadAt}). */
+function projectOverhead(go:GameObject | Stance, view:Renderer):{ x:number; y:number; visible:boolean } {
+	const at = overheadAt(go);
+	return view.projectToCanvas(at.x, at.y, at.z);
+}
+
+/** Where `go` stands, to measure its distance from the camera by. */
+function standsAt(go:GameObject | Stance):{ x:number; y:number; z:number } {
+	return 'feet' in go ? go.feet : go.transform.position;
+}
+
+/**
+ * How much of what the HUD pins to a character shows, 0 to 1, by its distance from the main camera: whole up to
+ * `fade.full`, gone from `fade.gone`; whole at any distance with no `fade`. With a `sight`, also none while something
+ * solid stands between the camera and the point over its head; the player's own always shows, and so does what is
+ * pinned to a group of bodies (a bare stance).
+ */
+function fadeFor(world:DemoWorld, { fade, sight }:Overheads):(go:GameObject | Stance)=>number {
+	const eye = world.findByID('MainCamera')?.transform.position;
+	if (!eye) {
+		return () => 1;
+	}
+	return (go) => {
+		const at = standsAt(go);
+		const d = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
+		const far = fade ? clamp((fade.gone - d) / (fade.gone - fade.full), 0, 1) : 1;
+		if (far <= 0 || !sight || 'feet' in go || go === world.player) {
+			return far;
+		}
+		return far * sight.shownOf(go, overheadAt(go), eye);
+	};
 }
 
 /** A line under someone's bubble (what they are doing), or `thinking` while their mind is, or the `tool` it just called. */
@@ -116,6 +152,10 @@ export type Overheads = {
 	carried?:CarriedOverhead;
 	/** `Scene.inspect`. */
 	inspect?:boolean;
+	/** `CameraLook.uiFade`. */
+	fade?:UIFade;
+	/** Hides each while something solid stands between the camera and it, where `CameraLook.uiHidesBehindWalls`. */
+	sight?:OverheadSight;
 };
 
 type OverheadRow = {
@@ -182,7 +222,8 @@ function patchOverhead(
 		row.tool = note.tool ?? '';
 	}
 	world.forEachComponent(HumanBody, (body, go) => {
-		if (go.id === 'Player' || !isLiving(go)) {
+		// The player's own body has no plate, nor a camera with no body (the player's own while it plays a hero).
+		if (go === world.player || world.isBodiless(go) || !isLiving(go)) {
 			return;
 		}
 		if (overheads.healthBars) {
@@ -206,8 +247,13 @@ function patchOverhead(
 	});
 
 	const speech = hud.speech;
+	const fadeOf = fadeFor(world, overheads);
 	let n = 0;
 	for (const [id, row] of byID) {
+		const fade = fadeOf(row.go);
+		if (fade <= 0) {
+			continue;
+		}
 		const screen = projectOverhead(row.go, view);
 		if (n < speech.length) {
 			const slot = speech[n];
@@ -226,6 +272,7 @@ function patchOverhead(
 			slot.x = screen.x;
 			slot.y = screen.y;
 			slot.visible = screen.visible;
+			slot.fade = fade;
 			slot.timestamp = row.timestamp;
 		}
 		else {
@@ -243,6 +290,7 @@ function patchOverhead(
 				x: screen.x,
 				y: screen.y,
 				visible: screen.visible,
+				fade,
 				timestamp: row.timestamp,
 			});
 		}
@@ -344,10 +392,11 @@ export function patchHud(
 	/** The stamp of what the minimap shows: rebuilt when it changes. */
 	shown:{ minimapStamp:string },
 ):void {
-	const player = world.findByID('Player');
+	const player = world.player;
 	const vitals = player?.getComponent(Vitals);
 	hud.touch = world.input.touch;
 	hud.pointerLocked = world.input.pointerLocked;
+	hud.playerID = player ? idOf(player) : '';
 	hud.hp = vitals?.hp ?? 0;
 	hud.maxHP = vitals?.maxHP ?? 5;
 	hud.gold = player?.getComponent(Wallet)?.coins ?? 0;
@@ -508,9 +557,14 @@ function emptierSide(world:DemoWorld, view:Renderer, go:GameObject | undefined, 
  * from their head, on whichever side of them has fewer characters. Rows are reused, so a slate stays one element while
  * it is up.
  */
-export function patchSlates(world:DemoWorld, hud:HudFrame, view:Renderer, host:GameHost):void {
+export function patchSlates(world:DemoWorld, hud:HudFrame, view:Renderer, host:GameHost, overheads:Overheads):void {
 	host.thoughts.update();
-	const up = [...host.thoughts.slates.values()];
+	const fadeOf = fadeFor(world, overheads);
+	const up = [...host.thoughts.slates.values()].filter((slate) => {
+		const anchor = host.thoughts.anchorOf(slate.id);
+		const over = anchor?.go ?? anchor?.stance;
+		return !over || fadeOf(over) > 0;
+	});
 	hud.slates.length = Math.min(hud.slates.length, up.length);
 	up.forEach((slate, i) => {
 		const anchor = host.thoughts.anchorOf(slate.id);
@@ -522,6 +576,7 @@ export function patchSlates(world:DemoWorld, hud:HudFrame, view:Renderer, host:G
 			x: Math.round(slate.side === 'left' ? screen.x - SLATE_GAP - SLATE_WIDTH : screen.x + SLATE_GAP),
 			y: Math.round(screen.y),
 			visible: screen.visible,
+			fade: over ? fadeOf(over) : 1,
 			leaving: slate.until - world.time < SLATE_FADE,
 		};
 		const shown = hud.slates[i];
@@ -640,7 +695,7 @@ const INSPECT_GAP = 34;
 
 /** Someone the card can be about: a living body that is not the player. */
 function inspectable(go:GameObject | undefined):go is GameObject {
-	return !!go && go.id !== 'Player' && isLiving(go) && !!go.getComponent(HumanBody);
+	return !!go && go !== go.world?.player && isLiving(go) && !!go.getComponent(HumanBody);
 }
 
 /** Whether `go` stands within the cone straight ahead of `yaw` from `from`. */
@@ -690,7 +745,7 @@ function inspectTarget(world:DemoWorld, view:Renderer):GameObject | undefined {
 	if (pointed) {
 		return pointed;
 	}
-	const player = world.findByID('Player');
+	const player = world.player;
 	if (!player) {
 		return undefined;
 	}

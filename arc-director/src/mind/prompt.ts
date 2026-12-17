@@ -293,7 +293,7 @@ function arcInstructions(
 		toolInstructions(verbs, tools, format, lines.recallKnows, lines.hasLookups),
 		has('wait') && 'wait(until) is a one-shot watch, dropped the next time you think.',
 		'Any step takes until= (a watch that ends it once true) and within= (how long it may take: within=20s).',
-		has('wait') && 'Steps run back to back and never wait for others on their own. A step that needs someone else to act first (pay, give, answer) goes after wait(until) on that act, or the next time you think.',
+		has('wait') && 'Steps run back to back and never wait for others on their own. A step that needs someone else to act first (pay, give, answer) goes after wait(until) on that act, or the next time you think; wait(until=hasHeard) waits for an answer.',
 		lookFor(verbs, toolNames.includes('see_map')),
 		has('wander') && `Example: ${showArc('wander(until=some(items.filter("ItemA").nearby()))', verbs, format)}`,
 		unnamedPlace(verbs),
@@ -346,7 +346,7 @@ function moneySentence(verbs:VerbRegistry, format:ArcFormat, currency:string | u
 	}
 	return joinSentences([
 		verbs.has('give') && `${showArc(`give(item=${currency}, to=Player, quantity=5)`, verbs, format)} pays 5 ${currency}; saying so does not.`,
-		verbs.has('offer') && `In an offer, ${currency} counts like any item: {"${currency}":5}.`,
+		verbs.has('offer') && `In an offer, ${currency} counts like any item: to sell ItemA for 5 ${currency}, give {"ItemA":1} and get {"${currency}":5}.`,
 	]);
 }
 

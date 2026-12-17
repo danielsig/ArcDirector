@@ -7,15 +7,19 @@ const props = defineProps<{
 	hud:HudModel;
 }>();
 
+/** HP a heart holds, at least: a body with more holds more in each, so it never shows more than `MOST` hearts. */
 const PER = 4;
+const MOST = 10;
+
+const per = computed(() => Math.max(PER, Math.ceil(props.hud.maxHP / MOST)));
 
 const fills = computed(() => {
-	const n = Math.max(0, Math.ceil(props.hud.maxHP / PER));
-	return range(n).map((i) => clamp((props.hud.hp - i * PER) / PER, 0, 1));
+	const n = Math.max(0, Math.ceil(props.hud.maxHP / per.value));
+	return range(n).map((i) => clamp((props.hud.hp - i * per.value) / per.value, 0, 1));
 });
 
 /** One heart or less left: it beats. */
-const low = computed(() => props.hud.hp > 0 && props.hud.hp <= PER);
+const low = computed(() => props.hud.hp > 0 && props.hud.hp <= per.value);
 
 /** A hardcore heart in the 40×40 box: chunky and cut in facets like a gem, straight sides down to a hard point. */
 const HEART = 'M20,36L4.5,19.5L3.5,12L7.5,6L14,5L20,10.5L26,5L32.5,6L36.5,12L35.5,19.5Z';

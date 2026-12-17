@@ -99,6 +99,9 @@ export type ReplyContext = {
  * every check made that could send it back.
  */
 export class ReplyReader {
+	/** The finished part {@link soFar} last read, and what it read: a reply comes in a token at a time, its finished part far more seldom. */
+	private _soFar:{ done:string | undefined; steps:Arc } = { done: undefined, steps: [] };
+
 	constructor(private readonly _ctx:ReplyContext) {}
 
 	/** The reply as an arc in ids. Throws on a watch that calls a function the watch language does not have: it could never be true. */
@@ -114,18 +117,15 @@ export class ReplyReader {
 	/**
 	 * The root steps of the reply written to their end so far, in ids and unchecked; none while it has none. They stop
 	 * short of one that never ends ({@link onlyLast}): valid only last, it gains nothing by starting before the reply is
-	 * whole, and once started, a rest written after it could never run.
+	 * whole, and once started, a rest written after it could never run. While the finished part is as it was, it is the
+	 * same array as before.
 	 */
 	public soFar(content:string, format:ArcFormat):Arc {
 		const done = format === 'text' ? finishedText(content) : finishedSteps(content);
-		try {
-			const steps = done ? this.inIDs(parseArc(done, this._ctx.verbs)) : [];
-			const endless = steps.findIndex((step) => onlyLast(step, this._ctx.verbs));
-			return endless < 0 ? steps : steps.slice(0, endless);
+		if (done !== this._soFar.done) {
+			this._soFar = { done, steps: this.finished(done) };
 		}
-		catch {
-			return [];
-		}
+		return this._soFar.steps;
 	}
 
 	/** Why `arc`, part of a reply, could never work as written, by the checks a whole reply gets. */
@@ -175,6 +175,18 @@ export class ReplyReader {
 		}
 		// Judged apart, they still run in the order the reply wrote them.
 		return { good: steps.filter((step) => good.includes(step)), bad };
+	}
+
+	/** The root steps `done`, a reply's finished part, holds, short of one that never ends: none while it does not read. */
+	private finished(done:string | undefined):Arc {
+		try {
+			const steps = done ? this.inIDs(parseArc(done, this._ctx.verbs)) : [];
+			const endless = steps.findIndex((step) => onlyLast(step, this._ctx.verbs));
+			return endless < 0 ? steps : steps.slice(0, endless);
+		}
+		catch {
+			return [];
+		}
 	}
 
 	/** An arc as a reply wrote it, as it is kept: in ids, with its tests of what things are in the language's own form. */

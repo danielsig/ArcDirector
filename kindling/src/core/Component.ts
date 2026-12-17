@@ -8,6 +8,12 @@ export abstract class Component {
 	public static order = 0;
 	/** Fields a save keeps (`captureWorld`). JSON data only; everything else rebuilds with the scene. */
 	public static saved:readonly string[] = [];
+	/**
+	 * Whether this kind only shows its object (draws, animates, sounds), so it gets no `update`, `fixedUpdate` or
+	 * `lateUpdate` while its object is out of every camera's sight (`GameObject.isInSight`). Logic the world runs on
+	 * leaves it false.
+	 */
+	public static restsUnseen = false;
 
 	public gameObject!:GameObject;
 	/** Set after `awake()` has run. */

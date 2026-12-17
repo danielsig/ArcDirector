@@ -1,5 +1,6 @@
 import { goTo } from '../director/calls.js';
 import { Character } from '../character/Character.js';
+import { Collective } from '../collective/Collective.js';
 import { Channel } from '../arc/Channel.js';
 import { isCountMap, type ArcResult, type CountMap } from '../arc/arc-types.js';
 import type { VerbDef } from '../arc/stock-verbs.js';
@@ -87,8 +88,8 @@ const SHOWN = 12;
  * sets off when an input is short (`needs 2 Iron, has 1`, where `withInventory` counts) or the game refuses the deal,
  * and when nothing its `at` names is known (`no Anvil near`). `use(item, target=…)` of an input on what a recipe is
  * made at makes it there, once; where two recipes fit, it is refused, naming them. A recipe's own `make` does the
- * making in place of the deal ({@link Recipe.make}). A mind whose kit has `make` reads the recipes, those it
- * carries an input of first, {@link SHOWN} at most. A mind whose kit has `recipe` (a gamemaster's) sets one in play,
+ * making in place of the deal ({@link Recipe.make}). A mind whose kit has `make` reads the recipes it
+ * carries an input of, or that need none, {@link SHOWN} at most. A mind whose kit has `recipe` (a gamemaster's) sets one in play,
  * which every feature hears of ({@link Feature.changeMade}): world-building journals a builder's, makes it again on load
  * and takes it back with a failed chain.
  */
@@ -137,15 +138,25 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 		return { ok: true, undo: () => (before ? this._recipes.set(item, before) : this._recipes.delete(item)) };
 	}
 
-	/** The recipes `mind` can make where its kit has `make`, those it carries an input of first, {@link SHOWN} at most. */
+	/**
+	 * The recipes `mind` can make where its kit has `make`: those that need nothing, and those it or a character it thinks
+	 * for carries an input of, {@link SHOWN} at most. None where it carries no input of any.
+	 */
 	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
 		if (this._recipes.size === 0 || !mind.owner.activeVerbs().has('make')) {
 			return undefined;
 		}
 		const inventory = this.director.getInventory();
-		const hasInput = ([, recipe]:[string, Recipe]):boolean => Object.keys(recipe.from ?? {}).some((input) => inventory?.carries(mind.voice.id, input));
-		const all = [...this._recipes];
-		const shown = [...all.filter(hasInput), ...all.filter((row) => !hasInput(row))].slice(0, SHOWN);
+		const owner = mind.owner;
+		const carriers = [mind.voice.id, ...owner instanceof Collective ? owner.characters.map((c) => c.id) : []];
+		const canStart = ([, recipe]:[string, Recipe]):boolean => {
+			const inputs = Object.keys(recipe.from ?? {});
+			return inputs.length === 0 || inputs.some((input) => carriers.some((id) => inventory?.carries(id, input)));
+		};
+		const shown = [...this._recipes].filter(canStart).slice(0, SHOWN);
+		if (shown.length === 0) {
+			return undefined;
+		}
 		return { section: `You can make: ${shown.map(([item, recipe]) => this.recipeText(item, recipe, mind)).join('; ')}.` };
 	}
 

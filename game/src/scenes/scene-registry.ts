@@ -1,16 +1,16 @@
 import type { Scene } from './scene';
-import { CAMP } from './camp/camp-scene';
 import { COMBAT } from './combat/combat-scene';
 import { DUNGEON } from './dungeon/dungeon-scene';
 import { GLEN } from './glen/glen-scene';
 import { MARKETPLACE } from './marketplace/marketplace-scene';
+import { TOWN } from './town/town-scene';
 import { WORKSHOP } from './workshop/workshop-scene';
 
 /** The scenes the main menu shows, in its order. */
-export const MENU_SCENES:Scene[] = [COMBAT, MARKETPLACE, GLEN, DUNGEON];
+export const MENU_SCENES:Scene[] = [COMBAT, TOWN, GLEN, DUNGEON, WORKSHOP];
 
-/** Every scene by id: the menu's, and those only a `scene` link opens (the workshop and the camp, which have no menu still). */
-export const SCENES:{ [name:string]:Scene } = Object.fromEntries([...MENU_SCENES, WORKSHOP, CAMP].map((scene) => [scene.id, scene]));
+/** Every scene by id: the menu's, and the marketplace, opened only by its link (`?scene=marketplace`). */
+export const SCENES:{ [name:string]:Scene } = Object.fromEntries([...MENU_SCENES, MARKETPLACE].map((scene) => [scene.id, scene]));
 
 export const DEFAULT_SCENE_ID = DUNGEON.id;
 

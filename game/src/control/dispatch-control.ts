@@ -1,5 +1,6 @@
-import { Rigidbody, type GameObject } from '@arc-director/kindling';
+import { CameraRig, Rigidbody, type GameObject } from '@arc-director/kindling';
 import { formatArc, parseArc, showNamingText, type ArcResult } from 'arc-director';
+import { clamp } from 'arc-director/utils';
 import { filterAiLog, type AiLogQuery, type AiLogRow, type CharacterList, type CharacterRow, type Command, type ReconnectResult } from '@arc-director/control';
 import type { Session } from '../engine/Session';
 import { coercePrefsPatch, prefs, setPrefs } from '../prefs';
@@ -7,8 +8,8 @@ import { PlayerPilot } from '../characters/PlayerPilot';
 import { findObject, isLiving } from '../director/names';
 import { aiLogRow } from '../director/ai-log-sink';
 import { CameraFocus } from '../engine/CameraFocus';
-import { FollowCamera, idOf } from '../engine/components';
-import { CharacterAnimation } from '../characters/CharacterAnimation';
+import { idOf } from '../engine/components';
+import { BodyAnimation } from '../characters/BodyAnimation';
 import { attackFor, wound } from '../director/fight';
 
 export async function dispatchControl(session:Session, command:Command):Promise<unknown> {
@@ -70,9 +71,9 @@ function setCamera(session:Session, { focus, zoom, view }:Extract<Command, { op:
 	if (focus !== undefined) {
 		camera.expr = focus.trim();
 	}
-	const rig = session.gameObject.world?.findByID('MainCamera')?.getComponent(FollowCamera);
+	const rig = session.gameObject.world?.findByID('MainCamera')?.getComponent(CameraRig);
 	if (rig && zoom !== undefined) {
-		rig.distance = zoom;
+		rig.distance = clamp(zoom, rig.minDistance, rig.maxDistance);
 	}
 	return { focus: camera.expr, picks: camera.expr ? camera.picks() : [] };
 }
@@ -101,7 +102,7 @@ function scrub(session:Session, { character, verb, target, windUp, at }:Extract<
 	}
 	if (verb && at !== null) {
 		const aimed = target ? findObject(session.director.world, target) ?? undefined : undefined;
-		go.getComponent(CharacterAnimation)?.strike(verb, windUp ?? attackFor(verb, undefined).castTime, aimed);
+		go.getComponent(BodyAnimation)?.strike(verb, windUp ?? attackFor(verb, undefined).castTime, aimed);
 	}
 	session.scrub = at;
 	return { at };

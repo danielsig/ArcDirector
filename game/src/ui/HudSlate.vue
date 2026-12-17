@@ -208,7 +208,7 @@ const time = computed(() => thoughtTime(props.slate.ms));
 		v-show="slate.visible"
 		class="hud-slate"
 		:class="[slate.judge ? 'hue-judge' : `hue-${slate.color}`, slate.state, { leaving: slate.leaving, wrong: slate.wrong }]"
-		:style="{ width: `${SLATE_WIDTH}px` }"
+		:style="{ width: `${SLATE_WIDTH}px`, opacity: slate.fade }"
 		:aria-label="slate.judge ? `${slate.name}: ${judgeLabel(slate.judge, slate.state)}` : `${slate.name} writes an Arc`"
 	>
 		<template v-if="slate.state === 'done'">

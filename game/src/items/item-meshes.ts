@@ -3,6 +3,7 @@ import { lathe, mergeParts, type PosedPart } from '@arc-director/kindling';
 import { flameMaterial, getSheet, sheetReady, spriteMaterial } from '../render/spritesheet';
 import { toon } from '../render/toon';
 import { goodsMesh, isGoodsMesh } from './goods';
+import { tankardMesh } from '../kit/props/prop-meshes';
 
 function spritePlane(w:number, h:number):THREE.PlaneGeometry {
 	const geo = new THREE.PlaneGeometry(w, h);
@@ -331,6 +332,8 @@ export function createMesh(meshID:string):THREE.Object3D {
 			return heldTorchMesh();
 		case 'fishing_rod':
 			return fishingRodMesh();
+		case 'held_tankard':
+			return tankardMesh();
 		default: {
 			if (meshID.startsWith('item_')) {
 				return itemProp(meshID);

@@ -320,18 +320,26 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/**
+	 * Whether `from` sees `id` speak, so the voice it hears is theirs: their face as they do, or any of them it makes out
+	 * where `book` can tell who they are on sight, as one knows a friend from behind.
+	 */
+	private seesSpeak(from:string, id:string, book:NameBook):boolean {
+		return this.seesFace(from, id) || (book.tells(id) && this.sees(from, id));
+	}
+
+	/**
 	 * What each mind that hears `speakerID` (through `heardBy`), and each of its characters that does, makes of the voice
-	 * ({@link NameBook.hear}): its own character's, always theirs; another's, tied to their look where it sees their face,
-	 * and to their name where the line introduces them (`introduced`) and that one made out the words (`clear`); others the
-	 * line introduces, it learns by name where it also sees their face. What each mind is to be told of a name it learned,
-	 * once, after the line (`AcquaintanceFields.learning`).
+	 * ({@link NameBook.hear}): its own character's, always theirs; another's, tied to their look where it sees them speak
+	 * ({@link seesSpeak}), and to their name where the line introduces them (`introduced`) and that one made out the words
+	 * (`clear`); others the line introduces, it learns by name where it also sees their face. What each mind is to be told
+	 * of a name it learned, once, after the line (`AcquaintanceFields.learning`).
 	 */
 	private place(speakerID:string, heardBy:readonly string[], clear:(id:string)=>boolean = () => false, introduced:readonly string[] = []):(()=>void)[] {
 		const acquaintance = this.attached ? this.director.getAcquaintance() : undefined;
 		const tells:(()=>void)[] = [];
 		const hear = (book:NameBook, by:readonly string[], own:boolean, learner:string):(()=>void)[] => {
 			const heard = by.filter(clear);
-			const learn = ():Knows[] => book.hear(speakerID, { face: own || by.some((id) => this.seesFace(id, speakerID)), named: !own && heard.length > 0 && introduced.includes(speakerID) });
+			const learn = ():Knows[] => book.hear(speakerID, { face: own || by.some((id) => this.seesSpeak(id, speakerID, book)), named: !own && heard.length > 0 && introduced.includes(speakerID) });
 			if (!acquaintance) {
 				learn();
 				return [];
@@ -391,7 +399,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 			if (!this.bodiless(speakerID) && !this.bodiless(name) && !this.sense.inRange(speakerID, name)) {
 				return { ok: false, reason: (named) => `${named(name)} is not in earshot`, nearby };
 			}
-			if (mind && !this.canTell(mind.thinkThread(), name, mind)) {
+			if (mind && !this.bodiless(name) && !this.canTell(mind.thinkThread(), name, mind)) {
 				return { ok: false, reason: `no one you can make out here answers to ${mind.persona.names.peek(name) ?? name}; get closer first`, nearby };
 			}
 		}
@@ -637,9 +645,12 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 	}
 
-	/** Who hears a line `speakerID` says `as` a tone: in range, let by the host's `hears`, and not drowned or out of earshot. */
+	/**
+	 * Who hears a line `speakerID` says `as` a tone: in range, let by the host's `hears`, and not drowned or out of earshot.
+	 * A line said to those with no body alone (a player's request to the gamemaster) is said out of the world: no one near overhears it.
+	 */
 	private hearers(speakerID:string, targets:string[], as?:SayTone):string[] {
-		const nearby = this.nearby(speakerID);
+		const nearby = targets.length > 0 && targets.every((id) => this.bodiless(id)) ? [] : this.nearby(speakerID);
 		const allow = this.sense.hears;
 		return [...nearby, ...targets.filter((name) => !nearby.includes(name))]
 			.filter((id) => (!allow || allow(speakerID, id)) && (id === speakerID || this.heardAs(speakerID, id, as) !== undefined));

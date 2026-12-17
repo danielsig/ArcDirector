@@ -1,8 +1,9 @@
-import { AudioSource, ChunkStreamer, Component } from '@arc-director/kindling';
+import { CameraRig, ChunkStreamer, Component } from '@arc-director/kindling';
+import { clamp } from 'arc-director/utils';
 import { cueAtPoint } from '../audio/cue';
 import type { SfxName } from '../audio/sfx';
 import { bodyArrives, bodyLeaves } from '../render/body-fx';
-import { Appearance, BoxCollider, FollowCamera } from './components';
+import { Appearance, Bodiless } from './components';
 import { DemoMeshRenderer } from './demo-mesh-renderer';
 import { PlayerInput } from '../characters/PlayerInput';
 import { stanceOf } from '../characters/moves/pose-body';
@@ -10,6 +11,7 @@ import { PlayerPilot } from '../characters/PlayerPilot';
 import type { Scene } from '../scenes/scene';
 import { GameHost, addModels } from '../director/adapter';
 import { playerSay, playerSayCatalog } from '../director/player-talk';
+import { playAs } from '../director/play-as';
 import { dumpLookMaps } from '../director/ai-log-sink';
 import type { HudUI } from '../ui/hud-model';
 import { flagsFromURL, LOAD_PREFS, PLAYER_MODES, prefs, setPrefs, watchPrefs, type PlayerMode, type Prefs } from '../prefs';
@@ -37,6 +39,8 @@ export class Session extends Component {
 	private _unwatchPrefs = ():void => undefined;
 	/** Whether a bench ran last frame: one sets the shared model up its own way, so play's settings come back after. */
 	private _benching = false;
+	/** Which of the scene's heroes the player plays, or plays next out of camera mode. */
+	private _hero = 0;
 
 	public override awake():void {
 		this.gameObject.world?.renderer?.canvas.addEventListener('click', this._onClick);
@@ -63,18 +67,22 @@ export class Session extends Component {
 		// A scene that says how the player starts starts that way every time, at its spawn: no last pose, whatever the URL's flag.
 		const mode = this.scene.player?.mode;
 		setPrefs(flagsFromURL(mode ? { ...flags, player: mode } : flags));
+		this.hud.nextHero = '';
 		this.applyPrefs(prefs());
 		this.pose.home = this.pose.read();
 		if (!this.slot.boot() && this.hud.bootFrom === 'pose' && !mode) {
 			this.pose.applyLast();
 		}
+		this.followPlayed();
 		this.hud.bootFrom = 'pose';
 		this.pose.snapTo(shot);
 		const { zoom } = readURLCamera();
-		const cam = this.gameObject.world?.findByID('MainCamera')?.getComponent(FollowCamera);
+		const cam = this.gameObject.world?.findByID('MainCamera')?.getComponent(CameraRig);
 		if (cam && zoom !== undefined) {
-			cam.distance = zoom;
+			cam.distance = clamp(zoom, cam.minDistance, cam.maxDistance);
 		}
+		// It starts on whoever the player plays, not on its way there.
+		cam?.snap();
 		this.gameObject.getComponent(ChunkStreamer)?.stream();
 		this.hud.menuOpen = false;
 		this.hud.minimapFollow = this.scene.minimapFollow !== false;
@@ -157,7 +165,7 @@ export class Session extends Component {
 
 	/** Takes the hotbar's `index`th item in hand, or puts it back. */
 	public toggleItem(index:number):void {
-		this.gameObject.world?.findByID('Player')?.getComponent(PlayerInput)?.toggleItem(index);
+		this.gameObject.world?.player?.getComponent(PlayerInput)?.toggleItem(index);
 	}
 
 	public say(spoken:string):void {
@@ -205,7 +213,7 @@ export class Session extends Component {
 		this.pose.persist();
 		this.gameObject.world?.input.releaseLock();
 		this.hud.playerKinds = characterOptions();
-		const liveKind = this.gameObject.world?.findByID('Player')?.getComponent(DemoMeshRenderer)?.meshID;
+		const liveKind = this.gameObject.world?.player?.getComponent(DemoMeshRenderer)?.meshID;
 		this.hud.playerKind = resolvePlayerKind(liveKind || this.hud.playerKind || prefs().playerKind);
 	}
 
@@ -232,15 +240,7 @@ export class Session extends Component {
 			world.playerImperceptible = next.player !== 'participant';
 		}
 		if (changed('player')) {
-			const leaves = !!prev && prev.player !== 'camera' && next.player === 'camera';
-			const arrives = !!prev && prev.player === 'camera' && next.player !== 'camera';
-			if (leaves) {
-				this.showBody(bodyLeaves, 'fizzle');
-			}
-			this.applyPlayerModeToBody(next.player);
-			if (arrives) {
-				this.showBody(bodyArrives, 'healLand');
-			}
+			this.applyPlayerMode(next.player, prev?.player);
 		}
 		if (changed('player') || changed('ai')) {
 			this.pose.syncURL();
@@ -266,11 +266,16 @@ export class Session extends Component {
 			}
 			return;
 		}
-		if (!this.hud.sayOpen && world.input.pressed('Tab')) {
+		if (!this.hud.sayOpen && world.input.pressed('KeyC')) {
 			this.toggleChat();
 		}
+		if (!this.hud.sayOpen && world.input.pressed('Tab') && this.scene.heroes) {
+			this.playNextHero();
+		}
 		if (!this.hud.sayOpen && world.input.pressed('KeyV')) {
-			setPrefs({ player: PLAYER_MODES[(PLAYER_MODES.indexOf(prefs().player) + 1) % PLAYER_MODES.length] });
+			// Where the player is one of the scene's heroes, an observer is no one: V steps between a hero and the camera.
+			const modes:readonly PlayerMode[] = this.scene.heroes ? PLAYER_MODES.filter((mode) => mode !== 'observer') : PLAYER_MODES;
+			setPrefs({ player: modes[(modes.indexOf(prefs().player) + 1) % modes.length] });
 		}
 		if (!this.hud.sayOpen && world.input.pressed('KeyO')) {
 			this.reboot('spawn');
@@ -305,7 +310,7 @@ export class Session extends Component {
 		if (this.hud.sayOpen || this.hud.menuOpen || this.hud.guideOpen || this.hud.board) {
 			return;
 		}
-		this.gameObject.world?.findByID('Player')?.getComponent(PlayerPilot)?.interrupt();
+		this.gameObject.world?.player?.getComponent(PlayerPilot)?.interrupt();
 		this.gameObject.world?.renderer?.canvas.focus();
 		this.gameObject.world?.input.requestLock();
 		void this.gameObject.world?.audio.resume();
@@ -314,7 +319,11 @@ export class Session extends Component {
 	private applyPlayerKindToBody(kind:string):void {
 		const resolved = resolvePlayerKind(kind);
 		this.hud.playerKind = resolved;
-		const player = this.gameObject.world?.findByID('Player');
+		// A scene's heroes keep their own looks.
+		if (this.scene.heroes) {
+			return;
+		}
+		const player = this.gameObject.world?.player;
 		const mesh = player?.getComponent(DemoMeshRenderer);
 		if (mesh) {
 			mesh.meshID = resolved;
@@ -328,7 +337,7 @@ export class Session extends Component {
 	/** The player's body coming or going, as `fx` shows it, with its sound. */
 	private showBody(fx:typeof bodyArrives, sound:SfxName):void {
 		const world = this.gameObject.world;
-		const player = world?.findByID('Player');
+		const player = world?.player;
 		if (!world?.renderer || !player) {
 			return;
 		}
@@ -336,22 +345,70 @@ export class Session extends Component {
 		cueAtPoint(world, sound, player.transform.position);
 	}
 
-	/** A camera player has no body: nothing to render, nothing to bump into, nothing to hear, no hands. */
-	private applyPlayerModeToBody(mode:PlayerMode):void {
-		const player = this.gameObject.world?.findByID('Player');
+	/**
+	 * Who the player is in `mode`: in a scene with heroes, the hero it plays, or a camera with no body where it stood;
+	 * elsewhere its own body, there or, as a camera, not. `was` is the mode before, to show the body come or go.
+	 */
+	private applyPlayerMode(mode:PlayerMode, was?:PlayerMode):void {
+		if (this.scene.heroes) {
+			this.playHero(mode);
+			return;
+		}
+		const player = this.gameObject.world?.player;
 		if (!player) {
 			return;
 		}
-		const embodied = mode !== 'camera';
-		player.transform.object3D.visible = embodied;
-		const input = player.getComponent(PlayerInput);
-		if (input) {
-			input.embodied = embodied;
+		if (was && was !== 'camera' && mode === 'camera') {
+			this.showBody(bodyLeaves, 'fizzle');
 		}
-		for (const part of [player.getComponent(BoxCollider), player.getComponent(AudioSource)]) {
-			if (part) {
-				part.enabled = embodied;
-			}
+		if (mode === 'camera') {
+			player.getOrAddComponent(Bodiless);
 		}
+		else {
+			player.removeComponent(Bodiless);
+		}
+		if (was === 'camera' && mode !== 'camera') {
+			this.showBody(bodyArrives, 'healLand');
+		}
+	}
+
+	/** Plays the scene's hero (`_hero`), or as a camera, the bodiless player, brought to where the hero stands. */
+	private playHero(mode:PlayerMode):void {
+		const world = this.gameObject.world;
+		const heroes = this.scene.heroes ?? [];
+		const hero = world?.findByID(heroes[this._hero] ?? '');
+		const free = world?.findByID('Player');
+		if (!world || !hero || !free) {
+			return;
+		}
+		free.getOrAddComponent(Bodiless);
+		const isCamera = mode === 'camera';
+		if (isCamera && world.player === hero) {
+			const { x, y, z } = hero.transform.position;
+			Object.assign(free.transform.position, { x, y, z });
+			free.transform.yaw = hero.transform.yaw;
+		}
+		playAs(this.director, isCamera ? free : hero);
+		this.hud.nextHero = heroes[isCamera ? this._hero : (this._hero + 1) % heroes.length] ?? '';
+	}
+
+	/** Tab goes on from the hero played now, which a loaded save may have changed. */
+	private followPlayed():void {
+		const heroes = this.scene.heroes ?? [];
+		const at = heroes.indexOf(this.gameObject.world?.player?.id ?? '');
+		if (at >= 0) {
+			this._hero = at;
+			this.hud.nextHero = heroes[(at + 1) % heroes.length]!;
+		}
+	}
+
+	/** Tab: the next of the scene's heroes, or out of camera mode, the hero played last. */
+	private playNextHero():void {
+		if (prefs().player === 'camera') {
+			setPrefs({ player: 'participant' });
+			return;
+		}
+		this._hero = (this._hero + 1) % (this.scene.heroes?.length ?? 1);
+		this.playHero(prefs().player);
 	}
 }

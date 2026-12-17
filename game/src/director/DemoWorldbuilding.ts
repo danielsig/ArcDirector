@@ -11,7 +11,7 @@ import { CHEST_SIZE } from '../kit/chests/chest';
 import { Door } from '../kit/door/door';
 import { boxShell, BUILDING_KINDS, HOUSE, planHouse, type BuildingLook, type HousePlan, type HouseSpec } from '../kit/houses/building-kinds';
 import { sceneBuildings } from '../kit/houses/buildings';
-import { clearFurniture, houseSpaces, refurnish } from '../kit/houses/furnishings';
+import { clearFurniture, houseSpaces, isYard, refurnish } from '../kit/houses/furnishings';
 import { rebuildHouses } from '../kit/houses/house';
 import { buildingOfDoor, Interior, sidePast } from '../kit/houses/interior';
 import { PILLAR_ACROSS } from '../kit/pillars/pillar';
@@ -150,8 +150,17 @@ function showItem(go:GameObject, meshID:string):void {
 	Object.assign((go.recipe as { item:ItemInstance }).item, { meshID });
 }
 
-/** Dressing props a gamemaster does not put down alone: they hang on a wall or lie on a table. */
-const UNSPAWNED_PROPS = new Set<PropID>(['curtains', 'wallShelf', 'shelf', 'plate']);
+/**
+ * Dressing props a gamemaster does not put down alone: they hang on a wall or lie on a table, or they furnish a tavern,
+ * dress a market stall or make a place of work, which their rooms, stalls and maps place, so the kinds a building mind
+ * reads stay few.
+ */
+const UNSPAWNED_PROPS = new Set<PropID>([
+	'curtains', 'wallShelf', 'shelf', 'plate',
+	'bottles', 'bottleShelf', 'kegs', 'tankards', 'candles', 'hangingLantern', 'roundTable', 'longTable', 'stool', 'barStool', 'armchair', 'bigBed',
+	'armorStand', 'shield', 'trophy', 'wallBanner', 'furRug', 'rug', 'trash', 'trinkets', 'herbs', 'lavender', 'breadBasket', 'mortar', 'chalkboard',
+	'stairs', 'vegetableBed', 'herbBed', 'beehive', 'loom', 'potterWheel', 'washTub', 'choppingBlock', 'hideBeam',
+]);
 
 /** A window or a door put in a house's wall, or a gate in a wall: what it is called, what it is `within`, where from its middle, and what takes it out. */
 interface Opening {
@@ -1227,7 +1236,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 
 	/** The room of a house called `name` (its yard is none), as its cells' tiles. */
 	private roomTiles(name:string):TileCoord[] | undefined {
-		const room = houseSpaces(this._host.world.terrain).find((space) => space.name === name && space.role !== 'yard');
+		const room = houseSpaces(this._host.world.terrain).find((space) => space.name === name && !isYard(space.role));
 		return room?.space.cells.map(([tx, tz]) => ({ tx, tz }));
 	}
 
@@ -1241,7 +1250,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 
 	/** Every room of every house, by name: its yard is none. */
 	public getGroundPlaces():readonly string[] {
-		return houseSpaces(this._host.world.terrain).filter((space) => space.role !== 'yard').map((space) => space.name);
+		return houseSpaces(this._host.world.terrain).filter((space) => !isYard(space.role)).map((space) => space.name);
 	}
 
 	/** A room of a house by its name (`HutBedroom`), as a place: its middle, and its cells across and down. */

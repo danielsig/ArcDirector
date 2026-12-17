@@ -642,8 +642,9 @@ export class MindMemory<TCtx = unknown> {
 			if (r.pinned || pinnedIds.has(r.id) || shown(r)) {
 				return true;
 			}
+			// Where it last saw what it makes out now, or what its scene names, says nothing sight does not.
 			const seen = seenID(r);
-			return !!seen && scene.includes(this.inNames(['', seen, '']));
+			return !!seen && (!!this._seen.salience?.has(seen) || scene.includes(this.inNames(['', seen, ''])));
 		};
 		const found = !query.trim() ? [] : persona.memory.recall({
 			query,

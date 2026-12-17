@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Bounds } from '../core/bounds.js';
+import type { Vec3 } from '../core/Transform.js';
 
 /**
  * How shadows render. `off` disposes the maps. `static` casts the still scene only: moving things cast none.
@@ -14,6 +15,9 @@ export type ShadowSettings = {
 	maxPointShadows:number;
 	/** Point lights that also draw moving things (`dynamic` only), nearest first among those with one in range. */
 	maxMovingShadows:number;
+	/** Shadow map side for point and spot lights, and for directional lights: a light whose map is another size bakes at this one. */
+	pointMapSize:number;
+	directionalMapSize:number;
 	/**
 	 * World XZ box the sun's map covers (the playable map, say), so its texels are not spread over scenery far off.
 	 * Unset: every still caster.
@@ -78,7 +82,7 @@ function sunPart(sun:THREE.DirectionalLight):THREE.DirectionalLight {
 const SETTLE_FRAMES = 12;
 /** Marks moving casters, so the live pass draws only them. */
 const MOVING_LAYER = 31;
-/** From the ground toward the sun. */
+/** From the ground toward the sun, where the look names no way: high in the east-south-east. */
 const SUN_DIR = new THREE.Vector3(12, 24, 8).normalize();
 /** Meters nearer another lamp must be before it takes a casting lamp's place. */
 const LAMP_STAY = 3;
@@ -109,6 +113,27 @@ type Caster = {
 };
 
 const moverAt = new THREE.Vector3();
+
+/** The `THREE.LOD` `mesh` is a level of, if any: what it counts as as a caster. */
+function lodOf(mesh:THREE.Object3D):THREE.LOD | undefined {
+	for (let p = mesh.parent; p; p = p.parent) {
+		if ((p as THREE.LOD).isLOD) {
+			return p as THREE.LOD;
+		}
+	}
+	return undefined;
+}
+
+/** Every mesh of every level of `lod`, shown or not, as one sphere in the world. */
+function lodBounds(lod:THREE.LOD):THREE.Sphere {
+	const box = new THREE.Box3();
+	lod.traverse((node) => {
+		if ((node as THREE.Mesh).isMesh) {
+			box.union(worldBounds(node as THREE.Mesh).getBoundingBox(new THREE.Box3()));
+		}
+	});
+	return box.getBoundingSphere(new THREE.Sphere());
+}
 
 /** Skinned, or held by a skinned model's bone: a character, its gear, a bird. Never baked. */
 function isAnimated(o:THREE.Object3D):boolean {
@@ -149,12 +174,16 @@ export function focusOf(eye:THREE.Camera):THREE.Vector3 {
  * `static` samples the still maps as they are. `dynamic` copies a still map into the light's live map each
  * frame and draws only the moving casters on top, so the still scene is never redrawn per frame.
  *
- * An `InstancedMesh` counts as one caster: moving its instances does not rebake.
+ * An `InstancedMesh` counts as one caster: moving its instances does not rebake. So does a `THREE.LOD`: the level
+ * baked stays in the still maps while another shows.
  */
 export class ShadowCache {
 	private readonly _gl:THREE.WebGLRenderer;
 	private readonly _maps = new Map<ShadowLight, LightMaps>();
-	private readonly _casters = new Map<THREE.Mesh, Caster>();
+	/** By mesh, or by the `THREE.LOD` it is a level of. */
+	private readonly _casters = new Map<THREE.Object3D, Caster>();
+	/** What each mesh counts as as a caster: itself, or its LOD. */
+	private readonly _casterOf = new WeakMap<THREE.Mesh, THREE.Object3D>();
 	/** Draws only {@link MOVING_LAYER} in the live pass. */
 	private readonly _movingEye = new THREE.Camera();
 	private _frame = 0;
@@ -164,6 +193,7 @@ export class ShadowCache {
 	private _live:ShadowLight[] = [];
 	private _lights:ShadowLight[] = [];
 	private _moving:THREE.Object3D[] = [];
+	private _settling = 0;
 	private _readFBO:WebGLFramebuffer | undefined;
 	/** The sun area the sun's map was last framed to, as a key. */
 	private _sunArea = '';
@@ -173,6 +203,8 @@ export class ShadowCache {
 	/** Helper light drawing moving casters round the focus, `dynamic` only. */
 	private _mover:THREE.DirectionalLight | undefined;
 	private _drawFBO:WebGLFramebuffer | undefined;
+	/** From the ground toward the sun ({@link placeSun}). */
+	private readonly _sunFrom = SUN_DIR.clone();
 
 	constructor(gl:THREE.WebGLRenderer) {
 		this._gl = gl;
@@ -196,7 +228,7 @@ export class ShadowCache {
 	public update(scene:THREE.Scene, eye:THREE.Camera, settings:ShadowSettings, sun:THREE.DirectionalLight | undefined, spares:readonly THREE.PointLight[]):void {
 		this._scene = undefined;
 		if (settings.mode === 'off') {
-			// The renderer drops every map while shadows are off.
+			this.dropAll();
 			return;
 		}
 		const frame = ++this._frame;
@@ -207,6 +239,10 @@ export class ShadowCache {
 		const changed:THREE.Sphere[] = [];
 		const eyeAt = focusOf(eye);
 		scene.traverseVisible((o) => {
+			// Its parts of the sun are sized as they are fitted.
+			if ((o as THREE.Light).isLight && (o as Partial<ShadowLight>).shadow && !o.userData.sunPart) {
+				this.size(o as ShadowLight, settings);
+			}
 			if (o instanceof THREE.PointLight && o.userData.spare) {
 				return;
 			}
@@ -234,14 +270,19 @@ export class ShadowCache {
 				moving.push(o as THREE.Mesh);
 			}
 		});
-		for (const [mesh, caster] of this._casters) {
+		let settling = 0;
+		for (const [key, caster] of this._casters) {
 			if (caster.frame !== frame) {
 				if (caster.baked) {
 					changed.push(caster.bounds);
 				}
-				this._casters.delete(mesh);
+				this._casters.delete(key);
+			}
+			else if (!caster.baked && caster.still > 0) {
+				settling++;
 			}
 		}
+		this._settling = settling;
 		const dynamic = settings.mode === 'dynamic';
 		this.syncParts(scene, sun, settings, dynamic);
 		lamps.sort((x, y) => x.d - y.d);
@@ -320,10 +361,26 @@ export class ShadowCache {
 		this._moving = moving;
 	}
 
-	/** Places the sun along its fixed direction, before any baked caster gives it the scene to frame. */
-	public placeSun(sun:THREE.DirectionalLight):void {
+	/**
+	 * Places the sun along `from` (the way from the ground toward it; {@link SUN_DIR} when unset), before any baked
+	 * caster gives it the scene to frame. A new way bakes its map again.
+	 */
+	public placeSun(sun:THREE.DirectionalLight, from?:Vec3):void {
+		const dir = from ? new THREE.Vector3(from.x, from.y, from.z).normalize() : SUN_DIR;
+		if (!dir.equals(this._sunFrom)) {
+			this._sunFrom.copy(dir);
+			this.drop(sun);
+		}
 		sun.target.position.set(0, 0, 0);
-		sun.position.copy(SUN_DIR).multiplyScalar(30);
+		sun.position.copy(this._sunFrom).multiplyScalar(30);
+	}
+
+	/**
+	 * Casters holding still but not yet baked into the still maps, as of the last update: none once the shadows have
+	 * settled. One that keeps moving (a flag in the wind) never settles, and is not counted.
+	 */
+	public get settling():number {
+		return this._settling;
 	}
 
 	/** This frame's moving casters: skinned models, what they hold, and anything not yet settled. */
@@ -372,6 +429,15 @@ export class ShadowCache {
 		}
 	}
 
+	/** Gives `light` the shadow map side `settings` asks, dropping a map of another size. */
+	private size(light:ShadowLight, settings:ShadowSettings):void {
+		const side = Math.min(this._gl.capabilities.maxTextureSize, light instanceof THREE.DirectionalLight ? settings.directionalMapSize : settings.pointMapSize);
+		if (light.shadow.mapSize.x !== side) {
+			light.shadow.mapSize.set(side, side);
+			this.drop(light);
+		}
+	}
+
 	private mapsOf(light:ShadowLight, frame:number):LightMaps {
 		let maps = this._maps.get(light);
 		if (!maps) {
@@ -390,23 +456,20 @@ export class ShadowCache {
 			mesh.layers.enable(MOVING_LAYER);
 			return true;
 		}
-		let caster = this._casters.get(mesh);
+		let key = this._casterOf.get(mesh);
+		if (!key) {
+			key = lodOf(mesh) ?? mesh;
+			this._casterOf.set(mesh, key);
+		}
+		const bounds = ():THREE.Sphere => (key === mesh ? worldBounds(mesh) : lodBounds(key as THREE.LOD));
+		let caster = this._casters.get(key);
 		if (!caster) {
-			caster = { matrix: mesh.matrixWorld.clone(), bounds: worldBounds(mesh), still: 0, baked: false, frame };
-			this._casters.set(mesh, caster);
+			caster = { matrix: key.matrixWorld.clone(), bounds: bounds(), still: 0, baked: false, frame };
+			this._casters.set(key, caster);
 		}
-		else if (!caster.matrix.equals(mesh.matrixWorld)) {
-			if (caster.baked) {
-				changed.push(caster.bounds);
-			}
-			caster.matrix.copy(mesh.matrixWorld);
-			caster.bounds = worldBounds(mesh);
-			caster.still = 0;
-			caster.baked = false;
-		}
-		else if (!caster.baked && ++caster.still >= SETTLE_FRAMES) {
-			caster.baked = true;
-			changed.push(caster.bounds);
+		// A LOD's other meshes this frame find it tracked already.
+		else if (caster.frame !== frame) {
+			this.settle(caster, key, bounds, changed);
 		}
 		caster.frame = frame;
 		if (caster.baked) {
@@ -416,6 +479,23 @@ export class ShadowCache {
 			mesh.layers.enable(MOVING_LAYER);
 		}
 		return !caster.baked;
+	}
+
+	/** A tracked caster seen again: moved since last frame, it is unbaked; held still long enough, it is baked. */
+	private settle(caster:Caster, key:THREE.Object3D, bounds:()=>THREE.Sphere, changed:THREE.Sphere[]):void {
+		if (!caster.matrix.equals(key.matrixWorld)) {
+			if (caster.baked) {
+				changed.push(caster.bounds);
+			}
+			caster.matrix.copy(key.matrixWorld);
+			caster.bounds = bounds();
+			caster.still = 0;
+			caster.baked = false;
+		}
+		else if (!caster.baked && ++caster.still >= SETTLE_FRAMES) {
+			caster.baked = true;
+			changed.push(caster.bounds);
+		}
 	}
 
 	/**
@@ -475,19 +555,19 @@ export class ShadowCache {
 		return box;
 	}
 
-	/** Frames every baked caster in the sun's map, seen along {@link SUN_DIR}, cut down to `area` on XZ when given. */
+	/** Frames every baked caster in the sun's map, seen from the sun's way, cut down to `area` on XZ when given. */
 	private fitSun(sun:THREE.DirectionalLight, area:ShadowSettings['sunArea']):void {
 		this.fitBox(sun, this.casterBox(area));
 	}
 
-	/** Points `light` along {@link SUN_DIR} and frames `box` in its shadow camera. An empty box leaves it as it was. */
+	/** Points `light` along the sun's way and frames `box` in its shadow camera. An empty box leaves it as it was. */
 	private fitBox(sun:THREE.DirectionalLight, box:THREE.Box3):void {
 		if (box.isEmpty()) {
 			return;
 		}
 		const center = box.getCenter(new THREE.Vector3());
 		sun.target.position.copy(center);
-		sun.position.copy(center).addScaledVector(SUN_DIR, box.getSize(new THREE.Vector3()).length() + 1);
+		sun.position.copy(center).addScaledVector(this._sunFrom, box.getSize(new THREE.Vector3()).length() + 1);
 		sun.updateMatrixWorld();
 		sun.target.updateMatrixWorld();
 		const cam = sun.shadow.camera;

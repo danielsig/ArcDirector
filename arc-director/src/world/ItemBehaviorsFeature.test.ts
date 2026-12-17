@@ -400,6 +400,21 @@ ${NOTHING_ELSE}`, 'a later Arc means any of the type');
 		assert.match(problem?.message ?? '', /no value 'oyl': it has oil, count/);
 	});
 
+	it('looks around for an item only for a watch that names a type that keeps values, and finds none carried', async () => {
+		const lantern:ItemBehavior = { state: { oil: { start: 1, min: 0 } }, effects: {} };
+		const { director } = await hall({ Lantern: lantern }, {}, { Mira: [row('Lantern', 1, { oil: 0.9 })] });
+		let looks = 0;
+		director.withSight({ look: (ctx) => {
+			looks += 1;
+			return { self: { id: ctx.id, point: [0, 0] }, objects: [{ id: 'lamp', item: { type: 'Lantern', state: { oil: 0.1 } }, point: [1, 0], tags: ['item'] }] };
+		} });
+		assert.equal(director.isMet('Bram', 'isHurt(me) || some(others)'), false);
+		assert.equal(director.isMet('Mira', 'Lantern.oil > 0.5'), true);
+		assert.equal(looks, 0, 'no watch read what only a look finds');
+		assert.equal(director.isMet('Bram', 'Lantern.oil < 0.2'), true);
+		assert.equal(looks, 1);
+	});
+
 	it('refuses an offer of a copy whose state changed since it was posted', async () => {
 		const bags:Bags = { Mira: [row('HealingDraught')], Bram: [row('gold', 5)] };
 		const { run } = await hall(DRAUGHT, {}, bags);

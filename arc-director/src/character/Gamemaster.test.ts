@@ -23,7 +23,7 @@ type Ctx = { id:string };
 const CHARACTERS = ['Mira', 'Rolf', 'Player'];
 
 /** A glen with Mira and Rolf, who think, the Player, who does not, and a gamemaster over them; every request is kept in `asked`. */
-async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:RunnerCall<Ctx, Character<Ctx>>[]; reply?:string; asked?:ChatRequest[] } = {}):Promise<ArcDirector<Ctx>> {
+async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:RunnerCall<Ctx, Character<Ctx>>[]; reply?:string; asked?:ChatRequest[]; inRange?:()=>boolean } = {}):Promise<ArcDirector<Ctx>> {
 	return new ArcDirector<Ctx>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
@@ -35,7 +35,7 @@ async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:Runner
 		.withDefaultKit({ verbs: ['go_to', 'say', 'wait', 'set_identity'] })
 		.withContext((id) => ({ id }))
 		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: CHARACTERS.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] })), items: [] }))
-		.withTalk({ inRange: () => false, others: (id) => CHARACTERS.filter((o) => o !== id) })
+		.withTalk({ inRange: opts.inRange ?? (() => false), others: (id) => CHARACTERS.filter((o) => o !== id) })
 		.onVerb((call) => {
 			opts.calls?.push(call);
 			return { status: 'ok', verb: call.verb };
@@ -296,6 +296,13 @@ describe('Gamemaster', () => {
 		assert.equal(heard.length, 1);
 		assert.match(showNamingText(heard[0].text), /Put a well by the mill/);
 		assert.equal((await player.perform(parseArcText('say("Hello?")', director.verbs)[0])).status, 'failed', 'no one in earshot');
+	});
+
+	it('is spoken to by name by a mind that never saw it, and no one standing by overhears it', async () => {
+		const director = await glen({}, { inRange: () => true });
+		assert.equal((await director.character('Mira')!.perform(parseArcText('say("Make it rain.", to=Gamemaster)', director.verbs)[0])).status, 'ok');
+		assert.equal(director.gamemaster('Gamemaster')!.mind!.events().filter((e) => e.kind === 'HeardSpeech').length, 1);
+		assert.deepEqual(director.character('Rolf')!.mind!.events().filter((e) => e.kind === 'HeardSpeech'), []);
 	});
 
 	it('runs a host verb on no channel through a RunnerCall, and no body verb', async () => {

@@ -111,13 +111,12 @@ function guard(id:string, gate:string, cell:[number, number], yaw:number):SceneC
 		tags: ['Guard', gate],
 		of: 'Guards',
 		body: { meshID: 'KnightMale', cell, yaw, marketplaceNPC: { kind: 'guard', wants: [], leaveGate: gate }, equip: SWORD },
-		choose: {
-			goal: `Guard ${gate} from beside the doorway, never in it. A thief outranks a cry. Chase a thief you see, else run to whoever cried a security word, else hold`,
-			choices: {
-				hold: 'stand() && wait(until=some(others.filter("thief")) || some(others.filter("alarm")))',
-				chase: 'go_to(others.filter("thief").minBy(u => distance(me, u)))',
-				answer: 'go_to(others.filter("alarm").minBy(u => distance(me, u)))',
-			},
+		routine: {
+			arc: `choose("Guard ${gate} from beside the doorway, never in it. A thief outranks a cry. Chase a thief you see, else run to whoever cried a security word, else hold") {
+	hold: stand() && wait(until=some(others.filter("thief")) || some(others.filter("alarm")))
+	chase: go_to(others.filter("thief").minBy(u => distance(me, u)))
+	answer: go_to(others.filter("alarm").minBy(u => distance(me, u)))
+}`,
 		},
 	};
 }

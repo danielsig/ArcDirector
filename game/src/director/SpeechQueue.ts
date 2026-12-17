@@ -33,7 +33,7 @@ export class SpeechQueue {
 
 	/** Queue a line. The player never waits: their line starts now, and people in earshot wait for it. */
 	public enqueue(go:GameObject, text:string):void {
-		if (go.id === 'Player') {
+		if (go === this._world.player) {
 			this.start({ go, text }, this._world.time);
 			return;
 		}

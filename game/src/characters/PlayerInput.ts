@@ -1,16 +1,16 @@
-import { MOUSE_LEFT, TOUCH_TAP, yawToForward, yawToward, Component, type GameObject, type XZ } from '@arc-director/kindling';
+import { CameraRig, MOUSE_LEFT, TOUCH_TAP, yawToForward, yawToward, Component, type GameObject, type XZ } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { pascalCase } from 'arc-director';
-import { FollowCamera, Guard, HumanBody, Appearance, Named, Vitals, idOf } from '../engine/components';
+import { Bodiless, Guard, HumanBody, Appearance, Named, Vitals, idOf } from '../engine/components';
 import { attackFor } from '../director/fight';
 import { inReach, strikeWith } from '../items/use';
-import { CharacterAnimation } from './CharacterAnimation';
+import { BodyAnimation } from './BodyAnimation';
 import { CharacterPose } from './CharacterPose';
 import { Order } from '../engine/order';
 import { aimAlong, aimTarget } from './aim';
 import { carryBags, slotItem } from '../items/inventory';
 import { itemID, type ItemInstance } from '../items/instance';
-import { itemInHeldSlot, swapHeldHands, toggleHeld } from '../items/equip';
+import { itemInHeldSlot, putAwayHeld, swapHeldHands, toggleHeld } from '../items/equip';
 import { nearestPickup } from '../items/pickup';
 import { PlayerPilot } from './PlayerPilot';
 import { Reading } from './Reading';
@@ -21,6 +21,7 @@ import { Door, interactDoor } from '../kit/door/door';
 import { QuestBoard } from '../kit/furniture/QuestBoard';
 import { Furniture, occupantNames } from '../kit/furniture/furniture';
 import { nameList } from '../director/names';
+import type { Sense } from '../kit/thing';
 
 const YAW_SENS = 0.0024;
 /** A held guard: renewed this far ahead each frame Shift is down; the pose holds it up this long at most. */
@@ -38,13 +39,21 @@ export class PlayerInput extends Component {
 	public lookYaw = 0;
 	public selected = 0;
 	public cursorName = '';
-	/** False for a camera player: it walks and looks, nothing else. */
-	public embodied = true;
 	/** When the next swing may start. */
 	private _readyAt = 0;
 	private _guarding = false;
 	/** The shot being drawn: when the draw began, and whether the trigger is let go (it looses once fully drawn). */
 	private _draw:{ t0:number; released:boolean } | null = null;
+
+	/** Tagged so for watches (`me is "played"`): what holds it is the body the player plays, whatever its mind would do. */
+	public sense():Sense {
+		return { tags: ['played'] };
+	}
+
+	/** False for a camera player ({@link Bodiless}): it walks and looks, nothing else. */
+	public get embodied():boolean {
+		return !this.gameObject.getComponent(Bodiless);
+	}
 
 	public override update(dt:number):void {
 		const world = this.gameObject.world;
@@ -53,7 +62,7 @@ export class PlayerInput extends Component {
 			this.moveZ = 0;
 			return;
 		}
-		const cam = world.findByID('MainCamera')?.getComponent(FollowCamera);
+		const cam = world.findByID('MainCamera')?.getComponent(CameraRig);
 		if (world.sayOpen) {
 			this.moveX = 0;
 			this.moveZ = 0;
@@ -121,7 +130,7 @@ export class PlayerInput extends Component {
 
 		for (let d = 1; d <= 8; d++) {
 			if (input.pressed(`Digit${d}`)) {
-				this.selected = d - 1;
+				this.toggleItem(d - 1);
 			}
 		}
 
@@ -174,6 +183,10 @@ export class PlayerInput extends Component {
 
 		if (input.pressed('KeyX')) {
 			world.setMessage(swapHeldHands(this.gameObject));
+		}
+		// H for holster: both hands empty at once.
+		if (input.pressed('KeyH')) {
+			world.setMessage(putAwayHeld(this.gameObject, world));
 		}
 
 		const dropped = input.pressed('KeyG') && this.activeItem();
@@ -274,7 +287,7 @@ export class PlayerInput extends Component {
 		if (target) {
 			this.face(target);
 		}
-		this.gameObject.getComponent(CharacterAnimation)?.strike(verb, castTime, target ?? undefined);
+		this.gameObject.getComponent(BodyAnimation)?.strike(verb, castTime, target ?? undefined);
 		world.after(castTime, () => this.land(weapon, verb, target));
 	}
 

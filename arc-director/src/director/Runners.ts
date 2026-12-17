@@ -1,9 +1,8 @@
 import { formatArc } from '../arc/arc-format.js';
 import { parseArcText } from '../arc/arc-parse.js';
-import type { Arc, StepArg } from '../arc/arc-types.js';
+import type { Arc } from '../arc/arc-types.js';
 import { lawGroup, type Law, type LawSpec } from '../arc/laws.js';
 import { DEFAULT_COOLDOWN, type ArcPick } from '../arc/run.js';
-import { CHOOSE_VERB } from '../arc/stock-verbs.js';
 import { validateArc } from '../arc/validate.js';
 import type { ArcRunner, ArcRunnerJSON, RunnerOptions } from '../character/arc-runner.js';
 import { Character, type CharacterJSON } from '../character/Character.js';
@@ -35,14 +34,22 @@ import type { ModelRun } from './ModelSlots.js';
  */
 const OWN_KIT_ONLY = new Set(['think', 'set_identity']);
 
-/** A character's standing `choose`: its loop, its `until`, and the game time a failed loop rests until. */
-export type Standing = { arc:Arc; until?:string; restUntil:number };
+/** A character's routine as it runs: its loop, its `until`, and the game time a failed round rests until. */
+interface RoutineRun {
+	arc:Arc;
+	until?:string;
+	restUntil:number;
+}
 
-/** What `Runners` keeps per runner: the spec it was built from, and its per-tick sample cache. */
-export type Row<TCtx> =
-	| { spec:CharacterSpec<TCtx>; runner:Character<TCtx>; cache:SampleCache }
-	| { spec:CollectiveSpec<TCtx>; runner:Collective<TCtx>; cache:SampleCache }
-	| { spec:ArcRunnerSpec<TCtx>; runner:ArcRunner<TCtx>; cache:SampleCache };
+/**
+ * What `Runners` keeps per runner: the spec it was built from, its per-tick sample cache, and the game time its
+ * watches were last asked at.
+ */
+export type Row<TCtx> = { cache:SampleCache; watchedAt?:number } & (
+	| { spec:CharacterSpec<TCtx>; runner:Character<TCtx> }
+	| { spec:CollectiveSpec<TCtx>; runner:Collective<TCtx> }
+	| { spec:ArcRunnerSpec<TCtx>; runner:ArcRunner<TCtx> }
+);
 
 /** A mind's model while it has not resolved: every lease says so. */
 const NO_MODEL:ModelRun = () => Promise.reject(new Error('ArcDirector: no chat model'));
@@ -91,8 +98,8 @@ export class Runners<TCtx> {
 	public readonly specs = new Map<string, CharacterSpec<TCtx>>();
 	/** Every character and collective by id, in the order they were wired. */
 	public readonly rows = new Map<string, Row<TCtx>>();
-	/** Each character's standing `choose`. */
-	public readonly standing = new WeakMap<Character<TCtx>, Standing>();
+	/** Each character's routine. */
+	public readonly routines = new WeakMap<Character<TCtx>, RoutineRun>();
 	/**
 	 * How each holder of the runners' memories keeps them: its cap and forgetfulness are its mind's settings (its own mind's,
 	 * else its spec's `mind`, else the director's, else the library's), and it keeps with each what it is stirred to.
@@ -188,7 +195,7 @@ export class Runners<TCtx> {
 		const kind = this.kindOf(given.tags);
 		const spec = kind ? { ...given, tags: kind.tags } : given;
 		this.checkNames(id, spec);
-		const standing = this.standingChoice(id, spec);
+		const routine = this.routineOf(id, spec);
 		const memory = this.pool.view(id, () => this.holdersOf(id));
 		const persona = json ? Persona.fromJSON(json.persona, spec, memory) : new Persona(spec, memory);
 		persona.disposition = spec.disposition;
@@ -203,8 +210,8 @@ export class Runners<TCtx> {
 			wiring: { setMind: (target, mind) => this.setMind(target, mind), setCollective: (target, collective) => this.moveCharacter(target, collective) },
 		});
 		const fields = internalsOf(character);
-		if (standing) {
-			this.standing.set(character, standing);
+		if (routine) {
+			this.routines.set(character, routine);
 		}
 		this.rows.set(id, { spec, runner: character, cache: new SampleCache() });
 		if (!json) {
@@ -485,32 +492,26 @@ export class Runners<TCtx> {
 	}
 
 	/**
-	 * `spec.choose` as `loop(choose(goal, …choices), until)`, checked as the runners are wired so a typo throws then, not
-	 * mid-game. Its choices may use any registered verb.
+	 * `spec.routine` as `loop(until) { arc }`, checked as the runners are wired so a typo throws then, not mid-game. It
+	 * may use any registered verb.
 	 */
-	private standingChoice(id:string, spec:CharacterSpec<TCtx>):Standing | undefined {
-		if (!spec.choose) {
+	private routineOf(id:string, spec:CharacterSpec<TCtx>):RoutineRun | undefined {
+		if (!spec.routine) {
 			return undefined;
 		}
-		if (spec.mind) {
-			throw new Error(`ArcDirector: '${id}' has both choose and mind; give it one`);
-		}
 		const verbs = this._director.verbs;
-		const { goal, until, choices } = spec.choose;
+		const { arc, until } = spec.routine;
 		try {
-			const args:{ [arg:string]:StepArg } = { goal };
-			for (const [name, text] of Object.entries(choices)) {
-				args[name] = parseArcText(text, verbs);
-			}
-			const arc:Arc = [{ verb: 'loop', args: { arc: [{ verb: CHOOSE_VERB, args }], ...(until ? { until } : {}) } }];
-			validateArc(arc, verbs);
+			const body = typeof arc === 'string' ? parseArcText(arc, verbs) : structuredClone(arc);
+			const loop:Arc = [{ verb: 'loop', args: { arc: body, ...until ? { until } : {} } }];
+			validateArc(loop, verbs);
 			if (until) {
 				parse(until);
 			}
-			return { arc, until, restUntil: 0 };
+			return { arc: loop, until, restUntil: 0 };
 		}
 		catch (err) {
-			throw new Error(`ArcDirector: '${id}' choose: ${err instanceof Error ? err.message : String(err)}`);
+			throw new Error(`ArcDirector: '${id}' routine: ${err instanceof Error ? err.message : String(err)}`);
 		}
 	}
 

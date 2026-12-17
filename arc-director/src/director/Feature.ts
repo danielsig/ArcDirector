@@ -27,14 +27,24 @@ export interface FeatureFields<TCtx> {
 	attach(director:ArcDirector<TCtx>):void;
 }
 
-/** What a feature adds to the watch language ({@link Feature.watchKernels}): functions of its own, and values under names. */
-export interface WatchKernels { functions?:{ [name:string]:NativeFn }; bindings?:{ [name:string]:ExprVal }; listCap?:number; canSeeCarried?:boolean }
+/**
+ * What a feature adds to the watch language ({@link Feature.watchKernels}): functions of its own, and values under names.
+ * A value that costs something to find (a look around) is given by `lookup`, asked only when a watch reads a name no
+ * binding gives.
+ */
+export interface WatchKernels {
+	functions?:{ [name:string]:NativeFn };
+	bindings?:{ [name:string]:ExprVal };
+	lookup?:(name:string)=>ExprVal | undefined;
+	listCap?:number;
+	canSeeCarried?:boolean;
+}
 
 /** One tick as a feature's tick hooks see it: game seconds passed, the game time now, and which intervals fired. */
 export interface FeatureTick {
 	dt:number;
 	now:number;
-	/** The `watch` interval fired: laws and parked `when`s are asked this tick (`withIntervals`). */
+	/** Some runner's laws and parked `when`s are asked this tick: its `watch` interval is up (`withIntervals`). */
 	watch:boolean;
 	/** The `think` interval fired: minds' watches are sampled, and goals asked. */
 	think:boolean;

@@ -23,7 +23,8 @@ export class CameraFocus extends Component {
 
 	/** Whom `expr` picks now, by id, or why it cannot say. */
 	public picks(expr = this.expr):string[] | { error:string } {
-		const r = this.director.arc?.evaluate('Player', expr);
+		const player = this.director.playerCharacter;
+		const r = player && this.director.arc?.evaluate(player.id, expr);
 		if (!r) {
 			return { error: 'ArcDirector is not running' };
 		}
@@ -31,7 +32,7 @@ export class CameraFocus extends Component {
 	}
 
 	public override update(dt:number):void {
-		const player = this.gameObject.world?.findByID('Player');
+		const player = this.gameObject.world?.player;
 		if (!player || !this.expr) {
 			this._goal = null;
 			return;

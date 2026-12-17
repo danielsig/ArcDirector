@@ -418,14 +418,12 @@ describe('earshot by what a mind can tell', () => {
 		talk.say('Bo', 'Over here.', 'Ada', 2);
 		assert.equal(heard().at(-1), 'VoiceB says to you: "Over here."', 'one it saw, silent, heard out of sight: not by the face');
 		points.Bo = [0, -3];
-		// Everyone faces north: Ivo just north of Ada turns his back on her, just south of her his face.
+		// Everyone faces north: Ivo just north of Ada turns his back on her.
 		points.Ivo = [0, -3];
 		talk.say('Ivo', 'It is me.', 'Ada', 3);
-		assert.equal(heard().at(-1), 'VoiceA says to you: "It is me."', 'seen speaking with his back to her: no face to tie the voice to');
-		points.Ivo = [0, 3];
-		talk.say('Ivo', 'Behind you.', 'Ada', 3.5);
+		assert.equal(heard().at(-1), 'Ivo says to you: "It is me."', 'seen speaking with his back to her, one she knows on sight: the voice is his');
 		points.Ivo = [0, -45];
-		assert.deepEqual(heard().slice(0, 1), ['Ivo says to you: "Who goes there?"'], 'seen speaking face on: its voice is theirs, back to its first line');
+		assert.deepEqual(heard().slice(0, 1), ['Ivo says to you: "Who goes there?"'], 'seen speaking: its voice is theirs, back to its first line');
 		talk.say('Ivo', 'Still here.', 'Ada', 4);
 		assert.equal(heard().at(-1), 'Ivo says to you: "Still here."', 'a voice it knows, out of sight');
 		assert.match(earshot(), /In talking range: Bo, Cy, Ivo\./);
@@ -457,6 +455,28 @@ describe('observe by sight\'s tiers', () => {
 		const observe = (expr:string) => director.tools.all.observe.handler({ id: 'Ada' }, { expr }, director.character('Ada')!.mind!, undefined as never);
 		assert.equal(await observe('isNear(Cy, me, 40)'), 'true\nCy: too far to make out clearly; get closer to see');
 		assert.deepEqual(await observe('isNear(Ivo, me, 50)'), { error: 'Ivo: you make out no one by that name from here; get closer to see' });
+		director.dispose();
+	});
+});
+
+describe('asking whether one sees another', () => {
+	it('tells the look whom it is asked after, and reads a look of that one alone as it reads a whole one', async () => {
+		const points:{ [id:string]:Vec } = { Ada: [0, 0], Bo: [0, -3], Far: [0, -120] };
+		const asked:(string | undefined)[] = [];
+		const director = await scene(points)
+			.withSight({ look: ({ id }, only) => {
+				asked.push(only);
+				const seen = Object.keys(points).filter((other) => other !== id && (only === undefined || other === only));
+				return { self: { id, point: points[id], facing: [0, -1] }, objects: seen.map((other) => ({ id: other, point: points[other], tags: ['character'] })) };
+			} })
+			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
+			.connect();
+		const sight = director.getSight()!;
+		asked.length = 0;
+		assert.deepEqual([sight.sees('Ada', 'Bo'), sight.sees('Ada', 'Far'), sight.sees('Ada', 'Nobody')], [true, false, false]);
+		assert.deepEqual(asked, ['Bo', 'Far', 'Nobody']);
+		assert.deepEqual(sight.seenBy({ id: 'Ada' })?.objects.map((o) => o.id), ['Bo'], 'a whole look is asked after no one');
+		assert.equal(asked.at(-1), undefined);
 		director.dispose();
 	});
 });

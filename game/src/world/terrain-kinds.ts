@@ -34,8 +34,12 @@ export type TerrainKind = {
 const KINDS = {
 	floor: { surface: 'floor', deck: STONE_Y },
 	stairs: { surface: 'floor', deck: STONE_Y, climb: {} },
+	/** Cobbled ground, laid as the roads are. */
+	cobble: { surface: 'floor', deck: STONE_Y },
 	grass: { surface: 'meadow', deck: GRASS_Y, nature: true, lawn: true },
 	sand: { surface: 'sand', deck: GRASS_Y, nature: true, lawn: true },
+	/** Bare earth: lawn worn to the ground, with no grass on it. */
+	dirt: { surface: 'meadow', deck: GRASS_Y, nature: true, lawn: true },
 	plank: { surface: 'wood', deck: PLANK_Y, nature: true },
 	bridge: { surface: 'wood', deck: DECK_TOP, water: true },
 	water: { surface: 'water', deck: WATER_LOWER_Y, wade: true, water: true, nature: true },

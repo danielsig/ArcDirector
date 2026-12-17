@@ -17,12 +17,12 @@ export class ShaderHold {
 	private readonly _building = new Set<BuildingProgram>();
 	/** What is kept hidden, with the programs it waits on. */
 	private readonly _held = new Map<THREE.Object3D, BuildingProgram[]>();
-	/** Has three build the shaders an object draws with in the scene, without waiting on them. */
-	private readonly _build:(object:THREE.Object3D)=>void;
+	/** Has three build the shaders objects draw with in the scene, all in one go, without waiting on them. */
+	private readonly _build:(objects:readonly THREE.Object3D[])=>void;
 	/** The program three last built a material's shaders into, if any. */
 	private readonly _programOf:(material:THREE.Material)=>BuildingProgram | undefined;
 
-	constructor(build:(object:THREE.Object3D)=>void, programOf:(material:THREE.Material)=>BuildingProgram | undefined) {
+	constructor(build:(objects:readonly THREE.Object3D[])=>void, programOf:(material:THREE.Material)=>BuildingProgram | undefined) {
 		this._build = build;
 		this._programOf = programOf;
 	}
@@ -54,26 +54,50 @@ export class ShaderHold {
 				fresh.push(object);
 			}
 		});
-		for (const object of fresh) {
-			const materials = materialsOf(object);
-			// One build serves the rest of those that share its shaders.
-			if (materials.some((material) => !this._asked.get(material)?.has(shadersKey(material, object)))) {
-				this._build(object);
-				for (const material of materials) {
-					const program = this._programOf(material);
-					const asked = this._asked.get(material) ?? new Map<number, BuildingProgram | undefined>();
-					this._asked.set(material, asked.set(shadersKey(material, object), program));
-					if (program && !program.isReady()) {
-						this._building.add(program);
-					}
+		const unasked = this.toBuild(fresh);
+		if (unasked.length > 0) {
+			this._build(unasked);
+		}
+		for (const object of unasked) {
+			for (const material of materialsOf(object)) {
+				const program = this._programOf(material);
+				const asked = this._asked.get(material) ?? new Map<number, BuildingProgram | undefined>();
+				this._asked.set(material, asked.set(shadersKey(material, object), program));
+				if (program && !program.isReady()) {
+					this._building.add(program);
 				}
 			}
-			const waiting = materials.flatMap((material) => this._asked.get(material)!.get(shadersKey(material, object)) ?? []).filter((program) => this._building.has(program));
-			if (waiting.length > 0) {
+		}
+		for (const object of fresh) {
+			const materials = materialsOf(object);
+			// Not asked for yet (its material builds another way this frame), it waits a frame for its turn.
+			const isUnasked = materials.some((material) => !this._asked.get(material)?.has(shadersKey(material, object)));
+			const waiting = materials.flatMap((material) => this._asked.get(material)?.get(shadersKey(material, object)) ?? []).filter((program) => this._building.has(program));
+			if (waiting.length > 0 || isUnasked) {
 				object.visible = false;
 				this._held.set(object, waiting);
 			}
 		}
+	}
+
+	/**
+	 * Which of `fresh` to build this frame, all in one build, as each build looks over the whole scene for its lights.
+	 * One object serves the rest of those drawn the same way with its materials; a material is built one way a frame, as
+	 * three keeps one program a material, so one drawn another way waits for the next.
+	 */
+	private toBuild(fresh:readonly THREE.Object3D[]):THREE.Object3D[] {
+		const ways = new Map<THREE.Material, number>();
+		return fresh.filter((object) => {
+			const needs = materialsOf(object).filter((material) => !this._asked.get(material)?.has(shadersKey(material, object)));
+			if (needs.some((material) => (ways.get(material) ?? shadersKey(material, object)) !== shadersKey(material, object))
+				|| needs.every((material) => ways.has(material))) {
+				return false;
+			}
+			for (const material of needs) {
+				ways.set(material, shadersKey(material, object));
+			}
+			return true;
+		});
 	}
 
 	/** Whether `object` drawn with `material` needs shaders never asked for, or still building. */

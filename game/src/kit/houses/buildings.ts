@@ -1,9 +1,10 @@
 import { boundsOf, SIDE_OFFSETS, type Bounds } from '@arc-director/kindling';
 import { range } from 'arc-director/utils';
-import type { DemoChunk, ChunkEntity } from '../../world/demo-chunk';
+import type { DemoChunk, ChunkEntity, Tile } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { CELL_SIZE } from '../../world/constants';
 import type { RoofShape, RoofStyle } from '../../world/decode-glyph-chunk';
+import type { HouseRole } from './furnishings';
 import { isFence, wallStyle } from '../walls/thin-wall';
 import { TERRAIN } from '../../world/terrain-kinds';
 
@@ -20,7 +21,13 @@ export interface Building {
 	door:ChunkEntity;
 	roof:RoofStyle;
 	roofShape:RoofShape;
-	chimney:boolean;
+	chimneys:number;
+	/** How many floors it shows: the ground floor, walked in, and a facade of the rest above its walls. */
+	floors:number;
+	dormers:number;
+	/** How steep its roof is, in degrees. */
+	pitch:number;
+	role?:HouseRole;
 	/** Who owns it, by id, as its door's legend says. */
 	owner?:string;
 	/** How tall its thin walls stand, in meters: the roof's eaves. */
@@ -96,26 +103,50 @@ export function sceneBuildings(terrain:GlyphTerrain):Building[] {
 		const revision = terrain.revision(chunk);
 		let known = builtOn.get(chunk);
 		if (known?.revision !== revision) {
-			known = { revision, buildings: findBuildings([chunk]) };
+			known = { revision, buildings: findBuildings([chunk], terrain.chunks) };
 			builtOn.set(chunk, known);
 		}
 		return known.buildings;
 	});
 }
 
-/** Every house on `chunks`: each door set in thin walls between a floor they close in and the outdoors, with the walls joined to it. */
-export function findBuildings(chunks:Iterable<DemoChunk>):Building[] {
+const isDoor = (e:ChunkEntity):boolean => e.def === 'door' || e.def === 'door_flipped';
+
+/** Cell `lx`, `lz` counted from `chunk`'s corner, as the one of `among` that holds it counts it. */
+function cellOn(chunk:DemoChunk, among:readonly DemoChunk[], lx:number, lz:number):{ chunk:DemoChunk; lx:number; lz:number } | undefined {
+	if (chunk.tile(lx, lz)) {
+		return { chunk, lx, lz };
+	}
+	const { x, z } = chunk.worldCellCenter(lx, lz);
+	const holder = among.find((other) => other.tileAtWorld(x, z));
+	const local = holder?.worldToLocal(x, z);
+	return holder && local && { chunk: holder, lx: local.localX, lz: local.localZ };
+}
+
+/**
+ * Every house whose door is on `chunks`: each door set in thin walls between a floor they close in and the outdoors,
+ * with the walls joined to it. Its walls may run on past its door's chunk, onto any of `among`.
+ */
+export function findBuildings(chunks:Iterable<DemoChunk>, among:Iterable<DemoChunk> = chunks):Building[] {
 	const out:Building[] = [];
+	const all = [...among];
 	for (const chunk of chunks) {
-		const doors = chunk.entities.filter((e) => e.def === 'door' || e.def === 'door_flipped');
-		const doorAt = (lx:number, lz:number):boolean => doors.some((d) => d.localX === lx && d.localZ === lz);
+		const doors = chunk.entities.filter(isDoor);
+		const tileAt = (lx:number, lz:number):Tile | undefined => {
+			const cell = cellOn(chunk, all, lx, lz);
+			return cell?.chunk.tile(cell.lx, cell.lz);
+		};
+		const doorAt = (lx:number, lz:number):boolean => {
+			const cell = cellOn(chunk, all, lx, lz);
+			return !!cell?.chunk.entities.some((e) => isDoor(e) && e.localX === cell.lx && e.localZ === cell.lz);
+		};
 		const thinAt = (lx:number, lz:number):boolean => {
-			const tile = chunk.tile(lx, lz);
+			const tile = tileAt(lx, lz);
 			return !!(tile && TERRAIN[tile.def].thin && !isFence(wallStyle(tile)));
 		};
 		const wallAt = (lx:number, lz:number):boolean => thinAt(lx, lz) || doorAt(lx, lz);
 		const stoneAt = (lx:number, lz:number):boolean => {
-			const tile = chunk.tile(lx, lz);
+			const tile = tileAt(lx, lz);
 			return !!tile?.blocked && tile.def !== 'water' && !TERRAIN[tile.def].thin;
 		};
 		const isOpen = (lx:number, lz:number):boolean => !wallAt(lx, lz) && !stoneAt(lx, lz);
@@ -125,7 +156,7 @@ export function findBuildings(chunks:Iterable<DemoChunk>):Building[] {
 				continue;
 			}
 			// The house's walls are built as the wall beside its door is.
-			const style = wallStyle(chunk.tile(door.localX + beside.tx, door.localZ + beside.tz));
+			const style = wallStyle(tileAt(door.localX + beside.tx, door.localZ + beside.tz));
 			// The walls joined to the door, and the outdoors: what the open ground a cell round them reaches.
 			const cells = [...flood([[door.localX, door.localZ]], wallAt)].map((key) => key.split(',').map(Number) as [number, number]);
 			const [minLX, maxLX, minLZ, maxLZ] = [Math.min(...cells.map(([lx]) => lx)), Math.max(...cells.map(([lx]) => lx)), Math.min(...cells.map(([, lz]) => lz)), Math.max(...cells.map(([, lz]) => lz))];
@@ -177,7 +208,11 @@ export function findBuildings(chunks:Iterable<DemoChunk>):Building[] {
 				door,
 				roof: door.roof ?? 'thatch',
 				roofShape: door.roofShape ?? 'gable',
-				chimney: door.chimney ?? true,
+				chimneys: door.chimneys ?? 1,
+				floors: door.floors ?? 1,
+				dormers: door.dormers ?? 0,
+				pitch: door.pitch ?? 27,
+				role: door.role,
 				owner: door.owner,
 				wallHeight: style.height,
 				out: { x: c.x, z: c.z, dx: way.tx, dz: way.tz },

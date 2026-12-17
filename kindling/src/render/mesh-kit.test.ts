@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import * as THREE from 'three';
-import { bevelBox, blob, lathe, mergeParts, ribbon, tube } from './mesh-kit.js';
+import { bevelBox, blob, lathe, mergeParts, mergeStill, ribbon, tube } from './mesh-kit.js';
 
 describe('mesh kit', () => {
 	it('revolves a profile around Y', () => {
@@ -46,9 +46,32 @@ describe('mesh kit', () => {
 		const box = new THREE.BoxGeometry(1, 1, 1);
 		const geo = mergeParts([{ geo: box }, { geo: box, x: 3 }]);
 		geo.computeBoundingBox();
-		assert.equal(geo.getAttribute('uv'), undefined);
+		assert.equal(geo.getAttribute('uv').count, geo.getAttribute('position').count, 'every part has uv, so it keeps them');
 		assert.ok(geo.boundingBox!.max.x > 3);
 		geo.dispose();
 		box.dispose();
+	});
+
+	it('merges still pieces into one mesh per material under each named node, where they stood', () => {
+		const [wood, iron] = [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()];
+		const piece = (mat:THREE.Material, x:number):THREE.Mesh => {
+			const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+			mesh.position.x = x;
+			return mesh;
+		};
+		const root = new THREE.Group();
+		const hinge = new THREE.Group();
+		hinge.name = 'hinge';
+		hinge.position.x = 10;
+		const knob = piece(iron, 4);
+		knob.name = 'knob';
+		root.add(piece(wood, 0), piece(wood, 2), piece(iron, 0), hinge);
+		hinge.add(piece(wood, 0), piece(wood, 1), knob);
+		mergeStill(root);
+		const meshes = (node:THREE.Object3D):THREE.Mesh[] => node.children.filter((c):c is THREE.Mesh => (c as THREE.Mesh).isMesh);
+		assert.deepEqual(meshes(root).map((m) => m.material === wood), [false, true], 'the lone iron piece stays, the wood is one');
+		assert.deepEqual(meshes(hinge).map((m) => m.name), ['knob', ''], 'a named piece stays itself');
+		const bounds = new THREE.Box3().setFromObject(hinge);
+		assert.deepEqual([bounds.min.x, bounds.max.x], [9.5, 14.5], 'the hinge\'s pieces where they stood');
 	});
 });

@@ -46,6 +46,7 @@ import { lookWorld, inventoryOf, followedCarry, NOTICE } from './perception';
 import type { RoomDef } from '../world/spawn';
 import { emoteHost } from './emote-host';
 import { playerKit, verbGate } from './game-verbs';
+import { SitDownFeature } from './SitDownFeature';
 import { addHurt, addRevive, onStruck } from './fight-verbs';
 import { gameWorld } from './game-world';
 import { getDef } from '../items/defs';
@@ -121,8 +122,11 @@ function roomRegions(rooms:RoomDef[]):{ [region:string]:RegionSpec<CharacterCtx>
 	}));
 }
 
-/** What every scene keeps as it runs, saved with the game: whether it is won. Each scene adds its own fields. */
-export type SceneState = { bargainDone:boolean };
+/**
+ * What every scene keeps as it runs, saved with the game: whether it is won, and in a scene with heroes, whom the player
+ * plays (`playAs`). Each scene adds its own fields.
+ */
+export type SceneState = { bargainDone:boolean; played?:string };
 
 export class GameHost {
 	public readonly world:DemoWorld;
@@ -213,7 +217,7 @@ export class GameHost {
 			.withItemBehaviors({ ...toolHelp(), ...draughtBehaviors() })
 			.withRequirements(this.scene.requirements ?? [])
 			.withWorld(gameWorld(this))
-			.withSight({ look: (ctx) => lookWorld(ctx.character, this.scene.ambient, this), unitName: 'm', notice: NOTICE })
+			.withSight({ look: (ctx, only) => lookWorld(ctx.character, this.scene.ambient, this, only), unitName: 'm', notice: NOTICE })
 			.withInventory((ctx) => inventoryOf(ctx.character))
 			.withSenses((s) => s.add('followed', followedCarry).add('weather', weatherSense(this.world)))
 			.withContext(this.context)
@@ -230,10 +234,13 @@ export class GameHost {
 				face: (who, toward) => talkFace(this.world, who, toward),
 				onSpoke: (utterance) => onSpoke(this, utterance),
 				rehear: SPEECH_LIFE,
-				// The no-parrot refusal is written for a model, so the player is never shown it: the player may repeat.
-				repeats: (speakerID) => speakerID === 'Player',
+				// The no-parrot refusal is written for a model, so neither the player nor a routine, which no model writes, is
+				// ever shown it: both may repeat.
+				repeats: (speakerID) => speakerID === this.world.player?.id || !!this.arc?.character(speakerID)?.isOnRoutine,
 			})
 			.withEmotes(emoteHost(this))
+			// Whoever waits by a free seat sits on it.
+			.addFeature(new SitDownFeature(this))
 			.withMap({ draw: (who, view) => drawMap(this.world, who, view, this.builtLand()), far: () => landSize(this.world) })
 			// A picture of the world as drawn, for a mind or judge whose kit or `tools` name it.
 			.withScreenshot({ shoot: shootWorld(this.world), args: SCREENSHOT_ARGS })
@@ -256,6 +263,12 @@ export class GameHost {
 	/** Run on `director`, its scene's verbs registered: the player joins, for `enactPlayer`. No mind: its verbs reach no prompt, so it has the same in every scene, however few its minds are given. */
 	public bind(director:ArcDirector<CharacterCtx, GameObject>):void {
 		this.arc = director.addCharacter('Player', { tags: this.scene.player?.tags ?? [], kit: playerKit(director) });
+	}
+
+	/** The player's character in the director: the body played now. */
+	public get playerCharacter():Character<CharacterCtx> | undefined {
+		const body = this.world.player;
+		return body && this.arc?.character(idOf(body));
 	}
 
 	public context = (id:string):CharacterCtx | undefined => {
@@ -364,7 +377,7 @@ export class GameHost {
 	/** `character` landed a fish: everyone hears, and if it is the player, it says so. */
 	private caught(character:GameObject, name:string):void {
 		this.arc?.pushEvent({ kind: 'Caught', text: (who) => `${who(idOf(character))} caught ${name}`, tags: ['fish', name], major: false });
-		if (character.id === 'Player') {
+		if (character === this.world.player) {
 			this.world.setMessage(`caught ${name}`);
 		}
 	}
@@ -397,8 +410,8 @@ export class GameHost {
 
 	/** Run one arc on the player character, Arc text or steps. Mind verbs are rejected; a canvas click aborts it. */
 	public async enactPlayer(program:string | Arc):Promise<ArcResult> {
-		const player = this.arc?.character('Player');
-		const pilot = this.world.findByID('Player')?.getComponent(PlayerPilot);
+		const player = this.playerCharacter;
+		const pilot = this.world.player?.getComponent(PlayerPilot);
 		if (!player || !pilot) {
 			throw new Error('ArcDirector is not running');
 		}

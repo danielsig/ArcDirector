@@ -1,6 +1,8 @@
 import { lookYaw } from '../characters/look-yaw';
-import { yawToForward, yawToward, type GameObject } from '@arc-director/kindling';
+import { inBounds, yawToForward, yawToward, type Bounds, type GameObject, type XZ } from '@arc-director/kindling';
 import { Axes, Tiling, type HostWorld, type Pose, type Shape } from 'arc-director';
+import { clamp, minBy, range } from 'arc-director/utils';
+import type { DemoWorld } from '../engine/demo-world';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { Reading } from '../characters/Reading';
 import { NPCInput } from '../characters/NPCInput';
@@ -35,14 +37,40 @@ function yawOf(go:GameObject):number {
 
 /**
  * Ground position and facing of `go`, on the XZ plane, and how far its edge is from there ({@link sizeOf}). A vendor
- * faces out across their counter, to its customer side, wherever they turn to talk: where their buyers line up.
+ * faces out across their counter, to its customer side, wherever they turn to talk: where their buyers line up. A
+ * room, to `from` going there, is its open cell nearest them ({@link roomEntry}): a wood is gone into at its edge, never
+ * at a tree in its middle.
  */
-function poseOf(host:GameHost, go:GameObject):Pose {
+function poseOf(host:GameHost, go:GameObject, from?:GameObject):Pose {
 	const p = go.transform.position;
 	const stall = stallOf(host, go);
 	const f = yawToForward(stall ? stall.transform.yaw + Math.PI : yawOf(go));
+	const room = go.getComponent(Interior);
+	const entry = from && room?.room ? roomEntry(host.world, room.bounds, from.transform.position) : undefined;
+	if (entry) {
+		return { point: [entry.x, entry.z], facing: [f.x, f.z] };
+	}
 	const size = sizeOf(go, stall);
 	return { point: [p.x, p.z], facing: [f.x, f.z], ...size ? { size } : {} };
+}
+
+/**
+ * The middle of the open cell of `bounds` nearest `to`, if it has one: the cells around the one `to` is nearest, ring
+ * by ring out, the nearest open one of the first ring that has any.
+ */
+function roomEntry(world:DemoWorld, bounds:Bounds, to:XZ):XZ | undefined {
+	const [minX, maxX, minZ, maxZ] = [Math.floor(bounds.minX), Math.ceil(bounds.maxX) - 1, Math.floor(bounds.minZ), Math.ceil(bounds.maxZ) - 1];
+	const [x, z] = [clamp(Math.floor(to.x), minX, maxX), clamp(Math.floor(to.z), minZ, maxZ)];
+	for (let ring = 0; ring <= Math.max(maxX - minX, maxZ - minZ); ring++) {
+		const cells = range(x - ring, x + ring + 1).flatMap((cx) => range(z - ring, z + ring + 1).map((cz) => ({ x: cx + 0.5, z: cz + 0.5 })))
+			.filter((cell) => Math.max(Math.abs(cell.x - 0.5 - x), Math.abs(cell.z - 0.5 - z)) === ring && inBounds(bounds, cell.x, cell.z))
+			.filter((cell) => world.terrain.sample(cell.x, cell.z)?.blocked === false);
+		const nearest = minBy(cells, (cell) => Math.hypot(cell.x - to.x, cell.z - to.z));
+		if (nearest) {
+			return nearest;
+		}
+	}
+	return undefined;
 }
 
 /**
@@ -58,13 +86,17 @@ function stallOf(host:GameHost, go:GameObject):GameObject | undefined {
 
 /**
  * How far `go`'s edge is from its middle, where it is big: a house, at its nearest wall (so its middle is in reach of
- * anyone indoors); a vendor at their `stall`, out to its counter's front along the way they face across it (served
- * across it), wherever along a long counter they stand.
+ * anyone indoors); a round obstacle (a fountain), at its rim; a vendor at their `stall`, out to its counter's front
+ * along the way they face across it (served across it), wherever along a long counter they stand.
  */
 function sizeOf(go:GameObject, stall:GameObject | undefined):number | undefined {
 	const room = go.getComponent(Interior);
 	if (room) {
 		return Math.min(room.bounds.maxX - room.bounds.minX, room.bounds.maxZ - room.bounds.minZ) / 2;
+	}
+	const col = go.getComponent(BoxCollider);
+	if (col?.shape === 'cylinder') {
+		return col.size.x / 2;
 	}
 	const counter = stall?.children.find((child) => child.getComponent(BoxCollider));
 	if (!stall || !counter) {
@@ -126,7 +158,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 			// Kindling's ground, as [x, z]: north −Z, east +X.
 			axes: Axes.Plane,
 			tiling: Tiling.Structures,
-			getPose: (go) => poseOf(host, go),
+			getPose: (go, from) => poseOf(host, go, from),
 			getShapes: shapesOf,
 			getClarity,
 			getReach: (character, using) => {

@@ -8,6 +8,7 @@ type PlayExtra = Pick<SfxOpts, 'gain' | 'freq' | 'pitch' | 'tract' | 'dur' | 'he
 
 /** Posed SFX / loop on this GameObject. Position follows `transform`. Disabled, it is silent. */
 export class AudioSource extends Component {
+	public static override restsUnseen = true;
 	public hear = 22;
 	public gain = 1;
 	public falloff = 0.16;

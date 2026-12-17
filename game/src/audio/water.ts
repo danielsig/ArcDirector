@@ -6,7 +6,11 @@ import { SFX } from './sfx';
 import { TERRAIN } from '../world/terrain-kinds';
 
 const RIVER_HEAR = 7;
-const FALLS_HEAR = 12;
+/** What falling water sounds from, by mesh: how far off it is heard, and how loud. */
+const FALLS:{ readonly [meshID:string]:{ hear:number; gain:number } | undefined } = {
+	waterfall: { hear: 12, gain: 1 },
+	fountain: { hear: 9, gain: 0.55 },
+};
 const FALLS_CLEAR = 2.2;
 const SURF_HEAR = 14;
 /** How far from any land the listener is out at sea, where the waves break on no shore it can hear. */
@@ -27,13 +31,14 @@ interface Heard {
 
 /** Keeps the water sounds in range of the listener looping: falls, a flowing river, waves on the nearest shore, the open sea. */
 export function syncWaterAudio(world:DemoWorld, px:number, pz:number):void {
-	const falls:{ x:number; z:number; id:string }[] = [];
+	const falls:{ x:number; z:number; id:string; hear:number; gain:number }[] = [];
 	world.forEachComponent(DemoMeshRenderer, (mesh, go) => {
-		if (mesh.meshID !== 'waterfall') {
+		const sound = FALLS[mesh.meshID];
+		if (!sound) {
 			return;
 		}
 		const p = go.transform.position;
-		falls.push({ x: p.x, z: p.z, id: go.id });
+		falls.push({ x: p.x, z: p.z, id: go.id, ...sound });
 	});
 	const live = new Set<string>();
 	for (const fall of falls) {
@@ -43,7 +48,8 @@ export function syncWaterAudio(world:DemoWorld, px:number, pz:number):void {
 			x: fall.x,
 			y: 1.7,
 			z: fall.z,
-			hear: FALLS_HEAR,
+			hear: fall.hear,
+			gain: fall.gain,
 			falloff: 0.32,
 		});
 	}

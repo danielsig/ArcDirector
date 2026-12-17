@@ -34,6 +34,7 @@ const SFX = {
 } satisfies { [id:string]:SfxPatch };
 
 export class Chest extends Component {
+	public static override restsUnseen = true;
 	public static override saved = ['open'];
 	public open = false;
 

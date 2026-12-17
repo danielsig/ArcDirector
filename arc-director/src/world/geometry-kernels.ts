@@ -52,7 +52,7 @@ export function geometryKernels(
 				}
 				const target = world.find(b.id);
 				const near = target === undefined ? 1 : reachTo(world, character, target);
-				const route = findRoute(routes, character, p[0].point, pointGoal(p[1].point, near));
+				const route = findRoute(routes, character, p[0].point, pointGoal(p[1].point, near, p[1].size));
 				return 'points' in route ? routeLength(p[0].point, route.points) : undefined;
 			}
 			: undefined,
@@ -70,11 +70,11 @@ export function wayBlocked(world:HostWorld<unknown>, characterID:string, targetI
 	const routes = world.routes && memoWorld(world.routes);
 	return targetIDs.map((targetID) => {
 		const target = world.find(targetID);
-		const to = poseOf(world, targetID)?.point;
+		const to = poseOf(world, targetID);
 		if (!routes || character === undefined || target === undefined || !from || !to) {
 			return undefined;
 		}
-		const route = findRoute(routes, character, from, pointGoal(to, reachTo(world, character, target)));
+		const route = findRoute(routes, character, from, pointGoal(to.point, reachTo(world, character, target), to.size));
 		return 'points' in route ? undefined : route.blockers.length > 0 ? blockedReason(route) : '';
 	});
 }

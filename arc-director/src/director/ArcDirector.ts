@@ -110,8 +110,6 @@ export type DirectorFields<TCtx> = {
 	tell<K extends keyof Listeners<TCtx>>(on:K, ...args:Parameters<Listeners<TCtx>[K][number]>):void;
 	/** `law` and `unlaw`, which the core runs. */
 	law:(runner:ArcRunner<TCtx>, step:Step)=>ArcResult;
-	/** The game time the watches were last asked. */
-	watchedAt:()=>number | undefined;
 	/** `world` with the places of the ground every feature names ({@link Feature.namedGround}) found in it as things are. */
 	ground:(world:HostWorld<unknown>)=>HostWorld<unknown>;
 };
@@ -272,19 +270,24 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		if (!this._wired) {
 			return;
 		}
-		const watch = due(this._watchedAt, this._intervals.watch, now);
 		const think = this.isThinking && due(this._thoughtAt ??= now, this._intervals.think, now);
-		if (watch) {
-			this._watchedAt = now;
-		}
 		if (think) {
 			this._thoughtAt = now;
 		}
 		const rows = this._runners.ordered();
-		for (const row of rows) {
-			internalsOf(row.runner).stamp(now, this._watchedAt);
+		// Whose watches are asked this tick: each runner's every `watch` interval, at a turn of its own within it.
+		const turn = new Set<ArcRunner<TCtx>>();
+		rows.forEach((row, i) => {
+			if (due(row.watchedAt, this._intervals.watch, now)) {
+				// Its first ask counts as made a share of the interval ago, by its place among the runners: from then on they
+				// take turns, and ticks shorter than the interval share the asking.
+				row.watchedAt = row.watchedAt === undefined ? now - this._intervals.watch * i / rows.length : now;
+				turn.add(row.runner);
+			}
+			internalsOf(row.runner).stamp(now, row.watchedAt);
 			row.runner.refreshKit();
-		}
+		});
+		const watch = turn.size > 0;
 		for (const mind of this.minds()) {
 			internalsOf(mind).stamp(now);
 		}
@@ -311,7 +314,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			row.cache.commit();
 		}
 		if (watch) {
-			this.tickAllLaws();
+			this.tickAllLaws(turn);
 		}
 		this._features.forEach((feature) => feature.beforeThoughts(step));
 		this.drain(now);
@@ -344,7 +347,6 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			listeners: this._listeners,
 			tell: (on, ...args) => this.tell(on, ...args),
 			law: (runner, step) => this.handleLaw(runner, step),
-			watchedAt: () => this._watchedAt,
 			ground: (world) => withGround(world, ...this._features.map((feature) => feature.namedGround())),
 		} satisfies DirectorFields<TCtx>);
 		Object.entries(mindTools<TCtx>()).forEach(([name, tool]) => this.tools.add(name, tool));
@@ -393,16 +395,16 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this.addFeature(feature);
 	}
 
-	/** Every runner's laws and standing `choose`, and each collective's laws. */
-	private tickAllLaws():void {
+	/** The laws and routine of each runner whose `turn` it is, and each collective's laws on those of its characters. */
+	private tickAllLaws(turn:ReadonlySet<ArcRunner<TCtx>>):void {
 		for (const { runner } of this._runners.rows.values()) {
-			if (!(runner instanceof Character)) {
+			if (!(runner instanceof Character) || !turn.has(runner)) {
 				continue;
 			}
 			if (!runner.collective) {
 				this.tickLaws(runner);
 			}
-			this.tickStanding(runner);
+			this.tickRoutine(runner);
 		}
 		for (const { runner } of this._runners.rows.values()) {
 			if (!(runner instanceof Collective)) {
@@ -410,13 +412,13 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			}
 			// Whatever brought it down, a mind does not go on thinking through it.
 			const commander = runner.commander;
-			if (commander && this._world?.hasFallen?.(commander.id)) {
+			if (commander && turn.has(runner) && this._world?.hasFallen?.(commander.id)) {
 				internalsOf(runner).vacate(commander);
 			}
-			this.tickCollectiveLaws(runner);
+			this.tickCollectiveLaws(runner, turn);
 		}
 		for (const { runner } of this._runners.rows.values()) {
-			if (!(runner instanceof Character) && !(runner instanceof Collective)) {
+			if (!(runner instanceof Character) && !(runner instanceof Collective) && turn.has(runner)) {
 				this.tickLaws(runner);
 			}
 		}
@@ -449,10 +451,9 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this.models.live(role);
 	}
 
-	/** A chat model, unless every character acts by a standing `choose` on a System One that needs no chat. */
+	/** A chat model, unless no runner has a mind: characters the host drives, or that keep to their routines. */
 	private needsChat():boolean {
-		return this.models.roles.length === 0
-			|| this._runners.collectiveSpecs.size > 0
+		return this._runners.collectiveSpecs.size > 0
 			|| this._runners.gamemasterSpecs.size > 0
 			|| [...this._runners.arcRunnerSpecs.values()].some((spec) => spec.mind)
 			|| [...this._runners.solo.values()].some((spec) => spec.mind)
@@ -570,24 +571,32 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this;
 	}
 
-	/** Start a character's standing `choose` while it is idle, System One is on, and its `until` is not met. */
-	private tickStanding(character:Character<TCtx>):void {
-		const standing = this._runners.standing.get(character);
-		if (!standing || character.arcSession || this._time < standing.restUntil || !this.systemOneOf(character)) {
+	/**
+	 * Start a character's routine, or go on with it, while it is idle and rested: not while its `until` is met, which
+	 * also has it start over, nor while a thought of its own mind is under way or due, whose Arc would only replace it.
+	 */
+	private tickRoutine(character:Character<TCtx>):void {
+		const routine = this._runners.routines.get(character);
+		if (!routine || character.arcSession || this._time < routine.restUntil) {
 			return;
 		}
-		const catalog = standing.until ? character.catalog?.() : undefined;
-		if (standing.until && catalog && watchIsTrue(standing.until, catalog)) {
+		const catalog = routine.until ? character.catalog?.() : undefined;
+		if (routine.until && catalog && watchIsTrue(routine.until, catalog)) {
+			internalsOf(character).forgetRoutinePlace();
 			return;
 		}
-		void character.enact(standing.arc).then((result) => {
-			// A dead endpoint or a bad pick rests like a handler would, instead of asking again every tick.
+		const own = ownMindOf(character);
+		if (own && this.thoughtWaiting(own.id)) {
+			return;
+		}
+		void internalsOf(character).runRoutine(routine.arc).then((result) => {
+			// A round that failed rests like a handler would, instead of going round again every tick.
 			if (result.status === 'failed') {
-				standing.restUntil = this._time + character.cooldown;
+				routine.restUntil = this._time + character.cooldown;
 			}
 		}, (err:unknown) => {
-			standing.restUntil = this._time + character.cooldown;
-			this.log({ name: character.id, message: `choose: ${err instanceof Error ? err.message : String(err)}`, error: true });
+			routine.restUntil = this._time + character.cooldown;
+			this.log({ name: character.id, message: `routine: ${err instanceof Error ? err.message : String(err)}`, error: true });
 		});
 	}
 
@@ -932,7 +941,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 
 	// ---- Runners (specs, rows, wiring, membership, save) ----
 
-	/** Game seconds a standing `choose` rests after a failed pick, for every runner without its own. Default 8. */
+	/** Game seconds a routine rests after a round that failed, for every runner without its own `cooldown`. Default 8. */
 	public withCooldown(seconds:number):this {
 		this._runners.cooldown = seconds;
 		this.rewire();
@@ -1202,8 +1211,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	private _queue:MindQueue = new PriorityMindQueue();
 	private _rearm = DEFAULT_REARM;
 	private _intervals = { watch: 0.05, think: 0.25 };
-	/** Game time the `watch` interval and the `think` interval last fired at. */
-	private _watchedAt:number | undefined;
+	/** Game time the `think` interval last fired at. */
 	private _thoughtAt:number | undefined;
 	/** Minds whose thought in flight came of a rethink alone: their laws need not wait for it. */
 	private readonly _rethinks = new Set<string>();
@@ -1226,8 +1234,10 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/**
-	 * Game seconds between asks of the watches: every `watch` (default 0.05) laws, parked `when`s and steps' `until`s; every
-	 * `think` (default 0.25) the minds' own watches and goals' `until`s. `watch` fires on the first tick, `think` an interval after.
+	 * Game seconds between asks of the watches: every `watch` (default 0.05) each runner's laws, parked `when`s and steps'
+	 * `until`s; every `think` (default 0.25) the minds' own watches and goals' `until`s. `watch` asks every runner on the
+	 * first tick, and from then on the runners take turns within the interval, so ticks shorter than it share the asking;
+	 * `think` fires an interval after the first tick.
 	 */
 	public withIntervals(intervals:{ watch?:number; think?:number }):this {
 		this._intervals = { ...this._intervals, ...intervals };
@@ -1250,14 +1260,23 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		internalsOf(character).dropFinishedLaws(() => [character.id]);
 	}
 
-	/** A collective's laws on each of its characters, their sessions, and its own session while it has no commander. */
-	private tickCollectiveLaws(collective:Collective<TCtx>):void {
+	/**
+	 * A collective's laws on each of its characters whose `turn` it is, and their sessions; on its own turn, its own
+	 * session while it has no commander, and its finished laws dropped.
+	 */
+	private tickCollectiveLaws(collective:Collective<TCtx>, turn:ReadonlySet<ArcRunner<TCtx>>):void {
 		const voice = collective.voice;
-		const whoCat = this._watches.catalog(voice);
-		if (!whoCat) {
+		const watches = this._watches;
+		if (!watches.kernels || (voice.context() === undefined && !watches.present(collective))) {
 			return;
 		}
+		// Its view is made only once a law's `who` or its own session reads it.
+		let view:Catalog | undefined;
+		const whoCat = ():Catalog => view ??= watches.catalog(voice)!;
 		for (const character of collective.characters) {
+			if (!turn.has(character)) {
+				continue;
+			}
 			const ctx = this.contextOf(character.id);
 			if (!ctx) {
 				if (character !== collective.commander && character.busy) {
@@ -1265,14 +1284,17 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 				}
 				continue;
 			}
-			const extras = ():ArcHandler[] => internalsOf(collective).lawHandlersFor(character, (law) => lawMatches(law, character, whoCat, collective));
+			const extras = ():ArcHandler[] => internalsOf(collective).lawHandlersFor(character, (law) => lawMatches(law, character, whoCat(), collective));
 			const catalog = ():Catalog | undefined => this._watches.catalog(character, this.contextOf(character.id) ?? ctx);
 			this.pollRunner(character, extras, catalog);
 		}
-		if (voice === collective) {
-			this.pollRunner(collective, () => [], () => whoCat);
+		if (!turn.has(collective)) {
+			return;
 		}
-		internalsOf(collective).dropFinishedLaws((law) => (lawGroup(law.name) === '' ? evaluateWho(law.who, whoCat, collective).map((c) => c.id) : [lawGroup(law.name)]));
+		if (voice === collective) {
+			this.pollRunner(collective, () => [], whoCat);
+		}
+		internalsOf(collective).dropFinishedLaws((law) => (lawGroup(law.name) === '' ? evaluateWho(law.who, whoCat(), collective).map((c) => c.id) : [lawGroup(law.name)]));
 	}
 
 	/**
@@ -1335,7 +1357,8 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		const held:ThoughtRow[] = [];
 		for (const row of this._readyThought) {
 			const mind = this.mindByID(row.mindID);
-			if (!mind || (impact.has(row) && impact.get(row)! >= mind.setting('rethinkingThreshold'))) {
+			// A thought picked before its mind was switched off never starts.
+			if (!mind || !queue.isAiOn(row.mindID) || (impact.has(row) && impact.get(row)! >= mind.setting('rethinkingThreshold'))) {
 				continue;
 			}
 			if (queue.isThinking(row.mindID) || !queue.allowThink(row)) {

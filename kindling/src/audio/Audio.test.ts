@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Audio, noteIsDue } from './Audio.js';
+import { Audio, noteIsDue, planSporadic } from './Audio.js';
 import { AudioSource } from './AudioSource.js';
 import { overdriveSample, reverbTapTimes } from './filters.js';
 import { Speaker } from './Speaker.js';
@@ -12,6 +12,11 @@ import type { Score } from './audio-types.js';
 import { Game } from '../core/Game.js';
 import { GameObject } from '../core/GameObject.js';
 import { World } from '../core/World.js';
+
+/** Numbers in [0, 1) from `seed`, the same each run. */
+function seeded(seed:number):()=>number {
+	return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
 
 const sample:Score = {
 	bpm: 80,
@@ -82,6 +87,29 @@ describe('Audio', () => {
 		assert.equal(noteIsDue(1, 1.02), false);
 		assert.equal(noteIsDue(1.05, 1.02), true);
 		assert.equal(noteIsDue(2, 1.02, 0.32), false);
+	});
+
+	it('plays a sporadic one-shot about once every `every` seconds, at uneven times', () => {
+		const pop = { layers: [{ kind: 'click' as const, dur: 0.01 }] };
+		const rand = seeded(7);
+		const next:number[] = [];
+		const times:number[] = [];
+		for (let now = 0; now < 1000; now += 1 / 60) {
+			planSporadic([{ patch: pop, every: 2.5 }], next, now + 0.008, now + 0.32, rand, (patch, at) => times.push(at));
+		}
+		assert.ok(times.length > 340 && times.length < 460, `${times.length} pops in 1000 s`);
+		const gaps = times.slice(1).map((t, i) => t - times[i]!);
+		assert.ok(gaps.every((gap) => gap > 0), 'each one later than the last');
+		assert.ok(gaps.some((gap) => gap < 0.5) && gaps.some((gap) => gap > 7), 'some close together, some far apart');
+	});
+
+	it('plays no backlog of sporadic one-shots after the clock jumps on', () => {
+		const pop = { layers: [{ kind: 'click' as const, dur: 0.01 }] };
+		const next = [1];
+		const times:number[] = [];
+		planSporadic([{ patch: pop, every: 0.5 }], next, 100, 100.3, seeded(3), (patch, at) => times.push(at));
+		assert.ok(times.every((at) => at >= 100 && at <= 100.3));
+		assert.ok(next[0]! > 100.3);
 	});
 
 	it('distanceGain stays loud at 1m, falls sharp, then keeps a tail', () => {

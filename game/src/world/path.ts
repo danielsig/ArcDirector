@@ -1,5 +1,6 @@
 import { isOpen, Medium, type Passage, type RouteWorld, type Vec, type WorldGeometry } from 'arc-director';
-import { opposite, Rigidbody, SIDE_OFFSETS, SIDES, distanceXZ, tilesAlong, type GameObject, type TileCoord, type XZ } from '@arc-director/kindling';
+import { getOrAdd } from 'arc-director/utils';
+import { gridKey, opposite, Rigidbody, SIDE_OFFSETS, SIDES, distanceXZ, tilesAlong, type GameObject, type TileCoord, type XZ } from '@arc-director/kindling';
 import { Barrier, HumanBody } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 
@@ -24,10 +25,26 @@ function characterIn(world:DemoWorld, tx:number, tz:number, except?:GameObject):
 	return world.objectsInTile(tx, tz).find((go) => go !== except && go.getComponent(HumanBody)?.enabled);
 }
 
+/**
+ * Each body's answers to {@link blockedCell}, good while nothing has moved (`World.placement`) and no tile has changed:
+ * a route search asks after the same corner cell from every side.
+ */
+const cornerCells = new WeakMap<object, { placement:number; revision:number; blocked:Map<number, boolean> }>();
+
 /** Whether `body` would run into anything standing in the middle of cell `tx`, `tz`. */
 function blockedCell(world:DemoWorld, body:GameObject, tx:number, tz:number):boolean {
-	const { x, z } = world.terrain.tileCenter({ tx, tz });
-	return world.blocker(body, x, z) !== undefined;
+	// A search for no body in particular (a road's way) is the world's own.
+	const asker:object = body ?? world;
+	const revision = world.terrain.revision();
+	let known = cornerCells.get(asker);
+	if (known?.placement !== world.placement || known.revision !== revision) {
+		known = { placement: world.placement, revision, blocked: new Map() };
+		cornerCells.set(asker, known);
+	}
+	return getOrAdd(known.blocked, gridKey(tx, tz), () => {
+		const { x, z } = world.terrain.tileCenter({ tx, tz });
+		return world.blocker(body, x, z) !== undefined;
+	});
 }
 
 /**

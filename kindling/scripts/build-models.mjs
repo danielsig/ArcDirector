@@ -18,6 +18,9 @@
 // - `bird`: rig an unrigged bird (facing +Z, wings spread along X): `Body`, `Head`, `Tail`, and
 //   `WingL` / `WingTipL` / `WingR` / `WingTipR` under `Body`, and `Legs` as a root of its own. The game
 //   flaps, hops and pecks it from code.
+// - `quadruped`: a Tripo quadruped auto-rig (facing +Z): its bones get plain names (`Root`, `Chest`,
+//   `Neck`, `Head`, `UpperArmL`, `ThighL`, `Tail`, …; see `QUADRUPED`) and its own clip is dropped. The
+//   game poses it from code.
 // - `textureSize`: this model's largest texture side, instead of the config's (small props need less).
 // - `keepMagenta`: skip the magenta cleanup (on by default: Tripo leaves hot-pink smears in
 //   textures, e.g. in hair, which get repainted from the colors around them).
@@ -102,6 +105,33 @@ function mannequinSide(side, suffix) {
 	return out;
 }
 
+/** Tripo's quadruped bones by their plain names: `Head_0` is the chest, `Spine_0` the pelvis, `0_` the front legs, `1_` the hind legs. */
+const QUADRUPED = {
+	'tripo::Root': 'Root',
+	'tripo::Head_0': 'Chest',
+	'tripo::Head_1': 'Neck',
+	'tripo::Head_2': 'Head',
+	'tripo::Head_3': 'Muzzle',
+	'tripo::Spine_0': 'Pelvis',
+	'tripo::Tail_0': 'Tail',
+	'tripo::Tail_1': 'TailMid',
+	'bone_22': 'TailTip',
+	...quadrupedSide('Left', 'L'),
+	...quadrupedSide('Right', 'R'),
+};
+
+/** One side's leg bones (`tripo::0_Left_Limb_0` → `UpperArmL`). */
+function quadrupedSide(side, suffix) {
+	const out = {};
+	['UpperArm', 'Forearm', 'FrontPaw'].forEach((bone, i) => {
+		out[`tripo::0_${side}_Limb_${i}`] = bone + suffix;
+	});
+	['Thigh', 'Shin', 'HindFoot', 'HindPaw'].forEach((bone, i) => {
+		out[`tripo::1_${side}_Limb_${i}`] = bone + suffix;
+	});
+	return out;
+}
+
 /** `walk.001` → `walk`, `Sit_Ground_Idle` → `sit_ground_idle`; Tripo's prompt-named clips get short names. */
 function clipName(name) {
 	const n = name.replace(/\.\d+$/, '');
@@ -143,6 +173,10 @@ for (const file of await glbsIn(srcDir)) {
 	}
 	if (fixes.bird) {
 		rigBird(doc);
+	}
+	if (fixes.quadruped) {
+		nameQuadruped(nodes);
+		root.listAnimations().forEach(dropAnimation);
 	}
 	if (fixes.up) {
 		standUp(doc, fixes.up);
@@ -673,6 +707,17 @@ function rigBow(doc) {
 		const limb = clamp01((Math.abs(v[1] - mid) - grip) / (height / 2 - grip));
 		return [[0, 1 - limb], [upper ? 1 : 2, limb]];
 	});
+}
+
+/** Renames a Tripo quadruped's bones (`QUADRUPED`); throws when one is missing, so a changed rig is not built half-named. */
+function nameQuadruped(nodes) {
+	for (const [from, to] of Object.entries(QUADRUPED)) {
+		const node = nodes.find((n) => n.getName() === from);
+		if (!node) {
+			throw new Error(`quadruped: no bone ${from}`);
+		}
+		node.setName(to);
+	}
 }
 
 /** Rigs a bird by regions of its bounding box (fractions fitted to Tripo's raven, wings spread). */

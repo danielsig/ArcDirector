@@ -4,18 +4,22 @@
 //
 // WAIT=<seconds> shoots after that long instead of waiting for the "ready" title.
 // EVAL=<js> prints that expression's value from the page before the screenshot (for debugging).
+// FILES=<dir> then writes each file the page put in `window.shootFiles` (name → bytes or text) into that folder.
 // FRAMES=<n> EVERY=<seconds> takes n screenshots that far apart instead of one, to <out>-0.png, <out>-1.png, …
 // EACH=<js> runs before each of those (awaited, `i` the frame's index) and prints its value: with the game's `scrub`
 //   command, `FRAMES=5 EACH='arcControl({ op: "scrub", character: "Player", verb: "slice", at: i * 0.2 })'` shoots a move frame by frame.
 // PROFILE=<seconds> records a CPU profile that long (after WAIT/EVAL) and prints the functions with the most self time.
+// CHROME_PROFILE=<dir> keeps the browser's profile there between runs (its shader cache too, as a player's browser keeps it).
 // Set CHROME to the browser binary when it is not in the usual Windows, macOS or Linux place.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const [url, out, w = '1200', h = '800'] = process.argv.slice(2);
+/** Bytes of a page's file fetched at a time (`FILES`). */
+const FILE_SLICE = 4 << 20;
 if (!url || !out) {
 	console.error('usage: node shoot.mjs <url> <out.png> [width] [height]');
 	process.exit(1);
@@ -32,7 +36,7 @@ if (!chrome) {
 	throw new Error('no Chrome found; set CHROME');
 }
 
-const profile = await mkdtemp(join(tmpdir(), 'shoot-'));
+const profile = process.env.CHROME_PROFILE ?? await mkdtemp(join(tmpdir(), 'shoot-'));
 const proc = spawn(chrome, [
 	'--headless=new',
 	'--remote-debugging-port=0',
@@ -41,6 +45,8 @@ const proc = spawn(chrome, [
 	'--hide-scrollbars',
 	'--use-angle=default',
 	'--ignore-gpu-blocklist',
+	// With no GPU, WebGL fails instead of drawing on the CPU.
+	'--disable-software-rasterizer',
 	'about:blank',
 ]);
 
@@ -102,6 +108,31 @@ try {
 		const { result } = await send('Runtime.evaluate', { expression: process.env.EVAL, awaitPromise: true, returnByValue: true }, sessionId);
 		console.log('eval:', JSON.stringify(result.value ?? result.description));
 	}
+	if (process.env.FILES) {
+		await mkdir(process.env.FILES, { recursive: true });
+		const { result } = await send('Runtime.evaluate', { expression: 'Object.keys(window.shootFiles ?? {})', returnByValue: true }, sessionId);
+		for (const name of result.value) {
+			// In slices, as base64: one message would outgrow what the debugging socket carries.
+			const parts = [];
+			for (let at = 0; ; at += FILE_SLICE) {
+				const { result: slice } = await send('Runtime.evaluate', { expression: `(() => {
+					const file = window.shootFiles[${JSON.stringify(name)}];
+					const bytes = (typeof file === 'string' ? new TextEncoder().encode(file) : new Uint8Array(file)).subarray(${at}, ${at + FILE_SLICE});
+					let text = '';
+					for (let i = 0; i < bytes.length; i += 0x8000) {
+						text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+					}
+					return btoa(text);
+				})()`, returnByValue: true }, sessionId);
+				if (!slice.value) {
+					break;
+				}
+				parts.push(Buffer.from(slice.value, 'base64'));
+			}
+			await writeFile(join(process.env.FILES, name), Buffer.concat(parts));
+			console.log(join(process.env.FILES, name));
+		}
+	}
 	if (process.env.PROFILE) {
 		await send('Profiler.enable', {}, sessionId);
 		await send('Profiler.setSamplingInterval', { interval: 200 }, sessionId);
@@ -139,5 +170,7 @@ try {
 } finally {
 	browser.close();
 	proc.kill();
-	await rm(profile, { recursive: true, force: true }).catch(() => {});
+	if (!process.env.CHROME_PROFILE) {
+		await rm(profile, { recursive: true, force: true }).catch(() => {});
+	}
 }

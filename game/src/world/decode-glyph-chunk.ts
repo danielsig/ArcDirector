@@ -1,5 +1,7 @@
 import type { Component, XZ, ChunkCoord } from '@arc-director/kindling';
+import type { HouseRole } from '../kit/houses/furnishings';
 import type { BesideProp } from '../kit/props/dressing-plan';
+import type { AwningName, Emblem } from '../kit/stall/stall-cloth';
 import { wallStyle, type WallStyle } from '../kit/walls/thin-wall';
 import { CHUNK_SIZE } from './constants';
 import { DemoChunk, type ChunkEntity, type Tile } from './demo-chunk';
@@ -32,8 +34,18 @@ export type EntityLegend = {
 	roof?:RoofStyle;
 	/** A door's house: the shape of its roof. A gable when unset. */
 	roofShape?:RoofShape;
-	/** A door's house: `false` for no chimney. Houses 5 m wide or more have one when unset. */
-	chimney?:boolean;
+	/** A door's house: how many chimneys, 0 for none. One, on a house 5 m wide or more, when unset; two stand in its gables. */
+	chimneys?:number;
+	/** A door's house: how many floors it shows: the ground floor, walked in, and a facade of the rest above it. One when unset. */
+	floors?:number;
+	/** A door's house: how many dormers stand in the roof on its front's side. None when unset. */
+	dormers?:number;
+	/** A door's house: how steep its roof is, in degrees. 27 when unset. */
+	pitch?:number;
+	/** A door's house: what it is for, which its yard is furnished for (`FURNISHINGS`). Any house's yard when unset. */
+	role?:HouseRole;
+	/** A door set in a stone surround under an arch, on a low stone step. */
+	arch?:boolean;
 	/** A door's house: who owns it, by id (`Interior.owner`). No one when unset. */
 	owner?:string;
 	/** Radians. Turns a prop glyph or a stall; otherwise it faces off a wall it stands against. */
@@ -50,6 +62,10 @@ export type EntityLegend = {
 	wake?:Wake;
 	/** Props set on top of a prop glyph (a plate on a table), at its `PROP_TOP` height; the wares (mesh ids) on a stall's counter. */
 	on?:string[];
+	/** A stall's awning, its look's name: its def's when unset. */
+	awning?:AwningName;
+	/** A stall's banner down its counter's front, the sign of its wares it shows. None when unset. */
+	banner?:Emblem;
 	/** Props standing beside a stall, never in front of it where customers stand. */
 	beside?:BesideProp[];
 	/** What reading or examining it says (an inscription). */
@@ -89,10 +105,10 @@ function isEntity(spec:TerrainLegend | EntityLegend):spec is EntityLegend {
 	return 'kind' in spec && spec.kind === 'entity';
 }
 
-/** A legend's tile as decoded: its def's kind copied on, blocked by default when it is a block (no deck); a styled wall as tall as its style, for sight. */
+/** A legend's tile as decoded: its def's kind copied on, blocked by default when it is a block (no deck); a thin wall as tall as its style, for sight. */
 export function tileOf(spec:TerrainLegend):Tile {
-	const { surface, deck, wade, climb } = TERRAIN[spec.def];
-	const top = spec.wall && wallStyle(spec).height;
+	const { surface, deck, wade, climb, thin } = TERRAIN[spec.def];
+	const top = thin ? wallStyle(spec).height : undefined;
 	return { def: spec.def, height: spec.height, flow: spec.flow, wall: spec.wall, top, surface, deck, wade, climb, blocked: spec.blocked ?? deck === undefined };
 }
 

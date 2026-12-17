@@ -1,20 +1,22 @@
-import { hash, NEIGHBORS4, SIDE_OFFSETS } from '@arc-director/kindling';
+import { hash, inBounds, NEIGHBORS4, SIDE_OFFSETS } from '@arc-director/kindling';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import { addSlabs, cellSlab, runSlab, type Slab } from '../../render/slabs';
 import { stoneWallMat } from '../../render/toon';
 import { CELL_SIZE, MOON_WINDOW, TILE_HEIGHT, WALL_HEIGHT } from '../../world/constants';
-import type { DemoChunk } from '../../world/demo-chunk';
+import type { DemoChunk, Tile } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { WATER_UPPER_Y, TERRAIN } from '../../world/terrain-kinds';
+import { sceneBuildings } from '../houses/buildings';
 import { wallSide } from './thin-wall';
 
-/** Stone walls: a block per tile (a ruin's as high as its tile, give or take a course), moon windows cut through them, and their feet where they stand in water. */
+/** Stone walls: a block per tile (a ruin's as high as its tile, give or take a course; one a house stands against as high as its walls), moon windows cut through them, and their feet where they stand in water. */
 export const wallLayer:ChunkLayer = ({ group, terrain, chunk }) => {
 	const windows = moonWindowWalls(terrain, chunk);
 	const stone:Slab[] = [...windows.values()].flat();
-	for (const { localX, localZ } of chunk.cellsWhere((tile) => tile.blocked && tile.def !== 'water' && tile.def !== 'stairs' && !TERRAIN[tile.def].thin && !TERRAIN[tile.def].land)) {
+	const raised = housesAgainst(terrain, chunk);
+	for (const { localX, localZ } of chunk.cellsWhere(isStoneBlock)) {
 		if (!windows.has(localZ * chunk.size + localX)) {
-			stone.push(cellSlab(chunk, localX, localZ, 0, wallHeight(chunk, localX, localZ)));
+			stone.push(cellSlab(chunk, localX, localZ, 0, Math.max(wallHeight(chunk, localX, localZ), raised.get(localZ * chunk.size + localX) ?? 0)));
 		}
 	}
 	// The foot of a wall that stands in the river, from the water up into the courses.
@@ -67,6 +69,26 @@ function moonWindowWalls(terrain:GlyphTerrain, chunk:DemoChunk):Map<number, Slab
 			slab(-half, -width / 2, y0, y1),
 			slab(width / 2, half, y0, y1),
 		]);
+	}
+	return out;
+}
+
+/** A block of stone wall: blocked, and neither water, stairs, a thin wall nor land. */
+const isStoneBlock = (tile:Tile):boolean => tile.blocked && tile.def !== 'water' && tile.def !== 'stairs' && !TERRAIN[tile.def].thin && !TERRAIN[tile.def].land;
+
+/** How high each block of stone wall on `chunk` that a house stands against rises, keyed by cell: to its house's walls, so none stands under its roof. */
+function housesAgainst(terrain:GlyphTerrain, chunk:DemoChunk):Map<number, number> {
+	const out = new Map<number, number>();
+	const reach = CELL_SIZE / 2 + 0.01;
+	for (const b of sceneBuildings(terrain)) {
+		const top = (b.chunk.tile(b.door.localX, b.door.localZ)?.height ?? 0) * TILE_HEIGHT + b.wallHeight;
+		const isAgainst = (x:number, z:number):boolean => !b.wings.some((w) => inBounds(w, x, z)) && b.wings.some((w) => x > w.minX - reach && x < w.maxX + reach && z > w.minZ - reach && z < w.maxZ + reach);
+		chunk.forEachTile((tile, lx, lz) => {
+			const c = chunk.worldCellCenter(lx, lz);
+			if (isStoneBlock(tile) && isAgainst(c.x, c.z)) {
+				out.set(lz * chunk.size + lx, Math.max(top, out.get(lz * chunk.size + lx) ?? 0));
+			}
+		});
 	}
 	return out;
 }

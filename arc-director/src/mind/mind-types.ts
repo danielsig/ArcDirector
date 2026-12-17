@@ -15,7 +15,7 @@ import type { ShownAnswer } from './ShownAnswer.js';
 export type ThoughtEvent =
 	/**
 	 * A thought began, and `why`, in a few words for a log: what woke it from the queue (`rethink`, `heard speech`,
-	 * `watch hurt`, `arc failed at go_to`), or `forced` for `thinkNow`. None when its host ticked it itself.
+	 * `watch hurt`, `arc failed at go_to: Door is locked`), or `forced` for `thinkNow`. None when its host ticked it itself.
 	 */
 	| { kind:'start'; who:string; why?:string; judging?:Judging }
 	/**

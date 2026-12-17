@@ -452,12 +452,26 @@ async function readInferenceResponse(
 	let answer = '';
 	/** The thought or the answer ends in one short run said over and over, checked as each piece comes. */
 	let looped = false;
+	/** What came in one read and is not yet handed on: the pieces of one read go out together, read once by the caller. */
+	const unsent = { content: '', reasoning: '' };
 	const fold = wire.fold((content) => {
 		answer += content;
 		looped ||= loops(answer);
-		onDelta?.({ content });
+		unsent.content += content;
 	});
-	const showReasoning = reasoningStream((reasoning) => onDelta?.({ reasoning }));
+	const showReasoning = reasoningStream((reasoning) => {
+		unsent.reasoning += reasoning;
+	});
+	const handOn = ():void => {
+		if (unsent.reasoning) {
+			onDelta?.({ reasoning: unsent.reasoning });
+		}
+		if (unsent.content) {
+			onDelta?.({ content: unsent.content });
+		}
+		unsent.content = '';
+		unsent.reasoning = '';
+	};
 	const sidecars:{ [key:string]:unknown } = {};
 	let buf = '';
 	let mode:'unknown' | 'json' | 'sse' = 'unknown';
@@ -497,6 +511,7 @@ async function readInferenceResponse(
 			const split = takeSseBlocks(done ? `${buf}\n\n` : buf);
 			buf = split.rest;
 			split.events.forEach(take);
+			handOn();
 			if (looped) {
 				await reader.cancel().catch(() => undefined);
 				throw new Error(`inference ${url} repeats itself in its ${fold.answering ? 'answer' : 'reasoning'}`);

@@ -35,6 +35,7 @@ interface LayerPlay extends LayerClip {
  */
 export class Animator extends Component {
 	public static override order = 10;
+	public static override restsUnseen = true;
 
 	/** The clip to play. */
 	public clip = 'idle';

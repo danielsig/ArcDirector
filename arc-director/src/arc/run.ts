@@ -117,8 +117,8 @@ export type ArcSession = {
 	/** Game seconds a reaction's watch must have been false before it may start again, unless it says. */
 	rearm:number;
 	/**
-	 * Game time its director last asked watches at (`withIntervals` `watch`): its races' `until`s and its parked `when`s
-	 * are asked when it moves. None without a director: they are asked on every tick.
+	 * Game time its director last asked its runner's watches at (`withIntervals` `watch`): its races' `until`s and its
+	 * parked `when`s are asked when it moves. None without a director: they are asked on every tick.
 	 */
 	watchedAt?:()=>number | undefined;
 	frames:{ handlers:ArcHandler[] }[];

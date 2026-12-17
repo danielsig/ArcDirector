@@ -2,7 +2,7 @@ import { GameObject, TOUCH_TAP, yawToward } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { examineWorld } from '../director/perception';
-import { HumanBody, Named, Vitals } from '../engine/components';
+import { Bodiless, HumanBody, Named, Vitals } from '../engine/components';
 import { DemoWorld } from '../engine/demo-world';
 import { Container } from '../items/item-components';
 import { getDef } from '../items/defs';
@@ -125,7 +125,7 @@ test('Shift rushes only a bodiless player', () => {
 	world.input.keys.add('ShiftLeft');
 	frame(world, player);
 	assert.ok(Math.abs(Math.hypot(player.moveX, player.moveZ) - 1) < 1e-9);
-	player.embodied = false;
+	player.gameObject.addComponent(Bodiless);
 	frame(world, player);
 	assert.ok(Math.abs(Math.hypot(player.moveX, player.moveZ) - 3) < 1e-9);
 });

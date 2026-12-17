@@ -11,6 +11,7 @@
 //   ?right=Sword&left=ShamanBow  props in hand (grips in PROPS); ?draw=1 draws a left-hand bow to the right hand
 //   ?turn=-90,0,120   every prop's turn in the hand instead (degrees, as a `Grip`'s)
 //   ?look=1           heads turn to the camera; ?reach=right reaches that hand ahead at chest height
+//   ?shoulder=1       a `ShoulderCamera` behind the first model instead: click to lock the pointer, which turns and tilts it
 // The title turns to "ready" once every model has drawn, for headless screenshots.
 import * as THREE from 'three';
 import {
@@ -20,6 +21,7 @@ import {
 	Game,
 	GameObject,
 	MeshRenderer,
+	ShoulderCamera,
 	create as makeMesh,
 	registerToonClips,
 	registerToonModel,
@@ -41,7 +43,7 @@ const CHARACTERS = [
 ];
 
 /** Hand-held props: height (m) and how the hand holds each. */
-const PROPS:Record<string, { height:number; grip:Grip }> = {
+const PROPS:{ readonly [name:string]:{ height:number; grip:Grip } } = {
 	Sword: { height: 1, grip: { handle: new THREE.Vector3(0, 0.87, 0), turn: degrees(-90, 0, -157.1) } },
 	Staff: { height: 1.7, grip: { handle: new THREE.Vector3(0, 1.054, 0), turn: degrees(90, 0, 180) } },
 	ShamanStaff: { height: 1.6, grip: { handle: new THREE.Vector3(0, 0.96, 0), turn: degrees(90, 0, 180) } },
@@ -121,6 +123,15 @@ class Turn extends Component {
 	}
 }
 
+/** Turns the shoulder camera with the pointer. */
+class Steer extends Component {
+	public rig!:ShoulderCamera;
+
+	public override update():void {
+		this.rig.orbitYaw -= this.gameObject.world!.input.lookDeltaX * 0.0024;
+	}
+}
+
 const gap = Number(params.get('gap') ?? 0.85);
 // Yaw π turns a model toward the camera, which looks down −Z.
 const figures = names.map((name, i) => {
@@ -146,6 +157,11 @@ if (params.get('ground') === '1') {
 const cam = new GameObject('camera');
 cam.transform.position.y = Number(params.get('camY') ?? 0.9);
 cam.transform.position.z = Number(params.get('camZ') ?? Math.max(6, width * 0.95));
+if (params.get('shoulder') === '1') {
+	const rig = cam.addComponent(ShoulderCamera, { targetID: figures[0]!.id, pivotHeight: 1.4 });
+	cam.addComponent(Steer, { rig });
+	game.renderer?.canvas.addEventListener('click', () => game.world.input.requestLock());
+}
 cam.addComponent(Camera, { fov: 21 });
 game.world.add(cam);
 

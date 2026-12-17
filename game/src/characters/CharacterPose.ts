@@ -7,6 +7,7 @@ import { NPCInput } from './NPCInput';
 import { findObject, isLiving } from '../director/names';
 import { Bow } from './moves/Bow';
 import { Dodge } from './moves/Dodge';
+import { Drink } from './moves/Drink';
 import { EmoteMove } from './moves/EmoteMove';
 import { Spell } from './moves/Spell';
 import { ClipStrike, Sword } from './moves/sword';
@@ -23,7 +24,7 @@ const LOOK_EASE = 4;
 /**
  * Touches on top of the clip, every frame after it plays: the head turns to whoever this character
  * deals with or hears talking, the right hand reaches out to give and take, archers draw and loose
- * their bows, swordsmen stab, slice and guard, and casters raise their staffs to cast. Each move is its
+ * their bows, swordsmen stab, slice and guard, casters raise their staffs to cast, and drinkers lift their cups. Each move is its
  * own object (`moves/`), started through the field that holds it (`pose.bow.shoot(…)`).
  */
 export class CharacterPose extends Component {
@@ -38,7 +39,7 @@ export class CharacterPose extends Component {
 		go: () => this.gameObject,
 		now: () => this._now,
 		step: (root, offset) => this.step(root, offset),
-		movesBusy: () => this._moves.some((move) => move !== this.tool && move.busy),
+		movesBusy: (except) => this._moves.some((move) => move !== this.tool && move !== except && move.busy),
 	};
 
 	public readonly bow = new Bow(this._body);
@@ -50,11 +51,12 @@ export class CharacterPose extends Component {
 	public readonly tool = new ToolUse(this._body);
 	private readonly _torch = new TorchHold(this._body);
 	public readonly emote = new EmoteMove(this._body);
+	public readonly drink = new Drink(this._body);
 	/**
 	 * In the order they pose: a torch held up first, then the body, then arms, then the head (after the list), so the
 	 * head still turns to the target after the stance.
 	 */
-	private readonly _moves:PoseMove<unknown>[] = [this._torch, this.emote, this.bow, this._take, this.sword, this.dodge, this.clipStrike, this.spell, this.tool];
+	private readonly _moves:PoseMove<unknown>[] = [this._torch, this.emote, this.drink, this.bow, this._take, this.sword, this.dodge, this.clipStrike, this.spell, this.tool];
 
 	/**
 	 * How the shot or spell under way turned out, told as its blow is settled: it flies at the

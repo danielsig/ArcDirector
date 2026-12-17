@@ -86,7 +86,10 @@ export type MindQueue = {
 	setWatches(mindID:string, watches:Watches):void;
 	armOnce(mindID:string, expr:string):void;
 	clearOnce(mindID:string):void;
+	/** Off: its queued and running thoughts end and nothing queues one. On: nothing is queued, and its rethink timer starts over. */
 	setAiOn(mindID:string, on:boolean):void;
+	/** Whether its thoughts may start ({@link setAiOn}). */
+	isAiOn(mindID:string):boolean;
 	lastMax(mindID:string):number;
 	scold(mindID:string):ScoldReason | undefined;
 	rankScore(mindID:string, raw:number):number;
@@ -280,11 +283,16 @@ export abstract class MindScheduler implements MindQueue {
 	public setAiOn(mindID:string, on:boolean):void {
 		const mind = this.ensure(mindID);
 		mind.aiOn = on;
+		mind.sinceRethink = 0;
 		if (!on) {
 			mind.once = undefined;
 			this.rows = this.rows.filter((r) => r.mindID !== mindID);
 			this.abortThought(mindID);
 		}
+	}
+
+	public isAiOn(mindID:string):boolean {
+		return this.minds.get(mindID)?.aiOn ?? true;
 	}
 
 	public lastMax(mindID:string):number {

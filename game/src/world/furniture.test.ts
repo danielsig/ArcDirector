@@ -70,11 +70,11 @@ function seatNames(world:DemoWorld):string[] {
 	return names.sort();
 }
 
-test('every chair and bed in the glen can be named, by the map or by its house', () => {
+test('every seat and bed in the glen can be named, by the map or by its house', () => {
 	const world = glen();
-	assert.deepEqual(seatNames(world), ['Bedroll', 'CottageBed', 'CottageChair', 'HutBed', 'HutChair', 'RiverChair']);
+	assert.deepEqual(seatNames(world), ['Bedroll', 'Bench', 'CottageBed', 'CottageChair', 'HutBed', 'HutChair', 'RiverChair']);
 	syncFurniture(world);
-	assert.equal(seatNames(world).length, 6, 'syncing again adds none');
+	assert.equal(seatNames(world).length, 7, 'syncing again adds none');
 	assert.equal(world.findByID('Bedroll')?.getComponent(Furniture)?.kind, 'bed');
 	assert.equal(world.findByID('HutBed')?.getComponent(Furniture)?.kind, 'bed');
 });

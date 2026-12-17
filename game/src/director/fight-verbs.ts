@@ -2,7 +2,7 @@ import { distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
 import { goTo, goToPoint, Channel, Gamemaster, pascalCase, type ArcResult, type MOBAHost, type Sight, type RunnerCall, type Verbs, type Character } from 'arc-director';
 import { clamp, mapValues, minBy } from 'arc-director/utils';
 import { Regen } from '../engine/Regen';
-import { CharacterAnimation } from '../characters/CharacterAnimation';
+import { BodyAnimation } from '../characters/BodyAnimation';
 import { CharacterPose } from '../characters/CharacterPose';
 import { NPCInput } from '../characters/NPCInput';
 import { Reading } from '../characters/Reading';
@@ -402,7 +402,7 @@ async function doAttack(host:GameHost, call:Call, verb:string, name:string, lock
 	}
 	npc.faceToward(dest);
 	const held = await holdReady(call, npc.attackReadyTimestamp, attack.spec.castTime, () => {
-		ctx.character.getComponent(CharacterAnimation)?.strike(attack.name, attack.spec.castTime, target);
+		ctx.character.getComponent(BodyAnimation)?.strike(attack.name, attack.spec.castTime, target);
 	});
 	if (held.status !== 'ok') {
 		// Cut short before its blow: the shot or spell never goes.
@@ -437,7 +437,7 @@ async function burnWith(host:GameHost, call:Call, attack:{ name:string; spec:Att
 	}
 	ctx.npc.faceToward(idOf(target));
 	const held = await holdReady(call, ctx.npc.attackReadyTimestamp, attack.spec.castTime, () => {
-		ctx.character.getComponent(CharacterAnimation)?.strike(attack.name, attack.spec.castTime, target);
+		ctx.character.getComponent(BodyAnimation)?.strike(attack.name, attack.spec.castTime, target);
 	});
 	const pose = ctx.character.getComponent(CharacterPose);
 	if (held.status !== 'ok') {
@@ -725,7 +725,7 @@ async function doHeal(host:GameHost, call:Call, name:string):Promise<ArcResult> 
 	// Walked out of reach while it is cast, the heal is broken off then, not wasted at the end.
 	const outOfRange = ():string | undefined => (target !== ctx.character && distanceXZ(ctx.character, target) > HEAL.range + 0.5 ? 'out of range' : undefined);
 	const held = await holdReady(call, npc.healReadyTimestamp, HEAL.castTime, () => {
-		ctx.character.getComponent(CharacterAnimation)?.strike('heal', HEAL.castTime, target);
+		ctx.character.getComponent(BodyAnimation)?.strike('heal', HEAL.castTime, target);
 	}, outOfRange);
 	const result = held.status === 'ok' ? landHeal(host, ctx, target) : { ...held, verb: 'heal' };
 	// Its light blooms on the healed, or goes out.

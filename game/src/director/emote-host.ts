@@ -53,7 +53,7 @@ export function emoteHost(host:GameHost, rows:{ readonly [emote:string]:EmoteRow
 		}),
 		stop: (character, part) => findObject(host.world, character.id)?.getComponent(CharacterPose)?.emote.stop(part),
 		// The player answers by an emote of its own; whoever has no mind to answer with joins in.
-		canJoinUnasked: (partner) => !partner.mind && partner.id !== 'Player',
+		canJoinUnasked: (partner) => !partner.mind && partner !== host.playerCharacter,
 	};
 }
 

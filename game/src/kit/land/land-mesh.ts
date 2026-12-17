@@ -1,9 +1,9 @@
 import { boundsOf, distanceXZ, hash, inBounds, instanced, SIDE_OFFSETS, underInk, type Bounds, type XZ } from '@arc-director/kindling';
 import * as THREE from 'three';
-import { range, sortBy } from 'arc-director/utils';
+import { groupBy, range, sortBy } from 'arc-director/utils';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import type { Tile } from '../../world/demo-chunk';
-import { CELL_SIZE, TILE_HEIGHT, WALL_HEIGHT } from '../../world/constants';
+import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT, WALL_HEIGHT } from '../../world/constants';
 import { landOf, type Land, type LandRect, type Outskirts } from './land';
 import { sandField } from './sand';
 import { bankUV, finishRock, finishYMesh, makeYBuf, pushGround, pushRockFace, pushWaterBox, type YBuf } from '../../render/ground-mesh';
@@ -12,7 +12,7 @@ import { BOULDER_ACROSS } from '../rocks/boulder';
 import { climbFoot } from '../stairs/stair-layer';
 import { wallFloorsOf } from '../walls/thin-wall';
 import { cliffMat, dirtMat, meadowMat, sandMat, stoneFloorMat, tileMat } from '../../render/toon';
-import { farCrown, treeParts } from '../trees/trees';
+import { addTreePatch, farCrown, treeParts, type TreePart } from '../trees/trees';
 import { GRASS_Y, WATER_LOWER_Y, WATER_UPPER_Y, TERRAIN } from '../../world/terrain-kinds';
 
 /**
@@ -508,18 +508,25 @@ function addDraws(group:THREE.Group, d:Draws):void {
 			});
 		}
 	}
-	for (const variant of [0, 1]) {
-		const [trunk, crown] = treeParts('oak', variant);
-		const mine = d.trees.filter((t) => t.variant === variant);
-		const place = (t:Draws['trees'][number], o:THREE.Object3D):void => {
+	// In patches a chunk wide, so the camera skips those it cannot see, and draws far ones coarser.
+	for (const patch of groupBy(d.trees, (t) => `${Math.floor(t.x / PATCH)},${Math.floor(t.z / PATCH)}`).values()) {
+		const middle = new THREE.Vector3((Math.floor(patch[0]!.x / PATCH) + 0.5) * PATCH, 0, (Math.floor(patch[0]!.z / PATCH) + 0.5) * PATCH);
+		addTreePatch(group, middle, (level) => plantOaks(level, patch, (t) => (t.far ? farCrown(t.variant) : treeParts('oak', t.variant)[1]!)), (level) => plantOaks(level, patch, (t) => farCrown(t.variant)));
+	}
+}
+
+/** Meters across a patch of woods drawn as one ({@link addTreePatch}): a chunk's width. */
+const PATCH = CHUNK_SIZE * CELL_SIZE;
+
+/** Oaks into `level`: the trunks of those that show theirs, and each one's crown as `crownOf` gives it. */
+function plantOaks(level:THREE.Object3D, trees:readonly Draws['trees'][number][], crownOf:(t:Draws['trees'][number])=>TreePart):void {
+	const parts = trees.flatMap((t) => [...(t.trunk ? [{ t, part: treeParts('oak', t.variant)[0]! }] : []), { t, part: crownOf(t) }]);
+	for (const list of groupBy(parts, ({ part }) => part.geom.uuid).values()) {
+		instanced(level, list[0]!.part.geom, list[0]!.part.mat, list, true, ({ t }, o) => {
 			o.position.set(t.x, t.y, t.z);
 			o.rotation.y = t.yaw;
 			o.scale.setScalar(t.s);
-		};
-		const far = farCrown(variant);
-		instanced(group, trunk!.geom, trunk!.mat, mine.filter((t) => t.trunk), true, place);
-		instanced(group, crown!.geom, crown!.mat, mine.filter((t) => !t.far), true, place);
-		instanced(group, far.geom, far.mat, mine.filter((t) => t.far), true, place);
+		});
 	}
 }
 

@@ -3,7 +3,7 @@ import type { Surface } from '../kit/land/land';
 import { syncFurniture } from '../kit/furniture/furniture';
 import { roomProps, type Refurnishing } from '../kit/houses/furnishings';
 import { roadCover, roadLines, type RoadLine } from '../kit/houses/roads';
-import { syncDressingColliders, syncDressingFlies } from '../kit/props/dressing-colliders';
+import { syncCandlelight, syncDressingColliders, syncDressingFlies } from '../kit/props/dressing-colliders';
 import { planProps, propKey, type DressingProp } from '../kit/props/dressing-plan';
 import { thinWallBoxes } from '../kit/walls/thin-wall';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT, WALL_HEIGHT } from './constants';
@@ -253,7 +253,7 @@ export class GlyphTerrain extends Terrain<Surface> {
 		return super.coverAt(x, z) ?? (road && inBounds(road.bounds, x, z) ? road.sample(x, z) : undefined);
 	}
 
-	/** A change replans the scene, and the dressing's colliders, flies and furniture follow the plan: at once, or after the {@link batch} it is made in. */
+	/** A change replans the scene, and the dressing's colliders, flies, candlelight and furniture follow the plan: at once, or after the {@link batch} it is made in. */
 	public override invalidate(area:Bounds, reach?:number):void {
 		super.invalidate(area, reach);
 		if (this._batches > 0) {
@@ -303,6 +303,7 @@ export class GlyphTerrain extends Terrain<Surface> {
 	private syncDressing():void {
 		syncDressingColliders(this.world);
 		syncDressingFlies(this.world);
+		syncCandlelight(this.world);
 		syncFurniture(this.world);
 	}
 }

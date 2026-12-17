@@ -1,5 +1,6 @@
 import { Component, captureWorld, restoreWorld, saveWorld, type WorldState } from '@arc-director/kindling';
 import type { GameHost } from '../director/adapter';
+import { playSaved } from '../director/play-as';
 import type { HudUI } from '../ui/hud-model';
 import { readSave, respawn, writeSave, type GameSave } from './game-save';
 import type { PlayerPose } from './PlayerPose';
@@ -13,26 +14,21 @@ export class SaveSlot extends Component {
 	/** The scene as built, before play. Saves are a diff against it. */
 	private _fresh:WorldState = {};
 
-	/**
-	 * Takes the scene as built, then applies the save when booting from it (minds restore when ArcDirector starts), else
-	 * replays the scene's `build` (a save holds it already). Whether it loaded the save.
-	 */
+	/** Takes the scene as built, then applies the save when booting from it (minds restore when ArcDirector starts). Whether it loaded the save. */
 	public boot():boolean {
 		const world = this.gameObject.world!;
 		this._fresh = captureWorld(world);
 		const save = readSave(this.sceneID);
 		this.hud.savedUTC = save?.savedUTC ?? '';
 		if (!save || this.hud.bootFrom !== 'save') {
-			const { build } = this.director.scene;
-			if (build) {
-				this.director.arc?.getWorldbuilding()?.replay(build);
-			}
 			return false;
 		}
 		restoreWorld(world, save.world, (recipe) => respawn(world, recipe));
 		world.resetTime(save.time);
 		Object.assign(this.director.sceneState(), save.scene);
 		this.director.arc?.load(save.director);
+		// Before the player's pose is put back on them.
+		playSaved(this.director);
 		this.pose.apply(save.pose);
 		return true;
 	}

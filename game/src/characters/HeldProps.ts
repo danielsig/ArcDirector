@@ -11,13 +11,21 @@ import { addFlameLight, isInSunlight } from '../kit/torches/torch';
 
 /**
  * What an item looks like in the hand: its model, how the right fist holds it (handles in the model's own meters, turns
- * in degrees), the hand it shows in whichever hand slot holds it (a bow is gripped in the left, a staff in the right).
+ * in degrees), the hand it shows in whichever hand slot holds it (a bow is gripped in the left, a staff in the right),
+ * and whether it is drunk from: used, it is lifted to the mouth (`Drink`), where its `mouth` (the model's own meters,
+ * the side toward the face its own +Z) meets the lips.
  */
-interface HeldLook {
+export interface HeldLook {
 	meshID:string;
 	grip:Grip;
 	hand?:Hand;
+	isDrunkFrom?:boolean;
+	mouth?:THREE.Vector3;
 }
+
+/** A tankard by its handle, and a flask by its neck: upright with the thumb on top. */
+const TANKARD:HeldLook = { meshID: 'held_tankard', grip: { handle: new THREE.Vector3(0.083, 0.07, 0), turn: degrees(90, 0, 180) }, isDrunkFrom: true, mouth: new THREE.Vector3(0, 0.135, 0.045) };
+const FLASK:HeldLook = { meshID: 'item_draught', grip: { handle: new THREE.Vector3(0, 0.18, 0), turn: degrees(90, 0, 180) }, isDrunkFrom: true, mouth: new THREE.Vector3(0, 0.218, 0) };
 
 /** Each item def's look in the hand. */
 const HELD:{ readonly [defID:string]:HeldLook } = {
@@ -29,6 +37,11 @@ const HELD:{ readonly [defID:string]:HeldLook } = {
 	shaman_staff: { meshID: 'ShamanStaff', grip: { handle: new THREE.Vector3(0, 0.96, 0), turn: degrees(90, 0, 180) }, hand: 'right' },
 	// Straight through the fist, out ahead of a hanging one.
 	wooden_torch: { meshID: 'held_torch', grip: { turn: degrees(90, 0, 179.7) } },
+	ale: TANKARD,
+	cider: TANKARD,
+	health_potion: FLASK,
+	healing_draught: FLASK,
+	mana_draught: FLASK,
 };
 
 /** How item def `defID` is held: its own, or that of the def it was made as (`ItemDef.like`). */
@@ -38,6 +51,9 @@ function heldLook(defID:string):HeldLook | undefined {
 
 /** The model item def `defID` shows in the hand, if it has one. */
 export const heldMesh = (defID:string):string | undefined => heldLook(defID)?.meshID;
+
+/** How item def `defID` looks lifted to the mouth, if it is drunk from; a tankard of ale for none named. */
+export const drinkLook = (defID = 'ale'):HeldLook | undefined => (heldLook(defID)?.isDrunkFrom ? heldLook(defID) : undefined);
 
 /** Torch flame frames per second. */
 const FLAME_FPS = 10;

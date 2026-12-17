@@ -1,4 +1,4 @@
-import { BoxCollider, Component, MeshRenderer, closeHand, create, crouch, humanBone, palmOf, placeFoot, reach, restFoot, underInk, yawToForward, type GameObject, type XZ } from '@arc-director/kindling';
+import { BoxCollider, Component, MeshRenderer, closeHand, create, crouch, humanBone, orientHand, palmOf, placeFoot, reach, restFoot, underInk, yawToForward, type GameObject, type Hand, type XZ } from '@arc-director/kindling';
 import { findRoute, pointGoal } from 'arc-director';
 import * as THREE from 'three';
 import { Belly } from '../engine/Belly';
@@ -10,7 +10,10 @@ import { instantiateDef } from '../items/instance';
 import { tryInsert } from '../items/inventory';
 import { dropItem } from '../items/pickup';
 import { canStand, cellWays } from '../world/path';
-import { Furniture, MATTRESS } from '../kit/furniture/furniture';
+import { Furniture, MATTRESS, tableBefore, type TableBefore } from '../kit/furniture/furniture';
+import { CharacterAnimation } from './CharacterAnimation';
+import { CharacterPose } from './CharacterPose';
+import { Reading } from './Reading';
 import type { Sense } from '../kit/thing';
 import { TERRAIN } from '../world/terrain-kinds';
 import { clamp } from 'arc-director/utils';
@@ -35,6 +38,18 @@ const LINE_OUT = 2.7;
 /** Seconds between bites, and the chance of landing one before luck. */
 const BITE_SECONDS = 60;
 const CATCH_CHANCE = 0.5;
+/**
+ * Sat at a table: the forearms lie on the top, their joints `ON_TOP` m over it, the elbows `ELBOW_IN` of the upper arm
+ * in from the edge and `ELBOW_OUT` m out from under the shoulders, the hands `HANDS_IN` radians in from straight ahead.
+ * The back leans in, up to `TABLE_LEAN` radians, until an upper arm hanging from the shoulder reaches the elbow's rest.
+ */
+const ON_TOP = 0.04;
+const ELBOW_IN = 0.2;
+const ELBOW_OUT = 0.03;
+const HANDS_IN = 0.45;
+const TABLE_LEAN = 0.7;
+/** How fast the forearms go to the table and off it (per second). */
+const ARMS_EASE = 4;
 /** In a bed (meters from its middle, along it toward the pillow): where someone on the edge sits out from the middle, where a sleeper's neck lies and how high, where its ankles and hands come to rest, and how high its legs swing up over the frame on the way. */
 const EDGE = 0.25;
 const NECK_ALONG = 0.36;
@@ -68,10 +83,13 @@ function spotsBeside(seat:GameObject, side:number, body:GameObject):XZ[] {
 		.filter((p) => !!body.world && canStand(body.world, body, p.x, p.z));
 }
 
-/** Where a body stands behind place `at` of a bench `seat`: its places sit side by side, and what they face (a counter) is no way in. */
-function spotBehind(seat:GameObject, at:XZ):XZ {
+/**
+ * Where a body stands to get onto place `at` of a bench `seat`: its places sit side by side, so behind it, or before it
+ * when it stands back to a wall; `way` 1 behind, -1 before.
+ */
+function spotOff(seat:GameObject, at:XZ, way:number):XZ {
 	const out = yawToForward(seat.transform.yaw);
-	return { x: at.x + out.x * STEP_ASIDE, z: at.z + out.z * STEP_ASIDE };
+	return { x: at.x + out.x * way * STEP_ASIDE, z: at.z + out.z * way * STEP_ASIDE };
 }
 
 /** The side of `seat` nearer `body`: 1 its right, -1 its left. */
@@ -84,10 +102,10 @@ function nearerSide(seat:GameObject, body:GameObject):number {
 
 /**
  * Where `body` goes to sit on or lie in `seat`: beside it on its nearer side, or the other when it cannot get there; behind
- * its place on a bench. None when it cannot get to any: a chair in a tight corner, or a
- * house it is locked out of.
+ * or before its place on a bench. None when it cannot get to any within a walk of `farthest` (m): a chair in a tight
+ * corner, or a house it is locked out of.
  */
-export function approachSpot(seat:GameObject, body:GameObject):XZ | undefined {
+export function approachSpot(seat:GameObject, body:GameObject, farthest = Infinity):XZ | undefined {
 	const world = body.world;
 	if (!world) {
 		return undefined;
@@ -95,10 +113,11 @@ export function approachSpot(seat:GameObject, body:GameObject):XZ | undefined {
 	const p = body.transform.position;
 	const side = nearerSide(seat, body);
 	const furniture = seat.getComponent(Furniture)!;
-	const spots = furniture.places > 1 ? [spotBehind(seat, furniture.placeAt(Math.max(0, furniture.placeFor(body))))] : [...spotsBeside(seat, side, body), ...spotsBeside(seat, -side, body)];
+	const place = furniture.placeAt(Math.max(0, furniture.placeFor(body)));
+	const spots = furniture.places > 1 ? [spotOff(seat, place, 1), spotOff(seat, place, -1)] :[...spotsBeside(seat, side, body), ...spotsBeside(seat, -side, body)];
 	return spots.find((spot) => {
 		const route = findRoute(cellWays(world), body, [p.x, p.z], pointGoal([spot.x, spot.z]));
-		return 'points' in route;
+		return 'points' in route && route.cost <= farthest;
 	});
 }
 
@@ -141,6 +160,15 @@ export class Seated extends Component {
 	private _outYaw:number | null = null;
 	/** When the next bite comes; 0 with no line out yet. */
 	private _nextBite = 0;
+	/** The table its place is at, looked for as it sits down. */
+	private _table:TableBefore | undefined = undefined;
+	/** How far its forearms rest on that table, 0 to 1. */
+	private _arms = 0;
+	/** Where each forearm lies on that table this frame, elbow and wrist (world). */
+	private readonly _forearms:{ [hand in Hand]:{ elbow:THREE.Vector3; wrist:THREE.Vector3 } } = {
+		left: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3() },
+		right: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3() },
+	};
 
 	/** Whether it rests on anything, and is not yet getting up: walking must wait. */
 	public get resting():boolean {
@@ -150,6 +178,21 @@ export class Seated extends Component {
 	/** Whether its body still belongs to its seat, getting up included. */
 	public get held():boolean {
 		return !!this.seatID;
+	}
+
+	/** The table it sits at, while it rests. */
+	public get table():TableBefore | undefined {
+		return this.resting ? this._table : undefined;
+	}
+
+	/** How far its forearms rest on its {@link table}, 0 to 1: the hand that holds a cup there goes as far. */
+	public get tableArms():number {
+		return this._arms;
+	}
+
+	/** Where `hand`'s forearm lies on its {@link table} this frame: the elbow and the wrist (world). */
+	public forearmOn(hand:Hand):{ readonly elbow:THREE.Vector3; readonly wrist:THREE.Vector3 } {
+		return this._forearms[hand];
 	}
 
 	public get asleep():boolean {
@@ -191,6 +234,7 @@ export class Seated extends Component {
 		const furniture = seat.getComponent(Furniture)!;
 		this.place = Math.max(0, furniture.placeFor(this.gameObject));
 		furniture.occupants[this.place] = this.gameObject;
+		this._table = furniture.kind === 'bed' ? undefined : tableBefore(seat, this.place);
 		this.seatID = seat.id;
 		this.rod = rod;
 		this.wakeAt = seconds > 0 ? this.gameObject.world!.time + seconds : 0;
@@ -227,13 +271,14 @@ export class Seated extends Component {
 		}
 		this._time += dt;
 		const furniture = seat.getComponent(Furniture)!;
+		const bed = furniture.kind === 'bed';
 		// A body that starts or is restored on its seat claims it.
 		if (!furniture.occupants[this.place]) {
 			furniture.occupants[this.place] = this.gameObject;
+			this._table = bed ? undefined : tableBefore(seat, this.place);
 			this.setSolid(false);
 		}
 		const model = this.gameObject.getComponent(MeshRenderer)?.mesh;
-		const bed = furniture.kind === 'bed';
 		const step = dt / (bed ? 2 * SETTLE_SECONDS : SETTLE_SECONDS);
 		this._sit = clamp(this._sit + (this._standing ? -step : step), 0, 1);
 		this.moveOnto(seat);
@@ -252,11 +297,16 @@ export class Seated extends Component {
 		if (bed) {
 			// Every height in a bed is for a mattress at `MATTRESS`: a lower one lowers them all.
 			const sink = MATTRESS - furniture.top;
-			this.poseSitting(model, this.edge(seat), HIP_EDGE - sink, THREE.MathUtils.smoothstep(this._sit, 0, 0.5), { legsOut: furniture.top <= LOW_BED });
+			this.poseSitting(model, this.edge(seat), HIP_EDGE - sink, THREE.MathUtils.smoothstep(this._sit, 0, 0.5), { feetAhead: furniture.feetAhead, legsOut: furniture.top <= LOW_BED });
 			this.poseLying(model, seat, THREE.MathUtils.smoothstep(this._sit, 0.5, 1), sink);
 		}
 		else {
-			this.poseSitting(model, furniture.placeAt(this.place), HIP_SEAT, THREE.MathUtils.smoothstep(this._sit, 0, 1), { floor: furniture.floor });
+			const w = THREE.MathUtils.smoothstep(this._sit, 0, 1);
+			this.poseSitting(model, furniture.placeAt(this.place), HIP_SEAT, w, { feetAhead: furniture.feetAhead, floor: furniture.floor });
+			this._arms += ((this.hasArmsFree() ? 1 : 0) - this._arms) * Math.min(1, dt * ARMS_EASE);
+			if (this._table && !this.rod && this.gameObject.isInSight) {
+				this.leanOn(model, this._table, w);
+			}
 		}
 	}
 
@@ -265,7 +315,7 @@ export class Seated extends Component {
 		const t = this.gameObject.transform;
 		const s = seat.getComponent(Furniture)!.placeAt(this.place);
 		const bed = seat.getComponent(Furniture)!.kind === 'bed';
-		const rest = { x: s.x, z: s.z, yaw: bed ? this.lyingYaw(seat, this.side) : seat.transform.yaw + Math.PI };
+		const rest = { x: s.x, z: s.z, yaw: bed ? this.lyingYaw(seat, this.side) : this._table?.yaw ?? seat.transform.yaw + Math.PI };
 		const from = this._from ?? rest;
 		const [a, b, k]:[Spot, Spot, number] = !bed ? [from, rest, THREE.MathUtils.smoothstep(this._sit, 0, 1)]
 			: this._sit < 0.5 ? [from, this.edge(seat), THREE.MathUtils.smoothstep(this._sit, 0, 0.5)]
@@ -300,6 +350,8 @@ export class Seated extends Component {
 		this._standing = false;
 		this._from = null;
 		this._outYaw = null;
+		this._table = undefined;
+		this._arms = 0;
 		this.setSolid(true);
 		model?.position.set(0, 0, 0);
 		model?.quaternion.identity();
@@ -337,8 +389,8 @@ export class Seated extends Component {
 			this._outYaw = this.lyingYaw(seat, side);
 			return { ...spotsBeside(seat, side, this.gameObject)[0]!, yaw: this._outYaw };
 		}
-		// Off a bench backward, the way it came: others may sit either side.
-		const turns = bed ? [-this.side * Math.PI / 2] : seat.getComponent(Furniture)!.places > 1 ? [Math.PI] : [-Math.PI / 2, Math.PI / 2, 0];
+		// Off a bench backward, or forward from one against a wall: others may sit either side.
+		const turns = bed ? [-this.side * Math.PI / 2] : seat.getComponent(Furniture)!.places > 1 ? [Math.PI, 0] : [-Math.PI / 2, Math.PI / 2, 0];
 		const yaw = t.yaw + (turns.find((turn) => this.isClear(seat, t.yaw + turn)) ?? turns[0]!);
 		const out = this.stepOff(seat, yaw);
 		if (bed) {
@@ -370,10 +422,10 @@ export class Seated extends Component {
 	}
 
 	/**
-	 * Sat with its hip joints `hipHeight` over a floor `floor` m up (a cart's bed) at `s`, the seat's middle, its feet on
-	 * that floor: on the ground with `legsOut` straight.
+	 * Sat with its hip joints `hipHeight` over a floor `floor` m up (a cart's bed, a footrest) at `s`, the seat's middle, its
+	 * feet on that floor `feetAhead` m ahead: on the ground with `legsOut` straight.
 	 */
-	private poseSitting(root:THREE.Object3D, s:XZ, hipHeight:number, w:number, { floor = 0, legsOut = false } = {}):void {
+	private poseSitting(root:THREE.Object3D, s:XZ, hipHeight:number, w:number, { feetAhead, floor = 0, legsOut = false }:{ feetAhead:number; floor?:number; legsOut?:boolean }):void {
 		const go = this.gameObject;
 		const p = go.transform.position;
 		const floorY = p.y + floor;
@@ -400,7 +452,7 @@ export class Seated extends Component {
 			}
 		}
 		for (const hand of [-1, 1] as const) {
-			const foot = new THREE.Vector3(p.x, floorY + (legsOut ? 0.06 : 0.14), p.z).addScaledVector(ahead, legsOut ? LEGS_OUT : 0.5).addScaledVector(side, hand * 0.13);
+			const foot = new THREE.Vector3(p.x, floorY + (legsOut ? 0.06 : 0.14), p.z).addScaledVector(ahead, legsOut ? LEGS_OUT : feetAhead).addScaledVector(side, hand * 0.13);
 			placeFoot(root, hand < 0 ? 'left' : 'right', foot, w, ahead);
 			restFoot(root, hand < 0 ? 'left' : 'right', w);
 		}
@@ -421,6 +473,76 @@ export class Seated extends Component {
 		const upper = palmOf(root, 'left');
 		const axis = upper ? upper.clone().sub(lower).normalize() : dir;
 		this.poseGear(lower.clone().addScaledVector(axis.dot(dir) > 0.6 ? axis : dir, -0.15), axis.dot(dir) > 0.6 ? axis : dir, ahead);
+	}
+
+	/** Whether its arms are free to rest on its table: settled there, with no line of speech, emote, book or rod in them. */
+	private hasArmsFree():boolean {
+		const go = this.gameObject;
+		return !!this._table && this.resting && this._sit === 1 && !this.rod && isLiving(go)
+			&& !go.getComponent(CharacterAnimation)?.isGesturing
+			&& !go.getComponent(CharacterPose)?.emote.busy
+			&& !go.getComponent(Reading)?.active;
+	}
+
+	/**
+	 * Leans in over `table`, `w` of the way: the back as far as it takes for the elbows to rest on the top, fitted to the
+	 * body's own arms, and the forearms on it, as far as they are free ({@link tableArms}), hands toward the middle.
+	 */
+	private leanOn(root:THREE.Object3D, table:TableBefore, w:number):void {
+		const go = this.gameObject;
+		const hips = humanBone(root, 'hips');
+		const [shoulder, elbow, wrist, otherShoulder] = ['rightUpperArm', 'rightLowerArm', 'rightHand', 'leftUpperArm'].map((bone) => humanBone(root, bone));
+		if (!hips || !shoulder || !elbow || !wrist || !otherShoulder || w <= 0) {
+			return;
+		}
+		root.updateMatrixWorld(true);
+		const p = go.transform.position;
+		const f = yawToForward(go.transform.yaw);
+		const at = (bone:THREE.Object3D):THREE.Vector3 => bone.getWorldPosition(new THREE.Vector3());
+		const upperArm = at(shoulder).distanceTo(at(elbow));
+		const forearmLength = at(elbow).distanceTo(at(wrist));
+		// Between the shoulders, and the elbows' rest, ahead of the hips and up from them.
+		const h = at(hips);
+		const s = at(shoulder).lerp(at(otherShoulder), 0.5);
+		const sAhead = (s.x - h.x) * f.x + (s.z - h.z) * f.z;
+		const sUp = s.y - h.y;
+		const hAhead = (h.x - p.x) * f.x + (h.z - p.z) * f.z;
+		const eAhead = table.edge + ELBOW_IN * upperArm - hAhead;
+		const eUp = table.top + ON_TOP - h.y;
+		let fitted = 0;
+		let best = Infinity;
+		for (let lean = 0; lean <= TABLE_LEAN; lean += 0.02) {
+			const a = sAhead * Math.cos(lean) + sUp * Math.sin(lean);
+			const y = sUp * Math.cos(lean) - sAhead * Math.sin(lean);
+			const miss = Math.abs(Math.hypot(eAhead - a, eUp - y) - upperArm);
+			if (miss < best) {
+				best = miss;
+				fitted = lean;
+			}
+		}
+		crouch(root, { lean: fitted }, w);
+		const ahead = new THREE.Vector3(f.x, 0, f.z);
+		const right = new THREE.Vector3(-f.z, 0, f.x);
+		// Half the shoulders' width, which no turn of the clip changes, so the forearms lie where they lay.
+		const half = at(shoulder).distanceTo(at(otherShoulder)) / 2;
+		for (const hand of ['left', 'right'] as Hand[]) {
+			const out = hand === 'right' ? 1 : -1;
+			const from = at(hand === 'right' ? shoulder : otherShoulder);
+			const fromAhead = (from.x - p.x) * ahead.x + (from.z - p.z) * ahead.z;
+			const aside = half + ELBOW_OUT - out * ((from.x - p.x) * right.x + (from.z - p.z) * right.z);
+			// The elbow on the top an upper arm down from the shoulder, as near under it as the top lets it be; the hand a forearm on.
+			const drop = Math.min(upperArm, from.y - table.top - ON_TOP);
+			const reachAhead = Math.sqrt(Math.max(0, upperArm * upperArm - drop * drop - aside * aside));
+			const forearm = this._forearms[hand];
+			forearm.elbow.set(p.x, from.y - drop, p.z).addScaledVector(ahead, fromAhead + reachAhead).addScaledVector(right, out * (half + ELBOW_OUT));
+			forearm.wrist.copy(forearm.elbow).addScaledVector(ahead, forearmLength * Math.cos(HANDS_IN)).addScaledVector(right, -out * forearmLength * Math.sin(HANDS_IN));
+			forearm.wrist.y = table.top + ON_TOP;
+			const arms = w * this._arms;
+			if (arms > 0.01) {
+				reach(root, hand, forearm.wrist, arms, forearm.elbow.clone().sub(from));
+				orientHand(root, hand, ahead.clone().addScaledVector(right, -out * 0.5), UP.clone().negate(), arms);
+			}
+		}
 	}
 
 	/**

@@ -22,5 +22,5 @@ export const RIVER:KnowledgeEntry = {
 export const TRADE:KnowledgeEntry = {
 	name: 'Trade',
 	aliases: ['trading', 'buy', 'buying', 'purchase', 'sell', 'selling', 'offer', 'price'],
-	text: 'offer(to=Baker, give={"gold":5}, get={"Loaf":1}) buys a Loaf when Baker already offers one for 5 gold or less: both sides move at once. Otherwise it waits for their answer: the reverse offer accepts, other terms counter. Every open offer is listed under Open offers. give is a gift: nothing comes back.',
+	text: 'offer(to=Baker, give={"gold":5}, get={"Loaf":1}) buys a Loaf when Baker already offers one for 5 gold or less: both sides move at once. Otherwise it waits for their answer: the reverse offer accepts, other terms counter. offer(to=Buyer, give={"Loaf":1}, get={"gold":5}) sells Buyer a Loaf for 5 gold. The open offers of those in earshot are listed under Open offers. give is a gift: nothing comes back.',
 };

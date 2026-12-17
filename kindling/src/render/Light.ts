@@ -69,7 +69,7 @@ function hull(points:readonly { x:number; y:number }[]):{ x:number; y:number }[]
 
 /**
  * A spot light cookie lighting only inside the convex shape round `points` (across and up its square, −1 to 1 each
- * way), its edges softened a little. Light through an opening seen at a slant.
+ * way), its edges softened a little; its `userData.corners` keeps `points`. Light through an opening seen at a slant.
  */
 export function polygonCookie(points:readonly { x:number; y:number }[]):THREE.DataTexture {
 	const edges = hull(points);
@@ -92,6 +92,7 @@ export function polygonCookie(points:readonly { x:number; y:number }[]):THREE.Da
 	const tex = new THREE.DataTexture(data, COOKIE_RES, COOKIE_RES, THREE.RGBAFormat);
 	tex.magFilter = THREE.LinearFilter;
 	tex.minFilter = THREE.LinearFilter;
+	tex.userData.corners = points.map(({ x, y }) => ({ x, y }));
 	tex.needsUpdate = true;
 	return tex;
 }
@@ -101,6 +102,8 @@ export function polygonCookie(points:readonly { x:number; y:number }[]):THREE.Da
  * the nearest and brightest; the rest wait, unseen, for one to free up.
  */
 export class Light extends Component {
+	public static override restsUnseen = true;
+
 	public kind:LightKind = 'point';
 	public color = 0xff9a4a;
 	public intensity = 48;

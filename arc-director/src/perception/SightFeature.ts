@@ -36,8 +36,12 @@ const LOOKED_AT_COS = Math.cos(Math.PI / 10);
 
 /** What `withSight` takes. */
 export interface SightOptions<TCtx = unknown> {
-	/** What a character sees from its context, before what light does not reach is taken out. */
-	look?:(ctx:TCtx)=>Sight;
+	/**
+	 * What a character sees from its context, before what light does not reach is taken out. Asked after one thing
+	 * alone (`only`, its id: whether one sees another), a look may hold that thing's row and no other, or none where it
+	 * is not there to be seen; a look that leaves `only` unread serves as well.
+	 */
+	look?:(ctx:TCtx, only?:string)=>Sight;
 	/**
 	 * Most clauses a mind is shown where its persona's `sightLimit` says nothing, the ambient line aside: those it has
 	 * most reason to look at ({@link SightReason}), and of one kind the nearest. Unset, it is shown all it sees.
@@ -207,26 +211,28 @@ export class SightFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	/**
 	 * {@link seenBy}; with `only`, of the look's rows those of `only` alone where it has any, so asking after one thing
-	 * casts no ray to everything else around (what a feature adds, as an item in a chest, comes of the whole look), and
-	 * asks no `notice` rule: what is not noticed is not out of sight.
+	 * casts no ray to everything else around and asks no feature what it adds (what one adds, as an item in a chest, comes
+	 * of the whole look, where the look has no row of `only`), and asks no `notice` rule: what is not noticed is not out
+	 * of sight.
 	 */
 	private sight(ctx:TCtx, only?:string):Look | undefined {
 		if (!this._options.look) {
 			return undefined;
 		}
-		const snap = this._options.look(ctx);
+		const snap = this._options.look(ctx, only);
 		// A gamemaster sees through every wall, and all around.
 		const gamemaster = this.director.gamemaster(snap.self.id);
 		const isBodiless = !!gamemaster;
 		const { rows: noticed, unnoticed } = only === undefined ? this.attend(ctx, snap) : { rows: snap.objects, unnoticed: new Set<string>() };
-		const rows = only !== undefined && snap.objects.some((o) => o.id === only) ? snap.objects.filter((o) => o.id === only) : noticed;
+		const own = only === undefined ? [] : snap.objects.filter((o) => o.id === only);
+		const rows = own.length > 0 ? own : noticed;
 		const madeOutOf = (list:readonly SeenObject[]):SeenObject[] => list
 			.map((o) => (o.always ? o : { ...o, clarity: this.clarity(ctx, snap.self.point, o, 1, isBodiless) * (isBodiless ? 1 : this.inField(snap.self, o.point)) }))
 			.filter((o) => o.always || sightTier(o.clarity) !== 'none');
 		const seen = madeOutOf(rows);
 		// Only a gamemaster is told of what it does not notice (`find`).
 		const hidden = gamemaster && unnoticed.size > 0 ? madeOutOf(snap.objects.filter((o) => unnoticed.has(o.id))) : [];
-		return { ...snap, objects: internalsOf(this.director).features.reduce((list, feature) => feature.seen(ctx, snap.self.id, list), seen), unnoticed, hidden };
+		return { ...snap, objects: own.length > 0 ? seen : internalsOf(this.director).features.reduce((list, feature) => feature.seen(ctx, snap.self.id, list), seen), unnoticed, hidden };
 	}
 
 	/**

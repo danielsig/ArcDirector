@@ -80,7 +80,7 @@ export type RunnerDeps<TCtx = unknown> = {
 	/** One host step, acted by this runner itself; `signal` aborts when its `until` or `within` stops it. */
 	execute?:(step:Step, ctx:TCtx | undefined, signal?:AbortSignal)=>Promise<ArcResult>;
 	abortArc?:(id:string)=>void;
-	/** Game seconds a standing `choose` that failed waits before it picks again. Default 8. */
+	/** Game seconds a routine whose round failed rests before it goes round again. Default 8. */
 	cooldown?:number;
 	/** Talk, while there is any: `say` goes through it. Asked each time, so talk added later is heard. */
 	talk?:()=>TalkFeature<TCtx> | undefined;
@@ -117,8 +117,10 @@ export type RunnerOptions<TCtx = unknown> = RunnerDeps<TCtx> & {
 
 /** What a runner's constructor hands the director (`internalsOf`): what only its ticks call. */
 export type RunnerFields<TCtx> = {
-	/** Game time now, and when the watches were last asked: what its waits and laws go by. */
+	/** Game time now, and when its watches were last asked: what its waits and laws go by. */
 	stamp(now:number, watchedAt?:number):void;
+	/** The game time its watches were last asked at. */
+	watchedAt():number | undefined;
 	/** A handler for each of its own laws, by rank. */
 	lawHandlers():ArcHandler[];
 	/** Start what `handler` holds, with no arc running: a running one's session lets its laws in itself. */
@@ -127,6 +129,10 @@ export type RunnerFields<TCtx> = {
 	dropFinishedLaws(reached:(law:Law)=>readonly string[]):void;
 	/** A saved runner's own part, as its class reads it (`loadJSON`). Its persona and mind are rebuilt by the director. */
 	load(json:ArcRunnerJSON):void;
+	/** Run `arc` as its routine, idle as it is: from where something last cut it off, else from its start. */
+	runRoutine(arc:Arc):Promise<ArcResult>;
+	/** Its routine starts over next time, from its start. */
+	forgetRoutinePlace():void;
 };
 
 /** A runner's part of a save: its persona, its laws and how its last arc went. */
@@ -144,6 +150,8 @@ export type ArcRunnerJSON = {
 	defs?:{ [key:string]:Def };
 	/** The program it ran when saved, and where in it: it goes on from there once loaded. */
 	program?:SavedProgram;
+	/** Where its routine was when saved or last cut off: it goes on from there once it is idle. */
+	routinePlace?:ArcMachineJSON;
 };
 
 
@@ -236,7 +244,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	/** Its own macros and named queries (`def`), by name: its macros are verbs of its own, and saved with it. */
 	public defs:{ [key:string]:Def } = {};
 	protected now = 0;
-	/** Game time its director last asked watches at: its programs' races and parked `when`s are asked then. */
+	/** Game time its director last asked its watches at: its programs' races and parked `when`s are asked then. */
 	protected watchedAt:number | undefined;
 	/** Who waits for game time to move on, woken by the next `stamp` that moves it. */
 	private readonly _timeWaiters:(()=>void)[] = [];
@@ -260,6 +268,10 @@ export abstract class ArcRunner<TCtx = unknown> {
 	private _machine:ArcMachine | undefined;
 	/** A program loaded with it, to go on with at its next tick. */
 	private _resume:SavedProgram | undefined;
+	/** The arc it runs as its routine, once it has run it: never its program. */
+	private _routine:Arc | undefined;
+	/** Where its routine was when something last cut it off: it goes on from there. */
+	private _routinePlace:ArcMachineJSON | undefined;
 	/** The game second it last ran each verb well: its cooldowns count from there. */
 	private readonly _ranAt = new Map<string, number>();
 
@@ -294,12 +306,17 @@ export abstract class ArcRunner<TCtx = unknown> {
 		this.kit = opts.kit;
 		hand(this, {
 			stamp: (now, watchedAt) => this.stamp(now, watchedAt),
+			watchedAt: () => this.watchedAt,
 			lawHandlers: () => this.lawHandlers(),
 			beginLaw: (handler, sessionOpts) => void this.enact(handler.arc, handler, sessionOpts),
 			dropFinishedLaws: (reached) => {
 				this.laws = this.laws.filter((law) => !lawFinished(law, () => reached(law)));
 			},
 			load: (json) => this.loadJSON(json),
+			runRoutine: (arc) => this.runRoutine(arc),
+			forgetRoutinePlace: () => {
+				this._routinePlace = undefined;
+			},
 		} satisfies RunnerFields<TCtx>);
 		for (const spec of opts.laws ?? []) {
 			const group = lawGroup(spec.name ?? '');
@@ -324,6 +341,11 @@ export abstract class ArcRunner<TCtx = unknown> {
 	/** Whether this runner speaks and acts for its mind: the arcs that mind writes run here. */
 	public get isVoice():boolean {
 		return this.mind?.voice === this;
+	}
+
+	/** Whether the arc it runs now is its routine (`CharacterSpec.routine`): no program of its own, which anything else replaces. */
+	public get isOnRoutine():boolean {
+		return !!this.arc && this.arc === this._routine;
 	}
 
 	/** Running an arc, or parked with a handler that may still fire. */
@@ -547,9 +569,13 @@ export abstract class ArcRunner<TCtx = unknown> {
 		this.record.clear();
 		this.liveArc = true;
 		this.arc = arc;
+		// Its routine is no program of its own: the last one stays what its prompts and commander read.
+		const isRoutine = this.isOnRoutine;
 		if (!handler) {
-			this._program = { arc, since: this.now };
 			this._programSteps.clear();
+		}
+		if (!handler && !isRoutine) {
+			this._program = { arc, since: this.now };
 			this._ran.clear();
 		}
 		// Busy is at its first step from the start, before that step runs: `doing(me, …)` never reads busy at nothing.
@@ -568,13 +594,13 @@ export abstract class ArcRunner<TCtx = unknown> {
 			},
 			onStepRun: (step) => {
 				this._stepTick = this._ticks;
-				if (this.arcSession === session && !this._law && !this.lawRunning()) {
+				if (this.arcSession === session && !this._law && !isRoutine && !this.lawRunning()) {
 					this._ran.add(step);
 				}
 			},
 			// Its mind is told, though the steps after it go well.
 			onStepFailed: (result, step) => {
-				if (this.isVoice && !this._law && this.arcSession === session) {
+				if (this.isVoice && !this._law && !isRoutine && this.arcSession === session) {
 					internalsOf(this.mind!).stepFailed(result, step);
 				}
 			},
@@ -589,7 +615,9 @@ export abstract class ArcRunner<TCtx = unknown> {
 				this.verb = step.verb;
 				i += 1;
 				const out = await this.runStep(step, this.context(), false, signal);
-				this.lastResult = out;
+				if (!isRoutine) {
+					this.lastResult = out;
+				}
 				// A step of a program already replaced is not the new program's.
 				if (this.arcSession === session) {
 					this.record.note(out);
@@ -627,7 +655,9 @@ export abstract class ArcRunner<TCtx = unknown> {
 			if (this.arcSession !== session) {
 				return result;
 			}
-			this.onArcResult(result);
+			if (!isRoutine) {
+				this.onArcResult(result);
+			}
 			return result;
 		}
 		finally {
@@ -698,7 +728,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 					}
 					sent.push(step);
 					const live = this.liveArc && !this._law && !this.arcSession?.parked;
-					const root = live ? this._machine?.root() : undefined;
+					const root = this.programRoot();
 					if (step.verb === INSTEAD_VERB) {
 						// Its own program is dropped, what was added to it too: the reply's steps from its first that needs the body run instead.
 						mode = 'adding';
@@ -792,7 +822,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * what it keeps.
 	 */
 	private async merge(arc:Arc, appends:boolean, author?:string):Promise<ArcResult | Arc> {
-		const root = !this._law && !this.arcSession?.parked ? this._machine?.root() : undefined;
+		const root = this.programRoot();
 		const done:ArcResult = { status: 'ok', verb: arc[0]?.verb ?? '' };
 		const lead = this.freeLead(arc);
 		if (lead < arc.length && this.runs(arc.slice(lead))) {
@@ -889,10 +919,15 @@ export abstract class ArcRunner<TCtx = unknown> {
 
 	/**
 	 * Whether `arc` is the program it runs already, or what remains of it ({@link remains}), for all its wording: a reply
-	 * that changes nothing. A law's arc is not its program.
+	 * that changes nothing. A law's arc is not its program, nor is its routine.
 	 */
 	public runs(arc:Arc):boolean {
-		return this.liveArc && !this._law && !!this.arc && [this.arc, ...this.remains()].some((rest) => sameProgram(rest, arc));
+		return !!this.programRoot() && !!this.arc && [this.arc, ...this.remains()].some((rest) => sameProgram(rest, arc));
+	}
+
+	/** Its own program under way, to merge into or add to: none while a law has its body, it is parked or on its routine. */
+	private programRoot():Chain | undefined {
+		return this.liveArc && !this._law && !this.arcSession?.parked && !this.isOnRoutine ? this._machine?.root() : undefined;
 	}
 
 	/**
@@ -1035,7 +1070,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * when it runs no program of its own to add to, as when one has just ended or a law has its body.
 	 */
 	public append(steps:Arc):boolean {
-		const root = this.liveArc && !this._law && !this.arcSession?.parked ? this._machine?.root() : undefined;
+		const root = this.programRoot();
 		if (!root) {
 			return false;
 		}
@@ -1074,14 +1109,14 @@ export abstract class ArcRunner<TCtx = unknown> {
 		}
 	}
 
-	/** Its program now, or the last one it began, and a law running now; undefined when it never had a program. */
+	/** Its program now, or the last one it began (its routine is none), and a law running now; undefined when it never had a program. */
 	public programState():ProgramState | undefined {
 		const program = this._program;
 		if (!program) {
 			return undefined;
 		}
 		const seconds = (since:number):number => Math.max(0, Math.round(this.now - since));
-		const running = this.liveArc && !this._law && !!this.arc;
+		const running = this.liveArc && !this._law && !!this.arc && !this.isOnRoutine;
 		const reaction = this.arcSession?.running.at(-1);
 		const heldBy:Holder | undefined = reaction && ('verb' in reaction.source ? { when: reaction.watch } : { law: reaction.source.name });
 		const marks:ProgramMark[] = [];
@@ -1111,7 +1146,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 */
 	public unfinished():string | undefined {
 		const session = this.arcSession;
-		if (!this.liveArc || !session || !this.arc || this._law || !(this.orders || this.isVoice)) {
+		if (!this.liveArc || !session || !this.arc || this._law || this.isOnRoutine || !(this.orders || this.isVoice)) {
 			return undefined;
 		}
 		const loops = arcSteps(this.arc).filter((step) => step.verb === 'loop').map((step) => session.passes.get(step) ?? 0);
@@ -1130,8 +1165,11 @@ export abstract class ArcRunner<TCtx = unknown> {
 		this.endProgram();
 	}
 
-	/** Its program ends here, the host's part of it too: stopped, or to make way for the next. */
+	/** Its program ends here, the host's part of it too: stopped, or to make way for the next. Its routine keeps its place. */
 	private endProgram():void {
+		if (this.isOnRoutine) {
+			this._routinePlace = this.runPlace();
+		}
 		const handoff = this._handoff;
 		this._handoff = undefined;
 		handoff?.done(undefined);
@@ -1193,11 +1231,14 @@ export abstract class ArcRunner<TCtx = unknown> {
 	}
 
 	public toJSON():ArcRunnerJSON {
+		const isOnRoutine = this.isOnRoutine;
+		const routinePlace = isOnRoutine ? this.runPlace() : this._routinePlace;
 		return {
 			persona: this.persona.toJSON(),
 			lastResult: this.lastResult && resultToJSON(this.lastResult),
-			liveArc: this.liveArc,
-			program: this.savedProgram(),
+			liveArc: this.liveArc && !isOnRoutine,
+			program: isOnRoutine ? undefined : this.savedProgram(),
+			...routinePlace ? { routinePlace } : {},
 			laws: this.laws.map((law) => structuredClone(law)),
 			maxLaws: this.maxLaws,
 			cooldown: this.cooldown,
@@ -1209,14 +1250,29 @@ export abstract class ArcRunner<TCtx = unknown> {
 
 	/** The program it runs, its own (not a law's), saved as it stands; none between programs. */
 	private savedProgram():SavedProgram | undefined {
+		const machine = this.runPlace();
+		return machine && { ...structuredClone(this._machine!.program), machine };
+	}
+
+	/** Where what it runs now, its program or its routine (not a law's), stands: its machine's state; none between programs. */
+	private runPlace():ArcMachineJSON | undefined {
 		const machine = this.arcSession && this._machine?.session === this.arcSession && !this._law ? this._machine : undefined;
-		return machine && { ...structuredClone(machine.program), machine: machine.toJSON(Object.fromEntries(this.laws.map((law) => [law.name, law.arc]))) };
+		return machine?.toJSON(Object.fromEntries(this.laws.map((law) => [law.name, law.arc])));
+	}
+
+	/** Run `arc` as its routine: from where something last cut it off, else from its start. */
+	private runRoutine(arc:Arc):Promise<ArcResult> {
+		this._routine = arc;
+		const place = this._routinePlace;
+		this._routinePlace = undefined;
+		return this.enact(arc, undefined, undefined, Meet.Replace, place && { work: arc, machine: place });
 	}
 
 	protected loadJSON(json:ArcRunnerJSON):void {
 		this.lastResult = json.lastResult && resultFromJSON(json.lastResult);
 		this.liveArc = json.liveArc;
 		this._resume = json.liveArc ? json.program : undefined;
+		this._routinePlace = json.routinePlace;
 		if (json.maxLaws !== undefined) {
 			this.maxLaws = json.maxLaws;
 		}

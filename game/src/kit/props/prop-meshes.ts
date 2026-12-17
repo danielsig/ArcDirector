@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { bevelBox, create, lathe, meshReady, tube, type ProfilePoint } from '@arc-director/kindling';
-import { range } from 'arc-director/utils';
+import { bevelBox, blob, create, lathe, meshReady, tube, type ProfilePoint } from '@arc-director/kindling';
+import { getOrAdd, range } from 'arc-director/utils';
 import { PALETTE, thatchMat, toon } from '../../render/toon';
-import { BROOM_LEAN, CART_FLOOR, PROP_TOP, TABLE_TOP, type PropID } from './dressing-plan';
+import { BAR_STOOL_FOOTREST, BROOM_LEAN, CART_FLOOR, HAND_CART_FLOOR, PROP_TOP, TABLE_TOP, type PropID } from './dressing-plan';
 import { WINDOW } from '../walls/thin-wall';
+import { HOUSE_WALL_HEIGHT } from '../../world/constants';
 
 /** One instanced piece of a prop, posed in the prop's frame (meters, Y up, +Z its front). */
 export type PropPart = {
@@ -416,6 +417,50 @@ function cart():PropPart[] {
 		at('cart-axle', cartAxle, woodDark, 0, CART_WHEEL_R, 0),
 		...wheels,
 		...[-1, 1].map((side) => at('cart-shaft', cartShaft, woodDark, side * 0.3, 0.32, 1.15, 0, Math.PI / 2, -0.25)),
+	];
+}
+
+// Hand cart: a slatted bed on four tall spoked wheels, a drawbar out the way it faces, a seat across for two over the
+// front of the bed, and a load behind it: two crates and a sack. Centered on its outline, drawbar and all.
+
+const HAND_WHEEL_R = 0.38;
+const handRim = (():THREE.BufferGeometry => {
+	const geo = new THREE.TorusGeometry(HAND_WHEEL_R, 0.035, 6, 22);
+	geo.rotateY(Math.PI / 2);
+	return keep(geo);
+})();
+const handSpoke = box(0.03, HAND_WHEEL_R, 0.03);
+const handBed = keep(bevelBox(1.0, 0.05, 1.9, 0.015));
+const handSlat = box(0.04, 0.06, 1.9);
+const handEnd = box(1.0, 0.06, 0.04);
+const handStake = box(0.05, 0.46, 0.05);
+const handAxle = rod(1.24, 0.035);
+const handBar = keep(tube([{ x: 0, y: HAND_WHEEL_R, z: 0.35 }, { x: 0, y: 0.5, z: 1.25 }], 0.04, 6));
+const handGrip = rod(0.6, 0.03);
+/** The bed's back and front, and its wheels' axles, along Z. */
+const HAND_BED = { back: -1.25, front: 0.65, axles: [-0.95, 0.35] };
+
+function handCart():PropPart[] {
+	const mid = (HAND_BED.back + HAND_BED.front) / 2;
+	const wheels = HAND_BED.axles.flatMap((z) => [-1, 1].flatMap((side) => [
+		at('hand-rim', handRim, iron, side * 0.6, HAND_WHEEL_R, z),
+		...range(8).map((i) => at('hand-spoke', handSpoke, woodDark, side * 0.6, HAND_WHEEL_R, z, (i / 8) * Math.PI * 2)),
+	]));
+	const load = (parts:PropPart[], x:number, z:number):PropPart[] => parts.map((p) => ({ ...p, x: p.x + x, y: p.y + HAND_CART_FLOOR, z: p.z + z }));
+	return [
+		at('hand-bed', handBed, wood, 0, HAND_CART_FLOOR - 0.05, mid),
+		...[-0.5, 0.5].flatMap((x) => [0.06, 0.2, 0.34].map((y) => at('hand-slat', handSlat, wood, x, HAND_CART_FLOOR + y, mid))),
+		...[0.06, 0.2, 0.34].map((y) => at('hand-end', handEnd, wood, 0, HAND_CART_FLOOR + y, HAND_BED.back)),
+		...[-0.5, 0.5].flatMap((x) => [HAND_BED.back + 0.03, -0.6, 0.05, HAND_BED.front - 0.03].map((z) => at('hand-stake', handStake, woodDark, x, HAND_CART_FLOOR - 0.05, z))),
+		...HAND_BED.axles.map((z) => at('hand-axle', handAxle, woodDark, 0, HAND_WHEEL_R, z)),
+		...wheels,
+		at('hand-bar', handBar, woodDark),
+		at('hand-grip', handGrip, woodDark, 0, 0.5, 1.25),
+		// Its riders' hips over its middle, as on the old cart's bench, their feet on the bed ahead.
+		at('hand-seat', cartBench, wood, 0, HAND_CART_FLOOR + CART_BENCH, 0),
+		...load(crate(), -0.22, -0.75),
+		...load(crate(), 0.2, -1.0),
+		...load(sacks(), 0.22, -0.4),
 	];
 }
 
@@ -988,11 +1033,24 @@ const cork = keep(new THREE.CylinderGeometry(0.025, 0.025, 0.05, 6).rotateZ(Math
 const netting = paint(0x5c6b4c, { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide, pattern: 'brick', patternScale: 0.04, brickLength: 0.04, patternInk: 0.7 });
 const corkMat = paint(0xd2a868);
 
-function net():PropPart[] {
-	const legs = [-0.5, 0.5].flatMap((x) => [-1, 1].map((s) => at('horse-leg', horseLeg, woodDark, x, 0, s * 0.12, s * 0.15)));
+/** A sawhorse: a pair of splayed legs at each end, a bar across their tops. */
+function sawhorseFrame():PropPart[] {
 	return [
-		...legs,
+		...[-0.5, 0.5].flatMap((x) => [-1, 1].map((s) => at('horse-leg', horseLeg, woodDark, x, 0, s * 0.12, s * 0.15))),
 		at('horse-bar', horseBar, wood, 0, 0.86, 0),
+	];
+}
+
+const horseLog = rod(1.4, 0.12, 10);
+
+/** A sawhorse with a log laid on it for sawing. */
+function sawhorse():PropPart[] {
+	return [...sawhorseFrame(), at('horse-log', horseLog, wood, 0.05, 1.01, 0)];
+}
+
+function net():PropPart[] {
+	return [
+		...sawhorseFrame(),
 		at('net', netHalf, netting, 0, 0.88, 0),
 		at('net', netHalf, netting, 0, 0.88, 0, 0, Math.PI),
 		...[-0.4, -0.13, 0.13, 0.4].flatMap((x) => [-1, 1].map((s) => at('net-cork', cork, corkMat, x, 0.88 - 0.66 + 0.02, s * 0.2))),
@@ -1031,6 +1089,589 @@ function bedroll():PropPart[] {
 	];
 }
 
+// Goods of many colors (glass, cloth, pennants, gems, herbs) are all of one material, painted per vertex, so a chunk
+// draws every one of them at once.
+
+const colored = paint(0xffffff, { vertexColors: true });
+const tints = new Map<string, THREE.BufferGeometry>();
+
+/** `geo` painted all over in `color`: one copy per pair. */
+function tinted(geo:THREE.BufferGeometry, color:number):THREE.BufferGeometry {
+	return getOrAdd(tints, `${geo.uuid}|${color}`, () => {
+		const out = geo.clone();
+		const c = new THREE.Color(color);
+		out.setAttribute('color', new THREE.Float32BufferAttribute(range(out.getAttribute('position').count).flatMap(() => [c.r, c.g, c.b]), 3));
+		return keep(out);
+	});
+}
+
+/** A colored part: `geo` in `color`. */
+function dyed(key:string, geo:THREE.BufferGeometry, color:number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0):PropPart {
+	return at(key, tinted(geo, color), colored, x, y, z, rx, ry, rz, false);
+}
+
+const steel = paint(0xaab2bc, { rim: 0.5 });
+const fur = paint(0x7a5a3e, { pattern: 'thatch', patternScale: 0.05, patternInk: 0.35 });
+const sootMat = paint(0x2a2420, { outline: false });
+
+/** Bottle glass, a color a bottle. */
+const GLASS = [0x2f7d4a, 0xb5651d, 0x3a5fa8, 0x9a2f3a, 0x6a3f8f, 0x3f9a8f] as const;
+/** Bottles of five shapes: a wine bottle, a round flask, a potion's bulb, a square case bottle and a tall thin one. */
+const BOTTLES = [
+	solid([{ r: 0.035, y: 0 }, { r: 0.038, y: 0.16 }, { r: 0.015, y: 0.2 }, { r: 0.012, y: 0.27 }, { r: 0.015, y: 0.28 }], 8),
+	solid([{ r: 0.02, y: 0 }, { r: 0.06, y: 0.03 }, { r: 0.065, y: 0.07 }, { r: 0.04, y: 0.11 }, { r: 0.014, y: 0.13 }, { r: 0.014, y: 0.19 }, { r: 0.018, y: 0.2 }], 8),
+	solid([{ r: 0.03, y: 0 }, { r: 0.045, y: 0.04 }, { r: 0.03, y: 0.08 }, { r: 0.012, y: 0.1 }, { r: 0.012, y: 0.14 }], 8),
+	solid([{ r: 0.045, y: 0 }, { r: 0.045, y: 0.15 }, { r: 0.012, y: 0.18 }, { r: 0.012, y: 0.22 }], 4),
+	solid([{ r: 0.025, y: 0 }, { r: 0.028, y: 0.22 }, { r: 0.01, y: 0.26 }, { r: 0.01, y: 0.32 }], 8),
+];
+const BOTTLE_TALL = [0.28, 0.2, 0.14, 0.22, 0.32];
+const bottleCork = keep(new THREE.CylinderGeometry(0.013, 0.011, 0.03, 5));
+
+/** Bottle `n` of the shapes and colors, by number: no two neighbors alike. */
+/** How far a cork stands over its bottle's neck. */
+const CORK_OVER = 0.025;
+
+/** Bottle `n` of the shapes no taller, cork and all, than `room`, and of the colors, by number: no two neighbors alike. */
+function bottle(n:number, x:number, y:number, z:number, room = Infinity):PropPart[] {
+	const fits = range(BOTTLES.length).filter((i) => BOTTLE_TALL[i]! + CORK_OVER <= room);
+	const shape = fits[n % fits.length]!;
+	return [
+		dyed('bottle', BOTTLES[shape]!, GLASS[(n * 7 + 3) % GLASS.length]!, x, y, z, 0, n),
+		at('bottle-cork', bottleCork, endGrain, x, y + BOTTLE_TALL[shape]! + 0.01, z, 0, 0, 0, false),
+	];
+}
+
+/** Five bottles of every shape, huddled. */
+function bottles():PropPart[] {
+	return [[-0.1, -0.03], [-0.02, 0.05], [0.06, -0.04], [0.13, 0.04], [0.02, -0.1]].flatMap(([x, z], i) => bottle(i * 3 + 1, x!, 0, z!));
+}
+
+// Shelves of bottles and jars, standing on the floor against a wall.
+
+/** A bottle shelf's boards, how thick, and its top: what stands on a board stands below the next board up, or the top. */
+const SHELF_BOARDS = [0.35, 0.8, 1.25, 1.7];
+const SHELF_BOARD = 0.03;
+const SHELF_TOP = 1.9;
+const tallShelfSide = box(0.04, SHELF_TOP, 0.3);
+const tallShelfBoard = keep(bevelBox(1.0, SHELF_BOARD, 0.3, 0.01));
+
+function bottleShelf():PropPart[] {
+	return [
+		at('shelf-side', tallShelfSide, woodDark, -0.5, 0, 0),
+		at('shelf-side', tallShelfSide, woodDark, 0.5, 0, 0),
+		at('shelf-top', box(1.06, 0.05, 0.32), woodDark, 0, SHELF_TOP, 0),
+		...SHELF_BOARDS.map((y) => at('shelf-board', tallShelfBoard, wood, 0, y, 0)),
+		...SHELF_BOARDS.flatMap((y, k) => {
+			const room = (SHELF_BOARDS[k + 1] ?? SHELF_TOP) - y - SHELF_BOARD;
+			return range(7).flatMap((i) => bottle(k * 7 + i, -0.39 + i * 0.13, y + SHELF_BOARD, (i % 2) * 0.05 - 0.03, room));
+		}),
+		at('jar-tall', jarTall, glazes[0]!, -0.3, 0.03, 0),
+		at('jar-squat', jarSquat, glazes[2]!, 0.1, 0.03, 0),
+		at('jar-tall', jarTall, glazes[1]!, 0.32, 0.03, 0),
+	];
+}
+
+// Tavern: kegs, tankards, candles and tables of three kinds.
+
+const lyingBarrel = (():THREE.BufferGeometry => keep(barrelBody.clone().translate(0, -0.27, 0).rotateX(Math.PI / 2)))();
+
+function kegs():PropPart[] {
+	return [
+		...[-0.18, 0.18].map((z) => at('keg-rail', box(1.4, 0.08, 0.06), woodDark, 0, 0.14, z)),
+		...[-0.66, 0.66].map((x) => at('keg-leg', box(0.06, 0.22, 0.5), woodDark, x, 0, 0)),
+		...[-0.45, 0, 0.45].flatMap((x) => [
+			at('keg', lyingBarrel, wood, x, 0.42, 0),
+			at('keg-tap', box(0.04, 0.06, 0.08), brass, x, 0.36, 0.3),
+		]),
+	];
+}
+
+const tankardBody = solid([{ r: 0.045, y: 0 }, { r: 0.048, y: 0.13 }], 10);
+const tankardHandle = keep(new THREE.TorusGeometry(0.035, 0.008, 4, 8, Math.PI).rotateZ(-Math.PI / 2));
+const foam = keep(new THREE.CylinderGeometry(0.045, 0.045, 0.015, 10).translate(0, 0.137, 0));
+const cup = solid([{ r: 0.03, y: 0 }, { r: 0.022, y: 0.02 }, { r: 0.022, y: 0.05 }, { r: 0.042, y: 0.1 }], 10);
+
+/** A wooden tankard, hooped, a head of ale on it. */
+function tankard(x:number, z:number, ry:number):PropPart[] {
+	return [
+		at('tankard', tankardBody, wood, x, 0, z, 0, ry),
+		at('tankard-hoop', band(0.048, 0.02, 0.02, 10), iron, x, 0, z, 0, ry),
+		at('tankard-handle', tankardHandle, iron, x + Math.cos(ry) * 0.048, 0.07, z - Math.sin(ry) * 0.048, 0, ry),
+		at('tankard-foam', foam, linen, x, 0, z, 0, ry, 0, false),
+	];
+}
+
+/** One tankard on its foot, its handle to its +X: the one a drinker holds. */
+export function tankardMesh():THREE.Group {
+	const g = new THREE.Group();
+	for (const part of tankard(0, 0, 0)) {
+		const mesh = new THREE.Mesh(part.geom, part.mat);
+		mesh.position.set(part.x, part.y, part.z);
+		mesh.rotation.set(part.rx, part.ry, part.rz);
+		mesh.castShadow = part.castShadow;
+		g.add(mesh);
+	}
+	return g;
+}
+
+/** Three tankards and a pewter cup. */
+function tankards():PropPart[] {
+	return [...tankard(-0.12, 0.02, 0.4), ...tankard(0.08, -0.06, 2.2), ...tankard(0.14, 0.1, -0.9), at('cup', cup, steel, -0.02, 0, 0.12)];
+}
+
+const candleHolder = solid([{ r: 0.09, y: 0 }, { r: 0.085, y: 0.015 }], 10);
+const candleFlame = keep(new THREE.IcosahedronGeometry(0.014, 0).scale(1, 1.8, 1));
+const drip = keep(new THREE.IcosahedronGeometry(0.012, 0));
+
+/** Three candles of three heights on an iron dish, lit. */
+function candles():PropPart[] {
+	return [
+		at('candle-dish', candleHolder, iron),
+		...[[-0.04, -0.02, 0.15], [0.04, 0.03, 0.1], [0.0, 0.05, 0.07]].flatMap(([x, z, tall]) => [
+			at('candle', keep(new THREE.CylinderGeometry(0.016, 0.018, tall!, 8).translate(0, tall! / 2, 0)), cream, x!, 0.015, z!),
+			at('candle-drip', drip, cream, x! + 0.015, 0.015 + tall! * 0.6, z!),
+			at('candle-flame', candleFlame, glow, x!, 0.04 + tall!, z!, 0, 0, 0, false),
+		]),
+	];
+}
+
+/** A lantern hung over a table on a chain from the ceiling: its lantern hangs `LANTERN_HANG` over the table top, which it stands on. */
+const LANTERN_HANG = 0.75;
+const lanternChain = keep(tube([{ x: 0, y: LANTERN_HANG + 0.3, z: 0 }, { x: 0, y: HOUSE_WALL_HEIGHT - TABLE_TOP, z: 0 }], 0.008, 4));
+
+function hangingLantern():PropPart[] {
+	return [...lantern().map((part) => ({ ...part, y: part.y + LANTERN_HANG })), at('lantern-chain', lanternChain, iron)];
+}
+
+/** The tiny light a lit prop's flame gives (`Candlelight`): how high it burns over the prop's foot, how far it reaches and how bright it is. */
+export interface PropLight {
+	y:number;
+	range:number;
+	intensity:number;
+}
+
+/** What gives a tiny light of its own: each lit candle and lantern, about a pace round it, a lantern a little more than candles. */
+export const PROP_LIGHT:{ [propID in PropID]?:PropLight } = {
+	candles: { y: 0.17, range: 0.85, intensity: 2.5 },
+	lantern: { y: 0.1, range: 1.1, intensity: 3.5 },
+	hangingLantern: { y: LANTERN_HANG + 0.1, range: 1.4, intensity: 4 },
+};
+
+const ROUND_TABLE = 0.55;
+
+function roundTable():PropPart[] {
+	return [
+		at('round-top', solid([{ r: ROUND_TABLE, y: 0 }, { r: ROUND_TABLE, y: 0.06 }], 16), wood, 0, TABLE_TOP - 0.06, 0),
+		at('round-pedestal', solid([{ r: 0.08, y: 0 }, { r: 0.06, y: TABLE_TOP - 0.06 }], 8), woodDark),
+		at('round-foot', box(0.8, 0.06, 0.1), woodDark, 0, 0, 0, 0, Math.PI / 4),
+		at('round-foot', box(0.8, 0.06, 0.1), woodDark, 0, 0, 0, 0, -Math.PI / 4),
+	];
+}
+
+function longTable():PropPart[] {
+	return [
+		at('long-top', keep(bevelBox(2.0, 0.07, 0.8, 0.02)), wood, 0, TABLE_TOP - 0.07, 0),
+		...[-0.75, 0.75].flatMap((x) => [
+			at('long-trestle', box(0.08, TABLE_TOP - 0.07, 0.5), woodDark, x, 0, 0),
+			at('long-foot', box(0.1, 0.06, 0.72), woodDark, x, 0, 0),
+		]),
+		at('long-stretcher', rod(1.5, 0.03), woodDark, 0, 0.3, 0),
+	];
+}
+
+const stoolLeg = keep(tube([{ x: 0, y: 0.42, z: 0 }, { x: 0, y: 0, z: 0.16 }], 0.018, 5));
+
+function stool():PropPart[] {
+	return [
+		at('stool-seat', solid([{ r: 0.17, y: 0 }, { r: 0.17, y: 0.05 }], 12), wood, 0, 0.41, 0),
+		...[0, 1, 2].map((i) => at('stool-leg', stoolLeg, woodDark, 0, 0, 0, 0, (i * Math.PI * 2) / 3)),
+	];
+}
+
+/** A bar stool: its seat a stool's height over its footrest, its legs splayed from under the seat (`top`) to the floor (`foot`), radii in meters. */
+const BAR_STOOL_SEAT = BAR_STOOL_FOOTREST + 0.41;
+const BAR_STOOL_LEGS = { top: 0.1, foot: 0.19 };
+const barStoolLeg = keep(tube([{ x: 0, y: BAR_STOOL_SEAT, z: BAR_STOOL_LEGS.top }, { x: 0, y: 0, z: BAR_STOOL_LEGS.foot }], 0.02, 5));
+// The ring runs through the legs where they pass the footrest's height, its top level with it.
+const barStoolRing = keep(new THREE.TorusGeometry(BAR_STOOL_LEGS.foot + (BAR_STOOL_LEGS.top - BAR_STOOL_LEGS.foot) * (BAR_STOOL_FOOTREST / BAR_STOOL_SEAT), 0.016, 5, 16).rotateX(Math.PI / 2));
+
+function barStool():PropPart[] {
+	return [
+		at('bar-stool-seat', solid([{ r: 0.18, y: 0 }, { r: 0.18, y: 0.05 }], 12), wood, 0, BAR_STOOL_SEAT, 0),
+		...range(4).map((i) => at('bar-stool-leg', barStoolLeg, woodDark, 0, 0, 0, 0, (i * Math.PI) / 2 + Math.PI / 4)),
+		at('bar-stool-ring', barStoolRing, iron, 0, BAR_STOOL_FOOTREST - 0.016, 0),
+	];
+}
+
+function armchair():PropPart[] {
+	return [
+		at('armchair-seat', keep(bevelBox(0.56, 0.08, 0.52, 0.02)), woodDark, 0, 0.36, 0),
+		at('armchair-cushion', keep(bevelBox(0.48, 0.06, 0.44, 0.03)), quilt, 0, 0.43, 0.02),
+		...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([s, t]) => at('armchair-leg', box(0.06, 0.36, 0.06), woodDark, s! * 0.25, 0, t! * 0.23)),
+		at('armchair-back', box(0.56, 0.78, 0.07), woodDark, 0, 0.44, -0.25),
+		at('armchair-pad', box(0.46, 0.55, 0.03), quilt, 0, 0.55, -0.205),
+		...[-0.28, 0.28].map((x) => at('armchair-arm', box(0.07, 0.24, 0.5), wood, x, 0.44, 0)),
+	];
+}
+
+// Bedchamber: a great bed for two, under a quilt and a fur.
+
+function bigBed():PropPart[] {
+	return [
+		at('bed-frame', keep(bevelBox(1.6, 0.2, 2.0, 0.03)), wood, 0, 0.06, 0),
+		...[-0.76, 0.76].flatMap((x) => [at('bed-post', box(0.09, 1.3, 0.09), woodDark, x, 0, -0.96), at('bed-post', box(0.09, 0.62, 0.09), woodDark, x, 0, 0.96)]),
+		at('bed-head', box(1.5, 0.7, 0.05), wood, 0, 0.45, -0.96),
+		at('bed-foot', box(1.5, 0.35, 0.05), wood, 0, 0.22, 0.96),
+		at('bed-tick', keep(bevelBox(1.5, 0.12, 1.85, 0.05)), linen, 0, 0.26, 0),
+		at('bed-quilt', keep(bevelBox(1.54, 0.07, 1.2, 0.03)), quilt, 0, 0.33, 0.3),
+		at('bed-fur', keep(bevelBox(1.58, 0.05, 0.45, 0.03)), fur, 0, 0.39, 0.62),
+		...[-0.36, 0.36].map((x) => at('bed-pillow', keep(bevelBox(0.6, 0.1, 0.3, 0.05)), linen, x, 0.36, -0.7)),
+	];
+}
+
+// The hall: plate armor on its stand, a shield, a stag's head, a banner, rugs and a fur.
+
+const cuirass = keep(lathe([{ r: 0, y: 0 }, { r: 0.15, y: 0 }, { r: 0.17, y: 0.1 }, { r: 0.19, y: 0.3 }, { r: 0.17, y: 0.45 }, { r: 0.09, y: 0.53 }, { r: 0, y: 0.53 }], 10).scale(1, 1, 0.7));
+const fauld = keep(lathe([{ r: 0.16, y: 0 }, { r: 0.2, y: -0.22 }, { r: 0.19, y: -0.22 }, { r: 0.15, y: 0 }], 10).scale(1, 1, 0.75));
+const helm = solid([{ r: 0.11, y: 0 }, { r: 0.12, y: 0.14 }, { r: 0.1, y: 0.22 }, { r: 0.04, y: 0.26 }], 10);
+const pauldron = keep(blob(0.11, 0.07, 0.11));
+
+function armorStand():PropPart[] {
+	return [
+		at('stand-base', box(0.45, 0.05, 0.4), woodDark),
+		at('stand-post', box(0.06, 1.45, 0.06), woodDark, 0, 0.05, 0),
+		at('cuirass', cuirass, steel, 0, 0.85, 0),
+		at('fauld', fauld, steel, 0, 0.88, 0),
+		...[-0.2, 0.2].map((x) => at('pauldron', pauldron, steel, x, 1.33, 0, 0, 0, x)),
+		at('helm', helm, steel, 0, 1.42, 0),
+		at('helm-slit', box(0.16, 0.025, 0.02), sootMat, 0, 1.55, 0.1, 0, 0, 0, false),
+		dyed('helm-plume', keep(blob(0.03, 0.1, 0.09)), 0xa8302a, 0, 1.72, -0.02),
+	];
+}
+
+const heater = (():THREE.BufferGeometry => {
+	const shape = new THREE.Shape();
+	shape.moveTo(-0.25, 0.22);
+	shape.lineTo(0.25, 0.22);
+	shape.quadraticCurveTo(0.27, -0.12, 0, -0.32);
+	shape.quadraticCurveTo(-0.27, -0.12, -0.25, 0.22);
+	return keep(new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, -0.02));
+})();
+
+/** A heater shield on the wall, blue with a gold cross and an iron boss. */
+function shield():PropPart[] {
+	return [
+		dyed('shield', heater, 0x2f4f8f, 0, 1.55, 0),
+		dyed('shield-cross', box(0.06, 0.5, 0.01), 0xd8a83a, 0, 1.3, 0.025),
+		dyed('shield-cross', box(0.46, 0.06, 0.01), 0xd8a83a, 0, 1.6, 0.025),
+		at('shield-boss', keep(blob(0.05, 0.05, 0.03)), steel, 0, 1.6, 0.03),
+	];
+}
+
+const antler = (side:number):THREE.BufferGeometry => keep(tube([
+	{ x: side * 0.05, y: 0.05, z: 0.04 },
+	{ x: side * 0.15, y: 0.18, z: 0.02 },
+	{ x: side * 0.2, y: 0.34, z: 0 },
+	{ x: side * 0.16, y: 0.46, z: 0.02 },
+], 0.014, 4));
+const tine = (side:number):THREE.BufferGeometry => keep(tube([{ x: side * 0.16, y: 0.22, z: 0.02 }, { x: side * 0.08, y: 0.32, z: 0.08 }], 0.01, 4));
+
+/** A stag's head on a shield-shaped plaque. */
+function trophy():PropPart[] {
+	const y = 1.7;
+	return [
+		at('trophy-plaque', keep(bevelBox(0.3, 0.38, 0.04, 0.01)), woodDark, 0, y - 0.19, -0.13),
+		dyed('trophy-neck', keep(blob(0.08, 0.1, 0.09)), 0x7a5232, 0, y, -0.05),
+		dyed('trophy-head', keep(blob(0.065, 0.07, 0.13)), 0x7a5232, 0, y + 0.04, 0.07, -0.3),
+		dyed('trophy-nose', keep(blob(0.025, 0.02, 0.02)), 0x2a1a12, 0, y + 0.0, 0.18),
+		...[-1, 1].flatMap((side) => [
+			at('trophy-antler', antler(side), endGrain, 0, y + 0.08, 0),
+			at('trophy-tine', tine(side), endGrain, 0, y + 0.08, 0),
+		]),
+	];
+}
+
+/** A long banner hung from a rod on the wall: red, two gold bands and a device. */
+function wallBanner():PropPart[] {
+	return [
+		at('banner-rod', rod(0.84, 0.015), iron, 0, 2.25, 0),
+		dyed('banner-cloth', box(0.7, 1.2, 0.02), 0x8f2a2a, 0, 1.03, 0),
+		...[1.18, 2.08].map((y) => dyed('banner-band', box(0.7, 0.06, 0.01), 0xd8a83a, 0, y, 0.012)),
+		dyed('banner-device', keep(new THREE.CylinderGeometry(0.13, 0.13, 0.01, 12).rotateX(Math.PI / 2)), 0xd8a83a, 0, 1.65, 0.015),
+	];
+}
+
+const pelt = (():THREE.BufferGeometry => {
+	const shape = new THREE.Shape();
+	// Half the outline, nose to tail, then the other half mirrored: forelegs, a narrow waist, hind legs.
+	const half = [[0, 0.85], [0.12, 0.7], [0.18, 0.55], [0.48, 0.5], [0.3, 0.35], [0.32, 0], [0.28, -0.3], [0.52, -0.45], [0.3, -0.55], [0.12, -0.75], [0, -0.82]];
+	shape.moveTo(0, 0.85);
+	[...half.slice(1), ...half.slice(0, -1).reverse().map(([x, z]) => [-x!, z!])].forEach(([x, z]) => shape.lineTo(x!, z!));
+	return keep(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, 0.012, 0));
+})();
+
+function furRug():PropPart[] {
+	return [at('fur-rug', pelt, fur, 0, 0, 0, 0, 0, 0, false)];
+}
+
+/** A woven rug: deep red, a gold and blue border, a diamond in its middle. */
+function rug():PropPart[] {
+	return [
+		dyed('rug', box(2.0, 0.012, 1.3), 0x8a2a2a),
+		...[-0.55, 0.55].map((z) => dyed('rug-border', box(1.9, 0.014, 0.08), 0xd8a83a, 0, 0, z)),
+		...[-0.9, 0.9].map((x) => dyed('rug-border', box(0.08, 0.014, 1.2), 0x2f4f8f, x, 0, 0)),
+		dyed('rug-diamond', box(0.5, 0.015, 0.5), 0xd8a83a, 0, 0, 0, 0, Math.PI / 4),
+	];
+}
+
+// The hearth's and the street's leavings: a heap of trash.
+
+function trash():PropPart[] {
+	return [
+		at('trash-board', box(0.5, 0.03, 0.09), woodLight, -0.1, 0.02, 0.05, 0.1, 0.5, 0.2),
+		at('trash-board', box(0.34, 0.03, 0.09), wood, 0.12, 0.01, -0.08, 0, -0.7),
+		dyed('trash-rag', keep(blob(0.14, 0.03, 0.1)), 0x6a6458, 0.05, 0.02, 0.12),
+		dyed('trash-rag', keep(blob(0.1, 0.025, 0.08)), 0x8a5a3a, -0.18, 0.02, -0.1),
+		at('trash-bone', longBone, boneMat, 0.15, 0.025, 0.12, 0, 1.2),
+		at('trash-crumple', keep(new THREE.IcosahedronGeometry(0.05, 0)), linen, -0.05, 0.04, -0.15),
+		at('trash-core', fruit, rotten[1]!, 0.22, 0.04, -0.02),
+		at('trash-shard', smallPot, terracotta, -0.25, 0.05, 0.15, 1.2, 0.4),
+	];
+}
+
+// The market: trinkets, herbs, lavender, bread, a mortar and a chalk board.
+
+const pendantChain = box(0.006, 0.1, 0.006);
+const gem = keep(new THREE.IcosahedronGeometry(0.022, 0));
+const GEMS = [0xc23b3a, 0x3a7fc2, 0x3fae6a, 0xd8a83a, 0x9a4fc2] as const;
+
+/** A stand of pendants on a counter, a ring or two before it. */
+function trinkets():PropPart[] {
+	return [
+		at('trinket-base', box(0.32, 0.03, 0.12), woodDark),
+		...[-0.13, 0.13].map((x) => at('trinket-post', box(0.025, 0.36, 0.025), woodDark, x, 0.03, 0)),
+		at('trinket-bar', rod(0.32, 0.01), brass, 0, 0.37, 0),
+		...GEMS.flatMap((color, i) => [
+			at('trinket-chain', pendantChain, brass, -0.1 + i * 0.05, 0.27, 0),
+			dyed('trinket-gem', gem, color, -0.1 + i * 0.05, 0.255, 0),
+		]),
+		at('trinket-ring', keep(new THREE.TorusGeometry(0.025, 0.007, 4, 10)), brass, 0.06, 0.035, 0.09, Math.PI / 2),
+	];
+}
+
+const bundle = keep(new THREE.CylinderGeometry(0.015, 0.07, 0.32, 6).translate(0, -0.16, 0));
+const HERBS = [0x5f7f3a, 0x7a8a4a, 0x8a6fc8, 0x4f6a2f, 0xa89a4a] as const;
+
+/** Five bundles of herbs hung head down to dry from a rail. */
+function herbs():PropPart[] {
+	return [
+		at('herb-rail', rod(1.0, 0.015), woodDark, 0, 1.95, 0),
+		...HERBS.flatMap((color, i) => [
+			at('herb-twine', box(0.01, 0.06, 0.01), straw, -0.4 + i * 0.2, 1.89, 0),
+			dyed('herb-bundle', bundle, color, -0.4 + i * 0.2, 1.9, 0, 0, i),
+		]),
+	];
+}
+
+const lavenderSpike = keep(new THREE.CylinderGeometry(0.006, 0.012, 0.16, 4).translate(0, 0.08, 0));
+
+/** A clay pot of lavender. */
+function lavender():PropPart[] {
+	return [
+		at('lavender-pot', solid([{ r: 0.07, y: 0 }, { r: 0.09, y: 0.14 }, { r: 0.1, y: 0.15 }], 10), terracotta),
+		at('lavender-leaves', keep(blob(0.09, 0.05, 0.09)), leaf, 0, 0.15, 0),
+		...range(9).map((i) => dyed('lavender-spike', lavenderSpike, i % 3 === 0 ? 0x6f55b0 : 0x8a6fc8, Math.cos(i * 2.4) * 0.06 * (i % 2 + 0.5), 0.17, Math.sin(i * 2.4) * 0.06 * (i % 2 + 0.5), Math.sin(i) * 0.3, 0, Math.cos(i) * 0.3)),
+	];
+}
+
+const loaf = keep(blob(0.09, 0.045, 0.05));
+const roll = keep(blob(0.045, 0.035, 0.045));
+const crust = 0xc8873a;
+
+/** A basket heaped with loaves and rolls. */
+function breadBasket():PropPart[] {
+	return [
+		at('basket', basketBody, wicker),
+		dyed('loaf', loaf, crust, -0.05, 0.22, 0, 0, 0.4),
+		dyed('loaf', loaf, 0xb87532, 0.06, 0.23, 0.05, 0, -0.6),
+		...[[0.08, -0.08], [-0.1, 0.09], [0, -0.1]].map(([x, z]) => dyed('roll', roll, crust, x!, 0.22, z!)),
+	];
+}
+
+/** A stone mortar, its pestle in it. */
+function mortar():PropPart[] {
+	return [
+		at('mortar', solid([{ r: 0.06, y: 0 }, { r: 0.08, y: 0.03 }, { r: 0.075, y: 0.09 }], 10), stone),
+		at('pestle', keep(tube([{ x: 0, y: 0.04, z: 0 }, { x: 0.04, y: 0.2, z: 0.02 }], 0.016, 5)), stone),
+	];
+}
+
+/** A chalk board on legs, its prices chalked on. */
+function chalkboard():PropPart[] {
+	return [
+		...[-0.3, 0.3].map((x) => at('chalk-leg', box(0.05, 1.15, 0.05), woodDark, x, 0, 0)),
+		at('chalk-frame', box(0.62, 0.7, 0.04), woodDark, 0, 0.42, 0),
+		dyed('chalk-slate', box(0.54, 0.62, 0.01), 0x2a302c, 0, 0.46, 0.022),
+		...[0.95, 0.85, 0.75, 0.65, 0.55].map((y, i) => dyed('chalk-line', box(0.2 + (i * 37 % 20) / 100, 0.018, 0.005), 0xe8e4d8, -0.05 + (i % 2) * 0.04, y, 0.03)),
+	];
+}
+
+// Stairs up to the floors over the ground floor: a flight of heavy timber along the wall, on a stone step.
+
+/** How high its top step stands: the ceiling's height, where it goes on up out of sight. */
+const STAIR_RISE = HOUSE_WALL_HEIGHT - 0.03;
+const STAIR_STEPS = 13;
+/** How far its flight runs along the wall, how wide it is, and how far its stone foot step reaches out before it. */
+const STAIR_RUN = 2.6;
+const STAIR_WIDTH = 0.9;
+const STAIR_FOOT = 0.5;
+/** Where its flight starts along the wall, the stone step before it, so the whole stands about its middle. */
+const STAIR_START = -(STAIR_RUN + STAIR_FOOT) / 2 + STAIR_FOOT;
+/** How high its handrail stands over the line of the treads, and its stout posts' and rail's thickness. */
+const RAIL_OVER = 0.85;
+const NEWEL = 0.15;
+
+/**
+ * Closed steps, each a block of timber under a thick plank tread, along the wall (−Z) and rising toward +X; a stout
+ * stringer pegged along the open side, a newel post with a knob at the foot and one up to the ceiling at the top, a
+ * thick handrail on chunky balusters, and a stone step at the foot.
+ */
+function stairs():PropPart[] {
+	const run = STAIR_RUN / STAIR_STEPS;
+	const rise = STAIR_RISE / STAIR_STEPS;
+	const edge = STAIR_WIDTH / 2;
+	const tread = keep(bevelBox(run + 0.05, 0.06, STAIR_WIDTH + 0.04, 0.015));
+	const slope = Math.atan2(STAIR_RISE, STAIR_RUN);
+	const length = Math.hypot(STAIR_RISE, STAIR_RUN);
+	// A point `t` (0 to 1) up the flight, `over` above the line of its treads' noses.
+	const upAt = (t:number, over:number):[number, number] => [STAIR_START + t * STAIR_RUN, t * STAIR_RISE + over];
+	const [midX, midY] = upAt(0.5, 0);
+	return [
+		at('stair-foot', keep(bevelBox(STAIR_FOOT + 0.05, 0.14, STAIR_WIDTH + 0.1, 0.03)), stone, STAIR_START - STAIR_FOOT / 2, 0, 0),
+		...range(STAIR_STEPS).flatMap((i) => {
+			const x = STAIR_START + (i + 0.5) * run;
+			const top = (i + 1) * rise;
+			return [
+				at('stair-block', box(run, top - 0.06, STAIR_WIDTH - 0.04), woodDark, x, 0, 0),
+				at('stair-tread', tread, wood, x - 0.02, top - 0.06, 0),
+			];
+		}),
+		at('stair-stringer', box(length + 0.3, 0.26, 0.1), woodDark, midX, midY - 0.2, edge + 0.04, 0, 0, slope),
+		...range(6).map((i) => {
+			const [x, y] = upAt((i + 0.5) / 6, -0.13);
+			return at('stair-peg', keep(new THREE.CylinderGeometry(0.025, 0.025, 0.03, 6).rotateX(Math.PI / 2)), endGrain, x, y, edge + 0.1);
+		}),
+		at('stair-newel', box(NEWEL, 1.15, NEWEL), woodDark, STAIR_START, 0, edge + 0.04),
+		at('stair-knob', keep(new THREE.IcosahedronGeometry(0.1, 1)), wood, STAIR_START, 1.22, edge + 0.04),
+		at('stair-post', box(NEWEL, HOUSE_WALL_HEIGHT, NEWEL), woodDark, STAIR_START + STAIR_RUN - NEWEL / 2, 0, edge + 0.04),
+		...range(5).map((i) => {
+			const [x, y] = upAt((i + 1) / 6, 0);
+			return at('stair-baluster', box(0.08, RAIL_OVER, 0.08), wood, x, y, edge + 0.04);
+		}),
+		at('stair-rail', box(length - 0.1, 0.09, 0.11), woodDark, midX, midY + RAIL_OVER, edge + 0.04, 0, 0, slope),
+	];
+}
+
+// Places of work: beds of vegetables and of herbs, bee skeps, a loom, a potter's wheel, a wash tub, a chopping block
+// and a beam to scrape hides on.
+
+const raisedBoard = box(2.0, 0.22, 0.05);
+const raisedEnd = box(0.05, 0.22, 0.9);
+const cabbage = keep(new THREE.IcosahedronGeometry(0.11, 1).scale(1, 0.7, 1));
+const sprout = keep(new THREE.ConeGeometry(0.04, 0.16, 4).translate(0, 0.08, 0));
+
+/** A raised bed of boards and soil, 2 m by 1, planted with `plants` in rows. */
+function raisedBed(plants:PropPart[]):PropPart[] {
+	return [
+		at('bed-board', raisedBoard, woodDark, 0, 0, -0.45),
+		at('bed-board', raisedBoard, woodDark, 0, 0, 0.45),
+		at('bed-end', raisedEnd, woodDark, -0.98, 0, 0),
+		at('bed-end', raisedEnd, woodDark, 0.98, 0, 0),
+		at('bed-soil', box(1.92, 0.04, 0.86), soil, 0, 0.16, 0, 0, 0, 0, false),
+		...plants,
+	];
+}
+
+function vegetableBed():PropPart[] {
+	return raisedBed(range(5).flatMap((i) => [
+		dyed('cabbage', cabbage, i % 2 ? 0x6a9a3a : 0x4f8a3a, -0.76 + i * 0.38, 0.22, -0.2, 0, i),
+		at('carrot-top', sprout, leaf, -0.76 + i * 0.38, 0.2, 0.22, 0, i),
+	]));
+}
+
+function herbBed():PropPart[] {
+	return raisedBed(range(8).map((i) => dyed('herb-clump', keep(blob(0.11, 0.08, 0.11)), HERBS[i % HERBS.length]!, -0.8 + i * 0.23, 0.22, (i % 2) * 0.36 - 0.18)));
+}
+
+const skep = keep(lathe([{ r: 0, y: 0 }, { r: 0.24, y: 0 }, { r: 0.25, y: 0.12 }, { r: 0.2, y: 0.3 }, { r: 0.1, y: 0.42 }, { r: 0, y: 0.46 }], 12));
+
+/** A straw skep on a stump. */
+function beehive():PropPart[] {
+	return [
+		at('hive-stump', solid([{ r: 0.2, y: 0 }, { r: 0.18, y: 0.35 }], 10), wood),
+		at('hive-skep', skep, wicker, 0, 0.35, 0),
+		...[0.45, 0.55, 0.65].map((y, i) => at('hive-ring', band(0.24 - i * 0.025, y, 0.025, 12), straw)),
+		at('hive-door', box(0.08, 0.05, 0.02), sootMat, 0, 0.36, 0.24, 0, 0, 0, false),
+	];
+}
+
+/** An upright loom, leaning back a little: warp hanging from its beam, cloth woven at the top, weights below. */
+function loom():PropPart[] {
+	const lean = -0.15;
+	return [
+		...[-0.65, 0.65].map((x) => at('loom-post', box(0.08, 1.95, 0.08), woodDark, x, 0, -0.1, lean)),
+		at('loom-beam', rod(1.5, 0.05), wood, 0, 1.85, -0.38),
+		at('loom-bar', rod(1.4, 0.03), wood, 0, 0.75, -0.2),
+		dyed('loom-cloth', box(1.1, 0.45, 0.015), 0x3f5f8f, 0, 1.38, -0.33, lean),
+		dyed('loom-stripe', box(1.1, 0.06, 0.017), 0xc23b3a, 0, 1.5, -0.33, lean),
+		dyed('loom-warp', box(1.1, 1.05, 0.006), 0xe8dcc0, 0, 0.35, -0.18, lean),
+		...range(8).map((i) => at('loom-weight', keep(blob(0.04, 0.05, 0.04)), stone, -0.49 + i * 0.14, 0.3, -0.13)),
+	];
+}
+
+/** A low wheel a potter kneels at, a pot half thrown on it. */
+function potterWheel():PropPart[] {
+	return [
+		at('wheel-base', box(0.5, 0.2, 0.5), woodDark),
+		at('wheel-head', solid([{ r: 0.25, y: 0 }, { r: 0.25, y: 0.05 }], 14), wood, 0, 0.2, 0),
+		at('wheel-pot', jug, terracotta, 0, 0.25, 0),
+		at('wheel-bucket', bucketBody, wood, 0.42, 0, 0.1),
+	];
+}
+
+/** A wash tub of water, a washboard in it, linen over its rim. */
+function washTub():PropPart[] {
+	return [
+		at('tub', solid([{ r: 0.3, y: 0 }, { r: 0.36, y: 0.35 }], 14), wood),
+		at('tub-hoop', band(0.32, 0.06, 0.03), iron),
+		at('tub-hoop', band(0.355, 0.28, 0.03), iron),
+		at('tub-water', keep(new THREE.CircleGeometry(0.34, 14).rotateX(-Math.PI / 2)), water, 0, 0.32, 0, 0, 0, 0, false),
+		at('tub-board', box(0.3, 0.55, 0.02), woodLight, 0.08, 0.1, -0.12, -0.3),
+		at('tub-linen', keep(bevelBox(0.3, 0.03, 0.4, 0.01)), linen, -0.3, 0.33, 0.05, 0, 0.3, 0.5),
+	];
+}
+
+/** A stump to split logs on, an axe stuck in it, split logs round it. */
+function choppingBlock():PropPart[] {
+	return [
+		at('block', solid([{ r: 0.26, y: 0 }, { r: 0.22, y: 0.45 }], 10), wood),
+		at('block-top', keep(new THREE.CircleGeometry(0.22, 10).rotateX(-Math.PI / 2)), endGrain, 0, 0.452, 0),
+		at('axe-handle', keep(tube([{ x: 0, y: 0.46, z: 0 }, { x: 0.25, y: 0.75, z: 0.05 }], 0.016, 5)), woodLight),
+		at('axe-head', box(0.05, 0.12, 0.14), iron, 0.02, 0.42, 0, 0, 0, 0.7),
+		...[[0.45, 0.1, 0.3], [-0.4, -0.2, 1.4], [0.1, 0.45, 2.2]].map(([x, z, ry]) => at('log', log, wood, x!, 0.075, z!, 0, ry!)),
+	];
+}
+
+/** A log on two legs, sloping from the ground up to the scraper's waist, a hide over it. */
+function hideBeam():PropPart[] {
+	const tilt = Math.atan2(0.75, 1.3);
+	return [
+		at('beam-log', keep(new THREE.CylinderGeometry(0.11, 0.13, 1.5, 9).rotateX(Math.PI / 2 - tilt)), wood, 0, 0.42, 0),
+		...[-0.18, 0.18].map((x) => at('beam-leg', box(0.06, 0.75, 0.06), woodDark, x, 0, 0.6)),
+		dyed('beam-hide', keep(bevelBox(0.5, 0.02, 1.0, 0.01)), 0xb08a62, 0, 0.55, -0.05, -tilt),
+	];
+}
+
 const catalog:Record<PropID, PropPart[]> = {
 	broom: broom(),
 	bucket: bucket(),
@@ -1049,6 +1690,8 @@ const catalog:Record<PropID, PropPart[]> = {
 	woodpile: woodpile(),
 	wheelbarrow: wheelbarrow(),
 	cart: cart(),
+	handCart: handCart(),
+	sawhorse: sawhorse(),
 	sacks: sacks(),
 	lantern: lantern(),
 	shelf: shelf(),
@@ -1076,6 +1719,40 @@ const catalog:Record<PropID, PropPart[]> = {
 	net: net(),
 	leanTo: leanTo(),
 	bedroll: bedroll(),
+	bottles: bottles(),
+	bottleShelf: bottleShelf(),
+	kegs: kegs(),
+	tankards: tankards(),
+	candles: candles(),
+	hangingLantern: hangingLantern(),
+	roundTable: roundTable(),
+	longTable: longTable(),
+	stool: stool(),
+	barStool: barStool(),
+	armchair: armchair(),
+	bigBed: bigBed(),
+	armorStand: armorStand(),
+	shield: shield(),
+	trophy: trophy(),
+	wallBanner: wallBanner(),
+	furRug: furRug(),
+	rug: rug(),
+	trash: trash(),
+	trinkets: trinkets(),
+	herbs: herbs(),
+	lavender: lavender(),
+	breadBasket: breadBasket(),
+	mortar: mortar(),
+	chalkboard: chalkboard(),
+	stairs: stairs(),
+	vegetableBed: vegetableBed(),
+	herbBed: herbBed(),
+	beehive: beehive(),
+	loom: loom(),
+	potterWheel: potterWheel(),
+	washTub: washTub(),
+	choppingBlock: choppingBlock(),
+	hideBeam: hideBeam(),
 };
 
 export function propParts(id:PropID):PropPart[] {

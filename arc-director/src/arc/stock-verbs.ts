@@ -402,7 +402,7 @@ export class VerbRegistry {
 		next._nestedSource = this._nestedSource ?? this;
 		for (const spec of this.list()) {
 			if (spec.name !== verb) {
-				next.define(spec.name, spec);
+				next._verbs.set(spec.name, spec);
 				continue;
 			}
 			const args = { ...spec.args };
@@ -452,7 +452,7 @@ export class VerbRegistry {
 		next._nestedSource = this._nestedSource ?? this;
 		for (const spec of this.list()) {
 			if (wanted.has(spec.name)) {
-				next.define(spec.name, spec);
+				next._verbs.set(spec.name, spec);
 			}
 		}
 		return next;
@@ -570,7 +570,7 @@ export const STOCK_VERB_DEFS = {
 	unlaw: { args: { name: 'law' }, help: 'drops that law', channels: Channel.None },
 	// Its choices are named args of their own; `arc/choose.ts` reads them.
 	choose: { args: { goal: 'text' }, help: 'a fast model picks one by name each run; `loop` it to keep picking', impact: 0 },
-	offer: { args: { to: 'id?', give: 'bundle?', get: 'bundle?' }, help: 'goes to them first if out of earshot. each side as {"ItemA":12, "ItemB":3}, only items and what is paid with. if they offer that or better, both move at once; else it waits for their answer. no to: offered to anyone', reply: true, impact: 0.8 },
+	offer: { args: { to: 'id?', give: 'bundle?', get: 'bundle?' }, help: 'give is what you hand over, get what you want back; each side as {"ItemA":12, "ItemB":3}, only items and what is paid with. goes to them first if out of earshot. if they offer that or better, both move at once; else it waits for their answer. no to: offered to anyone', reply: true, impact: 0.8 },
 	enter: { args: { target: 'id' }, help: 'goes to it and gets in, until you leave or walk off', seen: 'getting into {target}', impact: 0.5 },
 	leave: { args: {}, help: 'gets out of what you are in', seen: 'getting out', impact: 0.5 },
 } as const satisfies Record<StockVerb, VerbDef>;

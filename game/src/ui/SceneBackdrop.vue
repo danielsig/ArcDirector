@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
-import { Showcase } from '../engine/Showcase';
-import { preloadArt } from '../render/preload-art';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { loadPreview, menuPreview } from './menu-preview';
 
 /**
- * One scene, live and circled by the camera, behind the main menu. Remount (a new `key`) to switch scenes. A scene that was shown
- * is parked in {@link Showcase.parked} when it unmounts.
+ * One scene's preview behind the main menu, circled by the camera ({@link menuPreview}): faded in once it has drawn
+ * whole. Remount (a new `key`) to switch scenes; every scene shares the one canvas.
  */
 const props = defineProps<{
 	sceneID:string;
@@ -13,47 +12,31 @@ const props = defineProps<{
 
 const host = ref<HTMLElement | null>(null);
 const shown = ref(false);
-let game:Showcase | null = null;
 let dead = false;
 
 onMounted(async () => {
-	game = Showcase.parked.get(props.sceneID) ?? null;
-	Showcase.parked.delete(props.sceneID);
-	if (!game) {
-		try {
-			await preloadArt();
-		}
-		catch (err) {
-			console.error(err);
-		}
-		if (dead || !host.value) {
-			return;
-		}
-		game = new Showcase(props.sceneID);
-	}
-	if (!host.value) {
+	const scene = await loadPreview(props.sceneID).catch((err:unknown) => {
+		console.error(err);
+	});
+	if (dead || !host.value || !scene) {
 		return;
 	}
-	game.mount(host.value);
-	game.start();
-	// Fade in once its art is in and shadows and lighting have settled, not mid-load.
-	await game.ready;
+	const preview = menuPreview();
+	preview.mount(host.value);
+	preview.start();
+	await preview.show(scene);
 	if (!dead) {
 		shown.value = true;
 	}
 });
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
 	dead = true;
-	if (game && shown.value) {
-		game.stop();
-		game.canvas?.remove();
-		Showcase.parked.set(props.sceneID, game);
+	const preview = menuPreview();
+	if (host.value?.contains(preview.canvas ?? null)) {
+		preview.stop();
+		preview.canvas?.remove();
 	}
-	else {
-		game?.dispose();
-	}
-	game = null;
 });
 </script>
 

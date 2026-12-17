@@ -164,7 +164,7 @@ export function ownedPlace(world:DemoWorld, thing:string):Interior | undefined {
 
 /** Whether `to` keeps what it has no room for at its feet: the player, and whoever a companion follows, never refuse a gift. */
 function keepsAtFeet(from:GameObject, to:GameObject):boolean {
-	return to.id === 'Player' || idOf(to) === from.getComponent(Companion)?.targetID;
+	return to === to.world?.player || idOf(to) === from.getComponent(Companion)?.targetID;
 }
 
 /**

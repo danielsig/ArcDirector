@@ -425,18 +425,29 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * Each item whose type keeps values a mind reads, that `runner` carries or sees (on the ground, in an open chest), by
 	 * its type (the first: in hand, then carried, then in sight) and by its book's name for it: its values now and its
 	 * `count`, so a watch reads `Lantern.oil < 0.2`. A field its type does not keep is a misuse that names those it does.
-	 * One that ran out unseen is consumed, and is not there.
+	 * One that ran out unseen is consumed, and is not there. Only a watch that reads such a name has it go through what it
+	 * carries, and look around where it carries none.
 	 */
 	public override watchKernels(runner:ArcRunner<TCtx>):WatchKernels | undefined {
-		const seen = [...this._behaviors.values()].some((checked) => checked.values.size) ? this.director.getFeature(SightFeature)?.lookNow(runner.id)?.objects.flatMap((o):ItemRow[] => (o.item ? [{ id: o.id, ...o.item }] : [])) : [];
-		const rows = [...this.director.getInventory()?.rowsOf(runner.id) ?? [], ...seen ?? []].filter((row) => this._behaviors.get(row.type)?.values.size && !this.hasRunOut(row));
+		if (![...this._behaviors.values()].some((checked) => checked.values.size)) {
+			return undefined;
+		}
 		const book = runner.mind?.persona.names;
-		const bindings = Object.fromEntries(rows.reverse().flatMap((row):[string, ExprVal][] => {
+		const bound = (rows:readonly ItemRow[]):{ [name:string]:ExprVal } => Object.fromEntries(rows.filter((row) => this._behaviors.get(row.type)?.values.size && !this.hasRunOut(row)).reverse().flatMap((row):[string, ExprVal][] => {
 			const entity = entityOf({ ...this.stateNow(row.type, row.state), count: row.count ?? 1 }, row.id);
 			const named = book?.peek(row.id);
 			return [[row.type, entity], ...named ? [[named, entity] as [string, ExprVal]] : []];
 		}));
-		return rows.length > 0 ? { bindings } : undefined;
+		// A type that keeps values, or its book's name for a thing that is no character.
+		const mayName = (name:string):boolean => {
+			const id = book?.resolve(name);
+			return !!this._behaviors.get(name)?.values.size || (id !== undefined && !this.director.character(id) && book!.peek(id) === name);
+		};
+		let carried:{ [name:string]:ExprVal } | undefined;
+		let seen:{ [name:string]:ExprVal } | undefined;
+		const carry = ():{ [name:string]:ExprVal } => bound(this.director.getInventory()?.rowsOf(runner.id) ?? []);
+		const look = ():{ [name:string]:ExprVal } => bound(this.director.getFeature(SightFeature)?.lookNow(runner.id)?.objects.flatMap((o):ItemRow[] => (o.item ? [{ id: o.id, ...o.item }] : [])) ?? []);
+		return { lookup: (name) => (mayName(name) ? (carried ??= carry())[name] ?? (seen ??= look())[name] : undefined) };
 	}
 
 	/**

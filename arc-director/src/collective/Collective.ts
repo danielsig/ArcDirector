@@ -486,16 +486,17 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 			parts.push(laws);
 		}
 		// Its laws above hold for all its characters; the programs here and below are its orders', which one thinking for
-		// itself does not take.
+		// itself does not take. One on its routine shows only in its roster row, as what it is doing.
+		const ordered = (character:Character<TCtx>):boolean => this.takesOrders(character) && !character.isOnRoutine;
 		const records = this.standing
-			.filter((character) => this.takesOrders(character) && character.busy && character.arc && !character.record.empty)
+			.filter((character) => ordered(character) && character.busy && character.arc && !character.record.empty)
 			.map((character) => `- ${mind.nameOf(character.id)}: ${character.record.toString((id) => mind.nameOf(id))}`);
 		if (records.length > 0) {
 			parts.push(`How each program is going (latest steps; failures say why; picked counts its choose picks). Reprogram what keeps failing, and keep what works:\n${records.join('\n')}`);
 		}
 		const commander = this._commander ?? this;
 		const keep = commander.activeVerbs().has(PASS_VERB) ? mind.shownSteps([{ verb: PASS_VERB, args: {} }], commander.verbs, mind.arcFormat) : undefined;
-		const files = programFilesSection(this.programFiles(programs.filter(({ character }) => this.takesOrders(character)), mind), keep);
+		const files = programFilesSection(this.programFiles(programs.filter(({ character }) => ordered(character)), mind), keep);
 		if (files) {
 			parts.push(files);
 		}

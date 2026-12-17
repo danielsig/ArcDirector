@@ -1,9 +1,9 @@
 import type { LocalCoord, XZ } from '@arc-director/kindling';
 import type * as THREE from 'three';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
-import { bankUV, finishYMesh, makeYBuf, pushGround, type GroundAt } from '../../render/ground-mesh';
+import { bankUV, finishYMesh, makeYBuf, pushGround, type GroundAt, type YBuf } from '../../render/ground-mesh';
 import { SAND_TILE } from '../../render/nature';
-import { beachMat, meadowMat, sandMat } from '../../render/toon';
+import { bareEarthMat, beachMat, meadowMat, sandMat } from '../../render/toon';
 import { CELL_SIZE } from '../../world/constants';
 import type { DemoChunk } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
@@ -80,6 +80,9 @@ function addGrassFloor(
 	const grass = makeYBuf();
 	const sand = makeYBuf();
 	const beach = makeYBuf();
+	const earth = makeYBuf();
+	/** What a lawn cell away from the water is drawn in: a beach's sand, bare earth, or grass. */
+	const floorOf = (def:TerrainDef):YBuf => (def === 'sand' ? beach : def === 'dirt' ? earth : grass);
 	const defAt = (x:number, z:number):TerrainDef | undefined => terrain.tileNear(x, z)?.def;
 	const wet = (p:XZ):number => sandField(defAt, p.x, p.z);
 	const sandy = (p:XZ):number => sandField(defAt, p.x, p.z, isSandy);
@@ -104,10 +107,11 @@ function addGrassFloor(
 		const x0 = ox + localX * CELL_SIZE;
 		const z0 = oz + localZ * CELL_SIZE;
 		const outline = grassOutline(terrain, chunk, localX, localZ);
-		const isBeach = chunk.tile(localX, localZ)?.def === 'sand';
+		const def = chunk.tile(localX, localZ)!.def;
+		const isBeach = def === 'sand';
 		const isByBeach = near(localX, localZ, (c) => defAt(c.x, c.z) === 'sand');
 		if (!near(localX, localZ, (c) => isWater(terrain, c)) && (isBeach || !isByBeach)) {
-			pushGround(isBeach ? beach : grass, outline, GRASS_Y, levels);
+			pushGround(floorOf(def), outline, GRASS_Y, levels);
 			continue;
 		}
 		forEachStep(x0, z0, outline, (piece) => {
@@ -137,7 +141,7 @@ function addGrassFloor(
 		});
 	}
 	for (const { tile, bounds } of wallFloorsOf(terrain, chunk, ({ def }) => isLawn(def))) {
-		pushGround(tile.def === 'sand' ? beach : grass, quad(bounds), GRASS_Y, levels);
+		pushGround(floorOf(tile.def), quad(bounds), GRASS_Y, levels);
 	}
 	// The bank runs across the way the sand climbs toward the water; by a beach alone it stays dry.
 	const e = 0.05;
@@ -150,6 +154,9 @@ function addGrassFloor(
 	}
 	if (beach.v > 0) {
 		group.add(finishYMesh(beach, beachMat(), true));
+	}
+	if (earth.v > 0) {
+		group.add(finishYMesh(earth, bareEarthMat(), true));
 	}
 	if (sand.v > 0) {
 		group.add(finishYMesh(sand, sandMat(), true));
@@ -182,7 +189,7 @@ export function clipToBox(pts:XZ[], x0:number, z0:number, x1:number, z1:number):
 	return [(p:XZ) => p.x - x0, (p:XZ) => x1 - p.x, (p:XZ) => p.z - z0, (p:XZ) => z1 - p.z].reduce(clipBy, pts);
 }
 
-/** The lawn and the beaches, riverbank sand, and the bank running on into the water's cells. */
+/** The lawn, bare earth and the beaches, riverbank sand, and the bank running on into the water's cells. */
 export const lawnLayer:ChunkLayer = ({ group, terrain, chunk, levels, nature }) => {
 	const grass = chunk.cellsWhere((tile) => isLawn(tile.def));
 	const water = chunk.cellsWhere((tile) => !!TERRAIN[tile.def].water);

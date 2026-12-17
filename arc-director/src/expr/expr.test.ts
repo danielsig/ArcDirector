@@ -746,6 +746,12 @@ describe('lex', () => {
 		assert.deepEqual(kinds(String.raw`name.matches(/^Fire\/[a/]/i)`), ['ident:name', 'dot:.', 'ident:matches', 'lp:(', String.raw`str:^Fire\/[a/]`, 'rp:)', 'eof:']);
 		assert.deepEqual(kinds('x == /a b/'), ['ident:x', 'eq:==', 'str:a b', 'eof:']);
 	});
+
+	it('reads a starred name as the name, and a * between values as times', () => {
+		const kinds = (src:string):string[] => lex(src).map((tok) => `${tok.kind}:${tok.raw}`);
+		assert.deepEqual(kinds('isNear(me, *Well*) && *Gate || Hut*'), ['ident:isNear', 'lp:(', 'ident:me', 'comma:,', 'ident:Well', 'rp:)', 'amp:&&', 'ident:Gate', 'pipe:||', 'ident:Hut', 'eof:']);
+		assert.deepEqual(kinds('a *b * 2*c - hp*-1'), ['ident:a', 'star:*', 'ident:b', 'star:*', 'num:2', 'star:*', 'ident:c', 'minus:-', 'ident:hp', 'star:*', 'minus:-', 'num:1', 'eof:']);
+	});
 });
 
 describe('sentences, templates and the rest of the language', () => {

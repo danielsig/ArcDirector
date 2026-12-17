@@ -50,6 +50,8 @@ const live = usePrefs();
 		<HudInventory v-if="!hud.agent || live.player !== 'camera'" :hud="hud" />
 		<HudTouch v-if="hud.touch && live.player !== 'camera' && !hud.menuOpen" :hud="hud" />
 		<HudMessage :hud="hud" />
+		<!-- With the pointer locked, what the middle of the screen aims at; it fills when something is aimed at. -->
+		<div v-if="hud.pointerLocked && live.player !== 'camera' && !hud.menuOpen" class="aim-dot" :class="{ aimed: hud.cursorName }" />
 		<HudModelName :hud="hud" />
 		<!-- Before the invitation and the talk, whose buttons Tab reaches from its field. -->
 		<HudSay :hud="hud" />
@@ -76,5 +78,21 @@ const live = usePrefs();
 	inset: 0;
 	z-index: 5;
 	pointer-events: none;
+}
+
+.aim-dot {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 6px;
+	height: 6px;
+	margin: -4px 0 0 -4px;
+	border: 1px solid rgba(255, 255, 255, 0.85);
+	border-radius: 50%;
+	box-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
+}
+
+.aim-dot.aimed {
+	background: rgba(255, 236, 180, 0.95);
 }
 </style>

@@ -365,6 +365,26 @@ describe('findRoute', () => {
 		assert.ok(route.points.some((p) => Math.abs(p[1]) > 0), 'went around');
 	});
 
+	it('ends beside a thing too big to step onto, at any point its size covers, and never across a wall from it', () => {
+		// A pond of radius 2 around [5, 0] on a grid: no step leads into its cells, and one leads out of each.
+		const isPond = (point:Vec):boolean => distance(point, [5, 0]) <= 2;
+		let asked = 0;
+		const grid:RouteWorld<string> = {
+			getNeighbors: ([x, z]) => [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]],
+			getPassage: (who, from, to) => {
+				asked += 1;
+				return isPond(to) || Math.abs(to[0]) > 12 || Math.abs(to[1]) > 12 ? undefined : {};
+			},
+		};
+		const route = openRoute(findRoute(grid, 'Ann', [0, 0], pointGoal([5, 0], 3, 2)));
+		assert.deepEqual(route.points, [[1, 0], [2, 0]], 'its bank, in reach of its edge');
+		assert.ok(asked < 200, `${asked} steps asked: the land around was not searched`);
+		assert.equal('blockers' in findRoute(grid, 'Ann', [0, 0], pointGoal([5, 0], 3)), true, 'with no size, only beside its middle, which nothing is');
+		// The same pond behind a wall along x = 2: in reach of its edge from this side, but no step from it.
+		const walled:RouteWorld<string> = { ...grid, getPassage: (who, from, to) => (to[0] === 2 || isPond(to) || Math.abs(to[0]) > 12 || Math.abs(to[1]) > 12 ? undefined : {}) };
+		assert.equal('blockers' in findRoute(walled, 'Ann', [0, 0], pointGoal([5, 0], 4.5, 2)), true);
+	});
+
 	it('ends only through the steps into the goal: a ledge dropped off is no way up, a wall no way in', () => {
 		// Cells 0 to 3 on a line. Cell 2 is a ledge: one drops off it to either side, but never climbs on.
 		const ledge = 2;
@@ -503,6 +523,89 @@ describe('Mover', () => {
 		at.set('Bo', [10, 7]);
 		mover.tick();
 		assert.ok(searched > 0, 'moved 7: planned again');
+	});
+
+	it('searches the way to a target that stays put once, and again only when a step ahead closes or grows dearer', () => {
+		const at = new Map<string, Vec>([['Ann', [0, 0]], ['Well', [10, 0]]]);
+		const shut = new Set<string>();
+		const crowded = new Set<string>();
+		let searches = 0;
+		let now = 0;
+		let heading:Vec = at.get('Ann')!;
+		const world:HostWorld<string> = {
+			find: (id) => id,
+			geometry: { axes: Axes.Plane, getPose: (id) => ({ point: at.get(id)! }), getReach: () => 1.2 },
+			routes: {
+				getNeighbors: (point) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => [Math.round(point[0]) + dx, Math.round(point[1]) + dz]),
+				getPassage: (who, from, to) => {
+					// Only a search asks after the step onto the well from its far side: its route comes from the near one.
+					searches += from.join() === '11,0' && to.join() === '10,0' ? 1 : 0;
+					return shut.has(to.join()) ? undefined : crowded.has(to.join()) ? { weight: 8 } : {};
+				},
+				steerToward: (character, point) => {
+					heading = point;
+					return distance(at.get('Ann')!, point) < 0.05;
+				},
+				stop: () => undefined,
+			},
+		};
+		const mover = new Mover(world, () => now);
+		void mover.go('Ann', { target: 'Well' }, 'go_to');
+		/** How many times the way was searched over the next four seconds of ticks, a fifth of a pace walked each. */
+		const later = ():number => {
+			searches = 0;
+			for (const end = now + 4; now < end; now += 0.5) {
+				mover.tick();
+				const me = at.get('Ann')!;
+				const gap = distance(me, heading);
+				at.set('Ann', gap <= 0.2 ? heading : me.map((v, i) => v + (heading[i] - v) * 0.2 / gap));
+			}
+			return searches;
+		};
+		assert.equal(searches, 1, 'as it set out');
+		assert.equal(later(), 0, 'its route holds');
+		crowded.add('6,0');
+		assert.equal(later(), 1, 'someone stands on its way: searched again, to go round');
+		assert.equal(later(), 0);
+		[-1, 0, 1].forEach((z) => shut.add(`7,${z}`));
+		assert.equal(later(), 1, 'the way ahead closed: searched again');
+	});
+
+	it('searches a long way over several ticks, a share each, standing by until it is found', () => {
+		const at = new Map<string, Vec>([['Ann', [0, 0]], ['Well', [40, 0]]]);
+		// A wall across the way, with its one gap far to the side: the search spreads wide before it finds it.
+		const isWall = (point:Vec):boolean => Math.round(point[0]) === 20 && Math.round(point[1]) !== 15;
+		let asked = 0;
+		let steered = 0;
+		let now = 0;
+		const world:HostWorld<string> = {
+			find: (id) => id,
+			geometry: { axes: Axes.Plane, getPose: (id) => ({ point: at.get(id)! }), getReach: () => 1.2 },
+			routes: {
+				getNeighbors: (point) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => [Math.round(point[0]) + dx, Math.round(point[1]) + dz]),
+				getPassage: (who, from, to) => {
+					asked += 1;
+					return isWall(to) || Math.abs(to[0]) > 45 || Math.abs(to[1]) > 20 ? undefined : {};
+				},
+				steerToward: () => {
+					steered += 1;
+					return false;
+				},
+				stop: () => undefined,
+			},
+		};
+		const mover = new Mover(world, () => now);
+		void mover.go('Ann', { target: 'Well' }, 'go_to');
+		const perTick:number[] = [asked];
+		while (steered === 0 && perTick.length < 100) {
+			asked = 0;
+			now += 1 / 60;
+			mover.tick();
+			perTick.push(asked);
+		}
+		assert.ok(perTick.length > 3, `found over ${perTick.length} ticks`);
+		assert.ok(Math.max(...perTick) <= 4 * 140, `no tick asked after more than its share of steps: ${Math.max(...perTick)}`);
+		assert.equal(steered, 1, 'it sets off once its way is found');
 	});
 
 	it('drives a character that starts beside a waypoint across a network, with a motor that stops short', async () => {

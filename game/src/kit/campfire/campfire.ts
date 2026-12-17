@@ -30,6 +30,8 @@ export const CAMPFIRE_ACROSS = RING * 2 + 0.2;
  * cooked to burnt, until someone takes it off with `pick_up` as from any chest.
  */
 export class Campfire extends Chest {
+	// What is on the spit cooks wherever it is.
+	public static override restsUnseen = false;
 	public static override saved = ['cooking', 'since'];
 	public override open = true;
 	/** The id of the item on the spit when it last went on or turned into what it is now, at `since` (game seconds). */

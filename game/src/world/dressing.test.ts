@@ -9,6 +9,7 @@ import { GLEN_CHUNKS } from '../scenes/glen/glen-map';
 import { MARKETPLACE_CHUNKS } from '../scenes/marketplace/marketplace-map';
 import { COMBAT_CHUNKS } from '../scenes/combat/combat-map';
 import { DUNGEON_CHUNKS } from '../scenes/dungeon/dungeon-map';
+import { TOWN_CHUNKS } from '../scenes/town/town-map';
 import { decodeGlyphChunk, type ChunkFile } from './decode-glyph-chunk';
 import { spawnChunkEntities } from './spawn';
 import { syncDressingColliders } from '../kit/props/dressing-colliders';
@@ -25,6 +26,7 @@ const SCENE_MAPS:{ [name:string]:ChunkFile[] } = {
 	marketplace: MARKETPLACE_CHUNKS,
 	combat: COMBAT_CHUNKS,
 	dungeon: DUNGEON_CHUNKS,
+	town: TOWN_CHUNKS,
 };
 
 const decode = (files:ChunkFile[]):DemoChunk[] => files.map((file) => decodeGlyphChunk(file).chunk);

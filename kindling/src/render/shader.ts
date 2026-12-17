@@ -37,7 +37,8 @@ function insertInProgram(shader:{ vertexShader:string; fragmentShader:string }, 
 
 type ShaderSource = THREE.WebGLProgramParametersWithUniforms;
 
-const patched = new WeakMap<THREE.Material, Set<string>>();
+/** Each material's shader edits, by key, in the order they stack. */
+const patched = new WeakMap<THREE.Material, Map<string, (shader:ShaderSource)=>void>>();
 
 /**
  * Stack a shader edit on `material`: earlier patches run first, and `key` joins its program cache key.
@@ -49,10 +50,10 @@ export function patchShader(material:THREE.Material, key:string, patch:(shader:S
 		return;
 	}
 	if (!keys) {
-		keys = new Set();
+		keys = new Map();
 		patched.set(material, keys);
 	}
-	keys.add(key);
+	keys.set(key, patch);
 	const prev = material.onBeforeCompile;
 	const prevKey = material.customProgramCacheKey.bind(material);
 	material.onBeforeCompile = (shader, renderer) => {
@@ -61,6 +62,23 @@ export function patchShader(material:THREE.Material, key:string, patch:(shader:S
 	};
 	material.customProgramCacheKey = () => `${prevKey()}|${key}`;
 	material.needsUpdate = true;
+}
+
+/**
+ * Stacks the shader edits of `from` named in `keys` (all of them when omitted) on `to` too, in order, skipping keys `to`
+ * has: a copy draws as its source does.
+ */
+export function copyShaderPatches(from:THREE.Material, to:THREE.Material, keys?:readonly string[]):void {
+	for (const [key, patch] of patched.get(from) ?? []) {
+		if (!keys || keys.includes(key)) {
+			patchShader(to, key, patch);
+		}
+	}
+}
+
+/** The keys of `material`'s shader edits ({@link patchShader}), in the order they stack. */
+export function shaderPatchKeys(material:THREE.Material):string[] {
+	return [...patched.get(material)?.keys() ?? []];
 }
 
 /** Patch a built-in Three material. Inserts run only after documented `#include <chunk>` tokens. Stacks like {@link patchShader}. */

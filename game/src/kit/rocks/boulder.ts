@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { hash, register } from '@arc-director/kindling';
+import { hash, register, type PreviewAnimator } from '@arc-director/kindling';
 import { BOULDER_SIZE } from '../../world/constants';
 import type { Wake } from '../../world/decode-glyph-chunk';
 import { claimRockSlot, getNature, markRock, natureReady } from '../../render/nature';
@@ -14,6 +14,24 @@ export const BOULDER_ACROSS = 1.15;
 const BOULDER_TALL = 0.62;
 
 let boulders = 0;
+
+/** What a boulder in the river animates as in a scene preview: `{ kind, across, wake }`, its waterline's width at scale 1. */
+export const ROCK_RIPPLES = 'rockRipples';
+
+const rockAt = new THREE.Vector3();
+const rockSize = new THREE.Vector3();
+
+/** Tells the river where `rock` stands in it, so it ripples round it ({@link markRock}). */
+function ripple(rock:THREE.Object3D):void {
+	const ripples = rock.userData.animate as { across:number; wake:Wake };
+	const slot = rock.userData.rockSlot as number | undefined ?? (rock.userData.rockSlot = claimRockSlot());
+	rock.getWorldPosition(rockAt);
+	rock.getWorldScale(rockSize);
+	markRock(slot, rockAt.x, rockAt.z, ripples.across * rockSize.x, ripples.wake);
+}
+
+/** A boulder rippling the river in a scene preview, as in play. */
+export const animateRockRipples:PreviewAnimator = (object) => ripple(object);
 
 /**
  * A boulder: the boulder models in turn, each {@link BOULDER_ACROSS} across. One with a `wake` stands in water: on
@@ -33,16 +51,9 @@ function createBoulderMesh(wake?:Wake):THREE.Group {
 		// Tell the river where it stands every frame, so it ripples round it (never culled, so ripples near
 		// the edge of view keep going).
 		mesh.frustumCulled = false;
-		const slot = claimRockSlot();
-		const at = new THREE.Vector3();
-		const size = new THREE.Vector3();
-		mesh.onBeforeRender = () => {
-			g.getWorldPosition(at);
-			g.getWorldScale(size);
-			const radius = 0.34 * mesh.scale.x * piece.across * size.x;
-			// About the waterline's width: a dome is a little narrower there than at its foot.
-			markRock(slot, at.x, at.z, radius, wake);
-		};
+		// About the waterline's width: a dome is a little narrower there than at its foot.
+		mesh.userData.animate = { kind: ROCK_RIPPLES, across: 0.34 * piece.across, wake };
+		mesh.onBeforeRender = () => ripple(mesh);
 	}
 	mesh.castShadow = true;
 	mesh.receiveShadow = true;

@@ -20,10 +20,14 @@ export { clamp, hash, lerpAngle, yawToForward, yawToward } from './core/math.js'
 export type { Constructor, ComponentClass, ComponentInit, KindlingTypes } from './core/core-types.js';
 
 export { Camera, type ImpactFrame } from './render/Camera.js';
+export { CameraRig } from './render/CameraRig.js';
+export { ShoulderCamera } from './render/ShoulderCamera.js';
 export { Light, polygonCookie, spotThrough, type LightKind } from './render/Light.js';
 export { LightPool } from './render/LightPool.js';
 export { MeshRenderer } from './render/MeshRenderer.js';
-export { Renderer, type RendererLook, type RenderStats } from './render/Renderer.js';
+export { recolorColor, recolorMaterial, recolorVertices, releaseRecolor, type RecolorRule } from './render/recolor.js';
+export { Renderer, hazeOf, type RendererLook, type RenderStats } from './render/Renderer.js';
+export { hazeAt, skyAt, type Haze } from './render/haze.js';
 export { ShadowCache, type ShadowMode, type ShadowSettings } from './render/ShadowCache.js';
 export { OutlinePass, overInk, underInk } from './render/OutlinePass.js';
 export {
@@ -45,11 +49,16 @@ export {
 	type SweepLook,
 } from './render/effects.js';
 export { ToonMaterial, toonRamp, type ToonMaterialParameters, type ToonPattern } from './render/ToonMaterial.js';
-export { bevelBox, blob, instanced, lathe, mergeParts, ribbon, solidMesh, tube, type PathPoint, type PosedPart, type ProfilePoint } from './render/mesh-kit.js';
+export { PreviewMaterialKind, previewMaterial, previewRecipe, type PreviewBlend, type PreviewMaps, type PreviewMaterial, type PreviewShader, type PreviewToon, type PreviewUniform } from './render/preview-material.js';
+export { PREVIEW_SETUP, exportPreview, type PreviewAnimation, type PreviewExport, type PreviewLight, type PreviewOrbit, type PreviewSetup } from './render/preview-export.js';
+export { ScenePreview, type PreviewAnimator, type PreviewClock, type PreviewScene } from './render/ScenePreview.js';
+export { bevelBox, blob, instanced, lathe, mergeParts, mergeStill, ribbon, solidMesh, tube, type PathPoint, type PosedPart, type ProfilePoint } from './render/mesh-kit.js';
 export {
 	insertAfterChunk,
 	applyShaderFeatures,
+	copyShaderPatches,
 	patchShader,
+	shaderPatchKeys,
 	type ShaderInsert,
 	type ShaderUniforms,
 } from './render/shader.js';
@@ -73,6 +82,7 @@ export type {
 	SfxOpts,
 	SfxPatch,
 	SoundFilter,
+	Sporadic,
 	Track,
 	OverdriveFilter,
 	ReverbFilter,

@@ -119,24 +119,31 @@ export type PosedPart = {
 };
 
 /**
- * Merge posed parts into one geometry, so a static assembly is one draw. Keeps position and normal,
- * and color when every part has it. Sources are left untouched.
+ * Merge posed parts into one geometry, so a static assembly is one draw. Keeps position and normal, and color
+ * and uv each when every part has it. Sources are left untouched.
  */
 export function mergeParts(parts:PosedPart[]):THREE.BufferGeometry {
-	const m = new THREE.Matrix4();
 	const e = new THREE.Euler();
-	const colored = parts.every((p) => p.geo.getAttribute('color'));
+	return mergePosed(parts.map((p) => ({
+		geo: p.geo,
+		matrix: new THREE.Matrix4().makeRotationFromEuler(e.set(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0, 'YXZ')).setPosition(p.x ?? 0, p.y ?? 0, p.z ?? 0),
+	})));
+}
+
+/** Copies of `parts`, each moved by its matrix, as one geometry: position and normal, and color and uv each when every part has it. */
+function mergePosed(parts:readonly { geo:THREE.BufferGeometry; matrix:THREE.Matrix4 }[]):THREE.BufferGeometry {
+	const kept = new Set(['position', 'normal', ...['color', 'uv'].filter((name) => parts.every((p) => p.geo.getAttribute(name)))]);
 	const posed = parts.map((p) => {
 		const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone();
 		for (const name of Object.keys(g.attributes)) {
-			if (name !== 'position' && name !== 'normal' && !(colored && name === 'color')) {
+			if (!kept.has(name)) {
 				g.deleteAttribute(name);
 			}
 		}
 		if (!g.getAttribute('normal')) {
 			g.computeVertexNormals();
 		}
-		g.applyMatrix4(m.makeRotationFromEuler(e.set(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0, 'YXZ')).setPosition(p.x ?? 0, p.y ?? 0, p.z ?? 0));
+		g.applyMatrix4(p.matrix);
 		return g;
 	});
 	const out = mergeGeometries(posed);
@@ -144,10 +151,74 @@ export function mergeParts(parts:PosedPart[]):THREE.BufferGeometry {
 		g.dispose();
 	}
 	if (!out) {
-		throw new Error('mergeParts: parts have mismatched attributes');
+		throw new Error('mesh-kit: parts to merge have mismatched attributes');
 	}
 	out.computeBoundingSphere();
 	return out;
+}
+
+/**
+ * Merges the meshes under `root` that hold still against one another into one mesh per material, so a still assembly
+ * of many pieces costs a few draws. Code moves, hides and finds only named nodes, so each named node (and `root`)
+ * keeps merged meshes of its own, posed against it. A mesh stays as it is when it is named, has children, is hidden,
+ * instanced or skinned, mirrored, or has several materials, a see-through one, morphs, a draw order, no frustum
+ * culling, its own depth material or anything in `userData`. Merged meshes keep position and normal, and color and uv where every
+ * piece has them. Returns `root`.
+ */
+export function mergeStill<T extends THREE.Object3D>(root:T):T {
+	root.updateMatrixWorld(true);
+	const groups = new Map<string, { handle:THREE.Object3D; meshes:THREE.Mesh[]; parts:{ geo:THREE.BufferGeometry; matrix:THREE.Matrix4 }[] }>();
+	root.traverse((node) => {
+		const mesh = node as THREE.Mesh;
+		if (node === root || !isStillPiece(mesh)) {
+			return;
+		}
+		let handle = mesh.parent!;
+		while (handle !== root && !handle.name) {
+			handle = handle.parent!;
+		}
+		const matrix = handle.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+		// A mirrored piece would be merged inside out.
+		if (matrix.determinant() <= 0) {
+			return;
+		}
+		const material = mesh.material as THREE.Material;
+		const key = `${handle.uuid}|${material.uuid}|${mesh.castShadow}|${mesh.receiveShadow}|${Object.keys(mesh.geometry.attributes).sort().join()}`;
+		const group = groups.get(key) ?? { handle, meshes: [], parts: [] };
+		group.meshes.push(mesh);
+		group.parts.push({ geo: mesh.geometry, matrix });
+		groups.set(key, group);
+	});
+	for (const { handle, meshes, parts } of groups.values()) {
+		if (meshes.length < 2) {
+			continue;
+		}
+		const merged = new THREE.Mesh(mergePosed(parts), meshes[0]!.material);
+		merged.castShadow = meshes[0]!.castShadow;
+		merged.receiveShadow = meshes[0]!.receiveShadow;
+		meshes.forEach((m) => m.removeFromParent());
+		handle.add(merged);
+	}
+	return root;
+}
+
+/** A mesh {@link mergeStill} may merge. */
+function isStillPiece(mesh:THREE.Mesh):boolean {
+	const material = mesh.material as THREE.Material | THREE.Material[];
+	return mesh.isMesh
+		&& !(mesh as THREE.InstancedMesh).isInstancedMesh
+		&& !(mesh as THREE.SkinnedMesh).isSkinnedMesh
+		&& !mesh.name
+		&& mesh.visible
+		&& mesh.children.length === 0
+		&& !Array.isArray(material)
+		&& !material.transparent
+		&& mesh.renderOrder === 0
+		&& mesh.frustumCulled
+		&& !mesh.morphTargetInfluences
+		&& !mesh.customDepthMaterial
+		&& !mesh.customDistanceMaterial
+		&& Object.keys(mesh.userData).length === 0;
 }
 
 /** A mesh that receives shadows, and casts them unless `cast` is false. */

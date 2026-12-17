@@ -4,10 +4,11 @@ import {
 	RESERVED_TAGS,
 	type ExprEntity,
 	type ExprVal,
+	type MindEvent,
 	type Stringifiers,
 } from 'arc-director';
-import { sortBy } from 'arc-director/utils';
-import { Celebrating, Named, SpeechBubble, Vitals, Wanted, alarmActive, idOf } from '../engine/components';
+import { getOrAdd, sortBy } from 'arc-director/utils';
+import { Celebrating, HumanBody, Named, SpeechBubble, Vitals, Wanted, alarmActive, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { NPCInput } from '../characters/NPCInput';
 import { Pickupable } from '../items/item-components';
@@ -16,7 +17,7 @@ import { itemID, type ItemInstance } from '../items/instance';
 import { coinsOf } from '../items/wallet';
 import { CLEAR_RANGE } from './talk-attend';
 import { isLiving } from './names';
-import { tagsOf } from './perception';
+import { isTaggedCharacter, isTaggedItem, tagsOf } from './perception';
 import type { GameHost } from './adapter';
 import { Bridge } from '../kit/bridge/bridge';
 import { Chest } from '../kit/chests/chest';
@@ -84,15 +85,19 @@ function landmarkEntity(go:GameObject):ExprEntity {
 	return e;
 }
 
-type Landmark = { go:GameObject; at:XZ };
+/** A landmark: where it stands, and the entity watches are handed for it. */
+type Landmark = { go:GameObject; at:XZ; entity:ExprEntity };
 
-/** Each world's landmarks, and where they stand, for the frame they were found in: every character's kernels ask. */
-const frameLandmarks = new WeakMap<DemoWorld, { time:number; landmarks:Landmark[] }>();
+/** Game seconds a world's landmarks are kept for while nothing joins or leaves it: scenery changes slowly, and every character's kernels ask. */
+const LANDMARK_SECONDS = 0.5;
 
-/** What counts as a landmark in `world` this frame, and where it stands: no character, nothing to pick up. */
+/** Each world's landmarks, and where they stand, as of the time and the `structure` they were found at. */
+const foundLandmarks = new WeakMap<DemoWorld, { time:number; structure:number; landmarks:Landmark[] }>();
+
+/** What counts as a landmark in `world`, and where it stands: no character, nothing to pick up. Found again once an object or a component has come or gone, and every {@link LANDMARK_SECONDS}. */
 function landmarksOf(world:DemoWorld):Landmark[] {
-	const known = frameLandmarks.get(world);
-	if (known?.time === world.time) {
+	const known = foundLandmarks.get(world);
+	if (known && known.structure === world.structure && world.time >= known.time && world.time - known.time < LANDMARK_SECONDS) {
 		return known.landmarks;
 	}
 	const landmarks = world.objects
@@ -101,17 +106,25 @@ function landmarksOf(world:DemoWorld):Landmark[] {
 			return !tags.includes(RESERVED_TAGS.character) && !(tags.includes('item') && go.getComponent(Pickupable))
 				&& ['tree', 'waterfall', 'boulder', 'pillar', 'building', 'room', 'bridge'].some((t) => tags.includes(t));
 		})
-		.map((go) => ({ go, at: { x: go.transform.position.x, z: go.transform.position.z } }));
-	frameLandmarks.set(world, { time: world.time, landmarks });
+		.map((go) => ({ go, at: { x: go.transform.position.x, z: go.transform.position.z }, entity: landmarkEntity(go) }));
+	foundLandmarks.set(world, { time: world.time, structure: world.structure, landmarks });
 	return landmarks;
 }
 
-function nearbyLandmarks(world:DemoWorld, character:GameObject, here?:XZ):GameObject[] {
+/** The landmarks last found near each character, with where it stood and the landmarks there were to choose from: one standing still asks again and again. */
+const nearLandmarks = new WeakMap<GameObject, { from:Landmark[]; x:number; z:number; found:Landmark[] }>();
+
+function nearbyLandmarks(world:DemoWorld, character:GameObject, here?:XZ):Landmark[] {
 	// Read once: a transform works its world position out on every read.
 	const at = character.transform.position;
 	const p = here ?? { x: at.x, z: at.z };
-	const ranked:{ go:GameObject; dist:number }[] = [];
-	for (const landmark of landmarksOf(world)) {
+	const from = landmarksOf(world);
+	const known = nearLandmarks.get(character);
+	if (known?.from === from && known.x === p.x && known.z === p.z) {
+		return known.found;
+	}
+	const ranked:{ landmark:Landmark; dist:number }[] = [];
+	for (const landmark of from) {
 		if (landmark.go === character) {
 			continue;
 		}
@@ -119,40 +132,71 @@ function nearbyLandmarks(world:DemoWorld, character:GameObject, here?:XZ):GameOb
 		if (dist > 28) {
 			continue;
 		}
-		ranked.push({ go: landmark.go, dist });
+		ranked.push({ landmark, dist });
 	}
-	return sortBy(ranked, (r) => r.dist).slice(0, 16).map((r) => r.go);
+	const found = sortBy(ranked, (r) => r.dist).slice(0, 16).map((r) => r.landmark);
+	nearLandmarks.set(character, { from, x: p.x, z: p.z, found });
+	return found;
 }
 
-/** The characters, items and places by the name a watch gives them, in world order (the last of a name wins). */
-type Scan = { characters:GameObject[]; items:GameObject[]; places:Map<string, GameObject> };
+/**
+ * A world's living characters and its items, in world order, each as the one entity every watcher is handed, and the
+ * places watches have asked after by name ({@link placeNamed}).
+ */
+interface Census {
+	characters:{ go:GameObject; entity:ExprEntity }[];
+	items:ExprEntity[];
+	places:Map<string, GameObject | undefined>;
+}
 
-/** Each world's scan for the frame it was made in: every character's kernels ask, every frame. */
-const frameScans = new WeakMap<DemoWorld, { time:number; scan:Scan }>();
+/** Each world's objects that are a body or an item, in world order, as of the `structure` they were picked at: the census is of them alone. */
+const pickedOut = new WeakMap<DemoWorld, { structure:number; objects:GameObject[] }>();
 
-function scanOf(world:DemoWorld):Scan {
-	const known = frameScans.get(world);
+function bodiesAndItems(world:DemoWorld):GameObject[] {
+	let known = pickedOut.get(world);
+	if (known?.structure !== world.structure) {
+		known = { structure: world.structure, objects: world.objects.filter((go) => go.getComponent(HumanBody) || isTaggedItem(go)) };
+		pickedOut.set(world, known);
+	}
+	return known.objects;
+}
+
+/** Each world's census for the frame it was taken in: every character's kernels ask, every frame. */
+const frameCensus = new WeakMap<DemoWorld, { time:number; census:Census }>();
+
+function censusOf(world:DemoWorld):Census {
+	const known = frameCensus.get(world);
 	if (known?.time === world.time) {
-		return known.scan;
+		return known.census;
 	}
-	const scan:Scan = { characters: [], items: [], places: new Map() };
-	for (const go of world.objects) {
-		const tags = tagsOf(go);
-		const isCharacter = tags.includes(RESERVED_TAGS.character);
-		if (isCharacter) {
-			scan.characters.push(go);
+	const census:Census = { characters: [], items: [], places: new Map() };
+	for (const go of bodiesAndItems(world)) {
+		if (isTaggedCharacter(go)) {
+			census.characters.push({ go, entity: entityOf(go) });
 		}
-		const item = tags.includes(RESERVED_TAGS.item) && !isCharacter;
-		if (item) {
-			scan.items.push(go);
-		}
-		// Places a watch may name: openable things, and every named one (`BakerStall`, `WestGate`).
-		if (['door', 'bridge', 'chest', 'building'].some((t) => tags.includes(t)) || (!item && !isCharacter && go.getComponent(Named))) {
-			scan.places.set(idOf(go), go);
+		else if (isTaggedItem(go)) {
+			census.items.push(entityOf(go));
 		}
 	}
-	frameScans.set(world, { time: world.time, scan });
-	return scan;
+	frameCensus.set(world, { time: world.time, census });
+	return census;
+}
+
+/** The tags of a thing a watch may name though it has no name of its own: what opens, and houses. */
+const PLACE_TAGS = ['door', 'bridge', 'chest', 'building'];
+
+/** Whether a watch may name `go` as a place: a named thing that is neither a living character nor an item, or one that opens or is a house. */
+function isPlace(go:GameObject):boolean {
+	if (go.getComponent(Named) && !isTaggedCharacter(go) && !isTaggedItem(go)) {
+		return true;
+	}
+	const tags = tagsOf(go);
+	return PLACE_TAGS.some((tag) => tags.includes(tag));
+}
+
+/** The place a watch names `name`: the last object so called that {@link isPlace}. Looked for once a frame for each name asked. */
+function placeNamed(world:DemoWorld, census:Census, name:string):GameObject | undefined {
+	return getOrAdd(census.places, name, () => world.knownAs(name).filter(isPlace).at(-1));
 }
 
 function lookupGo(world:DemoWorld, id:string):GameObject | undefined {
@@ -167,25 +211,27 @@ export function kernelsOf(
 	extraTags?:(go:GameObject)=>string[],
 ) {
 	// Not from the player's own watches, nor a gamemaster's (its stand-in is in no world): it builds for the player.
-	const player = world.findByID('Player');
+	const player = world.player;
 	const hidePlayer = !!character.world && !!player && player !== character && !world.npcCanSee(player);
 	const me = entityOf(character);
 	me.fields = { gold: { kind: 'number', value: coinsOf(character) } };
-	const scan = scanOf(world);
+	const census = censusOf(world);
 	const others:ExprEntity[] = [];
-	for (const go of scan.characters) {
+	for (const { go, entity } of census.characters) {
 		if (go !== character && !world.isBodiless(go) && !(hidePlayer && go === player && !alarmActive(go)) && isLiving(go)) {
-			others.push(entityOf(go, extraTags?.(go)));
+			// Its own entity only where this watcher tags it its own way: the rest are handed the census's.
+			const extra = extraTags?.(go).filter((tag) => tag && !entity.tags.includes(tag)) ?? [];
+			others.push(extra.length > 0 ? { ...entity, tags: [...entity.tags, ...extra] } : entity);
 		}
 	}
-	const items = scan.items.map((go) => entityOf(go));
+	const items = census.items;
 	const bindings:{ [name:string]:ExprVal } = {};
 	// Places and landmarks only when a watch reads them: most never do, and a big world has hundreds.
 	const lookup = (name:string):ExprVal | undefined => {
 		if (name === 'landmarks') {
-			return { kind: 'list', value: nearbyLandmarks(world, character, here).map((go) => ({ kind: 'entity' as const, value: landmarkEntity(go) })) };
+			return { kind: 'list', value: nearbyLandmarks(world, character, here).map(({ entity }) => ({ kind: 'entity' as const, value: entity })) };
 		}
-		const place = scan.places.get(name);
+		const place = placeNamed(world, census, name);
 		return place && { kind: 'entity', value: entityOf(place) };
 	};
 	if (player && !hidePlayer) {
@@ -228,6 +274,11 @@ export function kernelsOf(
 	};
 }
 
+/** `thing` opened: told to whoever makes it out by sight. */
+function tellOpened(host:GameHost, thing:string, event:Pick<MindEvent, 'kind' | 'tags' | 'remember'>):void {
+	host.arc?.pushEvent({ ...event, text: (name) => `${name(thing)} opened`, who: [thing], major: false });
+}
+
 export function scanWorld(host:GameHost):void {
 	host.world.forEachComponent(Door, (door, go) => {
 		const name = idOf(go);
@@ -237,12 +288,7 @@ export function scanWorld(host:GameHost):void {
 			return;
 		}
 		if (door.open && !was) {
-			host.arc?.pushEvent({
-				kind: 'DoorOpened',
-				text: `${name} opened`,
-				tags: ['door', name],
-				major: false,
-			});
+			tellOpened(host, name, { kind: 'DoorOpened', tags: ['door'] });
 		}
 		host.doorOpen.set(name, door.open);
 	});
@@ -254,13 +300,7 @@ export function scanWorld(host:GameHost):void {
 			return;
 		}
 		if (chest.open && !was) {
-			host.arc?.pushEvent({
-				kind: 'ChestOpened',
-				text: `${name} opened`,
-				tags: ['chest', name],
-				major: false,
-				remember: true,
-			});
+			tellOpened(host, name, { kind: 'ChestOpened', tags: ['chest'], remember: true });
 		}
 		host.chestOpen.set(name, chest.open);
 	});

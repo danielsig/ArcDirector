@@ -3,16 +3,16 @@ import * as THREE from 'three';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import { finishYMesh, makeYBuf, pushGround } from '../../render/ground-mesh';
 import { addSlabs, type Slab } from '../../render/slabs';
-import { plankMat, stoneFloorMat, stoneWallMat } from '../../render/toon';
+import { dirtMat, plankMat, stoneFloorMat, stoneWallMat } from '../../render/toon';
 import { TILE_HEIGHT } from '../../world/constants';
 import type { Tile } from '../../world/demo-chunk';
 import { PLANK_Y, STONE_Y, TERRAIN } from '../../world/terrain-kinds';
 import { quad } from '../land/land-mesh';
 import { floorRects } from '../walls/thin-wall';
 
-/** Stone paving: open ground floor that is not lawn or sand, water, stairs or boards. */
+/** Stone paving: open ground floor that is not lawn or sand, water, stairs, boards or cobbles. */
 function isFlatStone(tile:Tile):boolean {
-	return !tile.blocked && tile.def !== 'stairs' && tile.height <= 0 && !TERRAIN[tile.def].lawn && !TERRAIN[tile.def].water && tile.def !== 'plank';
+	return !tile.blocked && tile.def !== 'stairs' && tile.height <= 0 && !TERRAIN[tile.def].lawn && !TERRAIN[tile.def].water && tile.def !== 'plank' && tile.def !== 'cobble';
 }
 
 export const stoneFloorLayer:ChunkLayer = ({ group, terrain, chunk }) => {
@@ -45,5 +45,16 @@ export const plankFloorLayer:ChunkLayer = ({ group, terrain, chunk, levels }) =>
 	}
 	if (boards.v > 0) {
 		group.add(finishYMesh(boards, plankMat(), true));
+	}
+};
+
+/** Cobbled ground, in the roads' stones. */
+export const cobbleLayer:ChunkLayer = ({ group, terrain, chunk, levels }) => {
+	const stones = makeYBuf();
+	for (const { bounds } of floorRects(terrain, chunk, (tile) => tile.def === 'cobble')) {
+		pushGround(stones, quad(bounds), STONE_Y, levels);
+	}
+	if (stones.v > 0) {
+		group.add(finishYMesh(stones, dirtMat(), true));
 	}
 };

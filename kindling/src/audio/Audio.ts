@@ -5,7 +5,7 @@ import { playVoiceNote } from './instruments.js';
 import { disconnectSoon, makeNoise, patchSeconds, pitched, playLayer, startLoopLayers, varied, type LoopNodes } from './synth.js';
 import { Recording, loopBounds, placePlayhead } from './Recording.js';
 import { clamp } from '../core/math.js';
-import type { ListenerPose, Score, SfxHandle, SfxOpts, SfxPatch, Track } from './audio-types.js';
+import type { ListenerPose, Score, SfxHandle, SfxOpts, SfxPatch, Sporadic, Track } from './audio-types.js';
 
 function audioCtor():(new (opts?:AudioContextOptions)=>AudioContext) | undefined {
 	const g = globalThis as typeof globalThis & {
@@ -24,6 +24,43 @@ const START_LEAD = 0.18;
 /** True when a note should be sent to Web Audio this frame. */
 export function noteIsDue(t:number, now:number, lookahead = LOOKAHEAD):boolean {
 	return t >= now + AHEAD && t <= now + lookahead;
+}
+
+/** Meters past its `hear` a patch loop's layers keep running, so one at the edge of hearing does not stop and start. */
+const HEAR_MARGIN = 2;
+/** Most sporadic one-shots sounding at once, across every loop. */
+const MAX_SPORADIC = 10;
+
+/** Seconds to the next of a sporadic one-shot heard on average every `every` seconds: the wait of a Poisson process. */
+function sporadicWait(every:number, rand:()=>number):number {
+	return -Math.log(1 - rand()) * every;
+}
+
+/**
+ * Hands `play` each of `sporadic` due from `from` until `until` (the audio clock's seconds), and keeps in `next`, by
+ * index, when each is due after. One due before `from` (the clock ran on without it) is drawn afresh from `from`, so a
+ * stall plays no backlog.
+ */
+export function planSporadic(
+	sporadic:readonly Sporadic[],
+	next:number[],
+	from:number,
+	until:number,
+	rand:()=>number,
+	play:(patch:SfxPatch, at:number)=>void,
+):void {
+	for (let i = 0; i < sporadic.length; i++) {
+		const { patch, every } = sporadic[i]!;
+		let at = next[i] ?? from + sporadicWait(every, rand);
+		if (at < from) {
+			at = from + sporadicWait(every, rand);
+		}
+		while (at <= until) {
+			play(patch, at);
+			at += sporadicWait(every, rand);
+		}
+		next[i] = at;
+	}
 }
 
 type Bounds = ReturnType<typeof loopBounds>;
@@ -62,7 +99,12 @@ type LoopVoice = {
 	src:LoopSrc;
 	panner:PannerNode;
 	dist:GainNode;
+	/** A patch's layers, running while it is within hearing. */
 	voice:LoopNodes | undefined;
+	/** Where a patch's layers and one-shots play into: its filters, else its panner. */
+	layerDest:AudioNode | undefined;
+	/** When each of a patch's `sporadic` one-shots is next due (audio clock seconds). */
+	sporadicNext:number[];
 	local:AudioNode | undefined;
 	/** Per-voice insert, when that voice lists filters. Otherwise notes use `local`. */
 	voiceDest:AudioNode[] | undefined;
@@ -130,6 +172,8 @@ export class Audio {
 	private _loopNoise:AudioBuffer | undefined;
 	private _pendingSfx:{ patch:SfxPatch; opts:SfxOpts } | undefined;
 	private _pump = 0;
+	/** When each sporadic one-shot sounding ends (audio clock seconds). */
+	private _sporadicEnds:number[] = [];
 
 	private readonly _loops = new Map<string, LoopVoice>();
 	private readonly _pendingLoops = new Map<string, { src:LoopSrc; opts:SfxOpts }>();
@@ -546,15 +590,9 @@ export class Audio {
 			loop.dist.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.05);
 		}
 		loop.voice?.stop(when);
-		if (!loop.voice) {
-			try {
-				loop.local?.disconnect();
-				loop.panner.disconnect();
-				loop.dist.disconnect();
-			}
-			catch {
-				// already gone
-			}
+		if (ctx) {
+			// Once faded out.
+			disconnectSoon(loop.local ? [loop.local, loop.panner, loop.dist] : [loop.panner, loop.dist], when, ctx, 0.3);
 		}
 	}
 
@@ -996,7 +1034,7 @@ export class Audio {
 		dist.gain.value = 0.0001;
 		panner.connect(dist);
 		dist.connect(bus);
-		let voice:LoopNodes | undefined;
+		let layerDest:AudioNode | undefined;
 		let local:AudioNode | undefined;
 		let voiceDest:AudioNode[] | undefined;
 		let release = ():void => {};
@@ -1025,18 +1063,14 @@ export class Audio {
 			}
 		}
 		else {
-			const noise = this._loopNoise ?? this._noise;
-			if (!noise) {
-				return;
-			}
-			let layerDest:AudioNode = panner;
+			// Its layers start once it is within hearing (`soundPatchLoop`).
+			layerDest = panner;
 			if (spec.src.filters && spec.src.filters.length > 0) {
 				const chain = createFilterChain(ctx, spec.src.filters);
 				chain.output.connect(panner);
 				layerDest = chain.input;
 				release = chain.disconnect;
 			}
-			voice = startLoopLayers(ctx, layerDest, noise, spec.src.layers, spec.src.gain ?? 1);
 		}
 		const loop:LoopVoice = {
 			x: spec.opts.x ?? 0,
@@ -1048,7 +1082,9 @@ export class Audio {
 			src: spec.src,
 			panner,
 			dist,
-			voice,
+			voice: undefined,
+			layerDest,
+			sporadicNext: [],
 			local,
 			voiceDest,
 			release,
@@ -1105,6 +1141,53 @@ export class Audio {
 			placePanner(loop.panner, at.x, at.y, at.z, now, true);
 			loop.panner.maxDistance = Math.max(2, loop.hear);
 			loop.dist.gain.setTargetAtTime(Math.max(0.0001, gain), now, 0.08);
+			if (!isScore(loop.src)) {
+				this.soundPatchLoop(ctx, loop, loop.src, dist);
+			}
+		}
+	}
+
+	/**
+	 * Runs a patch loop's layers while it is within hearing and stops them a little past it, so loops far off cost
+	 * nothing, and plays its sporadic one-shots while it is heard.
+	 */
+	private soundPatchLoop(ctx:AudioContext, loop:LoopVoice, patch:SfxPatch, dist:number):void {
+		const dest = loop.layerDest;
+		const noise = this._loopNoise ?? this._noise;
+		if (!dest || !noise) {
+			return;
+		}
+		const now = ctx.currentTime;
+		const isHeard = dist <= loop.hear;
+		if (!loop.voice && isHeard) {
+			loop.voice = startLoopLayers(ctx, dest, noise, patch.layers, patch.gain ?? 1);
+		}
+		else if (loop.voice && dist > loop.hear + HEAR_MARGIN) {
+			loop.voice.stop(now + 0.3);
+			loop.voice = undefined;
+		}
+		if (patch.sporadic) {
+			planSporadic(patch.sporadic, loop.sporadicNext, now + AHEAD, now + LOOKAHEAD, Math.random, (once, at) => {
+				if (isHeard) {
+					this.playSporadic(ctx, dest, once, at, patch.gain ?? 1);
+				}
+			});
+		}
+	}
+
+	/** One of a loop's sporadic one-shots at `at` into `dest`, `gain` loud, unless as many as may sound already do. */
+	private playSporadic(ctx:AudioContext, dest:AudioNode, patch:SfxPatch, at:number, gain:number):void {
+		const noise = this._noise;
+		const now = ctx.currentTime;
+		this._sporadicEnds = this._sporadicEnds.filter((end) => end > now);
+		if (!noise || this._sporadicEnds.length >= MAX_SPORADIC) {
+			return;
+		}
+		const take = varied(patch);
+		this._sporadicEnds.push(at + patchSeconds(take));
+		const g = (take.gain ?? 1) * gain;
+		for (const layer of take.layers) {
+			playLayer(ctx, dest, noise, layer, at, { gain: g });
 		}
 	}
 

@@ -1,6 +1,6 @@
 import type { NamingText } from '../character/text-with-ids.js';
 import type { ArcResult } from '../arc/arc-types.js';
-import { blockedReason, findRoute, noWayTo, pointGoal, type Route, type RouteGoal } from './route.js';
+import { blockedReason, createAt, noWayTo, pointGoal, searchRoute, stepCosts, type Blocked, type Route, type RouteGoal } from './route.js';
 import { Medium, type HostWorld, type Vec } from './world-types.js';
 import { groundAxes, rightOf } from './axes.js';
 import { axesOf, clarityOf, reachTo } from './lookup.js';
@@ -62,6 +62,10 @@ type Errand = {
 	dest:MoveDest;
 	opts:MoveOpts;
 	route?:Route;
+	/** What each step of its route cost as it was planned ({@link stepCosts}). */
+	costs?:number[];
+	/** The search for its route while it is under way, with where it set out from and what it was planned for. */
+	search?:{ run:Generator<undefined, Route | Blocked, undefined>; from:Vec; dest?:Vec; toPlace:boolean };
 	next:number;
 	/** Where the target stood at the last plan. */
 	plannedTo?:Vec;
@@ -103,6 +107,12 @@ type Place = { point:Vec; waiting:boolean; front?:Errand['front'] };
 const CHECK_EVERY = 0.25;
 const REPLAN_EVERY = 2;
 /**
+ * Points all route searches together may settle in a game second, and at least in one tick: a longer search goes on at
+ * the next tick, its character standing by, so no tick waits on a long way being found.
+ */
+const SEARCH_RATE = 8000;
+const SEARCH_STEPS = 128;
+/**
  * A target may move this share of the way still to go before its route is planned again: walking the old one still
  * closes on it, and the nearer it gets, the smaller a move that counts.
  */
@@ -141,6 +151,9 @@ export class Mover {
 	private readonly _settled = new Map<string, Map<string, { ring:number; index:number }>>();
 	/** Which way each lined-up target faces, by target: set when its line forms, so it does not swing as the target turns. */
 	private readonly _lineFacings = new Map<string, Vec>();
+	/** Points route searches may still settle this tick ({@link SEARCH_RATE}), and the game time of the tick before. */
+	private _searchLeft = SEARCH_STEPS;
+	private _tickedAt:number | undefined;
 
 	constructor(
 		private readonly _world:HostWorld<unknown> | undefined,
@@ -210,6 +223,9 @@ export class Mover {
 	}
 
 	public tick():void {
+		const now = this._now();
+		this._searchLeft = Math.max(SEARCH_STEPS, Math.round(SEARCH_RATE * (now - (this._tickedAt ?? now))));
+		this._tickedAt = now;
 		const lined = new Set([...this._errands.values()].flatMap((e) => (e.crowd === 'line' && 'target' in e.dest ? [e.dest.target] : [])));
 		for (const target of this._lineFacings.keys()) {
 			if (!lined.has(target)) {
@@ -274,12 +290,22 @@ export class Mover {
 		const toward = place?.point ?? dest;
 		const target = 'target' in e.dest ? e.dest.target : undefined;
 		const moved = target !== undefined && e.plannedTo && toward && distance(toward, e.plannedTo) > Math.max(place ? this._spacing() / 2 : within, distance(me, toward) * KEEP_ROUTE);
-		const stale = !('point' in e.dest) && now - e.plannedAt >= REPLAN_EVERY;
+		const due = !('point' in e.dest) && now - e.plannedAt >= REPLAN_EVERY;
+		// The way to a target that stands where it stood is searched again only once a step ahead has closed or grown dearer.
+		const kept = due && target !== undefined && !e.noWay && !!toward && !!e.plannedTo && distance(toward, e.plannedTo) < 1e-6 && this.holds(e, character);
+		if (kept) {
+			e.plannedAt = now;
+		}
+		const stale = due && !kept;
 		if (!e.route && now < e.retryAt) {
 			return undefined;
 		}
-		if (!e.route || moved || stale || !!place !== e.toPlace || this.isStuck(e, now)) {
+		if (e.search || !e.route || moved || stale || !!place !== e.toPlace || this.isStuck(e, now)) {
 			const failed = this.plan(e, character, me, place ? pointGoal(place.point) : goal, toward, !!place);
+			if (e.search) {
+				world.routes!.stop(character);
+				return undefined;
+			}
 			// No way round to the line's back: the first walks to the spot as it can.
 			if (failed && e.front === 'joining') {
 				e.front = 'walking';
@@ -350,7 +376,7 @@ export class Mover {
 			return { status: 'failed', verb: e.verb, reason: (name) => `${name(target)} ${world.hasFallen?.(target) ? 'has fallen' : 'is gone'}` };
 		}
 		const within = e.opts.within ?? reachTo(world, character, found, e.opts.using);
-		return { goal: pointGoal(pose.point, within), dest: pose.point, facing: pose.facing, size: pose.size, within };
+		return { goal: pointGoal(pose.point, within, pose.size), dest: pose.point, facing: pose.facing, size: pose.size, within };
 	}
 
 	/** Where its crowd puts `id` on the way to `dest`, a line's serving spot `ahead` by default; none to go straight in. */
@@ -499,18 +525,42 @@ export class Mover {
 		return true;
 	}
 
-	/** New route to `goal`. A result means there is none. */
-	private plan(e:Errand, character:unknown, me:Vec, goal:RouteGoal, dest:Vec | undefined, toPlace:boolean):ArcResult | undefined {
-		if (e.stuck >= STUCK_TRIES) {
-			return { status: 'failed', verb: e.verb, reason: 'stuck' };
+	/** Whether its route still stands past the point it heads for: no step from there on has closed or grown dearer since it was planned. */
+	private holds(e:Errand, character:unknown):boolean {
+		const points = e.route?.points;
+		if (!points || !e.costs || e.next >= points.length) {
+			return false;
 		}
-		const route = findRoute(this._world!.routes!, character, me, goal);
+		const ahead = stepCosts(this._world!.routes!, character, points[e.next], points.slice(e.next + 1));
+		return ahead.every((cost, i) => cost <= e.costs![e.next + 1 + i] + 1e-9);
+	}
+
+	/**
+	 * New route to `goal`: its search starts, or goes on from the tick before, for as many points as this tick has left
+	 * ({@link SEARCH_RATE}). While `e.search` stays, it is not done. A result means there is no way.
+	 */
+	private plan(e:Errand, character:unknown, me:Vec, goal:RouteGoal, dest:Vec | undefined, toPlace:boolean):ArcResult | undefined {
+		const routes = this._world!.routes!;
+		if (!e.search) {
+			if (e.stuck >= STUCK_TRIES) {
+				return { status: 'failed', verb: e.verb, reason: 'stuck' };
+			}
+			e.search = { run: searchRoute(routes, character, me, goal), from: me, dest, toPlace };
+			e.route = undefined;
+			e.costs = undefined;
+			e.noWay = undefined;
+		}
+		const route = this.searchOn(e.search.run);
+		if (!route) {
+			return undefined;
+		}
+		const from = e.search.from;
+		[dest, toPlace] = [e.search.dest, e.search.toPlace];
+		e.search = undefined;
 		e.plannedAt = this._now();
 		e.plannedTo = dest;
 		e.toPlace = toPlace;
 		e.next = 0;
-		e.route = undefined;
-		e.noWay = undefined;
 		if ('blockers' in route) {
 			const why = route.blockers.length > 0 ? blockedReason(route) : '';
 			const target = 'target' in e.dest ? e.dest.target : undefined;
@@ -518,13 +568,26 @@ export class Mover {
 			const by = route.blockers.flatMap((b) => (b.by ? [b.by] : []));
 			const failed:ArcResult = { status: 'failed', verb: e.verb, reason, unreachable: target, ...by.length > 0 ? { blockedBy: by } : {} };
 			// It still goes as near as it can when it sees where it heads from there, and fails there.
-			if (dest && !toPlace && !e.opts.sticky && clarityOf(this._world!, Medium.Light, route.nearest.points.at(-1) ?? me, dest) > 0) {
+			if (dest && !toPlace && !e.opts.sticky && clarityOf(this._world!, Medium.Light, route.nearest.points.at(-1) ?? from, dest) > 0) {
 				[e.route, e.noWay] = [route.nearest, failed];
 				return undefined;
 			}
 			return failed;
 		}
 		e.route = route;
+		e.costs = stepCosts(routes, character, createAt(routes, from), route.points);
+		return undefined;
+	}
+
+	/** Goes on with `search` for as many points as this tick has left: what it found, once done. */
+	private searchOn(search:Generator<undefined, Route | Blocked, undefined>):Route | Blocked | undefined {
+		while (this._searchLeft > 0) {
+			this._searchLeft -= 1;
+			const step = search.next();
+			if (step.done) {
+				return step.value;
+			}
+		}
 		return undefined;
 	}
 }

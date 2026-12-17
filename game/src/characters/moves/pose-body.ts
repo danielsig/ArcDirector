@@ -20,8 +20,8 @@ export type PoseBody = {
 	now:()=>number;
 	/** Shifts the model `offset` (world, flat) from where the character stands; `null` puts it back. */
 	step:(root:THREE.Object3D, offset:THREE.Vector3 | null)=>void;
-	/** Whether any move is `busy`. */
-	movesBusy:()=>boolean;
+	/** Whether any move but `except` is `busy`. */
+	movesBusy:(except?:PoseMove<unknown>)=>boolean;
 };
 
 /**

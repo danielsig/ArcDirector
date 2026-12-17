@@ -27,7 +27,7 @@ export type { TalkSense } from './mind/talk.js';
 export type { ExprEntity, ExprVal, NativeFn } from './expr/index.js';
 
 // Specs: who the characters are, and what they may do.
-export type { CharacterSpec, CollectiveSpec, GamemasterSpec, ItemRequirement, Requirement, RunnerSpec, StandingChoice, VerbRequirement } from './director/director-types.js';
+export type { CharacterSpec, CollectiveSpec, GamemasterSpec, ItemRequirement, Requirement, Routine, RunnerSpec, VerbRequirement } from './director/director-types.js';
 export type { Goal, Kit, KitSource } from './character/character-types.js';
 export type { LawSpec } from './arc/laws.js';
 export type { RegionSpec } from './director/RegionsFeature.js';
