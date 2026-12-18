@@ -1673,12 +1673,12 @@ describe('ownership', () => {
 		const grid = town();
 		const theirs = await run(grid, 'give(item=Hut, to=Mira)', { kit: ['give', 'wait'], before: (d) => d.withNames((observer, target) => (target.id === 'Bo' ? 'Fisher' : target.id)) });
 		const ann = theirs.director.character('Ann')!;
-		assert.equal(showNamingText(ann.lastResult?.reason ?? '', (id) => ann.mind!.nameOf(id)), 'Hut is Fisher\'s, not yours');
+		assert.equal(showNamingText(ann.lastResult?.reason ?? '', (id) => ann.mind!.nameOf(id)), 'cannot give Hut to Mira: Hut is Fisher\'s, not yours');
 		assert.equal(grid.owner.get('Hut'), 'Bo');
 		theirs.director.dispose();
 		grid.refuse = (move) => (move.thing === 'Cottage' ? 'only at the town hall' : undefined);
 		const ruled = await run(grid, 'give(item=Cottage, to=Mira)', { kit: ['give', 'wait'] });
-		assert.deepEqual([reason(ruled.director), grid.owner.get('Cottage')], ['only at the town hall', 'Ann']);
+		assert.deepEqual([reason(ruled.director), grid.owner.get('Cottage')], ['cannot give Cottage to Mira: only at the town hall', 'Ann']);
 		ruled.director.dispose();
 	});
 

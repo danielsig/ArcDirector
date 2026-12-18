@@ -440,9 +440,11 @@ export function worldVerbs<TEntity>(on:On<TEntity>):Handlers<TEntity> {
 			const { thing } = hand[0];
 			// A thing nobody carries (a house) is given where it stands, by its owner changing: no walk, no hand-over.
 			const owned = byOwner(call, call.runner.id, [thing]);
+			const what = call.args.quantity ? bundleText({ [called(call, hand[0])]: call.args.quantity }) : called(call, hand[0]);
 			const refused = owned.refused ?? checkDeal(director, hand);
 			if (refused) {
-				return fail('give', refused);
+				// Said with which way it moves, so a mind that meant to be paid reads that it was the one giving.
+				return fail('give', (name) => `cannot give ${what} to ${name(to)}: ${showNamingText(refused, name)}`);
 			}
 			const near = owned.apart ? undefined : await goTo(call, to);
 			if (near && near.status !== 'ok') {
@@ -458,7 +460,7 @@ export function worldVerbs<TEntity>(on:On<TEntity>):Handlers<TEntity> {
 			}
 			const pays = isCurrency(thing, director.mindDefaults.currency);
 			ledger((who) => `${who(call.runner.id)} ${pays ? 'paid' : 'gave'} ${bundleText({ [thing]: call.args.quantity ?? 1 })} to ${who(to)}.`, [pays ? 'pay' : 'give', thing]);
-			return outcome('give', { ok: true, reason: (name) => `${pays ? 'paid' : 'gave'} ${call.args.quantity ? bundleText({ [called(call, hand[0])]: call.args.quantity }) : called(call, hand[0])} to ${name(to)}` });
+			return outcome('give', { ok: true, reason: (name) => `${pays ? 'paid' : 'gave'} ${what} to ${name(to)}` });
 		},
 		use: async (call:Call<TEntity, 'use'>) => {
 			const { item } = call.args;

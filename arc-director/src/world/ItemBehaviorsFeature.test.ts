@@ -353,7 +353,7 @@ describe('ItemBehaviorsFeature', () => {
 		}, {}, bags);
 		const reason = (result:ArcResult):string => showNamingText(result.reason ?? '');
 		assert.equal(reason(await run('Mira', 'drop(CursedSword)')), 'CursedSword will not leave Mira');
-		assert.equal(reason(await run('Mira', 'give(CursedSword, to=Bram)')), 'CursedSword will not leave Mira');
+		assert.equal(reason(await run('Mira', 'give(CursedSword, to=Bram)')), 'cannot give CursedSword to Bram: CursedSword will not leave Mira');
 		const steal = (thing:string) => showNamingText(checkDeal(director, [{ verb: 'steal', thing, from: 'Mira', to: 'Bram' }]) ?? '');
 		assert.throws(() => checkDeal(director, [{ verb: 'steal', kind: TransferKind.Make, thing: 'BoundRing', from: 'Mira', to: 'Bram' }]), /make transfer of BoundRing with from/, 'a move whose ends do not fit its kind');
 		assert.equal(steal('CursedSword'), 'CursedSword will not leave Mira');

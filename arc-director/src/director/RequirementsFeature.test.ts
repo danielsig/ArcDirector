@@ -68,7 +68,7 @@ describe('RequirementsFeature', () => {
 		const { run, bags } = await hall([{ item: 'Excalibur', condition: 'me is "knight"', reason: 'only a knight holds it' }]);
 		assert.equal(reason(await run('Mira', 'pick_up(Excalibur, from=Stone)')), 'only a knight holds it');
 		assert.equal((await run('Bram', 'pick_up(Excalibur, from=Stone)')).status, 'ok');
-		assert.equal(reason(await run('Bram', 'give(Excalibur, to=Mira)')), 'only a knight holds it');
+		assert.equal(reason(await run('Bram', 'give(Excalibur, to=Mira)')), 'cannot give Excalibur to Mira: only a knight holds it');
 		assert.deepEqual(bags.Bram, { Excalibur: 1 });
 	});
 });
