@@ -268,9 +268,10 @@ export class World {
 	/**
 	 * What `body` would run into standing at `x`, `z`: a solid collider that never moves (no `Rigidbody`), else
 	 * `'terrain'` (a blocked tile's solids, or ground it cannot step to `from` where it is), else nothing. The same
-	 * tests physics pushes bodies out with, so routes planned with it are ones bodies can walk; bodies slide around a
-	 * cylinder, so it stops one only over its middle. With no `body`, what stands at the point itself. Objects are where the last
-	 * `reindex` found them.
+	 * tests physics pushes bodies out with, so routes planned with it are ones bodies can walk; a cylinder stops a body
+	 * standing over its middle, and one stepping `from` somewhere where its middle or a side square on would meet the
+	 * axis, and one whose corner only brushes it slides round. With no `body`, what stands at the point itself. Objects
+	 * are where the last `reindex` found them.
 	 */
 	public blocker(body:GameObject | undefined, x:number, z:number, opts?:BlockerOpts):GameObject | 'terrain' | undefined {
 		return blockerAt(this, body, x, z, opts);

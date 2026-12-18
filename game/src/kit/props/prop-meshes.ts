@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { bevelBox, blob, create, lathe, meshReady, tube, type ProfilePoint } from '@arc-director/kindling';
 import { getOrAdd, range } from 'arc-director/utils';
 import { PALETTE, thatchMat, toon } from '../../render/toon';
-import { BAR_STOOL_FOOTREST, BROOM_LEAN, CART_FLOOR, HAND_CART_FLOOR, PROP_TOP, TABLE_TOP, type PropID } from './dressing-plan';
+import { BAR_STOOL_FOOTREST, BROOM_LEAN, CART_FLOOR, HAND_CART_FLOOR, HANGS_OVER, PROP_TOP, TABLE_TOP, type PropID } from './dressing-plan';
 import { WINDOW } from '../walls/thin-wall';
 import { HOUSE_WALL_HEIGHT } from '../../world/constants';
 
@@ -1236,7 +1236,7 @@ function candles():PropPart[] {
 }
 
 /** A lantern hung over a table on a chain from the ceiling: its lantern hangs `LANTERN_HANG` over the table top, which it stands on. */
-const LANTERN_HANG = 0.75;
+const LANTERN_HANG = HANGS_OVER.hangingLantern ?? 0;
 const lanternChain = keep(tube([{ x: 0, y: LANTERN_HANG + 0.3, z: 0 }, { x: 0, y: HOUSE_WALL_HEIGHT - TABLE_TOP, z: 0 }], 0.008, 4));
 
 function hangingLantern():PropPart[] {

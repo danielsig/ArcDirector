@@ -106,9 +106,8 @@ export const TOWNSFOLK:readonly Townsman[] = [
 			say("Crisp apples, and greens from the west bank!")`,
 	},
 	{
-		id: 'Tam', role: 'Greengrocer\'s father', of: 'Traders', home: 'GrocerHouse', post: 'Fountain', model: 'Robe', cell: [57, 33],
-		day: `go_to(Fountain)
-			emote(sit_down, target=Fountain)
+		id: 'Tam', role: 'Greengrocer\'s father', of: 'Traders', home: 'GrocerHouse', post: 'Fountain', model: 'Robe', cell: [57, 33], dye: { robe: 0x4e5a34 },
+		day: `sit(FountainBench)
 			wait(seconds=120)
 			offer(to=Maud, give={"gold":3}, get={"Apple":1})
 			use(item=Apple)
@@ -160,7 +159,7 @@ export const TOWNSFOLK:readonly Townsman[] = [
 			wait(seconds=50)`,
 	},
 	{
-		id: 'Mabel', role: 'Gossip', of: 'Fieldfolk', home: 'WashCottage', post: 'StagTavern', model: 'VillagerFemale', cell: [71, 20], dye: { skirt: 0x7a4a8a },
+		id: 'Mabel', role: 'Gossip', of: 'Fieldfolk', home: 'WashCottage', post: 'StagTavern', model: 'VillagerFemale', cell: [71, 20], dye: { skirt: 0x8a5a4a },
 		stock: [{ defID: 'ale', count: 6 }],
 		day: `sit()
 			wait(seconds=25)
@@ -171,7 +170,7 @@ export const TOWNSFOLK:readonly Townsman[] = [
 			wait(seconds=60)`,
 	},
 	{
-		id: 'Aldous', role: 'Reeve', of: 'Traders', home: 'GuildHouse', post: 'Fountain', model: 'Robe', cell: [58, 31],
+		id: 'Aldous', role: 'Reeve', of: 'Traders', home: 'GuildHouse', post: 'Fountain', model: 'Robe', cell: [58, 31], dye: { robe: 0x34465e },
 		day: `go_to(Fountain)
 			wait(seconds=30)
 			go_to(AleStall)
@@ -186,7 +185,7 @@ export const TOWNSFOLK:readonly Townsman[] = [
 			wait(seconds=30)`,
 	},
 	{
-		id: 'Wynne', role: 'Watchwoman', of: 'Traders', home: 'GuildHouse', post: 'Bridge', model: 'KnightFemale', cell: [50, 44], equip: SWORD,
+		id: 'Wynne', role: 'Watchwoman', of: 'Traders', home: 'GuildHouse', post: 'Bridge', model: 'KnightFemale', cell: [50, 44], equip: SWORD, dye: { armor: 0x464852 },
 		day: `go_to(Bridge)
 			wait(seconds=30)
 			go_to(BridgeGate)
@@ -198,9 +197,9 @@ export const TOWNSFOLK:readonly Townsman[] = [
 	},
 	{
 		id: 'Godric', role: 'Cooper and chandler', of: 'Traders', home: 'CooperHouse', post: 'CooperStall', model: 'VillagerMale', cell: [67, 40], dye: { shirt: 0xc9a54a }, stall: '4',
-		wares: [{ defID: 'candle', ask: 2 }, { defID: 'jug', ask: 7 }],
+		wares: [{ defID: 'candle', ask: 2 }, { defID: 'wooden_torch', ask: 4 }, { defID: 'jug', ask: 7 }],
 		day: `wait(seconds=180)
-			say("Candles for the road, and good jugs!")`,
+			say("Candles and torches for the road, and good jugs!")`,
 	},
 	{
 		id: 'Edith', role: 'Cooper\'s wife', of: 'Traders', home: 'CooperHouse', post: 'CooperHouse', model: 'VillagerFemale', cell: [71, 41], dye: { skirt: 0x8a7a4a },
@@ -354,7 +353,7 @@ export const TOWNSFOLK:readonly Townsman[] = [
 			wait(seconds=60)`,
 	},
 	{
-		id: 'Marta', role: 'Yeoman\'s wife', of: 'Fieldfolk', home: 'Farmstead', post: 'GreenStall', model: 'VillagerFemale', cell: [20, 23], dye: { skirt: 0x6a2a4a },
+		id: 'Marta', role: 'Yeoman\'s wife', of: 'Fieldfolk', home: 'Farmstead', post: 'GreenStall', model: 'VillagerFemale', cell: [20, 23], dye: { skirt: 0x6a2a2a },
 		stock: [{ defID: 'apple', count: 20 }],
 		day: `give(item=Apple, to=Maud, quantity=4)
 			offer(to=Hilda, give={"gold":2}, get={"Bun":1})
@@ -362,7 +361,7 @@ export const TOWNSFOLK:readonly Townsman[] = [
 			wait(seconds=90)`,
 	},
 	{
-		id: 'Odo', role: 'Beekeeper', of: 'Fieldfolk', home: 'BeeCottage', post: 'Beehives', model: 'Robe', cell: [10, 16],
+		id: 'Odo', role: 'Beekeeper', of: 'Fieldfolk', home: 'BeeCottage', post: 'Beehives', model: 'Robe', cell: [10, 16], dye: { robe: 0x8a6a3a },
 		day: `go_to(Beehives)
 			emote(crouch, target=Beehives)
 			wait(seconds=70)

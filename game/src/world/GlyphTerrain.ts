@@ -1,7 +1,8 @@
 import { gridKey, inBounds, Terrain, type Bounds, type Cover, type Side, type TerrainSample, type TileCoord } from '@arc-director/kindling';
 import type { Surface } from '../kit/land/land';
-import { syncFurniture } from '../kit/furniture/furniture';
+import { clearOfForearms, syncFurniture } from '../kit/furniture/furniture';
 import { roomProps, type Refurnishing } from '../kit/houses/furnishings';
+import { stallSeating } from '../kit/stall/stall';
 import { roadCover, roadLines, type RoadLine } from '../kit/houses/roads';
 import { syncCandlelight, syncDressingColliders, syncDressingFlies } from '../kit/props/dressing-colliders';
 import { planProps, propKey, type DressingProp } from '../kit/props/dressing-plan';
@@ -101,7 +102,7 @@ export class GlyphTerrain extends Terrain<Surface> {
 		const revision = this.revision();
 		if (this._plan?.revision !== revision) {
 			const roads = roadLines(this);
-			const props = [...roomProps(this), ...planProps(this)].filter((spot) => !this._removedProps.has(propKey(spot))).concat(this._addedProps);
+			const props = clearOfForearms([...roomProps(this), ...planProps(this)], stallSeating(this)).filter((spot) => !this._removedProps.has(propKey(spot))).concat(this._addedProps);
 			this._plan = { revision, roads, road: roadCover(this, roads), props };
 		}
 		return this._plan;

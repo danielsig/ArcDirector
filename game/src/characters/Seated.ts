@@ -50,6 +50,8 @@ const HANDS_IN = 0.45;
 const TABLE_LEAN = 0.7;
 /** How fast the forearms go to the table and off it (per second). */
 const ARMS_EASE = 4;
+/** How far in from its table's edge (m) what a sitter puts down stands. */
+const SET_DOWN_IN = 0.2;
 /** In a bed (meters from its middle, along it toward the pillow): where someone on the edge sits out from the middle, where a sleeper's neck lies and how high, where its ankles and hands come to rest, and how high its legs swing up over the frame on the way. */
 const EDGE = 0.25;
 const NECK_ALONG = 0.36;
@@ -193,6 +195,18 @@ export class Seated extends Component {
 	/** Where `hand`'s forearm lies on its {@link table} this frame: the elbow and the wrist (world). */
 	public forearmOn(hand:Hand):{ readonly elbow:THREE.Vector3; readonly wrist:THREE.Vector3 } {
 		return this._forearms[hand];
+	}
+
+	/** Where what it puts down from its hands stands: on its {@link table}, before its place; none away from a table. */
+	public setDownSpot():THREE.Vector3 | undefined {
+		const table = this.table;
+		const at = this.furniture()?.placeAt(this.place);
+		if (!table || !at) {
+			return undefined;
+		}
+		const ahead = yawToForward(table.yaw);
+		const reach = table.edge + SET_DOWN_IN;
+		return new THREE.Vector3(at.x + ahead.x * reach, table.top, at.z + ahead.z * reach);
 	}
 
 	public get asleep():boolean {

@@ -73,18 +73,19 @@ export class PlayerInput extends Component {
 			return;
 		}
 		const input = world.input;
+		const arrows = !world.chatTakesArrows;
 		let wishX = input.stickX;
 		let wishZ = input.stickY;
-		if (input.key('KeyW') || input.key('ArrowUp')) {
+		if (input.key('KeyW') || (arrows && input.key('ArrowUp'))) {
 			wishZ += 1;
 		}
-		if (input.key('KeyS') || input.key('ArrowDown')) {
+		if (input.key('KeyS') || (arrows && input.key('ArrowDown'))) {
 			wishZ -= 1;
 		}
-		if (input.key('KeyD') || input.key('ArrowRight')) {
+		if (input.key('KeyD') || (arrows && input.key('ArrowRight'))) {
 			wishX += 1;
 		}
-		if (input.key('KeyA') || input.key('ArrowLeft')) {
+		if (input.key('KeyA') || (arrows && input.key('ArrowLeft'))) {
 			wishX -= 1;
 		}
 		const len = Math.hypot(wishX, wishZ);

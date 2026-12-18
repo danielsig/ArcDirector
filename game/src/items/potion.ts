@@ -3,7 +3,7 @@ import type { GameObject } from '@arc-director/kindling';
 import { REMAINING, type ItemBehavior } from 'arc-director';
 import { Light } from '../engine/components';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
-import { DRINKS, ITEM_DEFS } from './defs';
+import { POTIONS, ITEM_DEFS } from './defs';
 import { fillFlask, fillHeight } from './goods';
 import { itemID } from './instance';
 import { Item } from './item-components';
@@ -26,7 +26,7 @@ const GLOW_RANGE = 1;
 export function draughtBehaviors():{ readonly [type:string]:ItemBehavior } {
 	return Object.fromEntries(Object.values(ITEM_DEFS).filter((def) => def.components.Potion).map((def) => [itemID(def), {
 		effects: { 'use.item': { arc: 'use(item)', consumes: SIP } },
-		help: `use: ${DRINKS[def.components.Consumable!.effect]}`,
+		help: `use: ${POTIONS[def.components.Consumable!.effect]}`,
 	}]));
 }
 

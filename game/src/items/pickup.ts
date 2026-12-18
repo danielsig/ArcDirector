@@ -10,6 +10,7 @@ import { instantiateDef, isBackpack, itemID, type ItemInstance } from './instanc
 import { captureItem, spawnWorldItem } from '../world/spawn-item';
 import { cueAt } from '../audio/cue';
 import { entityPoint, type Thing } from '../kit/thing';
+import { Seated } from '../characters/Seated';
 
 export const PICKUP_RANGE = 1.7;
 export const USE_RANGE = 2.2;
@@ -81,8 +82,9 @@ const DROP_AHEAD = 0.7;
 const DROP_ROOM = 0.5;
 
 /**
- * Lays `item` on the ground by `character`, where it can be seen and picked up: before it, else the nearest of its
- * sides and back clear of anything solid by {@link DROP_ROOM} (a tree or rock it works faces it), else at its feet.
+ * Lays `item` by `character`, where it can be seen and picked up: on the table it sits at ({@link Seated.setDownSpot}),
+ * else on the ground before it, else the nearest of its sides and back clear of anything solid by {@link DROP_ROOM} (a
+ * tree or rock it works faces it), else at its feet.
  */
 export function dropItem(character:GameObject, item:ItemInstance):void {
 	const world = character.world;
@@ -91,10 +93,13 @@ export function dropItem(character:GameObject, item:ItemInstance):void {
 	}
 	const p = character.transform.position;
 	const isClear = (x:number, z:number):boolean => !world.blocker(undefined, x, z) && range(8).map((i) => i * Math.PI / 4).every((a) => !world.blocker(undefined, x + Math.cos(a) * DROP_ROOM, z + Math.sin(a) * DROP_ROOM));
-	const spot = [0, 1, -1, 2, -2, 3, -3, 4].map((turn) => yawToForward(character.transform.yaw + turn * Math.PI / 4))
-		.map((dir) => ({ x: p.x + dir.x * DROP_AHEAD, z: p.z + dir.z * DROP_AHEAD }))
-		.find(({ x, z }) => isClear(x, z)) ?? p;
-	spawnWorldItem(world, item, spot.x, p.y, spot.z);
+	const spot = character.getComponent(Seated)?.setDownSpot() ?? {
+		...[0, 1, -1, 2, -2, 3, -3, 4].map((turn) => yawToForward(character.transform.yaw + turn * Math.PI / 4))
+			.map((dir) => ({ x: p.x + dir.x * DROP_AHEAD, z: p.z + dir.z * DROP_AHEAD }))
+			.find(({ x, z }) => isClear(x, z)) ?? p,
+		y: p.y,
+	};
+	spawnWorldItem(world, item, spot.x, spot.y, spot.z);
 	cueAt(world, 'drop', character);
 }
 

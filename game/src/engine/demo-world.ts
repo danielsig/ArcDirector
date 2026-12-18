@@ -68,6 +68,8 @@ export class DemoWorld extends World {
 	/** Frame history for the stats overlay and `render_stats`. */
 	public readonly perf = new PerfHistory();
 	public sayOpen = false;
+	/** The chat window is open with no say box under it: the arrow keys step through it, and the player walks by WASD alone. */
+	public chatTakesArrows = false;
 	/** A blow landed, was blocked or went wide (`wound`, `miss`). The host tells the minds, and takes a fallen body off the director. */
 	public struck:(blow:Struck)=>void = () => undefined;
 	/** The quests pinned to board `id`, that no one has taken. */

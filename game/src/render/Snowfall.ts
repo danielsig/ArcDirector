@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Component, type World } from '@arc-director/kindling';
+import { seeded } from 'arc-director';
 import { Weather } from '../director/weather';
 import { Order } from '../engine/order';
 import { Interior } from '../kit/houses/interior';
@@ -9,6 +10,8 @@ const FLAKES = 4000;
 const REACH = 24;
 const HEIGHT = 18;
 const FALL = 1.4;
+/** How far a flake's own fall speed strays from `FALL`, either way, as a share of it. */
+const FALL_SPREAD = 0.35;
 /** How far a flake sways side to side, and how fast. */
 const SWAY = 0.35;
 const SWAY_RATE = 0.9;
@@ -54,6 +57,8 @@ export class Snowfall extends Component {
 	private _flakes:THREE.Points | undefined;
 	/** Each flake's own phase, so they sway apart. */
 	private _phases:Float32Array | undefined;
+	/** Each flake's own fall speed, so they drift apart as they fall. */
+	private _speeds:Float32Array | undefined;
 	/** Where each flake is as it falls, drawn there unless a roof is over it. */
 	private _falling:Float32Array | undefined;
 	/** The top of the roofed air over each 1 m cell inside a house, as of the world's `structure` it was found at. */
@@ -78,12 +83,13 @@ export class Snowfall extends Component {
 		const xyz = at.array as Float32Array;
 		const falling = this._falling!;
 		const phases = this._phases!;
+		const speeds = this._speeds!;
 		const tops = this.roofedTops(world);
 		const t = world.time;
 		for (let i = 0; i < FLAKES; i++) {
 			const sway = Math.cos(t * SWAY_RATE + phases[i]!) * SWAY * dt;
 			const x = falling[i * 3] = wrap(falling[i * 3]! + sway, eye.x, REACH);
-			const y = falling[i * 3 + 1] = wrap(falling[i * 3 + 1]! - FALL * dt, eye.y, HEIGHT / 2);
+			const y = falling[i * 3 + 1] = wrap(falling[i * 3 + 1]! - speeds[i]! * dt, eye.y, HEIGHT / 2);
 			const z = falling[i * 3 + 2] = wrap(falling[i * 3 + 2]! + sway * 0.6, eye.z, REACH);
 			const top = tops.get(cellKey(x, z));
 			xyz[i * 3] = x;
@@ -132,12 +138,15 @@ export class Snowfall extends Component {
 	private makeFlakes(scene:THREE.Object3D):THREE.Points {
 		const xyz = new Float32Array(FLAKES * 3);
 		const phases = new Float32Array(FLAKES);
-		// Strewn by golden-ratio steps: evenly, and the same every time.
+		const speeds = new Float32Array(FLAKES);
+		// Strewn at random, the same every time, so no rows or lattice show.
+		const chance = seeded(FLAKES);
 		for (let i = 0; i < FLAKES; i++) {
-			xyz[i * 3] = ((i * 0.6180339) % 1) * REACH * 2;
-			xyz[i * 3 + 1] = ((i * 0.7548776) % 1) * HEIGHT;
-			xyz[i * 3 + 2] = ((i * 0.5698403) % 1) * REACH * 2;
-			phases[i] = (i * 2.3999632) % (Math.PI * 2);
+			xyz[i * 3] = chance() * REACH * 2;
+			xyz[i * 3 + 1] = chance() * HEIGHT;
+			xyz[i * 3 + 2] = chance() * REACH * 2;
+			phases[i] = chance() * Math.PI * 2;
+			speeds[i] = FALL * (1 + (chance() * 2 - 1) * FALL_SPREAD);
 		}
 		const geometry = new THREE.BufferGeometry();
 		geometry.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
@@ -148,6 +157,7 @@ export class Snowfall extends Component {
 		scene.add(flakes);
 		this._flakes = flakes;
 		this._phases = phases;
+		this._speeds = speeds;
 		this._falling = xyz.slice();
 		return flakes;
 	}

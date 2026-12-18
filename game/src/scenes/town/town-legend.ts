@@ -66,6 +66,9 @@ function prop(def:string, over:string):EntityLegend {
 	return { kind: 'entity', def, over };
 }
 
+/** A bench on the square, facing the fountain. */
+const SQUARE_BENCH:EntityLegend = { ...prop('bench', 'c'), faces: 'Fountain' };
+
 export const TOWN_LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
 	/** Woods too thick to walk into, all round. */
 	'#': { def: 'forest', height: 0, blocked: true },
@@ -121,7 +124,9 @@ export const TOWN_LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
 	'v': prop('barrel', '.'),
 	'k': prop('fishRack', '.'),
 	'x': prop('crate', 'c'),
-	'h': prop('bench', 'c'),
+	/** The benches on the square; the one north-west of the fountain is where the greengrocer's father sits. */
+	'h': SQUARE_BENCH,
+	'(': SQUARE_BENCH,
 	'j': prop('sawhorse', '.'),
 	/** The fishers' seats on the east bank, facing west over the river. */
 	'r': { kind: 'entity', def: 'chair', over: '.', yaw: -Math.PI / 2 },
@@ -159,7 +164,9 @@ export const TOWN_LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
 	'u': { kind: 'entity', def: 'lamp_post', over: '.' },
 	't': prop('trash', '.'),
 	'z': prop('trash', 'c'),
-	'/': prop('bucket', 'c'),
+	// The fishers' buckets by their seats on the river bank: north of the one, behind the other, clear of the ways to them.
+	'/': { ...prop('bucket', '.'), offset: { x: 0.1, z: 0.3 } },
+	')': { ...prop('bucket', '.'), offset: { x: -0.35, z: -0.35 } },
 	// Where the west bank and the crafts work: vegetable and herb beds, bee skeps, a loom, a potter's wheel, a wash tub
 	// by the river, a chopping block in the woods, and the tannery's scraping beam and vat.
 	'V': { ...prop('vegetableBed', '.'), yaw: 0 },

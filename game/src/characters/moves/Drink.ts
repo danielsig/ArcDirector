@@ -1,8 +1,12 @@
-import { holdInHand } from '@arc-director/kindling';
+import { holdInHand, restTurn, type GameObject } from '@arc-director/kindling';
 import { bindMesh } from '../../engine/demo-mesh-renderer';
+import { characterModel } from '../../render/character-models';
 import { CharacterAnimation } from '../CharacterAnimation';
 import { drinkLook, type HeldLook } from '../HeldProps';
 import { Seated } from '../Seated';
+import { getDef } from '../../items/defs';
+import { findCarried } from '../../items/inventory';
+import type { ItemInstance } from '../../items/instance';
 import { THREE, create, holdAt, humanBone, type Hand, HeldProps, UP, aheadOf, heightOf, turnBy, PoseMove } from './pose-body';
 
 /**
@@ -14,27 +18,31 @@ const AT_MOUTH = 0.3;
 const SIPPED = 0.65;
 const TILT_UP = 0.5;
 const TILT_SIP = 1.1;
-/** Where the lips are from the head's joint, as fractions of height: ahead and up. */
-const MOUTH = { ahead: 0.062, up: 0.02 };
+/** Where the lips are from the head's joint, as fractions of height: ahead and up of a head held as at rest. A model's own `lips` come first. */
+const MOUTH = { ahead: 0.06, up: -0.005 };
 /** Seconds between sips at a table: `SIP_GAP` times one-half to one-and-a-half, drawn for each. */
 const SIP_GAP = 20;
 /** Where the elbow goes as the cup is lifted (m): down by the ribs from the head, out and a little ahead. */
 const ELBOW_LIFTED = { down: 0.4, out: 0.22, ahead: 0.05 };
 /** A body's own right, the axis a cup tips toward the lips about. */
 const RIGHT = new THREE.Vector3(1, 0, 0);
+/** What a point of a cup becomes in its mirror image: across its own x. */
+const MIRROR = new THREE.Vector3(-1, 1, 1);
 
-/** The cup shown, the hand holding it, and what it is. */
+/** The cup shown, the hand holding it, and what it is: where the fist closes on it and where the lips go, in its own space. */
 interface Cup {
 	prop:THREE.Object3D;
 	root:THREE.Object3D;
 	hand:Hand;
 	look:HeldLook;
+	handle:THREE.Vector3;
+	mouth:THREE.Vector3;
 }
 
 /**
- * Drinking: a cup in a free hand, standing on the table before someone sat at one (`Seated.table`) and lifted to the
- * mouth for a sip now and then, and for each drink used (`sip`), seated or standing. A move, a line's gesture or
- * getting up lowers it; a fall drops it.
+ * Drinking: the drink someone sat at a table carries (`ItemDef` `Drink`) in a free hand, standing on the table before
+ * them (`Seated.table`) and lifted to the mouth for a sip now and then, and anything drunk from lifted for each use
+ * (`sip`), seated or standing. A move, a line's gesture or getting up lowers it; a fall, or the drink gone, takes it away.
  */
 export class Drink extends PoseMove<{ t0:number; look:HeldLook }> {
 	private _cup:Cup | null = null;
@@ -65,11 +73,13 @@ export class Drink extends PoseMove<{ t0:number; look:HeldLook }> {
 		if (this.current && (this.body.movesBusy(this) || this.go.getComponent(CharacterAnimation)?.isGesturing)) {
 			this.lower();
 		}
-		const resting = table ? seated!.tableArms : 0;
-		if (table && !this.current && resting > 0.99 && this.go.isInSight) {
-			this.sipNow();
+		const drink = table && carriedDrink(this.go);
+		const tableLook = drink ? drinkLook(drink.defID) : undefined;
+		const resting = tableLook ? seated!.tableArms : 0;
+		if (tableLook && !this.current && resting > 0.99 && this.go.isInSight) {
+			this.sipNow(tableLook);
 		}
-		const look = this.current?.look ?? (table ? drinkLook() : undefined);
+		const look = this.current?.look ?? tableLook;
 		// The cup comes as the forearms first go to the table, and stays in the hand through a gesture.
 		if (!look || (!this.current && resting <= 0.01 && !this._cup) || !this.go.isInSight) {
 			this.putDown();
@@ -89,7 +99,7 @@ export class Drink extends PoseMove<{ t0:number; look:HeldLook }> {
 		if (!lifted) {
 			return;
 		}
-		if (table) {
+		if (table && tableLook) {
 			const down = this.onTable(cup, seated!, table);
 			holdAt(root, hand, cup.prop, {
 				at: down.at.lerp(lifted.at, lift),
@@ -102,12 +112,12 @@ export class Drink extends PoseMove<{ t0:number; look:HeldLook }> {
 		holdAt(root, hand, cup.prop, lifted, lift);
 	}
 
-	/** Draws when the next sip at the table is, each body its own, and takes it when it is due. */
-	private sipNow():void {
+	/** Draws when the next sip at the table is, each body its own, and takes it from the cup that `look`s so when it is due. */
+	private sipNow(look:HeldLook):void {
 		const world = this.go.world!;
 		if (this._nextSip === 0 || world.time >= this._nextSip) {
 			if (this._nextSip !== 0) {
-				this.current = { t0: this.now, look: drinkLook()! };
+				this.current = { t0: this.now, look };
 			}
 			this._nextSip = world.time + SIP_GAP * (0.5 + world.chance(`${this.go.id} sip`));
 		}
@@ -132,11 +142,22 @@ export class Drink extends PoseMove<{ t0:number; look:HeldLook }> {
 		}
 		this.putDown();
 		bindMesh(look.meshID);
-		const prop = create(look.meshID);
-		if (!prop || !holdInHand(root, hand, prop, look.grip)) {
+		const model = create(look.meshID);
+		if (!model) {
 			return null;
 		}
-		this._cup = { prop, root, hand, look };
+		// The left holds the cup's mirror image, its handle out to the left as the right's is out to the right: a turn alone would set the handle in.
+		const prop = hand === 'left' ? mirrorImage(model) : model;
+		const handle = look.grip.handle?.clone() ?? new THREE.Vector3();
+		const mouth = look.mouth?.clone() ?? handle.clone();
+		if (hand === 'left') {
+			handle.multiply(MIRROR);
+			mouth.multiply(MIRROR);
+		}
+		if (!holdInHand(root, hand, prop, { handle, turn: look.grip.turn })) {
+			return null;
+		}
+		this._cup = { prop, root, hand, look, handle, mouth };
 		return this._cup;
 	}
 
@@ -156,9 +177,12 @@ export class Drink extends PoseMove<{ t0:number; look:HeldLook }> {
 		const ahead = aheadOf(this.go, 1);
 		const out = this.side(cup.hand);
 		const turn = turnBy(cup.hand, new THREE.Quaternion().setFromAxisAngle(RIGHT, tilt), ahead);
-		const lips = head.getWorldPosition(new THREE.Vector3()).addScaledVector(ahead, MOUTH.ahead * height).addScaledVector(UP, MOUTH.up * height);
-		const mouth = cup.look.mouth ?? cup.look.grip.handle ?? new THREE.Vector3();
-		const at = lips.sub(mouth.clone().sub(cup.look.grip.handle ?? new THREE.Vector3()).applyQuaternion(turn));
+		// Where the head turns them: bowed over a table, the lips come down and in.
+		const rest = restTurn(root, head.name);
+		const bowed = rest ? head.getWorldQuaternion(new THREE.Quaternion()).multiply(root.getWorldQuaternion(new THREE.Quaternion()).multiply(rest).invert()) : new THREE.Quaternion();
+		const { ahead: forward, up } = characterModel(root.userData.meshID as string)?.lips ?? { ahead: MOUTH.ahead * height, up: MOUTH.up * height };
+		const lips = ahead.clone().multiplyScalar(forward).addScaledVector(UP, up).applyQuaternion(bowed).add(head.getWorldPosition(new THREE.Vector3()));
+		const at = lips.sub(cup.mouth.clone().sub(cup.handle).applyQuaternion(turn));
 		const elbow = head.getWorldPosition(new THREE.Vector3()).addScaledVector(UP, -ELBOW_LIFTED.down).addScaledVector(out, ELBOW_LIFTED.out).addScaledVector(ahead, ELBOW_LIFTED.ahead);
 		return { at, turn, elbow };
 	}
@@ -168,7 +192,7 @@ export class Drink extends PoseMove<{ t0:number; look:HeldLook }> {
 		const { elbow, wrist } = seated.forearmOn(cup.hand);
 		const turn = turnBy(cup.hand, new THREE.Quaternion(), aheadOf(this.go, 1));
 		// The fist round the handle where the wrist would lie: the hand turned to it keeps the elbow down on the top.
-		const at = new THREE.Vector3(wrist.x, table.top + (cup.look.grip.handle?.y ?? 0), wrist.z);
+		const at = new THREE.Vector3(wrist.x, table.top + cup.handle.y, wrist.z);
 		return { at, turn, elbow: elbow.clone() };
 	}
 
@@ -183,4 +207,21 @@ export class Drink extends PoseMove<{ t0:number; look:HeldLook }> {
 		const held = this.go.getComponent(HeldProps);
 		return !held?.prop('right') ? 'right' : !held.prop('left') ? 'left' : undefined;
 	}
+}
+
+/** The drink `go` carries, in a hand or a bag, if it has one. */
+function carriedDrink(go:GameObject):ItemInstance | null {
+	return findCarried(go, (item) => !!getDef(item.defID).components.Drink);
+}
+
+/**
+ * Cup `model` seen in a mirror across its own x, in a group of its own that turns and moves as the model would. A cup is
+ * the same front and back, so its mirror image is the cup turned half round about its upright axis: drawn so, not scaled
+ * by -1, its faces and outline keep their sides.
+ */
+function mirrorImage(model:THREE.Object3D):THREE.Object3D {
+	const image = new THREE.Group();
+	model.rotateY(Math.PI);
+	image.add(model);
+	return image;
 }

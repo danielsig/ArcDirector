@@ -1,6 +1,6 @@
 import { Component, GameObject, inBounds, yawToForward, type XZ } from '@arc-director/kindling';
 import { wordsOf } from 'arc-director';
-import { upperFirst } from 'arc-director/utils';
+import { compact, range, upperFirst } from 'arc-director/utils';
 import { nameList } from '../../director/names';
 import { Named, idOf } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
@@ -12,7 +12,7 @@ import { sceneBuildings } from '../houses/buildings';
 import { enclosureAt } from '../houses/interior';
 import { Chest } from '../chests/chest';
 import { QuestBoard } from './QuestBoard';
-import { BAR_STOOL_FOOTREST, CART_FLOOR, HAND_CART_FLOOR, propKey, type PropID } from '../props/dressing-plan';
+import { BAR_STOOL_FOOTREST, CART_FLOOR, HAND_CART_FLOOR, HANGS_OVER, PROP_FOOTPRINT, PROP_TOP, propKey, SET_ON_TOP, SET_ON_TOP_UNLISTED, type DressingProp, type PropID } from '../props/dressing-plan';
 import type { Sense } from '../thing';
 
 /** A chest with no lid: what it holds stands in plain sight, for anyone to take down. */
@@ -67,10 +67,7 @@ export class Furniture extends Component {
 
 	/** Where place `i` is, world XZ: the places side by side across its width, left to right as one sits. */
 	public placeAt(i:number):XZ {
-		const p = this.gameObject.transform.position;
-		const right = yawToForward(this.gameObject.transform.yaw + Math.PI / 2);
-		const along = (i - (this.places - 1) / 2) * this.width / this.places;
-		return { x: p.x + right.x * along, z: p.z + right.z * along };
+		return placeAlong(this.gameObject.transform.position, this.gameObject.transform.yaw, this.places, this.width, i);
 	}
 
 	/** Furniture of its kind, and who rests on it: sight tells it of them (`Mabel on Chair3`), examining it too. */
@@ -89,6 +86,37 @@ export class Furniture extends Component {
 	}
 }
 
+/** Where place `i` of `places` side by side across `width` is, world XZ, on a seat at `p` turned `yaw`: left to right as one sits. */
+function placeAlong(p:XZ, yaw:number, places:number, width:number, i:number):XZ {
+	const right = yawToForward(yaw + Math.PI / 2);
+	const along = (i - (places - 1) / 2) * width / places;
+	return { x: p.x + right.x * along, z: p.z + right.z * along };
+}
+
+/** A flat top, standing or planned: its middle and yaw (world), its height `top`, `w` across and `d` deep, or a disc `w` across when `isRound`. */
+export interface TopShape {
+	x:number;
+	z:number;
+	yaw:number;
+	top:number;
+	w:number;
+	d:number;
+	isRound:boolean;
+}
+
+/** Whether world point `x`, `z` is on `shape`, at least `inset` m in from its rim. */
+function isOnTop(shape:TopShape, x:number, z:number, inset = 0):boolean {
+	const dx = x - shape.x;
+	const dz = z - shape.z;
+	if (shape.isRound) {
+		return Math.hypot(dx, dz) <= shape.w / 2 - inset;
+	}
+	const right = yawToForward(shape.yaw + Math.PI / 2);
+	const across = dx * right.x + dz * right.z;
+	const along = dx * right.z - dz * right.x;
+	return Math.abs(across) <= shape.w / 2 - inset && Math.abs(along) <= shape.d / 2 - inset;
+}
+
 /**
  * A flat top things stand on (a table, a bar, a barrel): `top` m up (world), `w` across and `d` deep about its object
  * and turned with it, or a disc `w` across when `isRound`. Someone sat before one at the height for it leans on it.
@@ -99,18 +127,10 @@ export class Tabletop extends Component {
 	public d = 0;
 	public isRound = false;
 
-	/** Whether world point `x`, `z` is on it. */
-	public covers(x:number, z:number):boolean {
+	/** Its shape where it stands now. */
+	public getShape():TopShape {
 		const p = this.gameObject.transform.position;
-		const dx = x - p.x;
-		const dz = z - p.z;
-		if (this.isRound) {
-			return Math.hypot(dx, dz) <= this.w / 2;
-		}
-		const right = yawToForward(this.gameObject.transform.yaw + Math.PI / 2);
-		const across = dx * right.x + dz * right.z;
-		const along = dx * right.z - dz * right.x;
-		return Math.abs(across) <= this.w / 2 && Math.abs(along) <= this.d / 2;
+		return { x: p.x, z: p.z, yaw: this.gameObject.transform.yaw, top: this.top, w: this.w, d: this.d, isRound: this.isRound };
 	}
 }
 
@@ -139,27 +159,145 @@ export function tableBefore(seat:GameObject, place:number):TableBefore | undefin
 	if (!world || !furniture) {
 		return undefined;
 	}
-	const at = furniture.placeAt(place);
-	const floor = seat.transform.position.y + furniture.floor;
-	const tops:Tabletop[] = [];
-	world.forEachComponent(Tabletop, (top, go) => {
-		const lean = top.top - floor;
-		if (lean >= LEANT_ON.low && lean <= LEANT_ON.high && Math.hypot(go.transform.position.x - at.x, go.transform.position.z - at.z) < TABLE_REACH + Math.max(top.w, top.d)) {
-			tops.push(top);
-		}
+	const tops:TopShape[] = [];
+	world.forEachComponent(Tabletop, (top) => {
+		tops.push(top.getShape());
 	});
-	const ahead = seat.transform.yaw + Math.PI;
-	const yaws = furniture.hasFront ? [ahead] : Array.from({ length: ALL_ROUND }, (element, i) => ahead + (i * 2 * Math.PI) / ALL_ROUND);
-	for (let edge = REACH_STEP; edge <= TABLE_REACH && tops.length > 0; edge += REACH_STEP) {
-		for (const yaw of yaws) {
-			const f = yawToForward(yaw);
-			const top = tops.find((one) => one.covers(at.x + f.x * edge, at.z + f.z * edge));
-			if (top) {
-				return { top: top.top, edge, yaw };
+	return tableAt(furniture.placeAt(place), seat.transform.position.y + furniture.floor, seat.transform.yaw, furniture.hasFront, tops);
+}
+
+/**
+ * The table a place at `at` sits at, its sitter's feet on `floor`, of a seat turned `yaw`: the nearest of `tops` of
+ * the height to lean on straight ahead of it, or, with no front, in whichever way one is nearest.
+ */
+function tableAt(at:XZ, floor:number, yaw:number, hasFront:boolean, tops:readonly TopShape[]):TableBefore | undefined {
+	const near = tops.filter((top) => {
+		const lean = top.top - floor;
+		return lean >= LEANT_ON.low && lean <= LEANT_ON.high && Math.hypot(top.x - at.x, top.z - at.z) < TABLE_REACH + Math.max(top.w, top.d);
+	});
+	const ahead = yaw + Math.PI;
+	const yaws = hasFront ? [ahead] : Array.from({ length: ALL_ROUND }, (element, i) => ahead + (i * 2 * Math.PI) / ALL_ROUND);
+	for (let edge = REACH_STEP; edge <= TABLE_REACH && near.length > 0; edge += REACH_STEP) {
+		for (const way of yaws) {
+			const f = yawToForward(way);
+			const shape = near.find((one) => isOnTop(one, at.x + f.x * edge, at.z + f.z * edge));
+			if (shape) {
+				return { top: shape.top, edge, yaw: way };
 			}
 		}
 	}
 	return undefined;
+}
+
+/**
+ * Where a sitter's forearms lie on the top before it (m): from its elbows at the top's edge, `elbows` out to either side
+ * of its place, in to its fingertips `reach` on, `hands` out.
+ */
+const FOREARMS = { elbows: 0.24, hands: 0.1, reach: 0.45 };
+/** How near a top's height a thing stands to be set on it (m). */
+const ON_TOP_SLACK = 0.02;
+/** How far round where it was set a thing in the way looks for room (m), how finely, and in how many ways. */
+const ROOM_SEARCH = { out: 0.8, step: 0.02, ways: 16 };
+
+/**
+ * A seat as planned, before it stands: its middle (world), the floor its sitters' feet rest on, its yaw (its sitters
+ * face out of its front, the other way), `places` side by side across `width`, and `hasFront` as {@link Furniture}'s.
+ */
+export interface SeatPlan {
+	at:XZ;
+	floor:number;
+	yaw:number;
+	places:number;
+	width:number;
+	hasFront:boolean;
+}
+
+/** Tops and seats as planned that are no props: a counter and the bench before it. */
+export interface Seating {
+	tops:readonly TopShape[];
+	seats:readonly SeatPlan[];
+}
+
+/** Where one sitter's forearms rest on its table: its place, the way it faces, and how far ahead the top's edge is. */
+interface ForearmRest {
+	at:XZ;
+	ahead:XZ;
+	edge:number;
+}
+
+/** Whether a thing `r` m round at `x`, `z` lies under `rest`'s forearms. */
+function isUnderForearms(rest:ForearmRest, x:number, z:number, r:number):boolean {
+	const dx = x - rest.at.x;
+	const dz = z - rest.at.z;
+	const along = dx * rest.ahead.x + dz * rest.ahead.z;
+	const across = dx * rest.ahead.z - dz * rest.ahead.x;
+	const out = FOREARMS.elbows + (FOREARMS.hands - FOREARMS.elbows) * Math.min(1, Math.max(0, (along - rest.edge) / FOREARMS.reach));
+	return Math.abs(across) < out + r && along > rest.edge - r && along < rest.edge + FOREARMS.reach + r;
+}
+
+/** The top a planned prop is, if it has one others are set on. */
+function plannedTop(spot:DressingProp):TopShape[] {
+	const foot = PROP_FOOTPRINT[spot.prop];
+	const top = PROP_TOP[spot.prop];
+	return foot && top !== undefined ? [{ x: spot.x, z: spot.z, yaw: spot.yaw, top: spot.y + top, w: foot.w, d: foot.d, isRound: !!foot.round }] : [];
+}
+
+/** The seat a planned prop is, if it is sat on. */
+function plannedSeat(spot:DressingProp):SeatPlan[] {
+	const rest = USABLE[spot.prop]?.rest;
+	return rest?.kind === 'chair'
+		? [{ at: spot, floor: spot.y + (rest.floor ?? 0), yaw: spot.yaw, places: rest.places ?? 1, width: rest.width ?? 0, hasFront: rest.hasFront ?? true }]
+		: [];
+}
+
+/** Where the sitters on `seat` rest their forearms, at whichever of `tops` each of its places sits at. */
+function forearmRests(seat:SeatPlan, tops:readonly TopShape[]):ForearmRest[] {
+	return range(seat.places).map((i) => placeAlong(seat.at, seat.yaw, seat.places, seat.width, i)).flatMap((at) => {
+		const table = tableAt(at, seat.floor, seat.yaw, seat.hasFront, tops);
+		return table ? [{ at, ahead: yawToForward(table.yaw), edge: table.edge }] : [];
+	});
+}
+
+/** How far out from its middle `prop` takes room on a top. */
+function thingRadius(prop:PropID):number {
+	const foot = PROP_FOOTPRINT[prop];
+	return SET_ON_TOP[prop] ?? (foot ? Math.max(foot.w, foot.d) / 2 : SET_ON_TOP_UNLISTED);
+}
+
+/**
+ * `props` with every thing set on a table that lies where a sitter at it rests its forearms moved to the nearest spot
+ * on the same top clear of every sitter's forearms and of the other things there, or left off when there is none. What
+ * hangs high over its top stays. Tables and seats are the props', and `more`'s.
+ */
+export function clearOfForearms(props:readonly DressingProp[], more:Seating = { tops: [], seats: [] }):DressingProp[] {
+	const tops = [...props.flatMap(plannedTop), ...more.tops];
+	const rests = [...props.flatMap(plannedSeat), ...more.seats].flatMap((seat) => forearmRests(seat, tops));
+	const topUnder = (spot:DressingProp):TopShape | undefined => (HANGS_OVER[spot.prop] === undefined
+		? tops.find((top) => Math.abs(top.top - spot.y) < ON_TOP_SLACK && isOnTop(top, spot.x, spot.z))
+		: undefined);
+	const isInWay = (spot:DressingProp):boolean => rests.some((rest) => isUnderForearms(rest, spot.x, spot.z, thingRadius(spot.prop)));
+	const out:(DressingProp | undefined)[] = [...props];
+	out.forEach((spot, i) => {
+		const top = spot && topUnder(spot);
+		if (!spot || !top || !isInWay(spot)) {
+			return;
+		}
+		const r = thingRadius(spot.prop);
+		const others = compact(out).filter((other) => other !== spot && topUnder(other) === top);
+		const isClear = (x:number, z:number):boolean => isOnTop(top, x, z, r)
+			&& !rests.some((rest) => isUnderForearms(rest, x, z, r))
+			&& !others.some((other) => Math.hypot(other.x - x, other.z - z) < r + thingRadius(other.prop));
+		for (let d = ROOM_SEARCH.step; d <= ROOM_SEARCH.out; d += ROOM_SEARCH.step) {
+			const way = range(ROOM_SEARCH.ways).find((k) => isClear(spot.x + d * Math.cos(k * 2 * Math.PI / ROOM_SEARCH.ways), spot.z + d * Math.sin(k * 2 * Math.PI / ROOM_SEARCH.ways)));
+			if (way !== undefined) {
+				const angle = way * 2 * Math.PI / ROOM_SEARCH.ways;
+				out[i] = { ...spot, x: spot.x + d * Math.cos(angle), z: spot.z + d * Math.sin(angle) };
+				return;
+			}
+		}
+		out[i] = undefined;
+	});
+	return compact(out);
 }
 
 /** A dressing prop characters see and the gamemaster edits, though no one uses it: a well, a table, a barrel. */
@@ -241,18 +379,18 @@ export function occupantNames(seat:GameObject):string[] {
 /** A stool tall enough to sit at a bar: its seat a stool's height over its footrest, the feet tucked in on that. */
 export const BAR_STOOL = { kind: 'chair', hasFront: false, floor: BAR_STOOL_FOOTREST, feetAhead: 0.2 } satisfies Partial<Furniture>;
 
-/** The dressing props characters can use: what each is called, and what makes it so. */
-const USABLE:{ [name:string]:{ word:string; fit:(go:GameObject)=>void } | undefined } = {
-	chair: { word: 'Chair', fit: (go) => go.addComponent(Furniture, { kind: 'chair' }) },
-	bed: { word: 'Bed', fit: (go) => go.addComponent(Furniture, { kind: 'bed' }) },
-	bigBed: { word: 'Bed', fit: (go) => go.addComponent(Furniture, { kind: 'bed' }) },
-	stool: { word: 'Stool', fit: (go) => go.addComponent(Furniture, { kind: 'chair', hasFront: false }) },
-	barStool: { word: 'BarStool', fit: (go) => go.addComponent(Furniture, BAR_STOOL) },
-	bench: { word: 'Bench', fit: (go) => go.addComponent(Furniture, { kind: 'chair', places: 2, width: 1.1 }) },
-	armchair: { word: 'Armchair', fit: (go) => go.addComponent(Furniture, { kind: 'chair' }) },
-	bedroll: { word: 'Bedroll', fit: (go) => go.addComponent(Furniture, { kind: 'bed', top: 0.05 }) },
-	cart: { word: 'Cart', fit: (go) => go.addComponent(Furniture, { kind: 'cart', places: 2, width: 0.9, floor: CART_FLOOR }) },
-	handCart: { word: 'HandCart', fit: (go) => go.addComponent(Furniture, { kind: 'cart', places: 2, width: 0.9, floor: HAND_CART_FLOOR }) },
+/** The dressing props characters can use: what each is called, the `Furniture` it is if it is rested on, and what else makes it so. */
+const USABLE:{ [name:string]:{ word:string; rest?:Partial<Furniture>; fit?:(go:GameObject)=>void } | undefined } = {
+	chair: { word: 'Chair', rest: { kind: 'chair' } },
+	bed: { word: 'Bed', rest: { kind: 'bed' } },
+	bigBed: { word: 'Bed', rest: { kind: 'bed' } },
+	stool: { word: 'Stool', rest: { kind: 'chair', hasFront: false } },
+	barStool: { word: 'BarStool', rest: BAR_STOOL },
+	bench: { word: 'Bench', rest: { kind: 'chair', places: 2, width: 1.1 } },
+	armchair: { word: 'Armchair', rest: { kind: 'chair' } },
+	bedroll: { word: 'Bedroll', rest: { kind: 'bed', top: 0.05 } },
+	cart: { word: 'Cart', rest: { kind: 'cart', places: 2, width: 0.9, floor: CART_FLOOR } },
+	handCart: { word: 'HandCart', rest: { kind: 'cart', places: 2, width: 0.9, floor: HAND_CART_FLOOR } },
 	questBoard: { word: 'QuestBoard', fit: (go) => go.addComponent(QuestBoard) },
 	bookshelf: {
 		word: 'Bookshelf',
@@ -291,7 +429,10 @@ export function syncFurniture(world:DemoWorld):void {
 		go.transform.yaw = spot.yaw;
 		go.addComponent(Named, { id });
 		if (usable) {
-			usable.fit(go);
+			if (usable.rest) {
+				go.addComponent(Furniture, usable.rest);
+			}
+			usable.fit?.(go);
 		}
 		else {
 			go.addComponent(Prop, { word: propWord(spot.prop), noun: propNoun(spot.prop) });

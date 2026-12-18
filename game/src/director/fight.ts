@@ -68,7 +68,7 @@ export function softened(n:number):number {
 }
 
 export const ATTACKS:{ [name:string]:AttackKind } = {
-	stab: { roles: ['Blade', 'Knight'], range: 1.6, damage: 1, word: 'stabbed', castTime: 0.2, cooldown: 0.55, accuracy: 0.92, by: { Knight: { castTime: 0.36, cooldown: 1 } } },
+	stab: { roles: ['Blade', 'Knight'], range: 1.6, damage: 1, word: 'stabbed', castTime: 0.1, cooldown: 0.65, accuracy: 0.92, by: { Knight: { castTime: 0.12, cooldown: 1.24 } } },
 	slice: { roles: ['Blade'], range: 1.9, damage: 2, word: 'sliced', castTime: 0.4, cooldown: 0.95, accuracy: 0.84, dodge: 0.5, knock: 1.4 },
 	smite: { roles: ['Healer', 'Witch'], range: 4, damage: 2, cover: 'block', word: 'smote', castTime: 0.4, cooldown: 1.2, accuracy: 0.95, dodge: 0.15, by: { Witch: { damage: 9, castTime: 2.4, cooldown: 14 } } },
 	hex: { roles: ['Witch'], range: SPELL_RANGE, damage: 3, cover: 'soften', word: 'hexed', castTime: 1.8, cooldown: 1.4, accuracy: 0.84, dodge: 0.75, falloff: 0.8, burns: true },

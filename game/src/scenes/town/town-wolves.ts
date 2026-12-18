@@ -58,20 +58,30 @@ function wolvesOf(host:GameHost):Wolves {
 	return host.sceneState<{ wolves:Wolves }>().wolves ??= { size: PACK_SIZE, count: 0 };
 }
 
+/** What a wolf can do, and its pack's mind with it: bite, back off, and choose between them. */
+const WOLF_KIT = { verbs: ['loop', 'choose', 'attack', 'flee'], tools: [] };
+
 /** Whoever a wolf hunts: someone it fights who is in the Wilds. */
 const PREY = `others.filter(u => u is "enemy" && isInside(u, ${WILDS}))`;
+/** The nearest of them. */
+const NEAREST_PREY = `${PREY}.minBy(u => distance(me, u))`;
+/**
+ * A wolf's pick, move by move, by the decision model: bite the nearest, the weakest, or back off and circle in again.
+ * It reads how the last went ("missed Valerius") and switches.
+ */
+const HUNT = `choose(goal="Bring down whoever is in your woods. Bite the nearest, or the weakest of them; after a miss, or when badly hurt, back off and come at them again", nearest=attack(${NEAREST_PREY}), weakest=attack(${PREY}.minBy(u => u.hp / u.maxHP)), circle=flee(${NEAREST_PREY}, distance=4))`;
 
 /**
- * The pack: no voice and no thoughts. Its one law hunts down whoever is in the Wilds, and `Confine` keeps every wolf
- * east of the town's edge, so a hero back over it is safe.
+ * The pack: no voice and no thoughts. Its one law hunts down whoever is in the Wilds, each move a choice, and
+ * `Confine` keeps every wolf east of the town's edge, so a hero back over it is safe.
  */
 export const WOLVES:CollectiveSpec<GameObject> = {
 	mind: { rethinkingThreshold: 0, skipMajor: true, skipStart: true, skipStrategic: true },
 	watchesWritable: false,
-	kit: { verbs: ['loop', 'attack'], tools: [] },
+	kit: WOLF_KIT,
 	identity: { role: 'Pack', traits: ['hungry', 'wild'] },
 	goals: [{ text: 'Hunt down whoever comes into the Wilds.', priority: 1 }],
-	laws: [{ name: 'hunt', who: 'units', watch: `some(${PREY})`, arc: `loop(attack(${PREY}.minBy(u => distance(me, u))))`, pinned: true }],
+	laws: [{ name: 'hunt', who: 'units', watch: `some(${PREY})`, arc: `loop(${HUNT})`, pinned: true }],
 };
 
 /** Wolves near, and the player not at the hands. */
@@ -153,7 +163,7 @@ function comeFor(host:GameHost, wolves:Wolves, heroes:string[]):void {
 	const ids = range(wolves.size).map((i) => {
 		const id = `Wolf${++wolves.count}`;
 		spawnNPC(host.world, { id, meshID: 'Wolf', cell: den, offset: { x: ((i % 2) - 0.5) * 0.8, z: (Math.floor(i / 2) - 1) * 0.8 }, hp: WOLF_HP, pack: false });
-		pack.addCharacter(id, { tags: ['Blade'] });
+		pack.addCharacter(id, { tags: ['Blade'], kit: WOLF_KIT });
 		return id;
 	});
 	wolves.pack = { ids, den };

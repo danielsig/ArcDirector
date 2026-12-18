@@ -6,7 +6,7 @@ import { ATTACKS } from '../../director/fight';
 import { fightVerbs } from '../../director/fight-verbs';
 import { weatherDial } from '../../director/weather';
 import { isAtLeisure, SitDownFeature } from '../../director/SitDownFeature';
-import { DemoShoulderCamera } from '../../engine/components';
+import { DemoShoulderCamera } from '../../engine/DemoShoulderCamera';
 import { hourAt } from '../../render/day-cycle';
 import { createMountains } from '../../kit/land/mountains';
 import { TOWN_DAY, TOWN_LOOK } from '../../render/look';

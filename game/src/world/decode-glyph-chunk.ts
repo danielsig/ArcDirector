@@ -50,6 +50,8 @@ export type EntityLegend = {
 	owner?:string;
 	/** Radians. Turns a prop glyph or a stall; otherwise it faces off a wall it stands against. */
 	yaw?:number;
+	/** A prop glyph with no `yaw`: the thing the map names (`Fountain`) it turns its front to, as a bench's sitters face it. */
+	faces?:string;
 	/** How grown a tree is, 0 a sapling to 1 (when unset) full grown: a young one at the edge of a wood is slender and short. */
 	age?:number;
 	/** A tree cut down: only its stump is drawn, and its cell stays blocked. */

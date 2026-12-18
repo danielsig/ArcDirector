@@ -2,13 +2,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import * as THREE from 'three';
-import { Animator, GameObject, MeshRenderer, humanBone, registerToonClips, registerToonModel } from '@arc-director/kindling';
+import { Animator, GameObject, MeshRenderer, humanBone, registerToonClips, registerToonModel, restTurn } from '@arc-director/kindling';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import { DemoWorld } from '../../engine/demo-world';
 import { Appearance, HumanBody, Vitals } from '../../engine/components';
 import { Container } from '../../items/item-components';
+import { getDef } from '../../items/defs';
+import { equipItem } from '../../items/equip';
+import { instantiateDef } from '../../items/instance';
+import { tryInsert } from '../../items/inventory';
+import { dropItem } from '../../items/pickup';
 import { BAR_STOOL, Furniture, Tabletop } from '../../kit/furniture/furniture';
-import { CHARACTER_MODELS } from '../../render/character-models';
+import { CHARACTER_MODELS, PROP_MODELS } from '../../render/character-models';
 import { CharacterAnimation } from '../CharacterAnimation';
 import { CharacterPose } from '../CharacterPose';
 import { HeldProps } from '../HeldProps';
@@ -18,8 +23,8 @@ import { Seated } from '../Seated';
 const DT = 1 / 30;
 /** Every body that sits: a beast does not. */
 const BODIES = Object.keys(CHARACTER_MODELS).filter((id) => !CHARACTER_MODELS[id]!.beast);
-/** Where the lips are from the head's joint, as fractions of height, as the move reckons them. */
-const LIPS = { ahead: 0.062, up: 0.02 };
+/** Where the lips are from the head's joint, as fractions of height, of a head held as at rest, as the move reckons them for a model with no `lips` of its own. */
+const LIPS = { ahead: 0.06, up: -0.005 };
 /** Where on the tankard the lips go, in its own meters. */
 const RIM = new THREE.Vector3(0, 0.135, 0.045);
 
@@ -38,6 +43,8 @@ await registerToonClips(`${MODELS}clips.glb`);
 for (const id of BODIES) {
 	await registerToonModel(id, `${MODELS}${id}.glb`, { height: CHARACTER_MODELS[id]!.height });
 }
+// What a body wields, so a drink goes to the other hand.
+await registerToonModel('Sword', `${MODELS}Sword.glb`, { height: PROP_MODELS.Sword! });
 
 interface Staged {
 	world:DemoWorld;
@@ -47,8 +54,16 @@ interface Staged {
 	pass:(seconds:number)=>void;
 }
 
-/** `meshID` sat on a `seat` (a chair) at the origin, sitters facing +Z, a table's top `top` m up before it if `table`, or on its feet. */
-function staged(meshID:string, { table, seat = { hasFront: true } }:{ table?:{ x:number; z:number; top:number; w:number; d:number; isRound?:boolean }; seat?:Partial<Pick<Furniture, 'hasFront' | 'floor' | 'feetAhead'>> | null }):Staged {
+/**
+ * `meshID` sat on a `seat` (a chair) at the origin, sitters facing +Z, a table's top `top` m up before it if `table`, or on its
+ * feet; carrying the item defs `carries`, and `wields` in its right hand.
+ */
+function staged(meshID:string, { table, seat = { hasFront: true }, carries = [], wields }:{
+	table?:{ x:number; z:number; top:number; w:number; d:number; isRound?:boolean };
+	seat?:Partial<Pick<Furniture, 'hasFront' | 'floor' | 'feetAhead'>> | null;
+	carries?:string[];
+	wields?:string;
+}):Staged {
 	const world = new DemoWorld();
 	if (seat) {
 		const chair = new GameObject('Chair', 'Chair');
@@ -73,6 +88,10 @@ function staged(meshID:string, { table, seat = { hasFront: true } }:{ table?:{ x
 	body.addComponent(Vitals);
 	body.addComponent(Seated, { seatID: seat ? 'Chair' : '' });
 	world.add(body);
+	carries.forEach((defID) => tryInsert(body, instantiateDef(getDef(defID))));
+	if (wields) {
+		equipItem(body, instantiateDef(getDef(wields)), world, 'hands.right.held');
+	}
 	const pass = (seconds:number):void => {
 		for (let s = 0; s < seconds; s += DT) {
 			world.step(DT);
@@ -96,16 +115,19 @@ const NEAR_TOP = 0.1;
 /** A table as the furnishings draw one up to a chair: its edge 0.32 m before the seat, its top 0.84 m up. */
 const TABLE = { x: 0, z: 0.63, top: 0.84, w: 0.92, d: 0.62 };
 
-/** The tankard in `root`'s right hand, if it holds one. */
-function cupIn(root:THREE.Object3D):THREE.Object3D | undefined {
-	return humanBone(root, 'rightHand')!.children.find((child) => !(child as THREE.Bone).isBone);
+/** The tankard in `root`'s `hand`, if it holds one. */
+function cupIn(root:THREE.Object3D, hand = 'right'):THREE.Object3D | undefined {
+	return humanBone(root, `${hand}Hand`)!.children.find((child) => !(child as THREE.Bone).isBone);
 }
 
-/** Where the lips of `body` are. */
+/** Where the lips of `body` are, turned with its head. */
 function lipsOf(staged:Staged):THREE.Vector3 {
-	const height = CHARACTER_MODELS[staged.root.userData.meshID as string]!.height;
+	const model = CHARACTER_MODELS[staged.root.userData.meshID as string]!;
+	const { ahead, up } = model.lips ?? { ahead: LIPS.ahead * model.height, up: LIPS.up * model.height };
 	const yaw = staged.body.transform.yaw;
-	return staged.at('head').add(new THREE.Vector3(-Math.sin(yaw) * LIPS.ahead * height, LIPS.up * height, -Math.cos(yaw) * LIPS.ahead * height));
+	const head = humanBone(staged.root, 'head')!;
+	const turned = head.getWorldQuaternion(new THREE.Quaternion()).multiply(staged.root.getWorldQuaternion(new THREE.Quaternion()).multiply(restTurn(staged.root, head.name)!).invert());
+	return new THREE.Vector3(-Math.sin(yaw) * ahead, up, -Math.cos(yaw) * ahead).applyQuaternion(turned).add(staged.at('head'));
 }
 
 describe('Seated at a table', () => {
@@ -157,6 +179,13 @@ describe('Seated at a table', () => {
 		assert.deepEqual(wrong, []);
 	});
 
+	it('puts down what it drops at a table on the top', () => {
+		const sat = staged('Hero', { table: TABLE, carries: ['ale'] });
+		dropItem(sat.body, instantiateDef(getDef('ale')));
+		const cup = sat.world.objects.find((go) => go.name === 'Ale' && go !== sat.body)!;
+		assert.ok(Math.abs(cup.transform.position.y - TABLE.top) < 1e-6 && Math.abs(cup.transform.position.z - TABLE.z) < TABLE.d / 2);
+	});
+
 	it('sits upright with its hands down where there is no table', () => {
 		const { at } = staged('Hero', {});
 		assert.ok(at('leftHand').y < 0.7);
@@ -164,27 +193,33 @@ describe('Seated at a table', () => {
 });
 
 describe('Drink', () => {
-	it('keeps a tankard standing on the table, lifts it to the lips for a sip and sets it back', () => {
-		for (const meshID of BODIES) {
-			const sat = staged(meshID, { table: TABLE });
-			const cup = cupIn(sat.root);
-			assert.ok(cup, meshID);
+	it('keeps a carried drink standing on the table in either hand, its handle out, lifts it to the lips for a sip and sets it back', () => {
+		for (const [meshID, hand] of BODIES.flatMap((id) => [[id, 'right'], [id, 'left']] as const)) {
+			const sat = staged(meshID, { table: TABLE, carries: ['ale'], wields: hand === 'left' ? 'iron_sword' : undefined });
+			const cup = cupIn(sat.root, hand);
+			assert.ok(cup, `${meshID}'s ${hand}`);
 			const rest = cup.getWorldPosition(new THREE.Vector3());
 			assert.ok(Math.abs(rest.y - TABLE.top) < 0.02, `${meshID}: it stands on the top`);
+			assert.ok(Math.abs(rest.x) < Math.abs(sat.at(`${hand}Hand`).x), `${meshID}'s ${hand}: the cup stands in from the fist, its handle out`);
 			sat.body.getComponent(CharacterPose)!.drink.sip('ale');
 			let nearest = Infinity;
 			for (let s = 0; s < 3.4; s += DT) {
 				sat.pass(DT);
 				nearest = Math.min(nearest, cup.localToWorld(RIM.clone()).distanceTo(lipsOf(sat)));
 			}
-			assert.ok(nearest < 0.03, `${meshID}: the rim comes within ${nearest.toFixed(3)} m of the lips`);
+			assert.ok(nearest < 0.03, `${meshID}'s ${hand}: the rim comes within ${nearest.toFixed(3)} m of the lips`);
 			const back = cup.getWorldPosition(new THREE.Vector3());
 			assert.ok(back.distanceTo(rest) < 0.08 && Math.abs(back.y - TABLE.top) < 0.03, `${meshID}: it is set back down, ${back.distanceTo(rest).toFixed(3)} m from where it stood, ${(back.y - TABLE.top).toFixed(3)} m over the top`);
 		}
 	});
 
+	it('holds no cup at a table with no drink carried, a potion none either', () => {
+		assert.equal(cupIn(staged('Hero', { table: TABLE }).root), undefined);
+		assert.equal(cupIn(staged('Hero', { table: TABLE, carries: ['healing_draught'] }).root), undefined);
+	});
+
 	it('takes a sip now and then at a table', () => {
-		const sat = staged('Hero', { table: TABLE });
+		const sat = staged('Hero', { table: TABLE, carries: ['ale'] });
 		const lips = ():number => cupIn(sat.root)!.localToWorld(RIM.clone()).distanceTo(lipsOf(sat));
 		let nearest = Infinity;
 		for (let s = 0; s < 32; s += 0.1) {

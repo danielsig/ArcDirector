@@ -235,6 +235,23 @@ export const WALL_MOUNTED:{ [propID in PropID]?:number } = {
 	herbs: 0.2,
 };
 
+/** How far out from its middle each small thing set on a table reaches (m): the room it takes there. */
+export const SET_ON_TOP:{ [propID in PropID]?:number } = {
+	tankards: 0.18,
+	bottles: 0.16,
+	candles: 0.09,
+	lantern: 0.1,
+	plate: 0.13,
+};
+
+/** The room a thing set on a table takes when {@link SET_ON_TOP} and its footprint say none (m). */
+export const SET_ON_TOP_UNLISTED = 0.1;
+
+/** Props set on a table that hang high over it, by how high (m): a lantern on a chain, out of the way of hands on the top. */
+export const HANGS_OVER:{ [propID in PropID]?:number } = {
+	hangingLantern: 0.75,
+};
+
 /** Height of the top of props that something hovers over, such as flies over rotten fruit. */
 export const PROP_HEIGHT:{ [propID in PropID]?:number } = {
 	rottenBasket: 0.27,
@@ -363,7 +380,8 @@ function standDepth(def:PropID):number | undefined {
 
 /**
  * Props a chunk map places with a glyph whose entity `def` is a prop id. A legend `yaw` turns it; without
- * one it faces away from a wall it stands against, flush on it, else turns by a hash of its cell.
+ * one it faces the thing its legend `faces`, else away from a wall it stands against, flush on it, else turns by a hash
+ * of its cell.
  */
 function glyphProps(terrain:GlyphTerrain):DressingProp[] {
 	const out:DressingProp[] = [];
@@ -378,14 +396,15 @@ function glyphProps(terrain:GlyphTerrain):DressingProp[] {
 			const y = (chunk.tile(ent.localX, ent.localZ)?.height ?? 0) * TILE_HEIGHT + (ent.offset?.y ?? 0);
 			const def = ent.def;
 			const on = (ent.on ?? []).filter(isPropID);
-			const beside = ent.yaw === undefined && wallBeside(chunk, ent.localX, ent.localZ);
+			const turned = ent.yaw ?? (ent.faces === undefined ? undefined : yawFacing(terrain, x, z, ent.faces));
+			const beside = turned === undefined && wallBeside(chunk, ent.localX, ent.localZ);
 			const depth = WALL_MOUNTED[def] ?? (beside ? standDepth(def) : undefined);
 			if (depth !== undefined) {
 				const [own, ...tops] = onWall(terrain, [def, ...on], { x, z }, depth, [y, ...on.map(() => y + (PROP_TOP[def] ?? 0))]);
 				out.push({ ...own!, name: ent.name, topped: on.length > 0 }, ...tops);
 				continue;
 			}
-			const yaw = ent.yaw ?? glyphYaw(chunk, ent.localX, ent.localZ);
+			const yaw = turned ?? glyphYaw(chunk, ent.localX, ent.localZ);
 			out.push({ ...place(ent.def, x, y, z, yaw), name: ent.name, topped: on.length > 0 });
 			for (const top of on) {
 				out.push(place(top, x, y + (PROP_TOP[ent.def] ?? 0), z, yaw));
@@ -393,6 +412,18 @@ function glyphProps(terrain:GlyphTerrain):DressingProp[] {
 		}
 	}
 	return out;
+}
+
+/** The yaw that turns a prop at `x`, `z` to face the thing the map calls `name` (its front toward it, as its sitters face); none when the map has no such thing. */
+function yawFacing(terrain:GlyphTerrain, x:number, z:number, name:string):number | undefined {
+	for (const chunk of terrain.chunks) {
+		const ent = chunk.entities.find((one) => one.name === name);
+		if (ent) {
+			const at = chunk.worldCellCenter(ent.localX, ent.localZ);
+			return yawToward(x - at.x, z - at.z);
+		}
+	}
+	return undefined;
 }
 
 /** Whether a wall stands on one of the cell's four sides. */

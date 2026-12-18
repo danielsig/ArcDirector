@@ -33,6 +33,7 @@ import {
 } from '../engine/components';
 import { Interior } from '../kit/houses/interior';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
+import { bandMask } from '../render/band-mask';
 import type { DemoWorld } from '../engine/demo-world';
 import { Container } from '../items/item-components';
 import { getDef } from '../items/defs';
@@ -138,7 +139,8 @@ function dyeBody(go:GameObject, meshID:string, dye:{ readonly [part:string]:numb
 		if (!found) {
 			throw new Error(`${go.id}: ${meshID} has no dyeable ${part}`);
 		}
-		return { ...found, to, amount: 1 };
+		const { from, threshold, band } = found;
+		return { from, threshold, to, amount: 1, mask: band && bandMask(meshID, band) };
 	}));
 }
 

@@ -10,10 +10,10 @@ import { Seated } from './Seated';
 const READ_SECONDS = 300;
 /** How fast the arms come up and go down, per second. */
 const EASE = 3;
-/** Where the book is held from the eyes (m): ahead and below, and how far each hand stands from its spine. */
-const HOLD_AHEAD = 0.3;
-const HOLD_BELOW = 0.3;
-const HAND_APART = 0.1;
+/** Where the book is held from the eyes (m): ahead and below, and how far past its outer edges each wrist is, a hand on either end. */
+const HOLD_AHEAD = 0.43;
+const HOLD_BELOW = 0.17;
+const HAND_OUT = 0.03;
 /** How much the fists close round the covers, 0 to 1. */
 const GRIP = 0.45;
 /** An open book's page (m), how far its two halves fold toward the reader (radians), and how thick each is. */
@@ -133,15 +133,18 @@ export class Reading extends Component {
 		const eyes = head.getWorldPosition(new THREE.Vector3());
 		this._at.copy(eyes).addScaledVector(ahead, HOLD_AHEAD).addScaledVector(UP, -HOLD_BELOW + Math.sin(this.gameObject.world!.time * 0.9) * SWAY);
 		const w = this._weight;
-		const under = UP.clone().negate();
-		reach(root, 'left', this._at.clone().addScaledVector(right, -HAND_APART), w, under);
-		reach(root, 'right', this._at.clone().addScaledVector(right, HAND_APART), w, under);
-		closeHand(root, 'left', GRIP * w);
-		closeHand(root, 'right', GRIP * w);
 		const book = this._book ??= openBook(scene, getDef(this.defID || 'almanac').color ?? 0x6b4423);
 		book.group.position.copy(this._at);
 		book.group.lookAt(eyes);
 		book.group.scale.setScalar(Math.max(0.001, w));
+		book.group.updateMatrixWorld(true);
+		const under = UP.clone().negate();
+		for (const [hand, side] of [['left', -1], ['right', 1]] as const) {
+			// The book's own +x is the reader's right; each half's outer edge is folded toward the reader.
+			const edge = book.group.localToWorld(new THREE.Vector3(side * PAGE_WIDTH * Math.cos(FOLD), 0, PAGE_WIDTH * Math.sin(FOLD)));
+			reach(root, hand, edge.addScaledVector(right, side * HAND_OUT), w, under);
+			closeHand(root, hand, GRIP * w);
+		}
 		const turn = (this.gameObject.world!.time % TURN_EVERY) / TURN_SECONDS;
 		book.turning.visible = turn < 1;
 		book.turning.rotation.y = -turn * Math.PI;

@@ -51,7 +51,7 @@ const live = usePrefs();
 		<HudTouch v-if="hud.touch && live.player !== 'camera' && !hud.menuOpen" :hud="hud" />
 		<HudMessage :hud="hud" />
 		<!-- With the pointer locked, what the middle of the screen aims at; it fills when something is aimed at. -->
-		<div v-if="hud.pointerLocked && live.player !== 'camera' && !hud.menuOpen" class="aim-dot" :class="{ aimed: hud.cursorName }" />
+		<div v-if="hud.pointerLocked && hud.isOverShoulder && live.player !== 'camera' && !hud.menuOpen" class="aim-dot" :class="{ aimed: hud.cursorName }" />
 		<HudModelName :hud="hud" />
 		<!-- Before the invitation and the talk, whose buttons Tab reaches from its field. -->
 		<HudSay :hud="hud" />

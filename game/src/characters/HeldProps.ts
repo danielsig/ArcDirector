@@ -52,8 +52,8 @@ function heldLook(defID:string):HeldLook | undefined {
 /** The model item def `defID` shows in the hand, if it has one. */
 export const heldMesh = (defID:string):string | undefined => heldLook(defID)?.meshID;
 
-/** How item def `defID` looks lifted to the mouth, if it is drunk from; a tankard of ale for none named. */
-export const drinkLook = (defID = 'ale'):HeldLook | undefined => (heldLook(defID)?.isDrunkFrom ? heldLook(defID) : undefined);
+/** How item def `defID` looks lifted to the mouth, if it is drunk from. */
+export const drinkLook = (defID:string):HeldLook | undefined => (heldLook(defID)?.isDrunkFrom ? heldLook(defID) : undefined);
 
 /** Torch flame frames per second. */
 const FLAME_FPS = 10;

@@ -65,6 +65,8 @@ async function town({ chat = SILENT }:{ chat?:()=>Promise<never> | { content:str
 	Object.assign(director, { addProvider: () => director, addLMStudio: () => director });
 	host.bind(TOWN.direct(host, host.configure(director)));
 	world.findByID('Player')!.addComponent(Bodiless);
+	// As the game connects: each voice wired to its body.
+	host.connect();
 	await director.connect();
 	return { world, host, director };
 }
@@ -520,6 +522,8 @@ describe('the town', () => {
 			assert.equal(pack.length, 3);
 			assert.ok(pack.every((id) => distanceXZ(world.findByID(id)!, knight) >= 11), 'each comes from afar');
 			standAt(knight, 90, 25);
+			// Their hunt ends with no one left in the Wilds.
+			await wait(world, host, 1);
 			// Sent into town along the timber road, they stop at its edge.
 			pack.forEach((id, i) => {
 				const wolf = world.findByID(id)!;
@@ -539,6 +543,17 @@ describe('the town', () => {
 			assert.deepEqual(wolves(director), [], 'then its minds are gone');
 			await wait(world, host, 21);
 			assert.deepEqual(pack.filter((id) => world.findByID(id)), [], 'and its bodies once home');
+			director.dispose();
+		});
+
+		it('run at a hero in the Wilds and bite, each move as the decision model picks it', async () => {
+			const { world, host, director } = await town({ chat: () => ({ content: 'nearest', toolCalls: [] }) });
+			const knight = world.findByID(VALERIUS)!;
+			playAs(host, knight);
+			standAt(knight, 103, 25);
+			const full = knight.getComponent(Vitals)!.hp;
+			await wait(world, host, 15);
+			assert.ok(knight.getComponent(Vitals)!.hp < full, 'the knight was bitten');
 			director.dispose();
 		});
 

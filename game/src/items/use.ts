@@ -4,7 +4,7 @@ import { HumanBody, Vitals } from '../engine/components';
 import { equipItem, itemInHeldSlot } from './equip';
 import { healCharacter, inBackpack, removeFromBags, takeSome } from './inventory';
 import type { ItemInstance } from './instance';
-import { DRINKS, getDef } from './defs';
+import { POTIONS, getDef } from './defs';
 import { Belly } from '../engine/Belly';
 import { NPCInput } from '../characters/NPCInput';
 import { CharacterPose } from '../characters/CharacterPose';
@@ -35,8 +35,8 @@ export function ok(reason:NamingText = ''):UseResult {
 export const usable = (c:object):c is { useOn(character:GameObject, item:ItemInstance):UseResult | undefined } => 'useOn' in c && typeof c.useOn === 'function';
 
 /** A potion goes down without filling anyone; everything else one consumes is a meal. */
-function isDrink(item:ItemInstance):boolean {
-	return Object.hasOwn(DRINKS, item.Consumable?.effect ?? '');
+function isPotion(item:ItemInstance):boolean {
+	return Object.hasOwn(POTIONS, item.Consumable?.effect ?? '');
 }
 
 /** What a fire makes of `item`, and how soon (`Campfire`), if it cooks. */
@@ -51,7 +51,7 @@ export function isRaw(item:ItemInstance):boolean {
 
 /** Whether `item` is something to eat, raw or ready. */
 export function isFood(item:ItemInstance):boolean {
-	return (!!item.Consumable && !isDrink(item)) || isRaw(item);
+	return (!!item.Consumable && !isPotion(item)) || isRaw(item);
 }
 
 /** Whether `target` is within reach of weapon `item` swung (or shot) with `verb`: the longer of the two. */
@@ -110,7 +110,7 @@ export function useItem(character:GameObject, item:ItemInstance, target:GameObje
 	if (item.Consumable) {
 		const { effect, amount, consumeOnUse } = item.Consumable;
 		character.getComponent(CharacterPose)?.drink.sip(item.defID);
-		const felt = !isDrink(item) ? character.getOrAddComponent(Belly).eat(item.defID, effect, amount) : effect === 'mana' ? 'drank; your spells are ready' : 'drank';
+		const felt = !isPotion(item) ? character.getOrAddComponent(Belly).eat(item.defID, effect, amount) : effect === 'mana' ? 'drank; your spells are ready' : 'drank';
 		if (effect === 'heal') {
 			healCharacter(character, amount);
 		}

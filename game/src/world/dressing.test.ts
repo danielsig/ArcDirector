@@ -81,7 +81,8 @@ test('in the glen, dressing blocks walking when solid, and never reaches sight',
 		return ways.getNeighbors(at).some((from) => ways.getPassage(npc, from, at) !== undefined);
 	};
 	assert.equal(stepsOnto('bed'), false, 'a route steps onto the bed');
-	assert.equal(stepsOnto('bucket'), true, 'routes skip the bucket tile');
+	// The bucket stands within a body's width of its tile's middle: a step ending there would meet it square on.
+	assert.equal(stepsOnto('bucket'), false, 'a route steps onto the bucket');
 });
 
 test('in the combat scene, no route steps onto a cell a fallen column lies across', () => {

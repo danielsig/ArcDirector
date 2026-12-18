@@ -12,7 +12,7 @@ const READ_CHARS_PER_SECOND = 16;
 const MIN_SECONDS = 1;
 const MAX_SECONDS = 8;
 /** A bubble stays up this many times as long as its line takes to say, so it can still be read once the voice is done. */
-const BUBBLE_LINGER = 1.5;
+const BUBBLE_LINGER = 3;
 
 type Line = { go:GameObject; text:string };
 

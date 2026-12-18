@@ -31,11 +31,16 @@ export interface ItemDef {
 		/** What it turns into after `seconds` over a fire (`Campfire`). Without `Consumable` it is raw: cooked, it is food. */
 		Cookable?:{ into:string; seconds:number };
 		/**
-		 * A draught in a glass flask (`item_draught`), with a `Consumable` drink (`DRINKS`): its liquid the def's `color`,
+		 * A draught in a glass flask (`item_draught`), with a `Consumable` potion (`POTIONS`): its liquid the def's `color`,
 		 * as high as the copy's `remaining` (`showPotion`). The liquid glows `glow` by `glowAmount` (0: not at all, 1:
 		 * bright), lighting the ground round it a little where it lies, while any is left.
 		 */
 		Potion?:{ glow:number; glowAmount:number };
+		/**
+		 * Drunk from a cup to fill the belly (ale, cider; a potion is none): carried by someone sat at a table, it is in a
+		 * hand, sipped now and then, until it is drunk or dropped (`Drink`).
+		 */
+		Drink?:{ readonly [key:string]:never };
 	};
 }
 
@@ -45,8 +50,8 @@ const WORN_HANDS = ['hands.left.worn', 'hands.right.worn'];
 /** What one eats to be full, and nothing more. */
 const MEAL = { effect: 'food', amount: 0, consumeOnUse: true };
 
-/** What each drink's `Consumable.effect` does, as its holder reads it. A drink goes down without filling anyone. */
-export const DRINKS:{ readonly [effect:string]:string } = { heal: 'heals you', mana: 'readies your spells' };
+/** What each potion's `Consumable.effect` does, as its holder reads it. A potion goes down without filling anyone. */
+export const POTIONS:{ readonly [effect:string]:string } = { heal: 'heals you', mana: 'readies your spells' };
 
 export const ITEM_DEFS:{ [id:string]:ItemDef } = {
 	brass_key: {
@@ -633,8 +638,8 @@ export const ITEM_DEFS:{ [id:string]:ItemDef } = {
 		components: { Goods: { ask: 2 } },
 	},
 	greens: { id: 'greens', name: 'Greens', stackable: true, maxStack: 9, meshID: 'item_lavender', color: 0x5a9a3a, components: { Goods: { ask: 2 }, Consumable: MEAL } },
-	ale: { id: 'ale', name: 'Ale', stackable: true, maxStack: 9, meshID: 'item_jug', color: 0xc8902f, components: { Goods: { ask: 2 }, Consumable: MEAL } },
-	cider: { id: 'cider', name: 'Cider', stackable: true, maxStack: 9, meshID: 'item_jug', color: 0xd8a23a, components: { Goods: { ask: 3 }, Consumable: MEAL } },
+	ale: { id: 'ale', name: 'Ale', stackable: true, maxStack: 9, meshID: 'item_jug', color: 0xc8902f, components: { Goods: { ask: 2 }, Consumable: MEAL, Drink: {} } },
+	cider: { id: 'cider', name: 'Cider', stackable: true, maxStack: 9, meshID: 'item_jug', color: 0xd8a23a, components: { Goods: { ask: 3 }, Consumable: MEAL, Drink: {} } },
 	hide: { id: 'hide', name: 'Hide', stackable: true, maxStack: 9, meshID: 'item_scarf', color: 0x8a6440, components: { Goods: { ask: 4 } } },
 	plank: { id: 'plank', name: 'Plank', stackable: true, maxStack: 20, meshID: 'item_wood', color: 0xc49a5a, components: {} },
 	// What is gathered (`Deposit`), and the tools that gather it. A felled tree's wood is one stack.

@@ -244,12 +244,18 @@ export type HudFrame = {
 	touch:boolean;
 	/** The mouse is captured (pointer lock): the Esc hint shows. */
 	pointerLocked:boolean;
+	/** The view looks past the player's shoulder (`ShoulderCamera`): a dot marks where it points while the mouse is captured. */
+	isOverShoulder:boolean;
 	hotbar:HudItem[];
 	heldLeft:string;
 	heldRight:string;
 	back:string;
 	speech:HudSpeech[];
 	chat:HudChatLine[];
+	/** What the chat window lists: the lines of whoever was in view as it opened, and those said in view since. Empty while it is shut. */
+	chatShown:HudChatLine[];
+	/** A head shot of each character the chat window names, by id, as a data URL; none yet for one not yet drawn. */
+	portraits:{ [id:string]:string };
 	/** The gamemaster of the scene's `agentChat` is thinking. */
 	agentThinking:boolean;
 	/** What was made for the player's last request can be taken back. */
@@ -290,6 +296,8 @@ export type HudFrame = {
 /** The HUD's own state: owned by Vue, read and set by `Session`, read by the frame. */
 export type HudUI = {
 	chatOpen:boolean;
+	/** The chat window's entry stepped to with the arrow keys or clicked, by its place in `chatShown`; -1 for none. */
+	chatFocus:number;
 	/** The hero Tab plays next, in a scene with heroes; empty in the rest. */
 	nextHero:string;
 	aiLogOpen:boolean;
@@ -361,12 +369,15 @@ export function emptyHud():HudModel {
 		},
 		touch: false,
 		pointerLocked: false,
+		isOverShoulder: false,
 		hotbar: [],
 		heldLeft: '',
 		heldRight: '',
 		back: '',
 		speech: [],
 		chat: [],
+		chatShown: [],
+		portraits: {},
 		agentThinking: false,
 		canUndo: false,
 		agentThoughts: [],
@@ -391,6 +402,7 @@ export function emptyHud():HudModel {
 			playerYaw: 0,
 		},
 		chatOpen: false,
+		chatFocus: -1,
 		nextHero: '',
 		aiLogOpen: false,
 		sayOpen: false,

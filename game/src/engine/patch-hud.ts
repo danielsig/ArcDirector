@@ -1,4 +1,4 @@
-import { MeshRenderer, humanBone, distanceXZ, type GameObject, type Renderer } from '@arc-director/kindling';
+import { MeshRenderer, ShoulderCamera, humanBone, distanceXZ, type GameObject, type Renderer } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { avg, clamp, isEqual, maxBy } from 'arc-director/utils';
 import { PlayerInput } from '../characters/PlayerInput';
@@ -141,6 +141,17 @@ function fadeFor(world:DemoWorld, { fade, sight }:Overheads):(go:GameObject | St
 	};
 }
 
+/** A player that is only a camera: it has no body to speak from. */
+function isVoiceless(go:GameObject):boolean {
+	return go.getComponent(PlayerInput)?.embodied === false;
+}
+
+/** Whether a line `go` said now would show in its bubble: spoken from a body, faded in and on screen. */
+export function bubbleShows(world:DemoWorld, view:Renderer, overheads:Overheads):(go:GameObject)=>boolean {
+	const fadeOf = fadeFor(world, overheads);
+	return (go) => !isVoiceless(go) && fadeOf(go) > 0 && projectOverhead(go, view).visible;
+}
+
 /** A line under someone's bubble (what they are doing), or `thinking` while their mind is, or the `tool` it just called. */
 export type OverheadNote = { id:string; text:string; thinking?:boolean; tool?:string };
 
@@ -199,8 +210,7 @@ function patchOverhead(
 		return row;
 	};
 	world.forEachComponent(SpeechBubble, (bubble, go) => {
-		// A player that is only a camera has no body to speak from.
-		if (!bubble.text || world.time >= bubble.until || go.getComponent(PlayerInput)?.embodied === false) {
+		if (!bubble.text || world.time >= bubble.until || isVoiceless(go)) {
 			return;
 		}
 		const row = rowOf(go);
@@ -396,6 +406,7 @@ export function patchHud(
 	const vitals = player?.getComponent(Vitals);
 	hud.touch = world.input.touch;
 	hud.pointerLocked = world.input.pointerLocked;
+	hud.isOverShoulder = !!world.findByID('MainCamera')?.getComponent(ShoulderCamera);
 	hud.playerID = player ? idOf(player) : '';
 	hud.hp = vitals?.hp ?? 0;
 	hud.maxHP = vitals?.maxHP ?? 5;

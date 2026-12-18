@@ -26,12 +26,12 @@ import { transferRefusal } from '../director/items';
 import { examineWorld, tagsOf } from '../director/perception';
 import { decodeGlyphChunk, type ChunkFile } from './decode-glyph-chunk';
 import { syncDressingColliders } from '../kit/props/dressing-colliders';
-import { planProps } from '../kit/props/dressing-plan';
+import { planProps, TABLE_TOP, type DressingProp } from '../kit/props/dressing-plan';
 import { roadLines } from '../kit/houses/roads';
 import { canStand, cellWays } from './path';
 import { spawnChunkEntities } from './spawn';
 import { Door, interactDoor, openDoorAhead } from '../kit/door/door';
-import { Furniture, syncFurniture } from '../kit/furniture/furniture';
+import { clearOfForearms, Furniture, syncFurniture } from '../kit/furniture/furniture';
 import { Campfire } from '../kit/campfire/campfire';
 import { chestHolding, takeFromChest } from '../kit/chests/chest';
 
@@ -88,6 +88,20 @@ test('only the chair on the bank looks out over the water', () => {
 	assert.equal(overWater(world.findByID('RiverChair')!), true);
 	assert.equal(overWater(world.findByID('HutChair')!), false);
 	assert.equal(overWater(world.findByID('CottageChair')!), false);
+});
+
+test('what is set on a table where a sitter rests its forearms moves aside on the top, or is left off with no room; a lantern hung over it stays', () => {
+	// A chair south of the table, its sitter facing north over it.
+	const table:DressingProp = { prop: 'table', x: 0, y: 0, z: 0, yaw: 0 };
+	const chair:DressingProp = { prop: 'chair', x: 0, y: 0, z: 0.63, yaw: Math.PI };
+	const candles:DressingProp = { prop: 'candles', x: 0, y: TABLE_TOP, z: 0, yaw: 0 };
+	const lantern:DressingProp = { prop: 'hangingLantern', x: 0, y: TABLE_TOP, z: 0, yaw: 0 };
+	const [, , moved, hung] = clearOfForearms([table, chair, candles, lantern]);
+	assert.ok(Math.abs(moved!.x) > 0.2 && Math.abs(moved!.x) < 0.46, `the candles stand beside the sitter's arms, on the top: x ${moved!.x}`);
+	assert.deepEqual(hung, lantern);
+	const tankards:DressingProp = { ...candles, prop: 'tankards' };
+	assert.deepEqual(clearOfForearms([table, chair, tankards]), [table, chair], 'the tankards find no room beside the arms on so small a table');
+	assert.deepEqual(clearOfForearms([table, tankards]), [table, tankards], 'with no one to sit at it, nothing moves');
 });
 
 test('a route home goes through a door no lock holds, and the one heading in opens it', () => {

@@ -17,6 +17,7 @@ import { CameraFocus } from './CameraFocus';
 import { syncWaterAudio } from '../audio/water';
 import { autoShadowTier } from './auto-shadows';
 import { OverheadSight } from './OverheadSight';
+import { ChatWindow } from './ChatWindow';
 
 /** Seconds per step a scrub runs the game to its moment in. */
 const SCRUB_STEP = 1 / 60;
@@ -75,17 +76,15 @@ export class DemoGame extends Game<DemoWorld> {
 		host.bind(this._scene.direct(host, host.configure(new ArcDirector())));
 		systems.addComponent(GroundPick);
 		systems.addComponent(MapPan);
-		systems.addComponent(Hud, {
-			model: hud,
-			director: host,
-			overheads: {
-				healthBars: this._scene.healthBars ?? false,
-				carried: this._scene.carried,
-				inspect: this._scene.inspect,
-				fade: this._scene.camera?.uiFade,
-				sight: this._scene.camera?.uiHidesBehindWalls ? new OverheadSight() : undefined,
-			},
-		});
+		const overheads = {
+			healthBars: this._scene.healthBars ?? false,
+			carried: this._scene.carried,
+			inspect: this._scene.inspect,
+			fade: this._scene.camera?.uiFade,
+			sight: this._scene.camera?.uiHidesBehindWalls ? new OverheadSight() : undefined,
+		};
+		systems.addComponent(Hud, { model: hud, director: host, overheads });
+		systems.addComponent(ChatWindow, { model: hud, overheads });
 		systems.addComponent(DirectorPulse, { director: host });
 		systems.addComponent(CameraFocus, { director: host, expr: readURLCamera().focus });
 		const pose = systems.addComponent(PlayerPose, { sceneID: this._scene.id });

@@ -2,6 +2,7 @@ import { lerpAngle, yawToward, type GameObject } from '@arc-director/kindling';
 import { clamp } from 'arc-director/utils';
 import { NPCInput } from '../characters/NPCInput';
 import { PlayerInput } from '../characters/PlayerInput';
+import { PlayerPilot } from '../characters/PlayerPilot';
 import { Companion, HumanBody, Named } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { findObject } from './names';
@@ -29,8 +30,10 @@ export function talkNotices(viewer:GameObject, go:GameObject):boolean {
 export function talkFace(world:DemoWorld, who:string, toward:string):void {
 	const character = findObject(world, who);
 	const peer = findObject(world, toward);
-	// Only someone with a body turns to whoever speaks; a stone spoken to stays as it stands.
-	if (!character || !peer || character.getComponent(PlayerInput) || !character.getComponent(HumanBody)) {
+	// Only someone with a body turns to whoever speaks; a stone spoken to stays as it stands. The player's character turns
+	// only while one of its own arcs drives it (a line it says to someone), never out of the player's hands.
+	const isSteered = !!character?.getComponent(PlayerInput) && !character.getComponent(PlayerPilot)?.claimed;
+	if (!character || !peer || isSteered || !character.getComponent(HumanBody)) {
 		return;
 	}
 	const dx = peer.transform.position.x - character.transform.position.x;

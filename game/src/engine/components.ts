@@ -3,7 +3,6 @@ import {
 	AudioSource,
 	BoxCollider,
 	CameraRig,
-	ShoulderCamera,
 	Light as KindlingLight,
 	MeshRenderer,
 	Rigidbody,
@@ -608,7 +607,7 @@ export class Celebrating extends Component {
 }
 
 /** The share of a body's height a camera looks at and turns about. */
-const EYE_LINE = 0.82;
+export const EYE_LINE = 0.82;
 const CAMERA_HEIGHT = 11;
 const CAMERA_BEHIND = 7.4;
 /** The camera's default distance from its target, in meters. */
@@ -669,21 +668,5 @@ export class FollowCamera extends CameraRig {
 		this.gameObject.transform.position.z = t.z + Math.cos(this.yaw) * this.behind;
 		this.gameObject.transform.yaw = this.yaw;
 		this.gameObject.transform.pitch = -this.pitch;
-	}
-}
-
-/** Kindling's view over the shoulder, turning about the body it follows where {@link FollowCamera} looks. */
-export class DemoShoulderCamera extends ShoulderCamera {
-	public static override order = Order.camera;
-	// Close over the right shoulder, the body filling the left of the view.
-	public override distance = 2.3;
-	public override shoulder = 0.75;
-
-	public override lateUpdate(dt:number):void {
-		const body = this.gameObject.world?.findByID(this.targetID)?.getComponent(Appearance);
-		if (body) {
-			this.pivotHeight = body.height * EYE_LINE;
-		}
-		super.lateUpdate(dt);
 	}
 }

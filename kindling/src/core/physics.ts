@@ -308,6 +308,21 @@ function runsInto(start:Bounds, end:Bounds, b:Bounds):boolean {
 	return overlaps(end, b) || (!overlaps(start, b) && sweepOverlaps(start, end.minX - start.minX, end.minZ - start.minZ, b));
 }
 
+/**
+ * Whether a body at box `end` (its middle `x`, `z`) runs into cylinder `col`. Standing, only over its middle: one
+ * that covers no more than its axis is pushed off it. Stepping `from` box `start`, also where a side of the body
+ * meets the axis square on, as the push out of it (see {@link pushOutOfCylinder}) is then straight back and turns the
+ * body aside no more than a wall would; one whose corner only brushes it slides round it. What it already stands in it
+ * may leave, not end up in.
+ */
+function runsIntoCylinder(col:BoxCollider, start:Bounds, end:Bounds, x:number, z:number, from?:XZ):boolean {
+	if (!from) {
+		return col.contains(x, z);
+	}
+	const { x: ax, z: az } = col.gameObject.transform.position;
+	return runsInto(start, end, { minX: ax, maxX: ax, minZ: az, maxZ: az }) || crossesCylinder(col, from, x, z);
+}
+
 /** Whether the middle of a body going from `from` to `x`, `z` crosses cylinder `col`. What it already stands in it may leave, not end up in. */
 function crossesCylinder(col:BoxCollider, from:XZ, x:number, z:number):boolean {
 	if (col.contains(x, z)) {
@@ -336,8 +351,9 @@ export type BlockerOpts = {
  * What `body` would run into standing at `x`, `z`, by the tests physics pushes bodies out with: a solid collider
  * that never moves (one with no `Rigidbody`), else `'terrain'` (a blocked tile's solids, or ground it cannot step to
  * `from` where it is), else nothing. So a route planned with it is one bodies can walk. A box stops the body where
- * the two would overlap; bodies slide around a cylinder, so it stops one only over the body's middle. With no
- * `body`, what stands at the point itself.
+ * the two would overlap. A cylinder stops one standing over the body's middle, and one stepping `from` somewhere
+ * where its middle or a side square on would meet the axis; a body whose corner only brushes one slides round it.
+ * With no `body`, what stands at the point itself.
  */
 export function blockerAt(world:World, body:GameObject | undefined, x:number, z:number, opts:BlockerOpts = {}):GameObject | 'terrain' | undefined {
 	const col = body?.getComponent(BoxCollider);
@@ -358,7 +374,7 @@ export function blockerAt(world:World, body:GameObject | undefined, x:number, z:
 		if (hit || go === body || !other?.enabled || !other.solid || other.isTrigger || go.getComponent(Rigidbody)) {
 			return;
 		}
-		if (other.shape === 'cylinder' ? crossesCylinder(other, from, x, z) : runsInto(start, end, actorAABB(go, other))) {
+		if (other.shape === 'cylinder' ? runsIntoCylinder(other, start, end, x, z, opts.from) : runsInto(start, end, actorAABB(go, other))) {
 			hit = go;
 		}
 	});

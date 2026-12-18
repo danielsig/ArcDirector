@@ -1,7 +1,7 @@
 import { distanceXZ, yawToForward, type GameObject } from '@arc-director/kindling';
 import { showNamingText, type ArcResult, type SpeechUtterance, type RunnerCall, sameWords, type Character } from 'arc-director';
 import { sortBy, upperFirst } from 'arc-director/utils';
-import { HumanBody, Named, idOf } from '../engine/components';
+import { HumanBody, Named, Vitals, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { coinsOf } from '../items/wallet';
 import { parseSlash, type ParsedSlash, type SayCatalog } from '../ui/say-commands';
@@ -230,7 +230,7 @@ export function noteAct(host:GameHost, call:RunnerCall<GameObject, Character<Gam
 			continue;
 		}
 		const go = findObject(host.world, value);
-		if (isLiving(go) && go !== self) {
+		if (isLiving(go) && go !== self && go.getComponent(Vitals)) {
 			to = idOf(go);
 			break;
 		}

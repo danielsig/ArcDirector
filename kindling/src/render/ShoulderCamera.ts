@@ -85,15 +85,24 @@ export class ShoulderCamera extends CameraRig {
 			y: pivot.y + Math.sin(this.pitch) * this.distance,
 			z: pivot.z - fwd.z * level + fwd.x * this.shoulder,
 		};
-		const hit = world.linecast(pivot, want);
-		const reach = Math.hypot(want.x - pivot.x, want.y - pivot.y, want.z - pivot.z);
-		const kept = hit ? Math.max(0, hit.t * reach - this.clearance) / Math.max(reach, 1e-6) : 1;
+		const kept = this.getClearPart(pivot, want);
 		const at = this.gameObject.transform.position;
 		at.x = pivot.x + (want.x - pivot.x) * kept;
 		at.y = pivot.y + (want.y - pivot.y) * kept;
 		at.z = pivot.z + (want.z - pivot.z) * kept;
 		this.gameObject.transform.yaw = this.yaw;
 		this.gameObject.transform.pitch = -this.pitch;
+	}
+
+	/**
+	 * How far along the line from `pivot` to `want` it may stand, 0 at `pivot` to 1 at `want`: short of the first thing
+	 * on it by `clearance`. A host that keeps it inside spaces of its own (a room under its ceiling) takes the least of
+	 * this and theirs.
+	 */
+	protected getClearPart(pivot:Vec3, want:Vec3):number {
+		const hit = this.gameObject.world?.linecast(pivot, want);
+		const reach = Math.hypot(want.x - pivot.x, want.y - pivot.y, want.z - pivot.z);
+		return hit ? Math.max(0, hit.t * reach - this.clearance) / Math.max(reach, 1e-6) : 1;
 	}
 
 	/** The point it turns about: `pivotHeight` over `feet`, or on the way there from the last target while it glides. */

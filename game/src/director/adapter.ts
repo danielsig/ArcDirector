@@ -298,7 +298,10 @@ export class GameHost {
 		}
 	}
 
-	/** Give the character that speaks for `mind` its role as an alias, and its AI. A mind with no character left is removed. */
+	/**
+	 * Give the character that speaks for `mind` its role as an alias, and its AI. A solo mind with no character is removed;
+	 * a collective stays, as its characters may come later (a pack out of the woods).
+	 */
 	public wireVoice(mind:Mind<GameObject>):void {
 		// A gamemaster speaks with no body.
 		if (this.arc?.gamemaster(mind.id)) {
@@ -307,18 +310,12 @@ export class GameHost {
 		const id = mind.thinkThread();
 		const character = this.world.findByID(id) ?? findObject(this.world, id);
 		if (!character) {
-			const collective = this.arc?.collective(mind.id);
-			if (collective && collective.characters.length > 0) {
+			if (this.arc?.collective(mind.id)) {
 				return;
 			}
 			console.warn(`GameHost: no ${id}`);
 			pushLog(this, 'GameHost', `no ${id} in the world`);
-			if (collective) {
-				this.arc?.removeCollective(mind.id);
-			}
-			else {
-				this.arc?.removeCharacter(mind.id);
-			}
+			this.arc?.removeCharacter(mind.id);
 			return;
 		}
 		const named = character.getComponent(Named);

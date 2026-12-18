@@ -34,7 +34,6 @@ BeeCottageDoor [door landmark] {"id":"BeeCottageDoor","tags":["door","landmark"]
 BeeCottageTable [table] {"id":"BeeCottageTable","tags":["table"],"kind":"Table","movable":false} BeeCottageTable is a table.
 Beehives [beehive] {"id":"Beehives","tags":["beehive"],"kind":"Beehive","movable":false} Beehives is a beehive.
 Bench [bench] {"id":"Bench","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench is a bench.
-Bench10 [bench] {"id":"Bench10","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench10 is a bench.
 Bench2 [bench] {"id":"Bench2","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench2 is a bench.
 Bench3 [bench] {"id":"Bench3","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench3 is a bench.
 Bench4 [bench] {"id":"Bench4","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench4 is a bench.
@@ -106,6 +105,7 @@ FisherCottageDoor [door landmark] {"id":"FisherCottageDoor","tags":["door","land
 FisherCottageTable [table] {"id":"FisherCottageTable","tags":["table"],"kind":"Table","movable":false} FisherCottageTable is a table.
 Forge [smelter] {"id":"Forge","tags":["smelter"],"interactable":true,"interesting":1,"kind":"Smelter","movable":false} Forge is a smelter.
 Fountain [fountain landmark] {"id":"Fountain","tags":["fountain","landmark"],"kind":"Fountain","always":true,"movable":false} Fountain is a stone fountain, its water falling from two bowls into a wide round basin.
+FountainBench [bench] {"id":"FountainBench","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} FountainBench is a bench.
 GreenStall [] {"id":"GreenStall","tags":[]} GreenStall is nothing out of the ordinary.
 GrocerHouse [building house landmark] {"id":"GrocerHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} GrocerHouse is nothing out of the ordinary.
 GrocerHouseBed [bed] {"id":"GrocerHouseBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} GrocerHouseBed is a bed.

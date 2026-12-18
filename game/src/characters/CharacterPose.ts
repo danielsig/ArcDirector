@@ -94,10 +94,11 @@ export class CharacterPose extends Component {
 
 	/** Who to look at: someone being handed something, the peer this character faces, or the nearest voice. */
 	private lookTarget():THREE.Vector3 | null {
-		if (this.gameObject.getComponent(Seated)?.asleep) {
+		// A sip keeps the head where the clip has it: the cup is lifted to the lips there.
+		if (this.gameObject.getComponent(Seated)?.asleep || this.drink.busy) {
 			return null;
 		}
-		const reading = this.gameObject.getComponent(Reading)?.lookingAt;
+		const reading =this.gameObject.getComponent(Reading)?.lookingAt;
 		if (reading) {
 			return reading.clone();
 		}

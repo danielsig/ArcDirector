@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { bevelBox, Component, GameObject, mergeParts, mergeStill, register, solidMesh, yawToForward, type PosedPart } from '@arc-director/kindling';
 import { groupBy, maxBy, minBy, range, sumBy } from 'arc-director/utils';
 import { BoxCollider, Named } from '../../engine/components';
-import { Furniture, Tabletop } from '../furniture/furniture';
+import { Furniture, Tabletop, type Seating, type SeatPlan, type TopShape } from '../furniture/furniture';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import type { DemoWorld } from '../../engine/demo-world';
 import { goodsMesh } from '../../items/goods';
@@ -11,9 +11,10 @@ import { PALETTE, toon } from '../../render/toon';
 import { awningMaterial, bannerMaterial, buntingOf, clothMaterial, counterClothMaterial, type AwningName, type Emblem } from './stall-cloth';
 import { CELL_SIZE } from '../../world/constants';
 import type { ChunkEntity, DemoChunk } from '../../world/demo-chunk';
+import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { stallYaw } from '../props/dressing-plan';
 import { wallFaceInset } from '../walls/thin-wall';
-import { thingAt, type Thing } from '../thing';
+import { entityPoint, thingAt, type Thing } from '../thing';
 
 /**
  * A stall's frame, by its roof, in its mesh's meters (before {@link STALL_SCALE}): a counter `w` across at
@@ -392,11 +393,50 @@ class Servings extends Component {
 }
 
 /**
- * A seller's post: a stall in the square, or a counter inside a shop (`yaw` in its legend turns it to the door). A
- * counter drawn over a row of cells (one glyph, so one name) is one counter along them, out to the face of any wall
- * at either end.
+ * How a seller's post stands, in its own frame (+Z its customers' side): how wide it is, its counter's top `top` m deep
+ * and `height` m up with its middle `middle` m before the post's, what is solid from `back` to `front`, and its
+ * customers' bench, if it has one: `z` m before the post's middle, `width` m long, of `places` places.
  */
-function spawnStall(world:DemoWorld, chunk:DemoChunk, run:ChunkEntity[]):void {
+interface StallFrame {
+	width:number;
+	middle:number;
+	top:number;
+	height:number;
+	back:number;
+	front:number;
+	bench?:{ z:number; width:number; places:number };
+}
+
+/** How the post of def `def` stands, `width` m wide when it is a counter along a row of cells. */
+function stallFrame(def:string, width:number):StallFrame {
+	const counter = COUNTER_STYLES[def];
+	const style = counter ?? STALL_STYLES[def]!;
+	// Only a stall seats customers; a shop counter has no bench, and stands where a lean-to's counter does.
+	const benched = !counter && !!STALL_STYLES[def]!.bench;
+	const frame = counter ? STALL_ROOFS.leanTo : roofOf(STALL_STYLES[def]!);
+	// Solid from the shelf behind the counter, or the counter's back, out to the bench's front, or the counter's: nobody walks through any.
+	const middle = frame.counterZ * STALL_SCALE;
+	const depth = (STALL_D + 0.12) * STALL_SCALE;
+	const benchZ = (frame.counterZ + BENCH_OUT) * STALL_SCALE;
+	const seat = (frame.w - BENCH_SHORT) * STALL_SCALE;
+	return {
+		width: counter ? width : (frame.w + 0.14) * STALL_SCALE,
+		middle,
+		// Overhanging the counter, which customers lean on.
+		top: depth + 0.04 * STALL_SCALE,
+		height: COUNTER_H * STALL_SCALE,
+		back: middle - depth / 2 - (style.shelf ? 0.15 : 0),
+		front: benched ? benchZ + (BENCH_DEPTH / 2) * STALL_SCALE : middle + depth / 2,
+		// Customers sit on it side by side, facing the counter: as many as its width fits.
+		bench: benched ? { z: benchZ, width: seat, places: Math.floor(seat / PLACE_WIDTH) } : undefined,
+	};
+}
+
+/**
+ * Where the post of `run`'s cells (one name) stands, world: in the middle of the whole run, a counter along a row of cells
+ * reaching out to the face of any wall at either end; turned `yaw`, `span` m along its row.
+ */
+function stallPlace(chunk:DemoChunk, run:readonly ChunkEntity[]):{ x:number; y:number; z:number; yaw:number; span:number } {
 	const ent = run[0]!;
 	const alongZ = run.some((e) => e.localZ !== ent.localZ);
 	const along = (e:ChunkEntity):number => (alongZ ? e.localZ : e.localX);
@@ -406,24 +446,52 @@ function spawnStall(world:DemoWorld, chunk:DemoChunk, run:ChunkEntity[]):void {
 	const reach = (e:ChunkEntity, step:number):number => wallFaceInset(chunk.tile(e.localX + sx * step, e.localZ + sz * step));
 	const start = along(first) * CELL_SIZE - reach(first, -1);
 	const end = (along(last) + 1) * CELL_SIZE + reach(last, 1);
-	const go = thingAt(chunk, ent, `stall_${chunk.id}_${ent.localX}_${ent.localZ}`, 'Stall');
-	// Along its row, in the middle of the whole run.
 	const axis = alongZ ? 'z' : 'x';
-	go.transform.position[axis] = (alongZ ? chunk.worldOriginZ() : chunk.worldOriginX()) + (start + end) / 2 + (ent.offset?.[axis] ?? 0);
-	go.transform.yaw = ent.yaw ?? stallYaw(ent.localZ);
+	const at = entityPoint(chunk, ent);
+	at[axis] = (alongZ ? chunk.worldOriginZ() : chunk.worldOriginX()) + (start + end) / 2 + (ent.offset?.[axis] ?? 0);
+	return { ...at, yaw: ent.yaw ?? stallYaw(ent.localZ), span: end - start };
+}
+
+/** Each seller's post on the chunk: its cells, by the name they share. */
+function stallRuns(chunk:DemoChunk):ChunkEntity[][] {
+	const ents = chunk.entities.filter((ent) => ent.def in STALL_STYLES || ent.def in COUNTER_STYLES);
+	return [...groupBy(ents, (ent) => ent.name ?? `${ent.localX},${ent.localZ}`).values()];
+}
+
+/**
+ * Every seller's post's counter on the map as a top, and the places on the customers' benches before them, as they
+ * stand once spawned: what sitters there lean on.
+ */
+export function stallSeating(terrain:GlyphTerrain):Seating {
+	const tops:TopShape[] = [];
+	const seats:SeatPlan[] = [];
+	for (const chunk of terrain.chunks) {
+		for (const run of stallRuns(chunk)) {
+			const at = stallPlace(chunk, run);
+			const frame = stallFrame(run[0]!.def, at.span);
+			const ahead = { x: Math.sin(at.yaw), z: Math.cos(at.yaw) };
+			tops.push({ x: at.x + ahead.x * frame.middle, z: at.z + ahead.z * frame.middle, yaw: at.yaw, top: at.y + frame.height, w: frame.width, d: frame.top, isRound: false });
+			if (frame.bench) {
+				seats.push({ at: { x: at.x + ahead.x * frame.bench.z, z: at.z + ahead.z * frame.bench.z }, floor: at.y, yaw: at.yaw + Math.PI, places: frame.bench.places, width: frame.bench.width, hasFront: true });
+			}
+		}
+	}
+	return { tops, seats };
+}
+
+/**
+ * A seller's post: a stall in the square, or a counter inside a shop (`yaw` in its legend turns it to the door). A
+ * counter drawn over a row of cells (one glyph, so one name) is one counter along them, out to the face of any wall
+ * at either end.
+ */
+function spawnStall(world:DemoWorld, chunk:DemoChunk, run:ChunkEntity[]):void {
+	const ent = run[0]!;
+	const at = stallPlace(chunk, run);
+	const go = thingAt(chunk, ent, `stall_${chunk.id}_${ent.localX}_${ent.localZ}`, 'Stall');
+	go.transform.localPosition = { x: at.x, y: at.y, z: at.z };
+	go.transform.yaw = at.yaw;
 	const counter = COUNTER_STYLES[ent.def];
-	const style = counter ?? STALL_STYLES[ent.def]!;
-	// Only a stall seats customers; a shop counter has no bench, and stands where a lean-to's counter does.
-	const benched = !counter && !!STALL_STYLES[ent.def]!.bench;
-	const frame = counter ? STALL_ROOFS.leanTo : roofOf(STALL_STYLES[ent.def]!);
-	const width = counter ? end - start : (frame.w + 0.14) * STALL_SCALE;
-	// Solid from the shelf behind the counter, or the counter's back, out to the bench's front, or the counter's: nobody walks through any.
-	const middle = frame.counterZ * STALL_SCALE;
-	const depth = (STALL_D + 0.12) * STALL_SCALE;
-	const height = COUNTER_H * STALL_SCALE;
-	const benchZ = (frame.counterZ + BENCH_OUT) * STALL_SCALE;
-	const back = middle - depth / 2 - (style.shelf ? 0.15 : 0);
-	const front = benched ? benchZ + (BENCH_DEPTH / 2) * STALL_SCALE : middle + depth / 2;
+	const { width, middle, top: depth, height, back, front, bench: seating } = stallFrame(ent.def, at.span);
 	const wares = ent.on ?? [];
 	const look = counter ? undefined : stallAwning(ent);
 	register(go.id, () => mergeStill(counter ? createCounterMesh(counter, width, wares) : createStallMesh(STALL_STYLES[ent.def]!, look!, wares, ent.banner)));
@@ -434,21 +502,18 @@ function spawnStall(world:DemoWorld, chunk:DemoChunk, run:ChunkEntity[]):void {
 	// A collider stands square to the world, not to its object: a post turned sideways is long along Z.
 	const isSideways = Math.abs(Math.sin(go.transform.yaw)) > 0.5;
 	solid.addComponent(BoxCollider, { size: isSideways ? { x: front - back, y: height, z: width } : { x: width, y: height, z: front - back } });
-	// Its top, overhanging the counter, which customers lean on.
 	const top = new GameObject(`${go.id} top`, 'Stall');
 	top.parent = go;
 	top.transform.localPosition = { x: 0, y: height, z: middle };
 	top.transform.yaw = go.transform.yaw;
-	top.addComponent(Tabletop, { top: go.transform.position.y + height, w: width, d: depth + 0.04 * STALL_SCALE });
-	if (benched) {
-		// Customers sit on it side by side, facing the counter: as many as its width fits.
+	top.addComponent(Tabletop, { top: go.transform.position.y + height, w: width, d: depth });
+	if (seating) {
 		const bench = new GameObject(`${ent.name ?? go.id}Bench`, 'Bench');
 		bench.parent = go;
-		bench.transform.localPosition = { x: 0, y: 0, z: benchZ };
+		bench.transform.localPosition = { x: 0, y: 0, z: seating.z };
 		bench.transform.yaw = go.transform.yaw + Math.PI;
 		bench.addComponent(Named, { id: bench.id });
-		const seat = (frame.w - BENCH_SHORT) * STALL_SCALE;
-		bench.addComponent(Furniture, { kind: 'chair', places: Math.floor(seat / PLACE_WIDTH), width: seat });
+		bench.addComponent(Furniture, { kind: 'chair', places: seating.places, width: seating.width });
 		bench.addComponent(Servings, { wares });
 	}
 	world.add(go);

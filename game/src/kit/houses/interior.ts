@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CameraRig, Component, inBounds, MeshRenderer, type Bounds, type GameObject, type Side } from '@arc-director/kindling';
-import { maxBy } from 'arc-director/utils';
+import { CameraRig, Component, inBounds, MeshRenderer, type Bounds, type GameObject, type Side, type Vec3 } from '@arc-director/kindling';
+import { clamp, maxBy } from 'arc-director/utils';
 import { Lock, Named, idOf } from '../../engine/components';
 import type { DemoWorld } from '../../engine/demo-world';
 import { passageWhereabouts } from '../../world/passages';
@@ -39,6 +39,18 @@ export class Interior extends Component {
 	/** Whether `x`, `z` is inside. */
 	public isInside(x:number, z:number):boolean {
 		return inBounds(this.bounds, x, z) && (this.wings.length === 0 || this.wings.some((wing) => inBounds(wing, x, z)));
+	}
+
+	/**
+	 * How far along the line from `from` to `to` it stays inside its bounds and `under` meters below its ceiling, 0 at
+	 * `from` to 1 at `to`: what keeps a camera in the room it looks into, so it never sees the floors over it from inside.
+	 */
+	public getPartInside(from:Vec3, to:Vec3, under:number):number {
+		const { minX, maxX, minZ, maxZ } = this.bounds;
+		const top = this.gameObject.transform.position.y + this.ceiling - under;
+		// The part of the way from `a` to `b` on one axis before it rises past `hi`; a low side is the same, negated.
+		const below = (a:number, b:number, hi:number):number => (b > hi ? clamp((hi - a) / (b - a), 0, 1) : 1);
+		return Math.min(below(from.x, to.x, maxX), below(-from.x, -to.x, -minX), below(from.z, to.z, maxZ), below(-from.z, -to.z, -minZ), below(from.y, to.y, top));
 	}
 
 	/**

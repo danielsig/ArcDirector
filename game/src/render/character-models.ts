@@ -1,4 +1,4 @@
-import { registerToonClips, registerToonModel, type RecolorRule } from '@arc-director/kindling';
+import { registerToonClips, registerToonModel } from '@arc-director/kindling';
 import { spaced } from '../spaced';
 
 /** Built by `kindling/scripts/build-models.mjs` (config: `game/models.json`). */
@@ -8,50 +8,44 @@ const MODELS_URL = '/models/';
  * A 3D character model: how tall it stands (hat included), whether its voice sits high and it may stand hands on hips
  * and jump for joy, and whether it is a beast: posed from code by a component of its own instead of the shared clips,
  * never the player's, with no pockets, purse or pack, and a collider of its own size (meters across, up and along). Its
- * `dyeable` parts are what a character's `dye` may color, each found by its color on the model's texture (and a mask,
- * where the part's color is found elsewhere too).
+ * `dyeable` parts are what a character's `dye` may color, and its `lips` where a cup is lifted to (meters ahead and up of
+ * its head's joint, the head held as at rest) on a face lower or higher than most (`Drink`).
  */
 export interface CharacterModelDef {
 	height:number;
 	feminine?:boolean;
 	beast?:{ collider:{ x:number; y:number; z:number } };
-	dyeable?:{ [part:string]:Omit<RecolorRule, 'to' | 'amount'> };
+	dyeable?:{ [part:string]:DyeablePart };
+	lips?:{ ahead:number; up:number };
 }
 
-/** A rectangle of a texture, `[u0, v0, u1, v1]` from its top left corner. */
-type TextureBox = [number, number, number, number];
-
-function inBox(u:number, v:number, [u0, v0, u1, v1]:TextureBox):boolean {
-	return u >= u0 && u <= u1 && v >= v0 && v <= v1;
-}
-
-/** A mask of the texture within `boxes`. */
-function within(...boxes:TextureBox[]):(u:number, v:number)=>number {
-	return (u, v) => (boxes.some((box) => inBox(u, v, box)) ? 1 : 0);
-}
-
-/** A mask of the texture outside `boxes`. */
-function outside(...boxes:TextureBox[]):(u:number, v:number)=>number {
-	return (u, v) => (boxes.some((box) => inBox(u, v, box)) ? 0 : 1);
+/**
+ * A part of a model a `dye` colors: its colors near `from`, as near as `threshold` reaches (as a recolor rule's does),
+ * and where other parts share its colors, only on the body's `band` of heights (`bandMask`).
+ */
+export interface DyeablePart {
+	from:number;
+	threshold:number;
+	band?:readonly [number, number];
 }
 
 /** Every 3D character, by mesh ID (the GLB's name). */
 export const CHARACTER_MODELS:{ [id:string]:CharacterModelDef } = {
 	Hero: { height: 1.7 },
-	KnightMale: { height: 1.8 },
-	KnightFemale: { height: 1.72, feminine: true },
+	KnightMale: { height: 1.8, lips: { ahead: 0.108, up: -0.035 } },
+	KnightFemale: { height: 1.72, feminine: true, dyeable: { armor: { from: 0x8a8494, threshold: 0.06 } } },
 	Rogue: { height: 1.72 },
 	Scout: { height: 1.6, feminine: true },
 	Sorceress: { height: 1.7, feminine: true },
 	Witch: { height: 1.9, feminine: true },
 	Shaman: { height: 1.8, feminine: true },
-	Robe: { height: 1.75 },
+	Robe: { height: 1.75, dyeable: { robe: { from: 0x2e1a62, threshold: 0.1 } } },
 	Merchant: { height: 1.7 },
 	Blacksmith: { height: 1.75 },
-	// The shirt's cream is in the whites of the eyes too: the faces are left out.
-	VillagerMale: { height: 1.75, dyeable: { shirt: { from: 0xdcae83, threshold: 0.065, mask: outside([0.73, 0.42, 0.85, 0.56], [0.38, 0.88, 0.48, 0.99]) } } },
-	// Her skin, hat and bodice are of the skirt's browns: only the skirt's piece of the texture is dyed.
-	VillagerFemale: { height: 1.7, feminine: true, dyeable: { skirt: { from: 0x7f2b12, threshold: 0.1, mask: within([0, 0.55, 0.45, 1]) } } },
+	// The shirt's cream is in the whites of the eyes too: the head is above its band.
+	VillagerMale: { height: 1.75, dyeable: { shirt: { from: 0xd6a67c, threshold: 0.075, band: [0.38, 0.8] } } },
+	// Her skin, hair and hat are of the skirt's browns: only what she wears from the waist to the hem is dyed.
+	VillagerFemale: { height: 1.7, feminine: true, dyeable: { skirt: { from: 0x72220e, threshold: 0.045, band: [0.175, 0.6] } } },
 	Ghoul: { height: 1.75 },
 	SkeletonWarrior: { height: 1.75 },
 	SkeletonArcher: { height: 1.7 },

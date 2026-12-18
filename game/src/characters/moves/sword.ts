@@ -20,11 +20,10 @@ interface SwordPose extends HeldPose {
  * A sword move, slow–fast–slow ({@link move}): it anticipates into `ready` over the wind-up, strikes
  * to `strike` as the blow lands, holds, follows through and recovers to the clip. `trail` is the
  * effect it leaves: a crescent traced by the blade through the strike and follow-through, or a thrust's burst of wind. A swing passes `through` its poses on the way, evenly spaced
- * halfway there, when it has one. With `cocked`, the end of the wind-up turns into that pose, and the swing starts there.
+ * halfway there, when it has one.
  */
 interface SwordMove extends MoveTiming {
 	ready:SwordPose;
-	cocked?:SwordPose;
 	through?:SwordPose[];
 	strike:SwordPose;
 	trail?:'crescent' | 'thrust';
@@ -32,6 +31,20 @@ interface SwordMove extends MoveTiming {
 
 /** How far past `ready` a swing's anticipation sinks, and past `strike` its follow-through carries, as shares of the move. */
 const SWING = { sink: 0.15, carry: 0.12 };
+
+/**
+ * A slice's sweep: the bearings the blade's tip passes from the wind-up to the strike, in degrees round from straight
+ * ahead (to the right positive), never past either side; the circle it runs round the body's middle, and the sword
+ * hand's, how far out and how high (fractions of height); how far round to the left the hand follows the tip (a share:
+ * a right arm reaches only so far across the body, and the wrist turns the blade on from there); and where the other
+ * hand goes for balance meanwhile, from the wind-up to the strike, as `at`.
+ */
+const SLICE_ARC = [90, 60, 30, 0, -30, -60, -85];
+const SLICE_TIP = 0.89;
+const SLICE_REACH = 0.3;
+const SLICE_HEIGHT = 0.72;
+const SLICE_ACROSS = 0.65;
+const SLICE_OFF = [new THREE.Vector3(-0.23, 0.78, -0.22), new THREE.Vector3(-0.12, 0.48, 0.16)] as const;
 
 /** The guard: blade across the face, flat level, tip to the off side, knees a little bent. */
 const GUARD:SwordPose = { ...heldPose([0.029, 0.82, -0.208], [-88.6, 11.4, -97.1], [0.182, 0.802, -0.115]), body: { twist: 0.1, lean: 0.05, drop: 0.05 } };
@@ -50,27 +63,16 @@ export const SWORD_MOVES:{ [id:string]:SwordMove } = {
 		settle: 0.2,
 		trail: 'thrust',
 	},
-	// Drawn back, the arm an L: the upper arm level out from the shoulder, toward the back and right, the forearm straight
-	// up, the wrist straight, the blade up and back over the shoulder; then the wrist alone cocks it straight away from
-	// the hip, and it sweeps flat round to the other side.
+	// Drawn back to the right side, the blade level and straight out to the side, then swept flat round the front to the
+	// left side: the tip on a circle round the body's middle, never behind it, the hand on a smaller one inside.
 	slice: {
-		ready: { ...heldPose([0.334, 0.843, 0.299], [-77.5, -46.8, 73.7], [0.189, 0.761, 0.191]), off: new THREE.Vector3(-0.23, 0.78, -0.223), body: { twist: 0.75, lean: 0.055, drop: 0.03 } },
-		cocked: { ...heldPose([0.334, 0.843, 0.299], [-75.5, -40, 81.8], [0.189, 0.761, 0.191]), off: new THREE.Vector3(-0.23, 0.78, -0.223), body: { twist: 0.75, lean: 0.055, drop: 0.03 } },
-		// The torso tilts back from the hips throughout, so the cut runs level, not down.
-		// Round the right side, the blade out to the side and then to the front and right, then straight ahead (the arm
-		// reaching out, the other hand drawing back), then to the front and left: no two poses more than 90° apart, the
-		// elbow leading the hand round.
-		through: [
-			{ ...heldPose([0.283, 0.833, 0.199], [-139.6, -24.4, 59.7], [0.197, 0.732, 0.092]), off: new THREE.Vector3(-0.25, 0.767, -0.192), body: { twist: 0.625, lean: 0.055, drop: 0.034 } },
-			{ ...heldPose([0.231, 0.822, 0.098], [169, -0.3, 62.7], [0.204, 0.703, -0.007]), off: new THREE.Vector3(-0.269, 0.753, -0.16), body: { twist: 0.5, lean: 0.055, drop: 0.037 } },
-			{ ...heldPose([0.258, 0.76, -0.097], [-153.7, -48.4, 89.3], [0.116, 0.698, -0.118]), off: new THREE.Vector3(-0.293, 0.727, -0.092), body: { twist: 0.25, lean: 0.055, drop: 0.043 } },
-			{ ...heldPose([0.131, 0.699, -0.27], [-87.2, -0.7, 165.7], [0.002, 0.694, -0.126]), off: new THREE.Vector3(-0.299, 0.7, -0.021), body: { twist: 0, lean: 0.055, drop: 0.05 } },
-			{ ...heldPose([-0.078, 0.674, -0.31], [-88.8, -1.2, -135], [-0.092, 0.678, -0.113]), off: new THREE.Vector3(-0.227, 0.59, 0.104), body: { twist: -0.35, lean: 0.055, drop: 0.055 } },
-		],
-		strike: { ...heldPose([-0.274, 0.649, -0.199], [-89.6, -2.8, -82.6], [-0.115, 0.663, -0.119]), off: new THREE.Vector3(-0.12, 0.48, 0.16), body: { twist: -0.7, lean: 0.055, drop: 0.06 } },
+		ready: sliceAt(SLICE_ARC[0]!),
+		through: SLICE_ARC.slice(1, -1).map(sliceAt),
+		strike: sliceAt(SLICE_ARC.at(-1)!),
 		...SWING,
-		// The cock is its anticipation: no sinking past the wind-up.
+		// The wind-up is drawn back already, and the blade carries on only to the left side: never round behind the body.
 		sink: 0,
+		carry: 0.03,
 		snap: 0.03,
 		hold: 0.1,
 		follow: 0.05,
@@ -118,7 +120,7 @@ const SECOND_GRIP = 0.09;
 /** How far apart the feet stand, a sword in hand (fraction of height); how fast that eases in and out (per second). */
 const STANCE = 0.18;
 const STANCE_EASE = 5;
-/** Longest a swing waits at its wind-up for the hand to get there (s); how near counts as there (fraction of height, radians). */
+/** Longest a swing waits at its wind-up for the hand to get there (s), and never more than half its wind-up, so a quick one stays quick; how near counts as there (fraction of height, radians). */
 const WINDUP_WAIT = 0.3;
 const WINDUP_NEAR = 0.06;
 const WINDUP_TURN = 25 * Math.PI / 180;
@@ -177,11 +179,11 @@ export class Sword extends PoseMove<{ move:SwordMove; t0:number; windUp:number; 
 		}
 		const go = this.go;
 		const sword = swing.move;
-		// The swing waits at the wind-up until the hand has really got there, at most `WINDUP_WAIT`: the time stands still.
+		// The swing waits at the wind-up until the hand has really got there, at most `WINDUP_WAIT` or half its wind-up: the time stands still.
 		const late = this.now - swing.t0 - (swing.windUp - Math.min(sword.snap, swing.windUp / 2));
 		if (!swing.swung && late >= 0) {
 			swing.waited = (swing.waited ?? 0) + late;
-			swing.swung = swing.arrived === true || swing.waited >= WINDUP_WAIT;
+			swing.swung = swing.arrived === true || swing.waited >= Math.min(WINDUP_WAIT, swing.windUp / 2);
 			swing.t0 += swing.swung ? 0 : late;
 		}
 		const { phase, u, weight } = move({ ...sword, hold: swing.hold }, swing.windUp, this.now - swing.t0);
@@ -190,7 +192,7 @@ export class Sword extends PoseMove<{ move:SwordMove; t0:number; windUp:number; 
 			return;
 		}
 		const { hand, m } = swordFrame(go);
-		const pose = phase === 'anticipate' && sword.cocked ? mixPose(sword.ready, sword.cocked, THREE.MathUtils.smoothstep(weight, 0.7, 1)) : poseAt(sword, u);
+		const pose = poseAt(sword, u);
 		crouch(root, { twist: -m * pose.body.twist, lean: pose.body.lean, drop: pose.body.drop * heightOf(go) }, weight);
 		this.lunge(root, hand, pose, weight);
 		if (pose.off && !pose.hands) {
@@ -206,7 +208,7 @@ export class Sword extends PoseMove<{ move:SwordMove; t0:number; windUp:number; 
 		if (!swing.swung) {
 			// Got to the wind-up: the sword's handle and turn near the pose's, as the hand really is, or come to rest short
 			// of it (whatever else poses the arm holds it there).
-			const windUp = inWorld(go, hand, sword.cocked ?? sword.ready);
+			const windUp = inWorld(go, hand, sword.ready);
 			const now = { at: palmOf(root, hand) ?? windUp.at, turn: blade.getWorldQuaternion(new THREE.Quaternion()) };
 			const last = swing.last;
 			swing.last = now;
@@ -370,9 +372,31 @@ export class ClipStrike extends PoseMove<{ t0:number; until:number; amount:numbe
 	}
 }
 
-/** Where `move` is `u` of the way from its ready (or cocked) pose to its strike, through its poses on the way, evenly spaced. */
+/**
+ * The slice's pose with the blade's tip `bearing` degrees round its circle ({@link SLICE_ARC}): the sword hand on its
+ * own circle, as far round, the blade level from it out to the tip (its turn the same as a level blade pointing
+ * straight ahead, `[-90, 0, 180]`, turned round to the right); the elbow down under the arm, the body turned half as
+ * far as the blade.
+ */
+function sliceAt(bearing:number):SwordPose {
+	const [from, to] = [SLICE_ARC[0]!, SLICE_ARC.at(-1)!];
+	const way = (from - bearing) / (from - to);
+	const turn = THREE.MathUtils.degToRad(bearing);
+	const handTurn = turn * (bearing < 0 ? SLICE_ACROSS : 1);
+	const out = (reach:number, at:number, y = SLICE_HEIGHT):THREE.Vector3 => new THREE.Vector3(reach * Math.sin(at), y, -reach * Math.cos(at));
+	const hand = out(SLICE_REACH, handTurn);
+	const blade = out(SLICE_TIP, turn).sub(hand);
+	const elbow = out(SLICE_REACH / 2, handTurn, SLICE_HEIGHT - 0.05);
+	return {
+		...heldPose(hand.toArray(), [-90, 0, 180 - THREE.MathUtils.radToDeg(Math.atan2(blade.x, -blade.z))], elbow.toArray()),
+		off: SLICE_OFF[0].clone().lerp(SLICE_OFF[1], way),
+		body: { twist: turn / 2, lean: 0.055, drop: 0.03 + 0.03 * way },
+	};
+}
+
+/** Where `move` is `u` of the way from its ready pose to its strike, through its poses on the way, evenly spaced. */
 function poseAt(move:SwordMove, u:number):SwordPose {
-	const poses = [move.cocked ?? move.ready, ...move.through ?? [], move.strike];
+	const poses = [move.ready, ...move.through ?? [], move.strike];
 	const at = u * (poses.length - 1);
 	const i = clamp(Math.floor(at), 0, poses.length - 2);
 	return mixPose(poses[i]!, poses[i + 1]!, at - i);

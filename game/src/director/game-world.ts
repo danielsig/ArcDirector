@@ -105,9 +105,11 @@ function sizeOf(go:GameObject, stall:GameObject | undefined):number | undefined 
 		return undefined;
 	}
 	const out = yawToForward(stall.transform.yaw + Math.PI);
-	const front = counter.transform.localPosition.z + counter.getComponent(BoxCollider)!.size.z / 2;
-	const [s, p] = [stall.transform.position, go.transform.position];
-	return (s.x + out.x * front - p.x) * out.x + (s.z + out.z * front - p.z) * out.z;
+	// Kindling's boxes lie along the world's axes, so the counter's depth out to its front is its extent along `out`.
+	const { size } = counter.getComponent(BoxCollider)!;
+	const half = (Math.abs(out.x) * size.x + Math.abs(out.z) * size.z) / 2;
+	const [c, p] = [counter.transform.position, go.transform.position];
+	return (c.x - p.x) * out.x + (c.z - p.z) * out.z + half;
 }
 
 /**
