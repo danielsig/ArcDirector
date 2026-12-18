@@ -42,7 +42,8 @@ async function workshop(settings, yaw = 0, dress, who = ME) {
 		// As the scene's `camera` mode leaves the player: no body, looking `yaw`.
 		const player = world.findByID('Player');
 		world.playerImperceptible = true;
-		Object.assign(player.getComponent(PlayerInput), { embodied: false, lookYaw: yaw });
+		player.addComponent(parts.Bodiless);
+		player.getComponent(PlayerInput).lookYaw = yaw;
 		player.getComponent(parts.BoxCollider).enabled = false;
 		world.forEachComponent(parts.FollowCamera, (cam) => Object.assign(cam, { yaw }));
 	}

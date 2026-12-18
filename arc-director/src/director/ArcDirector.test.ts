@@ -2814,6 +2814,43 @@ describe('regions', () => {
 		assert.deepEqual(pinned(next, 'Hive'), []);
 		next.dispose();
 	});
+
+	it('a gamemaster tells whoever is round a thing what it is like there, by region, only those its who picks, until unregion; journaled and told again on load', async () => {
+		Object.assign(at, { Keeper: [0, 0], Tom: [9, 9], Altar: [1, 0] });
+		const told = async () => {
+			const d = await new ArcDirector<string>()
+				.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => (at[id] ? { point: at[id] } : undefined) } })
+				.addFake({ chat: () => WAIT_REPLY })
+				.withVerbs((v) => v.addStock().addStockGamemaster())
+				.withWorldbuilding({})
+				.addRegions({})
+				.addCharacter('Keeper', { mind: { rethinkingThreshold: 0 }, kit: KIT })
+				.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: KIT, characters: { Tom: { kit: KIT } } })
+				.addGamemaster('Gamemaster')
+				.connect();
+			const run = (text:string):Promise<ArcResult> => d.gamemaster('Gamemaster')!.enact(parseArcText(text, d.gamemaster('Gamemaster')!.activeVerbs()));
+			return { d, run };
+		};
+		const { d, run } = await told();
+		assert.equal((await run('region(Altar, "Tom left candles burning here.", radius=2)')).status, 'ok');
+		d.tick(1);
+		assert.deepEqual([pinned(d, 'Keeper'), pinned(d, 'Hive')], [['Tom left candles burning here.'], []]);
+		assert.equal((await run('region(Altar, "The candles flicker.", radius=20, who=[Tom], name=Call)')).status, 'ok');
+		d.tick(1);
+		assert.deepEqual([pinned(d, 'Keeper'), pinned(d, 'Hive')], [['Tom left candles burning here.'], ['Tom: The candles flicker.']]);
+		const saved = JSON.parse(JSON.stringify(d.toJSON()));
+		assert.equal((await run('unregion(Altar)')).status, 'ok');
+		d.tick(1);
+		assert.deepEqual(pinned(d, 'Keeper'), []);
+		assert.equal((await run('unregion(Altar)')).status, 'ok', 'the other on it, by its place');
+		assert.equal(showNamingText((await run('unregion(Altar)')).reason ?? ''), 'no region Altar');
+		d.dispose();
+		const again = await told();
+		again.d.load(saved);
+		again.d.tick(1);
+		assert.deepEqual(pinned(again.d, 'Keeper'), ['Tom left candles burning here.']);
+		again.d.dispose();
+	});
 });
 
 describe('withNames', () => {

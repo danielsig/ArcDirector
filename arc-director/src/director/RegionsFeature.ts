@@ -1,13 +1,20 @@
+import { Channel } from '../arc/Channel.js';
+import type { ArcResult } from '../arc/arc-types.js';
+import type { VerbDef } from '../arc/stock-verbs.js';
 import type { Character } from '../character/Character.js';
+import { namingText, parseTextWithIDs, readTextWithIDs, type NamingText } from '../character/text-with-ids.js';
 import type { Vec } from '../world/world-types.js';
 import { distance } from '../world/vec.js';
 import { poseOf } from '../world/lookup.js';
 import { isInside } from '../world/placement.js';
 import { internalsOf } from '../internals.js';
 import type { ArcDirector } from './ArcDirector.js';
-import type { Condition } from './director-types.js';
+import type { Condition, RunnerCall } from './director-types.js';
 import { Feature, type FeatureTick } from './Feature.js';
-import { sortBy } from '../utils/collections.js';
+import { compact, sortBy } from '../utils/collections.js';
+import { evaluate } from '../expr/eval.js';
+import { idsInVal } from '../collective/who.js';
+import type { Made } from '../world/worldbuilding-types.js';
 
 /**
  * Where a region is, in the game's own `Vec`s: a box between two opposite corners (a segment in 1D, a rectangle in
@@ -28,9 +35,9 @@ export type RegionSpec<TEntity = unknown> = RegionShape & {
 	 * What it is like to be here, or what is going on ("This room smells of flowers."): pinned as a memory in the mind of
 	 * each character while inside the region, and forgotten leaving. A collective reads it with who is there
 	 * ("Tom: This room smells of flowers."). Read again every tick, so a function (given the character's body, as
-	 * the callbacks are) or a getter can change it while they stay, or empty it to unpin it.
+	 * the callbacks are, and naming ids as {@link NamingText} does) or a getter can change it while they stay, or empty it to unpin it.
 	 */
-	memory?:string | ((body:TEntity)=>string | undefined);
+	memory?:string | ((body:TEntity)=>NamingText | undefined);
 	/**
 	 * Who the region is for. A watch, as each character sees the world (`'me is "Undead"'`, `'isHurt(me)'`), or a
 	 * test of its body. Anyone else is never in it: no memory, no callbacks, and a character the filter stops
@@ -73,13 +80,27 @@ function extentOf(shape:RegionShape, pointOf:(id:string)=>Vec | undefined):Exten
 	return center && { center, radius: shape.radius };
 }
 
+/** What a mind writes to tell whoever is in a place what it is like there, and to stop. */
+export const REGION_VERB_DEFS = {
+	region: {
+		args: { place: 'id', text: 'text', who: 'expr?', until: 'watch?', radius: 'number?', name: 'string?' },
+		help: 'tells whoever is in a place what it is like there, while they are: region(PlaceA, "Cold, and it smells of old bone."); radius= paces round a thing people stand by rather than in (a fire, a statue); who= only those it picks, as law\'s who does; a place may have several, each with its own name= (else the place\'s), and the same name again replaces it',
+		channels: Channel.None,
+		impact: 0,
+	},
+	unregion: { args: { name: 'string' }, help: 'ends a region, by its name or place', channels: Channel.None, impact: 0 },
+} as const satisfies { [verb:string]:VerbDef };
+
+/** A region a mind wrote is kept under its name after this, apart from the game's own. */
+const WRITTEN = 'written:';
+
 /** From this many region × character checks a tick up, a sweep along the first axis picks who each region tests. */
 const SWEEP_FROM = 2000;
 
 type Placed<TEntity> = readonly [Character<TEntity>, Vec];
 
 /** A character in a region: since when, its body as last seen, and the text pinned now with the collective that knows it too. */
-type Pinned<TEntity> = { since:number; body:TEntity; text?:string; group?:string };
+type Pinned<TEntity> = { since:number; body:TEntity; text?:NamingText; group?:string };
 
 type Region<TEntity> = {
 	name:string;
@@ -116,6 +137,85 @@ export class RegionsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _seen = new WeakSet<Character<TEntity>>();
 
 	public override readonly order = 10;
+
+	/** `region` and `unregion` ({@link REGION_VERB_DEFS}), for a mind whose kit has them: a gamemaster's. */
+	public override install():void {
+		this.director.withVerbs((v) => v
+			.add('region', { ...REGION_VERB_DEFS.region, handler: (call) => this.regionBy(call) })
+			.add('unregion', { ...REGION_VERB_DEFS.unregion, handler: (call) => this.unregionBy(call) }));
+	}
+
+	/**
+	 * `call`'s region, its text read into ids from its writer's names as it is kept, so a replay reads it as kept; each
+	 * mind in it reads it in its own. `who` picks and `until` is a watch as the writer sees the world. Once made, every feature hears of
+	 * it, with what takes it back.
+	 */
+	private regionBy(call:RunnerCall<TEntity>):ArcResult {
+		const { place, text, who, until, radius, name } = call.args as { place:string; text:unknown; who?:string; until?:string; radius?:number; name?:string };
+		const book = call.runner.mind?.persona.names;
+		const kept = typeof text === 'string' ? parseTextWithIDs(text, (word) => book?.idOf(word)) : readTextWithIDs(text);
+		call.args.text = kept;
+		const shown = namingText(kept);
+		const by = call.runner.id;
+		const spec:RegionSpec<TEntity> = {
+			on: place,
+			...radius ? { radius } : {},
+			memory: () => shown,
+			...who ? { who: this.pickedBy(call, who) } : {},
+			...until ? { until: () => this.director.isMet(by, until) } : {},
+		};
+		const catalog = who && !this.director.character(who) ? internalsOf(this.director).watches.catalog(call.runner, call.body) : undefined;
+		const unread = catalog && evaluate(who!, catalog).error;
+		if (unread) {
+			return { status: 'failed', verb: call.verb, reason: `who= does not read: ${unread.message}` };
+		}
+		const called = name || place;
+		return this.reportChange(call, () => this.written(WRITTEN + called, spec), { act: `told whoever is in ${place} what it is like`, sets: `region ${called}` });
+	}
+
+	/**
+	 * Whether a body is one of those `who` picks (an id, or an expression over a list, `units.filter("TagA")`) as
+	 * `call`'s runner sees the world, read once a tick.
+	 */
+	private pickedBy(call:RunnerCall<TEntity>, who:string):(body:TEntity)=>boolean {
+		const { runner } = call;
+		let read:{ at:number; bodies:ReadonlySet<TEntity> } | undefined;
+		return (body) => {
+			const now = this.director.time;
+			if (read?.at !== now) {
+				const catalog = internalsOf(this.director).watches.catalog(runner, runner.body);
+				const value = this.director.character(who) || !catalog ? undefined : evaluate(who, catalog);
+				const ids = value === undefined ? [who] : value.error ? [] : idsInVal(value.value);
+				read = { at: now, bodies: new Set(compact(ids.map((id) => this.director.character(id)?.body))) };
+			}
+			return read.bodies.has(body);
+		};
+	}
+
+	/** `call`'s end of a region a mind wrote, by its name, else the one on the place it names. */
+	private unregionBy(call:RunnerCall<TEntity>):ArcResult {
+		const name = String(call.args.name);
+		const key = this._regions.has(WRITTEN + name) ? WRITTEN + name : [...this._regions.keys()].find((k) => k.startsWith(WRITTEN) && this._regions.get(k)!.on === name);
+		if (key === undefined) {
+			return { status: 'failed', verb: call.verb, reason: (named) => `no region ${named(name)}` };
+		}
+		return this.reportChange(call, () => this.written(key, undefined), { act: `ended region ${name}`, sets: `region ${key.slice(WRITTEN.length)}` });
+	}
+
+	/** Region `key` made `spec`, or removed with none; its undo puts back what was there. */
+	private written(key:string, spec:RegionSpec<TEntity> | undefined):Made {
+		const before = this._regions.get(key)?.spec;
+		const put = (to:RegionSpec<TEntity> | undefined):void => {
+			if (to) {
+				this.add(key, to);
+			}
+			else {
+				this.remove(key);
+			}
+		};
+		put(spec);
+		return { ok: true, undo: () => put(before) };
+	}
 
 	/** Add each of `regions` by its name ({@link add}). */
 	public configure(regions:{ readonly [region:string]:RegionSpec<TEntity> }):this {
