@@ -35,6 +35,21 @@ describe('NameBook.prune', () => {
 		assert.equal(book.vague('Cy', 'Figure'), 'FigureA', 'its letters are free again');
 	});
 
+	it('keeps a group label while its id is used, however clearly that id is made out, and drops it after', () => {
+		const book = new NameBook();
+		assert.equal(book.groupLabel('Oak3', 'Trees'), 'TreesA');
+		book.name('Oak3', 'Oak3', { seen: true });
+		book.prune(new Set(['Oak3']));
+		assert.equal(book.resolve('TreesA'), 'Oak3', 'made out and in use: it still leads there');
+		assert.equal(book.peek('Oak3'), 'Oak3', 'never the name of the tree itself');
+		assert.equal(book.groupLabel('Pine9', 'Trees'), 'TreesB', 'another group never takes a label in use');
+		const loaded = new NameBook();
+		loaded.load(JSON.parse(JSON.stringify(book.toJSON())));
+		assert.equal(loaded.resolve('TreesA'), 'Oak3', 'through a save');
+		book.prune(new Set());
+		assert.equal(book.resolve('TreesA'), 'TreesA', 'nothing uses it: it goes');
+	});
+
 	it('keeps whether each is a character through a save', () => {
 		const book = new NameBook();
 		book.name('Ash', 'EnemyWitch', { character: true });

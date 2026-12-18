@@ -9,10 +9,9 @@ import '../director/shortcuts.js';
 import { dummyEntity } from '../expr/natives.js';
 import type { Dial } from './DialsFeature.js';
 
-type Ctx = { id:string };
+type Body = { id:string };
 
 /** Each one alone, seeing no one. */
-const kernels = (ctx:Ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] });
 
 /** A stance each mind keeps its own of, careful until it says otherwise. */
 function stanceDial():{ dial:Dial<string>; stances:Map<string, string> } {
@@ -21,14 +20,13 @@ function stanceDial():{ dial:Dial<string>; stances:Map<string, string> } {
 }
 
 /** Bram and Tom, each with `if` and the dials `dials` names in its kit, which bring `tune`, `stance` among the dials. */
-function pair(dials:readonly string[], stance = stanceDial().dial):ArcDirector<Ctx, string> {
+function pair(dials:readonly string[], stance = stanceDial().dial):ArcDirector<Body> {
 	const kit = { verbs: ['if'], dials };
-	return new ArcDirector<Ctx, string>()
+	return new ArcDirector<Body>()
 		.addFake()
 		.withVerbs((v) => v.addStock())
 		.withDials((d) => d.add('stance', stance).add('wolf_hp', { min: 10, max: 80, get: () => 40, set: () => ({ ok: true }) }))
-		.withContext((id) => ({ id }))
-		.withKernels(kernels)
+		.withWorld({ find: (id) => ({ id }) })
 		.addCharacter('Bram', { mind: {}, kit })
 		.addCharacter('Tom', { mind: {}, kit });
 }
@@ -62,12 +60,11 @@ describe('DialsFeature', () => {
 
 	it('gives a collective one value of a dial: its commander tunes it, and its units read it', async () => {
 		const { dial, stances } = stanceDial();
-		const director = await new ArcDirector<Ctx, string>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockCollective())
 			.withDials((d) => d.add('stance', dial))
-			.withContext((id) => ({ id }))
-			.withKernels(kernels)
+			.withWorld({ find: (id) => ({ id }) })
 			.addCollective('Band', { mind: {}, commander: 'Bram', kit: { verbs: ['wait'], dials: ['stance'] }, characters: { Bram: {}, Tom: { kit: { verbs: ['wait'] } } } })
 			.connect();
 		const bram = director.character('Bram')!;
@@ -80,12 +77,11 @@ describe('DialsFeature', () => {
 
 	it('shows a gauge, a dial with no set, as read only, and refuses to tune it', async () => {
 		let tension = 3;
-		const director = await new ArcDirector<Ctx, string>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockGamemaster())
 			.withDials((d) => d.add('tension', { get: () => tension, help: 'how close the town is to riot' }))
-			.withContext((id) => ({ id }))
-			.withKernels(kernels)
+			.withWorld({ find: (id) => ({ id }) })
 			.addCharacter('Mira', { mind: {}, kit: { verbs: ['wait'] } })
 			.addGamemaster('Gamemaster')
 			.connect();
@@ -94,18 +90,17 @@ describe('DialsFeature', () => {
 		assert.equal(rows()[2], '- tension: 3, read only; how close the town is to riot');
 		tension = 7;
 		assert.equal(rows()[2], '- tension: 7, read only; how close the town is to riot');
-		assert.ok(director.catalogOf(gamemaster, { id: 'Gamemaster' })!.names.has('tension'));
+		assert.ok(director.catalogOf(gamemaster)!.names.has('tension'));
 		assert.equal(director.isMet('Mira', 'tension > 2'), false, 'no kit but the gamemaster\'s lists it');
 		assert.equal(reason(await gamemaster.enact(parseArcText('tune(tension, to=1)', gamemaster.activeVerbs()))), 'tension is read only');
 	});
 
 	it('gives tune, last, to a kit that lists a dial, and none to one that lists none', async () => {
-		const director = await new ArcDirector<Ctx, string>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
 			.withDials((d) => d.add('stance', stanceDial().dial))
-			.withContext((id) => ({ id }))
-			.withKernels(kernels)
+			.withWorld({ find: (id) => ({ id }) })
 			.addCharacter('Bram', { mind: {}, kit: { verbs: ['tune', 'if', 'wait'], dials: ['stance'] } })
 			.addCharacter('Tom', { mind: {}, kit: { verbs: ['wait'] } })
 			.addCharacter('Ann', { mind: {}, kit: { verbs: [], dials: ['stance'] } })
@@ -117,19 +112,18 @@ describe('DialsFeature', () => {
 
 	it('refuses to wire a dial named like another feature\'s watch binding, or like a mind\'s own watch', async () => {
 		/** Binds `stock` in every watch, as an RTS side's numbers. */
-		class Stock extends Feature<Ctx> {
+		class Stock extends Feature<Body> {
 			public override watchKernels() {
 				return { bindings: { stock: { kind: 'number', value: 5 } as const } };
 			}
 		}
 		const gauge = { get: () => 1 };
-		const clash = (dial:string, watches = {}) => new ArcDirector<Ctx, string>()
+		const clash = (dial:string, watches = {}) => new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
 			.addFeature(new Stock())
 			.withDials((d) => d.add(dial, gauge))
-			.withContext((id) => ({ id }))
-			.withKernels(kernels)
+			.withWorld({ find: (id) => ({ id }) })
 			.addCharacter('Bram', { mind: {}, kit: { verbs: ['wait'], dials: [dial] }, pinnedWatches: watches })
 			.connect();
 		await assert.rejects(clash('stock'), /Bram's watches read two things called 'stock', Stock's and DialsFeature's/);
@@ -138,12 +132,11 @@ describe('DialsFeature', () => {
 	});
 
 	it('refuses a save whose watch is named like a dial, loaded after wiring, and leaves no runners half built', async () => {
-		const build = (dials:readonly string[]) => new ArcDirector<Ctx, string>()
+		const build = (dials:readonly string[]) => new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
 			.withDials((d) => d.add('alarm', { get: () => 1 }))
-			.withContext((id) => ({ id }))
-			.withKernels(kernels)
+			.withWorld({ find: (id) => ({ id }) })
 			.addCharacter('Bram', { mind: {}, kit: { verbs: ['wait'], dials } })
 			.connect();
 		const before = await build([]);
@@ -156,18 +149,17 @@ describe('DialsFeature', () => {
 	it('reads the first of two bindings when a clash comes after wiring, without throwing', async () => {
 		let late = false;
 		/** Binds `stance` once `late`, as a type picked up mid-game. */
-		class Late extends Feature<Ctx> {
+		class Late extends Feature<Body> {
 			public override watchKernels() {
 				return late ? { bindings: { stance: { kind: 'number', value: 5 } as const } } : undefined;
 			}
 		}
-		const director = await new ArcDirector<Ctx, string>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
 			.addFeature(new Late())
 			.withDials((d) => d.add('stance', { get: () => 1 }))
-			.withContext((id) => ({ id }))
-			.withKernels(kernels)
+			.withWorld({ find: (id) => ({ id }) })
 			.addCharacter('Bram', { mind: {}, kit: { verbs: ['wait'], dials: ['stance'] } })
 			.connect();
 		late = true;
@@ -175,7 +167,7 @@ describe('DialsFeature', () => {
 	});
 
 	it('refuses a dial named as something every watch reads', () => {
-		assert.throws(() => new ArcDirector<Ctx, string>().withDials((d) => d.add('units', { get: () => 1 })), /no dial may be called 'units'/);
+		assert.throws(() => new ArcDirector<Body>().withDials((d) => d.add('units', { get: () => 1 })), /no dial may be called 'units'/);
 	});
 
 	it('refuses to connect a kit that lists a dial nothing registers', async () => {

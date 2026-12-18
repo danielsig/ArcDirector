@@ -30,7 +30,7 @@ interface Asked {
  * by the next interval; only past its timeout is it dropped and started again. At most one run waits per question, and
  * identical questions (the same key) share one run.
  */
-export class AsyncWatchesFeature<TCtx = unknown> extends Feature<TCtx> {
+export class AsyncWatchesFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _options:Required<AsyncWatchOptions> = { interval: 2, timeoutMs: 30_000, queue: 2 };
 	private readonly _asked = new Map<string, Asked>();
 	private readonly _waiting:string[] = [];
@@ -108,12 +108,12 @@ export class AsyncWatchesFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module './ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link AsyncWatchesFeature}: `withAsyncWatches({ interval: 2, timeoutMs: 30_000, queue: 2 })`. */
 		withAsyncWatches(options?:AsyncWatchOptions):this;
-		getAsyncWatches():AsyncWatchesFeature<TCtx> | undefined;
+		getAsyncWatches():AsyncWatchesFeature<TEntity> | undefined;
 	}
 }
-export function withAsyncWatches<TCtx>(this:ArcDirector<TCtx>, options:AsyncWatchOptions = {}):ArcDirector<TCtx> {
-	return this.configureFeature(AsyncWatchesFeature<TCtx>, () => new AsyncWatchesFeature<TCtx>(), (feature) => feature.configure(options));
+export function withAsyncWatches<TEntity>(this:ArcDirector<TEntity>, options:AsyncWatchOptions = {}):ArcDirector<TEntity> {
+	return this.configureFeature(AsyncWatchesFeature<TEntity>, () => new AsyncWatchesFeature<TEntity>(), (feature) => feature.configure(options));
 }

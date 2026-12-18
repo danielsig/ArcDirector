@@ -19,8 +19,8 @@ import { soloCharacter, type SoloOptions } from '../testing/solo.js';
 import type { Character, CharacterJSON } from './Character.js';
 
 /** A saved character, restored on its own. */
-function restore<TCtx>(of:Character<TCtx>, json:CharacterJSON, deps:Omit<SoloOptions<TCtx>, 'id'>) {
-	return soloCharacter<TCtx>({ ...deps, id: of.id }, json);
+function restore<TEntity>(of:Character<TEntity>, json:CharacterJSON, deps:Omit<SoloOptions<TEntity>, 'id'>) {
+	return soloCharacter<TEntity>({ ...deps, id: of.id }, json);
 }
 import type { Watches } from './character-types.js';
 import type { ArcFormat } from '../mind/mind-types.js';
@@ -30,7 +30,7 @@ function stockVerbs():{ verbs:VerbRegistry; kit:{ verbs:readonly string[] } } {
 	return { verbs: new VerbRegistry().addAll(STOCK_VERB_DEFS), kit: { verbs: STOCK_VERBS } };
 }
 
-type Ctx = { [key:string]:never };
+type Body = { [key:string]:never };
 
 type Posed = ExprEntity & { x:number; z:number };
 
@@ -63,12 +63,6 @@ function hostAt(dist:number, extra:Partial<CatalogInputs> = {}):{ host:CatalogIn
 			Player: { kind: 'entity', value: Player },
 			events: { kind: 'list', value: [{ kind: 'entity', value: theft }] },
 		},
-		stringifiers: {
-			entity: (v) => v.kind === 'entity' ? v.value.id : '',
-			list: (v) => v.kind === 'list'
-				? v.value.map((x) => x.kind === 'entity' ? x.value.id : '').filter(Boolean).join(', ')
-				: '',
-		},
 		...extra,
 	};
 	return { host, cat: buildCatalog(host) };
@@ -86,14 +80,14 @@ function agentOf(opts:{
 	arcFormat?:ArcFormat;
 	provider:FakeProvider;
 	catalog:()=>Catalog;
-}):Character<Ctx> {
+}):Character<Body> {
 	return soloCharacter({
 		id: 'Forager',
 		identity: { role: 'Watch the glen.' },
 		provider: opts.provider,
 		...stockVerbs(),
 		...perception(),
-		context: () => ({}),
+		body: () => ({}),
 		catalog: opts.catalog,
 		watches: opts.watches,
 		pinnedWatches: opts.pinnedWatches,
@@ -143,7 +137,7 @@ describe('agent watches', () => {
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({}),
+			body: () => ({}),
 			catalog: () => live,
 			model: 'fake',
 		});
@@ -177,7 +171,7 @@ describe('agent watches', () => {
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({}),
+			body: () => ({}),
 			catalog: () => cat,
 			model: 'fake',
 		});
@@ -188,7 +182,7 @@ describe('agent watches', () => {
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({}),
+			body: () => ({}),
 			catalog: () => cat,
 			model: 'fake',
 			pinnedWatches: { hurt: 'isHurt(me)' },

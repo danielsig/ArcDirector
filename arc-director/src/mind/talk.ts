@@ -257,6 +257,6 @@ export function isNamed(targets:readonly string[], names:readonly string[]):bool
  * the runner a mind thinks for (`ArcRunner.owner`): a character on its own, or a collective, which hears through each of
  * its characters and its voice's lines through none.
  */
-export function saidBy<TCtx>(listener:ArcRunner<TCtx>, speakerID:string):boolean {
+export function saidBy<TEntity>(listener:ArcRunner<TEntity>, speakerID:string):boolean {
 	return listener.voice.id === speakerID;
 }

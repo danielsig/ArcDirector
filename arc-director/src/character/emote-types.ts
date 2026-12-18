@@ -33,7 +33,7 @@ export enum EmoteKind {
 export type EmoteArgs = { readonly [arg:string]:StepArg };
 
 /** What every emote has. A game's definitions add their clips to it. */
-export interface EmoteBase<TCtx = unknown> {
+export interface EmoteBase<TEntity = unknown> {
 	/** Default `Arms`. */
 	part?:EmotePart;
 	/**
@@ -46,7 +46,7 @@ export interface EmoteBase<TCtx = unknown> {
 	 * ends it (the character walks off, another emote on its part, `emote(none)`), 0 when nothing was shown. Asked once the
 	 * character is where it does it.
 	 */
-	play(call:EmoteCall<TCtx>, args:EmoteArgs):number;
+	play(call:EmoteCall<TEntity>, args:EmoteArgs):number;
 }
 
 /** What one doing an emote that takes no target is seen doing. */
@@ -72,12 +72,12 @@ export interface SeenEither {
 }
 
 /** An emote with no target. */
-export interface AloneEmote<TCtx = unknown> extends EmoteBase<TCtx>, SeenAlone {
+export interface AloneEmote<TEntity = unknown> extends EmoteBase<TEntity>, SeenAlone {
 	kind?:EmoteKind.Alone;
 }
 
 /** An emote aimed at its target. */
-export interface TowardEmote<TCtx = unknown> extends EmoteBase<TCtx> {
+export interface TowardEmote<TEntity = unknown> extends EmoteBase<TEntity> {
 	kind:EmoteKind.Toward;
 	/** How near its target it must be, in the game's units: farther, it walks up to them first (a pat on the head). Default: anywhere in sight. */
 	reach?:number;
@@ -89,17 +89,17 @@ export interface TowardEmote<TCtx = unknown> extends EmoteBase<TCtx> {
 }
 
 /** An emote done at a place. */
-export interface AtEmote<TCtx = unknown> extends EmoteBase<TCtx> {
+export interface AtEmote<TEntity = unknown> extends EmoteBase<TEntity> {
 	kind:EmoteKind.At;
 	/**
 	 * Where it is done: the nearest spot by its target or, with no target, around. Without this, it is done where `go_to` of its
 	 * target ends, or where the character stands with no target. When this answers nothing, there is no such spot: it fails.
 	 */
-	getSpot?(call:EmoteCall<TCtx>):Pose | undefined;
+	getSpot?(call:EmoteCall<TEntity>):Pose | undefined;
 }
 
 /** An emote two do together. */
-export interface WithEmote<TCtx = unknown> extends EmoteBase<TCtx>, SeenTargeted {
+export interface WithEmote<TEntity = unknown> extends EmoteBase<TEntity>, SeenTargeted {
 	kind:EmoteKind.With;
 	/** What one waiting for `{target}` to join is seen doing: `holding out a hand to {target}`. */
 	invites:string;
@@ -110,18 +110,18 @@ export interface WithEmote<TCtx = unknown> extends EmoteBase<TCtx>, SeenTargeted
 	/** Game seconds it waits for them to join. Default 8. */
 	patience?:number;
 	/** Shows it waiting. {@link EmoteBase.play} is called for both once they do it. */
-	invite?(call:EmoteCall<TCtx>, args:EmoteArgs):void;
+	invite?(call:EmoteCall<TEntity>, args:EmoteArgs):void;
 }
 
 /** One emote, as everyone needs it but its animation. */
-export type EmoteDef<TCtx = unknown> = AloneEmote<TCtx> | ((TowardEmote<TCtx> | AtEmote<TCtx>) & (SeenTargeted | SeenEither)) | WithEmote<TCtx>;
+export type EmoteDef<TEntity = unknown> = AloneEmote<TEntity> | ((TowardEmote<TEntity> | AtEmote<TEntity>) & (SeenTargeted | SeenEither)) | WithEmote<TEntity>;
 
 /** One emote a character is to show. `TEmote` is the game's own definition. */
-export interface EmoteCall<TCtx = unknown, TEmote extends EmoteDef<TCtx> = EmoteDef<TCtx>> {
+export interface EmoteCall<TEntity = unknown, TEmote extends EmoteDef<TEntity> = EmoteDef<TEntity>> {
 	action:string;
 	emote:TEmote;
-	character:Character<TCtx>;
-	ctx:TCtx;
+	character:Character<TEntity>;
+	body:TEntity;
 	/** The id of whom or what it is aimed at. */
 	target?:string;
 	/** One done `With` another: what their mind chose of theirs. */
@@ -133,13 +133,13 @@ export interface EmoteCall<TCtx = unknown, TEmote extends EmoteDef<TCtx> = Emote
 }
 
 /** What `withEmotes` takes. */
-export interface EmotesOptions<TCtx = unknown, TEmote extends EmoteDef<TCtx> = EmoteDef<TCtx>> {
+export interface EmotesOptions<TEntity = unknown, TEmote extends EmoteDef<TEntity> = EmoteDef<TEntity>> {
 	/** Every emote there is, by the name `emote(action)` takes. A second `withEmotes` adds to the first's. */
 	emotes:{ readonly [key:string]:TEmote };
 	/** Nothing is shown on `part` of `character` any more: it ended, or a move is over. */
-	stop(character:Character<TCtx>, part:EmotePart):void;
+	stop(character:Character<TEntity>, part:EmotePart):void;
 	/** Whether `partner` does a `With` emote as soon as it is asked, with no Arc of its own (a crowd extra). Default: it answers for itself, by doing it too. */
-	canJoinUnasked?(partner:Character<TCtx>, call:EmoteCall<TCtx, TEmote>):boolean;
+	canJoinUnasked?(partner:Character<TEntity>, call:EmoteCall<TEntity, TEmote>):boolean;
 }
 
 /** An emote a character shows now. */

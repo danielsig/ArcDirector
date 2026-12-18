@@ -59,7 +59,7 @@ interface RequestMark {
  * vantage); `from` a side or a thing, else the host's own way. The host may add args of its own (`args`), which
  * `shoot` is handed. It is opt-in (`ToolSpec.isOptIn`): a kit names it, or a judge's `tools`.
  */
-export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
+export class ScreenshotFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** By mind id. */
 	private readonly _requests = new Map<string, RequestMark>();
 
@@ -78,7 +78,7 @@ export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Marks where a new request to `mind` begins in the journal: what it builds from now on is what that request made. */
-	public override prepare(mind:Mind<TCtx>):Promise<void> {
+	public override prepare(mind:Mind<TEntity>):Promise<void> {
 		const heard = mind.memory.lastHeard();
 		const mark = this._requests.get(mind.id);
 		if (!mark || mark.heard !== heard) {
@@ -87,7 +87,7 @@ export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
 		return Promise.resolve();
 	}
 
-	public get tool():ToolSpec<TCtx> {
+	public get tool():ToolSpec<TEntity> {
 		return {
 			description: () => [
 				'A picture of the world from above, as it is now: what was built since you were last asked, else around you. at: a name to look at instead. from: a side (west, behind) or a name to look from.',
@@ -96,7 +96,7 @@ export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
 			parameters: () => ({ type: 'object', additionalProperties: false, properties: { at: { type: 'string' }, from: { type: 'string' }, ...this._options.args } }),
 			offered: (mind) => mind.thinksWith.vision,
 			isOptIn: true,
-			handler: async (ctx, args, mind) => {
+			handler: async (body, args, mind) => {
 				// A tool's args are read from JSON.
 				const row = (isRecord(args) ? args : {}) as { readonly [arg:string]:JsonValue };
 				const word = (name:string):string | undefined => (typeof row[name] === 'string' && row[name].trim() !== '' ? row[name].trim() : undefined);
@@ -116,7 +116,7 @@ export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * last asked, else whom it looks from; and `from` which way (a side, or a thing). None where nothing stands; throws
 	 * when `at` names nothing in the world, or `from` no side or thing.
 	 */
-	public view(mind:Mind<TCtx>, { at, from }:ScreenshotAsk = {}):Omit<ScreenshotView, 'args'> | undefined {
+	public view(mind:Mind<TEntity>, { at, from }:ScreenshotAsk = {}):Omit<ScreenshotView, 'args'> | undefined {
 		const points = at === undefined ? this.builtFor(mind) : [this.thingAt(mind, at)];
 		const framed = points.length > 0 ? points : compact([this.vantageOf(mind)]);
 		if (framed.length === 0) {
@@ -133,7 +133,7 @@ export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * The way from `center` toward `word`: a compass bearing or the host's own side, a bearing told from whom `mind`
 	 * looks from (`ahead`, `behind_left`: its vantage's facing), or `mind`'s name for a thing.
 	 */
-	private wayFrom(mind:Mind<TCtx>, word:string, center:Vec):Vec {
+	private wayFrom(mind:Mind<TEntity>, word:string, center:Vec):Vec {
 		const { world } = this.director;
 		const looker = this.lookerOf(mind);
 		const words = RELATIVE[word.toLowerCase()] ?? [idsOf(mind.persona.names)(word) ?? word.toLowerCase()];
@@ -144,7 +144,7 @@ export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
 		return way;
 	}
 
-	private thingAt(mind:Mind<TCtx>, name:string):Vec {
+	private thingAt(mind:Mind<TEntity>, name:string):Vec {
 		const id = idsOf(mind.persona.names)(name);
 		const point = id === undefined ? undefined : this.pointOf(id);
 		if (!point) {
@@ -154,7 +154,7 @@ export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Every point the steps built since `mind` was last asked touched: where they put things, the lines they ran, where what they moved stood and stands. */
-	private builtFor(mind:Mind<TCtx>):Vec[] {
+	private builtFor(mind:Mind<TEntity>):Vec[] {
 		const from = this._requests.get(mind.id)?.from;
 		return from === undefined ? [] : this.journal().slice(from).flatMap((step) => this.pointsOf(step));
 	}
@@ -165,12 +165,12 @@ export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Whom `mind` looks from: a gamemaster's vantage, else its own body. */
-	private lookerOf(mind:Mind<TCtx>):string | undefined {
+	private lookerOf(mind:Mind<TEntity>):string | undefined {
 		return mind.owner instanceof Gamemaster ? mind.owner.vantage : mind.thinkThread();
 	}
 
 	/** Where `mind` looks from: whom it looks from, else the middle of those it commands. */
-	private vantageOf(mind:Mind<TCtx>):Vec | undefined {
+	private vantageOf(mind:Mind<TEntity>):Vec | undefined {
 		const id = this.lookerOf(mind);
 		return (id === undefined ? undefined : this.pointOf(id)) ?? centroid(compact((mind.owner.characters ?? []).map((character) => this.pointOf(character.id))));
 	}
@@ -186,15 +186,15 @@ export class ScreenshotFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link ScreenshotFeature}: the `screenshot` tool, the world as the host draws it (`shoot`), framing what a mind's
 		 * director built for its newest request, or what it names. Opt-in: a kit names it, or a judge's `tools`.
 		 */
 		withScreenshot(options:ScreenshotOptions):this;
-		getScreenshot():ScreenshotFeature<TCtx> | undefined;
+		getScreenshot():ScreenshotFeature<TEntity> | undefined;
 	}
 }
-export function withScreenshot<TCtx>(this:ArcDirector<TCtx>, options:ScreenshotOptions):ArcDirector<TCtx> {
-	return this.configureFeature(ScreenshotFeature<TCtx>, () => new ScreenshotFeature<TCtx>(options), (screenshot) => screenshot.configure(options));
+export function withScreenshot<TEntity>(this:ArcDirector<TEntity>, options:ScreenshotOptions):ArcDirector<TEntity> {
+	return this.configureFeature(ScreenshotFeature<TEntity>, () => new ScreenshotFeature<TEntity>(options), (screenshot) => screenshot.configure(options));
 }

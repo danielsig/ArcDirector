@@ -11,16 +11,16 @@ import {
 	type ToolSpec,
 } from '../index.js';
 import { FakeProvider, goToNamedInteractable, soloCharacter } from '../testing/index.js';
-import { fixtureParagraph, type FixtureCtx } from './fixture-scene.js';
+import { fixtureParagraph, type FixtureBody } from './fixture-scene.js';
 import { resolveInferenceBaseURL, resolveLiveModel, probeHttp } from './probe.js';
 
 const NAMES = new Set(['EastGate']);
 const RUNS = 20;
 
-function perception():{ senses:{ [key:string]:Sense<FixtureCtx> }; tools:{ [key:string]:ToolSpec<FixtureCtx> } } {
+function perception():{ senses:{ [key:string]:Sense<FixtureBody> }; tools:{ [key:string]:ToolSpec<FixtureBody> } } {
 	return {
 		senses: {
-			environment: (ctx) => ctx.paragraph,
+			environment: (body) => body?.paragraph,
 		},
 		tools: {},
 	};
@@ -59,7 +59,7 @@ async function main():Promise<void> {
 	let pass = 0;
 	const failures:string[] = [];
 	for (let i = 0; i < RUNS; i++) {
-		const guard = soloCharacter<FixtureCtx>({
+		const guard = soloCharacter<FixtureBody>({
 			id: 'Guard',
 			identity: { role: 'Guard' },
 			goals: [{ text: 'Go to EastGate', priority: 1 }],
@@ -67,7 +67,7 @@ async function main():Promise<void> {
 			verbs: new VerbRegistry().addAll(STOCK_VERB_DEFS),
 			kit: { verbs: STOCK_VERBS },
 			...perception(),
-			context: () => ({ paragraph }),
+			body: () => ({ paragraph }),
 			modelID: model,
 			minThoughtInterval: 30,
 			strategicInterval: 10_000,

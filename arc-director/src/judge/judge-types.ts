@@ -9,8 +9,8 @@ import type { ArcFormat, ToolSpec } from '../mind/mind-types.js';
 import type { ShownAnswer } from '../mind/ShownAnswer.js';
 
 /** What a judge is asked about: whose work, what it was asked, the parts it wrote, and the criteria it is held to. */
-export interface JudgeAsk<TCtx = unknown> {
-	runner:ArcRunner<TCtx>;
+export interface JudgeAsk<TEntity = unknown> {
+	runner:ArcRunner<TEntity>;
 	/** What the runner was asked, as its mind heard it. */
 	request?:NamingText;
 	/** The parts of a held reply, in ids, as a Guard reads them: `part1.arc`, `part2.arc`, … */
@@ -28,24 +28,24 @@ export interface JudgeToolCalls {
 }
 
 /** What `always` is handed: the case, and its judge's tools to call for it. */
-export interface JudgeAlways<TCtx = unknown> extends JudgeAsk<TCtx> {
+export interface JudgeAlways<TEntity = unknown> extends JudgeAsk<TEntity> {
 	tools:JudgeToolCalls;
 }
 
 /** A tool of a judge's own: a {@link ToolSpec} whose handler is also handed the case it judges. */
-export interface JudgeToolSpec<TCtx = unknown> extends Omit<ToolSpec<TCtx>, 'handler'> {
-	handler:(ctx:TCtx, args:unknown, mind:Mind<TCtx>, chat:ModelChat, ask:JudgeAsk<TCtx>)=>JsonValue | ShownAnswer | Promise<JsonValue | ShownAnswer>;
+export interface JudgeToolSpec<TEntity = unknown> extends Omit<ToolSpec<TEntity>, 'handler'> {
+	handler:(body:TEntity, args:unknown, mind:Mind<TEntity>, chat:ModelChat, ask:JudgeAsk<TEntity>)=>JsonValue | ShownAnswer | Promise<JsonValue | ShownAnswer>;
 }
 
 /** What every judge takes. Each line of its prompt can be set; what is left out keeps its kind's default. */
-export interface JudgeOptions<TCtx = unknown> {
+export interface JudgeOptions<TEntity = unknown> {
 	/**
 	 * Its id: the one judge of its kind with this id, made or reconfigured. Default: its kind's name, numbered from the
 	 * second on (`Guard`, `Guard2`), always a new judge.
 	 */
 	id?:string;
 	/** Whose work it judges. Default: the gamemasters'. A runner with no mind is never judged. */
-	for?:(runner:ArcRunner<TCtx>)=>boolean;
+	for?:(runner:ArcRunner<TEntity>)=>boolean;
 	/** Its first line: what it is for. */
 	purpose?:string;
 	/** The rules it holds the work to, a line each under `Rules:`. */
@@ -62,11 +62,11 @@ export interface JudgeOptions<TCtx = unknown> {
 	/** The director's tools it may call, by name (`withTools`). None unless given: its case already shows what the judged runner senses. */
 	tools?:readonly string[];
 	/** Tools of its own, by name: their handlers are also handed the case (`getSimulation()?.judgeTool()`). */
-	ownTools?:{ readonly [name:string]:JudgeToolSpec<TCtx> };
+	ownTools?:{ readonly [name:string]:JudgeToolSpec<TEntity> };
 	/** Turns of tool calls it may take on one case. Default 3. */
 	toolRounds?:number;
 	/** Calls made for every case before it is asked, their answers under `Looked up for you`: `({ tools }) => tools.observe({ expr: 'others' })`. */
-	always?:(ask:JudgeAlways<TCtx>)=>void;
+	always?:(ask:JudgeAlways<TEntity>)=>void;
 	/** How it writes its verdict. Default `schema`. */
 	arcFormat?:ArcFormat;
 	/**

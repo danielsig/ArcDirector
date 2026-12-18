@@ -1,15 +1,6 @@
 import { type GameObject } from '@arc-director/kindling';
 import type { CharacterSpec, SpeechUtterance, ThoughtReason } from 'arc-director';
-import type { NPCInput } from '../characters/NPCInput';
-import type { DemoWorld } from '../engine/demo-world';
 import type { HudGoalSide } from '../ui/hud-model';
-
-export interface CharacterCtx {
-	world:DemoWorld;
-	character:GameObject;
-	/** Where ArcDirector steers this character, and its cooldowns. Every character ArcDirector drives has one. */
-	npc:NPCInput;
-}
 
 export type SceneHooks<H> = {
 	afterPickUp?:(host:H, character:GameObject, name:string)=>void;
@@ -36,6 +27,6 @@ export type SceneGoals = { left:SceneGoalSide; right?:SceneGoalSide };
 
 const RECEIVED = 'count(me.inventory) > count(prev.me.inventory) || me.gold > prev.me.gold';
 
-export function withReceived<S extends CharacterSpec<CharacterCtx>>(spec:S):S {
+export function withReceived<S extends CharacterSpec<GameObject>>(spec:S):S {
 	return { ...spec, watches: { received: RECEIVED, ...spec.watches } };
 }

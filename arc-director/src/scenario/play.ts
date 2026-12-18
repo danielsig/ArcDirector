@@ -23,9 +23,6 @@ import { SceneRTS } from './SceneRTS.js';
 import { SceneWorld, type Scene, type SceneRules, type SceneSpot, type SceneVerb } from './scene-world.js';
 import { uniq } from '../utils/collections.js';
 
-/** What a director staging a scene knows of each character: who it is. */
-export type SceneCtx = { id:string };
-
 /**
  * A scene with a goal, played in a real director as a game would: its character's mind thinks, the arc plays out in the
  * scene's {@link SceneWorld}, and the mind thinks again on how that went while the goal is not reached, a few times at
@@ -45,7 +42,7 @@ export type Scenario = Scene & SceneRules & {
 	/** How its last arc ended. */
 	last?:ArcResult;
 	/** What the others do, every tick while the arc runs. */
-	act?:(world:SceneWorld, director:ArcDirector<SceneCtx>)=>void;
+	act?:(world:SceneWorld, director:ArcDirector<string>)=>void;
 	/** Whether the goal was reached, once the arc ended or time ran out. */
 	done:(world:SceneWorld)=>boolean;
 	/** Thoughts it gets. Default {@link THINKS}. */
@@ -72,15 +69,15 @@ export type Scenario = Scene & SceneRules & {
 };
 
 /** A scenario's look-ahead tool, made on its world. */
-export type SceneSearch = { name:string; add:(director:ArcDirector<SceneCtx>, world:SceneWorld)=>void };
+export type SceneSearch = { name:string; add:(director:ArcDirector<string>, world:SceneWorld)=>void };
 
 /** A look-ahead tool `name` for a scenario, its game read off the scenario's world (`searchTool`). */
-export function sceneSearch<TState>(name:string, spec:(world:SceneWorld)=>SearchSpec<SceneCtx, TState>):SceneSearch {
+export function sceneSearch<TState>(name:string, spec:(world:SceneWorld)=>SearchSpec<string, TState>):SceneSearch {
 	return { name, add: (director, world) => director.withTools((t) => t.add(name, searchTool(spec(world)))) };
 }
 
 /** For a scenario's `act`: `maker` takes the first offer made to them, near enough to trade, that `fair` approves. */
-export function acceptOffer(w:SceneWorld, director:ArcDirector<SceneCtx>, maker:string, fair:(offer:Offer)=>boolean):void {
+export function acceptOffer(w:SceneWorld, director:ArcDirector<string>, maker:string, fair:(offer:Offer)=>boolean):void {
 	const offer = director.offers.all.find((o) => o.to === maker && w.near(maker, o.from, 4) && fair(o));
 	const moves = offer && [
 		...Object.entries(offer.get).map(([thing, quantity]) => ({ verb: 'offer', thing, from: maker, to: offer.from, quantity })),
@@ -92,7 +89,7 @@ export function acceptOffer(w:SceneWorld, director:ArcDirector<SceneCtx>, maker:
 }
 
 /** For a scenario's `act`: `who` answers each line `to` said them, once, with `reply` of it; `undefined` stays silent. */
-export function answerSpeech(w:SceneWorld, director:ArcDirector<SceneCtx>, who:string, to:string, reply:(text:string)=>string | undefined):void {
+export function answerSpeech(w:SceneWorld, director:ArcDirector<string>, who:string, to:string, reply:(text:string)=>string | undefined):void {
 	for (const [i, line] of w.said.entries()) {
 		const key = `${who} answered ${i}`;
 		if (line.speakerID === to && line.heardBy.includes(who) && !w.flags.has(key)) {
@@ -143,7 +140,7 @@ function squadOf(s:Scenario):string {
  * With a squad, `me` commands it: the squad is a collective, and `me` its commander and voice. In an RTS each unit's
  * kind gives its verbs, and the commander has the stock RTS commander's.
  */
-function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):ArcDirector<SceneCtx> {
+function stage(director:ArcDirector<string>, s:Scenario, world:SceneWorld):ArcDirector<string> {
 	s.search?.add(director, world);
 	// Waiting is idle too: nothing to do until then.
 	world.idle = (id) => {
@@ -170,9 +167,7 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 		.withMind({ currency: 'gold' })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.withWorld(world)
-		.withKernels(({ id }) => world.kernels(id))
-		.withSight({ look: ({ id }) => world.sight(id), fieldOfView: s.fieldOfView })
-		.withInventory(({ id }) => world.inventory(id))
+		.withSight({ look: (id) => world.sight(id), fieldOfView: s.fieldOfView })
 		.withTalk({
 			inRange: (a, b) => world.distance(a, b) <= TALK_RANGE,
 			others: (id) => world.characters.filter((other) => other !== id),
@@ -181,7 +176,6 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 		// The whole scene, whatever the zoom: twice its span, as everyone may have walked.
 		.withMap({ draw: world.map(), near: 2 * world.span, far: 2 * world.span })
 		.withKnowledge({ pages: s.know ?? [] })
-		.withContext((id) => (world.find(id) === id ? { id } : undefined))
 		.withDefaultKit({ verbs })
 		.if(!s.squad,
 			d => d.addCharacter(s.me.id, { ...persona, identity, talk: s.talk, kit: { verbs: [...verbs, ...abilitiesOf(s.me)], ...s.tools ? { tools: s.tools } : {} } }),
@@ -190,7 +184,7 @@ function stage(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):Arc
 }
 
 /** `s`'s own verbs in `v`: the abilities `me` and its squad have (only those, so no arc is offered one none has), and the scene's. */
-function sceneVerbs(v:Verbs<SceneCtx>, s:Scenario, world:SceneWorld):Verbs<SceneCtx> {
+function sceneVerbs(v:Verbs<string>, s:Scenario, world:SceneWorld):Verbs<string> {
 	for (const name of new Set([s.me, ...Object.values(s.squad ?? {})].flatMap(abilitiesOf))) {
 		v.add(name, { ...FIGHT_VERBS[name], help: abilityHelp(ABILITIES[name]), runner: Character, handler: (call) => world.useAbility(call) });
 	}
@@ -207,7 +201,7 @@ function sceneVerbs(v:Verbs<SceneCtx>, s:Scenario, world:SceneWorld):Verbs<Scene
 }
 
 /** A scene verb's `run`, as a step: one that ends at once stays in step; one that waits ends with its promise, or stopped. */
-function runSceneVerb(world:SceneWorld, name:string, run:Extract<SceneVerb, { run:unknown }>['run'], call:RunnerCall<SceneCtx, Character<SceneCtx>>):ArcResult | Promise<ArcResult> {
+function runSceneVerb(world:SceneWorld, name:string, run:Extract<SceneVerb, { run:unknown }>['run'], call:RunnerCall<string, Character<string>>):ArcResult | Promise<ArcResult> {
 	const result = (done:string | Outcome):ArcResult => (typeof done === 'string' ? { status: 'ok', verb: name, reason: done } : { status: done.ok ? 'ok' : 'failed', verb: name, reason: done.reason });
 	const who = call.runner.id;
 	const stop = new AbortController();
@@ -229,7 +223,7 @@ function runSceneVerb(world:SceneWorld, name:string, run:Extract<SceneVerb, { ru
 }
 
 /** `s`'s squad as a collective: `me` its commander and voice, running the orders its mind gives. */
-function squadSpec(s:Scenario, world:SceneWorld, verbs:string[], identity:CharacterSpec['identity']):CollectiveSpec<SceneCtx> {
+function squadSpec(s:Scenario, world:SceneWorld, verbs:string[], identity:CharacterSpec['identity']):CollectiveSpec<string> {
 	const squad = s.squad ?? {};
 	// The scenario's verbs its squad runs too.
 	const unitVerbs = Object.entries(s.verbs ?? {}).filter(([, verb]) => verb.units).map(([name]) => name);
@@ -266,11 +260,11 @@ function squadSpec(s:Scenario, world:SceneWorld, verbs:string[], identity:Charac
  */
 async function inScene<T>(
 	s:Scenario,
-	models:(director:ArcDirector<SceneCtx>)=>unknown,
-	run:(world:SceneWorld, director:ArcDirector<SceneCtx>)=>Promise<T>,
+	models:(director:ArcDirector<string>)=>unknown,
+	run:(world:SceneWorld, director:ArcDirector<string>)=>Promise<T>,
 ):Promise<T> {
 	const world = new SceneWorld(s, s);
-	const director = new ArcDirector<SceneCtx>();
+	const director = new ArcDirector<string>();
 	models(director);
 	stage(director, s, world);
 	try {
@@ -300,7 +294,7 @@ export type ScenarioEnd<T> = { done:boolean; at:number; judged:T };
  */
 export async function playScenario<T = undefined>(
 	s:Scenario,
-	models:(director:ArcDirector<SceneCtx>)=>unknown,
+	models:(director:ArcDirector<string>)=>unknown,
 	{ time = (work) => work, judge }:{ time?:<R>(work:Promise<R>)=>Promise<R>; judge?:(world:SceneWorld)=>T } = {},
 ):Promise<ScenarioEnd<T>> {
 	return inScene(s, models, async (world, director) => {
@@ -353,7 +347,7 @@ export function idleScenario<T>(s:Scenario, look:(world:SceneWorld)=>T):Promise<
  * Ticks `world` and `director` until `run` ends and the others had {@link SETTLE_SECONDS} to answer, play time is up
  * at `seconds`, or `over` says the scene is decided.
  */
-async function play(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld, run:Promise<ArcResult>, seconds:number, over = () => false):Promise<void> {
+async function play(director:ArcDirector<string>, s:Scenario, world:SceneWorld, run:Promise<ArcResult>, seconds:number, over = () => false):Promise<void> {
 	let end = seconds;
 	void run.catch(() => undefined).finally(() => {
 		end = Math.min(end, world.time + SETTLE_SECONDS);
@@ -366,7 +360,7 @@ async function play(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld
 }
 
 /** One tick of play: the world steps, the others act, and the director runs what is due. */
-function tick(director:ArcDirector<SceneCtx>, s:Scenario, world:SceneWorld):void {
+function tick(director:ArcDirector<string>, s:Scenario, world:SceneWorld):void {
 	world.step(SCENE_TICK);
 	s.act?.(world, director);
 	director.tick(SCENE_TICK);

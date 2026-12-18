@@ -42,7 +42,7 @@ export interface MeaningOptions {
  * format, while that line is the newest; a line that names none shows none. The others it names are listed by name, and
  * `recall` finds any skill by name or `when` word.
  */
-export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
+export class SkillsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _skills = new Map<string, Skill>();
 	private _meaning:MeaningOptions | undefined;
 	/** The director's kept vectors, another Map once another model embeds: what the two below are by. */
@@ -76,7 +76,7 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** What the newest line means, where its words name no skill. */
-	public override async prepare(mind:Mind<TCtx>):Promise<void> {
+	public override async prepare(mind:Mind<TEntity>):Promise<void> {
 		const line = mind.memory.lastHeard();
 		const by = this.director.models.vectors;
 		if (this._by !== by) {
@@ -101,7 +101,7 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 	}
 
-	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		// Only what it was asked last: a request that names no skill shows none (reaching back to "make a house" for "fix
 		// the furniture", it built a second house).
 		const line = mind.memory.lastHeard();
@@ -114,20 +114,20 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Whether `mind` has every verb skill `name` needs, and none it is replaced by. */
-	private canUse(mind:Mind<TCtx>, name:string):boolean {
+	private canUse(mind:Mind<TEntity>, name:string):boolean {
 		const verbs = mind.owner.activeVerbs();
 		const skill = this._skills.get(name);
 		return (skill?.needs ?? []).every((verb) => verbs.has(verb)) && !(skill?.replacedBy ?? []).some((verb) => verbs.has(verb));
 	}
 
 	/** The skills `recall` finds: by name or `when` word in the query. */
-	public override recalled(mind:Mind<TCtx>, args:unknown):{ rows:readonly string[] } | undefined {
+	public override recalled(mind:Mind<TEntity>, args:unknown):{ rows:readonly string[] } | undefined {
 		const rows = this.named(mind, recallQuery(args)).map((name) => this.shown(mind, name));
 		return rows.length > 0 ? { rows } : undefined;
 	}
 
 	/** The skills `text` names that `mind` can use, most named first. */
-	private named(mind:Mind<TCtx>, text:string):string[] {
+	private named(mind:Mind<TEntity>, text:string):string[] {
 		const said = ` ${wordsOf(text)} `;
 		return [...this._skills]
 			.filter(([name]) => this.canUse(mind, name))
@@ -138,7 +138,7 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Skill `name` as the prompt shows it. */
-	private shown(mind:Mind<TCtx>, name:string):string {
+	private shown(mind:Mind<TEntity>, name:string):string {
 		const skill = this._skills.get(name)!;
 		const example = skill.example ? `\nFor example:\n${showArc(skill.example, mind.owner.activeVerbs(), mind.arcFormat)}` : '';
 		return `Skill, ${name} (${skill.help}): ${skill.text}${example}`;
@@ -146,12 +146,12 @@ export class SkillsFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link SkillsFeature}: `withSkills((s) => s.add('castle', { help, when, text, example }))`. */
-		withSkills(build:(skills:SkillsFeature<TCtx>)=>SkillsFeature<TCtx>):this;
-		getSkills():SkillsFeature<TCtx> | undefined;
+		withSkills(build:(skills:SkillsFeature<TEntity>)=>SkillsFeature<TEntity>):this;
+		getSkills():SkillsFeature<TEntity> | undefined;
 	}
 }
-export function withSkills<TCtx>(this:ArcDirector<TCtx>, build:(skills:SkillsFeature<TCtx>)=>SkillsFeature<TCtx>):ArcDirector<TCtx> {
-	return this.configureFeature(SkillsFeature<TCtx>, () => new SkillsFeature<TCtx>(), build);
+export function withSkills<TEntity>(this:ArcDirector<TEntity>, build:(skills:SkillsFeature<TEntity>)=>SkillsFeature<TEntity>):ArcDirector<TEntity> {
+	return this.configureFeature(SkillsFeature<TEntity>, () => new SkillsFeature<TEntity>(), build);
 }

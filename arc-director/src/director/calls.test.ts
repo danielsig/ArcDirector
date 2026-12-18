@@ -10,8 +10,6 @@ import { ArcDirector } from './ArcDirector.js';
 import type { Duration } from './director-types.js';
 import './shortcuts.js';
 
-type Ctx = { id:string };
-
 function flush():Promise<void> {
 	return new Promise((resolve) => {
 		setImmediate(resolve);
@@ -19,7 +17,7 @@ function flush():Promise<void> {
 }
 
 /** Mira by a Stone holding Excalibur, picking up and giving taking `durations`, Bram's kit taking `kitDurations` over them. */
-async function stone(durations:{ readonly [verb:string]:Duration<Ctx> }, kitDurations?:{ readonly [verb:string]:number }) {
+async function stone(durations:{ readonly [verb:string]:Duration<string> }, kitDurations?:{ readonly [verb:string]:number }) {
 	const bags:{ [holder:string]:{ [item:string]:number } } = { Stone: { Excalibur: 1 } };
 	const world:HostWorld<string> = {
 		...OPEN_WORLD,
@@ -38,15 +36,13 @@ async function stone(durations:{ readonly [verb:string]:Duration<Ctx> }, kitDura
 			},
 		},
 	};
-	const director = await new ArcDirector<Ctx, string>()
+	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text' })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => Object.entries(durations).reduce((verbs, [verb, duration]) => verbs.duration(verb, duration), v.addStock()))
 		.withDefaultKit({ verbs: ['pick_up', 'give', 'wait'] })
 		.withWorld(world)
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
 		.addCharacter('Mira', { mind: {} })
 		.addCharacter('Bram', { mind: {}, kit: { verbs: ['pick_up', 'give', 'wait'], ...kitDurations ? { durations: kitDurations } : {} } })
 		.connect();
@@ -106,15 +102,13 @@ describe('timed', () => {
 
 	it('takes a game handler\'s time before the handler runs', async () => {
 		const rung:number[] = [];
-		const director = await new ArcDirector<Ctx, string>()
+		const director = await new ArcDirector<string>()
 			.withMind({ arcFormat: 'text' })
 			.withPriorityMindQueue({ mayThink: () => false })
 			.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock().add('ring', { help: 'rings the bell', handler: () => (rung.push(director.time), { status: 'ok', verb: 'ring' }) }).duration('ring', 3))
 			.withDefaultKit({ verbs: ['ring', 'wait'] })
 			.withWorld(OPEN_WORLD)
-			.withContext((id) => ({ id }))
-			.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
 			.addCharacter('Mira', { mind: {} })
 			.connect();
 		void director.character('Mira')!.enact(parseArcText('ring()', director.verbs));

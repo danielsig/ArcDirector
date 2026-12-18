@@ -7,11 +7,11 @@ import type { ChatRequest } from '../inference/provider.js';
 import { seeded } from '../random.js';
 import { MAX_DICE, MAX_SIDES, parseDice, rollDice } from './DiceFeature.js';
 
-type Ctx = { id:string };
+type Body = { id:string };
 
 /** Mira, who thinks, and a gamemaster whose first thought rolls `dice`; every request is kept in `asked`. */
-async function table(asked:ChatRequest[], dice = '2d6+1'):Promise<ArcDirector<Ctx>> {
-	return new ArcDirector<Ctx>()
+async function table(asked:ChatRequest[], dice = '2d6+1'):Promise<ArcDirector<Body>> {
+	return new ArcDirector<Body>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: (req) => {
@@ -21,8 +21,7 @@ async function table(asked:ChatRequest[], dice = '2d6+1'):Promise<ArcDirector<Ct
 		} })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withDefaultKit({ verbs: ['say', 'wait'] })
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [] }))
+		.withWorld({ find: (id) => ({ id }) })
 		.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 		.addCharacter('Mira', { mind: {} })
 		.addGamemaster('Gamemaster')

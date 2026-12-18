@@ -85,7 +85,7 @@ const SHOWN = 12;
  * {@link TransferKind.Make}, each a `make` transfer the game's `validateTransfer` and `transfer` rule on and make, as they do for any other. Its
  * maker walks to the nearest thing its `at` names (by id or tag, as its watches know them or it sees them), waits its
  * `seconds` there, and only then does anything change hands, so a making stopped on the way leaves nothing to undo. Refused before it
- * sets off when an input is short (`needs 2 Iron, has 1`, where `withInventory` counts) or the game refuses the deal,
+ * sets off when an input is short (`needs 2 Iron, has 1`, where `getInventory` counts) or the game refuses the deal,
  * and when nothing its `at` names is known (`no Anvil near`). `use(item, target=…)` of an input on what a recipe is
  * made at makes it there, once; where two recipes fit, it is refused, naming them. A recipe's own `make` does the
  * making in place of the deal ({@link Recipe.make}). A mind whose kit has `make` reads the recipes it
@@ -93,7 +93,7 @@ const SHOWN = 12;
  * which every feature hears of ({@link Feature.changeMade}): world-building journals a builder's, makes it again on load
  * and takes it back with a failed chain.
  */
-export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
+export class RecipesFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _recipes = new Map<string, Recipe>();
 
 	/** The recipe that makes `item`, if any. */
@@ -142,7 +142,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * The recipes `mind` can make where its kit has `make`: those that need nothing, and those it or a character it thinks
 	 * for carries an input of, {@link SHOWN} at most. None where it carries no input of any.
 	 */
-	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		if (this._recipes.size === 0 || !mind.owner.activeVerbs().has('make')) {
 			return undefined;
 		}
@@ -161,14 +161,14 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `IronSword (2 Iron, 1 Wood, at an Anvil)`, `Arrow (1 Wood, makes 5)`: at a thing by its name in `mind`'s words, at a tag with its article. */
-	private recipeText(item:string, { from = {}, at, makes = 1 }:Recipe, mind:Mind<TCtx>):string {
+	private recipeText(item:string, { from = {}, at, makes = 1 }:Recipe, mind:Mind<TEntity>):string {
 		const where = at === undefined ? undefined : this.director.world?.find(at) !== undefined ? `at ${mind.nameOf(at) || at}` : `at ${/^[aeiou]/i.test(at) ? 'an' : 'a'} ${at}`;
 		const parts = [...Object.entries(from).map(([input, count]) => `${count} ${input}`), ...where ? [where] : [], ...makes > 1 ? [`makes ${makes}`] : []];
 		return parts.length > 0 ? `${item} (${parts.join(', ')})` : item;
 	}
 
 	/** `make(item, quantity?)`: enough makings for `quantity` (default one), at the nearest thing its `at` names, after its `seconds`. */
-	private make(call:RunnerCall<TCtx, Character<TCtx>, VerbArgs<typeof MAKE_VERB_DEF.args>>):Promise<ArcResult> | ArcResult {
+	private make(call:RunnerCall<TEntity, Character<TEntity>, VerbArgs<typeof MAKE_VERB_DEF.args>>):Promise<ArcResult> | ArcResult {
 		const { item, quantity } = call.args;
 		const recipe = this._recipes.get(item);
 		return recipe ? this.makeBy(call, item, recipe, quantity) : { status: 'failed', verb: call.verb, reason: `no recipe makes ${item}` };
@@ -178,7 +178,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * `use(item, target)` of an input of a recipe on what it is made at (`use(IronOre, target=Smelter)`): one making, there.
 	 * None where no recipe fits, so the game uses it as it would.
 	 */
-	public override usesItem(call:RunnerCall<TCtx, Character<TCtx>>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
+	public override usesItem(call:RunnerCall<TEntity, Character<TEntity>>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
 		const fits = [...this._recipes].filter(([, recipe]) => recipe.from?.[item.type] && recipe.at !== undefined && target !== undefined && this.isAt(call, target, recipe.at));
 		if (fits.length > 1) {
 			return Promise.resolve({ status: 'failed', verb: call.verb, reason: (name) => `${item.type} makes ${fits.map(([made]) => made).join(' or ')} at ${name(target!)}: make the one you want` });
@@ -187,7 +187,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `item` made by `recipe` as `make` does: `quantity` of it, at `target` (else the nearest thing its `at` names). */
-	private async makeBy(call:RunnerCall<TCtx, Character<TCtx>>, item:string, recipe:Recipe, quantity:number | undefined, target?:string):Promise<ArcResult> {
+	private async makeBy(call:RunnerCall<TEntity, Character<TEntity>>, item:string, recipe:Recipe, quantity:number | undefined, target?:string):Promise<ArcResult> {
 		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb: call.verb, reason });
 		const world = this.director.world;
 		const me = world?.find(call.runner.id);
@@ -197,7 +197,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 		const makes = recipe.makes ?? 1;
 		const times = Math.max(1, Math.ceil((quantity ?? makes) / makes));
 		const spent:CountMap = mapValues(recipe.from ?? {}, (count) => count * times);
-		const deal:Transfer<unknown>[] = [
+		const deal:Transfer<TEntity>[] = [
 			...Object.entries(spent).map(([thing, count]) => ({ verb: 'make', kind: TransferKind.Destroy, thing, quantity: count, from: me })),
 			{ verb: 'make', kind: TransferKind.Make, thing: item, quantity: makes * times, to: me },
 		];
@@ -227,7 +227,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 		return done.ok ? { status: 'ok', verb: call.verb, reason: `made ${bundleText({ [item]: makes * times })}` } : fail(done.reason ?? 'refused');
 	}
 
-	/** What `id` is short of to spend `spent`, as `withInventory` counts it: `needs 2 Iron, has 1`. None without one. */
+	/** What `id` is short of to spend `spent`, as `getInventory` counts it: `needs 2 Iron, has 1`. None without one. */
 	private shortOf(id:string, spent:CountMap):string | undefined {
 		const inventory = this.director.getInventory();
 		const short = Object.entries(spent).flatMap(([input, count]) => {
@@ -238,19 +238,19 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** What `call`'s maker knows of, by id and tags: what its watches list, and what it sees (a game's stations, as a rule). */
-	private known(call:RunnerCall<TCtx, Character<TCtx>>):Known[] {
-		const catalog = internalsOf(this.director).watches.catalog(call.runner, call.ctx);
+	private known(call:RunnerCall<TEntity, Character<TEntity>>):Known[] {
+		const catalog = internalsOf(this.director).watches.catalog(call.runner, call.body);
 		const seen = this.director.getFeature(SightFeature)?.lookNow(call.runner.id)?.objects ?? [];
 		return [...catalog ? catalogEntities(catalog) : [], ...seen];
 	}
 
 	/** Whether `call`'s maker knows `id` as a thing `at` names: that id, or one with that tag. */
-	private isAt(call:RunnerCall<TCtx, Character<TCtx>>, id:string, at:string):boolean {
+	private isAt(call:RunnerCall<TEntity, Character<TEntity>>, id:string, at:string):boolean {
 		return id === at || this.known(call).some((thing) => thing.id === id && thing.tags.includes(at));
 	}
 
 	/** The nearest thing `at` names to `call`'s maker: the thing of that id, and those it knows with that id or tag. */
-	private nearest(call:RunnerCall<TCtx, Character<TCtx>>, at:string):string | undefined {
+	private nearest(call:RunnerCall<TEntity, Character<TEntity>>, at:string):string | undefined {
 		const world = this.director.world!;
 		const known = this.known(call).filter((thing) => thing.id === at || thing.tags.includes(at)).map((thing) => thing.id);
 		const here = poseOf(world, call.runner.id)?.point;
@@ -262,7 +262,7 @@ export class RecipesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `call`'s `recipe`: once set, every feature hears of it, with what takes it back. */
-	private setBy(call:RunnerCall<TCtx>):ArcResult {
+	private setBy(call:RunnerCall<TEntity>):ArcResult {
 		return this.reportChange(call, () => this.set(call.args as { [arg:string]:JsonValue }), { act: `set how ${String(call.args.item)} is made`, sets: String(call.args.item) });
 	}
 }
@@ -276,16 +276,16 @@ function problemOf({ from = {}, makes = 1, seconds = 0 }:Recipe):string | undefi
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link RecipesFeature}: how items are made, by the item each makes, `withRecipes({ IronSword: { from: { Iron: 2,
 		 * Wood: 1 }, at: 'Anvil' } })`; registers `make(item, quantity?)` and `recipe`, which a kit grants (a gamemaster's, `recipe`). Each
 		 * call adds its recipes, replacing one given again.
 		 */
 		withRecipes(recipes:{ readonly [item:string]:Recipe }):this;
-		getRecipes():RecipesFeature<TCtx> | undefined;
+		getRecipes():RecipesFeature<TEntity> | undefined;
 	}
 }
-export function withRecipes<TCtx>(this:ArcDirector<TCtx>, recipes:{ readonly [item:string]:Recipe }):ArcDirector<TCtx> {
-	return this.configureFeature(RecipesFeature<TCtx>, () => new RecipesFeature<TCtx>(), (feature) => feature.configure(recipes));
+export function withRecipes<TEntity>(this:ArcDirector<TEntity>, recipes:{ readonly [item:string]:Recipe }):ArcDirector<TEntity> {
+	return this.configureFeature(RecipesFeature<TEntity>, () => new RecipesFeature<TEntity>(), (feature) => feature.configure(recipes));
 }

@@ -14,7 +14,7 @@ import { isEmpty, lots, offerText, sameGoods, times, type Offer, type OfferMatch
  * a character it thinks for, and the standing offers of those one of them could make an offer to now ({@link canOffer}):
  * what is sold farther off, it learns as it learns of the world.
  */
-export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
+export class OffersFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _offers:Offer[] = [];
 
 	/** Every offer, standing ones and ones to someone. */
@@ -120,7 +120,7 @@ export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Its offers go with a character that left the scene. */
-	public override runnerRemoved(runner:ArcRunner<TCtx>):void {
+	public override runnerRemoved(runner:ArcRunner<TEntity>):void {
 		this.prune((offer) => offer.from !== runner.id && offer.to !== runner.id);
 	}
 
@@ -128,7 +128,7 @@ export class OffersFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * A collective with no body of its own does not have `offer` (its units do), and it still has to see the prices to
 	 * send them: a standing offer shows while any of its characters could take it.
 	 */
-	public override promptPart(mind:Mind<TCtx>):PromptPart {
+	public override promptPart(mind:Mind<TEntity>):PromptPart {
 		const owner = mind.owner;
 		const traders = owner instanceof Collective ? [owner, ...owner.characters] : [owner];
 		if (!traders.some((runner) => runner.activeVerbs().has('offer'))) {

@@ -1,6 +1,6 @@
 import { ArcDirector } from '../director/ArcDirector.js';
 import { ABILITIES, FIGHTERS } from '../scenario/combat.js';
-import { idleScenario, playScenario, SCENE_TICK, type Scenario, type SceneCtx } from '../scenario/play.js';
+import { idleScenario, playScenario, SCENE_TICK, type Scenario } from '../scenario/play.js';
 import { THEM, type SceneWorld } from '../scenario/scene-world.js';
 import { runBench, type BenchLevel, type BenchOpts, type BenchOutcome, type BenchScore, type Timer } from './bench-score.js';
 import { getOrAdd, uniq } from '../utils/collections.js';
@@ -44,7 +44,7 @@ export const ARC_BENCH_VERSION = 2;
  * A success when the goal was reached. Short of it, harmful when the scene ended worse off than had `me` done nothing
  * ({@link worse}, or the case's own {@link ArcCase.harm}), else neutral. A thought that throws or writes no arc throws.
  */
-export async function playArcCase(c:ArcCase, models:(director:ArcDirector<SceneCtx>)=>unknown, time?:Timer):Promise<BenchOutcome> {
+export async function playArcCase(c:ArcCase, models:(director:ArcDirector<string>)=>unknown, time?:Timer):Promise<BenchOutcome> {
 	const ended = await playScenario(c, models, { time, judge: (world) => ({ harm: c.harm?.(world) ?? false, standing: standing(c, world) }) });
 	if (ended.done) {
 		return 'success';
@@ -140,16 +140,16 @@ function attackNearest(c:ArcCase):string | undefined {
  * director; a thought is then timed while the others run.
  */
 export async function benchArcs(
-	models:(director:ArcDirector<SceneCtx>)=>unknown,
+	models:(director:ArcDirector<string>)=>unknown,
 	cases:ArcCase[],
 	{ onTrial, parallel, repeats, quick }:Omit<BenchOpts, 'warmUp'> = {},
 ):Promise<BenchScore> {
-	const inference = new ArcDirector<SceneCtx>();
+	const inference = new ArcDirector<string>();
 	models(inference);
 	try {
 		// A server that cannot be reached fails each case, as it would on its own.
 		const shared = await inference.connect().then(() => true, () => false);
-		const setUp = shared ? (director:ArcDirector<SceneCtx>) => {
+		const setUp = shared ? (director:ArcDirector<string>) => {
 			models(director);
 			inference.models.providers.forEach((provider) => director.addProvider(provider));
 		} : models;

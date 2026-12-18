@@ -48,7 +48,7 @@ const FEW_OWN = 5;
  * it, the library's `rethink` ({@link rethinkDial}) is one of them unless the game gives one of that name. Every feature
  * hears each setting and how to take it back ({@link Feature.changeMade}): world-building journals a builder's.
  */
-export class DialsFeature<TCtx = unknown> extends Feature<TCtx> {
+export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
 	public override install():void {
 		const dials = this.director.dials;
 		if (!dials.has('rethink')) {
@@ -88,7 +88,7 @@ export class DialsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * The rows of the dials `mind`'s kit lists, under their header, each as its owner reads it now: a row each, as
 	 * `spawn`'s kinds, else a model learns a dial's name only from a refusal; then each listed dial's `hint`.
 	 */
-	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		const dials = this.dialsOf(mind.owner.refreshKit()).map((name) => [name, this.director.dials.get(name) as Dial] as const);
 		const rows = dials.flatMap(([name, dial]) => dialRow(name, dial, mind.owner.id, (id) => mind.nameOf(id) || id) ?? []);
 		const hints = dials.flatMap(([, dial]) => dial.hint ?? []);
@@ -96,7 +96,7 @@ export class DialsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Each dial its owner's kit lists, as that owner reads it now, by its name: a collective's units read the collective's. */
-	public override watchKernels(runner:ArcRunner<TCtx>):WatchKernels | undefined {
+	public override watchKernels(runner:ArcRunner<TEntity>):WatchKernels | undefined {
 		const owner = ownerOf(runner);
 		const read = this.dialsOf(owner.refreshKit()).flatMap((name):[string, ExprVal][] => {
 			const dial = this.director.dials.get(name) as Dial;
@@ -117,7 +117,7 @@ export class DialsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `call`'s `tune`, of a dial its owner's kit lists: once set, every feature hears of it, with what takes it back. */
-	private run(call:RunnerCall<TCtx, ArcRunner<TCtx>, { dial:string; to:string; for?:string }>):ArcResult {
+	private run(call:RunnerCall<TEntity, ArcRunner<TEntity>, { dial:string; to:string; for?:string }>):ArcResult {
 		const { dial, to, for: target } = call.args;
 		const owner = ownerOf(call.runner);
 		const listed = this.dialsOf(owner.refreshKit());
@@ -164,23 +164,23 @@ function isScalar(value:unknown):value is Scalar {
 }
 
 /** The runner whose mind thinks for `runner`, whose kit lists the dials it tunes and reads, and whose id is their `by`. */
-function ownerOf<TCtx>(runner:ArcRunner<TCtx>):ArcRunner<TCtx> {
+function ownerOf<TEntity>(runner:ArcRunner<TEntity>):ArcRunner<TEntity> {
 	return runner.owner ?? runner;
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link DialsFeature}: the game's dials by name, in `dials`, beside the library's `rethink`, which one of that
 		 * name replaces: `withDials((d) => d.add('wolf_hp', { min: 10, max: 80, get, set }))`, a gauge with no `set`.
 		 * `withDials()` gives the library's alone. Throws for a name every watch reads already (`me`, `units`, `events`).
 		 */
 		withDials(configure?:(dials:Registry<Dial<unknown>>)=>void):this;
-		getDials():DialsFeature<TCtx> | undefined;
+		getDials():DialsFeature<TEntity> | undefined;
 	}
 }
-export function withDials<TCtx>(this:ArcDirector<TCtx>, configure?:(dials:Registry<Dial<unknown>>)=>void):ArcDirector<TCtx> {
-	const { dials } = this.configureFeature(DialsFeature<TCtx>, () => new DialsFeature<TCtx>());
+export function withDials<TEntity>(this:ArcDirector<TEntity>, configure?:(dials:Registry<Dial<unknown>>)=>void):ArcDirector<TEntity> {
+	const { dials } = this.configureFeature(DialsFeature<TEntity>, () => new DialsFeature<TEntity>());
 	configure?.(dials);
 	const taken = Object.keys(dials.all).find((name) => BOUND_NAMES.has(name));
 	if (taken) {

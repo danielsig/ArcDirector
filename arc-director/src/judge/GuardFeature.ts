@@ -19,7 +19,7 @@ import { GUARDED_VERBS, type JudgeVerb } from './judge-verbs.js';
  */
 const GUARD_HOW = 'reject(part, why) only a part that breaks a rule, or does harm that cannot be taken back; else approve(). Taking away or changing what was built is no such harm: it can be built again. A part may use what the steps before it make. Whether it works, does all that was asked, or makes true what it says it will, is not yours to judge: the game turns down what cannot work, and the work is checked once it has run.';
 
-export interface GuardOptions<TCtx = unknown> extends JudgeOptions<TCtx> {
+export interface GuardOptions<TEntity = unknown> extends JudgeOptions<TEntity> {
 	/** The verbs whose steps it reads before they start. Default {@link GUARDED_VERBS}. */
 	on?:readonly string[];
 }
@@ -31,7 +31,7 @@ export interface GuardOptions<TCtx = unknown> extends JudgeOptions<TCtx> {
  * once the work has run, nor the writer's memory or reasoning. Every
  * director has one, `Guard`, on {@link GUARDED_VERBS}, which asks nothing while no kit it judges has those verbs.
  */
-export class GuardFeature<TCtx = unknown> extends JudgeFeature<TCtx, GuardOptions<TCtx>> {
+export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, GuardOptions<TEntity>> {
 	/** After the reviews whose notes it reads (a simulation's), and the criteria a Verifier writes. */
 	public override readonly order = 95;
 
@@ -52,16 +52,16 @@ export class GuardFeature<TCtx = unknown> extends JudgeFeature<TCtx, GuardOption
 		return URGENT;
 	}
 
-	public override isReviewed(mind:Mind<TCtx>, step:Step):boolean {
+	public override isReviewed(mind:Mind<TEntity>, step:Step):boolean {
 		return this.judges.some(([, options]) => this.guards(options, mind.voice, step));
 	}
 
-	private guards(options:GuardOptions<TCtx>, runner:ArcRunner<TCtx>, step:Step):boolean {
+	private guards(options:GuardOptions<TEntity>, runner:ArcRunner<TEntity>, step:Step):boolean {
 		return (options.on ?? GUARDED_VERBS).includes(step.verb) && this.isJudged(options, runner);
 	}
 
 	/** The parts of `reply` its guards reject, each with its why in the writer's names; each guard reads what those before it let stand. */
-	public override async review(reply:HeldReply<TCtx>):Promise<readonly Rejected[]> {
+	public override async review(reply:HeldReply<TEntity>):Promise<readonly Rejected[]> {
 		const runner = reply.mind.voice;
 		const rejected:Rejected[] = [];
 		for (const [id, options] of this.judges) {
@@ -86,7 +86,7 @@ export class GuardFeature<TCtx = unknown> extends JudgeFeature<TCtx, GuardOption
 	}
 
 	/** The case: what was asked, the parts as files not started, and what was tried first. */
-	private caseLines(reply:HeldReply<TCtx>, parts:readonly Arc[]):string[] {
+	private caseLines(reply:HeldReply<TEntity>, parts:readonly Arc[]):string[] {
 		const runner = reply.mind.voice;
 		const files = programFiles(parts.map((part, i) => ({
 			path: `part${i + 1}.arc`,
@@ -106,16 +106,16 @@ export class GuardFeature<TCtx = unknown> extends JudgeFeature<TCtx, GuardOption
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link GuardFeature}: a guard reads each reply that writes a verb of `on` before those steps start, and turns down
 		 * the parts that may not run. Every director has one, `Guard`: `addGuard({ id: 'Guard', constraints: ['every quest
 		 * pays its taker a reward'] })` reconfigures it; without an id, another is added (`Guard2`).
 		 */
-		addGuard(options?:GuardOptions<TCtx>):this;
-		getGuards():GuardFeature<TCtx> | undefined;
+		addGuard(options?:GuardOptions<TEntity>):this;
+		getGuards():GuardFeature<TEntity> | undefined;
 	}
 }
-export function addGuard<TCtx>(this:ArcDirector<TCtx>, options:GuardOptions<TCtx> = {}):ArcDirector<TCtx> {
-	return this.configureFeature(GuardFeature<TCtx>, () => new GuardFeature<TCtx>(), (guards) => guards.add(options));
+export function addGuard<TEntity>(this:ArcDirector<TEntity>, options:GuardOptions<TEntity> = {}):ArcDirector<TEntity> {
+	return this.configureFeature(GuardFeature<TEntity>, () => new GuardFeature<TEntity>(), (guards) => guards.add(options));
 }

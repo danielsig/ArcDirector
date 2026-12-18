@@ -1,5 +1,4 @@
-import { lookYaw } from '../characters/look-yaw';
-import { GameObject, type XZ } from '@arc-director/kindling';
+import type { GameObject } from '@arc-director/kindling';
 import { SpeechQueue } from './SpeechQueue';
 import { ThoughtShow } from './ThoughtShow';
 import type { StageView } from './ArenaSim';
@@ -12,13 +11,11 @@ import {
 	type ArcResult,
 	type Character,
 	type Collective,
-	type KernelSource,
 	type Mind,
 	type ModelSpec,
 	type RegionSpec,
 } from 'arc-director';
 import { uniq } from 'arc-director/utils';
-import { NPCInput } from '../characters/NPCInput';
 import { PlayerPilot } from '../characters/PlayerPilot';
 import { Reading } from '../characters/Reading';
 import { Seated } from '../characters/Seated';
@@ -39,10 +36,10 @@ import { aiLogRun, pushLog } from './ai-log-sink';
 import { talkFace, SPEECH_LIFE } from './talk-attend';
 import { drawMap, landSize, type BuiltLand } from './map-view';
 import { SCREENSHOT_ARGS, shootWorld } from './screenshot';
-import type { CharacterCtx, SceneHooks } from './game-types';
+import type { SceneHooks } from './game-types';
 import { findObject, isLiving } from './names';
-import { EXPR_STRINGIFIERS, kernelsOf, scanWorld } from './kernels';
-import { lookWorld, inventoryOf, followedCarry, NOTICE } from './perception';
+import { scanWorld } from './watch-queries';
+import { lookWorld, followedCarry, NOTICE } from './perception';
 import type { RoomDef } from '../world/spawn';
 import { emoteHost } from './emote-host';
 import { playerKit, verbGate } from './game-verbs';
@@ -55,7 +52,7 @@ import { draughtBehaviors } from '../items/potion';
 import { toolHelp } from '../kit/deposits/deposits';
 import { SKALDIC_LAYA, menuLMStudio, menuModels, queuesOrders, showDownload, thinksInBrowser, type SamplingSource } from './inference';
 import { HOSTED, defaultSystemOne } from './hosted';
-import { fightExprTags, isRival } from './fight';
+import { isRival } from './fight';
 import { weatherSense } from './weather';
 import {
 	inTalkRange,
@@ -65,7 +62,7 @@ import {
 	noteAct,
 } from './player-talk';
 
-export type { CharacterCtx, SceneHooks };
+export type { SceneHooks };
 
 const ARC_RETRY_CAP = 1;
 const HUNGRY = 'hungry';
@@ -76,7 +73,7 @@ const FULL = 'full';
  * the browser, the one model on the GPU answers as many thoughts at once as parallel thinkers allows, and adding it starts
  * its download. Minds are offered queued orders when the model is big enough.
  */
-export function addModels<TCtx>(director:ArcDirector<TCtx>, p:Prefs = prefs(), sampling:SamplingSource = 'menu'):ArcDirector<TCtx> {
+export function addModels<TEntity>(director:ArcDirector<TEntity>, p:Prefs = prefs(), sampling:SamplingSource = 'menu'):ArcDirector<TEntity> {
 	const models = menuModels(p, sampling);
 	return director.if(thinksInBrowser(p),
 		d => {
@@ -95,7 +92,7 @@ export function addModels<TCtx>(director:ArcDirector<TCtx>, p:Prefs = prefs(), s
  * How the game's minds think, whatever world they are in: the menu's models (LM Studio's or the browser's), its arc
  * format, and repairs. Play and the arc bench share it; a bench samples as each model's makers say.
  */
-export function addReasoning<TCtx>(director:ArcDirector<TCtx>, p:Prefs = prefs(), sampling:SamplingSource = 'menu'):ArcDirector<TCtx> {
+export function addReasoning<TEntity>(director:ArcDirector<TEntity>, p:Prefs = prefs(), sampling:SamplingSource = 'menu'):ArcDirector<TEntity> {
 	return addModels(director, p, sampling)
 		.withMind({ arcFormat: p.arcFormat, repairRetries: ARC_RETRY_CAP, repairPerStep: true, repairUnknownFields: true });
 }
@@ -107,7 +104,7 @@ export function addReasoning<TCtx>(director:ArcDirector<TCtx>, p:Prefs = prefs()
 export const XAI = { name: 'xai', baseURL: '/xai', timeoutMs: 600_000, maxTokens: 16384, enableReasoning: true };
 
 /** As {@link addReasoning}, with xAI's `id` as every model, as the benches set it beside the local ones. */
-export function addXAIReasoning<TCtx>(director:ArcDirector<TCtx>, id:string, p:Prefs = prefs()):ArcDirector<TCtx> {
+export function addXAIReasoning<TEntity>(director:ArcDirector<TEntity>, id:string, p:Prefs = prefs()):ArcDirector<TEntity> {
 	const main:ModelSpec = { id, reasoning: true, maxParallel: p.maxParallel || undefined, batchWait: p.batchThoughts ? 5 : 0 };
 	return director
 		.addHttp({ ...XAI, models: { main, quick: { ...main, reasoning: false }, local: { ...main, reasoning: false } } })
@@ -115,9 +112,9 @@ export function addXAIReasoning<TCtx>(director:ArcDirector<TCtx>, id:string, p:P
 }
 
 /** Each room as regions: its `memory` for everyone in it, and each of its `memories` for that one character. */
-function roomRegions(rooms:RoomDef[]):{ [region:string]:RegionSpec<CharacterCtx> } {
-	return Object.fromEntries(rooms.flatMap((room):[string, RegionSpec<CharacterCtx>][] => {
-		const theirs = Object.entries(room.memories ?? {}).map(([id, memory]):[string, RegionSpec<CharacterCtx>] => [`${room.name}:${id}`, { on: room.name, who: ({ character }) => idOf(character) === id, memory }]);
+function roomRegions(rooms:RoomDef[]):{ [region:string]:RegionSpec<GameObject> } {
+	return Object.fromEntries(rooms.flatMap((room):[string, RegionSpec<GameObject>][] => {
+		const theirs = Object.entries(room.memories ?? {}).map(([id, memory]):[string, RegionSpec<GameObject>] => [`${room.name}:${id}`, { on: room.name, who: (body) => idOf(body) === id, memory }]);
 		return room.memory ? [[room.name, { on: room.name, memory: room.memory }], ...theirs] : theirs;
 	}));
 }
@@ -134,7 +131,7 @@ export class GameHost {
 	public readonly speech:SpeechQueue;
 	public readonly scene:Scene;
 	public readonly hooks:SceneHooks<GameHost>;
-	public arc:ArcDirector<CharacterCtx, GameObject> | null = null;
+	public arc:ArcDirector<GameObject> | null = null;
 	public readonly doorOpen = new Map<string, boolean>();
 	public readonly chestOpen = new Map<string, boolean>();
 	public readonly labels = new Map<string, { text:string; until:number }>();
@@ -181,7 +178,7 @@ export class GameHost {
 		this.logRun = aiLogRun(scene.id);
 	}
 
-	public configure(director:ArcDirector<CharacterCtx, GameObject>):ArcDirector<CharacterCtx, GameObject> {
+	public configure(director:ArcDirector<GameObject>):ArcDirector<GameObject> {
 		// Both System Ones, named as the menu names them; the menu picks the default, a scene may assign either. Jev
 		// only with its key on the dev server (`HOSTED`).
 		addReasoning(director).if(HOSTED.jev, (d) => d.addJev());
@@ -217,12 +214,10 @@ export class GameHost {
 			.withItemBehaviors({ ...toolHelp(), ...draughtBehaviors() })
 			.withRequirements(this.scene.requirements ?? [])
 			.withWorld(gameWorld(this))
-			.withSight({ look: (ctx, only) => lookWorld(ctx.character, this.scene.ambient, this, only), unitName: 'm', notice: NOTICE })
-			.withInventory((ctx) => inventoryOf(ctx.character))
+			.withSight({ look: (body, only, viewer) => lookWorld(body, this.scene.ambient, this, only, viewer), notice: NOTICE })
 			.withSenses((s) => s.add('followed', followedCarry).add('weather', weatherSense(this.world)))
-			.withContext(this.context)
-			.withKernels(this.kernels)
-			.withStringifiers(EXPR_STRINGIFIERS)
+			// Distances in meters.
+			.withStringifiers({ unit: 'm' })
 			// Hearing measures each line: its words to about 8 m, muffled farther or through a wall, drowned in a din.
 			.withHearing({})
 			.withTalk({
@@ -261,45 +256,14 @@ export class GameHost {
 	}
 
 	/** Run on `director`, its scene's verbs registered: the player joins, for `enactPlayer`. No mind: its verbs reach no prompt, so it has the same in every scene, however few its minds are given. */
-	public bind(director:ArcDirector<CharacterCtx, GameObject>):void {
+	public bind(director:ArcDirector<GameObject>):void {
 		this.arc = director.addCharacter('Player', { tags: this.scene.player?.tags ?? [], kit: playerKit(director) });
 	}
 
 	/** The player's character in the director: the body played now. */
-	public get playerCharacter():Character<CharacterCtx> | undefined {
+	public get playerCharacter():Character<GameObject> | undefined {
 		const body = this.world.player;
 		return body && this.arc?.character(idOf(body));
-	}
-
-	public context = (id:string):CharacterCtx | undefined => {
-		const character = this.world.findByID(id) ?? findObject(this.world, id);
-		const npc = character?.getComponent(NPCInput);
-		if (!isLiving(character) || !npc) {
-			return this.arc?.gamemaster(id) ? this.bodiless(id) : undefined;
-		}
-		return { world: this.world, character: character, npc };
-	};
-
-	/** Each gamemaster's stand-in, by id: no body, mesh or collider, never in the world; its kernels see all of it, its sight what is around its vantage. */
-	private readonly _bodiless = new Map<string, GameObject>();
-
-	/** A gamemaster's context: its stand-in, so its watches, holes and quests have a view of the world. */
-	private bodiless(id:string):CharacterCtx {
-		let character = this._bodiless.get(id);
-		if (!character) {
-			character = new GameObject(id);
-			character.addComponent(NPCInput);
-			this._bodiless.set(id, character);
-		}
-		// It looks from its vantage (the Player in the workshop): its stand-in stands there, facing as it faces.
-		const vantage = this.arc?.gamemaster(id)?.vantage;
-		const at = vantage === undefined ? undefined : findObject(this.world, vantage);
-		if (at) {
-			const { x, y, z } = at.transform.position;
-			Object.assign(character.transform.position, { x, y, z });
-			character.transform.yaw = lookYaw(at);
-		}
-		return { world: this.world, character, npc: character.getComponent(NPCInput)! };
 	}
 
 	/** The scene's state as it runs, `S` the scene's own fields (each optional until set). The save holds it whole. */
@@ -313,13 +277,6 @@ export class GameHost {
 		}
 		(this.world.findByID(id) ?? findObject(this.world, id))?.getComponent(Celebrating)?.stop();
 	};
-
-	public kernels:KernelSource<CharacterCtx> = (ctx, point) => kernelsOf(
-		this.world,
-		ctx.character,
-		point && { x: point[0], z: point[1] },
-		(go) => fightExprTags(this, ctx.character, go),
-	);
 
 	/**
 	 * Once the scene and any save are in: give each voice its alias, and, while NPCs may think, ask for the model. The
@@ -342,7 +299,7 @@ export class GameHost {
 	}
 
 	/** Give the character that speaks for `mind` its role as an alias, and its AI. A mind with no character left is removed. */
-	public wireVoice(mind:Mind<CharacterCtx>):void {
+	public wireVoice(mind:Mind<GameObject>):void {
 		// A gamemaster speaks with no body.
 		if (this.arc?.gamemaster(mind.id)) {
 			return;
@@ -426,7 +383,7 @@ export class GameHost {
 	}
 
 	/** The character with id `id`, or one that answers to that name. */
-	public characterOf(id:string):Character<CharacterCtx> | undefined {
+	public characterOf(id:string):Character<GameObject> | undefined {
 		const go = findObject(this.world, id);
 		return this.arc?.character(id) ?? (go ? this.arc?.character(go.id) ?? this.arc?.character(idOf(go)) : undefined);
 	}

@@ -12,26 +12,22 @@ import { AcquaintanceFeature, type AcquaintanceOptions } from './AcquaintanceFea
 import { Knows, NameBook } from './NameBook.js';
 import { internalsOf } from '../internals.js';
 
-type Ctx = { id:string };
-
 /**
  * Ada at the origin, Bram 3 paces north of her and Cy beside him, everyone in earshot and facing `facing` (south, so
  * Bram and Cy face Ada, by default). `acquaintance` makes who knows whom the game's; `specs` adds to each one's spec;
  * Ada and Cy think.
  */
-function scene(acquaintance:AcquaintanceOptions<Ctx> | undefined, specs:{ [id:string]:Partial<CharacterSpec<Ctx>> } = {}, facing:{ [id:string]:Vec } = {}, chat?:FakeChatFn) {
+function scene(acquaintance:AcquaintanceOptions<string> | undefined, specs:{ [id:string]:Partial<CharacterSpec<string>> } = {}, facing:{ [id:string]:Vec } = {}, chat?:FakeChatFn) {
 	const points:{ [id:string]:Vec } = { Ada: [0, 0], Bram: [0, -3], Cy: [2, -3] };
 	const face = (id:string):Vec => facing[id] ?? [0, 1];
 	const others = (id:string):string[] => Object.keys(points).filter((other) => other !== id);
-	return new ArcDirector<Ctx>()
+	return new ArcDirector<string>()
 		.addFake(chat ? { chat } : {})
 		.withMind({ arcFormat: 'text', repairRetries: 2 })
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit({ verbs: ['wait', 'say'] })
-		.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[String(id)] ?? [0, 0], facing: face(String(id)) }) } })
-		.withContext((id) => (points[id] ? { id } : undefined))
-		.withSight({ look: ({ id }) => ({ self: { id, point: points[id], facing: face(id) }, objects: others(id).map((other) => ({ id: other, point: points[other], facing: face(other), tags: ['character'] })) }) })
-		.withKernels(({ id }) => ({ me: dummyEntity(id), others: others(id).map((other) => dummyEntity(other)), items: [], nearRadius: 5 }))
+		.withWorld({ ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] ?? [0, 0], facing: face(id) }), nearRadius: 5 }, getThings: () => Object.keys(points), getTags: () => ['character'] })
+		.withSight({ look: (id) => ({ self: { id, point: points[id], facing: face(id) }, objects: others(id).map((other) => ({ id: other, point: points[other], facing: face(other), tags: ['character'] })) }) })
 		.withTalk({ others, inRange: () => true })
 		.if(acquaintance,
 			(d) => d.withAcquaintance(acquaintance),
@@ -42,8 +38,8 @@ function scene(acquaintance:AcquaintanceOptions<Ctx> | undefined, specs:{ [id:st
 }
 
 /** What `id`'s mind sees now. */
-function sight(director:ArcDirector<Ctx>, id:string):string {
-	return String(director.senses.all.sight({ id }, director.character(id)!.mind!));
+function sight(director:ArcDirector<string>, id:string):string {
+	return String(director.senses.all.sight(id, director.character(id)!.mind!));
 }
 
 describe('who knows whom', () => {

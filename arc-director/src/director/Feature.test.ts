@@ -14,10 +14,10 @@ import type { Step } from '../arc/arc-types.js';
 import type { Rejected } from '../arc/compile.js';
 import type { Mind } from '../mind/mind.js';
 
-type Ctx = { id:string };
+type Body = { id:string };
 
 /** Writes down each hook it hears, under its name. */
-class Recorder extends Feature<Ctx> {
+class Recorder extends Feature<Body> {
 	constructor(public readonly name:string, public readonly heard:string[], public override readonly order = 100) {
 		super();
 	}
@@ -37,19 +37,19 @@ class Recorder extends Feature<Ctx> {
 	public override beforeThoughts():void {
 		this.heard.push(`${this.name} beforeThoughts`);
 	}
-	public override runnerAdded(runner:ArcRunner<Ctx>):void {
+	public override runnerAdded(runner:ArcRunner<Body>):void {
 		this.heard.push(`${this.name} added ${runner.id}`);
 	}
-	public override runnerRemoved(runner:ArcRunner<Ctx>):void {
+	public override runnerRemoved(runner:ArcRunner<Body>):void {
 		this.heard.push(`${this.name} removed ${runner.id}`);
 	}
-	public override characterMoved(character:Character<Ctx>, from?:Collective<Ctx>, to?:Collective<Ctx>):void {
+	public override characterMoved(character:Character<Body>, from?:Collective<Body>, to?:Collective<Body>):void {
 		this.heard.push(`${this.name} moved ${character.id} ${from?.id ?? '-'} ${to?.id ?? '-'}`);
 	}
 }
 
 /** Counts, and keeps its count over a save. */
-class Tally extends Feature<Ctx> {
+class Tally extends Feature<Body> {
 	public count = 0;
 	public readonly loaded:(JsonValue | undefined)[] = [];
 	public override readonly saveKey = 'tally';
@@ -63,13 +63,13 @@ class Tally extends Feature<Ctx> {
 	}
 }
 
-function director():ArcDirector<Ctx> {
-	return new ArcDirector<Ctx>()
+function director():ArcDirector<Body> {
+	return new ArcDirector<Body>()
 		.addFake()
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit({ verbs: [...STOCK_VERBS] })
 		.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-		.withContext((id) => ({ id }));
+		.withWorld({ find: (id) => ({ id }) });
 }
 
 describe('Feature', () => {
@@ -159,18 +159,18 @@ describe('Feature', () => {
 	it('holds a reviewed step and what follows it until its review, runs what passes, and tells the writer why the rest did not', async () => {
 		const marked:string[] = [];
 		/** Turns down every part that asks for a bad quest. */
-		class Judge extends Feature<Ctx> {
+		class Judge extends Feature<Body> {
 			public reviewed:string[][] = [];
-			public override isReviewed(mind:Mind<Ctx>, step:Step):boolean {
+			public override isReviewed(mind:Mind<Body>, step:Step):boolean {
 				return step.verb === 'quest';
 			}
-			public override async review({ parts }:HeldReply<Ctx>):Promise<readonly Rejected[]> {
+			public override async review({ parts }:HeldReply<Body>):Promise<readonly Rejected[]> {
 				this.reviewed = parts.map((part) => part.map((step) => String(step.args.text)));
 				return parts.filter((part) => part.some((step) => step.args.text === 'bad')).map((steps) => ({ steps, reason: 'pays no gold' }));
 			}
 		}
 		const judge = new Judge();
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: () => ({ content: 'mark("a") ; quest("bad") && mark("b") ; quest("good")', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock()
@@ -182,7 +182,7 @@ describe('Feature', () => {
 					marked.push(`quest ${String(call.args.text)}`);
 					return { status: 'ok', verb: 'quest' };
 				} }))
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Keeper', { kit: { verbs: ['mark', 'quest'] } })
 			.addFeature(judge)
 			.connect();
@@ -196,18 +196,18 @@ describe('Feature', () => {
 	it('turns down with a part the parts that name what it would have made', async () => {
 		const marked:string[] = [];
 		/** Turns down the quest, which makes what its text names. */
-		class Judge extends Feature<Ctx> {
-			public override isReviewed(mind:Mind<Ctx>, step:Step):boolean {
+		class Judge extends Feature<Body> {
+			public override isReviewed(mind:Mind<Body>, step:Step):boolean {
 				return step.verb === 'quest';
 			}
 			public override isMaking(step:Step, name:string):boolean {
 				return step.verb === 'quest' && step.args.text === name;
 			}
-			public override async review({ parts }:HeldReply<Ctx>):Promise<readonly Rejected[]> {
+			public override async review({ parts }:HeldReply<Body>):Promise<readonly Rejected[]> {
 				return parts.filter((part) => part[0].verb === 'quest').map((steps) => ({ steps, reason: 'pays no gold' }));
 			}
 		}
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: () => ({ content: 'quest("Hunt") ; mark("Hunt") ; mark("else")', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock()
@@ -216,7 +216,7 @@ describe('Feature', () => {
 					return { status: 'ok', verb: 'mark' };
 				} })
 				.add('quest', { channels: Channel.None, args: { text: 'string' }, handler: () => ({ status: 'ok', verb: 'quest' }) }))
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Keeper', { kit: { verbs: ['mark', 'quest'] } })
 			.addFeature(new Judge())
 			.connect();

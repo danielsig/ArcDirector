@@ -22,11 +22,11 @@ import type { Law } from '../arc/laws.js';
 import { STOCK_COLLECTIVE_VERB_DEFS, STOCK_COLLECTIVE_VERBS } from './collective-verbs.js';
 import { squadTag } from './tags.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
+import type { HostWorld, WorldGeometry } from '../world/world-types.js';
 import { Axes } from '../world/axes.js';
 import { Mind } from '../mind/mind.js';
 import { TalkFeature } from '../mind/TalkFeature.js';
 import { KnowledgeFeature } from '../mind/KnowledgeFeature.js';
-import { InventoryFeature } from '../perception/carrying.js';
 import type { MindEvent, ThoughtEvent } from '../mind/mind-types.js';
 import { Feature } from '../director/Feature.js';
 import type { Character } from '../character/Character.js';
@@ -36,7 +36,7 @@ import { MemorySharing } from '../memory/store.js';
 import { stablePrefix } from '../mind/prompt.js';
 import { uniq } from '../utils/collections.js';
 
-type Ctx = { id:string };
+type Body = { id:string };
 
 async function waitFor(fn:()=>boolean, ms = 400):Promise<void> {
 	const t0 = Date.now();
@@ -54,38 +54,24 @@ function collectiveVerbs():VerbRegistry {
 
 const COLLECTIVE_KIT = { verbs: [...STOCK_VERBS, ...STOCK_COLLECTIVE_VERBS] };
 
-function kernels(hurt:Set<string> = new Set()) {
-	return (ctx:Ctx) => ({
-		me: dummyEntity(ctx.id, { tags: ['character'] }),
-		others: [],
-		items: [],
-		nearRadius: 8,
-		distance: () => 4,
-		hp: (who:{ id:string }) => (
-			hurt.has(who.id) ? { hp: 1, maxHP: 5 } : { hp: 5, maxHP: 5 }
-		),
-		point: (who:{ id:string }) => {
-			if (who.id === 'Mira') {
-				return { x: 0, z: 0 };
-			}
-			if (who.id === 'Tomas') {
-				return { x: 4, z: 0 };
-			}
-			return { x: 0, z: 0 };
-		},
-	});
+/** Where the hive stands: Tomas 4 paces east of everyone else, and near is within 8. */
+const HIVE_GEOMETRY:WorldGeometry<Body> = { axes: Axes.Plane, getPose: ({ id }) => ({ point: [id === 'Tomas' ? 4 : 0, 0] }), nearRadius: 8 };
+
+/** The world's say on the hive's health: those `hurt` at 1 of 5 hp, the rest whole. */
+function health<TEntity extends Body | string>(hurt:Set<string> = new Set()):Pick<HostWorld<TEntity>, 'getHealth'> {
+	return { getHealth: (body) => (hurt.has(typeof body === 'string' ? body : body.id) ? { hp: 1, maxHP: 5 } : { hp: 5, maxHP: 5 }) };
 }
 
 async function hiveOf(opts:{
-	calls?:RunnerCall<Ctx, Character<Ctx>>[];
+	calls?:RunnerCall<Body, Character<Body>>[];
 	hurt?:Set<string>;
 	slow?:boolean;
 	/** Calls that never finish on their own: still running however long a test takes to look, till they are stopped. */
-	hold?:(call:RunnerCall<Ctx, Character<Ctx>>)=>boolean;
+	hold?:(call:RunnerCall<Body, Character<Body>>)=>boolean;
 	kit?:{ verbs:string[] };
 	commander?:string;
-} = {}):Promise<ArcDirector<Ctx>> {
-	const director = await new ArcDirector<Ctx>()
+} = {}):Promise<ArcDirector<Body>> {
+	const director = await new ArcDirector<Body>()
 		.withPriorityMindQueue({ processInterval: 0 })
 		.withMind({ rethinkInterval: 100 })
 		.withIntervals({ watch: 0, think: 0 })
@@ -95,7 +81,6 @@ async function hiveOf(opts:{
 			.addStockCollective())
 		.withDefaultKit(COLLECTIVE_KIT)
 		.withSight({ limit: 16 })
-		.withKernels(kernels(opts.hurt))
 		.onVerb(async (call) => {
 			opts.calls?.push(call);
 			if (opts.hold?.(call)) {
@@ -106,7 +91,7 @@ async function hiveOf(opts:{
 			}
 			return { status: 'ok', verb: call.verb };
 		})
-		.withContext((id) => ({ id }))
+		.withWorld({ ...health(opts.hurt), find: (id) => ({ id }), geometry: HIVE_GEOMETRY })
 		.addCollective('Hive', {
 			mind: { rethinkingThreshold: 0 },
 			kit: opts.kit ?? COLLECTIVE_KIT,
@@ -131,23 +116,23 @@ async function hiveOf(opts:{
 }
 
 /** The hive the tests build with `hiveOf`. */
-function hive(director:ArcDirector<Ctx>):Collective<Ctx> {
+function hive(director:ArcDirector<Body>):Collective<Body> {
 	return director.collective('Hive')!;
 }
 
 async function hangingDawn():Promise<{
-	director:ArcDirector<Ctx>;
-	party:Collective<Ctx>;
-	calls:RunnerCall<Ctx, Character<Ctx>>[];
+	director:ArcDirector<Body>;
+	party:Collective<Body>;
+	calls:RunnerCall<Body, Character<Body>>[];
 	pending:Promise<unknown>;
 	release:()=>void;
 }> {
-	const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+	const calls:RunnerCall<Body, Character<Body>>[] = [];
 	let release:()=>void = () => undefined;
 	const hang = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	const director = await new ArcDirector<Ctx>()
+	const director = await new ArcDirector<Body>()
 		.withMind({ arcFormat: 'text' })
 		.addFake({ chat: async () => {
 			await hang;
@@ -156,12 +141,11 @@ async function hangingDawn():Promise<{
 		.withVerbs((v) => v.addStock()
 			.addStockCollective())
 		.withDefaultKit(COLLECTIVE_KIT)
-		.withKernels(kernels())
 		.onVerb((call) => {
 			calls.push(call);
 			return { status: 'ok', verb: call.verb };
 		})
-		.withContext((id) => ({ id }))
+		.withWorld({ ...health(), find: (id) => ({ id }) })
 		.addCollective('DawnParty', {
 			mind: { rethinkingThreshold: 0 },
 			kit: COLLECTIVE_KIT,
@@ -180,12 +164,12 @@ type Hang = Awaited<ReturnType<typeof hangingDawn>>;
 
 describe('Collective chain', () => {
 	it('addStockCollectiveVerbs registers; kit must still grant when', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit({ verbs: ['wait'] })
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addCollective('Hive', {
 				mind: { rethinkingThreshold: 0 },
 				kit: { verbs: ['wait'] },
@@ -203,12 +187,12 @@ describe('Collective chain', () => {
 	it('refuses a spec with more laws than its maxLaws, rather than dropping the rest', async () => {
 		const laws = ['a', 'b', 'c'].map((name) => ({ name, watch: '1 > 0', arc: 'wait()' }));
 		await assert.rejects(async () => {
-			await new ArcDirector<Ctx>()
+			await new ArcDirector<Body>()
 				.addFake()
 				.withVerbs((v) => v.addStock()
 					.addStockCollective())
 				.withDefaultKit({ verbs: ['wait'] })
-				.withContext((id) => ({ id }))
+				.withWorld({ find: (id) => ({ id }) })
 				.addCollective('Hive', { maxLaws: 2, laws, kit: { verbs: ['wait'] }, identity: { role: 'Waits.' }, characters: { Mira: {} } })
 				.connect();
 		}, /Hive: law c is past its 2 laws/);
@@ -242,7 +226,7 @@ describe('Collective chain', () => {
 	});
 
 	it('removeCharacter drops them from the roster and command who', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls });
 		hive(director).removeCharacter('Mira');
 		const hive1 = hive(director);
@@ -258,18 +242,18 @@ describe('Collective chain', () => {
 	});
 
 	it('removeCharacter leaves the host\'s spec whole for the next director', async () => {
-		const party:CollectiveSpec<Ctx> = {
+		const party:CollectiveSpec<Body> = {
 			mind: { rethinkingThreshold: 0 },
 			kit: { verbs: ['wait'] },
 			commander: 'Dawn',
 			characters: { Dawn: {}, Wisp: {} },
 		};
-		const build = ():Promise<ArcDirector<Ctx>> => new ArcDirector<Ctx>()
+		const build = ():Promise<ArcDirector<Body>> => new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit({ verbs: ['wait'] })
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addCollective('DawnParty', party)
 			.connect();
 		const first = await build();
@@ -281,12 +265,12 @@ describe('Collective chain', () => {
 	});
 
 	it('a character keeps its own kit in a collective; the roster says what it alone can do and what it cannot', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.withDefaultKit({ verbs: ['go_to', 'follow'] })
 			.addCharacter('Tom', { kit: { verbs: ['go_to', 'wander'] } })
@@ -308,11 +292,11 @@ describe('Collective chain', () => {
 	});
 
 	it('offers a collective think and set_identity only from a kit of its own', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockCollective())
 			.withDefaultKit({ verbs: [...STOCK_VERBS, 'command'] })
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.addCollective('Shared', { mind: { rethinkingThreshold: 0 }, characters: { Ann: {} } })
 			.addCollective('Own', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['think', 'set_identity', 'command'] }, characters: { Bo: {} } })
@@ -326,13 +310,12 @@ describe('Collective chain', () => {
 	});
 
 	it('names units ordered together a group: its own name or a letter, kept by its larger part, one row in the roster', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withContext((id) => ({ id }))
-			.withKernels(kernels())
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.onVerb(() => new Promise<ArcResult>(() => undefined))
 			.addCollective('Host', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['go_to', 'command'] }, characters: Object.fromEntries(['A', 'B', 'C', 'D', 'E', 'F'].map((id) => [id, { tags: ['Blade'] }])) })
 			.connect();
@@ -361,12 +344,12 @@ describe('Collective chain', () => {
 
 	it('says on each roster line what the unit is at: its step in its verb\'s words, or how its program ended and its last step', async () => {
 		let release:((r:ArcResult)=>void) | undefined;
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.onVerb(({ verb }) => (verb === 'go_to'
 				? new Promise<ArcResult>((done) => {
 					release = done;
@@ -388,7 +371,7 @@ describe('Collective chain', () => {
 	});
 
 	it('enact on a character runs the arc on that character and returns the result', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls });
 		const mira = hive(director).character('Mira');
 		assert.ok(mira);
@@ -420,7 +403,7 @@ describe('command(who)', () => {
 	});
 
 	it('is instantaneous and fans out to each character', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls, slow: true });
 		const hive = director.collective('Hive')!;
 		const t0 = Date.now();
@@ -438,7 +421,7 @@ describe('command(who)', () => {
 	});
 
 	it('queues orders after what a unit does with append=true, its follow stopping at once; a plain command replaces it', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls, hold: (call) => call.verb === 'follow' || call.args.target === 'Gate' });
 		const hive = director.collective('Hive')!;
 		const mira = director.character('Mira')!;
@@ -457,7 +440,7 @@ describe('command(who)', () => {
 	});
 
 	it('queues orders after a unit\'s loop once it ends its round', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls, slow: true });
 		const hive = director.collective('Hive')!;
 		const did = ():string[] => calls.filter((c) => c.runner.id === 'Mira').map((c) => `${c.verb} ${String(c.args.target ?? '')}`);
@@ -490,7 +473,7 @@ describe('command(who)', () => {
 	});
 
 	it('command ; command starts both groups without waiting on characters', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls, slow: true });
 		const hive = director.collective('Hive')!;
 		const result = await hive.enact(parseArc(
@@ -509,7 +492,7 @@ describe('command(who)', () => {
 	});
 
 	it('inner arc= is sequential per unit', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc(
@@ -523,7 +506,7 @@ describe('command(who)', () => {
 	});
 
 	it('who= uses units not others; later when interrupts that unit only', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls, hold: (call) => call.args.target === 'Keep' });
 		const hive = director.collective('Hive')!;
 		void hive.enact(parseArc(
@@ -541,7 +524,7 @@ describe('command(who)', () => {
 	});
 
 	it('meetup wander(until) uses inner me = unit', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc(
@@ -559,7 +542,7 @@ describe('command(who)', () => {
 	});
 
 	it('each character issued a formation takes its own place in the same squad', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc(
@@ -578,7 +561,7 @@ describe('command(who)', () => {
 
 describe('laws and tags', () => {
 	it('hurt unit gets go_to without a thought; no per-tick restart; when(who) wins', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const hurt = new Set(['Mira']);
 		const director = await hiveOf({ calls, hurt, slow: true });
 		const hive = director.collective('Hive')!;
@@ -599,18 +582,17 @@ describe('laws and tags', () => {
 	});
 
 	it('tags are namespaced per conductor', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb((call) => {
 				calls.push(call);
 				return { status: 'ok', verb: call.verb };
 			})
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('Red', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
@@ -641,18 +623,17 @@ describe('laws and tags', () => {
 
 describe('commander and sightFocus', () => {
 	it('commander mixes own go_to with when(who)', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb((call) => {
 				calls.push(call);
 				return { status: 'ok', verb: call.verb };
 			})
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('Guards', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
@@ -740,14 +721,14 @@ describe('commander and sightFocus', () => {
 
 	it('keeps each unit\'s vague sightings when it pools their sight, each under a label of its own', async () => {
 		const figure = (x:number) => ({ id: `Stranger${x}`, point: [x, -3], tags: ['character'], clarity: 0.1 });
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockCollective())
 			.withDefaultKit({ verbs: ['wait', 'command'] })
 			.withSight({ look: ({ id }) => (id === 'Mira'
 				? { self: { id, point: [0, 0], facing: [0, -1] }, objects: [figure(0)] }
 				: { self: { id, point: [40, 0], facing: [0, -1] }, objects: [figure(40)] }) })
-			.withContext((id) => (id === 'Mira' || id === 'Tomas' ? { id } : undefined))
+			.withWorld({ find: (id) => (id === 'Mira' || id === 'Tomas' ? { id } : undefined) })
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
@@ -772,7 +753,7 @@ describe('characters, laws, dummy me', () => {
 	});
 
 	it('a unit reads itself as me in its law, not its commander', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls, hurt: new Set(['Tomas']), commander: 'Mira' });
 		director.tick(1);
 		// Only Tomas is hurt: read as the unhurt commander, his law would never start.
@@ -781,7 +762,7 @@ describe('characters, laws, dummy me', () => {
 	});
 
 	it('watch false aborts a running law', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const hurt = new Set(['Mira']);
 		const director = await hiveOf({ calls, hurt, slow: true });
 		const hive = director.collective('Hive')!;
@@ -795,20 +776,21 @@ describe('characters, laws, dummy me', () => {
 
 	it('a hive with no commander uses dummy me and skips carrying', async () => {
 		let hiveCarry = 0;
-		const director = await new ArcDirector<Ctx>()
-			.withWorld(OPEN_WORLD)
+		const director = await new ArcDirector<string>()
+			.withWorld({
+				...OPEN_WORLD,
+				find: (id) => (id === 'Hive' ? undefined : id),
+				getInventory: (id) => {
+					if (id === 'Hive') {
+						hiveCarry += 1;
+					}
+					return { pockets: [] };
+				},
+			})
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
-			.addFeature(new InventoryFeature((ctx) => {
-				if (ctx.id === 'Hive') {
-					hiveCarry += 1;
-				}
-				return { pockets: [] };
-			}))
-			.withContext((id) => id === 'Hive' ? undefined : { id })
 			.addCollective('Hive', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
@@ -825,7 +807,7 @@ describe('characters, laws, dummy me', () => {
 	});
 
 	it('a formation after other steps runs when they are done', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc(
@@ -843,14 +825,13 @@ describe('characters, laws, dummy me', () => {
 
 describe('commander pointer and sticky command', () => {
 	it('thinkThread and identity follow the living commander', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb(() => ({ status: 'ok', verb: 'go_to' }))
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
@@ -871,7 +852,7 @@ describe('commander pointer and sticky command', () => {
 
 	it('speaks as its commander, who it is and its own pins, and as itself with none', async () => {
 		let prompt = '';
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: (req) => {
 				prompt = req.messages.map((m) => chatContentText(m.content)).join('\n');
@@ -880,9 +861,8 @@ describe('commander pointer and sticky command', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
@@ -917,7 +897,7 @@ describe('commander pointer and sticky command', () => {
 		const gates:Array<()=>void> = [];
 		let hangThought:((content:string)=>void) | undefined;
 		let chats = 0;
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: async () => {
 				chats += 1;
@@ -929,7 +909,6 @@ describe('commander pointer and sticky command', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb(async (call) => {
 				if (call.verb !== 'say') {
 					await new Promise<void>((resolve) => {
@@ -941,7 +920,7 @@ describe('commander pointer and sticky command', () => {
 			.onAbortArc(() => {
 				gates.forEach((release) => release());
 			})
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
@@ -982,18 +961,17 @@ describe('commander pointer and sticky command', () => {
 	}
 
 	it('command(me) fails, as does a command that picks no unit; allUnits skips the commander', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb((call) => {
 				calls.push(call);
 				return { status: 'ok', verb: call.verb };
 			})
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('Guards', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
@@ -1021,18 +999,17 @@ describe('commander pointer and sticky command', () => {
 	});
 
 	it('refuses a command that names more units than maxUnitsPerCommand', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb((call) => {
 				calls.push(call);
 				return { status: 'ok', verb: call.verb };
 			})
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('Hive', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
@@ -1099,9 +1076,9 @@ describe('commander pointer and sticky command', () => {
 		director.dispose();
 	});
 
-	it('does not start a law on a unit with no host context', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
-		const director = await new ArcDirector<Ctx>()
+	it('does not start a law on a unit with no body', async () => {
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
+		const director = await new ArcDirector<Body>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withMind({ rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
@@ -1109,12 +1086,11 @@ describe('commander pointer and sticky command', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels(new Set(['Mira', 'Tomas'])))
 			.onVerb((call) => {
 				calls.push(call);
 				return { status: 'ok', verb: call.verb };
 			})
-			.withContext((id) => (id === 'Mira' ? undefined : { id }))
+			.withWorld({ ...health(new Set(['Mira', 'Tomas'])), find: (id) => (id === 'Mira' ? undefined : { id }) })
 			.addCollective('Hive', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,
@@ -1140,14 +1116,13 @@ describe('commander pointer and sticky command', () => {
 
 	it('vacates the commander on commander = undefined', async () => {
 		const vacant:{ collective:string; character:string }[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb(() => ({ status: 'ok', verb: 'go_to' }))
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.onCommanderVacant((collective, character) => vacant.push({ collective: collective.id, character: character.id }))
 			.addCollective('Guards', {
 				mind: { rethinkingThreshold: 0 },
@@ -1167,7 +1142,7 @@ describe('commander pointer and sticky command', () => {
 
 describe('laws with an exit', () => {
 	it('times=1 runs once for each unit it reaches, then the law is gone, pinned or not', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		hive.addLaw({ name: 'cheer', watch: '1 > 0', arc: 'go_to(Home)', times: 1 }, true);
@@ -1182,7 +1157,7 @@ describe('laws with an exit', () => {
 	});
 
 	it('counts and reads until per unit, and keeps its progress in a save', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		hive.addLaw({ name: 'mira', watch: 'me.id == "Mira"', arc: 'go_to(Home)', times: 1 });
@@ -1199,16 +1174,15 @@ describe('laws with an exit', () => {
 	});
 
 	it('a solo law with times=1 goes by itself, and comes back from a save with its count', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
-		const build = ():ArcDirector<Ctx> => new ArcDirector<Ctx>()
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
+		const build = ():ArcDirector<Body> => new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
-			.withKernels(kernels())
 			.onVerb((call) => {
 				calls.push(call);
 				return { status: 'ok', verb: call.verb };
 			})
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCharacter('Guard', {
 				mind: { rethinkingThreshold: 0, skipStart: true },
 				kit: { verbs: [...STOCK_VERBS] },
@@ -1249,7 +1223,7 @@ describe('laws with an exit', () => {
 	});
 
 	it('a parked program whose when has finished is no longer busy, and goes on', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls });
 		const mira = director.character('Mira')!;
 		void mira.enact(parseArc('when(watch=1 > 0, arc=go_to(Home), times=1)', mira.verbs));
@@ -1267,12 +1241,11 @@ describe('laws with an exit', () => {
 
 describe('solo law', () => {
 	it('survives think and omits who from the kit', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
-			.withKernels(kernels())
 			.onVerb(() => ({ status: 'ok', verb: 'go_to' }))
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCharacter('Guard', {
 				mind: { rethinkingThreshold: 0 },
 				kit: { verbs: [...STOCK_VERBS] },
@@ -1301,18 +1274,17 @@ describe('solo law', () => {
 describe('transfers', () => {
 	/** Tom on his own with a `flee` law, and two parties. A held go_to keeps an arc running until `release`. */
 	async function stage(opts:{ hurt?:Set<string>; vacant?:string[] } = {}) {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		let release:()=>void = () => undefined;
 		const held = new Promise<void>((resolve) => {
 			release = resolve;
 		});
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }) })
 			.withMind({ arcFormat: 'text' })
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels(opts.hurt))
 			.onVerb(async (call) => {
 				calls.push(call);
 				if (call.verb === 'go_to') {
@@ -1320,7 +1292,7 @@ describe('transfers', () => {
 				}
 				return { status: 'ok', verb: call.verb };
 			})
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(opts.hurt), find: (id) => ({ id }), geometry: HIVE_GEOMETRY })
 			.onCommanderVacant((party, character) => opts.vacant?.push(`${party.id}:${character.id}`))
 			.addCharacter('Tom', {
 				mind: { rethinkingThreshold: 0, rank: 2 },
@@ -1385,7 +1357,7 @@ describe('transfers', () => {
 
 	it('tells the collectives and the character what changed', async () => {
 		const { director, release, tom, dawn } = await stage();
-		const events = (mind:Mind<Ctx>):string[] => mind.events().map((e) => e.text);
+		const events = (mind:Mind<Body>):string[] => mind.events().map((e) => e.text);
 		tom.collective = dawn;
 		assert.deepEqual(events(dawn.mind), ['Tom joined']);
 		void tom.enact(parseArc('go_to(Keep)', tom.verbs));
@@ -1439,7 +1411,7 @@ describe('transfers', () => {
 
 	it('tells onThought every event of a thought in the name it began for, though its commander changes mid-thought', async () => {
 		const events:ThoughtEvent[] = [];
-		const director:ArcDirector<Ctx> = await new ArcDirector<Ctx>()
+		const director:ArcDirector<Body> = await new ArcDirector<Body>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ watch: 0, think: 0 })
 			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
@@ -1451,8 +1423,7 @@ describe('transfers', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.onThought((event) => events.push(event))
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
@@ -1464,7 +1435,7 @@ describe('transfers', () => {
 	});
 
 	it('runs an arc that needs no body beside the program under way, and keeps a program it runs already', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls, hold: (call) => call.verb === 'go_to' });
 		const mira = director.collective('Hive')!.character('Mira')!;
 		void mira.enact(parseArc('go_to(Keep)', mira.verbs));
@@ -1480,7 +1451,7 @@ describe('transfers', () => {
 	});
 
 	it('a commander\'s pass keeps every unit\'s program running and changes no law', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls, hold: (call) => call.verb === 'go_to' });
 		const hive = director.collective('Hive')!;
 		void hive.enact(parseArc('command(who=units, arc=go_to(Keep)) ; law(who=units, watch=1 > 2, arc=wait(), name=x)', hive.verbs));
@@ -1496,7 +1467,7 @@ describe('transfers', () => {
 	});
 
 	it('a command that is what remains of each unit\'s program, from the step each is on, changes nothing', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls, hold: (call) => call.args.target === 'Gate' });
 		const hive = director.collective('Hive')!;
 		void hive.enact(parseArc('command(who=units, arc=go_to(Keep) && go_to(Gate))', hive.verbs));
@@ -1513,7 +1484,7 @@ describe('transfers', () => {
 
 	it('takes a commander\'s same command as last time, which its units still run, as changing nothing, never as a repeat', async () => {
 		const asked:string[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
@@ -1522,9 +1493,8 @@ describe('transfers', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb((call) => (call.verb === 'go_to' ? call.wait(Number.MAX_SAFE_INTEGER) : { status: 'ok', verb: call.verb }))
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('DawnParty', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, commander: 'Dawn', characters: { Dawn: {}, Wisp: {}, Mira: {} } })
 			.connect();
 		const party = director.collective('DawnParty')!;
@@ -1538,7 +1508,7 @@ describe('transfers', () => {
 	});
 
 	it('a pass a commander wrote into a unit\'s program does nothing there, and the program goes on', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls });
 		const hive = director.collective('Hive')!;
 		await hive.enact(parseArc('command(who=units.filter("Mira"), arc=pass() && go_to(Keep))', hive.verbs));
@@ -1548,22 +1518,21 @@ describe('transfers', () => {
 	});
 
 	it('shows its units\' programs as files: one a program, every step a unit is on marked with who, and who finished how', async () => {
-		const held = (call:RunnerCall<Ctx, Character<Ctx>>):boolean => (call.runner.id === 'Mira' && call.args.target === 'Keep') || (call.runner.id === 'Tomas' && call.args.target === 'Gate');
-		const director = await new ArcDirector<Ctx>()
+		const held = (call:RunnerCall<Body, Character<Body>>):boolean => (call.runner.id === 'Mira' && call.args.target === 'Keep') || (call.runner.id === 'Tomas' && call.args.target === 'Gate');
+		const director = await new ArcDirector<Body>()
 			.withIntervals({ watch: 0, think: 0 })
 			.withMind({ arcFormat: 'text' })
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb(async (call) => {
 				if (held(call)) {
 					await new Promise(() => {});
 				}
 				return { status: 'ok', verb: call.verb };
 			})
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: { Mira: {}, Tomas: {}, Ash: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
@@ -1584,22 +1553,21 @@ describe('transfers', () => {
 	});
 
 	it('names a program file as its units are addressed: its group, which reaches exactly them', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
+		const director = await new ArcDirector<Body>()
 			.withIntervals({ watch: 0, think: 0 })
 			.withMind({ arcFormat: 'text' })
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb((call) => {
 				calls.push(call);
 				return new Promise((done) => {
 					call.signal.addEventListener('abort', () => done({ status: 'stopped', verb: call.verb }), { once: true });
 				});
 			})
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: { Mira: {}, Tomas: {}, Ash: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
@@ -1618,19 +1586,18 @@ describe('transfers', () => {
 	});
 
 	it('marks a program step a law holds apart from the step the law runs', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withIntervals({ watch: 0, think: 0 })
 			.withMind({ arcFormat: 'text' })
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			// A walk goes on until it is stopped, as a host's does.
 			.onVerb((call) => new Promise((done) => {
 				call.signal.addEventListener('abort', () => done({ status: 'stopped', verb: call.verb }), { once: true });
 			}))
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
@@ -1651,7 +1618,7 @@ describe('transfers', () => {
 	it('stops thinking through a commander the world says has fallen, whatever put it there', async () => {
 		let down = false;
 		const vacated:string[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withMind({ rethinkInterval: 100 })
 			.withIntervals({ watch: 0, think: 0 })
@@ -1659,9 +1626,7 @@ describe('transfers', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit({ verbs: ['command', 'wait'], tools: [] })
-			.withWorld({ find: () => undefined, hasFallen: (id:string) => down && id === 'Mira' })
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }), hasFallen: (id) => down && id === 'Mira' })
 			.onCommanderVacant((collective, character) => vacated.push(character.id))
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['command', 'wait'], tools: [] }, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
 			.connect();
@@ -1678,7 +1643,7 @@ describe('transfers', () => {
 	it('sends back a trade that names no item or no real count, an empty arc, and a verb it does not have', async () => {
 		const replies = ['offer(give={"filter":1}, get={"gold":5})', 'offer(give={"gold":-1})', '{"steps":[{"verb":"command","who":"units","arc":[]}]}', 'wait()'];
 		const asked:string[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text', repairRetries: 3 })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
@@ -1686,9 +1651,7 @@ describe('transfers', () => {
 			} })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['offer', 'wait'], tools: [] })
-			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined, canOffer: () => true }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined }, isItem: (name:string) => name === 'gold' } as never)
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id:string) => (id === 'Mira' ? { id } : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined, canOffer: () => true }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined }, isItem: (name:string) => name === 'gold' } as never)
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		await director.character('Mira')!.mind!.thinkNow({ enact: false });
@@ -1700,7 +1663,7 @@ describe('transfers', () => {
 
 	it('takes the currency in a trade however its letters are cased', async () => {
 		const asked:string[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text', repairRetries: 3, currency: 'gold' })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
@@ -1708,9 +1671,7 @@ describe('transfers', () => {
 			} })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['offer', 'wait'], tools: [] })
-			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined, canOffer: () => true }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined }, isItem: () => false } as never)
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id:string) => (id === 'Mira' ? { id } : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined, canOffer: () => true }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined }, isItem: () => false } as never)
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		await director.character('Mira')!.mind!.thinkNow({ enact: false });
@@ -1748,14 +1709,12 @@ describe('transfers', () => {
 	it('a reply judged step by step runs in the order it was written', async () => {
 		const kit = { verbs: ['go_to', 'say', 'think', 'wait'], tools: [] };
 		const replies = ['say(text=hello) ; go_to(Keep) ; say(text=bye)'];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text', repairRetries: 1, repairPerStep: true })
 			.addFake({ chat: () => ({ content: replies.shift() ?? 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(kit)
-			.withWorld({ find: (id:string) => (id === 'Keep' ? {} : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id:string) => (id === 'Mira' || id === 'Keep' ? { id } : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		const arc = await director.character('Mira')!.mind!.thinkNow({ enact: false });
@@ -1766,7 +1725,7 @@ describe('transfers', () => {
 	it('does not send back what the watch language really says', async () => {
 		const asked:string[] = [];
 		const reply = 'law(watch=some(others.filter((u) => u.hp > 0)) or me.foo == undefined, arc=wait(seconds=1), name=fine)';
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text', repairRetries: 1 })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
@@ -1774,9 +1733,7 @@ describe('transfers', () => {
 			} })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['law', 'wait'], tools: [] })
-			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id:string) => (id === 'Mira' ? { id } : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		const arc = await director.character('Mira')!.mind!.thinkNow({ enact: false });
@@ -1787,7 +1744,7 @@ describe('transfers', () => {
 
 	it('reads a watch\'s name as its value, so an arc may wait on it', async () => {
 		const asked:string[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text', repairRetries: 1 })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
@@ -1795,9 +1752,7 @@ describe('transfers', () => {
 			} })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['wait'], tools: [] })
-			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id:string) => (id === 'Mira' ? { id } : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 }, pinnedWatches: { fallen: 'isHurt(me)', calm: 'count(others) == 0' } })
 			.connect();
 		const arc = await director.character('Mira')!.mind!.thinkNow({ enact: false });
@@ -1809,7 +1764,7 @@ describe('transfers', () => {
 
 	it('thinks again instead of repairing a reply aimed at a thing gone since its mind looked', async () => {
 		const asked:string[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text', repairRetries: 3 })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
@@ -1817,9 +1772,7 @@ describe('transfers', () => {
 			} })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['go_to', 'wait'], tools: [] })
-			.withWorld({ find: () => undefined, geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id:string) => (id === 'Mira' ? { id } : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, transfers: { transfer: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 }, memories: [{ text: 'I last saw Cobweb: 5m in front of me', tags: ['seen:Cobweb', 'Cobweb', 'seen'], category: 'semantic' }] })
 			.connect();
 		await assert.rejects(director.character('Mira')!.mind!.thinkNow({ enact: false }), (err:Error) => err instanceof BlockedArcError && /Cobweb is gone since you looked/.test(err.message));
@@ -1840,7 +1793,7 @@ describe('transfers', () => {
 			'law(watch=count(others) > 6, arc=wait(), name=three)',
 			'wait()',
 		];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text', repairRetries: 10 })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
@@ -1849,9 +1802,7 @@ describe('transfers', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit({ verbs: ['command', 'law', 'wait', 'go_to', 'say'], tools: [] })
-			.withWorld({ find: (id:string) => (['Mira', 'Tomas', 'Keep'].includes(id) ? id : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id:string) => (['Hive', 'Mira', 'Tomas', 'Keep'].includes(id) ? { id } : undefined), geometry: { axes: Axes.Plane, getPose: () => undefined, nearRadius: 8 }, routes: { getNeighbors: () => [], steerToward: () => true, stop: () => undefined } } as never)
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['command', 'law', 'wait', 'go_to', 'say'], tools: [] }, commander: 'Mira', maxLaws: 1, characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
@@ -1873,7 +1824,7 @@ describe('transfers', () => {
 	it('ends a reply as soon as it breaks down, and sends it back as a repair', async () => {
 		const asked:string[] = [];
 		let wrote = 0;
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ repairRetries: 1 })
 			.addFake({ chat: async (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
@@ -1891,8 +1842,7 @@ describe('transfers', () => {
 			} })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say', 'wait'], tools: [] })
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		await director.character('Mira')!.mind!.thinkNow({ enact: false });
@@ -1902,10 +1852,10 @@ describe('transfers', () => {
 	});
 
 	it('keeps the good steps of a reply and sends back only the bad, shown only what stands', async () => {
-		const stage = async (replies:string[], retries:number):Promise<{ arc:Arc | undefined; asked:{ last:string; before:string }[]; hive:Collective<Ctx>; director:ArcDirector<Ctx> }> => {
+		const stage = async (replies:string[], retries:number):Promise<{ arc:Arc | undefined; asked:{ last:string; before:string }[]; hive:Collective<Body>; director:ArcDirector<Body> }> => {
 			const asked:{ last:string; before:string }[] = [];
 			const kit = { verbs: ['command', 'law', 'wait'], tools: [] };
-			const director = await new ArcDirector<Ctx>()
+			const director = await new ArcDirector<Body>()
 				.withMind({ arcFormat: 'text', repairRetries: retries, repairPerStep: true })
 				.addFake({ chat: (req) => {
 					asked.push({ last: String(req.messages.at(-1)?.content), before: String(req.messages.at(-2)?.content) });
@@ -1914,8 +1864,8 @@ describe('transfers', () => {
 				.withVerbs((v) => v.addStock()
 					.addStockCollective())
 				.withDefaultKit(kit)
-				.withKernels(kernels())
-				.withContext((id) => ({ id }))
+				// Near enough to count as near is something to measure: `nearby` is a function.
+				.withWorld({ ...health(), find: (id) => ({ id }), geometry: { axes: Axes.Plane, getPose: () => ({ point: [0, 0] }), nearRadius: 8 } })
 				.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
 				.connect();
 			const hive = director.collective('Hive')!;
@@ -1952,12 +1902,11 @@ describe('transfers', () => {
 
 	it('gives a law that only speaks to its commander unless it says otherwise', async () => {
 		const kit = { verbs: ['law', 'wait', 'say'], tools: [] };
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(kit)
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const hive = director.collective('Hive')!;
@@ -1977,7 +1926,7 @@ describe('transfers', () => {
 		const stage = async (unknownFields:boolean):Promise<string[]> => {
 			const asked:string[] = [];
 			const kit = { verbs: ['law', 'wait'], tools: [] };
-			const director = await new ArcDirector<Ctx>()
+			const director = await new ArcDirector<Body>()
 				.withMind({ arcFormat: 'text', repairRetries: 1, repairUnknownFields: unknownFields })
 				.addFake({ chat: (req) => {
 					asked.push(String(req.messages.at(-1)?.content));
@@ -1985,8 +1934,7 @@ describe('transfers', () => {
 				} })
 				.withVerbs((v) => v.addStock())
 				.withDefaultKit(kit)
-				.withKernels(kernels())
-				.withContext((id) => ({ id }))
+				.withWorld({ ...health(), find: (id) => ({ id }) })
 				.addCharacter('Mira', { mind: { rethinkingThreshold: 0 } })
 				.connect();
 			await director.character('Mira')!.mind!.thinkNow({ enact: false });
@@ -2003,7 +1951,7 @@ describe('transfers', () => {
 		const kit = { verbs: ['command', 'law', 'wait'], tools: [] };
 		const pieces = ['{"steps":[{"verb":"command","who":"units","arc":[{"verb":"wait","seconds":1}]},', '{"verb":"law","watch":"count(others', '}]}}]}]}]}', ' more junk'];
 		let wrote = 0;
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ repairRetries: 1, repairPerStep: true })
 			.addFake({ chat: async (req) => {
 				asked.push({ last: String(req.messages.at(-1)?.content), before: String(req.messages.at(-2)?.content) });
@@ -2022,8 +1970,7 @@ describe('transfers', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(kit)
-			.withKernels(kernels())
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit, commander: 'Mira', characters: { Mira: {}, Tomas: {} } })
 			.connect();
 		const arc = await director.collective('Hive')!.mind.thinkNow({ enact: false });
@@ -2047,15 +1994,14 @@ describe('transfers', () => {
 	});
 
 	it('a law whose whole arc is an alias takes its watch, who and name', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective()
 				.addAlias('strike', { help: 'law-ready: every unit hits a seen enemy', arc: 'wait()', watch: 'isHurt(me)', who: 'units.filter("Guard")' }))
 			.withDefaultKit({ verbs: [...COLLECTIVE_KIT.verbs, 'strike'] })
-			.withKernels(kernels())
 			.onVerb(() => ({ status: 'ok', verb: 'wait' }))
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: { verbs: [...COLLECTIVE_KIT.verbs, 'strike'] }, characters: { Mira: { tags: ['Guard'] } } })
 			.connect();
 		const voice = hive(director).voice;
@@ -2087,7 +2033,7 @@ describe('transfers', () => {
 		}, /thinks for 'Tom'/);
 		tom.mind = dawn.mind;
 		assert.equal(tom.collective, dawn);
-		const fresh = new Mind<Ctx>({ rank: 5 });
+		const fresh = new Mind<Body>({ rank: 5 });
 		tom.mind = fresh;
 		assert.equal(tom.collective, undefined);
 		assert.equal(tom.mind, fresh);
@@ -2142,16 +2088,16 @@ describe('transfers', () => {
 describe('hearing', () => {
 	/** Bodies on a line; talk carries 2 paces. A hive with no commander, and a party whose commander is Dawn. */
 	async function stage(at:{ [id:string]:number }) {
-		const talk = new TalkFeature<Ctx>({
+		const talk = new TalkFeature<Body>({
 			inRange: (a, b) => Math.abs((at[a] ?? 1e9) - (at[b] ?? -1e9)) <= 2,
 			others: (speaker) => Object.keys(at).filter((id) => id !== speaker),
 		});
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.addFeature(talk)
 			.addCharacter('Player')
@@ -2226,12 +2172,12 @@ describe('what each character knows', () => {
 	async function stage(near:string[], muffled:string[] = []) {
 		const threads:string[] = [];
 		const quiet = { rethinkingThreshold: 0, skipMajor: true };
-		const talk = new TalkFeature<Ctx>({
+		const talk = new TalkFeature<Body>({
 			inRange: (a, b) => near.includes(`${a}|${b}`) || near.includes(`${b}|${a}`),
 			others: (speaker) => ['Joe', 'Ann', 'Bob', 'Dee'].filter((id) => id !== speaker),
 			heardAs: (speaker, hearer) => (muffled.includes(`${speaker}|${hearer}`) ? 'muffled' : 'words'),
 		});
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake({ chat: (req) => {
 				threads.push(req.thread ?? '');
 				return { content: req.thread === 'Street' || req.thread === 'Ann' || req.thread === 'Bob' || req.thread === 'Dee' ? 'wait()' : '{}', toolCalls: [] };
@@ -2240,8 +2186,7 @@ describe('what each character knows', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [] }))
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.withNames((viewer, target) => (target.id === 'Joe' ? 'HoodedPerson' : target.id))
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.addFeature(talk)
@@ -2367,12 +2312,12 @@ describe('what each character knows', () => {
 		pool.director.dispose();
 
 		const kept:string[] = [];
-		const borg = await new ArcDirector<Ctx>()
+		const borg = await new ArcDirector<Body>()
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.addCollective('Cube', {
 				kit: COLLECTIVE_KIT,
@@ -2396,8 +2341,8 @@ describe('what each character knows', () => {
 	it('tells an event to who perceives it: those it is about, those a feature says see them, all of an event about no one', async () => {
 		const { director } = await stage([]);
 		// Only Ann looks toward the square, where Joe is.
-		director.addFeature(new class extends Feature<Ctx> {
-			public override perceives(character:Character<Ctx>, event:MindEvent, who:readonly string[]):boolean | undefined {
+		director.addFeature(new class extends Feature<Body> {
+			public override perceives(character:Character<Body>, event:MindEvent, who:readonly string[]):boolean | undefined {
 				return character.id === 'Ann' && who.includes('Joe');
 			}
 		}());
@@ -2532,18 +2477,16 @@ describe('what each character knows', () => {
 });
 
 /** A hive of Mira, Tomas and Ada on a line (Wolf at 10), whose `attack` holds while `held` says, else ends as `result`. */
-async function attackers(opts:{ held?:(id:string)=>boolean; result?:ArcResult; pickUnit?:CollectiveSpec<Ctx>['pickUnit']; fallen?:string; commander?:string } = {}) {
+async function attackers(opts:{ held?:(id:string)=>boolean; result?:ArcResult; pickUnit?:CollectiveSpec<string>['pickUnit']; fallen?:string; commander?:string } = {}) {
 	const at:{ [id:string]:number } = { Mira: 0, Tomas: 8, Ada: 6, Wolf: 10 };
 	const attacks:string[] = [];
-	const director = await new ArcDirector<Ctx>()
-		.withWorld({ ...OPEN_WORLD, hasFallen: (id) => id === opts.fallen, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: [at[id as string] ?? 0, 0], facing: [0, 1] }) } })
+	const director = await new ArcDirector<string>()
+		.withWorld({ ...health(), ...OPEN_WORLD, hasFallen: (id) => id === opts.fallen, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: [at[id] ?? 0, 0], facing: [0, 1] }) } })
 		.addFake({ chat: () => ({ content: '', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock()
 			.addStockCollective()
 			.add('attack', { args: { target: 'id' } }))
 		.withDefaultKit({ verbs: [...COLLECTIVE_KIT.verbs, 'attack'] })
-		.withKernels(kernels())
-		.withContext((id) => ({ id }))
 		.onVerb((call) => {
 			if (call.verb !== 'attack') {
 				return { status: 'ok', verb: call.verb };
@@ -2558,13 +2501,13 @@ async function attackers(opts:{ held?:(id:string)=>boolean; result?:ArcResult; p
 			characters: { Mira: {}, Tomas: {}, Ada: {} },
 		})
 		.connect();
-	return { director, hive: hive(director), attacks };
+	return { director, hive: director.collective('Hive')!, attacks };
 }
 
 describe('a collective with no commander', () => {
 	it('looks things up from its characters, and waits on the director\'s clock', async () => {
 		const toolResults:string[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ watch: 0, think: 0 })
 			// Native tool calls, as a model asked for plain JSON makes them.
@@ -2587,9 +2530,8 @@ describe('a collective with no commander', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
-			.addFeature(new KnowledgeFeature({ pages: (ctx:Ctx) => [{ name: 'Keep', text: `A stone keep, as ${ctx.id} knows it.` }] }))
-			.withContext((id) => (id === 'Hive' ? undefined : { id }))
+			.addFeature(new KnowledgeFeature({ pages: (body:Body) => [{ name: 'Keep', text: `A stone keep, as ${body.id} knows it.` }] }))
+			.withWorld({ ...health(), find: (id) => (id === 'Hive' ? undefined : { id }) })
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.addCollective('Hive', { mind: { rethinkingThreshold: 0 }, kit: COLLECTIVE_KIT, characters: { Mira: {}, Tomas: {} } })
 			.connect();
@@ -2659,7 +2601,7 @@ describe('a collective with no commander', () => {
 
 	it('is offered a host verb written for any runner, on a channel the game adds, and runs it itself', async () => {
 		const researched:string[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake()
@@ -2670,7 +2612,6 @@ describe('a collective with no commander', () => {
 					return { status: 'ok', verb: call.verb };
 				} }))
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb(({ verb }) => ({ status: 'ok', verb }))
 			.addCollective('Guild', { kit: { verbs: [...COLLECTIVE_KIT.verbs, 'research'] }, characters: { Mira: {} } })
 			.connect();
@@ -2683,8 +2624,10 @@ describe('a collective with no commander', () => {
 	});
 
 	it('picks one unit by health or distance as a who, and as a verb target', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await hiveOf({ calls, hurt: new Set(['Tomas']), hold: (call) => call.verb === 'go_to' });
+		// A watch measures in the world's geometry: Tomas stands 4 east of everyone else.
+		director.withWorld({ ...health(new Set(['Tomas'])), find: (id) => ({ id }), geometry: { axes: Axes.Plane, getPose: ({ id }) => ({ point: [id === 'Tomas' ? 4 : 0, 0] }) } });
 		const hive = director.collective('Hive')!;
 		const ran = async (arc:string):Promise<string[]> => {
 			calls.length = 0;
@@ -2752,7 +2695,7 @@ describe('a collective under arcFormat schema', () => {
 	it('sends the same reply schema string as a character, and issues JSON', async () => {
 		const sent:{ [id:string]:string } = {};
 		const prompts:string[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'schema' })
 			.addFake({ chat: (req) => {
 				sent[req.thread ?? '?'] = JSON.stringify(req.responseFormat);
@@ -2762,9 +2705,8 @@ describe('a collective under arcFormat schema', () => {
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
-			.withKernels(kernels())
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
-			.withContext((id) => ({ id }))
+			.withWorld({ ...health(), find: (id) => ({ id }) })
 			.addCollective('DawnParty', {
 				mind: { rethinkingThreshold: 0 },
 				kit: COLLECTIVE_KIT,

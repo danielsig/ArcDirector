@@ -12,7 +12,7 @@ import { defOfType, instantiateDef } from '../items/instance';
 import { WORKSHOP_LOOK } from '../render/look';
 import type { Scene } from '../scenes/scene';
 import { splitGlyphMap, type EntityLegend, type TerrainLegend } from '../world/decode-glyph-chunk';
-import { GameHost, type CharacterCtx } from './adapter';
+import { GameHost } from './adapter';
 import { DemoWorldbuilding } from './DemoWorldbuilding';
 import { FIGHT_HP } from './fight';
 import { fightVerbs } from './fight-verbs';
@@ -142,7 +142,7 @@ interface LiveStage {
  * stage is a world of its own and a director set up as the game's, on the menu's models, played headless. Its clock holds
  * while one of its minds thinks with nothing to do, so a fight goes by what the minds write, not by how long writing takes.
  */
-export class ArenaSim implements WorldSim<CharacterCtx> {
+export class ArenaSim implements WorldSim<GameObject> {
 	public readonly templates:{ readonly [template:string]:SimTemplate } = {
 		arena: {
 			help: 'two knights fight on flat ground until one is down, Red with the item',
@@ -181,7 +181,7 @@ export class ArenaSim implements WorldSim<CharacterCtx> {
 		};
 	}
 
-	public async stage(template:string, setup:unknown, seed:number):Promise<SimStage<CharacterCtx>> {
+	public async stage(template:string, setup:unknown, seed:number):Promise<SimStage<GameObject>> {
 		const world = new DemoWorld();
 		world.seed = seed;
 		// Heard only while the minds at work and their simulations are, at the game's own volume; set before anything sounds.

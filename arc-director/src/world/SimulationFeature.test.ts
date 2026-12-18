@@ -7,7 +7,7 @@ import { chatContentText } from '../inference/provider.js';
 import '../director/shortcuts.js';
 import type { SimStage, WorldSim } from './SimulationFeature.js';
 
-interface Ctx {
+interface Body {
 	id:string;
 }
 
@@ -17,16 +17,15 @@ interface Sword {
 }
 
 /** An arena whose `Red` wins when its sword is above 50, at every seed; `staged` counts its stages. */
-function arena(staged:{ count:number }):WorldSim<Ctx> {
+function arena(staged:{ count:number }):WorldSim<Body> {
 	return {
 		templates: { arena: { help: 'two fighters until one is down', seconds: 30, measures: { red_wins: { as: 'Red', watch: 'me is "winner"' } } } },
-		stage: async (template, setup):Promise<SimStage<Ctx>> => {
+		stage: async (template, setup):Promise<SimStage<Body>> => {
 			staged.count += 1;
 			let won = false;
-			const director = await new ArcDirector<Ctx>()
+			const director = await new ArcDirector<Body>()
 				.addFake()
-				.withContext((id) => ({ id }))
-				.withKernels(({ id }) => ({ me: dummyEntity(id, { tags: won ? ['winner'] : [] }), others: [], items: [] }))
+				.withWorld({ find: (id) => ({ id }), getTags: () => (won ? ['winner'] : []) })
 				.withVerbs((v) => v.addStock())
 				.addCharacter('Red', { kit: { verbs: ['wait'] } })
 				.connect();
@@ -44,7 +43,7 @@ describe('SimulationFeature', () => {
 	it('tries a step in the game\'s stage before it runs, and turns it down when its measures do not pass', async () => {
 		const forged:number[] = [];
 		const staged = { count: 0 };
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: () => ({ content: 'forge(power=99) ; forge(power=10)', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock()
@@ -52,7 +51,7 @@ describe('SimulationFeature', () => {
 					forged.push(Number(call.args.power));
 					return { status: 'ok', verb: 'forge' };
 				} }))
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Smith', { kit: { verbs: ['forge'] } })
 			.withSimulation({
 				world: arena(staged),
@@ -69,12 +68,12 @@ describe('SimulationFeature', () => {
 
 	it('plays a trial asked again as before only once, its measures standing', async () => {
 		const staged = { count: 0 };
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: () => ({ content: 'forge(power=10) ; forge(power=10) ; forge(power=20)', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock()
 				.add('forge', { channels: Channel.None, args: { power: 'number' }, makes: (call):Sword => ({ power: Number(call.args.power) }), handler: () => ({ status: 'ok', verb: 'forge' }) }))
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Smith', { kit: { verbs: ['forge'] } })
 			.withSimulation({ world: arena(staged), on: { forge: (sword:Sword) => ({ template: 'arena', runs: 2, setup: sword }) } })
 			.connect();
@@ -84,7 +83,7 @@ describe('SimulationFeature', () => {
 
 	it('plays a part of a judge\'s case as its tool, and answers how its trials went', async () => {
 		const judged:string[] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: (req) => {
 				const prompt = req.messages.map((m) => chatContentText(m.content)).join('\n');
@@ -96,7 +95,7 @@ describe('SimulationFeature', () => {
 			} })
 			.withVerbs((v) => v.addStock()
 				.add('forge', { channels: Channel.None, args: { power: 'number' }, makes: (call):Sword => ({ power: Number(call.args.power) }), handler: () => ({ status: 'ok', verb: 'forge' }) }))
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Smith', { kit: { verbs: ['forge'] } })
 			.withSimulation({ world: arena({ count: 0 }), on: { forge: (sword:Sword) => ({ template: 'arena', runs: 2, setup: sword }) } })
 			.connect();

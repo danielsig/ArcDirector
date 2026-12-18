@@ -7,7 +7,7 @@ import { chatContentText, type ChatRequest } from '../inference/provider.js';
 import { ShownAnswer } from '../mind/ShownAnswer.js';
 import { sleep } from '../turn.js';
 
-interface Ctx {
+interface Body {
 	id:string;
 }
 
@@ -26,7 +26,7 @@ async function guarded(replies:string[], verdict:string | string[]) {
 	const made:string[] = [];
 	const asked:ChatRequest[] = [];
 	const thoughts:ChatRequest[] = [];
-	const director = await new ArcDirector<Ctx>()
+	const director = await new ArcDirector<Body>()
 		.withMind({ arcFormat: 'text' })
 		.addFake({ chat: (req) => {
 			if (chatContentText(req.messages[0]?.content).startsWith('You check a plan')) {
@@ -45,9 +45,9 @@ async function guarded(replies:string[], verdict:string | string[]) {
 				made.push(`quest ${String(call.args.text)}`);
 				return { status: 'ok', verb: 'quest' };
 			} }))
-		.withContext((id) => ({ id }))
+		.withWorld({ find: (id) => ({ id }) })
 		.addGamemaster('Keeper', { kit: { verbs: ['mark', 'quest', 'wait'] }, mind: { skipStrategic: true } })
-		.addGuard({ id: 'Guard', constraints: ['every quest pays its taker a reward'], tools: ['observe'], always: ({ tools }) => tools.observe({ expr: 'me' }) })
+		.addGuard({ id: 'Guard', constraints: ['every quest pays its taker a reward'], tools: ['observe'], always: ({ tools }) => tools.observe({ expr: 'count(others)' }) })
 		.connect();
 	return { director, made, asked, thoughts };
 }
@@ -129,11 +129,11 @@ describe('GuardFeature', () => {
 	it('gives no runner a verdict verb, and refuses a director verb named as one', async () => {
 		const { director } = await guarded([], '{}');
 		assert.ok(['approve', 'reject', 'fix', 'revert', 'criteria'].every((verb) => !director.verbs.has(verb)));
-		assert.throws(() => new ArcDirector<Ctx>().withVerbs((v) => v.add('reject', { channels: Channel.None })), /'reject' is a judge's verdict/);
+		assert.throws(() => new ArcDirector<Body>().withVerbs((v) => v.add('reject', { channels: Channel.None })), /'reject' is a judge's verdict/);
 	});
 
 	it('names a guard added with no id after its kind, numbered from the second on, and reconfigures the one an id names', () => {
-		const director = new ArcDirector<Ctx>().addGuard().addGuard().addGuard({ id: 'Guard', on: [] });
+		const director = new ArcDirector<Body>().addGuard().addGuard().addGuard({ id: 'Guard', on: [] });
 		const guards = director.getGuards()!;
 		assert.deepEqual(['Guard', 'Guard2', 'Guard3'].map((id) => guards.getJudge(id) !== undefined), [true, true, true]);
 		assert.equal(guards.getJudge('Guard4'), undefined);

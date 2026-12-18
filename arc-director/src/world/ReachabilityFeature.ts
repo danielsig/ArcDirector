@@ -19,9 +19,9 @@ interface Cut {
 }
 
 /** What `withReachability` takes. */
-export interface ReachabilityOptions<TCtx = unknown> {
+export interface ReachabilityOptions<TEntity = unknown> {
 	/** Who must have a way into every place, by id: its passages are asked as its own. Default: whom the builder looks from, else the builder. */
-	walker?:(builder:ArcRunner<TCtx>)=>string | undefined;
+	walker?:(builder:ArcRunner<TEntity>)=>string | undefined;
 	/** Whether the place with a size called `place` must have a way into it: one it rejects is not asked of (a place the sea drowned). Default: every one. */
 	mustReach?:(place:string)=>boolean;
 }
@@ -33,17 +33,17 @@ export interface ReachabilityOptions<TCtx = unknown> {
  * while it stays cut off; nothing is taken back, since one more door mends it. A way a lock
  * bars is a way: a key is play.
  */
-export class ReachabilityFeature<TCtx = unknown> extends Feature<TCtx> {
-	private _options:ReachabilityOptions<TCtx> = {};
+export class ReachabilityFeature<TEntity = unknown> extends Feature<TEntity> {
+	private _options:ReachabilityOptions<TEntity> = {};
 	/** The places it said were cut off, and still are. */
 	private _told = new Set<string>();
 
 	/** Merges `options` over those it has. */
-	public configure(options:ReachabilityOptions<TCtx>):void {
+	public configure(options:ReachabilityOptions<TEntity>):void {
 		this._options = { ...this._options, ...options };
 	}
 
-	public override buildEnded(builder:ArcRunner<TCtx>):void {
+	public override buildEnded(builder:ArcRunner<TEntity>):void {
 		const world = this.director.world;
 		if (!world?.routes) {
 			return;
@@ -59,7 +59,7 @@ export class ReachabilityFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The places with a size that its walker has no way into. */
-	private placesCut(builder:ArcRunner<TCtx>):Cut[] {
+	private placesCut(builder:ArcRunner<TEntity>):Cut[] {
 		const world = this.director.world!;
 		const id = this._options.walker ? this._options.walker(builder) : (builder instanceof Gamemaster ? builder.vantage : undefined) ?? builder.id;
 		const who = id === undefined ? undefined : world.find(id);
@@ -87,12 +87,12 @@ export class ReachabilityFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link ReachabilityFeature}, with `withWorldbuilding`: a builder is told what its building cut off. */
-		withReachability(options?:ReachabilityOptions<TCtx>):this;
-		getReachability():ReachabilityFeature<TCtx> | undefined;
+		withReachability(options?:ReachabilityOptions<TEntity>):this;
+		getReachability():ReachabilityFeature<TEntity> | undefined;
 	}
 }
-export function withReachability<TCtx>(this:ArcDirector<TCtx>, options:ReachabilityOptions<TCtx> = {}):ArcDirector<TCtx> {
-	return this.configureFeature(ReachabilityFeature<TCtx>, () => new ReachabilityFeature<TCtx>(), (feature) => feature.configure(options));
+export function withReachability<TEntity>(this:ArcDirector<TEntity>, options:ReachabilityOptions<TEntity> = {}):ArcDirector<TEntity> {
+	return this.configureFeature(ReachabilityFeature<TEntity>, () => new ReachabilityFeature<TEntity>(), (feature) => feature.configure(options));
 }

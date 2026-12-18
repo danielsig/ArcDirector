@@ -25,7 +25,7 @@ export interface ItemInstance {
 	Flame?:{ canIgnite:boolean };
 }
 
-/** What ArcDirector calls a carried `item` (`BrassKey`, `CryptKey`), or any of a def: what the watch kernels list it as, and what its minds name. */
+/** What ArcDirector calls a carried `item` (`BrassKey`, `CryptKey`), or any of a def: what watches list it as, and what its minds name. */
 export function itemID(item:Pick<ItemInstance, 'name'>):string {
 	return pascalCase(item.name) || item.name;
 }

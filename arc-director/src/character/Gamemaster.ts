@@ -28,12 +28,12 @@ export interface GamemasterJSON extends ArcRunnerJSON {
 	mind:MindJSON;
 }
 
-export interface GamemasterOptions<TCtx = unknown> extends RunnerOptions<TCtx> {
+export interface GamemasterOptions<TEntity = unknown> extends RunnerOptions<TEntity> {
 	/** The director it is in: its characters, which it commands. */
-	director:ArcDirector<TCtx>;
-	mind?:Mind<TCtx>;
+	director:ArcDirector<TEntity>;
+	mind?:Mind<TEntity>;
 	/** Whom of the characters it commands, beyond having a mind (`GamemasterSpec.canCommand`). */
-	canCommand?:(character:Character<TCtx>)=>boolean;
+	canCommand?:(character:Character<TEntity>)=>boolean;
 	vantage?:string;
 }
 
@@ -42,16 +42,16 @@ export interface GamemasterOptions<TCtx = unknown> extends RunnerOptions<TCtx> {
  * is seen by no one and walks nowhere, and what it says reaches whom it names. Its persona is the design bible, its
  * mind writes arcs as every mind does, and its laws are the game's own logic.
  */
-export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
-	public readonly mind:Mind<TCtx>;
+export class Gamemaster<TEntity = unknown> extends ArcRunner<TEntity> {
+	public readonly mind:Mind<TEntity>;
 	/** Whom or what it looks from, by name (`GamemasterSpec.vantage`). */
 	public vantage:string | undefined;
-	private readonly _canCommand:(character:Character<TCtx>)=>boolean;
-	private readonly _director:ArcDirector<TCtx>;
+	private readonly _canCommand:(character:Character<TEntity>)=>boolean;
+	private readonly _director:ArcDirector<TEntity>;
 
-	constructor(opts:GamemasterOptions<TCtx>) {
+	constructor(opts:GamemasterOptions<TEntity>) {
 		super(opts);
-		this.mind = opts.mind ?? new Mind<TCtx>();
+		this.mind = opts.mind ?? new Mind<TEntity>();
 		this.mind.settings.precedence ??= GAMEMASTER_PRECEDENCE;
 		this.vantage = opts.vantage;
 		this._canCommand = opts.canCommand ?? (() => true);
@@ -59,12 +59,12 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** It speaks for itself. */
-	public get voice():ArcRunner<TCtx> {
+	public get voice():ArcRunner<TEntity> {
 		return this;
 	}
 
 	/** Its mind thinks for itself, and it answers to no one. */
-	public get owner():ArcRunner<TCtx> {
+	public get owner():ArcRunner<TEntity> {
 		return this;
 	}
 
@@ -78,11 +78,11 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** Any character its host lets it command that has a mind, or none but a feature says is its own (an extra it spawned): never the Player. */
-	public override canCommand(character:Character<TCtx>):boolean {
+	public override canCommand(character:Character<TEntity>):boolean {
 		return (character.mind !== undefined || internalsOf(this._director).features.some((feature) => feature.canCommand(this, character))) && this._canCommand(character);
 	}
 
-	public override getFollower(id:string):Character<TCtx> | undefined {
+	public override getFollower(id:string):Character<TEntity> | undefined {
 		const character = this._director.character(id);
 		return character && this.canCommand(character) ? character : undefined;
 	}
@@ -95,7 +95,7 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** Whom it may tag: those it commands, and those the host drives (the Player). A label gives no orders. */
-	public canTag(character:Character<TCtx>):boolean {
+	public canTag(character:Character<TEntity>):boolean {
 		return this.canCommand(character) || !character.owner;
 	}
 
@@ -115,12 +115,12 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** The characters it commands, as its director lists them. */
-	public override getFollowers():Character<TCtx>[] {
+	public override getFollowers():Character<TEntity>[] {
 		return this._director.characters().filter((character) => this.canCommand(character));
 	}
 
 	/** Its block of the prompt, in place of a character's laws: the characters it commands (their kind and group), and its laws. */
-	public promptSection(mind:Mind<TCtx>):string {
+	public promptSection(mind:Mind<TEntity>):string {
 		const commanded = this.getFollowers();
 		const rows = commanded.slice(0, COMMANDED_ROWS).map((character) => [
 			mind.nameOf(character.id),
@@ -140,7 +140,7 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** What `character` is at, in its step's own words, else waiting or idle. */
-	private doing(character:Character<TCtx>, mind:Mind<TCtx>):string {
+	private doing(character:Character<TEntity>, mind:Mind<TEntity>):string {
 		if (character.verb && character.lastStep) {
 			return character.verb === 'wait' ? 'waiting' : stepDoing(character.lastStep, this.verbs, (id) => mind.nameOf(id) || id);
 		}
@@ -148,7 +148,7 @@ export class Gamemaster<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** How its last step went: `sit ok`, `go_to failed: no path`. */
-	private lastOf(character:Character<TCtx>, mind:Mind<TCtx>):string {
+	private lastOf(character:Character<TEntity>, mind:Mind<TEntity>):string {
 		const last = character.lastResult;
 		if (!last?.verb || last.status === 'stopped') {
 			return '';

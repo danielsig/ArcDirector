@@ -8,6 +8,19 @@ export function poseOf(world:HostWorld<unknown>, id:string):Pose | undefined {
 	return entity === undefined ? undefined : world.geometry!.getPose(entity);
 }
 
+/** Whether the character `id` names has fallen: as `hasFallen` says, else at no hp by `getHealth`; never in no world. */
+export function isFallen(world:HostWorld<unknown> | undefined, id:string):boolean {
+	if (!world) {
+		return false;
+	}
+	if (world.hasFallen) {
+		return world.hasFallen(id);
+	}
+	const entity = world.getHealth && world.find(id);
+	const health = entity === undefined ? undefined : world.getHealth!(entity);
+	return health !== undefined && health.hp <= 0;
+}
+
 /** Each host's axes as {@link checkAxes} gives them, checked once: placement asks for them at every spot it tries. */
 const checked = new WeakMap<Axes, Axes>();
 

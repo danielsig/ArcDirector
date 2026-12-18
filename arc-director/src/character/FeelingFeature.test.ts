@@ -10,13 +10,13 @@ import type { SpeechUtterance } from '../mind/talk.js';
 import { sleep } from '../turn.js';
 import { Feeling, type FeelingDef, type FeelingMap } from './feeling.js';
 
-type Ctx = { id:string };
+type Body = { id:string };
 
 const CHARACTERS = ['Ash', 'Angler', 'Wolf'];
 
 /** Ash, a mind that sees Angler (3/12 hp) and hears everyone; Angler and Wolf, no minds. Every prompt, line and feeling told is kept. */
 async function staged(feelings?:FeelingMap<FeelingDef>):Promise<{
-	director:ArcDirector<Ctx>;
+	director:ArcDirector<Body>;
 	prompts:string[];
 	spoken:SpeechUtterance[];
 	told:[string, Feeling | undefined][];
@@ -24,7 +24,7 @@ async function staged(feelings?:FeelingMap<FeelingDef>):Promise<{
 	const prompts:string[] = [];
 	const spoken:SpeechUtterance[] = [];
 	const told:[string, Feeling | undefined][] = [];
-	const director = await new ArcDirector<Ctx>()
+	const director = await new ArcDirector<Body>()
 		.withPriorityMindQueue({ processInterval: 0 })
 		.withMind({ rethinkInterval: 0.01 })
 		.withIntervals({ watch: 0, think: 0 })
@@ -34,8 +34,7 @@ async function staged(feelings?:FeelingMap<FeelingDef>):Promise<{
 		} })
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit({ verbs: ['say', 'wait', 'express'] })
-		.withContext((id) => ({ id }))
-		.withKernels(({ id }) => ({ me: dummyEntity(id), others: CHARACTERS.filter((o) => o !== id).map((o) => dummyEntity(o)), items: [] }))
+		.withWorld({ find: (id) => ({ id }) })
 		.withSight({ look: ({ id }) => ({ self: { id, point: [0, 0] }, objects: id === 'Ash' ? [{ id: 'Angler', point: [3, 0], tags: ['character'], hp: 3, maxHP: 12 }] : [] }) })
 		.withTalk({
 			inRange: () => true,
@@ -142,11 +141,11 @@ describe('FeelingFeature', () => {
 
 	it('shows the feeling a verb stirs as a character starts it, as when decides for each', async () => {
 		const told:[string, Feeling | undefined][] = [];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake({ chat: () => ({ content: '', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock().add('read', { args: {} }))
 			.withDefaultKit({ verbs: ['wait', 'read'] })
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.withFeelings({
 				on: { read: Feeling.Happy },
 				when: ({ character }, feeling) => ({ Ash: feeling, Wolf: Feeling.Disgusted })[character.id],
@@ -165,11 +164,11 @@ describe('FeelingFeature', () => {
 	});
 
 	it('feels several feelings at once, shows the strongest stirred, and never fades below a standing one, which shows only once stirred', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake({ chat: () => ({ content: '', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['wait'] })
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.withFeelings({ seconds: 10 })
 			.addCharacter('Ash', { disposition: { afraid: 0.3, stressed: 0.3 } })
 			.connect();
@@ -189,11 +188,11 @@ describe('FeelingFeature', () => {
 	});
 
 	it('stirs each character as its temperament lets it, shows in full what it expresses, and stirs one with no feelings not at all', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<Body>()
 			.addFake({ chat: () => ({ content: '', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['wait'] })
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.withFeelings({ hasFeelings: (id) => id !== 'Golem' })
 			.addCharacter('Hot', { temperament: { angry: 2 } })
 			.addCharacter('Stoic', { temperament: 0.3 })

@@ -20,9 +20,9 @@ export interface DiceTerm {
 }
 
 /** Who rolls: what `withDice` takes. */
-export interface DiceOptions<TCtx = unknown> {
+export interface DiceOptions<TEntity = unknown> {
 	/** Whether `mind` is offered the `roll` tool. Default: a gamemaster's mind only. */
-	canRoll?:(mind:Mind<TCtx>)=>boolean;
+	canRoll?:(mind:Mind<TEntity>)=>boolean;
 }
 
 /** A term: a sign, then dice (`2d6`, `d20`) or a number. */
@@ -76,10 +76,10 @@ export function rollDice(notation:string, random:()=>number, times = 1):string {
  * The same call again in one thought is refused, as any repeated call is; `count` rolls several at once. On every
  * director, offered to a gamemaster's mind unless `withDice` says whose.
  */
-export class DiceFeature<TCtx = unknown> extends Feature<TCtx> {
-	private _options:DiceOptions<TCtx> = {};
+export class DiceFeature<TEntity = unknown> extends Feature<TEntity> {
+	private _options:DiceOptions<TEntity> = {};
 
-	public configure(options:DiceOptions<TCtx>):this {
+	public configure(options:DiceOptions<TEntity>):this {
 		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
@@ -89,17 +89,17 @@ export class DiceFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The `roll` tool: what `install` registers. */
-	public get tool():ToolSpec<TCtx> {
+	public get tool():ToolSpec<TEntity> {
 		return {
 			description: 'Roll dice, then decide by the result: dice like 2d6+1, count to roll it several times.',
 			parameters: { type: 'object', additionalProperties: false, required: ['dice'], properties: { dice: { type: 'string' }, count: { type: 'integer', minimum: 1 } } },
 			offered: (mind) => this._options.canRoll?.(mind) ?? mind.owner instanceof Gamemaster,
 			isLookup: false,
-			handler: (ctx, args, mind) => this.roll(mind, isRecord(args) ? args : {}),
+			handler: (body, args, mind) => this.roll(mind, isRecord(args) ? args : {}),
 		};
 	}
 
-	private roll(mind:Mind<TCtx>, { dice, count = 1 }:{ [arg:string]:unknown }):string {
+	private roll(mind:Mind<TEntity>, { dice, count = 1 }:{ [arg:string]:unknown }):string {
 		if (typeof dice !== 'string') {
 			throw new Error('roll needs dice, as in 2d6+1.');
 		}
@@ -111,12 +111,12 @@ export class DiceFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link DiceFeature}, on every director: `withDice({ canRoll: () => true })` lets every mind roll, `() => false` none. */
-		withDice(options:DiceOptions<TCtx>):this;
-		getDice():DiceFeature<TCtx> | undefined;
+		withDice(options:DiceOptions<TEntity>):this;
+		getDice():DiceFeature<TEntity> | undefined;
 	}
 }
-export function withDice<TCtx>(this:ArcDirector<TCtx>, options:DiceOptions<TCtx>):ArcDirector<TCtx> {
-	return this.configureFeature(DiceFeature<TCtx>, () => new DiceFeature<TCtx>(), (dice) => dice.configure(options));
+export function withDice<TEntity>(this:ArcDirector<TEntity>, options:DiceOptions<TEntity>):ArcDirector<TEntity> {
+	return this.configureFeature(DiceFeature<TEntity>, () => new DiceFeature<TEntity>(), (dice) => dice.configure(options));
 }

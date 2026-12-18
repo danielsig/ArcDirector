@@ -72,10 +72,8 @@ export const RESERVED = new Set([
 	'reduce', 'some', 'all', 'matches', 'search', 'nearby', 'reachable', 'approaching', 'departing',
 ]);
 
-/** One host stringifier per value kind. */
-export type StringifierKind = 'list' | 'number' | 'bool' | 'entity';
-
-export type Stringifiers = { [s in StringifierKind]?:(value:ExprVal)=>string };
+/** Decimals a number that is not whole is written with where the game says nothing (`Stringifiers.decimals`). */
+export const DECIMALS = 1;
 
 export type NativeFn = (args:ExprVal[], ctx:EvalCtx)=>ExprVal;
 
@@ -87,6 +85,8 @@ export class Names extends Map<string, ExprVal> {
 	/** Names read past those bound here, once bound. A name it does not know is absent. */
 	public lookup:((name:string)=>ExprVal | undefined) | undefined;
 	private readonly _parent:ReadonlyMap<string, ExprVal> | undefined;
+	/** Names bound to a value made the first time they are read ({@link bindLater}). */
+	private readonly _later = new Map<string, ()=>ExprVal>();
 
 	constructor(parent?:ReadonlyMap<string, ExprVal>) {
 		super();
@@ -96,6 +96,13 @@ export class Names extends Map<string, ExprVal> {
 	public override get(name:string):ExprVal | undefined {
 		if (super.has(name)) {
 			return super.get(name);
+		}
+		const make = this._later.get(name);
+		if (make) {
+			this._later.delete(name);
+			const made = make();
+			super.set(name, made);
+			return made;
 		}
 		const found = this._parent?.get(name) ?? this.lookup?.(name);
 		if (found !== undefined) {
@@ -110,7 +117,12 @@ export class Names extends Map<string, ExprVal> {
 
 	/** Whether `name` is bound here already, without reading further. */
 	public bound(name:string):boolean {
-		return super.has(name);
+		return super.has(name) || this._later.has(name);
+	}
+
+	/** Binds `name` to what `make` makes, made the first time `name` is read: a list most expressions never read. */
+	public bindLater(name:string, make:()=>ExprVal):void {
+		this._later.set(name, make);
 	}
 }
 
@@ -121,10 +133,13 @@ export interface Catalog {
 	 * before, so the name finds no one.
 	 */
 	unmark?:(word:string)=>string | undefined;
+	/** A thing of the world by a bare name, asked after every list a name stands for (`Wolf`, the wolves): what no list holds. */
+	find?:(name:string)=>ExprVal | undefined;
 	fns:Map<string, NativeFn>;
 	me:ExprEntity;
 	cache:SampleCache;
-	stringifiers?:Stringifiers;
+	/** Decimals a number that is not whole is written with (`withStringifiers`). Default {@link DECIMALS}. */
+	decimals?:number;
 	/** Where someone is, as this catalog measures (as if `me` stood where a verb asks): for a host's own functions. */
 	point?:(who:ExprEntity)=>readonly number[] | undefined;
 	/** Override watch LIST_CAP. A collective's selectors use its roster size. */

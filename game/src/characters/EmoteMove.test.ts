@@ -6,7 +6,6 @@ import { BoxCollider, HumanBody, Named, Vitals } from '../engine/components';
 import { DemoWorld } from '../engine/demo-world';
 import type { GameHost } from '../director/adapter';
 import { emoteHost, emoteRefusal } from '../director/emote-host';
-import type { CharacterCtx } from '../director/game-types';
 import { gameWorld } from '../director/game-world';
 import { Container } from '../items/item-components';
 import { GLEN_CHUNKS } from '../scenes/glen/glen-map';
@@ -57,7 +56,7 @@ function body(world:DemoWorld, id:string, x:number, z:number):GameObject {
 function staged():{
 	world:DemoWorld;
 	host:GameHost;
-	director:ArcDirector<CharacterCtx, GameObject>;
+	director:ArcDirector<GameObject>;
 	bram:GameObject;
 	ann:GameObject;
 	run:(id:string, arc:string)=>Promise<ArcResult>;
@@ -68,13 +67,9 @@ function staged():{
 	const bram = body(world, 'Bram', 18.5, 14.5);
 	const ann = body(world, 'Ann', 19.5, 14.5);
 	const host = { world, hooks: {}, scene: {} } as unknown as GameHost;
-	const director = new ArcDirector<CharacterCtx, GameObject>()
+	const director = new ArcDirector<GameObject>()
 		.withVerbs((v) => v.addStock())
 		.withWorld(gameWorld(host))
-		.withContext((id) => {
-			const go = world.findNamed(id);
-			return go && { world, character: go, npc: go.getComponent(NPCInput)! };
-		})
 		.withEmotes(emoteHost(host, ROWS))
 		.addCharacter('Bram', { kit: { verbs: ['go_to', 'emote'] } })
 		.addCharacter('Ann', { kit: { verbs: ['go_to', 'emote'] } });

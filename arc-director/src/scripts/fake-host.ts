@@ -4,7 +4,7 @@ import {
 	STOCK_VERBS,
 } from '../index.js';
 import { goToNamedInteractable } from '../testing/index.js';
-import { fixtureParagraph, fixtureSight, type FixtureCtx } from './fixture-scene.js';
+import { fixtureParagraph, fixtureSight, type FixtureBody } from './fixture-scene.js';
 import { resolveInferenceBaseURL, probeHttp } from './probe.js';
 import { sleep } from '../turn.js';
 
@@ -31,7 +31,7 @@ async function main():Promise<void> {
 	if (!mock && !baseURL) {
 		return;
 	}
-	const director = new ArcDirector<FixtureCtx>()
+	const director = new ArcDirector<FixtureBody>()
 		.withPriorityMindQueue({ processInterval: 0 })
 		.withMind({ rethinkInterval: 0.01 })
 		.withVerbs((v) => v.addStock())
@@ -41,7 +41,7 @@ async function main():Promise<void> {
 			return { status: 'ok', verb: call.verb };
 		})
 		.withSight({ look: () => fixtureSight() })
-		.withContext(() => ({ paragraph }))
+		.withWorld({ find: () => ({ paragraph }) })
 		.addCharacter('Guard', {
 			mind: {},
 			identity: { role: 'Guard', traits: ['dutiful'] },

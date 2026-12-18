@@ -11,8 +11,6 @@ import { ArcDirector } from './ArcDirector.js';
 import type { Requirement } from './director-types.js';
 import './shortcuts.js';
 
-type Ctx = { id:string };
-
 /** What each holder carries, by item and count. */
 type Bags = { [holder:string]:{ [item:string]:number } };
 
@@ -39,7 +37,7 @@ async function hall(rules:readonly Requirement[] = []) {
 			},
 		},
 	};
-	const director = await new ArcDirector<Ctx, string>()
+	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text' })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
@@ -47,13 +45,7 @@ async function hall(rules:readonly Requirement[] = []) {
 		.withRequirements(rules)
 		.withWorldbuilding({})
 		.withDefaultKit({ verbs: ['pick_up', 'give', 'wait'] })
-		.withWorld(world)
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({
-			me: dummyEntity(ctx.id, { tags: ['character', ...TAGS[ctx.id] ?? []] }),
-			others: [],
-			items: [dummyEntity('Stone', { tags: ['Stone'] })],
-		}))
+		.withWorld({ ...world, getThings: () => ['Stone'], getTags: (id) => (id === 'Stone' ? ['Stone'] : TAGS[id] ?? []) })
 		.addCharacter('Mira', { mind: {} })
 		.addCharacter('Bram', { mind: {} })
 		.addGamemaster('Gamemaster')

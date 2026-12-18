@@ -85,9 +85,9 @@ function pickedEntity(value:ExprVal):ExprEntity | undefined {
  * an Arc a mind wrote before it runs: whether it could ever work as written, and what unfinished work it would cut
  * short. A part of {@link ArcDirector}, which keeps the public calls.
  */
-export class Dispatcher<TCtx> {
+export class Dispatcher<TEntity> {
 	/** What runs a verb no one else handles (`onVerb`). */
-	public catchAll:VerbHandler<TCtx, Character<TCtx>> | undefined;
+	public catchAll:VerbHandler<TEntity, Character<TEntity>> | undefined;
 	/** How characters move through the world (`withWorld`). */
 	public mover = new Mover(undefined, () => this._director.time);
 	private readonly _waits = new Set<Wait>();
@@ -99,7 +99,7 @@ export class Dispatcher<TCtx> {
 	/** The set that marks each step run in place of another ({@link runInPlace}), by its signal: an alias or macro among them marks its own steps too. */
 	private readonly _marks = new WeakMap<AbortSignal, WeakSet<AbortSignal>>();
 
-	constructor(private readonly _director:ArcDirector<TCtx>) {}
+	constructor(private readonly _director:ArcDirector<TEntity>) {}
 
 	/** Moves through `world` from now on, those under way stopped. */
 	public moveIn(world:HostWorld<unknown>):void {
@@ -121,7 +121,7 @@ export class Dispatcher<TCtx> {
 	 * One host step, acted by `runner` itself. When `signal` aborts (its `until` was met, its `within` ran out, a reaction
 	 * took over, a new program came), what the host does for `runner` stops, as `abortArc` stops it.
 	 */
-	public async dispatch(runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined, signal:AbortSignal = NEVER):Promise<ArcResult> {
+	public async dispatch(runner:ArcRunner<TEntity>, step:Step, body:TEntity | undefined, signal:AbortSignal = NEVER):Promise<ArcResult> {
 		// Stopped before the host began it.
 		if (signal.aborted) {
 			return { status: 'stopped', verb: step.verb };
@@ -129,7 +129,7 @@ export class Dispatcher<TCtx> {
 		const stop = ():void => this._director.abortArc(runner.id);
 		signal.addEventListener('abort', stop, { once: true });
 		try {
-			return await this.dispatchStep(runner, step, ctx, signal);
+			return await this.dispatchStep(runner, step, body, signal);
 		}
 		catch (err) {
 			// What broke is for whoever wrote the handler, not for a mind.
@@ -197,7 +197,7 @@ export class Dispatcher<TCtx> {
 	 * that picks a list becomes its ids, without `runner` or anyone fallen or gone; one that picks one becomes that id.
 	 * The result is why it picks no one, when it does not.
 	 */
-	public aimGroup(runner:ArcRunner<TCtx>, step:Step):Step | ArcResult {
+	public aimGroup(runner:ArcRunner<TEntity>, step:Step):Step | ArcResult {
 		const director = this._director;
 		const key = director.verbs.get(step.verb)?.groupArg;
 		const value = key ? step.args[key] : undefined;
@@ -214,8 +214,7 @@ export class Dispatcher<TCtx> {
 			picked = listed;
 		}
 		else if (word) {
-			const ctx = runner.context();
-			const catalog = ctx === undefined ? undefined : internalsOf(director).watches.catalog(runner, ctx);
+			const catalog = internalsOf(director).watches.catalog(runner);
 			// A bare word the catalog does not bind is a name no one has, and fails as one.
 			if (!/[(.]|=>/.test(word) && !catalog?.names.has(word)) {
 				return step;
@@ -245,10 +244,10 @@ export class Dispatcher<TCtx> {
 		return runners.specs.get(target)?.crowd ?? worldVerbs.crowd?.verbs?.[verb] ?? worldVerbs.crowd?.crowd ?? 'none';
 	}
 
-	private dispatchStep(runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined, signal:AbortSignal):Promise<ArcResult> | ArcResult {
+	private dispatchStep(runner:ArcRunner<TEntity>, step:Step, body:TEntity | undefined, signal:AbortSignal):Promise<ArcResult> | ArcResult {
 		const director = this._director;
 		const { features, worldVerbs, law } = internalsOf(director);
-		const liveCtx = director.contextOf(runner.id) ?? ctx;
+		const liveBody = director.bodyOf(runner.id) ?? body;
 		if (LAW_VERBS.has(step.verb)) {
 			return law(runner, step);
 		}
@@ -260,26 +259,26 @@ export class Dispatcher<TCtx> {
 		if (macro) {
 			return this.runInPlace(runner, step.verb, expandDef(macro, step.args, director.verbs), false, { signals: this._marks.get(signal) });
 		}
-		const own = OWN_VERBS.has(step.verb) ? this.call(runner, step, liveCtx, signal) : undefined;
+		const own = OWN_VERBS.has(step.verb) ? this.call(runner, step, liveBody, signal) : undefined;
 		if (own) {
 			return 'status' in own ? own : step.verb === 'command' ? this.issue(own) : step.verb === 'tell' ? this.tellTroops(own) : step.verb === 'def' ? this.define(own) : step.verb === 'transfer' ? this.transfer(own) : this.tag(own);
 		}
-		const body = runner instanceof Character;
+		const isCharacter = runner instanceof Character;
 		// The host's handler runs for the runners it was written for (`runner`); the stock ones, and the host's catch-all, for a body only.
-		const wait = step.verb === 'wait' ? (call:RunnerCall<TCtx>) => this.stockWait(call.runner.id, call.args) : undefined;
+		const wait = step.verb === 'wait' ? (call:RunnerCall<TEntity>) => this.stockWait(call.runner.id, call.args) : undefined;
 		const given = director.verbs.getHandler(step.verb);
 		if (given && !director.verbs.canBeRunBy(step.verb, runner)) {
-			return body ? { status: 'failed', verb: step.verb, reason: `verb '${step.verb}' is not available` } : bodiless(step.verb);
+			return isCharacter ? { status: 'failed', verb: step.verb, reason: `verb '${step.verb}' is not available` } : bodiless(step.verb);
 		}
 		// `canBeRunBy` let only runners of its class by, so a handler gets what it was typed with.
-		const handler = (given ?? (body ? worldVerbs.getHandler(step.verb) ?? wait ?? this.catchAll : wait)) as VerbHandler<TCtx> | undefined;
+		const handler = (given ?? (isCharacter ? worldVerbs.getHandler(step.verb) ?? wait ?? this.catchAll : wait)) as VerbHandler<TEntity> | undefined;
 		if (!handler) {
-			return body ? { status: 'failed', verb: step.verb, reason: `unhandled ${step.verb}` } : bodiless(step.verb);
+			return isCharacter ? { status: 'failed', verb: step.verb, reason: `unhandled ${step.verb}` } : bodiless(step.verb);
 		}
-		if (runner.embodied && liveCtx === undefined) {
+		if (runner.embodied && liveBody === undefined) {
 			return { status: 'failed', verb: step.verb, reason: 'not in this scene' };
 		}
-		const call = this.call(runner, step, liveCtx, signal);
+		const call = this.call(runner, step, liveBody, signal);
 		if ('status' in call) {
 			return call;
 		}
@@ -308,7 +307,7 @@ export class Dispatcher<TCtx> {
 	}
 
 	/** Why `call` may not run: the first feature's refusal (`Feature.refuses`), such as an unmet requirement. */
-	public unmet(call:RunnerCall<TCtx>):ArcResult | undefined {
+	public unmet(call:RunnerCall<TEntity>):ArcResult | undefined {
 		return internalsOf(this._director).features.reduce<ArcResult | undefined>((refused, feature) => refused ?? feature.refuses(call), undefined);
 	}
 
@@ -321,8 +320,8 @@ export class Dispatcher<TCtx> {
 	 * `character` did `step` by the game's own hand, not by an Arc (a player's click): every feature hears it as a step of
 	 * that verb that started and ended with `result`, as one run is heard. Nothing where its args do not read.
 	 */
-	public heardDone(character:Character<TCtx>, step:Step, result:ArcResult):void {
-		const call = this.call(character, step, this._director.contextOf(character.id), new AbortController().signal);
+	public heardDone(character:Character<TEntity>, step:Step, result:ArcResult):void {
+		const call = this.call(character, step, this._director.bodyOf(character.id), new AbortController().signal);
 		if ('status' in call) {
 			return;
 		}
@@ -331,9 +330,9 @@ export class Dispatcher<TCtx> {
 		features.forEach((feature) => feature.hostVerbEnded(call, result));
 	}
 
-	public call(runner:ArcRunner<TCtx>, step:Step, ctx:TCtx | undefined, signal:AbortSignal):RunnerCall<TCtx> | ArcResult {
+	public call(runner:ArcRunner<TEntity>, step:Step, body:TEntity | undefined, signal:AbortSignal):RunnerCall<TEntity> | ArcResult {
 		const fail = (reason:string):ArcResult => ({ status: 'failed', verb: step.verb, reason });
-		const catalogAt = (point?:Vec):Catalog | undefined => internalsOf(this._director).watches.catalog(runner, ctx, point && new SampleCache(), point);
+		const catalogAt = (point?:Vec):Catalog | undefined => internalsOf(this._director).watches.catalog(runner, body, point && new SampleCache(), point);
 		const spec = this._director.verbs.get(step.verb);
 		const args:{ [arg:string]:unknown } = { ...step.args };
 		for (const [key, value] of Object.entries(args)) {
@@ -374,7 +373,7 @@ export class Dispatcher<TCtx> {
 			verb: step.verb,
 			args,
 			runner,
-			ctx,
+			body,
 			signal,
 			isGranted: !!step.granted,
 			stopped,
@@ -411,7 +410,7 @@ export class Dispatcher<TCtx> {
 	}
 
 	/** An alias step: its arc, filled from its args, run in its place by the same runner; marked as the step was (`signal`). */
-	private async runAlias(runner:ArcRunner<TCtx>, step:Step, signal:AbortSignal):Promise<ArcResult> {
+	private async runAlias(runner:ArcRunner<TEntity>, step:Step, signal:AbortSignal):Promise<ArcResult> {
 		const director = this._director;
 		const text = director.verbs.aliasPart(step, 'arc') ?? '';
 		const hole = /\{([A-Za-z_]\w*)\}/.exec(text)?.[1];
@@ -436,7 +435,7 @@ export class Dispatcher<TCtx> {
 	 * them, and so do the steps of an alias or macro among them; `own.session` readies the session its steps run in (names
 	 * they read, where a `let` on an ID keeps its value).
 	 */
-	public async runInPlace(runner:ArcRunner<TCtx>, verb:string, arc:Arc, granted:boolean, own:{ signals?:WeakSet<AbortSignal>; session?:(session:ArcSession)=>void } = {}):Promise<ArcResult> {
+	public async runInPlace(runner:ArcRunner<TEntity>, verb:string, arc:Arc, granted:boolean, own:{ signals?:WeakSet<AbortSignal>; session?:(session:ArcSession)=>void } = {}):Promise<ArcResult> {
 		const director = this._director;
 		const session = createArcSession({ verbs: director.verbs, catalog: () => runner.catalog?.(), now: () => director.time, watchedAt: internalsOf(runner).watchedAt, nextTime: () => runner.nextTime(), reaction: runner.arcSession?.running.at(-1) });
 		own.session?.(session);
@@ -445,13 +444,13 @@ export class Dispatcher<TCtx> {
 				own.signals.add(signal);
 				this._marks.set(signal, own.signals);
 			}
-			return runner.perform(inner, runner.context(), granted, signal);
+			return runner.perform(inner, runner.body, granted, signal);
 		}, { session });
 		return { ...result, verb };
 	}
 
 	/** `def`: its runner's own macro or named query, by name, in place of one so named; never one that calls itself, nor a verb's name. */
-	private define({ runner, verb, args }:RunnerCall<TCtx>):ArcResult {
+	private define({ runner, verb, args }:RunnerCall<TEntity>):ArcResult {
 		const step = { verb, args: args as Step['args'] };
 		const def = defOf(step);
 		const name = typeof args.name === 'string' ? args.name : '';
@@ -475,7 +474,7 @@ export class Dispatcher<TCtx> {
 	}
 
 	/** `transfer`: an offer taken at once, from anyone to anyone, refused only by the game (`pay`), each thing by the row its runner is shown. */
-	private transfer({ verb, args, runner }:RunnerCall<TCtx>):ArcResult {
+	private transfer({ verb, args, runner }:RunnerCall<TEntity>):ArcResult {
 		const out = pay(this._director, [args as { from:string; to:string; give:CountMap }], runner);
 		return out.ok ? { status: 'ok', verb } : { status: 'failed', verb, reason: out.reason };
 	}
@@ -485,7 +484,7 @@ export class Dispatcher<TCtx> {
 	 * tag; a character's on those by it, and only a tag it has itself, which whoever gave it that granted it (a clerk
 	 * registering members).
 	 */
-	private tag({ runner, verb, args, ctx }:RunnerCall<TCtx>):ArcResult {
+	private tag({ runner, verb, args, body }:RunnerCall<TEntity>):ArcResult {
 		const authority = collectiveOf(runner) ?? runner;
 		const who = typeof args.who === 'string' ? args.who : '';
 		const name = typeof args.name === 'string' ? args.name : '';
@@ -493,7 +492,7 @@ export class Dispatcher<TCtx> {
 		if (!who || !name) {
 			return fail(`${verb} needs who and name`);
 		}
-		const cat = internalsOf(this._director).watches.catalog(runner, ctx);
+		const cat = internalsOf(this._director).watches.catalog(runner, body);
 		const characters = authority instanceof Collective ? (cat ? evaluateWho(who, cat, authority) : []) : this.charactersIn(who, cat);
 		if (authority instanceof Collective) {
 			if (verb === 'tag') {
@@ -533,7 +532,7 @@ export class Dispatcher<TCtx> {
 	 * Whom `who` picks of those `runner` speaks for may order (`ArcRunner.commands`): its collective's characters, a
 	 * gamemaster's characters; else why none. Only the voice of that authority gives orders.
 	 */
-	private troopsOf({ runner, verb, args, ctx }:RunnerCall<TCtx>):Character<TCtx>[] | ArcResult {
+	private troopsOf({ runner, verb, args, body }:RunnerCall<TEntity>):Character<TEntity>[] | ArcResult {
 		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb, reason });
 		const authority = collectiveOf(runner) ?? runner;
 		// Validation keeps command at an Arc's root; an alias or a host's law can still bring one to a unit, which takes orders.
@@ -544,7 +543,7 @@ export class Dispatcher<TCtx> {
 		if (!who) {
 			return fail(`${verb} needs who`);
 		}
-		const cat = internalsOf(this._director).watches.catalog(runner, ctx);
+		const cat = internalsOf(this._director).watches.catalog(runner, body);
 		const named = authority instanceof Collective ? (cat ? evaluateWho(who, cat, authority) : []) : this.charactersIn(who, cat);
 		const troops = named.filter((c) => authority.canCommand(c));
 		if (troops.length > 0) {
@@ -557,7 +556,7 @@ export class Dispatcher<TCtx> {
 	}
 
 	/** The characters `who` picks: one by its id, or an expression read over `catalog`. */
-	private charactersIn(who:string, catalog:Catalog | undefined):Character<TCtx>[] {
+	private charactersIn(who:string, catalog:Catalog | undefined):Character<TEntity>[] {
 		const one = this._director.character(who);
 		if (one) {
 			return [one];
@@ -571,7 +570,7 @@ export class Dispatcher<TCtx> {
 	}
 
 	/** `command`: whom `who` picks takes `arc` as its program, from a collective's voice or a gamemaster. */
-	private issue(call:RunnerCall<TCtx>):ArcResult {
+	private issue(call:RunnerCall<TEntity>):ArcResult {
 		const verbs = this._director.verbs;
 		const arc = arcArg(call.args.arc, verbs);
 		if (!arc) {
@@ -603,9 +602,9 @@ export class Dispatcher<TCtx> {
 
 	/**
 	 * The verbs `arc` orders that the kits of `troops` lack: `none` of them has one, and what they can do, or only `some`
-	 * have. A choice passes over what its unit cannot do, and a kit read from its unit's context may grant a verb later.
+	 * have. A choice passes over what its unit cannot do, and a kit read from its unit's body may grant a verb later.
 	 */
-	private lackedBy(troops:readonly Character<TCtx>[], arc:Arc):{ none?:NamingText; some?:(show:(id:string)=>string)=>string } {
+	private lackedBy(troops:readonly Character<TEntity>[], arc:Arc):{ none?:NamingText; some?:(show:(id:string)=>string)=>string } {
 		const kits = new Map(troops.map((c) => [c, typeof c.kit === 'function' ? undefined : c.activeVerbs()]));
 		const ordered = uniq(orderedVerbs(arc));
 		const lacking = ordered.map((verb) => ({ verb, by: troops.filter((c) => kits.get(c)?.has(verb) === false) })).filter(({ by }) => by.length > 0);
@@ -621,7 +620,7 @@ export class Dispatcher<TCtx> {
 	 * `tell`: the minds of whom `who` picks learn `text`, a major event each decides on for itself, kept by id from the
 	 * teller's words so each reads it in its own names.
 	 */
-	private tellTroops(call:RunnerCall<TCtx>):ArcResult {
+	private tellTroops(call:RunnerCall<TEntity>):ArcResult {
 		const text = typeof call.args.text === 'string' ? call.args.text.trim() : '';
 		if (!text) {
 			return { status: 'failed', verb: 'tell', reason: 'tell needs text' };
@@ -646,14 +645,14 @@ export class Dispatcher<TCtx> {
 	 * {@link BlockedArcError} when the world changed under the reply instead (a thing it saw went while it thought): no
 	 * repair turn mends that, since the prompt still shows the old world, so the mind thinks again from a fresh one.
 	 */
-	public arcProblem(owner:ArcRunner<TCtx>, arc:Arc):ArcError | undefined {
+	public arcProblem(owner:ArcRunner<TEntity>, arc:Arc):ArcError | undefined {
 		const director = this._director;
 		const world = director.world;
 		const currency = director.mindDefaults.currency;
 		const voice = owner.voice;
-		const ctx = director.contextOf(voice.id);
+		const body = director.bodyOf(voice.id);
 		// Its own cache: a look at a reply must not use up the change `hasRisen` is waiting to see.
-		const catalog = ctx === undefined ? undefined : internalsOf(director).watches.catalog(voice, ctx, new SampleCache());
+		const catalog = internalsOf(director).watches.catalog(voice, body, new SampleCache());
 		const bound = new Set(['fail']);
 		let gone:string | undefined;
 		eachStep(arc, director.verbs, (step) => {
@@ -724,7 +723,7 @@ export class Dispatcher<TCtx> {
 	 * Why an arc may not aim at `id`, which nothing in the world answers to, when the mind has seen it: it was there when it
 	 * looked and went while it thought (burned, picked up). Undefined for a name it never saw.
 	 */
-	private goneSince(voice:ArcRunner<TCtx>, id:string):string | undefined {
+	private goneSince(voice:ArcRunner<TEntity>, id:string):string | undefined {
 		const name = voice.mind?.nameOf(id) ?? id;
 		return voice.persona.memory.all().some((row) => row.tags.includes(seenTag(id))) ? `${name} is gone since you looked` : undefined;
 	}
@@ -764,7 +763,7 @@ export class Dispatcher<TCtx> {
 	}
 
 	/** A law past the cap, or one it has already under another name. */
-	private lawProblem(owner:ArcRunner<TCtx>, arc:Arc):string | undefined {
+	private lawProblem(owner:ArcRunner<TEntity>, arc:Arc):string | undefined {
 		const own = owner.laws.filter((law) => lawGroup(law.name) === '');
 		let count = own.length;
 		for (const step of arcSteps(arc)) {
@@ -793,7 +792,7 @@ export class Dispatcher<TCtx> {
 	 * An order that reaches no one right now, whom it asks for being a matter of who stands: a `command` or `tell` whose
 	 * `who` picks none of those `owner` may order. Its own earlier groups count, and whom its earlier steps make or tag.
 	 */
-	private commandProblem(owner:ArcRunner<TCtx>, arc:Arc):string | undefined {
+	private commandProblem(owner:ArcRunner<TEntity>, arc:Arc):string | undefined {
 		if (!arc.some((step) => step.verb === 'command' || step.verb === 'tell')) {
 			return undefined;
 		}

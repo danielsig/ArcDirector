@@ -26,14 +26,14 @@ interface Felt {
 }
 
 /** What `withFeelings`' `when` is asked, as `character` starts `verb`, one of its `on`. */
-export interface FeelingCase<TCtx = unknown> {
-	character:Character<TCtx>;
+export interface FeelingCase<TEntity = unknown> {
+	character:Character<TEntity>;
 	verb:string;
 	step:Step;
 }
 
 /** What `withFeelings` takes. */
-export interface FeelingsOptions<TCtx = unknown> {
+export interface FeelingsOptions<TEntity = unknown> {
 	/** Every feeling there is, by name. Replaces the stock ones ({@link FEELINGS}), so a game names only those it can show. */
 	feelings?:FeelingMap<FeelingDef>;
 	/** Game seconds a feeling shows before it fades. Default 120. */
@@ -46,7 +46,7 @@ export interface FeelingsOptions<TCtx = unknown> {
 	 * The feeling it shows as it starts a verb of `on`: `feeling` (`on`'s), another, or `undefined` for none. Per-character
 	 * tastes go here: `(c, feeling) => (c.character.id === 'BridgeKeeper' ? feeling : undefined)`. With none, `on`'s.
 	 */
-	when?:(started:FeelingCase<TCtx>, feeling:Feeling)=>Feeling | undefined;
+	when?:(started:FeelingCase<TEntity>, feeling:Feeling)=>Feeling | undefined;
 	/**
 	 * What a mind reads first of all while its character shows `feeling`: by default {@link feelLine}, or `undefined` for
 	 * nothing, so a game can word it or spare a mind it.
@@ -76,8 +76,8 @@ export function feelLine(id:string, feeling:Feeling):string {
  * (`feeling(u) == "angry"`), and memories steeped in it come to mind more readily (`moodOf`). A save keeps each one shown
  * with the time it has left.
  */
-export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
-	private readonly _options:FeelingsOptions<TCtx> = {};
+export class FeelingFeature<TEntity = unknown> extends Feature<TEntity> {
+	private readonly _options:FeelingsOptions<TEntity> = {};
 	private _feelings = new Map<Feeling, FeelingDef>(feelingsIn(FEELINGS));
 	private readonly _onFeeling:((id:string, feeling:Feeling | undefined)=>void)[] = [];
 	/** What each character was stirred to, by feeling, in the order stirred, each fading as it is read. */
@@ -90,7 +90,7 @@ export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override readonly order = 45;
 	public override readonly saveKey = 'feelings';
 
-	public configure({ feelings, onFeeling, ...options }:FeelingsOptions<TCtx>):this {
+	public configure({ feelings, onFeeling, ...options }:FeelingsOptions<TEntity>):this {
 		Object.assign(this._options, defined(options));
 		if (onFeeling && !this._onFeeling.includes(onFeeling)) {
 			this._onFeeling.push(onFeeling);
@@ -105,7 +105,7 @@ export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Onlookers see the feeling each character shows (`Angler (looking angry)`), where the host's own `looks` says nothing. */
-	public override seen(ctx:TCtx, selfID:string, objects:SeenObject[]):SeenObject[] {
+	public override seen(body:TEntity, selfID:string, objects:SeenObject[]):SeenObject[] {
 		return objects.map((o) => {
 			const looks = o.looks === undefined ? this.looks(o.id) : undefined;
 			return looks ? { ...o, looks } : o;
@@ -272,7 +272,7 @@ export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The feeling its voice shows, first in a mind's prompt, as `feel` words it. */
-	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		const id = mind.thinkThread();
 		const feeling = this.of(id);
 		const line = feeling === undefined ? undefined : (this._options.feel ?? feelLine)(id, feeling);
@@ -280,7 +280,7 @@ export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A character starting a verb of `on` is stirred to its feeling, or the one `when` picks. */
-	public override stepStarts(runner:ArcRunner<TCtx>, step:Step):void {
+	public override stepStarts(runner:ArcRunner<TEntity>, step:Step):void {
 		const stirred = this._options.on?.[step.verb];
 		const character = this.director.character(runner.id);
 		if (stirred === undefined || !character) {
@@ -370,7 +370,7 @@ export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 	}
 
-	public override runnerRemoved(runner:ArcRunner<TCtx>):void {
+	public override runnerRemoved(runner:ArcRunner<TEntity>):void {
 		this._felt.delete(runner.id);
 		this._told.delete(runner.id);
 		this._sights.delete(runner.id);
@@ -396,15 +396,15 @@ export class FeelingFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link FeelingFeature}: `withFeelings({ seconds: 60, onFeeling: (id, feeling) => face(id, feeling), on: { read:
 		 * Feeling.Happy } })`.
 		 */
-		withFeelings(options?:FeelingsOptions<TCtx>):this;
-		getFeelings():FeelingFeature<TCtx> | undefined;
+		withFeelings(options?:FeelingsOptions<TEntity>):this;
+		getFeelings():FeelingFeature<TEntity> | undefined;
 	}
 }
-export function withFeelings<TCtx>(this:ArcDirector<TCtx>, options:FeelingsOptions<TCtx> = {}):ArcDirector<TCtx> {
-	return this.configureFeature(FeelingFeature<TCtx>, () => new FeelingFeature<TCtx>(), (feelings) => feelings.configure(options));
+export function withFeelings<TEntity>(this:ArcDirector<TEntity>, options:FeelingsOptions<TEntity> = {}):ArcDirector<TEntity> {
+	return this.configureFeature(FeelingFeature<TEntity>, () => new FeelingFeature<TEntity>(), (feelings) => feelings.configure(options));
 }

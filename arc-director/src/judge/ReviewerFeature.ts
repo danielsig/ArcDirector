@@ -8,7 +8,7 @@ import { JudgeFeature } from './JudgeFeature.js';
 import type { CriteriaVerdict, JudgeOptions } from './judge-types.js';
 import type { JudgeVerb } from './judge-verbs.js';
 
-export interface ReviewerOptions<TCtx = unknown> extends JudgeOptions<TCtx> {
+export interface ReviewerOptions<TEntity = unknown> extends JudgeOptions<TEntity> {
 	/** Game seconds between reviews of a runner it judges; 0 for none by the clock. Default 0. */
 	reviewInterval?:number;
 	/** Watches, as the judged runner sees the world: one turning true makes a review due (`'isHurt(me)'`). */
@@ -47,10 +47,10 @@ interface Review {
  * A review that finds something to fix is due again once the runner rests, so fixes left undone come back. That happens
  * `rounds` times in a row at most on one request. After that, fixes are told without waking, until a new request comes.
  */
-export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, ReviewerOptions<TCtx>> {
+export class ReviewerFeature<TEntity = unknown> extends JudgeFeature<TEntity, ReviewerOptions<TEntity>> {
 	/** By runner id, then by judge id. */
 	private readonly _reviews = new Map<string, Map<string, Review>>();
-	private readonly _runners = new Map<string, ArcRunner<TCtx>>();
+	private readonly _runners = new Map<string, ArcRunner<TEntity>>();
 
 	protected override get verdicts():readonly JudgeVerb[] {
 		return ['approve', 'fix'];
@@ -64,18 +64,18 @@ export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, Reviewer
 		return 'You review the whole of the work done in the world, whatever task it was done for, harsh but fair: what a player would see as broken needs a fix, rule or none. You only judge.';
 	}
 
-	public override runnerAdded(runner:ArcRunner<TCtx>):void {
+	public override runnerAdded(runner:ArcRunner<TEntity>):void {
 		this._runners.set(runner.id, runner);
 	}
 
-	public override runnerRemoved(runner:ArcRunner<TCtx>):void {
+	public override runnerRemoved(runner:ArcRunner<TEntity>):void {
 		super.runnerRemoved(runner);
 		this._reviews.get(runner.id)?.forEach((review) => review.check?.abort());
 		this._reviews.delete(runner.id);
 		this._runners.delete(runner.id);
 	}
 
-	public override criteriaVerified(runner:ArcRunner<TCtx>, verdict:CriteriaVerdict):void {
+	public override criteriaVerified(runner:ArcRunner<TEntity>, verdict:CriteriaVerdict):void {
 		for (const [id, options] of this.judges) {
 			if (this.isJudged(options, runner) && (options.afterCriteria ?? ((one) => one.met))(verdict)) {
 				Object.assign(this.reviewOf(runner.id, id), { isDue: true, verdict });
@@ -83,7 +83,7 @@ export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, Reviewer
 		}
 	}
 
-	public override thoughtStarts(mind:Mind<TCtx>):void {
+	public override thoughtStarts(mind:Mind<TEntity>):void {
 		this._reviews.get(mind.voice.id)?.forEach((review) => {
 			review.isDue ||= review.check !== undefined;
 			review.check?.abort();
@@ -120,7 +120,7 @@ export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, Reviewer
 	}
 
 	/** One review of `runner`'s work, unless its case is the one it last asked. */
-	private async check(id:string, options:ReviewerOptions<TCtx>, runner:ArcRunner<TCtx>, review:Review):Promise<void> {
+	private async check(id:string, options:ReviewerOptions<TEntity>, runner:ArcRunner<TEntity>, review:Review):Promise<void> {
 		const check = new AbortController();
 		const { verdict: ruled } = review;
 		Object.assign(review, { isDue: false, at: this.director.time, check, verdict: undefined });
@@ -164,16 +164,16 @@ export class ReviewerFeature<TCtx = unknown> extends JudgeFeature<TCtx, Reviewer
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link ReviewerFeature}: a reviewer looks over a runner's work by its rules, by the clock, on a watch, or once a
 		 * Verifier's criteria are met, and wakes it with each fix. Its `id` reconfigures the one it names; without one, another is added
 		 * (`Reviewer`, `Reviewer2`).
 		 */
-		addReviewer(options?:ReviewerOptions<TCtx>):this;
-		getReviewers():ReviewerFeature<TCtx> | undefined;
+		addReviewer(options?:ReviewerOptions<TEntity>):this;
+		getReviewers():ReviewerFeature<TEntity> | undefined;
 	}
 }
-export function addReviewer<TCtx>(this:ArcDirector<TCtx>, options:ReviewerOptions<TCtx> = {}):ArcDirector<TCtx> {
-	return this.configureFeature(ReviewerFeature<TCtx>, () => new ReviewerFeature<TCtx>(), (reviewers) => reviewers.add(options));
+export function addReviewer<TEntity>(this:ArcDirector<TEntity>, options:ReviewerOptions<TEntity> = {}):ArcDirector<TEntity> {
+	return this.configureFeature(ReviewerFeature<TEntity>, () => new ReviewerFeature<TEntity>(), (reviewers) => reviewers.add(options));
 }

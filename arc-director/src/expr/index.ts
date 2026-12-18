@@ -22,6 +22,4 @@ export {
 	type ExprVal,
 	type NativeFn,
 	ScoldReason,
-	type StringifierKind,
-	type Stringifiers,
 } from './expr-types.js';

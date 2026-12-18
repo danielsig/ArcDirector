@@ -9,7 +9,6 @@ import type { HudChatLine } from '../ui/hud-model';
 import { PlayerInput } from '../characters/PlayerInput';
 import type { GameHost } from './adapter';
 import { findObject, isLiving } from './names';
-import type { CharacterCtx } from './game-types';
 import { carriedLabels } from './perception';
 import { talkNotices, CLEAR_RANGE, HEAR_RANGE } from './talk-attend';
 
@@ -220,11 +219,11 @@ export function pushChat(host:GameHost, speaker:string, text:string, to?:string,
 }
 
 /** A successful verb aimed at another living character. `say` is already logged by talk. A walk is not chat. */
-export function noteAct(host:GameHost, call:RunnerCall<CharacterCtx, Character<CharacterCtx>>, result:ArcResult):void {
+export function noteAct(host:GameHost, call:RunnerCall<GameObject, Character<GameObject>>, result:ArcResult):void {
 	if (result.status !== 'ok' || result.verb === 'say' || (result.verb ?? call.verb) === 'go_to') {
 		return;
 	}
-	const self = call.ctx.character;
+	const self = call.body;
 	let to:string | undefined;
 	for (const value of Object.values(call.args)) {
 		if (typeof value !== 'string') {

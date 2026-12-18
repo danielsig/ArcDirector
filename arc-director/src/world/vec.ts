@@ -22,7 +22,13 @@ export function length(a:Vec):number {
 }
 
 export function distance(a:Vec, b:Vec):number {
-	return length(sub(a, b));
+	// Asked of every pair sight weighs: no array made for the difference.
+	let sum = 0;
+	for (let i = 0; i < a.length; i++) {
+		const d = a[i] - (b[i] ?? 0);
+		sum += d * d;
+	}
+	return Math.sqrt(sum);
 }
 
 /** The 3D cross product: across both, right-handed. */

@@ -86,7 +86,7 @@ export interface QuestEvent {
  * and takes it: its block's `me` is the taker, and minds by the thing read it. `quest.seconds` is how long it has been
  * held, so a time limit is an ending. Every mind of its giver and holders sees it in its prompt.
  */
-export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
+export class QuestsFeature<TEntity = unknown> extends Feature<TEntity> {
 	public override readonly order = 70;
 	public override readonly saveKey = 'quests';
 	private _quests:QuestRecord[] = [];
@@ -118,19 +118,19 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 		this.director.withVerbs((v) => {
 			const defs:{ readonly [verb:string]:Omit<VerbDef, 'args'> & { args:VerbArgMap } } = QUEST_VERB_DEFS;
 			for (const [name, def] of Object.entries(defs)) {
-				v.add(name, { ...def, handler: (call:RunnerCall<TCtx>) => this.run(call) });
+				v.add(name, { ...def, handler: (call:RunnerCall<TEntity>) => this.run(call) });
 			}
 			v.add('take_quest', { ...TAKE_QUEST_DEF, runner: Character, handler: (call) => this.take(call, call.args.name) });
 		});
 	}
 
 	/** One put up on a thing is put there by hand: whoever has a body goes to it. */
-	public override getRequiredChannels(runner:ArcRunner<TCtx>, step:Step):readonly Channel[] {
+	public override getRequiredChannels(runner:ArcRunner<TEntity>, step:Step):readonly Channel[] {
 		return step.verb === 'quest' && step.args.on && runner.embodied ? [Channel.Body] : [];
 	}
 
 	/** `quest` hands one out or puts it up, `drop_quest` takes one back or gives one up; a part of a quest's block stands only in that block. */
-	private async run(call:RunnerCall<TCtx>):Promise<ArcResult> {
+	private async run(call:RunnerCall<TEntity>):Promise<ArcResult> {
 		const { verb, args, runner } = call;
 		const name = typeof args.name === 'string' ? args.name : '';
 		if (verb === 'quest') {
@@ -149,7 +149,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `take_quest`: goes to the board quest `name` is up on and takes it, unless someone did by then. */
-	private async take(call:RunnerCall<TCtx, Character<TCtx>>, name:string):Promise<ArcResult> {
+	private async take(call:RunnerCall<TEntity, Character<TEntity>>, name:string):Promise<ArcResult> {
 		const { verb, runner: character } = call;
 		const up = ():QuestRecord | undefined => this.open().find((q) => q.name === name && q.holders.length === 0);
 		const on = up()?.on;
@@ -193,7 +193,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Whoever holds a quest off a board and leaves the game leaves it there. */
-	public override runnerRemoved(runner:ArcRunner<TCtx>):void {
+	public override runnerRemoved(runner:ArcRunner<TEntity>):void {
 		this.open().filter((q) => q.on !== undefined && q.holders.includes(runner.id)).forEach((q) => this.putBack(q));
 	}
 
@@ -206,7 +206,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Hand out a quest `runner` wrote, or put it up, or why not. */
-	private post(runner:ArcRunner<TCtx>, args:{ [arg:string]:unknown }):ArcResult {
+	private post(runner:ArcRunner<TEntity>, args:{ [arg:string]:unknown }):ArcResult {
 		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb: 'quest', reason });
 		const name = typeof args.name === 'string' ? args.name.trim() : '';
 		const text = typeof args.text === 'string' ? args.text.trim() : '';
@@ -259,7 +259,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Who `who` names, as `runner` sees them: one id, or an expression that picks characters. */
-	private holdersOf(runner:ArcRunner<TCtx>, who:unknown):string[] {
+	private holdersOf(runner:ArcRunner<TEntity>, who:unknown):string[] {
 		const word = typeof who === 'string' ? who.trim() : '';
 		if (this.director.character(word)) {
 			return [word];
@@ -331,8 +331,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** What a quest's watches read: its first holder's view, with `quest` (its `seconds`) bound. */
 	private view(quest:QuestRecord):Catalog | undefined {
 		const holder = this.director.character(quest.holders[0]);
-		const ctx = holder ? this.director.contextOf(holder.id) : undefined;
-		const base = holder && ctx !== undefined ? this.director.catalogOf(holder, ctx) : undefined;
+		const base = holder && this.director.catalogOf(holder);
 		if (!base) {
 			return undefined;
 		}
@@ -417,7 +416,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The open quests `mind` gives or holds, and those up on a board it is by, a line each: whose, what, what is next, and how each ending pays. */
-	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		const ids = mind.thinksFor();
 		const { watches } = internalsOf(this.director);
 		const lines = this.open().filter((q) => this.concerns(q, ids, (id, board) => watches.isBy(id, board))).map((q) => this.line(q, mind, ids));
@@ -429,7 +428,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * near Mira → Mira pays you 5 gold; late when quest.seconds > 600.` Each ending shows its
 	 * watch.
 	 */
-	private line(quest:QuestRecord, mind:Mind<TCtx>, ids:readonly string[]):string {
+	private line(quest:QuestRecord, mind:Mind<TEntity>, ids:readonly string[]):string {
 		const isUp = quest.holders.length === 0;
 		const show = (id:string):string => (id === 'me' ? (isUp ? 'who takes it' : show(quest.holders[0])) : ids.includes(id) ? 'you' : mind.nameOf(id));
 		const holds = quest.holders.some((id) => ids.includes(id));
@@ -468,7 +467,7 @@ export class QuestsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The quests `mind`'s characters give or hold whose name or text holds what `recall` asks: rows beside memory's. */
-	public override recalled(mind:Mind<TCtx>, args:unknown):{ rows:readonly string[] } | undefined {
+	public override recalled(mind:Mind<TEntity>, args:unknown):{ rows:readonly string[] } | undefined {
 		const query = typeof(args as { query?:unknown })?.query === 'string' ? (args as { query:string }).query.toLowerCase().trim() : '';
 		const ids = mind.thinksFor();
 		// One it has seen the board of, it can call to mind.
@@ -521,12 +520,12 @@ function misplaced(arc:Arc, allowed:readonly string[]):string | undefined {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link QuestsFeature}: `withQuests()`, then `getQuests()!.onQuest((event) => …)` for the HUD. */
 		withQuests():this;
-		getQuests():QuestsFeature<TCtx> | undefined;
+		getQuests():QuestsFeature<TEntity> | undefined;
 	}
 }
-export function withQuests<TCtx>(this:ArcDirector<TCtx>):ArcDirector<TCtx> {
-	return this.configureFeature(QuestsFeature<TCtx>, () => new QuestsFeature<TCtx>());
+export function withQuests<TEntity>(this:ArcDirector<TEntity>):ArcDirector<TEntity> {
+	return this.configureFeature(QuestsFeature<TEntity>, () => new QuestsFeature<TEntity>());
 }

@@ -5,11 +5,11 @@ import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
 import { dummyEntity } from '../expr/natives.js';
 
-type Ctx = { id:string };
+type Body = { id:string };
 
 /** A gamemaster with skills, and the Player who asks it things. */
-async function workshop(asked:string[], cutoff?:number):Promise<ArcDirector<Ctx>> {
-	return new ArcDirector<Ctx>()
+async function workshop(asked:string[], cutoff?:number):Promise<ArcDirector<Body>> {
+	return new ArcDirector<Body>()
 		.withMind({ arcFormat: 'text' })
 		.addFake({ chat: (req) => {
 			asked.push(String(req.messages.at(-1)?.content));
@@ -20,8 +20,7 @@ async function workshop(asked:string[], cutoff?:number):Promise<ArcDirector<Ctx>
 		models: { main: 'fake', embed: { id: 'embed', embedding: true } } })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withDefaultKit({ verbs: ['say', 'wait'] })
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [] }))
+		.withWorld({ find: (id) => ({ id }) })
 		.withTalk({ inRange: () => false, others: (id) => ['Player', 'Gamemaster'].filter((o) => o !== id) })
 		.withSkills((s) => s
 			.add('castle', { help: 'a walled castle', when: ['fort', 'stronghold'], text: 'A ring of walls round a yard.', example: 'say("Walls first")' })

@@ -6,6 +6,7 @@ import { formatArc } from '../arc/arc-format.js';
 import { eachStep, firstStep, isArc, isCountMap, verbsInside, type Arc, type Step } from '../arc/arc-types.js';
 import type { LastChoice } from '../arc/run.js';
 import { compact, sortBy, uniq } from '../utils/collections.js';
+import { detailRows, Wording, type Detail } from '../perception/stringifiers.js';
 
 /** The game's own code as a choice of `ArcRunner.choose`. */
 export interface CodeChoice {
@@ -28,6 +29,8 @@ export type ChoiceStateInput = {
 	verb:string;
 	last?:LastChoice;
 	catalog?:Catalog;
+	/** Rows over `DETAILS` (`withStringifiers`): health reads by its `hp` row, told `Wording.Choice`. */
+	details?:{ readonly [detail:string]:Detail };
 	/** The characters, things and places the choices name: the nearest body gets its own line only if not one. */
 	names:string[];
 };
@@ -67,7 +70,7 @@ export function choicePrompt({ choices, verbs, targets = true, ...input }:Choice
 	});
 	// A line names no one: it reads as an Arc of no steps does.
 	const arcs = shown.map(([, choice]) => (typeof choice === 'string' ? [] : choice));
-	const notes = catalog && targets ? targetNotes(arcs, verbs, catalog) : [];
+	const notes = catalog && targets ? targetNotes(arcs, verbs, catalog, input.details) : [];
 	return {
 		state: choiceState({ ...input, names: namesIn(arcs, verbs) }),
 		criteria: Object.fromEntries(shown.map(([name, choice], i) => [name, `${line(choice)}${notes[i] ? ` — ${notes[i]}` : ''}`])),
@@ -79,8 +82,8 @@ export function choicePrompt({ choices, verbs, targets = true, ...input }:Choice
  * and the nearest other body when no choice names it. What each choice is about rides on that choice
  * ({@link targetNotes}), so a fast model reads a target's hp beside the choice that hits it.
  */
-export function choiceState({ id, verb, last, catalog, names }:ChoiceStateInput):string {
-	const health = catalog ? healthOf(catalog.me) : '';
+export function choiceState({ id, verb, last, catalog, names, details }:ChoiceStateInput):string {
+	const health = catalog ? healthOf(catalog.me, details) : '';
 	const lines = [`You are ${id}${health ? `, ${health}` : ''}.`];
 	if (verb) {
 		lines.push(`Doing: ${verb}.`);
@@ -91,7 +94,7 @@ export function choiceState({ id, verb, last, catalog, names }:ChoiceStateInput)
 	const nearest = catalog && nearestOf('others', catalog);
 	if (catalog && nearest && !names.includes(entityName(nearest))) {
 		const place = placeOf(nearest, catalog);
-		lines.push(`Nearest: ${entityName(nearest)}, ${place ? describe(place) : 'not here'}.`);
+		lines.push(`Nearest: ${entityName(nearest)}, ${place ? describe(place, details) : 'not here'}.`);
 	}
 	return lines.join('\n');
 }
@@ -103,7 +106,7 @@ export function choiceState({ id, verb, last, catalog, names }:ChoiceStateInput)
  * instead of comparing numbers still reads which is which. Everyone is called what the runner's mind calls them.
  * `''` for an arc that names no one.
  */
-export function targetNotes(arcs:Arc[], verbs:VerbRegistry, catalog:Catalog):string[] {
+export function targetNotes(arcs:Arc[], verbs:VerbRegistry, catalog:Catalog, details?:ChoiceStateInput['details']):string[] {
 	const self = entityName(catalog.me);
 	const named = arcs.map((arc) => namesIn([arc], verbs).filter((name) => name !== self));
 	const places = new Map(uniq(named.flat()).map((name) => [name, placeOf(nearestOf(name, catalog), catalog)]));
@@ -112,7 +115,7 @@ export function targetNotes(arcs:Arc[], verbs:VerbRegistry, catalog:Catalog):str
 	const nearest = loneMin(found, (place) => place.distance);
 	return named.map((names) => names.map((name) => {
 		const place = places.get(name);
-		return `${name} ${place ? describe(place, place === lowest, place === nearest) : unseen(name, catalog)}`;
+		return `${name} ${place ? describe(place, details, place === lowest, place === nearest) : unseen(name, catalog)}`;
 	}).join('; '));
 }
 
@@ -227,18 +230,20 @@ function placeOf(entity:ExprEntity | undefined, catalog:Catalog):Place | undefin
 type Place = { distance:number; side:string; hp?:[number, number] };
 
 /** `9/12 hp, 4 away, left`, with `(lowest)` after the hp and `(nearest)` after the distance when marked. */
-function describe(place:Place, lowest = false, nearest = false):string {
-	const health = place.hp ? `${healthText(place.hp, lowest ? ['lowest'] : [])}, ` : '';
+function describe(place:Place, details:ChoiceStateInput['details'], lowest = false, nearest = false):string {
+	const text = place.hp && healthText(place.hp, details, lowest ? ['lowest'] : []);
+	const health = text ? `${text}, ` : '';
 	return `${health}${Math.round(place.distance)} away${nearest ? ' (nearest)' : ''}, ${place.side}`;
 }
 
 /**
- * `3/12 hp (badly hurt, lowest)`: the numbers with what they mean, since a model that scores one token does not
- * read `3/28` as nearly dead. Badly hurt is a third or less.
+ * `3/12 hp (badly hurt, lowest)`: the health as `details`' `hp` row words it, with what it means, since a model that
+ * scores one token does not read `3/28` as nearly dead. Badly hurt is a third or less. `''` where the row says nothing.
  */
-function healthText([hp, maxHP]:[number, number], marks:string[] = []):string {
+function healthText([hp, maxHP]:[number, number], details:ChoiceStateInput['details'], marks:string[] = []):string {
+	const words = detailRows(details).hp?.words({ id: '', point: [], tags: [], hp, maxHP }, Wording.Choice);
 	const all = [...(hp <= maxHP / 3 ? ['badly hurt'] : []), ...marks];
-	return `${hp}/${maxHP} hp${all.length > 0 ? ` (${all.join(', ')})` : ''}`;
+	return words ? `${words}${all.length > 0 ? ` (${all.join(', ')})` : ''}` : '';
 }
 
 /** The one with the lowest `value` among two or more, or undefined on a tie or when fewer have one. */
@@ -258,7 +263,7 @@ function hpOf(entity:ExprEntity):[number, number] | undefined {
 }
 
 /** `9/12 hp`, or `''` when the host reports none. */
-function healthOf(entity:ExprEntity):string {
+function healthOf(entity:ExprEntity, details:ChoiceStateInput['details']):string {
 	const hp = hpOf(entity);
-	return hp ? healthText(hp) : '';
+	return hp ? healthText(hp, details) : '';
 }

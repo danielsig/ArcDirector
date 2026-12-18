@@ -61,7 +61,7 @@ test('trees catch the eye of whoever carries an axe, rocks of whoever carries a 
 	const character = new GameObject('Wulf', 'Person');
 	const pockets = character.addComponent(Container, { size: 8 });
 	character.addComponent(HumanBody, { pockets });
-	const noticed = ():string[] => Object.entries(NOTICE).filter(([, rule]) => rule({ character })).map(([tag]) => tag);
+	const noticed = ():string[] => Object.entries(NOTICE).filter(([, rule]) => rule(character)).map(([tag]) => tag);
 	assert.deepEqual(noticed(), []);
 	pockets.contents.push(instantiateDef(getDef('axe')));
 	assert.deepEqual(noticed(), ['tree']);

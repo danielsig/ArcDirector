@@ -127,9 +127,9 @@ describe('mentionedArticles', () => {
 });
 
 describe('knowledgePages', () => {
-	it('resolves a callback with ctx', () => {
+	it('resolves a callback with the body', () => {
 		assert.deepEqual(
-			knowledgePages((ctx:{ n:string }) => [{ name: ctx.n, text: 'x' }], { n: 'Tree' }),
+			knowledgePages((body:{ n:string }) => [{ name: body.n, text: 'x' }], { n: 'Tree' }),
 			[{ name: 'Tree', text: 'x' }],
 		);
 		assert.deepEqual(knowledgePages(() => PAGES, undefined), []);

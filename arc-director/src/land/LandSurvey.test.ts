@@ -18,8 +18,6 @@ import type { LandSurveyOptions } from './LandSurvey.js';
 import { range, uniq } from '../utils/collections.js';
 import { clamp } from '../utils/numbers.js';
 
-type Ctx = { id:string };
-
 const LAND:LandSurveyOptions = {
 	seed: 3,
 	borders: { wall: { help: 'runs round its edge, with gates where roads cross' }, fence: { help: 'runs round its edge, with gates where roads cross' }, [Border.Cliff]: { help: 'is a sheer step, stairs where roads cross' } },
@@ -42,9 +40,12 @@ const ground = ([x]:Vec):{ height:number; facts:string[] } => (x >= 0 ? { height
 /** A gamemaster looking from the Player over land it may lay out. */
 async function land(save?:DirectorJSON, options = LAND) {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
+	// The gamemaster stands nowhere in the scene, and has a body all the same.
+	const find = world.find.bind(world);
+	world.find = (id) => find(id) ?? (id === 'Gamemaster' ? id : undefined);
 	// Anywhere will do: the plan's land lies past the scene's grid.
-	const craft = Object.assign(new SceneWorldbuilding<Ctx>(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', line: { stops: [Travel.All] } } } }), { getGroundFacts: ground, getGround: () => 'meadow', settle: () => undefined });
-	const director = await new ArcDirector<Ctx, string>()
+	const craft = Object.assign(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', line: { stops: [Travel.All] } } } }), { getGroundFacts: ground, getGround: () => 'meadow', settle: () => undefined });
+	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
@@ -52,8 +53,6 @@ async function land(save?:DirectorJSON, options = LAND) {
 		.withWorldbuilding(craft, { land: options })
 		.withDefaultKit({ verbs: ['say', 'wait'] })
 		.withWorld(world)
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
 		.addCharacter('Player')
 		.addGamemaster('Gamemaster', { vantage: 'Player' })
 		.connect();

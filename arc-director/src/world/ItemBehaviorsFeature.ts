@@ -146,7 +146,7 @@ const SAID = new Map([['me', 'you'], ['target', 'the target']]);
  * off its stack under a new id (`setItemState`), and the effect's later steps, its `consumes` and the consume at 0 stay
  * on it. A value that changes over time (`rate`) is worked out from the copy's stamp (`at`) whenever it is read.
  */
-export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
+export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 	public override readonly saveKey = 'itemBehaviors';
 	private readonly _behaviors = new Map<string, Checked>();
 	/** How many times each effect ran, by item type and trigger: what `times` counts. */
@@ -192,7 +192,7 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** How `item` is written, where `mind`'s kit has it and the example's verb: a staff that hurts whoever hexes with it. */
-	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		const verbs = mind.owner.activeVerbs();
 		return verbs.has('item') && verbs.find('hurt') ? { section: `item makes a kind of item that does something, as a staff that hurts whoever hexes with it:\n${showArc(ITEM_EXAMPLE, verbs, mind.arcFormat)}` } : undefined;
 	}
@@ -203,7 +203,7 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `call`'s `item`: once made, every feature hears of it, with what takes it back. */
-	private makeBy(call:RunnerCall<TCtx>):ArcResult {
+	private makeBy(call:RunnerCall<TEntity>):ArcResult {
 		const { name, like } = call.args;
 		const act = typeof like === 'string' && like && like !== name ? `made ${String(name)}, like ${like}` : `gave ${String(name)} effects`;
 		return this.reportChange(call, () => this.make(call.args as { [arg:string]:JsonValue }), { act });
@@ -247,7 +247,7 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** What `call`'s `item` makes, as {@link make} would make it; none where it would be refused. */
-	private itemOf(call:RunnerCall<TCtx>):MadeItem | undefined {
+	private itemOf(call:RunnerCall<TEntity>):MadeItem | undefined {
 		const read = this.read(call.args as { [arg:string]:JsonValue });
 		return 'checked' in read ? { name: read.name, ...read.like === undefined ? {} : { like: read.like }, behavior: read.checked.behavior } : undefined;
 	}
@@ -325,7 +325,7 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * stacked; a copy whose `remaining` reaches 0 is consumed. Refused where the game keeps no item state.
 	 * @returns The id of the changed copy.
 	 */
-	public set(holder:unknown, item:ItemRow, values:ItemState):ItemOutcome {
+	public set(holder:TEntity, item:ItemRow, values:ItemState):ItemOutcome {
 		const world = this.director.world;
 		const declared = this._behaviors.get(item.type)?.values;
 		if (!world?.setItemState || !declared) {
@@ -345,7 +345,7 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * to run, or the step is an effect's own. So an effect that uses its own item (`use(HealingDraught)`, `consumes: 0.5`)
 	 * has the game do what it does with it, and then takes its share.
 	 */
-	public override usesItem(call:RunnerCall<TCtx, Character<TCtx>>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
+	public override usesItem(call:RunnerCall<TEntity, Character<TEntity>>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
 		if (this._effectSteps.has(call.signal)) {
 			return undefined;
 		}
@@ -373,13 +373,13 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Each `verb.arg` effect of an item the step names, the bare `use` of an item it used, then each bare-verb effect of an item in hand it does not name. */
-	public override hostVerbEnded(call:RunnerCall<TCtx>, result:ArcResult):void {
+	public override hostVerbEnded(call:RunnerCall<TEntity>, result:ArcResult):void {
 		if (result.status !== 'ok' || !isByCharacter(call) || this._effectSteps.has(call.signal)) {
 			return;
 		}
-		const { runner: character, ctx, verb, args } = call;
+		const { runner: character, body, verb, args } = call;
 		const inventory = this.director.getInventory();
-		const bag = inventory?.inventoryOf(ctx);
+		const bag = inventory?.inventoryOf(body);
 		const rows = bag ? rowsOf(bag) : [];
 		const target = typeof args.target === 'string' && args.target ? args.target : typeof result.value === 'string' ? result.value : undefined;
 		const named = Object.entries(args).filter((entry):entry is [string, string] => typeof entry[1] === 'string');
@@ -428,7 +428,7 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * One that ran out unseen is consumed, and is not there. Only a watch that reads such a name has it go through what it
 	 * carries, and look around where it carries none.
 	 */
-	public override watchKernels(runner:ArcRunner<TCtx>):WatchKernels | undefined {
+	public override watchKernels(runner:ArcRunner<TEntity>):WatchKernels | undefined {
 		if (![...this._behaviors.values()].some((checked) => checked.values.size)) {
 			return undefined;
 		}
@@ -485,18 +485,18 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Deletes from `holder` the copy `itemID` of `type`, used up: any one of its type where no id is given. */
-	private useUp(holder:unknown, type:string, itemID?:string):void {
+	private useUp(holder:TEntity, type:string, itemID?:string):void {
 		settleDeal(this.director, [{ verb: 'consume', kind: TransferKind.Destroy, thing: type, ...itemID ? { itemID } : {}, from: holder }]);
 	}
 
 	/** The character `entity` is, if it is one. */
-	private characterAt(entity:unknown):Character<TCtx> | undefined {
+	private characterAt(entity:unknown):Character<TEntity> | undefined {
 		const world = this.director.world;
 		return entity === undefined ? undefined : this.director.characters().find((character) => world?.find(character.id) === entity);
 	}
 
 	/** `item`'s effect on `trigger`, run beside what `holder` does, if it has one left. */
-	private start(holder:Character<TCtx>, item:ItemRow, trigger:string, target?:string, word?:string):void {
+	private start(holder:Character<TEntity>, item:ItemRow, trigger:string, target?:string, word?:string):void {
 		const arc = this.fire(item.type, trigger);
 		if (arc) {
 			void this.run(holder, item, trigger, arc, target, word);
@@ -527,7 +527,7 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * the name the step reached it by, then means that copy for the rest of the holder's Arc
 	 * ({@link InventoryFeature.splitOff}). Once it ends `ok`, its `consumes` is taken from the copy's `remaining`.
 	 */
-	private async run(holder:Character<TCtx>, item:ItemRow, trigger:string, arc:Arc, target?:string, reachedBy?:string):Promise<ArcResult> {
+	private async run(holder:Character<TEntity>, item:ItemRow, trigger:string, arc:Arc, target?:string, reachedBy?:string):Promise<ArcResult> {
 		const aimed = target === 'me' ? holder.id : target;
 		const inventory = this.director.getInventory();
 		const rows = inventory?.rowsOf(holder.id) ?? [];
@@ -541,6 +541,9 @@ export class ItemBehaviorsFeature<TCtx = unknown> extends Feature<TCtx> {
 		const bind = (bindings:Map<string, ExprVal>):void => copies.forEach((row, name) => bindings.set(name, entityOf(this.stateNow(row.type, row.state))));
 		const entity = this.director.world?.find(holder.id);
 		const write = (name:string, values:ItemState):string | undefined => {
+			if (entity === undefined) {
+				return 'not in this scene';
+			}
 			const row = copies.get(name)!;
 			const done = this.set(entity, row, values);
 			if (!done.ok) {
@@ -674,7 +677,7 @@ function doesVerb(verb:string):string {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link ItemBehaviorsFeature}: what item types do, by type, `withItemBehaviors({ FireballScroll: { effects: {
 		 * 'use.item': { arc: 'cast(Fireball, at=target)' } } } })`. Each call adds its types, replacing one given again. Call
@@ -683,9 +686,9 @@ declare module '../director/ArcDirector.js' {
 		 * play: `withItemBehaviors({}, craft)`.
 		 */
 		withItemBehaviors(behaviors:{ readonly [type:string]:ItemBehavior }, kinds?:ItemKinds):this;
-		getItemBehaviors():ItemBehaviorsFeature<TCtx> | undefined;
+		getItemBehaviors():ItemBehaviorsFeature<TEntity> | undefined;
 	}
 }
-export function withItemBehaviors<TCtx>(this:ArcDirector<TCtx>, behaviors:{ readonly [type:string]:ItemBehavior }, kinds?:ItemKinds):ArcDirector<TCtx> {
-	return this.configureFeature(ItemBehaviorsFeature<TCtx>, () => new ItemBehaviorsFeature<TCtx>(), (feature) => feature.configure(behaviors, this.verbs, kinds));
+export function withItemBehaviors<TEntity>(this:ArcDirector<TEntity>, behaviors:{ readonly [type:string]:ItemBehavior }, kinds?:ItemKinds):ArcDirector<TEntity> {
+	return this.configureFeature(ItemBehaviorsFeature<TEntity>, () => new ItemBehaviorsFeature<TEntity>(), (feature) => feature.configure(behaviors, this.verbs, kinds));
 }

@@ -7,10 +7,8 @@ import { dummyEntity } from '../expr/natives.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import type { Inventory, ItemRow, ItemWords } from './carrying.js';
 
-type Ctx = { id:string };
-
 /** Says a row with `rust` in its state is rusty, and calls one with `name` in its state by that. */
-class Rust extends Feature<Ctx> {
+class Rust extends Feature<string> {
 	public override itemWords(row:ItemRow):ItemWords | undefined {
 		return { ...row.state?.rust ? { words: ['rusty'] } : {}, ...typeof row.state?.name === 'string' ? { name: row.state.name } : {} };
 	}
@@ -18,21 +16,18 @@ class Rust extends Feature<Ctx> {
 
 /** Mira and Bram, who carry what `bags` says, the Rust feature wording their rows. */
 async function pair(bags:{ readonly [id:string]:Inventory }) {
-	const director = await new ArcDirector<Ctx, string>()
+	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text' })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit({ verbs: ['give', 'wait'] })
-		.withWorld(OPEN_WORLD)
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
-		.withInventory((ctx) => bags[ctx.id] ?? {})
+		.withWorld({ ...OPEN_WORLD, getInventory: (id) => bags[id] ?? {} })
 		.addFeature(new Rust())
 		.addCharacter('Mira', { mind: {} })
 		.addCharacter('Bram', { mind: {} })
 		.connect();
-	const carrying = (who:string):string => String(director.senses.all.carrying({ id: who }, director.character(who)!.mind!)).split('\n')[0];
+	const carrying = (who:string):string => String(director.senses.all.carrying(who, director.character(who)!.mind!)).split('\n')[0];
 	return { director, carrying };
 }
 
@@ -80,8 +75,8 @@ describe('InventoryFeature', () => {
 
 	it('shows what another carries in sight as the one looking reads it', async () => {
 		const { director } = await pair({});
-		director.withSight({ look: (ctx) => ({ self: { id: ctx.id, point: [0, 0] }, objects: ctx.id === 'Mira' ? [{ id: 'Bram', point: [1, 0], tags: ['character'], carrying: [sword('item90'), sword('item91', true)] }] : [] }) });
-		const seen = String(director.senses.all.sight({ id: 'Mira' }, director.character('Mira')!.mind!));
+		director.withSight({ look: (id) => ({ self: { id, point: [0, 0] }, objects: id === 'Mira' ? [{ id: 'Bram', point: [1, 0], tags: ['character'], carrying: [sword('item90'), sword('item91', true)] }] : [] }) });
+		const seen = String(director.senses.all.sight('Mira', director.character('Mira')!.mind!));
 		assert.match(seen, /Bram \(carrying: Sword, Sword2 \(rusty\)\)/);
 		assert.doesNotMatch(seen, /item9/);
 	});

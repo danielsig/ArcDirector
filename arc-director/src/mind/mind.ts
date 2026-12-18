@@ -322,6 +322,8 @@ interface Thread {
 export type MindJSON = {
 	settings:MindSettings;
 	events?:HeldEventJSON[];
+	/** The events it read that still go on (`MindEvent.lasts`). */
+	ongoing?:HeldEventJSON[];
 	lastArc?:Arc;
 	lastResult?:ArcResultJSON;
 	lastTacticalTimestamp?:number;
@@ -339,9 +341,9 @@ export type MindJSON = {
 };
 
 /** What a mind thinks for: a character, or a collective. Its `voice` enacts the arcs the mind writes. */
-export type MindOwner<TCtx = unknown> = ArcRunner<TCtx> & {
+export type MindOwner<TEntity = unknown> = ArcRunner<TEntity> & {
 	/** The owner's own block of the prompt, in place of the laws. A collective lists its roster here. */
-	promptSection?(mind:Mind<TCtx>):string;
+	promptSection?(mind:Mind<TEntity>):string;
 	/** The verbs its prompt lists, when fewer than it may parse: a collective's nested ones its characters can run. */
 	promptVerbs?():VerbRegistry;
 	/** Whether others it leads are at work (a collective's units running programs), so a thought may only wait. */
@@ -349,20 +351,20 @@ export type MindOwner<TCtx = unknown> = ArcRunner<TCtx> & {
 	/** Whether it may give the same reply as last time though it heard nothing new. For a builder, the same step can be right again. */
 	readonly mayRepeat?:boolean;
 	/** A collective's characters. */
-	readonly characters?:readonly Character<TCtx>[];
+	readonly characters?:readonly Character<TEntity>[];
 };
 
 /** A {@link ThoughtEvent} before it is told whose thought it is. */
 type ThoughtEventFor = ThoughtEvent extends infer E ? E extends ThoughtEvent ? Omit<E, 'who'> : never : never;
 
 /** What the director gives a mind when it is attached: services, read live. Its settings are a layer of their own. */
-export type MindDeps<TCtx = unknown> = {
+export type MindDeps<TEntity = unknown> = {
 	/** The model it thinks with now: asked on every thought, so a model added, removed or reassigned is seen at once. */
 	thinksWith:()=>MindModel;
 	/** The director's layer of its settings (`withMind`), read live: a later change reaches it on its next thought. */
 	defaults?:MindSettings;
-	senses?:{ [name:string]:Sense<TCtx> };
-	tools?:{ [tool:string]:ToolSpec<TCtx> };
+	senses?:{ [name:string]:Sense<TEntity> };
+	tools?:{ [tool:string]:ToolSpec<TEntity> };
 	/** When the voice has an executor, `tick` runs the arc unless this is false. */
 	autoEnact?:boolean;
 	/** Each arc the moment a thought chooses it, before it runs. */
@@ -385,8 +387,8 @@ export type MindDeps<TCtx = unknown> = {
 	stir?:(id:string, levels:FeelingLevels)=>void;
 	/** Host naming policy seen from this mind: the base name for a character. Omit to use ids. */
 	seenAs?:(target:NameTarget)=>string;
-	/** The context its tools and articles look from. Default: its voice's. */
-	worldContext?:()=>TCtx | undefined;
+	/** The body its tools and articles look from. Default: its voice's. */
+	worldBody?:()=>TEntity | undefined;
 	/** Whether the character `id` has fallen (`HostWorld.hasFallen`). Omit when none ever does. */
 	hasFallen?:(id:string)=>boolean;
 	/** Whether `id` is a character of its director or a thing of its world (`HostWorld.find`), seen or not. Omit when none is. */
@@ -394,15 +396,15 @@ export type MindDeps<TCtx = unknown> = {
 	/** Whether its world says who owns what (`WorldTransfers.getOwner`), so its watches read `owner` and `owns`. Omit when it never does. */
 	canReadOwners?:()=>boolean;
 	/** Its director's features, read live: what each puts in its prompt, and the tools each gives it. */
-	features?:readonly Feature<TCtx>[];
+	features?:readonly Feature<TEntity>[];
 	/** The game's own rules for it (`withRules`), read as it thinks. */
-	rules?:(mind:Mind<TCtx>)=>string[];
+	rules?:(mind:Mind<TEntity>)=>string[];
 	/** Whether a step of its reply that failed as it ran goes back for repair (`withFailedStepRepair`). Default: every one. */
-	isFailureRepaired?:(failure:StepFailure<TCtx>)=>boolean;
+	isFailureRepaired?:(failure:StepFailure<TEntity>)=>boolean;
 	/** When its next thought goes on with its last one's conversation (`withFollowUps`). Default: after every program end, summed up when it would not fit. */
-	followUps?:FollowUpOptions<TCtx>;
+	followUps?:FollowUpOptions<TEntity>;
 	/** Whether the lookups of a thought are kept as a line of the facts they found (`withLookupFacts`). Default: every thought that looked something up. */
-	areLookupsKept?:(round:LookupRound<TCtx>)=>boolean;
+	areLookupsKept?:(round:LookupRound<TEntity>)=>boolean;
 };
 
 function asStringArray(v:unknown):string[] {
@@ -416,19 +418,19 @@ function asStringArray(v:unknown):string[] {
  * The tools every mind has, unless its kit leaves them out or it cannot use one (`offered`): its memory (`recall`) and the
  * watch language (`observe`). A director registers them first in `director.tools`.
  */
-export function mindTools<TCtx>():{ [tool:string]:ToolSpec<TCtx> } {
+export function mindTools<TEntity>():{ [tool:string]:ToolSpec<TEntity> } {
 	return {
 		recall: {
 			// A feature that knows more than memory says so (`Feature.recallDescription`): the first that does.
 			description: (mind) => internalsOf(mind).features().map((feature) => feature.recallDescription(mind)).find(Boolean)
 				?? `Search your own memory: what you know, were told, saw, or did. Query the names or keywords your goal needs (ItemA, PlaceA). If it finds nothing, ${nothingFoundThen(mind.owner.activeVerbs())}.`,
 			parameters: { type: 'object', additionalProperties: false, required: ['query'], properties: { query: { type: 'string' }, k: { type: 'number' } } },
-			handler: async (ctx, args, mind) => {
+			handler: async (body, args, mind) => {
 				// The help of the verbs its characters run that it names, memory's rows, then what each feature finds
 				// (`Feature.recalled`), its notes each a line of its own.
 				const verbs = nestedVerbHelp(mind.owner.promptVerbs?.() ?? mind.owner.activeVerbs(), String((args as { query?:unknown }).query ?? ''), ['recall']);
 				const found = await mind.memory.recall(args);
-				const more = internalsOf(mind).features().flatMap((feature) => feature.recalled(mind, args, ctx) ?? []);
+				const more = internalsOf(mind).features().flatMap((feature) => feature.recalled(mind, args, body) ?? []);
 				const rows = [...verbs, ...found, ...more.flatMap((part) => part.rows)];
 				const notes = more.flatMap((part) => (part.note ? [part.note] : []));
 				return rows.length > 0 ? [listAnswer(rows), ...notes].join('\n') : notes.join('\n') || mind.memory.nothingMore(args);
@@ -438,7 +440,7 @@ export function mindTools<TCtx>():{ [tool:string]:ToolSpec<TCtx> } {
 			description: `Evaluate a watch expression against the current world. Standing conditions belong in watches; a one-off question about now uses observe. ${NAMES_OVER_NUMBERS}`,
 			parameters: { type: 'object', additionalProperties: false, required: ['expr'], properties: { expr: { type: 'string' } } },
 			offered: (mind) => !mind.setting('hideObserve'),
-			handler: (ctx, args, mind) => mind.observe(args),
+			handler: (body, args, mind) => mind.observe(args),
 		},
 	};
 }
@@ -505,17 +507,17 @@ function withText(content:ChatMessage['content'], text:string):ChatMessage['cont
 }
 
 /** What a mind's constructor hands the director that attaches it: the director's only way into its private fields. */
-export type MindFields<TCtx> = {
+export type MindFields<TEntity> = {
 	/** Wire it to the owner it thinks for. */
-	attach(owner:MindOwner<TCtx>, deps:MindDeps<TCtx>):void;
+	attach(owner:MindOwner<TEntity>, deps:MindDeps<TEntity>):void;
 	/** Let go of it: it thinks for no one, and may think for someone else later. */
 	detach():void;
 	/** Queue an event the library already keeps by id (a line talk delivers), as {@link Mind.pushEvent} queues a host's. */
 	hold(event:HeldEvent):void;
-	/** The context its tools and articles look from: `MindDeps.worldContext`, else its voice's. */
-	worldContext():TCtx | undefined;
+	/** The body its tools and articles look from: `MindDeps.worldBody`, else its voice's. */
+	worldBody():TEntity | undefined;
 	/** Its director's features (`MindDeps.features`): what its own tools ask beside it. */
-	features():readonly Feature<TCtx>[];
+	features():readonly Feature<TEntity>[];
 	/** Game time, for the events and memories it stamps. The director stamps every tick. */
 	stamp(now:number):void;
 	/** Its voice began an arc. */
@@ -538,7 +540,7 @@ export type MindFields<TCtx> = {
 	 * Takes from `from` what character `id` knows of what that mind holds for the moment: its waiting events, recent
 	 * lines and conversation. `from` keeps what others of its still know.
 	 */
-	adopt(from:Mind<TCtx>, id:string):void;
+	adopt(from:Mind<TEntity>, id:string):void;
 };
 
 /**
@@ -553,19 +555,19 @@ export type MindFields<TCtx> = {
  * thoughts, and every memory is embedded with the director's one embedding model, so a Persona's memories stay comparable whatever
  * mind it moves to.
  */
-export class Mind<TCtx = unknown> {
+export class Mind<TEntity = unknown> {
 	/**
 	 * Its own settings: its spec's `mind`, and whatever is set on it since; saved with it. What it leaves unset comes from
 	 * its director's (`withMind`), else the library's. Read one with {@link setting}.
 	 */
 	public readonly settings:MindSettings;
 	/** What its director gave it when it attached: its model, settings layer, senses, tools, queue and the rest. */
-	private _deps:MindDeps<TCtx> = {
+	private _deps:MindDeps<TEntity> = {
 		thinksWith: () => {
 			throw new Error('ArcDirector: this mind thinks for no one yet');
 		},
 	};
-	private _owner:MindOwner<TCtx> | undefined;
+	private _owner:MindOwner<TEntity> | undefined;
 	/** The owner's id, kept after a detach so a thought still finishing can clean up after itself. */
 	private _id = '';
 	/** Who the thought under way began for. */
@@ -581,8 +583,10 @@ export class Mind<TCtx = unknown> {
 	public lastStrategicTimestamp = 0;
 	private _now = 0;
 	private readonly _pendingEvents:HeldEvent[] = [];
+	/** Events it has read that go on (`MindEvent.lasts`): in `events` till they end. */
+	private readonly _ongoing:HeldEvent[] = [];
 	/** What it remembers and what was said: recent lines, the conversation, and its persona's long-term memory. */
-	public readonly memory:MindMemory<TCtx>;
+	public readonly memory:MindMemory<TEntity>;
 	private _pendingAbout:string | undefined;
 	/** Last accepted model reply, trimmed. A repeat of this is warned, not enacted. */
 	private _lastEmit = '';
@@ -607,7 +611,7 @@ export class Mind<TCtx = unknown> {
 	/** Where the thought under way hands its reply's steps as they are written, while its voice enacts what it writes. */
 	private _stream:ReturnType<ArcRunner['stream']> | undefined;
 	/** Set while the thought under way can send its reply back: takes a step of it that failed as it ran, to repair. */
-	private _takeFailure:((failure:StepFailure<TCtx>)=>boolean) | undefined;
+	private _takeFailure:((failure:StepFailure<TEntity>)=>boolean) | undefined;
 	/** The failures the thought under way took back: its program ending on one wakes no other thought. */
 	private _takenBack:ArcResult[] = [];
 	/** Its last thought's conversation, its reply last: what a follow-up goes on with. */
@@ -642,7 +646,7 @@ export class Mind<TCtx = unknown> {
 				this._owner = undefined;
 			},
 			hold: (event) => this.hold(event),
-			worldContext: () => this.worldContext(),
+			worldBody: () => this.worldBody(),
 			features: () => this._deps.features ?? [],
 			stamp: (now) => {
 				this._now = now;
@@ -657,11 +661,11 @@ export class Mind<TCtx = unknown> {
 			ingestLawResult: (law, result) => this.ingestLawResult(law, result),
 			sighted: (clauses, seen) => this.memory.sighted(clauses, seen),
 			adopt: (from, id) => this.adopt(from, id),
-		} satisfies MindFields<TCtx>);
+		} satisfies MindFields<TEntity>);
 	}
 
-	private worldContext():TCtx | undefined {
-		return this._deps.worldContext ? this._deps.worldContext() : this.voice.context();
+	private worldBody():TEntity | undefined {
+		return this._deps.worldBody ? this._deps.worldBody() : this.voice.body;
 	}
 
 	/** The model it thinks with now, as its director has it: the one its `model` setting names, else the default. */
@@ -681,7 +685,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** The character or collective this mind thinks for. */
-	public get owner():MindOwner<TCtx> {
+	public get owner():MindOwner<TEntity> {
 		if (!this._owner) {
 			throw new Error('ArcDirector: this mind thinks for no one yet');
 		}
@@ -703,7 +707,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** The runner that enacts this mind's arcs: the character itself, or a collective's commander. */
-	public get voice():ArcRunner<TCtx> {
+	public get voice():ArcRunner<TEntity> {
 		return this.owner.voice;
 	}
 
@@ -735,12 +739,12 @@ export class Mind<TCtx = unknown> {
 		return this.owner.currentKit.tools;
 	}
 
-	private filterTools(tools:{ [tool:string]:ToolSpec<TCtx> }):{ [tool:string]:ToolSpec<TCtx> } {
+	private filterTools(tools:{ [tool:string]:ToolSpec<TEntity> }):{ [tool:string]:ToolSpec<TEntity> } {
 		const list = this.toolsAllowed();
 		if (list === undefined) {
 			return Object.fromEntries(Object.entries(tools).filter(([, spec]) => !spec.isOptIn));
 		}
-		const next:{ [tool:string]:ToolSpec<TCtx> } = {};
+		const next:{ [tool:string]:ToolSpec<TEntity> } = {};
 		for (const name of list) {
 			if (tools[name]) {
 				next[name] = tools[name];
@@ -791,6 +795,9 @@ export class Mind<TCtx = unknown> {
 		if (same >= 0) {
 			pending.splice(same, 1);
 		}
+		if (event.key !== undefined) {
+			this._ongoing.splice(0, Infinity, ...this._ongoing.filter((e) => e.key !== event.key));
+		}
 		const held = { ...event, timestamp: event.timestamp ?? this._now };
 		pending.push(held);
 		const kin = event.cap === undefined ? [] : pending.filter((e) => e.kind === event.kind);
@@ -804,23 +811,43 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** See {@link MindFields.adopt}. A waiting event it takes wakes it as it would have woken `from`. */
-	private adopt(from:Mind<TCtx>, id:string):void {
+	private adopt(from:Mind<TEntity>, id:string):void {
 		const { taken, left } = takeOut(from._pendingEvents, id);
 		from._pendingEvents.splice(0, Infinity, ...left);
 		taken.forEach((event) => this.hold(event));
+		const going = takeOut(from._ongoing, id);
+		from._ongoing.splice(0, Infinity, ...going.left);
+		this._ongoing.push(...going.taken);
 		internalsOf(this.memory).adopt(from.memory, id);
 	}
 
-	/** The events waiting for the next thought, as this mind reads them now. */
+	/** The events waiting for the next thought, and those it read that still go on, as this mind reads them now. */
 	public events():(MindEvent & { text:string })[] {
-		return this._pendingEvents.map((e) => this.render(e));
+		return [...this._pendingEvents, ...this._ongoing.filter((e) => this.goesOn(e))].map((e) => this.render(e));
+	}
+
+	/** Whether `event` goes on now (`MindEvent.lasts`). */
+	private goesOn(event:HeldEvent):boolean {
+		return event.lasts !== undefined && (event.timestamp ?? this._now) + event.lasts > this._now;
+	}
+
+	/** Ends the events it holds that `isOver` picks, as it reads them: one not read yet is read once, then goes. */
+	public endEvents(isOver:(event:MindEvent & { text:string })=>boolean):void {
+		for (const event of [...this._pendingEvents, ...this._ongoing]) {
+			if (event.lasts !== undefined && isOver(this.render(event))) {
+				event.lasts = Math.max(0, this._now - (event.timestamp ?? this._now));
+			}
+		}
+		this._ongoing.splice(0, Infinity, ...this._ongoing.filter((e) => this.goesOn(e)));
 	}
 
 	/** `event` as this mind reads it now: its text and its `who` tags in its names. */
 	private render(event:HeldEvent):MindEvent & { text:string } {
 		const { who, turn, ...rest } = event;
 		const text = showInPerson(event.text, (id) => this.isSelf(id), (id) => this.nameOf(id));
-		return { ...rest, ...turn ? { turn: { ...turn, text: namingText(turn.text) } } : {}, text, tags: who.length ? mergeTags(event.tags, who.map((id) => this.nameOf(id))) : event.tags };
+		// Where it is, by id or point: where its first `who` is, where it says nothing.
+		const at = event.at ?? who[0];
+		return { ...rest, ...turn ? { turn: { ...turn, text: namingText(turn.text) } } : {}, text, tags: who.length ? mergeTags(event.tags, who.map((id) => this.nameOf(id))) : event.tags, ...at === undefined ? {} : { at } };
 	}
 
 	/** Who knows what only this mind did or decided: its voice, which writes its notes, then its owner (one id for a character's own mind). */
@@ -1001,6 +1028,7 @@ export class Mind<TCtx = unknown> {
 	 */
 	public forgetRestingOn(fact:RestsOn):void {
 		this._pendingEvents.splice(0, Infinity, ...this._pendingEvents.filter((event) => !restsOnFact(event, fact)));
+		this._ongoing.splice(0, Infinity, ...this._ongoing.filter((event) => !restsOnFact(event, fact)));
 		if (this.lastResult && restsOnFact(this.lastResult, fact)) {
 			this.lastResult = undefined;
 		}
@@ -1101,8 +1129,10 @@ export class Mind<TCtx = unknown> {
 			this.lastTacticalTimestamp = this._now;
 			this.capturePrevMe();
 			// Only what this thought read. Events that came in while the model answered (a gift, a reply) wait for the next one.
-			const unread = this._pendingEvents.filter((event) => !internalsOf(this.memory).absorbed(event));
+			const [read, unread] = partition(this._pendingEvents, (event) => internalsOf(this.memory).absorbed(event));
 			this._pendingEvents.splice(0, Infinity, ...unread);
+			// What it read and goes on stays in its `events`; what has ended goes.
+			this._ongoing.splice(0, Infinity, ...[...this._ongoing, ...read].filter((event) => this.goesOn(event)));
 			internalsOf(this.memory).commitSeen();
 		}
 		catch (err) {
@@ -1301,7 +1331,8 @@ export class Mind<TCtx = unknown> {
 	public toJSON():MindJSON {
 		return {
 			settings: { ...this.settings },
-			events: this._pendingEvents.map((e) => ({ ...e, tags: e.tags ? [...e.tags] : undefined })),
+			events: this._pendingEvents.map(eventToJSON),
+			ongoing: this._ongoing.filter((e) => this.goesOn(e)).map(eventToJSON),
 			lastArc: this.lastArc,
 			lastResult: this.lastResult && resultToJSON(this.lastResult),
 			lastTacticalTimestamp: Number.isFinite(this.lastTacticalTimestamp) ? this.lastTacticalTimestamp : undefined,
@@ -1314,13 +1345,14 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** A saved mind, not yet attached to anyone. */
-	public static fromJSON<TCtx>(json:MindJSON):Mind<TCtx> {
-		const mind = new Mind<TCtx>(json.settings);
+	public static fromJSON<TEntity>(json:MindJSON):Mind<TEntity> {
+		const mind = new Mind<TEntity>(json.settings);
 		mind.lastArc = isArc(json.lastArc) ? json.lastArc : undefined;
 		mind.lastResult = json.lastResult && resultFromJSON(json.lastResult);
 		mind.lastTacticalTimestamp = json.lastTacticalTimestamp ?? Number.NEGATIVE_INFINITY;
 		mind.lastStrategicTimestamp = json.lastStrategicTimestamp ?? 0;
-		mind._pendingEvents.push(...(json.events ?? []).map(({ text, turn, ...e }) => ({ ...e, text: readTextWithIDs(text), ...turn ? { turn: { ...turn, text: readTextWithIDs(turn.text) } } : {} })));
+		mind._pendingEvents.push(...(json.events ?? []).map(eventFromJSON));
+		mind._ongoing.push(...(json.ongoing ?? []).map(eventFromJSON));
 		mind.memory.load(json);
 		mind._pendingAbout = json.thinkAbout;
 		mind._thread = isThread(json.thread) ? json.thread : undefined;
@@ -1539,14 +1571,14 @@ export class Mind<TCtx = unknown> {
 	}
 
 	private gatherSensed():{ [key:string]:unknown } {
-		const ctx = this.voice.context();
+		const body = this.voice.body;
 		const sensed:{ [key:string]:unknown } = {};
 		for (const [name, sense] of Object.entries(this._deps.senses ?? {})) {
 			if (!this.senseAllowed(name)) {
 				continue;
 			}
 			try {
-				const value = sense(ctx as TCtx, this);
+				const value = sense(body, this);
 				if (value !== undefined) {
 					sensed[name] = value;
 				}
@@ -1667,7 +1699,7 @@ export class Mind<TCtx = unknown> {
 		this._lastNamed = this._named;
 		this._named = new Set();
 		this._refused.clear();
-		const ctx = this.worldContext();
+		const body = this.worldBody();
 		this.owner.refreshKit();
 		// A repeat after new input (speech, an interruption, a nudge) can be right; without any, the model is stuck.
 		const freshInput = this.hasFreshInput();
@@ -1687,7 +1719,7 @@ export class Mind<TCtx = unknown> {
 		// What the stream began runs on whatever comes of the rest: it stays in the Arc, and only the rest is judged and goes back.
 		const fed:Arc = [];
 		/** Steps it began that failed as they ran, while it could still send them back. */
-		const failures:StepFailure<TCtx>[] = [];
+		const failures:StepFailure<TEntity>[] = [];
 		const feed = this.feeder(reader, format, fed, () => failures.length > 0);
 		const system = stablePrefix(this.voice.id, this.voice.persona.identity, this.owner.promptVerbs?.() ?? verbs, {
 			rules: this._deps.rules?.(this),
@@ -1827,7 +1859,7 @@ export class Mind<TCtx = unknown> {
 			lookupFrom ??= messages.length;
 			isKeptWhole ||= calls.some((call) => this.mergedTools()[call.name]?.isKeptWhole);
 			for (const call of calls) {
-				answers.push(await this.lookUp(call.name, call.args, ctx, chat, shown));
+				answers.push(await this.lookUp(call.name, call.args, body, chat, shown));
 			}
 			toolsLeft -= this._toolRuns > ran ? 1 : 0.5;
 			return { answers, last: toolsLeft <= 0 };
@@ -2169,7 +2201,7 @@ export class Mind<TCtx = unknown> {
 		const blocks = user.split(/\n\n+/);
 		const last = blocks.find((block) => block.startsWith(LAST_RESULT_HEAD));
 		// News told again in the same words (a judge repeats a fix) leaves its part of the prompt as it was. It is still news.
-		const news = this.events().filter((event) => event.major).map((event) => event.text.trim()).filter(Boolean);
+		const news = this._pendingEvents.filter((event) => event.major).map((event) => this.render(event).text.trim()).filter(Boolean);
 		const changed = blocks.filter((block) => block !== last && (!before.has(block) || news.some((text) => block.includes(text))));
 		const turn:ChatMessage = { role: 'user', content: followUpTurn(last, this.lastResult?.status === 'ok', changed, format) };
 		const messages:ChatMessage[] = [...thread.messages, turn];
@@ -2291,7 +2323,7 @@ export class Mind<TCtx = unknown> {
 		return Object.fromEntries(Object.entries(tools).filter(([name]) => !this._refused.has(name)).map(([name, spec]) => [name, this.parametersOf(spec)]));
 	}
 
-	private parametersOf({ parameters }:ToolSpec<TCtx>):JsonSchema {
+	private parametersOf({ parameters }:ToolSpec<TEntity>):JsonSchema {
 		return typeof parameters === 'function' ? parameters(this) : parameters;
 	}
 
@@ -2301,7 +2333,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** Every tool this mind may call now: its director's (`withTools`) it can use (`offered`), less what its kit leaves out. */
-	private mergedTools():{ [tool:string]:ToolSpec<TCtx> } {
+	private mergedTools():{ [tool:string]:ToolSpec<TEntity> } {
 		return this.filterTools(Object.fromEntries(Object.entries(this._deps.tools ?? {}).filter(([, spec]) => spec.offered?.(this) ?? true)));
 	}
 
@@ -2323,7 +2355,7 @@ export class Mind<TCtx = unknown> {
 	 * its tool for the rest of the thought (`_refused`), and a lookup within the last few. Other tools (see_map, observe)
 	 * may answer differently once the character has moved. What it shows beside its words ({@link ShownAnswer}) goes to `shown`.
 	 */
-	private async lookUp(name:string, rawArgs:string, ctx:TCtx | undefined, chat:ModelChat, shown:ChatContentPart[]):Promise<string> {
+	private async lookUp(name:string, rawArgs:string, body:TEntity | undefined, chat:ModelChat, shown:ChatContentPart[]):Promise<string> {
 		const key = `${name} ${rawArgs.replace(/\s+/g, '')}`;
 		const window = name === 'recall' ? LOOKUP_REPEAT : 0;
 		const last = this._calledOn.get(key) ?? -Infinity;
@@ -2337,7 +2369,7 @@ export class Mind<TCtx = unknown> {
 		}
 		this.showThought({ kind: 'tool', tool: name, args: rawArgs });
 		this._toolRuns += 1;
-		const result = await this.runTool(name, rawArgs, ctx, chat);
+		const result = await this.runTool(name, rawArgs, body, chat);
 		const answer = result instanceof ShownAnswer ? result.answer : result;
 		if (result instanceof ShownAnswer) {
 			shown.push(...result.content);
@@ -2345,8 +2377,8 @@ export class Mind<TCtx = unknown> {
 		return typeof answer === 'string' ? answer : JSON.stringify(answer);
 	}
 
-	private async runTool(name:string, rawArgs:string, ctx:TCtx | undefined, chat:ModelChat):Promise<unknown> {
-		if (ctx === undefined) {
+	private async runTool(name:string, rawArgs:string, body:TEntity | undefined, chat:ModelChat):Promise<unknown> {
+		if (body === undefined) {
 			return { error: 'nothing of yours is in this scene to look from' };
 		}
 		const spec = this.mergedTools()[name];
@@ -2363,7 +2395,7 @@ export class Mind<TCtx = unknown> {
 			}
 		}
 		try {
-			return await spec.handler(ctx, args, this, chat);
+			return await spec.handler(body, args, this, chat);
 		}
 		catch (err) {
 			return { error: err instanceof Error ? err.message : String(err) };
@@ -2456,7 +2488,7 @@ export class Mind<TCtx = unknown> {
 	}
 
 	/** `set_goal`, `drop_goal`, `finish_goal` or `set_identity` (who `by` is) as `by` runs it, which is how the model edits who this mind is. Undefined for any other step. */
-	private editPersona(step:Step, by:ArcRunner<TCtx>):ArcResult | undefined {
+	private editPersona(step:Step, by:ArcRunner<TEntity>):ArcResult | undefined {
 		// A goal another of its characters sets is marked as theirs, and only they finish or drop it by name.
 		const mark = by === this.voice ? '' : `[${by.id}] `;
 		if (step.verb === 'set_goal') {
@@ -2496,7 +2528,7 @@ export class Mind<TCtx = unknown> {
 	 * A mind verb that `by` runs: its voice, or another of a collective's characters, whose memories and goals
 	 * are marked as theirs. Undefined for a step the character runs itself.
 	 */
-	public async perform(step:Step, by:ArcRunner<TCtx>):Promise<ArcResult | undefined> {
+	public async perform(step:Step, by:ArcRunner<TEntity>):Promise<ArcResult | undefined> {
 		const voice = by === this.voice;
 		if (step.verb === 'think') {
 			return this.runThink(step);
@@ -2559,4 +2591,14 @@ function markStep(arc:Arc, step:Step):Arc | undefined {
 	});
 	const marked = walk(arc);
 	return found ? marked : undefined;
+}
+
+/** `event` as a save keeps it: an event that goes on till it is ended as `lasts: null`, which JSON can hold. */
+function eventToJSON(event:HeldEvent):HeldEventJSON {
+	return { ...event, tags: event.tags ? [...event.tags] : undefined, lasts: event.lasts === Infinity ? null : event.lasts } as HeldEventJSON;
+}
+
+/** A saved event, read back as {@link eventToJSON} kept it. */
+function eventFromJSON({ text, turn, lasts, ...e }:HeldEventJSON):HeldEvent {
+	return { ...e, text: readTextWithIDs(text), ...turn ? { turn: { ...turn, text: readTextWithIDs(turn.text) } } : {}, ...lasts === undefined ? {} : { lasts: lasts ?? Infinity } };
 }

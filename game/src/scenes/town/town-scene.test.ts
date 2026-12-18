@@ -8,7 +8,6 @@ import { PlayerInput } from '../../characters/PlayerInput';
 import { PlayerPilot } from '../../characters/PlayerPilot';
 import { Seated, approachSpot, overWater } from '../../characters/Seated';
 import { GameHost } from '../../director/adapter';
-import type { CharacterCtx } from '../../director/game-types';
 import { playAs, playSaved } from '../../director/play-as';
 import { isLiving } from '../../director/names';
 import { lookWorld } from '../../director/perception';
@@ -61,7 +60,7 @@ async function town({ chat = SILENT }:{ chat?:()=>Promise<never> | { content:str
 	world.reindex();
 	syncFurniture(world);
 	const host = new GameHost(world, [], [], TOWN);
-	const director = new ArcDirector<CharacterCtx, GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat });
+	const director = new ArcDirector<GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat });
 	// Its models are the fake's alone.
 	Object.assign(director, { addProvider: () => director, addLMStudio: () => director });
 	host.bind(TOWN.direct(host, host.configure(director)));
@@ -509,7 +508,7 @@ describe('the town', () => {
 
 	describe('wolves', () => {
 		/** The wolves out now, by id. */
-		const wolves = (director:ArcDirector<CharacterCtx, GameObject>):string[] => director.collective('Wolves')!.characters.map(({ id }) => id);
+		const wolves = (director:ArcDirector<GameObject>):string[] => director.collective('Wolves')!.characters.map(({ id }) => id);
 
 		it('come as one pack from a den out of sight once a hero is in the Wilds, keep east of the town\'s edge, and go home 20 s after the hero leaves', async () => {
 			const { world, host, director } = await town();

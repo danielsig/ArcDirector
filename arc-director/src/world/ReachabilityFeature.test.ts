@@ -7,15 +7,13 @@ import { Axes } from './axes.js';
 import type { HostWorld, Vec } from './world-types.js';
 import type { Worldbuilding } from './worldbuilding-types.js';
 
-type Ctx = { id:string };
-
 /** Open ground with a Hut whose walls ring [10, 0, 0], two paces out, a Chest inside, and a door on its west side while `door.open`. */
 function hutWorld(door:{ open:boolean }):HostWorld<string> {
 	const isWall = ([x, , z]:Vec):boolean => Math.max(Math.abs(x - 10), Math.abs(z)) === 2 && !(door.open && x === 8 && z === 0);
 	const at:{ [id:string]:Vec } = { Player: [0, 0, 0], Hut: [10, 0, 0], Chest: [10, 0, 1] };
 	return {
-		find: (id) => (at[id] ? id : undefined),
-		geometry: { axes: Axes.ThreeJS, getPose: (id) => ({ point: at[id as string] }) },
+		find: (id) => (at[id] || id === 'Gamemaster' ? id : undefined),
+		geometry: { axes: Axes.ThreeJS, getPose: (id) => (at[id] ? { point: at[id] } : undefined) },
 		routes: {
 			getNeighbors: ([x, y, z]) => [[x + 1, y, z], [x - 1, y, z], [x, y, z + 1], [x, y, z - 1]].filter(([nx, , nz]) => Math.abs(nx) <= 20 && Math.abs(nz) <= 20),
 			getPassage: (who, from, to) => (isWall(to) ? undefined : {}),
@@ -26,17 +24,16 @@ function hutWorld(door:{ open:boolean }):HostWorld<string> {
 }
 
 /** A gamemaster looking from the Player over the Hut, a house of 3 by 3 cells, and its room HutHall. */
-function builder(door:{ open:boolean }):{ director:ArcDirector<Ctx>; told:string[] } {
-	const host:Worldbuilding<string, Ctx> = {
+function builder(door:{ open:boolean }):{ director:ArcDirector<string>; told:string[] } {
+	const host:Worldbuilding<string> = {
 		getPlaces: () => [{ id: 'Hut', kind: 'house', width: 3, depth: 3 }],
 		getGroundPlace: (name) => (name === 'HutHall' ? { point: [10, 0, 0], width: 3, depth: 3 } : undefined),
 		getGroundPlaces: () => ['HutHall'],
 	};
-	const director = new ArcDirector<Ctx>()
+	const director = new ArcDirector<string>()
 		.withWorld(hutWorld(door))
 		.withWorldbuilding(host)
 		.withReachability()
-		.withContext((id) => ({ id }))
 		.withVerbs((v) => v.addStock())
 		.addCharacter('Player', { kit: { verbs: ['wait'] } })
 		.addGamemaster('Gamemaster', { vantage: 'Player' });

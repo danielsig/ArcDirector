@@ -16,7 +16,7 @@ import { TalkInstructions } from './talk.js';
 
 /** A character listening through `talk`, whose mind never thinks: what it was told, as its mind reads it. */
 function listener(talk:TalkFeature, id:string):{ readonly events:(MindEvent & { text:string })[] } {
-	const mind = soloCharacter({ id, talk, provider: new FakeProvider(() => ({ content: '', toolCalls: [] })), verbs: new VerbRegistry(), kit: { verbs: [] }, context: () => undefined }).mind!;
+	const mind = soloCharacter({ id, talk, provider: new FakeProvider(() => ({ content: '', toolCalls: [] })), verbs: new VerbRegistry(), kit: { verbs: [] }, body: () => undefined }).mind!;
 	return {
 		get events() {
 			return mind.events();
@@ -384,7 +384,7 @@ describe('TalkFeature muffled speech', () => {
 
 	it('keeps a muffled line in short-term memory for two thoughts, or until its speaker says another', () => {
 		const talk = new TalkFeature({ inRange: () => true, others: (speaker) => ['Guard', 'BridgeKeeper'].filter((id) => id !== speaker), heardAs: () => 'muffled' });
-		const mind = soloCharacter({ id: 'Guard', talk, provider: new FakeProvider(() => ({ content: '', toolCalls: [] })), verbs: new VerbRegistry(), kit: { verbs: [] }, context: () => undefined }).mind!;
+		const mind = soloCharacter({ id: 'Guard', talk, provider: new FakeProvider(() => ({ content: '', toolCalls: [] })), verbs: new VerbRegistry(), kit: { verbs: [] }, body: () => undefined }).mind!;
 		const caught = ():string[] => mind.memory.talkedOf().filter((line) => line.includes('catch'));
 		talk.say('BridgeKeeper', 'The bridge is down', undefined, 10);
 		internalsOf(mind.memory).absorb();
@@ -444,12 +444,11 @@ describe('TalkFeature: whom a line is to, and whom it wakes', () => {
 
 	it('wakes two facing each other close by at every line, cooldown or not', async () => {
 		const poses:{ [name:string]:{ point:number[]; facing:number[] } } = { Ann: { point: [0, 0], facing: [0, 1] }, Bo: { point: [0, 2], facing: [0, -1] }, Cy: { point: [1, 0], facing: [0, 1] } };
-		const director = await new ArcDirector<{ id:string }>()
+		const director = await new ArcDirector<string>()
 			.addFake({ chat: () => ({ content: JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say', 'wait'] })
-			.withContext((id) => ({ id }))
-			.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => poses[String(id)] } })
+			.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => poses[id] } })
 			.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bo', 'Cy'].filter((o) => o !== id), untargetedWakeCooldown: 60 })
 			.addCharacter('Ann')
 			.addCharacter('Bo', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
@@ -465,17 +464,16 @@ describe('TalkFeature: whom a line is to, and whom it wakes', () => {
 });
 
 describe('withTalk onHeard', () => {
-	type Ctx = { id:string };
+	type Body = { id:string };
 	type Heard = { id:string; text:string; clarity:string; segments:{ text:string; id?:string }[] };
 	const CHARACTERS = ['Wolf', 'Ash', 'Player', 'Cy', 'Dee'];
 	/** Wolf speaks; Ash, a mind, and Player, Cy and Dee, none, hear. Dee sees no one; Cy makes out no words. */
-	async function staged(heard?:Heard[], named?:string[]):Promise<ArcDirector<Ctx>> {
-		const director = await new ArcDirector<Ctx>()
+	async function staged(heard?:Heard[], named?:string[]):Promise<ArcDirector<Body>> {
+		const director = await new ArcDirector<Body>()
 			.addFake({ chat: () => ({ content: JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say', 'wait'] })
-			.withContext((id) => ({ id }))
-			.withKernels(({ id }) => ({ me: dummyEntity(id), others: CHARACTERS.filter((o) => o !== id).map((o) => dummyEntity(o)), items: [] }))
+			.withWorld({ find: (id) => ({ id }) })
 			.withSight({ look: ({ id }) => ({ self: { id, point: [0, 0] }, objects: id === 'Dee' ? [] : [{ id: 'Wolf', point: [3, 0], tags: ['character'] }] }) })
 			.withTalk({
 				inRange: () => true,
@@ -536,7 +534,7 @@ describe('talk instructions', () => {
 			.addFake({ chat: () => ({ content: JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say', 'wait'] })
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bo'].filter((o) => o !== id), ...instructions === undefined ? {} : { instructions } })
 			.addCharacter('Ann', { mind: QUIET })
 			.addCharacter('Bo', { mind: QUIET, talk: { instructions: TalkInstructions.Quiet } })

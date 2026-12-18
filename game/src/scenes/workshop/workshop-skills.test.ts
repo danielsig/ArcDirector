@@ -1,7 +1,7 @@
 import { type Bounds, captureWorld, GameObject, restoreWorld, saveWorld, SIDE_OFFSETS, type TileCoord } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ArcDirector, arcSteps, arcToJSON, type Arc, type ArcResult, type DirectorJSON, type LandSurveyOptions, parseArc, parseArcText, showNamingText } from 'arc-director';
+import { ArcDirector, arcSteps, arcToJSON, type Arc, type ArcResult, type ArcRunner, type DirectorJSON, type LandSurveyOptions, parseArc, parseArcText, showNamingText } from 'arc-director';
 import { range, sumBy } from 'arc-director/utils';
 import { Named } from '../../engine/components';
 import { DemoWorld } from '../../engine/demo-world';
@@ -13,10 +13,8 @@ import { decodeGlyphChunk } from '../../world/decode-glyph-chunk';
 import type { GameHost } from '../../director/adapter';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
 import { PlayerInput } from '../../characters/PlayerInput';
-import { NPCInput } from '../../characters/NPCInput';
 import { emoteHost } from '../../director/emote-host';
 import { fightVerbs } from '../../director/fight-verbs';
-import type { CharacterCtx } from '../../director/game-types';
 import { gameWorld } from '../../director/game-world';
 import { findObject } from '../../director/names';
 import { DEMO_LAND } from '../../director/land-kinds';
@@ -37,22 +35,18 @@ import { tellBuilds } from './workshop-status';
  * The workshop's gamemaster on a bare meadow, with its kinds, templates and skills, and its land plan with `land`; what
  * it enacts of Arc text, and what that tells: `ok`, or why not.
  */
-async function workshop(vantage?:string, land?:LandSurveyOptions):Promise<{ director:ArcDirector<CharacterCtx, GameObject>; craft:DemoWorldbuilding; world:DemoWorld; host:GameHost; enact:(text:string)=>Promise<ArcResult>; told:(text:string)=>Promise<string> }> {
+async function workshop(vantage?:string, land?:LandSurveyOptions):Promise<{ director:ArcDirector<GameObject>; craft:DemoWorldbuilding; world:DemoWorld; host:GameHost; enact:(text:string)=>Promise<ArcResult>; told:(text:string)=>Promise<string> }> {
 	const world = new DemoWorld();
 	// The workshop's own map: a meadow ringed by woods.
 	WORKSHOP_CHUNKS.map(decodeGlyphChunk).forEach(({ chunk }) => world.terrain.register(chunk));
 	WORKSHOP.rooms?.forEach((room) => spawnRoom(world, room));
 	const host = { world, scene: WORKSHOP, hooks: {}, chat: [], speech: { enqueue: () => {} }, enactPlayer: (arc:Arc) => director.character('Player')!.enact(arc) } as unknown as GameHost;
 	const craft = new DemoWorldbuilding(host, ['apple', 'loaf', 'iron_sword'], WORKSHOP_TEMPLATES);
-	const director = new ArcDirector<CharacterCtx, GameObject>()
+	const director = new ArcDirector<GameObject>()
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withRPG(fightVerbs(host))
 		.withQuests()
 		.withDefaultKit({ verbs: ['say', 'go_to', 'wait', 'emote'] })
-		.withContext((id) => {
-			const go = findObject(world, id);
-			return go && { world, character: go, npc: go.getComponent(NPCInput)! };
-		})
 		.withEmotes(emoteHost(host))
 		.withWorld(gameWorld(host))
 		.withWorldbuilding(craft, land && { land })
@@ -482,20 +476,20 @@ describe('workshop skills', () => {
 	});
 
 	it('has each window, door and gate it puts in a wall by name: seen by the gamemaster with its wall, moved, taken out and kept with its house', async () => {
-		const { world, host, told: run } = await workshop('Player');
+		const { director, world, host, told: run } = await workshop('Player');
 		const me = addPlayer(world, 12.5);
 		const at = (id:string):[number, number] => [findObject(world, id)!.transform.position.x, findObject(world, id)!.transform.position.z];
 		const tile = (id:string):string | undefined => world.terrain.tileAtWorld(...at(id))?.def;
 		const windows = ():number => world.terrain.chunks.flatMap((c) => c.tiles).filter((t) => t.def === 'window').length;
-		const standIn = new GameObject('Gamemaster');
-		standIn.transform.localPosition = { x: 8.5, y: 0, z: 12.5 };
-		const seen = (id:string, who = standIn):string | undefined => lookWorld(who, '', host).objects.find((o) => o.id === id)?.note;
+		// The gamemaster looks from its vantage, the player; the player sees as a character.
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		const seen = (id:string):string | undefined => lookWorld(me, '', host, undefined, gamemaster).objects.find((o) => o.id === id)?.note;
 		await run('spawn(House, as=Lodge, from=Player, toward=north, distance=7, width=6, depth=5, facing=south)');
 		assert.equal(await run('spawn(Window, against=[Lodge, south]) && spawn(Window, against=[Lodge, front])'), 'ok');
 		const door = at('LodgeDoor');
 		assert.deepEqual([at('Window1'), at('Window2')].map(([x, z]) => [x - door[0], z - door[1]]).sort((a, b) => a[0]! - b[0]!), [[-1, 0], [1, 0]], 'one on each side of the door, in its wall');
 		assert.deepEqual([seen('Window1'), seen('LodgeDoor'), tile('Window1')], ['in its building\'s south wall', 'in its building\'s south wall, shut', 'window']);
-		assert.ok(!lookWorld(me, '', host).objects.some((o) => o.id === 'Window1') && seen('LodgeDoor', me) === 'shut', 'a character sees neither');
+		assert.ok(!lookWorld(me, '', host).objects.some((o) => o.id === 'Window1') && lookWorld(me, '', host).objects.find((o) => o.id === 'LodgeDoor')?.note === 'shut', 'a character sees neither');
 		assert.equal(await run('spawn(Window, against=[Lodge, south])'), 'ok');
 		assert.match(await run('spawn(Window, against=[Lodge, south])'), /Lodge has no room left for a window in its south wall: take out what is in it, or put it in another/);
 		assert.equal(await run('remove(Window3) && spawn(Window, as=Pane, against=[LodgeDoor, east])'), 'ok');
@@ -565,17 +559,12 @@ describe('workshop skills', () => {
 			return made.status === 'ok' ? 'ok' : showNamingText(made.reason ?? '');
 		};
 		const count = (def:string, of = world):number => of.terrain.chunks.flatMap((c) => c.tiles).filter((tile) => tile.def === def).length;
-		const looker = (isCharacter:boolean):GameObject => {
-			const go = new GameObject('Looker');
-			go.transform.localPosition = { x: 8.5, y: 0, z: 8.5 };
-			if (isCharacter) {
-				world.add(go);
-			}
-			return go;
-		};
-		const seen = (go:GameObject) => lookWorld(go, '', host).objects.find((o) => o.id === 'Woods');
+		const looker = new GameObject('Looker');
+		looker.transform.localPosition = { x: 8.5, y: 0, z: 8.5 };
+		world.add(looker);
+		const seen = (go:GameObject, viewer?:ArcRunner<GameObject>) => lookWorld(go, '', host, undefined, viewer).objects.find((o) => o.id === 'Woods');
 		const fresh = captureWorld(world);
-		assert.deepEqual([seen(looker(false))?.tags, seen(looker(false))?.note, seen(looker(true))], [['woods'], 'all round', undefined]);
+		assert.deepEqual([seen(looker, director.gamemaster('Gamemaster'))?.tags, seen(looker, director.gamemaster('Gamemaster'))?.note, seen(looker)], [['woods'], 'all round', undefined]);
 		const [woods, grass] = [count('forest'), count('grass')];
 		assert.match(await run('move(Woods, toward=north, distance=2)'), /Woods is the map's own and does not move: remove it, or lay other Woods/);
 		assert.match(await run('copy(Woods, as=Grove, from=Woods)'), /cannot be copied/);

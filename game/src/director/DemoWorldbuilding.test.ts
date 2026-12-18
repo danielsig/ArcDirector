@@ -14,7 +14,6 @@ import { syncFurniture } from '../kit/furniture/furniture';
 import { sceneBuildings } from '../kit/houses/buildings';
 import { Interior } from '../kit/houses/interior';
 import { DemoWorldbuilding } from './DemoWorldbuilding';
-import type { CharacterCtx } from './game-types';
 import { gameWorld } from './game-world';
 import { findObject } from './names';
 import { lookWorld } from './perception';
@@ -40,7 +39,7 @@ const EAST = [1, 0];
 
 /** A gamemaster over `craft` in `host`'s world, looking from `vantage`, with the land plan with `land`: what it enacts of Arc text. */
 function gamemaster(host:GameHost, craft:DemoWorldbuilding, vantage?:string, land?:LandSurveyOptions) {
-	const director = new ArcDirector<CharacterCtx, GameObject>().withVerbs((v) => v.addStock().addStockGamemaster()).withWorld(gameWorld(host)).withWorldbuilding(craft, land && { land }).withDials().withItemBehaviors({}, craft).addGamemaster('Gamemaster', vantage ? { vantage } : {});
+	const director = new ArcDirector<GameObject>().withVerbs((v) => v.addStock().addStockGamemaster()).withWorld(gameWorld(host)).withWorldbuilding(craft, land && { land }).withDials().withItemBehaviors({}, craft).addGamemaster('Gamemaster', vantage ? { vantage } : {});
 	return { director, run: (text:string):Promise<ArcResult> => director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs)) };
 }
 
@@ -583,7 +582,7 @@ describe('DemoWorldbuilding', () => {
 		assert.ok(findObject(world, 'Chest1') && findObject(world, 'Chest2') && findObject(world, 'Chest1') !== findObject(world, 'Chest2'));
 		assert.equal((await run('spawn(Apple, on=Chest1)')).status, 'ok');
 		assert.equal(findObject(world, 'Apple1')?.parent, findObject(world, 'Chest1'));
-		const seen = director.getWorldbuilding()!.seen({} as CharacterCtx, 'Player', [{ id: 'Apple1', point: [0, 0], tags: [] }, { id: 'Chest1', point: [0, 0], tags: [] }]);
+		const seen = director.getWorldbuilding()!.seen({} as GameObject, 'Player', [{ id: 'Apple1', point: [0, 0], tags: [] }, { id: 'Chest1', point: [0, 0], tags: [] }]);
 		assert.deepEqual([seen[0].attachedTo, seen[0].attachMode], ['Chest1', 'on'], 'sight sees it on the chest');
 		// An item put in a chest goes into its pack.
 		assert.equal((await run('spawn(Apple, in=Chest2)')).status, 'ok');
@@ -653,10 +652,13 @@ describe('DemoWorldbuilding', () => {
 	});
 
 	it('leaves a room of the scene that is all under water out of sight', () => {
-		const { world, host } = meadow();
+		const { world, host, craft } = meadow();
 		spawnRoom(world, { name: 'Ford', from: [2, 8], to: [6, 8] });
 		spawnRoom(world, { name: 'Bank', from: [2, 7], to: [6, 8] });
-		const seen = lookWorld(new GameObject('Gamemaster', 'Gamemaster'), '', host).objects.map((o) => o.id);
+		const viewer = gamemaster(host, craft).director.gamemaster('Gamemaster');
+		const spot = new GameObject('Spot', 'Spot');
+		world.add(spot);
+		const seen = lookWorld(spot, '', host, undefined, viewer).objects.map((o) => o.id);
 		assert.deepEqual([seen.includes('Ford'), seen.includes('Bank')], [false, true]);
 	});
 

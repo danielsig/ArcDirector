@@ -27,8 +27,8 @@ export interface SimTemplate {
 }
 
 /** A run on its stage: a director of its own, which the game set up as its own, on the same models. */
-export interface SimStage<TCtx = unknown> {
-	director:ArcDirector<TCtx>;
+export interface SimStage<TEntity = unknown> {
+	director:ArcDirector<TEntity>;
 	/** Plays `seconds` of game time, its minds thinking as in play. */
 	play(seconds:number):Promise<void>;
 	/** What happened on it, in a line or two, once it has played: the log tells it beside the run's measures. */
@@ -38,10 +38,10 @@ export interface SimStage<TCtx = unknown> {
 }
 
 /** The game's part of a simulation: its templates, and a fresh stage for each run. */
-export interface WorldSim<TCtx = unknown> {
+export interface WorldSim<TEntity = unknown> {
 	templates:{ readonly [template:string]:SimTemplate };
 	/** A stage of `template` set up with `setup` (what the step's `on` gave), its chance drawn from `seed`. */
-	stage(template:string, setup:unknown, seed:number):Promise<SimStage<TCtx>>;
+	stage(template:string, setup:unknown, seed:number):Promise<SimStage<TEntity>>;
 }
 
 /** The trial a step must pass before it runs. */
@@ -59,14 +59,14 @@ export interface SimMeasures {
 	readonly [measure:string]:number;
 }
 
-export interface SimulationOptions<TCtx = unknown> {
+export interface SimulationOptions<TEntity = unknown> {
 	/** The game's stages. */
-	world?:WorldSim<TCtx>;
+	world?:WorldSim<TEntity>;
 	/**
 	 * By verb: handed what a step would make (`Verbs.add`'s `makes`, else its args), the trial it must pass, or none. A step that would make nothing (refused) is not tried.
 	 * `{ forge: (sword:Sword) => ({ template: 'arena', runs: 5, setup: { red: { carrying: sword } } }) }`.
 	 */
-	on?:{ readonly [verb:string]:(made:never, call:RunnerCall<TCtx>)=>SimCall | undefined };
+	on?:{ readonly [verb:string]:(made:never, call:RunnerCall<TEntity>)=>SimCall | undefined };
 	/** By template: whether its measures pass. `{ arena: ({ red_wins, runs }) => red_wins >= 2 && red_wins <= runs - 1 }`. */
 	passes?:{ readonly [template:string]:(measures:SimMeasures)=>boolean };
 }
@@ -82,23 +82,23 @@ const RUNS = 3;
  * tried, and a trial asked again as it was asked before (its template, runs and setup) is not played again: its measures
  * stand. A judge may play them itself, as a tool ({@link judgeTool}).
  */
-export class SimulationFeature<TCtx = unknown> extends Feature<TCtx> {
+export class SimulationFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** Before the judges, which read its reports. */
 	public override readonly order = 90;
-	private _options:SimulationOptions<TCtx> = {};
+	private _options:SimulationOptions<TEntity> = {};
 	/** The measures of each trial played, by what it was asked. */
 	private readonly _played = new Map<string, SimMeasures>();
 
-	public configure(options:SimulationOptions<TCtx>):this {
+	public configure(options:SimulationOptions<TEntity>):this {
 		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
 
-	public override isReviewed(mind:Mind<TCtx>, step:Step):boolean {
+	public override isReviewed(mind:Mind<TEntity>, step:Step):boolean {
 		return this._options.world !== undefined && this._options.on?.[step.verb] !== undefined;
 	}
 
-	public override async review(reply:HeldReply<TCtx>):Promise<readonly Rejected[]> {
+	public override async review(reply:HeldReply<TEntity>):Promise<readonly Rejected[]> {
 		const rejected:Rejected[] = [];
 		for (const part of reply.parts) {
 			const failed = await this.trialOf(reply, part);
@@ -110,7 +110,7 @@ export class SimulationFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Why `part` fails its trials, or nothing; a report of each it passes goes to `reply`'s notes. */
-	private async trialOf(reply:HeldReply<TCtx>, part:Arc):Promise<string | undefined> {
+	private async trialOf(reply:HeldReply<TEntity>, part:Arc):Promise<string | undefined> {
 		for (const step of arcSteps(part)) {
 			const trial = await this.trial(reply.mind.voice, step, reply.signal);
 			if (trial && !trial.passed) {
@@ -124,9 +124,9 @@ export class SimulationFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `step`'s trial as `runner` would run it, played: its report, and whether it passed. None where `on` sets no trial. */
-	private async trial(runner:ArcRunner<TCtx>, step:Step, signal = new AbortController().signal):Promise<{ report:string; passed:boolean } | undefined> {
+	private async trial(runner:ArcRunner<TEntity>, step:Step, signal = new AbortController().signal):Promise<{ report:string; passed:boolean } | undefined> {
 		const on = this._options.on?.[step.verb];
-		const call = on && this._options.world && internalsOf(this.director).dispatcher.call(runner, step, this.director.contextOf(runner.id), signal);
+		const call = on && this._options.world && internalsOf(this.director).dispatcher.call(runner, step, this.director.bodyOf(runner.id), signal);
 		if (!call || 'status' in call) {
 			return undefined;
 		}
@@ -145,11 +145,11 @@ export class SimulationFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * A tool for a judge (`addGuard({ id: 'Smith', ownTools: { simulate: director.getSimulation()!.judgeTool() } })`): plays the
 	 * trials of a part of the case it judges, by number, as its runner would run it, and answers how each went.
 	 */
-	public judgeTool():JudgeToolSpec<TCtx> {
+	public judgeTool():JudgeToolSpec<TEntity> {
 		return {
 			description: 'Plays a part in the trial stages of the game and says how it went.',
 			parameters: { type: 'object', additionalProperties: false, required: ['part'], properties: { part: { type: 'number' } } },
-			handler: async (ctx, args, mind, chat, ask) => {
+			handler: async (body, args, mind, chat, ask) => {
 				const part = ask.parts?.[Number(isRecord(args) ? args.part : undefined) - 1];
 				if (!part) {
 					return { error: 'no such part' };
@@ -219,15 +219,15 @@ function counted(value:ExprVal):number {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link SimulationFeature}: each step of a verb in `on` is tried in the game's stages before it runs, and runs only
 		 * if its template `passes`. A second call reconfigures it.
 		 */
-		withSimulation(options:SimulationOptions<TCtx>):this;
-		getSimulation():SimulationFeature<TCtx> | undefined;
+		withSimulation(options:SimulationOptions<TEntity>):this;
+		getSimulation():SimulationFeature<TEntity> | undefined;
 	}
 }
-export function withSimulation<TCtx>(this:ArcDirector<TCtx>, options:SimulationOptions<TCtx>):ArcDirector<TCtx> {
-	return this.configureFeature(SimulationFeature<TCtx>, () => new SimulationFeature<TCtx>(), (simulation) => simulation.configure(options));
+export function withSimulation<TEntity>(this:ArcDirector<TEntity>, options:SimulationOptions<TEntity>):ArcDirector<TEntity> {
+	return this.configureFeature(SimulationFeature<TEntity>, () => new SimulationFeature<TEntity>(), (simulation) => simulation.configure(options));
 }

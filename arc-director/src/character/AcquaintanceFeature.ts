@@ -8,20 +8,20 @@ import { hand } from '../internals.js';
 import { uniq } from '../utils/collections.js';
 
 /** What `withAcquaintance` takes. */
-export type AcquaintanceOptions<TCtx = unknown> = {
+export type AcquaintanceOptions<TEntity = unknown> = {
 	/**
 	 * Who know each other wholly: everyone in a circle knows everyone else in it. An entry is a character's id, a
 	 * collective's (its characters) or a tag (whoever has it): `[['Mira', 'Bram'], ['villager']]`.
 	 */
 	circles?:readonly (readonly string[])[];
 	/** What `observer` knows of `target` besides: some of it, `true` for all of it, nothing for none. */
-	knows?:(observer:NameObserver<TCtx>, target:NameTarget)=>readonly Knows[] | boolean | undefined;
+	knows?:(observer:NameObserver<TEntity>, target:NameTarget)=>readonly Knows[] | boolean | undefined;
 	/** Each time a character learns something of another in play. Adds a listener. */
 	onLearned?:(learnerID:string, ofID:string, learned:readonly Knows[])=>void;
 };
 
 /** What talk asks of acquaintance (`internalsOf`). */
-export type AcquaintanceFields<TCtx> = FeatureFields<TCtx> & {
+export type AcquaintanceFields<TEntity> = FeatureFields<TEntity> & {
 	/**
 	 * `line`, by id from a speaker's words (`book` their name book), as a listener whose book is `hears` takes it: a name
 	 * the speaker said, of one the listener cannot tell on sight, stays the word it heard (`Bram stole it`), so hearsay
@@ -47,9 +47,9 @@ export type AcquaintanceFields<TCtx> = FeatureFields<TCtx> & {
  * learns whose look that is, and a name it learns it remembers (`You learned that StrangerA is Bram.`). A real name it
  * could not tell on sight or by voice, written in a reply, is sent back. What each learned is saved in its name book.
  */
-export class AcquaintanceFeature<TCtx = unknown> extends Feature<TCtx> {
+export class AcquaintanceFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _circles:readonly (readonly string[])[] = [];
-	private _knows:AcquaintanceOptions<TCtx>['knows'];
+	private _knows:AcquaintanceOptions<TEntity>['knows'];
 	private readonly _onLearned:((learnerID:string, ofID:string, learned:readonly Knows[])=>void)[] = [];
 	/** What each knows of each by the rules ({@link ruled}), as asked this tick: naming asks it many times a frame. */
 	private readonly _ruled = new Map<string, readonly Knows[]>();
@@ -63,10 +63,10 @@ export class AcquaintanceFeature<TCtx = unknown> extends Feature<TCtx> {
 			})),
 			learning: (learnerID, book, ofID, learn) => this.learning(learnerID, book, ofID, learn),
 			introduced: (speakerID, spoken, to) => this.introduced(speakerID, spoken, to),
-		} satisfies Omit<AcquaintanceFields<TCtx>, keyof FeatureFields<TCtx>>);
+		} satisfies Omit<AcquaintanceFields<TEntity>, keyof FeatureFields<TEntity>>);
 	}
 
-	public configure({ circles, knows, onLearned }:AcquaintanceOptions<TCtx>):this {
+	public configure({ circles, knows, onLearned }:AcquaintanceOptions<TEntity>):this {
 		this._circles = circles ?? this._circles;
 		this._knows = knows ?? this._knows;
 		this._ruled.clear();
@@ -76,7 +76,7 @@ export class AcquaintanceFeature<TCtx = unknown> extends Feature<TCtx> {
 		return this;
 	}
 
-	public override runnerAdded(runner:ArcRunner<TCtx>):void {
+	public override runnerAdded(runner:ArcRunner<TEntity>):void {
 		runner.persona.names.knowsByRule = (id) => this.ruled(runner.id, id);
 		this._ruled.clear();
 	}
@@ -182,8 +182,8 @@ export class AcquaintanceFeature<TCtx = unknown> extends Feature<TCtx> {
 			return KNOWS_ALL;
 		}
 		const director = this.director;
-		const told = this._knows?.({ id: observerID, get ctx() {
-			return director.contextOf(observerID);
+		const told = this._knows?.({ id: observerID, get body() {
+			return director.bodyOf(observerID);
 		} }, { id: targetID, tags: target.tags });
 		return told === true ? KNOWS_ALL : told || [];
 	}
@@ -220,12 +220,12 @@ function escape(text:string):string {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link AcquaintanceFeature}: `withAcquaintance({ circles: [['Mira', 'Bram']] })`. */
-		withAcquaintance(options?:AcquaintanceOptions<TCtx>):this;
-		getAcquaintance():AcquaintanceFeature<TCtx> | undefined;
+		withAcquaintance(options?:AcquaintanceOptions<TEntity>):this;
+		getAcquaintance():AcquaintanceFeature<TEntity> | undefined;
 	}
 }
-export function withAcquaintance<TCtx>(this:ArcDirector<TCtx>, options:AcquaintanceOptions<TCtx> = {}):ArcDirector<TCtx> {
-	return this.configureFeature(AcquaintanceFeature<TCtx>, () => new AcquaintanceFeature<TCtx>().configure(options), (feature) => feature.configure(options));
+export function withAcquaintance<TEntity>(this:ArcDirector<TEntity>, options:AcquaintanceOptions<TEntity> = {}):ArcDirector<TEntity> {
+	return this.configureFeature(AcquaintanceFeature<TEntity>, () => new AcquaintanceFeature<TEntity>().configure(options), (feature) => feature.configure(options));
 }

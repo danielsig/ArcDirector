@@ -5,7 +5,6 @@ import { CharacterMotor } from '../../characters/CharacterMotor';
 import { Confine } from '../../characters/Confine';
 import { NPCInput } from '../../characters/NPCInput';
 import type { GameHost } from '../../director/adapter';
-import type { CharacterCtx } from '../../director/game-types';
 import { findObject, isLiving, nameList } from '../../director/names';
 import { inLineOfSight } from '../../world/path';
 import { spawnNPC } from '../../world/spawn';
@@ -66,7 +65,7 @@ const PREY = `others.filter(u => u is "enemy" && isInside(u, ${WILDS}))`;
  * The pack: no voice and no thoughts. Its one law hunts down whoever is in the Wilds, and `Confine` keeps every wolf
  * east of the town's edge, so a hero back over it is safe.
  */
-export const WOLVES:CollectiveSpec<CharacterCtx> = {
+export const WOLVES:CollectiveSpec<GameObject> = {
 	mind: { rethinkingThreshold: 0, skipMajor: true, skipStart: true, skipStrategic: true },
 	watchesWritable: false,
 	kit: { verbs: ['loop', 'attack'], tools: [] },

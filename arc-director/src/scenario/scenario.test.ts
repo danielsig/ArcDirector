@@ -10,18 +10,18 @@ import { SAY_TONES } from '../mind/talk.js';
 import { parseArcText } from '../arc/arc-parse.js';
 import { replySchema } from '../arc/schema.js';
 import { validateArc } from '../arc/validate.js';
-import { idleScenario, playScenario, type Scenario, type SceneCtx } from './play.js';
+import { idleScenario, playScenario, type Scenario } from './play.js';
 import type { SceneSpot } from './scene-world.js';
 
 /** A model on its own server, writing Arc text; it can see, so `see_map` is offered. `chat` answers each request. */
-function model(chat:(req:ChatRequest)=>string):(director:ArcDirector<SceneCtx>)=>unknown {
+function model(chat:(req:ChatRequest)=>string):(director:ArcDirector<string>)=>unknown {
 	return (director) => director
 		.withMind({ arcFormat: 'text' })
 		.addFake({ chat: (req) => ({ content: chat(req), toolCalls: [] }), vision: true, models: { main: { id: 'fake' } } });
 }
 
 /** A model that writes `arcs` in turn, one a thought, the last again after; a request that is no thought gets `OK`. */
-function scripted(arcs:string | string[]):(director:ArcDirector<SceneCtx>)=>unknown {
+function scripted(arcs:string | string[]):(director:ArcDirector<string>)=>unknown {
 	const list = [arcs].flat();
 	let thoughts = 0;
 	return model((req) => (req.thread ? list[Math.min(thoughts++, list.length - 1)] : 'OK'));

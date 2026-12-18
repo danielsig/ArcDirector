@@ -5,13 +5,11 @@ import { parseArc } from '../arc/wire.js';
 import { ArcDirector } from '../index.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 
-type Ctx = { id:string };
-
-function director():ArcDirector<Ctx> {
-	return new ArcDirector<Ctx>().addFake().withWorld(OPEN_WORLD).withContext((id) => ({ id }));
+function director():ArcDirector<string> {
+	return new ArcDirector<string>().addFake().withWorld(OPEN_WORLD);
 }
 
-function verbsOf(d:ArcDirector<Ctx>, id:string):string[] {
+function verbsOf(d:ArcDirector<string>, id:string):string[] {
 	return d.character(id)!.activeVerbs().list().map((verb) => verb.name);
 }
 

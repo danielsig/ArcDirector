@@ -2,21 +2,21 @@ import { RESERVED_TAGS, type Vec } from '../world/world-types.js';
 import { rightOf, toLocal, type Axes } from '../world/axes.js';
 import { add, distance as pointDistance, dot, sub } from '../world/vec.js';
 import { defaultLandmarkTier, groundAndFigure } from './ground.js';
-import { claimedOf, basicPluralize, builtinStringifiers } from './stringifiers.js';
+import { basicPluralize, detailRows, detailsOf, groupersOf, groupText, RELATIONS, Wording, type Detail } from './stringifiers.js';
 import { builtinLodLayers } from './lod.js';
-import { itemText } from './carrying.js';
 import { Bearing, BearingMode } from './perception-types.js';
 import type {
 	Sighting,
 	SightOpts,
 	LodCtx,
-	RelationshipHit,
+	LodLayer,
 	SeenObject,
 	Sight,
 	SightClause,
-	StringifyCtx,
+	SeenGroup,
+	GrouperCtx,
 } from './perception-types.js';
-import { maxBy, sortBy, uniq } from '../utils/collections.js';
+import { getOrAdd, maxBy, sortBy, uniq } from '../utils/collections.js';
 import { clamp } from '../utils/numbers.js';
 
 const EPS = 0.5;
@@ -36,12 +36,13 @@ export type SightField = number | SightRange;
 export const DEFAULT_SIGHT_RANGE:SightRange = { clear: 20, dim: 35, vague: 50 };
 
 export const DEFAULT_SIGHT:Required<Pick<SightOpts,
-	'unitName' | 'closeness' | 'farDistance' | 'clusterFactor'
+	'unitName' | 'closeness' | 'farDistance' | 'clusterFactor' | 'nearWithin'
 >> = {
 	unitName: 'pace',
 	closeness: 2,
 	farDistance: 12,
 	clusterFactor: 1.2,
+	nearWithin: 6,
 };
 
 /** How clearly a thing is made out, by its {@link SeenObject.clarity}: all of it, its name only, what it seems to be, or nothing. */
@@ -81,20 +82,21 @@ export function vagueKind(obj:Pick<SeenObject, 'kind'>, character:boolean):strin
 }
 
 /**
- * `obj` as its tier shows it: clear, whole; dim, without its health, what it does or carries (the host's `note`, why it is dim,
- * stays); vague, not even its name, only its kind ({@link vagueKind}; sight letters it, `FigureA`).
+ * `obj` as its tier shows it: clear, whole; dim, without the details `details` (over `DETAILS`) keep from what is dim
+ * (its health, what it does or carries; the host's `note`, why it is dim, stays); vague, not even its name, only its
+ * kind ({@link vagueKind}; sight letters it, `FigureA`).
  */
-export function asMadeOut(obj:SeenObject, character:boolean):SeenObject {
+export function asMadeOut(obj:SeenObject, character:boolean, details?:{ readonly [detail:string]:Detail }):SeenObject {
 	const tier = sightTier(obj.clarity);
 	if (tier === 'clear' || obj.always) {
 		return obj;
 	}
 	const shown:SeenObject = { ...obj };
-	delete shown.hp;
-	delete shown.maxHP;
-	delete shown.doing;
-	delete shown.looks;
-	delete shown.carrying;
+	for (const detail of Object.values(detailRows(details))) {
+		for (const field of detail.dim ? [] : detail.fields ?? []) {
+			delete shown[field];
+		}
+	}
 	if (tier === 'dim') {
 		return shown;
 	}
@@ -291,7 +293,7 @@ function leftoverRank(obj:SeenObject):number {
 
 function lodNoun(
 	obj:SeenObject,
-	opts:{ farDistance:number } & Pick<SightOpts, 'lodLayers'>,
+	opts:{ farDistance:number; lodLayers:readonly LodLayer[] },
 	me:SeenObject,
 	distance:DistFn,
 	npcID:string,
@@ -304,7 +306,7 @@ function lodNoun(
 		farDistance: opts.farDistance,
 	};
 	let text = obj.label ?? obj.id;
-	for (const layer of opts.lodLayers ?? []) {
+	for (const layer of opts.lodLayers) {
 		if (layer.enabled === false) {
 			continue;
 		}
@@ -316,29 +318,6 @@ function lodNoun(
 		}
 	}
 	return text;
-}
-
-function filterEligible(
-	s:{ enabled?:boolean; tags?:string[]; excludeTags?:string[]; maxDistance?:number },
-	objects:SeenObject[],
-	me:SeenObject,
-	distance:DistFn,
-):SeenObject[] {
-	if (s.enabled === false) {
-		return [];
-	}
-	return objects.filter((o) => {
-		if (s.tags && s.tags.length > 0 && !s.tags.some((t) => o.tags.includes(t))) {
-			return false;
-		}
-		if (s.excludeTags && s.excludeTags.some((t) => o.tags.includes(t))) {
-			return false;
-		}
-		if (s.maxDistance !== undefined && finite(distance(o, me)) > s.maxDistance) {
-			return false;
-		}
-		return true;
-	});
 }
 
 function inflectUnit(d:number, unitName:string):string {
@@ -386,20 +365,12 @@ export function bearingPhrase(bearing:Bearing):string {
 }
 
 /**
- * ` (Bram's, 4/12 hp, foe Blade, looking angry, firing, carrying: Purse)`: whose it is, health, the host's note, how it
- * looks, what it is doing and what it carries (last, its list running to the end), set apart so the name before them
- * stays the only name.
+ * ` (Bram's, 4/12 hp, foe Blade, looking angry, firing, carrying: Purse)`: what `details` tell of `obj` in sight
+ * (`DETAILS`), set apart so the name before them stays the only name.
  */
-function detailsBit(obj:SeenObject):string {
-	const details = [
-		obj.owner?.trim() ?? '',
-		obj.hp !== undefined && obj.maxHP !== undefined ? `${obj.hp}/${obj.maxHP} hp` : '',
-		obj.note?.trim() ?? '',
-		obj.looks?.trim() ?? '',
-		obj.doing?.trim() ?? '',
-		obj.carryingText || obj.carrying?.length ? `carrying: ${obj.carryingText || obj.carrying!.map(itemText).join(', ')}` : '',
-	].filter(Boolean);
-	return details.length > 0 ? ` (${details.join(', ')})` : '';
+function detailsBit(obj:SeenObject, details:{ readonly [detail:string]:Detail }):string {
+	const told = detailsOf(obj, details, Wording.Sight);
+	return told.length > 0 ? ` (${told.join(', ')})` : '';
 }
 
 function leftoverHead(
@@ -422,7 +393,8 @@ function leftoverClause(
 		closeness:number;
 		unitName:string;
 		farDistance:number;
-		lodLayers:NonNullable<SightOpts['lodLayers']>;
+		lodLayers:readonly LodLayer[];
+		details:{ readonly [detail:string]:Detail };
 		fromName?:string;
 		pluralize:(word:string)=>string;
 	},
@@ -434,7 +406,7 @@ function leftoverClause(
 		obj,
 		lodNoun(obj, opts, me, distance, npcID, bearingFn),
 		opts.pluralize,
-	) + detailsBit(obj);
+	) + detailsBit(obj, opts.details);
 	const measure = formatMeasure(
 		quantizeDistance(finite(distance(obj, me)), opts.closeness),
 		opts.unitName,
@@ -572,13 +544,19 @@ export function mergeHiveClauses(
 	return dedupIntersectingClauses(rows, objectScores);
 }
 
-export function formatSightClauses(sight:Sight, opts:SightOpts = {}):SightClause[] {
+/**
+ * What `sight` shows, as clauses: groups folded by the groupers `opts` names, then each thing left on its own. `name` gives a
+ * group's `{name}` (`TreesA`) from the id of the thing it leads to and its kind; without it, the kind.
+ */
+export function formatSightClauses(sight:Sight, opts:SightOpts = {}, name:(id:string, kind:string)=>string = (id, kind) => kind):SightClause[] {
 	const unitName = opts.unitName ?? DEFAULT_SIGHT.unitName;
 	const closeness = opts.closeness ?? DEFAULT_SIGHT.closeness;
 	const farDistance = opts.farDistance ?? DEFAULT_SIGHT.farDistance;
 	const clusterFactor = opts.clusterFactor ?? DEFAULT_SIGHT.clusterFactor;
-	const lodLayers = opts.lodLayers ?? builtinLodLayers();
-	const relationships = opts.relationships ?? builtinStringifiers();
+	const lodLayers = builtinLodLayers();
+	const nearWithin = opts.nearWithin ?? DEFAULT_SIGHT.nearWithin;
+	const groupers = groupersOf(opts.groups, opts.groupers);
+	const details = detailRows(opts.details);
 	const pluralize = opts.pluralize ?? basicPluralize;
 
 	const npcID = sight.self.id;
@@ -590,13 +568,18 @@ export function formatSightClauses(sight:Sight, opts:SightOpts = {}):SightClause
 	const whereFn = (obj:SeenObject):string => (axes ? bearingText(sight.self, obj, axes, mode) : '');
 
 	const remaining = objects.filter((o) => o.id !== npcID);
-	const stringifyCtx:StringifyCtx = {
-		self: { id: npcID },
-		closeness,
+	const nouns = new Map<SeenObject, string>();
+	const look:GrouperCtx = {
+		self: me,
+		isNear: (o) => finite(distance(o, me)) <= nearWithin,
 		clusterFactor,
 		groundAndFigure: (a, b) => groundAndFigure(a, b, (o) => finite(distance(o, me))),
-		noun: (obj) => lodNoun(obj, { farDistance, lodLayers }, me, distance, npcID, bearingFn),
-		details: detailsBit,
+		// Asked of every pair the pairs grouper weighs, each look: worked out once a thing.
+		noun: (obj) => getOrAdd(nouns, obj, () => lodNoun(obj, { farDistance, lodLayers }, me, distance, npcID, bearingFn)),
+		details: (obj) => detailsBit(obj, details),
+		relations: { ...RELATIONS, ...opts.relations },
+		measure: (point) => formatMeasure(quantizeDistance(finite(pointDistance(point, me.point)), closeness), unitName),
+		where: (point) => (axes ? bearingText(sight.self, { point }, axes, mode) : ''),
 		distance,
 		pluralize,
 	};
@@ -604,25 +587,19 @@ export function formatSightClauses(sight:Sight, opts:SightOpts = {}):SightClause
 	const hits:{ text:string; claimedIDs:string[] }[] = [];
 	let pool = remaining;
 	while (pool.length > 0) {
-		let best:{ hit:RelationshipHit; claimed:SeenObject[] } | undefined;
+		let best:{ group:SeenGroup; claimed:SeenObject[] } | undefined;
 		let bestScore = -Infinity;
-		for (const s of relationships) {
-			const eligible = filterEligible(s, pool, me, distance);
-			if (eligible.length === 0) {
+		for (const grouper of groupers) {
+			const group = grouper.group(pool, look);
+			const taken = new Set(group?.things);
+			const claimed = pool.filter((o) => taken.has(o));
+			if (!group || claimed.length === 0) {
 				continue;
 			}
-			const hit = s.stringify(eligible, stringifyCtx);
-			if (!hit || hit.unused.length === eligible.length) {
-				continue;
-			}
-			const claimed = claimedOf(eligible, hit);
-			if (claimed.length === 0) {
-				continue;
-			}
-			const value = scoreHit(s.tier, claimed, me, distance);
+			const value = scoreHit(grouper.tier, claimed, me, distance);
 			if (value > bestScore) {
 				bestScore = value;
-				best = { hit, claimed };
+				best = { group, claimed };
 			}
 		}
 		if (!best) {
@@ -630,22 +607,15 @@ export function formatSightClauses(sight:Sight, opts:SightOpts = {}):SightClause
 		}
 		const claimedSet = new Set(best.claimed);
 		const unusedFromPool = pool.filter((o) => !claimedSet.has(o));
-		if (best.hit.mode === 'utter') {
-			hits.push({
-				text: best.hit.text,
-				claimedIDs: uniqueIDs(best.claimed.flatMap(idsOf)),
-			});
-			pool = unusedFromPool;
-		}
-		else {
-			if (!best.hit.reduceTo) {
-				throw new Error(`relationship hit '${best.hit.text}' used reduce without reduceTo`);
-			}
-			pool = [...unusedFromPool, fillSeen(stampClaimed(best.hit.reduceTo, best.claimed))];
+		const text = groupText(best.group, look, name);
+		const { becomes } = best.group;
+		pool = becomes ? [...unusedFromPool, fillSeen(stampClaimed({ ...becomes, label: text }, best.claimed))] : unusedFromPool;
+		if (!becomes) {
+			hits.push({ text, claimedIDs: uniqueIDs(best.claimed.flatMap(idsOf)) });
 		}
 	}
 
-	const leftoverOpts = { closeness, unitName, farDistance, lodLayers, fromName: opts.fromName, pluralize };
+	const leftoverOpts = { closeness, unitName, farDistance, lodLayers, details, fromName: opts.fromName, pluralize };
 	const leftovers = [...pool]
 		.sort((a, b) => leftoverRank(b) - leftoverRank(a)
 			|| (b.landmarkTier ?? 0) - (a.landmarkTier ?? 0)

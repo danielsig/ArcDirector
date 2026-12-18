@@ -16,7 +16,7 @@ import { uniq } from '../utils/collections.js';
  * What a character is at, as `isBusy` and `doing` read it: `busy`, its verb, and what it is at in a kit's words where one
  * says (`gathering Wood`).
  */
-export function doingFields<TCtx>(character:Character<TCtx>):NonNullable<ExprEntity['fields']> {
+export function doingFields<TEntity>(character:Character<TEntity>):NonNullable<ExprEntity['fields']> {
 	return {
 		busy: { kind: 'bool', value: character.busy },
 		verb: { kind: 'string', value: character.verb },
@@ -26,7 +26,7 @@ export function doingFields<TCtx>(character:Character<TCtx>):NonNullable<ExprEnt
 }
 
 /** A character as its collective sees it in `units`: its tags (the collective's own shortened), and what it is at. */
-export function memberEntity<TCtx>(character:Character<TCtx>, collectiveID:string):ExprEntity {
+export function memberEntity<TEntity>(character:Character<TEntity>, collectiveID:string):ExprEntity {
 	return dummyEntity(character.id, {
 		tags: shortTags(collectiveID, character.tags),
 		fields: doingFields(character),
@@ -45,7 +45,7 @@ export function asList(entities:ExprEntity[]):ExprVal {
  * member, so a unit's own law or arc reads itself; or `as`, when the view is someone else's (its mind's, through a
  * member's eyes, is its commander's).
  */
-function collectiveKernels<TCtx>(base:CatalogInputs, collective:Collective<TCtx>, as?:Character<TCtx>):CatalogInputs {
+function collectiveKernels<TEntity>(base:CatalogInputs, collective:Collective<TEntity>, as?:Character<TEntity>):CatalogInputs {
 	const all = collective.standing;
 	const troops = collective.getFollowers();
 	const self = as ?? all.find((c) => c.id === base.me?.id);
@@ -67,7 +67,7 @@ function collectiveKernels<TCtx>(base:CatalogInputs, collective:Collective<TCtx>
 	};
 }
 
-export function buildCollectiveCatalog<TCtx>(base:CatalogInputs, collective:Collective<TCtx>, as?:Character<TCtx>):Catalog {
+export function buildCollectiveCatalog<TEntity>(base:CatalogInputs, collective:Collective<TEntity>, as?:Character<TEntity>):Catalog {
 	return buildCatalog(collectiveKernels(base, collective, as));
 }
 
@@ -90,8 +90,8 @@ export function idsInVal(value:ExprVal):string[] {
 }
 
 /** The members a `who` value names. */
-function membersFromVal<TCtx>(value:ExprVal, collective:Collective<TCtx>):Character<TCtx>[] {
-	const out:Character<TCtx>[] = [];
+function membersFromVal<TEntity>(value:ExprVal, collective:Collective<TEntity>):Character<TEntity>[] {
+	const out:Character<TEntity>[] = [];
 	for (const id of idsInVal(value)) {
 		const member = collective.character(id);
 		if (member) {
@@ -101,7 +101,7 @@ function membersFromVal<TCtx>(value:ExprVal, collective:Collective<TCtx>):Charac
 	return out;
 }
 
-export function evaluateWho<TCtx>(who:string, catalog:Catalog, collective:Collective<TCtx>):Character<TCtx>[] {
+export function evaluateWho<TEntity>(who:string, catalog:Catalog, collective:Collective<TEntity>):Character<TEntity>[] {
 	const r = evaluate(who, catalog);
 	if (r.error) {
 		return [];
@@ -123,7 +123,7 @@ export function noUnitReason(who:string, catalog:Catalog | undefined):NamingText
 }
 
 /** Whether a collective's own `law` reaches `member`: its `who` names that member. */
-export function lawMatches<TCtx>(law:Law, member:Character<TCtx>, whoCatalog:Catalog, collective:Collective<TCtx>):boolean {
+export function lawMatches<TEntity>(law:Law, member:Character<TEntity>, whoCatalog:Catalog, collective:Collective<TEntity>):boolean {
 	return evaluateWho(law.who, whoCatalog, collective).includes(member);
 }
 

@@ -12,7 +12,6 @@ import { ModelProvider } from '../director/ModelProvider.js';
 import { HttpProvider, type ModelSettings } from '../inference/http.js';
 import { lmStudioConfig } from '../inference/presets.js';
 import type { ChatRequest, ChatResponse, InferenceProvider, LoadedAs } from '../inference/provider.js';
-import type { SceneCtx } from '../scenario/play.js';
 import { playArcCase } from './arc.js';
 import { ARC_BENCH } from './cases.js';
 import { range } from '../utils/collections.js';
@@ -69,7 +68,7 @@ const cases = ARC_BENCH.filter((c) => (!args.skill || c.skill === args.skill) &&
  * The model as the game's minds think: thinking, schema arcs and repairs, sampled as its makers recommend. Not marked
  * as seeing images, as a model in the browser is not, so no thought is offered the map.
  */
-const reasoning = (link:CaseLink) => (director:ArcDirector<SceneCtx>) => director
+const reasoning = (link:CaseLink) => (director:ArcDirector<string>) => director
 	.addProvider(new ModelProvider('model', link).configure({ models: { main: { id: args.model, reasoning: true, contextLength: Number(args.context), maxParallel: parallel } } }))
 	.withMind({ arcFormat: 'schema', repairRetries: 3 });
 

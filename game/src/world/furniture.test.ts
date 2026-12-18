@@ -595,7 +595,7 @@ test('fishing again from the chair it already holds keeps it there, rod out', as
 	const go = body(world, 'Angler', seat.transform.position.x, seat.transform.position.z);
 	const seated = go.getComponent(Seated)!;
 	seated.settle(seat);
-	const result = await fishVerb({} as GameHost).handler({ ctx: { character: go, world }, verb: 'fish' } as never);
+	const result = await fishVerb({} as GameHost).handler({ body: go, verb: 'fish' } as never);
 	assert.equal(result.status, 'ok', result.reason);
 	assert.equal(seated.seatID, 'RiverChair');
 	assert.equal(seated.rod, true);

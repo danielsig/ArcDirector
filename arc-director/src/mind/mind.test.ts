@@ -16,8 +16,8 @@ import { refusedCall } from './prompt.js';
 import type { Character, CharacterJSON } from '../character/Character.js';
 
 /** A saved character, restored on its own. */
-function restore<TCtx>(of:Character<TCtx>, json:CharacterJSON, deps:Omit<SoloOptions<TCtx>, 'id'>) {
-	return soloCharacter<TCtx>({ ...deps, id: of.id }, json);
+function restore<TEntity>(of:Character<TEntity>, json:CharacterJSON, deps:Omit<SoloOptions<TEntity>, 'id'>) {
+	return soloCharacter<TEntity>({ ...deps, id: of.id }, json);
 }
 import { Axes } from '../world/axes.js';
 import type { Vec } from '../world/world-types.js';
@@ -38,11 +38,11 @@ function stockVerbs():{ verbs:VerbRegistry; kit:{ verbs:readonly string[] } } {
 	return { verbs: new VerbRegistry().addAll(STOCK_VERB_DEFS), kit: { verbs: STOCK_VERBS } };
 }
 
-type Ctx = { paragraph:string };
+type Body = { paragraph:string };
 
 /** A feature as a solo mind has it: what it puts in the prompt, and its tool. */
-function featured(feature:MapFeature<Ctx> | KnowledgeFeature<Ctx>):Pick<SoloOptions<Ctx>, 'features' | 'tools'> {
-	return { features: [feature], tools: feature instanceof MapFeature ? { see_map: feature.tool } : { recall: mindTools<Ctx>().recall } };
+function featured(feature:MapFeature<Body> | KnowledgeFeature<Body>):Pick<SoloOptions<Body>, 'features' | 'tools'> {
+	return { features: [feature], tools: feature instanceof MapFeature ? { see_map: feature.tool } : { recall: mindTools<Body>().recall } };
 }
 
 /** A canvas that draws nothing, as no platform test has one. */
@@ -58,7 +58,7 @@ function featured(feature:MapFeature<Ctx> | KnowledgeFeature<Ctx>):Pick<SoloOpti
 };
 
 /** A map about the origin, as a director's world would have it: `points` of things in the world, each a landmark; a picture unless `options` say. */
-class TestMap extends MapFeature<Ctx> {
+class TestMap extends MapFeature<Body> {
 	public draws = 0;
 
 	constructor(private readonly _points:{ readonly [name:string]:Vec } = {}, options:Partial<MapOptions> = {}, marks:Partial<Landmark> = {}) {
@@ -82,7 +82,7 @@ class TestMap extends MapFeature<Ctx> {
 }
 
 /** Talk whose world says why there is no way to each id, as a director's world does. */
-class WaysTalk extends TalkFeature<Ctx> {
+class WaysTalk extends TalkFeature<Body> {
 	constructor(sense:TalkSense, private readonly _ways:(ids:readonly string[])=>(string | undefined)[]) {
 		super(sense);
 	}
@@ -131,18 +131,18 @@ function paragraph():string {
 				x: 8,
 				z: 0,
 			}),
-			named('OakA', { tags: ['tree'], x: -1, z: -6 }),
-			named('OakB', { tags: ['tree'], x: 0, z: -6 }),
-			named('OakC', { tags: ['tree'], x: 1, z: -6 }),
-			named('OakD', { tags: ['tree'], x: 0.3, z: -5.4 }),
+			named('OakA', { tags: ['tree'], x: -1, z: -10 }),
+			named('OakB', { tags: ['tree'], x: 0, z: -10 }),
+			named('OakC', { tags: ['tree'], x: 1, z: -10 }),
+			named('OakD', { tags: ['tree'], x: 0.3, z: -9.4 }),
 		],
 	});
 }
 
-function perception():{ senses:{ [name:string]:Sense<Ctx> }; tools:{ [tool:string]:ToolSpec<Ctx> } } {
+function perception():{ senses:{ [name:string]:Sense<Body> }; tools:{ [tool:string]:ToolSpec<Body> } } {
 	return {
 		senses: {
-			environment: (ctx) => ctx.paragraph,
+			environment: (body) => body?.paragraph,
 		},
 		tools: {},
 	};
@@ -165,7 +165,7 @@ describe('Agent', () => {
 		assert.equal(scene.includes('trees'), true);
 		assert.equal(scene.includes('cluster of'), false);
 
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: {
 				role: 'Walk to named interactables. Never emit coordinates.',
@@ -174,7 +174,7 @@ describe('Agent', () => {
 			provider: new FakeProvider(goToNamedInteractable()),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: scene }),
+			body: () => ({ paragraph: scene }),
 			model: 'fake',
 		});
 		const arc = await agent.mind!.tick(1);
@@ -187,7 +187,7 @@ describe('Agent', () => {
 			provider: new FakeProvider(goToNamedInteractable()),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: scene }),
+			body: () => ({ paragraph: scene }),
 			model: 'fake',
 		});
 		assert.equal(restored.id, 'Guard');
@@ -213,14 +213,14 @@ describe('Agent', () => {
 			return goToNamedInteractable()(req);
 		}, (texts) => texts.map((t) => hashEmbed(t)));
 
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: scene }),
+			body: () => ({ paragraph: scene }),
 			// Native tool calls, as a model asked for plain JSON makes them.
 			arcFormat: 'json',
 			model: 'fake',
@@ -241,14 +241,14 @@ describe('Agent', () => {
 				toolCalls: [],
 			};
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Forager',
 			identity: { role: 'forager' },
 			goals: [{ text: 'Trade FireMushroom for SilverTrout.' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -284,17 +284,17 @@ describe('Agent', () => {
 				toolCalls: [],
 			};
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Angler',
 			identity: { role: 'angler' },
 			goals: [{ text: 'Pay Forager with SilverTrout.' }],
 			provider,
 			...stockVerbs(),
 			senses: {
-				environment: (ctx) => ctx.paragraph,
+				environment: (body) => body?.paragraph,
 			},
 			tools: {},
-			context: () => ({ paragraph: scene }),
+			body: () => ({ paragraph: scene }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -314,15 +314,15 @@ describe('Agent', () => {
 
 	it('remembers no sighting of what it could not make out, and forgets where it last saw one who has fallen', async () => {
 		let fallen = false;
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Angler',
 			identity: { role: 'angler' },
 			goals: [{ text: 'Fish.' }],
 			provider: new FakeProvider(() => ({ content: JSON.stringify({ steps: [{ verb: 'wait', seconds: 1 }] }), toolCalls: [] })),
 			...stockVerbs(),
-			senses: { environment: (ctx) => ctx.paragraph },
+			senses: { environment: (body) => body?.paragraph },
 			tools: {},
-			context: () => ({ paragraph: 'empty grass.' }),
+			body: () => ({ paragraph: 'empty grass.' }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -343,15 +343,15 @@ describe('Agent', () => {
 	});
 
 	it('recalls only what its prompt does not show, and says so when that is nothing', async () => {
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Brannoc',
 			identity: { role: 'knight' },
 			goals: [{ text: 'Win.' }],
 			provider: new FakeProvider(() => ({ content: JSON.stringify({ steps: [{ verb: 'wait', seconds: 1 }] }), toolCalls: [] })),
 			...stockVerbs(),
-			senses: { environment: (ctx) => ctx.paragraph },
+			senses: { environment: (body) => body?.paragraph },
 			tools: {},
-			context: () => ({ paragraph: 'empty grass.' }),
+			body: () => ({ paragraph: 'empty grass.' }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -368,7 +368,7 @@ describe('Agent', () => {
 
 	it('says its last result once, as Last verb result, not again among the recent lines', async () => {
 		const users:string[] = [];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Brannoc',
 			identity: { role: 'knight' },
 			goals: [{ text: 'Win.' }],
@@ -377,9 +377,9 @@ describe('Agent', () => {
 				return { content: JSON.stringify({ steps: [{ verb: 'wait', seconds: 1 }] }), toolCalls: [] };
 			}),
 			...stockVerbs(),
-			senses: { environment: (ctx) => ctx.paragraph },
+			senses: { environment: (body) => body?.paragraph },
 			tools: {},
-			context: () => ({ paragraph: 'empty grass.' }),
+			body: () => ({ paragraph: 'empty grass.' }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -416,14 +416,14 @@ describe('Agent', () => {
 				toolCalls: [],
 			};
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: scene }),
+			body: () => ({ paragraph: scene }),
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 2,
@@ -447,14 +447,14 @@ describe('Agent', () => {
 			}
 			return { content: replies[asked.length - 1]!, toolCalls: [] };
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider,
 			...stockVerbs(),
 			...perception(),
 			systemOne: () => async () => 'wait',
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 0,
 			arcFormat: 'text',
@@ -477,14 +477,14 @@ describe('Agent', () => {
 			assert.match(String(req.messages[req.messages.length - 1]?.content), /not a valid Arc/);
 			return { content: 'go_to(EastGate)', toolCalls: [] };
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: scene }),
+			body: () => ({ paragraph: scene }),
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 2,
@@ -503,14 +503,14 @@ describe('Agent', () => {
 			const content = lasts.length === 1 ? 'call:recall{query:<|"|>EastGate<|"|>}' : 'observe(hasSightline) && go_to(EastGate)';
 			return { content, toolCalls: [] };
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 2,
 			areLookupsKept: () => false,
@@ -526,14 +526,14 @@ describe('Agent', () => {
 	it('says no lookups are left to a tool written as text past them, and that observe is no watch function', async () => {
 		const seen:{ last:string; tools?:unknown }[] = [];
 		const replies = ['call:recall{query:<|"|>EastGate<|"|>}', 'call recall(query="Gate")', 'wait(until=observe(isNear(me, EastGate, 3)))', 'go_to(EastGate)'];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider: new FakeProvider((req) => ({ content: replies[seen.push({ last: chatContentText(req.messages.at(-1)?.content), tools: req.tools }) - 1], toolCalls: [] })),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			catalog: () => buildCatalog({ me: dummyEntity('me'), others: [], items: [], cache: new SampleCache() }),
 			model: 'fake',
 			toolRounds: 1,
@@ -558,14 +558,14 @@ describe('Agent', () => {
 				lasts.push(String(req.messages.at(-1)?.content ?? ''));
 				return { ...replies[lasts.length - 1] ?? { content: '' }, toolCalls: [] };
 			});
-			const agent = soloCharacter<Ctx>({
+			const agent = soloCharacter<Body>({
 				id: 'Guard',
 				identity: { role: 'guard' },
 				goals: [{ text: 'Go to EastGate' }],
 				provider,
 				...stockVerbs(),
 				...perception(),
-				context: () => ({ paragraph: paragraph() }),
+				body: () => ({ paragraph: paragraph() }),
 				model: 'fake',
 				toolRounds: 2,
 				areLookupsKept: () => false,
@@ -604,14 +604,14 @@ describe('Agent', () => {
 			}
 			return { content: same, toolCalls: [] };
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -632,7 +632,7 @@ describe('Agent', () => {
 	it('skips a rethink that would see nothing new, elapsed times aside, and counts it as done', async () => {
 		let asked = 0;
 		const ends:ThoughtEvent[] = [];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
@@ -642,7 +642,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			skipStrategic: true,
@@ -668,7 +668,7 @@ describe('Agent', () => {
 	it('starts a reply\'s first step as soon as its text closes, and the rest as it follows', async () => {
 		const ran:string[] = [];
 		let finish = ():void => undefined;
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider(async (req) => {
@@ -681,7 +681,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => {
 				ran.push(step.verb);
 				return { status: 'ok', verb: step.verb };
@@ -704,7 +704,7 @@ describe('Agent', () => {
 	it('takes a line it hears before its reply begins the Arc into the thought, up to its limit, and never once the Arc has begun', async () => {
 		const asked:ChatRequest['messages'][] = [];
 		const line = (n:number):string => `Bram says to you: "Line ${n}"`;
-		const agent:Character<Ctx> = soloCharacter<Ctx>({
+		const agent:Character<Body> = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
@@ -722,7 +722,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			skipStrategic: true,
@@ -741,7 +741,7 @@ describe('Agent', () => {
 
 	it('takes an offer made to it into the thought as it takes a line', async () => {
 		const asked:ChatRequest['messages'][] = [];
-		const agent:Character<Ctx> = soloCharacter<Ctx>({
+		const agent:Character<Body> = soloCharacter<Body>({
 			id: 'Guard',
 			provider: new FakeProvider((req) => {
 				asked.push([...req.messages]);
@@ -752,7 +752,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			skipStrategic: true,
@@ -766,7 +766,7 @@ describe('Agent', () => {
 
 	it('takes a line it hears while it looks something up into its next turn, and marks only that line read', async () => {
 		const asked:ChatRequest['messages'][] = [];
-		const agent:Character<Ctx> = soloCharacter<Ctx>({
+		const agent:Character<Body> = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
@@ -782,7 +782,7 @@ describe('Agent', () => {
 					return 1;
 				} },
 			},
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			skipStrategic: true,
@@ -806,7 +806,7 @@ describe('Agent', () => {
 			enqueue(id, force, kind);
 		};
 		let asked = 0;
-		const agent:Character<Ctx> = soloCharacter<Ctx>({
+		const agent:Character<Body> = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider(() => {
@@ -818,7 +818,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			queue,
 			model: 'fake',
 			minThoughtInterval: 0,
@@ -836,7 +836,7 @@ describe('Agent', () => {
 	it('keeps the steps a reply streamed before it called a tool, with no repairs to spare', async () => {
 		const ran:string[] = [];
 		let asked = 0;
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
@@ -850,7 +850,7 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perception(),
 			tools: { count: { description: 'Counts.', parameters: { type: 'object', properties: {} }, handler: () => 1 } },
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => {
 				ran.push(step.verb);
 				return { status: 'ok', verb: step.verb };
@@ -868,7 +868,7 @@ describe('Agent', () => {
 
 	it('answers every call of a round before it shows their maps, in order, in one message', async () => {
 		const asked:ChatRequest['messages'][] = [];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
@@ -880,7 +880,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 1,
@@ -899,7 +899,7 @@ describe('Agent', () => {
 	it('keeps a streamed step running when the rest of its reply does not read, and asks for only the rest', async () => {
 		const ran:string[] = [];
 		const asked:{ last:string; before:string }[] = [];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
@@ -910,7 +910,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => {
 				ran.push(step.verb);
 				return { status: 'ok', verb: step.verb };
@@ -930,7 +930,7 @@ describe('Agent', () => {
 
 	it('does not warn about a repeat when something new came in since the last thought', async () => {
 		let warned = false;
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
@@ -941,7 +941,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -957,7 +957,7 @@ describe('Agent', () => {
 
 	it('does not retry a bad arc when arcRetryCap is 0', async () => {
 		let calls = 0;
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
@@ -967,7 +967,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 0,
@@ -993,14 +993,14 @@ describe('Agent', () => {
 			sawToolError = true;
 			return goToNamedInteractable()(req);
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			// Native tool calls, as a model asked for plain JSON makes them.
 			arcFormat: 'json',
 			model: 'fake',
@@ -1022,13 +1022,13 @@ describe('Agent', () => {
 			results.push(String(tool.content));
 			return { content: `remember(content=Note ${results.length})`, toolCalls: [] };
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Forager',
 			identity: { role: 'forager' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			arcFormat: 'text',
@@ -1053,13 +1053,13 @@ describe('Agent', () => {
 			}
 			return { content: `remember(content=Note ${users.length})`, toolCalls: [] };
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'BridgeKeeper',
 			identity: { role: 'keeper' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			arcFormat: 'text',
@@ -1079,21 +1079,21 @@ describe('Agent', () => {
 			users.push(String(req.messages[1]?.content));
 			return { content: `remember(content=Note ${users.length})`, toolCalls: [] };
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Forager',
 			identity: { role: 'forager' },
 			goals: [{ text: 'Buy SilverTrout.' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			arcFormat: 'text',
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
-			...featured(new KnowledgeFeature<Ctx>({ pages: [{ name: 'FireMushroom', aliases: ['10 gold'], text: 'Worth 10 gold.' }] })),
+			...featured(new KnowledgeFeature<Body>({ pages: [{ name: 'FireMushroom', aliases: ['10 gold'], text: 'Worth 10 gold.' }] })),
 		});
 		agent.mind!.pushEvent({ kind: 'HeardSpeech', remember: true, text: 'BridgeKeeper says: "10 gold or items of equal value."', tags: ['speech'] });
 		await agent.mind!.tick(10);
@@ -1105,7 +1105,7 @@ describe('Agent', () => {
 	it('promises world knowledge only where the world has articles, and says plainly when recall finds nothing', async () => {
 		const think = async (pages:{ name:string; text:string }[], kit:readonly string[] = STOCK_VERBS):Promise<ChatRequest[]> => {
 			const seen:ChatRequest[] = [];
-			const agent = soloCharacter<Ctx>({
+			const agent = soloCharacter<Body>({
 				id: 'Forager',
 				identity: { role: 'forager' },
 				goals: [{ text: 'Buy SilverTrout.' }],
@@ -1116,14 +1116,14 @@ describe('Agent', () => {
 				...stockVerbs(),
 				kit: { verbs: kit },
 				...perception(),
-				context: () => ({ paragraph: paragraph() }),
+				body: () => ({ paragraph: paragraph() }),
 				model: 'fake',
 				minThoughtInterval: 0,
 				arcFormat: 'json',
 				toolRounds: 2,
 				repairRetries: 0,
 				strategicInterval: 0,
-				...featured(new KnowledgeFeature<Ctx>({ pages })),
+				...featured(new KnowledgeFeature<Body>({ pages })),
 			});
 			await agent.mind!.tick(1);
 			return seen;
@@ -1154,14 +1154,14 @@ describe('Agent', () => {
 			n += 1;
 			return { content: `remember(content=Note ${n})`, toolCalls: [] };
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Forager',
 			identity: { role: 'forager' },
 			goals: [{ text: 'Buy SilverTrout.' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			arcFormat: 'text',
@@ -1192,7 +1192,7 @@ describe('Agent', () => {
 			}
 			return goToNamedInteractable()(req);
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
@@ -1209,7 +1209,7 @@ describe('Agent', () => {
 					},
 				},
 			},
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			// Native tool calls, as a model asked for plain JSON makes them.
 			arcFormat: 'json',
 			model: 'fake',
@@ -1232,7 +1232,7 @@ describe('Agent', () => {
 			seen.push(req);
 			return seen.length <= 2 ? { content: '{"tool":"count","q":"x"}', toolCalls: [] } : goToNamedInteractable()(req);
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
@@ -1242,7 +1242,7 @@ describe('Agent', () => {
 			tools: {
 				count: { description: 'Counts.', parameters: { type: 'object', additionalProperties: false, properties: { q: { type: 'string' } } }, handler: () => 1 },
 			},
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			arcFormat: 'schema',
 			model: 'fake',
 			toolRounds: 3,
@@ -1281,14 +1281,14 @@ describe('Agent', () => {
 			assert.match(String(tool?.content), /boom failed/);
 			return goToNamedInteractable()(req);
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perceptionWithBoom,
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			// Native tool calls, as a model asked for plain JSON makes them.
 			arcFormat: 'json',
 			model: 'fake',
@@ -1303,7 +1303,7 @@ describe('Agent', () => {
 
 	it('rejects an out-of-range say arc without speaking and keeps thinking', async () => {
 		const spoke:string[] = [];
-		const talk = new TalkFeature<Ctx>({
+		const talk = new TalkFeature<Body>({
 			inRange: () => false,
 			others: () => ['Guard'],
 			onSpoke: (u) => {
@@ -1329,14 +1329,14 @@ describe('Agent', () => {
 				toolCalls: [],
 			};
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Acolyte',
 			identity: { role: 'Ask the guard.' },
 			goals: [{ text: 'Talk to Guard' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			talk,
 			toolRounds: 0,
@@ -1350,13 +1350,13 @@ describe('Agent', () => {
 	});
 
 	it('tells events from its own point of view', () => {
-		const agentOf = (id:string) => soloCharacter<Ctx>({
+		const agentOf = (id:string) => soloCharacter<Body>({
 			id,
 			identity: { role: id },
 			provider: new FakeProvider(() => ({ content: 'wait(seconds=1)', toolCalls: [] })),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 		});
 		const given = { kind: 'Given', text: (name:(id:string)=>string) => `${name('Forager')} gave FireMushroom to ${name('BridgeKeeper')}`, tags: ['give'] };
@@ -1378,14 +1378,14 @@ describe('Agent', () => {
 			users.push(String(req.messages[req.messages.length - 1]?.content ?? ''));
 			return { content: JSON.stringify({ steps: [{ verb: 'wait', seconds: 1 }] }), toolCalls: [] };
 		});
-		const agentOf = (id:string) => soloCharacter<Ctx>({
+		const agentOf = (id:string) => soloCharacter<Body>({
 			id,
 			identity: { role: id },
 			goals: [{ text: 'FireMushroom changes hands', priority: 1 }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -1426,7 +1426,7 @@ describe('Agent', () => {
 	it('puts what it carries next to an item that was talked about', async () => {
 		const users:string[] = [];
 		let carried:ReturnType<typeof dummyEntity>[] = [];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'BridgeKeeper',
 			identity: { role: 'keeper' },
 			provider: new FakeProvider((req) => {
@@ -1435,7 +1435,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			catalog: () => buildCatalog({ me: dummyEntity('me'), others: [], items: [], cache: new SampleCache(), inventory: (who) => (who.id === 'me' ? carried : []) }),
 			model: 'fake',
 			minThoughtInterval: 0,
@@ -1443,7 +1443,7 @@ describe('Agent', () => {
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
-			...featured(new KnowledgeFeature<Ctx>({ pages: [{ name: 'FireMushroom', text: 'Worth 10 gold.', item: true }, { name: 'Bridge', text: 'Raised unless lowered.' }] })),
+			...featured(new KnowledgeFeature<Body>({ pages: [{ name: 'FireMushroom', text: 'Worth 10 gold.', item: true }, { name: 'Bridge', text: 'Raised unless lowered.' }] })),
 		});
 		agent.mind!.pushEvent({ kind: 'HeardSpeech', remember: true, text: 'Forager says to you: "Here, take this FireMushroom for the Bridge."', tags: ['speech'] });
 		await agent.mind!.tick(10);
@@ -1457,7 +1457,7 @@ describe('Agent', () => {
 
 	it('waits at the end of an arc when a reply verb\'s target is still nearby', async () => {
 		let close = true;
-		const talk = new TalkFeature<Ctx>({ inRange: () => close, others: () => ['Forager'] });
+		const talk = new TalkFeature<Body>({ inRange: () => close, others: () => ['Forager'] });
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS);
 		verbs.add('heal', { args: { target: 'id' } });
 		verbs.add('attack', { args: { target: 'id' } });
@@ -1473,7 +1473,7 @@ describe('Agent', () => {
 		];
 		const waits:string[] = [];
 		let n = 0;
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'BridgeKeeper',
 			identity: { role: 'keeper' },
 			provider: new FakeProvider(() => ({ content: arcs[n++], toolCalls: [] })),
@@ -1486,7 +1486,7 @@ describe('Agent', () => {
 			verbs,
 			kit: { verbs: [...STOCK_VERBS, 'heal', 'attack'] },
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			arcFormat: 'text',
@@ -1506,7 +1506,7 @@ describe('Agent', () => {
 
 	it('does not say again what everyone it is for already heard, leaving its chain standing, and lets it reach someone new', async () => {
 		const listeners = ['Forager'];
-		const talk = new TalkFeature<Ctx>({ inRange: () => true, others: () => listeners });
+		const talk = new TalkFeature<Body>({ inRange: () => true, others: () => listeners });
 		const lines = [
 			'Excuse me? Could you repeat what you said about the bridge?',
 			'Excuse me, sir? I can lower the bridge for you, but I require ten gold or items of equal value.',
@@ -1514,14 +1514,14 @@ describe('Agent', () => {
 			'As I have stated, lowering the bridge requires ten gold or items of equal value.',
 		];
 		let n = 0;
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'BridgeKeeper',
 			identity: { role: 'keeper' },
 			provider: new FakeProvider(() => ({ content: `say(text=${lines[n++]})`, toolCalls: [] })),
 			execute: async (step) => ({ status: 'ok', verb: step.verb }),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			arcFormat: 'text',
@@ -1544,17 +1544,17 @@ describe('Agent', () => {
 	});
 
 	it('checks a say for repeats only once it has two words of five letters, and does not say one 80% said before', async () => {
-		const talk = new TalkFeature<Ctx>({ inRange: () => true, others: () => ['Forager'] });
+		const talk = new TalkFeature<Body>({ inRange: () => true, others: () => ['Forager'] });
 		const lines = ['Run north!', 'Run north, now!', 'The bridge is raised, friend.', 'Friend, the raised bridge stays.', 'Friend, the bridge is raised!', 'Bridge raised.'];
 		let n = 0;
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'BridgeKeeper',
 			identity: { role: 'keeper' },
 			provider: new FakeProvider(() => ({ content: `say(text=${lines[n++]})`, toolCalls: [] })),
 			execute: async (step) => ({ status: 'ok', verb: step.verb }),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			arcFormat: 'text',
@@ -1576,7 +1576,7 @@ describe('Agent', () => {
 		const replies = ['go_to(Angler)', 'instead { go_to(target=Angler) }', 'wait(1)', 'go_to(Angler)'];
 		const hints:string[] = [];
 		const ran:string[] = [];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Forager',
 			identity: { role: 'forager' },
 			provider: new FakeProvider((req) => {
@@ -1594,7 +1594,7 @@ describe('Agent', () => {
 			},
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			arcFormat: 'text',
@@ -1613,7 +1613,7 @@ describe('Agent', () => {
 	});
 
 	it('accepts say when the audience is already in range', async () => {
-		const talk = new TalkFeature<Ctx>({
+		const talk = new TalkFeature<Body>({
 			inRange: () => true,
 			others: () => ['Guard'],
 		});
@@ -1625,13 +1625,13 @@ describe('Agent', () => {
 				toolCalls: [],
 			};
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Acolyte',
 			identity: { role: 'Ask the guard.' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			talk,
 			toolRounds: 0,
@@ -1644,13 +1644,13 @@ describe('Agent', () => {
 	});
 
 	it('keeps who heard a line out of memory: the line is in the conversation', async () => {
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Acolyte',
 			identity: { role: 'acolyte' },
 			provider: new FakeProvider(() => ({ content: 'wait(1)', toolCalls: [] })),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			arcFormat: 'text',
 			minThoughtInterval: 0,
@@ -1676,13 +1676,13 @@ describe('Agent', () => {
 			user = String(req.messages.find((m) => m.role === 'user')?.content);
 			return { content: JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] };
 		});
-		await soloCharacter<Ctx>({
+		await soloCharacter<Body>({
 			id: 'Forager',
 			identity: { role: 'forager' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			talk,
 			toolRounds: 0,
@@ -1692,7 +1692,7 @@ describe('Agent', () => {
 	});
 
 	it('lets earshot({to}) fail closed so the model can go_to instead', async () => {
-		const talk = new TalkFeature<Ctx>({
+		const talk = new TalkFeature<Body>({
 			inRange: () => false,
 			others: () => ['Guard'],
 		});
@@ -1719,13 +1719,13 @@ describe('Agent', () => {
 				toolCalls: [],
 			};
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Acolyte',
 			identity: { role: 'Ask the guard.' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			// Native tool calls, as a model asked for plain JSON makes them.
 			arcFormat: 'json',
 			model: 'fake',
@@ -1754,14 +1754,14 @@ describe('Agent', () => {
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
 		};
-		const agent = soloCharacter<Ctx>({ id: 'Assistant', identity: { role: 'You assist Player.' }, ...deps });
+		const agent = soloCharacter<Body>({ id: 'Assistant', identity: { role: 'You assist Player.' }, ...deps });
 		agent.mind!.pushEvent({ ...heard('Player', 'Stay inside the cottage.', ['Assistant']), major: true });
 		await agent.mind!.tick(1);
 		assert.deepEqual(conversationOf(users[0]), ['Player (to you): Stay inside the cottage.']);
@@ -1782,13 +1782,13 @@ describe('Agent', () => {
 				toolCalls: [],
 			};
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'Watch.' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -1809,14 +1809,14 @@ describe('Agent', () => {
 	});
 
 	it('names its own lines Me, the listener you, and others as it knows them', async () => {
-		const talk = new TalkFeature<Ctx>({
+		const talk = new TalkFeature<Body>({
 			inRange: () => true,
 			others: (id) => id === 'BridgeKeeper' ? ['Forager'] : ['BridgeKeeper'],
 		});
 		const prompts:string[] = [];
 		const said:string[] = [];
 		let keeperCalls = 0;
-		const keeper = soloCharacter<Ctx>({
+		const keeper = soloCharacter<Body>({
 			id: 'BridgeKeeper',
 			identity: { role: 'Keeper.' },
 			provider: new FakeProvider((req) => {
@@ -1836,7 +1836,7 @@ describe('Agent', () => {
 			execute: async (step) => ({ status: 'ok', verb: step.verb }),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			talk,
 			minThoughtInterval: 0,
@@ -1844,7 +1844,7 @@ describe('Agent', () => {
 			repairRetries: 0,
 			strategicInterval: 0,
 		});
-		const forager = soloCharacter<Ctx>({
+		const forager = soloCharacter<Body>({
 			id: 'Forager',
 			identity: { role: 'Forager.' },
 			provider: new FakeProvider((req) => {
@@ -1856,7 +1856,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			talk,
 			minThoughtInterval: 0,
@@ -1880,14 +1880,14 @@ describe('Agent', () => {
 			}),
 			toolCalls: [],
 		}));
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Assistant',
 			identity: { role: 'You assist Player.', traits: ['obedient'] },
 			goals: [{ text: 'Follow Player', priority: 2 }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -1905,13 +1905,13 @@ describe('Agent', () => {
 			content: JSON.stringify({ steps: [{ verb: 'set_identity', role: 'Night watch of EastGate.', traits: ['stern'] }] }),
 			toolCalls: [],
 		}));
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Assistant',
 			identity: { role: 'You assist Player.', traits: ['obedient'] },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async () => ({ status: 'ok' }),
 			model: 'fake',
 			minThoughtInterval: 0,
@@ -1930,13 +1930,13 @@ describe('Agent', () => {
 			content: JSON.stringify({ steps: [{ verb: 'set_identity', role: 'Watch', traits: ['stern', 'watchful'] }] }),
 			toolCalls: [],
 		}));
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Assistant',
 			identity: { role: 'You assist Player.', traits: ['obedient'] },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -1954,7 +1954,7 @@ describe('Agent', () => {
 	});
 
 	it('set_identity changes the role, never the id', async () => {
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Fern',
 			identity: { role: 'Herbalist' },
 			provider: new FakeProvider(() => ({
@@ -1963,7 +1963,7 @@ describe('Agent', () => {
 			})),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -1998,14 +1998,14 @@ describe('Agent', () => {
 				toolCalls: [],
 			};
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Assistant',
 			identity: { role: 'You assist Player.' },
 			goals: [{ text: 'Follow Player', priority: 2 }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -2026,7 +2026,7 @@ describe('Agent', () => {
 
 	it('does not revise goals when skipStrategic is set, even after a major event', async () => {
 		let calls = 0;
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Angler',
 			identity: { role: 'angler' },
 			goals: [{ text: 'Buy FireMushroom, unless you already have one.', priority: 2 }],
@@ -2036,7 +2036,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -2051,8 +2051,8 @@ describe('Agent', () => {
 	});
 
 	/** An assistant whose first reply (the goal pass) is `goalReply` and whose next is a wait arc, in `arcFormat`; `seen` takes every request. */
-	function goalPass(arcFormat:'text' | 'json' | 'schema', goalReply:string, seen:ChatRequest[]):Character<Ctx> {
-		return soloCharacter<Ctx>({
+	function goalPass(arcFormat:'text' | 'json' | 'schema', goalReply:string, seen:ChatRequest[]):Character<Body> {
+		return soloCharacter<Body>({
 			id: 'Assistant',
 			identity: { role: 'You assist Player.' },
 			goals: [{ text: 'Follow Player', priority: 2 }],
@@ -2062,7 +2062,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -2156,14 +2156,14 @@ describe('Agent', () => {
 			grepped = String(tool?.content ?? '');
 			return goToNamedInteractable()(req);
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Find the forest' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			// Native tool calls, as a model asked for plain JSON makes them.
 			arcFormat: 'json',
 			model: 'fake',
@@ -2171,7 +2171,7 @@ describe('Agent', () => {
 			toolRounds: 1,
 			repairRetries: 0,
 			strategicInterval: 0,
-			...featured(new KnowledgeFeature<Ctx>({ pages: [{
+			...featured(new KnowledgeFeature<Body>({ pages: [{
 				name: 'Tree',
 				aliases: ['trees'],
 				text: 'Landmark type. Many; not reachable with go_to.',
@@ -2196,13 +2196,13 @@ describe('Agent', () => {
 			provider: capture,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 0,
 		};
-		await soloCharacter<Ctx>({ ...base, vision: true }).mind!.tick(1);
-		await soloCharacter<Ctx>({
+		await soloCharacter<Body>({ ...base, vision: true }).mind!.tick(1);
+		await soloCharacter<Body>({
 			...base,
 			...featured(new TestMap()),
 			vision: false,
@@ -2220,7 +2220,7 @@ describe('Agent', () => {
 			return { content: '{"steps":[{"verb":"wait"}]}', toolCalls: [] };
 		});
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS);
-		await soloCharacter<Ctx>({
+		await soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Look around' }],
@@ -2228,7 +2228,7 @@ describe('Agent', () => {
 			verbs,
 			kit: { verbs: ['wait'] },
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			// Native tool calls, as a model asked for plain JSON makes them.
 			arcFormat: 'json',
 			model: 'fake',
@@ -2243,7 +2243,7 @@ describe('Agent', () => {
 			description = req.tools?.find((tool) => tool.name === 'see_map')?.description ?? '';
 			return { content: '{"steps":[{"verb":"wait"}]}', toolCalls: [] };
 		});
-		await soloCharacter<Ctx>({
+		await soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Look around' }],
@@ -2251,7 +2251,7 @@ describe('Agent', () => {
 			verbs,
 			kit: { verbs: ['wait', 'wander'] },
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			arcFormat: 'json',
 			model: 'fake',
 			toolRounds: 1,
@@ -2293,14 +2293,14 @@ describe('Agent', () => {
 			}
 			return goToNamedInteractable()(req);
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			// Native tool calls, as a model asked for plain JSON makes them.
 			arcFormat: 'json',
 			model: 'fake',
@@ -2327,14 +2327,14 @@ describe('Agent', () => {
 			shown = req.messages.map((m) => chatContentText(m.content)).join('\n');
 			return goToNamedInteractable()(req);
 		});
-		await soloCharacter<Ctx>({
+		await soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			arcFormat: 'json',
 			model: 'fake',
 			toolRounds: 1,
@@ -2363,14 +2363,14 @@ describe('Agent', () => {
 			return goToNamedInteractable()(req);
 		});
 		const draw = ():MapDrawing => ({ colors: [[0x3d6e34, 0x3a6a8a]], from: [1, 1], to: [3, 2], landmarks: [], kinds: { [0x3d6e34]: 'grass', [0x3a6a8a]: 'water' } });
-		await soloCharacter<Ctx>({
+		await soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			arcFormat: 'json',
 			model: 'fake',
 			toolRounds: 1,
@@ -2400,14 +2400,14 @@ describe('Agent', () => {
 				return id === 'Meadow' ? [{ box: { x: 1, y: 1, width: 14, height: 14 }, isBox: true }] : [];
 			}
 		}
-		await soloCharacter<Ctx>({
+		await soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			arcFormat: 'json',
 			model: 'fake',
 			toolRounds: 1,
@@ -2434,14 +2434,14 @@ describe('Agent', () => {
 		// A wall bent round a corner: its middle lies on the grass inside the bend.
 		const [W, G] = [0x7a7a7a, 0x3d6e34];
 		const draw = ():MapDrawing => ({ colors: [[W, W, W], [G, G, W], [G, G, W]], from: [0, 0], to: [3, 3], landmarks: [{ id: 'BentWall', symbol: 'W', kind: 'wall', spots: [[0.5, 0.5], [2.5, 2.5]] }], kinds: { [W]: 'wall', [G]: 'grass' } });
-		await soloCharacter<Ctx>({
+		await soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			arcFormat: 'json',
 			model: 'fake',
 			toolRounds: 1,
@@ -2458,7 +2458,7 @@ describe('Agent', () => {
 		const [W, G] = [0x7a7a7a, 0x3d6e34];
 		const draw = ():MapDrawing => ({ colors: [[W, W, W], [G, G, W], [G, G, W]], from: [0, 0], to: [3, 3], landmarks: [{ id: 'BentWall', symbol: 'W', kind: 'wall', spots: [[0.5, 0.5], [2.5, 2.5]], line: [[0.5, 0.5], [2.5, 0.5], [2.5, 2.5]] }], kinds: { [W]: 'wall', [G]: 'grass' } });
 		const map = new TestMap({ Guard: [0, 0], BentWall: [1.5, 1.5] }, { form: MapForm.SVG, draw });
-		const mind = soloCharacter<Ctx>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(goToNamedInteractable()), ...stockVerbs(), context: () => ({ paragraph: paragraph() }), model: 'fake', ...featured(map) }).mind!;
+		const mind = soloCharacter<Body>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(goToNamedInteractable()), ...stockVerbs(), body: () => ({ paragraph: paragraph() }), model: 'fake', ...featured(map) }).mind!;
 		const { svg } = (await map.svgLook(mind, 1))!;
 		assert.match(svg, /<path id="BentWall" class="wall" d="M 0.5 0.5 L 2.5 0.5 L 2.5 2.5"\/>/);
 		assert.doesNotMatch(svg, /id="BentWall"[^>]*fill-rule/, 'not the outline of its land');
@@ -2477,7 +2477,7 @@ describe('Agent', () => {
 			return { colors: [[0x3d6e34]], landmarks: ['Stool', 'Lamp'].map((id) => ({ id, symbol: '🏠' })) };
 		};
 		const map = new FloorMap({ Guard: [0, 0, 0], Stool: [2, 0, 0], Lamp: [2, 3.5, 0] }, { form: MapForm.SVG, draw, floorOf: ([, y]) => Math.floor(y! / 3) });
-		const mind = soloCharacter<Ctx>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(goToNamedInteractable()), ...stockVerbs(), context: () => ({ paragraph: paragraph() }), model: 'fake', ...featured(map) }).mind!;
+		const mind = soloCharacter<Body>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(goToNamedInteractable()), ...stockVerbs(), body: () => ({ paragraph: paragraph() }), model: 'fake', ...featured(map) }).mind!;
 		const own = (await map.svgLook(mind, 1))!;
 		assert.equal(own.floor, 0);
 		assert.match(own.svg, /id="Stool"/);
@@ -2495,7 +2495,7 @@ describe('Agent', () => {
 
 	it('shows everything on one map, with no floor to ask for, where the world has one floor', async () => {
 		const map = new TestMap({ Guard: [0, 0], Stool: [2, 0] }, { form: MapForm.SVG });
-		const mind = soloCharacter<Ctx>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(goToNamedInteractable()), ...stockVerbs(), context: () => ({ paragraph: paragraph() }), model: 'fake', ...featured(map) }).mind!;
+		const mind = soloCharacter<Body>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(goToNamedInteractable()), ...stockVerbs(), body: () => ({ paragraph: paragraph() }), model: 'fake', ...featured(map) }).mind!;
 		const look = (await map.svgLook(mind, 1, { floor: 3 }))!;
 		assert.equal(look.floor, undefined);
 		assert.match(look.svg, /id="Stool"/);
@@ -2519,14 +2519,14 @@ describe('Agent', () => {
 			assert.ok(Array.isArray(last?.content) && last.content.some((part) => part.type === 'image_url'), 'the map picture came along, in the same message');
 			return { content: 'wait(seconds=1)', toolCalls: [] };
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 1,
 			areLookupsKept: () => false,
@@ -2548,7 +2548,7 @@ describe('Agent', () => {
 			for (const args of calls) {
 				let offered:unknown;
 				const map = new TestMap(points, options);
-				const agent = soloCharacter<Ctx>({
+				const agent = soloCharacter<Body>({
 					id: 'Guard',
 					identity: { role: 'guard' },
 					goals: [{ text: 'Look around' }],
@@ -2563,7 +2563,7 @@ describe('Agent', () => {
 					}),
 					...stockVerbs(),
 					...perception(),
-					context: () => ({ paragraph: paragraph() }),
+					body: () => ({ paragraph: paragraph() }),
 					arcFormat: 'json',
 					model: 'fake',
 					toolRounds: 1,
@@ -2594,7 +2594,7 @@ describe('Agent', () => {
 	});
 
 	it('calls a landmark by the name the mind has for it or would give it, or by its kind or id', async () => {
-		const { mind, persona } = soloCharacter<Ctx>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(() => ({ content: '', toolCalls: [] })), ...stockVerbs(), ...perception(), context: () => ({ paragraph: paragraph() }) });
+		const { mind, persona } = soloCharacter<Body>({ id: 'Guard', identity: { role: 'guard' }, provider: new FakeProvider(() => ({ content: '', toolCalls: [] })), ...stockVerbs(), ...perception(), body: () => ({ paragraph: paragraph() }) });
 		persona.names.name('RockCity', 'Home');
 		persona.names.knowsByRule = (id) => (id === 'Bram' ? [] : KNOWS_ALL);
 		const points = { RockCity: [3, 0], Barn: [-9, 0], Bram: [0, 9] };
@@ -2612,14 +2612,14 @@ describe('Agent', () => {
 			assert.equal(String(system?.content).includes(`${DEFAULT_YOU_SYMBOL} = you`), false);
 			return goToNamedInteractable()(req);
 		});
-		await soloCharacter<Ctx>({
+		await soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 1,
 			repairRetries: 0,
@@ -2640,13 +2640,13 @@ describe('Agent', () => {
 				toolCalls: [],
 			};
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -2675,13 +2675,13 @@ describe('Agent', () => {
 			content: JSON.stringify({ steps: [{ verb: 'if', cond: [{ verb: 'go_to', target: 'EastGate' }], arc: [{ verb: 'wait' }], else: [{ verb: 'think', about: 'how to open it' }] }] }),
 			toolCalls: [],
 		}));
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => ({ status: step.verb === 'go_to' ? 'failed' : 'ok', verb: step.verb }),
 			model: 'fake',
 			minThoughtInterval: 0,
@@ -2698,13 +2698,13 @@ describe('Agent', () => {
 			content: JSON.stringify({ steps: [{ verb: 'go_to', target: 'EastGate' }, { verb: 'think', about: 'which key' }] }),
 			toolCalls: [],
 		}));
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => ({ status: 'ok', verb: step.verb }),
 			model: 'fake',
 			minThoughtInterval: 0,
@@ -2720,13 +2720,13 @@ describe('Agent', () => {
 	});
 
 	it('is told its reply\'s first failure, though the steps after it went well', async () => {
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider(() => ({ content: JSON.stringify({ steps: [{ verb: 'go_to', target: 'EastGate', then: 'always' }, { verb: 'say', text: 'Done.' }] }), toolCalls: [] })),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => (step.verb === 'go_to' ? { status: 'failed', verb: 'go_to', reason: 'the gate is shut' } : { status: 'ok', verb: step.verb }),
 			model: 'fake',
 			minThoughtInterval: 0,
@@ -2738,13 +2738,13 @@ describe('Agent', () => {
 	});
 
 	it('is told its reply\'s first failure, and the one it ended on', async () => {
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider(() => ({ content: JSON.stringify({ steps: [{ verb: 'pick_up', item: 'Lamp', then: 'always' }, { verb: 'give', item: 'Lamp', to: 'Player' }, { verb: 'say', text: 'Done.' }] }), toolCalls: [] })),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => ({ status: 'failed', verb: step.verb, reason: step.verb === 'give' ? 'you have no Lamp' : 'the Lamp is nailed down' }),
 			model: 'fake',
 			minThoughtInterval: 0,
@@ -2763,14 +2763,14 @@ describe('Agent', () => {
 			return { content: 'maybe(chance=0.5) { think("which key") }', toolCalls: [] };
 		});
 		const { verbs, kit } = stockVerbs();
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider,
 			verbs: verbs.add('maybe', { args: { chance: 'number', arc: 'arc' } }),
 			kit: { verbs: [...kit.verbs, 'maybe'] },
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => ({ status: 'ok', verb: step.verb }),
 			model: 'fake',
 			minThoughtInterval: 0,
@@ -2790,13 +2790,13 @@ describe('Agent', () => {
 			content: JSON.stringify({ steps: [{ verb: 'go_to', target: 'EastGate', then: 'always' }, { verb: 'wait', until: 'hasHeard' }] }),
 			toolCalls: [],
 		}));
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => ({ status: 'ok', verb: step.verb }),
 			...think,
 			autoEnact: false,
@@ -2828,7 +2828,7 @@ describe('Agent', () => {
 	it('thinkNow skips minThoughtInterval and occupies the thought slot', async () => {
 		const think = { queue: new PriorityMindQueue({ processInterval: 0 }), minThoughtInterval: 0 };
 		const q = think.queue;
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider(() => ({
@@ -2837,7 +2837,7 @@ describe('Agent', () => {
 			})),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => ({ status: 'ok', verb: step.verb }),
 			...think,
 			autoEnact: false,
@@ -2874,13 +2874,13 @@ describe('Agent', () => {
 			});
 			return { content: replies.shift() ?? '', toolCalls: [] };
 		});
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: async (step) => {
 				if (step.verb === 'go_to') {
 					await new Promise<void>((r) => {
@@ -2922,7 +2922,7 @@ describe('Agent', () => {
 			JSON.stringify({ steps: [{ verb: 'pass' }, { verb: 'go_to', target: 'Well' }] }),
 			JSON.stringify({ steps: [{ verb: 'say', text: 'Almost there' }] }),
 		];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
@@ -2931,7 +2931,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: (step) => {
 				if (step.verb !== 'go_to') {
 					return Promise.resolve({ status: 'ok', verb: step.verb });
@@ -2977,7 +2977,7 @@ describe('Agent', () => {
 			const instead = format === 'json' ? JSON.stringify({ steps: [{ verb: 'instead', arc: [{ verb: 'go_to', target: 'Well' }] }] }) : 'instead {\n\tgo_to(Well)\n}';
 			const replies = [step('EastGate'), step('Gate'), instead];
 			const users:string[] = [];
-			const agent = soloCharacter<Ctx>({
+			const agent = soloCharacter<Body>({
 				id: 'Guard',
 				identity: { role: 'guard' },
 				provider: new FakeProvider((req) => {
@@ -2986,7 +2986,7 @@ describe('Agent', () => {
 				}),
 				...stockVerbs(),
 				...perception(),
-				context: () => ({ paragraph: paragraph() }),
+				body: () => ({ paragraph: paragraph() }),
 				execute: (run) => {
 					if (run.verb !== 'go_to') {
 						return Promise.resolve({ status: 'ok', verb: run.verb });
@@ -3025,7 +3025,7 @@ describe('Agent', () => {
 	it('names only the verbs its kit has as running beside its program', async () => {
 		const users:string[] = [];
 		const replies = [JSON.stringify({ steps: [{ verb: 'go_to', target: 'EastGate' }] }), JSON.stringify({ steps: [{ verb: 'pass' }] })];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
@@ -3035,7 +3035,7 @@ describe('Agent', () => {
 			verbs: new VerbRegistry().addAll(STOCK_VERB_DEFS),
 			kit: { verbs: ['go_to', 'pass', 'watch'] },
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: (step) => (step.verb === 'go_to' ? new Promise<ArcResult>(() => undefined) : Promise.resolve({ status: 'ok', verb: step.verb })),
 			queue: new PriorityMindQueue({ processInterval: 0 }),
 			minThoughtInterval: 0,
@@ -3057,7 +3057,7 @@ describe('Agent', () => {
 			JSON.stringify({ steps: [{ verb: 'go_to', target: 'EastGate', while: [{ verb: 'wait', seconds: 100 }] }] }),
 			JSON.stringify({ steps: [{ verb: 'pass' }] }),
 		];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
@@ -3066,7 +3066,7 @@ describe('Agent', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: (step) => (step.verb === 'go_to' || step.verb === 'wait' ? new Promise<ArcResult>(() => undefined) : Promise.resolve({ status: 'ok', verb: step.verb })),
 			queue: new PriorityMindQueue({ processInterval: 0 }),
 			minThoughtInterval: 0,
@@ -3084,14 +3084,14 @@ describe('Agent', () => {
 });
 
 describe('repairs, mind verbs, and names', () => {
-	function agentOf(provider:FakeProvider, extra:Partial<SoloOptions<Ctx>> = {}):Character<Ctx> {
-		return soloCharacter<Ctx>({
+	function agentOf(provider:FakeProvider, extra:Partial<SoloOptions<Body>> = {}):Character<Body> {
+		return soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider,
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 3,
@@ -3202,7 +3202,7 @@ describe('repairs, mind verbs, and names', () => {
 		const restored = restore(agent, json, {
 			provider,
 			...stockVerbs(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 		});
 		assert.equal(restored.persona.names.resolve('EnemyKnight2'), 'Stone');
 		assert.equal(restored.mind!.nameOf('Helms'), 'EnemyKnight');
@@ -3220,11 +3220,11 @@ describe('repairs, mind verbs, and names', () => {
 		const shown = async (memory:{ recall(args:unknown):Promise<string[]> }):Promise<string[]> => memory.recall({ query: 'gate' });
 		assert.deepEqual(await shown(agent.mind!.memory), ['moments ago: OldKnight guards the Helms gate']);
 		// recall asks no model: no chat for it.
-		const answer = await mindTools<Ctx>().recall.handler({ paragraph: '' }, { query: 'gate' }, agent.mind!, undefined as never);
+		const answer = await mindTools<Body>().recall.handler({ paragraph: '' }, { query: 'gate' }, agent.mind!, undefined as never);
 		assert.equal(answer, '- moments ago: OldKnight guards the Helms gate', 'the tool answers in rows: no id, tag or category');
 		agent.mind!.pruneNames();
 		assert.equal(agent.persona.names.peek('Helms'), 'OldKnight', 'a memory names it');
-		const restored = restore(agent, agent.toJSON(), { provider, ...stockVerbs(), context: () => ({ paragraph: paragraph() }), pool: MemoryPool.fromJSON(pool.toJSON()) });
+		const restored = restore(agent, agent.toJSON(), { provider, ...stockVerbs(), body: () => ({ paragraph: paragraph() }), pool: MemoryPool.fromJSON(pool.toJSON()) });
 		assert.deepEqual(restored.persona.memory.all().find((r) => r.id === kept.id)?.text, kept.text);
 		assert.deepEqual(await shown(restored.mind!.memory), ['moments ago: OldKnight guards the Helms gate']);
 	});
@@ -3235,9 +3235,9 @@ describe('arcFormat schema', () => {
 	const recall = (query:string):string => JSON.stringify({ tool: 'recall', query });
 
 	/** A guard whose model says `replies` in turn (the last one again after that); `seen` takes every request. */
-	function schemaGuard(replies:string[], seen:ChatRequest[], extra:Partial<SoloOptions<Ctx>> = {}):Character<Ctx> {
+	function schemaGuard(replies:string[], seen:ChatRequest[], extra:Partial<SoloOptions<Body>> = {}):Character<Body> {
 		let n = 0;
-		return soloCharacter<Ctx>({
+		return soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			goals: [{ text: 'Go to EastGate' }],
@@ -3247,7 +3247,7 @@ describe('arcFormat schema', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			strategicInterval: 0,
@@ -3347,14 +3347,14 @@ describe('a verb that never ends', () => {
 				seen.push(req);
 				return seen.length === 1 ? { content: format === 'text' ? replies.text : replies.json, toolCalls: [] } : goToNamedInteractable()(req);
 			});
-			const agent = soloCharacter<Ctx>({
+			const agent = soloCharacter<Body>({
 				id: 'Guard',
 				identity: { role: 'guard' },
 				goals: [{ text: 'Go to EastGate' }],
 				provider,
 				...stockVerbs(),
 				...perception(),
-				context: () => ({ paragraph: paragraph() }),
+				body: () => ({ paragraph: paragraph() }),
 				arcFormat: format,
 				model: 'fake',
 				repairRetries: 1,
@@ -3375,7 +3375,7 @@ describe('a verb that never ends', () => {
 				json: ['{"steps":[{"verb":"follow","target":"EastGate","then":"always"},', '{"verb":"say","text":"A"}]}'],
 			}[format];
 			const fixed = { text: 'say("A") ; follow(EastGate)', json: '{"steps":[{"verb":"say","text":"A","then":"always"},{"verb":"follow","target":"EastGate"}]}' }[format];
-			const agent = soloCharacter<Ctx>({
+			const agent = soloCharacter<Body>({
 				id: 'Guard',
 				identity: { role: 'guard' },
 				provider: new FakeProvider((req) => {
@@ -3386,7 +3386,7 @@ describe('a verb that never ends', () => {
 				}),
 				...stockVerbs(),
 				...perception(),
-				context: () => ({ paragraph: paragraph() }),
+				body: () => ({ paragraph: paragraph() }),
 				execute: async (step) => {
 					ran.push(step.verb);
 					return { status: 'ok', verb: step.verb };
@@ -3409,7 +3409,7 @@ describe('a verb that never ends', () => {
 
 	it('keeps none of a reply sent back as a repeat, so the one written instead is not joined after its follow', async () => {
 		const seen:string[] = [];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
@@ -3418,7 +3418,7 @@ describe('a verb that never ends', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
@@ -3436,7 +3436,7 @@ describe('a verb that never ends', () => {
 	it('takes the same reply as last time that is what remains of the program under way as changing nothing, never as a repeat', async () => {
 		const seen:string[] = [];
 		const follows:unknown[] = [];
-		const agent = soloCharacter<Ctx>({
+		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
 			provider: new FakeProvider((req) => {
@@ -3445,7 +3445,7 @@ describe('a verb that never ends', () => {
 			}),
 			...stockVerbs(),
 			...perception(),
-			context: () => ({ paragraph: paragraph() }),
+			body: () => ({ paragraph: paragraph() }),
 			execute: (step) => {
 				if (step.verb !== 'follow') {
 					return Promise.resolve({ status: 'ok', verb: step.verb });

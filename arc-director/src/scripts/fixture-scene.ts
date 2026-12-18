@@ -37,6 +37,6 @@ export function fixtureParagraph():string {
 	return formatSight(fixtureSight());
 }
 
-export type FixtureCtx = {
+export type FixtureBody = {
 	paragraph:string;
 };

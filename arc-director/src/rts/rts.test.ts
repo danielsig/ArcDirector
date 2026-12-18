@@ -17,8 +17,6 @@ import { STOCK_CITY_VERBS } from './rts-verbs.js';
 import type { KindSpec, RTSHost } from './rts-types.js';
 import { mapValues } from '../utils/collections.js';
 
-type Ctx = { id:string };
-
 function flush():Promise<void> {
 	return new Promise((resolve) => {
 		setImmediate(resolve);
@@ -62,7 +60,7 @@ class Game {
 	public readonly rations = new Map<string, string>();
 	private readonly _steering = new Map<string, Vec>();
 	private _spawned = 0;
-	public director!:ArcDirector<Ctx>;
+	public director!:ArcDirector<string>;
 
 	public add(id:string, kind:string, point:Vec, owner?:string):this {
 		this.point.set(id, point);
@@ -85,6 +83,10 @@ class Game {
 
 	public readonly world:HostWorld<string> = {
 		find: (id) => (this.point.has(id) ? id : undefined),
+		// Everyone and everything on the field, each by its kind, and whether it is a foe of the one who looks.
+		getThings: () => [...this.what.keys()].filter((id) => this.point.has(id)),
+		getTags: (id) => [this.what.get(id)?.kind ?? 'character', 'character'],
+		getFields: (id, viewer) => (viewer === undefined || id === viewer ? undefined : { foe: !!this.what.get(id)?.owner && this.what.get(id)?.owner !== this.what.get(viewer)?.owner }),
 		geometry: {
 			axes: PAGE_AXES,
 			getPose: (id) => {
@@ -207,7 +209,7 @@ class Game {
 const COMMAND = { verbs: [...RTS_COMMANDER_VERBS, ...STOCK_CITY_VERBS], dials: ['rations'] };
 
 /** Red: a commander, a town center, two workers, a barracks; a gold mine east. */
-async function start(game = new Game(), more:(g:Game)=>void = () => undefined, build:(d:ArcDirector<Ctx>)=>void = () => undefined):Promise<ArcDirector<Ctx>> {
+async function start(game = new Game(), more:(g:Game)=>void = () => undefined, build:(d:ArcDirector<string>)=>void = () => undefined):Promise<ArcDirector<string>> {
 	game.add('Chief', 'Commander', [0, 0], 'Red')
 		.add('Hall', 'TownCenter', [0, 2], 'Red')
 		.add('Brann', 'Worker', [1, 2], 'Red')
@@ -217,19 +219,13 @@ async function start(game = new Game(), more:(g:Game)=>void = () => undefined, b
 	game.gold.set('Mine', 100);
 	more(game);
 	const members = [...game.what].filter(([id, w]) => w.owner === 'Red' && id !== 'Chief');
-	const director = new ArcDirector<Ctx>()
+	const director = new ArcDirector<string>()
 		.addFake()
 		.withVerbs((v) => v.addStock()
 			.addStockCollective())
 		.withWorld(game.world)
 		.withRTS(game.host)
-		.withKernels((ctx) => ({
-			me: dummyEntity(ctx.id, { tags: [game.what.get(ctx.id)?.kind ?? 'character'] }),
-			others: [...game.what].filter(([id]) => id !== ctx.id && game.point.has(id)).map(([id, w]) => dummyEntity(id, { tags: [w.kind], fields: { foe: { kind: 'bool', value: !!w.owner && w.owner !== game.what.get(ctx.id)?.owner } } })),
-			items: [],
-		}))
-		.withContext((id) => (game.point.has(id) ? { id } : undefined))
-		.withSight({ look: (ctx) => ({ self: { id: ctx.id, point: game.point.get(ctx.id)! }, objects: [...game.point].filter(([id]) => id !== ctx.id).map(([id, point]) => ({ id, point, tags: [] })) }) })
+		.withSight({ look: (body) => ({ self: { id: body, point: game.point.get(body)! }, objects: [...game.point].filter(([id]) => id !== body).map(([id, point]) => ({ id, point, tags: [] })) }) })
 		.addCollective('Red', {
 			commander: 'Chief',
 			// A game that caps nothing has no supply_ahead.
@@ -245,7 +241,7 @@ async function start(game = new Game(), more:(g:Game)=>void = () => undefined, b
 }
 
 /** `seconds` of play, a tenth at a time. */
-async function play(game:Game, director:ArcDirector<Ctx>, seconds:number):Promise<void> {
+async function play(game:Game, director:ArcDirector<string>, seconds:number):Promise<void> {
 	for (let i = 0; i < seconds * 10; i++) {
 		game.step(0.1);
 		director.tick(0.1);
@@ -254,7 +250,7 @@ async function play(game:Game, director:ArcDirector<Ctx>, seconds:number):Promis
 }
 
 /** `arc` run by `id` as its own program, written as its mind would: a commander in its collective's verbs. */
-function enact(director:ArcDirector<Ctx>, id:string, arc:string):Promise<ArcResult> {
+function enact(director:ArcDirector<string>, id:string, arc:string):Promise<ArcResult> {
 	const runner = director.character(id)!;
 	const writer = runner.collective?.commander === runner ? runner.collective : runner;
 	return runner.enact(parseArc(arc, writer.activeVerbs()));
@@ -610,11 +606,7 @@ describe('stock tactics, as alias verbs', () => {
 		let spreads = 0;
 		const director = await start(game, (g) => g.add('Burster', 'Raider', [0, 12], 'Blue'), (d) => d.onStep((call) => {
 			spreads += call.verb === 'spread' ? 1 : 0;
-		}).withKernels((ctx) => ({
-			me: dummyEntity(ctx.id, { tags: [game.what.get(ctx.id)?.kind ?? 'character'] }),
-			others: [...game.what].filter(([id]) => id !== ctx.id && game.point.has(id)).map(([id, w]) => dummyEntity(id, { tags: [w.kind, ...w.kind === 'Raider' ? ['Splash'] : []], fields: { foe: { kind: 'bool', value: !!w.owner && w.owner !== game.what.get(ctx.id)?.owner } } })),
-			items: [],
-		})));
+		}).withWorld({ ...game.world, getTags: (id) => [...game.world.getTags!(id), ...game.what.get(id)?.kind === 'Raider' ? ['Splash'] : []] }));
 		for (const id of ['Ann', 'Bo', 'Cy']) {
 			game.add(id, 'Spearman', [0.5, 2], 'Red');
 			director.collective('Red')!.addCharacter(id, { tags: ['Spearman'] });

@@ -9,6 +9,7 @@ import { add, distance, dot, sub } from '../world/vec.js';
 import { Medium, type Vec } from '../world/world-types.js';
 import { AUDIBLE, clarityAt, DEFAULT_HEARING, heardText, LOUD, loudnessAfter, loudnessStep, noiseHelp, SPEAKING, WORDS, type HearingRange, type Sound, type SoundListener, type SoundSource } from './hearing.js';
 import { SightFeature } from './SightFeature.js';
+import { internalsOf } from '../internals.js';
 import { DEFAULT_SOUND_WAYS, soundPath, type SoundWays } from './sound-path.js';
 import { uniq } from '../utils/collections.js';
 import { clamp } from '../utils/numbers.js';
@@ -17,7 +18,7 @@ import { clamp } from '../utils/numbers.js';
  * A sound going on: where, when it was made, how loud each mind was last told it was, and where its maker and each
  * character stood at the last poll. A line being said only drowns others (`masks`): talk tells it.
  */
-type Made<TCtx> = { from:string | Vec; sound:Sound; at:number; told:Map<ArcRunner<TCtx>, number>; polled?:Map<string, Vec>; masks?:true };
+type Made<TEntity> = { from:string | Vec; sound:Sound; at:number; told:Map<ArcRunner<TEntity>, number>; polled?:Map<string, Vec>; masks?:true };
 
 /** How it is heard at one listener, and the way it came. */
 type Heard = { level:number; source:SoundSource; muffled:boolean; via?:Vec; length?:number };
@@ -30,7 +31,7 @@ const SOURCE = '';
 const WORDS_PER_SECOND = 2.5;
 
 /** What `withHearing` takes. */
-export type HearingOptions<TCtx = unknown> = {
+export type HearingOptions<TEntity = unknown> = {
 	/** The sound each verb makes while it runs (`go_to: { name: 'footsteps', loudness: 0.4 }`), or with `seconds`, for that long. */
 	noise?:{ [name:string]:Sound };
 	/** Most sounds a mind is told a thought, the loudest kept. Default 5. */
@@ -42,8 +43,8 @@ export type HearingOptions<TCtx = unknown> = {
 	 * simple bots turning toward a noise. Adds a listener.
 	 */
 	onSound?:SoundListener;
-	/** What a character hears by, from its context: `sound` (default), or a medium the game added (a ghost that hears through walls). */
-	medium?:(ctx:TCtx)=>Medium;
+	/** What a character hears by, from its body: `sound` (default), or a medium the game added (a ghost that hears through walls). */
+	medium?:(body:TEntity)=>Medium;
 	/**
 	 * Loud sounds drown quieter ones: a sound under `masking` times the noise at a listener (every other sound there,
 	 * summed after walls) is not heard, and told once it is, if it still goes on. Default 0.25 (about 12 dB); 0 turns it off.
@@ -58,17 +59,17 @@ export type HearingOptions<TCtx = unknown> = {
  * a verb's noise while it runs, its help saying how far it carries, and any sound the host makes with {@link emit}. How
  * loud each is heard, and how minds are told: the README's Talk and map. Needs `withWorld`.
  */
-export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
+export class HearingFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _noise = new Map<string, Sound>();
 	private _limit = 5;
 	private _range:HearingRange = DEFAULT_HEARING;
 	private readonly _onSound:SoundListener[] = [];
-	private _medium:((ctx:TCtx)=>Medium) | undefined;
+	private _medium:((body:TEntity)=>Medium) | undefined;
 	private _ways:SoundWays = DEFAULT_SOUND_WAYS;
 	/** The sounds going on, by name and where. */
-	private readonly _sounds = new Map<string, Made<TCtx>>();
+	private readonly _sounds = new Map<string, Made<TEntity>>();
 	/** What ends each verb's own sound once the verb ends. */
-	private readonly _hushes = new WeakMap<RunnerCall<TCtx>, ()=>void>();
+	private readonly _hushes = new WeakMap<RunnerCall<TEntity>, ()=>void>();
 	/** Each noisy verb's help as it was registered, before this added how far its sound carries. */
 	private readonly _baseHelp = new Map<string, string | undefined>();
 	private _polledAt = -Infinity;
@@ -78,7 +79,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override readonly order = 30;
 
 	/** Each verb's `noise` joins those set before. */
-	public configure({ noise, limit, range, onSound, medium, masking, intelligible, rays, ...ways }:HearingOptions<TCtx>):this {
+	public configure({ noise, limit, range, onSound, medium, masking, intelligible, rays, ...ways }:HearingOptions<TEntity>):this {
 		this._medium = medium ?? this._medium;
 		this._masking = masking ?? this._masking;
 		this._intelligible = intelligible ?? this._intelligible;
@@ -105,7 +106,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * (too far, too quiet against the noise, or through something), or nothing when it is drowned or out of earshot.
 	 */
 	public speech(speakerID:string, listenerID:string, tone?:SayToneDef):'words' | 'muffled' | undefined {
-		const line:Made<TCtx> = { from: speakerID, sound: { name: 'speech', loudness: tone?.words ?? SPEAKING }, at: this.director.time, told: new Map() };
+		const line:Made<TEntity> = { from: speakerID, sound: { name: 'speech', loudness: tone?.words ?? SPEAKING }, at: this.director.time, told: new Map() };
 		const heard = this.heardBy(listenerID, line);
 		const noise = heard && this.noiseAt(listenerID, `speech@${speakerID}`);
 		if (!heard || noise === undefined || heard.level < this._masking * noise) {
@@ -126,7 +127,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** A sound made, heard by every mind in earshot unless it only `masks`; returns what ends it early. */
 	private make(from:string | Vec, sound:Sound, masks?:true):()=>void {
 		const key = `${sound.name}@${typeof from === 'string' ? from : from.map(Math.round).join(',')}`;
-		const made:Made<TCtx> = { from, sound, at: this.director.time, told: this._sounds.get(key)?.told ?? new Map(), ...masks ? { masks } : {} };
+		const made:Made<TEntity> = { from, sound, at: this.director.time, told: this._sounds.get(key)?.told ?? new Map(), ...masks ? { masks } : {} };
 		this._sounds.set(key, made);
 		if (!masks) {
 			this.hear(key, made);
@@ -145,7 +146,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	/** Each noisy verb's help says what it is heard as, and how far it carries. */
 	public override verbsChanged():void {
 		const verbs = this.director.verbs;
-		const unitName = this.director.getFeature(SightFeature)?.unitName;
+		const unitName = internalsOf(this.director).watches.stringifiers.unit;
 		for (const verb of uniq([...this._baseHelp.keys(), ...this._noise.keys()])) {
 			const spec = verbs.get(verb);
 			const sound = this._noise.get(verb);
@@ -163,7 +164,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A verb's sound goes on while it runs, unless it says how long it lasts itself. */
-	public override hostVerbStarted(call:RunnerCall<TCtx>):void {
+	public override hostVerbStarted(call:RunnerCall<TEntity>):void {
 		const noise = this._noise.get(call.verb);
 		if (!noise) {
 			return;
@@ -174,7 +175,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 	}
 
-	public override hostVerbEnded(call:RunnerCall<TCtx>):void {
+	public override hostVerbEnded(call:RunnerCall<TEntity>):void {
 		this._hushes.get(call)?.();
 	}
 
@@ -213,7 +214,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** What `mind` hears now of every sound going on, told before its thought: what is new to it, or a step louder. */
-	public override thoughtStarts(mind:Mind<TCtx>):void {
+	public override thoughtStarts(mind:Mind<TEntity>):void {
 		for (const [key, made] of this._sounds) {
 			if (!made.masks) {
 				this.hear(key, made, { owner: mind.owner });
@@ -264,7 +265,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * How loud a sound going on is at character `listenerID` (at `points`, its source's and listener's, else where they
 	 * are now), from where, and the way it came; nothing under `floor`.
 	 */
-	private heardBy(listenerID:string, { from, sound, at }:Made<TCtx>, floor = AUDIBLE, points?:{ point:Vec; here:Vec }):Heard | undefined {
+	private heardBy(listenerID:string, { from, sound, at }:Made<TEntity>, floor = AUDIBLE, points?:{ point:Vec; here:Vec }):Heard | undefined {
 		const world = this.director.world;
 		const range = this._range;
 		const point = points?.point ?? this.pointOf(from);
@@ -278,8 +279,8 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 			const level = Math.min(1, loudness * range(listenerID, source));
 			return level >= floor ? { level, source, muffled: false } : undefined;
 		}
-		const ctx = this._medium && this.director.contextOf(listenerID);
-		const path = soundPath(world, ctx === undefined ? Medium.Sound : this._medium!(ctx), point, here, (length) => Math.min(1, loudness * clarityAt(length, range)), this._ways, floor);
+		const body = this._medium && this.director.bodyOf(listenerID);
+		const path = soundPath(world, body === undefined ? Medium.Sound : this._medium!(body), point, here, (length) => Math.min(1, loudness * clarityAt(length, range)), this._ways, floor);
 		return path && { level: path.level, source, muffled: path.through < 1, ...path.from ? { via: path.from, length: path.length } : {} };
 	}
 
@@ -287,7 +288,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * Tell the minds that hear the sound `key` of it, where it is new to them or a step louder than they were told: only
 	 * `owner`'s, only where it is `loud`, each character heard `at` the points given. Bots hear it unless one mind asks.
 	 */
-	private hear(key:string, made:Made<TCtx>, only:{ owner?:ArcRunner<TCtx>; loud?:boolean; at?:(id:string)=>{ point:Vec; here:Vec } | undefined } = {}):void {
+	private hear(key:string, made:Made<TEntity>, only:{ owner?:ArcRunner<TEntity>; loud?:boolean; at?:(id:string)=>{ point:Vec; here:Vec } | undefined } = {}):void {
 		const world = this.director.world;
 		if (!world) {
 			return;
@@ -297,8 +298,9 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const maker = typeof made.from === 'string' ? this.director.character(made.from) : undefined;
 		const sight = this.director.getFeature(SightFeature);
+		const { unit, bearing } = internalsOf(this.director).watches.stringifiers;
 		// Each mind hears it through whichever of its characters hears it loudest.
-		const loudest = new Map<ArcRunner<TCtx>, Heard & { id:string }>();
+		const loudest = new Map<ArcRunner<TEntity>, Heard & { id:string }>();
 		for (const character of this.director.characters()) {
 			const owner = character.owner;
 			const listens = owner && owner !== maker?.owner && (!only.owner || owner === only.owner);
@@ -317,7 +319,7 @@ export class HearingFeature<TCtx = unknown> extends Feature<TCtx> {
 			}
 			made.told.set(owner, step);
 			const pose = poseOf(world, id)!;
-			const text = heardText(made.sound, level, pose.point, source.point, { facing: pose.facing, axes: axesOf(world), up: pose.up, bearing: sight?.bearing, muffled, unitName: sight?.unitName, via, length });
+			const text = heardText(made.sound, level, pose.point, source.point, { facing: pose.facing, axes: axesOf(world), up: pose.up, bearing, muffled, unitName: unit, via, length });
 			owner.tell({ kind: 'sound', text, knownBy: [id], tags: ['sound'], timestamp: this.director.time, key, cap: this._limit, weight: level, ...level >= LOUD ? { major: true } : {} });
 		}
 	}
@@ -333,12 +335,12 @@ function closest(s0:Vec, s1:Vec, l0:Vec, l1:Vec):{ point:Vec; here:Vec } {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link HearingFeature}: `withHearing({ noise: { go_to: { name: 'footsteps', loudness: 0.4 } } })`. */
-		withHearing(options:HearingOptions<TCtx>):this;
-		getHearing():HearingFeature<TCtx> | undefined;
+		withHearing(options:HearingOptions<TEntity>):this;
+		getHearing():HearingFeature<TEntity> | undefined;
 	}
 }
-export function withHearing<TCtx>(this:ArcDirector<TCtx>, options:HearingOptions<TCtx>):ArcDirector<TCtx> {
-	return this.configureFeature(HearingFeature<TCtx>, () => new HearingFeature<TCtx>(), (hearing) => hearing.configure(options));
+export function withHearing<TEntity>(this:ArcDirector<TEntity>, options:HearingOptions<TEntity>):ArcDirector<TEntity> {
+	return this.configureFeature(HearingFeature<TEntity>, () => new HearingFeature<TEntity>(), (hearing) => hearing.configure(options));
 }

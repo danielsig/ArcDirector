@@ -36,17 +36,17 @@ export class PriorityMindQueue extends MindScheduler {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** `withQueue(new PriorityMindQueue(opts))`, the default. A director has one queue, so another `with*MindQueue` replaces it. */
 		withPriorityMindQueue(opts?:PriorityMindQueueOpts):this;
 		/** `withQueue(new SimpleMindQueue(opts))`: first in, first out. */
 		withSimpleMindQueue(opts?:SimpleMindQueueOpts):this;
 	}
 }
-export function withPriorityMindQueue<TCtx>(this:ArcDirector<TCtx>, opts?:PriorityMindQueueOpts):ArcDirector<TCtx> {
+export function withPriorityMindQueue<TEntity>(this:ArcDirector<TEntity>, opts?:PriorityMindQueueOpts):ArcDirector<TEntity> {
 	return this.withQueue(new PriorityMindQueue(opts));
 }
-export function withSimpleMindQueue<TCtx>(this:ArcDirector<TCtx>, opts?:SimpleMindQueueOpts):ArcDirector<TCtx> {
+export function withSimpleMindQueue<TEntity>(this:ArcDirector<TEntity>, opts?:SimpleMindQueueOpts):ArcDirector<TEntity> {
 	return this.withQueue(new SimpleMindQueue(opts));
 }
 

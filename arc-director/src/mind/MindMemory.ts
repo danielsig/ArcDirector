@@ -121,11 +121,11 @@ export interface MemoryHooks {
  * What a mind's memory hands its mind (`internalsOf`): taking events in (by default all it holds for its next thought),
  * each once, and whether it took one in, which a thought that ends well drops.
  */
-export interface MindMemoryFields<TCtx> {
+export interface MindMemoryFields<TEntity> {
 	absorb(events?:readonly HeldEvent[]):void;
 	absorbed(event:HeldEvent):boolean;
 	/** Takes from `from` what character `id` knows of its recent lines and conversation; `from` keeps what others of its still know. */
-	adopt(from:MindMemory<TCtx>, id:string):void;
+	adopt(from:MindMemory<TEntity>, id:string):void;
 	/** Its thought ended well: each sighting keeps the state it saw, so a thought that fails is told the change again. */
 	commitSeen():void;
 	/** It forgets what rests on `fact`, now that it is so no more: its recent lines of it, and its memories. */
@@ -235,7 +235,7 @@ export interface MemoryLines { recalled:ShownMemory[]; recent:string[]; recentSu
  * leaves a collective; what it holds for the moment moves with the character (`adopt`). Each mind reads it in its own
  * names, itself as "you".
  */
-export class MindMemory<TCtx = unknown> {
+export class MindMemory<TEntity = unknown> {
 	private _recent:KeptLine[] = [];
 	private _recentSummary:KeptLine[] = [];
 	/** Its recent lines that are speech it could not make out: who said each, and how many more thoughts it stays. */
@@ -255,8 +255,8 @@ export class MindMemory<TCtx = unknown> {
 	private _onScreen:(record:MemoryRecord)=>boolean = () => false;
 	public lastIntrusionTimestamp = Number.NEGATIVE_INFINITY;
 
-	constructor(private readonly _mind:Mind<TCtx>, private readonly _hooks:MemoryHooks) {
-		hand(this, { absorb: (events) => this.absorb(events), absorbed: (event) => this._absorbed.has(event), adopt: (from, id) => this.adopt(from, id), commitSeen: () => this.commitSeen(), forgetRestingOn: (fact) => this.forgetRestingOn(fact) } satisfies MindMemoryFields<TCtx>);
+	constructor(private readonly _mind:Mind<TEntity>, private readonly _hooks:MemoryHooks) {
+		hand(this, { absorb: (events) => this.absorb(events), absorbed: (event) => this._absorbed.has(event), adopt: (from, id) => this.adopt(from, id), commitSeen: () => this.commitSeen(), forgetRestingOn: (fact) => this.forgetRestingOn(fact) } satisfies MindMemoryFields<TEntity>);
 	}
 
 	private get now():number {
@@ -384,7 +384,7 @@ export class MindMemory<TCtx = unknown> {
 	 * Takes from `from` what character `id` knows of its recent lines, their summary and the conversation, after its
 	 * own: what a mind held for the moment moves with the character when another mind thinks for it.
 	 */
-	private adopt(from:MindMemory<TCtx>, id:string):void {
+	private adopt(from:MindMemory<TEntity>, id:string):void {
 		const recent = takeOut(from._recent, id);
 		const summary = takeOut(from._recentSummary, id);
 		const turns = takeOut(from._conversation, id);

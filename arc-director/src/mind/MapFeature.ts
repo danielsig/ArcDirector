@@ -63,7 +63,7 @@ export interface MapLook {
  * mind gets it about itself in its own names: as SVG text by default, for any model, and the whole of it in a
  * gamemaster's prompt besides; or as a picture with a legend beside it, for a model that sees ({@link MapForm}).
  */
-export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
+export class MapFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** The SVG map each mind that has it in its prompt is about to be shown, by mind id. */
 	private readonly _prompted = new Map<string, string>();
 
@@ -78,7 +78,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The whole map as SVG, for a mind shown it in its prompt ({@link MapOptions.isInPrompt}). */
-	public override async prepare(mind:Mind<TCtx>):Promise<void> {
+	public override async prepare(mind:Mind<TEntity>):Promise<void> {
 		if (this.formOf(mind) !== MapForm.SVG || !(this._options.isInPrompt?.(mind.thinkThread()) ?? mind.owner instanceof Gamemaster)) {
 			return;
 		}
@@ -88,7 +88,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 	}
 
-	public override promptPart(mind:Mind<TCtx>):PromptPart {
+	public override promptPart(mind:Mind<TEntity>):PromptPart {
 		if (this.formOf(mind) === MapForm.Picture) {
 			return { youSymbol: this.you };
 		}
@@ -102,12 +102,12 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The `see_map` tool, for a mind whose model sees: what `install` registers, and what a solo character is given. */
-	public get tool():ToolSpec<TCtx> {
+	public get tool():ToolSpec<TEntity> {
 		const zoom:JsonSchema = { type: 'number', minimum: 0, maximum: 1 };
-		const canLookAt = (mind:Mind<TCtx>):boolean => this.reach(mind) > 0;
-		const isSVG = (mind:Mind<TCtx>):boolean => this.formOf(mind) === MapForm.SVG;
+		const canLookAt = (mind:Mind<TEntity>):boolean => this.reach(mind) > 0;
+		const isSVG = (mind:Mind<TEntity>):boolean => this.formOf(mind) === MapForm.SVG;
 		const { floorOf } = this._options;
-		const floorAbout = (mind:Mind<TCtx>):string => {
+		const floorAbout = (mind:Mind<TEntity>):string => {
 			const home = floorOf && this.viewpoint(mind);
 			return !floorOf ? '' : ` floor: the number of a floor to look at instead of yours${home ? ` (${floorOf(home.point)})` : ''}.`;
 		};
@@ -115,7 +115,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 			description: (mind) => `Map of the land: every named person, place, and thing on it, and where. Look here before you ask where something is. Look here before you \`wander\`. Never ask where something is until this cannot find it. zoom 1 is close around you, 0 is far.${canLookAt(mind) ? ' at: a name to look at instead of around you.' : ''}${floorAbout(mind)}`,
 			parameters: (mind) => ({ type: 'object', additionalProperties: false, properties: { zoom, ...canLookAt(mind) && { at: { type: 'string' } }, ...floorOf && { floor: { type: 'integer' } } } }),
 			offered: (mind) => isSVG(mind) || mind.thinksWith.vision,
-			handler: (ctx, args, mind) => {
+			handler: (body, args, mind) => {
 				const at = isRecord(args) && typeof args.at === 'string' && args.at.trim() !== '' && canLookAt(mind) ? args.at.trim() : undefined;
 				const ask = { at, floor: floorOf && parseMapFloor(args) };
 				return isSVG(mind) ? this.answerSVG(mind, parseMapZoom(args), ask) : this.answer(mind, parseMapZoom(args), ask);
@@ -128,7 +128,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * that one's ({@link MapOptions.floorOf}); undefined where it has none. Throws when `at` is nothing in the world, or
 	 * not within reach.
 	 */
-	public async look(mind:Mind<TCtx>, zoom:number, ask:MapAsk = {}):Promise<MapLook | undefined> {
+	public async look(mind:Mind<TEntity>, zoom:number, ask:MapAsk = {}):Promise<MapLook | undefined> {
 		const placed = await this.viewOf(mind, zoom, ask);
 		if (!placed?.drawing) {
 			return undefined;
@@ -161,7 +161,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * it for each landmark the host draws and each thing the mind knows by name, and `you` where it looks from, wherever the world
 	 * says each is. Throws as {@link look}.
 	 */
-	public async svgLook(mind:Mind<TCtx>, zoom:number, ask:MapAsk = {}):Promise<MapSVGLook | undefined> {
+	public async svgLook(mind:Mind<TEntity>, zoom:number, ask:MapAsk = {}):Promise<MapSVGLook | undefined> {
 		const placed = await this.viewOf(mind, zoom, ask);
 		if (!placed) {
 			return undefined;
@@ -203,7 +203,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * gives them) and of the floor asked, else of the floor at its middle, and the host's drawing; none where it has no
 	 * viewpoint, or `at` is out of its reach. Throws when `at` is nothing the map shows, or out of reach.
 	 */
-	private async viewOf(mind:Mind<TCtx>, zoom:number, { at, floor }:MapAsk):Promise<{ home:Viewpoint; view:MapView; drawing?:MapDrawing } | undefined> {
+	private async viewOf(mind:Mind<TEntity>, zoom:number, { at, floor }:MapAsk):Promise<{ home:Viewpoint; view:MapView; drawing?:MapDrawing } | undefined> {
 		const home = this.viewpoint(mind);
 		if (!home) {
 			return undefined;
@@ -226,20 +226,20 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** How `mind` is shown the map ({@link MapOptions.form}). */
-	private formOf(mind:Mind<TCtx>):MapForm {
+	private formOf(mind:Mind<TEntity>):MapForm {
 		const form = this._options.form ?? MapForm.SVG;
 		return typeof form === 'function' ? form(mind.thinkThread()) : form;
 	}
 
 	/** Where `mind` looks from: its voice, else the middle of everyone it thinks for, or a gamemaster's vantage. */
-	protected viewpoint(mind:Mind<TCtx>):Viewpoint | undefined {
+	protected viewpoint(mind:Mind<TEntity>):Viewpoint | undefined {
 		const id = mind.owner instanceof Gamemaster ? mind.owner.vantage : mind.thinkThread();
 		const axes = axesOf(this.director.world);
 		const point = id === undefined ? undefined : this.pointOf(id) ?? centroid(compact((mind.owner.characters ?? []).map((character) => this.pointOf(character.id))));
 		return point && axes && id !== undefined ? { id, point, axes } : undefined;
 	}
 
-	private labelOf(mind:Mind<TCtx>, { id, label, kind }:Omit<Landmark, 'symbol'>):string {
+	private labelOf(mind:Mind<TEntity>, { id, label, kind }:Omit<Landmark, 'symbol'>):string {
 		const { names } = mind.persona;
 		const character = this.attached ? this.director.character(id) : undefined;
 		switch (label) {
@@ -285,12 +285,12 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** How far from itself `mind` may center the map. */
-	private reach(mind:Mind<TCtx>):number {
+	private reach(mind:Mind<TEntity>):number {
 		return this._options.reach?.(mind.thinkThread()) ?? this.far(mind);
 	}
 
 	/** How far `mind`'s farthest map shows each way. */
-	private far(mind:Mind<TCtx>):number {
+	private far(mind:Mind<TEntity>):number {
 		const { far = DEFAULT_FAR } = this._options;
 		return typeof far === 'number' ? far : far(mind.thinkThread());
 	}
@@ -300,7 +300,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `see_map`'s answer as SVG: the map shown as text beside it. */
-	private async answerSVG(mind:Mind<TCtx>, zoom:number, ask:MapAsk):Promise<JsonValue | ShownAnswer> {
+	private async answerSVG(mind:Mind<TEntity>, zoom:number, ask:MapAsk):Promise<JsonValue | ShownAnswer> {
 		let look;
 		try {
 			look = await this.svgLook(mind, zoom, ask);
@@ -314,7 +314,7 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 		return new ShownAnswer({ ok: true, zoom, ...look.floor !== undefined && { floor: look.floor }, ...Object.keys(look.about).length > 0 && { about: look.about } }, [{ type: 'text', text: look.svg }]);
 	}
 
-	private async answer(mind:Mind<TCtx>, zoom:number, ask:MapAsk):Promise<JsonValue | ShownAnswer> {
+	private async answer(mind:Mind<TEntity>, zoom:number, ask:MapAsk):Promise<JsonValue | ShownAnswer> {
 		let look;
 		try {
 			look = await this.look(mind, zoom, ask);
@@ -335,12 +335,12 @@ export class MapFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link MapFeature}. */
 		withMap(options:MapOptions):this;
-		getMap():MapFeature<TCtx> | undefined;
+		getMap():MapFeature<TEntity> | undefined;
 	}
 }
-export function withMap<TCtx>(this:ArcDirector<TCtx>, options:MapOptions):ArcDirector<TCtx> {
-	return this.configureFeature(MapFeature<TCtx>, () => new MapFeature<TCtx>(options), (map) => map.configure(options));
+export function withMap<TEntity>(this:ArcDirector<TEntity>, options:MapOptions):ArcDirector<TEntity> {
+	return this.configureFeature(MapFeature<TEntity>, () => new MapFeature<TEntity>(options), (map) => map.configure(options));
 }

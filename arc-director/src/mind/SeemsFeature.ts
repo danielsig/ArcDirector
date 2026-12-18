@@ -18,9 +18,9 @@ import { defined, uniq } from '../utils/collections.js';
 const RECALLED = 3;
 
 /** What `seems` is asked, and by whom: what `withSeems`' sections read. */
-export interface SeemsAsk<TCtx = unknown> {
-	runner:ArcRunner<TCtx>;
-	mind?:Mind<TCtx>;
+export interface SeemsAsk<TEntity = unknown> {
+	runner:ArcRunner<TEntity>;
+	mind?:Mind<TEntity>;
 	/** The question, its holes filled: `Cliff seems too high to climb`. */
 	question:string;
 	/** What it names, by id, with the asker's name for each. */
@@ -28,7 +28,7 @@ export interface SeemsAsk<TCtx = unknown> {
 }
 
 /** What `seems` reads before it answers: each default a switch, `true` unless set `false`, then the game's own. */
-export interface SeemsOptions<TCtx = unknown> extends PromptSections<SeemsAsk<TCtx>> {
+export interface SeemsOptions<TEntity = unknown> extends PromptSections<SeemsAsk<TEntity>> {
 	/** What the host says each named thing is (`getDescription`, what `examine` reads). */
 	examine?:boolean;
 	/** How the asker sees each named thing now. */
@@ -43,24 +43,24 @@ export interface SeemsOptions<TCtx = unknown> extends PromptSections<SeemsAsk<TC
  * sentence). Anyone may write it, game devs, a gamemaster and every mind. It is an async watch: it reads its last answer
  * at once, false before the first, and asks again as `withAsyncWatches` lets it.
  */
-export class SeemsFeature<TCtx = unknown> extends Feature<TCtx> {
-	private _options:SeemsOptions<TCtx> = {};
+export class SeemsFeature<TEntity = unknown> extends Feature<TEntity> {
+	private _options:SeemsOptions<TEntity> = {};
 
-	public configure(options:SeemsOptions<TCtx>):this {
+	public configure(options:SeemsOptions<TEntity>):this {
 		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
 
 	public override install():void {
-		this.director.configureFeature(AsyncWatchesFeature<TCtx>, () => new AsyncWatchesFeature<TCtx>());
+		this.director.configureFeature(AsyncWatchesFeature<TEntity>, () => new AsyncWatchesFeature<TEntity>());
 	}
 
-	public override watchKernels(runner:ArcRunner<TCtx>):WatchKernels {
+	public override watchKernels(runner:ArcRunner<TEntity>):WatchKernels {
 		return { functions: { seems: (args, ctx) => this.seems(runner, args, ctx) } };
 	}
 
 	/** Its last answer to what `args` ask, as a bool; the question asked again once due. */
-	private seems(runner:ArcRunner<TCtx>, args:ExprVal[], ctx:EvalCtx):ExprVal {
+	private seems(runner:ArcRunner<TEntity>, args:ExprVal[], ctx:EvalCtx):ExprVal {
 		const text = (value:ExprVal | undefined):string => {
 			const raw = value === undefined ? '' : textOf(value);
 			return needsFilling(raw) ? fillTextHoles(raw, (code) => textOf(evaluate(code, ctx.catalog).value)) : raw;
@@ -71,19 +71,20 @@ export class SeemsFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 		const named = new Map<string, string>();
 		for (const word of question.match(/\b[A-Z][A-Za-z0-9]*\b/g) ?? []) {
-			const value = ctx.catalog.names.get(word);
+			// Read as a watch reads the word: a name a listed thing answers to is the list of those.
+			const value = evaluate(word, ctx.catalog).value;
 			const entity = value?.kind === 'entity' ? value.value : value?.kind === 'list' && value.value.length === 1 && value.value[0].kind === 'entity' ? value.value[0].value : undefined;
 			if (entity && !named.has(entity.id)) {
 				named.set(entity.id, entityName(entity));
 			}
 		}
-		const ask:SeemsAsk<TCtx> = { runner, mind: runner.mind, question, named: [...named].map(([id, name]) => ({ id, name })) };
-		const watches = this.director.getFeature(AsyncWatchesFeature<TCtx>)!;
+		const ask:SeemsAsk<TEntity> = { runner, mind: runner.mind, question, named: [...named].map(([id, name]) => ({ id, name })) };
+		const watches = this.director.getFeature(AsyncWatchesFeature<TEntity>)!;
 		return { kind: 'bool', value: watches.answer(`${runner.id}\n${question}`, () => this.ask(ask)) === true };
 	}
 
 	/** The System One's yes or no, from what the sections say; the asker's chat model where it has no System One. */
-	private async ask(ask:SeemsAsk<TCtx>):Promise<boolean> {
+	private async ask(ask:SeemsAsk<TEntity>):Promise<boolean> {
 		const { runner, question } = ask;
 		const director = this.director;
 		const own = internalsOf(director).systemOneOf(runner) ?? director.getModel(runner.mind?.setting('model'))?.name;
@@ -96,7 +97,7 @@ export class SeemsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The library's sections, each switched off `undefined`: what the host says each named thing is, how the asker sees it, what it remembers of it. */
-	private async defaults({ runner, mind, named }:SeemsAsk<TCtx>):Promise<{ [key:string]:string | undefined }> {
+	private async defaults({ runner, mind, named }:SeemsAsk<TEntity>):Promise<{ [key:string]:string | undefined }> {
 		const { examine = true, sight = true, recall = true } = this._options;
 		const world = this.director.world;
 		const self = world?.find(runner.voice.id);
@@ -106,8 +107,8 @@ export class SeemsFeature<TCtx = unknown> extends Feature<TCtx> {
 				return text ? [`${name}: ${showNamingText(text, (other) => mind?.nameOf(other) ?? other)}`] : [];
 			})
 			: [];
-		const ctx = runner.context();
-		const look = sight && ctx !== undefined ? this.director.getFeature(SightFeature)?.seenBy(ctx as TCtx) : undefined;
+		const body = runner.body;
+		const look = sight && body !== undefined ? this.director.getFeature(SightFeature)?.seenBy(body) : undefined;
 		const seen = look ? named.flatMap(({ id, name }) => {
 			const o = look.objects.find((object) => object.id === id);
 			return o ? [`${name}: seen ${sightTier(o.clarity) === 'clear' ? 'clearly' : sightTier(o.clarity) === 'dim' ? 'dimly' : 'vaguely'}, ${Math.round(distance(o.point, look.self.point))} paces away`] : [];
@@ -122,12 +123,12 @@ export class SeemsFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link SeemsFeature}, on every director: `withSeems({ recall: false, add: { weather: (ask) => weather.now } })`. */
-		withSeems(options:SeemsOptions<TCtx>):this;
-		getSeems():SeemsFeature<TCtx> | undefined;
+		withSeems(options:SeemsOptions<TEntity>):this;
+		getSeems():SeemsFeature<TEntity> | undefined;
 	}
 }
-export function withSeems<TCtx>(this:ArcDirector<TCtx>, options:SeemsOptions<TCtx>):ArcDirector<TCtx> {
-	return this.configureFeature(SeemsFeature<TCtx>, () => new SeemsFeature<TCtx>(), (feature) => feature.configure(options));
+export function withSeems<TEntity>(this:ArcDirector<TEntity>, options:SeemsOptions<TEntity>):ArcDirector<TEntity> {
+	return this.configureFeature(SeemsFeature<TEntity>, () => new SeemsFeature<TEntity>(), (feature) => feature.configure(options));
 }

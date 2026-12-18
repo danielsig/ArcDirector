@@ -10,24 +10,23 @@ import { Seated } from '../characters/Seated';
 import { spotBy, wallSpot } from '../characters/wall-spots';
 import type { GameHost } from './adapter';
 import { isRival } from './fight';
-import type { CharacterCtx } from './game-types';
 import { findObject, isLiving } from './names';
 
 /** How far from the edge of a thing an emote is done by it, where its row does not say (m). */
 const BY_GAP = 0.8;
 
-type Call = EmoteCall<CharacterCtx>;
+type Call = EmoteCall<GameObject>;
 type Args = { readonly [arg:string]:StepArg };
 
 /** How this game shows emotes, for `withEmotes`: `rows` by each body's `EmoteMove`. */
-export function emoteHost(host:GameHost, rows:{ readonly [emote:string]:EmoteRow } = EMOTES):EmotesOptions<CharacterCtx> {
+export function emoteHost(host:GameHost, rows:{ readonly [emote:string]:EmoteRow } = EMOTES):EmotesOptions<GameObject> {
 	host.world.emoteOver = (character, part) => host.arc?.getEmotes()?.end(character.id, part);
-	const show = (row:EmoteRow, { ctx, target, spot, isResumed }:Call, { duration }:Args, isWaiting?:boolean):number => {
+	const show = (row:EmoteRow, { body, target, spot, isResumed }:Call, { duration }:Args, isWaiting?:boolean):number => {
 		const [x, z] = spot?.facing ?? [];
 		const durations = row.durations ?? {};
 		const [first] = Object.values(durations);
 		// Asleep, it neither reacts nor is made to.
-		return ctx.character.getComponent(Seated)?.asleep ? 0 : ctx.character.getComponent(CharacterPose)?.emote.play({
+		return body.getComponent(Seated)?.asleep ? 0 : body.getComponent(CharacterPose)?.emote.play({
 			row,
 			target: target === undefined ? undefined : findObject(host.world, target),
 			facing: x === undefined || z === undefined ? undefined : { x, z },
@@ -36,13 +35,13 @@ export function emoteHost(host:GameHost, rows:{ readonly [emote:string]:EmoteRow
 			isResumed,
 		}) ?? 0;
 	};
-	const spotFor = (row:EmoteRow, { ctx, target }:Call):Pose | undefined => {
+	const spotFor = (row:EmoteRow, { body, target }:Call):Pose | undefined => {
 		const at = target === undefined ? undefined : findObject(host.world, target);
-		const spot = row.side ? wallSpot(ctx.character, row.side, at) : spotBy(ctx.character, at, row.gap ?? BY_GAP);
+		const spot = row.side ? wallSpot(body, row.side, at) : spotBy(body, at, row.gap ?? BY_GAP);
 		return spot && { point: [spot.at.x, spot.at.z], facing: [spot.facing.x, spot.facing.z] };
 	};
 	return {
-		emotes: mapValues(rows, (row):EmoteDef<CharacterCtx> => {
+		emotes: mapValues(rows, (row):EmoteDef<GameObject> => {
 			const shown = {
 				...row.durations ? { args: { duration: Object.keys(row.durations) } } : {},
 				play: (call:Call, args:Args) => show(row, call, args),

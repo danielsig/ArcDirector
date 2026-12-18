@@ -7,7 +7,7 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import type { RunnerCall } from '../director/director-types.js';
 import { Feature, type FeatureTick } from '../director/Feature.js';
 import { isRecord, type JsonValue } from '../json.js';
-import { inLineOfSight } from '../world/lookup.js';
+import { inLineOfSight, isFallen } from '../world/lookup.js';
 import type { NamingText } from './text-with-ids.js';
 import { EmoteKind, EmotePart, type EmoteArgs, type EmoteCall, type EmoteDef, type EmotesOptions, type ShownEmote, type WithEmote } from './emote-types.js';
 import type { ArcRunner } from './arc-runner.js';
@@ -37,8 +37,8 @@ interface Invitation {
  * (`Bram (leaning against Hut, arms crossed)`), how whom it is for reacts, and saves. Its name is a shorthand too: `bow(King)`. The host ends
  * a pose where its own rules do ({@link end}): the body walks off, is hit, falls asleep.
  */
-export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
-	private _options:EmotesOptions<TCtx> | undefined;
+export class EmotesFeature<TEntity = unknown> extends Feature<TEntity> {
+	private _options:EmotesOptions<TEntity> | undefined;
 	/** What the emotes take besides, all of them together: args of `emote`. */
 	private _args:{ readonly [arg:string]:ArgSpec } = {};
 	/** What each character shows, by part. */
@@ -51,7 +51,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	public override readonly order = 46;
 	public override readonly saveKey = 'emotes';
 
-	public configure(options:EmotesOptions<TCtx>):this {
+	public configure(options:EmotesOptions<TEntity>):this {
 		const emotes = { ...this._options?.emotes, ...options.emotes };
 		if (Object.hasOwn(emotes, NO_EMOTE)) {
 			throw new Error(`withEmotes: '${NO_EMOTE}' is how an emote ends, not one`);
@@ -144,7 +144,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A pose of the whole body, or an emote it must walk to, is no gesture beside a program: it needs the body. */
-	public override getRequiredChannels(runner:ArcRunner<TCtx>, step:Step):readonly Channel[] {
+	public override getRequiredChannels(runner:ArcRunner<TEntity>, step:Step):readonly Channel[] {
 		const emote = step.verb === 'emote' ? this.defOf(step.args.action) : undefined;
 		const isBodily = !!emote && (partOf(emote) === EmotePart.Body || emote.kind === EmoteKind.At || emote.kind === EmoteKind.With || (reachOf(emote) !== undefined && step.args.target !== undefined));
 		return isBodily ? [Channel.Body] : [];
@@ -172,7 +172,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 		}
 	}
 
-	public override runnerRemoved(runner:ArcRunner<TCtx>):void {
+	public override runnerRemoved(runner:ArcRunner<TEntity>):void {
 		const shown = this._shown.get(runner.id);
 		this._shown.delete(runner.id);
 		this._invitations.delete(runner.id);
@@ -212,7 +212,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 		return { action: { kind: 'string', names: this.names }, target: 'id?', ...this._args };
 	}
 
-	private defOf(action:unknown):EmoteDef<TCtx> | undefined {
+	private defOf(action:unknown):EmoteDef<TEntity> | undefined {
 		const emotes = this._options?.emotes;
 		return typeof action === 'string' && emotes && Object.hasOwn(emotes, action) ? emotes[action] : undefined;
 	}
@@ -226,15 +226,15 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 		return fillHoles(isWaiting && emote.kind === EmoteKind.With ? emote.invites : emote.seenTo ?? emote.seen, { target });
 	}
 
-	private callOf(id:string, action:string, target?:string):EmoteCall<TCtx> | undefined {
+	private callOf(id:string, action:string, target?:string):EmoteCall<TEntity> | undefined {
 		const emote = this.defOf(action);
 		const character = this.director.character(id);
-		const ctx = this.director.contextOf(id);
-		return emote && character && ctx !== undefined ? { action, emote, character, ctx, ...target === undefined || kindOf(emote) === EmoteKind.Alone ? {} : { target } } : undefined;
+		const body = this.director.bodyOf(id);
+		return emote && character && body !== undefined ? { action, emote, character, body, ...target === undefined || kindOf(emote) === EmoteKind.Alone ? {} : { target } } : undefined;
 	}
 
 	/** Shows `call`, and how long it lasts (0: nothing was shown). */
-	private show(call:EmoteCall<TCtx>, args:EmoteArgs = {}):number {
+	private show(call:EmoteCall<TEntity>, args:EmoteArgs = {}):number {
 		const seconds = call.emote.play(call, args);
 		if (seconds > 0) {
 			this.keep(call, { ...Object.keys(args).length > 0 ? { args } : {}, ...seconds === Infinity ? {} : { until: this.director.time + seconds } });
@@ -243,7 +243,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Keeps `call` as what its part shows, and tells of it. */
-	private keep(call:EmoteCall<TCtx>, how:Omit<ShownEmote, 'action' | 'target'>):void {
+	private keep(call:EmoteCall<TEntity>, how:Omit<ShownEmote, 'action' | 'target'>):void {
 		const { action, emote, character, target, partnerArgs } = call;
 		const shown:ShownEmote = { action, ...target === undefined ? {} : { target }, ...partnerArgs && Object.keys(partnerArgs).length > 0 ? { partnerArgs } : {}, ...how };
 		this._shown.set(character.id, new Map([...this.getShown(character.id), [partOf(emote), shown]]));
@@ -264,7 +264,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** {@link show}s `call`, and whom it is aimed at reacts. */
-	private act(call:EmoteCall<TCtx>, args:EmoteArgs = {}):number {
+	private act(call:EmoteCall<TEntity>, args:EmoteArgs = {}):number {
 		const seconds = this.show(call, args);
 		const { emote, target } = call;
 		const reactions = emote.kind === EmoteKind.Toward ? emote.reactions ?? [] : [];
@@ -275,10 +275,10 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `target` shows one of `reactions` back at who did `call`; its System One picks of several. */
-	private async react(call:EmoteCall<TCtx>, target:string, reactions:readonly string[]):Promise<void> {
+	private async react(call:EmoteCall<TEntity>, target:string, reactions:readonly string[]):Promise<void> {
 		const me = call.character.id;
 		const react = (action:string):void => {
-			const back = action === NO_EMOTE || this.director.world?.hasFallen?.(target) || !this.director.character(me) ? undefined : this.callOf(target, action, me);
+			const back = action === NO_EMOTE || isFallen(this.director.world, target) || !this.director.character(me) ? undefined : this.callOf(target, action, me);
 			if (back) {
 				this.show(back);
 			}
@@ -289,7 +289,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 		}])));
 	}
 
-	private async emote(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+	private async emote(call:RunnerCall<TEntity, Character<TEntity>>):Promise<ArcResult> {
 		const action = String(call.args.action);
 		const named = typeof call.args.target === 'string' ? call.args.target : undefined;
 		const me = call.runner.id;
@@ -338,7 +338,7 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Once `todo` is shown for `seconds`: held, its step is done; else it goes on until it is over or the host ends it, and is ended as its step is stopped. */
-	private async perform(call:RunnerCall<TCtx, Character<TCtx>>, todo:EmoteCall<TCtx>, seconds:number):Promise<ArcResult> {
+	private async perform(call:RunnerCall<TEntity, Character<TEntity>>, todo:EmoteCall<TEntity>, seconds:number):Promise<ArcResult> {
 		if (!(seconds > 0)) {
 			return this.failed(call, `could not ${todo.action}`);
 		}
@@ -355,20 +355,20 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Whether what `todo`'s part shows now has been ended or replaced since, when asked. */
-	private follow({ character, emote }:EmoteCall<TCtx>):()=>boolean {
+	private follow({ character, emote }:EmoteCall<TEntity>):()=>boolean {
 		const now = ():ShownEmote | undefined => this.getShown(character.id).get(partOf(emote));
 		const shown = now();
 		return () => !shown || now() !== shown;
 	}
 
 	/** `todo` with its partner: joining the one that waits for it, with one that joins unasked, or once they do the same. */
-	private async together(call:RunnerCall<TCtx, Character<TCtx>>, todo:EmoteCall<TCtx>, emote:WithEmote<TCtx>, args:EmoteArgs):Promise<ArcResult> {
+	private async together(call:RunnerCall<TEntity, Character<TEntity>>, todo:EmoteCall<TEntity>, emote:WithEmote<TEntity>, args:EmoteArgs):Promise<ArcResult> {
 		const me = call.runner.id;
 		const target = todo.target!;
 		const partner = this.director.character(target);
 		const answer = emote.answer ?? todo.action;
 		const theirs = this.callOf(target, answer, me);
-		if (!partner || !theirs || this.director.world?.hasFallen?.(target)) {
+		if (!partner || !theirs || isFallen(this.director.world, target)) {
 			return this.failed(call, (name) => `${name(target)} cannot do that`);
 		}
 		const invitation = this._invitations.get(target);
@@ -415,20 +415,20 @@ export class EmotesFeature<TCtx = unknown> extends Feature<TCtx> {
 		return this.director.getSight()?.sees(id, target) ?? inLineOfSight(this.director.world, id, target);
 	}
 
-	private failed(call:RunnerCall<TCtx, Character<TCtx>>, reason?:NamingText):ArcResult {
+	private failed(call:RunnerCall<TEntity, Character<TEntity>>, reason?:NamingText):ArcResult {
 		return { status: 'failed', verb: call.verb, reason };
 	}
 }
 
-function partOf<TCtx>(emote:EmoteDef<TCtx>):EmotePart {
+function partOf<TEntity>(emote:EmoteDef<TEntity>):EmotePart {
 	return emote.part ?? EmotePart.Arms;
 }
 
-function kindOf<TCtx>(emote:EmoteDef<TCtx>):EmoteKind {
+function kindOf<TEntity>(emote:EmoteDef<TEntity>):EmoteKind {
 	return emote.kind ?? EmoteKind.Alone;
 }
 
-function reachOf<TCtx>(emote:EmoteDef<TCtx>):number | undefined {
+function reachOf<TEntity>(emote:EmoteDef<TEntity>):number | undefined {
 	return emote.kind === EmoteKind.Toward || emote.kind === EmoteKind.With ? emote.reach : undefined;
 }
 
@@ -439,7 +439,7 @@ function argSpec(arg:readonly string[] | VerbArgKind | ArgSpec):ArgSpec {
 }
 
 /** Every arg of `emotes` by name, of the one kind they all give it, taking any word one of them takes. */
-function argsOf<TCtx>(emotes:{ readonly [emote:string]:EmoteDef<TCtx> }):{ [arg:string]:ArgSpec } {
+function argsOf<TEntity>(emotes:{ readonly [emote:string]:EmoteDef<TEntity> }):{ [arg:string]:ArgSpec } {
 	const out:{ [arg:string]:ArgSpec } = {};
 	for (const [name, { args = {} }] of Object.entries(emotes)) {
 		for (const [key, arg] of Object.entries(args)) {
@@ -456,7 +456,7 @@ function argsOf<TCtx>(emotes:{ readonly [emote:string]:EmoteDef<TCtx> }):{ [arg:
 }
 
 /** Of `given`, what `emote` takes; or why one of them is not what it takes. */
-function ownArgs<TCtx>(emote:EmoteDef<TCtx>, given:{ readonly [arg:string]:unknown }):{ args:EmoteArgs; problem?:string } {
+function ownArgs<TEntity>(emote:EmoteDef<TEntity>, given:{ readonly [arg:string]:unknown }):{ args:EmoteArgs; problem?:string } {
 	const own = Object.entries(emote.args ?? {}).flatMap(([key, arg]):[string, StepArg, ArgSpec][] => {
 		const value = given[key] as StepArg | undefined;
 		return value === undefined ? [] : [[key, value, argSpec(arg)]];
@@ -465,15 +465,15 @@ function ownArgs<TCtx>(emote:EmoteDef<TCtx>, given:{ readonly [arg:string]:unkno
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
-		 * {@link EmotesFeature}: `withEmotes({ emotes: { bow: { kind: EmoteKind.Toward, seen: 'bowing', seenTo: 'bowing to {target}', play: ({ ctx }) => ctx.play('bow') } }, stop })`.
+		 * {@link EmotesFeature}: `withEmotes({ emotes: { bow: { kind: EmoteKind.Toward, seen: 'bowing', seenTo: 'bowing to {target}', play: ({ body }) => body.play('bow') } }, stop })`.
 		 * A kit grants `emote`.
 		 */
-		withEmotes<TEmote extends EmoteDef<TCtx>>(options:EmotesOptions<TCtx, TEmote>):this;
-		getEmotes():EmotesFeature<TCtx> | undefined;
+		withEmotes<TEmote extends EmoteDef<TEntity>>(options:EmotesOptions<TEntity, TEmote>):this;
+		getEmotes():EmotesFeature<TEntity> | undefined;
 	}
 }
-export function withEmotes<TCtx>(this:ArcDirector<TCtx>, options:EmotesOptions<TCtx>):ArcDirector<TCtx> {
-	return this.configureFeature(EmotesFeature<TCtx>, () => new EmotesFeature<TCtx>(), (emotes) => emotes.configure(options));
+export function withEmotes<TEntity>(this:ArcDirector<TEntity>, options:EmotesOptions<TEntity>):ArcDirector<TEntity> {
+	return this.configureFeature(EmotesFeature<TEntity>, () => new EmotesFeature<TEntity>(), (emotes) => emotes.configure(options));
 }

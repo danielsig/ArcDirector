@@ -9,13 +9,14 @@ import { STOCK_VERB_DEFS, STOCK_VERBS, VerbRegistry } from './arc/stock-verbs.js
 import { arcJSONText } from './arc/wire.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from './collective/collective-verbs.js';
 import { ArcDirector } from './director/ArcDirector.js';
+import { Axes } from './world/axes.js';
 import './director/shortcuts.js';
 import { FakeProvider } from './inference/fake.js';
 import type { ChatContent, ChatRequest, ChatResponse } from './inference/provider.js';
 import type { ArcFormat } from './mind/mind-types.js';
 import type { PromptStyle } from './mind/prompt.js';
 import { TalkInstructions } from './mind/talk.js';
-import { playScenario, type Scenario, type SceneCtx } from './scenario/play.js';
+import { playScenario, type Scenario } from './scenario/play.js';
 import { SceneWorld, US } from './scenario/scene-world.js';
 import { SceneWorldbuilding } from './scenario/scene-worldbuilding.js';
 import { Formation, PersonaPart, Travel } from './world/worldbuilding-types.js';
@@ -102,7 +103,7 @@ const VERBS = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE
  * (its thoughts, the landmarks' names), the last again after; a System One pick gets `A`, anything else `{}`. Each
  * request is written down as it comes.
  */
-function scriptedModel<TCtx>(format:ArcFormat, style:PromptStyle, replies:Reply[], sent:Sent):(director:ArcDirector<TCtx>)=>void {
+function scriptedModel<TEntity>(format:ArcFormat, style:PromptStyle, replies:Reply[], sent:Sent):(director:ArcDirector<TEntity>)=>void {
 	let n = 0;
 	let calls = 0;
 	const answer = (reply:Reply):ChatResponse => {
@@ -216,8 +217,6 @@ const VILLAGE:Scenario = {
 	done: () => false,
 };
 
-type Ctx = { id:string };
-
 async function waitFor(fn:()=>boolean):Promise<void> {
 	for (let tries = 0; !fn(); tries++) {
 		if (tries > 200) {
@@ -228,8 +227,8 @@ async function waitFor(fn:()=>boolean):Promise<void> {
 }
 
 /** A plain director on the scripted model: stock verbs, a scene sense, every verb done at once. */
-function director(format:ArcFormat, replies:Reply[], sent:Sent):ArcDirector<Ctx> {
-	const director = new ArcDirector<Ctx>()
+function director(format:ArcFormat, replies:Reply[], sent:Sent):ArcDirector<string> {
+	const director = new ArcDirector<string>()
 		.withPriorityMindQueue({ processInterval: 0 })
 		.withMind({ rethinkInterval: 100 })
 		.withIntervals({ watch: 0, think: 0 })
@@ -237,9 +236,17 @@ function director(format:ArcFormat, replies:Reply[], sent:Sent):ArcDirector<Ctx>
 		.withDefaultKit({ verbs: STOCK_VERBS })
 		.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 		.withSenses((s) => s.add('scene', () => 'A damp stone hall. EastGate stands in the east wall. A Well.'))
-		.withContext((id) => ({ id }));
-	scriptedModel<Ctx>(format, 'full', replies, sent)(director);
+		.withWorld({ find: (id) => id });
+	scriptedModel<string>(format, 'full', replies, sent)(director);
 	return director;
+}
+
+/** A Player by a Well, in a world that finds the Guard and the Gamemaster too: they stand nowhere in it, and have a body all the same. */
+function wellScene():SceneWorld {
+	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
+	const find = world.find.bind(world);
+	world.find = (id) => find(id) ?? (['Guard', 'Gamemaster'].includes(id) ? id : undefined);
+	return world;
 }
 
 /**
@@ -248,8 +255,8 @@ function director(format:ArcFormat, replies:Reply[], sent:Sent):ArcDirector<Ctx>
  */
 async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = false):Promise<string> {
 	const sent = new Sent();
-	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
-	const craft = Object.assign(new SceneWorldbuilding<Ctx>(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', line: { stops: [Travel.All] } } } }), {
+	const world = wellScene();
+	const craft = Object.assign(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', line: { stops: [Travel.All] } } } }), {
 		getGround: () => 'meadow',
 		getGroundFacts: ([x, z]:number[]) => ({ height: 0, facts: z! < -40 ? ['flat', 'coast'] : x! < 0 ? ['steep', 'woods'] : ['flat', 'meadow'] }),
 		// The plan's land lies past the scene's grid, where it puts things anyway.
@@ -283,12 +290,12 @@ async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = fal
  * What judges ask about a gamemaster that builds a Bench when the Player asks, then waits: the first `count` requests
  * of theirs, each answered from `verdicts` in turn (then `approve()`); the gamemaster's own (its thread) are left out.
  */
-async function judgedScene(dress:(scene:ArcDirector<Ctx>)=>ArcDirector<Ctx>, verdicts:string[], count:number):Promise<string> {
+async function judgedScene(dress:(scene:ArcDirector<string>)=>ArcDirector<string>, verdicts:string[], count:number):Promise<string> {
 	const sent = new Sent();
-	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
-	const craft = new SceneWorldbuilding<Ctx>(world, { places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
+	const world = wellScene();
+	const craft = new SceneWorldbuilding(world, { places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
 	let isBuilt = false;
-	const scene = await dress(new ArcDirector<Ctx>()
+	const scene = await dress(new ArcDirector<string>()
 		.withMind({ arcFormat: 'text', rethinkInterval: 0, rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: (req) => {
@@ -304,7 +311,6 @@ async function judgedScene(dress:(scene:ArcDirector<Ctx>)=>ArcDirector<Ctx>, ver
 		.withDefaultKit({ verbs: ['say', 'wait'] })
 		.withWorldbuilding(craft)
 		.withWorld(world)
-		.withContext((id) => ({ id }))
 		.addCharacter('Player')
 		.addGamemaster('Gamemaster', { vantage: 'Player', mind: { skipStrategic: true } }))
 		.connect();
@@ -405,6 +411,8 @@ describe('prompt snapshots', () => {
 	it('a quest: its holder thinks with its line under the goals', async () => {
 		const sent = new Sent();
 		const built = await director('text', ['go_to(target=EastGate)'], sent)
+			// Its quest's steps and endings ask who is near what and who has what: a world that measures and holds, though it places no one and no one holds anything.
+			.withWorld({ find: (id) => id, geometry: { axes: Axes.Plane, getPose: () => undefined, nearRadius: 2 }, getInventory: () => undefined })
 			.withVerbs((v) => v.addStockGamemaster())
 			.withQuests()
 			.addCharacter('Mira', { kit: { verbs: ['quest', 'step', 'any', 'path', 'ending', 'transfer', 'say'] } })
@@ -415,7 +423,7 @@ describe('prompt snapshots', () => {
 	step("Go to the Mill", until=me is near EastGate)
 	any {
 		path("Buy it") {
-			step("Buy two Flour", until=me has Flour)
+			step("Buy two Flour", until=isCarrying(me, "Flour"))
 		}
 		path("Take it from the cart") {
 			step("Find the cart", until=me is near Well)
@@ -435,8 +443,8 @@ describe('prompt snapshots', () => {
 
 	it('a gamemaster that builds: its places, the kinds it spawns, its dials, and the items it makes', async () => {
 		const sent = new Sent();
-		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
-		const craft = new SceneWorldbuilding<Ctx>(world, {
+		const world = wellScene();
+		const craft = new SceneWorldbuilding(world, {
 			places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }, { id: 'Gate', kind: 'landmark', at: [-10, 10] }],
 			kinds: {
 				Bench: { type: 'thing' },

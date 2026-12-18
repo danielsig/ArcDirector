@@ -7,9 +7,8 @@ import { MarketplaceNPC } from '../engine/components';
 import type { GameHost } from './adapter';
 import { fightRole } from './fight';
 import { nearestFree, restOn } from './game-verbs';
-import type { CharacterCtx } from './game-types';
 
-type Call = RunnerCall<CharacterCtx, Character<CharacterCtx>>;
+type Call = RunnerCall<GameObject, Character<GameObject>>;
 
 export interface SitDownOptions {
 	/** The verbs whose steps are sat through: `wait`. */
@@ -27,7 +26,7 @@ export interface SitDownOptions {
  * fights, and not busy with a pose of its own (kneeling at work, sitting on the ground).
  */
 export function isAtLeisure(host:GameHost, call:Call):boolean {
-	const body = call.ctx.character;
+	const body = call.body;
 	const seated = body.getComponent(Seated);
 	const post = body.getComponent(MarketplaceNPC)?.kind;
 	return !!seated && !seated.held && post !== 'vendor' && post !== 'guard' && !fightRole(host, body) && !body.getComponent(CharacterPose)?.emote.busy;
@@ -38,7 +37,7 @@ export function isAtLeisure(host:GameHost, call:Call):boolean {
  * a free seat (a chair, a stool, a bench) a short walk off, goes and sits on it while the step runs, if `when` agrees,
  * and gets up when it walks on.
  */
-export class SitDownFeature extends Feature<CharacterCtx> {
+export class SitDownFeature extends Feature<GameObject> {
 	private _options:Required<SitDownOptions>;
 	private readonly _host:GameHost;
 
@@ -53,13 +52,13 @@ export class SitDownFeature extends Feature<CharacterCtx> {
 		return this;
 	}
 
-	public override hostVerbStarted(call:RunnerCall<CharacterCtx>):void {
+	public override hostVerbStarted(call:RunnerCall<GameObject>):void {
 		const { on, within, minSeconds, when } = this._options;
 		const seconds = call.args.seconds;
 		if (!on.includes(call.verb) || typeof seconds !== 'number' || seconds < minSeconds || !isByCharacter(call)) {
 			return;
 		}
-		const body = call.ctx.character;
+		const body = call.body;
 		const seat = nearestFree(body, 'chair', (go) => distanceXZ(body, go) <= within && when(call, go));
 		if (seat && approachSpot(seat, body, within)) {
 			void restOn(this._host, call, seat);

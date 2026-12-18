@@ -156,7 +156,7 @@ export class Jev extends ModelProvider {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link Jev} as provider and System One `name` (default `jev`): `addJev({ baseURL, headers })`. */
 		addJev(config?:JevConfig):this;
 		getJev(name?:string):Jev | undefined;

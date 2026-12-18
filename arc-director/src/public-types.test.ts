@@ -40,7 +40,7 @@ function reachableNames(entry:string):Map<string, string[]> {
 }
 
 describe('public types', () => {
-	it('never show a host text by id as its arrays (hosts write NamingText and read display strings and segments()), nor the catalog\x27s inputs (hosts give withKernels, withFunctions and withStringifiers), nor how talk reaches a mind (hosts read withTalk\x27s onHeard)', () => {
+	it('never show a host text by id as its arrays (hosts write NamingText and read display strings and segments()), nor the catalog\x27s inputs (hosts give withWorld, withFunctions and withStringifiers), nor how talk reaches a mind (hosts read withTalk\x27s onHeard)', () => {
 		const names = reachableNames(fileURLToPath(new URL('./index.d.ts', import.meta.url)));
 		assert.ok(names.has('MemoryRecord') && names.has('ArcResult') && names.has('NamingText'), 'the walk reaches the public types');
 		for (const internal of ['TextWithIDs', 'CatalogInputs', 'TalkListener', 'TalkFields']) {

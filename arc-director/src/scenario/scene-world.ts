@@ -3,8 +3,8 @@ import type { Character } from '../character/Character.js';
 import type { VerbArgMap } from '../arc/stock-verbs.js';
 import type { ArcResult, CountMap, StepArg } from '../arc/arc-types.js';
 import type { VerbAlias, RunnerCall } from '../director/director-types.js';
-import { buildCatalog, dummyEntity, type CatalogInputs } from '../expr/natives.js';
-import { SampleCache, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
+import { buildCatalog, dummyEntity, fieldsOf } from '../expr/natives.js';
+import { SampleCache, type Catalog, type ExprEntity } from '../expr/expr-types.js';
 import type { DrawMap } from '../mind/map.js';
 import type { SpeechUtterance } from '../mind/talk.js';
 import type { Inventory } from '../perception/carrying.js';
@@ -206,6 +206,8 @@ export class SceneWorld implements HostWorld<string> {
 	public readonly fallen:string[] = [];
 	/** The ground as `[x, z]`: north −Z, east +X. */
 	public readonly axes = Axes.Plane;
+	/** Near enough to count as by something, in paces. */
+	public readonly nearRadius = NEAR;
 	/** It places, walks and trades as itself. */
 	public readonly geometry:WorldGeometry<string> = this;
 	public readonly routes:WorldRoutes<string> = this;
@@ -477,6 +479,31 @@ export class SceneWorld implements HostWorld<string> {
 		return this.shapes.get(id);
 	}
 
+	/** Everyone still standing, then every thing that stands somewhere. */
+	public getThings():string[] {
+		return [...this.characters, ...[...this._things].filter((thing) => this._points.has(thing))];
+	}
+
+	public getTags(id:string):string[] {
+		return this._characters.includes(id) ? [...this.tagsOf(id), RESERVED_TAGS.character] : this.tagsOf(id);
+	}
+
+	/** `id`'s values as `viewer` knows them: whether a fighter is its foe, casting or stunned, and the rules' own. */
+	public getFields(id:string, viewer?:string):{ [name:string]:number | boolean } {
+		const own = this._rules.fields?.(this, id) ?? {};
+		const f = this._fighters.get(id);
+		if (!f) {
+			return own;
+		}
+		const mine = viewer === undefined ? undefined : this._fighters.get(viewer);
+		return { foe: !!mine && mine.team !== f.team, casting: !!f.casting, stunned: !f.canAct(this.time), ...own };
+	}
+
+	public getHealth(id:string):{ hp:number; maxHP:number } | undefined {
+		const f = this._fighters.get(id);
+		return f && { hp: Math.ceil(f.hp), maxHP: f.maxHP };
+	}
+
 	public getPose(id:string):Pose | undefined {
 		const point = this._points.get(id);
 		return point && (id === this.scene.me.id ? { point, ...FACING } : { point });
@@ -628,7 +655,7 @@ export class SceneWorld implements HostWorld<string> {
 	 * A basic attack keeps striking until the target has fallen; anything else lands once. A stun breaks a cast, and an
 	 * {@link abort} (a reaction taking over) ends it before it lands again.
 	 */
-	public async useAbility<TCtx>(call:RunnerCall<TCtx, Character<TCtx>>):Promise<ArcResult> {
+	public async useAbility<TEntity>(call:RunnerCall<TEntity, Character<TEntity>>):Promise<ArcResult> {
 		const me = call.runner.id;
 		const name = call.verb;
 		const ability = ABILITIES[name];
@@ -969,25 +996,21 @@ export class SceneWorld implements HostWorld<string> {
 
 	// What the director reads
 
-	/** Who and what `id` can reach in the watch language. Where they are is this world's own. */
-	public kernels(id:string):Pick<CatalogInputs, 'me' | 'others' | 'items' | 'inventory' | 'hp' | 'nearRadius'> {
-		return {
-			me: this.entity(id, id),
-			others: this.characters.filter((other) => other !== id).map((other) => this.entity(other, id)),
-			items: [...this._things].filter((thing) => this._points.has(thing)).map((thing) => this.entity(thing, id)),
-			inventory: (who) => this.items(who.id).map((item) => dummyEntity(item, {})),
-			hp: (who) => {
-				const f = this._fighters.get(who.id);
-				return f && { hp: Math.ceil(f.hp), maxHP: f.maxHP };
-			},
-			nearRadius: NEAR,
-		};
-	}
-
-	/** The scene in the watch language, from `me`. */
+	/** The scene in the watch language, from `me`, as its own queries tell it. */
 	public catalog():Catalog {
 		const me = this.scene.me.id;
-		return buildCatalog({ ...this.kernels(me), cache: new SampleCache(), ...geometryKernels(this, me) });
+		const entity = (id:string):ExprEntity => dummyEntity(id, { tags: this.getTags(id), fields: fieldsOf(this.getFields(id, me)) });
+		const things = this.getThings().filter((id) => id !== me).map(entity);
+		return buildCatalog({
+			me: entity(me),
+			others: things.filter((e) => e.tags.includes(RESERVED_TAGS.character)),
+			items: things.filter((e) => !e.tags.includes(RESERVED_TAGS.character)),
+			inventory: (who) => this.items(who.id).map((item) => dummyEntity(item, {})),
+			hp: (who) => this.getHealth(who.id),
+			nearRadius: NEAR,
+			cache: new SampleCache(),
+			...geometryKernels(this, me),
+		});
 	}
 
 	/** What `id` sees, by the rules' `sees`. Things past the sight radius are in the scene but out of sight: only the map shows them. */
@@ -1010,24 +1033,6 @@ export class SceneWorld implements HostWorld<string> {
 		};
 	}
 
-	/** `id` in the watch language, as `observer` knows it: whether it is a foe, casting or stunned. Its health is the `hp` kernel's. */
-	private entity(id:string, observer:string):ExprEntity {
-		const f = this._fighters.get(id);
-		const tags = this.tagsOf(id);
-		const own = Object.entries(this._rules.fields?.(this, id) ?? {})
-			.map(([key, value]):[string, ExprVal] => [key, typeof value === 'number' ? { kind: 'number', value } : { kind: 'bool', value }]);
-		if (!f) {
-			return dummyEntity(id, { tags, fields: Object.fromEntries(own) });
-		}
-		const mine = this._fighters.get(observer);
-		return dummyEntity(id, { tags, fields: {
-			foe: { kind: 'bool', value: !!mine && mine.team !== f.team },
-			casting: { kind: 'bool', value: !!f.casting },
-			stunned: { kind: 'bool', value: !f.canAct(this.time) },
-			...Object.fromEntries(own),
-		} });
-	}
-
 	/** What `observer` sees of fighter `id` past its name: `foe Shaman, casting firestorm`. */
 	private noteOf(id:string, observer:string):string | undefined {
 		const f = this._fighters.get(id)!;
@@ -1036,7 +1041,11 @@ export class SceneWorld implements HostWorld<string> {
 		return [[side, f.kindName].filter(Boolean).join(' '), ...f.note(this.time), this._rules.notes?.(this, id)].filter(Boolean).join(', ') || undefined;
 	}
 
-	public inventory(id:string):Inventory {
+	/** What a character of the scene carries; nothing for anyone else. */
+	public getInventory(id:string):Inventory | undefined {
+		if (!this._characters.includes(id)) {
+			return undefined;
+		}
 		const gold = this.count(id, 'gold');
 		return { ...(gold > 0 ? { purse: gold } : {}), pockets: [...this._held.get(id) ?? []].filter(([item]) => item !== 'gold').map(([item, count]) => ({ id: item, type: item, count })) };
 	}

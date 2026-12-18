@@ -1,5 +1,5 @@
 import { bagOf } from './prev.js';
-import { ExprError, needleMatch, type ExprEntity, type ExprVal, type NativeFn } from './expr-types.js';
+import { ExprError, needleMatch, type ExprEntity, type ExprVal, type Names, type NativeFn } from './expr-types.js';
 
 export function asEntityVal(e:ExprEntity):ExprVal {
 	return { kind: 'entity', value: e };
@@ -9,13 +9,14 @@ export function asEntityList(rows:ExprEntity[]):ExprVal {
 	return { kind: 'list', value: rows.map(asEntityVal) };
 }
 
+/** `me`, `others` and `items`, the lists made the first time an expression reads them: most never do. */
 export function bindRoster(
-	names:Map<string, ExprVal>,
+	names:Names,
 	host:{ me:ExprEntity; others:ExprEntity[]; items:ExprEntity[] },
 ):void {
 	names.set('me', asEntityVal(host.me));
-	names.set('others', asEntityList(host.others));
-	names.set('items', asEntityList(host.items));
+	names.bindLater('others', () => asEntityList(host.others));
+	names.bindLater('items', () => asEntityList(host.items));
 }
 
 export function bagHas(bag:ExprEntity[], x:ExprVal | undefined):boolean {

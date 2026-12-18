@@ -6,7 +6,6 @@ import { FakeProvider } from '../inference/fake.js';
 import { DEFAULT_SIGHT_RANGE } from '../perception/sight.js';
 import { chatContentText, type ChatRequest } from '../inference/provider.js';
 import type { SystemOne } from '../inference/system-one.js';
-import type { SceneCtx } from '../scenario/play.js';
 import { baselineArc, BASELINES, benchArcs, playArcCase, type ArcCase } from './arc.js';
 import { ARC_BENCH } from './cases.js';
 import { benchSystemOne, DECISION_BENCH, type DecisionCase } from './decision.js';
@@ -14,14 +13,14 @@ import { runBench, type BenchLevel, type BenchOutcome } from './bench-score.js';
 import { mapValues, uniq } from '../utils/collections.js';
 
 /** A model on its own server, writing Arc text; it can see, so `see_map` is offered. `chat` answers each request. */
-function model(chat:(req:ChatRequest)=>string, spec:{ maxParallel?:number } = {}):(director:ArcDirector<SceneCtx>)=>unknown {
+function model(chat:(req:ChatRequest)=>string, spec:{ maxParallel?:number } = {}):(director:ArcDirector<string>)=>unknown {
 	return (director) => director
 		.withMind({ arcFormat: 'text' })
 		.addFake({ chat: (req) => ({ content: chat(req), toolCalls: [] }), vision: true, models: { main: { id: 'fake', ...spec } } });
 }
 
 /** A model that writes `arcs` in turn, one a thought, the last again after; a request that is no thought gets `OK`. */
-function scripted(arcs:string | string[]):(director:ArcDirector<SceneCtx>)=>unknown {
+function scripted(arcs:string | string[]):(director:ArcDirector<string>)=>unknown {
 	const list = [arcs].flat();
 	let thoughts = 0;
 	return model((req) => (req.thread ? list[Math.min(thoughts++, list.length - 1)] : 'OK'));

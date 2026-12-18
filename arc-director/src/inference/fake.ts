@@ -92,7 +92,7 @@ export class Fake extends ModelProvider {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link Fake}: `addFake({ chat: (req) => reply })`. */
 		addFake(config?:FakeConfig):this;
 		getFake(name?:string):Fake | undefined;

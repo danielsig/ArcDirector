@@ -122,7 +122,7 @@ export function benchArcWriting(ids:string[], rows:BenchRow[], { quick = false, 
  * How a bench's director thinks with candidate `id`: as in play, on LM Studio, in the browser or on xAI, sampling as
  * its makers say. `maxParallel` overrides the menu's thoughts at once.
  */
-export function arcThinking(id:string, maxParallel?:number):<TCtx>(director:ArcDirector<TCtx>)=>ArcDirector<TCtx> {
+export function arcThinking(id:string, maxParallel?:number):<TEntity>(director:ArcDirector<TEntity>)=>ArcDirector<TEntity> {
 	const xai = xaiModel(id);
 	return (director) => (xai ? addXAIReasoning(director, xai) : addReasoning(director, { ...prefsFor(id), ...(maxParallel ? { maxParallel } : {}) }, 'makers'));
 }

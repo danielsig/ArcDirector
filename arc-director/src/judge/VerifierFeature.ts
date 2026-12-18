@@ -15,7 +15,7 @@ import { JudgeFeature } from './JudgeFeature.js';
 import type { CriteriaVerdict, JudgeOptions } from './judge-types.js';
 import { GUARDED_VERBS, type JudgeVerb } from './judge-verbs.js';
 
-export interface VerifierOptions<TCtx = unknown> extends JudgeOptions<TCtx> {
+export interface VerifierOptions<TEntity = unknown> extends JudgeOptions<TEntity> {
 	/**
 	 * The verbs that change what it checks: a reply to a new request has its criteria written before the first of their
 	 * steps starts, and a reply with none of them (a rule kept, a question answered) has none. Default {@link VERIFIED_VERBS}.
@@ -86,7 +86,7 @@ function urgencyOf(left:number, total:number):string | undefined {
  * where it names several), never one from before. Past its last round the criteria are let go and the runner told without waking. The criteria of a new request are written with the earlier requests in view, not their criteria, which a small model copies. So a request that corrects an earlier one (a change, a complaint, "it") is read with it, and one for something new stands alone. A check under way is dropped when
  * the runner starts a thought.
  */
-export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, VerifierOptions<TCtx>> {
+export class VerifierFeature<TEntity = unknown> extends JudgeFeature<TEntity, VerifierOptions<TEntity>> {
 	/** After a simulation, before the Guard, which reads the criteria. */
 	public override readonly order = 92;
 	public override readonly saveKey = 'verifier';
@@ -111,7 +111,7 @@ export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, Verifier
 	}
 
 	/** What `mind`'s thought under way was asked, by its ids, unless judge `id`'s open criteria were written for it. */
-	private newRequest(id:string, mind:Mind<TCtx>):TextWithIDs | undefined {
+	private newRequest(id:string, mind:Mind<TEntity>):TextWithIDs | undefined {
 		const brief = mind.getBrief();
 		const request = brief === undefined ? undefined : namedText(brief);
 		const held = this._criteria.get(mind.voice.id)?.get(id);
@@ -120,16 +120,16 @@ export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, Verifier
 	}
 
 	/** A step of a verb it is on, in a reply to a request a judge has no criteria for yet: held until they are written. */
-	public override isReviewed(mind:Mind<TCtx>, step:Step):boolean {
+	public override isReviewed(mind:Mind<TEntity>, step:Step):boolean {
 		return this.judges.some(([id, options]) => this.isOn(options, step) && this.isJudged(options, mind.voice) && this.newRequest(id, mind) !== undefined);
 	}
 
-	private isOn(options:VerifierOptions<TCtx>, step:Step):boolean {
+	private isOn(options:VerifierOptions<TEntity>, step:Step):boolean {
 		return (options.on ?? VERIFIED_VERBS).includes(step.verb);
 	}
 
 	/** Whether `arc`, its blocks too, has a step of a verb judge `options` is on. */
-	private changesIn(options:VerifierOptions<TCtx>, runner:ArcRunner<TCtx>, arc:Arc):boolean {
+	private changesIn(options:VerifierOptions<TEntity>, runner:ArcRunner<TEntity>, arc:Arc):boolean {
 		let isFound = false;
 		eachStep(arc, runner.verbs, (step) => {
 			isFound ||= this.isOn(options, step);
@@ -138,7 +138,7 @@ export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, Verifier
 	}
 
 	/** Writes the criteria of the request `reply` answers, the world as yet unchanged; it turns nothing down. */
-	public override async review(reply:HeldReply<TCtx>):Promise<readonly Rejected[]> {
+	public override async review(reply:HeldReply<TEntity>):Promise<readonly Rejected[]> {
 		const runner = reply.mind.voice;
 		for (const [id, options] of this.judges) {
 			const request = this.isJudged(options, runner) && this.changesIn(options, runner, reply.arc) ? this.newRequest(id, reply.mind) : undefined;
@@ -174,13 +174,13 @@ export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, Verifier
 		return [];
 	}
 
-	public override stepStarts(runner:ArcRunner<TCtx>, step:Step):void {
+	public override stepStarts(runner:ArcRunner<TEntity>, step:Step):void {
 		this._criteria.get(runner.id)?.forEach((open) => {
 			open.isDue = true;
 		});
 	}
 
-	public override thoughtStarts(mind:Mind<TCtx>):void {
+	public override thoughtStarts(mind:Mind<TEntity>):void {
 		this._criteria.get(mind.voice.id)?.forEach((open) => {
 			open.check?.abort();
 			open.check = undefined;
@@ -201,7 +201,7 @@ export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, Verifier
 	}
 
 	/** One round: whether the world meets `open`, and what comes of it. */
-	private async check(id:string, options:VerifierOptions<TCtx>, runner:ArcRunner<TCtx>, open:Criteria):Promise<void> {
+	private async check(id:string, options:VerifierOptions<TEntity>, runner:ArcRunner<TEntity>, open:Criteria):Promise<void> {
 		open.isDue = false;
 		const check = new AbortController();
 		open.check = check;
@@ -271,7 +271,7 @@ export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, Verifier
 	}
 
 	/** Lets judge `id`'s criteria for `runner` go, as `verdict` ruled, and tells every feature. */
-	private end(id:string, runner:ArcRunner<TCtx>, verdict:CriteriaVerdict):void {
+	private end(id:string, runner:ArcRunner<TEntity>, verdict:CriteriaVerdict):void {
 		this.settle(runner.id, id);
 		this.setFixes(id, runner.id, []);
 		internalsOf(this.director).features.forEach((feature) => feature.criteriaVerified(runner, verdict));
@@ -287,7 +287,7 @@ export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, Verifier
 		}
 	}
 
-	public override runnerRemoved(runner:ArcRunner<TCtx>):void {
+	public override runnerRemoved(runner:ArcRunner<TEntity>):void {
 		super.runnerRemoved(runner);
 		this._criteria.get(runner.id)?.forEach((open) => open.check?.abort());
 		this._criteria.delete(runner.id);
@@ -309,16 +309,16 @@ export class VerifierFeature<TCtx = unknown> extends JudgeFeature<TCtx, Verifier
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link VerifierFeature}: a verifier writes the criteria of each new request and checks the world against it once the
 		 * runner is at rest, waking it with what is still to do, `rounds` times at most. Its `id` reconfigures the one it
 		 * names; without one, another is added (`Verifier`, `Verifier2`).
 		 */
-		addVerifier(options?:VerifierOptions<TCtx>):this;
-		getVerifiers():VerifierFeature<TCtx> | undefined;
+		addVerifier(options?:VerifierOptions<TEntity>):this;
+		getVerifiers():VerifierFeature<TEntity> | undefined;
 	}
 }
-export function addVerifier<TCtx>(this:ArcDirector<TCtx>, options:VerifierOptions<TCtx> = {}):ArcDirector<TCtx> {
-	return this.configureFeature(VerifierFeature<TCtx>, () => new VerifierFeature<TCtx>(), (verifiers) => verifiers.add(options));
+export function addVerifier<TEntity>(this:ArcDirector<TEntity>, options:VerifierOptions<TEntity> = {}):ArcDirector<TEntity> {
+	return this.configureFeature(VerifierFeature<TEntity>, () => new VerifierFeature<TEntity>(), (verifiers) => verifiers.add(options));
 }

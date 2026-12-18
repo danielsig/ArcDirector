@@ -7,13 +7,13 @@ import { dummyEntity } from '../expr/natives.js';
 import type { ChatRequest } from '../inference/provider.js';
 import { sleep } from '../turn.js';
 
-type Ctx = { id:string };
+type Body = { id:string };
 
 const CHARACTERS = ['Ann', 'Bram', 'Cy'];
 
 /** Ann, Bram and Cy; every System One question answered by `answer` (a letter: A is yes), its requests kept in `asked`. */
-async function trio(asked:ChatRequest[], answer:()=>Promise<string> = async () => 'A', watches:AsyncWatchOptions = {}):Promise<ArcDirector<Ctx>> {
-	return new ArcDirector<Ctx>()
+async function trio(asked:ChatRequest[], answer:()=>Promise<string> = async () => 'A', watches:AsyncWatchOptions = {}):Promise<ArcDirector<Body>> {
+	return new ArcDirector<Body>()
 		.withMind({ rethinkingThreshold: 0 })
 		.addFake({ chat: async (req) => {
 			if (req.maxTokens === 1) {
@@ -25,11 +25,7 @@ async function trio(asked:ChatRequest[], answer:()=>Promise<string> = async () =
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit({ verbs: ['wait', 'remember'] })
 		.withAsyncWatches(watches)
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => {
-			const others = CHARACTERS.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] }));
-			return { me: dummyEntity(ctx.id, { tags: ['character'] }), others, items: [], bindings: Object.fromEntries(others.map((e) => [e.id, { kind: 'entity' as const, value: e }])) };
-		})
+		.withWorld({ find: (id) => ({ id }) })
 		.addCharacter('Ann', { mind: {} })
 		.addCharacter('Bram', { mind: {} })
 		.addCharacter('Cy', { mind: {} })

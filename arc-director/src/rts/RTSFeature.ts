@@ -15,8 +15,8 @@ import { uniq } from '../utils/collections.js';
  * building whose tags name a kind gets that kind's tags and verbs; a side's commander reads its stock, supply, queues
  * and grouped units in its prompt, and tunes its policies as dials (`withDials`). Movement needs `withWorld`.
  */
-export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
-	private _rts:RTS<TCtx> | undefined;
+export class RTSFeature<TEntity = unknown> extends Feature<TEntity> {
+	private _rts:RTS<TEntity> | undefined;
 
 	constructor(private _host:RTSHost) {
 		super();
@@ -37,7 +37,7 @@ export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
 
 	public override install():void {
 		const director = this.director;
-		const rts = new RTS<TCtx>(this._host, director);
+		const rts = new RTS<TEntity>(this._host, director);
 		this._rts = rts;
 		director.withVerbs((v) => {
 			v.addAll(STOCK_RTS_VERB_DEFS);
@@ -55,7 +55,7 @@ export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** By the first of its tags that names a kind, as a unit it trains has. */
-	public override kindOf(tags:readonly string[] | undefined):{ tags:string[]; kit:KitSource<TCtx> } | undefined {
+	public override kindOf(tags:readonly string[] | undefined):{ tags:string[]; kit:KitSource<TEntity> } | undefined {
 		const kind = tags?.find((tag) => this._rts?.spec(tag));
 		return kind ? { tags: uniq([...tags!, ...this._rts!.tagsOf(kind)]), kit: this._rts!.kitOf(kind) } : undefined;
 	}
@@ -66,12 +66,12 @@ export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A side's commander reads its stock, supply and queues. */
-	public override rosterStatus(collective:Collective<TCtx>):string | undefined {
+	public override rosterStatus(collective:Collective<TEntity>):string | undefined {
 		return this._rts?.status(collective.id);
 	}
 
 	/** Its side's numbers as watch bindings: a collective's own, or a character's collective's. */
-	public override watchKernels(runner:ArcRunner<TCtx>):WatchKernels {
+	public override watchKernels(runner:ArcRunner<TEntity>):WatchKernels {
 		const side = runner instanceof Character ? runner.collective?.id ?? runner.id : runner.id;
 		return { bindings: this._rts!.bindings(side) };
 	}
@@ -82,12 +82,12 @@ export class RTSFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link RTSFeature}. */
 		withRTS(host:RTSHost):this;
-		getRTS():RTSFeature<TCtx> | undefined;
+		getRTS():RTSFeature<TEntity> | undefined;
 	}
 }
-export function withRTS<TCtx>(this:ArcDirector<TCtx>, host:RTSHost):ArcDirector<TCtx> {
-	return this.configureFeature(RTSFeature<TCtx>, () => new RTSFeature<TCtx>(host), (rts) => rts.configure(host));
+export function withRTS<TEntity>(this:ArcDirector<TEntity>, host:RTSHost):ArcDirector<TEntity> {
+	return this.configureFeature(RTSFeature<TEntity>, () => new RTSFeature<TEntity>(host), (rts) => rts.configure(host));
 }

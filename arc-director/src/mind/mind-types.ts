@@ -6,6 +6,7 @@ import type { SayTone } from './talk.js';
 import type { ModelChat } from '../director/ModelSlots.js';
 import type { JsonSchema, JsonValue } from '../json.js';
 import type { RestsOn } from '../memory/store.js';
+import type { Vec } from '../world/world-types.js';
 import type { ShownAnswer } from './ShownAnswer.js';
 
 /**
@@ -51,32 +52,32 @@ export interface Judging {
 export type ArcFormat = 'text' | 'json' | 'schema';
 
 /** A step of the reply `mind` is still thinking over that failed as it ran: `withFailedStepRepair` says whether it goes back. */
-export interface StepFailure<TCtx = unknown> {
-	mind:Mind<TCtx>;
+export interface StepFailure<TEntity = unknown> {
+	mind:Mind<TEntity>;
 	step:Step;
 	result:ArcResult;
 }
 
 /** How the program `mind` wrote ended: `withFollowUps` says whether its next thought goes on with that thought's conversation. */
-export interface ProgramEnd<TCtx = unknown> {
-	mind:Mind<TCtx>;
+export interface ProgramEnd<TEntity = unknown> {
+	mind:Mind<TEntity>;
 	result:ArcResult;
 }
 
 /** When a mind's next thought goes on with the conversation of the thought whose program ended (`withFollowUps`). */
-export interface FollowUpOptions<TCtx = unknown> {
+export interface FollowUpOptions<TEntity = unknown> {
 	/** Whether this program's end is followed up; every end by default. */
-	when?:(end:ProgramEnd<TCtx>)=>boolean;
+	when?:(end:ProgramEnd<TEntity>)=>boolean;
 	/**
 	 * Whether a follow-up that would not fit the model's context is first summed up into one memory; otherwise its thought
 	 * starts fresh. Every one by default.
 	 */
-	sumUp?:(mind:Mind<TCtx>)=>boolean;
+	sumUp?:(mind:Mind<TEntity>)=>boolean;
 }
 
 /** The lookups `mind` has made so far in the thought under way: `withLookupFacts` says whether they are kept as a line of facts. */
-export interface LookupRound<TCtx = unknown> {
-	mind:Mind<TCtx>;
+export interface LookupRound<TEntity = unknown> {
+	mind:Mind<TEntity>;
 	/** Tool calls answered so far this thought. */
 	lookups:number;
 }
@@ -112,6 +113,15 @@ export interface MindEvent {
 	weight?:number;
 	/** The fact it is true only while it is so: once it is not, a mind forgets it, from short-term memory too (`MemoryRecord.restsOn`). */
 	restsOn?:RestsOn;
+	/**
+	 * Game seconds it goes on for, from {@link timestamp}: while it does, it stays in watches' `events` past its mind's
+	 * next thought, which reads it once. `Infinity`: until `ArcDirector.endEvents` ends it. Default: over once read.
+	 */
+	lasts?:number;
+	/** Where it is: a point, or the id of what it happens at, wherever that is now. Default: where its first {@link who} is. */
+	at?:Vec | string;
+	/** How far round where it is it spreads (a fire, a brawl): watches measure to it from that edge. Default 0. */
+	range?:number;
 };
 
 /** A {@link MindEvent} as a mind holds it: its text by id, whom it is about, and who perceived it. */
@@ -130,7 +140,7 @@ export type HeldTurn = Omit<ConversationTurn, 'text' | 'segments'> & { text:Text
 export type Saved<T extends { text:unknown }> = Omit<T, 'text' | 'segments'> & { text:JsonValue };
 
 /** A held event as a save keeps it. */
-export type HeldEventJSON = Omit<MindEvent, 'text' | 'turn' | 'knownBy'> & { text:JsonValue; who:string[]; knownBy:string[]; turn?:Saved<ConversationTurn> };
+export type HeldEventJSON = Omit<MindEvent, 'text' | 'turn' | 'knownBy' | 'lasts'> & { text:JsonValue; who:string[]; knownBy:string[]; turn?:Saved<ConversationTurn>; lasts?:number | null };
 
 /** One clearly heard line. Ids are real; each mind names them its own way when it shows the line. */
 export interface ConversationTurn {
@@ -148,17 +158,17 @@ export interface ConversationTurn {
 	feeling?:Feeling;
 };
 
-/** Named English that is always in the user block this thought: what it senses now, from the voice's context, for `mind`; `undefined` leaves it out of this thought. */
-export type Sense<TCtx = unknown> = (ctx:TCtx, mind:Mind<TCtx>)=>JsonValue | undefined;
+/** Named English that is always in the user block this thought: what it senses now, from the voice's body, for `mind`; `undefined` leaves it out of this thought. */
+export type Sense<TEntity = unknown> = (body:TEntity | undefined, mind:Mind<TEntity>)=>JsonValue | undefined;
 
-export interface ToolSpec<TCtx = unknown> {
+export interface ToolSpec<TEntity = unknown> {
 
 	/** The tool's description, or what it says to `mind` now (`recall` with world knowledge only where there is some). */
-	description:string | ((mind:Mind<TCtx>)=>string);
+	description:string | ((mind:Mind<TEntity>)=>string);
 	/** The tool's arguments' JSON schema, or what it takes of `mind` now. */
-	parameters:JsonSchema | ((mind:Mind<TCtx>)=>JsonSchema);
+	parameters:JsonSchema | ((mind:Mind<TEntity>)=>JsonSchema);
 	/** Whether it can work for `mind` now (`see_map` for a model that sees); omit for always. A kit's `tools` is the host's say. */
-	offered?:(mind:Mind<TCtx>)=>boolean;
+	offered?:(mind:Mind<TEntity>)=>boolean;
 	/** Whether only a kit that names it in its `tools` has it (a judge names its own): one that names none has every other tool. */
 	isOptIn?:boolean;
 	/** Whether it looks something up (`recall`), the default; a dice roll does not. A mind offered no lookup is not told how to look things up. */
@@ -169,8 +179,8 @@ export interface ToolSpec<TCtx = unknown> {
 	 */
 	isKeptWhole?:boolean;
 	/**
-	 * What the tool answers `mind`, which called it from `ctx`: a value, or a {@link ShownAnswer} to show a picture with it,
+	 * What the tool answers `mind`, which called it from `body`: a value, or a {@link ShownAnswer} to show a picture with it,
 	 * or a promise of either. `chat` is its thought's own lease.
 	 */
-	handler:(ctx:TCtx, args:unknown, mind:Mind<TCtx>, chat:ModelChat)=>JsonValue | ShownAnswer | Promise<JsonValue | ShownAnswer>;
+	handler:(body:TEntity, args:unknown, mind:Mind<TEntity>, chat:ModelChat)=>JsonValue | ShownAnswer | Promise<JsonValue | ShownAnswer>;
 }

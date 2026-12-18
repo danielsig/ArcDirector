@@ -103,9 +103,9 @@ export type TalkOptions = TalkSense & Partial<TalkConfig> & {
 };
 
 /** What talk's constructor hands the library besides a feature's own. */
-export type TalkFields<TCtx> = FeatureFields<TCtx> & {
+export type TalkFields<TEntity> = FeatureFields<TEntity> & {
 	/** Listen through solo character `runner` while it is on no director (`soloCharacter`). */
-	listen(runner:ArcRunner<TCtx>):void;
+	listen(runner:ArcRunner<TEntity>):void;
 };
 
 /**
@@ -117,17 +117,17 @@ export type TalkFields<TCtx> = FeatureFields<TCtx> & {
  * through the runners' minds; on its own, through the solo characters handed it ({@link TalkFields.listen}). The rules:
  * the README's Talk and map.
  */
-export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
+export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** The solo characters it listens through while on no director, by id. */
-	private readonly _listeners = new Map<string, ArcRunner<TCtx>>();
+	private readonly _listeners = new Map<string, ArcRunner<TEntity>>();
 	private readonly _muffled = new Map<string, Muffled[]>();
 	/** Each speaker's last line, by {@link wordsOf}. */
 	private readonly _lastSaid = new Map<string, string>();
 	/** The last line each character made out, by {@link wordsOf}, who said it, and when. */
 	private readonly _lastHeard = new Map<string, { speakerID:string; words:string; at:number }>();
 	/** When a line to no one in particular last woke each listener. */
-	private readonly _wokeAt = new WeakMap<ArcRunner<TCtx>, number>();
-	private readonly _minds = new WeakMap<Mind<TCtx>, Spoken>();
+	private readonly _wokeAt = new WeakMap<ArcRunner<TEntity>, number>();
+	private readonly _minds = new WeakMap<Mind<TEntity>, Spoken>();
 	/** What {@link recentWays} found, by speaker and listener, and when. */
 	private readonly _recentWays = new Map<string, { at:number; why:NamingText | undefined }>();
 	private readonly _onSpoke:((utterance:SpeechUtterance)=>void)[] = [];
@@ -146,7 +146,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 			listen: (runner) => {
 				this._listeners.set(runner.id, runner);
 			},
-		} satisfies Omit<TalkFields<TCtx>, keyof FeatureFields<TCtx>>);
+		} satisfies Omit<TalkFields<TEntity>, keyof FeatureFields<TEntity>>);
 	}
 
 	/** Who is in range, and how speakers and listeners face and approach (`TalkSense`). */
@@ -214,15 +214,15 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * (`ArcRunner.owner`). A collective listens through each of its characters, and hears each line once, from whichever
 	 * heard it best.
 	 */
-	private listeners():[string, ArcRunner<TCtx>][] {
+	private listeners():[string, ArcRunner<TEntity>][] {
 		if (!this.attached) {
 			return [...this._listeners];
 		}
-		return [...this.director.characters(), ...this.director.collectives(), ...this.director.gamemasters()].flatMap((runner) => (runner.owner ? [[runner.id, runner.owner] as [string, ArcRunner<TCtx>]] : []));
+		return [...this.director.characters(), ...this.director.collectives(), ...this.director.gamemasters()].flatMap((runner) => (runner.owner ? [[runner.id, runner.owner] as [string, ArcRunner<TEntity>]] : []));
 	}
 
 	/** A character it listens through, or a host-facing name that `names()` maps back to one (`Herbalist` for Fern). */
-	private listenerFor(id:string):ArcRunner<TCtx> | undefined {
+	private listenerFor(id:string):ArcRunner<TEntity> | undefined {
 		const listeners = this.listeners();
 		return listeners.find(([key]) => key === id)?.[1]
 			?? (id.trim() ? listeners.find(([key]) => sameWords(key, id) || listenerNames(this.sense, key).some((n) => sameWords(n, id)))?.[1] : undefined);
@@ -265,7 +265,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Hearing, where there is a world for it to measure lines in. */
-	private hearing():ReturnType<ArcDirector<TCtx>['getHearing']> {
+	private hearing():ReturnType<ArcDirector<TEntity>['getHearing']> {
 		return this.attached && this.director.world ? this.director.getHearing() : undefined;
 	}
 
@@ -273,7 +273,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * Whether character `from` can tell who `id` is: it makes them out by sight now (or nothing sees), or they spoke
 	 * within hearing of its `mind` lately, a voice it can answer by its name for that voice ({@link NameBook.hear}).
 	 */
-	private canTell(from:string, id:string, mind?:Mind<TCtx>):boolean {
+	private canTell(from:string, id:string, mind?:Mind<TEntity>):boolean {
 		return this.sees(from, id) || !!mind?.memory.heardFrom(id);
 	}
 
@@ -283,7 +283,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `id` in talking range of `mind`'s voice, as it names them: by sight while it makes them out, else by their voice. */
-	private nameIn(mind:Mind<TCtx>, id:string):string {
+	private nameIn(mind:Mind<TEntity>, id:string):string {
 		return mind.nameOf(this.sees(mind.thinkThread(), id) ? id : voiceOf(id));
 	}
 
@@ -303,7 +303,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `line`, by id from the words of the speaker whose book is `book`, as `listener` takes it (`AcquaintanceFields.hearsay`). */
-	private saidTo(listener:ArcRunner<TCtx>, line:TextWithIDs, book:NameBook | undefined):TextWithIDs {
+	private saidTo(listener:ArcRunner<TEntity>, line:TextWithIDs, book:NameBook | undefined):TextWithIDs {
 		const acquaintance = this.attached ? this.director.getAcquaintance() : undefined;
 		const hears = listener.mind?.persona.names;
 		return acquaintance && hears && book ? internalsOf(acquaintance).hearsay(line, book, hears) : line;
@@ -369,7 +369,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Who of `nearby` (in talking range of `mind`'s voice) it can tell, and how many more it cannot make out, in words. */
-	private named(mind:Mind<TCtx>, nearby:readonly string[]):{ known:string[]; strangers:string[] } {
+	private named(mind:Mind<TEntity>, nearby:readonly string[]):{ known:string[]; strangers:string[] } {
 		const known = nearby.filter((id) => !this.attached || this.canTell(mind.thinkThread(), id, mind));
 		const n = nearby.length - known.length;
 		return { known, strangers: n === 0 ? [] : [n === 1 ? 'someone you cannot make out' : `${n} people you cannot make out`] };
@@ -442,7 +442,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		const tells = this.place(speakerID, heardBy, (id) => clearness.get(id) === true, introduced);
 		callEach('onSpoke', this._onSpoke, [utterance], this.attached ? (entry) => this.director.log(entry) : undefined);
 		const clearly:string[] = [];
-		const reached = new Set<ArcRunner<TCtx>>();
+		const reached = new Set<ArcRunner<TEntity>>();
 		// Clear hearers first, so a mind listening through several characters takes the clearest.
 		for (const id of sortBy(heardBy, (id) => Number(clearness.get(id)), 'desc')) {
 			const clear = clearness.get(id) === true;
@@ -496,7 +496,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	 */
 	public offered(speakerID:string, to:string | undefined, event:MindEvent, timestamp = 0):void {
 		const targets = to === undefined ? [] : [to];
-		const reached = new Set<ArcRunner<TCtx>>();
+		const reached = new Set<ArcRunner<TEntity>>();
 		const hearers = to === undefined ? this.hearers(speakerID, []).filter((id) => this.clear(speakerID, id)) : targets;
 		// Said aloud: its speaker by voice, as a line names them; whom it is about stays who they are.
 		const tells = this.place(speakerID, hearers);
@@ -529,7 +529,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * Whether a line wakes `listener` (`TalkConfig`): at once when it is `meant` for it (to it, naming it, in a tone that
 	 * wakes, or face to face); one to no one in particular, heard `clear`ly, at most once a cooldown; one to others, never.
 	 */
-	private wakes(listener:ArcRunner<TCtx>, meant:boolean, targets:readonly string[], clear:boolean, now:number):boolean {
+	private wakes(listener:ArcRunner<TEntity>, meant:boolean, targets:readonly string[], clear:boolean, now:number):boolean {
 		if (meant) {
 			return true;
 		}
@@ -628,7 +628,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The names a line uses when it is for `listener`: any character it listens through (`ours`), or its voice (`you`). */
-	private namesFor(listener:ArcRunner<TCtx>):{ ours:string[]; you:string[] } {
+	private namesFor(listener:ArcRunner<TEntity>):{ ours:string[]; you:string[] } {
 		const listening = this.listeners().filter(([, m]) => m === listener).map(([id]) => id);
 		return { ours: this.namesOf([listener.id, ...listening]), you: this.namesOf([listener.voice.id, listener.id]) };
 	}
@@ -639,7 +639,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Tell `listener`'s mind a line its characters `knownBy` heard, kept by id as the library keeps it. */
-	private hear(listener:ArcRunner<TCtx>, knownBy:string[], speakerID:string, targets:string[], text:TextWithIDs, major:boolean, timestamp:number, turn?:HeldTurn):void {
+	private hear(listener:ArcRunner<TEntity>, knownBy:string[], speakerID:string, targets:string[], text:TextWithIDs, major:boolean, timestamp:number, turn?:HeldTurn):void {
 		if (listener.mind) {
 			internalsOf(listener.mind).hold({ kind: 'HeardSpeech', text, who: [speakerID, ...targets], knownBy, tags: ['speech'], major, timestamp, remember: true, turn });
 		}
@@ -679,19 +679,19 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	// ---- Each mind's half ----
 
 	/** Who a mind's voice can talk to now. */
-	public readonly earshot:Sense<TCtx> = (ctx, mind) => (mind.voice.embodied ? [this.earshotText(mind), this.talkOf(mind)].filter(Boolean).join('\n') : undefined);
+	public readonly earshot:Sense<TEntity> = (body, mind) => (mind.voice.embodied ? [this.earshotText(mind), this.talkOf(mind)].filter(Boolean).join('\n') : undefined);
 
 	/** How its voice talks unasked: its own {@link TalkStyle}, else the director's instructions; none without either. */
-	private talkOf(mind:Mind<TCtx>):string | undefined {
+	private talkOf(mind:Mind<TEntity>):string | undefined {
 		return talkLine(this.attached ? internalsOf(this.director).runners.specs.get(mind.thinkThread())?.talk : undefined, this.config.instructions);
 	}
 
-	public get tool():ToolSpec<TCtx> {
+	public get tool():ToolSpec<TEntity> {
 		return {
 			description: 'Who is in range right now. Who you can say(to) is this list. Pass to to check one name before you arc a `say`. Out of range: error, no speech; get closer first. Omit to to list everyone in range.',
 			parameters: { type: 'object', additionalProperties: false, properties: { to: { type: 'string' } } },
 			offered: (mind) => mind.voice.embodied,
-			handler: (ctx, args, mind) => {
+			handler: (body, args, mind) => {
 				const to = isRecord(args) && typeof args.to === 'string' ? args.to.trim() : '';
 				const { known, strangers } = this.named(mind, this.nearby(mind.thinkThread()));
 				const nearby = [...known.map((id) => this.nameIn(mind, id)), ...strangers];
@@ -705,7 +705,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Its last verb found no way: the same verb toward the same one is refused while the way stays blocked. */
-	public override promptPart(mind:Mind<TCtx>):undefined {
+	public override promptPart(mind:Mind<TEntity>):undefined {
 		const { verb, unreachable } = mind.lastResult ?? {};
 		if (verb && unreachable) {
 			this.spoken(mind).noWay.add(`${verb} ${unreachable}`);
@@ -713,7 +713,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		return undefined;
 	}
 
-	public override replyCheck(mind:Mind<TCtx>, arc:Arc, format:ArcFormat):{ reason:string; hint:string } | undefined {
+	public override replyCheck(mind:Mind<TEntity>, arc:Arc, format:ArcFormat):{ reason:string; hint:string } | undefined {
 		const say = this.unreachableSay(mind, arc);
 		const again = say ? undefined : this.blockedAgain(mind, arc);
 		return say ? { reason: say.reason, hint: sayRangeHint(say.reason, say.nearby, format) } : again === undefined ? undefined : { reason: again, hint: blockedAgainHint(again, format) };
@@ -724,7 +724,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * (the addressees, or everyone in earshot) heard clearly. Telling someone new or adding something is no repeat. A repeat is not said,
 	 * but its step succeeds, so what is chained to it runs, and its mind is told why. It keeps each line it says in its conversation.
 	 */
-	public async speak(runner:ArcRunner<TCtx>, step:Step):Promise<SayResult> {
+	public async speak(runner:ArcRunner<TEntity>, step:Step):Promise<SayResult> {
 		const mind = runner.isVoice ? runner.mind! : undefined;
 		const text = String(step.args.text ?? '').trim();
 		const gist = gistOf(text);
@@ -746,7 +746,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A finished step of `voice`'s that asks other characters something (`VerbDef.reply`): its arc's end waits for their answer. */
-	public noteReply(voice:ArcRunner<TCtx>, step:Step):void {
+	public noteReply(voice:ArcRunner<TEntity>, step:Step):void {
 		// A line to a group, like one to no one, waits for no answer.
 		if (!voice.verbs.get(step.verb)?.reply || groupTargets(step, voice.verbs)) {
 			return;
@@ -762,12 +762,12 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `voice`'s arc waits for no answer: a new one began, or what asked ran beside its program. */
-	public forgetReplies(voice:ArcRunner<TCtx>):void {
+	public forgetReplies(voice:ArcRunner<TEntity>):void {
 		this.spoken(voice.mind!).replyTo = [];
 	}
 
 	/** After `voice`'s arc, unless it was stopped, it waits for whoever it asked something of and is still in earshot. */
-	public async awaitReplies(voice:ArcRunner<TCtx>, result:ArcResult):Promise<void> {
+	public async awaitReplies(voice:ArcRunner<TEntity>, result:ArcResult):Promise<void> {
 		const spoken = this.spoken(voice.mind!);
 		// A narrator holds its arc for no one's answer.
 		const asked = result.status === 'stopped' || this.bodiless(voice.id) ? [] : spoken.replyTo;
@@ -775,12 +775,12 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 		const who = asked.filter((id) => near!.has(id));
 		spoken.replyTo = [];
 		if (who.length > 0 && voice.execute) {
-			await voice.execute({ verb: 'wait', args: { seconds: 20, reply: who.length === 1 ? who[0] : who } }, voice.context());
+			await voice.execute({ verb: 'wait', args: { seconds: 20, reply: who.length === 1 ? who[0] : who } }, voice.body);
 		}
 	}
 
 	/** In earshot is not in reach (across a river) or clear (a mumble); unmarked, the voice walks into the river or talks to no avail. */
-	private earshotText(mind:Mind<TCtx>):string {
+	private earshotText(mind:Mind<TEntity>):string {
 		const voiceID = mind.thinkThread();
 		const { known, strangers } = this.named(mind, this.nearby(voiceID));
 		const ways = this.ways(voiceID, known);
@@ -808,7 +808,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Why the arc's first step would fail again: the same verb toward someone it found no way to, asked of the live world, so a lowered bridge lets it through. */
-	private blockedAgain(mind:Mind<TCtx>, arc:Arc):string | undefined {
+	private blockedAgain(mind:Mind<TEntity>, arc:Arc):string | undefined {
 		const head = firstStep(arc);
 		const noWay = this.spoken(mind).noWay;
 		for (const arg of Object.values(head?.args ?? {})) {
@@ -828,7 +828,7 @@ export class TalkFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Why the arc's first step, a `say` to someone, cannot reach them, with who is in earshot: out of earshot is only a walk away, unless there is no way there. */
-	private unreachableSay(mind:Mind<TCtx>, arc:Arc):{ reason:string; nearby:string[] } | undefined {
+	private unreachableSay(mind:Mind<TEntity>, arc:Arc):{ reason:string; nearby:string[] } | undefined {
 		const head = firstStep(arc);
 		if (head?.verb !== 'say') {
 			return undefined;
@@ -880,7 +880,7 @@ ${id}`;
 		return !this.attached ? undefined : world ? wayBlocked(world, from, ids) : ids.map(() => undefined);
 	}
 
-	private spoken(mind:Mind<TCtx>):Spoken {
+	private spoken(mind:Mind<TEntity>):Spoken {
 		const spoken = this._minds.get(mind) ?? { said: [], replyTo: [], noWay: new Set<string>() };
 		this._minds.set(mind, spoken);
 		return spoken;
@@ -888,19 +888,19 @@ ${id}`;
 }
 
 /** Living characters besides the one acting: the catalog's `others`, and anyone talk can address. */
-function otherCharacters<TCtx>(voice:ArcRunner<TCtx>, talk:TalkFeature<TCtx>):Set<string> {
+function otherCharacters<TEntity>(voice:ArcRunner<TEntity>, talk:TalkFeature<TEntity>):Set<string> {
 	const listed = voice.catalog?.()?.names.get('others');
 	const seen = listed?.kind === 'list' ? listed.value.flatMap((row) => (row.kind === 'entity' ? [row.value.id] : [])) : [];
 	return new Set([...seen, ...talk.sense.others(voice.id)].filter((id) => id && id !== voice.id));
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link TalkFeature}: `withTalk({ inRange, others, face, onSpoke, onHeard, rehear: 5 })`. */
 		withTalk(options:TalkOptions):this;
-		getTalk():TalkFeature<TCtx> | undefined;
+		getTalk():TalkFeature<TEntity> | undefined;
 	}
 }
-export function withTalk<TCtx>(this:ArcDirector<TCtx>, options:TalkOptions):ArcDirector<TCtx> {
-	return this.configureFeature(TalkFeature<TCtx>, () => new TalkFeature<TCtx>(options), (talk) => talk.configure(options));
+export function withTalk<TEntity>(this:ArcDirector<TEntity>, options:TalkOptions):ArcDirector<TEntity> {
+	return this.configureFeature(TalkFeature<TEntity>, () => new TalkFeature<TEntity>(options), (talk) => talk.configure(options));
 }

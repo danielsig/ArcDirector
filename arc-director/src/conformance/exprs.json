@@ -200,7 +200,7 @@
 		},
 		{
 			"expr": "softClamp(1)",
-			"value": "0.67",
+			"value": "0.7",
 			"score": 0.667
 		},
 		{

@@ -3,8 +3,8 @@
 import { wordKey, wordsOf } from '../text.js';
 import { DEFAULT_SIGHT, formatSight } from '../perception/sight.js';
 import { Axes } from '../world/axes.js';
-import { basicPluralize } from '../perception/stringifiers.js';
-import type { SeenObject } from '../perception/perception-types.js';
+import { basicPluralize, crowdsOf } from '../perception/stringifiers.js';
+import { Grouping, type SeenObject } from '../perception/perception-types.js';
 import { nothingFoundThen } from './prompt.js';
 
 export type KnowledgeEntry = {
@@ -28,9 +28,9 @@ export type CrowdKnowledgeSpec = {
 	unitName?:string;
 };
 
-export type KnowledgeSource<TCtx = unknown> =
+export type KnowledgeSource<TEntity = unknown> =
 	| readonly KnowledgeEntry[]
-	| ((ctx:TCtx)=>readonly KnowledgeEntry[]);
+	| ((body:TEntity)=>readonly KnowledgeEntry[]);
 
 /** Articles one `recall` returns, so they do not crowd out memories. */
 export const KNOW_CAP = 2;
@@ -88,18 +88,18 @@ export function mentionedArticles(entries:readonly KnowledgeEntry[], text:string
 		.map((row) => row.entry);
 }
 
-export function knowledgePages<TCtx>(
-	src:KnowledgeSource<TCtx> | undefined,
-	ctx:TCtx | undefined,
+export function knowledgePages<TEntity>(
+	src:KnowledgeSource<TEntity> | undefined,
+	body:TEntity | undefined,
 ):KnowledgeEntry[] {
 	if (!src) {
 		return [];
 	}
 	if (typeof src === 'function') {
-		if (ctx === undefined) {
+		if (body === undefined) {
 			return [];
 		}
-		return [...src(ctx)];
+		return [...src(body)];
 	}
 	return [...src];
 }
@@ -188,8 +188,8 @@ export function crowdKnowledge(spec:CrowdKnowledgeSpec):KnowledgeEntry {
 	const unitName = spec.unitName ?? DEFAULT_SIGHT.unitName;
 	const objects = crowdAround(tag);
 	const self = { id: 'You', point: [0, 0], facing: [0, -1] };
-	const leftover = firstClause(formatSight({ self, objects }, { unitName, axes: Axes.Plane }));
-	const around = formatSight({ self, objects }, { unitName, axes: Axes.Plane, relationships: [] }).trim();
+	const leftover = firstClause(formatSight({ self, objects }, { unitName, axes: Axes.Plane, nearWithin: 0, groupers: { [Grouping.Crowds]: crowdsOf({ '*': '{plural}' }) } }));
+	const around = formatSight({ self, objects }, { unitName, axes: Axes.Plane, groups: [] }).trim();
 	const y = inside[0] ?? leftover;
 	const yRest = inside.slice(1);
 	const yPhrase = yRest.length > 0 ? `${aPlace(y)} (${yRest.join(', ')})` : aPlace(y);

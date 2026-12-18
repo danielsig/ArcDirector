@@ -1,9 +1,9 @@
 import type { GamemasterSpec, Goal, LawSpec, Recipe } from 'arc-director';
+import type { GameObject } from '@arc-director/kindling';
 import { HEROS_TALE } from '../../audio/songs';
 import { addHomeVerbs, BODY_VERBS, restVerbs } from '../../director/game-verbs';
 import { ATTACKS } from '../../director/fight';
 import { fightVerbs } from '../../director/fight-verbs';
-import type { CharacterCtx } from '../../director/game-types';
 import { weatherDial } from '../../director/weather';
 import { isAtLeisure, SitDownFeature } from '../../director/SitDownFeature';
 import { DemoShoulderCamera } from '../../engine/components';
@@ -76,7 +76,7 @@ const RECIPES:{ readonly [item:string]:Recipe } = {
  * The town's gamemaster: it runs the town and builds nothing, hears only what is said to it by name, looks from the
  * hero played (Tab moves it), and never orders either hero: both are players to it. Its dials are the sky and the wolves.
  */
-const GAMEMASTER:GamemasterSpec<CharacterCtx> = {
+const GAMEMASTER:GamemasterSpec<GameObject> = {
 	knows: { [VALERIUS.id]: true, [MORRIGAN.id]: true },
 	vantage: VALERIUS.id,
 	canCommand: (character) => !HERO_IDS.includes(character.id),

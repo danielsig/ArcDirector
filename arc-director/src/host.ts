@@ -23,7 +23,7 @@ export { MapForm, MapLabel } from './mind/map.js';
 export type { DrawMap, Landmark, MapDrawing, MapOptions, MapView, ServerCanvas } from './mind/map.js';
 export type { TalkSense } from './mind/talk.js';
 
-// The watch language: what the host shows of the world (`withKernels`), and its own functions (`withFunctions`).
+// The watch language: the values a world's queries and the game's own functions (`withFunctions`) hand it.
 export type { ExprEntity, ExprVal, NativeFn } from './expr/index.js';
 
 // Specs: who the characters are, and what they may do.

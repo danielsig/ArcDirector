@@ -240,8 +240,8 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
  * adds a new one in its place; `get*(name = kind)` gives it typed.
  */
 export function providerShortcuts<C extends ProviderConfig, P extends ModelProvider>(type:new (config?:C)=>P, kind:string):{
-	add<TCtx>(this:ArcDirector<TCtx>, config?:C):ArcDirector<TCtx>;
-	get<TCtx>(this:ArcDirector<TCtx>, name?:string):P | undefined;
+	add<TEntity>(this:ArcDirector<TEntity>, config?:C):ArcDirector<TEntity>;
+	get<TEntity>(this:ArcDirector<TEntity>, name?:string):P | undefined;
 } {
 	return {
 		add(config) {

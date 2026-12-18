@@ -23,8 +23,8 @@ import type { RunnerCall } from './director-types.js';
 import type { ModelChat } from './ModelSlots.js';
 
 /** What a feature's constructor hands the director that adds it: the one way to set its director. */
-export interface FeatureFields<TCtx> {
-	attach(director:ArcDirector<TCtx>):void;
+export interface FeatureFields<TEntity> {
+	attach(director:ArcDirector<TEntity>):void;
 }
 
 /**
@@ -76,9 +76,9 @@ export interface PromptPart {
 }
 
 /** A reply held back until features review it ({@link Feature.review}). */
-export interface HeldReply<TCtx> {
+export interface HeldReply<TEntity> {
 	/** The mind that wrote it. */
-	mind:Mind<TCtx>;
+	mind:Mind<TEntity>;
 	/** The whole reply, in ids. */
 	arc:Arc;
 	/** Its steps not started yet, as the parts that stand or fall apart (`replyUnits`): its units, then its body's chain. */
@@ -107,8 +107,8 @@ export interface Change {
  * every feature, lowest `order` first, then in the order they were added. Hooks are synchronous but `prepare`, `review`
  * and `usesItem`, and each touches only its own feature's state.
  */
-export abstract class Feature<TCtx = unknown> {
-	private _director:ArcDirector<TCtx> | undefined;
+export abstract class Feature<TEntity = unknown> {
+	private _director:ArcDirector<TEntity> | undefined;
 
 	constructor() {
 		hand(this, {
@@ -118,7 +118,7 @@ export abstract class Feature<TCtx = unknown> {
 				}
 				this._director = director;
 			},
-		} satisfies FeatureFields<TCtx>);
+		} satisfies FeatureFields<TEntity>);
 	}
 
 	/** Where its hooks run among the other features'. The built-ins keep the library's sequence; a game's own come after. */
@@ -136,7 +136,7 @@ export abstract class Feature<TCtx = unknown> {
 	}
 
 	/** The director it was added to. Its hooks run only once it has one. */
-	protected get director():ArcDirector<TCtx> {
+	protected get director():ArcDirector<TEntity> {
 		if (!this._director) {
 			throw new Error('ArcDirector: this feature was never added (addFeature)');
 		}
@@ -147,7 +147,7 @@ export abstract class Feature<TCtx = unknown> {
 	 * What `make` does for `call`, as its step's result: made only once no feature refuses `change` ({@link refusesChange}),
 	 * then every feature hears of it ({@link changeMade}).
 	 */
-	protected reportChange(call:RunnerCall<TCtx>, make:()=>Made, change:Omit<Change, 'undo'>):ArcResult {
+	protected reportChange(call:RunnerCall<TEntity>, make:()=>Made, change:Omit<Change, 'undo'>):ArcResult {
 		const features = internalsOf(this.director).features;
 		const refused = features.reduce<NamingText | undefined>((no, feature) => no ?? feature.refusesChange(call, change), undefined);
 		const made:Made = refused === undefined ? make() : { ok: false, reason: refused };
@@ -189,19 +189,19 @@ export abstract class Feature<TCtx = unknown> {
 	 * A character or collective joined the director: added once it is wired, or the feature added once it was. Those
 	 * wired together are met once all are built and {@link runnersWired} has run, so each is met as it stands.
 	 */
-	public runnerAdded(runner:ArcRunner<TCtx>):void {}
+	public runnerAdded(runner:ArcRunner<TEntity>):void {}
 	/**
 	 * Every runner is built, from the specs or from a save once each feature loaded its part, and no feature has met
 	 * one yet ({@link runnerAdded}): what runs as them may run.
 	 */
 	public runnersWired():void {}
 	/** A character or collective left the director: removed, or every runner cleared. */
-	public runnerRemoved(runner:ArcRunner<TCtx>):void {}
+	public runnerRemoved(runner:ArcRunner<TEntity>):void {}
 	/** `character` moved from collective `from` to `to`; undefined is on its own, with its own mind or the host's hands. */
-	public characterMoved(character:Character<TCtx>, from?:Collective<TCtx>, to?:Collective<TCtx>):void {}
+	public characterMoved(character:Character<TEntity>, from?:Collective<TEntity>, to?:Collective<TEntity>):void {}
 
 	/** The kind `tags` name, for a character or collective the director wires: all its tags (`Worker`), and its kit for a spec with none. */
-	public kindOf(tags:readonly string[] | undefined):{ tags:string[]; kit:KitSource<TCtx> } | undefined {
+	public kindOf(tags:readonly string[] | undefined):{ tags:string[]; kit:KitSource<TEntity> } | undefined {
 		return undefined;
 	}
 
@@ -219,7 +219,7 @@ export abstract class Feature<TCtx = unknown> {
 	}
 
 	/** Who of no part of `collective` its character `id` sees, in `mind`'s words (`EnemyKnight 12/28 hp 8m (in reach)`, `(in reach, no clear shot)`, `(out of reach)`): its roster says the nearest. */
-	public othersSeenBy(id:string, collective:Collective<TCtx>, mind:Mind<TCtx>):{ name:string; away:number; text:string }[] {
+	public othersSeenBy(id:string, collective:Collective<TEntity>, mind:Mind<TEntity>):{ name:string; away:number; text:string }[] {
 		return [];
 	}
 
@@ -227,12 +227,12 @@ export abstract class Feature<TCtx = unknown> {
 	 * `collective`'s side at a glance for its mind's prompt (an RTS's stock, supply, queues and units grouped by kind),
 	 * in place of its roster of every unit by name and their programs.
 	 */
-	public rosterStatus(collective:Collective<TCtx>):string | undefined {
+	public rosterStatus(collective:Collective<TEntity>):string | undefined {
 		return undefined;
 	}
 
 	/** What it adds to the watch language for `runner`: bindings (an RTS side's numbers), or kernels of its own. */
-	public watchKernels(runner:ArcRunner<TCtx>):WatchKernels | undefined {
+	public watchKernels(runner:ArcRunner<TEntity>):WatchKernels | undefined {
 		return undefined;
 	}
 
@@ -242,14 +242,14 @@ export abstract class Feature<TCtx = unknown> {
 	}
 
 	/** `mind` is about to think: what it should know by then, it is told now (hearing tells it what it hears). */
-	public thoughtStarts(mind:Mind<TCtx>):void {}
+	public thoughtStarts(mind:Mind<TEntity>):void {}
 	/**
 	 * What `mind`'s prompt needs that takes waiting for (an embedding, a request of its own on `chat`, the model this
 	 * thought holds, on its thread), got just before {@link promptPart} is asked.
 	 */
-	public async prepare(mind:Mind<TCtx>, chat:ModelChat):Promise<void> {}
+	public async prepare(mind:Mind<TEntity>, chat:ModelChat):Promise<void> {}
 	/** What it adds to `mind`'s prompt this thought. Called once a thought, so it may count thoughts. */
-	public promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+	public promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		return undefined;
 	}
 
@@ -257,12 +257,12 @@ export abstract class Feature<TCtx = unknown> {
 	 * Whether `character` perceives `event`, about the characters and things `who`, as it happens (`ArcDirector.pushEvent`).
 	 * Undefined: this feature has no say.
 	 */
-	public perceives(character:Character<TCtx>, event:MindEvent, who:readonly string[]):boolean | undefined {
+	public perceives(character:Character<TEntity>, event:MindEvent, who:readonly string[]):boolean | undefined {
 		return undefined;
 	}
 
-	/** What `selfID` sees from `ctx` (`SightFeature.seenBy`), with what it adds: `objects` as they are by default. */
-	public seen(ctx:TCtx, selfID:string, objects:SeenObject[]):SeenObject[] {
+	/** What `selfID` sees from `body` (`SightFeature.seenBy`), with what it adds: `objects` as they are by default. */
+	public seen(body:TEntity, selfID:string, objects:SeenObject[]):SeenObject[] {
 		return objects;
 	}
 
@@ -278,7 +278,7 @@ export abstract class Feature<TCtx = unknown> {
 	}
 
 	/** Why `arc`, a reply of `mind`'s that reads, would fail as it starts, and the turn that asks for another (no repair turn). */
-	public replyCheck(mind:Mind<TCtx>, arc:Arc, format:ArcFormat):{ reason:string; hint:string } | undefined {
+	public replyCheck(mind:Mind<TEntity>, arc:Arc, format:ArcFormat):{ reason:string; hint:string } | undefined {
 		return undefined;
 	}
 
@@ -286,7 +286,7 @@ export abstract class Feature<TCtx = unknown> {
 	 * Whether `step`, of a reply `mind` writes, waits for {@link review}: it does not start while the reply is written, and
 	 * neither does what the reply writes after it.
 	 */
-	public isReviewed(mind:Mind<TCtx>, step:Step):boolean {
+	public isReviewed(mind:Mind<TEntity>, step:Step):boolean {
 		return false;
 	}
 
@@ -294,41 +294,41 @@ export abstract class Feature<TCtx = unknown> {
 	 * Which parts of `reply` may not run, each with why, asked once its writer's thought let go of its model and before any
 	 * of them starts: the features in order, each one asked of the parts the ones before it let stand.
 	 */
-	public async review(reply:HeldReply<TCtx>):Promise<readonly Rejected[]> {
+	public async review(reply:HeldReply<TEntity>):Promise<readonly Rejected[]> {
 		return [];
 	}
 
 	/** `mind` reached `goal`, by its `until` or its own word: it is a goal no more. */
-	public goalReached(mind:Mind<TCtx>, goal:Goal<never>):void {}
+	public goalReached(mind:Mind<TEntity>, goal:Goal<never>):void {}
 
 	/** A Verifier ruled on the criteria it held `runner` to (`addVerifier`): met, or let go once its rounds ran out. */
-	public criteriaVerified(runner:ArcRunner<TCtx>, verdict:CriteriaVerdict):void {}
+	public criteriaVerified(runner:ArcRunner<TEntity>, verdict:CriteriaVerdict):void {}
 
 	/**
-	 * What it knows that answers `args` (`recall`'s `{ query, k }`) for `mind`, looking from `ctx`, beside memory: rows `recall`
+	 * What it knows that answers `args` (`recall`'s `{ query, k }`) for `mind`, looking from `body`, beside memory: rows `recall`
 	 * lists after memory's, and a note on a line of its own (its topics, no such name). Undefined: nothing to add.
 	 */
-	public recalled(mind:Mind<TCtx>, args:unknown, ctx:TCtx):{ rows:readonly string[]; note?:string } | undefined {
+	public recalled(mind:Mind<TEntity>, args:unknown, body:TEntity):{ rows:readonly string[]; note?:string } | undefined {
 		return undefined;
 	}
 
 	/** `recall`'s description for `mind` where this feature makes it search more than memory; undefined leaves it be. */
-	public recallDescription(mind:Mind<TCtx>):string | undefined {
+	public recallDescription(mind:Mind<TEntity>):string | undefined {
 		return undefined;
 	}
 
 	/** Why `call`, a host verb about to start, may not (its reason), or nothing: the first feature that refuses ends it. */
-	public refuses(call:RunnerCall<TCtx>):ArcResult | undefined {
+	public refuses(call:RunnerCall<TEntity>):ArcResult | undefined {
 		return undefined;
 	}
 
 	/** Whether `runner` may command `character`, which has no mind of its own nor a collective's: one it made itself. */
-	public canCommand(runner:ArcRunner<TCtx>, character:Character<TCtx>):boolean {
+	public canCommand(runner:ArcRunner<TEntity>, character:Character<TEntity>):boolean {
 		return false;
 	}
 
 	/** The channels `step` must have to itself besides its verb's own (`VerbDef.channels`): the body, for a gesture that walks up to someone first. */
-	public getRequiredChannels(runner:ArcRunner<TCtx>, step:Step):readonly Channel[] {
+	public getRequiredChannels(runner:ArcRunner<TEntity>, step:Step):readonly Channel[] {
 		return [];
 	}
 
@@ -338,36 +338,36 @@ export abstract class Feature<TCtx = unknown> {
 	}
 
 	/** `runner` is about to run `step`, any verb (`say` and a mind's own too), its group aimed. */
-	public stepStarts(runner:ArcRunner<TCtx>, step:Step):void {}
+	public stepStarts(runner:ArcRunner<TEntity>, step:Step):void {}
 	/** A step {@link stepStarts} told of ended, how it went: the step as `runner.arc` holds it, not aimed. */
-	public stepEnded(runner:ArcRunner<TCtx>, step:Step, result:ArcResult):void {}
+	public stepEnded(runner:ArcRunner<TEntity>, step:Step, result:ArcResult):void {}
 	/** A host verb passed the gate and its handler starts. */
-	public hostVerbStarted(call:RunnerCall<TCtx>):void {}
+	public hostVerbStarted(call:RunnerCall<TEntity>):void {}
 	/** A host verb {@link hostVerbStarted} told of ended, how it went; a handler that threw ended `failed`. */
-	public hostVerbEnded(call:RunnerCall<TCtx>, result:ArcResult):void {}
+	public hostVerbEnded(call:RunnerCall<TEntity>, result:ArcResult):void {}
 	/**
 	 * Why `call` may not make `change` to the game, asked before it is made: the first feature that refuses fails its step
 	 * with why, and nothing is made.
 	 */
-	public refusesChange(call:RunnerCall<TCtx>, change:Omit<Change, 'undo'>):NamingText | undefined {
+	public refusesChange(call:RunnerCall<TEntity>, change:Omit<Change, 'undo'>):NamingText | undefined {
 		return undefined;
 	}
 	/**
 	 * `call` made `change` to the game, which no feature refused: a dial tuned (`withDials`), a recipe set (`withRecipes`),
 	 * an item made (`withItemBehaviors`). World-building journals a builder's among its own changes.
 	 */
-	public changeMade(call:RunnerCall<TCtx>, change:Change):void {}
+	public changeMade(call:RunnerCall<TEntity>, change:Change):void {}
 	/**
 	 * What `builder` built is at rest, and the game rebuilt for it (`Worldbuilding.commit`): `steps` are its changes since
 	 * it last was, those that still stand. Asked of a builder that runs nothing, with `withWorldbuilding`.
 	 */
-	public buildEnded(builder:ArcRunner<TCtx>, steps:readonly BuildStep[]):void {}
+	public buildEnded(builder:ArcRunner<TEntity>, steps:readonly BuildStep[]):void {}
 	/** `call`'s `use` of `item` on `target`, done by this feature in place of the game's `useItem`; none to leave it. The first feature that answers does it. */
-	public usesItem(call:RunnerCall<TCtx, Character<TCtx>>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
+	public usesItem(call:RunnerCall<TEntity, Character<TEntity>>, item:ItemRow, target:string | undefined):Promise<ArcResult> | undefined {
 		return undefined;
 	}
-	/** What this feature says of `row` to `mind`, wherever it reads it (`withInventory`): its name, words on it, how to use it. */
-	public itemWords(row:ItemRow, mind:Mind<TCtx>):ItemWords | undefined {
+	/** What this feature says of `row` to `mind`, wherever it reads it (`getInventory`): its name, words on it, how to use it. */
+	public itemWords(row:ItemRow, mind:Mind<TEntity>):ItemWords | undefined {
 		return undefined;
 	}
 	/** Why `move` may not happen, asked before the game's own rules (`validateTransfer`): an item that will not leave its holder. */
@@ -378,7 +378,7 @@ export abstract class Feature<TCtx = unknown> {
 	public dealSettled(moves:readonly Transfer<unknown>[]):void {}
 }
 
-/** Feature `type`'s `get*` shortcut, which its file declares on `ArcDirector` typed with the director's context and `shortcuts.ts` builds. */
+/** Feature `type`'s `get*` shortcut, which its file declares on `ArcDirector` typed with the director's `TEntity` and `shortcuts.ts` builds. */
 export function featureGetter<F>(type:abstract new (...args:never[])=>F):(this:ArcDirector)=>F | undefined {
 	return function() {
 		return this.getFeature(type);

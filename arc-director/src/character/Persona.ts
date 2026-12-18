@@ -32,7 +32,7 @@ import { sortBy } from '../utils/collections.js';
  */
 export interface PersonaSpec {
 	identity?:Identity;
-	/** Each `until` test takes the context of whoever owns the persona, which the persona itself never needs to know. */
+	/** Each `until` test takes the body of whoever owns the persona, which the persona itself never needs to know. */
 	goals?:Goal<never>[];
 	maxGoals?:number;
 	/** Pinned ones are kept up to date from the spec, matched by their first two tags. */

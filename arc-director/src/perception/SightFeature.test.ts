@@ -6,29 +6,33 @@ import { dummyEntity } from '../expr/natives.js';
 import type { FakeChatFn } from '../inference/fake.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import { Axes } from '../world/axes.js';
-import type { Vec } from '../world/world-types.js';
+import type { HostWorld, Vec } from '../world/world-types.js';
 import { internalsOf } from '../internals.js';
 import type { MemoryRecord } from '../memory/store.js';
 import type { ItemRow } from './carrying.js';
-import type { SeenObject } from './perception-types.js';
+import { Grouping, type Grouper, type SeenObject } from './perception-types.js';
+import type { Stringifiers } from './stringifiers.js';
 import type { SightOptions } from './SightFeature.js';
-
-type Ctx = { id:string };
 
 /**
  * Ada at the origin facing north; at 1× sight Bo is clear, Cy dim, Ivo vague, Eda and Far unseen. `things`: what else
  * everyone sees; `chat`: what the model answers.
  */
-function scene(points:{ [name:string]:Vec } = { Ada: [0, 0], Bo: [0, -3], Cy: [0, -30], Ivo: [0, -45], Eda: [0, -80], Far: [0, -120] }, things:SeenObject[] = [], chat?:FakeChatFn) {
+function scene(points:{ [name:string]:Vec } = { Ada: [0, 0], Bo: [0, -3], Cy: [0, -30], Ivo: [0, -45], Eda: [0, -80], Far: [0, -120] }, things:SeenObject[] = [], chat?:FakeChatFn, more:Partial<HostWorld<string>> = {}) {
 	const others = (id:string):string[] => Object.keys(points).filter((other) => other !== id);
-	return new ArcDirector<Ctx>()
+	return new ArcDirector<string>()
 		.addFake(chat ? { chat } : {})
 		.withVerbs((v) => v.addStock().addStockCollective())
 		.withDefaultKit({ verbs: ['wait', 'say'] })
-		.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[String(id)] ?? [0, 0], facing: [0, -1] }) } })
-		.withContext((id) => (points[id] ? { id } : undefined))
-		.withSight({ look: ({ id }) => ({ self: { id, point: points[id], facing: [0, -1] }, objects: [...others(id).map((other) => ({ id: other, point: points[other], tags: ['character'] })), ...things] }) })
-		.withKernels(({ id }) => ({ me: dummyEntity(id), others: others(id).map((other) => dummyEntity(other)), items: [], nearRadius: 5 }))
+		.withWorld({
+			...OPEN_WORLD,
+			find: (id) => (points[id] ? id : undefined),
+			geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] ?? [0, 0], facing: [0, -1] }), nearRadius: 5 },
+			getThings: () => Object.keys(points),
+			getTags: () => ['character'],
+			...more,
+		})
+		.withSight({ look: (id) => ({ self: { id, point: points[id], facing: [0, -1] }, objects: [...others(id).map((other) => ({ id: other, point: points[other], tags: ['character'] })), ...things] }) })
 		.withTalk({ others, inRange: (a, b) => Math.abs(points[a][1] - points[b][1]) <= 50 });
 }
 
@@ -36,7 +40,7 @@ describe('what sight makes out', () => {
 	it('names and remembers by id only what it makes out; a vague figure goes by a label of its own and leaves no memory', async () => {
 		const director = await scene().addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
-		const sight = String(director.senses.all.sight({ id: 'Ada' }, mind));
+		const sight = String(director.senses.all.sight('Ada', mind));
 		assert.match(sight, /Bo .*Cy|Cy .*Bo/s);
 		assert.match(sight, /FigureA 45 paces in front of you/);
 		assert.doesNotMatch(sight, /Ivo|Eda|\?/);
@@ -55,7 +59,7 @@ describe('what sight makes out', () => {
 		const crate = { id: 'Crate', point: [0, -47], tags: [] };
 		const director = await scene(points, [tome, crate]).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
-		const look = ():string => String(director.senses.all.sight({ id: 'Ada' }, mind));
+		const look = ():string => String(director.senses.all.sight('Ada', mind));
 		const first = look();
 		assert.deepEqual(first.match(/\b(Book|Figure|Something)[A-Z]+\b/g)?.sort(), ['BookA', 'FigureA', 'FigureB', 'SomethingA'], first);
 		assert.doesNotMatch(first, /Ivo|Eda|RedTome|Crate/);
@@ -103,7 +107,7 @@ describe('what sight makes out', () => {
 			.connect();
 		const ada = director.character('Ada')!;
 		const own = ada.mind!;
-		assert.match(String(director.senses.all.sight({ id: 'Ada' }, own)), /Hooded/);
+		assert.match(String(director.senses.all.sight('Ada', own)), /Hooded/);
 		own.memory.noteSeen();
 		await own.memory.remember('Hooded owes me a loaf');
 		const kept = ():string[] => ada.persona.memory.all().map((r) => r.text);
@@ -125,7 +129,7 @@ describe('what sight makes out', () => {
 			.addCollective('Watch', { mind: { rethinkingThreshold: 0 }, characters: { Cy: {} } })
 			.connect();
 		const watch = director.collective('Watch')!;
-		assert.match(String(director.senses.all.sight({ id: 'Cy' }, watch.mind)), /Hooded/);
+		assert.match(String(director.senses.all.sight('Cy', watch.mind)), /Hooded/);
 		assert.equal(watch.persona.names.peek('Bo'), 'Hooded');
 		assert.equal(director.character('Cy')!.persona.names.peek('Bo'), 'Smith');
 		director.dispose();
@@ -136,7 +140,7 @@ describe('what sight makes out', () => {
 		const director = await scene(undefined, [bridge]).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const look = ():void => {
-			director.senses.all.sight({ id: 'Ada' }, mind);
+			director.senses.all.sight('Ada', mind);
 		};
 		const changed = ():boolean => {
 			const { value } = director.evaluate('Ada', 'changed("Bridge")');
@@ -172,7 +176,7 @@ describe('what sight makes out', () => {
 		const director = await scene(undefined, things).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const look = ():string[] => {
-			director.senses.all.sight({ id: 'Ada' }, mind);
+			director.senses.all.sight('Ada', mind);
 			const told = mind.memory.noteSeen();
 			internalsOf(mind.memory).commitSeen();
 			return told;
@@ -194,10 +198,10 @@ describe('what sight makes out', () => {
 	it('finds nothing gone that it carries off itself', async () => {
 		const things:SeenObject[] = [{ id: 'Lute', point: [0, -2], tags: [] }];
 		const pockets:ItemRow[] = [];
-		const director = await scene(undefined, things).withInventory(() => ({ pockets })).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
+		const director = await scene(undefined, things, undefined, { getInventory: () => ({ pockets }) }).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const look = ():string[] => {
-			director.senses.all.sight({ id: 'Ada' }, mind);
+			director.senses.all.sight('Ada', mind);
 			return mind.memory.noteSeen();
 		};
 		look();
@@ -216,10 +220,14 @@ describe('what sight makes out', () => {
 			const points:{ [name:string]:Vec } = { Ada: [0, 0], Woody: [0, 2], Rocky: [2, 2], Gm: [0, 0] };
 			const bags:{ readonly [id:string]:readonly string[] } = { Ada: bag, Woody: ['Axe'], Rocky: ['Pickaxe'] };
 			const things:SeenObject[] = [{ id: 'Oak', kind: 'Tree', point: [0, -4], tags: ['tree'] }, { id: 'Boulder', kind: 'Rock', point: [2, -4], tags: ['boulder', 'rock'], note: 'mossy' }, { id: 'Column', kind: 'Pillar', point: [-2, -4], tags: ['pillar'] }, ...more];
-			const rock = [{ when: ({ id }:Ctx) => !!bags[id]?.includes('Pickaxe'), note: 'ore in it' }, { when: ({ id }:Ctx) => !!bags[id]?.includes('Axe'), note: 'a seat' }];
-			return scene(points, things)
+			const rock = [{ when: (id:string) => !!bags[id]?.includes('Pickaxe'), note: 'ore in it' }, { when: (id:string) => !!bags[id]?.includes('Axe'), note: 'a seat' }];
+			return scene(points, things, undefined, {
+				find: (id) => (points[id] || id === 'Oak' ? id : undefined),
+				getThings: () => ['Oak'],
+				getTags: (id) => (id === 'Oak' ? ['tree'] : []),
+				getInventory: (id) => ({ pockets: (bags[id] ?? []).map((item) => ({ id: item, type: item })) }),
+			})
 				.withSight({ notice: { tree: 'isCarrying(me, "Axe")', rock, pillar: () => false } })
-				.withKernels(({ id }) => ({ me: dummyEntity(id), others: [], items: [dummyEntity('Oak', { tags: ['tree'] })], nearRadius: 5, inventory: () => (bags[id] ?? []).map((item) => dummyEntity(item)) }))
 				.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
 				.addCharacter('Woody', { mind: { rethinkingThreshold: 0 } })
 				.addCharacter('Rocky', { mind: { rethinkingThreshold: 0 } })
@@ -229,7 +237,7 @@ describe('what sight makes out', () => {
 		it('sees a noticed thing only while its rule holds for the one looking, a gamemaster too', async () => {
 			const bag:string[] = [];
 			const director = await woods(bag).connect();
-			const sight = (id:string):string => String(director.senses.all.sight({ id }, (director.character(id) ?? director.gamemaster(id))!.mind!));
+			const sight = (id:string):string => String(director.senses.all.sight(id,(director.character(id) ?? director.gamemaster(id))!.mind!));
 			assert.doesNotMatch(sight('Ada'), /Oak|Boulder|Column/);
 			bag.push('Axe');
 			assert.match(sight('Ada'), /Oak 4 paces/, 'a watch, with no note');
@@ -245,14 +253,14 @@ describe('what sight makes out', () => {
 			const director = await woods([], [{ id: 'Elm', kind: 'Tree', point: [0, -8], tags: ['tree'] }, { id: 'Ash', kind: 'Tree', point: [0, -12], tags: ['tree'] }]).connect();
 			const gm = director.gamemaster('Gm')!.mind!;
 			const ada = director.character('Ada')!.mind!;
-			assert.match(String(director.senses.all.sight({ id: 'Gm' }, gm)), /\nHidden from you: 3 Tree, 1 Rock, 1 Pillar\. To work with any of them, first reply \{"tool":"find","kind":"Tree\|Rock\|Pillar"\}, before you write your steps: it names them\. Only then can you remove or use them\.$/, 'the call as a schema reply writes it');
+			assert.match(String(director.senses.all.sight('Gm', gm)), /\nHidden from you: 3 Tree, 1 Rock, 1 Pillar\. To work with any of them, first reply \{"tool":"find","kind":"Tree\|Rock\|Pillar"\}, before you write your steps: it names them\. Only then can you remove or use them\.$/, 'the call as a schema reply writes it');
 			gm.settings.arcFormat = 'text';
-			assert.match(String(director.senses.all.sight({ id: 'Gm' }, gm)), /\nHidden from you: 3 Tree, 1 Rock, 1 Pillar\. To work with any of them, first call the tool find\(kind\), before you write your Arc: it names them\. Only then can you remove or use them\.$/);
-			assert.doesNotMatch(String(director.senses.all.sight({ id: 'Ada' }, ada)), /Hidden/);
+			assert.match(String(director.senses.all.sight('Gm', gm)), /\nHidden from you: 3 Tree, 1 Rock, 1 Pillar\. To work with any of them, first call the tool find\(kind\), before you write your Arc: it names them\. Only then can you remove or use them\.$/);
+			assert.doesNotMatch(String(director.senses.all.sight('Ada', ada)), /Hidden/);
 			assert.equal(gm.canCallTool('find'), true);
 			assert.equal(ada.canCallTool('find'), false, 'offered to gamemasters only');
 			const sight = director.getSight()!;
-			const find = (args:unknown):string => sight.find(gm, { id: 'Gm' }, args);
+			const find = (args:unknown):string => sight.find(gm, 'Gm', args);
 			assert.equal(find({ kind: 'Trees' }), 'Now seen: Oak 4 paces north of Ada; Elm 10 paces north of Ada; Ash 10 paces north of Ada.', 'nearest first, each from the nearest thing it sees');
 			assert.equal(gm.persona.names.resolve('Elm', false), 'Elm', 'it acts on them by name');
 			assert.equal(find({ kind: 'Rock', near: 'Rocky' }), 'Now seen: Boulder 5 paces north of Rocky.');
@@ -267,9 +275,9 @@ describe('what sight makes out', () => {
 			const director = await woods([]).connect();
 			const gm = director.gamemaster('Gm')!.mind!;
 			const sight = director.getSight()!;
-			assert.equal(sight.around(gm, { id: 'Gm' }, 'Oak', 3), 'Boulder 2 paces east, Column 2 paces west, Ada 4 paces south', 'nearest first, the hidden too');
-			assert.equal(sight.around(gm, { id: 'Gm' }, 'Woody', 3), 'Ada 2 paces north, Rocky 2 paces east, you 2 paces north', 'where it looks from too, itself as you');
-			assert.equal(sight.around(gm, { id: 'Gm' }, 'Nobody', 3), undefined);
+			assert.equal(sight.around(gm, 'Gm', 'Oak', 3), 'Boulder 2 paces east, Column 2 paces west, Ada 4 paces south', 'nearest first, the hidden too');
+			assert.equal(sight.around(gm, 'Gm', 'Woody', 3), 'Ada 2 paces north, Rocky 2 paces east, you 2 paces north', 'where it looks from too, itself as you');
+			assert.equal(sight.around(gm, 'Gm', 'Nobody', 3), undefined);
 			director.dispose();
 		});
 
@@ -277,10 +285,10 @@ describe('what sight makes out', () => {
 			const at:{ [id:string]:Vec } = { Gm: [0, 0], Field: [0, -4], Oak: [1, -4], Well: [0, -12] };
 			const director = await scene({ Gm: [0, 0] }, [{ id: 'Field', point: at.Field, tags: ['field'] }, { id: 'Oak', point: at.Oak, tags: ['tree'] }, { id: 'Well', point: at.Well, tags: ['well'] }])
 				.withSight({ notice: { tree: [{ when: 'true' }] } })
-				.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: at[String(id)] ?? [0, 0], facing: [0, -1] }), getShapes: (id) => (id === 'Field' ? [{ type: 'box', extent: [6, 6] }] : undefined) } })
+				.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => ({ point: at[id] ?? [0, 0], facing: [0, -1] }), getShapes: (id) => (id === 'Field' ? [{ type: 'box', extent: [6, 6] }] : undefined) } })
 				.addGamemaster('Gm')
 				.connect();
-			assert.equal(director.getSight()!.around(director.gamemaster('Gm')!.mind!, { id: 'Gm' }, 'Oak', 2), 'in Field, you 5 paces south, Well 10 paces north');
+			assert.equal(director.getSight()!.around(director.gamemaster('Gm')!.mind!, 'Gm', 'Oak', 2), 'in Field, you 5 paces south, Well 10 paces north');
 			director.dispose();
 		});
 
@@ -291,13 +299,13 @@ describe('what sight makes out', () => {
 				.connect();
 			const gm = director.gamemaster('Gm')!.mind;
 			assert.equal(gm.canCallTool('find'), false);
-			assert.doesNotMatch(String(director.senses.all.sight({ id: 'Gm' }, gm)), /Hidden|find/);
+			assert.doesNotMatch(String(director.senses.all.sight('Gm', gm)), /Hidden|find/);
 			director.dispose();
 		});
 
 		it('asks a watch rule over what features see, an item\'s kept values among them, without looking again', async () => {
 			const director = await woods(['Axe']).withItemBehaviors({ Lantern: { state: { oil: { start: 1, min: 0, max: 1, step: 1 } }, effects: {} } }).connect();
-			assert.match(String(director.senses.all.sight({ id: 'Ada' }, director.character('Ada')!.mind!)), /Oak 4 paces/);
+			assert.match(String(director.senses.all.sight('Ada', director.character('Ada')!.mind!)), /Oak 4 paces/);
 			director.dispose();
 		});
 
@@ -306,7 +314,7 @@ describe('what sight makes out', () => {
 			const director = await woods(bag).connect();
 			const mind = director.character('Ada')!.mind!;
 			const look = ():string[] => {
-				director.senses.all.sight({ id: 'Ada' }, mind);
+				director.senses.all.sight('Ada', mind);
 				const told = mind.memory.noteSeen();
 				internalsOf(mind.memory).commitSeen();
 				return told;
@@ -331,7 +339,7 @@ describe('what sight makes out', () => {
 			.addCharacter('Owl', { mind: { rethinkingThreshold: 0 }, fieldOfView: 360 })
 			.addCharacter('Cat', { mind: { rethinkingThreshold: 0 }, fieldOfView: 180 })
 			.connect();
-		const sight = (id:string):string => String(director.senses.all.sight({ id }, director.character(id)!.mind!));
+		const sight = (id:string):string => String(director.senses.all.sight(id,director.character(id)!.mind!));
 		assert.match(sight('Ada'), /Bo 3 paces/);
 		assert.doesNotMatch(sight('Ada'), /Eda/, 'nothing behind it');
 		assert.match(sight('Ada'), /Ivo 3 paces to your right/, 'to its side: dim, by name');
@@ -346,12 +354,12 @@ describe('what sight makes out', () => {
 	it('sees one exactly beside it in a cone 180 across, whichever way it faces', async () => {
 		let yaw = 0;
 		const way = ():Vec => [Math.sin(yaw), -Math.cos(yaw)];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<string>()
 			.addFake({})
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['wait'] })
-			.withContext((id) => ({ id }))
-			.withSight({ fieldOfView: 180, look: ({ id }) => ({ self: { id, point: [0, 0], facing: way() }, objects: [{ id: 'Bo', point: [-way()[1] * 3, way()[0] * 3], tags: [] }] }) })
+			.withWorld({ find: (id) => id })
+			.withSight({ fieldOfView: 180, look: (id) => ({ self: { id, point: [0, 0], facing: way() }, objects: [{ id: 'Bo', point: [-way()[1] * 3, way()[0] * 3], tags: [] }] }) })
 			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		const missed = [...Array(360).keys()].filter((deg) => {
@@ -376,7 +384,7 @@ describe('what sight makes out', () => {
 	it('pools every unit\'s vague sightings in a collective, even of the same one', async () => {
 		const points:{ [name:string]:Vec } = { Mira: [0, 0], Tomas: [80, 0], Stranger: [40, -3] };
 		const director = await scene(points).addCollective('Hive', { mind: { rethinkingThreshold: 0 }, characters: { Mira: {}, Tomas: {} } }).connect();
-		const sight = String(director.senses.all.sight({ id: 'Mira' }, director.collective('Hive')!.mind!));
+		const sight = String(director.senses.all.sight('Mira',director.collective('Hive')!.mind!));
 		assert.equal(sight.match(/FigureA/g)?.length, 2, sight);
 		assert.doesNotMatch(sight, /Stranger|\?/);
 		director.dispose();
@@ -390,7 +398,7 @@ describe('what sight makes out', () => {
 			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 		director.world!.transfers = { transfer: () => () => undefined, getOwner: (thing) => owners[thing] };
-		const sight = String(director.senses.all.sight({ id: 'Ada' }, director.character('Ada')!.mind!));
+		const sight = String(director.senses.all.sight('Ada', director.character('Ada')!.mind!));
 		assert.match(sight, /Cottage \(yours\)/, sight);
 		assert.match(sight, /Cart \(Carter's\)/, sight);
 		assert.match(sight, /Well(?! \()/, sight);
@@ -405,9 +413,9 @@ describe('earshot by what a mind can tell', () => {
 		const director = await scene(points).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
 		const talk = director.getTalk()!;
-		const earshot = ():string => String(director.senses.all.earshot({ id: 'Ada' }, mind));
+		const earshot = ():string => String(director.senses.all.earshot('Ada', mind));
 		const heard = ():string[] => mind.events().map((e) => e.text);
-		director.senses.all.sight({ id: 'Ada' }, mind);
+		director.senses.all.sight('Ada', mind);
 		assert.match(earshot(), /In talking range: Bo, Cy, someone you cannot make out\./, 'Ivo, vague and silent');
 		assert.equal(talk.canSay('Ada', 'Ivo').ok, false);
 		talk.say('Ivo', 'Who goes there?', 'Ada', 1);
@@ -435,7 +443,7 @@ describe('observe by sight\'s tiers', () => {
 	it('makes out twice as far as sight; dim says to get closer, and vague or farther is no one by that name', async () => {
 		const director = await scene().addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
 		const mind = director.character('Ada')!.mind!;
-		const observe = (expr:string) => director.tools.all.observe.handler({ id: 'Ada' }, { expr }, mind, undefined as never);
+		const observe = (expr:string) => director.tools.all.observe.handler('Ada', { expr }, mind, undefined as never);
 		assert.equal(await observe('isNear(Cy, me, 40)'), 'true', 'dim at sight is clear at twice its range');
 		assert.equal(await observe('isNear(Ivo, me, 50)'), 'true\nIvo: too far to make out clearly; get closer to see');
 		assert.deepEqual(await observe('isNear(Eda, me, 100)'), { error: 'Eda: you make out no one by that name from here; get closer to see' });
@@ -445,14 +453,14 @@ describe('observe by sight\'s tiers', () => {
 		const again = 'Asking again will not change that: move, look, or act.';
 		assert.equal(await observe('others.filter(u => isNear(u, me, 1))'), `No one here matches others.filter(u => isNear(u, me, 1)). ${again}`);
 		assert.equal(await observe('items'), `Nothing here matches items. ${again}`);
-		director.senses.all.sight({ id: 'Ada' }, mind);
+		director.senses.all.sight('Ada', mind);
 		assert.deepEqual(await observe('isNear(FigureA, me, 50)'), { error: 'FigureA: too far to make out; get closer to see' }, 'its label says nothing of who it is, even where observe makes it out');
 		director.dispose();
 	});
 
 	it('keeps to its own range factor', async () => {
 		const director = await scene().withSight({ observeRangeFactor: 1 }).addCharacter('Ada', { mind: { rethinkingThreshold: 0 } }).connect();
-		const observe = (expr:string) => director.tools.all.observe.handler({ id: 'Ada' }, { expr }, director.character('Ada')!.mind!, undefined as never);
+		const observe = (expr:string) => director.tools.all.observe.handler('Ada', { expr }, director.character('Ada')!.mind!, undefined as never);
 		assert.equal(await observe('isNear(Cy, me, 40)'), 'true\nCy: too far to make out clearly; get closer to see');
 		assert.deepEqual(await observe('isNear(Ivo, me, 50)'), { error: 'Ivo: you make out no one by that name from here; get closer to see' });
 		director.dispose();
@@ -464,7 +472,7 @@ describe('asking whether one sees another', () => {
 		const points:{ [id:string]:Vec } = { Ada: [0, 0], Bo: [0, -3], Far: [0, -120] };
 		const asked:(string | undefined)[] = [];
 		const director = await scene(points)
-			.withSight({ look: ({ id }, only) => {
+			.withSight({ look: (id, only) => {
 				asked.push(only);
 				const seen = Object.keys(points).filter((other) => other !== id && (only === undefined || other === only));
 				return { self: { id, point: points[id], facing: [0, -1] }, objects: seen.map((other) => ({ id: other, point: points[other], tags: ['character'] })) };
@@ -475,7 +483,7 @@ describe('asking whether one sees another', () => {
 		asked.length = 0;
 		assert.deepEqual([sight.sees('Ada', 'Bo'), sight.sees('Ada', 'Far'), sight.sees('Ada', 'Nobody')], [true, false, false]);
 		assert.deepEqual(asked, ['Bo', 'Far', 'Nobody']);
-		assert.deepEqual(sight.seenBy({ id: 'Ada' })?.objects.map((o) => o.id), ['Bo'], 'a whole look is asked after no one');
+		assert.deepEqual(sight.seenBy('Ada')?.objects.map((o) => o.id), ['Bo'], 'a whole look is asked after no one');
 		assert.equal(asked.at(-1), undefined);
 		director.dispose();
 	});
@@ -489,7 +497,7 @@ describe('a range of the game\'s own', () => {
 		it(`sees as far as ${what} says, in the sight text, the roster and sees`, async () => {
 			const director = await scene().withSight({ range }).addCollective('Team', { commander: 'Ada', characters: { Ada: { mind: { rethinkingThreshold: 0 } } } }).connect();
 			const team = director.collective('Team')!;
-			const sight = String(director.senses.all.sight({ id: 'Ada' }, team.mind!));
+			const sight = String(director.senses.all.sight('Ada', team.mind!));
 			assert.match(sight, /Eda 80 paces/);
 			const roster = director.getSight()!.othersSeenBy('Ada', team, team.mind!).map((o) => o.name);
 			assert.ok(roster.includes('Eda'), roster.join(', '));
@@ -504,13 +512,13 @@ describe('the roster\'s reach', () => {
 	it('tags each one in reach, in reach with no clear shot, or out of reach, and asks light only of those in reach', () => {
 		const points:{ [name:string]:Vec } = { Ada: [0, 0], Bo: [0, -1.5], Cy: [1.5, 0], Dee: [0, -5] };
 		const asked:Vec[] = [];
-		const director = new ArcDirector<Ctx>()
+		const director = new ArcDirector<string>()
 			.addFake({})
 			.withVerbs((v) => v.addStock().addStockCollective())
 			.withDefaultKit({ verbs: ['wait'] })
-			.withWorld({ ...OPEN_WORLD, geometry: {
+			.withWorld({ ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: {
 				axes: Axes.Plane,
-				getPose: (id) => ({ point: points[String(id)] ?? [0, 0] }),
+				getPose: (id) => ({ point: points[id] ?? [0, 0] }),
 				getReach: () => 2,
 				// A wall between Ada and Cy.
 				getClarity: (what, a, b) => {
@@ -518,9 +526,8 @@ describe('the roster\'s reach', () => {
 					return b[0] > 1 ? 0 : 1;
 				},
 			} })
-			.withContext((id) => (points[id] ? { id } : undefined))
 			// Seen whatever stands between, so sight asks no clarity of its own.
-			.withSight({ look: ({ id }) => ({ self: { id, point: points[id] }, objects: Object.keys(points).filter((o) => o !== id).map((o) => ({ id: o, point: points[o], tags: ['character'], always: true })) }) })
+			.withSight({ look: (id) => ({ self: { id, point: points[id] }, objects: Object.keys(points).filter((o) => o !== id).map((o) => ({ id: o, point: points[o], tags: ['character'], always: true })) }) })
 			.addCollective('Team', { commander: 'Ada', characters: { Ada: {} } });
 		director.tick(0);
 		const team = director.collective('Team')!;
@@ -531,23 +538,23 @@ describe('the roster\'s reach', () => {
 	});
 });
 
-describe('sight settings', () => {
+describe('stringifier settings', () => {
 	it('keeps a setting a later call hands over as undefined', () => {
-		const director = new ArcDirector().withSight({ unitName: 'pace' }).withSight({ unitName: undefined });
+		const director = new ArcDirector().withSight({}).withStringifiers({ unit: 'pace' }).withStringifiers({ unit: undefined });
 		assert.equal(director.getSight()?.unitName, 'pace');
 	});
 });
 
 describe('sight by relevance', () => {
 	/** Ada at the origin facing north, among `oaks` Oak trees one pace apart northward from 8 paces off, a Well to the east and Bo beside her. */
-	function grove(oaks:number, options:SightOptions<Ctx> = {}) {
+	function grove(oaks:number, options:SightOptions<string> = {}) {
 		const trees = Array.from({ length: oaks }, (none, i):SeenObject => ({ id: `Oak${i + 1}`, kind: 'Tree', point: [0, -8 - 3 * i], tags: [] }));
 		return scene({ Ada: [0, 0], Bo: [1, 0] }, [...trees, { id: 'Well', point: [12, 0], tags: [] }, { id: 'Lantern', point: [-12, -12], tags: [] }])
 			.withSight({ limit: 4, ...options })
 			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
 			.connect();
 	}
-	const sightOf = (director:ArcDirector<Ctx>):string => String(director.senses.all.sight({ id: 'Ada' }, director.character('Ada')!.mind!));
+	const sightOf = (director:ArcDirector<string>):string => String(director.senses.all.sight('Ada', director.character('Ada')!.mind!));
 
 	it('keeps no kind past its share of the limit, those of it nearest the one looking, and tells a character nothing of the rest', async () => {
 		const director = await grove(6);
@@ -564,7 +571,7 @@ describe('sight by relevance', () => {
 			.addCollective('Team', { characters: { Ada: {}, Bo: {} } })
 			.connect();
 		const team = director.collective('Team')!;
-		const sight = String(director.senses.all.sight({ id: 'Ada' }, team.mind!));
+		const sight = String(director.senses.all.sight('Ada', team.mind!));
 		assert.match(sight, /Bo 10 paces/);
 		assert.doesNotMatch(sight, /Barrel|Cy/);
 		director.dispose();
@@ -577,7 +584,7 @@ describe('sight by relevance', () => {
 			.addCharacter('Cy', { identity: { role: 'Smith' } })
 			.addGamemaster('Gm')
 			.connect();
-		const sight = String(director.senses.all.sight({ id: 'Gm' }, director.gamemaster('Gm')!.mind));
+		const sight = String(director.senses.all.sight('Gm', director.gamemaster('Gm')!.mind));
 		assert.match(sight, /^Hidden from you: 1 Tree\. .*Only then can you remove or use them\.$/m);
 		assert.match(sight, /^Left out of your sight to keep it short: 1 Smith, 1 Barrel\. A name you know works as well as one in sight; /m);
 		director.dispose();
@@ -607,11 +614,11 @@ describe('sight by relevance', () => {
 			.connect();
 		const sight = director.getSight()!;
 		const gm = director.gamemaster('Gm')!.mind;
-		const look = ():string => String(director.senses.all.sight({ id: 'Gm' }, gm));
+		const look = ():string => String(director.senses.all.sight('Gm', gm));
 		assert.match(look(), /^Hidden from you: 1 Tree, 1 Rock\./m);
 		gm.persona.goals.push({ text: 'Fell every tree', priority: 1 });
 		assert.match(look(), /Oak 4 paces/);
-		assert.match(sight.find(gm, { id: 'Gm' }, { kind: 'Rock' }), /^Now seen: Rock/);
+		assert.match(sight.find(gm, 'Gm', { kind: 'Rock' }), /^Now seen: Rock/);
 		assert.match(look(), /Rock 5 paces/, 'asked after, it is kept in view');
 		director.dispose();
 	});
@@ -630,5 +637,71 @@ describe('sight by relevance', () => {
 		assert.doesNotMatch(sightOf(director), /Hidden/);
 		assert.equal(mind.canCallTool('find'), false);
 		director.dispose();
+	});
+});
+
+describe('a crowd by name', () => {
+	it('gives a far crowd a throwaway name of its kind that steps resolve to its nearest member, never one the book already holds', async () => {
+		const points:{ [name:string]:Vec } = { Ada: [0, 0], Oak1: [1, -21], Oak2: [2, -22], Oak3: [3, -20], TreesA: [5, 0] };
+		const director = await new ArcDirector<string>()
+			.addFake()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['wait', 'go_to'] })
+			.withWorld({ ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] ?? [0, 0], facing: [0, -1] }) } })
+			.withSight({ look: (id) => ({ self: { id, point: points[id], facing: [0, -1] }, objects: [...['Oak1', 'Oak2', 'Oak3'].map((oak) => ({ id: oak, point: points[oak], tags: ['tree'] })), { id: 'TreesA', point: points.TreesA, tags: [] }] }) })
+			.addCharacter('Ada', { mind: {} })
+			.connect();
+		const mind = director.character('Ada')!.mind!;
+		// A thing in sight already goes by TreesA in its book: the crowd takes the next letters.
+		assert.match(String(director.senses.all.sight('Ada', mind)), /3 trees 20 paces in front of you, TreesB\./);
+		assert.equal(mind.persona.names.resolve('TreesB'), 'Oak3', 'the nearest of them');
+		director.dispose();
+	});
+
+	it('leads to the real thing where the mind knows it by another name', async () => {
+		const points:{ [name:string]:Vec } = { Ada: [0, 0], Oak1: [1, -21], Oak2: [2, -22], Oak3: [3, -20] };
+		const director = await new ArcDirector<string>()
+			.addFake()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['wait', 'go_to'] })
+			.withWorld({ ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] ?? [0, 0], facing: [0, -1] }) } })
+			.withNames((observer, target) => (target.id === 'Oak3' ? 'OldOak' : target.id))
+			.withSight({ look: (id) => ({ self: { id, point: points[id], facing: [0, -1] }, objects: ['Oak1', 'Oak2', 'Oak3'].map((oak) => ({ id: oak, point: points[oak], tags: ['tree'] })) }) })
+			.addCharacter('Ada', { mind: {} })
+			.connect();
+		const mind = director.character('Ada')!.mind!;
+		assert.match(String(director.senses.all.sight('Ada', mind)), /3 trees 20 paces in front of you, TreesA\./);
+		assert.equal(mind.persona.names.resolve('TreesA'), 'Oak3');
+		director.dispose();
+	});
+});
+
+describe('groupers', () => {
+	it('folds what characters see with a game\'s own grouper, and only the groupers it lists', async () => {
+		const points:{ [name:string]:Vec } = { Ada: [0, 0], Stone1: [-1, -20], Stone2: [0, -21], Stone3: [1, -20], Stone4: [0, -19] };
+		const stones = ['Stone1', 'Stone2', 'Stone3', 'Stone4'];
+		const rings:Grouper = {
+			tier: 60,
+			group: (things) => {
+				const ring = things.filter((o) => o.tags.includes('stone'));
+				return ring.length >= 4 ? { text: 'a ring of {count} stones {distance} {where}', things: ring, at: ring[0] } : undefined;
+			},
+		};
+		const sightWith = async (stringifiers:Stringifiers):Promise<string> => {
+			const director = await new ArcDirector<string>()
+				.addFake()
+				.withVerbs((v) => v.addStock())
+				.withDefaultKit({ verbs: ['wait'] })
+				.withWorld({ ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] ?? [0, 0], facing: [0, -1] }) } })
+				.withStringifiers(stringifiers)
+				.withSight({ look: (id) => ({ self: { id, point: points[id], facing: [0, -1] }, objects: stones.map((stone) => ({ id: stone, point: points[stone], tags: ['stone'] })) }) })
+				.addCharacter('Ada', { mind: {} })
+				.connect();
+			const text = String(director.senses.all.sight('Ada', director.character('Ada')!.mind!));
+			director.dispose();
+			return text;
+		};
+		assert.match(await sightWith({ groupers: { rings } }), /a ring of 4 stones 20 paces in front of you\./);
+		assert.match(await sightWith({ groups: [Grouping.Attached] }), /Stone1.*Stone2/s, 'nothing folds them');
 	});
 });

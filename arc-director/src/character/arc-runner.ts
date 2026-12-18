@@ -65,7 +65,7 @@ export enum Meet {
 /** A program's own steps as they run: what is added to it goes there. */
 type Chain = NonNullable<ReturnType<ArcMachine['root']>>;
 
-/** What a runner has while its kit cannot be read: a callback kit with no context. */
+/** What a runner has while its kit cannot be read: a callback kit with no body. */
 const NO_KIT:Kit = Object.freeze({ verbs: [] });
 
 /** `kit` as it grants: with `tune` where it lists a dial (`Kit.dials`). */
@@ -74,16 +74,17 @@ function granted(kit:Kit):Kit {
 }
 
 /** What a runner needs from its host to run arcs. */
-export type RunnerDeps<TCtx = unknown> = {
+export type RunnerDeps<TEntity = unknown> = {
 	verbs:VerbRegistry;
-	context:()=>TCtx | undefined;
+	/** The body it acts through now, or undefined when it has none. */
+	body:()=>TEntity | undefined;
 	/** One host step, acted by this runner itself; `signal` aborts when its `until` or `within` stops it. */
-	execute?:(step:Step, ctx:TCtx | undefined, signal?:AbortSignal)=>Promise<ArcResult>;
+	execute?:(step:Step, body:TEntity | undefined, signal?:AbortSignal)=>Promise<ArcResult>;
 	abortArc?:(id:string)=>void;
 	/** Game seconds a routine whose round failed rests before it goes round again. Default 8. */
 	cooldown?:number;
 	/** Talk, while there is any: `say` goes through it. Asked each time, so talk added later is heard. */
-	talk?:()=>TalkFeature<TCtx> | undefined;
+	talk?:()=>TalkFeature<TEntity> | undefined;
 	/** Move this runner's body to `to`, for `verb`. */
 	move?:(to:Destination, verb:string, opts?:MoveOpts)=>Promise<ArcResult>;
 	/** `step` with its group arg read (`VerbDef.groupArg`): the ids of a list, the id of one, as it was for a name, or why it picks no one. */
@@ -98,7 +99,7 @@ export type RunnerDeps<TCtx = unknown> = {
 	 */
 	catalog?:(from?:string)=>Catalog | undefined;
 	/** What it may use. Object or callback, fetched every tick, so the host can mutate it in place. */
-	kit:KitSource<TCtx>;
+	kit:KitSource<TEntity>;
 	/** Its System One now, or undefined while it has none: the one way it is asked, by the `choose` verb, a merge and {@link ArcRunner.choose}. Without one, the verb is withheld. */
 	systemOne?:()=>ArcPick | undefined;
 	/** Told each step it is about to run, any verb, its group aimed (`Feature.stepStarts`). */
@@ -107,7 +108,7 @@ export type RunnerDeps<TCtx = unknown> = {
 	stepEnded?:(step:Step, result:ArcResult)=>void;
 };
 
-export type RunnerOptions<TCtx = unknown> = RunnerDeps<TCtx> & {
+export type RunnerOptions<TEntity = unknown> = RunnerDeps<TEntity> & {
 	id:string;
 	persona?:Persona;
 	laws?:LawSpec[];
@@ -116,7 +117,7 @@ export type RunnerOptions<TCtx = unknown> = RunnerDeps<TCtx> & {
 };
 
 /** What a runner's constructor hands the director (`internalsOf`): what only its ticks call. */
-export type RunnerFields<TCtx> = {
+export type RunnerFields<TEntity> = {
 	/** Game time now, and when its watches were last asked: what its waits and laws go by. */
 	stamp(now:number, watchedAt?:number):void;
 	/** The game time its watches were last asked at. */
@@ -186,14 +187,14 @@ export type ProgramState = {
  * the arc running now. A runner never calls the model; the `mind` that thinks for it writes its arcs, and a
  * runner without one is driven by the host.
  */
-export abstract class ArcRunner<TCtx = unknown> {
+export abstract class ArcRunner<TEntity = unknown> {
 	public readonly id:string;
 	/** Who it is: identity, goals, memory, watches. Its mind thinks as this persona. */
 	public readonly persona:Persona;
 	/** The verbs it parses and runs; its kit picks the ones it may use. The director swaps it on `withVerbs`. */
 	public verbs:VerbRegistry;
-	public readonly context:()=>TCtx | undefined;
-	public readonly execute?:(step:Step, ctx:TCtx | undefined, signal?:AbortSignal)=>Promise<ArcResult>;
+	private readonly _body:()=>TEntity | undefined;
+	public readonly execute?:(step:Step, body:TEntity | undefined, signal?:AbortSignal)=>Promise<ArcResult>;
 	public readonly abortArc?:(id:string)=>void;
 	private readonly _systemOne:RunnerDeps['systemOne'];
 	public cooldown:number;
@@ -201,7 +202,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	public maxLaws:number;
 	protected defaultLawWho:string;
 	public arcSession:ArcSession | undefined;
-	private readonly _talk:RunnerDeps<TCtx>['talk'];
+	private readonly _talk:RunnerDeps<TEntity>['talk'];
 	private readonly _move:RunnerDeps['move'];
 	private readonly _aimGroup:RunnerDeps['aimGroup'];
 	private readonly _stepStarts:RunnerDeps['stepStarts'];
@@ -210,7 +211,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	private readonly _getRequiredChannels:RunnerDeps['getRequiredChannels'];
 	public catalog?:(from?:string)=>Catalog | undefined;
 	/** Object or callback. Assign a new one any time. Fetched every tick. */
-	public kit:KitSource<TCtx>;
+	public kit:KitSource<TEntity>;
 	/** The kit as of the last refresh. */
 	public currentKit:Kit = NO_KIT;
 	public lastResult:ArcResult | undefined;
@@ -276,19 +277,24 @@ export abstract class ArcRunner<TCtx = unknown> {
 	private readonly _ranAt = new Map<string, number>();
 
 	/** The mind that thinks for this runner, or undefined when the host drives it. */
-	public abstract get mind():Mind<TCtx> | undefined;
+	public abstract get mind():Mind<TEntity> | undefined;
 
 	/** The runner that acts for this one: a character itself, or a collective's commander. */
-	public abstract get voice():ArcRunner<TCtx>;
+	public abstract get voice():ArcRunner<TEntity>;
 
 	/** The runner whose mind thinks for this one: a character's collective, else itself when it has a mind; none when the host drives it. */
-	public abstract get owner():ArcRunner<TCtx> | undefined;
+	public abstract get owner():ArcRunner<TEntity> | undefined;
 
-	constructor(opts:RunnerOptions<TCtx>) {
+	/** The body it acts through now (`RunnerDeps.body`), or undefined when it has none. */
+	public get body():TEntity | undefined {
+		return this._body();
+	}
+
+	constructor(opts:RunnerOptions<TEntity>) {
 		this.id = opts.id;
 		this.persona = opts.persona ?? new Persona({}, new MemoryStore(opts.id));
 		this.verbs = opts.verbs;
-		this.context = opts.context;
+		this._body = opts.body;
 		this.execute = opts.execute;
 		this.abortArc = opts.abortArc;
 		this._systemOne = opts.systemOne;
@@ -317,7 +323,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 			forgetRoutinePlace: () => {
 				this._routinePlace = undefined;
 			},
-		} satisfies RunnerFields<TCtx>);
+		} satisfies RunnerFields<TEntity>);
 		for (const spec of opts.laws ?? []) {
 			const group = lawGroup(spec.name ?? '');
 			if (!this.addLaw(spec, spec.pinned) && this.laws.filter((law) => lawGroup(law.name) === group).length >= this.maxLaws) {
@@ -326,7 +332,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		}
 	}
 
-	private talk():TalkFeature<TCtx> | undefined {
+	private talk():TalkFeature<TEntity> | undefined {
 		return this._talk?.();
 	}
 
@@ -359,7 +365,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 
 	/**
 	 * Resolve `kit` (object, getters, or callback), as it grants (`tune` with its dials). Director calls this each tick. A
-	 * callback without a context grants nothing.
+	 * callback without a body grants nothing.
 	 */
 	public refreshKit():Kit {
 		const src = this.kit;
@@ -368,8 +374,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 			return this.currentKit;
 		}
 		try {
-			const ctx = this.context();
-			this.currentKit = ctx !== undefined ? granted(src(ctx)) : NO_KIT;
+			const body = this.body;
+			this.currentKit = body !== undefined ? granted(src(body)) : NO_KIT;
 		}
 		catch {
 			this.currentKit = NO_KIT;
@@ -420,17 +426,17 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * Whether `character` takes its orders: `command`, `tell` and `set_identity(who=…)` reach it. A runner with authority
 	 * over others says whom (a collective its characters, a gamemaster the characters it commands); any other commands no one.
 	 */
-	public canCommand(character:Character<TCtx>):boolean {
+	public canCommand(character:Character<TEntity>):boolean {
 		return false;
 	}
 
 	/** The character `id` names, if it takes this runner's orders ({@link canCommand}). */
-	public getFollower(id:string):Character<TCtx> | undefined {
+	public getFollower(id:string):Character<TEntity> | undefined {
 		return undefined;
 	}
 
 	/** The characters that take its orders ({@link canCommand}), in its own order. */
-	public getFollowers():readonly Character<TCtx>[] {
+	public getFollowers():readonly Character<TEntity>[] {
 		return [];
 	}
 
@@ -439,7 +445,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * after it (`Character.obey`), reading what this runner keeps. A collective groups them under `group`; the group's
 	 * name, if they are one.
 	 */
-	public command(characters:readonly Character<TCtx>[], arc:Arc, group?:string, append = false):string | undefined {
+	public command(characters:readonly Character<TEntity>[], arc:Arc, group?:string, append = false):string | undefined {
 		for (const character of characters.filter((c) => this.canCommand(c))) {
 			character.obey(arc, append, this);
 		}
@@ -614,7 +620,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 				this.verbIndex = i;
 				this.verb = step.verb;
 				i += 1;
-				const out = await this.runStep(step, this.context(), false, signal);
+				const out = await this.runStep(step, this.body, false, signal);
 				if (!isRoutine) {
 					this.lastResult = out;
 				}
@@ -1056,7 +1062,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 				internalsOf(this.mind!).stepFailed(failed, step);
 			}
 		};
-		const result = await runArc(arc, (step, signal) => (step.verb === 'wait' ? Promise.resolve({ status: 'ok', verb: 'wait' }) : this.doStep(step, this.context(), !!step.granted, signal)), { session: this.session({ onStepFailed, from }) });
+		const result = await runArc(arc, (step, signal) => (step.verb === 'wait' ? Promise.resolve({ status: 'ok', verb: 'wait' }) : this.doStep(step, this.body, !!step.granted, signal)), { session: this.session({ onStepFailed, from }) });
 		if (this.isVoice) {
 			this.talk()?.forgetReplies(this);
 			this.mind!.ingestResult(result, result.status !== 'ok');
@@ -1226,8 +1232,8 @@ export abstract class ArcRunner<TCtx = unknown> {
 	 * One step outside an arc, for hosts that run arcs themselves. `granted`: run it though the kit lacks it, as an
 	 * alias's own step does (granting the alias grants what it runs).
 	 */
-	public async perform(step:Step, ctx:TCtx | undefined = this.context(), granted = false, signal?:AbortSignal):Promise<ArcResult> {
-		return this.runStep(step, ctx, granted, signal);
+	public async perform(step:Step, body:TEntity | undefined = this.body, granted = false, signal?:AbortSignal):Promise<ArcResult> {
+		return this.runStep(step, body, granted, signal);
 	}
 
 	public toJSON():ArcRunnerJSON {
@@ -1288,7 +1294,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 	}
 
 	/** One step of a running arc: mind verbs through the mind, `say` through talk, the rest through the host. */
-	protected async runStep(step:Step, ctx:TCtx | undefined, granted = false, signal?:AbortSignal):Promise<ArcResult> {
+	protected async runStep(step:Step, body:TEntity | undefined, granted = false, signal?:AbortSignal):Promise<ArcResult> {
 		this.lastStep = step;
 		if (this.arcSession?.running.length) {
 			this._reactionStep = { step, since: this.now };
@@ -1297,17 +1303,17 @@ export abstract class ArcRunner<TCtx = unknown> {
 			const channel = channelOf(this.verbs.get(step.verb));
 			this._programSteps.set(channel, { step, since: this.now });
 			this._reactionStep = undefined;
-			const out = await this.doStep(step, ctx, granted, signal);
+			const out = await this.doStep(step, body, granted, signal);
 			// One a reaction cut short stays marked: it runs again once the reaction is over.
 			if (out.status !== 'stopped' && this._programSteps.get(channel)?.step === step) {
 				this._programSteps.delete(channel);
 			}
 			return out;
 		}
-		return this.doStep(step, ctx, granted, signal);
+		return this.doStep(step, body, granted, signal);
 	}
 
-	private async doStep(step:Step, ctx:TCtx | undefined, granted:boolean, signal?:AbortSignal):Promise<ArcResult> {
+	private async doStep(step:Step, body:TEntity | undefined, granted:boolean, signal?:AbortSignal):Promise<ArcResult> {
 		// Nothing to do, wherever a model wrote it: a commander puts it in a unit's program too.
 		if (step.verb === PASS_VERB) {
 			return { status: 'ok', verb: PASS_VERB };
@@ -1344,7 +1350,7 @@ export abstract class ArcRunner<TCtx = unknown> {
 		this._stepStarts?.(aimed);
 		const done = await this.mind?.perform(aimed, this);
 		const talk = aimed.verb === 'say' ? this.talk() : undefined;
-		const out = done ?? (talk ? await talk.speak(this, aimed) : await this.hostStep(granted ? { ...aimed, granted } : aimed, ctx, signal));
+		const out = done ?? (talk ? await talk.speak(this, aimed) : await this.hostStep(granted ? { ...aimed, granted } : aimed, body, signal));
 		if (!(STOCK_MOVE_VERBS as readonly string[]).includes(aimed.verb)) {
 			this.replies += 1;
 		}
@@ -1432,13 +1438,13 @@ export abstract class ArcRunner<TCtx = unknown> {
 	}
 
 	/** A step through the host, once it has walked near the group it is aimed at, if it is. */
-	private async hostStep(step:Step, ctx:TCtx | undefined, signal?:AbortSignal):Promise<ArcResult> {
+	private async hostStep(step:Step, body:TEntity | undefined, signal?:AbortSignal):Promise<ArcResult> {
 		if (!this.execute) {
 			return { status: 'failed', verb: step.verb, reason: `host has no executor for ${step.verb}` };
 		}
 		const group = groupTargets(step, this.verbs);
 		const near = group && await this.groupWalk(step, group)?.();
-		return near && near.status !== 'ok' ? { ...near, verb: step.verb } : this.execute(step, ctx, signal);
+		return near && near.status !== 'ok' ? { ...near, verb: step.verb } : this.execute(step, body, signal);
 	}
 
 	/** `say` through talk, walking up to whoever it is said to first. Only call with talk attached. */

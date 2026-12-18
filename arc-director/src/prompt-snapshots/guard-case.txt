@@ -89,5 +89,5 @@ Gamemaster was asked:
 part1.arc (not started)
 	spawn(kind=Bench, from=Well, distance=3)
 Looked up for you:
-	observe: {"error":"no catalog"}
+	observe: Player
 Which parts may not run?

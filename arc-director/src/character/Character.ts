@@ -12,30 +12,30 @@ import { ArcRunner, Meet, type ArcRunnerJSON, type RunnerFields, type RunnerOpti
  * `setCollective`, which carry out `character.mind = …` and `character.collective = …`. The other way, the
  * character's constructor hands its director {@link CharacterFields} (`internalsOf(character)`).
  */
-export type Wiring<TCtx = unknown> = {
-	setMind(character:Character<TCtx>, mind:Mind<TCtx> | undefined):void;
-	setCollective(character:Character<TCtx>, collective:Collective<TCtx> | undefined):void;
+export type Wiring<TEntity = unknown> = {
+	setMind(character:Character<TEntity>, mind:Mind<TEntity> | undefined):void;
+	setCollective(character:Character<TEntity>, collective:Collective<TEntity> | undefined):void;
 };
 
 /** What a character's constructor hands its director: the director's only way into its private fields. */
-export type CharacterFields<TCtx = unknown> = RunnerFields<TCtx> & {
+export type CharacterFields<TEntity = unknown> = RunnerFields<TEntity> & {
 	/** Its own mind; undefined in a collective or when the host drives it. */
-	setMind(mind:Mind<TCtx> | undefined):void;
-	setCollective(collective:Collective<TCtx> | undefined):void;
+	setMind(mind:Mind<TEntity> | undefined):void;
+	setCollective(collective:Collective<TEntity> | undefined):void;
 	/** Keep `law` itself, not a copy, so an arc it started still counts as its own after a transfer. */
 	keepLaw(law:Law):boolean;
 };
 
-export type CharacterOptions<TCtx = unknown> = RunnerOptions<TCtx> & {
+export type CharacterOptions<TEntity = unknown> = RunnerOptions<TEntity> & {
 	tags?:string[];
 	/** Settings for its own mind, kept while it belongs to a collective. */
 	mindSettings?:MindSettings;
 	/** Its own, from its director. Without one, setting `mind` or `collective` throws. */
-	wiring?:Wiring<TCtx>;
+	wiring?:Wiring<TEntity>;
 };
 
-function unwired<TCtx>():Wiring<TCtx> {
-	const fail = (character:Character<TCtx>):never => {
+function unwired<TEntity>():Wiring<TEntity> {
+	const fail = (character:Character<TEntity>):never => {
 		throw new Error(`ArcDirector: '${character.id}' was not added to a director`);
 	};
 	return { setMind: fail, setCollective: fail };
@@ -53,16 +53,16 @@ export type CharacterJSON = ArcRunnerJSON & {
  * Runs arcs in the world: an NPC or a Player. It holds its persona and its tags. Its `mind` writes its
  * arcs: its own mind, its collective's shared one, or none when the host drives it.
  */
-export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
+export class Character<TEntity = unknown> extends ArcRunner<TEntity> {
 	public tags:string[];
 	/** Settings for its own mind. Kept while it belongs to a collective, so leaving can give it a fresh mind. */
 	public mindSettings:MindSettings | undefined;
 	/** Its own mind; undefined in a collective or when the host drives it. */
-	private _mind:Mind<TCtx> | undefined;
-	private _collective:Collective<TCtx> | undefined;
-	private readonly _wiring:Wiring<TCtx>;
+	private _mind:Mind<TEntity> | undefined;
+	private _collective:Collective<TEntity> | undefined;
+	private readonly _wiring:Wiring<TEntity>;
 
-	constructor(opts:CharacterOptions<TCtx>) {
+	constructor(opts:CharacterOptions<TEntity>) {
 		super(opts);
 		this.tags = [...(opts.tags ?? [])];
 		this.mindSettings = opts.mindSettings;
@@ -75,11 +75,11 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 				this._collective = collective;
 			},
 			keepLaw: (law) => this.keepLaw(law),
-		} satisfies Omit<CharacterFields<TCtx>, keyof RunnerFields<TCtx>>);
+		} satisfies Omit<CharacterFields<TEntity>, keyof RunnerFields<TEntity>>);
 	}
 
 	/** The mind that thinks for it: its own while it has one, in a collective too, else its collective's. Undefined when the host drives it. */
-	public get mind():Mind<TCtx> | undefined {
+	public get mind():Mind<TEntity> | undefined {
 		return this._mind ?? this._collective?.mind;
 	}
 
@@ -96,11 +96,11 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * `undefined` hands the character to the host and forgets its mind's settings. Another character's mind throws.
 	 * The arc it is running keeps running.
 	 */
-	public set mind(mind:Mind<TCtx> | undefined) {
+	public set mind(mind:Mind<TEntity> | undefined) {
 		this._wiring.setMind(this, mind);
 	}
 
-	public get collective():Collective<TCtx> | undefined {
+	public get collective():Collective<TEntity> | undefined {
 		return this._collective;
 	}
 
@@ -118,16 +118,16 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * Move into `collective`, straight from any other, or leave with `undefined`: then it thinks with a fresh mind of
 	 * its own when it had settings for one, else the host drives it. Its laws, tags and running arc come along.
 	 */
-	public set collective(collective:Collective<TCtx> | undefined) {
+	public set collective(collective:Collective<TEntity> | undefined) {
 		this._wiring.setCollective(this, collective);
 	}
 
 	/** A character acts for itself. */
-	public get voice():ArcRunner<TCtx> {
+	public get voice():ArcRunner<TEntity> {
 		return this;
 	}
 
-	public get owner():ArcRunner<TCtx> | undefined {
+	public get owner():ArcRunner<TEntity> | undefined {
 		return this._mind ? this : this._collective;
 	}
 
@@ -162,7 +162,7 @@ export class Character<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * values winning a field both have, and nothing else it runs does. Its routine is no program to add to: orders replace
 	 * it, but for what runs beside it. How they end: what `arc` came to as it ran.
 	 */
-	public obey(arc:Arc, append = false, from?:ArcRunner<TCtx>):Promise<ArcResult> {
+	public obey(arc:Arc, append = false, from?:ArcRunner<TEntity>):Promise<ArcResult> {
 		if (this.runs(arc)) {
 			return this.orders ?? Promise.resolve({ status: 'ok', verb: arc[0]?.verb ?? '' });
 		}

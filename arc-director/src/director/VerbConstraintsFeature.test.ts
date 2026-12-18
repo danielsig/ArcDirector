@@ -4,12 +4,12 @@ import { Channel } from '../arc/Channel.js';
 import { ArcDirector } from './ArcDirector.js';
 import './shortcuts.js';
 
-type Ctx = { id:string };
+type Body = { id:string };
 type Sword = { name:string; level:number };
 
-function forge():{ director:ArcDirector<Ctx>; forged:string[] } {
+function forge():{ director:ArcDirector<Body>; forged:string[] } {
 	const forged:string[] = [];
-	const director = new ArcDirector<Ctx>()
+	const director = new ArcDirector<Body>()
 		.withVerbs((v) => v.addStock()
 			.add('forge', {
 				args: { name: 'string', level: 'number' },
@@ -20,7 +20,7 @@ function forge():{ director:ArcDirector<Ctx>; forged:string[] } {
 				},
 			})
 			.add('tune', { channels: Channel.None, args: { dial: 'string', to: 'number' }, handler: () => ({ status: 'ok', verb: 'tune' }) }))
-		.withContext((id) => ({ id }))
+		.withWorld({ find: (id) => ({ id }) })
 		.addCharacter('Smith', { kit: { verbs: ['forge'] } });
 	return { director, forged };
 }

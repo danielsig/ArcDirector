@@ -68,7 +68,7 @@ function checkKind(move:Transfer<unknown>):void {
 }
 
 /** Why `moves[at]` may not happen in its deal: a feature's reason (`Feature.refusesTransfer`), else the game's (`validateTransfer`). */
-function refusal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, moves:readonly Transfer<TEntity>[], at:number, dryRun:boolean):NamingText | undefined {
+function refusal<TEntity>(director:ArcDirector<TEntity>, moves:readonly Transfer<TEntity>[], at:number, dryRun:boolean):NamingText | undefined {
 	checkKind(moves[at]);
 	const deal = new Deal(moves, at, dryRun);
 	for (const feature of internalsOf(director).features) {
@@ -81,7 +81,7 @@ function refusal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, moves:reado
 }
 
 /** Why `moves` could not happen as they stand, or nothing: each one checked against the world now, moving none. */
-export function checkDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, moves:readonly Transfer<TEntity>[]):NamingText | undefined {
+export function checkDeal<TEntity>(director:ArcDirector<TEntity>, moves:readonly Transfer<TEntity>[]):NamingText | undefined {
 	for (let i = 0; i < moves.length; i++) {
 		const reason = refusal(director, moves, i, true);
 		if (reason) {
@@ -97,7 +97,7 @@ export function checkDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, mo
  * last first; an error is thrown on after that. Settled, every feature hears of it (`Feature.dealSettled`), and its
  * `undo` takes back every move, last first.
  */
-export function settleDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, moves:readonly Transfer<TEntity>[]):Made {
+export function settleDeal<TEntity>(director:ArcDirector<TEntity>, moves:readonly Transfer<TEntity>[]):Made {
 	const world = director.world!;
 	const undo:Array<()=>void> = [];
 	const rollBack = ():void => {
@@ -128,7 +128,7 @@ export function settleDeal<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, m
  * (`WorldTransfers.getHolder`), by `verb`: from what holds it now, else from where it stands. None where it is so
  * already, or it is gone.
  */
-export function holderMove<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, characterID:string, holderID:string | undefined, verb:string):Transfer<TEntity> | undefined {
+export function holderMove<TEntity>(director:ArcDirector<TEntity>, characterID:string, holderID:string | undefined, verb:string):Transfer<TEntity> | undefined {
 	const world = director.world!;
 	const now = world.transfers?.getHolder?.(characterID);
 	const character = world.find(characterID);
@@ -144,7 +144,7 @@ export function holderMove<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, c
  * dungeon). A left-out `from` or `to` is nothing: the thing is made, or deleted. Written by `by`, each thing is the row of
  * `from`'s that its mind is shown under that name (`WorldVerbsFeature.rowOf`), else by type.
  */
-export function pay<TCtx, TEntity>(director:ArcDirector<TCtx, TEntity>, transfers:readonly { from?:string; to?:string; give:CountMap }[], by?:ArcRunner<TCtx>):Outcome {
+export function pay<TEntity>(director:ArcDirector<TEntity>, transfers:readonly { from?:string; to?:string; give:CountMap }[], by?:ArcRunner<TEntity>):Outcome {
 	const world = director.world;
 	if (!world?.transfers) {
 		return { ok: false, reason: 'this world moves nothing (no withWorld transfers)' };

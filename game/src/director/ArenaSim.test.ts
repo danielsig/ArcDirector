@@ -22,7 +22,7 @@ async function fight(seed:number):Promise<{ blows:string[]; won:string[] }> {
 	const sim = new ArenaSim();
 	const stage = await sim.stage('arena', SWORD, seed);
 	const blows:string[] = [];
-	stage.director.onStep((call, result) => blows.push(`${call.ctx.character.id} ${result.verb}: ${showNamingText(result.reason ?? '')}`));
+	stage.director.onStep((call, result) => blows.push(`${call.body.id} ${result.verb}: ${showNamingText(result.reason ?? '')}`));
 	await stage.play(sim.templates.arena!.seconds);
 	const won = Object.entries(sim.templates.arena!.measures).filter(([, { as, watch }]) => stage.director.evaluate(as, watch).value.value === true).map(([name]) => name);
 	stage.dispose?.();

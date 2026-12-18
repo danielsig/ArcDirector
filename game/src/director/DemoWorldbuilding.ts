@@ -42,7 +42,6 @@ import { BOW, SWORD } from '../scenes/scene';
 import { GAME_VERBS } from './game-verbs';
 import type { GameHost } from './adapter';
 import type { FightRole } from './fight';
-import type { CharacterCtx } from './game-types';
 import { findObject, nameList } from './names';
 import { BOAT, CLIFFTOP, LAND_KINDS, LAND_LINES, PAVING } from './land-kinds';
 import type { BuiltLand, LaidLand } from './map-view';
@@ -65,7 +64,7 @@ interface DemoKind extends ThingKind {
 
 
 /** A kind of character: its body is one of `models` (a 3D character's mesh ID), carrying `equip`; the rest is the library's. */
-interface PersonKind extends CharacterKind<CharacterCtx> {
+interface PersonKind extends CharacterKind<GameObject> {
 	models:readonly string[];
 	equip?:readonly string[];
 	hp?:number;
@@ -670,7 +669,7 @@ const WINDOW_TILE = tileOf({ def: 'window', height: 0, blocked: true });
  * def, put down as a map's glyphs are. What lands within a thing's footprint stands on it, and moves with it. It makes
  * the item kinds `item` names too (`withItemBehaviors`).
  */
-export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx>, ItemKinds {
+export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 	private readonly _host:GameHost;
 	/** What it puts down by name: the kit's things, the scene's items, and the items it made (`makeItemKind`). */
 	private readonly _kinds:{ [name:string]:DemoKind };
@@ -703,11 +702,11 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 	private _committed = new Set<number>();
 	private _nextMade = 1;
 
-	private readonly _templates:{ readonly [name:string]:CharacterTemplate<CharacterCtx> };
+	private readonly _templates:{ readonly [name:string]:CharacterTemplate<GameObject> };
 	/** What the ids of the item defs it makes begin with. Every world shares the defs, so a trial's stage has a prefix of its own. */
 	private readonly _defPrefix:string;
 
-	constructor(host:GameHost, items:readonly string[] = [], templates:{ readonly [name:string]:CharacterTemplate<CharacterCtx> } = {}, defPrefix = '') {
+	constructor(host:GameHost, items:readonly string[] = [], templates:{ readonly [name:string]:CharacterTemplate<GameObject> } = {}, defPrefix = '') {
 		this._host = host;
 		host.builtLand = () => this.getBuiltLand();
 		// A stair follows the ground round it: wherever that shows another tile, the stairs by it are worked out again.
@@ -755,7 +754,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject, CharacterCtx
 		return { ...this._kinds, ...PERSON_KINDS };
 	}
 
-	public getTemplates():{ readonly [name:string]:CharacterTemplate<CharacterCtx> } {
+	public getTemplates():{ readonly [name:string]:CharacterTemplate<GameObject> } {
 		return this._templates;
 	}
 

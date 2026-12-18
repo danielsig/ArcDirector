@@ -18,11 +18,12 @@ import { buildCatalog } from '../expr/natives.js';
 import { evaluate, textOf, type EvalResult } from '../expr/eval.js';
 import { fillTextHoles, needsFilling } from '../expr/holes.js';
 import { sectionsOf, type PromptSections } from './prompt-sections.js';
-import { ABSENT, ExprError, SampleCache, type Catalog, type NativeFn, type Stringifiers } from '../expr/expr-types.js';
+import { ABSENT, ExprError, SampleCache, type Catalog, type NativeFn } from '../expr/expr-types.js';
+import type { Stringifiers } from '../perception/stringifiers.js';
 import { evaluateWho, lawMatches } from '../collective/who.js';
 import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcSession, type LastChoice } from '../arc/run.js';
 import { PriorityMindQueue, type MindQueue, ThoughtReason, type ThoughtRow } from '../think/queue.js';
-import { callEach, type ArcRunnerSpec, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GamemasterSpec, type KernelSource, type SeenName, type RunnerCall, type VerbHandler } from './director-types.js';
+import { callEach, type ArcRunnerSpec, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GamemasterSpec, type SeenName, type RunnerCall, type VerbHandler } from './director-types.js';
 import { ModelRegistry, type LiveModel } from './model-registry.js';
 import { ModelRole } from './ModelRole.js';
 import type { ModelProvider } from './ModelProvider.js';
@@ -33,6 +34,8 @@ import { OffersFeature } from '../world/OffersFeature.js';
 import type { HostWorld } from '../world/world-types.js';
 import { withGround } from '../world/points.js';
 import type { Dial } from '../world/DialsFeature.js';
+import { isFallen } from '../world/lookup.js';
+import { InventoryFeature } from '../perception/carrying.js';
 import type { Feature, FeatureTick } from './Feature.js';
 import { GoalsFeature } from '../character/GoalsFeature.js';
 import { SeemsFeature } from '../mind/SeemsFeature.js';
@@ -44,11 +47,11 @@ import { WorldVerbsFeature } from '../world/WorldVerbsFeature.js';
 import { Runners, collectiveOf, ownMindOf } from './Runners.js';
 import { Dispatcher } from './Dispatcher.js';
 import { isConditionMet, Watches } from './Watches.js';
-import { compact, mapValues, uniq } from '../utils/collections.js';
+import { compact, defined, mapValues, uniq } from '../utils/collections.js';
 
 /** What `choose` is asking, and of whom: what `withChoose`'s sections read. */
-export interface ChooseAsk<TCtx = unknown> {
-	runner:ArcRunner<TCtx>;
+export interface ChooseAsk<TEntity = unknown> {
+	runner:ArcRunner<TEntity>;
 	/** Its goal, its holes filled. */
 	goal:string;
 	/** Each choice as the System One reads it, by name. */
@@ -56,7 +59,7 @@ export interface ChooseAsk<TCtx = unknown> {
 }
 
 /** What a System One reads before `choose` picks: each default a switch, `true` unless set `false`, then the game's own. */
-export interface ChooseOptions<TCtx = unknown> extends PromptSections<ChooseAsk<TCtx>> {
+export interface ChooseOptions<TEntity = unknown> extends PromptSections<ChooseAsk<TEntity>> {
 	/** Who chooses, what it is doing, how its last pick went, the nearest other. */
 	state?:boolean;
 	/** Whom each choice is about now, with their health and distance, beside it. */
@@ -65,6 +68,9 @@ export interface ChooseOptions<TCtx = unknown> extends PromptSections<ChooseAsk<
 
 /** Game seconds between the tries `tick` makes to connect while the servers do not answer. */
 const RETRY_SECONDS = 3;
+
+/** The library's senses that keep this order in a prompt, whenever each is added: what one carries, after what it sees. */
+const SENSE_ORDER = ['sight', 'carrying'];
 
 /** A save of the whole director: every runner, every memory, each feature's state and the clock (`ArcDirector.toJSON`). */
 export type DirectorJSON = {
@@ -82,45 +88,45 @@ export type DirectorJSON = {
 };
 
 /** What the director hands its parts (`internalsOf`): its features, each other, and what of the core they call back. */
-export type DirectorFields<TCtx> = {
-	features:readonly Feature<TCtx>[];
-	worldVerbs:WorldVerbsFeature<TCtx>;
-	runners:Runners<TCtx>;
-	watches:Watches<TCtx>;
-	dispatcher:Dispatcher<TCtx>;
+export type DirectorFields<TEntity> = {
+	features:readonly Feature<TEntity>[];
+	worldVerbs:WorldVerbsFeature<TEntity>;
+	runners:Runners<TEntity>;
+	watches:Watches<TEntity>;
+	dispatcher:Dispatcher<TEntity>;
 	/** Thoughts ready to start: a mind that leaves the runners leaves them. */
 	readyThought:ThoughtRow[];
 	/** Whether a thought of mind `mindID` that may start is due: queued, or ready and waiting for a slot of its model; with `except`, one for another reason. */
 	thoughtDue:(mindID:string, except?:ThoughtReason)=>boolean;
 	/** Asks a runner's System One which of `choices` serves `goal`, the one way it is asked (`RunnerDeps.systemOne`). */
-	pick:(runner:ArcRunner<TCtx>, goal:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice)=>Promise<string>;
+	pick:(runner:ArcRunner<TEntity>, goal:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice)=>Promise<string>;
 	/** The model role a runner's System One is, or undefined for none. */
-	systemOneOf:(runner:ArcRunner<TCtx>)=>string | undefined;
+	systemOneOf:(runner:ArcRunner<TEntity>)=>string | undefined;
 	/** The game's rules as `mind` reads them (`withRules`). */
-	rulesFor:(mind:Mind<TCtx>)=>string[];
+	rulesFor:(mind:Mind<TEntity>)=>string[];
 	/** Whether `failure` goes back for repair (`withFailedStepRepair`). */
-	isFailureRepaired:(failure:StepFailure<TCtx>)=>boolean;
+	isFailureRepaired:(failure:StepFailure<TEntity>)=>boolean;
 	/** When a mind's next thought goes on with its last one's conversation (`withFollowUps`). */
-	followUps:FollowUpOptions<TCtx>;
+	followUps:FollowUpOptions<TEntity>;
 	/** Whether a thought's lookups are kept as a line of facts (`withLookupFacts`). */
-	areLookupsKept:(round:LookupRound<TCtx>)=>boolean;
+	areLookupsKept:(round:LookupRound<TEntity>)=>boolean;
 	/** What each `on*` added. */
-	listeners:Listeners<TCtx>;
+	listeners:Listeners<TEntity>;
 	/** Call every listener `on` added, each guarded ({@link callEach}). */
-	tell<K extends keyof Listeners<TCtx>>(on:K, ...args:Parameters<Listeners<TCtx>[K][number]>):void;
+	tell<K extends keyof Listeners<TEntity>>(on:K, ...args:Parameters<Listeners<TEntity>[K][number]>):void;
 	/** `law` and `unlaw`, which the core runs. */
-	law:(runner:ArcRunner<TCtx>, step:Step)=>ArcResult;
+	law:(runner:ArcRunner<TEntity>, step:Step)=>ArcResult;
 	/** `world` with the places of the ground every feature names ({@link Feature.namedGround}) found in it as things are. */
 	ground:(world:HostWorld<unknown>)=>HostWorld<unknown>;
 };
 
 /** What each `on*` added, by the method's name, in order: every one is called. */
-type Listeners<TCtx> = {
+type Listeners<TEntity> = {
 	onLog:((entry:DirectorLog)=>void)[];
-	onStep:((call:RunnerCall<TCtx, Character<TCtx>>, result:ArcResult)=>void)[];
+	onStep:((call:RunnerCall<TEntity, Character<TEntity>>, result:ArcResult)=>void)[];
 	onThought:((event:ThoughtEvent)=>void)[];
 	onAbortArc:((id:string)=>void)[];
-	onCommanderVacant:((collective:Collective<TCtx>, character:Character<TCtx>)=>void)[];
+	onCommanderVacant:((collective:Collective<TEntity>, character:Character<TEntity>)=>void)[];
 };
 
 /** Whether an interval of `every` seconds that last fired at `last` is due at `now` (game time adds up in floating point). */
@@ -129,10 +135,10 @@ function due(last:number | undefined, every:number, now:number):boolean {
 }
 
 /**
- * `TCtx`: what the game hands a verb, sense or watch about a character (`withContext`). `TEntity`: the game's own type
- * for things in its world (`withWorld`).
+ * `TEntity`: the game's own type for things in its world (`withWorld`). A character's is its body, which the game is
+ * handed back in every verb, sense and watch of that character.
  */
-export class ArcDirector<TCtx = unknown, TEntity = unknown> {
+export class ArcDirector<TEntity = unknown> {
 	// ---- Lifecycle ----
 
 	/** The runners are built from the specs (`wire`). Every builder works before and after. */
@@ -144,7 +150,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	private _retryAt = 0;
 	private _disposed = false;
 	private _time = 0;
-	private readonly _listeners:Listeners<TCtx> = { onLog: [], onStep: [], onThought: [], onAbortArc: [], onCommanderVacant: [] };
+	private readonly _listeners:Listeners<TEntity> = { onLog: [], onStep: [], onThought: [], onAbortArc: [], onCommanderVacant: [] };
 
 	/**
 	 * Whether its minds think. False (a game's AI paused): `tick` still runs time, laws, programs, waits and moves, so a
@@ -191,7 +197,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		if (this._wired || this._disposed) {
 			return;
 		}
-		// Set first: a host's context or kernels asked while wiring may ask for the runners again.
+		// Set first: a host's world asked while wiring may ask for the runners again.
 		this._wired = true;
 		try {
 			this.syncVerbSchemas();
@@ -238,7 +244,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** Call every listener `on` added, each guarded: one that throws is logged, and the rest still hear. */
-	private tell<K extends keyof Listeners<TCtx>>(on:K, ...args:Parameters<Listeners<TCtx>[K][number]>):void {
+	private tell<K extends keyof Listeners<TEntity>>(on:K, ...args:Parameters<Listeners<TEntity>[K][number]>):void {
 		callEach(on, this._listeners[on] as ((...a:typeof args)=>void)[], args, (entry) => this.log(entry));
 	}
 
@@ -276,7 +282,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		}
 		const rows = this._runners.ordered();
 		// Whose watches are asked this tick: each runner's every `watch` interval, at a turn of its own within it.
-		const turn = new Set<ArcRunner<TCtx>>();
+		const turn = new Set<ArcRunner<TEntity>>();
 		rows.forEach((row, i) => {
 			if (due(row.watchedAt, this._intervals.watch, now)) {
 				// Its first ask counts as made a share of the interval ago, by its place among the runners: from then on they
@@ -323,10 +329,10 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	// ---- Features ----
 
 	/** Every feature added, lowest `order` first, then in the order they were added. */
-	private readonly _features:Feature<TCtx>[] = [];
-	private readonly _runners = new Runners<TCtx>(this);
-	private readonly _watches = new Watches<TCtx>(this);
-	private readonly _dispatcher = new Dispatcher<TCtx>(this);
+	private readonly _features:Feature<TEntity>[] = [];
+	private readonly _runners = new Runners<TEntity>(this);
+	private readonly _watches = new Watches<TEntity>(this);
+	private readonly _dispatcher = new Dispatcher<TEntity>(this);
 
 	/** Every director has every mind's own tools, goals reached, offers, the world verbs, `seems`, dice and a Guard. */
 	constructor() {
@@ -348,17 +354,17 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			tell: (on, ...args) => this.tell(on, ...args),
 			law: (runner, step) => this.handleLaw(runner, step),
 			ground: (world) => withGround(world, ...this._features.map((feature) => feature.namedGround())),
-		} satisfies DirectorFields<TCtx>);
-		Object.entries(mindTools<TCtx>()).forEach(([name, tool]) => this.tools.add(name, tool));
-		this.addFeature(new GoalsFeature<TCtx>()).addFeature(this.offers).addFeature(this._worldVerbs).addFeature(new SeemsFeature<TCtx>()).addFeature(new DiceFeature<TCtx>())
-			.addFeature(new GuardFeature<TCtx>().configure('Guard', {}));
+		} satisfies DirectorFields<TEntity>);
+		Object.entries(mindTools<TEntity>()).forEach(([name, tool]) => this.tools.add(name, tool));
+		this.addFeature(new GoalsFeature<TEntity>()).addFeature(this.offers).addFeature(this._worldVerbs).addFeature(new SeemsFeature<TEntity>()).addFeature(new DiceFeature<TEntity>())
+			.addFeature(new GuardFeature<TEntity>().configure('Guard', {}));
 	}
 
 	/**
 	 * Add `feature`, any time: it installs at once (its verbs, tools and senses), and one added to runners already wired
 	 * meets every character, collective and mind in it. Adding it again does nothing.
 	 */
-	public addFeature(feature:Feature<TCtx>):this {
+	public addFeature(feature:Feature<TEntity>):this {
 		if (this._features.includes(feature)) {
 			return this;
 		}
@@ -379,7 +385,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 
 	/**
 	 * The feature of `type` on this director, if any, as a component of it is found. For a game's own: a built-in
-	 * has its `get*` shortcut (`getSight()`), typed with this director's context.
+	 * has its `get*` shortcut (`getSight()`), typed with this director's `TEntity`.
 	 */
 	public getFeature<F>(type:abstract new (...args:never[])=>F):F | undefined {
 		return this._features.find((feature) => feature instanceof type) as F | undefined;
@@ -389,14 +395,14 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * The feature of `type` here, else `create()`; `configure` it, then add it if it is new, so it installs configured. What
 	 * a built-in feature's `with*` shortcut does, so a second call configures the same feature again (`withMap`, `withTalk`, …).
 	 */
-	public configureFeature<F extends Feature<TCtx>>(type:abstract new (...args:never[])=>F, create:()=>F, configure?:(feature:F)=>void):this {
+	public configureFeature<F extends Feature<TEntity>>(type:abstract new (...args:never[])=>F, create:()=>F, configure?:(feature:F)=>void):this {
 		const feature = this.getFeature(type) ?? create();
 		configure?.(feature);
 		return this.addFeature(feature);
 	}
 
 	/** The laws and routine of each runner whose `turn` it is, and each collective's laws on those of its characters. */
-	private tickAllLaws(turn:ReadonlySet<ArcRunner<TCtx>>):void {
+	private tickAllLaws(turn:ReadonlySet<ArcRunner<TEntity>>):void {
 		for (const { runner } of this._runners.rows.values()) {
 			if (!(runner instanceof Character) || !turn.has(runner)) {
 				continue;
@@ -412,7 +418,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			}
 			// Whatever brought it down, a mind does not go on thinking through it.
 			const commander = runner.commander;
-			if (commander && turn.has(runner) && this._world?.hasFallen?.(commander.id)) {
+			if (commander && turn.has(runner) && isFallen(this._world, commander.id)) {
 				internalsOf(runner).vacate(commander);
 			}
 			this.tickCollectiveLaws(runner, turn);
@@ -484,26 +490,26 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** The question for `choices`, each its Arc or the line a game's own code goes by, with what `withChoose` adds. */
-	private choiceQuestionOf(runner:ArcRunner<TCtx>, choices:{ [choice:string]:Arc | string }, verb:string, last:LastChoice | undefined, goal = ''):ChoicePrompt | undefined {
+	private choiceQuestionOf(runner:ArcRunner<TEntity>, choices:{ [choice:string]:Arc | string }, verb:string, last:LastChoice | undefined, goal = ''):ChoicePrompt | undefined {
 		const { state = true, targets = true, ...sections } = this._choose;
-		const prompt = choicePrompt({ id: runner.id, verb, last, catalog: runner.catalog?.(), choices, verbs: this.verbs, targets });
+		const prompt = choicePrompt({ id: runner.id, verb, last, catalog: runner.catalog?.(), choices, verbs: this.verbs, targets, details: this._watches.stringifiers.details });
 		return prompt && { ...prompt, state: sectionsOf({ state: state ? prompt.state : undefined }, sections, { runner, goal, criteria: prompt.criteria }).join('\n') };
 	}
 
 	/** What a System One reads before `choose` picks (`withChoose`). */
-	private _choose:ChooseOptions<TCtx> = {};
+	private _choose:ChooseOptions<TEntity> = {};
 
 	/**
 	 * What a System One reads before `choose` picks, beside its goal and choices: `withChoose({ targets: false, add: { bell:
 	 * (ask) => (bell.ringing ? 'The alarm bell rings' : undefined) } })`. A second call replaces the first.
 	 */
-	public withChoose(options:ChooseOptions<TCtx>):this {
+	public withChoose(options:ChooseOptions<TEntity>):this {
 		this._choose = options;
 		return this;
 	}
 
 	/** Whether a failed step goes back for repair (`withFailedStepRepair`). */
-	private _isFailureRepaired:(failure:StepFailure<TCtx>)=>boolean = () => true;
+	private _isFailureRepaired:(failure:StepFailure<TEntity>)=>boolean = () => true;
 
 	/**
 	 * Which steps of a reply go back for repair when they fail as they run, while its thought is still open: one that failed
@@ -514,13 +520,13 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * find out on the way that the way is blocked, and remember it: `withFailedStepRepair(({ step }) => step.verb !==
 	 * 'go_to')`. A second call replaces the first.
 	 */
-	public withFailedStepRepair(decide:(failure:StepFailure<TCtx>)=>boolean):this {
+	public withFailedStepRepair(decide:(failure:StepFailure<TEntity>)=>boolean):this {
 		this._isFailureRepaired = decide;
 		return this;
 	}
 
 	/** When a mind's next thought goes on with its last one's conversation (`withFollowUps`). */
-	private readonly _followUps:FollowUpOptions<TCtx> = {};
+	private readonly _followUps:FollowUpOptions<TEntity> = {};
 
 	/**
 	 * Which program ends a mind's next thought answers by going on with the conversation of the thought that wrote the
@@ -533,13 +539,13 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * without it, every one sums up, and an ask that fails (no reply, unreadable, empty) starts the thought fresh as it is.
 	 * `withFollowUps({ when: () => false })` starts every thought fresh. A second call replaces the options it gives.
 	 */
-	public withFollowUps(options:FollowUpOptions<TCtx>):this {
+	public withFollowUps(options:FollowUpOptions<TEntity>):this {
 		Object.assign(this._followUps, options);
 		return this;
 	}
 
 	/** Whether a thought's lookups are kept as a line of facts (`withLookupFacts`). */
-	private _areLookupsKept:(round:LookupRound<TCtx>)=>boolean = () => true;
+	private _areLookupsKept:(round:LookupRound<TEntity>)=>boolean = () => true;
 
 	/**
 	 * Which thoughts keep their lookups (the tool calls a mind makes before it replies) as a line of facts: before its next
@@ -552,13 +558,13 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * `withLookupFacts(() => false)` keeps every lookup turn, as a thought does once a tool whose answers are kept whole
 	 * (`ToolSpec.isKeptWhole`) answered. A second call replaces the first.
 	 */
-	public withLookupFacts(decide:(round:LookupRound<TCtx>)=>boolean):this {
+	public withLookupFacts(decide:(round:LookupRound<TEntity>)=>boolean):this {
 		this._areLookupsKept = decide;
 		return this;
 	}
 
 	/** The game's own rules in every mind's Arc system prompt (`withRules`). */
-	private _rules:Pick<PromptSections<Mind<TCtx>>, 'add'> = {};
+	private _rules:Pick<PromptSections<Mind<TEntity>>, 'add'> = {};
 
 	/**
 	 * The game's own rules, after the library's standing ones in the Arc system prompt: `withRules({ add: { economy: (mind)
@@ -566,7 +572,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * only the mind, never what changes in play, so the cached part of the prompt stays the same; it adds rules and cannot
 	 * remove the library's, which are its contract with the trained models. A second call replaces the first.
 	 */
-	public withRules(rules:Pick<PromptSections<Mind<TCtx>>, 'add'>):this {
+	public withRules(rules:Pick<PromptSections<Mind<TEntity>>, 'add'>):this {
 		this._rules = rules;
 		return this;
 	}
@@ -575,7 +581,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * Start a character's routine, or go on with it, while it is idle and rested: not while its `until` is met, which
 	 * also has it start over, nor while a thought of its own mind is under way or due, whose Arc would only replace it.
 	 */
-	private tickRoutine(character:Character<TCtx>):void {
+	private tickRoutine(character:Character<TEntity>):void {
 		const routine = this._runners.routines.get(character);
 		if (!routine || character.arcSession || this._time < routine.restUntil) {
 			return;
@@ -604,7 +610,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * The name of a runner's System One: the one its spec names, else its collective's, else the default; nothing for
 	 * none. A spec's {@link ModelRole.None} means none there, whatever the default is.
 	 */
-	private systemOneOf(runner:ArcRunner<TCtx>):string | undefined {
+	private systemOneOf(runner:ArcRunner<TEntity>):string | undefined {
 		const specs = [
 			this._runners.rows.get(runner.id)?.spec,
 			runner instanceof Character && runner.collective ? this._runners.rows.get(runner.collective.id)?.spec : undefined,
@@ -619,7 +625,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * left the pick fails unasked. The runner's own System One answers first; when it fails or names no choice, every
 	 * other System One in turn, then the runner's chat model. One that failed rests a while. Each pick is logged.
 	 */
-	private async pick(runner:ArcRunner<TCtx>, written:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice):Promise<string> {
+	private async pick(runner:ArcRunner<TEntity>, written:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice):Promise<string> {
 		const own = this.systemOneOf(runner);
 		if (!own) {
 			throw new Error('System One is off');
@@ -661,7 +667,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * The verbs arcs may name, with the host's handlers, aliases and gate: `withVerbs((v) => v.addStock().add('ring', …))`.
 	 * Every character and collective parses and runs with it, so a change reaches them at once.
 	 */
-	public readonly verbs:Verbs<TCtx> = new Verbs<TCtx>(() => this.syncVerbSchemas());
+	public readonly verbs:Verbs<TEntity> = new Verbs<TEntity>(() => this.syncVerbSchemas());
 	private _world:HostWorld<TEntity> | undefined;
 
 	/** The game's world (`withWorld`), if it gave one. */
@@ -669,9 +675,9 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this._world;
 	}
 	/** Every open offer (`OffersFeature`), saved with the director. */
-	public readonly offers = new OffersFeature<TCtx>();
+	public readonly offers = new OffersFeature<TEntity>();
 	/** The stock world verbs, crowds and group walks (`withWorld`, `withWorldVerbs`). */
-	private readonly _worldVerbs = new WorldVerbsFeature<TCtx>();
+	private readonly _worldVerbs = new WorldVerbsFeature<TEntity>();
 
 	/**
 	 * The game's world: where things are, how characters move, and how items, uses, looks, and trades work, with the
@@ -685,11 +691,11 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		}
 		this._world = world;
 		this._dispatcher.moveIn(world);
-		return this;
+		return world.getInventory ? this.configureFeature(InventoryFeature<TEntity>, () => new InventoryFeature<TEntity>()) : this;
 	}
 
 	/** Configure the verbs: `withVerbs((v) => v.addStock().add('ring', { args, help, handler }).withGate(…))`. */
-	public withVerbs(configure:(verbs:Verbs<TCtx>)=>void):this {
+	public withVerbs(configure:(verbs:Verbs<TEntity>)=>void):this {
 		configure(this.verbs);
 		return this;
 	}
@@ -707,7 +713,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** What runs a verb that nothing else handles, for a character: one handler, since it answers how the step went. */
-	public onVerb(fn:VerbHandler<TCtx, Character<TCtx>>):this {
+	public onVerb(fn:VerbHandler<TEntity, Character<TEntity>>):this {
 		this._dispatcher.catchAll = fn;
 		return this;
 	}
@@ -730,7 +736,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** After a host verb a character runs resolves. `say` does not come through here. Each call adds a listener. */
-	public onStep(fn:(call:RunnerCall<TCtx, Character<TCtx>>, result:ArcResult)=>void):this {
+	public onStep(fn:(call:RunnerCall<TEntity, Character<TEntity>>, result:ArcResult)=>void):this {
 		this._listeners.onStep.push(fn);
 		return this;
 	}
@@ -744,7 +750,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * `law` / `unlaw` from `runner`. The voice of a collective writes the collective's own laws; anyone else
 	 * writes its own, which a character in a collective keeps there (`Tom.flee`).
 	 */
-	private handleLaw(runner:ArcRunner<TCtx>, step:Step):ArcResult {
+	private handleLaw(runner:ArcRunner<TEntity>, step:Step):ArcResult {
 		const home = runner.isVoice ? collectiveOf(runner) ?? runner : runner;
 		const name = typeof step.args.name === 'string' && step.args.name ? step.args.name : undefined;
 		if (step.verb === 'script') {
@@ -803,13 +809,13 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this;
 	}
 
-	// ---- Perception (sight, hearing, kernels, catalogs) ----
+	// ---- Perception (sight, hearing, catalogs) ----
 
-	/** What minds sense, by name, in prompt order: `withSenses((s) => s.add('weather', (ctx, mind) => …))`. */
-	public readonly senses = new Registry<Sense<TCtx>>(() => this.rewire());
+	/** What minds sense, by name, in prompt order: `withSenses((s) => s.add('weather', (body, mind) => …))`. */
+	public readonly senses = new Registry<Sense<TEntity>>(() => this.rewire(), SENSE_ORDER);
 
-	/** Configure the senses: `withSenses((s) => s.add('weather', (ctx, mind) => …).remove('carrying'))`. */
-	public withSenses(configure:(senses:Registry<Sense<TCtx>>)=>void):this {
+	/** Configure the senses: `withSenses((s) => s.add('weather', (body, mind) => …).remove('carrying'))`. */
+	public withSenses(configure:(senses:Registry<Sense<TEntity>>)=>void):this {
 		configure(this.senses);
 		return this;
 	}
@@ -818,7 +824,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * How each mind names other characters: `seen` returns a base name from what the mind holds about the target, which
 	 * its owner's book keeps stable and numbers (`EnemyWitch2`). Arcs, laws and watches stay in ids.
 	 */
-	public withNames(seen:SeenName<TCtx>):this {
+	public withNames(seen:SeenName<TEntity>):this {
 		this._watches.names = seen;
 		this.rewire();
 		return this;
@@ -830,9 +836,9 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/**
-	 * `expr` (watch syntax) as character or collective `id` sees the world now, for host tools such as a camera that
-	 * follows `others.filter(u => doing(u, "cleave"))`. Every character in `others` carries its `busy` and `verb`. A
-	 * collective sees as its laws do: through its commander, else through all its characters.
+	 * `expr` (watch syntax) as runner `id` sees the world now, for host tools such as a camera that follows
+	 * `others.filter(u => doing(u, "cleave"))`. Every character in `others` carries its `busy` and `verb`. A collective
+	 * sees as its laws do: through its commander, else through all its characters; a gamemaster from nowhere.
 	 */
 	public evaluate(id:string, expr:string):EvalResult {
 		const catalog = this.viewOf(id);
@@ -841,30 +847,21 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 
 	/**
 	 * Whether `condition` is met for character or collective `id` now: a watch as it sees the world, false where it does
-	 * not evaluate; a test of its context, false without one.
+	 * not evaluate; a test of its body, false without one.
 	 */
-	public isMet(id:string, condition:Condition<TCtx>):boolean {
-		return isConditionMet(condition, this.contextOf(id), () => this.viewOf(id));
+	public isMet(id:string, condition:Condition<TEntity>):boolean {
+		return isConditionMet(condition, this.bodyOf(id), () => this.viewOf(id));
 	}
 
-	/** The watch-language view character or collective `id` has now, as {@link evaluate} reads it. */
+	/** The watch-language view runner `id` has now, as {@link evaluate} reads it. */
 	private viewOf(id:string):Catalog | undefined {
-		const runner = this.character(id);
-		const ctx = runner?.context();
-		const kernels = runner && ctx !== undefined ? this._watches.kernelsFor(runner, ctx) : undefined;
-		const collective = runner ? undefined : this.collective(id);
-		return kernels ? buildCatalog(kernels) : collective && this._watches.catalog(collective.voice);
-	}
-
-	public withContext(fn:(id:string)=>TCtx | undefined):this {
-		this._watches.context = fn;
-		return this;
-	}
-
-	public withKernels(fn:KernelSource<TCtx>):this {
-		this._watches.kernels = fn;
-		this.rewire();
-		return this;
+		const character = this.character(id);
+		if (character) {
+			const body = character.body;
+			return body === undefined ? undefined : buildCatalog(this._watches.kernelsFor(character, body));
+		}
+		const runner = this.collective(id)?.voice ?? this._runners.rows.get(id)?.runner;
+		return runner && this._watches.catalog(runner);
 	}
 
 	/**
@@ -877,21 +874,22 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this;
 	}
 
-	/** How values read in the watch language are written back as text (`observe`'s answers, a step's args): by kind. */
+	/** How the library words the game's things where a mind only reads them. A second call keeps what it leaves out. */
 	public withStringifiers(stringifiers:Stringifiers):this {
-		this._watches.stringifiers = stringifiers;
+		this._watches.stringifiers = { ...this._watches.stringifiers, ...defined(stringifiers) };
 		return this;
 	}
 
-	/** The watch-language view `runner` has from `ctx` now, its collective's `units` too; none without `withKernels`. */
-	public catalogOf(runner:ArcRunner<TCtx>, ctx:TCtx):Catalog | undefined {
-		return this._watches.catalog(runner, ctx, new SampleCache());
+	/** The watch-language view `runner` has now, its collective's `units` too; none for a character with no body. */
+	public catalogOf(runner:ArcRunner<TEntity>):Catalog | undefined {
+		return this._watches.catalog(runner, runner.body, new SampleCache());
 	}
 
-	/** Character or collective `id`'s context (`withContext`); none when it has none, or asking threw. */
-	public contextOf(id:string):TCtx | undefined {
+	/** The body character or collective `id` acts through: what the world finds for it (`HostWorld.find`), unless it has fallen (`hasFallen`). None without a world, or where asking threw. */
+	public bodyOf(id:string):TEntity | undefined {
+		const world = this._world;
 		try {
-			return this._watches.context?.(id);
+			return world === undefined || isFallen(world, id) ? undefined : world.find(id);
 		}
 		catch {
 			return undefined;
@@ -907,7 +905,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 		return this._mindDefaults;
 	}
 	/** What minds may look up as they think, by name: `withTools((t) => t.add('sniff', { description, parameters, handler }))`. */
-	public readonly tools = new Registry<ToolSpec<TCtx>>();
+	public readonly tools = new Registry<ToolSpec<TEntity>>();
 	/** The dials minds tune, by name (`withDials`): what a kit's `dials` names. */
 	public readonly dials = new Registry<Dial<unknown>>(() => this.rewire());
 
@@ -934,7 +932,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** Configure the tools: `withTools((t) => t.add(name, spec))`; a look-ahead in a game is `t.add('chess_move', searchTool(spec))`. */
-	public withTools(configure:(tools:Registry<ToolSpec<TCtx>>)=>void):this {
+	public withTools(configure:(tools:Registry<ToolSpec<TEntity>>)=>void):this {
 		configure(this.tools);
 		return this;
 	}
@@ -949,19 +947,19 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** What a character or collective spec without a `kit` gets (`withDefaultKit`), if the host or a genre said. */
-	public get defaultKit():KitSource<TCtx> | undefined {
+	public get defaultKit():KitSource<TEntity> | undefined {
 		return this._runners.defaultKit;
 	}
 
 	/** Used when a character or collective spec omits `kit`, a collective's characters too. */
-	public withDefaultKit(kit:KitSource<TCtx>):this {
+	public withDefaultKit(kit:KitSource<TEntity>):this {
 		this._runners.defaultKit = kit;
 		this.rewire();
 		return this;
 	}
 
 	/** A collective's commander left or died. Name a new one with `collective.commander = …`. Each call adds a listener. */
-	public onCommanderVacant(fn:(collective:Collective<TCtx>, character:Character<TCtx>)=>void):this {
+	public onCommanderVacant(fn:(collective:Collective<TEntity>, character:Character<TEntity>)=>void):this {
 		this._listeners.onCommanderVacant.push(fn);
 		return this;
 	}
@@ -970,7 +968,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * A character on its own: an NPC with `mind` settings, or one the host drives (the Player) without them.
 	 * Its id must be new among characters and collectives.
 	 */
-	public addCharacter(id:string, spec:CharacterSpec<TCtx> = {}):this {
+	public addCharacter(id:string, spec:CharacterSpec<TEntity> = {}):this {
 		const runners = this._runners;
 		runners.addSolo(id, spec);
 		if (this._wired) {
@@ -981,7 +979,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** Characters sharing one mind. Its id and its characters' ids must be new. */
-	public addCollective(id:string, spec:CollectiveSpec<TCtx>):this {
+	public addCollective(id:string, spec:CollectiveSpec<TEntity>):this {
 		// Its own map: `removeCharacter` trims it, and the host's spec stays whole for the next director.
 		const own = { ...spec, characters: { ...spec.characters } };
 		const runners = this._runners;
@@ -1032,7 +1030,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * (`commands` says whom), and keeps its dials in view (`withDials`). Its id must be new among the runners. A spec
 	 * without a `kit` gets the gamemaster verbs this director registers (`addStockGamemaster`), and every dial.
 	 */
-	public addGamemaster(id:string, spec:GamemasterSpec<TCtx> = {}):this {
+	public addGamemaster(id:string, spec:GamemasterSpec<TEntity> = {}):this {
 		const runners = this._runners;
 		runners.claimID(id);
 		runners.gamemasterSpecs.set(id, spec);
@@ -1055,7 +1053,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * written for its class (`runner: Vehicle`), and those for any runner. It thinks with a mind of its own where its spec has
 	 * `mind` settings, else the host drives it. Its id must be new among the runners.
 	 */
-	public addArcRunner(id:string, spec:ArcRunnerSpec<TCtx>):this {
+	public addArcRunner(id:string, spec:ArcRunnerSpec<TEntity>):this {
 		const runners = this._runners;
 		runners.claimID(id);
 		runners.arcRunnerSpecs.set(id, spec);
@@ -1073,48 +1071,48 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** Runner `id`, of any class: a character, a collective, a gamemaster or a game's own. */
-	public arcRunner(id:string):ArcRunner<TCtx> | undefined {
+	public arcRunner(id:string):ArcRunner<TEntity> | undefined {
 		this.wire();
 		return this._runners.rows.get(id)?.runner;
 	}
 
-	public gamemaster(id:string):Gamemaster<TCtx> | undefined {
+	public gamemaster(id:string):Gamemaster<TEntity> | undefined {
 		this.wire();
 		const runner = this._runners.rows.get(id)?.runner;
 		return runner instanceof Gamemaster ? runner : undefined;
 	}
 
-	public gamemasters():Gamemaster<TCtx>[] {
+	public gamemasters():Gamemaster<TEntity>[] {
 		this.wire();
 		return [...this._runners.rows.values()].flatMap(({ runner }) => (runner instanceof Gamemaster ? [runner] : []));
 	}
 
 	/** Character `id`, on its own or in a collective. Like every accessor of the runners, it wires them first. */
-	public character(id:string):Character<TCtx> | undefined {
+	public character(id:string):Character<TEntity> | undefined {
 		this.wire();
 		const runner = this._runners.rows.get(id)?.runner;
 		return runner instanceof Character ? runner : undefined;
 	}
 
 	/** Every character: on its own or in a collective. */
-	public characters():Character<TCtx>[] {
+	public characters():Character<TEntity>[] {
 		this.wire();
 		return [...this._runners.rows.values()].flatMap(({ runner }) => (runner instanceof Character ? [runner] : []));
 	}
 
-	public collective(id:string):Collective<TCtx> | undefined {
+	public collective(id:string):Collective<TEntity> | undefined {
 		this.wire();
 		const runner = this._runners.rows.get(id)?.runner;
 		return runner instanceof Collective ? runner : undefined;
 	}
 
-	public collectives():Collective<TCtx>[] {
+	public collectives():Collective<TEntity>[] {
 		this.wire();
 		return [...this._runners.rows.values()].flatMap(({ runner }) => (runner instanceof Collective ? [runner] : []));
 	}
 
 	/** Every mind that thinks: characters' own, then collectives', then gamemasters'. */
-	public minds():Mind<TCtx>[] {
+	public minds():Mind<TEntity>[] {
 		this.wire();
 		return this._runners.minds();
 	}
@@ -1177,6 +1175,16 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			this._runners.clear();
 			this._wired = false;
 			this.wire();
+		}
+	}
+
+	/**
+	 * End the events that go on (`MindEvent.lasts`) that `isOver` picks, in every mind, each as it reads them: they
+	 * leave watches' `events`. What minds remember of them stays.
+	 */
+	public endEvents(isOver:(event:MindEvent & { text:string })=>boolean):void {
+		for (const mind of this.minds()) {
+			mind.endEvents(isOver);
 		}
 	}
 
@@ -1250,12 +1258,12 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** Laws and the live arc session of a runner on its own: a character in no collective, a gamemaster, a game's own runner. */
-	private tickLaws(character:ArcRunner<TCtx>):void {
+	private tickLaws(character:ArcRunner<TEntity>):void {
 		if (character.laws.length === 0 && !character.arcSession) {
 			return;
 		}
 		const watches = this._watches;
-		const catalog = character.arcSession?.catalog ?? (watches.kernels && watches.context ? () => watches.catalog(character) : undefined);
+		const catalog = character.arcSession?.catalog ?? (this._world ? () => watches.catalog(character) : undefined);
 		this.pollRunner(character, () => internalsOf(character).lawHandlers(), catalog);
 		internalsOf(character).dropFinishedLaws(() => [character.id]);
 	}
@@ -1264,10 +1272,10 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * A collective's laws on each of its characters whose `turn` it is, and their sessions; on its own turn, its own
 	 * session while it has no commander, and its finished laws dropped.
 	 */
-	private tickCollectiveLaws(collective:Collective<TCtx>, turn:ReadonlySet<ArcRunner<TCtx>>):void {
+	private tickCollectiveLaws(collective:Collective<TEntity>, turn:ReadonlySet<ArcRunner<TEntity>>):void {
 		const voice = collective.voice;
 		const watches = this._watches;
-		if (!watches.kernels || (voice.context() === undefined && !watches.present(collective))) {
+		if (voice.body === undefined && !watches.present(collective)) {
 			return;
 		}
 		// Its view is made only once a law's `who` or its own session reads it.
@@ -1277,15 +1285,15 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 			if (!turn.has(character)) {
 				continue;
 			}
-			const ctx = this.contextOf(character.id);
-			if (!ctx) {
+			const body = this.bodyOf(character.id);
+			if (body === undefined) {
 				if (character !== collective.commander && character.busy) {
 					character.replaceProgram();
 				}
 				continue;
 			}
 			const extras = ():ArcHandler[] => internalsOf(collective).lawHandlersFor(character, (law) => lawMatches(law, character, whoCat(), collective));
-			const catalog = ():Catalog | undefined => this._watches.catalog(character, this.contextOf(character.id) ?? ctx);
+			const catalog = ():Catalog | undefined => this._watches.catalog(character, this.bodyOf(character.id) ?? body);
 			this.pollRunner(character, extras, catalog);
 		}
 		if (!turn.has(collective)) {
@@ -1321,7 +1329,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	 * Poll `runner`'s live session, or start the first law whose watch is true. A voice waits for its mind's thought, except a
 	 * party's commander: that think is mostly orders for others, and its own laws (heal, keep back) cannot wait.
 	 */
-	private pollRunner(runner:ArcRunner<TCtx>, lawHandlers:()=>ArcHandler[], catalog:ArcSession['catalog']):void {
+	private pollRunner(runner:ArcRunner<TEntity>, lawHandlers:()=>ArcHandler[], catalog:ArcSession['catalog']):void {
 		const session = runner.arcSession;
 		const opts = { catalog: catalog ?? session?.catalog, now: () => this._time, rearm: this._rearm, extraHandlers: lawHandlers, abortHost: () => this.abortArc(runner.id) };
 		if (session) {
@@ -1337,7 +1345,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** The mind the queue knows as `id`: a character's own, or a collective's. */
-	private mindByID(id:string):Mind<TCtx> | undefined {
+	private mindByID(id:string):Mind<TEntity> | undefined {
 		return ownMindOf(this.character(id)) ?? this.collective(id)?.mind ?? this.gamemaster(id)?.mind;
 	}
 
@@ -1374,7 +1382,7 @@ export class ArcDirector<TCtx = unknown, TEntity = unknown> {
 	}
 
 	/** Starts `mind`'s thought for `row`, ranked `priority` for its model. Cut off for one of higher precedence, `row` waits again. */
-	private fireThought(mind:Mind<TCtx>, now:number, row:ThoughtRow, priority:number):void {
+	private fireThought(mind:Mind<TEntity>, now:number, row:ThoughtRow, priority:number):void {
 		let isCutOff = false;
 		void mind.tick(now, { priority, why: row.why, cutOff: () => {
 			isCutOff = true;

@@ -18,13 +18,12 @@ import { Axes } from '../world/axes.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import type { ChatRequest } from '../inference/provider.js';
 
-type Ctx = { id:string };
-
 const CHARACTERS = ['Mira', 'Rolf', 'Player'];
 
 /** A glen with Mira and Rolf, who think, the Player, who does not, and a gamemaster over them; every request is kept in `asked`. */
-async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:RunnerCall<Ctx, Character<Ctx>>[]; reply?:string; asked?:ChatRequest[]; inRange?:()=>boolean } = {}):Promise<ArcDirector<Ctx>> {
-	return new ArcDirector<Ctx>()
+async function glen(spec:Partial<GamemasterSpec<string>> = {}, opts:{ calls?:RunnerCall<string, Character<string>>[]; reply?:string; asked?:ChatRequest[]; inRange?:()=>boolean } = {}):Promise<ArcDirector<string>> {
+	const director = new ArcDirector<string>();
+	return director
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: async (req) => {
@@ -33,8 +32,8 @@ async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:Runner
 		} })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withDefaultKit({ verbs: ['go_to', 'say', 'wait', 'set_identity'] })
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: CHARACTERS.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] })), items: [] }))
+		// The glen holds its characters and its gamemaster and nothing else, so any other word is text.
+		.withWorld({ find: (id) => ((director.character(id) ?? director.gamemaster(id)) ? id : undefined) })
 		.withTalk({ inRange: opts.inRange ?? (() => false), others: (id) => CHARACTERS.filter((o) => o !== id) })
 		.onVerb((call) => {
 			opts.calls?.push(call);
@@ -48,7 +47,7 @@ async function glen(spec:Partial<GamemasterSpec<Ctx>> = {}, opts:{ calls?:Runner
 }
 
 /** Run `text` as the gamemaster's own step, as its arcs do. */
-function run(director:ArcDirector<Ctx>, text:string):Promise<ArcResult> {
+function run(director:ArcDirector<string>, text:string):Promise<ArcResult> {
 	const gamemaster = director.gamemaster('Gamemaster')!;
 	return gamemaster.perform(parseArcText(text, director.verbs)[0]);
 }
@@ -98,7 +97,7 @@ describe('Gamemaster', () => {
 	});
 
 	it('commands a character with a mind, and is refused the Player', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<string, Character<string>>[] = [];
 		const director = await glen({}, { calls });
 		const ok = await run(director, 'command(who=Mira) { go_to(Well) }');
 		assert.equal(ok.status, 'ok');
@@ -110,7 +109,7 @@ describe('Gamemaster', () => {
 	});
 
 	it('reads whom it commands as units, all of a big roster, and never the Player', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<string, Character<string>>[] = [];
 		const director = await glen({}, { calls });
 		assert.equal((await run(director, 'command(who=units.filter(u => u is "Mira")) { go_to(Well) }')).status, 'ok');
 		assert.equal((await run(director, 'command(who=units.filter("Player")) { go_to(Well) }')).status, 'failed');
@@ -165,7 +164,7 @@ describe('Gamemaster', () => {
 		const ran = await gamemaster.enact(parseArcText('let Oakham.unrest = 3\nlet Mira.mood = "sour"', director.verbs));
 		assert.equal(ran.status, 'ok');
 		const read = (expr:string):unknown => {
-			const r = evaluate(expr, director.catalogOf(gamemaster, { id: 'Gamemaster' })!);
+			const r = evaluate(expr, director.catalogOf(gamemaster)!);
 			return r.error ? r.error.message : r.value.kind === 'absent' ? undefined : (r.value as { value:unknown }).value;
 		};
 		assert.equal(read('Oakham.unrest + 1'), 4);
@@ -186,7 +185,7 @@ describe('Gamemaster', () => {
 	it('shows a kept thing in its own names, seen or not, and quotes only text', async () => {
 		const asked:ChatRequest[] = [];
 		const director = await glen({}, { asked, reply: 'pass()' });
-		// Edric is out of its sight: no kernel shows him.
+		// Edric is out of its sight: no look shows him.
 		director.addCharacter('Edric', { mind: {} });
 		const gamemaster = director.gamemaster('Gamemaster')!;
 		gamemaster.mind.persona.names.name('Edric', 'Stranger', { character: true });
@@ -202,7 +201,7 @@ describe('Gamemaster', () => {
 		const gamemaster = director.gamemaster('Gamemaster')!;
 		assert.equal((await gamemaster.enact(parseArcText('let Oakham.lord = Rolf', director.verbs))).status, 'ok');
 		assert.deepEqual(gamemaster.kept, { Oakham: { lord: 'Rolf' } });
-		const catalog = director.catalogOf(gamemaster, { id: 'Gamemaster' })!;
+		const catalog = director.catalogOf(gamemaster)!;
 		assert.deepEqual(['Oakham.lord == Rolf', 'Oakham.lord is Rolf', 'Oakham.lord != Mira', 'Oakham.lord == "Rolf"'].map((expr) => evaluate(expr, catalog).value), [true, true, true, false].map((value) => ({ kind: 'bool', value })));
 	});
 
@@ -226,7 +225,7 @@ describe('Gamemaster', () => {
 		assert.ok(director.character('Mira')!.mind!.events().some((e) => e.kind === 'HeardSpeech'));
 		assert.ok(gamemaster.activeVerbs().has('greet'));
 		assert.match(gamemaster.activeVerbs().get('greet')!.help ?? '', /yours: say/);
-		assert.equal(evaluate('many', director.catalogOf(gamemaster, { id: 'Gamemaster' })!).value.kind, 'bool');
+		assert.equal(evaluate('many', director.catalogOf(gamemaster)!).value.kind, 'bool');
 		assert.match(showNamingText((await run(director, 'def loop2(item) { loop2(item) }')).reason ?? ''), /may not call itself/);
 		assert.match(showNamingText((await run(director, 'def say(x) { wait() }')).reason ?? ''), /is a verb already/);
 		const again = await glen();
@@ -254,35 +253,31 @@ describe('Gamemaster', () => {
 
 	it('sees each thing by its name, never three of a kind folded into one word', async () => {
 		const things = ['Bed1', 'Table1', 'Chair1', 'Chest1'];
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<string>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockGamemaster())
 			.withDefaultKit({ verbs: ['say'] })
-			.withContext((id) => ({ id }))
 			.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: () => ({ point: [0, 0] }) } })
-			.withSight({ look: ({ id }) => ({ self: { id, point: [0, 0] }, objects: things.map((thing, i) => ({ id: thing, point: [i + 1, 2], tags: ['furniture'] })) }) })
-			.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [] }))
+			.withSight({ look: (id) => ({ self: { id, point: [0, 0] }, objects: things.map((thing, i) => ({ id: thing, point: [i + 1, 2], tags: ['furniture'] })) }) })
 			.addCharacter('Player')
 			.addGamemaster('Gamemaster', { vantage: 'Player' })
 			.connect();
-		const seen = String(director.senses.all.sight({ id: 'Gamemaster' }, director.gamemaster('Gamemaster')!.mind!));
+		const seen = String(director.senses.all.sight('Gamemaster', director.gamemaster('Gamemaster')!.mind!));
 		assert.doesNotMatch(seen, /furnitures/);
 		assert.ok(things.every((thing) => seen.includes(thing)), seen);
 	});
 
 	it('sees each thing with its own place, and what is looked at from where it looks, never naming whom it looks from', async () => {
-		const director = await new ArcDirector<Ctx>()
+		const director = await new ArcDirector<string>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockGamemaster())
 			.withDefaultKit({ verbs: ['say'] })
-			.withContext((id) => ({ id }))
 			.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: () => ({ point: [0, 0] }) } })
-			.withSight({ look: ({ id }) => ({ self: { id, point: [0, 0], facing: [0, 1] }, objects: [['House1', 0, 14], ['Bench1', 0.5, 14.5], ['House2', -5, 3]].map(([thing, x, y]) => ({ id: String(thing), point: [Number(x), Number(y)], tags: ['thing'] })) }) })
-			.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [] }))
+			.withSight({ look: (id) => ({ self: { id, point: [0, 0], facing: [0, 1] }, objects: [['House1', 0, 14], ['Bench1', 0.5, 14.5], ['House2', -5, 3]].map(([thing, x, y]) => ({ id: String(thing), point: [Number(x), Number(y)], tags: ['thing'] })) }) })
 			.addCharacter('Player')
 			.addGamemaster('Gamemaster', { vantage: 'Player' })
 			.connect();
-		const seen = String(director.senses.all.sight({ id: 'Gamemaster' }, director.gamemaster('Gamemaster')!.mind!));
+		const seen = String(director.senses.all.sight('Gamemaster', director.gamemaster('Gamemaster')!.mind!));
 		assert.match(seen, /^From where you look, facing \w+, looking at House1 \d+ \w+ \w+:/);
 		assert.doesNotMatch(seen, /Player/);
 		assert.doesNotMatch(seen, /next to/);
@@ -306,7 +301,7 @@ describe('Gamemaster', () => {
 	});
 
 	it('runs a host verb on no channel through a RunnerCall, and no body verb', async () => {
-		const seen:RunnerCall<Ctx>[] = [];
+		const seen:RunnerCall<string>[] = [];
 		const director = await glen();
 		director.withVerbs((v) => v.add('storm', { channels: Channel.None, args: { at: 'id' }, handler: (call) => {
 			seen.push(call);
@@ -321,19 +316,19 @@ describe('Gamemaster', () => {
 });
 
 /** `text` as the gamemaster's mind writes it: read with its own verbs, and run. */
-function enact(director:ArcDirector<Ctx>, text:string):Promise<ArcResult> {
+function enact(director:ArcDirector<string>, text:string):Promise<ArcResult> {
 	const gamemaster = director.gamemaster('Gamemaster')!;
 	return gamemaster.enact(parseArcText(text, gamemaster.activeVerbs()));
 }
 
 /** What `expr` comes to for runner `id`, or why it does not read. */
-function reads(director:ArcDirector<Ctx>, id:string, expr:string):unknown {
+function reads(director:ArcDirector<string>, id:string, expr:string):unknown {
 	const { value, error } = evaluate(expr, (director.gamemaster(id) ?? director.character(id))!.catalog!()!);
 	return error ?? ('value' in value ? value.value : value);
 }
 
 /** `n` ticks of a tenth of a second, what they start let run. */
-async function ticks(director:ArcDirector<Ctx>, n:number):Promise<void> {
+async function ticks(director:ArcDirector<string>, n:number):Promise<void> {
 	for (let i = 0; i < n; i++) {
 		director.tick(0.1);
 		await sleep(1);
@@ -342,7 +337,7 @@ async function ticks(director:ArcDirector<Ctx>, n:number):Promise<void> {
 
 describe('a gamemaster\'s orders', () => {
 	it('stand inside its laws, scripts and macros too, never inside an order', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<string, Character<string>>[] = [];
 		const director = await glen({}, { calls });
 		const gamemaster = director.gamemaster('Gamemaster')!;
 		assert.throws(() => parseArcText('command(Mira) { loop { command(Rolf) { wait(1s) } } }', gamemaster.activeVerbs()), /may not contain command/);
@@ -359,7 +354,7 @@ describe('a gamemaster\'s orders', () => {
 	});
 
 	it('read the watches and named queries it sets, in the view of the one who takes them, whose own of a name wins', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<string, Character<string>>[] = [];
 		const director = await glen({}, { calls });
 		// Set after the order that reads it, in the same reply; read with `me` the one who takes the order.
 		assert.equal((await enact(director, 'command(Mira) { when(Herself) { go_to(Well) } } ; watch(name=Herself, expr=me is "Mira")')).status, 'ok');
@@ -374,7 +369,7 @@ describe('a gamemaster\'s orders', () => {
 	});
 
 	it('read what it keeps, as nothing else the one it commands runs does, and after a load too', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<string, Character<string>>[] = [];
 		const director = await glen({}, { calls });
 		await enact(director, 'let Oakham.unrest = 4');
 		assert.equal((await enact(director, 'command(Mira) { when(Oakham.unrest > 3) { go_to(Well) } }')).status, 'ok');
@@ -397,7 +392,7 @@ describe('a gamemaster\'s orders', () => {
 	});
 
 	it('run from its laws though its last arc failed and nothing may wake it', async () => {
-		const calls:RunnerCall<Ctx, Character<Ctx>>[] = [];
+		const calls:RunnerCall<string, Character<string>>[] = [];
 		const director = await glen({}, { calls });
 		await ticks(director, 30);
 		director.withPriorityMindQueue({ mayThink: ({ mindID }) => mindID !== 'Gamemaster' });
@@ -447,13 +442,11 @@ describe('a gamemaster\'s watches', () => {
 	it('read who has fallen, by a name no view holds any more, and what anyone carries', async () => {
 		const fallen = new Set<string>();
 		const director = await glen();
-		director.withWorld({ ...OPEN_WORLD, hasFallen: (id) => fallen.has(id) });
-		director.withKernels((ctx) => ({
-			me: dummyEntity(ctx.id),
-			others: CHARACTERS.filter((id) => id !== ctx.id && !fallen.has(id)).map((id) => dummyEntity(id)),
-			items: [],
-			inventory: (who) => (who.id === 'Player' ? [dummyEntity('CursedStaff', { tags: ['staff'] })] : []),
-		}));
+		director.withWorld({
+			...OPEN_WORLD,
+			hasFallen: (id) => fallen.has(id),
+			getInventory: (id) => (id === 'Player' ? { pockets: [{ id: 'CursedStaff', type: 'CursedStaff', tags: ['staff'] }] } : undefined),
+		});
 		const holds = (expr:string, who = 'Gamemaster'):unknown => reads(director, who, expr);
 		assert.equal(holds('hasFallen(Mira)'), false);
 		fallen.add('Mira');

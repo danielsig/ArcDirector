@@ -11,17 +11,13 @@ import { poseOf } from '../world/lookup.js';
 import type { ScreenshotView } from './ScreenshotFeature.js';
 import { ShownAnswer } from './ShownAnswer.js';
 
-interface Ctx {
-	id:string;
-}
-
 /** A meadow with a Well, on a model that sees, whose gamemaster builds a Bench by it each time it is asked; every view shot is kept, with an arg of the host's own, `indoors`. */
 async function meadow() {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 6, side: 'ahead' } } });
-	const craft = new SceneWorldbuilding<Ctx>(world, { places: [{ id: 'Field', kind: 'lot', width: 30, depth: 30, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
+	const craft = new SceneWorldbuilding(world, { places: [{ id: 'Field', kind: 'lot', width: 30, depth: 30, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
 	const shot:ScreenshotView[] = [];
 	const requests:ChatRequest[] = [];
-	const director = await new ArcDirector<Ctx, string>()
+	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.addFake({ chat: (req) => {
 			requests.push(req as ChatRequest);
@@ -35,8 +31,6 @@ async function meadow() {
 			return 'data:image/png;base64,';
 		}, args: { indoors: { type: 'boolean', description: 'true to see inside' } } })
 		.withWorld(world)
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
 		.addCharacter('Player')
 		.addCharacter('Walker', { mind: {}, kit: { verbs: ['say'] } })
 		.addCharacter('Looker', { mind: {}, kit: { verbs: ['say'], tools: ['screenshot'] } })
@@ -72,7 +66,7 @@ describe('ScreenshotFeature', () => {
 		const { director, gamemaster, shot } = await meadow();
 		const tool = director.tools.get('screenshot')!;
 		assert.match(typeof tool.description === 'string' ? tool.description : tool.description(gamemaster.mind), / indoors: true to see inside$/);
-		const answer = await tool.handler({ id: 'Gamemaster' }, { at: 'Well', indoors: true }, gamemaster.mind, () => Promise.reject(new Error('no chat')));
+		const answer = await tool.handler('Gamemaster', { at: 'Well', indoors: true }, gamemaster.mind, () => Promise.reject(new Error('no chat')));
 		assert.ok(answer instanceof ShownAnswer);
 		assert.deepEqual(shot.map((view) => view.args), [{ indoors: true }]);
 	});

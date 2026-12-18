@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ArcDirector, type ArcResult } from 'arc-director';
 import { CharacterMotor } from '../characters/CharacterMotor';
-import { NPCInput } from '../characters/NPCInput';
 import { Vitals } from '../engine/components';
 import { DemoWorld } from '../engine/demo-world';
 import { DUNGEON } from '../scenes/dungeon/dungeon-scene';
@@ -12,7 +11,6 @@ import { inLineOfSight } from '../world/path';
 import { spawnChunkEntities, spawnNPC } from '../world/spawn';
 import type { GameHost } from './adapter';
 import { addHurt, fightVerbs } from './fight-verbs';
-import type { CharacterCtx } from './game-types';
 import { gameWorld } from './game-world';
 
 const DT = 1 / 30;
@@ -21,7 +19,7 @@ const DT = 1 / 30;
  * The dungeon's Pillared Hall with a bone archer of the Horde two cells north of the column at cell (15, 19) and
  * Seraphine, a healer of no collective, two cells south of it: the column stands on the line between them.
  */
-function hall():{ world:DemoWorld; director:ArcDirector<CharacterCtx, GameObject>; archer:GameObject; healer:GameObject } {
+function hall():{ world:DemoWorld; director:ArcDirector<GameObject>; archer:GameObject; healer:GameObject } {
 	const world = new DemoWorld();
 	const decoded = DUNGEON.chunks.map(decodeGlyphChunk);
 	for (const { chunk } of decoded) {
@@ -33,14 +31,10 @@ function hall():{ world:DemoWorld; director:ArcDirector<CharacterCtx, GameObject
 	const healer = spawn('Seraphine', 'Shaman', 15, 21, ['shaman_staff']);
 	world.reindex();
 	const host = { world, hooks: {} } as unknown as GameHost;
-	const director = new ArcDirector<CharacterCtx, GameObject>()
+	const director = new ArcDirector<GameObject>()
 		.withVerbs((v) => addHurt(v.addStock(), host))
 		.withRPG(fightVerbs(host))
 		.withWorld(gameWorld(host))
-		.withContext((id) => {
-			const go = world.findNamed(id);
-			return go && { world, character: go, npc: go.getComponent(NPCInput)! };
-		})
 		.addCollective('Horde', { kit: { verbs: ['attack'] }, characters: { BoneArcher1: { tags: ['Archer'] } } })
 		.addCharacter('Seraphine', { tags: ['Healer'], kit: { verbs: ['wait'] } });
 	(host as { arc:typeof director }).arc = director;
@@ -48,7 +42,7 @@ function hall():{ world:DemoWorld; director:ArcDirector<CharacterCtx, GameObject
 }
 
 /** The archer's attack on Seraphine, `world` and its director stepped until it ends or 20 seconds pass. */
-async function shoot(world:DemoWorld, director:ArcDirector<CharacterCtx, GameObject>):Promise<ArcResult | undefined> {
+async function shoot(world:DemoWorld, director:ArcDirector<GameObject>):Promise<ArcResult | undefined> {
 	let done:ArcResult | undefined;
 	void director.character('BoneArcher1')!.perform({ verb: 'attack', args: { target: 'Seraphine' } }).then((r) => {
 		done = r;

@@ -53,7 +53,7 @@ export class Ollama extends Http {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link LMStudio}: `addLMStudio({ baseURL, load, models: { main: 'google/gemma-4-e4b' } })`. */
 		addLMStudio(config?:HttpConfig):this;
 		getLMStudio(name?:string):LMStudio | undefined;

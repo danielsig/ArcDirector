@@ -9,13 +9,13 @@ import { defined } from '../utils/collections.js';
 import { ThoughtReason } from '../think/scheduler.js';
 
 /** What `withOwnMind`'s `when` is asked, as `by` starts `verb` on `character`, one of a collective's characters. */
-export type OwnMindCase<TCtx = unknown> = { by:ArcRunner<TCtx>; character:Character<TCtx>; verb:string; step:Step };
+export type OwnMindCase<TEntity = unknown> = { by:ArcRunner<TEntity>; character:Character<TEntity>; verb:string; step:Step };
 
-export type OwnMindOptions<TCtx = unknown> = {
+export type OwnMindOptions<TEntity = unknown> = {
 	/** Which arg of which verb names the character: `{ say: 'to', offer: 'to', give: 'to', kidnap: 'victim' }`. */
 	on?:{ readonly [key:string]:string };
 	/** Whether it gets a mind of its own, as `by` starts `verb` on it. With no `when`, never. */
-	when?:(named:OwnMindCase<TCtx>)=>boolean;
+	when?:(named:OwnMindCase<TEntity>)=>boolean;
 	/** The mind it thinks with on its own, where its spec gives none (a crowd extra's gives none). */
 	mind?:MindSettings;
 	/** Seconds no such verb named it before its own mind goes, once no thought of it is under way or due. Default 30. */
@@ -28,19 +28,19 @@ export type OwnMindOptions<TCtx = unknown> = {
  * street of a hundred. Its mind goes once no such verb named it for `quiet` seconds and no thought of it is under way or
  * due (a rethink aside), and what it held moves back (`Runners.takeOwnMind`). Install with `withOwnMind`.
  */
-export class OwnMindFeature<TCtx = unknown> extends Feature<TCtx> {
-	private _options:OwnMindOptions<TCtx> & { on:{ readonly [key:string]:string }; quiet:number } = { on: {}, quiet: 30 };
+export class OwnMindFeature<TEntity = unknown> extends Feature<TEntity> {
+	private _options:OwnMindOptions<TEntity> & { on:{ readonly [key:string]:string }; quiet:number } = { on: {}, quiet: 30 };
 	/** When a verb last named each character that thinks for itself in its collective; one it has no time for (a loaded save's), when it first saw it. */
 	private readonly _named = new Map<string, number>();
 
 	public override readonly order = 50;
 
-	public configure(options:OwnMindOptions<TCtx>):this {
+	public configure(options:OwnMindOptions<TEntity>):this {
 		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
 
-	public override stepStarts(by:ArcRunner<TCtx>, step:Step):void {
+	public override stepStarts(by:ArcRunner<TEntity>, step:Step):void {
 		const key = this._options.on[step.verb];
 		const value = key === undefined ? undefined : step.args[key];
 		for (const id of typeof value === 'string' ? [value] : Array.isArray(value) ? value.filter((v) => typeof v === 'string') : []) {
@@ -75,15 +75,15 @@ export class OwnMindFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link OwnMindFeature}: a character of a collective thinks for itself while a verb names it, as `when` says:
 		 * `withOwnMind({ on: { say: 'to' }, when: ({ by }) => by.id === 'Player', quiet: 30 })`.
 		 */
-		withOwnMind(options:OwnMindOptions<TCtx>):this;
-		getOwnMind():OwnMindFeature<TCtx> | undefined;
+		withOwnMind(options:OwnMindOptions<TEntity>):this;
+		getOwnMind():OwnMindFeature<TEntity> | undefined;
 	}
 }
-export function withOwnMind<TCtx>(this:ArcDirector<TCtx>, options:OwnMindOptions<TCtx>):ArcDirector<TCtx> {
-	return this.configureFeature(OwnMindFeature<TCtx>, () => new OwnMindFeature<TCtx>(), (feature) => feature.configure(options));
+export function withOwnMind<TEntity>(this:ArcDirector<TEntity>, options:OwnMindOptions<TEntity>):ArcDirector<TEntity> {
+	return this.configureFeature(OwnMindFeature<TEntity>, () => new OwnMindFeature<TEntity>(), (feature) => feature.configure(options));
 }

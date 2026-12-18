@@ -7,7 +7,7 @@ import { CharacterMotor } from '../../characters/CharacterMotor';
 import { NPCInput } from '../../characters/NPCInput';
 import { findCarried, itemMatchesName, takeSome, tryInsert } from '../../items/inventory';
 import { dropItem, USE_RANGE } from '../../items/pickup';
-import type { GameHost, CharacterCtx } from '../../director/adapter';
+import type { GameHost } from '../../director/adapter';
 import type { SceneHooks } from '../../director/game-types';
 import { BEHIND_GATE, customerCount, guardPost, intoSquare, spawnRandomCustomer, MARKETPLACE_CHARACTERS, SELLER_MEMORIES } from './marketplace-hive';
 import { squareList } from './wares';
@@ -41,17 +41,17 @@ function stallOwner(host:GameHost, itemName:string):GameObject | undefined {
 	return owner;
 }
 
-/** Stall goods taken unpaid are stolen: the taker is wanted, and everyone hears of it. */
+/** Stall goods taken unpaid are stolen: the taker is wanted, and everyone hears of it, a theft that goes on till the thief is caught. */
 function afterPickUp(host:GameHost, character:GameObject, name:string):void {
 	const [who, owner] = [idOf(character), stallOwner(host, name)];
 	if (owner && who !== idOf(owner) && markThief(host, character, name, idOf(owner), 'took unpaid stall goods')) {
-		host.arc?.pushEvent({ kind: 'Theft', text: `${who} took unpaid stall goods: ${name} from ${idOf(owner)}`, tags: ['steal', name, who, idOf(owner)], major: true });
+		host.arc?.pushEvent({ kind: 'Theft', text: (named) => `${named(who)} took unpaid stall goods: ${name} from ${named(idOf(owner))}`, who: [who, idOf(owner)], tags: ['theft', name], major: true, lasts: Infinity });
 	}
 }
 
 /** A shopper whose go_to its own gate ends in reach walks out through it (`exitGates`); a wanted thief is held there. */
-export function leaveByGate(call:RunnerCall<CharacterCtx, Character<CharacterCtx>>, result:ArcResult):void {
-	const shopper = call.ctx.character;
+export function leaveByGate(call:RunnerCall<GameObject, Character<GameObject>>, result:ArcResult):void {
+	const shopper = call.body;
 	const npc = shopper.getComponent(MarketplaceNPC);
 	if (call.verb === 'go_to' && result.status === 'ok' && npc?.kind === 'customer' && call.args.target === npc.leaveGate && !shopper.getComponent(Wanted)?.enabled) {
 		npc.leaving = true;
@@ -64,8 +64,9 @@ function walkOut(host:GameHost, go:GameObject):void {
 	host.arc?.removeCharacter(id);
 	host.arc?.pushEvent({
 		kind: 'Left',
-		text: `${id} left through the gate`,
-		tags: [id, 'gate'],
+		text: (name) => `${name(id)} left through the gate`,
+		who: [id],
+		tags: ['gate'],
 	});
 	host.world.setMessage(`${id} left the marketplace`);
 }
@@ -103,10 +104,13 @@ function catchThief(host:GameHost, guard:GameObject, thief:GameObject):void {
 	const watch = idOf(guard);
 	const loot = seized.length > 0 ? seized.join(' and ') : 'the goods';
 	showSpeech(host, guard, `That's stolen. ${loot} goes back.`);
+	// The theft is over: no one goes on hearing of it.
+	host.arc?.endEvents((event) => event.kind === 'Theft' && event.at === who);
 	host.arc?.pushEvent({
 		kind: 'Caught',
-		text: `${watch} caught ${who} and took ${loot} back`,
-		tags: ['steal', watch, who],
+		text: (name) => `${name(watch)} caught ${name(who)} and took ${loot} back`,
+		who: [watch, who],
+		tags: ['steal'],
 		major: true,
 	});
 	host.world.setMessage(`${watch} caught ${who} stealing`);
@@ -238,8 +242,9 @@ function tickMarketplaceNPC(host:GameHost):void {
 	}
 	host.arc?.pushEvent({
 		kind: 'Arrived',
-		text: `${spawned.id} arrived from the street`,
-		tags: [spawned.id, 'marketplace'],
+		text: (name) => `${name(spawned.id)} arrived from the street`,
+		who: [spawned.id],
+		tags: ['marketplace'],
 	});
 	if (!host.arc) {
 		return;
@@ -265,12 +270,12 @@ const LEDGER_NOTE = 'The ledger of who gave or traded what, from whom, to whom, 
 export const MARKETPLACE_HOOKS:SceneHooks<GameHost> = { allowTheft: true, afterPickUp, tick: tickMarketplaceNPC, onSpoke: noteSecurityCry };
 
 /** The sellers', the hive's and the guards' minds, their verbs and the gates' regions, onto the host's director. */
-export function directMarketplace(host:GameHost, director:ArcDirector<CharacterCtx, GameObject>):ArcDirector<CharacterCtx, GameObject> {
+export function directMarketplace(host:GameHost, director:ArcDirector<GameObject>):ArcDirector<GameObject> {
 	const hiveKit = { verbs: [...MARKETPLACE_VERBS, ...ORDERS, 'offer', 'steal', 'sit'] };
 	const guardVoice = { verbs: [...MARKETPLACE_VERBS, ...ORDERS] };
 	const d = director
 		.withRPG({ ...BODY_VERBS, ...restVerbs(host) })
-		.withStealing()
+		.withStealing({ lasts: Infinity })
 		.withSight({ limit: 48 })
 		.withMind({ systemNote: LEDGER_NOTE })
 		// What each of them lived stirs as they see each other, and colors what comes back to them.
@@ -283,10 +288,10 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 		.addRegions({ purses: {
 			from: [-Infinity, -Infinity],
 			to: [Infinity, Infinity],
-			who: ({ character }) => character.getComponent(MarketplaceNPC)?.kind === 'customer',
-			memory: ({ character }) => {
-				const wants = character.getComponent(MarketplaceNPC)?.wants ?? [];
-				const gold = `${coinsOf(character)} gold`;
+			who: (body) => body.getComponent(MarketplaceNPC)?.kind === 'customer',
+			memory: (body) => {
+				const wants = body.getComponent(MarketplaceNPC)?.wants ?? [];
+				const gold = `${coinsOf(body)} gold`;
 				return wants.length > 0 ? `carrying ${gold}, looking for ${wants.join(' and ')}` : `carrying ${gold}, done looking`;
 			},
 		} })
@@ -295,7 +300,7 @@ export function directMarketplace(host:GameHost, director:ArcDirector<CharacterC
 			help: 'a guard walks to their side of the gate, beside the doorway',
 			runner: Character,
 			handler: (call) => {
-				const post = guardPost(call.ctx.world, call.ctx.character);
+				const post = guardPost(host.world, call.body);
 				if (!post) {
 					return { status: 'failed', verb: 'stand', reason: 'no gate to hold' };
 				}

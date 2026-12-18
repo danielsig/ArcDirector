@@ -3,7 +3,7 @@ import type { ArcResult } from '../arc/arc-types.js';
 import { blockedReason, createAt, noWayTo, pointGoal, searchRoute, stepCosts, type Blocked, type Route, type RouteGoal } from './route.js';
 import { Medium, type HostWorld, type Vec } from './world-types.js';
 import { groundAxes, rightOf } from './axes.js';
-import { axesOf, clarityOf, reachTo } from './lookup.js';
+import { axesOf, clarityOf, isFallen, reachTo } from './lookup.js';
 import { add, distance, dot, sub, unit } from './vec.js';
 
 /**
@@ -373,7 +373,7 @@ export class Mover {
 		// Its part nearest the one going there, for a thing spread over many cells.
 		const pose = found === undefined ? undefined : world.geometry!.getPose(found, character);
 		if (!pose) {
-			return { status: 'failed', verb: e.verb, reason: (name) => `${name(target)} ${world.hasFallen?.(target) ? 'has fallen' : 'is gone'}` };
+			return { status: 'failed', verb: e.verb, reason: (name) => `${name(target)} ${isFallen(world, target) ? 'has fallen' : 'is gone'}` };
 		}
 		const within = e.opts.within ?? reachTo(world, character, found, e.opts.using);
 		return { goal: pointGoal(pose.point, within, pose.size), dest: pose.point, facing: pose.facing, size: pose.size, within };

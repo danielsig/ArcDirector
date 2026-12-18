@@ -1,5 +1,5 @@
 import type { CharacterSpec, NamingText, MemoryDraft } from 'arc-director';
-import type { CharacterCtx } from '../../director/game-types';
+import type { GameObject } from '@arc-director/kindling';
 import { lived } from '../scene';
 
 /**
@@ -520,7 +520,7 @@ export const TOWN_PEOPLE:{ readonly [id:string]:Townsperson } = {
  * What `id`'s own mind reads of who they are, as `role`: the `home` they live in, and their traits, interests, wish, dream
  * and life, if Brackenford knows them.
  */
-export function selfOf({ id, role, home }:{ id:string; role:string; home:string }):Pick<CharacterSpec<CharacterCtx>, 'identity' | 'interests' | 'goals' | 'memories'> {
+export function selfOf({ id, role, home }:{ id:string; role:string; home:string }):Pick<CharacterSpec<GameObject>, 'identity' | 'interests' | 'goals' | 'memories'> {
 	const dwelling = { text: `I live in ${home}, and its door is ${home}Door.`, tags: ['home', home], pinned: true };
 	const person = TOWN_PEOPLE[id];
 	if (!person) {

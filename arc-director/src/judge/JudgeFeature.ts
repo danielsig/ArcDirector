@@ -19,8 +19,8 @@ export interface OpenFix {
 }
 
 /** What one case asks, as a kind of judge puts it. */
-export interface CaseQuestion<TCtx> {
-	ask:JudgeAsk<TCtx>;
+export interface CaseQuestion<TEntity> {
+	ask:JudgeAsk<TEntity>;
 	/** The verdicts it may write. */
 	verbs:readonly JudgeVerb[];
 	/** The last lines of its system prompt: how to answer, and anything more this case needs said. */
@@ -59,7 +59,7 @@ const TURNS = new WeakMap<object, Promise<unknown>>();
  * with verdict verbs of its own that no runner has. What its verdicts still ask a runner to do is held here, for every
  * judge's case to read.
  */
-export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions<TCtx> = JudgeOptions<TCtx>> extends Feature<TCtx> {
+export abstract class JudgeFeature<TEntity = unknown, TOptions extends JudgeOptions<TEntity> = JudgeOptions<TEntity>> extends Feature<TEntity> {
 	private readonly _judges = new Map<string, TOptions>();
 	/** By runner id, then by judge id. */
 	private readonly _fixes = new Map<string, Map<string, readonly OpenFix[]>>();
@@ -129,7 +129,7 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 		this.checkVerbs();
 	}
 
-	public override runnerRemoved(runner:ArcRunner<TCtx>):void {
+	public override runnerRemoved(runner:ArcRunner<TEntity>):void {
 		this._fixes.delete(runner.id);
 	}
 
@@ -142,28 +142,28 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 	}
 
 	/** Whether `options`' judge judges `runner`'s work: it has a mind, and is one its `for` names (default: a gamemaster). */
-	protected isJudged(options:TOptions, runner:ArcRunner<TCtx>):boolean {
+	protected isJudged(options:TOptions, runner:ArcRunner<TEntity>):boolean {
 		return runner.mind !== undefined && (options.for ?? ((one) => this.director.gamemaster(one.id) === one))(runner);
 	}
 
 	/** The runner `id`, of any kind. */
-	protected runnerOf(id:string):ArcRunner<TCtx> | undefined {
+	protected runnerOf(id:string):ArcRunner<TEntity> | undefined {
 		return this.director.gamemaster(id) ?? this.director.character(id) ?? this.director.collective(id);
 	}
 
 	/** Whether `runner` is at rest: running nothing, and neither thinking nor due to think but for a rethink. */
-	protected isAtRest(runner:ArcRunner<TCtx>):boolean {
+	protected isAtRest(runner:ArcRunner<TEntity>):boolean {
 		const mindID = runner.mind?.id ?? runner.id;
 		return !runner.busy && !this.director.queue.isThinking(mindID) && !internalsOf(this.director).thoughtDue(mindID, ThoughtReason.Rethink);
 	}
 
 	/** All the director's judge features, of every kind. */
-	private allJudges():JudgeFeature<TCtx>[] {
-		return internalsOf(this.director).features.filter((feature) => feature instanceof JudgeFeature) as JudgeFeature<TCtx>[];
+	private allJudges():JudgeFeature<TEntity>[] {
+		return internalsOf(this.director).features.filter((feature) => feature instanceof JudgeFeature) as JudgeFeature<TEntity>[];
 	}
 
 	/** What the runner was asked, for a case's first lines. */
-	protected requestLines(ask:JudgeAsk<TCtx>):string[] {
+	protected requestLines(ask:JudgeAsk<TEntity>):string[] {
 		const lens = ask.runner.mind!;
 		return ask.request ? [`${lens.nameOf(ask.runner.voice.id)} was asked:`, indented(showNamingText(ask.request, (id) => lens.nameOf(id)))] : [];
 	}
@@ -174,7 +174,7 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 	}
 
 	/** The criteria and the open fixes every judge holds `runner` to, for a case that judges work toward them. */
-	protected openLines(runner:ArcRunner<TCtx>):string[] {
+	protected openLines(runner:ArcRunner<TEntity>):string[] {
 		const lens = runner.mind!;
 		const criteria = this.criteriaOf(runner.id);
 		const fixes = this.allJudges().flatMap((judge) => judge.getFixes(runner.id)).map((fix) => this.fixLine(fix, runner));
@@ -188,27 +188,27 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 	 * What stands nearest each thing `text` names, told from it, as the runner sees it (`withSight`): what a check of
 	 * where things are needs, since the runner's own sight tells each thing only from where it looks from.
 	 */
-	protected aroundLines(runner:ArcRunner<TCtx>, text:NamingText):string[] {
-		const sight = this.director.getFeature(SightFeature<TCtx>);
+	protected aroundLines(runner:ArcRunner<TEntity>, text:NamingText):string[] {
+		const sight = this.director.getFeature(SightFeature<TEntity>);
 		const lens = runner.mind!;
-		const ctx = internalsOf(lens).worldContext();
+		const body = internalsOf(lens).worldBody();
 		const ids = uniq(idsIn(namedText(text)));
-		const lines = sight && ctx !== undefined ? ids.flatMap((id) => {
-			const around = sight.around(lens, ctx, id, AROUND_COUNT);
+		const lines = sight && body !== undefined ? ids.flatMap((id) => {
+			const around = sight.around(lens, body, id, AROUND_COUNT);
 			return around ? [`- ${lens.nameOf(id) || id}: ${around}`] : [];
 		}) : [];
 		return lines.length > 0 ? ['Nearest each thing named, from it:', ...lines] : [];
 	}
 
 	/** What the runner remembers of what it was asked and is held to, as `options.memories` say, for a case's last lines. */
-	private async rememberedLines(ask:JudgeAsk<TCtx>, options:TOptions):Promise<string[]> {
+	private async rememberedLines(ask:JudgeAsk<TEntity>, options:TOptions):Promise<string[]> {
 		const about = [ask.request, ask.criteria].flatMap((text) => (text === undefined ? [] : [namedText(text), ' ']));
 		const found = await ask.runner.mind!.memory.recalledFor(namingText(joinTextWithIDs(...about)), options.memories?.k ?? DEFAULT_MEMORIES, options.memories?.which);
 		return found.length > 0 ? ['Remembered:', ...found.map((line) => `- ${line}`)] : [];
 	}
 
 	/** `fix` in `runner`'s names. */
-	protected fixLine(fix:OpenFix, runner:ArcRunner<TCtx>):string {
+	protected fixLine(fix:OpenFix, runner:ArcRunner<TEntity>):string {
 		const lens = runner.mind!;
 		const name = (id:string):string => lens.nameOf(id);
 		const what = showNamingText(fix.what, name);
@@ -216,18 +216,18 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 	}
 
 	/** Judge `id`'s verdict on the case `question` asks: steps of its verdict verbs, in ids, or none. */
-	protected async judge(id:string, options:TOptions, question:CaseQuestion<TCtx>):Promise<Arc | undefined> {
+	protected async judge(id:string, options:TOptions, question:CaseQuestion<TEntity>):Promise<Arc | undefined> {
 		const { ask } = question;
 		const lens = ask.runner.mind;
 		const run = options.model === undefined ? lens?.thinksWith.run : this.director.getModel(options.model)?.run;
 		if (!lens || !run) {
 			return undefined;
 		}
-		const tools:{ [name:string]:JudgeToolSpec<TCtx> } = { ...Object.fromEntries((options.tools ?? DEFAULT_TOOLS).flatMap((name) => {
+		const tools:{ [name:string]:JudgeToolSpec<TEntity> } = { ...Object.fromEntries((options.tools ?? DEFAULT_TOOLS).flatMap((name) => {
 			const spec = this.director.tools.get(name);
 			return spec ? [[name, spec]] : [];
 		})), ...options.ownTools };
-		const judgeCase = new JudgeCase<TCtx>({
+		const judgeCase = new JudgeCase<TEntity>({
 			lens,
 			ask,
 			system: [
@@ -272,13 +272,13 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 	}
 
 	/** `text` a judge wrote through `runner`'s mind, read into ids with its names. */
-	protected wordsOf(text:unknown, runner:ArcRunner<TCtx>):NamingText {
+	protected wordsOf(text:unknown, runner:ArcRunner<TEntity>):NamingText {
 		const names = runner.mind!.persona.names;
 		return namingText(parseTextWithIDs(String(text ?? '').trim(), (word) => names.idOf(word)));
 	}
 
 	/** The `fix` steps of `verdict`, as open fixes. */
-	protected fixesIn(verdict:Arc | undefined, runner:ArcRunner<TCtx>):OpenFix[] {
+	protected fixesIn(verdict:Arc | undefined, runner:ArcRunner<TEntity>):OpenFix[] {
 		return this.said(verdict, 'fix').map((step) => ({
 			what: this.wordsOf(step.args.what, runner),
 			...typeof step.args.where === 'string' && step.args.where.trim() ? { where: this.wordsOf(step.args.where, runner) } : {},
@@ -286,7 +286,7 @@ export abstract class JudgeFeature<TCtx = unknown, TOptions extends JudgeOptions
 	}
 
 	/** Tells `runner` each of judge `id`'s `fixes`, marked important: `head`, the fix, then where. With `major`, the news wakes it. */
-	protected tellFixes(id:string, runner:ArcRunner<TCtx>, fixes:readonly OpenFix[], head:string, major:boolean):void {
+	protected tellFixes(id:string, runner:ArcRunner<TEntity>, fixes:readonly OpenFix[], head:string, major:boolean):void {
 		fixes.forEach((fix, i) => {
 			const where = fix.where === undefined ? undefined : namedText(fix.where);
 			const who = where === undefined ? [] : uniq(idsIn(where));

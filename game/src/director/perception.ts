@@ -1,6 +1,6 @@
 import { lookYaw } from '../characters/look-yaw';
 import { BoxCollider, yawToForward, distanceXZ, type GameObject } from '@arc-director/kindling';
-import { itemText, RESERVED_TAGS, type ArcResult, type Inventory, type ItemRow, type SeenObject, type Sight, wordKey } from 'arc-director';
+import { Gamemaster, itemText, RESERVED_TAGS, type ArcResult, type ArcRunner, type Inventory, type ItemRow, type SeenObject, type Sight, wordKey } from 'arc-director';
 import { getOrAdd } from 'arc-director/utils';
 import { BODY_SLOTS, HumanBody, Lock, Named, Vitals, Wallet, Merchant, MarketplaceNPC, Companion, Wanted, alarmActive, idOf } from '../engine/components';
 import { houseWallAt, Interior, whereabouts } from '../kit/houses/interior';
@@ -23,7 +23,6 @@ import { inLineOfSight } from '../world/path';
 import { CELL_SIZE } from '../world/constants';
 import { talkNotices } from './talk-attend';
 import { isLiving, nameList } from './names';
-import type { CharacterCtx } from './game-types';
 import type { GameHost } from './adapter';
 import { fightExprTags, fightProximityNote, fightRole } from './fight';
 import { isFood, isRaw } from '../items/use';
@@ -146,8 +145,11 @@ function seenPoint(go:GameObject, observer?:GameObject):number[] {
 		: [face(p.x, sizeX / 2, o.x), along(p.z, sizeZ / 2, o.z)];
 }
 
-function seenOf(go:GameObject, observer?:GameObject, host?:GameHost):SeenObject {
-	const tags = host && observer ? [...tagsOf(go), ...fightExprTags(host, observer, go)] : tagsOf(go);
+/** `go` as `observer` sees it; `viewer`, a gamemaster looking from `observer`'s place, takes no side in a fight and sees which wall a door is in. */
+function seenOf(go:GameObject, observer?:GameObject, host?:GameHost, viewer?:ArcRunner<GameObject>):SeenObject {
+	const isGamemaster = viewer instanceof Gamemaster;
+	const sides = host && observer && !isGamemaster ? fightExprTags(host, observer, go) : [];
+	const tags = sides.length > 0 ? [...tagsOf(go), ...sides] : tagsOf(go);
 	const isCharacter = tags.includes(RESERVED_TAGS.character);
 	const sensed = sensesOf(go);
 	const interactable = isCharacter
@@ -178,16 +180,16 @@ function seenOf(go:GameObject, observer?:GameObject, host?:GameHost):SeenObject 
 			row.hp = vitals.hp;
 			row.maxHP = vitals.maxHP;
 		}
-		const note = fightProximityNote(host, observer, go);
+		const note = isGamemaster ? undefined : fightProximityNote(host, observer, go);
 		if (note) {
 			row.note = note;
 		}
 	}
 	// A fight comes first; then everything its components tell.
 	const said = row.note || sensed.flatMap((s) => (s.note ? [s.note] : [])).join(NOTE_JOIN);
-	// A gamemaster, whose stand-in is in no world, builds by the sides: it sees which wall a door or a window is in.
-	// Its building's own, said so, or a bare "north wall" reads as a wall standing round the building.
-	const wall = observer && !observer.world && go.world ? houseWallAt(go.world, go.transform.position.x, go.transform.position.z) : undefined;
+	// A gamemaster builds by the sides: it sees which wall a door or a window is in. Its building's own, said so, or a
+	// bare "north wall" reads as a wall standing round the building.
+	const wall = isGamemaster && go.world ? houseWallAt(go.world, go.transform.position.x, go.transform.position.z) : undefined;
 	const note = [wall ? `in its building's ${wall} wall` : '', said].filter(Boolean).join(', ');
 	if (note) {
 		row.note = note;
@@ -212,8 +214,8 @@ function seenOf(go:GameObject, observer?:GameObject, host?:GameHost):SeenObject 
 	return row;
 }
 
-/** Whether the character of `ctx` carries an item of def `defID`, held, worn or packed. */
-const carrying = (defID:string) => (ctx:Pick<CharacterCtx, 'character'>):boolean => !!findCarried(ctx.character, (it) => it.defID === defID);
+/** Whether `body` carries an item of def `defID`, held, worn or packed. */
+const carrying = (defID:string) => (body:GameObject):boolean => !!findCarried(body, (it) => it.defID === defID);
 
 /** What catches whose eye (`withSight({ notice })`): trees whoever carries an axe, rocks (ore in them or none) whoever carries a pickaxe, pillars no one. */
 export const NOTICE = { tree: carrying('axe'), rock: carrying('pickaxe'), pillar: ():boolean => false };
@@ -237,13 +239,18 @@ function askedAfter(world:DemoWorld, only:string):GameObject[] {
 	});
 }
 
-/** What `character` could see around it, each thing as a row; asked after one thing (`only`, its id), of {@link askedAfter} alone. */
-export function lookWorld(character:GameObject, ambient:string, host?:GameHost, only?:string):Sight {
+/**
+ * What `character` could see around it, each thing as a row; asked after one thing (`only`, its id), of {@link askedAfter}
+ * alone. `viewer`: who looks, where it is not `character` itself: a gamemaster looking from its vantage notices
+ * everyone with a body, and what is there for builders.
+ */
+export function lookWorld(character:GameObject, ambient:string, host?:GameHost, only?:string, viewer?:ArcRunner<GameObject>):Sight {
+	const isGamemaster = viewer instanceof Gamemaster;
 	const pose = poseXZ(character);
 	const self = { id: idOf(character), point: pose.point, facing: pose.facing };
-	const place = [whereabouts(character), ambient].filter(Boolean).join(' ');
-	// A gamemaster's stand-in is in no world: it looks at the host's.
-	const world = character.world ?? host?.world;
+	// Where it stands is its vantage's, not a gamemaster's.
+	const place = [isGamemaster ? '' : whereabouts(character), ambient].filter(Boolean).join(' ');
+	const world = character.world;
 	const objects:SeenObject[] = [];
 	if (!world) {
 		return { self, ambient: place || undefined, objects };
@@ -260,20 +267,18 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost, 
 		}
 	});
 	for (const go of only === undefined ? world.objects : askedAfter(world, only)) {
-		// A gamemaster's stand-in, in no world, notices everyone with a body.
-		if (go === character || go.id === 'MainCamera' || world.isBodiless(go) || (character.world && !talkNotices(character, go))) {
+		if ((go === character && !isGamemaster) || go.id === 'MainCamera' || world.isBodiless(go) || (!isGamemaster && !talkNotices(character, go))) {
 			continue;
 		}
 		// Only what has a name and is there: unnamed dressing (a wall torch) would show by its internal id, and a model goes to it.
 		if (!go.getComponent(Named) || sensesOf(go).some((s) => s.isGone)) {
 			continue;
 		}
-		// A gamemaster's stand-in is in no world.
-		if (character.world && sensesOf(go).some((s) => s.isForBuilders)) {
+		if (!isGamemaster && sensesOf(go).some((s) => s.isForBuilders)) {
 			continue;
 		}
 		// A place it stands in is where it is (its whereabouts say so), not somewhere to go to.
-		if (character.world && go.getComponent(Interior)?.isInside(ax, az)) {
+		if (!isGamemaster && go.getComponent(Interior)?.isInside(ax, az)) {
 			continue;
 		}
 		const gp = go.transform.position;
@@ -281,7 +286,7 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost, 
 		if (!ours && Math.hypot(gp.x - ax, gp.z - az) > SIGHT && !sensesOf(go).some((s) => s.always)) {
 			continue;
 		}
-		const row = seenOf(go, character, host);
+		const row = seenOf(go, character, host, viewer);
 		if (ours) {
 			row.always = true;
 		}
@@ -304,12 +309,18 @@ function itemRow(item:ItemInstance, isNoted = true):ItemRow {
 	const worth = worthOf(item.defID);
 	const note = isNoted ? [worth !== undefined && `worth ${worth} gold${item.count > 1 ? ' each' : ''}`, isFood(item) && (isRaw(item) ? 'raw food' : 'food')].filter(Boolean).join(', ') : '';
 	const [type, name] = [itemType(item), itemID(item)];
-	return { id: item.id, type, ...name !== type ? { name } : {}, count: item.count, ...item.state ? { state: item.state } : {}, ...note ? { note } : {} };
+	const tags = [...item.Key ? ['key'] : [], .../mushroom/i.test(item.name) ? ['mushroom'] : []];
+	return { id: item.id, type, ...name !== type ? { name } : {}, count: item.count, ...item.state ? { state: item.state } : {}, ...note ? { note } : {}, ...tags.length > 0 ? { tags } : {} };
 }
 
+/** What `character` wears and carries; what anything else holds (a chest), as its pockets. */
 export function inventoryOf(character:GameObject):Inventory {
 	const worn:{ [slot:string]:ItemRow | string } = {};
 	const human = character.getComponent(HumanBody);
+	if (!human) {
+		const held = listCarried(character);
+		return held.length > 0 ? { pockets: held.map((item) => itemRow(item, false)) } : {};
+	}
 	if (human) {
 		for (const slot of BODY_SLOTS) {
 			const fill = human.slots[slot];
@@ -335,12 +346,12 @@ export function inventoryOf(character:GameObject):Inventory {
 	};
 }
 
-export function followedCarry(ctx:CharacterCtx):string {
-	const bond = ctx.character.getComponent(Companion);
-	if (!bond) {
+export function followedCarry(body:GameObject | undefined):string {
+	const bond = body?.getComponent(Companion);
+	if (!body || !bond) {
 		return '';
 	}
-	const followed = ctx.world.findByID(bond.targetID);
+	const followed = body.world?.findByID(bond.targetID);
 	if (!followed) {
 		return '';
 	}

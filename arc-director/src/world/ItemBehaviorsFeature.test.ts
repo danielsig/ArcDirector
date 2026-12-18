@@ -17,8 +17,6 @@ import type { ItemBehavior, ItemKinds } from './ItemBehaviorsFeature.js';
 import { TransferKind, type HostWorld } from './world-types.js';
 import { round } from '../utils/numbers.js';
 
-type Ctx = { id:string };
-
 const SCROLL:ItemBehavior = { effects: { 'use.item': { arc: 'cast(Fireball, at=target)' } } };
 
 /** What each holder carries in its pockets, row by row, `held` the ids in its hands. */
@@ -96,7 +94,7 @@ async function hall(behaviors:{ readonly [type:string]:ItemBehavior }, inventori
 		log.push(line);
 		return { status: 'ok', verb };
 	};
-	const director = await new ArcDirector<Ctx, string>()
+	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text' })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
@@ -108,10 +106,11 @@ async function hall(behaviors:{ readonly [type:string]:ItemBehavior }, inventori
 		.withItemBehaviors(behaviors, kinds)
 		.if(kinds, (d) => d.withWorldbuilding({}))
 		.withDefaultKit({ verbs: ['use', 'hex', 'drop', 'give', 'offer', 'go_to', 'wait'] })
-		.withWorld({ ...bags ? bagWorld(bags) : OPEN_WORLD, useItem: (character, item) => (log.push(`${character} uses ${item}`), { ok: true }) })
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
-		.withInventory((ctx) => (bags ? { pockets: bags[ctx.id] ?? [], held: inventories[ctx.id]?.held } : inventories[ctx.id] ?? {}))
+		.withWorld({
+			...bags ? bagWorld(bags) : OPEN_WORLD,
+			useItem: (character, item) => (log.push(`${character} uses ${item}`), { ok: true }),
+			getInventory: (id) => (bags ? { pockets: bags[id] ?? [], held: inventories[id]?.held } : inventories[id] ?? {}),
+		})
 		.addCharacter('Mira', { mind: {} })
 		.addCharacter('Bram', { mind: {} })
 		.addGamemaster('Gamemaster')
@@ -125,7 +124,7 @@ async function hall(behaviors:{ readonly [type:string]:ItemBehavior }, inventori
 		return result;
 	};
 	/** What `who` reads it carries. */
-	const carrying = (who:string):unknown => director.senses.all.carrying({ id: who }, director.character(who)!.mind!);
+	const carrying = (who:string):unknown => director.senses.all.carrying(who, director.character(who)!.mind!);
 	return { director, log, run, carrying };
 }
 
@@ -393,7 +392,7 @@ ${NOTHING_ELSE}`, 'a later Arc means any of the type');
 	it('reads an item in sight in a watch, after what it carries, and refuses a field its type does not keep', async () => {
 		const lantern:ItemBehavior = { state: { oil: { start: 1, min: 0 } }, effects: {} };
 		const { director } = await hall({ Lantern: lantern }, {}, { Mira: [row('Lantern', 1, { oil: 0.9 })] });
-		director.withSight({ look: (ctx) => ({ self: { id: ctx.id, point: [0, 0] }, objects: [{ id: 'lamp', item: { type: 'Lantern', state: { oil: 0.1 } }, point: [1, 0], tags: ['item'] }] }) });
+		director.withSight({ look: (id) => ({ self: { id, point: [0, 0] }, objects: [{ id: 'lamp', item: { type: 'Lantern', state: { oil: 0.1 } }, point: [1, 0], tags: ['item'] }] }) });
 		assert.equal(director.isMet('Bram', 'Lantern.oil < 0.2'), true, 'the one on the ground');
 		assert.equal(director.isMet('Mira', 'Lantern.oil < 0.2'), false, 'the one carried first');
 		const problem = internalsOf(director).dispatcher.arcProblem(director.character('Mira')!, parseArcText('wait(until=Lantern.oyl < 0.2)', director.verbs));
@@ -404,9 +403,9 @@ ${NOTHING_ELSE}`, 'a later Arc means any of the type');
 		const lantern:ItemBehavior = { state: { oil: { start: 1, min: 0 } }, effects: {} };
 		const { director } = await hall({ Lantern: lantern }, {}, { Mira: [row('Lantern', 1, { oil: 0.9 })] });
 		let looks = 0;
-		director.withSight({ look: (ctx) => {
+		director.withSight({ look: (id) => {
 			looks += 1;
-			return { self: { id: ctx.id, point: [0, 0] }, objects: [{ id: 'lamp', item: { type: 'Lantern', state: { oil: 0.1 } }, point: [1, 0], tags: ['item'] }] };
+			return { self: { id, point: [0, 0] }, objects: [{ id: 'lamp', item: { type: 'Lantern', state: { oil: 0.1 } }, point: [1, 0], tags: ['item'] }] };
 		} });
 		assert.equal(director.isMet('Bram', 'isHurt(me) || some(others)'), false);
 		assert.equal(director.isMet('Mira', 'Lantern.oil > 0.5'), true);

@@ -11,15 +11,13 @@ import type { Transfer } from '../world/world-types.js';
 import type { QuestEvent } from './QuestsFeature.js';
 import { showNamingText } from './text-with-ids.js';
 
-type Ctx = { id:string };
-
 const CHARACTERS = ['Mira', 'Bram', 'Player'];
 
 /** Mira and Bram, who think, the Player, a gamemaster, quests, and a world whose purses `gold` holds. */
 async function glen(flags = new Set<string>(), gold:{ [id:string]:number } = { Mira: 20, Sheriff: 200 }) {
 	const moves:Transfer<string>[] = [];
 	const events:QuestEvent[] = [];
-	const director = await new ArcDirector<Ctx, string>()
+	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
@@ -50,8 +48,6 @@ async function glen(flags = new Set<string>(), gold:{ [id:string]:number } = { M
 				},
 			},
 		})
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: CHARACTERS.filter((id) => id !== ctx.id).map((id) => dummyEntity(id, { tags: ['character'] })), items: [] }))
 		.withFunctions({ flag: (args) => ({ kind: 'bool', value: args[0]?.kind === 'string' && flags.has(args[0].value) }) })
 		.addCharacter('Mira', { mind: {} })
 		.addCharacter('Bram', { mind: {} })
@@ -212,7 +208,7 @@ describe('a quest on a board', () => {
 		const { director } = out;
 		director.withWorld({
 			...director.world!,
-			geometry: { ...OPEN_WORLD.geometry!, getPose: (id) => ({ point: [at[id] ?? 0, 0], facing: [0, 1] }) },
+			geometry: { ...OPEN_WORLD.geometry!, getPose: (id) => ({ point: [at[id] ?? 0, 0], facing: [0, 1] }), nearRadius: 8 },
 			routes: {
 				...OPEN_WORLD.routes!,
 				steerToward: (id, point) => {
@@ -221,7 +217,6 @@ describe('a quest on a board', () => {
 				},
 			},
 		});
-		director.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [...CHARACTERS, 'Sheriff'].filter((id) => id !== ctx.id).map((id) => dummyEntity(id)), items: [], nearRadius: 8 }));
 		for (const id of ['Mira', 'Bram', 'Player', 'Sheriff']) {
 			director.character(id)!.kit = { verbs: ['say', 'wait', 'quest', 'take_quest', 'drop_quest', 'tag', 'untag'] };
 		}

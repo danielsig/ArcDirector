@@ -14,7 +14,7 @@ import { getDef } from '../items/defs';
 import { findCarried, healCharacter, slotItem } from '../items/inventory';
 import { spawnDefAt } from '../items/pickup';
 import { inLineOfSight, standableNear } from '../world/path';
-import type { CharacterCtx, GameHost } from './adapter';
+import type { GameHost } from './adapter';
 import { findObject, isLiving } from './names';
 import {
 	agilityOf, allies, ATTACKS, attackFor, attackVerbFor, BLOCK, COVER_SOFTEN, fightParty, fightRole, fightTags, guardStops, HEAL, isBackRole,
@@ -22,12 +22,12 @@ import {
 } from './fight';
 import { Flammable } from '../kit/cobweb/cobweb';
 
-type Call = RunnerCall<CharacterCtx, Character<CharacterCtx>>;
+type Call = RunnerCall<GameObject, Character<GameObject>>;
 
-/** A living character other than the one acting. ArcDirector already turned names and expressions into this id. */
-function otherCharacter(ctx:CharacterCtx, id:string):GameObject | undefined {
-	const go = id ? findObject(ctx.world, id) : undefined;
-	return isLiving(go) && go !== ctx.character ? go : undefined;
+/** A living character other than `body`, the one acting. ArcDirector already turned names and expressions into this id. */
+function otherCharacter(host:GameHost, body:GameObject, id:string):GameObject | undefined {
+	const go = id ? findObject(host.world, id) : undefined;
+	return isLiving(go) && go !== body ? go : undefined;
 }
 
 const COVER_HELP:Record<NonNullable<AttackKind['cover']>, string> = {
@@ -36,10 +36,10 @@ const COVER_HELP:Record<NonNullable<AttackKind['cover']>, string> = {
 };
 
 /** How this game fights, for `withRPG` and `withMOBA`: attack (your role's), block, heal, protect, and one ability per attack. */
-export function fightVerbs(host:GameHost):MOBAHost<CharacterCtx> {
+export function fightVerbs(host:GameHost):MOBAHost<GameObject> {
 	return {
 		attack: (call) => {
-			const role = fightRole(host, call.ctx.character);
+			const role = fightRole(host, call.body);
 			const verb = role ? attackVerbFor(role) : undefined;
 			return verb
 				? doAttack(host, call, verb, call.args.target ?? '', undefined, true)
@@ -56,7 +56,7 @@ export function fightVerbs(host:GameHost):MOBAHost<CharacterCtx> {
 		protect: (call) => doProtect(host, call, call.args.target ?? ''),
 		abilities: mapValues(ATTACKS, (spec, verb) => ({
 			help: spec.cover && COVER_HELP[spec.cover],
-			handler: (call:RunnerCall<CharacterCtx, Character<CharacterCtx>, { target:string }>) => doAttack(host, call, verb, call.args.target),
+			handler: (call:RunnerCall<GameObject, Character<GameObject>, { target:string }>) => doAttack(host, call, verb, call.args.target),
 		})),
 	};
 }
@@ -66,23 +66,23 @@ export function fightVerbs(host:GameHost):MOBAHost<CharacterCtx> {
  * by any blow. Any runner runs it: a character's item effect (a cursed staff's `hurt(me, 3)`), or a gamemaster, from where
  * it looks. In no character's kit: an item's effects run whatever their holder's kit.
  */
-export function addHurt(verbs:Verbs<CharacterCtx>, host:GameHost):Verbs<CharacterCtx> {
+export function addHurt(verbs:Verbs<GameObject>, host:GameHost):Verbs<GameObject> {
 	return verbs.add('hurt', {
 		args: { target: 'id', amount: { kind: 'number', min: 1 } },
 		help: 'takes that many hit points from them',
 		channels: Channel.None,
-		handler: (call) => doHurt(host, call.ctx, call.args.target, call.args.amount),
+		handler: (call) => doHurt(host, call.body, call.args.target, call.args.amount),
 	});
 }
 
-/** `amount` hit points off `id`, by whom `ctx` is (none: the one hurt), or why not. */
-function doHurt(host:GameHost, ctx:CharacterCtx | undefined, id:string, amount:number):ArcResult {
+/** `amount` hit points off `id`, by `by` (none: the one hurt), or why not. */
+function doHurt(host:GameHost, by:GameObject | undefined, id:string, amount:number):ArcResult {
 	const target = findObject(host.world, id);
 	const vitals = target?.getComponent(Vitals);
 	if (!isLiving(target) || !vitals) {
 		return { status: 'failed', verb: 'hurt', reason: (name) => `${name(id)} cannot be hurt` };
 	}
-	const { down } = wound(ctx?.character ?? target, target, 'hurt', amount);
+	const { down } = wound(by ?? target, target, 'hurt', amount);
 	return { status: 'ok', verb: 'hurt', reason: (name) => (down ? `${name(id)} has fallen` : `${name(id)} ${vitals.hp}/${vitals.maxHP}`) };
 }
 
@@ -90,7 +90,7 @@ function doHurt(host:GameHost, ctx:CharacterCtx | undefined, id:string, amount:n
  * Adds `revive(target)`: one who has fallen back on their feet, whole. A gamemaster's alone, so a fight's fallen stay
  * down. One whose mind left the director with their fall (see `dropDown`) is not brought back: nothing would think for them.
  */
-export function addRevive(verbs:Verbs<CharacterCtx>, host:GameHost):Verbs<CharacterCtx> {
+export function addRevive(verbs:Verbs<GameObject>, host:GameHost):Verbs<GameObject> {
 	return verbs.add('revive', {
 		args: { target: 'id' },
 		help: 'brings one who has fallen back to their feet, whole',
@@ -224,7 +224,7 @@ const RANK_ARRIVE = 1.2;
  * `clear`: with no clear line, it walks on toward the target until it has one.
  */
 async function closeTo(host:GameHost, call:Call, target:GameObject, range:number, useRank = true, clear = ():boolean => true):Promise<ArcResult> {
-	const character = call.ctx.character;
+	const character = call.body;
 	const role = fightRole(host, character);
 	const slot = useRank ? rankSlot(host, character) : undefined;
 	if (slot && (isBackRole(role) || isFrontRole(role))) {
@@ -255,11 +255,11 @@ async function closeTo(host:GameHost, call:Call, target:GameObject, range:number
 
 /** The combat scene: walks to this character's place in its party's line. */
 export async function doRank(host:GameHost, call:Call):Promise<ArcResult> {
-	const slot = rankSlot(host, call.ctx.character);
+	const slot = rankSlot(host, call.body);
 	if (!slot) {
 		return { status: 'failed', verb: 'rank', reason: 'no line' };
 	}
-	const here = call.ctx.character.transform.position;
+	const here = call.body.transform.position;
 	if (distanceXZ(here, slot) <= RANK_ARRIVE) {
 		const hold = await call.wait(0.35);
 		if (hold.status !== 'ok') {
@@ -290,7 +290,7 @@ async function holdReady(
 	onCast?:()=>void,
 	stop?:()=>string | undefined,
 ):Promise<ArcResult> {
-	const cool = readyTimestamp - call.ctx.world.time;
+	const cool = readyTimestamp - call.body.world!.time;
 	if (cool > 0.02) {
 		const waited = await call.wait(cool);
 		if (waited.status !== 'ok') {
@@ -363,20 +363,20 @@ function pickMove(host:GameHost, attacker:GameObject, own:string, target:GameObj
 
 /** An attack by `verb` on `name` (or `locked`). With `pick`, `verb` is only the fighter's own: {@link pickMove} picks the move. */
 async function doAttack(host:GameHost, call:Call, verb:string, name:string, locked?:GameObject, pick = false):Promise<ArcResult> {
-	const { ctx } = call;
-	const npc = ctx.npc;
-	const role = fightRole(host, ctx.character);
+	const { body } = call;
+	const npc = body.getComponent(NPCInput)!;
+	const role = fightRole(host, body);
 	let attack = attackOf(verb, role);
 	if (!attack) {
 		return { status: 'failed', verb, reason: `unhandled attack ${verb}` };
 	}
-	if (role && !attack.spec.roles.includes(role) && !ctx.character.getComponent(Moves)?.extra.includes(attack.name)) {
+	if (role && !attack.spec.roles.includes(role) && !body.getComponent(Moves)?.extra.includes(attack.name)) {
 		const need = attack.spec.roles.join(' or ');
 		return { status: 'failed', verb, reason: `only a ${need} can ${attack.name}` };
 	}
 	// Shots and spells go for the nearest foe they can see, not one behind the scrum.
-	const seen = attack.spec.cover ? (go:GameObject) => combatSight(ctx.world, ctx.character, go) : undefined;
-	const target = locked ?? (name.trim() ? otherCharacter(ctx, name) : nearestRival(host, ctx.character, seen) ?? nearestRival(host, ctx.character));
+	const seen = attack.spec.cover ? (go:GameObject) => combatSight(host.world, body, go) : undefined;
+	const target = locked ?? (name.trim() ? otherCharacter(host, body, name) : nearestRival(host, body, seen) ?? nearestRival(host, body));
 	if (!target) {
 		return {
 			status: 'failed',
@@ -388,66 +388,67 @@ async function doAttack(host:GameHost, call:Call, verb:string, name:string, lock
 	if (fuel && !fuel.burning) {
 		return burnWith(host, call, attack, target, fuel);
 	}
-	if (!isRival(host, ctx.character, target)) {
+	if (!isRival(host, body, target)) {
 		return { status: 'failed', verb: attack.name, reason: (name) => `${name(idOf(target))} is not an enemy` };
 	}
 	if (pick) {
-		attack = attackOf(pickMove(host, ctx.character, attack.name, target), role) ?? attack;
+		attack = attackOf(pickMove(host, body, attack.name, target), role) ?? attack;
 	}
 	const dest = idOf(target);
-	const { damage, range } = weaponed(attack.spec, heldWeapon(ctx.character));
-	const walk = await closeTo(host, call, target, range, !locked, attack.spec.cover === 'block' ? () => combatSight(ctx.world, ctx.character, target) : undefined);
+	const { damage, range } = weaponed(attack.spec, heldWeapon(body));
+	const walk = await closeTo(host, call, target, range, !locked, attack.spec.cover === 'block' ? () => combatSight(host.world, body, target) : undefined);
 	if (walk.status !== 'ok') {
 		return { ...walk, verb: attack.name };
 	}
 	npc.faceToward(dest);
 	const held = await holdReady(call, npc.attackReadyTimestamp, attack.spec.castTime, () => {
-		ctx.character.getComponent(BodyAnimation)?.strike(attack.name, attack.spec.castTime, target);
+		body.getComponent(BodyAnimation)?.strike(attack.name, attack.spec.castTime, target);
 	});
 	if (held.status !== 'ok') {
 		// Cut short before its blow: the shot or spell never goes.
-		ctx.character.getComponent(CharacterPose)?.resolve('cut');
+		body.getComponent(CharacterPose)?.resolve('cut');
 		return { ...held, verb: attack.name };
 	}
-	const pose = ctx.character.getComponent(CharacterPose);
+	const pose = body.getComponent(CharacterPose);
 	const flight = pose?.flightTime() ?? 0;
-	const blow = rollBlow(host, ctx, attack, target, range, damage);
+	const blow = rollBlow(host, body, attack, target, range, damage);
 	// The shot or spell flies now, at the target or wide of it; a hit does its harm once it gets there.
 	pose?.resolve(blow.landed ? 'hit' : 'miss');
 	// A miss (an attack that went, `ok`, but never reached) is dodged as it arrives.
 	if (!blow.landed && 'result' in blow && blow.result.status === 'ok') {
-		target.getComponent(CharacterPose)?.dodge.from(ctx.character.transform.position, flight);
+		target.getComponent(CharacterPose)?.dodge.from(body.transform.position, flight);
 	}
 	// The step's value is whom it went for, also when the fighter picked the foe itself.
 	if ('result' in blow) {
 		return { ...blow.result, value: dest };
 	}
 	if (flight > 0) {
-		await new Promise<void>((arrived) => ctx.world.after(flight, arrived));
+		await new Promise<void>((arrived) => host.world.after(flight, arrived));
 	}
 	return { ...blow.lands(), value: dest };
 }
 
 /** A fire spell cast at something that burns: walk into range, cast, and it goes up in flames. */
 async function burnWith(host:GameHost, call:Call, attack:{ name:string; spec:AttackKind }, target:GameObject, fuel:Flammable):Promise<ArcResult> {
-	const { ctx } = call;
+	const { body } = call;
+	const npc = body.getComponent(NPCInput)!;
 	const walk = await closeTo(host, call, target, attack.spec.range, false);
 	if (walk.status !== 'ok') {
 		return { ...walk, verb: attack.name };
 	}
-	ctx.npc.faceToward(idOf(target));
-	const held = await holdReady(call, ctx.npc.attackReadyTimestamp, attack.spec.castTime, () => {
-		ctx.character.getComponent(BodyAnimation)?.strike(attack.name, attack.spec.castTime, target);
+	npc.faceToward(idOf(target));
+	const held = await holdReady(call, npc.attackReadyTimestamp, attack.spec.castTime, () => {
+		body.getComponent(BodyAnimation)?.strike(attack.name, attack.spec.castTime, target);
 	});
-	const pose = ctx.character.getComponent(CharacterPose);
+	const pose = body.getComponent(CharacterPose);
 	if (held.status !== 'ok') {
 		pose?.resolve('cut');
 		return { ...held, verb: attack.name };
 	}
-	ctx.npc.attackReadyTimestamp = ctx.world.time + attack.spec.cooldown;
+	npc.attackReadyTimestamp = host.world.time + attack.spec.cooldown;
 	pose?.resolve('hit');
 	// It catches once the fireball lands: as long as one takes to fly the spell's whole reach, so never before.
-	await new Promise<void>((landed) => ctx.world.after(attack.spec.range / FIREBALL_SPEED, landed));
+	await new Promise<void>((landed) => host.world.after(attack.spec.range / FIREBALL_SPEED, landed));
 	fuel.burning = true;
 	return { status: 'ok', verb: attack.name, reason: 'ignited', value: idOf(target) };
 }
@@ -462,35 +463,35 @@ type Blow = { landed:boolean; result:ArcResult } | { landed:true; lands:()=>ArcR
 /** Rolls the blow of an attack whose wind-up is done: whether it reaches, gets past cover and a guard, and hits. */
 function rollBlow(
 	host:GameHost,
-	ctx:CharacterCtx,
+	body:GameObject,
 	attack:{ name:string; spec:AttackKind },
 	target:GameObject,
 	range:number,
 	damage:number,
 ):Blow {
-	const npc = ctx.npc;
-	if (distanceXZ(ctx.character, target) > range + 0.5) {
+	const npc = body.getComponent(NPCInput)!;
+	if (distanceXZ(body, target) > range + 0.5) {
 		return { landed: false, result: { status: 'failed', verb: attack.name, reason: 'too far', retry: true } };
 	}
-	const clear = !attack.spec.cover || combatSight(ctx.world, ctx.character, target);
+	const clear = !attack.spec.cover || combatSight(host.world, body, target);
 	const foe = idOf(target);
 	if (attack.spec.cover === 'block' && !clear) {
-		miss(ctx.character, target, attack.name, 'no shot');
+		miss(body, target, attack.name, 'no shot');
 		return { landed: false, result: { status: 'failed', verb: attack.name, reason: 'no line of sight — flank for a clear shot', retry: true } };
 	}
 	const vitals = target.getComponent(Vitals);
 	if (!vitals) {
 		return { landed: false, result: { status: 'failed', verb: attack.name, reason: 'no vitals' } };
 	}
-	npc.attackReadyTimestamp = ctx.world.time + attack.spec.cooldown;
+	npc.attackReadyTimestamp = host.world.time + attack.spec.cooldown;
 	if (vitals.hp <= 0) {
 		return { landed: true, result: { status: 'ok', verb: attack.name, reason: 'already fallen' } };
 	}
-	if (attack.spec.cover !== 'soften' && guardStops(target, ctx.character)) {
-		miss(ctx.character, target, attack.name, 'blocked');
+	if (attack.spec.cover !== 'soften' && guardStops(target, body)) {
+		miss(body, target, attack.name, 'blocked');
 		return { landed: true, result: { status: 'ok', verb: attack.name, reason: (name) => `${name(foe)} blocked it` } };
 	}
-	const dist = distanceXZ(ctx.character, target);
+	const dist = distanceXZ(body, target);
 	const covered = attack.spec.cover === 'soften' && !clear;
 	let chance = vitals.evasive ? hitChance(attack.spec, dist, agilityOf(host, target)) : 1;
 	// Cover makes a spell easier to dodge, so it only weakens one cast at whoever cannot dodge.
@@ -498,22 +499,22 @@ function rollBlow(
 		chance = chanceOf(chance * COVER_SOFTEN);
 	}
 	npc.faceToward(idOf(target));
-	if (ctx.world.chance(`${idOf(ctx.character)} hit`) >= chance) {
-		miss(ctx.character, target, attack.name, 'missed', covered);
+	if (host.world.chance(`${idOf(body)} hit`) >= chance) {
+		miss(body, target, attack.name, 'missed', covered);
 		return { landed: false, result: { status: 'ok', verb: attack.name, reason: (name) => `missed ${name(foe)}${covered ? ' through cover' : ''}` } };
 	}
 	const dmg = covered ? softened(damage) : damage;
-	return { landed: true, lands: () => strikeHome(ctx, attack, target, dmg, covered) };
+	return { landed: true, lands: () => strikeHome(body, attack, target, dmg, covered) };
 }
 
-/** A hit striking home on `target` for `dmg` (softened by cover when `covered`): the wound, and a fall. */
-function strikeHome(ctx:CharacterCtx, attack:{ name:string; spec:AttackKind }, target:GameObject, dmg:number, covered:boolean):ArcResult {
+/** A hit by `body` striking home on `target` for `dmg` (softened by cover when `covered`): the wound, and a fall. */
+function strikeHome(body:GameObject, attack:{ name:string; spec:AttackKind }, target:GameObject, dmg:number, covered:boolean):ArcResult {
 	const vitals = target.getComponent(Vitals);
 	const foe = idOf(target);
 	if (!vitals || vitals.hp <= 0) {
 		return { status: 'ok', verb: attack.name, reason: 'already fallen' };
 	}
-	if (wound(ctx.character, target, attack.name, dmg, attack.spec.knock, covered).down) {
+	if (wound(body, target, attack.name, dmg, attack.spec.knock, covered).down) {
 		return { status: 'ok', verb: attack.name, reason: (name) => `${name(foe)} has fallen` };
 	}
 	return {
@@ -528,29 +529,30 @@ function strikeHome(ctx:CharacterCtx, attack:{ name:string; spec:AttackKind }, t
  * refuses at once instead of waiting out its cooldown, so the program moves on to its next choice.
  */
 async function doBlock(host:GameHost, call:Call, name:string):Promise<ArcResult> {
-	const { ctx } = call;
-	const role = fightRole(host, ctx.character);
+	const { body } = call;
+	const npc = body.getComponent(NPCInput)!;
+	const role = fightRole(host, body);
 	if (role && !BLOCK.roles.includes(role)) {
 		return { status: 'failed', verb: 'block', reason: `only a ${BLOCK.roles.join(' or ')} can block` };
 	}
-	const cool = ctx.npc.blockReadyTimestamp - ctx.world.time;
+	const cool = npc.blockReadyTimestamp - host.world.time;
 	if (cool > 0) {
 		return { status: 'failed', verb: 'block', reason: `guard ready in ${Math.ceil(cool)}s` };
 	}
-	const threat = name.trim() ? otherCharacter(ctx, name) : nearestRival(host, ctx.character);
+	const threat = name.trim() ? otherCharacter(host, body, name) : nearestRival(host, body);
 	if (name.trim() && !threat) {
 		return { status: 'failed', verb: 'block', reason: `no such person ${name}` };
 	}
 	if (threat) {
-		ctx.npc.faceToward(idOf(threat));
+		npc.faceToward(idOf(threat));
 	}
-	const guard = ctx.character.getOrAddComponent(Guard);
+	const guard = body.getOrAddComponent(Guard);
 	guard.raise(BLOCK.seconds);
-	ctx.character.getComponent(CharacterPose)?.sword.guard(BLOCK.seconds);
+	body.getComponent(CharacterPose)?.sword.guard(BLOCK.seconds);
 	const held = await call.wait(BLOCK.seconds);
 	guard.lower();
-	ctx.character.getComponent(CharacterPose)?.sword.guard(0);
-	ctx.npc.blockReadyTimestamp = ctx.world.time + BLOCK.cooldown;
+	body.getComponent(CharacterPose)?.sword.guard(0);
+	npc.blockReadyTimestamp = host.world.time + BLOCK.cooldown;
 	if (held.status !== 'ok') {
 		return { ...held, verb: 'block' };
 	}
@@ -584,17 +586,17 @@ function screenPoint(ward:GameObject, threat:GameObject, from:XZ):XZ {
 /** The foe each protector is fighting, so it keeps at it rather than walking back to screen between swings. */
 const engaged = new WeakMap<GameObject, GameObject>();
 
-function protectWard(host:GameHost, ctx:CharacterCtx, name:string):GameObject | undefined {
+function protectWard(host:GameHost, body:GameObject, name:string):GameObject | undefined {
 	if (!name.trim()) {
-		return nearestAlly(host, ctx.character, isHurt);
+		return nearestAlly(host, body, isHurt);
 	}
-	const go = otherCharacter(ctx, name);
-	return go && !isRival(host, ctx.character, go) ? go : undefined;
+	const go = otherCharacter(host, body, name);
+	return go && !isRival(host, body, go) ? go : undefined;
 }
 
 async function doProtect(host:GameHost, call:Call, name:string):Promise<ArcResult> {
-	const { ctx } = call;
-	const ward = protectWard(host, ctx, name);
+	const { body } = call;
+	const ward = protectWard(host, body, name);
 	if (!ward) {
 		return {
 			status: 'failed',
@@ -603,12 +605,12 @@ async function doProtect(host:GameHost, call:Call, name:string):Promise<ArcResul
 		};
 	}
 	const nearest = nearestRival(host, ward);
-	const swing = fightRole(host, ctx.character);
+	const swing = fightRole(host, body);
 	const verb = swing ? attackVerbFor(swing) : undefined;
 	// Still on the foe it engaged, in reach, and no other foe at the ward: keep swinging there.
-	const fighting = engaged.get(ctx.character);
-	const reach = verb ? weaponed(ATTACKS[verb], heldWeapon(ctx.character)).range + 0.5 : 0;
-	const stay = verb && fighting && isLiving(fighting) && distanceXZ(ctx.character, fighting) <= reach
+	const fighting = engaged.get(body);
+	const reach = verb ? weaponed(ATTACKS[verb], heldWeapon(body)).range + 0.5 : 0;
+	const stay = verb && fighting && isLiving(fighting) && distanceXZ(body, fighting) <= reach
 		&& !(nearest && nearest !== fighting && distanceXZ(ward, nearest) <= WARD_DANGER);
 	const threat = stay ? fighting : nearest;
 	if (!threat) {
@@ -622,17 +624,17 @@ async function doProtect(host:GameHost, call:Call, name:string):Promise<ArcResul
 		}
 		return { status: 'ok', verb: 'protect', reason: (name) => `guard ${name(idOf(ward))}` };
 	}
-	const here = ctx.character.transform.position;
-	const screen = stay ? here : standableNear(host.world, ctx.character, screenPoint(ward, threat, here));
+	const here = body.transform.position;
+	const screen = stay ? here : standableNear(host.world, body, screenPoint(ward, threat, here));
 	if (distanceXZ(screen, here) > 0.55) {
 		const walk = await goToPoint(call, [screen.x, screen.z]);
 		if (walk.status !== 'ok') {
 			return { ...walk, verb: 'protect' };
 		}
 	}
-	ctx.npc.faceToward(idOf(threat));
+	body.getComponent(NPCInput)?.faceToward(idOf(threat));
 	if (verb) {
-		engaged.set(ctx.character, threat);
+		engaged.set(body, threat);
 		const hit = await doAttack(host, call, verb, '', threat, true);
 		return { ...hit, verb: 'protect', reason: hit.reason ?? ((name) => `peel ${name(idOf(threat))}`) };
 	}
@@ -698,15 +700,15 @@ function findHealNamed(host:GameHost, healer:GameObject, name:string):GameObject
 }
 
 async function doHeal(host:GameHost, call:Call, name:string):Promise<ArcResult> {
-	const { ctx } = call;
-	const npc = ctx.npc;
-	const role = fightRole(host, ctx.character);
+	const { body } = call;
+	const npc = body.getComponent(NPCInput)!;
+	const role = fightRole(host, body);
 	if (role && role !== 'Healer') {
 		return { status: 'failed', verb: 'heal', reason: 'only a healer can heal' };
 	}
 	const target = name.trim()
-		? findHealNamed(host, ctx.character, name)
-		: pickHealTarget(host, ctx.character);
+		? findHealNamed(host, body, name)
+		: pickHealTarget(host, body);
 	if (!target) {
 		return {
 			status: 'failed',
@@ -715,7 +717,7 @@ async function doHeal(host:GameHost, call:Call, name:string):Promise<ArcResult> 
 		};
 	}
 	const id = idOf(target);
-	if (target !== ctx.character) {
+	if (target !== body) {
 		const walk = await closeTo(host, call, target, HEAL.range);
 		if (walk.status !== 'ok') {
 			return { ...walk, verb: 'heal' };
@@ -723,27 +725,27 @@ async function doHeal(host:GameHost, call:Call, name:string):Promise<ArcResult> 
 		npc.faceToward(id);
 	}
 	// Walked out of reach while it is cast, the heal is broken off then, not wasted at the end.
-	const outOfRange = ():string | undefined => (target !== ctx.character && distanceXZ(ctx.character, target) > HEAL.range + 0.5 ? 'out of range' : undefined);
+	const outOfRange = ():string | undefined => (target !== body && distanceXZ(body, target) > HEAL.range + 0.5 ? 'out of range' : undefined);
 	const held = await holdReady(call, npc.healReadyTimestamp, HEAL.castTime, () => {
-		ctx.character.getComponent(BodyAnimation)?.strike('heal', HEAL.castTime, target);
+		body.getComponent(BodyAnimation)?.strike('heal', HEAL.castTime, target);
 	}, outOfRange);
-	const result = held.status === 'ok' ? landHeal(host, ctx, target) : { ...held, verb: 'heal' };
+	const result = held.status === 'ok' ? landHeal(host, body, target) : { ...held, verb: 'heal' };
 	// Its light blooms on the healed, or goes out.
-	ctx.character.getComponent(CharacterPose)?.resolve(result.status === 'ok' ? 'hit' : held.status === 'ok' ? 'miss' : 'cut');
+	body.getComponent(CharacterPose)?.resolve(result.status === 'ok' ? 'hit' : held.status === 'ok' ? 'miss' : 'cut');
 	return result;
 }
 
-/** A heal whose cast is done: whether `target` can still take it, and how much it mends. */
-function landHeal(host:GameHost, ctx:CharacterCtx, target:GameObject):ArcResult {
-	const npc = ctx.npc;
+/** A heal by `body` whose cast is done: whether `target` can still take it, and how much it mends. */
+function landHeal(host:GameHost, body:GameObject, target:GameObject):ArcResult {
+	const npc = body.getComponent(NPCInput)!;
 	if (!isLiving(target)) {
 		return { status: 'failed', verb: 'heal', reason: 'fallen' };
 	}
-	if (target !== ctx.character) {
-		if (isRival(host, ctx.character, target)) {
+	if (target !== body) {
+		if (isRival(host, body, target)) {
 			return { status: 'failed', verb: 'heal', reason: 'heal your party, not the enemy' };
 		}
-		if (distanceXZ(ctx.character, target) > HEAL.range + 0.5) {
+		if (distanceXZ(body, target) > HEAL.range + 0.5) {
 			return { status: 'failed', verb: 'heal', reason: 'too far' };
 		}
 	}
@@ -751,15 +753,15 @@ function landHeal(host:GameHost, ctx:CharacterCtx, target:GameObject):ArcResult 
 	if (!vitals) {
 		return { status: 'failed', verb: 'heal', reason: 'no vitals' };
 	}
-	const covered = target !== ctx.character && !combatSight(ctx.world, ctx.character, target);
+	const covered = target !== body && !combatSight(host.world, body, target);
 	const hp = covered ? softened(HEAL.hp) : HEAL.hp;
-	npc.healReadyTimestamp = ctx.world.time + HEAL.cooldown;
+	npc.healReadyTimestamp = host.world.time + HEAL.cooldown;
 	healCharacter(target, hp);
 	target.getComponent(Regen)?.add(hp, HEAL.regen);
 	const ally = idOf(target);
 	host.arc?.pushEvent({
 		kind: 'Heal',
-		text: (name) => `${name(idOf(ctx.character))} healed ${name(ally)}${covered ? ' through cover' : ''}`,
+		text: (name) => `${name(idOf(body))} healed ${name(ally)}${covered ? ' through cover' : ''}`,
 		tags: ['heal', ...(covered ? ['cover'] : [])],
 		major: false,
 	});

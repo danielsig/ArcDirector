@@ -14,20 +14,19 @@ import {
 	type ExprVal,
 	type NativeFn,
 	type SampleCache,
-	type Stringifiers,
 } from './expr-types.js';
-import { bindCarry, bindRoster, asEntityVal } from './me.js';
+import { bindCarry, bindRoster, asEntityList, asEntityVal } from './me.js';
 import { bindPrev, cloneEntity, freezeMe, type PrevSpec } from './prev.js';
 import type { Vec } from '../world/world-types.js';
-import { sortBy, sum } from '../utils/collections.js';
+import { mapValues, sortBy, sum } from '../utils/collections.js';
 
 /** Below this share of its health, someone is badly hurt. */
 const BADLY_HURT = 0.35;
 
 /**
- * What an expression catalog is built from ({@link buildCatalog}): the host's view (`withKernels`: who and what a
- * character sees, health, carried things), the geometry the director measures from `withWorld`, the host's own
- * functions and stringifiers (`withFunctions`, `withStringifiers`), each feature's, and the director's cache and
+ * What an expression catalog is built from ({@link buildCatalog}): the world's things and queries as a character
+ * reads them (who and what is there, health, carried things), the geometry the director measures from `withWorld`, the host's own
+ * functions and how numbers are written (`withFunctions`, `withStringifiers`), each feature's, and the director's cache and
  * memory of the last thought. Internal: hosts give its parts through those builder methods.
  */
 export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
@@ -40,6 +39,8 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	 * watches never name. Absent: no such name.
 	 */
 	lookup?:(name:string)=>ExprVal | undefined;
+	/** A thing of the world by a bare name no list answers to (`Catalog.find`). */
+	find?:(name:string)=>ExprVal | undefined;
 	nearRadius?:number;
 	inventory?:(who:ExprEntity)=>ExprEntity[];
 	hp?:(who:ExprEntity)=>{ hp:number; maxHP:number } | undefined;
@@ -71,7 +72,7 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	hasHeard?:boolean;
 	/** Last-thought freeze, as the director fills it; unset, `prev.me` is this catalog's `me`. */
 	prev?:PrevSpec;
-	stringifiers?:Stringifiers;
+	decimals?:number;
 	/** Position for manhattan / chebyshev / inSquare. */
 	point?:(who:ExprEntity)=>Vec | undefined;
 	/** Override watch LIST_CAP (a collective's `who` uses its roster size). */
@@ -198,9 +199,12 @@ export function buildCatalog(inputs:CatalogInputs):Catalog {
 		attach(inputs.me);
 		// Whoever a binding holds too, unless it says its own: a collective's `units`, so `units.minBy(u => u.hp)` reads their health.
 		const bound = Object.values(inputs.bindings ?? {}).flatMap(entitiesOf).filter((o) => !o.fields?.hp);
-		for (const o of [...inputs.others, ...bound]) {
-			attach(o);
-		}
+		bound.forEach(attach);
+		// `others` read theirs as the list is made.
+		names.bindLater('others', () => {
+			inputs.others.forEach(attach);
+			return asEntityList(inputs.others);
+		});
 		names.set('me', asEntityVal(inputs.me));
 		// Of whoever the arg names (a bare name or a list: any of them), else of `me`.
 		const whoOf = (args:ExprVal[]):ExprEntity[] => (args[0] ? entitiesOf(args[0]) : [inputs.me]);
@@ -243,7 +247,7 @@ export function buildCatalog(inputs:CatalogInputs):Catalog {
 		bindReady(inputs, fns);
 	}
 	if (inputs.ownerOf) {
-		bindOwner(inputs, fns);
+		bindOwner(inputs, names, fns);
 	}
 	if (inputs.isInside) {
 		bindInside(inputs, fns);
@@ -259,11 +263,12 @@ export function buildCatalog(inputs:CatalogInputs):Catalog {
 		fns,
 		me: inputs.me,
 		cache: inputs.cache,
-		stringifiers: inputs.stringifiers,
+		decimals: inputs.decimals,
 		point: inputs.point,
 		listCap: inputs.listCap,
 		...inputs.watches ? { watches: inputs.watches } : {},
 		...inputs.unmark ? { unmark: inputs.unmark } : {},
+		...inputs.find ? { find: inputs.find } : {},
 		...inputs.random ? { random: inputs.random } : {},
 		...inputs.kept ? { kept: inputs.kept } : {},
 		...inputs.canSeeCarried && inputs.inventory ? { carriedBy: inputs.inventory } : {},
@@ -625,12 +630,12 @@ function bindOpen(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
  * `owner(Cart)`: who owns it, as seen where they are in view, else nothing; `owns(Bram, Cart)`, written `Bram owns Cart`:
  * whether they, or any of a list, do. A name out of view is asked by name.
  */
-function bindOwner(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
+function bindOwner(inputs:CatalogInputs, names:Names, fns:Map<string, NativeFn>):void {
 	const read = inputs.ownerOf!;
 	const ownerOf = (thing:ExprVal | undefined):ExprEntity | undefined => {
 		const name = thing?.kind === 'string' ? thing.value : entitiesOf(thing)[0]?.id;
 		const owner = name === undefined ? undefined : read(name);
-		return owner && ([inputs.me, ...inputs.others].find((e) => e.id === owner.id) ?? owner);
+		return owner && ([inputs.me, ...entitiesOf(names.get('others'))].find((e) => e.id === owner.id) ?? owner);
 	};
 	fns.set('owner', (args) => {
 		const owner = ownerOf(args[0]);
@@ -673,6 +678,11 @@ function bindReady(inputs:CatalogInputs, fns:Map<string, NativeFn>):void {
 
 export function dummyEntity(id:string, extra:Omit<Partial<ExprEntity>, 'id'> = {}):ExprEntity {
 	return { ...extra, id, tags: extra.tags ?? [] };
+}
+
+/** A world's values on a thing (`HostWorld.getFields`) as the watch language reads them. */
+export function fieldsOf(values:{ readonly [name:string]:number | boolean | string }):{ [name:string]:ExprVal } {
+	return mapValues(values, (value):ExprVal => (typeof value === 'number' ? { kind: 'number', value } : typeof value === 'boolean' ? { kind: 'bool', value } : { kind: 'string', value }));
 }
 
 export { entityName, ABSENT };

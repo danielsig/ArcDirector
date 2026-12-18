@@ -7,10 +7,8 @@ import { Vitals } from '../../engine/components';
 import { getDef } from '../../items/defs';
 import { instantiateDef } from '../../items/instance';
 import { tryInsert } from '../../items/inventory';
-import { NPCInput } from '../../characters/NPCInput';
 import { DemoWorld } from '../../engine/demo-world';
 import type { GameHost, SceneState } from '../../director/adapter';
-import type { CharacterCtx } from '../../director/game-types';
 import { emoteHost } from '../../director/emote-host';
 import { gameWorld } from '../../director/game-world';
 import { decodeGlyphChunk } from '../../world/decode-glyph-chunk';
@@ -31,14 +29,10 @@ function crypt(time:number):GameHost {
 	world.reindex();
 	const state:SceneState = { bargainDone: false };
 	const host = { world, scene: DUNGEON, hooks: {}, labels: new Map(), sceneState: () => state } as unknown as GameHost;
-	const director = new ArcDirector<CharacterCtx, GameObject>()
+	const director = new ArcDirector<GameObject>()
 		.withVerbs((v) => v.addStock())
 		.withEmotes(emoteHost(host))
-		.withWorld(gameWorld(host))
-		.withContext((id) => {
-			const go = world.findNamed(id);
-			return go && { world, character: go, npc: go.getComponent(NPCInput)! };
-		});
+		.withWorld(gameWorld(host));
 	Object.keys(mindsOf(DUNGEON.characters)).forEach((id) => director.addCharacter(id, { kit: { verbs: ['go_to'] } }));
 	host.arc = DUNGEON.direct(host, director);
 	return host;

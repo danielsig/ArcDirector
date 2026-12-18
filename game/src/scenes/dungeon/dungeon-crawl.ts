@@ -14,7 +14,7 @@ import { fightVerbs } from '../../director/fight-verbs';
 import { roomBounds, type NPCSpawnDef } from '../../world/spawn';
 import { STAFF, SWORD, lived, mindsOf, type SceneCharacter, type SceneCharacters } from '../scene';
 import { MORRIGAN, VALERIUS } from '../party-heroes';
-import type { CharacterCtx, SceneGoals, SceneHooks } from '../../director/game-types';
+import type { SceneGoals, SceneHooks } from '../../director/game-types';
 import { Door } from '../../kit/door/door';
 import { Inscription } from '../../kit/inscription/inscription';
 
@@ -521,7 +521,7 @@ export const DUNGEON_CHARACTERS:SceneCharacters = [
 ];
 
 /** Who lies in wait, room by room. They have no voice and never think: their one law wakes them. */
-const HORDE:CollectiveSpec<CharacterCtx> = {
+const HORDE:CollectiveSpec<GameObject> = {
 	mind: { rethinkingThreshold: 0, skipMajor: true, skipStart: true, skipStrategic: true },
 	watchesWritable: false,
 	// No mind of its own, but the fast model picks each blow: it reads how the last went ("missed Valerius") and switches.
@@ -555,8 +555,8 @@ function lairOf(host:GameHost, name:string):SceneCharacter[] {
 }
 
 /** Each room the horde starts in, as a lair: its monsters kept in it, and a region warning the party of them. */
-function lairRegions(host:GameHost):{ [region:string]:RegionSpec<CharacterCtx> } {
-	const regions:{ [region:string]:RegionSpec<CharacterCtx> } = {};
+function lairRegions(host:GameHost):{ [region:string]:RegionSpec<GameObject> } {
+	const regions:{ [region:string]:RegionSpec<GameObject> } = {};
 	for (const room of host.scene.rooms ?? []) {
 		const bounds = roomBounds(room);
 		const lair = lairOf(host, room.name);
@@ -572,7 +572,7 @@ function lairRegions(host:GameHost):{ [region:string]:RegionSpec<CharacterCtx> }
 		const living = ():typeof lair => lair.filter(({ id }) => isLiving(findObject(host.world, id)));
 		regions[`${room.name}Lair`] = {
 			on: room.name,
-			who: ({ character }) => PARTY.includes(idOf(character)),
+			who: (body) => PARTY.includes(idOf(body)),
 			memory: () => {
 				// By kind, never by name: "2 ghouls, who hit hard up close".
 				const kinds = new Map<string, { count:number; threat:string }>();
@@ -775,7 +775,7 @@ function tickCrypt(host:GameHost):void {
 export const DUNGEON_HOOKS:SceneHooks<GameHost> = { tick: tickCrypt, onSpoke, goals, canSeeInventoryOf: knowsCarried };
 
 /** The horde, the crypt's own verbs and its rooms, onto the host's director. */
-export function directDungeon(host:GameHost, director:ArcDirector<CharacterCtx, GameObject>):ArcDirector<CharacterCtx, GameObject> {
+export function directDungeon(host:GameHost, director:ArcDirector<GameObject>):ArcDirector<GameObject> {
 	spawnExit(host);
 	return director
 		.withRPG({ ...BODY_VERBS, ...fightVerbs(host) })
@@ -784,13 +784,13 @@ export function directDungeon(host:GameHost, director:ArcDirector<CharacterCtx, 
 			.add('set_status', {
 				args: { text: 'text', seconds: 'number?' },
 				runner: Character,
-				handler: ({ ctx, args }) => {
+				handler: ({ body, args }) => {
 					const label = args.text.trim().slice(0, 72);
 					if (!label) {
 						return { status: 'failed', verb: 'set_status', reason: 'nothing to show' };
 					}
 					const life = clamp(args.seconds ?? 6, 1, 60);
-					host.labels.set(idOf(ctx.character), { text: label, until: host.world.time + life });
+					host.labels.set(idOf(body), { text: label, until: host.world.time + life });
 					return { status: 'ok', verb: 'set_status', reason: `${life}s` };
 				},
 			})
@@ -821,15 +821,15 @@ export function directDungeon(host:GameHost, director:ArcDirector<CharacterCtx, 
 			Setout: {
 				center: [7, 40.6],
 				radius: 1.5,
-				who: ({ character }) => idOf(character) === LEADERS[0],
+				who: (body) => idOf(body) === LEADERS[0],
 				memory: 'We are about to set off: time for my one short pep talk to the party, naming no task.',
 			},
 			// The foot of the stairs: a companion on its way out who reaches it climbs out of the crypt.
 			Exit: {
 				center: [EXIT_AT.x, EXIT_AT.z],
 				radius: EXIT_REACH,
-				who: ({ character }) => !!host.sceneState<Crawl>().leaving?.ids.includes(idOf(character)),
-				onEnter: ({ character }) => climbOut(host, character),
+				who: (body) => !!host.sceneState<Crawl>().leaving?.ids.includes(idOf(body)),
+				onEnter: (body) => climbOut(host, body),
 			},
 			...lairRegions(host),
 		})

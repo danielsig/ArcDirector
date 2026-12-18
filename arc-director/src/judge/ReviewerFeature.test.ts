@@ -11,22 +11,18 @@ import { sleep } from '../turn.js';
 import type { CriteriaVerdict } from './judge-types.js';
 import type { ReviewerOptions } from './ReviewerFeature.js';
 
-interface Ctx {
-	id:string;
-}
-
 /**
  * A meadow whose gamemaster builds a Bench when asked, one more when asked for a lamp, else waits. A verifier approves what it built, and a reviewer
  * answers `reviews` in turn (then approves). `reviewed` gets each review request, `thoughts` each of the gamemaster's.
  */
-async function meadow(reviews:string[], options:ReviewerOptions<Ctx> = {}) {
+async function meadow(reviews:string[], options:ReviewerOptions<string> = {}) {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
-	const craft = new SceneWorldbuilding<Ctx>(world, { places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
+	const craft = new SceneWorldbuilding(world, { places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
 	const reviewed:ChatRequest[] = [];
 	const thoughts:ChatRequest[] = [];
 	let built = false;
 	let askedAgain = false;
-	const director = await new ArcDirector<Ctx, string>()
+	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0, rethinkInterval: 0 })
 		.addFake({ chat: async (req) => {
 			const prompt = req.messages.map((m) => chatContentText(m.content)).join('\n');
@@ -55,8 +51,6 @@ async function meadow(reviews:string[], options:ReviewerOptions<Ctx> = {}) {
 		.addVerifier()
 		.addReviewer({ constraints: ['every Bench has a Lamp beside it'], ...options })
 		.withWorld(world)
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
 		.addCharacter('Player')
 		.addGamemaster('Gamemaster', { mind: { skipStrategic: true } })
 		.connect();

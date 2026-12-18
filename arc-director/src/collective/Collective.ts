@@ -16,8 +16,9 @@ import { argKind, CHOOSE_VERB, MIND_ONLY_VERBS, PASS_VERB, STOCK_ARC_VERBS, step
 import { isFormationVerb, STOCK_COLLECTIVE_VERBS } from './collective-verbs.js';
 import { evaluateWho } from './who.js';
 import { compact, countBy, minBy, partition, sortBy, sumBy, uniq } from '../utils/collections.js';
-import { poseOf } from '../world/lookup.js';
+import { isFallen, poseOf } from '../world/lookup.js';
 import { distance } from '../world/vec.js';
+import { healthWords, Wording } from '../perception/stringifiers.js';
 
 /** How many others each roster row says its units see: the nearest. */
 const SEEN_PER_UNIT = 3;
@@ -45,26 +46,26 @@ export type CollectiveJSON = ArcRunnerJSON & {
 };
 
 /** What a collective's constructor hands its director: the director's only way into its private fields. */
-export type CollectiveFields<TCtx> = RunnerFields<TCtx> & {
+export type CollectiveFields<TEntity> = RunnerFields<TEntity> & {
 	/** Its characters, in order. */
-	setCharacters(characters:Character<TCtx>[]):void;
+	setCharacters(characters:Character<TEntity>[]):void;
 	/** The commander left: drop the post, stop the thought it was the voice for, and tell the host. */
-	vacate(character:Character<TCtx>):void;
+	vacate(character:Character<TEntity>):void;
 	/** Keep `law` itself, not a copy, so an arc it started still counts as its own after a transfer. */
 	keepLaw(law:Law):boolean;
 	/**
 	 * The laws that may reach `member`: the collective's own (when `matches` says their `who` names it), then its
 	 * own `member.name` laws. Ranks follow that order, so the collective's own laws outrank a member's.
 	 */
-	lawHandlersFor(member:Character<TCtx>, matches:(law:Law)=>boolean):ArcHandler[];
+	lawHandlersFor(member:Character<TEntity>, matches:(law:Law)=>boolean):ArcHandler[];
 	/** `step`, which its commander cannot run, run by one of its units ({@link Collective.handToUnit}). */
 	handToUnit(step:Step, signal?:AbortSignal):Promise<ArcResult> | undefined;
 };
 
-export type CollectiveOptions<TCtx = unknown> = RunnerOptions<TCtx> & {
+export type CollectiveOptions<TEntity = unknown> = RunnerOptions<TEntity> & {
 	/** The director it is in: its world, its runners, and what its features say of the roster. */
-	director:ArcDirector<TCtx>;
-	mind?:Mind<TCtx>;
+	director:ArcDirector<TEntity>;
+	mind?:Mind<TEntity>;
 };
 
 /**
@@ -72,27 +73,27 @@ export type CollectiveOptions<TCtx = unknown> = RunnerOptions<TCtx> & {
  * none (a hive). Its own laws reach its characters by `who`; a character's own law lives here as
  * `Tom.flee` and reaches only Tom.
  */
-export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
-	public readonly mind:Mind<TCtx>;
+export class Collective<TEntity = unknown> extends ArcRunner<TEntity> {
+	public readonly mind:Mind<TEntity>;
 	/** Most units one `command` may address at once. Unset to allow command to address all units. */
 	public maxUnitsPerCommand?:number;
 	/** What a character of it reads while it thinks for itself (`CollectiveSpec.sharing`). */
 	public sharing = MemorySharing.PerCharacter;
 	/** What one that leaves it for good keeps of what it did not witness (`CollectiveSpec.leaverKeepsMemory`). */
-	public leaverKeepsMemory?:CollectiveSpec<TCtx>['leaverKeepsMemory'];
+	public leaverKeepsMemory?:CollectiveSpec<TEntity>['leaverKeepsMemory'];
 	/** Which of its units runs a step it cannot run itself (`CollectiveSpec.pickUnit`). */
-	public pickUnit?:CollectiveSpec<TCtx>['pickUnit'];
-	private _characters:Character<TCtx>[] = [];
-	private _commander:Character<TCtx> | undefined;
+	public pickUnit?:CollectiveSpec<TEntity>['pickUnit'];
+	private _characters:Character<TEntity>[] = [];
+	private _commander:Character<TEntity> | undefined;
 	/** The characters each was last issued a program with. */
-	private readonly _squads = new WeakMap<Character<TCtx>, readonly string[]>();
+	private readonly _squads = new WeakMap<Character<TEntity>, readonly string[]>();
 	/** The group each character is in: the name of the last order that sent it with others, also a tag of it. */
-	private readonly _groupOf = new Map<Character<TCtx>, string>();
-	private readonly _director:ArcDirector<TCtx>;
+	private readonly _groupOf = new Map<Character<TEntity>, string>();
+	private readonly _director:ArcDirector<TEntity>;
 
-	constructor(opts:CollectiveOptions<TCtx>) {
+	constructor(opts:CollectiveOptions<TEntity>) {
 		super({ ...opts, defaultLawWho: opts.defaultLawWho ?? 'units' });
-		this.mind = opts.mind ?? new Mind<TCtx>();
+		this.mind = opts.mind ?? new Mind<TEntity>();
 		this._director = opts.director;
 		hand(this, {
 			setCharacters: (characters) => {
@@ -102,28 +103,28 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 			keepLaw: (law) => this.keepLaw(law),
 			lawHandlersFor: (member, matches) => this.lawHandlersFor(member, matches),
 			handToUnit: (step, signal) => this.handToUnit(step, signal),
-		} satisfies Omit<CollectiveFields<TCtx>, keyof RunnerFields<TCtx>>);
+		} satisfies Omit<CollectiveFields<TEntity>, keyof RunnerFields<TEntity>>);
 	}
 
-	public get characters():readonly Character<TCtx>[] {
+	public get characters():readonly Character<TEntity>[] {
 		return this._characters;
 	}
 
 	/** Its characters still standing: `units`, the roster and the programs leave out the fallen. */
-	public get standing():readonly Character<TCtx>[] {
-		return this._characters.filter((c) => !this._director.world?.hasFallen?.(c.id));
+	public get standing():readonly Character<TEntity>[] {
+		return this._characters.filter((c) => !isFallen(this._director.world, c.id));
 	}
 
-	public character(id:string):Character<TCtx> | undefined {
+	public character(id:string):Character<TEntity> | undefined {
 		return this._characters.find((c) => c.id === id);
 	}
 
 	/** The character the mind acts through, or undefined when it has none. */
-	public get commander():Character<TCtx> | undefined {
+	public get commander():Character<TEntity> | undefined {
 		return this._commander;
 	}
 
-	public set commander(character:Character<TCtx> | undefined) {
+	public set commander(character:Character<TEntity> | undefined) {
 		if (character === undefined) {
 			if (this._commander) {
 				this.vacate(this._commander);
@@ -139,12 +140,12 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** The commander, or the collective itself while it has none: whom its mind speaks as, by identity and pinned memories. */
-	public get voice():ArcRunner<TCtx> {
+	public get voice():ArcRunner<TEntity> {
 		return this._commander ?? this;
 	}
 
 	/** Its mind thinks for itself. */
-	public get owner():ArcRunner<TCtx> {
+	public get owner():ArcRunner<TEntity> {
 		return this;
 	}
 
@@ -174,7 +175,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** Whether `character` takes orders from its mind: not its commander, nor one thinking for itself for now. */
-	private takesOrders(character:Character<TCtx>):boolean {
+	private takesOrders(character:Character<TEntity>):boolean {
 		return character !== this._commander && !character.thinksForItself;
 	}
 
@@ -239,7 +240,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * The default {@link pickUnit}: of `able`, those idle if any, then the nearest to where the first of the step's `id` args
 	 * that stands anywhere stands, then the first on its roster.
 	 */
-	private nearestIdle(step:Step, able:readonly Character<TCtx>[]):Character<TCtx> | undefined {
+	private nearestIdle(step:Step, able:readonly Character<TEntity>[]):Character<TEntity> | undefined {
 		const idle = able.filter((c) => !c.busy);
 		const pool = idle.length > 0 ? idle : able;
 		const world = this._director.world;
@@ -264,7 +265,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** A new character, in this collective: `character(id)` then. Its kit is its spec's, or the director's default. */
-	public addCharacter(id:string, spec:CharacterSpec<TCtx> = {}):this {
+	public addCharacter(id:string, spec:CharacterSpec<TEntity> = {}):this {
 		internalsOf(this._director).runners.addTo(id, spec, this);
 		return this;
 	}
@@ -279,7 +280,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** The commander left: drop the post, stop the thought it was the voice for, and tell the host. */
-	private vacate(character:Character<TCtx>):void {
+	private vacate(character:Character<TEntity>):void {
 		if (this._commander !== character) {
 			return;
 		}
@@ -298,7 +299,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		return group === '' || this.character(group) !== undefined;
 	}
 
-	private lawHandlersFor(member:Character<TCtx>, matches:(law:Law)=>boolean):ArcHandler[] {
+	private lawHandlersFor(member:Character<TEntity>, matches:(law:Law)=>boolean):ArcHandler[] {
 		const out:ArcHandler[] = [];
 		this.laws
 			.filter((law) => [ '', member.id ].includes(lawGroup(law.name)))
@@ -310,7 +311,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		return out;
 	}
 
-	public tagCharacters(characters:readonly Character<TCtx>[], short:string):void {
+	public tagCharacters(characters:readonly Character<TEntity>[], short:string):void {
 		const stored = squadTag(this.id, short);
 		for (const character of characters) {
 			if (!character.tags.includes(stored)) {
@@ -319,7 +320,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		}
 	}
 
-	public untagCharacters(characters:readonly Character<TCtx>[], short:string):void {
+	public untagCharacters(characters:readonly Character<TEntity>[], short:string):void {
 		const stored = squadTag(this.id, short);
 		for (const character of characters) {
 			character.tags = character.tags.filter((t) => t !== stored);
@@ -340,7 +341,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * group: called `group`, else what {@link groupFor} names them, and tagged so; one sent alone leaves its group.
 	 * The group's name, if they are one.
 	 */
-	public override command(characters:readonly Character<TCtx>[], arc:Arc, group?:string, append = false):string | undefined {
+	public override command(characters:readonly Character<TEntity>[], arc:Arc, group?:string, append = false):string | undefined {
 		const troops = characters.filter((character) => this.takesOrders(character));
 		const squad = troops.map((character) => character.id);
 		const name = troops.length >= 2 ? this.groupFor(troops, group?.trim() || undefined) : undefined;
@@ -351,25 +352,25 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** `character` takes `arc` as its program, in group `name` or out of any, issued with `squad`: how these orders end. */
-	private send(character:Character<TCtx>, arc:Arc, name:string | undefined, squad:readonly string[], append:boolean):Promise<ArcResult> {
+	private send(character:Character<TEntity>, arc:Arc, name:string | undefined, squad:readonly string[], append:boolean):Promise<ArcResult> {
 		this.joinGroup(character, name);
 		this._squads.set(character, squad);
 		return character.obey(arc, append);
 	}
 
 	/** Its characters but the commander take its orders. */
-	public override canCommand(character:Character<TCtx>):boolean {
+	public override canCommand(character:Character<TEntity>):boolean {
 		return this.character(character.id) === character && character !== this._commander;
 	}
 
 	/** The one of its characters `id` names, if it takes its orders. */
-	public override getFollower(id:string):Character<TCtx> | undefined {
+	public override getFollower(id:string):Character<TEntity> | undefined {
 		const character = this.character(id);
 		return character && this.canCommand(character) ? character : undefined;
 	}
 
 	/** Its characters still standing but the commander: its `units`. */
-	public override getFollowers():readonly Character<TCtx>[] {
+	public override getFollowers():readonly Character<TEntity>[] {
 		return this.standing.filter((character) => this.canCommand(character));
 	}
 
@@ -378,7 +379,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * they take most of it (two or more left behind are then split off from it, one left loses its name), or a split
 	 * off from it if they take less (`Raiders2`); else the first free letter.
 	 */
-	private groupFor(troops:readonly Character<TCtx>[], named?:string):string {
+	private groupFor(troops:readonly Character<TEntity>[], named?:string):string {
 		if (named) {
 			return named;
 		}
@@ -419,7 +420,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** `character` moves to group `name`, or out of any: its tag goes with it. */
-	private joinGroup(character:Character<TCtx>, name:string | undefined):void {
+	private joinGroup(character:Character<TEntity>, name:string | undefined):void {
 		const was = this._groupOf.get(character);
 		if (was === name) {
 			return;
@@ -438,13 +439,13 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * The characters `character` was last issued a program with that are still here, itself among them; else every
 	 * character of the collective, so a law reaching each unit on its own (`spread_out`) still lines them all up.
 	 */
-	public squadOf(character:Character<TCtx>):string[] {
+	public squadOf(character:Character<TEntity>):string[] {
 		const squad = (this._squads.get(character) ?? []).filter((id) => this.character(id));
 		return squad.includes(character.id) ? squad : this._characters.map((c) => c.id);
 	}
 
 	/** The roster, the laws, and the programs the characters run, for the mind's prompt. */
-	public promptSection(mind:Mind<TCtx>):string {
+	public promptSection(mind:Mind<TEntity>):string {
 		const parts:string[] = [];
 		const status = internalsOf(this._director).features.map((feature) => feature.rosterStatus(this)).find(Boolean);
 		if (status) {
@@ -487,7 +488,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 		}
 		// Its laws above hold for all its characters; the programs here and below are its orders', which one thinking for
 		// itself does not take. One on its routine shows only in its roster row, as what it is doing.
-		const ordered = (character:Character<TCtx>):boolean => this.takesOrders(character) && !character.isOnRoutine;
+		const ordered = (character:Character<TEntity>):boolean => this.takesOrders(character) && !character.isOnRoutine;
 		const records = this.standing
 			.filter((character) => ordered(character) && character.busy && character.arc && !character.record.empty)
 			.map((character) => `- ${mind.nameOf(character.id)}: ${character.record.toString((id) => mind.nameOf(id))}`);
@@ -504,7 +505,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** By law name, who runs it now and at what step: `for Tom: flee(Wolf)`, for the Laws section. */
-	private lawsRunning(programs:readonly UnitProgram<TCtx>[], mind:Mind<TCtx>):Map<string, string> {
+	private lawsRunning(programs:readonly UnitProgram<TEntity>[], mind:Mind<TEntity>):Map<string, string> {
 		const by = new Map<string, Map<string, string[]>>();
 		for (const { name, state } of programs) {
 			if (state.law) {
@@ -521,8 +522,8 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * group, or the one unit), each step a unit is on marked with who is there, like threads in a debugger, a step a
 	 * reaction holds marked apart, and how it ended for each that finished.
 	 */
-	private programFiles(programs:readonly UnitProgram<TCtx>[], mind:Mind<TCtx>):ProgramFile[] {
-		const files = new Map<string, ProgramDraft<TCtx>>();
+	private programFiles(programs:readonly UnitProgram<TEntity>[], mind:Mind<TEntity>):ProgramFile[] {
+		const files = new Map<string, ProgramDraft<TEntity>>();
 		for (const unit of programs) {
 			const { character, state } = unit;
 			const lines = mind.programLines(state.arc, undefined, character.verbs).lines;
@@ -539,9 +540,9 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 			}
 			files.set(key, file);
 		}
-		const health = (unit:UnitProgram<TCtx>):string => {
+		const health = (unit:UnitProgram<TEntity>):string => {
 			const h = internalsOf(this._director).watches.healthOf(unit.character.id);
-			return h ? ` ${h.hp}/${h.maxHP} hp` : '';
+			return h ? healthWords({ id: unit.character.id, point: [], tags: [], ...h }, internalsOf(this._director).watches.stringifiers.details, Wording.Roster) : '';
 		};
 		return [...files.values()].map(({ name, lines, units, on }) => {
 			const [running, ended] = partition(units, (unit) => unit.state.running);
@@ -586,7 +587,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** What one of its characters is at now, for its roster row: its step in that verb's words (`protecting Dawn`), waiting, or idle. */
-	private activityOf(character:Character<TCtx>, mind:Mind<TCtx>):string {
+	private activityOf(character:Character<TEntity>, mind:Mind<TEntity>):string {
 		if (character.verb && character.lastStep) {
 			return character.verb === 'wait' ? 'waiting' : stepDoing(character.lastStep, this.verbs, (id) => mind.nameOf(id) || id);
 		}
@@ -597,7 +598,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * How its last step went, for its roster row: `shoot failed: no target`, `protect ok`. None once its program has
 	 * ended: its program file says how, once.
 	 */
-	private lastOf(character:Character<TCtx>):string {
+	private lastOf(character:Character<TEntity>):string {
 		const last = character.lastResult;
 		if (!last?.verb || last.status === 'stopped' || character.programState()?.running === false) {
 			return '';
@@ -610,8 +611,8 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	 * and one for each character on its own: name, kind, health, what it is at, how its last step went, who it sees,
 	 * and what it can do.
 	 */
-	private rosterRows(standing:readonly Character<TCtx>[], mind:Mind<TCtx>):string[][] {
-		const groups = new Map<string, Character<TCtx>[]>();
+	private rosterRows(standing:readonly Character<TEntity>[], mind:Mind<TEntity>):string[][] {
+		const groups = new Map<string, Character<TEntity>[]>();
 		for (const character of standing) {
 			const name = this.takesOrders(character) ? this._groupOf.get(character) : undefined;
 			if (name !== undefined) {
@@ -637,7 +638,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** The roster row of `members`, one character or a group, under `title`. */
-	private groupRow(title:string, members:readonly Character<TCtx>[], mind:Mind<TCtx>):string[] {
+	private groupRow(title:string, members:readonly Character<TEntity>[], mind:Mind<TEntity>):string[] {
 		const you = members.includes(this._commander!);
 		// Its kind is its tags, but for the group it is in: that is the row's name.
 		const kinds = tally(members.map((c) => shortTags(this.id, c.tags).filter((t) => t !== this._groupOf.get(c)).join(', ') || 'unit'));
@@ -666,7 +667,7 @@ export class Collective<TCtx = unknown> extends ArcRunner<TCtx> {
 	}
 
 	/** What `character` can do that the collective's own kit cannot, and what of that kit it cannot do: its roster line. */
-	private verbsOf(character:Character<TCtx>):{ own:string[]; lacks:string[] } {
+	private verbsOf(character:Character<TEntity>):{ own:string[]; lacks:string[] } {
 		const active = character.activeVerbs();
 		const kit = this.refreshKit().verbs;
 		return {
@@ -715,7 +716,7 @@ function endingText({ how, why }:Ending, who?:string):string {
 }
 
 /** One of its characters, by the name its mind knows it by, and the program it runs or ran. */
-type UnitProgram<TCtx> = { character:Character<TCtx>; name:string; state:ProgramState };
+type UnitProgram<TEntity> = { character:Character<TEntity>; name:string; state:ProgramState };
 
 /** One group's program, or one unit's, as the roster gathers it: who runs it, its lines, and where each is in it. */
-type ProgramDraft<TCtx> = { name:string; lines:string[]; units:UnitProgram<TCtx>[]; on:{ line:number; name:string; seconds:number; held?:string }[] };
+type ProgramDraft<TEntity> = { name:string; lines:string[]; units:UnitProgram<TEntity>[]; on:{ line:number; name:string; seconds:number; held?:string }[] };

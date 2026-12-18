@@ -6,7 +6,7 @@ import type { ChunkFile } from '../world/decode-glyph-chunk';
 import type { CameraLook, NPCSpawnDef, RoomDef } from '../world/spawn';
 import type { OutskirtHeights, Surface } from '../kit/land/land';
 import type { GameHost } from '../director/adapter';
-import type { CharacterCtx, SceneHooks } from '../director/game-types';
+import type { SceneHooks } from '../director/game-types';
 import type { PlayerMode } from '../prefs';
 import type { RevealTimbre } from '../audio/menu';
 
@@ -14,7 +14,7 @@ import type { RevealTimbre } from '../audio/menu';
  * One character of a scene, declared once: its mind's spec, its `body` (how and where it spawns), and `of`, the
  * collective it is a unit of. Without `of` it has a mind of its own.
  */
-export interface SceneCharacter extends CharacterSpec<CharacterCtx> {
+export interface SceneCharacter extends CharacterSpec<GameObject> {
 	/** Its ID: its body's, and the key of its spec. */
 	id:string;
 	body:Omit<NPCSpawnDef, 'id'>;
@@ -39,7 +39,7 @@ export function bodyOf(member:SceneCharacter):NPCSpawnDef {
 }
 
 /** The specs the director gets from `characters`, by ID: the units of collective `of`, or without it, the minds of their own; each with `extra` over it. */
-export function mindsOf(characters:SceneCharacters, of?:string, extra:CharacterSpec<CharacterCtx> = {}):{ [name:string]:CharacterSpec<CharacterCtx> } {
+export function mindsOf(characters:SceneCharacters, of?:string, extra:CharacterSpec<GameObject> = {}):{ [name:string]:CharacterSpec<GameObject> } {
 	return Object.fromEntries(characters.filter((member) => member.of === of).map(({ id, body, of: unitOf, ...spec }) => [id, { ...spec, ...extra }]));
 }
 
@@ -153,5 +153,5 @@ export type Scene = {
 	/** What the host calls as the scene runs. */
 	hooks?:SceneHooks<GameHost>;
 	/** The scene's verbs, doctrine and collectives, onto a director the host has configured with the characters' own minds. */
-	direct:(host:GameHost, director:ArcDirector<CharacterCtx, GameObject>)=>ArcDirector<CharacterCtx, GameObject>;
+	direct:(host:GameHost, director:ArcDirector<GameObject>)=>ArcDirector<GameObject>;
 };

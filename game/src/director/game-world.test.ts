@@ -11,11 +11,9 @@ import { getDef } from '../items/defs';
 import { instantiateDef } from '../items/instance';
 import { itemMatchesName, listCarried, tryInsert } from '../items/inventory';
 import type { GameHost } from './adapter';
-import type { CharacterCtx } from './game-types';
 import { Interior } from '../kit/houses/interior';
 import { gameWorld } from './game-world';
 import { doTransfer, setItemState, transferRefusal } from './items';
-import { kernelsOf } from './kernels';
 
 function body(world:DemoWorld, id:string, x:number):GameObject {
 	const go = new GameObject(id, 'Person');
@@ -38,24 +36,18 @@ test('a marketplace thief steals what it sees in reach on someone, by the librar
 	const host = { world, hooks: { allowTheft: false } } as unknown as GameHost;
 	const geography = gameWorld(host);
 	assert.equal(geography.transfers!.canPickUp!(thief, 'Apple', bram), undefined, 'no rule of the game\'s on picking pockets');
-	const ctxOf = (id:string):CharacterCtx | undefined => {
-		const go = world.findNamed(id);
-		return go && { world, character: go, npc: go.getComponent(NPCInput)! };
-	};
-	const director = new ArcDirector<CharacterCtx, GameObject>()
+	const director = new ArcDirector<GameObject>()
 		.withVerbs((v) => v.addStock())
 		.withWorld(geography)
 		.withStealing()
-		.withContext(ctxOf)
-		.withKernels((ctx) => kernelsOf(world, ctx.character))
-		.withSight({ look: (ctx) => ({
+		.withSight({ look: (body) => ({
 			self: { id: 'Thief', point: [0, 0] },
-			objects: ctx.character === thief ? [{ id: 'Bram', point: [1, 0], tags: ['character'] }] : [],
+			objects: body === thief ? [{ id: 'Bram', point: [1, 0], tags: ['character'] }] : [],
 		}) })
 		.addCharacter('Thief', { kit: { verbs: ['steal'] } })
 		.addCharacter('Bram', { kit: { verbs: ['wait'] } });
 	director.tick(0);
-	const seen = director.getSight()!.seenBy(ctxOf('Thief')!)!.objects[0];
+	const seen = director.getSight()!.seenBy(thief)!.objects[0];
 	assert.deepEqual(seen.carrying?.map((row) => row.type), ['Apple'], 'a thief sees what Bram carries');
 	let done:ArcResult | undefined;
 	void director.character('Thief')!.perform({ verb: 'steal', args: { item: 'Apple', from: 'Bram' } }).then((r) => {

@@ -45,14 +45,11 @@ export {
 	FORGETFULNESS, MAX_EPISODIC, MemoryPool, MemorySharing, MemoryStore, recallChance, FORGOTTEN, type MemoryCategory, type MemoryDraft, type MemoryHolding, type MemoryJSON, type MemoryRecord, type Meaning, type RestsOn,
 } from './memory/store.js';
 
-export type {
-	DescribeCtx, SightOpts, LodCtx, LodLayer, RelationshipHit, RelationshipStringifier, SightClause, StringifyCtx,
-} from './perception/perception-types.js';
+export type { SightOpts, SightClause, Grouper, GrouperCtx, SeenGroup } from './perception/perception-types.js';
+export { Grouping, Relation } from './perception/perception-types.js';
 export { defaultLandmarkTier, groundAndFigure } from './perception/ground.js';
-export { bareName, builtinLodLayers } from './perception/lod.js';
-export {
-	attachmentStringifier, basicPluralize, builtinStringifiers, proximityPairStringifier, tagCrowdStringifier,
-} from './perception/stringifiers.js';
+export { bareName } from './perception/lod.js';
+export { basicPluralize, crowdsOf, DETAILS, GROUPERS, RELATIONS, Wording, type Detail, type DetailWords } from './perception/stringifiers.js';
 export { formatSight, bearingOf, sightingOf, DEFAULT_SIGHT, DEFAULT_SIGHT_RANGE, sightClarityAt, type SightField, type SightRange } from './perception/sight.js';
 export { AUDIBLE, DEFAULT_HEARING, LOUD, loudnessFor, type SoundListener, type SoundSource } from './perception/hearing.js';
 export { formatInventory, InventoryFeature, itemText, rowsOf } from './perception/carrying.js';
@@ -91,8 +88,8 @@ export {
 
 export {
 	evaluate, parse, dummyEntity, watchScore, ExprError, ScoldReason, DEFAULT_TRUE_SCORE, type Catalog, type EvalResult,
-	type StringifierKind, type Stringifiers,
 } from './expr/index.js';
+export type { Stringifiers } from './perception/stringifiers.js';
 export {
 	PriorityMindQueue, SimpleMindQueue, type PriorityMindQueueOpts, type SimpleMindQueueOpts, type ThoughtRow,
 	type MayThink, type MindQueue, type MindQueueOpts,
@@ -151,7 +148,7 @@ export { SkillsFeature, type Skill } from './mind/SkillsFeature.js';
 export { TalkFeature, type SpokenLabel, type TalkOptions } from './mind/TalkFeature.js';
 export { OffersFeature } from './world/OffersFeature.js';
 export { WorldVerbsFeature, type WorldVerbsOptions } from './world/WorldVerbsFeature.js';
-export { StealingFeature, STEAL_VERB_DEF } from './world/StealingFeature.js';
+export { StealingFeature, STEAL_VERB_DEF, type StealingOptions } from './world/StealingFeature.js';
 export { Verbs } from './director/Verbs.js';
 export { Registry } from './director/Registry.js';
 export { search, searchTool, type SearchCandidate, type SearchMove, type SearchResult, type SearchSpec } from './search/search.js';
@@ -166,7 +163,7 @@ export { ModelSlots, URGENT, type LeaseClaim, type ModelChat, type ModelRun } fr
 export { TokenRatio } from './inference/TokenRatio.js';
 export { emptyInferClock } from './director/director-types.js';
 export type {
-	ArcRunnerOptions, ArcRunnerSpec, Condition, Duration, InferClock, KernelSource, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
+	ArcRunnerOptions, ArcRunnerSpec, Condition, Duration, InferClock, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
 } from './director/director-types.js';
 
 export type { CrowdSettings, MoveOpts, ServingSpot } from './world/mover.js';

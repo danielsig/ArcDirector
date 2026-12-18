@@ -11,13 +11,11 @@ import type { SystemOne } from '../inference/system-one.js';
 import { EmoteKind, type EmoteArgs, type EmoteCall, type EmoteDef, type EmotesOptions } from './emote-types.js';
 import { showNamingText } from './text-with-ids.js';
 
-type Ctx = { id:string };
-
-type Play = (call:EmoteCall<Ctx>, args:EmoteArgs)=>number;
+type Play = (call:EmoteCall<string>, args:EmoteArgs)=>number;
 
 /** A move of 3 seconds, a pose without end and a wait for a partner, `told` as they are shown. */
-function plays(told:string[]):{ move:Play; pose:Play; invite:(call:EmoteCall<Ctx>)=>void } {
-	const tell = ({ character, action, isResumed }:EmoteCall<Ctx>, args:EmoteArgs):void => {
+function plays(told:string[]):{ move:Play; pose:Play; invite:(call:EmoteCall<string>)=>void } {
+	const tell = ({ character, action, isResumed }:EmoteCall<string>, args:EmoteArgs):void => {
 		told.push([character.id, action, ...Object.values(args), ...isResumed ? ['resumed'] : []].join(' '));
 	};
 	return {
@@ -35,7 +33,7 @@ function plays(told:string[]):{ move:Play; pose:Play; invite:(call:EmoteCall<Ctx
 	};
 }
 
-function emotesOf(told:string[], getSpot?:()=>Pose | undefined):{ [emote:string]:EmoteDef<Ctx> } {
+function emotesOf(told:string[], getSpot?:()=>Pose | undefined):{ [emote:string]:EmoteDef<string> } {
 	const { move, pose, invite } = plays(told);
 	return {
 		nod: { seen: 'nodding', part: 'head', play: move },
@@ -48,8 +46,8 @@ function emotesOf(told:string[], getSpot?:()=>Pose | undefined):{ [emote:string]
 	};
 }
 
-interface Staging extends Partial<Omit<EmotesOptions<Ctx>, 'emotes'>> {
-	emotes?:(told:string[])=>{ [emote:string]:EmoteDef<Ctx> };
+interface Staging extends Partial<Omit<EmotesOptions<string>, 'emotes'>> {
+	emotes?:(told:string[])=>{ [emote:string]:EmoteDef<string> };
 	getSpot?:()=>Pose | undefined;
 	/** Ann's System One. */
 	pick?:SystemOne['pick'];
@@ -57,7 +55,7 @@ interface Staging extends Partial<Omit<EmotesOptions<Ctx>, 'emotes'>> {
 
 /** A page where bodies are where they are steered at once: Bram at the origin, Ann 5 north, Wall 10 east; what the host showed and stopped, in order. */
 async function staged({ emotes, pick, getSpot, ...options }:Staging = {}, saved?:DirectorJSON):Promise<{
-	director:ArcDirector<Ctx, string>;
+	director:ArcDirector<string>;
 	told:string[];
 	at:Map<string, Vec>;
 	run:(id:string, arc:string)=>{ result?:ArcResult };
@@ -65,12 +63,10 @@ async function staged({ emotes, pick, getSpot, ...options }:Staging = {}, saved?
 }> {
 	const told:string[] = [];
 	const at = new Map<string, Vec>([['Bram', [0, 0]], ['Ann', [0, 5]], ['Wall', [10, 0]]]);
-	const director = new ArcDirector<Ctx, string>()
+	const director = new ArcDirector<string>()
 		.addFake()
 		.withIntervals({ watch: 0, think: 0 })
 		.withDefaultKit({ verbs: ['go_to', 'wait', 'emote', 'say'] })
-		.withContext((id) => ({ id }))
-		.withKernels(({ id }) => ({ me: dummyEntity(id), others: ['Bram', 'Ann'].filter((o) => o !== id).map((o) => dummyEntity(o)), items: [] }))
 		.withVerbs((v) => v.addStock())
 		.withWorld({
 			find: (id) => (at.has(id) ? id : undefined),
@@ -87,7 +83,7 @@ async function staged({ emotes, pick, getSpot, ...options }:Staging = {}, saved?
 			},
 			transfers: { transfer: () => () => undefined },
 		})
-		.withSight({ look: ({ id }) => ({ self: { id, point: at.get(id)! }, objects: ['Bram', 'Ann'].filter((o) => o !== id).map((o) => ({ id: o, point: at.get(o)!, tags: ['character'] })) }) })
+		.withSight({ look: (id) => ({ self: { id, point: at.get(id)! }, objects: ['Bram', 'Ann'].filter((o) => o !== id).map((o) => ({ id: o, point: at.get(o)!, tags: ['character'] })) }) })
 		.withEmotes({
 			emotes: { ...emotesOf(told, getSpot), ...emotes?.(told) },
 			stop: (character, part) => told.push(`${character.id} no ${part}`),
@@ -121,7 +117,7 @@ async function staged({ emotes, pick, getSpot, ...options }:Staging = {}, saved?
 }
 
 /** What `id` is seen doing, in the names `name` gives. */
-function doing(director:ArcDirector<Ctx, string>, id:string, name:(id:string)=>string = (of) => of):readonly string[] {
+function doing(director:ArcDirector<string>, id:string, name:(id:string)=>string = (of) => of):readonly string[] {
 	return director.getEmotes()!.doing(id, name);
 }
 
@@ -212,7 +208,7 @@ describe('EmotesFeature', () => {
 
 	it('has the partner answer with an emote of its own, each told what the other chose', async () => {
 		const seen:string[] = [];
-		const half = (seenTo:string, answer:string):EmoteDef<Ctx> => ({
+		const half = (seenTo:string, answer:string):EmoteDef<string> => ({
 			kind: EmoteKind.With, seenTo, invites: 'reaching for {target}', answer, args: { how: ['gently', 'high'] },
 			play: ({ character, action, partnerArgs }, { how }) => {
 				seen.push([character.id, action, how ?? '-', partnerArgs?.how ?? '-'].join(' '));
@@ -301,7 +297,7 @@ describe('EmotesFeature', () => {
 
 	it('has the target\'s System One pick of several reactions, told who does what; with none, one at random', async () => {
 		const asked:{ goal:string; criteria:{ [criterion:string]:string } }[] = [];
-		const greet = (log:string[]):{ [emote:string]:EmoteDef<Ctx> } => ({ wave: { kind: EmoteKind.Toward, seen: 'waving', seenTo: 'waving to {target}', reactions: ['nod', 'bow', 'none'], play: plays(log).move } });
+		const greet = (log:string[]):{ [emote:string]:EmoteDef<string> } => ({ wave: { kind: EmoteKind.Toward, seen: 'waving', seenTo: 'waving to {target}', reactions: ['nod', 'bow', 'none'], play: plays(log).move } });
 		const decided = await staged({ emotes: greet, pick: async (state, goal, criteria) => {
 			asked.push({ goal, criteria });
 			return 'bow';
@@ -412,7 +408,8 @@ describe('EmotesFeature', () => {
 	});
 
 	it('is shown by the characters a collective commands', async () => {
-		const { director, tick } = await staged();
+		const { director, at, tick } = await staged();
+		at.set('Cy', [5, 5]).set('Dee', [5, 0]);
 		director.addCollective('Hive', { mind: {}, characters: { Cy: { kit: { verbs: ['emote'] } }, Dee: { kit: { verbs: ['emote'] } } } });
 		const hive = director.collective('Hive')!;
 		hive.command([...hive.characters], parseArc('emote(cross_arms)', hive.characters[0]!.activeVerbs()));

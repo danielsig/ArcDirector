@@ -14,7 +14,7 @@ describe('JudgeCase', () => {
 		const director = await new ArcDirector<{ id:string }>()
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Keeper', { mind: { precedence: 3 } })
 			.addGamemaster('Warden', {})
 			.connect();
@@ -35,7 +35,7 @@ describe('JudgeCase', () => {
 		const director = await new ArcDirector<{ id:string }>()
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Keeper', {})
 			.connect();
 		const requests:ChatRequest[] = [];
@@ -56,7 +56,7 @@ describe('JudgeCase', () => {
 		const director = await new ArcDirector<{ id:string }>()
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Keeper', {})
 			.connect();
 		const requests:ChatRequest[] = [];
@@ -81,13 +81,13 @@ describe('JudgeCase', () => {
 		const director = await new ArcDirector<{ id:string }>()
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Keeper', {})
 			.connect();
 		const replies = ['{"steps":[{"verb":"look","from":"west"}]}', '{"steps":[{"verb":"look"},{"verb":"approve"}]}'];
 		const run:ModelRun = (priority, work) => work(() => Promise.resolve({ content: replies.shift()!, toolCalls: [] }));
 		const called:unknown[] = [];
-		const look = { description: 'A look.', parameters: { type: 'object', properties: { from: { type: 'string' } } }, handler: (ctx:unknown, args:unknown) => {
+		const look = { description: 'A look.', parameters: { type: 'object', properties: { from: { type: 'string' } } }, handler: (body:unknown, args:unknown) => {
 			called.push(args);
 			return 'seen';
 		} };

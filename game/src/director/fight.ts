@@ -1,7 +1,7 @@
 import { distanceXZ, type GameObject, type XZ } from '@arc-director/kindling';
 import { shortTag, type Collective, type SeenName } from 'arc-director';
 import { minBy, sortBy } from 'arc-director/utils';
-import type { GameHost, CharacterCtx } from './adapter';
+import type { GameHost } from './adapter';
 import { Guard, HumanBody, Vitals, Weakness, idOf } from '../engine/components';
 import { enclosureAt, Interior } from '../kit/houses/interior';
 import { isLiving } from './names';
@@ -198,7 +198,7 @@ export function formatFightRules():string {
 }
 
 /** The party a living character fights for: its collective. */
-export function fightParty(host:GameHost, character:GameObject):Collective<CharacterCtx> | undefined {
+export function fightParty(host:GameHost, character:GameObject):Collective<GameObject> | undefined {
 	return isLiving(character) ? host.arc?.character(idOf(character))?.collective ?? undefined : undefined;
 }
 
@@ -254,7 +254,7 @@ export function allies(host:GameHost, character:GameObject):GameObject[] {
 }
 
 /** Naming policy: a rival is `Enemy<Role>`, never its given name. Reads only the tags from {@link fightExprTags}. */
-export const seenInFight:SeenName<CharacterCtx> = (observer, target) => {
+export const seenInFight:SeenName<GameObject> = (observer, target) => {
 	const enemy = target.tags?.includes('enemy');
 	const role = enemy && FIGHT_ROLES.find((r) => target.tags?.includes(r));
 	if (role) {
@@ -284,7 +284,7 @@ export function fightTags(host:GameHost, character:GameObject):string[] {
 	return [...frameFightTags.get(character)!.tags];
 }
 
-/** Each character's fight tags for the frame they were worked out in: every observer's kernels ask them of everyone. */
+/** Each character's fight tags for the frame they were worked out in: every observer's watches ask them of everyone. */
 const frameFightTags = new WeakMap<GameObject, { time:number; tags:string[] }>();
 
 function fightTagsNow(host:GameHost, character:GameObject):string[] {
@@ -511,7 +511,7 @@ export function fightExprTags(host:GameHost, observer:GameObject, go:GameObject)
 	return tags;
 }
 
-/** Each fighter's room for the frame it was worked out in: every observer's kernels ask it of everyone, every frame. */
+/** Each fighter's room for the frame it was worked out in: every observer's watches ask it of everyone, every frame. */
 const frameRooms = new WeakMap<GameObject, { time:number; room:GameObject | undefined }>();
 
 /** The room `go` stands in, if any: a room of a larger place, not a building. */

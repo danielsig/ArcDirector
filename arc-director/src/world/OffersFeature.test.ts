@@ -83,14 +83,13 @@ describe('OffersFeature', () => {
 	it('shows a mind its own offers, and the standing offers of those in earshot', async () => {
 		const points:{ [name:string]:Vec } = { Ann: [0, 0], Baker: [5, 0], Far: [30, 0] };
 		const world:HostWorld<string> = { ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] }) } };
-		const director = await new ArcDirector<{ id:string }, string>()
+		const director = await new ArcDirector<string>()
 			.withMind({ arcFormat: 'text' })
 			.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['offer', 'wait'] })
 			.withWorld(world)
 			.withHearing({})
-			.withContext((id) => ({ id }))
 			.addCharacter('Ann', { mind: {}, offers: [{ give: { Egg: 1 }, get: { gold: 1 } }] })
 			.addCharacter('Baker', { offers: [{ give: { Loaf: 1 }, get: { gold: 5 } }] })
 			.addCharacter('Far', { offers: [{ give: { Scarf: 1 }, get: { gold: 9 } }] })

@@ -5,11 +5,8 @@ import * as THREE from 'three';
 import { ArcDirector, ItemBehaviorsFeature, parseArcText, showNamingText } from 'arc-director';
 import { NPCInput } from '../characters/NPCInput';
 import type { GameHost } from '../director/adapter';
-import type { CharacterCtx } from '../director/game-types';
 import { gameWorld } from '../director/game-world';
 import { setItemState } from '../director/items';
-import { kernelsOf } from '../director/kernels';
-import { inventoryOf } from '../director/perception';
 import { HumanBody, idOf, Light, Named, Vitals } from '../engine/components';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import { DemoWorld } from '../engine/demo-world';
@@ -62,13 +59,10 @@ test('a healing draught heals its drinker a sip at a time, half of it gone each,
 	world.add(mira);
 	assert.equal(tryInsert(mira, instantiateDef(getDef('healing_draught'))), true);
 	const host = { world, hooks: {} } as unknown as GameHost;
-	const director = new ArcDirector<CharacterCtx, GameObject>()
+	const director = new ArcDirector<GameObject>()
 		.withVerbs((v) => v.addStock())
 		.withItemBehaviors(draughtBehaviors())
 		.withWorld(gameWorld(host))
-		.withContext(() => ({ world, character: mira, npc: mira.getComponent(NPCInput)! }))
-		.withKernels((ctx) => kernelsOf(world, ctx.character))
-		.withInventory((ctx) => inventoryOf(ctx.character))
 		.addCharacter('Mira', { kit: { verbs: ['use'] } });
 	const sip = async ():Promise<void> => {
 		const done = await director.character('Mira')!.enact(parseArcText(`use(${itemID(getDef('healing_draught'))})`, director.verbs));
@@ -87,7 +81,7 @@ test('a flask that leaks runs dry lying about as well as carried, and is gone on
 	const go = spawnDefAt(world, 'mana_draught', 0, 0, 0, undefined);
 	go.getComponent(Item)!.state = { remaining: 0.5, at: -100 };
 	const type = itemID(getDef('mana_draught'));
-	const director = new ArcDirector<CharacterCtx, GameObject>()
+	const director = new ArcDirector<GameObject>()
 		.withVerbs((v) => v.addStock())
 		.withItemBehaviors({ [type]: { effects: {}, state: { remaining: { start: 1, min: 0, rate: -0.01 } } } })
 		.withWorld(gameWorld({ world, hooks: {} } as unknown as GameHost));

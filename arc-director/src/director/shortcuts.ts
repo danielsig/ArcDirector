@@ -13,7 +13,7 @@ import { withSkills, SkillsFeature } from '../mind/SkillsFeature.js';
 import { withMap, MapFeature } from '../mind/MapFeature.js';
 import { withScreenshot, ScreenshotFeature } from '../mind/ScreenshotFeature.js';
 import { withTalk, TalkFeature } from '../mind/TalkFeature.js';
-import { withInventory, InventoryFeature } from '../perception/carrying.js';
+import { InventoryFeature } from '../perception/carrying.js';
 import { withHearing, HearingFeature } from '../perception/HearingFeature.js';
 import { withSight, SightFeature } from '../perception/SightFeature.js';
 import { withRTS, RTSFeature } from '../rts/RTSFeature.js';
@@ -87,7 +87,6 @@ Object.assign(ArcDirector.prototype, {
 	getRecipes: featureGetter(RecipesFeature),
 	withSight,
 	getSight: featureGetter(SightFeature),
-	withInventory,
 	getInventory: featureGetter(InventoryFeature),
 	withHearing,
 	getHearing: featureGetter(HearingFeature),

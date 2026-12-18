@@ -7,7 +7,7 @@ import type { DemoWorld } from '../../engine/demo-world';
 import { Item } from '../../items/item-components';
 import type { GameHost } from '../../director/adapter';
 import { addHomeVerbs, BODY_VERBS, BUILDING_VERB_INSTRUCTIONS, GAME_VERBS, restVerbs } from '../../director/game-verbs';
-import { withReceived, type CharacterCtx, type SceneGoals } from '../../director/game-types';
+import { withReceived, type SceneGoals } from '../../director/game-types';
 import { glenTheme } from '../../audio/songs';
 import { GLEN_LOOK } from '../../render/look';
 import { lived, type Scene, type SceneCharacter } from '../scene';
@@ -29,8 +29,8 @@ const FOLK:Kit = { verbs: FOLK_VERBS };
 const NEIGHBORS = { Forager: true, BridgeKeeper: true, Angler: true } as const;
 
 /** A goal's test: whoever it is has eaten `defID`. */
-function ate(defID:string):(ctx:CharacterCtx)=>boolean {
-	return ({ character }) => !!character.getComponent(Belly)?.ate.includes(defID);
+function ate(defID:string):(body:GameObject)=>boolean {
+	return (body) => !!body.getComponent(Belly)?.ate.includes(defID);
 }
 
 const FORAGER:SceneCharacter = {
@@ -118,7 +118,7 @@ const BRIDGE_KEEPER:SceneCharacter = {
 	goals: [{
 		text: 'Get gold by charging people a fee for lowering the bridge for them IFF the bridge is raised. Never overcharge. Never lower the bridge unpaid/underpaid. Refund a payment that is too little or too much, or that comes after the bridge is already lowered. A fee that lowered the bridge is yours to keep.',
 		priority: 2,
-		until: ({ world }) => bridgeOpen(world) && bridgeFeePaid(world),
+		until: ({ world }) => !!world && bridgeOpen(world) && bridgeFeePaid(world),
 	}, {
 		text: 'In quiet moments, sit down with a book from your CottageBookshelf.',
 		priority: 1,

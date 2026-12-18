@@ -89,7 +89,7 @@ function joinAlternatives(rules:readonly VerbRequirement[]):VerbRequirement[] {
  * beside them, shown in its prompt; every feature hears of it ({@link Feature.changeMade}), so world-building journals
  * it, takes it back with its undo and sets it again on load.
  */
-export class RequirementsFeature<TCtx = unknown> extends Feature<TCtx> {
+export class RequirementsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _rules:readonly Requirement[] = [];
 	/** The table a gamemaster set, by id, and the rules read from it. */
 	private _set:{ table:TextWithIDs; rules:readonly Requirement[] } = { table: [''], rules: [] };
@@ -110,9 +110,9 @@ export class RequirementsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The first rule of the verb whose args all name what the step does, by id or tag, unmet: its reason in the doer's names. */
-	public override refuses(call:RunnerCall<TCtx>):ArcResult | undefined {
+	public override refuses(call:RunnerCall<TEntity>):ArcResult | undefined {
 		const rules = this.all().filter((r):r is VerbRequirement => isOnVerb(r) && r.verb === call.verb);
-		const catalog = rules.length ? internalsOf(this.director).watches.catalog(call.runner, call.ctx) : undefined;
+		const catalog = rules.length ? internalsOf(this.director).watches.catalog(call.runner, call.body) : undefined;
 		const named = (key:string, want:unknown):boolean => call.args[key] === want
 			|| (!!catalog && catalogEntities(catalog).some((e) => e.id === call.args[key] && needleMatch(e, String(want))));
 		const rule = rules.find((r) => Object.entries(r).every(([key, want]) => FIELDS.has(key) || named(key, want)) && !(catalog && watchIsTrue(r.condition, catalog)));
@@ -127,7 +127,7 @@ export class RequirementsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A gamemaster's table, in its own names, and how to change it, to a mind whose kit has `requirements`. */
-	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		if (!mind.owner.activeVerbs().has(REQUIREMENTS_VERB)) {
 			return undefined;
 		}
@@ -158,12 +158,12 @@ export class RequirementsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** `call`'s table, read into ids from its writer's names as it is kept, so a replay reads it as kept: once set, every feature hears of it. */
-	private setBy(call:RunnerCall<TCtx>):ArcResult {
+	private setBy(call:RunnerCall<TEntity>):ArcResult {
 		const book = call.runner.mind?.persona.names;
 		const written = call.args.table;
 		const table = typeof written === 'string' ? parseTextWithIDs(written, (word) => book?.idOf(word)) : readTextWithIDs(written);
 		call.args.table = table;
-		const catalog = internalsOf(this.director).watches.catalog(call.runner, call.ctx);
+		const catalog = internalsOf(this.director).watches.catalog(call.runner, call.body);
 		return this.reportChange(call, () => this.setTable(table, catalog), { act: 'set the requirements', sets: REQUIREMENTS_VERB });
 	}
 
@@ -211,24 +211,24 @@ export class RequirementsFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The character `entity` is in the world, if it is one. */
-	private characterAt(entity:unknown):Character<TCtx> | undefined {
+	private characterAt(entity:unknown):Character<TEntity> | undefined {
 		const world = this.director.world;
 		return entity === undefined ? undefined : this.director.characters().find((character) => world?.find(character.id) === entity);
 	}
 }
 
 declare module './ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/**
 		 * {@link RequirementsFeature}, after `withVerbs`: the game's rules, on a verb (`{ verb: 'use', item: 'Sushi', condition,
 		 * reason }`) or an item (`{ item: 'Excalibur', condition: 'me is "Player"' }`), and a gamemaster's `requirements` verb.
 		 */
 		withRequirements(rules:readonly Requirement[]):this;
-		getRequirements():RequirementsFeature<TCtx> | undefined;
+		getRequirements():RequirementsFeature<TEntity> | undefined;
 	}
 }
-export function withRequirements<TCtx>(this:ArcDirector<TCtx>, rules:readonly Requirement[]):ArcDirector<TCtx> {
-	this.configureFeature(RequirementsFeature<TCtx>, () => new RequirementsFeature<TCtx>());
-	this.getFeature(RequirementsFeature<TCtx>)!.set(rules);
+export function withRequirements<TEntity>(this:ArcDirector<TEntity>, rules:readonly Requirement[]):ArcDirector<TEntity> {
+	this.configureFeature(RequirementsFeature<TEntity>, () => new RequirementsFeature<TEntity>());
+	this.getFeature(RequirementsFeature<TEntity>)!.set(rules);
 	return this;
 }

@@ -11,16 +11,16 @@ import type { Outcome } from '../world/world-types.js';
  * A director's verbs: the registry every character and collective parses and runs with, and what runs each verb, the
  * host's handler or an alias's arc, with the gate every host verb passes. `withVerbs((v) => v.addStock().add(…))`.
  */
-export class Verbs<TCtx = unknown> extends VerbRegistry {
-	private readonly _handlers = new Map<string, VerbHandler<TCtx>>();
+export class Verbs<TEntity = unknown> extends VerbRegistry {
+	private readonly _handlers = new Map<string, VerbHandler<TEntity>>();
 	private readonly _aliases = new Map<string, VerbAlias>();
 	/** What a step of each verb that makes something would make, by its call (`makes`). */
-	private readonly _makes = new Map<string, (call:RunnerCall<TCtx>)=>unknown>();
+	private readonly _makes = new Map<string, (call:RunnerCall<TEntity>)=>unknown>();
 	/** The class each handler was written for, where it is not any runner (`runner`). */
-	private readonly _runners = new Map<string, RunnerClass<ArcRunner<TCtx>>>();
-	private _gate:VerbGate<TCtx> | undefined;
+	private readonly _runners = new Map<string, RunnerClass<ArcRunner<TEntity>>>();
+	private _gate:VerbGate<TEntity> | undefined;
 	/** How long each verb's steps take where the game works it out per step ({@link duration}). */
-	private readonly _durations = new Map<string, (call:RunnerCall<TCtx>)=>number | Promise<Outcome | void>>();
+	private readonly _durations = new Map<string, (call:RunnerCall<TEntity>)=>number | Promise<Outcome | void>>();
 
 	/** `changed` hears every change but a `redefine`: its director keeps what other settings say about verbs in step. */
 	constructor(private readonly _changed:()=>void) {
@@ -36,12 +36,12 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 	 * `research`). Which runners have it at all is their kits'. `makes`: what a step of it would make, from its call, for its
 	 * constraint to rule on before it starts (`withVerbConstraints`); a handler given without it leaves its constraint the args.
 	 */
-	public override add<TVerb extends StockVerbName>(name:TVerb, verb:{ help?:string; reply?:boolean; seen?:string; impact?:number; handler:VerbHandler<TCtx, Character<TCtx>, VerbArgs<StockVerbArgs<TVerb>>>; makes?:(call:RunnerCall<TCtx, Character<TCtx>, VerbArgs<StockVerbArgs<TVerb>>>)=>unknown }):this;
-	public override add<const TArgMap extends VerbArgMap = Record<never, never>, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>>(name:string, verb?:Omit<VerbDef, 'args'> & { runner?:RunnerClass<TRunner>; args?:TArgMap; handler?:VerbHandler<TCtx, NoInfer<TRunner>, VerbArgs<TArgMap>>; makes?:(call:RunnerCall<TCtx, NoInfer<TRunner>, VerbArgs<TArgMap>>)=>unknown }):this;
-	public override add(name:string, { runner, handler, makes, ...def }:VerbDef & { runner?:RunnerClass<ArcRunner<TCtx>>; handler?:VerbHandler<TCtx, never, never>; makes?:(call:never)=>unknown } = {}):this {
+	public override add<TVerb extends StockVerbName>(name:TVerb, verb:{ help?:string; reply?:boolean; seen?:string; impact?:number; handler:VerbHandler<TEntity, Character<TEntity>, VerbArgs<StockVerbArgs<TVerb>>>; makes?:(call:RunnerCall<TEntity, Character<TEntity>, VerbArgs<StockVerbArgs<TVerb>>>)=>unknown }):this;
+	public override add<const TArgMap extends VerbArgMap = Record<never, never>, TRunner extends ArcRunner<TEntity> = ArcRunner<TEntity>>(name:string, verb?:Omit<VerbDef, 'args'> & { runner?:RunnerClass<TRunner>; args?:TArgMap; handler?:VerbHandler<TEntity, NoInfer<TRunner>, VerbArgs<TArgMap>>; makes?:(call:RunnerCall<TEntity, NoInfer<TRunner>, VerbArgs<TArgMap>>)=>unknown }):this;
+	public override add(name:string, { runner, handler, makes, ...def }:VerbDef & { runner?:RunnerClass<ArcRunner<TEntity>>; handler?:VerbHandler<TEntity, never, never>; makes?:(call:never)=>unknown } = {}):this {
 		if (handler) {
 			// The schema is checked before dispatch, so the args match what this handler was typed with.
-			this._handlers.set(name, handler as VerbHandler<TCtx>);
+			this._handlers.set(name, handler as VerbHandler<TEntity>);
 			const by = runner ?? (Object.hasOwn(STOCK_VERB_DEFS, name) || Object.hasOwn(STOCK_COLLECTIVE_VERB_DEFS, name) ? Character : undefined);
 			if (by) {
 				this._runners.set(name, by);
@@ -51,7 +51,7 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 			}
 		}
 		if (makes) {
-			this._makes.set(name, makes as (call:RunnerCall<TCtx>)=>unknown);
+			this._makes.set(name, makes as (call:RunnerCall<TEntity>)=>unknown);
 		}
 		else if (handler) {
 			this._makes.delete(name);
@@ -82,7 +82,7 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 	}
 
 	/** Runs before every host verb. Return a result to refuse the step (a fallen character, a cutscene); `undefined` lets it run. */
-	public withGate(gate:VerbGate<TCtx>):this {
+	public withGate(gate:VerbGate<TEntity>):this {
 		this._gate = gate;
 		return this;
 	}
@@ -91,7 +91,7 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 	 * How long a step of `name` takes once in reach, before its effect: game seconds, as its def's `duration`, or worked
 	 * out per step (`(call) => call.args.item === 'Axe' ? chop(call.signal) : 1`), a promise ending when the game is done.
 	 */
-	public duration(name:string, duration:Duration<TCtx>):this {
+	public duration(name:string, duration:Duration<TEntity>):this {
 		if (typeof duration !== 'number') {
 			this._durations.set(name, duration);
 			return this;
@@ -101,28 +101,28 @@ export class Verbs<TCtx = unknown> extends VerbRegistry {
 	}
 
 	/** How long a step of `name` takes once in reach ({@link duration}); none for a verb that takes no time of its own. */
-	public getDuration(name:string):Duration<TCtx> | undefined {
+	public getDuration(name:string):Duration<TEntity> | undefined {
 		return this._durations.get(name) ?? this.get(name)?.duration;
 	}
 
 	/** What every host verb passes first, if anything. */
-	public get gate():VerbGate<TCtx> | undefined {
+	public get gate():VerbGate<TEntity> | undefined {
 		return this._gate;
 	}
 
 	/** The host's handler for `name`, if it gave one. */
-	public getHandler(name:string):VerbHandler<TCtx> | undefined {
+	public getHandler(name:string):VerbHandler<TEntity> | undefined {
 		return this._handlers.get(name);
 	}
 
 	/** Whether `runner` is of the class `name`'s handler is written for (`runner`): any runner, where none was given. */
-	public canBeRunBy(name:string, runner:ArcRunner<TCtx>):boolean {
+	public canBeRunBy(name:string, runner:ArcRunner<TEntity>):boolean {
 		const by = this._runners.get(name);
 		return !by || Object.prototype.isPrototypeOf.call(by.prototype, runner);
 	}
 
 	/** What `call` would make, as its verb's `makes` says; its args where the verb gave none. */
-	public madeBy(call:RunnerCall<TCtx>):unknown {
+	public madeBy(call:RunnerCall<TEntity>):unknown {
 		const makes = this._makes.get(call.verb);
 		return makes ? makes(call) : call.args;
 	}

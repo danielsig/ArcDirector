@@ -3,11 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ArcDirector, showNamingText, type ArcResult, type ServingSpot } from 'arc-director';
 import { CharacterMotor } from '../../characters/CharacterMotor';
-import { NPCInput } from '../../characters/NPCInput';
 import { MARKETPLACE } from './marketplace-scene';
 import { leaveByGate } from './marketplace-hooks';
 import type { GameHost } from '../../director/adapter';
-import type { CharacterCtx } from '../../director/game-types';
 import { gameWorld } from '../../director/game-world';
 import { DemoWorld } from '../../engine/demo-world';
 import { decodeGlyphChunk } from '../../world/decode-glyph-chunk';
@@ -15,7 +13,6 @@ import { syncDressingColliders } from '../../kit/props/dressing-colliders';
 import { spawnChunkEntities, spawnNPC, type NPCSpawnDef } from '../../world/spawn';
 import { bodyOf, mindsOf } from '../scene';
 import { restVerbs } from '../../director/game-verbs';
-import { kernelsOf } from '../../director/kernels';
 import { Seated } from '../../characters/Seated';
 import { findCarried, tryInsert } from '../../items/inventory';
 import { getDef } from '../../items/defs';
@@ -30,7 +27,7 @@ const HAWKERS:{ id:string; cell:[number, number]; spot?:ServingSpot }[] = [
 	{ id: 'Peddler', cell: [3, 24] },
 ];
 
-type Marketplace = { world:DemoWorld; director:ArcDirector<CharacterCtx, GameObject>; spawn:(opts:Omit<NPCSpawnDef, 'cell'>, x:number, z:number)=>GameObject };
+type Marketplace = { world:DemoWorld; director:ArcDirector<GameObject>; spawn:(opts:Omit<NPCSpawnDef, 'cell'>, x:number, z:number)=>GameObject };
 
 /** The marketplace's map, its sellers where the scene puts them, the hawkers, and a director that walks anyone. */
 function marketplace():Marketplace {
@@ -56,16 +53,11 @@ function marketplace():Marketplace {
 	}
 	world.reindex();
 	const host = { world, hooks: {} } as unknown as GameHost;
-	const director = new ArcDirector<CharacterCtx, GameObject>()
+	const director = new ArcDirector<GameObject>()
 		.withVerbs((v) => v.addStock())
 		.withRPG(restVerbs(host))
 		.withRequirements(MARKETPLACE.requirements ?? [])
-		.withWorld(gameWorld(host))
-		.withKernels((ctx) => kernelsOf(world, ctx.character))
-		.withContext((id) => {
-			const go = world.findNamed(id);
-			return go && { world, character: go, npc: go.getComponent(NPCInput)! };
-		});
+		.withWorld(gameWorld(host));
 	host.arc = director;
 	for (const [id, unit] of Object.entries(mindsOf(MARKETPLACE.characters, 'Sellers'))) {
 		director.addCharacter(id, { crowd: unit.crowd, servingSpot: unit.servingSpot, offers: unit.offers, kit: { verbs: ['wait'] } });

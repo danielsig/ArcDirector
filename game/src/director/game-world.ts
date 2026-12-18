@@ -1,12 +1,12 @@
 import { lookYaw } from '../characters/look-yaw';
-import { inBounds, yawToForward, yawToward, type Bounds, type GameObject, type XZ } from '@arc-director/kindling';
+import { GameObject, inBounds, yawToForward, yawToward, type Bounds, type XZ } from '@arc-director/kindling';
 import { Axes, Tiling, type HostWorld, type Pose, type Shape } from 'arc-director';
-import { clamp, minBy, range } from 'arc-director/utils';
+import { clamp, minBy, range, uniq } from 'arc-director/utils';
 import type { DemoWorld } from '../engine/demo-world';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { Reading } from '../characters/Reading';
 import { NPCInput } from '../characters/NPCInput';
-import { BoxCollider, HumanBody, Lock, MarketplaceNPC, idOf } from '../engine/components';
+import { BoxCollider, HumanBody, Lock, MarketplaceNPC, Vitals, idOf } from '../engine/components';
 import { FURNITURE } from '../kit/furniture/furniture';
 import { doorFront, Interior } from '../kit/houses/interior';
 import { ITEM_DEFS } from '../items/defs';
@@ -16,14 +16,16 @@ import { USE_RANGE } from '../items/pickup';
 import { cellWays, type Cell } from '../world/path';
 import { AT_POST } from '../world/constants';
 import type { GameHost } from './adapter';
-import { thiefOf } from './kernels';
+import { NEAR_RADIUS, watchedThings, watchWord } from './watch-queries';
 import { findObject, isLiving } from './names';
 import { markThief } from './game-verbs';
-import { doExamine } from './perception';
+import { doExamine, inventoryOf, tagsOf } from './perception';
 import { doTransfer, ownedPlace, setItemState, transferRefusal, useOn } from './items';
-import { attackFor, attackVerbFor, fightRole } from './fight';
+import { attackFor, attackVerbFor, fightExprTags, fightRole } from './fight';
 import { Chest, chestHolding, findChestHolding } from '../kit/chests/chest';
-import { openDoorAhead } from '../kit/door/door';
+import { Door, openDoorAhead } from '../kit/door/door';
+import { Bridge } from '../kit/bridge/bridge';
+import { coinsOf } from '../items/wallet';
 import { bodyHolder, bodyOf, hold, holdRefusal } from '../kit/furniture/holders';
 
 /** How close a character comes to act on something, and to count as there. */
@@ -135,22 +137,39 @@ function holderOf(host:GameHost, name:string):GameObject | undefined {
 	return host.world.objects.find((go) => !!go.getComponent(HumanBody) && listCarried(go).some((it) => itemMatchesName(it, name)));
 }
 
+/** What `id` names in the world. A character of the director is found by its own id first, as another may answer to that id by an alias. */
+function objectOf(host:GameHost, id:string):GameObject | undefined {
+	return (host.arc?.character(id) ? host.world.findByID(id) : undefined) ?? findObject(host.world, id);
+}
+
 /** The game world as ArcDirector's stock verbs and watch geometry see it. */
 export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 	const { getClarity, ...ways } = cellWays(host.world);
 	return {
-		find: (id) => findObject(host.world, id)
+		find: (id) => objectOf(host, id)
 			?? findChestHolding(host.world, id)?.chest
-			?? holderOf(host, id)
-			?? thiefOf(host.world, id),
+			?? holderOf(host, id),
 		getDescription: (character, target) => {
 			const seen = doExamine(host.world, character, target);
 			return seen.status === 'ok' ? seen.reason : undefined;
 		},
 		hasFallen: (id) => {
-			const go = findObject(host.world, id);
+			const go = objectOf(host, id);
 			return !!go && !isLiving(go);
 		},
+		getThings: () => watchedThings(host.world),
+		// What a fighter is to another (`enemy`, `ally`) besides what it is to all.
+		getTags: (go, viewer) => (viewer ? uniq([...tagsOf(go), ...fightExprTags(host, viewer, go)]) : tagsOf(go)),
+		// Its own purse only.
+		getFields: (go, viewer) => (go === viewer ? { gold: coinsOf(go) } : undefined),
+		getHealth: (go) => {
+			const vitals = go.getComponent(Vitals);
+			return vitals && { hp: vitals.hp, maxHP: vitals.maxHP };
+		},
+		isOpen: (go) => (go.getComponent(Door) ?? go.getComponent(Bridge) ?? go.getComponent(Chest))?.open,
+		isReady: (go, verb) => go.getComponent(NPCInput)?.isReady(verb),
+		getInventory: inventoryOf,
+		getNamed: (name, viewer) => watchWord(host.world, name, viewer),
 		isItem: (name) => Object.values(ITEM_DEFS).some((def) => itemMatchesName({ id: def.id, name: def.name, defID: def.id } as ItemInstance, name)) || !!holderOf(host, name),
 		useItem: (character, item, target) => useOn(host, character, item, target),
 		setItemState,
@@ -159,6 +178,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 			axes: Axes.Plane,
 			tiling: Tiling.Structures,
 			getPose: (go, from) => poseOf(host, go, from),
+			nearRadius: NEAR_RADIUS,
 			getShapes: shapesOf,
 			getClarity,
 			getReach: (character, using) => {

@@ -1,8 +1,8 @@
 # choiceQuestion {
   "state": "You are Sentry.\nDoing: wait.",
   "criteria": {
-    "look": "examine(Well)",
-    "leave": "go_to(EastGate)"
+    "look": "examine(Well) — Well not in sight",
+    "leave": "go_to(EastGate) — EastGate not in sight"
   }
 }
 
@@ -25,4 +25,4 @@ Doing: loop.
 Goal: Keep the gate
 Options:
 A. wait(1)
-B. go_to(EastGate)
+B. go_to(EastGate) — EastGate not in sight

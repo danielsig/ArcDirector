@@ -4,6 +4,7 @@ import { mapExpr } from '../mind/ids.js';
 import { wordKey } from '../text.js';
 import type { Vec } from '../world/world-types.js';
 import type { SeenObject } from './perception-types.js';
+import { DEFAULT_SIGHT } from './sight.js';
 
 /**
  * Why a mind keeps a thing in view when its sight is cut to a limit (`withSight({ limit })`), lowest to highest as
@@ -37,7 +38,7 @@ export interface SightNear {
 	most:number;
 }
 
-export const DEFAULT_SIGHT_NEAR:SightNear = { within: 6, most: 8 };
+export const DEFAULT_SIGHT_NEAR:SightNear = { within: DEFAULT_SIGHT.nearWithin, most: 8 };
 /** What a reason is worth each round after it arose, times its weight the round before. */
 export const DEFAULT_SIGHT_FADE = 0.8;
 /** The most of a sight limit one kind of thing takes. */

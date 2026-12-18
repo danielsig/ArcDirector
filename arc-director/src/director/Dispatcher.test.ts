@@ -5,20 +5,20 @@ import './shortcuts.js';
 import { dummyEntity } from '../expr/natives.js';
 import { showNamingText } from '../character/text-with-ids.js';
 
-type Ctx = { id:string };
-
 describe('Dispatcher', () => {
 	it('refuses a step until what its requirements need of the doer holds, telling it in its own names', async () => {
 		const tags:string[] = [];
 		const rung:string[] = [];
-		const director = new ArcDirector<Ctx>()
+		const director = new ArcDirector<string>()
 			.withVerbs((v) => v.addStock().add('ring', { args: { target: 'id' }, handler: (call) => {
 				rung.push(call.args.target as string);
 				return { status: 'ok', verb: 'ring' };
 			} }))
-			.withWorld({ find: (id) => (['Ann', 'Bell', 'Cook'].includes(id) ? id : undefined) })
-			.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags }), others: [dummyEntity('Bell'), dummyEntity('Cook', { tags: ['kitchen'] })], items: [] }))
-			.withContext((id) => ({ id }))
+			.withWorld({
+				find: (id) => (['Ann', 'Bell', 'Cook'].includes(id) ? id : undefined),
+				getThings: () => ['Bell', 'Cook'],
+				getTags: (id) => (id === 'Ann' ? tags : id === 'Cook' ? ['kitchen', 'character'] : ['character']),
+			})
 			.addCharacter('Ann', { kit: { verbs: ['ring'] } })
 			.withRequirements([
 				{ verb: 'ring', target: 'Bell', condition: 'me is "sitting"', reason: 'sit down to ring Bell' },

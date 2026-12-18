@@ -1,31 +1,24 @@
-import { entityName, type Catalog, type ExprVal } from './expr-types.js';
+import { DECIMALS, entityName, type Catalog, type ExprVal } from './expr-types.js';
 
+/**
+ * `value` as a mind reads it: a whole number bare, any other to the catalog's `decimals`; `true` / `false`; a thing by
+ * its name; a list's items joined with `, `; nothing for what is not there.
+ */
 export function stringifyVal(value:ExprVal, catalog?:Catalog):string {
-	if (value.kind === 'absent') {
-		const host = catalog?.stringifiers?.entity?.({ kind: 'absent' });
-		return host ?? '';
+	switch (value.kind) {
+		case 'bool':
+			return value.value ? 'true' : 'false';
+		case 'number':
+			return Number.isInteger(value.value) ? String(value.value) : value.value.toFixed(catalog?.decimals ?? DECIMALS);
+		case 'string':
+			return value.value;
+		case 'entity':
+			return entityName(value.value);
+		case 'list':
+			return value.value.map((x) => stringifyVal(x, catalog)).filter(Boolean).join(', ');
+		default:
+			return '';
 	}
-	if (value.kind === 'bool') {
-		return catalog?.stringifiers?.bool?.(value) ?? (value.value ? 'true' : 'false');
-	}
-	if (value.kind === 'number') {
-		return catalog?.stringifiers?.number?.(value)
-			?? (Number.isInteger(value.value) ? String(value.value) : value.value.toFixed(2));
-	}
-	if (value.kind === 'string') {
-		return value.value;
-	}
-	if (value.kind === 'entity') {
-		return catalog?.stringifiers?.entity?.(value) ?? entityName(value.value);
-	}
-	if (value.kind === 'list') {
-		const host = catalog?.stringifiers?.list?.(value);
-		if (host !== undefined) {
-			return host;
-		}
-		return value.value.map((x) => stringifyVal(x, catalog)).filter(Boolean).join(', ');
-	}
-	return '';
 }
 
 /**

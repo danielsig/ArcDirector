@@ -5,7 +5,7 @@ import { CharacterMotor } from '../../characters/CharacterMotor';
 import { Celebrating, Vitals, idOf } from '../../engine/components';
 import type { HudGoal } from '../../ui/hud-model';
 import type { SceneGoals } from '../../director/game-types';
-import type { GameHost, CharacterCtx } from '../../director/adapter';
+import type { GameHost } from '../../director/adapter';
 import { doRank, fightVerbs, markSides } from '../../director/fight-verbs';
 import { SIGHT, lookWorld } from '../../director/perception';
 import { ATTACKS, BACK_STANDOFF, BLOCK, FIGHT_WALK, SPELL_RANGE, formatFightRules, seenInFight } from '../../director/fight';
@@ -127,7 +127,7 @@ const FIGHT_DOCTRINE = [
 ].join(' ');
 
 /** Scene facts only: stats, who is whose, and what is yours to do. Doctrine is {@link FIGHT_DOCTRINE}. */
-function partyStory(party:string, units:{ [name:string]:CharacterSpec<CharacterCtx> }):MemoryDraft {
+function partyStory(party:string, units:{ [name:string]:CharacterSpec<GameObject> }):MemoryDraft {
 	const yours = Object.entries(units).filter(([, u]) => !u.tags?.includes('Captain')).map(([id, u]) => `${id} (${u.tags?.[0]})`).join(', ');
 	const text = [
 		`You command ${party}. Win.`,
@@ -207,7 +207,7 @@ const CHARACTERS:SceneCharacters = [
 interface Party {
 	id:string;
 	name:string;
-	spec:CollectiveSpec<CharacterCtx>;
+	spec:CollectiveSpec<GameObject>;
 }
 
 /**
@@ -261,11 +261,11 @@ function livingCommand(host:GameHost, id:string):boolean {
 }
 
 /** When the commander has fallen, the farthest living role takes command. */
-function succeedCommand(host:GameHost, party:Collective<CharacterCtx>):void {
+function succeedCommand(host:GameHost, party:Collective<GameObject>):void {
 	if (party.commander && livingCommand(host, party.commander.id)) {
 		return;
 	}
-	let best:{ character:Character<CharacterCtx>; rank:number } | undefined;
+	let best:{ character:Character<GameObject>; rank:number } | undefined;
 	for (const character of party.characters) {
 		if (!livingCommand(host, character.id)) {
 			continue;
@@ -429,7 +429,7 @@ If a captain dies, someone else in the squad takes over. It ends when one squad 
 		.withVerbs((v) => v.add('rank', { runner: Character, handler: (call) => doRank(host, call) }))
 		.onCommanderVacant((party) => succeedCommand(host, party))
 		// Each of its own side is marked; its commander's roster says who is in reach of whose attack (`getReach`).
-		.withSight({ limit: 16, look: (ctx, only) => markSides(host, ctx.character, lookWorld(ctx.character, host.scene.ambient, host, only)) })
+		.withSight({ limit: 16, look: (body, only) => markSides(host, body, lookWorld(body, host.scene.ambient, host, only)) })
 		.withNames(seenInFight)
 		// What each fighter lived stirs as it sees old friends and foes across the line, and shows in its face and voice.
 		.withFeelings()

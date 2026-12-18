@@ -19,11 +19,11 @@ export type RethinkPace = number | 'default';
  * (`for=` a character with one, a collective or one of its characters, or a gamemaster), in that mind's own settings,
  * which its save keeps.
  */
-export function rethinkDial<TCtx>(director:ArcDirector<TCtx>):Dial<RethinkPace> {
+export function rethinkDial<TEntity>(director:ArcDirector<TEntity>):Dial<RethinkPace> {
 	const { runners } = internalsOf(director);
 	const unit = ():string | undefined => director.mindDefaults.timeUnit;
 	const show = (pace:RethinkPace):string => (pace === 0 ? 'never' : pace === 'default' ? 'default' : `every ${spanText(pace, unit())}`);
-	const own = (mind:Mind<TCtx>, pace:RethinkPace | undefined):void => {
+	const own = (mind:Mind<TEntity>, pace:RethinkPace | undefined):void => {
 		if (pace === undefined || pace === 'default') {
 			delete mind.settings.rethinkInterval;
 		}

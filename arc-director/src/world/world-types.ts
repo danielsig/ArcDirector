@@ -1,4 +1,6 @@
 import type { NamingText } from '../character/text-with-ids.js';
+import type { ExprVal } from '../expr/expr-types.js';
+import type { Inventory } from '../perception/carrying.js';
 import type { ItemState } from './item-state.js';
 import type { Axes } from './axes.js';
 import type { Deal } from './deal.js';
@@ -202,6 +204,8 @@ export interface WorldGeometry<TEntity, THit extends RayHit = RayHit> {
 	 * @returns `undefined` when it has no place right now.
 	 */
 	getPose(entity:TEntity, from?:TEntity):Pose | undefined;
+	/** How near counts as near in watches (`nearby(me)`, `isNear(me, Well)` without a radius) and for `isBy`. Default: no limit. */
+	nearRadius?:number;
 	/**
 	 * What `entity` is made of, around its pivot, as it is now (a door on its hinge): asked only when something is put
 	 * against, on, under, by or in it, never cached. Left out, or none: a box by what it is and the crowd's spacing.
@@ -302,8 +306,7 @@ export interface WorldTransfers<TEntity> {
 	 */
 	canPickUp?(character:TEntity, item:string, from:TEntity):boolean | undefined;
 	/**
-	 * Whether `viewer` knows what `holder` carries: a character, or a container (a thing the watch kernels' `isOpen`
-	 * answers for). Asked for each one sight makes out that holds anything (shown `Bram (carrying: Purse, Bread)`, a
+	 * Whether `viewer` knows what `holder` carries: a character, or a container (a thing `isOpen` answers for). Asked for each one sight makes out that holds anything (shown `Bram (carrying: Purse, Bread)`, a
 	 * container's as the items in it), for what `examine` looks at, and by the game for whom its failures may name
 	 * ("needs KeyB, carried by William"): the library itself never measures the range. What it knows is what it may
 	 * steal and take. Default: of a character, `viewer`'s kit has `steal` and `distance` is within its
@@ -314,7 +317,7 @@ export interface WorldTransfers<TEntity> {
 	canSeeInventoryOf?(viewer:TEntity, holder:TEntity, distance:number | undefined):boolean | undefined;
 	/**
 	 * Who owns `thing`, by id: of a thing nobody carries (a house, a plot, a cart), which changes hands by its owner
-	 * changing. A `give` or `offer` of a thing this answers for and the giver does not carry (`withInventory`) goes
+	 * changing. A `give` or `offer` of a thing this answers for and the giver does not carry (`getInventory`) goes
 	 * straight to the deal, with no walk and no hand-over: only its owner may give it, `validateTransfer` still decides
 	 * (`only at the town hall`), and `transfer` makes the receiver its owner. Sight shows it to its owner as
 	 * `ThingA (yours)` and to everyone else as `Cart (Bram's)`, and watches read it as `owner(Cart)` and `Bram owns Cart`.
@@ -359,6 +362,12 @@ export interface WorldTransfers<TEntity> {
  * | `transfers.getHolder` (with `geometry`) | `enter`, `leave` |
  * | `useItem` | `use` |
  * | `getDescription` | `examine` |
+ * | `getHealth` | `hp`, `isHurt`, `isHPFalling` and the like in watches |
+ * | `getInventory` | the `carrying` sense; `isCarrying`, `inventory` in watches |
+ *
+ * Watches see the world through the queries: `me`, `others` and `items` are the things `getThings` lists, as
+ * `getTags` and `getFields` describe them; a name no list holds is found with `find`. A world that gives none of
+ * them still has watches, over the director's own characters.
  */
 export interface HostWorld<TEntity, TPoint extends Vec = Vec, THit extends RayHit = RayHit> {
 	// Queries
@@ -379,7 +388,7 @@ export interface HostWorld<TEntity, TPoint extends Vec = Vec, THit extends RayHi
 	getDescription?(character:TEntity, target:string):NamingText | undefined;
 	/**
 	 * Whether the character `id` names has fallen: dead, knocked out or destroyed, but not gone (`find` still has it).
-	 * Default: never.
+	 * Default: at no hp by `getHealth`, else never.
 	 */
 	hasFallen?(id:string):boolean;
 	/**
@@ -387,6 +396,37 @@ export interface HostWorld<TEntity, TPoint extends Vec = Vec, THit extends RayHi
 	 * to write again, before it runs. Default: any name will do, and the deal's own rules are all that check it.
 	 */
 	isItem?(name:string):boolean;
+	/**
+	 * The ids of every character and thing watches list (`others` for those tagged `character`, `items` for the rest),
+	 * in a stable order: asked once a tick. Leave out whoever no one should find there (one hidden from everyone). Default: the
+	 * director's characters.
+	 */
+	getThings?():readonly string[];
+	/**
+	 * What `entity` is (`character`, `item`, `door`, `Undead`), for watches (`others.filter("Undead")`).
+	 * @param viewer Whose watches ask, for a tag that depends on who looks (`enemy`); undefined for what it is to all.
+	 */
+	getTags?(entity:TEntity, viewer?:TEntity):readonly string[];
+	/**
+	 * The values watches read on `entity` (`me.gold`, `u.casting`).
+	 * @param viewer Whose watches ask: answer only what that one may know (its own purse, not another's); undefined for
+	 * what everyone may know.
+	 */
+	getFields?(entity:TEntity, viewer?:TEntity):{ readonly [name:string]:number | boolean | string } | undefined;
+	/** How hurt `entity` is; undefined for what has no health. */
+	getHealth?(entity:TEntity):{ hp:number; maxHP:number } | undefined;
+	/** Whether `entity` is open (a door, a chest, a bridge); undefined for what never opens. */
+	isOpen?(entity:TEntity):boolean | undefined;
+	/** Whether `entity` may `verb` now, the game's own cooldown over; undefined where it has none. */
+	isReady?(entity:TEntity, verb:string):boolean | undefined;
+	/** What `holder` wears and carries, or a container holds; undefined for what holds nothing. */
+	getInventory?(holder:TEntity):Inventory | undefined;
+	/**
+	 * A word of the game's own that watches read and no thing goes by: a list (`landmarks`), a flag (`alarm`). Asked when
+	 * a watch first reads it, before any feature's word and before `find`.
+	 * @param viewer Whose watches ask; undefined for one with no body.
+	 */
+	getNamed?(name:string, viewer?:TEntity):ExprVal | undefined;
 
 	// Commands
 

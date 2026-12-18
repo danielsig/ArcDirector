@@ -529,7 +529,7 @@ export class Wllama extends ModelProvider {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link Wllama}: `addWllama({ models: { main: Skaldic.Gemma4E4B } })`. */
 		addWllama(config?:WllamaConfig):this;
 		getWllama(name?:string):Wllama | undefined;

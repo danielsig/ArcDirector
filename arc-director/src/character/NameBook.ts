@@ -65,6 +65,8 @@ export type NameBookJSON = {
 	names:{ [key:string]:string };
 	/** Each vague label held now, by id ({@link NameBook.vague}). */
 	vague?:{ [key:string]:string };
+	/** Each group label held now, by the id it leads to ({@link NameBook.groupLabel}). */
+	groups?:{ [key:string]:string };
 	/** The ids named or labeled that are characters, as each was when named. */
 	characters?:string[];
 	/** What it learned of each id ({@link NameBook.learn}). */
@@ -86,6 +88,8 @@ export class NameBook {
 	private readonly _rows = new Map<string, NameRow>();
 	private readonly _names = new Map<string, string>();
 	private readonly _vague = new Map<string, string>();
+	/** The label a group sight told as one goes by, by the id it leads to ({@link groupLabel}). */
+	private readonly _groupLabels = new Map<string, string>();
 	/** Each id named or labeled so far, and whether it is a character ({@link isCharacter}). */
 	private readonly _characters = new Map<string, boolean>();
 	/**
@@ -280,6 +284,22 @@ export class NameBook {
 		}
 	}
 
+	/**
+	 * The label a group sight tells as one goes by (`TreesA`), made from `kind` as a vague label is, leading to `id`, one of
+	 * the group: a name its mind acts on (`go_to(TreesA)`), never the name of `id` itself. It stays while its mind holds
+	 * `id` ({@link prune}), however clearly `id` is made out, so a step written with it still leads there.
+	 */
+	public groupLabel(id:string, kind:string):string {
+		const had = this._groupLabels.get(id);
+		if (had !== undefined) {
+			return had;
+		}
+		const label = this.freeLabel(kind);
+		this._groupLabels.set(id, label);
+		this._names.set(label, id);
+		return label;
+	}
+
 	/** `kind` and the first letters, run as spreadsheet columns, that no name here holds: `FigureA`, `VoiceB`, `FigureAA`. */
 	private freeLabel(kind:string):string {
 		let label = `${kind}A`;
@@ -376,7 +396,7 @@ export class NameBook {
 			return id.slice(UNKNOWN.length);
 		}
 		const wrote = this._wrote.get(id);
-		const labels = compact([this._vague.get(id), this.voiceLabel(id)]);
+		const labels = compact([this._vague.get(id), this._groupLabels.get(id), this.voiceLabel(id)]);
 		return labels.find((label) => label === wrote) ?? this._rows.get(id)?.name ?? (wrote === undefined ? labels[0] : undefined) ?? id;
 	}
 
@@ -402,7 +422,7 @@ export class NameBook {
 	public idOf(name:string):string | undefined {
 		const id = this._names.get(name);
 		if (id !== undefined) {
-			return this._vague.get(id) === name ? undefined : id;
+			return this.isLabel(id, name) ? undefined : id;
 		}
 		return this.learned(name) ? name : undefined;
 	}
@@ -419,6 +439,12 @@ export class NameBook {
 				this._names.delete(label);
 			}
 		}
+		for (const [id, label] of this._groupLabels) {
+			if (!used.has(id)) {
+				this._groupLabels.delete(id);
+				this._names.delete(label);
+			}
+		}
 		const rows = [...this._rows];
 		const kept = new Set(rows.filter(([id]) => used.has(id) || this.lasting(id)).map(([id]) => id));
 		for (const [id, row] of rows) {
@@ -428,7 +454,7 @@ export class NameBook {
 			this._rows.delete(id);
 		}
 		for (const [name, id] of this._names) {
-			if (!this._rows.has(id) && !this._vague.has(id)) {
+			if (!this._rows.has(id) && !this._vague.has(id) && !this._groupLabels.has(id)) {
 				this._names.delete(name);
 			}
 		}
@@ -444,7 +470,7 @@ export class NameBook {
 			}
 		}
 		for (const id of this._characters.keys()) {
-			if (!this._rows.has(id) && !this._vague.has(id) && !used.has(id) && !this.lasting(id)) {
+			if (!this._rows.has(id) && !this._vague.has(id) && !this._groupLabels.has(id) && !used.has(id) && !this.lasting(id)) {
 				this._characters.delete(id);
 			}
 		}
@@ -469,14 +495,19 @@ export class NameBook {
 		return [...this._rows.keys()];
 	}
 
+	/** Whether `name` is a label `id` goes by for now: its vague label or a group's, never its name. */
+	private isLabel(id:string, name:string):boolean {
+		return this._vague.get(id) === name || this._groupLabels.get(id) === name;
+	}
+
 	/** Real id for a name this book gave, its vague labels too unless `vague` is off, and a voice's: its person's. Anything else passes through. */
 	public resolve(name:string, vague = true):string {
 		const id = this._names.get(name);
-		return id === undefined || (!vague && this._vague.get(id) === name) ? name : personOf(id);
+		return id === undefined || (!vague && this.isLabel(id, name)) ? name : personOf(id);
 	}
 
 	public toJSON():NameBookJSON {
-		return { rows: Object.fromEntries(this._rows), names: Object.fromEntries(this._names), vague: Object.fromEntries(this._vague), characters: [...this._characters].filter(([, character]) => character).map(([id]) => id), knows: Object.fromEntries([...this._knows].map(([id, ways]) => [id, ways.map((way) => [...way])])), wrote: Object.fromEntries(this._wrote) };
+		return { rows: Object.fromEntries(this._rows), names: Object.fromEntries(this._names), vague: Object.fromEntries(this._vague), groups: Object.fromEntries(this._groupLabels), characters: [...this._characters].filter(([, character]) => character).map(([id]) => id), knows: Object.fromEntries([...this._knows].map(([id, ways]) => [id, ways.map((way) => [...way])])), wrote: Object.fromEntries(this._wrote) };
 	}
 
 	public load(json:NameBookJSON | undefined):void {
@@ -488,6 +519,9 @@ export class NameBook {
 		}
 		for (const [id, label] of Object.entries(json?.vague ?? {})) {
 			this._vague.set(id, label);
+		}
+		for (const [id, label] of Object.entries(json?.groups ?? {})) {
+			this._groupLabels.set(id, label);
 		}
 		for (const [id, ways] of Object.entries(json?.knows ?? {})) {
 			this._knows.set(id, ways.map((way) => new Set(way)));

@@ -5,7 +5,6 @@ import { Tiling, ArcDirector, findRoute, parseArcText, pointGoal, showNamingText
 import { PlayerInput } from '../../characters/PlayerInput';
 import { GameHost } from '../../director/adapter';
 import { ArenaSim } from '../../director/ArenaSim';
-import type { CharacterCtx } from '../../director/game-types';
 import { findObject } from '../../director/names';
 import { lookWorld } from '../../director/perception';
 import { playerSay } from '../../director/player-talk';
@@ -40,7 +39,7 @@ async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>
 	const host = new GameHost(world, [], [], scene);
 	// A thought writes text; a request with a reply format (the landmarks' names) is no thought, and gets none.
 	const asked:string[] = [];
-	const director = new ArcDirector<CharacterCtx, GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat: async (req) => {
+	const director = new ArcDirector<GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat: async (req) => {
 		asked.push(req.messages.map((message) => (typeof message.content === 'string' ? message.content : '')).join('\n'));
 		return { content: req.responseFormat ? '{}' : chat(), toolCalls: [] };
 	} });
@@ -54,7 +53,7 @@ async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>
 		world.findByID('Player')!.addComponent(Bodiless);
 	}
 	await director.connect();
-	const gamemaster = director.gamemaster('Gamemaster') as Gamemaster<CharacterCtx>;
+	const gamemaster = director.gamemaster('Gamemaster') as Gamemaster<GameObject>;
 	const play = async (seconds:number):Promise<void> => {
 		for (let left = seconds; left > 0; left -= 0.05) {
 			await new Promise((done) => setImmediate(done));
@@ -106,9 +105,9 @@ describe('the workshop', () => {
 		// Even once it has struck someone, as an unseen player who strikes is seen.
 		world.playerHits.add('Pell');
 		for (const id of ['Gamemaster', 'Pell']) {
-			const ctx = host.context(id)!;
-			assert.ok(!lookWorld(ctx.character, '', host).objects.some((row) => row.id === 'Player'), `${id} sees no player`);
-			assert.ok(!host.kernels(ctx).others.some((one) => one.id === 'Player'), `${id}'s watches find no player among the others`);
+			assert.ok(!director.getSight()!.lookNow(id)?.objects.some((row) => row.id === 'Player'), `${id} sees no player`);
+			const others = director.evaluate(id, 'others').value;
+			assert.ok(others.kind === 'list' && !others.value.some((one) => one.kind === 'entity' && one.value.id === 'Player'), `${id}'s watches find no player among the others`);
 		}
 		assert.equal(world.npcCanSee(player), false);
 		director.dispose();
@@ -118,9 +117,9 @@ describe('the workshop', () => {
 		const { run, play, director } = await workshop();
 		assert.equal(await run(`${LAID_OUT} ; spawn(Villager, as=Bram, from=Player, toward=west, distance=3, carrying={"axe":1}) ; spawn(Tree, as=Oak1, from=Player, toward=north, distance=3) ; spawn(Pillar, as=Column1, from=Player, toward=east, distance=3)`), 'ok');
 		await play(0.2);
-		const sight = (id:string):string => String(director.senses.all.sight(director.contextOf(id)!, (director.character(id) ?? director.gamemaster(id))!.mind!));
+		const sight = (id:string):string => String(director.senses.all.sight(director.bodyOf(id), (director.character(id) ?? director.gamemaster(id))!.mind!));
 		assert.match(sight('Gamemaster'), /^Hidden from you: .*Tree/m);
-		assert.match(director.getSight()!.find(director.gamemaster('Gamemaster')!.mind, director.contextOf('Gamemaster')!, { kind: 'Tree' }), /Oak1/);
+		assert.match(director.getSight()!.find(director.gamemaster('Gamemaster')!.mind, director.bodyOf('Player')!, { kind: 'Tree' }), /Oak1/);
 		assert.match(sight('Gamemaster'), /Oak1/);
 		assert.match(sight('Bram'), /Oak1/);
 		assert.doesNotMatch(sight('Bram'), /Column1/);
@@ -158,7 +157,7 @@ describe('the workshop', () => {
 		await play(8);
 		const goals = questGoals(host)?.left.goals;
 		assert.deepEqual(goals?.map(({ name, progress }) => [name, progress]), [['Set out with Pell', 1], ['Escort: done', 1]]);
-		assert.equal(host.context('Player')?.character, world.findByID('Player'));
+		assert.equal(director.bodyOf('Player'), world.findByID('Player'));
 		await play(10);
 		assert.equal(questGoals(host), undefined);
 		director.dispose();
@@ -224,7 +223,7 @@ describe('the workshop', () => {
 		assert.doesNotMatch(look!.svg, /id="Woods"/, 'woods the sea covers whole are not on the map');
 		assert.match(look!.svg, /<rect id="Meadow" class="place-name-nothing-built" x="1" y="1" width="14" height="14"\/>/, 'the scene\'s own ground, a place by its name');
 		assert.equal(await run('spawn(Wall, as=SeaWall, through=["Player.north2_west7", "Player.north2"])'), 'ok');
-		const seen = director.getSight()!.seenBy(director.contextOf('Gamemaster')!)!.objects.find((o) => o.id === 'SeaWall');
+		const seen = director.getSight()!.seenBy(director.bodyOf('Player')!, director.gamemaster('Gamemaster'))!.objects.find((o) => o.id === 'SeaWall');
 		assert.equal(seen?.note, 'on water at its west end, meadow at its east end, stops all', 'its gamemaster sees what the wall stands in, under it, and where, and whom it stops');
 		assert.equal(await run('spawn(Wall, as=BentWall, svg="M 4 12 L 11 12 L 11 11")'), 'ok');
 		const walled = (await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1))!.svg;
@@ -552,7 +551,7 @@ describe('the workshop', () => {
 		const { director, world, play, run, hp } = await workshop({ embodied: true });
 		world.findByID('Player')!.getComponent(Vitals)!.hp = 0;
 		await play(0.2);
-		assert.match(String(director.senses.all.sight(director.contextOf('Gamemaster')!, director.gamemaster('Gamemaster')!.mind!)), /^From where you look, .*\bPlayer \(dead\)/m);
+		assert.match(String(director.senses.all.sight(director.bodyOf('Gamemaster'), director.gamemaster('Gamemaster')!.mind!)), /^From where you look, .*\bPlayer \(dead\)/m);
 		assert.equal(await run('revive(Player)'), 'ok');
 		assert.equal(hp('Player'), world.findByID('Player')!.getComponent(Vitals)!.maxHP, 'whole again');
 		assert.match(await run('revive(Player)'), /Player has not fallen/);

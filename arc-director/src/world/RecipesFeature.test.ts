@@ -12,8 +12,6 @@ import type { Making, Recipe } from './RecipesFeature.js';
 import type { HostWorld, Vec } from './world-types.js';
 import { range } from '../utils/collections.js';
 
-type Ctx = { id:string };
-
 /** What each holder carries, by item and count. */
 type Bags = { [holder:string]:{ [item:string]:number } };
 
@@ -60,7 +58,7 @@ async function smithy(recipes:{ readonly [item:string]:Recipe }, bags:Bags, { ru
 			},
 		},
 	};
-	const director = await new ArcDirector<Ctx, string>()
+	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text' })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
@@ -69,15 +67,12 @@ async function smithy(recipes:{ readonly [item:string]:Recipe }, bags:Bags, { ru
 		.withRequirements(rules)
 		.if(isBuilding, (d) => d.withWorldbuilding({}))
 		.withDefaultKit({ verbs: ['make', 'use', 'wait'] })
-		.withWorld(world)
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({
-			me: dummyEntity(ctx.id, { tags: ['character'] }),
-			others: [],
-			items: ['Anvil1', 'Anvil2'].map((id) => dummyEntity(id, { tags: ['Anvil'] })),
-			inventory: (who) => Object.keys(bags[who.id] ?? {}).map((item) => dummyEntity(item, { tags: ['item'] })),
-		}))
-		.withInventory((ctx) => ({ pockets: Object.entries(bags[ctx.id] ?? {}).map(([item, count]) => ({ id: item, type: item, count })) }))
+		.withWorld({
+			...world,
+			getThings: () => ['Anvil1', 'Anvil2'],
+			getTags: (id) => (id.startsWith('Anvil') ? ['Anvil'] : []),
+			getInventory: (id) => ({ pockets: Object.entries(bags[id] ?? {}).map(([item, count]) => ({ id: item, type: item, count })) }),
+		})
 		.addCharacter('Mira', { mind: {} })
 		.addGamemaster('Gamemaster')
 		.connect();

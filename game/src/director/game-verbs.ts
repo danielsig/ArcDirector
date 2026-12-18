@@ -13,13 +13,12 @@ import { findObject } from './names';
 import { ATTACKS, fightRole, isRival } from './fight';
 import { emoteRefusal } from './emote-host';
 import { STALL_LEASH } from '../world/constants';
-import type { CharacterCtx } from './game-types';
 import { Door, interactDoor } from '../kit/door/door';
 import { Furniture } from '../kit/furniture/furniture';
 import { hold } from '../kit/furniture/holders';
 import { findChestHolding, takeFromChest } from '../kit/chests/chest';
 
-type Call = RunnerCall<CharacterCtx, Character<CharacterCtx>>;
+type Call = RunnerCall<GameObject, Character<GameObject>>;
 
 /** Every verb this game's NPCs may use, before a scene adds its own. */
 export const GAME_VERBS = [...STOCK_VERBS, 'equip', 'unequip', 'emote'];
@@ -28,7 +27,7 @@ export const GAME_VERBS = [...STOCK_VERBS, 'equip', 'unequip', 'emote'];
 const PLAYER_VERBS = [...GAME_VERBS, ...STOCK_HOLDER_VERBS, 'offer', 'sit', 'sleep', 'close', 'read', 'fish', 'take_quest', 'make'];
 
 /** The player's verbs: `PLAYER_VERBS`, and whatever its scene gives the rest. */
-export function playerKit(director:ArcDirector<CharacterCtx, GameObject>):Kit {
+export function playerKit(director:ArcDirector<GameObject>):Kit {
 	const kit = director.defaultKit;
 	const own = typeof kit === 'object' ? kit.verbs : [];
 	return { verbs: uniq([...own, ...PLAYER_VERBS.filter((verb) => director.verbs.has(verb))]) };
@@ -45,30 +44,30 @@ function asSlot(raw:string):BodySlot | undefined {
 const FIGHTING = new Set(['attack', 'block', 'protect', ...Object.keys(ATTACKS)]);
 
 /** Steps this character may not take right now: a fight after its party won, any while it celebrates, or walking into a foe. */
-export function verbGate(host:GameHost):VerbGate<CharacterCtx> {
-	return ({ verb, ctx, args }) => {
-		if (host.sceneState().bargainDone && FIGHTING.has(verb) && fightRole(host, ctx.character)) {
+export function verbGate(host:GameHost):VerbGate<GameObject> {
+	return ({ verb, body, args }) => {
+		if (host.sceneState().bargainDone && FIGHTING.has(verb) && fightRole(host, body)) {
 			return { status: 'stopped', verb, reason: 'won' };
 		}
-		const hop = ctx.character.getComponent(Celebrating);
-		if (hop?.enabled && ctx.world.time < hop.until) {
+		const hop = body.getComponent(Celebrating);
+		if (hop?.enabled && host.world.time < hop.until) {
 			return { status: 'stopped', verb, reason: 'celebrating' };
 		}
-		const cannot = verb === 'emote' ? emoteRefusal(host, ctx.character, args) : undefined;
+		const cannot = verb === 'emote' ? emoteRefusal(host, body, args) : undefined;
 		if (cannot !== undefined) {
 			return { status: 'failed', verb, reason: cannot };
 		}
-		const foe = verb === 'go_to' && typeof args.target === 'string' ? findObject(ctx.world, args.target) : undefined;
-		if (foe && isRival(host, ctx.character, foe)) {
+		const foe = verb === 'go_to' && typeof args.target === 'string' ? findObject(host.world, args.target) : undefined;
+		if (foe && isRival(host, body, foe)) {
 			return { status: 'failed', verb, reason: (name) => `${name(idOf(foe))} is an enemy; go_to does not attack` };
 		}
-		const stall = stallBound(ctx, verb, args);
+		const stall = stallBound(host, body, verb, args);
 		if (stall) {
 			return stall;
 		}
-		if (verb === 'go_to' && ctx.character.getComponent(MarketplaceNPC)?.kind === 'guard') {
+		if (verb === 'go_to' && body.getComponent(MarketplaceNPC)?.kind === 'guard') {
 			const raw = args.target;
-			const dest = typeof raw === 'string' && raw ? findObject(ctx.world, raw) : undefined;
+			const dest = typeof raw === 'string' && raw ? findObject(host.world, raw) : undefined;
 			if (dest?.getComponent(MarketplaceGate)) {
 				return { status: 'failed', verb, reason: (name) => `stand beside ${name(idOf(dest))}` };
 			}
@@ -78,8 +77,8 @@ export function verbGate(host:GameHost):VerbGate<CharacterCtx> {
 }
 
 /** A vendor stays at the stall they spawned on. */
-function stallBound(ctx:CharacterCtx, verb:string, args:{ [key:string]:unknown }):ArcResult | undefined {
-	const npc = ctx.character.getComponent(MarketplaceNPC);
+function stallBound(host:GameHost, body:GameObject, verb:string, args:{ [key:string]:unknown }):ArcResult | undefined {
+	const npc = body.getComponent(MarketplaceNPC);
 	if (npc?.kind !== 'vendor' || !npc.post) {
 		return undefined;
 	}
@@ -94,7 +93,7 @@ function stallBound(ctx:CharacterCtx, verb:string, args:{ [key:string]:unknown }
 		return kept;
 	}
 	const raw = verb === 'offer' ? args.to : args.target;
-	const dest = typeof raw === 'string' && raw ? findObject(ctx.world, raw) : undefined;
+	const dest = typeof raw === 'string' && raw ? findObject(host.world, raw) : undefined;
 	if (!dest) {
 		return undefined;
 	}
@@ -103,9 +102,9 @@ function stallBound(ctx:CharacterCtx, verb:string, args:{ [key:string]:unknown }
 }
 
 /** What this game's characters wear and hold, for `withRPG`. ArcDirector runs the stock world verbs through `withWorld`. */
-export const BODY_VERBS:RPGHost<CharacterCtx> = {
-	equip: ({ ctx, args }) => doEquip(ctx, args.item, args.slot),
-	unequip: ({ ctx, args }) => doUnequip(ctx, args.slot),
+export const BODY_VERBS:RPGHost<GameObject> = {
+	equip: ({ body, args }) => doEquip(body, args.item, args.slot),
+	unequip: ({ body, args }) => doUnequip(body, args.slot),
 };
 
 /** The `Furniture` of `kind` that fits, free or already its own, nearest `character`. */
@@ -126,7 +125,7 @@ export function nearestFree(character:GameObject, kind:Furniture['kind'], fits:(
  */
 export async function restOn(host:GameHost, call:Call, seat:GameObject):Promise<ArcResult> {
 	const name = idOf(seat);
-	const body = call.ctx.character;
+	const body = call.body;
 	const done:ArcResult = { status: 'ok', verb: call.verb, reason: `on ${name}` };
 	if (body.getComponent(Seated)?.seatID === seat.id) {
 		hold(body, { verb: call.verb, thing: idOf(body), from: seat, to: seat });
@@ -143,8 +142,8 @@ export async function restOn(host:GameHost, call:Call, seat:GameObject):Promise<
 }
 
 /** The `Furniture` of `kind` that `name` calls for, or the nearest free one; or why there is none. */
-function pickSeat(call:Call, kind:Furniture['kind'], name:string | undefined):GameObject | ArcResult {
-	const seat = name ? findObject(call.ctx.world, name) : nearestFree(call.ctx.character, kind);
+function pickSeat(host:GameHost, call:Call, kind:Furniture['kind'], name:string | undefined):GameObject | ArcResult {
+	const seat = name ? findObject(host.world, name) : nearestFree(call.body, kind);
 	if (seat?.getComponent(Furniture)?.kind === kind) {
 		return seat;
 	}
@@ -155,12 +154,12 @@ function pickSeat(call:Call, kind:Furniture['kind'], name:string | undefined):Ga
 const GROUND_SIT = 'sit_down';
 
 /** Sitting and sleeping, for `withRPG` in a scene with chairs and beds: with no chair free, `sit` sits on the ground. */
-export function restVerbs(host:GameHost):Pick<RPGHost<CharacterCtx>, 'sit' | 'sleep'> {
+export function restVerbs(host:GameHost):Pick<RPGHost<GameObject>, 'sit' | 'sleep'> {
 	return {
 		sit: {
 			help: 'goes to that chair, or the nearest free one, and stays sat until you walk off; with none free, sits on the ground',
 			handler: (call) => {
-				const seat = pickSeat(call, 'chair', call.args.target);
+				const seat = pickSeat(host, call, 'chair', call.args.target);
 				const emotes = host.arc?.getEmotes();
 				if ('status' in seat && call.args.target === undefined && emotes?.canPlay(call.runner.id, GROUND_SIT)) {
 					emotes.play(call.runner.id, GROUND_SIT);
@@ -170,11 +169,11 @@ export function restVerbs(host:GameHost):Pick<RPGHost<CharacterCtx>, 'sit' | 'sl
 			},
 		},
 		sleep: async (call) => {
-			const bed = pickSeat(call, 'bed', call.args.target);
+			const bed = pickSeat(host, call, 'bed', call.args.target);
 			const slept = 'status' in bed ? bed : await restOn(host, call, bed);
-			const seated = call.ctx.character.getComponent(Seated);
+			const seated = call.body.getComponent(Seated);
 			if (slept.status === 'ok' && seated && call.args.seconds !== undefined) {
-				seated.wakeAt = call.ctx.world.time + call.args.seconds;
+				seated.wakeAt = host.world.time + call.args.seconds;
 			}
 			return slept;
 		},
@@ -188,7 +187,7 @@ export function fishVerb(host:GameHost):{ help:string; seen:string; runner:typeo
 		seen: 'fishing',
 		runner: Character,
 		handler: (call:Call):ArcResult | Promise<ArcResult> => {
-			const seat = nearestFree(call.ctx.character, 'chair', overWater);
+			const seat = nearestFree(call.body, 'chair', overWater);
 			return seat ? restOn(host, call, seat) : { status: 'failed', verb: 'fish', reason: 'no free chair by the water' };
 		},
 	};
@@ -196,8 +195,8 @@ export function fishVerb(host:GameHost):{ help:string; seen:string; runner:typeo
 
 /** Fetches the book `name` from the shelf that holds it and comes back to the seat it got up from, if any. Says why not, if it cannot. */
 async function fetchBook(host:GameHost, call:Call, name:string):Promise<ArcResult | undefined> {
-	const { character, world } = call.ctx;
-	const held = findChestHolding(world, name);
+	const character = call.body;
+	const held = findChestHolding(host.world, name);
 	if (!held) {
 		return { status: 'failed', verb: 'read', reason: `no book called ${name} here` };
 	}
@@ -210,8 +209,8 @@ async function fetchBook(host:GameHost, call:Call, name:string):Promise<ArcResul
 	if (!findItem(character, name)) {
 		return { status: 'failed', verb: 'read', reason: taken };
 	}
-	character.getComponent(Appearance)?.playClip('take', world.time, held.chest);
-	const seat = seatID ? world.findByID(seatID) : undefined;
+	character.getComponent(Appearance)?.playClip('take', host.world.time, held.chest);
+	const seat = seatID ? host.world.findByID(seatID) : undefined;
 	return seat ? restOn(host, call, seat).then((back) => (back.status === 'ok' ? undefined : back)) : undefined;
 }
 
@@ -220,15 +219,15 @@ async function fetchBook(host:GameHost, call:Call, name:string):Promise<ArcResul
  * until it walks off or the sitting is over, and owes no next thought: the mind stays with the book until a watch wakes it.
  */
 export async function doRead(host:GameHost, call:Call, name:string):Promise<ArcResult> {
-	const fetching = findItem(call.ctx.character, name) ? undefined : await fetchBook(host, call, name);
+	const fetching = findItem(call.body, name) ? undefined : await fetchBook(host, call, name);
 	if (fetching) {
 		return fetching;
 	}
-	const book = findItem(call.ctx.character, name);
+	const book = findItem(call.body, name);
 	if (!book || !readPage(book)) {
 		return { status: 'failed', verb: 'read', reason: `${name} is not a book` };
 	}
-	const read = useItem(call.ctx.character, book, null);
+	const read = useItem(call.body, book, null);
 	return { status: read.ok ? 'ok' : 'failed', verb: 'read', reason: read.reason };
 }
 
@@ -236,7 +235,7 @@ export async function doRead(host:GameHost, call:Call, name:string):Promise<ArcR
  * Opens (`isOpen`) or shuts the door or gate `name`. A character walks to it and works it by hand: anyone can shut it,
  * but a lock may refuse to open. A runner with no body (a gamemaster) works it from afar, as if it held every key.
  */
-export async function doDoor(host:GameHost, call:RunnerCall<CharacterCtx>, name:string, isOpen:boolean):Promise<ArcResult> {
+export async function doDoor(host:GameHost, call:RunnerCall<GameObject>, name:string, isOpen:boolean):Promise<ArcResult> {
 	const verb = isOpen ? 'open' : 'close';
 	const go = findObject(host.world, name);
 	const door = go?.getComponent(Door);
@@ -254,12 +253,12 @@ export async function doDoor(host:GameHost, call:RunnerCall<CharacterCtx>, name:
 	if (walk.status !== 'ok') {
 		return { ...walk, verb };
 	}
-	const said = interactDoor(call.ctx.character, go);
+	const said = interactDoor(call.body, go);
 	return door.open === isOpen ? { status: 'ok', verb } : { status: 'failed', verb, reason: said };
 }
 
-async function doEquip(ctx:CharacterCtx, itemName:string, slotName?:string):Promise<ArcResult> {
-	const item = findItem(ctx.character, itemName);
+async function doEquip(body:GameObject, itemName:string, slotName?:string):Promise<ArcResult> {
+	const item = findItem(body, itemName);
 	if (!item) {
 		return { status: 'failed', verb: 'equip', reason: `not carrying ${itemName}` };
 	}
@@ -267,20 +266,20 @@ async function doEquip(ctx:CharacterCtx, itemName:string, slotName?:string):Prom
 	if (slotName && !slot) {
 		return { status: 'failed', verb: 'equip', reason: `no slot ${slotName}` };
 	}
-	const err = equipItem(ctx.character, item, ctx.world, slot);
+	const err = equipItem(body, item, body.world!, slot);
 	if (err) {
 		return { status: 'failed', verb: 'equip', reason: err };
 	}
-	removeFromBags(ctx.character, item);
+	removeFromBags(body, item);
 	return { status: 'ok', verb: 'equip' };
 }
 
-async function doUnequip(ctx:CharacterCtx, slotName:string):Promise<ArcResult> {
+async function doUnequip(body:GameObject, slotName:string):Promise<ArcResult> {
 	const slot = asSlot(slotName);
 	if (!slot) {
 		return { status: 'failed', verb: 'unequip', reason: `no slot ${slotName}` };
 	}
-	unequipSlot(ctx.character, slot, ctx.world);
+	unequipSlot(body, slot, body.world!);
 	return { status: 'ok', verb: 'unequip' };
 }
 
@@ -303,7 +302,7 @@ export function markThief(host:GameHost, thief:GameObject, item:string, fromID:s
 }
 
 /** Life at home, for a scene with doors, books and chairs by the water. A gamemaster may use `open` and `close` too. */
-export function addHomeVerbs(verbs:Verbs<CharacterCtx>, host:GameHost):Verbs<CharacterCtx> {
+export function addHomeVerbs(verbs:Verbs<GameObject>, host:GameHost):Verbs<GameObject> {
 	return verbs
 		.add('fish', fishVerb(host))
 		.add('read', {

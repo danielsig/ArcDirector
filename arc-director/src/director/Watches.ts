@@ -6,23 +6,25 @@ import { Collective } from '../collective/Collective.js';
 import { buildCollectiveCatalog, doingFields } from '../collective/who.js';
 import { catalogEntities, evaluate, unboundCalls } from '../expr/eval.js';
 import { parse } from '../expr/expr-parse.js';
-import { leftoverFilterHint, type Catalog, type ExprEntity, type ExprVal, type NativeFn, type SampleCache, type Stringifiers } from '../expr/expr-types.js';
-import { buildCatalog, dummyEntity, type CatalogInputs } from '../expr/natives.js';
+import { leftoverFilterHint, type Catalog, type ExprEntity, type ExprVal, type NativeFn, type SampleCache } from '../expr/expr-types.js';
+import type { Stringifiers } from '../perception/stringifiers.js';
+import { buildCatalog, dummyEntity, fieldsOf, type CatalogInputs } from '../expr/natives.js';
 import { freezeMe } from '../expr/prev.js';
 import { watchScore } from '../expr/watch-score.js';
 import { internalsOf } from '../internals.js';
 import type { Mind } from '../mind/mind.js';
 import { SightFeature } from '../perception/SightFeature.js';
 import { geometryKernels } from '../world/geometry-kernels.js';
-import { blocksLines, edgeDistance, inLineOfSight, poseOf } from '../world/lookup.js';
+import { blocksLines, edgeDistance, inLineOfSight, isFallen, poseOf } from '../world/lookup.js';
 import { centroid } from '../world/vec.js';
 import { seeded, seedOf } from '../random.js';
-import { RESERVED_TAGS, type Pose, type Vec } from '../world/world-types.js';
+import { RESERVED_TAGS, type HostWorld, type Pose, type Vec } from '../world/world-types.js';
+import { rowsOf, type Inventory } from '../perception/carrying.js';
 import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Runners.js';
 import type { WatchKernels } from './Feature.js';
-import type { Condition, KernelSource, SeenName } from './director-types.js';
-import { compact, getOrAdd, mapValues, uniq } from '../utils/collections.js';
+import type { Condition, SeenName } from './director-types.js';
+import { compact, getOrAdd, uniq } from '../utils/collections.js';
 
 /** Watch value as a 0–1 fit. A non-empty list or an entity counts as true. */
 export function fit(value:ExprVal):number {
@@ -33,12 +35,12 @@ export function fit(value:ExprVal):number {
 }
 
 /**
- * Whether `condition` is met for one with context `ctx`: the game's test of that context, or a watch that evaluates and
- * fits over `view`, its watch-language view, built only for a watch. False with no context or view to ask.
+ * Whether `condition` is met for one with the body `body`: the game's test of that body, or a watch that evaluates and
+ * fits over `view`, its watch-language view, built only for a watch. False with no body or view to ask.
  */
-export function isConditionMet<TCtx>(condition:Condition<TCtx>, ctx:TCtx | undefined, view:()=>Catalog | undefined):boolean {
+export function isConditionMet<TEntity>(condition:Condition<TEntity>, body:TEntity | undefined, view:()=>Catalog | undefined):boolean {
 	if (typeof condition !== 'string') {
-		return ctx !== undefined && condition(ctx);
+		return body !== undefined && condition(body);
 	}
 	const catalog = view();
 	const r = catalog && evaluate(condition, catalog);
@@ -61,33 +63,31 @@ export function watchProblem(expr:string, catalog:Catalog | undefined):string | 
 }
 
 /**
- * How the runners see the world in the watch language: each runner's kernels from the host's, under its mind's names, and
- * the catalogs its laws, steps, watches and replies are read against. A part of {@link ArcDirector}.
+ * How the runners see the world in the watch language: each runner's view of the world's things and queries, under its
+ * mind's names, and the catalogs its laws, steps, watches and replies are read against. A part of {@link ArcDirector}.
  */
-export class Watches<TCtx> {
-	/** Each character's or collective's context, from the host (`withContext`). */
-	public context:((id:string)=>TCtx | undefined) | undefined;
-	/** The host's kernels (`withKernels`): without them no one sees, and every view here is none. */
-	public kernels:KernelSource<TCtx> | undefined;
+export class Watches<TEntity> {
 	/** The host's naming policy (`withNames`). */
-	public names:SeenName<TCtx> | undefined;
+	public names:SeenName<TEntity> | undefined;
 	/** The host's own watch functions (`withFunctions`), over every feature's. */
 	public functions:{ [name:string]:NativeFn } = {};
-	/** How the host writes values in the watch language (`withStringifiers`). */
-	public stringifiers:Stringifiers | undefined;
+	/** How the game has the library word its things (`withStringifiers`). */
+	public stringifiers:Stringifiers = {};
 
+	/** The world's things as watches read them in the tick at `time` ({@link thingsNow}). */
+	private _things:{ time:number; world:HostWorld<TEntity> | undefined; cast:number; byID:Map<string, Thing<TEntity>> } = { time: NaN, world: undefined, cast: 0, byID: new Map() };
 	/** What each mind has named in the tick at `time` ({@link namedNow}). */
-	private _named = { time: NaN, byMind: new WeakMap<Mind<TCtx>, WeakMap<ExprEntity, ExprEntity>>() };
+	private _named = { time: NaN, byMind: new WeakMap<Mind<TEntity>, WeakMap<ExprEntity, ExprEntity>>() };
 
-	constructor(private readonly _director:ArcDirector<TCtx>) {}
+	constructor(private readonly _director:ArcDirector<TEntity>) {}
 
 	/**
-	 * The watch-language view `runner` has from `ctx` (its voice's, unless given), its collective's roster (`units`) too;
+	 * The watch-language view `runner` has from `body` (its voice's, unless given), its collective's roster (`units`) too;
 	 * a collective's with no one there to see from, pooled from its characters. `point`: as if it stood there.
 	 */
-	public catalog(runner:ArcRunner<TCtx>, ctx = runner.context(), cache?:SampleCache, point?:Vec):Catalog | undefined {
+	public catalog(runner:ArcRunner<TEntity>, body = runner.body, cache?:SampleCache, point?:Vec):Catalog | undefined {
 		const collective = collectiveOf(runner);
-		const kernels = ctx !== undefined ? this.kernelsFor(runner, ctx, cache, point) : collective ? this.pooled(collective) : undefined;
+		const kernels = this.viewOf(runner, body, cache, point);
 		return kernels && (collective ? buildCollectiveCatalog(kernels, collective) : buildCatalog(kernels));
 	}
 
@@ -95,7 +95,7 @@ export class Watches<TCtx> {
 	 * {@link catalog} as a program the runner `from` gave `runner` reads it (`command`): what `from` keeps under what
 	 * `runner` keeps, as a unit reads its collective's.
 	 */
-	public catalogFrom(runner:ArcRunner<TCtx>, from:string | undefined):Catalog | undefined {
+	public catalogFrom(runner:ArcRunner<TEntity>, from:string | undefined):Catalog | undefined {
 		const catalog = this.catalog(runner);
 		const author = from === undefined ? undefined : internalsOf(this._director).runners.rows.get(from)?.runner;
 		// An order reads what its giver keeps and watches, in its own view: its own watch of a name wins.
@@ -103,7 +103,7 @@ export class Watches<TCtx> {
 	}
 
 	/** `runner`'s watches by name: its own named queries (`def threats = …`), and its mind's watches, which win a name both have. */
-	private watchesOf(runner:ArcRunner<TCtx>):{ readonly [name:string]:string } {
+	private watchesOf(runner:ArcRunner<TEntity>):{ readonly [name:string]:string } {
 		return { ...Object.fromEntries(Object.entries(runner.defs).flatMap(([name, def]) => (def.query ? [[name, def.query]] : []))), ...listenerOf(runner)?.persona.watchList() };
 	}
 
@@ -111,10 +111,9 @@ export class Watches<TCtx> {
 	 * {@link catalog} with each character and thing in it as `seen` makes it out (`observe`): whole, stripped, or gone,
 	 * so a name it cannot make out does not resolve. Places and the rest stay.
 	 */
-	public catalogSeen(runner:ArcRunner<TCtx>, seen:(entity:ExprEntity)=>ExprEntity | undefined):Catalog | undefined {
+	public catalogSeen(runner:ArcRunner<TEntity>, seen:(entity:ExprEntity)=>ExprEntity | undefined):Catalog | undefined {
 		const collective = collectiveOf(runner);
-		const ctx = runner.context();
-		const all = ctx !== undefined ? this.kernelsFor(runner, ctx) : collective ? this.pooled(collective) : undefined;
+		const all = this.viewOf(runner, runner.body);
 		if (!all) {
 			return undefined;
 		}
@@ -126,7 +125,7 @@ export class Watches<TCtx> {
 			const shown = seen(val.value);
 			return shown && { kind: 'entity', value: shown };
 		};
-		const { lookup } = all;
+		const { lookup, find } = all;
 		const kernels:CatalogInputs = {
 			...all,
 			others: all.others.flatMap((e) => seen(e) ?? []),
@@ -136,42 +135,53 @@ export class Watches<TCtx> {
 				return shown ? [[key, shown]] : [];
 			})),
 			...lookup ? { lookup: (name:string) => see(lookup(name)) } : {},
+			...find ? { find: (name:string) => see(find(name)) } : {},
 		};
 		return collective ? buildCollectiveCatalog(kernels, collective) : buildCatalog(kernels);
 	}
 
 	/** What `mind`'s watches score against: its voice's view, or one view per character of a collective. */
-	public catalogsFor(mind:Mind<TCtx>):Catalog | Catalog[] | undefined {
+	public catalogsFor(mind:Mind<TEntity>):Catalog | Catalog[] | undefined {
 		const owner = mind.owner;
-		const voiceCtx = this._director.contextOf(mind.thinkThread());
-		const kernels = voiceCtx ? this.kernelsFor(mind.voice, voiceCtx) : owner instanceof Collective ? this.pooled(owner) : undefined;
+		const kernels = this.viewOf(mind.voice, this._director.bodyOf(mind.thinkThread()));
 		if (!kernels || !(owner instanceof Collective)) {
 			return kernels && buildCatalog(kernels);
 		}
 		const views = owner.characters.flatMap((character) => {
-			const ctx = this._director.contextOf(character.id);
-			const seen = ctx && this.kernelsFor(character, ctx);
-			return seen ? [buildCollectiveCatalog(seen, owner, owner.commander ?? undefined)] : [];
+			const body = this._director.bodyOf(character.id);
+			return body === undefined ? [] : [buildCollectiveCatalog(this.kernelsFor(character, body), owner, owner.commander ?? undefined)];
 		});
 		return views.length > 0 ? views : buildCatalog(kernels);
 	}
 
 	/**
-	 * What `runner` sees from `ctx` in the watch language, under its mind's names, with the world's geometry, every
+	 * What `runner` reads from `body`: its own view where it has a body; a collective's with none, pooled from its
+	 * characters; none for a character with none (fallen, or gone); and any other runner's from nowhere.
+	 */
+	private viewOf(runner:ArcRunner<TEntity>, body:TEntity | undefined, cache?:SampleCache, point?:Vec):CatalogInputs | undefined {
+		if (body !== undefined) {
+			return this.kernelsFor(runner, body, cache, point);
+		}
+		const collective = collectiveOf(runner);
+		if (collective) {
+			return this.pooled(collective);
+		}
+		return runner instanceof Character ? undefined : this.kernelsFor(runner, undefined, cache, point);
+	}
+
+	/**
+	 * What `runner` sees from `body` in the watch language, under its mind's names, with the world's geometry, every
 	 * feature's kernels, what happened since its mind last thought, and its last result. `point`: measure as if it stood there.
 	 */
-	public kernelsFor(runner:ArcRunner<TCtx>, ctx:TCtx, cache = internalsOf(this._director).runners.cacheOf(runner), point?:Vec):CatalogInputs | undefined {
-		if (!this.kernels) {
-			return undefined;
-		}
+	public kernelsFor(runner:ArcRunner<TEntity>, body:TEntity | undefined, cache = internalsOf(this._director).runners.cacheOf(runner), point?:Vec):CatalogInputs {
 		const director = this._director;
 		const world = director.world;
 		const mind = runner.mind;
-		const kernels = this.namedKernels(mind, this.kernels(ctx, point));
+		const kernels = this.namedKernels(mind, this.seenFrom(runner, body));
 		const here = point && world && poseOf(world, kernels.me.id);
-		const geometry = world
-			? geometryKernels(internalsOf(director).ground(world), kernels.me.id, here ? new Map([[kernels.me.id, { ...here, point }]]) : undefined)
-			: {};
+		// Where `me` would stand, and each event read so far (`events`), by id.
+		const poses = new Map<string, Pose>(here ? [[kernels.me.id, { ...here, point }]] : []);
+		const geometry = world ? geometryKernels(internalsOf(director).ground(world), kernels.me.id, poses) : {};
 		const lastTimestamp = mind?.lastTacticalTimestamp;
 		const last = runner.lastResult;
 		const ago = lastTimestamp !== undefined && Number.isFinite(lastTimestamp)
@@ -180,30 +190,38 @@ export class Watches<TCtx> {
 		const parts = this.partsOf(runner);
 		const sight = director.getFeature(SightFeature);
 		const added = Object.assign({}, ...parts) as Partial<CatalogInputs>;
-		const lookups = compact([...parts.map((part) => part?.lookup), kernels.lookup]);
+		const lookups = compact(parts.map((part) => part?.lookup));
+		// The world's own words (`landmarks`), read in its mind's names.
+		const getNamed = world?.getNamed && ((name:string) => world.getNamed!(name, body));
+		const ownWord = getNamed && mind ? this.namedLookup(mind, getNamed) : getNamed;
 		const listener = listenerOf(runner);
 		// What happened since its mind last thought, as `events` (`events.filter("sound")`): read in its mind's names only for a watch that names them.
-		const events = ():ExprVal => ({ kind: 'list', value: (listener?.events() ?? []).map((e, i):ExprVal => ({
-			kind: 'entity',
-			value: dummyEntity(`event${i + 1}`, { tags: [e.kind, ...e.tags ?? []], fields: { secondsAgo: { kind: 'number', value: Math.max(0, director.time - (e.timestamp ?? director.time)) } } }),
-		})) });
+		// Each placed where it is, out to its range, so `events.filter("theft").nearby(16)` measures to it.
+		const events = ():ExprVal => ({ kind: 'list', value: (listener?.events() ?? []).map((e, i):ExprVal => {
+			const id = `event${i + 1}`;
+			const pose = typeof e.at === 'string' ? world && poseOf(world, e.at) : e.at && { point: e.at };
+			if (pose) {
+				poses.set(id, e.range ? { ...pose, size: e.range } : pose);
+			}
+			return { kind: 'entity', value: dummyEntity(id, { tags: [e.kind, ...e.tags ?? []], fields: { secondsAgo: { kind: 'number', value: Math.max(0, director.time - (e.timestamp ?? director.time)) } } }) };
+		}) });
 		// The tags a character goes by on its own (its spec's, a gamemaster's labels) are read wherever it is named; a collective's own are its.
 		const tagged = (e:ExprEntity):ExprEntity => {
 			const character = director.character(e.id);
 			return character && !character.collective ? { ...e, tags: uniq([...e.tags, ...character.tags]) } : e;
 		};
-		const named = mapValues(kernels.bindings ?? {}, (val):ExprVal => (val.kind === 'entity' ? { kind: 'entity', value: tagged(val.value) } : val));
-		return {
-			...kernels,
+		const { others, items, ...known } = kernels;
+		// Each character among them with what it is at, so `doing(u, "go_to")` and `isBusy(u)` read it.
+		const doing = ():ExprEntity[] => others().map((e) => {
+			const character = director.character(e.id);
+			return character ? tagged({ ...e, fields: { ...e.fields, ...doingFields(character) } }) : e;
+		});
+		return withRoster({
+			...known,
 			...geometry,
 			...added,
 			me: tagged(kernels.me),
-			// Each character among them with what it is at, so `doing(u, "go_to")` and `isBusy(u)` read it.
-			others: kernels.others.map((e) => {
-				const character = director.character(e.id);
-				return character ? tagged({ ...e, fields: { ...e.fields, ...doingFields(character) } }) : e;
-			}),
-			hasFallen: (name) => world?.hasFallen?.(mind?.persona.names.resolve(name) ?? name) ?? false,
+			hasFallen: (name) => isFallen(world, mind?.persona.names.resolve(name) ?? name),
 			// Where someone is (`isInside(Bram, Wagon)`), the place under its mind's name for it.
 			isInside: geometry.isInside && ((who, place) => geometry.isInside!(who, mind?.persona.names.resolve(place) ?? place)),
 			// Who owns what (`owner(Cart)`, `Bram owns Cart`), under its mind's name for them.
@@ -212,16 +230,16 @@ export class Watches<TCtx> {
 				return owner === undefined ? undefined : tagged(dummyEntity(owner, mind ? { name: mind.nameOf(owner) } : {}));
 			}),
 			// Who sees whom: where what each sees by passes, where the world says what stands between; else by sight.
-			canSee: blocksLines(world) ? (a, b) => inLineOfSight(world, a.id, b.id, sight?.mediumOf(director.contextOf(a.id)))
+			canSee: blocksLines(world) ? (a, b) => inLineOfSight(world, a.id, b.id, sight?.mediumOf(director.bodyOf(a.id)))
 				: sight && ((a, b) => sight.sees(a.id, b.id) ?? true),
-			bindings: { ...named, ...this.bind(runner, parts).bound },
-			// A name no binding gives, found when a watch first reads it: `events`, then each feature's, then the host's.
-			lookup: (name) => (name === 'events' ? events() : lookups.reduce<ExprVal | undefined>((found, find) => found ?? find(name), undefined)),
+			bindings: this.bind(runner, parts).bound,
+			// A name no binding gives, found when a watch first reads it: the world's own word, `events`, then each feature's.
+			lookup: (name) => ownWord?.(name) ?? (name === 'events' ? events() : lookups.reduce<ExprVal | undefined>((found, find) => found ?? find(name), undefined)),
 			// Ready once its cooldown is over: the library's count (`VerbDef.cooldown`, a kit's `cooldowns`) and the host's.
 			isReady: (who, verb) => (director.character(who.id)?.readyIn(verb) ?? 0) <= 0 && (kernels.isReady?.(who, verb) ?? true),
 			// Every feature's natives (`feeling(u)`), the host's own over them.
 			functions: Object.assign({}, ...parts.map((part) => part?.functions), this.functions),
-			stringifiers: this.stringifiers,
+			decimals: this.stringifiers.decimals,
 			// Its watches by name, so `wait(until=fallen || idle)` reads them.
 			// Its own named queries (`def threats = …`) read as a watch's name does.
 			watches: this.watchesOf(runner),
@@ -239,11 +257,11 @@ export class Watches<TCtx> {
 				me: runner.prevMe ??= freezeMe(kernels),
 				verbs: last ? [{ secondsAgo: ago ?? 0, isOk: last.status === 'ok', reason: showNamingText(last.reason ?? '', (id) => mind?.nameOf(id) ?? id), verb: last.verb ?? '' }] : [],
 			},
-		} as CatalogInputs;
+		} as Omit<CatalogInputs, 'others' | 'items'>, doing, items);
 	}
 
 	/** What each feature, then `runner` itself, adds to its watch language. */
-	private partsOf(runner:ArcRunner<TCtx>):(WatchKernels | undefined)[] {
+	private partsOf(runner:ArcRunner<TEntity>):(WatchKernels | undefined)[] {
 		return [...internalsOf(this._director).features.map((feature) => feature.watchKernels(runner)), runner.watchKernels()];
 	}
 
@@ -252,7 +270,7 @@ export class Watches<TCtx> {
 	 * would hide the other: the director asks it of each runner once they are wired. A clash that comes later (a type
 	 * picked up that a dial shares a name with) does not throw: its watches read the first of them.
 	 */
-	public checkBindings(runner:ArcRunner<TCtx>):void {
+	public checkBindings(runner:ArcRunner<TEntity>):void {
 		const [clash] = this.bind(runner, this.partsOf(runner)).clashes;
 		if (clash) {
 			throw new Error(`ArcDirector: ${runner.id}'s watches read two things called ${clash}: rename one`);
@@ -260,7 +278,7 @@ export class Watches<TCtx> {
 	}
 
 	/** What `parts` bind for `runner` ({@link partsOf}), by name, the first of any two with one name; and each such clash. */
-	private bind(runner:ArcRunner<TCtx>, parts:readonly (WatchKernels | undefined)[]):{ bound:{ [name:string]:ExprVal }; clashes:string[] } {
+	private bind(runner:ArcRunner<TEntity>, parts:readonly (WatchKernels | undefined)[]):{ bound:{ [name:string]:ExprVal }; clashes:string[] } {
 		const features = internalsOf(this._director).features;
 		const watches = listenerOf(runner)?.persona.watchList() ?? {};
 		const bound:{ [name:string]:ExprVal } = {};
@@ -282,63 +300,171 @@ export class Watches<TCtx> {
 	}
 
 	/** Spawn snapshot so the first thought can see a change. A saved prev is left alone. */
-	public stampPrev(runner:ArcRunner<TCtx>):void {
-		const ctx = runner.prevMe ? undefined : this._director.contextOf(runner.id);
+	public stampPrev(runner:ArcRunner<TEntity>):void {
+		const body = runner.prevMe ? undefined : this._director.bodyOf(runner.id);
 		try {
-			if (ctx) {
-				this.kernelsFor(runner, ctx);
+			if (body !== undefined) {
+				this.kernelsFor(runner, body);
 			}
 		}
 		catch {
-			// A host's kernels that cannot answer this early stamp nothing.
+			// A world that cannot answer this early stamps nothing.
 		}
 	}
 
-	/** Whether character `id` is by the thing `thing` names: within the host's `nearRadius`, and it sees it where there is sight. */
+	/** Whether character `id` is by the thing `thing` names: within the world's `nearRadius`, and it sees it where there is sight. */
 	public isBy(id:string, thing:string):boolean {
 		const director = this._director;
-		const ctx = director.contextOf(id);
 		const [here, there] = director.world ? [poseOf(director.world, id), poseOf(director.world, thing)] : [];
-		const radius = ctx === undefined ? undefined : this.kernels?.(ctx).nearRadius;
+		const radius = director.world?.geometry?.nearRadius;
 		return !!here && !!there && edgeDistance(here, there) <= (radius ?? Infinity) && director.getFeature(SightFeature)?.sees(id, thing) !== false;
 	}
 
-	/** Character `id`'s health by the host's `hp` kernel; nothing without one. */
+	/** Character `id`'s health by the world's `getHealth`; nothing without it. */
 	public healthOf(id:string):{ hp:number; maxHP:number } | undefined {
-		const ctx = this.kernels && this._director.contextOf(id);
-		const kernels = ctx === undefined ? undefined : this.kernels?.(ctx);
-		return kernels?.hp?.(kernels.me);
+		const world = this._director.world;
+		const body = world?.getHealth && this._director.bodyOf(id);
+		return body === undefined ? undefined : world!.getHealth!(body);
 	}
 
-	/** `collective`'s first character in this scene, with its context: where a collective with no commander looks from. */
-	public present(collective:Collective<TCtx>):{ character:Character<TCtx>; ctx:TCtx } | undefined {
+	/** `collective`'s first character in this scene, with its body: where a collective with no commander looks from. */
+	public present(collective:Collective<TEntity>):{ character:Character<TEntity>; body:TEntity } | undefined {
 		for (const character of collective.characters) {
-			const ctx = this._director.contextOf(character.id);
-			if (ctx !== undefined) {
-				return { character, ctx };
+			const body = this._director.bodyOf(character.id);
+			if (body !== undefined) {
+				return { character, body };
 			}
 		}
 		return undefined;
 	}
 
-	/** The host naming policy as one mind sees it: by its owner's id, from its voice's context. */
-	public seenAs(mind:Mind<TCtx>):((target:NameTarget)=>string) | undefined {
-		return this.namesAs(mind, () => this._director.contextOf(mind.thinkThread()));
+	/** The host naming policy as one mind sees it: by its owner's id, from its voice's body. */
+	public seenAs(mind:Mind<TEntity>):((target:NameTarget)=>string) | undefined {
+		return this.namesAs(mind, () => this._director.bodyOf(mind.thinkThread()));
 	}
 
-	/** The host naming policy as `viewer` sees it, from the context `ctx` gives: both read when it is asked. */
-	public namesAs(viewer:{ readonly id:string }, ctx:()=>TCtx | undefined):((target:NameTarget)=>string) | undefined {
+	/** The host naming policy as `viewer` sees it, from the body `body` gives: both read when it is asked. */
+	public namesAs(viewer:{ readonly id:string }, body:()=>TEntity | undefined):((target:NameTarget)=>string) | undefined {
 		const seen = this.names;
-		// Its context only when the policy reads it: a kernel set names every entity in it, many times a frame.
-		return seen && ((target) => seen({ id: viewer.id, get ctx() {
-			return ctx();
+		// Its body only when the policy reads it: a view names every entity in it, many times a frame.
+		return seen && ((target) => seen({ id: viewer.id, get body() {
+			return body();
 		} }, target));
 	}
 
-	/** The view of a collective with no commander: its first living character's kernels, measured from the middle of them all. */
-	private pooled(collective:Collective<TCtx>):CatalogInputs | undefined {
+	/**
+	 * What the world shows `runner`'s watches from `body` (none, for one with no body): `me`; the things the world lists,
+	 * each as `getTags` and `getFields` tell it to this viewer, those tagged `character` as `others` and the rest as `items`; a name none of them
+	 * holds, as `find` finds it (an item's name aside: `find` gives its holder); and the world's queries, by entity.
+	 */
+	private seenFrom(runner:ArcRunner<TEntity>, body:TEntity | undefined):SeenView {
+		const world = this._director.world;
+		const things = this.thingsNow();
+		let roster:{ others:ExprEntity[]; items:ExprEntity[] } | undefined;
+		const rosterNow = ():{ others:ExprEntity[]; items:ExprEntity[] } => roster ??= this.rosterOf(things, runner, body);
+		// What a query asks after, by the entity of the id it is handed: the tick's, else the world's.
+		const bodyOf = (id:string):TEntity | undefined => things.get(id)?.body ?? world?.find(id);
+		const ask = <T>(query:((entity:TEntity)=>T) | undefined) => query && ((who:ExprEntity):T | undefined => {
+			const entity = bodyOf(who.id);
+			return entity === undefined ? undefined : query(entity);
+		});
+		const getInventory = world?.getInventory?.bind(world);
+		const getHealth = world?.getHealth?.bind(world);
+		const isOpen = world?.isOpen?.bind(world);
+		const isReady = world?.isReady?.bind(world);
+		const carried = ask(getInventory && ((holder:TEntity) => getInventory(holder)));
+		return {
+			me: this.entityOf(runner.id, body, body, runner instanceof Character),
+			others: () => rosterNow().others,
+			items: () => rosterNow().items,
+			// A thing by its bare name: the listed one where it is listed under another word (an alias), else as the world finds it.
+			find: world && ((name) => {
+				const entity = world.isItem?.(name) ? undefined : bodyOf(name);
+				if (entity === undefined) {
+					return undefined;
+				}
+				const listed = [...things.values()].find((thing) => thing.body === entity && thing.id !== runner.id);
+				return { kind: 'entity', value: listed ? this.asSeenBy(listed, body) : this.entityOf(name, entity, body, !!this._director.character(name)) };
+			}),
+			nearRadius: world?.geometry?.nearRadius,
+			inventory: carried && ((who) => itemEntities(carried(who))),
+			hp: ask(getHealth),
+			isOpen: ask(isOpen),
+			isReady: isReady && ((who, verb) => {
+				const entity = bodyOf(who.id);
+				return entity === undefined ? undefined : isReady(entity, verb);
+			}),
+		};
+	}
+
+	/**
+	 * The world's things this tick, by id: those `getThings` lists, else the director's characters that have not fallen,
+	 * each with its entity and what it is to all. Asked once a tick, and again once the world is another or the cast grows or shrinks.
+	 */
+	private thingsNow():ReadonlyMap<string, Thing<TEntity>> {
+		const director = this._director;
+		const world = director.world;
+		const cast = internalsOf(director).runners.rows.size;
+		if (this._things.time === director.time && this._things.world === world && this._things.cast === cast) {
+			return this._things.byID;
+		}
+		const ids = world?.getThings ? world.getThings() : director.characters().flatMap((c) => (isFallen(world, c.id) ? [] : [c.id]));
+		const byID = new Map<string, Thing<TEntity>>();
+		for (const id of ids) {
+			const body = world?.find(id);
+			if (world && body === undefined) {
+				continue;
+			}
+			byID.set(id, { id, body, entity: this.entityOf(id, body, undefined, !!director.character(id)) });
+		}
+		this._things = { time: director.time, world, cast, byID };
+		return byID;
+	}
+
+	/** `thing` as `viewer`'s watches read it: its tick's entity, unless the world tags it otherwise for that viewer or gives it values. */
+	private asSeenBy(thing:Thing<TEntity>, viewer:TEntity | undefined):ExprEntity {
+		const world = this._director.world;
+		if (viewer === undefined || thing.body === undefined || (!world?.getTags && !world?.getFields)) {
+			return thing.entity;
+		}
+		const tags = world.getTags?.(thing.body, viewer);
+		const fields = world.getFields?.(thing.body, viewer);
+		const retagged = tags !== undefined && !sameTags(thing.entity.tags, withCharacterTag(tags, !!this._director.character(thing.id)));
+		if (!retagged && fields === undefined) {
+			return thing.entity;
+		}
+		return {
+			...thing.entity,
+			...retagged ? { tags: withCharacterTag(tags!, !!this._director.character(thing.id)) } : {},
+			...fields ? { fields: fieldsOf(fields) } : {},
+		};
+	}
+
+	/** Everyone and everything among `things` but `runner`, as `body` sees them: the characters, and the rest. */
+	private rosterOf(things:ReadonlyMap<string, Thing<TEntity>>, runner:ArcRunner<TEntity>, body:TEntity | undefined):{ others:ExprEntity[]; items:ExprEntity[] } {
+		const others:ExprEntity[] = [];
+		const items:ExprEntity[] = [];
+		for (const thing of things.values()) {
+			if (thing.id !== runner.id) {
+				const entity = this.asSeenBy(thing, body);
+				(entity.tags.includes(RESERVED_TAGS.character) ? others : items).push(entity);
+			}
+		}
+		return { others, items };
+	}
+
+	/** The entity `id` is: what the world tags it for all, a character of the director's tagged one too, and its values as `viewer` (everyone, where none) may know them. */
+	private entityOf(id:string, body:TEntity | undefined, viewer:TEntity | undefined, isCharacter:boolean):ExprEntity {
+		const world = this._director.world;
+		const tags = body === undefined ? [] : world?.getTags?.(body) ?? [];
+		const fields = body === undefined ? undefined : world?.getFields?.(body, viewer);
+		return dummyEntity(id, { tags: withCharacterTag(tags, isCharacter), ...fields ? { fields: fieldsOf(fields) } : {} });
+	}
+
+	/** The view of a collective with no commander: its first living character's view, measured from the middle of them all. */
+	private pooled(collective:Collective<TEntity>):CatalogInputs | undefined {
 		const first = this.present(collective);
-		const sample = first && this.kernelsFor(first.character, first.ctx);
+		const sample = first && this.kernelsFor(first.character, first.body);
 		if (!first || !sample) {
 			return undefined;
 		}
@@ -357,35 +483,24 @@ export class Watches<TCtx> {
 	}
 
 	/**
-	 * Host entities under `mind`'s names for them, so its model's own words still evaluate (`observe`).
-	 * A binding keyed by a character's id is bound under its id and under the name.
+	 * The world's things under `mind`'s names for them, so its model's own words still evaluate (`observe`).
 	 */
-	private namedKernels<TKernels extends Pick<CatalogInputs, 'others' | 'items' | 'bindings' | 'lookup'>>(mind:Mind<TCtx> | undefined, kernels:TKernels):TKernels {
+	private namedKernels(mind:Mind<TEntity> | undefined, kernels:SeenView):SeenView {
 		if (!mind || !this.names) {
 			return kernels;
 		}
-		// An entity the host hands several runners of one mind in a tick (a collective's units) is named once for them all.
+		// An entity handed several runners of one mind in a tick (a collective's units) is named once for them all.
 		const known = this.namedNow(mind);
 		const named = (e:ExprEntity):ExprEntity => getOrAdd(known, e, () => ({ ...e, name: mind.seen(e) }));
-		const bindings:{ [name:string]:ExprVal } = {};
-		for (const [key, val] of Object.entries(kernels.bindings ?? {})) {
-			if (val.kind !== 'entity') {
-				bindings[key] = val;
-				continue;
-			}
-			const name = mind.seen(val.value);
-			const value:ExprVal = { kind: 'entity', value: { ...val.value, name } };
-			bindings[key] = value;
-			if (key === val.value.id) {
-				bindings[name] = value;
-			}
-		}
-		const lookup = kernels.lookup && this.namedLookup(mind, kernels.lookup);
-		return { ...kernels, others: kernels.others.map(named), items: kernels.items.map(named), bindings, ...lookup ? { lookup } : {} };
+		const find = kernels.find && this.namedLookup(mind, kernels.find);
+		// Named now, read or not: its book names the cast as they come into view, so its words for them resolve.
+		const others = kernels.others().map(named);
+		const items = kernels.items().map(named);
+		return { ...kernels, others: () => others, items: () => items, ...find ? { find } : {} };
 	}
 
 	/** The entities `mind` has named this tick, each by the entity its host handed over; started anew as the director's time moves on. */
-	private namedNow(mind:Mind<TCtx>):WeakMap<ExprEntity, ExprEntity> {
+	private namedNow(mind:Mind<TEntity>):WeakMap<ExprEntity, ExprEntity> {
 		if (this._named.time !== this._director.time) {
 			this._named = { time: this._director.time, byMind: new WeakMap() };
 		}
@@ -393,11 +508,12 @@ export class Watches<TCtx> {
 	}
 
 	/**
-	 * The host's `lookup` in `mind`'s names, as `namedKernels` names a binding: an entity under the name the mind gives it,
-	 * and also found by that name.
+	 * `lookup` in `mind`'s names: each thing it finds, alone or in a list, under the name the mind gives it, and also found
+	 * by that name.
 	 */
-	private namedLookup(mind:Mind<TCtx>, lookup:(name:string)=>ExprVal | undefined):(name:string)=>ExprVal | undefined {
-		const named = (val:ExprVal | undefined):ExprVal | undefined => (val?.kind === 'entity' ? { kind: 'entity', value: { ...val.value, name: mind.seen(val.value) } } : val);
+	private namedLookup(mind:Mind<TEntity>, lookup:(name:string)=>ExprVal | undefined):(name:string)=>ExprVal | undefined {
+		const namedOne = (val:ExprVal):ExprVal => (val.kind === 'entity' ? { kind: 'entity', value: { ...val.value, name: mind.seen(val.value) } } : val);
+		const named = (val:ExprVal | undefined):ExprVal | undefined => (val?.kind === 'list' ? { kind: 'list', value: val.value.map(namedOne) } : val && namedOne(val));
 		return (name) => {
 			const found = lookup(name);
 			if (found) {
@@ -410,12 +526,56 @@ export class Watches<TCtx> {
 	}
 }
 
+/** One of the world's things in a tick ({@link Watches.thingsNow}): its entity, none in no world, and what it is to all. */
+interface Thing<TEntity> {
+	id:string;
+	body:TEntity | undefined;
+	entity:ExprEntity;
+}
+
+/** `tags`, with `character` among them for one of the director's characters. */
+/** What `seenFrom` hands on: `others` and `items` made when asked, so a watch that reads neither never lists the cast. */
+type SeenView = Pick<CatalogInputs, 'me' | 'find' | 'nearRadius' | 'inventory' | 'hp' | 'isOpen' | 'isReady'> & {
+	others:()=>ExprEntity[];
+	items:()=>ExprEntity[];
+};
+
+/**
+ * `fields` with `others` and `items` made the first time each is read, then kept: most watches read neither, and listing
+ * the cast for each of them is what a big cast costs.
+ */
+function withRoster(fields:Omit<CatalogInputs, 'others' | 'items'>, others:()=>ExprEntity[], items:()=>ExprEntity[]):CatalogInputs {
+	const listed:{ others?:ExprEntity[]; items?:ExprEntity[] } = {};
+	return {
+		...fields,
+		get others():ExprEntity[] {
+			return listed.others ??= others();
+		},
+		get items():ExprEntity[] {
+			return listed.items ??= items();
+		},
+	};
+}
+
+function withCharacterTag(tags:readonly string[], isCharacter:boolean):string[] {
+	return isCharacter && !tags.includes(RESERVED_TAGS.character) ? [...tags, RESERVED_TAGS.character] : [...tags];
+}
+
+function sameTags(a:readonly string[], b:readonly string[]):boolean {
+	return a.length === b.length && a.every((tag, i) => tag === b[i]);
+}
+
+/** What `bag` holds as watches read it (`isCarrying(me, "key")`): each row by the name minds call it, tagged `item` and as its row says. */
+function itemEntities(bag:Inventory | undefined):ExprEntity[] {
+	return bag ? rowsOf(bag).map((row) => dummyEntity(row.name ?? row.type, { tags: uniq([RESERVED_TAGS.item, ...row.tags ?? []]) })) : [];
+}
+
 /** What `own` keeps on each ID over what `owner` does, field by field: a unit's own value hides only that field. */
 function keptOf<T>(owner:{ readonly [key:string]:{ [key:string]:T } }, own:{ readonly [key:string]:{ [key:string]:T } }):{ [key:string]:{ [key:string]:T } } {
 	return Object.fromEntries(uniq([...Object.keys(owner), ...Object.keys(own)]).map((id) => [id, { ...owner[id], ...own[id] }]));
 }
 
 /** The mind whose watches and events `runner` reads: its own, else, for a unit, its collective's. */
-function listenerOf<TCtx>(runner:ArcRunner<TCtx>):Mind<TCtx> | undefined {
+function listenerOf<TEntity>(runner:ArcRunner<TEntity>):Mind<TEntity> | undefined {
 	return runner.mind ?? (runner instanceof Character ? runner.collective?.mind : undefined);
 }

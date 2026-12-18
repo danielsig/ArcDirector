@@ -9,11 +9,11 @@ import { Mind, mindTools, type MindDeps, type MindModel, type MindSettings } fro
 import type { TalkFeature } from '../mind/TalkFeature.js';
 
 /** What a solo character takes: its own options, its persona, its mind's settings and services, and the one model it thinks with. */
-export type SoloOptions<TCtx> = Omit<CharacterOptions<TCtx>, 'talk'> & Omit<MindDeps<TCtx>, 'thinksWith'> & PersonaSpec & MindSettings
+export type SoloOptions<TEntity> = Omit<CharacterOptions<TEntity>, 'talk'> & Omit<MindDeps<TEntity>, 'thinksWith'> & PersonaSpec & MindSettings
 	& Partial<Omit<MindModel, 'run'>> & {
 		provider:InferenceProvider;
 		modelID?:string;
-		talk?:TalkFeature<TCtx>;
+		talk?:TalkFeature<TEntity>;
 		/** The pool its memories are kept in, for a caller that saves it (`MemoryPool.toJSON`). Default: one of its own. */
 		pool?:MemoryPool;
 	};
@@ -24,24 +24,24 @@ export type SoloOptions<TCtx> = Omit<CharacterOptions<TCtx>, 'talk'> & Omit<Mind
  * layer of its mind's settings, and its model reasons unless `reasoning` says not. Its mind paces itself (`minThoughtInterval` 30
  * unless set), since no mind queue does. `json` restores a saved character.
  */
-export function soloCharacter<TCtx>(opts:SoloOptions<TCtx>, json?:CharacterJSON):Character<TCtx> {
+export function soloCharacter<TEntity>(opts:SoloOptions<TEntity>, json?:CharacterJSON):Character<TEntity> {
 	const memory = (opts.pool ?? new MemoryPool()).view(opts.id);
 	const persona = opts.persona ?? (json ? Persona.fromJSON(json.persona, opts, memory) : new Persona(opts, memory));
 	const fail = ():never => {
 		throw new Error('ArcDirector: a solo character has no director to move it');
 	};
 	const talk = opts.talk;
-	const character = new Character<TCtx>({ ...opts, persona, talk: () => talk, wiring: { setMind: fail, setCollective: fail } });
+	const character = new Character<TEntity>({ ...opts, persona, talk: () => talk, wiring: { setMind: fail, setCollective: fail } });
 	const fields = internalsOf(character);
 	if (json) {
 		fields.load(json);
 	}
-	const mind = json?.mind ? Mind.fromJSON<TCtx>(json.mind) : new Mind<TCtx>();
+	const mind = json?.mind ? Mind.fromJSON<TEntity>(json.mind) : new Mind<TEntity>();
 	fields.setMind(mind);
 	const { provider, modelID = '', vision = isVisionModel(modelID), contextTokens, reasoning = true, promptStyle = 'full', jsonOnly = false } = opts;
 	const slots = new ModelSlots(Infinity, 0);
 	const model:MindModel = { run: slots.on(provider, modelID).run, vision, contextTokens, tokens: slots.tokens, reasoning, promptStyle, jsonOnly };
-	const tools = { ...mindTools<TCtx>(), ...talk && { earshot: talk.tool }, ...opts.tools };
+	const tools = { ...mindTools<TEntity>(), ...talk && { earshot: talk.tool }, ...opts.tools };
 	internalsOf(mind).attach(character, { ...opts, tools, senses: { ...opts.senses, ...talk && { earshot: talk.earshot } }, features: [...opts.features ?? [], ...talk ? [talk] : []], thinksWith: () => model, defaults: { minThoughtInterval: 30, ...opts } });
 	if (talk) {
 		internalsOf(talk).listen(character);

@@ -13,15 +13,11 @@ import { sleep } from '../turn.js';
 import type { CriteriaVerdict } from './judge-types.js';
 import type { VerifierOptions } from './VerifierFeature.js';
 
-interface Ctx {
-	id:string;
-}
-
 /** Hears every ruling a Verifier makes on its criteria. */
-class CriteriaLog extends Feature<Ctx> {
+class CriteriaLog extends Feature<string> {
 	public readonly verdicts:CriteriaVerdict[] = [];
 
-	public override criteriaVerified(runner:ArcRunner<Ctx>, verdict:CriteriaVerdict):void {
+	public override criteriaVerified(runner:ArcRunner<string>, verdict:CriteriaVerdict):void {
 		this.verdicts.push(verdict);
 	}
 }
@@ -34,9 +30,9 @@ const FIX = '{"steps":[{"verb":"fix","what":"a second Bench","where":"Well"}]}';
  * each check from `checks` in turn. `build` is the gamemaster's reply to each ask, in turn; after them it waits. `checked` gets each check request, `thoughts` each of the gamemaster's. With
  * `history`, the map keeps its commits; a thought queued starts only once `processInterval` game seconds passed.
  */
-async function meadow(checks:string[], options:VerifierOptions<Ctx> = {}, history = false, processInterval = 0, build:string | string[] = 'spawn(Bench, from=Well, distance=3)') {
+async function meadow(checks:string[], options:VerifierOptions<string> = {}, history = false, processInterval = 0, build:string | string[] = 'spawn(Bench, from=Well, distance=3)') {
 	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
-	const craft = new SceneWorldbuilding<Ctx>(world, { places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
+	const craft = new SceneWorldbuilding(world, { places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
 	const applied:unknown[] = [];
 	if (history) {
 		let n = 0;
@@ -51,7 +47,7 @@ async function meadow(checks:string[], options:VerifierOptions<Ctx> = {}, histor
 	const asked:string[] = [];
 	const builds = [build].flat();
 	const log = new CriteriaLog();
-	const director = await new ArcDirector<Ctx, string>()
+	const director = await new ArcDirector<string>()
 		.withPriorityMindQueue({ processInterval })
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0, rethinkInterval: 0 })
 		.addFake({ chat: async (req) => {
@@ -78,8 +74,6 @@ async function meadow(checks:string[], options:VerifierOptions<Ctx> = {}, histor
 		.addVerifier(options)
 		.addFeature(log)
 		.withWorld(world)
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
 		.addCharacter('Player')
 		.addGamemaster('Gamemaster', { mind: { skipStrategic: true } })
 		.connect();

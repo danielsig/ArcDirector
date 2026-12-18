@@ -14,7 +14,6 @@ import type { SightField } from '../perception/sight.js';
 import type { Goal, KitSource } from '../character/character-types.js';
 import type { LawSpec } from '../arc/laws.js';
 import type { MemoryRecord, MemorySharing } from '../memory/store.js';
-import type { ExprEntity, ExprVal } from '../expr/expr-types.js';
 import type { Mind, MindSettings } from '../mind/mind.js';
 import type { TalkStyle } from '../mind/talk.js';
 import type { Crowd, MoveOpts, ServingSpot } from '../world/mover.js';
@@ -23,13 +22,13 @@ import type { Vec, Outcome } from '../world/world-types.js';
 import type { ModelRole } from './ModelRole.js';
 
 /** What every runner's spec holds, whatever it is: a kit, laws and a mind, and the persona fields. Its id is the key it is added under. */
-export interface RunnerSpec<TCtx = unknown> extends PersonaSpec {
-	goals?:Goal<TCtx>[];
+export interface RunnerSpec<TEntity = unknown> extends PersonaSpec {
+	goals?:Goal<TEntity>[];
 	/**
 	 * Fetched every tick, so the host can mutate it in place. Omit = director `withDefaultKit`; with neither,
 	 * the runners cannot be wired. `senses` / `tools` omitted on the kit = all registered ones.
 	 */
-	kit?:KitSource<TCtx>;
+	kit?:KitSource<TEntity>;
 	laws?:LawSpec[];
 	maxLaws?:number;
 	/**
@@ -46,9 +45,9 @@ export interface RunnerSpec<TCtx = unknown> extends PersonaSpec {
 }
 
 /** Argument to `ArcDirector.addCharacter(id, spec)` and `Collective.addCharacter(id, spec)`. */
-export interface CharacterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
+export interface CharacterSpec<TEntity = unknown> extends RunnerSpec<TEntity> {
 	/** Builds it, a game's own subclass (`(opts) => new Robot(opts)`), from what the director hands it. Default: a `Character`. */
-	create?(opts:CharacterOptions<TCtx>):Character<TCtx>;
+	create?(opts:CharacterOptions<TEntity>):Character<TEntity>;
 	/** Plain tags. A collective's `tag` adds its own, prefixed, on top. */
 	tags?:string[];
 	/**
@@ -88,9 +87,9 @@ export interface CharacterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 
 /**
  * A test of a character or collective: a watch, as it sees the world (`'isCarrying(me, "Axe")'`), or the game's own
- * test of its context. `director.isMet(id, condition)` asks one.
+ * test of its body. `director.isMet(id, condition)` asks one.
  */
-export type Condition<TCtx = unknown> = string | ((ctx:TCtx)=>boolean);
+export type Condition<TEntity = unknown> = string | ((body:TEntity)=>boolean);
 
 /**
  * What doing `verb` needs of whoever does it: other fields are its args, matched by id or tag; `condition` a watch on
@@ -126,11 +125,11 @@ export interface Routine {
 }
 
 /** Argument to `ArcDirector.addCollective(id, spec)`: characters sharing one mind. */
-export interface CollectiveSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
+export interface CollectiveSpec<TEntity = unknown> extends RunnerSpec<TEntity> {
 	/** Builds it, a game's own subclass, from what the director hands it. Default: a `Collective`. */
-	create?(opts:CollectiveOptions<TCtx>):Collective<TCtx>;
+	create?(opts:CollectiveOptions<TEntity>):Collective<TEntity>;
 	/** Its characters, by ID. Each runs steps with its own kit, or the director's default. */
-	characters?:{ readonly [id:string]:CharacterSpec<TCtx> };
+	characters?:{ readonly [id:string]:CharacterSpec<TEntity> };
 	/** The character the mind acts through. Omit for a collective without one, like a marketplace hive. */
 	commander?:string;
 	/** Most units one `command` may address at once. Unset to allow command to address all units. */
@@ -140,25 +139,25 @@ export interface CollectiveSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 	 * (`attack(Wolf)` in its own Arc), as `command(unit) { attack(Wolf) }`. None: the step fails. Default: one idle if any,
 	 * then the nearest to the step's first `id` arg that stands anywhere, then the first on its roster.
 	 */
-	pickUnit?:(step:Step, able:readonly Character<TCtx>[])=>Character<TCtx> | undefined;
+	pickUnit?:(step:Step, able:readonly Character<TEntity>[])=>Character<TEntity> | undefined;
 	/** What a character of it reads while it thinks for itself: what it witnessed (the default), or what any of them knows. */
 	sharing?:MemorySharing;
 	/**
 	 * Of what a `Shared` collective knows that `character` did not witness, whether it keeps `record` when it leaves
 	 * for good. Asked once a record. Default: it keeps only what it witnessed.
 	 */
-	leaverKeepsMemory?:(record:MemoryRecord, character:Character<TCtx>)=>boolean;
+	leaverKeepsMemory?:(record:MemoryRecord, character:Character<TEntity>)=>boolean;
 }
 
 /** Argument to `ArcDirector.addGamemaster(id, spec)`: a bodiless runner that runs the game and instructs its minds. */
-export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
+export interface GamemasterSpec<TEntity = unknown> extends RunnerSpec<TEntity> {
 	/** Builds it, a game's own subclass, from what the director hands it. Default: a `Gamemaster`. */
-	create?(opts:GamemasterOptions<TCtx>):Gamemaster<TCtx>;
+	create?(opts:GamemasterOptions<TEntity>):Gamemaster<TEntity>;
 	/**
 	 * Whom of the characters it may `command`, `tell` and re-identify (`set_identity(who=…)`): the host's say. It never reaches a
 	 * character without a mind (the Player) but one `spawn` made (an extra). Default: all of those.
 	 */
-	canCommand?:(character:Character<TCtx>)=>boolean;
+	canCommand?:(character:Character<TEntity>)=>boolean;
 	/**
 	 * Whom or what it looks from, by name (`Player`): it sees what is around there, through every wall, with compass
 	 * bearings, and names the rest only as farther places. The spot is told as where it looks from (`you` on its map, `me`
@@ -169,18 +168,18 @@ export interface GamemasterSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
 }
 
 /** What the director hands a game's own runner class to build it (`ArcRunnerSpec.create`): its deps, and its mind. */
-export interface ArcRunnerOptions<TCtx = unknown> extends RunnerOptions<TCtx> {
+export interface ArcRunnerOptions<TEntity = unknown> extends RunnerOptions<TEntity> {
 	/** The mind its spec's `mind` settings made, which its `mind` returns; none without them, for a runner the host drives. */
-	mind?:Mind<TCtx>;
+	mind?:Mind<TEntity>;
 }
 
 /**
  * Argument to `ArcDirector.addArcRunner(id, spec)`: a runner of a game's own class, built on `ArcRunner` itself (a
  * vehicle, a turret), which runs the verbs written for its class (`runner: Vehicle`).
  */
-export interface ArcRunnerSpec<TCtx = unknown> extends RunnerSpec<TCtx> {
+export interface ArcRunnerSpec<TEntity = unknown> extends RunnerSpec<TEntity> {
 	/** Builds it from what the director hands it: `(opts) => new Vehicle(opts)`. */
-	create(opts:ArcRunnerOptions<TCtx>):ArcRunner<TCtx>;
+	create(opts:ArcRunnerOptions<TEntity>):ArcRunner<TEntity>;
 }
 
 type ArgValue<TArg> =ArgKindValue<TArg extends { kind:infer TKind } ? TKind : TArg>;
@@ -216,14 +215,14 @@ export type StockVerbArgs<TVerb extends StockVerbName> = StockDefs[TVerb] extend
  * verb is given, `TRunner` the class it was added for (`runner`), and what requirements and features see of every step.
  * What a step does with its runner is a function over its call: {@link goTo} for a character, a game's own for its own.
  */
-export interface RunnerCall<TCtx = unknown, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>, TArgs = { [arg:string]:unknown }> {
+export interface RunnerCall<TEntity = unknown, TRunner extends ArcRunner<TEntity> = ArcRunner<TEntity>, TArgs = { [arg:string]:unknown }> {
 	verb:string;
 	/** Checked against the verb's arg map before the handler runs. */
 	args:TArgs;
 	/** Who runs the step: a character, a collective or a gamemaster, of the class the verb was added for. */
 	runner:TRunner;
-	/** The runner's context (`withContext`): always there for one with a body, none for a bodiless one the host gave none. */
-	ctx:TRunner['embodied'] extends true ? TCtx : TCtx | undefined;
+	/** The runner's body (`ArcDirector.bodyOf`): always there for one with a body, none for a bodiless runner the world finds nothing for. */
+	body:TRunner['embodied'] extends true ? TEntity : TEntity | undefined;
 	/**
 	 * Aborts when the step's `until` is met (reason `'until'`) or its `within` runs out (`'within'`). Its moves and waits
 	 * end then on their own; a verb that can still say how it went returns that (`wander`: what it saw).
@@ -250,7 +249,7 @@ export interface RunnerCall<TCtx = unknown, TRunner extends ArcRunner<TCtx> = Ar
  * How long a step takes once in reach, before its effect (`Verbs.duration`): game seconds, or worked out per step, a
  * number or a promise the game settles when it is done (an axe through a tree), which fails the step with a reason.
  */
-export type Duration<TCtx = unknown> = number | ((call:RunnerCall<TCtx>)=>number | Promise<Outcome | void>);
+export type Duration<TEntity = unknown> = number | ((call:RunnerCall<TEntity>)=>number | Promise<Outcome | void>);
 
 /** An alias verb's arc, watch or who: a template with `{arg}` holes, or made from its args. */
 export type AliasPart = string | ((args:{ readonly [arg:string]:StepArg })=>string);
@@ -270,12 +269,12 @@ export interface RunnerClass<TRunner> {
  * What runs a verb for the runners of `TRunner`: any runner, a gamemaster's incident or a faction's research, unless
  * the verb was added for characters (`runner: Character`), whose handler can move the body ({@link goTo}).
  */
-export type VerbHandler<TCtx = unknown, TRunner extends ArcRunner<TCtx> = ArcRunner<TCtx>, TArgs = { [arg:string]:unknown }> = (
-	call:RunnerCall<TCtx, TRunner, TArgs>,
+export type VerbHandler<TEntity = unknown, TRunner extends ArcRunner<TEntity> = ArcRunner<TEntity>, TArgs = { [arg:string]:unknown }> = (
+	call:RunnerCall<TEntity, TRunner, TArgs>,
 )=>ArcResult | Promise<ArcResult>;
 
 /** Runs before every host verb a character runs. A result refuses the step; `undefined` lets it run. */
-export type VerbGate<TCtx = unknown> = (call:RunnerCall<TCtx, Character<TCtx>>)=>ArcResult | undefined;
+export type VerbGate<TEntity = unknown> = (call:RunnerCall<TEntity, Character<TEntity>>)=>ArcResult | undefined;
 
 export type DirectorLog = {
 	name:string;
@@ -302,11 +301,11 @@ export function callEach<A extends unknown[]>(name:string, listeners:readonly ((
 	}
 }
 
-/** What a naming policy knows about the mind doing the naming: its owner's id, and its voice's context (none for a collective with no commander). */
-export type NameObserver<TCtx = unknown> = { readonly id:string; readonly ctx:TCtx | undefined };
+/** What a naming policy knows about the mind doing the naming: its owner's id, and its voice's body (none for a collective with no commander). */
+export type NameObserver<TEntity = unknown> = { readonly id:string; readonly body:TEntity | undefined };
 
 /** Base name `observer` gives `target`. Return `target.id` to name it as itself. */
-export type SeenName<TCtx = unknown> = (observer:NameObserver<TCtx>, target:NameTarget)=>string;
+export type SeenName<TEntity = unknown> = (observer:NameObserver<TEntity>, target:NameTarget)=>string;
 
 export type InferClock = {
 	calls:number;
@@ -335,26 +334,3 @@ export function emptyInferClock():InferClock {
 	};
 }
 
-/**
- * What a character sees of the world in the watch language, from its context: who (`others`) and what (`items`) is
- * there, names a watch may read (`bindings`, `lookup`), and how to read health, packs, doors and cooldowns. `point`
- * is set when a verb asks what if the character stood there: answer as if it did. The director adds the rest:
- * geometry from `withWorld` (`distance`, `canSee`, …), `withFunctions`, `withStringifiers`, and its cache.
- */
-export type KernelSource<TCtx> = (
-	ctx:TCtx,
-	point?:Vec,
-)=>{
-	me:ExprEntity;
-	others:ExprEntity[];
-	items:ExprEntity[];
-	bindings?:{ [name:string]:ExprVal };
-	/** A name no binding gives, built the first time a watch reads it (the places of a big world); absent, no such name. */
-	lookup?:(name:string)=>ExprVal | undefined;
-	nearRadius?:number;
-	inventory?:(who:ExprEntity)=>ExprEntity[];
-	hp?:(who:ExprEntity)=>{ hp:number; maxHP:number } | undefined;
-	isOpen?:(who:ExprEntity)=>boolean | undefined;
-	/** Whether `who` may `verb` now, its cooldown over; undefined (ready) for a verb with none. */
-	isReady?:(who:ExprEntity, verb:string)=>boolean | undefined;
-};

@@ -4,8 +4,8 @@ import { doingOf } from '../arc/stock-verbs.js';
 import { Axes } from '../world/axes.js';
 import { asMadeOut, formatSight, formatSightClauses, joinSightClauses, orderSightClauses, sightClarityAt, sightTier } from './sight.js';
 import { groundAndFigure } from './ground.js';
-import { builtinStringifiers, basicPluralize } from './stringifiers.js';
-import type { SeenObject, Sight, SightOpts, RelationshipStringifier } from './perception-types.js';
+import { basicPluralize, crowdsOf } from './stringifiers.js';
+import { Grouping, type SeenObject, type Sight, type SightOpts } from './perception-types.js';
 import { formatInventory } from './carrying.js';
 import { sightSalience } from './salience.js';
 
@@ -83,7 +83,7 @@ const HALL:Sight = {
 	],
 };
 
-const HALL_GOLDEN = 'A damp stone hall of the dungeon. boxes. Alchemist 3 paces in front of you. Herbalist 4 paces to your left. *ArmoryChest* 4 paces ahead to your right. *BrewHearth* 10 paces ahead to your right. *EastGate* 5 paces to your right. *LinaCot* 10 paces to your right. *NollCot* 10 paces ahead to your right. *Pillar* 5 paces in front of you. *WestGate* 10 paces to your left. Bitterroot 15 paces in front of you. BrassKey 5 paces ahead to your right. Broom 10 paces to your left. Bucket 5 paces behind you to the left. ChestKey 2 paces behind you to the right. GoldCoin 4 paces behind you to the right. Lantern 4 paces behind you to the left. LeatherGlove 2 paces to your right. Rag 10 paces ahead to your right. TorchA 5 paces ahead to your left. TorchB 5 paces behind you to the right. WorkGlove 2 paces to your left.';
+const HALL_GOLDEN = 'A damp stone hall of the dungeon. 3 boxes 10 paces ahead to your left, Boxes. Alchemist 3 paces in front of you. Herbalist 4 paces to your left. *ArmoryChest* 4 paces ahead to your right. *BrewHearth* 10 paces ahead to your right. *EastGate* 5 paces to your right. *LinaCot* 10 paces to your right. *NollCot* 10 paces ahead to your right. *Pillar* 5 paces in front of you. *WestGate* 10 paces to your left. Bitterroot 15 paces in front of you. BrassKey 5 paces ahead to your right. Broom 10 paces to your left. Bucket 5 paces behind you to the left. ChestKey 2 paces behind you to the right. GoldCoin 4 paces behind you to the right. Lantern 4 paces behind you to the left. LeatherGlove 2 paces to your right. Rag 10 paces ahead to your right. TorchA 5 paces ahead to your left. TorchB 5 paces behind you to the right. WorkGlove 2 paces to your left.';
 
 const GLEN:Sight = {
 	self: { id: 'Forager', point: [7, 8], facing: [1, 0] },
@@ -194,8 +194,28 @@ describe('formatSight', () => {
 		assert.equal(/\bagents\b/.test(paragraph), false);
 		assert.equal(
 			paragraph,
-			'A busy street marketplace. boxes. Cutler next to *CutlerStall*. Weaver next to *WeaverStall*. Baker next to *BakerStall*. Potter next to *PotterStall*. Brant 15 paces in front of you. Cass 15 paces in front of you. Pike 2 paces to your right. VisitorA 10 paces in front of you. VisitorB 10 paces ahead to your right. VisitorC 5 paces ahead to your right. *EastGate* 20 paces in front of you. *WestGate* 4 paces behind you. Apple 5 paces in front of you. Bowl 15 paces in front of you. Candle 10 paces in front of you. Knife 15 paces in front of you. Loaf 5 paces ahead to your left. Scarf 5 paces ahead to your right.',
+			'A busy street marketplace. CrateC next to CrateB. Cutler next to *CutlerStall*. Weaver next to *WeaverStall*. Baker next to *BakerStall*. Potter next to *PotterStall*. Brant 15 paces in front of you. Cass 15 paces in front of you. Pike 2 paces to your right. VisitorA 10 paces in front of you. VisitorB 10 paces ahead to your right. VisitorC 5 paces ahead to your right. *EastGate* 20 paces in front of you. *WestGate* 4 paces behind you. Apple 5 paces in front of you. Bowl 15 paces in front of you. Candle 10 paces in front of you. CrateA 5 paces ahead to your left. Knife 15 paces in front of you. Loaf 5 paces ahead to your left. Scarf 5 paces ahead to your right.',
 		);
+	});
+
+	it('words a crowd by the game\'s row for its tag, else the stock row, with its count, distance and direction', () => {
+		const crate = (n:number, x:number):SeenObject => seen(`Crate${n}`, [x, -20], { tags: ['crate'], movable: true });
+		const sight:Sight = {
+			self: { id: 'Dawn', point: [0, 0], facing: [0, -1] },
+			objects: [crate(1, -1), crate(2, 0), crate(3, 1), crate(4, 0)],
+		};
+		assert.equal(planeSight(sight, { unitName: 'm' }), '4 crates 20m in front of you, Crates.');
+		assert.equal(planeSight(sight, { unitName: 'm', groupers: { crowds: crowdsOf({ crate: 'Trash ({count} things) {distance} {where}' }) } }), 'Trash (4 things) 20m in front of you.');
+		assert.equal(planeSight(sight, { unitName: 'm', groupers: { crowds: crowdsOf({ tree: 'Forest' }) } }), '4 crates 20m in front of you, Crates.');
+		assert.equal(planeSight(sight, { unitName: 'm', groupers: { crowds: crowdsOf({ '*': '{plural}' }) } }), 'crates.');
+	});
+
+	it('names things within near one by one and folds only the farther ones into a crowd', () => {
+		const trees = (z:number):SeenObject[] => [1, 2, 3].map((n) => seen(`Oak${n}`, [n - 2, z], { tags: ['tree'], movable: false }));
+		const at = (z:number):string => planeSight({ self: { id: 'Dawn', point: [0, 0], facing: [0, -1] }, objects: trees(z) }, { unitName: 'm' });
+		assert.equal(at(-4).includes('3 trees'), false);
+		assert.equal(at(-4).includes('Oak1'), true);
+		assert.equal(at(-20), '3 trees 20m in front of you, Trees.');
 	});
 
 	it('keeps health and notes on two characters named in one clause', () => {
@@ -256,7 +276,7 @@ describe('formatSight', () => {
 					note: 'Blade 3m away',
 				}),
 			],
-		}, { unitName: 'm', relationships: [] });
+		}, { unitName: 'm', groups: [] });
 		assert.equal(paragraph, 'Healer (4/12 hp, Blade 3m away) 3m in front of you.');
 	});
 
@@ -264,7 +284,7 @@ describe('formatSight', () => {
 		const paragraph = planeSight({
 			self: { id: 'Assistant', point: [0, 0], facing: [0, -1] },
 			objects: [person('Player', [-4, 0])],
-		}, { unitName: 'm', relationships: [] });
+		}, { unitName: 'm', groups: [] });
 		assert.equal(paragraph, 'Player 4m to your left.');
 	});
 
@@ -272,7 +292,7 @@ describe('formatSight', () => {
 		const paragraph = planeSight({
 			self: { id: 'Assistant', point: [0, 0], facing: [0, -1] },
 			objects: [seen('Table', [0, -4], { tags: ['landmark'], movable: false })],
-		}, { relationships: [] });
+		}, { groups: [] });
 		assert.equal(paragraph, '*Table* 4 paces in front of you.');
 	});
 
@@ -280,7 +300,7 @@ describe('formatSight', () => {
 		const paragraph = planeSight({
 			self: { id: 'Assistant', point: [0, 0], facing: [0, -1] },
 			objects: [seen('tree', [0, 20], { tags: ['plant'], count: 3 })],
-		}, { unitName: 'foot', relationships: [] });
+		}, { unitName: 'foot', groups: [] });
 		assert.equal(paragraph, '3 trees 20 feet behind you.');
 	});
 
@@ -299,28 +319,7 @@ describe('formatSight', () => {
 		assert.equal(paragraph.includes('EastGate'), true);
 	});
 
-	it('nests worn boots under a cat on a table', () => {
-		const onTable:RelationshipStringifier = {
-			id: 'OnTable',
-			tier: 100,
-			stringify(objects, ctx) {
-				const table = objects.find((o) => o.tags.includes('table'));
-				if (!table) {
-					return undefined;
-				}
-				const onIt = objects.filter((o) => o.attachedTo === table.id);
-				if (onIt.length === 0) {
-					return undefined;
-				}
-				const unused = objects.filter((o) => o !== table && !onIt.includes(o));
-				const names = onIt.map((o) => ctx.noun(o)).join(', ');
-				return {
-					text: `*${table.id}* with ${names} on it`,
-					unused,
-					mode: 'utter',
-				};
-			},
-		};
+	it('nests worn boots under a cat on a table, in the game\'s own words for on', () => {
 		const paragraph = planeSight({
 			self: { id: 'Watcher', point: [0, 0] },
 			ambient: 'a dusty room',
@@ -348,12 +347,24 @@ describe('formatSight', () => {
 			],
 		}, {
 			clusterFactor: 0,
-			relationships: [...builtinStringifiers(), onTable],
+			relations: { on: '{ground} with {figure} on it' },
 		});
+		assert.match(paragraph, /\*WoodenTable\* with Cat\b.* on it/);
 		assert.equal(paragraph.includes('wearing'), true);
 		assert.equal(paragraph.includes('*WoodenTable*'), true);
 		assert.equal(paragraph.includes('Carpet'), true);
 		assert.equal(paragraph.includes('Boots 1 pace'), false);
+	});
+
+	it('words a relation and a detail of the game\'s own: riding, and a rank told before what it carries', () => {
+		const paragraph = planeSight({
+			self: { id: 'Watcher', point: [0, 0] },
+			objects: [
+				seen('Horse', [2, 0], { tags: ['character'], movable: true }),
+				seen('Rider', [2, 0.1], { tags: ['character'], movable: true, attachedTo: 'Horse', attachMode: 'riding', carrying: [{ id: 'Sword', type: 'Sword' }] }),
+			],
+		}, { groups: [Grouping.Attached], relations: { riding: '{figure} riding {ground}' }, details: { rank: { words: (o) => (o.id === 'Rider' ? 'captain' : undefined) } } });
+		assert.match(paragraph, /Rider \(captain, carrying: Sword\) riding Horse/);
 	});
 
 	it('picks the unmovable as ground', () => {
@@ -371,7 +382,7 @@ describe('formatSight', () => {
 	});
 
 	it('crowds a shared tag with basicPluralize', () => {
-		const boxes = ['A', 'B', 'C'].map((id, i) => seen(`Box${id}`, [i, 0], {
+		const boxes = ['A', 'B', 'C'].map((id, i) => seen(`Box${id}`, [i, -20], {
 			tags: ['box'],
 			movable: true,
 		}));
@@ -385,7 +396,7 @@ describe('formatSight', () => {
 	});
 
 	it('uses a host pluralize for crowd labels', () => {
-		const herd = ['A', 'B', 'C'].map((id, i) => seen(`Sheep${id}`, [i, 0], {
+		const herd = ['A', 'B', 'C'].map((id, i) => seen(`Sheep${id}`, [i, -20], {
 			tags: ['sheep'],
 			movable: true,
 		}));

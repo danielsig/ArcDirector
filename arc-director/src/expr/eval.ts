@@ -68,7 +68,7 @@ function identLookup(name:string, ctx:EvalCtx):ExprVal {
 	}
 	// An ID that is nothing in the world but has values kept on it: `PlaceA.count`.
 	const kept = ctx.catalog.kept && Object.hasOwn(ctx.catalog.kept, name) ? { kind: 'entity' as const, value: { id: name, tags: [] } } : undefined;
-	return inferTypeList(name, ctx) ?? kept ?? ABSENT;
+	return inferTypeList(name, ctx) ?? ctx.catalog.find?.(name) ?? kept ?? ABSENT;
 }
 
 /**

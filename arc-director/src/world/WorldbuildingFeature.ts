@@ -211,9 +211,9 @@ export const WORLDBUILDING_VERB_DEFS = {
 } as const satisfies { [verb:string]:VerbDef };
 
 /** {@link WorldbuildingFeature}'s settings. */
-export interface WorldbuildingOptions<TCtx = unknown> {
+export interface WorldbuildingOptions<TEntity = unknown> {
 	/** Who may change the world. A granted step (an item's effect, an alias: `RunnerCall.isGranted`) may too. Default: gamemasters. */
-	canBuild?:(runner:ArcRunner<TCtx>)=>boolean;
+	canBuild?:(runner:ArcRunner<TEntity>)=>boolean;
 	/** Most changes one runner makes per thought; the rest are refused and it is told so. Default 24. */
 	steps?:number;
 	/** How many paces a spot of the ground is across ({@link Worldbuilding.getGround}), a whole number of 4 or more. Default 10. */
@@ -232,9 +232,9 @@ export interface WorldbuildingOptions<TCtx = unknown> {
 type Applied = Omit<Made, 'undo'> & { undo?:(kept?:ReadonlySet<string>)=>void; ids?:string[] };
 
 /** A change that can be taken back: who made it, and what it made or moved, as found then. */
-interface Built<TCtx> {
+interface Built<TEntity> {
 	step:BuildStep;
-	runner:ArcRunner<TCtx>;
+	runner:ArcRunner<TEntity>;
 	found:ReadonlyMap<string, unknown>;
 	undo:(kept:ReadonlySet<string>)=>void;
 }
@@ -267,12 +267,12 @@ interface GroundUnder {
 }
 
 /** Where one thing goes, with a note for its maker about that spot. */
-interface Placed extends Settled<unknown> {
+interface Placed<TEntity> extends Settled<TEntity> {
 	note?:NamingText;
 }
 
 /** Where the thing of a step at an index goes, or why it cannot; of a `count`, why one is left out ({@link Repel}). */
-type Placer = (i:number)=>Placed | NamingText | { leftOut:string };
+type Placer<TEntity> = (i:number)=>Placed<TEntity> | NamingText | { leftOut:string };
 
 /** Why one of a step breaks what repels ({@link Repel}): as its maker reads it, and in a few words when it is left out of a count. */
 interface Broken {
@@ -301,20 +301,20 @@ const ROUTE_CAP = 512;
  * `&&` stand or fall together: when one fails, the changes its chain already made are taken back. A game takes back all
  * that was made since it said so, with no model asked ({@link markUndo}, {@link undo}).
  */
-export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
+export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	public override readonly order = 60;
 	public override readonly saveKey = 'worldbuilding';
-	private _host:Worldbuilding<unknown, TCtx> = {};
-	private _options:WorldbuildingOptions<TCtx> = {};
+	private _host:Worldbuilding<TEntity> = {};
+	private _options:WorldbuildingOptions<TEntity> = {};
 	private _journal:BuildStep[] = [];
 	/** The highest number each base name has had (`Wolf`: 3 once `Wolf3` was made), so a number never comes back. */
 	private _last:{ [name:string]:number } = {};
 	/** Each runner's chain so far: each change of it that can be taken back, newest last. */
-	private readonly _chains = new Map<string, Built<TCtx>[]>();
+	private readonly _chains = new Map<string, Built<TEntity>[]>();
 	/** What each runner's chain so far did, to stand in its mind's conversation once it stands. */
 	private readonly _acts = new Map<string, BuildStep[]>();
 	/** What {@link undo} takes back, oldest first, and the lines that tell of it; none before the first {@link markUndo}. */
-	private _since:{ built:Built<TCtx>[]; lines:ActsLine[] } | undefined;
+	private _since:{ built:Built<TEntity>[]; lines:ActsLine[] } | undefined;
 	/** The newest thing made of each kind, by the kind: what the kind's name stands for where no thing has it. */
 	private readonly _newest = new Map<string, string>();
 	/** Changes each mind's runner made since that mind last thought. */
@@ -323,7 +323,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	private readonly _afterSpawn = new Map<string, Set<string>>();
 	private _changed = false;
 	/** Each builder's changes since its building was last at rest ({@link Feature.buildEnded}). */
-	private readonly _unsettled = new Map<ArcRunner<TCtx>, BuildStep[]>();
+	private readonly _unsettled = new Map<ArcRunner<TEntity>, BuildStep[]>();
 	/** A journal was loaded and is not replayed yet ({@link replayJournal}). */
 	private _isReplayDue = false;
 	/** The signal every replayed step runs with: what other features report as one is in the journal already, made now or later. */
@@ -386,7 +386,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		this.markUndo();
 	}
 
-	public configure(host:Worldbuilding<unknown, TCtx>, options:WorldbuildingOptions<TCtx>):this {
+	public configure(host:Worldbuilding<TEntity>, options:WorldbuildingOptions<TEntity>):this {
 		this._host = host;
 		this._options = { ...this._options, ...defined(options) };
 		this._history = new MapHistory(this._options.historyKept ?? HISTORY_KEPT);
@@ -431,11 +431,11 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 			const defs:{ readonly [name:string]:Omit<VerbDef, 'args'> & { args:VerbArgMap } } = WORLDBUILDING_VERB_DEFS;
 			for (const [name, def] of Object.entries(defs)) {
 				if (given[name as keyof typeof given]) {
-					v.add(name, { ...def, ...name === 'spawn' ? this.spawnShape(def.args, def.meanings ?? {}, params) : {}, handler: (call:RunnerCall<TCtx>) => this.run(call) });
+					v.add(name, { ...def, ...name === 'spawn' ? this.spawnShape(def.args, def.meanings ?? {}, params) : {}, handler: (call:RunnerCall<TEntity>) => this.run(call) });
 				}
 			}
 			for (const [name, def] of Object.entries(this.landShown() ? this._land!.verbDefs() : {})) {
-				v.add(name, { ...def, handler: (call:RunnerCall<TCtx>) => this.run(call) });
+				v.add(name, { ...def, handler: (call:RunnerCall<TEntity>) => this.run(call) });
 			}
 		});
 	}
@@ -449,7 +449,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	private spawnShape(args:VerbArgMap, meanings:{ readonly [name:string]:string }, params:{ [arg:string]:VerbArgKind }):{ args:VerbArgMap; meanings:{ [name:string]:string }; examples:string[] } {
 		const named = Object.entries(this._host.getKinds?.() ?? {});
 		const kinds = named.map(([, one]) => one);
-		const nameOf = (isIt:(one:CharacterKind<TCtx> | ThingKind)=>boolean):string | undefined => named.find(([, one]) => isIt(one))?.[0];
+		const nameOf = (isIt:(one:CharacterKind<TEntity> | ThingKind)=>boolean):string | undefined => named.find(([, one]) => isIt(one))?.[0];
 		const characters = kinds.filter((one) => one.type === 'character');
 		const templates = characters.length > 0 ? Object.keys(this._host.getTemplates?.() ?? {}) : [];
 		const lineArgs = this.hasRunning() ? ['along', 'through'] : [];
@@ -541,19 +541,19 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A builder commands whom `spawn` made. */
-	public override canCommand(runner:ArcRunner<TCtx>, character:Character<TCtx>):boolean {
+	public override canCommand(runner:ArcRunner<TEntity>, character:Character<TEntity>):boolean {
 		return this.canBuild(runner) && this._journal.some((step) => step.verb === 'spawn' && idsOf(step).includes(character.id));
 	}
 
 	/** The landmarks `mind` is about to be shown first, named ({@link LandSurvey.nameSites}), when its runner may build. */
-	public override async prepare(mind:Mind<TCtx>, chat:ModelChat):Promise<void> {
+	public override async prepare(mind:Mind<TEntity>, chat:ModelChat):Promise<void> {
 		if (this.landShown() && this.canBuild(mind.owner)) {
 			await this._land!.nameSites(this.vantageOf(mind).pose?.point, chat);
 		}
 	}
 
 	/** What `mind` reads of the places and of the kinds `spawn` puts down, and what each takes, when its runner may build. */
-	public override promptPart(mind:Mind<TCtx>):PromptPart | undefined {
+	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		// How to build, for who may and has a verb to: not a mind that only judges what is built.
 		if (!this.canBuild(mind.owner) || !Object.keys(WORLDBUILDING_VERB_DEFS).some((verb) => mind.owner.activeVerbs().has(verb))) {
 			return undefined;
@@ -585,7 +585,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * What each seen thing is on, in or under, as world-building last put it there, while it still lies within that thing's
 	 * shapes: sight then says it in one phrase (`Apple on Table`). What the host says it is attached to stands.
 	 */
-	public override seen(ctx:TCtx, selfID:string, objects:SeenObject[]):SeenObject[] {
+	public override seen(body:TEntity, selfID:string, objects:SeenObject[]):SeenObject[] {
 		const world = this.director.world;
 		const put = world ? this.relations() : new Map<string, Relation>();
 		const ids = new Set(objects.map((o) => o.id));
@@ -605,7 +605,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * or get cut: characters, items, things on, in or under another, and things laid as ground or set in a wall
 	 * ({@link ThingKind.layer}). Two things that run through points (walls that meet) do not cut each other, nor does a place.
 	 */
-	private withFootings(world:HostWorld<unknown>, objects:SeenObject[], viewer:ArcRunner<TCtx>):SeenObject[] {
+	private withFootings(world:HostWorld<unknown>, objects:SeenObject[], viewer:ArcRunner<TEntity>):SeenObject[] {
 		const axes = axesOf(world);
 		if (!axes) {
 			return objects;
@@ -740,14 +740,14 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * Trees do not crowd out a Well, then the nearest others; else every one, from the first. What its sight does not
 	 * notice (`notice`) is told neither way: `find` names it.
 	 */
-	private placesLine(mind:Mind<TCtx>, places:readonly PlaceRow[]):string {
+	private placesLine(mind:Mind<TEntity>, places:readonly PlaceRow[]):string {
 		const world = this.director.world;
 		const named = (id:string):string => mind.nameOf(id) || id;
 		const vantage = mind.owner instanceof Gamemaster ? mind.owner.vantage : undefined;
 		const from = vantage === undefined || !world ? undefined : poseOf(world, vantage)?.point;
 		const axes = axesOf(world);
-		const ctx = this.director.contextOf(mind.thinkThread());
-		const look = ctx === undefined ? undefined : this.director.getFeature(SightFeature)?.seenBy(ctx);
+		const body = this.director.bodyOf(mind.thinkThread());
+		const look = body === undefined ? undefined : this.director.getFeature(SightFeature)?.seenBy(body);
 		const noticed = places.filter((place) => !look?.unnoticed.has(place.id));
 		if (!from || !axes) {
 			return placesRow(world, noticed, named);
@@ -771,7 +771,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * The land as {@link LandSurvey.lines} says it, where builders lay out land, told from what matters now: whom `mind`
 	 * looks from, what was built last, and the places its newest line heard and its first goal name, {@link LAND_REFS} of them.
 	 */
-	private landLines(mind:Mind<TCtx>, canSpawn:boolean):string[] {
+	private landLines(mind:Mind<TEntity>, canSpawn:boolean):string[] {
 		const world = this.director.world;
 		if (!this.landShown() || !world) {
 			return [];
@@ -789,7 +789,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Whom `mind` looks from (a gamemaster's vantage, else its own runner) and where they stand, if anywhere. */
-	private vantageOf(mind:Mind<TCtx>):{ id?:string; pose?:Pose } {
+	private vantageOf(mind:Mind<TEntity>):{ id?:string; pose?:Pose } {
 		const world = this.director.world;
 		const id = mind.owner instanceof Gamemaster ? mind.owner.vantage : mind.owner.id;
 		return { id, pose: world && id !== undefined ? poseOf(world, id) : undefined };
@@ -806,7 +806,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * each; and, for a kind that runs through them, how points are named, those round whom it looks from and round what the
 	 * newest line names.
 	 */
-	private groundLines(mind:Mind<TCtx>, isSpotsShown:boolean):string[] {
+	private groundLines(mind:Mind<TEntity>, isSpotsShown:boolean):string[] {
 		const world = this.director.world;
 		const { id, pose } = this.vantageOf(mind);
 		const net = this.spots();
@@ -831,26 +831,26 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The things in sight that the newest line said to `mind` names. */
-	private saidThings(mind:Mind<TCtx>):string[] {
+	private saidThings(mind:Mind<TEntity>):string[] {
 		const line = mind.memory.lastHeard();
-		const ctx = line === undefined ? undefined : this.director.contextOf(mind.thinkThread());
-		const seen = ctx === undefined ? [] : this.director.getFeature(SightFeature)?.seenBy(ctx)?.objects ?? [];
+		const body = line === undefined ? undefined : this.director.bodyOf(mind.thinkThread());
+		const seen = body === undefined ? [] : this.director.getFeature(SightFeature)?.seenBy(body)?.objects ?? [];
 		return seen.map((o) => o.id).filter((id) => new RegExp(`\\b${(mind.nameOf(id) || id).replace(/[^\w]/g, '.')}\\b`, 'i').test(line ?? '')).slice(0, 2);
 	}
 
 	/** Whether `runner` may change the world: a builder (`canBuild`, gamemasters by default). */
-	private canBuild(runner:ArcRunner<TCtx>):boolean {
+	private canBuild(runner:ArcRunner<TEntity>):boolean {
 		return (this._options.canBuild ?? ((r) => r instanceof Gamemaster))(runner);
 	}
 
-	public override thoughtStarts(mind:Mind<TCtx>):void {
+	public override thoughtStarts(mind:Mind<TEntity>):void {
 		this._made.delete(mind.id);
 		// What its last reply made stands.
 		this.settleChain(mind.voice);
 	}
 
 	/** A reply's join is written after its step, which may have run by then: known now, one that is no `&&` ended the chain. */
-	public override stepStarts(runner:ArcRunner<TCtx>, step:Step):void {
+	public override stepStarts(runner:ArcRunner<TEntity>, step:Step):void {
 		const block = this.blockOf(runner, step);
 		const before = block?.[block.indexOf(step) - 1];
 		if (before && (before.then ?? 'if_ok') !== 'if_ok') {
@@ -859,7 +859,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The steps `step` is one of: its reply's so far, else its block in the program. */
-	private blockOf(runner:ArcRunner<TCtx>, step:Step):Arc | undefined {
+	private blockOf(runner:ArcRunner<TEntity>, step:Step):Arc | undefined {
 		return runner.replyOf(step)?.steps ?? blockOf(runner.arc ?? [], step);
 	}
 
@@ -867,7 +867,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * A chain ends with the last step of its block, or one not joined on by `&&` (or `||` after a failure): its changes
 	 * stand, or a failure takes them back, and its reason says so.
 	 */
-	public override stepEnded(runner:ArcRunner<TCtx>, step:Step, result:ArcResult):void {
+	public override stepEnded(runner:ArcRunner<TEntity>, step:Step, result:ArcResult):void {
 		const chain = this._chains.get(runner.id);
 		const failed = result.status === 'failed';
 		// A reply still being written has steps to come; what it runs beside a program is in no program.
@@ -893,7 +893,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * `built` taken back, and out of the journal: gives what of its step was, if any. What of it is gone or carried off since
 	 * is left as it is, and stays in the journal.
 	 */
-	private takeBack(built:Built<TCtx>):BuildStep | undefined {
+	private takeBack(built:Built<TEntity>):BuildStep | undefined {
 		const { step, found, undo } = built;
 		const world = this.director.world!;
 		const isItem = (id:string):boolean => !world.isItem || world.isItem(id) || world.isItem(String(step.args.kind));
@@ -924,7 +924,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** What `runner`'s chain made stands: its mind's conversation says so, under what was asked, so it does not do that again. */
-	private settleChain(runner:ArcRunner<TCtx>):void {
+	private settleChain(runner:ArcRunner<TEntity>):void {
 		const acts = this._acts.get(runner.id) ?? [];
 		this._chains.delete(runner.id);
 		this._acts.delete(runner.id);
@@ -1062,7 +1062,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				this.director.addCollective(group, { characters: {} });
 			}
 			for (const id of idsOf(step).filter((one) => kind?.type === 'character' && !runners.specs.has(one))) {
-				const spec = this.characterSpec(kind as CharacterKind<TCtx>, id, step.args);
+				const spec = this.characterSpec(kind as CharacterKind<TEntity>, id, step.args);
 				// Wired with the rest, from the save, where they are not yet: their bodies come with the replay.
 				if (runners.isWired) {
 					this.director.addCharacter(id, spec);
@@ -1106,7 +1106,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				this.apply(step, world, true);
 			}
 			else if (runner) {
-				void dispatcher.dispatch(runner, { verb: step.verb, args: step.args as Step['args'] }, runner.context(), this._replay).then((result) => this.logFailed(step, result));
+				void dispatcher.dispatch(runner, { verb: step.verb, args: step.args as Step['args'] }, runner.body, this._replay).then((result) => this.logFailed(step, result));
 			}
 		});
 		this.markHandBuilt();
@@ -1134,7 +1134,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** One world-making step by `call.runner`: refused, or made, journaled and joined to its chain. */
-	private run(call:RunnerCall<TCtx>):ArcResult {
+	private run(call:RunnerCall<TEntity>):ArcResult {
 		const { verb, runner } = call;
 		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb, reason });
 		const world = this.director.world;
@@ -1177,13 +1177,13 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A builder's step of its own past its {@link WorldbuildingOptions.steps} this thought is refused. */
-	public override refuses({ verb, runner }:RunnerCall<TCtx>):ArcResult | undefined {
+	public override refuses({ verb, runner }:RunnerCall<TEntity>):ArcResult | undefined {
 		const reason = isOwn(verb) ? this.overSteps(runner) : undefined;
 		return reason ? { status: 'failed', verb, reason } : undefined;
 	}
 
 	/** A builder's change of the world waits to be tried ({@link review}) where the game says what ground is where. */
-	public override isReviewed(mind:Mind<TCtx>, { verb }:Step):boolean {
+	public override isReviewed(mind:Mind<TEntity>, { verb }:Step):boolean {
 		return isOwn(verb) && !!this._host.getGround && this.canBuild(mind.voice);
 	}
 
@@ -1197,7 +1197,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * verbs' steps are tried; one that adds a character is not, nor what comes after it in its part. Turns nothing down
 	 * itself.
 	 */
-	public override async review(reply:HeldReply<TCtx>):Promise<readonly Rejected[]> {
+	public override async review(reply:HeldReply<TEntity>):Promise<readonly Rejected[]> {
 		const world = this.director.world;
 		if (!world || !reply.parts.some((part) => part.some((step) => this.isReviewed(reply.mind, step)))) {
 			return [];
@@ -1247,7 +1247,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A builder's change another feature would make past its steps is refused, but on a replay. */
-	public override refusesChange({ runner, signal }:RunnerCall<TCtx>):NamingText | undefined {
+	public override refusesChange({ runner, signal }:RunnerCall<TEntity>):NamingText | undefined {
 		return signal === this._replay ? undefined : this.overSteps(runner);
 	}
 
@@ -1255,7 +1255,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * A builder's change another feature made is journaled as its own are: replayed on load through its verb, as
 	 * `runner`, and taken back with its chain.
 	 */
-	public override changeMade({ verb, args, runner, signal }:RunnerCall<TCtx>, { act, undo, sets }:Change):void {
+	public override changeMade({ verb, args, runner, signal }:RunnerCall<TEntity>, { act, undo, sets }:Change):void {
 		if (signal === this._replay || !this.canBuild(runner)) {
 			return;
 		}
@@ -1265,7 +1265,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** Why a builder's change this thought is refused: it made its {@link WorldbuildingOptions.steps} already. */
-	private overSteps(runner:ArcRunner<TCtx>):string | undefined {
+	private overSteps(runner:ArcRunner<TEntity>):string | undefined {
 		const made = this._made.get(runner.mind?.id ?? runner.id) ?? 0;
 		return this.canBuild(runner) && made >= (this._options.steps ?? 24) ? `no more changes for now (${made} made): see what stands, then go on` : undefined;
 	}
@@ -1274,7 +1274,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * `step`, journaled, as `runner`'s change: in its mind's conversation once its chain stands, counted against its
 	 * steps, and with `undo` taken back with its chain, `found` the things it made or moved as they were found then.
 	 */
-	private keep(step:BuildStep, runner:ArcRunner<TCtx>, undo?:Built<TCtx>['undo'], found:ReadonlyMap<string, unknown> = new Map()):void {
+	private keep(step:BuildStep, runner:ArcRunner<TEntity>, undo?:Built<TEntity>['undo'], found:ReadonlyMap<string, unknown> = new Map()):void {
 		if (runner.mind) {
 			this._acts.set(runner.id, [...this._acts.get(runner.id) ?? [], step]);
 		}
@@ -1294,7 +1294,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * them again; new IDs are named and kept in its args, so a replay makes the same. `replay`: from a save, whose
 	 * characters joined on load and whose blocks ran before. `by`: who asked, whose authority counts.
 	 */
-	private apply(step:BuildStep, given:HostWorld<unknown>, replay:boolean, by?:ArcRunner<TCtx>):Applied {
+	private apply(step:BuildStep, given:HostWorld<unknown>, replay:boolean, by?:ArcRunner<TEntity>):Applied {
 		const host = this._host;
 		// The ground is named too: every feature's (its own spots, landmarks and zones), and the points off anything.
 		const world = internalsOf(this.director).ground(given);
@@ -1474,7 +1474,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				[args.width, args.depth] = [box.width, box.depth].map(Math.round);
 			}
 		}
-		const placer = (asked:SpotAsk, own:(i:number, facing?:Vec)=>readonly Shape[], count:number, kind?:string):Placer => {
+		const placer = (asked:SpotAsk, own:(i:number, facing?:Vec)=>readonly Shape[], count:number, kind?:string):Placer<TEntity> => {
 			const put = this.placer(step, world, { ask: asked, face: face as FaceSpec | undefined, own, count, kind, isAnywhere });
 			return (i) => {
 				const spot = put(i);
@@ -1483,7 +1483,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 		};
 		// One thing by or against another, with no side of that one said: try the side the library picks, then each compass side, until the game takes one.
 		const isSideless = ask.against ? ask.against.thing !== undefined && ask.against.side === undefined : ask.by !== undefined && ask.by.side === undefined && !words?.length;
-		const place = (own:(i:number, facing?:Vec)=>readonly Shape[], count = 1, kind?:string):Placer => {
+		const place = (own:(i:number, facing?:Vec)=>readonly Shape[], count = 1, kind?:string):Placer<TEntity> => {
 			if (!isSideless || count > 1) {
 				return placer(ask, own, count, kind);
 			}
@@ -1502,7 +1502,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				return first;
 			};
 		};
-		const placeOne = (shapes = ():readonly Shape[] => this.shapeSource(world).shapesOf(thing!)):Placed | NamingText => place(shapes, 1, this.kindOfMade(thing!))(0) as Placed | NamingText;
+		const placeOne = (shapes = ():readonly Shape[] => this.shapeSource(world).shapesOf(thing!)):Placed<TEntity> | NamingText => place(shapes, 1, this.kindOfMade(thing!))(0) as Placed<TEntity> | NamingText;
 		switch (step.verb) {
 			case 'spawn':
 				return this.spawn(step, world, place, replay, saved, by);
@@ -1525,7 +1525,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 				args.name = replay ? args.name : this.claimID(String(args.name));
 				// An area begins where it is put, its near edge `distance` from what it is put from.
 				const area = axesOf(world) ? areaShape(axesOf(world)!, num(args.width) ?? 1, num(args.depth) ?? 1) : [];
-				const dug = this.placer(step, world, { ask: { ...ask, isByEdge: true }, face: face as FaceSpec | undefined, own: () => area, count: 1 })(0) as Placed | NamingText;
+				const dug = this.placer(step, world, { ask: { ...ask, isByEdge: true }, face: face as FaceSpec | undefined, own: () => area, count: 1 })(0) as Placed<TEntity> | NamingText;
 				return { ...made(dug, (at) => host.dig!({ id: String(args.name), width: num(args.width) ?? 1, depth: num(args.depth) ?? 1, at }, step.seed)), ids: [String(args.name)] };
 			}
 		}
@@ -1545,7 +1545,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * where it gave any; else that one of a count is left out, and one alone refused. One alone with `force` goes exactly there or nowhere: it may
 	 * ignore spacing, but never stands over or inside what repels it. A dig keeps nothing.
 	 */
-	private placer(step:BuildStep, world:HostWorld<unknown>, { ask: written, face, own: shapesOf, count, kind, isAnywhere }:{ ask:SpotAsk; face?:FaceSpec; own:(i:number, facing?:Vec)=>readonly Shape[]; count:number; kind?:string; isAnywhere?:boolean }):Placer {
+	private placer(step:BuildStep, world:HostWorld<unknown>, { ask: written, face, own: shapesOf, count, kind, isAnywhere }:{ ask:SpotAsk; face?:FaceSpec; own:(i:number, facing?:Vec)=>readonly Shape[]; count:number; kind?:string; isAnywhere?:boolean }):Placer<TEntity> {
 		// Each thing's shapes are made once per facing. Every spot tried asks for them, and a house's take a whole plan.
 		const shapes = new Map<string, readonly Shape[]>();
 		const own = (i:number, facing?:Vec):readonly Shape[] => getOrAdd(shapes, `${i} ${facing ?? ''}`, () => shapesOf(i, facing));
@@ -1934,7 +1934,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** The shapes of a `kind` thing called `id`, made with `params` inside the place `within`, facing `facing` ({@link SpawnKind.shapes}). */
-	private shapesOfKind(world:HostWorld<unknown>, kind:CharacterKind<TCtx> | ThingKind, id:string, params:{ readonly [arg:string]:StepArg }, within?:string, facing?:Vec):readonly Shape[] {
+	private shapesOfKind(world:HostWorld<unknown>, kind:CharacterKind<TEntity> | ThingKind, id:string, params:{ readonly [arg:string]:StepArg }, within?:string, facing?:Vec):readonly Shape[] {
 		const axes = axesOf(world);
 		const shapes = kind.shapes ?? (axes ? defaultShapes(axes, this.shapeSource(world).spacing, kind.type === 'character' ? 'character' : 'thing') : []);
 		return typeof shapes === 'function' ? shapes(id, params, within, facing) : shapes;
@@ -1951,7 +1951,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * it and no `in` or `from` is said: a chest moved to a house's wall goes against it from inside. Not for a thing set in
 	 * a wall or laid as ground ({@link ThingKind.layer}). To put a thing outside a place, use `by` with `toward` the side.
 	 */
-	private intoFitting(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Shape[], kind:CharacterKind<TCtx> | ThingKind | undefined):SpotAsk {
+	private intoFitting(world:HostWorld<unknown>, ask:SpotAsk, own:readonly Shape[], kind:CharacterKind<TEntity> | ThingKind | undefined):SpotAsk {
 		const { thing, side } = ask.against ?? {};
 		const axes = axesOf(world);
 		// Only for a kind it knows: a thing the game made along with a house (its door) may be part of that house.
@@ -1974,8 +1974,8 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** What `ask` names, as the host's entities. */
-	private asked(world:HostWorld<unknown>, ask:SpotAsk):Placement<unknown> {
-		const find = (id:string | undefined):unknown => (id === undefined ? undefined : world.find(id));
+	private asked(world:HostWorld<TEntity>, ask:SpotAsk):Placement<TEntity> {
+		const find = (id:string | undefined):TEntity | undefined => (id === undefined ? undefined : world.find(id));
 		// A word that names no thing is a side.
 		const toward = ask.toward?.map((word) => world.find(word) ?? word);
 		const against = ask.against && { thing: find(ask.against.thing), side: ask.against.side };
@@ -2006,7 +2006,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * `count` of a kind: things and bodies through the host, and a character's kind then the director's, a block as each
 	 * one's program. `saved`: the game's save holds them, so only the characters are added.
 	 */
-	private spawn(step:BuildStep, world:HostWorld<unknown>, place:(own:(i:number, facing?:Vec)=>readonly Shape[], count:number, kind:string)=>Placer, replay:boolean, saved:boolean, by?:ArcRunner<TCtx>):Applied {
+	private spawn(step:BuildStep, world:HostWorld<unknown>, place:(own:(i:number, facing?:Vec)=>readonly Shape[], count:number, kind:string)=>Placer<TEntity>, replay:boolean, saved:boolean, by?:ArcRunner<TEntity>):Applied {
 		const host = this._host;
 		const args = step.args;
 		const name = String(args.kind);
@@ -2128,7 +2128,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * Why `kind` cannot be spawned with `args`, or nothing: a param it does not declare or one out of its bounds, a part of a
 	 * character it does not vary, and what the world lacks to carry one out (feelings, transfers).
 	 */
-	private refusal(name:string, kind:CharacterKind<TCtx> | ThingKind, args:{ [kind:string]:JsonValue }, world:HostWorld<unknown>):NamingText | undefined {
+	private refusal(name:string, kind:CharacterKind<TEntity> | ThingKind, args:{ [kind:string]:JsonValue }, world:HostWorld<unknown>):NamingText | undefined {
 		const own = paramsOf(kind);
 		const written = Object.values(this._host.getKinds?.() ?? {}).flatMap((k) => Object.keys(k.params ?? {})).filter((key) => args[key] !== undefined);
 		for (const key of written) {
@@ -2163,7 +2163,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * The spec of a character of `kind`, its template (`like`) laid over it, then what `args` vary: its role and traits,
 	 * and its backstory as a pinned memory.
 	 */
-	private characterSpec(kind:CharacterKind<TCtx>, id:string, args:{ [name:string]:JsonValue }):CharacterSpec<TCtx> {
+	private characterSpec(kind:CharacterKind<TEntity>, id:string, args:{ [name:string]:JsonValue }):CharacterSpec<TEntity> {
 		const { type, help, params, varies, ...own } = kind;
 		const { help: about, ...template } = this._host.getTemplates?.()[str(args.like) ?? ''] ?? {};
 		// A mind it has is woken by what happens to it, not by the rethink timer, unless its kind or template says how often.
@@ -2180,7 +2180,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	}
 
 	/** A thing taken away, or a character `by` has authority over: its body by the host, then the character for good. */
-	private remove(id:string, by:ArcRunner<TCtx> | undefined):Applied {
+	private remove(id:string, by:ArcRunner<TEntity> | undefined):Applied {
 		const character = this.director.character(id);
 		if (character && by && !by.canCommand(character)) {
 			return { ok: false, reason: (name) => `${name(id)} is not yours to take away` };
@@ -2200,7 +2200,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
 	 * The collective called `name` that a step's characters join: the one there, else a new one, which `undos` takes away
 	 * again once none is left in it. Refused for a name something else has.
 	 */
-	private groupOf(name:string, undos:[id:string, undo:()=>void][]):Collective<TCtx> | NamingText {
+	private groupOf(name:string, undos:[id:string, undo:()=>void][]):Collective<TEntity> | NamingText {
 		const there = this.director.collective(name);
 		if (there) {
 			return there;
@@ -2290,7 +2290,7 @@ export class WorldbuildingFeature<TCtx = unknown> extends Feature<TCtx> {
  * them: a reply held to a schema fills in the traits and backstory it is offered, and a refusal would take its whole chain
  * with it. What it would carry stays, to be refused: goods left out are not what was asked for.
  */
-function leaveOut<TCtx>(kind:CharacterKind<TCtx> | ThingKind, args:{ [kind:string]:JsonValue }):string[] {
+function leaveOut<TEntity>(kind:CharacterKind<TEntity> | ThingKind, args:{ [kind:string]:JsonValue }):string[] {
 	const varies:readonly string[] = kind.varies ?? [];
 	const isEmpty = (part:string):boolean => isCountMap(args[part]) && Object.keys(args[part]).length === 0;
 	const parts:string[] = [...Object.values(PersonaPart), ...kind.type === 'character' ? [] : ['like', 'arc', 'group']];
@@ -2407,7 +2407,7 @@ function tagsOf(name:string | undefined, kind:SpawnKind | undefined, isCharacter
 }
 
 /** What `make` made at the spot `at`, with the spot's note added to its own. A refused spot is passed on as it is. */
-function made(at:Placed | NamingText, make:(at:Settled<unknown>)=>Made):Made {
+function made<TEntity>(at:Placed<TEntity> | NamingText, make:(at:Settled<TEntity>)=>Made):Made {
 	if (isRefusal(at)) {
 		return { ok: false, reason: at };
 	}
@@ -2432,7 +2432,7 @@ function slidText(way:string, other:NamingText, canForce:boolean):NamingText {
 }
 
 /** What `kind` is as a line, where it runs along one ({@link ThingKind.line}). */
-function lineOf<TCtx>(kind:CharacterKind<TCtx> | ThingKind | undefined):LineFacts | undefined {
+function lineOf<TEntity>(kind:CharacterKind<TEntity> | ThingKind | undefined):LineFacts | undefined {
 	return kind?.type === 'thing' ? kind.line : undefined;
 }
 
@@ -2440,14 +2440,14 @@ function lineOf<TCtx>(kind:CharacterKind<TCtx> | ThingKind | undefined):LineFact
  * What `kind`, run through points, is made of at each pace along its line: a box by what it is, as wide as it lies
  * across its line where its kind says ({@link LineFacts.width}).
  */
-function runShapes<TCtx>(axes:Axes, spacing:number, kind:CharacterKind<TCtx> | ThingKind | undefined):Shape[] {
+function runShapes<TEntity>(axes:Axes, spacing:number, kind:CharacterKind<TEntity> | ThingKind | undefined):Shape[] {
 	const [box] = defaultShapes(axes, spacing, 'thing');
 	const width = lineOf(kind)?.width;
 	return width === undefined || box?.type !== 'box' ? [box!] : [{ ...box, extent: box.extent.map((v, i) => (axes.up?.[i] ? v : width)) }];
 }
 
 /** How far `kind`, run along a line, reaches each side of it, in paces ({@link LineFacts.width}). */
-function halfWidthOf<TCtx>(kind:CharacterKind<TCtx> | ThingKind | undefined):number {
+function halfWidthOf<TEntity>(kind:CharacterKind<TEntity> | ThingKind | undefined):number {
 	const width = lineOf(kind)?.width;
 	return width === undefined ? RUN_HALF_WIDTH : width / 2;
 }
@@ -2485,7 +2485,7 @@ function placesRow(world:HostWorld<unknown> | undefined, places:readonly PlaceRo
 }
 
 /** What a kind's row in the gamemaster's prompt says: `- Tree: age 1 to 300, size small|large: help`. */
-function kindRow<TCtx>(name:string, kind:CharacterKind<TCtx> | ThingKind):string {
+function kindRow<TEntity>(name:string, kind:CharacterKind<TEntity> | ThingKind):string {
 	const line = lineOf(kind);
 	const takes = [...Object.entries(paramsOf(kind)).map(([key, spec]) => paramText(key, spec)), ...line ? ['through', 'svg'] : [], ...kind.varies ?? []].join(', ');
 	// Its help first, as models heed it better there: `- Tree: grows in open ground; takes age 1 to 300`. What a line is to travel last.
@@ -2523,14 +2523,14 @@ const str = (value:JsonValue | undefined):string | undefined => (typeof value ==
 const num = (value:JsonValue | undefined):number | undefined => (typeof value === 'number' ? value : undefined);
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link WorldbuildingFeature}: the world-building verbs over what `host` lets a gamemaster build. */
-		withWorldbuilding(host:Worldbuilding<TEntity, TCtx>, options?:WorldbuildingOptions<TCtx>):this;
-		getWorldbuilding():WorldbuildingFeature<TCtx> | undefined;
+		withWorldbuilding(host:Worldbuilding<TEntity>, options?:WorldbuildingOptions<TEntity>):this;
+		getWorldbuilding():WorldbuildingFeature<TEntity> | undefined;
 	}
 }
-export function withWorldbuilding<TCtx, TEntity>(this:ArcDirector<TCtx, TEntity>, host:Worldbuilding<TEntity, TCtx>, options:WorldbuildingOptions<TCtx> = {}):ArcDirector<TCtx, TEntity> {
-	return this.configureFeature(WorldbuildingFeature<TCtx>, () => new WorldbuildingFeature<TCtx>(), (feature) => feature.configure(host as Worldbuilding<unknown, TCtx>, options));
+export function withWorldbuilding<TEntity>(this:ArcDirector<TEntity>, host:Worldbuilding<TEntity>, options:WorldbuildingOptions<TEntity> = {}):ArcDirector<TEntity> {
+	return this.configureFeature(WorldbuildingFeature<TEntity>, () => new WorldbuildingFeature<TEntity>(), (feature) => feature.configure(host, options));
 }
 
 const isVec = (v:unknown):v is Vec => Array.isArray(v) && v.every((n) => typeof n === 'number');

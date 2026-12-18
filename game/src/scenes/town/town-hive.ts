@@ -1,6 +1,5 @@
 import { STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, type ArcDirector, type CollectiveSpec, type MemoryDraft } from 'arc-director';
 import type { GameObject } from '@arc-director/kindling';
-import type { CharacterCtx } from '../../director/game-types';
 import { GAME_VERBS } from '../../director/game-verbs';
 import { getDef } from '../../items/defs';
 import { itemID } from '../../items/instance';
@@ -522,7 +521,7 @@ const PRICES:MemoryDraft[] = TOWNSFOLK.filter((townsman) => townsman.wares).map(
  * The mind `id` shares among its people: no commander, and their days run without it, so its thoughts go to talk and to
  * what is out of the ordinary. It thinks after every hero's and the gamemaster's (`precedence`).
  */
-function collective(id:GuildID):CollectiveSpec<CharacterCtx> {
+function collective(id:GuildID):CollectiveSpec<GameObject> {
 	const { self, interest, traits } = GUILDS[id];
 	return {
 		kit: { verbs: [...TOWN_VERBS, ...ORDERS] },
@@ -552,7 +551,7 @@ function collective(id:GuildID):CollectiveSpec<CharacterCtx> {
 }
 
 /** Adds Brackenford's three collectives of townsfolk to `director`. */
-export function addTownsfolk<D extends ArcDirector<CharacterCtx, GameObject>>(director:D):D {
+export function addTownsfolk<D extends ArcDirector<GameObject>>(director:D):D {
 	for (const id of Object.keys(GUILDS) as GuildID[]) {
 		director.addCollective(id, collective(id));
 	}

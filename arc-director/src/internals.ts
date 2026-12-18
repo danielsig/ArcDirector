@@ -22,17 +22,17 @@ export function hand(owner:object, internals:object):void {
 }
 
 /** What `owner`'s constructor handed over. */
-export function internalsOf<TCtx>(owner:Character<TCtx>):CharacterFields<TCtx>;
-export function internalsOf<TCtx>(owner:Collective<TCtx>):CollectiveFields<TCtx>;
-export function internalsOf<TCtx>(owner:ArcRunner<TCtx>):RunnerFields<TCtx>;
-export function internalsOf<TCtx>(owner:Mind<TCtx>):MindFields<TCtx>;
-export function internalsOf<TCtx>(owner:TalkFeature<TCtx>):TalkFields<TCtx>;
-export function internalsOf<TCtx>(owner:AcquaintanceFeature<TCtx>):AcquaintanceFields<TCtx>;
-export function internalsOf<TCtx>(owner:Feature<TCtx>):FeatureFields<TCtx>;
-export function internalsOf<TCtx>(owner:ArcDirector<TCtx>):DirectorFields<TCtx>;
+export function internalsOf<TEntity>(owner:Character<TEntity>):CharacterFields<TEntity>;
+export function internalsOf<TEntity>(owner:Collective<TEntity>):CollectiveFields<TEntity>;
+export function internalsOf<TEntity>(owner:ArcRunner<TEntity>):RunnerFields<TEntity>;
+export function internalsOf<TEntity>(owner:Mind<TEntity>):MindFields<TEntity>;
+export function internalsOf<TEntity>(owner:TalkFeature<TEntity>):TalkFields<TEntity>;
+export function internalsOf<TEntity>(owner:AcquaintanceFeature<TEntity>):AcquaintanceFields<TEntity>;
+export function internalsOf<TEntity>(owner:Feature<TEntity>):FeatureFields<TEntity>;
+export function internalsOf<TEntity>(owner:ArcDirector<TEntity>):DirectorFields<TEntity>;
 export function internalsOf(owner:MemoryStore):MemoryFields;
 export function internalsOf(owner:MemoryPool):MemoryPoolFields;
-export function internalsOf<TCtx>(owner:MindMemory<TCtx>):MindMemoryFields<TCtx>;
+export function internalsOf<TEntity>(owner:MindMemory<TEntity>):MindMemoryFields<TEntity>;
 export function internalsOf(owner:object):unknown {
 	const internals = handed.get(owner);
 	if (!internals) {

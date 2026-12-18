@@ -5,29 +5,29 @@ import type { Mind } from '../mind/mind.js';
 import type { Goal } from './character-types.js';
 
 /** What `withGoals` takes. */
-export type GoalsOptions<TCtx = unknown> = {
+export type GoalsOptions<TEntity = unknown> = {
 	/** Each goal as it is reached, with the id of the mind whose goal it was: a cheer, a line on the screen. Adds a listener. */
-	onReached?:(id:string, goal:Goal<TCtx>)=>void;
+	onReached?:(id:string, goal:Goal<TEntity>)=>void;
 };
 
 /**
  * Goals reached: each goal whose `until` is met, asked as often as minds' watches are sampled (a view per character is not
  * cheap), and each a mind finishes by its own word. Every director has it; `withGoals({ onReached })` listens.
  */
-export class GoalsFeature<TCtx = unknown> extends Feature<TCtx> {
-	private readonly _onReached:((id:string, goal:Goal<TCtx>)=>void)[] = [];
+export class GoalsFeature<TEntity = unknown> extends Feature<TEntity> {
+	private readonly _onReached:((id:string, goal:Goal<TEntity>)=>void)[] = [];
 
 	public override readonly order = 80;
 
-	public configure({ onReached }:GoalsOptions<TCtx>):this {
+	public configure({ onReached }:GoalsOptions<TEntity>):this {
 		if (onReached) {
 			this._onReached.push(onReached);
 		}
 		return this;
 	}
 
-	public override goalReached(mind:Mind<TCtx>, goal:Goal<never>):void {
-		callEach('onReached', this._onReached, [mind.id, goal as Goal<TCtx>], (entry) => this.director.log(entry));
+	public override goalReached(mind:Mind<TEntity>, goal:Goal<never>):void {
+		callEach('onReached', this._onReached, [mind.id, goal as Goal<TEntity>], (entry) => this.director.log(entry));
 	}
 
 	public override beforeThoughts({ think }:FeatureTick):void {
@@ -35,7 +35,7 @@ export class GoalsFeature<TCtx = unknown> extends Feature<TCtx> {
 			return;
 		}
 		for (const mind of this.director.minds()) {
-			for (const goal of mind.persona.goals.filter((g) => g.until && this.director.isMet(mind.thinkThread(), g.until as NonNullable<Goal<TCtx>['until']>))) {
+			for (const goal of mind.persona.goals.filter((g) => g.until && this.director.isMet(mind.thinkThread(), g.until as NonNullable<Goal<TEntity>['until']>))) {
 				mind.finishGoal(goal);
 			}
 		}
@@ -43,12 +43,12 @@ export class GoalsFeature<TCtx = unknown> extends Feature<TCtx> {
 }
 
 declare module '../director/ArcDirector.js' {
-	interface ArcDirector<TCtx, TEntity> {
+	interface ArcDirector<TEntity> {
 		/** {@link GoalsFeature}, which every director has: `withGoals({ onReached: (id, goal) => cheer(id) })`. */
-		withGoals(options:GoalsOptions<TCtx>):this;
-		getGoals():GoalsFeature<TCtx> | undefined;
+		withGoals(options:GoalsOptions<TEntity>):this;
+		getGoals():GoalsFeature<TEntity> | undefined;
 	}
 }
-export function withGoals<TCtx>(this:ArcDirector<TCtx>, options:GoalsOptions<TCtx>):ArcDirector<TCtx> {
-	return this.configureFeature(GoalsFeature<TCtx>, () => new GoalsFeature<TCtx>(), (goals) => goals.configure(options));
+export function withGoals<TEntity>(this:ArcDirector<TEntity>, options:GoalsOptions<TEntity>):ArcDirector<TEntity> {
+	return this.configureFeature(GoalsFeature<TEntity>, () => new GoalsFeature<TEntity>(), (goals) => goals.configure(options));
 }

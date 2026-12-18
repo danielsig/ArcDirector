@@ -10,14 +10,14 @@ export type SearchMove<TState> = { name:string; next:TState };
  * A game a mind can look ahead in: where it stands, the moves out of any state, and how good a state is. The game
  * computes; the model decides which of the best moves to play and why.
  */
-export type SearchSpec<TCtx, TState> = {
+export type SearchSpec<TEntity, TState> = {
 	/** What the tool is for, said to the model (`Look ahead in the chess game`). */
 	help:string;
 	/**
 	 * The state the caller is in, made of what it knows only: hidden things are the game's best guess, never the
 	 * truth, so the search cannot see what its caller cannot.
 	 */
-	state:(ctx:TCtx)=>TState;
+	state:(body:TEntity)=>TState;
 	/** Every move out of `state`. None: the game is over there. */
 	moves:(state:TState)=>readonly SearchMove<TState>[];
 	/** How good `state` is for `player`: -1 a sure loss, 0 even, 1 a sure win. Asked of the leaves the search reaches. */
@@ -161,10 +161,10 @@ export function searchText(result:SearchResult):string {
 }
 
 /** `spec` as a mind tool: no args; the answer is the best moves from where the caller stands. */
-export function searchTool<TCtx, TState>(spec:SearchSpec<TCtx, TState>):ToolSpec<TCtx> {
+export function searchTool<TEntity, TState>(spec:SearchSpec<TEntity, TState>):ToolSpec<TEntity> {
 	return {
 		description: `${spec.help} Answers with the best moves from where you stand, how likely each is to win, and what is expected after it.`,
 		parameters: { type: 'object', properties: {} },
-		handler: (ctx) => searchText(search(spec.state(ctx), spec)),
+		handler: (body) => searchText(search(spec.state(body), spec)),
 	};
 }

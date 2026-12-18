@@ -15,6 +15,7 @@ import { Mover, type Crowd, type ServingSpot } from './mover.js';
 import { awayGoal, findRoute, groupGoal, memoWorld, pointGoal, scout, type Blocked, type Route, type RouteWorld } from './route.js';
 import type { Deal } from './deal.js';
 import { TransferKind, type HostWorld, type Shape, type Transfer, type Vec } from './world-types.js';
+import type { Inventory } from '../perception/carrying.js';
 import { Feature } from '../director/Feature.js';
 import { Ground, type GroundNames } from './points.js';
 import { Axes } from './axes.js';
@@ -27,8 +28,6 @@ import { TalkFeature } from '../mind/TalkFeature.js';
 import { WorldVerbsFeature } from './WorldVerbsFeature.js';
 import { internalsOf } from '../internals.js';
 import { range, sum } from '../utils/collections.js';
-
-type Ctx = { id:string };
 
 function flush():Promise<void> {
 	return new Promise((resolve) => {
@@ -68,6 +67,9 @@ class Grid {
 		this.point.set(id, point);
 		return this;
 	}
+
+	/** What `id` holds, each item a row of its own. */
+	public readonly inventoryOf = (id:string):Inventory => ({ pockets: [...this.carry].flatMap(([item, holder]) => (holder === id ? [{ id: item, type: item }] : [])) });
 
 	public step(dt:number):void {
 		for (const [id, to] of this.steering) {
@@ -208,7 +210,7 @@ function openWays(getNeighbors:(point:Vec)=>Vec[]):RouteWorld<string> {
 }
 
 /** Collect what `director` tells every mind. */
-function spyTellAll(director:ArcDirector<Ctx>, told:MindEvent[]):void {
+function spyTellAll(director:ArcDirector<string>, told:MindEvent[]):void {
 	const pushEvent = director.pushEvent.bind(director);
 	director.pushEvent = (event) => {
 		told.push(event);
@@ -221,10 +223,10 @@ const PEOPLE = ['Smith', 'Mira', 'Bo'];
 async function run(
 	grid:Grid,
 	reply:string,
-	opts:{ kit:string[]; seconds?:number; units?:string[]; commander?:string; others?:string[]; nearRadius?:number; before?:(director:ArcDirector<Ctx>)=>void },
-):Promise<{ director:ArcDirector<Ctx> }> {
+	opts:{ kit:string[]; seconds?:number; units?:string[]; commander?:string; others?:string[]; nearRadius?:number; before?:(director:ArcDirector<string>)=>void },
+):Promise<{ director:ArcDirector<string> }> {
 	let sent = false;
-	const director = new ArcDirector<Ctx>()
+	const director = new ArcDirector<string>()
 		.withPriorityMindQueue({ processInterval: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: () => {
@@ -235,10 +237,13 @@ async function run(
 		.withMind({ rethinkInterval: 1000, arcFormat: 'text' })
 		.withVerbs((v) => v.addStock()
 			.addStockCollective())
-		.withWorld(grid.world)
+		.withWorld({
+			...grid.world,
+			geometry: { ...grid.world.geometry!, nearRadius: opts.nearRadius },
+			getThings: () => opts.others ?? [],
+			getTags: (id) => (opts.others?.includes(id) ? ['character'] : []),
+		})
 		.withDefaultKit({ verbs: opts.kit })
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: (opts.others ?? []).map((id) => dummyEntity(id, { tags: ['character'] })), items: [], nearRadius: opts.nearRadius }))
-		.withContext((id) => (grid.point.has(id) ? { id } : undefined))
 		.if(opts.units,
 			d => d.addCollective('Hive', { kit: { verbs: opts.kit }, identity: { role: 'Leads.' }, commander: opts.commander, characters: Object.fromEntries((opts.units ?? []).map((id) => [id, {}])) }),
 			d => d.addCharacter('Ann', { mind: {}, kit: { verbs: opts.kit }, identity: { role: 'Fetches.' } })
@@ -850,8 +855,8 @@ describe('stock world verbs', () => {
 	it('picks up an item it carries already as done, wherever it says to take it from', async () => {
 		const grid = new Grid().place('Ann', [0, 0]);
 		grid.carry.set('Torch', 'Ann');
-		const before = (d:ArcDirector<Ctx>):void => {
-			d.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [], inventory: (who) => [...grid.carry].filter(([, holder]) => holder === who.id).map(([item]) => dummyEntity(item)) }));
+		const before = (d:ArcDirector<string>):void => {
+			d.withWorld({ ...d.world!, getInventory: grid.inventoryOf });
 		};
 		const { director } = await run(grid, 'pick_up(item=Torch, from=Pockets)', { kit: ['pick_up', 'wait'], before });
 		const result = director.character('Ann')!.lastResult;
@@ -862,7 +867,7 @@ describe('stock world verbs', () => {
 	it('picks up from where it sees the item, when not told', async () => {
 		const grid = new Grid().place('Ann', [0, 0]).place('Lantern', [4, 0]).place('Chest', [4, 0]);
 		grid.carry.set('Lantern', 'Chest');
-		const sight = (d:ArcDirector<Ctx>):void => {
+		const sight = (d:ArcDirector<string>):void => {
 			d.withSight({ look: () => ({
 				self: { id: 'Ann', point: grid.point.get('Ann')! },
 				objects: [{ id: 'Chest', point: [4, 0], tags: [] }, { id: 'Lantern', point: [4, 0], tags: ['item'], attachedTo: 'Chest', attachMode: 'in' }],
@@ -874,7 +879,7 @@ describe('stock world verbs', () => {
 	});
 
 	it('picks up only what it sees, unless the world lets it fetch anything', async () => {
-		const blind = (d:ArcDirector<Ctx>):void => {
+		const blind = (d:ArcDirector<string>):void => {
 			d.withSight({ look: () => ({ self: { id: 'Ann', point: [0, 0] }, objects: [] }) });
 		};
 		const unseen = new Grid().place('Ann', [0, 0]).place('Lantern', [4, 0]);
@@ -903,11 +908,11 @@ describe('stock world verbs', () => {
 	});
 
 	it('withStealing registers steal and grants it in the default kit, a function kit too', () => {
-		const director = new ArcDirector<Ctx>().withVerbs((v) => v.addStock()).withDefaultKit({ verbs: ['wait'] }).withStealing();
+		const director = new ArcDirector<string>().withVerbs((v) => v.addStock()).withDefaultKit({ verbs: ['wait'] }).withStealing();
 		assert.ok(director.verbs.has('steal') && director.getStealing());
 		assert.deepEqual(director.defaultKit, { verbs: ['wait', 'steal'] });
-		const later = new ArcDirector<Ctx>().withDefaultKit(() => ({ verbs: ['wait'] })).withStealing();
-		assert.deepEqual(typeof later.defaultKit === 'function' && later.defaultKit({ id: 'Ann' }), { verbs: ['wait', 'steal'] });
+		const later = new ArcDirector<string>().withDefaultKit(() => ({ verbs: ['wait'] })).withStealing();
+		assert.deepEqual(typeof later.defaultKit === 'function' && later.defaultKit('Ann'), { verbs: ['wait', 'steal'] });
 	});
 
 	it('steals what it sees on someone, not what is hidden in their pack, by the game\'s rules, and everyone hears of it', async () => {
@@ -921,7 +926,7 @@ describe('stock world verbs', () => {
 			return tight ? 'Smith holds it tight' : undefined;
 		};
 		const told:MindEvent[] = [];
-		const before = (d:ArcDirector<Ctx>):void => {
+		const before = (d:ArcDirector<string>):void => {
 			d.withStealing().withSight({ look: () => ({
 				self: { id: 'Ann', point: grid.point.get('Ann')! },
 				objects: [{ id: 'Smith', point: grid.point.get('Smith')!, tags: ['character'] }, { id: 'Lantern', point: grid.point.get('Smith')!, tags: ['item'], attachedTo: 'Smith', attachMode: 'held' }],
@@ -950,12 +955,12 @@ describe('stock world verbs', () => {
 		const grid = new Grid().place('Ann', [0, 0]).place('Smith', [4, 0]);
 		grid.carry.set('Ring', 'Smith');
 		grid.reach = (from, using) => (using === 'steal' ? 1.5 : 1.2);
-		const before = (d:ArcDirector<Ctx>):void => {
+		const before = (d:ArcDirector<string>):void => {
 			d.withStealing()
-				.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [], inventory: (who) => [...grid.carry].filter(([, holder]) => holder === who.id).map(([item]) => dummyEntity(item)) }))
+				.withWorld({ ...d.world!, getInventory: grid.inventoryOf })
 				.withSight({ look: () => ({ self: { id: 'Ann', point: grid.point.get('Ann')! }, objects: [{ id: 'Smith', point: grid.point.get('Smith')!, tags: ['character'] }] }) });
 		};
-		const smith = (director:ArcDirector<Ctx>):SeenObject | undefined => director.getSight()!.seenBy({ id: 'Ann' })!.objects.find((o) => o.id === 'Smith');
+		const smith = (director:ArcDirector<string>):SeenObject | undefined => director.getSight()!.seenBy('Ann')!.objects.find((o) => o.id === 'Smith');
 		const far = await run(grid, 'steal(item=Ring, from=Smith)', { kit: ['steal', 'wait'], before });
 		assert.equal(showNamingText(far.director.character('Ann')!.lastResult?.reason ?? ''), 'you see no Ring on Smith', 'out of steal reach, a pack is shut');
 		assert.equal(smith(far.director)?.carrying, undefined);
@@ -982,16 +987,12 @@ describe('stock world verbs', () => {
 		grid.carry.set('Coin', 'Smith');
 		grid.carry.set('Bell', 'Bob');
 		let open = true;
-		const before = (d:ArcDirector<Ctx>):void => {
-			d.withKernels((ctx) => ({
-				me: dummyEntity(ctx.id), others: [], items: [],
-				inventory: (who) => [...grid.carry].filter(([, holder]) => holder === who.id).map(([item]) => dummyEntity(item)),
-				isOpen: (who) => (who.id === 'Chest' ? open : undefined),
-			}))
+		const before = (d:ArcDirector<string>):void => {
+			d.withWorld({ ...d.world!, getInventory: grid.inventoryOf, isOpen: (id) => (id === 'Chest' ? open : undefined) })
 				.withSight({ look: () => ({ self: { id: 'Ann', point: [0, 0] }, objects: [{ id: 'Chest', point: [3, 0], tags: [] }, { id: 'Smith', point: [9, 0], tags: ['character'] }] }) });
 		};
 		const { director } = await run(grid, 'wait(seconds=1)', { kit: ['wait'], before });
-		const seen = ():SeenObject[] => director.getSight()!.seenBy({ id: 'Ann' })!.objects;
+		const seen = ():SeenObject[] => director.getSight()!.seenBy('Ann')!.objects;
 		assert.deepEqual(seen().filter((o) => o.attachedTo === 'Chest').map((o) => [o.id, o.attachMode]), [['Ring', 'in']], 'open and in sight');
 		assert.equal(seen().find((o) => o.id === 'Smith')?.carrying, undefined, 'no thief');
 		open = false;
@@ -1015,8 +1016,8 @@ describe('stock world verbs', () => {
 		grid.carry.set('Ring', 'Smith');
 		let knows = false;
 		grid.world.transfers!.canSeeInventoryOf = () => knows;
-		const before = (d:ArcDirector<Ctx>):void => {
-			d.withKernels((ctx) => ({ me: dummyEntity(ctx.id), others: [], items: [], inventory: (who) => [...grid.carry].filter(([, holder]) => holder === who.id).map(([item]) => dummyEntity(item)) }));
+		const before = (d:ArcDirector<string>):void => {
+			d.withWorld({ ...d.world!, getInventory: grid.inventoryOf });
 		};
 		const blind = await run(grid, 'examine(Smith)', { kit: ['examine', 'wait'], before });
 		assert.equal(showNamingText(blind.director.character('Ann')!.lastResult?.reason ?? ''), 'Smith looks fine');
@@ -1030,7 +1031,7 @@ describe('stock world verbs', () => {
 	it('examines in the names of the one looking', async () => {
 		const grid = new Grid().place('Ann', [0, 0]).place('Smith', [2, 0]);
 		grid.world.getDescription = (character, target) => (name) => `${name(target)} looks fine`;
-		const before = (d:ArcDirector<Ctx>):void => {
+		const before = (d:ArcDirector<string>):void => {
 			d.withNames((observer, target) => (target.id === 'Smith' ? 'Blacksmith' : target.id));
 		};
 		const { director } = await run(grid, 'examine(Smith)', { kit: ['examine', 'wait'], before });
@@ -1073,9 +1074,9 @@ describe('stock world verbs', () => {
 	});
 
 	describe('say walks up to whoever it is said to', () => {
-		const talkOn = (grid:Grid, spoken:string[]) => (d:ArcDirector<Ctx>):void => {
+		const talkOn = (grid:Grid, spoken:string[]) => (d:ArcDirector<string>):void => {
 			const gap = (a:string, b:string):number => distance(grid.point.get(a)!, grid.point.get(b)!);
-			d.addFeature(new TalkFeature<Ctx>({ inRange: (a, b) => gap(a, b) <= 20, heardAs: (a, b) => (gap(a, b) <= 3 ? 'words' : 'muffled'), others: () => ['Ann', 'Bo'], onSpoke: (u) => spoken.push(u.text) }));
+			d.addFeature(new TalkFeature<string>({ inRange: (a, b) => gap(a, b) <= 20, heardAs: (a, b) => (gap(a, b) <= 3 ? 'words' : 'muffled'), others: () => ['Ann', 'Bo'], onSpoke: (u) => spoken.push(u.text) }));
 		};
 
 		it('until they make out every word, then says it', async () => {
@@ -1105,16 +1106,16 @@ describe('stock world verbs', () => {
 		const groupGrid = (annAt:Vec = [0, 0]):Grid => new Grid().place('Ann', annAt).place('Mira', [10, 0]).place('Bo', [10, 4]).place('Smith', [10, -4]);
 		const SPREAD = Math.sqrt(32 / 3);
 		/** Talk where `range` is earshot and no one makes out a word, so only the group's own distance ends a walk. */
-		const groupTalk = (grid:Grid, said:(string | string[] | undefined)[], range = 40) => (d:ArcDirector<Ctx>):void => {
-			d.addFeature(new TalkFeature<Ctx>({
+		const groupTalk = (grid:Grid, said:(string | string[] | undefined)[], range = 40) => (d:ArcDirector<string>):void => {
+			d.addFeature(new TalkFeature<string>({
 				inRange: (a, b) => distance(grid.point.get(a)!, grid.point.get(b)!) <= range,
 				heardAs: () => 'muffled',
 				others: (id) => ['Ann', ...GROUP].filter((other) => other !== id),
 				onSpoke: (u) => said.push(u.to),
 			}));
 		};
-		const lastResult = (director:ArcDirector<Ctx>):ArcResult | undefined => director.character('Ann')!.lastResult;
-		const ask = (grid:Grid, reply:string, more:(d:ArcDirector<Ctx>)=>void = () => undefined, said:(string | string[] | undefined)[] = [], range = 40) => run(grid, reply, {
+		const lastResult = (director:ArcDirector<string>):ArcResult | undefined => director.character('Ann')!.lastResult;
+		const ask = (grid:Grid, reply:string, more:(d:ArcDirector<string>)=>void = () => undefined, said:(string | string[] | undefined)[] = [], range = 40) => run(grid, reply, {
 			kit: ['say', 'wait'],
 			others: GROUP,
 			before: (d) => {
@@ -1246,7 +1247,7 @@ describe('stock world verbs', () => {
 					units: ['Cap', 'Tess', 'Wynn'],
 					commander: 'Cap',
 					before: (d) => d
-						.addFeature(new TalkFeature<Ctx>({
+						.addFeature(new TalkFeature<string>({
 							inRange: () => true,
 							heardAs: () => 'muffled',
 							others: (id) => ['Cap', 'Tess', 'Wynn'].filter((other) => other !== id),
@@ -1363,7 +1364,7 @@ describe('stock world verbs', () => {
 		const grid = new Grid().place('Ann', [0, 0]).place('Mira', [4, 0]).place('Bread', [4, 0]);
 		grid.carry.set('Bread', 'Mira');
 		const reply = 'offer(to=Mira, give={"gold":4}, get={"Bread":1})';
-		const before = (d:ArcDirector<Ctx>):void => {
+		const before = (d:ArcDirector<string>):void => {
 			d.offers.post({ from: 'Mira', give: { Bread: 1 }, get: { gold: 5 } });
 		};
 		const low = await run(grid, reply, { kit: ['offer', 'wait'], before });
@@ -1420,20 +1421,22 @@ describe('stock world verbs', () => {
 	it('wanders without scoring spots for a yes/no until, and scores a few for a graded one', async () => {
 		const scored = async (until:string):Promise<number> => {
 			let views = 0;
-			const kernels = (d:ArcDirector<Ctx>):void => {
-				d.withKernels((ctx, point) => {
-					views += point ? 1 : 0;
-					return { me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [dummyEntity('Mushroom', { tags: ['item'] })], nearRadius: 4 };
-				});
-			};
 			const grid = new Grid().place('Ann', [0, 0]).place('Mushroom', [0, 100]);
-			const { director } = await run(grid, `wander(until=${until}, seconds=3)`, { kit: ['wander', 'wait'], seconds: 4, before: kernels });
+			// A spot is scored as if Ann stood there: `spots()` counts each look from where she is not.
+			const counted = (d:ArcDirector<string>):void => {
+				d.withWorld({ ...d.world!, getThings: () => ['Mushroom'], geometry: { ...d.world!.geometry!, nearRadius: 4 } }).withFunctions({ spots: (args, ctx) => {
+					const at = ctx.catalog.point?.(ctx.catalog.me);
+					views += at && distance([...at], grid.point.get('Ann')!) > 1e-6 ? 1 : 0;
+					return { kind: 'number', value: 0 };
+				} });
+			};
+			const { director } = await run(grid, `wander(until=${until}, seconds=3)`, { kit: ['wander', 'wait'], seconds: 4, before: counted });
 			assert.ok(distance(grid.point.get('Ann')!, [0, 0]) > 1, until);
 			director.dispose();
 			return views;
 		};
-		assert.equal(await scored('some(items.filter("Mushroom").nearby())'), 0);
-		assert.ok(await scored('count(items.filter("Mushroom").nearby())') > 0);
+		assert.equal(await scored('some(items.filter("Mushroom").nearby()) || spots() > 0'), 0);
+		assert.ok(await scored('count(items.filter("Mushroom").nearby()) + spots()') > 0);
 	});
 
 	it('goes to a target but stops on the way once until holds', async () => {
@@ -1520,12 +1523,11 @@ describe('stock world verbs', () => {
 	});
 
 	it('refuses to connect a kit whose verbs the world cannot run', async () => {
-		const director = new ArcDirector<Ctx>()
+		const director = new ArcDirector<string>()
 			.addFake()
 			.withVerbs((v) => v.addStock())
 			.withStealing()
-			.withWorld({ find: () => undefined })
-			.withContext((id) => ({ id }))
+			.withWorld({ find: (id) => id })
 			.addCharacter('Ann', { mind: {}, kit: { verbs: ['go_to', 'examine', 'give', 'steal', 'enter'] }, identity: { role: 'Waits.' } });
 		await assert.rejects(director.connect(), /go_to' needs withWorld routes.*examine' needs withWorld getDescription.*give' needs withWorld transfers.*steal' needs withWorld transfers.*enter' needs withWorld transfers.getHolder/);
 	});
@@ -1533,7 +1535,7 @@ describe('stock world verbs', () => {
 
 describe('holders', () => {
 	const HOLDING = ['enter', 'leave', 'go_to', 'wait'];
-	const result = (director:ArcDirector<Ctx>):[string | undefined, string] => {
+	const result = (director:ArcDirector<string>):[string | undefined, string] => {
 		const last = director.character('Ann')!.lastResult;
 		return [last?.status, showNamingText(last?.reason ?? '')];
 	};
@@ -1622,7 +1624,7 @@ describe('holders', () => {
 
 describe('isInside', () => {
 	/** A feature naming one place of the ground: a Square 2 paces round the middle. */
-	class SquareFeature extends Feature<Ctx> {
+	class SquareFeature extends Feature<string> {
 		public override namedGround():GroundNames {
 			return { find: (name) => (name === 'Square' ? new Ground({ point: [0, 0] }, [{ type: 'sphere', radius: 2 }]) : undefined) };
 		}
@@ -1636,7 +1638,7 @@ describe('isInside', () => {
 		const catalog = internalsOf(director).watches.catalog(director.character('Ann')!)!;
 		const read = (expr:string):unknown => evaluate(expr, catalog).value;
 		const asked = ['isInside(me, Cart)', 'me is inside Cart', 'Bo is inside Hut', 'isInside(Bo, Cart)', 'isInside(me, Hut)', 'isInside(me, Well)', 'isInside(me, Nowhere)', 'isInside(others, Hut)', 'me is inside Square', 'Bo is inside Square', 'isInside(Cy, Hut)'];
-		assert.deepEqual(asked.map(read), [true, true, true, false, false, false, false, true, true, false, false].map((value) => ({ kind: 'bool', value })));
+		assert.deepEqual(asked.map(read), [true, true, true, false, false, false, false, true, true, false, true].map((value) => ({ kind: 'bool', value })));
 		assert.match(String(evaluate('isInside(me)', catalog).error), /isInside needs who and a place/);
 		director.dispose();
 	});
@@ -1649,7 +1651,7 @@ describe('ownership', () => {
 		[['Cottage', 'Ann'], ['Cart', 'Mira'], ['Hut', 'Bo']].forEach(([thing, owner]) => grid.owner.set(thing, owner));
 		return grid;
 	};
-	const reason = (director:ArcDirector<Ctx>):string => showNamingText(director.character('Ann')!.lastResult?.reason ?? '');
+	const reason = (director:ArcDirector<string>):string => showNamingText(director.character('Ann')!.lastResult?.reason ?? '');
 
 	it('gives a house where it stands, by its owner changing: no walk, no hand-over', async () => {
 		const grid = town();
@@ -1677,7 +1679,7 @@ describe('ownership', () => {
 		grid.owner.set('Lute', 'Bo');
 		const { director } = await run(grid, 'give(item=Lute, to=Mira)', {
 			kit: ['give', 'wait'],
-			before: (d) => d.withInventory(({ id }) => ({ pockets: [...grid.carry].filter(([, holder]) => holder === id).map(([item]) => ({ id: item, type: item })) })),
+			before: (d) => d.withWorld({ ...d.world!, getInventory: grid.inventoryOf }),
 		});
 		assert.deepEqual([grid.carry.get('Lute'), grid.owner.get('Lute'), reason(director)], ['Mira', 'Bo', 'gave Lute to Mira']);
 		assert.ok(distance(grid.point.get('Ann')!, [8, 0]) <= 1.3, 'walked over to hand it');

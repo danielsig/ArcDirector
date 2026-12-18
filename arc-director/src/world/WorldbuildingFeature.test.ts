@@ -24,12 +24,17 @@ import type { Dial } from './DialsFeature.js';
 import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
 import { round } from '../utils/numbers.js';
 
-type Ctx = { id:string };
+/** `world`, finding each of `ids` too: one of the director's that stands nowhere in it has a body all the same. */
+function alsoFinding(world:SceneWorld, ...ids:string[]):SceneWorld {
+	const find = world.find.bind(world);
+	world.find = (id) => find(id) ?? (ids.includes(id) ? id : undefined);
+	return world;
+}
 
 /** A meadow with a Well, a buildable lot around it and another far off, a Player, a gamemaster and a villager who thinks; no walking where `blocks` says. */
-async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:ThingKind | CharacterKind }; steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:{ [name:string]:CharacterTemplate<Ctx> }; chat?:(req:ChatRequest)=>Promise<ChatResponse>; blocks?:(point:Vec)=>string | undefined; formations?:{ [name:string]:CountFormation | WayFormation } } = {}) {
-	const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } }, { blocks: options.blocks && ((scene, point) => options.blocks!(point)) });
-	const craft = new SceneWorldbuilding<Ctx>(world, {
+async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:ThingKind | CharacterKind }; steps?:number; savedByGame?:boolean; vantage?:string; ground?:boolean; templates?:{ [name:string]:CharacterTemplate<string> }; chat?:(req:ChatRequest)=>Promise<ChatResponse>; blocks?:(point:Vec)=>string | undefined; formations?:{ [name:string]:CountFormation | WayFormation } } = {}) {
+	const world = alsoFinding(new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } }, { blocks: options.blocks && ((scene, point) => options.blocks!(point)) }), 'Mira', 'Gamemaster');
+	const craft = new SceneWorldbuilding(world, {
 		places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }, { id: 'Keep', kind: 'lot', width: 4, depth: 4, at: [40, 0] }, { id: 'Gate', kind: 'landmark', at: [-10, 10] }, { id: 'Hall', kind: 'room', in: 'Keep', at: [40, -5] }],
 		kinds: {
 			Bench: { type: 'thing' },
@@ -53,7 +58,7 @@ async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:Thing
 	if (options.formations) {
 		Object.assign(craft, { getFormations: () => options.formations });
 	}
-	const director = await new ArcDirector<Ctx, string>()
+	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: options.chat ?? (async () => ({ content: 'wait()', toolCalls: [] })) })
@@ -64,8 +69,6 @@ async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:Thing
 		.withWorld(world)
 		// Its replies stream as they are written: no guard holds them.
 		.addGuard({ id: 'Guard', on: [] })
-		.withContext((id) => ({ id }))
-		.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
 		.addCharacter('Player')
 		.addCharacter('Mira', { mind: {}, kit: { verbs: ['say', 'wait', 'spawn'] } })
 		.addGamemaster('Gamemaster', options.vantage ? { vantage: options.vantage } : {})
@@ -83,10 +86,10 @@ async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:Thing
 }
 
 const reason = (result:ArcResult):string => showNamingText(result.reason ?? '');
-const dial = (director:ArcDirector<Ctx, string>, name:string):unknown => director.dials.get(name)!.get('Gamemaster');
+const dial = (director:ArcDirector<string>, name:string):unknown => director.dials.get(name)!.get('Gamemaster');
 
 /** `text` streamed to `director`'s gamemaster as a reply is written, a step more each time from the `first`th, as `written` has it, then finished. */
-async function streamTo(director:ArcDirector<Ctx, string>, text:string, first = 1, written = (steps:Arc, n:number):Arc => steps.slice(0, n)):Promise<void> {
+async function streamTo(director:ArcDirector<string>, text:string, first = 1, written = (steps:Arc, n:number):Arc => steps.slice(0, n)):Promise<void> {
 	const steps = parseArcText(text, director.verbs);
 	const stream = director.gamemaster('Gamemaster')!.stream();
 	for (let n = first; n <= steps.length; n++) {
@@ -101,8 +104,8 @@ describe('WorldbuildingFeature', () => {
 	it('tells the features what a builder built once its building is at rest, and the game rebuilt for it', async () => {
 		const { director, run } = await meadow();
 		const ended:string[][] = [];
-		director.addFeature(new class extends Feature<Ctx> {
-			public override buildEnded(builder:ArcRunner<Ctx>, steps:readonly BuildStep[]):void {
+		director.addFeature(new class extends Feature<string> {
+			public override buildEnded(builder:ArcRunner<string>, steps:readonly BuildStep[]):void {
 				ended.push([builder.id, ...steps.map((step) => step.verb)]);
 			}
 		}());
@@ -208,7 +211,7 @@ describe('WorldbuildingFeature', () => {
 		const { director, run } = await meadow(undefined, { steps: 2 });
 		assert.match(reason(await run('spawn(Bench, from=Well)', 'Mira')), /only a gamemaster/);
 		const mira = director.character('Mira')!;
-		assert.equal((await mira.perform(parseArcText('spawn(Chest, from=Well)', director.verbs)[0], mira.context(), true)).status, 'ok');
+		assert.equal((await mira.perform(parseArcText('spawn(Chest, from=Well)', director.verbs)[0], mira.body, true)).status, 'ok');
 		await run('spawn(Bench, from=Well)\nspawn(Bench, from=Well)');
 		assert.match(reason(await run('spawn(Bench, from=Well)')), /no more changes for now \(2 made\)/);
 	});
@@ -704,10 +707,10 @@ describe('WorldbuildingFeature', () => {
 
 	it('throws when a kind\'s param is named like one of spawn\'s own, or two kinds give it two kinds', async () => {
 		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
-		const build = (kinds:SceneWorldbuildingSpec<Ctx>['kinds']) => new ArcDirector<Ctx, string>()
+		const build = (kinds:SceneWorldbuildingSpec['kinds']) => new ArcDirector<string>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockGamemaster())
-			.withWorldbuilding(new SceneWorldbuilding<Ctx>(world, { kinds }))
+			.withWorldbuilding(new SceneWorldbuilding(world, { kinds }))
 			.withWorld(world)
 			.addGamemaster('Gamemaster')
 			.connect();
@@ -718,7 +721,7 @@ describe('WorldbuildingFeature', () => {
 	it('throws when spots are not a whole number of 4 or more', () => {
 		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
 		for (const spots of [3, 7.5]) {
-			assert.throws(() => new ArcDirector<Ctx, string>().withWorldbuilding(new SceneWorldbuilding<Ctx>(world, { kinds: {} }), { spots }), /spots must be a whole number of 4 or more/);
+			assert.throws(() => new ArcDirector<string>().withWorldbuilding(new SceneWorldbuilding(world, { kinds: {} }), { spots }), /spots must be a whole number of 4 or more/);
 		}
 	});
 
@@ -882,7 +885,7 @@ describe('WorldbuildingFeature', () => {
 		const gamemaster = director.gamemaster('Gamemaster')!;
 		assert.match(director.getWorldbuilding()!.promptPart(gamemaster.mind!)!.section!, /- Canal: through, svg; carries boat, stops walk\n/);
 		await run('spawn(Hedge, as=Rampart, through=["Well.west3", "Well.east3"])');
-		const seen = director.getWorldbuilding()!.seen({ id: 'Gamemaster' }, 'Gamemaster', [{ id: 'Rampart', point: [0, 0] } as SeenObject]);
+		const seen = director.getWorldbuilding()!.seen('Gamemaster', 'Gamemaster', [{ id: 'Rampart', point: [0, 0] } as SeenObject]);
 		assert.match(seen[0]!.note ?? '', /stops all$/);
 	});
 
@@ -1028,7 +1031,7 @@ describe('WorldbuildingFeature', () => {
 		const { director, run, world } = await meadow();
 		await run('spawn(Chest, from=Well, toward=north, distance=4)\nspawn(Bench, on=Chest1)\nspawn(Tree, under=Chest1)\nspawn(Window, in=Field)');
 		const feature = director.getWorldbuilding()!;
-		const seen = () => feature.seen({ id: 'Player' }, 'Player', ['Chest1', 'Bench1', 'Tree1', 'FieldWindow1'].map((id) => ({ id, point: world.getPose(id)!.point, tags: [] })))
+		const seen = () => feature.seen('Player', 'Player', ['Chest1', 'Bench1', 'Tree1', 'FieldWindow1'].map((id) => ({ id, point: world.getPose(id)!.point, tags: [] })))
 			.map((o) => [o.id, o.attachedTo, o.attachMode].filter(Boolean).join(' '));
 		// In a place is no thing to be in.
 		assert.deepEqual(seen(), ['Chest1', 'Bench1 Chest1 on', 'Tree1 Chest1 under', 'FieldWindow1']);
@@ -1042,7 +1045,7 @@ describe('WorldbuildingFeature', () => {
 		const { director, run, world } = await meadow();
 		await run('spawn(Bench, from=Well, toward=north, distance=4)\nspawn(Chest, as=Lid, on=Bench1)\nspawn(Chest, as=Jammed, from=Bench1, distance=0, force=true)\nspawn(Chest, as=Beside, by=Bench1)');
 		const ids = ['Bench1', 'Lid', 'Jammed', 'Beside'];
-		const notes = director.getWorldbuilding()!.seen({ id: 'Gamemaster' }, 'Gamemaster', ids.map((id) => ({ id, point: world.getPose(id)!.point, tags: [] })))
+		const notes = director.getWorldbuilding()!.seen('Gamemaster', 'Gamemaster', ids.map((id) => ({ id, point: world.getPose(id)!.point, tags: [] })))
 			.map((o) => `${o.id}: ${o.note ?? ''}`);
 		assert.deepEqual(notes, ['Bench1: cuts through Jammed', 'Lid: ', 'Jammed: cuts through Bench1', 'Beside: ']);
 	});
@@ -1325,7 +1328,7 @@ describe('WorldbuildingFeature', () => {
 
 	it('makes no change a feature refuses, and journals none', async () => {
 		/** Refuses every change. */
-		class Veto extends Feature<Ctx> {
+		class Veto extends Feature<string> {
 			public override refusesChange():string {
 				return 'vetoed';
 			}
@@ -1338,7 +1341,7 @@ describe('WorldbuildingFeature', () => {
 
 	it('journals once what another feature makes after a wait, replayed or live, though one is made while a replay waits', async () => {
 		/** Raises a banner a beat after it is asked, as a maker that awaits its work. */
-		class Banners extends Feature<Ctx> {
+		class Banners extends Feature<string> {
 			public readonly raised:string[] = [];
 			public override install():void {
 				this.director.withVerbs((v) => v.add('raise', { args: { banner: 'string' }, help: 'raise a banner', channels: Channel.None, handler: async (call) => {
@@ -1353,15 +1356,13 @@ describe('WorldbuildingFeature', () => {
 		}
 		const build = async (save?:DirectorJSON) => {
 			const banners = new Banners();
-			const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} });
-			const director = await new ArcDirector<Ctx, string>()
+			const world = alsoFinding(new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: {} }), 'Gamemaster');
+			const director = await new ArcDirector<string>()
 				.addFake()
 				.withVerbs((v) => v.addStock().addStockGamemaster())
 				.addFeature(banners)
-				.withWorldbuilding(new SceneWorldbuilding<Ctx>(world, { places: [], kinds: {} }), {})
+				.withWorldbuilding(new SceneWorldbuilding(world, { places: [], kinds: {} }), {})
 				.withWorld(world)
-				.withContext((id) => ({ id }))
-				.withKernels((ctx) => ({ me: dummyEntity(ctx.id, { tags: ['character'] }), others: [], items: [] }))
 				.addGamemaster('Gamemaster', { kit: { verbs: ['raise'] } })
 				.connect();
 			const run = (text:string):Promise<ArcResult> => director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs));
@@ -1382,7 +1383,7 @@ describe('WorldbuildingFeature', () => {
 	for (const steps of ['spawn(Villager, from=Well)\nspawn(Guard, from=Well)', 'spawn(Villager, from=Well)\ntune(wolf_hp, to=30)\nspawn(Guard, from=Well)\ntune(rethink, to=never, for=Guard1)']) {
 		it(`gives a save's spawned characters their bodies before any feature meets them, its steps in order (${steps.includes('tune') ? 'a gamemaster\'s among them' : 'all its own'})`, async () => {
 			/** Notes each hook it is asked for a spawned character while it has no body, and each change made, in order. */
-			class Witness extends Feature<Ctx> {
+			class Witness extends Feature<string> {
 				public readonly early:string[] = [];
 				public readonly made:string[] = [];
 				public find:(id:string)=>unknown = () => undefined;
@@ -1428,7 +1429,7 @@ describe('WorldbuildingFeature', () => {
 	}
 
 	it('never has a feature meet a character the journal of a save took away', async () => {
-		class Witness extends Feature<Ctx> {
+		class Witness extends Feature<string> {
 			public readonly heard:string[] = [];
 			public override runnerAdded(runner:{ id:string }):void {
 				this.heard.push(`added ${runner.id}`);
@@ -1461,13 +1462,12 @@ describe('WorldbuildingFeature', () => {
 	});
 
 	it('gives a verb only for each callback the host has', async () => {
-		const world = new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } });
-		const director = await new ArcDirector<Ctx, string>()
+		const world = alsoFinding(new SceneWorld({ me: { id: 'Player' }, goal: 'none', things: { Well: { away: 0, side: 'ahead' } } }), 'Gamemaster');
+		const director = await new ArcDirector<string>()
 			.addFake()
 			.withVerbs((v) => v.addStock().addStockGamemaster())
 			.withWorldbuilding({ getKinds: () => ({}), spawn: () => ({ ok: true }) })
 			.withWorld(world)
-			.withContext((id) => ({ id }))
 			.addGamemaster('Gamemaster')
 			.connect();
 		assert.deepEqual(['spawn', 'move', 'dig', 'tune', 'item'].map((verb) => director.verbs.has(verb)), [true, false, false, false, false]);

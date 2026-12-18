@@ -18,10 +18,10 @@ import { partition } from '../utils/collections.js';
 import type { JudgeAsk, JudgeToolCalls, JudgeToolSpec } from './judge-types.js';
 
 /** What a case is: whom it looks through, what it asks, and what its judge may answer and call. */
-export interface JudgeCaseDeps<TCtx> {
+export interface JudgeCaseDeps<TEntity> {
 	/** The judged runner's mind: its names, how it shows Arcs, and the world its tools look from. */
-	lens:Mind<TCtx>;
-	ask:JudgeAsk<TCtx>;
+	lens:Mind<TEntity>;
+	ask:JudgeAsk<TEntity>;
 	system:string;
 	/** The case's lines before what was looked up. */
 	body:readonly string[];
@@ -29,7 +29,7 @@ export interface JudgeCaseDeps<TCtx> {
 	question:string;
 	/** The verdicts it may write. */
 	verbs:VerbRegistry;
-	tools:{ readonly [name:string]:JudgeToolSpec<TCtx> };
+	tools:{ readonly [name:string]:JudgeToolSpec<TEntity> };
 	/** Calls made before it is asked, their answers under `Looked up for you`. */
 	always?:(tools:JudgeToolCalls)=>void;
 	toolRounds:number;
@@ -75,8 +75,8 @@ const NO_VERDICT = 'That is no verdict. Reply with only your verdict.';
  * lens names everyone and shows each Arc, the judge's tools look from where it does, and the verdict's words are read
  * back to ids with its names; the lens's own prompt, memory and thread are never touched.
  */
-export class JudgeCase<TCtx = unknown> {
-	constructor(private readonly _deps:JudgeCaseDeps<TCtx>) {}
+export class JudgeCase<TEntity = unknown> {
+	constructor(private readonly _deps:JudgeCaseDeps<TEntity>) {}
 
 	/**
 	 * Its verdict as steps in ids, once the judge gives one that reads; none when it gives none, or `isAsked` turns down
@@ -211,14 +211,14 @@ export class JudgeCase<TCtx = unknown> {
 	/** Each of `calls` answered in turn, as the lens's own tools would answer it. */
 	private async answer(calls:readonly Call[], chat:ModelChat):Promise<Answers> {
 		const { lens, ask, tools } = this._deps;
-		const ctx = internalsOf(lens).worldContext();
+		const body = internalsOf(lens).worldBody();
 		const answers:Answers = { lines: [], shown: [] };
 		for (const { name, args } of calls) {
 			this.tell({ kind: 'tool', who: this.who, tool: name, args: JSON.stringify(args) });
 			const spec = tools[name];
 			let result:JsonValue | ShownAnswer;
 			try {
-				result = !spec ? { error: `unknown tool '${name}'` } : ctx === undefined ? { error: 'nothing to look from' } : await spec.handler(ctx, args, lens, chat, ask);
+				result = !spec ? { error: `unknown tool '${name}'` } : body === undefined ? { error: 'nothing to look from' } : await spec.handler(body, args, lens, chat, ask);
 			}
 			catch (err) {
 				result = { error: err instanceof Error ? err.message : String(err) };

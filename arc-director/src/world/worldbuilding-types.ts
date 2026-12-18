@@ -345,7 +345,7 @@ export enum ThingLayer {
  * the rest. Its `mind`'s `rethinkInterval` is 0 unless it sets one (`mind: { rethinkInterval: 10 }` for a guard): what
  * happens to it wakes it, not the rethink timer.
  */
-export interface CharacterKind<TCtx = unknown> extends CharacterSpec<TCtx>, SpawnKind {
+export interface CharacterKind<TEntity = unknown> extends CharacterSpec<TEntity>, SpawnKind {
 	type:'character';
 }
 
@@ -353,7 +353,7 @@ export interface CharacterKind<TCtx = unknown> extends CharacterSpec<TCtx>, Spaw
  * Who a character is inside, apart from its body (`spawn(Villager, like=Gossip)`): traits, temperament, goals, a
  * backstory, laws. Laid over its kind's spec, and under what `spawn` itself writes.
  */
-export interface CharacterTemplate<TCtx = unknown> extends CharacterSpec<TCtx> {
+export interface CharacterTemplate<TEntity = unknown> extends CharacterSpec<TEntity> {
 	/** What it is like, in a few words: its row where the templates are listed (`talks first, knows everyone's business`). */
 	help?:string;
 }
@@ -391,7 +391,7 @@ export interface BuildStep {
  * the pose that stands. Every change is journaled and replayed on load, but for what `isSavedByGame` says the game saves
  * itself.
  */
-export interface Worldbuilding<TEntity, TCtx = unknown> {
+export interface Worldbuilding<TEntity = unknown> {
 	/** The places the gamemaster may name and build in: what `in=` names. Read only. */
 	getPlaces?():readonly PlaceRow[];
 	/**
@@ -432,7 +432,7 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	 */
 	land?(area:LandArea, plan:LandPlan, isClear:IsClear):Outcome;
 	/** What `spawn` may put down, by name: a thing, or a character, whose spec is the library half of it. */
-	getKinds?():{ readonly [name:string]:CharacterKind<TCtx> | ThingKind };
+	getKinds?():{ readonly [name:string]:CharacterKind<TEntity> | ThingKind };
 	/**
 	 * The game's own formations, by name, laid over the library's: one with a stock name replaces it (rows on a hex grid).
 	 * `spawn`'s `formation` offers those that place a count; a kind's {@link SpawnKind.formation} names any. Read as
@@ -440,7 +440,7 @@ export interface Worldbuilding<TEntity, TCtx = unknown> {
 	 */
 	getFormations?():{ readonly [name:string]:CountFormation | WayFormation };
 	/** Who a character of any kind may be inside, by name: what `spawn`'s `like` picks. */
-	getTemplates?():{ readonly [name:string]:CharacterTemplate<TCtx> };
+	getTemplates?():{ readonly [name:string]:CharacterTemplate<TEntity> };
 	/**
 	 * Where one thing of `step` really goes, by the game's own rules, when the library's `spot` is not it: a `Pose` (on
 	 * a table's free corner, out of a wall, on the slope's ground), or why it cannot go there; nothing, and the spot stands

@@ -1,6 +1,5 @@
 import { yawToForward, yawToward, type GameObject, type XZ } from '@arc-director/kindling';
 import type { CharacterSpec, MemoryDraft } from 'arc-director';
-import type { CharacterCtx } from '../../director/game-types';
 import { MarketplaceNPC, Named, idOf } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import type { DemoWorld } from '../../engine/demo-world';
@@ -125,7 +124,7 @@ function guard(id:string, gate:string, cell:[number, number], yaw:number):SceneC
  * Shopper `id` as the hive gets it: tagged wanting each of `wants` until bought and leaving by `gate`, and with the
  * role a mind of its own reads (`withOwnMind`), so asked what it sells, it knows it came to buy.
  */
-function shopperSpec(wants:string[], gate:string):CharacterSpec<CharacterCtx> {
+function shopperSpec(wants:string[], gate:string):CharacterSpec<GameObject> {
 	return { tags: ['Shopper', 'wanting', ...wants, gate], identity: { role: 'Shopper' } };
 }
 
@@ -313,7 +312,7 @@ function pickName(world:DemoWorld):string | null {
 }
 
 /** A new shopper in through a gate, at random: its spec for the hive, or null when the square has no name or gate to spare. */
-export function spawnRandomCustomer(world:DemoWorld):{ id:string; spec:CharacterSpec<CharacterCtx> } | null {
+export function spawnRandomCustomer(world:DemoWorld):{ id:string; spec:CharacterSpec<GameObject> } | null {
 	const id = pickName(world);
 	if (!id) {
 		return null;
