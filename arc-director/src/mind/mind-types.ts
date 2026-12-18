@@ -5,6 +5,7 @@ import type { NamingText, TextSegment, TextWithIDs } from '../character/text-wit
 import type { SayTone } from './talk.js';
 import type { ModelChat } from '../director/ModelSlots.js';
 import type { JsonSchema, JsonValue } from '../json.js';
+import type { SenseReading } from './SenseReading.js';
 import type { RestsOn } from '../memory/store.js';
 import type { Vec } from '../world/world-types.js';
 import type { ShownAnswer } from './ShownAnswer.js';
@@ -158,8 +159,11 @@ export interface ConversationTurn {
 	feeling?:Feeling;
 };
 
-/** Named English that is always in the user block this thought: what it senses now, from the voice's body, for `mind`; `undefined` leaves it out of this thought. */
-export type Sense<TEntity = unknown> = (body:TEntity | undefined, mind:Mind<TEntity>)=>JsonValue | undefined;
+/**
+ * Named English that is always in the user block this thought: what it senses now, from the voice's body, for `mind`;
+ * `undefined` leaves it out of this thought. A {@link SenseReading} says which parts of it are news.
+ */
+export type Sense<TEntity = unknown> = (body:TEntity | undefined, mind:Mind<TEntity>)=>JsonValue | SenseReading | undefined;
 
 export interface ToolSpec<TEntity = unknown> {
 

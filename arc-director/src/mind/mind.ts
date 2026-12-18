@@ -11,7 +11,8 @@ import { observeExpr } from '../expr/stringify.js';
 import { cloneEntity } from '../expr/prev.js';
 import { DEFAULT_WRAP_UP_LINE, type ChatContentPart, type ChatDelta, type ChatMessage, type ChatResponse, type JsonSchemaResponseFormat, type ToolDef } from '../inference/provider.js';
 import { TokenRatio } from '../inference/TokenRatio.js';
-import { extractJson, isRecord, type JsonSchema, type Scalar } from '../json.js';
+import { extractJson, isRecord, type JsonSchema, type JsonValue, type Scalar } from '../json.js';
+import { SenseReading } from './SenseReading.js';
 import { mergeTags, restsOnFact, type RestsOn } from '../memory/store.js';
 import type { ArcFormat, ConversationTurn, FollowUpOptions, HeldEvent, HeldEventJSON, LookupRound, MindEvent, Saved, Sense, StepFailure, ThoughtEvent, ToolSpec } from './mind-types.js';
 import { ShownAnswer } from './ShownAnswer.js';
@@ -210,6 +211,11 @@ export type MindSettings = {
 	offerAppendedCommands?:boolean;
 };
 
+/** What each sense shows, its reading's news aside. */
+function shownSenses(sensed:{ readonly [name:string]:JsonValue | SenseReading }):{ [name:string]:JsonValue } {
+	return mapValues(sensed, (value) => (value instanceof SenseReading ? value.shown : value));
+}
+
 /** A result's reason named by its verb, so it reads on its own as a memory: `wander: saw Lantern`. None without a reason. */
 function resultLine(result:ArcResult):TextWithIDs | undefined {
 	return result.reason ? joinTextWithIDs(result.verb ? `${result.verb}: ` : '', namedText(result.reason)) : undefined;
@@ -329,6 +335,8 @@ export type MindJSON = {
 	lastTacticalTimestamp?:number;
 	lastStrategicTimestamp?:number;
 	lastIntrusionTimestamp?:number;
+	/** The news its senses gave at its last thought that ended well, by sense (`MindMemory.noteNew`): unset before its first. */
+	sensed?:string[];
 	recent?:KeptLineJSON[];
 	recentSummary?:KeptLineJSON[];
 	/** Last clear lines, oldest first. */
@@ -1566,12 +1574,12 @@ export class Mind<TEntity = unknown> {
 
 	/** What its senses show now, as its prompt shows them: a block a sense, under the sense's name. */
 	public getSenses():string {
-		return sensesBlocks(this.gatherSensed()).join('\n');
+		return sensesBlocks(shownSenses(this.gatherSensed())).join('\n');
 	}
 
-	private gatherSensed():{ [key:string]:unknown } {
+	private gatherSensed():{ [key:string]:JsonValue | SenseReading } {
 		const body = this.voice.body;
-		const sensed:{ [key:string]:unknown } = {};
+		const sensed:{ [key:string]:JsonValue | SenseReading } = {};
 		for (const [name, sense] of Object.entries(this._deps.senses ?? {})) {
 			if (!this.senseAllowed(name)) {
 				continue;
@@ -1590,18 +1598,19 @@ export class Mind<TEntity = unknown> {
 	}
 
 	/** Its prompt's changing part, and what every feature puts in this thought's prompt, asked once what came back stirred it; `chat` is the model the thought holds. */
-	private async volatileUser(sensed:{ [key:string]:unknown }, chat:ModelChat, extra?:string):Promise<{ user:string; parts:PromptPart }> {
-		const perceptionText = Object.values(sensed)
+	private async volatileUser(sensed:{ readonly [key:string]:JsonValue | SenseReading }, chat:ModelChat, extra?:string):Promise<{ user:string; parts:PromptPart }> {
+		const senses = shownSenses(sensed);
+		const perceptionText = Object.values(senses)
 			.map((v) => typeof v === 'string' ? v : JSON.stringify(v))
 			.join('\n');
-		// What is new to its senses brings memories to mind, and so do what it heard and what happened to it; its own arc's result does not.
+		const changes = this.memory.noteSeen();
+		// What is news to its senses brings memories to mind, what it finds changed, and what it heard and what happened to it; its own arc's result does not.
 		const happened = this._pendingEvents.filter((e) => e.kind !== 'arc_result').map((e) => this.render(e).text);
-		const stimulus = [this.memory.noteNew(perceptionText), ...happened].join('\n');
+		const stimulus = [this.memory.noteNew(sensed), ...changes, ...happened].join('\n');
 		const meaning = await this.memory.meanings(stimulus, this._pendingAbout);
 		const intrusions = this.memory.intrude(stimulus, this._pendingEvents.flatMap((e) => mergeTags(e.tags, e.who)).concat(this._wokenBy ?? []), meaning.seen, meaning.lens);
 		await Promise.all((this._deps.features ?? []).map((feature) => feature.prepare(this, (req) => chat({ thread: this.id, ...req }))));
 		const parts = this.promptParts();
-		const changes = this.memory.noteSeen();
 		const { recalled, ...lines } = this.memory.lines(perceptionText, this._pendingAbout, meaning.recalled, meaning.lens);
 		// Its last result is said once, as Last verb result, not again among the recent lines.
 		const last = this.lastResult && resultLine(this.lastResult);
@@ -1609,7 +1618,7 @@ export class Mind<TEntity = unknown> {
 		lines.recent = lines.recent.filter((line) => line.trim() !== lastLine);
 		const user = [parts.map, extra, volatileBlock({
 			feeling: parts.feeling,
-			senses: sensed,
+			senses,
 			intrusions,
 			changes,
 			lastResult: this.lastResult && { ...this.lastResult, reason: this.lastResult.reason && showNamingText(this.lastResult.reason, (id) => this.nameOf(id)) },

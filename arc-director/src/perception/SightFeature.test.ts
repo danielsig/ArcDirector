@@ -13,6 +13,7 @@ import type { ItemRow } from './carrying.js';
 import { Grouping, type Grouper, type SeenObject } from './perception-types.js';
 import type { Stringifiers } from './stringifiers.js';
 import type { SightOptions } from './SightFeature.js';
+import type { SenseReading } from '../mind/SenseReading.js';
 
 /**
  * Ada at the origin facing north; at 1× sight Bo is clear, Cy dim, Ivo vague, Eda and Far unseen. `things`: what else
@@ -132,6 +133,30 @@ describe('what sight makes out', () => {
 		assert.match(String(director.senses.all.sight('Cy', watch.mind)), /Hooded/);
 		assert.equal(watch.persona.names.peek('Bo'), 'Hooded');
 		assert.equal(director.character('Cy')!.persona.names.peek('Bo'), 'Smith');
+		director.dispose();
+	});
+
+	it('gives as news each thing it is shown, by name, never how far it stands', async () => {
+		const director = await scene().addCharacter('Ada', { mind: {} }).connect();
+		const reading = director.senses.all.sight('Ada', director.character('Ada')!.mind!) as SenseReading;
+		assert.ok(reading.news.includes('Bo'), reading.news.join(', '));
+		assert.ok(reading.news.every((part) => !/\d/.test(part)), reading.news.join(', '));
+		director.dispose();
+	});
+
+	it('finds on its first look what changed since what the host says it last saw, and is reminded by it', async () => {
+		const prompts:string[] = [];
+		const bridge:SeenObject = { id: 'Bridge', point: [0, -5], tags: [], state: { position: 'lowered' } };
+		const chat:FakeChatFn = (req) => {
+			prompts.push(String(req.messages.at(-1)?.content));
+			return { content: 'wait()', toolCalls: [] };
+		};
+		const director = await scene(undefined, [bridge], chat)
+			.addCharacter('Ada', { mind: { intrusionThreshold: 0.1 }, lastSeen: { Bridge: { position: 'raised' } }, memories: [{ text: 'The Bridge crushed my cart.', tags: ['Bridge'] }] })
+			.connect();
+		await director.character('Ada')!.mind!.thinkNow({ enact: false });
+		assert.match(prompts[0], /Bridge was raised when you last saw it\. Now it is lowered\./);
+		assert.match(prompts[0], /\[unbidden: The Bridge crushed your cart\.\]/);
 		director.dispose();
 	});
 

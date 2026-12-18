@@ -25,6 +25,7 @@ import {
 	mergePinnedFocus,
 } from './focus.js';
 import { sortBy } from '../utils/collections.js';
+import { seenTag } from '../mind/MindMemory.js';
 
 /**
  * What the host gives a persona. Pinned watches, sight focus and memories are the host's; the rest a mind may
@@ -57,6 +58,12 @@ export interface PersonaSpec {
 	 * in play is saved with its names; this is from the host's spec, never saved.
 	 */
 	knows?:{ readonly [key:string]:readonly Knows[] | true };
+	/**
+	 * What it last saw of things before play, by id: each one's state as sight shows it (`SeenObject.state`). The first
+	 * look that finds one otherwise tells it, as news: `{ Bridge: { position: 'raised' } }` makes a lowered bridge read
+	 * `Bridge was raised when you last saw it. Now it is lowered.` From the host's spec, on a fresh build only.
+	 */
+	lastSeen?:{ readonly [id:string]:{ readonly [field:string]:string } };
 }
 
 /** A persona as a save keeps it. Its memories are the runners' (`DirectorJSON.memories`). */
@@ -112,6 +119,7 @@ export class Persona {
 		this.interests = spec.interests ?? [];
 		// Every caller with spec memories builds it fresh: a loaded persona adds its pinned ones itself (`fromJSON`).
 		this.addSpecMemories(spec.memories ?? [], true);
+		this.addLastSeen(spec.lastSeen ?? {});
 		this.pinnedWatches = asWatches(spec.pinnedWatches);
 		this.watches = extrasWithoutPins(asWatches(spec.watches), this.pinnedWatches);
 		this.watchesWritable = spec.watchesWritable ?? true;
@@ -153,6 +161,15 @@ export class Persona {
 				continue;
 			}
 			this.memory.add({ ...kept, pinned: true }, mem.timestamp ?? 0);
+		}
+	}
+
+	/** A sighting of each thing in `lastSeen` by its owner, in that state ({@link PersonaSpec.lastSeen}). */
+	private addLastSeen(lastSeen:NonNullable<PersonaSpec['lastSeen']>):void {
+		const seer = this.memory.owner;
+		for (const [id, state] of Object.entries(lastSeen)) {
+			const record = this.memory.add({ category: 'semantic', text: (name) => `${name(seer)} last saw ${name(id)}.`, knownBy: [seer], tags: [seenTag(id), id, 'seen'], feelings: {} });
+			record.state = { ...state };
 		}
 	}
 

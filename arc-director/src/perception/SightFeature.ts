@@ -29,6 +29,7 @@ import { DEFAULT_KIND_SHARE, DEFAULT_SIGHT_FADE, DEFAULT_SIGHT_NEAR, isSameKind,
 import { CARRIED_SALIENCE, sightSalience } from './salience.js';
 import { asMadeOut, bearingText, DEFAULT_SIGHT, DEFAULT_SIGHT_RANGE, sightingOf, formatMeasure, formatSightClauses, joinSightClauses, madeOut, mergeHiveClauses, orderSightClauses, quantizeDistance, sightClarityAt, sightTier, vagueKind, type SightField, type SightRange, type SightTier } from './sight.js';
 import { avg, compact, countBy, defined, getOrAdd, partition, sortBy, toMap, uniq } from '../utils/collections.js';
+import { SenseReading } from '../mind/SenseReading.js';
 import { upperFirst } from '../text.js';
 
 /** How straight ahead a thing is looked at: within 18 degrees. */
@@ -413,7 +414,7 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** What `mind`'s voice sees; for a collective with no commander, what all its characters see, pooled. */
-	private gather(mind:Mind<TEntity>, body:TEntity | undefined):string | undefined {
+	private gather(mind:Mind<TEntity>, body:TEntity | undefined):SenseReading | undefined {
 		const ledger = this.ledgerOf(mind);
 		ledger.begin(mind.lastArc, mind.voice.verbs);
 		ledger.note(this.mentionedWords(mind), SightReason.Mentioned);
@@ -466,10 +467,12 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 		const names = mind.persona.names;
 		const groupName = (shown:string, kind:string):string => names.groupLabel(names.resolve(shown), kind);
 		const owner = mind.owner;
-		const told = (clauses:SightClause[]):string => {
+		// News is each thing it is shown, by name: one coming into view is, how far it stands or what it does is not.
+		const told = (clauses:SightClause[], from = ''):SenseReading => {
 			const ranked = this.ranked(mind, clauses, { candidates, focused, salience, unseen, limit });
-			const text = this.shown(mind, ranked, { salience, states, points, gone });
-			return ledger.cut.length > 0 && mind.canCallTool('find') ? `${text}\n${this.hiddenLine(ledger.cut, unseen, mind.arcFormat)}` : text;
+			const text = from + this.shown(mind, ranked, { salience, states, points, gone });
+			const news = uniq(ranked.flatMap((clause) => clause.claimedIDs));
+			return new SenseReading(ledger.cut.length > 0 && mind.canCallTool('find') ? `${text}\n${this.hiddenLine(ledger.cut, unseen, mind.arcFormat)}` : text, news);
 		};
 		if (owner instanceof Collective && owner.characters.length > 0 && this.director.bodyOf(mind.thinkThread()) === undefined) {
 			const groups:{ unitID:string; clauses:ReturnType<typeof formatSightClauses> }[] = [];
@@ -509,8 +512,7 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (focus.length > 0) {
 			this.score(snap.objects, focus, body, mind.voice, focused);
 		}
-		const text = told(clauses);
-		return vantage ? `${this.lookingFrom(mind, snap)}: ${text}` : text;
+		return told(clauses, vantage ? `${this.lookingFrom(mind, snap)}: ` : '');
 	}
 
 	/** `look` with what its viewer does not notice but has a reason of its own to look at ({@link SightLedger}), and the rest of that left out. */

@@ -136,6 +136,7 @@ export { ReviewerFeature, type ReviewerOptions } from './judge/ReviewerFeature.j
 export { GUARDED_VERBS, type JudgeVerb } from './judge/judge-verbs.js';
 export type { CriteriaVerdict, JudgeAlways, JudgeAsk, JudgeOptions, JudgeToolCalls, JudgeToolSpec } from './judge/judge-types.js';
 export { ShownAnswer } from './mind/ShownAnswer.js';
+export { SenseReading } from './mind/SenseReading.js';
 export { sectionsOf, type PromptSections } from './director/prompt-sections.js';
 export { SightFeature, type Look, type NoticeRule, type SightOptions } from './perception/SightFeature.js';
 export { SIGHT_RELEVANCE, SightReason, type SightNear } from './perception/relevance.js';

@@ -16,6 +16,7 @@ import { cosToward, distance, showsFace } from '../world/vec.js';
 import { Knows, type NameBook } from '../character/NameBook.js';
 import type { Mind } from './mind.js';
 import type { ArcFormat, HeldTurn, Manner, MindEvent, Sense, ToolSpec } from './mind-types.js';
+import { SenseReading } from './SenseReading.js';
 import { hand, internalsOf } from '../internals.js';
 import { blockedAgainHint, sayRangeHint } from './prompt.js';
 import {
@@ -678,8 +679,8 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	// ---- Each mind's half ----
 
-	/** Who a mind's voice can talk to now. */
-	public readonly earshot:Sense<TEntity> = (body, mind) => (mind.voice.embodied ? [this.earshotText(mind), this.talkOf(mind)].filter(Boolean).join('\n') : undefined);
+	/** Who a mind's voice can talk to now. Never news: what is said comes as events, and the rest is how to talk. */
+	public readonly earshot:Sense<TEntity> = (body, mind) => (mind.voice.embodied ? new SenseReading([this.earshotText(mind), this.talkOf(mind)].filter(Boolean).join('\n'), []) : undefined);
 
 	/** How its voice talks unasked: its own {@link TalkStyle}, else the director's instructions; none without either. */
 	private talkOf(mind:Mind<TEntity>):string | undefined {

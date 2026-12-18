@@ -1,5 +1,6 @@
 import type { SightClause } from '../perception/perception-types.js';
 import { isRecord, type JsonValue } from '../json.js';
+import { SenseReading } from './SenseReading.js';
 import { cosine, keptText, mergeTags, nameTags, restsOnFact, union, type Meaning, type MemoryRecord, type MemoryStore, type RestsOn } from '../memory/store.js';
 import { seeded } from '../random.js';
 import { idsIn, joinTextWithIDs, namedText, readTextWithIDs, parseTextWithIDs, showTextWithIDs, type NamingText, type TextWithIDs } from '../character/text-with-ids.js';
@@ -175,6 +176,31 @@ export function placedSightings(memory:MemoryStore, seer:string):{ id:string; at
 }
 
 /** `seer`'s own last sighting of `id` in `memory`: the one only it knows. */
+/** A part of what a sense shows that is news when it changes: `key`, what it is compared by, under its sense's name; `text`, as it reads. */
+interface NewsPart {
+	key:string;
+	text:string;
+}
+
+/**
+ * The news sense `name` gives in `value`: a reading's parts as written ({@link SenseReading}); a plain value's sentences
+ * or lines (an object's fields), numbers aside.
+ */
+function newsOf(name:string, value:JsonValue | SenseReading):NewsPart[] {
+	if (value instanceof SenseReading) {
+		return value.news.map((text) => ({ key: `${name}:${text}`, text }));
+	}
+	const texts = typeof value === 'string'
+		? value.split(/(?<=[.!?])\s+|\n/)
+		: isRecord(value) ? Object.entries(value).map(([field, v]) => `${field}: ${typeof v === 'string' ? v : JSON.stringify(v)}`) : [JSON.stringify(value)];
+	return texts.map((text) => text.trim()).filter(Boolean).map((text) => ({ key: `${name}:${numbersAside(text)}`, text }));
+}
+
+/** `text` with each number, and the plural of the word after it, as one: `1 pace` and `3 paces` read `# pace`. */
+function numbersAside(text:string):string {
+	return text.replace(/\d+(?:\.\d+)?(?:(\s*[a-z]+?)s?\b)?/gi, (whole:string, unit:string | undefined) => `#${unit ?? ''}`);
+}
+
 export function ownSighting(memory:MemoryStore, id:string, seer:string):MemoryRecord | undefined {
 	return memory.all().find((r) => r.tags.includes(seenTag(id)) && r.knownBy.length === 1 && r.knownBy[0] === seer);
 }
@@ -260,8 +286,13 @@ export class MindMemory<TEntity = unknown> {
 	private _onScreen:(record:MemoryRecord)=>boolean = () => false;
 	/** What came to mind unbidden this thought ({@link intrude}): its prompt shows it so, not again among what it recalls. */
 	private _unbidden:MemoryRecord[] = [];
-	/** Each clause its senses showed at its last thought, numbers masked ({@link noteNew}). */
-	private _sensedClauses = new Set<string>();
+	/**
+	 * The news its senses gave at its last thought that ended well, each part under its sense's name ({@link noteNew}):
+	 * what is news to it no more. None before that thought, so its first finds nothing new.
+	 */
+	private _sensed:Set<string> | undefined;
+	/** The news its senses give this thought, kept as {@link _sensed} once the thought ends well. */
+	private _sensing:string[] | undefined;
 	public lastIntrusionTimestamp = Number.NEGATIVE_INFINITY;
 
 	constructor(private readonly _mind:Mind<TEntity>, private readonly _hooks:MemoryHooks) {
@@ -416,6 +447,10 @@ export class MindMemory<TEntity = unknown> {
 		this._recentSummary = foldRecent(this._recentSummary, summary.taken.filter((line) => !joinHeld(lines, line)));
 		recent.taken.forEach((line) => this.noteRecent(line.text, line.knownBy, line.at));
 		turns.taken.forEach((turn) => this.keepTurn(turn));
+		// What `id` sensed with `from` is no news to it here either; a mind that has not thought yet finds nothing new anyway.
+		if (this._sensed && from._sensed) {
+			this._sensed = new Set([...this._sensed, ...from._sensed]);
+		}
 	}
 
 	/**
@@ -563,16 +598,17 @@ export class MindMemory<TEntity = unknown> {
 	}
 
 	/**
-	 * Notes what its senses show (`perceptionText`) and returns what of it is new since its last thought: each clause (a
-	 * sentence or a line) not among those it showed then, distances and counts aside. What stands before it all along
-	 * (its own gate, the pass it carries) brings nothing to mind unbidden; what walks up, moves, changes or is handed over does.
+	 * Notes the news its senses give (`sensed`, by sense) and returns, a line each, what of it its last thought that ended
+	 * well did not have: what walks up, comes into view, changes or is handed over, never what stood before it all along.
+	 * Its first thought finds nothing new, and neither does a thought after a load that stood before the save; a host that
+	 * wants it surprised says what it last saw (`lastSeen`) or what just happened (an event). A thought cut off or failed
+	 * keeps nothing, so the next finds the same news.
 	 */
-	public noteNew(perceptionText:string):string {
-		const clauses = perceptionText.split(/(?<=[.!?])\s+|\n/).map((clause) => clause.trim()).filter(Boolean);
-		const masked = (clause:string):string => clause.replace(/\d+/g, '#');
-		const fresh = clauses.filter((clause) => !this._sensedClauses.has(masked(clause)));
-		this._sensedClauses = new Set(clauses.map(masked));
-		return fresh.join('\n');
+	public noteNew(sensed:{ readonly [name:string]:JsonValue | SenseReading }):string {
+		const news = Object.entries(sensed).flatMap(([name, value]) => newsOf(name, value));
+		this._sensing = uniq(news.map((part) => part.key));
+		const known = this._sensed;
+		return known ? uniq(news.filter((part) => !known.has(part.key)).map((part) => part.text)).join('\n') : '';
 	}
 
 	/**
@@ -646,6 +682,10 @@ export class MindMemory<TEntity = unknown> {
 		}
 		this._seenStates = [];
 		this._gone = [];
+		if (this._sensing) {
+			this._sensed = new Set(this._sensing);
+			this._sensing = undefined;
+		}
 	}
 
 	/**
@@ -653,7 +693,12 @@ export class MindMemory<TEntity = unknown> {
 	 * kept in ids already. Its own id is no search term: every memory of its own would match it.
 	 */
 	private recallQuery(about:string):string {
-		const searched = (text:TextWithIDs):string => showTextWithIDs(text, (id) => (this._hooks.isSelf(id) ? '' : id));
+		// Each one's name beside its id, as in {@link query}: a memory may name them in words.
+		const searched = (text:TextWithIDs):string => {
+			const others = uniq(idsIn(text)).filter((id) => !this._hooks.isSelf(id));
+			const names = others.map((id) => this._mind.nameOf(id, false)).filter((name, i) => name !== others[i]);
+			return [showTextWithIDs(text, (id) => (this._hooks.isSelf(id) ? '' : id)), ...names].join(' ');
+		};
 		return [...this._mind.persona.goals.map((g) => this.query(g.text)), this.query(about), ...[...this._recent, ...this._recentSummary].map((line) => searched(line.text)), ...this._conversation.map((turn) => searched(turn.text))]
 			.filter((text) => text.trim().length > 0).join(' ');
 	}
@@ -724,13 +769,13 @@ export class MindMemory<TEntity = unknown> {
 		const memory = this._mind.persona.memory;
 		const query = this.query(stimulus);
 		const members = this._mind.thinkThread() === this._mind.id ? this._mind.owner.characters ?? [] : [];
-		// What is before it already (a line said a moment ago) does not come to mind unbidden.
+		// What is before it already (a line said a moment ago) does not come to mind unbidden, nor where it last saw a thing.
 		const shown = this.shownAlready(this._recent.map((line) => this.shown(line.text)), this.conversationLines());
 		const came = this._unbidden;
 		for (const voice of members.length > 0 ? this.voices(members) : [undefined]) {
 			const its = !voice ? lens : this.lens(this._hooks.moodOf(voice.id), voice.persona.interests, memory.feelingsToward(this.now, voice.id), voice.id);
-			const hit = memory.intrusion({ query, ...meaning, tags, boost: its?.boost, bonds: its?.bonds, now: this.now, threshold: this._mind.setting('intrusionThreshold'), skip: (r) => came.includes(r) || shown(r) || (voice !== undefined && !r.knownBy.includes(voice.id)) });
-			if (!hit || hit.tags.includes('seen')) {
+			const hit = memory.intrusion({ query, ...meaning, tags, boost: its?.boost, bonds: its?.bonds, now: this.now, threshold: this._mind.setting('intrusionThreshold'), skip: (r) => came.includes(r) || shown(r) || r.tags.includes('seen') || (voice !== undefined && !r.knownBy.includes(voice.id)) });
+			if (!hit) {
 				continue;
 			}
 			came.push(hit);
@@ -956,9 +1001,10 @@ export class MindMemory<TEntity = unknown> {
 		}
 	}
 
-	public toJSON():Pick<MindJSON, 'recent' | 'recentSummary' | 'conversation' | 'lastIntrusionTimestamp'> {
+	public toJSON():Pick<MindJSON, 'recent' | 'recentSummary' | 'conversation' | 'lastIntrusionTimestamp' | 'sensed'> {
 		return {
 			lastIntrusionTimestamp: Number.isFinite(this.lastIntrusionTimestamp) ? this.lastIntrusionTimestamp : undefined,
+			sensed: this._sensed && [...this._sensed],
 			recent: this._recent.map(lineToJSON),
 			recentSummary: this._recentSummary.length > 0 ? this._recentSummary.map(lineToJSON) : undefined,
 			conversation: this._conversation.map((turn) => ({ ...turn, text: [...turn.text], knownBy: [...turn.knownBy] })),
@@ -967,6 +1013,7 @@ export class MindMemory<TEntity = unknown> {
 
 	public load(json:MindJSON):void {
 		this.lastIntrusionTimestamp = json.lastIntrusionTimestamp ?? Number.NEGATIVE_INFINITY;
+		this._sensed = json.sensed && new Set(json.sensed);
 		this._recent = (json.recent ?? []).map(lineFromJSON);
 		this._recentSummary = (json.recentSummary ?? []).map(lineFromJSON);
 		this._conversation = (json.conversation ?? []).map((turn) => ({ ...turn, text: readTextWithIDs(turn.text), knownBy: [...turn.knownBy] }));

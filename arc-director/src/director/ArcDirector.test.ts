@@ -26,6 +26,7 @@ import { Meet } from '../character/arc-runner.js';
 import { ModelRole } from './ModelRole.js';
 import './shortcuts.js';
 import { TalkFeature } from '../mind/TalkFeature.js';
+import { SenseReading } from '../mind/SenseReading.js';
 import { KnowledgeFeature } from '../mind/KnowledgeFeature.js';
 import { Ticker } from './Ticker.js';
 import { BrowserProvider, Skaldic, SKALDIC_BROWSER_MODELS } from '../inference/browser.js';
@@ -1941,7 +1942,7 @@ describe('ArcDirector', () => {
 			})
 			.connect();
 		const agent = director.character('Captain')!;
-		assert.equal(director.senses.all.sight('Captain', agent.mind!), formatSight(sight, { axes: Axes.Plane }));
+		assert.equal(String(director.senses.all.sight('Captain', agent.mind!)), formatSight(sight, { axes: Axes.Plane }));
 		director.dispose();
 	});
 
@@ -1969,7 +1970,7 @@ describe('ArcDirector', () => {
 			.connect();
 		const agent = director.character('Captain')!;
 		assert.equal(
-			director.senses.all.sight('Captain', agent.mind!),
+			String(director.senses.all.sight('Captain', agent.mind!)),
 			formatSight(sight, { unitName: 'm', axes: Axes.Plane }),
 		);
 		director.dispose();
@@ -2000,7 +2001,7 @@ describe('ArcDirector', () => {
 				identity: { role: 'Pays attention.' },
 			})
 			.connect();
-		const text = director.senses.all.sight('Captain', director.character('Captain')!.mind!) as string;
+		const text = String(director.senses.all.sight('Captain', director.character('Captain')!.mind!));
 		assert.equal(text.includes('Alchemist'), true);
 		assert.equal(text.includes('HiddenLoot'), false);
 		assert.equal(text.includes('Bridge'), true);
@@ -2041,7 +2042,7 @@ describe('ArcDirector', () => {
 			.addCharacter('Captain', { mind: {}, kit: { verbs: ['go_to'], senses: ['sight'] } })
 			.addCharacter('Seer', { mind: {}, kit: { verbs: ['go_to'], senses: ['sight'] } })
 			.connect();
-		const see = (id:string):string => director.senses.all.sight(id, director.character(id)!.mind!) as string;
+		const see = (id:string):string => String(director.senses.all.sight(id, director.character(id)!.mind!));
 		const captain = see('Captain');
 		assert.deepEqual([captain.includes('Alchemist'), captain.includes('Loot'), captain.includes('Crate')], [true, true, false]);
 		assert.deepEqual(asked, ['light 1,0 0.5', 'light 2,0 0.5']);
@@ -2079,7 +2080,7 @@ describe('ArcDirector', () => {
 			})
 			.connect();
 		assert.equal(
-			director.senses.all.carrying('Captain', director.character('Captain')!.mind!),
+			String(director.senses.all.carrying('Captain', director.character('Captain')!.mind!)),
 			formatInventory(bag),
 		);
 		director.dispose();
@@ -2885,7 +2886,7 @@ describe('withNames', () => {
 				identity: { role: 'Pays attention.' },
 			})
 			.connect();
-		const text = director.senses.all.sight({ paragraph: scene(), id: 'Captain' }, director.character('Captain')!.mind!) as string;
+		const text = String(director.senses.all.sight({ paragraph: scene(), id: 'Captain' }, director.character('Captain')!.mind!));
 		assert.match(text, /Stranger /);
 		assert.match(text, /Stranger2 /);
 		assert.match(text, /Brune /);
@@ -3795,6 +3796,7 @@ describe('models', () => {
 						: /grave/.test(text) ? [1, 0.5, 0, 0] : /fair/.test(text) ? [1, 0, 0.5, 0] : [1, 0.2, 0.3, 0]);
 		const unbidden = async (sad:boolean):Promise<string> => {
 			const prompts:string[] = [];
+			let view = '';
 			const director = await new ArcDirector<Body>()
 				.addFake({ chat: (req) => {
 					prompts.push(String(req.messages.at(-1)?.content));
@@ -3803,13 +3805,17 @@ describe('models', () => {
 				.withVerbs((v) => v.addStock())
 				.withDefaultKit(KIT)
 				.withFeelings()
-				.withSenses((s) => s.add('sight', () => 'A churchyard beside the fairground.'))
+				.withSenses((s) => s.add('sight', () => view))
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 				.addCharacter('Able', { mind: {}, memories: [{ text: 'I wept at my mother\'s grave.' }, { text: 'I won a ribbon at the fair.' }] })
 				.connect();
 			if (sad) {
 				director.getFeelings()!.express('Able', Feeling.Sad);
 			}
+			// It comes upon the churchyard: what its first thought sees is no news.
+			await director.character('Able')!.mind!.thinkNow({ enact: false });
+			view = 'A churchyard beside the fairground.';
+			prompts.length = 0;
 			await director.character('Able')!.mind!.thinkNow({ enact: false });
 			director.dispose();
 			return /\[unbidden: ([^\]]*)\]/.exec(prompts[0])?.[1] ?? '';
@@ -3820,6 +3826,7 @@ describe('models', () => {
 
 	it('brings back the feeling a memory was kept with as it comes to mind: eggs dropped in tears', async () => {
 		const prompts:string[] = [];
+		let view = '';
 		const director = await new ArcDirector<Body>()
 			.addFake({ chat: (req) => {
 				prompts.push(JSON.stringify(req.messages));
@@ -3828,7 +3835,7 @@ describe('models', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
 			.withFeelings()
-			.withSenses((s) => s.add('sight', () => 'Eggs 2 paces in front of you.'))
+			.withSenses((s) => s.add('sight', () => view))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.addCharacter('Able', { mind: {} })
 			.connect();
@@ -3840,6 +3847,8 @@ describe('models', () => {
 		director.tick(200);
 		assert.equal(feelings.of('Able'), undefined, 'the tears dried');
 		await director.character('Able')!.mind!.thinkNow({ enact: false });
+		view = 'Eggs 2 paces in front of you.';
+		await director.character('Able')!.mind!.thinkNow({ enact: false });
 		assert.equal(feelings.of('Able'), 'sad', 'the eggs bring them back');
 		assert.equal(feelings.levelOf('Able', 'sad'), 0.5);
 		assert.match(prompts.at(-1)!, /You feel sad/, 'in the very think they came back in');
@@ -3848,6 +3857,7 @@ describe('models', () => {
 
 	it('brings back in a mild anger a memory of anger before one felt with many strong feelings at once', async () => {
 		const prompts:string[] = [];
+		let view = '';
 		const director = await new ArcDirector<Body>()
 			.addFake({ chat: (req) => {
 				prompts.push(JSON.stringify(req.messages));
@@ -3856,13 +3866,15 @@ describe('models', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
 			.withFeelings()
-			.withSenses((s) => s.add('sight', () => 'Ironbridge 3 paces in front of you.'))
+			.withSenses((s) => s.add('sight', () => view))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.addCharacter('Able', { mind: { intrusionThreshold: 0.1 }, memories: [
 				{ text: 'Brigands fled from my blade.', tags: ['Ironbridge'], feelings: { angry: 0.9 } },
 				{ text: 'Dave beat me bloody.', tags: ['Ironbridge'], feelings: { afraid: 1, angry: 0.95, disgusted: 0.85, stressed: 0.95, sad: 0.55 } },
 			] })
 			.connect();
+		await director.character('Able')!.mind!.thinkNow({ enact: false });
+		view = 'Ironbridge 3 paces in front of you.';
 		director.getFeelings()!.stir('Able', { angry: 0.4, stressed: 0.25 });
 		await director.character('Able')!.mind!.thinkNow({ enact: false });
 		assert.match(prompts.at(-1)!, /\[unbidden: Brigands fled/);
@@ -3935,6 +3947,7 @@ describe('models', () => {
 
 	it('brings a collective with no commander a memory of each of three of its characters, the one feeling most first', async () => {
 		const prompts:string[] = [];
+		let view = '';
 		const director = await new ArcDirector<Body>()
 			.addFake({ chat: (req) => {
 				prompts.push(String(req.messages.at(-1)?.content));
@@ -3943,7 +3956,7 @@ describe('models', () => {
 			.withVerbs((v) => v.addStock().addStockCollective())
 			.withDefaultKit(KIT)
 			.withFeelings()
-			.withSenses((s) => s.add('sight', () => 'Well 3 paces in front of you.'))
+			.withSenses((s) => s.add('sight', () => view))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.addCollective('Hive', { mind: {}, characters: {
 				Bo: { memories: [{ text: 'I fetched water from the Well.', tags: ['Well'] }] },
@@ -3954,6 +3967,9 @@ describe('models', () => {
 		director.getFeelings()!.stir('Ann', { afraid: 0.9 });
 		director.getFeelings()!.stir('Bo', { happy: 0.3 });
 		await director.collective('Hive')!.mind!.thinkNow({ enact: false });
+		view = 'Well 3 paces in front of you.';
+		prompts.length = 0;
+		await director.collective('Hive')!.mind!.thinkNow({ enact: false });
 		const unbidden = [...prompts[0].matchAll(/\[unbidden: ([^\]]*)\]/g)].map((m) => m[1]);
 		assert.deepEqual(unbidden, ['Ann nearly drowned in the Well.', 'Bo fetched water from the Well.', 'Cy lost Cy\'s ring down the Well.'], prompts[0]);
 		director.dispose();
@@ -3962,6 +3978,7 @@ describe('models', () => {
 	it('brings to mind most readily a memory felt as the mood blends: a surprise gift in a happy surprise', async () => {
 		const unbidden = async (levels:{ [id:string]:number }):Promise<string> => {
 			const prompts:string[] = [];
+			let view = '';
 			const director = await new ArcDirector<Body>()
 				.addFake({ chat: (req) => {
 					prompts.push(String(req.messages.at(-1)?.content));
@@ -3970,7 +3987,7 @@ describe('models', () => {
 				.withVerbs((v) => v.addStock())
 				.withDefaultKit(KIT)
 				.withFeelings()
-				.withSenses((s) => s.add('sight', () => 'Fiddle 2 paces in front of you.'))
+				.withSenses((s) => s.add('sight', () => view))
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 				.addCharacter('Able', { mind: {}, memories: [
 					{ text: 'I played the Fiddle at the fair.', tags: ['Fiddle'], feelings: { happy: 0.9 } },
@@ -3978,6 +3995,9 @@ describe('models', () => {
 				] })
 				.connect();
 			director.getFeelings()!.stir('Able', levels);
+			await director.character('Able')!.mind!.thinkNow({ enact: false });
+			view = 'Fiddle 2 paces in front of you.';
+			prompts.length = 0;
 			await director.character('Able')!.mind!.thinkNow({ enact: false });
 			director.dispose();
 			return /\[unbidden: ([^\]]*)\]/.exec(prompts[0])?.[1] ?? '';
@@ -3992,6 +4012,7 @@ describe('models', () => {
 			: /trout/.test(text) ? [1, 0, 1] : /swam/.test(text) ? [-1, 0, 1] : [0, 0, 1]);
 		const unbidden = async (interests:string[], inHive = false):Promise<string> => {
 			const prompts:string[] = [];
+			let view = '';
 			const able = { interests, memories: [{ text: 'I swam in the Pond.', tags: ['Pond'] }, { text: 'I caught a trout in the Pond.', tags: ['Pond'] }] };
 			const director = new ArcDirector<Body>()
 				.addFake({ chat: (req) => {
@@ -4000,10 +4021,14 @@ describe('models', () => {
 				}, embed: (texts) => texts.map(meaning), models: { main: 'fake', embed: { id: 'embed', embedding: true } } })
 				.withVerbs((v) => v.addStock().addStockCollective())
 				.withDefaultKit(KIT)
-				.withSenses((s) => s.add('sight', () => 'Pond 5 paces in front of you.'))
+				.withSenses((s) => s.add('sight', () => view))
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }));
 			await (inHive ? director.addCollective('Hive', { mind: {}, characters: { Able: able } }) : director.addCharacter('Able', { ...able, mind: {} })).connect();
-			await (inHive ? director.collective('Hive') : director.character('Able'))!.mind!.thinkNow({ enact: false });
+			const mind = (inHive ? director.collective('Hive') : director.character('Able'))!.mind!;
+			await mind.thinkNow({ enact: false });
+			view = 'Pond 5 paces in front of you.';
+			prompts.length = 0;
+			await mind.thinkNow({ enact: false });
 			director.dispose();
 			return /\[unbidden: ([^\]]*)\]/.exec(prompts[0])?.[1] ?? '';
 		};
@@ -4056,7 +4081,7 @@ describe('models', () => {
 		director.dispose();
 	});
 
-	it('brings nothing to mind unbidden from what its senses showed at its last thought, and again once it changes', async () => {
+	it('brings nothing to mind unbidden from what its senses showed from the first, nor again, until it changes', async () => {
 		let prompt = '';
 		let pack = 'carrying: BridgePass.';
 		const director = await new ArcDirector<Body>()
@@ -4077,10 +4102,52 @@ describe('models', () => {
 			await mind.thinkNow({ enact: false });
 			return /\[unbidden: [^\]]*beat you bloody/.test(prompt);
 		};
-		assert.ok(await unbidden(), 'new to it');
+		assert.ok(!(await unbidden()), 'carried from the first');
 		assert.ok(!(await unbidden()), 'carried all along');
-		pack = 'carrying: BridgePass x2.';
-		assert.ok(await unbidden(), 'handed another');
+		pack = 'carrying: BridgePass, Lantern.';
+		assert.ok(await unbidden(), 'its pack changed');
+		director.dispose();
+	});
+
+	it('finds nothing new before a thought of its ends well, then what that thought did not sense, and the same after a load', async () => {
+		const director = await new ArcDirector<Body>()
+			.addFake({ chat: () => WAIT_REPLY })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.withSenses((s) => s.add('sight', () => 'Gate 1 pace ahead.').add('ammo', () => new SenseReading('Arrows: 2. Wind: 4 knots.', ['Arrows: 2'])))
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.addCharacter('Able', { mind: {} })
+			.addCharacter('Bo', { mind: {} })
+			.connect();
+		const memory = (id:string) => director.character(id)!.mind!.memory;
+		assert.equal(memory('Able').noteNew({ sight: 'Gate 1 pace ahead. Wolf 9 paces behind you.' }), '', 'its first thought');
+		await director.character('Able')!.mind!.thinkNow({ enact: false });
+		const later = { sight: 'Gate 2 paces ahead. Wolf behind you.', ammo: new SenseReading('Arrows: 3. Wind: 5 knots.', ['Arrows: 3']) };
+		assert.equal(memory('Able').noteNew(later), 'Wolf behind you.\nArrows: 3', 'numbers aside in plain text, as written in a reading');
+		assert.equal(memory('Able').noteNew(later), 'Wolf behind you.\nArrows: 3', 'no thought has ended since');
+		director.load(JSON.parse(JSON.stringify(director.toJSON())));
+		assert.equal(memory('Able').noteNew({ sight: 'Gate 3 paces ahead.', ammo: new SenseReading('', ['Arrows: 2']) }), '', 'as before the save');
+		assert.equal(memory('Bo').noteNew({ sight: 'Wolf behind you.' }), '', 'it never thought before the save');
+		director.dispose();
+	});
+
+	it('recalls by the name a stranger gave of what was said to it, beside who the stranger is', async () => {
+		const prompts:string[] = [];
+		const director = await new ArcDirector<Body>()
+			.addFake({ chat: (req) => {
+				prompts.push(String(req.messages.at(-1)?.content));
+				return WAIT_REPLY;
+			} })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.addCharacter('Able', { mind: { intrusionThreshold: 99 }, memories: [{ text: 'A man named Dave beat me bloody.', timestamp: -Infinity }] })
+			.connect();
+		const mind = director.character('Able')!.mind!;
+		mind.persona.names.name('Traveler', 'Dave', { character: true });
+		mind.pushEvent({ kind: 'HeardSpeech', text: (name) => `${name('Traveler')} says: "I am Dave."`, who: ['Traveler'], tags: ['speech'], turn: { speakerID: 'Traveler', text: (name) => `I am ${name('Traveler')}.` } });
+		await mind.thinkNow({ enact: false });
+		assert.match(prompts.join('\n'), /- A man named Dave beat you bloody/);
 		director.dispose();
 	});
 
@@ -4143,6 +4210,7 @@ describe('models', () => {
 		const prompts:string[] = [];
 		// Fire is one meaning, a plain memory another, the rest a third.
 		const meaning = (text:string):number[] => (/fire|flame/i.test(text) ? [1, 0, 0] : /^I (remember|once|met|used|sold|talked)/.test(text) ? [0, 1, 0] : [0, 0, 1]);
+		let view = '';
 		const director = await new ArcDirector<Body>()
 			.addFake({ chat: (req) => {
 				prompts.push(String(req.messages.at(-1)?.content));
@@ -4150,10 +4218,13 @@ describe('models', () => {
 			}, embed: (texts) => texts.map(meaning), models: { main: 'fake', embed: { id: 'embed', embedding: true } } })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(KIT)
-			.withSenses((s) => s.add('sight', () => 'Barn 20 paces to your left: flames pour from its roof.'))
+			.withSenses((s) => s.add('sight', () => view))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.addCharacter('Able', { mind: {}, memories: [{ text: 'The fire took my brother.', weight: 3 }, { text: 'My cousin stole the fire iron.' }] })
 			.connect();
+		await director.character('Able')!.mind!.thinkNow({ enact: false });
+		view = 'Barn 20 paces to your left: flames pour from its roof.';
+		prompts.length = 0;
 		await director.character('Able')!.mind!.thinkNow({ enact: false });
 		assert.match(prompts[0], /\[unbidden: .*The fire took your brother\./);
 		director.dispose();

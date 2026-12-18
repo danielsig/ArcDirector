@@ -608,7 +608,7 @@ export function volatileBlock(opts:{
 	senses?:{ [name:string]:unknown };
 	/** What comes to mind unbidden: a line each. */
 	intrusions?:readonly string[];
-	/** What it finds changed since it last saw it (`MindMemory.changes`), each where a memory comes to mind. */
+	/** What it finds changed since it last saw it (`MindMemory.noteSeen`), each where a memory comes to mind. */
 	changes?:readonly string[];
 	lastResult?:ArcResult;
 	/** Articles for the names in a failed last result, shown under it. */

@@ -1,6 +1,6 @@
 import type { NamingText } from '../character/text-with-ids.js';
 import type { ExprVal } from '../expr/expr-types.js';
-import type { Inventory } from '../perception/carrying.js';
+import type { Inventory, ItemRow } from '../perception/carrying.js';
 import type { ItemState } from './item-state.js';
 import type { Axes } from './axes.js';
 import type { Deal } from './deal.js';
@@ -421,6 +421,12 @@ export interface HostWorld<TEntity, TPoint extends Vec = Vec, THit extends RayHi
 	isReady?(entity:TEntity, verb:string):boolean | undefined;
 	/** What `holder` wears and carries, or a container holds; undefined for what holds nothing. */
 	getInventory?(holder:TEntity):Inventory | undefined;
+	/**
+	 * What of a carried `row` is news to its holder when it changes, and so may bring a memory to mind: by default
+	 * `shown`, the words it reads the row by (`BridgePass x3`), so a count changing is news. `row.type` keeps a count
+	 * that changes with every shot unnoticed, an arrow's; undefined, the row is never news.
+	 */
+	getItemNews?(row:ItemRow, shown:string):string | undefined;
 	/**
 	 * A word of the game's own that watches read and no thing goes by: a list (`landmarks`), a flag (`alarm`). Asked when
 	 * a watch first reads it, before any feature's word and before `find`.

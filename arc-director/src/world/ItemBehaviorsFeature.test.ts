@@ -124,7 +124,7 @@ async function hall(behaviors:{ readonly [type:string]:ItemBehavior }, inventori
 		return result;
 	};
 	/** What `who` reads it carries. */
-	const carrying = (who:string):unknown => director.senses.all.carrying(who, director.character(who)!.mind!);
+	const carrying = (who:string):string => String(director.senses.all.carrying(who, director.character(who)!.mind!));
 	return { director, log, run, carrying };
 }
 

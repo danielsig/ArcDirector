@@ -6,6 +6,7 @@ import '../director/shortcuts.js';
 import { dummyEntity } from '../expr/natives.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import type { Inventory, ItemRow, ItemWords } from './carrying.js';
+import type { SenseReading } from '../mind/SenseReading.js';
 
 /** Says a row with `rust` in its state is rusty, and calls one with `name` in its state by that. */
 class Rust extends Feature<string> {
@@ -85,5 +86,24 @@ describe('InventoryFeature', () => {
 		const { director, carrying } = await pair({ Mira: { worn: { hand: sword('item77') }, pockets: [sword('item78', true)], held: ['item77'] } });
 		director.character('Mira')!.mind!.persona.names.name('Mira', 'Wren', { character: true });
 		assert.doesNotMatch(carrying('Mira'), /item7/);
+	});
+
+	it('gives each row as its holder reads it as news, its count too, and its purse, but what the game keeps quiet', async () => {
+		const director = await new ArcDirector<string>()
+			.withPriorityMindQueue({ mayThink: () => false })
+			.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['wait'] })
+			.withWorld({
+				...OPEN_WORLD,
+				getInventory: () => ({ purse: 15, pockets: [{ id: 'p1', type: 'BridgePass', count: 3 }, { id: 'a1', type: 'Arrow', count: 18, tags: ['ammo'] }] }),
+				// An arrow shot is no news; the first arrow is.
+				getItemNews: (row, shown) => (row.tags?.includes('ammo') ? row.type : shown),
+			})
+			.addCharacter('Mira', { mind: {} })
+			.connect();
+		const reading = director.senses.all.carrying('Mira', director.character('Mira')!.mind!) as SenseReading;
+		assert.deepEqual(reading.news, ['BridgePass x3', 'Arrow', 'Purse: 15']);
+		director.dispose();
 	});
 });

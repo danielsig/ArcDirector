@@ -5,7 +5,8 @@ import { internalsOf } from '../internals.js';
 import type { Mind } from '../mind/mind.js';
 import type { ItemState } from '../world/item-state.js';
 import type { HostWorld, Transfer } from '../world/world-types.js';
-import { uniq, sumBy } from '../utils/collections.js';
+import { compact, uniq, sumBy } from '../utils/collections.js';
+import { SenseReading } from '../mind/SenseReading.js';
 
 /** One row of what someone or something holds: a stack of one item type, or one copy. */
 export interface ItemRow {
@@ -118,7 +119,19 @@ export class InventoryFeature<TEntity = unknown> extends Feature<TEntity> {
 		// A collective with no commander carries nothing of its own: its units do.
 		this.director.withSenses((s) => s.add('carrying', (body, mind) => {
 			const bag = body === undefined ? undefined : this.inventoryOf(body);
-			return bag && formatInventory(bag, this.director.mindDefaults.currency, (lists) => this.shown(lists, mind, true));
+			if (!bag) {
+				return undefined;
+			}
+			const rows:{ row:ItemRow; text:string }[] = [];
+			const text = formatInventory(bag, this.director.mindDefaults.currency, (lists) => {
+				const grouped = this.grouped(lists, mind, true);
+				rows.push(...grouped.flat());
+				return grouped.map((list) => list.map((group) => group.text));
+			});
+			// News is each row as its holder reads it, its count too, and its purse: what it gains or spends.
+			const world = this.director.world;
+			const news = compact(rows.map(({ row, text: shown }) => (world?.getItemNews ? world.getItemNews(row, shown) : shown)));
+			return new SenseReading(text, bag.purse === undefined ? news : [...news, `Purse: ${bag.purse}`]);
 		}));
 	}
 
@@ -155,6 +168,11 @@ export class InventoryFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * name and words, each group named, `help` adding each one's line on how to use it.
 	 */
 	public shown(lists:readonly (readonly ItemRow[])[], mind:Mind<TEntity>, help:boolean):string[][] {
+		return this.grouped(lists, mind, help).map((list) => list.map((group) => group.text));
+	}
+
+	/** {@link shown}, each group's text with the first row it stands for. */
+	private grouped(lists:readonly (readonly ItemRow[])[], mind:Mind<TEntity>, help:boolean):{ row:ItemRow; text:string }[][] {
 		const groups = lists.map((list) => {
 			const out:{ first:ItemRow; name:string; words:string; help?:string; count:number }[] = [];
 			for (const row of list) {
@@ -175,7 +193,7 @@ export class InventoryFeature<TEntity = unknown> extends Feature<TEntity> {
 			const apart = name !== first.type || all.filter((group) => group.name === name).length > 1;
 			const called = apart && first.id !== name ? mind.persona.names.name(first.id, name) : name;
 			const parts = [words, first.note, help ? line : undefined].filter(Boolean);
-			return `${called}${count > 1 ? ` x${count}` : ''}${parts.length > 0 ? ` (${parts.join('; ')})` : ''}`;
+			return { row: first, text: `${called}${count > 1 ? ` x${count}` : ''}${parts.length > 0 ? ` (${parts.join('; ')})` : ''}` };
 		}));
 	}
 
