@@ -97,6 +97,17 @@ export type TalkSense = {
  */
 export type Repeats = boolean | ((speakerID:string, text:string)=>boolean | string);
 
+/** What becomes of an echo: a `say` whose words everyone it is meant for already heard clearly. */
+export enum EchoHandling {
+	/** Unsaid, its step fails, and the reply goes back for repair while repairs are left (`withFailedStepRepair`). */
+	Repair = 'repair',
+	/** Unsaid, its step succeeds, so what is chained to it runs, and its mind is told why. */
+	Skip = 'skip',
+}
+
+/** How each echo is handled: one {@link EchoHandling} for all, or a function that picks one, given the speaker's id and the line. */
+export type Echoes = EchoHandling | ((speakerID:string, text:string)=>EchoHandling);
+
 export type TalkConfig = {
 	/** Seconds a muffled line stays catchable: come close enough in that time and it arrives in full. 0 = never. Default 8. */
 	rehear:number;
@@ -105,6 +116,8 @@ export type TalkConfig = {
 	 * either is refused, so nobody parrots itself or anyone else. See {@link Repeats}.
 	 */
 	repeats:Repeats;
+	/** What becomes of a line everyone it is meant for already heard clearly, however it is reworded. Default {@link EchoHandling.Repair}. See {@link Echoes}. */
+	echoes:Echoes;
 	/**
 	 * Seconds after a line someone said near a character in which that character's line to no one in particular is said
 	 * to them, while they are in earshot; past it, such a line is said to the only one in earshot, if just one is. 0 = to
@@ -122,6 +135,7 @@ export type TalkConfig = {
 export const DEFAULT_TALK_CONFIG:TalkConfig = {
 	rehear: 8,
 	repeats: false,
+	echoes: EchoHandling.Repair,
 	replyWindow: 20,
 	untargetedWakeCooldown: 20,
 	faceToFaceRange: 4,

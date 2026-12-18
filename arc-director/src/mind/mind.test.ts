@@ -24,7 +24,7 @@ import type { Vec } from '../world/world-types.js';
 import { DEFAULT_YOU_SYMBOL, MapForm, MapLabel, type Landmark, type MapDrawing, type MapOptions, type MapView } from './map.js';
 import { KNOWS_ALL } from '../character/NameBook.js';
 import { TalkFeature } from './TalkFeature.js';
-import type { TalkSense } from './talk.js';
+import { EchoHandling, type TalkSense } from './talk.js';
 import { MapFeature } from './MapFeature.js';
 import type { ShownAnswer } from './ShownAnswer.js';
 import { KnowledgeFeature } from './KnowledgeFeature.js';
@@ -1466,7 +1466,7 @@ describe('Agent', () => {
 			'say(text=The bridge is down now.)',
 			'say(text=You may cross now., to=Forager)',
 			'give(item=FireMushroom, to=Forager)',
-			'give(item=FireMushroom, to=Forager) && say(text=Here sir. This mushroom should cover the fee.)',
+			'give(item=FireMushroom, to=Forager) && say(text=Here sir, take it as payment.)',
 			'heal(target=Forager)',
 			'attack(target=Forager)',
 			'give(item=FireMushroom, to=Forager)',
@@ -1504,9 +1504,9 @@ describe('Agent', () => {
 		assert.deepEqual(waits, [arcs[2], arcs[3], arcs[4]]);
 	});
 
-	it('does not say again what everyone it is for already heard, leaving its chain standing, and lets it reach someone new', async () => {
+	it('with EchoHandling.Skip, does not say again what everyone it is for already heard, leaving its chain standing, and lets it reach someone new', async () => {
 		const listeners = ['Forager'];
-		const talk = new TalkFeature<Body>({ inRange: () => true, others: () => listeners });
+		const talk = new TalkFeature<Body>({ inRange: () => true, others: () => listeners, echoes: EchoHandling.Skip });
 		const lines = [
 			'Excuse me? Could you repeat what you said about the bridge?',
 			'Excuse me, sir? I can lower the bridge for you, but I require ten gold or items of equal value.',
@@ -1537,14 +1537,14 @@ describe('Agent', () => {
 			reasons.push(showNamingText(agent.lastResult?.reason ?? ''));
 		}
 		assert.doesNotMatch(reasons[1]!, /not said again/);
-		assert.match(reasons[2]!, /not said again: they already heard you say that \("Excuse me, sir\?/);
+		assert.match(reasons[2]!, /not said again: they already heard you say that/);
 		listeners.push('Angler');
 		await agent.mind!.tick(40);
 		assert.equal(agent.lastResult?.status === 'ok', true);
 	});
 
 	it('checks a say for repeats only once it has two words of five letters, and does not say one 80% said before', async () => {
-		const talk = new TalkFeature<Body>({ inRange: () => true, others: () => ['Forager'] });
+		const talk = new TalkFeature<Body>({ inRange: () => true, others: () => ['Forager'], echoes: EchoHandling.Skip });
 		const lines = ['Run north!', 'Run north, now!', 'The bridge is raised, friend.', 'Friend, the raised bridge stays.', 'Friend, the bridge is raised!', 'Bridge raised.'];
 		let n = 0;
 		const agent = soloCharacter<Body>({

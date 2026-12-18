@@ -1103,6 +1103,11 @@ export function sayRangeHint(reason:string, nearby:string[], format:ArcFormat = 
 		+ `Keep this conversation. Get closer to them first, or say to someone already in range. ${thenEmit(format)}`;
 }
 
+/** Follow-up after an arc with a `say` everyone it is meant for already heard clearly. */
+export function echoHint(reason:string, format:ArcFormat = 'json'):string {
+	return `${reason}. That say did not happen. Act on what was said, or say something new. Keep this conversation. ${thenEmit(format)}`;
+}
+
 /** Follow-up after an arc that opens with a move that already found no way, while there still is none. */
 export function blockedAgainHint(reason:string, format:ArcFormat = 'json'):string {
 	return `${reason}. That already failed and still would, so it did not run. `

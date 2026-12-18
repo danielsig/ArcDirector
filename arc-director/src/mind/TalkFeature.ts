@@ -1,5 +1,5 @@
 import { sameWords, upperFirst, wordsOf } from '../text.js';
-import { firstStep, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
+import { arcSteps, firstStep, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
 import { argBase, groupTargets } from '../arc/stock-verbs.js';
 import { sayToOf, type ArcRunner } from '../character/arc-runner.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
@@ -18,12 +18,13 @@ import type { Mind } from './mind.js';
 import type { ArcFormat, HeldTurn, Manner, MindEvent, Sense, ToolSpec } from './mind-types.js';
 import { SenseReading } from './SenseReading.js';
 import { hand, internalsOf } from '../internals.js';
-import { blockedAgainHint, sayRangeHint } from './prompt.js';
+import { blockedAgainHint, echoHint, sayRangeHint } from './prompt.js';
 import {
 	addressees,
 	DEFAULT_TALK_CONFIG,
 	heardLine,
 	isNamed,
+	EchoHandling,
 	SAY_TONES,
 	listenerNames,
 	saidBy,
@@ -48,6 +49,8 @@ const SAID_CAP = 6;
 const REPEAT_OVERLAP = 0.8;
 /** Content words a line needs before it can be old news: one with fewer is never turned down. */
 const REPEAT_MIN_WORDS = 2;
+/** What an echo's mind is told. The line itself is left out, so a small model does not copy it back. */
+const ECHO = 'not said again: they already heard you say that';
 /** How squarely two characters must face each other to be talking face to face: within 45° of each other. */
 const FACING = Math.SQRT1_2;
 /** Seconds a way found or not stays the answer for a speaker and a listener: a streamed reply is checked at every word. */
@@ -716,29 +719,47 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	public override replyCheck(mind:Mind<TEntity>, arc:Arc, format:ArcFormat):{ reason:string; hint:string } | undefined {
 		const say = this.unreachableSay(mind, arc);
-		const again = say ? undefined : this.blockedAgain(mind, arc);
-		return say ? { reason: say.reason, hint: sayRangeHint(say.reason, say.nearby, format) } : again === undefined ? undefined : { reason: again, hint: blockedAgainHint(again, format) };
+		if (say) {
+			return { reason: say.reason, hint: sayRangeHint(say.reason, say.nearby, format) };
+		}
+		const again = this.blockedAgain(mind, arc);
+		if (again !== undefined) {
+			return { reason: again, hint: blockedAgainHint(again, format) };
+		}
+		const echo = arcSteps(arc).find((step) => step.verb === 'say' && !groupTargets(step, mind.voice.verbs) && this.echoHandling(mind, step) === EchoHandling.Repair);
+		return echo ? { reason: ECHO, hint: echoHint(ECHO, format) } : undefined;
 	}
 
 	/**
-	 * `step`, a `say`, as `runner` says it (`ArcRunner.speak`). A voice does not say again what everyone it is meant for
-	 * (the addressees, or everyone in earshot) heard clearly. Telling someone new or adding something is no repeat. A repeat is not said,
-	 * but its step succeeds, so what is chained to it runs, and its mind is told why. It keeps each line it says in its conversation.
+	 * How `step`, a `say` of `mind`'s voice, is handled as an echo ({@link EchoHandling}): a line whose content words
+	 * mostly repeat one that everyone it is meant for (the addressees, or everyone in earshot) heard clearly. None when it
+	 * is no echo: telling someone new or adding something is no repeat.
+	 */
+	private echoHandling(mind:Mind<TEntity>, step:Step):EchoHandling | undefined {
+		const text = String(step.args.text ?? '').trim();
+		const gist = gistOf(text);
+		const meantFor = gist.size >= REPEAT_MIN_WORDS ? [sayToOf(step.args) ?? this.nearby(mind.thinkThread())].flat() : [];
+		const isEcho = meantFor.length > 0 && this.spoken(mind).said.some((line) => [...gist].filter((w) => line.gist.has(w)).length / gist.size >= REPEAT_OVERLAP
+			&& meantFor.every((id) => line.heard.has(id)));
+		const rule = this.config.echoes;
+		return !isEcho ? undefined : typeof rule === 'function' ? rule(mind.thinkThread(), text) : rule;
+	}
+
+	/**
+	 * `step`, a `say`, as `runner` says it (`ArcRunner.speak`). An echo ({@link echoHandling}) is not said: its step fails,
+	 * or succeeds with {@link EchoHandling.Skip}, and its mind is told why. It keeps each line it says in its conversation.
 	 */
 	public async speak(runner:ArcRunner<TEntity>, step:Step):Promise<SayResult> {
 		const mind = runner.isVoice ? runner.mind! : undefined;
 		const text = String(step.args.text ?? '').trim();
-		const gist = gistOf(text);
-		const meantFor = mind && gist.size >= REPEAT_MIN_WORDS ? [sayToOf(step.args) ?? this.nearby(mind.thinkThread())].flat() : [];
-		const echo = mind && this.spoken(mind).said.find((line) => [...gist].filter((w) => line.gist.has(w)).length / gist.size >= REPEAT_OVERLAP
-			&& meantFor.length > 0 && meantFor.every((id) => line.heard.has(id)))?.text;
-		if (echo) {
-			return { status: 'ok', verb: 'say', reason: `not said again: they already heard you say that ("${echo}"). Act on it, or say something new` };
+		const handling = mind && this.echoHandling(mind, step);
+		if (handling !== undefined) {
+			return { status: handling === EchoHandling.Skip ? 'ok' : 'failed', verb: 'say', reason: `${ECHO}. Act on it, or say something new` };
 		}
 		const result = await runner.speak(step);
 		if (mind && result.status === 'ok' && text) {
 			const spoken = this.spoken(mind);
-			spoken.said = [...spoken.said, { gist, text, heard: new Set(result.heard ?? []) }].slice(-SAID_CAP);
+			spoken.said = [...spoken.said, { gist: gistOf(text), text, heard: new Set(result.heard ?? []) }].slice(-SAID_CAP);
 			const as = typeof step.args.as === 'string' ? step.args.as : undefined;
 			const feeling = this.feelingOf(mind.thinkThread());
 			mind.memory.noteConversation({ speakerID: mind.thinkThread(), to: result.to ?? [], text,...as ? { as } : {}, ...feeling ? { feeling } : {} });

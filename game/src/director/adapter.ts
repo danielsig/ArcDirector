@@ -6,6 +6,7 @@ import {
 	showNamingText,
 	ArcDirector,
 	BrowserProvider,
+	EchoHandling,
 	parseArc,
 	type Arc,
 	type ArcResult,
@@ -232,6 +233,8 @@ export class GameHost {
 				// The no-parrot refusal is written for a model, so neither the player nor a routine, which no model writes, is
 				// ever shown it: both may repeat.
 				repeats: (speakerID) => speakerID === this.world.player?.id || !!this.arc?.character(speakerID)?.isOnRoutine,
+				// A routine's street cry said again to the same ears is left unsaid without failing, so its loop goes on.
+				echoes: (speakerID) => (this.arc?.character(speakerID)?.isOnRoutine ? EchoHandling.Skip : EchoHandling.Repair),
 			})
 			.withEmotes(emoteHost(this))
 			// Whoever waits by a free seat sits on it.

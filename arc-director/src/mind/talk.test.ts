@@ -12,7 +12,8 @@ import { OPEN_WORLD } from '../testing/open-world.js';
 import { soloCharacter } from '../testing/solo.js';
 import { Axes } from '../world/axes.js';
 import { TalkFeature } from './TalkFeature.js';
-import { TalkInstructions } from './talk.js';
+import { EchoHandling, TalkInstructions } from './talk.js';
+import { sleep } from '../turn.js';
 
 /** A character listening through `talk`, whose mind never thinks: what it was told, as its mind reads it. */
 function listener(talk:TalkFeature, id:string):{ readonly events:(MindEvent & { text:string })[] } {
@@ -520,6 +521,55 @@ describe('withTalk onHeard', () => {
 		told.getTalk()!.say('Wolf', 'Run!', undefined, told.time);
 		assert.ok(named.includes('Player'));
 		told.dispose();
+	});
+});
+
+describe('TalkFeature echoes', () => {
+	/** Keeper's two thoughts, a line and then that line reworded, to Forager, who hears every word; what was said, and what Keeper was asked. */
+	async function play(echoes?:EchoHandling):Promise<{ spoken:string[]; asked:string[] }> {
+		const spoken:string[] = [];
+		const asked:string[] = [];
+		const replies = ['Lowering the bridge requires ten gold.', 'As I said, lowering the bridge requires ten gold.', 'Pay me first, then.'];
+		const director = new ArcDirector<{ id:string }>()
+			.withPriorityMindQueue({ processInterval: 0 })
+			.withIntervals({ think: Infinity })
+			.addFake({ chat: (req) => {
+				asked.push(String(req.messages.at(-1)?.content));
+				return { content: `say(text="${replies[Math.min(asked.length, replies.length) - 1]}")`, toolCalls: [] };
+			} })
+			.withMind({ arcFormat: 'text', repairRetries: 1 })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['say', 'wait'] })
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.withWorld({ find: (id) => ({ id }) })
+			.withTalk({ inRange: () => true, others: (id) => ['Keeper', 'Forager'].filter((o) => o !== id), onSpoke: (utterance) => {
+				spoken.push(utterance.text);
+			}, ...echoes ? { echoes } : {} })
+			.addCharacter('Keeper', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
+			.addCharacter('Forager');
+		await director.connect();
+		for (const thought of [1, 2]) {
+			director.queue!.enqueueMajor('Keeper');
+			for (let t = 1; t <= 10 * thought; t++) {
+				director.tick(1);
+				await sleep(20);
+			}
+		}
+		director.dispose();
+		return { spoken, asked };
+	}
+
+	it('sends a line everyone it is for already heard back for repair, and says what replaces it', async () => {
+		const { spoken, asked } = await play();
+		assert.deepEqual(spoken, ['Lowering the bridge requires ten gold.', 'Pay me first, then.']);
+		assert.match(asked[2]!, /^not said again: they already heard you say that\. That say did not happen\./);
+	});
+
+	it('leaves such a line unsaid but its step standing with EchoHandling.Skip', async () => {
+		const { spoken, asked } = await play(EchoHandling.Skip);
+		assert.deepEqual(spoken.slice(0, 1), ['Lowering the bridge requires ten gold.']);
+		assert.ok(!spoken.includes('As I said, lowering the bridge requires ten gold.'));
+		assert.ok(asked.every((text) => !/failed as soon as it ran/.test(text)), 'no repair');
 	});
 });
 
