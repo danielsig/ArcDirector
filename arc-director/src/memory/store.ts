@@ -5,7 +5,7 @@ import { writerToID } from '../character/person.js';
 import type { JsonValue } from '../json.js';
 import type { Vec } from '../world/world-types.js';
 import { feelingsIn, type FeelingLevels } from '../character/feeling.js';
-import { mapValues, sortBy, toMap, uniq } from '../utils/collections.js';
+import { countBy, mapValues, sortBy, toMap, uniq } from '../utils/collections.js';
 import { clamp, round } from '../utils/numbers.js';
 
 export type MemoryCategory = 'episodic' | 'semantic' | 'identity';
@@ -228,8 +228,10 @@ function lexicalOverlap(query:string, text:string):number {
 	return hit / q.length;
 }
 
-/** What a tag of `record` shared with what is asked adds to how relevant it is. */
+/** What a tag of `record` shared with what is asked adds to how relevant it is, where no other memory carries it. */
 const TAG_HIT = 0.4;
+/** How much of its own a second tag shared adds, on top of the most telling one. */
+const SECOND_TAG = 0.35;
 /** What sharing every word asked adds (word overlap, 0–1, times this). */
 const WORDS = 0.7;
 /** Below this word overlap, and with no tag shared, a memory of weight 1 does not come unbidden. */
@@ -337,11 +339,11 @@ function mostNamed(record:MemoryRecord, weights:Iterable<readonly [string, numbe
 }
 
 /**
- * How relevant `record` is to what is asked: how near its meaning comes, a tag shared, words shared, times its weight and
- * how much whom it names matters (`bonds`).
+ * How relevant `record` is to what is asked: how near its meaning comes, the tags shared (`tagged`, {@link tagged}),
+ * words shared, times its weight and how much whom it names matters (`bonds`).
  */
-function relevance(record:MemoryRecord, meaning:Meaning, hits:number, lex:number, more = 0, bonds?:{ readonly [name:string]:number }):number {
-	return weightOf(record) * mostNamed(record, Object.entries(bonds ?? {}), 1) * (TAG_HIT * closeness(record, meaning) / MEANING + (hits > 0 ? TAG_HIT : 0) + WORDS * lex + more);
+function relevance(record:MemoryRecord, meaning:Meaning, tagged:number, lex:number, more = 0, bonds?:{ readonly [name:string]:number }):number {
+	return weightOf(record) * mostNamed(record, Object.entries(bonds ?? {}), 1) * (TAG_HIT * closeness(record, meaning) / MEANING + TAG_HIT * tagged + WORDS * lex + more);
 }
 
 /**
@@ -359,16 +361,30 @@ function recovered(record:MemoryRecord, now:number | undefined):number {
 /** The most a name's salience adds to a memory about it: more than a tag hit, so what stands before you comes to mind. */
 const SALIENCE_BOOST = 0.6;
 
-function tagHits(record:MemoryRecord, tags:string[], query:string):number {
+/**
+ * How telling a tag is, by how many of the memories searched carry it (`carriers`): fully on one, less on many, never
+ * below 0.4, as a cue tied to many memories brings each back more weakly. A mind with a few memories hardly feels it.
+ */
+function specificity(carriers:number):number {
+	return 0.4 + 0.6 / Math.sqrt(Math.max(1, carriers));
+}
+
+/** How many of `records` carry each tag, by its lowercase. */
+function tagCarriers(records:readonly MemoryRecord[]):Map<string, number> {
+	return countBy(records.flatMap((r) => uniq(r.tags.map((t) => t.toLowerCase()))), (t) => t);
+}
+
+/**
+ * The tags of `record` among `tags` or whole words of `query` (`bridge` is not in `IronbridgeGate`, nor `rat` in
+ * `grate`), as tag hits: the most telling one's {@link specificity}, plus {@link SECOND_TAG} of the next's. So a memory
+ * tagged with whom it is about and where outweighs one that shares only the place, and a tag many memories carry counts less.
+ */
+function tagged(record:MemoryRecord, tags:readonly string[], query:string, carriers:ReadonlyMap<string, number>):number {
 	const q = query.toLowerCase();
-	let hits = 0;
-	for (const tag of record.tags) {
-		const t = tag.toLowerCase();
-		if (tags.some((x) => x.toLowerCase() === t) || (t.length > 0 && q.includes(t))) {
-			hits += 1;
-		}
-	}
-	return hits;
+	const asked = new Set(tags.map((x) => x.toLowerCase()));
+	const shared = uniq(record.tags.map((t) => t.toLowerCase())).filter((t) => t.length > 0 && (asked.has(t) || namesWord(q, t)));
+	const [best = 0, next = 0] = shared.map((t) => specificity(carriers.get(t) ?? 1)).sort((a, b) => b - a);
+	return best + SECOND_TAG * next;
 }
 
 /** What a character of a collective reads while it thinks for itself (`CollectiveSpec.sharing`). */
@@ -681,11 +697,13 @@ export class MemoryStore {
 	}):MemoryRecord[] {
 		const k = opts.k ?? 5;
 		const tags = opts.tags ?? [];
-		const scored = this.recallable()
+		const recallable = this.recallable();
+		const carriers = tagCarriers(recallable);
+		const scored = recallable
 			.filter((r) => (opts.category === undefined || r.category === opts.category) && !opts.skip?.(r))
 			.map((record) => ({
 				record,
-				value: relevance(record, opts, tagHits(record, tags, opts.query), lexicalOverlap(opts.query, record.text), SALIENCE_BOOST * mostNamed(record, opts.salience ?? [], 0), opts.bonds),
+				value: relevance(record, opts, tagged(record, tags, opts.query, carriers), lexicalOverlap(opts.query, record.text), SALIENCE_BOOST * mostNamed(record, opts.salience ?? [], 0), opts.bonds),
 			}))
 			.filter((s) => s.value > 0)
 			// The newer of two as relevant: what is current wins a tie, not what came first.
@@ -715,17 +733,19 @@ export class MemoryStore {
 	}):MemoryRecord | undefined {
 		let best:MemoryRecord | undefined;
 		let bestScore = opts.threshold ?? 0.55;
-		for (const record of this.recallable()) {
+		const recallable = this.recallable();
+		const carriers = tagCarriers(recallable);
+		for (const record of recallable) {
 			// A pinned memory is in every prompt already.
 			if (record.pinned || opts.skip?.(record)) {
 				continue;
 			}
 			const lex = lexicalOverlap(opts.query, record.text);
-			const hits = tagHits(record, opts.tags ?? [], opts.query);
-			if (hits === 0 && lex < UNBIDDEN_WORDS && closeness(record, opts) === 0) {
+			const tagWeight = tagged(record, opts.tags ?? [], opts.query, carriers);
+			if (tagWeight === 0 && lex < UNBIDDEN_WORDS && closeness(record, opts) === 0) {
 				continue;
 			}
-			const value = relevance(record, opts, hits, lex, 0, opts.bonds) * (opts.boost?.(record) ?? 1) * recovered(record, opts.now);
+			const value = relevance(record, opts, tagWeight, lex, 0, opts.bonds) * (opts.boost?.(record) ?? 1) * recovered(record, opts.now);
 			if (value > bestScore) {
 				bestScore = value;
 				best = record;

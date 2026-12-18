@@ -1594,8 +1594,11 @@ export class Mind<TEntity = unknown> {
 		const perceptionText = Object.values(sensed)
 			.map((v) => typeof v === 'string' ? v : JSON.stringify(v))
 			.join('\n');
-		const meaning = await this.memory.meanings(perceptionText, this._pendingAbout);
-		const intrusions = this.memory.intrude(perceptionText, this._pendingEvents.flatMap((e) => mergeTags(e.tags, e.who)).concat(this._wokenBy ?? []), meaning.seen, meaning.lens);
+		// What is new to its senses brings memories to mind, and so do what it heard and what happened to it; its own arc's result does not.
+		const happened = this._pendingEvents.filter((e) => e.kind !== 'arc_result').map((e) => this.render(e).text);
+		const stimulus = [this.memory.noteNew(perceptionText), ...happened].join('\n');
+		const meaning = await this.memory.meanings(stimulus, this._pendingAbout);
+		const intrusions = this.memory.intrude(stimulus, this._pendingEvents.flatMap((e) => mergeTags(e.tags, e.who)).concat(this._wokenBy ?? []), meaning.seen, meaning.lens);
 		await Promise.all((this._deps.features ?? []).map((feature) => feature.prepare(this, (req) => chat({ thread: this.id, ...req }))));
 		const parts = this.promptParts();
 		const changes = this.memory.noteSeen();

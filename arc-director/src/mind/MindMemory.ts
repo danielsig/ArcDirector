@@ -205,6 +205,11 @@ const STIR = 0.5;
 const CARES_FROM = 0.45;
 const CARES_FULL = 0.65;
 
+/** How strong `levels` are together: the length of their vector. */
+function strengthOf(levels:FeelingLevels | undefined):number {
+	return Math.hypot(...feelingsIn(levels).map(([, level]) => level));
+}
+
 /** How much more readily a memory naming each one comes to mind, by id: 1 plus what it feels toward them (`toward`), summed. */
 function bondsOf(toward:ReadonlyMap<string, FeelingLevels>):{ [name:string]:number } {
 	return Object.fromEntries([...toward].map(([id, levels]) => [id, 1 + sumBy(feelingsIn(levels), ([, level]) => level)]));
@@ -253,6 +258,10 @@ export class MindMemory<TEntity = unknown> {
 	private _gone:MemoryRecord[] = [];
 	/** Whether its last prompt (`lines`) shows a memory already, so `recall` need not bring it back. */
 	private _onScreen:(record:MemoryRecord)=>boolean = () => false;
+	/** What came to mind unbidden this thought ({@link intrude}): its prompt shows it so, not again among what it recalls. */
+	private _unbidden:MemoryRecord[] = [];
+	/** Each clause its senses showed at its last thought, numbers masked ({@link noteNew}). */
+	private _sensedClauses = new Set<string>();
 	public lastIntrusionTimestamp = Number.NEGATIVE_INFINITY;
 
 	constructor(private readonly _mind:Mind<TEntity>, private readonly _hooks:MemoryHooks) {
@@ -295,9 +304,21 @@ export class MindMemory<TEntity = unknown> {
 		return showInPerson(text, (id) => this._hooks.isSelf(id), (id) => this._mind.nameOf(id));
 	}
 
-	/** A query in its words with ids for its names, as its memory is searched. */
+	/**
+	 * A query in its words with ids for its names, as its memory is searched, each name read as an id kept beside it too: a
+	 * stranger who says "I am Dave" is the one its book now calls Dave, and still brings back the Dave its memories name
+	 * in words.
+	 */
 	private query(text:string):string {
-		return showTextWithIDs(this.inIDs(text));
+		const names:string[] = [];
+		const ids = showTextWithIDs(parseTextWithIDs(text, (word) => {
+			const id = this._mind.persona.names.idOf(word);
+			if (id !== undefined && id !== word) {
+				names.push(word);
+			}
+			return id;
+		}));
+		return [ids, ...uniq(names)].join(' ');
 	}
 
 	/** Every id its memories, recent lines, conversation and last sight still name: whose names its book must keep. */
@@ -542,6 +563,19 @@ export class MindMemory<TEntity = unknown> {
 	}
 
 	/**
+	 * Notes what its senses show (`perceptionText`) and returns what of it is new since its last thought: each clause (a
+	 * sentence or a line) not among those it showed then, distances and counts aside. What stands before it all along
+	 * (its own gate, the pass it carries) brings nothing to mind unbidden; what walks up, moves, changes or is handed over does.
+	 */
+	public noteNew(perceptionText:string):string {
+		const clauses = perceptionText.split(/(?<=[.!?])\s+|\n/).map((clause) => clause.trim()).filter(Boolean);
+		const masked = (clause:string):string => clause.replace(/\d+/g, '#');
+		const fresh = clauses.filter((clause) => !this._sensedClauses.has(masked(clause)));
+		this._sensedClauses = new Set(clauses.map(masked));
+		return fresh.join('\n');
+	}
+
+	/**
 	 * One "last saw" memory per id its sight showed and character that saw it, kept to the latest clause it was seen in;
 	 * none for what it could not make out (its clause names no one), and none kept of anyone fallen. What it finds
 	 * changed since it last saw it comes back, field by field, each once (`Bridge was raised when you last saw it. Now it
@@ -639,7 +673,7 @@ export class MindMemory<TEntity = unknown> {
 		const pinnedIds = new Set(pins.map((r) => r.id));
 		const shown = this.shownAlready(recent, conversation);
 		const skip = (r:MemoryRecord):boolean => {
-			if (r.pinned || pinnedIds.has(r.id) || shown(r)) {
+			if (r.pinned || pinnedIds.has(r.id) || shown(r) || this._unbidden.includes(r)) {
 				return true;
 			}
 			// Where it last saw what it makes out now, or what its scene names, says nothing sight does not.
@@ -676,22 +710,23 @@ export class MindMemory<TEntity = unknown> {
 	}
 
 	/**
-	 * What `perceptionText` and the `tags` of what happened bring to mind unbidden, at most once a cooldown: by words and
-	 * tags they share, and where its director has an embedding model, by meaning (a memory's `weight`), its mood and
-	 * interests tinting which (`lens`); each stirs again what it was felt with. One memory, its voice's; for a collective
-	 * with no commander, up to one of each of {@link voices}, from its own memories, tinted by its own feelings and
-	 * interests and stirring its own feelings.
+	 * What `stimulus` (what is new to its senses, what it heard and what happened) and the `tags` of what happened bring
+	 * to mind unbidden, at most once a cooldown: by words and tags they share, and where its director has an embedding
+	 * model, by meaning (a memory's `weight`), its mood and interests tinting which (`lens`); each stirs again what it was
+	 * felt with. One memory, its voice's; for a collective with no commander, up to one of each of {@link voices}, from its
+	 * own memories, tinted by its own feelings and interests and stirring its own feelings.
 	 */
-	public intrude(perceptionText:string, tags:string[], meaning:Meaning = {}, lens?:MemoryLens):string[] {
+	public intrude(stimulus:string, tags:string[], meaning:Meaning = {}, lens?:MemoryLens):string[] {
+		this._unbidden = [];
 		if (this.now - this.lastIntrusionTimestamp < this._mind.setting('intrusionCooldown')) {
 			return [];
 		}
 		const memory = this._mind.persona.memory;
-		const query = this.query(perceptionText);
+		const query = this.query(stimulus);
 		const members = this._mind.thinkThread() === this._mind.id ? this._mind.owner.characters ?? [] : [];
 		// What is before it already (a line said a moment ago) does not come to mind unbidden.
 		const shown = this.shownAlready(this._recent.map((line) => this.shown(line.text)), this.conversationLines());
-		const came:MemoryRecord[] = [];
+		const came = this._unbidden;
 		for (const voice of members.length > 0 ? this.voices(members) : [undefined]) {
 			const its = !voice ? lens : this.lens(this._hooks.moodOf(voice.id), voice.persona.interests, memory.feelingsToward(this.now, voice.id), voice.id);
 			const hit = memory.intrusion({ query, ...meaning, tags, boost: its?.boost, bonds: its?.bonds, now: this.now, threshold: this._mind.setting('intrusionThreshold'), skip: (r) => came.includes(r) || shown(r) || (voice !== undefined && !r.knownBy.includes(voice.id)) });
@@ -720,7 +755,7 @@ export class MindMemory<TEntity = unknown> {
 	 */
 	private voices<T extends { id:string }>(members:readonly T[]):T[] {
 		const random = seeded(Math.round(this.now * 1000));
-		const strength = (member:T):number => Math.hypot(...feelingsIn(this._hooks.moodOf(member.id)?.levels).map(([, level]) => level));
+		const strength = (member:T):number => strengthOf(this._hooks.moodOf(member.id)?.levels);
 		const left = [...members];
 		const picked:T[] = [];
 		for (const score of [strength, (member:T):number => strength(member) * (0.5 + random()), ():number => random()]) {
@@ -774,8 +809,9 @@ export class MindMemory<TEntity = unknown> {
 	 * (`MemoryRecord.felt`) leans as it was felt; one with none, by how its meaning lies toward each feeling's memories
 	 * against the other feelings', where there is an embedding model.
 	 * - Unbidden, it comes to mind 1 plus its lean times the mood's level more readily, summed over the feelings, so a
-	 *   surprise gift in a happy surprise more than either alone; and up to twice as readily as it is like the interests
-	 *   ({@link CARES_FROM}).
+	 *   surprise gift in a happy surprise more than either alone; a mood or a lean stronger than 1 together counts as 1
+	 *   ({@link strengthOf}), so a memory of many strong feelings is no wildcard that every mood brings back; and up to
+	 *   twice as readily as it is like the interests ({@link CARES_FROM}).
 	 * - As it comes back it stirs in each of the mind's characters who holds it what that one felt in it, {@link STIR} as
 	 *   strongly, times its weight; one kept with no feelings, by the square of its lean by meaning.
 	 * - One naming someone or something it feels toward (`toward`) comes to mind 1 plus those feelings, summed, more
@@ -793,7 +829,7 @@ export class MindMemory<TEntity = unknown> {
 		return {
 			boost: (record) => {
 				const lean = leans(record);
-				const moved = sumBy(feelingsIn(mood?.levels), ([feeling, level]) => level * (lean[feeling] ?? 0));
+				const moved = sumBy(feelingsIn(mood?.levels), ([feeling, level]) => level * (lean[feeling] ?? 0)) / (Math.max(1, strengthOf(mood?.levels)) * Math.max(1, strengthOf(lean)));
 				const cared = cares && record.embedding ? clamp((cares(record.embedding) - CARES_FROM) / (CARES_FULL - CARES_FROM), 0, 1) : 0;
 				return Math.max(0, 1 + moved) * (1 + cared);
 			},

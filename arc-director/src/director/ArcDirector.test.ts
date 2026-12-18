@@ -3846,6 +3846,29 @@ describe('models', () => {
 		director.dispose();
 	});
 
+	it('brings back in a mild anger a memory of anger before one felt with many strong feelings at once', async () => {
+		const prompts:string[] = [];
+		const director = await new ArcDirector<Body>()
+			.addFake({ chat: (req) => {
+				prompts.push(JSON.stringify(req.messages));
+				return WAIT_REPLY;
+			} })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.withFeelings()
+			.withSenses((s) => s.add('sight', () => 'Ironbridge 3 paces in front of you.'))
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.addCharacter('Able', { mind: { intrusionThreshold: 0.1 }, memories: [
+				{ text: 'Brigands fled from my blade.', tags: ['Ironbridge'], feelings: { angry: 0.9 } },
+				{ text: 'Dave beat me bloody.', tags: ['Ironbridge'], feelings: { afraid: 1, angry: 0.95, disgusted: 0.85, stressed: 0.95, sad: 0.55 } },
+			] })
+			.connect();
+		director.getFeelings()!.stir('Able', { angry: 0.4, stressed: 0.25 });
+		await director.character('Able')!.mind!.thinkNow({ enact: false });
+		assert.match(prompts.at(-1)!, /\[unbidden: Brigands fled/);
+		director.dispose();
+	});
+
 	it('feels toward whom it sees what it felt in its memories of them, as near as they stand, one way only', async () => {
 		const points:{ [id:string]:[number, number] } = { Ann: [0, 0], Bram: [0, -3] };
 		const director = await new ArcDirector<Body>()
@@ -4009,6 +4032,55 @@ describe('models', () => {
 		director.tick(50);
 		await mind.thinkNow({ enact: false });
 		assert.doesNotMatch(prompts.join('\n'), /\[unbidden: [^\]]*dry/, 'said a moment ago, it is before it already');
+		director.dispose();
+	});
+
+	it('brings to mind unbidden what it hears, by the name a stranger gives as well as by who the stranger is', async () => {
+		const prompts:string[] = [];
+		const director = await new ArcDirector<Body>()
+			.addFake({ chat: (req) => {
+				prompts.push(String(req.messages.at(-1)?.content));
+				return WAIT_REPLY;
+			} })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.addCharacter('Able', { mind: { intrusionThreshold: 0.1 }, memories: [{ text: 'A man named Dave beat me bloody.', timestamp: -Infinity }] })
+			.connect();
+		const mind = director.character('Able')!.mind!;
+		mind.persona.names.name('Traveler', 'Dave', { character: true });
+		mind.pushEvent({ kind: 'HeardSpeech', text: (name) => `${name('Traveler')} says: "My name is Dave."`, who: ['Traveler'], tags: ['speech'], turn: { speakerID: 'Traveler', text: 'My name is Dave.' } });
+		await mind.thinkNow({ enact: false });
+		assert.match(prompts.join('\n'), /\[unbidden: [^\]]*beat you bloody/);
+		assert.doesNotMatch(prompts.join('\n'), /- A man named Dave beat you bloody/, 'come to mind unbidden, it is not recalled again');
+		director.dispose();
+	});
+
+	it('brings nothing to mind unbidden from what its senses showed at its last thought, and again once it changes', async () => {
+		let prompt = '';
+		let pack = 'carrying: BridgePass.';
+		const director = await new ArcDirector<Body>()
+			.addFake({ chat: (req) => {
+				prompt += req.messages.map((m) => String(m.content)).join('\n');
+				return WAIT_REPLY;
+			} })
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.withSenses((s) => s.add('pack', () => pack))
+			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
+			.addCharacter('Able', { mind: { intrusionThreshold: 0.1 }, memories: [{ text: 'Dave beat me bloody.', tags: ['BridgePass'], timestamp: -Infinity }] })
+			.connect();
+		const mind = director.character('Able')!.mind!;
+		const unbidden = async ():Promise<boolean> => {
+			director.tick(400);
+			prompt = '';
+			await mind.thinkNow({ enact: false });
+			return /\[unbidden: [^\]]*beat you bloody/.test(prompt);
+		};
+		assert.ok(await unbidden(), 'new to it');
+		assert.ok(!(await unbidden()), 'carried all along');
+		pack = 'carrying: BridgePass x2.';
+		assert.ok(await unbidden(), 'handed another');
 		director.dispose();
 	});
 

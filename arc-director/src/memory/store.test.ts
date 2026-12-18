@@ -103,6 +103,24 @@ describe('MemoryStore', () => {
 		assert.equal(store.intrusion({ query: 'the canal marketplace hive', tags: ['marketplace'], threshold: 0 })?.text, 'A thief ran through the canal marketplace');
 	});
 
+	it('matches a tag only as a whole word of what is asked: bridge is not in IronbridgeGate', () => {
+		const store = new MemoryStore('Me');
+		store.add({ text: 'Dave beat me', tags: ['bridge'], timestamp: 1 });
+		assert.equal(store.intrusion({ query: 'IronbridgeGate', threshold: 0 }), undefined);
+		assert.equal(store.intrusion({ query: 'the old bridge', threshold: 0 })?.text, 'Dave beat me');
+	});
+
+	it('counts a tag many memories carry less than one few do, and a second tag shared a little more', () => {
+		const store = new MemoryStore('Me');
+		store.add({ text: 'Patrolled at dawn', tags: ['patrol'], timestamp: 1 });
+		store.add({ text: 'It still aches', tags: ['wound', 'Ironbridge'], timestamp: 2 });
+		for (const text of ['Fixed the railing', 'Paid the toll', 'Watched the river']) {
+			store.add({ text, tags: ['Ironbridge'], timestamp: 3 });
+		}
+		assert.deepEqual(store.recall({ query: 'Ironbridge patrol', k: 1 }).map((r) => r.text), ['Patrolled at dawn']);
+		assert.deepEqual(store.recall({ query: 'Ironbridge wound', k: 1 }).map((r) => r.text), ['It still aches']);
+	});
+
 	it('recalls by cosine when embeddings exist', () => {
 		const store = new MemoryStore('Me');
 		store.add({
