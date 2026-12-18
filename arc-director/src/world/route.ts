@@ -116,8 +116,8 @@ export type RouteGoal = {
 	/** A point the route may end on, though no neighbor names it, arriving through the steps into it. */
 	at?:Vec;
 	/**
-	 * How far what stands at `at` reaches around it (`Pose.size`). Where no step leads onto `at` itself (a pond, a
-	 * fountain), a route ends beside any point it covers.
+	 * How far what stands at `at` reaches around it (`Pose.size`): a route ends beside any point it covers (a pond's
+	 * bank, the front of a seller's counter).
 	 */
 	size?:number;
 };
@@ -216,8 +216,8 @@ export function* searchRoute<TEntity, TPoint extends Vec = Vec>(
 			beside.add(keyOf(point));
 		}
 	}
-	// No step onto it: what stands there is reached from beside any point it covers.
-	for (const inside of end && entries.size === 0 ? covered(world, end, goal.at!, goal.size ?? 0) : []) {
+	// What stands there is reached from beside any point it covers too: a seller from the front of their counter.
+	for (const inside of end ? covered(world, end, goal.at!, goal.size ?? 0) : []) {
 		for (const point of world.getNeighbors(inside)) {
 			if (isOpen(passage(world, who, point, inside)) || isOpen(passage(world, who, inside, point))) {
 				beside.add(keyOf(point));

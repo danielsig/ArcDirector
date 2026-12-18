@@ -11,7 +11,7 @@ import { madeOut } from '../perception/sight.js';
 import { SightFeature } from '../perception/SightFeature.js';
 import { edgeDistance, inLineOfSight, isFallen, poseOf, reachOf, reachTo } from './lookup.js';
 import type { CrowdSettings, MoveOpts } from './mover.js';
-import { groupGoal, noWayTo, type RouteGoal } from './route.js';
+import { groupGoal, noWayTo, pointGoal, type RouteGoal } from './route.js';
 import { missingPart, worldVerbs, type WorldVerbTools } from './world-verbs.js';
 import { RESERVED_TAGS, type HostWorld } from './world-types.js';
 import { defined } from '../utils/collections.js';
@@ -163,9 +163,14 @@ export class WorldVerbsFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		const goal = ():RouteGoal | undefined => {
 			const left = this.standing(ids);
-			return left.length > 0
-				? groupGoal(left.map((id) => poseOf(world, id)!.point), reachTo(world, world.find(runner.id), world.find(left[0])))
-				: undefined;
+			if (left.length === 0) {
+				return undefined;
+			}
+			const walker = world.find(runner.id);
+			// Each as the walk verbs see them from here: the part nearest, with what it covers (a seller's counter).
+			const poses = left.map((id) => world.geometry!.getPose(world.find(id)!, walker)!);
+			const near = reachTo(world, walker, world.find(left[0]));
+			return poses.length === 1 ? pointGoal(poses[0].point, near, poses[0].size) : groupGoal(poses.map((pose) => pose.point), near);
 		};
 		if (goal()?.reached(me) !== false || this._options.groupWalk?.(runner, verb, ids) === false) {
 			return undefined;

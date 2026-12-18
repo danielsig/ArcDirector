@@ -390,6 +390,15 @@ describe('findRoute', () => {
 		assert.equal('blockers' in findRoute(walled, 'Ann', [0, 0], pointGoal([5, 0], 4.5, 2)), true);
 	});
 
+	it('ends in front of a counter for one standing behind it, though their own spot is open from behind', () => {
+		// A seller at [5, 0] behind a counter along x = 4.
+		const grid:RouteWorld<string> = {
+			getNeighbors: ([x, z]) => [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]],
+			getPassage: (who, from, to) => ((to[0] === 4 && Math.abs(to[1]) <= 1) || Math.abs(to[0]) > 8 || Math.abs(to[1]) > 8 ? undefined : {}),
+		};
+		assert.deepEqual(openRoute(findRoute(grid, 'Ann', [0, 0], pointGoal([5, 0], 2.5, 1))).points.at(-1), [3, 0]);
+	});
+
 	it('ends only through the steps into the goal: a ledge dropped off is no way up, a wall no way in', () => {
 		// Cells 0 to 3 on a line. Cell 2 is a ledge: one drops off it to either side, but never climbs on.
 		const ledge = 2;
