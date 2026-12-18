@@ -20,7 +20,7 @@ export class Bookshelf extends Chest {
 	public override open = true;
 
 	public override sense():Sense {
-		return { ...super.sense(), kind: 'Bookshelf', examine: (name, nameOf, viewer) => `${name} is a bookshelf.${this.inside(viewer)}` };
+		return { ...super.sense(), kind: 'Bookshelf', tags: ['bookshelf'], examine: (name, nameOf, viewer) => `${name} is a bookshelf.${this.inside(viewer)}` };
 	}
 }
 
@@ -46,6 +46,11 @@ export class Furniture extends Component {
 	/** Who rests on each of its places; a free one is null. */
 	public occupants:(GameObject | null)[] = [];
 
+	/** How who rests on it stands to it, as sight words it: in a cart, on the rest. */
+	public getRelation():'in' | 'on' {
+		return this.kind === 'cart' ? 'in' : 'on';
+	}
+
 	/** The place `body` rests on, else the first free one; -1 when none is left for it. */
 	public placeFor(body:GameObject):number {
 		const own = this.occupants.indexOf(body);
@@ -68,18 +73,17 @@ export class Furniture extends Component {
 		return { x: p.x + right.x * along, z: p.z + right.z * along };
 	}
 
-	/** Furniture of its kind, and who rests on it. */
+	/** Furniture of its kind, and who rests on it: sight tells it of them (`Mabel on Chair3`), examining it too. */
 	public sense():Sense {
 		const on = occupantNames(this.gameObject);
 		const are = on.length > 1 ? 'are' : 'is';
-		const where = this.kind === 'cart' ? 'in' : 'on';
+		const where = this.getRelation();
 		const noun = this.places > 1 && this.kind === 'chair' ? 'bench' : this.kind;
 		return {
 			kind: upperFirst(noun),
-			tags: ['furniture', this.kind],
+			tags: [noun],
 			interactable: true,
 			movable: false,
-			note: on.length > 0 ? `${nameList(on)} ${are} ${where} it` : undefined,
 			examine: (name, nameOf) => `${name} is a ${noun}${on.length > 0 ? `, and ${nameList(on.map(nameOf))} ${are} ${where} it` : ''}.`,
 		};
 	}

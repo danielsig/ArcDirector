@@ -63,8 +63,8 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	isInside?:(who:ExprEntity, place:string)=>boolean;
 	/** Who owns the thing so named (the world's `transfers.getOwner`); unset, no `owner` and `owns`. */
 	ownerOf?:(name:string)=>ExprEntity | undefined;
-	/** Whether what others carry reads too (`Player.inventory`, `isCarrying(Player, Key)`), as in a gamemaster's watches. */
-	canSeeCarried?:boolean;
+	/** What `who` carries, as far as the one asking knows it (`Player.inventory`, `isCarrying(Player, Key)`); unset, only its own reads. */
+	carriedBy?:(who:ExprEntity)=>ExprEntity[];
 	facing?:(a:ExprEntity, b:ExprEntity)=>number;
 	/** Signed left/right of a's facing toward b (−1 left … +1 right). */
 	side?:(a:ExprEntity, b:ExprEntity)=>number;
@@ -271,7 +271,7 @@ export function buildCatalog(inputs:CatalogInputs):Catalog {
 		...inputs.find ? { find: inputs.find } : {},
 		...inputs.random ? { random: inputs.random } : {},
 		...inputs.kept ? { kept: inputs.kept } : {},
-		...inputs.canSeeCarried && inputs.inventory ? { carriedBy: inputs.inventory } : {},
+		...inputs.carriedBy ? { carriedBy: inputs.carriedBy } : {},
 	};
 }
 

@@ -222,6 +222,8 @@ export class Watches<TEntity> {
 			...added,
 			me: tagged(kernels.me),
 			hasFallen: (name) => isFallen(world, mind?.persona.names.resolve(name) ?? name),
+			// What another carries, as far as it knows (`WorldVerbsFeature.canSeeInventoryOf`), as sight shows it.
+			carriedBy: known.inventory && ((who) => (internalsOf(director).worldVerbs.canSeeInventoryOf(runner.id, who.id) ? known.inventory!(who) : [])),
 			// Where someone is (`isInside(Bram, Wagon)`), the place under its mind's name for it.
 			isInside: geometry.isInside && ((who, place) => geometry.isInside!(who, mind?.persona.names.resolve(place) ?? place)),
 			// Who owns what (`owner(Cart)`, `Bram owns Cart`), under its mind's name for them.

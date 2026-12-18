@@ -53,7 +53,7 @@ export class KnowledgeFeature<TEntity = unknown> extends Feature<TEntity> {
 		const marks = this._minds.get(mind) ?? { thoughts: 0, shownOn: new Map<string, number>() };
 		this._minds.set(mind, marks);
 		marks.thoughts += 1;
-		return { mentioned: this.mentioned(mind, marks), lastResultArticles: this.failureArticles(mind), section: this.received(mind), recallKnows: this.hasPages(mind) };
+		return { mentioned: this.mentioned(mind, marks), lastResultArticles: this.failureArticles(mind), section: this.received(mind) };
 	}
 
 	/** Whether the world `mind` looks from has articles: only then does `recall` promise what the world knows. */

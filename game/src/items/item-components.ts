@@ -1,5 +1,5 @@
 import { Component } from '@arc-director/kindling';
-import type { ItemState } from 'arc-director';
+import { wordsOf, type ItemState } from 'arc-director';
 import type { Sense } from '../kit/thing';
 import type { ItemInstance } from './instance';
 
@@ -17,8 +17,10 @@ export class Pickupable extends Component {
 	/** Growing where the map put it (a mushroom), so tagged `wild` for the scene's rules until someone picks it. */
 	public wild = false;
 
+	/** Wild, its kind and `wild`: its kind first, so a few far off are told as what they are (`3 fire mushrooms`). */
 	public sense():Sense {
-		return { tags: this.wild ? ['wild'] : [] };
+		const defID = this.gameObject.getComponent(Item)?.defID;
+		return { tags: this.wild ? [...defID ? [wordsOf(defID)] : [], 'wild'] : [] };
 	}
 }
 

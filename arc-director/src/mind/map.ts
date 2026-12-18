@@ -53,6 +53,12 @@ export interface Landmark {
 	 * map draws it as a path through them with no fill, in place of its land; closed where the last point is the first.
 	 */
 	line?:readonly Vec[];
+	/**
+	 * How wide its `line` is, in world units, for a line that takes up ground across it (a wall a tile thick). An SVG map
+	 * draws a straight one that runs north to south or east to west as the rectangle it covers, so what stands beside it
+	 * is seen to touch it.
+	 */
+	width?:number;
 	/** Two corners of the ground it takes up, when that is more than the world's shapes say (a house with its walls). An SVG map draws it as that rectangle. */
 	from?:Vec;
 	to?:Vec;

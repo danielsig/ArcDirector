@@ -67,7 +67,7 @@ export function landSize(world:DemoWorld):number {
 /**
  * What the tiles in `view` look like, and what stands there that `who` may see. It tells nothing of a player `who` may
  * not see. Each piece of `land` laid by name, and each wall, is a landmark with its land's kind and its cells, so an
- * SVG map draws that land under its name; a wall built through points is drawn as the line through them.
+ * SVG map draws that land under its name; a wall built through points is the line through them, a tile wide.
  */
 export function drawMap(world:DemoWorld, who:string, { from, to, zoom, at }:MapView, { laid, underWall }:BuiltLand = { laid: [], underWall: () => undefined }):MapDrawing | undefined {
 	const target = at === undefined ? undefined : world.findNamed(at);
@@ -97,7 +97,7 @@ export function drawMap(world:DemoWorld, who:string, { from, to, zoom, at }:MapV
 		symbol: symbolFor(id),
 		kind: tileKind(tile.def, tile.blocked, tile.height),
 		spots: cells.map((cell) => world.terrain.tileCenter(cell)).map(({ x, z }) => [x, z]),
-		...line && { line: line.map(([x, z]) => [x!, z!]) },
+		...line && { line: line.map(([x, z]) => [x!, z!]), width: CELL_SIZE },
 	}));
 	return { colors, from: first, to: last, landmarks: [...marks, ...landmarksFor(world, who, zoom >= DETAIL_ZOOM)], kinds: TILE_KINDS };
 }

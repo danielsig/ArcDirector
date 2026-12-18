@@ -397,6 +397,8 @@ function leftoverClause(
 		details:{ readonly [detail:string]:Detail };
 		fromName?:string;
 		pluralize:(word:string)=>string;
+		/** The body the one looking looks from, where that is another's. */
+		vantageID?:string;
 	},
 	npcID:string,
 	bearingFn:(obj:SeenObject)=>Bearing,
@@ -407,6 +409,10 @@ function leftoverClause(
 		lodNoun(obj, opts, me, distance, npcID, bearingFn),
 		opts.pluralize,
 	) + detailsBit(obj, opts.details);
+	// The body a bodiless mind looks from (a gamemaster's vantage) is where it looks from, at no distance.
+	if (obj.id === opts.vantageID) {
+		return `${text} where you look from`;
+	}
 	const measure = formatMeasure(
 		quantizeDistance(finite(distance(obj, me)), opts.closeness),
 		opts.unitName,
@@ -615,7 +621,7 @@ export function formatSightClauses(sight:Sight, opts:SightOpts = {}, name:(id:st
 		}
 	}
 
-	const leftoverOpts = { closeness, unitName, farDistance, lodLayers, details, fromName: opts.fromName, pluralize };
+	const leftoverOpts = { closeness, unitName, farDistance, lodLayers, details, fromName: opts.fromName, pluralize, vantageID: sight.self.from };
 	const leftovers = [...pool]
 		.sort((a, b) => leftoverRank(b) - leftoverRank(a)
 			|| (b.landmarkTier ?? 0) - (a.landmarkTier ?? 0)

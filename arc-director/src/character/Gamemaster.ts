@@ -103,7 +103,7 @@ export class Gamemaster<TEntity = unknown> extends ArcRunner<TEntity> {
 		return true;
 	}
 
-	/** The characters it commands, as `units`, and what anyone carries. */
+	/** The characters it commands, as `units`. */
 	public override watchKernels():WatchKernels | undefined {
 		const commanded = this.getFollowers();
 		const units = commanded.map((character) => {
@@ -111,7 +111,7 @@ export class Gamemaster<TEntity = unknown> extends ArcRunner<TEntity> {
 			// A group's name picks its units: units.filter("Patrol").
 			return character.collective ? { ...entity, tags: [...entity.tags, character.collective.id] } : entity;
 		});
-		return { canSeeCarried: true, bindings: { units: asList(units) }, listCap: Math.max(LIST_CAP, commanded.length) };
+		return { bindings: { units: asList(units) }, listCap: Math.max(LIST_CAP, commanded.length) };
 	}
 
 	/** The characters it commands, as its director lists them. */

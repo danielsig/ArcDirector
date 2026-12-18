@@ -1468,7 +1468,6 @@ export class Mind<TEntity = unknown> {
 			parts.quests = join(parts.quests, part?.quests, '\n');
 			parts.section = join(parts.section, part?.section, '\n\n');
 			parts.youSymbol = part?.youSymbol ?? parts.youSymbol;
-			parts.recallKnows ||= part?.recallKnows;
 		}
 		return parts;
 	}
@@ -1728,7 +1727,8 @@ export class Mind<TEntity = unknown> {
 			canObserve: toolNames.includes('observe'),
 			canReadOwners: this._deps.canReadOwners?.() ?? false,
 			canSeeMap: toolNames.includes('see_map'),
-			canRecallKnowledge: toolNames.includes('recall') && !!parts.recallKnows,
+			// A feature that has `recall` search more than memory says so (`Feature.recallDescription`).
+			canRecallKnowledge: toolNames.includes('recall') && (this._deps.features ?? []).some((feature) => feature.recallDescription(this) !== undefined),
 			youSymbol: parts.youSymbol ?? DEFAULT_YOU_SYMBOL,
 			arcFormat: this.arcFormat,
 			verbInstructions: this.setting('verbInstructions'),

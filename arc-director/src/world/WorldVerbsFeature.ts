@@ -92,13 +92,16 @@ export class WorldVerbsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * Whether character `viewerID` knows what `holderID` carries: the world's `transfers.canSeeInventoryOf` where it
-	 * answers, else by default, of a container (what the world's `isOpen` answers for), that it is open and in sight
+	 * Whether character `viewerID` knows what `holderID` carries: a gamemaster knows what anyone carries; else the
+	 * world's `transfers.canSeeInventoryOf` where it answers, else by default, of a container (what the world's `isOpen` answers for), that it is open and in sight
 	 * (`inSight`, else sight says, else light passes); of a character, that the viewer's kit (or its collective's) has
 	 * `steal` and it is within its `getReach(me, 'steal')`, edge to edge.
 	 */
 	public canSeeInventoryOf(viewerID:string, holderID:string, inSight?:boolean):boolean {
 		const { director } = this;
+		if (director.gamemaster(viewerID)) {
+			return true;
+		}
 		const world = director.world;
 		const [viewer, holder] = [world?.find(viewerID), world?.find(holderID)];
 		if (!world || viewer === undefined || holder === undefined) {

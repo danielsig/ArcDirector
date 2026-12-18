@@ -85,7 +85,10 @@ export interface LandName {
 	spots:readonly Vec[];
 }
 
-/** A landmark as an SVG map draws it: a path with no fill when it is a line, a rectangle when it is one box, else a circle, named by its id. */
+/**
+ * A landmark as an SVG map draws it: a path with no fill when it is a line (the rectangle it covers, when it is straight
+ * along an axis and has a width), a rectangle when it is one box, else a circle, named by its id.
+ */
 export interface SVGThing {
 	name:string;
 	kind?:string;
@@ -94,6 +97,8 @@ export interface SVGThing {
 	box?:MapBox;
 	/** The points it runs through, in paces; closed where the last is the first. */
 	line?:readonly Vec[];
+	/** How wide its `line` is across, in paces. */
+	width?:number;
 }
 
 /** A side of a cell on its color's border: where it ends, the color across it (none off the map), and where the border crosses it. */
@@ -808,14 +813,29 @@ export function mapSVG(box:MapBox, areas:readonly SVGArea[], things:readonly SVG
 		const isClosed = points.length > 2 && points[0] === points.at(-1);
 		return `M ${(isClosed ? points.slice(0, -1) : points).join(' L ')}${isClosed ? ' Z' : ''}`;
 	};
-	const shapes = things.map(({ name, kind, point, radius, box: rect, line }) => {
+	const shapes = things.map(({ name, kind, point, radius, box, line, width }) => {
 		const named = `id="${attribute(name)}"${kind ? ` class="${attribute(kind)}"` : ''}`;
-		if (line && line.length > 1) {
+		const band = line && width ? bandOf(line, width) : undefined;
+		if (line && line.length > 1 && !band) {
 			return `\t<path ${named} d="${lineOf(line)}"/>`;
 		}
+		const rect = band ?? box;
 		return rect ? `\t<rect ${named} x="${n(rect.x)}" y="${n(rect.y)}" width="${n(rect.width)}" height="${n(rect.height)}"/>` : `\t<circle ${named} cx="${n(point[0])}" cy="${n(point[1])}" r="${n(radius)}"/>`;
 	});
 	return [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${[box.x, box.y, box.width, box.height].map(n).join(' ')}">`, ...paths, ...shapes, '</svg>'].join('\n');
+}
+
+/** The rectangle a line `width` across covers, where it runs straight north to south or east to west; else none. */
+function bandOf(line:readonly Vec[], width:number):MapBox | undefined {
+	// To the tenth of a pace the map is written in.
+	const points = line.map((point) => point.map((v) => round(v, 1)));
+	const isAlong = (axis:number):boolean => points.every((point) => point[axis] === points[0]![axis]);
+	if (points.length < 2 || (!isAlong(0) && !isAlong(1))) {
+		return undefined;
+	}
+	const [xs, ys] = [points.map(([x]) => x!), points.map(([, y]) => y!)];
+	const [x, y] = [Math.min(...xs) - width / 2, Math.min(...ys) - width / 2];
+	return { x, y, width: Math.max(...xs) - Math.min(...xs) + width, height: Math.max(...ys) - Math.min(...ys) + width };
 }
 
 /** `text` as an attribute's value holds it. */

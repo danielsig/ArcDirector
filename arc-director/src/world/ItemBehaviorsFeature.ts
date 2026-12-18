@@ -400,7 +400,7 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** An item whose `staysWithHolderUntil` does not hold yet stays with the character holding it: every move but `consume` is refused. */
-	public override refusesTransfer({ verb, thing, from }:Transfer<unknown>):NamingText | undefined {
+	public override refusesTransfer({ verb, thing, from }:Transfer<TEntity>):NamingText | undefined {
 		const until = this._behaviors.get(thing)?.behavior.staysWithHolderUntil;
 		if (until === undefined || verb === 'consume') {
 			return undefined;
@@ -410,7 +410,7 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** Each character a move hands an item with a `receive` effect, once a type. */
-	public override dealSettled(moves:readonly Transfer<unknown>[]):void {
+	public override dealSettled(moves:readonly Transfer<TEntity>[]):void {
 		const reached = new Set<string>();
 		for (const { thing, itemID, to } of moves) {
 			const taker = this.characterAt(to);

@@ -184,7 +184,7 @@ export class MapFeature<TEntity = unknown> extends Feature<TEntity> {
 			const rect = this.groundOf(mark, home.axes) ?? (!isCharacter && parts.length === 1 && parts[0]!.isBox ? parts[0]!.box : undefined);
 			const middles = parts.map(({ box: { x, y, width, height } }) => [x + width / 2, y + height / 2]);
 			const line = mark.line?.map((at) => toLattice(at, home.axes));
-			return [{ name, kind: mark.kind ?? (isCharacter ? 'character' : undefined), point: spot, radius: Math.max(LEAST_RADIUS, this.sizeOf(mark.id)), ...rect && { box: rect }, ...line && { line }, text: mark.text, spots: [spot, ...middles, ...(mark.spots ?? []).map((at) => toLattice(at, home.axes))] }];
+			return [{ name, kind: mark.kind ?? (isCharacter ? 'character' : undefined), point: spot, radius: Math.max(LEAST_RADIUS, this.sizeOf(mark.id)), ...rect && { box: rect }, ...line && { line }, ...line && mark.width && { width: mark.width }, text: mark.text, spots: [spot, ...middles, ...(mark.spots ?? []).map((at) => toLattice(at, home.axes))] }];
 		});
 		// A landmark lying in land of its own kind (a road, a river) is that land, drawn as a path of its name; a line's land is left out, the line drawn instead.
 		const lined = new Set(shown.flatMap(({ name, line }) => (line ? [name] : [])));

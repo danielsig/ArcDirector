@@ -27,6 +27,8 @@ import type { GameHost } from './adapter';
 import { fightExprTags, fightProximityNote, fightRole } from './fight';
 import { isFood, isRaw } from '../items/use';
 import { Bridge } from '../kit/bridge/bridge';
+import { Furniture } from '../kit/furniture/furniture';
+import { Seated } from '../characters/Seated';
 import { chestHolding } from '../kit/chests/chest';
 import { sensesOf } from '../kit/thing';
 
@@ -295,9 +297,16 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost, 
 			row.note = 'dead';
 		}
 		const span = onSpan.get(go);
+		// Who rests on a seat reads as on it (`Mabel on Chair3`), in a cart as in it.
+		const seat = go.getComponent(Seated)?.seatID;
+		const furniture = seat ? world.findByID(seat)?.getComponent(Furniture) : undefined;
 		if (span) {
 			row.attachedTo = span;
 			row.attachMode = 'on';
+		}
+		else if (seat && furniture) {
+			row.attachedTo = seat;
+			row.attachMode = furniture.getRelation();
 		}
 		objects.push(row);
 	}

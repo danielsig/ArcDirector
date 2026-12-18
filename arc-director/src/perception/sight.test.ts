@@ -231,6 +231,18 @@ describe('formatSight', () => {
 		assert.match(paragraph, /Calla \(40\/40 hp, foe Brute\)/);
 	});
 
+	it('tells the body a bodiless mind looks from as where it looks from, details and all', () => {
+		const paragraph = planeSight({
+			self: { id: 'Keeper', point: [0, 0], facing: [0, -1], from: 'Player' },
+			objects: [
+				seen('Player', [0, 0], { tags: ['character'], note: 'dead' }),
+				seen('Well', [0, -12], {}),
+			],
+		});
+		assert.match(paragraph, /Player \(dead\) where you look from/);
+		assert.doesNotMatch(paragraph, /Player \(dead\) 0/);
+	});
+
 	it('tells an always object far off, with its note', () => {
 		const paragraph = planeSight({
 			self: { id: 'Forager', point: [0, 0], facing: [0, -1] },

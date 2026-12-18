@@ -37,7 +37,6 @@ export interface WatchKernels {
 	bindings?:{ [name:string]:ExprVal };
 	lookup?:(name:string)=>ExprVal | undefined;
 	listCap?:number;
-	canSeeCarried?:boolean;
 }
 
 /** One tick as a feature's tick hooks see it: game seconds passed, the game time now, and which intervals fired. */
@@ -71,8 +70,6 @@ export interface PromptPart {
 	section?:string;
 	/** The mark the map shows the mind at, which the standing rules name. */
 	youSymbol?:string;
-	/** The standing rules say `recall` searches what the world knows, besides memory. */
-	recallKnows?:boolean;
 }
 
 /** A reply held back until features review it ({@link Feature.review}). */
@@ -312,7 +309,10 @@ export abstract class Feature<TEntity = unknown> {
 		return undefined;
 	}
 
-	/** `recall`'s description for `mind` where this feature makes it search more than memory; undefined leaves it be. */
+	/**
+	 * `recall`'s description for `mind` where this feature makes it search more than memory, and the standing rules say
+	 * so; undefined leaves it be.
+	 */
 	public recallDescription(mind:Mind<TEntity>):string | undefined {
 		return undefined;
 	}
@@ -371,11 +371,11 @@ export abstract class Feature<TEntity = unknown> {
 		return undefined;
 	}
 	/** Why `move` may not happen, asked before the game's own rules (`validateTransfer`): an item that will not leave its holder. */
-	public refusesTransfer(move:Transfer<unknown>, deal:Deal<unknown>):NamingText | undefined {
+	public refusesTransfer(move:Transfer<TEntity>, deal:Deal<TEntity>):NamingText | undefined {
 		return undefined;
 	}
 	/** `moves` changed hands through the library, whole: a deal the world now holds (a gift, a trade, a theft, a payout). */
-	public dealSettled(moves:readonly Transfer<unknown>[]):void {}
+	public dealSettled(moves:readonly Transfer<TEntity>[]):void {}
 }
 
 /** Feature `type`'s `get*` shortcut, which its file declares on `ArcDirector` typed with the director's `TEntity` and `shortcuts.ts` builds. */

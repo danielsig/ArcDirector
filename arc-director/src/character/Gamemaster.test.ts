@@ -459,6 +459,6 @@ describe('a gamemaster\'s watches', () => {
 		assert.equal(holds('Player is carrying CursedStaff'), true);
 		assert.equal(holds('isCarrying(Rolf, CursedStaff)'), false);
 		assert.equal(holds('isCarrying(me, CursedStaff)', 'Player'), true);
-		assert.ok(holds('isCarrying(Player, CursedStaff)', 'Rolf') instanceof Error, 'no other mind sees into pockets');
+		assert.equal(holds('isCarrying(Player, CursedStaff)', 'Rolf'), false, 'a mind with no way to see into pockets does not know');
 	});
 });

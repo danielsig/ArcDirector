@@ -114,7 +114,7 @@ export class Campfire extends Chest {
 		const on = this.onSpit;
 		const what = on ? itemID(on) : undefined;
 		return {
-			tags: ['fire', 'cooking'],
+			tags: ['campfire', 'fire', 'cooking'],
 			prominent: true,
 			interactable: true,
 			movable: false,

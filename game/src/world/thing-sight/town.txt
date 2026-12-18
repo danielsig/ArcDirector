@@ -1,5 +1,5 @@
 AleStall [] {"id":"AleStall","tags":[]} AleStall is nothing out of the ordinary.
-AleStallBench [furniture chair] {"id":"AleStallBench","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} AleStallBench is a bench.
+AleStallBench [bench] {"id":"AleStallBench","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} AleStallBench is a bench.
 Anvil [anvil] {"id":"Anvil","tags":["anvil"],"interactable":true,"interesting":1,"kind":"Anvil","movable":false} Anvil is an anvil.
 BakerStall [] {"id":"BakerStall","tags":[]} BakerStall is nothing out of the ordinary.
 Bar [] {"id":"Bar","tags":[]} Bar is nothing out of the ordinary.
@@ -27,71 +27,71 @@ Barrel8 [barrel] {"id":"Barrel8","tags":["barrel"],"kind":"Barrel","movable":fal
 Barrel9 [barrel] {"id":"Barrel9","tags":["barrel"],"kind":"Barrel","movable":false} Barrel9 is a barrel.
 BeeCottage [building house landmark] {"id":"BeeCottage","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} BeeCottage is nothing out of the ordinary.
 BeeCottageBarrel [barrel] {"id":"BeeCottageBarrel","tags":["barrel"],"kind":"Barrel","movable":false} BeeCottageBarrel is a barrel.
-BeeCottageBed [furniture bed] {"id":"BeeCottageBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} BeeCottageBed is a bed.
-BeeCottageBookshelf [chest furniture] {"id":"BeeCottageBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} BeeCottageBookshelf is a bookshelf.
-BeeCottageChair [furniture chair] {"id":"BeeCottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} BeeCottageChair is a chair.
+BeeCottageBed [bed] {"id":"BeeCottageBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} BeeCottageBed is a bed.
+BeeCottageBookshelf [bookshelf] {"id":"BeeCottageBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} BeeCottageBookshelf is a bookshelf.
+BeeCottageChair [chair] {"id":"BeeCottageChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} BeeCottageChair is a chair.
 BeeCottageDoor [door landmark] {"id":"BeeCottageDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} BeeCottageDoor is a door, shut.
 BeeCottageTable [table] {"id":"BeeCottageTable","tags":["table"],"kind":"Table","movable":false} BeeCottageTable is a table.
 Beehives [beehive] {"id":"Beehives","tags":["beehive"],"kind":"Beehive","movable":false} Beehives is a beehive.
-Bench [furniture chair] {"id":"Bench","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench is a bench.
-Bench10 [furniture chair] {"id":"Bench10","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench10 is a bench.
-Bench2 [furniture chair] {"id":"Bench2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench2 is a bench.
-Bench3 [furniture chair] {"id":"Bench3","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench3 is a bench.
-Bench4 [furniture chair] {"id":"Bench4","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench4 is a bench.
-Bench5 [furniture chair] {"id":"Bench5","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench5 is a bench.
-Bench6 [furniture chair] {"id":"Bench6","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench6 is a bench.
-Bench7 [furniture chair] {"id":"Bench7","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench7 is a bench.
-Bench8 [furniture chair] {"id":"Bench8","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench8 is a bench.
-Bench9 [furniture chair] {"id":"Bench9","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench9 is a bench.
+Bench [bench] {"id":"Bench","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench is a bench.
+Bench10 [bench] {"id":"Bench10","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench10 is a bench.
+Bench2 [bench] {"id":"Bench2","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench2 is a bench.
+Bench3 [bench] {"id":"Bench3","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench3 is a bench.
+Bench4 [bench] {"id":"Bench4","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench4 is a bench.
+Bench5 [bench] {"id":"Bench5","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench5 is a bench.
+Bench6 [bench] {"id":"Bench6","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench6 is a bench.
+Bench7 [bench] {"id":"Bench7","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench7 is a bench.
+Bench8 [bench] {"id":"Bench8","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench8 is a bench.
+Bench9 [bench] {"id":"Bench9","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench9 is a bench.
 Bridge [bridge landmark] {"id":"Bridge","tags":["bridge","landmark"],"always":true,"movable":false} Bridge is a stone bridge over the river, humped, with a timber deck and railings.
 BridgeGate [door landmark] {"id":"BridgeGate","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"open","kind":"Door","state":{"door":"open"},"movable":false} BridgeGate is a door, open.
 CarpenterHouse [building house landmark] {"id":"CarpenterHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} CarpenterHouse is nothing out of the ordinary.
-CarpenterHouseArmchair [furniture chair] {"id":"CarpenterHouseArmchair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarpenterHouseArmchair is a chair.
-CarpenterHouseBed [furniture bed] {"id":"CarpenterHouseBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} CarpenterHouseBed is a bed.
-CarpenterHouseBookshelf [chest furniture] {"id":"CarpenterHouseBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} CarpenterHouseBookshelf is a bookshelf.
-CarpenterHouseChair [furniture chair] {"id":"CarpenterHouseChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarpenterHouseChair is a chair.
-CarpenterHouseChair2 [furniture chair] {"id":"CarpenterHouseChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarpenterHouseChair2 is a chair.
+CarpenterHouseArmchair [chair] {"id":"CarpenterHouseArmchair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarpenterHouseArmchair is a chair.
+CarpenterHouseBed [bed] {"id":"CarpenterHouseBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} CarpenterHouseBed is a bed.
+CarpenterHouseBookshelf [bookshelf] {"id":"CarpenterHouseBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} CarpenterHouseBookshelf is a bookshelf.
+CarpenterHouseChair [chair] {"id":"CarpenterHouseChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarpenterHouseChair is a chair.
+CarpenterHouseChair2 [chair] {"id":"CarpenterHouseChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarpenterHouseChair2 is a chair.
 CarpenterHouseDoor [door landmark] {"id":"CarpenterHouseDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} CarpenterHouseDoor is a door, shut.
 CarpenterHouseTable [table] {"id":"CarpenterHouseTable","tags":["table"],"kind":"Table","movable":false} CarpenterHouseTable is a table.
 CarterHouse [building house landmark] {"id":"CarterHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} CarterHouse is nothing out of the ordinary.
-CarterHouseArmchair [furniture chair] {"id":"CarterHouseArmchair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarterHouseArmchair is a chair.
-CarterHouseBed [furniture bed] {"id":"CarterHouseBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} CarterHouseBed is a bed.
-CarterHouseBookshelf [chest furniture] {"id":"CarterHouseBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} CarterHouseBookshelf is a bookshelf.
-CarterHouseChair [furniture chair] {"id":"CarterHouseChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarterHouseChair is a chair.
-CarterHouseChair2 [furniture chair] {"id":"CarterHouseChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarterHouseChair2 is a chair.
+CarterHouseArmchair [chair] {"id":"CarterHouseArmchair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarterHouseArmchair is a chair.
+CarterHouseBed [bed] {"id":"CarterHouseBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} CarterHouseBed is a bed.
+CarterHouseBookshelf [bookshelf] {"id":"CarterHouseBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} CarterHouseBookshelf is a bookshelf.
+CarterHouseChair [chair] {"id":"CarterHouseChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarterHouseChair is a chair.
+CarterHouseChair2 [chair] {"id":"CarterHouseChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CarterHouseChair2 is a chair.
 CarterHouseDoor [door landmark] {"id":"CarterHouseDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} CarterHouseDoor is a door, shut.
 CarterHouseTable [table] {"id":"CarterHouseTable","tags":["table"],"kind":"Table","movable":false} CarterHouseTable is a table.
 ChoppingBlock [chopping block] {"id":"ChoppingBlock","tags":["chopping block"],"kind":"ChoppingBlock","movable":false} ChoppingBlock is a chopping block.
 CooperHouse [building house landmark] {"id":"CooperHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} CooperHouse is nothing out of the ordinary.
-CooperHouseArmchair [furniture chair] {"id":"CooperHouseArmchair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CooperHouseArmchair is a chair.
-CooperHouseBed [furniture bed] {"id":"CooperHouseBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} CooperHouseBed is a bed.
-CooperHouseBookshelf [chest furniture] {"id":"CooperHouseBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} CooperHouseBookshelf is a bookshelf.
-CooperHouseChair [furniture chair] {"id":"CooperHouseChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CooperHouseChair is a chair.
-CooperHouseChair2 [furniture chair] {"id":"CooperHouseChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CooperHouseChair2 is a chair.
+CooperHouseArmchair [chair] {"id":"CooperHouseArmchair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CooperHouseArmchair is a chair.
+CooperHouseBed [bed] {"id":"CooperHouseBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} CooperHouseBed is a bed.
+CooperHouseBookshelf [bookshelf] {"id":"CooperHouseBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} CooperHouseBookshelf is a bookshelf.
+CooperHouseChair [chair] {"id":"CooperHouseChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CooperHouseChair is a chair.
+CooperHouseChair2 [chair] {"id":"CooperHouseChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} CooperHouseChair2 is a chair.
 CooperHouseDoor [door landmark] {"id":"CooperHouseDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} CooperHouseDoor is a door, shut.
 CooperHouseTable [table] {"id":"CooperHouseTable","tags":["table"],"kind":"Table","movable":false} CooperHouseTable is a table.
 CooperStall [] {"id":"CooperStall","tags":[]} CooperStall is nothing out of the ordinary.
 FarmBeds [vegetable bed] {"id":"FarmBeds","tags":["vegetable bed"],"kind":"VegetableBed","movable":false} FarmBeds is a vegetable bed.
 FarmCottage [building house landmark] {"id":"FarmCottage","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} FarmCottage is nothing out of the ordinary.
-FarmCottageBed [furniture bed] {"id":"FarmCottageBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} FarmCottageBed is a bed.
-FarmCottageBookshelf [chest furniture] {"id":"FarmCottageBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} FarmCottageBookshelf is a bookshelf.
-FarmCottageChair [furniture chair] {"id":"FarmCottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FarmCottageChair is a chair.
+FarmCottageBed [bed] {"id":"FarmCottageBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} FarmCottageBed is a bed.
+FarmCottageBookshelf [bookshelf] {"id":"FarmCottageBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} FarmCottageBookshelf is a bookshelf.
+FarmCottageChair [chair] {"id":"FarmCottageChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FarmCottageChair is a chair.
 FarmCottageDoor [door landmark] {"id":"FarmCottageDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} FarmCottageDoor is a door, shut.
 FarmCottageTable [table] {"id":"FarmCottageTable","tags":["table"],"kind":"Table","movable":false} FarmCottageTable is a table.
 Farmstead [building house landmark] {"id":"Farmstead","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} Farmstead is nothing out of the ordinary.
-FarmsteadArmchair [furniture chair] {"id":"FarmsteadArmchair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FarmsteadArmchair is a chair.
-FarmsteadBed [furniture bed] {"id":"FarmsteadBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} FarmsteadBed is a bed.
+FarmsteadArmchair [chair] {"id":"FarmsteadArmchair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FarmsteadArmchair is a chair.
+FarmsteadBed [bed] {"id":"FarmsteadBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} FarmsteadBed is a bed.
 FarmsteadBeds [vegetable bed] {"id":"FarmsteadBeds","tags":["vegetable bed"],"kind":"VegetableBed","movable":false} FarmsteadBeds is a vegetable bed.
-FarmsteadBookshelf [chest furniture] {"id":"FarmsteadBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} FarmsteadBookshelf is a bookshelf.
-FarmsteadChair [furniture chair] {"id":"FarmsteadChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FarmsteadChair is a chair.
-FarmsteadChair2 [furniture chair] {"id":"FarmsteadChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FarmsteadChair2 is a chair.
+FarmsteadBookshelf [bookshelf] {"id":"FarmsteadBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} FarmsteadBookshelf is a bookshelf.
+FarmsteadChair [chair] {"id":"FarmsteadChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FarmsteadChair is a chair.
+FarmsteadChair2 [chair] {"id":"FarmsteadChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FarmsteadChair2 is a chair.
 FarmsteadDoor [door landmark] {"id":"FarmsteadDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} FarmsteadDoor is a door, shut.
 FarmsteadTable [table] {"id":"FarmsteadTable","tags":["table"],"kind":"Table","movable":false} FarmsteadTable is a table.
 FishHouse [building house landmark] {"id":"FishHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} FishHouse is nothing out of the ordinary.
-FishHouseBed [furniture bed] {"id":"FishHouseBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} FishHouseBed is a bed.
-FishHouseBookshelf [chest furniture] {"id":"FishHouseBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} FishHouseBookshelf is a bookshelf.
-FishHouseChair [furniture chair] {"id":"FishHouseChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FishHouseChair is a chair.
-FishHouseChair2 [furniture chair] {"id":"FishHouseChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FishHouseChair2 is a chair.
+FishHouseBed [bed] {"id":"FishHouseBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} FishHouseBed is a bed.
+FishHouseBookshelf [bookshelf] {"id":"FishHouseBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} FishHouseBookshelf is a bookshelf.
+FishHouseChair [chair] {"id":"FishHouseChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FishHouseChair is a chair.
+FishHouseChair2 [chair] {"id":"FishHouseChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FishHouseChair2 is a chair.
 FishHouseDoor [door landmark] {"id":"FishHouseDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} FishHouseDoor is a door, shut.
 FishHouseTable [table] {"id":"FishHouseTable","tags":["table"],"kind":"Table","movable":false} FishHouseTable is a table.
 FishRack [fish rack] {"id":"FishRack","tags":["fish rack"],"kind":"FishRack","movable":false} FishRack is a fish rack.
@@ -99,124 +99,124 @@ FishRack2 [fish rack] {"id":"FishRack2","tags":["fish rack"],"kind":"FishRack","
 FishRack3 [fish rack] {"id":"FishRack3","tags":["fish rack"],"kind":"FishRack","movable":false} FishRack3 is a fish rack.
 FishStall [] {"id":"FishStall","tags":[]} FishStall is nothing out of the ordinary.
 FisherCottage [building house landmark] {"id":"FisherCottage","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} FisherCottage is nothing out of the ordinary.
-FisherCottageBed [furniture bed] {"id":"FisherCottageBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} FisherCottageBed is a bed.
-FisherCottageBookshelf [chest furniture] {"id":"FisherCottageBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} FisherCottageBookshelf is a bookshelf.
-FisherCottageChair [furniture chair] {"id":"FisherCottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FisherCottageChair is a chair.
+FisherCottageBed [bed] {"id":"FisherCottageBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} FisherCottageBed is a bed.
+FisherCottageBookshelf [bookshelf] {"id":"FisherCottageBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} FisherCottageBookshelf is a bookshelf.
+FisherCottageChair [chair] {"id":"FisherCottageChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} FisherCottageChair is a chair.
 FisherCottageDoor [door landmark] {"id":"FisherCottageDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} FisherCottageDoor is a door, shut.
 FisherCottageTable [table] {"id":"FisherCottageTable","tags":["table"],"kind":"Table","movable":false} FisherCottageTable is a table.
 Forge [smelter] {"id":"Forge","tags":["smelter"],"interactable":true,"interesting":1,"kind":"Smelter","movable":false} Forge is a smelter.
 Fountain [fountain landmark] {"id":"Fountain","tags":["fountain","landmark"],"kind":"Fountain","always":true,"movable":false} Fountain is a stone fountain, its water falling from two bowls into a wide round basin.
 GreenStall [] {"id":"GreenStall","tags":[]} GreenStall is nothing out of the ordinary.
 GrocerHouse [building house landmark] {"id":"GrocerHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} GrocerHouse is nothing out of the ordinary.
-GrocerHouseBed [furniture bed] {"id":"GrocerHouseBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} GrocerHouseBed is a bed.
-GrocerHouseBookshelf [chest furniture] {"id":"GrocerHouseBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} GrocerHouseBookshelf is a bookshelf.
-GrocerHouseChair [furniture chair] {"id":"GrocerHouseChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} GrocerHouseChair is a chair.
-GrocerHouseChair2 [furniture chair] {"id":"GrocerHouseChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} GrocerHouseChair2 is a chair.
+GrocerHouseBed [bed] {"id":"GrocerHouseBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} GrocerHouseBed is a bed.
+GrocerHouseBookshelf [bookshelf] {"id":"GrocerHouseBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} GrocerHouseBookshelf is a bookshelf.
+GrocerHouseChair [chair] {"id":"GrocerHouseChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} GrocerHouseChair is a chair.
+GrocerHouseChair2 [chair] {"id":"GrocerHouseChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} GrocerHouseChair2 is a chair.
 GrocerHouseDoor [door landmark] {"id":"GrocerHouseDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} GrocerHouseDoor is a door, shut.
 GrocerHouseTable [table] {"id":"GrocerHouseTable","tags":["table"],"kind":"Table","movable":false} GrocerHouseTable is a table.
 GuildHouse [building house landmark] {"id":"GuildHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} GuildHouse is nothing out of the ordinary.
-GuildHouseBed [furniture bed] {"id":"GuildHouseBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} GuildHouseBed is a bed.
-GuildHouseBookshelf [chest furniture] {"id":"GuildHouseBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} GuildHouseBookshelf is a bookshelf.
-GuildHouseChair [furniture chair] {"id":"GuildHouseChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} GuildHouseChair is a chair.
-GuildHouseChair2 [furniture chair] {"id":"GuildHouseChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} GuildHouseChair2 is a chair.
+GuildHouseBed [bed] {"id":"GuildHouseBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} GuildHouseBed is a bed.
+GuildHouseBookshelf [bookshelf] {"id":"GuildHouseBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} GuildHouseBookshelf is a bookshelf.
+GuildHouseChair [chair] {"id":"GuildHouseChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} GuildHouseChair is a chair.
+GuildHouseChair2 [chair] {"id":"GuildHouseChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} GuildHouseChair2 is a chair.
 GuildHouseDoor [door landmark] {"id":"GuildHouseDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} GuildHouseDoor is a door, shut.
 GuildHouseTable [table] {"id":"GuildHouseTable","tags":["table"],"kind":"Table","movable":false} GuildHouseTable is a table.
-HandCart [furniture cart] {"id":"HandCart","tags":["furniture","cart"],"interactable":true,"interesting":1,"kind":"Cart","movable":false} HandCart is a cart.
+HandCart [cart] {"id":"HandCart","tags":["cart"],"interactable":true,"interesting":1,"kind":"Cart","movable":false} HandCart is a cart.
 HandCottage [building house landmark] {"id":"HandCottage","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} HandCottage is nothing out of the ordinary.
-HandCottageBed [furniture bed] {"id":"HandCottageBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} HandCottageBed is a bed.
-HandCottageBookshelf [chest furniture] {"id":"HandCottageBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} HandCottageBookshelf is a bookshelf.
-HandCottageChair [furniture chair] {"id":"HandCottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} HandCottageChair is a chair.
+HandCottageBed [bed] {"id":"HandCottageBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} HandCottageBed is a bed.
+HandCottageBookshelf [bookshelf] {"id":"HandCottageBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} HandCottageBookshelf is a bookshelf.
+HandCottageChair [chair] {"id":"HandCottageChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} HandCottageChair is a chair.
 HandCottageDoor [door landmark] {"id":"HandCottageDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} HandCottageDoor is a door, shut.
 HandCottageTable [table] {"id":"HandCottageTable","tags":["table"],"kind":"Table","movable":false} HandCottageTable is a table.
 Hearth [hearth fire] {"id":"Hearth","tags":["hearth","fire"],"note":"a fire burning","kind":"Hearth","movable":false} Hearth is a stone fireplace with a fire burning in it and a cauldron hung over the flames.
 HerbBeds [herb bed] {"id":"HerbBeds","tags":["herb bed"],"kind":"HerbBed","movable":false} HerbBeds is a herb bed.
 HerbCottage [building house landmark] {"id":"HerbCottage","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} HerbCottage is nothing out of the ordinary.
-HerbCottageBed [furniture bed] {"id":"HerbCottageBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} HerbCottageBed is a bed.
-HerbCottageBookshelf [chest furniture] {"id":"HerbCottageBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} HerbCottageBookshelf is a bookshelf.
-HerbCottageChair [furniture chair] {"id":"HerbCottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} HerbCottageChair is a chair.
+HerbCottageBed [bed] {"id":"HerbCottageBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} HerbCottageBed is a bed.
+HerbCottageBookshelf [bookshelf] {"id":"HerbCottageBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} HerbCottageBookshelf is a bookshelf.
+HerbCottageChair [chair] {"id":"HerbCottageChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} HerbCottageChair is a chair.
 HerbCottageDoor [door landmark] {"id":"HerbCottageDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} HerbCottageDoor is a door, shut.
 HerbCottageTable [table] {"id":"HerbCottageTable","tags":["table"],"kind":"Table","movable":false} HerbCottageTable is a table.
 HideBeam [hide beam] {"id":"HideBeam","tags":["hide beam"],"kind":"HideBeam","movable":false} HideBeam is a hide beam.
 Loom [loom] {"id":"Loom","tags":["loom"],"kind":"Loom","movable":false} Loom is a loom.
 PotterCottage [building house landmark] {"id":"PotterCottage","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} PotterCottage is nothing out of the ordinary.
 PotterCottageBarrel [barrel] {"id":"PotterCottageBarrel","tags":["barrel"],"kind":"Barrel","movable":false} PotterCottageBarrel is a barrel.
-PotterCottageBed [furniture bed] {"id":"PotterCottageBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} PotterCottageBed is a bed.
-PotterCottageBookshelf [chest furniture] {"id":"PotterCottageBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} PotterCottageBookshelf is a bookshelf.
-PotterCottageChair [furniture chair] {"id":"PotterCottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} PotterCottageChair is a chair.
+PotterCottageBed [bed] {"id":"PotterCottageBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} PotterCottageBed is a bed.
+PotterCottageBookshelf [bookshelf] {"id":"PotterCottageBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} PotterCottageBookshelf is a bookshelf.
+PotterCottageChair [chair] {"id":"PotterCottageChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} PotterCottageChair is a chair.
 PotterCottageDoor [door landmark] {"id":"PotterCottageDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} PotterCottageDoor is a door, shut.
 PotterCottageTable [table] {"id":"PotterCottageTable","tags":["table"],"kind":"Table","movable":false} PotterCottageTable is a table.
 PottersWheel [potter wheel] {"id":"PottersWheel","tags":["potter wheel"],"kind":"PotterWheel","movable":false} PottersWheel is a potter's wheel.
 RiverBanner [banner] {"id":"RiverBanner","tags":["banner"],"kind":"Banner","movable":false} RiverBanner is a blue banner with gold on it, high on its pole.
 RiverHouse [building house landmark] {"id":"RiverHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} RiverHouse is nothing out of the ordinary.
-RiverHouseArmchair [furniture chair] {"id":"RiverHouseArmchair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} RiverHouseArmchair is a chair.
-RiverHouseBed [furniture bed] {"id":"RiverHouseBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} RiverHouseBed is a bed.
-RiverHouseBookshelf [chest furniture] {"id":"RiverHouseBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} RiverHouseBookshelf is a bookshelf.
-RiverHouseChair [furniture chair] {"id":"RiverHouseChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} RiverHouseChair is a chair.
-RiverHouseChair2 [furniture chair] {"id":"RiverHouseChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} RiverHouseChair2 is a chair.
+RiverHouseArmchair [chair] {"id":"RiverHouseArmchair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} RiverHouseArmchair is a chair.
+RiverHouseBed [bed] {"id":"RiverHouseBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} RiverHouseBed is a bed.
+RiverHouseBookshelf [bookshelf] {"id":"RiverHouseBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} RiverHouseBookshelf is a bookshelf.
+RiverHouseChair [chair] {"id":"RiverHouseChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} RiverHouseChair is a chair.
+RiverHouseChair2 [chair] {"id":"RiverHouseChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} RiverHouseChair2 is a chair.
 RiverHouseDoor [door landmark] {"id":"RiverHouseDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} RiverHouseDoor is a door, shut.
 RiverHouseTable [table] {"id":"RiverHouseTable","tags":["table"],"kind":"Table","movable":false} RiverHouseTable is a table.
-RiverSeat [furniture chair] {"id":"RiverSeat","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} RiverSeat is a chair.
-RiverSeat2 [furniture chair] {"id":"RiverSeat2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} RiverSeat2 is a chair.
+RiverSeat [chair] {"id":"RiverSeat","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} RiverSeat is a chair.
+RiverSeat2 [chair] {"id":"RiverSeat2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} RiverSeat2 is a chair.
 Sawhorse [sawhorse] {"id":"Sawhorse","tags":["sawhorse"],"kind":"Sawhorse","movable":false} Sawhorse is a sawhorse.
 SawyerHouse [building house landmark] {"id":"SawyerHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} SawyerHouse is nothing out of the ordinary.
-SawyerHouseBed [furniture bed] {"id":"SawyerHouseBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} SawyerHouseBed is a bed.
-SawyerHouseBookshelf [chest furniture] {"id":"SawyerHouseBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} SawyerHouseBookshelf is a bookshelf.
-SawyerHouseChair [furniture chair] {"id":"SawyerHouseChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} SawyerHouseChair is a chair.
-SawyerHouseChair2 [furniture chair] {"id":"SawyerHouseChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} SawyerHouseChair2 is a chair.
+SawyerHouseBed [bed] {"id":"SawyerHouseBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} SawyerHouseBed is a bed.
+SawyerHouseBookshelf [bookshelf] {"id":"SawyerHouseBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} SawyerHouseBookshelf is a bookshelf.
+SawyerHouseChair [chair] {"id":"SawyerHouseChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} SawyerHouseChair is a chair.
+SawyerHouseChair2 [chair] {"id":"SawyerHouseChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} SawyerHouseChair2 is a chair.
 SawyerHouseDoor [door landmark] {"id":"SawyerHouseDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} SawyerHouseDoor is a door, shut.
 SawyerHouseTable [table] {"id":"SawyerHouseTable","tags":["table"],"kind":"Table","movable":false} SawyerHouseTable is a table.
 ShepherdCottage [building house landmark] {"id":"ShepherdCottage","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} ShepherdCottage is nothing out of the ordinary.
-ShepherdCottageBed [furniture bed] {"id":"ShepherdCottageBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} ShepherdCottageBed is a bed.
-ShepherdCottageBookshelf [chest furniture] {"id":"ShepherdCottageBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} ShepherdCottageBookshelf is a bookshelf.
-ShepherdCottageChair [furniture chair] {"id":"ShepherdCottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} ShepherdCottageChair is a chair.
+ShepherdCottageBed [bed] {"id":"ShepherdCottageBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} ShepherdCottageBed is a bed.
+ShepherdCottageBookshelf [bookshelf] {"id":"ShepherdCottageBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} ShepherdCottageBookshelf is a bookshelf.
+ShepherdCottageChair [chair] {"id":"ShepherdCottageChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} ShepherdCottageChair is a chair.
 ShepherdCottageDoor [door landmark] {"id":"ShepherdCottageDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} ShepherdCottageDoor is a door, shut.
 ShepherdCottageTable [table] {"id":"ShepherdCottageTable","tags":["table"],"kind":"Table","movable":false} ShepherdCottageTable is a table.
 Smithy [building house landmark] {"id":"Smithy","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} Smithy is nothing out of the ordinary.
-SmithyArmchair [furniture chair] {"id":"SmithyArmchair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} SmithyArmchair is a chair.
-SmithyBed [furniture bed] {"id":"SmithyBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} SmithyBed is a bed.
-SmithyBookshelf [chest furniture] {"id":"SmithyBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} SmithyBookshelf is a bookshelf.
+SmithyArmchair [chair] {"id":"SmithyArmchair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} SmithyArmchair is a chair.
+SmithyBed [bed] {"id":"SmithyBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} SmithyBed is a bed.
+SmithyBookshelf [bookshelf] {"id":"SmithyBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} SmithyBookshelf is a bookshelf.
 SmithyDoor [door landmark] {"id":"SmithyDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} SmithyDoor is a door, shut.
 StagBanner [banner] {"id":"StagBanner","tags":["banner"],"kind":"Banner","movable":false} StagBanner is a blue banner with gold on it, high on its pole.
 StagTavern [building house landmark] {"id":"StagTavern","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} StagTavern is nothing out of the ordinary.
-StagTavernBarStool [furniture chair] {"id":"StagTavernBarStool","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernBarStool is a chair.
-StagTavernBarStool2 [furniture chair] {"id":"StagTavernBarStool2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernBarStool2 is a chair.
-StagTavernBarStool3 [furniture chair] {"id":"StagTavernBarStool3","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernBarStool3 is a chair.
-StagTavernBarStool4 [furniture chair] {"id":"StagTavernBarStool4","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernBarStool4 is a chair.
+StagTavernBarStool [chair] {"id":"StagTavernBarStool","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernBarStool is a chair.
+StagTavernBarStool2 [chair] {"id":"StagTavernBarStool2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernBarStool2 is a chair.
+StagTavernBarStool3 [chair] {"id":"StagTavernBarStool3","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernBarStool3 is a chair.
+StagTavernBarStool4 [chair] {"id":"StagTavernBarStool4","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernBarStool4 is a chair.
 StagTavernBarrel [barrel] {"id":"StagTavernBarrel","tags":["barrel"],"kind":"Barrel","movable":false} StagTavernBarrel is a barrel.
-StagTavernBench [furniture chair] {"id":"StagTavernBench","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} StagTavernBench is a bench.
-StagTavernBench2 [furniture chair] {"id":"StagTavernBench2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} StagTavernBench2 is a bench.
-StagTavernChair [furniture chair] {"id":"StagTavernChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernChair is a chair.
-StagTavernChair2 [furniture chair] {"id":"StagTavernChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernChair2 is a chair.
-StagTavernChair3 [furniture chair] {"id":"StagTavernChair3","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernChair3 is a chair.
+StagTavernBench [bench] {"id":"StagTavernBench","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} StagTavernBench is a bench.
+StagTavernBench2 [bench] {"id":"StagTavernBench2","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} StagTavernBench2 is a bench.
+StagTavernChair [chair] {"id":"StagTavernChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernChair is a chair.
+StagTavernChair2 [chair] {"id":"StagTavernChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernChair2 is a chair.
+StagTavernChair3 [chair] {"id":"StagTavernChair3","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernChair3 is a chair.
 StagTavernDoor [door landmark] {"id":"StagTavernDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} StagTavernDoor is a door, shut.
-StagTavernStool [furniture chair] {"id":"StagTavernStool","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernStool is a chair.
-StagTavernStool2 [furniture chair] {"id":"StagTavernStool2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernStool2 is a chair.
-StagTavernStool3 [furniture chair] {"id":"StagTavernStool3","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernStool3 is a chair.
-StagTavernStool4 [furniture chair] {"id":"StagTavernStool4","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernStool4 is a chair.
-StagTavernStool5 [furniture chair] {"id":"StagTavernStool5","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernStool5 is a chair.
+StagTavernStool [chair] {"id":"StagTavernStool","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernStool is a chair.
+StagTavernStool2 [chair] {"id":"StagTavernStool2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernStool2 is a chair.
+StagTavernStool3 [chair] {"id":"StagTavernStool3","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernStool3 is a chair.
+StagTavernStool4 [chair] {"id":"StagTavernStool4","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernStool4 is a chair.
+StagTavernStool5 [chair] {"id":"StagTavernStool5","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} StagTavernStool5 is a chair.
 StagTavernTable [table] {"id":"StagTavernTable","tags":["table"],"kind":"Table","movable":false} StagTavernTable is a table.
 StagTavernTable2 [table] {"id":"StagTavernTable2","tags":["table"],"kind":"Table","movable":false} StagTavernTable2 is a table.
 TanVat [barrel] {"id":"TanVat","tags":["barrel"],"kind":"Barrel","movable":false} TanVat is a barrel.
 Tannery [building house landmark] {"id":"Tannery","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} Tannery is nothing out of the ordinary.
-TanneryBed [furniture bed] {"id":"TanneryBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} TanneryBed is a bed.
-TanneryBookshelf [chest furniture] {"id":"TanneryBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} TanneryBookshelf is a bookshelf.
-TanneryChair [furniture chair] {"id":"TanneryChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} TanneryChair is a chair.
-TanneryChair2 [furniture chair] {"id":"TanneryChair2","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} TanneryChair2 is a chair.
+TanneryBed [bed] {"id":"TanneryBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} TanneryBed is a bed.
+TanneryBookshelf [bookshelf] {"id":"TanneryBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} TanneryBookshelf is a bookshelf.
+TanneryChair [chair] {"id":"TanneryChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} TanneryChair is a chair.
+TanneryChair2 [chair] {"id":"TanneryChair2","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} TanneryChair2 is a chair.
 TanneryDoor [door landmark] {"id":"TanneryDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} TanneryDoor is a door, shut.
 TanneryTable [table] {"id":"TanneryTable","tags":["table"],"kind":"Table","movable":false} TanneryTable is a table.
 WashCottage [building house landmark] {"id":"WashCottage","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} WashCottage is nothing out of the ordinary.
-WashCottageBed [furniture bed] {"id":"WashCottageBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} WashCottageBed is a bed.
-WashCottageBookshelf [chest furniture] {"id":"WashCottageBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} WashCottageBookshelf is a bookshelf.
-WashCottageChair [furniture chair] {"id":"WashCottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} WashCottageChair is a chair.
+WashCottageBed [bed] {"id":"WashCottageBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} WashCottageBed is a bed.
+WashCottageBookshelf [bookshelf] {"id":"WashCottageBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} WashCottageBookshelf is a bookshelf.
+WashCottageChair [chair] {"id":"WashCottageChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} WashCottageChair is a chair.
 WashCottageDoor [door landmark] {"id":"WashCottageDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} WashCottageDoor is a door, shut.
 WashCottageTable [table] {"id":"WashCottageTable","tags":["table"],"kind":"Table","movable":false} WashCottageTable is a table.
 WashTub [wash tub] {"id":"WashTub","tags":["wash tub"],"kind":"WashTub","movable":false} WashTub is a washtub.
 WeaponRack [weapon rack] {"id":"WeaponRack","tags":["weapon rack"],"kind":"WeaponRack","movable":false} WeaponRack is a weapon rack.
 WeaverCottage [building house landmark] {"id":"WeaverCottage","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} WeaverCottage is nothing out of the ordinary.
 WeaverCottageBarrel [barrel] {"id":"WeaverCottageBarrel","tags":["barrel"],"kind":"Barrel","movable":false} WeaverCottageBarrel is a barrel.
-WeaverCottageBed [furniture bed] {"id":"WeaverCottageBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} WeaverCottageBed is a bed.
-WeaverCottageBookshelf [chest furniture] {"id":"WeaverCottageBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} WeaverCottageBookshelf is a bookshelf.
-WeaverCottageChair [furniture chair] {"id":"WeaverCottageChair","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} WeaverCottageChair is a chair.
+WeaverCottageBed [bed] {"id":"WeaverCottageBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} WeaverCottageBed is a bed.
+WeaverCottageBookshelf [bookshelf] {"id":"WeaverCottageBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} WeaverCottageBookshelf is a bookshelf.
+WeaverCottageChair [chair] {"id":"WeaverCottageChair","tags":["chair"],"interactable":true,"interesting":1,"kind":"Chair","movable":false} WeaverCottageChair is a chair.
 WeaverCottageDoor [door landmark] {"id":"WeaverCottageDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} WeaverCottageDoor is a door, shut.
 WeaverCottageTable [table] {"id":"WeaverCottageTable","tags":["table"],"kind":"Table","movable":false} WeaverCottageTable is a table.
 WestGate [door landmark] {"id":"WestGate","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"open","kind":"Door","state":{"door":"open"},"movable":false} WestGate is a door, open.
@@ -228,8 +228,8 @@ Wheelbarrow5 [wheelbarrow] {"id":"Wheelbarrow5","tags":["wheelbarrow"],"kind":"W
 Wheelbarrow6 [wheelbarrow] {"id":"Wheelbarrow6","tags":["wheelbarrow"],"kind":"Wheelbarrow","movable":false} Wheelbarrow6 is a wheelbarrow.
 Wheelbarrow7 [wheelbarrow] {"id":"Wheelbarrow7","tags":["wheelbarrow"],"kind":"Wheelbarrow","movable":false} Wheelbarrow7 is a wheelbarrow.
 WoodcutterHouse [building house landmark] {"id":"WoodcutterHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} WoodcutterHouse is nothing out of the ordinary.
-WoodcutterHouseBed [furniture bed] {"id":"WoodcutterHouseBed","tags":["furniture","bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} WoodcutterHouseBed is a bed.
-WoodcutterHouseBookshelf [chest furniture] {"id":"WoodcutterHouseBookshelf","tags":["chest","furniture"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} WoodcutterHouseBookshelf is a bookshelf.
+WoodcutterHouseBed [bed] {"id":"WoodcutterHouseBed","tags":["bed"],"interactable":true,"interesting":1,"kind":"Bed","movable":false} WoodcutterHouseBed is a bed.
+WoodcutterHouseBookshelf [bookshelf] {"id":"WoodcutterHouseBookshelf","tags":["bookshelf"],"interactable":true,"interesting":1,"kind":"Bookshelf","state":{"lid":"open"},"movable":false} WoodcutterHouseBookshelf is a bookshelf.
 WoodcutterHouseDoor [door landmark] {"id":"WoodcutterHouseDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"shut","kind":"Door","state":{"door":"shut"},"movable":false} WoodcutterHouseDoor is a door, shut.
 Woodpile [woodpile] {"id":"Woodpile","tags":["woodpile"],"kind":"Woodpile","movable":false} Woodpile is a woodpile.
 Woodpile10 [woodpile] {"id":"Woodpile10","tags":["woodpile"],"kind":"Woodpile","movable":false} Woodpile10 is a woodpile.

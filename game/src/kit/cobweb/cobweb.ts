@@ -34,7 +34,7 @@ export class Flammable extends Barrier {
 	/** An obstacle that would burn, as minds see it. */
 	public sense():Sense {
 		return {
-			tags: ['flammable', 'obstacle'],
+			tags: ['cobweb', 'flammable', 'obstacle'],
 			prominent: true,
 			interactable: true,
 			movable: false,

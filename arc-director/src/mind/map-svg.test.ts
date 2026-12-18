@@ -148,6 +148,16 @@ describe('mapSVG', () => {
 		assert.match(svg, /^\t<path id="Wall1" class="wall" d="M 4 4 L 13 4 L 13 13"\/>$/m);
 	});
 
+	it('draws a line with a width that runs straight along an axis as the rectangle it covers', () => {
+		const svg = mapSVG({ x: 0, y: 0, width: 16, height: 16 }, [], [{ name: 'Wall1', kind: 'wall', point: [12.5, 8.5], radius: 0.5, line: [[12.5, 4.5], [12.5, 12.5]], width: 1 }]);
+		assert.match(svg, /^\t<rect id="Wall1" class="wall" x="12" y="4" width="1" height="9"\/>$/m);
+	});
+
+	it('draws a line with a width that bends as its path', () => {
+		const svg = mapSVG({ x: 0, y: 0, width: 16, height: 16 }, [], [{ name: 'Wall1', kind: 'wall', point: [8.5, 8.5], radius: 0.5, line: [[4, 4], [13, 4], [13, 13]], width: 1 }]);
+		assert.match(svg, /^\t<path id="Wall1" class="wall" d="M 4 4 L 13 4 L 13 13"\/>$/m);
+	});
+
 	it('closes a line that ends where it began with Z', () => {
 		const svg = mapSVG({ x: 0, y: 0, width: 16, height: 16 }, [], [{ name: 'Pen', kind: 'fence', point: [3, 3], radius: 0.5, line: [[1, 1], [5, 1], [5, 5], [1, 1]] }]);
 		assert.match(svg, /<path id="Pen" class="fence" d="M 1 1 L 5 1 L 5 5 Z"\/>/);

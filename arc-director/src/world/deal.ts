@@ -72,7 +72,7 @@ function refusal<TEntity>(director:ArcDirector<TEntity>, moves:readonly Transfer
 	checkKind(moves[at]);
 	const deal = new Deal(moves, at, dryRun);
 	for (const feature of internalsOf(director).features) {
-		const reason = feature.refusesTransfer(moves[at], deal as Deal<unknown>);
+		const reason = feature.refusesTransfer(moves[at], deal);
 		if (reason) {
 			return reason;
 		}

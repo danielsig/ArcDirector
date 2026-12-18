@@ -217,7 +217,7 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 		const looked = this._options.look(body, only, viewer);
 		// A gamemaster sees through every wall, and all around; from its vantage's body, as itself.
 		const gamemaster = viewer instanceof Gamemaster ? viewer : this.director.gamemaster(looked.self.id);
-		const snap = gamemaster && looked.self.id !== gamemaster.id ? { ...looked, self: { ...looked.self, id: gamemaster.id } } : looked;
+		const snap = gamemaster && looked.self.id !== gamemaster.id ? { ...looked, self: { ...looked.self, id: gamemaster.id, from: looked.self.id } } : looked;
 		const isBodiless = !!gamemaster;
 		const { rows: noticed, unnoticed } = only === undefined ? this.attend(gamemaster ? undefined : body, snap) : { rows: snap.objects, unnoticed: new Set<string>() };
 		const own = only === undefined ? [] : snap.objects.filter((o) => o.id === only);

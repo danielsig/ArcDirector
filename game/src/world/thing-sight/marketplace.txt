@@ -8,7 +8,7 @@ CutlerStall [] {"id":"CutlerStall","tags":[]} CutlerStall is nothing out of the 
 EastGate [door landmark] {"id":"EastGate","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"open","kind":"Door","state":{"door":"open"},"movable":false} EastGate is a door, open.
 PotterStall [] {"id":"PotterStall","tags":[]} PotterStall is nothing out of the ordinary.
 SushiStall [] {"id":"SushiStall","tags":[]} SushiStall is nothing out of the ordinary.
-SushiStallBench [furniture chair] {"id":"SushiStallBench","tags":["furniture","chair"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} SushiStallBench is a bench.
+SushiStallBench [bench] {"id":"SushiStallBench","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} SushiStallBench is a bench.
 ToyCounter [] {"id":"ToyCounter","tags":[]} ToyCounter is nothing out of the ordinary.
 ToyShop [building house landmark] {"id":"ToyShop","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} ToyShop is nothing out of the ordinary.
 ToyShopDoor [door landmark] {"id":"ToyShopDoor","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"open","kind":"Door","state":{"door":"open"},"movable":false} ToyShopDoor is a door, open.

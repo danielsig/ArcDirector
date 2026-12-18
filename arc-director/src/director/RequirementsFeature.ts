@@ -120,7 +120,7 @@ export class RequirementsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** An item a rule is on, passing to a character who does not meet it: that rule's reason. */
-	public override refusesTransfer({ thing, itemID, to }:Transfer<unknown>):NamingText | undefined {
+	public override refusesTransfer({ thing, itemID, to }:Transfer<TEntity>):NamingText | undefined {
 		const taker = this.characterAt(to);
 		const rule = taker && this.all().find((r):r is ItemRequirement => !isOnVerb(r) && (r.item === thing || r.item === itemID) && !this.director.isMet(taker.id, r.condition));
 		return rule && this.reasonOf(rule);
