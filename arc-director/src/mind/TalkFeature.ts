@@ -68,8 +68,14 @@ function gistOf(text:string):Set<string> {
 		.map((w) => w.slice(0, 5)));
 }
 
-/** What a mind's voice said lately with who heard each clearly, whom its running arc asked something of, and the `verb id` pairs it found no way for. */
-type Spoken = { said:{ gist:Set<string>; text:string; heard:Set<string> }[]; replyTo:string[]; noWay:Set<string> };
+/** A line a mind's voice said, with who heard it clearly. */
+type SaidLine = { gist:Set<string>; text:string; heard:Set<string> };
+
+/**
+ * What a mind's voice said lately, and those lines said before its thought under way began (a reply's lines run as it is
+ * written), whom its running arc asked something of, and the `verb id` pairs it found no way for.
+ */
+type Spoken = { said:SaidLine[]; saidBefore:SaidLine[]; replyTo:string[]; noWay:Set<string> };
 
 /** `text` as `mind` reads it, in its own names. */
 function shown(mind:Pick<Mind<unknown>, 'nameOf'>, text:NamingText):string {
@@ -710,10 +716,12 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/** Its last verb found no way: the same verb toward the same one is refused while the way stays blocked. */
 	public override promptPart(mind:Mind<TEntity>):undefined {
+		const spoken = this.spoken(mind);
 		const { verb, unreachable } = mind.lastResult ?? {};
 		if (verb && unreachable) {
-			this.spoken(mind).noWay.add(`${verb} ${unreachable}`);
+			spoken.noWay.add(`${verb} ${unreachable}`);
 		}
+		spoken.saidBefore = spoken.said;
 		return undefined;
 	}
 
@@ -726,20 +734,22 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (again !== undefined) {
 			return { reason: again, hint: blockedAgainHint(again, format) };
 		}
-		const echo = arcSteps(arc).find((step) => step.verb === 'say' && !groupTargets(step, mind.voice.verbs) && this.echoHandling(mind, step) === EchoHandling.Repair);
+		const echo = arcSteps(arc).find((step) => step.verb === 'say' && !groupTargets(step, mind.voice.verbs)
+			// Against the lines said before this thought only: the reply's own lines have run as it was written.
+			&& this.echoHandling(mind, step, this.spoken(mind).saidBefore) === EchoHandling.Repair);
 		return echo ? { reason: ECHO, hint: echoHint(ECHO, format) } : undefined;
 	}
 
 	/**
 	 * How `step`, a `say` of `mind`'s voice, is handled as an echo ({@link EchoHandling}): a line whose content words
-	 * mostly repeat one that everyone it is meant for (the addressees, or everyone in earshot) heard clearly. None when it
-	 * is no echo: telling someone new or adding something is no repeat.
+	 * mostly repeat one of `lines` that everyone it is meant for (the addressees, or everyone in earshot) heard clearly. None
+	 * when it is no echo: telling someone new or adding something is no repeat.
 	 */
-	private echoHandling(mind:Mind<TEntity>, step:Step):EchoHandling | undefined {
+	private echoHandling(mind:Mind<TEntity>, step:Step, lines:readonly SaidLine[]):EchoHandling | undefined {
 		const text = String(step.args.text ?? '').trim();
 		const gist = gistOf(text);
 		const meantFor = gist.size >= REPEAT_MIN_WORDS ? [sayToOf(step.args) ?? this.nearby(mind.thinkThread())].flat() : [];
-		const isEcho = meantFor.length > 0 && this.spoken(mind).said.some((line) => [...gist].filter((w) => line.gist.has(w)).length / gist.size >= REPEAT_OVERLAP
+		const isEcho = meantFor.length > 0 && lines.some((line) => [...gist].filter((w) => line.gist.has(w)).length / gist.size >= REPEAT_OVERLAP
 			&& meantFor.every((id) => line.heard.has(id)));
 		const rule = this.config.echoes;
 		return !isEcho ? undefined : typeof rule === 'function' ? rule(mind.thinkThread(), text) : rule;
@@ -752,7 +762,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	public async speak(runner:ArcRunner<TEntity>, step:Step):Promise<SayResult> {
 		const mind = runner.isVoice ? runner.mind! : undefined;
 		const text = String(step.args.text ?? '').trim();
-		const handling = mind && this.echoHandling(mind, step);
+		const handling = mind && this.echoHandling(mind, step, this.spoken(mind).said);
 		if (handling !== undefined) {
 			return { status: handling === EchoHandling.Skip ? 'ok' : 'failed', verb: 'say', reason: `${ECHO}. Act on it, or say something new` };
 		}
@@ -903,7 +913,7 @@ ${id}`;
 	}
 
 	private spoken(mind:Mind<TEntity>):Spoken {
-		const spoken = this._minds.get(mind) ?? { said: [], replyTo: [], noWay: new Set<string>() };
+		const spoken = this._minds.get(mind) ?? { said: [], saidBefore: [], replyTo: [], noWay: new Set<string>() };
 		this._minds.set(mind, spoken);
 		return spoken;
 	}

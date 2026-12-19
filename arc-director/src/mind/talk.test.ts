@@ -525,17 +525,25 @@ describe('withTalk onHeard', () => {
 });
 
 describe('TalkFeature echoes', () => {
-	/** Keeper's two thoughts, a line and then that line reworded, to Forager, who hears every word; what was said, and what Keeper was asked. */
-	async function play(echoes?:EchoHandling):Promise<{ spoken:string[]; asked:string[] }> {
+	/** A line, then that line reworded, then something new. */
+	const REWORDED = ['say(text="Lowering the bridge requires ten gold.")', 'say(text="As I said, lowering the bridge requires ten gold.")', 'say(text="Pay me first, then.")'];
+
+	/** Keeper's two thoughts, `replies` streamed in turn (the last again once they run out), to Forager, who hears every word; what was said, and what Keeper was asked. */
+	async function play(replies:string[], echoes?:EchoHandling):Promise<{ spoken:string[]; asked:string[] }> {
 		const spoken:string[] = [];
 		const asked:string[] = [];
-		const replies = ['Lowering the bridge requires ten gold.', 'As I said, lowering the bridge requires ten gold.', 'Pay me first, then.'];
 		const director = new ArcDirector<{ id:string }>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ think: Infinity })
-			.addFake({ chat: (req) => {
+			.addFake({ chat: async (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
-				return { content: `say(text="${replies[Math.min(asked.length, replies.length) - 1]}")`, toolCalls: [] };
+				const content = replies[Math.min(asked.length, replies.length) - 1];
+				// Streamed a line at a time, as a model writes, so a line runs while the rest is still written.
+				for (const piece of content.split(/(?<=\n)/)) {
+					req.onDelta?.({ content: piece });
+					await sleep(40);
+				}
+				return { content, toolCalls: [] };
 			} })
 			.withMind({ arcFormat: 'text', repairRetries: 1 })
 			.withVerbs((v) => v.addStock())
@@ -560,13 +568,19 @@ describe('TalkFeature echoes', () => {
 	}
 
 	it('sends a line everyone it is for already heard back for repair, and says what replaces it', async () => {
-		const { spoken, asked } = await play();
+		const { spoken, asked } = await play(REWORDED);
 		assert.deepEqual(spoken, ['Lowering the bridge requires ten gold.', 'Pay me first, then.']);
 		assert.match(asked[2]!, /^not said again: they already heard you say that\. That say did not happen\./);
 	});
 
+	it('takes no line its reply already said as it was written for an echo of itself', async () => {
+		const { spoken, asked } = await play(['say(text="The toll is thirty gold, traveler.")\nwait(seconds=1)', 'say(text="Please, do not hurt me!")']);
+		assert.ok(asked.every((text) => !/not said again/.test(text)), 'no reply was sent back');
+		assert.deepEqual(spoken.slice(0, 2), ['The toll is thirty gold, traveler.', 'Please, do not hurt me!']);
+	});
+
 	it('leaves such a line unsaid but its step standing with EchoHandling.Skip', async () => {
-		const { spoken, asked } = await play(EchoHandling.Skip);
+		const { spoken, asked } = await play(REWORDED, EchoHandling.Skip);
 		assert.deepEqual(spoken.slice(0, 1), ['Lowering the bridge requires ten gold.']);
 		assert.ok(!spoken.includes('As I said, lowering the bridge requires ten gold.'));
 		assert.ok(asked.every((text) => !/failed as soon as it ran/.test(text)), 'no repair');
