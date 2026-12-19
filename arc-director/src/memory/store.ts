@@ -306,7 +306,7 @@ function stabilityOf(record:MemoryRecord):number {
 /**
  * How likely `record` is to come back at `now`, 0 to 1, for a holder that forgets at `forgetfulness` (time passes that
  * many times as fast for it): 90% at its {@link MemoryRecord.stability} days since its last use, falling ever more
- * slowly after; always for a pinned one. Below {@link FORGOTTEN} it is forgotten at its holder's next
+ * slowly after; always for a pinned one, and for what was always so until it is used. Below {@link FORGOTTEN} it is forgotten at its holder's next
  * {@link MemoryStore.forgetFaded}.
  */
 export function recallChance(record:MemoryRecord, now:number, forgetfulness = FORGETFULNESS):number {
@@ -314,7 +314,10 @@ export function recallChance(record:MemoryRecord, now:number, forgetfulness = FO
 		return 1;
 	}
 	const stability = stabilityOf(record);
-	return stability > 0 ? (1 + CURVE * Math.max(0, now - lastUse(record)) * forgetfulness / DAY / stability) ** DECAY : 0;
+	const since = now - lastUse(record);
+	// What was always so (`timestamp: -Infinity`, which a save keeps as the most negative number) has faded none until it is used.
+	const elapsed = since < Number.MAX_VALUE ? Math.max(0, since) : 0;
+	return stability > 0 ? (1 + CURVE * elapsed * forgetfulness / DAY / stability) ** DECAY : 0;
 }
 
 /**

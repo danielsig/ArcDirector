@@ -193,6 +193,13 @@ describe('MemoryStore', () => {
 		assert.equal(at({}, 900, 0), 1);
 	});
 
+	it('has a backstory, which was always so, faded none until it is used, saved or not, and fade from its use', () => {
+		const at = (draft:Partial<MemoryRecord>, days:number):number => recallChance({ ...new MemoryStore('Me').add({ text: 'x', timestamp: 0 }), ...draft }, days * MEMORY_DAY);
+		assert.equal(at({ timestamp: -Infinity }, 900), 1);
+		assert.equal(at({ timestamp: -Number.MAX_VALUE }, 900), 1, 'as a save keeps it');
+		near(at({ timestamp: -Infinity, usedAt: 0 }, 1), 0.9, 'a day after its use');
+	});
+
 	it('makes a used memory last longer, the more so the further it had faded, next to nothing when used again at once', () => {
 		const store = new MemoryStore('Me');
 		const salt = store.add({ text: 'Runa asked me to fetch salt.', timestamp: 0 });
