@@ -26,6 +26,7 @@ import {
 	isNamed,
 	EchoHandling,
 	SAY_TONES,
+	secondsToSay,
 	listenerNames,
 	saidBy,
 	saysLine,
@@ -110,6 +111,13 @@ export type TalkOptions = TalkSense & Partial<TalkConfig> & {
 	 * `that voice` / `that figure`. A game says it its own way (`the woman in red`), or in another language.
 	 */
 	labelAloud?:(label:SpokenLabel)=>string;
+	/**
+	 * The seconds a line takes to say, or a promise of them for a voice that knows only once it is made (speech
+	 * synthesis): its `say` step lasts that long from then, in game time, so what follows it waits for the voice and a
+	 * stopped arc cuts it short. Everyone in earshot hears the line as it is said. Default {@link secondsToSay}, from its
+	 * syllables; `() => 0` ends the step as the line is said.
+	 */
+	lasts?:(utterance:SpeechUtterance)=>number | Promise<number>;
 };
 
 /** What talk's constructor hands the library besides a feature's own. */
@@ -143,6 +151,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _onSpoke:((utterance:SpeechUtterance)=>void)[] = [];
 	private readonly _onHeard:NonNullable<TalkOptions['onHeard']>[] = [];
 	private _labelAloud:NonNullable<TalkOptions['labelAloud']> = labelAloud;
+	private _lasts:NonNullable<TalkOptions['lasts']> = (utterance) => secondsToSay(utterance.text);
 	private readonly _tones = new Map<string, SayToneDef>(Object.entries(SAY_TONES));
 	public readonly config:TalkConfig = { ...DEFAULT_TALK_CONFIG };
 
@@ -165,8 +174,9 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** Talk through this sense from now on; the config it names is set, its tones added, and its listener added once. */
-	public configure({ onSpoke, onHeard, tones, labelAloud, ...options }:TalkOptions):this {
+	public configure({ onSpoke, onHeard, tones, labelAloud, lasts, ...options }:TalkOptions):this {
 		this._labelAloud = labelAloud ?? this._labelAloud;
+		this._lasts = lasts ?? this._lasts;
 		const config = Object.keys(DEFAULT_TALK_CONFIG);
 		// A second call adds to the first, as every `with*` does: `withTalk({ onSpoke })` keeps the range given before.
 		this._sense = { ...this._sense, ...pickBy(options, (value, key) => !config.includes(key) && value !== undefined) } as TalkSense;
@@ -497,7 +507,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 			const said = targets.length > 0 ? `to ${names(targets)}` : clearly.length > 0 ? `heard by ${names(clearly)}` : 'no one made out the words';
 			return muffled.length > 0 ? `${said}; too far for ${names(muffled)} to make out the words: get closer` : said;
 		};
-		return { status: 'ok', verb: 'say', reason, heard: clearly, to: targets };
+		return { status: 'ok', verb: 'say', reason, heard: clearly, to: targets, lasts: this._lasts(utterance) };
 	}
 
 	/**
@@ -766,8 +776,12 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (handling !== undefined) {
 			return { status: handling === EchoHandling.Skip ? 'ok' : 'failed', verb: 'say', reason: `${ECHO}. Act on it, or say something new` };
 		}
-		const result = await runner.speak(step);
-		if (mind && result.status === 'ok' && text) {
+		const said = await runner.speak(step);
+		// The step lasts as long as the line takes to say; stopped meanwhile, the line was still said.
+		const seconds = said.status === 'ok' ? await said.lasts : undefined;
+		const voiced = seconds ? await runner.execute?.({ verb: 'wait', args: { seconds } }, runner.body) : undefined;
+		const result:SayResult = { ...said, ...seconds === undefined ? {} : { lasts: seconds }, ...voiced && voiced.status !== 'ok' ? { status: voiced.status } : {} };
+		if (mind && said.status === 'ok' && text) {
 			const spoken = this.spoken(mind);
 			spoken.said = [...spoken.said, { gist: gistOf(text), text, heard: new Set(result.heard ?? []) }].slice(-SAID_CAP);
 			const as = typeof step.args.as === 'string' ? step.args.as : undefined;

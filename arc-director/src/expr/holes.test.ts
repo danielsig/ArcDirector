@@ -44,7 +44,7 @@ describe('holes in quoted text', () => {
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say', 'wait'] })
 			.withWorld({ find: (id) => ({ id }), getThings: () => ['Bram', 'Wolf1', 'Wolf2'], getTags: (body) => (body.id.startsWith('Wolf') ? ['Wolf', 'character'] : ['character']) })
-			.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bram'].filter((o) => o !== id), onSpoke: (u) => spoken.push(u) })
+			.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bram'].filter((o) => o !== id), onSpoke: (u) => spoken.push(u), lasts: () => 0 })
 			.addCharacter('Ann', { mind: {} })
 			.addCharacter('Bram', { mind: {} })
 			.connect();

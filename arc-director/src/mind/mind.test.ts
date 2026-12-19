@@ -1478,7 +1478,7 @@ describe('Agent', () => {
 			identity: { role: 'keeper' },
 			provider: new FakeProvider(() => ({ content: arcs[n++], toolCalls: [] })),
 			execute: async (step) => {
-				if (step.verb === 'wait') {
+				if (step.verb === 'wait' && step.args.reply !== undefined) {
 					waits.push(arcs[n - 1] ?? '');
 				}
 				return { status: 'ok', verb: step.verb };

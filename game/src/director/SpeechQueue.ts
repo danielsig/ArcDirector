@@ -1,4 +1,5 @@
 import { Speaker, distanceXZ, type GameObject } from '@arc-director/kindling';
+import { secondsToSay } from 'arc-director';
 import { clamp } from 'arc-director/utils';
 import { SpeechBubble } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
@@ -7,8 +8,7 @@ import { HEAR_RANGE } from './talk-attend';
 
 /** A breath between one speaker finishing and the next one in earshot starting. */
 const TURN_GAP = 0.25;
-/** Bubbles stay up as long as the text takes to read, within these bounds (seconds). */
-const READ_CHARS_PER_SECOND = 16;
+/** A line is spoken as long as it takes to say, within these bounds (seconds). */
 const MIN_SECONDS = 1;
 const MAX_SECONDS = 8;
 /** A bubble stays up this many times as long as its line takes to say, so it can still be read once the voice is done. */
@@ -60,8 +60,13 @@ export class SpeechQueue {
 		this._waiting.push(...held);
 	}
 
+	/** The seconds `text` is spoken for: its voice, and the `say` step that says it (`withTalk({ lasts })`). */
+	public static secondsFor(text:string):number {
+		return clamp(secondsToSay(text), MIN_SECONDS, MAX_SECONDS);
+	}
+
 	private start({ go, text }:Line, now:number):void {
-		const seconds = clamp(text.length / READ_CHARS_PER_SECOND, MIN_SECONDS, MAX_SECONDS);
+		const seconds = SpeechQueue.secondsFor(text);
 		const bubble = go.getOrAddComponent(SpeechBubble);
 		bubble.text = text;
 		bubble.timestamp = now;

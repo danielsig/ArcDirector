@@ -1,4 +1,5 @@
 import { sameWords } from '../text.js';
+import { sumBy } from '../utils/collections.js';
 import type { ArcResult } from '../arc/arc-types.js';
 import type { Feeling } from '../character/feeling.js';
 import { SPEAKING, type Sound } from '../perception/hearing.js';
@@ -160,8 +161,26 @@ export type SpeechUtterance = {
 	feeling?:Feeling;
 };
 
-/** A `say` result. `heard`: who heard it clearly; `to`: whom it was said to, as written or as talk addressed it. */
-export type SayResult = ArcResult & { heard?:string[]; to?:string[] };
+/**
+ * A `say` result. `heard`: who heard it clearly; `to`: whom it was said to, as written or as talk addressed it;
+ * `lasts`: the seconds its line takes to say (`TalkOptions.lasts`), a promise of them while its voice is made, and the
+ * seconds once its step has waited them.
+ */
+export type SayResult = ArcResult & { heard?:string[]; to?:string[]; lasts?:number | Promise<number> };
+
+/** Syllables said a second, at an unhurried speaking pace. */
+const SYLLABLES_PER_SECOND = 4;
+/** A run of vowels, in the Latin letters most languages write with: about one syllable. */
+const VOWELS = /[aeiouyàáâãäåæèéêëìíîïòóôõöøœùúûüý]+/giu;
+
+/**
+ * The seconds `text` takes to say aloud: its syllables at an unhurried pace, each run of vowels in a word one syllable,
+ * and each letter of a word with none (`Hmm`, a script written without them) one. `withTalk`'s default `lasts`.
+ */
+export function secondsToSay(text:string):number {
+	const syllables = sumBy(text.split(/[^\p{L}\p{N}'’]+/u), (word) => word.match(VOWELS)?.length ?? word.length);
+	return syllables / SYLLABLES_PER_SECOND;
+}
 
 export type Muffled = { speakerID:string; spoken:string; said:TextWithIDs; targets:string[]; until:number; as?:SayTone; feeling?:Feeling };
 

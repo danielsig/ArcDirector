@@ -41,7 +41,7 @@ describe('scene play', () => {
 		};
 		/** How much `arc` took off the Dummy. */
 		const dealt = async (arc:string):Promise<number> => (await playScenario(squad, scripted(arc), { judge: (w) => 1000 - w.hp('Dummy')! })).judged;
-		const idle = await dealt('say(text=Ready.)');
+		const idle = await dealt('remember(content=Ready)');
 		assert.equal(idle, 40, 'the commander and its unit each strike back every second on their own');
 		assert.equal(await dealt('command(who=units, arc=fire(target=Dummy)) ; fire(target=Dummy)'), idle, 'commanded, as often');
 		const fled = await reached(

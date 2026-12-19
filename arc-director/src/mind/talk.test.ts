@@ -12,7 +12,7 @@ import { OPEN_WORLD } from '../testing/open-world.js';
 import { soloCharacter } from '../testing/solo.js';
 import { Axes } from '../world/axes.js';
 import { TalkFeature } from './TalkFeature.js';
-import { EchoHandling, TalkInstructions } from './talk.js';
+import { EchoHandling, secondsToSay, TalkInstructions, type SpeechUtterance } from './talk.js';
 import { sleep } from '../turn.js';
 
 /** A character listening through `talk`, whose mind never thinks: what it was told, as its mind reads it. */
@@ -584,6 +584,65 @@ describe('TalkFeature echoes', () => {
 		assert.deepEqual(spoken.slice(0, 1), ['Lowering the bridge requires ten gold.']);
 		assert.ok(!spoken.includes('As I said, lowering the bridge requires ten gold.'));
 		assert.ok(asked.every((text) => !/failed as soon as it ran/.test(text)), 'no repair');
+	});
+});
+
+describe('speech pacing', () => {
+	it('takes about a quarter second a syllable, counting runs of vowels, or letters in a word with none', () => {
+		assert.equal(secondsToSay('Duke Heinrich\'s toll is thirty silver, sir!'), 11 / 4);
+		assert.equal(secondsToSay('Hmm.'), 3 / 4);
+		assert.equal(secondsToSay('Þú átt að bíða hér.'), 6 / 4);
+	});
+
+	/** When Keeper's `wave` after its line ran, in game time, with talk's `lasts`, and what `lasts` was handed. */
+	async function waveAfter(lasts?:(utterance:SpeechUtterance)=>number | Promise<number>):Promise<{ at:number | undefined; lines:string[] }> {
+		let at:number | undefined;
+		const lines:string[] = [];
+		const director = new ArcDirector<{ id:string }>()
+			.withPriorityMindQueue({ processInterval: 0 })
+			.withIntervals({ think: Infinity })
+			.addFake({ chat: () => ({ content: 'say(text="Pay the toll first.")\nwave()', toolCalls: [] }) })
+			.withMind({ arcFormat: 'text' })
+			.withVerbs((v) => v.addStock().add('wave', { args: {} }))
+			.withDefaultKit({ verbs: ['say', 'wait', 'wave'] })
+			.onVerb((call) => {
+				at ??= call.verb === 'wave' ? director.time : undefined;
+				return { status: 'ok', verb: call.verb };
+			})
+			.withWorld({ find: (id) => ({ id }) })
+			.withTalk({ inRange: () => true, others: (id) => ['Keeper', 'Forager'].filter((o) => o !== id), ...lasts ? { lasts: (utterance) => {
+				lines.push(utterance.text);
+				return lasts(utterance);
+			} } : {} })
+			.addCharacter('Keeper', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
+			.addCharacter('Forager');
+		await director.connect();
+		director.queue!.enqueueMajor('Keeper');
+		for (let t = 0; t < 40 && at === undefined; t++) {
+			director.tick(0.25);
+			await sleep(10);
+		}
+		director.dispose();
+		return { at, lines };
+	}
+
+	it('lasts as long as its line takes to say, so the step after it waits for the voice', async () => {
+		const { at } = await waveAfter();
+		assert.ok(at !== undefined && at >= secondsToSay('Pay the toll first.'), `waved at ${at}`);
+	});
+
+	it('waits out the seconds a voice answers once it is made', async () => {
+		const { at, lines } = await waveAfter(async () => {
+			await sleep(30);
+			return 3;
+		});
+		assert.deepEqual(lines, ['Pay the toll first.']);
+		assert.ok(at !== undefined && at >= 3, `waved at ${at}`);
+	});
+
+	it('ends as the line is said with lasts of 0', async () => {
+		const { at } = await waveAfter(() => 0);
+		assert.ok(at !== undefined && at < secondsToSay('Pay the toll first.'), `waved at ${at}`);
 	});
 });
 

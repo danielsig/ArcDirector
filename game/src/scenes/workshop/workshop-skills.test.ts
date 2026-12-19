@@ -53,7 +53,7 @@ async function workshop(vantage?:string, land?:LandSurveyOptions):Promise<{ dire
 		.withDials()
 		.withItemBehaviors({}, craft)
 		.withSkills((s) => Object.entries(WORKSHOP_SKILLS).reduce((skills, [name, skill]) => skills.add(name, skill), s))
-		.withTalk({ inRange: (a, b) => inTalkRange(world, a, b), others: (id) => talkOthers(world, id), onSpoke: (utterance) => onSpoke(host, utterance) })
+		.withTalk({ inRange: (a, b) => inTalkRange(world, a, b), others: (id) => talkOthers(world, id), onSpoke: (utterance) => onSpoke(host, utterance), lasts: () => 0 })
 		.addCharacter('Player', {})
 		.addGamemaster('Gamemaster', vantage ? { vantage } : {});
 	Object.assign(host, { arc: director });

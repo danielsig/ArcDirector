@@ -34,7 +34,7 @@ async function glen(spec:Partial<GamemasterSpec<string>> = {}, opts:{ calls?:Run
 		.withDefaultKit({ verbs: ['go_to', 'say', 'wait', 'set_identity'] })
 		// The glen holds its characters and its gamemaster and nothing else, so any other word is text.
 		.withWorld({ find: (id) => ((director.character(id) ?? director.gamemaster(id)) ? id : undefined) })
-		.withTalk({ inRange: opts.inRange ?? (() => false), others: (id) => CHARACTERS.filter((o) => o !== id) })
+		.withTalk({ inRange: opts.inRange ?? (() => false), others: (id) => CHARACTERS.filter((o) => o !== id), lasts: () => 0 })
 		.onVerb((call) => {
 			opts.calls?.push(call);
 			return { status: 'ok', verb: call.verb };

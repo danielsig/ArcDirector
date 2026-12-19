@@ -229,6 +229,8 @@ export class GameHost {
 				names: (id) => talkNames(this, id),
 				face: (who, toward) => talkFace(this.world, who, toward),
 				onSpoke: (utterance) => onSpoke(this, utterance),
+				// A line is voiced over its speaker's head; one with no body (a gamemaster's) is only written, and takes no time.
+				lasts: (utterance) => (findObject(this.world, utterance.speakerID) ? SpeechQueue.secondsFor(utterance.text) : 0),
 				rehear: SPEECH_LIFE,
 				// The no-parrot refusal is written for a model, so neither the player nor a routine, which no model writes, is
 				// ever shown it: both may repeat.

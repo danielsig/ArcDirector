@@ -21,7 +21,7 @@ async function workshop(asked:string[], cutoff?:number):Promise<ArcDirector<Body
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withDefaultKit({ verbs: ['say', 'wait'] })
 		.withWorld({ find: (id) => ({ id }) })
-		.withTalk({ inRange: () => false, others: (id) => ['Player', 'Gamemaster'].filter((o) => o !== id) })
+		.withTalk({ inRange: () => false, others: (id) => ['Player', 'Gamemaster'].filter((o) => o !== id), lasts: () => 0 })
 		.withSkills((s) => s
 			.add('castle', { help: 'a walled castle', when: ['fort', 'stronghold'], text: 'A ring of walls round a yard.', example: 'say("Walls first")' })
 			.add('army', { help: 'soldiers in ranks', when: ['soldiers'], text: 'Spawn them in a block.' })

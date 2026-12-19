@@ -2091,6 +2091,7 @@ describe('hearing', () => {
 		const talk = new TalkFeature<Body>({
 			inRange: (a, b) => Math.abs((at[a] ?? 1e9) - (at[b] ?? -1e9)) <= 2,
 			others: (speaker) => Object.keys(at).filter((id) => id !== speaker),
+			lasts: () => 0,
 		});
 		const director = await new ArcDirector<Body>()
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }) })
@@ -2176,6 +2177,7 @@ describe('what each character knows', () => {
 			inRange: (a, b) => near.includes(`${a}|${b}`) || near.includes(`${b}|${a}`),
 			others: (speaker) => ['Joe', 'Ann', 'Bob', 'Dee'].filter((id) => id !== speaker),
 			heardAs: (speaker, hearer) => (muffled.includes(`${speaker}|${hearer}`) ? 'muffled' : 'words'),
+			lasts: () => 0,
 		});
 		const director = await new ArcDirector<Body>()
 			.addFake({ chat: (req) => {
