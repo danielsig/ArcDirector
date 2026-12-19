@@ -143,6 +143,7 @@ export { SIGHT_RELEVANCE, SightReason, type SightNear } from './perception/relev
 export { HearingFeature, type HearingOptions } from './perception/HearingFeature.js';
 export { MapFeature } from './mind/MapFeature.js';
 export { ScreenshotFeature, type ScreenshotAsk, type ScreenshotOptions, type ScreenshotView } from './mind/ScreenshotFeature.js';
+export { SvgPerceptionFeature, type SvgPerception, type SvgPerceptionOptions } from './mind/SvgPerceptionFeature.js';
 export { RTSFeature } from './rts/RTSFeature.js';
 export { KnowledgeFeature, DEFAULT_MENTION_CAP, type KnowledgeOptions } from './mind/KnowledgeFeature.js';
 export { SkillsFeature, type Skill } from './mind/SkillsFeature.js';
