@@ -504,7 +504,7 @@ function unit(townsman:Townsman):SceneCharacter {
 export const TOWNSFOLK_CHARACTERS:SceneCharacters = TOWNSFOLK.map(unit);
 
 /** The verbs of everyone in town: no laws of their own, which the scene's and the gamemaster's are. */
-export const TOWN_VERBS = [...GAME_VERBS.filter((verb) => verb !== 'law' && verb !== 'unlaw'), 'offer', 'sit', 'sleep', 'open', 'close', 'read', 'make', 'fish'];
+export const TOWN_VERBS = [...GAME_VERBS.filter((verb) => verb !== 'law' && verb !== 'unlaw'), 'offer', 'sit', 'sleep', 'open', 'close', 'read', 'make', 'fish', 'operate'];
 
 /** What a collective orders its people with. No formations: townsfolk do not march. */
 const ORDERS = STOCK_COLLECTIVE_VERBS.filter((verb) => !(STOCK_FORMATION_VERBS as readonly string[]).includes(verb));

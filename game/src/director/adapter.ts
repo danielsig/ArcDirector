@@ -162,6 +162,10 @@ export class GameHost {
 		world.canSeeInventoryOf = (viewer, holder) => !!this.arc?.getWorldVerbs()?.canSeeInventoryOf(idOf(viewer), idOf(holder));
 		world.itemStateNow = (defID, state) => this.arc?.getItemBehaviors()?.stateNow(itemID(getDef(defID)), state) ?? state ?? {};
 		world.questsOn = (id) => this.arc?.getQuests()?.postedOn(id) ?? [];
+		world.controlsOn = (id) => {
+			const controls = this.arc?.getControls();
+			return (controls?.getPanel(id) ?? []).map((row) => (row.kind === 'slider' ? { kind: 'slider', name: row.name, min: row.min, max: row.max, value: controls!.getValue(id, row.name)! } : row.kind === 'button' ? { kind: 'button', name: row.name } : row));
+		};
 		world.reportStep = (character, verb, args) => this.arc?.reportStep(idOf(character), { verb, args: { ...args } });
 		world.enact = async (arc) => {
 			const result = await this.enactPlayer(arc);
@@ -186,6 +190,7 @@ export class GameHost {
 		director.models.withDefaultSystemOne(defaultSystemOne(prefs().systemOne));
 		director
 			.addRegions(roomRegions(this.scene.rooms ?? []))
+			.withControls()
 			// Events, watches and an arc's end wake a mind; a rethink only one whose program has little impact (`rethinkingThreshold`: idle, following, waiting).
 			.withMind({ currency: 'gold', rethinkInterval: 30 })
 			.withPriorityMindQueue({

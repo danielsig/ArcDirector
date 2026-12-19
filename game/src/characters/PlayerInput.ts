@@ -229,6 +229,9 @@ export class PlayerInput extends Component {
 		else if (aimed?.getComponent(Door)) {
 			world.setMessage(interactDoor(this.gameObject, aimed));
 		}
+		else if (aimed && world.controlsOn(idOf(aimed)).length > 0) {
+			world.openControls(idOf(aimed));
+		}
 		else if (aimed?.getComponent(Furniture)) {
 			this.restOn(aimed);
 		}

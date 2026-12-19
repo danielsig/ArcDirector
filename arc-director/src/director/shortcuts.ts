@@ -34,6 +34,7 @@ import { withWorldbuilding, WorldbuildingFeature } from '../world/WorldbuildingF
 import { withDials, DialsFeature } from '../world/DialsFeature.js';
 import { withItemBehaviors, ItemBehaviorsFeature } from '../world/ItemBehaviorsFeature.js';
 import { withRecipes, RecipesFeature } from '../world/RecipesFeature.js';
+import { withControls, ControlsFeature } from '../world/ControlsFeature.js';
 import { withReachability, ReachabilityFeature } from '../world/ReachabilityFeature.js';
 import { withSimulation, SimulationFeature } from '../world/SimulationFeature.js';
 import { addGuard, GuardFeature } from '../judge/GuardFeature.js';
@@ -86,6 +87,8 @@ Object.assign(ArcDirector.prototype, {
 	getItemBehaviors: featureGetter(ItemBehaviorsFeature),
 	withRecipes,
 	getRecipes: featureGetter(RecipesFeature),
+	withControls,
+	getControls: featureGetter(ControlsFeature),
 	withSight,
 	getSight: featureGetter(SightFeature),
 	getInventory: featureGetter(InventoryFeature),

@@ -93,9 +93,14 @@ export class Session extends Component {
 			this.openSay();
 		}
 		this.hud.board = null;
-		if (this.gameObject.world) {
-			this.gameObject.world.readBoard = (id) => {
-				this.hud.board = this.gameObject.world?.questsOn(id) ?? [];
+		this.hud.controls = null;
+		const world = this.gameObject.world;
+		if (world) {
+			world.readBoard = (id) => {
+				this.hud.board = world.questsOn(id);
+			};
+			world.openControls = (thing) => {
+				this.hud.controls = { thing, rows: world.controlsOn(thing) };
 			};
 		}
 		this.pose.persist();
@@ -106,6 +111,18 @@ export class Session extends Component {
 	public takeQuest(quest:string):void {
 		const world = this.gameObject.world;
 		world?.enact(`take_quest(${JSON.stringify(quest)})`).then(({ status, reason }) => world.setMessage(reason ?? (status === 'ok' ? `You took ${spaced(quest)}` : status)), (err:Error) => world.setMessage(err.message));
+	}
+
+	/** The player works control `control` of `thing`: a slider set `to` a value, else a button pressed. Its panel shows how it stands after. */
+	public operate(thing:string, control:string, to?:number):void {
+		const world = this.gameObject.world;
+		const args = [`thing=${thing}`, `control=${JSON.stringify(control)}`, ...to === undefined ? [] : [`to=${to}`]];
+		world?.enact(`operate(${args.join(', ')})`).then(({ status, reason }) => {
+			world.setMessage(reason ?? status);
+			if (this.hud.controls?.thing === thing) {
+				this.hud.controls = { thing, rows: world.controlsOn(thing) };
+			}
+		}, (err:Error) => world.setMessage(err.message));
 	}
 
 	/** Boots a fresh Game from the scene's save (false, with a notice, when it has none) or at its spawn. */

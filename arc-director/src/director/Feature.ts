@@ -337,6 +337,11 @@ export abstract class Feature<TEntity = unknown> {
 		return [];
 	}
 
+	/** Values of its own on thing `id`, which watches read on it as on the world's (`Furnace.heat`); none where it keeps none. */
+	public getValues(id:string):{ readonly [name:string]:number | boolean | string } | undefined {
+		return undefined;
+	}
+
 	/** `runner` is about to run `step`, any verb (`say` and a mind's own too), its group aimed. */
 	public stepStarts(runner:ArcRunner<TEntity>, step:Step):void {}
 	/** A step {@link stepStarts} told of ended, how it went: the step as `runner.arc` holds it, not aimed. */

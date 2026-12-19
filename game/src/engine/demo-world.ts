@@ -50,6 +50,18 @@ export interface BoardQuest {
 	text:string;
 }
 
+/** A row of a thing's controls as its panel shows it: a slider with where it stands now, a button, or a line of text. */
+export type PanelRow =
+	| { kind:'slider'; name:string; min:number; max:number; value:number }
+	| { kind:'button'; name:string }
+	| { kind:'label'; text:string };
+
+/** A thing's controls as the player's panel shows them. */
+export interface ControlPanel {
+	thing:string;
+	rows:readonly PanelRow[];
+}
+
 export class DemoWorld extends World {
 	public override readonly terrain:GlyphTerrain = new GlyphTerrain(this);
 	/** Where the mouse points on the ground (the crosshair while the pointer is locked). Set by `GroundPick`. */
@@ -76,6 +88,10 @@ export class DemoWorld extends World {
 	public questsOn:(id:string)=>readonly BoardQuest[] = () => [];
 	/** The player reads board `id`. */
 	public readBoard:(id:string)=>void = () => {};
+	/** The controls on thing `id`, as they stand now; none where it has none. */
+	public controlsOn:(id:string)=>readonly PanelRow[] = () => [];
+	/** The player opens the controls of thing `id`. */
+	public openControls:(id:string)=>void = () => {};
 	/** The player's character runs this arc, as an NPC would. Rejects when it cannot: no director running, or no such verb here. */
 	public enact:(arc:string)=>Promise<{ status:'ok' | 'failed' | 'stopped'; reason?:string }> = () => Promise.reject(new Error('no director'));
 	/** `character` did a verb by the game's own hand (a player's click), not by an Arc: ArcDirector hears it as that verb's step (`ArcDirector.reportStep`). Without a director, nothing. */

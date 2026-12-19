@@ -12,16 +12,38 @@ const FOUNTAIN = { basin: 2.4, rim: 0.75, lower: { r: 1.0, y: 1.45 }, upper: { r
 /** How high the water stands in the basin, and how far down in each bowl. */
 const WATER = { basin: 0.62, inBowl: 0.06 } as const;
 
-/** A tiered fountain in a round basin, seen from anywhere: where people meet. */
+/** What its water is called among its mesh's parts: hidden while it is shut off. */
+const WATER_PART = 'water';
+
+/** A tiered fountain in a round basin, seen from anywhere: where people meet. Shut off ({@link isRunning} false), it stands dry. */
 export class Fountain extends Component {
+	public static override saved = ['isRunning'];
+	public isRunning = true;
+	/** Whether its mesh shows its water now. */
+	private _shown:boolean | undefined;
+
 	public sense():Sense {
 		return {
 			kind: 'Fountain',
 			tags: ['fountain', 'landmark'],
 			movable: false,
 			always: true,
-			examine: (name) => `${name} is a stone fountain, its water falling from two bowls into a wide round basin.`,
+			...this.isRunning ? {} : { note: 'dry' },
+			examine: (name) => (this.isRunning ? `${name} is a stone fountain, its water falling from two bowls into a wide round basin.` : `${name} is a stone fountain, shut off: its bowls and basin stand dry.`),
 		};
+	}
+
+	public override lateUpdate():void {
+		const mesh = this.gameObject.getComponent(DemoMeshRenderer)?.mesh;
+		if (!mesh || this._shown === this.isRunning) {
+			return;
+		}
+		mesh.traverse((part) => {
+			if (part.name === WATER_PART) {
+				part.visible = this.isRunning;
+			}
+		});
+		this._shown = this.isRunning;
 	}
 }
 
@@ -79,11 +101,14 @@ function createFountainMesh():THREE.Group {
 		{ r: lower.r - 0.06, y: lower.y - WATER.inBowl },
 		{ r: upper.r - 0.06, y: upper.y - WATER.inBowl },
 	];
-	g.add(solidMesh(mergeParts(pools.map((pool) => ({ geo: new THREE.CircleGeometry(pool.r, 32).rotateX(-Math.PI / 2), y: pool.y }))), water, false));
+	// All its water in one part, which shutting it off hides.
+	const flow = Object.assign(new THREE.Group(), { name: WATER_PART });
+	flow.add(solidMesh(mergeParts(pools.map((pool) => ({ geo: new THREE.CircleGeometry(pool.r, 32).rotateX(-Math.PI / 2), y: pool.y }))), water, false));
 	// Apart, as the falling water's picture runs down each by its own UVs.
 	for (const sheet of [curtain(upper.r + 0.03, upper.y, upper.r + 0.12, lower.y - WATER.inBowl), curtain(lower.r + 0.05, lower.y, lower.r + 0.2, WATER.basin)]) {
-		g.add(solidMesh(sheet, fallSheetMat(), false));
+		flow.add(solidMesh(sheet, fallSheetMat(), false));
 	}
+	g.add(flow);
 	return g;
 }
 

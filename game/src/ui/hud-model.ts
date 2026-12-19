@@ -2,7 +2,7 @@ import { emptyInferClock, type HttpLoadConfig, type InferClock, type ReasoningOp
 import { prefs, type LoadPref, type Prefs } from '../prefs';
 import { characterOptions, resolvePlayerKind } from '../render/character-models';
 import type { RenderStats } from '@arc-director/kindling';
-import type { BoardQuest } from '../engine/demo-world';
+import type { BoardQuest, ControlPanel } from '../engine/demo-world';
 import type { PerfStats } from '../engine/PerfHistory';
 import { readURLStats } from '../engine/url-view';
 import type { BenchKind, BenchRow } from '../director/bench';
@@ -311,6 +311,8 @@ export type HudUI = {
 	guideOpen:boolean;
 	/** The quests on the board the player reads, or null. */
 	board:readonly BoardQuest[] | null;
+	/** The controls of the thing the player works, or null. */
+	controls:ControlPanel | null;
 	/** Last pause-menu page this session. Not persisted. */
 	menuPage:MenuPage;
 	menuNotice:string;
@@ -412,6 +414,7 @@ export function emptyHud():HudModel {
 		menuOpen: false,
 		guideOpen: false,
 		board: null,
+		controls: null,
 		menuPage: 'testing',
 		menuNotice: '',
 		savedUTC: '',

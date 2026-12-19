@@ -13,6 +13,7 @@ import type { Scalar } from '../json.js';
 import type { Mind } from '../mind/mind.js';
 import { rethinkDial } from './rethink-dial.js';
 import { parseValue, valueTakes, type ValueSpec } from './value-spec.js';
+import type { ControlsFeature } from './ControlsFeature.js';
 import type { Made } from './worldbuilding-types.js';
 
 /**
@@ -55,8 +56,8 @@ export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
 			dials.add('rethink', rethinkDial(this.director));
 		}
 		this.director.withVerbs((v) => v.add(TUNE_VERB, {
-			args: { dial: 'string', to: 'string', for: 'id?' },
-			help: 'sets a dial within its range, to one of its options, or true or false: tune(dial_a, to=true); for= sets it for one alone, where its row says so: tune(rethink, to=30s, for=PersonA)',
+			args: { dial: 'string', to: 'string', for: 'id?', on: 'id?' },
+			help: 'sets a dial within its range, to one of its options, or true or false: tune(dial_a, to=true); for= sets it for one alone, where its row says so: tune(rethink, to=30s, for=PersonA); on= sets a thing\'s slider: tune(heat, on=ThingA, to=7)',
 			channels: Channel.None,
 			handler: (call) => this.run(call),
 		}));
@@ -116,11 +117,22 @@ export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return (kit.dials ?? []).filter((name) => this.director.dials.has(name));
 	}
 
-	/** `call`'s `tune`, of a dial its owner's kit lists: once set, every feature hears of it, with what takes it back. */
-	private run(call:RunnerCall<TEntity, ArcRunner<TEntity>, { dial:string; to:string; for?:string }>):ArcResult {
-		const { dial, to, for: target } = call.args;
+	/**
+	 * `call`'s `tune`, of a dial its owner's kit lists: once set, every feature hears of it, with what takes it back. With
+	 * `on`, a slider of that thing's controls instead ({@link ControlsFeature.setSlider}), from anywhere.
+	 */
+	private run(call:RunnerCall<TEntity, ArcRunner<TEntity>, { dial:string; to:string; for?:string; on?:string }>):ArcResult {
+		const { dial, to, for: target, on } = call.args;
+		if (on) {
+			const controls = this.director.getControls();
+			return controls ? controls.setSlider(call, on, dial, Number(to)) : { status: 'failed', verb: call.verb, reason: (name) => `${name(on)} has no controls` };
+		}
 		const owner = ownerOf(call.runner);
 		const listed = this.dialsOf(owner.refreshKit());
+		const sliderOn = listed.includes(dial) ? [] : this.director.getControls()?.getThingsWithSlider(dial) ?? [];
+		if (sliderOn.length > 0) {
+			return { status: 'failed', verb: call.verb, reason: (name) => `${dial} is a slider of ${sliderOn.map(name).join(', ')}: give on=${name(sliderOn[0])}` };
+		}
 		if (!listed.includes(dial)) {
 			return { status: 'failed', verb: call.verb, reason: `no dial ${dial}${listed.length > 0 ? `: ${listed.join(', ')}` : ''}` };
 		}

@@ -9,7 +9,7 @@ import { PlayerPilot } from '../../characters/PlayerPilot';
 import { Seated, approachSpot, overWater } from '../../characters/Seated';
 import { GameHost } from '../../director/adapter';
 import { playAs, playSaved } from '../../director/play-as';
-import { isLiving } from '../../director/names';
+import { findObject, isLiving } from '../../director/names';
 import { lookWorld } from '../../director/perception';
 import { playerSay } from '../../director/player-talk';
 import { Bodiless, Named, Vitals, idOf } from '../../engine/components';
@@ -312,6 +312,17 @@ describe('the town', () => {
 		const pages = new Map(TOWN.knowledge.map((page) => [page.name, page.text]));
 		assert.equal(pages.get('Pickaxe'), 'Item. Ingram sells it at Anvil for 8 gold.');
 		assert.match(pages.get('RiverHouse')!, /^Hilda \(baker\) and Osric \(baker's husband\) live here\./);
+		director.dispose();
+	});
+
+	it('lets a hero set the Forge\'s heat and shut the Fountain off by its valve, walking to each', async () => {
+		const { world, host, director } = await town();
+		playAs(host, world.findByID(VALERIUS)!);
+		assert.equal((await played(world, host, 'operate(Forge, heat, to=8)')).status, 'ok');
+		assert.equal(director.getControls()!.getValue('Forge', 'heat'), 8);
+		const fountain = findObject(world, 'Fountain')!.getComponent(Fountain)!;
+		assert.equal((await played(world, host, 'operate(Fountain, Valve)')).status, 'ok');
+		assert.equal(fountain.isRunning, false);
 		director.dispose();
 	});
 

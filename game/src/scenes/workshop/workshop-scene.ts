@@ -86,7 +86,7 @@ export const WORKSHOP:Scene = {
 			.withQuests()
 			.withVerbs((v) => addHomeVerbs(v, host).addStockGamemaster())
 			// What the people made here can do; the gamemaster has its own kit, and so has the player.
-			.withDefaultKit({ verbs: [...GAME_VERBS, ...STOCK_HOLDER_VERBS, 'offer', 'take_quest', 'sit', 'sleep', 'attack', 'block', 'protect'] })
+			.withDefaultKit({ verbs: [...GAME_VERBS, ...STOCK_HOLDER_VERBS, 'offer', 'take_quest', 'sit', 'sleep', 'attack', 'block', 'protect', 'operate'] })
 			// The land round the meadow, laid out by zones on landmarks: towns, farms, forests.
 			.withWorldbuilding(craft, { land: DEMO_LAND })
 			// A place the sea drowned (an edge, once the meadow is an island) is no place to reach.

@@ -430,7 +430,7 @@ export class Watches<TEntity> {
 			return thing.entity;
 		}
 		const tags = world.getTags?.(thing.body, viewer);
-		const fields = world.getFields?.(thing.body, viewer);
+		const fields = world.getFields && this.fieldsFor(thing.id, thing.body, viewer);
 		const retagged = tags !== undefined && !sameTags(thing.entity.tags, withCharacterTag(tags, !!this._director.character(thing.id)));
 		if (!retagged && fields === undefined) {
 			return thing.entity;
@@ -459,8 +459,15 @@ export class Watches<TEntity> {
 	private entityOf(id:string, body:TEntity | undefined, viewer:TEntity | undefined, isCharacter:boolean):ExprEntity {
 		const world = this._director.world;
 		const tags = body === undefined ? [] : world?.getTags?.(body) ?? [];
-		const fields = body === undefined ? undefined : world?.getFields?.(body, viewer);
+		const fields = this.fieldsFor(id, body, viewer);
 		return dummyEntity(id, { tags: withCharacterTag(tags, isCharacter), ...fields ? { fields: fieldsOf(fields) } : {} });
+	}
+
+	/** Thing `id`'s values as `viewer` (everyone, where none) may know them: the world's (`getFields`), then each feature's (`Feature.getValues`). */
+	private fieldsFor(id:string, body:TEntity | undefined, viewer:TEntity | undefined):{ readonly [name:string]:number | boolean | string } | undefined {
+		const host = body === undefined ? undefined : this._director.world?.getFields?.(body, viewer);
+		const own = internalsOf(this._director).features.map((feature) => feature.getValues(id)).filter((values) => values !== undefined);
+		return own.length === 0 ? host : Object.assign({}, host, ...own);
 	}
 
 	/** The view of a collective with no commander: its first living character's view, measured from the middle of them all. */

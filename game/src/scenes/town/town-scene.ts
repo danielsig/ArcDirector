@@ -13,6 +13,7 @@ import { TOWN_DAY, TOWN_LOOK } from '../../render/look';
 import { MORRIGAN, VALERIUS, type PartyHero } from '../party-heroes';
 import { STAFF, SWORD, SWORD_KEYS, type Scene, type SceneCharacter } from '../scene';
 import { addTownsfolk, TOWN_VERBS, TOWNSFOLK_CHARACTERS } from './town-hive';
+import { addTownControls } from './town-controls';
 import { TOWN_KNOWLEDGE } from './town-knowledge';
 import { TOWN_CHUNKS } from './town-map';
 import { GUARD, STRIKE, tickWolves, wolfPackDial, WOLVES } from './town-wolves';
@@ -80,7 +81,7 @@ const GAMEMASTER:GamemasterSpec<GameObject> = {
 	knows: { [VALERIUS.id]: true, [MORRIGAN.id]: true },
 	vantage: VALERIUS.id,
 	canCommand: (character) => !HERO_IDS.includes(character.id),
-	kit: { dials: ['weather', 'wolf_pack'], verbs: ['command', 'tell', 'say', 'tag', 'untag', 'set_identity', 'quest', 'drop_quest', 'transfer', 'tune', 'requirements', 'revive', 'script', 'unscript', 'law', 'unlaw', 'open', 'close', 'remember', 'set_goal', 'drop_goal', 'finish_goal', 'wait', 'pass'] },
+	kit: { dials: ['weather', 'wolf_pack'], verbs: ['command', 'tell', 'say', 'tag', 'untag', 'set_identity', 'quest', 'drop_quest', 'transfer', 'tune', 'operate', 'requirements', 'revive', 'script', 'unscript', 'law', 'unlaw', 'open', 'close', 'remember', 'set_goal', 'drop_goal', 'finish_goal', 'wait', 'pass'] },
 	// It thinks at the start, when spoken to, on major events, and every two minutes while idle.
 	mind: { rethinkInterval: 120, skipStrategic: true },
 	identity: { role: 'Gamemaster of Brackenford, a river town: you make the town feel lived in for its two guests, and have no body' },
@@ -129,7 +130,7 @@ export const TOWN:Scene = {
 	keys: [{ key: 'Tab', action: 'Switch Hero' }, ...SWORD_KEYS],
 	ambient: 'A river town.',
 	brief: `Brackenford, a river town at sunset. You play Valerius the knight or Morrigan the witch, who walked into town together; Tab hands you to the other, who thinks for themselves while you play the one. The bridge crosses the river onto the cobbled square, with its stalls and tall houses; the cottages lie across the river inside the palisade, and past the town's east edge are the wilds, where ore, wood and clay are got with the tools the smith and the sawyer sell. Whoever either hero speaks to answers for themselves; the gamemaster hears only what is said to it by name.`,
-	direct: (host, director) => addTownsfolk(director
+	direct: (host, director) => addTownsfolk(addTownControls(host, director)
 		.withRPG({ ...BODY_VERBS, ...restVerbs(host), ...fightVerbs(host) })
 		.withVerbs((v) => addHomeVerbs(v, host).addStockGamemaster())
 		.withDefaultKit({ verbs: TOWN_VERBS })

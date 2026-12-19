@@ -19,6 +19,7 @@ import HudSay from './HudSay.vue';
 import HudMenu from './HudMenu.vue';
 import HudQuick from './HudQuick.vue';
 import HudBoard from './HudBoard.vue';
+import HudControls from './HudControls.vue';
 import HudGuide from './HudGuide.vue';
 import HudInvitation from './HudInvitation.vue';
 import HudToast from './HudToast.vue';
@@ -63,6 +64,7 @@ const live = usePrefs();
 		<HudStage :hud="hud" />
 		<HudGuide :hud="hud" :sceneID="sceneID" />
 		<HudBoard :hud="hud" />
+		<HudControls :hud="hud" />
 		<HudQuick :hud="hud" @scenes="emit('scenes')" />
 		<HudMenu :hud="hud" @scenes="emit('scenes')" />
 		<HudToast :hud="hud" />
