@@ -121,6 +121,12 @@ export class Verbs<TEntity = unknown> extends VerbRegistry {
 		return !by || Object.prototype.isPrototypeOf.call(by.prototype, runner);
 	}
 
+	/** Whether `name`'s handler is written for runners of class `runner`: for any runner, for `runner`, or for a class it extends. */
+	public isFor(name:string, runner:RunnerClass<ArcRunner<TEntity>>):boolean {
+		const by = this._runners.get(name);
+		return !by || by === runner || Object.prototype.isPrototypeOf.call(by.prototype, runner.prototype);
+	}
+
 	/** What `call` would make, as its verb's `makes` says; its args where the verb gave none. */
 	public madeBy(call:RunnerCall<TEntity>):unknown {
 		const makes = this._makes.get(call.verb);

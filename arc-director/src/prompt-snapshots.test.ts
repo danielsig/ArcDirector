@@ -249,6 +249,45 @@ function wellScene():SceneWorld {
 	return world;
 }
 
+/** What a gamemaster that puts controls on things is sent first, in `format`: the game's own toggle and its action `make_gear`. */
+async function controlsGamemaster(format:ArcFormat):Promise<string> {
+	const sent = new Sent();
+	const world = wellScene();
+	const built = await director(format, ['wait(seconds=1)'], sent)
+		.withVerbs((v) => v.addStockGamemaster())
+		.withWorldbuilding(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' } } }))
+		.withControls({ kinds: { toggle: { holds: 'switch', help: 'a toggle, on or off' } }, actions: { make_gear: { help: 'makes a Gear beside the thing', run: () => ({ ok: true }) } } })
+		.withWorld(world)
+		.addGuard({ id: 'Guard', on: [] })
+		.addGamemaster('Gamemaster', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
+		.connect();
+	built.queue!.enqueueMajor('Gamemaster');
+	built.tick(1);
+	await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Gamemaster'));
+	built.dispose();
+	return String(sent);
+}
+
+/** What a smith sees of a Press at work: a slider, a value of the game's it only reads, and the button whose block it runs. */
+async function controlsCharacter():Promise<string> {
+	const sent = new Sent();
+	const built = await director('text', ['wait(seconds=1)'], sent)
+		.withVerbs((v) => v.add('grind', { help: 'grinds what is in it', seen: 'grinding', handler: (call) => call.wait(60) }))
+		.withControls()
+		.withWorld({ find: (id) => id, getFields: (id) => (id === 'Press' ? { floor: 2 } : undefined) })
+		.withSight({ look: (id) => ({ self: { id, point: [0, 0] }, objects: id === 'Pell' ? [{ id: 'Press', point: [0, 2], tags: ['thing'] }] : [] }) })
+		.addCharacter('Pell', { identity: { role: 'Smith' }, kit: { verbs: ['operate', 'say', 'wait', 'go_to'] }, mind: { rethinkingThreshold: 0, skipStrategic: true } })
+		.connect();
+	const controls = built.getControls()!;
+	controls.addPanel({ on: 'Press', rows: [{ kind: 'slider', name: 'heat', min: 0, max: 10, start: 3 }, { kind: 'slider', name: 'floor' }, { kind: 'button', name: 'Grind', arc: parseArcText('grind()', built.verbs) }] });
+	await controls.press('Press', 'Grind', 'Pell');
+	built.queue!.enqueueMajor('Pell');
+	built.tick(1);
+	await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Pell'));
+	built.dispose();
+	return String(sent);
+}
+
 /**
  * What a gamemaster laying out land over a scene is sent first, its landmarks named as `naming` says, answering
  * `replies`; with `isAfter`, its land as it reads it once they are done.
@@ -471,6 +510,12 @@ describe('prompt snapshots', () => {
 		built.dispose();
 		matchesSnapshot('gamemaster-text', String(sent));
 	});
+
+	for (const format of ['text', 'schema'] as const) {
+		it(`a gamemaster that puts controls on things, with the game's own kinds and actions, ${format}`, async () => {
+			matchesSnapshot(format === 'text' ? 'controls-text' : 'controls-schema', [await controlsGamemaster(format), ...format === 'text' ? [await controlsCharacter()] : []].join('\n'));
+		});
+	}
 
 	it('a gamemaster that lays out land: its landmarks and land kinds, in place of spots', async () => {
 		matchesSnapshot('land-text', await landScene('pins', ['zone(Oakham, kind=town, at=Pin1, size=small)']));

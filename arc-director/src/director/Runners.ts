@@ -4,7 +4,7 @@ import type { Arc } from '../arc/arc-types.js';
 import { lawGroup, type Law, type LawSpec } from '../arc/laws.js';
 import { DEFAULT_COOLDOWN, type ArcPick } from '../arc/run.js';
 import { validateArc } from '../arc/validate.js';
-import type { ArcRunner, ArcRunnerJSON, RunnerOptions } from '../character/arc-runner.js';
+import { NO_KIT, type ArcRunner, type ArcRunnerJSON, type RunnerOptions } from '../character/arc-runner.js';
 import { Character, type CharacterJSON } from '../character/Character.js';
 import type { Goal, Kit, KitSource } from '../character/character-types.js';
 import { KNOWS_ALL, type Knows } from '../character/NameBook.js';
@@ -26,6 +26,7 @@ import { missingPart } from '../world/world-verbs.js';
 import { isFallen } from '../world/lookup.js';
 import type { ArcDirector, DirectorJSON } from './ArcDirector.js';
 import type { Feature } from './Feature.js';
+import { Automaton } from '../world/Automaton.js';
 import type { ArcRunnerOptions, ArcRunnerSpec, CharacterSpec, CollectiveSpec, GamemasterSpec, RunnerSpec } from './director-types.js';
 import type { ModelRun } from './ModelSlots.js';
 
@@ -95,6 +96,8 @@ export class Runners<TEntity> {
 	public readonly gamemasterSpecs = new Map<string, GamemasterSpec<TEntity>>();
 	/** Specs from `addArcRunner`: runners of a game's own class. */
 	public readonly arcRunnerSpecs = new Map<string, ArcRunnerSpec<TEntity>>();
+	/** The things at work: each with an {@link Automaton} of its own, among {@link arcRunnerSpecs}, until it is idle. */
+	private readonly _automata = new Set<string>();
 	/** Every character spec by id, on its own or in a collective. One id namespace covers every runner. */
 	public readonly specs = new Map<string, CharacterSpec<TEntity>>();
 	/** Every character and collective by id, in the order they were wired. */
@@ -177,9 +180,50 @@ export class Runners<TEntity> {
 		this.specs.set(id, spec);
 	}
 
+	/**
+	 * The runner thing `id` runs arcs on: its own where it is a runner (a character, a game's own), else an
+	 * {@link Automaton} made for it now, saved as any runner is and dropped once idle ({@link dropIdleAutomata}).
+	 */
+	public getOrAddRunner(id:string):ArcRunner<TEntity> {
+		const own = this.rows.get(id)?.runner;
+		if (own) {
+			return own;
+		}
+		this.addAutomaton(id);
+		return this.rows.get(id)!.runner;
+	}
+
+	/** An {@link Automaton} for thing `id`, wired at once where the runners are, else with them. */
+	private addAutomaton(id:string):void {
+		this.claimID(id);
+		// What gave it its arc grants each step.
+		const spec:ArcRunnerSpec<TEntity> = { create: (opts) => new Automaton<TEntity>(opts), kit: NO_KIT };
+		this._automata.add(id);
+		this.arcRunnerSpecs.set(id, spec);
+		if (this._isWired) {
+			this.wireArcRunner(id, spec);
+		}
+	}
+
+	/** Whether a runner's spec has `id`. */
+	private isTaken(id:string):boolean {
+		return this.specs.has(id) || this.collectiveSpecs.has(id) || this.gamemasterSpecs.has(id) || this.arcRunnerSpecs.has(id);
+	}
+
+	/** Drops the runner of each thing at work that has gone idle, with no program and no law, or that the world no longer finds. */
+	public dropIdleAutomata():void {
+		for (const id of this._automata) {
+			const runner = this.rows.get(id)?.runner;
+			if (!runner || (!runner.busy && runner.laws.length === 0) || this._director.world?.find(id) === undefined) {
+				this._automata.delete(id);
+				this.dropArcRunner(id);
+			}
+		}
+	}
+
 	/** Throw when a runner already has `id`: they share one namespace. */
 	public claimID(id:string):void {
-		if (this.specs.has(id) || this.collectiveSpecs.has(id) || this.gamemasterSpecs.has(id) || this.arcRunnerSpecs.has(id)) {
+		if (this.isTaken(id)) {
 			throw new Error(`ArcDirector: '${id}' is already a runner`);
 		}
 	}
@@ -363,7 +407,7 @@ export class Runners<TEntity> {
 	/**
 	 * Build every character and collective from the specs added here, or from `saved` under them: then the save
 	 * says who belongs to which collective, and who is on their own, and each feature with a `saveKey` loads its part first,
-	 * as do the values set on things.
+	 * as do the values set on things, and a saved runner no spec names, a thing's at work, gets its {@link Automaton} back.
 	 * Throws for a name two things bind in a runner's watches (`Watches.checkBindings`).
 	 */
 	public wireAll(saved?:DirectorJSON):void {
@@ -390,6 +434,8 @@ export class Runners<TEntity> {
 		for (const [id, spec] of this.gamemasterSpecs) {
 			this.wireGamemaster(id, spec, saved);
 		}
+		// A saved runner no spec names is a thing's that was at work: it goes on.
+		Object.keys(saved?.arcRunners ?? {}).filter((id) => !this.isTaken(id)).forEach((id) => this.addAutomaton(id));
 		for (const [id, spec] of this.arcRunnerSpecs) {
 			this.wireArcRunner(id, spec, saved?.arcRunners?.[id]);
 		}
@@ -416,6 +462,9 @@ export class Runners<TEntity> {
 			}
 		}
 		this.rows.clear();
+		// A save puts back the things at work in it, from its runners.
+		this._automata.forEach((id) => this.arcRunnerSpecs.delete(id));
+		this._automata.clear();
 		this.pool = new MemoryPool(this._holding);
 		this.loadFeatures(undefined);
 		this._director.values.load(undefined);
@@ -537,7 +586,7 @@ export class Runners<TEntity> {
 	}
 
 	/**
-	 * A spec's kit, else the default one. Something that can run no verb is a mistake, so it throws. A collective
+	 * A spec's kit, else the default one. Something that can run no verb is a mistake, so it throws, but for {@link NO_KIT}. A collective
 	 * gets `OWN_KIT_ONLY` only from a kit of its own.
 	 */
 	private kitFor(id:string, spec:{ kit?:KitSource<TEntity>; tags?:readonly string[] }, collective = false):KitSource<TEntity> {
@@ -545,7 +594,7 @@ export class Runners<TEntity> {
 		if (!kit) {
 			throw new Error(`ArcDirector: '${id}' has no kit; give it one, or call withDefaultKit`);
 		}
-		if (typeof kit !== 'function' && kit.verbs.length === 0 && !kit.dials?.length) {
+		if (typeof kit !== 'function' && kit !== NO_KIT && kit.verbs.length === 0 && !kit.dials?.length) {
 			throw new Error(`ArcDirector: '${id}' has a kit with no verbs`);
 		}
 		if (!collective || spec.kit) {

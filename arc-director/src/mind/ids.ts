@@ -71,6 +71,19 @@ export function mapArc(arc:Arc, verbs:VerbRegistry, map:WordMap):Arc {
 	return mapArgs(arc, verbs, (text, kind) => mapArg(kind, text, map));
 }
 
+/** The arg kinds a block an item or a control runs names someone in. */
+export const NAMING_KINDS:readonly string[] = ['id', 'expr', 'watch'];
+
+/**
+ * `arc`, a block run for something in the world (an item's effect, a control's block), with the words it reads as whom
+ * they stand for: each of `everywhere` wherever it names someone, each of `inIDs` (`me`, the item) where an `id` arg names
+ * it, as an expression reads those by itself. Strings and prose are never touched.
+ */
+export function bindWords(arc:Arc, verbs:VerbRegistry, everywhere:ReadonlyMap<string, string>, inIDs:ReadonlyMap<string, string>):Arc {
+	const word = (kind:string):WordMap => (w) => everywhere.get(w) ?? (kind === 'id' ? inIDs.get(w) : undefined) ?? w;
+	return mapArgs(arc, verbs, (text, kind) => (NAMING_KINDS.includes(kind) ? mapExpr(text, word(kind), false) : text));
+}
+
 function mapArg(kind:string, value:string, map:WordMap):string {
 	if (kind === 'id') {
 		// A model copies the stars of the prompt's `*starred*` names: `*SealedDoor*` and `*SealedDoor` are SealedDoor.

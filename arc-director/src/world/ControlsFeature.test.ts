@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { parseArcText } from '../arc/arc-parse.js';
 import type { ArcResult } from '../arc/arc-types.js';
 import { showNamingText } from '../character/text-with-ids.js';
+import { Character } from '../character/Character.js';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
 import type { JsonValue } from '../json.js';
@@ -18,16 +19,18 @@ async function smithy(options:ControlsOptions<string> = {}, world:Partial<HostWo
 		.withMind({ arcFormat: 'text' })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
-		.withVerbs((v) => v.addStock().addStockGamemaster().add('say', { handler: ({ args }) => {
-			said.push(String(args.text));
-			return { status: 'ok', verb: 'say' };
-		} }))
+		.withVerbs((v) => v.addStock().addStockGamemaster().add('heal', { args: { target: 'id' }, handler: ({ args }) => {
+			said.push(`healed ${args.target}`);
+			return { status: 'ok', verb: 'heal' };
+		} }).add('bow', { runner: Character, handler: () => ({ status: 'ok', verb: 'bow' }) }))
+		.withTalk({ inRange: () => true, others: (id) => ['Mira', 'Bram', 'Forge'].filter((o) => o !== id), onSpoke: (line) => said.push(line.text), lasts: () => 0 })
 		.withWorldbuilding({})
 		.withControls(options)
 		.withDials()
 		.withDefaultKit({ verbs: ['operate', 'say', 'wait', 'tune'] })
-		.withWorld({ ...OPEN_WORLD, getThings: () => ['Mira', 'Forge'], getTags: (id) => (id === 'Mira' ? ['character'] : []), ...world })
+		.withWorld({ ...OPEN_WORLD, getThings: () => ['Mira', 'Bram', 'Forge'], getTags: (id) => (['Mira', 'Bram'].includes(id) ? ['character'] : []), ...world })
 		.addCharacter('Mira', { mind: {} })
+		.addCharacter('Bram', { mind: {} })
 		.addGamemaster('Gamemaster')
 		.connect();
 	director.getControls()!.onOperated((one) => used.push(one));
@@ -48,13 +51,14 @@ const FORGE = 'add_control(Forge) {\n\tslider(heat, min=0, max=10, start=2)\n\tb
 const reason = (result:ArcResult):string => showNamingText(result.reason ?? '');
 
 describe('ControlsFeature', () => {
-	it('puts a slider and a button on a thing: one beside it sets the slider, read by watches as the thing\'s, and a press runs the button\'s block as its step; a gamemaster tunes it from anywhere', async () => {
+	it('puts a slider and a button on a thing: one beside it sets the slider, read by watches as the thing\'s, and a press has the thing run the button\'s block; a gamemaster tunes it from anywhere', async () => {
 		const { director, said, used, run, watch } = await smithy();
 		assert.equal((await run('Gamemaster', FORGE)).status, 'ok');
 		assert.equal(director.values.get('Forge', 'heat'), 2);
 		assert.equal((await run('Mira', 'operate(Forge, heat, to=7)')).status, 'ok');
 		assert.deepEqual(watch('Forge.heat'), { kind: 'number', value: 7 });
 		assert.equal((await run('Mira', 'operate(Forge, Stoke)')).status, 'ok');
+		director.tick(0.1);
 		assert.deepEqual(said, ['The fire roars.']);
 		assert.deepEqual(used.map((one) => [one.who, one.control, one.value]), [['Mira', 'heat', 7], ['Mira', 'Stoke', undefined]]);
 		director.gamemaster('Gamemaster')!.kit = { verbs: ['tune', 'add_control'] };
@@ -124,7 +128,7 @@ describe('ControlsFeature', () => {
 		});
 		director.getControls()!.addPanel({ on: 'Forge', rows: [{ kind: 'slider', name: 'heat', min: 0, max: 10, start: 3 }, { kind: 'sign', name: 'board', start: 'Open' }, { kind: 'slider', name: 'floor' }, { kind: 'button', name: 'Stoke', arc: [] }, { kind: 'label', args: { text: 'Hot' } }] });
 		const [seen] = director.getControls()!.seen('Mira', 'Mira', [{ id: 'Forge', point: [0, 0], tags: [] }]);
-		assert.equal(seen!.note, 'controls: heat: 3 (0 to 10), board: "Open" (a line of text), floor: 2 (read only), Stoke');
+		assert.equal(seen!.controls, 'heat: 3 (0 to 10), board: "Open" (a line of text), floor: 2 (read only), Stoke');
 		assert.equal(reason(await run('Mira', 'operate(Forge, floor, to=3)')), 'floor is read only');
 		director.dispose();
 	});
@@ -236,6 +240,53 @@ describe('ControlsFeature', () => {
 		assert.equal((await run('Gamemaster', 'add_control(Forge) {\n\tdial(draft, min=0, max=4)\n}')).status, 'ok');
 		assert.throws(() => run('Gamemaster', 'dial(draft, min=0, max=4)'), /unknown verb 'dial'/);
 		assert.throws(() => run('Gamemaster', 'add_control(Forge) {\n\tsay("Hot")\n}'), { message: 'say does not stand in add_control\'s block: slider, button, label and dial do; what a button runs goes in its own { }' });
+		director.dispose();
+	});
+
+	it('runs a character\'s own control in place, at the target it is aimed at, and refuses one that needs a target given none', async () => {
+		const { director, said, run } = await smithy();
+		director.getControls()!.addPanel({ on: 'Mira', rows: [{ kind: 'button', name: 'Heal', arc: parseArcText('heal(target)', director.verbs) }] });
+		assert.equal((await run('Mira', 'operate(me, Heal, target=Bram)')).status, 'ok');
+		assert.deepEqual(said, ['healed Bram']);
+		assert.equal(reason(await run('Mira', 'operate(me, Heal)')), 'Heal needs a target: operate(me, Heal, target=PersonA)');
+		assert.equal(director.arcRunner('Mira')!.liveArc, false);
+		director.dispose();
+	});
+
+	it('refuses a press while its thing is still at a block, and names who pressed it as user', async () => {
+		const { director, said, run } = await smithy();
+		await run('Gamemaster', 'add_control(Forge) {\n\tbutton(Make) {\n\t\twait(10)\n\t\theal(user)\n\t}\n}');
+		assert.equal((await run('Bram', 'operate(Forge, Make)')).status, 'ok');
+		assert.equal(reason(await run('Mira', 'operate(Forge, Make)')), 'Forge is still at it');
+		for (let s = 0; s < 11; s++) {
+			director.tick(1);
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		assert.deepEqual(said, ['healed Bram']);
+		director.dispose();
+	});
+
+	it('takes does= on a button a model writes, calling the game\'s action with no step run, and refuses it beside a block', async () => {
+		const made:string[] = [];
+		const { director, said, run } = await smithy({ actions: { make_gear: { help: 'makes a Gear', run: ({ thing, by }) => {
+			made.push(`${by} at ${thing}`);
+			return { ok: true };
+		} } } });
+		assert.equal((await run('Gamemaster', 'add_control(Forge) {\n\tbutton(Make, does=make_gear)\n}')).status, 'ok');
+		assert.equal((await run('Mira', 'operate(Forge, Make)')).status, 'ok');
+		assert.deepEqual([made, said, director.arcRunner('Forge')], [['Mira at Forge'], [], undefined]);
+		assert.equal(reason(await run('Gamemaster', 'add_control(Forge) {\n\tbutton(Make, does=make_gear) {\n\t\tsay("Clank")\n\t}\n}')), 'button Make does make_gear or runs a block, not both');
+		const section = director.getControls()!.promptPart(director.gamemaster('Gamemaster')!.mind)?.section ?? '';
+		assert.match(section, /A button can do one of these in place of a block, with does=: make_gear \(makes a Gear\)\. A button that does one has no block, as Make below\./);
+		assert.match(section, /\n\tbutton\(name=Make, does=make_gear\)\n\}/);
+		director.dispose();
+	});
+
+	it('refuses a block with a step its runner cannot run, naming those of the writer\'s verbs it may use', async () => {
+		const { director, run } = await smithy();
+		director.gamemaster('Gamemaster')!.kit = { verbs: ['add_control', 'heal', 'bow', 'wait'] };
+		assert.equal(reason(await run('Gamemaster', 'add_control(Forge) {\n\tbutton(Greet) {\n\t\tbow()\n\t}\n}')), 'Forge cannot bow: its block may use wait, heal, add_control');
+		assert.equal((await run('Gamemaster', 'add_control(Mira) {\n\tbutton(Greet) {\n\t\tbow()\n\t}\n}')).status, 'ok', 'a character runs its own');
 		director.dispose();
 	});
 });

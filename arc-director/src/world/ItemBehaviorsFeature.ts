@@ -1,7 +1,7 @@
 import { Channel } from '../arc/Channel.js';
 import { formatArc } from '../arc/arc-format.js';
 import { parseArcText } from '../arc/arc-parse.js';
-import { eachStep, isArc, mapArgs, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
+import { eachStep, isArc, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
 import { argOf, type VerbDef, type VerbRegistry } from '../arc/stock-verbs.js';
 import { EFFECT_ITEM } from '../arc/validate.js';
 import type { ArcRunner } from '../character/arc-runner.js';
@@ -15,7 +15,7 @@ import { parse } from '../expr/expr-parse.js';
 import type { ExprVal } from '../expr/expr-types.js';
 import { internalsOf } from '../internals.js';
 import type { JsonValue, Scalar } from '../json.js';
-import { mapExpr } from '../mind/ids.js';
+import { bindWords } from '../mind/ids.js';
 import type { Mind } from '../mind/mind.js';
 import { showArc } from '../mind/prompt.js';
 import { rowsOf, type ItemRow, type ItemWords } from '../perception/carrying.js';
@@ -533,8 +533,8 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (aimedRow && this._behaviors.get(aimedRow.type)?.values.size) {
 			copies.set('target', aimedRow);
 		}
-		const word = (kind:string) => (w:string):string => (w === 'target' && aimed && !copies.has('target') ? aimed : kind !== 'id' ? w : w === 'me' ? holder.id : copies.get(w)?.id ?? w);
-		const steps = mapArgs(arc, this.director.verbs, (text, kind) => (['id', 'expr', 'watch'].includes(kind) ? mapExpr(text, word(kind), false) : text));
+		const everywhere = new Map(aimed && !copies.has('target') ? [['target', aimed]] : []);
+		const steps = bindWords(arc, this.director.verbs, everywhere, new Map([['me', holder.id], ...[...copies].map(([name, row]):[string, string] => [name, row.id])]));
 		const bind = (bindings:Map<string, ExprVal>):void => copies.forEach((row, name) => bindings.set(name, entityOf(this.stateNow(row.type, row.state))));
 		const entity = this.director.world?.find(holder.id);
 		const write = (name:string, values:ItemState):string | undefined => {

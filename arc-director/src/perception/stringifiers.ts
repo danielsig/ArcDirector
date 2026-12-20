@@ -40,7 +40,7 @@ const CROWD = '{count} {plural} {distance} {where}, {name}';
 
 /**
  * What is told of a thing after its name, detail by detail, in this order: whose it is, its health, the game's note, how
- * it looks, what it is doing and what it carries (last, its list running to the end). A game's own row is told before
+ * it looks, what it is doing, its controls and what it carries (last, its list running to the end). A game's own row is told before
  * `carrying`.
  */
 export const DETAILS:{ readonly [detail:string]:Detail } = {
@@ -49,6 +49,7 @@ export const DETAILS:{ readonly [detail:string]:Detail } = {
 	note: { words: (o) => o.note?.trim() || undefined, fields: ['note'], dim: true },
 	looks: { words: (o) => o.looks?.trim() || undefined, fields: ['looks'] },
 	doing: { words: (o) => o.doing?.trim() || undefined, fields: ['doing'] },
+	controls: { words: (o) => (o.controls ? `controls: ${o.controls}` : undefined), fields: ['controls'], dim: true },
 	carrying: { words: (o) => (o.carryingText || o.carrying?.length ? `carrying: ${o.carryingText || o.carrying!.map(itemText).join(', ')}` : undefined), fields: ['carrying'] },
 };
 

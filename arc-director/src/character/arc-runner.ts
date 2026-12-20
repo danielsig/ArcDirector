@@ -65,8 +65,8 @@ export enum Meet {
 /** A program's own steps as they run: what is added to it goes there. */
 type Chain = NonNullable<ReturnType<ArcMachine['root']>>;
 
-/** What a runner has while its kit cannot be read: a callback kit with no body. */
-const NO_KIT:Kit = Object.freeze({ verbs: [] });
+/** A kit of nothing: what a runner has while its kit cannot be read (a callback kit with no body), and the kit of one whose every step is granted. */
+export const NO_KIT:Kit = Object.freeze({ verbs: [] });
 
 /** `kit` as it grants: with `tune` where it lists a dial (`Kit.dials`). */
 function granted(kit:Kit):Kit {

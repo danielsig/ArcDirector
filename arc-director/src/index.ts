@@ -59,7 +59,7 @@ export { GOAL_PINNED_THOUGHTS, TUNE_VERB, type Identity, type Watches } from './
 export { Knows, KNOWS_ALL, NameBook, STRANGER, type Heard, type NameBookJSON, type Naming } from './character/NameBook.js';
 export type { TextSegment } from './character/text-with-ids.js';
 export { Persona, type PersonaJSON, type PersonaSpec } from './character/Persona.js';
-export { ArcRunner, Meet, type ArcRunnerJSON, type Holder, type ProgramMark, type ProgramState, type RunnerDeps, type RunnerOptions } from './character/arc-runner.js';
+export { ArcRunner, Meet, NO_KIT, type ArcRunnerJSON, type Holder, type ProgramMark, type ProgramState, type RunnerDeps, type RunnerOptions } from './character/arc-runner.js';
 export { Character, type CharacterJSON, type CharacterOptions } from './character/Character.js';
 export { Gamemaster, GAMEMASTER_PRECEDENCE, type GamemasterJSON, type GamemasterOptions } from './character/Gamemaster.js';
 export { goTo, goToPoint, isByCharacter } from './director/calls.js';
@@ -115,6 +115,7 @@ export { FEELINGS, Feeling, feelingsIn, type FeelingMap, type FeelingDef, type F
 export { RegionsFeature, type RegionShape } from './director/RegionsFeature.js';
 export { RequirementsFeature } from './director/RequirementsFeature.js';
 export { ControlReach, ControlsFeature, CONTROL_VERB_DEFS, STOCK_CONTROL_KINDS, type Control, type ControlAction, type ControlKind, type ControlsOptions, type ControlUse, type ControlView, type Operated, type Panel, type PanelView } from './world/ControlsFeature.js';
+export { Automaton } from './world/Automaton.js';
 export { ThingValues, type ThingValuesJSON } from './world/ThingValues.js';
 export { STOCK_VALUE_TYPES } from './world/value-spec.js';
 export { VerbConstraintsFeature, type VerbConstraint, type VerbConstraints } from './director/VerbConstraintsFeature.js';

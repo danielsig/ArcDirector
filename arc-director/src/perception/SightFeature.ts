@@ -768,12 +768,12 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * What character `id` is seen doing, in its verb's own words and `mind`'s names (`going to ThingA`), then what features
-	 * add (`arms crossed`). Nothing while idle or waiting.
+	 * What `id`, a character or a thing at work, is seen doing, in its verb's own words and `mind`'s names (`going to
+	 * ThingA`, `making Gear`), then what features add (`arms crossed`). Nothing while idle or waiting.
 	 */
 	private seenDoing(id:string, mind:Mind<TEntity>):string | undefined {
-		const character = this.director.character(id);
-		const step = character?.verb && character.verb !== 'wait' ? character.lastStep : undefined;
+		const runner = this.director.arcRunner(id);
+		const step = runner?.verb && runner.verb !== 'wait' ? runner.lastStep : undefined;
 		const name = (id:string):string => mind.nameOf(id) || id;
 		const running = step ? [stepDoing(step, this.director.verbs, name)] : [];
 		// A pose being entered is its step's words and the pose's alike: said once.

@@ -135,6 +135,8 @@ export interface SeenObject {
 	 * from the world's `getInventory`.
 	 */
 	carrying?:ItemRow[];
+	/** Its controls, each with what it reads now (`heat: 3 (0 to 10), Stoke`), shown after what it is doing. Controls fill it (`withControls`). */
+	controls?:string;
 	/** `carrying` as the mind it is shown to reads it (`Sword2 (rusty), Bread x2`), shown in its place. Sight fills it. */
 	carryingText?:string;
 	/** For an item lying where it is seen, or in what holds it: its type and state, its row's id the thing's `id`. Shown with its state words. */

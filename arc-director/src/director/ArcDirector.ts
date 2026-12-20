@@ -258,9 +258,10 @@ export class ArcDirector<TEntity = unknown> {
 	}
 
 	/**
-	 * `dt` game seconds pass: laws, programs, moves, sounds and talk run, and ready minds think once connected. Until
-	 * then it connects on its own (wiring the runners first) every 3 game seconds, or only wires them while it is not
-	 * {@link isThinking}; what goes wrong goes to `onLog`, and nothing runs while the runners cannot be wired. A `dt` of 0 or less (a paused game) does nothing.
+	 * `dt` game seconds pass: laws, programs, moves, sounds and talk run, ready minds think once connected, and a thing at
+	 * work that has gone idle gives up its runner. Until then it connects on its own (wiring the runners first) every 3
+	 * game seconds, or only wires them while it is not {@link isThinking}; what goes wrong goes to `onLog`, and nothing
+	 * runs while the runners cannot be wired. A `dt` of 0 or less (a paused game) does nothing.
 	 */
 	public tick(dt:number):void {
 		if (this._disposed || !(dt > 0)) {
@@ -328,6 +329,7 @@ export class ArcDirector<TEntity = unknown> {
 		}
 		this._features.forEach((feature) => feature.beforeThoughts(step));
 		this.drain(now);
+		this._runners.dropIdleAutomata();
 	}
 
 	// ---- Features ----
