@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseArcText } from '../arc/arc-parse.js';
+import { ReplyReader } from '../arc/compile.js';
 import type { ArcResult } from '../arc/arc-types.js';
 import { showNamingText } from '../character/text-with-ids.js';
 import { Character } from '../character/Character.js';
@@ -9,6 +10,7 @@ import '../director/shortcuts.js';
 import type { JsonValue } from '../json.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import type { HostWorld } from './world-types.js';
+import { Automaton } from './Automaton.js';
 import { ControlReach, type ControlsOptions, type Operated } from './ControlsFeature.js';
 
 /** A smithy: Mira by the Forge, and a gamemaster that puts controls on things. */
@@ -282,11 +284,22 @@ describe('ControlsFeature', () => {
 		director.dispose();
 	});
 
-	it('refuses a block with a step its runner cannot run, naming those of the writer\'s verbs it may use', async () => {
+	it('refuses a block with a step its runner cannot run, naming the verbs that act in the world it may use, the game\'s own first', async () => {
 		const { director, run } = await smithy();
-		director.gamemaster('Gamemaster')!.kit = { verbs: ['add_control', 'heal', 'bow', 'wait'] };
-		assert.equal(reason(await run('Gamemaster', 'add_control(Forge) {\n\tbutton(Greet) {\n\t\tbow()\n\t}\n}')), 'Forge cannot bow: its block may use wait, heal, add_control');
+		director.withVerbs((v) => v.add('chime', { runner: Automaton, handler: () => ({ status: 'ok', verb: 'chime' }) }));
+		assert.equal(reason(await run('Gamemaster', 'add_control(Forge) {\n\tbutton(Greet) {\n\t\tbow()\n\t}\n}')), 'Forge cannot bow: its block may use heal, operate, chime, say');
 		assert.equal((await run('Gamemaster', 'add_control(Mira) {\n\tbutton(Greet) {\n\t\tbow()\n\t}\n}')).status, 'ok', 'a character runs its own');
+		assert.equal(reason(await run('Gamemaster', 'add_control(Mira) {\n\tbutton(Ring) {\n\t\tchime()\n\t}\n}')), 'Mira cannot chime: its block may use heal, bow, operate, go_to, follow, flee, wander, use, pick_up, drop, give, examine');
+		director.dispose();
+	});
+
+	it('reads isReachable in a thing\'s block a bodiless gamemaster writes, as whoever it starts from moves', async () => {
+		const { director } = await smithy({}, { find: (id) => (id === 'Gamemaster' ? undefined : id) });
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		const reader = new ReplyReader({ verbs: director.verbs, catalog: () => gamemaster.catalog?.(), ids: (word) => word, minChoices: 2, explicitThinkAllowedInside: [], repairs: true });
+		const shrine = parseArcText('add_control(Forge) {\n\tbutton(Bless) {\n\t\twait(until=isReachable(user, me))\n\t}\n}', director.verbs);
+		assert.equal(reader.problem(shrine), undefined);
+		assert.deepEqual(director.evaluate('Gamemaster', 'isReachable(Bram, Forge)').value, { kind: 'bool', value: true });
 		director.dispose();
 	});
 });

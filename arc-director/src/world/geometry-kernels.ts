@@ -12,7 +12,8 @@ type GeometryKernels = Pick<CatalogInputs, 'point' | 'distance' | 'facing' | 'si
 
 /**
  * Watch geometry from the host's poses. `poses` overrides where some ids are (`me` standing somewhere
- * else to ask what if, a hive at its units' center). Path distances use `characterID`'s own way of moving.
+ * else to ask what if, a hive at its units' center). A path distance is walked as the one it starts from moves, else as
+ * `characterID` does: a gamemaster or a thing asks whether Bram can reach it.
  */
 export function geometryKernels(
 	world:HostWorld<unknown>,
@@ -26,7 +27,7 @@ export function geometryKernels(
 		return pa && pb ? [pa, pb] : undefined;
 	};
 	const character = characterID === undefined ? undefined : world.find(characterID);
-	const routes = character !== undefined ? world.routes : undefined;
+	const routes = world.routes;
 	const axes = axesOf(world);
 	return {
 		point: (who) => whereIs(who)?.point,
@@ -47,12 +48,13 @@ export function geometryKernels(
 		pathDistance: routes
 			? (a, b) => {
 				const p = pair(a, b);
-				if (!p) {
+				const mover = world.find(a.id) ?? character;
+				if (!p || mover === undefined) {
 					return undefined;
 				}
 				const target = world.find(b.id);
-				const near = target === undefined ? 1 : reachTo(world, character, target);
-				const route = findRoute(routes, character, p[0].point, pointGoal(p[1].point, near, p[1].size));
+				const near = target === undefined ? 1 : reachTo(world, mover, target);
+				const route = findRoute(routes, mover, p[0].point, pointGoal(p[1].point, near, p[1].size));
 				return 'points' in route ? routeLength(p[0].point, route.points) : undefined;
 			}
 			: undefined,

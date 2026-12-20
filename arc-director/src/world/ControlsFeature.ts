@@ -1,6 +1,7 @@
 import { Channel } from '../arc/Channel.js';
 import { eachStep, isArc, type Arc, type ArcResult } from '../arc/arc-types.js';
-import { argBase, argKind, type ArgSpec, type VerbArgKind, type VerbArgMap, type VerbDef } from '../arc/stock-verbs.js';
+import { argBase, argKind, channelOf, type ArgSpec, type VerbArgKind, type VerbArgMap, type VerbDef } from '../arc/stock-verbs.js';
+import { Character } from '../character/Character.js';
 import { Gamemaster } from '../character/Gamemaster.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import { TUNE_VERB } from '../character/character-types.js';
@@ -19,7 +20,7 @@ import { writtenInIDs, writtenInNames } from './ThingValues.js';
 import { STOCK_VALUE_TYPES, type ValueSpec, type ValueType } from './value-spec.js';
 import { Automaton } from './Automaton.js';
 import type { Made } from './worldbuilding-types.js';
-import { isEqual, mapValues } from '../utils/collections.js';
+import { isEqual, mapValues, sortBy } from '../utils/collections.js';
 import { upperFirst } from '../text.js';
 
 /**
@@ -350,7 +351,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const others = own.length === 0 ? '' : ` Other rows: ${own.join(', ')}.`;
 		const actions = [...this._actions].map(([name, action]) => `${name} (${action.help})`);
 		const does = doer === undefined ? '' : ` A button can do one of these in place of a block, with does=: ${actions.join(', ')}. A button that does one has no block, as ${doer} below.`;
-		return { section: `Controls: add_control puts sliders and buttons on a thing for whoever is in it or beside it; the thing runs a button's block; user is who pressed it. Only rows go in add_control's block; say or do anything else after it. Set a slider from anywhere with ${set}, press a button with operate(ThingA, Stoke); watches read a slider as ThingA.heat.${others} On a character, controls are its own abilities: only it uses them, with operate(me, Heal).${does}\n${showArc(example, this.director.verbs, mind.arcFormat)}` };
+		return { section: `Controls: add_control puts sliders and buttons on a thing for whoever is in it or beside it; the thing runs a button's block; user is who pressed it. Only rows go in add_control's block; say or do anything else after it. Set a slider from anywhere with ${set}, press a button with operate(ThingA, Stoke); watches read a slider as ThingA.heat.${others} On a character, controls are its own abilities: only it uses them, with operate(me, Heal); target in its block is whom it is aimed at.${does}\n${showArc(example, this.director.verbs, mind.arcFormat)}` };
 	}
 
 	/** Each thing with controls, with them told: `heat: 3 (0 to 10), sign: "Open" (a line of text), floor: 2 (read only), Stoke`. */
@@ -415,7 +416,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (this.director.world?.find(thing) === undefined) {
 			return { status: 'failed', verb, reason: (name) => `there is no ${name(thing)}` };
 		}
-		const unfit = this.unfitStep(thing, rows, call.runner);
+		const unfit = this.unfitStep(thing, rows);
 		if (unfit) {
 			return { status: 'failed', verb, reason: unfit };
 		}
@@ -424,11 +425,13 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * Why `rows` would not run on `thing`: the first step of a block whose verb the game wrote for runners other than the one
-	 * that runs it (its own, else an `Automaton`), with the verbs of `writer`'s kit it may use; none where every step fits.
+	 * that runs it (its own, else an `Automaton`), with the verbs that act in the world it may use instead, the game's own
+	 * first; none where every step fits.
 	 */
-	private unfitStep(thing:string, rows:readonly Control[], writer:ArcRunner<TEntity>):NamingText | undefined {
+	private unfitStep(thing:string, rows:readonly Control[]):NamingText | undefined {
 		const verbs = this.director.verbs;
-		const own = internalsOf(this.director).runners.rows.get(thing)?.runner;
+		const { runners, worldVerbs } = internalsOf(this.director);
+		const own = runners.rows.get(thing)?.runner;
 		const can = (verb:string):boolean => (own ? verbs.canBeRunBy(verb, own) : verbs.isFor(verb, Automaton));
 		let unfit:string | undefined;
 		rows.forEach((row) => row.arc && eachStep(row.arc, verbs, (step) => {
@@ -437,8 +440,11 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (unfit === undefined) {
 			return undefined;
 		}
-		const fits = writer.activeVerbs().list().map((spec) => spec.name).filter(can).slice(0, FITS_SHOWN);
-		return (name) => `${name(thing)} cannot ${unfit}: its block may use ${fits.join(', ') || 'none of your verbs'}`;
+		// A block's steps are granted, so what may stand there is what its runner can run: the game's verbs, talk's `say`, a character's world verbs.
+		const isRun = (verb:string):boolean => !!verbs.getHandler(verb) || verb === 'say' || (own instanceof Character && !!worldVerbs.getHandler(verb));
+		const acts = verbs.list().filter((spec) => channelOf(spec) !== Channel.None && isRun(spec.name) && can(spec.name)).map((spec) => spec.name);
+		const fits = sortBy(acts, (verb) => (verbs.getHandler(verb) ? 0 : 1)).slice(0, FITS_SHOWN);
+		return (name) => `${name(thing)} cannot ${unfit}${fits.length === 0 ? '' : `: its block may use ${fits.join(', ')}`}`;
 	}
 
 	/**
