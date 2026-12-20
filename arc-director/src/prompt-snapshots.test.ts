@@ -415,7 +415,7 @@ describe('prompt snapshots', () => {
 			.withWorld({ find: (id) => id, geometry: { axes: Axes.Plane, getPose: () => undefined, nearRadius: 2 }, getInventory: () => undefined })
 			.withVerbs((v) => v.addStockGamemaster())
 			.withQuests()
-			.addCharacter('Mira', { kit: { verbs: ['quest', 'step', 'any', 'path', 'ending', 'transfer', 'say'] } })
+			.addCharacter('Mira', { kit: { verbs: ['quest', 'transfer', 'say'] } })
 			.addCharacter('Guard', { mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Gate guard' } })
 			.connect();
 		const mira = built.character('Mira')!;

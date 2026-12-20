@@ -96,16 +96,19 @@ export interface ItemKinds {
 	makeItemKind(name:string, like:string):Made;
 }
 
-/** `item` and the `effect`s in its block: there where the game makes item kinds ({@link ItemKinds}). */
-const ITEM_VERB_DEFS = {
-	item: {
-		args: { name: 'string', like: 'string?', help: 'string?', stays_until: 'expr?', arc: 'arc?' },
-		help: 'a new kind of item, made as the like item is and doing what it does, but for the effects in its block; without like, gives effects to an item there is; help= the line its holder reads beside it; stays_until= a watch on its holder, me: until it holds, the item stays with them',
-		channels: Channel.None,
-	},
+/** What an item's block holds: its effects. */
+const ITEM_PARTS = {
 	effect: {
 		args: { on: 'string', times: 'number?', consumes: 'number?', arc: 'arc' },
-		help: 'in an item: its steps, run as whoever holds it, me, each time they do the verb on names with it in hand, aimed at target; on=use.item when they use it, on=receive when they get it; times= in all, then never again; consumes=0.5 uses up half of it',
+		help: 'its steps, run as whoever holds it, me, each time they do the verb on names with it in hand, aimed at target; on=use.item when they use it, on=receive when they get it; times= in all, then never again; consumes=0.5 uses up half of it',
+	},
+} as const satisfies { readonly [verb:string]:VerbDef };
+
+/** `item`, its block holding effects: there where the game makes item kinds ({@link ItemKinds}). */
+const ITEM_VERB_DEFS = {
+	item: {
+		args: { name: 'string', like: 'string?', help: 'string?', stays_until: 'expr?', arc: { kind: 'arc?', parts: ITEM_PARTS } },
+		help: 'a new kind of item, made as the like item is and doing what it does, but for the effects in its block; without like, gives effects to an item there is; help= the line its holder reads beside it; stays_until= a watch on its holder, me: until it holds, the item stays with them',
 		channels: Channel.None,
 	},
 } as const satisfies { readonly [verb:string]:VerbDef };
@@ -159,8 +162,8 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _kinds:ItemKinds | undefined;
 
 	/**
-	 * `behaviors` by item type, each checked against `verbs`; a type given again is replaced. With `kinds`, `item` and
-	 * `effect` are there. Throws on a trigger or an effect step that names a verb or arg `verbs` lacks, a `let
+	 * `behaviors` by item type, each checked against `verbs`; a type given again is replaced. With `kinds`, `item` is
+	 * there, its block holding effects. Throws on a trigger or an effect step that names a verb or arg `verbs` lacks, a `let
 	 * item.<name>` of a value its `state` lacks, a value named `at`, a `staysWithHolderUntil` or `while` that does not read
 	 * as a watch, and while a verb is named `receive`.
 	 */
@@ -185,9 +188,7 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	public override install():void {
 		if (this._kinds && !this.director.verbs.has('item')) {
-			this.director.withVerbs((v) => v
-				.add('item', { ...ITEM_VERB_DEFS.item, handler: (call) => this.makeBy(call), makes: (call) => this.itemOf(call) })
-				.add('effect', { ...ITEM_VERB_DEFS.effect, handler: (call) => ({ status: 'failed', verb: call.verb, reason: 'effect stands only inside an item\'s block' }) }));
+			this.director.withVerbs((v) => v.add('item', { ...ITEM_VERB_DEFS.item, handler: (call) => this.makeBy(call), makes: (call) => this.itemOf(call) }));
 		}
 	}
 
@@ -216,7 +217,7 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * {@link configure} gives them, each `effect(on, times?, consumes?) { … }`, one replacing `like`'s on the same trigger;
 	 * with `help` and `stays_until` (its `staysWithHolderUntil`) over those. A value its effects
 	 * keep with `let item.<name> = …` starts at 0 on each new copy, and is never shown. A type given again is replaced.
-	 * Refused where its block holds anything but effects, an effect does not check, or the type is no item and is made
+	 * Refused where an effect does not check, or the type is no item and is made
 	 * like none. Its note says the triggers it has effects on now, and those whose effect it replaced or dropped. Its undo
  * takes the type away and gives back the behavior it had; values already on copies stay the game's.
 	 */
@@ -257,10 +258,6 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const name = String(args.name ?? '');
 		const like = typeof args.like === 'string' && args.like && args.like !== name ? args.like : undefined;
 		const block = isArc(args.arc) ? args.arc : [];
-		const stray = block.find((step) => step.verb !== 'effect');
-		if (stray) {
-			return { reason: `${stray.verb} does not stand in an item's block: only its effects do, each effect(on) { … }` };
-		}
 		if (like === undefined && this.director.world?.isItem?.(name) === false) {
 			return { reason: `there is no item ${name}: like= names the one it is made as` };
 		}

@@ -2,7 +2,7 @@ import { withDefs } from './arc-defs.js';
 import { validateArc } from './validate.js';
 import { withoutToolSyntax } from './tool-syntax.js';
 import { ArcError, isCountMap, verbsInside, type Arc, type CountMap, type Join, type Step, type StepArg } from './arc-types.js';
-import { argBase, argKinds, CHOOSE_VERB, GROUP_VERB, IF_VERB, TEST_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
+import { argBase, argKinds, CHOOSE_VERB, GROUP_VERB, IF_VERB, partsIn, TEST_VERB, WHILE_ARG, type VerbRegistry, type VerbSpec } from './stock-verbs.js';
 import { deriveChoiceName, freeChoiceName } from './choose.js';
 import { argKeys, hasVerbCall, parseProgram, type Arg, type Syntax, type VerbHooks } from '../expr/expr-parse.js';
 import { ExprError, RESERVED } from '../expr/expr-types.js';
@@ -36,26 +36,35 @@ function writtenKinds(registry:VerbRegistry, name:string):{ [key:string]:string 
 	return kinds;
 }
 
-/** What the parser needs to know of `registry`'s verbs, nested arcs' included. */
+/**
+ * What the parser needs to know of `registry`'s verbs, nested arcs' included, and of the parts of its blocks: the
+ * shape of Arc text is read before it is known which block a call stands in.
+ */
 function hooksOf(registry:VerbRegistry):VerbHooks {
+	let parts:ReadonlyMap<string, VerbSpec> | undefined;
+	const partOf = (name:string):VerbSpec | undefined => (parts ??= new Map(partsIn(registry.nested().list()).reverse().map((spec) => [spec.name, spec]))).get(name);
+	const kindsOf = (name:string):{ [key:string]:string } | undefined => {
+		const part = partOf(name);
+		return writtenKinds(registry, name) ?? (part && argKinds(part));
+	};
 	return {
-		argsOf: (name) => writtenKinds(registry, name),
+		argsOf: kindsOf,
 		takesBody: (name, args) => {
 			if (name === CHOOSE_VERB) {
 				return args.every((arg) => arg.name === 'goal' || (arg.name === undefined && (arg.value.type === 'lit' || arg.value.type === 'text')));
 			}
-			const kinds = writtenKinds(registry, name) ?? {};
+			const kinds = kindsOf(name) ?? {};
 			const given = new Set(argKeys(kinds, args));
 			return Object.entries(kinds).some(([key, kind]) => kind === 'arc' && !given.has(key));
 		},
 		takesBlock: (name, args) => {
-			const kinds = writtenKinds(registry, name) ?? {};
+			const kinds = kindsOf(name) ?? {};
 			const given = new Set(argKeys(kinds, args));
 			return Object.entries(kinds).some(([key, kind]) => kind === 'arc?' && key !== WHILE_ARG && !given.has(key));
 		},
 		isCondition: (name, key) => name === IF_VERB && key === 'cond',
 		anyNamed: (name) => name === CHOOSE_VERB,
-		isVerb: (name) => !!registry.find(name),
+		isVerb: (name) => !!registry.find(name) || !!partOf(name),
 	};
 }
 

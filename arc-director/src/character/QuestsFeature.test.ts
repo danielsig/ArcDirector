@@ -176,7 +176,7 @@ describe('QuestsFeature', () => {
 
 	it('refuses a quest with a stray verb in its block, one that ends nowhere, or a transfer of 0', async () => {
 		const { run } = await glen();
-		assert.match(showNamingText((await run('quest(Q, for=Player, text="x") {\n\tsay("hi")\n\tending(done, when=false)\n}')).reason ?? ''), /say does not stand in a quest's block/);
+		assert.throws(() => run('quest(Q, for=Player, text="x") {\n\tsay("hi")\n\tending(done, when=false)\n}'), { message: 'say does not stand in quest\'s block: step, all, any, path and ending do; what an ending runs goes in its own { }' });
 		assert.match(showNamingText((await run('quest(Q, for=Player, text="x") {\n\tstep("a", until=false)\n}')).reason ?? ''), /at least one/);
 		assert.throws(() => run('quest(Q, giver=Mira, for=Player, text="x") {\n\tending(done, when=false) {\n\t\ttransfer(from=Mira, to=Player, give={"gold":0})\n\t}\n}'), /whole number above 0/);
 	});

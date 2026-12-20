@@ -24,21 +24,24 @@ import { Gamemaster } from './Gamemaster.js';
 import { showNamingText, type NamingText } from './text-with-ids.js';
 import { range, uniq } from '../utils/collections.js';
 
-/**
- * What a quest's block holds: its steps in order, alternatives, steps in any order, and its endings; checked as a quest
- * is handed out, not as a constraint on its arc, which would reach into an ending's own block (`transfer`, `say`).
- */
-const QUEST_PARTS = ['step', 'all', 'any', 'path', 'ending'];
+/** What stands in a step's block, an `all`'s, an `any`'s or a `path`'s: steps, and more of those blocks. */
 const STEP_PARTS = ['step', 'all', 'any', 'path'];
 
-/** The quest verbs (`withQuests`): the block verb and what its block holds, and dropping one. */
+/**
+ * What a quest's block holds: its steps in order, alternatives, steps in any order, and its endings, whose own blocks
+ * hold any verb (`transfer`, `say`).
+ */
+const QUEST_PARTS = {
+	step: { args: { text: 'text', until: 'watch' }, help: 'done once its watch holds' },
+	all: { args: { arc: { kind: 'arc', directSubverbs: STEP_PARTS } }, help: 'its steps in any order' },
+	any: { args: { arc: { kind: 'arc', directSubverbs: STEP_PARTS } }, help: 'done when one of its steps or paths is' },
+	path: { args: { text: 'text', arc: { kind: 'arc', directSubverbs: STEP_PARTS } }, help: 'in any: one way, its steps in order' },
+	ending: { args: { name: 'string', when: 'watch', escrow: 'bool?', arc: 'arc?' }, help: 'ends it once its watch holds and runs its block (transfer pays); none is a failure. quest.seconds: how long it was held' },
+} as const satisfies { [verb:string]:VerbDef };
+
+/** The quest verbs (`withQuests`): the block verb, whose block holds its parts, and dropping one. */
 export const QUEST_VERB_DEFS = {
-	quest: { args: { name: 'string', for: 'expr?', text: 'text', giver: 'id?', on: 'id?', each: 'bool?', arc: 'arc' }, help: 'gives a quest: its steps and endings in its block, the first ending whose watch holds ends it and runs its own block; on=a board instead of for= puts it up there for whoever takes it, me in its block (each=true: for everyone who does)', channels: Channel.None, impact: 0.3 },
-	step: { args: { text: 'text', until: 'watch' }, help: 'in a quest: done once its watch holds', channels: Channel.None },
-	all: { args: { arc: 'arc' }, help: 'in a quest: its steps in any order', channels: Channel.None },
-	any: { args: { arc: 'arc' }, help: 'in a quest: done when one of its steps or paths is', channels: Channel.None },
-	path: { args: { text: 'text', arc: 'arc' }, help: 'in any: one way, its steps in order', channels: Channel.None },
-	ending: { args: { name: 'string', when: 'watch', escrow: 'bool?', arc: 'arc?' }, help: 'in a quest: ends it once its watch holds and runs its block (transfer pays); none is a failure. quest.seconds: how long it was held', channels: Channel.None },
+	quest: { args: { name: 'string', for: 'expr?', text: 'text', giver: 'id?', on: 'id?', each: 'bool?', arc: { kind: 'arc', parts: QUEST_PARTS } }, help: 'gives a quest: its steps and endings in its block, the first ending whose watch holds ends it and runs its own block; on=a board instead of for= puts it up there for whoever takes it, me in its block (each=true: for everyone who does)', channels: Channel.None, impact: 0.3 },
 	drop_quest: { args: { name: 'string' }, help: 'takes back a quest you gave, or puts one you took back on its board', channels: Channel.None },
 } as const satisfies { [verb:string]:VerbDef };
 
@@ -129,7 +132,7 @@ export class QuestsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return step.verb === 'quest' && step.args.on && runner.embodied ? [Channel.Body] : [];
 	}
 
-	/** `quest` hands one out or puts it up, `drop_quest` takes one back or gives one up; a part of a quest's block stands only in that block. */
+	/** `quest` hands one out or puts it up, `drop_quest` takes one back or gives one up. */
 	private async run(call:RunnerCall<TEntity>):Promise<ArcResult> {
 		const { verb, args, runner } = call;
 		const name = typeof args.name === 'string' ? args.name : '';
@@ -137,15 +140,12 @@ export class QuestsFeature<TEntity = unknown> extends Feature<TEntity> {
 			const there = typeof args.on === 'string' && args.on && isByCharacter(call) ? await goTo(call, args.on) : undefined;
 			return there && there.status !== 'ok' ? { ...there, verb } : this.post(runner, args);
 		}
-		if (verb === 'drop_quest') {
-			const open = this.open().filter((q) => q.name === name);
-			const mine = open.filter((q) => q.writer === runner.id || q.giver === runner.voice.id);
-			const taken = mine.length > 0 ? [] : open.filter((q) => q.on !== undefined && q.holders.includes(runner.voice.id));
-			mine.forEach((q) => this.drop(q));
-			taken.forEach((q) => this.putBack(q));
-			return mine.length + taken.length > 0 ? { status: 'ok', verb } : { status: 'failed', verb, reason: `you gave no quest called ${name}` };
-		}
-		return { status: 'failed', verb, reason: `${verb} stands only inside a quest's block` };
+		const open = this.open().filter((q) => q.name === name);
+		const mine = open.filter((q) => q.writer === runner.id || q.giver === runner.voice.id);
+		const taken = mine.length > 0 ? [] : open.filter((q) => q.on !== undefined && q.holders.includes(runner.voice.id));
+		mine.forEach((q) => this.drop(q));
+		taken.forEach((q) => this.putBack(q));
+		return mine.length + taken.length > 0 ? { status: 'ok', verb } : { status: 'failed', verb, reason: `you gave no quest called ${name}` };
 	}
 
 	/** `take_quest`: goes to the board quest `name` is up on and takes it, unless someone did by then. */
@@ -226,10 +226,6 @@ export class QuestsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const endings = arc.filter((step) => step.verb === 'ending');
 		if (endings.length === 0) {
 			return fail('a quest ends only through its endings: give it at least one, ending(name, when=…)');
-		}
-		const stray = misplaced(arc, QUEST_PARTS);
-		if (stray) {
-			return fail(`${stray} does not stand in a quest's block: its steps, all, any, path and its endings do; what an ending runs goes in that ending's own { }`);
 		}
 		const byGamemaster = runner instanceof Gamemaster;
 		// Only a gamemaster pays from anyone; any other quest pays from whoever writes it.
@@ -503,20 +499,6 @@ function isQuestRecord(v:unknown):v is QuestRecord {
 	return isRecord(v) && [v.name, v.giver, v.text, v.writer].every((one) => typeof one === 'string') && words(v.holders) && words(v.done) && typeof v.since === 'number' && isArc(v.arc)
 		&& (v.on === undefined || typeof v.on === 'string') && (v.each === undefined || typeof v.each === 'boolean')
 		&& (v.ended === undefined || (isRecord(v.ended) && typeof v.ended.ending === 'string' && typeof v.ended.at === 'number' && (v.ended.refused === undefined || typeof v.ended.refused === 'string')));
-}
-
-/** The first verb of `arc` (a quest's block, when `allowed` is its parts) that does not stand there; an ending's own block holds any. */
-function misplaced(arc:Arc, allowed:readonly string[]):string | undefined {
-	for (const step of arc) {
-		if (!allowed.includes(step.verb)) {
-			return step.verb;
-		}
-		const inner = step.verb === 'ending' || !isArc(step.args.arc) ? undefined : misplaced(step.args.arc, STEP_PARTS);
-		if (inner) {
-			return inner;
-		}
-	}
-	return undefined;
 }
 
 declare module '../director/ArcDirector.js' {

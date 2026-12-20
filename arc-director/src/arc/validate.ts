@@ -11,8 +11,8 @@ import {
 	type CountMap,
 	type Step,
 } from './arc-types.js';
-import { argBase, argKind, argKinds, CHOOSE_VERB, GROUP_VERB, INSTEAD_VERB, TEST_VERB, TEXT_ARG_KINDS, WHILE_ARG, type VerbRegistry, type VerbSpec } from './stock-verbs.js';
-import { argProblem, constraintAt, insideOf, meet, within, type ArgConstraint, type ArgPath } from './constraints.js';
+import { argBase, argKind, argKinds, CHOOSE_VERB, GROUP_VERB, IF_VERB, INSTEAD_VERB, TEST_VERB, TEXT_ARG_KINDS, WHILE_ARG, type VerbRegistry, type VerbSpec } from './stock-verbs.js';
+import { argProblem, constraintAt, decidersOf, insideOf, meet, within, type ArgConstraint, type ArgPath } from './constraints.js';
 import { isChoiceName, MAX_CHOICES } from './choose.js';
 import { RESERVED } from '../expr/expr-types.js';
 import { durationSeconds } from '../expr/lex.js';
@@ -49,9 +49,11 @@ function rejectMigrationArgs(verb:string, args:{ [arg:string]:unknown }):void {
 
 /**
  * Where a step is: inside the nearest enclosing verb's arc arg (none at the root), and what that arc lets its steps be.
- * `opened`: in a group, an `if` or a `while` at the root, so no longer one of the Arc's own root steps.
+ * `opened`: in a group, an `if` or a `while` at the root, so no longer one of the Arc's own root steps. `isCondition`:
+ * in an `if`'s condition, where a query stands even in a block that lists its verbs. `told`: the deciding args
+ * (`type=choices`) that chose the verbs standing directly in it.
  */
-type Place = { path?:ArgPath; arc:ArgConstraint; opened?:boolean };
+type Place = { path?:ArgPath; arc:ArgConstraint; opened?:boolean; isCondition?:boolean; told?:readonly string[] };
 
 /**
  * How many arcs deep an Arc's steps may nest, whatever its verbs say: one more than the deepest a real Arc needs (a
@@ -73,16 +75,65 @@ function arcOf(at:Place):string {
  */
 function into(step:Step, spec:VerbSpec, key:string, at:Place):Place {
 	if (opensArc(step, key)) {
-		return { ...at, opened: true };
+		return { ...at, opened: true, isCondition: step.verb === IF_VERB && key === 'cond' };
 	}
 	if (at.arc.depth === 0) {
 		throw new ArcError(`${arcOf(at)} may contain no arc inside it; ${step.verb} contains one`);
 	}
 	const { subverbs, not, depth } = at.arc;
-	return { path: `${step.verb}.${key}`, arc: meet(constraintAt(spec, key, at.path), { subverbs, not, depth: depth === undefined ? undefined : depth - 1 }) };
+	const own = constraintAt(spec, key, at.path, step.args);
+	const parts = spec.args[key]?.parts;
+	// A block's parts are all that stands directly in it, unless it lists which.
+	const direct = own.directSubverbs ?? (parts && Object.keys(parts));
+	const told = direct ? decidersOf(spec, key, step.args) : [];
+	return {
+		path: `${step.verb}.${key}`,
+		arc: meet({ ...own, ...direct ? { directSubverbs: direct } : {} }, { subverbs, not, depth: depth === undefined ? undefined : depth - 1 }),
+		...told.length > 0 ? { told } : {},
+	};
+}
+
+/** `add_control's block` for `add_control.arc`, `law's else` for any other arc arg. */
+function blockOf(path:ArgPath):string {
+	const [verb, key] = path.split('.');
+	return `${verb}'s ${key === 'arc' ? 'block' : key}`;
+}
+
+/** A verb's article: `a button`, `an ending`. */
+function withArticle(verb:string):string {
+	return `${/^[aeiou]/.test(verb) ? 'an' : 'a'} ${verb}`;
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+export function joinAnd(parts:readonly string[]):string {
+	return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+}
+
+/**
+ * Why `step` does not stand directly in the block `at`, whose verbs `registry` reads: what does stand there, and
+ * where the steps go of the first of those with an arc of its own that holds any verb.
+ */
+function strayRefusal(step:Step, registry:VerbRegistry, at:Place & { path:ArgPath }):string {
+	const listed = at.arc.directSubverbs ?? [];
+	const stray = step.verb === GROUP_VERB ? 'a group' : step.verb === TEST_VERB ? 'a query' : step.verb;
+	if (at.told) {
+		return `${blockOf(at.path)} with ${joinAnd(at.told)} holds only ${joinAnd(listed)}; not ${stray}`;
+	}
+	const isFree = (spec:VerbSpec, key:string):boolean => argBase(spec.args[key].kind) === 'arc' && !opensArc({ verb: spec.name, args: {} }, key) && !spec.args[key].parts && !constraintAt(spec, key).directSubverbs;
+	const free = listed.find((verb) => {
+		const spec = registry.get(verb);
+		return !!spec && Object.keys(spec.args).some((key) => isFree(spec, key));
+	});
+	const goes = free ? `; what ${withArticle(free)} runs goes in its own { }` : '';
+	return `${stray} does not stand in ${blockOf(at.path)}: ${joinAnd(listed)} ${listed.length === 1 ? 'does' : 'do'}${goes}`;
 }
 
 function validateStep(step:Step, registry:VerbRegistry, at:Place):void {
+	// A block's own steps are held to its list alone: no group, query or other verb stands there.
+	const direct = at.arc.directSubverbs;
+	if (direct && at.path && !(step.verb === TEST_VERB && at.isCondition) && (step.verb === GROUP_VERB || step.verb === TEST_VERB || !direct.includes(step.verb))) {
+		throw new ArcError(strayRefusal(step, registry, { ...at, path: at.path }), step.verb === GROUP_VERB || step.verb === TEST_VERB ? undefined : step.verb);
+	}
 	if (step.verb === GROUP_VERB) {
 		const inner = groupArc(step);
 		if (!inner) {
@@ -102,7 +153,7 @@ function validateStep(step:Step, registry:VerbRegistry, at:Place):void {
 	if (at.path && spec.isRootOnly) {
 		throw new ArcError(`${step.verb} goes at the root of an Arc, never inside another verb; close each ${step.verb}(...) before the next`);
 	}
-	const { subverbs, not } = at.arc;
+	const { subverbs, not }:ArgConstraint = direct ? {} : at.arc;
 	if (step.verb !== TEST_VERB && subverbs && !subverbs.includes(step.verb)) {
 		throw new ArcError(`${arcOf(at)} may contain only ${subverbs.join(', ')}; not ${step.verb}`, step.verb);
 	}

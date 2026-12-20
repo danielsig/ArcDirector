@@ -1,7 +1,7 @@
 import { namedText, namingText, readTextWithIDs, type NamingText } from '../character/text-with-ids.js';
 import type { JsonValue } from '../json.js';
 import type { RestsOn } from '../memory/store.js';
-import type { ArgPath } from './constraints.js';
+import { constraintAt, type ArgPath } from './constraints.js';
 import { isRecord } from '../json.js';
 import { argKind, argOf, CHOOSE_VERB, GROUP_VERB, IF_VERB, INSTEAD_VERB, WHILE_ARG, type VerbRegistry } from './stock-verbs.js';
 import { isEqual } from '../utils/collections.js';
@@ -170,9 +170,18 @@ export function arcSteps(arc:Arc):Step[] {
 	});
 }
 
-/** The verbs `step`'s arc arg `key` may name: a group's, an `if`'s and a `while`'s are this registry's, any other arc arg's or choice's the full catalog's. */
-export function verbsInside(step:Step, verbs:VerbRegistry, key?:string):VerbRegistry {
-	return opensArc(step, key) ? verbs : verbs.nested();
+/**
+ * The verbs `step`'s arc arg `key` may name: a group's, an `if`'s and a `while`'s are this registry's; a block's with a
+ * direct list or parts of its own, those it lists ({@link VerbRegistry.block}); any other arc arg's or choice's the full catalog's.
+ */
+export function verbsInside(step:Step, verbs:VerbRegistry, key:string):VerbRegistry {
+	if (opensArc(step, key)) {
+		return verbs;
+	}
+	const spec = verbs.find(step.verb);
+	const parts = spec?.args[key]?.parts;
+	const direct = constraintAt(spec, key, undefined, step.args).directSubverbs ?? (parts && Object.keys(parts));
+	return direct ? verbs.block(direct, parts) : verbs.nested();
 }
 
 /**

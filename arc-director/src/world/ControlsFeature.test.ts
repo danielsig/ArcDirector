@@ -66,7 +66,7 @@ describe('ControlsFeature', () => {
 		assert.equal(reason(await run('Mira', 'operate(Forge, heat, to=12)')), 'heat takes 0 to 10');
 		assert.equal(reason(await run('Mira', 'operate(Forge, heat)')), 'heat is a slider: give to= 0 to 10');
 		assert.equal(reason(await run('Mira', 'operate(Forge, Bellows)')), 'Forge has no Bellows: heat, Stoke');
-		assert.equal(reason(await run('Gamemaster', 'add_control(Forge) {\n\tsay("Hot")\n}')), 'say does not stand in add_control\'s block: slider, button and label do; what a button runs goes in its own { }');
+		assert.throws(() => run('Gamemaster', 'add_control(Forge) {\n\tsay("Hot")\n}'), { message: 'say does not stand in add_control\'s block: slider, button and label do; what a button runs goes in its own { }' });
 	});
 
 	it('keeps slider values in a save, and its controls are journaled and put again on load; remove_control takes them off', async () => {
@@ -113,6 +113,15 @@ describe('ControlsFeature', () => {
 		assert.deepEqual(director.getControls()!.getValues('Forge'), { bellows: true, draft: 'high', board: 'Closed for the night' });
 		assert.equal(reason(await run('Mira', 'operate(Forge, draft, to=medium)')), 'draft takes off, low or high');
 		assert.equal(reason(await run('Mira', 'operate(Forge, bellows, to=maybe)')), 'bellows takes on or off');
+		director.dispose();
+	});
+
+	it('reads a kind the game adds once connected as a row of add_control\'s block, and as no verb anywhere else', async () => {
+		const { director, run } = await smithy();
+		director.withControls({ kinds: { dial: { holds: ControlValue.Number, help: 'a round dial' } } });
+		assert.equal((await run('Gamemaster', 'add_control(Forge) {\n\tdial(draft, min=0, max=4)\n}')).status, 'ok');
+		assert.throws(() => run('Gamemaster', 'dial(draft, min=0, max=4)'), /unknown verb 'dial'/);
+		assert.throws(() => run('Gamemaster', 'add_control(Forge) {\n\tsay("Hot")\n}'), { message: 'say does not stand in add_control\'s block: slider, button, label and dial do; what a button runs goes in its own { }' });
 		director.dispose();
 	});
 });

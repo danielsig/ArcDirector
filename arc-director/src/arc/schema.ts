@@ -2,8 +2,8 @@ import type { JsonSchema } from '../json.js';
 import { JOINS } from './arc-types.js';
 import { DEFAULT_MIN_CHOICES } from './choose.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
-import { argBase, argKinds, CHOOSE_VERB, IF_VERB, isOptional, GROUP_VERB, STOCK_VERB_DEFS, TEST_VERB, type VerbArgKind, type VerbDef, type VerbRegistry, type VerbSpec, WHILE_ARG } from './stock-verbs.js';
-import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, placesHelp } from './validate.js';
+import { argBase, argKinds, CHOOSE_VERB, IF_VERB, isOptional, GROUP_VERB, partsIn, STOCK_VERB_DEFS, TEST_VERB, type VerbArgKind, type VerbDef, type VerbRegistry, type VerbSpec, WHILE_ARG } from './stock-verbs.js';
+import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, joinAnd, placesHelp } from './validate.js';
 import { constraintAt, constraintHelp, insideOf, narrowsAt, within, type ArgConstraint, type ArgPath } from './constraints.js';
 import { uniq } from '../utils/collections.js';
 
@@ -49,13 +49,45 @@ const LET:JsonSchema = { type: 'string' };
 /** The schema of the arc held where `path` says (none: the root's), directly in the arc arg `here`, by reference. */
 type ArcRef = (path?:ArgPath, here?:ArgPath)=>JsonSchema;
 
+/** Where a step is written: directly in the arc arg `at` (none: the root), its verb read from `verbs`, its blocks' defs named after `chain`. */
+interface StepPlace {
+	at?:ArgPath;
+	verbs:VerbRegistry;
+	chain:string;
+}
+
+/** The schema of `spec`'s arc arg `key` written at `place`, its deciding args saying `told`, by reference. */
+type ArcOf = (spec:VerbSpec, key:string, told:{ readonly [arg:string]:string }, place:StepPlace)=>JsonSchema;
+
 /**
- * One step of one verb written `at` an arc arg: `verb` is that verb's name and comes first, its args follow in the order
- * the verb lists them. A `choose` holds at least `minChoices`, a list since servers count a list's items and not an object's keys.
+ * One way to write a verb with deciding args ({@link VerbDef.whenArgIs}): the value of each that narrows (`told`), or
+ * for the rest, the names left (`rest`; none, and the arg is left out).
  */
-function verbStep(spec:VerbSpec, at:ArgPath | undefined, arcRef:ArcRef, minChoices:number):JsonSchema {
+interface Variant {
+	told:{ readonly [arg:string]:string };
+	rest:{ readonly [arg:string]:readonly string[] };
+}
+
+/** Each way `spec`'s deciding args may be written: one per value that narrows, and one for the rest of their names, or for leaving out an optional one. */
+function variantsOf(spec:VerbSpec):Variant[] {
+	return Object.entries(spec.whenArgIs ?? {}).reduce<Variant[]>((out, [arg, by]) => {
+		const rest = (spec.args[arg]?.names ?? []).filter((name) => !Object.hasOwn(by, name));
+		const isLeft = rest.length > 0 || isOptional(spec.args[arg]!);
+		return out.flatMap((variant) => [
+			...Object.keys(by).map((value) => ({ told: { ...variant.told, [arg]: value }, rest: variant.rest })),
+			...isLeft ? [{ told: variant.told, rest: { ...variant.rest, [arg]: rest } }] : [],
+		]);
+	}, [{ told: {}, rest: {} }]);
+}
+
+/**
+ * The steps of one verb written at `place`: `verb` is that verb's name and comes first, its args follow in the order
+ * the verb lists them; one step for each way its deciding args may be written, each with its own arcs. A `choose`
+ * holds at least `minChoices`, a list since servers count a list's items and not an object's keys.
+ */
+function verbSteps(spec:VerbSpec, place:StepPlace, arcOf:ArcOf, minChoices:number):JsonSchema[] {
 	if (spec.name === CHOOSE_VERB) {
-		return {
+		return [{
 			type: 'object',
 			additionalProperties: false,
 			required: ['verb', 'goal', 'choices'],
@@ -70,29 +102,34 @@ function verbStep(spec:VerbSpec, at:ArgPath | undefined, arcRef:ArcRef, minChoic
 						type: 'object',
 						additionalProperties: false,
 						required: ['name', 'arc'],
-						properties: { name: { type: 'string' }, arc: arcRef(`${CHOOSE_VERB}.arc`, `${CHOOSE_VERB}.arc`) },
+						properties: { name: { type: 'string' }, arc: arcOf(spec, 'arc', {}, place) },
 					},
 				},
 				then: THEN,
 			},
-		};
+		}];
 	}
-	const kinds = Object.entries(argKinds(spec));
-	const argSchemaOf = (key:string, kind:VerbArgKind):JsonSchema => {
-		const c = constraintAt(spec, key, at);
-		return Object.assign(argSchema(kind, c, arcRef(spec.name === IF_VERB || key === WHILE_ARG ? at : `${spec.name}.${key}`, `${spec.name}.${key}`), spec.endless), ...(c.custom ?? []).map((rule) => rule.schema));
-	};
-	return {
-		type: 'object',
-		additionalProperties: false,
-		required: ['verb', ...kinds.filter(([, kind]) => !kind.endsWith('?')).map(([key]) => key)],
-		properties: {
-			let: LET,
-			verb: { const: spec.name },
-			...Object.fromEntries(kinds.map(([key, kind]) => [key, argSchemaOf(key, kind)])),
-			then: THEN,
-		},
-	};
+	return variantsOf(spec).map(({ told, rest }) => {
+		const kinds = Object.entries(argKinds(spec)).filter(([key]) => rest[key]?.length !== 0);
+		const argSchemaOf = (key:string, kind:VerbArgKind):JsonSchema => {
+			if (Object.hasOwn(told, key) || Object.hasOwn(rest, key)) {
+				return Object.hasOwn(told, key) ? { const: told[key] } : { type: 'string', enum: [...rest[key]] };
+			}
+			const c = constraintAt(spec, key, place.at, told);
+			return Object.assign(argSchema(kind, c, argBase(kind) === 'arc' ? arcOf(spec, key, told, place) : {}, spec.endless), ...(c.custom ?? []).map((rule) => rule.schema));
+		};
+		return {
+			type: 'object',
+			additionalProperties: false,
+			required: ['verb', ...kinds.filter(([key, kind]) => !kind.endsWith('?') || Object.hasOwn(told, key)).map(([key]) => key)],
+			properties: {
+				let: LET,
+				verb: { const: spec.name },
+				...Object.fromEntries(kinds.map(([key, kind]) => [key, argSchemaOf(key, kind)])),
+				then: THEN,
+			},
+		};
+	});
 }
 
 function groupStep(arc:JsonSchema):JsonSchema {
@@ -136,7 +173,10 @@ function toolReply(name:string, parameters:JsonSchema):JsonSchema {
  * for every mind and think; the kit and the mind's own tools are checked once the reply is read. An arc nests through
  * `$defs`, so any depth costs the same few kilobytes. `command` is a step of the reply's own root only, never of a nested
  * arc, so a grammar cannot write one inside a loop or a law. An arc arg that constraints narrow (`law.arc`) has defs of
- * its own (`arc_in_law`, `step_in_law`). `think` is a step only of the arcs `explicitThinkAllowedInside` lists (`if.arc`): each has a def
+ * its own (`arc_in_law`, `step_in_law`). A block with a direct list or parts of its own ({@link ArgConstraint.directSubverbs}) is a
+ * place of its own, `arc_in_add_control`, holding only the verbs it lists, its parts' blocks named by their chain
+ * (`arc_in_quest_all`) and a deciding arg's by its value (`arc_in_ask_type_choices`); below it the arcs are the general
+ * ones. `think` is a step only of the arcs `explicitThinkAllowedInside` lists (`if.arc`): each has a def
  * of its own (`arc_think`, `arc_in_law_think`). It accepts all the validator does, and may accept more
  * (`depth`, `syntax`): a def per level of nesting would cost the steps' def again for each, so how deep an Arc nests
  * (`MAX_ARC_DEPTH`) is the validator's to check, and `replyBreakdown`'s to stop as it is written.
@@ -148,6 +188,9 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 		for (const key of arcKeys(spec)) {
 			const path:ArgPath = `${spec.name}.${key}`;
 			const c = constraintAt(spec, key);
+			if (c.directSubverbs || spec.args[key]?.parts) {
+				continue;
+			}
 			if (c.subverbs || c.not || c.maxSteps !== undefined || narrowsAt(catalog.list(), path)) {
 				places.set(path, c);
 			}
@@ -163,12 +206,39 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 		if (!think || !within(explicitThinkAllowedInside, here) || !allows(think, c)) {
 			return ref(base);
 		}
-		defs[`${base}_think`] ??= { type: 'array', minItems: 1, ...(c.maxSteps === undefined ? {} : { maxItems: c.maxSteps }), items: { anyOf: [ref(base.replace(/^arc/, 'step')), verbStep(think, path, arcRef, minChoices)] } };
+		defs[`${base}_think`] ??= { type: 'array', minItems: 1, ...(c.maxSteps === undefined ? {} : { maxItems: c.maxSteps }), items: { anyOf: [ref(base.replace(/^arc/, 'step')), ...verbSteps(think, { at: path, verbs: catalog, chain: think.name }, arcOf, minChoices)] } };
 		return ref(`${base}_think`);
+	};
+	// The chain a part's own blocks are named by: the block it is a part of, then its name.
+	const chains = new Map<VerbSpec, string>();
+	const blockRef = (spec:VerbSpec, key:string, told:{ readonly [arg:string]:string }, { verbs, chain }:StepPlace):JsonSchema | undefined => {
+		const parts = spec.args[key]?.parts ?? {};
+		const c = constraintAt(spec, key, undefined, told);
+		const listed = c.directSubverbs ?? (Object.keys(parts).length > 0 ? Object.keys(parts) : undefined);
+		if (!listed) {
+			return undefined;
+		}
+		const name = `arc_in_${[chain, ...key === 'arc' ? [] : [key], ...Object.entries(told).flat()].join('_')}`;
+		if (!defs[name]) {
+			// Named before it is written, so a part's block that holds this one again refers to it.
+			defs[name] = {};
+			const inner = verbs.block(listed, parts);
+			for (const part of inner.list().filter((one) => Object.hasOwn(parts, one.name) && !chains.has(one))) {
+				chains.set(part, `${chain}_${part.name}`);
+			}
+			const here:ArgPath = `${spec.name}.${key}`;
+			const items = listed.flatMap((verb) => inner.get(verb) ?? []).flatMap((one) => verbSteps(one, { at: here, verbs: inner, chain: chains.get(one) ?? one.name }, arcOf, minChoices));
+			defs[name] = { type: 'array', minItems: 1, ...(c.maxSteps === undefined ? {} : { maxItems: c.maxSteps }), items: { anyOf: items } };
+		}
+		return ref(name);
+	};
+	const arcOf:ArcOf = (spec, key, told, place) => {
+		const here:ArgPath = `${spec.name}.${key}`;
+		return spec.name === IF_VERB || key === WHILE_ARG ? arcRef(place.at, here) : blockRef(spec, key, told, place) ?? arcRef(here, here);
 	};
 	const stepAt = (at?:ArgPath, c:ArgConstraint = {}):JsonSchema => ({
 		anyOf: [
-			...catalog.list().filter((spec) => spec !== command && spec !== think && allows(spec, c)).map((spec) => verbStep(spec, at, arcRef, minChoices)),
+			...catalog.list().filter((spec) => spec !== command && spec !== think && allows(spec, c)).flatMap((spec) => verbSteps(spec, { at, verbs: catalog, chain: spec.name }, arcOf, minChoices)),
 			groupStep(arcRef(at)),
 			TEST_STEP,
 		],
@@ -177,7 +247,7 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 		type: 'object',
 		additionalProperties: false,
 		required: ['steps'],
-		properties: { steps: command ? { type: 'array', minItems: 1, items: { anyOf: [verbStep(command, undefined, arcRef, minChoices), ref('step')] } } : ref('arc') },
+		properties: { steps: command ? { type: 'array', minItems: 1, items: { anyOf: [...verbSteps(command, { verbs: catalog, chain: command.name }, arcOf, minChoices), ref('step')] } } : ref('arc') },
 	};
 	defs.then = { type: 'string', enum: [...JOINS] };
 	defs.arc = { type: 'array', minItems: 1, items: ref('step') };
@@ -219,6 +289,14 @@ function toolStep(name:string, parameters:JsonSchema):JsonSchema {
 		throw new Error(`tool ${name}: a parameter called 'verb' cannot sit beside the step's own`);
 	}
 	return { type: 'object', additionalProperties: false, required: ['verb', ...(parameters.required ?? [])], properties: { verb: { const: name }, ...properties } };
+}
+
+/**
+ * The names a help line may write out as code: `specs`, and the parts of their blocks. A part is no verb a kit grants, so
+ * a clause that writes one out is left out, as one that names a verb the kit lacks is.
+ */
+function namesOf(specs:readonly VerbSpec[]):string[] {
+	return [...specs, ...partsIn(specs)].map((spec) => spec.name);
 }
 
 /** Built-in tools a help line might name. A line may name one only when this thought offers it. */
@@ -293,11 +371,6 @@ function meaningsHelp(spec:VerbSpec, docs:string, told:Map<string, string>):stri
 	return [docs, `as ${spec.name}(${[...required, 'name=value, …'].join(', ')}) with ${means}${examples}`].filter(Boolean).join(', ');
 }
 
-/** `a`, `a and b`, `a, b and c`. */
-function joinAnd(parts:readonly string[]):string {
-	return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
-}
-
 /**
  * `spec`'s line in the verb list; `think`'s says where it goes, `explicitThinkAllowedInside`. `told` holds the arg
  * meanings the verbs before it in the list gave, and gets its own.
@@ -344,7 +417,7 @@ function nameWithWords(spec:VerbSpec):string {
  * verb's own help is left out: a compact prompt keeps only what this game says.
  */
 export function verbHelp(registry:VerbRegistry, tools:readonly string[] = [], options:VerbHelpOptions = {}):string {
-	const catalog = [...registry.nested().list().map((spec) => spec.name), ...tools];
+	const catalog = [...namesOf(registry.nested().list()), ...tools];
 	const own = new Set([...registry.list().map((spec) => spec.name), ...tools]);
 	const told = new Map<string, string>();
 	const kit = registry.list().map((spec) => formatVerbHelp(spec, own, catalog, options.stockHelp ?? true, options.explicitThinkAllowedInside ?? DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, told)).join(', ');
@@ -383,5 +456,5 @@ function nestedExtras(registry:VerbRegistry):VerbSpec[] {
 function nestedLine(registry:VerbRegistry, spec:VerbSpec, tools:readonly string[], options:VerbHelpOptions, told:Map<string, string>):string {
 	const nested = registry.nested().list().map((one) => one.name);
 	const allowed = new Set([...nested.filter((name) => name !== CHOOSE_VERB), ...tools]);
-	return formatVerbHelp(spec, allowed, [...nested, ...tools], options.stockHelp ?? true, options.explicitThinkAllowedInside ?? DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, told);
+	return formatVerbHelp(spec, allowed, [...namesOf(registry.nested().list()), ...tools], options.stockHelp ?? true, options.explicitThinkAllowedInside ?? DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, told);
 }

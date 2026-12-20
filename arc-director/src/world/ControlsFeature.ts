@@ -1,6 +1,6 @@
 import { Channel } from '../arc/Channel.js';
 import { isArc, type Arc, type ArcResult } from '../arc/arc-types.js';
-import type { VerbArgMap, VerbDef } from '../arc/stock-verbs.js';
+import type { ArgSpec, VerbArgMap, VerbDef } from '../arc/stock-verbs.js';
 import { Gamemaster } from '../character/Gamemaster.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import { TUNE_VERB } from '../character/character-types.js';
@@ -15,6 +15,7 @@ import { showArc } from '../mind/prompt.js';
 import type { SeenObject } from '../perception/perception-types.js';
 import { parseValue, snapValue, valueTakes, type ValueSpec } from './value-spec.js';
 import type { Made } from './worldbuilding-types.js';
+import { mapValues } from '../utils/collections.js';
 
 /** What a kind of control holds: a number in a range (or several, a stick's), one of its named options, on or off, or a line of text. */
 export enum ControlValue {
@@ -101,23 +102,6 @@ function nameOf(row:ControlRow):string | undefined {
 	return 'name' in row ? row.name : undefined;
 }
 
-/** The control verbs (`withControls`): putting controls on a thing and taking them off, and using them. */
-export const CONTROL_VERB_DEFS = {
-	add_control: {
-		args: { thing: 'id', arc: 'arc' },
-		help: 'puts controls on a thing, used by whoever is in it or beside it; only its rows go in its block, any other step after it: add_control(ThingA) { slider(heat, min=0, max=10) ; button(Stoke) { say("The fire roars.") } }; again on the same thing replaces them',
-		channels: Channel.None,
-		impact: 0,
-	},
-	remove_control: { args: { thing: 'id' }, help: 'takes a thing\'s controls off', channels: Channel.None, impact: 0 },
-	operate: {
-		args: { thing: 'id', control: 'string', to: 'string?' },
-		help: 'uses a thing\'s controls, from in it or beside it: operate(ThingA, heat, to=7) sets a slider, operate(ThingA, Stoke) presses a button',
-		impact: 0.2,
-		seen: 'working {thing}',
-	},
-} as const satisfies { [verb:string]:VerbDef };
-
 /** What each kind of value's row takes in `add_control`'s block, beside its name, and how its help line ends. */
 const HOLDS:{ readonly [holds in ControlValue]:{ args:VerbArgMap; help:string } } = {
 	[ControlValue.Number]: { args: { min: 'number', max: 'number', step: 'number?', start: 'number?' }, help: 'from min to max (step=1 for whole numbers)' },
@@ -131,17 +115,39 @@ const MOST_TEXT = 80;
 
 /** The verb a row of `kind` is written with in `add_control`'s block. */
 function rowVerbOf(kind:ControlKind):VerbDef {
-	const help = `in add_control: ${kind.help}`;
+	const { help } = kind;
 	if (kind.isText) {
-		return { args: { text: 'text' }, help, channels: Channel.None };
+		return { args: { text: 'text' }, help };
 	}
 	if (!kind.holds) {
-		return { args: { name: 'string', arc: 'arc' }, help, channels: Channel.None };
+		return { args: { name: 'string', arc: 'arc' }, help };
 	}
 	const many = kind.holds === ControlValue.Number && (kind.values?.length ?? 1) > 1;
 	const read = many ? kind.values!.map((value) => `ThingA.name_${value}`).join(' and ') : 'ThingA.name';
-	return { args: { name: 'string', ...HOLDS[kind.holds].args }, help: `${help}, ${HOLDS[kind.holds].help}, read as ${read}`, channels: Channel.None };
+	return { args: { name: 'string', ...HOLDS[kind.holds].args }, help: `${help}, ${HOLDS[kind.holds].help}, read as ${read}` };
 }
+
+/** `add_control`'s block as `kinds` make it: a row of each, its parts. */
+function controlBlock(kinds:{ readonly [kind:string]:ControlKind }):ArgSpec {
+	return { kind: 'arc', parts: mapValues(kinds, rowVerbOf) };
+}
+
+/** The control verbs (`withControls`): putting controls on a thing and taking them off, and using them. */
+export const CONTROL_VERB_DEFS = {
+	add_control: {
+		args: { thing: 'id', arc: controlBlock(STOCK_CONTROL_KINDS) },
+		help: 'puts controls on a thing, used by whoever is in it or beside it; only its rows go in its block, any other step after it: add_control(ThingA) { slider(heat, min=0, max=10) ; button(Stoke) { say("The fire roars.") } }; again on the same thing replaces them',
+		channels: Channel.None,
+		impact: 0,
+	},
+	remove_control: { args: { thing: 'id' }, help: 'takes a thing\'s controls off', channels: Channel.None, impact: 0 },
+	operate: {
+		args: { thing: 'id', control: 'string', to: 'string?' },
+		help: 'uses a thing\'s controls, from in it or beside it: operate(ThingA, heat, to=7) sets a slider, operate(ThingA, Stoke) presses a button',
+		impact: 0.2,
+		seen: 'working {thing}',
+	},
+} as const satisfies { [verb:string]:VerbDef };
 
 /** A value's numbers are kept to this many decimals. */
 const DECIMALS = 3;
@@ -167,12 +173,14 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _values = new Map<string, Map<string, Scalar>>();
 	private readonly _listeners:((used:Operated)=>void)[] = [];
 
-	/** Adds the game's own `kinds` beside those it has, a kind of the same name replacing it; each is a row verb of `add_control`'s block. */
+	/** Adds the game's own `kinds` beside those it has, a kind of the same name replacing it; each is a row of `add_control`'s block. */
 	public configure({ kinds = {} }:ControlsOptions):this {
 		for (const [name, kind] of Object.entries(kinds)) {
 			this._kinds.set(name, kind);
 		}
-		this.addRowVerbs(Object.keys(kinds));
+		if (this.attached) {
+			this.director.withVerbs((v) => v.redefine('add_control', this.addControlDef()));
+		}
 		return this;
 	}
 
@@ -226,23 +234,15 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	public override install():void {
 		this.director.withVerbs((v) => {
-			v.add('add_control', { ...CONTROL_VERB_DEFS.add_control, handler: (call) => this.addBy(call) });
+			v.add('add_control', { ...this.addControlDef(), handler: (call) => this.addBy(call) });
 			v.add('remove_control', { ...CONTROL_VERB_DEFS.remove_control, handler: (call) => this.removeBy(call) });
 			v.add('operate', { ...CONTROL_VERB_DEFS.operate, handler: (call) => this.operate(call) });
 		});
-		this.addRowVerbs([...this._kinds.keys()]);
 	}
 
-	/** The row verbs of `kinds`, which stand only inside `add_control`'s block. */
-	private addRowVerbs(kinds:readonly string[]):void {
-		if (!this.attached) {
-			return;
-		}
-		this.director.withVerbs((v) => {
-			for (const name of kinds) {
-				v.add(name, { ...rowVerbOf(this._kinds.get(name)!), handler: (call) => ({ status: 'failed', verb: call.verb, reason: `${call.verb} stands only inside add_control's block` }) });
-			}
-		});
+	/** `add_control`, its block holding a row of each kind this has. */
+	private addControlDef():VerbDef {
+		return { ...CONTROL_VERB_DEFS.add_control, args: { ...CONTROL_VERB_DEFS.add_control.args, arc: controlBlock(Object.fromEntries(this._kinds)) } };
 	}
 
 	/**
@@ -357,18 +357,14 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return this.reportChange(call, () => this.put(thing, rows), { act: `put controls on ${thing}`, sets: `controls ${thing}` });
 	}
 
-	/** The rows `arc` holds, each of a kind it knows; else why one does not stand there. */
+	/** The rows `arc` holds, each a row of one of its kinds as its block reads it; else what is wrong with one. */
 	private rowsOf(arc:Arc):ControlRow[] | string {
 		const rows:ControlRow[] = [];
 		for (const { verb, args } of arc) {
-			const kind = this._kinds.get(verb);
-			const name = typeof args.name === 'string' ? args.name : '';
-			if (!kind) {
-				const kinds = [...this._kinds.keys()];
-				return `${verb} does not stand in add_control's block: ${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)} do; what a button runs goes in its own { }`;
-			}
+			const kind = this._kinds.get(verb)!;
+			const name = String(args.name);
 			if (kind.isText) {
-				rows.push({ kind: verb, text: String(args.text ?? '') });
+				rows.push({ kind: verb, text: String(args.text) });
 				continue;
 			}
 			if (!kind.holds) {
@@ -471,27 +467,29 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 }
 
-/** A row of a kind that `holds` a value, named `name`, as `args` write it; else what is wrong with it. */
+/** A row of a kind that `holds` a value, named `name`, as `args` write it, each of the kind its block reads it as; else what is wrong with it. */
 function rowOf(kind:string, name:string, holds:ControlValue, args:Arc[number]['args']):ValueRow | string {
+	const { start } = args;
 	if (holds === ControlValue.Options) {
 		const options = Array.isArray(args.options) ? args.options.map(String) : [];
 		if (options.length < 2) {
 			return `${kind} ${name} needs options=[a, b], two or more`;
 		}
-		return { kind, name, options, ...typeof args.start === 'string' && options.includes(args.start) ? { start: args.start } : {} };
+		return { kind, name, options, ...start !== undefined && options.includes(String(start)) ? { start: String(start) } : {} };
 	}
 	if (holds === ControlValue.Switch) {
-		return { kind, name, ...typeof args.start === 'boolean' ? { start: args.start } : {} };
+		return { kind, name, ...start === undefined ? {} : { start: start === true } };
 	}
 	if (holds === ControlValue.Text) {
-		return { kind, name, ...typeof args.start === 'string' ? { start: args.start.slice(0, MOST_TEXT) } : {} };
+		return { kind, name, ...start === undefined ? {} : { start: String(start).slice(0, MOST_TEXT) } };
 	}
-	const [min, max, step, start] = [args.min, args.max, args.step, args.start];
-	if (typeof min !== 'number' || typeof max !== 'number' || min >= max) {
+	const [min, max] = [Number(args.min), Number(args.max)];
+	if (min >= max) {
 		return `${kind} ${name} needs min below max`;
 	}
-	const spec:ValueSpec<number> = { min, max, ...typeof step === 'number' && step > 0 ? { step } : {} };
-	return { kind, name, ...spec, ...typeof start === 'number' ? { start: snapValue(spec, start) } : {} };
+	const step = Number(args.step);
+	const spec:ValueSpec<number> = { min, max, ...step > 0 ? { step } : {} };
+	return { kind, name, ...spec, ...start === undefined ? {} : { start: snapValue(spec, Number(start)) } };
 }
 
 declare module '../director/ArcDirector.js' {

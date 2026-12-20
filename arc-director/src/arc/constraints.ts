@@ -25,6 +25,12 @@ export type ArgConstraint = {
 	/** `arc`: the only verbs its steps may be (`subverbs`), or every verb but `not`, in the arcs inside it too. */
 	subverbs?:readonly string[];
 	not?:readonly string[];
+	/**
+	 * `arc`: the only verbs that stand directly in it, by name: its own `parts`, those of the block it is in, or any verb.
+	 * Its own steps are held to this list alone; `subverbs` and `not`, its own and those of the arcs around it, hold again
+	 * in the arcs inside its steps.
+	 */
+	directSubverbs?:readonly string[];
 	/** `arc`: the most steps it holds; a group counts as one, and holds as many. */
 	maxSteps?:number;
 	/** `arc`: how many arcs deep its steps may nest more; 0, none of them holds an arc. */
@@ -50,6 +56,7 @@ const MEET:Meet = {
 	integer: (a, b) => a || b,
 	subverbs: (a, b) => a.filter((verb) => b.includes(verb)),
 	not: (a, b) => uniq([...a, ...b]),
+	directSubverbs: (a, b) => a.filter((verb) => b.includes(verb)),
 	maxSteps: Math.min,
 	depth: Math.min,
 	syntax: (a) => a,
@@ -72,10 +79,27 @@ function matches(key:string, path:ArgPath):boolean {
 	return key === path || key === `*${path.slice(path.indexOf('.'))}`;
 }
 
-/** What `spec`'s arg `key` may hold at `path`: its own constraint, met with each `whenInside` entry for there. */
-export function constraintAt(spec:VerbSpec | undefined, key:string, path?:ArgPath):ArgConstraint {
-	const inside = path ? Object.entries(spec?.whenInside ?? {}).filter(([at]) => matches(at, path)) : [];
-	return inside.reduce<ArgConstraint>((out, [, args]) => meet(out, args[key]), spec?.args[key] ?? {});
+/**
+ * What `spec`'s arg `key` may hold at `path`, its step's other args being `args`: its own constraint, met with each
+ * `whenInside` entry for there and each `whenArgIs` entry for what those args say.
+ */
+export function constraintAt(spec:VerbSpec | undefined, key:string, path?:ArgPath, args:{ readonly [arg:string]:StepArg } = {}):ArgConstraint {
+	const inside = path ? Object.entries(spec?.whenInside ?? {}).filter(([at]) => matches(at, path)).map(([, by]) => by[key]) : [];
+	const told = toldBy(spec, args).map(({ narrows }) => narrows[key]);
+	return [...inside, ...told].reduce<ArgConstraint>((out, c) => meet(out, c), spec?.args[key] ?? {});
+}
+
+/** Each of `spec`'s deciding args ({@link VerbDef.whenArgIs}) whose value in `args` narrows others: `type=choices`, and what it narrows. */
+function toldBy(spec:VerbSpec | undefined, args:{ readonly [arg:string]:StepArg }):{ said:string; narrows:{ readonly [key:string]:ArgConstraint } }[] {
+	return Object.entries(spec?.whenArgIs ?? {}).flatMap(([arg, by]) => {
+		const value = args[arg];
+		return typeof value === 'string' && Object.hasOwn(by, value) ? [{ said: `${arg}=${value}`, narrows: by[value] }] : [];
+	});
+}
+
+/** The `arg=value` of each of `spec`'s deciding args in `args` that narrows its arg `key`. */
+export function decidersOf(spec:VerbSpec | undefined, key:string, args:{ readonly [arg:string]:StepArg }):string[] {
+	return toldBy(spec, args).filter(({ narrows }) => narrows[key]).map(({ said }) => said);
 }
 
 /** Whether `path`, the arc a step is directly in, is one of `paths` (`*.arc`: any verb's). None, the root, never is. */

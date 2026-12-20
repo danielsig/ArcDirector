@@ -4,6 +4,7 @@ import type { JsonSchema } from '../json.js';
 import { replySchema } from './schema.js';
 import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE } from './validate.js';
 import { VerbRegistry, STOCK_VERB_DEFS } from './stock-verbs.js';
+import { CONTROL_VERB_DEFS } from '../world/ControlsFeature.js';
 
 function verbs():VerbRegistry {
 	return new VerbRegistry().addAll(STOCK_VERB_DEFS);
@@ -61,5 +62,44 @@ describe('replySchema constraints', () => {
 	it('lists only the allowed verbs of an arc, beside a group and a test', () => {
 		const schema = replySchema(verbs().constrain('loop', 'arc', { subverbs: ['go_to', 'wait'] }));
 		assert.deepEqual(schema.$defs!.step_in_loop.anyOf!.map((step) => step.properties!.verb.const), ['go_to', 'wait', 'group', 'test']);
+	});
+});
+
+describe('replySchema blocks', () => {
+	const verbsOf = (schema:JsonSchema, def:string):unknown[] => schema.$defs![def].items!.anyOf!.map((step) => step.properties!.verb.const);
+
+	it('gives add_control\'s block a def of its own with only its rows, and the root step def none of them', () => {
+		const schema = replySchema(verbs().add('add_control', CONTROL_VERB_DEFS.add_control));
+		assert.deepEqual(branch(schema, 'step', 'add_control').properties!.arc, { $ref: '#/$defs/arc_in_add_control' });
+		assert.deepEqual(verbsOf(schema, 'arc_in_add_control'), ['slider', 'button', 'label']);
+		assert.deepEqual(schema.$defs!.arc_in_add_control.items!.anyOf![1].properties!.arc, { $ref: '#/$defs/arc' }, 'a button runs any verb');
+		const root = schema.$defs!.step.anyOf!.map((step) => step.properties!.verb.const);
+		assert.ok(['slider', 'button', 'label'].every((row) => !root.includes(row)));
+	});
+
+	it('names a part\'s block by its chain and refers back to it where it nests again', () => {
+		const schema = replySchema(verbs().add('panel', { args: { arc: { kind: 'arc', parts: {
+			slider: { args: { name: 'string' } },
+			row: { args: { arc: { kind: 'arc', directSubverbs: ['slider', 'row'] } } },
+		} } } }));
+		assert.deepEqual(verbsOf(schema, 'arc_in_panel'), ['slider', 'row']);
+		assert.deepEqual(verbsOf(schema, 'arc_in_panel_row'), ['slider', 'row']);
+		assert.deepEqual(schema.$defs!.arc_in_panel_row.items!.anyOf![1].properties!.arc, { $ref: '#/$defs/arc_in_panel_row' });
+	});
+
+	it('writes a verb once for each value of its deciding arg that narrows, and once for the rest', () => {
+		const schema = replySchema(verbs().add('ask', {
+			args: { type: { kind: 'string?', names: ['choices', 'int', 'text'] }, arc: { kind: 'arc', parts: { option: { args: { text: 'text' } }, number: { args: { min: 'number' } } } } },
+			whenArgIs: { type: { choices: { arc: { directSubverbs: ['option'] } }, int: { arc: { directSubverbs: ['number'] } } } },
+		}));
+		const asks = schema.$defs!.step.anyOf!.filter((step) => step.properties?.verb?.const === 'ask');
+		assert.deepEqual(asks.map((step) => [step.properties!.type, step.properties!.arc, step.required]), [
+			[{ const: 'choices' }, { $ref: '#/$defs/arc_in_ask_type_choices' }, ['verb', 'type', 'arc']],
+			[{ const: 'int' }, { $ref: '#/$defs/arc_in_ask_type_int' }, ['verb', 'type', 'arc']],
+			[{ type: 'string', enum: ['text'] }, { $ref: '#/$defs/arc_in_ask' }, ['verb', 'arc']],
+		]);
+		assert.deepEqual(verbsOf(schema, 'arc_in_ask_type_choices'), ['option']);
+		assert.deepEqual(verbsOf(schema, 'arc_in_ask_type_int'), ['number']);
+		assert.deepEqual(verbsOf(schema, 'arc_in_ask'), ['option', 'number']);
 	});
 });

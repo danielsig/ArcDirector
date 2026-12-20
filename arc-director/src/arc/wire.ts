@@ -1,6 +1,6 @@
 import { extractJson, isRecord } from '../json.js';
 import { ArcError, JOINS, SYMBOL_JOIN, isArc, isCountMap, opensArc, verbsInside, type Arc, type Join, type Step, type StepArg } from './arc-types.js';
-import { argBase, argKind, argKinds, CHOOSE_VERB, GROUP_VERB, TEXT_ARG_KINDS, type VerbRegistry } from './stock-verbs.js';
+import { argBase, argKind, argKinds, CHOOSE_VERB, GROUP_VERB, partsIn, TEXT_ARG_KINDS, type VerbRegistry } from './stock-verbs.js';
 import { choicesOf, freeChoiceName } from './choose.js';
 import { parseArcText } from './arc-parse.js';
 import { formatArcBlocks } from './arc-format.js';
@@ -146,7 +146,8 @@ function readStep(raw:unknown, verbs:VerbRegistry):Step {
 	if (typeof raw.let === 'string' && raw.let.trim()) {
 		step.let = raw.let.trim();
 	}
-	const spec = verbs.get(raw.verb);
+	// Any verb of the catalog reads, so the validator says why one does not stand where it is (a block's stray step).
+	const spec = verbs.find(raw.verb);
 	const inside = (key:string):VerbRegistry => verbsInside(step, verbs, key);
 	const only = (...keys:string[]):void => {
 		const extra = Object.keys(raw).find((key) => !STEP_KEYS.includes(key) && !keys.includes(key));
@@ -176,7 +177,7 @@ function readStep(raw:unknown, verbs:VerbRegistry):Step {
 	}
 	else {
 		// Its args cannot be read without its spec: the verb is what is wrong.
-		if (!verbs.get(raw.verb)) {
+		if (!spec) {
 			throw new ArcError(`unknown verb '${raw.verb}'`, String(raw.verb));
 		}
 		for (const [key, value] of Object.entries(raw)) {
@@ -326,7 +327,9 @@ const CLOSERS = /[}\]][}\]]|```/;
  * since a reply schema lets a string hold anything and an arc nest without end.
  */
 export function replyBreakdown(verbs:VerbRegistry):(piece:string)=>string | undefined {
-	const specs = [...verbs.list(), ...verbs.nested().list()];
+	const catalog = [...verbs.list(), ...verbs.nested().list()];
+	// A block's parts are written in it as verbs are, their arcs nesting and their watches held to the same bounds.
+	const specs = [...catalog, ...partsIn(catalog)];
 	const strict = new Set(specs.flatMap((spec) => Object.entries(argKinds(spec)).filter(([, kind]) => ['watch', 'expr', 'id'].includes(argBase(kind))).map(([key]) => key)));
 	let json:boolean | undefined;
 	let inString = false;

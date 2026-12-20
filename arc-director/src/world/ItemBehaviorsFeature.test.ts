@@ -500,7 +500,7 @@ describe('the gamemaster\'s item', () => {
 	it('gives an item there is effects without like, and refuses one there is not, a block of anything but effects, and an effect that does not check', async () => {
 		const { log, run } = await hall({}, inHand('ShamanStaff'), undefined, smithy(new Set()));
 		const reason = async (text:string):Promise<string> => showNamingText((await run('Gamemaster', text)).reason ?? '');
-		assert.equal(await reason('item(Charm, like=Rune) {\n\tsay("hi")\n}'), 'say does not stand in an item\'s block: only its effects do, each effect(on) { … }');
+		await assert.rejects(() => reason('item(Charm, like=Rune) {\n\tsay("hi")\n}'), { message: 'say does not stand in item\'s block: effect does; what an effect runs goes in its own { }' });
 		assert.equal(await reason('item(Charm, like=Rune) {\n\teffect(zap) {\n\t\thurt(me, 1)\n\t}\n}'), 'Charm\'s zap effect: no verb \'zap\'');
 		assert.equal(await reason('item(Charm, like=Rune) {\n\teffect(hex) {\n\t\thurt(me, 1)\n\t}\n}'), 'there is no Rune');
 		assert.equal((await run('Gamemaster', 'item(ShamanStaff) {\n\teffect(hex) {\n\t\thurt(me, 1)\n\t}\n}')).status, 'ok');

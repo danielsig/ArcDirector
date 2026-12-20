@@ -141,7 +141,7 @@ function aimStep(step:Step, verbs:VerbRegistry, catalog:Catalog, first:boolean):
 	const args = { ...step.args };
 	for (const [key, value] of Object.entries(args)) {
 		if (isArc(value)) {
-			const inner = withTargets(value, verbsInside(step, verbs), catalog, first);
+			const inner = withTargets(value, verbsInside(step, verbs, key), catalog, first);
 			if (!inner) {
 				return undefined;
 			}

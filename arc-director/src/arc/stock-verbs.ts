@@ -4,7 +4,7 @@ import { STOCK_GAMEMASTER_VERB_DEFS, type StockGamemasterVerb } from '../charact
 import { meet, type ArgConstraint, type ArgPath } from './constraints.js';
 import { SayTone } from '../mind/talk.js';
 import { Channel, type ChannelTest, type FreeChannels } from './Channel.js';
-import { mapValues } from '../utils/collections.js';
+import { getOrAdd, mapValues } from '../utils/collections.js';
 
 /**
  * `id` is a character, thing or place; the host always receives a real id, even when the model wrote its own name for it
@@ -23,10 +23,45 @@ export type VerbArgKind = 'id' | 'id?' | 'string' | 'string?' | 'text' | 'text?'
  * of the reply; the verb does without it and says so (`pick_up`'s `from`). `holdsIDs`: a `string[]` whose words may be
  * names, read and shown as an `id`'s are.
  */
-export type ArgSpec = { kind:VerbArgKind; ignoreUnknown?:boolean; holdsIDs?:boolean } & ArgConstraint;
+export type ArgSpec = {
+	kind:VerbArgKind;
+	ignoreUnknown?:boolean;
+	holdsIDs?:boolean;
+	/** `arc`: verbs of its own, written only directly in it (a quest's `ending`, `add_control`'s rows). Without `directSubverbs`, they are all that stands there. */
+	parts?:{ readonly [verb:string]:VerbDef };
+} & ArgConstraint;
 
 /** Each arg of a verb, narrowed where the verb is written inside another verb's arc: `{ 'law.arc': { seconds: { max: 10 } } }`. */
 export type WhenInside = { readonly [a in ArgPath]:{ readonly [key:string]:ArgConstraint } };
+
+/** Each arg of a verb, narrowed by what one of its args says: `{ type: { choices: { arc: { directSubverbs: ['option'] } } } }`. */
+export type WhenArgIs = { readonly [arg:string]:{ readonly [value:string]:{ readonly [key:string]:ArgConstraint } } };
+
+/** Each part's spec, by its def, so every block it stands in reads the one spec. */
+const PART_SPECS = new WeakMap<VerbDef, VerbSpec>();
+
+/** Part `name` of a block ({@link ArgSpec.parts}) as a registry holds it; throws where its def would not register. */
+function partSpec(name:string, def:VerbDef):VerbSpec {
+	return getOrAdd(PART_SPECS, def, () => new VerbRegistry().add(name, def).get(name)!);
+}
+
+/** Every part defined in the blocks of `specs`, however deep, each once. */
+export function partsIn(specs:readonly VerbSpec[]):VerbSpec[] {
+	const found = new Set<VerbSpec>();
+	const visit = (spec:VerbSpec):void => {
+		for (const arg of Object.values(spec.args)) {
+			for (const [name, def] of Object.entries(arg.parts ?? {})) {
+				const part = partSpec(name, def);
+				if (!found.has(part)) {
+					found.add(part);
+					visit(part);
+				}
+			}
+		}
+	};
+	specs.forEach(visit);
+	return [...found];
+}
 
 /** A kind without its optional mark: `id?` is `id`. */
 export function argBase(kind:string | undefined):string {
@@ -267,6 +302,11 @@ export interface VerbDef {
 	/** Its args, narrowed further where it is written inside the arc arg a key names (the nearest enclosing one; `*.arc`, any). */
 	whenInside?:WhenInside;
 	/**
+	 * Its args, narrowed further by what one of them says: `{ type: { choices: { arc: { directSubverbs: ['option'] } } } }`.
+	 * The deciding arg takes `names`, and comes before every arg it narrows, so a reply has written its value first.
+	 */
+	whenArgIs?:WhenArgIs;
+	/**
 	 * Game seconds each character waits after it ran this verb before it may again; a kit's `cooldowns` wins. A step on
 	 * it sooner fails, saying how long is left; `isReady(me, verb)` reads it, and `choose` leaves out a choice it begins.
 	 */
@@ -337,8 +377,21 @@ export class VerbRegistry {
 		return this;
 	}
 
-	private define(name:string, { args = {}, help, reply, seen, channels, groupArg, shorthandArg, endless, isRootOnly, impact, whenInside, cooldown, duration, meanings, examples }:VerbDef):void {
+	private define(name:string, { args = {}, help, reply, seen, channels, groupArg, shorthandArg, endless, isRootOnly, impact, whenInside, whenArgIs, cooldown, duration, meanings, examples }:VerbDef):void {
 		const specs = mapValues(args, (arg) => (typeof arg === 'string' ? { kind: arg } : arg));
+		const order = Object.keys(specs);
+		for (const [arg, by] of Object.entries(whenArgIs ?? {})) {
+			if (!specs[arg]?.names) {
+				throw new Error(`verb ${name}: deciding arg '${arg}' takes no names`);
+			}
+			const before = Object.values(by).flatMap((narrows) => Object.keys(narrows)).find((key) => order.includes(key) && order.indexOf(key) <= order.indexOf(arg));
+			if (before !== undefined) {
+				throw new Error(`verb ${name}: deciding arg '${arg}' comes after '${before}', which it narrows`);
+			}
+		}
+		for (const arg of Object.values(specs)) {
+			Object.entries(arg.parts ?? {}).forEach(([part, def]) => partSpec(part, def));
+		}
 		if (groupArg && argBase(specs[groupArg]?.kind) !== 'id') {
 			throw new Error(`verb ${name}: group arg '${groupArg}' is not an id arg`);
 		}
@@ -364,12 +417,30 @@ export class VerbRegistry {
 				throw new Error(`verb ${name}: arg '${key}' is the runtime's, a ${argBase(runtime.kind)}`);
 			}
 		}
-		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channels !== undefined ? { channels } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(isRootOnly ? { isRootOnly } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(cooldown ? { cooldown } : {}), ...(duration ? { duration } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
+		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channels !== undefined ? { channels } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(isRootOnly ? { isRootOnly } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(whenArgIs ? { whenArgIs } : {}), ...(cooldown ? { cooldown } : {}), ...(duration ? { duration } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
 	}
 
 	/** Full catalog. Nested unit / loop / law arcs may name verbs this kit does not grant the thinker. */
 	public nested():VerbRegistry {
 		return this._nestedSource ?? this;
+	}
+
+	/**
+	 * The verbs that stand directly in a block ({@link ArgConstraint.directSubverbs}, {@link ArgSpec.parts}): each of
+	 * `names`, read first in the block's own `parts`, then in this registry (the parts of the block it is in), then in
+	 * the full catalog; and its other parts, which read there to be refused by name. The arcs inside their steps read the
+	 * full catalog.
+	 */
+	public block(names:readonly string[], parts:{ readonly [verb:string]:VerbDef } = {}):VerbRegistry {
+		const next = new VerbRegistry();
+		next._nestedSource = this.nested();
+		for (const name of new Set([...names, ...Object.keys(parts)])) {
+			const spec = Object.hasOwn(parts, name) ? partSpec(name, parts[name]) : this.find(name);
+			if (spec) {
+				next._verbs.set(name, spec);
+			}
+		}
+		return next;
 	}
 
 	/**

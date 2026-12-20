@@ -796,6 +796,82 @@ describe('constraints', () => {
 	});
 });
 
+describe('block constraints', () => {
+	const read = (text:string, registry:VerbRegistry):Arc => parseArcText(text, registry);
+	/** A panel's rows, a row holding more of them; a bag that lists catalog verbs; an ask whose type decides its parts. */
+	const blocks = ():VerbRegistry => verbs()
+		.add('panel', { args: { thing: 'id', arc: { kind: 'arc', maxSteps: 3, parts: {
+			slider: { args: { name: 'string', max: 'number' } },
+			button: { args: { name: 'string', arc: 'arc' } },
+			row: { args: { arc: { kind: 'arc', directSubverbs: ['slider', 'button', 'row'] } } },
+		} } } })
+		.add('bag', { args: { arc: { kind: 'arc', directSubverbs: ['say', 'if'], subverbs: ['wait'] } } })
+		.add('ask', {
+			args: { type: { kind: 'string?', names: ['choices', 'int', 'text'] }, arc: { kind: 'arc', parts: { option: { args: { text: 'text' } }, number: { args: { min: 'number' } } } } },
+			whenArgIs: { type: { choices: { arc: { directSubverbs: ['option'] } }, int: { arc: { directSubverbs: ['number'] } } } },
+		});
+	const stray = 'say does not stand in panel\'s block: slider, button and row do; what a button runs goes in its own { }';
+
+	it('reads parts only in their block, where nothing else stands, and a part\'s own arc any verb', () => {
+		const registry = blocks();
+		read('panel(Forge) {\n\tslider(heat, max=10)\n\tbutton(Stoke) {\n\t\tsay("Hot")\n\t}\n}', registry);
+		assert.throws(() => read('panel(Forge) { say(Hi) }', registry), { message: stray });
+		assert.throws(() => read('slider(heat, max=10)', registry), /unknown verb 'slider'/, 'a part is no verb of the catalog');
+		assert.equal(registry.get('slider'), undefined);
+	});
+
+	it('refuses a stray as the reply is read, in Arc JSON too', () => {
+		const json = JSON.stringify({ steps: [{ verb: 'panel', thing: 'Forge', arc: [{ verb: 'say', text: 'Hi' }] }] });
+		assert.throws(() => parseArc(json, blocks()), { message: stray });
+	});
+
+	it('reads a part\'s block of its siblings, which name the parts of the block it is in', () => {
+		const registry = blocks();
+		read('panel(Forge) {\n\trow {\n\t\tslider(a, max=1)\n\t\trow {\n\t\t\tbutton(B) { wait() }\n\t\t}\n\t}\n}', registry);
+		assert.throws(() => read('panel(Forge) { row { say(Hi) } }', registry), { message: 'say does not stand in row\'s block: slider, button and row do; what a button runs goes in its own { }' });
+	});
+
+	it('keeps a group, an if\'s arcs and a while at the level of their step', () => {
+		const registry = blocks();
+		read('bag { if (isHurt(me)) { say(Ow) } }', registry);
+		assert.throws(() => read('bag { if (isHurt(me)) { go_to(Keep) } }', registry), { message: 'go_to does not stand in bag\'s block: say and if do' });
+		assert.throws(() => read('bag { say(Hi) while go_to(Keep) }', registry), /go_to does not stand in bag's block/);
+	});
+
+	it('holds a direct level to its list alone, not to its own subverbs or those around it', () => {
+		const registry = blocks().constrain('law', 'arc', { not: ['say'], subverbs: ['panel', 'bag', 'wait', 'go_to'] });
+		read('law(watch=isHurt(me)) { bag { say(Hi) } }', registry);
+		read('law(watch=isHurt(me)) { panel(Forge) { slider(heat, max=3) } }', registry);
+	});
+
+	it('holds the subtree lists around a direct level again in the arcs inside its steps', () => {
+		const registry = blocks().constrain('law', 'arc', { not: ['say'] });
+		assert.throws(() => read('law(watch=isHurt(me)) { panel(Forge) { button(Go) { say(Hi) } } }', registry), /^ArcError: button's arc may not contain say$/);
+		read('law(watch=isHurt(me)) { panel(Forge) { button(Go) { wait() } } }', registry);
+	});
+
+	it('holds no group or query at a direct level, and its most steps are its most parts', () => {
+		const registry = blocks();
+		assert.throws(() => read('panel(Forge) { (slider(a, max=1) ; slider(b, max=2)) }', registry), /^ArcError: a group does not stand in panel's block/);
+		assert.throws(() => read('panel(Forge) { isHurt(me) }', registry), /^ArcError: a query does not stand in panel's block/);
+		assert.throws(() => read('panel(Forge) { slider(a, max=1) ; slider(b, max=1) ; slider(c, max=1) ; slider(d, max=1) }', registry), /panel's arc may contain at most 3 steps; it has 4/);
+	});
+
+	it('narrows a block by what a deciding arg says, and says so when it refuses', () => {
+		const registry = blocks();
+		read('ask(type=choices) { option("Yes") }', registry);
+		read('ask(type=int) { number(min=1) }', registry);
+		read('ask(type=text) { option("Yes") ; number(min=1) }', registry);
+		assert.throws(() => read('ask(type=choices) { number(min=1) }', registry), { message: 'ask\'s block with type=choices holds only option; not number' });
+		assert.throws(() => read('ask { say(Hi) }', registry), { message: 'say does not stand in ask\'s block: option and number do' });
+	});
+
+	it('takes a deciding arg only with names, written before every arg it narrows', () => {
+		assert.throws(() => verbs().add('pick', { args: { type: 'string', arc: 'arc' }, whenArgIs: { type: { a: { arc: { directSubverbs: ['say'] } } } } }), /deciding arg 'type' takes no names/);
+		assert.throws(() => verbs().add('pick', { args: { arc: 'arc', type: { kind: 'string', names: ['a'] } }, whenArgIs: { type: { a: { arc: { directSubverbs: ['say'] } } } } }), /deciding arg 'type' comes after 'arc'/);
+	});
+});
+
 describe('an optional arc as a block', () => {
 	const withEnding = ():VerbRegistry => verbs().add('ending', { args: { name: 'string', when: 'watch', arc: 'arc?' } });
 
