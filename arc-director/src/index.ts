@@ -114,7 +114,7 @@ export { AcquaintanceFeature, type AcquaintanceOptions } from './character/Acqua
 export { FEELINGS, Feeling, feelingsIn, type FeelingMap, type FeelingDef, type FeelingLevels, type Mood } from './character/feeling.js';
 export { RegionsFeature, type RegionShape } from './director/RegionsFeature.js';
 export { RequirementsFeature } from './director/RequirementsFeature.js';
-export { ControlsFeature, CONTROL_VERB_DEFS, type ControlRow, type Operated } from './world/ControlsFeature.js';
+export { ControlsFeature, CONTROL_VERB_DEFS, ControlValue, STOCK_CONTROL_KINDS, type BlockRow, type ControlKind, type ControlRow, type ControlsOptions, type Operated, type TextRow, type ValueRow } from './world/ControlsFeature.js';
 export { VerbConstraintsFeature, type VerbConstraint, type VerbConstraints } from './director/VerbConstraintsFeature.js';
 export { AsyncWatchesFeature, type AsyncWatchOptions } from './director/AsyncWatchesFeature.js';
 export { SeemsFeature, type SeemsAsk, type SeemsOptions } from './mind/SeemsFeature.js';

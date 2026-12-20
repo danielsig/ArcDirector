@@ -17,7 +17,7 @@ watch(() => props.hud.controls, () => {
 	dragged.value = {};
 });
 
-function operate(control:string, to?:number):void {
+function operate(control:string, to?:number | string | boolean):void {
 	const panel = props.hud.controls;
 	if (panel) {
 		session?.value?.operate(panel.thing, control, to);
@@ -36,10 +36,25 @@ function operate(control:string, to?:number):void {
 						type="range"
 						:min="row.min"
 						:max="row.max"
+						:step="row.step || 'any'"
 						:value="dragged[row.name] ?? row.value"
 						@input="dragged[row.name] = Number(($event.target as HTMLInputElement).value)"
 						@change="operate(row.name, Number(($event.target as HTMLInputElement).value))"
 					>
+				</template>
+				<label v-else-if="row.kind === 'switch'" class="switch">
+					<input type="checkbox" :checked="row.value" @change="operate(row.name, ($event.target as HTMLInputElement).checked)">
+					{{ spaced(row.name) }}
+				</label>
+				<template v-else-if="row.kind === 'choice'">
+					<span class="name">{{ spaced(row.name) }}</span>
+					<div class="choices">
+						<button v-for="option in row.options" :key="option" type="button" class="press" :class="{ on: option === row.value }" @click="operate(row.name, option)">{{ spaced(option) }}</button>
+					</div>
+				</template>
+				<template v-else-if="row.kind === 'text'">
+					<label :for="`control-${row.name}`">{{ spaced(row.name) }}</label>
+					<input :id="`control-${row.name}`" type="text" maxlength="80" :value="row.value" @change="operate(row.name, ($event.target as HTMLInputElement).value)">
 				</template>
 				<button v-else-if="row.kind === 'button'" type="button" class="press" @click="operate(row.name)">{{ spaced(row.name) }}</button>
 				<p v-else>{{ row.text }}</p>
@@ -67,8 +82,30 @@ function operate(control:string, to?:number):void {
 	accent-color: var(--ink);
 }
 
-.row label {
+.row label,
+.name {
 	text-transform: capitalize;
+}
+
+.switch {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+}
+
+.choices {
+	display: flex;
+	gap: 6px;
+}
+
+.choices .press {
+	flex: 1;
+}
+
+.press.on {
+	background: var(--ink);
+	color: var(--parchment);
 }
 
 .row p {

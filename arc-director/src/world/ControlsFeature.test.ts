@@ -6,10 +6,10 @@ import { showNamingText } from '../character/text-with-ids.js';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
-import type { Operated } from './ControlsFeature.js';
+import { ControlValue, type ControlsOptions, type Operated } from './ControlsFeature.js';
 
 /** A smithy: Mira by the Forge, and a gamemaster that puts controls on things. */
-async function smithy() {
+async function smithy(kinds:ControlsOptions['kinds'] = {}) {
 	const said:string[] = [];
 	const used:Operated[] = [];
 	const director = await new ArcDirector<string>()
@@ -21,7 +21,7 @@ async function smithy() {
 			return { status: 'ok', verb: 'say' };
 		} }))
 		.withWorldbuilding({})
-		.withControls()
+		.withControls({ kinds })
 		.withDials()
 		.withDefaultKit({ verbs: ['operate', 'say', 'wait'] })
 		.withWorld({ ...OPEN_WORLD, getThings: () => ['Mira', 'Forge'], getTags: (id) => (id === 'Mira' ? ['character'] : []) })
@@ -63,8 +63,8 @@ describe('ControlsFeature', () => {
 	it('refuses a value out of range, a slider without one, a control the thing has not, and a row outside its block', async () => {
 		const { run } = await smithy();
 		await run('Gamemaster', FORGE);
-		assert.equal(reason(await run('Mira', 'operate(Forge, heat, to=12)')), 'heat goes from 0 to 10');
-		assert.equal(reason(await run('Mira', 'operate(Forge, heat)')), 'heat is a slider: give to= a value from 0 to 10');
+		assert.equal(reason(await run('Mira', 'operate(Forge, heat, to=12)')), 'heat takes 0 to 10');
+		assert.equal(reason(await run('Mira', 'operate(Forge, heat)')), 'heat is a slider: give to= 0 to 10');
 		assert.equal(reason(await run('Mira', 'operate(Forge, Bellows)')), 'Forge has no Bellows: heat, Stoke');
 		assert.equal(reason(await run('Gamemaster', 'add_control(Forge) {\n\tsay("Hot")\n}')), 'say does not stand in add_control\'s block: slider, button and label do; what a button runs goes in its own { }');
 	});
@@ -81,5 +81,38 @@ describe('ControlsFeature', () => {
 		assert.equal((await second.run('Gamemaster', 'remove_control(Forge)')).status, 'ok');
 		assert.equal(reason(await second.run('Mira', 'operate(Forge, Stoke)')), 'Forge has no controls');
 		second.director.dispose();
+	});
+
+	it('takes the game\'s own kinds as rows: one number reads by the row\'s name, more each by its own, and one that returns goes back once let go', async () => {
+		const { director, run } = await smithy({
+			dial: { holds: ControlValue.Number, help: 'a round dial' },
+			stick: { holds: ControlValue.Number, values: ['x', 'y'], returns: true, help: 'held while used; springs back to the middle' },
+		});
+		assert.equal((await run('Gamemaster', 'add_control(Forge) {\n\tdial(draft, min=0, max=4)\n\tstick(aim, min=-1, max=1, start=0)\n}')).status, 'ok');
+		assert.equal((await run('Mira', 'operate(Forge, draft, to=3)')).status, 'ok');
+		const controls = director.getControls()!;
+		assert.deepEqual(controls.getValues('Forge'), { draft: 3, aim_x: 0, aim_y: 0 });
+		assert.equal(reason(await run('Mira', 'operate(Forge, aim, to=1)')), 'aim holds 2 numbers: it is worked by hand');
+		director.tick(0.1);
+		assert.deepEqual(director.evaluate('Mira', 'Forge.aim_y').value, { kind: 'number', value: 0 });
+		controls.release('Forge', 'draft', 'Mira');
+		assert.equal(controls.getValue('Forge', 'draft'), 3, 'a dial stays where it is set');
+		director.dispose();
+	});
+
+	it('takes a switch, a choice of named options and a line of text, each read as the row says and refused for what it does not take', async () => {
+		const { director, run } = await smithy({
+			toggle: { holds: ControlValue.Switch, help: 'a toggle, on or off' },
+			switch3: { holds: ControlValue.Options, help: 'a switch of three ways' },
+			sign: { holds: ControlValue.Text, help: 'a board one writes on' },
+		});
+		assert.equal((await run('Gamemaster', 'add_control(Forge) {\n\ttoggle(bellows)\n\tswitch3(draft, options=[off, low, high])\n\tsign(board, start="Open")\n}')).status, 'ok');
+		for (const arc of ['operate(Forge, bellows, to=on)', 'operate(Forge, draft, to=high)', 'operate(Forge, board, to="Closed for the night")']) {
+			assert.equal((await run('Mira', arc)).status, 'ok', arc);
+		}
+		assert.deepEqual(director.getControls()!.getValues('Forge'), { bellows: true, draft: 'high', board: 'Closed for the night' });
+		assert.equal(reason(await run('Mira', 'operate(Forge, draft, to=medium)')), 'draft takes off, low or high');
+		assert.equal(reason(await run('Mira', 'operate(Forge, bellows, to=maybe)')), 'bellows takes on or off');
+		director.dispose();
 	});
 });

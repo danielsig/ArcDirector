@@ -29,6 +29,7 @@ import {
 	idOf,
 } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
+import { panelRow } from './control-panel';
 import { mindsOf, type Scene } from '../scenes/scene';
 import type { HudAiLogEntry, HudChatLine } from '../ui/hud-model';
 import type { AiLogRun } from '@arc-director/control';
@@ -164,7 +165,7 @@ export class GameHost {
 		world.questsOn = (id) => this.arc?.getQuests()?.postedOn(id) ?? [];
 		world.controlsOn = (id) => {
 			const controls = this.arc?.getControls();
-			return (controls?.getPanel(id) ?? []).map((row) => (row.kind === 'slider' ? { kind: 'slider', name: row.name, min: row.min, max: row.max, value: controls!.getValue(id, row.name)! } : row.kind === 'button' ? { kind: 'button', name: row.name } : row));
+			return (controls?.getPanel(id) ?? []).flatMap((row) => (controls ? panelRow(controls, id, row) : []));
 		};
 		world.reportStep = (character, verb, args) => this.arc?.reportStep(idOf(character), { verb, args: { ...args } });
 		world.enact = async (arc) => {

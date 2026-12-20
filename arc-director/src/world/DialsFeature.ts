@@ -119,17 +119,17 @@ export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * `call`'s `tune`, of a dial its owner's kit lists: once set, every feature hears of it, with what takes it back. With
-	 * `on`, a slider of that thing's controls instead ({@link ControlsFeature.setSlider}), from anywhere.
+	 * `on`, a slider of that thing's controls instead ({@link ControlsFeature.setValue}), from anywhere.
 	 */
 	private run(call:RunnerCall<TEntity, ArcRunner<TEntity>, { dial:string; to:string; for?:string; on?:string }>):ArcResult {
 		const { dial, to, for: target, on } = call.args;
 		if (on) {
 			const controls = this.director.getControls();
-			return controls ? controls.setSlider(call, on, dial, Number(to)) : { status: 'failed', verb: call.verb, reason: (name) => `${name(on)} has no controls` };
+			return controls ? controls.setValue(call, on, dial, to) : { status: 'failed', verb: call.verb, reason: (name) => `${name(on)} has no controls` };
 		}
 		const owner = ownerOf(call.runner);
 		const listed = this.dialsOf(owner.refreshKit());
-		const sliderOn = listed.includes(dial) ? [] : this.director.getControls()?.getThingsWithSlider(dial) ?? [];
+		const sliderOn = listed.includes(dial) ? [] : this.director.getControls()?.getThingsWithValue(dial) ?? [];
 		if (sliderOn.length > 0) {
 			return { status: 'failed', verb: call.verb, reason: (name) => `${dial} is a slider of ${sliderOn.map(name).join(', ')}: give on=${name(sliderOn[0])}` };
 		}

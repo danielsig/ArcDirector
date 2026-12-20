@@ -113,10 +113,11 @@ export class Session extends Component {
 		world?.enact(`take_quest(${JSON.stringify(quest)})`).then(({ status, reason }) => world.setMessage(reason ?? (status === 'ok' ? `You took ${spaced(quest)}` : status)), (err:Error) => world.setMessage(err.message));
 	}
 
-	/** The player works control `control` of `thing`: a slider set `to` a value, else a button pressed. Its panel shows how it stands after. */
-	public operate(thing:string, control:string, to?:number):void {
+	/** The player works control `control` of `thing`: a value set `to` (a switch on or off), else a button pressed. Its panel shows how it stands after. */
+	public operate(thing:string, control:string, to?:number | string | boolean):void {
 		const world = this.gameObject.world;
-		const args = [`thing=${thing}`, `control=${JSON.stringify(control)}`, ...to === undefined ? [] : [`to=${to}`]];
+		const value = typeof to === 'boolean' ? (to ? 'on' : 'off') : to;
+		const args = [`thing=${thing}`, `control=${JSON.stringify(control)}`, ...value === undefined ? [] : [`to=${JSON.stringify(String(value))}`]];
 		world?.enact(`operate(${args.join(', ')})`).then(({ status, reason }) => {
 			world.setMessage(reason ?? status);
 			if (this.hud.controls?.thing === thing) {

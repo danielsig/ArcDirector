@@ -50,9 +50,15 @@ export interface BoardQuest {
 	text:string;
 }
 
-/** A row of a thing's controls as its panel shows it: a slider with where it stands now, a button, or a line of text. */
+/**
+ * A row of a thing's controls as its panel shows it, each with what it holds now: a slider (its step, 0 for any), a
+ * switch, a choice of options, a line of text to write, a button, or a line of text.
+ */
 export type PanelRow =
-	| { kind:'slider'; name:string; min:number; max:number; value:number }
+	| { kind:'slider'; name:string; min:number; max:number; step:number; value:number }
+	| { kind:'switch'; name:string; value:boolean }
+	| { kind:'choice'; name:string; options:readonly string[]; value:string }
+	| { kind:'text'; name:string; value:string }
 	| { kind:'button'; name:string }
 	| { kind:'label'; text:string };
 
