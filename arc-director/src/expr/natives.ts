@@ -18,6 +18,7 @@ import {
 import { bindCarry, bindRoster, asEntityList, asEntityVal } from './me.js';
 import { bindPrev, cloneEntity, freezeMe, type PrevSpec } from './prev.js';
 import type { Vec } from '../world/world-types.js';
+import type { JsonValue } from '../json.js';
 import { mapValues, sortBy, sum } from '../utils/collections.js';
 
 /** Below this share of its health, someone is badly hurt. */
@@ -680,9 +681,26 @@ export function dummyEntity(id:string, extra:Omit<Partial<ExprEntity>, 'id'> = {
 	return { ...extra, id, tags: extra.tags ?? [] };
 }
 
-/** A world's values on a thing (`HostWorld.getFields`) as the watch language reads them. */
-export function fieldsOf(values:{ readonly [name:string]:number | boolean | string }):{ [name:string]:ExprVal } {
-	return mapValues(values, (value):ExprVal => (typeof value === 'number' ? { kind: 'number', value } : typeof value === 'boolean' ? { kind: 'bool', value } : { kind: 'string', value }));
+/**
+ * A world's values on a thing (`HostWorld.getFields`) as the watch language reads them: a map as a thing of its own
+ * whose parts it reads by name (`Turret.aim.x`), a list as a list.
+ */
+export function fieldsOf(values:{ readonly [name:string]:JsonValue | undefined }):{ [name:string]:ExprVal } {
+	return mapValues(values, (value, name) => fieldVal(name, value));
+}
+
+/** One value `name` of a thing's as the watch language reads it; none where it is null or left out. */
+function fieldVal(name:string, value:JsonValue | undefined):ExprVal {
+	if (value === undefined || value === null) {
+		return ABSENT;
+	}
+	if (Array.isArray(value)) {
+		return { kind: 'list', value: value.map((item) => fieldVal(name, item)) };
+	}
+	if (typeof value === 'object') {
+		return { kind: 'entity', value: dummyEntity(name, { fields: fieldsOf(value), sealed: true }) };
+	}
+	return typeof value === 'number' ? { kind: 'number', value } : typeof value === 'boolean' ? { kind: 'bool', value } : { kind: 'string', value };
 }
 
 export { entityName, ABSENT };

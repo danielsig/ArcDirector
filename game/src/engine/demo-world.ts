@@ -1,7 +1,7 @@
 import { seeded, seedOf, wordKey } from 'arc-director';
 import { getOrAdd } from 'arc-director/utils';
 import { World, type GameObject, type XZ } from '@arc-director/kindling';
-import type { EmotePart, ItemState } from 'arc-director';
+import type { ControlView, EmotePart, ItemState, JsonValue } from 'arc-director';
 import { Bodiless, Named } from './components';
 import { PlayerInput } from '../characters/PlayerInput';
 import { PerfHistory } from './PerfHistory';
@@ -50,22 +50,10 @@ export interface BoardQuest {
 	text:string;
 }
 
-/**
- * A row of a thing's controls as its panel shows it, each with what it holds now: a slider (its step, 0 for any), a
- * switch, a choice of options, a line of text to write, a button, or a line of text.
- */
-export type PanelRow =
-	| { kind:'slider'; name:string; min:number; max:number; step:number; value:number }
-	| { kind:'switch'; name:string; value:boolean }
-	| { kind:'choice'; name:string; options:readonly string[]; value:string }
-	| { kind:'text'; name:string; value:string }
-	| { kind:'button'; name:string }
-	| { kind:'label'; text:string };
-
 /** A thing's controls as the player's panel shows them. */
 export interface ControlPanel {
 	thing:string;
-	rows:readonly PanelRow[];
+	rows:readonly ControlView[];
 }
 
 export class DemoWorld extends World {
@@ -94,8 +82,10 @@ export class DemoWorld extends World {
 	public questsOn:(id:string)=>readonly BoardQuest[] = () => [];
 	/** The player reads board `id`. */
 	public readBoard:(id:string)=>void = () => {};
-	/** The controls on thing `id`, as they stand now; none where it has none. */
-	public controlsOn:(id:string)=>readonly PanelRow[] = () => [];
+	/** The controls on thing `id`, as they stand now for the player; none where it has none. */
+	public controlsOn:(id:string)=>readonly ControlView[] = () => [];
+	/** The player works control `control` of thing `id` by hand: sets it `to` a value, else presses it. What came of it to tell, if anything. */
+	public useControl:(id:string, control:string, to?:JsonValue)=>Promise<string | undefined> = () => Promise.resolve('no director');
 	/** The player opens the controls of thing `id`. */
 	public openControls:(id:string)=>void = () => {};
 	/** The player's character runs this arc, as an NPC would. Rejects when it cannot: no director running, or no such verb here. */

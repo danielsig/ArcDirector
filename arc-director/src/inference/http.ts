@@ -78,6 +78,8 @@ export type ModelSettings = {
 	 * `reasoningBudget` (under a budget of 32 the floor is 32). Default 64; 0 lets a thought run out of reasoning.
 	 */
 	reasoningFloor?:number;
+	/** Tokens a reply that reasons on a budget may answer in past its allowance: an Arc that draws, or holds a long block, needs more. Default 512. */
+	answerRoom?:number;
 	/** How it picks each token. Default {@link DEFAULT_SAMPLING}. */
 	sampling?:Sampling;
 	/** Thoughts it answers at once. A server that loads models itself runs that many side by side. */
@@ -195,7 +197,7 @@ function isContextOverflow(msg:string):boolean {
 
 const REASONING_OUT = 4096;
 const OVERFLOW_OUT = 512;
-/** Tokens a reply that thinks on a budget may answer in past it: a long Arc runs a few hundred. */
+/** `ModelSettings.answerRoom`'s default: a long Arc runs a few hundred tokens. */
 const ANSWER_ROOM = 512;
 /** Most tokens a reply asked not to reason, of a model that can, may reason anyway, before it is cut and handed back as a budget cut is. */
 const REASONING_OFF_BUDGET = 32;
@@ -908,13 +910,14 @@ export class HttpProvider implements InferenceProvider {
 	private outputCap(req:ChatRequest, prompt:number):{ cap?:number; least:number } {
 		const reasoning = this.reasoningOn(req);
 		const allowance = reasoning ? this.reasoningAllowance(req) : undefined;
+		const answer = this.settingsOf(req.model).answerRoom ?? ANSWER_ROOM;
 		let want = req.maxTokens ?? this._maxTokens ?? (reasoning ? REASONING_OUT : undefined);
 		if (allowance !== undefined) {
-			want = Math.min(want ?? REASONING_OUT, allowance + ANSWER_ROOM);
+			want = Math.min(want ?? REASONING_OUT, allowance + answer);
 		}
 		const context = this._loader.contextOf(req.model);
 		const cap = want ?? REASONING_OUT;
-		const least = Math.min(cap, (allowance ?? 0) + ANSWER_ROOM);
+		const least = Math.min(cap, (allowance ?? 0) + answer);
 		if (context === undefined) {
 			return { cap: want, least };
 		}

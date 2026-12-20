@@ -25,6 +25,8 @@ export type ModelSpec = {
 	reasoningWrapUpAt?:number;
 	/** The lowest the reasoning cap may go after a tool call (`ModelSettings.reasoningFloor`). Default 64. */
 	reasoningFloor?:number;
+	/** Tokens a reply may answer in past its reasoning allowance (`ModelSettings.answerRoom`). Default 512. */
+	answerRoom?:number;
 	/** Over its makers' ({@link recommendedSampling}), setting by setting; then {@link DEFAULT_SAMPLING}'s. */
 	sampling?:Sampling;
 	reasoningEffort?:ReasoningEffort;
@@ -197,7 +199,7 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 		// A decision model on its server's System One endpoint is loaded by it.
 		const systemOneURL = decision ? this.systemOneURL : undefined;
 		if (!systemOneURL && !spec.embedding) {
-			this.transport.configureModel?.(id, { contextLength: spec.contextLength, enableReasoning: spec.reasoning, reasoningEffort: spec.reasoningEffort, reasoningBudget: spec.reasoningBudget, reasoningWrapUpAt: spec.reasoningWrapUpAt, reasoningFloor: spec.reasoningFloor, sampling, maxParallel: spec.maxParallel, load: spec.load });
+			this.transport.configureModel?.(id, { contextLength: spec.contextLength, enableReasoning: spec.reasoning, reasoningEffort: spec.reasoningEffort, reasoningBudget: spec.reasoningBudget, reasoningWrapUpAt: spec.reasoningWrapUpAt, reasoningFloor: spec.reasoningFloor, answerRoom: spec.answerRoom, sampling, maxParallel: spec.maxParallel, load: spec.load });
 		}
 		const loaded = ():LoadedAs | undefined => this.transport.loadedAs?.(id);
 		const slots = this._slots.get(id) ?? new ModelSlots();

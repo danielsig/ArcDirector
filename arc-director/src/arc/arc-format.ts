@@ -36,6 +36,10 @@ function formatArg(v:StepArg, kind:string | undefined):string {
 		if (/[A-Za-z_][\w.]*\(/.test(v) || EXPR_KINDS.has(argBase(kind))) {
 			return v;
 		}
+		// Text for a scalar that would read back as a number or a yes is quoted: `to="7"`.
+		if (argBase(kind) === 'scalar' && /^(-?\d+(\.\d+)?|true|false)$/.test(v)) {
+			return JSON.stringify(v);
+		}
 		return /[\s,"(){}:;=]/.test(v) ? JSON.stringify(v) : v;
 	}
 	return String(v);

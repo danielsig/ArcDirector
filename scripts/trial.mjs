@@ -1,7 +1,7 @@
 // Model trials: real thoughts of a few small scenes, by model × variant × format, scored and tabled.
 //
 //   node scripts/trial.mjs <trial-file> [--models a,b] [--tasks a,b] [--variants a,b] [--samples N] [--budget N] [--cap N]
-//                          [--format text,json,schema] [--reasoning BUDGET] [--out DIR | --resume DIR] [--fake]
+//                          [--format text,json,schema] [--reasoning BUDGET] [--answer N] [--out DIR | --resume DIR] [--fake]
 //                          [--url URL] [--ctx N] [--parallel N] [--batch-wait S] [--progress 10,50] [--plan [--label TEXT]]
 //   node scripts/trial.mjs --unplan <id|all>
 //
@@ -34,15 +34,17 @@
 //   cap       requests a thought may make (`--cap` wins): the thought ends there, scored as `capped`.
 //
 // Each thought is the game's: the library's own prompt, tools, tool choice, endpoint, tool loop, repairs (one retry, per
-// step, as `game/src/director/adapter.ts`) and reasoning budget (`--reasoning`, 0 = off), each model at its makers'
+// step, as `game/src/director/adapter.ts`) and reasoning budget (`--reasoning`, 0 = off; `--answer` the tokens it may answer in past it), each model at its makers'
 // sampling. The run copies `arc-director/dist` into `<out>/dist` first and imports only that copy, so a rebuild meanwhile
 // cannot break it: build the library before a run. Out (default `<os temp>/arc-trials/<trial>-<time>`): `replies.jsonl`
 // (every thought in full, those the budget cut off too, as `cut`), `judged.jsonl` (each finished thought's counts),
 // `prompt-<format>-<variant>-<task>.txt` (the first request of each), `table.md`, and `progress.json` (replaced whole
-// at the start, as each thought finishes and at the end: counts, ETA, `state` running, done or stopped, each model's pace
-// as `rates`, and the table so far). Each write also redraws `scripts/trial-progress.html` (gitignored), every run in
-// `<os temp>/arc-trials` and this one as a card, newest first, with the queue under the running ones: open it in a
-// browser from disk (`file://`), and it reloads itself every 3 s while a run is running or queued. `--resume DIR` goes on
+// at the start, every `BEAT` seconds while it runs, as each thought finishes and at the end: counts, ETA, `state` running,
+// done or stopped, each model's pace as `rates`, and the table so far). A run marked running that has not written for
+// `SILENT` seconds is `lost`: its process ended without its last write. Each write also rewrites
+// `scripts/trial-progress-data.js` (gitignored): the runs running, the latest `SHOWN` others of `<os temp>/arc-trials`, and
+// the queue, which `scripts/trial-progress.html` shows: open it in a browser from disk (`file://`), and it follows the
+// data as it changes. `--resume DIR` goes on
 // with an earlier out, its library copy and its finished thoughts: it runs only the cells missing, and tables them all.
 //
 // Queue: `--plan [--label TEXT]`, with the flags of the run to come, does not run the trial: it counts its thoughts,
@@ -102,6 +104,7 @@ const { values: opt, positionals: [trialFile] } = parseArgs({
 		cap: { type: 'string' },
 		format: { type: 'string', default: 'text' },
 		reasoning: { type: 'string', default: '0' },
+		answer: { type: 'string' },
 		out: { type: 'string' },
 		resume: { type: 'string' },
 		fake: { type: 'boolean', default: false },
@@ -119,6 +122,15 @@ const { values: opt, positionals: [trialFile] } = parseArgs({
 const ROOT = join(tmpdir(), 'arc-trials');
 const QUEUE = join(ROOT, 'queue.json');
 const PAGE = fileURLToPath(new URL('trial-progress.html', import.meta.url));
+const PAGE_DATA = fileURLToPath(new URL('trial-progress-data.js', import.meta.url));
+/** Seconds between a running run's writes, so a run that goes silent is known to have ended without a word. */
+const BEAT = 10;
+/** Seconds without a write after which a run still marked running is `lost`: its process ended before its last write. */
+const SILENT = 60;
+/** Runs the page shows besides those running: the latest ones. */
+const SHOWN = 20;
+/** Run folders read for the page and the queue's estimates: the latest ones. */
+const READ = 100;
 mkdirSync(ROOT, { recursive: true });
 if (opt.unplan) {
 	const queue = readQueue();
@@ -142,6 +154,8 @@ const samples = Number(opt.samples);
 const budget = Number(opt.budget);
 const cap = Number(opt.cap ?? trial.cap ?? Infinity);
 const reasoning = Number(opt.reasoning);
+/** Tokens a reply may answer in past its reasoning budget (`--answer`): the library's default where unset. */
+const answerRoom = opt.answer === undefined ? undefined : Number(opt.answer);
 // Slots a model is loaded with unless it has as many already, and the context each slot adds: LM Studio's slots share one
 // context, which must hold a trial-size thought (a prompt of about 8k tokens and its reply) in every slot at once.
 const TRIAL_PARALLEL = 8;
@@ -225,7 +239,7 @@ const BULK = new Set(['messages', 'input', 'tools', 'response_format', 'text']);
 async function think({ model, task, variant, format, s }) {
 	const run = { model, variant, format, task: task.id, s, arc: null, steps: null, valid: false, reply: null, replies: [], repairs: [], tools: [], capped: false, error: undefined, calls: [] };
 	const patches = [variants[variant]].flat();
-	const spec = { id: model, contextLength: ctx, maxParallel: parallel, batchWait: 0, reasoning: reasoning > 0, reasoningBudget: reasoning > 0 ? reasoning : undefined };
+	const spec = { id: model, contextLength: ctx, maxParallel: parallel, batchWait: 0, reasoning: reasoning > 0, reasoningBudget: reasoning > 0 ? reasoning : undefined, answerRoom };
 	// A plan sizes its thoughts on the fake provider.
 	const isFake = opt.fake || opt.plan;
 	const config = isFake ? { models: { main: { id: 'fake', batchWait: 0 } } } : { baseURL: `${opt.url}/v1`, timeoutMs: REQUEST_TIMEOUT, models: { main: spec } };
@@ -471,13 +485,23 @@ function paced(model, request) {
 /** Seconds left at the pace so far, once a thought is done. */
 const etaOf = (seconds) => (thoughtsRun > 0 ? Math.round(seconds * (thoughtsToRun - thoughtsRun) / thoughtsRun) : null);
 
+/** The timer that rewrites `progress.json` every `BEAT` seconds while the run runs. */
+let beat;
+
 /** `progress.json` in the out, replaced whole: where the run is, for a dashboard to read while it goes on. */
 function report(state) {
 	const seconds = (Date.now() - runStart) / 1000;
+	if (state !== 'running') {
+		clearInterval(beat);
+	}
+	else if (!beat) {
+		beat = setInterval(() => report('running'), BEAT * 1000);
+		beat.unref();
+	}
 	const progress = {
 		trial: basename(trialFile, '.mjs'), out, state, model: modelNow, models, formats, variants: Object.keys(variants), tasks: tasks.map((t) => t.id),
 		done: thoughtsRun, toRun: thoughtsToRun, total: finished.size + thoughtsToRun, cut: cut.length, errors, stopped, warning, repairs,
-		started: new Date(runStart).toISOString(), elapsed: Math.round(seconds), eta: state === 'running' ? etaOf(seconds) : 0, rates, table: tableOf(judged),
+		started: new Date(runStart).toISOString(), updated: new Date().toISOString(), elapsed: Math.round(seconds), eta: state === 'running' ? etaOf(seconds) : 0, rates, table: tableOf(judged),
 	};
 	try {
 		writeWhole(join(out, 'progress.json'), JSON.stringify(progress, null, '\t'));
@@ -495,23 +519,19 @@ function writeWhole(file, text) {
 	renameSync(`${file}.${process.pid}.tmp`, file);
 }
 
-function esc(s) {
-	return String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-}
-
 function clock(s) {
 	return s == null ? '?' : `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s`;
 }
 
-function htmlTable(md) {
-	return `<table>${md.trim().split('\n').filter((l) => !/^\|( --- \|)+$/.test(l)).map((l, i) => `<tr>${l.slice(2, -2).split(' | ').map((c) => (i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`)).join('')}</tr>`).join('')}</table>`;
-}
-
-/** A run's progress: its `progress.json`, else, for a run that wrote none, what its files tell cheaply, as done. */
+/**
+ * A run's progress: its `progress.json`, `lost` if it says running but has not been written for `SILENT` seconds, else,
+ * for a run that wrote none, what its files tell cheaply, as done.
+ */
 function progressOf(dir) {
 	const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
 	if (existsSync(join(dir, 'progress.json'))) {
-		return JSON.parse(read('progress.json'));
+		const p = JSON.parse(read('progress.json'));
+		return p.state === 'running' && !(Date.now() - Date.parse(p.updated) < SILENT * 1000) ? { ...p, state: 'lost' } : p;
 	}
 	const done = read('judged.jsonl').split('\n').filter(Boolean).length;
 	return { trial: basename(dir), out: dir, state: 'done', started: statSync(dir).birthtime.toISOString(), done, total: done, table: read('table.md') };
@@ -528,11 +548,20 @@ function writeQueue(queue) {
 	redraw();
 }
 
-/** The progress of every run in ROOT and in `dirs`, newest first. */
+/** The progress of the `READ` runs in ROOT written last and of those in `dirs`, newest first. */
 function runsOf(dirs = []) {
-	return [...new Set([...dirs, ...readdirSync(ROOT).map((d) => join(ROOT, d))])].flatMap((dir) => {
+	const latest = readdirSync(ROOT).flatMap((d) => {
 		try {
-			return statSync(dir).isDirectory() ? [progressOf(dir)] : [];
+			const stat = statSync(join(ROOT, d));
+			return stat.isDirectory() ? [{ dir: join(ROOT, d), at: stat.mtimeMs }] : [];
+		}
+		catch {
+			return [];
+		}
+	}).sort((a, b) => b.at - a.at).slice(0, READ).map((d) => d.dir);
+	return [...new Set([...dirs, ...latest])].flatMap((dir) => {
+		try {
+			return [progressOf(dir)];
 		}
 		catch {
 			return [];
@@ -540,10 +569,12 @@ function runsOf(dirs = []) {
 	}).sort((a, b) => b.started.localeCompare(a.started));
 }
 
-/** The page redrawn from every run (those in ROOT and in `dirs`) and the queue. */
+/** The page's data rewritten: the runs running, the latest `SHOWN` others (of those in ROOT and in `dirs`), and the queue. */
 function redraw(dirs) {
-	writeWhole(PAGE, pageOf(runsOf(dirs)));
-	rmSync(join(ROOT, 'index.html'), { force: true });
+	const runs = runsOf(dirs);
+	const shown = [...runs.filter((p) => p.state === 'running'), ...runs.filter((p) => p.state !== 'running').slice(0, SHOWN)];
+	const data = { silent: SILENT, runs: shown, queue: scheduleOf(runs, readQueue()) };
+	writeWhole(PAGE_DATA, `trialsRead(${JSON.stringify(data)});\n`);
 }
 
 /**
@@ -577,7 +608,7 @@ function scheduleOf(runs, queue) {
 	const history = runs.flatMap((p) => Object.entries(p.rates ?? {}).filter(([, r]) => r.thoughts > 0)
 		.map(([model, r]) => ({ model, chars: r.promptChars, parallel: r.parallel, seconds: r.seconds * r.parallel / r.thoughts })));
 	// What a running run has left: its ETA at its last write, less the time since.
-	const left = runs.filter((p) => p.state === 'running').map((p) => (p.eta ?? 0) - (now - Date.parse(p.started)) / 1000 + p.elapsed);
+	const left = runs.filter((p) => p.state === 'running').map((p) => (p.eta ?? 0) - (now - Date.parse(p.updated)) / 1000);
 	let at = now + 1000 * Math.max(0, ...left);
 	return queue.map((e) => {
 		const each = e.models.map((model) => {
@@ -594,71 +625,6 @@ function scheduleOf(runs, queue) {
 
 function timeOf(ms) {
 	return new Date(ms).toTimeString().slice(0, 5);
-}
-
-/** The page of `runs`: the running ones, then the queue, then the rest, a card each, reloading itself while any runs or waits. */
-function pageOf(runs) {
-	const queued = scheduleOf(runs, readQueue()).map((e) => `<details data-id="${esc(e.id)}" class="queued">
-	<summary><b>${esc(e.trial)}</b> <span class="state">queued</span> ${esc(e.label ?? '')} · ${esc(e.models.join(', '))} · ${e.thoughts} thoughts
-		· ~${clock(e.seconds)} · ends ~${timeOf(e.finish)} <small>${e.source === 'guess' ? 'a guess, no runs to learn from' : `from ${e.source}`}</small></summary>
-	<p>${esc(e.id)} · ${e.promptChars ?? '?'} prompt chars · planned ${esc(e.planned.slice(0, 16).replace('T', ' '))}<br>${esc(e.command)}</p>
-</details>`);
-	const cards = runs.map((p) => `<details data-id="${esc(p.out)}" class="${p.state}"${p.state === 'running' ? ' open' : ''}>
-	<summary><b>${esc(p.trial)}</b> <span class="state">${p.state}</span> ${esc(p.model ?? '')}
-		<progress max="${p.total || 1}" value="${p.done ?? 0}"></progress> ${p.done ?? '?'}/${p.total ?? '?'}
-		${p.elapsed == null ? '' : `· <span${p.state === 'running' ? ` data-started="${p.started}"` : ''}>${clock(p.elapsed)}</span>`}${p.state === 'running' ? ` · ETA ${clock(p.eta)}` : ''}
-		<small>${esc(p.started.slice(0, 16).replace('T', ' '))}</small></summary>
-	${p.warning ? `<p class="warning">WARNING ${esc(p.warning)}</p>` : ''}
-	${(p.repairs ?? []).map((r) => `<p class="warning">REPAIR ${esc(r.reason)}: reloaded ${esc(r.model)} with ${slotsText(r.slots)}</p>`).join('')}
-	<p>${esc(p.out)}${p.models ? `<br>models ${esc(p.models.join(', '))} · formats ${esc(p.formats.join(', '))} · variants ${esc(p.variants.join(', '))} · tasks ${esc(p.tasks.join(', '))}<br>cut off ${p.cut} · errors ${p.errors}${p.stopped ? ` · stopped: ${esc(p.stopped)}` : ''}` : ''}</p>
-	${p.table ? htmlTable(p.table) : ''}
-</details>`);
-	return `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Trials</title>
-<style>
-	body { font: 14px system-ui, sans-serif; margin: 2em auto; max-width: 1200px; padding: 0 1em; color: #222; }
-	details { border: 1px solid #ccc; border-radius: 6px; margin: .5em 0; padding: .4em .8em; }
-	details.running { border-color: #2a7; background: #f3fbf6; }
-	details.queued { border-style: dashed; }
-	summary { cursor: pointer; }
-	.state { font-size: 12px; padding: 0 .4em; border-radius: 3px; background: #ddd; }
-	.running .state { background: #2a7; color: #fff; }
-	.stopped .state { background: #c63; color: #fff; }
-	progress { width: 160px; vertical-align: middle; }
-	small, p { color: #777; }
-	p.warning { color: #fff; background: #c33; font-weight: bold; padding: .3em .6em; border-radius: 3px; }
-	table { border-collapse: collapse; margin: .5em 0; }
-	th, td { border: 1px solid #ddd; padding: 2px 6px; text-align: right; }
-	th { background: #f4f4f4; }
-	td:nth-child(-n+3), th:nth-child(-n+3) { text-align: left; }
-</style></head><body>
-<h1>Trials</h1>
-${cards.filter((c, i) => runs[i].state === 'running').join('\n')}
-${queued.length > 0 ? `<h2>Queued</h2>\n${queued.join('\n')}\n<h2>Done</h2>` : ''}
-${cards.filter((c, i) => runs[i].state !== 'running').join('\n')}
-<script>
-	const saved = JSON.parse(sessionStorage.getItem('trials') ?? '{}');
-	const cards = [...document.querySelectorAll('details')];
-	for (const d of cards) {
-		d.open = saved.open?.[d.dataset.id] ?? d.open;
-	}
-	scrollTo(0, saved.y ?? 0);
-	const tick = () => {
-		for (const s of document.querySelectorAll('[data-started]')) {
-			const t = Math.round((Date.now() - Date.parse(s.dataset.started)) / 1000);
-			s.textContent = Math.floor(t / 60) + 'm ' + String(t % 60).padStart(2, '0') + 's';
-		}
-	};
-	setInterval(tick, 1000);
-	if (document.querySelector('details.running, details.queued')) {
-		setTimeout(() => {
-			sessionStorage.setItem('trials', JSON.stringify({ y: scrollY, open: Object.fromEntries(cards.map((d) => [d.dataset.id, d.open])) }));
-			location.reload();
-		}, 3000);
-	}
-</script>
-</body></html>
-`;
 }
 
 /** One more thought done: `progress.json`, and a line for each `--progress` percent it passes, unless the run is under 20 s old. */

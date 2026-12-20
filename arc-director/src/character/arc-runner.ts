@@ -106,6 +106,8 @@ export type RunnerDeps<TEntity = unknown> = {
 	stepStarts?:(step:Step)=>void;
 	/** Told how each step {@link stepStarts} told of ended (`Feature.stepEnded`): the step as its arc holds it. */
 	stepEnded?:(step:Step, result:ArcResult)=>void;
+	/** Whether thing `id`'s value `name` is one the world holds (`ThingValues`): a `let` sets it no other way than its own. */
+	isThingValue?:(id:string, name:string)=>boolean;
 };
 
 export type RunnerOptions<TEntity = unknown> = RunnerDeps<TEntity> & {
@@ -209,6 +211,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 	private readonly _stepEnded:RunnerDeps['stepEnded'];
 	private readonly _walkToGroup:RunnerDeps['walkToGroup'];
 	private readonly _getRequiredChannels:RunnerDeps['getRequiredChannels'];
+	private readonly _isThingValue:RunnerDeps['isThingValue'];
 	public catalog?:(from?:string)=>Catalog | undefined;
 	/** Object or callback. Assign a new one any time. Fetched every tick. */
 	public kit:KitSource<TEntity>;
@@ -308,6 +311,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 		this._stepEnded = opts.stepEnded;
 		this._walkToGroup = opts.walkToGroup;
 		this._getRequiredChannels = opts.getRequiredChannels;
+		this._isThingValue = opts.isThingValue;
 		this.catalog = opts.catalog;
 		this.kit = opts.kit;
 		hand(this, {
@@ -1025,13 +1029,17 @@ export abstract class ArcRunner<TEntity = unknown> {
 
 	/**
 	 * `value` kept as `name`'s `field` (`let PlaceA.count = 3`), by the id its mind knows `name` as. Refused on `item`,
-	 * which only an item's own effects set.
+	 * which only an item's own effects set, and on a value the world holds on a thing, with the way to set it.
 	 */
-	private keep(name:string, field:string, value:Scalar):string | undefined {
+	private keep(name:string, field:string, value:Scalar):NamingText | undefined {
 		if (name === EFFECT_ITEM) {
 			return `let ${name}.${field}: only an item's own effects set its values`;
 		}
 		const id = this.mind?.persona.names.resolve(name) ?? name;
+		if (this._isThingValue?.(id, field)) {
+			const to = typeof value === 'string' && !/^\w+$/.test(value) ? JSON.stringify(value) : String(value);
+			return (named) => `${field} is ${named(id)}'s own: ${TUNE_VERB}(${field}, on=${named(id)}, to=${to})`;
+		}
 		this.kept[id] = { ...this.kept[id], [field]: value };
 		return undefined;
 	}

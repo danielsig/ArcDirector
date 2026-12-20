@@ -12,6 +12,7 @@ import {
 	type ArcResult,
 	type Character,
 	type Collective,
+	type JsonValue,
 	type Mind,
 	type ModelSpec,
 	type RegionSpec,
@@ -29,7 +30,6 @@ import {
 	idOf,
 } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
-import { panelRow } from './control-panel';
 import { mindsOf, type Scene } from '../scenes/scene';
 import type { HudAiLogEntry, HudChatLine } from '../ui/hud-model';
 import type { AiLogRun } from '@arc-director/control';
@@ -163,10 +163,8 @@ export class GameHost {
 		world.canSeeInventoryOf = (viewer, holder) => !!this.arc?.getWorldVerbs()?.canSeeInventoryOf(idOf(viewer), idOf(holder));
 		world.itemStateNow = (defID, state) => this.arc?.getItemBehaviors()?.stateNow(itemID(getDef(defID)), state) ?? state ?? {};
 		world.questsOn = (id) => this.arc?.getQuests()?.postedOn(id) ?? [];
-		world.controlsOn = (id) => {
-			const controls = this.arc?.getControls();
-			return (controls?.getPanel(id) ?? []).flatMap((row) => (controls ? panelRow(controls, id, row) : []));
-		};
+		world.controlsOn = (id) => this.arc?.getControls()?.getView(id, world.player && idOf(world.player))?.rows ?? [];
+		world.useControl = (id, control, to) => this.useControl(id, control, to);
 		world.reportStep = (character, verb, args) => this.arc?.reportStep(idOf(character), { verb, args: { ...args } });
 		world.enact = async (arc) => {
 			const result = await this.enactPlayer(arc);
@@ -337,6 +335,21 @@ export class GameHost {
 		if (character.getComponent(Companion)) {
 			mind.settings.strategicInterval = 0;
 		}
+	}
+
+	/** The player works control `control` of thing `id` by hand: sets it `to` a value, else presses it. What came of it to tell: a refusal, or a press's outcome. */
+	private async useControl(id:string, control:string, to?:JsonValue):Promise<string | undefined> {
+		const controls = this.arc?.getControls();
+		const player = this.world.player;
+		if (!controls || !player) {
+			return 'no director';
+		}
+		if (to !== undefined) {
+			const made = controls.use(id, control, to, idOf(player));
+			return made.ok ? undefined : showNamingText(made.reason ?? 'refused');
+		}
+		const pressed = await controls.press(id, control, idOf(player));
+		return showNamingText(pressed.reason ?? pressed.status);
 	}
 
 	/** `character` landed a fish: everyone hears, and if it is the player, it says so. */

@@ -34,6 +34,8 @@ import { OffersFeature } from '../world/OffersFeature.js';
 import type { HostWorld } from '../world/world-types.js';
 import { withGround } from '../world/points.js';
 import type { Dial } from '../world/DialsFeature.js';
+import { ThingValues, type ThingValuesJSON } from '../world/ThingValues.js';
+import type { ValueType } from '../world/value-spec.js';
 import { isFallen } from '../world/lookup.js';
 import { InventoryFeature } from '../perception/carrying.js';
 import type { Feature, FeatureTick } from './Feature.js';
@@ -83,6 +85,8 @@ export type DirectorJSON = {
 	memories:MemoryJSON[];
 	/** Each feature's own state, by its `saveKey` (`Feature.toJSON`): the open offers, the feelings shown. */
 	features?:{ [key:string]:JsonValue };
+	/** The values set on things (`ThingValues`), by thing and name. */
+	values?:ThingValuesJSON;
 	/** The director's `time`, which every time in the save is on. */
 	time?:number;
 };
@@ -908,6 +912,19 @@ export class ArcDirector<TEntity = unknown> {
 	public readonly tools = new Registry<ToolSpec<TEntity>>();
 	/** The dials minds tune, by name (`withDials`): what a kit's `dials` names. */
 	public readonly dials = new Registry<Dial<unknown>>(() => this.rewire());
+	/** The values on things (`Forge.heat`), those the library keeps and those the game owns, each read and set by its type. */
+	public readonly values = new ThingValues<TEntity>(this);
+
+	/**
+	 * The game's own value types beside the stock ones (`number`, `option`, `switch`, `text`), a type of the same name
+	 * replacing it: `withValueTypes({ time: { parse, show, takes, rest } })`, named by a value's `type` or a control kind's `holds`.
+	 */
+	public withValueTypes(types:{ readonly [type:string]:ValueType }):this {
+		for (const [name, type] of Object.entries(types)) {
+			this.values.addType(name, type);
+		}
+		return this;
+	}
 
 	/**
 	 * The director's layer of every mind's settings, under each mind's own: `withMind({ currency: 'gold' })`, merged into
@@ -1159,7 +1176,7 @@ export class ArcDirector<TEntity = unknown> {
 			const runner = this.arcRunner(id);
 			return runner ? [[id, { ...runner.toJSON(), mind: runner.mind?.toJSON() }]] : [];
 		}));
-		const saved = { characters, collectives, gamemasters, arcRunners, memories: this._runners.pool.toJSON(), features, time: this._time };
+		const saved = { characters, collectives, gamemasters, arcRunners, memories: this._runners.pool.toJSON(), features, values: this.values.toJSON(), time: this._time };
 		return JSON.parse(JSON.stringify(saved, (key, value:unknown) => (value === Infinity ? Number.MAX_VALUE : value === -Infinity ? -Number.MAX_VALUE : Number.isNaN(value) ? undefined : value))) as DirectorJSON;
 	}
 

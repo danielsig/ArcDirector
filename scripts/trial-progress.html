@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<!--
+	The trials `scripts/trial.mjs` runs and queues. Open it from disk (`file://`): it reads `trial-progress-data.js`, which
+	each run rewrites, every 2 s, and redraws only the cards whose data changed.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trials</title>
+<style>
+	:root {
+		color-scheme: dark;
+		--bg: #0b0d10;
+		--panel: #12151a;
+		--panel-hi: #171b21;
+		--line: #222831;
+		--line-soft: #1a1f26;
+		--text: #e7e9ec;
+		--muted: #8a93a1;
+		--faint: #586070;
+		--running: #3ddc97;
+		--queued: #9d8cff;
+		--done: #6f7b8c;
+		--stopped: #f2a541;
+		--lost: #f26d6d;
+		--heat: #3ddc97;
+		--radius: 12px;
+		--mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+	}
+	* { box-sizing: border-box; }
+	html { background: var(--bg); scrollbar-gutter: stable; }
+	body {
+		margin: 0 auto; max-width: 1180px; padding: 56px 28px 96px;
+		font: 14px/1.5 Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+		color: var(--text); font-variant-numeric: tabular-nums;
+		-webkit-font-smoothing: antialiased;
+	}
+	header.page { display: flex; align-items: baseline; gap: 16px; margin-bottom: 36px; }
+	h1 { margin: 0; font-size: 28px; font-weight: 650; letter-spacing: -.02em; }
+	.tally { color: var(--muted); font-size: 13px; }
+	.tally b { color: var(--text); font-weight: 600; }
+	h2 {
+		margin: 40px 0 12px; font-size: 11px; font-weight: 600; letter-spacing: .12em;
+		text-transform: uppercase; color: var(--faint);
+	}
+	section:empty, h2:has(+ section:empty) { display: none; }
+	.empty { color: var(--faint); padding: 48px 0; text-align: center; }
+	code { font-family: var(--mono); color: var(--muted); }
+
+	/* States: a dot, a pill, and the color of their bars and notes. */
+	.running { --c: var(--running); }
+	.queued { --c: var(--queued); }
+	.done { --c: var(--done); }
+	.stopped { --c: var(--stopped); }
+	.lost { --c: var(--lost); }
+	.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+	.running .dot { box-shadow: 0 0 0 4px color-mix(in oklab, var(--running) 18%, transparent); }
+	.pill {
+		font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+		padding: 2px 8px; border-radius: 999px; color: var(--c);
+		background: color-mix(in oklab, var(--c) 14%, transparent);
+	}
+
+	/* Cards. */
+	.card {
+		background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+		margin-bottom: 10px; overflow: hidden;
+	}
+	.card.running { border-color: color-mix(in oklab, var(--running) 30%, var(--line)); }
+	.live { padding: 22px 24px 20px; }
+	.live .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+	.live h3 { margin: 0; font-size: 18px; font-weight: 620; letter-spacing: -.01em; }
+	.live .model { margin-left: auto; font: 12.5px var(--mono); color: var(--muted); }
+	.bar { height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; margin: 18px 0 16px; }
+	.bar i { display: block; height: 100%; border-radius: 3px; background: var(--c); transition: width .8s ease; }
+	.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px 24px; margin: 0; }
+	.stats div { min-width: 0; }
+	.stats dt { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .08em; }
+	.stats dd { margin: 2px 0 0; font-size: 20px; font-weight: 560; white-space: nowrap; }
+	.stats dd small { font-size: 13px; color: var(--muted); font-weight: 400; }
+	.stats .bad { color: var(--lost); }
+
+	details.card > summary {
+		list-style: none; cursor: pointer; display: grid; align-items: center; gap: 16px;
+		grid-template-columns: 8px minmax(140px, 1.4fr) minmax(120px, 1.3fr) 190px 72px 110px 10px;
+		padding: 13px 18px; transition: background .15s;
+	}
+	details.card > summary::-webkit-details-marker { display: none; }
+	details.card > summary:hover { background: var(--panel-hi); }
+	details.card[open] > summary { border-bottom: 1px solid var(--line-soft); }
+	.name { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; }
+	.name > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.name small { color: var(--muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.sub { font: 12px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.mini { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); }
+	.mini .bar { flex: 1; height: 4px; margin: 0; }
+	.mini > span:last-child { min-width: 64px; text-align: right; white-space: nowrap; }
+	.num { text-align: right; color: var(--muted); font-size: 13px; white-space: nowrap; }
+	.chev { width: 6px; height: 6px; border: solid var(--faint); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .2s; }
+	details[open] .chev { transform: rotate(45deg); }
+	.body { padding: 18px 20px 20px; }
+	.body .stats dd { font-size: 16px; }
+
+	/* Notes, and the run's setup. */
+	.note {
+		margin: 16px 0 0; padding: 9px 12px; border-radius: 8px; font-size: 13px;
+		color: var(--c); background: color-mix(in oklab, var(--c) 10%, transparent);
+		border: 1px solid color-mix(in oklab, var(--c) 25%, transparent);
+	}
+	.note b { font-weight: 650; margin-right: 8px; }
+	.setup { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; margin: 18px 0 0; font-size: 12.5px; }
+	.setup dt { color: var(--faint); }
+	.setup dd { margin: 0; color: var(--muted); font-family: var(--mono); overflow-wrap: anywhere; }
+	.source { margin: 0; color: var(--faint); font-size: 12.5px; }
+
+	/* Tables: scrolled inside their card, counts tinted by their share of n. */
+	.scroll { overflow-x: auto; margin-top: 18px; border: 1px solid var(--line-soft); border-radius: 8px; }
+	.scroll::-webkit-scrollbar { height: 8px; }
+	.scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+	table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+	th, td { padding: 6px 12px; text-align: right; white-space: nowrap; }
+	th { font-weight: 500; color: var(--faint); font-size: 11.5px; background: var(--panel); border-bottom: 1px solid var(--line); }
+	td { border-bottom: 1px solid var(--line-soft); }
+	tbody tr:last-child td { border-bottom: 0; }
+	th.key, td.key { text-align: left; }
+	td.key { font-family: var(--mono); color: var(--text); }
+	th:first-child, td:first-child { position: sticky; left: 0; background: var(--panel); }
+	tbody tr:hover, tbody tr:hover td:first-child { background: var(--panel-hi); }
+	td.count { background: color-mix(in oklab, var(--heat) calc(var(--p) * 32%), transparent); }
+	td.zero { color: var(--faint); }
+	td.n, td.extra { color: var(--muted); }
+
+	/* Queue. */
+	.queue details.card > summary { grid-template-columns: 8px 18px minmax(140px, 1.4fr) minmax(120px, 1.3fr) 110px 72px 104px 10px; }
+	.pos { color: var(--faint); font-size: 12px; text-align: right; }
+
+	@media (max-width: 860px) {
+		body { padding: 32px 16px 64px; }
+		details.card > summary, .queue details.card > summary { grid-template-columns: 8px 1fr 10px; }
+		details.card > summary > :not(.dot):not(.name):not(.chev) { display: none; }
+		.live .model { margin-left: 0; width: 100%; }
+	}
+</style>
+</head>
+<body>
+<header class="page"><h1>Trials</h1><div class="tally" id="tally"></div></header>
+<main>
+	<h2>Running</h2>
+	<section id="running"></section>
+	<h2>Queued</h2>
+	<section id="queue" class="queue"></section>
+	<h2>Recent</h2>
+	<section id="recent"></section>
+	<div class="empty" id="empty" hidden>No trials yet: runs of <code>scripts/trial.mjs</code> show here as they go.</div>
+</main>
+<script>
+	/** Seconds between reads of the data. */
+	const POLL = 2;
+	let data = { silent: 60, runs: [], queue: [] };
+	let read = '';
+
+	const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+	const pad = (n) => String(n).padStart(2, '0');
+	const clock = (s) => {
+		if (s == null || !isFinite(s)) {
+			return '—';
+		}
+		s = Math.max(0, Math.round(s));
+		const h = Math.floor(s / 3600);
+		return h > 0 ? `${h}h ${pad(Math.floor(s / 60) % 60)}m` : `${Math.floor(s / 60)}m ${pad(s % 60)}s`;
+	};
+	/** An estimate's length, to the minute. */
+	const roughly = (s) => {
+		const m = Math.max(1, Math.round(s / 60));
+		return m >= 60 ? `${Math.floor(m / 60)}h ${pad(m % 60)}m` : `${m}m`;
+	};
+	const timeOf = (ms) => new Date(ms).toTimeString().slice(0, 5);
+	const dayOf = (iso) => {
+		const d = new Date(iso);
+		return new Date().toDateString() === d.toDateString() ? timeOf(d) : `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${timeOf(d)}`;
+	};
+	const percent = (p) => (p.total ? Math.min(100, 100 * (p.done ?? 0) / p.total) : 0);
+
+	/** A run's state now: one marked running that has not written for `silent` seconds ended without a word. */
+	const stateOf = (p) => (p.state === 'running' && !(Date.now() - Date.parse(p.updated) < data.silent * 1000) ? 'lost' : p.state);
+	/** Seconds a running run has left: its ETA at its last write, less the time since. */
+	const leftOf = (p) => (p.eta == null ? null : Math.max(0, p.eta - (Date.now() - Date.parse(p.updated)) / 1000));
+	/** Seconds a run ran: to its last write, for one that went silent. */
+	const ranOf = (p) => (stateOf(p) === 'lost' ? (Date.parse(p.updated) - Date.parse(p.started)) / 1000 : p.elapsed);
+	const slotsOf = (p) => p.rates?.[p.model]?.parallel;
+
+	/** A run's markdown table as a table, without key columns that are the same on every row (the setup lists them). */
+	function tableOf(md) {
+		const rows = (md ?? '').trim().split('\n').filter((l) => l && !/^\|( --- \|)+$/.test(l)).map((l) => l.slice(2, -2).split(' | '));
+		if (rows.length < 2) {
+			return '';
+		}
+		const [head, ...body] = rows;
+		const n = head.indexOf('n');
+		const req = head.indexOf('req');
+		const keys = Math.max(0, n);
+		const cols = head.map((_, i) => i).filter((i) => i >= keys || (body.length > 1 && new Set(body.map((r) => r[i])).size > 1));
+		const kind = (i) => (i < keys ? 'key' : i === n ? 'n' : req < 0 || i < req ? 'count' : 'extra');
+		const cell = (r, i) => {
+			if (kind(i) !== 'count') {
+				return `<td class="${kind(i)}">${esc(r[i])}</td>`;
+			}
+			const v = Number(r[i]);
+			const p = Math.min(1, v / Math.max(1, Number(r[n])));
+			return `<td class="count${v === 0 ? ' zero' : ''}" style="--p:${p.toFixed(3)}" title="${Math.round(p * 100)}% of n">${esc(r[i])}</td>`;
+		};
+		return `<div class="scroll"><table>
+			<thead><tr>${cols.map((i) => `<th class="${i < keys ? 'key' : ''}">${esc(head[i])}</th>`).join('')}</tr></thead>
+			<tbody>${body.map((r) => `<tr>${cols.map((i) => cell(r, i)).join('')}</tr>`).join('')}</tbody>
+		</table></div>`;
+	}
+
+	function notesOf(p) {
+		return [
+			p.warning ? `<p class="note stopped"><b>Slow</b>${esc(p.warning)}</p>` : '',
+			...(p.repairs ?? []).map((r) => `<p class="note stopped"><b>Repaired</b>${esc(r.reason)}: reloaded ${esc(r.model)} with ${r.slots} slot${r.slots === 1 ? '' : 's'}</p>`),
+			p.stopped ? `<p class="note lost"><b>Stopped</b>${esc(p.stopped)}</p>` : '',
+			stateOf(p) === 'lost' ? `<p class="note lost"><b>Lost</b>Silent since ${dayOf(p.updated ?? p.started)}: its process ended before its last write.</p>` : '',
+		].join('');
+	}
+
+	function setupOf(p) {
+		const row = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
+		return `<dl class="setup">${row('models', p.models?.join(', '))}${row('variants', p.variants?.join(', '))}${row('formats', p.formats?.join(', '))}${row('tasks', p.tasks?.join(', '))}${row('out', p.out)}</dl>`;
+	}
+
+	function statsOf(p, live) {
+		const stat = (k, v, cls = '') => `<div><dt>${k}</dt><dd class="${cls}">${v}</dd></div>`;
+		// Filled by `tick`, so a card's markup does not change with the time.
+		const ticking = (k, attr) => `<div><dt>${k}</dt><dd ${attr}></dd></div>`;
+		return `<dl class="stats">
+			${stat('Thoughts', `${p.done ?? '?'}<small> / ${p.total ?? '?'}</small>`)}
+			${live ? ticking('Elapsed', 'data-elapsed') : stat('Ran', clock(ranOf(p)))}
+			${live ? ticking('Left', 'data-left') : ''}
+			${live && p.eta != null ? stat('Ends', `~${timeOf(Date.parse(p.updated) + p.eta * 1000)}`) : ''}
+			${slotsOf(p) ? stat('Slots', slotsOf(p)) : ''}
+			${p.cut != null ? stat('Cut off', p.cut, p.cut ? 'bad' : '') : ''}
+			${p.errors != null ? stat('Errors', p.errors, p.errors ? 'bad' : '') : ''}
+		</dl>`;
+	}
+
+	function liveCard(p) {
+		return `<article class="card running live" data-id="${esc(p.out)}" data-started="${esc(p.started)}" data-updated="${esc(p.updated)}" data-eta="${p.eta ?? ''}">
+			<div class="top"><span class="dot"></span><h3>${esc(p.trial)}</h3><span class="pill">running</span><span class="model">${esc(p.model ?? '')}</span></div>
+			<div class="bar"><i style="width:${percent(p).toFixed(2)}%"></i></div>
+			${statsOf(p, true)}${notesOf(p)}${tableOf(p.table)}${setupOf(p)}
+		</article>`;
+	}
+
+	function recentCard(p) {
+		const state = stateOf(p);
+		return `<details class="card ${state}" data-id="${esc(p.out)}">
+			<summary><span class="dot" title="${state}"></span>
+				<span class="name"><span>${esc(p.trial)}</span>${state === 'done' ? '' : `<span class="pill">${state}</span>`}</span>
+				<span class="sub">${esc(p.model ?? '')}</span>
+				<span class="mini"><span class="bar"><i style="width:${percent(p).toFixed(2)}%"></i></span><span>${p.done ?? '?'} / ${p.total ?? '?'}</span></span>
+				<span class="num">${clock(ranOf(p))}</span>
+				<span class="num">${dayOf(p.started)}</span>
+				<span class="chev"></span></summary>
+			<div class="body">${statsOf(p, false)}${notesOf(p)}${tableOf(p.table)}${setupOf(p)}</div>
+		</details>`;
+	}
+
+	/** The queue: one run after another, after those running, each ending at the minute its estimate says. */
+	function queueCards(running) {
+		let at = Math.max(Date.now(), ...running.map((p) => Date.now() + 1000 * (leftOf(p) ?? 0)));
+		return data.queue.map((e, i) => {
+			at += e.seconds * 1000;
+			const source = e.source === 'guess' ? 'A guess: no runs to learn from' : `Estimated from ${e.source}`;
+			return `<details class="card queued" data-id="${esc(e.id)}">
+				<summary><span class="dot"></span><span class="pos">${i + 1}</span>
+					<span class="name"><span>${esc(e.trial)}</span>${e.label ? `<small>${esc(e.label)}</small>` : ''}</span>
+					<span class="sub">${esc(e.models.join(', '))}</span>
+					<span class="num">${e.thoughts} thoughts</span>
+					<span class="num">~${roughly(e.seconds)}</span>
+					<span class="num">done ~${timeOf(at)}</span>
+					<span class="chev"></span></summary>
+				<div class="body">
+					<p class="source">${source} · ${e.promptChars ?? '?'} prompt chars · planned ${dayOf(e.planned)}</p>
+					<dl class="setup"><dt>command</dt><dd>${esc(e.command)}</dd><dt>id</dt><dd>${esc(e.id)}</dd></dl>
+				</div>
+			</details>`;
+		});
+	}
+
+	/** `section` holding the cards of `html`, each card whose markup is unchanged kept as it is, and each kept open. */
+	function fill(section, html) {
+		const old = new Map([...section.children].map((el) => [el.dataset.id, el]));
+		const next = html.map((h) => {
+			const was = old.get(h.match(/data-id="([^"]*)"/)[1]);
+			if (was?.markup === h) {
+				return was;
+			}
+			const t = document.createElement('template');
+			t.innerHTML = h.trim();
+			const el = t.content.firstElementChild;
+			el.markup = h;
+			el.open = was?.open ?? false;
+			return el;
+		});
+		if (next.length !== section.children.length || next.some((el, i) => el !== section.children[i])) {
+			section.replaceChildren(...next);
+		}
+	}
+
+	function render() {
+		const running = data.runs.filter((p) => stateOf(p) === 'running');
+		const recent = data.runs.filter((p) => stateOf(p) !== 'running');
+		fill(document.getElementById('running'), running.map(liveCard));
+		fill(document.getElementById('queue'), queueCards(running));
+		fill(document.getElementById('recent'), recent.map(recentCard));
+		document.getElementById('tally').innerHTML = [
+			running.length ? `<b>${running.length}</b> running` : '',
+			data.queue.length ? `<b>${data.queue.length}</b> queued` : '',
+			recent.length ? `the last <b>${recent.length}</b> runs` : '',
+		].filter(Boolean).join(' · ');
+		document.getElementById('empty').hidden = data.runs.length + data.queue.length > 0;
+		tick();
+	}
+
+	/** The clocks of the runs running. */
+	function tick() {
+		for (const card of document.querySelectorAll('.live')) {
+			const p = { started: card.dataset.started, updated: card.dataset.updated, eta: card.dataset.eta === '' ? null : Number(card.dataset.eta) };
+			card.querySelector('[data-elapsed]').textContent = clock((Date.now() - Date.parse(p.started)) / 1000);
+			card.querySelector('[data-left]').textContent = clock(leftOf(p));
+		}
+	}
+
+	/** Called by `trial-progress-data.js`. */
+	function trialsRead(next) {
+		const text = JSON.stringify(next);
+		if (text !== read) {
+			read = text;
+			data = next;
+			render();
+		}
+	}
+
+	function poll() {
+		const s = document.createElement('script');
+		s.src = `trial-progress-data.js?${Date.now()}`;
+		s.onload = s.onerror = () => s.remove();
+		document.head.append(s);
+	}
+
+	render();
+	poll();
+	setInterval(poll, POLL * 1000);
+	setInterval(() => {
+		// A run that goes silent leaves the running ones; nothing else on the page changes with the time alone.
+		if (document.querySelectorAll('.live').length !== data.runs.filter((p) => stateOf(p) === 'running').length) {
+			render();
+		}
+		tick();
+	}, 1000);
+	// The queue's ends, each minute.
+	setInterval(render, 60e3);
+</script>
+</body>
+</html>

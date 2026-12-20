@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { JsonValue, Made, ValueSpec } from 'arc-director';
 import { Component, lathe, mergeParts, solidMesh, type ProfilePoint } from '@arc-director/kindling';
 import { BoxCollider } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
@@ -12,6 +13,9 @@ const FOUNTAIN = { basin: 2.4, rim: 0.75, lower: { r: 1.0, y: 1.45 }, upper: { r
 /** How high the water stands in the basin, and how far down in each bowl. */
 const WATER = { basin: 0.62, inBowl: 0.06 } as const;
 
+/** What a fountain's values may be set to: its water, on or off. */
+const FOUNTAIN_FIELDS:{ readonly [name:string]:ValueSpec } = { running: { type: 'switch' } };
+
 /** What its water is called among its mesh's parts: hidden while it is shut off. */
 const WATER_PART = 'water';
 
@@ -21,6 +25,28 @@ export class Fountain extends Component {
 	public isRunning = true;
 	/** Whether its mesh shows its water now. */
 	private _shown:boolean | undefined;
+
+	/** Its values, as watches read them (`Fountain.running`): whether its water runs. */
+	public getFields():{ running:boolean } {
+		return { running: this.isRunning };
+	}
+
+	/** What its values may be set to: its water, on or off. */
+	public getFieldSpecs():{ readonly [name:string]:ValueSpec } {
+		return FOUNTAIN_FIELDS;
+	}
+
+	/** Its water turned on or off (`running`, read as a switch already); its undo turns it back. */
+	public setField(name:string, value:JsonValue):Made {
+		if (name !== 'running' || typeof value !== 'boolean') {
+			return { ok: false, reason: `${name} is not the fountain's` };
+		}
+		const was = this.isRunning;
+		this.isRunning = value;
+		return { ok: true, undo: () => {
+			this.isRunning = was;
+		} };
+	}
 
 	public sense():Sense {
 		return {

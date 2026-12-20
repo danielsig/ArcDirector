@@ -92,6 +92,15 @@ describe('Arc args written as numbers', () => {
 		assert.deepEqual(parseArcText('dial(code=007) ; say(text=42)', registry).map((step) => step.args), [{ code: '007' }, { text: '42' }]);
 		assert.deepEqual(parseArc('{"steps":[{"verb":"dial","code":417},{"verb":"wait","seconds":2}]}', registry).map((step) => step.args), [{ code: '417' }, { seconds: 2 }]);
 	});
+
+	it('reads a scalar as a number, true or false, or text as written, and writes it back to read the same', () => {
+		const registry = verbs().add('set', { args: { to: 'scalar' } });
+		const arc = parseArcText('set(to=7) ; set(to=true) ; set(to=high) ; set(to=30s) ; set(to="7") ; set(to="Closed for the night")', registry);
+		assert.deepEqual(arc.map((step) => step.args.to), [7, true, 'high', '30s', '7', 'Closed for the night']);
+		assert.deepEqual(parseArcText(formatArc(arc, registry), registry), arc);
+		assert.deepEqual(parseArc('{"steps":[{"verb":"set","to":7},{"verb":"set","to":false},{"verb":"set","to":"low"}]}', registry).map((step) => step.args.to), [7, false, 'low']);
+		assert.throws(() => parseArc('{"steps":[{"verb":"set","to":["a"]}]}', registry), /is a number, true or false, or text/);
+	});
 });
 
 describe('a name an as arg takes, called as a verb', () => {

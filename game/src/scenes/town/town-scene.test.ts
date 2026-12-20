@@ -315,13 +315,13 @@ describe('the town', () => {
 		director.dispose();
 	});
 
-	it('lets a hero set the Forge\'s heat and shut the Fountain off by its valve, walking to each', async () => {
+	it('lets a hero set the Forge\'s heat and shut the Fountain\'s own water off by its toggle, walking to each', async () => {
 		const { world, host, director } = await town();
 		playAs(host, world.findByID(VALERIUS)!);
 		assert.equal((await played(world, host, 'operate(Forge, heat, to=8)')).status, 'ok');
-		assert.equal(director.getControls()!.getValue('Forge', 'heat'), 8);
+		assert.equal(director.values.get('Forge', 'heat'), 8);
 		const fountain = findObject(world, 'Fountain')!.getComponent(Fountain)!;
-		assert.equal((await played(world, host, 'operate(Fountain, Valve)')).status, 'ok');
+		assert.equal((await played(world, host, 'operate(Fountain, running, to=off)')).status, 'ok');
 		assert.equal(fountain.isRunning, false);
 		director.dispose();
 	});

@@ -77,6 +77,11 @@ describe('replySchema blocks', () => {
 		assert.ok(['slider', 'button', 'label'].every((row) => !root.includes(row)));
 	});
 
+	it('gives a scalar arg a number, true or false, or text', () => {
+		const schema = replySchema(verbs().add('operate', CONTROL_VERB_DEFS.operate));
+		assert.deepEqual(branch(schema, 'step', 'operate').properties!.to, { anyOf: [{ type: 'number' }, { type: 'boolean' }, { type: 'string' }] });
+	});
+
 	it('names a part\'s block by its chain and refers back to it where it nests again', () => {
 		const schema = replySchema(verbs().add('panel', { args: { arc: { kind: 'arc', parts: {
 			slider: { args: { name: 'string' } },

@@ -300,8 +300,13 @@ class Reader {
 			const raw = this.text(node);
 			return /\d$/.test(raw) ? number : raw;
 		}
-		if ((base === 'duration' || base === 'bool') && literal?.kind === 'bool') {
+		if ((base === 'duration' || base === 'bool' || base === 'scalar') && literal?.kind === 'bool') {
 			return literal.value;
+		}
+		// A number with a unit is text the value reads: `30s`.
+		if (base === 'scalar') {
+			const raw = this.text(node);
+			return number !== undefined && /\d$/.test(raw) ? number : raw;
 		}
 		if (base === 'string[]') {
 			return asStringArray(node.type === 'array' ? node.items.map((item) => (item.type === 'lit' && item.value.kind === 'string' ? item.value.value : this.text(item))) : this.text(node));

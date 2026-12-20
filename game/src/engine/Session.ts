@@ -1,10 +1,12 @@
 import { CameraRig, ChunkStreamer, Component } from '@arc-director/kindling';
+import type { JsonValue } from 'arc-director';
 import { clamp } from 'arc-director/utils';
 import { cueAtPoint } from '../audio/cue';
 import type { SfxName } from '../audio/sfx';
 import { bodyArrives, bodyLeaves } from '../render/body-fx';
 import { Appearance, Bodiless } from './components';
 import { DemoMeshRenderer } from './demo-mesh-renderer';
+import type { DemoWorld } from './demo-world';
 import { PlayerInput } from '../characters/PlayerInput';
 import { stanceOf } from '../characters/moves/pose-body';
 import { PlayerPilot } from '../characters/PlayerPilot';
@@ -113,17 +115,27 @@ export class Session extends Component {
 		world?.enact(`take_quest(${JSON.stringify(quest)})`).then(({ status, reason }) => world.setMessage(reason ?? (status === 'ok' ? `You took ${spaced(quest)}` : status)), (err:Error) => world.setMessage(err.message));
 	}
 
-	/** The player works control `control` of `thing`: a value set `to` (a switch on or off), else a button pressed. Its panel shows how it stands after. */
-	public operate(thing:string, control:string, to?:number | string | boolean):void {
+	/** The player works control `control` of `thing` by hand: a value set `to`, else a button pressed; told what came of it, if anything. */
+	public operate(thing:string, control:string, to?:JsonValue):void {
 		const world = this.gameObject.world;
-		const value = typeof to === 'boolean' ? (to ? 'on' : 'off') : to;
-		const args = [`thing=${thing}`, `control=${JSON.stringify(control)}`, ...value === undefined ? [] : [`to=${JSON.stringify(String(value))}`]];
-		world?.enact(`operate(${args.join(', ')})`).then(({ status, reason }) => {
-			world.setMessage(reason ?? status);
-			if (this.hud.controls?.thing === thing) {
-				this.hud.controls = { thing, rows: world.controlsOn(thing) };
+		world?.useControl(thing, control, to).then((said) => {
+			if (said) {
+				world.setMessage(said);
 			}
 		}, (err:Error) => world.setMessage(err.message));
+	}
+
+	/** The open panel as its thing's controls stand now, whoever changed them. */
+	private syncControls(world:DemoWorld):void {
+		const open = this.hud.controls;
+		if (!open) {
+			return;
+		}
+		const rows = world.controlsOn(open.thing);
+		const now = (views:typeof rows):string => JSON.stringify(views.map(({ value, shown, isReadOnly }) => [value, shown, isReadOnly]));
+		if (now(rows) !== now(open.rows)) {
+			this.hud.controls = { thing: open.thing, rows };
+		}
 	}
 
 	/** Boots a fresh Game from the scene's save (false, with a notice, when it has none) or at its spawn. */
@@ -164,6 +176,7 @@ export class Session extends Component {
 			world.input.releaseLock();
 		}
 		world.sayOpen = this.hud.sayOpen || guiding;
+		this.syncControls(world);
 		this.hudKeys();
 	}
 

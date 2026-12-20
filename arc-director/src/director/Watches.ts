@@ -24,6 +24,7 @@ import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Runners.js';
 import type { WatchKernels } from './Feature.js';
 import type { Condition, SeenName } from './director-types.js';
+import type { JsonValue } from '../json.js';
 import { compact, getOrAdd, uniq } from '../utils/collections.js';
 
 /** Watch value as a 0–1 fit. A non-empty list or an entity counts as true. */
@@ -463,11 +464,11 @@ export class Watches<TEntity> {
 		return dummyEntity(id, { tags: withCharacterTag(tags, isCharacter), ...fields ? { fields: fieldsOf(fields) } : {} });
 	}
 
-	/** Thing `id`'s values as `viewer` (everyone, where none) may know them: the world's (`getFields`), then each feature's (`Feature.getValues`). */
-	private fieldsFor(id:string, body:TEntity | undefined, viewer:TEntity | undefined):{ readonly [name:string]:number | boolean | string } | undefined {
+	/** Thing `id`'s values as `viewer` (everyone, where none) may know them: the world's (`getFields`), then those the library keeps on it (`ThingValues`). */
+	private fieldsFor(id:string, body:TEntity | undefined, viewer:TEntity | undefined):{ readonly [name:string]:JsonValue | undefined } | undefined {
 		const host = body === undefined ? undefined : this._director.world?.getFields?.(body, viewer);
-		const own = internalsOf(this._director).features.map((feature) => feature.getValues(id)).filter((values) => values !== undefined);
-		return own.length === 0 ? host : Object.assign({}, host, ...own);
+		const kept = this._director.values.getKept(id);
+		return kept === undefined ? host : { ...host, ...kept };
 	}
 
 	/** The view of a collective with no commander: its first living character's view, measured from the middle of them all. */

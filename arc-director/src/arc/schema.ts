@@ -27,6 +27,9 @@ function argSchema(kind:VerbArgKind, c:ArgConstraint, arc:JsonSchema, endless?:b
 	if (base === 'bool') {
 		return { type: 'boolean' };
 	}
+	if (base === 'scalar') {
+		return { anyOf: [{ type: 'number' }, { type: 'boolean' }, { type: 'string' }] };
+	}
 	if (base === 'string[]') {
 		// An empty list says what leaving the arg out says, and a model that writes one for a way never fills it in.
 		return { type: 'array', minItems: 1, items: { type: 'string' } };

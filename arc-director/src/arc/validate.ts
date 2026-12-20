@@ -189,6 +189,9 @@ function validateStep(step:Step, registry:VerbRegistry, at:Place):void {
 		if (base === 'bool' && typeof value !== 'boolean') {
 			throw new ArcError(`verb '${step.verb}' arg '${key}' is true or false`);
 		}
+		if (base === 'scalar' && !['number', 'boolean', 'string'].includes(typeof value)) {
+			throw new ArcError(`verb '${step.verb}' arg '${key}' is a number, true or false, or text`);
+		}
 		const seconds = base === 'duration' && typeof value === 'string' ? durationSeconds(value) : undefined;
 		if (base === 'duration' && spec.endless && seconds === undefined) {
 			throw new ArcError(`${step.verb} is unbreakable for seconds only: unbreakable=10s${value === true ? '; true would never let it end' : ''}`);

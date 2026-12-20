@@ -12,11 +12,12 @@ import { getOrAdd, mapValues } from '../utils/collections.js';
  * `watch` is a watch-language expression; the host reads it through `RunnerCall.isMet` / `score`.
  * `expr` is any other expression (`units.filter("Archer")`), and `law` a law's name.
  * `bundle` is `{ [item: string]: number }` (how many of each thing). `bool` is `true` or `false`.
+ * `scalar` is a number, `true` or `false`, or text as written: what a value is set to (`to=7`, `to=high`).
  * `duration` is how long a step goes on unbroken: `true` to its end, a whole number of rounds (not seconds, as a
  * number is elsewhere), or a time (`10s`).
  * A mind stores every `id`, `watch`, `expr`, `law` and `arc` arg in ids, and shows them to its model in its names. Bundle keys are item ids.
  */
-export type VerbArgKind = 'id' | 'id?' | 'string' | 'string?' | 'text' | 'text?' | 'watch' | 'watch?' | 'expr' | 'expr?' | 'law' | 'law?' | 'number' | 'number?' | 'string[]' | 'string[]?' | 'bundle' | 'bundle?' | 'arc' | 'arc?' | 'duration' | 'duration?' | 'bool' | 'bool?';
+export type VerbArgKind = 'id' | 'id?' | 'string' | 'string?' | 'text' | 'text?' | 'watch' | 'watch?' | 'expr' | 'expr?' | 'law' | 'law?' | 'number' | 'number?' | 'string[]' | 'string[]?' | 'bundle' | 'bundle?' | 'arc' | 'arc?' | 'duration' | 'duration?' | 'bool' | 'bool?' | 'scalar' | 'scalar?';
 
 /**
  * One arg of a verb: its kind, and what it may hold beyond that. `ignoreUnknown`: an `id` that names nothing is no fault

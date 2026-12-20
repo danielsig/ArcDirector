@@ -130,7 +130,7 @@ export const TOWN:Scene = {
 	keys: [{ key: 'Tab', action: 'Switch Hero' }, ...SWORD_KEYS],
 	ambient: 'A river town.',
 	brief: `Brackenford, a river town at sunset. You play Valerius the knight or Morrigan the witch, who walked into town together; Tab hands you to the other, who thinks for themselves while you play the one. The bridge crosses the river onto the cobbled square, with its stalls and tall houses; the cottages lie across the river inside the palisade, and past the town's east edge are the wilds, where ore, wood and clay are got with the tools the smith and the sawyer sell. Whoever either hero speaks to answers for themselves; the gamemaster hears only what is said to it by name.`,
-	direct: (host, director) => addTownsfolk(addTownControls(host, director)
+	direct: (host, director) => addTownsfolk(addTownControls(director)
 		.withRPG({ ...BODY_VERBS, ...restVerbs(host), ...fightVerbs(host) })
 		.withVerbs((v) => addHomeVerbs(v, host).addStockGamemaster())
 		.withDefaultKit({ verbs: TOWN_VERBS })

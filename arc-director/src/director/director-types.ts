@@ -186,11 +186,12 @@ type ArgValue<TArg> =ArgKindValue<TArg extends { kind:infer TKind } ? TKind : TA
 
 type ArgKindValue<TKind> = TKind extends `number${'' | '?'}` ? number
 	: TKind extends `bool${'' | '?'}` ? boolean
-		: TKind extends `duration${'' | '?'}` ? true | number | string
-			: TKind extends `bundle${'' | '?'}` ? { [key:string]:number }
-				: TKind extends `string[]${'' | '?'}` ? string[]
-					: TKind extends `arc${'' | '?'}` ? Arc
-						: string;
+		: TKind extends `scalar${'' | '?'}` ? number | boolean | string
+			: TKind extends `duration${'' | '?'}` ? true | number | string
+				: TKind extends `bundle${'' | '?'}` ? { [key:string]:number }
+					: TKind extends `string[]${'' | '?'}` ? string[]
+						: TKind extends `arc${'' | '?'}` ? Arc
+							: string;
 
 /** Whether an arg as declared, a kind or an `ArgSpec`, may be left out. */
 type Optional<TArg> = (TArg extends { kind:infer TKind } ? TKind : TArg) extends `${string}?` ? true : false;

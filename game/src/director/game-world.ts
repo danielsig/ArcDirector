@@ -25,6 +25,7 @@ import { attackFor, attackVerbFor, fightExprTags, fightRole } from './fight';
 import { Chest, chestHolding, findChestHolding } from '../kit/chests/chest';
 import { Door, openDoorAhead } from '../kit/door/door';
 import { Bridge } from '../kit/bridge/bridge';
+import { Fountain } from '../kit/fountain/fountain';
 import { coinsOf } from '../items/wallet';
 import { bodyHolder, bodyOf, hold, holdRefusal } from '../kit/furniture/holders';
 
@@ -162,8 +163,10 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 		getThings: () => watchedThings(host.world),
 		// What a fighter is to another (`enemy`, `ally`) besides what it is to all.
 		getTags: (go, viewer) => (viewer ? uniq([...tagsOf(go), ...fightExprTags(host, viewer, go)]) : tagsOf(go)),
-		// Its own purse only.
-		getFields: (go, viewer) => (go === viewer ? { gold: coinsOf(go) } : undefined),
+		// Its own purse only; a fountain's water, to all.
+		getFields: (go, viewer) => (go === viewer ? { gold: coinsOf(go) } : go.getComponent(Fountain)?.getFields()),
+		getFieldSpecs: (go) => go.getComponent(Fountain)?.getFieldSpecs(),
+		setField: (go, name, value) => go.getComponent(Fountain)?.setField(name, value) ?? { ok: false, reason: `there is no ${name} to set` },
 		getHealth: (go) => {
 			const vitals = go.getComponent(Vitals);
 			return vitals && { hp: vitals.hp, maxHP: vitals.maxHP };

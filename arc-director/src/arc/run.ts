@@ -131,7 +131,7 @@ export type ArcSession = {
 	 * Keeps `value` as `id`'s `field` for whoever runs it, for good: `let PlaceA.count = 3`; or says why it may not, and
 	 * the step fails. None: such a `let` keeps nothing.
 	 */
-	keep?:(id:string, field:string, value:Scalar)=>string | undefined;
+	keep?:(id:string, field:string, value:Scalar)=>NamingText | undefined;
 	/** Who gave this program, by id, when another did (`command`): what it keeps, its steps read too. */
 	from?:string;
 	catalog?:()=>Catalog | undefined;

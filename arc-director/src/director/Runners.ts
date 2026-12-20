@@ -362,12 +362,14 @@ export class Runners<TEntity> {
 
 	/**
 	 * Build every character and collective from the specs added here, or from `saved` under them: then the save
-	 * says who belongs to which collective, and who is on their own, and each feature with a `saveKey` loads its part first.
+	 * says who belongs to which collective, and who is on their own, and each feature with a `saveKey` loads its part first,
+	 * as do the values set on things.
 	 * Throws for a name two things bind in a runner's watches (`Watches.checkBindings`).
 	 */
 	public wireAll(saved?:DirectorJSON):void {
 		if (saved) {
 			this.loadFeatures(saved.features);
+			this._director.values.load(saved.values);
 			this.pool = MemoryPool.fromJSON(saved.memories, this._holding);
 		}
 		const members = new Set(Object.values(saved?.collectives ?? {}).flatMap((c) => c.characters));
@@ -416,6 +418,7 @@ export class Runners<TEntity> {
 		this.rows.clear();
 		this.pool = new MemoryPool(this._holding);
 		this.loadFeatures(undefined);
+		this._director.values.load(undefined);
 	}
 
 	/** Every feature loads its part of `saved`, by its `saveKey`: one with none, or none saved, its fresh state. */
@@ -658,6 +661,7 @@ export class Runners<TEntity> {
 			systemOne: () => (systemOneOf(runner()) ? systemOne : undefined),
 			stepStarts: (step) => internalsOf(director).features.forEach((feature) => feature.stepStarts(runner(), step)),
 			stepEnded: (step, result) => internalsOf(director).features.forEach((feature) => feature.stepEnded(runner(), step, result)),
+			isThingValue: (thing, name) => director.values.getSpec(thing, name) !== undefined,
 			kit,
 			laws: spec.laws,
 			maxLaws: spec.maxLaws,

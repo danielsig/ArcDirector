@@ -4,6 +4,9 @@ import type { Inventory, ItemRow } from '../perception/carrying.js';
 import type { ItemState } from './item-state.js';
 import type { Axes } from './axes.js';
 import type { Deal } from './deal.js';
+import type { ValueSpec } from './value-spec.js';
+import type { Made } from './worldbuilding-types.js';
+import type { JsonValue } from '../json.js';
 
 /**
  * A position or a direction in world space, as many numbers as the game has dimensions (1D, 2D, 3D); the
@@ -412,7 +415,9 @@ export interface HostWorld<TEntity, TPoint extends Vec = Vec, THit extends RayHi
 	 * @param viewer Whose watches ask: answer only what that one may know (its own purse, not another's); undefined for
 	 * what everyone may know.
 	 */
-	getFields?(entity:TEntity, viewer?:TEntity):{ readonly [name:string]:number | boolean | string } | undefined;
+	getFields?(entity:TEntity, viewer?:TEntity):{ readonly [name:string]:JsonValue | undefined } | undefined;
+	/** What of `entity`'s values (`getFields`) may be set, and to what (`{ running: { type: 'switch' } }`); one it leaves out is read only. */
+	getFieldSpecs?(entity:TEntity):{ readonly [name:string]:ValueSpec } | undefined;
 	/** How hurt `entity` is; undefined for what has no health. */
 	getHealth?(entity:TEntity):{ hp:number; maxHP:number } | undefined;
 	/** Whether `entity` is open (a door, a chest, a bridge); undefined for what never opens. */
@@ -451,6 +456,11 @@ export interface HostWorld<TEntity, TPoint extends Vec = Vec, THit extends RayHi
 	 * @returns The id of the changed item.
 	 */
 	setItemState?(holder:TEntity, itemID:string, to:ItemState):ItemOutcome;
+	/**
+	 * Set `entity`'s value `name` (one `getFieldSpecs` lists) to `value`, read as its spec takes it, as `by` did; or
+	 * refuse with a reason. Its `undo` sets it back.
+	 */
+	setField?(entity:TEntity, name:string, value:JsonValue, by:string):Made;
 
 	// Parts
 	geometry?:WorldGeometry<TEntity, THit>;

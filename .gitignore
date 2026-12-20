@@ -5,7 +5,7 @@ dist
 *.ai-log.txt
 *.ai-log.jsonl
 /logs/
-/scripts/trial-progress.html
+/scripts/trial-progress-data.js
 brainstorming
 .env
 **/_gen/
