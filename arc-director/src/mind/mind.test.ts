@@ -2756,6 +2756,44 @@ describe('Agent', () => {
 		assert.deepEqual(agent.mind!.events().filter((event) => event.kind === 'arc_result').map((event) => event.text), ['give: you have no Lamp', 'pick_up: the Lamp is nailed down']);
 	});
 
+	/** A guard whose every step of `items` picked up in turn, joined by `;`, fails, after its one thought. */
+	async function failingPickUps(items:readonly string[]):Promise<string[]> {
+		const steps = items.map((item) => ({ verb: 'pick_up', item, then: 'always' }));
+		const agent = soloCharacter<Body>({
+			id: 'Guard',
+			identity: { role: 'guard' },
+			provider: new FakeProvider(() => ({ content: JSON.stringify({ steps }), toolCalls: [] })),
+			...stockVerbs(),
+			...perception(),
+			body: () => ({ paragraph: paragraph() }),
+			execute: async (step) => ({ status: 'failed', verb: step.verb, reason: `the ${String(step.args.item)} is nailed down` }),
+			model: 'fake',
+			minThoughtInterval: 0,
+			toolRounds: 0,
+		});
+		await agent.mind!.tick(1);
+		await sleep(20);
+		assert.equal(agent.mind!.lastResult?.reason, `the ${items[0]} is nailed down`);
+		return agent.mind!.events().filter((event) => event.kind === 'arc_result').map((event) => event.text);
+	}
+
+	it('is told every failure of its reply once, those after the first as they happened', async () => {
+		assert.deepEqual(await failingPickUps(['Lamp', 'Rope', 'Key']), [
+			'pick_up: the Rope is nailed down',
+			'pick_up: the Key is nailed down',
+			'pick_up: the Lamp is nailed down',
+		]);
+	});
+
+	it('keeps at most three of the failures after its reply\'s first, the newest', async () => {
+		assert.deepEqual(await failingPickUps(['Lamp', 'Rope', 'Key', 'Bell', 'Coin']), [
+			'pick_up: the Key is nailed down',
+			'pick_up: the Bell is nailed down',
+			'pick_up: the Coin is nailed down',
+			'pick_up: the Lamp is nailed down',
+		]);
+	});
+
 	it('lets a think() stand in a host verb of its own once explicitThinkAllowedInside lists it', async () => {
 		const prompts:string[] = [];
 		const provider = new FakeProvider((req) => {

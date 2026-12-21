@@ -498,6 +498,8 @@ const HEARD_KINDS = ['HeardSpeech', 'Offer'];
 const LOOKUP_REPEAT = 5;
 /** The most characters of a `think`'s `about` the next thought is told. */
 const THINK_ABOUT_CAP = 200;
+/** The most results a program's failures after its first keep waiting for the next thought, so they push out no other lines. */
+const FAILURES_HELD = 3;
 /**
  * How often a reply coming in is shown to a thought's watcher at the most (ms): each showing reads the whole reply so far,
  * which comes a token at a time. Its end is always shown.
@@ -606,11 +608,11 @@ export class Mind<TEntity = unknown> {
 	private _talkStreak = 0;
 	private _thoughts = 0;
 	/**
-	 * Its program's first failure (a step that failed, or a part of its reply that never ran), until that program ends:
-	 * what it is told of it, though the steps after it went well, so a refused spawn and then a line that went well read
-	 * as the failure.
+	 * Its program's failures (a step that failed, or a part of its reply that never ran), in order, until that program
+	 * ends. The first is what it is told of the program, though the steps after it went well, so a refused spawn and then
+	 * a line that went well read as the failure. Each after it is held as it happens.
 	 */
-	private _failed:ArcResult | undefined;
+	private _failed:ArcResult[] = [];
 	/** Thoughts in a row whose reply a review turned down in part. */
 	private _reviewStreak = 0;
 	/** Whom it named since its last thought began, and in the thought before: what its last prompt showed. */
@@ -666,7 +668,7 @@ export class Mind<TEntity = unknown> {
 			arcEnded: () => this._deps.queue?.endArc(this.id),
 			stepFailed: (result, step) => {
 				if (!this._takeFailure?.({ mind: this, step, result })) {
-					this._failed ??= result;
+					this.noteFailure(result);
 				}
 			},
 			ingestLawResult: (law, result) => this.ingestLawResult(law, result),
@@ -907,18 +909,14 @@ export class Mind<TEntity = unknown> {
 	public ingestResult(given:ArcResult, wake = true):void {
 		// A failure the thought under way took back is answered there: its program ending on it wakes no other thought.
 		const answered = this._takenBack.includes(given);
-		if (given.status === 'failed') {
-			this._failed ??= given;
+		if (given.status === 'failed' && !this._failed.includes(given) && (wake || this._failed.length === 0)) {
+			this.noteFailure(given);
 		}
-		// The first failure is what went wrong. The one the program ended on may only follow from it (a door for a house never built), so both are told.
-		const first = given.status === 'stopped' || (!wake && given.status === 'failed') ? undefined : this._failed;
-		if (wake && first && first !== given && given.status === 'failed') {
-			this.holdResult(given);
-		}
+		const first = given.status === 'stopped' || (!wake && given.status === 'failed') ? undefined : this._failed[0];
 		const result = first ?? given;
 		// A program's end reports its first failure once: the program after it starts clean.
 		if (wake) {
-			this._failed = undefined;
+			this._failed = [];
 		}
 		this.lastResult = result;
 		if (result.status === 'stopped') {
@@ -945,8 +943,20 @@ export class Mind<TEntity = unknown> {
 		}
 	}
 
-	/** Keeps the `result` of a step that ended, for its next thought to read. */
-	private holdResult(result:ArcResult):void {
+	/**
+	 * Adds `failure` to its program's failures. The first is what went wrong, told as the program ends. One after it may
+	 * only follow from it (a door for a house never built), so it is held as it happens, as its own line, up to
+	 * {@link FAILURES_HELD} of them.
+	 */
+	private noteFailure(failure:ArcResult):void {
+		this._failed.push(failure);
+		if (this._failed.length > 1) {
+			this.holdResult(failure, FAILURES_HELD);
+		}
+	}
+
+	/** Keeps the `result` of a step that ended, for its next thought to read, with at most `cap` such results waiting. */
+	private holdResult(result:ArcResult, cap?:number):void {
 		// What happened in the world is remembered. How its own thought went (a bad reply) is not. Nor is a way found
 		// blocked: that holds only until the way opens, and talk asks the live world for it. Nor is who heard a line:
 		// the line is in the conversation already.
@@ -960,6 +970,7 @@ export class Mind<TEntity = unknown> {
 			who: [],
 			knownBy: this.ownKnowers(),
 			...result.restsOn ? { restsOn: result.restsOn } : {},
+			...cap === undefined ? {} : { cap },
 		});
 	}
 
@@ -1331,8 +1342,10 @@ export class Mind<TEntity = unknown> {
 	/** Part of its reply did not run: it is told `event`'s text (major, it wakes), and its program ends as `failed` however the rest goes. */
 	private dropped(event:Pick<MindEvent, 'text' | 'major' | 'restsOn'>, failed:ArcResult):void {
 		this.pushEvent({ kind: 'dropped', ...event, knownBy: this.ownKnowers(), tags: ['fail'] });
-		this._failed ??= failed;
-		this.lastResult = this._failed;
+		if (this._failed.length === 0) {
+			this._failed.push(failed);
+		}
+		this.lastResult = this._failed[0];
 	}
 
 	/** It thinks again after `failed`, as after any failure, though nothing of its reply runs to end. */
@@ -1706,7 +1719,7 @@ export class Mind<TEntity = unknown> {
 	/** Asks the model until it has an Arc. `kept` collects the steps of a reply that stand while others go back. */
 	private async writeArc(kept:Arc, chat:ModelChat, rethink = false):Promise<Arc | undefined> {
 		this._thoughts += 1;
-		this._failed = undefined;
+		this._failed = [];
 		const every = this.setting('forgetEvery');
 		if (every > 0 && this._thoughts % every === 0) {
 			this.forgetFaded();

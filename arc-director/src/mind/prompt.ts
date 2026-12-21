@@ -971,9 +971,13 @@ export function partRepairHint(failed:readonly { label:string; reason:string; li
 /** How a prompt's line on its last result begins: a follow-up turn says it in its own words. */
 export const LAST_RESULT_HEAD = 'Last verb result:';
 
-/** How a thought's program ended, as the first line of a turn that goes on with its conversation. */
+/**
+ * How a thought's program ended, as the first line of a turn that goes on with its conversation: its last result when
+ * `ok`, else its first step that failed or stopped, which a `;` chain went on past.
+ */
 export function followUpHead(lastResult:string | undefined, ok:boolean):string {
-	return lastResult ? `Your Arc ${ok ? 'ended' : 'stopped'}: ${lastResult.slice(LAST_RESULT_HEAD.length).trim()}` : 'Your Arc ran to its end.';
+	const line = lastResult?.slice(LAST_RESULT_HEAD.length).trim();
+	return line === undefined ? 'Your Arc ran to its end.' : ok ? `Your Arc ended: ${line}` : `In your Arc, ${line}`;
 }
 
 /**

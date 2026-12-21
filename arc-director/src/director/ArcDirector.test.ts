@@ -1080,7 +1080,7 @@ describe('ArcDirector', () => {
 			await sleep(20);
 		}
 		director.dispose();
-		assert.match(asked[2] ?? '', /^Your Arc stopped: go_to failed — no way there/);
+		assert.match(asked[2] ?? '', /^In your Arc, go_to failed — no way there/);
 	});
 
 	it('sends a step that fails at once back for repair, as withFailedStepRepair decides, and runs what replaces it', async () => {
@@ -1132,7 +1132,7 @@ describe('ArcDirector', () => {
 		const undone = await play(undefined, true);
 		assert.match(undone.asked[1], /\nThe steps joined to it with && stand no more: write again those you still want\. /, 'what its chain made was taken back, so it no longer stands');
 		const walking = await play(({ step }) => step.verb !== 'go_to');
-		assert.match(walking.asked[1], /^Your Arc stopped: go_to failed — no way to EastGate/, 'not sent back: its end wakes the next thought, which goes on with its conversation');
+		assert.match(walking.asked[1], /^In your Arc, go_to failed — no way to EastGate/, 'not sent back: its end wakes the next thought, which goes on with its conversation');
 	});
 
 	it('goes on with the conversation of the thought whose program ended, told what changed, as withFollowUps decides', async () => {
@@ -1179,7 +1179,7 @@ describe('ArcDirector', () => {
 		assert.equal(next.messages.length, 4, 'its first thought, its reply, and one turn more');
 		assert.equal(next.messages[2].content, 'go_to(EastGate)');
 		const turn = String(next.messages[3].content);
-		assert.match(turn, /^Your Arc stopped: go_to failed — no way to EastGate\n\nWhat changed since your reply:\n\n/);
+		assert.match(turn, /^In your Arc, go_to failed — no way to EastGate\n\nWhat changed since your reply:\n\n/);
 		assert.match(turn, /A dry stone hall\. EastGate is shut\./, 'a part of its prompt that changed is shown whole');
 		const unchanged = String(first.messages[1].content).split('\n\n').find((block) => block.startsWith('watch(name'));
 		assert.ok(unchanged && !turn.includes(unchanged), 'a part that did not change is not');
@@ -1199,7 +1199,7 @@ describe('ArcDirector', () => {
 		const [old, ask, fresh] = await play({ contextLength: 1500, sumsUp: true, requests: 3 });
 		assert.deepEqual(ask.messages.slice(0, 3), [...old.messages, { role: 'assistant', content: 'go_to(EastGate)' }], 'a follow-up that does not fit asks the old conversation as it stands');
 		assert.equal(ask.messages.length, 4);
-		assert.equal(ask.messages[3].content, `Your Arc stopped: go_to failed — no way to EastGate\n\n${FOLLOW_UP_SUMMARY_ASK}`);
+		assert.equal(ask.messages[3].content, `In your Arc, go_to failed — no way to EastGate\n\n${FOLLOW_UP_SUMMARY_ASK}`);
 		assert.deepEqual(fresh.messages.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
 		assert.deepEqual(fresh.messages.slice(1, 3), [{ role: 'user', content: FOLLOW_UP_SUMMARY_QUESTION }, { role: 'assistant', content: 'I walked.' }], 'its summary stands as its own answer');
 		assert.match(String(fresh.messages[3].content), /A dry stone hall/);
