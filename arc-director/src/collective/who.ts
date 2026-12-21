@@ -9,6 +9,7 @@ import { LIST_CAP, type Catalog, type ExprEntity, type ExprVal } from '../expr/e
 import { RESERVED_TAGS } from '../world/world-types.js';
 import type { Character } from '../character/Character.js';
 import type { Collective } from './Collective.js';
+import type { WatchKernels } from '../director/Feature.js';
 import { shortTags } from './tags.js';
 import { uniq } from '../utils/collections.js';
 
@@ -31,6 +32,15 @@ export function memberEntity<TEntity>(character:Character<TEntity>, collectiveID
 		tags: shortTags(collectiveID, character.tags),
 		fields: doingFields(character),
 	});
+}
+
+/** The characters a commander orders, as `units` in its watches; a group's name picks its units (`units.filter("Patrol")`). */
+export function unitsKernels<TEntity>(commanderID:string, characters:readonly Character<TEntity>[]):WatchKernels {
+	const units = characters.map((character) => {
+		const entity = memberEntity(character, commanderID);
+		return character.collective ? { ...entity, tags: [...entity.tags, character.collective.id] } : entity;
+	});
+	return { bindings: { units: asList(units) }, listCap: Math.max(LIST_CAP, characters.length) };
 }
 
 export function asList(entities:ExprEntity[]):ExprVal {

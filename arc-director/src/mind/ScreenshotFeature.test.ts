@@ -35,6 +35,7 @@ async function meadow() {
 		.addCharacter('Walker', { mind: {}, kit: { verbs: ['say'] } })
 		.addCharacter('Looker', { mind: {}, kit: { verbs: ['say'], tools: ['screenshot'] } })
 		.addGamemaster('Gamemaster', { vantage: 'Player', mind: { skipStrategic: true } })
+		.addGuard({ id: 'Guard', on: [] })
 		.connect();
 	const gamemaster = director.gamemaster('Gamemaster')!;
 	const ask = async (text:string):Promise<void> => {

@@ -37,7 +37,7 @@ import { withRecipes, RecipesFeature } from '../world/RecipesFeature.js';
 import { withControls, ControlsFeature } from '../world/ControlsFeature.js';
 import { withReachability, ReachabilityFeature } from '../world/ReachabilityFeature.js';
 import { withSimulation, SimulationFeature } from '../world/SimulationFeature.js';
-import { addGuard, GuardFeature } from '../judge/GuardFeature.js';
+import { addGuard, GuardFeature, withInventions } from '../judge/GuardFeature.js';
 import { addVerifier, VerifierFeature } from '../judge/VerifierFeature.js';
 import { addReviewer, ReviewerFeature } from '../judge/ReviewerFeature.js';
 
@@ -63,6 +63,7 @@ Object.assign(ArcDirector.prototype, {
 	getVerbConstraints: featureGetter(VerbConstraintsFeature),
 	addGuard,
 	getGuards: featureGetter(GuardFeature),
+	withInventions,
 	addVerifier,
 	getVerifiers: featureGetter(VerifierFeature),
 	addReviewer,

@@ -268,18 +268,19 @@ async function controlsGamemaster(format:ArcFormat):Promise<string> {
 	return String(sent);
 }
 
-/** What a smith sees of a Press at work: a slider, a value of the game's it only reads, and the button whose block it runs. */
+/** What a smith sees of a Press at work: a slider, a value of the game's it only reads, and the button whose block it runs; and an Organ across the room, at a glance. */
 async function controlsCharacter():Promise<string> {
 	const sent = new Sent();
 	const built = await director('text', ['wait(seconds=1)'], sent)
 		.withVerbs((v) => v.add('grind', { help: 'grinds what is in it', seen: 'grinding', handler: (call) => call.wait(60) }))
 		.withControls()
 		.withWorld({ find: (id) => id, getFields: (id) => (id === 'Press' ? { floor: 2 } : undefined) })
-		.withSight({ look: (id) => ({ self: { id, point: [0, 0] }, objects: id === 'Pell' ? [{ id: 'Press', point: [0, 2], tags: ['thing'] }] : [] }) })
+		.withSight({ look: (id) => ({ self: { id, point: [0, 0] }, objects: id === 'Pell' ? [{ id: 'Press', point: [0, 2], tags: ['thing'] }, { id: 'Organ', point: [0, 14], tags: ['thing'] }] : [] }) })
 		.addCharacter('Pell', { identity: { role: 'Smith' }, kit: { verbs: ['operate', 'say', 'wait', 'go_to'] }, mind: { rethinkingThreshold: 0, skipStrategic: true } })
 		.connect();
 	const controls = built.getControls()!;
 	controls.addPanel({ on: 'Press', rows: [{ kind: 'slider', name: 'heat', min: 0, max: 10, start: 3 }, { kind: 'slider', name: 'floor' }, { kind: 'button', name: 'Grind', arc: parseArcText('grind()', built.verbs) }] });
+	controls.addPanel({ on: 'Organ', rows: [{ kind: 'slider', name: 'volume', min: 0, max: 10 }, ...['Bellows', 'Stop1', 'Stop2', 'Stop3', 'Stop4'].map((name) => ({ kind: 'button', name, arc: [] }))] });
 	await controls.press('Press', 'Grind', 'Pell');
 	built.queue!.enqueueMajor('Pell');
 	built.tick(1);
@@ -313,6 +314,7 @@ async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = fal
 			harbor: { help: 'docks and boats', needs: ['coast'] },
 		}, factWords: { coast: 'the coast' }, shown: 12, naming } })
 		.withDials()
+		.addGuard({ id: 'Guard', on: [] })
 		.withWorld(world)
 		.addCharacter('Guard', { identity: { role: 'Gate guard' } })
 		.addGamemaster('Gamemaster', { vantage: 'Player', mind: { rethinkingThreshold: 0, skipStrategic: true } })

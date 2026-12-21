@@ -556,7 +556,7 @@ export class Dispatcher<TEntity> {
 	}
 
 	/** The characters `who` picks: one by its id, or an expression read over `catalog`. */
-	private charactersIn(who:string, catalog:Catalog | undefined):Character<TEntity>[] {
+	public charactersIn(who:string, catalog:Catalog | undefined):Character<TEntity>[] {
 		const one = this._director.character(who);
 		if (one) {
 			return [one];
@@ -569,10 +569,13 @@ export class Dispatcher<TEntity> {
 		return r && !r.error ? idsInVal(r.value).flatMap((id) => this._director.character(id) ?? []) : [];
 	}
 
-	/** `command`: whom `who` picks takes `arc` as its program, from a collective's voice or a gamemaster. */
-	private issue(call:RunnerCall<TEntity>):ArcResult {
-		const verbs = this._director.verbs;
-		const arc = arcArg(call.args.arc, verbs);
+	/**
+	 * `call`'s `command` as it would be given, not given yet ({@link issue} gives it): its arc and whom it reaches, with
+	 * what `some` of them cannot do; else why it may not be given: no arc, no one it may order, too many, or no kit there
+	 * that has what it orders.
+	 */
+	public checkOrder(call:RunnerCall<TEntity>):{ arc:Arc; troops:Character<TEntity>[]; some?:(show:(id:string)=>string)=>string } | ArcResult {
+		const arc = arcArg(call.args.arc, this._director.verbs);
 		if (!arc) {
 			return { status: 'failed', verb: 'command', reason: 'command needs who and arc' };
 		}
@@ -586,9 +589,18 @@ export class Dispatcher<TEntity> {
 			return { status: 'failed', verb: 'command', reason: `that is ${troops.length} units; a command names ${maxUnits === 1 ? 'one' : `at most ${maxUnits}`}` };
 		}
 		const { none, some } = this.lackedBy(troops, arc);
-		if (none) {
-			return { status: 'failed', verb: 'command', reason: none };
+		return none ? { status: 'failed', verb: 'command', reason: none } : { arc, troops, some };
+	}
+
+	/** `command`: whom `who` picks takes `arc` as its program, from a collective's voice, a gamemaster or a thing at work. */
+	private issue(call:RunnerCall<TEntity>):ArcResult {
+		const verbs = this._director.verbs;
+		const order = this.checkOrder(call);
+		if ('status' in order) {
+			return order;
 		}
+		const { arc, troops, some } = order;
+		const authority = collectiveOf(call.runner) ?? call.runner;
 		const group = typeof call.args.group === 'string' ? call.args.group : undefined;
 		const taking = troops.filter((c) => !c.runs(arc));
 		const name = authority.command(troops, arc, group, call.args.append === true);

@@ -184,6 +184,7 @@ describe('Feature', () => {
 				} }))
 			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Keeper', { kit: { verbs: ['mark', 'quest'] } })
+			.addGuard({ id: 'Guard', on: [] })
 			.addFeature(judge)
 			.connect();
 		const keeper = director.gamemaster('Keeper')!;

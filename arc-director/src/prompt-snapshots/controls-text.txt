@@ -84,6 +84,12 @@ add_control(ThingA) {
 	}
 	button(name=Make, does=make_gear)
 }
+A law row is the thing's own law while it stands: when its watch comes true, the thing runs its block.
+add_control(ThingA) {
+	law(watch=isNear(me, PersonA), name=Alarm) {
+		say("Who goes there?")
+	}
+}
 
 # request 1
 model: "fake"
@@ -146,4 +152,4 @@ scene:
 A damp stone hall. EastGate stands in the east wall. A Well.
 
 sight:
-Press (grinding, controls: heat: 3 (0 to 10), floor: 2 (read only), Grind) 2 paces.
+Organ (controls: volume (0 to 10), Bellows, Stop1, Stop2 and 2 more) 15 paces. Press (grinding, controls: heat: 3 (0 to 10), floor: 2 (read only), Grind) 2 paces.

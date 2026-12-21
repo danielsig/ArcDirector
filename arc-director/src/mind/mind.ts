@@ -1296,7 +1296,8 @@ export class Mind<TEntity = unknown> {
 		const failed:ArcResult = { status: 'failed', verb: bad[0].steps[0]?.verb ?? '', reason: why };
 		// A judge's word wakes it as any major news does, for its rounds in a row: a host that lets only major news wake a mind lets this through too.
 		const isWaking = this._reviewStreak <= this.setting('reviewRounds');
-		this.dropped({ text: `Part of your last reply was turned down: ${why}.`, major: isWaking, restsOn: { refused: this.id } }, failed);
+		// A why that ends in a part shown as written ends with it, never with a stop a model would copy into it.
+		this.dropped({ text: `Part of your last reply was turned down: ${why}${why.endsWith('\n') ? '' : '.'}`, major: isWaking, restsOn: { refused: this.id } }, failed);
 		// It answers on the conversation it had, which holds the reply turned down.
 		this._followUp ||= isWaking;
 		if (!isWaking) {

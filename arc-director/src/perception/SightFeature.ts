@@ -50,10 +50,10 @@ export interface SightOptions<TEntity = unknown> {
 	 */
 	limit?:number;
 	/**
-	 * How much each reason to look at a thing weighs under a `limit`, over {@link SIGHT_RELEVANCE}: `seen` 1,
+	 * How much each reason to look at a thing weighs under a `limit`, over {@link SIGHT_RELEVANCE}: `seen` 1, `built` 3,
 	 * `in_arc` 3, `looked_at` 4, `mentioned` 4, `asked` 5, `near` 6, `prominent` 7, and a game's own
-	 * (`drawAttention`). 0 turns one off. A thing ranks by its heaviest reason; a collective's own characters are never
-	 * left out.
+	 * (`drawAttention`). 0 turns one off (`built` 0: a gamemaster no longer keeps in view what it built controls on). A
+	 * thing ranks by its heaviest reason; a collective's own characters are never left out.
 	 */
 	relevance?:{ readonly [reason:string]:number };
 	/** Which things are `near` the one looking: the nearest `most` within `within` paces. Default `{ within: 6, most: 8 }`. */
@@ -108,7 +108,7 @@ export interface SightOptions<TEntity = unknown> {
 	 * look at it that it gave itself (`mentioned`, `in_arc`, `looked_at`, `asked`): "remove the tree" shows it the trees.
 	 * An NPC learns nothing of what it does not notice.
 	 */
-	notice?:{ readonly [tag:string]:Condition<TEntity> | readonly NoticeRule<TEntity>[] };
+	notice?:{ readonly [tag:string]:NoticeRule<TEntity>['when'] | readonly NoticeRule<TEntity>[] };
 	/**
 	 * Most things `find` names at once, nearest first (to `near=`, else to where it looks from), each told from the
 	 * nearest thing it sees: `Oak3 5 paces north of Well`. Default 20. A gamemaster whose last look left things out
@@ -123,8 +123,11 @@ const DEFAULT_FIND_LIMIT = 20;
 
 /** One way a tag is noticed (`withSight({ notice })`): while `when` holds for the one looking, with `note` on its row. */
 export interface NoticeRule<TEntity = unknown> {
-	/** A watch as the one looking sees the world (`'isCarrying(me, "Axe")'`), or a test of its body. */
-	when:Condition<TEntity>;
+	/**
+	 * A watch as the one looking sees the world (`'isCarrying(me, "Axe")'`), asked once a look; or a test of its body and
+	 * the thing (`(body, thing) => …`), asked of each thing.
+	 */
+	when:string | ((body:TEntity, thing:SeenObject)=>boolean);
 	/** Added to the row's details, after the host's note: `Oak (timber)`. */
 	note?:string;
 }
@@ -229,13 +232,16 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 		const seen = madeOutOf(rows);
 		// Only a gamemaster is told of what it does not notice (`find`).
 		const hidden = gamemaster && unnoticed.size > 0 ? madeOutOf(snap.objects.filter((o) => unnoticed.has(o.id))) : [];
-		return { ...snap, objects: own.length > 0 ? seen : internalsOf(this.director).features.reduce((list, feature) => feature.seen(body, snap.self.id, list), seen), unnoticed, hidden };
+		// What features add (a thing's controls) goes on what it does not notice too, for that may yet be lifted into view.
+		const added = (list:SeenObject[]):SeenObject[] => internalsOf(this.director).features.reduce((rows, feature) => feature.seen(body, snap.self.id, rows), list);
+		return { ...snap, objects: own.length > 0 ? seen : added(seen), unnoticed, hidden: hidden.length > 0 ? added(hidden) : hidden };
 	}
 
 	/**
 	 * `snap`'s rows as the one looking notices them (`notice`): one with a noticed tag only while a rule of one holds, each
-	 * such tag's first holding rule's note after its own; and the ids of those it does not notice. Each tag's rules are
-	 * asked once, and only for a tag some row has, over one view of the world as the one looking sees it.
+	 * such tag's first holding rule's note after its own; and the ids of those it does not notice. Each tag's watches are
+	 * asked once, and only for a tag some row has, over one view of the world as the one looking sees it; its tests of a
+	 * thing, of each thing.
 	 */
 	private attend(body:TEntity | undefined, snap:Sight):{ rows:SeenObject[]; unnoticed:Set<string> } {
 		const notice = this._options.notice ?? {};
@@ -243,19 +249,18 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 		const runner = internalsOf(this.director).runners.rows.get(snap.self.id)?.runner;
 		let view:Catalog | undefined;
 		const viewOnce = ():Catalog | undefined => (view ??= runner && internalsOf(this.director).watches.catalog(runner, body));
-		// Each noticed tag's first rule that holds, nothing where none does.
-		const held = new Map<string, NoticeRule<TEntity> | undefined>();
-		const ruleOf = (tag:string):NoticeRule<TEntity> | undefined => {
-			if (!held.has(tag)) {
-				const rules = notice[tag];
-				held.set(tag, (typeof rules === 'object' ? rules : [{ when: rules }]).find((rule) => isConditionMet(rule.when, body, viewOnce)));
-			}
-			return held.get(tag)!;
+		// Each watch's answer, asked once a look.
+		const held = new Map<string, boolean>();
+		const holds = ({ when }:NoticeRule<TEntity>, thing:SeenObject):boolean => (typeof when === 'string' ? getOrAdd(held, when, () => isConditionMet(when, body, viewOnce)) : body !== undefined && when(body, thing));
+		// Each noticed tag's first rule that holds for `thing`, nothing where none does.
+		const ruleOf = (tag:string, thing:SeenObject):NoticeRule<TEntity> | undefined => {
+			const rules = notice[tag];
+			return (typeof rules === 'object' ? rules : [{ when: rules }]).find((rule) => holds(rule, thing));
 		};
 		const unnoticed = new Set<string>();
 		const rows = snap.objects.flatMap((o) => {
 			const tags = o.tags.filter(isNoticed);
-			const rules = tags.flatMap((tag) => ruleOf(tag) ?? []);
+			const rules = tags.flatMap((tag) => ruleOf(tag, o) ?? []);
 			if (tags.length > 0 && rules.length === 0) {
 				unnoticed.add(o.id);
 				return [];
@@ -432,9 +437,9 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 		// What a gamemaster does not notice and has no reason to look at.
 		const unseen:SeenObject[] = [];
 		const look = (from:TEntity, viewer:ArcRunner<TEntity>):Look => {
-			const { look: lifted, left } = this.lifted(this.sight(from, undefined, viewer)!, ledger);
+			const { look: lifted, left } = this.lifted(this.sight(from, undefined, viewer)!, ledger, viewer.id, from);
 			unseen.push(...left);
-			return lifted;
+			return this.worded(lifted, ledger);
 		};
 		const keep = (raw:Look, sight:Look, from:TEntity, seer:string):void => {
 			sight.objects.forEach((o, i) => {
@@ -515,10 +520,58 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 		return told(clauses, vantage ? `${this.lookingFrom(mind, snap)}: ` : '');
 	}
 
-	/** `look` with what its viewer does not notice but has a reason of its own to look at ({@link SightLedger}), and the rest of that left out. */
-	private lifted(look:Look, ledger:SightLedger):{ look:Look; left:SeenObject[] } {
-		const [lifted, left] = partition(look.hidden, (o) => ledger.scoreOf(o, this.weights, this.fade) > 0);
-		return { look: lifted.length > 0 ? { ...look, objects: [...look.objects, ...lifted] } : look, left };
+	/**
+	 * `look` with what its viewer `viewer` does not notice but has a reason of its own to look at ({@link SightLedger}),
+	 * or built (`built`), and the rest of that left out.
+	 */
+	private lifted(look:Look, ledger:SightLedger, viewer:string, body:TEntity):{ look:Look; left:SeenObject[] } {
+		const [lifted, left] = partition(look.hidden, (o) => ledger.scoreOf(o, this.weights, this.fade) > 0 || this.isBuiltBy(o.id, viewer));
+		const far = this.farBuilt(look, viewer, body);
+		return { look: lifted.length + far.length > 0 ? { ...look, objects: [...look.objects, ...lifted, ...far] } : look, left };
+	}
+
+	/**
+	 * What `viewer` built (`Feature.getMadeBy`) that `look` holds nowhere, however far off it stands: each a row of the
+	 * world's own pose and tags, with what features add.
+	 */
+	private farBuilt(look:Look, viewer:string, body:TEntity):SeenObject[] {
+		const { features } = internalsOf(this.director);
+		const world = this.director.world;
+		const held = new Set([...look.objects, ...look.hidden].map((o) => o.id));
+		const built = (this.weights[SightReason.Built] ?? 0) > 0 ? uniq(features.flatMap((feature) => feature.getMadeBy(viewer))).filter((id) => !held.has(id)) : [];
+		const rows = built.flatMap((id):SeenObject[] => {
+			const entity = world?.find(id);
+			const pose = entity === undefined ? undefined : world!.geometry?.getPose(entity);
+			return pose ? [{ id, point: pose.point, tags: [...world!.getTags?.(entity!) ?? []] }] : [];
+		});
+		return rows.length > 0 ? features.reduce((list, feature) => feature.seen(body, look.self.id, list), rows) : rows;
+	}
+
+	/**
+	 * `look` with how fully each thing with controls is told ({@link Wording}): whole what is at hand (among the nearest
+	 * `near.most` within `near.within`) or asked after; at a glance anything else made out clearly; what is only dim and
+	 * not so, or vague, without them. Its controls are what most things a game makes interactable would flood a look with.
+	 */
+	private worded(look:Look, ledger:SightLedger):Look {
+		if (!look.objects.some((o) => o.controls)) {
+			return look;
+		}
+		const near = { ...DEFAULT_SIGHT_NEAR, ...this._options.near };
+		const away = (o:SeenObject):number => distance(o.point, look.self.point);
+		const atHand = new Set(sortBy(look.objects.filter((o) => away(o) <= near.within), away).slice(0, near.most));
+		return { ...look, objects: look.objects.map((o) => {
+			if (!o.controls) {
+				return o;
+			}
+			const tier = o.always ? 'clear' : sightTier(o.clarity);
+			const wording = tier === 'vague' ? undefined : atHand.has(o) || ledger.scoreOf(o, this.weights, this.fade) > 0 ? Wording.Sight : tier === 'clear' ? Wording.Glance : undefined;
+			return wording === undefined ? { ...o, controls: undefined } : { ...o, wording };
+		}) };
+	}
+
+	/** Whether `viewer` built what a feature keeps of thing `id` (its controls, `Feature.getMaker`), with `built` weighed above 0. */
+	private isBuiltBy(id:string, viewer:string):boolean {
+		return (this.weights[SightReason.Built] ?? 0) > 0 && internalsOf(this.director).features.some((feature) => feature.getMaker(id)?.maker === viewer);
 	}
 
 	/** Each reason's weight: `relevance` over the library's. */
@@ -540,7 +593,7 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 		const own = new Set(mind.owner instanceof Collective ? mind.owner.characters.map((c) => c.id) : []);
 		const { shown, cut } = limit === undefined
 			? orderSightClauses(clauses, focused)
-			: orderSightClauses(clauses, this.relevance(ledger, candidates, focused, salience, own), limit, kinds);
+			: orderSightClauses(clauses, this.relevance(ledger, candidates, focused, salience, own, mind.voice.id), limit, kinds);
 		const rowsOf = (list:readonly SightClause[]):SeenObject[] => list.flatMap((c) => c.claimedIDs.flatMap((name) => candidates.get(name)?.row ?? []));
 		ledger.shown = new Set(rowsOf(shown).map((o) => o.id));
 		ledger.shownKinds = new Set(rowsOf(shown).map(kindOf));
@@ -554,7 +607,7 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * last Arc named` (and `10 / paces from` where it was asked near), then salience. Its `own` characters (a
 	 * collective's) score `Infinity`, so they are never left out.
 	 */
-	private relevance(ledger:SightLedger, candidates:ReadonlyMap<string, Candidate>, focused:ReadonlyMap<string, number>, salience:ReadonlyMap<string, number>, own:ReadonlySet<string>):Map<string, number> {
+	private relevance(ledger:SightLedger, candidates:ReadonlyMap<string, Candidate>, focused:ReadonlyMap<string, number>, salience:ReadonlyMap<string, number>, own:ReadonlySet<string>, viewer:string):Map<string, number> {
 		const weight = (reason:SightReason):number => this.weights[reason] ?? this.weights[SightReason.Asked] ?? 0;
 		const near = { ...DEFAULT_SIGHT_NEAR, ...this._options.near };
 		const all = [...candidates];
@@ -568,6 +621,7 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 				this.isCharacter(row) || row.always ? weight(SightReason.Prominent) : 0,
 				nearest.has(name) ? weight(SightReason.Near) : 0,
 				ledger.shownKinds.has(kindOf(row)) ? weight(SightReason.Seen) : 0,
+				this.isBuiltBy(row.id, viewer) ? weight(SightReason.Built) : 0,
 				(focused.get(name) ?? 0) * weight(SightReason.Asked),
 			);
 			const close = 10 / Math.max(1, away) + closer(center, row.point, 2) + closer(ledger.nearOf(row), row.point, 10);

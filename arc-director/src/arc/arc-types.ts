@@ -138,6 +138,11 @@ export function runsInProgram(step:Step, key:string):boolean {
 	return opensArc(step, key) || step.verb === 'loop' || step.verb === 'when' || step.verb === CHOOSE_VERB;
 }
 
+/** Whether `step` hands its arc on to others, who run it as their own: an order (`command`). */
+export function isOrder(step:Step):boolean {
+	return step.verb === 'command';
+}
+
 /** The first step to run, looking inside a leading group or `instead`. */
 export function firstStep(arc:Arc):Step | undefined {
 	const first = arc[0];

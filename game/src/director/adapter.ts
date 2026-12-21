@@ -41,7 +41,7 @@ import { SCREENSHOT_ARGS, shootWorld } from './screenshot';
 import type { SceneHooks } from './game-types';
 import { findObject, isLiving } from './names';
 import { scanWorld } from './watch-queries';
-import { lookWorld, followedCarry, NOTICE } from './perception';
+import { lookWorld, followedCarry, noticeOf } from './perception';
 import type { RoomDef } from '../world/spawn';
 import { emoteHost } from './emote-host';
 import { playerKit, verbGate } from './game-verbs';
@@ -219,7 +219,7 @@ export class GameHost {
 			.withItemBehaviors({ ...toolHelp(), ...draughtBehaviors() })
 			.withRequirements(this.scene.requirements ?? [])
 			.withWorld(gameWorld(this))
-			.withSight({ look: (body, only, viewer) => lookWorld(body, this.scene.ambient, this, only, viewer), notice: NOTICE })
+			.withSight({ look: (body, only, viewer) => lookWorld(body, this.scene.ambient, this, only, viewer), notice: noticeOf((id) => this.arc?.getControls()?.getPanel(id) !== undefined) })
 			.withSenses((s) => s.add('followed', followedCarry).add('weather', weatherSense(this.world)))
 			// Distances in meters.
 			.withStringifiers({ unit: 'm' })

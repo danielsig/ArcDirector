@@ -37,11 +37,12 @@ async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>
 	const scene = { ...WORKSHOP, hooks: { ...WORKSHOP.hooks, mayThink: (on:GameHost, id:string, reason:Parameters<NonNullable<NonNullable<typeof WORKSHOP.hooks>['mayThink']>>[2]) => id === 'Gamemaster' && WORKSHOP.hooks!.mayThink!(on, id, reason) } };
 	const { systems } = spawnScene(world, scene);
 	const host = new GameHost(world, [], [], scene);
-	// A thought writes text; a request with a reply format (the landmarks' names) is no thought, and gets none.
+	// A thought writes text; a request with a reply format (the landmarks' names) is no thought, and gets none, but a guard's, which lets all run.
 	const asked:string[] = [];
 	const director = new ArcDirector<GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat: async (req) => {
 		asked.push(req.messages.map((message) => (typeof message.content === 'string' ? message.content : '')).join('\n'));
-		return { content: req.responseFormat ? '{}' : chat(), toolCalls: [] };
+		const isGuard = typeof req.messages[0]?.content === 'string' && req.messages[0].content.startsWith('You check a plan');
+		return { content: isGuard ? '{"steps":[{"verb":"approve"}]}' : req.responseFormat ? '{}' : chat(), toolCalls: [] };
 	} });
 	// Its models are the fake's alone: no skills found by meaning.
 	Object.assign(director, { addProvider: () => director, addLMStudio: () => director });
@@ -124,6 +125,26 @@ describe('the workshop', () => {
 		assert.match(sight('Bram'), /Oak1/);
 		assert.doesNotMatch(sight('Bram'), /Column1/);
 		assert.doesNotMatch(sight('Pell'), /Oak1/);
+		director.dispose();
+	});
+
+	it('shows the gamemaster a thing\'s controls as it shows a character, its law rows too', async () => {
+		const { run, play, director } = await workshop();
+		assert.equal(await run(`${LAID_OUT} ; spawn(Pillar, as=Gate, from=Player, toward=north, distance=5) ; add_control(Gate) {\n\tlaw(isNear(me, Pell, 2), name=Alarm) {\n\t\tsay("Intruder!")\n\t}\n\tbutton(Ring) {\n\t\tsay("Dong")\n\t}\n}`), 'ok');
+		await play(0.2);
+		const sight = (id:string):string => String(director.senses.all.sight(director.bodyOf(id), (director.character(id) ?? director.gamemaster(id))!.mind!));
+		assert.match(sight('Gamemaster'), /Gate \([^)]*controls: law Alarm, Ring\)/, sight('Gamemaster'));
+		assert.match(sight('Pell'), /Gate \([^)]*controls: law Alarm, Ring\)/, sight('Pell'));
+		director.dispose();
+	});
+
+	it('keeps in its gamemaster\'s sight what it put controls on, however far off', async () => {
+		const { run, play, director } = await workshop();
+		assert.equal(await run('dig(EastField, width=8, depth=8, from=Player, toward=east, distance=24) ; spawn(Pillar, as=Gate, in=EastField) ; add_control(Gate) {\n\tlaw(isNear(me, Player, 2), name=Alarm) {\n\t\tsay("Intruder!")\n\t}\n}'), 'ok');
+		await play(0.2);
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		const sight = String(director.senses.all.sight(director.bodyOf('Player'), gamemaster.mind));
+		assert.match(sight, /Gate \([^)]*controls: law Alarm\) \d+m east/, sight);
 		director.dispose();
 	});
 

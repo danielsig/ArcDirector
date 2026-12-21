@@ -30,6 +30,8 @@ export type ArgSpec = {
 	holdsIDs?:boolean;
 	/** `arc`: verbs of its own, written only directly in it (a quest's `ending`, `add_control`'s rows). Without `directSubverbs`, they are all that stands there. */
 	parts?:{ readonly [verb:string]:VerbDef };
+	/** `arc`: a program another runner runs from its start (a button's block, run by its thing): what goes at the root of an Arc (`command`) stands directly in it. */
+	isProgram?:boolean;
 } & ArgConstraint;
 
 /** Each arg of a verb, narrowed where the verb is written inside another verb's arc: `{ 'law.arc': { seconds: { max: 10 } } }`. */

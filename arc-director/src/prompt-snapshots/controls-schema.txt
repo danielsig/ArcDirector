@@ -286,6 +286,45 @@ responseFormat: {
 							"additionalProperties": false,
 							"required": [
 								"verb",
+								"watch",
+								"name",
+								"arc"
+							],
+							"properties": {
+								"let": {
+									"type": "string"
+								},
+								"verb": {
+									"const": "law"
+								},
+								"watch": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"arc": {
+									"$ref": "#/$defs/arc_in_law"
+								},
+								"until": {
+									"type": "string"
+								},
+								"within": {
+									"type": "number"
+								},
+								"while": {
+									"$ref": "#/$defs/arc"
+								},
+								"then": {
+									"$ref": "#/$defs/then"
+								}
+							}
+						},
+						{
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"verb",
 								"name"
 							],
 							"properties": {
@@ -8377,6 +8416,16 @@ Controls: add_control puts sliders and buttons on a thing for whoever is in it o
 				"then":"always"
 			},
 			{"verb":"button","name":"Make","does":"make_gear"}
+		]
+	}
+]}
+A law row is the thing's own law while it stands: when its watch comes true, the thing runs its block.
+{"steps":[
+	{"verb":"add_control","thing":"ThingA",
+		"arc":[
+			{"verb":"law","watch":"isNear(me, PersonA)","name":"Alarm",
+				"arc":[{"verb":"say","text":"Who goes there?"}]
+			}
 		]
 	}
 ]}

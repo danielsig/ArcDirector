@@ -1,7 +1,6 @@
 import { showNamingText } from './text-with-ids.js';
 import { stepDoing } from '../arc/stock-verbs.js';
-import { LIST_CAP } from '../expr/expr-types.js';
-import { asList, memberEntity } from '../collective/who.js';
+import { unitsKernels } from '../collective/who.js';
 import type { VerbRegistry } from '../arc/stock-verbs.js';
 import { internalsOf } from '../internals.js';
 import { Mind, type MindJSON } from '../mind/mind.js';
@@ -105,13 +104,7 @@ export class Gamemaster<TEntity = unknown> extends ArcRunner<TEntity> {
 
 	/** The characters it commands, as `units`. */
 	public override watchKernels():WatchKernels | undefined {
-		const commanded = this.getFollowers();
-		const units = commanded.map((character) => {
-			const entity = memberEntity(character, this.id);
-			// A group's name picks its units: units.filter("Patrol").
-			return character.collective ? { ...entity, tags: [...entity.tags, character.collective.id] } : entity;
-		});
-		return { bindings: { units: asList(units) }, listCap: Math.max(LIST_CAP, commanded.length) };
+		return unitsKernels(this.id, this.getFollowers());
 	}
 
 	/** The characters it commands, as its director lists them. */

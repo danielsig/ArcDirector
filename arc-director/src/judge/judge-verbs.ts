@@ -18,6 +18,9 @@ export type JudgeVerb = keyof typeof JUDGE_VERB_DEFS;
 /** The verbs a Guard is on unless set: those that hand out what a game is balanced by, or change the world at once. */
 export const GUARDED_VERBS:readonly string[] = ['quest', 'give', 'item', 'hurt', 'spawn'];
 
+/** The verbs whose steps build something new in the world, or take it away: what a builder that is no gamemaster writes with them is judged by the game's rules. */
+export const INVENTED_VERBS:readonly string[] = ['add_control', 'remove_control', 'item', 'recipe'];
+
 /** A registry of the verdicts `verbs`, for a judge's reply to be read with. */
 export function judgeVerbs(verbs:readonly JudgeVerb[]):VerbRegistry {
 	return new VerbRegistry().addAll(JUDGE_VERB_DEFS, ...verbs);

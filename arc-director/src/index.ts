@@ -114,8 +114,8 @@ export { AcquaintanceFeature, type AcquaintanceOptions } from './character/Acqua
 export { FEELINGS, Feeling, feelingsIn, type FeelingMap, type FeelingDef, type FeelingLevels, type Mood } from './character/feeling.js';
 export { RegionsFeature, type RegionShape } from './director/RegionsFeature.js';
 export { RequirementsFeature } from './director/RequirementsFeature.js';
-export { ControlReach, ControlsFeature, CONTROL_VERB_DEFS, STOCK_CONTROL_KINDS, type Control, type ControlAction, type ControlKind, type ControlsOptions, type ControlUse, type ControlView, type Operated, type Panel, type PanelView } from './world/ControlsFeature.js';
-export { Automaton } from './world/Automaton.js';
+export { ControlReach, ControlsFeature, CONTROL_VERB_DEFS, STOCK_CONTROL_KINDS, type Control, type ControlAction, type ControlKind, type ControlPress, type ControlRow, type ControlsOptions, type ControlUse, type ControlView, type Operated, type Panel, type PanelView } from './world/ControlsFeature.js';
+export { Automaton, type AutomatonJSON, type AutomatonOptions } from './world/Automaton.js';
 export { ThingValues, type ThingValuesJSON } from './world/ThingValues.js';
 export { STOCK_VALUE_TYPES } from './world/value-spec.js';
 export { VerbConstraintsFeature, type VerbConstraint, type VerbConstraints } from './director/VerbConstraintsFeature.js';
@@ -134,10 +134,10 @@ export { ReachabilityFeature, type ReachabilityOptions } from './world/Reachabil
 export { SimulationFeature, type SimCall, type SimMeasures, type SimStage, type SimTemplate, type SimulationOptions, type WorldSim } from './world/SimulationFeature.js';
 export { MapHistory, type Changes, type MapHistoryJSON, type MapValues } from './world/MapHistory.js';
 export { JudgeFeature, type CaseQuestion, type OpenFix } from './judge/JudgeFeature.js';
-export { GuardFeature, type GuardOptions } from './judge/GuardFeature.js';
+export { GUARD_OF_INVENTIONS, GuardFeature, INVENTION_GUARD, INVENTION_RULE, type GuardCase, type GuardOptions, type Invention, type InventionsOptions } from './judge/GuardFeature.js';
 export { VERIFIED_VERBS, VerifierFeature, type VerifierOptions } from './judge/VerifierFeature.js';
 export { ReviewerFeature, type ReviewerOptions } from './judge/ReviewerFeature.js';
-export { GUARDED_VERBS, type JudgeVerb } from './judge/judge-verbs.js';
+export { GUARDED_VERBS, INVENTED_VERBS, type JudgeVerb } from './judge/judge-verbs.js';
 export type { CriteriaVerdict, JudgeAlways, JudgeAsk, JudgeOptions, JudgeToolCalls, JudgeToolSpec } from './judge/judge-types.js';
 export { ShownAnswer } from './mind/ShownAnswer.js';
 export { SenseReading } from './mind/SenseReading.js';

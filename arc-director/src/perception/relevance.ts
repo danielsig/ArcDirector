@@ -14,6 +14,8 @@ import { DEFAULT_SIGHT } from './sight.js';
 export const SightReason = {
 	/** Its kind was shown the round before. */
 	Seen: 'seen',
+	/** Built on by the one looking: a thing it put controls on (`Feature.getMaker`). It is no thing asked after. */
+	Built: 'built',
 	/** Named by an Arc the mind wrote lately, whether its steps ran, failed or wait. */
 	InArc: 'in_arc',
 	/** Straight ahead of the one looking. */
@@ -30,7 +32,7 @@ export const SightReason = {
 export type SightReason = (typeof SightReason)[keyof typeof SightReason] | (string & {});
 
 /** How much each reason weighs where `withSight({ relevance })` says nothing; 0 turns one off. */
-export const SIGHT_RELEVANCE:{ readonly [reason:string]:number } = { seen: 1, in_arc: 3, looked_at: 4, mentioned: 4, asked: 5, near: 6, prominent: 7 };
+export const SIGHT_RELEVANCE:{ readonly [reason:string]:number } = { seen: 1, built: 3, in_arc: 3, looked_at: 4, mentioned: 4, asked: 5, near: 6, prominent: 7 };
 
 /** Which things count as near the one looking: the nearest `most` within `within` paces. */
 export interface SightNear {

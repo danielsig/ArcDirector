@@ -461,6 +461,12 @@ const CURSED_STAFF = 'item(CursedStaff, like=ShamanStaff, help="hexes, at a pric
 const inHand = (type:string):{ readonly [id:string]:Inventory } => ({ Mira: { worn: { hand: { id: type, type } }, held: [type] } });
 
 describe('the gamemaster\'s item', () => {
+	it('holds what a builder that is no gamemaster writes in its effects to what a character can do', async () => {
+		const { director, run } = await hall({}, {}, undefined, smithy(new Set(['ShamanStaff'])));
+		director.character('Bram')!.kit = { verbs: ['use', 'hex', 'item'] };
+		assert.match(showNamingText((await run('Bram', CURSED_STAFF)).reason ?? ''), /^CursedStaff cannot hurt: its block may use /);
+	});
+
 	it('makes a cursed staff that hurts whoever hexes with it, after a load too', async () => {
 		const [kinds, remade] = [new Set(['ShamanStaff']), new Set(['ShamanStaff'])];
 		const first = await hall({}, inHand('CursedStaff'), undefined, smithy(kinds));

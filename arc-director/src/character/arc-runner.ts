@@ -1435,6 +1435,11 @@ export abstract class ArcRunner<TEntity = unknown> {
 		return Math.max(0, (this._ranAt.get(verb) ?? -Infinity) + cooldown - this.now);
 	}
 
+	/** Whether a verb it ran is still cooling down ({@link readyIn}). */
+	public isCoolingDown():boolean {
+		return [...this._ranAt.keys()].some((verb) => this.readyIn(verb) > 0);
+	}
+
 	/** How `step` went for another that ran it in its place (a collective's unit); none when it runs it itself. */
 	protected handOver(step:Step, signal?:AbortSignal):Promise<ArcResult> | undefined {
 		return undefined;

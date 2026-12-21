@@ -118,8 +118,8 @@ export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * `call`'s `tune`, of a dial its owner's kit lists: once set, every feature hears of it, with what takes it back. With
-	 * `on`, a value of that thing's instead ({@link tuneOn}).
+	 * `call`'s `tune`, of a dial its owner's kit lists, or for a granted step any dial: once set, every feature hears of it,
+	 * with what takes it back. With `on`, a value of that thing's instead ({@link tuneOn}).
 	 */
 	private run(call:RunnerCall<TEntity, ArcRunner<TEntity>, { dial:string; to:number | boolean | string; for?:string; on?:string }>):ArcResult {
 		const { dial, for: target, on } = call.args;
@@ -128,7 +128,8 @@ export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return this.tuneOn(call, on);
 		}
 		const owner = ownerOf(call.runner);
-		const listed = this.dialsOf(owner.refreshKit());
+		// A granted step (a thing's block) was held to its writer as that was written: any dial there is.
+		const listed = call.isGranted ? Object.keys(this.director.dials.all) : this.dialsOf(owner.refreshKit());
 		const valueOn = listed.includes(dial) ? [] : this.director.values.getThingsWith(dial);
 		if (valueOn.length > 0) {
 			return { status: 'failed', verb: call.verb, reason: ownRefusal(call, valueOn[0]!, dial, call.args.to) };

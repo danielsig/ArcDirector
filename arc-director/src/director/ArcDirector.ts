@@ -41,7 +41,8 @@ import { InventoryFeature } from '../perception/carrying.js';
 import type { Feature, FeatureTick } from './Feature.js';
 import { GoalsFeature } from '../character/GoalsFeature.js';
 import { SeemsFeature } from '../mind/SeemsFeature.js';
-import { GuardFeature } from '../judge/GuardFeature.js';
+import { GUARD_OF_INVENTIONS, GuardFeature, INVENTION_GUARD, INVENTION_REASONING, INVENTION_RULE } from '../judge/GuardFeature.js';
+import { INVENTED_VERBS } from '../judge/judge-verbs.js';
 import { DiceFeature } from '../mind/DiceFeature.js';
 import { Registry } from './Registry.js';
 import { Verbs } from './Verbs.js';
@@ -363,7 +364,7 @@ export class ArcDirector<TEntity = unknown> {
 		} satisfies DirectorFields<TEntity>);
 		Object.entries(mindTools<TEntity>()).forEach(([name, tool]) => this.tools.add(name, tool));
 		this.addFeature(new GoalsFeature<TEntity>()).addFeature(this.offers).addFeature(this._worldVerbs).addFeature(new SeemsFeature<TEntity>()).addFeature(new DiceFeature<TEntity>())
-			.addFeature(new GuardFeature<TEntity>().configure('Guard', {}));
+			.addFeature(new GuardFeature<TEntity>().configure('Guard', {}).configure(INVENTION_GUARD, { for: (runner) => this.gamemaster(runner.id) !== runner, on: INVENTED_VERBS, how: GUARD_OF_INVENTIONS, constraints: [INVENTION_RULE], reasoningBudget: INVENTION_REASONING, reasoningWrapUpAt: INVENTION_REASONING - 200 }));
 	}
 
 	/**
@@ -771,6 +772,12 @@ export class ArcDirector<TEntity = unknown> {
 		if (step.verb === 'unlaw' || step.verb === 'unscript') {
 			if (!name) {
 				return { status: 'failed', verb: step.verb, reason: `${step.verb} needs name` };
+			}
+			// One it has not may be a law another keeps for a feature (a thing's control): that feature says how it comes off.
+			const call = home.laws.some((law) => law.name === name) ? undefined : this._dispatcher.call(runner, step, this.bodyOf(runner.id), new AbortController().signal);
+			const refused = call && !('status' in call) ? this._dispatcher.unmet(call) : undefined;
+			if (refused) {
+				return refused;
 			}
 			home.removeLaw(name);
 			return { status: 'ok', verb: step.verb };

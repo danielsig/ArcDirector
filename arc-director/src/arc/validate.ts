@@ -53,7 +53,7 @@ function rejectMigrationArgs(verb:string, args:{ [arg:string]:unknown }):void {
  * in an `if`'s condition, where a query stands even in a block that lists its verbs. `told`: the deciding args
  * (`type=choices`) that chose the verbs standing directly in it.
  */
-type Place = { path?:ArgPath; arc:ArgConstraint; opened?:boolean; isCondition?:boolean; told?:readonly string[] };
+type Place = { path?:ArgPath; arc:ArgConstraint; opened?:boolean; isCondition?:boolean; isProgram?:boolean; told?:readonly string[] };
 
 /**
  * How many arcs deep an Arc's steps may nest, whatever its verbs say: one more than the deepest a real Arc needs (a
@@ -90,6 +90,7 @@ function into(step:Step, spec:VerbSpec, key:string, at:Place):Place {
 		path: `${step.verb}.${key}`,
 		arc: meet({ ...own, ...direct ? { directSubverbs: direct } : {} }, { subverbs, not, depth: depth === undefined ? undefined : depth - 1 }),
 		...told.length > 0 ? { told } : {},
+		...spec.args[key]?.isProgram ? { isProgram: true } : {},
 	};
 }
 
@@ -150,7 +151,7 @@ function validateStep(step:Step, registry:VerbRegistry, at:Place):void {
 	if (!spec) {
 		throw new ArcError(`unknown verb '${step.verb}'`, step.verb);
 	}
-	if (at.path && spec.isRootOnly) {
+	if (at.path && !at.isProgram && spec.isRootOnly) {
 		throw new ArcError(`${step.verb} goes at the root of an Arc, never inside another verb; close each ${step.verb}(...) before the next`);
 	}
 	const { subverbs, not }:ArgConstraint = direct ? {} : at.arc;

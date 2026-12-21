@@ -1,17 +1,21 @@
-import { arcSteps, type Arc, type Step } from '../arc/arc-types.js';
+import { eachStep, type Arc, type Step } from '../arc/arc-types.js';
+import { Channel } from '../arc/Channel.js';
+import { argKind, channelOf, type VerbRegistry } from '../arc/stock-verbs.js';
 import type { Rejected } from '../arc/compile.js';
 import type { ArcRunner } from '../character/arc-runner.js';
-import { showNamingText } from '../character/text-with-ids.js';
+import { showNamingText, type NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { HeldReply } from '../director/Feature.js';
 import { URGENT } from '../director/ModelSlots.js';
+import { internalsOf } from '../internals.js';
+import { NAMING_KINDS } from '../mind/ids.js';
 import type { Mind } from '../mind/mind.js';
 import { programFiles, RunState } from '../mind/prompt.js';
 import { indented } from '../text.js';
-import { uniqBy } from '../utils/collections.js';
+import { compact, uniq, uniqBy } from '../utils/collections.js';
 import { JudgeFeature } from './JudgeFeature.js';
-import type { JudgeOptions } from './judge-types.js';
-import { GUARDED_VERBS, type JudgeVerb } from './judge-verbs.js';
+import type { JudgeAsk, JudgeOptions } from './judge-types.js';
+import { GUARDED_VERBS, INVENTED_VERBS, type JudgeVerb } from './judge-verbs.js';
 
 /**
  * How a guard answers. What a part does once it runs is not its to judge: the game turns down what cannot work, and a
@@ -19,21 +23,82 @@ import { GUARDED_VERBS, type JudgeVerb } from './judge-verbs.js';
  */
 const GUARD_HOW = 'reject(part, why) only a part that breaks a rule, or does harm that cannot be taken back; else approve(). Taking away or changing what was built is no such harm: it can be built again. A part may use what the steps before it make. Whether it works, does all that was asked, or makes true what it says it will, is not yours to judge: the game turns down what cannot work, and the work is checked once it has run.';
 
+/**
+ * How `InventionGuard`, the guard of what a builder that is no gamemaster builds, answers: by the game's rules and what
+ * the game says alone, holding no stance of its own, so every stance is a rule the game gives.
+ */
+export const GUARD_OF_INVENTIONS = 'reject(part, why) only a part that builds or undoes what a rule forbids its builder; else approve(). Judge by the rules and by what the game says alone: what no rule forbids may be built. A fact is what a rule is applied to, never a limit of its own. Whether a part works is not yours to judge: the game turns down what cannot work. A part may use what the steps before it make. In why, give the rule.';
+
+/** Most tokens `InventionGuard` reasons on a case unless the game says: weighing each rule against the parts takes room. */
+export const INVENTION_REASONING = 2048;
+
+/** The rule `InventionGuard` holds builders to unless the game gives its own (`constraints`). */
+export const INVENTION_RULE = 'What a builder makes can do only what its builder can do itself.';
+
+/** What a part turned down because no verdict on it came says, before the part: it is not wrong, only unread. */
+const UNCHECKED = 'could not be checked, so it did not run; it was not at fault: send it again as it was:';
+
+/** What a part the game's own {@link InventionsOptions.canBuild} turns down says. */
+const NOT_BUILT = 'the game does not let it be built';
+
+/** The guard of what a builder that is no gamemaster builds or takes away ({@link GUARD_OF_INVENTIONS}): off with `addGuard({ id: INVENTION_GUARD, on: [] })`. */
+export const INVENTION_GUARD = 'InventionGuard';
+
+/** Whether a step of `arc`, however deep in its blocks, passes `test`. */
+function holds(arc:Arc, verbs:VerbRegistry, test:(step:Step)=>boolean):boolean {
+	let found = false;
+	eachStep(arc, verbs, (step) => {
+		found ||= test(step);
+	});
+	return found;
+}
+
+/** A guard's case as its `lore` reads it: what it is asked, every id its parts name (their blocks too) and who built them, and every verb they use. */
+export interface GuardCase<TEntity = unknown> extends JudgeAsk<TEntity> {
+	named:readonly string[];
+	verbs:readonly string[];
+}
+
 export interface GuardOptions<TEntity = unknown> extends JudgeOptions<TEntity> {
-	/** The verbs whose steps it reads before they start. Default {@link GUARDED_VERBS}. */
+	/** The verbs whose steps it reads before they start, in their blocks too. Default {@link GUARDED_VERBS}. */
 	on?:readonly string[];
+	/** The last line of its prompt: how it answers. Default: reject only what breaks a rule or does harm that cannot be taken back. */
+	how?:string;
+	/**
+	 * What the game says of this case, a line each under `The game says:` after the parts: the facts its rules apply to,
+	 * from the game's state (`Merlin is a wizard of level 34`). None: for a builder that is no gamemaster, its own powers.
+	 */
+	lore?:(guardCase:GuardCase<TEntity>)=>readonly NamingText[];
+}
+
+/** A part of a reply that builds something ({@link INVENTED_VERBS}), and who wrote it. */
+export interface Invention<TEntity = unknown> {
+	builder:ArcRunner<TEntity>;
+	part:Arc;
+}
+
+/** The game's own word on what a builder that is no gamemaster builds, before {@link INVENTION_GUARD} judges it (`withInventions`). */
+export interface InventionsOptions<TEntity = unknown> {
+	/** Whether `invention` may be built: false turns it down, nothing of it run; true hands it to the guard. */
+	canBuild(invention:Invention<TEntity>):Promise<boolean>;
 }
 
 /**
- * Guards (`addGuard`): each reads a reply before the steps of its `on` verbs start, and turns down the parts that may
- * not run, each with why; keeping is the default. It reads the parts as files not started, what the writer was asked,
+ * Guards (`addGuard`): each reads a reply before the steps of its `on` verbs start, inside blocks too, and turns down the
+ * parts that may not run, each with why; keeping is the default, but where no verdict comes, asked twice, every part it
+ * was asked is turned down, to be written again. It reads the parts as files not started, what the writer was asked,
  * and what the reviews before it found; never the criteria and fixes the writer works toward, which the Verifier judges
- * once the work has run, nor the writer's memory or reasoning. Every
- * director has one, `Guard`, on {@link GUARDED_VERBS}, which asks nothing while no kit it judges has those verbs.
+ * once the work has run, nor the writer's memory or reasoning. What the game says of the case is under `The game says:`:
+ * who built each thing its parts name (`Feature.getMaker`), and its `lore`. Every director has one, `Guard`, on
+ * {@link GUARDED_VERBS}, which asks nothing while no kit it judges has those verbs, and `InventionGuard`, on what a
+ * writer that is no gamemaster builds or takes away ({@link INVENTED_VERBS}), by the game's rules alone
+ * ({@link GUARD_OF_INVENTIONS}, {@link INVENTION_RULE} until the game gives its own), after the game's own
+ * {@link InventionsOptions.canBuild}.
  */
 export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, GuardOptions<TEntity>> {
 	/** After the reviews whose notes it reads (a simulation's), and the criteria a Verifier writes. */
 	public override readonly order = 95;
+	private _canBuild:InventionsOptions<TEntity>['canBuild'] | undefined;
 
 	protected override get verdicts():readonly JudgeVerb[] {
 		return ['approve', 'reject'];
@@ -52,6 +117,12 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 		return URGENT;
 	}
 
+	/** Has `canBuild` say first what builders that are no gamemaster may build, before {@link INVENTION_GUARD} judges the rest. */
+	public configureInventions({ canBuild }:InventionsOptions<TEntity>):this {
+		this._canBuild = canBuild;
+		return this;
+	}
+
 	public override isReviewed(mind:Mind<TEntity>, step:Step):boolean {
 		return this.judges.some(([, options]) => this.guards(options, mind.voice, step));
 	}
@@ -60,33 +131,73 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 		return (options.on ?? GUARDED_VERBS).includes(step.verb) && this.isJudged(options, runner);
 	}
 
-	/** The parts of `reply` its guards reject, each with its why in the writer's names; each guard reads what those before it let stand. */
+	/**
+	 * The parts of `reply` its guards reject, each with its why in the writer's names; each guard reads what those before it
+	 * let stand; `canBuild` turns down what it will before {@link INVENTION_GUARD} reads the rest.
+	 */
 	public override async review(reply:HeldReply<TEntity>):Promise<readonly Rejected[]> {
 		const runner = reply.mind.voice;
 		const rejected:Rejected[] = [];
+		const standing = (test:(step:Step)=>boolean):Arc[] => reply.parts.filter((part) => !rejected.some((r) => r.steps === part) && holds(part, runner.verbs, test));
 		for (const [id, options] of this.judges) {
-			const parts = reply.parts.filter((part) => !rejected.some((r) => r.steps === part) && arcSteps(part).some((step) => this.guards(options, runner, step)));
-			if (parts.length === 0 || reply.signal?.aborted) {
-				continue;
+			if (id === INVENTION_GUARD && this._canBuild) {
+				rejected.push(...await this.notBuilt(runner, standing((step) => this.guards(options, runner, step)), this._canBuild));
 			}
-			const verdict = await this.judge(id, options, {
-				ask: { runner, request: reply.mind.getBrief(), parts },
-				verbs: this.verdicts,
-				how: [GUARD_HOW],
-				lines: this.caseLines(reply, parts),
-				question: 'Which parts may not run?',
-				signal: reply.signal,
-			});
-			rejected.push(...this.said(verdict, 'reject').flatMap((step) => {
-				const part = parts[Number(step.args.part) - 1];
-				return part ? [{ steps: part, reason: String(step.args.why ?? '').trim() || 'rejected' }] : [];
-			}));
+			const parts = standing((step) => this.guards(options, runner, step));
+			if (parts.length > 0 && !reply.signal?.aborted) {
+				rejected.push(...await this.rejectedBy(id, options, reply, parts));
+			}
 		}
 		return uniqBy(rejected, (r) => r.steps);
 	}
 
-	/** The case: what was asked, the parts as files not started, and what was tried first. */
-	private caseLines(reply:HeldReply<TEntity>, parts:readonly Arc[]):string[] {
+	/**
+	 * The parts of `parts` judge `id` rejects, asked again once where its first answer is no verdict (approve or reject):
+	 * with none still, every one of them, to be written again; and every one, with its why, where it rejects a part there
+	 * is none of. None where the thought was cut off.
+	 */
+	private async rejectedBy(id:string, options:GuardOptions<TEntity>, reply:HeldReply<TEntity>, parts:readonly Arc[]):Promise<Rejected[]> {
+		const runner = reply.mind.voice;
+		const ask = async ():Promise<Arc | undefined> => {
+			const verdict = await this.judge(id, options, {
+				ask: { runner, request: reply.mind.getBrief(), parts },
+				verbs: this.verdicts,
+				how: [options.how ?? GUARD_HOW],
+				lines: this.caseLines(reply, parts, options),
+				question: 'Which parts may not run?',
+				signal: reply.signal,
+			});
+			const [approves, rejects] = [this.said(verdict, 'approve'), this.said(verdict, 'reject')];
+			// An approval beside a rejection of no part is no verdict either way.
+			const isTorn = approves.length > 0 && rejects.some((step) => !parts[Number(step.args.part) - 1]);
+			return approves.length + rejects.length > 0 && !isTorn ? verdict : undefined;
+		};
+		const verdict = await ask() ?? (reply.signal?.aborted ? undefined : await ask());
+		if (reply.signal?.aborted) {
+			return [];
+		}
+		if (!verdict) {
+			// The one refusal that shows what was written: the text is not at fault, and a thought on a fresh thread sends it again unchanged.
+			return parts.map((part) => ({ steps: part, reason: `${UNCHECKED}\n${indented(reply.mind.shownSteps(part, runner.verbs, reply.mind.arcFormat))}\n` }));
+		}
+		const rejects = this.said(verdict, 'reject').map((step) => ({ part: parts[Number(step.args.part) - 1], why: String(step.args.why ?? '').trim() || 'rejected' }));
+		const stray = rejects.find(({ part }) => !part);
+		return stray ? parts.map((part) => ({ steps: part, reason: stray.why })) : rejects.map(({ part, why }) => ({ steps: part!, reason: why }));
+	}
+
+	/** The parts of `parts` the game's `canBuild` turns down. */
+	private async notBuilt(builder:ArcRunner<TEntity>, parts:readonly Arc[], canBuild:InventionsOptions<TEntity>['canBuild']):Promise<Rejected[]> {
+		const rejected:Rejected[] = [];
+		for (const part of parts) {
+			if (!await canBuild({ builder, part })) {
+				rejected.push({ steps: part, reason: NOT_BUILT });
+			}
+		}
+		return rejected;
+	}
+
+	/** The case: what was asked, the parts as files not started, what the game says of them, and what was tried first. */
+	private caseLines(reply:HeldReply<TEntity>, parts:readonly Arc[], options:GuardOptions<TEntity>):string[] {
 		const runner = reply.mind.voice;
 		const files = programFiles(parts.map((part, i) => ({
 			path: `part${i + 1}.arc`,
@@ -97,11 +208,43 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 			seconds: 0,
 			endings: [],
 		})));
+		const shown = (text:NamingText):string => showNamingText(text, (id) => reply.mind.nameOf(id));
+		const said = this.saidOf({ runner, request: reply.mind.getBrief(), parts }, options);
 		return [
 			...this.requestLines({ runner, request: reply.mind.getBrief() }),
 			files,
-			...reply.notes.length > 0 ? ['Tried first:', indented(reply.notes.map((note) => showNamingText(note, (id) => reply.mind.nameOf(id))).join('\n'))] : [],
+			...said.length > 0 ? ['The game says:', indented(said.map(shown).join('\n'))] : [],
+			...reply.notes.length > 0 ? ['Tried first:', indented(reply.notes.map(shown).join('\n'))] : [],
 		];
+	}
+
+	/** What the game says of `ask`'s parts: who built each thing they name, then the judge's `lore`, else its builder's own powers ({@link builderLore}). */
+	private saidOf(ask:JudgeAsk<TEntity>, options:GuardOptions<TEntity>):NamingText[] {
+		const { features } = internalsOf(this.director);
+		const world = this.director.world;
+		const isNamed = (word:string):boolean => !!this.runnerOf(word) || world?.find(word) !== undefined;
+		const words:string[] = [];
+		const verbs:string[] = [];
+		(ask.parts ?? []).forEach((part) => eachStep(part, ask.runner.verbs, (step, inner) => {
+			verbs.push(step.verb);
+			Object.entries(step.args).forEach(([key, value]) => typeof value === 'string' && NAMING_KINDS.includes(argKind(inner.get(step.verb), key)) && words.push(...value.match(/[A-Za-z_$][\w$]*/g) ?? []));
+		}));
+		const makers = uniq(words.filter(isNamed)).flatMap((id) => compact(features.map((feature) => feature.getMaker(id))));
+		const named = uniq([...words.filter(isNamed), ...makers.map(({ maker }) => maker)]);
+		return [...makers.map(({ said }) => said), ...options.lore?.({ ...ask, named, verbs: uniq(verbs) }) ?? this.builderLore(ask.runner)];
+	}
+
+	/**
+	 * What the game says by default of a builder that is no gamemaster, where a judge has no `lore` of its own: its own
+	 * powers, its kit's verbs that act and the dials it tunes (`Builder: Merlin. Its own powers: hex, heal; dials it tunes: hour.`).
+	 */
+	private builderLore(runner:ArcRunner<TEntity>):NamingText[] {
+		if (this.director.gamemaster(runner.id) === runner) {
+			return [];
+		}
+		const acts = runner.activeVerbs().list().filter((spec) => channelOf(spec) !== Channel.None).map((spec) => spec.name);
+		const dials = (runner.refreshKit().dials ?? []).filter((dial) => this.director.dials.has(dial));
+		return [(name) => `Builder: ${name(runner.id)}. Its own powers: ${acts.join(', ') || 'none'}${dials.length > 0 ? `; dials it tunes: ${dials.join(', ')}` : ''}.`];
 	}
 }
 
@@ -114,8 +257,17 @@ declare module '../director/ArcDirector.js' {
 		 */
 		addGuard(options?:GuardOptions<TEntity>):this;
 		getGuards():GuardFeature<TEntity> | undefined;
+		/**
+		 * {@link GuardFeature}: what a builder that is no gamemaster builds or takes away is built only where `canBuild` says,
+		 * then judged by {@link INVENTION_GUARD} as ever (`addGuard({ id: INVENTION_GUARD, on: [] })` turns that guard off).
+		 */
+		withInventions(options:InventionsOptions<TEntity>):this;
 	}
 }
 export function addGuard<TEntity>(this:ArcDirector<TEntity>, options:GuardOptions<TEntity> = {}):ArcDirector<TEntity> {
 	return this.configureFeature(GuardFeature<TEntity>, () => new GuardFeature<TEntity>(), (guards) => guards.add(options));
+}
+
+export function withInventions<TEntity>(this:ArcDirector<TEntity>, options:InventionsOptions<TEntity>):ArcDirector<TEntity> {
+	return this.configureFeature(GuardFeature<TEntity>, () => new GuardFeature<TEntity>(), (guards) => guards.configureInventions(options));
 }

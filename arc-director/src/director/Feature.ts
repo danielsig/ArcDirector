@@ -210,6 +210,19 @@ export abstract class Feature<TEntity = unknown> {
 		return false;
 	}
 
+	/**
+	 * Who built what this feature keeps of `id` (a thing's controls), by id, and how a judge's case says it (`Bram's
+	 * controls were built by Morgana`); none where it keeps nothing of it, or knows no builder.
+	 */
+	public getMaker(id:string):{ maker:string; said:NamingText } | undefined {
+		return undefined;
+	}
+
+	/** The ids of the things this feature keeps something of that `maker` built (the things it put controls on). */
+	public getMadeBy(maker:string):readonly string[] {
+		return [];
+	}
+
 	/** Whether `step`, once it runs, makes something called `name`, which the rest of its Arc may then aim at. */
 	public isMaking(step:Step, name:string):boolean {
 		return false;
@@ -322,7 +335,10 @@ export abstract class Feature<TEntity = unknown> {
 		return undefined;
 	}
 
-	/** Whether `runner` may command `character`, which has no mind of its own nor a collective's: one it made itself. */
+	/**
+	 * Whether `runner` may order `character`, beyond whom it orders itself: a gamemaster one with no mind of its own (an
+	 * extra it spawned), a thing at work whom it holds or who set it going.
+	 */
 	public canCommand(runner:ArcRunner<TEntity>, character:Character<TEntity>):boolean {
 		return false;
 	}

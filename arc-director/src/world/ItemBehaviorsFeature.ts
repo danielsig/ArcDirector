@@ -5,7 +5,7 @@ import { eachStep, isArc, type Arc, type ArcResult, type Step } from '../arc/arc
 import { argOf, type VerbDef, type VerbRegistry } from '../arc/stock-verbs.js';
 import { EFFECT_ITEM } from '../arc/validate.js';
 import type { ArcRunner } from '../character/arc-runner.js';
-import type { Character } from '../character/Character.js';
+import { Character } from '../character/Character.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { isByCharacter } from '../director/calls.js';
@@ -25,6 +25,7 @@ import { entityOf, REMAINING, REMAINING_VALUE, STATE_AT, stateNow, storedState, 
 import { TransferKind, type ItemOutcome, type Transfer } from './world-types.js';
 import { groupBy } from '../utils/collections.js';
 import type { Made } from './worldbuilding-types.js';
+import { unfitStep } from './writer-bound.js';
 
 /** What runs when one of an item behavior's triggers fires. */
 export interface ItemEffect {
@@ -203,9 +204,17 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return verb === 'item' && args.name === name;
 	}
 
-	/** `call`'s `item`: once made, every feature hears of it, with what takes it back. */
+	/**
+	 * `call`'s `item`: once made, every feature hears of it, with what takes it back. Its effects are held to what their
+	 * writer could give (`unfitStep`), as their holder runs them; a granted one was held so as it was written.
+	 */
 	private makeBy(call:RunnerCall<TEntity>):ArcResult {
-		const { name, like } = call.args;
+		const { name, like, arc } = call.args;
+		const effects = isArc(arc) ? arc.flatMap((step) => (isArc(step.args.arc) ? [step.args.arc] : [])) : [];
+		const unfit = call.isGranted ? undefined : unfitStep(this.director, effects, Character, call.runner, String(name));
+		if (unfit) {
+			return { status: 'failed', verb: call.verb, reason: unfit };
+		}
 		const act = typeof like === 'string' && like && like !== name ? `made ${String(name)}, like ${like}` : `gave ${String(name)} effects`;
 		return this.reportChange(call, () => this.make(call.args as { [arg:string]:JsonValue }), { act });
 	}

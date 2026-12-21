@@ -71,7 +71,7 @@ describe('replySchema blocks', () => {
 	it('gives add_control\'s block a def of its own with only its rows, and the root step def none of them', () => {
 		const schema = replySchema(verbs().add('add_control', CONTROL_VERB_DEFS.add_control));
 		assert.deepEqual(branch(schema, 'step', 'add_control').properties!.arc, { $ref: '#/$defs/arc_in_add_control' });
-		assert.deepEqual(verbsOf(schema, 'arc_in_add_control'), ['slider', 'button', 'label']);
+		assert.deepEqual(verbsOf(schema, 'arc_in_add_control'), ['slider', 'button', 'label', 'law']);
 		assert.deepEqual(schema.$defs!.arc_in_add_control.items!.anyOf![1].properties!.arc, { $ref: '#/$defs/arc' }, 'a button runs any verb');
 		const root = schema.$defs!.step.anyOf!.map((step) => step.properties!.verb.const);
 		assert.ok(['slider', 'button', 'label'].every((row) => !root.includes(row)));

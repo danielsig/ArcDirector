@@ -369,7 +369,7 @@ export function bearingPhrase(bearing:Bearing):string {
  * (`DETAILS`), set apart so the name before them stays the only name.
  */
 function detailsBit(obj:SeenObject, details:{ readonly [detail:string]:Detail }):string {
-	const told = detailsOf(obj, details, Wording.Sight);
+	const told = detailsOf(obj, details, obj.wording ?? Wording.Sight);
 	return told.length > 0 ? ` (${told.join(', ')})` : '';
 }
 

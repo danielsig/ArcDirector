@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { HumanBody, Named } from '../engine/components';
 import { DemoWorld } from '../engine/demo-world';
-import { examineWorld, lookWorld, NOTICE, tagsOf } from '../director/perception';
+import { examineWorld, lookWorld, noticeOf, tagsOf } from '../director/perception';
 import { getDef } from '../items/defs';
 import { instantiateDef } from '../items/instance';
 import { Container } from '../items/item-components';
@@ -15,7 +15,7 @@ import { syncDressingColliders } from '../kit/props/dressing-colliders';
 import { syncFurniture } from '../kit/furniture/furniture';
 import { Interior } from '../kit/houses/interior';
 
-/** Scenery by the hundred, which minds notice only with the tool to work it, if at all (`NOTICE`). */
+/** Scenery by the hundred, which minds notice only with the tool to work it, if at all (`noticeOf`). */
 const SCENERY = ['tree', 'boulder', 'pillar'];
 
 /**
@@ -57,12 +57,14 @@ for (const scene of Object.values(SCENES)) {
 	});
 }
 
-test('trees catch the eye of whoever carries an axe, rocks of whoever carries a pickaxe, pillars of no one', () => {
+test('trees catch the eye of whoever carries an axe, rocks of whoever carries a pickaxe, pillars of no one but those with controls', () => {
 	const character = new GameObject('Wulf', 'Person');
 	const pockets = character.addComponent(Container, { size: 8 });
 	character.addComponent(HumanBody, { pockets });
-	const noticed = ():string[] => Object.entries(NOTICE).filter(([, rule]) => rule(character)).map(([tag]) => tag);
+	const notice = noticeOf((id) => id === 'Gate');
+	const noticed = (thing = 'Pillar1'):string[] => Object.entries(notice).filter(([, rule]) => rule(character, { id: thing, point: [0, 0], tags: [] })).map(([tag]) => tag);
 	assert.deepEqual(noticed(), []);
+	assert.deepEqual(noticed('Gate'), ['pillar']);
 	pockets.contents.push(instantiateDef(getDef('axe')));
 	assert.deepEqual(noticed(), ['tree']);
 	pockets.contents.push(instantiateDef(getDef('pickaxe')));

@@ -197,7 +197,7 @@ export class Runners<TEntity> {
 	private addAutomaton(id:string):void {
 		this.claimID(id);
 		// What gave it its arc grants each step.
-		const spec:ArcRunnerSpec<TEntity> = { create: (opts) => new Automaton<TEntity>(opts), kit: NO_KIT };
+		const spec:ArcRunnerSpec<TEntity> = { create: (opts) => new Automaton<TEntity>({ ...opts, director: this._director }), kit: NO_KIT };
 		this._automata.add(id);
 		this.arcRunnerSpecs.set(id, spec);
 		if (this._isWired) {
@@ -210,11 +210,15 @@ export class Runners<TEntity> {
 		return this.specs.has(id) || this.collectiveSpecs.has(id) || this.gamemasterSpecs.has(id) || this.arcRunnerSpecs.has(id);
 	}
 
-	/** Drops the runner of each thing at work that has gone idle, with no program and no law, or that the world no longer finds. */
+	/**
+	 * Drops the runner of each thing at work that keeps no law and has gone idle, its verbs cooled down, or that the world
+	 * no longer finds. One that keeps a law stays while it does, its thing found or not (parked far off).
+	 */
 	public dropIdleAutomata():void {
 		for (const id of this._automata) {
 			const runner = this.rows.get(id)?.runner;
-			if (!runner || (!runner.busy && runner.laws.length === 0) || this._director.world?.find(id) === undefined) {
+			const isAtWork = !!runner && (runner.busy || runner.isCoolingDown()) && this._director.world?.find(id) !== undefined;
+			if (!runner || (runner.laws.length === 0 && !isAtWork)) {
 				this._automata.delete(id);
 				this.dropArcRunner(id);
 			}

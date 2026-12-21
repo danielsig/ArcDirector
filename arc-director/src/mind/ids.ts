@@ -1,4 +1,5 @@
-import { mapArgs, type Arc } from '../arc/arc-types.js';
+import { isArc, isOrder, mapArgs, verbsInside, type Arc, type Step } from '../arc/arc-types.js';
+import { mapValues, pickBy } from '../utils/collections.js';
 import type { VerbRegistry } from '../arc/stock-verbs.js';
 import { lex } from '../expr/lex.js';
 import { lawGroup } from '../arc/laws.js';
@@ -77,11 +78,17 @@ export const NAMING_KINDS:readonly string[] = ['id', 'expr', 'watch'];
 /**
  * `arc`, a block run for something in the world (an item's effect, a control's block), with the words it reads as whom
  * they stand for: each of `everywhere` wherever it names someone, each of `inIDs` (`me`, the item) where an `id` arg names
- * it, as an expression reads those by itself. Strings and prose are never touched.
+ * it, as an expression reads those by itself, but inside an order, whose `me` is the one who takes it. Strings and prose
+ * are never touched.
  */
 export function bindWords(arc:Arc, verbs:VerbRegistry, everywhere:ReadonlyMap<string, string>, inIDs:ReadonlyMap<string, string>):Arc {
 	const word = (kind:string):WordMap => (w) => everywhere.get(w) ?? (kind === 'id' ? inIDs.get(w) : undefined) ?? w;
-	return mapArgs(arc, verbs, (text, kind) => (NAMING_KINDS.includes(kind) ? mapExpr(text, word(kind), false) : text));
+	const bound = (text:string, kind:string):string => (NAMING_KINDS.includes(kind) ? mapExpr(text, word(kind), false) : text);
+	return arc.map((step) => {
+		const [own] = mapArgs([{ ...step, args: pickBy(step.args, (value) => !isArc(value)) as Step['args'] }], verbs, bound);
+		const inner = mapValues(pickBy(step.args, isArc) as { [key:string]:Arc }, (value, key) => bindWords(value, verbsInside(step, verbs, key), everywhere, isOrder(step) ? new Map() : inIDs));
+		return { ...own!, args: { ...own!.args, ...inner } };
+	});
 }
 
 function mapArg(kind:string, value:string, map:WordMap):string {

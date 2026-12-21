@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, ref, watch } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 import type { ControlView, JsonValue } from 'arc-director';
 import { spaced } from '../spaced';
 import type { HudModel } from './hud-model';
@@ -25,13 +25,16 @@ watch(() => props.hud.controls?.thing, () => {
 	dragged.value = {};
 });
 
-/** How `row` looks: a value only read as a readout, else by its kind, else by its value's type, else a button or a line of text. */
-function widgetOf(row:ControlView):Widget {
+/** How `row` looks: a value only read as a readout, else by its kind, else by its value's type, else a nameless row as a line of text; none for a row the panel does not show (a law it keeps). */
+function widgetOf(row:ControlView):Widget | undefined {
 	if (row.isReadOnly) {
 		return 'readout';
 	}
-	return BY_KIND[row.control.kind] ?? BY_TYPE[row.spec?.type ?? ''] ?? (row.control.name === undefined ? 'label' : 'button');
+	return BY_KIND[row.control.kind] ?? BY_TYPE[row.spec?.type ?? ''] ?? (row.control.name === undefined ? 'label' : undefined);
 }
+
+/** The rows the panel shows: those with a widget. */
+const rows = computed(() => (props.hud.controls?.rows ?? []).filter((row) => widgetOf(row) !== undefined));
 
 function operate(control:string, to?:JsonValue):void {
 	const panel = props.hud.controls;
@@ -44,7 +47,7 @@ function operate(control:string, to?:JsonValue):void {
 <template>
 	<HudDialog :open="!!hud.controls" :title="spaced(hud.controls?.thing ?? '')" :width="440" @close="hud.controls = null">
 		<ul class="rows">
-			<li v-for="(row, i) in hud.controls?.rows" :key="i" class="row">
+			<li v-for="(row, i) in rows" :key="i" class="row">
 				<template v-if="widgetOf(row) === 'range' && row.control.name && typeof row.value === 'number'">
 					<label :for="`control-${row.control.name}`">{{ spaced(row.control.name) }} <b>{{ dragged[row.control.name] ?? row.value }}</b></label>
 					<input

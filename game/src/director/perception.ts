@@ -219,8 +219,13 @@ function seenOf(go:GameObject, observer?:GameObject, host?:GameHost, viewer?:Arc
 /** Whether `body` carries an item of def `defID`, held, worn or packed. */
 const carrying = (defID:string) => (body:GameObject):boolean => !!findCarried(body, (it) => it.defID === defID);
 
-/** What catches whose eye (`withSight({ notice })`): trees whoever carries an axe, rocks (ore in them or none) whoever carries a pickaxe, pillars no one. */
-export const NOTICE = { tree: carrying('axe'), rock: carrying('pickaxe'), pillar: ():boolean => false };
+/**
+ * What catches whose eye (`withSight({ notice })`): trees whoever carries an axe, rocks (ore in them or none) whoever
+ * carries a pickaxe, pillars no one but one with controls on it (`hasControls`).
+ */
+export function noticeOf(hasControls:(id:string)=>boolean):{ readonly [tag:string]:(body:GameObject, thing:SeenObject)=>boolean } {
+	return { tree: carrying('axe'), rock: carrying('pickaxe'), pillar: (body, thing) => hasControls(thing.id) };
+}
 
 /** What each world's looks asked after one id look at, for the frame it was asked in: an event asks it of every character. */
 const frameAsked = new WeakMap<DemoWorld, { time:number; byID:Map<string, GameObject[]> }>();

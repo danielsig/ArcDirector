@@ -1,5 +1,5 @@
 import { RESERVED_TAGS } from '../world/world-types.js';
-import { Grouping, Relation, type BearingMode, type SeenGroup, type Grouper, type GrouperCtx, type SeenObject } from './perception-types.js';
+import { Grouping, Relation, type BearingMode, type SeenGroup, type Grouper, type GrouperCtx, type SeenControl, type SeenObject } from './perception-types.js';
 import { itemText } from './carrying.js';
 import { getOrAdd, maxBy, minBy, sortBy, sumBy, toMap, uniqBy } from '../utils/collections.js';
 import { upperFirst } from '../text.js';
@@ -7,6 +7,26 @@ import { upperFirst } from '../text.js';
 /** Where a thing's details are told: in sight, in a collective's roster and unit files, in a choice a System One makes. */
 export enum Wording {
 	Sight = 'sight', Roster = 'roster', Choice = 'choice',
+	/** Sight's word for a thing it only glances at: its first few controls by name and what they take, no value. */
+	Glance = 'glance',
+}
+
+/** The most controls a glance at a thing names, the rest counted. */
+const GLANCED_CONTROLS = 4;
+
+/**
+ * `controls` as `where` tells them: each with its value and what it takes (`heat: 3 (0 to 10), Stoke`), or at a glance
+ * the first few with what they take alone (`heat (0 to 10), Stoke`) and how many more.
+ */
+function controlsWords(controls:readonly SeenControl[] | undefined, where:Wording):string | undefined {
+	if (!controls?.length) {
+		return undefined;
+	}
+	if (where !== Wording.Glance) {
+		return `controls: ${controls.map(({ name, value, takes }) => (takes === undefined ? name : `${name}: ${value} (${takes})`)).join(', ')}`;
+	}
+	const more = controls.length - GLANCED_CONTROLS;
+	return `controls: ${controls.slice(0, GLANCED_CONTROLS).map(({ name, takes }) => (takes === undefined ? name : `${name} (${takes})`)).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }
 
 /** One detail of `thing` as it is told `where`, or nothing to leave it out. */
@@ -49,7 +69,7 @@ export const DETAILS:{ readonly [detail:string]:Detail } = {
 	note: { words: (o) => o.note?.trim() || undefined, fields: ['note'], dim: true },
 	looks: { words: (o) => o.looks?.trim() || undefined, fields: ['looks'] },
 	doing: { words: (o) => o.doing?.trim() || undefined, fields: ['doing'] },
-	controls: { words: (o) => (o.controls ? `controls: ${o.controls}` : undefined), fields: ['controls'], dim: true },
+	controls: { words: (o, where) => controlsWords(o.controls, where), fields: ['controls'], dim: true },
 	carrying: { words: (o) => (o.carryingText || o.carrying?.length ? `carrying: ${o.carryingText || o.carrying!.map(itemText).join(', ')}` : undefined), fields: ['carrying'] },
 };
 

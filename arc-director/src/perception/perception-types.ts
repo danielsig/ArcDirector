@@ -1,8 +1,18 @@
-import type { Detail } from './stringifiers.js';
+import type { Detail, Wording } from './stringifiers.js';
 import type { Axes } from '../world/axes.js';
 import type { ItemState } from '../world/item-state.js';
 import type { Vec } from '../world/world-types.js';
 import type { ItemRow } from './carrying.js';
+
+/**
+ * One control of a thing as sight tells it: its name (a standing row by its kind too: `law Alarm`), and where it holds
+ * a value, that value now in words and what it takes (`3`, `0 to 10`; `2`, `read only`).
+ */
+export interface SeenControl {
+	name:string;
+	value?:string;
+	takes?:string;
+}
 
 // An enum, where `Medium`, `SayTone` and `Feeling` are named-values objects: a game adds to those; this set is closed, the library's own.
 /**
@@ -136,7 +146,9 @@ export interface SeenObject {
 	 */
 	carrying?:ItemRow[];
 	/** Its controls, each with what it reads now (`heat: 3 (0 to 10), Stoke`), shown after what it is doing. Controls fill it (`withControls`). */
-	controls?:string;
+	controls?:readonly SeenControl[];
+	/** How fully sight tells it: whole (`Sight`, the default), or at a glance (`Glance`: its first few controls by name). Sight sets it. */
+	wording?:Wording;
 	/** `carrying` as the mind it is shown to reads it (`Sword2 (rusty), Bread x2`), shown in its place. Sight fills it. */
 	carryingText?:string;
 	/** For an item lying where it is seen, or in what holds it: its type and state, its row's id the thing's `id`. Shown with its state words. */
