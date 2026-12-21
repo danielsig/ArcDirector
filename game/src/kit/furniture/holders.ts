@@ -1,5 +1,5 @@
 import type { GameObject } from '@arc-director/kindling';
-import type { NamingText, Transfer } from 'arc-director';
+import type { NameOf, Transfer } from 'arc-director';
 import { CharacterPose } from '../../characters/CharacterPose';
 import { Seated } from '../../characters/Seated';
 import { findObject, nameList } from '../../director/names';
@@ -26,23 +26,24 @@ export function bodyHolder(world:DemoWorld, id:string):string | undefined {
 
 /**
  * Why `body` may not get in or out by `move`: it is a body nothing seats (a beast), or into what is no `Furniture` (a
- * house is gone into on foot), a full one, or a locked one; a gamemaster's `move` opens any lock.
+ * house is gone into on foot), a full one, or a locked one; a gamemaster's `move` opens any lock. Each id is named as
+ * `name` names it.
  */
-export function holdRefusal(body:GameObject, move:Transfer<GameObject>):NamingText | undefined {
+export function holdRefusal(body:GameObject, move:Transfer<GameObject>, name:NameOf):string | undefined {
 	if (!body.getComponent(Seated)) {
-		return (name) => `${name(idOf(body))} cannot get in or out of things`;
+		return `${name(idOf(body))} cannot get in or out of things`;
 	}
 	const { to } = move;
 	const furniture = to?.getComponent(Furniture);
 	if (to && !furniture) {
-		return to.getComponent(Interior) ? (name) => `go_to ${name(idOf(to))} to go inside` : (name) => `${name(idOf(to))} holds no one`;
+		return to.getComponent(Interior) ? `go_to ${name(idOf(to))} to go inside` : `${name(idOf(to))} holds no one`;
 	}
 	if (to && furniture!.placeFor(body) < 0) {
 		const on = occupantNames(to);
-		return (name) => `${nameList(on.map(name))} ${on.length > 1 ? 'are' : 'is'} ${furniture!.kind === 'cart' ? 'in' : 'on'} ${name(idOf(to))}`;
+		return `${nameList(on.map(name))} ${on.length > 1 ? 'are' : 'is'} ${furniture!.kind === 'cart' ? 'in' : 'on'} ${name(idOf(to))}`;
 	}
 	const shut = [move.from, to].find((holder) => holder !== body && holder?.getComponent(Lock)?.locked);
-	return shut && move.verb !== 'move' ? (name) => `${name(idOf(shut))} is locked` : undefined;
+	return shut && move.verb !== 'move' ? `${name(idOf(shut))} is locked` : undefined;
 }
 
 /**

@@ -86,7 +86,7 @@ class Grid {
 	/** Entities are ids: anything placed or carried. */
 	public readonly world:HostWorld<string> = {
 		find: (id) => (this.point.has(id) || this.carry.has(id) ? id : undefined),
-		getDescription: (character, target) => (this.canSee(character, target) ? `${target} looks fine` : undefined),
+		getDescription: (character, name, target) => (this.canSee(character, target) ? `${target} looks fine` : undefined),
 		geometry: {
 			axes: PAGE_AXES,
 			getPose: (id) => {
@@ -117,7 +117,7 @@ class Grid {
 			stop: (character) => void this.steering.delete(character),
 		},
 		transfers: {
-			validateTransfer: (move, deal) => {
+			validateTransfer: (move, name, deal) => {
 				const { verb, thing, from } = move;
 				const refused = this.refuse(move, deal);
 				if (refused) {
@@ -1039,7 +1039,7 @@ describe('stock world verbs', () => {
 
 	it('examines in the names of the one looking', async () => {
 		const grid = new Grid().place('Ann', [0, 0]).place('Smith', [2, 0]);
-		grid.world.getDescription = (character, target) => (name) => `${name(target)} looks fine`;
+		grid.world.getDescription = (character, name, target) => `${name(target)} looks fine`;
 		const before = (d:ArcDirector<string>):void => {
 			d.withNames((observer, target) => (target.id === 'Smith' ? 'Blacksmith' : target.id));
 		};

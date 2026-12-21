@@ -7,7 +7,7 @@ export const PAGE_AXES:Axes = { forward: [0, 1], right: [1, 0] };
 /** Test fixture: every `withWorld` part on an open grid, so stock kits start. Every id is an entity, standing at the origin. */
 export const OPEN_WORLD:HostWorld<string> = {
 	find: (id) => id,
-	getDescription: (character, target) => target,
+	getDescription: (character, name, target) => target,
 	useItem: () => ({ ok: true }),
 	geometry: { axes: Axes.Plane, getPose: () => ({ point: [0, 0], facing: [0, 1] }) },
 	routes: {

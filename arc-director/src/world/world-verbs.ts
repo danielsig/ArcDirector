@@ -1,6 +1,6 @@
 import { goTo, goToPoint, timed } from '../director/calls.js';
 import { sameWords } from '../text.js';
-import { showNamingText, type NamingText } from '../character/text-with-ids.js';
+import { showNamingText, writtenText, type NamingText } from '../character/text-with-ids.js';
 import type { ArcResult, CountMap } from '../arc/arc-types.js';
 import type { Character } from '../character/Character.js';
 import type { StockVerbArgs, StockVerbName, VerbArgs, RunnerCall, VerbHandler } from '../director/director-types.js';
@@ -497,7 +497,7 @@ export function worldVerbs<TEntity>(on:On<TEntity>):Handlers<TEntity> {
 			if (failed(found)) {
 				return found;
 			}
-			const look = ():NamingText | undefined => world.getDescription!(found.character, call.args.target);
+			const look = ():NamingText | undefined => writtenText((name) => world.getDescription!(found.character, name, call.args.target));
 			// Out of sight, it goes only as far as it takes to see it, as an offer does to be heard.
 			if (look() === undefined) {
 				const near = await goTo(call, call.args.target, { check: () => (look() === undefined ? undefined : 'in sight') });

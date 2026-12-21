@@ -7,7 +7,7 @@ import type { Character } from '../character/Character.js';
 import { Gamemaster } from '../character/Gamemaster.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import { TUNE_VERB } from '../character/character-types.js';
-import { showNamingText, type NamingText } from '../character/text-with-ids.js';
+import { showNamingText, writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { goTo, isByCharacter } from '../director/calls.js';
 import { callEach, type RunnerCall } from '../director/director-types.js';
@@ -192,9 +192,11 @@ export interface ControlsOptions<TEntity = unknown> {
 	/**
 	 * Why `use` may not be made, in the game's own words (`the vault opens only at night`); nothing, or any falsy answer,
 	 * lets it be. Asked before every setting and press of a control, whoever makes it: a mind's `operate` before it walks
-	 * there, the game's `use` and `press`. Never asked as a control is let go, a law row fires or a value is tuned.
+	 * there, the game's `use` and `press`. Never asked as a control is let go, a law row fires or a value is tuned. `name`
+	 * is the reader's name for an id: call it for each character or thing the words name, so each mind reads its own name
+	 * for it (`(use, name) => \`${name(use.thing)} is cold\``).
 	 */
-	refusesUse?:(use:ControlUse<TEntity>)=>NamingText | undefined;
+	refusesUse?:(use:ControlUse<TEntity>, name:NameOf)=>string | undefined;
 }
 
 /** One row of a panel as it stands now, for the game to draw: its value, in words, what it may be, and whether it can be set. */
@@ -337,7 +339,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _listeners:((used:Operated)=>void)[] = [];
 	private readonly _failedListeners:((failed:BlockFailed)=>void)[] = [];
 	private _reach:(thing:string, user:string)=>ControlReach = (thing) => (this.director.character(thing) ? ControlReach.Self : ControlReach.Beside);
-	private _refusesUse:(use:ControlUse<TEntity>)=>NamingText | undefined = () => undefined;
+	private _refusesUse:(use:ControlUse<TEntity>, name:NameOf)=>string | undefined = () => undefined;
 
 	/** Adds the game's own `kinds` and `actions` beside those it has, one of the same name replacing it; each kind is a row of `add_control`'s block. */
 	public configure({ kinds = {}, actions = {}, reach, refusesUse }:ControlsOptions<TEntity>):this {
@@ -1087,7 +1089,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/** Why `use` may not be made: the game's refusal ({@link ControlsOptions.refusesUse}), none for any falsy answer. */
 	private refusalOf(use:ControlUse<TEntity>):NamingText | undefined {
-		return this._refusesUse(use) || undefined;
+		return writtenText((name) => this._refusesUse(use, name) || undefined);
 	}
 
 	/**

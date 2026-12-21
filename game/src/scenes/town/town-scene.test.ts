@@ -292,7 +292,7 @@ describe('the town', () => {
 		}
 		assert.deepEqual(occupantNames(cart).sort(), [MORRIGAN, VALERIUS]);
 		const third = world.findByID('Player')!;
-		assert.ok(holdRefusal(third, { verb: 'enter', thing: 'Player', to: cart }), 'a third finds it full');
+		assert.ok(holdRefusal(third, { verb: 'enter', thing: 'Player', to: cart }, (id) => id), 'a third finds it full');
 		director.dispose();
 	});
 

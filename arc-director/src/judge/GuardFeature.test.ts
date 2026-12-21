@@ -271,9 +271,9 @@ describe('GuardFeature inventions', () => {
 		director.getControls()!.addPanel({ on: 'Forge', writer: 'Keeper', rows: [{ kind: 'button', name: 'Curse', arc: [] }] });
 		director.character('Edison')!.kit = { verbs: ['remove_control', 'say'] };
 		const cases:string[] = [];
-		director.addGuard({ id: INVENTION_GUARD, constraints: ['Only the one who made a curse may lift it'], lore: ({ named, verbs }) => {
+		director.addGuard({ id: INVENTION_GUARD, constraints: ['Only the one who made a curse may lift it'], lore: ({ named, verbs }, name) => {
 			cases.push(`${named.join(' ')}; ${verbs.join(' ')}`);
-			return [(name) => `${name('Keeper')} is a wizard of level 34`];
+			return [`${name('Keeper')} is a wizard of level 34`];
 		} });
 		await director.character('Edison')!.mind!.thinkNow();
 		const prompt = textOf(asked[0]!);

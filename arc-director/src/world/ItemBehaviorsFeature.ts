@@ -6,7 +6,7 @@ import { argOf, type VerbDef, type VerbRegistry } from '../arc/stock-verbs.js';
 import { EFFECT_ITEM } from '../arc/validate.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import { Character } from '../character/Character.js';
-import type { NamingText } from '../character/text-with-ids.js';
+import type { NameOf } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { isByCharacter } from '../director/calls.js';
 import type { RunnerCall } from '../director/director-types.js';
@@ -409,13 +409,13 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** An item whose `staysWithHolderUntil` does not hold yet stays with the character holding it: every move but `consume` is refused. */
-	public override refusesTransfer({ verb, thing, from }:Transfer<TEntity>):NamingText | undefined {
+	public override refusesTransfer({ verb, thing, from }:Transfer<TEntity>, name:NameOf):string | undefined {
 		const until = this._behaviors.get(thing)?.behavior.staysWithHolderUntil;
 		if (until === undefined || verb === 'consume') {
 			return undefined;
 		}
 		const holder = this.characterAt(from);
-		return holder && (until === false || !this.director.isMet(holder.id, until)) ? (name) => `${name(thing)} will not leave ${name(holder.id)}` : undefined;
+		return holder && (until === false || !this.director.isMet(holder.id, until)) ? `${name(thing)} will not leave ${name(holder.id)}` : undefined;
 	}
 
 	/** Each character a move hands an item with a `receive` effect, once a type. */

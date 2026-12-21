@@ -1,6 +1,6 @@
 import { type GameObject } from '@arc-director/kindling';
 import { sumBy } from 'arc-director/utils';
-import { showNamingText, TransferKind, type Deal, type ItemOutcome, type ItemState, type NamingText, type Outcome, type Transfer, wordKey } from 'arc-director';
+import { showNamingText, TransferKind, type Deal, type ItemOutcome, type ItemState, type NameOf, type NamingText, type Outcome, type Transfer, wordKey } from 'arc-director';
 import { Companion, HumanBody, Appearance, Lock, MarketplaceNPC, Named, Wallet, idOf } from '../engine/components';
 import { Container, Item, Pickupable } from '../items/item-components';
 import {
@@ -220,19 +220,20 @@ export function stockBag(thing:GameObject):Container {
 }
 
 /**
- * Why `move` cannot happen, or nothing: the game's item rules, for ArcDirector's verbs (`validateTransfer`). `deal` is
- * what else changes hands with it: an item leaving `to` in the same trade frees a slot. `stocks` says whether a thing
- * takes an item in for its controls to use up (a cage its pigeons): put in, it holds them as a chest does.
+ * Why `move` cannot happen, or nothing: the game's item rules, for ArcDirector's verbs (`validateTransfer`), each id
+ * named as `name` names it. `deal` is what else changes hands with it: an item leaving `to` in the same trade frees a
+ * slot. `stocks` says whether a thing takes an item in for its controls to use up (a cage its pigeons): put in, it
+ * holds them as a chest does.
  */
-export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject>, stocks:(thing:GameObject, item:ItemInstance)=>boolean = () => false):NamingText | undefined {
+export function transferRefusal(move:Transfer<GameObject>, name:NameOf, deal?:Deal<GameObject>, stocks:(thing:GameObject, item:ItemInstance)=>boolean = () => false):string | undefined {
 	const { verb, thing, kind, to } = move;
 	// From nothing it is made (a quest's escrowed reward paid out): gold, or any item the game knows.
 	if (kind === TransferKind.Make) {
-		return isGold(thing) || defNamed(thing) ? undefined : (name) => `there is no such thing as ${name(thing)}`;
+		return isGold(thing) || defNamed(thing) ? undefined : `there is no such thing as ${name(thing)}`;
 	}
 	const from = move.from!;
 	if (verb === 'pick_up') {
-		return takeRefusal(to!, move.itemID ?? thing, from);
+		return takeRefusal(to!, move.itemID ?? thing, from, name);
 	}
 	if (verb === 'steal' && to?.getComponent(MarketplaceNPC)?.kind === 'guard') {
 		return 'the watch does not steal';
@@ -240,8 +241,8 @@ export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject
 	// An owned place changes hands only as its owner gives or trades it, to someone.
 	const place = from.world && ownedPlace(from.world, thing);
 	if (place) {
-		return place.owner !== idOf(from) ? (name) => `${name(thing)} is not ${name(idOf(from))}'s`
-			: (verb === 'give' || verb === 'trade') && to?.getComponent(HumanBody) ? undefined : (name) => `${name(thing)} can only be given or traded to someone`;
+		return place.owner !== idOf(from) ? `${name(thing)} is not ${name(idOf(from))}'s`
+			: (verb === 'give' || verb === 'trade') && to?.getComponent(HumanBody) ? undefined : `${name(thing)} can only be given or traded to someone`;
 	}
 	if (verb === 'drop') {
 		// Coins have no body to put down or put away; only a hand takes them.
@@ -249,7 +250,7 @@ export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject
 			return 'gold stays in your purse; give or offer it';
 		}
 		const item = to && !to.getComponent(Chest) ? stockOf(from, move) : undefined;
-		const shut = to && (to.getComponent(Chest) ? chestRefusal(to) : item && stocks(to, item) ? undefined : (name:(id:string)=>string) => `${name(idOf(to))} cannot hold things`);
+		const shut = to && (to.getComponent(Chest) ? chestRefusal(to, name) : item && stocks(to, item) ? undefined : `${name(idOf(to))} cannot hold things`);
 		if (shut) {
 			return shut;
 		}
@@ -257,56 +258,56 @@ export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject
 	const count = countOf(move);
 	if (isGold(thing) && !findItem(from, thing)) {
 		const have = coinsOf(from);
-		return have < count ? (name) => `${name(idOf(from))} has only ${have} gold` : undefined;
+		return have < count ? `${name(idOf(from))} has only ${have} gold` : undefined;
 	}
 	const held = stocksOf(from, move);
 	const [stock, has] = [held[0], sumBy(held, (it) => it.count)];
 	if (!stock || has < count) {
-		return stock ? (name) => `${name(idOf(from))} has only ${has} ${name(thing)}` : (name) => `${name(idOf(from))} has no ${name(thing)}`;
+		return stock ? `${name(idOf(from))} has only ${has} ${name(thing)}` : `${name(idOf(from))} has no ${name(thing)}`;
 	}
-	const unwanted = verb === 'drop' ? to?.getComponent(Chest)?.refuses(stock) : undefined;
+	const unwanted = verb === 'drop' ? to?.getComponent(Chest)?.refuses(stock, name) : undefined;
 	if (unwanted) {
 		return unwanted;
 	}
 	// Into nothing it is deleted, and made again from its kind: what a container holds would be lost with it.
 	if (kind === TransferKind.Destroy && stock.Container?.contents.length) {
-		return (name) => `${name(thing)} holds things: empty it first`;
+		return `${name(thing)} holds things: empty it first`;
 	}
 	// A whole stack leaving `to` in the same trade frees its slot first; a thing stocked for the first time has all its room.
 	const room = !to || hasRoom(to, stock, count) || (verb === 'drop' && carryBags(to).length === 0) || keepsAtFeet(from, to) || !!deal?.leaving(to).some((m) => !isGold(m.thing));
-	return room ? undefined : (name) => `${name(idOf(to))} has no room`;
+	return room ? undefined : `${name(idOf(to))} has no room`;
 }
 
 /** Why nothing goes into or out of `chest` now, or nothing. */
-function chestRefusal(chest:GameObject):NamingText | undefined {
+function chestRefusal(chest:GameObject, name:NameOf):string | undefined {
 	if (chest.getComponent(Lock)?.locked) {
-		return (name) => `${name(idOf(chest))} is locked — unlock it first`;
+		return `${name(idOf(chest))} is locked — unlock it first`;
 	}
-	return chest.getComponent(Chest)?.open === false ? (name) => `${name(idOf(chest))} is closed` : undefined;
+	return chest.getComponent(Chest)?.open === false ? `${name(idOf(chest))} is closed` : undefined;
 }
 
 /** Why `character` cannot take `thing` from `from` (the loot itself on the ground, or the chest it is in), or nothing. */
-function takeRefusal(character:GameObject, thing:string, from:GameObject):NamingText | undefined {
+function takeRefusal(character:GameObject, thing:string, from:GameObject, name:NameOf):string | undefined {
 	const fromID = idOf(from);
 	if (from.getComponent(Chest)) {
 		const held = chestHolding(from, thing);
 		if (!held) {
-			return (name) => `${name(fromID)} has no ${name(thing)}`;
+			return `${name(fromID)} has no ${name(thing)}`;
 		}
 		// Shut is no bar: the lid is lifted to take it. Locked is.
 		if (from.getComponent(Lock)?.locked) {
-			return chestRefusal(from);
+			return chestRefusal(from, name);
 		}
 		return hasRoom(character, held.item, held.item.count) ? undefined : 'no room';
 	}
 	if (isStocked(from)) {
 		const item = findCarried(from, (it) => itemMatchesName(it, thing));
-		return !item ? (name) => `${name(fromID)} has no ${name(thing)}` : hasRoom(character, item, 1) ? undefined : 'no room';
+		return !item ? `${name(fromID)} has no ${name(thing)}` : hasRoom(character, item, 1) ? undefined : 'no room';
 	}
 	if (from.getComponent(Pickupable)) {
 		const inst = captureItem(from);
 		if (fromID !== thing && !itemMatchesName(inst, thing)) {
-			return (name) => `${name(fromID)} is not ${name(thing)}`;
+			return `${name(fromID)} is not ${name(thing)}`;
 		}
 		if (isBackpack(inst)) {
 			return character.getComponent(HumanBody) ? undefined : 'cannot equip that';
@@ -314,15 +315,15 @@ function takeRefusal(character:GameObject, thing:string, from:GameObject):Naming
 		return hasRoom(character, inst, inst.count) ? undefined : 'no room';
 	}
 	if (from.getComponent(BridgeLever)) {
-		return (name) => `${name(thing)} is a sluice, not loot. Use ${name('BridgeCrank')} on ${name(idOf(from))}`;
+		return `${name(thing)} is a sluice, not loot. Use ${name('BridgeCrank')} on ${name(idOf(from))}`;
 	}
 	if (from.getComponent(HumanBody)) {
 		// A fallen body (the library refuses the living ones): what it carries stays its own, and saying so beats "no such item".
 		return findCarried(from, (it) => itemMatchesName(it, thing))
-			? (name) => `${name(fromID)} carries ${name(thing)}. You cannot take it; ${name(fromID)} must give it to you`
-			: (name) => `cannot pick up ${name(fromID)}`;
+			? `${name(fromID)} carries ${name(thing)}. You cannot take it; ${name(fromID)} must give it to you`
+			: `cannot pick up ${name(fromID)}`;
 	}
-	return (name) => `${name(fromID)} is ${from.getComponent(Door) ? 'a door' : from.getComponent(Bridge) ? 'a bridge' : 'not loot'}`;
+	return `${name(fromID)} is ${from.getComponent(Door) ? 'a door' : from.getComponent(Bridge) ? 'a bridge' : 'not loot'}`;
 }
 
 /** Whether `go` is a thing stocked for its controls (a cage's pigeons): not a chest, a body or an item lying about, holding items anyone takes out. */

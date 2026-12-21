@@ -71,7 +71,7 @@ function asked(part:Partial<FormationAsk>):FormationAsk {
 
 /** Where the stock formation `name` stands what `part` asks for, rounded. */
 function placed(name:string, part:Partial<FormationAsk>):number[][] {
-	return ((FORMATIONS[name] as CountFormation).place(asked(part)) as Pose[]).map((pose) => round(pose.point)!);
+	return ((FORMATIONS[name] as CountFormation).place(asked(part), (id) => id) as Pose[]).map((pose) => round(pose.point)!);
 }
 
 const lineOf = (...points:Vec[]):AskedPlace[] => points.map((point) => ({ point }));
@@ -110,10 +110,10 @@ describe('FORMATIONS', () => {
 	});
 
 	it('refuses spread with no line to scatter along, saying how to name one', () => {
-		assert.match(String((FORMATIONS.scatter as CountFormation).place(asked({ count: 6, args: { spread: 2 } }))), /^spread= is how far either side of a line they fall: name the line with along=/);
+		assert.match(String((FORMATIONS.scatter as CountFormation).place(asked({ count: 6, args: { spread: 2 } }), (id) => id)), /^spread= is how far either side of a line they fall: name the line with along=/);
 	});
 
 	it('runs a path straight through the line asked', () => {
-		assert.deepEqual((FORMATIONS.straight as WayFormation).run(asked({ line: lineOf([0, 0, 0], [4, 0, 0]) })), [[0, 0, 0], [4, 0, 0]]);
+		assert.deepEqual((FORMATIONS.straight as WayFormation).run(asked({ line: lineOf([0, 0, 0], [4, 0, 0]) }), (id) => id), [[0, 0, 0], [4, 0, 0]]);
 	});
 });

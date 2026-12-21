@@ -1,5 +1,4 @@
 import type { StepArg } from '../arc/arc-types.js';
-import type { NamingText } from '../character/text-with-ids.js';
 import type { Pose, Vec } from '../world/world-types.js';
 import type { Dial } from '../world/DialsFeature.js';
 import type { Registry } from '../director/Registry.js';
@@ -69,7 +68,7 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 	}
 
 	/** Turns down a spot outside every buildable place. */
-	public settle(spot:Spot<string>):Pose | NamingText | undefined {
+	public settle(spot:Spot<string>):Pose | string | undefined {
 		const [x, z] = spot.point;
 		const lot = this._places.find((p) => p.isBuildable && p.width && p.depth && Math.abs(x - p.at[0]) <= p.width / 2 && Math.abs(z - p.at[1]) <= p.depth / 2);
 		return lot ? undefined : 'outside every place you may build in';

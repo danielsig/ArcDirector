@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Component, MeshRenderer, type GameObject, type SfxPatch } from '@arc-director/kindling';
-import { pascalCase, showNamingText, type NamingText } from 'arc-director';
+import { pascalCase, showNamingText, type NameOf, type NamingText } from 'arc-director';
 import { cueAt } from '../../audio/cue';
 import { BoxCollider, Lock, lockedNote, Named, setOpen, TAKE_REACHED, idOf } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
@@ -43,8 +43,8 @@ export class Chest extends Component {
 		setOpen(this, open, unlock, SFX);
 	}
 
-	/** Why `item` may not go into it, or nothing: a chest takes anything there is room for. */
-	public refuses(item:ItemInstance):NamingText | undefined {
+	/** Why `item` may not go into it, or nothing, each id named as `name` names it: a chest takes anything there is room for. */
+	public refuses(item:ItemInstance, name:NameOf):string | undefined {
 		return undefined;
 	}
 

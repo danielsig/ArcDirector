@@ -3,7 +3,7 @@ import type { StepArg } from '../arc/arc-types.js';
 import type { VerbArgMap } from '../arc/stock-verbs.js';
 import type { CharacterSpec } from '../director/director-types.js';
 import type { JsonValue } from '../json.js';
-import type { NamingText } from '../character/text-with-ids.js';
+import type { NameOf, NamingText } from '../character/text-with-ids.js';
 import type { GroundFacts, LandArea } from '../land/land-types.js';
 import type { LandPlan } from '../land/LandPlan.js';
 import type { Outcome, Pose, Shape, Transfer, Vec } from './world-types.js';
@@ -151,15 +151,22 @@ export interface FormationSpec {
 /** How a count stands: in a row, round a ring, a game's market square. `spawn`'s `formation` offers it by name. */
 export interface CountFormation extends FormationSpec {
 	type:'count';
-	/** Where each stands, `ask.count` of them or more (the rest are spares for a spot turned down), or why it cannot be, naming the arg to change. */
-	place(ask:FormationAsk):readonly Pose[] | NamingText;
+	/**
+	 * Where each stands, `ask.count` of them or more (the rest are spares for a spot turned down), or why it cannot be,
+	 * naming the arg to change. `name` is the reader's name for an id: call it for each character or thing the reason
+	 * names, so each mind reads its own name for it (`\`there is no room round ${name(id)}\``).
+	 */
+	place(ask:FormationAsk, name:NameOf):readonly Pose[] | string;
 }
 
 /** How a line finds its way through the places asked for: straight, round what is built, a game's rails. A kind with a `line` names it. */
 export interface WayFormation extends FormationSpec {
 	type:'way';
-	/** The points it runs through, in order, or why there is no way. */
-	run(ask:FormationAsk):readonly Vec[] | NamingText;
+	/**
+	 * The points it runs through, in order, or why there is no way. `name` is the reader's name for an id: call it for
+	 * each character or thing the reason names, so each mind reads its own name for it (`\`no rails reach ${name(id)}\``).
+	 */
+	run(ask:FormationAsk, name:NameOf):readonly Vec[] | string;
 }
 
 /** A place a line is asked through: its point, and its name where it has one. */
@@ -445,9 +452,11 @@ export interface Worldbuilding<TEntity = unknown> {
 	 * Where one thing of `step` really goes, by the game's own rules, when the library's `spot` is not it: a `Pose` (on
 	 * a table's free corner, out of a wall, on the slope's ground), or why it cannot go there; nothing, and the spot stands
 	 * (facing as asked). Asked again of each spot the library slides a thing to, to keep what repels ({@link Repel}), so
-	 * it answers for that spot alone. Asked live only: a replay puts it where it settled.
+	 * it answers for that spot alone. Asked live only: a replay puts it where it settled. `name` is the reader's name for
+	 * an id: call it for each character or thing the reason names, so each mind reads its own name for it
+	 * (`\`${name(spot.id)} would stand in the river\``).
 	 */
-	settle?(spot:Spot<TEntity>, step:BuildStep):Pose | NamingText | undefined;
+	settle?(spot:Spot<TEntity>, name:NameOf, step:BuildStep):Pose | string | undefined;
 	/**
 	 * What the game itself put down within `reach` paces of `point` that repels, or is repelled by, what is placed
 	 * ({@link Repel}): its walls, doors and houses drawn by a map or a land plan, by their names where they have them.

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeParts, tube, type GameObject, type PosedPart } from '@arc-director/kindling';
-import type { NamingText } from 'arc-director';
+import type { NameOf } from 'arc-director';
 import { range } from 'arc-director/utils';
 import { BoxCollider, idOf } from '../../engine/components';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
@@ -46,12 +46,17 @@ export class Campfire extends Chest {
 	}
 
 	/** Only food goes on the spit, and only while it is free. */
-	public override refuses(item:ItemInstance):NamingText | undefined {
+	public override refuses(item:ItemInstance, name:NameOf):string | undefined {
 		const on = this.onSpit;
 		if (on) {
-			return (name) => `${name(itemID(on))} is already on the spit over ${name(idOf(this.gameObject))}; take it off first`;
+			return this.taken(on, name);
 		}
-		return isFood(item) ? undefined : (name) => `only food goes on the spit over ${name(idOf(this.gameObject))}`;
+		return isFood(item) ? undefined : `only food goes on the spit over ${name(idOf(this.gameObject))}`;
+	}
+
+	/** Why nothing more goes on the spit while `on` is on it. */
+	private taken(on:ItemInstance, name:NameOf):string {
+		return `${name(itemID(on))} is already on the spit over ${name(idOf(this.gameObject))}; take it off first`;
 	}
 
 	/** Food goes on the spit, one of it. Anything else is not for the fire. */
@@ -59,9 +64,9 @@ export class Campfire extends Chest {
 		if (!isFood(item)) {
 			return undefined;
 		}
-		const refusal = this.refuses(item);
-		if (refusal) {
-			return fail(refusal);
+		const on = this.onSpit;
+		if (on) {
+			return fail((name) => this.taken(on, name));
 		}
 		takeSome(character, item);
 		this.gameObject.getComponent(Container)!.contents.push(instantiateDef(getDef(item.defID)));

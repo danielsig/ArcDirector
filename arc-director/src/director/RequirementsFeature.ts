@@ -3,7 +3,7 @@ import type { ArcResult } from '../arc/arc-types.js';
 import { watchIsTrue } from '../arc/run.js';
 import { argKind, type VerbDef } from '../arc/stock-verbs.js';
 import type { Character } from '../character/Character.js';
-import { namingText, parseTextWithIDs, readTextWithIDs, showTextWithIDs, type NamingText, type TextWithIDs } from '../character/text-with-ids.js';
+import { namingText, parseTextWithIDs, readTextWithIDs, showNamingText, showTextWithIDs, type NameOf, type NamingText, type TextWithIDs } from '../character/text-with-ids.js';
 import { catalogEntities, evaluate } from '../expr/eval.js';
 import { needleMatch } from '../expr/expr-types.js';
 import { internalsOf } from '../internals.js';
@@ -120,10 +120,10 @@ export class RequirementsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** An item a rule is on, passing to a character who does not meet it: that rule's reason. */
-	public override refusesTransfer({ thing, itemID, to }:Transfer<TEntity>):NamingText | undefined {
+	public override refusesTransfer({ thing, itemID, to }:Transfer<TEntity>, name:NameOf):string | undefined {
 		const taker = this.characterAt(to);
 		const rule = taker && this.all().find((r):r is ItemRequirement => !isOnVerb(r) && (r.item === thing || r.item === itemID) && !this.director.isMet(taker.id, r.condition));
-		return rule && this.reasonOf(rule);
+		return rule && showNamingText(this.reasonOf(rule), name);
 	}
 
 	/** A gamemaster's table, in its own names, and how to change it, to a mind whose kit has `requirements`. */

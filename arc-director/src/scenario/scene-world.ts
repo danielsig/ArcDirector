@@ -1,5 +1,6 @@
 import { goTo } from '../director/calls.js';
 import type { Character } from '../character/Character.js';
+import type { NameOf } from '../character/text-with-ids.js';
 import type { VerbArgMap } from '../arc/stock-verbs.js';
 import type { ArcResult, CountMap, StepArg } from '../arc/arc-types.js';
 import type { VerbAlias, RunnerCall } from '../director/director-types.js';
@@ -524,7 +525,7 @@ export class SceneWorld implements HostWorld<string> {
 		return REACH;
 	}
 
-	public getDescription(character:string, target:string):string | undefined {
+	public getDescription(character:string, name:NameOf, target:string):string | undefined {
 		if (!this._points.has(target)) {
 			return undefined;
 		}

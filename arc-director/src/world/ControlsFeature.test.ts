@@ -591,10 +591,10 @@ describe('ControlsFeature', () => {
 describe('ControlsFeature\'s gate', () => {
 	it('asks the game before every setting and press, a gamemaster\'s too, refusing a mind\'s operate before it walks there, in the mind\'s own names', async () => {
 		const asked:string[] = [];
-		let answer:ControlsOptions<string>['refusesUse'] = (use) => (name) => `${name(use.thing)} is cold`;
-		const { director, run, used } = await smithy({ refusesUse: (use) => {
+		let answer:ControlsOptions<string>['refusesUse'] = (use, name) => `${name(use.thing)} is cold`;
+		const { director, run, used } = await smithy({ refusesUse: (use, name) => {
 			asked.push(`${use.by} ${use.control} ${use.value ?? ''}`.trim());
-			return answer!(use);
+			return answer!(use, name);
 		} });
 		const controls = director.getControls()!.addPanel({ on: 'Forge', rows: [{ kind: 'slider', name: 'heat', min: 0, max: 10 }, { kind: 'button', name: 'Stoke', arc: [] }] });
 		const mira = director.character('Mira')!;

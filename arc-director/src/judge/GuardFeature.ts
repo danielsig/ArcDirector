@@ -3,7 +3,7 @@ import { Channel } from '../arc/Channel.js';
 import { argKind, channelOf, type VerbRegistry } from '../arc/stock-verbs.js';
 import type { Rejected } from '../arc/compile.js';
 import type { ArcRunner } from '../character/arc-runner.js';
-import { showNamingText, type NamingText } from '../character/text-with-ids.js';
+import { showNamingText, type NameOf, type NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { HeldReply } from '../director/Feature.js';
 import { URGENT } from '../director/ModelSlots.js';
@@ -67,8 +67,10 @@ export interface GuardOptions<TEntity = unknown> extends JudgeOptions<TEntity> {
 	/**
 	 * What the game says of this case, a line each under `The game says:` after the parts: the facts its rules apply to,
 	 * from the game's state (`Merlin is a wizard of level 34`). None: for a maker that is no gamemaster, its own powers.
+	 * `name` is the reader's name for an id: call it for each character or thing a line names, so the guard reads the
+	 * names the judged mind uses (`({ named }, name) => named.map((id) => \`${name(id)} is level ${levelOf(id)}\`)`).
 	 */
-	lore?:(guardCase:GuardCase<TEntity>)=>readonly NamingText[];
+	lore?:(guardCase:GuardCase<TEntity>, name:NameOf)=>readonly string[];
 }
 
 /** A part of a reply that makes or adds something ({@link INVENTED_VERBS}), and who wrote it. */
@@ -208,18 +210,19 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 			seconds: 0,
 			endings: [],
 		})));
-		const shown = (text:NamingText):string => showNamingText(text, (id) => reply.mind.nameOf(id));
-		const said = this.saidOf({ runner, request: reply.mind.getBrief(), parts }, options);
+		const name = (id:string):string => reply.mind.nameOf(id);
+		const shown = (text:NamingText):string => showNamingText(text, name);
+		const said = this.saidOf({ runner, request: reply.mind.getBrief(), parts }, options, name);
 		return [
 			...this.requestLines({ runner, request: reply.mind.getBrief() }),
 			files,
-			...said.length > 0 ? ['The game says:', indented(said.map(shown).join('\n'))] : [],
+			...said.length > 0 ? ['The game says:', indented(said.join('\n'))] : [],
 			...reply.notes.length > 0 ? ['Tried first:', indented(reply.notes.map(shown).join('\n'))] : [],
 		];
 	}
 
-	/** What the game says of `ask`'s parts: who made or added each thing they name, then the judge's `lore`, else its maker's own powers ({@link makerLore}). */
-	private saidOf(ask:JudgeAsk<TEntity>, options:GuardOptions<TEntity>):NamingText[] {
+	/** What the game says of `ask`'s parts, as `name` names: who made or added each thing they name, then the judge's `lore`, else its maker's own powers ({@link makerLore}). */
+	private saidOf(ask:JudgeAsk<TEntity>, options:GuardOptions<TEntity>, name:NameOf):string[] {
 		const { features } = internalsOf(this.director);
 		const world = this.director.world;
 		const isNamed = (word:string):boolean => !!this.runnerOf(word) || world?.find(word) !== undefined;
@@ -231,20 +234,21 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 		}));
 		const makers = uniq(words.filter(isNamed)).flatMap((id) => compact(features.map((feature) => feature.getMaker(id))));
 		const named = uniq([...words.filter(isNamed), ...makers.map(({ maker }) => maker)]);
-		return [...makers.map(({ said }) => said), ...options.lore?.({ ...ask, named, verbs: uniq(verbs) }) ?? this.makerLore(ask.runner)];
+		const lore = options.lore?.({ ...ask, named, verbs: uniq(verbs) }, name) ?? this.makerLore(ask.runner, name);
+		return [...makers.map(({ said }) => showNamingText(said, name)), ...lore];
 	}
 
 	/**
 	 * What the game says by default of a maker that is no gamemaster, where a judge has no `lore` of its own: its own
 	 * powers, its kit's verbs that act and the dials it tunes (`Maker: Merlin. Its own powers: hex, heal; dials it tunes: hour.`).
 	 */
-	private makerLore(runner:ArcRunner<TEntity>):NamingText[] {
+	private makerLore(runner:ArcRunner<TEntity>, name:NameOf):string[] {
 		if (this.director.gamemaster(runner.id) === runner) {
 			return [];
 		}
 		const acts = runner.activeVerbs().list().filter((spec) => channelOf(spec) !== Channel.None).map((spec) => spec.name);
 		const dials = (runner.refreshKit().dials ?? []).filter((dial) => this.director.dials.has(dial));
-		return [(name) => `Maker: ${name(runner.id)}. Its own powers: ${acts.join(', ') || 'none'}${dials.length > 0 ? `; dials it tunes: ${dials.join(', ')}` : ''}.`];
+		return [`Maker: ${name(runner.id)}. Its own powers: ${acts.join(', ') || 'none'}${dials.length > 0 ? `; dials it tunes: ${dials.join(', ')}` : ''}.`];
 	}
 }
 

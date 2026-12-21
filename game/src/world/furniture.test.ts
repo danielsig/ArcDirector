@@ -542,8 +542,7 @@ test('a raw trout will not be eaten: on the campfire spit it cooks in 10 seconds
 	const campfire = fire.getComponent(Campfire)!;
 	// Into the fire as into a chest: food only, one at a time.
 	const intoFire = (thing:string):string | undefined => {
-		const refusal = transferRefusal({ verb: 'drop', thing, from: go, to: fire });
-		return refusal === undefined ? undefined : showNamingText(refusal);
+		return transferRefusal({ verb: 'drop', thing, from: go, to: fire }, (id) => id);
 	};
 	assert.equal(tryInsert(go, instantiateDef(getDef('brass_key'))), true);
 	assert.match(intoFire('BrassKey') ?? '', /only food/);
@@ -569,8 +568,7 @@ test('a raw trout will not be eaten: on the campfire spit it cooks in 10 seconds
 	assert.equal(isFood(instantiateDef(getDef('burnt_trout'))), false);
 	// Taken off the spit as out of a chest: what is on it, and only that.
 	const offFire = (thing:string):string | undefined => {
-		const refusal = transferRefusal({ verb: 'pick_up', thing, from: fire, to: go });
-		return refusal === undefined ? undefined : showNamingText(refusal);
+		return transferRefusal({ verb: 'pick_up', thing, from: fire, to: go }, (id) => id);
 	};
 	assert.equal(offFire('BurntTrout'), undefined);
 	assert.match(offFire('CookedTrout') ?? '', /has no/);

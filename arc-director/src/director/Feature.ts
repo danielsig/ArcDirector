@@ -11,7 +11,7 @@ import type { ExprVal, NativeFn } from '../expr/expr-types.js';
 import type { Goal, KitSource } from '../character/character-types.js';
 import type { JsonValue } from '../json.js';
 import type { SeenObject } from '../perception/perception-types.js';
-import type { NamingText } from '../character/text-with-ids.js';
+import { writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
 import type { Deal } from '../world/deal.js';
 import type { Transfer } from '../world/world-types.js';
 import type { GroundNames } from '../world/points.js';
@@ -146,7 +146,7 @@ export abstract class Feature<TEntity = unknown> {
 	 */
 	protected reportChange(call:RunnerCall<TEntity>, make:()=>Made, change:Omit<Change, 'undo'>):ArcResult {
 		const features = internalsOf(this.director).features;
-		const refused = features.reduce<NamingText | undefined>((no, feature) => no ?? feature.refusesChange(call, change), undefined);
+		const refused = writtenText((name) => features.reduce<string | undefined>((no, feature) => no ?? feature.refusesChange(call, name, change), undefined));
 		const made:Made = refused === undefined ? make() : { ok: false, reason: refused };
 		if (!made.ok) {
 			return { status: 'failed', verb: call.verb, reason: made.reason ?? 'refused' };
@@ -364,9 +364,10 @@ export abstract class Feature<TEntity = unknown> {
 	public hostVerbEnded(call:RunnerCall<TEntity>, result:ArcResult):void {}
 	/**
 	 * Why `call` may not make `change` to the game, asked before it is made: the first feature that refuses fails its step
-	 * with why, and nothing is made.
+	 * with why, and nothing is made. `name` is the reader's name for an id: call it for each character or thing the reason
+	 * names, so each mind reads its own name for it (`\`only ${name(owner)} may change it\``).
 	 */
-	public refusesChange(call:RunnerCall<TEntity>, change:Omit<Change, 'undo'>):NamingText | undefined {
+	public refusesChange(call:RunnerCall<TEntity>, name:NameOf, change:Omit<Change, 'undo'>):string | undefined {
 		return undefined;
 	}
 	/**
@@ -388,8 +389,12 @@ export abstract class Feature<TEntity = unknown> {
 	public itemWords(row:ItemRow, mind:Mind<TEntity>):ItemWords | undefined {
 		return undefined;
 	}
-	/** Why `move` may not happen, asked before the game's own rules (`validateTransfer`): an item that will not leave its holder. */
-	public refusesTransfer(move:Transfer<TEntity>, deal:Deal<TEntity>):NamingText | undefined {
+	/**
+	 * Why `move` may not happen, asked before the game's own rules (`validateTransfer`): an item that will not leave its
+	 * holder. `name` is the reader's name for an id: call it for each character or thing the reason names, so each mind
+	 * reads its own name for it (`\`${name(move.thing)} will not leave its holder\``).
+	 */
+	public refusesTransfer(move:Transfer<TEntity>, name:NameOf, deal:Deal<TEntity>):string | undefined {
 		return undefined;
 	}
 	/** `moves` changed hands through the library, whole: a deal the world now holds (a gift, a trade, a theft, a payout). */

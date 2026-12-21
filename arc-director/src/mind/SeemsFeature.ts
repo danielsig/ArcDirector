@@ -1,5 +1,4 @@
 import type { ArcRunner } from '../character/arc-runner.js';
-import { showNamingText } from '../character/text-with-ids.js';
 import { evaluate, textOf } from '../expr/eval.js';
 import { entityName, ExprError, ScoldReason, type EvalCtx, type ExprVal } from '../expr/expr-types.js';
 import { fillTextHoles, needsFilling } from '../expr/holes.js';
@@ -103,8 +102,8 @@ export class SeemsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const self = world?.find(runner.voice.id);
 		const said = examine && world?.getDescription && self !== undefined
 			? named.flatMap(({ id, name }) => {
-				const text = world.getDescription!(self, id);
-				return text ? [`${name}: ${showNamingText(text, (other) => mind?.nameOf(other) ?? other)}`] : [];
+				const text = world.getDescription!(self, (other) => mind?.nameOf(other) ?? other, id);
+				return text ? [`${name}: ${text}`] : [];
 			})
 			: [];
 		const body = runner.body;

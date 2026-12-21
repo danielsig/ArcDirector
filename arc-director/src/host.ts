@@ -39,7 +39,7 @@ export type { DirectorLog, NameObserver, SeenName, RunnerCall, RunnerClass, Verb
 export type { ArcFormat, Judging, MindEvent, Sense, ThoughtEvent, ToolSpec } from './mind/mind-types.js';
 export type { NameTarget } from './character/NameBook.js';
 export type { ArcResult, ArcStatus, Join } from './arc/arc-types.js';
-export { showNamingText, type NamingText } from './character/text-with-ids.js';
+export { showNamingText, type NameOf, type NamingText } from './character/text-with-ids.js';
 export type { Crowd } from './world/mover.js';
 export { ThoughtReason } from './think/queue.js';
 export type { PromptStyle } from './mind/prompt.js';

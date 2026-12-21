@@ -1,6 +1,6 @@
 import { Channel } from '../arc/Channel.js';
 import type { VerbDef } from '../arc/stock-verbs.js';
-import type { NamingText } from '../character/text-with-ids.js';
+import type { NameOf, NamingText } from '../character/text-with-ids.js';
 import type { ModelChat } from '../director/ModelSlots.js';
 import type { JsonSchemaResponseFormat } from '../inference/provider.js';
 import { orList, upperFirst } from '../text.js';
@@ -540,7 +540,7 @@ export class LandSurvey implements GroundNames {
 
 	/** The formation the land plan adds to the world-building's: `downhill`, a way over its sites that never climbs. */
 	public getFormations():{ readonly [name:string]:WayFormation } {
-		return { [Formation.Downhill]: { type: 'way', run: (ask) => this.runDownhill(ask) } };
+		return { [Formation.Downhill]: { type: 'way', run: (ask, name) => this.runDownhill(ask, name) } };
 	}
 
 	/**
@@ -548,7 +548,7 @@ export class LandSurvey implements GroundNames {
 	 * sites, a landmark's, or the one nearest any other place, never up a step, run on at both ends ({@link runOn}) and
 	 * bent as borders are. Gives why when no way goes down.
 	 */
-	private runDownhill({ line = [] }:FormationAsk):Vec[] | NamingText {
+	private runDownhill({ line = [] }:FormationAsk, name:NameOf):Vec[] | string {
 		const stops = line.map(({ point, id }) => {
 			const zone = id === undefined ? undefined : this._plan.getZone(id);
 			const site = id === undefined ? undefined : this._sites.get(id);
@@ -559,7 +559,7 @@ export class LandSurvey implements GroundNames {
 			const leg = this._plan.route(way.length > 0 ? [way.at(-1)!] : stops[0]!, stop, (point) => this.groundAt(point).height, 0);
 			if (leg.length === 0) {
 				const names = line.map(({ id }) => id ?? 'there');
-				return (name) => `no way downhill from ${name(names[0]!)}${names.slice(1, -1).map((one) => ` past ${name(one)}`).join('')} to ${name(names.at(-1)!)}`;
+				return `no way downhill from ${name(names[0]!)}${names.slice(1, -1).map((one) => ` past ${name(one)}`).join('')} to ${name(names.at(-1)!)}`;
 			}
 			way = [...way, ...leg.slice(way.length > 0 ? 1 : 0)];
 		}

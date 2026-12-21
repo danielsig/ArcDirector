@@ -1,5 +1,5 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
-import { Border, Formation, PlacePart, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type StandingGround, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
+import { Border, Formation, PlacePart, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type StandingGround, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NameOf, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { clamp, isEqual, mapValues, minBy, range, toMap, uniqBy } from 'arc-director/utils';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
@@ -1118,7 +1118,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 	 * planned by its own name and slid into one chunk (turned down inside a fence, which a Door makes a house), a thing put
 	 * on a thing up on its top, a spot wrong for the ground turned down: off the map, in the water, or in a wall or the woods.
 	 */
-	public settle({ id, point, facing, asked }:Spot<GameObject>, step:BuildStep):Pose | NamingText | undefined {
+	public settle({ id, point, facing, asked }:Spot<GameObject>, name:NameOf, step:BuildStep):Pose | string | undefined {
 		// Digging, ground and buildings take whatever is there, and past the map's edge make the ground they need (a gate
 		// goes into a wall).
 		const kind = this._kinds[String(step.args.kind)];
@@ -1138,7 +1138,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 			const there = this.houseBox(point, [plan.width, plan.depth]);
 			const pen = tilesOf(roundOf(there)).map((at) => this.wallAt(at)).find((one) => one !== undefined && inBounds(placeBounds(findObject(this._host.world, one)!)!, point[0]!, point[1]!));
 			if (pen !== undefined && TERRAIN[this._laid.get(pen)!.tile.def].thin) {
-				return (name) => `${name(pen)} stands there: a Door put against=[${name(pen)}, side] makes it a house`;
+				return `${name(pen)} stands there: a Door put against=[${name(pen)}, side] makes it a house`;
 			}
 			// A house stands on land: not where water lies under any part of it, on the map or past its edge.
 			const isWet = (cell:TileCoord):boolean => {
@@ -1158,7 +1158,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 		}
 		if (PERSON_KINDS[String(step.args.kind)] && asked.on && this._laid.get(idOf(asked.on))?.isWall) {
 			const wall = idOf(asked.on);
-			return (name) => `no one stands on a wall: against=[${name(wall)}, side] puts them at its foot, and a Gate in it lets them stand against=[the gate, front]`;
+			return `no one stands on a wall: against=[${name(wall)}, side] puts them at its foot, and a Gate in it lets them stand against=[the gate, front]`;
 		}
 		// On a thing, it shares its ground, up on its highest floor (a tower's top).
 		const top = asked.on ? this.topOf(asked.on, point) : point;
@@ -1301,7 +1301,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 	}
 
 	/** Why nothing stands at `point`: off the map, in the water, or in a wall or the woods. */
-	private refusal([x, z]:readonly number[]):NamingText | undefined {
+	private refusal([x, z]:readonly number[]):string | undefined {
 		const terrain = this._host.world.terrain;
 		const tile = terrain.tileAtWorld(x!, z!);
 		if (!tile) {

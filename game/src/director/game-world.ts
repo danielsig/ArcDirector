@@ -152,10 +152,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 		find: (id) => objectOf(host, id)
 			?? findChestHolding(host.world, id)?.chest
 			?? holderOf(host, id),
-		getDescription: (character, target) => {
-			const seen = doExamine(host.world, character, target);
-			return seen.status === 'ok' ? seen.reason : undefined;
-		},
+		getDescription: (character, name, target) => doExamine(host.world, character, name, target),
 		hasFallen: (id) => {
 			const go = objectOf(host, id);
 			return !!go && !isLiving(go);
@@ -220,9 +217,9 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 			// What is in a shut chest is out of sight, but whoever comes to an unlocked one lifts the lid and takes it.
 			canPickUp: (character, item, from) => (from.getComponent(Chest) ? !!chestHolding(from, item) && !from.getComponent(Lock)?.locked : undefined),
 			canSeeInventoryOf: (viewer, holder) => host.hooks.canSeeInventoryOf?.(host, viewer, holder),
-			validateTransfer: (move, deal) => {
+			validateTransfer: (move, name, deal) => {
 				const body = bodyOf(host.world, move);
-				return body ? holdRefusal(body, move) : transferRefusal(move, deal, (thing, item) => isStockFor(host, thing, item));
+				return body ? holdRefusal(body, move, name) : transferRefusal(move, name, deal, (thing, item) => isStockFor(host, thing, item));
 			},
 			getOwner: (thing) => ownedPlace(host.world, thing)?.owner,
 			getHolder: (id) => bodyHolder(host.world, id),

@@ -1,5 +1,5 @@
 import type { ArcResult } from '../arc/arc-types.js';
-import type { NamingText } from '../character/text-with-ids.js';
+import { writtenText, type NameOf } from '../character/text-with-ids.js';
 import type { ArcDirector } from './ArcDirector.js';
 import type { RunnerCall } from './director-types.js';
 import { Feature } from './Feature.js';
@@ -7,9 +7,11 @@ import { Feature } from './Feature.js';
 /**
  * A rule in code on what one verb makes, whoever runs it, as an `ArgCheck` is on one arg: handed what `call` would make
  * (the verb's `makes`, else its args), it gives why that may not be, or nothing.
- * `(sword:Sword) => (sword.level > 99 ? 'Sword max level cannot exceed 99' : undefined)`.
+ * `(sword:Sword) => (sword.level > 99 ? 'Sword max level cannot exceed 99' : undefined)`. `name` is the reader's name for
+ * an id: call it for each character or thing the words name, so each mind reads its own name for it
+ * (`(gift:Gift, name) => \`${name(gift.to)} has no room\``).
  */
-export type VerbConstraint<TEntity = unknown> = (made:never, call:RunnerCall<TEntity>)=>NamingText | undefined;
+export type VerbConstraint<TEntity = unknown> = (made:never, name:NameOf, call:RunnerCall<TEntity>)=>string | undefined;
 
 /** Constraints by the verb whose makings each one rules on. */
 export interface VerbConstraints<TEntity = unknown> {
@@ -35,7 +37,7 @@ export class VerbConstraintsFeature<TEntity = unknown> extends Feature<TEntity> 
 	/** Why what `call` would make may not be, by its verb's constraint. */
 	public override refuses(call:RunnerCall<TEntity>):ArcResult | undefined {
 		const constraint = this._constraints[call.verb];
-		const reason = constraint?.(this.director.verbs.madeBy(call) as never, call);
+		const reason = constraint && writtenText((name) => constraint(this.director.verbs.madeBy(call) as never, name, call));
 		return reason === undefined ? undefined : { status: 'failed', verb: call.verb, reason };
 	}
 }

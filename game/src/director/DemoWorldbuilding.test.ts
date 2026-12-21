@@ -537,10 +537,7 @@ describe('DemoWorldbuilding', () => {
 
 	it('turns down a spot in the water, in a wall or off the map, and takes open ground', () => {
 		const { craft } = meadow();
-		const said = (point:number[]):string | undefined => {
-			const refused = craft.settle({ point, asked: {} }, { verb: 'spawn', args: {}, seed: 0 });
-			return refused === undefined ? undefined : showNamingText(refused);
-		};
+		const said = (point:number[]):string | undefined => craft.settle({ point, asked: {} }, (id) => id, { verb: 'spawn', args: {}, seed: 0 }) as string | undefined;
 		assert.equal(said([4.5, 8.5]), 'that spot is in the water');
 		assert.match(said([4.5, 0.5]) ?? '', /^that spot is in a wall or the woods: dig open ground there first, as dig\(Clearing/);
 		assert.match(said([40, 40]) ?? '', /^that spot is off the map: dig open ground there first/);

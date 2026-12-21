@@ -1,4 +1,4 @@
-import type { NamingText } from '../character/text-with-ids.js';
+import { writtenText, type NamingText } from '../character/text-with-ids.js';
 import type { CountMap } from '../arc/arc-types.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
@@ -71,13 +71,15 @@ function checkKind(move:Transfer<unknown>):void {
 function refusal<TEntity>(director:ArcDirector<TEntity>, moves:readonly Transfer<TEntity>[], at:number, dryRun:boolean):NamingText | undefined {
 	checkKind(moves[at]);
 	const deal = new Deal(moves, at, dryRun);
-	for (const feature of internalsOf(director).features) {
-		const reason = feature.refusesTransfer(moves[at], deal);
-		if (reason) {
-			return reason;
+	return writtenText((name) => {
+		for (const feature of internalsOf(director).features) {
+			const reason = feature.refusesTransfer(moves[at], name, deal);
+			if (reason) {
+				return reason;
+			}
 		}
-	}
-	return director.world?.transfers?.validateTransfer?.(moves[at], deal);
+		return director.world?.transfers?.validateTransfer?.(moves[at], name, deal);
+	});
 }
 
 /** Why `moves` could not happen as they stand, or nothing: each one checked against the world now, moving none. */

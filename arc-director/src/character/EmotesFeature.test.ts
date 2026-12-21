@@ -70,7 +70,7 @@ async function staged({ emotes, pick, getSpot, ...options }:Staging = {}, saved?
 		.withVerbs((v) => v.addStock())
 		.withWorld({
 			find: (id) => (at.has(id) ? id : undefined),
-			getDescription: (character, target) => target,
+			getDescription: (character, name, target) => target,
 			useItem: () => ({ ok: true }),
 			geometry: { axes: PAGE_AXES, getPose: (id) => ({ point: at.get(id)! }) },
 			routes: {

@@ -1,6 +1,6 @@
 import { lookYaw } from '../characters/look-yaw';
 import { BoxCollider, yawToForward, distanceXZ, type GameObject } from '@arc-director/kindling';
-import { Gamemaster, itemText, RESERVED_TAGS, type ArcResult, type ArcRunner, type Inventory, type ItemRow, type SeenObject, type Sight, wordKey } from 'arc-director';
+import { Gamemaster, itemText, RESERVED_TAGS, type ArcRunner, type Inventory, type ItemRow, type NameOf, type SeenObject, type Sight, wordKey } from 'arc-director';
 import { getOrAdd } from 'arc-director/utils';
 import { BODY_SLOTS, HumanBody, Lock, Named, Vitals, Wallet, Merchant, MarketplaceNPC, Companion, Wanted, alarmActive, idOf } from '../engine/components';
 import { houseWallAt, Interior, whereabouts } from '../kit/houses/interior';
@@ -374,23 +374,20 @@ export function followedCarry(body:GameObject | undefined):string {
 	return `${bond.targetID} is carrying: ${items.length > 0 ? items.join(', ') : 'nothing you can see'}.`;
 }
 
-/** What `character` learns examining `name`: an item it carries, or a thing in sight. */
-export function doExamine(world:DemoWorld, character:GameObject, name:string):ArcResult {
-	const held = findCarried(character, (it) => itemMatchesName(it, name));
+/** What `character` learns examining `target`, each id named as `name` names it: an item it carries, or a thing in sight; nothing for anything else. */
+export function doExamine(world:DemoWorld, character:GameObject, name:NameOf, target:string):string | undefined {
+	const held = findCarried(character, (it) => itemMatchesName(it, target));
 	if (held) {
-		return { status: 'ok', verb: 'examine', reason: (name) => examineItem(world, held, name) };
+		return examineItem(world, held, name);
 	}
-	const go = world.findNamed(name);
+	const go = world.findNamed(target);
 	if (!go) {
-		return { status: 'failed', verb: 'examine', reason: `unknown name ${name}` };
+		return undefined;
 	}
 	// Everyone sees what is seen from afar (the bridge); anything else is seen where light reaches it from near enough.
 	const seen = sensesOf(go).some((s) => s.always)
 		|| (talkNotices(character, go) && distanceXZ(character, go) <= SIGHT && inLineOfSight(world, 'light', character.transform.position, go.transform.position));
-	if (!seen) {
-		return { status: 'failed', verb: 'examine', reason: `${name} is not in sight` };
-	}
-	return { status: 'ok', verb: 'examine', reason: (name) => examineWorld(go, character, name) };
+	return seen ? examineWorld(go, character, name) : undefined;
 }
 
 /** The named doors and chests `key` opens. */

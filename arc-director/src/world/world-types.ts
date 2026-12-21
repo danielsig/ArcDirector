@@ -1,4 +1,4 @@
-import type { NamingText } from '../character/text-with-ids.js';
+import type { NameOf, NamingText } from '../character/text-with-ids.js';
 import type { ExprVal } from '../expr/expr-types.js';
 import type { Inventory, ItemRow } from '../perception/carrying.js';
 import type { ItemState } from './item-state.js';
@@ -290,10 +290,11 @@ export interface WorldTransfers<TEntity> {
 	 * a house, a locked chest, or a full pack; `move.verb` is `steal` for a theft, for the game's own rules on that.
 	 * Every move is checked just before it is made, so the world already holds the moves before it in its `deal`. An
 	 * offer is checked when it is posted too, as a dry run.
-	 * @returns The reason, in words the agent can act on, naming by id: `(name) => \`${name(mira)}'s pack is full\``,
-	 * "Realtor does not own Bridge". Default: every move may happen.
+	 * @param name The reader's name for an id: call it for each character or thing the reason names, so each mind reads
+	 * its own name for it (`\`${name(mira)}'s pack is full\``).
+	 * @returns The reason, in words the agent can act on, or nothing. Default: every move may happen.
 	 */
-	validateTransfer?(move:Transfer<TEntity>, deal:Deal<TEntity>):NamingText | undefined;
+	validateTransfer?(move:Transfer<TEntity>, name:NameOf, deal:Deal<TEntity>):string | undefined;
 	/**
 	 * Whether `character` may make an offer to `other`, and that offer still stands. Default: with `withTalk` or
 	 * `withHearing`, `other` makes out its words (`withTalk`'s range, then hearing's measure); else `other` is in its
@@ -385,10 +386,11 @@ export interface HostWorld<TEntity, TPoint extends Vec = Vec, THit extends RayHi
 	/**
 	 * What `character` learns by examining `target`. Unlocks `examine`.
 	 * @param target An id, not an entity: it may name an item, and which one is meant depends on whose pack it is in.
-	 * @returns Text naming whoever it names through `name` (`(name) => \`${name(target)} is asleep\``), so each mind reads
-	 * its own names for them; `undefined` when it cannot be examined from here.
+	 * @param name The reader's name for an id: call it for each character or thing the text names, so each mind reads its
+	 * own name for it (`\`${name(target)} is asleep\``).
+	 * @returns What it learns; `undefined` when it cannot be examined from here.
 	 */
-	getDescription?(character:TEntity, target:string):NamingText | undefined;
+	getDescription?(character:TEntity, name:NameOf, target:string):string | undefined;
 	/**
 	 * Whether the character `id` names has fallen: dead, knocked out or destroyed, but not gone (`find` still has it).
 	 * Default: at no hp by `getHealth`, else never.

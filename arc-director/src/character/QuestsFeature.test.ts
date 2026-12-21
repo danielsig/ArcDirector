@@ -28,9 +28,9 @@ async function glen(flags = new Set<string>(), gold:{ [id:string]:number } = { M
 			...OPEN_WORLD,
 			transfers: {
 				// A left-out end is nothing: gold made, or deleted.
-				validateTransfer: ({ from, quantity = 1 }) => {
+				validateTransfer: ({ from, quantity = 1 }, name) => {
 					const have = from === undefined ? Infinity : gold[from] ?? 0;
-					return have < quantity ? (name) => `${name(from!)} has only ${have} gold` : undefined;
+					return have < quantity ? `${name(from!)} has only ${have} gold` : undefined;
 				},
 				transfer: (move) => {
 					const { from, to, quantity = 1 } = move;

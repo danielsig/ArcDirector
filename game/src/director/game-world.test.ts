@@ -83,8 +83,8 @@ test('a transfer from nothing makes gold or an item, one into nothing deletes it
 	const move = (thing:string, quantity:number, from?:GameObject, to?:GameObject):Transfer<GameObject> => ({ verb: 'transfer', kind: from === undefined ? TransferKind.Make : to === undefined ? TransferKind.Destroy : TransferKind.Move, thing, quantity, from, to });
 	/** `m` made, as the game's rules allow it, or why not; how to take it back. */
 	const make = (m:Transfer<GameObject>):string | (()=>void) => {
-		const no = transferRefusal(m);
-		return no === undefined ? doTransfer(host, m) : showNamingText(no);
+		const no = transferRefusal(m, (id) => id);
+		return no === undefined ? doTransfer(host, m) : no;
 	};
 	const undoGold = make(move('gold', 4, bram)) as ()=>void;
 	const undoApple = make(move('Apple', 1, bram)) as ()=>void;
@@ -134,9 +134,9 @@ test('a house changes hands by its owner changing, only given or traded from its
 	const transfers = gameWorld(host).transfers!;
 	assert.deepEqual([transfers.getOwner!('Cottage'), transfers.getOwner!('Bram')], ['Bram', undefined]);
 	const give = (from:GameObject, to:GameObject | undefined, verb = 'give'):Transfer<GameObject> => ({ verb, thing: 'Cottage', from, to });
-	const refused = [give(mira, bram), give(bram, undefined), give(bram, mira, 'steal')].map((move) => showNamingText(transferRefusal(move) ?? ''));
+	const refused = [give(mira, bram), give(bram, undefined), give(bram, mira, 'steal')].map((move) => transferRefusal(move, (id) => id));
 	assert.deepEqual(refused, ['Cottage is not Mira\'s', 'Cottage can only be given or traded to someone', 'Cottage can only be given or traded to someone']);
-	assert.deepEqual([transferRefusal(give(bram, mira)), transferRefusal(give(bram, mira, 'trade'))], [undefined, undefined]);
+	assert.deepEqual([transferRefusal(give(bram, mira), (id) => id), transferRefusal(give(bram, mira, 'trade'), (id) => id)], [undefined, undefined]);
 	const fresh = captureWorld(world);
 	const undo = doTransfer(host, give(bram, mira));
 	assert.equal(cottage.owner, 'Mira');
@@ -172,22 +172,22 @@ test('a thing takes in what its controls use up, a press uses that stock first, 
 	host.arc = director;
 	director.tick(0);
 	const drop:Transfer<GameObject> = { verb: 'drop', thing: 'Apple', quantity: 2, from: bram, to: cage };
-	assert.equal(showNamingText(transfers.validateTransfer!(drop) ?? ''), 'Cage cannot hold things', 'nothing it uses up yet');
+	assert.equal(transfers.validateTransfer!(drop, (id) => id), 'Cage cannot hold things', 'nothing it uses up yet');
 	director.getControls()!.addPanel({ on: 'Cage', rows: [{ kind: 'button', name: 'Send', arc: [], uses: { Apple: 1 } }] });
-	assert.equal(transfers.validateTransfer!(drop), undefined);
+	assert.equal(transfers.validateTransfer!(drop, (id) => id), undefined);
 	transfers.transfer(drop);
 	assert.deepEqual([apples(cage), apples(bram)], [2, 1]);
 	assert.equal((await director.getControls()!.press('Cage', 'Send', 'Bram')).status, 'ok');
 	assert.deepEqual([apples(cage), apples(bram)], [1, 1], 'its stock first');
 	const take:Transfer<GameObject> = { verb: 'pick_up', thing: 'Apple', from: cage, to: bram };
 	transfers.transfer({ verb: 'drop', thing: 'Apple', from: bram, to: cage });
-	assert.equal(transfers.validateTransfer!(take), undefined, 'anyone takes stock out');
+	assert.equal(transfers.validateTransfer!(take, (id) => id), undefined, 'anyone takes stock out');
 	transfers.transfer(take);
 	assert.deepEqual([apples(cage), apples(bram)], [1, 1]);
 	const bell = new GameObject('Bell', 'Bell');
 	bell.addComponent(Named, { id: 'Bell' });
 	world.add(bell);
-	assert.equal(showNamingText(transfers.validateTransfer!({ ...take, from: bell }) ?? ''), 'Bell is not loot');
+	assert.equal(transfers.validateTransfer!({ ...take, from: bell }, (id) => id), 'Bell is not loot');
 	const save = saveWorld(world, fresh);
 	director.dispose();
 	const again = stage();
@@ -227,18 +227,18 @@ test('a drop or give by kind with a quantity counts and moves every stack of it'
 		assert.equal(tryInsert(pell, instantiateDef(getDef('bone_shard'))), true);
 	}
 	const give:Transfer<GameObject> = { verb: 'give', thing: 'BoneShard', quantity: 2, from: pell, to: mira };
-	assert.equal(transfers.validateTransfer!(give), undefined);
+	assert.equal(transfers.validateTransfer!(give, (id) => id), undefined);
 	const undo = transfers.transfer(give);
 	assert.deepEqual([countIn(pell, 'BoneShard'), countIn(mira, 'BoneShard')], [1, 2]);
 	undo();
 	assert.deepEqual([countIn(pell, 'BoneShard'), countIn(mira, 'BoneShard')], [3, 0], 'its undo takes every one back');
 	const drop:Transfer<GameObject> = { verb: 'drop', thing: 'BoneShard', quantity: 3, from: pell, to: cage };
-	assert.equal(transfers.validateTransfer!(drop), undefined);
+	assert.equal(transfers.validateTransfer!(drop, (id) => id), undefined);
 	transfers.transfer(drop);
 	assert.deepEqual([countIn(pell, 'BoneShard'), countIn(cage, 'BoneShard')], [0, 3]);
-	assert.equal(showNamingText(transfers.validateTransfer!({ ...give, from: mira, to: pell }) ?? ''), 'Mira has no BoneShard');
+	assert.equal(transfers.validateTransfer!({ ...give, from: mira, to: pell }, (id) => id), 'Mira has no BoneShard');
 	transfers.transfer({ verb: 'give', thing: 'BoneShard', from: cage, to: mira });
-	assert.equal(showNamingText(transfers.validateTransfer!({ ...drop, from: cage, to: pell, verb: 'give', quantity: 3 }) ?? ''), 'Cage has only 2 BoneShard');
+	assert.equal(transfers.validateTransfer!({ ...drop, from: cage, to: pell, verb: 'give', quantity: 3 }, (id) => id), 'Cage has only 2 BoneShard');
 	director.dispose();
 });
 
@@ -281,6 +281,6 @@ test('a press counts and takes what its presser carries loose or in a pack, and 
 	assert.equal(pressed.status, 'ok', showNamingText(pressed.reason ?? ''));
 	assert.equal(listCarried(pell).filter((it) => itemMatchesName(it, 'Apple')).length + pack.Container!.contents.length, 0);
 	tryInsert(pell, instantiateDef(getDef('apple')));
-	assert.equal(geography.transfers!.validateTransfer!({ verb: 'drop', thing: 'Apple', from: pell, to: basket }), undefined, 'its panel is found whatever it was put up under');
+	assert.equal(geography.transfers!.validateTransfer!({ verb: 'drop', thing: 'Apple', from: pell, to: basket }, (id) => id), undefined, 'its panel is found whatever it was put up under');
 	director.dispose();
 });

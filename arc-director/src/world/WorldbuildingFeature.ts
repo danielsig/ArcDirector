@@ -7,7 +7,7 @@ import { Gamemaster } from '../character/Gamemaster.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import { Collective } from '../collective/Collective.js';
-import { namingText, parseTextWithIDs, showNamingText, readTextWithIDs, type NamingText } from '../character/text-with-ids.js';
+import { namingText, parseTextWithIDs, showNamingText, readTextWithIDs, writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { CharacterSpec, RunnerCall } from '../director/director-types.js';
 import { Feature, type Change, type HeldReply, type PromptPart } from '../director/Feature.js';
@@ -409,7 +409,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 			runLine: (step, world, formation, through, width) => {
 				const points = pathOf(world, through);
 				const row = this.wayRow(this.formations(world), [formation]);
-				return isRefusal(points) ? points : row.run(this.formationAsk(world, step, row, { at: middleOf(points), line: points.map((point, i) => ({ point, id: through[i] })), count: 1, apart: 0, size: width / 2 }));
+				return isRefusal(points) ? points : writtenText((name) => row.run(this.formationAsk(world, step, row, { at: middleOf(points), line: points.map((point, i) => ({ point, id: through[i] })), count: 1, apart: 0, size: width / 2 }), name));
 			},
 		});
 		return this;
@@ -491,7 +491,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * ({@link Worldbuilding.getFormations}).
 	 */
 	private formations(world?:HostWorld<unknown>):{ readonly [name:string]:CountFormation | WayFormation } {
-		const walkway:WayFormation = { type: 'way', run: (ask) => this.findWalkway(world ?? this.director.world!, ask.line ?? [], Math.max(WALKWAY, 2 * ask.size)) };
+		const walkway:WayFormation = { type: 'way', run: (ask, name) => this.findWalkway(world ?? this.director.world!, ask.line ?? [], Math.max(WALKWAY, 2 * ask.size), name) };
 		return { ...FORMATIONS, [Formation.Walkway]: walkway, ...this._land?.getFormations(), ...this._host.getFormations?.() };
 	}
 
@@ -1251,7 +1251,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** A builder's change another feature would make past its steps is refused, but on a replay. */
-	public override refusesChange({ runner, signal }:RunnerCall<TEntity>):NamingText | undefined {
+	public override refusesChange({ runner, signal }:RunnerCall<TEntity>):string | undefined {
 		return signal === this._replay ? undefined : this.overSteps(runner);
 	}
 
@@ -1451,7 +1451,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 			// A line drawn is laid as drawn; through its points, it runs as the formation asked for or its kind's finds its way.
 			const row = this.wayRow(rows, isLineDrawn ? [] : [str(args.formation), kind.formation]);
 			const lineAsk = this.formationAsk(world, step, row, { at: middleOf(ask.line!.map((place) => place.point)), line: ask.line, count: 1, apart: 0, size: halfWidthOf(kind) });
-			const path = row.run(lineAsk);
+			const path = writtenText((name) => row.run(lineAsk, name));
 			if (isRefusal(path)) {
 				return { ok: false, reason: blamed(path) };
 			}
@@ -1672,7 +1672,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 						continue;
 					}
 					const point = (spot as BaseSpot).isGrounded ? groundAt(world, moved, own(i, facing?.forward), facingOf(facing)) : moved;
-					const settled = this._host.settle?.({ id: names[i], point, facing, slide: (spot as BaseSpot).slide, asked: offset ? { ...asked, offset } : asked }, step) ?? { point, ...facing && { facing: facing.forward } };
+					const settled = writtenText((name) => this._host.settle?.({ id: names[i], point, facing, slide: (spot as BaseSpot).slide, asked: offset ? { ...asked, offset } : asked }, name, step)) ?? { point, ...facing && { facing: facing.forward } };
 					const broken = isRefusal(settled) ? undefined : breaks(i, settled) ?? cuts(i, settled);
 					// What the game refuses where it was put is not slid from: off the map, in the water.
 					if (isRefusal(settled)) {
@@ -1744,9 +1744,9 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 		const sides = lines.map((line, k):readonly Pose[] | NamingText => {
 			const formationAsk = this.formationAsk(world, step, row, { ...part, count: Math.ceil((part.count - k) / lines.length), at: spot.point, line, area: spot.area });
 			if (row.type === 'count') {
-				return row.place(formationAsk);
+				return writtenText((name) => row.place(formationAsk, name));
 			}
-			const way = row.run(formationAsk);
+			const way = writtenText((name) => row.run(formationAsk, name));
 			return isRefusal(way) ? way : alongPath(way, formationAsk.count, formationAsk.paces, part.apart).map((point) => ({ point }));
 		});
 		const refused = sides.find(isRefusal);
@@ -1810,7 +1810,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * but over what is laid as ground (the ground's own facts say where water is) and a line that does not stop a walker
 	 * ({@link LineFacts.stops}), and ends at the front of a built place. Gives why when there is no way.
 	 */
-	private findWalkway(world:HostWorld<unknown>, places:readonly AskedPlace[], width:number):Vec[] | NamingText {
+	private findWalkway(world:HostWorld<unknown>, places:readonly AskedPlace[], width:number, name:NameOf):Vec[] | string {
 		const axes = axesOf(world);
 		if (!axes || places.length < 2) {
 			return axes ? 'through takes two points or more' : 'this world has no ground to lay a way on';
@@ -1850,7 +1850,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 		});
 		const inside = through.slice(1).flatMap((id, i) => (holders[i] !== undefined && holders[i] === holders[i + 1] ? [through[i], id].filter((one) => one !== undefined && one !== holders[i]).map((one) => [one!, holders[i]!]) : []))[0];
 		if (inside) {
-			return (name) => `${name(inside[0]!)} is in ${name(inside[1]!)}: a way runs from one place to another, not inside one`;
+			return `${name(inside[0]!)} is in ${name(inside[1]!)}: a way runs from one place to another, not inside one`;
 		}
 		const ends = through.map((id, i):WalkwayEnd => {
 			const holder = holders[i];
@@ -1864,14 +1864,14 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 			return { point, front: { edge: toLattice(add(pose.point, front, edge), axes!), out: toLattice(front, axes!) } };
 		});
 		const way:Vec[] = [];
-		const named = (i:number, name:(id:string)=>string):string => (through[i] === undefined ? 'a point' : name(through[i]));
+		const named = (i:number):string => (through[i] === undefined ? 'a point' : name(through[i]));
 		for (const [i, to] of ends.slice(1).entries()) {
 			const leg = walkwayBetween(ends[i]!, to, ground, width);
 			if (!leg) {
-				return (name) => `no way from ${named(i, name)} to ${named(i + 1, name)} round what is built`;
+				return `no way from ${named(i)} to ${named(i + 1)} round what is built`;
 			}
 			if (leg.length === 0) {
-				return (name) => `${named(i, name)} and ${named(i + 1, name)} are side by side: there is nothing to walk between them`;
+				return `${named(i)} and ${named(i + 1)} are side by side: there is nothing to walk between them`;
 			}
 			way.push(...leg.slice(way.length > 0 && isEqual(way.at(-1), leg[0]) ? 1 : 0));
 		}

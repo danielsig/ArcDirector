@@ -2,7 +2,7 @@ import { Channel } from '../arc/Channel.js';
 import type { ArcResult } from '../arc/arc-types.js';
 import type { VerbDef } from '../arc/stock-verbs.js';
 import type { Character } from '../character/Character.js';
-import { namingText, parseTextWithIDs, readTextWithIDs, type NamingText } from '../character/text-with-ids.js';
+import { namedText, namingText, parseTextWithIDs, readTextWithIDs, showTextWithIDs, type NameOf, type TextWithIDs } from '../character/text-with-ids.js';
 import type { Vec } from '../world/world-types.js';
 import { distance } from '../world/vec.js';
 import { poseOf } from '../world/lookup.js';
@@ -11,7 +11,7 @@ import { internalsOf } from '../internals.js';
 import type { ArcDirector } from './ArcDirector.js';
 import type { Condition, RunnerCall } from './director-types.js';
 import { Feature, type FeatureTick } from './Feature.js';
-import { compact, sortBy } from '../utils/collections.js';
+import { compact, isEqual, sortBy } from '../utils/collections.js';
 import { evaluate } from '../expr/eval.js';
 import { idsInVal } from '../collective/who.js';
 import type { Made } from '../world/worldbuilding-types.js';
@@ -35,9 +35,11 @@ export type RegionSpec<TEntity = unknown> = RegionShape & {
 	 * What it is like to be here, or what is going on ("This room smells of flowers."): pinned as a memory in the mind of
 	 * each character while inside the region, and forgotten leaving. A collective reads it with who is there
 	 * ("Tom: This room smells of flowers."). Read again every tick, so a function (given the character's body, as
-	 * the callbacks are, and naming ids as {@link NamingText} does) or a getter can change it while they stay, or empty it to unpin it.
+	 * the callbacks are) or a getter can change it while they stay, or empty it to unpin it. A function's `name` is the
+	 * reader's name for an id: call it for each character or thing the words name, so each mind reads its own name for it
+	 * (`(body, name) => \`${name(host)} is cooking here\``).
 	 */
-	memory?:string | ((body:TEntity)=>NamingText | undefined);
+	memory?:string | ((body:TEntity, name:NameOf)=>string | undefined);
 	/**
 	 * Who the region is for. A watch, as each character sees the world (`'me is "Undead"'`, `'isHurt(me)'`), or a
 	 * test of its body. Anyone else is never in it: no memory, no callbacks, and a character the filter stops
@@ -100,7 +102,7 @@ const SWEEP_FROM = 2000;
 type Placed<TEntity> = readonly [Character<TEntity>, Vec];
 
 /** A character in a region: since when, its body as last seen, and the text pinned now with the collective that knows it too. */
-type Pinned<TEntity> = { since:number; body:TEntity; text?:NamingText; group?:string };
+type Pinned<TEntity> = { since:number; body:TEntity; text?:TextWithIDs; group?:string };
 
 type Region<TEntity> = {
 	name:string;
@@ -155,12 +157,11 @@ export class RegionsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const book = call.runner.mind?.persona.names;
 		const kept = typeof text === 'string' ? parseTextWithIDs(text, (word) => book?.idOf(word)) : readTextWithIDs(text);
 		call.args.text = kept;
-		const shown = namingText(kept);
 		const by = call.runner.id;
 		const spec:RegionSpec<TEntity> = {
 			on: place,
 			...radius ? { radius } : {},
-			memory: () => shown,
+			memory: (body, name) => showTextWithIDs(kept, name),
 			...who ? { who: this.pickedBy(call, who) } : {},
 			...until ? { until: () => this.director.isMet(by, until) } : {},
 		};
@@ -326,15 +327,16 @@ export class RegionsFeature<TEntity = unknown> extends Feature<TEntity> {
 	 */
 	private pin({ name, spec }:Region<TEntity>, character:Character<TEntity>, pinned:Pinned<TEntity>, now:number):void {
 		const read = spec.memory;
-		const text = typeof read === 'function' ? read(pinned.body) : read;
+		const said = namedText(typeof read === 'function' ? (name) => read(pinned.body, name) ?? '' : read ?? '');
+		const text = said.join('') ? said : undefined;
 		const group = character.collective?.id;
-		if (text === pinned.text && group === pinned.group) {
+		if (isEqual(text, pinned.text) && group === pinned.group) {
 			return;
 		}
 		const id = memoryID(name, character);
 		internalsOf(character.persona.memory).drop(id);
 		if (text) {
-			character.persona.memory.add({ id, category: 'semantic', text, knownBy: [character.id, ...group ? [group] : []], writer: character.id, tags: ['region', name], pinned: true }, now);
+			character.persona.memory.add({ id, category: 'semantic', text: namingText(text), knownBy: [character.id, ...group ? [group] : []], writer: character.id, tags: ['region', name], pinned: true }, now);
 		}
 		Object.assign(pinned, { text, group });
 	}
