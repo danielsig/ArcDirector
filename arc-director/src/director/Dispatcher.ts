@@ -311,11 +311,12 @@ export class Dispatcher<TEntity> {
 		return internalsOf(this._director).features.reduce<ArcResult | undefined>((refused, feature) => refused ?? feature.refuses(call), undefined);
 	}
 
-	/**
-	 * The call a handler sees. `id` args are
-	 * ids already; one written as an expression becomes the character it picks (`others.filter("enemy").minBy(u =>
-	 * u.hp)`). `watch` args are checked before the host runs.
-	 */
+	/** Why `runner` may not do `step` now ({@link unmet}); none where it may, or where its args do not read. */
+	public unmetStep(runner:ArcRunner<TEntity>, step:Step):ArcResult | undefined {
+		const call = this.call(runner, step, this._director.bodyOf(runner.id), NEVER);
+		return 'status' in call ? undefined : this.unmet(call);
+	}
+
 	/**
 	 * `character` did `step` by the game's own hand, not by an Arc (a player's click): every feature hears it as a step of
 	 * that verb that started and ended with `result`, as one run is heard. Nothing where its args do not read.
@@ -330,6 +331,11 @@ export class Dispatcher<TEntity> {
 		features.forEach((feature) => feature.hostVerbEnded(call, result));
 	}
 
+	/**
+	 * The call a handler sees. `id` args are
+	 * ids already; one written as an expression becomes the character it picks (`others.filter("enemy").minBy(u =>
+	 * u.hp)`). `watch` args are checked before the host runs.
+	 */
 	public call(runner:ArcRunner<TEntity>, step:Step, body:TEntity | undefined, signal:AbortSignal):RunnerCall<TEntity> | ArcResult {
 		const fail = (reason:string):ArcResult => ({ status: 'failed', verb: step.verb, reason });
 		const catalogAt = (point?:Vec):Catalog | undefined => internalsOf(this._director).watches.catalog(runner, body, point && new SampleCache(), point);

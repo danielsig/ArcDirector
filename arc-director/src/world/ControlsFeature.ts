@@ -1,5 +1,5 @@
 import { Channel } from '../arc/Channel.js';
-import { eachStep, isArc, isOrder, type Arc, type ArcResult } from '../arc/arc-types.js';
+import { eachStep, isArc, isOrder, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
 import { meet } from '../arc/constraints.js';
 import { argBase, argKind, type ArgSpec, type VerbArgKind, type VerbArgMap, type VerbDef, type VerbRegistry } from '../arc/stock-verbs.js';
 import type { Character } from '../character/Character.js';
@@ -176,6 +176,12 @@ export interface ControlsOptions<TEntity = unknown> {
 	 * character's by itself alone, anything else's from beside it.
 	 */
 	reach?:(thing:string, user:string)=>ControlReach;
+	/**
+	 * Why `use` may not be made, in the game's own words (`the vault opens only at night`); nothing, or any falsy answer,
+	 * lets it be. Asked before every setting and press of a control, whoever makes it: a mind's `operate` before it walks
+	 * there, the game's `use` and `press`. Never asked as a control is let go, a law row fires or a value is tuned.
+	 */
+	refusesUse?:(use:ControlUse<TEntity>)=>NamingText | undefined;
 }
 
 /** One row of a panel as it stands now, for the game to draw: its value, in words, what it may be, and whether it can be set. */
@@ -267,7 +273,8 @@ function kindOf(spec:VerbArgKind | ArgSpec):VerbArgKind {
  * world-building as its other changes are. A row that sets a value sets one of its thing's (`ThingValues`): one the library
  * keeps, declared by the row and gone with it, or the game's own of the row's name. Minds use them with `operate`, from
  * where the thing's reach says ({@link ControlReach}), a gamemaster from anywhere; the game with `use`, `press` and
- * `release`. A row is used where its kind sets a value or is pressed ({@link ControlKind.press}). A button has its thing
+ * `release`, a character's use by its hand held to the requirements its `operate` would meet. The game may refuse any
+ * setting or press first ({@link ControlsOptions.refusesUse}). A row is used where its kind sets a value or is pressed ({@link ControlKind.press}). A button has its thing
  * run its block, granted as an item's effect is, so requirements apply but no kit: the thing's own runner where it is
  * one, else one made for it while it is at work (`Automaton`), the press done at once; a character's own controls run
  * it in place, as its own step. Steps in an order there (`command(user) { … }`, `command(units) { … }`) are its
@@ -288,9 +295,10 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _built = new Set<string>();
 	private readonly _listeners:((used:Operated)=>void)[] = [];
 	private _reach:(thing:string, user:string)=>ControlReach = (thing) => (this.director.character(thing) ? ControlReach.Self : ControlReach.Beside);
+	private _refusesUse:(use:ControlUse<TEntity>)=>NamingText | undefined = () => undefined;
 
 	/** Adds the game's own `kinds` and `actions` beside those it has, one of the same name replacing it; each kind is a row of `add_control`'s block. */
-	public configure({ kinds = {}, actions = {}, reach }:ControlsOptions<TEntity>):this {
+	public configure({ kinds = {}, actions = {}, reach, refusesUse }:ControlsOptions<TEntity>):this {
 		for (const [name, kind] of Object.entries(kinds)) {
 			this._kinds.set(name, kind);
 		}
@@ -298,6 +306,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			this._actions.set(name, action);
 		}
 		this._reach = reach ?? this._reach;
+		this._refusesUse = refusesUse ?? this._refusesUse;
 		if (this.attached) {
 			// What the game narrowed add_control to (`constrain`) holds for its new block too.
 			const { args: { arc: { kind, parts, ...narrowed } }, whenInside } = this.director.verbs.get('add_control')!;
@@ -346,8 +355,9 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * Control `control` of panel `panel` set to `value` by the game's own hand, as `by` did: read as its value takes it, the
-	 * game's action for it done first where it has one, else refused with why. A value it holds already changes nothing, so
-	 * a device's state can be handed over every frame. Throws for a panel or a control that sets no value.
+	 * game's action for it done first where it has one, else refused with why ({@link handRefusal}). A value it holds
+	 * already changes nothing, so a device's state can be handed over every frame. Throws for a panel or a control that
+	 * sets no value.
 	 */
 	public use(panel:string, control:string, value:JsonValue, by:string):Made {
 		const [on, row] = this.rowOf(panel, control);
@@ -355,20 +365,25 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			throw new Error(`ArcDirector: control '${control}' of '${panel}' sets no value`);
 		}
 		const read = this.director.values.read(on.on, control, value);
-		return read === undefined ? { ok: false, reason: `${control} takes ${this.director.values.getTakes(on.on, control)}` } : this.apply(on, row, read, by);
+		if (read === undefined) {
+			return { ok: false, reason: `${control} takes ${this.director.values.getTakes(on.on, control)}` };
+		}
+		const refused = this.handRefusal(this.useOf(on, control, by, read));
+		return refused ? { ok: false, reason: refused } : this.apply(on, row, read, by);
 	}
 
 	/**
 	 * Control `control` of panel `panel` pressed by the game's own hand, as `by` did, aimed at `target`: the game's action
-	 * for it done, or what its kind does on a press (a button's block run as a mind's press runs it). Throws for a panel or
-	 * a control there is none of, and for one that is never pressed.
+	 * for it done, or what its kind does on a press (a button's block run as a mind's press runs it), else refused with
+	 * why ({@link handRefusal}). Throws for a panel or a control there is none of, and for one that is never pressed.
 	 */
 	public press(panel:string, control:string, by:string, target?:string):Promise<ArcResult> {
 		const [on, row] = this.rowOf(panel, control);
 		if (!this._kinds.get(row.kind)?.press) {
 			throw new Error(`ArcDirector: control '${control}' of '${panel}' is never pressed`);
 		}
-		return this.pressRow(on, row, by, 'operate', target);
+		const refused = this.handRefusal(this.useOf(on, control, by, undefined, target));
+		return refused ? Promise.resolve({ status: 'failed', verb: 'operate', reason: refused }) : this.pressRow(on, row, by, 'operate', target);
 	}
 
 	/** Control `control` of panel `panel` let go by `by`: a kind that returns goes back to rest. */
@@ -739,7 +754,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const to = call.args.to === '' ? undefined : call.args.to;
 		const values = this.director.values;
 		const value = this.holdsOf(row) && to !== undefined ? values.read(thing, control, to, runner.id) : undefined;
-		const refused = this.holdsOf(row) ? this.valueRefusal(thing, row, to, value) : undefined;
+		// The game refuses before anyone walks there.
+		const refused = (this.holdsOf(row) ? this.valueRefusal(thing, row, to, value) : undefined) ?? this.refusalOf(this.useOf(panel, control, runner.id, value, target));
 		if (refused) {
 			return fail(refused);
 		}
@@ -909,6 +925,23 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return bindWords(arc, this.director.verbs, new Map([[USER, user], ...target === undefined ? [] : [[TARGET, target] as const]]), new Map([['me', thing]]));
 	}
 
+	/** Why `use` may not be made: the game's refusal ({@link ControlsOptions.refusesUse}), none for any falsy answer. */
+	private refusalOf(use:ControlUse<TEntity>):NamingText | undefined {
+		return this._refusesUse(use) || undefined;
+	}
+
+	/**
+	 * Why `use`, made by the game's own hand, may not be: where its user is a character (the player), the requirements
+	 * its `operate` of it would meet; then the game's refusal. A user that is none (a trap, a blow) is held to the game's alone.
+	 */
+	private handRefusal(use:ControlUse<TEntity>):NamingText | undefined {
+		const { thing, control, by, value, target } = use;
+		const character = this.director.character(by);
+		const to:Step['args'] = value === undefined || typeof value === 'object' ? {} : { to: value };
+		const unmet = character && internalsOf(this.director).dispatcher.unmetStep(character, { verb: 'operate', args: { thing, control, ...to, ...target === undefined ? {} : { target } } });
+		return unmet ? unmet.reason ?? 'refused' : this.refusalOf(use);
+	}
+
 	/** One use of control `control` of `panel` by `by`, as the game's action for it is told. */
 	private useOf(panel:Panel, control:string, by:string, value?:JsonValue, target?:string):ControlUse<TEntity> {
 		return { thing: panel.on, body: this.director.world?.find(panel.on), control, by, ...value === undefined ? {} : { value }, ...target === undefined ? {} : { target } };
@@ -921,7 +954,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 declare module '../director/ArcDirector.js' {
 	interface ArcDirector<TEntity> {
-		/** {@link ControlsFeature}: `withControls({ kinds, actions, reach })`, then `getControls()!.addPanel({ on, rows })` for the game's own. */
+		/** {@link ControlsFeature}: `withControls({ kinds, actions, reach, refusesUse })`, then `getControls()!.addPanel({ on, rows })` for the game's own. */
 		withControls(options?:ControlsOptions<TEntity>):this;
 		getControls():ControlsFeature<TEntity> | undefined;
 	}

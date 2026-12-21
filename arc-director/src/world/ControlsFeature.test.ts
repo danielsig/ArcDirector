@@ -583,6 +583,70 @@ describe('ControlsFeature', () => {
 	});
 });
 
+describe('ControlsFeature\'s gate', () => {
+	it('asks the game before every setting and press, a gamemaster\'s too, refusing a mind\'s operate before it walks there, in the mind\'s own names', async () => {
+		const asked:string[] = [];
+		let answer:ControlsOptions<string>['refusesUse'] = (use) => (name) => `${name(use.thing)} is cold`;
+		const { director, run, used } = await smithy({ refusesUse: (use) => {
+			asked.push(`${use.by} ${use.control} ${use.value ?? ''}`.trim());
+			return answer!(use);
+		} });
+		const controls = director.getControls()!.addPanel({ on: 'Forge', rows: [{ kind: 'slider', name: 'heat', min: 0, max: 10 }, { kind: 'button', name: 'Stoke', arc: [] }] });
+		const mira = director.character('Mira')!;
+		const move = mira.move.bind(mira);
+		let moves = 0;
+		mira.move = (...args) => {
+			moves++;
+			return move(...args);
+		};
+		mira.mind!.persona.names.name('Forge', 'the hearth');
+		const refused = await run('Mira', 'operate(Forge, Stoke)');
+		assert.equal(showNamingText(refused.reason ?? '', (id) => mira.mind!.nameOf(id)), 'the hearth is cold');
+		assert.equal(moves, 0, 'no one walks to a refusal');
+		assert.equal(reason(await run('Gamemaster', 'operate(Forge, heat, to=3)')), 'Forge is cold');
+		assert.equal(showNamingText(controls.use('Forge', 'heat', 4, 'Mira').reason ?? ''), 'Forge is cold');
+		assert.equal(reason(await controls.press('Forge', 'Stoke', 'Mira')), 'Forge is cold');
+		assert.deepEqual([asked, used], [['Mira Stoke', 'Gamemaster heat 3', 'Mira heat 4', 'Mira Stoke'], []]);
+		for (const falsy of [undefined, '']) {
+			answer = () => falsy;
+			assert.equal((await run('Mira', 'operate(Forge, Stoke)')).status, 'ok');
+		}
+		assert.equal(moves, 2);
+		assert.equal(controls.use('Forge', 'heat', 4, 'Mira').ok, true);
+		director.dispose();
+	});
+
+	it('is never asked as a control is let go, a law row fires or a value is tuned', async () => {
+		const asked:string[] = [];
+		const { director, said, run, pass } = await smithy({ kinds: { lever: { holds: 'number', returns: true, help: 'springs back' } }, refusesUse: (use) => {
+			asked.push(use.control);
+			return 'no';
+		} });
+		await run('Gamemaster', 'add_control(Forge) {\n\tslider(heat, min=0, max=10, start=2)\n\tlever(bellows, min=-1, max=1, start=0)\n\tlaw(me.heat > 5, name=Alarm) {\n\t\tsay("Too hot!")\n\t}\n}');
+		director.gamemaster('Gamemaster')!.kit = { verbs: ['tune'] };
+		assert.equal((await run('Gamemaster', 'tune(heat, on=Forge, to=7)')).status, 'ok');
+		await pass(2);
+		director.getControls()!.release('Forge', 'bellows', 'Mira');
+		assert.deepEqual([said, asked], [['Too hot!'], []]);
+		director.dispose();
+	});
+
+	it('holds a character\'s use by the game\'s hand to the requirements its operate would meet, and a user that is no character to the game\'s alone', async () => {
+		const { director } = await smithy();
+		director.withRequirements([
+			{ verb: 'operate', thing: 'Forge', control: 'Stoke', condition: 'me is "Bram"', reason: 'only Bram stokes it' },
+			{ verb: 'operate', thing: 'Forge', control: 'heat', condition: 'me is "Bram"', reason: 'only Bram sets it' },
+		]);
+		const controls = director.getControls()!.addPanel({ on: 'Forge', rows: [{ kind: 'slider', name: 'heat', min: 0, max: 10 }, { kind: 'button', name: 'Stoke', arc: [] }] });
+		assert.equal(reason(await controls.press('Forge', 'Stoke', 'Mira')), 'only Bram stokes it');
+		assert.equal(showNamingText(controls.use('Forge', 'heat', 4, 'Mira').reason ?? ''), 'only Bram sets it');
+		assert.equal((await controls.press('Forge', 'Stoke', 'Bram')).status, 'ok');
+		assert.equal(controls.use('Forge', 'heat', 4, 'Bram').ok, true);
+		assert.equal((await controls.press('Forge', 'Stoke', 'Tripwire')).status, 'ok');
+		director.dispose();
+	});
+});
+
 /** A hall Mira looks round: a Forge at hand, an Organ across it, a Bell far off, a Gate and a Pillar no one notices but as the game says; a gamemaster looks from Mira. */
 async function hall() {
 	const where:{ readonly [id:string]:[number, number] } = { Forge: [0, 2], Organ: [0, 12], Bell: [0, 28], Gate: [3, 0], Pillar: [-3, 0] };

@@ -774,8 +774,7 @@ export class ArcDirector<TEntity = unknown> {
 				return { status: 'failed', verb: step.verb, reason: `${step.verb} needs name` };
 			}
 			// One it has not may be a law another keeps for a feature (a thing's control): that feature says how it comes off.
-			const call = home.laws.some((law) => law.name === name) ? undefined : this._dispatcher.call(runner, step, this.bodyOf(runner.id), new AbortController().signal);
-			const refused = call && !('status' in call) ? this._dispatcher.unmet(call) : undefined;
+			const refused = home.laws.some((law) => law.name === name) ? undefined : this._dispatcher.unmetStep(runner, step);
 			if (refused) {
 				return refused;
 			}
