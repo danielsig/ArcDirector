@@ -469,6 +469,14 @@ describe('the gamemaster\'s item', () => {
 		assert.match(showNamingText((await run('Bram', CURSED_STAFF)).reason ?? ''), /^CursedStaff cannot hurt: its block may use /);
 	});
 
+	it('finds an effect its writer could not give as the reply that makes the item is read, so it goes back for repair', async () => {
+		const { director } = await hall({}, {}, undefined, smithy(new Set(['ShamanStaff'])));
+		const bram = director.character('Bram')!;
+		bram.kit = { verbs: ['use', 'hex', 'item'] };
+		const problem = internalsOf(director).dispatcher.arcProblem(bram, parseArcText(CURSED_STAFF, director.verbs));
+		assert.match(problem?.message ?? '', /^CursedStaff cannot hurt: its block may use /);
+	});
+
 	it('makes a cursed staff that hurts whoever hexes with it, after a load too', async () => {
 		const [kinds, remade] = [new Set(['ShamanStaff']), new Set(['ShamanStaff'])];
 		const first = await hall({}, inHand('CursedStaff'), undefined, smithy(kinds));

@@ -6,7 +6,7 @@ import { argOf, type VerbDef, type VerbRegistry } from '../arc/stock-verbs.js';
 import { EFFECT_ITEM } from '../arc/validate.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import { Character } from '../character/Character.js';
-import type { NameOf } from '../character/text-with-ids.js';
+import type { NameOf, NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { isByCharacter } from '../director/calls.js';
 import type { RunnerCall } from '../director/director-types.js';
@@ -207,19 +207,29 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return verb === 'item' && args.name === name;
 	}
 
+	/** An `item` step of a reply whose effects hold what `owner` could not give ({@link unfitOf}), found as the reply is read. */
+	public override stepProblem(owner:ArcRunner<TEntity>, step:Step):NamingText | undefined {
+		return step.verb === 'item' ? this.unfitOf(step.args, owner) : undefined;
+	}
+
 	/**
 	 * `call`'s `item`: once made, every feature hears of it, with what takes it back. Its effects are held to what their
-	 * writer could give (`unfitStep`), as their holder runs them; a granted one was held so as it was written.
+	 * writer could give ({@link unfitOf}), as their holder runs them; a granted one was held so as it was written.
 	 */
 	private makeBy(call:RunnerCall<TEntity>):ArcResult {
-		const { name, like, arc } = call.args;
-		const effects = isArc(arc) ? arc.flatMap((step) => (isArc(step.args.arc) ? [step.args.arc] : [])) : [];
-		const unfit = call.isGranted ? undefined : unfitStep(this.director, effects, Character, call.runner, String(name));
+		const { name, like } = call.args;
+		const unfit = call.isGranted ? undefined : this.unfitOf(call.args, call.runner);
 		if (unfit) {
 			return { status: 'failed', verb: call.verb, reason: unfit };
 		}
 		const act = typeof like === 'string' && like && like !== name ? `made ${String(name)}, like ${like}` : `gave ${String(name)} effects`;
 		return this.reportChange(call, () => this.make(call.args as { [arg:string]:JsonValue }), { act });
+	}
+
+	/** Why the effects an `item` step's `args` give could not run as their holder's steps, written by `writer` ({@link unfitStep}). */
+	private unfitOf({ name, arc }:{ readonly [arg:string]:unknown }, writer:ArcRunner<TEntity>):NamingText | undefined {
+		const effects = isArc(arc) ? arc.flatMap((step) => (isArc(step.args.arc) ? [step.args.arc] : [])) : [];
+		return unfitStep(this.director, effects, Character, writer, String(name));
 	}
 
 	/**

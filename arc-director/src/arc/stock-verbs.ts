@@ -623,7 +623,7 @@ export const STOCK_VERB_DEFS = {
 	drop: { args: { item: 'id', to: 'id?', quantity: 'number?' }, impact: 0.8 },
 	give: { args: { item: 'id', to: 'id', quantity: 'number?' }, help: 'goes to them first. to buy or sell, use `offer`', reply: true, seen: 'giving {item} to {to}', impact: 0.8 },
 	examine: { args: { target: 'id' } },
-	say: { args: { text: 'text', to: 'id?', as: { kind: 'string?', names: Object.values(SayTone) } }, help: 'one short sentence; {code} in its text is read when it is said: say("I see {count(others.filter("enemy"))} of them")', reply: true, channels: Channel.Voice, groupArg: 'to', shorthandArg: 'as', impact: 0.3 },
+	say: { args: { text: 'text', to: 'id?', as: { kind: 'string?', names: Object.values(SayTone) } }, help: 'one short sentence; braces in its text are read when it is said: say("I see {count(others.filter("enemy"))} of them")', reply: true, channels: Channel.Voice, groupArg: 'to', shorthandArg: 'as', impact: 0.3 },
 	wait: { args: { seconds: { kind: 'number?', min: 0 }, until: 'watch?' }, help: 'until fails if not met within seconds (default 20)', channels: Channel.None, impact: 0.2 },
 	pass: { args: {}, help: 'keeps your current program; reply pass() when nothing needs to change', channels: Channel.None },
 	instead: { args: { arc: 'arc' }, help: 'drops your running program for these steps; at the root of a reply only' },

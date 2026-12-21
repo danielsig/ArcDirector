@@ -706,14 +706,24 @@ export class Dispatcher<TEntity> {
 			}
 		});
 		// A watch or named query the reply's own program sets is read by name anywhere in it, before it or in an order it
-		// gives. One set inside an order is not: the one who takes the order has no mind to watch with.
-		const ownNames = (steps:Arc):void => steps.forEach((step) => {
-			if ((step.verb === 'watch' || step.verb === 'def') && typeof step.args.name === 'string') {
-				bound.add(step.args.name);
-			}
-			Object.entries(step.args).forEach(([key, value]) => isArc(value) && runsInProgram(step, key) && ownNames(value));
+		// gives. One set inside an order is read inside that order only: the one who takes it watches with its own mind.
+		const ownNames = (steps:Arc, names:Set<string>):Set<string> => {
+			steps.forEach((step) => {
+				if ((step.verb === 'watch' || step.verb === 'def') && typeof step.args.name === 'string') {
+					names.add(step.args.name);
+				}
+				Object.entries(step.args).forEach(([key, value]) => isArc(value) && runsInProgram(step, key) && ownNames(value, names));
+			});
+			return names;
+		};
+		ownNames(program, bound);
+		/** What each step inside a block that runs apart from the program (an order) reads by name, set in that block. */
+		const blockNames = new Map<Step, ReadonlySet<string>>();
+		const inBlocks = (steps:Arc, names:ReadonlySet<string>):void => steps.forEach((step) => {
+			blockNames.set(step, names);
+			Object.entries(step.args).forEach(([key, value]) => isArc(value) && inBlocks(value, runsInProgram(step, key) ? names : ownNames(value, new Set(names))));
 		});
-		ownNames(program);
+		inBlocks(program, new Set());
 		// What the Arc itself makes is there by the time what aims at it runs, or that step says it is not.
 		const steps:Step[] = [];
 		eachStep(program, director.verbs, (step) => steps.push(step));
@@ -732,17 +742,18 @@ export class Dispatcher<TEntity> {
 		};
 		eachStep(arc, director.verbs, (step, verbs) => {
 			const spec = verbs.get(step.verb);
+			const knownHere = (name:string):boolean => known(name) || !!blockNames.get(step)?.has(name);
 			for (const [key, value] of Object.entries(step.args)) {
 				const kind = argKind(spec, key);
 				const path:ArgPath = `${step.verb}.${key}`;
 				if (typeof value === 'string' && (kind === 'watch' || kind === 'expr' || (kind === 'id' && /[(.]|=>/.test(value)))) {
-					const why = this.exprProblem(value, catalog, known);
+					const why = this.exprProblem(value, catalog, knownHere);
 					// The step and arg, never the text at fault: a quoted mistake is copied.
 					fault(why && `in ${step.verb}'s ${key}: ${why}`, value, path);
 				}
 				// Only the step that runs next, of a stock verb (`say`, or one the world runs): something can come to be by a later
 				// one, and a host's own verb may aim at what only it knows.
-				else if (kind === 'id' && typeof value === 'string' && step === firstStep(arc) && (step.verb === 'say' || !!internalsOf(director).worldVerbs.getHandler(step.verb)) && !argOf(spec, key)?.ignoreUnknown && !known(bareName(value))) {
+				else if (kind === 'id' && typeof value === 'string' && step === firstStep(arc) && (step.verb === 'say' || !!internalsOf(director).worldVerbs.getHandler(step.verb)) && !argOf(spec, key)?.ignoreUnknown && !knownHere(bareName(value))) {
 					gone ??= problem === undefined ? this.goneSince(voice, bareName(value)) : undefined;
 					fault(gone ?? `there is no ${bareName(value)}`, bareName(value), path);
 				}
@@ -752,7 +763,7 @@ export class Dispatcher<TEntity> {
 				}
 			}
 		});
-		const reason = problem ?? this.lawProblem(owner, program) ?? this.commandProblem(owner, arc, stood);
+		const reason = problem ?? this.lawProblem(owner, program) ?? this.commandProblem(owner, arc, stood) ?? this.featureProblem(owner, arc);
 		return reason === undefined ? undefined : reason === gone ? new BlockedArcError(reason, at, arg) : reason === problem ? new ArcError(reason, at, arg) : new ArcError(reason);
 	}
 
@@ -797,6 +808,18 @@ export class Dispatcher<TEntity> {
 	/** Whether one of `steps` makes what is called `name`, or tags with it. */
 	private isMaking(steps:Arc, name:string):boolean {
 		return steps.some((step) => (step.verb === 'tag' && step.args.name === name) || internalsOf(this._director).features.some((feature) => feature.isMaking(step, name)));
+	}
+
+	/** Why a step of `arc` could never work, as a feature finds it ({@link Feature.stepProblem}), in `owner`'s own names. */
+	private featureProblem(owner:ArcRunner<TEntity>, arc:Arc):string | undefined {
+		const { features } = internalsOf(this._director);
+		let problem:NamingText | undefined;
+		eachStep(arc, this._director.verbs, (step) => {
+			for (const feature of features) {
+				problem ??= feature.stepProblem(owner, step);
+			}
+		});
+		return problem && showNamingText(problem, (id) => owner.mind?.nameOf(id) ?? id);
 	}
 
 	/** A law past the cap, or one it has already under another name. */

@@ -316,6 +316,11 @@ function flatRows(rows:readonly Control[]):Control[] {
 	return rows.flatMap((row) => (row.kind === SECTION ? flatRows(row.rows ?? []) : [row]));
 }
 
+/** The blocks of `rows`, each section's too. */
+function blocksIn(rows:readonly Control[]):Arc[] {
+	return flatRows(rows).flatMap((row) => (row.arc ? [row.arc] : []));
+}
+
 /** Whom `panel`'s rows' values are kept on: its thing, or a screen panel's own name. */
 function holderOf(panel:Panel):string {
 	return panel.on ?? panel.name!;
@@ -773,7 +778,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return { status: 'failed', verb, reason: (name) => `there is no ${name(thing)}` };
 		}
 		// A granted add_control (an item's effect, a thing's block) was held to its writer as that was written: its runner is no writer.
-		const unfit = call.isGranted ? undefined : unfitStep(this.director, flatRows(rows).flatMap((row) => (row.arc ? [row.arc] : [])), internalsOf(this.director).runners.rows.get(thing)?.runner ?? Automaton, call.runner, thing);
+		const unfit = call.isGranted ? undefined : this.controlsProblem(rows, thing, call.runner);
 		if (unfit) {
 			return { status: 'failed', verb, reason: unfit };
 		}
@@ -806,11 +811,41 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (typeof rows === 'string') {
 			return { status: 'failed', verb, reason: rows };
 		}
-		// Its blocks are done by whoever presses them, as an item's effects by its holder.
-		const unfit = call.isGranted ? undefined : unfitStep(this.director, flatRows(rows).flatMap((row) => (row.arc ? [row.arc] : [])), Character, runner, name);
+		const unfit = call.isGranted ? undefined : this.screenProblem(rows, name, runner);
 		return unfit
 			? { status: 'failed', verb, reason: unfit }
 			: this.reportChange(call, () => this.putAdded(name, { name, at, ...lasts, rows, writer: runner.id }), { act: `put panel ${name} on the screen`, sets: `ui ${name}` });
+	}
+
+	/**
+	 * Why an `add_control` or `add_ui` step of a reply `owner` wrote could never work: a block it may not put there
+	 * ({@link controlsProblem}, {@link screenProblem}). What else is wrong with it, or a thing not there yet (one the
+	 * reply makes first), its handler finds as it runs.
+	 */
+	public override stepProblem(owner:ArcRunner<TEntity>, { verb, args }:Step):NamingText | undefined {
+		const rows = (verb === 'add_control' || verb === 'add_ui') && isArc(args.arc) ? this.rowsOf(args.arc, owner.id) : undefined;
+		if (rows === undefined || typeof rows === 'string') {
+			return undefined;
+		}
+		if (verb === 'add_ui') {
+			return this.screenProblem(rows, String(args.name), owner);
+		}
+		const thing = String(args.thing);
+		return this.director.world?.find(thing) === undefined ? undefined : this.controlsProblem(rows, thing, owner);
+	}
+
+	/**
+	 * Why `writer` may not put `rows` on `thing`: a step of their blocks the thing's runner could not run, or one
+	 * `writer` could not give ({@link unfitStep}), or an order to one named outright the thing cannot order ({@link namedRefusal}).
+	 */
+	private controlsProblem(rows:Control[], thing:string, writer:ArcRunner<TEntity>):NamingText | undefined {
+		return unfitStep(this.director, blocksIn(rows), internalsOf(this.director).runners.rows.get(thing)?.runner ?? Automaton, writer, thing) ?? this.namedRefusal(rows, thing);
+	}
+
+	/** Why `writer` may not put `rows` on the screen as panel `name`: a step of their blocks no presser could run, or `writer` could not give ({@link unfitStep}). */
+	private screenProblem(rows:Control[], name:string, writer:ArcRunner<TEntity>):NamingText | undefined {
+		// Its blocks are done by whoever presses them, as an item's effects by its holder.
+		return unfitStep(this.director, blocksIn(rows), Character, writer, name);
 	}
 
 	/** `call`'s taking of a panel off the screen. */
@@ -1295,10 +1330,13 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const catalog = watches.catalog(runner);
 		for (const step of arc.filter((one) => isOrder(one) || one.verb === 'tell')) {
 			const named = dispatcher.charactersIn(String(step.args.who ?? ''), catalog);
-			const barred = named.filter((one) => !runner.canCommand(one));
-			if (named.length === 0 || barred.length > 0) {
+			const barred = this.barredFrom(runner, named);
+			if (barred.length > 0) {
+				return (show) => `${barred.map((one) => show(one.id)).join(', ')} takes no orders from ${show(thing)}`;
+			}
+			if (named.length === 0) {
 				const isHeld = mentions(String(step.args.who ?? ''), UNITS);
-				return (show) => (barred.length > 0 ? `${barred.map((one) => show(one.id)).join(', ')} takes no orders from ${show(thing)}` : isHeld ? `no one is in ${show(thing)} to take ${button}'s order` : `no one takes ${button}'s order on ${show(thing)}`);
+				return (show) => (isHeld ? `no one is in ${show(thing)} to take ${button}'s order` : `no one takes ${button}'s order on ${show(thing)}`);
 			}
 			if (!isOrder(step)) {
 				continue;
@@ -1314,6 +1352,49 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			}
 		}
 		return undefined;
+	}
+
+	/**
+	 * Why a root order or `tell` of a block of `rows`, put on `thing`, could not be given by anyone's press: one it names
+	 * outright takes no orders from the thing as it stands, set going by no one ({@link barredFrom}), said with whom it
+	 * orders and how that is written ({@link orderedText}). Whom `user`, `target` and `units` name is known at a press
+	 * ({@link ordersRefusal}).
+	 */
+	private namedRefusal(rows:Control[], thing:string):NamingText | undefined {
+		for (const row of flatRows(rows)) {
+			for (const step of (row.arc ?? []).filter((one) => isOrder(one) || one.verb === 'tell')) {
+				const character = this.director.character(String(step.args.who ?? ''));
+				// Its thing gets a runner only where a block names someone outright, as it would at a press.
+				const runner = character && internalsOf(this.director).runners.getOrAddRunner(thing);
+				if (runner && this.barredFrom(runner, [character]).length > 0) {
+					return this.orderedText(runner, row, step.verb, thing, character.id);
+				}
+			}
+		}
+		return undefined;
+	}
+
+	/**
+	 * Whom `runner`, at work for `thing`, orders by `verb` in `row`'s block, in place of `named`: who used it, where the row
+	 * is used (a law has no user), and whom it holds, where the world holds anyone in anything (`Cage orders only whoever
+	 * uses it, not Bram`). Where it may hold someone, an order is told how it is written for them (`: command(user) or
+	 * command(units)`); a `tell` is not, as its words are meant for `named`.
+	 */
+	private orderedText(runner:ArcRunner<TEntity>, row:Control, verb:string, thing:string, named:string):NamingText {
+		const isThing = runner instanceof Automaton;
+		const holds = isThing && !!this.director.world?.transfers?.getHolder;
+		const words = [isThing && this.isUsed(row) ? USER : '', holds ? UNITS : ''].filter(Boolean);
+		if (words.length === 0) {
+			return (show) => `${show(named)} takes no orders from ${show(thing)}`;
+		}
+		const whom = joinAnd(words.map((word) => (word === USER ? 'whoever uses it' : 'whom it holds')));
+		const ways = holds && verb !== 'tell' ? `: ${words.map((word) => `${verb}(${word})`).join(' or ')}` : '';
+		return (show) => `${show(thing)} orders only ${whom}, not ${show(named)}${ways}`;
+	}
+
+	/** Those of `named` who take no orders from `runner`: whom it may order is `ArcRunner.canCommand`'s to say. */
+	private barredFrom(runner:ArcRunner<TEntity>, named:readonly Character<TEntity>[]):Character<TEntity>[] {
+		return named.filter((one) => !runner.canCommand(one));
 	}
 
 	/** `arc` as its thing `thing` runs it: `me` its thing, `user` `user` and `target` `target`, wherever they name someone. */

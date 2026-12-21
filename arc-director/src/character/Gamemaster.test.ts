@@ -11,6 +11,7 @@ import '../director/shortcuts.js';
 import type { GamemasterSpec, RunnerCall } from '../director/director-types.js';
 import { GAMEMASTER_PRECEDENCE } from './Gamemaster.js';
 import { showNamingText } from './text-with-ids.js';
+import { internalsOf } from '../internals.js';
 import { dummyEntity } from '../expr/natives.js';
 import { evaluate } from '../expr/eval.js';
 import { sleep } from '../turn.js';
@@ -368,6 +369,18 @@ describe('a gamemaster\'s orders', () => {
 		await ticks(director, 5);
 		assert.equal(calls.filter((call) => call.runner.id === 'Mira').length, 1, 'her own watch of that name wins');
 		assert.equal((await enact(director, 'command(Rolf) { watch(name=Near, expr=true) && when(Near) { go_to(Well) } }')).status, 'failed', 'one set inside an order is not its giver\'s to read');
+	});
+
+	it('read a watch an order sets inside that same order, as the one who takes it watches with its own mind', async () => {
+		const calls:RunnerCall<string, Character<string>>[] = [];
+		const director = await glen({}, { calls });
+		director.addCharacter('Wren', { mind: {}, kit: { verbs: ['go_to', 'watch'] } });
+		const order = 'command(Wren) {\n\twatch(name=Near, expr=true) ; when(Near) { go_to(Well) }\n}';
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		assert.equal(internalsOf(director).dispatcher.arcProblem(gamemaster, parseArcText(order, gamemaster.activeVerbs()))?.message, undefined);
+		assert.equal((await enact(director, order)).status, 'ok');
+		await ticks(director, 5);
+		assert.deepEqual(calls.map((call) => [call.runner.id, call.args.target]), [['Wren', 'Well']]);
 	});
 
 	it('read what it keeps, as nothing else the one it commands runs does, and after a load too', async () => {

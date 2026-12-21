@@ -17,14 +17,21 @@ import { ControlReach, type BlockFailed, type ControlsOptions, type Operated } f
 import type { SeenObject } from '../perception/perception-types.js';
 import { getOrAdd } from '../utils/collections.js';
 
-/** A smithy: Mira by the Forge, those of `cast` with no mind, and a gamemaster that puts controls on things. */
-async function smithy(options:ControlsOptions<string> = {}, world:Partial<HostWorld<string>> = {}, cast:readonly string[] = []) {
+/**
+ * A smithy: Mira by the Forge, those of `cast` with no mind, and a gamemaster that puts controls on things. A mind
+ * that thinks is answered `replies` in turn, then `wait()`; `asked` keeps the last message of each request.
+ */
+async function smithy(options:ControlsOptions<string> = {}, world:Partial<HostWorld<string>> = {}, cast:readonly string[] = [], replies:string[] = []) {
 	const said:string[] = [];
 	const used:Operated[] = [];
+	const asked:string[] = [];
 	const director = await new ArcDirector<string>()
 		.withMind({ arcFormat: 'text' })
 		.withPriorityMindQueue({ mayThink: () => false })
-		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
+		.addFake({ chat: async (req) => {
+			asked.push(JSON.stringify(req.messages.at(-1)));
+			return { content: replies.shift() ?? 'wait()', toolCalls: [] };
+		} })
 		.withVerbs((v) => v.addStock().addStockGamemaster().add('heal', { args: { target: 'id' }, handler: ({ args, runner }) => {
 			said.push(`healed ${args.target === 'me' ? runner.id : args.target}`);
 			return { status: 'ok', verb: 'heal' };
@@ -69,7 +76,7 @@ async function smithy(options:ControlsOptions<string> = {}, world:Partial<HostWo
 		director.tick(0.1);
 		return director.evaluate('Mira', expr).value;
 	};
-	return { director, said, used, run, watch, pass };
+	return { director, said, used, asked, run, watch, pass };
 }
 
 /** A thing the game runs arcs on itself, with a kit of its own. */
@@ -371,12 +378,14 @@ describe('ControlsFeature', () => {
 		const held = new Map<string, string>();
 		const { director, said, run, pass } = await smithy({ reach: () => ControlReach.Anywhere }, { transfers: { transfer: () => () => undefined, getHolder: (id) => held.get(id) } }, ['Horse']);
 		director.character('Horse')!.kit = { verbs: ['gallop'] };
-		await run('Gamemaster', 'add_control(Carriage) {\n\tbutton(Go) {\n\t\tcommand(units) {\n\t\t\tgallop()\n\t\t}\n\t}\n\tbutton(Call) {\n\t\tcommand(Bram) {\n\t\t\tsay("Coming")\n\t\t}\n\t}\n}');
+		await run('Gamemaster', 'add_control(Carriage) {\n\tbutton(Go) {\n\t\tcommand(units) {\n\t\t\tgallop()\n\t\t}\n\t}\n}');
 		assert.equal(reason(await run('Mira', 'operate(Carriage, Go)')), 'no one is in Carriage to take Go\'s order');
 		await run('Gamemaster', 'add_control(Carriage) {\n\tbutton(Lead) {\n\t\tcommand(first(units)) {\n\t\t\tgallop()\n\t\t}\n\t}\n}');
 		assert.equal(reason(await run('Mira', 'operate(Carriage, Lead)')), 'no one is in Carriage to take Lead\'s order', 'an expression over those it holds is theirs too');
-		await run('Gamemaster', 'add_control(Carriage) {\n\tbutton(Go) {\n\t\tcommand(units) {\n\t\t\tgallop()\n\t\t}\n\t}\n\tbutton(Call) {\n\t\tcommand(Bram) {\n\t\t\tsay("Coming")\n\t\t}\n\t}\n}');
+		const call = 'add_control(Carriage) {\n\tbutton(Go) {\n\t\tcommand(units) {\n\t\t\tgallop()\n\t\t}\n\t}\n\tbutton(Call) {\n\t\tcommand(Bram) {\n\t\t\tsay("Coming")\n\t\t}\n\t}\n}';
+		assert.equal(reason(await run('Gamemaster', call)), 'Carriage orders only whoever uses it and whom it holds, not Bram: command(user) or command(units)');
 		held.set('Bram', 'Carriage');
+		assert.equal((await run('Gamemaster', call)).status, 'ok', 'one it holds as its controls are added');
 		assert.equal(reason(await run('Mira', 'operate(Carriage, Go)')), 'Carriage\'s Go asks Bram to gallop, which Bram cannot do', 'a passenger has no gallop');
 		held.delete('Bram');
 		assert.equal(reason(await run('Mira', 'operate(Carriage, Call)')), 'Bram takes no orders from Carriage');
@@ -829,9 +838,39 @@ describe('ControlsFeature\'s uses', () => {
 
 	it('refuses a press whose block tells one who takes no orders from its thing, before anything is used', async () => {
 		const { director, run, count } = await stocked({ Cage: { Pigeon: 1, Paper: 1 } });
-		await run('Gamemaster', 'add_control(Cage) {\n\tbutton(Send, uses={"Pigeon":1, "Paper":1}) {\n\t\ttell(Bram, "Come home")\n\t}\n}');
-		assert.equal(reason(await run('Mira', 'operate(Cage, Send)')), 'Bram takes no orders from Cage');
+		await run('Gamemaster', 'add_control(Cage) {\n\tbutton(Send, uses={"Pigeon":1, "Paper":1}) {\n\t\ttell(target, "Come home")\n\t}\n}');
+		assert.equal(reason(await run('Mira', 'operate(Cage, Send, target=Bram)')), 'Bram takes no orders from Cage');
 		assert.deepEqual([count('Cage', 'Pigeon'), count('Cage', 'Paper')], [1, 1]);
+		director.dispose();
+	});
+
+	it('refuses controls whose block orders one named outright who takes no orders from its thing as they are added, saying whom it orders, and leaves user and units to the press', async () => {
+		/** Bram, and no one else, takes the cage's orders. */
+		class Post extends Feature<string> {
+			public override canCommand(runner:ArcRunner<string>, character:Character<string>):boolean {
+				return runner.id === 'Cage' && character.id === 'Bram';
+			}
+		}
+		const { director, run } = await stocked({});
+		const send = 'add_control(Cage) {\n\tbutton(Send) {\n\t\ttell(Bram, "Come home")\n\t}\n}';
+		assert.equal(reason(await run('Gamemaster', send)), 'Cage orders only whoever uses it, not Bram');
+		assert.equal(director.getControls()!.getPanel('Cage'), undefined);
+		assert.equal(reason(await run('Gamemaster', 'add_control(Cage) {\n\tlaw(true, name=Call) {\n\t\tcommand(Bram) {\n\t\t\tsay("Coming")\n\t\t}\n\t}\n}')), 'Bram takes no orders from Cage', 'a law has no user');
+		assert.equal((await run('Gamemaster', 'add_control(Cage) {\n\tbutton(Call) {\n\t\tcommand(user) {\n\t\t\tsay("Coming")\n\t\t}\n\t}\n\tbutton(Lead) {\n\t\tcommand(first(units)) {\n\t\t\tsay("Coming")\n\t\t}\n\t}\n}')).status, 'ok');
+		director.addFeature(new Post());
+		assert.equal((await run('Gamemaster', send)).status, 'ok', 'one the game lets it order');
+		director.dispose();
+	});
+
+	it('sends a reply back for repair in the same thought where its controls tell one their thing cannot order', async () => {
+		const { director, asked } = await smithy({}, {}, [], ['add_control(Forge) {\n\tbutton(Send) {\n\t\ttell(Bram, "Hi")\n\t}\n}']);
+		const { mind } = director.gamemaster('Gamemaster')!;
+		mind.settings.repairRetries = 1;
+		void mind.tick(1);
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		assert.equal(asked.length, 2, 'asked again in the same thought');
+		assert.match(asked[1]!, /Forge orders only whoever uses it, not Bram/);
+		assert.equal(director.getControls()!.getPanel('Forge'), undefined);
 		director.dispose();
 	});
 

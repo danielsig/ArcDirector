@@ -233,6 +233,15 @@ export abstract class Feature<TEntity = unknown> {
 		return false;
 	}
 
+	/**
+	 * Why `step`, in a reply `owner`'s mind wrote, could never work as written, asked as the reply is read so that it goes
+	 * back for repair in the same thought (`add_control(Cage) { button(Send) { tell(Bram, "Hi") } }`: `Cage orders only
+	 * whoever uses it, not Bram`). Only what no change in the world would mend; none where it could work.
+	 */
+	public stepProblem(owner:ArcRunner<TEntity>, step:Step):NamingText | undefined {
+		return undefined;
+	}
+
 	/** Who of no part of `collective` its character `id` sees, in `mind`'s words (`EnemyKnight 12/28 hp 8m (in reach)`, `(in reach, no clear shot)`, `(out of reach)`): its roster says the nearest. */
 	public othersSeenBy(id:string, collective:Collective<TEntity>, mind:Mind<TEntity>):{ name:string; away:number; text:string }[] {
 		return [];

@@ -527,7 +527,7 @@ describe('prompt split', () => {
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS, 'say', 'wait');
 		const system = stablePrefix('Guard', identity, verbs, { canSeeMap: true, canRecallKnowledge: true, tools: toolDefs('see_map', 'recall') });
 		assert.match(system, /wait\(until\)/);
-		assert.match(system, /Available verbs: say\(text, to\?, as\?\) — one short sentence; \{code\} in its text is read when it is said: say\("I see \{count\(others\.filter\("enemy"\)\)\} of them"\); as one of whisper\/sing\/laugh\/sob\/sigh\/scream\/shout, wait\(seconds\?, until\?\)/);
+		assert.match(system, /Available verbs: say\(text, to\?, as\?\) — one short sentence; braces in its text are read when it is said: say\("I see \{count\(others\.filter\("enemy"\)\)\} of them"\); as one of whisper\/sing\/laugh\/sob\/sigh\/scream\/shout, wait\(seconds\?, until\?\)/);
 		assert.equal(system.includes('wander'), false);
 		assert.equal(system.includes('go_to'), false);
 		assert.equal(system.includes('pick_up'), false);
@@ -629,7 +629,7 @@ describe('choose in prompts', () => {
 	it('drops a help clause only for a verb it names as code', () => {
 		const names = ['say', 'read', 'offer'];
 		const allowed = new Set(['say']);
-		assert.equal(docsFor('{code} in its text is read when it is said', 'say', allowed, names), '{code} in its text is read when it is said');
+		assert.equal(docsFor('braces in its text are read when it is said', 'say', allowed, names), 'braces in its text are read when it is said');
 		assert.equal(docsFor('goes to them first. to buy or sell, use `offer`', 'give', allowed, names), 'goes to them first.');
 		assert.equal(docsFor('one short sentence; offer=a price', 'say', allowed, names), 'one short sentence');
 	});
