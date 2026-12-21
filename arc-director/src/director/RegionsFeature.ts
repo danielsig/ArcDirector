@@ -257,6 +257,9 @@ export class RegionsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const pointOf = (id:string):Vec | undefined => poseOf(world, id)?.point;
 		for (const region of [...this._regions.values()].filter((r) => r.spec.until?.())) {
 			this.remove(region.name);
+			if (region.name.startsWith(WRITTEN)) {
+				this.reportChangeEnded(`region ${region.name.slice(WRITTEN.length)}`);
+			}
 		}
 		if (this._regions.size === 0) {
 			return;

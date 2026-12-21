@@ -1,5 +1,5 @@
 import { CameraRig, ChunkStreamer, Component } from '@arc-director/kindling';
-import type { JsonValue } from 'arc-director';
+import type { ControlView, JsonValue } from 'arc-director';
 import { clamp } from 'arc-director/utils';
 import { cueAtPoint } from '../audio/cue';
 import type { SfxName } from '../audio/sfx';
@@ -29,6 +29,11 @@ import { forgetMadeDefs } from '../items/defs';
 import { bindArcControl } from '../control/bind';
 
 /** Host session: Vue calls say and the menu's buttons; Kindling runs keys, flags and prefs. */
+/** What of `views` the player sees change: each row's kind, name, value, words and whether it is only read, a section's own rows in its place. */
+function shownOf(views:readonly ControlView[]):unknown[] {
+	return views.map(({ control, value, shown, isReadOnly, rows }) => [control.kind, control.name, value, shown, isReadOnly, rows && shownOf(rows)]);
+}
+
 export class Session extends Component {
 	public hud!:HudUI;
 	public director!:GameHost;
@@ -41,6 +46,8 @@ export class Session extends Component {
 	private _unwatchPrefs = ():void => undefined;
 	/** Whether a bench ran last frame: one sets the shared model up its own way, so play's settings come back after. */
 	private _benching = false;
+	/** What the screen's panels showed when last drawn ({@link shownOf}), so they are handed to the HUD only once they change. */
+	private _screenKey = '';
 	/** Which of the scene's heroes the player plays, or plays next out of camera mode. */
 	private _hero = 0;
 
@@ -115,10 +122,10 @@ export class Session extends Component {
 		world?.enact(`take_quest(${JSON.stringify(quest)})`).then(({ status, reason }) => world.setMessage(reason ?? (status === 'ok' ? `You took ${spaced(quest)}` : status)), (err:Error) => world.setMessage(err.message));
 	}
 
-	/** The player works control `control` of `thing` by hand: a value set `to`, else a button pressed; told what came of it, if anything. */
-	public operate(thing:string, control:string, to?:JsonValue):void {
+	/** The player works control `control` of panel `panel` (a thing's, or one on the screen) by hand: a value set `to`, else a button pressed; told what came of it, if anything. */
+	public operate(panel:string, control:string, to?:JsonValue):void {
 		const world = this.gameObject.world;
-		world?.useControl(thing, control, to).then((said) => {
+		world?.useControl(panel, control, to).then((said) => {
 			if (said) {
 				world.setMessage(said);
 			}
@@ -132,9 +139,18 @@ export class Session extends Component {
 			return;
 		}
 		const rows = world.controlsOn(open.thing);
-		const now = (views:typeof rows):string => JSON.stringify(views.map(({ value, shown, isReadOnly }) => [value, shown, isReadOnly]));
-		if (now(rows) !== now(open.rows)) {
+		if (JSON.stringify(shownOf(rows)) !== JSON.stringify(shownOf(open.rows))) {
 			this.hud.controls = { thing: open.thing, rows };
+		}
+	}
+
+	/** The panels on the player's screen as they stand now, whoever changed them. */
+	private syncScreen(world:DemoWorld):void {
+		const panels = world.screenPanels();
+		const key = JSON.stringify(panels.map(({ panel, rows }) => [panel.name, panel.at, shownOf(rows)]));
+		if (key !== this._screenKey) {
+			this._screenKey = key;
+			this.hud.screen = panels;
 		}
 	}
 
@@ -177,6 +193,7 @@ export class Session extends Component {
 		}
 		world.sayOpen = this.hud.sayOpen || guiding;
 		this.syncControls(world);
+		this.syncScreen(world);
 		this.hudKeys();
 	}
 

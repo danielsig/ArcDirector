@@ -117,7 +117,7 @@ describe('ControlsFeature', () => {
 		assert.equal(reason(await run('Mira', 'operate(Forge, heat, to=12)')), 'heat takes 0 to 10');
 		assert.equal(reason(await run('Mira', 'operate(Forge, heat)')), 'heat is a slider: give to= 0 to 10');
 		assert.equal(reason(await run('Mira', 'operate(Forge, Bellows)')), 'Forge has no Bellows: heat, Stoke');
-		assert.throws(() => run('Gamemaster', 'add_control(Forge) {\n\tsay("Hot")\n}'), { message: 'say does not stand in add_control\'s block: slider, button, label and law do; what a button runs goes in its own { }' });
+		assert.throws(() => run('Gamemaster', 'add_control(Forge) {\n\tsay("Hot")\n}'), { message: 'say does not stand in add_control\'s block: slider, button, label, law and section do; what a button runs goes in its own { }' });
 	});
 
 	it('keeps slider values in a save, and its controls are journaled and put again on load; remove_control takes them off', async () => {
@@ -283,7 +283,7 @@ describe('ControlsFeature', () => {
 		director.withControls({ kinds: { dial: { holds: 'number', help: 'a round dial' } } });
 		assert.equal((await run('Gamemaster', 'add_control(Forge) {\n\tdial(draft, min=0, max=4)\n}')).status, 'ok');
 		assert.throws(() => run('Gamemaster', 'dial(draft, min=0, max=4)'), /unknown verb 'dial'/);
-		assert.throws(() => run('Gamemaster', 'add_control(Forge) {\n\tsay("Hot")\n}'), { message: 'say does not stand in add_control\'s block: slider, button, label, law and dial do; what a button runs goes in its own { }' });
+		assert.throws(() => run('Gamemaster', 'add_control(Forge) {\n\tsay("Hot")\n}'), { message: 'say does not stand in add_control\'s block: slider, button, label, law, dial and section do; what a button runs goes in its own { }' });
 		director.dispose();
 	});
 
@@ -591,7 +591,7 @@ describe('ControlsFeature', () => {
 describe('ControlsFeature\'s gate', () => {
 	it('asks the game before every setting and press, a gamemaster\'s too, refusing a mind\'s operate before it walks there, in the mind\'s own names', async () => {
 		const asked:string[] = [];
-		let answer:ControlsOptions<string>['refusesUse'] = (use, name) => `${name(use.thing)} is cold`;
+		let answer:ControlsOptions<string>['refusesUse'] = (use, name) => `${name(use.thing ?? use.panel)} is cold`;
 		const { director, run, used } = await smithy({ refusesUse: (use, name) => {
 			asked.push(`${use.by} ${use.control} ${use.value ?? ''}`.trim());
 			return answer!(use, name);
@@ -843,7 +843,7 @@ describe('ControlsFeature\'s uses', () => {
 		assert.equal((await run('Mira', 'operate(Cage, Send)')).status, 'ok');
 		await pass(2);
 		assert.equal(count('Cage', 'Paper'), 1, 'what it used stays used');
-		assert.deepEqual(failed.map((one) => [one.who, one.thing, one.control, reason(one.result)]), [['Mira', 'Cage', 'Send', 'Bram takes no orders from Cage']]);
+		assert.deepEqual(failed.map((one) => [one.who, one.panel, one.thing, one.control, reason(one.result)]), [['Mira', 'Cage', 'Cage', 'Send', 'Bram takes no orders from Cage']]);
 		const told = 'Cage\'s Send failed at its tell: Bram takes no orders from Cage';
 		assert.ok(director.character('Mira')!.mind!.events().some((event) => event.text === told), 'one who perceives the thing');
 		assert.equal(director.gamemaster('Gamemaster')!.mind!.events().filter((event) => event.text === told).length, 1, 'the one who added its controls, once');
@@ -926,6 +926,206 @@ describe('ControlsFeature\'s dialogs', () => {
 		assert.equal((await picking).status, 'ok');
 		await pass(2);
 		assert.deepEqual(said, ['Open']);
+		director.dispose();
+	});
+});
+
+describe('ControlsFeature\'s screen panels', () => {
+	/** A world that finds only those of the smithy, so a panel's name names no thing. */
+	const SMITHY:Partial<HostWorld<string>> = { find: (id) => (['Mira', 'Bram', 'Forge', 'Gamemaster'].includes(id) ? id : undefined) };
+	const HINT = 'add_ui(Hint, at=top_right, for=Bram) {\n\tlabel("Find the trapped miner.")\n\tsection(Help) {\n\t\tslider(volume, min=0, max=10)\n\t\tbutton(Hurry) {\n\t\t\tsay("Run!")\n\t\t}\n\t}\n}';
+
+	it('puts a panel at a spot on one viewer\'s screen, a section\'s rows under it, its values kept under its name, and a press runs its block as the presser\'s own step', async () => {
+		const { director, said, run, pass } = await smithy({}, SMITHY);
+		assert.equal((await run('Gamemaster', HINT)).status, 'ok');
+		const controls = director.getControls()!;
+		assert.deepEqual(controls.getScreen('Mira'), []);
+		const [hint] = controls.getScreen('Bram');
+		assert.equal(hint?.panel.at, 'top_right');
+		assert.deepEqual(hint?.rows.map((row) => [row.control.kind, row.shown ?? row.rows?.map((one) => one.control.name)]), [['label', 'Find the trapped miner.'], ['section', ['volume', 'Hurry']]]);
+		assert.equal(controls.use('Hint', 'volume', 4, 'Bram').ok, true);
+		assert.equal(director.values.get('Hint', 'volume'), 4);
+		assert.equal((await controls.press('Hint', 'Hurry', 'Bram')).status, 'ok');
+		await pass(1);
+		assert.deepEqual(said, ['Run!']);
+		assert.equal(reason(await run('Mira', 'operate(Hint, Hurry)')), 'Hint is a panel on the screen: only whoever sees it works it');
+		assert.equal(reason(await run('Mira', 'tune(volume, on=Hint, to=2)')), 'Hint is a panel on the screen: only whoever sees it works it');
+		assert.equal(reason(await controls.press('Hint', 'Hurry', 'Trap')), 'Trap cannot do Hurry\'s block: whoever presses a screen button does its block themselves');
+		director.dispose();
+	});
+
+	it('moves a panel by its name with no block, its rows kept, replaces it by name, and takes it off with remove_ui', async () => {
+		const { director, run } = await smithy({}, SMITHY);
+		await run('Gamemaster', HINT);
+		const controls = director.getControls()!;
+		assert.equal((await run('Gamemaster', 'add_ui(Hint, at=bottom_left)')).status, 'ok');
+		assert.deepEqual(controls.getScreen('Bram').map(({ panel }) => [panel.at, panel.rows.length]), [['bottom_left', 2]]);
+		assert.equal(reason(await run('Gamemaster', 'add_ui(Chat, at=bottom_left)')), 'there is no panel Chat: give its rows in a block');
+		assert.equal((await run('Gamemaster', 'add_ui(Hint, at=center) {\n\tlabel("Go home.")\n}')).status, 'ok');
+		assert.deepEqual(controls.getScreen('Mira').map(({ panel, rows }) => [panel.at, rows[0]?.shown]), [['center', 'Go home.']], 'replaced whole, for everyone');
+		assert.equal((await run('Gamemaster', 'remove_ui(Hint)')).status, 'ok');
+		assert.deepEqual(controls.getScreen('Bram'), []);
+		assert.equal(reason(await run('Gamemaster', 'remove_ui(Hint)')), 'there is no panel Hint');
+		director.dispose();
+	});
+
+	it('refuses a panel named after a thing or the screen, a spot there is none of, and a law row, which stands only on a thing', async () => {
+		const { director, run } = await smithy({ spots: ['sidebar'] }, SMITHY);
+		assert.equal(reason(await run('Gamemaster', 'add_ui(Forge, at=center) {\n\tlabel("Hot")\n}')), 'Forge is taken: give the panel a name of its own');
+		assert.equal(reason(await run('Gamemaster', 'add_ui(screen, at=center) {\n\tlabel("Hot")\n}')), 'screen is taken: give the panel a name of its own');
+		assert.equal((await run('Gamemaster', 'add_ui(Map, at=sidebar) {\n\tlabel("North")\n}')).status, 'ok');
+		assert.throws(() => run('Gamemaster', 'add_ui(Map, at=nowhere) {\n\tlabel("North")\n}'));
+		assert.throws(() => run('Gamemaster', 'add_ui(Map, at=center) {\n\tlaw(isNear(me, Bram), name=Alarm) {\n\t\tsay("Hey")\n\t}\n}'), /law does not stand in add_ui's block/);
+		assert.throws(() => director.getControls()!.addPanel({ name: 'Map', at: 'center', rows: [{ kind: 'law', name: 'Alarm', args: { watch: 'true' }, arc: [] }] }), /stands only on a thing/);
+		director.dispose();
+	});
+
+	it('takes a panel off once its watch holds, as its writer sees the world, and keeps it off through a load', async () => {
+		const { director, run, pass } = await smithy({}, SMITHY);
+		await run('Gamemaster', FORGE);
+		assert.equal((await run('Gamemaster', 'add_ui(Hint, at=top_center, stays_until="Forge.heat > 5") {\n\tlabel("Stoke the Forge.")\n}')).status, 'ok');
+		await pass(2);
+		assert.equal(director.getControls()!.getScreen('Bram').length, 1);
+		assert.equal((await run('Gamemaster', 'add_ui(HintBoard, at=center) {\n\tlabel("A board of its own.")\n}')).status, 'ok');
+		await run('Mira', 'operate(Forge, heat, to=7)');
+		await pass(2);
+		assert.deepEqual(director.getControls()!.getScreen('Bram').map(({ panel }) => panel.name), ['HintBoard']);
+		await run('Mira', 'operate(Forge, heat, to=1)');
+		const saved = JSON.parse(JSON.stringify(director.toJSON()));
+		director.dispose();
+		const next = await smithy({}, SMITHY);
+		next.director.load(saved);
+		await next.pass(2);
+		assert.deepEqual(next.director.getControls()!.getScreen('Bram').map(({ panel }) => panel.name), ['HintBoard'], 'it stays off, though its watch holds no more; a panel whose name begins with its own stays up');
+		next.director.dispose();
+	});
+
+	it('journals panels as world-building\'s other changes: undo takes one back, and a save puts it up again where it was moved', async () => {
+		const first = await smithy({}, SMITHY);
+		const building = first.director.getWorldbuilding()!;
+		building.markUndo();
+		await first.run('Gamemaster', HINT);
+		building.undo();
+		assert.deepEqual(first.director.getControls()!.getScreen('Bram'), []);
+		await first.run('Gamemaster', HINT);
+		await first.run('Gamemaster', 'add_ui(Hint, at=bottom_right)');
+		first.director.getControls()!.use('Hint', 'volume', 3, 'Bram');
+		const saved = JSON.parse(JSON.stringify(first.director.toJSON()));
+		first.director.dispose();
+		const second = await smithy({}, SMITHY);
+		second.director.load(saved);
+		assert.deepEqual(second.director.getControls()!.getScreen('Bram').map(({ panel }) => [panel.name, panel.at, panel.writer]), [['Hint', 'bottom_right', 'Gamemaster']]);
+		assert.equal(second.director.values.get('Hint', 'volume'), 3);
+		second.director.dispose();
+	});
+
+	it('has its presser take a screen button\'s order to its user as their own', async () => {
+		const { director, said, run, pass } = await smithy({}, SMITHY);
+		assert.equal((await run('Gamemaster', 'add_ui(Oath, at=center) {\n\tbutton(Swear) {\n\t\tcommand(user) {\n\t\t\tsay("I swear it.")\n\t\t}\n\t}\n}')).status, 'ok');
+		assert.equal((await director.getControls()!.press('Oath', 'Swear', 'Bram')).status, 'ok');
+		await pass(2);
+		assert.deepEqual(said, ['I swear it.']);
+		await run('Gamemaster', 'add_ui(Way, at=center) {\n\tbutton(Wait) {\n\t\tcommand(user) {\n\t\t\twait(30)\n\t\t}\n\t}\n}');
+		const bram = director.character('Bram')!;
+		await pass(1);
+		assert.equal(bram.busy, false);
+		assert.equal((await director.getControls()!.press('Way', 'Wait', 'Bram')).status, 'ok');
+		await pass(1);
+		assert.equal(bram.busy, true, 'its own order: a wait of 30 seconds');
+		director.dispose();
+	});
+
+	it('refuses a viewer there is none of, a second press while the first still runs, and a lifetime no one reads', async () => {
+		const { director, run, pass } = await smithy({}, SMITHY);
+		assert.equal(reason(await run('Gamemaster', 'add_ui(Oath, at=center, for=Nobody) {\n\tlabel("Swear.")\n}')), 'there is no Nobody');
+		await run('Gamemaster', 'add_ui(Oath, at=center) {\n\tbutton(Swear) {\n\t\twait(5)\n\t}\n}');
+		const controls = director.getControls()!;
+		const first = controls.press('Oath', 'Swear', 'Bram');
+		assert.equal(reason(await controls.press('Oath', 'Swear', 'Bram')), 'Swear is still at it');
+		await pass(6);
+		assert.equal((await first).status, 'ok');
+		assert.throws(() => controls.addPanel({ name: 'Tip', at: 'center', staysUntil: 'true', rows: [] }), /staysUntil needs a writer or a for/);
+		director.dispose();
+	});
+
+	it('lets watches read a screen panel\'s values, its own stays_until too', async () => {
+		const { director, run, pass } = await smithy({}, SMITHY);
+		assert.equal((await run('Gamemaster', 'add_ui(Mixer, at=center, stays_until="Mixer.volume > 3") {\n\tslider(volume, min=0, max=10)\n}')).status, 'ok');
+		const controls = director.getControls()!;
+		controls.use('Mixer', 'volume', 2, 'Bram');
+		assert.equal(director.isMet('Gamemaster', 'Mixer.volume > 1'), true);
+		await pass(2);
+		assert.equal(controls.getScreen('Bram').length, 1);
+		controls.use('Mixer', 'volume', 4, 'Bram');
+		await pass(2);
+		assert.deepEqual(controls.getScreen('Bram'), []);
+		director.dispose();
+	});
+
+	it('tells a screen button\'s failed block to the one who put the panel up, as a thing\'s', async () => {
+		const { director, run } = await smithy({}, SMITHY);
+		const failed:BlockFailed[] = [];
+		director.getControls()!.onBlockFailed((one) => failed.push(one));
+		await run('Gamemaster', 'add_ui(Travel, at=center) {\n\tbutton(Go) {\n\t\toperate(Anvil, Ring)\n\t}\n}');
+		const pressed = await director.getControls()!.press('Travel', 'Go', 'Bram');
+		assert.equal(pressed.status, 'failed', 'its presser hears how it went');
+		const told = `Travel's Go failed at its operate: ${reason(pressed)}`;
+		assert.deepEqual(director.gamemaster('Gamemaster')!.mind!.events().filter((event) => event.text === told).map((event) => event.major ?? false), [false], 'told once, as news that wakes no one');
+		assert.deepEqual(failed.map((one) => [one.who, one.panel, one.thing, one.control]), [['Bram', 'Travel', undefined, 'Go']]);
+		director.dispose();
+	});
+
+	it('runs a screen button whose block says a line to no one with no one in earshot, and what is joined after the line', async () => {
+		const { director, said, run, pass } = await smithy({}, SMITHY);
+		director.withTalk({ inRange: () => false, others: () => [] });
+		await run('Gamemaster', 'add_ui(Calls, at=center) {\n\tbutton(Shout) {\n\t\tsay("Is anyone there?")\n\t}\n\tbutton(Oath) {\n\t\tsay("I swear it.") && command(user) {\n\t\t\twait(30)\n\t\t}\n\t}\n}');
+		const controls = director.getControls()!;
+		assert.equal((await controls.press('Calls', 'Shout', 'Bram')).status, 'ok');
+		assert.equal((await controls.press('Calls', 'Oath', 'Bram')).status, 'ok');
+		await pass(1);
+		assert.deepEqual(said, ['Is anyone there?', 'I swear it.'], 'said, heard or not');
+		assert.equal(director.character('Bram')!.busy, true, 'its order after the line ran');
+		director.dispose();
+	});
+
+	it('works a thing from afar by a screen button\'s block, its user the presser, while a mind\'s own operate still goes there', async () => {
+		const at:{ [id:string]:[number, number] } = { Forge: [0, 0], Mira: [30, 0], Bram: [30, 0], Gamemaster: [0, 0] };
+		const steered:string[] = [];
+		const { director, said, run, pass } = await smithy({}, {
+			...SMITHY,
+			geometry: { ...OPEN_WORLD.geometry!, getPose: (id) => (at[id] ? { point: at[id]!, facing: [0, 1] } : undefined) },
+			routes: { ...OPEN_WORLD.routes!, steerToward: (id) => {
+				steered.push(id);
+				return false;
+			} },
+		});
+		await run('Gamemaster', 'add_control(Forge) {\n\tbutton(Stoke) {\n\t\theal(user)\n\t}\n}');
+		await run('Gamemaster', 'add_ui(Remote, at=center) {\n\tbutton(Blow) {\n\t\toperate(Forge, Stoke)\n\t}\n\tbutton(HealMe) {\n\t\theal(user)\n\t}\n}');
+		const controls = director.getControls()!;
+		assert.equal((await controls.press('Remote', 'Blow', 'Bram')).status, 'ok');
+		assert.equal((await controls.press('Remote', 'HealMe', 'Bram')).status, 'ok');
+		await pass(2);
+		assert.deepEqual([said, steered], [['healed Bram', 'healed Bram'], []], 'the Forge healed its user from afar, and the presser healed itself; no one walked');
+		void run('Mira', 'operate(Forge, Stoke)');
+		await pass(1);
+		assert.deepEqual(steered.slice(0, 1), ['Mira'], 'a mind\'s own operate goes there');
+		director.dispose();
+	});
+
+	it('works a row of any panel on a thing by the thing\'s name, under whatever name the panel was put up', async () => {
+		const { director, said, run, pass } = await smithy({}, SMITHY);
+		director.getControls()!.addPanel({ name: 'ForgeRemote', on: 'Forge', rows: [{ kind: 'button', name: 'Blow', arc: parseArcText('say("Whoosh.")', director.verbs) }] });
+		assert.equal((await run('Mira', 'operate(Forge, Blow)')).status, 'ok');
+		await pass(1);
+		assert.deepEqual(said, ['Whoosh.']);
+		director.dispose();
+	});
+
+	it('holds sections on a thing\'s panel too, its rows worked and seen as the panel\'s own', async () => {
+		const { director, run } = await smithy({}, SMITHY);
+		assert.equal((await run('Gamemaster', 'add_control(Forge) {\n\tsection(Fire) {\n\t\tslider(heat, min=0, max=10)\n\t}\n}')).status, 'ok');
+		assert.equal((await run('Mira', 'operate(Forge, heat, to=4)')).status, 'ok');
+		assert.equal(director.getControls()!.getView('Forge')?.rows[0]?.rows?.[0]?.value, 4);
 		director.dispose();
 	});
 });

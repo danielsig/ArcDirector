@@ -29,7 +29,7 @@ import { Mover, type Crowd, type MoveOpts, type Destination } from '../world/mov
 import { isPoint } from '../world/points.js';
 import { reachTo } from '../world/lookup.js';
 import { holderMove, pay, settleDeal } from '../world/deal.js';
-import { isCurrency } from '../world/world-verbs.js';
+import { isCurrency, WORLD_VERB_PART } from '../world/world-verbs.js';
 import { distance } from '../world/vec.js';
 import type { HostWorld, Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
@@ -115,7 +115,7 @@ export class Dispatcher<TEntity> {
 			this.mover.stop(runner.id);
 		}
 		const { worldVerbs, runners } = internalsOf(this._director);
-		this.mover = new Mover(world, () => this._director.time, (verb, target) => this.crowdOf(verb, target), () => worldVerbs.crowd?.spacing ?? 1, (target) => runners.specs.get(target)?.servingSpot, (id) => this.leave(id));
+		this.mover = new Mover(world, () => this._director.time, (verb, target) => this.crowdOf(verb, target), () => worldVerbs.crowd?.spacing ?? 1, (target) => runners.specs.get(target)?.servingSpot, (id) => this.leave(id), (verb) => WORLD_VERB_PART[verb] === 'routes');
 	}
 
 	/** Character `id` out of what holds it, by `leave`, as a walk starts: why it stays in, if it does. */

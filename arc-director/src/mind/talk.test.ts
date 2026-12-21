@@ -1,4 +1,5 @@
 import { showNamingText } from '../character/text-with-ids.js';
+import { parseArcText } from '../arc/arc-parse.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { MindEvent } from './mind-types.js';
@@ -12,6 +13,7 @@ import { OPEN_WORLD } from '../testing/open-world.js';
 import { soloCharacter } from '../testing/solo.js';
 import { Axes } from '../world/axes.js';
 import { TalkFeature } from './TalkFeature.js';
+import { Approach } from '../world/world-types.js';
 import { EchoHandling, secondsToSay, TalkInstructions, type SpeechUtterance } from './talk.js';
 import { sleep } from '../turn.js';
 
@@ -52,6 +54,16 @@ describe('TalkFeature', () => {
 		assert.equal(talk.say('Bo', 'Then lead on.').status === 'ok', true);
 		assert.equal(talk.say('Ann', 'Stay close.').status === 'ok', true);
 		assert.equal(talk.say('Ann', 'The way is clear, Bo.').status === 'ok', true);
+	});
+
+	it('lets a line no one made out be said again, and refuses it once someone did', () => {
+		const range = new Set<string>();
+		const talk = net(range, ['Ann', 'Bo']);
+		assert.equal(talk.say('Ann', 'Is anyone there?').status, 'ok');
+		assert.equal(talk.say('Ann', 'Is anyone there?').status, 'ok', 'no one heard it');
+		range.add('Ann:Bo');
+		assert.equal(talk.say('Ann', 'Is anyone there?').status, 'ok');
+		assert.match(showNamingText(talk.say('Ann', 'Is anyone there?').reason ?? ''), /you already said this, and it was heard/);
 	});
 
 	it('tells a line in the voice it was said in, and asks the host how each listener hears that voice', () => {
@@ -180,16 +192,18 @@ describe('TalkFeature', () => {
 		assert.equal(talk.canSay('Acolyte', 'Guard').ok, false);
 	});
 
-	it('does not start a broadcast when nobody is in range', () => {
+	it('says a line to no one in particular with nobody in range, and tells its speaker no one heard it; one to someone out of range fails', () => {
 		const spoke:{ text:string }[] = [];
 		const talk = net(new Set(), ['Guard'], (u) => {
 			spoke.push({ text: u.text });
 		});
 		const result = talk.say('Acolyte', 'Make way.');
-		assert.equal(result.status === 'ok', false);
-		assert.equal(showNamingText(result.reason ?? ''), 'no one in earshot');
-		assert.equal(spoke.length, 0);
-		assert.equal(talk.canSay('Acolyte').ok, false);
+		assert.equal(result.status, 'ok');
+		assert.equal(showNamingText(result.reason ?? ''), 'no one in earshot heard it');
+		assert.deepEqual(result.heard, []);
+		assert.equal(spoke.length, 1);
+		assert.deepEqual([talk.canSay('Acolyte').ok, talk.canSay('Acolyte').isUnheard], [true, true]);
+		assert.equal(showNamingText(talk.say('Acolyte', 'Make way.', 'Guard').reason ?? ''), 'Guard is not in earshot');
 	});
 
 	it('addresses several names at once so each hears "to you"', () => {
@@ -399,6 +413,44 @@ describe('TalkFeature muffled speech', () => {
 		talk.say('BridgeKeeper', 'Go round by the ford', undefined, 21);
 		internalsOf(mind.memory).absorb();
 		assert.equal(caught().length, 1, 'a newer line from its speaker takes its place');
+	});
+});
+
+describe('TalkFeature: a reply\'s first line', () => {
+	it('sends back no reply that opens with a line to no one, though no one is in earshot', async () => {
+		const director = await new ArcDirector<string>()
+			.withMind({ arcFormat: 'text' })
+			.addFake()
+			.withVerbs((v) => v.addStock())
+			.withTalk({ inRange: () => false, others: () => [] })
+			.withWorld(OPEN_WORLD)
+			.addCharacter('Mira', { mind: {}, kit: { verbs: ['say', 'wait'] } })
+			.connect();
+		const mira = director.character('Mira')!;
+		assert.equal(director.getTalk()!.replyCheck(mira.mind!, parseArcText('say("All done here.") ; wait(seconds=2)', mira.activeVerbs()), 'text'), undefined);
+		director.dispose();
+	});
+
+	it('sends back a reply that opens with a line to someone out of earshot it is not to walk to: with the game\'s words, or, said from here, as out of earshot', async () => {
+		for (const [answer, reason] of [['Bo is too far to bother', 'Bo is too far to bother'], [Approach.FromHere, 'Bo is not in earshot']] as const) {
+			const asked:string[] = [];
+			const director = await new ArcDirector<string>()
+				.withMind({ arcFormat: 'text' })
+				.addFake()
+				.withVerbs((v) => v.addStock())
+				.withTalk({ inRange: () => false, others: () => ['Bo'] })
+				.withWorld({ ...OPEN_WORLD, routes: { ...OPEN_WORLD.routes!, getApproach: ({ verb }) => {
+					asked.push(verb);
+					return answer;
+				} } })
+				.addCharacter('Mira', { mind: {}, kit: { verbs: ['say', 'wait'] } })
+				.addCharacter('Bo', { kit: { verbs: ['wait'] } })
+				.connect();
+			const mira = director.character('Mira')!;
+			assert.equal(director.getTalk()!.replyCheck(mira.mind!, parseArcText('say("Come here.", to=Bo)', mira.activeVerbs()), 'text')?.reason, reason);
+			assert.deepEqual(asked, ['say']);
+			director.dispose();
+		}
 	});
 });
 

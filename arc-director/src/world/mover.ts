@@ -1,9 +1,9 @@
-import type { NamingText } from '../character/text-with-ids.js';
+import { writtenText, type NamingText } from '../character/text-with-ids.js';
 import type { ArcResult } from '../arc/arc-types.js';
 import { blockedReason, createAt, noWayTo, pointGoal, searchRoute, stepCosts, type Blocked, type Route, type RouteGoal } from './route.js';
-import { Medium, type HostWorld, type Vec } from './world-types.js';
+import { Approach, Medium, type ApproachAsk, type HostWorld, type Vec } from './world-types.js';
 import { groundAxes, rightOf } from './axes.js';
-import { axesOf, clarityOf, isFallen, reachTo } from './lookup.js';
+import { axesOf, clarityOf, edgeDistance, isFallen, poseOf, reachTo } from './lookup.js';
 import { add, distance, dot, sub, unit } from './vec.js';
 
 /**
@@ -14,6 +14,25 @@ import { add, distance, dot, sub, unit } from './vec.js';
  */
 export type Crowd = 'line' | 'ring' | 'none';
 
+/**
+ * How `world` has `runner` go to `to` (an id, the ids of a group, a point, or none: away) for `verb`, as its
+ * `routes.getApproach` says, how far that is worked out from where it stands them: nothing to go there first,
+ * {@link Approach.FromHere} to act from where it stands, or why it may not.
+ */
+export function approachOf(world:HostWorld<unknown>, runner:string, verb:string, to:string | readonly string[] | Vec | undefined):NamingText | typeof Approach.FromHere | undefined {
+	const getApproach = world.routes?.getApproach;
+	if (!getApproach) {
+		return undefined;
+	}
+	const isPoint = to !== undefined && typeof to !== 'string' && typeof to[0] === 'number';
+	const ids = isPoint || to === undefined ? [] : [to as string | readonly string[]].flat();
+	const from = poseOf(world, runner);
+	const poses = isPoint ? [{ point: to as Vec }] : ids.map((id) => poseOf(world, id));
+	const distance = from && poses.length > 0 && poses.every(Boolean) ? Math.max(...poses.map((pose) => edgeDistance(from, pose!))) : undefined;
+	const ask:ApproachAsk = { runner, verb, ...isPoint ? { point: to as Vec } : to === undefined ? {} : { to: to as string | readonly string[] }, ...distance === undefined ? {} : { distance } };
+	return writtenText((name) => getApproach.call(world.routes, ask, name) || undefined);
+}
+
 /** Where a verb moves its runner: a target, followed as it moves, or a point. */
 export type Destination = { target:string } | { point:Vec };
 
@@ -21,7 +40,7 @@ export type Destination = { target:string } | { point:Vec };
  * Where a move heads: a character or thing (followed as it moves), a fixed point, or any goal a route search can
  * aim at (`awayGoal`), asked again on each replan so it follows what it is about. `noWay` words a failed search.
  */
-export type MoveDest = Destination | { goal:()=>RouteGoal | undefined; noWay:(why:NamingText)=>NamingText };
+export type MoveDest = Destination | { goal:()=>RouteGoal | undefined; noWay:(why:NamingText)=>NamingText; to?:readonly string[] };
 
 export type MoveOpts = {
 	/** Arrive this close. Default: in reach (`getReach`) for a target; for a point, when `steerToward` says the character is there. */
@@ -165,6 +184,8 @@ export class Mover {
 		private readonly _servingSpot:(target:string)=>ServingSpot | undefined = () => undefined,
 		/** Takes a character out of what holds it as it sets off (`WorldTransfers.getHolder`): why it stays, if it does. */
 		private readonly _leave:(characterID:string)=>NamingText | undefined = () => undefined,
+		/** Whether going is the whole of what `verb` does (`go_to`, `follow`): from here, it is done only where it is there already. */
+		private readonly _isGoing:(verb:string)=>boolean = () => false,
 	) {}
 
 	public get canMove():boolean {
@@ -175,9 +196,20 @@ export class Mover {
 		return this._errands.has(characterID);
 	}
 
+	/**
+	 * Moves `characterID` to `dest` for `verb`, in place of a move under way, as the world's approach says, asked before
+	 * any route is looked for ({@link approachOf}): from here it goes nowhere, done at once (a step that only goes, only where it is there already); refused with why.
+	 */
 	public go(characterID:string, dest:MoveDest, verb:string, opts:MoveOpts = {}):Promise<ArcResult> {
 		if (!this.canMove) {
 			return Promise.resolve({ status: 'failed', verb, reason: 'cannot move' });
+		}
+		const approach = approachOf(this._world!, characterID, verb, 'target' in dest ? dest.target : 'point' in dest ? dest.point : dest.to);
+		if (approach === Approach.FromHere) {
+			return Promise.resolve(this._isGoing(verb) ? this.thereAlready(characterID, dest, verb, opts) : { status: 'ok', verb, reason: 'from here' });
+		}
+		if (approach !== undefined) {
+			return Promise.resolve({ status: 'failed', verb, reason: approach });
 		}
 		this.stop(characterID, { status: 'stopped', verb, reason: 'replaced' });
 		for (const settled of this._settled.values()) {
@@ -220,6 +252,23 @@ export class Mover {
 			this._world?.routes?.stop(errand.character);
 		}
 		errand.done(result ?? { status: 'stopped', verb: errand.verb });
+	}
+
+	/** A move that does not set off: done where `characterID` is where it would end already, as the move itself measures it; else failed. */
+	private thereAlready(characterID:string, dest:MoveDest, verb:string, opts:MoveOpts):ArcResult {
+		const character = this._world!.find(characterID);
+		const me = character === undefined ? undefined : this._world!.geometry!.getPose(character)?.point;
+		if (character === undefined || !me) {
+			return { status: 'failed', verb, reason: 'not in this scene' };
+		}
+		const aim = this.aim({ verb, dest, opts } as Errand, character);
+		if ('status' in aim) {
+			return aim;
+		}
+		if (aim.goal.reached(me)) {
+			return { status: 'ok', verb };
+		}
+		return { status: 'failed', verb, reason: 'target' in dest ? (name) => `${name(dest.target)} is out of reach from here` : 'out of reach from here' };
 	}
 
 	public tick():void {

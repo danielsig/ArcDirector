@@ -1,7 +1,7 @@
 import { seeded, seedOf, wordKey } from 'arc-director';
 import { getOrAdd } from 'arc-director/utils';
 import { World, type GameObject, type XZ } from '@arc-director/kindling';
-import type { ControlView, EmotePart, ItemState, JsonValue } from 'arc-director';
+import type { ControlView, EmotePart, ItemState, JsonValue, PanelView } from 'arc-director';
 import { Bodiless, Named } from './components';
 import { PlayerInput } from '../characters/PlayerInput';
 import { PerfHistory } from './PerfHistory';
@@ -84,7 +84,9 @@ export class DemoWorld extends World {
 	public readBoard:(id:string)=>void = () => {};
 	/** The controls on thing `id`, as they stand now for the player; none where it has none. */
 	public controlsOn:(id:string)=>readonly ControlView[] = () => [];
-	/** The player works control `control` of thing `id` by hand: sets it `to` a value, else presses it. What came of it to tell, if anything. */
+	/** The panels on the player's screen, as they stand now. */
+	public screenPanels:()=>readonly PanelView[] = () => [];
+	/** The player works control `control` of panel `id` (a thing's, or one on the screen) by hand: sets it `to` a value, else presses it. What came of it to tell, if anything. */
 	public useControl:(id:string, control:string, to?:JsonValue)=>Promise<string | undefined> = () => Promise.resolve('no director');
 	/** The player opens the controls of thing `id`. */
 	public openControls:(id:string)=>void = () => {};

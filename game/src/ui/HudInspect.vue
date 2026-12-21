@@ -41,9 +41,10 @@ defineProps<{
 </template>
 
 <style scoped>
-/* A parchment card beside the character (`Scene.inspect`), vertically centered on them, on the side away from the middle. */
+/* A parchment card beside the character (`Scene.inspect`), vertically centered on them, on the side away from the middle, over the screen panels (HudScreen) that come before it. */
 .hud-inspect {
 	position: absolute;
+	z-index: var(--z-overlay);
 	width: max-content;
 	max-width: 230px;
 	padding: 8px 10px;

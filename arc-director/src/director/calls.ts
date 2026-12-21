@@ -41,6 +41,11 @@ export async function timed<TEntity>(call:RunnerCall<TEntity>, verbs:Verbs<TEnti
 	return outcome && !outcome.ok ? { status: 'failed', verb: call.verb, reason: outcome.reason ?? 'it did not happen' } : call.stopped();
 }
 
+/** Whether `call` is a character's own step, not one granted it (a block's, an item's effect): what it does to a thing it does by going to the thing. */
+export function worksByHand<TEntity>(call:RunnerCall<TEntity>):call is RunnerCall<TEntity, Character<TEntity>> {
+	return isByCharacter(call) && !call.isGranted;
+}
+
 /** Whether a character in this scene runs `call`, with its body, not a gamemaster or a collective. */
 export function isByCharacter<TEntity>(call:RunnerCall<TEntity>):call is RunnerCall<TEntity, Character<TEntity>> {
 	return call.runner instanceof Character && call.body !== undefined;

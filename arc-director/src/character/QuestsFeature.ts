@@ -21,7 +21,7 @@ import { pay } from '../world/deal.js';
 import { bundleText } from '../world/offers.js';
 import type { ArcRunner } from './arc-runner.js';
 import { Gamemaster } from './Gamemaster.js';
-import { showNamingText, type NamingText } from './text-with-ids.js';
+import { showNamingText, writtenText, type NameOf, type NamingText } from './text-with-ids.js';
 import { range, uniq } from '../utils/collections.js';
 
 /** What stands in a step's block, an `all`'s, an `any`'s or a `path`'s: steps, and more of those blocks. */
@@ -42,7 +42,7 @@ const QUEST_PARTS = {
 /** The quest verbs (`withQuests`): the block verb, whose block holds its parts, and dropping one. */
 export const QUEST_VERB_DEFS = {
 	quest: { args: { name: 'string', for: 'expr?', text: 'text', giver: 'id?', on: 'id?', each: 'bool?', arc: { kind: 'arc', parts: QUEST_PARTS } }, help: 'gives a quest: its steps and endings in its block, the first ending whose watch holds ends it and runs its own block; on=a board instead of for= puts it up there for whoever takes it, me in its block (each=true: for everyone who does)', channels: Channel.None, impact: 0.3 },
-	drop_quest: { args: { name: 'string' }, help: 'takes back a quest you gave, or puts one you took back on its board', channels: Channel.None },
+	drop_quest: { args: { name: 'string' }, help: 'takes back a quest you gave, puts one you took back on its board, or gives up one you were given', channels: Channel.None },
 } as const satisfies { [verb:string]:VerbDef };
 
 /** `take_quest`, for whoever has a body to go to the board. */
@@ -71,6 +71,24 @@ export interface QuestRecord {
 	ended?:{ ending:string; at:number; refused?:NamingText };
 }
 
+/** One holder giving up a quest handed to them, as {@link QuestsOptions.refusesGivingUp} is asked of it. */
+export interface QuestGivingUp {
+	quest:QuestRecord;
+	/** Who gives it up, by id. */
+	by:string;
+}
+
+/** {@link QuestsFeature}'s settings. */
+export interface QuestsOptions {
+	/**
+	 * Why a holder may not give up a quest handed to them (`drop_quest`), in the game's own words (`an oath binds you to
+	 * it`); nothing, or any falsy answer, lets them. `name` is the reader's name for an id. Default: a character the game
+	 * drives itself (no mind thinks for it: the player's) may give one up, and one a mind thinks for, its own or its
+	 * collective's, may not (`you cannot give up Rescue: only Mira can take it back`).
+	 */
+	refusesGivingUp?:(givingUp:QuestGivingUp, name:NameOf)=>string | undefined;
+}
+
 /** What `onQuest` hears: a quest handed out or put up, one taken off a board, a step done, one ended (paid or not), one dropped. */
 export interface QuestEvent {
 	kind:'posted' | 'taken' | 'step' | 'ended' | 'dropped';
@@ -94,6 +112,14 @@ export class QuestsFeature<TEntity = unknown> extends Feature<TEntity> {
 	public override readonly saveKey = 'quests';
 	private _quests:QuestRecord[] = [];
 	private readonly _listeners:((event:QuestEvent)=>void)[] = [];
+	// A character a mind thinks for (an NPC) keeps what it was handed; one the game drives itself (the player's) may give it up.
+	private _refusesGivingUp:(givingUp:QuestGivingUp, name:NameOf)=>string | undefined = ({ quest, by }, name) => (this.director.character(by)?.mind === undefined ? undefined : `you cannot give up ${quest.name}: only ${name(quest.giver)} can take it back`);
+
+	/** Takes the game's settings, each one given replacing what it had. */
+	public configure({ refusesGivingUp }:QuestsOptions):this {
+		this._refusesGivingUp = refusesGivingUp ?? this._refusesGivingUp;
+		return this;
+	}
 
 	/** Every quest, open and ended. */
 	public get quests():readonly QuestRecord[] {
@@ -132,7 +158,7 @@ export class QuestsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return step.verb === 'quest' && step.args.on && runner.embodied ? [Channel.Body] : [];
 	}
 
-	/** `quest` hands one out or puts it up, `drop_quest` takes one back or gives one up. */
+	/** `quest` hands one out or puts it up, `drop_quest` takes one back, puts one back up, or gives one up where the game lets it. */
 	private async run(call:RunnerCall<TEntity>):Promise<ArcResult> {
 		const { verb, args, runner } = call;
 		const name = typeof args.name === 'string' ? args.name : '';
@@ -143,9 +169,16 @@ export class QuestsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const open = this.open().filter((q) => q.name === name);
 		const mine = open.filter((q) => q.writer === runner.id || q.giver === runner.voice.id);
 		const taken = mine.length > 0 ? [] : open.filter((q) => q.on !== undefined && q.holders.includes(runner.voice.id));
+		const by = runner.voice.id;
+		const handed = mine.length + taken.length > 0 ? [] : open.filter((q) => q.on === undefined && q.holders.includes(by));
+		const refused = writtenText((show) => handed.reduce<string | undefined>((no, quest) => no || this._refusesGivingUp({ quest, by }, show) || undefined, undefined));
+		if (refused !== undefined) {
+			return { status: 'failed', verb, reason: refused };
+		}
 		mine.forEach((q) => this.drop(q));
 		taken.forEach((q) => this.putBack(q));
-		return mine.length + taken.length > 0 ? { status: 'ok', verb } : { status: 'failed', verb, reason: `you gave no quest called ${name}` };
+		handed.forEach((q) => this.giveUp(q, by));
+		return mine.length + taken.length + handed.length > 0 ? { status: 'ok', verb } : { status: 'failed', verb, reason: `you gave or hold no quest called ${name}` };
 	}
 
 	/** `take_quest`: goes to the board quest `name` is up on and takes it, unless someone did by then. */
@@ -402,6 +435,17 @@ export class QuestsFeature<TEntity = unknown> extends Feature<TEntity> {
 		this.tell({ kind: 'dropped', quest });
 	}
 
+	/** `quest`, handed to `by`, given up by them: theirs no more, its giver told; with no holder left it is gone, its reward given back. */
+	private giveUp(quest:QuestRecord, by:string):void {
+		quest.holders = quest.holders.filter((id) => id !== by);
+		if (quest.holders.length === 0) {
+			this.refund(quest, () => true);
+			this._quests = this._quests.filter((q) => q !== quest);
+		}
+		this.director.pushEvent({ kind: 'QuestEnded', text: (show) => `${show(by)} gave up the quest ${quest.name}.`, knownBy: [quest.giver, by], major: true, remember: true });
+		this.tell({ kind: 'dropped', quest });
+	}
+
 	private tell(event:QuestEvent):void {
 		callEach('onQuest', this._listeners, [event], (entry) => this.director.log(entry));
 	}
@@ -503,11 +547,11 @@ function isQuestRecord(v:unknown):v is QuestRecord {
 
 declare module '../director/ArcDirector.js' {
 	interface ArcDirector<TEntity> {
-		/** {@link QuestsFeature}: `withQuests()`, then `getQuests()!.onQuest((event) => …)` for the HUD. */
-		withQuests():this;
+		/** {@link QuestsFeature}: `withQuests({ refusesGivingUp })`, then `getQuests()!.onQuest((event) => …)` for the HUD. */
+		withQuests(options?:QuestsOptions):this;
 		getQuests():QuestsFeature<TEntity> | undefined;
 	}
 }
-export function withQuests<TEntity>(this:ArcDirector<TEntity>):ArcDirector<TEntity> {
-	return this.configureFeature(QuestsFeature<TEntity>, () => new QuestsFeature<TEntity>());
+export function withQuests<TEntity>(this:ArcDirector<TEntity>, options:QuestsOptions = {}):ArcDirector<TEntity> {
+	return this.configureFeature(QuestsFeature<TEntity>, () => new QuestsFeature<TEntity>(), (feature) => feature.configure(options));
 }

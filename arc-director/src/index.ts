@@ -114,7 +114,7 @@ export { AcquaintanceFeature, type AcquaintanceOptions } from './character/Acqua
 export { FEELINGS, Feeling, feelingsIn, type FeelingMap, type FeelingDef, type FeelingLevels, type Mood } from './character/feeling.js';
 export { RegionsFeature, type RegionShape } from './director/RegionsFeature.js';
 export { RequirementsFeature } from './director/RequirementsFeature.js';
-export { ControlReach, ControlsFeature, CONTROL_VERB_DEFS, STOCK_CONTROL_KINDS, type BlockFailed, type Control, type ControlAction, type ControlKind, type ControlPress, type ControlRow, type ControlsOptions, type ControlUse, type ControlView, type Operated, type Panel, type PanelView } from './world/ControlsFeature.js';
+export { ControlReach, ControlsFeature, CONTROL_VERB_DEFS, SECTION, STOCK_CONTROL_KINDS, STOCK_SPOTS, type BlockFailed, type Control, type ControlAction, type ControlKind, type ControlPress, type ControlRow, type ControlsOptions, type ControlUse, type ControlView, type Operated, type Panel, type PanelView } from './world/ControlsFeature.js';
 export { Automaton, type AutomatonJSON } from './world/Automaton.js';
 export { ThingValues, type ThingValuesJSON } from './world/ThingValues.js';
 export { STOCK_VALUE_TYPES } from './world/value-spec.js';
@@ -122,7 +122,7 @@ export { VerbConstraintsFeature, type VerbConstraint, type VerbConstraints } fro
 export { AsyncWatchesFeature, type AsyncWatchOptions } from './director/AsyncWatchesFeature.js';
 export { SeemsFeature, type SeemsAsk, type SeemsOptions } from './mind/SeemsFeature.js';
 export { DiceFeature, MAX_DICE, MAX_SIDES, parseDice, rollDice, type DiceOptions, type DiceTerm } from './mind/DiceFeature.js';
-export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestRecord } from './character/QuestsFeature.js';
+export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestGivingUp, type QuestRecord, type QuestsOptions } from './character/QuestsFeature.js';
 export { WorldbuildingFeature, WORLDBUILDING_VERB_DEFS, type WorldbuildingJSON, type WorldbuildingOptions } from './world/WorldbuildingFeature.js';
 export { alongPath } from './world/formation.js';
 export { Ground, type GroundNames } from './world/points.js';

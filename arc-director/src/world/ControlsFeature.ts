@@ -3,15 +3,15 @@ import { eachStep, isArc, isCountMap, isOrder, type Arc, type ArcResult, type Co
 import { meet } from '../arc/constraints.js';
 import { joinAnd } from '../arc/validate.js';
 import { argBase, argKind, type ArgSpec, type VerbArgKind, type VerbArgMap, type VerbDef, type VerbRegistry } from '../arc/stock-verbs.js';
-import type { Character } from '../character/Character.js';
+import { Character } from '../character/Character.js';
 import { Gamemaster } from '../character/Gamemaster.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import { TUNE_VERB } from '../character/character-types.js';
 import { showNamingText, writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
-import { goTo, isByCharacter } from '../director/calls.js';
+import { goTo, worksByHand } from '../director/calls.js';
 import { callEach, type RunnerCall } from '../director/director-types.js';
-import { Feature, type PromptPart, type WatchKernels } from '../director/Feature.js';
+import { Feature, type FeatureTick, type PromptPart, type WatchKernels } from '../director/Feature.js';
 import { unitsKernels } from '../collective/who.js';
 import { internalsOf } from '../internals.js';
 import type { JsonValue } from '../json.js';
@@ -21,14 +21,14 @@ import type { MindEvent } from '../mind/mind-types.js';
 import { showArc } from '../mind/prompt.js';
 import type { SeenControl, SeenObject } from '../perception/perception-types.js';
 import type { Transfer } from './world-types.js';
-import { writtenInIDs, writtenInNames } from './ThingValues.js';
+import { screenOnly, writtenInIDs, writtenInNames } from './ThingValues.js';
 import { STOCK_VALUE_TYPES, type ValueSpec, type ValueType } from './value-spec.js';
 import { Automaton, granted } from './Automaton.js';
 import { settleDeal, usedUp } from './deal.js';
 import { bundleText } from './offers.js';
 import { unfitStep } from './writer-bound.js';
 import type { Made } from './worldbuilding-types.js';
-import { getOrAdd, isEqual, mapValues, uniq } from '../utils/collections.js';
+import { getOrAdd, isEqual, mapValues, sortBy, uniq } from '../utils/collections.js';
 import { upperFirst } from '../text.js';
 
 /**
@@ -53,11 +53,13 @@ export interface ControlKind<TEntity = unknown> {
 /** One row of a panel, as its kind's {@link ControlKind.put} is handed it. */
 export interface ControlRow<TEntity = unknown> {
 	control:Control;
-	/** The thing it is on, and its entity where the world finds one. */
-	thing:string;
+	/** The name of the panel it is on. */
+	panel:string;
+	/** The thing it is on, and its entity where the world finds one; none on a screen panel. */
+	thing?:string;
 	body:TEntity | undefined;
-	/** The runner its thing runs arcs on: its own where it is one, else an `Automaton` made for it now. */
-	getRunner():ArcRunner<TEntity>;
+	/** The runner its thing runs arcs on: its own where it is one, else an `Automaton` made for it now; none on a screen panel. */
+	getRunner():ArcRunner<TEntity> | undefined;
 }
 
 /** One press of a row, as its kind's {@link ControlKind.press} is handed it. */
@@ -98,8 +100,8 @@ function namesWord(arc:Arc, verbs:VerbRegistry, word:string):boolean {
  */
 function standLaw<TEntity>({ control, thing, getRunner }:ControlRow<TEntity>):Made {
 	const runner = getRunner();
-	if (!(runner instanceof Automaton)) {
-		return { ok: false, reason: (name) => `law stands only on a thing, not on ${name(thing)}: watch ${name(thing)} with a law of your own` };
+	if (!(runner instanceof Automaton) || thing === undefined) {
+		return { ok: false, reason: (name) => (thing === undefined ? 'law stands only on a thing' : `law stands only on a thing, not on ${name(thing)}: watch ${name(thing)} with a law of your own`) };
 	}
 	const watch = String(control.args?.watch ?? '');
 	const arc = control.arc ?? [];
@@ -125,7 +127,7 @@ export interface Control extends ValueSpec<JsonValue> {
 	kind:string;
 	/** What it is used by, and the name of the value it sets; none: it is only shown. */
 	name?:string;
-	/** The steps its thing runs when it is used: `me` is the thing, `user` who used it, `target` what it was aimed at. */
+	/** The steps its thing runs when it is used: `me` is the thing, `user` who used it, `target` what it was aimed at. On a screen panel, whoever presses it does them, `me` and `user` alike. Like every granted step, a block's `operate` works a thing from where its runner is. */
 	arc?:Arc;
 	/** The game's own action it does when used, by name ({@link ControlsOptions.actions}), in place of a block. */
 	does?:string;
@@ -133,16 +135,34 @@ export interface Control extends ValueSpec<JsonValue> {
 	uses?:CountMap;
 	/** What its kind takes of its own, as written: a label's `{ text: 'Open' }`. */
 	args?:{ readonly [arg:string]:JsonValue };
+	/** A section's own rows, shown under its title, its `name` ({@link SECTION}). */
+	rows?:readonly Control[];
 }
 
-/** Rows shown together on a thing: its controls. */
+/** The row that holds rows, under its title: `section(Sound) { slider(music) }`, in either block. */
+export const SECTION = 'section';
+
+/** The spots of every screen, where a screen panel stands ({@link Panel.at}): a game adds its own ({@link ControlsOptions.spots}). */
+export const STOCK_SPOTS:readonly string[] = ['top_left', 'top_center', 'top_right', 'middle_left', 'center', 'middle_right', 'bottom_left', 'bottom_center', 'bottom_right'];
+
+/**
+ * Rows shown together: on a thing (its controls), at a spot of the screen, or both: a thing's panel put up under a name
+ * of its own and shown on the screen too. A screen panel on no thing keeps its rows' values under its name, and its
+ * blocks run as its presser's own steps.
+ */
 export interface Panel {
-	/** What it goes by; a thing's own goes by the thing's id. */
+	/** What it goes by; a thing's own goes by the thing's id. A screen panel's is required. */
 	name?:string;
-	/** The thing it is on: whose values its rows set, and from where they are used. */
-	on:string;
+	/** The thing it is on: whose values its rows set, and from where they are used. None: a screen panel. */
+	on?:string;
+	/** The spot of the screen it stands at ({@link STOCK_SPOTS}), where it is on the screen ({@link ControlsFeature.getScreen}). */
+	at?:string;
+	/** The one whose screen shows it, by id; none: everyone's. */
+	for?:string;
+	/** A watch, as its writer sees the world: once it holds, the panel comes off. */
+	staysUntil?:string;
 	rows:readonly Control[];
-	/** Who added it, by id: a mind's `add_control` records its writer, a game may give one. A guard's case tells it. */
+	/** Who added it, by id: a mind's `add_control` or `add_ui` records its writer, a game may give one. A guard's case tells it. */
 	writer?:string;
 }
 
@@ -160,8 +180,10 @@ export enum ControlReach {
 
 /** One use of a control, as the game's own action for it is told. */
 export interface ControlUse<TEntity = unknown> {
-	/** The thing the control is on, and its entity where the world finds one. */
-	thing:string;
+	/** The name of the panel the control is on. */
+	panel:string;
+	/** The thing the control is on, and its entity where the world finds one; none on a screen panel. */
+	thing?:string;
 	body:TEntity | undefined;
 	control:string;
 	/** Who used it, by id. */
@@ -192,11 +214,13 @@ export interface ControlsOptions<TEntity = unknown> {
 	/**
 	 * Why `use` may not be made, in the game's own words (`the vault opens only at night`); nothing, or any falsy answer,
 	 * lets it be. Asked before every setting and press of a control, whoever makes it: a mind's `operate` before it walks
-	 * there, the game's `use` and `press`. Never asked as a control is let go, a law row fires or a value is tuned. `name`
-	 * is the reader's name for an id: call it for each character or thing the words name, so each mind reads its own name
-	 * for it (`(use, name) => \`${name(use.thing)} is cold\``).
+	 * there, the game's `use` and `press`, on a thing's panel or the screen's. Never asked as a control is let go, a law
+	 * row fires or a value is tuned. `name` is the reader's name for an id: call it for each character or thing the words
+	 * name, so each mind reads its own name for it (`(use, name) => \`${name(use.by)} is too weak\``).
 	 */
 	refusesUse?:(use:ControlUse<TEntity>, name:NameOf)=>string | undefined;
+	/** Spots of the game's own a screen panel may stand at, after the stock ones ({@link STOCK_SPOTS}): `sidebar`. */
+	spots?:readonly string[];
 }
 
 /** One row of a panel as it stands now, for the game to draw: its value, in words, what it may be, and whether it can be set. */
@@ -210,26 +234,30 @@ export interface ControlView {
 	spec?:ValueSpec;
 	/** Whether its value is shown and never set: a gauge. */
 	isReadOnly?:boolean;
+	/** A section's rows, as they stand now. */
+	rows?:readonly ControlView[];
 }
 
-/** A panel as it stands now ({@link ControlsFeature.getView}). */
+/** A panel as it stands now ({@link ControlsFeature.getView}, {@link ControlsFeature.getScreen}). */
 export interface PanelView {
 	panel:Panel;
 	rows:readonly ControlView[];
 }
 
-/** What `onOperated` hears: `who` set a value of `thing` to `value`, or pressed one of its controls. */
+/** What `onOperated` hears: `who` set a value of `panel` (on `thing`, none on the screen) to `value`, or pressed one of its controls. */
 export interface Operated {
 	who:string;
-	thing:string;
+	panel:string;
+	thing?:string;
 	control:string;
 	value?:JsonValue;
 }
 
-/** What `onBlockFailed` hears: the block of `thing`'s `control`, set going by `who`'s press, failed after the press. */
+/** What `onBlockFailed` hears: the block of `control` on `panel` (on `thing`, none on the screen), set going by `who`'s press, failed after the press. */
 export interface BlockFailed {
 	who:string;
-	thing:string;
+	panel:string;
+	thing?:string;
 	control:string;
 	/** How it failed: the step's verb, and why. */
 	result:ArcResult;
@@ -261,10 +289,51 @@ function withDoes(args:VerbArgMap, actions:readonly string[]):VerbArgMap {
 	return { ...rest, ...actions.length > 0 ? { does: { kind: 'string?', names: actions } } : {}, [block]: typeof arc === 'string' ? 'arc?' : { ...arc!, kind: 'arc?' } };
 }
 
-/** `add_control`'s block as `kinds` make it: a row of each, its parts. */
+/** A panel's block as `kinds` make it: a row of each, and a section holding them, its parts. */
 function controlBlock<TEntity>(kinds:{ readonly [kind:string]:ControlKind<TEntity> }, typeOf:(type:string)=>ValueType | undefined, actions:readonly string[] = []):ArgSpec {
-	return { kind: 'arc', parts: mapValues(kinds, (kind) => rowVerbOf(kind, typeOf, actions)) };
+	const rows = mapValues(kinds, (kind) => rowVerbOf(kind, typeOf, actions));
+	return { kind: 'arc', parts: { ...rows, [SECTION]: { args: { name: 'string', arc: { kind: 'arc', directSubverbs: Object.keys(rows) } }, help: 'a titled section of rows' } } };
 }
+
+/** The kinds of `kinds` a screen panel may hold: those that stand on no thing (not a law). */
+function screenKinds<TEntity>(kinds:{ readonly [kind:string]:ControlKind<TEntity> }):{ [kind:string]:ControlKind<TEntity> } {
+	const onScreen = (kind:ControlKind<TEntity>):ControlKind<TEntity> => (kind === STOCK_CONTROL_KINDS.button ? { ...kind, help: SCREEN_BUTTON } : kind);
+	return Object.fromEntries(Object.entries(kinds).filter(([, kind]) => !kind.put).map(([name, kind]) => [name, onScreen(kind)]));
+}
+
+/** `add_ui`, at one of `spots`, its block's rows of `kinds`; with no block it moves the panel of its name. */
+function addUIDef<TEntity>(kinds:{ readonly [kind:string]:ControlKind<TEntity> }, typeOf:(type:string)=>ValueType | undefined, actions:readonly string[], spots:readonly string[]):VerbDef {
+	return {
+		args: { name: 'string', at: { kind: 'string', names: spots }, for: 'id?', stays_until: 'watch?', arc: { ...controlBlock(screenKinds(kinds), typeOf, actions), kind: 'arc?' } },
+		help: 'puts a panel of rows on someone\'s screen; again with its name replaces it',
+		channels: Channel.None,
+		impact: 0,
+	};
+}
+
+/** `rows`, each section's own in its place. */
+function flatRows(rows:readonly Control[]):Control[] {
+	return rows.flatMap((row) => (row.kind === SECTION ? flatRows(row.rows ?? []) : [row]));
+}
+
+/** Whom `panel`'s rows' values are kept on: its thing, or a screen panel's own name. */
+function holderOf(panel:Panel):string {
+	return panel.on ?? panel.name!;
+}
+
+/** `panel`'s thing, as a use or a row names it: none on a screen panel. */
+function thingOf(panel:Panel):{ thing?:string } {
+	return panel.on === undefined ? {} : { thing: panel.on };
+}
+
+/** The word for the screen itself, which no panel takes as its name. */
+const SCREEN = 'screen';
+
+/** How a screen panel is written, as the Screen paragraph shows it. */
+const SCREEN_EXAMPLE = 'add_ui(Timer, at=top_center, for=Player) {\n\tlabel("The gate shuts at dusk.")\n\tbutton(Hurry) {\n\t\tsay("Run for the gate!")\n\t}\n}';
+
+/** Who does a screen button's block, as its help and the Screen paragraph say it. */
+const SCREEN_BUTTON = 'whoever presses a screen button does its block themselves';
 
 /** How a law row is written, as the Controls section shows it. */
 const LAW_EXAMPLE = 'add_control(ThingA) {\n\tlaw(isNear(me, PersonA), name=Alarm) {\n\t\tsay("Who goes there?")\n\t}\n}';
@@ -288,10 +357,13 @@ const USES_EXAMPLE = 'add_control(ThingA) {\n\tbutton(Send, uses={"ItemA":1}) {\
 /** A signal that never aborts: a check of an order, which nothing stops. */
 const NEVER = new AbortController().signal;
 
-/** The control verbs (`withControls`): putting controls on a thing and taking them off, and using them. */
+/** The stock value types, by name. */
+const stockType = (type:string):ValueType | undefined => STOCK_VALUE_TYPES[type as keyof typeof STOCK_VALUE_TYPES] as ValueType | undefined;
+
+/** The control verbs (`withControls`): putting controls on a thing and panels on the screen, taking them off, and using them. */
 export const CONTROL_VERB_DEFS = {
 	add_control: {
-		args: { thing: 'id', arc: controlBlock(STOCK_CONTROL_KINDS, (type) => STOCK_VALUE_TYPES[type as keyof typeof STOCK_VALUE_TYPES] as ValueType | undefined) },
+		args: { thing: 'id', arc: controlBlock(STOCK_CONTROL_KINDS, stockType) },
 		help: 'puts controls on a thing, used by whoever is in it or beside it; only its rows go in its block, any other step after it: add_control(ThingA) { slider(heat, min=0, max=10) ; button(Stoke) { say("The fire roars.") } }; again on the same thing replaces them',
 		channels: Channel.None,
 		impact: 0,
@@ -303,6 +375,8 @@ export const CONTROL_VERB_DEFS = {
 		impact: 0.2,
 		seen: 'working {thing}',
 	},
+	add_ui: addUIDef(STOCK_CONTROL_KINDS, stockType, [], STOCK_SPOTS),
+	remove_ui: { args: { name: 'string' }, help: 'takes a panel off the screen', channels: Channel.None, impact: 0 },
 } as const satisfies { [verb:string]:VerbDef };
 
 /** The kind `spec` declares an arg as. */
@@ -324,10 +398,20 @@ function kindOf(spec:VerbArgKind | ArgSpec):VerbArgKind {
  * performers' own, under their kits, checked as the press is made. One that `does` the game's own action calls it,
  * with no step run. A law row keeps its block as its thing's law while it stands. Who writes a block is held to what
  * could be done there: a gamemaster to nothing, anyone else to what some character could do itself, or on a character
- * to what it can. A press uses up what its row `uses`, from what the thing holds first, then from its presser. Sight tells of a thing's controls with what each reads now, and `onOperated` hears every use.
+ * to what it can. A step granted its runner (a block's, an item's effect) works a thing's controls from where it is, as a
+ * `tune(…, on=)` sets its values; a mind's own `operate` goes there first. A press uses up what its row `uses`, from what
+ * the thing holds first, then from its presser. Sight tells of a thing's controls with what each reads now, and
+ * `onOperated` hears every use.
+ * Panels stand on the screen too, at a spot (`add_ui`, or `addPanel` with `at`), for one viewer or everyone, until a
+ * watch holds: the game draws them from {@link getScreen}, and a mind with `add_ui` reads which are up.
  */
 export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
+	/** Its tick hook, which takes screen panels down, runs after the library's others. */
+	public override readonly order = 99;
 	private readonly _kinds = new Map<string, ControlKind<TEntity>>(Object.entries(STOCK_CONTROL_KINDS) as [string, ControlKind<TEntity>][]);
+	private readonly _spots = new Set<string>(STOCK_SPOTS);
+	/** The blocks being done in place now (a screen button's, a character's own), each by panel, control and who does it. */
+	private readonly _doing = new Set<string>();
 	private readonly _actions = new Map<string, ControlAction<TEntity>>();
 	private readonly _panels = new Map<string, Panel>();
 	/** The names of the panels on each thing, by its id. */
@@ -341,21 +425,28 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _reach:(thing:string, user:string)=>ControlReach = (thing) => (this.director.character(thing) ? ControlReach.Self : ControlReach.Beside);
 	private _refusesUse:(use:ControlUse<TEntity>, name:NameOf)=>string | undefined = () => undefined;
 
-	/** Adds the game's own `kinds` and `actions` beside those it has, one of the same name replacing it; each kind is a row of `add_control`'s block. */
-	public configure({ kinds = {}, actions = {}, reach, refusesUse }:ControlsOptions<TEntity>):this {
+	/**
+	 * Adds the game's own `kinds`, `actions` and `spots` beside those it has, one of the same name replacing it; each kind
+	 * is a row of `add_control`'s block, and of `add_ui`'s where it stands on no thing.
+	 */
+	public configure({ kinds = {}, actions = {}, reach, refusesUse, spots = [] }:ControlsOptions<TEntity>):this {
 		for (const [name, kind] of Object.entries(kinds)) {
 			this._kinds.set(name, kind);
 		}
 		for (const [name, action] of Object.entries(actions)) {
 			this._actions.set(name, action);
 		}
+		spots.forEach((spot) => this._spots.add(spot));
 		this._reach = reach ?? this._reach;
 		this._refusesUse = refusesUse ?? this._refusesUse;
 		if (this.attached) {
-			// What the game narrowed add_control to (`constrain`) holds for its new block too.
-			const { args: { arc: { kind, parts, ...narrowed } }, whenInside } = this.director.verbs.get('add_control')!;
-			const def = this.addControlDef();
-			this.director.withVerbs((v) => v.redefine('add_control', { ...def, whenInside, args: { ...def.args, arc: meet(def.args!.arc as ArgSpec, narrowed) } }));
+			// What the game narrowed a verb to (`constrain`) holds for its new block too.
+			const redefine = (verb:string, def:VerbDef):void => {
+				const { args: { arc: { kind, parts, ...narrowed } }, whenInside } = this.director.verbs.get(verb)!;
+				this.director.withVerbs((v) => v.redefine(verb, { ...def, whenInside, args: { ...def.args, arc: meet(def.args!.arc as ArgSpec, narrowed) } }));
+			};
+			redefine('add_control', this.addControlDef());
+			redefine('add_ui', this.addUIDef());
 		}
 		return this;
 	}
@@ -366,7 +457,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	 */
 	public getUsedItems(body:TEntity):readonly string[] {
 		const world = this.director.world;
-		return uniq([...this._panels.values()].filter((panel) => world?.find(panel.on) === body).flatMap((panel) => panel.rows.flatMap((row) => Object.keys(row.uses ?? {}))));
+		return uniq([...this._panels.values()].filter((panel) => panel.on !== undefined && world?.find(panel.on) === body).flatMap((panel) => flatRows(panel.rows).flatMap((row) => Object.keys(row.uses ?? {}))));
 	}
 
 	/** The panel called `name` (a thing's own by the thing's id); none where there is none. */
@@ -375,19 +466,30 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * Puts `panel` up in place of one of its name: the game's own controls. Throws for a kind or an action the director has
-	 * not, and for a value its thing has already.
+	 * Puts `panel` up in place of one of its name: the game's own controls on a thing, or its own panel on the screen.
+	 * Throws for a panel on neither, a `staysUntil` no one reads (no `writer`, no `for`), a kind or an action the director
+	 * has not, a kind that stands on a thing on the screen, and a value its thing has already.
 	 */
 	public addPanel(panel:Panel):this {
-		for (const row of panel.rows) {
+		const name = panel.name ?? panel.on;
+		if (name === undefined || (panel.on === undefined && panel.at === undefined)) {
+			throw new Error('ArcDirector: a panel goes on a thing (on) or at a spot of the screen (name and at)');
+		}
+		if (panel.staysUntil !== undefined && panel.writer === undefined && panel.for === undefined) {
+			throw new Error(`ArcDirector: panel '${name}': staysUntil needs a writer or a for, as whom it is read`);
+		}
+		for (const row of flatRows(panel.rows)) {
 			if (!this._kinds.has(row.kind)) {
 				throw new Error(`ArcDirector: no control kind '${row.kind}' (withControls)`);
 			}
 			if (row.does !== undefined && !this._actions.has(row.does)) {
 				throw new Error(`ArcDirector: no control action '${row.does}' (withControls)`);
 			}
+			if (panel.on === undefined && this._kinds.get(row.kind)!.put) {
+				throw new Error(`ArcDirector: a ${row.kind} row stands only on a thing, not on the screen`);
+			}
 		}
-		const made = this.put(panel.name ?? panel.on, panel);
+		const made = this.put(name, panel);
 		if (!made.ok) {
 			throw new Error(`ArcDirector: ${showNamingText(made.reason ?? 'refused')}`);
 		}
@@ -406,6 +508,11 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return panel && { panel, rows: panel.rows.map((row) => this.viewOf(panel, row, viewer)) };
 	}
 
+	/** The panels on `viewer`'s screen as they stand now, in the order they were first put up, worded as its mind names whom they name: for the game to draw at their spots. */
+	public getScreen(viewer:string):PanelView[] {
+		return [...this._panels.values()].filter((panel) => panel.at !== undefined && (panel.for === undefined || panel.for === viewer)).map((panel) => this.getView(panel.name!, viewer)!);
+	}
+
 	/**
 	 * Control `control` of panel `panel` set to `value` by the game's own hand, as `by` did: read as its value takes it, the
 	 * game's action for it done first where it has one, else refused with why ({@link handRefusal}). A value it holds
@@ -417,9 +524,9 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (!this.holdsOf(row)) {
 			throw new Error(`ArcDirector: control '${control}' of '${panel}' sets no value`);
 		}
-		const read = this.director.values.read(on.on, control, value);
+		const read = this.director.values.read(holderOf(on), control, value);
 		if (read === undefined) {
-			return { ok: false, reason: `${control} takes ${this.director.values.getTakes(on.on, control)}` };
+			return { ok: false, reason: `${control} takes ${this.director.values.getTakes(holderOf(on), control)}` };
 		}
 		const refused = this.handRefusal(this.useOf(on, control, by, read));
 		return refused ? { ok: false, reason: refused } : this.apply(on, row, read, by);
@@ -446,7 +553,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return;
 		}
 		const values = this.director.values;
-		const spec = values.getSpec(on.on, control);
+		const spec = values.getSpec(holderOf(on), control);
 		const type = spec?.type === undefined ? undefined : values.getType(spec.type);
 		if (spec && type) {
 			this.apply(on, row, spec.start ?? type.rest(spec), by);
@@ -467,7 +574,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/** `user`, `target` and `units`, as a control's block reads who used it, what it was aimed at and those its thing holds. */
 	public override isKnown(name:string):boolean {
-		return name === USER || name === TARGET || name === UNITS;
+		return name === USER || name === TARGET || name === UNITS || this._panels.get(name)?.at !== undefined;
 	}
 
 	/** A thing at work orders who set it going (`Automaton.user`) and those it holds (a carriage, the horses in its harness). */
@@ -477,7 +584,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/** The things `maker` put controls on. */
 	public override getMadeBy(maker:string):readonly string[] {
-		return [...this._panels.values()].filter((panel) => panel.writer === maker).map((panel) => panel.on);
+		return [...this._panels.values()].flatMap((panel) => (panel.writer === maker && panel.on !== undefined ? [panel.on] : []));
 	}
 
 	/** Who added `id`'s controls, where a mind's `add_control` or the game says. */
@@ -490,8 +597,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	public override refuses(call:RunnerCall<TEntity>):ArcResult | undefined {
 		const name = call.verb === 'unlaw' ? String(call.args.name ?? '') : undefined;
 		const { runners } = internalsOf(this.director);
-		const panel = name === undefined ? undefined : [...this._panels.values()].find((one) => runners.rows.get(one.on)?.runner.laws.some((law) => law.name === name));
-		return panel && { status: 'failed', verb: call.verb, reason: (show) => `${name} is ${show(panel.on)}'s own law: remove_control(${show(panel.on)}), or add_control(${show(panel.on)}) again without it` };
+		const panel = name === undefined ? undefined : [...this._panels.values()].find((one) => one.on !== undefined && runners.rows.get(one.on)?.runner.laws.some((law) => law.name === name));
+		return panel && { status: 'failed', verb: call.verb, reason: (show) => `${name} is ${show(panel.on!)}'s own law: remove_control(${show(panel.on!)}), or add_control(${show(panel.on!)}) again without it` };
 	}
 
 	/** A thing at work reads those it holds as `units`: whom `command(units) { … }` orders. */
@@ -505,6 +612,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			v.add('add_control', { ...this.addControlDef(), handler: (call) => this.addBy(call) });
 			v.add('remove_control', { ...CONTROL_VERB_DEFS.remove_control, handler: (call) => this.removeBy(call) });
 			v.add('operate', { ...CONTROL_VERB_DEFS.operate, handler: (call) => this.operate(call) });
+			v.add('add_ui', { ...this.addUIDef(), handler: (call) => this.addUIBy(call) });
+			v.add('remove_ui', { ...CONTROL_VERB_DEFS.remove_ui, handler: (call) => this.removeUIBy(call) });
 		});
 	}
 
@@ -513,17 +622,41 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return { ...CONTROL_VERB_DEFS.add_control, args: { ...CONTROL_VERB_DEFS.add_control.args, arc: controlBlock(Object.fromEntries(this._kinds), (type) => this.director.values.getType(type), [...this._actions.keys()]) } };
 	}
 
+	/** `add_ui`, at a spot this has, its block holding a row of each kind this has that stands on no thing. */
+	private addUIDef():VerbDef {
+		return addUIDef(Object.fromEntries(this._kinds), (type) => this.director.values.getType(type), [...this._actions.keys()], [...this._spots]);
+	}
+
 	/**
-	 * How to put controls on a thing and use them, with an example, to a mind whose kit has `add_control`: a verb only in
-	 * the schema goes unseen. The game's own kinds are named after it, then the game's actions a button may do, with a
-	 * button doing the first; then a row of the game's own with a block, how a block orders who pressed it, and a law row,
-	 * each with an example of its own; and a button's `uses=`, with one too.
+	 * How to put controls on a thing and panels on the screen, to a mind whose kit has `add_control` or `add_ui`: a verb
+	 * only in the schema goes unseen. Each in a paragraph of its own ({@link controlsPart}, {@link screenPart}).
 	 */
 	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		const verbs = mind.owner.activeVerbs();
-		if (!verbs.has('add_control')) {
-			return undefined;
-		}
+		const shown = (text:string):string => showArc(text, this.director.verbs, mind.arcFormat);
+		const parts = [verbs.has('add_control') ? this.controlsPart(verbs, shown) : '', verbs.has('add_ui') ? this.screenPart(shown) : ''].filter(Boolean);
+		return parts.length === 0 ? undefined : { section: parts.join('\n') };
+	}
+
+	/**
+	 * Which spots panels stand at, how a panel is put up, replaced, taken off and moved, with an example; then which are
+	 * up, each at its spot with its rows by name (never as Arc, which a mind would copy back).
+	 */
+	private screenPart(shown:(text:string)=>string):string {
+		const up = [...this._panels.values()].filter((panel) => panel.at !== undefined).map((panel) => {
+			// A row goes by its name alone: a kind shown as a name would be written back as one.
+			const rows = flatRows(panel.rows).flatMap((row) => row.name ?? []);
+			return `${panel.name} at ${panel.at}${rows.length === 0 ? '' : ` (${rows.join(', ')})`}`;
+		});
+		return `Screen: add_ui(name, at=spot, for=who) puts a panel of rows on someone's screen; its block holds rows as add_control's does; ${SCREEN_BUTTON}; operate(ThingA, Stoke) in its block works ThingA from afar. Spots: ${[...this._spots].join(', ')}; panels at one spot stack in the order added. add_ui again with a panel's name replaces it; remove_ui(name) takes it off. A section(name) { rows } in a panel's block groups rows under its title. add_ui with a panel's name and no block moves it, its rows kept.\n${shown(SCREEN_EXAMPLE)}${up.length === 0 ? '' : `\nPanels up: ${up.join('; ')}`}`;
+	}
+
+	/**
+	 * How to put controls on a thing and use them, with an example. The game's own kinds are named after it, then the
+	 * game's actions a button may do, with a button doing the first; then a row of the game's own with a block, how a block
+	 * orders who pressed it, and a law row, each with an example of its own; and a button's `uses=`, with one too.
+	 */
+	private controlsPart(verbs:VerbRegistry, shown:(text:string)=>string):string {
 		const set = verbs.has(TUNE_VERB) ? 'tune(heat, on=ThingA, to=7)' : 'operate(ThingA, heat, to=7)';
 		const first = [...this._actions.keys()][0];
 		const doer = first === undefined ? undefined : upperFirst(first.split('_')[0]);
@@ -532,12 +665,11 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const others = own.length === 0 ? '' : ` Other rows: ${own.join(', ')}.`;
 		const actions = [...this._actions].map(([name, action]) => `${name} (${action.help})`);
 		const does = doer === undefined ? '' : ` A button can do one of these in place of a block, with does=: ${actions.join(', ')}. A button that does one has no block, as ${doer} below.`;
-		const shown = (text:string):string => showArc(text, this.director.verbs, mind.arcFormat);
 		const uses = this.director.world?.transfers ? `\nA button may use items up: uses={"ItemA":1} is what each press uses up, out of what the thing holds, else out of what its presser carries.\n${shown(USES_EXAMPLE)}` : '';
 		const blocked = [...this._kinds].find(([name, kind]) => !Object.hasOwn(STOCK_CONTROL_KINDS, name) && Object.values(kind.args ?? {}).some((arg) => argBase(kindOf(arg)) === 'arc'))?.[0];
 		const ownBlock = blocked === undefined ? '' : `\nA row of the game's own with a block runs it when used:\n${shown(`add_control(ThingA) {\n\t${blocked}(Open) {\n\t\tsay("It opens.")\n\t}\n}`)}`;
 		const orders = this.director.verbs.has('command') ? this.ordersPart(shown) : '';
-		return { section: `Controls: add_control puts sliders and buttons on a thing for whoever is in it or beside it; the thing runs a button's block; user is who pressed it. Only rows go in add_control's block; say or do anything else after it. Set a slider from anywhere with ${set}, press a button with operate(ThingA, Stoke); watches read a slider as ThingA.heat.${others} On a character, controls are its own abilities: only it uses them, with operate(me, Heal); target in its block is whom it is aimed at.${does}\n${shown(example)}${uses}${ownBlock}${orders}\nA law row is the thing's own law while it stands: when its watch comes true, the thing runs its block.\n${shown(LAW_EXAMPLE)}` };
+		return `Controls: add_control puts sliders and buttons on a thing for whoever is in it or beside it; the thing runs a button's block; user is who pressed it. Only rows go in add_control's block; say or do anything else after it. Set a slider from anywhere with ${set}, press a button with operate(ThingA, Stoke); watches read a slider as ThingA.heat.${others} On a character, controls are its own abilities: only it uses them, with operate(me, Heal); target in its block is whom it is aimed at.${does}\n${shown(example)}${uses}${ownBlock}${orders}\nA law row is the thing's own law while it stands: when its watch comes true, the thing runs its block.\n${shown(LAW_EXAMPLE)}`;
 	}
 
 	/**
@@ -568,9 +700,9 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 				return o;
 			}
 			const panels = [...this._onThing.get(o.id) ?? []].map((name) => this._panels.get(name)!);
-			const controls = panels.flatMap((panel) => panel.rows.flatMap((row) => this.seenControl(panel, row, selfID) ?? []));
+			const controls = panels.flatMap((panel) => flatRows(panel.rows).flatMap((row) => this.seenControl(panel, row, selfID) ?? []));
 			// What its presses use up comes first out of what it holds, so that is told too.
-			const used = uniq(panels.flatMap((panel) => panel.rows.flatMap((row) => Object.keys(row.uses ?? {}))));
+			const used = uniq(panels.flatMap((panel) => flatRows(panel.rows).flatMap((row) => Object.keys(row.uses ?? {}))));
 			const inventory = this.director.getInventory();
 			const holds = used.length === 0 ? undefined : bundleText(Object.fromEntries(used.map((item) => [item, inventory?.countOf(o.id, item) ?? 0])));
 			return controls.length === 0 ? o : { ...o, controls, ...holds === undefined ? {} : { holds } };
@@ -590,16 +722,19 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return { name: row.name, ...row.uses ? { takes: `uses ${bundleText(row.uses)}` } : {} };
 		}
 		const values = this.director.values;
-		const takes = values.isSettable(panel.on, row.name) ? values.getTakes(panel.on, row.name) : 'read only';
-		return { name: row.name, value: values.show(panel.on, row.name, viewer), takes };
+		const takes = values.isSettable(holderOf(panel), row.name) ? values.getTakes(holderOf(panel), row.name) : 'read only';
+		return { name: row.name, value: values.show(holderOf(panel), row.name, viewer), takes };
 	}
 
 	/** `row` of `panel` as it stands now, worded for `viewer`. */
 	private viewOf(panel:Panel, row:Control, viewer:string | undefined):ControlView {
 		const values = this.director.values;
+		if (row.kind === SECTION) {
+			return { control: row, rows: (row.rows ?? []).map((one) => this.viewOf(panel, one, viewer)) };
+		}
 		if (row.name !== undefined && this.holdsOf(row)) {
-			const spec = values.getSpec(panel.on, row.name);
-			return { control: row, value: values.get(panel.on, row.name), shown: values.show(panel.on, row.name, viewer), ...spec ? { spec } : {}, isReadOnly: !values.isSettable(panel.on, row.name) };
+			const spec = values.getSpec(holderOf(panel), row.name);
+			return { control: row, value: values.get(holderOf(panel), row.name), shown: values.show(holderOf(panel), row.name, viewer), ...spec ? { spec } : {}, isReadOnly: !values.isSettable(holderOf(panel), row.name) };
 		}
 		const text = Object.entries(this._kinds.get(row.kind)?.args ?? {}).find(([key, arg]) => argBase(kindOf(arg)) === 'text' && typeof row.args?.[key] === 'string');
 		const shown = text && String(row.args![text[0]]);
@@ -619,7 +754,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** Panel `panel` and its row `control`; throws where there is none. */
 	private rowOf(panel:string, control:string):[Panel, Control] {
 		const on = this._panels.get(panel);
-		const row = on?.rows.find((one) => one.name === control);
+		const row = on && flatRows(on.rows).find((one) => one.name === control);
 		if (!on || !row) {
 			throw new Error(`ArcDirector: no control '${control}' on panel '${panel}'`);
 		}
@@ -638,20 +773,78 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return { status: 'failed', verb, reason: (name) => `there is no ${name(thing)}` };
 		}
 		// A granted add_control (an item's effect, a thing's block) was held to its writer as that was written: its runner is no writer.
-		const unfit = call.isGranted ? undefined : unfitStep(this.director, rows.flatMap((row) => (row.arc ? [row.arc] : [])), internalsOf(this.director).runners.rows.get(thing)?.runner ?? Automaton, call.runner, thing);
+		const unfit = call.isGranted ? undefined : unfitStep(this.director, flatRows(rows).flatMap((row) => (row.arc ? [row.arc] : [])), internalsOf(this.director).runners.rows.get(thing)?.runner ?? Automaton, call.runner, thing);
 		if (unfit) {
 			return { status: 'failed', verb, reason: unfit };
 		}
 		return this.reportChange(call, () => this.putAdded(thing, { on: thing, rows, writer: call.runner.id }), { act: `put controls on ${thing}`, sets: `controls ${thing}` });
 	}
 
+	/** `call`'s panel on the screen, read from its block; with none, the panel of its name moved to its spot, rows kept. */
+	private addUIBy(call:RunnerCall<TEntity>):ArcResult {
+		const { verb, runner } = call;
+		const name = String(call.args.name);
+		const at = String(call.args.at);
+		const was = this._panels.get(name);
+		const forWho = call.args.for === 'me' ? runner.id : call.args.for ? String(call.args.for) : undefined;
+		if (forWho !== undefined && this.director.world && this.director.world.find(forWho) === undefined) {
+			return { status: 'failed', verb, reason: (show) => `there is no ${show(forWho)}` };
+		}
+		const lasts = {
+			...forWho === undefined ? {} : { for: forWho },
+			...call.args.stays_until ? { staysUntil: String(call.args.stays_until) } : {},
+		};
+		if (!isArc(call.args.arc)) {
+			return was?.at === undefined
+				? { status: 'failed', verb, reason: `there is no panel ${name}: give its rows in a block` }
+				: this.reportChange(call, () => this.putAdded(name, { ...was, at, ...lasts }), { act: `moved panel ${name} to ${at}`, sets: `ui ${name} at` });
+		}
+		if (name === SCREEN || (was && was.at === undefined) || this.director.world?.find(name) !== undefined) {
+			return { status: 'failed', verb, reason: (show) => `${show(name)} is taken: give the panel a name of its own` };
+		}
+		const rows = this.rowsOf(call.args.arc, runner.id);
+		if (typeof rows === 'string') {
+			return { status: 'failed', verb, reason: rows };
+		}
+		// Its blocks are done by whoever presses them, as an item's effects by its holder.
+		const unfit = call.isGranted ? undefined : unfitStep(this.director, flatRows(rows).flatMap((row) => (row.arc ? [row.arc] : [])), Character, runner, name);
+		return unfit
+			? { status: 'failed', verb, reason: unfit }
+			: this.reportChange(call, () => this.putAdded(name, { name, at, ...lasts, rows, writer: runner.id }), { act: `put panel ${name} on the screen`, sets: `ui ${name}` });
+	}
+
+	/** `call`'s taking of a panel off the screen. */
+	private removeUIBy(call:RunnerCall<TEntity>):ArcResult {
+		const name = String(call.args.name);
+		if (this._panels.get(name)?.at === undefined) {
+			return { status: 'failed', verb: call.verb, reason: `there is no panel ${name}` };
+		}
+		return this.reportChange(call, () => this.putAdded(name, undefined), { act: `took panel ${name} off the screen`, sets: `ui ${name}` });
+	}
+
 	/**
-	 * The rows `arc` holds, each of one of its kinds as its block reads it, what `writer` wrote in prose kept in ids; else
-	 * what is wrong with one.
+	 * The rows `arc` holds, each of one of its kinds as its block reads it, a section with its own, what `writer` wrote in
+	 * prose kept in ids; else what is wrong with one.
 	 */
 	private rowsOf(arc:Arc, writer:string):Control[] | string {
+		const rows = this.readRows(arc, writer);
+		const names = typeof rows === 'string' ? [] : flatRows(rows).flatMap((row) => row.name ?? []);
+		const twice = names.find((name, i) => names.indexOf(name) !== i);
+		return twice === undefined ? rows : `two controls called ${twice}: give each its own name`;
+	}
+
+	/** The rows `arc` holds, as {@link rowsOf} reads them, names not yet compared. */
+	private readRows(arc:Arc, writer:string):Control[] | string {
 		const rows:Control[] = [];
 		for (const { verb, args } of arc) {
+			if (verb === SECTION) {
+				const inner = this.readRows(isArc(args.arc) ? args.arc : [], writer);
+				if (typeof inner === 'string') {
+					return inner;
+				}
+				rows.push({ kind: SECTION, name: String(args.name), rows: inner });
+				continue;
+			}
 			const kind = this._kinds.get(verb)!;
 			const type = kind.holds === undefined ? undefined : this.director.values.getType(kind.holds);
 			const prose = (key:string, value:unknown):unknown => (typeof value === 'string' && (argBase(kindOf(kind.args?.[key] ?? 'string')) === 'text' || (key === 'start' && type?.isProse)) ? writtenInIDs(this.director, value, writer) : value);
@@ -675,9 +868,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			}
 			rows.push(row);
 		}
-		const names = rows.flatMap((row) => row.name ?? []);
-		const twice = names.find((name, i) => names.indexOf(name) !== i);
-		return twice === undefined ? rows : `two controls called ${twice}: give each its own name`;
+		return rows;
 	}
 
 	/** `uses` with each item `writer` names by a row its mind calls so (`TomasPigeon1`) named by its kind. */
@@ -692,7 +883,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** `call`'s taking off of its thing's controls. */
 	private removeBy(call:RunnerCall<TEntity>):ArcResult {
 		const thing = String(call.args.thing);
-		if (!this._panels.has(thing)) {
+		if (this._panels.get(thing)?.on === undefined) {
 			return { status: 'failed', verb: call.verb, reason: (name) => `${name(thing)} has no controls` };
 		}
 		return this.reportChange(call, () => this.putAdded(thing, undefined), { act: `took the controls off ${thing}`, sets: `controls ${thing}` });
@@ -749,10 +940,10 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const takeBacks:(()=>void)[] = [];
 		const undo = ():void => takeBacks.reverse().forEach((fn) => fn());
 		for (const row of this.keptBy(before).filter((one) => !kept.some((other) => other.name === one.name))) {
-			takeBacks.push(values.remove(before!.on, row.name!).undo!);
+			takeBacks.push(values.remove(holderOf(before!), row.name!).undo!);
 		}
 		for (const row of kept) {
-			const made = values.declare(panel!.on, row.name!, { ...row, type: this.holdsOf(row) });
+			const made = values.declare(holderOf(panel!), row.name!, { ...row, type: this.holdsOf(row) });
 			if (!made.ok) {
 				undo();
 				return { ok: false, reason: (named) => `${showNamingText(made.reason ?? 'refused', named)}: give the control another name` };
@@ -784,7 +975,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return { ok: true };
 		}
 		const offs:(()=>void)[] = [];
-		for (const control of panel?.rows ?? []) {
+		for (const control of flatRows(panel?.rows ?? [])) {
 			const made = this._kinds.get(control.kind)?.put?.(this.rowOn(panel!, control)) ?? { ok: true };
 			if (!made.ok) {
 				offs.reverse().forEach((off) => off());
@@ -798,7 +989,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/** `control` of `panel` as its kind's behaviors are handed it. */
 	private rowOn(panel:Panel, control:Control):ControlRow<TEntity> {
-		return { control, thing: panel.on, body: this.director.world?.find(panel.on), getRunner: () => internalsOf(this.director).runners.getOrAddRunner(panel.on) };
+		return { control, panel: panel.name!, ...thingOf(panel), body: panel.on === undefined ? undefined : this.director.world?.find(panel.on), getRunner: () => (panel.on === undefined ? undefined : internalsOf(this.director).runners.getOrAddRunner(panel.on)) };
 	}
 
 	/** The rows of panel `name` its kinds put, taken off. */
@@ -809,21 +1000,36 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/** The rows of `panel` that set a value the library keeps: not the game's own. */
 	private keptBy(panel:Panel | undefined):Control[] {
-		return (panel?.rows ?? []).filter((row) => row.name !== undefined && this.holdsOf(row) && !this.director.values.isGameValue(panel!.on, row.name));
+		return flatRows(panel?.rows ?? []).filter((row) => row.name !== undefined && this.holdsOf(row) && !this.director.values.isGameValue(holderOf(panel!), row.name));
 	}
 
-	/** `panel` up as `name`, or none, indexed by the thing it is on. */
+	/** `panel` up as `name`, by that name, or none, indexed by the thing it is on. */
 	private place(name:string, panel:Panel | undefined):void {
 		const before = this._panels.get(name);
-		if (before) {
+		if (before?.on !== undefined) {
 			this._onThing.get(before.on)?.delete(name);
 		}
-		if (panel) {
-			this._panels.set(name, panel);
+		if (!panel) {
+			this._panels.delete(name);
+			return;
+		}
+		this._panels.set(name, { ...panel, name });
+		if (panel.on !== undefined) {
 			getOrAdd(this._onThing, panel.on, () => new Set<string>()).add(name);
 		}
-		else {
-			this._panels.delete(name);
+	}
+
+	/** On a watch tick, each screen panel whose `staysUntil` holds as its writer sees the world (else its viewer) comes off. */
+	public override beforeWatches({ watch }:FeatureTick):void {
+		if (!watch) {
+			return;
+		}
+		for (const [name, panel] of [...this._panels]) {
+			const who = panel.writer ?? panel.for;
+			if (panel.staysUntil !== undefined && who !== undefined && this.director.isMet(who, panel.staysUntil)) {
+				this.put(name, undefined);
+				this.reportChangeEnded(`ui ${name}`);
+			}
 		}
 	}
 
@@ -837,12 +1043,19 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const thing = me(call.args.thing);
 		const target = call.args.target ? me(call.args.target) : undefined;
 		const fail = (reason:ArcResult['reason']):ArcResult => ({ status: 'failed', verb, reason });
-		const panel = this._panels.get(thing);
-		const row = panel?.rows.find((one) => one.name === control && this.isUsed(one));
-		if (!panel || !row) {
-			const names = panel?.rows.flatMap((one) => (this.isUsed(one) ? one.name! : [])) ?? [];
+		// A screen panel is worked by the hand of whoever sees it.
+		const named = this._panels.get(thing);
+		if (named && named.on === undefined) {
+			return fail(screenOnly(thing));
+		}
+		// Every panel on the thing, whatever name it went up under, its own first: a row named on two goes by the first.
+		const used = sortBy([...this._onThing.get(thing) ?? []], (name) => (name === thing ? 0 : 1)).flatMap((name) => flatRows(this._panels.get(name)!.rows).filter((one) => this.isUsed(one)).map((row) => ({ panel: this._panels.get(name)!, row })));
+		const found = used.find((one) => one.row.name === control);
+		if (!found) {
+			const names = uniq(used.map((one) => one.row.name!));
 			return fail((name) => (names.length === 0 ? `${name(thing)} has no controls` : `${name(thing)} has no ${control}: ${names.join(', ')}`));
 		}
+		const { panel, row } = found;
 		const to = call.args.to === '' ? undefined : call.args.to;
 		const values = this.director.values;
 		const value = this.holdsOf(row) && to !== undefined ? values.read(thing, control, to, runner.id) : undefined;
@@ -881,7 +1094,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** Where `call`'s runner must be to use `thing`'s controls, as its reach says, walking there where it may; none once it is there. */
 	private async reach(call:RunnerCall<TEntity>, thing:string, control:string):Promise<ArcResult | undefined> {
 		const { runner, verb } = call;
-		if (runner instanceof Gamemaster || !isByCharacter(call)) {
+		// A step granted it (a block's, an item's effect) works the thing from where it is, as a tune of it does.
+		if (runner instanceof Gamemaster || !worksByHand(call)) {
 			return undefined;
 		}
 		const isInside = this.director.world?.transfers?.getHolder?.(runner.id) === thing;
@@ -903,19 +1117,19 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private apply(panel:Panel, row:Control, value:JsonValue, by:string):Made {
 		const values = this.director.values;
 		const name = row.name!;
-		if (isEqual(value, values.get(panel.on, name))) {
+		if (isEqual(value, values.get(holderOf(panel), name))) {
 			return { ok: true };
 		}
 		const done = row.does === undefined ? undefined : this._actions.get(row.does)!.run(this.useOf(panel, name, by, value));
 		if (done && !done.ok) {
 			return done;
 		}
-		const made = values.set(panel.on, name, value, by);
+		const made = values.set(holderOf(panel), name, value, by);
 		if (!made.ok) {
 			done?.undo?.();
 			return made;
 		}
-		this.tell({ who: by, thing: panel.on, control: name, value: values.get(panel.on, name) });
+		this.tell({ who: by, panel: panel.name!, ...thingOf(panel), control: name, value: values.get(holderOf(panel), name) });
 		return { ok: true, undo: () => {
 			made.undo?.();
 			done?.undo?.();
@@ -929,7 +1143,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private async pressRow(panel:Panel, row:Control, by:string, verb:string, target?:string):Promise<ArcResult> {
 		const result = await this._kinds.get(row.kind)!.press!({ ...this.rowOn(panel, row), by, ...target === undefined ? {} : { target }, run: () => this.run(panel, row, by, verb, target) });
 		if (result.status === 'ok') {
-			this.tell({ who: by, thing: panel.on, control: row.name! });
+			this.tell({ who: by, panel: panel.name!, ...thingOf(panel), control: row.name! });
 		}
 		return result;
 	}
@@ -947,9 +1161,10 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private async run(panel:Panel, row:Control, by:string, verb:string, target:string | undefined):Promise<ArcResult> {
 		const name = row.name!;
 		const fail = (reason:ArcResult['reason']):ArcResult => ({ status: 'failed', verb, reason });
-		const pressed = (named:(id:string)=>string):string => `pressed ${name} on ${named(panel.on)}`;
-		if (!this._panels.get(panel.name ?? panel.on)?.rows.includes(row)) {
-			return fail((named) => `${named(panel.on)} has no ${name}`);
+		const where = (named:(id:string)=>string):string => (panel.on === undefined ? panel.name! : named(panel.on));
+		const pressed = (named:(id:string)=>string):string => `pressed ${name} on ${where(named)}`;
+		if (!flatRows(this._panels.get(panel.name!)?.rows ?? []).includes(row)) {
+			return fail((named) => `${where(named)} has no ${name}`);
 		}
 		if (row.does !== undefined) {
 			const paid = this.usedBy(panel, row, by, verb);
@@ -960,24 +1175,34 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return done.ok ? { status: 'ok', verb, reason: pressed } : fail(done.reason ?? 'refused');
 		}
 		const { runners, dispatcher } = internalsOf(this.director);
-		const self = by === panel.on ? runners.rows.get(by)?.runner : undefined;
+		// A screen panel's block is its presser's own step, as a character's own controls' are.
+		const self = panel.on === undefined || by === panel.on ? runners.rows.get(by)?.runner : undefined;
 		if (row.arc && target === undefined && namesWord(row.arc, this.director.verbs, TARGET)) {
-			return fail((named) => `${name} needs a target: operate(${self ? 'me' : named(panel.on)}, ${name}, target=PersonA)`);
+			return fail((named) => `${name} needs a target: operate(${self ? 'me' : where(named)}, ${name}, target=PersonA)`);
 		}
-		if (row.arc && !self && this.director.world?.find(panel.on) === undefined) {
-			return fail((named) => `there is no ${named(panel.on)}`);
+		const thing = panel.on ?? by;
+		if (row.arc && !self && panel.on === undefined) {
+			return fail((named) => `${named(by)} cannot do ${name}'s block: ${SCREEN_BUTTON}`);
 		}
-		const runner = row.arc && (self ?? runners.getOrAddRunner(panel.on));
+		if (row.arc && !self && this.director.world?.find(thing) === undefined) {
+			return fail((named) => `there is no ${named(thing)}`);
+		}
+		const runner = row.arc && (self ?? runners.getOrAddRunner(thing));
 		if (runner && runner !== self && runner.liveArc) {
-			return fail((named) => `${named(panel.on)} is still at it`);
+			return fail((named) => `${named(thing)} is still at it`);
 		}
-		const steps = row.arc && this.boundIn(row.arc, panel.on, by, target);
+		// One doing a block in place does it once at a time.
+		const doing = `${panel.name}\n${name}\n${by}`;
+		if (runner === self && this._doing.has(doing)) {
+			return fail(`${name} is still at it`);
+		}
+		const steps = row.arc && this.boundIn(row.arc, thing, by, target);
 		// Who set it going is one its orders reach (`canCommand`), so its orders are checked as from it.
 		const automaton = runner instanceof Automaton && runner !== self ? runner : undefined;
 		if (automaton) {
 			automaton.user = by;
 		}
-		const refused = steps && runner && runner !== self ? this.ordersRefusal(runner, steps, panel.on, name) : undefined;
+		const refused = steps && runner && runner !== self ? this.ordersRefusal(runner, steps, thing, name) : undefined;
 		const paid:Made = refused === undefined ? this.usedBy(panel, row, by, verb) : { ok: false, reason: refused };
 		if (!paid.ok) {
 			if (automaton) {
@@ -989,9 +1214,14 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return { status: 'ok', verb, reason: pressed };
 		}
 		if (runner === self) {
-			const result = await dispatcher.runInPlace(runner, verb, steps, true);
+			this._doing.add(doing);
+			const result = await dispatcher.runInPlace(runner, verb, steps, true).finally(() => this._doing.delete(doing));
 			if (result.status !== 'ok') {
 				paid.undo?.();
+			}
+			// Its presser hears how it went; who put the panel up is told as a thing's controls' maker is.
+			if (result.status === 'failed' && panel.on === undefined) {
+				this.toldStopped(panel.name!, panel, row, by, result);
 			}
 			return result.status === 'ok' ? { status: 'ok', verb, reason: pressed } : result;
 		}
@@ -1003,27 +1233,30 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			if (!runner.hasRunPastFirstStep()) {
 				paid.undo?.();
 			}
-			this.toldStopped(panel, row, by, result);
+			this.toldStopped(thing, panel, row, by, result);
 		});
 		return { status: 'ok', verb, reason: pressed };
 	}
 
 	/**
-	 * `row` of `panel`'s block, set going by `by`'s press, failed as `result`, told by its step and why (`Cage's Send
-	 * failed at its tell: Bram takes no orders from Cage`): logged, to whoever perceives the thing, to who added the
-	 * controls where they do not, and to `onBlockFailed`.
+	 * `row` of `panel`'s block, set going by `by`'s press on `where` (its thing, or a screen panel's name), failed as
+	 * `result`, told by its step and why (`Cage's Send failed at its tell: Bram takes no orders from Cage`): logged, to
+	 * whoever perceives the thing, to who added the controls where they do not (on the screen, to them alone), and to
+	 * `onBlockFailed`.
 	 */
-	private toldStopped(panel:Panel, row:Control, by:string, result:ArcResult):void {
+	private toldStopped(where:string, panel:Panel, row:Control, by:string, result:ArcResult):void {
 		const { on: thing, writer } = panel;
 		const control = row.name!;
-		const text:NamingText = (show) => `${show(thing)}'s ${control} failed at its ${result.verb ?? 'step'}: ${showNamingText(result.reason ?? 'failed', show)}`;
-		this.director.log({ name: thing, message: showNamingText(text) });
-		const event:MindEvent = { kind: 'Stopped', text, who: [thing] };
-		this.director.pushEvent(event);
-		if (writer !== undefined && !internalsOf(this.director).isPerceivedBy(event, writer)) {
+		const text:NamingText = (show) => `${thing === undefined ? where : show(where)}'s ${control} failed at its ${result.verb ?? 'step'}: ${showNamingText(result.reason ?? 'failed', show)}`;
+		this.director.log({ name: where, message: showNamingText(text) });
+		const event:MindEvent = { kind: 'Stopped', text, ...thing === undefined ? {} : { who: [thing] } };
+		if (thing !== undefined) {
+			this.director.pushEvent(event);
+		}
+		if (writer !== undefined && (thing === undefined || !internalsOf(this.director).isPerceivedBy(event, writer))) {
 			this.director.pushEvent({ ...event, knownBy: [writer] });
 		}
-		callEach('onBlockFailed', this._failedListeners, [{ who: by, thing, control, result }], (entry) => this.director.log(entry));
+		callEach('onBlockFailed', this._failedListeners, [{ who: by, panel: panel.name!, ...thingOf(panel), control, result }], (entry) => this.director.log(entry));
 	}
 
 	/**
@@ -1032,10 +1265,11 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * Paper: put it in Cage or carry it`).
 	 */
 	private usesOf(panel:Panel, row:Control, by:string, verb:string):{ moves:Transfer<TEntity>[]; short?:NamingText } {
-		const { moves, short } = usedUp(this.director, [panel.on, by], row.uses ?? {}, verb);
+		const { moves, short } = usedUp(this.director, panel.on === undefined ? [by] : [panel.on, by], row.uses ?? {}, verb);
 		const missing = bundleText(Object.fromEntries(short.map(({ item, count, has }) => [item, count - has])));
 		const them = short.length === 1 && short[0]!.count - short[0]!.has === 1 ? 'it' : 'them';
-		return short.length === 0 ? { moves } : { moves, short: (show) => `${show(panel.on)}'s ${row.name} is short of ${missing}: put ${them} in ${show(panel.on)} or carry ${them}` };
+		const on = panel.on;
+		return short.length === 0 ? { moves } : { moves, short: (show) => (on === undefined ? `${row.name} is short of ${missing}: carry ${them}` : `${show(on)}'s ${row.name} is short of ${missing}: put ${them} in ${show(on)} or carry ${them}`) };
 	}
 
 	/** What a press of `row` of `panel` by `by` uses up ({@link usesOf}), taken now, all or nothing; its undo gives each back to where it came from. */
@@ -1093,20 +1327,20 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * Why `use`, made by the game's own hand, may not be: where its user is a character (the player), the requirements
-	 * its `operate` of it would meet; then the game's refusal. A user that is none (a trap, a blow) is held to the game's alone.
+	 * Why `use`, made by the game's own hand, may not be: where its user is a character (the player) and it is on a
+	 * thing, the requirements its `operate` of it would meet; then the game's refusal. A user that is none (a trap, a blow) is held to the game's alone.
 	 */
 	private handRefusal(use:ControlUse<TEntity>):NamingText | undefined {
 		const { thing, control, by, value, target } = use;
 		const character = this.director.character(by);
 		const to:Step['args'] = value === undefined || typeof value === 'object' ? {} : { to: value };
-		const unmet = character && internalsOf(this.director).dispatcher.unmetStep(character, { verb: 'operate', args: { thing, control, ...to, ...target === undefined ? {} : { target } } });
+		const unmet = character && thing !== undefined && internalsOf(this.director).dispatcher.unmetStep(character, { verb: 'operate', args: { thing, control, ...to, ...target === undefined ? {} : { target } } });
 		return unmet ? unmet.reason ?? 'refused' : this.refusalOf(use);
 	}
 
 	/** One use of control `control` of `panel` by `by`, as the game's action for it is told. */
 	private useOf(panel:Panel, control:string, by:string, value?:JsonValue, target?:string):ControlUse<TEntity> {
-		return { thing: panel.on, body: this.director.world?.find(panel.on), control, by, ...value === undefined ? {} : { value }, ...target === undefined ? {} : { target } };
+		return { panel: panel.name!, ...thingOf(panel), body: panel.on === undefined ? undefined : this.director.world?.find(panel.on), control, by, ...value === undefined ? {} : { value }, ...target === undefined ? {} : { target } };
 	}
 
 	private tell(used:Operated):void {

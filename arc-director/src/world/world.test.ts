@@ -14,7 +14,7 @@ import { geometryKernels } from './geometry-kernels.js';
 import { Mover, type Crowd, type ServingSpot } from './mover.js';
 import { awayGoal, findRoute, groupGoal, memoWorld, pointGoal, scout, type Blocked, type Route, type RouteWorld } from './route.js';
 import type { Deal } from './deal.js';
-import { TransferKind, type HostWorld, type Shape, type Transfer, type Vec } from './world-types.js';
+import { Approach, TransferKind, type ApproachAsk, type HostWorld, type Shape, type Transfer, type Vec } from './world-types.js';
 import type { Inventory } from '../perception/carrying.js';
 import { Feature } from '../director/Feature.js';
 import { Ground, type GroundNames } from './points.js';
@@ -1131,6 +1131,76 @@ describe('stock world verbs', () => {
 				groupTalk(grid, said, range)(d);
 				more(d);
 			},
+		});
+
+		/** `grid` whose game is asked how each step goes to whom it acts on (`getApproach`), answering `answer`, and counts the routes looked for. */
+		const askingApproach = (grid:Grid, answer:string | typeof Approach.FromHere | undefined):{ asked:ApproachAsk[]; routed:()=>number } => {
+			const asked:ApproachAsk[] = [];
+			let routed = 0;
+			const routes = grid.world.routes!;
+			const neighbors = routes.getNeighbors.bind(routes);
+			routes.getNeighbors = (point) => {
+				routed++;
+				return neighbors(point);
+			};
+			routes.getApproach = (ask) => {
+				asked.push(ask);
+				return answer;
+			};
+			return { asked, routed: () => routed };
+		};
+
+		it('asks the game once how a step goes to whom it acts on, before any route is looked for, and fails one it refuses with its words', async () => {
+			for (const [reply, verb] of [['go_to(Bo)', 'go_to'], ['give(Apple, to=Bo)', 'give']]) {
+				const grid = groupGrid();
+				grid.carry.set('Apple', 'Ann');
+				const { asked, routed } = askingApproach(grid, 'Bo is too far to bother');
+				const { director } = await run(grid, reply, { kit: ['go_to', 'give', 'wait'], others: GROUP, seconds: 2 });
+				assert.deepEqual(asked.map((ask) => [ask.runner, ask.verb, ask.to]), [['Ann', verb, 'Bo']], reply);
+				assert.ok(Math.abs(asked[0]!.distance! - Math.hypot(10, 4)) < 1e-6, 'how far, from where the world stands them');
+				assert.deepEqual([routed(), grid.point.get('Ann')], [0, [0, 0]], 'no route looked for, and no step taken');
+				assert.equal(showNamingText(lastResult(director)?.reason ?? ''), 'Bo is too far to bother');
+				director.dispose();
+			}
+		});
+
+		it('acts from where it is where the game says so: a give goes on to its own checks, and a go_to is done only where it is there already', async () => {
+			const grid = groupGrid();
+			grid.carry.set('Apple', 'Ann');
+			const { asked, routed } = askingApproach(grid, Approach.FromHere);
+			const gave = await run(grid, 'give(Apple, to=Bo)', { kit: ['give', 'wait'], others: GROUP, seconds: 2 });
+			assert.deepEqual([asked.length, routed(), grid.point.get('Ann'), lastResult(gave.director)?.verb], [1, 0, [0, 0], 'give']);
+			gave.director.dispose();
+			for (const [annAt, status, reason] of [[[0, 0], 'failed', 'Bo is out of reach from here'], [[10, 3.5], 'ok', '']] as const) {
+				const near = groupGrid([...annAt]);
+				askingApproach(near, Approach.FromHere);
+				const { director } = await run(near, 'go_to(Bo)', { kit: ['go_to', 'wait'], others: GROUP, seconds: 2 });
+				const result = lastResult(director);
+				assert.deepEqual([result?.status, showNamingText(result?.reason ?? ''), near.point.get('Ann')], [status, reason, [...annAt]]);
+				director.dispose();
+			}
+		});
+
+		it('walks as ever where the game answers nothing', async () => {
+			const grid = groupGrid();
+			const { asked } = askingApproach(grid, undefined);
+			const { director } = await run(grid, 'go_to(Bo)', { kit: ['go_to', 'wait'], others: GROUP });
+			assert.equal(asked.length, 1);
+			assert.ok(distance(grid.point.get('Ann')!, [10, 4]) < 2, 'walked there');
+			director.dispose();
+		});
+
+		it('says a line to a group it does not walk to, from here or refused, only to those already in earshot, naming the rest', async () => {
+			for (const answer of [Approach.FromHere, 'too far to bother'] as const) {
+				const grid = groupGrid([6, 0]);
+				const said:(string | string[] | undefined)[] = [];
+				const { asked } = askingApproach(grid, answer);
+				const { director } = await ask(grid, 'say(text=Hold fast, to=others)', undefined, said, 4.5);
+				assert.deepEqual(asked.map((one) => [one.verb, [one.to ?? []].flat().length]), [['say', 3]]);
+				assert.deepEqual([said, grid.point.get('Ann')], [['Mira'], [6, 0]], 'said from where it stands');
+				assert.equal(showNamingText(lastResult(director)?.reason ?? ''), 'to Mira; too far for Mira to make out the words: get closer; out of earshot: Bo, Smith');
+				director.dispose();
+			}
 		});
 
 		it('walks near its median center once, then says the line once to all of them', async () => {

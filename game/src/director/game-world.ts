@@ -6,6 +6,7 @@ import type { DemoWorld } from '../engine/demo-world';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { Reading } from '../characters/Reading';
 import { NPCInput } from '../characters/NPCInput';
+import { PlayerPilot } from '../characters/PlayerPilot';
 import { BoxCollider, HumanBody, Lock, MarketplaceNPC, Vitals, idOf } from '../engine/components';
 import { FURNITURE } from '../kit/furniture/furniture';
 import { doorFront, Interior } from '../kit/houses/interior';
@@ -199,6 +200,8 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 				if (npc) {
 					npc.destinationPoint = { x: point[0], z: point[1] };
 				}
+				// The player's body walks where an arc sends it, whatever runs that arc, until its keys take it back.
+				character.getComponent(PlayerPilot)?.steer(() => host.characterOf(idOf(character))?.replaceProgram());
 				// Whoever sets off puts its book away, and opens what it walks up to.
 				character.getComponent(Reading)?.stop();
 				openDoorAhead(character, { x: point[0], z: point[1] });
@@ -211,6 +214,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 				if (npc) {
 					npc.destinationPoint = null;
 				}
+				character.getComponent(PlayerPilot)?.arrive();
 			},
 		},
 		transfers: {

@@ -4,7 +4,7 @@ import { BOUND_NAMES } from '../arc/validate.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import { TUNE_VERB, type Kit } from '../character/character-types.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
-import { isByCharacter } from '../director/calls.js';
+import { worksByHand } from '../director/calls.js';
 import type { RunnerCall } from '../director/director-types.js';
 import { Feature, type PromptPart, type WatchKernels } from '../director/Feature.js';
 import type { Registry } from '../director/Registry.js';
@@ -14,6 +14,7 @@ import type { Scalar } from '../json.js';
 import type { Mind } from '../mind/mind.js';
 import { rethinkDial } from './rethink-dial.js';
 import { parseValue, valueTakes, type ValueSpec } from './value-spec.js';
+import { screenOnly } from './ThingValues.js';
 import type { Made } from './worldbuilding-types.js';
 
 /**
@@ -154,7 +155,8 @@ export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return fail(values.get(on, dial) !== undefined ? `${dial} is read only` : (name) => `${name(on)} has no ${dial}${names.length > 0 ? `: ${names.join(', ')}` : ''}`);
 		}
 		if (worksByHand(call)) {
-			return fail(ownRefusal(call, on, dial, to));
+			// Values no thing in the world holds are a screen panel's: no one walks over to work them.
+			return fail(this.director.world && this.director.world.find(on) === undefined ? screenOnly(on) : ownRefusal(call, on, dial, to));
 		}
 		const value = values.read(on, dial, to, runner.id);
 		if (value === undefined) {
@@ -173,10 +175,6 @@ function ownRefusal<TEntity>(call:RunnerCall<TEntity>, thing:string, name:string
 	return (named) => `${name} is ${named(thing)}'s own: ${worksByHand(call) ? `operate(${named(thing)}, ${name}, to=${shown})` : `${TUNE_VERB}(${name}, on=${named(thing)}, to=${shown})`}`;
 }
 
-/** Whether `call` is a character's own step, not one granted it: what it sets on a thing it sets by working the thing. */
-function worksByHand<TEntity>(call:RunnerCall<TEntity>):boolean {
-	return isByCharacter(call) && !call.isGranted;
-}
 
 /**
  * What a dial's row says as `by` reads it, each one's own value too while they are few, by `nameOf`:

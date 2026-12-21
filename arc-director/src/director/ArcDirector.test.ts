@@ -2852,6 +2852,40 @@ describe('regions', () => {
 		assert.deepEqual(pinned(again.d, 'Keeper'), ['Tom left candles burning here.']);
 		again.d.dispose();
 	});
+
+	it('a gamemaster\'s region that ended by its until stays ended after a load, though its watch holds no more', async () => {
+		Object.assign(at, { Keeper: [0, 0], Tom: [9, 9], Altar: [1, 0] });
+		const told = async () => {
+			const d = await new ArcDirector<string>()
+				.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => (at[id] ? { point: at[id] } : undefined) } })
+				.addFake({ chat: () => WAIT_REPLY })
+				.withVerbs((v) => v.addStock().addStockGamemaster())
+				.withWorldbuilding({})
+				.addRegions({})
+				.addCharacter('Keeper', { mind: { rethinkingThreshold: 0 }, kit: KIT })
+				.addCharacter('Tom', { kit: KIT })
+				.addGamemaster('Gamemaster')
+				.connect();
+			const run = (text:string):Promise<ArcResult> => d.gamemaster('Gamemaster')!.enact(parseArcText(text, d.gamemaster('Gamemaster')!.activeVerbs()));
+			return { d, run };
+		};
+		const { d, run } = await told();
+		assert.equal((await run('region(Altar, "The candles burn.", radius=2, until="Tom is \\"Lit\\"")')).status, 'ok');
+		d.tick(1);
+		assert.deepEqual(pinned(d, 'Keeper'), ['The candles burn.']);
+		await run('tag(Tom, Lit)');
+		d.tick(1);
+		assert.deepEqual(pinned(d, 'Keeper'), []);
+		await run('untag(Tom, Lit)');
+		const saved = JSON.parse(JSON.stringify(d.toJSON()));
+		d.dispose();
+		const again = await told();
+		again.d.load(saved);
+		again.d.tick(1);
+		again.d.tick(1);
+		assert.deepEqual(pinned(again.d, 'Keeper'), []);
+		again.d.dispose();
+	});
 });
 
 describe('withNames', () => {

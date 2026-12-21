@@ -12,6 +12,8 @@ import { personSegments, showInPerson } from '../character/person.js';
 import { wayBlocked } from '../world/geometry-kernels.js';
 import { poseOf } from '../world/lookup.js';
 import { noWayTo } from '../world/route.js';
+import { approachOf } from '../world/mover.js';
+import { Approach } from '../world/world-types.js';
 import { cosToward, distance, showsFace } from '../world/vec.js';
 import { Knows, type NameBook } from '../character/NameBook.js';
 import type { Mind } from './mind.js';
@@ -139,7 +141,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** The solo characters it listens through while on no director, by id. */
 	private readonly _listeners = new Map<string, ArcRunner<TEntity>>();
 	private readonly _muffled = new Map<string, Muffled[]>();
-	/** Each speaker's last line, by {@link wordsOf}. */
+	/** Each speaker's last line, by {@link wordsOf}, where someone made out its words: one no one did may be said again. */
 	private readonly _lastSaid = new Map<string, string>();
 	/** The last line each character made out, by {@link wordsOf}, who said it, and when. */
 	private readonly _lastHeard = new Map<string, { speakerID:string; words:string; at:number }>();
@@ -404,24 +406,25 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		return { known, strangers: n === 0 ? [] : [n === 1 ? 'someone you cannot make out' : `${n} people you cannot make out`] };
 	}
 
-	/** Whether `say` would deliver, without speaking: whoever it is `to` in range, or for a line to all, someone. */
-	public canSay(speakerID:string, to?:SayTo):{ ok:boolean; reason?:string; nearby:string[] } {
+	/**
+	 * Whether `say` would deliver, without speaking: whoever it is `to` in range. A line to no one in particular is always
+	 * said, `isUnheard` where no one is in earshot to hear it.
+	 */
+	public canSay(speakerID:string, to?:SayTo):{ ok:boolean; reason?:string; nearby:string[]; isUnheard?:boolean } {
 		const check = this.sayCheck(speakerID, to);
 		return { ...check, reason: check.reason && showNamingText(check.reason, (id) => this.label(speakerID, id)) };
 	}
 
 	/** As {@link canSay}, its reason naming by id. */
-	private sayCheck(speakerID:string, to?:SayTo):{ ok:boolean; reason?:NamingText; nearby:string[] } {
+	private sayCheck(speakerID:string, to?:SayTo):{ ok:boolean; reason?:NamingText; nearby:string[]; isUnheard?:boolean } {
 		const nearby = this.nearby(speakerID);
 		const targets = addressees(to);
 		if (targets.includes(speakerID)) {
 			return { ok: false, reason: 'talking to yourself', nearby };
 		}
+		// A line to no one in particular is said, heard or not: what comes after it goes on.
 		if (targets.length === 0) {
-			if (nearby.length === 0) {
-				return { ok: false, reason: 'no one in earshot', nearby };
-			}
-			return { ok: true, nearby };
+			return { ok: true, nearby, ...nearby.length === 0 ? { isUnheard: true } : {} };
 		}
 		const mind = this.attached ? this.director.character(speakerID)?.mind : undefined;
 		const world = this.attached ? this.director.world : undefined;
@@ -510,7 +513,13 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		tells.forEach((tell) => tell());
 		this.hearing()?.spoke(speakerID, spoken, tone);
 		const words = wordsOf(spoken);
-		this._lastSaid.set(speakerID, words);
+		// A line no one made out is no repeat: said again, it may yet be heard.
+		if (clearly.length > 0) {
+			this._lastSaid.set(speakerID, words);
+		}
+		else {
+			this._lastSaid.delete(speakerID);
+		}
 		for (const id of clearly) {
 			this._lastHeard.set(id, { speakerID, words, at: timestamp });
 		}
@@ -518,7 +527,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		const muffled = (targets.length > 0 ? targets : heardBy.filter((id) => this.sense.addresses?.(speakerID, id) ?? true)).filter((id) => id !== speakerID && heardBy.includes(id) && !clearly.includes(id));
 		const reason = (name:(id:string)=>string):string => {
 			const names = (ids:string[]):string => ids.map(name).join(', ');
-			const said = targets.length > 0 ? `to ${names(targets)}` : clearly.length > 0 ? `heard by ${names(clearly)}` : 'no one made out the words';
+			const said = targets.length > 0 ? `to ${names(targets)}` : clearly.length > 0 ? `heard by ${names(clearly)}` : check.isUnheard ? 'no one in earshot heard it' : 'no one made out the words';
 			return muffled.length > 0 ? `${said}; too far for ${names(muffled)} to make out the words: get closer` : said;
 		};
 		return { status: 'ok', verb: 'say', reason, heard: clearly, to: targets, lasts: this._lasts(utterance) };
@@ -907,6 +916,12 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		const { known, strangers } = this.named(mind, check.nearby);
 		const nearby = [...known.map((id) => this.nameIn(mind, id)), ...strangers];
 		const ids = [to ?? []].flat();
+		const world = this.attached ? this.director.world : undefined;
+		// Where the game has it say it from here, out of earshot it fails as it is; where it refuses going there, with why.
+		const approach = world && ids.length > 0 && !ids.includes(voiceID) ? approachOf(world, voiceID, 'say', to!) : undefined;
+		if (approach !== undefined) {
+			return { reason: approach === Approach.FromHere ? check.reason ?? 'not in earshot' : shown(mind, approach), nearby };
+		}
 		const ways = to !== undefined && !ids.includes(voiceID) ? this.recentWays(voiceID, ids) : undefined;
 		if (ways) {
 			const i = ways.findIndex((why) => why !== undefined);

@@ -6,7 +6,8 @@
 // plays on until the gamemaster has thought, been woken by what was refused, and all it ordered is done. A task with a
 // `who` is that character's instead, in what the gamemaster has `built`: it thinks of what the player, in the world, says
 // and does (`does`). The world waits while a model thinks; each task plays in a game of its own (`trial.mjs` plays them
-// side by side, each in a worker thread). `thinks` names other runners that think too (the gamemaster beside a `who`).
+// side by side, each in a worker thread). `thinks` names other runners that think too (the gamemaster beside a `who`);
+// `player` the player's mode (`camera`, bodiless, for the gamemaster; `participant` for a character, or to walk it).
 // Left out: the minds of everyone else it makes, pictures, and, where no `who` is, the player's own moves.
 //
 // Counted: `right` (`right(w)` of the world as it then stands), `refused` (its steps turned down), `said` (it told the
@@ -32,13 +33,13 @@ const ME = 'Gamemaster';
 const DRY_REPLY = 50;
 
 /** The workshop on the trial's `settings` (its director by `dress` first, handed the library): it, and `playOn`, until all is done. */
-async function workshop(settings, yaw = 0, dress, who = ME, thinks = []) {
+async function workshop(settings, yaw = 0, dress, who = ME, thinks = [], player = who === ME ? 'camera' : 'participant') {
 	const scene = { ...WORKSHOP, hooks: { ...WORKSHOP.hooks, mayThink: (on, id, reason) => (id === who || thinks.includes(id)) && (id === ME ? WORKSHOP.hooks.mayThink(on, id, reason) : reason === 'major') } };
-	const game = await openGame(scene, settings, { who, player: who === ME ? 'camera' : 'participant', dress: (director) => dress?.(director, lib) });
+	const game = await openGame(scene, settings, { who, player, dress: (director) => dress?.(director, lib) });
 	const { world, director } = game;
 	// The trial's model as the System One too; its embedder where that model is, or words alone in a dry run.
 	director.models.withDefaultSystemOne('main');
-	if (who === ME) {
+	if (player === 'camera') {
 		// As the scene's `camera` mode leaves the player: no body, looking `yaw`.
 		const player = world.findByID('Player');
 		world.playerImperceptible = true;
@@ -120,7 +121,7 @@ function view({ world, director }, steps, lines) {
 	};
 }
 
-export async function play({ turns = [], ask, yaw, right, dress, who = ME, thinks, built, does, dry, naming }, settings) {
+export async function play({ turns = [], ask, yaw, right, dress, who = ME, thinks, player, built, does, dry, naming }, settings) {
 	// How the land's landmarks are named (`LandSurveyOptions.naming`): the variant's, else the game's own.
 	DEMO_LAND.naming = naming;
 	const { provider } = settings;
@@ -134,7 +135,7 @@ export async function play({ turns = [], ask, yaw, right, dress, who = ME, think
 	provider.transport.chat = (req) => (given && req.thread === who && (req.responseFormat?.name ?? 'reply') === 'reply' ? Promise.resolve({ content: given.shift() ?? shown('pass()'), toolCalls: [] })
 		: dry && / of /.test(req.thread ?? '') ? Promise.resolve({ content: verdict(req), toolCalls: [] })
 			: dry ? new Promise((done) => setTimeout(done, DRY_REPLY)).then(() => chat(req)) : chat(req));
-	const game = await workshop(settings, yaw, dress, who, thinks);
+	const game = await workshop(settings, yaw, dress, who, thinks, player);
 	const { host, director, heard, playOn } = game;
 	const gamemaster = director.gamemaster(ME);
 	if (built && (await gamemaster.enact(parseArcText(built, director.verbs))).status !== 'ok') {

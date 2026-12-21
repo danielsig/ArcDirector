@@ -250,7 +250,7 @@ function wellScene():SceneWorld {
 	return world;
 }
 
-/** What a gamemaster that puts controls on things is sent first, in `format`: the game's own toggle, its hack with a block, and its action `make_gear`. */
+/** What a gamemaster that puts controls on things is sent first, in `format`: the game's own toggle, its hack with a block, its action `make_gear`, and a panel of its own on the screen. */
 async function controlsGamemaster(format:ArcFormat):Promise<string> {
 	const sent = new Sent();
 	const world = wellScene();
@@ -262,6 +262,7 @@ async function controlsGamemaster(format:ArcFormat):Promise<string> {
 		.addGuard({ id: 'Guard', on: [] })
 		.addGamemaster('Gamemaster', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
 		.connect();
+	built.getControls()!.addPanel({ name: 'Quest', at: 'top_right', rows: [{ kind: 'label', args: { text: 'Find the miner.' } }, { kind: 'section', name: 'Help', rows: [{ kind: 'button', name: 'GiveUp', arc: [] }] }] });
 	built.queue!.enqueueMajor('Gamemaster');
 	built.tick(1);
 	await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Gamemaster'));

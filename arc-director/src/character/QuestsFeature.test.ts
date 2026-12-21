@@ -192,6 +192,27 @@ describe('QuestsFeature', () => {
 		assert.equal((await again.run('drop_quest(FetchFlour)')).status, 'ok');
 		assert.deepEqual(again.director.getQuests()!.quests, []);
 	});
+
+	it('lets the game\'s own character give up a quest handed to it, its giver told, and refuses a mind\'s, unless the game says otherwise', async () => {
+		const { director, run, events } = await glen();
+		await run(FLOUR);
+		await run(FLOUR.replace('FetchFlour', 'FetchSalt').replace('for=Player', 'for=Bram'));
+		const giveUp = (who:string, quest:string):Promise<ArcResult> => {
+			const character = director.character(who)!;
+			character.kit = { verbs: ['drop_quest'] };
+			return character.enact(parseArcText(`drop_quest(${quest})`, character.activeVerbs()));
+		};
+		assert.equal(showNamingText((await giveUp('Bram', 'FetchSalt')).reason ?? ''), 'you cannot give up FetchSalt: only Mira can take it back');
+		assert.equal((await giveUp('Player', 'FetchFlour')).status, 'ok');
+		assert.deepEqual(director.getQuests()!.quests.map((q) => q.name), ['FetchSalt']);
+		assert.equal(events.at(-1)?.kind, 'dropped');
+		assert.ok(director.character('Mira')!.mind!.events().some((e) => e.kind === 'QuestEnded' && /Player gave up the quest FetchFlour/.test(showNamingText(e.text))), 'its giver learns of it');
+		await run(FLOUR);
+		director.withQuests({ refusesGivingUp: ({ quest, by }, name) => (by === 'Player' ? `${name(by)} swore to ${name(quest.giver)} to do it` : undefined) });
+		assert.equal(showNamingText((await giveUp('Player', 'FetchFlour')).reason ?? ''), 'Player swore to Mira to do it');
+		assert.equal((await giveUp('Bram', 'FetchSalt')).status, 'ok');
+		assert.deepEqual(director.getQuests()!.quests.map((q) => [q.name, q.holders]), [['FetchFlour', ['Player']]]);
+	});
 });
 
 const CAVE = `quest(ClearCave, on=Board, text="Bring Sheriff a claw") {

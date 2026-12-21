@@ -290,7 +290,9 @@ describe('Gamemaster', () => {
 		const heard = director.gamemaster('Gamemaster')!.mind!.events().filter((e) => e.kind === 'HeardSpeech');
 		assert.equal(heard.length, 1);
 		assert.match(showNamingText(heard[0].text), /Put a well by the mill/);
-		assert.equal((await player.perform(parseArcText('say("Hello?")', director.verbs)[0])).status, 'failed', 'no one in earshot');
+		const alone = await player.perform(parseArcText('say("Hello?")', director.verbs)[0]);
+		assert.deepEqual([alone.status, showNamingText(alone.reason ?? '')], ['ok', 'no one in earshot heard it'], 'said, though no one in earshot');
+		assert.equal(director.gamemaster('Gamemaster')!.mind!.events().filter((e) => e.kind === 'HeardSpeech').length, 1, 'a gamemaster hears no line said to no one');
 	});
 
 	it('is spoken to by name by a mind that never saw it, and no one standing by overhears it', async () => {

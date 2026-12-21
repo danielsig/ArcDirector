@@ -432,11 +432,12 @@ export abstract class ArcRunner<TEntity = unknown> {
 
 	/**
 	 * Whether `character` takes its orders: `command`, `tell` and `set_identity(who=…)` reach it. A runner with authority
-	 * over others says whom (a collective its characters, a gamemaster the characters it commands); any other orders whom a
-	 * feature lets it (`Feature.canCommand`): a thing at work who set it going, a character the one its staff's hex is aimed at, where the game says.
+	 * over others says whom (a collective its characters, a gamemaster the characters it commands); any other orders itself
+	 * (a block it does, `command(user)` in a screen button it pressed), and whom a feature lets it (`Feature.canCommand`):
+	 * a thing at work who set it going, a character the one its staff's hex is aimed at, where the game says.
 	 */
 	public canCommand(character:Character<TEntity>):boolean {
-		return this._featuresLetCommand?.(character) ?? false;
+		return (character as ArcRunner<TEntity>) === this || (this._featuresLetCommand?.(character) ?? false);
 	}
 
 	/** The character `id` names, if it takes this runner's orders ({@link canCommand}). */
@@ -1491,7 +1492,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 		const to = sayToOf(step.args);
 		// Close enough to talk is where they make out every word, wherever that is for the host.
 		for (const id of [to ?? []].flat()) {
-			const near = await this.walk({ target: id }, 'go_to', { check: () => (this.inEarshot(id, toneOf(step.args)) ? 'in earshot' : undefined) });
+			const near = await this.walk({ target: id }, 'say', { using: 'go_to', check: () => (this.inEarshot(id, toneOf(step.args)) ? 'in earshot' : undefined) });
 			if (near && near.status !== 'ok') {
 				return { ...near, verb: 'say' };
 			}

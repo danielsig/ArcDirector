@@ -243,6 +243,33 @@ export interface WorldGeometry<TEntity, THit extends RayHit = RayHit> {
 	getReach?(character:TEntity, using?:string):number;
 }
 
+/** What {@link WorldRoutes.getApproach} answers, besides a reason (refused). */
+export class Approach {
+	/** Go there first, then act: the same as answering nothing. */
+	public static readonly GoTo:undefined = undefined;
+	/**
+	 * Act from where the runner is, going nowhere: its verb is tried there, its own checks deciding. A step that only goes
+	 * (`go_to`, `follow`) is done only where it is there already.
+	 */
+	public static readonly FromHere:unique symbol = Symbol('from here');
+
+	private constructor() {}
+}
+
+/** A step about to go to whom or where it acts on, as {@link WorldRoutes.getApproach} is asked of it. */
+export interface ApproachAsk {
+	/** Who would go, by id. */
+	runner:string;
+	/** The verb of the step: `go_to`, `give`, `say`. */
+	verb:string;
+	/** Whom or what it would go to, by id: one, or each of a group; none for a point, or going away (`flee`). */
+	to?:string | readonly string[];
+	/** The point it would go to, where it goes to one (`wander`, `flee`). */
+	point?:Vec;
+	/** How far, edge to edge in a straight line, from where the world stands them (to the farthest of a group); none where it stands one nowhere. */
+	distance?:number;
+}
+
 /**
  * Moving: unlocks `go_to`, `follow`, `wander`, crowd formations, `pathDistance` / `isReachable` and `goTo`.
  * Given whole or not at all. `TPoint` is the game's own point, a `Vec` with its own fields (a cell that knows its
@@ -278,6 +305,15 @@ export interface WorldRoutes<TEntity, TPoint extends Vec = Vec> {
 	steerToward(character:TEntity, point:Vec):boolean;
 	/** `character` stands still: it has arrived, or its move ended. */
 	stop(character:TEntity):void;
+	/**
+	 * How a step gets to whom or where it acts on, asked once each time it would go there (`go_to`, a `give` or a `say`
+	 * to someone out of reach, a group's), before any route is looked for: {@link Approach.GoTo} (or nothing), to go there
+	 * first; {@link Approach.FromHere}, to act from where it is, the verb's own checks deciding (a line out of earshot fails
+	 * as it would, a `go_to` is done only where it is there already); or why not, in the game's own words, the step
+	 * failing with it and a reply that opens with it sent back. `name` is the reader's name for an id. Default: it goes there.
+	 * `getApproach: ({ verb, to, distance }, name) => verb === 'go_to' || (distance ?? 0) <= 40 ? Approach.GoTo : verb === 'say' ? Approach.FromHere : \`${name(String(to))} is too far to bother\``.
+	 */
+	getApproach?(ask:ApproachAsk, name:NameOf):string | typeof Approach.FromHere | typeof Approach.GoTo;
 }
 
 /**

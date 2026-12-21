@@ -380,11 +380,12 @@ export class Watches<TEntity> {
 			me: this.entityOf(runner.id, body, body, runner instanceof Character),
 			others: () => rosterNow().others,
 			items: () => rosterNow().items,
-			// A thing by its bare name: the listed one where it is listed under another word (an alias), else as the world finds it.
+			// A thing by its bare name: the listed one where it is listed under another word (an alias), else as the world finds it;
+			// else values the library keeps on no thing (a screen panel's), read by its name.
 			find: world && ((name) => {
 				const entity = world.isItem?.(name) ? undefined : bodyOf(name);
 				if (entity === undefined) {
-					return undefined;
+					return this._director.values.getKept(name) && { kind: 'entity', value: this.entityOf(name, undefined, body, false) };
 				}
 				const listed = [...things.values()].find((thing) => thing.body === entity && thing.id !== runner.id);
 				return { kind: 'entity', value: listed ? this.asSeenBy(listed, body) : this.entityOf(name, entity, body, !!this._director.character(name)) };

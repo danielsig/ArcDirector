@@ -155,6 +155,11 @@ export abstract class Feature<TEntity = unknown> {
 		return { status: 'ok', verb: call.verb, ...made.note === undefined ? {} : { reason: made.note } };
 	}
 
+	/** Tells every feature that the changes it made under `sets` ended by themselves ({@link changeEnded}). */
+	protected reportChangeEnded(sets:string):void {
+		internalsOf(this.director).features.forEach((feature) => feature.changeEnded(sets));
+	}
+
 	/** Once, when added: register verbs, tools and senses through the director's registries. */
 	public install():void {}
 
@@ -376,6 +381,12 @@ export abstract class Feature<TEntity = unknown> {
 	 * where its runner may change the world or its own kit gave it the verb.
 	 */
 	public changeMade(call:RunnerCall<TEntity>, change:Change):void {}
+	/**
+	 * A change a feature made earlier, by its key (`Change.sets`: `ui Hint`, `region Market`), has ended by itself: a
+	 * screen panel's `stays_until` came true, a region's `until`. World-building keeps those changes out of a save, so a
+	 * load does not make them again; one made again later is a change of its own.
+	 */
+	public changeEnded(sets:string):void {}
 	/**
 	 * What `builder` built is at rest, and the game rebuilt for it (`Worldbuilding.commit`): `steps` are its changes since
 	 * it last was, those that still stand. Asked of a builder that runs nothing, with `withWorldbuilding`.

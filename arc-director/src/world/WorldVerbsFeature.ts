@@ -176,7 +176,7 @@ export class WorldVerbsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return undefined;
 		}
 		return async () => {
-			const out = await mover.go(runner.id, { goal, noWay: (why) => noWayTo('them', why) }, verb, opts);
+			const out = await mover.go(runner.id, { goal, noWay: (why) => noWayTo('them', why), to: ids }, verb, opts);
 			return out.reason === 'gone' ? { ...out, reason: 'no one left in the group' } : out;
 		};
 	}

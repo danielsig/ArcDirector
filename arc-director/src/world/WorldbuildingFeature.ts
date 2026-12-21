@@ -311,6 +311,8 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _host:Worldbuilding<TEntity> = {};
 	private _options:WorldbuildingOptions<TEntity> = {};
 	private _journal:BuildStep[] = [];
+	/** The changes of the journal that ended by themselves ({@link changeEnded}), which a save leaves out. */
+	private readonly _ended = new WeakSet<BuildStep>();
 	/** The highest number each base name has had (`Wolf`: 3 once `Wolf3` was made), so a number never comes back. */
 	private _last:{ [name:string]:number } = {};
 	/** Each runner's chain so far: each change of it that can be taken back, newest last. */
@@ -1267,6 +1269,11 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 		const step:BuildStep = { verb, args: { ...args } as BuildStep['args'], seed: seedOf(verb, this._journal.length), by: runner.id, act, ...sets === undefined ? {} : { sets } };
 		this._journal.push(step);
 		this.keep(step, runner, undo);
+	}
+
+	/** The changes journaled so far under `sets`, and those under a key it begins (`ui Hint at`), ended by themselves: a save leaves them out. */
+	public override changeEnded(sets:string):void {
+		this._journal.filter((step) => step.sets === sets || step.sets?.startsWith(`${sets} `)).forEach((step) => this._ended.add(step));
 	}
 
 	/** Why a builder's change this thought is refused: it made its {@link WorldbuildingOptions.steps} already. */
@@ -2264,11 +2271,11 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * The journal as a save keeps it: nothing a later change of its verb stands for ({@link BuildStep.sets}: a dial set
-	 * again), and nothing of what was made and then taken away.
+	 * again), nothing of what was made and then taken away, and nothing that ended by itself ({@link changeEnded}).
 	 */
 	private folded():BuildStep[] {
 		const out:BuildStep[] = [];
-		for (const step of this._journal) {
+		for (const step of this._journal.filter((one) => !this._ended.has(one))) {
 			const id = String(step.args.thing ?? '');
 			const sets = step.sets;
 			if (sets !== undefined) {

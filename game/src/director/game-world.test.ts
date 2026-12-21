@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ArcDirector, showNamingText, TransferKind, type ArcResult, type Transfer } from 'arc-director';
 import { CharacterMotor } from '../characters/CharacterMotor';
+import { PlayerInput } from '../characters/PlayerInput';
+import { PlayerPilot } from '../characters/PlayerPilot';
 import { NPCInput } from '../characters/NPCInput';
 import { BoxCollider, HumanBody, Lock, Named, Wallet, lockedReason, idOf } from '../engine/components';
 import { DemoWorld } from '../engine/demo-world';
@@ -283,4 +285,29 @@ test('a press counts and takes what its presser carries loose or in a pack, and 
 	tryInsert(pell, instantiateDef(getDef('apple')));
 	assert.equal(geography.transfers!.validateTransfer!({ verb: 'drop', thing: 'Apple', from: pell, to: basket }, (id) => id), undefined, 'its panel is found whatever it was put up under');
 	director.dispose();
+});
+
+test('a walk the player\'s character is sent on, whatever runs it, takes its body from its keys until it ends, and moving takes it back for good', () => {
+	const world = new DemoWorld();
+	const player = body(world, 'Player', 0);
+	player.addComponent(PlayerInput);
+	const pilot = player.addComponent(PlayerPilot);
+	let replaced = 0;
+	const host = { world, hooks: {}, characterOf: () => ({ replaceProgram: () => replaced++ }) } as unknown as GameHost;
+	const { routes } = gameWorld(host);
+	// A button the player pressed runs its walk in place, with no act of the player's own holding the body.
+	routes!.steerToward(player, [5, 0]);
+	assert.equal(pilot.claimed, true, 'its body follows the walk, not its keys');
+	routes!.stop(player);
+	assert.equal(pilot.claimed, false);
+	routes!.steerToward(player, [5, 0]);
+	pilot.interrupt();
+	routes!.steerToward(player, [5, 0]);
+	assert.deepEqual([pilot.claimed, replaced], [false, 1], 'taken back, it stays the player\'s for the rest of that walk');
+	routes!.stop(player);
+	const release = pilot.claim(() => undefined);
+	routes!.steerToward(player, [5, 0]);
+	routes!.stop(player);
+	assert.equal(pilot.claimed, true, 'an act of its own keeps the body past its walk');
+	release();
 });

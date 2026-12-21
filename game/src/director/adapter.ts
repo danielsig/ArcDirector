@@ -164,6 +164,7 @@ export class GameHost {
 		world.itemStateNow = (defID, state) => this.arc?.getItemBehaviors()?.stateNow(itemID(getDef(defID)), state) ?? state ?? {};
 		world.questsOn = (id) => this.arc?.getQuests()?.postedOn(id) ?? [];
 		world.controlsOn = (id) => this.arc?.getControls()?.getView(id, world.player && idOf(world.player))?.rows ?? [];
+		world.screenPanels = () => (world.player ? this.arc?.getControls()?.getScreen(idOf(world.player)) ?? [] : []);
 		world.useControl = (id, control, to) => this.useControl(id, control, to);
 		world.reportStep = (character, verb, args) => this.arc?.reportStep(idOf(character), { verb, args: { ...args } });
 		world.enact = async (arc) => {
@@ -337,7 +338,7 @@ export class GameHost {
 		}
 	}
 
-	/** The player works control `control` of thing `id` by hand: sets it `to` a value, else presses it. What came of it to tell: a refusal, or a press's outcome. */
+	/** The player works control `control` of panel `id` (a thing's, or one on the screen) by hand: sets it `to` a value, else presses it. What came of it to tell: a refusal, or a press's outcome. */
 	private async useControl(id:string, control:string, to?:JsonValue):Promise<string | undefined> {
 		const controls = this.arc?.getControls();
 		const player = this.world.player;

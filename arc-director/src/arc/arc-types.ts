@@ -93,7 +93,7 @@ export class ArcError extends Error {
 	}
 }
 
-/** A well-formed arc the world rules out: a step that already failed and still would, or speech no one is near enough to hear. */
+/** A well-formed arc the world rules out: a step that already failed and still would, or a line to someone out of earshot with no way to them. */
 export class BlockedArcError extends ArcError {
 	constructor(message:string, at?:string, arg?:ArgPath) {
 		super(message, at, arg);

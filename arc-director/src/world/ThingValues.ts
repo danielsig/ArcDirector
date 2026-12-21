@@ -274,3 +274,8 @@ export function writtenInNames<TEntity>(director:ArcDirector<TEntity>, text:stri
 	const mind = internalsOf(director).runners.rows.get(viewer)?.runner.mind;
 	return world && mind ? showTextWithIDs(parseTextWithIDs(text, (word) => (world.find(word) === undefined ? undefined : word)), (id) => mind.nameOf(id)) : text;
 }
+
+/** Why a mind may not work a panel on the screen (whose values no thing holds) by a step of its own. */
+export function screenOnly(panel:string):string {
+	return `${panel} is a panel on the screen: only whoever sees it works it`;
+}

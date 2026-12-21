@@ -1,4 +1,4 @@
-import { emptyInferClock, type HttpLoadConfig, type InferClock, type ReasoningOption } from 'arc-director';
+import { emptyInferClock, type HttpLoadConfig, type InferClock, type PanelView, type ReasoningOption } from 'arc-director';
 import { prefs, type LoadPref, type Prefs } from '../prefs';
 import { characterOptions, resolvePlayerKind } from '../render/character-models';
 import type { RenderStats } from '@arc-director/kindling';
@@ -313,6 +313,8 @@ export type HudUI = {
 	board:readonly BoardQuest[] | null;
 	/** The controls of the thing the player works, or null. */
 	controls:ControlPanel | null;
+	/** The panels on the player's screen, as they stand now. */
+	screen:readonly PanelView[];
 	/** Last pause-menu page this session. Not persisted. */
 	menuPage:MenuPage;
 	menuNotice:string;
@@ -415,6 +417,7 @@ export function emptyHud():HudModel {
 		guideOpen: false,
 		board: null,
 		controls: null,
+		screen: [],
 		menuPage: 'testing',
 		menuNotice: '',
 		savedUTC: '',

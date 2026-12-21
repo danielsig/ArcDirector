@@ -3,9 +3,9 @@
  */
 
 // The world: one interface, with parts that unlock verbs (`geometry`, `routes`, `transfers`, `useItem`, `getDescription`).
-export { Medium, RESERVED_TAGS, Tiling, TransferKind } from './world/world-types.js';
+export { Approach, Medium, RESERVED_TAGS, Tiling, TransferKind } from './world/world-types.js';
 export { Formation, PlacePart, PersonaPart, Travel, Side, ThingLayer, Turn } from './world/worldbuilding-types.js';
-export type { BoxShape, HostWorld, ItemOutcome, Outcome, Passage, Pose, RayHit, Shape, ShapePart, SphereShape, Transfer, Vec, WorldGeometry, WorldRoutes, WorldTransfers } from './world/world-types.js';
+export type { ApproachAsk, BoxShape, HostWorld, ItemOutcome, Outcome, Passage, Pose, RayHit, Shape, ShapePart, SphereShape, Transfer, Vec, WorldGeometry, WorldRoutes, WorldTransfers } from './world/world-types.js';
 export type { Against, AskedPlace, BuildStep, CharacterKind, CharacterTemplate, Compass, CountFormation, Facing, FormationAsk, FormationSpec, GroundPlace, IsClear, LineFacts, WayFormation, Made, PlaceRow, Placement, Repel, RoomSpec, Settled, SpawnKind, Spot, SpotArea, Standing, StandingGround, ThingKind, Worldbuilding } from './world/worldbuilding-types.js';
 export type { Dial } from './world/DialsFeature.js';
 export type { ValueSpec, ValueType } from './world/value-spec.js';
