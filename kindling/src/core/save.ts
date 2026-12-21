@@ -19,6 +19,17 @@ export type ChunkSave = { changed:WorldState; removed:string[] };
  */
 export type WorldSave = ChunkSave & { chunks:{ [id:string]:ChunkSave }; serial:number };
 
+/** The component kinds a save gives back to an object that lacks one (added to it since it was made), by class name. */
+const RESTORABLE = new Map<string, new ()=>Component>();
+
+/**
+ * Lets a save give a component of each of `kinds` back to an object that lacks it: one the game adds as play goes on (a
+ * thing that comes to hold items), which an object made fresh on load has not.
+ */
+export function restorable(...kinds:(new ()=>Component)[]):void {
+	kinds.forEach((kind) => RESTORABLE.set(kind.name, kind));
+}
+
 /** `Container`, then `Container#1` for a second one on the same object. */
 function keyed(go:GameObject):[string, Component][] {
 	const seen = new Map<string, number>();
@@ -97,7 +108,10 @@ export function restoreWorld(world:World, save:WorldSave, spawn:(recipe:unknown)
 	resetAllocID(save.serial);
 }
 
-/** Apply `save` to `objects`: destroy the removed, load the changed, and rebuild with `spawn` what `objects` lacks. Gives the state of those it could not. */
+/**
+ * Apply `save` to `objects`: destroy the removed, load the changed, and rebuild with `spawn` what `objects` lacks. A
+ * component an object lacks is added back where its kind is {@link restorable}, else skipped. Gives the state of those it could not.
+ */
 export function applyState(world:World, objects:readonly GameObject[], save:ChunkSave, spawn:(recipe:unknown)=>GameObject | undefined):WorldState {
 	const left:WorldState = {};
 	const byID = new Map(objects.map((go) => [go.id, go]));
@@ -115,7 +129,8 @@ export function applyState(world:World, objects:readonly GameObject[], save:Chun
 		}
 		const components = new Map(keyed(go));
 		for (const [key, fields] of Object.entries(state.components)) {
-			components.get(key)?.loadState(fields);
+			const kind = RESTORABLE.get(key);
+			(components.get(key) ?? (kind && go.addComponent(kind)))?.loadState(fields);
 		}
 	}
 	return left;

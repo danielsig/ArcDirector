@@ -90,8 +90,11 @@ export type ReplyContext = {
 	explicitThinkAllowedInside:readonly ArgPath[];
 	/** Whether a bad reply goes back to be written again; without, it runs as written and its verbs say what went wrong. */
 	repairs:boolean;
-	/** The host's further check of a well-formed arc, in ids: the world ruling a step out. */
-	problem?:(arc:Arc)=>ArcError | undefined;
+	/**
+	 * The host's further check of a well-formed arc, in ids, written after the steps that `stood` (judged already, some
+	 * maybe run): the world ruling one of its steps out.
+	 */
+	problem?:(arc:Arc, stood:Arc)=>ArcError | undefined;
 };
 
 /**
@@ -107,7 +110,7 @@ export class ReplyReader {
 	/** The reply as an arc in ids. Throws on a watch that calls a function the watch language does not have: it could never be true. */
 	public read(content:string):Arc {
 		const arc = this.inIDs(parseArc(content, this._ctx.verbs));
-		const problem = this.problemIn(arc);
+		const problem = this.problemIn(arc, []);
 		if (problem) {
 			throw problem;
 		}
@@ -128,9 +131,12 @@ export class ReplyReader {
 		return this._soFar.steps;
 	}
 
-	/** Why `arc`, part of a reply, could never work as written, by the checks a whole reply gets. */
-	public problem(arc:Arc):ArcError | undefined {
-		return this.problemIn(arc);
+	/**
+	 * Why `arc`, part of a reply written after the steps that `stood`, could never work as written, by the checks a whole
+	 * reply gets.
+	 */
+	public problem(arc:Arc, stood:Arc = []):ArcError | undefined {
+		return this.problemIn(arc, stood);
 	}
 
 	/** The reply as an arc, or undefined when it is empty or does not read. */
@@ -156,7 +162,7 @@ export class ReplyReader {
 		const good:Arc = [];
 		const bad = [...unread];
 		units.forEach((unit) => {
-			const problem = this.problemIn([...kept, ...good, ...unit]);
+			const problem = this.problemIn(unit, [...kept, ...good]);
 			if (problem) {
 				bad.push({ steps: unit, reason: problem.message, at: problem.at, arg: problem.arg });
 			}
@@ -165,7 +171,7 @@ export class ReplyReader {
 			}
 		});
 		if (chain.length > 0) {
-			const problem = this.problemIn([...kept, ...good, ...chain]);
+			const problem = this.problemIn(chain, [...kept, ...good]);
 			if (problem) {
 				bad.push({ steps: chain, reason: problem.message, at: problem.at, arg: problem.arg });
 			}
@@ -198,10 +204,14 @@ export class ReplyReader {
 		return mapArc(plain, verbs, this._ctx.ids);
 	}
 
-	/** Why `arc`, in ids, could never work as written, if it could not. */
-	private problemIn(arc:Arc):ArcError | undefined {
+	/**
+	 * Why `arc`, in ids, could never work as written after the steps that `stood`, if it could not. Those are judged
+	 * already, and some may have run and changed the world: only `arc`'s own steps are judged here.
+	 */
+	private problemIn(arc:Arc, stood:Arc):ArcError | undefined {
 		const { verbs } = this._ctx;
 		const catalog = this._ctx.catalog?.();
+		const program = [...stood, ...arc];
 		const unbound = catalog ? exprArgs(arc, verbs).flatMap(({ expr, arg }) => unboundCalls(expr, catalog).map((name) => ({ name, arg }))) : [];
 		// The observe tool takes a watch, so a model wraps its watches in it.
 		const observe = unbound.find(({ name }) => name === 'observe');
@@ -212,7 +222,7 @@ export class ReplyReader {
 			return new ArcError(`${unbound.map(({ name }) => `${name}()`).join(', ')} is not a watch function`, unbound[0].name, unbound[0].arg);
 		}
 		// Steps kept from earlier turns and those of a later one are judged as one program: none may follow one that never ends.
-		return endlessProblem(arc, verbs) ?? misplacedThink(arc, this._ctx.explicitThinkAllowedInside) ?? (this._ctx.repairs ? this.fewChoices(arc) ?? this._ctx.problem?.(arc) : undefined);
+		return endlessProblem(program, verbs) ?? misplacedThink(program, this._ctx.explicitThinkAllowedInside) ?? (this._ctx.repairs ? this.fewChoices(arc) ?? this._ctx.problem?.(arc, stood) : undefined);
 	}
 
 	/** Why a `choose` in `arc` has too few choices to be worth asking about, if one has. */

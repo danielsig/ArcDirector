@@ -230,19 +230,19 @@ async function inventors(reply:string, verdict:string | string[], simulation?:Si
 const BELL = 'add_control(Bell) {\n\tbutton(Ring) {\n\t\tsay("Dong")\n\t}\n}';
 
 describe('GuardFeature inventions', () => {
-	it('judges what a builder that is no gamemaster builds by the game\'s rules alone, its stock rule until the game gives its own, and builds none it rejects', async () => {
+	it('judges what a writer that is no gamemaster adds by the game\'s rules alone, its stock rule until the game gives its own, and adds none it rejects', async () => {
 		const { director, asked } = await inventors(BELL, '{"steps":[{"verb":"reject","part":1,"why":"Edison cannot ring"}]}');
 		const edison = director.character('Edison')!;
 		await edison.mind!.thinkNow();
 		const prompt = textOf(asked[0]!);
 		assert.ok(prompt.includes(`Rules:\n- ${INVENTION_RULE}\n${GUARD_OF_INVENTIONS}`), prompt);
-		assert.match(prompt, /The game says:\n\tBuilder: Edison\. Its own powers: say, operate\.\n/);
+		assert.match(prompt, /The game says:\n\tMaker: Edison\. Its own powers: say, operate\.\n/);
 		assert.equal(director.getControls()!.getPanel('Bell'), undefined);
 		assert.match(String(edison.mind!.lastResult?.reason), /Edison cannot ring/);
 		assert.equal(director.getGuards()!.getJudge(INVENTION_GUARD)?.reasoningBudget, 2048);
 	});
 
-	it('asks no guard of what a gamemaster builds beyond its own Guard, and none of a builder once the game turns its guard off', async () => {
+	it('asks no guard of what a gamemaster adds beyond its own Guard, and none of another writer once the game turns its guard off', async () => {
 		const { director, asked } = await inventors(BELL, '{"steps":[{"verb":"reject","part":1,"why":"no"}]}');
 		await director.gamemaster('Keeper')!.mind.thinkNow();
 		assert.deepEqual([asked.length, director.getControls()!.getPanel('Bell')?.rows.length], [0, 1]);
@@ -251,22 +251,22 @@ describe('GuardFeature inventions', () => {
 		assert.equal(asked.length, 0);
 	});
 
-	it('has the game\'s own canBuild turn down what it will before the guard reads the rest', async () => {
+	it('has the game\'s own allows turn down what it will before the guard reads the rest', async () => {
 		const { director, asked } = await inventors(BELL, '{"steps":[{"verb":"approve"}]}');
-		const built:string[] = [];
-		director.withInventions({ canBuild: async ({ builder, part }) => {
-			built.push(`${builder.id} ${part[0]!.verb}`);
-			return built.length > 1;
+		const allowed:string[] = [];
+		director.withInventions({ allows: async ({ writer, part }) => {
+			allowed.push(`${writer.id} ${part[0]!.verb}`);
+			return allowed.length > 1;
 		} });
 		const edison = director.character('Edison')!;
 		await edison.mind!.thinkNow();
 		assert.deepEqual([director.getControls()!.getPanel('Bell'), asked.length], [undefined, 0]);
-		assert.match(String(edison.mind!.lastResult?.reason), /the game does not let it be built/);
+		assert.match(String(edison.mind!.lastResult?.reason), /the game does not allow it/);
 		await edison.mind!.thinkNow();
-		assert.deepEqual([built, asked.length, director.getControls()!.getPanel('Bell')?.rows.length], [['Edison add_control', 'Edison add_control'], 1, 1]);
+		assert.deepEqual([allowed, asked.length, director.getControls()!.getPanel('Bell')?.rows.length], [['Edison add_control', 'Edison add_control'], 1, 1]);
 	});
 
-	it('reads the game\'s rules in place of its stock one, and what the game says of the case: who built what it names, and its lore', async () => {
+	it('reads the game\'s rules in place of its stock one, and what the game says of the case: who added what it names, and its lore', async () => {
 		const { director, asked } = await inventors('remove_control(Forge)', '{"steps":[{"verb":"approve"}]}');
 		director.getControls()!.addPanel({ on: 'Forge', writer: 'Keeper', rows: [{ kind: 'button', name: 'Curse', arc: [] }] });
 		director.character('Edison')!.kit = { verbs: ['remove_control', 'say'] };
@@ -279,8 +279,8 @@ describe('GuardFeature inventions', () => {
 		const prompt = textOf(asked[0]!);
 		assert.match(prompt, /Rules:\n- Only the one who made a curse may lift it\nreject/);
 		assert.doesNotMatch(prompt, new RegExp(INVENTION_RULE.replace('.', '\\.')));
-		assert.match(prompt, /The game says:\n\tForge's controls were built by Keeper\n\tKeeper is a wizard of level 34\n/);
-		assert.doesNotMatch(prompt, /Builder:/, 'the game\'s lore in place of the builder\'s powers');
+		assert.match(prompt, /The game says:\n\tForge's controls were added by Keeper\n\tKeeper is a wizard of level 34\n/);
+		assert.doesNotMatch(prompt, /Maker:/, 'the game\'s lore in place of the maker\'s powers');
 		assert.deepEqual(cases, ['Forge Keeper; remove_control']);
 	});
 

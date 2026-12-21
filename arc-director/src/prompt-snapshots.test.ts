@@ -1,3 +1,4 @@
+import { Character } from './character/Character.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -249,14 +250,14 @@ function wellScene():SceneWorld {
 	return world;
 }
 
-/** What a gamemaster that puts controls on things is sent first, in `format`: the game's own toggle and its action `make_gear`. */
+/** What a gamemaster that puts controls on things is sent first, in `format`: the game's own toggle, its hack with a block, and its action `make_gear`. */
 async function controlsGamemaster(format:ArcFormat):Promise<string> {
 	const sent = new Sent();
 	const world = wellScene();
 	const built = await director(format, ['wait(seconds=1)'], sent)
-		.withVerbs((v) => v.addStockGamemaster())
+		.withVerbs((v) => v.addStockGamemaster().add('heal', { args: { target: 'id' }, help: 'heals someone', runner: Character }).add('gallop', { help: 'gallops', runner: Character }))
 		.withWorldbuilding(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' } } }))
-		.withControls({ kinds: { toggle: { holds: 'switch', help: 'a toggle, on or off' } }, actions: { make_gear: { help: 'makes a Gear beside the thing', run: () => ({ ok: true }) } } })
+		.withControls({ kinds: { toggle: { holds: 'switch', help: 'a toggle, on or off' }, hack: { args: { name: 'string', arc: 'arc' }, help: 'a lock to pick', press: (press) => press.run() } }, actions: { make_gear: { help: 'makes a Gear beside the thing', run: () => ({ ok: true }) } } })
 		.withWorld(world)
 		.addGuard({ id: 'Guard', on: [] })
 		.addGamemaster('Gamemaster', { mind: { rethinkingThreshold: 0, skipStrategic: true } })

@@ -121,6 +121,8 @@ export type DirectorFields<TEntity> = {
 	tell<K extends keyof Listeners<TEntity>>(on:K, ...args:Parameters<Listeners<TEntity>[K][number]>):void;
 	/** `law` and `unlaw`, which the core runs. */
 	law:(runner:ArcRunner<TEntity>, step:Step)=>ArcResult;
+	/** Whether the character `id` perceives `event`, as `pushEvent` tells it. */
+	isPerceivedBy:(event:MindEvent, id:string)=>boolean;
 	/** `world` with the places of the ground every feature names ({@link Feature.namedGround}) found in it as things are. */
 	ground:(world:HostWorld<unknown>)=>HostWorld<unknown>;
 };
@@ -360,6 +362,7 @@ export class ArcDirector<TEntity = unknown> {
 			listeners: this._listeners,
 			tell: (on, ...args) => this.tell(on, ...args),
 			law: (runner, step) => this.handleLaw(runner, step),
+			isPerceivedBy: (event, id) => this.perceiverOf(event)(id),
 			ground: (world) => withGround(world, ...this._features.map((feature) => feature.namedGround())),
 		} satisfies DirectorFields<TEntity>);
 		Object.entries(mindTools<TEntity>()).forEach(([name, tool]) => this.tools.add(name, tool));
@@ -1221,9 +1224,20 @@ export class ArcDirector<TEntity = unknown> {
 	 */
 	public pushEvent(event:MindEvent):void {
 		const timestamp = event.timestamp ?? this._time;
+		const perceives = this.perceiverOf(event);
+		for (const mind of this.minds()) {
+			const knownBy = mind.thinksFor().filter(perceives);
+			if (knownBy.length > 0) {
+				mind.pushEvent({ ...event, timestamp, knownBy });
+			}
+		}
+	}
+
+	/** Whether a character, by id, perceives `event`, as {@link pushEvent} tells it. */
+	private perceiverOf(event:MindEvent):(id:string)=>boolean {
 		const who = event.who ?? uniq(idsIn(namedText(event.text)));
 		const all = event.knownBy === 'everyone' || (event.knownBy === undefined && who.length === 0);
-		const perceives = (id:string):boolean => {
+		return (id) => {
 			if (all || Array.isArray(event.knownBy)) {
 				return all || event.knownBy!.includes(id);
 			}
@@ -1231,12 +1245,6 @@ export class ArcDirector<TEntity = unknown> {
 			const says = character ? compact(this._features.map((feature) => feature.perceives(character, event, who))) : [false];
 			return who.includes(id) || says.length === 0 || says.includes(true);
 		};
-		for (const mind of this.minds()) {
-			const knownBy = mind.thinksFor().filter(perceives);
-			if (knownBy.length > 0) {
-				mind.pushEvent({ ...event, timestamp, knownBy });
-			}
-		}
 	}
 
 	// ---- Thinking (queue, drain, laws tick) ----

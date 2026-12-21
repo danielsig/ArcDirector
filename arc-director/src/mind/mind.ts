@@ -379,8 +379,11 @@ export type MindDeps<TEntity = unknown> = {
 	onChoose?:(arc:Arc)=>void;
 	/** Whoever watches this mind think, if anyone does by now. */
 	thoughtWatch?:()=>((event:ThoughtEvent)=>void) | undefined;
-	/** Why an Arc just read could never work as written, for the model to write it again before it runs. */
-	arcProblem?:(arc:Arc)=>ArcError | undefined;
+	/**
+	 * Why an Arc just read could never work as written after the steps of its reply that `stood`, for the model to write
+	 * it again before it runs.
+	 */
+	arcProblem?:(arc:Arc, stood:Arc)=>ArcError | undefined;
 	queue?:MindQueue;
 	/** Vectors for memories and recall queries. Omit to recall by text alone. */
 	embed?:(texts:string[])=>Promise<number[][]>;
@@ -1226,7 +1229,7 @@ export class Mind<TEntity = unknown> {
 			const good:Arc = [];
 			steps.forEach((step, j) => {
 				if (verdicts[j] === undefined) {
-					const problem = reader.problem([...good, step]);
+					const problem = reader.problem([step], good);
 					verdicts[j] = !problem;
 					if (problem) {
 						this.showThought({ kind: 'retry', reason: problem.message });

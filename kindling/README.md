@@ -293,6 +293,7 @@ restoreWorld(rebuilt, save, (recipe) => spawn(rebuilt, recipe));
 - **`static saved`** lists the fields a component keeps. `saveState()` and `loadState()` read and write them. Override those two for state that is not a plain field: `Transform` saves its world pose, and `BoxCollider` its `solid` and `isTrigger`.
 - **Diffs.** Objects are matched by `id`, and components by class name (a second component of the same class on one object is `Name#1`). Only the fields that changed are stored. Class names must survive minification (`esbuild.keepNames`).
 - **New objects.** An object that the fresh scene does not have is stored whole, along with its `GameObject.recipe`: plain data that the host's spawner builds the object from. `restoreWorld` calls `spawn(recipe)`, then applies the saved state. What a host puts in a chunk without a recipe, making it again itself after a load, takes its saved state when the host calls `terrain.adopt()`.
+- **Components added since.** A component an object gained in play (a thing that comes to hold items) is saved with the rest; a fresh object lacks it, so a save gives it back only where its kind was handed to `restorable` (`restorable(Container)`), else it is skipped.
 - **IDs.** A fresh scene must mint the same IDs every time, so call `resetAllocID()` before building it. The save carries the `allocID` counter, so restored objects never collide with new ones.
 
 ---

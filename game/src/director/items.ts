@@ -1,4 +1,5 @@
 import { type GameObject } from '@arc-director/kindling';
+import { sumBy } from 'arc-director/utils';
 import { showNamingText, TransferKind, type Deal, type ItemOutcome, type ItemState, type NamingText, type Outcome, type Transfer, wordKey } from 'arc-director';
 import { Companion, HumanBody, Appearance, Lock, MarketplaceNPC, Named, Wallet, idOf } from '../engine/components';
 import { Container, Item, Pickupable } from '../items/item-components';
@@ -7,6 +8,7 @@ import {
 	findCarried,
 	hasRoom,
 	itemMatchesName,
+	listCarried,
 	takeSome,
 	tryInsert,
 } from '../items/inventory';
@@ -54,6 +56,43 @@ function stockOf(from:GameObject, move:Transfer<GameObject>):ItemInstance | null
 		return (move.itemID ? move.itemID === from.id || move.itemID === idOf(from) : itemMatchesName(lying, move.thing)) ? lying : null;
 	}
 	return move.itemID ? findCarried(from, (it) => it.id === move.itemID) : findItem(from, move.thing);
+}
+
+/**
+ * The stacks `move` moves out of `from`: the one its `itemID` names, or `from` itself where it lies about, else
+ * every stack of its `thing` that `from` carries or holds, taken in their order.
+ */
+function stocksOf(from:GameObject, move:Transfer<GameObject>):ItemInstance[] {
+	if (move.itemID || lyingItem(from)) {
+		const stock = stockOf(from, move);
+		return stock ? [stock] : [];
+	}
+	return carriedOf(from, move.thing);
+}
+
+/** Every stack of `name` that `holder` carries or holds. */
+function carriedOf(holder:GameObject, name:string):ItemInstance[] {
+	return listCarried(holder).filter((it) => itemMatchesName(it, name));
+}
+
+/** Takes `count` off `stacks`, which `holder` carries, in their order, as far as they go: what was taken, a stack each. */
+function takeOff(holder:GameObject, stacks:readonly ItemInstance[], count:number):ItemInstance[] {
+	const taken:ItemInstance[] = [];
+	for (let i = 0, left = count; i < stacks.length && left > 0; i++) {
+		const some = takeSome(holder, stacks[i], Math.min(left, stacks[i].count));
+		left -= some.count;
+		taken.push(some);
+	}
+	return taken;
+}
+
+/** Puts each of `items` in `holder`'s bags, or at its feet where they have no room. */
+function putIn(holder:GameObject, items:readonly ItemInstance[]):void {
+	for (const item of items) {
+		if (!tryInsert(holder, item)) {
+			dropItem(holder, item);
+		}
+	}
 }
 
 /** The item `go` is, lying about where anyone may pick it up; none once it is taken. */
@@ -167,11 +206,25 @@ function keepsAtFeet(from:GameObject, to:GameObject):boolean {
 	return to === to.world?.player || idOf(to) === from.getComponent(Companion)?.targetID;
 }
 
+/** How many stacks a thing holds once it is stocked with what its controls use up. */
+const STOCK_SIZE = 8;
+
+/** Whether `thing`'s controls use up `item` (a cage its pigeons), so it takes the item in and holds it as a chest does. */
+export function isStockFor(host:GameHost, thing:GameObject, item:ItemInstance):boolean {
+	return (host.arc?.getControls()?.getUsedItems(thing) ?? []).some((used) => itemMatchesName(item, used));
+}
+
+/** What `thing` holds its stock in: a bag made for it where it has none yet. */
+export function stockBag(thing:GameObject):Container {
+	return thing.getComponent(Container) ?? thing.addComponent(Container, { size: STOCK_SIZE });
+}
+
 /**
  * Why `move` cannot happen, or nothing: the game's item rules, for ArcDirector's verbs (`validateTransfer`). `deal` is
- * what else changes hands with it: an item leaving `to` in the same trade frees a slot.
+ * what else changes hands with it: an item leaving `to` in the same trade frees a slot. `stocks` says whether a thing
+ * takes an item in for its controls to use up (a cage its pigeons): put in, it holds them as a chest does.
  */
-export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject>):NamingText | undefined {
+export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject>, stocks:(thing:GameObject, item:ItemInstance)=>boolean = () => false):NamingText | undefined {
 	const { verb, thing, kind, to } = move;
 	// From nothing it is made (a quest's escrowed reward paid out): gold, or any item the game knows.
 	if (kind === TransferKind.Make) {
@@ -195,7 +248,8 @@ export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject
 		if (isGold(thing) && !findItem(from, thing)) {
 			return 'gold stays in your purse; give or offer it';
 		}
-		const shut = to && (to.getComponent(Chest) ? chestRefusal(to) : (name:(id:string)=>string) => `${name(idOf(to))} cannot hold things`);
+		const item = to && !to.getComponent(Chest) ? stockOf(from, move) : undefined;
+		const shut = to && (to.getComponent(Chest) ? chestRefusal(to) : item && stocks(to, item) ? undefined : (name:(id:string)=>string) => `${name(idOf(to))} cannot hold things`);
 		if (shut) {
 			return shut;
 		}
@@ -205,9 +259,10 @@ export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject
 		const have = coinsOf(from);
 		return have < count ? (name) => `${name(idOf(from))} has only ${have} gold` : undefined;
 	}
-	const stock = stockOf(from, move);
-	if (!stock || stock.count < count) {
-		return stock ? (name) => `${name(idOf(from))} has only ${stock.count} ${name(thing)}` : (name) => `${name(idOf(from))} has no ${name(thing)}`;
+	const held = stocksOf(from, move);
+	const [stock, has] = [held[0], sumBy(held, (it) => it.count)];
+	if (!stock || has < count) {
+		return stock ? (name) => `${name(idOf(from))} has only ${has} ${name(thing)}` : (name) => `${name(idOf(from))} has no ${name(thing)}`;
 	}
 	const unwanted = verb === 'drop' ? to?.getComponent(Chest)?.refuses(stock) : undefined;
 	if (unwanted) {
@@ -217,8 +272,8 @@ export function transferRefusal(move:Transfer<GameObject>, deal?:Deal<GameObject
 	if (kind === TransferKind.Destroy && stock.Container?.contents.length) {
 		return (name) => `${name(thing)} holds things: empty it first`;
 	}
-	// A whole stack leaving `to` in the same trade frees its slot first.
-	const room = !to || hasRoom(to, stock, count) || keepsAtFeet(from, to) || !!deal?.leaving(to).some((m) => !isGold(m.thing));
+	// A whole stack leaving `to` in the same trade frees its slot first; a thing stocked for the first time has all its room.
+	const room = !to || hasRoom(to, stock, count) || (verb === 'drop' && carryBags(to).length === 0) || keepsAtFeet(from, to) || !!deal?.leaving(to).some((m) => !isGold(m.thing));
 	return room ? undefined : (name) => `${name(idOf(to))} has no room`;
 }
 
@@ -244,6 +299,10 @@ function takeRefusal(character:GameObject, thing:string, from:GameObject):Naming
 		}
 		return hasRoom(character, held.item, held.item.count) ? undefined : 'no room';
 	}
+	if (isStocked(from)) {
+		const item = findCarried(from, (it) => itemMatchesName(it, thing));
+		return !item ? (name) => `${name(fromID)} has no ${name(thing)}` : hasRoom(character, item, 1) ? undefined : 'no room';
+	}
 	if (from.getComponent(Pickupable)) {
 		const inst = captureItem(from);
 		if (fromID !== thing && !itemMatchesName(inst, thing)) {
@@ -266,6 +325,11 @@ function takeRefusal(character:GameObject, thing:string, from:GameObject):Naming
 	return (name) => `${name(fromID)} is ${from.getComponent(Door) ? 'a door' : from.getComponent(Bridge) ? 'a bridge' : 'not loot'}`;
 }
 
+/** Whether `go` is a thing stocked for its controls (a cage's pigeons): not a chest, a body or an item lying about, holding items anyone takes out. */
+function isStocked(go:GameObject):boolean {
+	return !go.getComponent(Chest) && !go.getComponent(HumanBody) && !lyingItem(go) && carryBags(go).length > 0;
+}
+
 /** `count` of `thing` made for `to`, from its kind (a quest's escrowed reward paid out); how to take it back. */
 function make(to:GameObject, thing:string, count:number, state?:ItemState):()=>void {
 	if (isGold(thing)) {
@@ -280,17 +344,13 @@ function make(to:GameObject, thing:string, count:number, state?:ItemState):()=>v
 			dropItem(to, item);
 		}
 	}
-	return () => {
-		for (let left = count, held = findItem(to, thing); left > 0 && held; held = findItem(to, thing)) {
-			left -= takeSome(to, held, Math.min(left, held.count)).count;
-		}
-	};
+	return () => void takeOff(to, carriedOf(to, thing), count);
 }
 
 /** What `move` takes from `from`, deleted (a quest's escrowed reward set aside, a copy used up); how to give it back. */
 function unmake(from:GameObject, move:Transfer<GameObject>):()=>void {
-	const [thing, count, stock] = [move.thing, countOf(move), stockOf(from, move)];
-	if (isGold(thing) && !stock) {
+	const [thing, count, stocks] = [move.thing, countOf(move), stocksOf(from, move)];
+	if (isGold(thing) && stocks.length === 0) {
 		const wallet = from.getOrAddComponent(Wallet);
 		wallet.coins -= count;
 		return () => void (wallet.coins += count);
@@ -305,12 +365,8 @@ function unmake(from:GameObject, move:Transfer<GameObject>):()=>void {
 		world.remove(from);
 		return () => world.add(from);
 	}
-	const gone = takeSome(from, stock!, count);
-	return () => {
-		if (!tryInsert(from, gone)) {
-			dropItem(from, gone);
-		}
-	};
+	const gone = takeOff(from, stocks, count);
+	return () => putIn(from, gone);
 }
 
 /**
@@ -326,7 +382,8 @@ export function doTransfer(host:GameHost, move:Transfer<GameObject>):()=>void {
 	if (kind === TransferKind.Destroy) {
 		return unmake(from, move);
 	}
-	if (verb === 'pick_up') {
+	// Out of a stocked thing it is taken as any hand-over is, so many at a time.
+	if (verb === 'pick_up' && !isStocked(from)) {
 		takeLoot(host, to!, thing, from, move.itemID);
 		return () => undefined;
 	}
@@ -337,9 +394,9 @@ export function doTransfer(host:GameHost, move:Transfer<GameObject>):()=>void {
 		return () => void (place.owner = was);
 	}
 	if (!to) {
-		const item = stockOf(from, move)!;
-		takeSome(from, item, item.count);
-		dropItem(from, item);
+		// Without a quantity, the whole stack it names.
+		const stocks = stocksOf(from, move);
+		takeOff(from, stocks, move.quantity === undefined ? stocks[0].count : countOf(move)).forEach((item) => dropItem(from, item));
 		return () => undefined;
 	}
 	const count = countOf(move);
@@ -348,26 +405,19 @@ export function doTransfer(host:GameHost, move:Transfer<GameObject>):()=>void {
 		handOver(verb, from, to);
 		return () => void transferCoins(to, from, count);
 	}
-	const stock = stockOf(from, move)!;
-	const gift = takeSome(from, stock, count);
-	if (!tryInsert(to, gift)) {
-		dropItem(to, gift);
+	const gifts = takeOff(from, stocksOf(from, move), count);
+	// A thing stocked for its controls (`transferRefusal`'s `stocks`) holds what is put in it from then on.
+	if (verb === 'drop' && carryBags(to).length === 0) {
+		stockBag(to);
 	}
+	putIn(to, gifts);
 	handOver(verb, from, to);
 	// Put in a chest, it is stored, not bought.
 	// Food is wanted until it is eaten (`useOn`).
-	if (verb !== 'drop' && !isFood(gift)) {
+	if (verb !== 'drop' && verb !== 'pick_up' && !isFood(gifts[0])) {
 		dropBoughtTag(host, to, thing);
 	}
-	return () => {
-		const held = findItem(to, thing);
-		if (held) {
-			const back = takeSome(to, held, Math.min(count, held.count));
-			if (!tryInsert(from, back)) {
-				dropItem(from, back);
-			}
-		}
-	};
+	return () => putIn(from, takeOff(to, carriedOf(to, thing), count));
 }
 
 /**

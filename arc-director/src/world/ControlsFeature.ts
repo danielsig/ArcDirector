@@ -1,6 +1,7 @@
 import { Channel } from '../arc/Channel.js';
-import { eachStep, isArc, isOrder, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
+import { eachStep, isArc, isCountMap, isOrder, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
 import { meet } from '../arc/constraints.js';
+import { joinAnd } from '../arc/validate.js';
 import { argBase, argKind, type ArgSpec, type VerbArgKind, type VerbArgMap, type VerbDef, type VerbRegistry } from '../arc/stock-verbs.js';
 import type { Character } from '../character/Character.js';
 import { Gamemaster } from '../character/Gamemaster.js';
@@ -9,21 +10,25 @@ import { TUNE_VERB } from '../character/character-types.js';
 import { showNamingText, type NamingText } from '../character/text-with-ids.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { goTo, isByCharacter } from '../director/calls.js';
-import type { RunnerCall } from '../director/director-types.js';
+import { callEach, type RunnerCall } from '../director/director-types.js';
 import { Feature, type PromptPart, type WatchKernels } from '../director/Feature.js';
 import { unitsKernels } from '../collective/who.js';
 import { internalsOf } from '../internals.js';
 import type { JsonValue } from '../json.js';
 import { bindWords, NAMING_KINDS } from '../mind/ids.js';
 import type { Mind } from '../mind/mind.js';
+import type { MindEvent } from '../mind/mind-types.js';
 import { showArc } from '../mind/prompt.js';
 import type { SeenControl, SeenObject } from '../perception/perception-types.js';
+import type { Transfer } from './world-types.js';
 import { writtenInIDs, writtenInNames } from './ThingValues.js';
 import { STOCK_VALUE_TYPES, type ValueSpec, type ValueType } from './value-spec.js';
 import { Automaton, granted } from './Automaton.js';
+import { settleDeal, usedUp } from './deal.js';
+import { bundleText } from './offers.js';
 import { unfitStep } from './writer-bound.js';
 import type { Made } from './worldbuilding-types.js';
-import { getOrAdd, isEqual, mapValues } from '../utils/collections.js';
+import { getOrAdd, isEqual, mapValues, uniq } from '../utils/collections.js';
 import { upperFirst } from '../text.js';
 
 /**
@@ -69,13 +74,19 @@ export interface ControlPress<TEntity = unknown> extends ControlRow<TEntity> {
 const USER = 'user';
 /** What a control was aimed at, as its block names it. */
 const TARGET = 'target';
+/** Those a thing holds, as its block's orders name them (`command(units) { … }`). */
+const UNITS = 'units';
+
+/** Whether `text`, an expression, names `word`: `first(units)` names `units`. */
+function mentions(text:string, word:string):boolean {
+	return new RegExp(`\\b${word}\\b`).test(text);
+}
 
 /** Whether `arc` names `word` anywhere it names someone. */
 function namesWord(arc:Arc, verbs:VerbRegistry, word:string):boolean {
-	const named = new RegExp(`\\b${word}\\b`);
 	let names = false;
 	eachStep(arc, verbs, (step, inner) => {
-		names ||= Object.entries(step.args).some(([key, value]) => typeof value === 'string' && NAMING_KINDS.includes(argKind(inner.get(step.verb), key)) && named.test(value));
+		names ||= Object.entries(step.args).some(([key, value]) => typeof value === 'string' && NAMING_KINDS.includes(argKind(inner.get(step.verb), key)) && mentions(value, word));
 	});
 	return names;
 }
@@ -92,7 +103,7 @@ function standLaw<TEntity>({ control, thing, getRunner }:ControlRow<TEntity>):Ma
 	}
 	const watch = String(control.args?.watch ?? '');
 	const arc = control.arc ?? [];
-	const named = [USER, TARGET].find((word) => new RegExp(`\\b${word}\\b`).test(watch) || namesWord(arc, runner.verbs, word));
+	const named = [USER, TARGET].find((word) => mentions(watch, word) || namesWord(arc, runner.verbs, word));
 	if (named !== undefined) {
 		return { ok: false, reason: `law ${control.name} names ${named}: a law has no ${named}, only me, the thing` };
 	}
@@ -118,6 +129,8 @@ export interface Control extends ValueSpec<JsonValue> {
 	arc?:Arc;
 	/** The game's own action it does when used, by name ({@link ControlsOptions.actions}), in place of a block. */
 	does?:string;
+	/** What each press of it uses up, by item: what its thing holds first, then what whoever pressed it carries. */
+	uses?:CountMap;
 	/** What its kind takes of its own, as written: a label's `{ text: 'Open' }`. */
 	args?:{ readonly [arg:string]:JsonValue };
 }
@@ -129,7 +142,7 @@ export interface Panel {
 	/** The thing it is on: whose values its rows set, and from where they are used. */
 	on:string;
 	rows:readonly Control[];
-	/** Who built it, by id: a builder's `add_control` records its writer, a game may give one. A guard's case tells it. */
+	/** Who added it, by id: a mind's `add_control` records its writer, a game may give one. A guard's case tells it. */
 	writer?:string;
 }
 
@@ -211,27 +224,39 @@ export interface Operated {
 	value?:JsonValue;
 }
 
+/** What `onBlockFailed` hears: the block of `thing`'s `control`, set going by `who`'s press, failed after the press. */
+export interface BlockFailed {
+	who:string;
+	thing:string;
+	control:string;
+	/** How it failed: the step's verb, and why. */
+	result:ArcResult;
+}
+
 /**
  * The verb a row of `kind` is written with in `add_control`'s block: its name and its value's args (its type by `typeOf`),
  * then its own; a pressed kind's block made optional where there are `actions`, with `does=` one of them in its place.
  */
 function rowVerbOf<TEntity>(kind:ControlKind<TEntity>, typeOf:(type:string)=>ValueType | undefined, actions:readonly string[]):VerbDef {
 	const type = kind.holds === undefined ? undefined : typeOf(kind.holds);
-	const own = actions.length === 0 || !kind.press ? { ...kind.args } : withDoes(kind.args ?? {}, actions);
+	const { name, ...rest } = kind.args ?? {};
+	// A pressed kind's row may name what each press uses up, after its name.
+	const priced = kind.press ? { ...name === undefined ? {} : { name }, uses: 'bundle?' as const, ...rest } : kind.args ?? {};
+	const own = kind.press ? withDoes(priced, actions) : { ...priced };
 	if (!type) {
 		return { args: own, help: kind.help };
 	}
 	return { args: { name: 'string', ...type.args, ...own }, help: [kind.help, type.help, 'read as ThingA.name'].filter(Boolean).join(', ') };
 }
 
-/** `args` with their block, where they have one, made optional, and `does=` one of `actions` before it, done in its place. */
+/** `args` with their block, where they have one, made optional, and `does=` one of `actions`, where there are any, before it, done in its place. */
 function withDoes(args:VerbArgMap, actions:readonly string[]):VerbArgMap {
 	const block = Object.keys(args).find((key) => argBase(kindOf(args[key]!)) === 'arc');
 	if (block === undefined) {
 		return args;
 	}
 	const { [block]: arc, ...rest } = args;
-	return { ...rest, does: { kind: 'string?', names: actions }, [block]: typeof arc === 'string' ? 'arc?' : { ...arc!, kind: 'arc?' } };
+	return { ...rest, ...actions.length > 0 ? { does: { kind: 'string?', names: actions } } : {}, [block]: typeof arc === 'string' ? 'arc?' : { ...arc!, kind: 'arc?' } };
 }
 
 /** `add_control`'s block as `kinds` make it: a row of each, its parts. */
@@ -241,6 +266,22 @@ function controlBlock<TEntity>(kinds:{ readonly [kind:string]:ControlKind<TEntit
 
 /** How a law row is written, as the Controls section shows it. */
 const LAW_EXAMPLE = 'add_control(ThingA) {\n\tlaw(isNear(me, PersonA), name=Alarm) {\n\t\tsay("Who goes there?")\n\t}\n}';
+
+/**
+ * How a block has the thing act on whoever pressed it, and hands only what the presser must do itself to them, as the
+ * Controls section shows it, `step` the thing's own (`heal(user)`).
+ */
+function orderExample(step:string):string {
+	return `add_control(ThingA) {\n\tbutton(Oath) {\n\t\tcommand(user) {\n\t\t\tsay("I swear it.")\n\t\t}\n\t\t${step}\n\t}\n}`;
+}
+
+/** How a block orders those in its thing, as the Controls section shows it, `step` theirs (`gallop()`); the thing's last word keeps it from ending in a run of braces. */
+function unitsExample(step:string):string {
+	return `add_control(ThingA) {\n\tbutton(Gallop) {\n\t\tcommand(units) {\n\t\t\t${step}\n\t\t}\n\t\tsay("Off we go.")\n\t}\n}`;
+}
+
+/** How a button that uses up items is written, as the Controls section shows it. */
+const USES_EXAMPLE = 'add_control(ThingA) {\n\tbutton(Send, uses={"ItemA":1}) {\n\t\tsay("It is sent.")\n\t}\n}';
 
 /** A signal that never aborts: a check of an order, which nothing stops. */
 const NEVER = new AbortController().signal;
@@ -281,7 +322,7 @@ function kindOf(spec:VerbArgKind | ArgSpec):VerbArgKind {
  * performers' own, under their kits, checked as the press is made. One that `does` the game's own action calls it,
  * with no step run. A law row keeps its block as its thing's law while it stands. Who writes a block is held to what
  * could be done there: a gamemaster to nothing, anyone else to what some character could do itself, or on a character
- * to what it can. Sight tells of a thing's controls with what each reads now, and `onOperated` hears every use.
+ * to what it can. A press uses up what its row `uses`, from what the thing holds first, then from its presser. Sight tells of a thing's controls with what each reads now, and `onOperated` hears every use.
  */
 export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _kinds = new Map<string, ControlKind<TEntity>>(Object.entries(STOCK_CONTROL_KINDS) as [string, ControlKind<TEntity>][]);
@@ -291,9 +332,10 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _onThing = new Map<string, Set<string>>();
 	/** What takes each panel's rows off as they come off ({@link ControlKind.put}), by the panel's name. */
 	private readonly _standing = new Map<string, (()=>void)[]>();
-	/** The panels a builder put up, by name: those a save's journal puts up again. */
-	private readonly _built = new Set<string>();
+	/** The panels a mind's `add_control` put up, by name: those a save's journal puts up again. */
+	private readonly _added = new Set<string>();
 	private readonly _listeners:((used:Operated)=>void)[] = [];
+	private readonly _failedListeners:((failed:BlockFailed)=>void)[] = [];
 	private _reach:(thing:string, user:string)=>ControlReach = (thing) => (this.director.character(thing) ? ControlReach.Self : ControlReach.Beside);
 	private _refusesUse:(use:ControlUse<TEntity>)=>NamingText | undefined = () => undefined;
 
@@ -314,6 +356,15 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			this.director.withVerbs((v) => v.redefine('add_control', { ...def, whenInside, args: { ...def.args, arc: meet(def.args!.arc as ArgSpec, narrowed) } }));
 		}
 		return this;
+	}
+
+	/**
+	 * The items a press of `body`'s controls uses up (`Control.uses`), by kind, whatever name its panels were put up
+	 * under: what the game may let it be stocked with.
+	 */
+	public getUsedItems(body:TEntity):readonly string[] {
+		const world = this.director.world;
+		return uniq([...this._panels.values()].filter((panel) => world?.find(panel.on) === body).flatMap((panel) => panel.rows.flatMap((row) => Object.keys(row.uses ?? {}))));
 	}
 
 	/** The panel called `name` (a thing's own by the thing's id); none where there is none. */
@@ -406,9 +457,15 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return this;
 	}
 
-	/** `user` and `target`, as a control's block reads who used it and what it was aimed at. */
+	/** Hear each block a press set going on a thing that failed after the press: the game's hook. Each call adds a listener. */
+	public onBlockFailed(fn:(failed:BlockFailed)=>void):this {
+		this._failedListeners.push(fn);
+		return this;
+	}
+
+	/** `user`, `target` and `units`, as a control's block reads who used it, what it was aimed at and those its thing holds. */
 	public override isKnown(name:string):boolean {
-		return name === USER || name === TARGET;
+		return name === USER || name === TARGET || name === UNITS;
 	}
 
 	/** A thing at work orders who set it going (`Automaton.user`) and those it holds (a carriage, the horses in its harness). */
@@ -421,10 +478,10 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return [...this._panels.values()].filter((panel) => panel.writer === maker).map((panel) => panel.on);
 	}
 
-	/** Who built `id`'s controls, where a builder or the game says. */
+	/** Who added `id`'s controls, where a mind's `add_control` or the game says. */
 	public override getMaker(id:string):{ maker:string; said:NamingText } | undefined {
 		const writer = this._panels.get(id)?.writer;
-		return writer === undefined ? undefined : { maker: writer, said: (show) => `${show(id)}'s controls were built by ${show(writer)}` };
+		return writer === undefined ? undefined : { maker: writer, said: (show) => `${show(id)}'s controls were added by ${show(writer)}` };
 	}
 
 	/** An `unlaw` of a law a thing keeps for a row of its controls, which comes off with the row alone. */
@@ -457,7 +514,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	/**
 	 * How to put controls on a thing and use them, with an example, to a mind whose kit has `add_control`: a verb only in
 	 * the schema goes unseen. The game's own kinds are named after it, then the game's actions a button may do, with a
-	 * button doing the first; then a law row, with an example of its own.
+	 * button doing the first; then a row of the game's own with a block, how a block orders who pressed it, and a law row,
+	 * each with an example of its own; and a button's `uses=`, with one too.
 	 */
 	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		const verbs = mind.owner.activeVerbs();
@@ -472,7 +530,24 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const others = own.length === 0 ? '' : ` Other rows: ${own.join(', ')}.`;
 		const actions = [...this._actions].map(([name, action]) => `${name} (${action.help})`);
 		const does = doer === undefined ? '' : ` A button can do one of these in place of a block, with does=: ${actions.join(', ')}. A button that does one has no block, as ${doer} below.`;
-		return { section: `Controls: add_control puts sliders and buttons on a thing for whoever is in it or beside it; the thing runs a button's block; user is who pressed it. Only rows go in add_control's block; say or do anything else after it. Set a slider from anywhere with ${set}, press a button with operate(ThingA, Stoke); watches read a slider as ThingA.heat.${others} On a character, controls are its own abilities: only it uses them, with operate(me, Heal); target in its block is whom it is aimed at.${does}\n${showArc(example, this.director.verbs, mind.arcFormat)}\nA law row is the thing's own law while it stands: when its watch comes true, the thing runs its block.\n${showArc(LAW_EXAMPLE, this.director.verbs, mind.arcFormat)}` };
+		const shown = (text:string):string => showArc(text, this.director.verbs, mind.arcFormat);
+		const uses = this.director.world?.transfers ? `\nA button may use items up: uses={"ItemA":1} is what each press uses up, out of what the thing holds, else out of what its presser carries.\n${shown(USES_EXAMPLE)}` : '';
+		const blocked = [...this._kinds].find(([name, kind]) => !Object.hasOwn(STOCK_CONTROL_KINDS, name) && Object.values(kind.args ?? {}).some((arg) => argBase(kindOf(arg)) === 'arc'))?.[0];
+		const ownBlock = blocked === undefined ? '' : `\nA row of the game's own with a block runs it when used:\n${shown(`add_control(ThingA) {\n\t${blocked}(Open) {\n\t\tsay("It opens.")\n\t}\n}`)}`;
+		const orders = this.director.verbs.has('command') ? this.ordersPart(shown) : '';
+		return { section: `Controls: add_control puts sliders and buttons on a thing for whoever is in it or beside it; the thing runs a button's block; user is who pressed it. Only rows go in add_control's block; say or do anything else after it. Set a slider from anywhere with ${set}, press a button with operate(ThingA, Stoke); watches read a slider as ThingA.heat.${others} On a character, controls are its own abilities: only it uses them, with operate(me, Heal); target in its block is whom it is aimed at.${does}\n${shown(example)}${uses}${ownBlock}${orders}\nA law row is the thing's own law while it stands: when its watch comes true, the thing runs its block.\n${shown(LAW_EXAMPLE)}` };
+	}
+
+	/**
+	 * How a block runs on whoever pressed it and orders only what they must do themselves, with an example each, `shown`
+	 * as the reader reads one: `heal` and `gallop` where the game has them, else a word and a walk.
+	 */
+	private ordersPart(shown:(text:string)=>string):string {
+		const verbs = this.director.verbs;
+		const isHealed = verbs.has('heal');
+		const named = isHealed ? ': heal(user) is the thing healing the presser' : '';
+		const ridden = verbs.has('gallop') ? 'gallop()' : 'go_to(PlaceA)';
+		return `\nThe thing runs its block itself, on whoever a step names${named}. Wrap in command(user) { … } only the steps the presser must do with their own body or voice (swear, sheathe, kneel), and in command(units) { … } those the ones in the thing must do.\n${shown(orderExample(isHealed ? 'heal(user)' : 'say("So be it.")'))}\nUnits are those in the thing:\n${shown(unitsExample(ridden))}`;
 	}
 
 	/**
@@ -490,11 +565,13 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			if (!isGamemaster && this._reach(o.id, selfID) === ControlReach.Self) {
 				return o;
 			}
-			const controls = [...this._onThing.get(o.id) ?? []].flatMap((name) => {
-				const panel = this._panels.get(name)!;
-				return panel.rows.flatMap((row) => this.seenControl(panel, row, selfID) ?? []);
-			});
-			return controls.length === 0 ? o : { ...o, controls };
+			const panels = [...this._onThing.get(o.id) ?? []].map((name) => this._panels.get(name)!);
+			const controls = panels.flatMap((panel) => panel.rows.flatMap((row) => this.seenControl(panel, row, selfID) ?? []));
+			// What its presses use up comes first out of what it holds, so that is told too.
+			const used = uniq(panels.flatMap((panel) => panel.rows.flatMap((row) => Object.keys(row.uses ?? {}))));
+			const inventory = this.director.getInventory();
+			const holds = used.length === 0 ? undefined : bundleText(Object.fromEntries(used.map((item) => [item, inventory?.countOf(o.id, item) ?? 0])));
+			return controls.length === 0 ? o : { ...o, controls, ...holds === undefined ? {} : { holds } };
 		});
 	}
 
@@ -508,7 +585,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return this._kinds.get(row.kind)?.put ? { name: `${row.kind} ${row.name}` } : undefined;
 		}
 		if (!this.holdsOf(row)) {
-			return { name: row.name };
+			return { name: row.name, ...row.uses ? { takes: `uses ${bundleText(row.uses)}` } : {} };
 		}
 		const values = this.director.values;
 		const takes = values.isSettable(panel.on, row.name) ? values.getTakes(panel.on, row.name) : 'read only';
@@ -563,7 +640,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (unfit) {
 			return { status: 'failed', verb, reason: unfit };
 		}
-		return this.reportChange(call, () => this.build(thing, { on: thing, rows, writer: call.runner.id }), { act: `put controls on ${thing}`, sets: `controls ${thing}` });
+		return this.reportChange(call, () => this.putAdded(thing, { on: thing, rows, writer: call.runner.id }), { act: `put controls on ${thing}`, sets: `controls ${thing}` });
 	}
 
 	/**
@@ -583,10 +660,14 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 				...typeof args.name === 'string' ? { name: args.name } : {},
 				...isArc(args.arc) && args.arc.length > 0 ? { arc: args.arc } : {},
 				...typeof args.does === 'string' && args.does ? { does: args.does } : {},
+				...isCountMap(args.uses) && Object.keys(args.uses).length > 0 ? { uses: this.itemsOf(args.uses, writer) } : {},
 				...spec,
 				...own.length > 0 ? { args: Object.fromEntries(own.map(([key, value]) => [key, prose(key, value)])) } : {},
 			} as Control;
-			const problem = row.does !== undefined && row.arc ? `does ${row.does} or runs a block, not both` : type?.check?.(row);
+			const unknown = Object.keys(row.uses ?? {}).find((item) => this.director.world?.isItem?.(item) === false);
+			const problem = row.does !== undefined && row.arc ? `does ${row.does} or runs a block, not both`
+				: kind.press && row.does === undefined && !row.arc ? `needs a block${this._actions.size > 0 ? ' or does=' : ''}`
+					: unknown !== undefined ? `uses ${unknown}, and there is no item ${unknown}` : type?.check?.(row);
 			if (problem) {
 				return `${verb} ${row.name} ${problem}`;
 			}
@@ -597,41 +678,50 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return twice === undefined ? rows : `two controls called ${twice}: give each its own name`;
 	}
 
+	/** `uses` with each item `writer` names by a row its mind calls so (`TomasPigeon1`) named by its kind. */
+	private itemsOf(uses:CountMap, writer:string):CountMap {
+		const runner = internalsOf(this.director).runners.rows.get(writer)?.runner;
+		const kindOf = (item:string):string => (runner && internalsOf(this.director).worldVerbs.rowOf(runner, item, writer)?.type) ?? item;
+		const items:CountMap = {};
+		Object.entries(uses).forEach(([item, count]) => items[kindOf(item)] = (items[kindOf(item)] ?? 0) + count);
+		return items;
+	}
+
 	/** `call`'s taking off of its thing's controls. */
 	private removeBy(call:RunnerCall<TEntity>):ArcResult {
 		const thing = String(call.args.thing);
 		if (!this._panels.has(thing)) {
 			return { status: 'failed', verb: call.verb, reason: (name) => `${name(thing)} has no controls` };
 		}
-		return this.reportChange(call, () => this.build(thing, undefined), { act: `took the controls off ${thing}`, sets: `controls ${thing}` });
+		return this.reportChange(call, () => this.putAdded(thing, undefined), { act: `took the controls off ${thing}`, sets: `controls ${thing}` });
 	}
 
-	/** {@link put} by a builder: a panel a save's journal puts up again, so a save that loads takes it down first ({@link load}). */
-	private build(name:string, panel:Panel | undefined):Made {
-		const was = this._built.has(name);
+	/** {@link put} by a mind's `add_control` or `remove_control`: a panel a save's journal puts up again, so a save that loads takes it down first ({@link load}). */
+	private putAdded(name:string, panel:Panel | undefined):Made {
+		const was = this._added.has(name);
 		const made = this.put(name, panel);
 		if (!made.ok) {
 			return made;
 		}
-		this._built.add(name);
+		this._added.add(name);
 		return { ok: true, undo: () => {
 			made.undo?.();
 			if (!was) {
-				this._built.delete(name);
+				this._added.delete(name);
 			}
 		} };
 	}
 
 	/**
-	 * A save loads, or the runners are cleared: the panels builders put up come off, rows and all, as the save's journal
+	 * A save loads, or the runners are cleared: the panels minds put up come off, rows and all, as the save's journal
 	 * puts its own up again; the game's own are put again once the runners are ({@link runnersWired}).
 	 */
 	public override load():void {
-		for (const name of this._built) {
+		for (const name of this._added) {
 			this.takeDown(name);
 			this.place(name, undefined);
 		}
-		this._built.clear();
+		this._added.clear();
 		this._standing.clear();
 	}
 
@@ -755,7 +845,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const values = this.director.values;
 		const value = this.holdsOf(row) && to !== undefined ? values.read(thing, control, to, runner.id) : undefined;
 		// The game refuses before anyone walks there.
-		const refused = (this.holdsOf(row) ? this.valueRefusal(thing, row, to, value) : undefined) ?? this.refusalOf(this.useOf(panel, control, runner.id, value, target));
+		const refused = (this.holdsOf(row) ? this.valueRefusal(thing, row, to, value) : this.usesOf(panel, row, runner.id, verb).short) ?? this.refusalOf(this.useOf(panel, control, runner.id, value, target));
 		if (refused) {
 			return fail(refused);
 		}
@@ -847,7 +937,10 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * item's effect is, its `user` `by` and its `target` `target`, in place as `by`'s own step where `by` is its thing (a
 	 * character's own controls), else set going on its thing's runner, the press done at once. Refused where the row no
 	 * longer stands (replaced while its kind's press waited), while the thing is still at a block, for a block that names a
-	 * target pressed with none, and for one whose orders could not be given now ({@link ordersRefusal}).
+	 * target pressed with none, for one whose orders could not be given now ({@link ordersRefusal}), and for one whose
+	 * `uses` neither the thing nor its presser can cover ({@link usedBy}). What it used up is given back where what it does
+	 * is refused, or its block fails at its first step; once a step past that ran, it stays used up. A block that fails
+	 * after the press is told ({@link toldStopped}).
 	 */
 	private async run(panel:Panel, row:Control, by:string, verb:string, target:string | undefined):Promise<ArcResult> {
 		const name = row.name!;
@@ -857,7 +950,11 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return fail((named) => `${named(panel.on)} has no ${name}`);
 		}
 		if (row.does !== undefined) {
-			const done = this._actions.get(row.does)!.run(this.useOf(panel, name, by, undefined, target));
+			const paid = this.usedBy(panel, row, by, verb);
+			const done = paid.ok ? this._actions.get(row.does)!.run(this.useOf(panel, name, by, undefined, target)) : paid;
+			if (!done.ok) {
+				paid.undo?.();
+			}
 			return done.ok ? { status: 'ok', verb, reason: pressed } : fail(done.reason ?? 'refused');
 		}
 		const { runners, dispatcher } = internalsOf(this.director);
@@ -872,44 +969,107 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (runner && runner !== self && runner.liveArc) {
 			return fail((named) => `${named(panel.on)} is still at it`);
 		}
-		if (!row.arc || !runner) {
-			return { status: 'ok', verb, reason: pressed };
-		}
-		const steps = this.boundIn(row.arc, panel.on, by, target);
-		if (runner === self) {
-			const result = await dispatcher.runInPlace(runner, verb, steps, true);
-			return result.status === 'ok' ? { status: 'ok', verb, reason: pressed } : result;
-		}
+		const steps = row.arc && this.boundIn(row.arc, panel.on, by, target);
 		// Who set it going is one its orders reach (`canCommand`), so its orders are checked as from it.
-		const automaton = runner instanceof Automaton ? runner : undefined;
+		const automaton = runner instanceof Automaton && runner !== self ? runner : undefined;
 		if (automaton) {
 			automaton.user = by;
 		}
-		const refused = this.ordersRefusal(runner, steps, panel.on, name);
-		if (refused !== undefined) {
+		const refused = steps && runner && runner !== self ? this.ordersRefusal(runner, steps, panel.on, name) : undefined;
+		const paid:Made = refused === undefined ? this.usedBy(panel, row, by, verb) : { ok: false, reason: refused };
+		if (!paid.ok) {
 			if (automaton) {
 				automaton.user = undefined;
 			}
-			return fail(refused);
+			return fail(paid.reason ?? 'refused');
 		}
-		void runner.enact(granted(steps));
+		if (!steps || !runner) {
+			return { status: 'ok', verb, reason: pressed };
+		}
+		if (runner === self) {
+			const result = await dispatcher.runInPlace(runner, verb, steps, true);
+			if (result.status !== 'ok') {
+				paid.undo?.();
+			}
+			return result.status === 'ok' ? { status: 'ok', verb, reason: pressed } : result;
+		}
+		void runner.enact(granted(steps)).then((result) => {
+			if (result.status !== 'failed') {
+				return;
+			}
+			// What ran before a later step failed stands, so what paid for it does too.
+			if (!runner.hasRunPastFirstStep()) {
+				paid.undo?.();
+			}
+			this.toldStopped(panel, row, by, result);
+		});
 		return { status: 'ok', verb, reason: pressed };
 	}
 
 	/**
-	 * Why an order at the root of `arc`, which `runner` is about to run for its thing `thing`, could not be given now: it
-	 * finds no one (`no one is in Carriage to take Go's order`), one who takes no orders from the thing, or what none of them can do
-	 * (`Dispatcher.checkOrder`); none where each could.
+	 * `row` of `panel`'s block, set going by `by`'s press, failed as `result`, told by its step and why (`Cage's Send
+	 * failed at its tell: Bram takes no orders from Cage`): logged, to whoever perceives the thing, to who added the
+	 * controls where they do not, and to `onBlockFailed`.
+	 */
+	private toldStopped(panel:Panel, row:Control, by:string, result:ArcResult):void {
+		const { on: thing, writer } = panel;
+		const control = row.name!;
+		const text:NamingText = (show) => `${show(thing)}'s ${control} failed at its ${result.verb ?? 'step'}: ${showNamingText(result.reason ?? 'failed', show)}`;
+		this.director.log({ name: thing, message: showNamingText(text) });
+		const event:MindEvent = { kind: 'Stopped', text, who: [thing] };
+		this.director.pushEvent(event);
+		if (writer !== undefined && !internalsOf(this.director).isPerceivedBy(event, writer)) {
+			this.director.pushEvent({ ...event, knownBy: [writer] });
+		}
+		callEach('onBlockFailed', this._failedListeners, [{ who: by, thing, control, result }], (entry) => this.director.log(entry));
+	}
+
+	/**
+	 * What a press of `row` of `panel` by `by` uses up (`Control.uses`), out of what the thing holds, else out of what
+	 * `by` carries, as `verb`'s transfers; and why not, where they are short between them (`Cage's Send is short of 1
+	 * Paper: put it in Cage or carry it`).
+	 */
+	private usesOf(panel:Panel, row:Control, by:string, verb:string):{ moves:Transfer<TEntity>[]; short?:NamingText } {
+		const { moves, short } = usedUp(this.director, [panel.on, by], row.uses ?? {}, verb);
+		const missing = bundleText(Object.fromEntries(short.map(({ item, count, has }) => [item, count - has])));
+		const them = short.length === 1 && short[0]!.count - short[0]!.has === 1 ? 'it' : 'them';
+		return short.length === 0 ? { moves } : { moves, short: (show) => `${show(panel.on)}'s ${row.name} is short of ${missing}: put ${them} in ${show(panel.on)} or carry ${them}` };
+	}
+
+	/** What a press of `row` of `panel` by `by` uses up ({@link usesOf}), taken now, all or nothing; its undo gives each back to where it came from. */
+	private usedBy(panel:Panel, row:Control, by:string, verb:string):Made {
+		if (!row.uses) {
+			return { ok: true };
+		}
+		if (!this.director.world?.transfers) {
+			return { ok: false, reason: 'this world moves nothing (no withWorld transfers)' };
+		}
+		const { moves, short } = this.usesOf(panel, row, by, verb);
+		return short ? { ok: false, reason: short } : settleDeal(this.director, moves);
+	}
+
+	/**
+	 * Why an order or a `tell` at the root of `arc`, which `runner` is about to run for its thing `thing`, could not be
+	 * given now: it finds no one (`no one is in Carriage to take Go's order`), one who takes no orders from the thing (whom
+	 * `tell` reaches as `command` does), what none of them can do (`Forge's Oath asks Mira to sheath, which Mira cannot
+	 * do`), or what else `Dispatcher.checkOrder` refuses; none where each could.
 	 */
 	private ordersRefusal(runner:ArcRunner<TEntity>, arc:Arc, thing:string, button:string):ArcResult['reason'] {
 		const { dispatcher, watches } = internalsOf(this.director);
 		const catalog = watches.catalog(runner);
-		for (const step of arc.filter(isOrder)) {
+		for (const step of arc.filter((one) => isOrder(one) || one.verb === 'tell')) {
 			const named = dispatcher.charactersIn(String(step.args.who ?? ''), catalog);
 			const barred = named.filter((one) => !runner.canCommand(one));
 			if (named.length === 0 || barred.length > 0) {
-				const isHeld = step.args.who === 'units';
+				const isHeld = mentions(String(step.args.who ?? ''), UNITS);
 				return (show) => (barred.length > 0 ? `${barred.map((one) => show(one.id)).join(', ')} takes no orders from ${show(thing)}` : isHeld ? `no one is in ${show(thing)} to take ${button}'s order` : `no one takes ${button}'s order on ${show(thing)}`);
+			}
+			if (!isOrder(step)) {
+				continue;
+			}
+			const beyond = dispatcher.getVerbsBeyond(named, isArc(step.args.arc) ? step.args.arc : []);
+			if (beyond.length > 0) {
+				return (show) => `${show(thing)}'s ${button} asks ${joinAnd(named.map((one) => show(one.id)))} to ${joinAnd(beyond)}, which ${named.length === 1 ? `${show(named[0]!.id)} cannot` : 'none of them can'} do`;
 			}
 			const call = dispatcher.call(runner, step, runner.body, NEVER);
 			const order = 'status' in call ? call : dispatcher.checkOrder(call);

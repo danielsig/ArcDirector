@@ -68,6 +68,14 @@ const WATCH_WORDS = new Set(['me', 'it']);
 /** What a step no race stops is handed: it never aborts. */
 const NEVER = new AbortController().signal;
 
+/**
+ * Who gives `call`'s order: its runner itself for a granted step (a staff's effect, a thing's block), else its runner's
+ * collective where it is in one.
+ */
+function authorityOf<TEntity>(call:RunnerCall<TEntity>):ArcRunner<TEntity> {
+	return call.isGranted ? call.runner : collectiveOf(call.runner) ?? call.runner;
+}
+
 /** Character ids a reply wait is watching. One id, or several. */
 function replyTargets(raw:unknown):string[] {
 	return (Array.isArray(raw) ? raw : [raw]).filter((id):id is string => typeof id === 'string' && id.trim() !== '');
@@ -535,12 +543,14 @@ export class Dispatcher<TEntity> {
 	}
 
 	/**
-	 * Whom `who` picks of those `runner` speaks for may order (`ArcRunner.commands`): its collective's characters, a
-	 * gamemaster's characters; else why none. Only the voice of that authority gives orders.
+	 * Whom `who` picks of those `call`'s authority ({@link authorityOf}) may order (`ArcRunner.canCommand`): its
+	 * collective's characters, a gamemaster's characters, whom a feature lets it; else why none. Only the voice of that
+	 * authority gives orders.
 	 */
-	private troopsOf({ runner, verb, args, body }:RunnerCall<TEntity>):Character<TEntity>[] | ArcResult {
+	private troopsOf(call:RunnerCall<TEntity>):Character<TEntity>[] | ArcResult {
+		const { runner, verb, args, body } = call;
 		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb, reason });
-		const authority = collectiveOf(runner) ?? runner;
+		const authority = authorityOf(call);
 		// Validation keeps command at an Arc's root; an alias or a host's law can still bring one to a unit, which takes orders.
 		if (runner !== authority.voice) {
 			return fail('only your commander issues orders');
@@ -558,7 +568,8 @@ export class Dispatcher<TEntity> {
 		if (named.length === 0) {
 			return fail(noUnitReason(who, cat));
 		}
-		return fail(authority instanceof Collective ? `${verb} never lands on the commander` : (name) => `${named.map((c) => name(c.id)).join(', ')} takes no orders from you`);
+		// One with no mind (a thing at work) is not who reads why: it is named.
+		return fail(authority instanceof Collective ? `${verb} never lands on the commander` : (name) => `${named.map((c) => name(c.id)).join(', ')} takes no orders from ${authority.mind ? 'you' : name(authority.id)}`);
 	}
 
 	/** The characters `who` picks: one by its id, or an expression read over `catalog`. */
@@ -589,7 +600,7 @@ export class Dispatcher<TEntity> {
 		if ('status' in troops) {
 			return troops;
 		}
-		const authority = collectiveOf(call.runner) ?? call.runner;
+		const authority = authorityOf(call);
 		const maxUnits = authority instanceof Collective ? authority.maxUnitsPerCommand : undefined;
 		if (maxUnits !== undefined && troops.length > maxUnits) {
 			return { status: 'failed', verb: 'command', reason: `that is ${troops.length} units; a command names ${maxUnits === 1 ? 'one' : `at most ${maxUnits}`}` };
@@ -606,7 +617,7 @@ export class Dispatcher<TEntity> {
 			return order;
 		}
 		const { arc, troops, some } = order;
-		const authority = collectiveOf(call.runner) ?? call.runner;
+		const authority = authorityOf(call);
 		const group = typeof call.args.group === 'string' ? call.args.group : undefined;
 		const taking = troops.filter((c) => !c.runs(arc));
 		const name = authority.command(troops, arc, group, call.args.append === true);
@@ -626,12 +637,17 @@ export class Dispatcher<TEntity> {
 		const kits = new Map(troops.map((c) => [c, typeof c.kit === 'function' ? undefined : c.activeVerbs()]));
 		const ordered = uniq(orderedVerbs(arc));
 		const lacking = ordered.map((verb) => ({ verb, by: troops.filter((c) => kits.get(c)?.has(verb) === false) })).filter(({ by }) => by.length > 0);
-		const missed = lacking.filter(({ by }) => by.length === troops.length).map(({ verb }) => verb).join(', ');
+		const missed = this.getVerbsBeyond(troops, arc).join(', ');
 		if (missed) {
 			const can = uniq(troops.flatMap((c) => kits.get(c)!.list().map((spec) => spec.name))).join(', ');
 			return { none: (show) => `${troops.length === 1 ? `${show(troops[0].id)} cannot` : `none of the ${troops.length} can`} ${missed}, only ${can}` };
 		}
 		return lacking.length === 0 ? {} : { some: (show) => lacking.map(({ verb, by }) => `${by.length} of ${troops.length} cannot ${verb} (${by.map((c) => show(c.id)).join(', ')})`).join('; ') };
+	}
+
+	/** The verbs `arc` orders that none of `troops` has in its kit; a kit read from a unit's body may grant one later, so it has them all. */
+	public getVerbsBeyond(troops:readonly Character<TEntity>[], arc:Arc):string[] {
+		return uniq(orderedVerbs(arc)).filter((verb) => troops.every((c) => typeof c.kit !== 'function' && !c.activeVerbs().has(verb)));
 	}
 
 	/**
@@ -661,9 +677,11 @@ export class Dispatcher<TEntity> {
 	 * Why the Arc `owner`'s mind just wrote could never work as written. Only what no change in the world would mend: what
 	 * is merely not so right now (nobody near, too far, no gold yet) is for the verb to say as it runs. A
 	 * {@link BlockedArcError} when the world changed under the reply instead (a thing it saw went while it thought): no
-	 * repair turn mends that, since the prompt still shows the old world, so the mind thinks again from a fresh one.
+	 * repair turn mends that, since the prompt still shows the old world, so the mind thinks again from a fresh one. The
+	 * steps of the reply that `stood` before `arc` (judged already, some maybe run) give it its names and what it makes,
+	 * and are not judged again.
 	 */
-	public arcProblem(owner:ArcRunner<TEntity>, arc:Arc):ArcError | undefined {
+	public arcProblem(owner:ArcRunner<TEntity>, arc:Arc, stood:Arc = []):ArcError | undefined {
 		const director = this._director;
 		const world = director.world;
 		const currency = director.mindDefaults.currency;
@@ -672,8 +690,9 @@ export class Dispatcher<TEntity> {
 		// Its own cache: a look at a reply must not use up the change `hasRisen` is waiting to see.
 		const catalog = internalsOf(director).watches.catalog(voice, body, new SampleCache());
 		const bound = new Set(['fail']);
+		const program = [...stood, ...arc];
 		let gone:string | undefined;
-		eachStep(arc, director.verbs, (step) => {
+		eachStep(program, director.verbs, (step) => {
 			if (step.let && !isKeptName(step.let)) {
 				bound.add(step.let);
 			}
@@ -694,10 +713,10 @@ export class Dispatcher<TEntity> {
 			}
 			Object.entries(step.args).forEach(([key, value]) => isArc(value) && runsInProgram(step, key) && ownNames(value));
 		});
-		ownNames(arc);
+		ownNames(program);
 		// What the Arc itself makes is there by the time what aims at it runs, or that step says it is not.
 		const steps:Step[] = [];
-		eachStep(arc, director.verbs, (step) => steps.push(step));
+		eachStep(program, director.verbs, (step) => steps.push(step));
 		// A name its mind could not tell (`$Bram`) is a name all the same: who it is, the step finds as it runs.
 		const known = (name:string):boolean => (name.startsWith('$') ? known(name.slice(1)) : bound.has(name) || this.isMaking(steps, name)) || isCurrency(name, currency) || !!catalog?.names.has(name)
 			|| !!director.character(name) || !!director.collective(name) || !world || internalsOf(director).features.some((feature) => feature.isKnown(name)) || world.find(name) !== undefined || !!world.isItem?.(name);
@@ -733,7 +752,7 @@ export class Dispatcher<TEntity> {
 				}
 			}
 		});
-		const reason = problem ?? this.lawProblem(owner, arc) ?? this.commandProblem(owner, arc);
+		const reason = problem ?? this.lawProblem(owner, program) ?? this.commandProblem(owner, arc, stood);
 		return reason === undefined ? undefined : reason === gone ? new BlockedArcError(reason, at, arg) : reason === problem ? new ArcError(reason, at, arg) : new ArcError(reason);
 	}
 
@@ -808,9 +827,10 @@ export class Dispatcher<TEntity> {
 
 	/**
 	 * An order that reaches no one right now, whom it asks for being a matter of who stands: a `command` or `tell` whose
-	 * `who` picks none of those `owner` may order. Its own earlier groups count, and whom its earlier steps make or tag.
+	 * `who` picks none of those `owner` may order. Its own earlier groups count, and whom its earlier steps make or tag,
+	 * those that `stood` before it too.
 	 */
-	private commandProblem(owner:ArcRunner<TEntity>, arc:Arc):string | undefined {
+	private commandProblem(owner:ArcRunner<TEntity>, arc:Arc, stood:Arc):string | undefined {
 		if (!arc.some((step) => step.verb === 'command' || step.verb === 'tell')) {
 			return undefined;
 		}
@@ -820,18 +840,20 @@ export class Dispatcher<TEntity> {
 		if (authority instanceof Collective && !catalog) {
 			return undefined;
 		}
+		const program = [...stood, ...arc];
 		const groups:string[] = [];
-		for (const [i, step] of arc.entries()) {
+		for (const [i, step] of program.entries()) {
 			if ((step.verb !== 'command' && step.verb !== 'tell') || typeof step.args.who !== 'string') {
 				continue;
 			}
 			const who = step.args.who;
+			const isJudged = i >= stood.length;
 			const named = authority instanceof Collective ? evaluateWho(who, catalog!, authority) : this.charactersIn(who, catalog);
-			const isMade = (who.match(/\w+/g) ?? []).some((word) => this.isMaking(arc.slice(0, i), word));
-			if (named.length === 0 && !isMade && !groups.some((group) => who.includes(group))) {
+			const isMade = (who.match(/\w+/g) ?? []).some((word) => this.isMaking(program.slice(0, i), word));
+			if (isJudged && named.length === 0 && !isMade && !groups.some((group) => who.includes(group))) {
 				return showNamingText(noUnitReason(who, catalog), (id) => owner.mind?.nameOf(id) ?? id);
 			}
-			if (named.length > 0 && !named.some((character) => authority.canCommand(character))) {
+			if (isJudged && named.length > 0 && !named.some((character) => authority.canCommand(character))) {
 				return authority instanceof Collective ? `${step.verb} never lands on the commander` : `${named.map((c) => owner.mind?.nameOf(c.id) ?? c.id).join(', ')} takes no orders from you`;
 			}
 			if (typeof step.args.group === 'string') {

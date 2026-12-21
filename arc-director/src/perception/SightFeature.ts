@@ -50,9 +50,9 @@ export interface SightOptions<TEntity = unknown> {
 	 */
 	limit?:number;
 	/**
-	 * How much each reason to look at a thing weighs under a `limit`, over {@link SIGHT_RELEVANCE}: `seen` 1, `built` 3,
+	 * How much each reason to look at a thing weighs under a `limit`, over {@link SIGHT_RELEVANCE}: `seen` 1, `added` 3,
 	 * `in_arc` 3, `looked_at` 4, `mentioned` 4, `asked` 5, `near` 6, `prominent` 7, and a game's own
-	 * (`drawAttention`). 0 turns one off (`built` 0: a gamemaster no longer keeps in view what it built controls on). A
+	 * (`drawAttention`). 0 turns one off (`added` 0: a gamemaster no longer keeps in view what it put controls on). A
 	 * thing ranks by its heaviest reason; a collective's own characters are never left out.
 	 */
 	relevance?:{ readonly [reason:string]:number };
@@ -522,24 +522,24 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * `look` with what its viewer `viewer` does not notice but has a reason of its own to look at ({@link SightLedger}),
-	 * or built (`built`), and the rest of that left out.
+	 * or added to (`added`), and the rest of that left out.
 	 */
 	private lifted(look:Look, ledger:SightLedger, viewer:string, body:TEntity):{ look:Look; left:SeenObject[] } {
-		const [lifted, left] = partition(look.hidden, (o) => ledger.scoreOf(o, this.weights, this.fade) > 0 || this.isBuiltBy(o.id, viewer));
+		const [lifted, left] = partition(look.hidden, (o) => ledger.scoreOf(o, this.weights, this.fade) > 0 || this.isAddedBy(o.id, viewer));
 		const far = this.farBuilt(look, viewer, body);
 		return { look: lifted.length + far.length > 0 ? { ...look, objects: [...look.objects, ...lifted, ...far] } : look, left };
 	}
 
 	/**
-	 * What `viewer` built (`Feature.getMadeBy`) that `look` holds nowhere, however far off it stands: each a row of the
+	 * What `viewer` made or added to (`Feature.getMadeBy`) that `look` holds nowhere, however far off it stands: each a row of the
 	 * world's own pose and tags, with what features add.
 	 */
 	private farBuilt(look:Look, viewer:string, body:TEntity):SeenObject[] {
 		const { features } = internalsOf(this.director);
 		const world = this.director.world;
 		const held = new Set([...look.objects, ...look.hidden].map((o) => o.id));
-		const built = (this.weights[SightReason.Built] ?? 0) > 0 ? uniq(features.flatMap((feature) => feature.getMadeBy(viewer))).filter((id) => !held.has(id)) : [];
-		const rows = built.flatMap((id):SeenObject[] => {
+		const added = (this.weights[SightReason.Added] ?? 0) > 0 ? uniq(features.flatMap((feature) => feature.getMadeBy(viewer))).filter((id) => !held.has(id)) : [];
+		const rows = added.flatMap((id):SeenObject[] => {
 			const entity = world?.find(id);
 			const pose = entity === undefined ? undefined : world!.geometry?.getPose(entity);
 			return pose ? [{ id, point: pose.point, tags: [...world!.getTags?.(entity!) ?? []] }] : [];
@@ -569,9 +569,9 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 		}) };
 	}
 
-	/** Whether `viewer` built what a feature keeps of thing `id` (its controls, `Feature.getMaker`), with `built` weighed above 0. */
-	private isBuiltBy(id:string, viewer:string):boolean {
-		return (this.weights[SightReason.Built] ?? 0) > 0 && internalsOf(this.director).features.some((feature) => feature.getMaker(id)?.maker === viewer);
+	/** Whether `viewer` made or added what a feature keeps of thing `id` (its controls, `Feature.getMaker`), with `added` weighed above 0. */
+	private isAddedBy(id:string, viewer:string):boolean {
+		return (this.weights[SightReason.Added] ?? 0) > 0 && internalsOf(this.director).features.some((feature) => feature.getMaker(id)?.maker === viewer);
 	}
 
 	/** Each reason's weight: `relevance` over the library's. */
@@ -621,7 +621,7 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 				this.isCharacter(row) || row.always ? weight(SightReason.Prominent) : 0,
 				nearest.has(name) ? weight(SightReason.Near) : 0,
 				ledger.shownKinds.has(kindOf(row)) ? weight(SightReason.Seen) : 0,
-				this.isBuiltBy(row.id, viewer) ? weight(SightReason.Built) : 0,
+				this.isAddedBy(row.id, viewer) ? weight(SightReason.Added) : 0,
 				(focused.get(name) ?? 0) * weight(SightReason.Asked),
 			);
 			const close = 10 / Math.max(1, away) + closer(center, row.point, 2) + closer(ledger.nearOf(row), row.point, 10);

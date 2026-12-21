@@ -2,10 +2,7 @@ import { isArc, isOrder, type Arc, type ArcResult } from '../arc/arc-types.js';
 import type { LawSpec, Law } from '../arc/laws.js';
 import type { ArcHandler, ArcSessionOpts } from '../arc/run.js';
 import { arcArg } from '../arc/wire.js';
-import { ArcRunner, Meet, type ArcRunnerJSON, type RunnerOptions, type SavedProgram } from '../character/arc-runner.js';
-import type { Character } from '../character/Character.js';
-import type { ArcDirector } from '../director/ArcDirector.js';
-import { internalsOf } from '../internals.js';
+import { ArcRunner, Meet, type ArcRunnerJSON, type SavedProgram } from '../character/arc-runner.js';
 import { mapValues } from '../utils/collections.js';
 
 /** `arc` with each step granted, however deep, but those of an order, which whoever takes it runs as its own. */
@@ -18,11 +15,6 @@ export interface AutomatonJSON extends ArcRunnerJSON {
 	user?:string;
 }
 
-export interface AutomatonOptions<TEntity = unknown> extends RunnerOptions<TEntity> {
-	/** The director it is in, whose features say whom it orders. */
-	director:ArcDirector<TEntity>;
-}
-
 /**
  * A thing that runs arcs of its own while it has any: a machine at work, a bell that tolls. It has no mind and no kit:
  * every step it runs, in its program or a law, is granted by what gave it, but the steps of an order (`command`),
@@ -33,12 +25,6 @@ export interface AutomatonOptions<TEntity = unknown> extends RunnerOptions<TEnti
 export class Automaton<TEntity = unknown> extends ArcRunner<TEntity> {
 	/** Who set its program going (a control's user), until the program ends: one its orders may reach. */
 	public user:string | undefined;
-	private readonly _director:ArcDirector<TEntity>;
-
-	constructor(opts:AutomatonOptions<TEntity>) {
-		super(opts);
-		this._director = opts.director;
-	}
 
 	/** No mind thinks for it: what it runs, others give it. */
 	public get mind():undefined {
@@ -70,15 +56,15 @@ export class Automaton<TEntity = unknown> extends ArcRunner<TEntity> {
 		return result;
 	}
 
+	/** It acts from where its thing stands: never walked over to whom it speaks to or acts on. */
+	protected override get canWalk():false {
+		return false;
+	}
+
 	/** Keeps the law `spec` as `ArcRunner.addLaw` does, its steps granted ({@link granted}). */
 	public override addLaw(spec:LawSpec, pinned = false):Law | undefined {
 		const arc = arcArg(spec.arc, this.verbs);
 		return arc && super.addLaw({ ...spec, arc: granted(arc) }, pinned);
-	}
-
-	/** Any character a feature says it may order (`Feature.canCommand`): never one by its own choice. */
-	public override canCommand(character:Character<TEntity>):boolean {
-		return internalsOf(this._director).features.some((feature) => feature.canCommand(this, character));
 	}
 
 	public override toJSON():AutomatonJSON {

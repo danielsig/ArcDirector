@@ -1049,11 +1049,11 @@ describe('stock world verbs', () => {
 		director.dispose();
 	});
 
-	it('gives only to a character, never to a thing', async () => {
+	it('gives only to a character, and tells one giving to a thing to drop it in', async () => {
 		const grid = new Grid().place('Ann', [0, 0]).place('Lantern', [0, 0]).place('Mushroom', [2, 0]);
 		grid.carry.set('Lantern', 'Ann');
 		const { director } = await run(grid, 'give(item=Lantern, to=Mushroom)', { kit: ['give', 'wait'] });
-		assert.equal(showNamingText(director.character('Ann')!.lastResult?.reason ?? ''), 'Mushroom is not a character');
+		assert.equal(showNamingText(director.character('Ann')!.lastResult?.reason ?? ''), 'Mushroom is no character: drop(Lantern, to=Mushroom) puts it in');
 		assert.equal(grid.carry.get('Lantern'), 'Ann');
 		director.dispose();
 	});

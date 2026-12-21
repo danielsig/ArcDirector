@@ -2,7 +2,6 @@ import { showNamingText } from './text-with-ids.js';
 import { stepDoing } from '../arc/stock-verbs.js';
 import { unitsKernels } from '../collective/who.js';
 import type { VerbRegistry } from '../arc/stock-verbs.js';
-import { internalsOf } from '../internals.js';
 import { Mind, type MindJSON } from '../mind/mind.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { WatchKernels } from '../director/Feature.js';
@@ -78,7 +77,7 @@ export class Gamemaster<TEntity = unknown> extends ArcRunner<TEntity> {
 
 	/** Any character its host lets it command that has a mind, or none but a feature says is its own (an extra it spawned): never the Player. */
 	public override canCommand(character:Character<TEntity>):boolean {
-		return (character.mind !== undefined || internalsOf(this._director).features.some((feature) => feature.canCommand(this, character))) && this._canCommand(character);
+		return (character.mind !== undefined || super.canCommand(character)) && this._canCommand(character);
 	}
 
 	public override getFollower(id:string):Character<TEntity> | undefined {

@@ -15,15 +15,17 @@ export enum Wording {
 const GLANCED_CONTROLS = 4;
 
 /**
- * `controls` as `where` tells them: each with its value and what it takes (`heat: 3 (0 to 10), Stoke`), or at a glance
- * the first few with what they take alone (`heat (0 to 10), Stoke`) and how many more.
+ * `controls` as `where` tells them: each with its value and what it takes (`heat: 3 (0 to 10), Stoke (uses 1 Paper)`),
+ * then what its thing `holds` of what they use (`; holds 2 Paper`); or at a glance the first few with what they take
+ * alone (`heat (0 to 10), Stoke`) and how many more.
  */
-function controlsWords(controls:readonly SeenControl[] | undefined, where:Wording):string | undefined {
+function controlsWords(controls:readonly SeenControl[] | undefined, holds:string | undefined, where:Wording):string | undefined {
 	if (!controls?.length) {
 		return undefined;
 	}
 	if (where !== Wording.Glance) {
-		return `controls: ${controls.map(({ name, value, takes }) => (takes === undefined ? name : `${name}: ${value} (${takes})`)).join(', ')}`;
+		const each = controls.map(({ name, value, takes }) => (takes === undefined ? name : `${name}${value === undefined ? '' : `: ${value}`} (${takes})`));
+		return `controls: ${each.join(', ')}${holds === undefined ? '' : `; holds ${holds}`}`;
 	}
 	const more = controls.length - GLANCED_CONTROLS;
 	return `controls: ${controls.slice(0, GLANCED_CONTROLS).map(({ name, takes }) => (takes === undefined ? name : `${name} (${takes})`)).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
@@ -69,7 +71,7 @@ export const DETAILS:{ readonly [detail:string]:Detail } = {
 	note: { words: (o) => o.note?.trim() || undefined, fields: ['note'], dim: true },
 	looks: { words: (o) => o.looks?.trim() || undefined, fields: ['looks'] },
 	doing: { words: (o) => o.doing?.trim() || undefined, fields: ['doing'] },
-	controls: { words: (o, where) => controlsWords(o.controls, where), fields: ['controls'], dim: true },
+	controls: { words: (o, where) => controlsWords(o.controls, o.holds, where), fields: ['controls'], dim: true },
 	carrying: { words: (o) => (o.carryingText || o.carrying?.length ? `carrying: ${o.carryingText || o.carrying!.map(itemText).join(', ')}` : undefined), fields: ['carrying'] },
 };
 

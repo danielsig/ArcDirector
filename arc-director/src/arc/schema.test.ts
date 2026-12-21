@@ -108,3 +108,38 @@ describe('replySchema blocks', () => {
 		assert.deepEqual(verbsOf(schema, 'arc_in_ask'), ['option', 'number']);
 	});
 });
+
+/** Whether `value` is one `schema` takes, its `$ref`s read in `defs`: the keywords a reply schema uses. */
+function takes(schema:JsonSchema, value:unknown, defs:{ readonly [def:string]:JsonSchema }):boolean {
+	if (schema.$ref) {
+		return takes(defs[schema.$ref.replace('#/$defs/', '')]!, value, defs);
+	}
+	if (schema.anyOf) {
+		return schema.anyOf.some((one) => takes(one, value, defs));
+	}
+	if (schema.const !== undefined || schema.enum) {
+		return schema.const === value || !!schema.enum?.includes(value as string);
+	}
+	if (schema.type === 'array') {
+		return Array.isArray(value) && value.length >= (schema.minItems ?? 0) && value.every((one) => takes(schema.items!, one, defs));
+	}
+	if (schema.type === 'object') {
+		const object = value as { [key:string]:unknown };
+		const keys = typeof value === 'object' && value !== null ? Object.keys(object) : undefined;
+		return !!keys && (schema.required ?? []).every((key) => keys.includes(key)) && keys.every((key) => schema.properties?.[key] !== undefined && takes(schema.properties[key]!, object[key], defs));
+	}
+	return schema.type === undefined || typeof value === schema.type || (schema.type === 'number' && typeof value === 'number');
+}
+
+describe('replySchema programs', () => {
+	it('offers command at the top of a button\'s block, as the validator lets a program begin with one', () => {
+		const schema = replySchema(verbs().addStockGamemaster().add('add_control', CONTROL_VERB_DEFS.add_control));
+		assert.deepEqual(schema.$defs!.arc_in_add_control.items!.anyOf![1].properties!.arc, { $ref: '#/$defs/arc_program' });
+		assert.ok(schema.$defs!.arc_program.items!.anyOf!.some((step) => step.properties?.verb?.const === 'command'));
+		const oath = { steps: [{ verb: 'add_control', thing: 'Forge', arc: [{ verb: 'button', name: 'Oath', arc: [{ verb: 'command', who: 'user', arc: [{ verb: 'say', text: 'I swear it.' }] }] }] }] };
+		assert.equal(takes(schema, oath, schema.$defs!), true);
+		const looped = { steps: [{ verb: 'loop', arc: [{ verb: 'command', who: 'user', arc: [{ verb: 'say', text: 'Again' }] }] }] };
+		assert.equal(takes(schema, looped, schema.$defs!), false, 'nowhere else nested');
+		assert.equal(takes(schema, { steps: [{ verb: 'loop', arc: [{ verb: 'say', text: 'Again' }] }] }, schema.$defs!), true);
+	});
+});

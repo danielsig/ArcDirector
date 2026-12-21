@@ -1,6 +1,6 @@
 export { Component, type ComponentState } from './core/Component.js';
 export { GameObject, allocID, allocSerial, resetAllocID } from './core/GameObject.js';
-export { captureObjects, captureWorld, diffState, restoreWorld, saveWorld, type ChunkSave, type ObjectState, type WorldSave, type WorldState } from './core/save.js';
+export { captureObjects, captureWorld, diffState, restorable, restoreWorld, saveWorld, type ChunkSave, type ObjectState, type WorldSave, type WorldState } from './core/save.js';
 export { Transform, type Vec3 } from './core/Transform.js';
 export { World } from './core/World.js';
 export { Terrain, chunkBounds, gridKey, type Climb, type Cover, type Flight, type TerrainSample, type TileSpec } from './core/Terrain.js';

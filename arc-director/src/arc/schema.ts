@@ -172,10 +172,11 @@ function toolReply(name:string, parameters:JsonSchema):JsonSchema {
 
 /**
  * What a reply must be: a call to one of the `tools` (by name, with its parameters), or `{"steps":[…]}`. One branch
- * per tool and per verb of the whole `catalog`, never of one mind's kit or tools, so the schema is the same bytes
- * for every mind and think; the kit and the mind's own tools are checked once the reply is read. An arc nests through
- * `$defs`, so any depth costs the same few kilobytes. `command` is a step of the reply's own root only, never of a nested
- * arc, so a grammar cannot write one inside a loop or a law. An arc arg that constraints narrow (`law.arc`) has defs of
+ * per tool and per verb of the whole `catalog`, never of one mind's kit or tools, so the schema is the same bytes for
+ * every mind and think; the kit and the mind's own tools are checked once the reply is read. An arc nests through
+ * `$defs`, so any depth costs the same few kilobytes. `command` is a step of the reply's own root only, and of a program
+ * another runner runs from its start (a button's block, `arc_program`), never of another nested arc, so a grammar cannot
+ * write one inside a loop or a law. An arc arg that constraints narrow (`law.arc`) has defs of
  * its own (`arc_in_law`, `step_in_law`). A block with a direct list or parts of its own ({@link ArgConstraint.directSubverbs}) is a
  * place of its own, `arc_in_add_control`, holding only the verbs it lists, its parts' blocks named by their chain
  * (`arc_in_quest_all`) and a deciding arg's by its value (`arc_in_ask_type_choices`); below it the arcs are the general
@@ -235,8 +236,14 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 		}
 		return ref(name);
 	};
+	// A program another runner runs from its start (a button's block) holds what a reply's root does.
+	let isProgramHeld = false;
 	const arcOf:ArcOf = (spec, key, told, place) => {
 		const here:ArgPath = `${spec.name}.${key}`;
+		if (command && spec.args[key]?.isProgram) {
+			isProgramHeld = true;
+			return ref('arc_program');
+		}
 		return spec.name === IF_VERB || key === WHILE_ARG ? arcRef(place.at, here) : blockRef(spec, key, told, place) ?? arcRef(here, here);
 	};
 	const stepAt = (at?:ArgPath, c:ArgConstraint = {}):JsonSchema => ({
@@ -246,11 +253,12 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 			TEST_STEP,
 		],
 	});
+	const program:JsonSchema | undefined = command && { type: 'array', minItems: 1, items: { anyOf: [...verbSteps(command, { verbs: catalog, chain: command.name }, arcOf, minChoices), ref('step')] } };
 	const steps:JsonSchema = {
 		type: 'object',
 		additionalProperties: false,
 		required: ['steps'],
-		properties: { steps: command ? { type: 'array', minItems: 1, items: { anyOf: [...verbSteps(command, { verbs: catalog, chain: command.name }, arcOf, minChoices), ref('step')] } } : ref('arc') },
+		properties: { steps: program ?? ref('arc') },
 	};
 	defs.then = { type: 'string', enum: [...JOINS] };
 	defs.arc = { type: 'array', minItems: 1, items: ref('step') };
@@ -258,6 +266,9 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 	for (const [path, c] of places) {
 		defs[`arc_in_${nameOf(path)}`] = { type: 'array', minItems: 1, ...(c.maxSteps === undefined ? {} : { maxItems: c.maxSteps }), items: ref(`step_in_${nameOf(path)}`) };
 		defs[`step_in_${nameOf(path)}`] = stepAt(path, c);
+	}
+	if (program && isProgramHeld) {
+		defs.arc_program = program;
 	}
 	const calls = Object.entries(tools).map(([name, parameters]) => toolReply(name, parameters));
 	return calls.length === 0 ? { ...steps, $defs: defs } : { anyOf: [...calls, steps], $defs: defs };

@@ -13,7 +13,9 @@ import type { HostWorld } from './world-types.js';
 import { ArcRunner } from '../character/arc-runner.js';
 import { Feature } from '../director/Feature.js';
 import { Automaton } from './Automaton.js';
-import { ControlReach, type ControlsOptions, type Operated } from './ControlsFeature.js';
+import { ControlReach, type BlockFailed, type ControlsOptions, type Operated } from './ControlsFeature.js';
+import type { SeenObject } from '../perception/perception-types.js';
+import { getOrAdd } from '../utils/collections.js';
 
 /** A smithy: Mira by the Forge, those of `cast` with no mind, and a gamemaster that puts controls on things. */
 async function smithy(options:ControlsOptions<string> = {}, world:Partial<HostWorld<string>> = {}, cast:readonly string[] = []) {
@@ -346,7 +348,7 @@ describe('ControlsFeature', () => {
 		const { director, said, run, pass } = await smithy();
 		director.character('Mira')!.kit = { verbs: ['operate', 'say', 'wait', 'sheath', 'heal'] };
 		assert.equal((await run('Gamemaster', 'add_control(Forge) {\n\tbutton(Oath) {\n\t\tcommand(user) {\n\t\t\tsheath()\n\t\t\theal(me)\n\t\t}\n\t\theal(me)\n\t}\n}')).status, 'ok');
-		assert.match(reason(await run('Bram', 'operate(Forge, Oath)')), /^Bram cannot sheath, heal, only /);
+		assert.equal(reason(await run('Bram', 'operate(Forge, Oath)')), 'Forge\'s Oath asks Bram to sheath and heal, which Bram cannot do');
 		assert.equal(director.arcRunner('Forge')?.liveArc ?? false, false, 'nothing ran');
 		// The order takes over what she runs, her press among it.
 		assert.notEqual((await run('Mira', 'operate(Forge, Oath)')).status, 'failed');
@@ -355,7 +357,7 @@ describe('ControlsFeature', () => {
 		director.dispose();
 	});
 
-	it('lets a builder that is no gamemaster press its own button, its order taken by itself', async () => {
+	it('lets one that is no gamemaster press a button it added, its order taken by itself', async () => {
 		const { director, said, run, pass } = await smithy();
 		director.character('Mira')!.kit = { verbs: ['operate', 'say', 'wait', 'sheath', 'add_control'] };
 		assert.equal((await run('Mira', 'add_control(Forge) {\n\tbutton(Oath) {\n\t\tcommand(user) {\n\t\t\tsheath()\n\t\t}\n\t}\n}')).status, 'ok');
@@ -371,8 +373,11 @@ describe('ControlsFeature', () => {
 		director.character('Horse')!.kit = { verbs: ['gallop'] };
 		await run('Gamemaster', 'add_control(Carriage) {\n\tbutton(Go) {\n\t\tcommand(units) {\n\t\t\tgallop()\n\t\t}\n\t}\n\tbutton(Call) {\n\t\tcommand(Bram) {\n\t\t\tsay("Coming")\n\t\t}\n\t}\n}');
 		assert.equal(reason(await run('Mira', 'operate(Carriage, Go)')), 'no one is in Carriage to take Go\'s order');
+		await run('Gamemaster', 'add_control(Carriage) {\n\tbutton(Lead) {\n\t\tcommand(first(units)) {\n\t\t\tgallop()\n\t\t}\n\t}\n}');
+		assert.equal(reason(await run('Mira', 'operate(Carriage, Lead)')), 'no one is in Carriage to take Lead\'s order', 'an expression over those it holds is theirs too');
+		await run('Gamemaster', 'add_control(Carriage) {\n\tbutton(Go) {\n\t\tcommand(units) {\n\t\t\tgallop()\n\t\t}\n\t}\n\tbutton(Call) {\n\t\tcommand(Bram) {\n\t\t\tsay("Coming")\n\t\t}\n\t}\n}');
 		held.set('Bram', 'Carriage');
-		assert.match(reason(await run('Mira', 'operate(Carriage, Go)')), /^Bram cannot gallop, only /, 'a passenger has no gallop');
+		assert.equal(reason(await run('Mira', 'operate(Carriage, Go)')), 'Carriage\'s Go asks Bram to gallop, which Bram cannot do', 'a passenger has no gallop');
 		held.delete('Bram');
 		assert.equal(reason(await run('Mira', 'operate(Carriage, Call)')), 'Bram takes no orders from Carriage');
 		held.set('Horse', 'Carriage');
@@ -448,7 +453,7 @@ describe('ControlsFeature', () => {
 		director.dispose();
 	});
 
-	it('holds a builder that is no gamemaster to what some character can do, and to a character\'s own kit on its controls', async () => {
+	it('holds one that is no gamemaster adding controls to what some character can do, and to a character\'s own kit on its controls', async () => {
 		const { director, run } = await smithy();
 		director.character('Bram')!.kit = { verbs: ['operate', 'say', 'wait', 'add_control'] };
 		assert.match(reason(await run('Bram', 'add_control(Forge) {\n\tbutton(Smite) {\n\t\thurt(user)\n\t}\n}')), /^Forge cannot hurt: its block may use /);
@@ -473,7 +478,7 @@ describe('ControlsFeature', () => {
 		assert.equal(reason(await run('Bram', 'operate(Forge, Stoke)')), 'Forge\'s controls are worked from inside it');
 		director.dispose();
 	});
-	it('has a thing\'s block tune any dial, and holds its writer to dials there are, and a builder that is no gamemaster to those a character\'s kit lists', async () => {
+	it('has a thing\'s block tune any dial, and holds its writer to dials there are, and one that is no gamemaster to those a character\'s kit lists', async () => {
 		const { director, run, pass } = await smithy();
 		let hour = 6;
 		director.dials.add('hour', { min: 0, max: 23, get: () => hour, set: (value) => {
@@ -493,7 +498,7 @@ describe('ControlsFeature', () => {
 		director.dispose();
 	});
 
-	it('holds a builder that is no gamemaster to the kit of a runner the game gave one', async () => {
+	it('holds one that is no gamemaster adding controls to the kit of a runner the game gave one', async () => {
 		const { director, run } = await smithy();
 		director.addArcRunner('Cart', { create: (opts) => new Cart(opts), kit: { verbs: ['say'] } });
 		director.character('Bram')!.kit = { verbs: ['operate', 'say', 'wait', 'add_control'] };
@@ -738,6 +743,189 @@ describe('ControlsFeature in sight', () => {
 		const seen = String(director.senses.all.sight('Mira', director.character('Mira')!.mind!));
 		assert.match(seen, /^4 \w+ \d+ paces/);
 		assert.doesNotMatch(seen, /controls|Light/);
+		director.dispose();
+	});
+});
+
+describe('ControlsFeature\'s uses', () => {
+	/**
+	 * A smithy where Bram, no gamemaster, adds controls, and each of `holds` carries or holds items by kind; a row of
+	 * Mira's Paper she calls Letterhead.
+	 */
+	async function stocked(holds:{ readonly [holder:string]:{ readonly [kind:string]:number } }, options:ControlsOptions<string> = {}) {
+		const items = new Map(Object.entries(holds).map(([holder, kinds]) => [holder, new Map(Object.entries(kinds))]));
+		const bag = (id:string):Map<string, number> => getOrAdd(items, id, () => new Map());
+		const move = (from:string | undefined, to:string | undefined, kind:string, count:number):void => {
+			if (from !== undefined) {
+				bag(from).set(kind, (bag(from).get(kind) ?? 0) - count);
+			}
+			if (to !== undefined) {
+				bag(to).set(kind, (bag(to).get(kind) ?? 0) + count);
+			}
+		};
+		const smith = await smithy(options, {
+			getInventory: (id) => ({ pockets: [...bag(id)].filter(([, count]) => count > 0).map(([type, count]) => ({ id: `${id}${type}`, type, count, ...id === 'Mira' && type === 'Paper' ? { name: 'Letterhead' } : {} })) }),
+			transfers: { transfer: ({ thing, from, to, quantity = 1 }) => {
+				move(from, to, thing, quantity);
+				return () => move(to, from, thing, quantity);
+			} },
+		});
+		smith.director.character('Bram')!.kit = { verbs: ['operate', 'say', 'wait', 'add_control', 'remove_control', 'drop'] };
+		const count = (holder:string, kind:string):number => bag(holder).get(kind) ?? 0;
+		return { ...smith, count };
+	}
+	const SEND = 'add_control(Cage) {\n\tbutton(Send, uses={"Pigeon":1, "Paper":1}) {\n\t\tsay("Sent")\n\t}\n}';
+
+	it('costs the one who adds controls nothing, and has each press use up what the thing holds first, then what its presser carries', async () => {
+		const { run, pass, said, count, director } = await stocked({ Bram: { Pigeon: 1, Paper: 1 }, Cage: { Pigeon: 1 }, Mira: { Paper: 1 } });
+		assert.equal((await run('Bram', SEND)).status, 'ok');
+		assert.deepEqual([count('Bram', 'Pigeon'), count('Bram', 'Paper')], [1, 1], 'adding controls costs nothing');
+		assert.equal((await run('Mira', 'operate(Cage, Send)')).status, 'ok');
+		await pass(2);
+		assert.deepEqual([count('Cage', 'Pigeon'), count('Mira', 'Paper'), said], [0, 0, ['Sent']]);
+		assert.equal(reason(await run('Mira', 'operate(Cage, Send)')), 'Cage\'s Send is short of 1 Pigeon + 1 Paper: put them in Cage or carry them');
+		assert.equal((await director.getControls()!.press('Cage', 'Send', 'Bram')).status, 'ok', 'the game\'s press by a character');
+		assert.deepEqual([count('Bram', 'Pigeon'), count('Bram', 'Paper')], [0, 0]);
+		director.dispose();
+	});
+
+	it('takes nothing from a presser who cannot cover the rest, and reads a row its writer names by what its mind calls it as that row\'s kind', async () => {
+		const { run, count, director } = await stocked({ Cage: { Pigeon: 1 }, Mira: { Paper: 1 }, Bram: { Paper: 1 } }, { reach: () => ControlReach.Anywhere });
+		await run('Bram', 'add_control(Cage) {\n\tbutton(Send, uses={"Pigeon":2, "Paper":1}) {\n\t\tsay("Sent")\n\t}\n}');
+		assert.equal(reason(await run('Mira', 'operate(Cage, Send)')), 'Cage\'s Send is short of 1 Pigeon: put it in Cage or carry it');
+		assert.deepEqual([count('Cage', 'Pigeon'), count('Mira', 'Paper')], [1, 1], 'all or nothing');
+		director.character('Mira')!.kit = { verbs: ['operate', 'say', 'wait', 'add_control'] };
+		await run('Mira', 'add_control(Cage) {\n\tbutton(Send, uses={"Letterhead":1}) {\n\t\tsay("Sent")\n\t}\n}');
+		assert.deepEqual(director.getControls()!.getPanel('Cage')?.rows[0]?.uses, { Paper: 1 });
+		assert.equal((await run('Bram', 'operate(Cage, Send)')).status, 'ok');
+		assert.equal(count('Bram', 'Paper'), 0);
+		director.dispose();
+	});
+
+	it('counts and takes what its presser carries in a pack, and knows what a thing named otherwise is stocked with', async () => {
+		const moved:string[] = [];
+		const { director, run } = await smithy({}, {
+			find: (id) => (id === 'Wicker' ? 'Basket' : id),
+			getInventory: (id) => (id === 'Mira' ? { pack: { name: 'Satchel', items: [{ id: 'MiraPaper', type: 'Paper', count: 1 }] } } : {}),
+			transfers: { transfer: ({ thing, from }) => {
+				moved.push(`${String(from)} ${thing}`);
+				return () => undefined;
+			} },
+		});
+		director.getControls()!.addPanel({ on: 'Wicker', rows: [{ kind: 'button', name: 'Send', arc: [], uses: { Paper: 1 } }] });
+		assert.deepEqual(director.getControls()!.getUsedItems('Basket'), ['Paper']);
+		assert.equal((await run('Mira', 'operate(Wicker, Send)')).status, 'ok');
+		assert.deepEqual(moved, ['Mira Paper']);
+		director.dispose();
+	});
+
+	it('gives back what a press used up where what it does is refused', async () => {
+		const { director, count } = await stocked({ Cage: { Paper: 1 } }, { actions: { fly: { help: 'sends a bird', run: () => ({ ok: false, reason: 'no wind' }) } } });
+		const controls = director.getControls()!.addPanel({ on: 'Cage', rows: [{ kind: 'button', name: 'Fly', does: 'fly', uses: { Paper: 1 } }] });
+		assert.equal(reason(await controls.press('Cage', 'Fly', 'Mira')), 'no wind');
+		assert.equal(count('Cage', 'Paper'), 1);
+		director.dispose();
+	});
+
+	it('refuses a press whose block tells one who takes no orders from its thing, before anything is used', async () => {
+		const { director, run, count } = await stocked({ Cage: { Pigeon: 1, Paper: 1 } });
+		await run('Gamemaster', 'add_control(Cage) {\n\tbutton(Send, uses={"Pigeon":1, "Paper":1}) {\n\t\ttell(Bram, "Come home")\n\t}\n}');
+		assert.equal(reason(await run('Mira', 'operate(Cage, Send)')), 'Bram takes no orders from Cage');
+		assert.deepEqual([count('Cage', 'Pigeon'), count('Cage', 'Paper')], [1, 1]);
+		director.dispose();
+	});
+
+	it('keeps what a press used once a step of its block has run, and tells a later failure to whoever perceives the thing, the one who added its controls and the game', async () => {
+		const { director, run, pass, count } = await stocked({ Cage: { Paper: 2 } });
+		const failed:BlockFailed[] = [];
+		director.getControls()!.onBlockFailed((one) => failed.push(one));
+		await run('Gamemaster', 'add_control(Cage) {\n\tbutton(Send, uses={"Paper":1}) {\n\t\tsay("Sent")\n\t\tif (true) {\n\t\t\ttell(Bram, "Come home")\n\t\t}\n\t}\n}');
+		assert.equal((await run('Mira', 'operate(Cage, Send)')).status, 'ok');
+		await pass(2);
+		assert.equal(count('Cage', 'Paper'), 1, 'what it used stays used');
+		assert.deepEqual(failed.map((one) => [one.who, one.thing, one.control, reason(one.result)]), [['Mira', 'Cage', 'Send', 'Bram takes no orders from Cage']]);
+		const told = 'Cage\'s Send failed at its tell: Bram takes no orders from Cage';
+		assert.ok(director.character('Mira')!.mind!.events().some((event) => event.text === told), 'one who perceives the thing');
+		assert.equal(director.gamemaster('Gamemaster')!.mind!.events().filter((event) => event.text === told).length, 1, 'the one who added its controls, once');
+		director.dispose();
+	});
+
+	it('gives back what a press used where its block fails at its first step, the steps joined to it with && never run', async () => {
+		const { director, run, pass, count } = await stocked({ Cage: { Paper: 1 } });
+		const failed:BlockFailed[] = [];
+		director.getControls()!.onBlockFailed((one) => failed.push(one));
+		await run('Gamemaster', 'add_control(Cage) {\n\tbutton(Send, uses={"Paper":1}) {\n\t\toperate(Anvil, Ring) && say("Sent")\n\t}\n}');
+		assert.equal((await run('Mira', 'operate(Cage, Send)')).status, 'ok');
+		await pass(2);
+		assert.equal(count('Cage', 'Paper'), 1);
+		assert.deepEqual(failed.map((one) => one.result.verb), ['operate']);
+		director.dispose();
+	});
+
+	it('is stocked by anyone who puts items in it, and shows what it holds beside its controls', async () => {
+		const { director, run, count } = await stocked({ Bram: { Pigeon: 3 } });
+		await run('Bram', SEND);
+		director.character('Bram')!.kit = { verbs: ['drop', 'give'] };
+		assert.equal(reason(await run('Bram', 'give(Pigeon, to=Cage)')), 'Cage is no character: drop(Pigeon, to=Cage) puts it in');
+		assert.equal(reason(await run('Bram', 'drop(Pigeon, to=Cage, quantity=2)')), 'put 2 Pigeon in Cage');
+		assert.equal(count('Cage', 'Pigeon'), 2);
+		const [cage] = director.getControls()!.seen('Mira', 'Mira', [{ id: 'Cage', tags: [] } as unknown as SeenObject]);
+		assert.deepEqual([cage!.controls, cage!.holds], [[{ name: 'Send', takes: 'uses 1 Pigeon + 1 Paper' }], '2 Pigeon']);
+		director.dispose();
+	});
+
+	it('lets the one who adds controls order those its thing holds, and says so where it holds no one', async () => {
+		const { director, run } = await stocked({});
+		assert.equal((await run('Bram', 'add_control(Cage) {\n\tbutton(Send) {\n\t\tcommand(units) {\n\t\t\tsay("Off")\n\t\t}\n\t}\n}')).status, 'ok');
+		assert.equal(reason(await run('Mira', 'operate(Cage, Send)')), 'no one is in Cage to take Send\'s order');
+		director.dispose();
+	});
+
+	it('puts controls a character that is no gamemaster added up again from a save', async () => {
+		const first = await stocked({});
+		await first.run('Bram', SEND);
+		const saved = JSON.parse(JSON.stringify(first.director.toJSON()));
+		first.director.dispose();
+		const second = await stocked({});
+		second.director.load(saved);
+		await second.pass(1);
+		assert.deepEqual(second.director.getControls()!.getPanel('Cage')?.rows.map((row) => [row.name, row.uses]), [['Send', { Pigeon: 1, Paper: 1 }]]);
+		second.director.dispose();
+	});
+});
+
+describe('ControlsFeature\'s dialogs', () => {
+	it('sets a value of the game\'s own type through its own dialog, by the game\'s hand and a mind\'s operate alike', async () => {
+		const { director, run } = await smithy();
+		director.withValueTypes({ phone_number: { help: 'a phone number', parse: (written) => (/^\d{3}-\d{4}$/.test(String(written)) ? String(written) : undefined), takes: () => 'a number like 555-0123', rest: () => '' } });
+		director.withControls({ kinds: { dialer: { holds: 'phone_number', help: 'a phone dial' } } });
+		const controls = director.getControls()!.addPanel({ on: 'Forge', rows: [{ kind: 'dialer', name: 'number' }] });
+		assert.equal(controls.use('Forge', 'number', '555-0123', 'Mira').ok, true);
+		assert.equal(reason(await run('Bram', 'operate(Forge, number, to="call me")')), 'number takes a number like 555-0123');
+		assert.equal((await run('Bram', 'operate(Forge, number, to="555-0199")')).status, 'ok');
+		assert.equal(director.values.get('Forge', 'number'), '555-0199');
+		director.dispose();
+	});
+
+	it('runs a waiting kind\'s block only once its press lets it, and never for one its press refuses', async () => {
+		let solve:(isSolved:boolean)=>void = () => undefined;
+		const { director, said, run, pass } = await smithy({ kinds: { hack: { args: { name: 'string', arc: 'arc' }, help: 'a lock only the player picks', press: async (press) => {
+			if (press.by !== 'Bram') {
+				return { status: 'failed', verb: 'operate', reason: 'only the player picks this lock' };
+			}
+			return await new Promise<boolean>((done) => {
+				solve = done;
+			}) ? press.run() : { status: 'failed', verb: 'operate', reason: 'the lock holds' };
+		} } } });
+		const controls = director.getControls()!.addPanel({ on: 'Forge', rows: [{ kind: 'hack', name: 'Open', arc: parseArcText('say("Open")', director.verbs) }] });
+		assert.equal(reason(await run('Mira', 'operate(Forge, Open)')), 'only the player picks this lock');
+		const picking = controls.press('Forge', 'Open', 'Bram');
+		await pass(2);
+		assert.deepEqual(said, [], 'nothing runs while the lock is picked');
+		solve(true);
+		assert.equal((await picking).status, 'ok');
+		await pass(2);
+		assert.deepEqual(said, ['Open']);
 		director.dispose();
 	});
 });

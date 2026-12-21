@@ -15,7 +15,7 @@ import type { Mind } from '../mind/mind.js';
 import type { ItemRow } from '../perception/carrying.js';
 import { SightFeature } from '../perception/SightFeature.js';
 import { mapValues, minBy } from '../utils/collections.js';
-import { checkDeal, settleDeal } from './deal.js';
+import { checkDeal, settleDeal, usedUp } from './deal.js';
 import { poseOf } from './lookup.js';
 import { bundleText } from './offers.js';
 import { distance } from './vec.js';
@@ -197,12 +197,14 @@ export class RecipesFeature<TEntity = unknown> extends Feature<TEntity> {
 		const makes = recipe.makes ?? 1;
 		const times = Math.max(1, Math.ceil((quantity ?? makes) / makes));
 		const spent:CountMap = mapValues(recipe.from ?? {}, (count) => count * times);
-		const deal:Transfer<TEntity>[] = [
-			...Object.entries(spent).map(([thing, count]) => ({ verb: 'make', kind: TransferKind.Destroy, thing, quantity: count, from: me })),
-			{ verb: 'make', kind: TransferKind.Make, thing: item, quantity: makes * times, to: me },
-		];
-		const short = this.shortOf(call.runner.id, spent);
-		const refused = short ?? checkDeal(this.director, deal);
+		const made:Transfer<TEntity> = { verb: 'make', kind: TransferKind.Make, thing: item, quantity: makes * times, to: me };
+		// What it spends, as its maker carries it now, worn, loose or in a pack; else what it is short of.
+		const deal = ():{ moves:Transfer<TEntity>[]; lacking:string } => {
+			const { moves, short } = usedUp(this.director, [call.runner.id], spent, 'make');
+			return { moves: [...moves, made], lacking: short.map(({ item: input, count, has }) => `needs ${count} ${input}, has ${has}`).join('; ') };
+		};
+		const first = deal();
+		const refused = first.lacking || checkDeal(this.director, first.moves);
 		if (refused) {
 			return fail(refused);
 		}
@@ -222,19 +224,12 @@ export class RecipesFeature<TEntity = unknown> extends Feature<TEntity> {
 				return { ...waited, verb: call.verb };
 			}
 		}
-		const settle = ():Outcome => settleDeal(this.director, deal);
+		const settle = ():Outcome => {
+			const now = deal();
+			return now.lacking ? { ok: false, reason: now.lacking } : settleDeal(this.director, now.moves);
+		};
 		const done = recipe.make ? await recipe.make({ maker: call.runner.id, ...at === undefined ? {} : { at }, item, count: makes * times, spent, settle }) : settle();
 		return done.ok ? { status: 'ok', verb: call.verb, reason: `made ${bundleText({ [item]: makes * times })}` } : fail(done.reason ?? 'refused');
-	}
-
-	/** What `id` is short of to spend `spent`, as `getInventory` counts it: `needs 2 Iron, has 1`. None without one. */
-	private shortOf(id:string, spent:CountMap):string | undefined {
-		const inventory = this.director.getInventory();
-		const short = Object.entries(spent).flatMap(([input, count]) => {
-			const has = inventory?.countOf(id, input) ?? count;
-			return has < count ? [`needs ${count} ${input}, has ${has}`] : [];
-		});
-		return short.length > 0 ? short.join('; ') : undefined;
 	}
 
 	/** What `call`'s maker knows of, by id and tags: what its watches list, and what it sees (a game's stations, as a rule). */

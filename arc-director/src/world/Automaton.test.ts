@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseArcText } from '../arc/arc-parse.js';
 import type { ArcResult } from '../arc/arc-types.js';
+import { showNamingText } from '../character/text-with-ids.js';
 import { ArcDirector, type DirectorJSON } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
 import { SceneWorldbuilding } from '../scenario/scene-worldbuilding.js';
@@ -11,11 +12,11 @@ import { Automaton } from './Automaton.js';
 
 const PRESS = 'add_control(Press) {\n\tbutton(Make) {\n\t\twait(10)\n\t\tspawn(Gear, by=me)\n\t}\n\tbutton(Hum) {\n\t\tsay("The press hums.")\n\t}\n}';
 
-/** A Press by Mira, who may work it from anywhere, Bram far off, and a gamemaster that puts controls on it; `save` loaded. */
+/** A Press by Mira, who may work it from anywhere, Bram and Cy far off, and a gamemaster that puts controls on it; `save` loaded. */
 async function workshop(save?:DirectorJSON) {
-	const world = new SceneWorld({ me: { id: 'Mira' }, goal: 'none', things: { Press: { away: 2, side: 'ahead' } } });
+	const world = new SceneWorld({ me: { id: 'Mira' }, goal: 'none', things: { Press: { away: 2, side: 'ahead' } }, others: { Bram: { away: 30, side: 'ahead' }, Cy: { away: 30, side: 'left' } } });
 	const find = world.find.bind(world);
-	world.find = (id) => find(id) ?? (['Bram', 'Gamemaster'].includes(id) ? id : undefined);
+	world.find = (id) => find(id) ?? (id === 'Gamemaster' ? id : undefined);
 	const craft = new SceneWorldbuilding(world, { places: [{ id: 'Yard', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Gear: { type: 'thing' } } });
 	const heard:string[][] = [];
 	const director = await new ArcDirector<string>()
@@ -23,7 +24,7 @@ async function workshop(save?:DirectorJSON) {
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
-		.withTalk({ inRange: (a, b) => [a, b].includes('Press') && [a, b].includes('Mira'), others: (id) => ['Mira', 'Bram', 'Press'].filter((o) => o !== id), onHeard: (listener, line) => heard.push([listener, line.speakerID, line.text]), lasts: () => 3 })
+		.withTalk({ inRange: (a, b) => [a, b].includes('Press') && [a, b].includes('Mira'), others: (id) => ['Mira', 'Bram', 'Cy', 'Press'].filter((o) => o !== id), onHeard: (listener, line) => heard.push([listener, line.speakerID, line.text]), lasts: () => 3 })
 		.withSight({ look: (id) => ({ self: { id, point: [0, 0] }, objects: id === 'Mira' ? [{ id: 'Press', point: [0, 2], tags: ['thing'] }] : [] }) })
 		.withWorldbuilding(craft)
 		.withControls({ reach: () => ControlReach.Anywhere })
@@ -31,6 +32,7 @@ async function workshop(save?:DirectorJSON) {
 		.withWorld(world)
 		.addCharacter('Mira', { mind: {} })
 		.addCharacter('Bram', { mind: {} })
+		.addCharacter('Cy', { mind: {} })
 		.addGamemaster('Gamemaster')
 		.connect();
 	if (save) {
@@ -119,6 +121,33 @@ describe('Automaton', () => {
 		await pass(1);
 		assert.deepEqual(heard, [['Mira', 'Press', 'Press says to you: "The press hums."']]);
 		assert.match(String(director.senses.all.sight('Mira', director.character('Mira')!.mind!)), /Press \(saying, controls: Make, Hum\)/);
+		director.dispose();
+	});
+
+	it('is never walked to one out of earshot of its thing, nor to a group: its line fails at once', async () => {
+		const { director, heard, run, pass } = await workshop();
+		const failed:string[] = [];
+		director.getControls()!.onBlockFailed(({ result }) => failed.push(showNamingText(result.reason ?? '')));
+		await run('Gamemaster', 'add_control(Press) {\n\tbutton(Call) {\n\t\tsay("Come here", to=Bram)\n\t}\n\tbutton(Gather) {\n\t\tsay("Gather round", to=[Bram, Cy])\n\t}\n}');
+		await run('Mira', 'operate(Press, Call)');
+		await pass(1);
+		await run('Mira', 'operate(Press, Gather)');
+		await pass(1);
+		assert.deepEqual([failed, heard], [['Bram is not in earshot of Press, so nothing reached Bram', 'none of them is in earshot'], []]);
+		director.dispose();
+	});
+
+	it('says there is no one of a name neither the cast nor the world has, where its line is said to them; one of the cast the world does not find is out of earshot', async () => {
+		const { director, heard, run, pass } = await workshop();
+		const failed:string[] = [];
+		director.getControls()!.onBlockFailed(({ result }) => failed.push(showNamingText(result.reason ?? '')));
+		await run('Gamemaster', 'add_control(Press) {\n\tbutton(Call) {\n\t\tsay("Come here", to=Wren)\n\t}\n\tbutton(Hail) {\n\t\tsay("Come here", to=Ula)\n\t}\n}');
+		await run('Mira', 'operate(Press, Call)');
+		await pass(1);
+		director.addCharacter('Ula', { mind: {} });
+		await run('Mira', 'operate(Press, Hail)');
+		await pass(1);
+		assert.deepEqual([failed, heard], [['there is no Wren', 'Ula is not in earshot of Press, so nothing reached Ula'], []]);
 		director.dispose();
 	});
 });

@@ -19,11 +19,16 @@ const FITS_SHOWN = 12;
 /** Verbs that only order a block's steps, or hand them on, never act: a block may hold them whoever writes it. */
 const FLOW_VERBS:ReadonlySet<string> = new Set([...STOCK_ARC_VERBS, 'wait', PASS_VERB, TEST_VERB, GROUP_VERB, 'command']);
 
-/** Each step of `arc` its runner runs as its own, however deep: none of an order's, which whoever takes it runs. */
-function eachOwnStep(arc:Arc, verbs:VerbRegistry, visit:(step:Step)=>void):void {
+/**
+ * Each step of `arc` its runner runs as its own, however deep: none of an order's, which whoever takes it runs, and
+ * none that is a part of a block (a control a block adds), though the steps in a part's own blocks are.
+ */
+function eachOwnStep(arc:Arc, verbs:VerbRegistry, visit:(step:Step)=>void, isParts = false):void {
 	for (const step of arc) {
-		visit(step);
-		Object.entries(isOrder(step) ? {} : step.args).forEach(([key, value]) => isArc(value) && eachOwnStep(value, verbsInside(step, verbs, key), visit));
+		if (!isParts) {
+			visit(step);
+		}
+		Object.entries(isOrder(step) ? {} : step.args).forEach(([key, value]) => isArc(value) && eachOwnStep(value, verbsInside(step, verbs, key), visit, !!verbs.get(step.verb)?.args[key]?.parts));
 	}
 }
 

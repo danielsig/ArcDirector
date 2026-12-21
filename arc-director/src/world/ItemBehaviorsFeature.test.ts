@@ -16,6 +16,8 @@ import { isSameState } from './item-state.js';
 import type { ItemBehavior, ItemKinds } from './ItemBehaviorsFeature.js';
 import { TransferKind, type HostWorld } from './world-types.js';
 import { round } from '../utils/numbers.js';
+import { ArcRunner } from '../character/arc-runner.js';
+import { Feature } from '../director/Feature.js';
 
 const SCROLL:ItemBehavior = { effects: { 'use.item': { arc: 'cast(Fireball, at=target)' } } };
 
@@ -461,7 +463,7 @@ const CURSED_STAFF = 'item(CursedStaff, like=ShamanStaff, help="hexes, at a pric
 const inHand = (type:string):{ readonly [id:string]:Inventory } => ({ Mira: { worn: { hand: { id: type, type } }, held: [type] } });
 
 describe('the gamemaster\'s item', () => {
-	it('holds what a builder that is no gamemaster writes in its effects to what a character can do', async () => {
+	it('holds what a writer that is no gamemaster puts in an item\'s effects to what a character can do', async () => {
 		const { director, run } = await hall({}, {}, undefined, smithy(new Set(['ShamanStaff'])));
 		director.character('Bram')!.kit = { verbs: ['use', 'hex', 'item'] };
 		assert.match(showNamingText((await run('Bram', CURSED_STAFF)).reason ?? ''), /^CursedStaff cannot hurt: its block may use /);
@@ -535,5 +537,62 @@ describe('the gamemaster\'s item', () => {
 			await run('Mira', 'use(ChargingRune, target=Bram)');
 		}
 		assert.deepEqual(log, ['Mira casts Lightning at Bram', 'Mira casts Lightning at Bram']);
+	});
+});
+
+describe('an item\'s orders', () => {
+	/** Ticks enough for an order to be taken and run. */
+	const settle = async (director:ArcDirector<string>):Promise<void> => {
+		for (let i = 0; i < 3; i++) {
+			director.tick(1);
+			await sleep(0);
+		}
+	};
+
+	it('has a staff\'s hex order the one it is aimed at only where a game\'s feature lets its wielder', async () => {
+		const staff = { CharmStaff: { effects: { hex: { arc: 'command(target) {\n\thex(Mira)\n}' } } } };
+		const closed = await hall(staff, inHand('CharmStaff'));
+		await closed.run('Mira', 'hex(Bram)');
+		await settle(closed.director);
+		assert.deepEqual(closed.log, ['Mira hexes Bram'], 'Bram takes no orders by default');
+		closed.director.dispose();
+		const open = await hall(staff, inHand('CharmStaff'));
+		/** Whoever wields a CharmStaff orders anyone. */
+		class Charm extends Feature<string> {
+			public override canCommand(runner:ArcRunner<string>):boolean {
+				return runner.id === 'Mira';
+			}
+		}
+		open.director.addFeature(new Charm());
+		await open.run('Mira', 'hex(Bram)');
+		await settle(open.director);
+		assert.deepEqual(open.log, ['Mira hexes Bram', 'Bram hexes Mira']);
+		open.director.dispose();
+	});
+
+	it('lets a potion\'s drinker order others once a game\'s feature reads the mark it left', async () => {
+		const { director, log, run } = await hall({ CharmDraught: { effects: { 'use.item': { arc: 'cast(Charm, at=me)' } } } }, { Mira: { pockets: pocketsOf(['CharmDraught']) } });
+		/** One who drank a CharmDraught orders anyone. */
+		class Charmed extends Feature<string> {
+			public override canCommand(runner:ArcRunner<string>):boolean {
+				return log.includes(`${runner.id} casts Charm at ${runner.id}`);
+			}
+		}
+		director.addFeature(new Charmed());
+		director.character('Mira')!.kit = { verbs: ['use', 'hex', 'command', 'wait'] };
+		assert.equal(showNamingText((await run('Mira', 'command(Bram) {\n\thex(Mira)\n}')).reason ?? ''), 'Bram takes no orders from you');
+		await run('Mira', 'use(CharmDraught)');
+		assert.equal((await run('Mira', 'command(Bram) {\n\thex(Mira)\n}')).status, 'ok');
+		await settle(director);
+		assert.deepEqual(log, ['Mira casts Charm at Mira', 'Bram hexes Mira']);
+		director.dispose();
+	});
+});
+
+describe('an item\'s user', () => {
+	it('names its holder as user in an effect, as a control\'s block names who used it', async () => {
+		const { log, run } = await hall({ Salve: { effects: { 'use.item': { arc: 'cast(Heal, at=user)' } } } }, { Mira: { pockets: pocketsOf(['Salve']) } });
+		assert.equal((await run('Mira', 'use(Salve)')).status, 'ok');
+		assert.deepEqual(log, ['Mira casts Heal at Mira']);
 	});
 });

@@ -212,7 +212,11 @@ export const WORLDBUILDING_VERB_DEFS = {
 
 /** {@link WorldbuildingFeature}'s settings. */
 export interface WorldbuildingOptions<TEntity = unknown> {
-	/** Who may change the world. A granted step (an item's effect, an alias: `RunnerCall.isGranted`) may too. Default: gamemasters. */
+	/**
+	 * Who may change the world with its verbs; a granted step (an item's effect, an alias: `RunnerCall.isGranted`) may too.
+	 * What another feature's verb changes is journaled for anyone whose own kit gave it that verb too (an inventor's
+	 * `add_control`). Default: gamemasters.
+	 */
 	canBuild?:(runner:ArcRunner<TEntity>)=>boolean;
 	/** Most changes one runner makes per thought; the rest are refused and it is told so. Default 24. */
 	steps?:number;
@@ -293,7 +297,7 @@ const ROUTE_CAP = 512;
 /**
  * The world-building verbs (`withWorldbuilding`): `spawn`, `move`, `copy`, `remove`, `dig`, `furnish`, `clear`, each there
  * when the host gives the callback it runs on ({@link Worldbuilding}), placed by names (`Placement`), never by numbers.
- * Every change another feature reports a builder made ({@link Feature.changeMade}: a dial tuned, a recipe set) is
+ * Every change another feature reports a builder made, or one whose kit gave it the verb ({@link Feature.changeMade}: a dial tuned, a recipe set), is
  * journaled with them, counted against its steps, and replayed through its own verb as the runner that made it.
  * With a land plan (its `land` option), `zone` and `lay` lay out land on named landmarks ({@link LandSurvey}).
  * Every change is journaled with the seed it was made with and replayed on load, but for what the game saves itself
@@ -1252,11 +1256,12 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * A builder's change another feature made is journaled as its own are: replayed on load through its verb, as
-	 * `runner`, and taken back with its chain.
+	 * A change another feature made is journaled as world-building's own changes are, replayed on load through its verb as `runner`
+	 * and taken back with its chain, where `runner` may change the world or its own kit gave it the verb (an inventor's
+	 * `add_control`); never a granted step's (an item's effect, a thing's block), which is play.
 	 */
-	public override changeMade({ verb, args, runner, signal }:RunnerCall<TEntity>, { act, undo, sets }:Change):void {
-		if (signal === this._replay || !this.canBuild(runner)) {
+	public override changeMade({ verb, args, runner, signal, isGranted }:RunnerCall<TEntity>, { act, undo, sets }:Change):void {
+		if (signal === this._replay || (isGranted && !this.canBuild(runner))) {
 			return;
 		}
 		const step:BuildStep = { verb, args: { ...args } as BuildStep['args'], seed: seedOf(verb, this._journal.length), by: runner.id, act, ...sets === undefined ? {} : { sets } };

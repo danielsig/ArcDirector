@@ -20,7 +20,7 @@ import { NEAR_RADIUS, watchedThings, watchWord } from './watch-queries';
 import { findObject, isLiving } from './names';
 import { markThief } from './game-verbs';
 import { doExamine, inventoryOf, tagsOf } from './perception';
-import { doTransfer, ownedPlace, setItemState, transferRefusal, useOn } from './items';
+import { doTransfer, isStockFor, ownedPlace, setItemState, transferRefusal, useOn } from './items';
 import { attackFor, attackVerbFor, fightExprTags, fightRole } from './fight';
 import { Chest, chestHolding, findChestHolding } from '../kit/chests/chest';
 import { Door, openDoorAhead } from '../kit/door/door';
@@ -222,7 +222,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 			canSeeInventoryOf: (viewer, holder) => host.hooks.canSeeInventoryOf?.(host, viewer, holder),
 			validateTransfer: (move, deal) => {
 				const body = bodyOf(host.world, move);
-				return body ? holdRefusal(body, move) : transferRefusal(move, deal);
+				return body ? holdRefusal(body, move) : transferRefusal(move, deal, (thing, item) => isStockFor(host, thing, item));
 			},
 			getOwner: (thing) => ownedPlace(host.world, thing)?.owner,
 			getHolder: (id) => bodyHolder(host.world, id),

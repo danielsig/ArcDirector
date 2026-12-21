@@ -270,6 +270,15 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		return this.attached && internalsOf(this.director).runners.rows.get(id)?.runner.embodied === false;
 	}
 
+	/**
+	 * Why `hearer` did not hear `speakerID`'s line: out of earshot. A speaker with no mind (a thing) is not who reads it, so
+	 * it is named, with what came of it: `Bram is not in earshot of Cage, so nothing reached Bram`.
+	 */
+	private outOfEarshot(speakerID:string, hearer:string):NamingText {
+		const speaker = this.attached ? internalsOf(this.director).runners.rows.get(speakerID)?.runner : undefined;
+		return speaker && !speaker.mind ? (named) => `${named(hearer)} is not in earshot of ${named(speakerID)}, so nothing reached ${named(hearer)}` : (named) => `${named(hearer)} is not in earshot`;
+	}
+
 	/** Whether `listenerID` would make out `speakerID`'s words said `as` a tone, not just hear them muffled. */
 	public clear(speakerID:string, listenerID:string, as?:SayTone):boolean {
 		return this.heardAs(speakerID, listenerID, as) === 'words';
@@ -415,9 +424,14 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 			return { ok: true, nearby };
 		}
 		const mind = this.attached ? this.director.character(speakerID)?.mind : undefined;
+		const world = this.attached ? this.director.world : undefined;
 		for (const name of targets) {
+			// One of the cast is someone, though the world finds no body for them now (parked far off).
+			if (world && !internalsOf(this.director).runners.rows.has(name) && world.find(name) === undefined) {
+				return { ok: false, reason: (named) => `there is no ${named(name)}`, nearby };
+			}
 			if (!this.bodiless(speakerID) && !this.bodiless(name) && !this.sense.inRange(speakerID, name)) {
-				return { ok: false, reason: (named) => `${named(name)} is not in earshot`, nearby };
+				return { ok: false, reason: this.outOfEarshot(speakerID, name), nearby };
 			}
 			if (mind && !this.bodiless(name) && !this.canTell(mind.thinkThread(), name, mind)) {
 				return { ok: false, reason: `no one you can make out here answers to ${mind.persona.names.peek(name) ?? name}; get closer first`, nearby };

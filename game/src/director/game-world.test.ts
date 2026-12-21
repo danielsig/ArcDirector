@@ -147,3 +147,140 @@ test('a house changes hands by its owner changing, only given or traded from its
 	restoreWorld(again.world, saved, () => undefined);
 	assert.equal(again.cottage.owner, 'Mira', 'loaded');
 });
+
+test('a thing takes in what its controls use up, a press uses that stock first, anyone takes it out, and a save keeps it', async () => {
+	/** A cage, and Bram with three apples; `fresh` is the world before anything was put in. */
+	const stage = ():{ world:DemoWorld; bram:GameObject; cage:GameObject } => {
+		const world = new DemoWorld();
+		const bram = body(world, 'Bram', 0);
+		const cage = new GameObject('Cage', 'Cage');
+		cage.addComponent(Named, { id: 'Cage' });
+		world.add(cage);
+		return { world, bram, cage };
+	};
+	const apples = (go:GameObject):number => listCarried(go).filter((it) => itemMatchesName(it, 'Apple')).reduce((n, it) => n + it.count, 0);
+	const { world, bram, cage } = stage();
+	const fresh = captureWorld(world);
+	assert.equal(tryInsert(bram, instantiateDef(getDef('apple'), 3)), true);
+	const host = { world, hooks: {} } as unknown as GameHost;
+	const transfers = gameWorld(host).transfers!;
+	const director = new ArcDirector<GameObject>()
+		.withVerbs((v) => v.addStock())
+		.withWorld(gameWorld(host))
+		.withControls()
+		.addCharacter('Bram', { kit: { verbs: ['wait'] } });
+	host.arc = director;
+	director.tick(0);
+	const drop:Transfer<GameObject> = { verb: 'drop', thing: 'Apple', quantity: 2, from: bram, to: cage };
+	assert.equal(showNamingText(transfers.validateTransfer!(drop) ?? ''), 'Cage cannot hold things', 'nothing it uses up yet');
+	director.getControls()!.addPanel({ on: 'Cage', rows: [{ kind: 'button', name: 'Send', arc: [], uses: { Apple: 1 } }] });
+	assert.equal(transfers.validateTransfer!(drop), undefined);
+	transfers.transfer(drop);
+	assert.deepEqual([apples(cage), apples(bram)], [2, 1]);
+	assert.equal((await director.getControls()!.press('Cage', 'Send', 'Bram')).status, 'ok');
+	assert.deepEqual([apples(cage), apples(bram)], [1, 1], 'its stock first');
+	const take:Transfer<GameObject> = { verb: 'pick_up', thing: 'Apple', from: cage, to: bram };
+	transfers.transfer({ verb: 'drop', thing: 'Apple', from: bram, to: cage });
+	assert.equal(transfers.validateTransfer!(take), undefined, 'anyone takes stock out');
+	transfers.transfer(take);
+	assert.deepEqual([apples(cage), apples(bram)], [1, 1]);
+	const bell = new GameObject('Bell', 'Bell');
+	bell.addComponent(Named, { id: 'Bell' });
+	world.add(bell);
+	assert.equal(showNamingText(transfers.validateTransfer!({ ...take, from: bell }) ?? ''), 'Bell is not loot');
+	const save = saveWorld(world, fresh);
+	director.dispose();
+	const again = stage();
+	restoreWorld(again.world, JSON.parse(JSON.stringify(save)) as WorldSave, () => undefined);
+	assert.equal(apples(again.cage), 1);
+});
+
+/** A world with Pell and Mira, a cage whose Send uses up `uses`, and the director that runs its controls. */
+function cageStage(uses:{ [item:string]:number }):{ world:DemoWorld; pell:GameObject; mira:GameObject; cage:GameObject; director:ArcDirector<GameObject> } {
+	const world = new DemoWorld();
+	const [pell, mira] = [body(world, 'Pell', 0), body(world, 'Mira', 1)];
+	const cage = new GameObject('Cage', 'Cage');
+	cage.addComponent(Named, { id: 'Cage' });
+	world.add(cage);
+	const host = { world, hooks: {} } as unknown as GameHost;
+	const director = new ArcDirector<GameObject>()
+		.withVerbs((v) => v.addStock())
+		.withWorld(gameWorld(host))
+		.withControls()
+		.addCharacter('Pell', { kit: { verbs: ['wait'] } });
+	host.arc = director;
+	director.tick(0);
+	director.getControls()!.addPanel({ on: 'Cage', rows: [{ kind: 'button', name: 'Send', arc: [], uses }] });
+	return { world, pell, mira, cage, director };
+}
+
+/** How many `name` `go` carries or holds, over every stack. */
+function countIn(go:GameObject, name:string):number {
+	return listCarried(go).filter((it) => itemMatchesName(it, name)).reduce((n, it) => n + it.count, 0);
+}
+
+test('a drop or give by kind with a quantity counts and moves every stack of it', () => {
+	const { pell, mira, cage, director } = cageStage({ BoneShard: 1 });
+	const transfers = director.world!.transfers!;
+	// A bone shard does not stack: three are three stacks.
+	for (let i = 0; i < 3; i++) {
+		assert.equal(tryInsert(pell, instantiateDef(getDef('bone_shard'))), true);
+	}
+	const give:Transfer<GameObject> = { verb: 'give', thing: 'BoneShard', quantity: 2, from: pell, to: mira };
+	assert.equal(transfers.validateTransfer!(give), undefined);
+	const undo = transfers.transfer(give);
+	assert.deepEqual([countIn(pell, 'BoneShard'), countIn(mira, 'BoneShard')], [1, 2]);
+	undo();
+	assert.deepEqual([countIn(pell, 'BoneShard'), countIn(mira, 'BoneShard')], [3, 0], 'its undo takes every one back');
+	const drop:Transfer<GameObject> = { verb: 'drop', thing: 'BoneShard', quantity: 3, from: pell, to: cage };
+	assert.equal(transfers.validateTransfer!(drop), undefined);
+	transfers.transfer(drop);
+	assert.deepEqual([countIn(pell, 'BoneShard'), countIn(cage, 'BoneShard')], [0, 3]);
+	assert.equal(showNamingText(transfers.validateTransfer!({ ...give, from: mira, to: pell }) ?? ''), 'Mira has no BoneShard');
+	transfers.transfer({ verb: 'give', thing: 'BoneShard', from: cage, to: mira });
+	assert.equal(showNamingText(transfers.validateTransfer!({ ...drop, from: cage, to: pell, verb: 'give', quantity: 3 }) ?? ''), 'Cage has only 2 BoneShard');
+	director.dispose();
+});
+
+test('a press uses up the thing\'s stock first, then what its presser carries for what is missing', async () => {
+	const { pell, cage, director } = cageStage({ BoneShard: 1, GhoulClaw: 1 });
+	const transfers = director.world!.transfers!;
+	assert.equal(tryInsert(pell, instantiateDef(getDef('bone_shard'))), true);
+	assert.equal(tryInsert(pell, instantiateDef(getDef('bone_shard'))), true);
+	assert.equal(tryInsert(pell, instantiateDef(getDef('ghoul_claw'))), true);
+	transfers.transfer({ verb: 'drop', thing: 'BoneShard', from: pell, to: cage });
+	assert.deepEqual([countIn(cage, 'BoneShard'), countIn(pell, 'BoneShard'), countIn(pell, 'GhoulClaw')], [1, 1, 1]);
+	const pressed = await director.getControls()!.press('Cage', 'Send', 'Pell');
+	assert.equal(pressed.status, 'ok', showNamingText(pressed.reason ?? ''));
+	assert.deepEqual([countIn(cage, 'BoneShard'), countIn(pell, 'BoneShard'), countIn(pell, 'GhoulClaw')], [0, 1, 0], 'the cage\'s shard and Pell\'s claw');
+	director.dispose();
+});
+
+test('a press counts and takes what its presser carries loose or in a pack, and a basket under another name takes in what it uses up', async () => {
+	const world = new DemoWorld();
+	const pell = new GameObject('Pell', 'Person');
+	pell.addComponent(Named, { id: 'Pell' });
+	const loose = pell.addComponent(Container, { size: 4 });
+	const human = pell.addComponent(HumanBody);
+	world.add(pell);
+	const pack = instantiateDef(getDef('traveler_pack'));
+	pack.Container!.contents.push(instantiateDef(getDef('apple')));
+	human.slots.back = pack;
+	loose.contents.push(instantiateDef(getDef('apple')));
+	const basket = new GameObject('HutBasket', 'Basket');
+	basket.addComponent(Named, { id: 'HutBasket' });
+	world.add(basket);
+	const host = { world, hooks: {} } as unknown as GameHost;
+	const geography = gameWorld(host);
+	const director = new ArcDirector<GameObject>().withVerbs((v) => v.addStock()).withWorld({ ...geography, find: (id) => (id === 'Basket' ? basket : geography.find(id)) }).withControls().addCharacter('Pell', { kit: { verbs: ['wait'] } });
+	host.arc = director;
+	director.tick(0);
+	assert.equal(director.getInventory()!.countOf('Pell', 'Apple'), 2, 'loose and in the pack');
+	director.getControls()!.addPanel({ on: 'Basket', rows: [{ kind: 'button', name: 'Send', arc: [], uses: { Apple: 2 } }] });
+	const pressed = await director.getControls()!.press('Basket', 'Send', 'Pell');
+	assert.equal(pressed.status, 'ok', showNamingText(pressed.reason ?? ''));
+	assert.equal(listCarried(pell).filter((it) => itemMatchesName(it, 'Apple')).length + pack.Container!.contents.length, 0);
+	tryInsert(pell, instantiateDef(getDef('apple')));
+	assert.equal(geography.transfers!.validateTransfer!({ verb: 'drop', thing: 'Apple', from: pell, to: basket }), undefined, 'its panel is found whatever it was put up under');
+	director.dispose();
+});

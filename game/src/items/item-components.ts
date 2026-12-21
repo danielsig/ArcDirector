@@ -1,4 +1,4 @@
-import { Component } from '@arc-director/kindling';
+import { Component, restorable } from '@arc-director/kindling';
 import { wordsOf, type ItemState } from 'arc-director';
 import type { Sense } from '../kit/thing';
 import type { ItemInstance } from './instance';
@@ -34,6 +34,9 @@ export class Container extends Component {
 	public size = 2;
 	public contents:ItemInstance[] = [];
 }
+
+// A thing stocked for its controls comes to hold one as play goes on: a save gives it back.
+restorable(Container);
 
 export class Weapon extends Component {
 	public damage = 1;

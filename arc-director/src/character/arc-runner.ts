@@ -9,7 +9,7 @@ import { EFFECT_ITEM } from '../arc/validate.js';
 import { evaluate, textOf } from '../expr/eval.js';
 import { ABSENT, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
 import { fillTextHoles, needsFilling } from '../expr/holes.js';
-import { arcSteps, insteadOf, isArc, resultFromJSON, resultToJSON, sameProgram, type Arc, type ArcResult, type ArcResultJSON, type Join, type Step } from '../arc/arc-types.js';
+import { arcSteps, firstStep, insteadOf, isArc, resultFromJSON, resultToJSON, sameProgram, type Arc, type ArcResult, type ArcResultJSON, type Join, type Step } from '../arc/arc-types.js';
 import { hand, internalsOf } from '../internals.js';
 import { cloneEntity, prevMeFromJSON } from '../expr/prev.js';
 import {
@@ -108,6 +108,8 @@ export type RunnerDeps<TEntity = unknown> = {
 	stepEnded?:(step:Step, result:ArcResult)=>void;
 	/** Whether thing `id`'s value `name` is one the world holds (`ThingValues`): a `let` sets it no other way than its own. */
 	isThingValue?:(id:string, name:string)=>boolean;
+	/** Whether a feature lets it order `character` (`Feature.canCommand`): a thing at work its user, a staff's hex its target where the game says. */
+	featuresLetCommand?:(character:Character<TEntity>)=>boolean;
 };
 
 export type RunnerOptions<TEntity = unknown> = RunnerDeps<TEntity> & {
@@ -212,6 +214,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 	private readonly _walkToGroup:RunnerDeps['walkToGroup'];
 	private readonly _getRequiredChannels:RunnerDeps['getRequiredChannels'];
 	private readonly _isThingValue:RunnerDeps['isThingValue'];
+	private readonly _featuresLetCommand:RunnerDeps<TEntity>['featuresLetCommand'];
 	public catalog?:(from?:string)=>Catalog | undefined;
 	/** Object or callback. Assign a new one any time. Fetched every tick. */
 	public kit:KitSource<TEntity>;
@@ -312,6 +315,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 		this._walkToGroup = opts.walkToGroup;
 		this._getRequiredChannels = opts.getRequiredChannels;
 		this._isThingValue = opts.isThingValue;
+		this._featuresLetCommand = opts.featuresLetCommand;
 		this.catalog = opts.catalog;
 		this.kit = opts.kit;
 		hand(this, {
@@ -428,10 +432,11 @@ export abstract class ArcRunner<TEntity = unknown> {
 
 	/**
 	 * Whether `character` takes its orders: `command`, `tell` and `set_identity(who=…)` reach it. A runner with authority
-	 * over others says whom (a collective its characters, a gamemaster the characters it commands); any other commands no one.
+	 * over others says whom (a collective its characters, a gamemaster the characters it commands); any other orders whom a
+	 * feature lets it (`Feature.canCommand`): a thing at work who set it going, a character the one its staff's hex is aimed at, where the game says.
 	 */
 	public canCommand(character:Character<TEntity>):boolean {
-		return false;
+		return this._featuresLetCommand?.(character) ?? false;
 	}
 
 	/** The character `id` names, if it takes this runner's orders ({@link canCommand}). */
@@ -968,6 +973,15 @@ export abstract class ArcRunner<TEntity = unknown> {
 	}
 
 	/**
+	 * Whether its program, the one under way or the last, has run a step past its first ({@link firstStep}): one that
+	 * may have changed the world before a later step failed. The groups that open with its first step are its first.
+	 */
+	public hasRunPastFirstStep():boolean {
+		const first = this._program && firstStep(this._program.arc);
+		return [...this._ran].some((step) => firstStep([step]) !== first);
+	}
+
+	/**
 	 * Whether every step of `arc` can run without the body the program under way is using. Its `when` and `wait` cases
 	 * decide whether a reply replaces the program, not who waits for a channel (`extraChannels`).
 	 */
@@ -992,7 +1006,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 		if (group) {
 			return !!this.groupWalk(aimed, group);
 		}
-		return aimed.verb === 'say' && ![sayToOf(aimed.args) ?? []].flat().every((id) => this.inEarshot(id, toneOf(aimed.args)));
+		return this.canWalk && aimed.verb === 'say' && ![sayToOf(aimed.args) ?? []].flat().every((id) => this.inEarshot(id, toneOf(aimed.args)));
 	}
 
 	/** The channels `step` must have besides its verb's own: the body where it walks first, and what features say. */
@@ -1024,7 +1038,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 	/** The walk it takes before `step` acts on the group `ids`, if any. A line everyone already makes out, in the tone it is said in, takes none. */
 	private groupWalk(step:Step, ids:readonly string[]):(()=>Promise<ArcResult>) | undefined {
 		const heard = step.verb === 'say' ? ():string | undefined => (ids.every((id) => this.inEarshot(id, toneOf(step.args))) ? 'in earshot' : undefined) : undefined;
-		return heard?.() ? undefined : this._walkToGroup?.(step.verb, ids, heard && { check: heard });
+		return heard?.() || !this.canWalk ? undefined : this._walkToGroup?.(step.verb, ids, heard && { check: heard });
 	}
 
 	/**
@@ -1445,9 +1459,17 @@ export abstract class ArcRunner<TEntity = unknown> {
 		return undefined;
 	}
 
-	/** Moves this runner's body to `to`, for `verb`. Undefined where its host moves no one. */
+	/**
+	 * Whether it walks over to whom it acts on before it acts: to one out of earshot of its line, to a group. One that
+	 * cannot acts from where it stands, and fails at once where that is too far.
+	 */
+	protected get canWalk():boolean {
+		return true;
+	}
+
+	/** Moves this runner's body to `to`, for `verb`. Undefined where it cannot walk, or its host moves no one. */
 	protected walk(to:Destination, verb:string, opts?:MoveOpts):Promise<ArcResult> | undefined {
-		return this._move?.(to, verb, opts);
+		return this.canWalk ? this._move?.(to, verb, opts) : undefined;
 	}
 
 	/** A step through the host, once it has walked near the group it is aimed at, if it is. */

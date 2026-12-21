@@ -6,7 +6,7 @@ import { BODY_SLOTS, HumanBody, Lock, Named, Vitals, Wallet, Merchant, Marketpla
 import { houseWallAt, Interior, whereabouts } from '../kit/houses/interior';
 import type { DemoWorld } from '../engine/demo-world';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
-import { Item, Pickupable } from '../items/item-components';
+import { Container, Item, Pickupable } from '../items/item-components';
 import {
 	findCarried,
 	isOccupied,
@@ -345,7 +345,8 @@ export function inventoryOf(character:GameObject):Inventory {
 		}
 	}
 	const purse = character.getComponent(Wallet);
-	const pocketItems = human?.pockets?.contents.map((item) => itemRow(item)) ?? [];
+	// What it carries loose, where its body keeps no pockets of its own: what is put in it lands there (`carryBags`).
+	const pocketItems = (human.pockets ?? character.getComponent(Container))?.contents.map((item) => itemRow(item)) ?? [];
 	const packItem = human ? slotItem(human, 'back') : null;
 	const packItems = packItem?.Container?.contents.map((item) => itemRow(item)) ?? [];
 	return {

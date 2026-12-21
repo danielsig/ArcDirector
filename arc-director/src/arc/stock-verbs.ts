@@ -620,7 +620,7 @@ export const STOCK_VERB_DEFS = {
 	wander: { args: { until: 'watch?', seconds: 'number?' }, impact: 0.1 },
 	use: { args: { item: 'id', target: 'id?' }, help: 'goes to the target first', impact: 0.8 },
 	pick_up: { args: { item: 'id', from: { kind: 'id?', ignoreUnknown: true } }, help: 'goes to it first; from: its container', seen: 'picking up {item}', impact: 0.8 },
-	drop: { args: { item: 'id', to: 'id?' }, impact: 0.8 },
+	drop: { args: { item: 'id', to: 'id?', quantity: 'number?' }, impact: 0.8 },
 	give: { args: { item: 'id', to: 'id', quantity: 'number?' }, help: 'goes to them first. to buy or sell, use `offer`', reply: true, seen: 'giving {item} to {to}', impact: 0.8 },
 	examine: { args: { target: 'id' } },
 	say: { args: { text: 'text', to: 'id?', as: { kind: 'string?', names: Object.values(SayTone) } }, help: 'one short sentence; {code} in its text is read when it is said: say("I see {count(others.filter("enemy"))} of them")', reply: true, channels: Channel.Voice, groupArg: 'to', shorthandArg: 'as', impact: 0.3 },

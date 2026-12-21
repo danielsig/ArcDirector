@@ -147,6 +147,8 @@ export interface SeenObject {
 	carrying?:ItemRow[];
 	/** Its controls, each with what it reads now (`heat: 3 (0 to 10), Stoke`), shown after what it is doing. Controls fill it (`withControls`). */
 	controls?:readonly SeenControl[];
+	/** What its thing holds of the items its controls use up (`2 Pigeon + 1 Paper`, `nothing`), told after them. Controls fill it. */
+	holds?:string;
 	/** How fully sight tells it: whole (`Sight`, the default), or at a glance (`Glance`: its first few controls by name). Sight sets it. */
 	wording?:Wording;
 	/** `carrying` as the mind it is shown to reads it (`Sword2 (rusty), Bread x2`), shown in its place. Sight fills it. */

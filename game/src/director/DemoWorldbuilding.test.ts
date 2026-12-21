@@ -603,6 +603,20 @@ describe('DemoWorldbuilding', () => {
 		}
 	});
 
+	it('puts an item in a thing whose controls use it up, and one they do not use beside it', async () => {
+		const { host, world, craft } = meadow();
+		const { director, run } = gamemaster(host, craft);
+		host.arc = director.withControls();
+		addNamed(world, 'Cage', 4.5, 4.5);
+		director.getControls()!.addPanel({ on: 'Cage', rows: [{ kind: 'button', name: 'Send', arc: [], uses: { Apple: 1 } }] });
+		assert.equal((await run('spawn(Apple, in=Cage)')).status, 'ok');
+		assert.deepEqual(findObject(world, 'Cage')?.getComponent(Container)?.contents.map((item) => item.name), ['CageApple1']);
+		assert.equal((await run('spawn(Torch, in=Cage)')).status, 'ok');
+		assert.equal(findObject(world, 'Cage')?.getComponent(Container)?.contents.length, 1, 'its controls use no torch');
+		assert.ok(findObject(world, 'CageTorch1'), 'beside it');
+		director.dispose();
+	});
+
 	it('tells a gamemaster how much of a wall it laid stands on water, and where, by the land under the wall', async () => {
 		const { host, world, craft } = meadow();
 		const { run } = gamemaster(host, craft);

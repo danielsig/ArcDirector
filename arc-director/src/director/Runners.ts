@@ -197,7 +197,7 @@ export class Runners<TEntity> {
 	private addAutomaton(id:string):void {
 		this.claimID(id);
 		// What gave it its arc grants each step.
-		const spec:ArcRunnerSpec<TEntity> = { create: (opts) => new Automaton<TEntity>({ ...opts, director: this._director }), kit: NO_KIT };
+		const spec:ArcRunnerSpec<TEntity> = { create: (opts) => new Automaton<TEntity>(opts), kit: NO_KIT };
 		this._automata.add(id);
 		this.arcRunnerSpecs.set(id, spec);
 		if (this._isWired) {
@@ -715,6 +715,7 @@ export class Runners<TEntity> {
 			stepStarts: (step) => internalsOf(director).features.forEach((feature) => feature.stepStarts(runner(), step)),
 			stepEnded: (step, result) => internalsOf(director).features.forEach((feature) => feature.stepEnded(runner(), step, result)),
 			isThingValue: (thing, name) => director.values.getSpec(thing, name) !== undefined,
+			featuresLetCommand: (character) => internalsOf(director).features.some((feature) => feature.canCommand(runner(), character)),
 			kit,
 			laws: spec.laws,
 			maxLaws: spec.maxLaws,
@@ -745,7 +746,7 @@ export class Runners<TEntity> {
 			autoEnact: true,
 			onChoose: (arc) => director.log({ name: mind.thinkThread(), message: formatArc(arc, director.verbs) }),
 			thoughtWatch: () => (listeners.onThought.length > 0 ? (event) => tell('onThought', event) : undefined),
-			arcProblem: (arc) => dispatcher.arcProblem(owner, arc),
+			arcProblem: (arc, stood) => dispatcher.arcProblem(owner, arc, stood),
 			queue: director.queue,
 			embed: (texts) => director.models.embed(texts),
 			vectors: () => director.models.vectors,

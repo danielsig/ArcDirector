@@ -29,6 +29,7 @@ import { equipItem, freeSlotFor, takeOff } from '../items/equip';
 import { carryBags, removeFromBags, slotItem } from '../items/inventory';
 import { instantiateDef, type ItemInstance } from '../items/instance';
 import { Container, Item } from '../items/item-components';
+import { isStockFor, stockBag } from './items';
 import { ITEM_SIZE, spawnWorldItem } from '../world/spawn-item';
 import { spawnNPC } from '../world/spawn';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT } from '../world/constants';
@@ -1389,15 +1390,19 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 			const dropped = this.spawnThing(def, id, at, !!isInChunk);
 			return dropped.ok ? { ...dropped, note: (name) => `at ${name(idOf(wearer))}'s feet: ${why}, and no room in what they carry` } : dropped;
 		}
-		const bag = isItem ? at.asked.in && findObject(world, at.asked.in)?.getComponent(Container) : undefined;
-		if (bag) {
+		const holder = isItem && at.asked.in ? findObject(world, at.asked.in) : undefined;
+		if (holder) {
 			const item = instantiateDef(getDef(def), 1);
 			item.name = id;
 			item.id = id;
-			bag.contents.push(item);
-			return { ok: true, undo: () => {
-				bag.contents = bag.contents.filter((other) => other !== item);
-			} };
+			// A thing whose controls use the item up (a cage its pigeons) holds it, as when it is dropped in.
+			const bag = holder.getComponent(Container) ?? (isStockFor(this._host, holder, item) ? stockBag(holder) : undefined);
+			if (bag) {
+				bag.contents.push(item);
+				return { ok: true, undo: () => {
+					bag.contents = bag.contents.filter((other) => other !== item);
+				} };
+			}
 		}
 		return this.spawnThing(def, id, at, !!isInChunk);
 	}

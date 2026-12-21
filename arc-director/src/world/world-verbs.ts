@@ -409,7 +409,7 @@ export function worldVerbs<TEntity>(on:On<TEntity>):Handlers<TEntity> {
 			if (failed(found)) {
 				return found;
 			}
-			const put = [moveOf(call, item, call.runner.id, { verb: 'drop', from: found.character, to: found.target })];
+			const put = [moveOf(call, item, call.runner.id, { verb: 'drop', from: found.character, to: found.target, quantity: call.args.quantity })];
 			if (to) {
 				const refused = checkDeal(director, put);
 				if (refused) {
@@ -425,10 +425,15 @@ export function worldVerbs<TEntity>(on:On<TEntity>):Handlers<TEntity> {
 				return took;
 			}
 			const done = settleDeal(director, put);
-			return outcome('drop', done.ok ? { ok: true, reason: to ? (name) => `put ${called(call, put[0])} in ${name(to)}` : `dropped ${called(call, put[0])}` } : done);
+			const what = call.args.quantity ? bundleText({ [called(call, put[0])]: call.args.quantity }) : called(call, put[0]);
+			return outcome('drop', done.ok ? { ok: true, reason: to ? (name) => `put ${what} in ${name(to)}` : `dropped ${what}` } : done);
 		},
 		give: async (call:Call<TEntity, 'give'>) => {
 			const { item, to } = call.args;
+			// What is given to a thing is put in it.
+			if (!director.character(to) && world.find(to) !== undefined && !notAnItem(call, item, to)) {
+				return fail('give', (name) => `${name(to)} is no character: drop(${item}, to=${name(to)}) puts it in`);
+			}
 			const found = notAnItem(call, item, to) ?? resolveCharacter(call, to);
 			if (failed(found)) {
 				return found;

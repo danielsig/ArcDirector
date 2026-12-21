@@ -24,24 +24,24 @@ import { GUARDED_VERBS, INVENTED_VERBS, type JudgeVerb } from './judge-verbs.js'
 const GUARD_HOW = 'reject(part, why) only a part that breaks a rule, or does harm that cannot be taken back; else approve(). Taking away or changing what was built is no such harm: it can be built again. A part may use what the steps before it make. Whether it works, does all that was asked, or makes true what it says it will, is not yours to judge: the game turns down what cannot work, and the work is checked once it has run.';
 
 /**
- * How `InventionGuard`, the guard of what a builder that is no gamemaster builds, answers: by the game's rules and what
+ * How `InventionGuard`, the guard of what a writer that is no gamemaster makes or adds, answers: by the game's rules and what
  * the game says alone, holding no stance of its own, so every stance is a rule the game gives.
  */
-export const GUARD_OF_INVENTIONS = 'reject(part, why) only a part that builds or undoes what a rule forbids its builder; else approve(). Judge by the rules and by what the game says alone: what no rule forbids may be built. A fact is what a rule is applied to, never a limit of its own. Whether a part works is not yours to judge: the game turns down what cannot work. A part may use what the steps before it make. In why, give the rule.';
+export const GUARD_OF_INVENTIONS = 'reject(part, why) only a part that makes, adds or undoes what a rule forbids its maker; else approve(). Judge by the rules and by what the game says alone: what no rule forbids may be made. A fact is what a rule is applied to, never a limit of its own. Whether a part works is not yours to judge: the game turns down what cannot work. A part may use what the steps before it make. In why, give the rule.';
 
 /** Most tokens `InventionGuard` reasons on a case unless the game says: weighing each rule against the parts takes room. */
 export const INVENTION_REASONING = 2048;
 
-/** The rule `InventionGuard` holds builders to unless the game gives its own (`constraints`). */
-export const INVENTION_RULE = 'What a builder makes can do only what its builder can do itself.';
+/** The rule `InventionGuard` holds makers to unless the game gives its own (`constraints`). */
+export const INVENTION_RULE = 'What one makes or adds can do only what its maker can do itself.';
 
 /** What a part turned down because no verdict on it came says, before the part: it is not wrong, only unread. */
 const UNCHECKED = 'could not be checked, so it did not run; it was not at fault: send it again as it was:';
 
-/** What a part the game's own {@link InventionsOptions.canBuild} turns down says. */
-const NOT_BUILT = 'the game does not let it be built';
+/** What a part the game's own {@link InventionsOptions.allows} turns down says. */
+const NOT_ALLOWED = 'the game does not allow it';
 
-/** The guard of what a builder that is no gamemaster builds or takes away ({@link GUARD_OF_INVENTIONS}): off with `addGuard({ id: INVENTION_GUARD, on: [] })`. */
+/** The guard of what a writer that is no gamemaster makes, adds or takes away ({@link GUARD_OF_INVENTIONS}): off with `addGuard({ id: INVENTION_GUARD, on: [] })`. */
 export const INVENTION_GUARD = 'InventionGuard';
 
 /** Whether a step of `arc`, however deep in its blocks, passes `test`. */
@@ -53,7 +53,7 @@ function holds(arc:Arc, verbs:VerbRegistry, test:(step:Step)=>boolean):boolean {
 	return found;
 }
 
-/** A guard's case as its `lore` reads it: what it is asked, every id its parts name (their blocks too) and who built them, and every verb they use. */
+/** A guard's case as its `lore` reads it: what it is asked, every id its parts name (their blocks too) and who made or added them, and every verb they use. */
 export interface GuardCase<TEntity = unknown> extends JudgeAsk<TEntity> {
 	named:readonly string[];
 	verbs:readonly string[];
@@ -66,21 +66,21 @@ export interface GuardOptions<TEntity = unknown> extends JudgeOptions<TEntity> {
 	how?:string;
 	/**
 	 * What the game says of this case, a line each under `The game says:` after the parts: the facts its rules apply to,
-	 * from the game's state (`Merlin is a wizard of level 34`). None: for a builder that is no gamemaster, its own powers.
+	 * from the game's state (`Merlin is a wizard of level 34`). None: for a maker that is no gamemaster, its own powers.
 	 */
 	lore?:(guardCase:GuardCase<TEntity>)=>readonly NamingText[];
 }
 
-/** A part of a reply that builds something ({@link INVENTED_VERBS}), and who wrote it. */
+/** A part of a reply that makes or adds something ({@link INVENTED_VERBS}), and who wrote it. */
 export interface Invention<TEntity = unknown> {
-	builder:ArcRunner<TEntity>;
+	writer:ArcRunner<TEntity>;
 	part:Arc;
 }
 
-/** The game's own word on what a builder that is no gamemaster builds, before {@link INVENTION_GUARD} judges it (`withInventions`). */
+/** The game's own word on what a writer that is no gamemaster makes or adds, before {@link INVENTION_GUARD} judges it (`withInventions`). */
 export interface InventionsOptions<TEntity = unknown> {
-	/** Whether `invention` may be built: false turns it down, nothing of it run; true hands it to the guard. */
-	canBuild(invention:Invention<TEntity>):Promise<boolean>;
+	/** Whether `invention` may stand: false turns it down, nothing of it run; true hands it to the guard. */
+	allows(invention:Invention<TEntity>):Promise<boolean>;
 }
 
 /**
@@ -89,16 +89,16 @@ export interface InventionsOptions<TEntity = unknown> {
  * was asked is turned down, to be written again. It reads the parts as files not started, what the writer was asked,
  * and what the reviews before it found; never the criteria and fixes the writer works toward, which the Verifier judges
  * once the work has run, nor the writer's memory or reasoning. What the game says of the case is under `The game says:`:
- * who built each thing its parts name (`Feature.getMaker`), and its `lore`. Every director has one, `Guard`, on
+ * who made or added each thing its parts name (`Feature.getMaker`), and its `lore`. Every director has one, `Guard`, on
  * {@link GUARDED_VERBS}, which asks nothing while no kit it judges has those verbs, and `InventionGuard`, on what a
- * writer that is no gamemaster builds or takes away ({@link INVENTED_VERBS}), by the game's rules alone
+ * writer that is no gamemaster makes, adds or takes away ({@link INVENTED_VERBS}), by the game's rules alone
  * ({@link GUARD_OF_INVENTIONS}, {@link INVENTION_RULE} until the game gives its own), after the game's own
- * {@link InventionsOptions.canBuild}.
+ * {@link InventionsOptions.allows}.
  */
 export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, GuardOptions<TEntity>> {
 	/** After the reviews whose notes it reads (a simulation's), and the criteria a Verifier writes. */
 	public override readonly order = 95;
-	private _canBuild:InventionsOptions<TEntity>['canBuild'] | undefined;
+	private _allows:InventionsOptions<TEntity>['allows'] | undefined;
 
 	protected override get verdicts():readonly JudgeVerb[] {
 		return ['approve', 'reject'];
@@ -117,9 +117,9 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 		return URGENT;
 	}
 
-	/** Has `canBuild` say first what builders that are no gamemaster may build, before {@link INVENTION_GUARD} judges the rest. */
-	public configureInventions({ canBuild }:InventionsOptions<TEntity>):this {
-		this._canBuild = canBuild;
+	/** Has `allows` say first what writers that are no gamemaster may make or add, before {@link INVENTION_GUARD} judges the rest. */
+	public configureInventions({ allows }:InventionsOptions<TEntity>):this {
+		this._allows = allows;
 		return this;
 	}
 
@@ -133,15 +133,15 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 
 	/**
 	 * The parts of `reply` its guards reject, each with its why in the writer's names; each guard reads what those before it
-	 * let stand; `canBuild` turns down what it will before {@link INVENTION_GUARD} reads the rest.
+	 * let stand; `allows` turns down what it will before {@link INVENTION_GUARD} reads the rest.
 	 */
 	public override async review(reply:HeldReply<TEntity>):Promise<readonly Rejected[]> {
 		const runner = reply.mind.voice;
 		const rejected:Rejected[] = [];
 		const standing = (test:(step:Step)=>boolean):Arc[] => reply.parts.filter((part) => !rejected.some((r) => r.steps === part) && holds(part, runner.verbs, test));
 		for (const [id, options] of this.judges) {
-			if (id === INVENTION_GUARD && this._canBuild) {
-				rejected.push(...await this.notBuilt(runner, standing((step) => this.guards(options, runner, step)), this._canBuild));
+			if (id === INVENTION_GUARD && this._allows) {
+				rejected.push(...await this.notAllowed(runner, standing((step) => this.guards(options, runner, step)), this._allows));
 			}
 			const parts = standing((step) => this.guards(options, runner, step));
 			if (parts.length > 0 && !reply.signal?.aborted) {
@@ -185,12 +185,12 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 		return stray ? parts.map((part) => ({ steps: part, reason: stray.why })) : rejects.map(({ part, why }) => ({ steps: part!, reason: why }));
 	}
 
-	/** The parts of `parts` the game's `canBuild` turns down. */
-	private async notBuilt(builder:ArcRunner<TEntity>, parts:readonly Arc[], canBuild:InventionsOptions<TEntity>['canBuild']):Promise<Rejected[]> {
+	/** The parts of `parts` the game's `allows` turns down. */
+	private async notAllowed(writer:ArcRunner<TEntity>, parts:readonly Arc[], allows:InventionsOptions<TEntity>['allows']):Promise<Rejected[]> {
 		const rejected:Rejected[] = [];
 		for (const part of parts) {
-			if (!await canBuild({ builder, part })) {
-				rejected.push({ steps: part, reason: NOT_BUILT });
+			if (!await allows({ writer, part })) {
+				rejected.push({ steps: part, reason: NOT_ALLOWED });
 			}
 		}
 		return rejected;
@@ -218,7 +218,7 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 		];
 	}
 
-	/** What the game says of `ask`'s parts: who built each thing they name, then the judge's `lore`, else its builder's own powers ({@link builderLore}). */
+	/** What the game says of `ask`'s parts: who made or added each thing they name, then the judge's `lore`, else its maker's own powers ({@link makerLore}). */
 	private saidOf(ask:JudgeAsk<TEntity>, options:GuardOptions<TEntity>):NamingText[] {
 		const { features } = internalsOf(this.director);
 		const world = this.director.world;
@@ -231,20 +231,20 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 		}));
 		const makers = uniq(words.filter(isNamed)).flatMap((id) => compact(features.map((feature) => feature.getMaker(id))));
 		const named = uniq([...words.filter(isNamed), ...makers.map(({ maker }) => maker)]);
-		return [...makers.map(({ said }) => said), ...options.lore?.({ ...ask, named, verbs: uniq(verbs) }) ?? this.builderLore(ask.runner)];
+		return [...makers.map(({ said }) => said), ...options.lore?.({ ...ask, named, verbs: uniq(verbs) }) ?? this.makerLore(ask.runner)];
 	}
 
 	/**
-	 * What the game says by default of a builder that is no gamemaster, where a judge has no `lore` of its own: its own
-	 * powers, its kit's verbs that act and the dials it tunes (`Builder: Merlin. Its own powers: hex, heal; dials it tunes: hour.`).
+	 * What the game says by default of a maker that is no gamemaster, where a judge has no `lore` of its own: its own
+	 * powers, its kit's verbs that act and the dials it tunes (`Maker: Merlin. Its own powers: hex, heal; dials it tunes: hour.`).
 	 */
-	private builderLore(runner:ArcRunner<TEntity>):NamingText[] {
+	private makerLore(runner:ArcRunner<TEntity>):NamingText[] {
 		if (this.director.gamemaster(runner.id) === runner) {
 			return [];
 		}
 		const acts = runner.activeVerbs().list().filter((spec) => channelOf(spec) !== Channel.None).map((spec) => spec.name);
 		const dials = (runner.refreshKit().dials ?? []).filter((dial) => this.director.dials.has(dial));
-		return [(name) => `Builder: ${name(runner.id)}. Its own powers: ${acts.join(', ') || 'none'}${dials.length > 0 ? `; dials it tunes: ${dials.join(', ')}` : ''}.`];
+		return [(name) => `Maker: ${name(runner.id)}. Its own powers: ${acts.join(', ') || 'none'}${dials.length > 0 ? `; dials it tunes: ${dials.join(', ')}` : ''}.`];
 	}
 }
 
@@ -258,7 +258,7 @@ declare module '../director/ArcDirector.js' {
 		addGuard(options?:GuardOptions<TEntity>):this;
 		getGuards():GuardFeature<TEntity> | undefined;
 		/**
-		 * {@link GuardFeature}: what a builder that is no gamemaster builds or takes away is built only where `canBuild` says,
+		 * {@link GuardFeature}: what a writer that is no gamemaster makes, adds or takes away stands only where `allows` says,
 		 * then judged by {@link INVENTION_GUARD} as ever (`addGuard({ id: INVENTION_GUARD, on: [] })` turns that guard off).
 		 */
 		withInventions(options:InventionsOptions<TEntity>):this;

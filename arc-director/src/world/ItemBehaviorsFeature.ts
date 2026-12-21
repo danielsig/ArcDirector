@@ -30,7 +30,7 @@ import { unfitStep } from './writer-bound.js';
 /** What runs when one of an item behavior's triggers fires. */
 export interface ItemEffect {
 	/**
-	 * Arc text, run as the holder's own steps whatever its kit: `me` is the holder, `target` the `target` arg of the step
+	 * Arc text, run as the holder's own steps whatever its kit: `me` is the holder, and so is `user`, `target` the `target` arg of the step
 	 * that fired it, or what the step found (`ArcResult.value`: whom a bare `attack()` went for), `item` the copy it runs for (`use(item)`: the game's use of it), `item.<name>` a value of that
 	 * copy (its `state`), which `let item.<name> = …` sets. Naming the copy `item`, not its type, keeps an effect right on
 	 * a type made like it (`item(X, like=…)`). Where
@@ -101,7 +101,7 @@ export interface ItemKinds {
 const ITEM_PARTS = {
 	effect: {
 		args: { on: 'string', times: 'number?', consumes: 'number?', arc: 'arc' },
-		help: 'its steps, run as whoever holds it, me, each time they do the verb on names with it in hand, aimed at target; on=use.item when they use it, on=receive when they get it; times= in all, then never again; consumes=0.5 uses up half of it',
+		help: 'its steps, run as whoever holds it, me (also user), each time they do the verb on names with it in hand, aimed at target; on=use.item when they use it, on=receive when they get it; times= in all, then never again; consumes=0.5 uses up half of it',
 	},
 } as const satisfies { readonly [verb:string]:VerbDef };
 
@@ -126,6 +126,9 @@ interface Checked {
 
 /** How many times each effect ran, by item type and trigger. */
 type Runs = { [type:string]:{ [trigger:string]:number } };
+
+/** Who used an item, as its effect names them: its holder, as a control's block names who used it. */
+const USER = 'user';
 
 /** The words an effect's help line says of a first arg. */
 const SAID = new Map([['me', 'you'], ['target', 'the target']]);
@@ -457,11 +460,11 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * `item`, as an effect's Arc reads its copy (`item.charges`), and each item type that keeps values a watch reads
+	 * `item`, as an effect's Arc reads its copy (`item.charges`), `user`, its holder, and each item type that keeps values a watch reads
 	 * (`Lantern.oil`), so a reply that writes one is not turned down for naming something unknown.
 	 */
 	public override isKnown(name:string):boolean {
-		return name === EFFECT_ITEM || !!this._behaviors.get(name)?.values.size;
+		return name === EFFECT_ITEM || name === USER || !!this._behaviors.get(name)?.values.size;
 	}
 
 	public override toJSON():JsonValue {
@@ -528,7 +531,7 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * `arc`, the effect of `item`'s type on `trigger`, run as `holder`'s steps, granted, in place of the step that fired it:
-	 * `me` in an id arg is the holder, `target` is `target`, `item` the copy, in an id arg too (`use(item)`), and so is
+	 * `me` in an id arg is the holder, `user` the holder wherever it names someone (as a control's block reads who used it), `target` is `target`, `item` the copy, in an id arg too (`use(item)`), and so is
 	 * `target` where it names a copy its holder carries; whose values its `let`s set ({@link set}), following the copy a change splits off its stack: `reachedBy`,
 	 * the name the step reached it by, then means that copy for the rest of the holder's Arc
 	 * ({@link InventoryFeature.splitOff}). Once it ends `ok`, its `consumes` is taken from the copy's `remaining`.
@@ -542,7 +545,7 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (aimedRow && this._behaviors.get(aimedRow.type)?.values.size) {
 			copies.set('target', aimedRow);
 		}
-		const everywhere = new Map(aimed && !copies.has('target') ? [['target', aimed]] : []);
+		const everywhere = new Map([[USER, holder.id], ...aimed && !copies.has('target') ? [['target', aimed] as const] : []]);
 		const steps = bindWords(arc, this.director.verbs, everywhere, new Map([['me', holder.id], ...[...copies].map(([name, row]):[string, string] => [name, row.id])]));
 		const bind = (bindings:Map<string, ExprVal>):void => copies.forEach((row, name) => bindings.set(name, entityOf(this.stateNow(row.type, row.state))));
 		const entity = this.director.world?.find(holder.id);

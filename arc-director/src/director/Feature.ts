@@ -211,14 +211,14 @@ export abstract class Feature<TEntity = unknown> {
 	}
 
 	/**
-	 * Who built what this feature keeps of `id` (a thing's controls), by id, and how a judge's case says it (`Bram's
-	 * controls were built by Morgana`); none where it keeps nothing of it, or knows no builder.
+	 * Who made or added what this feature keeps of `id` (a thing's controls), by id, and how a judge's case says it (`Bram's
+	 * controls were added by Morgana`); none where it keeps nothing of it, or knows no one who did.
 	 */
 	public getMaker(id:string):{ maker:string; said:NamingText } | undefined {
 		return undefined;
 	}
 
-	/** The ids of the things this feature keeps something of that `maker` built (the things it put controls on). */
+	/** The ids of the things this feature keeps something of that `maker` made or added (the things it put controls on). */
 	public getMadeBy(maker:string):readonly string[] {
 		return [];
 	}
@@ -337,7 +337,8 @@ export abstract class Feature<TEntity = unknown> {
 
 	/**
 	 * Whether `runner` may order `character`, beyond whom it orders itself: a gamemaster one with no mind of its own (an
-	 * extra it spawned), a thing at work whom it holds or who set it going.
+	 * extra it spawned), a thing at work whom it holds or who set it going; for a game's own, whom it will: the one a
+	 * staff's hex is aimed at, ordered by its wielder (`effect(hex) { command(target) { … } }`), or whom a potion's drinker charms.
 	 */
 	public canCommand(runner:ArcRunner<TEntity>, character:Character<TEntity>):boolean {
 		return false;
@@ -370,7 +371,8 @@ export abstract class Feature<TEntity = unknown> {
 	}
 	/**
 	 * `call` made `change` to the game, which no feature refused: a dial tuned (`withDials`), a recipe set (`withRecipes`),
-	 * an item made (`withItemBehaviors`). World-building journals a builder's among its own changes.
+	 * an item made (`withItemBehaviors`), controls added (`withControls`). World-building journals it among its own changes,
+	 * where its runner may change the world or its own kit gave it the verb.
 	 */
 	public changeMade(call:RunnerCall<TEntity>, change:Change):void {}
 	/**

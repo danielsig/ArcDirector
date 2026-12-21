@@ -161,3 +161,40 @@ export function pay<TEntity>(director:ArcDirector<TEntity>, transfers:readonly {
 	}
 	return settleDeal(director, moves);
 }
+
+/** One item spenders have too few of between them: how many it takes, and how many they hold. */
+export interface Shortage {
+	item:string;
+	count:number;
+	has:number;
+}
+
+/**
+ * What `spent` (by item type) uses up of what `holders` hold, as `getInventory` lists it, worn, loose or in a pack: of
+ * each item, the first holder's rows of it, then the next holder's for what is still missing, and so on, each a
+ * `Destroy` transfer of `verb` of that row (`itemID`) that {@link settleDeal} makes; and the items they are short of
+ * between them, none where they cover it all. Without `getInventory`, its first holder holds enough, taken by type.
+ */
+export function usedUp<TEntity>(director:ArcDirector<TEntity>, holders:readonly string[], spent:CountMap, verb:string):{ moves:Transfer<TEntity>[]; short:Shortage[] } {
+	const inventory = director.getInventory();
+	const moves:Transfer<TEntity>[] = [];
+	const short:Shortage[] = [];
+	for (const [item, count] of Object.entries(spent)) {
+		let missing = count;
+		for (const [i, holder] of holders.entries()) {
+			const from = director.world?.find(holder);
+			const rows = inventory ? (inventory.rowsOf(holder) ?? []).filter((row) => row.type === item) : i === 0 ? [{ id: undefined, count }] : [];
+			for (const row of from === undefined ? [] : rows) {
+				const taken = Math.min(row.count ?? 1, missing);
+				if (taken > 0) {
+					moves.push({ verb, kind: TransferKind.Destroy, thing: item, quantity: taken, from, ...row.id === undefined ? {} : { itemID: row.id } });
+					missing -= taken;
+				}
+			}
+		}
+		if (missing > 0) {
+			short.push({ item, count, has: count - missing });
+		}
+	}
+	return { moves, short };
+}
