@@ -1,7 +1,7 @@
 import { Audio, type SfxHandle, type SfxLayer, type SfxPatch } from '@arc-director/kindling';
 import { prefs } from '../prefs';
 import { preloadArt } from '../render/preload-art';
-import MENU_TRACK from './herosPath.mp3';
+import MENU_TRACK from './herosPath.m4a';
 
 const MENU_VOL = 0.4;
 const FADE_SEC = 5;

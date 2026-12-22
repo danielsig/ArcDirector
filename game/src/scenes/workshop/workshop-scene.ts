@@ -1,5 +1,5 @@
 import { STOCK_HOLDER_VERBS, ThoughtReason, type MadeItem, type SimCall, type SimMeasures } from 'arc-director';
-import { workshopTheme } from '../../audio/songs';
+import { OPEN_WORLD } from '../../audio/songs';
 import { ArenaSim } from '../../director/ArenaSim';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
 import { DEMO_LAND } from '../../director/land-kinds';
@@ -48,7 +48,7 @@ export const WORKSHOP:Scene = {
 	title: 'Workshop',
 	blurb: 'Open sand and a gamemaster who builds what you ask for.',
 	look: WORKSHOP_LOOK,
-	music: workshopTheme(),
+	music: OPEN_WORLD,
 	knowledge: [],
 	minimapFollow: true,
 	// Twice the land across, for what is built round the map.

@@ -1,7 +1,7 @@
 import { allocID, type GameObject, type SfxPatch } from '@arc-director/kindling';
 import { ArcDirector, type LawSpec, type MadeItem, type SimStage, type SimTemplate, type WorldSim } from 'arc-director';
 import { soundName } from '../audio/sfx';
-import { workshopTheme } from '../audio/songs';
+import { OPEN_WORLD } from '../audio/songs';
 import { spawnScene } from '../engine/spawn-scene';
 import { DemoWorld } from '../engine/demo-world';
 import { DirectorPulse } from '../engine/systems';
@@ -56,7 +56,7 @@ const ARENA:Scene = {
 	title: 'Arena',
 	blurb: 'Two knights on flat ground.',
 	look: WORKSHOP_LOOK,
-	music: workshopTheme(),
+	music: OPEN_WORLD,
 	knowledge: [],
 	chunks: ARENA_CHUNKS,
 	characters: [
