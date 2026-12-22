@@ -41,10 +41,11 @@ export function drawAsMenu(renderer:Renderer):void {
 }
 
 /**
- * A scene with no one minding it, as the screenshot script (`game/scripts/shoot-backdrops.mjs`) exports it for the main
- * menu's preview: its camera where the preview starts circling its `orbit` point (else the player's start). Its
- * characters stand where they spawn (no ArcDirector), and it writes no prefs, URL, save or pose, and plays no sound. The
- * view is framed as the preview is shown (covering the screen), and it is `ready` once its art has loaded and settled.
+ * A scene with no one minding it (its `showcase` map, characters and camera, where it has them), as the screenshot script
+ * (`game/scripts/shoot-backdrops.mjs`) exports it for the main menu's preview: its camera where the preview starts
+ * circling its `orbit` point (else the player's start). Its characters stand where they spawn (no ArcDirector), and it
+ * writes no prefs, URL, save or pose, and plays no sound. The view is framed as the preview is shown (covering the
+ * screen), and it is `ready` once its art has loaded and settled.
  */
 export class Showcase extends Game<DemoWorld> {
 	/** Resolves once the scene's art has loaded, nothing waits hidden on its shaders and a few frames are drawn. */
@@ -60,7 +61,8 @@ export class Showcase extends Game<DemoWorld> {
 		super(new DemoWorld());
 		// A headless page has no focus, and still settles at full speed.
 		this.unfocusedHz = Infinity;
-		this._scene = sceneByID(sceneID);
+		const scene = sceneByID(sceneID);
+		this._scene = { ...scene, ...scene.showcase };
 		resetAllocID();
 		if (this.renderer && this._scene.isClearInMenu) {
 			this.renderer.isClearOfFog = true;

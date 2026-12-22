@@ -233,7 +233,7 @@ Instance hooks get `dt` multiplied by their object's `timeRate` (see `GameObject
 
 1. **Move.** Every enabled `Rigidbody` moves by `velocity * dt` on XZ, keeping its previous position in `prevX` / `prevZ`. Then `World.reindex()` runs, so collision pairs come from the spatial hash instead of testing every pair of objects.
 2. **Collide.** Every enabled, solid, non-trigger `BoxCollider` on an object that also has a `Rigidbody` is checked against:
-   - the tile grid, through `world.terrain.sample`, when `terrain.tileSize > 0`: it is pushed out of `blocked` cells back the way it came in (along Z out of a cell it walked into head-on, never sideways along a wall), or only out of the cell's `solids` when it lists them;
+   - the tile grid, through `world.terrain.sample`, when `terrain.tileSize > 0`: it is pushed out of `blocked` cells back the way it came in (along Z out of a cell it walked into head-on, never sideways along a wall), or only out of the cell's `solids` when it lists them. Past the edge of a map (once any chunk is registered) every cell is blocked, so a body stops at the map's edge;
    - other solid boxes (it is pushed out along X or Z);
    - static round obstacles: a `shape: 'cylinder'` collider (diameter `size.x`) pushes the box straight out from its axis, so bodies slide around barrels and wells instead of snapping to one side;
    - other padded bodies: when both colliders have `pad > 0`, they **shove** each other along the walking direction (`SHOVE_YIELD`) instead of blocking;
@@ -334,6 +334,8 @@ The sun's shadow can come in two parts (every directional light is shadowed by e
 `MeshRenderer` waits until `meshReady(meshID)` is true. Changing `meshID` rebuilds the mesh.
 
 **Shader patches.** `insertAfterChunk` and `applyShaderFeatures` insert GLSL after one of Three.js's documented `#include <chunk>` lines (see the pulsing cube in the playground). `patchShader(material, key, edit)` stacks a raw edit on top of earlier ones and skips a key the material already has, so patches combine instead of replacing each other's `onBeforeCompile`.
+
+**Wang tiles.** `wangAtlas(picture, region?)` cuts 16 edge-matched tiles from one picture (two colors per edge, each a diamond of the picture centered on the edge, the tile's quarters blended along its diagonals), so no new art is needed and the picture need not repeat. `useWangTiles(material, tilesPerUV)` draws a material whose map is such an atlas as Wang tiles over its mesh's UVs, each cell's tile picked by a hash of where its edges are, so neighbors match and a large stretch of ground shows no rows or grid. A ground opts in by giving its material an atlas and that one call.
 
 **Toon look.** `ToonMaterial` is a `MeshToonMaterial` with:
 
@@ -534,7 +536,7 @@ declare module '@arc-director/kindling' {
 }
 ```
 
-**Input.** `world.input` (an `Input`) handles the keyboard, the mouse, fingers and pointer lock on the canvas. `Game` attaches it and clears its per-frame fields (`pressed` and the look and wheel deltas) after each frame. Keys are named by `KeyboardEvent.code`; the left button on the locked canvas is the key `MOUSE_LEFT`, so `key` holds it and `pressed` clicks it. Set `input.captures` to the keys whose browser default (scrolling, moving focus) the game should take over.
+**Input.** `world.input` (an `Input`) handles the keyboard, the mouse, fingers and pointer lock on the canvas. `Game` attaches it and clears its per-frame fields (`pressed`, `released` and the look and wheel deltas) after each frame. Keys are named by `KeyboardEvent.code`; the left button on the locked canvas is the key `MOUSE_LEFT`, so `key` holds it, `pressed` clicks it and `released` lets it go. `Game` reads the gamepads each frame (`readPads`): a pad's buttons are keys too (`PAD_BUTTONS`: `PadA`, `PadLT`, `PadStart`, …, the standard layout's), and its sticks are read with `axis('PadLeftX')` (`PAD_AXES`), -1 to 1, +Y up, 0 within a dead zone; every pad plugged in counts as one. Gestures (a double tap, a long press) are the host's binding code's. Set `input.captures` to the keys whose browser default (scrolling, moving focus) the game should take over.
 
 Fingers on the canvas feed the same fields: a drag is `lookDeltaX` / `lookDeltaY`, a quick tap presses the key `TOUCH_TAP` and moves the mouse there, and two fingers add `pinch` (a ratio) and `twist` (radians, clockwise). `input.touch` says no mouse or trackpad is attached (`any-pointer: fine`), so the host can show its touch controls; `requestLock` does nothing then. With one attached, fingers do nothing of their own, so a laptop with a touch screen plays as any other. On-screen controls are the host's to draw: a stick writes `stickX` / `stickY`, a button calls `press(code)` with the key it stands for.
 

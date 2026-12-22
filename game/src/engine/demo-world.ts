@@ -88,6 +88,10 @@ export class DemoWorld extends World {
 	public screenPanels:()=>readonly PanelView[] = () => [];
 	/** The player works control `control` of panel `id` (a thing's, or one on the screen) by hand: sets it `to` a value, else presses it. What came of it to tell, if anything. */
 	public useControl:(id:string, control:string, to?:JsonValue)=>Promise<string | undefined> = () => Promise.resolve('no director');
+	/** The player's hand holds control `control` of panel `id` at `to` this frame (`ControlsFeature.use`, which a value it holds already asks nothing): why not, if refused. */
+	public holdControl:(id:string, control:string, to:JsonValue)=>string | undefined = () => 'no director';
+	/** The player's hand lets go of control `control` of panel `id` (`ControlsFeature.release`). */
+	public releaseControl:(id:string, control:string)=>void = () => {};
 	/** The player opens the controls of thing `id`. */
 	public openControls:(id:string)=>void = () => {};
 	/** The player's character runs this arc, as an NPC would. Rejects when it cannot: no director running, or no such verb here. */

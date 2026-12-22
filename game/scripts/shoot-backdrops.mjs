@@ -35,7 +35,7 @@ const CARDS = {
 	town: { x: 46, z: 37, yaw: -0.79, zoom: 20 },
 	glen: { x: 7.5, z: 12, yaw: Math.PI / 2 },
 	dungeon: { x: 8, z: 40, yaw: 0 },
-	workshop: { x: 8, z: 9, yaw: 0, zoom: 18 },
+	workshop: { x: 9, z: 8, yaw: 0, zoom: 14 },
 };
 
 /** `STILL_ASPECT` in `Showcase.ts` for backdrops; the `.card img` aspect in `App.vue` for cards, shot at twice the size and halved. */

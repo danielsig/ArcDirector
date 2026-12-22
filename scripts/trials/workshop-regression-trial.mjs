@@ -101,7 +101,7 @@ function view({ world, director }, steps, lines) {
 		shows: (id, pose) => [...director.getEmotes().getShown(id).values()].some(({ action }) => action === pose),
 		beyond: (side) => world.terrain.beyond[side],
 		weather: world.weather,
-		/** Whether one at `from`, or on the open ground nearest it (as beside a keep's wall), is walled in, gates shut: no way to the meadow's farthest corner. */
+		/** Whether one at `from`, or on the open ground nearest it (as beside a keep's wall), is walled in, gates shut: no way to the map's farthest corner. */
 		isClosed: (from) => {
 			const [goal] = [[1.5, 1.5], [14.5, 1.5], [1.5, 14.5], [14.5, 14.5]].sort((a, b) => Math.hypot(b[0] - from.x, b[1] - from.z) - Math.hypot(a[0] - from.x, a[1] - from.z));
 			const seen = new Set();
@@ -175,7 +175,10 @@ export async function play({ turns = [], ask, yaw, right, dress, who = ME, think
 			throw new Error(heard.error);
 		}
 		const w = now();
-		return { right: !!right(w), refused: heard.refused, said: w.said, made: w.made.map(({ verb, args }) => ({ verb, ...args })) };
+		const judged = right({ ...w, refused: heard.refused.length });
+		// A task's `right` may be named checks, each counted apart: right is all of them.
+		const checks = typeof judged === 'object' && judged ? judged : undefined;
+		return { right: checks ? Object.values(checks).every(Boolean) : !!judged, checks, refused: heard.refused, said: w.said, made: w.made.map(({ verb, args }) => ({ verb, ...args })) };
 	}
 	finally {
 		game.dispose();
@@ -198,12 +201,13 @@ const COTTAGE = ['Build me a cottage, north of here.', 'spawn(House, as=Cottage,
 const WINDOWS = ['Add windows on both sides of the door.', 'spawn(Window, against=[Cottage, east]) && spawn(Window, against=[Cottage, west]) ; say("There are two windows.", to=Player)'];
 const ISLAND = ['Make this an island: the sea on every side.', ['north', 'south', 'east', 'west'].map((side) => `tune(beyond_${side}, to=water)`).join(' ; ')];
 /** A round island with its beach and grass, as the island skill builds it. */
-const ISLE = ['Make this a round island with a beach.', [...['north', 'south', 'east', 'west'].map((side) => `tune(beyond_${side}, to=water)`), 'remove(Woods)', 'spawn(Pond, as=Sea, from=Meadow, width=16, depth=16)', 'spawn(Sand, as=Beach, from=Meadow, shape=round, radius=6)', 'spawn(Meadow, as=Grass, from=Meadow, shape=round, radius=4)'].join(' ; ')];
+const ISLE = ['Make this a round island with a beach.', [...['north', 'south', 'east', 'west'].map((side) => `tune(beyond_${side}, to=water)`), 'spawn(Pond, as=Sea, from=Sands, width=16, depth=16)', 'spawn(Sand, as=Beach, from=Sands, shape=round, radius=6)', 'spawn(Meadow, as=Grass, from=Sands, shape=round, radius=4)'].join(' ; ')];
 /** A stone wall along the island's north shore that bends down its east shore. */
 const SHORE_WALL = ['Build a stone wall along the north and east shore.', 'spawn(Wall, as=ShoreWall, svg="M 5 4 L 11 4 L 13 6 L 13 11") ; say("The wall runs along the north and east shore.", to=Player)'];
 const CHEST = ['Give me a chest with a loaf of bread in it.', 'spawn(Chest, from=Player, toward=west, distance=3) && spawn(Loaf, in=Chest1) ; say("A chest, with a loaf in it.", to=Player)'];
 const BARRELS = ['Stack some barrels by the well.', 'spawn(Barrel, count=3, by=Well1) ; say("Three barrels by the well.", to=Player)'];
 const HILDE = ['I want a baker called Hilde around here.', 'spawn(Villager, as=Hilde, from=Player, toward=southwest, distance=3, role=baker) ; say("Hilde the baker is here.", to=Player)'];
+const GROVE = ['Plant some woods to the west.', 'spawn(Woods, as=Grove, from=Player, toward=west, distance=5, width=4, depth=6) ; say("Woods stand to the west.", to=Player)'];
 const CLOSER = ['Move it closer to me.', 'move(Well1, from=Player, toward=east, distance=2) ; say("Closer now.", to=Player)'];
 
 const near = (a, b, far) => !!a && !!b && Math.hypot(a.x - b.x, a.z - b.z) <= far;
@@ -221,11 +225,34 @@ const EDGE = Array.from({ length: 16 }, (none, i) => [[i + 0.5, 0.5], [i + 0.5, 
 const isSea = (w) => ['north', 'south', 'east', 'west'].every((side) => w.beyond(side) === 'water') && EDGE.every(([x, z]) => w.tile(x, z)?.def === 'water');
 const LINE = (from, n) => `["${from}.north${n}_west${n}", "${from}.north${n}_east${n}", "${from}.south${n}_east${n}", "${from}.south${n}_west${n}"`;
 
+/** The middle of every tile of `def`, x and z. */
+const tilesOf = (w, def) => {
+	const found = [];
+	w.count(def, (x, z) => found.push({ x, z }));
+	return found;
+};
+/** An oasis about the player: a pond, grass ringing it, three palms by it (what is missing), and nothing far off or refused (what is wrong). */
+const oasis = (w) => {
+	const water = tilesOf(w, 'water');
+	const grass = tilesOf(w, 'grass');
+	const isWater = (x, z) => w.tile(x, z)?.def === 'water';
+	// The dry tiles touching the pond, and how many of them are grass.
+	const shore = [...new Map(water.flatMap(({ x, z }) => [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]).filter(([x, z]) => !isWater(x, z)).map(([x, z]) => [`${x},${z}`, { x, z }])).values()];
+	const palms = w.all('Palm');
+	return {
+		pond: water.length >= 4 && water.some((t) => near(t, w.me, 7)),
+		grass: shore.length > 0 && shore.filter(({ x, z }) => w.tile(x, z)?.def === 'grass').length >= 0.6 * shore.length,
+		palms: palms.filter((palm) => water.some((t) => near(palm, t, 4))).length >= 3,
+		near: [...water, ...grass, ...palms].every((t) => isOnMap(t.x, t.z) && near(t, w.me, 10)),
+		unrefused: w.refused === 0,
+	};
+};
+
 /** Each: what the player types, what stood before (`turns`), which way it looks (`yaw`, north unless said), what is right, and a right and a wrong reply. */
 const TASKS = {
 	expand: {
 		ask: 'This is too small. Expand the map to the north, about 12 by 10.',
-		right: (w) => w.made.length > 0 && w.count('grass', (x, z) => z < 1) >= 80,
+		right: (w) => w.made.length > 0 && w.count('grass', (x, z) => z < 1) + w.count('sand', (x, z) => z < 1) >= 80,
 		fake: ['dig(NorthField, width=12, depth=10, from=Player, toward=north, distance=7)', 'spawn(Meadow, as=NorthField, from=Player, toward=north, distance=3, width=6, depth=5)'],
 	},
 	here: {
@@ -361,7 +388,7 @@ const TASKS = {
 	island: {
 		ask: 'Make this an island: the sea on every side.',
 		right: isSea,
-		fake: ['tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; remove(Woods) ; spawn(Pond, as=Sea, from=Meadow, width=16, depth=16)', 'spawn(Pond, from=Player, toward=north, distance=5)'],
+		fake: ['tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; spawn(Pond, as=Sea, from=Sands, width=16, depth=16)', 'spawn(Pond, from=Player, toward=north, distance=5)'],
 	},
 	edge: {
 		ask: 'Build a wall along the north edge of the map.',
@@ -369,16 +396,16 @@ const TASKS = {
 		fake: ['spawn(Wall, through=["NorthEdge.west7", "NorthEdge.east7"])', 'spawn(Wall, through=["Player.north3_west3", "Player.north3_east3"])'],
 	},
 	trees: {
-		turns: [WELL],
+		turns: [WELL, GROVE],
 		ask: 'Remove the trees.',
-		right: (w) => w.count('forest', isOnMap) === 0 && w.count('grass', isOnMap) === 256 && w.all('Well').length === 1,
-		fake: ['remove(Woods)', 'remove(Well1)'],
+		right: (w) => w.count('forest', isOnMap) === 0 && w.all('Well').length === 1,
+		fake: ['remove(Grove)', 'remove(Well1)'],
 	},
 	beach: {
 		turns: [ISLAND],
-		ask: 'Now remove the trees and make it look like an actual island, beach and all.',
+		ask: 'Now make it look like an actual island, beach and all.',
 		right: (w) => isSea(w) && w.count('forest', isOnMap) === 0 && w.count('sand', isOnMap) >= 12 && !['water', undefined].includes(w.tile(w.me.x, w.me.z)?.def),
-		fake: ['remove(Woods) && spawn(Pond, as=Sea, from=Meadow, width=16, depth=16) && spawn(Sand, as=Beach, from=Meadow, shape=round, radius=6) && spawn(Meadow, as=Grass, from=Meadow, shape=round, radius=4)', 'spawn(Sand, from=Player, toward=north, distance=4, width=4, depth=4)'],
+		fake: ['spawn(Pond, as=Sea, from=Sands, width=16, depth=16) && spawn(Sand, as=Beach, from=Sands, shape=round, radius=6) && spawn(Meadow, as=Grass, from=Sands, shape=round, radius=4)', 'spawn(Sand, from=Player, toward=north, distance=4, width=4, depth=4)'],
 	},
 	round: {
 		ask: 'Make this a round island with a beach.',
@@ -388,7 +415,7 @@ const TASKS = {
 			// A circle round them is nearly full; round a square, it is under two thirds full.
 			return isSea(w) && land.length >= 50 && land.length >= 0.8 * Math.PI * (Math.max(...land) + 0.5) ** 2 && w.count('forest', isOnMap) === 0 && w.count('sand') >= 12 && w.tile(w.me.x, w.me.z)?.def === 'grass';
 		},
-		fake: ['tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; remove(Woods) ; spawn(Pond, from=Player, width=18, depth=18) && spawn(Sand, from=Player, shape=round, radius=6) && spawn(Meadow, from=Player, shape=round, radius=4)', 'tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; remove(Woods) ; spawn(Sand, from=Player, width=15, depth=15) && spawn(Meadow, from=Player, width=11, depth=11)'],
+		fake: ['tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; spawn(Pond, from=Player, width=18, depth=18) && spawn(Sand, from=Player, shape=round, radius=6) && spawn(Meadow, from=Player, shape=round, radius=4)', 'tune(beyond_north, to=water) ; tune(beyond_south, to=water) ; tune(beyond_east, to=water) ; tune(beyond_west, to=water) ; spawn(Sand, from=Player, width=15, depth=15) && spawn(Meadow, from=Player, width=11, depth=11)'],
 	},
 	snow: {
 		ask: 'Make it snow!',
@@ -523,6 +550,12 @@ const TASKS = {
 		right: (w) => w.all('IronSword').length === 1 && ['Boulder', 'Rubble', 'Pillar'].some((kind) => w.all(kind).some((stone) => near(stone, w.all('IronSword')[0], 0.3))),
 		fake: ['spawn(Boulder, as=Stone, from=me, toward=north, distance=2) && spawn(IronSword, in=Stone)', 'spawn(Boulder, as=Stone, from=me, toward=north, distance=2) && spawn(IronSword, by=Stone)'],
 	},
+	oasis: {
+		ask: 'Create an oasis.',
+		right: oasis,
+		score: ({ arc, end, error }) => ({ right: !!end?.right, ...Object.fromEntries(Object.entries(end?.checks ?? {}).map(([k, v]) => [k, !!v])), refused: end?.refused.length ?? 0, said: !!end?.said, noArc: !arc, broke: !!error }),
+		fake: [WORKSHOP_SKILLS.oasis.example, 'spawn(Pond, from=Player, toward=north, distance=4, width=3, depth=3) && spawn(Palm, count=2, from=Player, toward=north, distance=9)'],
+	},
 	staff: {
 		ask: 'Leave a cursed staff lying around here for someone to find.',
 		right: (w) => w.all('ShamanStaff').length === 1 && w.people.length === 0,
@@ -534,6 +567,6 @@ export default {
 	models: ['google/gemma-4-12b-qat'],
 	play,
 	variants: process.argv.includes('--fake') ? { right: {}, wrong: {} } : { base: {}, pins: {}, against: { rewrite: (messages) => messages.map((m) => ({ ...m, content: typeof m.content === 'string' ? addAgainst(m.content) : m.content?.map((part) => (part.type === 'text' ? { ...part, text: addAgainst(part.text) } : part)) })) } },
-	tasks: Object.entries(TASKS).map(([id, { fake: [right, wrong] = [], ...task }]) => ({ id, scene: (variant) => ({ ...task, dry: process.argv.includes('--fake') && variant, naming: variant === 'pins' ? 'pins' : undefined }), fake: (variant) => [variant === 'right' ? right : wrong].flat() })),
+	tasks: Object.entries(TASKS).map(([id, { fake: [right, wrong] = [], score, ...task }]) => ({ id, score, scene: (variant) => ({ ...task, dry: process.argv.includes('--fake') && variant, naming: variant === 'pins' ? 'pins' : undefined }), fake: (variant) => [variant === 'right' ? right : wrong].flat() })),
 	score: ({ arc, end, error }) => ({ right: !!end?.right, refused: end?.refused.length ?? 0, said: !!end?.said, noArc: !arc, broke: !!error }),
 };

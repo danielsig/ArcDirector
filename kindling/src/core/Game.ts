@@ -111,6 +111,9 @@ export class Game<W extends World = World> {
 		if (dt > MAX_DT) {
 			dt = MAX_DT;
 		}
+		if (typeof navigator !== 'undefined' && navigator.getGamepads) {
+			this.world.input.readPads(navigator.getGamepads());
+		}
 		this.tick(dt);
 		this.world.input.endFrame();
 		if (typeof document === 'undefined' || document.hasFocus() || now - this._lastDraw >= 1000 / this.unfocusedHz) {

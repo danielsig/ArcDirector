@@ -197,7 +197,7 @@ export const WORLDBUILDING_VERB_DEFS = {
 		channels: Channel.None,
 	},
 	remove: { args: { thing: 'id' }, help: 'takes a thing or a character away', channels: Channel.None },
-	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'expands the map: open ground, width by depth paces, made where there was none, past the map\'s edge too, with nothing on it: dig(PlaceA, width=10, depth=8, from=ThingA, toward=north, distance=12); dig(PlaceB, width=5, depth=4, in=PlaceA)', channels: Channel.None },
+	dig: { args: { name: 'string', width: 'number', depth: 'number', ...PLACE_ARGS }, help: 'makes open ground, width by depth paces, where there was none, with nothing on it: dig(PlaceA, width=10, depth=8, from=ThingA, toward=north, distance=12); dig(PlaceB, width=5, depth=4, in=PlaceA)', channels: Channel.None },
 	furnish: {
 		args: { place: 'string[]', part: { kind: 'string?', names: Object.values(PlacePart) } },
 		help: 'new furniture for a building or room, part=outside its grounds only: furnish(PlaceA, part=outside); furnish([PlaceA, PlaceB])',

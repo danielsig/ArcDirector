@@ -1,6 +1,7 @@
-import { CameraRig, MOUSE_LEFT, TOUCH_TAP, yawToForward, yawToward, Component, type GameObject, type XZ } from '@arc-director/kindling';
+import { CameraRig, MOUSE_LEFT, TOUCH_TAP, yawToForward, yawToward, Component, type GameObject, type Input, type XZ } from '@arc-director/kindling';
 import * as THREE from 'three';
-import { pascalCase } from 'arc-director';
+import { pascalCase, type JsonValue } from 'arc-director';
+import { clamp } from 'arc-director/utils';
 import { Bodiless, Guard, HumanBody, Appearance, Named, Vitals, idOf } from '../engine/components';
 import { attackFor } from '../director/fight';
 import { inReach, strikeWith } from '../items/use';
@@ -32,6 +33,20 @@ const CAMERA_RUSH = 3;
 /** What the player does with each kind of furniture it uses. */
 const REST_VERBS:{ readonly [kind in Furniture['kind']]:string } = { chair: 'sit', bed: 'sleep', cart: 'enter' };
 
+/** Whether `codes` hold one of their keys down: 1 if so, else 0. */
+function held(input:Input, ...codes:string[]):number {
+	return codes.some((code) => input.key(code)) ? 1 : 0;
+}
+
+/**
+ * How the player's hand works the controls of what it sits in, by the control's kind: what it is set to each frame,
+ * from the keys and the pad. Gestures (a double tap, a long press) are made out here, never by the controls.
+ */
+const BINDINGS:{ readonly [kind:string]:(input:Input)=>JsonValue } = {
+	// Up and down, by W and S or the left stick.
+	lever: (input) => clamp(held(input, 'KeyW') - held(input, 'KeyS') + input.axis('PadLeftY'), -1, 1),
+};
+
 export class PlayerInput extends Component {
 	public static override order = Order.playerInput;
 	public moveX = 0;
@@ -42,6 +57,8 @@ export class PlayerInput extends Component {
 	/** When the next swing may start. */
 	private _readyAt = 0;
 	private _guarding = false;
+	/** The controls its hand works now, each by its panel and its name ({@link BINDINGS}). */
+	private _working:readonly [string, string][] = [];
 	/** The shot being drawn: when the draw began, and whether the trigger is let go (it looses once fully drawn). */
 	private _draw:{ t0:number; released:boolean } | null = null;
 
@@ -87,6 +104,10 @@ export class PlayerInput extends Component {
 		}
 		if (input.key('KeyA') || (arrows && input.key('ArrowLeft'))) {
 			wishX -= 1;
+		}
+		// The keys that work what it sits in do not walk it off.
+		if (this.workControls(input)) {
+			[wishX, wishZ] = [0, 0];
 		}
 		const len = Math.hypot(wishX, wishZ);
 		if (len > 1e-6) {
@@ -194,6 +215,30 @@ export class PlayerInput extends Component {
 		if (dropped) {
 			this.act(`drop(item=${itemID(dropped)})`);
 		}
+	}
+
+	/**
+	 * Works each control of what it sits in that a binding is for ({@link BINDINGS}), set as the keys and the pad hold it
+	 * this frame, and lets go of those it worked on what it sits in no more: whether any is worked now.
+	 */
+	private workControls(input:Input):boolean {
+		const world = this.gameObject.world!;
+		const seated = this.gameObject.getComponent(Seated);
+		const seat = this.embodied && seated?.resting ? world.findByID(seated.seatID) : undefined;
+		const panel = seat && idOf(seat);
+		const rows = panel === undefined ? [] : world.controlsOn(panel).flatMap((row) => row.rows ?? [row]);
+		const bound = rows.flatMap((row) => (row.control.name !== undefined && BINDINGS[row.control.kind] ? [row.control] : []));
+		for (const [was, control] of this._working.filter(([one]) => one !== panel)) {
+			world.releaseControl(was, control);
+		}
+		this._working = bound.map((control):[string, string] => [panel!, control.name!]);
+		for (const control of bound) {
+			const refused = world.holdControl(panel!, control.name!, BINDINGS[control.kind]!(input));
+			if (refused) {
+				world.setMessage(refused);
+			}
+		}
+		return bound.length > 0;
 	}
 
 	/** Does `arc` as the player's own steps, by the rules every character keeps, and says what came of it; settles once said. */

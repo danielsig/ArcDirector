@@ -343,6 +343,8 @@ export type CameraLook = {
 	yaw?:number;
 	/** Distance from the player, in meters. */
 	zoom?:number;
+	/** How far down the camera looks, in radians; its rig's own when unset. */
+	pitch?:number;
 	/** The farthest the camera zooms out, in meters. */
 	maxZoom?:number;
 	/** How far the camera draws, in meters (`Camera.far`). */
@@ -360,6 +362,7 @@ export function spawnCamera(world:DemoWorld, look:CameraLook = {}):void {
 	const go = new GameObject('MainCamera', 'Camera');
 	const cam = go.addComponent(look.rig ?? FollowCamera, { targetID: player?.id ?? '' });
 	cam.distance = look.zoom ?? cam.distance;
+	cam.pitch = look.pitch ?? cam.pitch;
 	cam.maxDistance = look.maxZoom ?? cam.maxDistance;
 	if (player) {
 		const input = player.getComponent(PlayerInput);

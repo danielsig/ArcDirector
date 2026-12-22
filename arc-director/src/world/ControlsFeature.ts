@@ -42,7 +42,10 @@ export interface ControlKind<TEntity = unknown> {
 	holds?:string;
 	/** What its row takes of its own, handed to the game as written: a label's `{ text: 'text' }`. */
 	args?:VerbArgMap;
-	/** Whether it goes back to rest once let go (a stick): the game lets it go ({@link ControlsFeature.release}). */
+	/**
+	 * Whether it goes back to rest once let go (a stick, a trigger): worked by the game's hand alone, held by whoever set
+	 * it off rest until they let it go ({@link ControlsFeature.release}), set it back to rest, or get out of its thing.
+	 */
 	returns?:boolean;
 	/** What it is, in a few words for a mind's help line: `a round dial`. */
 	help:string;
@@ -73,6 +76,9 @@ export interface ControlPress<TEntity = unknown> extends ControlRow<TEntity> {
 	/** Does what the row does, as a button does: the game's action it `does`, else has its thing run its block, `user` who pressed it; the result of the press. Refused where the row no longer stands. */
 	run():Promise<ArcResult>;
 }
+
+/** What sight and a refused `operate` say of a control that returns ({@link ControlKind.returns}): only the game's hand works it. */
+const WORKED_BY_HAND = 'worked by hand';
 
 /** Who used a control, as its block names them. */
 const USER = 'user';
@@ -247,6 +253,8 @@ export interface ControlView {
 	spec?:ValueSpec;
 	/** Whether its value is shown and never set: a gauge. */
 	isReadOnly?:boolean;
+	/** Who holds it off rest, by id, where its kind returns ({@link ControlKind.returns}). */
+	heldBy?:string;
 	/** A section's rows, as they stand now. */
 	rows?:readonly ControlView[];
 	/** Where it sits on its panel, a section's row too, where the panel's layout places it ({@link ControlsFeature.arrange}); none: after the rows above it. */
@@ -341,6 +349,11 @@ function blocksIn(rows:readonly Control[]):Arc[] {
 /** Whom `panel`'s rows' values are kept on: its thing, or a screen panel's own name. */
 function holderOf(panel:Panel):string {
 	return panel.on ?? panel.name!;
+}
+
+/** Where `ControlsFeature` keeps who holds control `control` of `panel`: by the panel's name and its own. */
+function heldKey(panel:Panel, control:string):string {
+	return `${panel.name}\n${control}`;
 }
 
 /** `panel`'s thing, as a use or a row names it: none on a screen panel. */
@@ -476,6 +489,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _standing = new Map<string, (()=>void)[]>();
 	/** The panels a mind's `add_control` put up, by name: those a save's journal puts up again. */
 	private readonly _added = new Set<string>();
+	/** Who holds each control that returns off rest, by its panel's name and its own ({@link heldKey}). Never saved: a load puts them at rest. */
+	private readonly _held = new Map<string, string>();
 	private readonly _listeners:((used:Operated)=>void)[] = [];
 	private readonly _failedListeners:((failed:BlockFailed)=>void)[] = [];
 	private _reach:(thing:string, user:string)=>ControlReach = (thing) => (this.director.character(thing) ? ControlReach.Self : ControlReach.Beside);
@@ -615,20 +630,34 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	/**
 	 * Control `control` of panel `panel` set to `value` by the game's own hand, as `by` did: read as its value takes it, the
 	 * game's action for it done first where it has one, else refused with why ({@link handRefusal}). A value it holds
-	 * already changes nothing, so a device's state can be handed over every frame. Throws for a panel or a control that
-	 * sets no value.
+	 * already changes nothing and asks nothing, so a device's state can be handed over every frame. One that returns
+	 * ({@link ControlKind.returns}) is held by whoever sets it off rest, and refused to anyone else (`Bram has the wheel`)
+	 * until set back to rest or let go. Throws for a panel or a control that sets no value.
 	 */
 	public use(panel:string, control:string, value:JsonValue, by:string):Made {
 		const [on, row] = this.rowOf(panel, control);
 		if (!this.holdsOf(row)) {
 			throw new Error(`ArcDirector: control '${control}' of '${panel}' sets no value`);
 		}
-		const read = this.director.values.read(holderOf(on), control, value);
+		const values = this.director.values;
+		const read = values.read(holderOf(on), control, value);
 		if (read === undefined) {
-			return { ok: false, reason: `${control} takes ${this.director.values.getTakes(holderOf(on), control)}` };
+			return { ok: false, reason: `${control} takes ${values.getTakes(holderOf(on), control)}` };
+		}
+		const holder = this._held.get(heldKey(on, control));
+		// Another's hand at rest on it asks for nothing.
+		if (holder !== undefined && holder !== by) {
+			return isEqual(read, values.getRest(holderOf(on), control)) ? { ok: true } : { ok: false, reason: (name) => `${name(holder)} has the ${control}` };
+		}
+		if (isEqual(read, values.get(holderOf(on), control))) {
+			return { ok: true };
 		}
 		const refused = this.handRefusal(this.useOf(on, control, by, read));
-		return refused ? { ok: false, reason: refused } : this.apply(on, row, read, by);
+		const made:Made = refused ? { ok: false, reason: refused } : this.apply(on, row, read, by);
+		if (made.ok && this._kinds.get(row.kind)?.returns) {
+			this.hold(on, control, isEqual(read, values.getRest(holderOf(on), control)) ? undefined : by);
+		}
+		return made;
 	}
 
 	/**
@@ -645,17 +674,43 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return refused ? Promise.resolve({ status: 'failed', verb: 'operate', reason: refused }) : this.pressRow(on, row, by, 'operate', target);
 	}
 
-	/** Control `control` of panel `panel` let go by `by`: a kind that returns goes back to rest. */
+	/** Control `control` of panel `panel` let go by `by`: one that returns, held by `by`, goes back to rest; anyone else's letting go changes nothing. */
 	public release(panel:string, control:string, by:string):void {
 		const [on, row] = this.rowOf(panel, control);
-		if (!this._kinds.get(row.kind)?.returns) {
+		if (this._held.get(heldKey(on, control)) !== by) {
 			return;
 		}
-		const values = this.director.values;
-		const spec = values.getSpec(holderOf(on), control);
-		const type = spec?.type === undefined ? undefined : values.getType(spec.type);
-		if (spec && type) {
-			this.apply(on, row, spec.start ?? type.rest(spec), by);
+		this.hold(on, control, undefined);
+		const rest = this.director.values.getRest(holderOf(on), control);
+		if (rest !== undefined) {
+			this.apply(on, row, rest, by);
+		}
+	}
+
+	/** Control `control` of `panel` held by `by`, or by no one. */
+	private hold(panel:Panel, control:string, by:string | undefined):void {
+		if (by === undefined) {
+			this._held.delete(heldKey(panel, control));
+		}
+		else {
+			this._held.set(heldKey(panel, control), by);
+		}
+	}
+
+	/** Whoever gets out of a thing lets go of those of its controls they held. */
+	public override dealSettled(moves:readonly Transfer<TEntity>[]):void {
+		if (this._held.size === 0) {
+			return;
+		}
+		const world = this.director.world;
+		for (const { thing: who, from } of moves) {
+			for (const [key, holder] of [...this._held]) {
+				const [name, control] = key.split('\n') as [string, string];
+				const on = this._panels.get(name)?.on;
+				if (holder === who && from !== undefined && on !== undefined && world?.find(on) === from) {
+					this.release(name, control, who);
+				}
+			}
 		}
 	}
 
@@ -824,7 +879,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		});
 	}
 
-	/** `row` of `panel` as sight tells it to `viewer`: `heat` at `3`, taking `0 to 10`; `floor` at `2`, `read only`; `Stoke`; `law Alarm`; none for a row only shown. */
+	/** `row` of `panel` as sight tells it to `viewer`: `heat` at `3`, taking `0 to 10`; `floor` at `2`, `read only`; `lever` at `0`, `worked by hand`; `Stoke`; `law Alarm`; none for a row only shown. */
 	private seenControl(panel:Panel, row:Control, viewer:string):SeenControl | undefined {
 		if (row.name === undefined) {
 			return undefined;
@@ -837,7 +892,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return { name: row.name, ...row.uses ? { takes: `uses ${bundleText(row.uses)}` } : {} };
 		}
 		const values = this.director.values;
-		const takes = values.isSettable(holderOf(panel), row.name) ? values.getTakes(holderOf(panel), row.name) : 'read only';
+		// One that returns is the game's hand's: said so, as its operate is refused.
+		const takes = this._kinds.get(row.kind)?.returns ? WORKED_BY_HAND : values.isSettable(holderOf(panel), row.name) ? values.getTakes(holderOf(panel), row.name) : 'read only';
 		return { name: row.name, value: values.show(holderOf(panel), row.name, viewer), takes };
 	}
 
@@ -849,7 +905,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		if (row.name !== undefined && this.holdsOf(row)) {
 			const spec = values.getSpec(holderOf(panel), row.name);
-			return { control: row, value: values.get(holderOf(panel), row.name), shown: values.show(holderOf(panel), row.name, viewer), ...spec ? { spec } : {}, isReadOnly: !values.isSettable(holderOf(panel), row.name) };
+			const heldBy = this._held.get(heldKey(panel, row.name));
+			return { control: row, value: values.get(holderOf(panel), row.name), shown: values.show(holderOf(panel), row.name, viewer), ...spec ? { spec } : {}, isReadOnly: !values.isSettable(holderOf(panel), row.name), ...heldBy === undefined ? {} : { heldBy } };
 		}
 		const text = Object.entries(this._kinds.get(row.kind)?.args ?? {}).find(([key, arg]) => argBase(kindOf(arg)) === 'text' && typeof row.args?.[key] === 'string');
 		const shown = text && String(row.args![text[0]]);
@@ -1197,16 +1254,24 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		this._added.clear();
 		this._standing.clear();
+		this._held.clear();
 		this._layouts.clear();
 		this._gameLayouts.forEach((layout, what) => this._layouts.set(what, layout));
 	}
 
-	/** The rows of each panel put up before there were runners to put them on (`ControlKind.put`) are put now; throws for one refused. */
+	/**
+	 * The rows of each panel put up before there were runners to put them on (`ControlKind.put`) are put now; throws for
+	 * one refused. Each control that returns and whose value the library keeps is at rest, as no one holds it.
+	 */
 	public override runnersWired():void {
+		const values = this.director.values;
 		for (const [name, panel] of this._panels) {
 			const made = this._standing.has(name) ? { ok: true } : this.standUp(name, panel);
 			if (!made.ok) {
 				throw new Error(`ArcDirector: ${showNamingText(made.reason ?? 'refused')}`);
+			}
+			for (const row of this.keptBy(panel).filter((one) => this._kinds.get(one.kind)?.returns)) {
+				values.set(holderOf(panel), row.name!, values.getRest(holderOf(panel), row.name!)!, holderOf(panel));
 			}
 		}
 	}
@@ -1297,6 +1362,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		if (!panel) {
 			this._panels.delete(name);
+			[...this._held.keys()].filter((key) => key.startsWith(`${name}\n`)).forEach((key) => this._held.delete(key));
 			return;
 		}
 		this._panels.set(name, { ...panel, name });
@@ -1361,14 +1427,17 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return made.ok ? { status: 'ok', verb, reason: (named) => `${named(thing)}'s ${control} is ${values.show(thing, control, runner.id)}` } : fail(made.reason ?? 'refused');
 	}
 
-	/** Why `row` of `thing` may not be set to `to`, read as `value`: one worked by hand, read only, given nothing, or given what it does not take. */
+	/** Why `row` of `thing` may not be set to `to`, read as `value`: one worked by hand (it returns, or holds parts), read only, given nothing, or given what it does not take. */
 	private valueRefusal(thing:string, row:Control, to:number | boolean | string | undefined, value:JsonValue | undefined):string | undefined {
 		const values = this.director.values;
 		const name = row.name!;
+		if (this._kinds.get(row.kind)?.returns) {
+			return `${name} is ${WORKED_BY_HAND}`;
+		}
 		const now = values.get(thing, name);
 		if (now !== null && typeof now === 'object') {
 			const count = Object.keys(now).length;
-			return `${name} holds ${count} ${Object.values(now).every((part) => typeof part === 'number') ? 'numbers' : 'values'}: it is worked by hand`;
+			return `${name} holds ${count} ${Object.values(now).every((part) => typeof part === 'number') ? 'numbers' : 'values'}: it is ${WORKED_BY_HAND}`;
 		}
 		if (!values.isSettable(thing, name)) {
 			return `${name} is read only`;

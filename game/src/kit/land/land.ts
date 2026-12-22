@@ -7,7 +7,7 @@ import { STONE_Y, TERRAIN } from '../../world/terrain-kinds';
 /**
  * Landforms and the land beyond the map. A map has no walls at the end of the world: past each edge tile the
  * land goes on to the horizon as that tile does (a cliff as the meadow on top of it, water as its river, a
- * forest as more forest), at its height or one the scene sets per edge tile.
+ * forest as more forest, sand as more sand), at its height or one the scene sets per edge tile.
  */
 
 /** What the top of some land is. `void` is none: nothing is drawn, so the background shows (a dungeon's solid rock). */
@@ -36,7 +36,7 @@ export function landOf(tile:Tile | undefined, ground:Surface):Land {
 	if (tile.def === 'cliff_water' || TERRAIN[tile.def].water) {
 		return { surface: 'water', height: tile.height, flow: tile.flow };
 	}
-	if (tile.def === 'forest' || tile.def === 'trail') {
+	if (tile.def === 'forest' || tile.def === 'trail' || tile.def === 'sand') {
 		return { surface: tile.def, height: tile.height };
 	}
 	// A stone floor continues as the scene's ground, level with the floor rather than up on the grass line.

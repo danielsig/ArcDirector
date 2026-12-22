@@ -14,6 +14,7 @@ import type { Scene } from '../scenes/scene';
 import { splitGlyphMap, type EntityLegend, type TerrainLegend } from '../world/decode-glyph-chunk';
 import { GameHost } from './adapter';
 import { DemoWorldbuilding } from './DemoWorldbuilding';
+import { LIFT_KINDS } from '../kit/lift/lift';
 import { FIGHT_HP } from './fight';
 import { fightVerbs } from './fight-verbs';
 import { addHomeVerbs } from './game-verbs';
@@ -199,7 +200,9 @@ export class ArenaSim implements WorldSim<GameObject> {
 		const craft = new DemoWorldbuilding(host, this._items, {}, `${allocID('arena')}:`);
 		const director = ARENA.direct(host, host.configure(new ArcDirector()))
 			.withVerbs((v) => addHomeVerbs(v, host).addStockGamemaster())
-			.withWorldbuilding(craft);
+			.withWorldbuilding(craft)
+			// A lift it puts down is worked by a panel of these.
+			.withControls({ kinds: LIFT_KINDS });
 		const made = setup as MadeItem | undefined;
 		// The item is a kind of its own while the stage lasts, so Blue's sword stays a plain one.
 		const kind = made?.like === undefined ? undefined : craft.makeItemKind(made.name, made.like);

@@ -30,8 +30,10 @@ const session = inject(sessionKey);
 	top: calc(50% - 60px);
 	left: 50%;
 	transform: translate(-50%, -50%);
-	width: min(680px, 92vw);
-	max-height: calc(100% - 220px);
+	/* The padding is room for the buttons' shadows, which a scrolling box clips at its edge. */
+	width: calc(min(680px, 92vw) + 80px);
+	max-height: calc(100% - 140px);
+	padding: 40px;
 	overflow-y: auto;
 	font-family: var(--font);
 	text-align: center;

@@ -20,6 +20,7 @@ export type ScenePlan = { revision:number; roads:RoadLine[]; road:Cover | undefi
 export const BEYOND = {
 	forest: tileOf({ def: 'forest', height: 0, blocked: true }),
 	meadow: tileOf({ def: 'grass', height: 0 }),
+	sand: tileOf({ def: 'sand', height: 0 }),
 	water: tileOf({ def: 'water', height: 0, blocked: true }),
 } as const satisfies { [surface in Surface]?:Tile };
 

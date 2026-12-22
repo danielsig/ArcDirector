@@ -27,6 +27,7 @@ import { Chest, chestHolding, findChestHolding } from '../kit/chests/chest';
 import { Door, openDoorAhead } from '../kit/door/door';
 import { Bridge } from '../kit/bridge/bridge';
 import { Fountain } from '../kit/fountain/fountain';
+import { Lift } from '../kit/lift/lift';
 import { coinsOf } from '../items/wallet';
 import { bodyHolder, bodyOf, hold, holdRefusal } from '../kit/furniture/holders';
 
@@ -136,6 +137,11 @@ function shapesOf(go:GameObject):Shape[] | undefined {
 	return [{ type: 'box', extent: [box.maxX - box.minX, box.maxZ - box.minZ], center, facing: local(0, -1) }];
 }
 
+/** What keeps `go`'s values of its own (`Fountain.running`, `Lift.call`), if anything does. */
+function valuedOf(go:GameObject):Fountain | Lift | undefined {
+	return go.getComponent(Fountain) ?? go.getComponent(Lift);
+}
+
 /** Whoever carries an item named `name`. */
 function holderOf(host:GameHost, name:string):GameObject | undefined {
 	return host.world.objects.find((go) => !!go.getComponent(HumanBody) && listCarried(go).some((it) => itemMatchesName(it, name)));
@@ -161,10 +167,10 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 		getThings: () => watchedThings(host.world),
 		// What a fighter is to another (`enemy`, `ally`) besides what it is to all.
 		getTags: (go, viewer) => (viewer ? uniq([...tagsOf(go), ...fightExprTags(host, viewer, go)]) : tagsOf(go)),
-		// Its own purse only; a fountain's water, to all.
-		getFields: (go, viewer) => (go === viewer ? { gold: coinsOf(go) } : go.getComponent(Fountain)?.getFields()),
-		getFieldSpecs: (go) => go.getComponent(Fountain)?.getFieldSpecs(),
-		setField: (go, name, value) => go.getComponent(Fountain)?.setField(name, value) ?? { ok: false, reason: `there is no ${name} to set` },
+		// Its own purse only; a fountain's water and a lift's floors, to all.
+		getFields: (go, viewer) => (go === viewer ? { gold: coinsOf(go) } : valuedOf(go)?.getFields()),
+		getFieldSpecs: (go) => valuedOf(go)?.getFieldSpecs(),
+		setField: (go, name, value) => valuedOf(go)?.setField(name, value) ?? { ok: false, reason: `there is no ${name} to set` },
 		getHealth: (go) => {
 			const vitals = go.getComponent(Vitals);
 			return vitals && { hp: vitals.hp, maxHP: vitals.maxHP };

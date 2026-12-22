@@ -229,6 +229,23 @@ describe('stepPhysics', () => {
 		assert.ok(dry.transform.position.x + 0.225 <= 2 + 1e-6, `walked in at ${dry.transform.position.x}`);
 	});
 
+	it('stops a body at the map\'s edge', () => {
+		resetAllocID();
+		const world = tiled(() => ({}));
+		world.terrain.sample = (x) => (x < 2 ? { surface: undefined, height: 0, worldY: 0, blocked: false, climbable: false, wade: false } : undefined);
+		world.terrain.bounds = () => ({ minX: 0, maxX: 2, minZ: 0, maxZ: 1 });
+		const go = new GameObject('walker');
+		go.transform.position.x = 1.5;
+		go.transform.position.z = 0.5;
+		go.addComponent(Rigidbody).velocity.x = 1;
+		go.addComponent(BoxCollider).size = { x: 0.45, y: 1.1, z: 0.45 };
+		world.add(go);
+		for (let i = 0; i < 20; i++) {
+			stepPhysics(world, 0.1);
+		}
+		assert.ok(go.transform.position.x > 1.6 && go.transform.position.x + 0.225 <= 2 + 1e-6, `at ${go.transform.position.x}`);
+	});
+
 	it('lets a body stand on the higher ground', () => {
 		resetAllocID();
 		const world = StepWorld();

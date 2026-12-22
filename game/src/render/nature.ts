@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { patchShader, ToonMaterial, hash } from '@arc-director/kindling';
+import { patchShader, ToonMaterial, hash, wangAtlas } from '@arc-director/kindling';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { range } from 'arc-director/utils';
 import { TILE_HEIGHT } from '../world/constants';
@@ -11,6 +11,8 @@ export type NatureMaps = {
 	sand:THREE.Texture;
 	/** Where the sand fades into the lawn, in the same layout: white lawn, black sand. */
 	sandLawn:THREE.Texture;
+	/** Dry sand as Wang tiles ({@link BEACH_TILE} across each), cut from the dry top of the riverbank sand's picture. */
+	beach:THREE.Texture;
 	/** Cliff rock in ledges, mossy at the foot: one picture is {@link CLIFF_TILE} high. */
 	cliff:THREE.Texture;
 	/** A cliff tile (`models/Cliff.glb`): a rock slope 1 m up and 1 m back, its foot along +Z, its lip at -Z. */
@@ -80,6 +82,12 @@ export const CLIFF_TILE = { up: 2.45, across: 2.45 * 576 / 988 };
  * wet foot, about as wide, so its pebbles come out round, the biggest about 5 cm.
  */
 export const SAND_TILE = 0.5;
+
+/** Where in the riverbank sand's picture the sand is dry, as shares of it from its top left: its top quarter. */
+const DRY_SAND = { x: 0, y: 0, width: 1, height: 0.25 };
+
+/** Meters across one Wang tile of a beach's sand: a quarter of the picture, at twice a bank's size. */
+export const BEACH_TILE = SAND_TILE / 2;
 
 export const GRASS_UV_REP = 4;
 /**
@@ -399,7 +407,8 @@ export function loadNature():Promise<NatureMaps> {
 		cliff.wrapS = THREE.MirroredRepeatWrapping;
 		cliff.wrapT = THREE.RepeatWrapping;
 		cliff.anisotropy = 4;
-		maps = { water, sand, sandLawn, cliff, cliffTile, rocks, boulders };
+		const beach = wangAtlas(sand.image as HTMLImageElement, DRY_SAND);
+		maps = { water, sand, sandLawn, beach, cliff, cliffTile, rocks, boulders };
 		return maps;
 	});
 	return pending;

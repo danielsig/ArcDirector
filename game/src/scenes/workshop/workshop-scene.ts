@@ -8,9 +8,11 @@ import { addHomeVerbs, BODY_VERBS, GAME_VERBS, restVerbs } from '../../director/
 import type { GameHost } from '../../director/adapter';
 import { LM_STUDIO_ROOT } from '../../director/lm-studio-root';
 import { defOfType } from '../../items/instance';
+import { LIFT_KINDS } from '../../kit/lift/lift';
 import { WORKSHOP_LOOK } from '../../render/look';
+import type { CameraLook } from '../../world/spawn';
 import { SWORD_KEYS, type Scene } from '../scene';
-import { WORKSHOP_CHUNKS } from './workshop-map';
+import { WORKSHOP_CHUNKS, WORKSHOP_SHOWCASE_CHUNKS } from './workshop-map';
 import { WORKSHOP_SKILLS } from './workshop-skills';
 import { questGoals, tellBuilds } from './workshop-status';
 import { WORKSHOP_TEMPLATES } from './workshop-templates';
@@ -38,15 +40,18 @@ function mayThink(host:GameHost, id:string, reason:ThoughtReason):boolean {
 	return !host.arc?.gamemaster(id) || reason === ThoughtReason.Major;
 }
 
+/** Looking north over the sand, from its middle; zooming out to twice the camera's own farthest, to see whole towns. */
+const CAMERA:CameraLook = { yaw: 0, maxZoom: 48 };
+
 export const WORKSHOP:Scene = {
 	id: 'workshop',
 	title: 'Workshop',
-	blurb: 'An empty meadow and a gamemaster who builds what you ask for.',
+	blurb: 'Open sand and a gamemaster who builds what you ask for.',
 	look: WORKSHOP_LOOK,
 	music: workshopTheme(),
 	knowledge: [],
 	minimapFollow: true,
-	// Twice the land across, for what is built round the meadow.
+	// Twice the land across, for what is built round the map.
 	minimapSpan: 2,
 	healthBars: true,
 	keys: SWORD_KEYS,
@@ -55,24 +60,25 @@ export const WORKSHOP:Scene = {
 		'Build me a cottage to the south, with a window in its east wall.',
 		'Build me a castle!',
 		'Make this an island: the sea on every side.',
-		'Put 6 pillars in a circle around me.',
+		'Create an oasis.',
 	],
 	chunks: WORKSHOP_CHUNKS,
 	characters: [],
-	// The open ground inside the woods, by the name the scene's own words give it, and the strip along each edge of the map
-	// within the woods, to build along.
+	// On the menu, an oasis in the sand, seen low enough to show the sky over it.
+	showcase: { chunks: WORKSHOP_SHOWCASE_CHUNKS, camera: { ...CAMERA, pitch: 0.33 } },
+	orbit: { x: 9, z: 7 },
+	// The whole map, as Sands, and the strip along each edge of the map, to build along.
 	rooms: [
-		{ name: 'Meadow', from: [1, 1], to: [14, 14] },
-		{ name: 'NorthEdge', from: [1, 1], to: [14, 1] },
-		{ name: 'SouthEdge', from: [1, 14], to: [14, 14] },
-		{ name: 'EastEdge', from: [14, 1], to: [14, 14] },
-		{ name: 'WestEdge', from: [1, 1], to: [1, 14] },
+		{ name: 'Sands', from: [0, 0], to: [15, 15] },
+		{ name: 'NorthEdge', from: [0, 0], to: [15, 0] },
+		{ name: 'SouthEdge', from: [0, 15], to: [15, 15] },
+		{ name: 'EastEdge', from: [15, 0], to: [15, 15] },
+		{ name: 'WestEdge', from: [0, 0], to: [0, 15] },
 	],
 	// A camera with no body, until the player wants one (V).
 	player: { mode: 'camera' },
-	// Looking north over the meadow, from its middle; zooming out to twice the camera's own farthest, to see whole towns.
-	camera: { yaw: 0, maxZoom: 48 },
-	ambient: 'A quiet meadow.',
+	camera: CAMERA,
+	ambient: 'Quiet, open sand.',
 	// What it made and what was refused shows in the chat from the journal, whatever it says it did.
 	hooks: { mayThink, tick: tellBuilds, goals: questGoals },
 	brief: `A blank slate. Say what you want built (Enter opens the box): the gamemaster hears it from anywhere and puts things down with spawn, move, copy and remove, and lays out towns, farms and forests with zone, road and river, by names, never numbers. It starts nothing unasked.`,
@@ -87,9 +93,11 @@ export const WORKSHOP:Scene = {
 			.withVerbs((v) => addHomeVerbs(v, host).addStockGamemaster())
 			// What the people made here can do; the gamemaster has its own kit, and so has the player.
 			.withDefaultKit({ verbs: [...GAME_VERBS, ...STOCK_HOLDER_VERBS, 'offer', 'take_quest', 'sit', 'sleep', 'attack', 'block', 'protect', 'operate'] })
-			// The land round the meadow, laid out by zones on landmarks: towns, farms, forests.
+			// The land round the map, laid out by zones on landmarks: towns, farms, forests.
 			.withWorldbuilding(craft, { land: DEMO_LAND })
-			// A place the sea drowned (an edge, once the meadow is an island) is no place to reach.
+			// A lift it puts down is worked by a panel of these.
+			.withControls({ kinds: LIFT_KINDS })
+			// A place the sea drowned (an edge, once the map is an island) is no place to reach.
 			.withReachability({ mustReach: (place) => !craft.isDrowned(place) })
 			.withDials((d) => craft.addDials(d))
 			// Its gamemaster is shown what it has most reason to look at, and the trees, rocks and pillars it does not notice

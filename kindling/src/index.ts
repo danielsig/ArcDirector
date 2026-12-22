@@ -11,7 +11,7 @@ export { NEIGHBORS4, SIDES, SIDE_OFFSETS, opposite, type Side } from './core/sid
 export { Chunk } from './core/Chunk.js';
 export { ChunkBound, ChunkStreamer, StreamingAnchor } from './core/ChunkStreamer.js';
 export { Game, MAX_DT } from './core/Game.js';
-export { Input, MOUSE_LEFT, TOUCH_TAP } from './core/Input.js';
+export { Input, MOUSE_LEFT, PAD_AXES, PAD_BUTTONS, TOUCH_TAP, type PadAxis } from './core/Input.js';
 export { Rigidbody } from './core/Rigidbody.js';
 export { BoxCollider } from './core/BoxCollider.js';
 export { linecast, tilesAlong, type LineHit, type LinecastOpts } from './core/linecast.js';
@@ -62,6 +62,7 @@ export {
 	type ShaderInsert,
 	type ShaderUniforms,
 } from './render/shader.js';
+export { useWangTiles, wangAtlas, type PictureRegion, type WangSource } from './render/wang.js';
 
 export { Audio, type LoopSrc } from './audio/Audio.js';
 export { AudioSource } from './audio/AudioSource.js';

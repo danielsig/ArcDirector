@@ -68,10 +68,11 @@ function applyMtv(pos:XZ, hit:Mtv, invert:boolean):void {
 /**
  * The solid boxes under `a`. A tile that names `solids` (a thin wall, the sides of a stair) is those boxes.
  * Anything else blocked, or ground `stand` cannot step up onto, is the whole tile, so a body stops at a face
- * instead of walking into it.
+ * instead of walking into it. Past the edge of a map there is no ground to stand on, so each cell there is solid.
  */
 function tileSolids(world:World, a:Bounds, stand?:TerrainSample):Bounds[] {
 	const size = world.terrain.tileSize;
+	const hasMap = !!world.terrain.bounds();
 	const boxes:Bounds[] = [];
 	for (let tz = Math.floor(a.minZ / size); tz <= Math.floor((a.maxZ - 1e-6) / size); tz++) {
 		for (let tx = Math.floor(a.minX / size); tx <= Math.floor((a.maxX - 1e-6) / size); tx++) {
@@ -82,7 +83,7 @@ function tileSolids(world:World, a:Bounds, stand?:TerrainSample):Bounds[] {
 			if (hit?.solids && !onFlight) {
 				boxes.push(...hit.solids);
 			}
-			else if (hit && !hit.solids && (stand ? !canOccupy(stand, hit) : hit.blocked)) {
+			else if (hit ? !hit.solids && (stand ? !canOccupy(stand, hit) : hit.blocked) : hasMap) {
 				boxes.push(cell);
 			}
 		}

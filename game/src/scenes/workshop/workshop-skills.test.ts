@@ -1,7 +1,7 @@
 import { type Bounds, captureWorld, GameObject, restoreWorld, saveWorld, SIDE_OFFSETS, type TileCoord } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ArcDirector, arcSteps, arcToJSON, type Arc, type ArcResult, type ArcRunner, type DirectorJSON, type LandSurveyOptions, parseArc, parseArcText, showNamingText } from 'arc-director';
+import { ArcDirector, arcSteps, arcToJSON, type Arc, type ArcResult, type DirectorJSON, type LandSurveyOptions, parseArc, parseArcText, showNamingText } from 'arc-director';
 import { range, sumBy } from 'arc-director/utils';
 import { Named } from '../../engine/components';
 import { DemoWorld } from '../../engine/demo-world';
@@ -32,12 +32,11 @@ import { WORKSHOP_TEMPLATES } from './workshop-templates';
 import { tellBuilds } from './workshop-status';
 
 /**
- * The workshop's gamemaster on a bare meadow, with its kinds, templates and skills, and its land plan with `land`; what
- * it enacts of Arc text, and what that tells: `ok`, or why not.
+ * The workshop's gamemaster on its bare sand, with its kinds, templates and skills, and its land plan with `land`; what it
+ * enacts of Arc text, and what that tells: `ok`, or why not.
  */
 async function workshop(vantage?:string, land?:LandSurveyOptions):Promise<{ director:ArcDirector<GameObject>; craft:DemoWorldbuilding; world:DemoWorld; host:GameHost; enact:(text:string)=>Promise<ArcResult>; told:(text:string)=>Promise<string> }> {
 	const world = new DemoWorld();
-	// The workshop's own map: a meadow ringed by woods.
 	WORKSHOP_CHUNKS.map(decodeGlyphChunk).forEach(({ chunk }) => world.terrain.register(chunk));
 	WORKSHOP.rooms?.forEach((room) => spawnRoom(world, room));
 	const host = { world, scene: WORKSHOP, hooks: {}, chat: [], speech: { enqueue: () => {} }, enactPlayer: (arc:Arc) => director.character('Player')!.enact(arc) } as unknown as GameHost;
@@ -65,7 +64,7 @@ async function workshop(vantage?:string, land?:LandSurveyOptions):Promise<{ dire
 	return { director, craft, world, host, enact, told };
 }
 
-/** The player, standing on the meadow 8.5 paces east and `z` south. */
+/** The player, standing on the map 8.5 paces east and `z` south. */
 function addPlayer(world:DemoWorld, z = 8.5):GameObject {
 	const me = new GameObject('Player', 'Player');
 	me.addComponent(Named, { id: 'Player' });
@@ -161,7 +160,7 @@ describe('workshop skills', () => {
 			const done = await director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs));
 			return done.status === 'ok' ? 'ok' : showNamingText(done.reason ?? '');
 		};
-		assert.equal(await run('remove(Woods) ; spawn(Pond, as=Sea, width=16, depth=16, from=Meadow) ; spawn(Sand, as=Beach, shape=round, radius=7, from=Meadow) ; spawn(Meadow, as=Grass, shape=round, radius=5, from=Meadow)'), 'ok');
+		assert.equal(await run('spawn(Pond, as=Sea, width=16, depth=16, from=Sands) ; spawn(Sand, as=Beach, shape=round, radius=7, from=Sands) ; spawn(Meadow, as=Grass, shape=round, radius=5, from=Sands)'), 'ok');
 		assert.equal(await run('spawn(House, as=Hut, svg="<rect x=\'5\' y=\'4\' width=\'6\' height=\'5\'/>", facing=[south])'), 'ok');
 		const cells = (def:string):string[] => world.terrain.chunks.flatMap((chunk) => chunk.tiles.flatMap((tile, i) => {
 			const { tx, tz } = chunk.tileCoord(i % chunk.size, Math.floor(i / chunk.size));
@@ -179,8 +178,8 @@ describe('workshop skills', () => {
 		assert.equal(await run('spawn(Paving, as=Path, through=[Player.south5, HutDoor])'), 'ok');
 		assert.ok(cells('floor').includes(step), `a path at the door ${step}: ${cells('floor').join(' ')}`);
 		assert.deepEqual(cells('plank'), planks);
-		assert.equal(await run('remove(Path) ; spawn(Paving, as=Out, through=[HutDoor, Meadow])'), 'ok');
-		assert.ok(cells('floor').includes(step) && cells('floor').length > 8, `from the door out to the side of the meadow the house stands in the middle of: ${cells('floor').join(' ')}`);
+		assert.equal(await run('remove(Path) ; spawn(Paving, as=Out, through=[HutDoor, Sands])'), 'ok');
+		assert.ok(cells('floor').includes(step) && cells('floor').length > 8, `from the door out to the side of the sand the house stands in the middle of: ${cells('floor').join(' ')}`);
 		director.dispose();
 	});
 
@@ -203,7 +202,7 @@ describe('workshop skills', () => {
 		assert.equal(picked('Make a cursed magic staff.'), undefined, 'no haunted house');
 	});
 
-	it('builds the house skill\'s house past the map\'s edge, from the middle of the meadow', async () => {
+	it('builds the house skill\'s house past the map\'s edge, from the middle of the sand', async () => {
 		const { director, world } = await workshop();
 		addPlayer(world);
 		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(House, as=Cottage, from=Player, toward=north, distance=10, width=6, depth=5)\nspawn(Bed, in=Cottage, against=north)', director.verbs));
@@ -296,7 +295,7 @@ describe('workshop skills', () => {
 
 	it('makes a second house asked for by the name of the first its next number, and takes away the one it names', async () => {
 		const { world, enact: run } = await workshop();
-		await run('spawn(House, as=Cottage, in=Meadow, width=5, depth=4)');
+		await run('spawn(House, as=Cottage, in=Sands, width=5, depth=4)');
 		assert.equal(showNamingText((await run('spawn(House, as=Cottage, from=Cottage, toward=east, distance=10, width=5, depth=4)')).reason ?? ''), 'made Cottage2');
 		assert.match(showNamingText((await run('spawn(Door, as=CottageBackDoor, against=[Cottage, back])')).reason ?? ''), /^made CottageBackDoor\b/, 'a name that holds another is free');
 		const [first, second] = ['Cottage', 'Cottage2'].map((id) => findObject(world, id));
@@ -335,11 +334,11 @@ describe('workshop skills', () => {
 		assert.deepEqual([count('window'), count('wood_wall'), world.terrain.chunks.flatMap((c) => c.entities.filter((e) => e.def === 'door')).length], [0, 0, 0], 'none of it left');
 	});
 
-	it('makes a campfire in the meadow and people round it facing it, the fire named by its kind as the model writes it', async () => {
+	it('makes a campfire on the sand and people round it facing it, the fire named by its kind as the model writes it', async () => {
 		const { director, world } = await workshop();
-		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Campfire, in=Meadow) && spawn(Villager, count=4, formation=circle, from=Campfire, paces=2, facing=Campfire)', director.verbs));
+		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Campfire, in=Sands) && spawn(Villager, count=4, formation=circle, from=Campfire, paces=2, facing=Campfire)', director.verbs));
 		assert.equal(made.status, 'ok', showNamingText(made.reason ?? ''));
-		const fire = findObject(world, 'MeadowCampfire1')!.transform.position;
+		const fire = findObject(world, 'SandsCampfire1')!.transform.position;
 		const people = world.objects.filter((go) => /^Villager\d$/.test(go.id));
 		assert.equal(people.length, 4);
 		assert.ok(people.every((go) => Math.hypot(go.transform.position.x - fire.x, go.transform.position.z - fire.z) < 3), 'round the fire');
@@ -348,16 +347,16 @@ describe('workshop skills', () => {
 	it('tells in the chat what it really made and what was refused, each once', async () => {
 		const { host, enact: run } = await workshop();
 		tellBuilds(host);
-		await run('spawn(Campfire, in=Meadow)');
+		await run('spawn(Campfire, in=Sands)');
 		await run('spawn(Campfire, in=Nowhere)');
 		tellBuilds(host);
 		tellBuilds(host);
-		assert.deepEqual(host.chat.map((line) => line.text), ['made MeadowCampfire1', 'could not spawn: Campfire: there is no Nowhere (change in=)']);
+		assert.deepEqual(host.chat.map((line) => line.text), ['made SandsCampfire1', 'could not spawn: Campfire: there is no Nowhere (change in=)']);
 	});
 
 	it('makes an Extra: a body with no mind of its own', async () => {
 		const { director, world } = await workshop();
-		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Extra, as=Statue, in=Meadow)', director.verbs));
+		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Extra, as=Statue, in=Sands)', director.verbs));
 		assert.equal(made.status, 'ok', showNamingText(made.reason ?? ''));
 		assert.ok(findObject(world, 'Statue'), 'a body');
 		assert.ok(director.character('Statue') && !director.character('Statue')!.mind, 'a character with no mind');
@@ -365,7 +364,7 @@ describe('workshop skills', () => {
 
 	it('builds a tower one stands on: an archer put on it stands on its top, a stair up to it a level a cell', async () => {
 		const { world, enact: run } = await workshop();
-		const made = await run('spawn(Tower, as=Watch, in=Meadow, facing=east)\nspawn(Scout, as=Archer, on=Watch)');
+		const made = await run('spawn(Tower, as=Watch, in=Sands, facing=east)\nspawn(Scout, as=Archer, on=Watch)');
 		assert.equal(made.status, 'ok', showNamingText(made.reason ?? ''));
 		const terrain = world.terrain;
 		const archer = findObject(world, 'Archer')!.transform.position;
@@ -394,9 +393,9 @@ describe('workshop skills', () => {
 			await new Promise((done) => setTimeout(done, 0));
 			return [...director.getEmotes()!.getShown(id).values()].map((emote) => emote.action);
 		};
-		await run('spawn(Extra, as=Dancer, in=Meadow, arc={ emote(dance) })');
+		await run('spawn(Extra, as=Dancer, in=Sands, arc={ emote(dance) })');
 		assert.deepEqual(await shown('Dancer'), ['dance'], 'from the start');
-		await run('spawn(Extra, as=Statue, in=Meadow) && spawn(Villager, as=Hilde, in=Meadow)');
+		await run('spawn(Extra, as=Statue, in=Sands) && spawn(Villager, as=Hilde, in=Sands)');
 		assert.equal((await run('command(Statue) { emote(cross_arms) }')).status, 'ok');
 		assert.deepEqual(await shown('Statue'), ['cross_arms']);
 		await run('command(Hilde) { emote(cross_arms) }');
@@ -410,6 +409,7 @@ describe('workshop skills', () => {
 	it('builds past the edge and in the woods with the forest and every other house left standing', async () => {
 		const { world, told: run } = await workshop();
 		addPlayer(world);
+		(['north', 'south', 'east', 'west'] as const).forEach((side) => world.terrain.setBeyond(side, 'forest'));
 		const count = (def:string):number => {
 			let n = 0;
 			for (let x = -48; x < 64; x++) {
@@ -469,8 +469,8 @@ describe('workshop skills', () => {
 		assert.equal(wallsAt(), stood, 'wall for wall where it was');
 		assert.equal((await run('move(Lodge, facing=north)')).status, 'ok', 'turned where it stands');
 		assert.ok(doorOf('BackDoor').z > doorOf('LodgeDoor').z + 3, 'turned with it');
-		// What the kit furnishes it with is called after it, not after the meadow round it.
-		assert.ok(await run('spawn(House, as=Cottage, in=Meadow, width=6, depth=6)'));
+		// What the kit furnishes it with is called after it, not after the Sands round it.
+		assert.ok(await run('spawn(House, as=Cottage, in=Sands, width=6, depth=6)'));
 		syncFurniture(world);
 		assert.ok(findObject(world, 'CottageBed') ?? findObject(world, 'CottageTable') ?? findObject(world, 'CottageChair'), 'CottageBed');
 	});
@@ -530,15 +530,15 @@ describe('workshop skills', () => {
 	it('takes back all it built and then moved since it was marked: houses, walls, ground, and what is put in them', async () => {
 		const tiles = (world:DemoWorld):string => world.terrain.chunks.map((c) => [c.id, c.tiles.map((tile) => tile.def).join()].join()).sort().join();
 		for (const text of [
-			'spawn(House, as=Hut, in=Meadow, facing=south) && move(Hut, facing=west) && move(Hut, toward=south, distance=2)',
-			'spawn(House, as=Hut, in=Meadow, facing=south) && remove(Hut)',
-			'spawn(House, as=Hut, in=Meadow, facing=south) && spawn(Window, against=[Hut, south]) && move(Hut, facing=west) && move(Window1, against=[Hut, east])',
-			'spawn(House, as=Hut, in=Meadow, facing=south) && spawn(Door, as=Back, against=[Hut, back]) && move(Back, against=[Hut, east]) && move(Hut, toward=north, distance=2)',
-			'spawn(Wall, as=Ring, through=["Meadow.north3_west3", "Meadow.north3_east3"]) && spawn(Gate, against=[Ring, north]) && move(Ring, toward=south, distance=2)',
-			'spawn(Fence, as=Pen, through=["Meadow.north3_west3", "Meadow.north3_east3"]) && move(Pen, toward=south, distance=2) && move(Pen, back=true)',
-			'spawn(Pond, as=Mere, in=Meadow, width=3, depth=3) && move(Mere, toward=south, distance=2)',
-			'spawn(Pond, as=Mere, in=Meadow, shape=round, radius=3) && copy(Mere, as=Mere2, from=Meadow, toward=north, distance=3) && move(Mere, toward=south, distance=2) && remove(Mere2)',
-			'dig(Yard, width=5, depth=5, from=Meadow, toward=north, distance=12) && spawn(House, as=Hut, in=Yard, width=4, depth=4) && move(Hut, toward=north, distance=1)',
+			'spawn(House, as=Hut, in=Sands, facing=south) && move(Hut, facing=west) && move(Hut, toward=south, distance=2)',
+			'spawn(House, as=Hut, in=Sands, facing=south) && remove(Hut)',
+			'spawn(House, as=Hut, in=Sands, facing=south) && spawn(Window, against=[Hut, south]) && move(Hut, facing=west) && move(Window1, against=[Hut, east])',
+			'spawn(House, as=Hut, in=Sands, facing=south) && spawn(Door, as=Back, against=[Hut, back]) && move(Back, against=[Hut, east]) && move(Hut, toward=north, distance=2)',
+			'spawn(Wall, as=Ring, through=["Sands.north3_west3", "Sands.north3_east3"]) && spawn(Gate, against=[Ring, north]) && move(Ring, toward=south, distance=2)',
+			'spawn(Fence, as=Pen, through=["Sands.north3_west3", "Sands.north3_east3"]) && move(Pen, toward=south, distance=2) && move(Pen, back=true)',
+			'spawn(Pond, as=Mere, in=Sands, width=3, depth=3) && move(Mere, toward=south, distance=2)',
+			'spawn(Pond, as=Mere, in=Sands, shape=round, radius=3) && copy(Mere, as=Mere2, from=Sands, toward=north, distance=3) && move(Mere, toward=south, distance=2) && remove(Mere2)',
+			'dig(Yard, width=5, depth=5, from=Sands, toward=north, distance=12) && spawn(House, as=Hut, in=Yard, width=4, depth=4) && move(Hut, toward=north, distance=1)',
 		]) {
 			const { director, world } = await workshop();
 			const before = tiles(world);
@@ -550,43 +550,6 @@ describe('workshop skills', () => {
 			assert.deepEqual([tiles(world) === before, world.objects.filter((go) => /^(Hut|Back|Window|Ring|Gate|Pen|Mere|Yard)/.test(go.id)).map((go) => go.id)], [true, []], text);
 			assert.equal(world.terrain.chunks.flatMap((c) => c.entities.filter((e) => /door|gate/.test(e.def))).length, 0, text);
 		}
-	});
-
-	it('has the woods of the map by name: seen by the gamemaster alone, cleared to grass, put back, and cleared again on a load', async () => {
-		const { director, world, host } = await workshop();
-		const run = async (text:string, on = director):Promise<string> => {
-			const made = await on.gamemaster('Gamemaster')!.enact(parseArcText(text, on.verbs));
-			return made.status === 'ok' ? 'ok' : showNamingText(made.reason ?? '');
-		};
-		const count = (def:string, of = world):number => of.terrain.chunks.flatMap((c) => c.tiles).filter((tile) => tile.def === def).length;
-		const looker = new GameObject('Looker');
-		looker.transform.localPosition = { x: 8.5, y: 0, z: 8.5 };
-		world.add(looker);
-		const seen = (go:GameObject, viewer?:ArcRunner<GameObject>) => lookWorld(go, '', host, undefined, viewer).objects.find((o) => o.id === 'Woods');
-		const fresh = captureWorld(world);
-		assert.deepEqual([seen(looker, director.gamemaster('Gamemaster'))?.tags, seen(looker, director.gamemaster('Gamemaster'))?.note, seen(looker)], [['woods'], 'all round', undefined]);
-		const [woods, grass] = [count('forest'), count('grass')];
-		assert.match(await run('move(Woods, toward=north, distance=2)'), /Woods is the map's own and does not move: remove it, or lay other Woods/);
-		assert.match(await run('copy(Woods, as=Grove, from=Woods)'), /cannot be copied/);
-		assert.equal(await run('spawn(Meadow, as=Glade, from=Woods, width=4, depth=40) && remove(Glade)'), 'ok');
-		assert.equal(count('forest') >= woods, true, 'the woods again where a meadow lay');
-		const building = director.getWorldbuilding()!;
-		building.markUndo();
-		assert.equal(await run('remove(Woods)'), 'ok');
-		const inMap = ():number => world.terrain.chunks.filter((c) => !c.id.startsWith('dug_')).flatMap((c) => c.tiles).filter((tile) => tile.def === 'forest').length;
-		assert.deepEqual([inMap(), findObject(world, 'Woods')], [0, undefined]);
-		building.undo();
-		assert.deepEqual([inMap(), !!findObject(world, 'Woods')], [woods, true]);
-		assert.equal(await run('spawn(Woods, in=Meadow, width=2, depth=2)'), 'ok');
-		assert.ok(findObject(world, 'MeadowWoods1'), 'its own by a name of its own');
-		await run('remove(MeadowWoods1) && remove(Woods)');
-		assert.ok(count('grass') > grass);
-		const stored = JSON.parse(JSON.stringify({ world: saveWorld(world, fresh), director: director.toJSON() }));
-		const again = await workshop();
-		restoreWorld(again.world, stored.world, (recipe) => respawn(again.world, recipe));
-		assert.ok(again.director.gamemaster('Gamemaster'), 'wired, it loads at once');
-		again.director.load(stored.director);
-		assert.deepEqual([again.world.terrain.chunks.filter((c) => !c.id.startsWith('dug_')).flatMap((c) => c.tiles).filter((tile) => tile.def === 'forest').length, findObject(again.world, 'Woods')], [0, undefined]);
 	});
 
 	it('makes a round island: sand one walks on round the grass, in the sea, replayed, and taken up whole', async () => {
@@ -605,13 +568,28 @@ describe('workshop skills', () => {
 		again.director.load(stored.director);
 		assert.equal(lies(again.world), lies(world));
 		assert.equal((await run('remove(Beach) && remove(Grass) && remove(Sea)')).status, 'ok');
-		assert.equal(world.terrain.chunks.flatMap((c) => c.tiles).filter((tile) => tile.def !== 'grass').length, 0);
+		assert.equal(world.terrain.chunks.flatMap((c) => c.tiles).filter((tile) => tile.def !== 'sand').length, 0);
+	});
+
+	it('makes an oasis as its example says: a pond in grass in the middle of the map, sand between it and every edge, palms on the grass and rocks', async () => {
+		const { world, enact: run } = await workshop('Player');
+		addPlayer(world);
+		const oasis = await run(WORKSHOP_SKILLS.oasis!.example!);
+		assert.equal(oasis.status, 'ok', showNamingText(oasis.reason ?? ''));
+		const at = (x:number, z:number):string | undefined => world.terrain.tileAtWorld(x, z)?.def;
+		assert.deepEqual([at(8.5, 5.5), at(3.5, 8.5), at(12.5, 9.5), at(8.5, 12.5)], ['water', 'grass', 'grass', 'grass'], 'a pond with grass round it');
+		const nearEdge = range(16).flatMap((a) => [0, 1, 14, 15].flatMap((b) => [[a, b], [b, a]])).filter(([x, z]) => at(x! + 0.5, z! + 0.5) !== 'sand');
+		assert.deepEqual(nearEdge, [], 'two cells of sand along every edge, so nothing runs on past it');
+		const palms = world.objects.filter((go) => /^Palm\d*$/.test(go.id));
+		assert.equal(palms.length, 8);
+		assert.ok(palms.every((palm) => at(palm.transform.position.x, palm.transform.position.z) === 'grass'), 'every palm on the grass');
+		assert.equal(world.objects.filter((go) => /^OasisBoulder\d+$/.test(go.id)).length, 3, 'rocks in the oasis');
 	});
 
 	it('replays the windows put in a house, moved and taken out, into a fresh world', async () => {
 		const first = await workshop();
 		const run = (text:string) => first.director.gamemaster('Gamemaster')!.enact(parseArcText(text, first.director.verbs));
-		await run('spawn(House, as=Lodge, in=Meadow, width=6, depth=5, facing=south)');
+		await run('spawn(House, as=Lodge, in=Sands, width=6, depth=5, facing=south)');
 		await run('spawn(Window, against=[Lodge, south]) && spawn(Window, against=[Lodge, east]) && spawn(Window, against=[Lodge, west])');
 		await run('move(Lodge, facing=north) && move(Window2, against=[Lodge, south]) && remove(Window3)');
 		const second = await workshop();
@@ -663,7 +641,7 @@ describe('workshop skills', () => {
 		assert.equal(await run('remove(Fence1)'), 'ok');
 		assert.equal(count('wood_wall'), 0);
 		const prompt = director.getWorldbuilding()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section!;
-		assert.match(prompt, /- Spot[0-9]+ \(meadow\), you are here:/);
+		assert.match(prompt, /- Spot[0-9]+ \(sand\), you are here:/);
 		assert.equal(await run('spawn(Fence, through=["Player.west4", "Player.north4"])'), 'ok');
 		assert.ok(count('wood_wall') > 8, 'a slant, no gaps at its corners');
 		assert.match(await run('spawn(Sand, as=Yard, through=["Player.west5", "Player.east5", "Player.north4"])'), /taken by Fence2: build beside it or round its end, never across it/);
@@ -744,16 +722,16 @@ describe('workshop skills', () => {
 			const made = await director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs));
 			assert.equal(made.status, 'ok', showNamingText(made.reason ?? ''));
 		};
-		await run('spawn(House, as=Cottage, in=Meadow, width=7, depth=7)');
+		await run('spawn(House, as=Cottage, in=Sands, width=7, depth=7)');
 		await run('spawn(Bed, as=OwnBed, in=Cottage)');
 		const beds = ():string[] => world.objects.filter((go) => go.getComponent(Furniture)).map((go) => go.id);
 		assert.ok(beds().some((id) => /^Cottage/.test(id)) && beds().includes('OwnBed'), beds().join());
-		assert.ok(!beds().some((id) => /^Meadow(Bed|Chair)/.test(id)), beds().join());
+		assert.ok(!beds().some((id) => /^Sands(Bed|Chair)/.test(id)), beds().join());
 	});
 
 	it('leaves items to the world save: one carried off or eaten does not come back with the journal', async () => {
 		const { director, world } = await workshop();
-		assert.equal((await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Apple, in=Meadow) && spawn(Bench, as=Seat, in=Meadow)', director.verbs))).status, 'ok');
+		assert.equal((await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Apple, in=Sands) && spawn(Bench, as=Seat, in=Sands)', director.verbs))).status, 'ok');
 		const [apple] = director.getWorldbuilding()!.journal[0]!.args.ids as string[];
 		assert.ok(findObject(world, apple!)!.recipe, 'saved with the world');
 		assert.equal(findObject(world, 'Seat')?.recipe, undefined);
@@ -771,7 +749,7 @@ describe('workshop skills', () => {
 		world.terrain.loadAll();
 		const run = async (text:string):Promise<void> => assert.equal((await director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.verbs))).status, 'ok', text);
 		// One chest on the map, one on ground made past its edge, whose chunk has not loaded yet.
-		await run('spawn(Chest, as=Box, in=Meadow) && spawn(Apple, as=Eaten, in=Box) && spawn(Apple, as=Kept, in=Box)');
+		await run('spawn(Chest, as=Box, in=Sands) && spawn(Apple, as=Eaten, in=Box) && spawn(Apple, as=Kept, in=Box)');
 		await run('dig(Field, width=6, depth=6, from=Box, toward=north, distance=30) && spawn(Chest, as=FarBox, in=Field) && spawn(Apple, as=Far, in=FarBox)');
 		await run('spawn(Loaf, as=Lying, in=Field)');
 		await run('spawn(Villager, as=Hilde, from=Box, toward=east, distance=2)');
@@ -815,7 +793,7 @@ describe('workshop skills', () => {
 		const { director, world, host } = await workshop();
 		addPlayer(world, 10);
 		const gamemaster = director.gamemaster('Gamemaster')!;
-		await gamemaster.enact(parseArcText('spawn(Campfire, in=Meadow) && spawn(Extra, count=6, formation=circle, from=MeadowCampfire1, facing=MeadowCampfire1)', director.verbs));
+		await gamemaster.enact(parseArcText('spawn(Campfire, in=Sands) && spawn(Extra, count=6, formation=circle, from=SandsCampfire1, facing=SandsCampfire1)', director.verbs));
 		const said = await gamemaster.enact(parseArcText('say("I have placed six people around the campfire.", as=whisper)', director.verbs));
 		assert.equal(said.status, 'ok', showNamingText(said.reason ?? ''));
 		playerSay(host, 'Make 6 chairs');

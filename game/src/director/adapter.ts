@@ -166,6 +166,11 @@ export class GameHost {
 		world.controlsOn = (id) => this.arc?.getControls()?.getView(id, world.player && idOf(world.player))?.rows ?? [];
 		world.screenPanels = () => (world.player ? this.arc?.getControls()?.getScreen(idOf(world.player)) ?? [] : []);
 		world.useControl = (id, control, to) => this.useControl(id, control, to);
+		world.holdControl = (id, control, to) => {
+			const made = world.player && this.arc?.getControls()?.use(id, control, to, idOf(world.player));
+			return made && !made.ok ? showNamingText(made.reason ?? 'refused') : undefined;
+		};
+		world.releaseControl = (id, control) => world.player && this.arc?.getControls()?.release(id, control, idOf(world.player));
 		world.reportStep = (character, verb, args) => this.arc?.reportStep(idOf(character), { verb, args: { ...args } });
 		world.enact = async (arc) => {
 			const result = await this.enactPlayer(arc);

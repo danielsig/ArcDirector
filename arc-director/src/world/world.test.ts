@@ -51,6 +51,10 @@ class Grid {
 	/** What holds which character (a cart, a cage), and the holders that let no one in or out but a gamemaster's hand. */
 	public readonly held = new Map<string, string>();
 	public readonly locked = new Set<string>();
+	/** What each driver drives, while it is in it: its rider moves with it, and gets out where it stands. */
+	public readonly rides = new Map<string, string>();
+	/** Cells no ride gets through: what only feet cross. */
+	public readonly rideWalls = new Set<string>();
 	/** What things are made of, where the world says (a house's floor). */
 	public readonly shapes = new Map<string, Shape[]>();
 	public doorLocked = false;
@@ -62,6 +66,12 @@ class Grid {
 	public speed = 4;
 
 	constructor(public readonly walls:Set<string> = new Set(), public readonly door?:string) {}
+
+	/** What `id` drives and is in now. */
+	public rideOf(id:string):string | undefined {
+		const ride = this.rides.get(id);
+		return ride !== undefined && this.held.get(id) === ride ? ride : undefined;
+	}
 
 	public place(id:string, point:Vec):this {
 		this.point.set(id, point);
@@ -90,7 +100,7 @@ class Grid {
 		geometry: {
 			axes: PAGE_AXES,
 			getPose: (id) => {
-				const holder = this.carry.get(id);
+				const holder = this.carry.get(id) ?? this.rideOf(id);
 				const point = this.point.get(holder ?? id);
 				return point ? { point, facing: [0, 1] } : undefined;
 			},
@@ -104,7 +114,7 @@ class Grid {
 			},
 			getPassage: (who, from, to) => {
 				const key = to.join(',');
-				if (this.walls.has(key) || Math.abs(to[1]) > 8) {
+				if (this.walls.has(key) || Math.abs(to[1]) > 8 || ([...this.rides.values()].includes(who) && this.rideWalls.has(key))) {
 					return undefined;
 				}
 				return key === this.door && this.doorLocked ? { blocked: 'Door is locked' } : {};
@@ -115,6 +125,7 @@ class Grid {
 				return !!point && distance(point, to) < 0.05;
 			},
 			stop: (character) => void this.steering.delete(character),
+			getRide: (character) => this.rideOf(character),
 		},
 		transfers: {
 			validateTransfer: (move, name, deal) => {
@@ -142,6 +153,10 @@ class Grid {
 			transfer: ({ verb, thing, kind, from, to }) => {
 				if (HOLDER_VERBS.has(verb)) {
 					const was = this.held.get(thing);
+					// Out of a ride, it stands where the ride took it.
+					if (was !== undefined && this.rides.get(thing) === was) {
+						this.point.set(thing, this.point.get(was)!);
+					}
 					this.held.delete(thing);
 					if (to !== undefined) {
 						this.held.set(thing, to);
@@ -1691,6 +1706,7 @@ describe('holders', () => {
 		const walked = await run(grid, 'go_to(Well)', { kit: HOLDING });
 		assert.equal(grid.held.get('Ann'), undefined);
 		assert.ok(distance(grid.point.get('Ann')!, [6, 0]) <= 1.3);
+		assert.deepEqual(grid.point.get('Cart'), [0, 0], 'a passenger has no ride: the cart stays');
 		walked.director.dispose();
 		const kept = new Grid().place('Ann', [0, 0]).place('Cage', [0, 0]).place('Well', [6, 0]);
 		kept.held.set('Ann', 'Cage');
@@ -1698,6 +1714,77 @@ describe('holders', () => {
 		const refused = await run(kept, 'go_to(Well)', { kit: HOLDING });
 		assert.deepEqual([kept.held.get('Ann'), kept.point.get('Ann'), ...result(refused.director)], ['Cage', [0, 0], 'failed', 'Cage is locked']);
 		refused.director.dispose();
+	});
+
+	/** Ann driving the Cart at the origin, the Well 6 east; with `ford`, no ride crosses the column 3 east. */
+	const drive = (ford:boolean):Grid => {
+		const grid = new Grid().place('Ann', [0, 0]).place('Cart', [0, 0]).place('Well', [6, 0]);
+		grid.held.set('Ann', 'Cart');
+		grid.rides.set('Ann', 'Cart');
+		for (let z = -8; z <= 8 && ford; z++) {
+			grid.rideWalls.add(`3,${z}`);
+		}
+		return grid;
+	};
+
+	it('rides there in what it drives, and stays in', async () => {
+		const grid = drive(false);
+		const { director } = await run(grid, 'go_to(Well)', { kit: HOLDING });
+		assert.deepEqual([grid.held.get('Ann'), ...result(director)], ['Cart', 'ok', '']);
+		assert.ok(distance(grid.point.get('Cart')!, [6, 0]) <= 1.3);
+		director.dispose();
+	});
+
+	it('rides as near as the ride gets, then gets out and walks on', async () => {
+		const grid = drive(true);
+		const { director } = await run(grid, 'go_to(Well)', { kit: HOLDING });
+		assert.deepEqual([grid.held.get('Ann'), result(director)[0]], [undefined, 'ok']);
+		assert.deepEqual(grid.point.get('Cart'), [2, 0]);
+		assert.ok(distance(grid.point.get('Ann')!, [6, 0]) <= 1.3);
+		director.dispose();
+	});
+
+	it('fails the go_to where the ride will not let it out, with why', async () => {
+		const grid = drive(true);
+		grid.locked.add('Cart');
+		const { director } = await run(grid, 'go_to(Well)', { kit: HOLDING });
+		assert.deepEqual([grid.held.get('Ann'), grid.point.get('Cart'), ...result(director)], ['Cart', [2, 0], 'failed', 'Cart is locked']);
+		director.dispose();
+	});
+
+	it('is not stuck in a ride slow on a long straight way', async () => {
+		// One rail 12 long, ridden at a tenth of a pace a second.
+		const at = new Map<string, Vec>([['Cart', [0, 0]], ['Depot', [12, 0]]]);
+		const rail:Vec[] = [[0, 0], [12, 0]];
+		let now = 0;
+		let heading:Vec | undefined;
+		const world:HostWorld<string> = {
+			find: (id) => id,
+			geometry: { axes: Axes.Plane, getPose: (id) => ({ point: at.get(id === 'Ann' ? 'Cart' : id)! }), getReach: () => 1.2 },
+			routes: {
+				getNeighbors: (point) => rail.filter((one) => distance(one, point) > 1e-6),
+				steerToward: (character, point) => {
+					heading = character === 'Cart' ? point : undefined;
+					return distance(at.get('Cart')!, point) < 0.05;
+				},
+				stop: () => heading = undefined,
+				getRide: (character) => (character === 'Ann' ? 'Cart' : undefined),
+			},
+		};
+		const mover = new Mover(world, () => now);
+		let done:ArcResult | undefined;
+		void mover.go('Ann', { target: 'Depot' }, 'go_to').then((one) => done = one);
+		for (; now < 400 && !done; now += 0.5) {
+			const me = at.get('Cart')!;
+			if (heading) {
+				const to = heading;
+				at.set('Cart', me.map((v, i) => v + (to[i] - v) * Math.min(1, 0.05 / Math.max(1e-9, distance(me, to)))));
+			}
+			mover.tick();
+			await flush();
+		}
+		assert.deepEqual(done, { status: 'ok', verb: 'go_to' });
+		assert.ok(distance(at.get('Cart')!, [12, 0]) <= 1.3);
 	});
 });
 

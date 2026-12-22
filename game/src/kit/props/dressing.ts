@@ -6,7 +6,7 @@ import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import { propParts } from './prop-meshes';
 import { PROP_FOOTPRINT } from './dressing-plan';
-import { addTreePatch, distantTreeParts, treeGrowth, treeKind, treeParts } from '../trees/trees';
+import { addTreePatch, distantTreeParts, isTree, treeGrowth, treeKind, treeParts } from '../trees/trees';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT } from '../../world/constants';
 
 /** One part of a prop or a tree, where it stands in the world. */
@@ -44,7 +44,7 @@ function propDraws(chunk:DemoChunk, terrain:GlyphTerrain):DressingDraw[] {
 function treeDraws(chunk:DemoChunk):{ both:DressingDraw[]; near:DressingDraw[]; far:DressingDraw[] } {
 	const out = { both: [] as DressingDraw[], near: [] as DressingDraw[], far: [] as DressingDraw[] };
 	for (const ent of chunk.entities) {
-		if (ent.def !== 'tree') {
+		if (!isTree(ent.def)) {
 			continue;
 		}
 		const center = chunk.worldCellCenter(ent.localX, ent.localZ);

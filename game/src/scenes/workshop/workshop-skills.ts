@@ -188,11 +188,18 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		text: 'A Pond is water width by depth cells. Ring it with Trees or a Fence, and put a FishRack, a Net and Oars by the shore for fishing.',
 		example: 'spawn(Pond, as=Mere, from=me, toward=east, distance=10, width=8, depth=6)\nspawn(FishRack, by=Mere, toward=west)\nspawn(Net, by=Mere, toward=south)',
 	},
+	oasis: {
+		help: 'an oasis: a pond in grass, palms round it',
+		when: ['desert', 'palm', 'palms', 'spring'],
+		needs: ['spawn'],
+		text: 'Drawn on the map in svg: Meadow round as the grass, a Pond in it, Palms on the grass round the pond, three Boulders. As drawn it lies in the middle of the map, sand round it to every edge; to put it elsewhere, add the same to every x and to every y.',
+		example: 'spawn(Meadow, as=Oasis, svg="<polygon points=\'5,2 10,2 13,4 14,6 14,10 13,12 10,14 6,14 3,12 2,10 2,6 3,4\'/>")\nspawn(Pond, as=Pool, svg="<polygon points=\'6,4 10,4 11,5 10,8 7,8 6,6\'/>")\nspawn(Palm, count=8, svg="M 4.5 10.5 L 3.5 6.5 L 5.5 3.5 L 10.5 2.5 L 12.5 6.5 L 11.5 10.5 L 8.5 12.5")\nspawn(Boulder, count=3, in=Oasis, formation=scatter)',
+	},
 	forest: {
 		help: 'trees and woods',
 		when: ['woods', 'grove', 'trees'],
 		needs: ['spawn'],
-		text: 'Woods is thick forest no one walks into, width by depth cells. For trees one can walk between, spawn Trees with count and formation=scatter over an area. To leave a clearing, lay Woods over all of it first, then a Meadow (round with a radius of half its width) where it stays open. To take trees away, remove(Woods) clears the woods round the map, and remove takes each Tree by its name.',
+		text: 'Woods is thick forest no one walks into, width by depth cells. For trees one can walk between, spawn Trees with count and formation=scatter over an area. To leave a clearing, lay Woods over all of it first, then a Meadow (round with a radius of half its width) where it stays open. To take trees away, remove takes Woods and each Tree by its name.',
 		example: 'spawn(Tree, count=8, from=me, toward=north, distance=10, formation=scatter)\nspawn(Woods, from=me, toward=west, distance=14, width=8, depth=8)',
 	},
 	road: {
@@ -255,8 +262,8 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		help: 'what lies past the map\'s edge',
 		when: ['sea', 'ocean', 'coast', 'island', 'beach', 'shore', 'beyond', 'horizon', 'edge'],
 		needs: ['tune'],
-		text: 'The land past each side of the map is a dial: beyond_north, beyond_south, beyond_east, beyond_west, each forest, meadow or water. An island is water on all four, the woods round the edge taken away, the whole map made sea (one Pond 16 wide and 16 deep, the whole map with its woods, never round, whatever shape the island is: a round sea leaves the corners of the map land, and a smaller one leaves its edge land), and on it round Sand as the beach, radius 6 at most so sea rings it (shape=round, never ring: a ring leaves sea between the beach and the grass), and a smaller round Meadow on the beach.',
-		example: 'tune(beyond_north, to=water)\ntune(beyond_south, to=water)\ntune(beyond_east, to=water)\ntune(beyond_west, to=water)\nremove(Woods)\nspawn(Pond, as=Sea, from=Meadow, width=16, depth=16)\nspawn(Sand, as=Beach, from=Meadow, shape=round, radius=6)\nspawn(Meadow, as=Grass, from=Meadow, shape=round, radius=4)',
+		text: 'The land past each side of the map is a dial: beyond_north, beyond_south, beyond_east, beyond_west, each forest, meadow, sand or water. An island is water on all four, the whole map made sea (one Pond 16 wide and 16 deep, the whole map, never round, whatever shape the island is: a round sea leaves the corners of the map land, and a smaller one leaves its edge land), and on it round Sand as the beach, radius 6 at most so sea rings it (shape=round, never ring: a ring leaves sea between the beach and the grass), and a smaller round Meadow on the beach.',
+		example: 'tune(beyond_north, to=water)\ntune(beyond_south, to=water)\ntune(beyond_east, to=water)\ntune(beyond_west, to=water)\nspawn(Pond, as=Sea, from=Sands, width=16, depth=16)\nspawn(Sand, as=Beach, from=Sands, shape=round, radius=6)\nspawn(Meadow, as=Grass, from=Sands, shape=round, radius=4)',
 	},
 	rearrange: {
 		help: 'moving what is already there',

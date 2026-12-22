@@ -65,6 +65,9 @@ const ALWAYS_FIELDS = new Set(['id', 'name', 'tags', 'hp', 'maxHP']);
 /** What reads like a name in a watch and is not one. */
 const WATCH_WORDS = new Set(['me', 'it']);
 
+/** What compares two values in an expression: a function named beside one stands where a value goes. */
+const COMPARISONS:ReadonlySet<string> = new Set(['eq', 'neq', 'is', 'lt', 'gt', 'le', 'ge']);
+
 /** What a step no race stops is handed: it never aborts. */
 const NEVER = new AbortController().signal;
 
@@ -776,7 +779,10 @@ export class Dispatcher<TEntity> {
 		return voice.persona.memory.all().some((row) => row.tags.includes(seenTag(id))) ? `${name} is gone since you looked` : undefined;
 	}
 
-	/** Why `expr` can never work: it does not read, misuses the language, or names what is not in this world. */
+	/**
+	 * Why `expr` can never work: it does not read, misuses the language, names a function bare where a value goes
+	 * (`floor is no name: a thing's value reads as ThingA.floor`), or names what is not in this world.
+	 */
 	private exprProblem(expr:string, catalog:Catalog | undefined, known:(name:string)=>boolean):string | undefined {
 		const broken = watchProblem(expr, catalog);
 		if (broken || !catalog) {
@@ -801,6 +807,12 @@ export class Dispatcher<TEntity> {
 		const words = toks
 			.filter((tok, n) => tok.kind === 'ident' && !named.has(tok.raw) && !['dot', 'qdot'].includes(toks[n - 1]?.kind) && toks[n + 1]?.kind !== 'lp' && !params.has(tok.raw) && !WATCH_WORDS.has(tok.raw))
 			.map((tok) => tok.raw);
+		// A function named bare is no value (`floor == "top"` for a thing's floor): said how a thing's value reads.
+		const compared = (n:number):boolean => [toks[n - 1]?.kind, toks[n + 1]?.kind].some((kind) => kind !== undefined && COMPARISONS.has(kind));
+		const uncalled = toks.find((tok, n) => words.includes(tok.raw) && tok.kind === 'ident' && compared(n) && evaluate(tok.raw, catalog).value.kind === 'fn')?.raw;
+		if (uncalled !== undefined) {
+			return `${uncalled} is no name: a thing's value reads as ThingA.${uncalled}`;
+		}
 		const unknown = words.find((word) => !known(word) && evaluate(word, catalog).value.kind === 'absent');
 		return unknown ? `there is no ${unknown}` : undefined;
 	}

@@ -6,7 +6,7 @@ import type { EntityLegend } from './decode-glyph-chunk';
 import type { WallStyle } from '../kit/walls/thin-wall';
 
 /** Props whose collider is thinner than the cell. Physics blocks the whole cell. */
-export const SOLID_PROPS = new Set<string>(['tree', 'boulder', 'pillar', 'pillar_broken']);
+export const SOLID_PROPS = new Set<string>(['tree', 'palm', 'boulder', 'pillar', 'pillar_broken']);
 
 /** Kindling's tile, with what the legend calls it, in water its current (world XZ; zero or omitted is still water), and a thin wall's style. */
 export type Tile = TileSpec<Surface> & { def:TerrainDef; flow?:XZ; wall?:WallStyle };

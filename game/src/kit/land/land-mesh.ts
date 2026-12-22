@@ -11,7 +11,7 @@ import { CLIFF_TILE, getNature, natureReady, pieceAt, SAND_TILE, SURFACE_ORDER, 
 import { BOULDER_ACROSS } from '../rocks/boulder';
 import { climbFoot } from '../stairs/stair-layer';
 import { wallFloorsOf } from '../walls/thin-wall';
-import { cliffMat, dirtMat, meadowMat, sandMat, stoneFloorMat, tileMat } from '../../render/toon';
+import { beachMat, cliffMat, dirtMat, meadowMat, sandMat, stoneFloorMat, tileMat } from '../../render/toon';
 import { addTreePatch, farCrown, treeParts, type TreePart } from '../trees/trees';
 import { GRASS_Y, WATER_LOWER_Y, WATER_UPPER_Y, TERRAIN } from '../../world/terrain-kinds';
 
@@ -77,6 +77,8 @@ type Draws = {
 	sand:YBuf;
 	/** Where that sand lies: strips along the land's edge, left out of its ground. */
 	banks:Bounds[];
+	/** Land that goes on as a beach's sand. */
+	beach:YBuf;
 	trail:YBuf;
 	floor:YBuf;
 	lower:YBuf;
@@ -95,7 +97,7 @@ type Draws = {
 };
 
 function makeDraws():Draws {
-	return { meadow: makeYBuf(), sand: makeYBuf(), banks: [], trail: makeYBuf(), floor: makeYBuf(), lower: makeYBuf(), upper: makeYBuf(), rockPos: [], rockUV: [], rockIdx: [], cliffs: [], boulders: [], trees: [], shadePos: [], shadeColor: [], shadeIdx: [] };
+	return { meadow: makeYBuf(), sand: makeYBuf(), banks: [], beach: makeYBuf(), trail: makeYBuf(), floor: makeYBuf(), lower: makeYBuf(), upper: makeYBuf(), rockPos: [], rockUV: [], rockIdx: [], cliffs: [], boulders: [], trees: [], shadePos: [], shadeColor: [], shadeIdx: [] };
 }
 
 /**
@@ -436,7 +438,7 @@ function archTrail(d:Draws, r:LandRect, y:number):void {
 }
 
 /**
- * Tops of `land` over `r`: grass, flagstones, a river, or forest floor under trees. After its faces: the ground stops
+ * Tops of `land` over `r`: grass, sand, flagstones, a river, or forest floor under trees. After its faces: the ground stops
  * where a riverbank's sand starts (`banks`).
  */
 function topOf(d:Draws, r:LandRect | (Bounds & Land), land:(x:number, z:number)=>boolean, map?:Bounds, trails:Bounds[] = [], under?:(x:number, z:number)=>number):void {
@@ -449,7 +451,7 @@ function topOf(d:Draws, r:LandRect | (Bounds & Land), land:(x:number, z:number)=
 		return;
 	}
 	const y = landY(r);
-	pushGround(r.surface === 'floor' ? d.floor : r.surface === 'trail' ? d.trail : d.meadow, quad(d.banks.reduce(trim, r)), y, under && ((x, z) => [under(x, z) ?? y]));
+	pushGround(r.surface === 'floor' ? d.floor : r.surface === 'trail' ? d.trail : r.surface === 'sand' ? d.beach : d.meadow, quad(d.banks.reduce(trim, r)), y, under && ((x, z) => [under(x, z) ?? y]));
 	if (r.surface === 'forest' && map && 'out' in r) {
 		scatterForest(d, r, map, r.height * TILE_HEIGHT, trails);
 	}
@@ -464,6 +466,9 @@ function addDraws(group:THREE.Group, d:Draws):void {
 	}
 	if (d.sand.v > 0 && natureReady()) {
 		group.add(finishYMesh(d.sand, sandMat(), true));
+	}
+	if (d.beach.v > 0) {
+		group.add(finishYMesh(d.beach, beachMat(), true));
 	}
 	if (d.trail.v > 0) {
 		group.add(finishYMesh(d.trail, dirtMat(), true));

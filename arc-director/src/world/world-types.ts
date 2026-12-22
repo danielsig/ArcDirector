@@ -306,6 +306,14 @@ export interface WorldRoutes<TEntity, TPoint extends Vec = Vec> {
 	/** `character` stands still: it has arrived, or its move ended. */
 	stop(character:TEntity):void;
 	/**
+	 * What goes when `character` goes: the cart it drives, the horse it rides, the carriage its harnessed horses pull.
+	 * While it names one, a move is that ride's (its pose, `getPassage`, `steerToward`, `stop`) and `character` stays in
+	 * it, its reach its own; where the ride cannot get there, it goes as near as it can, then `character` gets out (a
+	 * `leave` the game may refuse, failing the move) and walks on. Nothing (a passenger, one on foot): it goes itself,
+	 * getting out of what holds it first. Default: nothing.
+	 */
+	getRide?(character:TEntity):TEntity | undefined;
+	/**
 	 * How a step gets to whom or where it acts on, asked once each time it would go there (`go_to`, a `give` or a `say`
 	 * to someone out of reach, a group's), before any route is looked for: {@link Approach.GoTo} (or nothing), to go there
 	 * first; {@link Approach.FromHere}, to act from where it is, the verb's own checks deciding (a line out of earshot fails
@@ -370,7 +378,7 @@ export interface WorldTransfers<TEntity> {
 	 * out are moves whose thing is the character: `enter` from where it is (the character itself, else what held it) to
 	 * the holder, `leave` from the holder to nothing, the ground where it is. So `validateTransfer` refuses them as any
 	 * move ("Cage is locked"), and `transfer` makes them. Every walk starts with a `leave`: a character its holder will
-	 * not let go stays where it is.
+	 * not let go stays where it is. One that rides what holds it (`WorldRoutes.getRide`) stays in.
 	 * @returns `undefined` when nothing holds it. Default: nothing holds anyone.
 	 */
 	getHolder?(id:string):string | undefined;

@@ -25,11 +25,11 @@ import { planOutskirts } from '../kit/land/land';
 import { spawnRoom } from '../world/spawn';
 import { GRASS_Y, TERRAIN } from '../world/terrain-kinds';
 
-/** A meadow chunk: a wall along its north edge, a river across row 8; `isWooded`, woods across rows 10 and 11. */
-function meadow(isWooded = false):{ world:DemoWorld; host:GameHost; craft:DemoWorldbuilding } {
+/** A meadow chunk: a wall along its north edge, a river across row 8. */
+function meadow():{ world:DemoWorld; host:GameHost; craft:DemoWorldbuilding } {
 	const world = new DemoWorld();
-	const rows = range(16).map((z) => (z === 0 ? '#' : z === 8 ? '~' : isWooded && (z === 10 || z === 11) ? 'T' : '.').repeat(16));
-	const legend = { '#': { def: 'wall' as const, height: 1 }, '.': { def: 'grass' as const, height: 0 }, '~': { def: 'water' as const, height: 0 }, 'T': { def: 'forest' as const, height: 0, blocked: true } };
+	const rows = range(16).map((z) => (z === 0 ? '#' : z === 8 ? '~' : '.').repeat(16));
+	const legend = { '#': { def: 'wall' as const, height: 1 }, '.': { def: 'grass' as const, height: 0 }, '~': { def: 'water' as const, height: 0 } };
 	world.terrain.register(decodeGlyphChunk({ id: 'meadow', origin: { cx: 0, cz: 0 }, legend, tiles: rows }).chunk);
 	const host = { world, hooks: {} } as unknown as GameHost;
 	return { world, host, craft: new DemoWorldbuilding(host, ['apple']) };
@@ -535,13 +535,59 @@ describe('DemoWorldbuilding', () => {
 		assert.deepEqual(props.filter((spot) => spot.prop !== 'well' && away(spot) > 4), [], 'a yard reaches 3 cells out from its walls');
 	});
 
-	it('turns down a spot in the water, in a wall or off the map, and takes open ground', () => {
+	it('turns down a spot in the water or in a wall, and takes open ground and the land past the map', () => {
 		const { craft } = meadow();
 		const said = (point:number[]):string | undefined => craft.settle({ point, asked: {} }, (id) => id, { verb: 'spawn', args: {}, seed: 0 }) as string | undefined;
 		assert.equal(said([4.5, 8.5]), 'that spot is in the water');
-		assert.match(said([4.5, 0.5]) ?? '', /^that spot is in a wall or the woods: dig open ground there first, as dig\(Clearing/);
-		assert.match(said([40, 40]) ?? '', /^that spot is off the map: dig open ground there first/);
+		assert.match(said([4.5, 0.5]) ?? '', /^that spot is in a wall or the woods: dig a clearing there/);
+		assert.equal(said([40, 40]), undefined);
+		assert.equal(said([-3.5, 8.5]), 'that spot is in the water', 'past the map, where its river goes on');
 		assert.equal(said([4.5, 4.5]), undefined);
+	});
+
+	it('makes the ground past the map\'s edge the land drawn there, clearing only what is in the way', () => {
+		const { world, craft } = meadow();
+		craft.spawn('Chest', 'North', { point: [4.5, -2.5], asked: {} });
+		assert.equal(world.terrain.tileAt({ tx: 4, tz: -3 })?.def, 'grass', 'past a wall, cleared');
+		const beach = new DemoWorld();
+		beach.terrain.register(decodeGlyphChunk({ id: 'beach', origin: { cx: 0, cz: 0 }, legend: { '.': { def: 'sand' as const, height: 0 } }, tiles: range(16).map(() => '.'.repeat(16)) }).chunk);
+		const sandy = new DemoWorldbuilding({ world: beach, hooks: {} } as unknown as GameHost, []);
+		assert.equal(sandy.spawn('Chest', 'Chest1', { point: [-1.5, 4.5], asked: {} }).ok, true);
+		assert.equal(beach.terrain.tileAt({ tx: -2, tz: 4 })?.def, 'sand', 'past a beach, more beach');
+	});
+
+	it('grows the map to hold what is put past its edge, says how far past which edge, and takes the ground back with it', () => {
+		const { world, craft } = meadow();
+		const note = (made:Made):string => showNamingText(made.note ?? '', (id) => id);
+		const made = craft.spawn('Chest', 'Chest1', { point: [-1.5, 4.5], asked: {} });
+		assert.equal(made.ok, true);
+		assert.equal(note(made), 'it stands 2 paces past the map\'s west edge: the map grew to hold it');
+		assert.equal(world.terrain.tileAt({ tx: -2, tz: 4 })?.def, 'grass');
+		const moved = craft.move('Chest1', { point: [20.5, 20.5] });
+		assert.equal(note(moved), 'it stands 5 paces past the map\'s south edge and 5 past its east edge: the map grew to hold it');
+		moved.undo!();
+		assert.equal(world.terrain.tileAt({ tx: 20, tz: 20 }), undefined, 'the ground made for the move goes with it');
+		assert.equal(findObject(world, 'Chest1')?.transform.position.x, -1.5);
+		made.undo!();
+		assert.equal(findObject(world, 'Chest1'), undefined);
+		assert.equal(world.terrain.tileAt({ tx: -2, tz: 4 }), undefined, 'and the ground made for the spawn with it');
+	});
+
+	it('lets a gamemaster spawn, move and copy past the map, and takes the ground back when a chain fails', async () => {
+		const { host, world, craft } = meadow();
+		const { run } = gamemaster(host, craft);
+		addNamed(world, 'Tower', 4.5, 4.5);
+		const said = async (text:string):Promise<string> => {
+			const done = await run(text);
+			return `${done.status}: ${showNamingText(done.reason ?? '')}`;
+		};
+		assert.equal(await said('spawn(Chest, from=Tower, toward=west, distance=8, as=Box)'), 'ok: made Box (it stands 4 paces past the map\'s west edge: the map grew to hold it)');
+		assert.match(await said('move(Box, from=Tower, toward=north, distance=10)'), /^ok: it stands \d+ paces? past the map's north edge: the map grew to hold it/);
+		assert.match(await said('copy(Box, as=Twin, from=Tower, toward=east, distance=20)'), /^ok: made Twin \(it stands \d+ paces? past the map's east edge: the map grew to hold it/);
+		const chained = await run('spawn(Chest, from=Tower, toward=south, distance=30, as=Far) && spawn(Chest, from=Tower, toward=south, distance=4)');
+		assert.equal(chained.status, 'failed');
+		assert.equal(findObject(world, 'Far'), undefined);
+		assert.equal(world.terrain.tileAtWorld(4.5, 34.5), undefined, 'the ground made for what the chain took back goes with it');
 	});
 
 	it('gives the library a thing\'s collider as its shape, turned back from its yaw', () => {
@@ -594,10 +640,6 @@ describe('DemoWorldbuilding', () => {
 		// A dig turned down stops what && ties to it, and says why.
 		const refused = await run('dig(OffYard, width=20, depth=10, from=Tower, toward=southeast, toward_amount=1) && spawn(Torch, in=OffYard)');
 		assert.deepEqual([refused.verb, showNamingText(refused.reason ?? '')], ['dig', 'toward_amount is a share of the way to a thing: it needs from= and a thing in toward=']);
-		// Moved or copied off the map, it is told to dig there first, as a spawn is.
-		for (const text of ['move(Chest1, from=Tower, toward=west, distance=30)', 'copy(Chest1, as=Twin, from=Tower, toward=west, distance=30)']) {
-			assert.match(showNamingText((await run(text)).reason ?? ''), /^that spot is off the map: dig open ground there first/, text);
-		}
 	});
 
 	it('puts an item in a thing whose controls use it up, and one they do not use beside it', async () => {
@@ -727,14 +769,14 @@ describe('DemoWorldbuilding', () => {
 		assert.deepEqual(uniq(defs()), ['grass']);
 	});
 
-	it('keeps ground laid by hand, the woods and the plan\'s roads apart, in whatever order each comes and goes', () => {
+	it('keeps ground laid by hand and the plan\'s roads apart, in whatever order each comes and goes', () => {
 		const LINES = { road: [[8.5, 1.5], [8.5, 14.5]], lane: [[1.5, 4.5], [14.5, 4.5]] };
-		const orders = [['Beach', 'road', 'Beach', 'road'], ['road', 'Beach', 'road', 'Beach'], ['road', 'Beach', 'Beach', 'road'], ['Beach', 'road', 'lane', 'road', 'Beach', 'lane'], ['road', 'Woods', 'road'], ['road', 'Fence', 'road', 'Fence']];
+		const orders = [['Beach', 'road', 'Beach', 'road'], ['road', 'Beach', 'road', 'Beach'], ['road', 'Beach', 'Beach', 'road'], ['Beach', 'road', 'lane', 'road', 'Beach', 'lane'], ['road', 'Fence', 'road', 'Fence']];
 		for (const order of orders) {
-			const { world, craft } = meadow(true);
+			const { world, craft } = meadow();
 			const defs = ():string[] => tilesIn({ min: [0, 0], max: [15, 15] }).map((at) => world.terrain.tileAt(at)!.def);
 			const before = defs();
-			const standing = new Set(['Woods']);
+			const standing = new Set<string>();
 			/** A road drawn, or ground laid; taken away where it stands. */
 			const turn = (id:string):void => {
 				const stands = standing.delete(id);
@@ -754,7 +796,7 @@ describe('DemoWorldbuilding', () => {
 				}
 			};
 			order.forEach(turn);
-			assert.deepEqual(defs(), standing.has('Woods') ? before : before.map((def) => (def === 'forest' ? 'grass' : def)), order.join(', '));
+			assert.deepEqual(defs(), before, order.join(', '));
 		}
 	});
 

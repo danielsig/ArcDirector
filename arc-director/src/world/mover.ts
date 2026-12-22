@@ -95,6 +95,7 @@ type Errand = {
 	bestAt:number;
 	stuck:number;
 	checkedAt:number;
+	/** What moves: the character, or what it rides ({@link WorldRoutes.getRide}). */
 	character?:unknown;
 	/** How it shares its target. `none` once its crowd place turned out to be out of the way. */
 	crowd:Crowd;
@@ -114,6 +115,12 @@ type Errand = {
 	noWay?:ArcResult;
 	/** Out of what held it, as it set off. */
 	isOut?:boolean;
+	/** Moving as its ride, which got as near as it can on the route it has: it gets out at the route's end and walks on. */
+	getsOut?:boolean;
+	/** Moving as its ride now. */
+	isRiding?:boolean;
+	/** Out of its ride: it goes on foot from here on. */
+	isOnFoot?:boolean;
 	done:(result:ArcResult)=>void;
 };
 
@@ -140,6 +147,8 @@ const STUCK_AFTER = 1.5;
 const STUCK_TRIES = 3;
 /** Closing 2% of the gap to the waypoint counts as progress. */
 const PROGRESS = 0.98;
+/** So does closing a tenth of its own size: what is slow on a long straight way (a cart, a lift) gets on all the same. */
+const PROGRESS_SIZE = 0.1;
 /** The innermost ring of a `ring` crowd, as a share of reach: in reach with room to spare. */
 const RING_IN = 0.8;
 /** Rings out from the target before the rest go straight in. */
@@ -289,18 +298,26 @@ export class Mover {
 		}
 	}
 
-	/** One tick of one move. A result ends it. */
+	/** One tick of one move, made by the character's ride while it names one. A result ends it. */
 	private step(id:string, e:Errand):ArcResult | undefined {
 		const world = this._world!;
-		const character = world.find(id);
+		const rider = world.find(id);
+		const ride = e.isOnFoot || rider === undefined ? undefined : world.routes!.getRide?.(rider);
+		const character = ride ?? rider;
 		const pose = character === undefined ? undefined : world.geometry!.getPose(character);
 		const me = pose?.point;
 		if (character === undefined || !me) {
 			return { status: 'failed', verb: e.verb, reason: 'not in this scene' };
 		}
+		// What moves changed (it got in or out): what moved stands, and the way is found again.
+		if (e.character !== undefined && e.character !== character) {
+			world.routes!.stop(e.character);
+			[e.route, e.search] = [undefined, undefined];
+		}
 		e.character = character;
+		e.isRiding = ride !== undefined;
 		const now = this._now();
-		const aim = this.aim(e, character);
+		const aim = this.aim(e, rider!);
 		if ('status' in aim) {
 			return aim;
 		}
@@ -330,12 +347,12 @@ export class Mover {
 		if (!place?.waiting && settled && goal.reached(me)) {
 			return e.noWay ?? this.arrive(id, e, character, now);
 		}
-		// Out of what holds it only once it walks: one served where it sits stays in.
-		const held = e.isOut ? undefined : this._leave(id);
+		// Out of what holds it only once it walks: one served where it sits stays in, and one that rides stays in it.
+		const held = e.isOut || ride !== undefined ? undefined : this._leave(id);
 		if (held) {
 			return { status: 'failed', verb: e.verb, reason: held };
 		}
-		e.isOut = true;
+		e.isOut ||= ride === undefined;
 		const toward = place?.point ?? dest;
 		const target = 'target' in e.dest ? e.dest.target : undefined;
 		const moved = target !== undefined && e.plannedTo && toward && distance(toward, e.plannedTo) > Math.max(place ? this._spacing() / 2 : within, distance(me, toward) * KEEP_ROUTE);
@@ -388,13 +405,16 @@ export class Mover {
 					this.startStepping(e, place.point, now);
 					return this.stepIn(id, e, character, me, dest!, now);
 				}
+				if (e.getsOut) {
+					return this.getOut(id, e, now);
+				}
 				return e.noWay ?? this.arrive(id, e, character, now);
 			}
 			const end = straightEnd(route.points, e.next);
 			const waypoint = route.points[end];
 			if (!world.routes!.steerToward(character, waypoint)) {
 				const gap = distance(me, waypoint);
-				if (gap < e.bestGap * PROGRESS) {
+				if (gap < e.bestGap * PROGRESS || gap < e.bestGap - (pose!.size ?? this._spacing() / 2) * PROGRESS_SIZE) {
 					e.bestGap = gap;
 					e.bestAt = now;
 				}
@@ -540,6 +560,17 @@ export class Mover {
 		return undefined;
 	}
 
+	/** Its ride as near as it gets: it gets out (refused, the move fails with why) and goes on on foot, its way found again. */
+	private getOut(id:string, e:Errand, now:number):ArcResult | undefined {
+		const held = this._leave(id);
+		if (held) {
+			return { status: 'failed', verb: e.verb, reason: held };
+		}
+		this._world!.routes!.stop(e.character);
+		Object.assign(e, { getsOut: false, isOnFoot: true, isOut: true, route: undefined, stuck: 0, bestGap: Infinity, bestAt: now });
+		return undefined;
+	}
+
 	/** At its crowd place: it stands there until the crowd moves it on. */
 	private stand(e:Errand, character:unknown, place:Vec, now:number):undefined {
 		e.bestAt = now;
@@ -586,7 +617,8 @@ export class Mover {
 
 	/**
 	 * New route to `goal`: its search starts, or goes on from the tick before, for as many points as this tick has left
-	 * ({@link SEARCH_RATE}). While `e.search` stays, it is not done. A result means there is no way.
+	 * ({@link SEARCH_RATE}). While `e.search` stays, it is not done. A result means there is no way. A ride with no way
+	 * there goes as near as it gets, for its rider to get out and walk on.
 	 */
 	private plan(e:Errand, character:unknown, me:Vec, goal:RouteGoal, dest:Vec | undefined, toPlace:boolean):ArcResult | undefined {
 		const routes = this._world!.routes!;
@@ -611,6 +643,10 @@ export class Mover {
 		e.toPlace = toPlace;
 		e.next = 0;
 		if ('blockers' in route) {
+			if (e.isRiding && !toPlace) {
+				[e.route, e.getsOut] = [route.nearest, true];
+				return undefined;
+			}
 			const why = route.blockers.length > 0 ? blockedReason(route) : '';
 			const target = 'target' in e.dest ? e.dest.target : undefined;
 			const reason = 'goal' in e.dest ? e.dest.noWay(why) : target !== undefined ? noWayTo((name) => name(target), why) : why || 'no way there';

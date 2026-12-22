@@ -169,3 +169,35 @@ describe('Input fingers', () => {
 		assert.equal(input.pressed(TOUCH_TAP), false);
 	});
 });
+
+describe('Input pads and releases', () => {
+	/** A pad as `navigator.getGamepads()` reads it: the buttons held, by index, and its sticks. */
+	const pad = (held:readonly number[], axes:readonly number[] = [0, 0, 0, 0]):Gamepad => ({
+		buttons: Array.from({ length: 17 }, (element, i) => ({ pressed: held.includes(i), touched: false, value: held.includes(i) ? 1 : 0 })),
+		axes,
+	}) as unknown as Gamepad;
+
+	it('takes a pad\'s buttons as keys: pressed the frame they go down, held, released the frame they go up', () => {
+		const input = new Input();
+		input.readPads([pad([0])]);
+		assert.deepEqual([input.pressed('PadA'), input.key('PadA'), input.released('PadA')], [true, true, false]);
+		input.endFrame();
+		input.readPads([pad([0])]);
+		assert.deepEqual([input.pressed('PadA'), input.key('PadA')], [false, true]);
+		input.endFrame();
+		input.readPads([null, pad([])]);
+		assert.deepEqual([input.key('PadA'), input.released('PadA')], [false, true]);
+		input.endFrame();
+		assert.equal(input.released('PadA'), false);
+	});
+
+	it('reads a stick past its dead zone, scaled to the rim, +Y up, the pad tilted furthest winning', () => {
+		const input = new Input();
+		input.readPads([pad([], [0.1, -1, 0, 0]), pad([], [-0.575, 0.2, 0, 0])]);
+		assert.ok(Math.abs(input.axis('PadLeftX') + 0.5) < 1e-9);
+		assert.equal(input.axis('PadLeftY'), 1);
+		assert.equal(input.axis('PadRightX'), 0);
+		input.readPads([]);
+		assert.equal(input.axis('PadLeftY'), 0);
+	});
+});

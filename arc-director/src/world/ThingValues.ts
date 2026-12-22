@@ -99,6 +99,12 @@ export class ThingValues<TEntity = unknown> {
 		return this._kept.get(id)?.get(name) ?? spec.start ?? this.typeOf(spec, undefined).rest(spec);
 	}
 
+	/** What value `name` of thing `id` holds where nothing set it: its start, else its type's rest; none where it may not be set. */
+	public getRest(id:string, name:string):JsonValue | undefined {
+		const spec = this.getSpec(id, name);
+		return spec && (spec.start ?? this.typeOf(spec, this.get(id, name)).rest(spec));
+	}
+
 	/** Value `name` of thing `id` in words, as `viewer`'s mind names whom it names; none where it has no such value. */
 	public show(id:string, name:string, viewer?:string):string | undefined {
 		const value = this.get(id, name);

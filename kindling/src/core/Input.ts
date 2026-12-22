@@ -20,6 +20,15 @@ export const MOUSE_LEFT = 'MouseLeft';
 /** The key name of a quick tap of a finger on the canvas, for {@link Input.pressed}. It moves the mouse to where it landed. */
 export const TOUCH_TAP = 'TouchTap';
 
+/** A pad's buttons by key name, in the standard layout's order (`Gamepad.buttons`): `PadA` is the bottom face button, `PadLT` the left trigger. */
+export const PAD_BUTTONS = ['PadA', 'PadB', 'PadX', 'PadY', 'PadLB', 'PadRB', 'PadLT', 'PadRT', 'PadBack', 'PadStart', 'PadLS', 'PadRS', 'PadUp', 'PadDown', 'PadLeft', 'PadRight', 'PadHome'] as const;
+/** A pad's sticks, in the standard layout's order (`Gamepad.axes`), for {@link Input.axis}. */
+export const PAD_AXES = ['PadLeftX', 'PadLeftY', 'PadRightX', 'PadRightY'] as const;
+export type PadAxis = (typeof PAD_AXES)[number];
+
+/** How far a stick goes over before it counts: a resting stick drifts. */
+const DEAD_ZONE = 0.15;
+
 /** A finger that travels further than this (px) or stays down longer (ms) is no tap. */
 const TAP_SLOP = 10;
 const TAP_MS = 350;
@@ -32,7 +41,8 @@ type Finger = { x:number; y:number; travel:number; downAt:number };
  * Keyboard, mouse, fingers and pointer lock for the game's canvas, on `world.input`. `Game` attaches it to its
  * canvas, clears the per-frame fields after every frame, and detaches it on `dispose`. Keys typed into a text
  * field never reach it. Keys are `KeyboardEvent.code` (`KeyW`, `Space`, `Digit1`), plus {@link MOUSE_LEFT} for
- * the left button on the locked canvas and {@link TOUCH_TAP} for a finger's tap.
+ * the left button on the locked canvas, {@link TOUCH_TAP} for a finger's tap and {@link PAD_BUTTONS} for a pad's
+ * buttons; a pad's sticks are read with {@link axis}. Every pad plugged in counts as one.
  */
 export class Input {
 	/** Keys held now. */
@@ -58,6 +68,11 @@ export class Input {
 	/** Keys whose browser default (page scroll, focus moves, Quick Find) is suppressed. */
 	public captures:(code:string)=>boolean = () => false;
 	private readonly _justDown = new Set<string>();
+	private readonly _justUp = new Set<string>();
+	/** The pads' buttons held, as of their last reading ({@link readPads}). */
+	private readonly _padKeys = new Set<string>();
+	/** Each pad stick's tilt, past its dead zone, +Y up. */
+	private readonly _axes = new Map<PadAxis, number>();
 	private readonly _fingers = new Map<number, Finger>();
 	/** Whether a mouse or trackpad is attached; it follows them coming and going. */
 	private _mouse:MediaQueryList | undefined;
@@ -71,6 +86,53 @@ export class Input {
 	/** Went down this frame. */
 	public pressed(code:string):boolean {
 		return this._justDown.has(code);
+	}
+
+	/** Went up this frame. */
+	public released(code:string):boolean {
+		return this._justUp.has(code);
+	}
+
+	/** How far pad stick `name` is tilted, -1..1, +Y up: 0 within its dead zone, the rest of the way scaled to the rim. */
+	public axis(name:PadAxis):number {
+		return this._axes.get(name) ?? 0;
+	}
+
+	/**
+	 * The pads' buttons and sticks as `pads` read now (`navigator.getGamepads()`, which `Game` reads each frame): a button
+	 * that went down or up since the last reading is pressed or released this frame, the stick of the pad tilted furthest wins.
+	 */
+	public readPads(pads:readonly (Gamepad | null)[]):void {
+		const down = new Set<string>();
+		this._axes.clear();
+		for (const pad of pads) {
+			pad?.buttons.forEach((button, i) => {
+				if (button.pressed && PAD_BUTTONS[i]) {
+					down.add(PAD_BUTTONS[i]);
+				}
+			});
+			pad?.axes.forEach((raw, i) => {
+				const name = PAD_AXES[i];
+				const tilt = Math.sign(raw) * Math.max(0, (Math.abs(raw) - DEAD_ZONE) / (1 - DEAD_ZONE)) * (i % 2 === 1 ? -1 : 1);
+				if (name && Math.abs(tilt) > Math.abs(this.axis(name))) {
+					this._axes.set(name, tilt);
+				}
+			});
+		}
+		for (const code of down) {
+			if (!this._padKeys.has(code)) {
+				this._justDown.add(code);
+				this.keys.add(code);
+			}
+		}
+		for (const code of this._padKeys) {
+			if (!down.has(code)) {
+				this._justUp.add(code);
+				this.keys.delete(code);
+			}
+		}
+		this._padKeys.clear();
+		down.forEach((code) => this._padKeys.add(code));
 	}
 
 	/** Presses `code` for this frame, as an on-screen button does. */
@@ -112,7 +174,7 @@ export class Input {
 		}
 	}
 
-	/** Clears this frame's deltas and presses. */
+	/** Clears this frame's deltas, presses and releases. */
 	public endFrame():void {
 		this.lookDeltaX = 0;
 		this.lookDeltaY = 0;
@@ -120,6 +182,7 @@ export class Input {
 		this.pinch = 1;
 		this.twist = 0;
 		this._justDown.clear();
+		this._justUp.clear();
 	}
 
 	public attach(canvas:HTMLCanvasElement):void {
@@ -172,6 +235,8 @@ export class Input {
 		this.pointerLocked = false;
 		this.keys.clear();
 		this._fingers.clear();
+		this._padKeys.clear();
+		this._axes.clear();
 		this.stickX = 0;
 		this.stickY = 0;
 		this.endFrame();
@@ -191,7 +256,9 @@ export class Input {
 	};
 
 	private readonly _onKeyUp = (e:KeyboardEvent):void => {
-		this.keys.delete(e.code);
+		if (this.keys.delete(e.code)) {
+			this._justUp.add(e.code);
+		}
 	};
 
 	private readonly _onMouseMove = (e:MouseEvent):void => {
@@ -285,8 +352,8 @@ export class Input {
 	};
 
 	private readonly _onMouseUp = (e:MouseEvent):void => {
-		if (e.button === 0) {
-			this.keys.delete(MOUSE_LEFT);
+		if (e.button === 0 && this.keys.delete(MOUSE_LEFT)) {
+			this._justUp.add(MOUSE_LEFT);
 		}
 	};
 
@@ -300,6 +367,7 @@ export class Input {
 
 	private readonly _onBlur = ():void => {
 		this.keys.clear();
+		this._padKeys.clear();
 		this._fingers.clear();
 	};
 }

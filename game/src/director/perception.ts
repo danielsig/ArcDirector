@@ -92,7 +92,7 @@ function tagsNow(go:GameObject):string[] {
 		tags.push('alarm');
 	}
 	const mesh = go.getComponent(DemoMeshRenderer)?.meshID ?? '';
-	if (mesh === 'tree_oak' || mesh === 'tree_pine') {
+	if (mesh === 'tree_oak' || mesh === 'tree_pine' || mesh === 'tree_palm') {
 		tags.push('tree');
 	}
 	if (mesh.startsWith('pillar')) {
@@ -256,7 +256,7 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost, 
 	const pose = poseXZ(character);
 	const self = { id: idOf(character), point: pose.point, facing: pose.facing };
 	// Where it stands is its vantage's, not a gamemaster's.
-	const place = [isGamemaster ? '' : whereabouts(character), ambient].filter(Boolean).join(' ');
+	const place = [...isGamemaster ? [] : [restingWords(character), whereabouts(character)], ambient].filter(Boolean).join(' ');
 	const world = character.world;
 	const objects:SeenObject[] = [];
 	if (!world) {
@@ -316,6 +316,14 @@ export function lookWorld(character:GameObject, ambient:string, host?:GameHost, 
 		objects.push(row);
 	}
 	return { self, ambient: place || undefined, objects };
+}
+
+/** Where `character` rests, as sight says it of anyone else (`Mabel in Cart`, `Mabel on Chair3`): `You are in Lift.`; nothing on its feet. */
+function restingWords(character:GameObject):string {
+	const seated = character.getComponent(Seated);
+	const seat = seated?.resting ? character.world?.findByID(seated.seatID) : undefined;
+	const furniture = seat?.getComponent(Furniture);
+	return seat && furniture ? `You are ${furniture.getRelation()} ${idOf(seat)}.` : '';
 }
 
 /** `item` as its row, with what its owner knows of it where `isNoted`: `MoonMushroom`, `worth 1 gold, food`. */

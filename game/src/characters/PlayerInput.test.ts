@@ -13,6 +13,8 @@ import { BridgeLever } from '../kit/bridge/bridge';
 import { spawnWorldItem } from '../world/spawn-item';
 import { PlayerInput } from './PlayerInput';
 import { PlayerPilot } from './PlayerPilot';
+import { Seated } from './Seated';
+import { Furniture } from '../kit/furniture/furniture';
 
 function person(world:DemoWorld, id:string, x:number):GameObject {
 	const go = new GameObject(id, 'Person');
@@ -154,4 +156,27 @@ test('moving takes the body back from an act it was sent on, as a click does', (
 	world.input.stickX = 1;
 	frame(world, player);
 	assert.deepEqual([stopped, go.getComponent(PlayerPilot)!.claimed], [1, false]);
+});
+
+test('sat in a lift, its hand works the lever each frame by W, S and the stick, walks nowhere, and lets go once out', () => {
+	const { world, go, player } = scene();
+	const seat = new GameObject('LiftSeat', 'Lift');
+	seat.addComponent(Named, { id: 'Lift' });
+	seat.addComponent(Furniture, { kind: 'cart', places: 2, width: 0.9 });
+	world.add(seat);
+	go.addComponent(Seated).settle(seat);
+	const worked:string[] = [];
+	world.controlsOn = (id) => (id === 'Lift' ? [{ control: { kind: 'lever', name: 'lever' } }, { control: { kind: 'selector', name: 'call' } }] : []);
+	world.holdControl = (id, control, to) => void worked.push(`${id}.${control}=${String(to)}`);
+	world.releaseControl = (id, control) => void worked.push(`${id}.${control} let go`);
+	frame(world, player);
+	world.input.keys.add('KeyW');
+	frame(world, player);
+	assert.ok(player.moveZ === 0, 'W works the lever, not the feet');
+	world.input.keys.delete('KeyW');
+	world.input.readPads([{ buttons: [], axes: [0, 1, 0, 0] } as unknown as Gamepad]);
+	frame(world, player);
+	go.getComponent(Seated)!.seatID = '';
+	frame(world, player);
+	assert.deepEqual(worked, ['Lift.lever=0', 'Lift.lever=1', 'Lift.lever=-1', 'Lift.lever let go']);
 });

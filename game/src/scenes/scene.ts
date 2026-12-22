@@ -138,6 +138,8 @@ export type Scene = {
 	orbit?:XZ;
 	/** The main-menu backdrop and its stills draw it in clear air, with no fog (`Renderer.isClearOfFog`). */
 	isClearInMenu?:boolean;
+	/** What the main menu's preview (`Showcase`) shows in place of the scene's own map, characters and camera, so a scene that starts bare shows what it is for. Its own when unset. */
+	showcase?:Partial<Pick<Scene, 'chunks' | 'characters' | 'camera'>>;
 	/** How the camera starts. */
 	camera?:CameraLook;
 	/** Far scenery round the camera (mountains on the horizon), put in `Renderer.backdrop`: in no fog, shrunk to within the camera's `far`. */

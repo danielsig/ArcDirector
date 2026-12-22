@@ -236,16 +236,15 @@ describe('the workshop', () => {
 
 	it('draws the land its gamemaster laid on its map by name, as land of its kind, and tells it what a wall built over it stands in', async () => {
 		const { run, director } = await workshop();
-		assert.equal(await run('spawn(Pond, as=Sea, width=16, depth=16, from=Meadow) ; spawn(Sand, as=Beach, shape=ring, radius=6, from=Meadow) ; spawn(Meadow, as=Grass, shape=round, radius=4, from=Meadow)'), 'ok');
+		assert.equal(await run('spawn(Pond, as=Sea, width=16, depth=16, from=Sands) ; spawn(Sand, as=Beach, shape=ring, radius=6, from=Sands) ; spawn(Meadow, as=Grass, shape=round, radius=4, from=Sands)'), 'ok');
 		const look = await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1);
 		assert.match(look!.svg, /<path id="Beach" class="sand"/);
 		assert.match(look!.svg, /<path id="Grass" class="grass"/);
 		assert.doesNotMatch(look!.svg, /<circle id="Beach"/);
-		assert.doesNotMatch(look!.svg, /id="Woods"/, 'woods the sea covers whole are not on the map');
-		assert.match(look!.svg, /<rect id="Meadow" class="place-name-nothing-built" x="1" y="1" width="14" height="14"\/>/, 'the scene\'s own ground, a place by its name');
+		assert.match(look!.svg, /<rect id="Sands" class="place-name-nothing-built" x="0" y="0" width="16" height="16"\/>/, 'the scene\'s own ground, a place by its name');
 		assert.equal(await run('spawn(Wall, as=SeaWall, through=["Player.north2_west7", "Player.north2"])'), 'ok');
 		const seen = director.getSight()!.seenBy(director.bodyOf('Player')!, director.gamemaster('Gamemaster'))!.objects.find((o) => o.id === 'SeaWall');
-		assert.equal(seen?.note, 'on water at its west end, meadow at its east end, stops all', 'its gamemaster sees what the wall stands in, under it, and where, and whom it stops');
+		assert.equal(seen?.note, 'on water at its west end, sand at its west end, meadow at its east end, stops all', 'its gamemaster sees what the wall stands in, under it, and where, and whom it stops');
 		assert.equal(await run('spawn(Wall, as=BentWall, svg="M 4 12 L 11 12 L 11 11")'), 'ok');
 		const walled = (await director.getMap()!.svgLook(director.gamemaster('Gamemaster')!.mind!, 1))!.svg;
 		assert.match(walled, /<path id="BentWall" class="wall" d="M 4.5 12.5 L 11.5 12.5 L 11.5 11.5"\/>/, 'a wall is drawn as the line through the middles of its cells');
@@ -289,7 +288,7 @@ describe('the workshop', () => {
 
 	it('puts a house by a bent wall inside its bend, outside it when asked, and never in the sea', async () => {
 		const { run, director, world } = await workshop();
-		assert.equal(await run(`${['north', 'south', 'east', 'west'].map((side) => `tune(beyond_${side}, to=water)`).join(' ; ')} ; remove(Woods) ; spawn(Pond, as=Sea, width=16, depth=16, from=Meadow) ; spawn(Sand, as=Beach, shape=round, radius=6, from=Meadow)`), 'ok');
+		assert.equal(await run(`${['north', 'south', 'east', 'west'].map((side) => `tune(beyond_${side}, to=water)`).join(' ; ')} ; spawn(Pond, as=Sea, width=16, depth=16, from=Sands) ; spawn(Sand, as=Beach, shape=round, radius=6, from=Sands)`), 'ok');
 		assert.equal(await run('spawn(Wall, as=ShoreWall, svg="M 5 4 L 11 4 L 13 6 L 13 11")'), 'ok');
 		assert.match(await run('spawn(House, as=Lost, width=5, depth=4, facing=[south], force=true)'), /no from=, on=, by=, under=, in= or against= says where it goes, and here it is too close to ShoreWall, so it was not placed: against=\[ShoreWall, side\] puts it touching that side$/);
 		assert.equal(await run('spawn(House, as=Home, width=5, depth=4, by=ShoreWall, facing=[south])'), 'ok');
@@ -308,12 +307,12 @@ describe('the workshop', () => {
 		director.dispose();
 	});
 
-	it('leaves the woods at the map\'s edge, which go on to the horizon, as they were by a house built against them, and the map its size once the house is gone', async () => {
+	it('leaves the sand at the map\'s edge, which goes on to the horizon, as it was by a house built against it, and the map its size once the house is gone', async () => {
 		const { run, director, world } = await workshop();
 		assert.equal(await run('spawn(House, as=Low, svg=\'<rect x="4" y="1" width="6" height="4"/>\', facing=[south])'), 'ok');
 		const map = world.terrain.bounds()!;
 		const edge = range(Math.round(map.maxX - map.minX)).map((i) => world.terrain.tileAtWorld(map.minX + i + 0.5, map.minZ + 0.5)?.def);
-		assert.deepEqual(uniq(edge), ['forest'], edge.join());
+		assert.deepEqual(uniq(edge), ['sand'], edge.join());
 		assert.equal(await run('remove(Low)'), 'ok');
 		assert.equal(world.terrain.bounds()!.minZ, 0, 'the map its own size again');
 		director.dispose();

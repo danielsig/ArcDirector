@@ -16,6 +16,7 @@ import { Automaton } from './Automaton.js';
 import { ControlReach, type BlockFailed, type ControlsOptions, type Operated } from './ControlsFeature.js';
 import type { SeenObject } from '../perception/perception-types.js';
 import { getOrAdd } from '../utils/collections.js';
+import { internalsOf } from '../internals.js';
 
 /**
  * A smithy: Mira by the Forge, those of `cast` with no mind, and a gamemaster that puts controls on things. A mind
@@ -148,13 +149,108 @@ describe('ControlsFeature', () => {
 		} });
 		assert.equal((await run('Gamemaster', 'add_control(Forge) {\n\tdial(draft, min=0, max=4)\n\tlever(bellows, min=-1, max=1, start=0)\n}')).status, 'ok');
 		assert.equal((await run('Mira', 'operate(Forge, draft, to=3)')).status, 'ok');
-		assert.equal((await run('Mira', 'operate(Forge, bellows, to=1)')).status, 'ok');
 		const controls = director.getControls()!;
+		assert.equal(controls.use('Forge', 'bellows', 1, 'Mira').ok, true);
 		assert.deepEqual(director.values.getKept('Forge'), { draft: 3, bellows: 1 });
 		controls.release('Forge', 'bellows', 'Mira');
 		controls.release('Forge', 'draft', 'Mira');
 		assert.deepEqual(director.values.getKept('Forge'), { draft: 3, bellows: 0 }, 'a dial stays where it is set');
 		director.dispose();
+	});
+
+	it('takes one rider up a lift with one operate of its destination, the lift\'s motion the game\'s and where it is read only', async () => {
+		// The Lift's own values: the floor it is called to, and the floor it is at, which goes there as the game moves it.
+		const lift = { call: 'bottom', floor: 'bottom' };
+		const { director, run, watch } = await smithy({ kinds: { selector: { holds: 'option', help: 'one of its options' } } }, {
+			getFields: (id) => (id === 'Lift' ? { ...lift } : undefined),
+			getFieldSpecs: (id) => (id === 'Lift' ? { call: { type: 'option', options: ['bottom', 'middle', 'top'] } } : undefined),
+			setField: (id, name, value) => {
+				lift.call = String(value);
+				return { ok: true };
+			},
+			transfers: { getHolder: (id) => (id === 'Mira' ? 'Lift' : undefined), transfer: () => () => undefined },
+		});
+		director.getControls()!.addPanel({ on: 'Lift', rows: [{ kind: 'selector', name: 'call' }, { kind: 'selector', name: 'floor' }] });
+		assert.equal(reason(await run('Mira', 'operate(Lift, floor, to=top)')), 'floor is read only');
+		assert.equal((await run('Mira', 'operate(Lift, call, to=top)')).status, 'ok');
+		lift.floor = lift.call;
+		assert.deepEqual([director.values.get('Lift', 'floor'), director.world!.transfers!.getHolder!('Mira')], ['top', 'Lift']);
+		assert.deepEqual(watch('Lift.floor == "top"'), { kind: 'bool', value: true });
+		const problem = (arc:string):string | undefined => internalsOf(director).dispatcher.arcProblem(director.character('Mira')!, parseArcText(arc, director.verbs))?.message;
+		assert.equal(problem('wait(until="floor == \\"top\\"")'), 'in wait\'s until: floor is no name: a thing\'s value reads as ThingA.floor', 'a function named bare is told how a value reads');
+		director.dispose();
+	});
+
+	describe('a control that returns', () => {
+		const LEVER = { kinds: { lever: { holds: 'number', returns: true, help: 'springs back to the middle' } } } satisfies ControlsOptions<string>;
+		const PANEL = { on: 'Forge', rows: [{ kind: 'lever', name: 'bellows', min: -1, max: 1, start: 0 }] };
+
+		it('is held by whoever sets it off rest: anyone else is refused, and only its holder\'s letting go counts', async () => {
+			const { director } = await smithy(LEVER);
+			const controls = director.getControls()!.addPanel(PANEL);
+			assert.equal(controls.use('Forge', 'bellows', 1, 'Mira').ok, true);
+			assert.equal(controls.getView('Forge')!.rows[0]!.heldBy, 'Mira');
+			assert.equal(showNamingText(controls.use('Forge', 'bellows', -1, 'Bram').reason ?? ''), 'Mira has the bellows');
+			assert.equal(controls.use('Forge', 'bellows', 0, 'Bram').ok, true, 'another\'s hand at rest asks for nothing');
+			controls.release('Forge', 'bellows', 'Bram');
+			assert.equal(director.values.get('Forge', 'bellows'), 1, 'one who does not hold it lets nothing go');
+			controls.release('Forge', 'bellows', 'Mira');
+			assert.deepEqual([director.values.get('Forge', 'bellows'), controls.getView('Forge')!.rows[0]!.heldBy], [0, undefined]);
+			assert.equal(controls.use('Forge', 'bellows', -1, 'Bram').ok, true);
+			assert.equal(controls.use('Forge', 'bellows', 0, 'Bram').ok, true, 'set back to rest, it is let go');
+			assert.equal(controls.use('Forge', 'bellows', 1, 'Mira').ok, true);
+			director.dispose();
+		});
+
+		it('asks nothing for a value it holds already, so a device can hand its state over every frame', async () => {
+			const asked:string[] = [];
+			const { director } = await smithy({ ...LEVER, refusesUse: (use) => void asked.push(use.by) });
+			const controls = director.getControls()!.addPanel(PANEL);
+			for (let frame = 0; frame < 5; frame++) {
+				controls.use('Forge', 'bellows', 1, 'Mira');
+			}
+			assert.deepEqual(asked, ['Mira']);
+			director.dispose();
+		});
+
+		it('is let go as its holder gets out of its thing', async () => {
+			const held = new Map<string, string>([['Mira', 'Forge']]);
+			const { director, run } = await smithy(LEVER, { transfers: {
+				getHolder: (id) => held.get(id),
+				transfer: ({ thing }) => {
+					held.delete(thing);
+					return () => undefined;
+				},
+			} });
+			const controls = director.getControls()!.addPanel(PANEL);
+			controls.use('Forge', 'bellows', 1, 'Mira');
+			director.character('Mira')!.kit = { verbs: ['leave'] };
+			assert.equal((await run('Mira', 'leave()')).status, 'ok');
+			assert.deepEqual([director.values.get('Forge', 'bellows'), controls.getView('Forge')!.rows[0]!.heldBy], [0, undefined]);
+			director.dispose();
+		});
+
+		it('is at rest after a load, held by no one', async () => {
+			const first = await smithy(LEVER);
+			first.director.getControls()!.addPanel(PANEL).use('Forge', 'bellows', 1, 'Mira');
+			const saved = JSON.parse(JSON.stringify(first.director.toJSON()));
+			first.director.dispose();
+			const second = await smithy(LEVER);
+			const controls = second.director.getControls()!.addPanel(PANEL);
+			second.director.load(saved);
+			assert.deepEqual([second.director.values.get('Forge', 'bellows'), controls.getView('Forge')!.rows[0]!.heldBy], [0, undefined]);
+			assert.equal(controls.use('Forge', 'bellows', -1, 'Bram').ok, true);
+			second.director.dispose();
+		});
+
+		it('is worked by hand: sight says so, and a mind\'s operate of it is refused', async () => {
+			const { director, run } = await smithy(LEVER);
+			director.getControls()!.addPanel(PANEL);
+			const [seen] = director.getControls()!.seen('Mira', 'Mira', [{ id: 'Forge', point: [0, 0], tags: [] }]);
+			assert.deepEqual(seen!.controls, [{ name: 'bellows', value: '0', takes: 'worked by hand' }]);
+			assert.equal(reason(await run('Mira', 'operate(Forge, bellows, to=1)')), 'bellows is worked by hand');
+			director.dispose();
+		});
 	});
 
 	it('takes a switch, a choice of named options and a line of text, each read as the row says and refused for what it does not take', async () => {

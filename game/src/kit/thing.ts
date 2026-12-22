@@ -33,7 +33,7 @@ export type Sense = {
 	state?:{ readonly [name:string]:string };
 	/** Aimed at before what stands near it (a door, a chest, a web, the bridge and its lever). */
 	prominent?:true;
-	/** Seen by a gamemaster alone, who builds with it: a character's eyes make nothing of it (a window, the map's own woods). */
+	/** Seen by a gamemaster alone, who builds with it: a character's eyes make nothing of it (a window in a wall). */
 	isForBuilders?:true;
 	/** Where on the ground it comes nearest `point`, for a thing no box fits (a wall that bends, a ring of sand): where it is seen from. */
 	nearestTo?:(point:readonly number[])=>number[];
