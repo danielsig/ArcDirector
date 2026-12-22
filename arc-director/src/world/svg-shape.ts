@@ -33,7 +33,19 @@ export interface SvgShape {
 
 /** What `svg` draws, or why it draws nothing that can be read. */
 export function readSvgShape(svg:string):SvgShape | string {
-	const element = SHAPE_TAG.exec(svg);
+	return shapeOf(svg, SHAPE_TAG.exec(svg));
+}
+
+/** Every shape element `svg` draws, in order, each with its `id` where it has one and what it draws, or why it draws nothing that can be read. */
+export function readSvgShapes(svg:string):{ id?:string; shape:SvgShape | string }[] {
+	return [...svg.matchAll(new RegExp(SHAPE_TAG, 'gi'))].map((element) => {
+		const id = attribute(element[0], 'id');
+		return { ...id === undefined ? {} : { id }, shape: shapeOf(svg, element) };
+	});
+}
+
+/** What `element` of `svg` draws, with the transforms of the groups round it; with none, `svg` read as bare path data. */
+function shapeOf(svg:string, element:RegExpExecArray | RegExpMatchArray | null):SvgShape | string {
 	const tag = element?.[1]?.toLowerCase();
 	const own = element?.[0] ?? '';
 	const transforms = [...groupsRound(svg, element?.index ?? 0), attribute(own, 'transform') ?? ''].map(readTransform);
@@ -116,7 +128,7 @@ function middleOfStrip(line:Vec[]):Vec[] {
 }
 
 /** The value `element` writes for its attribute `name`, if it does. */
-function attribute(element:string, name:string):string | undefined {
+export function attribute(element:string, name:string):string | undefined {
 	return new RegExp(`\\s${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`).exec(element)?.[2];
 }
 

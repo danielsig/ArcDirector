@@ -1167,4 +1167,99 @@ describe('ControlsFeature\'s screen panels', () => {
 		assert.equal(director.getControls()!.getView('Forge')?.rows[0]?.rows?.[0]?.value, 4);
 		director.dispose();
 	});
+
+	const HUD = ['Health', 'Chat', 'Hotbar'].map((name) => `add_ui(${name}, at=${name === 'Health' ? 'top_left' : 'bottom_left'}) {\n\tslider(${name.toLowerCase()}, min=0, max=10)\n\tbutton(${name}Go) {\n\t\tsay("Go")\n\t}\n}`).join('\n');
+	const LAYOUT = '<rect id=\'Health\' x=\'2\' y=\'2\' width=\'30\' height=\'6\'/><rect id=\'Chat\' x=\'2\' y=\'70\' width=\'28\' height=\'26\'/>';
+
+	it('lays out the screen by an SVG, each panel at its slot and one with none at its spot, and a panel\'s rows by its own', async () => {
+		const { director, run } = await smithy({}, SMITHY);
+		await run('Gamemaster', HUD);
+		const result = await run('Gamemaster', `arrange(screen, svg="${LAYOUT}")`);
+		assert.equal(reason(result), 'arranged the screen: Health top left, Chat bottom left');
+		const controls = director.getControls()!;
+		assert.deepEqual(controls.getScreen('Bram').map(({ panel, slot }) => [panel.name, slot]), [['Health', { x: 2, y: 2, width: 30, height: 6 }], ['Chat', { x: 2, y: 70, width: 28, height: 26 }], ['Hotbar', undefined]]);
+		assert.equal((await run('Gamemaster', 'arrange(Chat, svg="<rect id=\'chat\' x=\'0\' y=\'0\' width=\'100\' height=\'80\'/>")')).status, 'ok');
+		assert.deepEqual(controls.getView('Chat')?.rows.map((row) => row.slot), [{ x: 0, y: 0, width: 100, height: 80 }, undefined]);
+		director.dispose();
+	});
+
+	it('lays out a section\'s rows on its panel as the panel\'s own', async () => {
+		const { director, run } = await smithy({}, SMITHY);
+		await run('Gamemaster', HINT);
+		assert.equal((await run('Gamemaster', 'arrange(Hint, svg="<rect id=\'volume\' x=\'0\' y=\'50\' width=\'50\' height=\'50\'/>")')).status, 'ok');
+		assert.deepEqual(director.getControls()!.getView('Hint')?.rows[1]?.rows?.map((row) => row.slot), [{ x: 0, y: 50, width: 50, height: 50 }, undefined]);
+		director.dispose();
+	});
+
+	it('refuses a layout that names what is not up, draws two panels over each other or runs past an edge, nothing changed, and a panel there is none of', async () => {
+		const { director, run } = await smithy({}, SMITHY);
+		await run('Gamemaster', HUD);
+		assert.equal(reason(await run('Gamemaster', 'arrange(screen, svg="<rect id=\'Quest\' x=\'0\' y=\'0\' width=\'9\' height=\'9\'/>")')), 'there is no panel Quest up: Health, Chat, Hotbar');
+		assert.equal(reason(await run('Gamemaster', 'arrange(screen, svg="<rect id=\'Chat\' x=\'2\' y=\'70\' width=\'40\' height=\'26\'/><rect id=\'Hotbar\' x=\'35\' y=\'88\' width=\'30\' height=\'8\'/>")')), 'Chat and Hotbar overlap: move one');
+		assert.equal(reason(await run('Gamemaster', 'arrange(Chat, svg="<rect id=\'chat\' x=\'50\' y=\'0\' width=\'60\' height=\'9\'/>")')), 'chat runs past the right edge: keep it within 0 to 100');
+		assert.equal(reason(await run('Gamemaster', 'arrange(Quest, svg="<rect id=\'a\'/>")')), 'there is no panel Quest');
+		assert.equal(director.getControls()!.getLayout('screen'), undefined);
+		director.dispose();
+	});
+
+	it('sends a layout that could never work back for repair as the reply is read, and a how= where no model writes layouts', async () => {
+		const { director } = await smithy({}, SMITHY);
+		const problem = (text:string):string | undefined => {
+			const step = parseArcText(text, director.gamemaster('Gamemaster')!.activeVerbs())[0]!;
+			const found = director.getControls()!.stepProblem(director.gamemaster('Gamemaster')!, step);
+			return found === undefined ? undefined : showNamingText(found);
+		};
+		assert.equal(problem('arrange(screen, svg="<rect id=\'Chat\' x=\'2\' y=\'70\' width=\'40\' height=\'26\'/><rect id=\'Hotbar\' x=\'35\' y=\'88\' width=\'30\' height=\'8\'/>")'), 'Chat and Hotbar overlap: move one');
+		assert.equal(problem(`arrange(screen, svg="${LAYOUT}")`), undefined, 'panels the reply puts up first are known as it runs');
+		assert.match(problem('arrange(screen, how="chat at the bottom right")') ?? '', /^arrange takes svg= here/);
+		director.dispose();
+	});
+
+	it('drops a panel\'s slot as it comes off and puts it back with its undo, tells where each panel is, and shows the layout where minds write the SVG', async () => {
+		const { director, run } = await smithy({}, SMITHY);
+		const building = director.getWorldbuilding()!;
+		await run('Gamemaster', HUD);
+		await run('Gamemaster', `arrange(screen, svg="${LAYOUT}")`);
+		const part = ():string => director.getControls()!.promptPart(director.gamemaster('Gamemaster')!.mind!)!.section ?? '';
+		assert.match(part(), /Panels up: Health top left, 30 by 6 \(health, HealthGo\); Chat bottom left, 28 by 26 \(chat, ChatGo\); Hotbar at bottom_left \(hotbar, HotbarGo\)\nLayout of the screen:\n<rect id="Health" x="2" y="2" width="30" height="6"\/>\n<rect id="Chat"/);
+		building.markUndo();
+		await run('Gamemaster', 'remove_ui(Chat)');
+		assert.deepEqual(Object.keys(director.getControls()!.getLayout('screen')!.slots), ['Health']);
+		building.undo();
+		assert.deepEqual(Object.keys(director.getControls()!.getLayout('screen')!.slots), ['Health', 'Chat']);
+		director.dispose();
+	});
+
+	it('journals a layout as its SVG, so a save lays it out again, and keeps the game\'s own through a load', async () => {
+		const first = await smithy({}, SMITHY);
+		first.director.getControls()!.addPanel({ name: 'Compass', at: 'top_right', rows: [{ kind: 'label', args: { text: 'N' } }] });
+		assert.equal(first.director.getControls()!.arrange('screen', '<rect id="Compass" x="80" y="0" width="20" height="10"/>').ok, true);
+		await first.run('Gamemaster', HUD);
+		await first.run('Gamemaster', `arrange(screen, svg="${LAYOUT}")`);
+		const saved = JSON.parse(JSON.stringify(first.director.toJSON()));
+		first.director.dispose();
+		const second = await smithy({}, SMITHY);
+		second.director.getControls()!.addPanel({ name: 'Compass', at: 'top_right', rows: [{ kind: 'label', args: { text: 'N' } }] });
+		second.director.getControls()!.arrange('screen', '<rect id="Compass" x="80" y="0" width="20" height="10"/>');
+		second.director.load(saved);
+		assert.deepEqual(Object.keys(second.director.getControls()!.getLayout('screen')!.slots), ['Health', 'Chat', 'Compass']);
+		second.director.dispose();
+	});
+
+	it('lays out by words through the layout writer, asked again with what was wrong, journaled as the SVG it wrote, and refuses svg-less words with no writer', async () => {
+		const replies = ['<rect id="Chat" x="2" y="70" width="40" height="26"/><rect id="Hotbar" x="35" y="88" width="30" height="8"/>', '```svg\n<rect id="Chat" x="70" y="70" width="28" height="26"/>\n```'];
+		const { director, run, asked } = await smithy({ layoutWriter: { reasoningBudget: 0 } }, SMITHY, [], replies);
+		await run('Gamemaster', HUD);
+		assert.equal(reason(await run('Gamemaster', 'arrange(screen, how="the chat at the bottom right")')), 'arranged the screen: Chat bottom right');
+		assert.match(asked[0]!, /Names to place: Health, Chat, Hotbar\\nThe layout as it stands:\\n<rect id=\\"Health\\" x=\\"0\\" y=\\"0\\" width=\\"33\\" height=\\"33\\"\/>/);
+		assert.match(asked[1]!, /Chat and Hotbar overlap: move one/);
+		const journal = JSON.stringify(director.getWorldbuilding()!.toJSON());
+		assert.match(journal, /"verb":"arrange","args":\{"what":"screen","svg":"<rect id=\\"Chat\\" x=\\"70\\"/);
+		assert.doesNotMatch(journal, /bottom right/);
+		const plain = await smithy({}, SMITHY);
+		await plain.run('Gamemaster', HUD);
+		assert.match(reason(await plain.run('Gamemaster', 'arrange(screen, how="the chat at the bottom right")')), /^arrange takes svg= here/);
+		plain.director.dispose();
+		director.dispose();
+	});
 });

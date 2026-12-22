@@ -31,7 +31,7 @@ import { bindArcControl } from '../control/bind';
 /** Host session: Vue calls say and the menu's buttons; Kindling runs keys, flags and prefs. */
 /** What of `views` the player sees change: each row's kind, name, value, words and whether it is only read, a section's own rows in its place. */
 function shownOf(views:readonly ControlView[]):unknown[] {
-	return views.map(({ control, value, shown, isReadOnly, rows }) => [control.kind, control.name, value, shown, isReadOnly, rows && shownOf(rows)]);
+	return views.map(({ control, value, shown, isReadOnly, rows, slot }) => [control.kind, control.name, value, shown, isReadOnly, slot, rows && shownOf(rows)]);
 }
 
 export class Session extends Component {
@@ -147,7 +147,7 @@ export class Session extends Component {
 	/** The panels on the player's screen as they stand now, whoever changed them. */
 	private syncScreen(world:DemoWorld):void {
 		const panels = world.screenPanels();
-		const key = JSON.stringify(panels.map(({ panel, rows }) => [panel.name, panel.at, shownOf(rows)]));
+		const key = JSON.stringify(panels.map(({ panel, rows, slot }) => [panel.name, panel.at, slot, shownOf(rows)]));
 		if (key !== this._screenKey) {
 			this._screenKey = key;
 			this.hud.screen = panels;

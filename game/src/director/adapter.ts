@@ -190,7 +190,8 @@ export class GameHost {
 		director.models.withDefaultSystemOne(defaultSystemOne(prefs().systemOne));
 		director
 			.addRegions(roomRegions(this.scene.rooms ?? []))
-			.withControls()
+			// A gamemaster lays the screen out in words, and its model, asked for that alone, writes the SVG.
+			.withControls({ layoutWriter: {} })
 			// Events, watches and an arc's end wake a mind; a rethink only one whose program has little impact (`rethinkingThreshold`: idle, following, waiting).
 			.withMind({ currency: 'gold', rethinkInterval: 30 })
 			.withPriorityMindQueue({

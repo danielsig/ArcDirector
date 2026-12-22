@@ -6,6 +6,7 @@ import { spaced } from '../spaced';
 import type { HudModel } from './hud-model';
 import { sessionKey } from './session-key';
 import HudPanel from './HudPanel.vue';
+import { slotStyle } from './slot-style';
 
 const props = defineProps<{
 	hud:HudModel;
@@ -23,8 +24,10 @@ const spotEls = new Map<string, HTMLElement>();
 /** How far each spot stands in from its edge to clear the HUD's own parts, px, by spot. */
 const clear = ref<{ [spot:string]:number }>({});
 
-/** The panels on the player's screen by the spot they stand at, each spot's in the order they were put up. */
-const spots = computed(() => STOCK_SPOTS.map((spot) => ({ spot, panels: props.hud.screen.filter(({ panel }) => panel.at === spot) })).filter(({ panels }) => panels.length > 0));
+/** The panels on the player's screen with no slot of the screen's layout, by the spot they stand at, each spot's in the order they were put up. */
+const spots = computed(() => STOCK_SPOTS.map((spot) => ({ spot, panels: props.hud.screen.filter(({ panel, slot }) => !slot && panel.at === spot) })).filter(({ panels }) => panels.length > 0));
+/** The panels the screen's layout places, each at its slot. */
+const placed = computed(() => props.hud.screen.filter(({ slot }) => slot));
 
 /** The boxes `el` covers: its own, or where it spans the whole screen (a root that only places its parts), its parts'. */
 function boxesOf(el:Element, screen:DOMRect):DOMRect[] {
@@ -110,6 +113,10 @@ function operate(panel:string, control:string, to?:JsonValue):void {
 
 <template>
 	<div ref="root" class="screen">
+		<section v-for="{ panel, rows, slot } in placed" :key="panel.name" class="panel placed" :style="slotStyle(slot!)">
+			<h3>{{ spaced(panel.name ?? '') }}</h3>
+			<HudPanel :rows="rows" @operate="(control, to) => operate(panel.name!, control, to)" />
+		</section>
 		<div
 			v-for="{ spot, panels } in spots"
 			:key="spot"
@@ -196,6 +203,15 @@ function operate(panel:string, control:string, to?:JsonValue):void {
 	border-radius: var(--radius-panel);
 	box-shadow: var(--shadow-panel);
 	pointer-events: auto;
+}
+
+/* A panel the screen's layout places fills its slot, its rows laid out in it. */
+.placed {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	overflow: auto;
 }
 
 h3 {

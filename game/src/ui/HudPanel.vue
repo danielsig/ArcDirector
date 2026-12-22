@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import type { ControlView, JsonValue } from 'arc-director';
 import { spaced } from '../spaced';
+import { slotStyle } from './slot-style';
 
 const props = defineProps<{
 	rows:readonly ControlView[];
@@ -32,7 +33,11 @@ function widgetOf(row:ControlView):Widget | undefined {
 }
 
 /** The rows the panel shows: those with a widget. */
-const shown = computed(() => props.rows.filter((row) => widgetOf(row) !== undefined));
+const shown = computed(() => (isLaidOut.value ? flat(props.rows) : props.rows).filter((row) => widgetOf(row) !== undefined));
+/** `rows`, each section's in its place. */
+const flat = (rows:readonly ControlView[]):ControlView[] => rows.flatMap((row) => (row.rows ? flat(row.rows) : [row]));
+/** Whether the panel's layout places any of its rows, a section's too: the rows then lie in a box of their own, sections let go, each placed one at its slot. */
+const isLaidOut = computed(() => flat(props.rows).some((row) => row.slot));
 
 function operate(control:string, to?:JsonValue):void {
 	emit('operate', control, to);
@@ -40,8 +45,8 @@ function operate(control:string, to?:JsonValue):void {
 </script>
 
 <template>
-	<ul class="rows" :class="{ across: isAcross }">
-		<li v-for="(row, i) in shown" :key="i" class="row">
+	<ul class="rows" :class="{ across: isAcross && !isLaidOut, laid: isLaidOut }">
+		<li v-for="(row, i) in shown" :key="i" class="row" :class="{ placed: row.slot }" :style="row.slot ? slotStyle(row.slot) : undefined">
 			<template v-if="widgetOf(row) === 'range' && row.control.name && typeof row.value === 'number'">
 				<label :for="`control-${row.control.name}`">{{ spaced(row.control.name) }} <b>{{ dragged[row.control.name] ?? row.value }}</b></label>
 				<input
@@ -87,6 +92,19 @@ function operate(control:string, to?:JsonValue):void {
 	margin: 12px 0;
 	padding: 0;
 	list-style: none;
+}
+
+/* Rows the panel's layout places lie at their slots, in hundredths of the box the rows fill. */
+.rows.laid {
+	position: relative;
+	flex: 1;
+	min-height: 10em;
+}
+
+.placed {
+	position: absolute;
+	box-sizing: border-box;
+	overflow: hidden;
 }
 
 .rows.across {

@@ -4,7 +4,7 @@ import { meet } from '../arc/constraints.js';
 import { joinAnd } from '../arc/validate.js';
 import { argBase, argKind, type ArgSpec, type VerbArgKind, type VerbArgMap, type VerbDef, type VerbRegistry } from '../arc/stock-verbs.js';
 import { Character } from '../character/Character.js';
-import { Gamemaster } from '../character/Gamemaster.js';
+import { Gamemaster, GAMEMASTER_PRECEDENCE } from '../character/Gamemaster.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import { TUNE_VERB } from '../character/character-types.js';
 import { showNamingText, writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
@@ -29,6 +29,8 @@ import { bundleText } from './offers.js';
 import { unfitStep } from './writer-bound.js';
 import type { Made } from './worldbuilding-types.js';
 import { getOrAdd, isEqual, mapValues, sortBy, uniq } from '../utils/collections.js';
+import { faultText, placeWords, readLayout, SCREEN, slotLines, spotSlot, STOCK_SPOTS, type Layout, type Slot } from './control-layout.js';
+import { SvgWriter } from './SvgWriter.js';
 import { upperFirst } from '../text.js';
 
 /**
@@ -142,9 +144,6 @@ export interface Control extends ValueSpec<JsonValue> {
 /** The row that holds rows, under its title: `section(Sound) { slider(music) }`, in either block. */
 export const SECTION = 'section';
 
-/** The spots of every screen, where a screen panel stands ({@link Panel.at}): a game adds its own ({@link ControlsOptions.spots}). */
-export const STOCK_SPOTS:readonly string[] = ['top_left', 'top_center', 'top_right', 'middle_left', 'center', 'middle_right', 'bottom_left', 'bottom_center', 'bottom_right'];
-
 /**
  * Rows shown together: on a thing (its controls), at a spot of the screen, or both: a thing's panel put up under a name
  * of its own and shown on the screen too. A screen panel on no thing keeps its rows' values under its name, and its
@@ -221,6 +220,20 @@ export interface ControlsOptions<TEntity = unknown> {
 	refusesUse?:(use:ControlUse<TEntity>, name:NameOf)=>string | undefined;
 	/** Spots of the game's own a screen panel may stand at, after the stock ones ({@link STOCK_SPOTS}): `sidebar`. */
 	spots?:readonly string[];
+	/** A model that writes a layout's SVG from a mind's words (`arrange(screen, how="…")`); none: minds write the SVG themselves. */
+	layoutWriter?:LayoutWriterOptions;
+}
+
+/** A model asked for a layout's SVG from words, with nothing else in its context. */
+export interface LayoutWriterOptions {
+	/** The model role it asks. Default: the asking runner's. */
+	model?:string;
+	/** Lines more, after its conventions. */
+	instructions?:readonly string[];
+	/** Times it is asked again with what was wrong. Default 2. */
+	rounds?:number;
+	/** Most tokens it reasons before it writes. Default 128; 0 for none. */
+	reasoningBudget?:number;
 }
 
 /** One row of a panel as it stands now, for the game to draw: its value, in words, what it may be, and whether it can be set. */
@@ -236,12 +249,16 @@ export interface ControlView {
 	isReadOnly?:boolean;
 	/** A section's rows, as they stand now. */
 	rows?:readonly ControlView[];
+	/** Where it sits on its panel, a section's row too, where the panel's layout places it ({@link ControlsFeature.arrange}); none: after the rows above it. */
+	slot?:Slot;
 }
 
 /** A panel as it stands now ({@link ControlsFeature.getView}, {@link ControlsFeature.getScreen}). */
 export interface PanelView {
 	panel:Panel;
 	rows:readonly ControlView[];
+	/** Where it sits on the screen, where the screen's layout places it ({@link ControlsFeature.arrange}); none: at its spot. */
+	slot?:Slot;
 }
 
 /** What `onOperated` hears: `who` set a value of `panel` (on `thing`, none on the screen) to `value`, or pressed one of its controls. */
@@ -331,9 +348,6 @@ function thingOf(panel:Panel):{ thing?:string } {
 	return panel.on === undefined ? {} : { thing: panel.on };
 }
 
-/** The word for the screen itself, which no panel takes as its name. */
-const SCREEN = 'screen';
-
 /** How a screen panel is written, as the Screen paragraph shows it. */
 const SCREEN_EXAMPLE = 'add_ui(Timer, at=top_center, for=Player) {\n\tlabel("The gate shuts at dusk.")\n\tbutton(Hurry) {\n\t\tsay("Run for the gate!")\n\t}\n}';
 
@@ -359,6 +373,40 @@ function unitsExample(step:string):string {
 /** How a button that uses up items is written, as the Controls section shows it. */
 const USES_EXAMPLE = 'add_control(ThingA) {\n\tbutton(Send, uses={"ItemA":1}) {\n\t\tsay("It is sent.")\n\t}\n}';
 
+/** How `arrange` lays out the screen or a panel where minds write the SVG themselves. */
+const ARRANGE_HELP = 'lays out the screen or a panel: svg= draws one <rect id=… /> for each panel or row on a 100 by 100 canvas';
+
+/** How `arrange` lays out the screen or a panel where a model writes the SVG ({@link ControlsOptions.layoutWriter}). */
+const ARRANGE_HOW_HELP = 'lays out the screen or a panel: how= says where each panel or row goes, by name';
+
+/** How `arrange` is written where minds write the SVG themselves, told to one that wrote `how=`. */
+const ARRANGE_SVG_WAY = 'arrange takes svg= here: one <rect id="NAME" x=… y=… width=… height=…/> for each panel, on a 100 by 100 canvas';
+
+/** How the screen is laid out where minds write the SVG themselves, as the Screen paragraph says it. */
+const LAYOUT_SVG = 'arrange(screen, svg=…) lays out the panels on the screen: an SVG on a 100 by 100 canvas, 0,0 its top left corner, x to the right and y down, with one <rect> for each panel, its id the panel\'s name. arrange(PanelA, svg=…) lays out that panel\'s rows the same way, each id a row\'s name. Only names already up; no two rects overlap, and each lies inside the canvas. A panel or row with no rect keeps its place.';
+
+/** How a layout's SVG is written, as the Screen paragraph shows it. */
+const LAYOUT_SVG_EXAMPLE = 'arrange(screen, svg="<rect id=\'PanelA\' x=\'60\' y=\'80\' width=\'38\' height=\'18\'/><rect id=\'PanelB\' x=\'2\' y=\'40\' width=\'20\' height=\'20\'/>")';
+
+/** How the screen is laid out where a model writes the SVG, as the Screen paragraph says it. */
+const LAYOUT_HOW = 'arrange(screen, how="…") lays out the panels on the screen as you say where each goes, by name; arrange(PanelA, how="…") lays out that panel\'s rows. A panel or row you do not name keeps its place.';
+
+/** How a layout is asked for in words, as the Screen paragraph shows it. */
+const LAYOUT_HOW_EXAMPLE = 'arrange(screen, how="PanelA at the top left, PanelB along the bottom")';
+
+/** The layout writer's conventions, before a game's own lines: `what` is laid out, in words. */
+function writerConventions(what:string):string {
+	return `You lay out ${what} as SVG. The canvas is 100 by 100: x runs from 0 at the left to 100 at the right, y from 0 at the top to 100 at the bottom. Draw one <rect id="NAME" x="…" y="…" width="…" height="…"/> for each name you are given, its id exactly that name, and no other ids. No two rects overlap, and every rect lies inside the canvas.`;
+}
+
+/** The priority a layout writer's lease asks at, among the leases of its precedence. */
+const WRITER_PRIORITY = 1;
+
+/** `arg` where it is text with more than blanks in it. */
+function written(arg:unknown):string | undefined {
+	return typeof arg === 'string' && arg.trim() ? arg : undefined;
+}
+
 /** A signal that never aborts: a check of an order, which nothing stops. */
 const NEVER = new AbortController().signal;
 
@@ -382,6 +430,7 @@ export const CONTROL_VERB_DEFS = {
 	},
 	add_ui: addUIDef(STOCK_CONTROL_KINDS, stockType, [], STOCK_SPOTS),
 	remove_ui: { args: { name: 'string' }, help: 'takes a panel off the screen', channels: Channel.None, impact: 0 },
+	arrange: { args: { what: 'string', how: 'text?', svg: 'string?' }, help: ARRANGE_HELP, channels: Channel.None, impact: 0 },
 } as const satisfies { [verb:string]:VerbDef };
 
 /** The kind `spec` declares an arg as. */
@@ -409,6 +458,8 @@ function kindOf(spec:VerbArgKind | ArgSpec):VerbArgKind {
  * `onOperated` hears every use.
  * Panels stand on the screen too, at a spot (`add_ui`, or `addPanel` with `at`), for one viewer or everyone, until a
  * watch holds: the game draws them from {@link getScreen}, and a mind with `add_ui` reads which are up.
+ * A layout places the screen's panels, or a panel's rows, at the slots an SVG draws ({@link arrange}): the game's, or a
+ * mind's `arrange`, its SVG written by the mind or, from its words, by a layout writer ({@link ControlsOptions.layoutWriter}).
  */
 export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** Its tick hook, which takes screen panels down, runs after the library's others. */
@@ -429,12 +480,18 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _failedListeners:((failed:BlockFailed)=>void)[] = [];
 	private _reach:(thing:string, user:string)=>ControlReach = (thing) => (this.director.character(thing) ? ControlReach.Self : ControlReach.Beside);
 	private _refusesUse:(use:ControlUse<TEntity>, name:NameOf)=>string | undefined = () => undefined;
+	/** The layout of the screen ({@link SCREEN}) and of each panel laid out, by its name. */
+	private readonly _layouts = new Map<string, Layout>();
+	/** The layouts the game's own hand put, which a save that loads keeps ({@link load}). */
+	private readonly _gameLayouts = new Map<string, Layout>();
+	private _layoutWriter:LayoutWriterOptions | undefined;
 
 	/**
 	 * Adds the game's own `kinds`, `actions` and `spots` beside those it has, one of the same name replacing it; each kind
 	 * is a row of `add_control`'s block, and of `add_ui`'s where it stands on no thing.
 	 */
-	public configure({ kinds = {}, actions = {}, reach, refusesUse, spots = [] }:ControlsOptions<TEntity>):this {
+	public configure({ kinds = {}, actions = {}, reach, refusesUse, spots = [], layoutWriter }:ControlsOptions<TEntity>):this {
+		this._layoutWriter = layoutWriter ?? this._layoutWriter;
 		for (const [name, kind] of Object.entries(kinds)) {
 			this._kinds.set(name, kind);
 		}
@@ -452,6 +509,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			};
 			redefine('add_control', this.addControlDef());
 			redefine('add_ui', this.addUIDef());
+			this.director.withVerbs((v) => v.redefine('arrange', { ...v.get('arrange')!, help: this.arrangeHelp() }));
 		}
 		return this;
 	}
@@ -510,10 +568,46 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** The panel called `name` as it stands now, each row with its value worded as `viewer`'s mind names whom it names; none where there is none. */
 	public getView(name:string, viewer?:string):PanelView | undefined {
 		const panel = this._panels.get(name);
-		return panel && { panel, rows: panel.rows.map((row) => this.viewOf(panel, row, viewer)) };
+		if (!panel) {
+			return undefined;
+		}
+		const rowSlots = this._layouts.get(name)?.slots ?? {};
+		// A section's rows are laid out on the panel as its own are.
+		const placed = (view:ControlView):ControlView => {
+			const slot = view.control.kind === SECTION || view.control.name === undefined ? undefined : rowSlots[view.control.name];
+			return { ...view, ...slot ? { slot } : {}, ...view.rows ? { rows: view.rows.map(placed) } : {} };
+		};
+		const rows = panel.rows.map((row) => placed(this.viewOf(panel, row, viewer)));
+		const slot = this._layouts.get(SCREEN)?.slots[name];
+		return { panel, rows, ...slot ? { slot } : {} };
 	}
 
-	/** The panels on `viewer`'s screen as they stand now, in the order they were first put up, worded as its mind names whom they name: for the game to draw at their spots. */
+	/** The layout of `what`, the screen ({@link SCREEN}) or a panel by name, as it stands: its slots, and its SVG for the drawing in it; none where it has none. */
+	public getLayout(what:string):Layout | undefined {
+		return this._layouts.get(what);
+	}
+
+	/**
+	 * Lays out `what`, the screen ({@link SCREEN}) or a panel by name, as `svg` draws it: each element with an `id` the
+	 * slot of the panel up (or the row of the panel) of that name on a 100 by 100 canvas, another `viewBox` scaled to it;
+	 * a name it does not draw keeps its slot. Refused, nothing changed, for a panel there is none of and an SVG that does
+	 * not read, names what is not there, draws a name twice, runs past an edge or draws two boxes over each other. Its
+	 * undo puts back the layout before; a save that loads keeps it.
+	 */
+	public arrange(what:string, svg:string):Made {
+		const made = this.layOut(what, svg);
+		if (!made.ok) {
+			return made;
+		}
+		const before = this._gameLayouts.get(what);
+		this._gameLayouts.set(what, this._layouts.get(what)!);
+		return { ...made, undo: () => {
+			made.undo?.();
+			this.setLayout(this._gameLayouts, what, before);
+		} };
+	}
+
+	/** The panels on `viewer`'s screen as they stand now, in the order they were first put up, worded as its mind names whom they name: for the game to draw at their slots where the screen is laid out, else at their spots. */
 	public getScreen(viewer:string):PanelView[] {
 		return [...this._panels.values()].filter((panel) => panel.at !== undefined && (panel.for === undefined || panel.for === viewer)).map((panel) => this.getView(panel.name!, viewer)!);
 	}
@@ -619,6 +713,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			v.add('operate', { ...CONTROL_VERB_DEFS.operate, handler: (call) => this.operate(call) });
 			v.add('add_ui', { ...this.addUIDef(), handler: (call) => this.addUIBy(call) });
 			v.add('remove_ui', { ...CONTROL_VERB_DEFS.remove_ui, handler: (call) => this.removeUIBy(call) });
+			v.add('arrange', { ...CONTROL_VERB_DEFS.arrange, help: this.arrangeHelp(), handler: (call) => this.arrangeBy(call) });
 		});
 	}
 
@@ -639,21 +734,36 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
 		const verbs = mind.owner.activeVerbs();
 		const shown = (text:string):string => showArc(text, this.director.verbs, mind.arcFormat);
-		const parts = [verbs.has('add_control') ? this.controlsPart(verbs, shown) : '', verbs.has('add_ui') ? this.screenPart(shown) : ''].filter(Boolean);
+		const parts = [verbs.has('add_control') ? this.controlsPart(verbs, shown) : '', verbs.has('add_ui') ? this.screenPart(verbs, shown) : ''].filter(Boolean);
 		return parts.length === 0 ? undefined : { section: parts.join('\n') };
 	}
 
 	/**
-	 * Which spots panels stand at, how a panel is put up, replaced, taken off and moved, with an example; then which are
-	 * up, each at its spot with its rows by name (never as Arc, which a mind would copy back).
+	 * Which spots panels stand at, how a panel is put up, replaced, taken off and moved, with an example; how to lay them
+	 * out, where its kit has `arrange`, with one; then which are up, each at its spot or where its slot is, with its rows by
+	 * name (never as Arc, which a mind would copy back); and where minds write the SVG themselves, each layout's.
 	 */
-	private screenPart(shown:(text:string)=>string):string {
-		const up = [...this._panels.values()].filter((panel) => panel.at !== undefined).map((panel) => {
+	private screenPart(verbs:VerbRegistry, shown:(text:string)=>string):string {
+		const screen = this._layouts.get(SCREEN)?.slots ?? {};
+		const onScreen = [...this._panels.values()].filter((panel) => panel.at !== undefined);
+		const up = onScreen.map((panel) => {
 			// A row goes by its name alone: a kind shown as a name would be written back as one.
 			const rows = flatRows(panel.rows).flatMap((row) => row.name ?? []);
-			return `${panel.name} at ${panel.at}${rows.length === 0 ? '' : ` (${rows.join(', ')})`}`;
+			const slot = screen[panel.name!];
+			return `${panel.name} ${slot ? `${placeWords(slot)}, ${Math.round(slot.width)} by ${Math.round(slot.height)}` : `at ${panel.at}`}${rows.length === 0 ? '' : ` (${rows.join(', ')})`}`;
 		});
-		return `Screen: add_ui(name, at=spot, for=who) puts a panel of rows on someone's screen; its block holds rows as add_control's does; ${SCREEN_BUTTON}; operate(ThingA, Stoke) in its block works ThingA from afar. Spots: ${[...this._spots].join(', ')}; panels at one spot stack in the order added. add_ui again with a panel's name replaces it; remove_ui(name) takes it off. A section(name) { rows } in a panel's block groups rows under its title. add_ui with a panel's name and no block moves it, its rows kept.\n${shown(SCREEN_EXAMPLE)}${up.length === 0 ? '' : `\nPanels up: ${up.join('; ')}`}`;
+		const arranges = verbs.has('arrange');
+		const layouts = this._layoutWriter || !arranges ? '' : this.layoutLines([SCREEN, ...onScreen.map((panel) => panel.name!)]);
+		const layout = !arranges ? '' : this._layoutWriter ? `\n${LAYOUT_HOW}\n${shown(LAYOUT_HOW_EXAMPLE)}` : `\n${LAYOUT_SVG}\n${shown(LAYOUT_SVG_EXAMPLE)}`;
+		return `Screen: add_ui(name, at=spot, for=who) puts a panel of rows on someone's screen; its block holds rows as add_control's does; ${SCREEN_BUTTON}; operate(ThingA, Stoke) in its block works ThingA from afar. Spots: ${[...this._spots].join(', ')}; panels at one spot stack in the order added. add_ui again with a panel's name replaces it; remove_ui(name) takes it off. A section(name) { rows } in a panel's block groups rows under its title. add_ui with a panel's name and no block moves it, its rows kept.\n${shown(SCREEN_EXAMPLE)}${layout}${up.length === 0 ? '' : `\nPanels up: ${up.join('; ')}`}${layouts}`;
+	}
+
+	/** The layout of each of `whats` laid out, one element a line under its head (`Layout of the screen:`). */
+	private layoutLines(whats:readonly string[]):string {
+		return whats.flatMap((what) => {
+			const slots = this._layouts.get(what)?.slots ?? {};
+			return Object.keys(slots).length === 0 ? [] : [`\nLayout of ${what === SCREEN ? 'the screen' : what}:\n${slotLines(slots).join('\n')}`];
+		}).join('');
 	}
 
 	/**
@@ -819,10 +929,13 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * Why an `add_control` or `add_ui` step of a reply `owner` wrote could never work: a block it may not put there
-	 * ({@link controlsProblem}, {@link screenProblem}). What else is wrong with it, or a thing not there yet (one the
+	 * ({@link controlsProblem}, {@link screenProblem}); or an `arrange` step's layout ({@link arrangeProblem}). What else is wrong with it, or a thing not there yet (one the
 	 * reply makes first), its handler finds as it runs.
 	 */
 	public override stepProblem(owner:ArcRunner<TEntity>, { verb, args }:Step):NamingText | undefined {
+		if (verb === 'arrange') {
+			return this.arrangeProblem(args);
+		}
 		const rows = (verb === 'add_control' || verb === 'add_ui') && isArc(args.arc) ? this.rowsOf(args.arc, owner.id) : undefined;
 		if (rows === undefined || typeof rows === 'string') {
 			return undefined;
@@ -855,6 +968,139 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return { status: 'failed', verb: call.verb, reason: `there is no panel ${name}` };
 		}
 		return this.reportChange(call, () => this.putAdded(name, undefined), { act: `took panel ${name} off the screen`, sets: `ui ${name}` });
+	}
+
+	/** What `arrange` says it does: lays out by `svg=`, or by `how=` where a model writes the SVG. */
+	private arrangeHelp():string {
+		return this._layoutWriter ? ARRANGE_HOW_HELP : ARRANGE_HELP;
+	}
+
+	/**
+	 * `call`'s layout of the screen or a panel: its `svg`, else the SVG the layout writer wrote from its `how`
+	 * ({@link writeLayout}), journaled as that SVG so a replay asks no model.
+	 */
+	private async arrangeBy(call:RunnerCall<TEntity>):Promise<ArcResult> {
+		const { verb } = call;
+		const what = String(call.args.what);
+		const fail = (reason:NamingText):ArcResult => ({ status: 'failed', verb, reason });
+		const how = written(call.args.how);
+		const names = this.namesIn(what);
+		if (!names) {
+			return fail(`there is no panel ${what}`);
+		}
+		let svg = written(call.args.svg);
+		if (svg === undefined && (how === undefined || !this._layoutWriter)) {
+			return fail(this._layoutWriter ? 'arrange needs how="…": where each panel or row goes, by name' : ARRANGE_SVG_WAY);
+		}
+		if (svg === undefined) {
+			const drawn = await this.writeLayout(call, what, names, how!);
+			if ('fault' in drawn) {
+				return fail(`the layout came back wrong (${drawn.fault}): say where each goes`);
+			}
+			svg = drawn.svg;
+		}
+		return this.reportChange({ ...call, args: { what, svg } }, () => this.layOut(what, svg), { act: `arranged ${what}`, sets: `layout ${what}` });
+	}
+
+	/**
+	 * Why an `arrange` step with `args` could never work: a `how=` with no layout writer, or an SVG that does not read,
+	 * draws a name twice, runs past an edge or draws two boxes over each other. Whether its names are up is found as it
+	 * runs, since the reply may put them up first.
+	 */
+	private arrangeProblem(args:Step['args']):NamingText | undefined {
+		const svg = written(args.svg);
+		if (svg === undefined) {
+			return written(args.how) !== undefined && !this._layoutWriter ? ARRANGE_SVG_WAY : undefined;
+		}
+		const what = String(args.what);
+		return faultText(readLayout(svg, undefined, this._layouts.get(what)?.slots).faults, what, this.namesIn(what) ?? []);
+	}
+
+	/** The names a layout of `what` places: the panels on the screen, or a panel's rows, a section's in its place; none for a panel there is none of. */
+	private namesIn(what:string):string[] | undefined {
+		if (what === SCREEN) {
+			return [...this._panels.values()].flatMap((panel) => (panel.at === undefined ? [] : [panel.name!]));
+		}
+		const panel = this._panels.get(what);
+		return panel && flatRows(panel.rows).flatMap((row) => row.name ?? []);
+	}
+
+	/**
+	 * `what` laid out as `svg` draws it, over the slots it had ({@link readLayout}), told in words (`arranged the screen:
+	 * Health top left, Chat bottom left`); else what is wrong with it, nothing changed. Its undo puts back the layout before.
+	 */
+	private layOut(what:string, svg:string):Made {
+		const names = this.namesIn(what);
+		if (!names) {
+			return { ok: false, reason: `there is no panel ${what}` };
+		}
+		const before = this._layouts.get(what);
+		const { layout, faults } = readLayout(svg, names, before?.slots);
+		const fault = faultText(faults, what, names);
+		if (fault !== undefined) {
+			return { ok: false, reason: fault };
+		}
+		this._layouts.set(what, layout);
+		const placed = Object.entries(layout.slots).map(([name, slot]) => `${name} ${placeWords(slot)}`);
+		return { ok: true, note: `arranged ${what === SCREEN ? 'the screen' : what}: ${placed.join(', ')}`, undo: () => this.setLayout(this._layouts, what, before) };
+	}
+
+	/** `layouts` with `what` laid out as `layout`, or not at all. */
+	private setLayout(layouts:Map<string, Layout>, what:string, layout:Layout | undefined):void {
+		if (layout) {
+			layouts.set(what, layout);
+		}
+		else {
+			layouts.delete(what);
+		}
+	}
+
+	/** Panel `name`'s slot on the screen and its own layout dropped, as it comes off; what puts them back. */
+	private dropLayouts(name:string):()=>void {
+		const [screen, own] = [this._layouts.get(SCREEN), this._layouts.get(name)];
+		if (screen && Object.hasOwn(screen.slots, name)) {
+			this._layouts.set(SCREEN, { ...screen, slots: Object.fromEntries(Object.entries(screen.slots).filter(([one]) => one !== name)) });
+		}
+		this._layouts.delete(name);
+		return () => {
+			this.setLayout(this._layouts, SCREEN, screen);
+			this.setLayout(this._layouts, name, own);
+		};
+	}
+
+	/**
+	 * The SVG of `what`'s layout, written by the layout writer ({@link ControlsOptions.layoutWriter}) from `how`, the
+	 * asker's words, on the model its options name, else the asker's; else what was wrong with it. It is told the
+	 * conventions, the names to place, the layout as it stands one element a line (a panel not laid out at its spot's
+	 * box, a row under the rows above it), and what was asked.
+	 */
+	private async writeLayout(call:RunnerCall<TEntity>, what:string, names:readonly string[], how:string):Promise<{ svg:string } | { fault:string }> {
+		const { runner, signal } = call;
+		const options = this._layoutWriter!;
+		const run = options.model === undefined ? runner.mind?.thinksWith.run : this.director.getModel(options.model)?.run;
+		if (!run) {
+			return { fault: 'no model writes layouts here' };
+		}
+		const slots = this._layouts.get(what)?.slots ?? {};
+		const standing = Object.fromEntries(names.flatMap((name, i):[string, Slot][] => {
+			const slot = slots[name] ?? (what === SCREEN ? spotSlot(this._panels.get(name)!.at!) : { x: 0, y: i * 100 / names.length, width: 100, height: 100 / names.length });
+			return slot ? [[name, slot]] : [];
+		}));
+		const writer = new SvgWriter({
+			run,
+			priority: WRITER_PRIORITY,
+			precedence: Math.max(GAMEMASTER_PRECEDENCE, runner.mind?.setting('precedence') ?? 0) + 1,
+			reasoningBudget: options.reasoningBudget ?? 128,
+			rounds: options.rounds ?? 2,
+			who: `Layout writer (of ${runner.id})`,
+			...signal ? { signal } : {},
+			watch: (event) => internalsOf(this.director).tell('onThought', event),
+		});
+		return writer.write({
+			system: [writerConventions(what === SCREEN ? 'a game\'s screen' : `the ${what} panel on a game's screen`), ...options.instructions ?? []].join('\n'),
+			user: [`Names to place: ${names.join(', ')}`, 'The layout as it stands:', ...slotLines(standing), `Asked: ${how}`].join('\n'),
+			check: (svg) => faultText(readLayout(svg, names, slots).faults, what, names),
+		});
 	}
 
 	/**
@@ -941,8 +1187,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * A save loads, or the runners are cleared: the panels minds put up come off, rows and all, as the save's journal
-	 * puts its own up again; the game's own are put again once the runners are ({@link runnersWired}).
+	 * A save loads, or the runners are cleared: the panels minds put up come off, rows and all, and the layouts are the
+	 * game's own again, as the save's journal puts minds' up again; the game's own are put again once the runners are ({@link runnersWired}).
 	 */
 	public override load():void {
 		for (const name of this._added) {
@@ -951,6 +1197,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		this._added.clear();
 		this._standing.clear();
+		this._layouts.clear();
+		this._gameLayouts.forEach((layout, what) => this._layouts.set(what, layout));
 	}
 
 	/** The rows of each panel put up before there were runners to put them on (`ControlKind.put`) are put now; throws for one refused. */
@@ -998,6 +1246,9 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		});
 		this.place(name, panel);
 		takeBacks.push(() => this.place(name, before));
+		if (!panel) {
+			takeBacks.push(this.dropLayouts(name));
+		}
 		return { ok: true, undo };
 	}
 
@@ -1431,7 +1682,7 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 declare module '../director/ArcDirector.js' {
 	interface ArcDirector<TEntity> {
-		/** {@link ControlsFeature}: `withControls({ kinds, actions, reach, refusesUse })`, then `getControls()!.addPanel({ on, rows })` for the game's own. */
+		/** {@link ControlsFeature}: `withControls({ kinds, actions, reach, refusesUse, spots, layoutWriter })`, then `getControls()!.addPanel({ on, rows })` for the game's own. */
 		withControls(options?:ControlsOptions<TEntity>):this;
 		getControls():ControlsFeature<TEntity> | undefined;
 	}
