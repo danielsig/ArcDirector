@@ -1,7 +1,7 @@
 import type { CharacterTemplate } from 'arc-director';
 import type { GameObject } from '@arc-director/kindling';
 
-/** Who a character the workshop's gamemaster makes may be inside (`spawn(Villager, like=Gossip)`), whatever its body. */
+/** Who a character the workshop's gamemaster makes may be inside (`spawn(VillagerMan, like=Gossip)`), whatever its body. */
 export const WORKSHOP_TEMPLATES:{ readonly [name:string]:CharacterTemplate<GameObject> } = {
 	Gossip: {
 		help: 'talks first, knows everyone\'s business',

@@ -76,6 +76,13 @@ function addPlayer(world:DemoWorld, z = 8.5):GameObject {
 }
 
 describe('workshop skills', () => {
+	it('names a man or a woman in each person kind whose role does not, and says first how its body looks', async () => {
+		const { craft } = await workshop();
+		const kinds = craft.getKinds();
+		assert.ok(['VillagerMan', 'VillagerWoman', 'MerchantMan', 'ScoutWoman', 'MageMan'].every((name) => kinds[name]?.type === 'character'));
+		assert.match(kinds.KnightWoman!.help!, /^a young woman with a blond ponytail, in white plate armor; a knight/);
+	});
+
 	it('show examples the gamemaster can run, its skills\' and the map edges\': every one reads, and spawns only kinds the game has or it makes', async () => {
 		const { director, craft } = await workshop(undefined, DEMO_LAND);
 		const kinds = craft.getKinds();
@@ -339,10 +346,10 @@ describe('workshop skills', () => {
 
 	it('makes a campfire on the sand and people round it facing it, the fire named by its kind as the model writes it', async () => {
 		const { director, world } = await workshop();
-		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Campfire, in=Sands) && spawn(Villager, count=4, formation=circle, from=Campfire, paces=2, facing=Campfire)', director.verbs));
+		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Campfire, in=Sands) && spawn(VillagerMan, count=4, formation=circle, from=Campfire, paces=2, facing=Campfire)', director.verbs));
 		assert.equal(made.status, 'ok', showNamingText(made.reason ?? ''));
 		const fire = findObject(world, 'SandsCampfire1')!.transform.position;
-		const people = world.objects.filter((go) => /^Villager\d$/.test(go.id));
+		const people = world.objects.filter((go) => /^VillagerMan\d$/.test(go.id));
 		assert.equal(people.length, 4);
 		assert.ok(people.every((go) => Math.hypot(go.transform.position.x - fire.x, go.transform.position.z - fire.z) < 3), 'round the fire');
 	});
@@ -359,7 +366,7 @@ describe('workshop skills', () => {
 
 	it('makes an Extra: a body with no mind of its own', async () => {
 		const { director, world } = await workshop();
-		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Extra, as=Statue, in=Sands)', director.verbs));
+		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(ExtraMan, as=Statue, in=Sands)', director.verbs));
 		assert.equal(made.status, 'ok', showNamingText(made.reason ?? ''));
 		assert.ok(findObject(world, 'Statue'), 'a body');
 		assert.ok(director.character('Statue') && !director.character('Statue')!.mind, 'a character with no mind');
@@ -367,7 +374,7 @@ describe('workshop skills', () => {
 
 	it('builds a tower one stands on: an archer put on it stands on its top, a stair up to it a level a cell', async () => {
 		const { world, enact: run } = await workshop();
-		const made = await run('spawn(Tower, as=Watch, in=Sands, facing=east)\nspawn(Scout, as=Archer, on=Watch)');
+		const made = await run('spawn(Tower, as=Watch, in=Sands, facing=east)\nspawn(ScoutWoman, as=Archer, on=Watch)');
 		assert.equal(made.status, 'ok', showNamingText(made.reason ?? ''));
 		const terrain = world.terrain;
 		const archer = findObject(world, 'Archer')!.transform.position;
@@ -396,9 +403,9 @@ describe('workshop skills', () => {
 			await new Promise((done) => setTimeout(done, 0));
 			return [...director.getEmotes()!.getShown(id).values()].map((emote) => emote.action);
 		};
-		await run('spawn(Extra, as=Dancer, in=Sands, arc={ emote(dance) })');
+		await run('spawn(ExtraMan, as=Dancer, in=Sands, arc={ emote(dance) })');
 		assert.deepEqual(await shown('Dancer'), ['dance'], 'from the start');
-		await run('spawn(Extra, as=Statue, in=Sands) && spawn(Villager, as=Hilde, in=Sands)');
+		await run('spawn(ExtraMan, as=Statue, in=Sands) && spawn(VillagerMan, as=Hilde, in=Sands)');
 		assert.equal((await run('command(Statue) { emote(cross_arms) }')).status, 'ok');
 		assert.deepEqual(await shown('Statue'), ['cross_arms']);
 		await run('command(Hilde) { emote(cross_arms) }');
@@ -772,7 +779,7 @@ describe('workshop skills', () => {
 		await run('spawn(Chest, as=Box, in=Sands) && spawn(Apple, as=Eaten, in=Box) && spawn(Apple, as=Kept, in=Box)');
 		await run('dig(Field, width=6, depth=6, from=Box, toward=north, distance=30) && spawn(Chest, as=FarBox, in=Field) && spawn(Apple, as=Far, in=FarBox)');
 		await run('spawn(Loaf, as=Lying, in=Field)');
-		await run('spawn(Villager, as=Hilde, from=Box, toward=east, distance=2)');
+		await run('spawn(VillagerMan, as=Hilde, from=Box, toward=east, distance=2)');
 		Object.assign(findObject(world, 'Hilde')!.transform.position, { x: 3, z: 4 });
 		world.terrain.loadAll();
 		const bagIn = (from:DemoWorld, id:string):Container => findObject(from, id)!.getComponent(Container)!;
@@ -802,7 +809,7 @@ describe('workshop skills', () => {
 		well.addComponent(Named, { id: 'Well' });
 		well.transform.localPosition = { x: 6, y: 0, z: 6 };
 		world.add(well);
-		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(Villager, as=Hilde, from=Well, toward=east, distance=2, like=Gossip, role=baker)', director.verbs));
+		const made = await director.gamemaster('Gamemaster')!.enact(parseArcText('spawn(VillagerMan, as=Hilde, from=Well, toward=east, distance=2, like=Gossip, role=baker)', director.verbs));
 		assert.equal(made.status, 'ok', String(made.reason));
 		const hilde = director.character('Hilde')!;
 		assert.deepEqual([hilde.persona.identity.role, hilde.persona.identity.traits], ['baker', ['chatty', 'nosy', 'warm']]);
@@ -813,7 +820,7 @@ describe('workshop skills', () => {
 		const { director, world, host } = await workshop();
 		addPlayer(world, 10);
 		const gamemaster = director.gamemaster('Gamemaster')!;
-		await gamemaster.enact(parseArcText('spawn(Campfire, in=Sands) && spawn(Extra, count=6, formation=circle, from=SandsCampfire1, facing=SandsCampfire1)', director.verbs));
+		await gamemaster.enact(parseArcText('spawn(Campfire, in=Sands) && spawn(ExtraMan, count=6, formation=circle, from=SandsCampfire1, facing=SandsCampfire1)', director.verbs));
 		const said = await gamemaster.enact(parseArcText('say("I have placed six people around the campfire.", as=whisper)', director.verbs));
 		assert.equal(said.status, 'ok', showNamingText(said.reason ?? ''));
 		playerSay(host, 'Make 6 chairs');
@@ -821,7 +828,7 @@ describe('workshop skills', () => {
 		assert.deepEqual(host.chat.map((line) => line.speaker), ['Gamemaster', 'Player'], 'the whisper in the chat');
 		assert.equal(host.chat[1]?.to, 'Gamemaster');
 		// Nor does someone who thinks, standing in front, take it; called by name they do.
-		await gamemaster.enact(parseArcText('spawn(Villager, as=Tom, from=Player, toward=north, distance=1)', director.verbs));
+		await gamemaster.enact(parseArcText('spawn(VillagerMan, as=Tom, from=Player, toward=north, distance=1)', director.verbs));
 		playerSay(host, 'Make a house');
 		playerSay(host, '@Tom hello there');
 		await new Promise((done) => setTimeout(done, 0));

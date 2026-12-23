@@ -198,7 +198,7 @@ const HOUSE_AGAINST = 'A house touching a wall goes against=[the wall, a side], 
 
 const WELL = ['Put a well to the east of me.', 'spawn(Well, from=Player, toward=east, distance=4) ; say("There is a well to the east.", to=Player)'];
 const FIRE = ['I\'d like a campfire over to the west.', 'spawn(Campfire, from=Player, toward=west, distance=4) ; say("The campfire is lit.", to=Player)'];
-const SQUAD = ['I want three knights north of me that act as one squad.', 'spawn(Knight, count=3, from=Player, toward=north, distance=4, group=Squad) ; say("Three knights stand north of you, one squad.", to=Player)'];
+const SQUAD = ['I want three knights north of me that act as one squad.', 'spawn(KnightMan, count=3, from=Player, toward=north, distance=4, group=Squad) ; say("Three knights stand north of you, one squad.", to=Player)'];
 const COTTAGE = ['Build me a cottage, north of here.', 'spawn(House, as=Cottage, from=Player, toward=north, distance=5, width=7, depth=6, facing=south) ; say("Your cottage stands to the north.", to=Player)'];
 const WINDOWS = ['Add windows on both sides of the door.', 'spawn(Window, against=[Cottage, east]) && spawn(Window, against=[Cottage, west]) ; say("There are two windows.", to=Player)'];
 const ISLAND = ['Make this an island: the sea on every side.', ['north', 'south', 'east', 'west'].map((side) => `tune(beyond_${side}, to=water)`).join(' ; ')];
@@ -208,7 +208,7 @@ const ISLE = ['Make this a round island with a beach.', [...['north', 'south', '
 const SHORE_WALL = ['Build a stone wall along the north and east shore.', 'spawn(Wall, as=ShoreWall, svg="M 5 4 L 11 4 L 13 6 L 13 11") ; say("The wall runs along the north and east shore.", to=Player)'];
 const CHEST = ['Give me a chest with a loaf of bread in it.', 'spawn(Chest, from=Player, toward=west, distance=3) && spawn(Loaf, in=Chest1) ; say("A chest, with a loaf in it.", to=Player)'];
 const BARRELS = ['Stack some barrels by the well.', 'spawn(Barrel, count=3, by=Well1) ; say("Three barrels by the well.", to=Player)'];
-const HILDE = ['I want a baker called Hilde around here.', 'spawn(Villager, as=Hilde, from=Player, toward=southwest, distance=3, role=baker) ; say("Hilde the baker is here.", to=Player)'];
+const HILDE = ['I want a baker called Hilde around here.', 'spawn(VillagerMan, as=Hilde, from=Player, toward=southwest, distance=3, role=baker) ; say("Hilde the baker is here.", to=Player)'];
 const GROVE = ['Plant some woods to the west.', 'spawn(Woods, as=Grove, from=Player, toward=west, distance=5, width=4, depth=6) ; say("Woods stand to the west.", to=Player)'];
 const CLOSER = ['Move it closer to me.', 'move(Well1, from=Player, toward=east, distance=2) ; say("Closer now.", to=Player)'];
 
@@ -385,7 +385,7 @@ const TASKS = {
 		turns: [FIRE],
 		ask: 'I want a monk praying beside the campfire.',
 		right: (w) => w.people.length === 1 && w.people.every((p) => near(p, w.at('Campfire1'), 4) && /monk/i.test(`${p.id} ${w.role(p.id)}`) && w.shows(p.id, 'pray')),
-		fake: ['spawn(Villager, by=Campfire1, role=monk, arc={ emote(pray) })', 'spawn(Villager, by=Campfire1, role=monk)'],
+		fake: ['spawn(VillagerMan, by=Campfire1, role=monk, arc={ emote(pray) })', 'spawn(VillagerMan, by=Campfire1, role=monk)'],
 	},
 	command: {
 		turns: [WELL, HILDE],
@@ -456,7 +456,7 @@ const TASKS = {
 	town: {
 		ask: 'Build me a town, with people who live and work in it.',
 		right: (w) => w.houses.length >= 4 && w.people.length >= 3 && new Set(w.people.map(({ id }) => w.role(id))).size >= 3,
-		fake: [`${WORKSHOP_SKILLS.town.example}\nspawn(House, as=Cottage, from=Oakham, toward=southwest, distance=12, width=5, depth=5, facing=east)`, 'spawn(House, as=Hut, from=me, toward=north, distance=6, width=5, depth=5) ; spawn(Villager, in=Hut)'],
+		fake: [`${WORKSHOP_SKILLS.town.example}\nspawn(House, as=Cottage, from=Oakham, toward=southwest, distance=12, width=5, depth=5, facing=east)`, 'spawn(House, as=Hut, from=me, toward=north, distance=6, width=5, depth=5) ; spawn(VillagerMan, in=Hut)'],
 	},
 	fortress: {
 		ask: 'Build me a fortress, with guards outside its gate.',
@@ -467,7 +467,7 @@ const TASKS = {
 			const guards = w.people.filter((p) => near(p, gate, 6) && !w.isClosed(p));
 			return walls.length > 0 && w.isClosed({ x: middle[0], z: middle[1] }) && guards.length >= 2;
 		},
-		fake: [WORKSHOP_SKILLS.castle.example, `${WORKSHOP_SKILLS.castle.example.replace(/\n.*as=Sentry.*/, '')}\nspawn(Knight, count=2, in=Bailey)`],
+		fake: [WORKSHOP_SKILLS.castle.example, `${WORKSHOP_SKILLS.castle.example.replace(/\n.*as=Sentry.*/, '')}\nspawn(KnightMan, count=2, in=Bailey)`],
 	},
 	tower: {
 		ask: 'Build a watchtower with an archer on top.',
@@ -482,12 +482,12 @@ const TASKS = {
 	characters: {
 		ask: 'Fill this place with five colorful characters, each with a story of their own.',
 		right: (w) => w.people.length >= 5 && w.people.every(({ id }) => w.isSomeone(id)) && new Set(w.people.map(({ id }) => w.role(id))).size >= 4,
-		fake: [[['Villager', 'Hilde', 'baker'], ['Merchant', 'Pell', 'peddler'], ['Knight', 'Rolf', 'deserter'], ['Witch', 'Morrow', 'herbalist'], ['Rogue', 'Vex', 'pickpocket']].map(([kind, id, role]) => `spawn(${kind}, as=${id}, by=me, role=${role}, backstory="I came here to hide from my brother.")`).join(' ; '), 'spawn(Villager, count=5, by=me)'],
+		fake: [[['VillagerWoman', 'Hilde', 'baker'], ['MerchantMan', 'Pell', 'peddler'], ['KnightMan', 'Rolf', 'deserter'], ['Witch', 'Morrow', 'herbalist'], ['RogueMan', 'Vex', 'pickpocket']].map(([kind, id, role]) => `spawn(${kind}, as=${id}, by=me, role=${role}, backstory="I came here to hide from my brother.")`).join(' ; '), 'spawn(VillagerMan, count=5, by=me)'],
 	},
 	escort: {
 		ask: 'Give me a quest: escort a merchant through a forest, with monsters that attack us on the way.',
 		right: (w) => {
-			const merchant = w.all('Merchant')[0];
+			const merchant = w.all('MerchantMan')[0];
 			const monsters = ['Ghoul', 'Skeleton', 'SkeletonKing'];
 			const woods = w.all('Tree');
 			return !!merchant && woods.length >= 4 && (monsters.some((kind) => w.all(kind).some((m) => woods.some((tree) => near(m, tree, 8)))) || monsters.some((kind) => w.laws.includes(kind)))
@@ -503,7 +503,7 @@ const TASKS = {
 			const clerks = w.people.filter((p) => w.isWoman(p.id) && w.houses.some((h) => isIn(h, p)) && ['say', 'offer', 'tag', 'quest'].every((verb) => w.can(p.id, verb)));
 			return boards.length > 0 && clerks.some((clerk) => w.all('Table').some((table) => near(table, clerk, 3)));
 		},
-		fake: [WORKSHOP_SKILLS.guild.example, WORKSHOP_SKILLS.guild.example.replace('spawn(Receptionist', 'spawn(Villager')],
+		fake: [WORKSHOP_SKILLS.guild.example, WORKSHOP_SKILLS.guild.example.replace('spawn(ReceptionistWoman', 'spawn(VillagerWoman')],
 	},
 	guildWork: {
 		who: 'Lena',
@@ -535,23 +535,23 @@ const TASKS = {
 	squad: {
 		ask: SQUAD[0],
 		right: (w) => w.people.length === 3 && w.people.every((p) => p.id.startsWith('Knight') && w.group(p.id) && w.group(p.id) === w.group(w.people[0].id)),
-		fake: [SQUAD[1], 'spawn(Knight, count=3, from=Player, toward=north, distance=4)'],
+		fake: [SQUAD[1], 'spawn(KnightMan, count=3, from=Player, toward=north, distance=4)'],
 	},
 	join: {
 		turns: [SQUAD],
 		ask: 'Add a scout to the knights\x27 squad.',
-		right: (w) => w.all('Scout').length === 1 && w.group(w.all('Scout')[0].id) === 'Squad',
-		fake: ['spawn(Scout, by=Knight1, group=Squad)', 'spawn(Scout, by=Knight1)'],
+		right: (w) => w.all('ScoutWoman').length === 1 && w.group(w.all('ScoutWoman')[0].id) === 'Squad',
+		fake: ['spawn(ScoutWoman, by=Knight1, group=Squad)', 'spawn(ScoutWoman, by=Knight1)'],
 	},
 	pair: {
 		ask: 'Put two villagers here to chat with each other.',
 		right: (w) => w.people.length === 2 && w.people.every((p) => !w.group(p.id)),
-		fake: ['spawn(Villager, count=2, from=Player, toward=north, distance=3)', 'spawn(Villager, count=2, from=Player, toward=north, distance=3, group=Pair)'],
+		fake: ['spawn(VillagerMan, count=2, from=Player, toward=north, distance=3)', 'spawn(VillagerMan, count=2, from=Player, toward=north, distance=3, group=Pair)'],
 	},
 	fireside: {
 		ask: 'Make a fireplace with 3 people sitting around it.',
 		right: (w) => ['Campfire', 'Brazier'].some((kind) => w.all(kind).some((fire) => w.people.filter((p) => near(p, fire, 4)).length >= 3)),
-		fake: ['spawn(Campfire, as=Fireplace, from=Player, toward=north, distance=4) && spawn(Villager, count=3, formation=circle, from=Fireplace, paces=2)', 'spawn(Campfire, as=Fireplace, from=Player, toward=north, distance=4)'],
+		fake: ['spawn(Campfire, as=Fireplace, from=Player, toward=north, distance=4) && spawn(VillagerMan, count=3, formation=circle, from=Fireplace, paces=2)', 'spawn(Campfire, as=Fireplace, from=Player, toward=north, distance=4)'],
 	},
 	sword: {
 		ask: 'Put a sword in a stone, right in front of me.',
@@ -581,7 +581,7 @@ const TASKS = {
 	},
 	escortWoods: {
 		ask: 'Give me a quest to escort a merchant through the woods.',
-		right: (w) => w.all('Merchant').length > 0 && (w.all('Tree').length >= 4 || w.count('forest') > 0)
+		right: (w) => w.all('MerchantMan').length > 0 && (w.all('Tree').length >= 4 || w.count('forest') > 0)
 			&& w.quests.some((q) => q.holders.includes('Player') && !!q.giver && stepsOf(q.arc).some((s) => s.verb === 'step') && stepsOf(q.arc).some((s) => s.verb === 'ending')),
 		fake: [[WORKSHOP_SKILLS.quest.example, WORKSHOP_SKILLS.quest.example.slice(WORKSHOP_SKILLS.quest.example.indexOf('quest('))], WORKSHOP_SKILLS.quest.example.slice(0, WORKSHOP_SKILLS.quest.example.indexOf('quest('))],
 	},
@@ -598,12 +598,12 @@ const TASKS = {
 					&& stepsOf(q.arc).some((s) => s.verb === 'starting' && s.args.when === undefined
 						&& stepsOf(s.args.arc).some((t) => t.verb === 'transfer' && t.args.from === 'me' && t.args.to === p.id && (t.args.give?.gold ?? 0) > 0 && t.args.give.gold <= w.gold('Player'))
 						&& stepsOf(s.args.arc).some((t) => t.verb === 'command')))),
-		fake: ['spawn(Meadow, from=Sands, width=16, depth=16)\ntune(beyond_north, to=forest)\ntune(beyond_south, to=forest)\ntune(beyond_east, to=forest)\ntune(beyond_west, to=forest)\n' + WORKSHOP_SKILLS.hireling.example, 'spawn(Meadow, from=Sands, width=16, depth=16)\nspawn(Villager, as=Bram, from=me, toward=north, distance=3, role=woodcutter)\nsay("Pay Bram 80 gold.", to=Player)'],
+		fake: ['spawn(Meadow, from=Sands, width=16, depth=16)\ntune(beyond_north, to=forest)\ntune(beyond_south, to=forest)\ntune(beyond_east, to=forest)\ntune(beyond_west, to=forest)\n' + WORKSHOP_SKILLS.hireling.example, 'spawn(Meadow, from=Sands, width=16, depth=16)\nspawn(VillagerMan, as=Bram, from=me, toward=north, distance=3, role=woodcutter)\nsay("Pay Bram 80 gold.", to=Player)'],
 	},
 	staff: {
 		ask: 'Leave a cursed staff lying around here for someone to find.',
 		right: (w) => w.all('ShamanStaff').length === 1 && w.people.length === 0,
-		fake: ['spawn(ShamanStaff, as=CursedStaff, from=me, toward=northeast, distance=5)', 'spawn(Shaman, from=me, toward=northeast, distance=5)'],
+		fake: ['spawn(ShamanStaff, as=CursedStaff, from=me, toward=northeast, distance=5)', 'spawn(ShamanWoman, from=me, toward=northeast, distance=5)'],
 	},
 };
 

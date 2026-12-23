@@ -9,10 +9,12 @@ const MODELS_URL = '/models/';
  * and jump for joy, and whether it is a beast: posed from code by a component of its own instead of the shared clips,
  * never the player's, with no pockets, purse or pack, and a collider of its own size (meters across, up and along). Its
  * `dyeable` parts are what a character's `dye` may color, and its `lips` where a cup is lifted to (meters ahead and up of
- * its head's joint, the head held as at rest) on a face lower or higher than most (`Drink`).
+ * its head's joint, the head held as at rest) on a face lower or higher than most (`Drink`). Its `look` is how it looks in
+ * a few words (a man or a woman, about how old, hair, clothes), so what a gamemaster writes of one in it fits.
  */
 export interface CharacterModelDef {
 	height:number;
+	look?:string;
 	feminine?:boolean;
 	beast?:{ collider:{ x:number; y:number; z:number } };
 	dyeable?:{ [part:string]:DyeablePart };
@@ -32,20 +34,20 @@ export interface DyeablePart {
 /** Every 3D character, by mesh ID (the GLB's name). */
 export const CHARACTER_MODELS:{ [id:string]:CharacterModelDef } = {
 	Hero: { height: 1.7 },
-	KnightMale: { height: 1.8, lips: { ahead: 0.108, up: -0.035 } },
-	KnightFemale: { height: 1.72, feminine: true, dyeable: { armor: { from: 0x8a8494, threshold: 0.06 } } },
-	Rogue: { height: 1.72 },
-	Scout: { height: 1.6, feminine: true },
-	Sorceress: { height: 1.7, feminine: true },
-	Witch: { height: 1.9, feminine: true },
-	Shaman: { height: 1.8, feminine: true },
-	Robe: { height: 1.75, dyeable: { robe: { from: 0x2e1a62, threshold: 0.1 } } },
-	Merchant: { height: 1.7 },
-	Blacksmith: { height: 1.75 },
+	KnightMale: { height: 1.8, look: 'a young man with short dark hair, in dark plate armor and a cloak', lips: { ahead: 0.108, up: -0.035 } },
+	KnightFemale: { height: 1.72, look: 'a young woman with a blond ponytail, in white plate armor', feminine: true, dyeable: { armor: { from: 0x8a8494, threshold: 0.06 } } },
+	Rogue: { height: 1.72, look: 'a young man with slicked dark hair, in a dark hooded tunic, a dagger on each hip' },
+	Scout: { height: 1.6, look: 'a young woman with short red hair, in a short teal tunic', feminine: true },
+	Sorceress: { height: 1.7, look: 'a young woman with red skin and long dark hair, in gold beads and loose purple trousers', feminine: true },
+	Witch: { height: 1.9, look: 'a young woman with a long dark braid and a wide black hat, in dark armor over a long gown', feminine: true },
+	Shaman: { height: 1.8, look: 'a young woman with white braids, face paint and a feathered headdress, in red patterned cloth', feminine: true },
+	Robe: { height: 1.75, look: 'a man in a purple hooded robe, his face hidden in shadow but for glowing eyes', dyeable: { robe: { from: 0x2e1a62, threshold: 0.1 } } },
+	Merchant: { height: 1.7, look: 'a man with a red beard and a flat cap, in a red vest over a white shirt' },
+	Blacksmith: { height: 1.75, look: 'a young man with a short beard and tousled brown hair, in a leather apron' },
 	// The shirt's cream is in the whites of the eyes too: the head is above its band.
-	VillagerMale: { height: 1.75, dyeable: { shirt: { from: 0xd6a67c, threshold: 0.075, band: [0.38, 0.8] } } },
+	VillagerMale: { height: 1.75, look: 'a young man with a short beard and a straw hat, in a white shirt', dyeable: { shirt: { from: 0xd6a67c, threshold: 0.075, band: [0.38, 0.8] } } },
 	// Her skin, hair and hat are of the skirt's browns: only what she wears from the waist to the hem is dyed.
-	VillagerFemale: { height: 1.7, feminine: true, dyeable: { skirt: { from: 0x72220e, threshold: 0.045, band: [0.175, 0.6] } } },
+	VillagerFemale: { height: 1.7, look: 'a young woman with a braid and a straw hat, in an apron over a long red skirt', feminine: true, dyeable: { skirt: { from: 0x72220e, threshold: 0.045, band: [0.175, 0.6] } } },
 	Ghoul: { height: 1.75 },
 	SkeletonWarrior: { height: 1.75 },
 	SkeletonArcher: { height: 1.7 },

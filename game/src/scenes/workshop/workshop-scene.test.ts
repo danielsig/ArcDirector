@@ -73,7 +73,7 @@ async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>
 	return { world, host, director, play, run, at, hp, asked };
 }
 
-const LAID_OUT = 'spawn(Villager, as=Pell, from=Player, toward=east, distance=3)';
+const LAID_OUT = 'spawn(VillagerMan, as=Pell, from=Player, toward=east, distance=3)';
 
 describe('the workshop', () => {
 	after(() => Reflect.deleteProperty(globalThis, 'window'));
@@ -119,7 +119,7 @@ describe('the workshop', () => {
 
 	it('lets the player as a camera pay someone far off from its purse, where it stands, but make no gesture', async () => {
 		const { host, run, director, world, play, at } = await workshop();
-		assert.equal(await run('spawn(Villager, as=Pell, from=Player, toward=east, distance=12)'), 'ok');
+		assert.equal(await run('spawn(VillagerMan, as=Pell, from=Player, toward=east, distance=12)'), 'ok');
 		const player = world.findByID('Player')!;
 		const from = { x: at('Player').x, z: at('Player').z };
 		playerSlash(host, parseSlash('/give 5 gold Pell')!);
@@ -150,7 +150,7 @@ describe('the workshop', () => {
 
 	it('has the gamemaster see trees once it asks after them, which no one else notices without the tool for one', async () => {
 		const { run, play, director } = await workshop();
-		assert.equal(await run(`${LAID_OUT} ; spawn(Villager, as=Bram, from=Player, toward=west, distance=3, carrying={"axe":1}) ; spawn(Tree, as=Oak1, from=Player, toward=north, distance=3) ; spawn(Pillar, as=Column1, from=Player, toward=east, distance=3)`), 'ok');
+		assert.equal(await run(`${LAID_OUT} ; spawn(VillagerMan, as=Bram, from=Player, toward=west, distance=3, carrying={"axe":1}) ; spawn(Tree, as=Oak1, from=Player, toward=north, distance=3) ; spawn(Pillar, as=Column1, from=Player, toward=east, distance=3)`), 'ok');
 		await play(0.2);
 		const sight = (id:string):string => String(director.senses.all.sight(director.bodyOf(id), (director.character(id) ?? director.gamemaster(id))!.mind!));
 		assert.match(sight('Gamemaster'), /^Hidden from you: .*Tree/m);
@@ -184,7 +184,7 @@ describe('the workshop', () => {
 
 	it('has monsters go for whoever comes near and is none, never the camera, and people leave each other be', async () => {
 		const { run, play, hp, director } = await workshop();
-		assert.equal(await run(`${LAID_OUT} ; spawn(Ghoul, from=Pell, toward=north, distance=4) ; spawn(Knight, as=Rolf, from=Player, toward=south, distance=3) ; spawn(Rogue, as=Vex, by=Rolf)`), 'ok');
+		assert.equal(await run(`${LAID_OUT} ; spawn(Ghoul, from=Pell, toward=north, distance=4) ; spawn(KnightMan, as=Rolf, from=Player, toward=south, distance=3) ; spawn(RogueMan, as=Vex, by=Rolf)`), 'ok');
 		const was = ['Pell', 'Player'].map(hp);
 		await play(8);
 		assert.ok(hp('Pell') < was[0]!, 'the ghoul hits Pell');
@@ -200,7 +200,7 @@ describe('the workshop', () => {
 
 	it('keeps a quest the player is given: its steps on the goal track, and its ending pays', async () => {
 		const { host, run, play, director, world } = await workshop();
-		assert.equal(await run(`spawn(Merchant, as=Pell, from=Player, toward=east, distance=2, carrying={"gold":50}) ; spawn(Well, as=Goal, from=Player, toward=east, distance=6) ; quest(Escort, for=Player, giver=Pell, text="Bring Pell to the Goal") {
+		assert.equal(await run(`spawn(MerchantMan, as=Pell, from=Player, toward=east, distance=2, carrying={"gold":50}) ; spawn(Well, as=Goal, from=Player, toward=east, distance=6) ; quest(Escort, for=Player, giver=Pell, text="Bring Pell to the Goal") {
 	step("Set out with Pell", until=distance(Pell, Goal) < 4)
 	ending(done, when=isNear(Pell, Goal, 2)) {
 		transfer(from=Pell, to=Player, give={"gold":20})
@@ -231,7 +231,7 @@ describe('the workshop', () => {
 	it('puts a guard outside a gate\'s front, no one on a wall, and a sword in the middle of a stone', async () => {
 		const { run, at, director, world } = await workshop();
 		assert.equal(await run('spawn(Wall, as=Ring, through=["Player.north4_west4", "Player.north4_east4", "Player.south4_east4", "Player.south4_west4", "Player.north4_west4"]) ; spawn(Gate, as=SouthGate, against=[Ring, south]) ; spawn(Gate, as=EastGate, against=[Ring, east])'), 'ok');
-		assert.equal(await run('spawn(Knight, as=Sentry, against=[SouthGate, front]) ; spawn(Knight, as=Warden, against=[EastGate, front])'), 'ok');
+		assert.equal(await run('spawn(KnightMan, as=Sentry, against=[SouthGate, front]) ; spawn(KnightMan, as=Warden, against=[EastGate, front])'), 'ok');
 		// Its way through is kept clear, so a guard put before it stands to one side of the opening.
 		assert.ok(at('Sentry').z > at('SouthGate').z + 0.5 && Math.abs(at('Sentry').x - at('SouthGate').x) <= 1.5, 'south of the south gate, beside its way through');
 		assert.ok(at('Warden').x > at('EastGate').x + 0.5, 'east of the east gate');
@@ -244,8 +244,8 @@ describe('the workshop', () => {
 		assert.equal(gate.open, true);
 		assert.equal(await run('close(SouthGate)'), 'ok');
 		assert.equal(gate.open, false);
-		assert.equal(await run('spawn(Wall, as=Edge, through=["Player.north9_west3", "Player.north9_east3"]) ; spawn(Gate, as=WoodGate, against=[Edge, front], facing=north) ; spawn(Knight, as=Ranger, from=WoodGate, toward=north, distance=2)'), 'ok');
-		assert.match(await run('spawn(Scout, as=Archer, on=Ring)'), /no one stands on a wall: against=\[Ring, side\]/);
+		assert.equal(await run('spawn(Wall, as=Edge, through=["Player.north9_west3", "Player.north9_east3"]) ; spawn(Gate, as=WoodGate, against=[Edge, front], facing=north) ; spawn(KnightMan, as=Ranger, from=WoodGate, toward=north, distance=2)'), 'ok');
+		assert.match(await run('spawn(ScoutWoman, as=Archer, on=Ring)'), /no one stands on a wall: against=\[Ring, side\]/);
 		// Against a side of a wall that turns, it touches the stretch facing that way (here the arm running south), not an end.
 		const me = at('Player');
 		assert.equal(await run('spawn(Wall, as=Bend, through=["Player.south7_east7", "Player.south7_east13", "Player.south14_east13"]) ; spawn(House, as=Lean, width=4, depth=3, against=[Bend, west])'), 'ok');
@@ -410,7 +410,7 @@ describe('the workshop', () => {
 		assert.equal(await run('spawn(Chest, as=Box, from=Player, toward=south, distance=3) ; move(Box, against=[Hall, east])'), 'ok');
 		const hall = findObject(world, 'Hall')!.getComponent(Interior)!.bounds;
 		assert.ok(at('Box').x < hall.maxX && at('Box').x > hall.maxX - 1.5 && at('Box').z > hall.minZ && at('Box').z < hall.maxZ, 'inside, by its east wall');
-		assert.equal(await run('spawn(Villager, as=Reader, against=[Board, front])'), 'ok');
+		assert.equal(await run('spawn(VillagerMan, as=Reader, against=[Board, front])'), 'ok');
 		assert.ok(at('Reader').z > at('Board').z + 0.3, 'its front is in the room');
 		assert.equal(await run('spawn(Chair, as=Seat, from=Player, toward=east, distance=2, facing=north)'), 'ok');
 		assert.ok(yawToForward(findObject(world, 'Seat')!.transform.yaw).z > 0.9, 'its back is to the south');
@@ -420,9 +420,9 @@ describe('the workshop', () => {
 		director.dispose();
 	});
 
-	it('gives a person the body of the gender asked for, and a receptionist a woman\'s, with what she is to do', async () => {
+	it('gives each person the body its kind\'s name says, a man\'s or a woman\'s, and a receptionist what she is to do', async () => {
 		const { run, director, world } = await workshop();
-		assert.equal(await run('spawn(Knight, as=Ada, from=Player, toward=east, distance=2, gender=female) ; spawn(Knight, as=Bo, from=Player, toward=west, distance=2, gender=male) ; spawn(Receptionist, as=Lena, from=Player, toward=south, distance=2)'), 'ok');
+		assert.equal(await run('spawn(KnightWoman, as=Ada, from=Player, toward=east, distance=2) ; spawn(KnightMan, as=Bo, from=Player, toward=west, distance=2) ; spawn(ReceptionistWoman, as=Lena, from=Player, toward=south, distance=2)'), 'ok');
 		assert.deepEqual(['Ada', 'Bo', 'Lena'].map((id) => findObject(world, id)!.getComponent(DemoMeshRenderer)?.meshID), ['KnightFemale', 'KnightMale', 'VillagerFemale']);
 		const lena = director.character('Lena')!;
 		assert.deepEqual(['say', 'offer', 'tag', 'quest', 'use', 'go_to'].filter((verb) => !lena.activeVerbs().has(verb)), []);
@@ -433,7 +433,7 @@ describe('the workshop', () => {
 
 	it('has a monster leave what it drops where it falls', async () => {
 		const { run, play, at, director, world } = await workshop();
-		assert.equal(await run('spawn(Skeleton, as=Bones, from=Player, toward=east, distance=4) ; spawn(Knight, as=Rolf, from=Bones, toward=south, distance=3)'), 'ok');
+		assert.equal(await run('spawn(Skeleton, as=Bones, from=Player, toward=east, distance=4) ; spawn(KnightMan, as=Rolf, from=Bones, toward=south, distance=3)'), 'ok');
 		assert.equal(await run('command(Rolf) { loop { attack(Bones) } }'), 'ok');
 		await play(40);
 		const shard = world.objects.find((go) => go.getComponent(Item)?.defID === 'bone_shard');
@@ -552,7 +552,7 @@ describe('the workshop', () => {
 	});
 	it('has a person get into a cart and out, sleep in a bed for as long as asked, and a gamemaster put someone in a locked cart and take them out', async () => {
 		const { run, director, world, play } = await workshop();
-		assert.equal(await run('spawn(Cart, as=Wagon, from=Player, toward=east, distance=4) ; spawn(Bed, as=Cot, from=Player, toward=south, distance=4) ; spawn(Villager, as=Pell, from=Player, toward=west, distance=3)'), 'ok');
+		assert.equal(await run('spawn(Cart, as=Wagon, from=Player, toward=east, distance=4) ; spawn(Bed, as=Cot, from=Player, toward=south, distance=4) ; spawn(VillagerMan, as=Pell, from=Player, toward=west, distance=3)'), 'ok');
 		await play(1);
 		const pell = director.character('Pell')!;
 		const holder = ():string | undefined => director.world!.transfers!.getHolder!('Pell');
@@ -581,7 +581,7 @@ describe('the workshop', () => {
 	});
 	it('reads in a watch who is in a cart, held by it, and who is in a house, within its walls', async () => {
 		const { run, director, play } = await workshop();
-		assert.equal(await run('spawn(Cart, as=Wagon, from=Player, toward=east, distance=4) ; spawn(House, as=Cottage, from=Player, toward=north, distance=6, width=6, depth=5, facing=south) ; spawn(Villager, as=Pell, from=Player, toward=west, distance=3)'), 'ok');
+		assert.equal(await run('spawn(Cart, as=Wagon, from=Player, toward=east, distance=4) ; spawn(House, as=Cottage, from=Player, toward=north, distance=6, width=6, depth=5, facing=south) ; spawn(VillagerMan, as=Pell, from=Player, toward=west, distance=3)'), 'ok');
 		await play(1);
 		const asked = ():boolean[] => ['me is inside Wagon', 'isInside(me, Cottage)'].map((watch) => director.isMet('Pell', watch));
 		assert.deepEqual(asked(), [false, false]);

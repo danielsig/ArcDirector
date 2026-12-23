@@ -237,7 +237,7 @@ class Reader {
 		return { verb: name, args };
 	}
 
-	/** `choose("goal") { name: step … }`, or the old `choose("goal", name=arc, arc, …)`. Unnamed choices are named after their first verb. */
+	/** `choose("goal") { name: step … }`, or inline, `choose("goal", name=arc, arc, …)`. Unnamed choices are named after their first verb. */
 	private choose(written:readonly Arg[], body:Syntax | undefined, verbs:VerbRegistry):Step {
 		let goal:string | undefined;
 		const rows:{ name?:string; arc:Arc }[] = [];

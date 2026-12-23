@@ -1,6 +1,7 @@
 import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord, type XZ } from '@arc-director/kindling';
 import { Border, Formation, PlacePart, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, showNamingText, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type StandingGround, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NameOf, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { clamp, isEqual, mapValues, minBy, range, toMap, uniqBy } from 'arc-director/utils';
+import { characterModel } from '../render/character-models';
 import { heldMesh } from '../characters/HeldProps';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
 import { BODY_SLOTS, BoxCollider, HumanBody, idOf, Named } from '../engine/components';
@@ -68,7 +69,8 @@ interface DemoKind extends ThingKind {
 
 /** A kind of character: its body is one of `models` (a 3D character's mesh ID), carrying `equip`; the rest is the library's. */
 interface PersonKind extends CharacterKind<GameObject> {
-	models:readonly string[];
+	/** Its body, by mesh ID. */
+	model:string;
 	equip?:readonly string[];
 	hp?:number;
 	/** What it leaves where it falls, by item def. */
@@ -90,10 +92,6 @@ const RECEPTIONIST:Partial<PersonKind> = {
 	].join(' ') }],
 };
 
-/** The two bodies of a kind, in the order of its `models`. */
-const GENDERS = ['male', 'female'];
-const GENDER = { gender: { kind: 'string?', names: GENDERS } } as const;
-
 /** What a person's spawn may say of them. */
 const PERSON_PARTS = [PersonaPart.Role, PersonaPart.Traits, PersonaPart.Backstory, PersonaPart.Carrying];
 
@@ -107,38 +105,49 @@ const monster = (hp:number, drop:string, equip:readonly string[] = []):Partial<P
 /** A pace between people, so several put by one spot stand apart. */
 const APART = { character: 1 };
 
-/** People a gamemaster can put in the world, each thinking for itself. */
+/**
+ * People a gamemaster can put in the world, each thinking for itself: by name, the role it is given, its body and what it
+ * does. Its name says a man or a woman wherever its role does not, and its help starts with how its body looks
+ * (`CharacterModelDef.look`), so what a gamemaster writes of it (a backstory, an age) fits what is seen.
+ */
 const PERSON_KINDS:{ readonly [kind:string]:PersonKind } = Object.fromEntries(([
-	['Villager', 'a man or woman of the village', ['VillagerMale', 'VillagerFemale']],
-	['Knight', 'a knight in armor, with a sword', ['KnightMale', 'KnightFemale'], fighter('Knight', 20, SWORD)],
-	['Merchant', 'a trader', ['Merchant']],
-	['Blacksmith', 'works iron at a forge', ['Blacksmith']],
-	['Receptionist', 'a woman at a guild counter: registers members, posts quests on its board for a fee, buys what monsters drop', ['VillagerFemale'], RECEPTIONIST],
-	['Scout', 'quick and light, with a bow', ['Scout'], fighter('Archer', 12, BOW)],
-	['Rogue', 'a thief or a spy', ['Rogue'], fighter('Blade', 14)],
-	['Mage', 'a robed spellcaster with a staff', ['Robe', 'Sorceress'], fighter('Healer', 12, ['shaman_staff'])],
-	['Witch', 'a witch of the woods', ['Witch'], fighter('Witch', 12)],
-	['Shaman', 'a healer and seer', ['Shaman'], fighter('Healer', 12, ['shaman_staff'])],
-	['Skeleton', 'a monster: a risen dead warrior; it attacks whoever comes near', ['SkeletonWarrior'], monster(8, 'bone_shard', SWORD)],
-	['Ghoul', 'a monster: a hungry dead thing; it attacks whoever comes near', ['Ghoul'], monster(14, 'ghoul_claw')],
-	['SkeletonKing', 'a monster: the dead king, far stronger than the rest; it attacks whoever comes near', ['SkeletonKing'], monster(36, 'grave_crown', SWORD)],
-] as [name:string, help:string, models:string[], fights?:Partial<PersonKind>][]).map(([name, help, models, fights]):[string, PersonKind] => [name, {
+	['VillagerMan', 'villager', 'VillagerMale', 'lives in the village'],
+	['VillagerWoman', 'villager', 'VillagerFemale', 'lives in the village'],
+	['KnightMan', 'knight', 'KnightMale', 'a knight with a sword', fighter('Knight', 20, SWORD)],
+	['KnightWoman', 'knight', 'KnightFemale', 'a knight with a sword', fighter('Knight', 20, SWORD)],
+	['MerchantMan', 'merchant', 'Merchant', 'a trader'],
+	['BlacksmithMan', 'blacksmith', 'Blacksmith', 'works iron at a forge'],
+	['ReceptionistWoman', 'receptionist', 'VillagerFemale', 'keeps a guild counter: registers members, posts quests on its board for a fee, buys what monsters drop', RECEPTIONIST],
+	['ScoutWoman', 'scout', 'Scout', 'quick and light, with a bow', fighter('Archer', 12, BOW)],
+	['RogueMan', 'rogue', 'Rogue', 'a thief or a spy', fighter('Blade', 14)],
+	['MageMan', 'mage', 'Robe', 'a spellcaster with a staff', fighter('Healer', 12, ['shaman_staff'])],
+	['MageWoman', 'mage', 'Sorceress', 'a spellcaster with a staff', fighter('Healer', 12, ['shaman_staff'])],
+	['Witch', 'witch', 'Witch', 'a witch of the woods', fighter('Witch', 12)],
+	['ShamanWoman', 'shaman', 'Shaman', 'a healer and seer', fighter('Healer', 12, ['shaman_staff'])],
+	['Skeleton', 'skeleton', 'SkeletonWarrior', 'a monster: a risen dead warrior; it attacks whoever comes near', monster(8, 'bone_shard', SWORD)],
+	['Ghoul', 'ghoul', 'Ghoul', 'a monster: a hungry dead thing; it attacks whoever comes near', monster(14, 'ghoul_claw')],
+	['SkeletonKing', 'skeleton king', 'SkeletonKing', 'a monster: the dead king, far stronger than the rest; it attacks whoever comes near', monster(36, 'grave_crown', SWORD)],
+] as [name:string, role:string, model:string, does:string, fights?:Partial<PersonKind>][]).map(([name, role, model, does, fights]):[string, PersonKind] => [name, {
 	type: 'character',
 	mind: {},
-	identity: { role: name.toLowerCase() },
+	identity: { role },
 	varies: PERSON_PARTS,
-	help,
-	models,
+	help: lookedAs(model, does),
+	model,
 	hp: 8,
 	repels: APART,
-	// A man's body, then a woman's.
-	...models.length === 2 ? { params: GENDER } : {},
 	...fights,
-}]).concat([[
+}]).concat(([['ExtraMan', 'VillagerMale'], ['ExtraWoman', 'VillagerFemale']] as [name:string, model:string][]).map(([name, model]):[string, PersonKind] => [
 	// No mind.
-	'Extra',
-	{ type: 'character', identity: { role: 'extra' }, varies: [PersonaPart.Role], help: 'a person with no mind of its own, who stands where it is put', models: ['VillagerMale', 'VillagerFemale'], params: GENDER, repels: APART },
-]]));
+	name,
+	{ type: 'character', identity: { role: 'extra' }, varies: [PersonaPart.Role], help: lookedAs(model, 'no mind of its own: stands where it is put'), model, repels: APART },
+])));
+
+/** A person kind's help: how its body looks, then what it does. */
+function lookedAs(model:string, does:string):string {
+	const look = characterModel(model)?.look;
+	return look ? `${look}; ${does}` : does;
+}
 
 /** How far round it a gate clears the woods (cells). */
 const GATE_CLEAR = 4;
@@ -784,10 +793,10 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 		} };
 	}
 
-	/** A character's body called `id` at `at`, one of `kind`'s models picked by `seed`; the library adds the character. */
-	private spawnPerson(kind:PersonKind, id:string, at:Pose, seed:number, gender?:StepArg):Made {
+	/** A character's body of `kind` called `id` at `at`; the library adds the character. */
+	private spawnPerson(kind:PersonKind, id:string, at:Pose):Made {
 		const world = this._host.world;
-		const go = spawnNPC(world, { id, meshID: kind.models[gender === undefined ? seed % kind.models.length : GENDERS.indexOf(String(gender))] ?? kind.models[0]!, cell: [0, 0], equip: kind.equip && [...kind.equip], hp: kind.hp, evasive: !kind.tags?.includes('Monster'), drops: kind.drops && [...kind.drops] });
+		const go = spawnNPC(world, { id, meshID: kind.model, cell: [0, 0], equip: kind.equip && [...kind.equip], hp: kind.hp, evasive: !kind.tags?.includes('Monster'), drops: kind.drops && [...kind.drops] });
 		const [x, z] = at.point;
 		Object.assign(go.transform.position, { x, y: (world.terrain.tileAtWorld(x, z)?.height ?? 0) * TILE_HEIGHT, z });
 		if (at.facing) {
@@ -1386,7 +1395,7 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 		const world = this._host.world;
 		const person = PERSON_KINDS[kind];
 		if (person) {
-			return this.spawnPerson(person, id, at, seed, params.gender);
+			return this.spawnPerson(person, id, at);
 		}
 		const { def, isItem, prop, isInChunk, land, build, line } = this._kinds[kind]!;
 		if (build) {
