@@ -42,7 +42,6 @@ export function spawnScene(world:DemoWorld, scene:Scene, camera = scene.camera):
 	for (const thing of THINGS) {
 		Object.entries(thing.meshes ?? {}).forEach(([id, make]) => register(id, make));
 	}
-	world.lightLevel = scene.lightLevel ?? 1;
 	const decoded = scene.chunks.map(decodeGlyphChunk);
 	decoded.forEach((d) => world.terrain.register(d.chunk));
 	const startDecoded = decoded.find((d) => d.playerStart) ?? decoded[0];

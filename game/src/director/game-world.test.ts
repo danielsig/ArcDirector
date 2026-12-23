@@ -30,12 +30,12 @@ function body(world:DemoWorld, id:string, x:number):GameObject {
 	return go;
 }
 
-test('a marketplace thief steals what it sees in reach on someone, by the library\'s default alone', async () => {
+test('a thief steals what it sees in reach on someone, by the library\'s default alone', async () => {
 	const world = new DemoWorld();
 	const thief = body(world, 'Thief', 0);
 	const bram = body(world, 'Bram', 1);
 	assert.equal(tryInsert(bram, instantiateDef(getDef('apple'))), true);
-	const host = { world, hooks: { allowTheft: false } } as unknown as GameHost;
+	const host = { world, hooks: {} } as unknown as GameHost;
 	const geography = gameWorld(host);
 	assert.equal(geography.transfers!.canPickUp!(thief, 'Apple', bram), undefined, 'no rule of the game\'s on picking pockets');
 	const director = new ArcDirector<GameObject>()

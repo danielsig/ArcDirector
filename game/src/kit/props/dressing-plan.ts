@@ -316,7 +316,7 @@ export function propKey(spot:Pick<DressingProp, 'prop' | 'x' | 'z'>):string {
 }
 
 /**
- * The dressing a map draws itself: the goods around each marketplace stall, the props it places with a prop glyph,
+ * The dressing a map draws itself: the goods around each stall, the props it places with a prop glyph,
  * and the curtains at each window. What a bare house is furnished with is `roomProps` (`furnishings.ts`).
  */
 export function planProps(terrain:GlyphTerrain):DressingProp[] {

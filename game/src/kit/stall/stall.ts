@@ -55,29 +55,22 @@ const STALL_ROOFS = {
 type StallRoofName = keyof typeof STALL_ROOFS;
 
 /**
- * A stall's look, by its def: its awning when its legend names none (a stall of the market's, which sells anything,
- * has none of its own), its roof (a lean-to when unset), and `bench` a bench before the counter that customers sit on
- * (restaurant stalls).
+ * A stall's look, by its def: its roof (a lean-to when unset), and `bench` a bench before the counter that customers
+ * sit on (restaurant stalls). Its awning is its legend's.
  */
-type StallStyle = { awning?:AwningName; roof?:StallRoofName; bench?:boolean; shelf?:boolean };
+type StallStyle = { roof?:StallRoofName; bench?:boolean };
 
 const STALL_STYLES:{ [name:string]:StallStyle } = {
-	stall_baker: { awning: 'bakery' },
-	stall_weaver: { awning: 'weaver' },
-	stall_potter: { awning: 'potter' },
-	stall_cutler: { awning: 'cutler' },
-	stall_sushi: { awning: 'sushi', bench: true },
 	stall_market: { roof: 'ridge' },
 	stall_market_bench: { roof: 'ridge', bench: true },
 };
 
-/** A stall's awning: its legend's, else its def's. */
+/** A stall's awning: its legend's. */
 export function stallAwning(legend:{ def:string; awning?:AwningName; name?:string }):AwningName {
-	const awning = legend.awning ?? STALL_STYLES[legend.def]?.awning;
-	if (!awning) {
-		throw new Error(`stall ${legend.name ?? legend.def}: its legend names no awning, and ${legend.def} has none`);
+	if (!legend.awning) {
+		throw new Error(`stall ${legend.name ?? legend.def}: its legend names no awning`);
 	}
-	return awning;
+	return legend.awning;
 }
 
 /** Whether a legend's `def` is a stall (not a shop counter). */
@@ -90,8 +83,6 @@ const roofOf = (style:StallStyle):StallRoof => STALL_ROOFS[style.roof ?? 'leanTo
 type CounterStyle = { wood:number; shelf?:boolean };
 
 const COUNTER_STYLES:{ [name:string]:CounterStyle } = {
-	counter_apothecary: { wood: 0x3e2a1e, shelf: true },
-	counter_toys: { wood: 0xc49a5a, shelf: true },
 	counter_bar: { wood: 0x4a2e1a, shelf: true },
 };
 
@@ -241,7 +232,7 @@ function buntingMeshes(r:StallRoof, look:AwningName):THREE.Mesh[] {
 }
 
 /**
- * Marketplace stall facing +Z (the customer): a plank counter, corner posts, a scalloped awning painted as `look` on
+ * A market stall facing +Z (its customers): a plank counter, corner posts, a scalloped awning painted as `look` on
  * its roof's frame with its bunting under the front eave, a `banner` down its counter's front if it has one, and its
  * own stock on the counter.
  */
@@ -264,9 +255,6 @@ function createStallMesh(style:StallStyle, look:AwningName, wares:readonly strin
 		style.bench // A bench for customers
 			? { geo: box(benchW, 0.04, BENCH_DEPTH), y: 0.4, z: cz + BENCH_OUT }
 			: { geo: box(r.w, 0.8, 0.05), y: 0.4, z: cz + STALL_D * 0.5 },
-		...style.shelf // A shelf behind the counter
-			? [ { geo: box(r.w + 0.05, 0.04, 0.2), y: 0.6, z: cz - STALL_D * 0.5 - 0.1 } ]
-			: [],
 	], boards);
 	const px = hw + 0.06;
 	const { from, to } = roofEnds(r);
@@ -408,7 +396,6 @@ interface StallFrame {
 /** How the post of def `def` stands, `width` m wide when it is a counter along a row of cells. */
 function stallFrame(def:string, width:number):StallFrame {
 	const counter = COUNTER_STYLES[def];
-	const style = counter ?? STALL_STYLES[def]!;
 	// Only a stall seats customers; a shop counter has no bench, and stands where a lean-to's counter does.
 	const benched = !counter && !!STALL_STYLES[def]!.bench;
 	const frame = counter ? STALL_ROOFS.leanTo : roofOf(STALL_STYLES[def]!);
@@ -423,7 +410,7 @@ function stallFrame(def:string, width:number):StallFrame {
 		// Overhanging the counter, which customers lean on.
 		top: depth + 0.04 * STALL_SCALE,
 		height: COUNTER_H * STALL_SCALE,
-		back: middle - depth / 2 - (style.shelf ? 0.15 : 0),
+		back: middle - depth / 2 - (counter?.shelf ? 0.15 : 0),
 		front: benched ? benchZ + (BENCH_DEPTH / 2) * STALL_SCALE : middle + depth / 2,
 		// Customers sit on it side by side, facing the counter: as many as its width fits.
 		bench: benched ? { z: benchZ, width: seat, places: Math.floor(seat / PLACE_WIDTH) } : undefined,

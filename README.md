@@ -11,16 +11,15 @@ No behavior trees. No dialogue scripts. No cloud bill. Just a local model and a 
 
 ## See it running: **[▶ Play the demo](https://arcdirector.com)**
 
-No install, no account, no server. The NPCs think inside your browser, on your own GPU. Drop into a 5v5 battle, a busy marketplace or a dungeon crawl, and watch the characters make their own plans.
+No install, no account, no server. The NPCs think inside your browser, on your own GPU. Drop into a 5v5 battle, a river town or a dungeon crawl, and watch the characters make their own plans.
 
-### Four scenes to prove it
+### Three scenes to prove it
 
 Every screenshot below is a live session: no scripted moves, nothing staged. Each NPC is steered by a local LLM through ArcDirector, inside the example game that ships in this repo.
 
 | Scene | | |
 | ----- | - | - |
 | **5v5 Combat** | ![Two squads at either end of a ruined temple](branding/screenshots/combat-1.png) | ![A knight cleaves in the middle of the melee](branding/screenshots/combat-2.png) |
-| **Marketplace** | ![Sellers at their stalls as the first shoppers arrive](branding/screenshots/marketplace-1.png) | ![A shopper buys from the baker](branding/screenshots/marketplace-2.png) |
 | **River Glen** | ![The glen with the bridge raised](branding/screenshots/glen-1.png) | ![The bridge is down and the forager crosses](branding/screenshots/glen-2.png) |
 | **Dungeon Crawl** | ![The party in the Gatehouse](branding/screenshots/dungeon-1.jpg) | ![The party presses into the crypt](branding/screenshots/dungeon-2.jpg) |
 
@@ -39,7 +38,7 @@ when(some(units.filter(u => isBadlyHurt(u)))) {
 }
 ```
 
-That is an **Arc**: a tiny program of verbs, conditions and loops that the model writes and ArcDirector runs at a fixed interval in your game. The model is only called when someone has something to decide, so a single consumer GPU can keep a whole squad, a crowded marketplace, or a dungeon party busy.
+That is an **Arc**: a tiny program of verbs, conditions and loops that the model writes and ArcDirector runs at a fixed interval in your game. The model is only called when someone has something to decide, so a single consumer GPU can keep a whole squad, a crowded town, or a dungeon party busy.
 
 ## Why use ArcDirector
 
@@ -73,7 +72,6 @@ Each scene opens with a short brief of what its characters are trying to do. By 
 | Scene | What happens |
 | ----- | ------------ |
 | **5v5 Combat** | Two captains command a squad each, adapt their orders as the fight turns, and heal the wounded. |
-| **Marketplace** | Seven sellers mind their stalls and shops while a single mind runs the whole crowd of shoppers and guards. |
 | **River Glen** | Three villagers each need something the others have, and the only bridge costs more than anyone can pay. |
 | **Dungeon Crawl** | A knight, a healer and a witch fight their way through a crypt of riddles, locked gates and a skeleton king to reach the crown. |
 

@@ -1,7 +1,7 @@
 import { type GameObject } from '@arc-director/kindling';
 import { sumBy } from 'arc-director/utils';
 import { showNamingText, TransferKind, type Deal, type ItemOutcome, type ItemState, type NameOf, type NamingText, type Outcome, type Transfer, wordKey } from 'arc-director';
-import { Companion, HumanBody, Appearance, Lock, MarketplaceNPC, Named, Wallet, idOf } from '../engine/components';
+import { Companion, HumanBody, Appearance, Lock, Named, Wallet, idOf } from '../engine/components';
 import { Container, Item, Pickupable } from '../items/item-components';
 import {
 	carryBags,
@@ -14,11 +14,11 @@ import {
 } from '../items/inventory';
 import { ITEM_DEFS, type ItemDef } from '../items/defs';
 import { cloneItem, instantiateDef, isBackpack, itemID, type ItemInstance } from '../items/instance';
-import { coinsOf, noteWant, transferCoins } from '../items/wallet';
+import { coinsOf, transferCoins } from '../items/wallet';
 import { dropItem, pickup } from '../items/pickup';
 import { showPotion } from '../items/potion';
 import { cueAt } from '../audio/cue';
-import { isFood, useItem } from '../items/use';
+import { useItem } from '../items/use';
 import { captureItem } from '../world/spawn-item';
 import type { GameHost } from './adapter';
 import { findObject } from './names';
@@ -27,18 +27,6 @@ import { Chest, chestHolding, takeFromChest } from '../kit/chests/chest';
 import { Door } from '../kit/door/door';
 import { Interior } from '../kit/houses/interior';
 import type { DemoWorld } from '../engine/demo-world';
-
-/** The want is met, and the tag that would send them back for the same good comes off. */
-function dropBoughtTag(host:GameHost, buyer:GameObject, label:string):void {
-	noteWant(buyer, label);
-	const mind = host.arc?.character(idOf(buyer));
-	if (!mind) {
-		return;
-	}
-	const key = wordKey(label);
-	const stillLooking = (buyer.getComponent(MarketplaceNPC)?.wants.length ?? 0) > 0;
-	mind.tags = mind.tags.filter((tag) => wordKey(tag) !== key && (stillLooking || tag !== 'wanting'));
-}
 
 /** The game's item rules: what may change hands, how, and what everyone hears about it. NPCs reach them through `withWorld`, the player through slash commands. */
 
@@ -154,9 +142,6 @@ export function useOn(host:GameHost, character:GameObject, itemName:string, targ
 	if (result.ok && (result.reason === 'unlocked' || result.reason === 'opened') && target?.getComponent(Door) && targetName) {
 		host.doorOpen.set(targetName, true);
 	}
-	if (result.ok && isFood(item) && !target) {
-		dropBoughtTag(host, character, itemID(item));
-	}
 	if (result.ok) {
 		// Everyone learns what changed, as with a give or a pick-up: "BridgeKeeper used BridgeCrank on BridgeLever: raised Bridge".
 		const label = itemID(item);
@@ -234,9 +219,6 @@ export function transferRefusal(move:Transfer<GameObject>, name:NameOf, deal?:De
 	const from = move.from!;
 	if (verb === 'pick_up') {
 		return takeRefusal(to!, move.itemID ?? thing, from, name);
-	}
-	if (verb === 'steal' && to?.getComponent(MarketplaceNPC)?.kind === 'guard') {
-		return 'the watch does not steal';
 	}
 	// An owned place changes hands only as its owner gives or trades it, to someone.
 	const place = from.world && ownedPlace(from.world, thing);
@@ -413,11 +395,6 @@ export function doTransfer(host:GameHost, move:Transfer<GameObject>):()=>void {
 	}
 	putIn(to, gifts);
 	handOver(verb, from, to);
-	// Put in a chest, it is stored, not bought.
-	// Food is wanted until it is eaten (`useOn`).
-	if (verb !== 'drop' && verb !== 'pick_up' && !isFood(gifts[0])) {
-		dropBoughtTag(host, to, thing);
-	}
 	return () => putIn(from, takeOff(to, carriedOf(to, thing), count));
 }
 
@@ -433,7 +410,6 @@ function takeLoot(host:GameHost, character:GameObject, name:string, from:GameObj
 	}
 	character.getComponent(Appearance)?.playClip('take', host.world.time, from);
 	host.arc?.pushEvent({ kind: 'PickedUp', text: (who) => `${who(idOf(character))} picked up ${name}`, tags: ['item', name], major: false });
-	host.hooks.afterPickUp?.(host, character, name);
 }
 
 function countOf(move:Transfer<GameObject>):number {

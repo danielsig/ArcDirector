@@ -257,7 +257,7 @@ function actText(verb:string, args:{ [key:string]:unknown }, reason?:string):str
 }
 
 /** The chat log gets the line now; bubble and voice take their turn in `host.speech`. */
-export function showSpeech(host:GameHost, character:GameObject, text:string, to?:string):void {
+function showSpeech(host:GameHost, character:GameObject, text:string, to?:string):void {
 	const spoken = text.trim();
 	if (!spoken) {
 		return;

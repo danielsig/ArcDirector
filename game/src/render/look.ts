@@ -18,22 +18,6 @@ export const GLEN_LOOK:RendererLook = {
 	ink: 0x2b1d12,
 };
 
-
-/** Warm afternoon over the marketplace's square. */
-export const MARKETPLACE_LOOK:RendererLook = {
-	background: 0x8eb8d4,
-	fogNear: 48,
-	fogFar: 110,
-	exposure: 1.42,
-	hemiSky: 0xffe8c4,
-	hemiGround: 0x6b5a3a,
-	hemiIntensity: 5,
-	fillColor: 0xc4a878,
-	fillIntensity: 0.4,
-	sun: { color: 0xffe2b0, intensity: 2.45 },
-	ink: 0x1A1008,
-};
-
 /** Torchlit dark under the hills. */
 export const DUNGEON_LOOK:RendererLook = {
 	background: CLEAR_COLOR,

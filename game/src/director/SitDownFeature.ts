@@ -22,14 +22,13 @@ export interface SitDownOptions {
 }
 
 /**
- * Whether the character running `call` is free to sit down: on its feet, keeping no stall or gate, not someone who
+ * Whether the character running `call` is free to sit down: on its feet, keeping no stall, not someone who
  * fights, and not busy with a pose of its own (kneeling at work, sitting on the ground).
  */
 export function isAtLeisure(host:GameHost, call:Call):boolean {
 	const body = call.body;
 	const seated = body.getComponent(Seated);
-	const post = body.getComponent(MarketplaceNPC)?.kind;
-	return !!seated && !seated.held && post !== 'vendor' && post !== 'guard' && !fightRole(host, body) && !body.getComponent(CharacterPose)?.emote.busy;
+	return !!seated && !seated.held && !body.getComponent(MarketplaceNPC) && !fightRole(host, body) && !body.getComponent(CharacterPose)?.emote.busy;
 }
 
 /**

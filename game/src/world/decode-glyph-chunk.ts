@@ -1,4 +1,4 @@
-import type { Component, XZ, ChunkCoord } from '@arc-director/kindling';
+import type { XZ, ChunkCoord } from '@arc-director/kindling';
 import type { HouseRole } from '../kit/houses/furnishings';
 import type { BesideProp } from '../kit/props/dressing-plan';
 import type { AwningName, Emblem } from '../kit/stall/stall-cloth';
@@ -28,8 +28,6 @@ export type EntityLegend = {
 	open?:boolean;
 	/** What it works, by id: a lever's bridge. */
 	works?:string;
-	/** Components its object gets besides its kind's own (a marketplace gate's `MarketplaceGate`). */
-	components?:(new ()=>Component)[];
 	/** A door's house: what its roof is made of. Thatch when unset. */
 	roof?:RoofStyle;
 	/** A door's house: the shape of its roof. A gable when unset. */

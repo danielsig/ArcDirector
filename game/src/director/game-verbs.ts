@@ -1,7 +1,7 @@
 import { distanceXZ, type GameObject } from '@arc-director/kindling';
-import { goTo, goToPoint, isByCharacter, Character, DEFAULT_VERB_INSTRUCTIONS, STOCK_HOLDER_VERBS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type RunnerCall, type VerbGate, type Verbs, wordKey } from 'arc-director';
+import { goTo, goToPoint, isByCharacter, Character, DEFAULT_VERB_INSTRUCTIONS, STOCK_HOLDER_VERBS, STOCK_VERBS, type ArcDirector, type ArcResult, type Kit, type RPGHost, type RunnerCall, type VerbGate, type Verbs } from 'arc-director';
 import { uniq } from 'arc-director/utils';
-import { BODY_SLOTS, Appearance, MarketplaceGate, MarketplaceNPC, Wanted, Celebrating, type BodySlot, idOf } from '../engine/components';
+import { BODY_SLOTS, Appearance, MarketplaceNPC, Celebrating, type BodySlot, idOf } from '../engine/components';
 import { removeFromBags } from '../items/inventory';
 import { equipItem, unequipSlot } from '../items/equip';
 import { USE_RANGE } from '../items/pickup';
@@ -61,25 +61,14 @@ export function verbGate(host:GameHost):VerbGate<GameObject> {
 		if (foe && isRival(host, body, foe)) {
 			return { status: 'failed', verb, reason: (name) => `${name(idOf(foe))} is an enemy; go_to does not attack` };
 		}
-		const stall = stallBound(host, body, verb, args);
-		if (stall) {
-			return stall;
-		}
-		if (verb === 'go_to' && body.getComponent(MarketplaceNPC)?.kind === 'guard') {
-			const raw = args.target;
-			const dest = typeof raw === 'string' && raw ? findObject(host.world, raw) : undefined;
-			if (dest?.getComponent(MarketplaceGate)) {
-				return { status: 'failed', verb, reason: (name) => `stand beside ${name(idOf(dest))}` };
-			}
-		}
-		return undefined;
+		return stallBound(host, body, verb, args);
 	};
 }
 
 /** A vendor stays at the stall they spawned on. */
 function stallBound(host:GameHost, body:GameObject, verb:string, args:{ [key:string]:unknown }):ArcResult | undefined {
 	const npc = body.getComponent(MarketplaceNPC);
-	if (npc?.kind !== 'vendor' || !npc.post) {
+	if (!npc?.post) {
 		return undefined;
 	}
 	const roaming = verb === 'follow' || verb === 'wander' || verb === 'flee';
@@ -281,24 +270,6 @@ async function doUnequip(body:GameObject, slotName:string):Promise<ArcResult> {
 	}
 	unequipSlot(body, slot, body.world!);
 	return { status: 'ok', verb: 'unequip' };
-}
-
-/** Marks `thief` wanted for taking `item` from `fromID`, where the scene allows theft and it is no guard; whether it did. */
-export function markThief(host:GameHost, thief:GameObject, item:string, fromID:string, reason:string):boolean {
-	if (!host.hooks.allowTheft || thief.getComponent(MarketplaceNPC)?.kind === 'guard') {
-		return false;
-	}
-	const mark = thief.getOrAddComponent(Wanted);
-	mark.enabled = true;
-	mark.reason = reason;
-	if (fromID) {
-		mark.fromID = fromID;
-	}
-	if (!mark.items.some((it) => wordKey(it) === wordKey(item))) {
-		mark.items.push(item);
-	}
-	host.world.setMessage(`Theft — ${idOf(thief)} took ${item}`);
-	return true;
 }
 
 /** Life at home, for a scene with doors, books and chairs by the water. A gamemaster may use `open` and `close` too. */

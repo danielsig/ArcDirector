@@ -29,7 +29,6 @@ import {
 	MarketplaceNPC,
 	Companion, Drops,
 	HearOnly,
-	type MarketplaceNPCKind,
 } from '../engine/components';
 import { Interior } from '../kit/houses/interior';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
@@ -74,7 +73,8 @@ export type NPCSpawnDef = {
 	/** What it leaves where it falls, by item def. */
 	drops?:string[];
 	merchant?:{ goods:string[] };
-	marketplaceNPC?:{ kind:MarketplaceNPCKind; wants:string[]; leaveGate?:string; post?:string };
+	/** The stall or counter it keeps as a vendor, standing where it spawns. */
+	marketplaceNPC?:{ post:string };
 	companion?:boolean;
 	hearOnly?:string[];
 	streams?:boolean;
@@ -220,17 +220,7 @@ export function spawnNPC(world:DemoWorld, opts:NPCSpawnDef):GameObject {
 		go.addComponent(Merchant, { goods: [...opts.merchant.goods] });
 	}
 	if (opts.marketplaceNPC) {
-		const npc = go.addComponent(MarketplaceNPC, {
-			kind: opts.marketplaceNPC.kind,
-			wants: [...opts.marketplaceNPC.wants],
-			leaveGate: opts.marketplaceNPC.leaveGate ?? '',
-			post: opts.marketplaceNPC.post ?? '',
-		});
-		if (opts.marketplaceNPC.kind === 'vendor') {
-			npc.postX = go.transform.position.x;
-			npc.postZ = go.transform.position.z;
-			npc.postYaw = go.transform.yaw;
-		}
+		go.addComponent(MarketplaceNPC, { post: opts.marketplaceNPC.post, postX: go.transform.position.x, postZ: go.transform.position.z });
 	}
 	if (opts.companion) {
 		go.addComponent(Companion);

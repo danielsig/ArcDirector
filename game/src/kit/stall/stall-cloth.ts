@@ -3,10 +3,9 @@ import { toon } from '../../render/toon';
 
 /**
  * How an awning's cloth is painted on a canvas `w` by `h` pixels: across the stall (u) and from its back edge to its
- * front (v), in `n` widths of `w / n` pixels each, one per scallop of its valance, the valance `edge` pixels at top and
- * bottom; `colors` are its look's.
+ * front (v), in `n` widths of `w / n` pixels each, one per scallop of its valance; `colors` are its look's.
  */
-type AwningPainter = (g:CanvasRenderingContext2D, w:number, h:number, colors:readonly string[], n:number, edge:number)=>void;
+type AwningPainter = (g:CanvasRenderingContext2D, w:number, h:number, colors:readonly string[], n:number)=>void;
 
 /** Every way an awning is painted. */
 const AWNING_PATTERNS = {
@@ -37,39 +36,6 @@ const AWNING_PATTERNS = {
 			for (let i = 0; i < n; i++) {
 				g.fillStyle = colors[(i + j) % 2]!;
 				g.fillRect(i * cell, j * cell, cell, cell);
-			}
-		}
-	},
-	/** Plain cloth of the first color, a broad border of the second, a third of a width broad, round its edge inside the valance, and a thin line of the third inside that. */
-	border: (g, w, h, colors, n, edge) => {
-		const band = w / n / 3;
-		const rim = (inset:number, color:string):void => {
-			g.fillStyle = color;
-			g.fillRect(inset, edge + inset, w - 2 * inset, h - 2 * (edge + inset));
-		};
-		g.fillStyle = colors[1]!;
-		g.fillRect(0, 0, w, h);
-		rim(band, colors[2] ?? colors[0]!);
-		rim(band * 1.35, colors[0]!);
-	},
-	/** Diamonds of the second color a width across on the first, a dot of the third between each four. */
-	diamonds: (g, w, h, colors, n) => {
-		const cell = w / n;
-		g.fillStyle = colors[0]!;
-		g.fillRect(0, 0, w, h);
-		for (let j = 0; j * cell < h + cell; j++) {
-			for (let i = 0; i < n; i++) {
-				const x = (i + 0.5) * cell;
-				const y = (j + 0.5) * cell;
-				g.fillStyle = colors[1]!;
-				g.beginPath();
-				g.moveTo(x, y - cell * 0.5);
-				g.lineTo(x + cell * 0.5, y);
-				g.lineTo(x, y + cell * 0.5);
-				g.lineTo(x - cell * 0.5, y);
-				g.fill();
-				g.fillStyle = colors[2] ?? colors[0]!;
-				g.fillRect(i * cell - cell * 0.08, j * cell - cell * 0.08, cell * 0.16, cell * 0.16);
 			}
 		}
 	},
@@ -113,10 +79,7 @@ interface AwningLook {
 /** Cloth dyed as it was before bright dyes: with madder, woad, weld, oak galls and lichen, or left undyed. */
 const DYE = {
 	madder: 0xa4402e,
-	madderPink: 0xb8766a,
-	madderBrown: 0x9a5a3a,
 	woad: 0x4a6a8c,
-	indigo: 0x34405a,
 	weld: 0xc9a646,
 	ochre: 0xb8863a,
 	oakGall: 0x5a4030,
@@ -124,7 +87,6 @@ const DYE = {
 	sage: 0x6f7f4a,
 	moss: 0x4a6040,
 	verdigris: 0x4f8078,
-	ash: 0x6a6a66,
 	linen: 0xe2d4b4,
 } as const;
 
@@ -140,14 +102,6 @@ const AWNINGS = {
 	chandler: { pattern: 'chevrons', colors: [0xf0d77a, 0x8e2a2a], trim: 0x8e2a2a, bunting: [DYE.madder, DYE.weld, DYE.linen] },
 	/** Sea blue, teal and white stripes, navy scallops: the catch. */
 	fishmonger: { pattern: 'stripes', colors: [0x2a5f8f, 0x3a9a98, 0xf4f2ea], trim: 0x1c3a5a, bunting: [DYE.woad, DYE.verdigris, DYE.linen] },
-	/** Rose diamonds on blush with plum dots, plum tassels: cloth. */
-	weaver: { pattern: 'diamonds', colors: [0xf5d4dc, 0xc45a8a, 0x6a2a5a], fringe: 0x6a2a5a, bunting: [DYE.madderPink, DYE.lichen, DYE.linen] },
-	/** Terracotta and clay chevrons, ochre scallops: pots. */
-	potter: { pattern: 'chevrons', colors: [0xb8592e, 0xeedcb8], trim: 0xd9a441, bunting: [DYE.madderBrown, DYE.ochre, DYE.oakGall, DYE.linen] },
-	/** Steel cloth in a silver border and an iron line, iron scallops: blades. */
-	cutler: { pattern: 'border', colors: [0x4a6a8a, 0xd8dde4, 0x2e3238], trim: 0x2e3238, bunting: [DYE.woad, DYE.ash, DYE.linen] },
-	/** Indigo and white stripes, red scallops. */
-	sushi: { pattern: 'stripes', colors: [0x2a3550, 0xf3efe4], trim: 0xb83a32, bunting: [DYE.indigo, DYE.madder, DYE.linen] },
 } satisfies { [name:string]:AwningLook };
 
 export type AwningName = keyof typeof AWNINGS;
@@ -229,19 +183,6 @@ const EMBLEMS = {
 		g.arc(-s * 0.26, -s * 0.04, s * 0.035, 0, Math.PI * 2);
 		g.stroke();
 	},
-	/** A round-bellied pot with a flared rim. */
-	pot: (g, s) => {
-		g.beginPath();
-		g.moveTo(-s * 0.22, -s * 0.38);
-		g.lineTo(s * 0.22, -s * 0.38);
-		g.lineTo(s * 0.14, -s * 0.26);
-		g.bezierCurveTo(s * 0.5, -s * 0.1, s * 0.4, s * 0.36, s * 0.16, s * 0.4);
-		g.lineTo(-s * 0.16, s * 0.4);
-		g.bezierCurveTo(-s * 0.4, s * 0.36, -s * 0.5, -s * 0.1, -s * 0.14, -s * 0.26);
-		g.closePath();
-		g.fill();
-		g.stroke();
-	},
 } satisfies { [name:string]:EmblemPainter };
 
 export type Emblem = keyof typeof EMBLEMS;
@@ -291,7 +232,7 @@ export function awningMaterial(name:AwningName, n:number, aspect:number, band:nu
 		rim: 0.15,
 		map: canvasTexture(w, h, (g) => {
 			const edge = Math.ceil(band * h);
-			AWNING_PATTERNS[look.pattern](g, w, h, look.colors.map(css), n, edge);
+			AWNING_PATTERNS[look.pattern](g, w, h, look.colors.map(css), n);
 			if (look.trim !== undefined) {
 				g.fillStyle = css(look.trim);
 				g.fillRect(0, 0, w, edge);

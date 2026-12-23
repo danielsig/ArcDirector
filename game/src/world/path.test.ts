@@ -7,11 +7,10 @@ import { BoxCollider, Lock } from '../engine/components';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { NPCInput } from '../characters/NPCInput';
 import { GLEN_CHUNKS } from '../scenes/glen/glen-map';
-import { MARKETPLACE_CHUNKS } from '../scenes/marketplace/marketplace-map';
 import { COMBAT_CHUNKS } from '../scenes/combat/combat-map';
 import { DUNGEON_CHUNKS } from '../scenes/dungeon/dungeon-map';
 import { USE_RANGE } from '../items/pickup';
-import { decodeGlyphChunk } from './decode-glyph-chunk';
+import { decodeGlyphChunk, splitGlyphMap } from './decode-glyph-chunk';
 import { spawnChunkEntities } from './spawn';
 import { syncDressingColliders } from '../kit/props/dressing-colliders';
 import { cellWays, standableNear, walkClear } from './path';
@@ -71,11 +70,23 @@ test('off the middle of a cell, a route does not leave through what stands in th
 
 test('a stair is stepped on and off only along its climb, not from the side', () => {
 	const world = new DemoWorld();
-	const chunk = decodeGlyphChunk(MARKETPLACE_CHUNKS.find((file) => file.id === 'marketplace_1_0')!).chunk;
+	// A row of stair cells, the raised floor north of them, open ground south.
+	const [file] = splitGlyphMap('steps', {
+		'#': { def: 'wall', height: 2, blocked: true },
+		'.': { def: 'floor', height: 0 },
+		',': { def: 'floor', height: 1 },
+		's': { def: 'stairs', height: 1 },
+	}, [
+		'################',
+		...Array<string>(5).fill('#,,,,,,,,......#'),
+		'#.ssssss.......#',
+		...Array<string>(8).fill('#..............#'),
+		'################',
+	]);
+	const chunk = decodeGlyphChunk(file).chunk;
 	world.terrain.register(chunk);
 	const ways = cellWays(world);
 	const walker = new GameObject('Walker', 'Person');
-	// The shop steps: a row of stair cells, the raised floor south of them, open ground north and east.
 	const at = (p:XZ) => ways.createAt([p.x, p.z]);
 	const stair = at(chunk.worldCellCenter(2, 6));
 	const beside = at(chunk.worldCellCenter(3, 6));

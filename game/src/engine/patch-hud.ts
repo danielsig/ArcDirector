@@ -4,7 +4,7 @@ import { avg, clamp, isEqual, maxBy, round } from 'arc-director/utils';
 import { PlayerInput } from '../characters/PlayerInput';
 import { lookYaw } from '../characters/look-yaw';
 import { Seated } from '../characters/Seated';
-import { HumanBody, Appearance, Merchant, Named, SpeechBubble, Vitals, Wallet, idOf } from './components';
+import { HumanBody, Appearance, Named, SpeechBubble, Vitals, Wallet, idOf } from './components';
 import type { DemoWorld } from './demo-world';
 import { CELL_SIZE, CHUNK_SIZE } from '../world/constants';
 import { Container, Item } from '../items/item-components';
@@ -14,7 +14,6 @@ import { isBackpack, type ItemInstance } from '../items/instance';
 import { nearestPickup, pickupLabel } from '../items/pickup';
 import { CARRY_ICONS, SLATE_WIDTH, noGoals, type HudGoalSide, type HudInspect, type HudFrame, type HudThought, type HudView } from '../ui/hud-model';
 import type { SceneGoalSide, SceneGoals } from '../director/game-types';
-import type { CarriedOverhead } from '../scenes/scene';
 import type { GameHost } from '../director/adapter';
 import type { ThoughtSlate } from '../director/ThoughtShow';
 import type { Stance } from '../render/spell-fx';
@@ -161,7 +160,7 @@ export type Overheads = {
 	/** `Scene.healthBars`. */
 	healthBars:boolean;
 	/** `Scene.carried`. */
-	carried?:CarriedOverhead;
+	carried?:boolean;
 	/** `Scene.inspect`. */
 	inspect?:boolean;
 	/** `CameraLook.uiFade`. */
@@ -245,8 +244,7 @@ function patchOverhead(
 				row.maxHP = vitals.maxHP;
 			}
 		}
-		const carried = overheads.carried;
-		if (carried && !(carried === 'shoppers' && go.getComponent(Merchant))) {
+		if (overheads.carried) {
 			const gold = go.getComponent(Wallet)?.coins ?? 0;
 			const items = carriedIcons(go);
 			if (gold > 0 || items.length) {

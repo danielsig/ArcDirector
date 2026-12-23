@@ -290,45 +290,12 @@ export class Merchant extends Component {
 	public goods:string[] = [];
 }
 
-export type MarketplaceNPCKind = 'vendor' | 'customer' | 'guard';
-
-/** Flea-marketplace role: vendors stay; customers leave through a gate when satisfied. */
+/** A vendor's post: the stall or counter `post` it keeps, and where it stands at it. It is not sent off this post. */
 export class MarketplaceNPC extends Component {
-	public static override saved = ['wants', 'leaveGate', 'leaving', 'postX', 'postZ', 'postYaw', 'post'];
-	public kind:MarketplaceNPCKind = 'customer';
-	public wants:string[] = [];
-	public leaveGate = '';
-	/** Walking out through its gate, once its walk there ended: out of the minds, and gone once past its middle. */
-	public leaving = false;
-	/** Whether it has strolled yet: a shopper starts off strolling, and only then may stand about. */
-	public strolled = false;
-	/** Where a vendor stands, and which way, facing out across its counter. They are not sent off this post. */
+	public static override saved = ['postX', 'postZ', 'post'];
 	public postX = 0;
 	public postZ = 0;
-	public postYaw = 0;
 	public post = '';
-}
-
-/** Walking into this doorway despawns a customer who is leaving through it. */
-export class MarketplaceGate extends Component {}
-
-/** Marked for the marketplace watch — stolen goods, unpaid take. */
-export class Wanted extends Component {
-	public reason = '';
-	public items:string[] = [];
-	public fromID = '';
-}
-
-/** Someone cried a security word. Guards run here until `until` (game time) or one of them arrives. */
-export class Alarm extends Component {
-	public until = 0;
-	public word = '';
-}
-
-/** A cry the watch still answers: enabled, and not yet expired. */
-export function alarmActive(go:GameObject):boolean {
-	const alarm = go.getComponent(Alarm);
-	return !!alarm?.enabled && !!go.world && go.world.time < alarm.until;
 }
 
 /** What a body leaves where it falls, by item def. */

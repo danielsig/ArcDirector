@@ -340,7 +340,7 @@ function plum():THREE.Group {
 	return group([body, crease], [skin, bloom]);
 }
 
-// The apothecary's shelf: a corked vial, a round tin, a tied bundle of lavender and a bar of soap.
+// Remedies: a corked vial, a round tin, a tied bundle of lavender and a bar of soap.
 
 function tonic():THREE.Group {
 	const glass = toon(0x4ac27a, { rim: 0.5 });
@@ -405,7 +405,7 @@ function soap():THREE.Group {
 	return group([body, mark], [bar, stamp]);
 }
 
-// The toymaker's counter: a horse on wheels, a rag doll, a whistle and a top.
+// Toys: a horse on wheels, a rag doll, a whistle and a top.
 
 function woodenHorse():THREE.Group {
 	const wood = toon(0xa86a38, { pattern: 'plank', patternScale: 0.04, patternInk: 0.3 });
@@ -710,7 +710,7 @@ export function isGoodsMesh(meshID:string):boolean {
 	return meshID in GOODS;
 }
 
-/** A fresh prop for `meshID`, or undefined when it is not a marketplace good. */
+/** A fresh prop for `meshID`, or undefined when it is not one of the goods. */
 export function goodsMesh(meshID:string):THREE.Group | undefined {
 	return GOODS[meshID]?.();
 }

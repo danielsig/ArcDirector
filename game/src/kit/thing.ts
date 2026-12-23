@@ -69,7 +69,7 @@ export function entityPoint(chunk:DemoChunk, ent:ChunkEntity):{ x:number; y:numb
 	};
 }
 
-/** A new object for `ent`, where it stands, bound to its chunk, with the legend's `components`: called as the map names it (and `Named` so), else `id`. */
+/** A new object for `ent`, where it stands, bound to its chunk: called as the map names it (and `Named` so), else `id`. */
 export function thingAt(chunk:DemoChunk, ent:ChunkEntity, id:string, name:string):GameObject {
 	const go = new GameObject(ent.name ?? id, name);
 	go.transform.localPosition = entityPoint(chunk, ent);
@@ -77,7 +77,6 @@ export function thingAt(chunk:DemoChunk, ent:ChunkEntity, id:string, name:string
 	if (ent.name) {
 		go.addComponent(Named, { id: ent.name });
 	}
-	ent.components?.forEach((c) => go.addComponent(c));
 	return go;
 }
 

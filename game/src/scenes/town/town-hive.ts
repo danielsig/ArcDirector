@@ -496,7 +496,7 @@ function unit(townsman:Townsman):SceneCharacter {
 				...wares.map((ware) => ({ defID: ware.defID, name: wareName(ware), count: 20 })),
 				...stock.map(({ defID, count }) => ({ defID, name: itemID(getDef(defID)), count })),
 			],
-			...stallYaw === undefined ? {} : { yaw: stallYaw + Math.PI, marketplaceNPC: { kind: 'vendor', wants: [], post } },
+			...stallYaw === undefined ? {} : { yaw: stallYaw + Math.PI, marketplaceNPC: { post } },
 		},
 	};
 }

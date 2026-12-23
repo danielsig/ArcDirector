@@ -7,7 +7,7 @@ import {
 	type MindEvent,
 } from 'arc-director';
 import { sortBy } from 'arc-director/utils';
-import { Celebrating, HumanBody, SpeechBubble, alarmActive, idOf } from '../engine/components';
+import { Celebrating, HumanBody, SpeechBubble, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { Pickupable } from '../items/item-components';
 import { CLEAR_RANGE } from './talk-attend';
@@ -97,11 +97,11 @@ function bodiesAndItems(world:DemoWorld):GameObject[] {
 
 /**
  * What watches list (`HostWorld.getThings`): the living characters, in world order, then the items. A body that is no
- * one's (a camera's) is left out, and so is a player no character may notice, until an alarm is raised.
+ * one's (a camera's) is left out, and so is a player no character may notice.
  */
 export function watchedThings(world:DemoWorld):string[] {
 	const player = world.player;
-	const hidden = player && !world.npcCanSee(player) && !alarmActive(player) ? player : undefined;
+	const hidden = player && !world.npcCanSee(player) ? player : undefined;
 	const objects = bodiesAndItems(world);
 	const characters = objects.filter((go) => isTaggedCharacter(go) && go !== hidden && !world.isBodiless(go) && isLiving(go));
 	const items = objects.filter((go) => !isTaggedCharacter(go) && isTaggedItem(go));

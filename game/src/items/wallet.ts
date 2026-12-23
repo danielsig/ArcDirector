@@ -1,6 +1,5 @@
-import { wordKey } from 'arc-director';
 import { type GameObject } from '@arc-director/kindling';
-import { MarketplaceNPC, Wallet } from '../engine/components';
+import { Wallet } from '../engine/components';
 
 export function coinsOf(go:GameObject):number {
 	return go.getComponent(Wallet)?.coins ?? 0;
@@ -18,18 +17,4 @@ export function transferCoins(from:GameObject, to:GameObject, amount:number):str
 	src.coins -= pay;
 	to.getOrAddComponent(Wallet).coins += pay;
 	return null;
-}
-
-export function noteWant(character:GameObject, itemName:string):boolean {
-	const npc = character.getComponent(MarketplaceNPC);
-	if (!npc) {
-		return false;
-	}
-	const want = wordKey(itemName);
-	const i = npc.wants.findIndex((w) => wordKey(w) === want);
-	if (i < 0) {
-		return false;
-	}
-	npc.wants.splice(i, 1);
-	return true;
 }

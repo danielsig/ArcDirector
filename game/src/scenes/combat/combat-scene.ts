@@ -282,7 +282,7 @@ function succeedCommand(host:GameHost, party:Collective<GameObject>):void {
 	best.character.replaceProgram();
 }
 
-/** Everyone at the fight's walk, every tick, as the marketplace does: nothing else sets it, and nothing is kept. */
+/** Everyone at the fight's walk, every tick: nothing else sets it, and nothing is kept. */
 function paceCombat(host:GameHost):void {
 	for (const go of host.world.objects) {
 		const motor = go.getComponent(CharacterMotor);

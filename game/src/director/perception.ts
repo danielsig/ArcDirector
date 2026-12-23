@@ -2,7 +2,7 @@ import { lookYaw } from '../characters/look-yaw';
 import { BoxCollider, yawToForward, distanceXZ, type GameObject } from '@arc-director/kindling';
 import { Gamemaster, itemText, RESERVED_TAGS, type ArcRunner, type Inventory, type ItemRow, type NameOf, type SeenObject, type Sight, wordKey } from 'arc-director';
 import { getOrAdd } from 'arc-director/utils';
-import { BODY_SLOTS, HumanBody, Lock, Named, Vitals, Wallet, Merchant, MarketplaceNPC, Companion, Wanted, alarmActive, idOf } from '../engine/components';
+import { BODY_SLOTS, HumanBody, Lock, Named, Vitals, Wallet, Merchant, MarketplaceNPC, Companion, idOf } from '../engine/components';
 import { houseWallAt, Interior, whereabouts } from '../kit/houses/interior';
 import type { DemoWorld } from '../engine/demo-world';
 import { DemoMeshRenderer } from '../engine/demo-mesh-renderer';
@@ -84,12 +84,6 @@ function tagsNow(go:GameObject):string[] {
 	}
 	if (isTaggedCharacter(go)) {
 		tags.push(RESERVED_TAGS.character);
-	}
-	if (go.getComponent(Wanted)?.enabled) {
-		tags.push('thief');
-	}
-	if (alarmActive(go)) {
-		tags.push('alarm');
 	}
 	const mesh = go.getComponent(DemoMeshRenderer)?.meshID ?? '';
 	if (mesh === 'tree_oak' || mesh === 'tree_pine' || mesh === 'tree_palm') {
@@ -434,14 +428,11 @@ export function examineWorld(go:GameObject, viewer?:GameObject, nameOf:(id:strin
 		lines.push(item.count > 1 ? `${item.count} ${name} lie here.` : `${name} lies here.`, getDef(item.defID).about);
 	}
 	if (go.getComponent(MarketplaceNPC) || go.getComponent(HumanBody)) {
-		const npc = go.getComponent(MarketplaceNPC);
 		const shop = go.getComponent(Merchant);
-		const mark = go.getComponent(Wanted);
 		lines.push(
-			npc && `${name} is a ${npc.kind}${npc.wants.length > 0 ? ` who wants ${nameList(npc.wants)}` : ''}.`,
+			!!go.getComponent(MarketplaceNPC) && `${name} is a vendor.`,
 			shop && saleLine(name, shop),
 			viewer ? `${name} has ${coinsOf(go)} gold.` : `${name} carries ${nameList(carriedLabels(go), 'nothing')} and ${coinsOf(go)} gold.`,
-			mark?.enabled && `${name} is wanted for ${mark.reason || 'theft'}${mark.items.length > 0 ? `: ${nameList(mark.items)}` : ''}.`,
 		);
 	}
 	const text = lines.filter(Boolean).join(' ');

@@ -19,7 +19,6 @@ import { AT_POST } from '../world/constants';
 import type { GameHost } from './adapter';
 import { NEAR_RADIUS, watchedThings, watchWord } from './watch-queries';
 import { findObject, isLiving } from './names';
-import { markThief } from './game-verbs';
 import { doExamine, inventoryOf, tagsOf } from './perception';
 import { doTransfer, isStockFor, ownedPlace, setItemState, transferRefusal, useOn } from './items';
 import { attackFor, attackVerbFor, fightExprTags, fightRole } from './fight';
@@ -85,7 +84,7 @@ function roomEntry(world:DemoWorld, bounds:Bounds, to:XZ):XZ | undefined {
 function stallOf(host:GameHost, go:GameObject):GameObject | undefined {
 	const npc = go.getComponent(MarketplaceNPC);
 	const p = go.transform.position;
-	const atPost = npc?.kind === 'vendor' && !!npc.post && Math.hypot(p.x - npc.postX, p.z - npc.postZ) <= AT_POST;
+	const atPost = !!npc?.post && Math.hypot(p.x - npc.postX, p.z - npc.postZ) <= AT_POST;
 	return atPost ? findObject(host.world, npc.post) : undefined;
 }
 
@@ -244,12 +243,7 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 				if (body) {
 					return hold(body, move);
 				}
-				const undo = doTransfer(host, move);
-				if (move.verb === 'steal') {
-					// A thief is wanted from then on; ArcDirector tells every mind of the theft.
-					markThief(host, move.to!, move.thing, idOf(move.from!), 'stole without paying');
-				}
-				return undo;
+				return doTransfer(host, move);
 			},
 		},
 	};

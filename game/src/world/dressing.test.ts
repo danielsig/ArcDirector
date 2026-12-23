@@ -6,7 +6,6 @@ import { Named } from '../engine/components';
 import { DemoWorld } from '../engine/demo-world';
 import { lookWorld } from '../director/perception';
 import { GLEN_CHUNKS } from '../scenes/glen/glen-map';
-import { MARKETPLACE_CHUNKS } from '../scenes/marketplace/marketplace-map';
 import { COMBAT_CHUNKS } from '../scenes/combat/combat-map';
 import { DUNGEON_CHUNKS } from '../scenes/dungeon/dungeon-map';
 import { TOWN_CHUNKS } from '../scenes/town/town-map';
@@ -23,7 +22,6 @@ import { TERRAIN } from './terrain-kinds';
 
 const SCENE_MAPS:{ [name:string]:ChunkFile[] } = {
 	glen: GLEN_CHUNKS,
-	marketplace: MARKETPLACE_CHUNKS,
 	combat: COMBAT_CHUNKS,
 	dungeon: DUNGEON_CHUNKS,
 	town: TOWN_CHUNKS,

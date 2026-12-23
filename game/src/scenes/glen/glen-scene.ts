@@ -417,7 +417,7 @@ export const GLEN:Scene = {
 	minimapFollow: true,
 	// Looking south-east across the river, the glen's first sight.
 	camera: { yaw: Math.PI * 1.33, zoom: 20 },
-	carried: 'everyone',
+	carried: true,
 	inspect: true,
 	chunks: GLEN_CHUNKS,
 	characters: [FORAGER, BRIDGE_KEEPER, ANGLER].map(withReceived),

@@ -81,8 +81,6 @@ export const SWORD = ['iron_sword'];
 export const STAFF = ['oak_staff'];
 export const BOW = ['short_bow'];
 
-export type CarriedOverhead = 'everyone' | 'shoppers';
-
 /** One scene: its map and characters, how it looks and sounds, and what its minds know. A new scene is a folder and a line in `SCENES`. */
 export type Scene = {
 	/** One lowercase word: the URL's `scene`, the save key, the folder. */
@@ -107,12 +105,10 @@ export type Scene = {
 	ground?:Surface;
 	/** Heights of the land past the map's edge, per edge tile; each edge tile's own where unset. */
 	outskirts?:OutskirtHeights;
-	/** How bright every light is but the sun, 1 (the default) as full. */
-	lightLevel?:number;
 	/** Health bars over the characters, for scenes that fight. */
 	healthBars?:boolean;
-	/** Tiny icons over each head for the gold and `CARRY_ICONS` items they carry; `shoppers` leaves out whoever sells. */
-	carried?:CarriedOverhead;
+	/** Tiny icons over each head for the gold and `CARRY_ICONS` items they carry. */
+	carried?:boolean;
 	/** A card beside whoever the player points at or stands close to: their name, traits, goal and what they carry. */
 	inspect?:boolean;
 	chunks:ChunkFile[];
