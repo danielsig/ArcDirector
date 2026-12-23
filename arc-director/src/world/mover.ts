@@ -322,7 +322,8 @@ export class Mover {
 			return aim;
 		}
 		const { goal, dest, within } = aim;
-		const place = dest && this.place(id, e, me, dest, aim.facing, within, (aim.size ?? this._spacing() / 2) + (pose?.size ?? this._spacing() / 2));
+		// One who reaches from anywhere (an endless reach) takes no place in a crowd round the target.
+		const place = dest && within !== Infinity ? this.place(id, e, me, dest, aim.facing, within, (aim.size ?? this._spacing() / 2) + (pose?.size ?? this._spacing() / 2)) : undefined;
 		// In reach before its first step and in its turn, it stays put: one who orders from where it sits is not walked off.
 		if (e.plannedAt === -Infinity && !place?.waiting && goal.reached(me)) {
 			return this.arrive(id, e, character, now);

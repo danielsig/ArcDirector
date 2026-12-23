@@ -17,7 +17,7 @@ export function homeRoles(count:number):HomeRole[] {
 	return count < 3 ? (['hall', 'bedroom'] as const).slice(0, count) : ['hall', 'kitchen', ...Array<HomeRole>(Math.max(1, count - 3)).fill('bedroom'), ...(count > 3 ? ['storeroom' as const] : [])];
 }
 
-/** How a building looks past its plan: its walls, its roof, and how many chimneys it has. Boards, a thatched gable roof and one chimney when unset. */
+/** How a building looks past its plan: its walls, its roof, and how many chimneys rise over a fireplace inside. Boards, a thatched gable roof and one chimney when unset. */
 export interface BuildingLook {
 	wall?:WallLook;
 	roof?:RoofStyle;
@@ -39,13 +39,18 @@ export const BUILDING_KINDS = {
 		recipe: (rooms) => homeRoles(rooms).map((role) => ({ role, size: HOME_SIZES[role] })),
 	},
 	Keep: {
-		help: 'a castle\'s stone keep, a great hall with a tower at each back corner and a chapel behind',
+		help: 'a castle\'s stone keep, a great hall in the middle, the throne room behind it, a bedchamber and an armory to either side, and a tower at each corner',
 		look: { wall: 'stone', roof: 'slate', roofShape: 'flat', chimneys: 0 },
+		// The throne room spans the side rooms' inner walls, so the towers behind them share a wall with it.
 		recipe: [
-			{ role: 'hall', size: [5, 6, 5, 6] },
-			{ role: 'tower', size: [2, 2, 2, 2], attach: 'hall', side: 'left', align: 'end' },
-			{ role: 'tower', size: [2, 2, 2, 2], attach: 'hall', side: 'right', align: 'end' },
-			{ role: 'chapel', size: [3, 4, 3, 4], attach: 'hall', side: 'back', align: 'center' },
+			{ role: 'hall', size: [5, 5, 5, 5] },
+			{ role: 'throneRoom', size: [7, 7, 4, 4], attach: 'hall', side: 'back', align: 'center' },
+			{ role: 'bedroom', size: [3, 3, 5, 5], attach: 'hall', side: 'left', align: 'center' },
+			{ role: 'armory', size: [3, 3, 5, 5], attach: 'hall', side: 'right', align: 'center' },
+			{ role: 'tower', size: [2, 2, 2, 2], attach: 'bedroom', side: 'front', align: 'start' },
+			{ role: 'tower', size: [2, 2, 2, 2], attach: 'armory', side: 'front', align: 'end' },
+			{ role: 'tower', size: [2, 2, 2, 2], attach: 'bedroom', side: 'back', align: 'start' },
+			{ role: 'tower', size: [2, 2, 2, 2], attach: 'armory', side: 'back', align: 'end' },
 		],
 	},
 } satisfies { [name:string]:DemoBuildingKind };

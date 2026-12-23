@@ -6,9 +6,10 @@ import { Camera } from './Camera.js';
 import { OutlinePass } from './OutlinePass.js';
 import { LightPool } from './LightPool.js';
 import { ShaderHold, type BuildingProgram } from './ShaderHold.js';
-import { ShadowCache, focusOf, type ShadowMode, type ShadowSettings } from './ShadowCache.js';
+import { SUN_DIR, ShadowCache, focusOf, type ShadowMode, type ShadowSettings } from './ShadowCache.js';
+import { SkyDome } from './SkyDome.js';
 import { updateCapsuleShadows } from './capsule-shadows.js';
-import { setHaze, skyAt, type Haze } from './haze.js';
+import { setHaze, type Haze } from './haze.js';
 
 const CLEAR_COLOR = 0x000000;
 /** Meters to where fog begins in clear air ({@link Renderer.isClearOfFog}) at the least: a camera that draws farther moves it out. */
@@ -19,10 +20,10 @@ const bufferSize = new THREE.Vector2();
 const ray = new THREE.Raycaster();
 const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const bound = new THREE.Sphere();
+const view = new THREE.Frustum();
+const viewMatrix = new THREE.Matrix4();
 /** Share of the camera's `far` the backdrop reaches at most, short of the plane so none of it is cut. */
 const BACKDROP_DEPTH = 0.98;
-/** Rows of the sky's picture, from straight down to straight up. */
-const SKY_ROWS = 64;
 
 export type RendererLook = {
 	/** The fog's color, and what shows behind everything where there is no `sky`. */
@@ -36,12 +37,14 @@ export type RendererLook = {
 	fillColor:number;
 	fillIntensity:number;
 	/**
-	 * A dome of color behind everything, `horizon` up to `zenith` (and `horizon` below), with no fog. Omitted, `background`
-	 * shows. Toon surfaces fog into it (`hazeAt`): into the near `land`'s color (a backdrop's hills) at and below the
-	 * horizon, the far `mountains`' above it, and the sky's above them, each up to the sine of the elevation `top` it
-	 * blends away by; the horizon's where none is given.
+	 * A dome behind everything ({@link Renderer.skyDome}), with no fog: `horizon` up to `zenith`,
+	 * the sun's disc and its glow, and soft clouds covering `clouds` of it, 0 to 1 (0.3 where omitted); below the horizon,
+	 * past the world's edge, the near `land`'s color (the horizon's where it names none). Omitted,
+	 * `background` shows. Toon surfaces fog into it (`hazeAt`, and the sun's glow): into the near `land`'s color (a
+	 * backdrop's hills) at and below the horizon, the far `mountains`' above it, and the sky's above them, each up to the
+	 * sine of the elevation `top` it blends away by; the horizon's where none is given.
 	 */
-	sky?:{ zenith:number; horizon:number; land?:{ color:number; top:number }; mountains?:{ color:number; top:number } };
+	sky?:{ zenith:number; horizon:number; clouds?:number; land?:{ color:number; top:number }; mountains?:{ color:number; top:number } };
 	sun?:{
 		color:number;
 		intensity:number;
@@ -86,6 +89,12 @@ type DetailStash = {
 
 type LightWithShadow = THREE.Light & { shadow?:THREE.LightShadow };
 
+/** What `eye` sees this frame, as a frustum in the world. */
+function viewOf(eye:THREE.Camera):THREE.Frustum {
+	eye.updateMatrixWorld();
+	return view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse));
+}
+
 function textureBytes(tex:THREE.Texture):number {
 	const img = tex.image as { width?:number; height?:number; naturalWidth?:number; naturalHeight?:number } | undefined;
 	const w = img?.naturalWidth ?? img?.width ?? 0;
@@ -114,27 +123,6 @@ function listing(objects:readonly THREE.Object3D[]):THREE.Object3D {
 	const list = new THREE.Object3D();
 	list.children = [...objects];
 	return list;
-}
-
-/** The sky as a picture wrapped round the world (equirectangular): one color a row, `horizon` below the horizon. Its `userData` keeps the two colors. */
-function skyPicture({ zenith, horizon }:{ zenith:number; horizon:number }):THREE.DataTexture {
-	const [low, high, mixed] = [new THREE.Color(horizon), new THREE.Color(zenith), new THREE.Color()];
-	const data = new Uint8Array(SKY_ROWS * 2 * 4);
-	for (let row = 0; row < SKY_ROWS; row++) {
-		const up = Math.max(0, Math.sin(((row + 0.5) / SKY_ROWS - 0.5) * Math.PI));
-		skyAt(low, high, up, mixed);
-		const rgb = mixed.getRGB(new THREE.Color(), THREE.SRGBColorSpace);
-		for (let col = 0; col < 2; col++) {
-			data.set([rgb.r * 255, rgb.g * 255, rgb.b * 255, 255], (row * 2 + col) * 4);
-		}
-	}
-	const picture = new THREE.DataTexture(data, 2, SKY_ROWS);
-	picture.mapping = THREE.EquirectangularReflectionMapping;
-	picture.colorSpace = THREE.SRGBColorSpace;
-	picture.magFilter = THREE.LinearFilter;
-	picture.userData = { zenith, horizon };
-	picture.needsUpdate = true;
-	return picture;
 }
 
 /**
@@ -169,7 +157,7 @@ export function fitBackdrop(backdrop:THREE.Object3D, eye:THREE.PerspectiveCamera
 	backdrop.scale.setScalar(Math.min(1, eye.far * BACKDROP_DEPTH / Math.max(reach, 1e-6)));
 }
 
-/** The haze `look` fogs into: its sky's, else its background's color all round. */
+/** The haze `look` fogs into: its sky's with its sun's glow, else its background's color all round. */
 export function hazeOf(look:RendererLook):Haze {
 	const sky = look.sky ?? { zenith: look.background, horizon: look.background };
 	const land = sky.land ?? { color: sky.horizon, top: 0 };
@@ -181,6 +169,8 @@ export function hazeOf(look:RendererLook):Haze {
 		mountainTop: mountains.top,
 		horizon: new THREE.Color(sky.horizon),
 		zenith: new THREE.Color(sky.zenith),
+		sun: look.sun?.from ? new THREE.Vector3(look.sun.from.x, look.sun.from.y, look.sun.from.z).normalize() : SUN_DIR.clone(),
+		glow: new THREE.Color(look.sky && look.sun ? look.sun.color : 0x000000),
 	};
 }
 
@@ -247,6 +237,8 @@ export class Renderer {
 	 * `renderOrder`, the farthest first.
 	 */
 	public readonly backdrop = new THREE.Group();
+	/** The look's sky ({@link RendererLook.sky}), behind the backdrop, standing where the camera does. A walk over the world's meshes skips it, as it does the backdrop. */
+	public readonly skyDome = new SkyDome();
 
 	private readonly _shadowCache:ShadowCache;
 	private readonly _lightPool = new LightPool();
@@ -266,7 +258,6 @@ export class Renderer {
 	/** The canvas's size in CSS pixels and the pixel ratio its drawing buffer was last sized for. */
 	private _sized = { w: 0, h: 0, ratio: 0 };
 	private _sun:THREE.DirectionalLight | undefined;
-	private _sky:THREE.DataTexture | undefined;
 	private _look:RendererLook | undefined;
 	private _disposed = false;
 	/** Render timestamps inside the frame window, oldest first from `_frameHead`. */
@@ -306,6 +297,7 @@ export class Renderer {
 		this.backdrop.name = 'Backdrop';
 		this.backdrop.renderOrder = -1;
 		world.native.add(this.backdrop);
+		world.native.add(this.skyDome);
 
 		this._ro = typeof ResizeObserver === 'undefined'
 			? undefined
@@ -328,9 +320,15 @@ export class Renderer {
 	public applyLook(look:RendererLook):void {
 		this._look = look;
 		this.gl.setClearColor(look.background);
-		this.paintSky(look);
-		// The same fog, changed in place: a new one has three look up every fogged material's shaders again.
 		const scene = this._scene.native;
+		if (scene.background instanceof THREE.Color) {
+			scene.background.setHex(look.background);
+		}
+		else {
+			scene.background = new THREE.Color(look.background);
+		}
+		this.skyDome.paint(look.sky);
+		// The same fog, changed in place: a new one has three look up every fogged material's shaders again.
 		const fog = scene.fog instanceof THREE.Fog ? scene.fog : new THREE.Fog(look.background);
 		scene.fog = fog;
 		fog.color.setHex(look.background);
@@ -374,30 +372,6 @@ export class Renderer {
 		this._sun.color.setHex(look.sun.color);
 		this._sun.intensity = look.sun.intensity;
 		this._sun.visible = true;
-	}
-
-	/**
-	 * The background `look` paints: its sky, painted anew only when its colors change (three turns each new picture into
-	 * a cube, drawn once), else its background color.
-	 */
-	private paintSky(look:RendererLook):void {
-		const scene = this._scene.native;
-		const sky = look.sky;
-		const painted = this._sky?.userData as { zenith?:number; horizon?:number } | undefined;
-		if (sky && painted?.zenith === sky.zenith && painted.horizon === sky.horizon) {
-			return;
-		}
-		this._sky?.dispose();
-		this._sky = sky ? skyPicture(sky) : undefined;
-		if (this._sky) {
-			scene.background = this._sky;
-		}
-		else if (scene.background instanceof THREE.Color) {
-			scene.background.setHex(look.background);
-		}
-		else {
-			scene.background = new THREE.Color(look.background);
-		}
 	}
 
 	public projectToCanvas(x:number, y:number, z:number):{ x:number; y:number; visible:boolean } {
@@ -461,6 +435,7 @@ export class Renderer {
 		this._lightPool.update(this._scene.native, focusOf(cam.native), performance.now() / 1000, {
 			slots: this.pointLightSlots,
 			shadows: this.shadows === 'off' ? 0 : this.maxPointShadows,
+			view: viewOf(cam.native),
 		});
 		this._shadowCache.update(this._scene.native, cam.native, {
 			mode: this.shadows,
@@ -809,7 +784,7 @@ export class Renderer {
 			this._sun.dispose();
 			this._sun = undefined;
 		}
-		this._sky?.dispose();
+		this.skyDome.dispose();
 		this._shadowCache.dispose();
 		this._lightPool.dispose();
 		this.outline.dispose();
@@ -817,8 +792,9 @@ export class Renderer {
 		this.canvas.remove();
 	}
 
-	/** The backdrop where `eye` stands, fitted within its `far` and painted behind everything ({@link fitBackdrop}). */
+	/** The sky and the backdrop where `eye` stands, the backdrop fitted within its `far` ({@link fitBackdrop}), both painted behind everything. */
 	private placeBackdrop(eye:THREE.PerspectiveCamera):void {
+		this.skyDome.place(eye, performance.now() / 1000);
 		fitBackdrop(this.backdrop, eye);
 	}
 

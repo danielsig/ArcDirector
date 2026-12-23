@@ -5,12 +5,12 @@ import { CELL_SIZE } from '../world/constants';
 import { CLIFF_TILE, GRASS_UV_REP } from './nature';
 import { GRASS_Y, RIVER_DEPTH } from '../world/terrain-kinds';
 
-/** Flat ground and water sheets, built triangle by triangle (with water's `flow` and `shore` attributes). */
+/** Flat ground and water sheets, built triangle by triangle (with water's `flow`, `stream` and `shore` attributes). */
 
-export type YBuf = { pos:number[]; nrm:number[]; uv:number[]; flow:number[]; shore:number[]; idx:number[]; v:number };
+export type YBuf = { pos:number[]; nrm:number[]; uv:number[]; flow:number[]; stream:number[]; shore:number[]; idx:number[]; v:number };
 
 export function makeYBuf():YBuf {
-	return { pos: [], nrm: [], uv: [], flow: [], shore: [], idx: [], v: 0 };
+	return { pos: [], nrm: [], uv: [], flow: [], stream: [], shore: [], idx: [], v: 0 };
 }
 
 const edge = new THREE.Vector3();
@@ -23,6 +23,19 @@ export type Height = number | ((x:number, z:number)=>number);
 export function riverBedY(edgeY:number, shore:number):number {
 	return edgeY - RIVER_DEPTH * (1 - THREE.MathUtils.smoothstep(shore, 0, 0.4));
 }
+
+/** How much of the ground round `x`, `z` (within about 0.4 m) is land, 0 out in open water to 1 on dry land: a water sheet's `shore`. */
+export function shoreAt(isLand:(x:number, z:number)=>boolean, x:number, z:number):number {
+	let land = 0;
+	for (const dx of SHORE_TAPS) {
+		for (const dz of SHORE_TAPS) {
+			land += isLand(x + dx, z + dz) ? 1 : 0;
+		}
+	}
+	return land / (SHORE_TAPS.length * SHORE_TAPS.length);
+}
+
+const SHORE_TAPS = [-0.42, -0.18, 0, 0.18, 0.42];
 
 export function pushYTri(
 	buf:YBuf,
@@ -90,6 +103,9 @@ export function finishYMesh(buf:YBuf, mat:THREE.Material, shadows:boolean):THREE
 	geo.setAttribute('uv', new THREE.Float32BufferAttribute(buf.uv, 2));
 	if (buf.flow.length === buf.v * 2) {
 		geo.setAttribute('flow', new THREE.Float32BufferAttribute(buf.flow, 2));
+	}
+	if (buf.stream.length === buf.v * 2) {
+		geo.setAttribute('stream', new THREE.Float32BufferAttribute(buf.stream, 2));
 	}
 	if (buf.shore.length === buf.v) {
 		geo.setAttribute('shore', new THREE.Float32BufferAttribute(buf.shore, 1));
@@ -244,16 +260,18 @@ export function bankUV(buf:YBuf, from:number, tile:number, wetAt:(x:number, z:nu
 }
 
 /**
- * Both water sheets over a box: `lower` the bed at `bedY`, `upper` the current lines at `linesY`, flowing with `flow`.
- * `land` says what is not water, so the banks get their edge line wherever the box meets it. Half-meter quads across
- * the box, so a narrow river is deep between its banks; longer ones down a long box.
+ * Both water sheets over a box: `lower` the bed at `bedY`, `upper` the current lines at `linesY`, their currents
+ * painted on after. `land` says what is not water, so the banks get their edge line wherever the box meets it, as a
+ * map's water cells get theirs. Quarter-meter quads across the box, as a water cell's, so its banks are the same;
+ * down a long box, longer ones, where nothing changes along it.
  */
-export function pushWaterBox(lower:YBuf, upper:YBuf, box:Bounds, bedY:number, linesY:number, flow:XZ, land:(x:number, z:number)=>boolean):void {
-	const shore = (x:number, z:number):number => [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]
-		.filter(([dx, dz]) => land(x + dx!, z + dz!)).length / 4;
-	const quads = (span:number):number => Math.max(1, Math.round(span / (span > 4 ? 2 : 0.5)));
-	const nx = quads(box.maxX - box.minX);
-	const nz = quads(box.maxZ - box.minZ);
+export function pushWaterBox(lower:YBuf, upper:YBuf, box:Bounds, bedY:number, linesY:number, land:(x:number, z:number)=>boolean):void {
+	const shore = (x:number, z:number):number => shoreAt(land, x, z);
+	const spanX = box.maxX - box.minX;
+	const spanZ = box.maxZ - box.minZ;
+	const quads = (span:number, other:number):number => Math.max(1, Math.round(span / (span > 4 && span > other ? 2 : CELL_SIZE / 4)));
+	const nx = quads(spanX, spanZ);
+	const nz = quads(spanZ, spanX);
 	for (let iz = 0; iz < nz; iz++) {
 		for (let ix = 0; ix < nx; ix++) {
 			const x0 = box.minX + ((box.maxX - box.minX) * ix) / nx;
@@ -262,8 +280,8 @@ export function pushWaterBox(lower:YBuf, upper:YBuf, box:Bounds, bedY:number, li
 			const z1 = box.minZ + ((box.maxZ - box.minZ) * (iz + 1)) / nz;
 			for (const [buf, y] of [[lower, (x:number, z:number):number => riverBedY(bedY, shore(x, z))], [upper, linesY]] as const) {
 				// CCW from +Y, as `pushGround`.
-				pushYTri(buf, x0, z0, x1, z1, x1, z0, y, 1, flow, flow, flow, shore(x0, z0), shore(x1, z1), shore(x1, z0));
-				pushYTri(buf, x0, z0, x0, z1, x1, z1, y, 1, flow, flow, flow, shore(x0, z0), shore(x0, z1), shore(x1, z1));
+				pushYTri(buf, x0, z0, x1, z1, x1, z0, y, 1, undefined, undefined, undefined, shore(x0, z0), shore(x1, z1), shore(x1, z0));
+				pushYTri(buf, x0, z0, x0, z1, x1, z1, y, 1, undefined, undefined, undefined, shore(x0, z0), shore(x0, z1), shore(x1, z1));
 			}
 		}
 	}

@@ -136,7 +136,7 @@ export class JudgeCase<TEntity = unknown> {
 		const defs = this.toolDefs();
 		const messages:ChatMessage[] = [
 			{ role: 'system', content: format === 'text' || this._deps.toolRounds === 0 ? this._deps.system : [this._deps.system, ...defs.map(toolLine)].join('\n') },
-			{ role: 'user', content: shown.length > 0 ? [{ type: 'text', text: user }, ...shown] : user },
+			{ role: 'user', content: shown.length > 0 ? paragraphs([{ type: 'text', text: user }, ...shown]) : user },
 		];
 		const reader = new ReplyReader({ verbs, ids: idsOf(lens.persona.names), minChoices: lens.setting('minChoices'), explicitThinkAllowedInside: [], repairs: true });
 		let toolsLeft = defs.length > 0 ? this._deps.toolRounds : 0;
@@ -170,7 +170,7 @@ export class JudgeCase<TEntity = unknown> {
 				const text = res.toolCalls.length > 0 ? '' : answers.lines.join('\n');
 				const told = toolsLeft > 0 ? text : [text, 'Reply with your verdict now.'].filter(Boolean).join('\n');
 				if (told || answers.shown.length > 0) {
-					messages.push({ role: 'user', content: answers.shown.length > 0 ? [...told ? [{ type: 'text' as const, text: told }] : [], ...answers.shown] : told });
+					messages.push({ role: 'user', content: answers.shown.length > 0 ? paragraphs([...told ? [{ type: 'text' as const, text: told }] : [], ...answers.shown]) : told });
 				}
 				continue;
 			}
@@ -284,4 +284,9 @@ function parsed(text:string):unknown {
 	catch {
 		return {};
 	}
+}
+
+/** `parts` with each text after the first set off as a paragraph of its own: a chat template runs the texts of one message together. */
+function paragraphs(parts:readonly ChatContentPart[]):ChatContentPart[] {
+	return parts.map((part, i) => (i > 0 && part.type === 'text' ? { ...part, text: `\n\n${part.text}` } : part));
 }

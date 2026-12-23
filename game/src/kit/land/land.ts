@@ -1,5 +1,6 @@
 import type { Bounds, Side, TileCoord, XZ } from '@arc-director/kindling';
 import type { Tile } from '../../world/demo-chunk';
+import type { Currents } from './currents';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
 import { CELL_SIZE } from '../../world/constants';
 import { STONE_Y, TERRAIN } from '../../world/terrain-kinds';
@@ -73,6 +74,8 @@ export type Outskirts = {
 	land:LandRect[];
 	/** The map's edge cells, each with its tile, for where the outskirts meet them. */
 	edge:(Bounds & { tile:Tile | undefined })[];
+	/** The currents its water runs with, the map's own carried on past the edge. */
+	currents:Currents;
 };
 
 /** The outskirts of the map `terrain` holds, `reach` meters out. */
@@ -142,5 +145,5 @@ export function planOutskirts(terrain:GlyphTerrain, ground:Surface, heights:Outs
 	corner(cols - 1, 0, { x: 1, z: -1 }, heights.north?.[cols - 1] ?? heights.east?.[0]);
 	corner(0, rows - 1, { x: -1, z: 1 }, heights.south?.[0] ?? heights.west?.[rows - 1]);
 	corner(cols - 1, rows - 1, { x: 1, z: 1 }, heights.south?.[cols - 1] ?? heights.east?.[rows - 1]);
-	return { map, land, edge };
+	return { map, land, edge, currents: terrain.currents };
 }

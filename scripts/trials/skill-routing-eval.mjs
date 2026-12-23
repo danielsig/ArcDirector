@@ -52,7 +52,7 @@ const REQUESTS = [
 	['throw a party', ['feast']], ['a big dinner for everyone', ['feast']],
 	['a place to fish', ['dock']], ['a harbor for boats', ['dock']],
 	['expand the map', ['expand']], ['I need more room to build', ['expand']],
-	['make it an island', ['horizon']], ['put the sea to the east', ['horizon']], ['what is past the trees, make it mountains', ['horizon']],
+	['make it an island', ['island']], ['put the sea to the east', ['island']],
 	['remove the house', ['undo']], ['get rid of all that', ['undo']],
 	['a library', ['library']], ['a school for the children', ['library']],
 	['hello', []], ['what can you do?', []], ['thanks, that looks great', []], ['make it night', []], ['play some music', []], ['how are you', []],

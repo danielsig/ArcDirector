@@ -74,6 +74,13 @@ describe('InventoryFeature', () => {
 		assert.equal(inventory.itemIn(mira, 'Sword2', bags.Mira.pockets)?.id, 's2', 'the old name still reads');
 	});
 
+	it('shows a gamemaster its vantage\'s purse, and nothing it carries', async () => {
+		const { director } = await pair({ Mira: { purse: 50, pockets: [sword('s1')] } });
+		director.addGamemaster('Keeper', { vantage: 'Mira' });
+		const keeper = director.gamemaster('Keeper')!;
+		assert.equal(String(director.senses.all.carrying(undefined, keeper.mind!)), `Mira has 50${director.mindDefaults.currency ? ` ${director.mindDefaults.currency}` : ''}`);
+	});
+
 	it('shows what another carries in sight as the one looking reads it', async () => {
 		const { director } = await pair({});
 		director.withSight({ look: (id) => ({ self: { id, point: [0, 0] }, objects: id === 'Mira' ? [{ id: 'Bram', point: [1, 0], tags: ['character'], carrying: [sword('item90'), sword('item91', true)] }] : [] }) });

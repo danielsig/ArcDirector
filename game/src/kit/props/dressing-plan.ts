@@ -2,8 +2,7 @@ import { NEIGHBORS4, yawToward, type XZ } from '@arc-director/kindling';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT } from '../../world/constants';
 import type { DemoChunk } from '../../world/demo-chunk';
 import type { GlyphTerrain, ScenePlan } from '../../world/GlyphTerrain';
-import { allRoadCells } from '../houses/roads';
-import { solidAt, straightRun, wallStyle } from '../walls/thin-wall';
+import { solidAt, straightRun, wallStyle, WINDOW } from '../walls/thin-wall';
 
 /**
  * Where scene dressing goes: the props a map draws, and the lawn kept clear of every prop and of the roads
@@ -252,6 +251,17 @@ export const HANGS_OVER:{ [propID in PropID]?:number } = {
 	hangingLantern: 0.75,
 };
 
+/** Props that burn with an open flame: none stands or hangs near cloth that hangs ({@link DRAPES}). */
+export const OPEN_FLAMES:ReadonlySet<PropID> = new Set(['candles', 'lantern', 'hangingLantern', 'brazier']);
+
+/** Cloth that hangs over the floor, by how wide it hangs across its front (m): curtains on their rod. */
+export const DRAPES:{ [propID in PropID]?:number } = {
+	curtains: WINDOW.width + 0.32,
+};
+
+/** How near an open flame may come to a drape, over the ground (m): out of reach of the cloth swaying or catching. */
+export const FLAME_CLEARANCE = 0.6;
+
 /** Height of the top of props that something hovers over, such as flies over rotten fruit. */
 export const PROP_HEIGHT:{ [propID in PropID]?:number } = {
 	rottenBasket: 0.27,
@@ -336,6 +346,19 @@ function windowProps(terrain:GlyphTerrain):DressingProp[] {
 	return out;
 }
 
+/** `props` but for every open flame ({@link OPEN_FLAMES}) under a drape ({@link DRAPES}) or within {@link FLAME_CLEARANCE} of it: a table under a draped window keeps no candles. */
+export function clearOfDrapes(props:readonly DressingProp[]):DressingProp[] {
+	const drapes = props.filter((spot) => DRAPES[spot.prop] !== undefined);
+	const isNearDrape = (flame:DressingProp):boolean => drapes.some((drape) => {
+		const [dx, dz] = [flame.x - drape.x, flame.z - drape.z];
+		const [cos, sin] = [Math.cos(drape.yaw), Math.sin(drape.yaw)];
+		// Across the cloth (along its right) past its edge, and out before or behind it.
+		const across = Math.max(0, Math.abs(dx * cos - dz * sin) - DRAPES[drape.prop]! / 2);
+		return Math.hypot(across, dx * sin + dz * cos) < FLAME_CLEARANCE;
+	});
+	return props.filter((spot) => !OPEN_FLAMES.has(spot.prop) || !isNearDrape(spot));
+}
+
 /** A stall faces the middle of its chunk: stalls in the north half turn round to face south. */
 export function stallYaw(localZ:number):number {
 	return localZ > CHUNK_SIZE / 2 ? Math.PI : 0;
@@ -378,6 +401,15 @@ function standDepth(def:PropID):number | undefined {
 	return foot && !foot.round ? foot.d : undefined;
 }
 
+/** How far apart props set on top of one stand (m), side by side across its front. */
+const ON_TOP_SPACING = 0.3;
+
+/** Prop `i` of the `tops` set on one, moved across its front so they stand side by side, centered on it. */
+function sideBySide(top:DressingProp, i:number, tops:readonly DressingProp[]):DressingProp {
+	const shift = (i - (tops.length - 1) / 2) * ON_TOP_SPACING;
+	return { ...top, x: top.x + Math.cos(top.yaw) * shift, z: top.z - Math.sin(top.yaw) * shift };
+}
+
 /**
  * Props a chunk map places with a glyph whose entity `def` is a prop id. A legend `yaw` turns it; without
  * one it faces the thing its legend `faces`, else away from a wall it stands against, flush on it, else turns by a hash
@@ -401,14 +433,12 @@ function glyphProps(terrain:GlyphTerrain):DressingProp[] {
 			const depth = WALL_MOUNTED[def] ?? (beside ? standDepth(def) : undefined);
 			if (depth !== undefined) {
 				const [own, ...tops] = onWall(terrain, [def, ...on], { x, z }, depth, [y, ...on.map(() => y + (PROP_TOP[def] ?? 0))]);
-				out.push({ ...own!, name: ent.name, topped: on.length > 0 }, ...tops);
+				out.push({ ...own!, name: ent.name, topped: on.length > 0 }, ...tops.map(sideBySide));
 				continue;
 			}
 			const yaw = turned ?? glyphYaw(chunk, ent.localX, ent.localZ);
 			out.push({ ...place(ent.def, x, y, z, yaw), name: ent.name, topped: on.length > 0 });
-			for (const top of on) {
-				out.push(place(top, x, y + (PROP_TOP[ent.def] ?? 0), z, yaw));
-			}
+			out.push(...on.map((top) => place(top, x, y + (PROP_TOP[def] ?? 0), z, yaw)).map(sideBySide));
 		}
 	}
 	return out;
@@ -468,19 +498,18 @@ export function onWall(terrain:GlyphTerrain, props:PropID[], p:XZ, depth:number,
 
 let clearedFor:ScenePlan | undefined;
 let clearedCells = new Set<string>();
+/** How far a grass card's blades reach out from where it stands, kept clear of the road. */
+const BLADE_REACH = 0.3;
 
 function cellKey(x:number, z:number):string {
 	return `${Math.floor(x)},${Math.floor(z)}`;
 }
 
-/** Grass cards stay off the path and off the ground a prop is standing on. */
+/** Grass cards stay off the road, out of its reach, and off the ground a prop is standing on. */
 export function grassCleared(terrain:GlyphTerrain, x:number, z:number):boolean {
 	if (terrain.plan !== clearedFor) {
 		clearedFor = terrain.plan;
 		clearedCells = new Set();
-		for (const cell of allRoadCells(terrain)) {
-			clearedCells.add(cellKey(cell.x, cell.z));
-		}
 		for (const spot of terrain.plan.props) {
 			for (let dz = -1; dz <= 1; dz++) {
 				for (let dx = -1; dx <= 1; dx++) {
@@ -493,6 +522,6 @@ export function grassCleared(terrain:GlyphTerrain, x:number, z:number):boolean {
 			}
 		}
 	}
-	return clearedCells.has(cellKey(x, z));
+	return clearedCells.has(cellKey(x, z)) || terrain.plan.roadAt(x, z) > -BLADE_REACH;
 }
 

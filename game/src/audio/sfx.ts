@@ -40,6 +40,19 @@ function grassStep(seed:number):SfxPatch {
 
 const GRASS_TAKES = range(6).map((i) => grassStep(i));
 
+/** A drop falling into still water: a quick tone bending up, a little higher or lower each time. */
+const DROP:SfxPatch = { vary: 0.8, layers: [{ kind: 'chirp', dur: 0.05, freq: 800, freqTo: 1500, gain: 0.5 }] };
+/** A smaller, brighter drop. */
+const PLINK:SfxPatch = { vary: 0.8, layers: [{ kind: 'chirp', dur: 0.035, freq: 1500, freqTo: 2700, gain: 0.3 }] };
+/** A ripple lapping at the bank: two low, soft bloops, the second smaller. */
+const LAP:SfxPatch = {
+	vary: 0.5,
+	layers: [
+		{ kind: 'chirp', dur: 0.12, freq: 190, freqTo: 300, gain: 0.35 },
+		{ kind: 'chirp', dur: 0.1, when: 0.14, freq: 160, freqTo: 240, gain: 0.2 },
+	],
+};
+
 /** Sound effects by name. A list holds several takes of one sound; `cueAt` picks one each time. */
 export const SFX = {
 	/**
@@ -126,6 +139,13 @@ export const SFX = {
 			{ kind: 'noise', dur: 1, cutoff: 1500, q: 0.6, gain: 0.26, filter: 'bandpass', swell: 9.5 },
 			{ kind: 'noise', dur: 1, cutoff: 4200, q: 0.7, gain: 0.06, filter: 'highpass' },
 		],
+	},
+	/** Small still water: no hiss at all, only now and then a drop plinking in and a ripple lapping at the bank. */
+	ripple: {
+		gain: 0.5,
+		layers: [],
+		filters: [{ kind: 'reverb', mix: 0.3, decay: 0.3, size: 0.4 }],
+		sporadic: [{ patch: DROP, every: 0.7 }, { patch: PLINK, every: 1.6 }, { patch: LAP, every: 2.4 }],
 	},
 	falls: {
 		gain: 0.82,

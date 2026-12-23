@@ -18,8 +18,8 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		help: 'a walled castle with a gate',
 		when: ['fort', 'fortress', 'keep', 'stronghold', 'citadel'],
 		needs: ['spawn'],
-		text: 'Its middle is where the Player looks from, unless something stands there. Clear ground 34 cells wide and 42 deep (dig, or use open ground), then one Wall through four corners and back to the first, leaving open ground round it and more before the gate. A Gate in its south side, a Keep inside (stone, many rooms; never a House), a Tower in each north corner, and Knights before the front of the gate.',
-		example: 'dig(Bailey, width=34, depth=42, from=me)\nspawn(Wall, as=Rampart, through=["Bailey.north17_west13", "Bailey.north17_east13", "Bailey.south9_east13", "Bailey.south9_west13", "Bailey.north17_west13"])\nspawn(Gate, as=MainGate, against=[Rampart, south])\nspawn(Keep, as=Hold, in=Bailey, facing=south)\nspawn(Tower, as=WestTower, from=Bailey.north15_west11, facing=south)\nspawn(Tower, as=EastTower, from=Bailey.north15_east11, facing=south)\nspawn(Knight, as=Sentry, count=2, against=[MainGate, front], formation=line, paces=3, role=guard)',
+		text: 'Its middle is where the Player looks from, unless something stands there. Clear ground 44 cells wide and 52 deep (dig, or use open ground), then one Wall through four corners and back to the first, leaving open ground round it and more before the gate. A Gate in its south side, a Keep inside (stone, many rooms; never a House), a Tower in each of its four corners, its stair toward the middle, and Knights before the front of the gate.',
+		example: 'dig(Bailey, width=44, depth=52, from=me)\nspawn(Wall, as=Rampart, through=["Bailey.north22_west18", "Bailey.north22_east18", "Bailey.south12_east18", "Bailey.south12_west18", "Bailey.north22_west18"])\nspawn(Gate, as=MainGate, against=[Rampart, south])\nspawn(Keep, as=Hold, from=Bailey.north5, facing=south)\nspawn(Tower, as=NorthwestTower, from=Bailey.north20_west16, facing=south)\nspawn(Tower, as=NortheastTower, from=Bailey.north20_east16, facing=south)\nspawn(Tower, as=SouthwestTower, from=Bailey.south10_west16, facing=north)\nspawn(Tower, as=SoutheastTower, from=Bailey.south10_east16, facing=north)\nspawn(Knight, as=Sentry, count=2, against=[MainGate, front], formation=line, paces=3, role=guard)',
 	},
 	tower: {
 		help: 'a stone tower to stand on',
@@ -131,6 +131,20 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		needs: ['offer', 'tag', 'quest'],
 		text: 'A new member: tag(them, the name of the guild). Someone who wants a quest posted: offer(to=them, get={"gold": what it pays and the fee}), and nothing more until they have paid. Once their gold is yours, quest(name, on=the board, text="…") puts it up: saying it is posted does not. Whoever takes it is me in its block, and it pays from you. To buy a drop: offer(to=them, give={"gold": its worth}, get={its name: 1}).',
 		example: 'quest(FullJug, on=GuildBoard, text="Bring Lena a jug, for 8 gold") {\n\tstep("Find a jug", until=isCarrying(me, "Jug"))\n\tending(done, when=isNear(me, Lena, 3) && isCarrying(me, "Jug")) {\n\t\ttransfer(from=Lena, to=me, give={"gold":8})\n\t}\n}',
+	},
+	magicItem: {
+		help: 'an item that does something when used',
+		when: ['horn', 'wand', 'amulet', 'charm', 'talisman', 'trinket', 'relic', 'artifact', 'enchanted', 'magical', 'craft', 'pouch', 'seed', 'when used'],
+		needs: ['item', 'spawn'],
+		text: 'item makes a new kind of item, like= the carried item it looks most like (a Jug, a Candle, an Apple; a pouch or a bag is like=Jug), never furniture or a prop such as Sacks. What it does goes in effect(use.item) { … }: those steps run as whoever holds it uses it, me. times=3 on the effect: three uses in all, then never again; no count of your own. What it makes spawns from=me, where its holder stands. Then spawn it by its new name, in=Player to hand it over; never spawn the item it is like.',
+		example: 'item(MendingCharm, like=Jug, help="use it to mend") {\n\teffect(use.item, times=3) {\n\t\theal(me)\n\t}\n}\nspawn(MendingCharm, in=Player)',
+	},
+	hireling: {
+		help: 'someone the player pays to do a job',
+		when: ['hire', 'hireling', 'lumberjack', 'pay him', 'pay her', 'for pay', 'paid', 'fee', 'woodcutter', 'laborer', 'worker', 'servant', 'porter'],
+		needs: ['spawn', 'quest'],
+		text: 'Spawn the worker with the tool for the job and what they work on nearby. Put up a quest on them that repeats, with one starting and no when on it: buying the quest is what starts it. Its block first takes the fee by transfer from me, whoever buys it, to the worker, then commands the job on the nearest of what is left; it ends when quest.done, and pays the fee back when quest.failed. Each purchase is one job. Tell the Player the fee, no more than their purse holds.',
+		example: 'spawn(Tree, as=Oak, count=3, from=me, toward=north, distance=8, formation=line, paces=3)\nspawn(Villager, as=Bram, by=Oak1, role=woodcutter, carrying={"Axe":1})\nquest(Felling, on=Bram, repeats=true, text="Bram fells a tree for 5 gold") {\n\tstarting(hired) {\n\t\ttransfer(from=me, to=Bram, give={"gold":5})\n\t\tcommand(Bram) {\n\t\t\tuse(Axe, target=landmarks.filter("Tree").minBy(t => distance(Bram, t)))\n\t\t}\n\t}\n\tending(done, when=quest.done)\n\tending(refund, when=quest.failed) {\n\t\ttransfer(from=Bram, to=me, give={"gold":5})\n\t}\n}\nsay("Offer Bram 5 gold for Felling and he fells a tree for you.", to=Player)',
 	},
 	swordInStone: {
 		help: 'a sword standing in a stone',
@@ -258,11 +272,11 @@ export const WORKSHOP_SKILLS:{ readonly [name:string]:Skill } = {
 		text: 'dig makes open ground where there was none, through woods and past the map\'s edge. Ask which way if not said. Dig from me toward that side, 10 to 20 paces out, 10 to 16 cells wide.',
 		example: 'dig(NorthField, width=14, depth=10, from=me, toward=north, distance=14)',
 	},
-	horizon: {
-		help: 'what lies past the map\'s edge',
-		when: ['sea', 'ocean', 'coast', 'island', 'beach', 'shore', 'beyond', 'horizon', 'edge'],
+	island: {
+		help: 'an island in the sea',
+		when: ['sea', 'ocean', 'coast', 'island', 'beach', 'shore'],
 		needs: ['tune'],
-		text: 'The land past each side of the map is a dial: beyond_north, beyond_south, beyond_east, beyond_west, each forest, meadow, sand or water. An island is water on all four, the whole map made sea (one Pond 16 wide and 16 deep, the whole map, never round, whatever shape the island is: a round sea leaves the corners of the map land, and a smaller one leaves its edge land), and on it round Sand as the beach, radius 6 at most so sea rings it (shape=round, never ring: a ring leaves sea between the beach and the grass), and a smaller round Meadow on the beach.',
+		text: 'The sea is one Pond over the whole map, never round, whatever shape the island is: a round sea leaves the corners of the map land, and a smaller one leaves its edge land. On it round Sand as the beach, radius 6 at most so sea rings it (shape=round, never ring: a ring leaves sea between the beach and the grass), and a smaller round Meadow on the beach.',
 		example: 'tune(beyond_north, to=water)\ntune(beyond_south, to=water)\ntune(beyond_east, to=water)\ntune(beyond_west, to=water)\nspawn(Pond, as=Sea, from=Sands, width=16, depth=16)\nspawn(Sand, as=Beach, from=Sands, shape=round, radius=6)\nspawn(Meadow, as=Grass, from=Sands, shape=round, radius=4)',
 	},
 	rearrange: {

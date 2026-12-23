@@ -87,8 +87,8 @@ const DEFAULT = {
 	ai: true,
 	detailMaps: true,
 	shadows: 'auto' as ShadowQuality,
-	/** Frames per second in the top-right corner. */
-	fpsCounter: false,
+	/** Frames per second and the graphics memory in use, in the top-right corner. */
+	cornerStats: false,
 	/** Dots over the head of a mind thinking. Apart from the minds at work below, which it outlasts. */
 	thinkingBubbles: true,
 	/** The card beside a character the player points at (`Scene.inspect`). Apart from the minds at work below. */
@@ -159,7 +159,7 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 	ai: bool,
 	detailMaps: bool,
 	shadows: (v, fallback) => SHADOW_QUALITIES.find((q) => q === v) ?? fallback,
-	fpsCounter: bool,
+	cornerStats: bool,
 	thinkingBubbles: bool,
 	characterTooltips: bool,
 	mindVisuals: bool,

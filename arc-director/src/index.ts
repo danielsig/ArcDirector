@@ -81,7 +81,7 @@ export { type ArcPick, type LastChoice, type Reaction } from './arc/run.js';
 export { runArc } from './arc/arc-machine.js';
 export { DEFAULT_MIN_CHOICES, MAX_CHOICES } from './arc/choose.js';
 export { ChatSystemOne, Jev, JevSystemOne, ModelSystemOne, type DecidingModel, type JevConfig, type JevOpts } from './inference/system-one.js';
-export { DEFAULT_REASONING_INSTRUCTIONS, DEFAULT_VERB_INSTRUCTIONS, DEFAULT_COLLECTIVE_INSTRUCTIONS, type ReasoningInstructions } from './mind/prompt.js';
+export { DEFAULT_REASONING_INSTRUCTIONS, DEFAULT_VERB_INSTRUCTIONS, DEFAULT_COLLECTIVE_INSTRUCTIONS, showArc, type ReasoningInstructions } from './mind/prompt.js';
 export {
 	DEFAULT_TALK_CONFIG, EchoHandling, SAY_TONES, secondsToSay, SayTone, TalkInstructions, type TalkStyle, type SayResult, type SayTo, type SayToneDef, type SpeechUtterance, type TalkConfig, type Repeats, type Echoes,
 } from './mind/talk.js';
@@ -102,7 +102,7 @@ export { DEFAULT_MAX_LAWS, lawGroup, type Law } from './arc/laws.js';
 export { ArcDirector, type DirectorJSON, type ChooseAsk, type ChooseOptions } from './director/ArcDirector.js';
 export { Ticker } from './director/Ticker.js';
 export { type Rejected } from './arc/compile.js';
-export { Feature, type Change, type FeatureTick, type HeldReply, type WatchKernels } from './director/Feature.js';
+export { Feature, type Change, type FeatureTick, type HeldReply, type PromptPart, type WatchKernels } from './director/Feature.js';
 export { GoalsFeature, type GoalsOptions } from './character/GoalsFeature.js';
 export { EmotesFeature, NO_EMOTE } from './character/EmotesFeature.js';
 export {

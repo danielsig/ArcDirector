@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp } from '../core/math.js';
+import { PATTERN_FRAME } from './ToonMaterial.js';
 
 /**
  * Mesh-kit primitives for toon props, and `instanced` to draw many of one. The host picks materials. Profiles and
@@ -119,8 +120,8 @@ export type PosedPart = {
 };
 
 /**
- * Merge posed parts into one geometry, so a static assembly is one draw. Keeps position and normal, and color
- * and uv each when every part has it. Sources are left untouched.
+ * Merge posed parts into one geometry, so a static assembly is one draw. Keeps position and normal, and color,
+ * uv and each part's own frame ({@link keepPatternFrame}) each when every part has it. Sources are left untouched.
  */
 export function mergeParts(parts:PosedPart[]):THREE.BufferGeometry {
 	const e = new THREE.Euler();
@@ -130,9 +131,9 @@ export function mergeParts(parts:PosedPart[]):THREE.BufferGeometry {
 	})));
 }
 
-/** Copies of `parts`, each moved by its matrix, as one geometry: position and normal, and color and uv each when every part has it. */
+/** Copies of `parts`, each moved by its matrix, as one geometry: position and normal, and color, uv and pattern frame each when every part has it. */
 function mergePosed(parts:readonly { geo:THREE.BufferGeometry; matrix:THREE.Matrix4 }[]):THREE.BufferGeometry {
-	const kept = new Set(['position', 'normal', ...['color', 'uv'].filter((name) => parts.every((p) => p.geo.getAttribute(name)))]);
+	const kept = new Set(['position', 'normal', ...['color', 'uv', PATTERN_FRAME].filter((name) => parts.every((p) => p.geo.getAttribute(name)))]);
 	const posed = parts.map((p) => {
 		const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone();
 		for (const name of Object.keys(g.attributes)) {

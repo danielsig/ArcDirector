@@ -67,7 +67,15 @@ function checkKind(move:Transfer<unknown>):void {
 	}
 }
 
-/** Why `moves[at]` may not happen in its deal: a feature's reason (`Feature.refusesTransfer`), else the game's (`validateTransfer`). */
+/** Whether a feature keeps `thing` (`Feature.keepsThing`), not the world: the game is not asked about it. */
+export function isKept<TEntity>(director:ArcDirector<TEntity>, thing:string):boolean {
+	return internalsOf(director).features.some((feature) => feature.keepsThing(thing));
+}
+
+/**
+ * Why `moves[at]` may not happen in its deal: a feature's reason (`Feature.refusesTransfer`), else the game's
+ * (`validateTransfer`), unless a feature keeps its thing.
+ */
 function refusal<TEntity>(director:ArcDirector<TEntity>, moves:readonly Transfer<TEntity>[], at:number, dryRun:boolean):NamingText | undefined {
 	checkKind(moves[at]);
 	const deal = new Deal(moves, at, dryRun);
@@ -78,8 +86,19 @@ function refusal<TEntity>(director:ArcDirector<TEntity>, moves:readonly Transfer
 				return reason;
 			}
 		}
-		return director.world?.transfers?.validateTransfer?.(moves[at], name, deal);
+		return isKept(director, moves[at].thing) ? undefined : director.world?.transfers?.validateTransfer?.(moves[at], name, deal);
 	});
+}
+
+/** Make `move`: the first feature that makes it does (`Feature.makesTransfer`), else the game; how to take it back. */
+function make<TEntity>(director:ArcDirector<TEntity>, move:Transfer<TEntity>):()=>void {
+	for (const feature of internalsOf(director).features) {
+		const undo = feature.makesTransfer(move);
+		if (undo) {
+			return undo;
+		}
+	}
+	return director.world!.transfers!.transfer(move);
 }
 
 /** Why `moves` could not happen as they stand, or nothing: each one checked against the world now, moving none. */
@@ -95,12 +114,12 @@ export function checkDeal<TEntity>(director:ArcDirector<TEntity>, moves:readonly
 
 /**
  * `moves`, whole or not at all, in `director`'s world: each is checked (a feature's rules, then the game's) and then
- * made, so it is checked against the world the moves before it left. A refusal or an error takes back every move made,
- * last first; an error is thrown on after that. Settled, every feature hears of it (`Feature.dealSettled`), and its
+ * made, by the first feature that makes it (`Feature.makesTransfer`), else by the game, so it is checked against the
+ * world the moves before it left. A refusal or an error takes back every move made, last first; an error is thrown on
+ * after that. Settled, every feature hears of it (`Feature.dealSettled`), and its
  * `undo` takes back every move, last first.
  */
 export function settleDeal<TEntity>(director:ArcDirector<TEntity>, moves:readonly Transfer<TEntity>[]):Made {
-	const world = director.world!;
 	const undo:Array<()=>void> = [];
 	const rollBack = ():void => {
 		for (const step of [...undo].reverse()) {
@@ -114,7 +133,7 @@ export function settleDeal<TEntity>(director:ArcDirector<TEntity>, moves:readonl
 				rollBack();
 				return { ok: false, reason };
 			}
-			undo.push(world.transfers!.transfer(moves[i]));
+			undo.push(make(director, moves[i]));
 		}
 	}
 	catch (err) {

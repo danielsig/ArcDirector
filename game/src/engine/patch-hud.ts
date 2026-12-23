@@ -1,6 +1,6 @@
 import { MeshRenderer, ShoulderCamera, humanBone, distanceXZ, type GameObject, type Renderer } from '@arc-director/kindling';
 import * as THREE from 'three';
-import { avg, clamp, isEqual, maxBy } from 'arc-director/utils';
+import { avg, clamp, isEqual, maxBy, round } from 'arc-director/utils';
 import { PlayerInput } from '../characters/PlayerInput';
 import { lookYaw } from '../characters/look-yaw';
 import { Seated } from '../characters/Seated';
@@ -23,6 +23,7 @@ import { prefs } from '../prefs';
 import { BRIDGE_COLOR, tileFill } from '../world/tile-fill';
 import type { UIFade } from '../world/spawn';
 import type { OverheadSight } from './OverheadSight';
+import type { SkyClock } from '../render/SkyClock';
 
 function chunkStamp(world:DemoWorld):string {
 	let s = '';
@@ -393,14 +394,17 @@ function sceneHasGold(world:DemoWorld):boolean {
 	return found;
 }
 
+/** How often the corner stats read the graphics memory (ms). */
+const MEMORY_READ_EVERY_MS = 1000;
+
 export function patchHud(
 	world:DemoWorld,
 	hud:HudView,
 	view:Renderer,
 	npcNotes:OverheadNote[],
 	overheads:Overheads,
-	/** The stamp of what the minimap shows: rebuilt when it changes. */
-	shown:{ minimapStamp:string },
+	/** The stamp of what the minimap shows: rebuilt when it changes. When the corner stats last read the graphics memory (ms, `performance.now`). */
+	shown:{ minimapStamp:string; memoryReadAt:number },
 ):void {
 	const player = world.player;
 	const vitals = player?.getComponent(Vitals);
@@ -416,9 +420,15 @@ export function patchHud(
 	if (hud.statsOverlay || (hud.menuOpen && hud.menuPage === 'stats')) {
 		hud.renderStats = { ...view.stats(), ...world.perf.stats() };
 	}
-	if (prefs().fpsCounter) {
+	if (prefs().cornerStats) {
 		const ms = view.frameMS(1000);
 		hud.fps = ms > 0 ? Math.round(1000 / ms) : 0;
+		// Reading the memory walks the scene, so it is read once a second, by the wall clock so it goes on while paused.
+		const now = performance.now();
+		if (now - shown.memoryReadAt >= MEMORY_READ_EVERY_MS) {
+			shown.memoryReadAt = now;
+			hud.graphicsMemory = view.graphicsMemory();
+		}
 	}
 	// A camera player has no hands: no cursor, loot hint or inventory.
 	const pilot = player?.getComponent(PlayerInput);
@@ -463,6 +473,17 @@ export function patchHud(
 	hud.minimap.playerX = px;
 	hud.minimap.playerZ = pz;
 	hud.minimap.playerYaw = player?.transform.yaw ?? 0;
+}
+
+/** The share of an hour the day's dial moves by, so the HUD draws it anew only as it moves on: 3 minutes. */
+const DAY_STEP = 0.05;
+
+/** The day's dial: `clock`'s hour to the nearest {@link DAY_STEP}, and whether it runs; none where the scene has no day. */
+export function patchDay(clock:SkyClock | undefined, hud:HudFrame):void {
+	const next = clock?.cycle ? { hour: round(Math.round(clock.hour / DAY_STEP) * DAY_STEP, 2) % 24, isRunning: clock.isRunning } : undefined;
+	if (!isEqual(next, hud.day)) {
+		hud.day = next;
+	}
 }
 
 /** Living body `thinkThread` names. Reject `findNamed` loose matches. */

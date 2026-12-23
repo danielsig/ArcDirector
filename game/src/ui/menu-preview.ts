@@ -1,5 +1,5 @@
-import type * as THREE from 'three';
-import { PREVIEW_SETUP, ScenePreview, type PreviewExport, type PreviewScene } from '@arc-director/kindling';
+import * as THREE from 'three';
+import { PREVIEW_SETUP, ScenePreview, useHaze, type PreviewExport, type PreviewScene } from '@arc-director/kindling';
 import { getOrAdd } from 'arc-director/utils';
 import { STILL_ASPECT, drawAsMenu } from '../engine/Showcase';
 import { FALL_LANDING, animateFallLanding } from '../kit/land/waterfall';
@@ -8,7 +8,7 @@ import { ROCK_RIPPLES, animateRockRipples } from '../kit/rocks/boulder';
 import { SMOKE_ANIMATION, animateSmoke } from '../kit/smithy/Smoke';
 import { TORCH_FLAME, TURN_TO_EYE, animateTorchFlame, animateTurnToEye } from '../kit/torches/torch';
 import { TREE_SWAY } from '../kit/trees/trees';
-import { fallFoamMat, fallMistMat, fallSheetMat, getNature, tickNature, toonWaterMat, windSway } from '../render/nature';
+import { fallFoamMat, fallMistMat, fallSheetMat, getNature, ripplePool, tickNature, toonWaterMat, windSway } from '../render/nature';
 import { preloadArt } from '../render/preload-art';
 import { FIRE_ANIMATION, animateFire } from '../render/spell-fx';
 import { beachMat, dirtMat, riverRockMat, sandMat, toon } from '../render/toon';
@@ -30,7 +30,7 @@ function fetchPreview(id:string):Promise<PreviewExport> {
 }
 
 /**
- * The game's materials whose shader edits (water flowing, falls pouring, trees and grass in the wind, sand into lawn,
+ * The game's materials whose shader edits (water flowing, falls pouring, a pool ringing, trees and grass in the wind, sand into lawn,
  * wet rock) a preview's materials take back. Their time is the nature clock, which {@link MenuPreview} moves on.
  */
 function patchSources():THREE.Material[] {
@@ -40,7 +40,12 @@ function patchSources():THREE.Material[] {
 		windSway(material, amount);
 		return material;
 	});
-	return [dirtMat(), sandMat(), beachMat(), riverRockMat(water), toonWaterMat(water, 'upper'), toonWaterMat(water, 'lower'), fallSheetMat(), fallFoamMat(), fallMistMat(), ...swaying];
+	// A plain material that fades into the haze, as the shade under far woods does.
+	const hazed = new THREE.MeshBasicMaterial();
+	useHaze(hazed);
+	const pool = toon(0xffffff);
+	ripplePool(pool);
+	return [hazed, pool, dirtMat(), sandMat(), beachMat(), riverRockMat(water), toonWaterMat(water, 'upper'), toonWaterMat(water, 'lower'), fallSheetMat(), fallFoamMat(), fallMistMat(), ...swaying];
 }
 
 /** What moves by itself in a scene's preview, as in play: flames, smoke, and the river ringing round falls and rocks. */

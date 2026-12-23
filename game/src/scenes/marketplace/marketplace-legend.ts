@@ -4,9 +4,9 @@ import { postLegend } from './wares';
 
 const CANAL_FLOW = { x: 1, z: 0 };
 
-/** A shop's door: open all day, no key, named after the shop. A shop keeps no hearth, so no chimney. */
+/** A shop's door: open all day, no key, named after the shop. */
 function shopDoor(roof?:EntityLegend['roof'], flipped = false):EntityLegend {
-	return { kind: 'entity', def: flipped ? 'door_flipped' : 'door', axis: 'z', over: 'P', locked: false, open: true, roof, chimneys: 0 };
+	return { kind: 'entity', def: flipped ? 'door_flipped' : 'door', axis: 'z', over: 'P', locked: false, open: true, roof };
 }
 
 /** A prop standing on a shop's floorboards. */

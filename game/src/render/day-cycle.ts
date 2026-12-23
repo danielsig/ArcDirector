@@ -10,20 +10,47 @@ export interface DayLook {
 
 /**
  * A scene's day: how it looks through the hours (`looks`, by hour, the day going round from the last back to the
- * first), the hour its clock starts at, how many seconds of play an hour lasts, and the `far` land and mountains round
- * its horizon as colored at the start (a backdrop's: `RendererLook.sky.land` and `mountains`), which the hour's light
- * tints ({@link farTint}).
+ * first; their colors, light and haze, while the way the light comes from is the sun's or the moon's on `sunPath`), the
+ * hour its clock starts at, how many seconds of play an hour lasts, and the `far` land and mountains round its horizon
+ * as colored at the start (a backdrop's: `RendererLook.sky.land` and `mountains`), which the hour's light tints
+ * ({@link farTint}).
  */
 export interface DayCycle {
 	looks:readonly DayLook[];
+	sunPath:SunPath;
 	startHour:number;
 	hourSeconds:number;
 	far?:{ land:{ color:number; top:number }; mountains:{ color:number; top:number } };
 }
 
-/** The hour of the day `seconds` of play into a scene, 0 up to 24. */
-export function hourAt(cycle:DayCycle, seconds:number):number {
-	return (((cycle.startHour + seconds / cycle.hourSeconds) % 24) + 24) % 24;
+/**
+ * The sun's way across the sky, in degrees and hours: how far north of the equator the scene lies (`latitude`), how far
+ * north of it the sun stands in the season (`declination`: 23 at midsummer, 0 at the equinoxes, -23 at midwinter), and
+ * the hour it stands highest, due south (`noon`). The full moon goes the opposite way: up in the east as the sun sets,
+ * highest at midnight past `noon`, down in the west as it rises.
+ */
+export interface SunPath {
+	latitude:number;
+	declination:number;
+	noon:number;
+}
+
+/** A way from the ground, its length 1. */
+interface Way {
+	x:number;
+	y:number;
+	z:number;
+}
+
+/**
+ * How high the sun or the moon lights the land from at the least, as the sine of its height over the horizon (4 degrees),
+ * so a light setting never shines up from under the ground.
+ */
+const LOWEST_LIGHT = Math.sin(THREE.MathUtils.degToRad(4));
+
+/** The hour of the day `seconds` of play after it was `from` (the cycle's start), 0 up to 24. */
+export function hourAt(cycle:DayCycle, seconds:number, from = cycle.startHour):number {
+	return (((from + seconds / cycle.hourSeconds) % 24) + 24) % 24;
 }
 
 /** The two looks `hour` falls between, and how far it is from the first to the second, 0 to 1. */
@@ -52,10 +79,10 @@ export function darknessAt(cycle:DayCycle, hour:number):number {
 	return mix(from.darkness, to.darkness, t);
 }
 
-/** How the scene looks at `hour`, its sun (or moon) where it stands at `sunHour`. */
-export function lookAt(cycle:DayCycle, hour:number, sunHour = hour):RendererLook {
+/** How the scene looks at `hour`, lit from where the sun or the moon stands then ({@link lightFrom}). */
+export function lookAt(cycle:DayCycle, hour:number):RendererLook {
 	const { from: { look: p }, to: { look: q }, t } = between(cycle, hour);
-	const sun = p.sun && q.sun ? { color: mixColor(p.sun.color, q.sun.color, t), intensity: mix(p.sun.intensity, q.sun.intensity, t), from: sunFrom(cycle, sunHour) } : undefined;
+	const sun = p.sun && q.sun ? { color: mixColor(p.sun.color, q.sun.color, t), intensity: mix(p.sun.intensity, q.sun.intensity, t), from: lightFrom(cycle.sunPath, hour) } : undefined;
 	return {
 		background: mixColor(p.background, q.background, t),
 		fogNear: mix(p.fogNear, q.fogNear, t),
@@ -72,15 +99,35 @@ export function lookAt(cycle:DayCycle, hour:number, sunHour = hour):RendererLook
 	};
 }
 
-/** The way from the ground to the sun (or the moon) at `hour`, turned from the way at each look round it. */
-function sunFrom(cycle:DayCycle, hour:number):{ x:number; y:number; z:number } | undefined {
-	const { from: { look: p }, to: { look: q }, t } = between(cycle, hour);
-	if (!p.sun?.from || !q.sun?.from) {
-		return p.sun?.from ?? q.sun?.from;
+/**
+ * The way from the ground toward the sun at `hour` on `path`: turned round the pole by the hour, a whole turn a day,
+ * from due south at its noon; under the ground at night.
+ */
+export function sunAt(path:SunPath, hour:number):Way {
+	const turn = ((hour - path.noon) / 24) * 2 * Math.PI;
+	const latitude = THREE.MathUtils.degToRad(path.latitude);
+	const declination = THREE.MathUtils.degToRad(path.declination);
+	// The sun's way in the sky's own frame (east, north and up), its north turned to -Z.
+	const level = Math.cos(declination) * Math.cos(turn);
+	return {
+		x: -Math.cos(declination) * Math.sin(turn),
+		y: Math.sin(declination) * Math.sin(latitude) + level * Math.cos(latitude),
+		z: level * Math.sin(latitude) - Math.sin(declination) * Math.cos(latitude),
+	};
+}
+
+/** Whether the full moon is up at `hour` on `path`: while the sun, opposite it, is down. */
+export function isMoonUp(path:SunPath, hour:number):boolean {
+	return sunAt(path, hour).y < 0;
+}
+
+/** The way the light comes from at `hour`: the sun while it is up, else the full moon opposite it, never lower than {@link LOWEST_LIGHT}. */
+export function lightFrom(path:SunPath, hour:number):Way {
+	const sun = sunAt(path, hour);
+	const way = new THREE.Vector3(sun.x, sun.y, sun.z).multiplyScalar(sun.y < 0 ? -1 : 1);
+	if (way.y < LOWEST_LIGHT) {
+		way.setY(0).setLength(Math.sqrt(1 - LOWEST_LIGHT ** 2)).setY(LOWEST_LIGHT);
 	}
-	const way = new THREE.Vector3(p.sun.from.x, p.sun.from.y, p.sun.from.z).normalize()
-		.lerp(new THREE.Vector3(q.sun.from.x, q.sun.from.y, q.sun.from.z).normalize(), t)
-		.normalize();
 	return { x: way.x, y: way.y, z: way.z };
 }
 

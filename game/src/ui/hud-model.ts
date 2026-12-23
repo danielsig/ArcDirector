@@ -267,8 +267,10 @@ export type HudFrame = {
 	thoughts:HudThought[];
 	/** Updated only while the overlay or the menu's Stats page shows it (reading it walks the scene). */
 	renderStats:RenderStats & PerfStats;
-	/** Frames per second over the last second. Updated only while the FPS counter pref is on. */
+	/** Frames per second over the last second. Updated only while the corner stats pref is on. */
 	fps:number;
+	/** Estimated graphics memory in use, in bytes (`Renderer.graphicsMemory`). Read once a second while the corner stats pref is on. */
+	graphicsMemory:number;
 	/** Minds at work, each on its slate. */
 	slates:HudSlate[];
 	/** The trial stage playing now, from above; none while none plays, or while its view is off. */
@@ -278,6 +280,8 @@ export type HudFrame = {
 	/** The model's clocks. Updated only while the menu's Stats page shows them. */
 	infer:InferClock;
 	mindStats:HudMindStats[];
+	/** The scene's time of day, its hour to a few minutes, and whether it goes round on its own; none in a scene with no day. */
+	day:{ hour:number; isRunning:boolean } | undefined;
 	minimap:{
 		originX:number;
 		originZ:number;
@@ -306,6 +310,8 @@ export type HudUI = {
 	sayItems:string[];
 	/** What each person offers the player, by lowercase name. */
 	sayOffers:SayCatalog['offers'];
+	/** What a good offered is, by its name, where the name says too little. */
+	sayNotes:SayCatalog['notes'];
 	menuOpen:boolean;
 	/** The scene's brief and the keys. A scene's first visit opens it; later visits only its button. */
 	guideOpen:boolean;
@@ -342,6 +348,8 @@ export type HudUI = {
 	minimapFollow:boolean;
 	/** Chunks across the minimap, at the same size on screen (`Scene.minimapSpan`). */
 	minimapSpan:number;
+	/** The player sets the hour on the day's dial and stops or starts the day (`Scene.canSetHour`); otherwise the dial only shows it. */
+	canSetHour:boolean;
 	/** The gamemaster the player talks with over the world (`Scene.agentChat`), in place of the chat panel; `''` for none. */
 	agent:string;
 	/** The scene's `starters`, until the player has asked for something. */
@@ -389,11 +397,13 @@ export function emptyHud():HudModel {
 		thoughts: [],
 		renderStats: { calls: 0, triangles: 0, geometries: 0, textures: 0, framebufferMemory: 0, sceneMemory: 0, frameMS: 0, frameMSNow: 0, lightSlots: 0, lightsLit: 0, lightsWaiting: 0, fps: [], phaseMS: { director: 0, simulate: 0, render: 0 }, heapMB: undefined },
 		fps: 0,
+		graphicsMemory: 0,
 		slates: [],
 		stage: undefined,
 		activeModel: '',
 		infer: emptyInferClock(),
 		mindStats: [],
+		day: undefined,
 		minimap: {
 			originX: 0,
 			originZ: 0,
@@ -413,6 +423,7 @@ export function emptyHud():HudModel {
 		sayPeers: [],
 		sayItems: [],
 		sayOffers: {},
+		sayNotes: {},
 		menuOpen: false,
 		guideOpen: false,
 		board: null,
@@ -432,6 +443,7 @@ export function emptyHud():HudModel {
 		statsOverlay: readURLStats(),
 		minimapFollow: true,
 		minimapSpan: 1,
+		canSetHour: false,
 		agent: '',
 		starters: [],
 	};

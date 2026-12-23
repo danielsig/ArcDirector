@@ -118,11 +118,11 @@ describe('GuardFeature', () => {
 		assert.equal(keeper.mind.lastResult?.status, 'ok');
 	});
 
-	it('carries the picture a tool shows in the turn that holds its answer', async () => {
+	it('carries the picture a tool shows, with its caption, in the turn that holds its answer, each text its own paragraph', async () => {
 		const { director, asked } = await guarded(['quest("one")'], '{"steps":[{"verb":"approve"}]}');
 		director.addGuard({
 			id: 'Guard',
-			ownTools: { look: { description: 'a picture', parameters: { type: 'object' }, handler: () => new ShownAnswer('drawn', [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } }]) } },
+			ownTools: { look: { description: 'a picture', parameters: { type: 'object' }, handler: () => new ShownAnswer('drawn', [{ type: 'text', text: 'Your view.' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } }]) } },
 			always: ({ tools }) => tools.look(),
 		});
 		await director.gamemaster('Keeper')!.mind.thinkNow();
@@ -130,6 +130,7 @@ describe('GuardFeature', () => {
 		assert.ok(Array.isArray(content));
 		assert.match(chatContentText(content), /Looked up for you:\n\tlook: drawn/);
 		assert.equal(content.filter((part) => part.type === 'image_url').length, 1);
+		assert.match(chatContentText(content), /\?\n\nYour view\./, 'the caption does not run on from the question');
 	});
 
 	it('gives no runner a verdict verb, and refuses a director verb named as one', async () => {

@@ -2,23 +2,26 @@ import { STOCK_HOLDER_VERBS, ThoughtReason, type MadeItem, type SimCall, type Si
 import { OPEN_WORLD } from '../../audio/songs';
 import { ArenaSim } from '../../director/ArenaSim';
 import { DemoWorldbuilding } from '../../director/DemoWorldbuilding';
+import { GamemasterBriefFeature } from '../../director/GamemasterBriefFeature';
 import { DEMO_LAND } from '../../director/land-kinds';
 import { fightVerbs } from '../../director/fight-verbs';
 import { addHomeVerbs, BODY_VERBS, GAME_VERBS, restVerbs } from '../../director/game-verbs';
 import type { GameHost } from '../../director/adapter';
 import { LM_STUDIO_ROOT } from '../../director/lm-studio-root';
+import { playerDial } from '../../director/player-dial';
 import { defOfType } from '../../items/instance';
 import { LIFT_KINDS } from '../../kit/lift/lift';
-import { WORKSHOP_LOOK } from '../../render/look';
+import { WORKSHOP_DAY, WORKSHOP_LOOK } from '../../render/look';
 import type { CameraLook } from '../../world/spawn';
 import { SWORD_KEYS, type Scene } from '../scene';
+import { MAP_EDGES } from './map-edges';
 import { WORKSHOP_CHUNKS, WORKSHOP_SHOWCASE_CHUNKS } from './workshop-map';
 import { WORKSHOP_SKILLS } from './workshop-skills';
 import { questGoals, tellBuilds } from './workshop-status';
 import { WORKSHOP_TEMPLATES } from './workshop-templates';
 
 /** What the workshop's gamemaster may put down besides the kit's things. */
-const ITEMS = ['apple', 'loaf', 'candle', 'jug', 'brass_key', 'iron_sword', 'short_bow', 'shaman_staff', 'healing_draught', 'mana_draught'];
+const ITEMS = ['apple', 'loaf', 'candle', 'jug', 'brass_key', 'iron_sword', 'short_bow', 'shaman_staff', 'healing_draught', 'mana_draught', 'axe'];
 
 /** A weapon the gamemaster makes is tried first: Red wields it against Blue in the arena, three times. Its help line is no part of how it fights, so a weapon only worded anew is not tried again. */
 function weaponTrial(made:MadeItem):SimCall | undefined {
@@ -48,6 +51,8 @@ export const WORKSHOP:Scene = {
 	title: 'Workshop',
 	blurb: 'Open sand and a gamemaster who builds what you ask for.',
 	look: WORKSHOP_LOOK,
+	day: WORKSHOP_DAY,
+	canSetHour: true,
 	music: OPEN_WORLD,
 	knowledge: [],
 	minimapFollow: true,
@@ -57,9 +62,9 @@ export const WORKSHOP:Scene = {
 	keys: SWORD_KEYS,
 	agentChat: 'Gamemaster',
 	starters: [
-		'Build me a cottage to the south, with a window in its east wall.',
+		'Make a horn that calls down snow when used.',
 		'Build me a castle!',
-		'Make this an island: the sea on every side.',
+		'Make a seed pouch that grows a tree where it is used, three times only.',
 		'Create an oasis.',
 	],
 	chunks: WORKSHOP_CHUNKS,
@@ -75,8 +80,8 @@ export const WORKSHOP:Scene = {
 		{ name: 'EastEdge', from: [15, 0], to: [15, 15] },
 		{ name: 'WestEdge', from: [0, 0], to: [0, 15] },
 	],
-	// A camera with no body, until the player wants one (V).
-	player: { mode: 'camera' },
+	// A camera with no body, until the player wants one (V), with a purse to pay those it makes from afar.
+	player: { mode: 'camera', wallet: 50 },
 	camera: CAMERA,
 	ambient: 'Quiet, open sand.',
 	// What it made and what was refused shows in the chat from the journal, whatever it says it did.
@@ -99,7 +104,10 @@ export const WORKSHOP:Scene = {
 			.withControls({ kinds: LIFT_KINDS })
 			// A place the sea drowned (an edge, once the map is an island) is no place to reach.
 			.withReachability({ mustReach: (place) => !craft.isDrowned(place) })
-			.withDials((d) => craft.addDials(d))
+			.withDials((d) => {
+				craft.addDials(d);
+				d.add('player', playerDial());
+			})
 			// Its gamemaster is shown what it has most reason to look at, and the trees, rocks and pillars it does not notice
 			// once it asks after them.
 			.withSight({ limit: 48 })
@@ -110,6 +118,8 @@ export const WORKSHOP:Scene = {
 			// A request that names no skill by its words picks one by meaning, with a small embedding model of its own (this
 			// scene's alone: it would change every mind's memory). The cutoff suits this model.
 			.addLMStudio({ name: 'embedder', baseURL: `${LM_STUDIO_ROOT}/v1`, models: { embed: { id: 'text-embedding-embeddinggemma-300m', embedding: true } } })
+			// What it keeps to at the map's edges, whatever it builds.
+			.addFeature(new GamemasterBriefFeature(MAP_EDGES))
 			.withSkills((s) => Object.entries(WORKSHOP_SKILLS).reduce((skills, [name, skill]) => skills.add(name, skill), s).withMeaning({ cutoff: 0.38 }))
 			// It knows the player's voice, so a request reads as the Player's.
 			// It thinks when spoken to, never on the timer, at the start or after what went well: idle, it would narrate and wait on nothing.

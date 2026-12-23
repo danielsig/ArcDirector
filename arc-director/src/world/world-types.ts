@@ -342,9 +342,9 @@ export interface WorldTransfers<TEntity> {
 	/**
 	 * Whether `character` may make an offer to `other`, and that offer still stands. Default: with `withTalk` or
 	 * `withHearing`, `other` makes out its words (`withTalk`'s range, then hearing's measure); else `other` is in its
-	 * sight (`withSight`), else light passes between them (`getClarity`).
+	 * sight (`withSight`), else light passes between them (`getClarity`). Return undefined to leave it to the default.
 	 */
-	canOffer?(character:TEntity, other:TEntity):boolean;
+	canOffer?(character:TEntity, other:TEntity):boolean | undefined;
 	/**
 	 * Whether `character` may go and pick up `item` from `from`, or steal it: the item where it lies, what holds it, or
 	 * the one it steals from. Default: `item` is in its sight there (`withSight`; with what it knows others carry and

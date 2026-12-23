@@ -5,9 +5,10 @@ import { HttpProvider, loadConfigFits, parseChatTimings, type ModelSettings } fr
 import { lmStudioConfig } from './presets.js';
 import { cleanReasoning, loops, stripTemplateTokens } from './wire-formats.js';
 import { ChatSystemOne, JevSystemOne, ModelSystemOne } from './system-one.js';
-import type { ChatDelta, ChatRequest } from './provider.js';
+import type { ChatDelta, ChatRequest, ChatResponse } from './provider.js';
 import { PREFILL_MARKER, clearAssistantReasoningCache } from './assistant-reasoning.js';
 import { range } from '../utils/collections.js';
+import { sleep } from '../turn.js';
 
 function idWithReasoningOff(mode:ReasoningOff):string {
 	const row = MODEL_TIERS.find((t) => t.reasoning && t.reasoningOff === mode);
@@ -1022,6 +1023,37 @@ describe('HttpProvider native server', () => {
 		assert.equal(res.content, 'hi');
 	});
 
+	it('lets a reply that keeps streaming run past timeoutMs, and fails one that goes silent that long', async () => {
+		const encode = (text:string):Uint8Array => new TextEncoder().encode(text);
+		const provider = (beats:number):HttpProvider => new HttpProvider({
+			baseURL: 'http://127.0.0.1:9/v1',
+			timeoutMs: 100,
+			fetch: async (input, init) => {
+				const url = String(input);
+				if (url.endsWith('/api/v1/models') && init?.method !== 'POST') {
+					return new Response(JSON.stringify({ models: [{ key: 'guard', loaded_instances: [{ id: 'guard' }] }] }), { status: 200 });
+				}
+				const stream = new ReadableStream<Uint8Array>({
+					async start(controller) {
+						init?.signal?.addEventListener('abort', () => controller.error(init.signal!.reason));
+						for (let i = 0; i < beats; i++) {
+							await sleep(60);
+							controller.enqueue(encode(': still thinking\n\n'));
+						}
+						if (beats > 0) {
+							controller.enqueue(encode('event: response.completed\ndata: {"response":{"id":"resp_s","output":[{"type":"message","content":[{"type":"output_text","text":"hi"}]}]}}\n\n'));
+							controller.close();
+						}
+					},
+				});
+				return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+			},
+		});
+		const ask = (beats:number):Promise<ChatResponse> => provider(beats).chat({ model: 'guard', messages: [{ role: 'user', content: 'hi' }] });
+		assert.equal((await ask(4)).content, 'hi', 'four beats 60 ms apart: 240 ms in all, none 100 ms quiet');
+		await assert.rejects(ask(0), /sent nothing for 0 s/);
+	});
+
 	it('treats response.incomplete as a finished payload', async () => {
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',
@@ -1727,6 +1759,13 @@ describe('a model unloaded under a request', () => {
 	it('does so when the server answers that no model is loaded', async () => {
 		const noModels = ():Response => new Response(JSON.stringify({ error: { message: 'No models loaded. Please load a model in the developer page or use the \'lms load\' command.' } }), { status: 400 });
 		const { provider, loads } = serverDropping(noModels);
+		assert.equal((await provider.chat(ask)).content, 'ok');
+		assert.equal(loads.length, 1);
+	});
+
+	it('does so when the server answers that the model is unloaded', async () => {
+		const isUnloaded = ():Response => new Response(JSON.stringify({ error: { message: 'Model is unloaded.' } }), { status: 400 });
+		const { provider, loads } = serverDropping(isUnloaded);
 		assert.equal((await provider.chat(ask)).content, 'ok');
 		assert.equal(loads.length, 1);
 	});

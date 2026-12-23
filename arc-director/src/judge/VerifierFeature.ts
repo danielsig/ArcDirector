@@ -62,7 +62,7 @@ const DEFAULT_ROUNDS = 5;
 /** How many earlier requests a new one is read with. They say what "it", or a complaint, is about. */
 const REQUESTS_BEFORE = 2;
 /** How a Verifier is told to write criteria, for any request. */
-const CRITERIA = 'criteria(text): what the world must be like once the request is done, naming each thing it is about. Say nothing of anything else there, not even that it stays: what was asked may need it changed or gone. A name, number or place nobody gave stays open.';
+const CRITERIA = 'criteria(text): what the world must be like once the request is done, naming each thing it is about. Say nothing of anything else there, not even that it stays: what was asked may need it changed or gone. A name, number or place nobody gave stays open. What is to happen when someone later does something is met once it is set to: it need not have happened.';
 
 /** The verbs a Verifier is on unless set: world-building's, and those a Guard is on. */
 export const VERIFIED_VERBS:readonly string[] = uniq([...Object.keys(WORLDBUILDING_VERB_DEFS), ...LAND_VERBS, ...GUARDED_VERBS]);

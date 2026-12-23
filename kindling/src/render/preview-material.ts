@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ToonMaterial, type ToonPattern } from './ToonMaterial.js';
-import { copyShaderPatches, shaderPatchKeys } from './shader.js';
+import { ToonMaterial, type PatternFrame, type ToonPattern } from './ToonMaterial.js';
+import { copyShaderPatches, shaderPatchKeys, sharedPatchKeys } from './shader.js';
 import type { XZ } from '../core/xz.js';
 
 /** The kinds of material a scene preview carries: Kindling's toon, three's unlit, Lambert, standard and sprite ones, and plain shaders. */
@@ -19,12 +19,14 @@ export interface PreviewToon {
 	shade:number;
 	rim:number;
 	pattern:ToonPattern;
+	patternFrame:PatternFrame;
 	patternScale:number;
 	topScale:number;
 	brickLength:number;
 	topAxis:XZ;
 	patternInk:number;
 	sideDark:number;
+	bump:number;
 	outline:boolean;
 }
 
@@ -175,7 +177,7 @@ export function previewRecipe(material:THREE.Material):PreviewMaterial | undefin
 		toneMapped: m.toneMapped,
 		blending: m.blending,
 		defines: { ...m.defines as PreviewMaterial['defines'] },
-		patches: shaderPatchKeys(m),
+		patches: sharedPatchKeys(m),
 	};
 	if (m.blending === THREE.CustomBlending) {
 		recipe.blend = { equation: m.blendEquation, src: m.blendSrc, dst: m.blendDst, srcAlpha: m.blendSrcAlpha, dstAlpha: m.blendDstAlpha };
@@ -209,12 +211,14 @@ export function previewRecipe(material:THREE.Material):PreviewMaterial | undefin
 			shade: m.shade.getHex(),
 			rim: m.rim,
 			pattern: m.pattern,
+			patternFrame: m.patternFrame,
 			patternScale: m.patternScale,
 			topScale: m.topScale,
 			brickLength: m.brickLength,
 			topAxis: m.topAxis,
 			patternInk: m.patternInk,
 			sideDark: m.sideDark,
+			bump: m.bump,
 			outline: m.outline,
 		};
 	}
@@ -250,7 +254,7 @@ function build(recipe:PreviewMaterial, maps:PreviewMaps):THREE.Material {
 
 /**
  * A material drawn as `recipe` says, with `maps`; each of its shader edits taken from the first of `patchSources` that
- * has it (by key), and left out where none does.
+ * has it (by key). Throws when an edit is on none of them: the preview was exported from code that has changed since.
  */
 export function previewMaterial(recipe:PreviewMaterial, maps:PreviewMaps = {}, patchSources:readonly THREE.Material[] = []):THREE.Material {
 	const m = build(recipe, maps) as THREE.MeshBasicMaterial & Partial<Lit>;
@@ -282,6 +286,10 @@ export function previewMaterial(recipe:PreviewMaterial, maps:PreviewMaps = {}, p
 		if (source) {
 			copyShaderPatches(source, m, [key]);
 		}
+	}
+	const missing = recipe.patches.filter((key) => !shaderPatchKeys(m).includes(key));
+	if (missing.length > 0) {
+		throw new Error(`preview exported with shader edits its patch sources no longer have: ${missing.join(', ')}; export it again`);
 	}
 	m.needsUpdate = true;
 	return m;

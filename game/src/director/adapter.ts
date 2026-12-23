@@ -274,6 +274,12 @@ export class GameHost {
 	/** Run on `director`, its scene's verbs registered: the player joins, for `enactPlayer`. No mind: its verbs reach no prompt, so it has the same in every scene, however few its minds are given. */
 	public bind(director:ArcDirector<GameObject>):void {
 		this.arc = director.addCharacter('Player', { tags: this.scene.player?.tags ?? [], kit: playerKit(director) });
+		// A button the player pressed whose block fails once it runs: they are told why, as for a press refused at once.
+		director.getControls()?.onBlockFailed(({ who, result }) => {
+			if (this.world.player && who === idOf(this.world.player)) {
+				this.world.setMessage(showNamingText(result.reason ?? result.status));
+			}
+		});
 	}
 
 	/** The player's character in the director: the body played now. */

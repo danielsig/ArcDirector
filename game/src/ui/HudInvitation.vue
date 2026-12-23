@@ -31,7 +31,7 @@ const session = inject(sessionKey);
 	left: 50%;
 	transform: translate(-50%, -50%);
 	/* The padding is room for the buttons' shadows, which a scrolling box clips at its edge. */
-	width: calc(min(680px, 92vw) + 80px);
+	width: min(calc((min(748px, 92vw) + 80px) * 1.15), 98vw);
 	max-height: calc(100% - 140px);
 	padding: 40px;
 	overflow-y: auto;
@@ -57,7 +57,7 @@ p {
 
 ul {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(322px, 100%), 1fr));
 	gap: 10px;
 	margin: 0;
 	padding: 2px;

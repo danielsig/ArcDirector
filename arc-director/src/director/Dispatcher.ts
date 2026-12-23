@@ -1,9 +1,9 @@
 import { isByCharacter, timed } from './calls.js';
 import { formatArc } from '../arc/arc-format.js';
 import { parseArcText } from '../arc/arc-parse.js';
-import { ArcError, arcSteps, BlockedArcError, eachStep, firstStep, groupArc, isArc, isCountMap, runsInProgram, sameProgram, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
+import { ArcError, arcSteps, BlockedArcError, eachStep, firstStep, groupArc, isArc, isCountMap, isOrder, runsInProgram, sameProgram, type Arc, type ArcResult, type CountMap, type Step } from '../arc/arc-types.js';
 import { readIDList } from '../arc/id-list.js';
-import { isKeptName } from '../arc/validate.js';
+import { BOUND_NAMES, isKeptName } from '../arc/validate.js';
 import { lawGroup } from '../arc/laws.js';
 import type { ArgPath } from '../arc/constraints.js';
 import { createArcSession, type ArcSession } from '../arc/run.js';
@@ -720,11 +720,14 @@ export class Dispatcher<TEntity> {
 			return names;
 		};
 		ownNames(program, bound);
-		/** What each step inside a block that runs apart from the program (an order) reads by name, set in that block. */
+		/**
+		 * What each step inside a block that runs apart from the program (an order) reads by name, set in that block; in an
+		 * order, what every one who takes it reads too (`landmarks`), though its writer has no body to see them with.
+		 */
 		const blockNames = new Map<Step, ReadonlySet<string>>();
 		const inBlocks = (steps:Arc, names:ReadonlySet<string>):void => steps.forEach((step) => {
 			blockNames.set(step, names);
-			Object.entries(step.args).forEach(([key, value]) => isArc(value) && inBlocks(value, runsInProgram(step, key) ? names : ownNames(value, new Set(names))));
+			Object.entries(step.args).forEach(([key, value]) => isArc(value) && inBlocks(value, runsInProgram(step, key) ? names : ownNames(value, new Set([...names, ...isOrder(step) ? BOUND_NAMES : []]))));
 		});
 		inBlocks(program, new Set());
 		// What the Arc itself makes is there by the time what aims at it runs, or that step says it is not.

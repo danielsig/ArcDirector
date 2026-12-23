@@ -269,8 +269,8 @@ function pct(n:number):string {
 								</select>
 							</div>
 							<div class="set">
-								<span class="name">FPS counter</span>
-								<HudSwitch :on="live.fpsCounter" @toggle="setPrefs({ fpsCounter: !live.fpsCounter })" />
+								<span class="name" title="Frames per second and the graphics memory in use, shown in the top right of the screen">Stats</span>
+								<HudSwitch :on="live.cornerStats" @toggle="setPrefs({ cornerStats: !live.cornerStats })" />
 							</div>
 							<div class="set">
 								<span class="name">Minimap</span>
@@ -293,7 +293,7 @@ function pct(n:number):string {
 									</button>
 								</div>
 							</div>
-							<h3>Minds at work</h3>
+							<h3>Debug</h3>
 							<div class="set">
 								<span class="name">Thinking bubbles</span>
 								<HudSwitch :on="live.thinkingBubbles" @toggle="setPrefs({ thinkingBubbles: !live.thinkingBubbles })" />
@@ -303,10 +303,10 @@ function pct(n:number):string {
 									<HudSwitch :on="live.characterTooltips" @toggle="setPrefs({ characterTooltips: !live.characterTooltips })" />
 							</div>
 							<div class="set">
-								<span class="name">Show all</span>
+								<span class="name">Minds at work</span>
 								<HudSwitch :on="live.mindVisuals" @toggle="setPrefs({ mindVisuals: !live.mindVisuals })" />
 							</div>
-							<div v-for="visual in MIND_VISUALS" :key="visual.key" class="set" :class="{ dim: !live.mindVisuals }">
+							<div v-for="visual in MIND_VISUALS" :key="visual.key" class="set minds-at-work" :class="{ dim: !live.mindVisuals }">
 								<span class="name">{{ visual.name }}</span>
 								<HudSwitch :on="live[visual.key]" @toggle="setPrefs({ [visual.key]: !live[visual.key] })" />
 							</div>
@@ -681,6 +681,10 @@ h3:first-child {
 	padding: 8px 36px 14px;
 	font-size: 14px;
 	border-top: 1px solid var(--ink-soft);
+}
+
+.minds-at-work {
+	margin-left: 10px;
 }
 
 @media (max-width: 560px) {

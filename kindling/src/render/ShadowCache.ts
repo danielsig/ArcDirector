@@ -83,7 +83,7 @@ const SETTLE_FRAMES = 12;
 /** Marks moving casters, so the live pass draws only them. */
 const MOVING_LAYER = 31;
 /** From the ground toward the sun, where the look names no way: high in the east-south-east. */
-const SUN_DIR = new THREE.Vector3(12, 24, 8).normalize();
+export const SUN_DIR = new THREE.Vector3(12, 24, 8).normalize();
 /** Meters nearer another lamp must be before it takes a casting lamp's place. */
 const LAMP_STAY = 3;
 /** Meters what holds a lamp (a spot: the light) moves before its still map bakes again; a lamp's flicker moves only the light. */

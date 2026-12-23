@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import * as THREE from 'three';
 import { PreviewMaterialKind, previewMaterial, previewRecipe } from './preview-material.js';
 import { underInk } from './OutlinePass.js';
-import { patchShader, shaderPatchKeys } from './shader.js';
+import { patchSceneShader, patchShader, shaderPatchKeys } from './shader.js';
 import { ToonMaterial } from './ToonMaterial.js';
 
 /** One material of every kind a preview carries, each with settings off their defaults. */
@@ -51,14 +51,19 @@ describe('previewMaterial', () => {
 		assert.equal(rebuilt.blending, glass.blending);
 	});
 
-	it('takes each shader edit from a material that has it, and leaves out one none has', () => {
+	it('takes each shader edit from a material that has it, and leaves out its scene\'s own', () => {
 		const wet = new ToonMaterial();
 		patchShader(wet, 'wet', () => {});
 		const source = new ToonMaterial();
 		patchShader(source, 'wet', () => {});
-		patchShader(source, 'sway', () => {});
+		patchSceneShader(source, 'ao', () => {});
 		const rebuilt = previewMaterial(previewRecipe(source)!, {}, [wet]);
 		assert.deepEqual(shaderPatchKeys(rebuilt), [...shaderPatchKeys(new ToonMaterial()), 'wet']);
+	});
+
+	it('refuses a recipe with a shader edit no source has, as exported from older code', () => {
+		const recipe = { ...previewRecipe(new ToonMaterial())!, patches: ['toon', 'wang:16'] };
+		assert.throws(() => previewMaterial(recipe, {}, []), /wang:16/);
 	});
 
 	it('carries no material it could not draw again', () => {

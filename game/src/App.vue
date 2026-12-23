@@ -7,6 +7,7 @@ import HudLayer from './ui/HudLayer.vue';
 import CursorLayer from './ui/CursorLayer.vue';
 import MusicPlayer from './ui/MusicPlayer.vue';
 import SceneBackdrop from './ui/SceneBackdrop.vue';
+import SayPreview from './ui/SayPreview.vue';
 import { disposeMenuPreview, fetchPreviewsAhead } from './ui/menu-preview';
 import { REVEAL, REVEAL_EASE, REVEAL_FEATHER, REVEAL_REACH, revealCovers } from './ui/menu-reveal';
 import InferencePicker from './ui/InferencePicker.vue';
@@ -100,6 +101,8 @@ const PREVIEW_DELAY = 0.3;
 
 /** The card hovered or focused: it widens and shows its blurb at once. */
 const hovered = ref<string | null>(null);
+/** The hovered card's scene: its `starters` are typed into a say box over the cards. */
+const hoveredScene = computed(() => CARDS.find((card) => card.id === hovered.value));
 /** The scene whose preview circles behind the menu, over its still once it has drawn; null shows the still, or the painted background. */
 const backdrop = ref<string | null>(null);
 /** Where on screen the still spreads from: the middle of the hovered card. */
@@ -234,6 +237,15 @@ function leave():void {
 				</section>
 				<template v-else>
 					<div class="cards" @mouseleave="unpreview">
+						<Transition name="say-preview">
+							<SayPreview
+								v-if="hoveredScene?.starters?.length"
+								:key="hoveredScene.id"
+								class="say-preview"
+								:agent="hoveredScene.agentChat ?? ''"
+								:starters="hoveredScene.starters"
+							/>
+						</Transition>
 						<a
 							v-for="(card, i) in CARDS"
 							:key="card.id"
@@ -532,18 +544,34 @@ function leave():void {
 /* Banners leaning forward, side by side; their slant hangs past the row's ends, so it keeps room for it. */
 .cards {
 	--skew: -7deg;
-	width: 100%;
-	/* On a wide screen the row stops growing and stays centered, so the banners keep their shape. */
-	max-width: 1600px;
-	/* Half follows the window, half is fixed, so zooming scales them some but not all the way. */
-	--height: calc(16vh + 170px);
+	/* A share of the screen's height, and as wide as keeps the banners' shape. */
+	--height: max(24vh, 110px);
 	height: var(--height);
-	min-height: 170px;
-	flex-shrink: 1;
+	width: min(100%, calc(var(--height) * 5));
 	padding: 0 calc(0.13 * var(--height) / 2);
 	box-sizing: border-box;
+	position: relative;
 	display: flex;
 	gap: clamp(8px, 1vw, 18px);
+}
+
+/* A hovered scene's requests being typed to its gamemaster, centered over the row, clear of the lifted card. */
+.say-preview {
+	position: absolute;
+	left: 50%;
+	bottom: calc(100% + 28px);
+	transform: translateX(-50%);
+}
+
+.say-preview-enter-active,
+.say-preview-leave-active {
+	transition: opacity var(--slow) var(--ease-out), transform var(--slow) var(--ease-out);
+}
+
+.say-preview-enter-from,
+.say-preview-leave-to {
+	opacity: 0;
+	transform: translateX(-50%) translateY(8px);
 }
 
 /* One scene: its screenshot through a slanted gold-edged frame, its name at the foot. Hovered, it widens, glows and lifts. */
@@ -790,10 +818,6 @@ function leave():void {
 
 	.stage .body {
 		gap: 10px;
-	}
-
-	.cards {
-		min-height: 110px;
 	}
 }
 

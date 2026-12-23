@@ -4,11 +4,16 @@ import { EmoteKind, NO_EMOTE, sameWords, wordKey } from 'arc-director';
 import { EMOTES, type EmoteRow } from '../characters/emote-rows';
 
 export const SAY_COMMANDS = [
-	{ verb: 'give', usage: '/give [amount] <item|gold> [to] <person>', hint: 'Hand over an item, or gold from your purse' },
-	{ verb: 'offer', usage: '/offer <person> <item|gold|nothing> for <item|gold|nothing>', hint: 'Trade; it happens once they offer the reverse' },
-	{ verb: 'emote', usage: '/emote <gesture> [person or thing] [how long]', hint: 'A gesture or a pose; /emote none ends it' },
-	{ verb: 'clear', usage: '/clear', hint: 'Clear say history' },
+	{ verb: 'give', usage: '/give [amount] <item|gold> [to] <person>', hint: 'Hand over an item, or gold from your purse', needsBody: false },
+	{ verb: 'offer', usage: '/offer <person> <item|gold|nothing> for <item|gold|nothing>', hint: 'Trade; it happens once they offer the reverse', needsBody: false },
+	{ verb: 'emote', usage: '/emote <gesture> [person or thing] [how long]', hint: 'A gesture or a pose; /emote none ends it', needsBody: true },
+	{ verb: 'clear', usage: '/clear', hint: 'Clear say history', needsBody: false },
 ] as const;
+
+/** Whether a command is done with a body: a camera player trades from its purse without one, and makes no gesture. */
+export function needsBody(verb:(typeof SAY_COMMANDS)[number]['verb']):boolean {
+	return SAY_COMMANDS.find((command) => command.verb === verb)!.needsBody;
+}
 
 /** How a command is written, as its list shows it. */
 function usageOf(verb:(typeof SAY_COMMANDS)[number]['verb']):string {
@@ -23,6 +28,8 @@ export interface SayCatalog {
 	gold:number;
 	/** What each person offers the player, by lowercase name: what they give, and what they want for it. */
 	offers:{ [name:string]:{ give:{ [name:string]:number }; get:{ [name:string]:number } } };
+	/** What a good offered is, by its name, where the name says too little: a quest's text. */
+	notes:{ [name:string]:string };
 }
 
 /** What a word of a draft is. An `amount` is stepped, and a `word` (`for`, `and`) is only completed. */
@@ -362,7 +369,7 @@ function giveGroups(args:string[], { gold, items, peers }:SayCatalog):SayGroup[]
 }
 
 /** Whom, then each side: goods, gold or nothing, joined by `and`, and `for` between the sides. */
-function offerGroups(args:string[], { peers, offers, items, gold }:SayCatalog):SayGroup[] {
+function offerGroups(args:string[], { peers, offers, notes, items, gold }:SayCatalog):SayGroup[] {
 	if (args.length === 0) {
 		return [people(peers)];
 	}
@@ -373,8 +380,11 @@ function offerGroups(args:string[], { peers, offers, items, gold }:SayCatalog):S
 	// Their price and their goods are the amounts written by default.
 	const theirs = offers[args[0].toLowerCase()] ?? { give: {}, get: {} };
 	/** The player may want what no one offers. */
+	const wares = Object.keys(theirs.give).filter((name) => !sameWords(name, 'gold'));
+	/** A good with a note shows it: a quest by its text. */
+	const noted = (amounts?:{ [name:string]:number }):SayGroup[] => wares.filter((name) => notes[name]).map((name) => ({ kind: 'item', labels: [name], hint: notes[name], amounts, isOpen: true }));
 	const pick = (amounts?:{ [name:string]:number }):SayGroup[] => (isWanted
-		? goods(Object.keys(theirs.give).filter((name) => !sameWords(name, 'gold')), true, { amounts, isOpen: true }, 'offered')
+		? [...goods(wares.filter((name) => !notes[name]), true, { amounts, isOpen: true }, 'offered'), ...noted(amounts)]
 		: goods(items, gold > 0, { amounts }));
 	if (last === undefined || last === 'and') {
 		return [

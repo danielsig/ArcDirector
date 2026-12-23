@@ -143,7 +143,8 @@ export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * `call`'s `tune(dial, on=Thing, to)`: the value of that name on that thing set from anywhere (`ThingValues`), by a
-	 * runner with no body or a granted step; a character's own step is told to work the thing. Once set, every feature hears
+	 * runner with no body or a granted step; a character's own step is told to work the thing, and one naming a dial
+	 * (`rethink`) to leave `on` out. Once set, every feature hears
 	 * of it, with what takes it back: world-building journals a builder's.
 	 */
 	private tuneOn(call:RunnerCall<TEntity, ArcRunner<TEntity>, { dial:string; to:number | boolean | string; on?:string }>, on:string):ArcResult {
@@ -151,6 +152,9 @@ export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const values = this.director.values;
 		const fail = (reason:ArcResult['reason']):ArcResult => ({ status: 'failed', verb, reason });
 		if (values.getSpec(on, dial) === undefined) {
+			if (this.director.dials.has(dial)) {
+				return fail(`${dial} is a dial of the world, no thing's: leave on= out`);
+			}
 			const names = values.getSettableNames(on);
 			return fail(values.get(on, dial) !== undefined ? `${dial} is read only` : (name) => `${name(on)} has no ${dial}${names.length > 0 ? `: ${names.join(', ')}` : ''}`);
 		}

@@ -25,6 +25,7 @@ import { Interior } from '../../kit/houses/interior';
 import { allRoadCells } from '../../kit/houses/roads';
 import { PROP_FOOTPRINT } from '../../kit/props/dressing-plan';
 import { spawnRoom } from '../../world/spawn';
+import { MAP_EDGES } from './map-edges';
 import { WORKSHOP_CHUNKS } from './workshop-map';
 import { WORKSHOP } from './workshop-scene';
 import { WORKSHOP_SKILLS } from './workshop-skills';
@@ -49,7 +50,7 @@ async function workshop(vantage?:string, land?:LandSurveyOptions):Promise<{ dire
 		.withEmotes(emoteHost(host))
 		.withWorld(gameWorld(host))
 		.withWorldbuilding(craft, land && { land })
-		.withDials()
+		.withDials((d) => craft.addDials(d))
 		.withItemBehaviors({}, craft)
 		.withSkills((s) => Object.entries(WORKSHOP_SKILLS).reduce((skills, [name, skill]) => skills.add(name, skill), s))
 		.withTalk({ inRange: (a, b) => inTalkRange(world, a, b), others: (id) => talkOthers(world, id), onSpoke: (utterance) => onSpoke(host, utterance), lasts: () => 0 })
@@ -75,14 +76,16 @@ function addPlayer(world:DemoWorld, z = 8.5):GameObject {
 }
 
 describe('workshop skills', () => {
-	it('show examples the gamemaster can run: every one reads, and spawns only kinds the game has', async () => {
+	it('show examples the gamemaster can run, its skills\' and the map edges\': every one reads, and spawns only kinds the game has or it makes', async () => {
 		const { director, craft } = await workshop(undefined, DEMO_LAND);
 		const kinds = craft.getKinds();
-		for (const [name, skill] of Object.entries(WORKSHOP_SKILLS)) {
-			const arc = parseArcText(skill.example ?? '', director.verbs);
+		const examples = [...Object.entries(WORKSHOP_SKILLS).map(([name, skill]):[string, string] => [name, skill.example ?? '']), ...Object.entries(MAP_EDGES.examples)];
+		for (const [name, example] of examples) {
+			const arc = parseArcText(example, director.verbs);
 			assert.deepEqual(parseArc(JSON.stringify(arcToJSON(arc)), director.verbs), arc, `${name}: the same in Arc JSON`);
+			const made = new Set(arcSteps(arc).filter((s) => s.verb === 'item').map((s) => String(s.args.name)));
 			for (const step of arcSteps(arc).filter((s) => s.verb === 'spawn')) {
-				assert.ok(kinds[String(step.args.kind)], `${name}: no kind ${String(step.args.kind)}`);
+				assert.ok(kinds[String(step.args.kind)] || made.has(String(step.args.kind)), `${name}: no kind ${String(step.args.kind)}`);
 			}
 		}
 	});
@@ -110,17 +113,17 @@ describe('workshop skills', () => {
 		assert.ok(lodge.z < player!.z && lodge.x > player!.x - 1, `in the corner north and east of the Player: ${lodge.x}, ${lodge.z}`);
 	});
 
-	it('build a castle as its example says: a keep of several rooms and a tower in each north corner, all inside the wall', async () => {
+	it('build a castle as its example says: a keep of several rooms and a tower in each corner, all inside the wall', async () => {
 		const { director, world } = await workshop('Player');
 		addPlayer(world);
 		const castle = await director.gamemaster('Gamemaster')!.enact(parseArcText(WORKSHOP_SKILLS.castle.example!, director.verbs));
 		assert.equal(castle.status, 'ok', showNamingText(castle.reason ?? ''));
 		const tiles = world.terrain.chunks.flatMap((chunk) => chunk.tiles.map((tile, i) => ({ tile, at: chunk.tileCoord(i % chunk.size, Math.floor(i / chunk.size)) })));
 		const rooms = new Set(tiles.flatMap(({ at }) => world.terrain.roomAt(at)?.name ?? []));
-		assert.deepEqual([...rooms].sort(), ['HoldChapel', 'HoldHall', 'HoldTower', 'HoldTower2']);
+		assert.deepEqual([...rooms].sort(), ['HoldArmory', 'HoldBedroom', 'HoldHall', 'HoldThroneRoom', 'HoldTower', 'HoldTower2', 'HoldTower3', 'HoldTower4']);
 		const walls = tiles.filter(({ tile }) => tile.def === 'wall').map(({ at }) => at);
 		const [txs, tzs] = [walls.map(({ tx }) => tx), walls.map(({ tz }) => tz)];
-		for (const id of ['Hold', 'WestTower', 'EastTower']) {
+		for (const id of ['Hold', 'NorthwestTower', 'NortheastTower', 'SouthwestTower', 'SoutheastTower']) {
 			const { x, z } = findObject(world, id)!.transform.position;
 			const { tx, tz } = world.terrain.tileCoordAt(x, z);
 			assert.ok(tx > Math.min(...txs) && tx < Math.max(...txs) && tz > Math.min(...tzs) && tz < Math.max(...tzs), `${id} inside the wall`);
@@ -557,7 +560,7 @@ describe('workshop skills', () => {
 		const run = (arc:string) => director.gamemaster('Gamemaster')!.enact(parseArcText(arc, director.verbs));
 		const fresh = captureWorld(world);
 		const lies = (of:DemoWorld):string => of.terrain.chunks.map((c) => c.tiles.map((tile) => tile.def).join()).join(' ');
-		assert.equal((await run(WORKSHOP_SKILLS.horizon!.example!)).status, 'ok');
+		assert.equal((await run(WORKSHOP_SKILLS.island!.example!)).status, 'ok');
 		const at = (x:number, z:number) => world.terrain.tileAtWorld(x, z);
 		assert.deepEqual([at(0.5, 0.5)?.def, at(2.5, 8.5)?.def, at(8.5, 2.5)?.def, at(8.5, 8.5)?.def, at(15.5, 15.5)?.def, world.terrain.chunks.length], ['water', 'sand', 'sand', 'grass', 'water', 1]);
 		assert.equal(at(2.5, 8.5)?.blocked ?? false, false);
@@ -584,6 +587,23 @@ describe('workshop skills', () => {
 		assert.equal(palms.length, 8);
 		assert.ok(palms.every((palm) => at(palm.transform.position.x, palm.transform.position.z) === 'grass'), 'every palm on the grass');
 		assert.equal(world.objects.filter((go) => /^OasisBoulder\d+$/.test(go.id)).length, 3, 'rocks in the oasis');
+	});
+
+	it('lays grass over the whole map as the map edges\' example says, and woods two deep along every edge', async () => {
+		const { world, enact: run } = await workshop('Player');
+		addPlayer(world);
+		const laid = await run(MAP_EDGES.examples['A meadow ringed by woods']!);
+		assert.equal(laid.status, 'ok', showNamingText(laid.reason ?? ''));
+		const at = (x:number, z:number):string | undefined => world.terrain.tileAtWorld(x + 0.5, z + 0.5)?.def;
+		const cells = range(16).flatMap((x) => range(16).map((z) => ({ x, z, isEdge: Math.min(x, z, 15 - x, 15 - z) < 2 })));
+		assert.deepEqual(cells.filter((cell) => at(cell.x, cell.z) !== (cell.isEdge ? 'forest' : 'grass')), [], 'grass inside, woods on the edge band, no sand left');
+	});
+
+	it('picks the hireling skill for a lumberjack on grass everywhere', async () => {
+		const { director } = await workshop();
+		const { mind } = director.gamemaster('Gamemaster')!;
+		const rows = director.getSkills()!.recalled(mind!, { query: 'Grass everywhere, woods around edges, a lumberjack at the center that chops wood for a fee I afford.' })?.rows ?? [];
+		assert.equal(rows[0]?.match(/^Skill, (\w+)/)?.[1], 'hireling');
 	});
 
 	it('replays the windows put in a house, moved and taken out, into a fresh world', async () => {

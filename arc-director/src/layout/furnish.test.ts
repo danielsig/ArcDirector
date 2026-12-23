@@ -85,6 +85,15 @@ describe('furnish', () => {
 		}
 	});
 
+	it('a run of shelves set against a wall stays wholly on it, short of the wall round the corner, its walls\' faces a third of a cell in', () => {
+		const run:Furnishing = [{ pieces: [{ kind: 'shelf', at: 'wall', with: [{ kind: 'shelf', right: 0.8 }, { kind: 'shelf', right: -0.8 }] }] }];
+		for (let seed = 1; seed <= 40; seed++) {
+			const placed = furnish(room(4, 3, { wallGap: 0.35 }), run, seed, sizeOf);
+			assert.equal(placed.length, 3, `seed ${seed} leaves the run out`);
+			boxes(placed).forEach((b) => assert.ok(Math.min(b[0]!, b[1]!, 4 - b[2]!, 3 - b[3]!) > -0.35 - 1e-9, `seed ${seed}: a shelf runs into the wall round a corner`));
+		}
+	});
+
 	it('the same room laid out by another seed stands otherwise', () => {
 		const layouts = new Set([1, 2, 3, 4, 5, 6].map((seed) => JSON.stringify(furnish(room(6, 5), FURNISHED, seed, sizeOf))));
 		assert.ok(layouts.size > 3);

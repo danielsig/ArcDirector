@@ -54,7 +54,7 @@ export function cueAtPoint(world:DemoWorld | null | undefined, name:SfxName | Sf
 
 const roads = new WeakMap<DemoWorld, XZ[]>();
 
-/** Whether `x`, `z` is on a cobbled road from a house door: dressing drawn over grass, planned in `dressing-plan.ts`. */
+/** Whether `x`, `z` is in a cell of a cobbled road (`allRoadCells`): a house's, a trail's or a path's. */
 function onRoad(world:DemoWorld, x:number, z:number):boolean {
 	return getOrAdd(roads, world, () => allRoadCells(world.terrain)).some((c) => Math.abs(c.x - x) <= CELL_SIZE / 2 && Math.abs(c.z - z) <= CELL_SIZE / 2);
 }

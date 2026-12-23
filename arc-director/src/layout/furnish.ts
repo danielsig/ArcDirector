@@ -215,6 +215,19 @@ export class Floor {
 		return came;
 	}
 
+	/**
+	 * Whether what `box` takes of the cell `[i, j]` off the ground lies within `gap` of one ground cell beside it, straight
+	 * or across a corner: short of the face of the wall it stands against, never along that wall into the one round a corner.
+	 */
+	private isByGround([i, j]:Cell, box:readonly number[], gap:number):boolean {
+		const [x0, z0, x1, z1] = [Math.max(box[0]!, i), Math.max(box[1]!, j), Math.min(box[2]!, i + 1), Math.min(box[3]!, j + 1)];
+		const reach = gap + 1e-6;
+		return [-1, 0, 1].some((di) => [-1, 0, 1].some((dj) => {
+			const [gi, gj] = [i + di, j + dj];
+			return this._ground.has(keyOf([gi, gj])) && x0 >= gi - reach && x1 <= gi + 1 + reach && z0 >= gj - reach && z1 <= gj + 1 + reach;
+		}));
+	}
+
 	/** What putting `piece` with `parts` on `spot` places, takes and keeps clear, `askew` (cells east and south, radians round) and `apart` from the rest; none when it does not fit there. */
 	private fit(piece:Piece, parts:readonly Companion[], { cell, facing, side, nudge }:PieceSpot, askew:readonly number[], apart:number):{ placed:PiecePlacement[]; boxes:number[][]; taken:Set<number>; kept:number[] } | undefined {
 		const gap = this.space.wallGap ?? 0;
@@ -243,10 +256,9 @@ export class Floor {
 			for (let i = Math.floor(box[0]!); i < box[2]!; i++) {
 				for (let j = Math.floor(box[1]!); j < box[3]!; j++) {
 					const k = keyOf([i, j]);
-					const into = Math.min(Math.min(box[2]!, i + 1) - Math.max(box[0]!, i), Math.min(box[3]!, j + 1) - Math.max(box[1]!, j));
 					const stands = Math.max(box[0]! - i, i + 1 - box[2]!, box[1]! - j, j + 1 - box[3]!) < 0.5 + STANDING;
 					// Off its ground it may reach no farther than the wall's face; on it, it stands in no cell blocked or kept clear.
-					if (this._ground.has(k) ? stands && (this._blocked.has(k) || this._kept.has(k)) : into > gap + 1e-6) {
+					if (this._ground.has(k) ? stands && (this._blocked.has(k) || this._kept.has(k)) : !this.isByGround([i, j], box, gap)) {
 						return undefined;
 					}
 					if (stands && this._ground.has(k)) {

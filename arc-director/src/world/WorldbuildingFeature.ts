@@ -29,7 +29,7 @@ import { alongPath, faceAt, FORMATIONS, readFacing, stepToward, STRAIGHT, type F
 import { fromLattice, groundAxes, toLattice, type Axes } from './axes.js';
 import { axesOf, poseOf } from './lookup.js';
 import { createAt, findRoute, pointGoal, type RouteWorld } from './route.js';
-import { areaShape, baseSpot, reachAlong, brokenBy, defaultShapes, drawsArea, shapeSourceOf, ontoFitting, gapOf, groundAt, heightsOf, liftOf, RUN_HALF_WIDTH, isNearWay, liesWithin, middleOf, pathOf, rectsOf, svgBoxOf, svgPathOf, TOUCH, type BaseSpot, type Footing, type Heights, type Rect, type ShapeSource, type SpotAsk } from './placement.js';
+import { areaShape, baseSpot, reachAlong, brokenBy, defaultShapes, drawsArea, drawsBox, shapeSourceOf, ontoFitting, gapOf, groundAt, heightsOf, liftOf, RUN_HALF_WIDTH, isNearWay, liesWithin, middleOf, pathOf, rectsOf, svgBoxOf, svgPathOf, TOUCH, type BaseSpot, type Footing, type Heights, type Rect, type ShapeSource, type SpotAsk } from './placement.js';
 import { areaGround, Ground, renameBase, type GroundNames } from './points.js';
 import { SpotNet } from './SpotNet.js';
 import { walkwayBetween, walkwayMargin, type WalkwayEnd, type WalkwayGround } from './walkway.js';
@@ -1351,9 +1351,11 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 		const isSized = !!kind && 'width' in paramsOf(kind) && 'depth' in paramsOf(kind);
 		// An area drawn for a kind with a width and depth is filled, not run round its edge.
 		const isFilled = isDrawn && isSized && drawsArea(String(args.svg));
+		// A <rect> drawn for such a kind is its box, however thin: a strip of woods two cells deep, not a line down its middle.
+		const isBoxed = isDrawn && isSized && drawsBox(String(args.svg));
 		// A line drawn in svg stands for its points: for what runs along a line, round the edge of an area too; for a count of
 		// anything else, a line alone, since an area drawn is a box to stand in.
-		const isLineDrawn = isDrawn && !isFilled && (!!lineOf(kind) || (!drawsArea(String(args.svg)) && countOf(args) > 1));
+		const isLineDrawn = isDrawn && !isFilled && !isBoxed && (!!lineOf(kind) || (!drawsArea(String(args.svg)) && countOf(args) > 1));
 		const isLined = step.verb === 'spawn' && !!kind && (isLineDrawn || (Array.isArray(args.through) && args.through.length > 0));
 		const runs = isLined && !!lineOf(kind);
 		// What a reply held to a schema fills in (`through=[]`) is not asked for; what runs along a line is one, however

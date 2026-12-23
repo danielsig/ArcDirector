@@ -1,10 +1,11 @@
-import { boundsOf, distanceXZ, hash, inBounds, instanced, SIDE_OFFSETS, underInk, type Bounds, type XZ } from '@arc-director/kindling';
+import { boundsOf, distanceXZ, hash, inBounds, instanced, SIDE_OFFSETS, underInk, useHaze, type Bounds, type XZ } from '@arc-director/kindling';
 import * as THREE from 'three';
 import { groupBy, range, sortBy } from 'arc-director/utils';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import type { Tile } from '../../world/demo-chunk';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT, WALL_HEIGHT } from '../../world/constants';
 import { landOf, type Land, type LandRect, type Outskirts } from './land';
+import { paintCurrents, type Currents } from './currents';
 import { sandField } from './sand';
 import { bankUV, finishRock, finishYMesh, makeYBuf, pushGround, pushRockFace, pushWaterBox, type YBuf } from '../../render/ground-mesh';
 import { CLIFF_TILE, getNature, natureReady, pieceAt, SAND_TILE, SURFACE_ORDER, toonWaterMat } from '../../render/nature';
@@ -444,7 +445,7 @@ function archTrail(d:Draws, r:LandRect, y:number):void {
 function topOf(d:Draws, r:LandRect | (Bounds & Land), land:(x:number, z:number)=>boolean, map?:Bounds, trails:Bounds[] = [], under?:(x:number, z:number)=>number):void {
 	if (r.surface === 'water') {
 		// Up on a clifftop the river stops short of the land beside it, where its bank stands (`faceBetween`).
-		pushWaterBox(d.lower, d.upper, r, landY(r), r.height * TILE_HEIGHT + WATER_UPPER_Y, r.flow ?? { x: 0, z: 0 }, land);
+		pushWaterBox(d.lower, d.upper, r, landY(r), r.height * TILE_HEIGHT + WATER_UPPER_Y, land);
 		return;
 	}
 	if (r.surface === 'void') {
@@ -460,7 +461,8 @@ function topOf(d:Draws, r:LandRect | (Bounds & Land), land:(x:number, z:number)=
 	}
 }
 
-function addDraws(group:THREE.Group, d:Draws):void {
+/** What `d` holds, drawn into `group`; its water flowing with `currents`. */
+function addDraws(group:THREE.Group, d:Draws, currents:Currents):void {
 	if (d.meadow.v > 0) {
 		group.add(finishYMesh(d.meadow, meadowMat(), true));
 	}
@@ -478,6 +480,8 @@ function addDraws(group:THREE.Group, d:Draws):void {
 	}
 	if (d.lower.v > 0 && natureReady()) {
 		const nature = getNature();
+		paintCurrents(d.lower, currents);
+		paintCurrents(d.upper, currents);
 		group.add(finishYMesh(d.lower, toonWaterMat(nature.water, 'lower'), true));
 		// Only the bed takes shadows: the surface is lit as open water, and a shadow shows on the bed through it.
 		const surface = finishYMesh(d.upper, toonWaterMat(nature.water, 'upper'), false);
@@ -641,7 +645,7 @@ export const landformLayer:ChunkLayer = ({ group, chunk, terrain }) => {
 	for (const { tile, bounds } of wallFloorsOf(terrain, chunk, ({ def }) => !!TERRAIN[def].land)) {
 		topOf(d, { ...bounds, ...landOf(tile, 'meadow'), flow: tile.flow }, isLand);
 	}
-	addDraws(group, d);
+	addDraws(group, d, terrain.currents);
 };
 
 /**
@@ -654,7 +658,7 @@ function shadeAlpha(depth:number):number {
 	return Math.min(1, depth / SHADE_DEPTH) ** 0.7;
 }
 
-/** The color the woods go to: the deep green of a forest floor out of the sun. */
+/** The color the woods go to: the deep green of a forest floor out of the sun, far off fading into the haze as the land does. */
 const shadeMat = new THREE.MeshBasicMaterial({
 	color: 0x0b2410,
 	vertexColors: true,
@@ -665,6 +669,7 @@ const shadeMat = new THREE.MeshBasicMaterial({
 	polygonOffsetUnits: -8,
 });
 shadeMat.userData.shared = true;
+useHaze(shadeMat);
 underInk(shadeMat);
 
 /** A sheet of shade at `y` over the grid of `xs` × `zs`, each corner as dark as `depth` meters into the woods. */
@@ -785,7 +790,7 @@ export function createOutskirts(plan:Outskirts):THREE.Group {
 		});
 	}
 	shadeOutskirts(d, plan.land.filter((r) => r.surface === 'forest' || r.surface === 'trail'), plan.map);
-	addDraws(group, d);
+	addDraws(group, d, plan.currents);
 	addVoidCurtains(group, plan.land.filter((r) => r.surface === 'void'));
 	for (const mesh of group.children) {
 		mesh.frustumCulled = false;

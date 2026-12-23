@@ -4,7 +4,7 @@ import { sortBy, upperFirst } from 'arc-director/utils';
 import { HumanBody, Named, Vitals, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
 import { coinsOf } from '../items/wallet';
-import { parseSlash, type ParsedSlash, type SayCatalog } from '../ui/say-commands';
+import { needsBody, parseSlash, type ParsedSlash, type SayCatalog } from '../ui/say-commands';
 import type { HudChatLine } from '../ui/hud-model';
 import { PlayerInput } from '../characters/PlayerInput';
 import type { GameHost } from './adapter';
@@ -86,7 +86,9 @@ export function playerSayCatalog(host:GameHost):SayCatalog {
 			theirs.get = { ...offer.get, ...theirs.get };
 		}
 	}
-	return { peers, items, gold, offers };
+	// A quest sold is named by its text.
+	const notes = Object.fromEntries(host.arc?.getQuests()?.quests.map((quest) => [quest.name, quest.text]) ?? []);
+	return { peers, items, gold, offers, notes };
 }
 
 export function parseDirectedLine(spoken:string, peers:string[] = []):{ to:string; text:string } | undefined {
@@ -177,11 +179,11 @@ export function playerSlash(host:GameHost, slash:ParsedSlash):void {
 		host.world.setMessage(slash.reason);
 		return;
 	}
-	if (host.world.player?.getComponent(PlayerInput)?.embodied === false) {
+	if (needsBody(slash.verb) && host.world.player?.getComponent(PlayerInput)?.embodied === false) {
 		host.world.setMessage('You have no body to do that with (V)');
 		return;
 	}
-	// The player's character runs it like any other arc: it walks over first, as an NPC would.
+	// The player's character runs it like any other arc: it walks over first, as an NPC would; a camera reaches anyone.
 	host.enactPlayer(slash.arc).then(
 		// An emote that went well shows for itself.
 		(result) => host.world.setMessage(slash.verb === 'emote' && result.status === 'ok' ? '' : showNamingText(result.reason ?? '')),

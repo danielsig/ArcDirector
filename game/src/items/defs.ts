@@ -336,6 +336,81 @@ export const ITEM_DEFS:{ [id:string]:ItemDef } = {
 			] },
 		},
 	},
+	keepers_log: {
+		id: 'keepers_log',
+		name: 'KeepersLog',
+		meshID: 'item_key',
+		color: 0x3e3a2e,
+		about: 'The log of every keeper of this bridge: floods, frosts and repairs, one dry line a day.',
+		components: {
+			Book: { pages: [
+				'Spring flood. Water to the second step. Bridge raised. No one crossed. No one complained.',
+				'Replaced the third plank from the north bank. The old one is firewood now.',
+				'Ice on the lever. Thawed it with a kettle. Toll unchanged.',
+				'My father\'s hand ends here. Mine begins the next morning.',
+			] },
+		},
+	},
+	glen_laws: {
+		id: 'glen_laws',
+		name: 'GlenLaws',
+		meshID: 'item_key',
+		color: 0x5a2a4a,
+		about: 'The old laws of the glen, sealed in wax, on crossings, fishing rights and what is owed.',
+		components: {
+			Book: { pages: [
+				'The keeper of the bridge shall lower it for any who pay, and for none who do not.',
+				'A fee paid is a fee kept. A fee paid wrongly is returned the same day.',
+				'The river belongs to no one. The fish in it belong to whoever is patient.',
+				'No law of this glen may be changed by a stranger, nor by a keeper in a hurry.',
+			] },
+		},
+	},
+	knot_book: {
+		id: 'knot_book',
+		name: 'KnotBook',
+		meshID: 'item_key',
+		color: 0x8a7a4a,
+		about: 'A thin book of knots for ropes, chains and nets, each drawn twice: tied and untied.',
+		components: {
+			Book: { pages: [
+				'The bowline: a loop that holds under any load and comes undone when you ask it to.',
+				'The clove hitch, for a post. Quick to tie, quicker to slip if you trust it too much.',
+				'A chain is a knot that has already made up its mind.',
+				'Never tie what you cannot untie in the dark.',
+			] },
+		},
+	},
+	river_chart: {
+		id: 'river_chart',
+		name: 'RiverChart',
+		meshID: 'item_key',
+		color: 0x3a6a7a,
+		about: 'A folded chart of the river from the falls to the woods, its depths written in a small, exact hand.',
+		components: {
+			Book: { pages: [
+				'Under the falls: deep and still. Boulders. Do not wade.',
+				'At the bridge: shoulder deep in spring, waist deep by midsummer.',
+				'East of the bridge the current quickens. The trout keep to the slow water by the banks.',
+				'Where the river meets the forest, the chart stops. So should you.',
+			] },
+		},
+	},
+	riddle_book: {
+		id: 'riddle_book',
+		name: 'RiddleBook',
+		meshID: 'item_key',
+		color: 0x6a4a8a,
+		about: 'Riddles for long evenings, the answers written upside down at the foot of each page.',
+		components: {
+			Book: { pages: [
+				'What runs all day and never leaves its bed? The river.',
+				'What is crossed by everyone and climbed by no one? A bridge.',
+				'What has a mouth and never speaks, a bank and never pays? The river again.',
+				'The more you take, the more you leave behind. Footsteps on the bridge.',
+			] },
+		},
+	},
 	bridge_crank: {
 		id: 'bridge_crank',
 		aliases: ['Bridge Crank', 'crank'],
@@ -657,7 +732,7 @@ export function worthOf(defID:string):number | undefined {
 	return ITEM_DEFS[defID]?.components.Goods?.ask;
 }
 
-/** The books on a bookshelf, by item def. */
+/** The books on a house's bookshelves, by item def, where its door's legend names none (`EntityLegend.books`). */
 export const BOOKS = ['almanac', 'river_tales', 'toll_book', 'mushroom_lore', 'old_songs'];
 
 export function getDef(defID:string):ItemDef {

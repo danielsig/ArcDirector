@@ -191,6 +191,10 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 			getShapes: shapesOf,
 			getClarity,
 			getReach: (character, using) => {
+				// A camera has no hand to come near with: it hands over and trades with anyone, as it works a thing's controls from afar.
+				if (host.world.isBodiless(character)) {
+					return Infinity;
+				}
 				// A fighter, empty-handed, reaches as far as its role's attack: who its roster marks in reach.
 				const role = using === undefined ? fightRole(host, character) : undefined;
 				if (role) {
@@ -227,6 +231,8 @@ export function gameWorld(host:GameHost):HostWorld<GameObject, Cell> {
 			// What is in a shut chest is out of sight, but whoever comes to an unlocked one lifts the lid and takes it.
 			canPickUp: (character, item, from) => (from.getComponent(Chest) ? !!chestHolding(from, item) && !from.getComponent(Lock)?.locked : undefined),
 			canSeeInventoryOf: (viewer, holder) => host.hooks.canSeeInventoryOf?.(host, viewer, holder),
+			// A camera has no voice to come near with: it trades with anyone, as it hands over to anyone.
+			canOffer: (character) => (host.world.isBodiless(character) ? true : undefined),
 			validateTransfer: (move, name, deal) => {
 				const body = bodyOf(host.world, move);
 				return body ? holdRefusal(body, move, name) : transferRefusal(move, name, deal, (thing, item) => isStockFor(host, thing, item));

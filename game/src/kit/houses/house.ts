@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ChunkBound, GameObject, inBounds, mergeParts, mergeStill, register, solidMesh } from '@arc-director/kindling';
-import { range } from 'arc-director/utils';
+import { clamp, range } from 'arc-director/utils';
 import { BoxCollider, Named } from '../../engine/components';
 import { CELL_SIZE, TILE_HEIGHT } from '../../world/constants';
 import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
@@ -94,6 +94,8 @@ interface WingTop {
 	floors:number;
 	dormers:number;
 	chimneys:number;
+	/** Where the fireplace under its chimneys stands, from its middle, its ridge along X. */
+	flue:{ x:number; z:number };
 	/** How far its roof rises per meter in from its eaves. */
 	slope:number;
 	/** The side of the ridge (+1 or -1 on Z) its house's front is on, where its dormers stand. */
@@ -112,8 +114,8 @@ const BEAM = { width: 0.2, depth: 0.22, apart: 1.3 } as const;
  * its roof on the top floor, thatched or in slate, in one of three shapes: a gable roof's gables stand on the line
  * and it overhangs the rest; a hip roof slopes down on all four sides at the same pitch, overhanging all round; a flat
  * roof is a deck on the wall tops behind a low wooden parapet, open where `isRoofed` (round its middle) says another
- * roof goes on. A sloped roof holds its dormers on the front's side. One chimney stands on a house 5 m wide or more;
- * two stand inside its gables. Everything but the chimneys is `roof`, which fades.
+ * roof goes on. A sloped roof holds its dormers on the front's side. One chimney stands over its fireplace; two stand
+ * inside its gables. Everything but the chimneys is `roof`, which fades.
  */
 function createRoofMesh(top:WingTop):THREE.Group {
 	const { style, shape, floors, slope, isRoofed } = top;
@@ -188,14 +190,14 @@ function createRoofMesh(top:WingTop):THREE.Group {
 		roof.add(dormers);
 	}
 
-	if (top.chimneys === 0 || top.halfW < 2.5) {
+	if (top.chimneys === 0) {
 		return g;
 	}
-	// The chimneys receive shadows too, so indoor lights cannot leak through the ceiling. One stands on the back slope;
-	// two stand inside the gables, a little over the ridge.
+	// The chimneys receive shadows too, so indoor lights cannot leak through the ceiling. One stands over the fireplace,
+	// on the slope on its side, short of the gable; two stand inside the gables, a little over the ridge.
 	const spots = top.chimneys === 1
-		? [{ x: 1.35, z: -1.05, top: ridgeY - (ridgeY - eaveY) * 0.5 + 0.975, side: 0.42 }]
-		: [-1, 1].map((end) => ({ x: end * (halfW - 1.2), z: -0.3 * top.front, top: ridgeY + Math.max(0.35, slope), side: 0.56 }));
+		? [{ x: clamp(top.flue.x, -Math.max(0, halfW - 0.8), Math.max(0, halfW - 0.8)), z: top.flue.z > 0 ? 1.05 : -1.05, top: ridgeY - (ridgeY - eaveY) * 0.5 + 0.975, side: 0.42 }]
+		: [-1, 1].map((end) => ({ x: end * Math.max(0.3, halfW - 1.2), z: -0.3 * top.front, top: ridgeY + Math.max(0.35, slope), side: 0.56 }));
 	const stone = toon(0x8a8276, { pattern: 'stone', patternScale: 0.18, patternInk: 0.5 });
 	for (const spot of spots) {
 		const tall = spot.top - (ridgeY + eaveY) * 0.5;
@@ -239,16 +241,22 @@ export function rebuildHouses(world:DemoWorld, chunk:DemoChunk, names:{ readonly
 function spawnHouse(world:DemoWorld, chunk:DemoChunk, b:Building):void {
 	const name = b.name || `House_${chunk.id}_${b.door.localX}_${b.door.localZ}`;
 	const [cx, cz] = [(b.walls.minX + b.walls.maxX) * 0.5, (b.walls.minZ + b.walls.maxZ) * 0.5];
-	// Each wing's roof runs its ridge along its longer side (a flat one along X), the gables at its ends; the first wing has the
-	// chimneys. Its front is the side of the ridge the door faces, turned with it.
+	// Each wing's roof runs its ridge along its longer side (a flat one along X), the gables at its ends; the wing over the
+	// fireplace has the chimneys. Its front is the side of the ridge the door faces, turned with it.
+	const { fireplace } = b;
+	const hearthWing = fireplace ? b.wings.findIndex((w) => inBounds(w, fireplace.x, fireplace.z)) : -1;
 	const roofs = b.wings.map((w, i) => {
 		const [width, depth] = [w.maxX - w.minX, w.maxZ - w.minZ];
+		const [x, z] = [(w.minX + w.maxX) * 0.5 - cx, (w.minZ + w.maxZ) * 0.5 - cz];
 		const isTurned = b.roofShape !== 'flat' && depth > width;
 		const front = (isTurned ? b.out.dx : b.out.dz) || 1;
-		return { x: (w.minX + w.maxX) * 0.5 - cx, z: (w.minZ + w.maxZ) * 0.5 - cz, isTurned, front, along: (isTurned ? depth : width) + GABLES_OUT, across: isTurned ? width : depth, chimneys: i === 0 ? b.chimneys : 0 };
+		// The fireplace from the wing's middle, turned with its roof.
+		const [fx, fz] = fireplace ? [fireplace.x - cx - x, fireplace.z - cz - z] : [0, 0];
+		const flue = isTurned ? { x: -fz, z: fx } : { x: fx, z: fz };
+		return { x, z, isTurned, front, along: (isTurned ? depth : width) + GABLES_OUT, across: isTurned ? width : depth, chimneys: i === hearthWing ? b.chimneys : 0, flue };
 	});
 	const seed = b.out.x * 13 + b.out.z;
-	const meshID = `roof:${roofs.map((r) => `${r.x},${r.z},${r.along}x${r.across}${r.isTurned ? 'z' : 'x'}${r.front}c${r.chimneys}`).join(';')}:${b.wallHeight}:${b.roof}:${b.roofShape}:${b.floors}:${b.dormers}:${b.pitch}:${b.floors > 1 ? seed : ''}`;
+	const meshID = `roof:${roofs.map((r) => `${r.x},${r.z},${r.along}x${r.across}${r.isTurned ? 'z' : 'x'}${r.front}c${r.chimneys}${r.chimneys ? `@${r.flue.x},${r.flue.z}` : ''}`).join(';')}:${b.wallHeight}:${b.roof}:${b.roofShape}:${b.floors}:${b.dormers}:${b.pitch}:${b.floors > 1 ? seed : ''}`;
 	register(meshID, () => {
 		if (!natureReady()) {
 			return undefined;
@@ -257,7 +265,7 @@ function spawnHouse(world:DemoWorld, chunk:DemoChunk, b:Building):void {
 		for (const r of roofs) {
 			const isRoofed = (x:number, z:number):boolean => b.wings.some((w) => inBounds(w, cx + r.x + x, cz + r.z + z));
 			const { floors, dormers, roof: style, roofShape: shape } = b;
-			const wing = createRoofMesh({ halfW: r.along / 2, halfD: r.across / 2, wallY: b.wallHeight, style, shape, floors, dormers, chimneys: r.chimneys, slope: Math.tan((b.pitch * Math.PI) / 180), front: r.front, seed, isRoofed });
+			const wing = createRoofMesh({ halfW: r.along / 2, halfD: r.across / 2, wallY: b.wallHeight, style, shape, floors, dormers, chimneys: r.chimneys, flue: r.flue, slope: Math.tan((b.pitch * Math.PI) / 180), front: r.front, seed, isRoofed });
 			wing.position.set(r.x, 0, r.z);
 			wing.rotation.y = r.isTurned ? Math.PI / 2 : 0;
 			g.add(wing);

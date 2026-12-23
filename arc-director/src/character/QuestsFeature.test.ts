@@ -176,7 +176,7 @@ describe('QuestsFeature', () => {
 
 	it('refuses a quest with a stray verb in its block, one that ends nowhere, or a transfer of 0', async () => {
 		const { run } = await glen();
-		assert.throws(() => run('quest(Q, for=Player, text="x") {\n\tsay("hi")\n\tending(done, when=false)\n}'), { message: 'say does not stand in quest\'s block: step, all, any, path and ending do; what an ending runs goes in its own { }' });
+		assert.throws(() => run('quest(Q, for=Player, text="x") {\n\tsay("hi")\n\tending(done, when=false)\n}'), { message: 'say does not stand in quest\'s block: step, all, any, path, ending and starting do; what an ending runs goes in its own { }' });
 		assert.match(showNamingText((await run('quest(Q, for=Player, text="x") {\n\tstep("a", until=false)\n}')).reason ?? ''), /at least one/);
 		assert.throws(() => run('quest(Q, giver=Mira, for=Player, text="x") {\n\tending(done, when=false) {\n\t\ttransfer(from=Mira, to=Player, give={"gold":0})\n\t}\n}'), /whole number above 0/);
 	});
@@ -212,6 +212,60 @@ describe('QuestsFeature', () => {
 		assert.equal(showNamingText((await giveUp('Player', 'FetchFlour')).reason ?? ''), 'Player swore to Mira to do it');
 		assert.equal((await giveUp('Bram', 'FetchSalt')).status, 'ok');
 		assert.deepEqual(director.getQuests()!.quests.map((q) => [q.name, q.holders]), [['FetchFlour', ['Player']]]);
+	});
+
+	it('begins a quest for whom it is for only once a starting holds, its block run with me as them, its price paid first', async () => {
+		const flags = new Set<string>();
+		const { director, run, events, gold } = await glen(flags, { Mira: 20, Player: 3 });
+		const STARTED = `quest(Watch, giver=Mira, for=Player, text="Keep watch") {
+	starting(sworn, when=flag("sworn")) {
+		transfer(from=me, to=Mira, give={"gold":5})
+		tag(me, Sworn)
+	}
+	ending(done, when=flag("dawn"))
+}`;
+		assert.equal((await run(STARTED)).status, 'ok');
+		const quests = director.getQuests()!;
+		assert.deepEqual([quests.quests[0].holders, quests.quests[0].waiting], [[], ['Player']]);
+		director.tick(0.1);
+		assert.deepEqual(events.map((e) => e.kind), ['posted'], 'not before its watch holds');
+		flags.add('sworn');
+		director.tick(0.1);
+		assert.deepEqual([quests.quests[0].holders, director.character('Player')!.tags, gold.Mira], [[], [], 20], 'a fee refused does not begin it');
+		gold.Player = 10;
+		director.tick(0.1);
+		await sleep(5);
+		assert.deepEqual([quests.quests[0].holders, quests.quests[0].waiting, gold.Player, gold.Mira], [['Player'], [], 5, 25]);
+		assert.deepEqual(director.character('Player')!.tags, ['Sworn'], 'me in a starting is whom it began for');
+		assert.deepEqual(events.slice(1).map((e) => [e.kind, e.part]), [['started', 'sworn']]);
+		assert.deepEqual(director.evaluate('Mira', 'isOnQuest(Player, Watch)').value, { kind: 'bool', value: true });
+		assert.deepEqual(director.evaluate('Mira', 'isOnQuest(Bram, Watch)').value, { kind: 'bool', value: false });
+		assert.deepEqual(director.evaluate('Player', 'isOnQuest(Watch)').value, { kind: 'bool', value: true }, 'one arg asks it of me');
+	});
+
+	it('runs an ending\'s other steps only once its payout is made', async () => {
+		const flags = new Set<string>(['delivered']);
+		const { director, run } = await glen(flags, { Mira: 2 });
+		await run('quest(Q, giver=Mira, for=Player, text="x") {\n\tending(done, when=flag("delivered")) {\n\t\ttransfer(from=Mira, to=Player, give={"gold":5})\n\t\ttag(me, Paid)\n\t}\n}');
+		director.tick(0.1);
+		await sleep(5);
+		assert.equal(director.getQuests()!.quests[0].ended?.ending, 'done');
+		assert.deepEqual(director.character('Player')!.tags, []);
+	});
+
+	it('has one handed out with repeats wait on its holder again at each ending, its events quiet', async () => {
+		const flags = new Set<string>();
+		const { director, run, events } = await glen(flags);
+		await run('quest(Rounds, giver=Mira, for=Player, repeats=true, text="Walk the rounds") {\n\tstarting(go, when=flag("go"))\n\tending(done, when=flag("walked"))\n}');
+		flags.add('go');
+		director.tick(0.1);
+		flags.delete('go');
+		flags.add('walked');
+		director.tick(0.1);
+		const [quest] = director.getQuests()!.quests;
+		assert.deepEqual([quest.ended, quest.holders, quest.waiting], [undefined, [], ['Player']]);
+		assert.deepEqual(events.map((e) => e.kind), ['posted', 'started', 'ended']);
+		assert.ok(!director.character('Mira')!.mind!.events().some((e) => e.kind === 'QuestEnded' && e.major), 'no thought for each round');
 	});
 });
 
@@ -272,12 +326,12 @@ describe('a quest on a board', () => {
 		assert.match(reason(took), /took ClearCave from Board: Bring Sheriff a claw/);
 		assert.ok(Math.abs(at.Mira) < 8, 'she went there');
 		assert.match(line('Mira')!, /^- ClearCave, from Gamemaster: .*Sheriff pays you 30 gold/);
-		assert.match(reason(await as('Bram', 'take_quest(ClearCave)')), /no quest called ClearCave is up/);
+		assert.match(reason(await as('Bram', 'take_quest(ClearCave)')), /ClearCave was taken by Mira/);
 		flags.add('claw');
 		at.Mira = 98;
 		director.tick(0.1);
 		await sleep(5);
-		assert.deepEqual(events.map((e) => e.kind), ['posted', 'taken', 'ended']);
+		assert.deepEqual(events.map((e) => e.kind), ['posted', 'started', 'ended']);
 		assert.equal(gold.Mira, 50);
 		assert.deepEqual(director.character('Mira')!.tags, ['Hero'], 'me in its block is who took it');
 	});
@@ -330,5 +384,104 @@ describe('a quest on a board', () => {
 		at.Player = 2;
 		assert.equal((await as('Mira', 'tag(Player, "Guild member")')).status, 'ok');
 		assert.deepEqual(director.character('Player')!.tags, ['GuildMember']);
+	});
+
+	it('takes once per taker, unless it repeats: a repeating copy is gone at its end, and taken again', async () => {
+		const flags = new Set<string>();
+		const { director, run, as, quests, reason } = await board(flags);
+		await run('quest(Patrol, on=Board, each=true, text="Patrol") {\n\tending(done, when=flag("done"))\n}');
+		assert.equal((await as('Mira', 'take_quest(Patrol)')).status, 'ok');
+		flags.add('done');
+		director.tick(0.1);
+		flags.delete('done');
+		assert.match(reason(await as('Mira', 'take_quest(Patrol)')), /you have done Patrol already/);
+		await run('quest(Watch, on=Board, each=true, repeats=true, text="Watch") {\n\tending(done, when=flag("done"))\n}');
+		assert.equal((await as('Mira', 'take_quest(Watch)')).status, 'ok');
+		flags.add('done');
+		director.tick(0.1);
+		flags.delete('done');
+		assert.equal(quests.quests.filter((q) => q.name === 'Watch').length, 1, 'the copy is gone');
+		assert.equal((await as('Mira', 'take_quest(Watch)')).status, 'ok');
+	});
+
+	const FELLING = `quest(Felling, on=Bram, repeats=true, text="Bram fells a tree for 5 gold") {
+	starting(paid) {
+		transfer(from=me, to=Bram, give={"gold":5})
+		tag(me, Served)
+	}
+	ending(done, when=flag("felled"))
+}`;
+
+	it('sells one whose starting takes pay as an offer of who is paid: bought, it begins for the buyer, and repeats', async () => {
+		const flags = new Set<string>();
+		const { director, run, as, gold, quests, reason, events } = await board(flags);
+		gold.Player = 20;
+		for (const id of ['Player', 'Mira']) {
+			director.character(id)!.kit = { verbs: ['offer', 'take_quest'] };
+		}
+		assert.equal((await run(FELLING)).status, 'ok');
+		assert.deepEqual(director.offers.all.map((o) => [o.from, o.to, o.give, o.get]), [['Bram', undefined, { Felling: 1 }, { gold: 5 }]]);
+		const buy = 'offer(to=Bram, give={"gold":5}, get={"Felling":1})';
+		assert.equal((await as('Player', buy)).status, 'ok');
+		await sleep(5);
+		assert.deepEqual([gold.Player, gold.Bram, quests.quests[0].holders, quests.quests[0].starting], [15, 5, ['Player'], 'paid']);
+		assert.deepEqual(director.character('Player')!.tags, ['Served']);
+		assert.deepEqual(director.offers.all, [], 'not for sale while under way');
+		assert.match(reason(await as('Player', buy)), /Felling is under way for you already/);
+		assert.match(reason(await as('Mira', buy)), /Bram is busy with Felling for Player/);
+		assert.equal(gold.Player, 15);
+		flags.add('felled');
+		director.tick(0.1);
+		flags.delete('felled');
+		assert.deepEqual(events.map((e) => e.kind), ['posted', 'started', 'ended']);
+		assert.match(reason(await as('Player', 'offer(to=Bram, give={"gold":15}, get={"Felling":3})')), /Felling is bought one at a time/);
+		assert.equal((await as('Player', 'take_quest(Felling)')).status, 'ok', 'taking it is buying it');
+		assert.deepEqual([gold.Player, gold.Bram, quests.quests[0].holders], [10, 10, ['Player']]);
+	});
+
+	it('puts a bought quest written with neither for= nor on= up on whom its price goes to, and has it repeat unless told not to', async () => {
+		const { director, run, quests } = await board(new Set());
+		assert.equal((await run(FELLING.replace('on=Bram, repeats=true, ', ''))).status, 'ok');
+		assert.deepEqual([quests.quests[0].on, quests.quests[0].repeats], ['Bram', true]);
+		assert.equal((await run(FELLING.replace('repeats=true', 'repeats=false'))).status, 'ok');
+		assert.equal(quests.quests[0].repeats, undefined, 'sold once');
+		assert.equal((await run(FELLING)).status, 'ok');
+		assert.deepEqual(director.offers.all.map((o) => [o.from, o.give, o.get]), [['Bram', { Felling: 1 }, { gold: 5 }]]);
+	});
+
+	it('keeps whom a bought quest is under way for in a save, and does not begin it again', async () => {
+		const { director, run, as, gold } = await board();
+		gold.Player = 20;
+		director.character('Player')!.kit = { verbs: ['offer'] };
+		await run(FELLING);
+		await as('Player', 'offer(to=Bram, give={"gold":5}, get={"Felling":1})');
+		const again = await board();
+		again.director.load(director.toJSON());
+		again.gold.Player = 15;
+		again.director.tick(0.1);
+		assert.deepEqual([again.quests.quests[0].holders, again.quests.quests[0].starting, again.gold.Player], [['Player'], 'paid', 15]);
+	});
+
+	it('has a starting written by any but a gamemaster take pay only from me, to its giver or where it is up', async () => {
+		const { as, reason } = await board(new Set(), { Mira: 2 });
+		assert.match(reason(await as('Mira', FELLING.replace('on=Bram', 'on=Board, giver=Mira'))), /a starting takes pay only from me, to Mira or Board/);
+		assert.match(reason(await as('Mira', FELLING.replace('on=Bram', 'on=Board, giver=Mira').replace('from=me, to=Bram', 'from=Sheriff, to=Mira'))), /takes pay only from me/);
+		assert.equal((await as('Mira', FELLING.replace('on=Bram', 'on=Board, giver=Mira').replace('to=Bram', 'to=Mira'))).status, 'ok');
+	});
+
+	it('reads quest.done once what its starting commanded is through', async () => {
+		const { director, run, as, gold, quests } = await board();
+		gold.Player = 20;
+		director.character('Player')!.kit = { verbs: ['offer'] };
+		await run(FELLING.replace('tag(me, Served)', 'command(Bram) {\n\t\t\twait(seconds=1)\n\t\t}').replace('flag("felled")', 'quest.done'));
+		await as('Player', 'offer(to=Bram, give={"gold":5}, get={"Felling":1})');
+		director.tick(0.2);
+		await sleep(5);
+		assert.deepEqual(quests.quests[0].holders, ['Player'], 'under way while Bram works');
+		for (let i = 0; i < 20; i++) {
+			director.tick(0.2);
+			await sleep(1);
+		}
+		assert.deepEqual(quests.quests[0].holders, [], 'done, and up again');
 	});
 });

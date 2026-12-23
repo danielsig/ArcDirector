@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { patchShader, ToonMaterial, useWangTiles, type ToonMaterialParameters, type XZ } from '@arc-director/kindling';
-import { BEACH_TILE, getNature, GRASS_UV_REP } from './nature';
+import { keepPatternFrame, mergeParts, patchShader, solidMesh, ToonMaterial, useWangTiles, type PosedPart, type ToonMaterialParameters, type XZ } from '@arc-director/kindling';
+import { groupBy } from 'arc-director/utils';
+import { BEACH_PATCH, BEACH_TILE, getNature, GRASS_UV_REP } from './nature';
 import { CELL_SIZE, MOON_BLUE, TILE_HEIGHT } from '../world/constants';
 import { WATER_UPPER_Y } from '../world/terrain-kinds';
 
@@ -15,8 +16,6 @@ export const PALETTE = {
 	floor: 0x857d70,
 	iron: 0x3a3a42,
 	dirt: 0xc48a4e,
-	/** Bare earth trodden flat. */
-	bareEarth: 0x8a6a46,
 	/** Riverbank earth: tints the gray wet-sand picture brown. */
 	earth: 0xf0d2b0,
 	leaf: 0x2f6e2e,
@@ -58,6 +57,97 @@ export function plankMat(color:number = PALETTE.wood):ToonMaterial {
 		side: THREE.DoubleSide,
 		shadowSide: THREE.DoubleSide,
 	});
+}
+
+/** A door leaf's upright boards in the boards' wood, over the leaf's UVs (0–1 across and up). Shared; do not tint. */
+export function doorMat():ToonMaterial {
+	return remember('door', {
+		color: PALETTE.wood,
+		pattern: 'door',
+		patternScale: 0.2,
+		patternInk: 0.55,
+		sideDark: 0.5,
+		bump: 0.01,
+		side: THREE.DoubleSide,
+		shadowSide: THREE.DoubleSide,
+	});
+}
+
+/**
+ * One wood for things made of parts (furniture, stairs, stalls), cut to suit each part ({@link woodCut}): boards as
+ * wide as a floor's, laid along X or along Z; a beam or a post of one piece, its grain along it; plain for a knob too
+ * small to show grain. Each is laid over its part's own frame, so it follows the part however it is turned.
+ */
+export interface Wood {
+	boardsX:ToonMaterial;
+	boardsZ:ToonMaterial;
+	beamX:ToonMaterial;
+	beamZ:ToonMaterial;
+	post:ToonMaterial;
+	plain:ToonMaterial;
+}
+
+/** A part shorter than this every way is too small to show grain. */
+const KNOB = 0.25;
+/** A part this many times longer than it is wide is a beam or a post. */
+const SLENDER = 3;
+const woods = new Map<ToonMaterial, Wood>();
+
+/** {@link Wood} of `color`; its `boardsX` stands for it, and {@link woodCut} gives the rest. Shared; do not tint. */
+export function woodOf(color:number):ToonMaterial {
+	const cut = (key:string, extras:ToonMaterialParameters):ToonMaterial => remember(`wood:${color}:${key}`, {
+		color,
+		patternFrame: 'part',
+		patternInk: 0.4,
+		shadowSide: THREE.FrontSide,
+		...extras,
+	});
+	const boardsX = cut('boardsX', { pattern: 'plank', patternScale: 0.25 });
+	if (!woods.has(boardsX)) {
+		const alongX = { x: 0, z: 1 };
+		const alongZ = { x: 1, z: 0 };
+		woods.set(boardsX, {
+			boardsX,
+			boardsZ: cut('boardsZ', { pattern: 'plank', patternScale: 0.25, topAxis: alongZ }),
+			beamX: cut('beamX', { pattern: 'beam', patternScale: 0.12, topAxis: alongX }),
+			beamZ: cut('beamZ', { pattern: 'beam', patternScale: 0.12, topAxis: alongZ }),
+			post: cut('post', { pattern: 'post', patternScale: 0.12 }),
+			plain: cut('plain', {}),
+		});
+	}
+	return boardsX;
+}
+
+/**
+ * The cut of a {@link wood} that suits a part shaped `geo`, by its shape alone: plain if it is small every way, a post
+ * or a beam along its length if it is slender (a leg, baluster, rail or seat), else boards along its longer level
+ * side. Keeps `geo`'s own frame for the pattern. Any other material comes back as it is.
+ */
+/** `parts` of `wood` into `g`, each in the cut that suits it ({@link woodCut}), one mesh a cut. */
+export function addWood(g:THREE.Object3D, parts:readonly PosedPart[], wood:THREE.Material):void {
+	for (const [mat, cut] of groupBy(parts, (part) => woodCut(wood, part.geo))) {
+		g.add(solidMesh(mergeParts(cut), mat));
+	}
+}
+
+export function woodCut(mat:THREE.Material, geo:THREE.BufferGeometry):THREE.Material {
+	const wood = mat instanceof ToonMaterial ? woods.get(mat) : undefined;
+	if (!wood) {
+		return mat;
+	}
+	keepPatternFrame(geo);
+	if (!geo.boundingBox) {
+		geo.computeBoundingBox();
+	}
+	const size = geo.boundingBox!.getSize(new THREE.Vector3());
+	const [longest, middle] = [size.x, size.y, size.z].sort((a, b) => b - a);
+	if (longest < KNOB) {
+		return wood.plain;
+	}
+	if (longest > middle! * SLENDER) {
+		return size.y === longest ? wood.post : size.x >= size.z ? wood.beamX : wood.beamZ;
+	}
+	return size.x >= size.z ? wood.boardsX : wood.boardsZ;
 }
 
 export function thatchMat():ToonMaterial {
@@ -242,24 +332,15 @@ export function sandMat():ToonMaterial {
 /** The lawn's pattern, shared with the sand that fades into it. */
 const MEADOW = { patternScale: 0.9, patternInk: 0.28 };
 
-/** A beach: dry sand as Wang tiles, so no row or grid of the picture shows across open sand. No ink, like the lawn. */
+/**
+ * A beach: dry sand as Wang tiles, bare and pebbly in patches, so no row or grid of the picture shows across open sand.
+ * No ink, like the lawn.
+ */
 export function beachMat():ToonMaterial {
 	const { beach } = getNature();
-	const mat = remember(`beach:${beach.uuid}`, { map: beach, color: PALETTE.earth, sideDark: 0.5, shadowSide: THREE.FrontSide, outline: false });
-	useWangTiles(mat, GRASS_UV_REP / BEACH_TILE);
+	const mat = remember(`beach:${beach.texture.uuid}`, { map: beach.texture, color: PALETTE.earth, sideDark: 0.5, shadowSide: THREE.FrontSide, outline: false });
+	useWangTiles(mat, beach, GRASS_UV_REP / BEACH_TILE, BEACH_PATCH);
 	return mat;
-}
-
-/** Bare earth: the lawn's patches in brown. No ink, like the lawn. */
-export function bareEarthMat():ToonMaterial {
-	return remember('bareEarth', {
-		color: PALETTE.bareEarth,
-		pattern: 'meadow',
-		...MEADOW,
-		sideDark: 0.5,
-		shadowSide: THREE.FrontSide,
-		outline: false,
-	});
 }
 
 /** Lawn: painted patches and blade strokes, no texture. No ink: grass edges are soft. */

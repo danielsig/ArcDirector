@@ -16,7 +16,7 @@ import { isSameState } from './item-state.js';
 import { heldRows, moveOfRow } from '../perception/carrying.js';
 import { axesOf, inLineOfSight, inReach, isFallen, poseOf, reachTo } from './lookup.js';
 import { awayGoal, scout, type Scouted } from './route.js';
-import { checkDeal, holderMove, settleDeal } from './deal.js';
+import { checkDeal, holderMove, isKept, settleDeal } from './deal.js';
 import { RESERVED_TAGS, type HostWorld, type Transfer, type Vec } from './world-types.js';
 import { groundAxes } from './axes.js';
 import { acrossOf, FORMATION_PACES, lineSlots, ringSlots, spreadRadius, wayToward } from './formation.js';
@@ -209,7 +209,7 @@ export function worldVerbs<TEntity>(on:On<TEntity>):Handlers<TEntity> {
 	 */
 	const posted = (call:RunnerCall<TEntity, Character<TEntity>>, give:CountMap, get:CountMap, to?:string):Offer['rows'] => {
 		const rows = Object.fromEntries([...thingsOf(give).map((thing) => [thing, call.runner.id]), ...to ? thingsOf(get).map((thing) => [thing, to]) : []].flatMap(([thing, holder]) => {
-			const row = internalsOf(director).worldVerbs.rowOf(call.runner, thing, holder);
+			const row = isKept(director, thing) ? undefined : internalsOf(director).worldVerbs.rowOf(call.runner, thing, holder);
 			return row ? [[thing, row]] : [];
 		}));
 		return Object.keys(rows).length > 0 ? rows : undefined;
@@ -217,11 +217,12 @@ export function worldVerbs<TEntity>(on:On<TEntity>):Handlers<TEntity> {
 	/**
 	 * Whether `holderID` hands over every one of `things` by its owner changing: each a thing nobody carries (a house, a
 	 * cart) that `transfers.getOwner` answers for and it does not carry (`getInventory`), which needs no walk and no
-	 * hand-over. Refused, in the acting mind's names, when one of them is someone else's.
+	 * hand-over; a thing a feature keeps (`Feature.keepsThing`) is not asked after. Refused, in the acting mind's names,
+	 * when one of them is someone else's.
 	 */
 	const byOwner = (call:RunnerCall<TEntity, Character<TEntity>>, holderID:string, things:readonly string[]):{ apart:boolean; refused?:NamingText } => {
 		let apart = true;
-		for (const thing of things) {
+		for (const thing of things.filter((one) => !isKept(director, one))) {
 			const owner = world.transfers?.getOwner?.(thing);
 			if (owner === undefined || director.getInventory()?.carries(holderID, thing)) {
 				apart = false;
@@ -271,11 +272,12 @@ export function worldVerbs<TEntity>(on:On<TEntity>):Handlers<TEntity> {
 			return fail('offer', refused);
 		}
 		if (director.offers.live().match(me, to, give, get)) {
-			// Close enough to trade: each is within the other's reach, and an offer to them is allowed. Nearby is not enough.
-			// Where only owners change (a house for a cart), nothing is handed over: an offer to them being allowed is enough.
-			const byHand = !mine.apart || !theirs.apart;
-			const within = byHand ? Math.min(reachTo(world, found.character, found.target), reachTo(world, found.target, found.character)) : undefined;
-			const together = ():string | undefined => ((!byHand || (inReach(world, me, to) && inReach(world, to, me))) && director.offers.canOffer(me, to) ? 'near' : undefined);
+			// Close enough to trade: each who hands something over is within reach of the other, and an offer to them is allowed.
+			// Nearby is not enough. Where only owners change (a house for a cart), or a feature keeps what is had (a quest
+			// bought), nothing is handed over that way: an offer to them being allowed is enough.
+			const hands = [...mine.apart ? [] : [[me, to]], ...theirs.apart ? [] : [[to, me]]];
+			const within = hands.length > 0 ? Math.min(...hands.map(([from, into]) => reachTo(world, world.find(from), world.find(into)))) : undefined;
+			const together = ():string | undefined => (hands.every(([from, into]) => inReach(world, from, into)) && director.offers.canOffer(me, to) ? 'near' : undefined);
 			if (!together()) {
 				const near = await goTo(call, to, { within, check: together });
 				if (near.status !== 'ok') {

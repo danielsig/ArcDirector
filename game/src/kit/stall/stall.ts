@@ -7,7 +7,7 @@ import { DemoMeshRenderer } from '../../engine/demo-mesh-renderer';
 import type { DemoWorld } from '../../engine/demo-world';
 import { goodsMesh } from '../../items/goods';
 import { findCarried } from '../../items/inventory';
-import { PALETTE, toon } from '../../render/toon';
+import { addWood, PALETTE, toon, woodOf } from '../../render/toon';
 import { awningMaterial, bannerMaterial, buntingOf, clothMaterial, counterClothMaterial, type AwningName, type Emblem } from './stall-cloth';
 import { CELL_SIZE } from '../../world/constants';
 import type { ChunkEntity, DemoChunk } from '../../world/demo-chunk';
@@ -248,15 +248,15 @@ function buntingMeshes(r:StallRoof, look:AwningName):THREE.Mesh[] {
 function createStallMesh(style:StallStyle, look:AwningName, wares:readonly string[], banner?:Emblem):THREE.Group {
 	const r = roofOf(style);
 	const g = new THREE.Group();
-	const boards = toon(PALETTE.wood, { pattern: 'plank', patternScale: 0.1, patternInk: 0.4 });
-	const dark = toon(PALETTE.woodDark);
-	const add = (geo:THREE.BufferGeometry, mat:THREE.Material):void => {
-		g.add(solidMesh(geo, mat));
+	const boards = woodOf(PALETTE.wood);
+	const dark = woodOf(PALETTE.woodDark);
+	const add = (parts:PosedPart[], wood:THREE.Material):void => {
+		addWood(g, parts, wood);
 	};
 	const hw = r.w * 0.5;
 	const cz = r.counterZ;
 	const benchW = r.w - BENCH_SHORT;
-	add(mergeParts([
+	add([
 		{ geo: box(r.w, 0.8, 0.05), y: 0.4, z: cz - STALL_D * 0.5 },
 		{ geo: box(0.05, 0.8, STALL_D), x: -hw, y: 0.4, z: cz },
 		{ geo: box(0.05, 0.8, STALL_D), x: hw, y: 0.4, z: cz },
@@ -267,7 +267,7 @@ function createStallMesh(style:StallStyle, look:AwningName, wares:readonly strin
 		...style.shelf // A shelf behind the counter
 			? [ { geo: box(r.w + 0.05, 0.04, 0.2), y: 0.6, z: cz - STALL_D * 0.5 - 0.1 } ]
 			: [],
-	]), boards);
+	], boards);
 	const px = hw + 0.06;
 	const { from, to } = roofEnds(r);
 	const post = (z:number):PosedPart[] => [-px, px].map((x) => ({ geo: box(0.08, r.y(z) - 0.04, 0.08), x, y: (r.y(z) - 0.04) * 0.5, z }));
@@ -294,7 +294,7 @@ function createStallMesh(style:StallStyle, look:AwningName, wares:readonly strin
 			]),
 		]
 		: [];
-	add(mergeParts([
+	add([
 		...post(r.back),
 		...post(r.front),
 		{ geo: box(r.w + 0.2, 0.06, 0.06), y: beamY(r, r.back), z: r.back },
@@ -303,7 +303,7 @@ function createStallMesh(style:StallStyle, look:AwningName, wares:readonly strin
 		...eave(r.back, from + 0.08),
 		...eave(r.front, to - 0.08),
 		...ridge,
-	]), dark);
+	], dark);
 	g.add(awningMesh(r, look), ...buntingMeshes(r, look));
 	if (banner) {
 		g.add(...bannerMeshes(r, look, banner));
@@ -313,23 +313,21 @@ function createStallMesh(style:StallStyle, look:AwningName, wares:readonly strin
 	return g;
 }
 
+
 /** A shop counter's mesh `length` meters long, its own stock on the counter. */
 function createCounterMesh(style:CounterStyle, length:number, wares:readonly string[]):THREE.Group {
 	const g = new THREE.Group();
 	const width = length / STALL_SCALE;
-	const boards = toon(style.wood, { pattern: 'plank', patternScale: 0.1, patternInk: 0.4 });
-	const add = (geo:THREE.BufferGeometry, mat:THREE.Material):void => {
-		g.add(solidMesh(geo, mat));
-	};
+	const boards = woodOf(style.wood);
 	const cz = COUNTER_Z;
 	// The body: a closed box under a thick top that overhangs on the customer's side.
-	add(mergeParts([
+	addWood(g, [
 		{ geo: bevelBox(width + 0.16, 0.08, STALL_D + 0.16, 0.02), y: COUNTER_H - 0.04, z: cz + 0.02 },
 		{ geo: box(width, COUNTER_H - 0.08, STALL_D), y: (COUNTER_H - 0.08) * 0.5, z: cz },
 		...style.shelf // A shelf behind the counter
 			? [ { geo: box(width, 0.04, 0.2), y: 0.6, z: cz - STALL_D * 0.5 - 0.1 } ]
 			: [],
-	]), boards);
+	], boards);
 	placeWares(g, wares, cz, 1.15);
 	g.scale.setScalar(STALL_SCALE);
 	return g;

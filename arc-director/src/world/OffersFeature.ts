@@ -5,6 +5,7 @@ import { Feature, type PromptPart } from '../director/Feature.js';
 import { isRecord, type JsonValue } from '../json.js';
 import type { Mind } from '../mind/mind.js';
 import { SightFeature } from '../perception/SightFeature.js';
+import { internalsOf } from '../internals.js';
 import { inLineOfSight } from './lookup.js';
 import { isEmpty, lots, offerText, sameGoods, times, type Offer, type OfferMatch } from './offers.js';
 
@@ -17,9 +18,9 @@ import { isEmpty, lots, offerText, sameGoods, times, type Offer, type OfferMatch
 export class OffersFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _offers:Offer[] = [];
 
-	/** Every offer, standing ones and ones to someone. */
+	/** Every offer, standing ones and ones to someone, those the features stand behind (`Feature.standingOffers`) too. */
 	public get all():readonly Offer[] {
-		return this._offers;
+		return [...this._offers, ...internalsOf(this.director).features.flatMap((feature) => feature.standingOffers())];
 	}
 
 	/**
@@ -41,7 +42,7 @@ export class OffersFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * Undefined when none does.
 	 */
 	public match(taker:string, maker:string, give:CountMap, get:CountMap):OfferMatch | undefined {
-		const theirs = this._offers.filter((offer) => offer.from === maker && (offer.to === taker || offer.to === undefined));
+		const theirs = this.all.filter((offer) => offer.from === maker && (offer.to === taker || offer.to === undefined));
 		theirs.sort((a, b) => Number(a.to === undefined) - Number(b.to === undefined));
 		for (const offer of theirs) {
 			const n = lots(offer, give, get);
@@ -82,18 +83,17 @@ export class OffersFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * Whether character `fromID` may make an offer to `toID`: the host's `canOffer`; else, a deal being spoken, `toID` makes
-	 * out its words, in talk's range (`withTalk`) or by hearing's measure (`withHearing`); else it is in its sight, else
-	 * in its line of sight, else yes.
+	 * Whether character `fromID` may make an offer to `toID`: the host's `canOffer` where it answers; else, a deal being
+	 * spoken, `toID` makes out its words, in talk's range (`withTalk`) or by hearing's measure (`withHearing`); else it
+	 * is in its sight, else in its line of sight, else yes.
 	 */
 	public canOffer(fromID:string, toID:string):boolean {
 		const director = this.director;
 		const world = director.world;
-		const canOffer = world?.transfers?.canOffer;
-		if (world && canOffer) {
-			const from = world.find(fromID);
-			const to = world.find(toID);
-			return from !== undefined && to !== undefined && canOffer(from, to);
+		const [from, to] = [world?.find(fromID), world?.find(toID)];
+		const said = from === undefined || to === undefined ? undefined : world?.transfers?.canOffer?.(from, to);
+		if (said !== undefined) {
+			return said;
 		}
 		const talk = director.getTalk();
 		if (talk) {
@@ -109,7 +109,7 @@ export class OffersFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** Why an offer to `name` cannot be made where {@link canOffer} says no: out of earshot where words decide it, else out of sight. */
 	public outOfRange(name:string):string {
 		const director = this.director;
-		const spoken = !director.world?.transfers?.canOffer && (director.getTalk() ?? director.getHearing());
+		const spoken = director.getTalk() ?? director.getHearing();
 		return `${name} is out of ${spoken ? 'earshot' : 'sight'}`;
 	}
 

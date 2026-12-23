@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { bevelBox, blob, create, lathe, meshReady, tube, type ProfilePoint } from '@arc-director/kindling';
+import { bevelBox, blob, create, keepPatternFrame, lathe, meshReady, tube, type ProfilePoint } from '@arc-director/kindling';
 import { getOrAdd, range } from 'arc-director/utils';
-import { PALETTE, thatchMat, toon } from '../../render/toon';
-import { BAR_STOOL_FOOTREST, BROOM_LEAN, CART_FLOOR, HAND_CART_FLOOR, HANGS_OVER, PROP_TOP, TABLE_TOP, type PropID } from './dressing-plan';
+import { PALETTE, thatchMat, toon, woodCut, woodOf } from '../../render/toon';
+import { BAR_STOOL_FOOTREST, BROOM_LEAN, CART_FLOOR, DRAPES, HAND_CART_FLOOR, HANGS_OVER, PROP_TOP, TABLE_TOP, type PropID } from './dressing-plan';
 import { WINDOW } from '../walls/thin-wall';
 import { HOUSE_WALL_HEIGHT } from '../../world/constants';
 
@@ -31,14 +31,9 @@ function paint(color:number, extras:Parameters<typeof toon>[1] = {}):THREE.Mater
 	return mat;
 }
 
-/** Small boards for furniture: finer than building planks. */
-function boards(color:number):THREE.Material {
-	return paint(color, { pattern: 'plank', patternScale: 0.08, patternInk: 0.4 });
-}
-
-const wood = boards(PALETTE.wood);
-const woodLight = boards(PALETTE.woodLight);
-const woodDark = paint(PALETTE.woodDark);
+const wood = woodOf(PALETTE.wood);
+const woodLight = woodOf(PALETTE.woodLight);
+const woodDark = woodOf(PALETTE.woodDark);
 const endGrain = paint(0xd9b382);
 const iron = paint(PALETTE.iron, { rim: 0.35 });
 const brass = paint(0xd8a83a, { rim: 0.4 });
@@ -91,7 +86,7 @@ function at(
 	rz = 0,
 	castShadow = true,
 ):PropPart {
-	return { key, geom, mat, castShadow, x, y, z, rx, ry, rz };
+	return { key, geom, mat: woodCut(mat, geom), castShadow, x, y, z, rx, ry, rz };
 }
 
 // Broom: straw head bound to a long handle; the whole prop leans on whatever is behind it.
@@ -337,9 +332,9 @@ const barrowTub = (():THREE.BufferGeometry => {
 	const geo = new THREE.BufferGeometry();
 	geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
 	geo.computeVertexNormals();
-	return keep(geo);
+	return keep(keepPatternFrame(geo));
 })();
-const barrowTubMat = paint(PALETTE.wood, { pattern: 'plank', patternScale: 0.08, patternInk: 0.4, side: THREE.DoubleSide });
+const barrowTubMat = paint(PALETTE.wood, { pattern: 'plank', patternFrame: 'part', patternScale: 0.25, patternInk: 0.4, side: THREE.DoubleSide });
 const WHEEL_R = 0.19;
 const wheelRim = (():THREE.BufferGeometry => {
 	const geo = new THREE.TorusGeometry(WHEEL_R, 0.028, 6, 18);
@@ -882,7 +877,7 @@ function brazier():PropPart[] {
 // Curtains: two folded panels on a rod over a window, drawn back to either side so the middle of the glass shows.
 
 const cloth = paint(0xa8473a, { side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
-const CURTAIN_ROD = WINDOW.width + 0.32;
+const CURTAIN_ROD = DRAPES.curtains ?? 0;
 const CURTAIN_PANEL = 0.33;
 const CURTAIN_DROP = WINDOW.top - WINDOW.sill + 0.2;
 
@@ -1368,25 +1363,56 @@ function shield():PropPart[] {
 	];
 }
 
-const antler = (side:number):THREE.BufferGeometry => keep(tube([
-	{ x: side * 0.05, y: 0.05, z: 0.04 },
-	{ x: side * 0.15, y: 0.18, z: 0.02 },
-	{ x: side * 0.2, y: 0.34, z: 0 },
-	{ x: side * 0.16, y: 0.46, z: 0.02 },
-], 0.014, 4));
-const tine = (side:number):THREE.BufferGeometry => keep(tube([{ x: side * 0.16, y: 0.22, z: 0.02 }, { x: side * 0.08, y: 0.32, z: 0.08 }], 0.01, 4));
+/** A stag's head: a skull tapering to its muzzle, along +Z and tipped a little down. */
+const stagHead = (():THREE.BufferGeometry => {
+	const geo = lathe([
+		{ r: 0, y: -0.05 },
+		{ r: 0.05, y: -0.03 },
+		{ r: 0.066, y: 0.02 },
+		{ r: 0.06, y: 0.07 },
+		{ r: 0.044, y: 0.12 },
+		{ r: 0.032, y: 0.16 },
+		{ r: 0.025, y: 0.185 },
+		{ r: 0, y: 0.192 },
+	], 8);
+	return keep(geo.rotateX(Math.PI / 2 + 0.35).scale(0.82, 1, 1));
+})();
+const stagEar = keep(new THREE.ConeGeometry(0.028, 0.09, 6).scale(1, 1, 0.4));
+const stagRound = (r:number):THREE.BufferGeometry => keep(blob(r, r, r, 6, 4));
 
-/** A stag's head on a shield-shaped plaque. */
+/** One antler, on the head's `side`: a beam curving out and up in three lengths, thinner each, and three tines rising off it. */
+function stagAntler(side:number):THREE.BufferGeometry[] {
+	const p = (x:number, y:number, z:number):{ x:number; y:number; z:number } => ({ x: side * x, y, z });
+	const beam = [p(0.035, 0.06, 0.03), p(0.08, 0.12, 0.02), p(0.14, 0.19, 0), p(0.165, 0.29, 0.01), p(0.145, 0.39, 0.03)];
+	return [
+		tube(beam.slice(0, 3), 0.014, 6),
+		tube(beam.slice(2, 4), 0.011, 6),
+		tube(beam.slice(3, 5), 0.008, 6),
+		tube([beam[1]!, p(0.075, 0.18, 0.07), p(0.07, 0.21, 0.1)], 0.007, 5),
+		tube([beam[2]!, p(0.125, 0.27, 0.04), p(0.115, 0.32, 0.05)], 0.007, 5),
+		tube([beam[3]!, p(0.2, 0.36, 0), p(0.215, 0.41, 0)], 0.007, 5),
+	].map(keep);
+}
+
+const STAG = { coat: 0x7a5232, back: 0x4e3220, throat: 0xd2b48a, nose: 0x231611, eye: 0x120c0a, glint: 0xfff6e0, antler: [0x7a6048, 0xbfa47c, 0xeadcc0] };
+
+/** A stag's head on a shield-shaped plaque: a dark back and a pale throat, ears, glinting eyes, a dark nose and branching antlers. */
 function trophy():PropPart[] {
 	const y = 1.7;
 	return [
-		at('trophy-plaque', keep(bevelBox(0.3, 0.38, 0.04, 0.01)), woodDark, 0, y - 0.19, -0.13),
-		dyed('trophy-neck', keep(blob(0.08, 0.1, 0.09)), 0x7a5232, 0, y, -0.05),
-		dyed('trophy-head', keep(blob(0.065, 0.07, 0.13)), 0x7a5232, 0, y + 0.04, 0.07, -0.3),
-		dyed('trophy-nose', keep(blob(0.025, 0.02, 0.02)), 0x2a1a12, 0, y + 0.0, 0.18),
+		at('trophy-plaque', keep(heater.clone().scale(0.62, 0.72, 1)), woodDark, 0, y - 0.06, -0.13),
+		dyed('trophy-neck', keep(blob(0.075, 0.1, 0.09, 7, 5)), STAG.coat, 0, y - 0.03, -0.06),
+		dyed('trophy-mane', keep(blob(0.06, 0.05, 0.08, 7, 4)), STAG.back, 0, y + 0.04, -0.06),
+		dyed('trophy-throat', keep(blob(0.045, 0.07, 0.05, 6, 4)), STAG.throat, 0, y - 0.07, -0.01),
+		dyed('trophy-head', stagHead, STAG.coat, 0, y + 0.02, 0),
+		dyed('trophy-brow', keep(blob(0.055, 0.03, 0.05, 6, 4)), STAG.back, 0, y + 0.065, 0.02),
+		dyed('trophy-chin', keep(blob(0.026, 0.018, 0.05, 6, 4)), STAG.throat, 0, y - 0.05, 0.12),
+		dyed('trophy-nose', keep(blob(0.026, 0.02, 0.016, 6, 4)), STAG.nose, 0, y - 0.04, 0.18),
 		...[-1, 1].flatMap((side) => [
-			at('trophy-antler', antler(side), endGrain, 0, y + 0.08, 0),
-			at('trophy-tine', tine(side), endGrain, 0, y + 0.08, 0),
+			dyed('trophy-ear', stagEar, STAG.coat, side * 0.075, y + 0.07, -0.01, -0.2, 0, -side * 1.0),
+			dyed('trophy-eye', stagRound(0.012), STAG.eye, side * 0.047, y + 0.025, 0.05),
+			dyed('trophy-glint', stagRound(0.004), STAG.glint, side * 0.054, y + 0.031, 0.058),
+			...stagAntler(side).map((geo, i) => dyed('trophy-antler', geo, STAG.antler[Math.min(i, 2)]!, 0, y + 0.02, 0)),
 		]),
 	];
 }
@@ -1530,6 +1556,8 @@ const STAIR_START = -(STAIR_RUN + STAIR_FOOT) / 2 + STAIR_FOOT;
 /** How high its handrail stands over the line of the treads, and its stout posts' and rail's thickness. */
 const RAIL_OVER = 0.85;
 const NEWEL = 0.15;
+const RAIL = { thick: 0.09, wide: 0.11 };
+const BALUSTER = 0.08;
 
 /**
  * Closed steps, each a block of timber under a thick plank tread, along the wall (−Z) and rising toward +X; a stout
@@ -1546,6 +1574,8 @@ function stairs():PropPart[] {
 	// A point `t` (0 to 1) up the flight, `over` above the line of its treads' noses.
 	const upAt = (t:number, over:number):[number, number] => [STAIR_START + t * STAIR_RUN, t * STAIR_RISE + over];
 	const [midX, midY] = upAt(0.5, 0);
+	// The handrail's underside at `x` along the flight.
+	const railUnder = (x:number):number => midY + RAIL_OVER + (x - midX) * Math.tan(slope);
 	return [
 		at('stair-foot', keep(bevelBox(STAIR_FOOT + 0.05, 0.14, STAIR_WIDTH + 0.1, 0.03)), stone, STAIR_START - STAIR_FOOT / 2, 0, 0),
 		...range(STAIR_STEPS).flatMap((i) => {
@@ -1566,9 +1596,11 @@ function stairs():PropPart[] {
 		at('stair-post', box(NEWEL, HOUSE_WALL_HEIGHT, NEWEL), woodDark, STAIR_START + STAIR_RUN - NEWEL / 2, 0, edge + 0.04),
 		...range(5).map((i) => {
 			const [x, y] = upAt((i + 1) / 6, 0);
-			return at('stair-baluster', box(0.08, RAIL_OVER, 0.08), wood, x, y, edge + 0.04);
+			// Up into the rail: past its underside at the baluster's uphill face, to the middle of its thickness.
+			const top = railUnder(x + BALUSTER / 2) + RAIL.thick / 2 / Math.cos(slope);
+			return at('stair-baluster', box(BALUSTER, top - y, BALUSTER), wood, x, y, edge + 0.04);
 		}),
-		at('stair-rail', box(length - 0.1, 0.09, 0.11), woodDark, midX, midY + RAIL_OVER, edge + 0.04, 0, 0, slope),
+		at('stair-rail', box(length - 0.1, RAIL.thick, RAIL.wide), woodDark, midX, midY + RAIL_OVER, edge + 0.04, 0, 0, slope),
 	];
 }
 

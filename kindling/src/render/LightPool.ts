@@ -6,13 +6,15 @@ const RANK_EVERY = 0.25;
 const KEEP = 1.25;
 
 const at = new THREE.Vector3();
+const reachOf = new THREE.Sphere();
 
 /**
  * The scene's point lights, kept at a fixed count of slots: three builds every lit shader for how many point lights
  * the scene has, and builds them all again when that changes. Every point light in the scene is the pool's to show
  * (`userData.wantsSlot = false` asks for none, as a disabled `Light` does): it is visible only while it holds a slot,
  * and the free slots hold dark spare lights far below the world. The nearest to the focus and the brightest hold the
- * slots, ranked a few times a second; the rest wait, unseen, for one to free up. The count of slots is what it is given
+ * slots, ranked a few times a second, and one whose reach does not touch the view holds none; the rest wait, unseen, for
+ * one to free up. The count of slots is what it is given
  * and nothing else: lights lit, put out or streamed in, and the fog, never change it, so three builds the shaders once.
  *
  * It also keeps a spare for each of the `shadows` the scene's point lights cast but do not fill: a shadow cache sets those
@@ -48,10 +50,10 @@ export class LightPool {
 
 	/**
 	 * Gives this frame's `slots`, with a spare for each of the `shadows` the lights in them do not cast. `focus` is where
-	 * the camera looks, `now` the time in seconds. A change of `slots` or `shadows` has three build every lit shader again,
+	 * the camera looks, `view` what it sees (a light whose reach does not touch it gets no slot), `now` the time in seconds. A change of `slots` or `shadows` has three build every lit shader again,
 	 * so they follow a setting, not play. Call before rendering.
 	 */
-	public update(scene:THREE.Scene, focus:THREE.Vector3, now:number, { slots, shadows }:{ slots:number; shadows:number }):void {
+	public update(scene:THREE.Scene, focus:THREE.Vector3, now:number, { slots, shadows, view }:{ slots:number; shadows:number; view?:THREE.Frustum }):void {
 		const lights = new Set<THREE.PointLight>();
 		gather(scene, lights);
 		const gone = [...this._slotted].filter((l) => !lights.has(l));
@@ -61,7 +63,7 @@ export class LightPool {
 		this._size = slots;
 		if (resized || joined || gone.length > 0 || now >= this._rankAt) {
 			this._rankAt = now + RANK_EVERY;
-			this.rank(focus, shadows);
+			this.rank(focus, shadows, view);
 		}
 		for (const light of gone) {
 			light.visible = false;
@@ -82,17 +84,20 @@ export class LightPool {
 	 * stands in lengths of its reach: a light that reaches far outranks a small one as far off, and a dim glow that
 	 * barely falls off (moonlight spilled in a room) one far brighter that has faded out by the time it gets there.
 	 */
-	private rank(focus:THREE.Vector3, shadows:number):void {
+	private rank(focus:THREE.Vector3, shadows:number, view:THREE.Frustum | undefined):void {
 		const worth = new Map<THREE.PointLight, number>();
 		for (const light of this._lights) {
 			const d = light.getWorldPosition(at).distanceTo(focus);
 			const reach = light.distance || Infinity;
+			if (view && !view.intersectsSphere(reachOf.set(at, reach))) {
+				continue;
+			}
 			const there = light.intensity / Math.max(d, 1) ** light.decay;
 			worth.set(light, there / (1 + (d / reach) ** 2) * (this._slotted.has(light) ? KEEP : 1));
 		}
 		const slotted = new Set<THREE.PointLight>();
 		let casting = 0;
-		for (const light of [...this._lights].sort((a, b) => worth.get(b)! - worth.get(a)!)) {
+		for (const light of [...worth.keys()].sort((a, b) => worth.get(b)! - worth.get(a)!)) {
 			const casts = castsShadow(light) ? 1 : 0;
 			if (slotted.size + 1 + Math.max(0, shadows - casting - casts) <= this._size) {
 				slotted.add(light);

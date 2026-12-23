@@ -109,7 +109,7 @@ const ITEM_PARTS = {
 const ITEM_VERB_DEFS = {
 	item: {
 		args: { name: 'string', like: 'string?', help: 'string?', stays_until: 'expr?', arc: { kind: 'arc?', parts: ITEM_PARTS } },
-		help: 'a new kind of item, made as the like item is and doing what it does, but for the effects in its block; without like, gives effects to an item there is; help= the line its holder reads beside it; stays_until= a watch on its holder, me: until it holds, the item stays with them',
+		help: 'a new kind of item, made as the like item is and doing what it does, but for the effects in its block, each run as its holder does its on= verb with it in hand: on=use.item as they use it, on=receive as they get it; without like, gives effects to an item there is; help= the line its holder reads beside it; stays_until= a watch on its holder, me: until it holds, the item stays with them',
 		channels: Channel.None,
 	},
 } as const satisfies { readonly [verb:string]:VerbDef };
@@ -280,10 +280,18 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const name = String(args.name ?? '');
 		const like = typeof args.like === 'string' && args.like && args.like !== name ? args.like : undefined;
 		const block = isArc(args.arc) ? args.arc : [];
+		const currency = this.director.mindDefaults.currency;
+		if (currency !== undefined && name.toLowerCase() === currency.toLowerCase()) {
+			return { reason: `${currency} is the money everyone already has: transfer it, never make an item of it` };
+		}
 		if (like === undefined && this.director.world?.isItem?.(name) === false) {
 			return { reason: `there is no item ${name}: like= names the one it is made as` };
 		}
 		const verbs = this.director.verbs;
+		// Said without the trigger written, so a small model does not copy it back.
+		if (block.some(({ args }) => !isTrigger(String(args.on), verbs))) {
+			return { reason: `${name}'s effect: on= is use.item as its holder uses it, receive as they get it, or a verb they do with it in hand` };
+		}
 		const state:{ [name:string]:Scalar } = {};
 		// Two effects on one trigger run as one, the steps of each in turn, where they agree on how often and how much.
 		const byTrigger = groupBy(block, ({ args }) => String(args.on));
@@ -635,12 +643,9 @@ function checkEffect(type:string, trigger:string, effect:ItemEffect, values:Read
 	const fail = (why:string):never => {
 		throw new Error(`${type}'s ${trigger} effect: ${why}`);
 	};
-	const [verb, arg, more] = trigger.split('.');
-	if (trigger !== 'receive' && (!verbs.find(verb) || more !== undefined)) {
-		fail(more === undefined ? `no verb '${verb}'` : 'a trigger is verb.arg, a verb or receive');
-	}
-	if (arg !== undefined && !argOf(verbs.find(verb), arg)) {
-		fail(`${verb} has no arg '${arg}'`);
+	if (!isTrigger(trigger, verbs)) {
+		const [verb, arg, more] = trigger.split('.');
+		fail(more !== undefined ? 'a trigger is verb.arg, a verb or receive' : !verbs.find(verb) ? `no verb '${verb}'` : `${verb} has no arg '${arg}'`);
 	}
 	if (effect.times !== undefined && !(Number.isInteger(effect.times) && effect.times > 0)) {
 		fail('times is a whole number above 0');
@@ -662,6 +667,13 @@ function checkEffect(type:string, trigger:string, effect:ItemEffect, values:Read
 		}
 	});
 	return arc;
+}
+
+/** Whether `trigger` says when an effect runs: `receive`, a verb of `verbs`, or `verb.arg` of one of its args. */
+function isTrigger(trigger:string, verbs:VerbRegistry):boolean {
+	const [verb, arg, more] = trigger.split('.');
+	const spec = verbs.find(verb);
+	return trigger === 'receive' || (!!spec && more === undefined && (arg === undefined || !!argOf(spec, arg)));
 }
 
 /** How `trigger` is done, as a help line says it: `use on a target` where its Arc aims at the target, `hex with it`, `when received`. */

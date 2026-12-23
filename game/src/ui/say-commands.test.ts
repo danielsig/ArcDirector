@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isChip, parseSlash, replaceWord, sayPieces, saySlots, slotOptions, steppedAmount, suggestSay, ungapped, type SayCatalog, type SaySlot } from './say-commands';
 
-const CATALOG:SayCatalog = { peers: ['Mira', 'Bram'], items: [], gold: 0, offers: {} };
+const CATALOG:SayCatalog = { peers: ['Mira', 'Bram'], items: [], gold: 0, offers: {}, notes: {} };
 const arcOf = (line:string):string => {
 	const parsed = parseSlash(line);
 	return !parsed ? 'speech' : parsed.ok ? parsed.arc : parsed.reason;
@@ -27,7 +27,7 @@ test('/emote is completed: the gesture, then people and how long', () => {
 	assert.deepEqual(labels('/emote jump '), [], 'it takes no one');
 });
 
-const HELD:SayCatalog = { peers: ['Mira', 'Bram'], items: ['Loaf', 'Egg'], gold: 9, offers: { mira: { give: { Egg: 2 }, get: { gold: 4 } } } };
+const HELD:SayCatalog = { peers: ['Mira', 'Bram'], items: ['Loaf', 'Egg'], gold: 9, offers: { mira: { give: { Egg: 2 }, get: { gold: 4 } } }, notes: {} };
 const kinds = (draft:string):string[] => saySlots(draft, HELD).filter((slot) => slot.word).map(({ word, kind }) => `${word} ${kind}`);
 const chipOf = (draft:string, word:string):SaySlot => saySlots(draft, HELD).find((slot) => slot.word === word && isChip(slot))!;
 const optionsOf = (draft:string, word:string):string[] => slotOptions(chipOf(draft, word)).map(({ label }) => label);

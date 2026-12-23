@@ -1,4 +1,4 @@
-import { boundsOf, SIDE_OFFSETS, type Bounds } from '@arc-director/kindling';
+import { boundsOf, inBounds, SIDE_OFFSETS, type Bounds } from '@arc-director/kindling';
 import { range } from 'arc-director/utils';
 import type { DemoChunk, ChunkEntity, Tile } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
@@ -7,6 +7,8 @@ import type { RoofShape, RoofStyle } from '../../world/decode-glyph-chunk';
 import type { HouseRole } from './furnishings';
 import { isFence, wallStyle } from '../walls/thin-wall';
 import { TERRAIN } from '../../world/terrain-kinds';
+import { hearth } from '../hearth/hearth';
+import type { Thing } from '../thing';
 
 /** Where a door is (its cell's world center) and which way is out (`dx`, `dz`, one of them ±1). */
 export type DoorAnchor = { x:number; z:number; dx:number; dz:number };
@@ -21,6 +23,9 @@ export interface Building {
 	door:ChunkEntity;
 	roof:RoofStyle;
 	roofShape:RoofShape;
+	/** Where its first fireplace stands, the middle of its cell, if it has one inside. */
+	fireplace?:{ x:number; z:number };
+	/** How many chimneys rise from its roof: none without a fireplace, else as many as its door's legend says, one when unset. */
 	chimneys:number;
 	/** How many floors it shows: the ground floor, walked in, and a facade of the rest above its walls. */
 	floors:number;
@@ -112,6 +117,14 @@ export function sceneBuildings(terrain:GlyphTerrain):Building[] {
 
 const isDoor = (e:ChunkEntity):boolean => e.def === 'door' || e.def === 'door_flipped';
 
+/** What burns indoors under a chimney: a house with none of them inside has no chimney. */
+const FIREPLACES:readonly Thing[] = [hearth];
+
+/** The middle of the cell of each fireplace on `chunks`. */
+function fireplacesOn(chunks:readonly DemoChunk[]):{ x:number; z:number }[] {
+	return chunks.flatMap((chunk) => chunk.entities.filter((e) => FIREPLACES.some((thing) => thing.defs.includes(e.def))).map((e) => chunk.worldCellCenter(e.localX, e.localZ)));
+}
+
 /** Cell `lx`, `lz` counted from `chunk`'s corner, as the one of `among` that holds it counts it. */
 function cellOn(chunk:DemoChunk, among:readonly DemoChunk[], lx:number, lz:number):{ chunk:DemoChunk; lx:number; lz:number } | undefined {
 	if (chunk.tile(lx, lz)) {
@@ -130,6 +143,7 @@ function cellOn(chunk:DemoChunk, among:readonly DemoChunk[], lx:number, lz:numbe
 export function findBuildings(chunks:Iterable<DemoChunk>, among:Iterable<DemoChunk> = chunks):Building[] {
 	const out:Building[] = [];
 	const all = [...among];
+	const fireplaces = fireplacesOn(all);
 	for (const chunk of chunks) {
 		const doors = chunk.entities.filter(isDoor);
 		const tileAt = (lx:number, lz:number):Tile | undefined => {
@@ -202,13 +216,15 @@ export function findBuildings(chunks:Iterable<DemoChunk>, among:Iterable<DemoChu
 			// A thin wall's inner face is half its thickness in from its middle; a stone wall's is where the walls stand.
 			const inset = (isStone:boolean):number => (isStone ? 0 : style.thickness / 2);
 			const c = chunk.worldCellCenter(door.localX, door.localZ);
+			const fireplace = fireplaces.find((at) => wings.some((w) => inBounds(w, at.x, at.z)));
 			out.push({
 				name: (door.name ?? '').replace(/Door$/, ''),
 				chunk,
 				door,
 				roof: door.roof ?? 'thatch',
 				roofShape: door.roofShape ?? 'gable',
-				chimneys: door.chimneys ?? 1,
+				fireplace,
+				chimneys: fireplace ? door.chimneys ?? 1 : 0,
 				floors: door.floors ?? 1,
 				dormers: door.dormers ?? 0,
 				pitch: door.pitch ?? 27,

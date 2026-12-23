@@ -48,6 +48,12 @@ describe('DialsFeature', () => {
 		assert.match(reason(await run('Tom', 'tune(stance, to=bold)')), /stance takes careful or reckless/);
 	});
 
+	it('tells a tune of a dial on a thing to leave on= out', async () => {
+		const director = await pair(['stance']).connect();
+		const tuned = await director.character('Bram')!.enact(parseArcText('tune(stance, to=reckless, on=Bram)', director.verbs));
+		assert.equal(reason(tuned), 'stance is a dial of the world, no thing\'s: leave on= out');
+	});
+
 	it('reads the dials its kit lists by name in its Arcs and watches, each as its own', async () => {
 		const { dial, stances } = stanceDial();
 		const director = await pair(['stance', 'wolf_hp'], dial).connect();

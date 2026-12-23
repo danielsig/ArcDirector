@@ -35,6 +35,7 @@ const catalog = computed(() => ({
 	items: props.hud.sayItems,
 	gold: props.hud.gold,
 	offers: props.hud.sayOffers,
+	notes: props.hud.sayNotes,
 }));
 
 const slots = computed(() => saySlots(draft.value, catalog.value));

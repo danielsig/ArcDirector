@@ -4,6 +4,7 @@ import type { DemoWorld } from '../../engine/demo-world';
 import type { DemoChunk } from '../../world/demo-chunk';
 import { CELL_SIZE, TILE_HEIGHT } from '../../world/constants';
 import { windSway } from '../../render/nature';
+import { isRoadGround } from '../houses/roads';
 import { grassCleared } from '../props/dressing-plan';
 import { sandAt } from './sand';
 import type { TerrainDef } from '../../world/terrain-kinds';
@@ -83,7 +84,7 @@ function chunkStamp(world:DemoWorld, chunks:readonly DemoChunk[]):string {
 	return s;
 }
 
-/** Where tufts stand on their tile's ground, turned `yaw` and `s` wide, `sy` tall: a few per lawn tile, kept off paths, riverbank sand and the ground props stand on. */
+/** Where tufts stand on their tile's ground, turned `yaw` and `s` wide, `sy` tall: a few per tile of grass or path, kept off the roads, riverbank sand and the ground props stand on. */
 function tufts(world:DemoWorld, chunks:readonly DemoChunk[]):{ x:number; y:number; z:number; yaw:number; s:number; sy:number }[] {
 	const out:{ x:number; y:number; z:number; yaw:number; s:number; sy:number }[] = [];
 	const defAt = (x:number, z:number):TerrainDef | undefined => world.terrain.tileNear(x, z)?.def;
@@ -91,11 +92,7 @@ function tufts(world:DemoWorld, chunks:readonly DemoChunk[]):{ x:number; y:numbe
 		const ox = chunk.worldOriginX();
 		const oz = chunk.worldOriginZ();
 		chunk.forEachTile((tile, lx, lz) => {
-			if (tile.def !== 'grass') {
-				return;
-			}
-			const center = chunk.worldCellCenter(lx, lz);
-			if (grassCleared(world.terrain, center.x, center.z)) {
+			if (!isRoadGround(tile.def)) {
 				return;
 			}
 			const { tx: gx, tz: gz } = chunk.tileCoord(lx, lz);
@@ -105,7 +102,7 @@ function tufts(world:DemoWorld, chunks:readonly DemoChunk[]):{ x:number; y:numbe
 				const hs = hash(gx, gz, t * 3 + 3);
 				const x = ox + (lx + 0.1 + hx * 0.8) * CELL_SIZE;
 				const z = oz + (lz + 0.1 + hz * 0.8) * CELL_SIZE;
-				if (sandAt(defAt, x, z)) {
+				if (sandAt(defAt, x, z) || grassCleared(world.terrain, x, z)) {
 					continue;
 				}
 				const s = 0.8 + hs * 0.45;

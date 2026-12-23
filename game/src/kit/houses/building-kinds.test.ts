@@ -19,13 +19,14 @@ test('a cottage has the rooms asked for, the roles of that many, named after it'
 	assert.ok(new Set(range(60).map((seed) => planKind(BUILDING_KINDS.Cottage, { seed }).rooms.length)).size === 5);
 });
 
-test('a keep has its hall, a tower either side at the back, and its chapel behind', () => {
+test('a keep has its hall in the middle, the throne room behind, a room either side and a tower at each corner', () => {
 	for (let seed = 0; seed < 40; seed++) {
-		const { rooms, doors } = planKind(BUILDING_KINDS.Keep, { seed, name: 'Keep', facing: 'south' });
-		assert.deepEqual(rooms.map(({ name }) => name), ['KeepHall', 'KeepTower', 'KeepTower2', 'KeepChapel']);
-		const [hall, west, east, chapel] = rooms.map(({ cells }) => cells[0]!);
-		assert.ok(west![0] < hall![0] && east![0] > hall![0] && west![1] === hall![1] && east![1] === hall![1] && chapel![1] < hall![1]);
-		assert.ok(doors.slice(1).every((door) => door.rooms.includes(0)));
+		const { rooms } = planKind(BUILDING_KINDS.Keep, { seed, name: 'Keep', facing: 'south' });
+		assert.deepEqual(rooms.map(({ name }) => name), ['KeepHall', 'KeepThroneRoom', 'KeepBedroom', 'KeepArmory', 'KeepTower', 'KeepTower2', 'KeepTower3', 'KeepTower4']);
+		const [hall, throne, west, east, ...towers] = rooms.map(({ cells }) => ({ x: Math.min(...cells.map(([x]) => x)), y: Math.min(...cells.map(([, y]) => y)), maxX: Math.max(...cells.map(([x]) => x)), maxY: Math.max(...cells.map(([, y]) => y)) }));
+		assert.ok(throne!.maxY < hall!.y && west!.maxX < hall!.x && east!.x > hall!.maxX, 'the throne room behind the hall, the side rooms either side of it');
+		const corners = towers.map((t) => [t.x <= west!.x ? 'west' : t.maxX >= east!.maxX ? 'east' : '', t.y > hall!.maxY ? 'south' : t.maxY < hall!.y ? 'north' : ''].join(' '));
+		assert.deepEqual(corners.sort(), ['east north', 'east south', 'west north', 'west south']);
 	}
 });
 

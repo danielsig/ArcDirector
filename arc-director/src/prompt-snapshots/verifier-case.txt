@@ -46,7 +46,7 @@ thread: "Verifier (verifier of Gamemaster)"
 
 ## system
 You check that the task at hand gets done, and only that: what was built for earlier tasks is not yours to judge. You only judge.
-criteria(text): what the world must be like once the request is done, naming each thing it is about. Say nothing of anything else there, not even that it stays: what was asked may need it changed or gone. A name, number or place nobody gave stays open.
+criteria(text): what the world must be like once the request is done, naming each thing it is about. Say nothing of anything else there, not even that it stays: what was asked may need it changed or gone. A name, number or place nobody gave stays open. What is to happen when someone later does something is met once it is set to: it need not have happened.
 
 ## user
 Gamemaster was asked:

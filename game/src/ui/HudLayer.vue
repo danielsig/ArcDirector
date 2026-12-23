@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { useTemplateRef, type ComponentPublicInstance } from 'vue';
+import { inject, useTemplateRef, type ComponentPublicInstance } from 'vue';
 import { compact } from 'arc-director/utils';
-import type { HudModel } from './hud-model';
+import { MINIMAP_SIZE, type HudModel } from './hud-model';
+import { sessionKey } from './session-key';
+import HudSkyDial from './HudSkyDial.vue';
 import HudHearts from './HudHearts.vue';
 import HudGoals from './HudGoals.vue';
 import HudInspect from './HudInspect.vue';
@@ -27,7 +29,7 @@ import HudGuide from './HudGuide.vue';
 import HudInvitation from './HudInvitation.vue';
 import HudToast from './HudToast.vue';
 import HudStats from './HudStats.vue';
-import HudFPS from './HudFPS.vue';
+import HudCornerStats from './HudCornerStats.vue';
 import HudKeyHints from './HudKeyHints.vue';
 import { usePrefs } from './use-prefs';
 
@@ -41,9 +43,12 @@ const emit = defineEmits<{
 }>();
 
 const live = usePrefs();
+const session = inject(sessionKey);
+/** The day's dial stands left of the minimap, its middle level with the minimap's. */
+const DIAL_GAP = 26;
 
 /** The HUD's own parts at the edges of the screen, which the game's screen panels keep clear of. */
-const furnitureParts = ['hearts', 'counts', 'goals', 'inventory', 'touch', 'say', 'agent', 'aiLog', 'minimap', 'quick', 'menu', 'keyHints'].map((name) => useTemplateRef<ComponentPublicInstance>(name));
+const furnitureParts = ['hearts', 'counts', 'goals', 'inventory', 'touch', 'say', 'agent', 'aiLog', 'minimap', 'dial', 'quick', 'menu', 'keyHints'].map((name) => useTemplateRef<ComponentPublicInstance>(name));
 
 /** The furniture's elements as they stand now. */
 function furniture():Element[] {
@@ -73,6 +78,16 @@ function furniture():Element[] {
 		<HudChat v-else-if="!hud.agent" :hud="hud" />
 		<HudAiLog ref="aiLog" :hud="hud" />
 		<HudMinimap ref="minimap" :hud="hud" />
+		<div v-if="hud.day" class="day-dial" :style="{ right: `${16 + MINIMAP_SIZE + DIAL_GAP}px`, bottom: `${16 + MINIMAP_SIZE / 2}px` }">
+			<HudSkyDial
+				ref="dial"
+				:hour="hud.day.hour"
+				:isRunning="hud.day.isRunning"
+				:readonly="!hud.canSetHour"
+				@set="(hour) => session?.setHour(hour)"
+				@toggle="session?.toggleDay()"
+			/>
+		</div>
 		<HudStage :hud="hud" />
 		<HudGuide :hud="hud" :sceneID="sceneID" />
 		<HudBoard :hud="hud" />
@@ -81,7 +96,7 @@ function furniture():Element[] {
 		<HudMenu ref="menu" :hud="hud" @scenes="emit('scenes')" />
 		<HudToast :hud="hud" />
 		<HudStats :hud="hud" />
-		<HudFPS :hud="hud" />
+		<HudCornerStats :hud="hud" />
 		<HudKeyHints ref="keyHints" :hud="hud" />
 	</div>
 </template>
@@ -92,6 +107,12 @@ function furniture():Element[] {
 	inset: 0;
 	z-index: 5;
 	pointer-events: none;
+}
+
+/* Placed beside the minimap (which stands 16px in from the corner); its middle on the minimap's. */
+.day-dial {
+	position: absolute;
+	transform: translateY(50%);
 }
 
 .aim-dot {

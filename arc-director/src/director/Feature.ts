@@ -14,6 +14,7 @@ import type { SeenObject } from '../perception/perception-types.js';
 import { writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
 import type { Deal } from '../world/deal.js';
 import type { Transfer } from '../world/world-types.js';
+import type { Offer } from '../world/offers.js';
 import type { GroundNames } from '../world/points.js';
 import type { BuildStep, Made } from '../world/worldbuilding-types.js';
 import type { CriteriaVerdict } from '../judge/judge-types.js';
@@ -417,8 +418,23 @@ export abstract class Feature<TEntity = unknown> {
 	public refusesTransfer(move:Transfer<TEntity>, name:NameOf, deal:Deal<TEntity>):string | undefined {
 		return undefined;
 	}
+	/**
+	 * Whether this feature keeps `thing`, not the world (a quest sold as an offer): the game is not asked about it (its
+	 * `validateTransfer`, owner or rows), and this feature makes its moves ({@link makesTransfer}).
+	 */
+	public keepsThing(thing:string):boolean {
+		return false;
+	}
+	/** `move`, made by this feature in place of the game's `transfer`, and how to take it back; none to leave it. The first feature that answers makes it. */
+	public makesTransfer(move:Transfer<TEntity>):(()=>void) | undefined {
+		return undefined;
+	}
 	/** `moves` changed hands through the library, whole: a deal the world now holds (a gift, a trade, a theft, a payout). */
 	public dealSettled(moves:readonly Transfer<TEntity>[]):void {}
+	/** The offers this feature stands behind, worked out from what it keeps (a quest's starting, its price): read with every other open offer. */
+	public standingOffers():readonly Offer[] {
+		return [];
+	}
 }
 
 /** Feature `type`'s `get*` shortcut, which its file declares on `ArcDirector` typed with the director's `TEntity` and `shortcuts.ts` builds. */

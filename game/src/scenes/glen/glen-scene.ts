@@ -12,7 +12,7 @@ import { glenTheme } from '../../audio/songs';
 import { GLEN_LOOK } from '../../render/look';
 import { lived, type Scene, type SceneCharacter } from '../scene';
 import { GLEN_CHUNKS } from './glen-map';
-import { GLEN_KNOWLEDGE } from './glen-knowledge';
+import { GLEN_KNOWLEDGE, KEEPER_BOOK_NAMES } from './glen-knowledge';
 import { findCarried, itemMatchesName, listCarried } from '../../items/inventory';
 import { coinsOf } from '../../items/wallet';
 import { worthOf } from '../../items/defs';
@@ -120,12 +120,12 @@ const BRIDGE_KEEPER:SceneCharacter = {
 		priority: 2,
 		until: ({ world }) => !!world && bridgeOpen(world) && bridgeFeePaid(world),
 	}, {
-		text: 'In quiet moments, sit down with a book from your CottageBookshelf.',
+		text: 'In quiet moments, sit down with a book from your shelves.',
 		priority: 1,
 	}],
 	memories: [
 		{
-			text: 'I have kept this Bridge for thirty years, as my father did. I speak in short, dry sentences and quote the rules. I quietly like Forager, who pays and keeps quiet, and I find Angler a noisy braggart. Nothing pleases me more than a chair and a book. My CottageBookshelf holds five: Almanac, RiverTales, TollBook, MushroomLore and OldSongs.',
+			text: `I have kept this Bridge for thirty years, as my father did. I speak in short, dry sentences and quote the rules. I quietly like Forager, who pays and keeps quiet, and I find Angler a noisy braggart. Nothing pleases me more than a chair and a book. My three shelves hold ${KEEPER_BOOK_NAMES}.`,
 			tags: ['character', 'manner'],
 			pinned: true,
 		},
@@ -431,7 +431,7 @@ The angler is on the other side of the river, so the forager must cross the brid
 
 The angler wants that mushroom, which the keeper sells for 10 gold. The angler starts with 5, takes 5 for the trout, and spends that 10 buying it.
 
-End condition: the bridge is down, the keeper has 10 gold, and the forager has eaten a cooked trout and the angler a mushroom, their favorite foods. After that they just live here: they eat what they carry when they are hungry and rest at home, the angler fishes from the chair on the bank, the keeper reads from a shelf of five books, and the forager looks over the mushrooms in the woods. The keeper lives in the Cottage, the angler in the Hut, and the forager came out of the forest and camps in a clearing in the woods.`,
+End condition: the bridge is down, the keeper has 10 gold, and the forager has eaten a cooked trout and the angler a mushroom, their favorite foods. After that they just live here: they eat what they carry when they are hungry and rest at home, the angler fishes from the chair on the bank, the keeper reads from his three shelves of books, and the forager looks over the mushrooms in the woods. The keeper lives in the Cottage, the angler in the Hut, and the forager came out of the forest and camps in a clearing in the woods.`,
 	hooks: { tick: checkBargain, mayThink, goals },
 	direct: (host, director) => director
 		.withRPG({ ...BODY_VERBS, ...restVerbs(host) })

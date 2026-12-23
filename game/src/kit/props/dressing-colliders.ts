@@ -1,10 +1,11 @@
-import { BoxCollider, GameObject } from '@arc-director/kindling';
+import { BoxCollider, GameObject, inBounds } from '@arc-director/kindling';
 import { Light } from '../../engine/components';
 import { Flies } from '../../engine/Flies';
 import type { DemoWorld } from '../../engine/demo-world';
 import { Tabletop } from '../furniture/furniture';
 import { Candlelight } from './Candlelight';
-import { PROP_FOOTPRINT, PROP_HEIGHT, PROP_TOP } from './dressing-plan';
+import { sceneBuildings, type Building } from '../houses/buildings';
+import { PROP_FOOTPRINT, PROP_HEIGHT, PROP_TOP, type DressingProp } from './dressing-plan';
 import { PROP_LIGHT, type PropLight } from './prop-meshes';
 
 /** Name of the invisible obstacle objects, so paths can tell them apart. */
@@ -71,18 +72,33 @@ export function syncDressingFlies(world:DemoWorld):void {
 	}
 }
 
-/** A candle's or lantern's light: warm, falling off gently, flickering a little and casting no shadow. */
+/** A candle's or lantern's light: warm, falling off gently and flickering a little. */
 const CANDLELIGHT = { color: 0xffa850, decay: 1, intensityFlicker: 0.35, intensityFlickerSpeed: 0.5 } as const;
+
+/** How bright a flame that lights its whole house is (`EntityLegend.flamesLightRoom`): a faint glow out to the walls. */
+const ROOM_FLAME_INTENSITY = 6;
+
+/** A flame's light and whether it casts shadows: in a house whose flames light it, out to its farthest corner, else its own. */
+function flameLight(spot:DressingProp, light:PropLight, houses:readonly Building[]):PropLight & { castShadow:boolean } {
+	const house = houses.find((b) => b.door.flamesLightRoom && inBounds(b.inside, spot.x, spot.z));
+	if (!house) {
+		return { ...light, castShadow: false };
+	}
+	const { minX, maxX, minZ, maxZ } = house.inside;
+	return { y: light.y, range: Math.hypot(maxX - minX, maxZ - minZ, house.wallHeight), intensity: ROOM_FLAME_INTENSITY, castShadow: true };
+}
 
 /**
  * A {@link Candlelight} at the flame of each lit candle and lantern in the plan (`PROP_LIGHT`), once each; one whose
  * prop is gone goes too. Call it with `syncDressingColliders`.
  */
 export function syncCandlelight(world:DemoWorld):void {
-	const wanted = new Map<string, { x:number; y:number; z:number; light:PropLight }>();
+	const wanted = new Map<string, { x:number; y:number; z:number; light:PropLight & { castShadow:boolean } }>();
+	const houses = sceneBuildings(world.terrain);
 	for (const spot of world.terrain.plan.props) {
-		const light = PROP_LIGHT[spot.prop];
-		if (light) {
+		const own = PROP_LIGHT[spot.prop];
+		if (own) {
+			const light = flameLight(spot, own, houses);
 			wanted.set(`candlelight_${spot.prop}_${spot.x.toFixed(2)}_${spot.y.toFixed(2)}_${spot.z.toFixed(2)}`, { x: spot.x, y: spot.y + light.y, z: spot.z, light });
 		}
 	}
@@ -96,7 +112,7 @@ export function syncCandlelight(world:DemoWorld):void {
 		go.transform.position.x = x;
 		go.transform.position.y = y;
 		go.transform.position.z = z;
-		go.addComponent(Light, { ...CANDLELIGHT, intensity: light.intensity, range: light.range, castShadow: false, enabled: false });
+		go.addComponent(Light, { ...CANDLELIGHT, intensity: light.intensity, range: light.range, castShadow: light.castShadow, enabled: false });
 		go.addComponent(Candlelight, { baseIntensity: light.intensity });
 		world.add(go);
 	}

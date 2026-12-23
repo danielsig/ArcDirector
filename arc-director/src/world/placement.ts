@@ -338,6 +338,12 @@ export function svgBoxOf(world:HostWorld<unknown>, svg:string):DrawnBox | Naming
 	return { point: fromLattice([(west + east) / 2, (north + south) / 2], axes), width: east - west, depth: south - north };
 }
 
+/** Whether `svg` draws a `<rect>`: a box, however thin ({@link SvgShape.box}). */
+export function drawsBox(svg:string):boolean {
+	const shape = readSvgShape(svg);
+	return typeof shape !== 'string' && shape.box !== undefined;
+}
+
 /** Whether `svg` draws an area, not a line ({@link SvgShape.isArea}). */
 export function drawsArea(svg:string):boolean {
 	const shape = readSvgShape(svg);

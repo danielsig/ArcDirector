@@ -105,7 +105,7 @@ export function rowsOf(bag:Inventory):ItemRow[] {
 
 /**
  * What characters wear and carry, and containers hold: the world's `getInventory`, shown to a mind as the `carrying`
- * sense, after `sight`. `withWorld` adds it to a director whose world has the query. A row reads `<name>[ x<count>][ (<state words>; <note>; <help>)]`, each feature adding its words
+ * sense, after `sight`; a gamemaster, carrying nothing, reads its vantage's purse there. `withWorld` adds it to a director whose world has the query. A row reads `<name>[ x<count>][ (<state words>; <note>; <help>)]`, each feature adding its words
  * ({@link Feature.itemWords}). Rows of one list a mind cannot tell apart (the same name and words) read as one, and
  * answer to the first one's id. A group is named in its mind's book (`Sword2`), numbered as characters are, only where
  * it needs a name of its own: the game or a feature named it apart from its type, or its holder has another group of that name.
@@ -120,7 +120,7 @@ export class InventoryFeature<TEntity = unknown> extends Feature<TEntity> {
 		this.director.withSenses((s) => s.add('carrying', (body, mind) => {
 			const bag = body === undefined ? undefined : this.inventoryOf(body);
 			if (!bag) {
-				return undefined;
+				return body === undefined ? this.vantagePurse(mind) : undefined;
 			}
 			const rows:{ row:ItemRow; text:string }[] = [];
 			const text = formatInventory(bag, this.director.mindDefaults.currency, (lists) => {
@@ -133,6 +133,21 @@ export class InventoryFeature<TEntity = unknown> extends Feature<TEntity> {
 			const news = compact(rows.map(({ row, text: shown }) => (world?.getItemNews ? world.getItemNews(row, shown) : shown)));
 			return new SenseReading(text, bag.purse === undefined ? news : [...news, `Purse: ${bag.purse}`]);
 		}));
+	}
+
+	/**
+	 * What a gamemaster's vantage holds in its purse (`Player has 50 gold`), so what it makes for a price is one the one it
+	 * looks from can pay; none for any other mind, or a vantage with no purse.
+	 */
+	private vantagePurse(mind:Mind<TEntity>):SenseReading | undefined {
+		const vantage = internalsOf(this.director).runners.vantageOf(mind.owner);
+		const entity = vantage === undefined ? undefined : this.director.world?.find(vantage);
+		const purse = entity === undefined ? undefined : this.inventoryOf(entity)?.purse;
+		if (purse === undefined) {
+			return undefined;
+		}
+		const text = `${mind.nameOf(vantage!)} has ${purse}${this.director.mindDefaults.currency ? ` ${this.director.mindDefaults.currency}` : ''}`;
+		return new SenseReading(text, [text]);
 	}
 
 	/** Whether the character `id` carries any of item type `type`, its purse aside; undefined where it has no body. */

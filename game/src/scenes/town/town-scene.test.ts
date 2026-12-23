@@ -278,7 +278,8 @@ describe('the town', () => {
 		assert.deepEqual(meshes, ['door_arch', 'door_arch', 'door'], 'the tavern and the cooper\'s are arched');
 		const houses = sceneBuildings(world.terrain);
 		const tops = ['CooperHouse', 'Smithy', 'HerbCottage'].map((name) => houses.find((b) => b.name === name)!).map(({ floors, dormers, chimneys, role }) => [floors, dormers, chimneys, role]);
-		assert.deepEqual(tops, [[3, 2, 2, 'shop'], [2, 1, 1, 'smithy'], [1, 1, 1, 'home']]);
+		assert.deepEqual(tops, [[3, 2, 0, 'shop'], [2, 1, 0, 'smithy'], [1, 1, 0, 'home']], 'no hearth, no chimney');
+		assert.deepEqual(houses.filter((b) => b.chimneys > 0).map(({ name, chimneys }) => [name, chimneys]), [['StagTavern', 2]], 'the tavern\'s hearth has its chimneys');
 		director.dispose();
 	});
 

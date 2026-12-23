@@ -27,6 +27,7 @@ import { characterModel, characterOptions, resolvePlayerKind } from '../render/c
 import { spaced } from '../spaced';
 import { forgetMadeDefs } from '../items/defs';
 import { bindArcControl } from '../control/bind';
+import { SkyClock } from '../render/SkyClock';
 
 /** Host session: Vue calls say and the menu's buttons; Kindling runs keys, flags and prefs. */
 /** What of `views` the player sees change: each row's kind, name, value, words and whether it is only read, a section's own rows in its place. */
@@ -96,6 +97,7 @@ export class Session extends Component {
 		this.hud.menuOpen = false;
 		this.hud.minimapFollow = this.scene.minimapFollow !== false;
 		this.hud.minimapSpan = this.scene.minimapSpan ?? 1;
+		this.hud.canSetHour = this.scene.canSetHour === true;
 		this.hud.agent = this.scene.agentChat ?? '';
 		this.hud.starters = this.scene.starters ?? [];
 		if (this.hud.starters.length > 0) {
@@ -130,6 +132,27 @@ export class Session extends Component {
 				world.setMessage(said);
 			}
 		}, (err:Error) => world.setMessage(err.message));
+	}
+
+	/** The player sets the scene's day to `hour` on its dial, where the scene lets them. */
+	public setHour(hour:number):void {
+		if (this.scene.canSetHour) {
+			this.gameObject.getComponent(SkyClock)?.setHour(hour);
+		}
+	}
+
+	/** The player starts or stops the scene's day going round, where the scene lets them. */
+	public toggleDay():void {
+		const clock = this.gameObject.getComponent(SkyClock);
+		if (!this.scene.canSetHour || !clock) {
+			return;
+		}
+		if (clock.isRunning) {
+			clock.pause();
+		}
+		else {
+			clock.play();
+		}
 	}
 
 	/** The open panel as its thing's controls stand now, whoever changed them. */
@@ -300,6 +323,7 @@ export class Session extends Component {
 		this.hud.sayPeers = cat.peers;
 		this.hud.sayItems = cat.items;
 		this.hud.sayOffers = cat.offers;
+		this.hud.sayNotes = cat.notes;
 	}
 
 	private hudKeys():void {

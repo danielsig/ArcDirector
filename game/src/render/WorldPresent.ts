@@ -7,6 +7,7 @@ import { sheetReady, showFlameFrame } from './spritesheet';
 import { natureReady, tickNature, untrackNature } from './nature';
 import { createOutskirts } from '../kit/land/land-mesh';
 import { planOutskirts, type OutskirtHeights, type Surface } from '../kit/land/land';
+import { repaintCurrents, type Currents } from '../kit/land/currents';
 import { disposeGrassBatch, syncGrassBatch } from '../kit/land/grass-batch';
 import { nearestPickup } from '../items/pickup';
 import { TERRAIN } from '../world/terrain-kinds';
@@ -30,6 +31,8 @@ export class WorldPresent {
 	/** What the outskirts were built from: the nature art, and the revisions of the chunks on the map's edge. */
 	private _outskirtsKey = '';
 	private _outskirts:THREE.Group | null = null;
+	/** The currents each chunk's ground and the outskirts were painted with, so a change to the water anywhere flows on in all of them. */
+	private readonly _paintedWith = new WeakMap<THREE.Object3D, Currents>();
 	private _pickupGlow:THREE.Mesh | null = null;
 	private _pickupGlowMap:THREE.CanvasTexture | null = null;
 	private _camPitch = 0;
@@ -46,6 +49,7 @@ export class WorldPresent {
 		};
 		const key = `${natureReady()} ${JSON.stringify(world.terrain.beyond)} ${world.terrain.chunks.filter(onEdge).map((c) => world.terrain.revision(c)).join(',')}`;
 		if (this._outskirts && this._outskirtsKey === key) {
+			this.keepFlowing(this._outskirts, world.terrain.currents);
 			return;
 		}
 		if (this._outskirts) {
@@ -56,6 +60,7 @@ export class WorldPresent {
 		const fog = world.native.fog as THREE.Fog | null;
 		this._outskirts = createOutskirts(planOutskirts(world.terrain, ground, heights, fog?.far));
 		this._outskirtsKey = key;
+		this._paintedWith.set(this._outskirts, world.terrain.currents);
 		world.native.add(this._outskirts);
 	}
 
@@ -88,6 +93,10 @@ export class WorldPresent {
 				const mesh = buildChunkMesh(chunk, world.terrain);
 				world.native.add(mesh);
 				this._chunkMeshes.set(chunk.id, mesh);
+				this._paintedWith.set(mesh, world.terrain.currents);
+			}
+			else {
+				this.keepFlowing(built, world.terrain.currents);
 			}
 		}
 		for (const [id, mesh] of this._chunkMeshes) {
@@ -97,6 +106,14 @@ export class WorldPresent {
 			}
 		}
 		syncGrassBatch(world.native, world, shown);
+	}
+
+	/** Paints `object`'s water with `currents` when it was painted with others. */
+	private keepFlowing(object:THREE.Object3D, currents:Currents):void {
+		if (this._paintedWith.get(object) !== currents) {
+			repaintCurrents(object, currents);
+			this._paintedWith.set(object, currents);
+		}
 	}
 
 	public sync(world:DemoWorld, camera:THREE.Camera):void {

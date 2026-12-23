@@ -169,8 +169,13 @@ export class Runners<TEntity> {
 		if (owner instanceof Collective) {
 			return internalsOf(director).watches.present(owner)?.body;
 		}
-		const vantage = owner instanceof Gamemaster ? owner.vantage : undefined;
+		const vantage = this.vantageOf(owner);
 		return vantage === undefined ? undefined : director.world?.find(vantage);
+	}
+
+	/** Whom or what `owner` looks from where it is a gamemaster (`GamemasterSpec.vantage`), by id. */
+	public vantageOf(owner:ArcRunner<TEntity>):string | undefined {
+		return owner instanceof Gamemaster ? owner.vantage : undefined;
 	}
 
 	/** `spec` as a character on its own, not wired yet: the runners wire it with the rest, or its adder does now. */

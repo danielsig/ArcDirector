@@ -159,19 +159,6 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
 
-  training:
-    dependencies:
-      arc-director:
-        specifier: workspace:*
-        version: link:../arc-director
-    devDependencies:
-      '@types/node':
-        specifier: ^20.19.43
-        version: 20.19.43
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-
 packages:
 
   '@babel/helper-string-parser@7.29.7':

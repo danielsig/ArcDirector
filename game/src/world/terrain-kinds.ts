@@ -23,6 +23,8 @@ export type TerrainKind = {
 	land?:true;
 	/** Soft ground drawn with the lawn: it slopes into water, in no flagstones. */
 	lawn?:true;
+	/** Lawn the cobbled road is traced along (`planRoads`): drawn as grass, with the road over it. */
+	road?:true;
 	/** One board down the middle of the cell (`thin-wall.ts`). */
 	thin?:true;
 	/** Water is drawn here (open water, and the deck of a footbridge over it). */
@@ -38,8 +40,8 @@ const KINDS = {
 	cobble: { surface: 'floor', deck: STONE_Y },
 	grass: { surface: 'meadow', deck: GRASS_Y, nature: true, lawn: true },
 	sand: { surface: 'sand', deck: GRASS_Y, nature: true, lawn: true },
-	/** Bare earth: lawn worn to the ground, with no grass on it. */
-	dirt: { surface: 'meadow', deck: GRASS_Y, nature: true, lawn: true },
+	/** A walking path: a line of these cells is drawn as one cobbled road, round at its ends and slanting where they step. */
+	path: { surface: 'meadow', deck: GRASS_Y, nature: true, lawn: true, road: true },
 	plank: { surface: 'wood', deck: PLANK_Y, nature: true },
 	bridge: { surface: 'wood', deck: DECK_TOP, water: true },
 	water: { surface: 'water', deck: WATER_LOWER_Y, wade: true, water: true, nature: true },

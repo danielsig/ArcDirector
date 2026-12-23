@@ -477,6 +477,14 @@ describe('the gamemaster\'s item', () => {
 		assert.match(problem?.message ?? '', /^CursedStaff cannot hurt: its block may use /);
 	});
 
+	it('refuses an item named as the money is, in any case', async () => {
+		const kinds = new Set(['Apple']);
+		const { director, run } = await hall({}, {}, undefined, smithy(kinds));
+		director.withMind({ currency: 'gold' });
+		assert.match(showNamingText((await run('Gamemaster', 'item(Gold, like=Apple)')).reason ?? ''), /gold is the money everyone already has/);
+		assert.ok(!kinds.has('Gold'));
+	});
+
 	it('makes a cursed staff that hurts whoever hexes with it, after a load too', async () => {
 		const [kinds, remade] = [new Set(['ShamanStaff']), new Set(['ShamanStaff'])];
 		const first = await hall({}, inHand('CursedStaff'), undefined, smithy(kinds));
@@ -517,7 +525,7 @@ describe('the gamemaster\'s item', () => {
 		const { log, run } = await hall({}, inHand('ShamanStaff'), undefined, smithy(new Set()));
 		const reason = async (text:string):Promise<string> => showNamingText((await run('Gamemaster', text)).reason ?? '');
 		await assert.rejects(() => reason('item(Charm, like=Rune) {\n\tsay("hi")\n}'), { message: 'say does not stand in item\'s block: effect does; what an effect runs goes in its own { }' });
-		assert.equal(await reason('item(Charm, like=Rune) {\n\teffect(zap) {\n\t\thurt(me, 1)\n\t}\n}'), 'Charm\'s zap effect: no verb \'zap\'');
+		assert.equal(await reason('item(Charm, like=Rune) {\n\teffect(zap) {\n\t\thurt(me, 1)\n\t}\n}'), 'Charm\'s effect: on= is use.item as its holder uses it, receive as they get it, or a verb they do with it in hand');
 		assert.equal(await reason('item(Charm, like=Rune) {\n\teffect(hex) {\n\t\thurt(me, 1)\n\t}\n}'), 'there is no Rune');
 		assert.equal((await run('Gamemaster', 'item(ShamanStaff) {\n\teffect(hex) {\n\t\thurt(me, 1)\n\t}\n}')).status, 'ok');
 		await run('Mira', 'hex(Bram)');

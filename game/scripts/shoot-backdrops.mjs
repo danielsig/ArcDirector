@@ -204,7 +204,8 @@ async function check(glb, name) {
 		if (!recipe) {
 			throw new Error(`${name}: material ${material.getName()} has no recipe`);
 		}
-		previewMaterial(recipe).dispose();
+		// Its shader edits are the game's own, taken back in the page when the menu draws it.
+		previewMaterial({ ...recipe, patches: [] }).dispose();
 	}
 	return materials.length;
 }

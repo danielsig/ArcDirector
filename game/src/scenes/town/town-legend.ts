@@ -72,10 +72,10 @@ const SQUARE_BENCH:EntityLegend = { ...prop('bench', 'c'), faces: 'Fountain' };
 export const TOWN_LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
 	/** Woods too thick to walk into, all round. */
 	'#': { def: 'forest', height: 0, blocked: true },
-	/** Dark roads into the woods, which the dirt roads run up to. */
+	/** Dark roads into the woods, which the paths run up to. */
 	':': { def: 'trail', height: 0, blocked: true },
 	'.': { def: 'grass', height: 0 },
-	',': { def: 'dirt', height: 0 },
+	',': { def: 'path', height: 0 },
 	'c': COBBLE,
 	/** The river, running south. */
 	'~': { def: 'water', height: 0, blocked: true, flow: { x: 0, z: 1 } },

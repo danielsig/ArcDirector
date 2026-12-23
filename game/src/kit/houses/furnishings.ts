@@ -9,7 +9,7 @@ import { sceneBuildings } from './buildings';
 import { allRoadCells } from './roads';
 
 /** What a house is for, as its door's legend says: its yard is furnished for it. */
-export type HouseRole = 'home' | 'shop' | 'tavern' | 'smithy' | 'workshop' | 'farm';
+export type HouseRole = 'home' | 'study' | 'shop' | 'tavern' | 'smithy' | 'workshop' | 'farm';
 
 /**
  * What a room of a house is for: a house of one room is what the house is for where that is a room's role (a
@@ -17,7 +17,7 @@ export type HouseRole = 'home' | 'shop' | 'tavern' | 'smithy' | 'workshop' | 'fa
  * its `hall`, and a yard the ground round the house: a house's that says what it is for (`smithyYard`), else any
  * house's (`yard`).
  */
-export type RoomRole = 'home' | 'townhouse' | 'tavern' | 'hall' | 'kitchen' | 'bedroom' | 'storeroom' | 'yard' | `${HouseRole}Yard`;
+export type RoomRole = 'home' | 'study' | 'townhouse' | 'tavern' | 'hall' | 'kitchen' | 'bedroom' | 'storeroom' | 'throneRoom' | 'armory' | 'tower' | 'yard' | `${HouseRole}Yard`;
 
 /** Whether a room of a house is its yard. */
 export const isYard = (role:string):boolean => role === 'yard' || role.endsWith('Yard');
@@ -27,6 +27,8 @@ const CHAIR:Companion = { kind: 'chair', forward: 0.63, isTurned: true, access: 
 const LANTERN:Companion = { kind: 'lantern', right: -0.2, isOn: true, chance: 0.7 };
 const BED:Piece = { kind: 'bed', at: 'wall', access: 'side' };
 const BOOKSHELF:Piece = { kind: 'bookshelf', at: 'wall', access: 'front', window: 'avoid' };
+/** How far apart bookshelves hung side by side stand, middle to middle (m): a hand's gap between them. */
+const SHELF_SPACING = 0.8;
 const TRUNK:Piece = { kind: 'trunk', at: 'wall', access: 'front' };
 const SHELF:Piece = { kind: 'shelf', at: 'wall', window: 'avoid', with: [{ kind: 'jars', isOn: true }] };
 const BARREL:Piece = { kind: 'barrel', at: 'corner' };
@@ -43,10 +45,14 @@ const TROPHIES:readonly Piece[] = ['shield', 'wallBanner', 'trophy', 'herbs'].ma
 const ON_TAVERN_TABLE:readonly Companion[] = [{ kind: 'tankards', isOn: true, right: -0.2 }, { kind: 'candles', isOn: true, right: 0.25, forward: -0.1 }, { kind: 'hangingLantern', isOn: true }];
 /** Stools round a round table. */
 const STOOLS:readonly Companion[] = [{ kind: 'stool', forward: 0.78 }, { kind: 'stool', forward: -0.78 }, { kind: 'stool', right: 0.78 }, { kind: 'stool', right: -0.78, chance: 0.6 }];
+/** Round a home: a bench and flowers by the walls, firewood and water. */
+const HOME_YARD:Furnishing = [{ clearance: 0.4, pieces: [YARD_BENCH, FLOWERS, { ...FLOWERS, chance: 0.5 }, { kind: 'woodpile', at: 'wall', chance: 0.6 }, WATER_BARREL, { kind: 'broom', at: 'wall', chance: 0.5 }] }];
 
 /** What each kind of room is furnished with. */
 export const FURNISHINGS:{ readonly [roomRole in RoomRole]:Furnishing } = {
 	home: [{ pieces: [BED, { kind: 'table', at: 'open', with: [CHAIR, LANTERN] }, BOOKSHELF, TRUNK, { ...BARREL, chance: 0.5 }, BROOM] }],
+	// A reader's home: a run of shelves side by side along one wall first, then a bed and a table to read at.
+	study: [{ pieces: [{ ...BOOKSHELF, with: [{ kind: 'bookshelf', right: SHELF_SPACING }, { kind: 'bookshelf', right: -SHELF_SPACING }] }, BED, { kind: 'table', at: 'open', with: [CHAIR, { ...LANTERN, chance: 1 }] }, TRUNK] }],
 	hall: [{ pieces: [{ kind: 'table', at: 'open', with: [CHAIR, { ...CHAIR, forward: -0.63, isTurned: false }, LANTERN] }, BOOKSHELF, { kind: 'bench', at: 'wall', access: 'front' }, { ...BARREL, chance: 0.5 }, BROOM] }],
 	townhouse: [
 		{ pieces: [STAIRS, { kind: 'bigBed', at: 'wall', access: 'side' }, { kind: 'table', at: 'open', with: [CHAIR, { ...CHAIR, forward: -0.63, isTurned: false }, { kind: 'candles', isOn: true }] }, BOOKSHELF, TRUNK, { kind: 'armchair', at: 'corner', chance: 0.6 }, ...TROPHIES.map((piece) => ({ ...piece, chance: 0.4 })), { kind: 'armorStand', at: 'corner', chance: 0.3 }, BROOM] },
@@ -72,6 +78,13 @@ export const FURNISHINGS:{ readonly [roomRole in RoomRole]:Furnishing } = {
 		{ pieces: [{ kind: 'furRug', at: 'open' }, { kind: 'rug', at: 'open' }] },
 	],
 	bedroom: [{ pieces: [BED, TRUNK, { ...BOOKSHELF, chance: 0.5 }, { kind: 'basket', at: 'corner', chance: 0.5 }] }],
+	// A seat of state against a wall, braziers in its corners, a rug before it, and the walls hung with arms and banners.
+	throneRoom: [
+		{ pieces: [{ kind: 'armchair', at: 'wall', access: 'front', window: 'avoid' }, { kind: 'brazier', at: 'corner' }, { kind: 'brazier', at: 'corner' }, ...TROPHIES, { kind: 'armorStand', at: 'wall', chance: 0.7 }] },
+		{ pieces: [{ kind: 'rug', at: 'open' }] },
+	],
+	armory: [{ pieces: [{ kind: 'weaponRack', at: 'wall' }, { kind: 'weaponRack', at: 'wall', chance: 0.7 }, { kind: 'armorStand', at: 'corner' }, { kind: 'armorStand', at: 'corner', chance: 0.6 }, { kind: 'shield', at: 'wall', window: 'avoid' }, STACKED_CRATES] }],
+	tower: [{ pieces: [{ kind: 'weaponRack', at: 'wall', chance: 0.6 }, BARREL] }],
 	kitchen: [{ pieces: [{ kind: 'table', at: 'open', with: [CHAIR, LANTERN] }, SHELF, { kind: 'pots', at: 'wall' }, BARREL, { kind: 'sacks', at: 'corner', chance: 0.6 }, BROOM] }],
 	storeroom: [{ density: 1, order: 0.4, pieces: [{ kind: 'barrel' }, { kind: 'crate', with: [{ kind: 'bucket', isOn: true, chance: 0.3 }] }, { kind: 'sacks' }, { kind: 'pots' }, { kind: 'basket' }] }],
 	yard: [
@@ -87,7 +100,8 @@ export const FURNISHINGS:{ readonly [roomRole in RoomRole]:Furnishing } = {
 			{ kind: 'wheelbarrow', at: 'open', chance: 0.3, with: [{ kind: 'crate', right: 0.9, forward: 0.5 }, { kind: 'sacks', right: -0.9, forward: -0.4, chance: 0.6 }] },
 		] },
 	],
-	homeYard: [{ clearance: 0.4, pieces: [YARD_BENCH, FLOWERS, { ...FLOWERS, chance: 0.5 }, { kind: 'woodpile', at: 'wall', chance: 0.6 }, WATER_BARREL, { kind: 'broom', at: 'wall', chance: 0.5 }] }],
+	homeYard: HOME_YARD,
+	studyYard: HOME_YARD,
 	shopYard: [{ clearance: 0.4, pieces: [STACKED_CRATES, { kind: 'sacks', at: 'wall' }, { kind: 'barrel', at: 'corner' }, { ...STACKED_CRATES, chance: 0.6 }, FLOWERS, { kind: 'broom', at: 'wall', chance: 0.5 }] }],
 	tavernYard: [{ clearance: 0.5, pieces: [YARD_BENCH, { ...YARD_BENCH, chance: 0.7 }, { kind: 'barrel', at: 'wall' }, { kind: 'barrel', at: 'corner', chance: 0.8 }, { kind: 'woodpile', at: 'wall' }, FLOWERS] }],
 	smithyYard: [{ clearance: 0.4, pieces: [{ kind: 'woodpile', at: 'wall' }, WATER_BARREL, { kind: 'weaponRack', at: 'wall' }, STACKED_CRATES, { kind: 'sacks', at: 'corner', chance: 0.6 }] }],

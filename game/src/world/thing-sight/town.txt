@@ -41,7 +41,6 @@ Bench5 [bench] {"id":"Bench5","tags":["bench"],"interactable":true,"interesting"
 Bench6 [bench] {"id":"Bench6","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench6 is a bench.
 Bench7 [bench] {"id":"Bench7","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench7 is a bench.
 Bench8 [bench] {"id":"Bench8","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench8 is a bench.
-Bench9 [bench] {"id":"Bench9","tags":["bench"],"interactable":true,"interesting":1,"kind":"Bench","movable":false} Bench9 is a bench.
 Bridge [bridge landmark] {"id":"Bridge","tags":["bridge","landmark"],"always":true,"movable":false} Bridge is a stone bridge over the river, humped, with a timber deck and railings.
 BridgeGate [door landmark] {"id":"BridgeGate","tags":["door","landmark"],"interactable":true,"interesting":1,"note":"open","kind":"Door","state":{"door":"open"},"movable":false} BridgeGate is a door, open.
 CarpenterHouse [building house landmark] {"id":"CarpenterHouse","tags":["building","house","landmark"],"interactable":true,"interesting":1,"kind":"House","movable":false} CarpenterHouse is nothing out of the ordinary.

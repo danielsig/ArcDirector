@@ -38,8 +38,8 @@ const GAME_KEYS = new Set([
 export const SHADOWS:Record<ShadowTier, { mode:ShadowMode; point:number; sun:number; mover:number; points:number; moving:number; lights:number }> = {
 	off: { mode: 'off', point: 256, sun: 2048, mover: 1024, points: 0, moving: 0, lights: 16 },
 	simple: { mode: 'static', point: 256, sun: 2048, mover: 1024, points: 4, moving: 0, lights: 16 },
-	low: { mode: 'dynamic', point: 256, sun: 2048, mover: 1024, points: 4, moving: 2, lights: 20 },
-	high: { mode: 'dynamic', point: 512, sun: 4096, mover: 2048, points: 8, moving: 8, lights: 24 },
+	low: { mode: 'dynamic', point: 256, sun: 2048, mover: 1024, points: 4, moving: 2, lights: 24 },
+	high: { mode: 'dynamic', point: 512, sun: 4096, mover: 2048, points: 8, moving: 8, lights: 32 },
 };
 
 /**

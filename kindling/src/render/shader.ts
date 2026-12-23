@@ -70,10 +70,38 @@ export function patchShader(material:THREE.Material, key:string, patch:(shader:S
  */
 export function copyShaderPatches(from:THREE.Material, to:THREE.Material, keys?:readonly string[]):void {
 	for (const [key, patch] of patched.get(from) ?? []) {
-		if (!keys || keys.includes(key)) {
+		if (keys && !keys.includes(key)) {
+			continue;
+		}
+		if (sceneOnly.get(from)?.has(key)) {
+			patchSceneShader(to, key, patch);
+		}
+		else {
 			patchShader(to, key, patch);
 		}
 	}
+}
+
+/** Each material's shader edits that only its own scene draws with ({@link patchSceneShader}), by key. */
+const sceneOnly = new WeakMap<THREE.Material, Set<string>>();
+
+/**
+ * Stacks a shader edit on `material` as {@link patchShader} does, one that only its own scene draws with (data baked for
+ * that scene, or a fix to how it plays there), so a scene preview leaves it out.
+ */
+export function patchSceneShader(material:THREE.Material, key:string, patch:(shader:ShaderSource)=>void):void {
+	patchShader(material, key, patch);
+	let keys = sceneOnly.get(material);
+	if (!keys) {
+		keys = new Set();
+		sceneOnly.set(material, keys);
+	}
+	keys.add(key);
+}
+
+/** The keys of `material`'s shader edits a copy of it elsewhere draws with: all but its scene's own, in the order they stack. */
+export function sharedPatchKeys(material:THREE.Material):string[] {
+	return shaderPatchKeys(material).filter((key) => !sceneOnly.get(material)?.has(key));
 }
 
 /** The keys of `material`'s shader edits ({@link patchShader}), in the order they stack. */

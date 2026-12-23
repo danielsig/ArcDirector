@@ -1,9 +1,10 @@
 import { type Renderer, CameraRig, Component } from '@arc-director/kindling';
 import { clamp } from 'arc-director/utils';
 import { Order } from './order';
-import { patchAgent, patchGoals, patchInspect, patchHud, patchInfer, patchSlates, patchStage, patchThoughts, statusLabels, type Overheads } from './patch-hud';
+import { patchAgent, patchDay, patchGoals, patchInspect, patchHud, patchInfer, patchSlates, patchStage, patchThoughts, statusLabels, type Overheads } from './patch-hud';
 import type { GameHost } from '../director/adapter';
 import { WorldPresent } from '../render/WorldPresent';
+import { SkyClock } from '../render/SkyClock';
 import type { OutskirtHeights, Surface } from '../kit/land/land';
 import type { HudView } from '../ui/hud-model';
 import type { DemoWorld } from './demo-world';
@@ -137,8 +138,8 @@ export class Hud extends Component {
 	public director!:GameHost;
 	/** Health bars and carried things over the characters (`Scene`). */
 	public overheads:Overheads = { healthBars: false };
-	/** What the minimap and the goal track last showed. */
-	private readonly _shown = { minimapStamp: '', goalsSwapped: false };
+	/** What the minimap, the goal track and the corner stats last showed. */
+	private readonly _shown = { minimapStamp: '', goalsSwapped: false, memoryReadAt: -Infinity };
 
 	public override lateUpdate(dt:number):void {
 		const world = this.gameObject.world;
@@ -154,5 +155,6 @@ export class Hud extends Component {
 		patchAgent(this.director, this.model);
 		patchGoals(world, this.model, renderer, this.director.hooks.goals?.(this.director), this._shown);
 		patchInspect(world, this.model, renderer, this.director, this.overheads.inspect ?? false);
+		patchDay(this.gameObject.getComponent(SkyClock), this.model);
 	}
 }

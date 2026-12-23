@@ -40,7 +40,6 @@ const DETAIL_ZOOM = 0.45;
 const LANDMARKS:{ [symbol:string]:string } = {
 	'🏠': 'Cottage',
 	'🚪': 'CottageDoor',
-	'🔥': 'CottageHearth',
 	'🎚️': 'BridgeLever',
 	'🌉': 'Bridge',
 	'⚙️': 'BridgeCrank',

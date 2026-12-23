@@ -94,6 +94,8 @@ export type Scene = {
 	look:RendererLook;
 	/** How its look turns through a day and a night as it is played, from `look` at the start. It stands still at `look` when unset. */
 	day?:DayCycle;
+	/** Whether the player sets the hour on the day's dial and stops or starts the day; otherwise the dial only shows it. */
+	canSetHour?:boolean;
 	music:Score | Track;
 	/** What its still sounds like as it spreads from its card on the main menu; `MENU_REVEAL` when unset. */
 	reveal?:RevealTimbre;
@@ -150,7 +152,7 @@ export type Scene = {
 	minimapSpan?:number;
 	/** The gamemaster the player talks with, by id: the chat and the say box float over the world as one talk with it. */
 	agentChat?:string;
-	/** Requests to click in the invitation the scene opens with, over its open say box. A scene that has them opens no guide. */
+	/** Requests to click in the invitation the scene opens with, over its open say box. A scene that has them opens no guide, and its card on the main menu types them, one by one, while hovered. */
 	starters?:readonly string[];
 	/** What the host calls as the scene runs. */
 	hooks?:SceneHooks<GameHost>;

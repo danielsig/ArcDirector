@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { patchShader, ToonMaterial, hash, wangAtlas } from '@arc-director/kindling';
+import { patchShader, ToonMaterial, hash, wangAtlas, type WangAtlas, type WangColor, type WangColors } from '@arc-director/kindling';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { range } from 'arc-director/utils';
+import { clamp, range } from 'arc-director/utils';
 import { TILE_HEIGHT } from '../world/constants';
 import type { Wake } from '../world/decode-glyph-chunk';
 
@@ -11,8 +11,11 @@ export type NatureMaps = {
 	sand:THREE.Texture;
 	/** Where the sand fades into the lawn, in the same layout: white lawn, black sand. */
 	sandLawn:THREE.Texture;
-	/** Dry sand as Wang tiles ({@link BEACH_TILE} across each), cut from the dry top of the riverbank sand's picture. */
-	beach:THREE.Texture;
+	/**
+	 * Dry sand as Wang tiles ({@link BEACH_TILE} across each), built from the dry top of the riverbank sand's picture:
+	 * bare sand and pebbly sand, in patches.
+	 */
+	beach:WangAtlas;
 	/** Cliff rock in ledges, mossy at the foot: one picture is {@link CLIFF_TILE} high. */
 	cliff:THREE.Texture;
 	/** A cliff tile (`models/Cliff.glb`): a rock slope 1 m up and 1 m back, its foot along +Z, its lip at -Z. */
@@ -83,11 +86,29 @@ export const CLIFF_TILE = { up: 2.45, across: 2.45 * 576 / 988 };
  */
 export const SAND_TILE = 0.5;
 
-/** Where in the riverbank sand's picture the sand is dry, as shares of it from its top left: its top quarter. */
-const DRY_SAND = { x: 0, y: 0, width: 1, height: 0.25 };
+/** Share of the riverbank sand's picture, from its top, where the sand is dry. */
+const DRY_SAND = 0.375;
 
 /** Meters across one Wang tile of a beach's sand: a quarter of the picture, at twice a bank's size. */
 export const BEACH_TILE = SAND_TILE / 2;
+/** Pixels across one Wang tile of a beach's sand: a quarter of the picture at half its size. */
+const BEACH_PIXELS = 128;
+/** Wang tiles across a patch of bare or of pebbly beach. */
+export const BEACH_PATCH = 4;
+/** Below this many levels of red over blue, a pixel of the riverbank sand's picture is a pebble's: the sand is warmer. */
+const PEBBLE_WARMTH = 9;
+/** Below this brightness (0 to 255), a pixel of the riverbank sand's picture is a pebble's outline. */
+const PEBBLE_INK = 150;
+/** Sand enclosed by a pebble's outline in fewer pixels than this is the pebble's light face. */
+const PEBBLE_FACE = 800;
+/** Pixels across a pebble at most that is a speck, the only thing strewn on bare sand. */
+const SPECK = 6;
+/** Share of bare sand that specks cover. */
+const BARE_COVER = 0.015;
+/** How much lighter bare sand is than the sand between pebbles. */
+const BARE_LIGHT = 1.02;
+/** Steps to where sand under a pebble is copied from, tried in turn until one lands on bare sand. */
+const SAND_FILL_STEPS = [[37, 0], [-53, 11], [0, 29], [71, -17], [-23, -41], [97, 23], [-111, 5], [13, 61], [150, -3], [-170, 30]] as const;
 
 export const GRASS_UV_REP = 4;
 /**
@@ -153,6 +174,32 @@ export function windSway(mat:THREE.Material, amount:number):void {
 				float bend = position.y * position.y * ${amount.toFixed(4)};
 				transformed.x += sin(phase) * bend;
 				transformed.z += sin(phase * 0.77 + 1.3) * bend * 0.6;
+			}`,
+		);
+	});
+	track(mat);
+}
+
+/**
+ * Rings spreading from the middle of a round pool (a {@link THREE.CircleGeometry}, by its UVs) out to its edge on the
+ * nature clock, wobbling a little, thinning and fading as they go: water falling into its middle. Drawn on the pool's
+ * own surface, so they show nowhere else.
+ */
+export function ripplePool(mat:THREE.Material):void {
+	mat.defines = { ...mat.defines, USE_UV: '' };
+	patchShader(mat, 'poolRipple', (shader) => {
+		bindTime(mat, shader);
+		shader.fragmentShader = `uniform float uTime;\n${shader.fragmentShader}`.replace(
+			'#include <color_fragment>',
+			`#include <color_fragment>
+			{
+				// 0 in the middle, 1 at the edge.
+				vec2 off = vUv - 0.5;
+				float d = length(off) * 2.0 + 0.012 * sin(atan(off.y, off.x) * 5.0 + uTime * 0.9);
+				float band = abs(fract(d * 3.2 - uTime * 0.3) - 0.5);
+				float ringHalf = mix(0.3, 0.46, smoothstep(0.1, 1.0, d));
+				float ring = smoothstep(ringHalf, ringHalf + 0.012, band) * smoothstep(0.12, 0.22, d) * (1.0 - 0.75 * smoothstep(0.3, 1.0, d));
+				diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.96, 1.0), ring * 0.8);
 			}`,
 		);
 	});
@@ -371,6 +418,173 @@ function texFromCanvas(canvas:HTMLCanvasElement, repeat:boolean):THREE.Texture {
 	return tex;
 }
 
+/**
+ * The Wang colors of a beach, from the dry sand of the riverbank sand's picture at half its size: its pebbles cut out
+ * whole, and the sand under them filled from bare sand nearby. Bare sand, a little lighter with a few specks, and pebbly
+ * sand, strewn as thick as the picture, are the two kinds, each in two colors whose grounds are diamonds of the sand
+ * that do not overlap: four along the top and four half a tile lower, between them.
+ */
+function beachColors(picture:HTMLImageElement):WangColors {
+	const width = BEACH_PIXELS * 4;
+	const height = BEACH_PIXELS * 1.5;
+	const canvas = document.createElement('canvas');
+	canvas.width = width;
+	canvas.height = height;
+	const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+	ctx.drawImage(picture, 0, 0, picture.width, picture.height * DRY_SAND, 0, 0, width, height);
+	const sand = ctx.getImageData(0, 0, width, height);
+	const pebble = pebbleMask(sand);
+	const pebbles = components(pebble, width, height).filter((pixels) => pixels.length >= 3).map((pixels) => cutPebble(sand, pixels)).filter((p) => p !== undefined);
+	const under = grow(pebble, width, height, 2);
+	const kinds:readonly Omit<WangColor, 'x' | 'y'>[] = [
+		{ ground: sandUnder(sand, under, BARE_LIGHT), strewn: pebbles.filter((p) => Math.max(p.width, p.height) <= SPECK), cover: BARE_COVER },
+		{ ground: sandUnder(sand, under, 1), strewn: pebbles, cover: pebble.reduce((sum, p) => sum + p, 0) / pebble.length },
+	];
+	const half = BEACH_PIXELS / 2;
+	const spots = [...range(4).map((k) => ({ x: half + k * BEACH_PIXELS, y: half })), ...range(4).map((k) => ({ x: k * BEACH_PIXELS, y: BEACH_PIXELS }))];
+	// Colors in kind order: two bare, then two pebbly.
+	const colors = (first:number):WangColor[] => range(4).map((i) => ({ ...kinds[i >> 1]!, ...spots[first + 2 * i]! }));
+	return { northSouth: colors(0), eastWest: colors(1), kinds: kinds.length };
+}
+
+/** 1 where a pixel of the sand is a pebble's (its outline, its face and a pixel round it), else 0. */
+function pebbleMask(sand:ImageData):Uint8Array {
+	const { width, height, data } = sand;
+	const mask = new Uint8Array(width * height);
+	for (let i = 0; i < mask.length; i++) {
+		const r = data[i * 4]!;
+		const g = data[i * 4 + 1]!;
+		const b = data[i * 4 + 2]!;
+		mask[i] = r - b < PEBBLE_WARMTH || (r + g + b) / 3 < PEBBLE_INK ? 1 : 0;
+	}
+	for (const pixels of components(mask.map((m) => 1 - m), width, height)) {
+		const enclosed = pixels.every((i) => i % width > 0 && i % width < width - 1 && i >= width && i < width * (height - 1));
+		if (enclosed && pixels.length < PEBBLE_FACE) {
+			for (const i of pixels) {
+				mask[i] = 1;
+			}
+		}
+	}
+	return grow(mask, width, height, 1);
+}
+
+/** `mask` grown by `by` pixels every way. */
+function grow(mask:Uint8Array, width:number, height:number, by:number):Uint8Array {
+	let out = mask;
+	for (let step = 0; step < by; step++) {
+		const from = out;
+		out = from.map((m, i) => {
+			const x = i % width;
+			const y = Math.floor(i / width);
+			for (let dy = -1; dy <= 1; dy++) {
+				for (let dx = -1; dx <= 1; dx++) {
+					if (from[clamp(y + dy, 0, height - 1) * width + clamp(x + dx, 0, width - 1)]) {
+						return 1;
+					}
+				}
+			}
+			return m;
+		});
+	}
+	return out;
+}
+
+/** The pixels of each patch of 1s in `mask`, joined corner to corner too. */
+function components(mask:Uint8Array, width:number, height:number):number[][] {
+	const seen = new Uint8Array(mask.length);
+	const found:number[][] = [];
+	for (let start = 0; start < mask.length; start++) {
+		if (!mask[start] || seen[start]) {
+			continue;
+		}
+		const pixels:number[] = [];
+		const open = [start];
+		seen[start] = 1;
+		while (open.length > 0) {
+			const i = open.pop()!;
+			pixels.push(i);
+			const x = i % width;
+			const y = Math.floor(i / width);
+			for (let dy = -1; dy <= 1; dy++) {
+				for (let dx = -1; dx <= 1; dx++) {
+					const n = (y + dy) * width + x + dx;
+					if (x + dx >= 0 && x + dx < width && y + dy >= 0 && y + dy < height && mask[n] && !seen[n]) {
+						seen[n] = 1;
+						open.push(n);
+					}
+				}
+			}
+		}
+		found.push(pixels);
+	}
+	return found;
+}
+
+/** A pebble of the sand on a clear background, with a soft pixel round it; nothing when it runs off the sand. */
+function cutPebble(sand:ImageData, pixels:readonly number[]):HTMLCanvasElement | undefined {
+	const { width, height, data } = sand;
+	const xs = pixels.map((i) => i % width);
+	const ys = pixels.map((i) => Math.floor(i / width));
+	const x0 = Math.min(...xs) - 1;
+	const x1 = Math.max(...xs) + 1;
+	const y0 = Math.min(...ys) - 1;
+	const y1 = Math.max(...ys) + 1;
+	if (x0 < 0 || y0 < 0 || x1 >= width || y1 >= height) {
+		return undefined;
+	}
+	const canvas = document.createElement('canvas');
+	canvas.width = x1 - x0 + 1;
+	canvas.height = y1 - y0 + 1;
+	const ctx = canvas.getContext('2d')!;
+	const out = ctx.createImageData(canvas.width, canvas.height);
+	const inside = new Set(pixels);
+	for (let y = y0; y <= y1; y++) {
+		for (let x = x0; x <= x1; x++) {
+			const from = (y * width + x) * 4;
+			const to = ((y - y0) * canvas.width + x - x0) * 4;
+			out.data.set(data.subarray(from, from + 3), to);
+			out.data[to + 3] = inside.has(y * width + x) ? 255 : touches(inside, x, y, width) ? 110 : 0;
+		}
+	}
+	ctx.putImageData(out, 0, 0);
+	return canvas;
+}
+
+/** Whether a pixel beside (`x`, `y`) is one of `pixels`. */
+function touches(pixels:ReadonlySet<number>, x:number, y:number, width:number):boolean {
+	for (let dy = -1; dy <= 1; dy++) {
+		for (let dx = -1; dx <= 1; dx++) {
+			if (pixels.has((y + dy) * width + x + dx)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/** The sand with what `covered` marks filled from bare sand nearby, every pixel times `light`. */
+function sandUnder(sand:ImageData, covered:Uint8Array, light:number):HTMLCanvasElement {
+	const { width, height, data } = sand;
+	const canvas = document.createElement('canvas');
+	canvas.width = width;
+	canvas.height = height;
+	const ctx = canvas.getContext('2d')!;
+	const out = ctx.createImageData(width, height);
+	const at = (x:number, y:number):number => clamp(y, 0, height - 1) * width + (x % width + width) % width;
+	for (let i = 0; i < covered.length; i++) {
+		const x = i % width;
+		const y = Math.floor(i / width);
+		const step = covered[i] ? SAND_FILL_STEPS.find(([dx, dy]) => !covered[at(x + dx, y + dy)]) : undefined;
+		const from = (step ? at(x + step[0], y + step[1]) : i) * 4;
+		for (let c = 0; c < 3; c++) {
+			out.data[i * 4 + c] = data[from + c]! * light;
+		}
+		out.data[i * 4 + 3] = 255;
+	}
+	ctx.putImageData(out, 0, 0);
+	return canvas;
+}
+
 export function loadNature():Promise<NatureMaps> {
 	if (maps) {
 		return Promise.resolve(maps);
@@ -407,7 +621,7 @@ export function loadNature():Promise<NatureMaps> {
 		cliff.wrapS = THREE.MirroredRepeatWrapping;
 		cliff.wrapT = THREE.RepeatWrapping;
 		cliff.anisotropy = 4;
-		const beach = wangAtlas(sand.image as HTMLImageElement, DRY_SAND);
+		const beach = wangAtlas(beachColors(sand.image as HTMLImageElement), BEACH_PIXELS);
 		maps = { water, sand, sandLawn, beach, cliff, cliffTile, rocks, boulders };
 		return maps;
 	});
@@ -448,7 +662,7 @@ export type WaterLayer = 'lower' | 'upper';
  * waterfalls over the water they land in (not the river they pour from).
  */
 export function toonWaterMat(map:THREE.Texture, layer:WaterLayer):ToonMaterial {
-	return remember(`water:${layer}:52:${map.uuid}`, () => makeToonWaterMat(map, layer));
+	return remember(`water:${layer}:54:${map.uuid}`, () => makeToonWaterMat(map, layer));
 }
 
 /**
@@ -460,12 +674,20 @@ const WATER_BLUE = `float wob = waterNoise(vec2(q.x * 0.6 - uTime * 0.36 * movin
 			// A crisp anime depth band, edged by a thin lighter line.
 			float aa = fwidth(s) + 0.01;
 			float b1 = smoothstep(0.24 - aa, 0.24 + aa, s);
-			vec3 toon = mix(vec3(0.03, 0.19, 0.38), vec3(0.06, 0.34, 0.58), b1);
+			vec3 toon = mix(vec3(0.025, 0.156, 0.312), vec3(0.049, 0.279, 0.476), b1);
 			float rim = 1.0 - smoothstep(0.0, 0.035, abs(s - 0.24));
-			toon = mix(toon, vec3(0.45, 0.75, 0.85), rim * 0.45);
+			toon = mix(toon, vec3(0.369, 0.615, 0.697), rim * 0.45);
 			// Light and shade drifting downstream, in two crisp steps.
 			float drift = waterNoise(vec2(q.x * 0.7 - uTime * 0.45 * moving, q.y * 2.4 + 5.0));
 			toon *= mix(1.0, 0.88 + 0.24 * step(0.55, drift), moving);`;
+
+/** Over the bed: current lines out in the stream, thin ridges of noise stretched along the flow, sliding downstream and calming toward the banks, and faint dashes trailing downstream just off the bank (`lines`). */
+const CURRENT_LINES = `float lane = waterNoise(vec2(q.x * 0.35 - uTime * 0.495 * moving, q.y * 5.0 + 1.7));
+			float lanes = moving * (1.0 - smoothstep(0.05, 0.3, vShore)) * (1.0 - smoothstep(0.0, 0.05, abs(lane - 0.5)))
+				* smoothstep(0.35, 0.65, waterNoise(vec2(q.x * 0.6 - uTime * 0.495 * moving, q.y * 1.3 + 8.0)));
+			float trail = smoothstep(0.22, 0.3, vShore) * (1.0 - smoothstep(0.34, 0.4, vShore))
+				* smoothstep(0.6, 0.66, waterNoise(vec2(q.x * 1.6 - uTime * 0.54 * moving, q.y * 9.0)));
+			float lines = max(lanes * 0.5, trail * 0.35);`;
 
 /** How much the surface's blue hides what is under it, between its foam. */
 const SURFACE_OPACITY = 0.8;
@@ -483,18 +705,22 @@ function makeToonWaterMat(map:THREE.Texture, layer:WaterLayer):ToonMaterial {
 		shadowSide: THREE.FrontSide,
 		outline: false,
 	});
+	// Its blue is its own, the same over the map and past its edge: no ground's shade darkens it.
+	mat.userData.skipsAo = true;
 	const bob = upper
-		? '(sin(position.x * 1.15 + uTime) + sin(position.z * 1.9 + uTime * 0.7)) * 0.003'
-		: '(sin(position.x * 0.85 + uTime * 0.55 + 2.1) + sin(position.z * 1.25 + uTime * 0.4 + 1.3)) * 0.002';
-	patchShader(mat, `wwRiver54:${layer}`, (shader) => {
+		? '(sin(waterAt.x * 1.15 + uTime) + sin(waterAt.z * 1.9 + uTime * 0.7)) * 0.003'
+		: '(sin(waterAt.x * 0.85 + uTime * 0.55 + 2.1) + sin(waterAt.z * 1.25 + uTime * 0.4 + 1.3)) * 0.002';
+	patchShader(mat, `wwRiver56:${layer}`, (shader) => {
 		bindTime(mat, shader);
 		shader.uniforms.uFalls = fallLandings;
 		shader.uniforms.uRocks = rockSpots;
 		shader.uniforms.uRockWays = rockWays;
 		shader.vertexShader = `uniform float uTime;
 attribute vec2 flow;
+attribute vec2 stream;
 attribute float shore;
 varying vec2 vFlow;
+varying vec2 vStream;
 varying float vShore;
 varying float vWaterY;
 ${shader.vertexShader}`;
@@ -502,19 +728,24 @@ ${shader.vertexShader}`;
 			'#include <uv_vertex>',
 			`#include <uv_vertex>
 			vFlow = flow;
+			vStream = stream;
 			vShore = shore;`,
 		);
 		shader.vertexShader = shader.vertexShader.replace(
 			'#include <begin_vertex>',
 			`#include <begin_vertex>
-			transformed.y += ${bob};
-			vWaterY = (modelMatrix * vec4(transformed, 1.0)).y;`,
+			// In world meters, so the water bobs alike however its mesh is placed and scaled.
+			vec3 waterAt = (modelMatrix * vec4(transformed, 1.0)).xyz;
+			float waterBob = ${bob};
+			transformed += inverse(mat3(modelMatrix)) * vec3(0.0, waterBob, 0.0);
+			vWaterY = waterAt.y + waterBob;`,
 		);
 		shader.fragmentShader = `uniform float uTime;
 uniform vec4 uFalls[${FALLS}];
 uniform vec4 uRocks[${ROCKS}];
 uniform vec3 uRockWays[${ROCKS}];
 varying vec2 vFlow;
+varying vec2 vStream;
 varying float vShore;
 varying float vWaterY;
 ${WATER_NOISE}
@@ -522,14 +753,7 @@ ${shader.fragmentShader}`;
 		const tint = upper
 			// Over the bed: thin current lines riding downstream, big rings spreading from where waterfalls land,
 			// and small ones trailing off rocks. Nothing else rings, clumps or glitters.
-			? `// Current lines across the whole width: thin ridges of noise stretched along the flow, sliding downstream.
-			float lane = waterNoise(vec2(q.x * 0.35 - uTime * 0.495 * moving, q.y * 5.0 + 1.7));
-			float lanes = moving * (1.0 - smoothstep(0.0, 0.05, abs(lane - 0.5)))
-				* smoothstep(0.35, 0.65, waterNoise(vec2(q.x * 0.6 - uTime * 0.495 * moving, q.y * 1.3 + 8.0)));
-			// Faint dashes trailing downstream just off the bank.
-			float trail = smoothstep(0.22, 0.3, vShore) * (1.0 - smoothstep(0.34, 0.4, vShore))
-				* smoothstep(0.6, 0.66, waterNoise(vec2(q.x * 1.6 - uTime * 0.54 * moving, q.y * 9.0)));
-			// Waterfall rings: wide, slowly spreading, wobbling a little, fading with distance. On the river a fall pours
+			? `// Waterfall rings: wide, slowly spreading, wobbling a little, fading with distance. On the river a fall pours
 			// from (up on the cliff, a level or more above where it lands) there are none: it whitens toward the lip instead.
 			float fallRing = 0.0;
 			for (int i = 0; i < ${FALLS}; i++) {
@@ -580,20 +804,21 @@ ${shader.fragmentShader}`;
 					* mix(1.0, smoothstep(0.0, 0.3, along), flowing);
 				rockRing = max(rockRing, max(collar, rings));
 			}
-			float alpha = clamp(max(max(lanes * 0.5, trail * 0.35), max(fallRing * 0.85, rockRing * 0.8)), 0.0, 1.0);
+			${CURRENT_LINES}
+			float alpha = clamp(max(lines, max(fallRing * 0.85, rockRing * 0.8)), 0.0, 1.0);
 			// The foam over the river's blue, see-through.
 			${WATER_BLUE}
-			diffuseColor = vec4(mix(toon, vec3(0.86, 0.96, 1.0), alpha), max(alpha, ${SURFACE_OPACITY.toFixed(2)}));`
+			diffuseColor = vec4(mix(toon, vec3(0.705, 0.787, 0.82), alpha), max(alpha, ${SURFACE_OPACITY.toFixed(2)}));`
 			// The bed: the river's blue.
 			: `${WATER_BLUE}
 			diffuseColor = vec4(toon, 1.0);`;
 		shader.fragmentShader = shader.fragmentShader.replace(
 			'#include <map_fragment>',
 			`float moving = step(0.2, length(vFlow));
-			// Along (x) and across (y) the current; patterns move downstream as uTime grows.
 			vec2 down = moving > 0.5 ? normalize(vFlow) : vec2(1.0, 0.0);
 			vec2 wp = vMapUv;
-			vec2 q = vec2(dot(wp, down), dot(wp, vec2(-down.y, down.x)));
+			// Along (x) and across (y) the stream, bending as it bends; patterns move downstream as uTime grows.
+			vec2 q = vStream;
 			${tint}`,
 		);
 	});

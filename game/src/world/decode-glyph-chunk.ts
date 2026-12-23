@@ -34,7 +34,7 @@ export type EntityLegend = {
 	roof?:RoofStyle;
 	/** A door's house: the shape of its roof. A gable when unset. */
 	roofShape?:RoofShape;
-	/** A door's house: how many chimneys, 0 for none. One, on a house 5 m wide or more, when unset; two stand in its gables. */
+	/** A door's house: how many chimneys if a fireplace stands inside, 0 for none; a house with no fireplace has none. One, over the fireplace, when unset; two stand in its gables. */
 	chimneys?:number;
 	/** A door's house: how many floors it shows: the ground floor, walked in, and a facade of the rest above it. One when unset. */
 	floors?:number;
@@ -48,6 +48,13 @@ export type EntityLegend = {
 	arch?:boolean;
 	/** A door's house: who owns it, by id (`Interior.owner`). No one when unset. */
 	owner?:string;
+	/** A door's house: the books on its bookshelves, by item def, split among them in order. `BOOKS` when unset. */
+	books?:readonly string[];
+	/**
+	 * A door's house: its candles and lanterns light all of it, faintly, as a lamp does: out to every wall, casting
+	 * shadows. Each a glow about a pace round its flame when unset.
+	 */
+	flamesLightRoom?:boolean;
 	/** Radians. Turns a prop glyph or a stall; otherwise it faces off a wall it stands against. */
 	yaw?:number;
 	/** A prop glyph with no `yaw`: the thing the map names (`Fountain`) it turns its front to, as a bench's sitters face it. */

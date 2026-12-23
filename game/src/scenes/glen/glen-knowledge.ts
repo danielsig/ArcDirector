@@ -1,6 +1,8 @@
 import type { KnowledgeEntry } from 'arc-director';
 import { TREE, BOULDER, RIVER, TRADE } from '../../director/game-knowledge';
 import { getDef } from '../../items/defs';
+import { nameList } from '../../director/names';
+import { KEEPER_BOOKS } from './glen-legend';
 
 /** `seconds` as one would say it: "10 seconds", "2 minutes". */
 function duration(seconds:number):string {
@@ -9,6 +11,8 @@ function duration(seconds:number):string {
 
 const COOKS = getDef('silver_trout').components.Cookable!.seconds;
 const BURNS = COOKS + getDef('cooked_trout').components.Cookable!.seconds;
+/** BridgeKeeper's books, by name: `Almanac, TollBook, … and RiddleBook`. */
+export const KEEPER_BOOK_NAMES = nameList(KEEPER_BOOKS.map((id) => getDef(id).name));
 /** How long a trout takes on the fire, as the item defs have it. */
 const TROUT_ON_FIRE = `On the spit over Campfire, a SilverTrout is CookedTrout after ${duration(COOKS)} and BurntTrout after ${duration(BURNS)}.`;
 
@@ -37,9 +41,9 @@ export const GLEN_KNOWLEDGE:KnowledgeEntry[] = [
 		text: 'Angler\'s house, south of the river. HutDoor is not locked: whoever walks up opens it, and anyone can close it. HutChair and HutBed are inside.',
 	},
 	{
-		name: 'CottageBookshelf',
-		aliases: ['book', 'books', 'bookshelf', 'reading', 'shelf'],
-		text: 'BridgeKeeper\'s shelf in Cottage, with five books: Almanac, RiverTales, TollBook, MushroomLore and OldSongs. read(item=Almanac) fetches one if need be and settles down with it, until you walk off.',
+		name: 'Books',
+		aliases: ['book', 'bookshelf', 'bookshelves', 'reading', 'shelf', 'shelves'],
+		text: `BridgeKeeper's three shelves in Cottage, CottageBookshelf, CottageBookshelf2 and CottageBookshelf3, hold ${KEEPER_BOOKS.length} books between them: ${KEEPER_BOOK_NAMES}. read(item=Almanac) fetches one from whichever shelf holds it and settles down with it, until you walk off.`,
 	},
 	{
 		name: 'Food',

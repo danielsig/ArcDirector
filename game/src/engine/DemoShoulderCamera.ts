@@ -1,4 +1,5 @@
 import { ShoulderCamera, type Vec3 } from '@arc-director/kindling';
+import { PlayerInput } from '../characters/PlayerInput';
 import { enclosureAt, Interior } from '../kit/houses/interior';
 import { Appearance, EYE_LINE } from './components';
 import { Order } from './order';
@@ -21,10 +22,16 @@ export class DemoShoulderCamera extends ShoulderCamera {
 		super.lateUpdate(dt);
 	}
 
-	/** Indoors, it stays in the house it looks into, under its ceiling's beams: never up among the floors over it. */
+	/**
+	 * Indoors, it stays in the house it looks into, under its ceiling's beams: never up among the floors over it. Following
+	 * a free camera, which has no body to hide, it keeps its distance whatever stands between.
+	 */
 	protected override getClearPart(pivot:Vec3, want:Vec3):number {
-		const clear = super.getClearPart(pivot, want);
 		const world = this.gameObject.world;
+		if (world?.findByID(this.targetID)?.getComponent(PlayerInput)?.embodied === false) {
+			return 1;
+		}
+		const clear = super.getClearPart(pivot, want);
 		const house = world && enclosureAt(world, pivot.x, pivot.z)?.getComponent(Interior);
 		return house && !house.room ? Math.min(clear, house.getPartInside(pivot, want, UNDER_CEILING)) : clear;
 	}

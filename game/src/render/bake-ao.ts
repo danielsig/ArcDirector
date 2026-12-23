@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NEIGHBORS4, patchShader, type TileCoord } from '@arc-director/kindling';
+import { NEIGHBORS4, patchSceneShader, type TileCoord } from '@arc-director/kindling';
 import { CELL_SIZE, CHUNK_SIZE } from '../world/constants';
 import type { DemoChunk, Tile } from '../world/demo-chunk';
 import type { GlyphTerrain } from '../world/GlyphTerrain';
@@ -123,7 +123,7 @@ export function injectAo(
 	const uAoMap = { value: tex };
 	const uAoOrigin = { value: new THREE.Vector2(originX, originZ) };
 	const uAoSize = { value: size };
-	patchShader(mat, 'ao', (shader) => {
+	patchSceneShader(mat, 'ao', (shader) => {
 		shader.uniforms.uAoMap = uAoMap;
 		shader.uniforms.uAoOrigin = uAoOrigin;
 		shader.uniforms.uAoSize = uAoSize;
@@ -171,7 +171,7 @@ export function attachChunkAo(group:THREE.Group, chunk:DemoChunk, terrain:GlyphT
 	const clones = new Map<THREE.Material, THREE.Material>();
 	group.traverse((node) => {
 		const mesh = node as THREE.Mesh;
-		if (!mesh.isMesh) {
+		if (!mesh.isMesh || [mesh.material].flat().every((m) => m.userData.skipsAo)) {
 			return;
 		}
 		const wrap = (m:THREE.Material):THREE.Material => {

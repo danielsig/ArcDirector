@@ -7,7 +7,7 @@ import { Pickupable } from '../../items/item-components';
 import type { ItemInstance } from '../../items/instance';
 import { fail, ok, type UseResult } from '../../items/use';
 import { natureReady } from '../../render/nature';
-import { PALETTE, plankMat, toon } from '../../render/toon';
+import { addWood, PALETTE, plankMat, toon, woodOf } from '../../render/toon';
 import { CELL_SIZE } from '../../world/constants';
 import { sharedMesh, thingAt, type Sense, type Thing } from '../thing';
 
@@ -185,8 +185,8 @@ const GANTRY_H = 3.7;
  * timber gantry over the hinge to the deck's far corners. `Bridge` swings its `deck` and aims its `chain`s.
  */
 function createBridgeMesh():THREE.Group {
-	const deckWood = toon(PALETTE.woodLight);
-	const dark = toon(PALETTE.woodDark);
+	const deckWood = woodOf(PALETTE.wood);
+	const dark = woodOf(PALETTE.woodDark);
 	const iron = toon(PALETTE.iron, { rim: 0.35 });
 	const stone = toon(PALETTE.wall, { pattern: 'stone', patternScale: 0.18, patternInk: 0.5 });
 	const g = new THREE.Group();
@@ -200,13 +200,13 @@ function createBridgeMesh():THREE.Group {
 	const plankN = 11;
 	const pitch = BRIDGE_LEN / plankN;
 	const plank = new THREE.BoxGeometry(BRIDGE_W, 0.07, pitch - 0.03);
-	hinge.add(solidMesh(mergeParts(range(plankN).map((i) => ({
+	addWood(hinge, range(plankN).map((i) => ({
 		geo: plank,
 		x: ((i * 37) % 5 - 2) * 0.012,
 		y: 0.1 + ((i * 53) % 3) * 0.006,
 		z: (i + 0.5) * pitch,
 		ry: ((i * 29) % 5 - 2) * 0.012,
-	}))), deckWood));
+	})), deckWood);
 	const stringer = new THREE.BoxGeometry(0.12, 0.12, BRIDGE_LEN);
 	const post = new THREE.BoxGeometry(0.08, 0.62, 0.08);
 	const rail = new THREE.BoxGeometry(0.07, 0.07, BRIDGE_LEN - 0.04);
@@ -225,7 +225,7 @@ function createBridgeMesh():THREE.Group {
 			frame.push({ geo: brace, x, y: 0.44, z: 0.05 + (b + 0.5) * bay, rx: tilt });
 		}
 	}
-	hinge.add(solidMesh(mergeParts(frame), dark));
+	addWood(hinge, frame, dark);
 	const eye = new THREE.TorusGeometry(0.05, 0.015, 4, 8);
 	eye.rotateY(Math.PI / 2);
 	hinge.add(solidMesh(mergeParts([-1, 1].map((side) => ({ geo: eye, x: side * (BRIDGE_W * 0.5 - 0.05), y: 0.78, z: BRIDGE_LEN - 0.1 }))), iron, false));
@@ -241,13 +241,13 @@ function createBridgeMesh():THREE.Group {
 	const gBeam = new THREE.BoxGeometry(BRIDGE_W + 0.6, 0.16, 0.18);
 	const gStrut = new THREE.BoxGeometry(0.08, 0.9, 0.08);
 	const gx = BRIDGE_W * 0.5 + 0.14;
-	g.add(solidMesh(mergeParts([
+	addWood(g, [
 		{ geo: gPost, x: -gx, y: GANTRY_H * 0.5, z: gz },
 		{ geo: gPost, x: gx, y: GANTRY_H * 0.5, z: gz },
 		{ geo: gBeam, x: 0, y: GANTRY_H, z: gz },
 		{ geo: gStrut, x: -gx + 0.24, y: GANTRY_H - 0.32, z: gz, rz: -0.6 },
 		{ geo: gStrut, x: gx - 0.24, y: GANTRY_H - 0.32, z: gz, rz: 0.6 },
-	]), dark));
+	], dark);
 	const drum = new THREE.CylinderGeometry(0.11, 0.11, BRIDGE_W - 0.1, 10);
 	drum.rotateZ(Math.PI / 2);
 	const pulley = new THREE.CylinderGeometry(0.09, 0.09, 0.06, 10);

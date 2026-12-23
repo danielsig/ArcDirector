@@ -423,7 +423,7 @@ export async function exportPreview(world:World, speed:number, stills:readonly P
 	const view = new OrbitView([orbit, ...stills], camera.coverAspect ?? eye.aspect);
 	const models = new PreviewModels();
 	const marks:THREE.Object3D[] = [];
-	for (const mesh of shownMeshes(world.native, [renderer.backdrop, eye], view, marks)) {
+	for (const mesh of shownMeshes(world.native, [renderer.backdrop, renderer.skyDome, eye], view, marks)) {
 		if (!mesh.geometry.boundingSphere) {
 			mesh.geometry.computeBoundingSphere();
 		}

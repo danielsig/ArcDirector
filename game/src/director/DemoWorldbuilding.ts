@@ -1,4 +1,4 @@
-import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord } from '@arc-director/kindling';
+import { ChunkBound, Component, GameObject, gridKey, inBounds, SIDE_OFFSETS, yawToward, type Bounds, type Side, type TileCoord, type XZ } from '@arc-director/kindling';
 import { Border, Formation, PlacePart, pascalCase, PersonaPart, PLAN_GLYPHS, seedOf, showNamingText, ThingLayer, Travel, type BuildStep, type Changes, type MapValues, type Compass, type GroundFacts, type GroundPlace, type StandingGround, type IsClear, type ItemKinds, type LandArea, type LandLot, type LandPlan, type LandSample, type Outcome, type CharacterKind, type CharacterTemplate, type Cell, type Dial, type Made, type NameOf, type NamingText, type PlaceRow, type Pose, type Registry, type Repel, type RoomSpec, type Settled, type Shape, type Spot, type Standing, type StepArg, type ThingKind, type Worldbuilding } from 'arc-director';
 import { clamp, isEqual, mapValues, minBy, range, toMap, uniqBy } from 'arc-director/utils';
 import { heldMesh } from '../characters/HeldProps';
@@ -12,6 +12,7 @@ import { Door } from '../kit/door/door';
 import { boxShell, BUILDING_KINDS, HOUSE, planHouse, type BuildingLook, type HousePlan, type HouseSpec } from '../kit/houses/building-kinds';
 import { sceneBuildings } from '../kit/houses/buildings';
 import { clearFurniture, houseSpaces, isYard, refurnish } from '../kit/houses/furnishings';
+import { segmentDistance } from '../kit/houses/roads';
 import { rebuildHouses } from '../kit/houses/house';
 import { buildingOfDoor, Interior, sidePast } from '../kit/houses/interior';
 import { PILLAR_ACROSS } from '../kit/pillars/pillar';
@@ -586,6 +587,23 @@ function towerAt(terrain:GlyphTerrain, point:readonly number[], ahead:TileCoord)
 	return { cells: [...top, ...stair], tile, tiles: [...top.map(() => tile), ...stair.map((none, k) => stairTile(TOWER_LEVELS - k, TOWER_LEVELS - k - 1))] };
 }
 
+/**
+ * The cells water running down `path` covers, `thick` across, by key, each with its current: a tile's length down the
+ * stretch of the path nearest it, as a map's river glyphs give it. A path of one point is still water.
+ */
+function currentsAlong(terrain:GlyphTerrain, path:readonly (readonly number[])[], thick:number):Map<number, XZ> {
+	const stretches = path.slice(1).map((end, i) => {
+		const [a, b] = [path[i]!, end].map(([x, z]) => ({ x: x!, z: z! }));
+		const length = Math.hypot(b!.x - a!.x, b!.z - a!.z) || 1;
+		return { a: a!, b: b!, flow: { x: (b!.x - a!.x) / length, z: (b!.z - a!.z) / length } };
+	});
+	return new Map(cellsAlong(terrain, path, thick).map((at):[number, XZ] => {
+		const center = terrain.tileCenter(at);
+		const nearest = minBy(stretches, ({ a, b }) => segmentDistance(center, a, b));
+		return [gridKey(at.tx, at.tz), nearest?.flow ?? { x: 0, z: 0 }];
+	}));
+}
+
 /** The cells `path` runs through, `thick` across, no two meeting at a corner alone: a wall on a slant lets nothing through. */
 function cellsAlong(terrain:GlyphTerrain, path:readonly (readonly number[])[], thick:number):TileCoord[] {
 	const cells = new Map<number, TileCoord>();
@@ -750,7 +768,8 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 		const kind = this._kinds[like];
 		const made = kind?.isItem ? makeDefLike(kind.def, name, this._defPrefix) : undefined;
 		if (!made) {
-			return { ok: false, reason: kind?.isItem ? `there is a ${name} already: leave like= out to give it effects` : `there is no item ${like} to make it like` };
+			const items = Object.keys(this._kinds).filter((k) => this._kinds[k]!.isItem);
+			return { ok: false, reason: kind?.isItem ? `there is a ${name} already: leave like= out to give it effects` : `${like} is no item: like= one of ${items.join(', ')}` };
 		}
 		const before = this._kinds[name];
 		this._kinds[name] = { ...kind!, def: made.id };
@@ -954,7 +973,9 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 		this._plan = plan;
 		/** The tiles the plan's lines of `kind` run over, as wide as the kind says. */
 		const tilesAlong = (kind:keyof typeof LAND_LINES):Set<number> => new Set(plan.lines().filter((line) => line.kind === kind).flatMap((line) => cellsAlong(terrain, line.points, LAND_LINES[kind].width)).map(({ tx, tz }) => gridKey(tx, tz)));
-		const [roads, rivers] = [tilesAlong('road'), tilesAlong('river')];
+		const roads = tilesAlong('road');
+		/** The tiles the plan's rivers run over, with their currents; where two cross, the later one's. */
+		const rivers = new Map(plan.lines().filter((line) => line.kind === 'river').flatMap((line) => [...currentsAlong(terrain, line.points, LAND_LINES.river.width)]));
 		const lots = toMap(plan.lots(area).filter((lot) => lot.fill !== undefined && this._kinds[lot.fill]), (lot) => lot.name);
 		const isIn = (lot:LandLot):boolean => [0, 1].every((k) => lot.min[k]! <= area.max[k]! && lot.max[k]! >= area.min[k]!);
 		for (const [name, had] of this._fills) {
@@ -984,8 +1005,9 @@ export class DemoWorldbuilding implements Worldbuilding<GameObject>, ItemKinds {
 		/** What the plan draws at `at`, whatever road runs over it. */
 		const tileFor = (at:TileCoord):Tile | undefined => {
 			const sample = sampleAt(at);
-			if (rivers.has(gridKey(at.tx, at.tz))) {
-				return BEYOND.water;
+			const current = rivers.get(gridKey(at.tx, at.tz));
+			if (current) {
+				return { ...BEYOND.water, flow: current };
 			}
 			const border = borderAt(at, sample.zone);
 			if (border && border !== Border.Cliff) {

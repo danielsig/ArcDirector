@@ -6,7 +6,7 @@ import { defined } from '../utils/collections.js';
 export interface AsyncWatchOptions {
 	/** Game seconds between runs of one question, as `withIntervals` counts. Default 2. */
 	interval?:number;
-	/** Wall-clock milliseconds a run may take before it is dropped and may start again, as HTTP `timeoutMs` counts. Default 30,000. */
+	/** Wall-clock milliseconds a run may take before it is dropped and may start again. Default 30,000. */
 	timeoutMs?:number;
 	/** Runs at once across the director; the rest wait, one per question. Default 2. */
 	queue?:number;

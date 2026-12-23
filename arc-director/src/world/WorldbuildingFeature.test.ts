@@ -582,7 +582,7 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual((await meadow(director.toJSON())).journal().map((s) => s.path), journal().map((s) => s.path));
 	});
 
-	it('fills a wide rect drawn in svg with a kind that has a width and depth, and runs it along any other line', async () => {
+	it('fills a rect drawn in svg, however thin, with a kind that has a width and depth, and runs it along any other line', async () => {
 		const { run, journal, at } = await meadow(undefined, { ground: true, kinds: { Pool: { type: 'thing', line: {}, params: { width: 'number?', depth: 'number?' } } } });
 		const wide = '<rect x=\'4\' y=\'6\' width=\'6\' height=\'5\'/>';
 		const path = ():Vec[] | undefined => journal().at(-1)!.path;
@@ -592,7 +592,7 @@ describe('WorldbuildingFeature', () => {
 		assert.equal((await run('spawn(Pool, width=0, depth=0, svg="<rect x=\'-9\' y=\'6\' width=\'6\' height=\'5\'/>")')).status, 'ok');
 		assert.deepEqual([journal().at(-1)!.args.width, journal().at(-1)!.args.depth], [6, 5], 'a size of 0 is none asked for');
 		assert.equal((await run('spawn(Pool, svg="<rect x=\'-9\' y=\'2\' width=\'6\' height=\'1\'/>")')).status, 'ok');
-		assert.deepEqual(path(), [[-9, 2.5], [-3, 2.5]], 'a thin rect is a line');
+		assert.deepEqual([at('Pool3'), journal().at(-1)!.args.width, journal().at(-1)!.args.depth, path()], [[-6, 2.5], 6, 1, undefined], 'a thin rect is its box, as drawn');
 		assert.equal((await run('spawn(Pool, svg="M -9 -5 L -3 -5")')).status, 'ok');
 		assert.deepEqual(path(), [[-9, -5], [-3, -5]]);
 		assert.equal((await run(`spawn(Hedge, svg="${wide}")`)).status, 'ok');

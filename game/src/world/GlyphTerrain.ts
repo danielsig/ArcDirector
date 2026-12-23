@@ -1,20 +1,24 @@
 import { gridKey, inBounds, Terrain, type Bounds, type Cover, type Side, type TerrainSample, type TileCoord } from '@arc-director/kindling';
 import type { Surface } from '../kit/land/land';
-import { clearOfForearms, syncFurniture } from '../kit/furniture/furniture';
+import { clearOfForearms, flamesAtOpenCorner, syncFurniture } from '../kit/furniture/furniture';
+import { planCurrents, type Currents } from '../kit/land/currents';
 import { roomProps, type Refurnishing } from '../kit/houses/furnishings';
 import { stallSeating } from '../kit/stall/stall';
-import { roadCover, roadLines, type RoadLine } from '../kit/houses/roads';
+import { planRoads, roadCover, roadField, type RoadField, type RoadLine } from '../kit/houses/roads';
 import { syncCandlelight, syncDressingColliders, syncDressingFlies } from '../kit/props/dressing-colliders';
-import { planProps, propKey, type DressingProp } from '../kit/props/dressing-plan';
-import { thinWallBoxes } from '../kit/walls/thin-wall';
+import { clearOfDrapes, planProps, propKey, type DressingProp } from '../kit/props/dressing-plan';
+import { solidAt, thinWallBoxes } from '../kit/walls/thin-wall';
 import { CELL_SIZE, CHUNK_SIZE, TILE_HEIGHT, WALL_HEIGHT } from './constants';
 import { tileOf } from './decode-glyph-chunk';
 import { SOLID_PROPS, type ChunkEntity, type DemoChunk, type Tile } from './demo-chunk';
 import { spawnChunkEntities } from './spawn';
 import { TERRAIN } from './terrain-kinds';
 
-/** The scene's roads (center lines, and the cover feet rest on) and dressing props, as of terrain revision `revision`. */
-export type ScenePlan = { revision:number; roads:RoadLine[]; road:Cover | undefined; props:DressingProp[] };
+/**
+ * The scene's roads (center lines, the field the mesh is clipped by, the wall floor they run flush to, and the cover feet
+ * rest on) and dressing props, as of terrain revision `revision`.
+ */
+export type ScenePlan = { revision:number; roads:RoadLine[]; roadAt:RoadField; walls:Bounds[]; road:Cover | undefined; props:DressingProp[] };
 
 /** What the land past a side of the map may be set to, as tiles. */
 export const BEYOND = {
@@ -44,6 +48,7 @@ export class GlyphTerrain extends Terrain<Surface> {
 	/** Cells a tree, boulder or pillar stands on: blocked to bodies and routes. */
 	private readonly _props = new Set<number>();
 	private _plan:ScenePlan | undefined;
+	private _currents:Currents | undefined;
 	/** What a gamemaster changed of the plan: props taken away (`propKey`), and props put down. */
 	private readonly _removedProps = new Set<string>();
 	private readonly _addedProps:DressingProp[] = [];
@@ -102,11 +107,21 @@ export class GlyphTerrain extends Terrain<Surface> {
 	public get plan():ScenePlan {
 		const revision = this.revision();
 		if (this._plan?.revision !== revision) {
-			const roads = roadLines(this);
-			const props = clearOfForearms([...roomProps(this), ...planProps(this)], stallSeating(this)).filter((spot) => !this._removedProps.has(propKey(spot))).concat(this._addedProps);
-			this._plan = { revision, roads, road: roadCover(this, roads), props };
+			const roads = planRoads(this);
+			const seating = stallSeating(this);
+			const props = clearOfDrapes(clearOfForearms(flamesAtOpenCorner([...roomProps(this), ...planProps(this)], (x, z) => solidAt(this, x, z), seating), seating)).filter((spot) => !this._removedProps.has(propKey(spot))).concat(this._addedProps);
+			const roadAt = roadField(roads);
+			this._plan = { revision, roads: roads.lines, roadAt, walls: roads.walls, road: roadCover(this, roads, roadAt), props };
 		}
 		return this._plan;
+	}
+
+	/** The currents of the scene's water, worked out again after its water changes: the same object while it has not. */
+	public get currents():Currents {
+		if (this._currents?.revision !== this.revision()) {
+			this._currents = planCurrents(this, this._currents);
+		}
+		return this._currents;
 	}
 
 	/**

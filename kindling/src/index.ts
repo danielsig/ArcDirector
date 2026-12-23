@@ -27,7 +27,8 @@ export { LightPool } from './render/LightPool.js';
 export { MeshRenderer } from './render/MeshRenderer.js';
 export { recolorColor, recolorMaterial, recolorVertices, releaseRecolor, type RecolorRule } from './render/recolor.js';
 export { Renderer, hazeOf, type RendererLook, type RenderStats } from './render/Renderer.js';
-export { hazeAt, skyAt, type Haze } from './render/haze.js';
+export { hazeAt, skyAt, useHaze, type Haze } from './render/haze.js';
+export { SkyDome } from './render/SkyDome.js';
 export { ShadowCache, type ShadowMode, type ShadowSettings } from './render/ShadowCache.js';
 export { OutlinePass, overInk, underInk } from './render/OutlinePass.js';
 export {
@@ -48,7 +49,7 @@ export {
 	type Streak,
 	type SweepLook,
 } from './render/effects.js';
-export { ToonMaterial, toonRamp, type ToonMaterialParameters, type ToonPattern } from './render/ToonMaterial.js';
+export { keepPatternFrame, ToonMaterial, toonRamp, type PatternFrame, type ToonMaterialParameters, type ToonPattern } from './render/ToonMaterial.js';
 export { PreviewMaterialKind, previewMaterial, previewRecipe, type PreviewBlend, type PreviewMaps, type PreviewMaterial, type PreviewShader, type PreviewToon, type PreviewUniform } from './render/preview-material.js';
 export { PREVIEW_SETUP, exportPreview, type PreviewAnimation, type PreviewExport, type PreviewLight, type PreviewOrbit, type PreviewSetup } from './render/preview-export.js';
 export { ScenePreview, type PreviewAnimator, type PreviewClock, type PreviewScene } from './render/ScenePreview.js';
@@ -57,12 +58,13 @@ export {
 	insertAfterChunk,
 	applyShaderFeatures,
 	copyShaderPatches,
+	patchSceneShader,
 	patchShader,
 	shaderPatchKeys,
 	type ShaderInsert,
 	type ShaderUniforms,
 } from './render/shader.js';
-export { useWangTiles, wangAtlas, type PictureRegion, type WangSource } from './render/wang.js';
+export { useWangTiles, wangAtlas, type WangAtlas, type WangColor, type WangColors, type WangSource } from './render/wang.js';
 
 export { Audio, type LoopSrc } from './audio/Audio.js';
 export { AudioSource } from './audio/AudioSource.js';
@@ -70,6 +72,7 @@ export { Speaker } from './audio/Speaker.js';
 export { overdrive, reverb } from './audio/filters.js';
 export { scoreProblems } from './audio/midi.js';
 export { midiHz } from './audio/synth.js';
+export { distanceGain } from './audio/spatial.js';
 export { registerInstrument, type InstrumentEnvelope, type InstrumentPlay } from './audio/instruments.js';
 export { speech, voiceFor, type SpeechVoice } from './audio/speech.js';
 export type {

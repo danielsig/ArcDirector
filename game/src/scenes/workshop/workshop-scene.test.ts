@@ -7,7 +7,9 @@ import { GameHost } from '../../director/adapter';
 import { ArenaSim } from '../../director/ArenaSim';
 import { findObject } from '../../director/names';
 import { lookWorld } from '../../director/perception';
-import { playerSay } from '../../director/player-talk';
+import { playerSay, playerSayCatalog, playerSlash } from '../../director/player-talk';
+import { coinsOf } from '../../items/wallet';
+import { parseSlash, suggestSay } from '../../ui/say-commands';
 import { Seated } from '../../characters/Seated';
 import { Bodiless, Companion, HumanBody, Lock, Vitals } from '../../engine/components';
 import { DemoWorld } from '../../engine/demo-world';
@@ -18,6 +20,7 @@ import { Item } from '../../items/item-components';
 import { captureItem } from '../../world/spawn-item';
 import { listCarried } from '../../items/inventory';
 import { QuestBoard } from '../../kit/furniture/QuestBoard';
+import { Deposit } from '../../kit/deposits/deposits';
 import { Door } from '../../kit/door/door';
 import { Interior } from '../../kit/houses/interior';
 import { range, uniq } from 'arc-director/utils';
@@ -111,6 +114,37 @@ describe('the workshop', () => {
 			assert.ok(others.kind === 'list' && !others.value.some((one) => one.kind === 'entity' && one.value.id === 'Player'), `${id}'s watches find no player among the others`);
 		}
 		assert.equal(world.npcCanSee(player), false);
+		director.dispose();
+	});
+
+	it('lets the player as a camera pay someone far off from its purse, where it stands, but make no gesture', async () => {
+		const { host, run, director, world, play, at } = await workshop();
+		assert.equal(await run('spawn(Villager, as=Pell, from=Player, toward=east, distance=12)'), 'ok');
+		const player = world.findByID('Player')!;
+		const from = { x: at('Player').x, z: at('Player').z };
+		playerSlash(host, parseSlash('/give 5 gold Pell')!);
+		await play(5);
+		assert.deepEqual([coinsOf(player), coinsOf(findObject(world, 'Pell')!)], [45, 5]);
+		assert.deepEqual({ x: at('Player').x, z: at('Player').z }, { x: from.x, z: from.z }, 'it does not walk over');
+		playerSlash(host, parseSlash('/emote wave')!);
+		assert.match(world.hudMessage, /no body/);
+		director.dispose();
+	});
+
+	it('has a hireling as its skill shows fell the nearest standing tree each time the player as a camera buys his service', async () => {
+		const { host, run, director, world, play } = await workshop();
+		assert.equal(await run(WORKSHOP_SKILLS.hireling.example!), 'ok');
+		const felled = ():string[] => ['Oak1', 'Oak2', 'Oak3'].filter((id) => findObject(world, id)!.getComponent(Deposit)!.isSpent);
+		await play(3);
+		assert.deepEqual(felled(), [], 'no work unpaid');
+		assert.ok(suggestSay('/offer Bram 5 gold for ', playerSayCatalog(host)).some(({ label, hint }) => label === 'Felling' && hint === 'Bram fells a tree for 5 gold'), 'his service is offered, by its text');
+		playerSlash(host, parseSlash('/offer Bram 5 gold for Felling')!);
+		await play(20);
+		assert.deepEqual(felled(), ['Oak1']);
+		playerSlash(host, parseSlash('/offer Bram 5 gold for Felling')!);
+		await play(20);
+		assert.deepEqual(felled(), ['Oak1', 'Oak2']);
+		assert.equal(coinsOf(world.findByID('Player')!), 40, 'each job paid once');
 		director.dispose();
 	});
 

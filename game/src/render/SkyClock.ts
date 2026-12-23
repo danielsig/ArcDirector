@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { Component } from '@arc-director/kindling';
-import { darknessAt, farTint, hourAt, lookAt, withFar, type DayCycle } from './day-cycle';
+import { darknessAt, farTint, hourAt, isMoonUp, lookAt, withFar, type DayCycle } from './day-cycle';
 
 /**
- * How often the sky's colors move on, in seconds of play. The sun itself moves once an hour of the day: its shadows
- * are drawn again each time it moves, so it moves seldom.
+ * How often the sky moves on, in seconds of play: its colors, and the sun or the moon a step along its way, its shadows
+ * drawn again each step.
  */
 const LOOK_EVERY = 1;
 /**
@@ -15,18 +15,57 @@ const LOOK_EVERY = 1;
 const MOON = { within: 0.9, size: 0.03, alone: 100 } as const;
 /** The way a circle faces. */
 const FACING = new THREE.Vector3(0, 0, 1);
-/** How dark it is when the moon shows. */
+/** How dark it is when the moon shows, while it is up. */
 const MOON_RISES = 0.5;
 
 /**
- * A scene's time of day, worked out from how long it has been played (`world.time`): its look moves through its
- * `cycle`'s looks, the backdrop takes the hour's light, the sun goes round with the hours, the full moon shines at night,
- * and `world.darkness` says how dark it is, for the lamps.
+ * A scene's time of day: its look moves through its `cycle`'s looks, the backdrop takes the hour's light, the sun goes
+ * round with the hours, the full moon shines at night, and `world.darkness` says how dark it is, for the lamps. The day
+ * goes round as the scene is played (`world.time`) from where it was last set, unless it is paused.
  */
 export class SkyClock extends Component {
 	public cycle:DayCycle | undefined;
+	/** The hour the day was last set to or stopped at, and when, in seconds of play; none: its cycle's start, at 0. */
+	private _setAt:{ hour:number; time:number } | undefined;
+	private _isRunning = true;
 	private _shownAt = -Infinity;
+	/** Whether the hour was set by hand since it was last shown: shown at once. */
+	private _isSet = false;
 	private _moon:THREE.Mesh | undefined;
+
+	/** The hour of the day now, 0 up to 24; noon where there is no cycle. */
+	public get hour():number {
+		const cycle = this.cycle;
+		if (!cycle) {
+			return 12;
+		}
+		const now = this.gameObject.world?.time ?? 0;
+		const { hour, time } = this._setAt ?? { hour: cycle.startHour, time: 0 };
+		return this._isRunning ? hourAt(cycle, now - time, hour) : hour;
+	}
+
+	/** Whether the day goes round on its own as the scene is played. */
+	public get isRunning():boolean {
+		return this._isRunning;
+	}
+
+	/** The day at `hour` now, going on from there if it runs. */
+	public setHour(hour:number):void {
+		this._setAt = { hour, time: this.gameObject.world?.time ?? 0 };
+		this._isSet = true;
+	}
+
+	/** The day stopped at the hour it is. */
+	public pause():void {
+		this.setHour(this.hour);
+		this._isRunning = false;
+	}
+
+	/** The day going round again from the hour it is. */
+	public play():void {
+		this.setHour(this.hour);
+		this._isRunning = true;
+	}
 
 	public override update():void {
 		const world = this.gameObject.world;
@@ -35,16 +74,17 @@ export class SkyClock extends Component {
 			return;
 		}
 		const now = world.time;
-		// Again at once when the clock was set back (a save loaded).
-		if (now - this._shownAt < LOOK_EVERY && now >= this._shownAt) {
+		// Again at once when the hour was set, or the clock was set back (a save loaded).
+		if (!this._isSet && now - this._shownAt < LOOK_EVERY && now >= this._shownAt) {
 			return;
 		}
+		const hour = this.hour;
 		this._shownAt = now;
-		const hour = hourAt(cycle, now);
-		const look = withFar(cycle, lookAt(cycle, hour, Math.floor(hour)));
+		this._isSet = false;
+		const look = withFar(cycle, lookAt(cycle, hour));
 		world.darkness = darknessAt(cycle, hour);
 		world.renderer?.applyLook(look);
-		this.showMoon(world.darkness >= MOON_RISES ? look.sun?.from : undefined);
+		this.showMoon(world.darkness >= MOON_RISES && isMoonUp(cycle.sunPath, hour) ? look.sun?.from : undefined);
 		this.tintBackdrop(farTint(look, lookAt(cycle, cycle.startHour)));
 	}
 

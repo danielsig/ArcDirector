@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
-import { OffersFeature } from './OffersFeature.js';
 import type { HostWorld, Vec } from './world-types.js';
 import { Axes } from './axes.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 
 describe('OffersFeature', () => {
 	it('takes a standing offer in whole lots, and a directed one only whole', () => {
-		const book = new OffersFeature();
+		const book = new ArcDirector().offers;
 		book.post({ from: 'Baker', give: { Loaf: 1 }, get: { gold: 5 } });
 		assert.deepEqual(book.match('Ann', 'Baker', { gold: 15 }, { loaf: 3 }), {
 			offer: book.all[0],
@@ -24,7 +23,7 @@ describe('OffersFeature', () => {
 	});
 
 	it('loads only well-formed offers from a save, and none from anything else', () => {
-		const book = new OffersFeature();
+		const book = new ArcDirector().offers;
 		book.load([
 			{ from: 'Baker', give: { Loaf: 1 }, get: { gold: 5 } },
 			{ from: 'Ann', to: 'Baker', give: { gold: 4 }, get: { Loaf: 1 } },
@@ -45,13 +44,13 @@ describe('OffersFeature', () => {
 	});
 
 	it('settles better terms at the maker\'s price', () => {
-		const book = new OffersFeature();
+		const book = new ArcDirector().offers;
 		book.post({ from: 'Baker', give: { Loaf: 1 }, get: { gold: 5 } });
 		assert.deepEqual(book.match('Ann', 'Baker', { gold: 9 }, { Loaf: 1 })?.pay, { gold: 5 });
 	});
 
 	it('replaces, withdraws, and uses up', () => {
-		const book = new OffersFeature();
+		const book = new ArcDirector().offers;
 		book.post({ from: 'Baker', give: { Loaf: 1 }, get: { gold: 5 } });
 		book.post({ from: 'Baker', give: { Loaf: 1 }, get: { Egg: 2 } });
 		book.post({ from: 'Baker', give: { Loaf: 1 }, get: { gold: 6 } });

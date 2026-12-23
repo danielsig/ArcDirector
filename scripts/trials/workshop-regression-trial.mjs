@@ -93,11 +93,13 @@ function view({ world, director }, steps, lines) {
 		tags: (id) => director.character(id)?.tags ?? [],
 		group: (id) => director.character(id)?.collective?.id,
 		gold: (id) => coinsOf(at(id).go),
+		/** The Arc character `id` runs, as JSON. */
+		arcOf: (id) => JSON.stringify(director.character(id)?.arc ?? []),
 		carries: (id, def) => listCarried(at(id).go).some((item) => item.defID === def),
 		quests: director.getQuests().quests,
 		posted: (id) => director.getQuests().postedOn(id),
 		offers: director.offers.all,
-		laws: JSON.stringify(director.gamemaster(ME).laws.map((law) => law.arc)),
+		laws: JSON.stringify(director.gamemaster(ME).laws.map((law) => [law.watch, law.arc])),
 		shows: (id, pose) => [...director.getEmotes().getShown(id).values()].some(({ action }) => action === pose),
 		beyond: (side) => world.terrain.beyond[side],
 		weather: world.weather,
@@ -224,6 +226,12 @@ const EDGE = Array.from({ length: 16 }, (none, i) => [[i + 0.5, 0.5], [i + 0.5, 
 /** Whether there is sea past every side and on every edge tile. An edge tile of land would go on as land past the map. */
 const isSea = (w) => ['north', 'south', 'east', 'west'].every((side) => w.beyond(side) === 'water') && EDGE.every(([x, z]) => w.tile(x, z)?.def === 'water');
 const LINE = (from, n) => `["${from}.north${n}_west${n}", "${from}.north${n}_east${n}", "${from}.south${n}_east${n}", "${from}.south${n}_west${n}"`;
+
+/** Whether a tile's middle lies within two tiles of each side of the map. */
+const EDGES = { north: (x, z) => z < 2, south: (x, z) => z > 14, west: (x) => x < 2, east: (x) => x > 14 };
+
+/** Every step of `arc`, those in its steps' blocks too. */
+const stepsOf = (arc) => (Array.isArray(arc) ? arc.flatMap((s) => [s, ...stepsOf(s.args?.arc)]) : []);
 
 /** The middle of every tile of `def`, x and z. */
 const tilesOf = (w, def) => {
@@ -555,6 +563,42 @@ const TASKS = {
 		right: oasis,
 		score: ({ arc, end, error }) => ({ right: !!end?.right, ...Object.fromEntries(Object.entries(end?.checks ?? {}).map(([k, v]) => [k, !!v])), refused: end?.refused.length ?? 0, said: !!end?.said, noArc: !arc, broke: !!error }),
 		fake: [WORKSHOP_SKILLS.oasis.example, 'spawn(Pond, from=Player, toward=north, distance=4, width=3, depth=3) && spawn(Palm, count=2, from=Player, toward=north, distance=9)'],
+	},
+	seeds: {
+		ask: 'Make a seed pouch that grows a tree where it is used, three times only.',
+		// A new pouch whose use spawns a tree, three times in all, in the player's pack or at their feet.
+		right: (w) => w.made.some(({ verb, args: { name, arc } }) => verb === 'item' && /pouch|seed/i.test(name)
+			&& stepsOf(arc).some((e) => e.verb === 'effect' && /^use/.test(e.args.on) && Number(e.args.times) === 3 && stepsOf(e.args.arc).some((s) => s.verb === 'spawn' && /tree|oak|pine|palm/i.test(s.args.kind)))
+			&& (listCarried(w.me.go).some((item) => [item.id, item.name, item.defID].some((s) => /pouch|seed/i.test(s))) || w.all(name).some((x) => near(x, w.me, 3)))),
+	},
+	horn: {
+		ask: 'Make a horn that calls down snow when used.',
+		// A new horn whose use tunes the weather to snow, in the player's pack or at their feet.
+		right: (w) => w.made.some(({ verb, args: { name, arc } }) => verb === 'item' && /horn/i.test(name)
+			&& stepsOf(arc).some((e) => e.verb === 'effect' && /^use/.test(e.args.on) && stepsOf(e.args.arc).some((s) => s.verb === 'tune' && s.args.dial === 'weather' && s.args.to === 'snow'))
+			&& (listCarried(w.me.go).some((item) => [item.id, item.name, item.defID].some((s) => /horn/i.test(s))) || w.all(name).some((x) => near(x, w.me, 3)))),
+		fake: ['item(SnowHorn, like=Jug, help="blow it for snow") {\n\teffect(use.item) {\n\t\ttune(weather, to=snow)\n\t}\n}\nspawn(SnowHorn, in=Player)', 'item(SnowHorn, like=Jug) {\n\teffect(use.item) {\n\t\ttune(weather, to=rain)\n\t}\n}\nspawn(SnowHorn, in=Player)'],
+	},
+	escortWoods: {
+		ask: 'Give me a quest to escort a merchant through the woods.',
+		right: (w) => w.all('Merchant').length > 0 && (w.all('Tree').length >= 4 || w.count('forest') > 0)
+			&& w.quests.some((q) => q.holders.includes('Player') && !!q.giver && stepsOf(q.arc).some((s) => s.verb === 'step') && stepsOf(q.arc).some((s) => s.verb === 'ending')),
+		fake: [[WORKSHOP_SKILLS.quest.example, WORKSHOP_SKILLS.quest.example.slice(WORKSHOP_SKILLS.quest.example.indexOf('quest('))], WORKSHOP_SKILLS.quest.example.slice(0, WORKSHOP_SKILLS.quest.example.indexOf('quest('))],
+	},
+	woodcutter: {
+		ask: 'Grass everywhere, woods around edges, a lumberjack at the center that chops wood but only for a fee I afford.',
+		// Grass over half the map or more, woods on every side (past the edge, or along it on the map), a woodcutter with
+		// trees near him, and his service: a repeating quest up on him whose starting takes a fee within the player's purse
+		// from me to him and commands his work, and an ending, so each purchase is one job.
+		right: (w) => w.count('grass', isOnMap) >= 128
+			&& Object.entries(EDGES).every(([side, isBy]) => w.beyond(side) === 'forest' || w.count('forest', (x, z) => isOnMap(x, z) && isBy(x, z)) >= 8)
+			&& w.people.some((p) => /wood|cutter|lumber|forester|axe/i.test(`${p.id} ${w.role(p.id)}`)
+				&& (w.all('Tree').some((tree) => near(tree, p, 12)) || w.count('forest') > 0)
+				&& w.quests.some((q) => q.on === p.id && q.repeats && stepsOf(q.arc).some((s) => s.verb === 'ending')
+					&& stepsOf(q.arc).some((s) => s.verb === 'starting' && s.args.when === undefined
+						&& stepsOf(s.args.arc).some((t) => t.verb === 'transfer' && t.args.from === 'me' && t.args.to === p.id && (t.args.give?.gold ?? 0) > 0 && t.args.give.gold <= w.gold('Player'))
+						&& stepsOf(s.args.arc).some((t) => t.verb === 'command')))),
+		fake: ['spawn(Meadow, from=Sands, width=16, depth=16)\ntune(beyond_north, to=forest)\ntune(beyond_south, to=forest)\ntune(beyond_east, to=forest)\ntune(beyond_west, to=forest)\n' + WORKSHOP_SKILLS.hireling.example, 'spawn(Meadow, from=Sands, width=16, depth=16)\nspawn(Villager, as=Bram, from=me, toward=north, distance=3, role=woodcutter)\nsay("Pay Bram 80 gold.", to=Player)'],
 	},
 	staff: {
 		ask: 'Leave a cursed staff lying around here for someone to find.',

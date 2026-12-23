@@ -8,11 +8,11 @@ import { Container } from '../../items/item-components';
 import { BOOKS, getDef } from '../../items/defs';
 import { instantiateDef } from '../../items/instance';
 import { freeWorldID } from '../../items/pickup';
-import { sceneBuildings } from '../houses/buildings';
+import { sceneBuildings, type Building } from '../houses/buildings';
 import { enclosureAt } from '../houses/interior';
 import { Chest } from '../chests/chest';
 import { QuestBoard } from './QuestBoard';
-import { BAR_STOOL_FOOTREST, CART_FLOOR, HAND_CART_FLOOR, HANGS_OVER, PROP_FOOTPRINT, PROP_TOP, propKey, SET_ON_TOP, SET_ON_TOP_UNLISTED, type DressingProp, type PropID } from '../props/dressing-plan';
+import { BAR_STOOL_FOOTREST, CART_FLOOR, HAND_CART_FLOOR, HANGS_OVER, OPEN_FLAMES, PROP_FOOTPRINT, PROP_TOP, propKey, SET_ON_TOP, SET_ON_TOP_UNLISTED, type DressingProp, type PropID } from '../props/dressing-plan';
 import type { Sense } from '../thing';
 
 /** A chest with no lid: what it holds stands in plain sight, for anyone to take down. */
@@ -300,6 +300,51 @@ export function clearOfForearms(props:readonly DressingProp[], more:Seating = { 
 	return compact(out);
 }
 
+/** How far round a flame on a table the walls are looked for (m), in how many ways, by what steps. */
+const WALL_SEARCH = { out: 1.5, step: 0.05, ways: 8 };
+
+/**
+ * `props` with every open flame set on a table ({@link OPEN_FLAMES}: a lantern, candles) moved to the corner of its top
+ * farthest from the walls that lies clear of every sitter's forearms and of the other things there, of those as far the
+ * one nearest a sitter: a light to read by, out in the room, off the arms. One with no such corner stays. `isSolid`
+ * says where a wall stands; tables and seats are the props', and `more`'s.
+ */
+export function flamesAtOpenCorner(props:readonly DressingProp[], isSolid:(x:number, z:number)=>boolean, more:Seating = { tops: [], seats: [] }):DressingProp[] {
+	const tops = [...props.flatMap(plannedTop), ...more.tops];
+	const seats = [...props.flatMap(plannedSeat), ...more.seats];
+	const rests = seats.flatMap((seat) => forearmRests(seat, tops));
+	const wallDistance = (x:number, z:number):number => Math.min(...range(WALL_SEARCH.ways).map((k) => {
+		const [dx, dz] = [Math.cos(k * 2 * Math.PI / WALL_SEARCH.ways), Math.sin(k * 2 * Math.PI / WALL_SEARCH.ways)];
+		let d = 0;
+		while (d < WALL_SEARCH.out && !isSolid(x + dx * d, z + dz * d)) {
+			d += WALL_SEARCH.step;
+		}
+		return d;
+	}));
+	const out = [...props];
+	out.forEach((spot, i) => {
+		const top = OPEN_FLAMES.has(spot.prop) && HANGS_OVER[spot.prop] === undefined
+			? tops.find((one) => !one.isRound && Math.abs(one.top - spot.y) < ON_TOP_SLACK && isOnTop(one, spot.x, spot.z))
+			: undefined;
+		if (!top) {
+			return;
+		}
+		const r = thingRadius(spot.prop);
+		const others = out.filter((other) => other !== spot && Math.abs(top.top - other.y) < ON_TOP_SLACK && isOnTop(top, other.x, other.z));
+		const [right, ahead] = [yawToForward(top.yaw + Math.PI / 2), yawToForward(top.yaw)];
+		const corners = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => ({
+			x: top.x + right.x * a! * (top.w / 2 - r) + ahead.x * b! * (top.d / 2 - r),
+			z: top.z + right.z * a! * (top.w / 2 - r) + ahead.z * b! * (top.d / 2 - r),
+		})).filter(({ x, z }) => !rests.some((rest) => isUnderForearms(rest, x, z, r)) && !others.some((other) => Math.hypot(other.x - x, other.z - z) < r + thingRadius(other.prop)));
+		const nearestSeat = ({ x, z }:XZ):number => Math.min(Infinity, ...seats.map((seat) => Math.hypot(seat.at.x - x, seat.at.z - z)));
+		const best = corners.map((c) => ({ ...c, open: Math.round(wallDistance(c.x, c.z) / WALL_SEARCH.step) })).sort((a, b) => b.open - a.open || nearestSeat(a) - nearestSeat(b))[0];
+		if (best) {
+			out[i] = { ...spot, x: best.x, z: best.z };
+		}
+	});
+	return out;
+}
+
 /** A dressing prop characters see and the gamemaster edits, though no one uses it: a well, a table, a barrel. */
 export class Prop extends Component {
 	public word = '';
@@ -379,8 +424,27 @@ export function occupantNames(seat:GameObject):string[] {
 /** A stool tall enough to sit at a bar: its seat a stool's height over its footrest, the feet tucked in on that. */
 export const BAR_STOOL = { kind: 'chair', hasFront: false, floor: BAR_STOOL_FOOTREST, feetAhead: 0.2 } satisfies Partial<Furniture>;
 
+/** Where a usable prop stands: its spot, the house it stands in, if any, and every prop of the plan. */
+interface Standing {
+	spot:DressingProp;
+	house:Building | undefined;
+	props:readonly DressingProp[];
+}
+
+/** How many books a bookshelf has room for, at the least. */
+const SHELF_ROOM = BOOKS.length;
+
+/** The books on the bookshelf at `spot`: its house's (`EntityLegend.books`, else `BOOKS`), split in order among the house's shelves; all of them on one in no house. */
+function shelfBooks({ spot, house, props }:Standing):readonly string[] {
+	const books = house?.door.books ?? BOOKS;
+	const shelves = house ? props.filter((p) => p.prop === 'bookshelf' && inBounds(house.inside, p.x, p.z)) : [spot];
+	const each = Math.ceil(books.length / shelves.length);
+	const nth = Math.max(0, shelves.indexOf(spot));
+	return books.slice(nth * each, (nth + 1) * each);
+}
+
 /** The dressing props characters can use: what each is called, the `Furniture` it is if it is rested on, and what else makes it so. */
-const USABLE:{ [name:string]:{ word:string; rest?:Partial<Furniture>; fit?:(go:GameObject)=>void } | undefined } = {
+const USABLE:{ [name:string]:{ word:string; rest?:Partial<Furniture>; fit?:(go:GameObject, at:Standing)=>void } | undefined } = {
 	chair: { word: 'Chair', rest: { kind: 'chair' } },
 	bed: { word: 'Bed', rest: { kind: 'bed' } },
 	bigBed: { word: 'Bed', rest: { kind: 'bed' } },
@@ -394,9 +458,10 @@ const USABLE:{ [name:string]:{ word:string; rest?:Partial<Furniture>; fit?:(go:G
 	questBoard: { word: 'QuestBoard', fit: (go) => go.addComponent(QuestBoard) },
 	bookshelf: {
 		word: 'Bookshelf',
-		fit: (go) => {
+		fit: (go, at) => {
+			const books = shelfBooks(at);
 			go.addComponent(Bookshelf);
-			go.addComponent(Container, { size: BOOKS.length }).contents.push(...BOOKS.map((id) => instantiateDef(getDef(id))));
+			go.addComponent(Container, { size: Math.max(SHELF_ROOM, books.length) }).contents.push(...books.map((id) => instantiateDef(getDef(id))));
 		},
 	},
 };
@@ -422,7 +487,8 @@ export function syncFurniture(world:DemoWorld):void {
 			continue;
 		}
 		// The house it stands in, read from the map, so it is named the same whichever chunk loads first; else the room.
-		const house = sceneBuildings(world.terrain).find((b) => inBounds(b.inside, spot.x, spot.z))?.name ?? enclosureAt(world, spot.x, spot.z)?.getComponent(Named)?.id;
+		const building = sceneBuildings(world.terrain).find((b) => inBounds(b.inside, spot.x, spot.z));
+		const house = building?.name ?? enclosureAt(world, spot.x, spot.z)?.getComponent(Named)?.id;
 		const id = freeWorldID(world, spot.name ?? `${house ?? ''}${usable?.word ?? propWord(spot.prop)}`);
 		const go = new GameObject(id, key);
 		go.transform.localPosition = spot;
@@ -432,7 +498,7 @@ export function syncFurniture(world:DemoWorld):void {
 			if (usable.rest) {
 				go.addComponent(Furniture, usable.rest);
 			}
-			usable.fit?.(go);
+			usable.fit?.(go, { spot, house: building, props });
 		}
 		else {
 			go.addComponent(Prop, { word: propWord(spot.prop), noun: propNoun(spot.prop) });

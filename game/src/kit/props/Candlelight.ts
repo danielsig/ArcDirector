@@ -16,7 +16,8 @@ const eye = new THREE.Vector3();
 
 /**
  * The tiny light of a lit candle or lantern among the dressing (`PROP_LIGHT`), on its own object at the flame: warm,
- * dim, flickering, reaching about a pace and casting no shadow, so it lights no room (`isRoomLight`). Only the
+ * dim, flickering, reaching about a pace and casting no shadow, so it lights no room (`isRoomLight`), but in a house
+ * whose flames light it all (`EntityLegend.flamesLightRoom`): there it reaches every wall and casts shadows. Only the
  * {@link NEAREST} nearest the camera burn, so a town's candles take few of the renderer's light slots; farther, a
  * candle glows in its flame alone. It burns where a torch would: out of the sun.
  */

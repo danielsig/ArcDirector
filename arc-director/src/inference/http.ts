@@ -95,6 +95,7 @@ export type HttpProviderConfig = {
 	baseURL?:string;
 	apiKey?:string;
 	fetch?:typeof fetch;
+	/** How long a request may hear nothing from the server before it fails; a reply still streaming in is never cut. */
 	timeoutMs?:number;
 	/** Sent as `max_tokens` only if set. When omitted, thinking still gets a 512-token cap so CoT cannot fill the window. */
 	maxTokens?:number;
@@ -208,7 +209,7 @@ const DEFAULT_REASONING_FLOOR = 64;
 /** What a reply stuck saying one thing over (`loops`) fails with. One stuck in its reasoning is asked again without reasoning. */
 const LOOPING = / repeats itself in its (reasoning|answer)/;
 /** What LM Studio answers when the model a request runs on is no longer loaded: dropped while it ran, or before. */
-const MODEL_GONE = /model unloaded by|no models loaded/i;
+const MODEL_GONE = /model unloaded by|model is unloaded|no models loaded/i;
 
 /** A request whose prompt leaves its reply too little of its slot's context: it would come back empty, so it is not sent. */
 class PromptTooLongError extends Error {}
@@ -433,18 +434,30 @@ function parseJsonRecord(text:string, url:string, status:number):{ [key:string]:
 /** Fields a server may send beside the reply, in any event: what it counted and timed. */
 const SIDECARS = ['usage', 'timings', 'stats'] as const;
 
+/** An abort that fires once `url` has sent nothing for `ms`: each `hear` starts the wait again, and `stop` ends it. */
+function silenceLimit(ms:number, url:string):{ signal:AbortSignal; hear:()=>void; stop:()=>void } {
+	const ending = new AbortController();
+	let timer:ReturnType<typeof setTimeout> | undefined;
+	const stop = ():void => clearTimeout(timer);
+	const hear = ():void => {
+		stop();
+		timer = setTimeout(() => ending.abort(new Error(`inference ${url} sent nothing for ${Math.round(ms / 1000)} s`)), ms);
+	};
+	hear();
+	return { signal: ending.signal, hear, stop };
+}
+
 /**
  * Reads a reply whole, or as it streams in: each SSE event goes to `wire`'s fold, which says what it held. Stops a
  * reasoning past `reasoningBudget` before any answer, and hands the reasoning back instead. Fails a reply stuck repeating
- * itself, in its reasoning or its answer.
+ * itself, in its reasoning or its answer. `heard` is told each time a piece comes in.
  */
 async function readInferenceResponse(
 	res:Response,
 	url:string,
 	wire:Wire,
 	t0:number,
-	reasoningBudget?:number,
-	onDelta?:ChatRequest['onDelta'],
+	{ reasoningBudget, onDelta, heard }:{ reasoningBudget?:number; onDelta?:ChatRequest['onDelta']; heard?:()=>void },
 ):Promise<Got> {
 	const reader = res.body?.getReader();
 	if (!reader) {
@@ -498,6 +511,7 @@ async function readInferenceResponse(
 	};
 	for (;;) {
 		const { done, value } = await reader.read();
+		heard?.();
 		buf += value ? decoder.decode(value, { stream: !done }) : done ? decoder.decode() : '';
 		if (mode === 'unknown') {
 			const start = buf.trimStart();
@@ -1020,15 +1034,20 @@ export class HttpProvider implements InferenceProvider {
 			const payload:{ [key:string]:unknown } = { ...body, stream, ...stream ? wire.streamFields : {} };
 			req.onRequest?.({ body: payload, path: url });
 			const t0 = nowMs();
+			// The caller's cancel and the silence both end it: a thought that never answers would hold its mind forever,
+			// and one still streaming in is answering however long it takes.
+			const silence = silenceLimit(this._timeoutMs, url);
 			const res = await this._fetchImpl(url, {
 				method: 'POST',
 				headers: this.headers(),
 				body: JSON.stringify(payload),
-				// The caller's cancel and the timeout both end it: a thought that never answers would hold its mind forever.
-				signal: req.signal ? AbortSignal.any([req.signal, AbortSignal.timeout(this._timeoutMs)]) : AbortSignal.timeout(this._timeoutMs),
+				signal: req.signal ? AbortSignal.any([req.signal, silence.signal]) : silence.signal,
+			}).catch((err:unknown) => {
+				silence.stop();
+				throw err;
 			});
 			if (!res.ok) {
-				const text = await res.text();
+				const text = await res.text().finally(silence.stop);
 				const msg = errorText(text);
 				lastErr = new Error(`inference ${url} ${res.status}: ${msg}`);
 				if (stream && (res.status === 400 || res.status === 415) && /stream/i.test(`${msg} ${text}`)) {
@@ -1050,7 +1069,7 @@ export class HttpProvider implements InferenceProvider {
 				throw lastErr;
 			}
 			try {
-				return await readInferenceResponse(res, url, wire, t0, reasoningBudget, req.onDelta);
+				return await readInferenceResponse(res, url, wire, t0, { reasoningBudget, onDelta: req.onDelta, heard: silence.hear });
 			}
 			catch (err) {
 				lastErr = err instanceof Error ? err : new Error(String(err));
@@ -1065,6 +1084,9 @@ export class HttpProvider implements InferenceProvider {
 					continue;
 				}
 				throw lastErr;
+			}
+			finally {
+				silence.stop();
 			}
 		}
 		throw lastErr ?? new Error(`inference ${url} failed`);

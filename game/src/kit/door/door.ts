@@ -9,7 +9,7 @@ import { Order } from '../../engine/order';
 import { findCarried } from '../../items/inventory';
 import type { ItemInstance } from '../../items/instance';
 import type { UseResult } from '../../items/use';
-import { PALETTE, plankMat, toon } from '../../render/toon';
+import { doorMat, PALETTE, plankMat, toon } from '../../render/toon';
 import { doorInteriorAlong, nearestDoorway } from '../houses/interior';
 import { CELL_SIZE, WALL_HEIGHT } from '../../world/constants';
 import { sharedMesh, thingAt, type Sense, type Thing } from '../thing';
@@ -217,7 +217,6 @@ const DOOR_LEAF_H = 2.12;
 function createDoorMesh(flipped = false):THREE.Group {
 	const g = new THREE.Group();
 	const frameMat = toon(0x3a2416);
-	const leafMat = toon(0x6b3f22);
 	const lintelMat = plankMat();
 	const post = new THREE.BoxGeometry(0.12, 2.22, 0.12);
 	const left = solidMesh(post, frameMat);
@@ -232,10 +231,63 @@ function createDoorMesh(flipped = false):THREE.Group {
 	const hinge = new THREE.Group();
 	hinge.name = 'hinge';
 	hinge.position.set(0, 0, DOOR_LEAF_W * 0.5 * sign);
-	const leaf = solidMesh(new THREE.BoxGeometry(DOOR_LEAF_T, DOOR_LEAF_H, DOOR_LEAF_W), leafMat);
+	const leaf = solidMesh(leafUV(new THREE.BoxGeometry(DOOR_LEAF_T, DOOR_LEAF_H, DOOR_LEAF_W)), doorMat());
 	leaf.position.set(DOOR_LEAF_T * 0.5 * sign, DOOR_LEAF_H * 0.5, DOOR_LEAF_W * 0.5);
+	leaf.add(battens(DOOR_LEAF_W, -DOOR_LEAF_H * 0.5, DOOR_LEAF_H));
 	hinge.add(leaf);
 	g.add(hinge, doorOccluder(sign));
+	return g;
+}
+
+/**
+ * UVs across a part (Z) and up it (Y), seen side on, so its {@link doorMat} boards fit it whatever its outline: 0–1
+ * over the leaf, or the middle `across` of that, which is one board, for a batten built upright.
+ */
+function leafUV(geo:THREE.BufferGeometry, across = 1):THREE.BufferGeometry {
+	const pos = geo.getAttribute('position');
+	const box = new THREE.Box3().setFromBufferAttribute(pos as THREE.BufferAttribute);
+	const size = box.getSize(new THREE.Vector3());
+	const uv = new Float32Array(pos.count * 2);
+	for (let i = 0; i < pos.count; i++) {
+		uv[i * 2] = 0.5 + ((pos.getZ(i) - box.min.z) / size.z - 0.5) * across;
+		uv[i * 2 + 1] = (pos.getY(i) - box.min.y) / size.y;
+	}
+	geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+	return geo;
+}
+
+/** How thick a door's battens stand off its leaf, how tall its ledges and its brace are, and how many boards it has. */
+const BATTEN = { thick: 0.03, ledge: 0.16, brace: 0.13, boards: 5 };
+
+/**
+ * The battens nailed across both faces of a leaf `width` wide, from `foot` up `height` in the leaf's own frame (Z
+ * across with the hinge at −Z, Y up): two ledges, and a brace rising from the lower at the hinge to the upper, in the
+ * door's wood, with an iron nail head where a ledge crosses each board.
+ */
+function battens(width:number, foot:number, height:number):THREE.Group {
+	const len = width - 0.06;
+	const [low, high] = [foot + height * 0.16, foot + height * 0.74];
+	const rise = high - low - BATTEN.ledge;
+	const run = len - 0.2;
+	// Built upright as one board of the door's, then laid along the leaf.
+	const ledge = leafUV(new THREE.BoxGeometry(BATTEN.thick, len, BATTEN.ledge), 0.12);
+	const brace = leafUV(new THREE.BoxGeometry(BATTEN.thick - 0.006, Math.hypot(run, rise) + 0.1, BATTEN.brace), 0.12);
+	const nail = new THREE.CylinderGeometry(0.013, 0.016, 0.012, 8);
+	const wood:PosedPart[] = [];
+	const iron:PosedPart[] = [];
+	for (const side of [-1, 1]) {
+		const face = side * DOOR_LEAF_T / 2;
+		for (const y of [low, high]) {
+			wood.push({ geo: ledge, x: face + side * BATTEN.thick / 2, y, rx: Math.PI / 2 });
+			for (const i of range(BATTEN.boards)) {
+				iron.push({ geo: nail, x: face + side * (BATTEN.thick + 0.004), y, z: -width / 2 + (i + 0.5) * width / BATTEN.boards, rz: Math.PI / 2 });
+			}
+		}
+		// Thinner than the ledges, so its ends sink into them.
+		wood.push({ geo: brace, x: face + side * (BATTEN.thick - 0.006) / 2, y: (low + high) / 2, rx: Math.atan2(run, rise) });
+	}
+	const g = new THREE.Group();
+	g.add(solidMesh(mergeParts(wood), doorMat()), solidMesh(mergeParts(iron), toon(PALETTE.iron, { rim: 0.35 })));
 	return g;
 }
 
@@ -317,9 +369,10 @@ function createArchedDoorMesh(flipped = false):THREE.Group {
 	const leafHalf = half - ARCH.clearance;
 	hinge.position.set(0, 0, leafHalf * sign);
 	const leafShape = new THREE.Shape([new THREE.Vector2(-leafHalf, 0.08), ...archCurve(half, -ARCH.clearance), new THREE.Vector2(leafHalf, 0.08)]);
-	const leaf = solidMesh(across(leafShape, DOOR_LEAF_T), toon(0x6b3f22));
+	const leaf = solidMesh(leafUV(across(leafShape, DOOR_LEAF_T)), doorMat());
 	// Hung by the face it swings toward, so the open leaf stands in its doorway, not out of the ring's stones.
 	leaf.position.set(-DOOR_LEAF_T * 0.5 * sign, 0, leafHalf);
+	leaf.add(battens(leafHalf * 2, 0.08, ARCH.crown - ARCH.clearance - 0.08));
 	hinge.add(leaf);
 	g.add(hinge, doorOccluder(sign));
 	return g;

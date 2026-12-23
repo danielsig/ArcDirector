@@ -8,6 +8,9 @@ function water(flow:XZ = { x: 0, z: 0 }):TerrainLegend {
 	return { def: 'water', height: 0, blocked: true, flow };
 }
 
+/** The books on BridgeKeeper's shelves, by item def: the bridge's, then the river's, then the evenings'. */
+export const KEEPER_BOOKS:readonly string[] = ['almanac', 'toll_book', 'keepers_log', 'glen_laws', 'river_tales', 'river_chart', 'knot_book', 'mushroom_lore', 'old_songs', 'riddle_book'];
+
 /** A glen tree: a broadleaf wood, a pine here and there. */
 const TREE:EntityLegend = { kind: 'entity', def: 'tree', over: '.', pines: 0.25 };
 
@@ -54,10 +57,10 @@ export const GLEN_LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
 	'O': { kind: 'entity', def: 'boulder', over: '~' },
 	'N': { kind: 'entity', def: 'boulder', over: '~', wake: { x: 0.24, z: -0.13, spread: 1.5 } },
 	'B': { kind: 'entity', def: 'boulder', over: '>' },
-	/** A door locked from outside only: no key needed to open it from indoors. Its house has a hip roof, and is BridgeKeeper's. */
-	'D': { kind: 'entity', def: 'door', axis: 'z', over: ',', keyID: 'brass', lockedFrom: 'outside', roofShape: 'hip', owner: 'BridgeKeeper' },
+	/** A door locked from outside only: no key needed to open it from indoors. Its house has a hip roof, and is BridgeKeeper's: a reader's, with his books. */
+	'D': { kind: 'entity', def: 'door', axis: 'z', over: ',', keyID: 'brass', lockedFrom: 'outside', roofShape: 'hip', owner: 'BridgeKeeper', role: 'study', books: KEEPER_BOOKS, flamesLightRoom: true },
 	/** A door no key locks. Its house has a flat roof, and is Angler's. */
-	'd': { kind: 'entity', def: 'door', axis: 'z', over: ',', locked: false, roofShape: 'flat', owner: 'Angler' },
+	'd': { kind: 'entity', def: 'door', axis: 'z', over: ',', locked: false, roofShape: 'flat', owner: 'Angler', flamesLightRoom: true },
 	'b': { kind: 'entity', def: 'bed', over: ',' },
 	/** A chair facing north, over the river. */
 	'h': { kind: 'entity', def: 'chair', over: '.', yaw: Math.PI },
@@ -69,10 +72,9 @@ export const GLEN_LEGEND:{ [glyph:string]:TerrainLegend | EntityLegend } = {
 	'g': { kind: 'entity', def: 'net', over: '.', offset: { x: 0.1, z: 0 } },
 	'p': { kind: 'entity', def: 'barrel', over: '.', offset: { x: -0.1, z: 0.15 } },
 	'x': { kind: 'entity', def: 'crate', over: '.', offset: { x: 0.15, z: 0.2 }, on: ['bucket'] },
-	/** A big shelf on the south wall by the bed, the night's plate still on it, and a chair drawn up to it. */
-	'q': { kind: 'entity', def: 'wallShelf', over: ',', offset: { x: -0.15, z: 0.3 }, on: ['plate'] },
+	/** A big shelf on the south wall by the bed, the night's plate and a candle on it, and a chair drawn up to it. */
+	'q': { kind: 'entity', def: 'wallShelf', over: ',', offset: { x: -0.15, z: 0.3 }, on: ['plate', 'candles'] },
 	'j': { kind: 'entity', def: 'chair', over: ',', yaw: 0, offset: { x: -0.15, z: 1.05 } },
-	'T': { kind: 'entity', def: 'wall_torch', over: ',' },
 	/** The woodpile against the cottage's east wall, where the spare key lies. */
 	'i': { kind: 'entity', def: 'woodpile', over: '.', offset: { x: 0, z: 0.4 } },
 	'k': { kind: 'entity', def: 'brass_key', over: '.' },

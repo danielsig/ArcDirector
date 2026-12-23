@@ -3,7 +3,7 @@ import type * as THREE from 'three';
 import type { ChunkLayer } from '../../render/build-chunk-mesh';
 import { bankUV, finishYMesh, makeYBuf, pushGround, type GroundAt, type YBuf } from '../../render/ground-mesh';
 import { SAND_TILE } from '../../render/nature';
-import { bareEarthMat, beachMat, meadowMat, sandMat } from '../../render/toon';
+import { beachMat, meadowMat, sandMat } from '../../render/toon';
 import { CELL_SIZE } from '../../world/constants';
 import type { DemoChunk } from '../../world/demo-chunk';
 import type { GlyphTerrain } from '../../world/GlyphTerrain';
@@ -80,9 +80,8 @@ function addGrassFloor(
 	const grass = makeYBuf();
 	const sand = makeYBuf();
 	const beach = makeYBuf();
-	const earth = makeYBuf();
-	/** What a lawn cell away from the water is drawn in: a beach's sand, bare earth, or grass. */
-	const floorOf = (def:TerrainDef):YBuf => (def === 'sand' ? beach : def === 'dirt' ? earth : grass);
+	/** What a lawn cell away from the water is drawn in: a beach's sand, else grass (a path's road is drawn over it). */
+	const floorOf = (def:TerrainDef):YBuf => (def === 'sand' ? beach : grass);
 	const defAt = (x:number, z:number):TerrainDef | undefined => terrain.tileNear(x, z)?.def;
 	const wet = (p:XZ):number => sandField(defAt, p.x, p.z);
 	const sandy = (p:XZ):number => sandField(defAt, p.x, p.z, isSandy);
@@ -155,9 +154,6 @@ function addGrassFloor(
 	if (beach.v > 0) {
 		group.add(finishYMesh(beach, beachMat(), true));
 	}
-	if (earth.v > 0) {
-		group.add(finishYMesh(earth, bareEarthMat(), true));
-	}
 	if (sand.v > 0) {
 		group.add(finishYMesh(sand, sandMat(), true));
 	}
@@ -189,7 +185,7 @@ export function clipToBox(pts:XZ[], x0:number, z0:number, x1:number, z1:number):
 	return [(p:XZ) => p.x - x0, (p:XZ) => x1 - p.x, (p:XZ) => p.z - z0, (p:XZ) => z1 - p.z].reduce(clipBy, pts);
 }
 
-/** The lawn, bare earth and the beaches, riverbank sand, and the bank running on into the water's cells. */
+/** The lawn and the beaches, riverbank sand, and the bank running on into the water's cells. */
 export const lawnLayer:ChunkLayer = ({ group, terrain, chunk, levels, nature }) => {
 	const grass = chunk.cellsWhere((tile) => isLawn(tile.def));
 	const water = chunk.cellsWhere((tile) => !!TERRAIN[tile.def].water);

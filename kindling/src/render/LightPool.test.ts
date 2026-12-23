@@ -36,6 +36,20 @@ describe('LightPool', () => {
 		assert.equal(pool.spares.length, 3);
 	});
 
+	it('gives no slot to a light whose reach does not touch the view, however near', () => {
+		const scene = new THREE.Scene();
+		const pool = new LightPool();
+		const behind = lamp(scene, -12);
+		const ahead = lamp(scene, 30, 1);
+		// Looking east from the focus: the lamp 12 m west, reaching 10 m, lies wholly behind.
+		const eye = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+		eye.lookAt(1, 0, 0);
+		eye.updateMatrixWorld();
+		const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse));
+		pool.update(scene, focus, 0, { slots: 1, shadows: 0, view });
+		assert.deepEqual([behind.visible, ahead.visible], [false, true]);
+	});
+
 	it('gives the slots to the nearest and brightest, and the rest wait for one to free up', () => {
 		const scene = new THREE.Scene();
 		const pool = new LightPool();

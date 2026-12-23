@@ -268,6 +268,28 @@ describe('DemoWorldbuilding', () => {
 		assert.ok(['water', 'bridge', PAVING.def].every((def) => defs.has(def)), [...defs].join(', '));
 	});
 
+	it('gives a river a current down its line, and leaves a lake still', () => {
+		const { world, craft } = meadow();
+		const plan = new LandPlan({ lines: LAND_LINES });
+		const [site] = plan.nearestSites([40, 40], 1);
+		const lake = plan.areaOf(plan.zone({ name: 'Mere', kind: 'lake', size: 'small', at: site!.id }));
+		const { west, east } = plan.getSite(site!.id).neighbors;
+		const [from, to] = [west, east].map((id) => plan.getSite(id).point);
+		plan.line({ kind: 'river', from: 'Spring', to: 'Sea', points: plan.pointsThrough([west, east]) });
+		const all = { min: [Math.min(from![0]!, lake.min[0]!), Math.min(from![1]!, to![1]!, lake.min[1]!)], max: [Math.max(to![0]!, lake.max[0]!), Math.max(from![1]!, to![1]!, lake.max[1]!)] };
+		assert.equal(craft.land(all, plan).ok, true);
+		// The meadow's own still river on row 8, and the land grown past it, are the map's, not the plan's.
+		const water = tilesIn(all).filter((at) => at.tz !== 8).map((at) => ({ at, tile: world.terrain.tileAt(at) })).filter(({ tile }) => tile?.def === 'water');
+		const [running, still] = [water.filter(({ tile }) => tile!.flow), water.filter(({ tile }) => !tile!.flow)];
+		assert.ok(running.length > 0 && still.length > 0, `${running.length} running, ${still.length} still`);
+		const down = { x: to![0]! - from![0]!, z: to![1]! - from![1]! };
+		for (const { at, tile } of running) {
+			const { x, z } = tile!.flow!;
+			assert.ok(Math.abs(Math.hypot(x, z) - 1) < 1e-9 && x * down.x + z * down.z > 0, `${at.tx}, ${at.tz} flows ${x}, ${z}`);
+		}
+		assert.ok(still.every(({ at }) => plan.at([at.tx + 0.5, at.tz + 0.5]).zone === 'Mere'), 'only the lake is still');
+	});
+
 	it('takes a road up a cliff by stairs, each from the road below', () => {
 		const { world, craft } = meadow();
 		const plan = new LandPlan({ lines: LAND_LINES, kinds: { hill: { elevation: 1 } } });
@@ -893,8 +915,8 @@ describe('DemoWorldbuilding', () => {
 		assert.match(await run('furnish(Barn)'), /^failed: Barn is no house or room/);
 		assert.equal(await run('spawn(Keep, as=Hold, from=Tower, toward=south, distance=34, part=outside)'), 'ok: made Hold');
 		assert.ok(terrain.chunks.some((c) => c.tiles.some((t) => t.wall?.look === 'stone')), 'a keep\'s walls are stone');
-		assert.match(await run('spawn(Keep, in=Hold, part=inside)'), /^ok: made Hold \(rooms HoldHall, HoldTower, HoldTower2 and HoldChapel\)$/);
-		assert.ok(doors('Hold') > 1 && craft.getGroundPlace('HoldChapel'));
+		assert.match(await run('spawn(Keep, in=Hold, part=inside)'), /^ok: made Hold \(rooms HoldHall, HoldThroneRoom, HoldBedroom, HoldArmory, HoldTower, HoldTower2, HoldTower3 and HoldTower4\)$/);
+		assert.ok(doors('Hold') > 1 && craft.getGroundPlace('HoldThroneRoom'));
 		assert.match(await run('spawn(Cottage, in=Hut, part=inside)'), /part=inside builds the rooms of a house built with part=outside/);
 	});
 

@@ -27,11 +27,11 @@ import { examineWorld, tagsOf } from '../director/perception';
 import { decodeGlyphChunk, type ChunkFile } from './decode-glyph-chunk';
 import { syncDressingColliders } from '../kit/props/dressing-colliders';
 import { planProps, TABLE_TOP, type DressingProp } from '../kit/props/dressing-plan';
-import { roadLines } from '../kit/houses/roads';
+import { planRoads } from '../kit/houses/roads';
 import { canStand, cellWays } from './path';
 import { spawnChunkEntities } from './spawn';
 import { Door, interactDoor, openDoorAhead } from '../kit/door/door';
-import { clearOfForearms, Furniture, syncFurniture } from '../kit/furniture/furniture';
+import { clearOfForearms, flamesAtOpenCorner, Furniture, syncFurniture } from '../kit/furniture/furniture';
 import { Campfire } from '../kit/campfire/campfire';
 import { chestHolding, takeFromChest } from '../kit/chests/chest';
 
@@ -102,6 +102,17 @@ test('what is set on a table where a sitter rests its forearms moves aside on th
 	const tankards:DressingProp = { ...candles, prop: 'tankards' };
 	assert.deepEqual(clearOfForearms([table, chair, tankards]), [table, chair], 'the tankards find no room beside the arms on so small a table');
 	assert.deepEqual(clearOfForearms([table, tankards]), [table, tankards], 'with no one to sit at it, nothing moves');
+});
+
+test('a lantern on a table goes to the corner away from the wall, on the sitter\'s side and off its forearms', () => {
+	// A chair south of the table, its sitter facing north over it, a wall a little west.
+	const table:DressingProp = { prop: 'table', x: 0, y: 0, z: 0, yaw: 0 };
+	const chair:DressingProp = { prop: 'chair', x: 0, y: 0, z: 0.63, yaw: Math.PI };
+	const lantern:DressingProp = { prop: 'lantern', x: -0.2, y: TABLE_TOP, z: -0.1, yaw: 0 };
+	const [, , moved] = flamesAtOpenCorner([table, chair, lantern], (x) => x < -0.8);
+	assert.ok(moved!.x > 0.2 && moved!.z > 0, `the lantern stands at the open end on the sitter's side: ${moved!.x}, ${moved!.z}`);
+	assert.deepEqual(clearOfForearms([table, chair, moved!])[2], moved, 'clear of the arms');
+	assert.deepEqual(flamesAtOpenCorner([table, { ...lantern, prop: 'hangingLantern' }], () => false)[1], { ...lantern, prop: 'hangingLantern' }, 'a lantern hung over it stays');
 });
 
 test('a route home goes through a door no lock holds, and the one heading in opens it', () => {
@@ -275,7 +286,7 @@ test('the forager starts on the T where the trail meets the road to the bridge, 
 	const terrain = glen().terrain;
 	const [tx, tz] = GLEN.characters.find((member) => member.id === 'Forager')!.body.cell;
 	const at = terrain.tileCenter({ tx, tz });
-	const lines = roadLines(terrain);
+	const { lines } = planRoads(terrain);
 	const meeting = lines.filter((l) => {
 		const dx = Math.max(Math.min(l.a.x, l.b.x) - at.x, 0, at.x - Math.max(l.a.x, l.b.x));
 		const dz = Math.max(Math.min(l.a.z, l.b.z) - at.z, 0, at.z - Math.max(l.a.z, l.b.z));
@@ -448,14 +459,15 @@ test('coming from either side, a body goes to that side of a bed with room on bo
 	assert.ok(approachSpot(bed, body(world, 'North', 18.5, 12.5))!.z < b.z, 'not the north side');
 });
 
-test('the Cottage has a shelf of five books, and taking one down leaves four', () => {
+test('the Cottage\'s shelves share out the books its door names, and taking one down leaves the rest', () => {
 	const world = glen();
+	const shelves = ['CottageBookshelf', 'CottageBookshelf2', 'CottageBookshelf3'].map((id) => world.findByID(id)!.getComponent(Container)!.contents.map((book) => book.name));
+	assert.deepEqual(shelves, [['Almanac', 'TollBook', 'KeepersLog', 'GlenLaws'], ['RiverTales', 'RiverChart', 'KnotBook', 'MushroomLore'], ['OldSongs', 'RiddleBook']]);
 	const shelf = world.findByID('CottageBookshelf')!;
 	const bag = shelf.getComponent(Container)!;
-	assert.deepEqual(bag.contents.map((book) => book.name), ['Almanac', 'RiverTales', 'TollBook', 'MushroomLore', 'OldSongs']);
 	const go = body(world, 'Keeper', shelf.transform.position.x, shelf.transform.position.z + 1);
 	assert.match(showNamingText(takeFromChest(go, chestHolding(shelf, 'Almanac')!)), /took Almanac/);
-	assert.equal(bag.contents.length, 4);
+	assert.equal(bag.contents.length, 3);
 	assert.ok(findCarried(go, (it) => it.defID === 'almanac'));
 });
 
