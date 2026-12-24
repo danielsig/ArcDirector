@@ -66,6 +66,8 @@ export interface ArcResult {
 	restsOn?:RestsOn;
 	/** It failed, and what the steps joined to it with `&&` made was taken back with it: those steps stand no more. */
 	isChainTakenBack?:boolean;
+	/** The arc arg it ran directly in, where that is not its program's own root (`loop.arc`, `go_to.while`, `group.arc`). */
+	inside?:ArgPath;
 }
 
 /** An {@link ArcResult} as a save keeps it. */
@@ -219,6 +221,11 @@ export function stepsBeyond(had:Arc, arc:Arc):Arc {
 		}
 		return at < 0;
 	});
+}
+
+/** Whether `step` is one of `arc`'s, or of an arc inside one of them, at any depth. */
+export function holdsStep(arc:Arc, step:Step):boolean {
+	return arc.some((one) => one === step || Object.values(one.args).some((value) => isArc(value) && holdsStep(value, step)));
 }
 
 /** `visit` each step of `arc` and of every arc inside it, with the registry that step's verb is read from. A group is visited too. */

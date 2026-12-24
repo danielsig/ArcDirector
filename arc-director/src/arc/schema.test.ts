@@ -10,21 +10,34 @@ function verbs():VerbRegistry {
 	return new VerbRegistry().addAll(STOCK_VERB_DEFS);
 }
 
+/** The branches of the step def `def` of `schema`, each verb's read through its own def. */
+function branchesOf(schema:JsonSchema, def:string):JsonSchema[] {
+	return schema.$defs![def].anyOf!.flatMap((one) => {
+		const own = one.$ref?.startsWith('#/$defs/verb_') ? schema.$defs![one.$ref.slice('#/$defs/'.length)] : one;
+		return own.anyOf ?? [own];
+	});
+}
+
 /** The branch for `verb` in the step def `def` of `schema`. */
 function branch(schema:JsonSchema, def:string, verb:string):JsonSchema {
-	return schema.$defs![def].anyOf!.find((step) => step.properties?.verb?.const === verb)!;
+	return branchesOf(schema, def).find((step) => step.properties?.verb?.const === verb)!;
+}
+
+/** The defs of `schema` but each verb's own. */
+function placeDefs(schema:JsonSchema):string[] {
+	return Object.keys(schema.$defs!).filter((def) => !def.startsWith('verb_'));
 }
 
 describe('replySchema constraints', () => {
 	it('gives only the stock law arc defs of its own', () => {
-		assert.deepEqual(Object.keys(replySchema(verbs()).$defs!), ['then', 'arc', 'arc_think', 'step', 'arc_in_law', 'arc_in_law_think', 'step_in_law']);
+		assert.deepEqual(placeDefs(replySchema(verbs())), ['then', 'arc', 'arc_think', 'step', 'arc_in_law', 'arc_in_law_think', 'step_in_law']);
 	});
 
 	it('writes bounds, whole numbers and names on the arg itself', () => {
 		const schema = replySchema(verbs().constrain('wait', 'seconds', { min: 1, max: 10, integer: true }).constrain('go_to', 'target', { names: ['Keep', 'Gate'] }));
 		assert.deepEqual(branch(schema, 'step', 'wait').properties!.seconds, { type: 'integer', minimum: 1, maximum: 10 });
 		assert.deepEqual(branch(schema, 'step', 'go_to').properties!.target, { type: 'string', enum: ['Keep', 'Gate'] });
-		assert.deepEqual(Object.keys(schema.$defs!), ['then', 'arc', 'arc_think', 'step', 'arc_in_law', 'arc_in_law_think', 'step_in_law']);
+		assert.deepEqual(placeDefs(schema), ['then', 'arc', 'arc_think', 'step', 'arc_in_law', 'arc_in_law_think', 'step_in_law']);
 	});
 
 	it('gives a narrowed arc defs of its own: its verbs, its most steps, and its args as written there', () => {
@@ -32,7 +45,7 @@ describe('replySchema constraints', () => {
 			.constrain('law', 'arc', { not: ['say', 'law'], maxSteps: 6 })
 			.constrain('wait', 'seconds', { max: 10 }, 'law.arc')
 			.constrain('wait', 'seconds', { min: 1 }, 'loop.arc'));
-		assert.deepEqual(Object.keys(schema.$defs!), ['then', 'arc', 'arc_think', 'step', 'arc_in_loop', 'arc_in_loop_think', 'step_in_loop', 'arc_in_law', 'arc_in_law_think', 'step_in_law']);
+		assert.deepEqual(placeDefs(schema), ['then', 'arc', 'arc_think', 'step', 'arc_in_loop', 'arc_in_loop_think', 'step_in_loop', 'arc_in_law', 'arc_in_law_think', 'step_in_law']);
 		assert.deepEqual(schema.$defs!.arc_in_law, { type: 'array', minItems: 1, maxItems: 6, items: { $ref: '#/$defs/step_in_law' } });
 		assert.equal(branch(schema, 'step_in_law', 'say'), undefined);
 		assert.equal(branch(schema, 'step_in_law', 'law'), undefined);
@@ -44,6 +57,24 @@ describe('replySchema constraints', () => {
 		assert.deepEqual(branch(schema, 'step_in_law', 'if').properties!.arc, { $ref: '#/$defs/arc_in_law_think' }, 'an if is where it stands, and may hold a think()');
 		assert.deepEqual(branch(schema, 'step_in_law', 'group').properties!.arc, { $ref: '#/$defs/arc_in_law' }, 'and a group too');
 		assert.deepEqual(branch(schema, 'step', 'when').properties!.arc, { $ref: '#/$defs/arc' });
+	});
+
+	it('writes each verb once, a def every place refers to, but an if and a verb narrowed there', () => {
+		const schema = replySchema(verbs().constrain('wait', 'seconds', { max: 10 }, 'law.arc'));
+		const verbOf = (def:string, verb:string):JsonSchema | undefined => schema.$defs![def].anyOf!.find((one) => one.$ref === `#/$defs/verb_${verb}` || one.properties?.verb?.const === verb);
+		assert.deepEqual(verbOf('step', 'say'), { $ref: '#/$defs/verb_say' });
+		assert.deepEqual(verbOf('step_in_law', 'say'), { $ref: '#/$defs/verb_say' });
+		assert.deepEqual(verbOf('step', 'wait'), { $ref: '#/$defs/verb_wait' });
+		assert.equal(verbOf('step_in_law', 'wait')!.properties!.verb.const, 'wait', 'narrowed in a law');
+		assert.equal(verbOf('step_in_law', 'if')!.properties!.verb.const, 'if', 'its arcs are where it stands');
+		assert.equal(schema.$defs!.verb_if, undefined);
+	});
+
+	it('gives a step\'s while the general arc wherever the step stands', () => {
+		const schema = replySchema(verbs().constrain('wait', 'seconds', { max: 10 }, 'law.arc'));
+		assert.deepEqual(branch(schema, 'step_in_law', 'wait').properties!.while, { $ref: '#/$defs/arc' });
+		assert.deepEqual(branch(schema, 'step_in_law', 'if').properties!.while, { $ref: '#/$defs/arc' });
+		assert.deepEqual(branch(schema, 'step_in_law', 'say').properties!.while, { $ref: '#/$defs/arc' });
 	});
 
 	it('lets think be a step only of the arcs explicitThinkAllowedInside lists', () => {
@@ -61,7 +92,7 @@ describe('replySchema constraints', () => {
 
 	it('lists only the allowed verbs of an arc, beside a group and a test', () => {
 		const schema = replySchema(verbs().constrain('loop', 'arc', { subverbs: ['go_to', 'wait'] }));
-		assert.deepEqual(schema.$defs!.step_in_loop.anyOf!.map((step) => step.properties!.verb.const), ['go_to', 'wait', 'group', 'test']);
+		assert.deepEqual(branchesOf(schema, 'step_in_loop').map((step) => step.properties!.verb.const), ['go_to', 'wait', 'group', 'test']);
 	});
 });
 
@@ -73,7 +104,7 @@ describe('replySchema blocks', () => {
 		assert.deepEqual(branch(schema, 'step', 'add_control').properties!.arc, { $ref: '#/$defs/arc_in_add_control' });
 		assert.deepEqual(verbsOf(schema, 'arc_in_add_control'), ['slider', 'button', 'label', 'law', 'section']);
 		assert.deepEqual(schema.$defs!.arc_in_add_control.items!.anyOf![1].properties!.arc, { $ref: '#/$defs/arc' }, 'a button runs any verb');
-		const root = schema.$defs!.step.anyOf!.map((step) => step.properties!.verb.const);
+		const root = branchesOf(schema, 'step').map((step) => step.properties!.verb.const);
 		assert.ok(['slider', 'button', 'label'].every((row) => !root.includes(row)));
 	});
 
@@ -97,7 +128,7 @@ describe('replySchema blocks', () => {
 			args: { type: { kind: 'string?', names: ['choices', 'int', 'text'] }, arc: { kind: 'arc', parts: { option: { args: { text: 'text' } }, number: { args: { min: 'number' } } } } },
 			whenArgIs: { type: { choices: { arc: { directSubverbs: ['option'] } }, int: { arc: { directSubverbs: ['number'] } } } },
 		}));
-		const asks = schema.$defs!.step.anyOf!.filter((step) => step.properties?.verb?.const === 'ask');
+		const asks = branchesOf(schema, 'step').filter((step) => step.properties?.verb?.const === 'ask');
 		assert.deepEqual(asks.map((step) => [step.properties!.type, step.properties!.arc, step.required]), [
 			[{ const: 'choices' }, { $ref: '#/$defs/arc_in_ask_type_choices' }, ['verb', 'type', 'arc']],
 			[{ const: 'int' }, { $ref: '#/$defs/arc_in_ask_type_int' }, ['verb', 'type', 'arc']],

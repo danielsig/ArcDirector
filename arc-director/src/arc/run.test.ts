@@ -140,6 +140,39 @@ describe('runArc', () => {
 	});
 });
 
+describe('failures told as they happen', () => {
+	/** Each failure of `text` its session is told, where `examine` fails: the step's verb, its target, and the arc it ran in. */
+	async function told(text:string):Promise<string[]> {
+		const heard:string[] = [];
+		const onStepFailed = (result:ArcResult, step:Step):void => {
+			heard.push([result.verb, step.args.target, result.inside].filter(Boolean).join(' '));
+		};
+		await runArc(parseArcText(text, new VerbRegistry().addAll(STOCK_VERB_DEFS)), async (step) => ({ status: step.verb === 'examine' ? 'failed' : 'ok', verb: step.verb, reason: 'no' }), { session: createArcSession({ onStepFailed }) });
+		return heard;
+	}
+
+	it('tells a failure in a group that goes on past it, with the arc it was in', async () => {
+		assert.deepEqual(await told('(examine(Well) ; go_to(Keep)) ; say("Done")'), ['examine Well group.arc']);
+	});
+
+	it('tells a failure that ends a group once, as the group\'s step', async () => {
+		assert.deepEqual(await told('(go_to(Keep) ; examine(Well)) ; say("Done")'), ['examine']);
+	});
+
+	it('tells a failure a block goes on past, a loop\'s each round', async () => {
+		assert.deepEqual(await told('loop(times=2, arc=examine(Well) ; go_to(Keep))'), ['examine Well loop.arc', 'examine Well loop.arc']);
+		assert.deepEqual(await told('if (go_to(Keep)) {\n\texamine(Well) ; go_to(Gate)\n}'), ['examine Well if.arc']);
+	});
+
+	it('tells a failure a step\'s while goes on past', async () => {
+		assert.deepEqual(await told('wait(seconds=1) while {\n\texamine(Well) ; say("Hm")\n}'), ['examine Well wait.while']);
+	});
+
+	it('tells none that || takes over', async () => {
+		assert.deepEqual(await told('(examine(Well) || go_to(Keep)) ; say("Done")'), []);
+	});
+});
+
 describe('groups, fail, loop, when(watch)', () => {
 	it('runs (A && B) || C and interpolates fail.reason', async () => {
 		const seen:string[] = [];

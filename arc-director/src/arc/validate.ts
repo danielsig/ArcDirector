@@ -94,9 +94,12 @@ function into(step:Step, spec:VerbSpec, key:string, at:Place):Place {
 	};
 }
 
-/** `add_control's block` for `add_control.arc`, `law's else` for any other arc arg. */
-function blockOf(path:ArgPath):string {
+/** `add_control's block` for `add_control.arc`, `law's else` for any other arc arg, `a group` for a group's. */
+export function blockOf(path:ArgPath):string {
 	const [verb, key] = path.split('.');
+	if (verb === GROUP_VERB) {
+		return 'a group';
+	}
 	return `${verb}'s ${key === 'arc' ? 'block' : key}`;
 }
 

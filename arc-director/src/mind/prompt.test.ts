@@ -337,6 +337,11 @@ describe('prompt split', () => {
 		assert.match(user, /Last verb result: go_to failed — no way to Angler: Bridge is raised\n {2}Bridge: BridgeKeeper lowers it\./);
 	});
 
+	it('says the arc a failure ran in, where that is not the program\'s root', () => {
+		const user = volatileBlock({ lastResult: { status: 'failed', verb: 'pick_up', reason: 'the Rope is nailed down', inside: 'loop.arc' } });
+		assert.match(user, /Last verb result: pick_up in loop's block failed — the Rope is nailed down/);
+	});
+
 	it('lists a one-shot think-about note', () => {
 		const user = volatileBlock({
 			senses: { environment: 'a hall' },

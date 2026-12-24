@@ -9,7 +9,7 @@ import { EFFECT_ITEM } from '../arc/validate.js';
 import { evaluate, textOf } from '../expr/eval.js';
 import { ABSENT, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
 import { fillTextHoles, needsFilling } from '../expr/holes.js';
-import { arcSteps, firstStep, insteadOf, isArc, resultFromJSON, resultToJSON, sameProgram, type Arc, type ArcResult, type ArcResultJSON, type Join, type Step } from '../arc/arc-types.js';
+import { arcSteps, firstStep, holdsStep, insteadOf, isArc, resultFromJSON, resultToJSON, sameProgram, type Arc, type ArcResult, type ArcResultJSON, type Join, type Step } from '../arc/arc-types.js';
 import { hand, internalsOf } from '../internals.js';
 import { cloneEntity, prevMeFromJSON } from '../expr/prev.js';
 import {
@@ -1081,7 +1081,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 	 */
 	private async runBeside(arc:Arc, from?:string):Promise<ArcResult> {
 		const onStepFailed = (failed:ArcResult, step:Step):void => {
-			if (this.isVoice && this.replyOf(step)) {
+			if (this.isVoice && holdsStep(this._reply?.steps ?? [], step)) {
 				internalsOf(this.mind!).stepFailed(failed, step);
 			}
 		};

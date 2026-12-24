@@ -177,13 +177,17 @@ function toolReply(name:string, parameters:JsonSchema):JsonSchema {
  * `$defs`, so any depth costs the same few kilobytes. `command` is a step of the reply's own root only, and of a program
  * another runner runs from its start (a button's block, `arc_program`), never of another nested arc, so a grammar cannot
  * write one inside a loop or a law. An arc arg that constraints narrow (`law.arc`) has defs of
- * its own (`arc_in_law`, `step_in_law`). A block with a direct list or parts of its own ({@link ArgConstraint.directSubverbs}) is a
+ * its own (`arc_in_law`, `step_in_law`). Each verb's steps are written once, a def of their own (`verb_say`) that every
+ * such step def refers to, but for an `if`, whose arcs are where it stands, and a verb narrowed there; a step's `while`
+ * is the general arc wherever the step stands, so it never makes a verb differ by place. A block with a direct list or parts of its own ({@link ArgConstraint.directSubverbs}) is a
  * place of its own, `arc_in_add_control`, holding only the verbs it lists, its parts' blocks named by their chain
  * (`arc_in_quest_all`) and a deciding arg's by its value (`arc_in_ask_type_choices`); below it the arcs are the general
  * ones. `think` is a step only of the arcs `explicitThinkAllowedInside` lists (`if.arc`): each has a def
  * of its own (`arc_think`, `arc_in_law_think`). It accepts all the validator does, and may accept more
- * (`depth`, `syntax`): a def per level of nesting would cost the steps' def again for each, so how deep an Arc nests
- * (`MAX_ARC_DEPTH`) is the validator's to check, and `replyBreakdown`'s to stop as it is written.
+ * (`depth`, `syntax`, and what a narrowed arc forbids in a block or `while` of its steps): a def per level of nesting,
+ * or per place below a narrowed arc, would cost every verb's steps again for each, so how deep an Arc nests
+ * (`MAX_ARC_DEPTH`) and what a narrowed arc's steps hold below it are the validator's to check, and how deep
+ * `replyBreakdown`'s to stop as it is written.
  */
 export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:JsonSchema } = {}, explicitThinkAllowedInside = DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, minChoices = DEFAULT_MIN_CHOICES):JsonSchema {
 	const command = catalog.list().find((spec) => spec.name === 'command');
@@ -244,11 +248,26 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 			isProgramHeld = true;
 			return ref('arc_program');
 		}
-		return spec.name === IF_VERB || key === WHILE_ARG ? arcRef(place.at, here) : blockRef(spec, key, told, place) ?? arcRef(here, here);
+		if (key === WHILE_ARG) {
+			return arcRef(undefined, here);
+		}
+		return spec.name === IF_VERB ? arcRef(place.at, here) : blockRef(spec, key, told, place) ?? arcRef(here, here);
+	};
+	// A verb's steps are the same wherever it stands, unless it is an `if` or narrows there: written once, as a def of their own.
+	const stepsOf = (spec:VerbSpec, at?:ArgPath):JsonSchema[] => {
+		if (spec.name === IF_VERB || (at && narrowsAt([spec], at))) {
+			return verbSteps(spec, { at, verbs: catalog, chain: spec.name }, arcOf, minChoices);
+		}
+		const name = `verb_${spec.name}`;
+		if (!defs[name]) {
+			const own = verbSteps(spec, { verbs: catalog, chain: spec.name }, arcOf, minChoices);
+			defs[name] = own.length === 1 ? own[0] : { anyOf: own };
+		}
+		return [ref(name)];
 	};
 	const stepAt = (at?:ArgPath, c:ArgConstraint = {}):JsonSchema => ({
 		anyOf: [
-			...catalog.list().filter((spec) => spec !== command && spec !== think && allows(spec, c)).flatMap((spec) => verbSteps(spec, { at, verbs: catalog, chain: spec.name }, arcOf, minChoices)),
+			...catalog.list().filter((spec) => spec !== command && spec !== think && allows(spec, c)).flatMap((spec) => stepsOf(spec, at)),
 			groupStep(arcRef(at)),
 			TEST_STEP,
 		],

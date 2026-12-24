@@ -3,6 +3,7 @@ import { Channel } from './Channel.js';
 import { uniq } from '../utils/collections.js';
 import { neverEnds } from './validate.js';
 import { choicesOf, withLoneWait } from './choose.js';
+import type { ArgPath } from './constraints.js';
 import { firstStep, groupArc, isArc, resultFromJSON, resultToJSON, type Arc, type ArcResult, type ArcResultJSON, type Join, type Step, type StepArg } from './arc-types.js';
 import { namedText, namingText, readTextWithIDs } from '../character/text-with-ids.js';
 import type { JsonValue } from '../json.js';
@@ -250,7 +251,9 @@ class ReactionFrame extends Frame {
 /**
  * An arc run step by step, each join read as in JavaScript ({@link nextStep}). Its result is the last step's. `fail` is
  * the latest failure in it, kept to its end; a step's `let` name holds its result in the program's names, for all of it. A root
- * whose `when`s can still fire parks: they outlive its body until the program is replaced.
+ * whose `when`s can still fire parks: they outlive its body until the program is replaced. A failed step no `||` takes
+ * over is told to the session (`onStepFailed`) where the program's own root goes on past it or ends on it, and where an
+ * arc inside it (`inside`, as `loop.arc`) goes on past it: one that ends that arc is the result of the step holding it.
  */
 class ChainFrame extends Frame {
 	private readonly _arc:Arc;
@@ -265,8 +268,11 @@ class ChainFrame extends Frame {
 	/** Wakes an async driver waiting at its open tail. */
 	private _grew:(()=>void) | undefined;
 
-	/** `open`: its steps are still being written (a reply streaming in): it waits at its end until `close`. */
-	constructor(m:ArcMachine, depth:number, arc:Arc, private _open = false) {
+	/**
+	 * `inside`: the arc arg of the step it runs for (`loop.arc`), none for a program's root or a reaction's. `open`: its
+	 * steps are still being written (a reply streaming in): it waits at its end until `close`.
+	 */
+	constructor(m:ArcMachine, depth:number, arc:Arc, private readonly _inside?:ArgPath, private _open = false) {
 		super(m, depth);
 		// As written when it starts: steps appended to it meanwhile run from its next time round.
 		this._arc = [...arc];
@@ -298,7 +304,7 @@ class ChainFrame extends Frame {
 	}
 
 	public static load(json:FrameJSON<'chain'>, m:ArcMachine, refs:Refs):ChainFrame {
-		const frame = new ChainFrame(m, json.depth, json.arc.map((path) => refs.step(path)), json.open);
+		const frame = new ChainFrame(m, json.depth, json.arc.map((path) => refs.step(path)), json.inside, json.open);
 		({ started: frame._started, i: frame._i } = json);
 		frame._result = resultFromJSON(json.result);
 		frame._pending = json.pending && resultFromJSON(json.pending);
@@ -309,7 +315,7 @@ class ChainFrame extends Frame {
 
 	public toJSON(refs:Refs):FrameJSON<'chain'> {
 		return {
-			kind: 'chain', ...this.head(), arc: this._arc.map((step) => refs.path(step)), open: this._open, started: this._started, i: this._i,
+			kind: 'chain', ...this.head(), arc: this._arc.map((step) => refs.path(step)), inside: this._inside, open: this._open, started: this._started, i: this._i,
 			result: resultToJSON(this._result), pending: this._pending && resultToJSON(this._pending),
 			handlers: this._handlers.map((handler) => refs.handlerAt(handler)), outerFail: failToJSON(this._outerFail),
 		};
@@ -347,8 +353,9 @@ class ChainFrame extends Frame {
 				}
 				const next = this.next();
 				const isCaught = next < this._arc.length && this._arc[next - 1].then === 'if_failed';
-				if (this._pending.status === 'failed' && !isCaught && this.depth === 0 && s.running.length === 0 && this._arc[this._i].verb !== TEST_VERB) {
-					s.onStepFailed?.(this._pending, this._arc[this._i]);
+				const isOwn = this.depth === 0 || (this._inside !== undefined && next < this._arc.length);
+				if (this._pending.status === 'failed' && !isCaught && isOwn && s.running.length === 0 && this._arc[this._i].verb !== TEST_VERB) {
+					s.onStepFailed?.(this._inside ? { ...this._pending, inside: this._inside } : this._pending, this._arc[this._i]);
 				}
 				this._i = next;
 				this._pending = undefined;
@@ -422,7 +429,7 @@ function bodyTurn(m:ArcMachine, depth:number, step:Step, race?:Race):{ push:Fram
 	m.session.onStepRun?.(step);
 	const inner = groupArc(step);
 	if (inner) {
-		return { push: new ChainFrame(m, depth + 1, inner) };
+		return { push: new ChainFrame(m, depth + 1, inner, `${step.verb}.arc`) };
 	}
 	if (step.verb === TEST_VERB || step.verb === 'when') {
 		return { done: step.verb === TEST_VERB ? runTest(step, m.session) : registerWhen(step, m.session) };
@@ -489,8 +496,8 @@ class ParallelFrame extends Frame {
 		if (!this._begun) {
 			this._begun = true;
 			this._above = s.running.length;
-			this._parts = partsOf(this._step.args[WHILE_ARG] as Arc).map((part) => {
-				const machine:ArcMachine = new ArcMachine(partSession(s), (step, signal) => this.run(machine, step, signal), this.m.program, (b) => (part.alone ? new ExecFrame(b, 1, part.alone, true) : new ChainFrame(b, 1, part.arc!)));
+			this._parts = partsOf(this._step).map((part) => {
+				const machine:ArcMachine = new ArcMachine(partSession(s), (step, signal) => this.run(machine, step, signal), this.m.program, (b) => (part.alone ? new ExecFrame(b, 1, part.alone, true) : new ChainFrame(b, 1, part.arc!, part.inside)));
 				return machine;
 			});
 			this.reenter();
@@ -572,15 +579,16 @@ class ParallelFrame extends Frame {
 }
 
 /**
- * The parts of a `while` arc, each run at once: the arc; or, where it is one step with a `while` of its own and no
- * `until` or `within` that would end that one alone, that step without it and its own parts. So `A while B while C`
- * runs A, B and C side by side.
+ * The parts of `step`'s `while` arc, each run at once: the arc, `inside` the `while` of the step that holds it; or,
+ * where it is one step with a `while` of its own and no `until` or `within` that would end that one alone, that step
+ * without it and its own parts. So `A while B while C` runs A, B and C side by side.
  */
-function partsOf(arc:Arc):{ alone?:Step; arc?:Arc }[] {
+function partsOf(step:Step):{ alone?:Step; arc?:Arc; inside?:ArgPath }[] {
+	const arc = step.args[WHILE_ARG] as Arc;
 	const [only] = arc;
 	return arc.length === 1 && isArc(only.args[WHILE_ARG]) && only.args.until === undefined && only.args.within === undefined
-		? [{ alone: only }, ...partsOf(only.args[WHILE_ARG])]
-		: [{ arc }];
+		? [{ alone: only }, ...partsOf(only)]
+		: [{ arc, inside: `${step.verb}.${WHILE_ARG}` }];
 }
 
 /**
@@ -601,6 +609,12 @@ function channelsOf(s:ArcSession, step:Step):string[] | undefined {
 /** The session B of `A while B` runs on: `s`'s world, clock, channels and names, shared with it. */
 function partSession(s:ArcSession):ArcSession {
 	const part = createArcSession({ verbs: s.verbs, catalog: s.catalog, now: s.now, watchedAt: s.watchedAt, nextTime: s.nextTime, pick: s.pick, onStepRun: s.onStepRun });
+	// A part's failure is its program's, unless a reaction runs over it.
+	part.onStepFailed = (result, step) => {
+		if (s.running.length === 0) {
+			s.onStepFailed?.(result, step);
+		}
+	};
 	part.bindings = s.bindings;
 	part.fail = s.fail;
 	part.holders = s.holders;
@@ -853,7 +867,7 @@ class IfFrame extends Frame {
 				return { done: { status: 'failed', verb: IF_VERB, reason: 'if needs cond and arc' } };
 			}
 			this._phase = 'cond';
-			return { push: new ChainFrame(this.m, this.depth + 1, cond) };
+			return { push: new ChainFrame(this.m, this.depth + 1, cond, `${IF_VERB}.cond`) };
 		}
 		if (this._phase !== 'cond') {
 			if (this._phase === 'else') {
@@ -866,7 +880,7 @@ class IfFrame extends Frame {
 		}
 		if (child!.status === 'ok') {
 			this._phase = 'branch';
-			return { push: new ChainFrame(this.m, this.depth + 1, arc as Arc) };
+			return { push: new ChainFrame(this.m, this.depth + 1, arc as Arc, `${IF_VERB}.arc`) };
 		}
 		if (!isArc(otherwise)) {
 			return { done: { status: 'ok', verb: IF_VERB } };
@@ -874,7 +888,7 @@ class IfFrame extends Frame {
 		this._phase = 'else';
 		this._outerFail = s.fail;
 		s.fail = { verb: child!.verb ?? '', reason: child!.reason ?? '' };
-		return { push: new ChainFrame(this.m, this.depth + 1, otherwise) };
+		return { push: new ChainFrame(this.m, this.depth + 1, otherwise, `${IF_VERB}.else`) };
 	}
 }
 
@@ -941,7 +955,7 @@ class ChooseFrame extends Frame {
 			return fail(`unknown choice '${name}'`);
 		}
 		this._name = name;
-		return { push: new ChainFrame(this.m, this.depth + 1, this._choices[name]) };
+		return { push: new ChainFrame(this.m, this.depth + 1, this._choices[name], `${CHOOSE_VERB}.arc`) };
 	}
 }
 
@@ -1028,7 +1042,7 @@ class LoopFrame extends Frame {
 		}
 		s.shields += Number(this._hold);
 		this._clock = s.now();
-		return { push: new ChainFrame(this.m, this.depth + 1, step.args.arc as Arc) };
+		return { push: new ChainFrame(this.m, this.depth + 1, step.args.arc as Arc, `${step.verb}.arc`) };
 	}
 
 	public override wrapUp(step:Step):void {
@@ -1170,7 +1184,7 @@ class RootFrame extends Frame {
 			if (this._as) {
 				startRunning(this.m.session, this._as);
 			}
-			return { push: new ChainFrame(this.m, 0, this.m.program.work, this._open) };
+			return { push: new ChainFrame(this.m, 0, this.m.program.work, undefined, this._open) };
 		}
 		if (this._as) {
 			stopRunning(this.m.session);
@@ -1384,7 +1398,7 @@ type FrameStates = {
 	root:{ as?:number; open:boolean; started:boolean };
 	/** `program`: a law's run has names of its own; those of the program it cut short are kept here. */
 	reaction:{ handler:number; program?:[string, ExprVal][] };
-	chain:{ arc:StepPath[]; open:boolean; started:boolean; i:number; result:ArcResultJSON; pending?:ArcResultJSON; handlers:number[]; outerFail?:FailJSON };
+	chain:{ arc:StepPath[]; inside?:ArgPath; open:boolean; started:boolean; i:number; result:ArcResultJSON; pending?:ArcResultJSON; handlers:number[]; outerFail?:FailJSON };
 	/** `parts`: each part's machine while it runs, a save of its own. */
 	parallel:{ step:StepPath; race?:number; begun:boolean; above:number; result?:ArcResultJSON; failed?:ArcResultJSON; parts:(ArcMachineJSON | null)[] };
 	exec:{ step:StepPath; alone:boolean; rounds:number; race?:number; above:number; running:boolean };

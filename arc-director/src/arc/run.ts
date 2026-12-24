@@ -143,7 +143,11 @@ export type ArcSession = {
 	onReactionEnd?:()=>void;
 	/** Called as each step of its arc runs, once its race and the reactions due let it: a control step (`if`, `loop`, a group) too, and only the branch taken. */
 	onStepRun?:(step:Step)=>void;
-	/** Called when a step of its program itself (none inside another, nor a reaction's) failed and no `||` takes over. A query that is false is no failure. */
+	/**
+	 * Called when a step of its program (not a reaction's) failed and no `||` takes over: at its root, or in an arc that
+	 * goes on past it (the result's `inside` names that arc). One that ends an inner arc is the failure of the step holding
+	 * it. A query that is false is no failure.
+	 */
 	onStepFailed?:(result:ArcResult, step:Step)=>void;
 	extraHandlers?:()=>ArcHandler[];
 	/** Body finished; its `when`s still poll until the program is replaced. */

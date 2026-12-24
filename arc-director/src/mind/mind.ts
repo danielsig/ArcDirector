@@ -31,9 +31,9 @@ import type { Goal, Watches } from '../character/character-types.js';
 import { Meet, type ArcRunner, type Holder } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import { lawGroup, type Law } from '../arc/laws.js';
-import { arcSteps, eachStep, insteadOf, isArc, stepsBeyond } from '../arc/arc-types.js';
+import { arcSteps, eachStep, holdsStep, insteadOf, isArc, stepsBeyond } from '../arc/arc-types.js';
 import { DEFAULT_MIN_CHOICES } from '../arc/choose.js';
-import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE } from '../arc/validate.js';
+import { blockOf, DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE } from '../arc/validate.js';
 import type { ArgPath } from '../arc/constraints.js';
 import type { MindQueue } from '../think/queue.js';
 import { FAILED_ARC_SCORE } from '../think/scheduler.js';
@@ -216,9 +216,13 @@ function shownSenses(sensed:{ readonly [name:string]:JsonValue | SenseReading })
 	return mapValues(sensed, (value) => (value instanceof SenseReading ? value.shown : value));
 }
 
-/** A result's reason named by its verb, so it reads on its own as a memory: `wander: saw Lantern`. None without a reason. */
+/**
+ * A result's reason named by its verb, and by the arc it ran in where that is not its program's root, so it reads on
+ * its own as a memory: `wander: saw Lantern`, `pick_up in loop's block: the Rope is nailed down`. None without a reason.
+ */
 function resultLine(result:ArcResult):TextWithIDs | undefined {
-	return result.reason ? joinTextWithIDs(result.verb ? `${result.verb}: ` : '', namedText(result.reason)) : undefined;
+	const where = result.inside ? ` in ${blockOf(result.inside)}` : '';
+	return result.reason ? joinTextWithIDs(result.verb ? `${result.verb}${where}: ` : '', namedText(result.reason)) : undefined;
 }
 
 /** How an arc ended, as the thought it wakes says why (`arc failed at go_to: Door is locked`): its first line, in ids. */
@@ -538,8 +542,8 @@ export type MindFields<TEntity> = {
 	/** Its voice's arc stopped or parked. */
 	arcEnded():void;
 	/**
-	 * A step its last reply wrote at the root failed, though the program went on: what it is told of that reply, unless
-	 * the thought writing that reply takes it back to repair.
+	 * A step its last reply wrote failed, at the root or in an arc that went on past it: what it is told of that reply,
+	 * unless the thought writing that reply takes it back to repair.
 	 */
 	stepFailed(result:ArcResult, step:Step):void;
 	/** How one of its own laws went, for its next prompt to pin. */
@@ -1810,13 +1814,7 @@ export class Mind<TEntity = unknown> {
 		let toolsLeft = offered.length > 0 ? this.setting('toolRounds') : 0;
 		let repairsLeft = this.setting('repairRetries');
 		this._takeFailure = (failure) => {
-			const root = fed.find((step) => {
-				let holds = false;
-				eachStep([step], verbs, (inner) => {
-					holds ||= inner === failure.step;
-				});
-				return holds;
-			});
+			const root = fed.find((step) => holdsStep([step], failure.step));
 			if (!root || repairsLeft <= 0 || this._deps.isFailureRepaired?.(failure) === false) {
 				return false;
 			}

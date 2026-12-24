@@ -4,6 +4,7 @@ import { parseArcText } from './arc-parse.js';
 import { formatArc, formatArcBlocks } from './arc-format.js';
 import { arcFromJSON, arcJSONBlocks, arcJSONText, arcSoFar, finishedSteps, finishedText, arcToJSON, parseArc, replyBreakdown } from './wire.js';
 import { DEFAULT_MIN_CHOICES } from './choose.js';
+import type { JsonSchema } from '../json.js';
 import { replySchema } from './schema.js';
 import { MAX_ARC_DEPTH } from './validate.js';
 import { VerbRegistry, STOCK_VERB_DEFS } from './stock-verbs.js';
@@ -93,7 +94,7 @@ describe('arcJSONBlocks', () => {
 	it('writes the args of a step in the order the schema takes them, however they were given', () => {
 		const all = verbs().add('build', { args: { what: 'string', name: 'string?', along: 'string[]?', width: 'number?' } });
 		const arc = parseArcText('build(Wall, width=3, along=[Gate, Keep], within=9, name=Rampart)', all);
-		const shown = replySchema(all).$defs!.step.anyOf!.find((step) => step.properties?.verb?.const === 'build')!.properties!;
+		const shown = replySchema(all).$defs!.verb_build.properties!;
 		const keys = Object.keys((JSON.parse(arcJSONBlocks(arc, all)) as { steps:object[] }).steps[0]);
 		assert.deepEqual(keys, Object.keys(shown).filter((key) => keys.includes(key)));
 	});
@@ -314,23 +315,28 @@ describe('exits on law and when', () => {
 });
 
 describe('replySchema', () => {
-	function schemaOf(registry:VerbRegistry):{ $defs:{ step:{ anyOf:{ properties:{ verb:{ const:string } } }[] } } } {
-		return replySchema(registry) as never;
+	/** The root step def's branches of `registry`'s reply schema, each verb's read through its own def. */
+	function rootSteps(registry:VerbRegistry):JsonSchema[] {
+		const { $defs } = replySchema(registry);
+		return $defs!.step.anyOf!.flatMap((one) => {
+			const own = one.$ref ? $defs![one.$ref.slice('#/$defs/'.length)] : one;
+			return own.anyOf ?? [own];
+		});
 	}
 
 	it('has one branch per verb of the catalog but think, plus the group and the test, whatever kit asks', () => {
 		const catalog = crowd();
 		const kit = catalog.view(['command', 'wait']);
-		const names = (registry:VerbRegistry):string[] => schemaOf(registry.nested()).$defs.step.anyOf.map((branch) => branch.properties.verb.const);
+		const names = (registry:VerbRegistry):string[] => rootSteps(registry.nested()).map((branch) => branch.properties!.verb.const as string);
 		assert.deepEqual(names(kit), [...catalog.list().map((spec) => spec.name).filter((name) => name !== 'command' && name !== 'think'), 'group', 'test']);
 		assert.equal(JSON.stringify(replySchema(kit.nested())), JSON.stringify(replySchema(catalog)));
 	});
 
 	it('takes times and until on law and when, as on loop', () => {
-		const branches = schemaOf(verbs()).$defs.step.anyOf;
+		const branches = rootSteps(verbs());
 		for (const verb of ['law', 'when', 'loop']) {
-			const { properties } = branches.find((branch) => branch.properties.verb.const === verb)! as unknown as { properties:{ [key:string]:unknown } };
-			assert.ok(properties.times && properties.until, verb);
+			const { properties } = branches.find((branch) => branch.properties!.verb.const === verb)!;
+			assert.ok(properties!.times && properties!.until, verb);
 		}
 	});
 
@@ -384,7 +390,7 @@ describe('replySchema', () => {
 		assert.deepEqual(Object.keys(schema.anyOf[0].properties), ['tool', 'query', 'k']);
 		assert.deepEqual(schema.anyOf[2].required, ['tool']);
 		assert.equal(schema.anyOf[0].additionalProperties, false);
-		assert.ok(JSON.stringify(schema).length < 22_000);
+		assert.ok(JSON.stringify(schema).length < 16_000);
 	});
 
 	it('refuses a tool with a parameter called tool', () => {
@@ -406,35 +412,32 @@ describe('replySchema', () => {
 	});
 
 	it('writes group and choose as steps of their own, with the nested arc by reference', () => {
-		const schema = replySchema(verbs()) as unknown as { $defs:{ step:{ anyOf:{ required:string[]; properties:{ [key:string]:{ $ref?:string; minItems?:number; items?:{ properties:{ [key:string]:unknown } }; const?:string } } }[] } } };
-		const group = schema.$defs.step.anyOf.at(-2);
+		const steps = rootSteps(verbs());
+		const group = steps.at(-2);
 		assert.deepEqual(group?.required, ['verb', 'arc']);
-		assert.equal(group?.properties.verb.const, 'group');
-		assert.equal(group?.properties.arc.$ref, '#/$defs/arc');
-		const choose = schema.$defs.step.anyOf.find((branch) => branch.properties.verb.const === 'choose');
+		assert.equal(group?.properties!.verb.const, 'group');
+		assert.equal(group?.properties!.arc.$ref, '#/$defs/arc');
+		const choose = steps.find((branch) => branch.properties!.verb.const === 'choose');
 		assert.deepEqual(choose?.required, ['verb', 'goal', 'choices']);
-		assert.equal(choose?.properties.choices.minItems, DEFAULT_MIN_CHOICES);
-		assert.deepEqual(choose?.properties.choices.items?.properties.arc, { $ref: '#/$defs/arc_think' }, 'a choice may hold a think()');
+		assert.equal(choose?.properties!.choices.minItems, DEFAULT_MIN_CHOICES);
+		assert.deepEqual(choose?.properties!.choices.items?.properties!.arc, { $ref: '#/$defs/arc_think' }, 'a choice may hold a think()');
 		assert.match(JSON.stringify(replySchema(verbs(), {}, undefined, 5)), /"choices":\{"type":"array","minItems":5/);
 	});
 
 	it('names each verb, its args in order and then last, and recurses through $defs', () => {
-		const schema = replySchema(verbs()) as unknown as {
-			required:string[];
-			properties:{ steps:{ $ref:string } };
-			$defs:{ arc:{ minItems:number }; step:{ anyOf:{ required:string[]; properties:{ [key:string]:unknown } }[] } };
-		};
+		const schema = replySchema(verbs());
 		assert.deepEqual(schema.required, ['steps']);
-		assert.equal(schema.properties.steps.$ref, '#/$defs/arc');
-		assert.equal(schema.$defs.arc.minItems, 1);
-		const use = schema.$defs.step.anyOf.find((branch) => (branch.properties.verb as { const:string }).const === 'use');
+		assert.equal(schema.properties!.steps.$ref, '#/$defs/arc');
+		assert.equal(schema.$defs!.arc.minItems, 1);
+		const steps = rootSteps(verbs());
+		const use = steps.find((branch) => branch.properties!.verb.const === 'use');
 		assert.deepEqual(Object.keys(use?.properties ?? {}), ['let', 'verb', 'item', 'target', 'until', 'within', 'while', 'then']);
 		assert.deepEqual(use?.required, ['verb', 'item']);
-		assert.deepEqual(use?.properties.while, { $ref: '#/$defs/arc' }, 'a while is an arc where its step is');
-		const loop = schema.$defs.step.anyOf.find((branch) => (branch.properties.verb as { const:string }).const === 'loop');
-		assert.deepEqual((loop?.properties.arc as { $ref:string }).$ref, '#/$defs/arc');
-		assert.deepEqual(loop?.properties.while, { $ref: '#/$defs/arc' }, 'a loop takes a while too');
-		assert.ok(JSON.stringify(schema).length < 22_000);
+		assert.deepEqual(use?.properties!.while, { $ref: '#/$defs/arc' }, 'a while is an arc');
+		const loop = steps.find((branch) => branch.properties!.verb.const === 'loop');
+		assert.deepEqual(loop?.properties!.arc.$ref, '#/$defs/arc');
+		assert.deepEqual(loop?.properties!.while, { $ref: '#/$defs/arc' }, 'a loop takes a while too');
+		assert.ok(JSON.stringify(schema).length < 16_000);
 	});
 });
 

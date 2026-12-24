@@ -2756,9 +2756,8 @@ describe('Agent', () => {
 		assert.deepEqual(agent.mind!.events().filter((event) => event.kind === 'arc_result').map((event) => event.text), ['give: you have no Lamp', 'pick_up: the Lamp is nailed down']);
 	});
 
-	/** A guard whose every step of `items` picked up in turn, joined by `;`, fails, after its one thought. */
-	async function failingPickUps(items:readonly string[]):Promise<string[]> {
-		const steps = items.map((item) => ({ verb: 'pick_up', item, then: 'always' }));
+	/** A guard whose every pick_up fails, its reply `steps` (each of `items` picked up in turn, joined by `;`), after its one thought: `items[0]` is what it is told of the reply. */
+	async function failingPickUps(items:readonly string[], steps:object[] = items.map((item) => ({ verb: 'pick_up', item, then: 'always' }))):Promise<string[]> {
 		const agent = soloCharacter<Body>({
 			id: 'Guard',
 			identity: { role: 'guard' },
@@ -2782,6 +2781,15 @@ describe('Agent', () => {
 			'pick_up: the Rope is nailed down',
 			'pick_up: the Key is nailed down',
 			'pick_up: the Lamp is nailed down',
+		]);
+	});
+
+	it('is told a failure in a group that goes on past it, with where it was', async () => {
+		const pickUp = (item:string, then?:string):object => ({ verb: 'pick_up', item, ...then ? { then } : {} });
+		assert.deepEqual(await failingPickUps(['Lamp'], [{ verb: 'group', arc: [pickUp('Lamp', 'always'), pickUp('Rope')], then: 'always' }, pickUp('Key')]), [
+			'pick_up: the Rope is nailed down',
+			'pick_up: the Key is nailed down',
+			'pick_up in a group: the Lamp is nailed down',
 		]);
 	});
 

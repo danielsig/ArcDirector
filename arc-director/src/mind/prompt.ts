@@ -4,7 +4,7 @@ import { parseArcText } from '../arc/arc-parse.js';
 import { formatArcBlocks } from '../arc/arc-format.js';
 import { arcJSONBlocks } from '../arc/wire.js';
 import { DEFAULT_MIN_CHOICES } from '../arc/choose.js';
-import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, placesHelp } from '../arc/validate.js';
+import { blockOf, DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, placesHelp } from '../arc/validate.js';
 import type { ArgPath } from '../arc/constraints.js';
 
 const STOCK_ARC_VERBS_SET = new Set<string>(STOCK_ARC_VERBS);
@@ -692,7 +692,8 @@ export function volatileBlock(opts:{
 			.filter((line) => line.trim() !== '')
 			.map((line) => `\n  ${line.trim()}`)
 			.join('');
-		parts.push(`${LAST_RESULT_HEAD} ${r.verb ?? 'verb'} ${r.status}${reason}${articles}`);
+		const where = r.inside ? ` in ${blockOf(r.inside)}` : '';
+		parts.push(`${LAST_RESULT_HEAD} ${r.verb ?? 'verb'}${where} ${r.status}${reason}${articles}`);
 	}
 	if (opts.thinkAbout) {
 		parts.push(`You asked to think about: ${opts.thinkAbout}`);

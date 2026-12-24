@@ -150,6 +150,775 @@ responseFormat: {
 					"$ref": "#/$defs/step"
 				}
 			},
+			"verb_fire": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"target"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "fire"
+					},
+					"target": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_go_to": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"target"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "go_to"
+					},
+					"target": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_follow": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"target"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "follow"
+					},
+					"target": {
+						"type": "string"
+					},
+					"distance": {
+						"type": "number"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"unbreakable": {
+						"type": "string"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_flee": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"from"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "flee"
+					},
+					"from": {
+						"type": "string"
+					},
+					"distance": {
+						"type": "number"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_wander": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "wander"
+					},
+					"until": {
+						"type": "string"
+					},
+					"seconds": {
+						"type": "number"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_use": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"item"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "use"
+					},
+					"item": {
+						"type": "string"
+					},
+					"target": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_pick_up": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"item"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "pick_up"
+					},
+					"item": {
+						"type": "string"
+					},
+					"from": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_drop": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"item"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "drop"
+					},
+					"item": {
+						"type": "string"
+					},
+					"to": {
+						"type": "string"
+					},
+					"quantity": {
+						"type": "number"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_give": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"item",
+					"to"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "give"
+					},
+					"item": {
+						"type": "string"
+					},
+					"to": {
+						"type": "string"
+					},
+					"quantity": {
+						"type": "number"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_examine": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"target"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "examine"
+					},
+					"target": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_say": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"text"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "say"
+					},
+					"text": {
+						"type": "string"
+					},
+					"to": {
+						"type": "string"
+					},
+					"as": {
+						"type": "string",
+						"enum": [
+							"whisper",
+							"sing",
+							"laugh",
+							"sob",
+							"sigh",
+							"scream",
+							"shout"
+						]
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_wait": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "wait"
+					},
+					"seconds": {
+						"type": "number",
+						"minimum": 0
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_pass": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "pass"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_instead": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"arc"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "instead"
+					},
+					"arc": {
+						"$ref": "#/$defs/arc"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_remember": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"content"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "remember"
+					},
+					"content": {
+						"type": "string"
+					},
+					"tags": {
+						"type": "array",
+						"minItems": 1,
+						"items": {
+							"type": "string"
+						}
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_set_goal": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"goal"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "set_goal"
+					},
+					"goal": {
+						"type": "string"
+					},
+					"priority": {
+						"type": "number"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_drop_goal": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "drop_goal"
+					},
+					"goal": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_finish_goal": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "finish_goal"
+					},
+					"goal": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_set_identity": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "set_identity"
+					},
+					"role": {
+						"type": "string"
+					},
+					"traits": {
+						"type": "array",
+						"minItems": 1,
+						"items": {
+							"type": "string"
+						}
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_watch": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"name",
+					"expr"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "watch"
+					},
+					"name": {
+						"type": "string"
+					},
+					"expr": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_unwatch": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"name"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "unwatch"
+					},
+					"name": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_focus": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"expr"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "focus"
+					},
+					"expr": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_unfocus": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"expr"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "unfocus"
+					},
+					"expr": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
 			"arc_think": {
 				"type": "array",
 				"minItems": 1,
@@ -191,776 +960,561 @@ responseFormat: {
 					]
 				}
 			},
+			"verb_when": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"watch",
+					"arc"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "when"
+					},
+					"watch": {
+						"type": "string"
+					},
+					"arc": {
+						"$ref": "#/$defs/arc"
+					},
+					"times": {
+						"type": "number"
+					},
+					"until": {
+						"type": "string"
+					},
+					"rearm": {
+						"type": "number"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_loop": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"arc"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "loop"
+					},
+					"arc": {
+						"$ref": "#/$defs/arc"
+					},
+					"through": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"times": {
+						"type": "number"
+					},
+					"unbreakable": {
+						"anyOf": [
+							{
+								"const": true
+							},
+							{
+								"type": "integer",
+								"minimum": 0
+							},
+							{
+								"type": "string"
+							}
+						]
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_law": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"watch",
+					"arc"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "law"
+					},
+					"who": {
+						"type": "string"
+					},
+					"watch": {
+						"type": "string"
+					},
+					"arc": {
+						"$ref": "#/$defs/arc_in_law"
+					},
+					"name": {
+						"type": "string"
+					},
+					"times": {
+						"type": "number"
+					},
+					"until": {
+						"type": "string"
+					},
+					"rearm": {
+						"type": "number"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_unlaw": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"name"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "unlaw"
+					},
+					"name": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_choose": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"goal",
+					"choices"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "choose"
+					},
+					"goal": {
+						"type": "string"
+					},
+					"choices": {
+						"type": "array",
+						"minItems": 3,
+						"items": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"name",
+								"arc"
+							],
+							"properties": {
+								"name": {
+									"type": "string"
+								},
+								"arc": {
+									"$ref": "#/$defs/arc_think"
+								}
+							}
+						}
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_offer": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "offer"
+					},
+					"to": {
+						"type": "string"
+					},
+					"give": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "number"
+						}
+					},
+					"get": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "number"
+						}
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_enter": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"target"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "enter"
+					},
+					"target": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_leave": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "leave"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_tag": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"who",
+					"name"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "tag"
+					},
+					"who": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_untag": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb",
+					"who",
+					"name"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "untag"
+					},
+					"who": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_spread": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "spread"
+					},
+					"around": {
+						"type": "string"
+					},
+					"paces": {
+						"type": "number"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_circle": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "circle"
+					},
+					"around": {
+						"type": "string"
+					},
+					"paces": {
+						"type": "number"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
+			"verb_hold_line": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"verb"
+				],
+				"properties": {
+					"let": {
+						"type": "string"
+					},
+					"verb": {
+						"const": "hold_line"
+					},
+					"at": {
+						"type": "string"
+					},
+					"facing": {
+						"type": "string"
+					},
+					"paces": {
+						"type": "number"
+					},
+					"until": {
+						"type": "string"
+					},
+					"within": {
+						"type": "number"
+					},
+					"while": {
+						"$ref": "#/$defs/arc"
+					},
+					"then": {
+						"$ref": "#/$defs/then"
+					}
+				}
+			},
 			"step": {
 				"anyOf": [
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"target"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "fire"
-							},
-							"target": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_fire"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"target"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "go_to"
-							},
-							"target": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_go_to"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"target"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "follow"
-							},
-							"target": {
-								"type": "string"
-							},
-							"distance": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"unbreakable": {
-								"type": "string"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_follow"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"from"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "flee"
-							},
-							"from": {
-								"type": "string"
-							},
-							"distance": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_flee"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "wander"
-							},
-							"until": {
-								"type": "string"
-							},
-							"seconds": {
-								"type": "number"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_wander"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"item"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "use"
-							},
-							"item": {
-								"type": "string"
-							},
-							"target": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_use"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"item"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "pick_up"
-							},
-							"item": {
-								"type": "string"
-							},
-							"from": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_pick_up"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"item"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "drop"
-							},
-							"item": {
-								"type": "string"
-							},
-							"to": {
-								"type": "string"
-							},
-							"quantity": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_drop"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"item",
-							"to"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "give"
-							},
-							"item": {
-								"type": "string"
-							},
-							"to": {
-								"type": "string"
-							},
-							"quantity": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_give"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"target"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "examine"
-							},
-							"target": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_examine"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"text"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "say"
-							},
-							"text": {
-								"type": "string"
-							},
-							"to": {
-								"type": "string"
-							},
-							"as": {
-								"type": "string",
-								"enum": [
-									"whisper",
-									"sing",
-									"laugh",
-									"sob",
-									"sigh",
-									"scream",
-									"shout"
-								]
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_say"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "wait"
-							},
-							"seconds": {
-								"type": "number",
-								"minimum": 0
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_wait"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "pass"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_pass"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"arc"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "instead"
-							},
-							"arc": {
-								"$ref": "#/$defs/arc"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_instead"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"content"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "remember"
-							},
-							"content": {
-								"type": "string"
-							},
-							"tags": {
-								"type": "array",
-								"minItems": 1,
-								"items": {
-									"type": "string"
-								}
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_remember"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"goal"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "set_goal"
-							},
-							"goal": {
-								"type": "string"
-							},
-							"priority": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_set_goal"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "drop_goal"
-							},
-							"goal": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_drop_goal"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "finish_goal"
-							},
-							"goal": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_finish_goal"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "set_identity"
-							},
-							"role": {
-								"type": "string"
-							},
-							"traits": {
-								"type": "array",
-								"minItems": 1,
-								"items": {
-									"type": "string"
-								}
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_set_identity"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"name",
-							"expr"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "watch"
-							},
-							"name": {
-								"type": "string"
-							},
-							"expr": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_watch"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"name"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "unwatch"
-							},
-							"name": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_unwatch"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"expr"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "focus"
-							},
-							"expr": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_focus"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"expr"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "unfocus"
-							},
-							"expr": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_unfocus"
 					},
 					{
 						"type": "object",
@@ -1001,489 +1555,43 @@ responseFormat: {
 						}
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"watch",
-							"arc"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "when"
-							},
-							"watch": {
-								"type": "string"
-							},
-							"arc": {
-								"$ref": "#/$defs/arc"
-							},
-							"times": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"rearm": {
-								"type": "number"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_when"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"arc"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "loop"
-							},
-							"arc": {
-								"$ref": "#/$defs/arc"
-							},
-							"through": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"times": {
-								"type": "number"
-							},
-							"unbreakable": {
-								"anyOf": [
-									{
-										"const": true
-									},
-									{
-										"type": "integer",
-										"minimum": 0
-									},
-									{
-										"type": "string"
-									}
-								]
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_loop"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"watch",
-							"arc"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "law"
-							},
-							"who": {
-								"type": "string"
-							},
-							"watch": {
-								"type": "string"
-							},
-							"arc": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"name": {
-								"type": "string"
-							},
-							"times": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"rearm": {
-								"type": "number"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_law"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"name"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "unlaw"
-							},
-							"name": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_unlaw"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"goal",
-							"choices"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "choose"
-							},
-							"goal": {
-								"type": "string"
-							},
-							"choices": {
-								"type": "array",
-								"minItems": 3,
-								"items": {
-									"type": "object",
-									"additionalProperties": false,
-									"required": [
-										"name",
-										"arc"
-									],
-									"properties": {
-										"name": {
-											"type": "string"
-										},
-										"arc": {
-											"$ref": "#/$defs/arc_think"
-										}
-									}
-								}
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_choose"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "offer"
-							},
-							"to": {
-								"type": "string"
-							},
-							"give": {
-								"type": "object",
-								"additionalProperties": {
-									"type": "number"
-								}
-							},
-							"get": {
-								"type": "object",
-								"additionalProperties": {
-									"type": "number"
-								}
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_offer"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"target"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "enter"
-							},
-							"target": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_enter"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "leave"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_leave"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"who",
-							"name"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "tag"
-							},
-							"who": {
-								"type": "string"
-							},
-							"name": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_tag"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"who",
-							"name"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "untag"
-							},
-							"who": {
-								"type": "string"
-							},
-							"name": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_untag"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "spread"
-							},
-							"around": {
-								"type": "string"
-							},
-							"paces": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_spread"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "circle"
-							},
-							"around": {
-								"type": "string"
-							},
-							"paces": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_circle"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "hold_line"
-							},
-							"at": {
-								"type": "string"
-							},
-							"facing": {
-								"type": "string"
-							},
-							"paces": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_hold_line"
 					},
 					{
 						"type": "object",
@@ -1569,7 +1677,7 @@ responseFormat: {
 									"type": "number"
 								},
 								"while": {
-									"$ref": "#/$defs/arc_in_law"
+									"$ref": "#/$defs/arc"
 								},
 								"then": {
 									"$ref": "#/$defs/then"
@@ -1582,773 +1690,73 @@ responseFormat: {
 			"step_in_law": {
 				"anyOf": [
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"target"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "fire"
-							},
-							"target": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_fire"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"target"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "go_to"
-							},
-							"target": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_go_to"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"target"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "follow"
-							},
-							"target": {
-								"type": "string"
-							},
-							"distance": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"unbreakable": {
-								"type": "string"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_follow"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"from"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "flee"
-							},
-							"from": {
-								"type": "string"
-							},
-							"distance": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_flee"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "wander"
-							},
-							"until": {
-								"type": "string"
-							},
-							"seconds": {
-								"type": "number"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_wander"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"item"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "use"
-							},
-							"item": {
-								"type": "string"
-							},
-							"target": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_use"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"item"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "pick_up"
-							},
-							"item": {
-								"type": "string"
-							},
-							"from": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_pick_up"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"item"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "drop"
-							},
-							"item": {
-								"type": "string"
-							},
-							"to": {
-								"type": "string"
-							},
-							"quantity": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_drop"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"item",
-							"to"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "give"
-							},
-							"item": {
-								"type": "string"
-							},
-							"to": {
-								"type": "string"
-							},
-							"quantity": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_give"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"target"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "examine"
-							},
-							"target": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_examine"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"text"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "say"
-							},
-							"text": {
-								"type": "string"
-							},
-							"to": {
-								"type": "string"
-							},
-							"as": {
-								"type": "string",
-								"enum": [
-									"whisper",
-									"sing",
-									"laugh",
-									"sob",
-									"sigh",
-									"scream",
-									"shout"
-								]
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_say"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "wait"
-							},
-							"seconds": {
-								"type": "number",
-								"minimum": 0
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_wait"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "pass"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_pass"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"arc"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "instead"
-							},
-							"arc": {
-								"$ref": "#/$defs/arc"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_instead"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"content"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "remember"
-							},
-							"content": {
-								"type": "string"
-							},
-							"tags": {
-								"type": "array",
-								"minItems": 1,
-								"items": {
-									"type": "string"
-								}
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_remember"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"goal"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "set_goal"
-							},
-							"goal": {
-								"type": "string"
-							},
-							"priority": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_set_goal"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "drop_goal"
-							},
-							"goal": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_drop_goal"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "finish_goal"
-							},
-							"goal": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_finish_goal"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "set_identity"
-							},
-							"role": {
-								"type": "string"
-							},
-							"traits": {
-								"type": "array",
-								"minItems": 1,
-								"items": {
-									"type": "string"
-								}
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_set_identity"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"name",
-							"expr"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "watch"
-							},
-							"name": {
-								"type": "string"
-							},
-							"expr": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_watch"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"name"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "unwatch"
-							},
-							"name": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_unwatch"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"expr"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "focus"
-							},
-							"expr": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_focus"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"expr"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "unfocus"
-							},
-							"expr": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_unfocus"
 					},
 					{
 						"type": "object",
@@ -2381,450 +1789,48 @@ responseFormat: {
 								"type": "number"
 							},
 							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
-					},
-					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"watch",
-							"arc"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "when"
-							},
-							"watch": {
-								"type": "string"
-							},
-							"arc": {
 								"$ref": "#/$defs/arc"
 							},
-							"times": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"rearm": {
-								"type": "number"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
 							"then": {
 								"$ref": "#/$defs/then"
 							}
 						}
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"arc"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "loop"
-							},
-							"arc": {
-								"$ref": "#/$defs/arc"
-							},
-							"through": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"times": {
-								"type": "number"
-							},
-							"unbreakable": {
-								"anyOf": [
-									{
-										"const": true
-									},
-									{
-										"type": "integer",
-										"minimum": 0
-									},
-									{
-										"type": "string"
-									}
-								]
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_when"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"name"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "unlaw"
-							},
-							"name": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_loop"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"goal",
-							"choices"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "choose"
-							},
-							"goal": {
-								"type": "string"
-							},
-							"choices": {
-								"type": "array",
-								"minItems": 3,
-								"items": {
-									"type": "object",
-									"additionalProperties": false,
-									"required": [
-										"name",
-										"arc"
-									],
-									"properties": {
-										"name": {
-											"type": "string"
-										},
-										"arc": {
-											"$ref": "#/$defs/arc_think"
-										}
-									}
-								}
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_unlaw"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "offer"
-							},
-							"to": {
-								"type": "string"
-							},
-							"give": {
-								"type": "object",
-								"additionalProperties": {
-									"type": "number"
-								}
-							},
-							"get": {
-								"type": "object",
-								"additionalProperties": {
-									"type": "number"
-								}
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_choose"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"target"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "enter"
-							},
-							"target": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_offer"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "leave"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_enter"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"who",
-							"name"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "tag"
-							},
-							"who": {
-								"type": "string"
-							},
-							"name": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_leave"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb",
-							"who",
-							"name"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "untag"
-							},
-							"who": {
-								"type": "string"
-							},
-							"name": {
-								"type": "string"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_tag"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "spread"
-							},
-							"around": {
-								"type": "string"
-							},
-							"paces": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_untag"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "circle"
-							},
-							"around": {
-								"type": "string"
-							},
-							"paces": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_spread"
 					},
 					{
-						"type": "object",
-						"additionalProperties": false,
-						"required": [
-							"verb"
-						],
-						"properties": {
-							"let": {
-								"type": "string"
-							},
-							"verb": {
-								"const": "hold_line"
-							},
-							"at": {
-								"type": "string"
-							},
-							"facing": {
-								"type": "string"
-							},
-							"paces": {
-								"type": "number"
-							},
-							"until": {
-								"type": "string"
-							},
-							"within": {
-								"type": "number"
-							},
-							"while": {
-								"$ref": "#/$defs/arc_in_law"
-							},
-							"then": {
-								"$ref": "#/$defs/then"
-							}
-						}
+						"$ref": "#/$defs/verb_circle"
+					},
+					{
+						"$ref": "#/$defs/verb_hold_line"
 					},
 					{
 						"type": "object",
