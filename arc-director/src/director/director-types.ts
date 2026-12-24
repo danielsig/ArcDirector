@@ -307,6 +307,11 @@ export type DirectorLog = {
 	image?:string;
 	/** A failure the host should surface (inference threw, model failed to load). Not an abort. */
 	error?:boolean;
+	/**
+	 * A System One's question and answer in full (`choose`): many a second in a fight, so a host may keep them out of a
+	 * short log. The decision they came to is a short row of its own.
+	 */
+	isQuestion?:boolean;
 	/** The response format a prompt asked for, whole (`message` names it only): what a stored log needs to replay the request. */
 	schema?:{ [key:string]:unknown };
 };

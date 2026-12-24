@@ -421,7 +421,8 @@ describe('replySchema', () => {
 		assert.deepEqual(choose?.required, ['verb', 'goal', 'choices']);
 		assert.equal(choose?.properties!.choices.minItems, DEFAULT_MIN_CHOICES);
 		assert.deepEqual(choose?.properties!.choices.items?.properties!.arc, { $ref: '#/$defs/arc_think' }, 'a choice may hold a think()');
-		assert.match(JSON.stringify(replySchema(verbs(), {}, undefined, 5)), /"choices":\{"type":"array","minItems":5/);
+		assert.match(JSON.stringify(replySchema(verbs(), {}, undefined, { min: 5 })), /"choices":\{"type":"array","minItems":5/);
+		assert.match(JSON.stringify(replySchema(verbs(), {}, undefined, { min: 3, max: 8 })), /"choices":\{"type":"array","minItems":3,"maxItems":8/, 'no more than its System One is shown at once');
 	});
 
 	it('names each verb, its args in order and then last, and recurses through $defs', () => {

@@ -103,7 +103,7 @@ describe('prompt split', () => {
 		assert.match(system, /❌ = you/);
 		assert.equal(system.includes('Goals (highest first)'), false);
 		assert.equal(system.includes('Pinned memories'), false);
-		assert.ok(system.length < 7160, `standing prefix ${system.length} chars`);
+		assert.ok(system.length < 7330, `standing prefix ${system.length} chars`);
 		const wanderJson = system.match(/\{"steps":\[\{"verb":"wander","until":"[^"]*"\}\]\}/);
 		assert.ok(wanderJson);
 		assert.equal(parseArc(wanderJson[0], verbs)[0].verb, 'wander');
@@ -414,7 +414,7 @@ describe('prompt split', () => {
 		assert.equal(system.includes('There is no Forest'), false);
 		assert.equal(system.includes('Being surrounded'), false);
 		assert.equal(system.includes('filter("Tree"), never filter("trees")'), false);
-		assert.ok(system.length < 6790, `standing prefix ${system.length} chars`);
+		assert.ok(system.length < 6960, `standing prefix ${system.length} chars`);
 		const knowledgeOnly = stablePrefix('Guard', identity, verbs, { canRecallKnowledge: true });
 		assert.equal(knowledgeOnly.match(/A spoken place that is not a Capitalized or \*starred\* name/g)?.length, 1, 'the place rule once, in the arc rules');
 		assert.match(knowledgeOnly, /Look it up once; if recall finds nothing, ask someone who might know./);

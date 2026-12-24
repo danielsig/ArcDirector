@@ -18,7 +18,7 @@ import { Gamemaster } from '../character/Gamemaster.js';
 import { Collective } from '../collective/Collective.js';
 import { namingText, parseTextWithIDs, showNamingText, type NamingText } from '../character/text-with-ids.js';
 import { evaluateWho, idsInVal, noUnitReason } from '../collective/who.js';
-import { catalogEntities, evaluate, sentenceWords } from '../expr/eval.js';
+import { catalogEntities, evaluate, listingAll, nearestIn, sentenceWords } from '../expr/eval.js';
 import { ABSENT, SampleCache, ScoldReason, type Catalog, type ExprEntity, type ExprVal } from '../expr/expr-types.js';
 import { lambdaParams, lex } from '../expr/lex.js';
 import { internalsOf } from '../internals.js';
@@ -84,10 +84,12 @@ function replyTargets(raw:unknown):string[] {
 	return (Array.isArray(raw) ? raw : [raw]).filter((id):id is string => typeof id === 'string' && id.trim() !== '');
 }
 
-/** What an `id` expression picked: an entity, or the first entity of a list. */
-function pickedEntity(value:ExprVal):ExprEntity | undefined {
-	const first = value.kind === 'list' ? value.value.find((v) => v.kind === 'entity') : value;
-	return first?.kind === 'entity' ? first.value : undefined;
+/** What an `id` expression picked: an entity, or the nearest entity of a list, the one `choose` would have shown. */
+function pickedEntity(value:ExprVal, catalog:Catalog):ExprEntity | undefined {
+	if (value.kind === 'entity') {
+		return value.value;
+	}
+	return value.kind === 'list' ? nearestIn(value.value.flatMap((v) => (v.kind === 'entity' ? [v.value] : [])), catalog) : undefined;
 }
 
 /**
@@ -365,8 +367,8 @@ export class Dispatcher<TEntity> {
 				if (!catalog) {
 					continue;
 				}
-				const r = evaluate(value, catalog);
-				const picked = r.error ? undefined : pickedEntity(r.value);
+				const r = evaluate(value, listingAll(catalog));
+				const picked = r.error ? undefined : pickedEntity(r.value, catalog);
 				if (!picked) {
 					return fail(r.error ? `${key}: ${r.error.message}` : `${key} picks no one`);
 				}

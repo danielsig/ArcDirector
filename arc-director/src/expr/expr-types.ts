@@ -65,10 +65,16 @@ export type Ast =
 	 */
 	| { type:'sentence'; subject:Ast; words:string[]; object?:Ast; negated:boolean };
 
+/**
+ * The watch function that marks a list to pick from: `pick(Customer)` one of them, `pick(Customer, 2)` two. Inside a
+ * `choose` its System One picks which; read anywhere else, the nearest.
+ */
+export const PICK_FUNCTION = 'pick';
+
 export const RESERVED = new Set([
 	'me', 'others', 'items', 'units', 'it', 'fail', 'prev',
 	'clamp', 'softClamp', 'map', 'find', 'findLast', 'filter', 'includes',
-	'first', 'take', 'sortBy', 'max', 'min', 'maxBy', 'minBy', 'sum', 'avg', 'count',
+	'first', PICK_FUNCTION, 'take', 'sortBy', 'max', 'min', 'maxBy', 'minBy', 'sum', 'avg', 'count',
 	'reduce', 'some', 'all', 'matches', 'search', 'nearby', 'reachable', 'approaching', 'departing',
 ]);
 

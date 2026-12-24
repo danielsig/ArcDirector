@@ -377,6 +377,11 @@ export type MindDeps<TEntity = unknown> = {
 	defaults?:MindSettings;
 	senses?:{ [name:string]:Sense<TEntity> };
 	tools?:{ [tool:string]:ToolSpec<TEntity> };
+	/**
+	 * The most choices a `choose` it writes may have: what its runner's System One is shown at once
+	 * (`ModelSpec.maxOptionsPerPick`). None: no limit.
+	 */
+	maxChoices?:()=>number | undefined;
 	/** When the voice has an executor, `tick` runs the arc unless this is false. */
 	autoEnact?:boolean;
 	/** Each arc the moment a thought chooses it, before it runs. */
@@ -1688,6 +1693,7 @@ export class Mind<TEntity = unknown> {
 			catalog: () => this.voice.catalog?.(),
 			ids: idsOf(this.persona.names),
 			minChoices: this.setting('minChoices'),
+			maxChoices: this._deps.maxChoices?.(),
 			explicitThinkAllowedInside: this.setting('explicitThinkAllowedInside'),
 			repairs: this.setting('repairRetries') > 0,
 			problem: this._deps.arcProblem,
@@ -1769,6 +1775,7 @@ export class Mind<TEntity = unknown> {
 			systemNote: this.setting('systemNote'),
 			currency: this.setting('currency'),
 			minChoices: this.setting('minChoices'),
+			maxChoices: this._deps.maxChoices?.(),
 			explicitThinkAllowedInside: this.setting('explicitThinkAllowedInside'),
 			isCollective: !!this.owner.characters,
 			hasUnits: verbs.has('command') && this.owner.getFollowers().length > 0,
@@ -2300,7 +2307,7 @@ export class Mind<TEntity = unknown> {
 		const appends = this.setting('offerAppendedCommands') ? verbs.nested() : verbs.nested().withoutArg('command', 'append');
 		// Only a runner that sets others' identities is offered set_identity(who): its own verbs say so.
 		const catalog = verbs.get('set_identity')?.args.who ? appends : appends.withoutArg('set_identity', 'who');
-		return format === 'schema' ? { name: 'reply', schema: replySchema(catalog, this.replyTools(), this.setting('explicitThinkAllowedInside'), this.setting('minChoices')), strict: true } : undefined;
+		return format === 'schema' ? { name: 'reply', schema: replySchema(catalog, this.replyTools(), this.setting('explicitThinkAllowedInside'), { min: this.setting('minChoices'), max: this._deps.maxChoices?.() }), strict: true } : undefined;
 	}
 
 	/** Waiting while the units it leads work: supervising, neither talking in circles nor stuck. */

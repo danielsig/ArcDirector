@@ -173,13 +173,24 @@ export type ArcSession = {
 	whens:Map<Step, ReactionProgress>;
 };
 
-export type LastChoice = { name:string; result:ArcResult };
+/** The last choice a session ran: its name, how it went, and what the lists it picked from came to. */
+export type LastChoice = Picked & { result:ArcResult };
 
 /**
- * A runner's System One: the name of the choice to run, given the goal, the choices by name, and the last choice. A
- * choice is its Arc, or the line a game's own code goes by (`ArcRunner.choose`).
+ * What a runner's System One picked: the choice by name, and what each list its Arc picks from came to (`pickSlot`),
+ * by the list as written: an id, or ids where more than one was picked.
  */
-export type ArcPick = (goal:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice)=>Promise<string>;
+export interface Picked {
+	name:string;
+	picks?:{ readonly [list:string]:string | string[] };
+}
+
+/**
+ * A runner's System One: the choice to run, given the goal, the choices by name, the last choice, and the names its
+ * program gave (`let`), which a list to pick from may read. A choice is its Arc, or the line a game's own code goes by
+ * (`ArcRunner.choose`).
+ */
+export type ArcPick = (goal:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice, names?:ReadonlyMap<string, ExprVal>)=>Promise<Picked>;
 
 /** What a new session is given: its hooks into the world and clock. */
 export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'gameAnswer' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraChannels' | 'nameOf' | 'keep' | 'from'>> & {
@@ -227,6 +238,20 @@ export function liveCatalog(session:ArcSession):Catalog | undefined {
 		names.set(k, v);
 	}
 	return { ...base ?? { fns: new Map(), me: dummyEntity('me'), cache: new SampleCache() }, names };
+}
+
+/** `catalog` with the names a program gave (`let`) over its own, those with no value yet left out; as it is without any. */
+export function withBindings(catalog:Catalog | undefined, names?:ReadonlyMap<string, ExprVal>):Catalog | undefined {
+	if (!catalog || !names || names.size === 0) {
+		return catalog;
+	}
+	const bound = new Names(catalog.names);
+	for (const [name, value] of names) {
+		if (value.kind !== 'absent') {
+			bound.set(name, value);
+		}
+	}
+	return { ...catalog, names: bound };
 }
 
 export function watchIsTrue(watch:string, catalog:Catalog):boolean {

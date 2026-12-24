@@ -453,7 +453,7 @@ describe('Agent', () => {
 			provider,
 			...stockVerbs(),
 			...perception(),
-			systemOne: () => async () => 'wait',
+			systemOne: () => async () => ({ name: 'wait' }),
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 0,
@@ -463,6 +463,38 @@ describe('Agent', () => {
 		const arc = await agent.mind!.tick(1);
 		assert.match(asked[1] ?? '', /choose needs at least 3 choices, one for each way things may go: this one has 2/);
 		assert.equal(Object.keys((arc?.[0]?.args.arc as Arc)[0]!.args).filter((key) => key !== 'goal').length, 3);
+	});
+
+	it('sends a choose with more choices than its System One is shown at once back for repair, and asks for no more in the prompt', async () => {
+		const replies = [
+			'choose("hold") {\n\ta: wait(1)\n\tb: wait(2)\n\tc: wait(3)\n}',
+			'choose("hold") {\n\ta: wait(1)\n\tb: wait(2)\n}',
+		];
+		const asked:string[] = [];
+		const provider = new FakeProvider((req) => {
+			asked.push(String(req.messages.at(-1)?.content));
+			if (asked.length === 1) {
+				assert.match(chatContentText(req.messages[0]!.content), /Give it 2 choices/);
+				assert.match(chatContentText(req.messages[0]!.content), /a list where the verb takes one is picked from for you/);
+			}
+			return { content: replies[asked.length - 1]!, toolCalls: [] };
+		});
+		const agent = soloCharacter<Body>({
+			id: 'Guard',
+			identity: { role: 'guard' },
+			provider,
+			...stockVerbs(),
+			...perception(),
+			systemOne: () => async () => ({ name: 'a' }),
+			maxChoices: () => 2,
+			body: () => ({ paragraph: paragraph() }),
+			model: 'fake',
+			toolRounds: 0,
+			arcFormat: 'text',
+			repairRetries: 1,
+		});
+		await agent.mind!.tick(1);
+		assert.match(asked[1] ?? '', /choose takes at most 2 choices: this one has 3/);
 	});
 
 	it('does not keep verb-less prose on the repair thread', async () => {

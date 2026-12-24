@@ -14,6 +14,7 @@ import {
 	LIST_CAP,
 	leftoverEnglishHint,
 	needleMatch,
+	PICK_FUNCTION,
 	ScoldReason,
 	type Ast,
 	type Catalog,
@@ -643,6 +644,39 @@ function predOrNeedle(list:ExprVal[], arg:ExprVal | undefined, ctx:EvalCtx):Expr
 	throw new ExprError('predicate or needle expected');
 }
 
+/** How far `entity` is from the one whose view `catalog` is, read straight from its `distance`; none where it says none. */
+export function distanceFrom(entity:ExprEntity, catalog:Catalog):number | undefined {
+	const distance = catalog.fns.get('distance');
+	if (!distance) {
+		return undefined;
+	}
+	try {
+		const d = distance([{ kind: 'entity', value: catalog.me }, { kind: 'entity', value: entity }], { catalog, env: new Map(), nodes: 0 });
+		return d.kind === 'number' ? d.value : undefined;
+	}
+	catch {
+		return undefined;
+	}
+}
+
+/**
+ * `catalog` with room for a list of everyone and everything in view, past {@link LIST_CAP}: where a list is read to pick
+ * one of it, as a collective's selectors read its roster.
+ */
+export function listingAll(catalog:Catalog):Catalog {
+	return { ...catalog, listCap: Math.max(catalog.listCap ?? LIST_CAP, catalogEntities(catalog).length + 1) };
+}
+
+/** `entities` from the nearest to the one whose view `catalog` is, those with no distance last, as they came. */
+export function nearestFirst(entities:readonly ExprEntity[], catalog:Catalog):ExprEntity[] {
+	return sortBy(entities.map((entity) => ({ entity, d: distanceFrom(entity, catalog) ?? Infinity })), (m) => m.d).map((m) => m.entity);
+}
+
+/** The nearest of `entities` to the one whose view `catalog` is, the first where none has a distance. */
+export function nearestIn(entities:readonly ExprEntity[], catalog:Catalog):ExprEntity | undefined {
+	return nearestFirst(entities, catalog)[0];
+}
+
 /** The rows of `list` that `arg` picks, a predicate or a needle; without one, those that are true (a number above 0). */
 function picked(list:ExprVal[], arg:ExprVal | undefined, ctx:EvalCtx):ExprVal[] {
 	return arg ? predOrNeedle(list, arg, ctx) : list.filter((x) => (x.kind === 'number' ? x.value > 0 : isTruthy(x)));
@@ -733,6 +767,21 @@ export const builtins:{ [name:string]:NativeFn } = {
 			throw needsList('first', args[0]);
 		}
 		return list[0] ?? ABSENT;
+	},
+	/**
+	 * Some of a list, where they are to be picked (`say("Welcome!", to=pick(Customer))`, `pick(Guard, 2)`): inside a
+	 * `choose` its System One picks which; read anywhere else, the nearest. One thing is itself; one is a thing, more a list.
+	 */
+	[PICK_FUNCTION](args, ctx) {
+		const one = args[0]?.kind === 'entity' ? args[0] : undefined;
+		const list = one ? [one] : asList(args[0] ?? ABSENT);
+		const count = args[1] === undefined ? 1 : asNum(args[1]);
+		if (!list || count === undefined || count < 1) {
+			throw new ExprError(`${PICK_FUNCTION}(list) or ${PICK_FUNCTION}(list, how many)`);
+		}
+		const picked = nearestFirst(list.flatMap((item) => (item.kind === 'entity' ? [item.value] : [])), ctx.catalog).slice(0, Math.floor(count));
+		const items = picked.map((entity):ExprVal => ({ kind: 'entity', value: entity }));
+		return count === 1 ? items[0] ?? ABSENT : { kind: 'list', value: items };
 	},
 	/** The first `n` of a list: `units.filter("Worker").take(5)`. */
 	take(args) {

@@ -1,4 +1,5 @@
 import { showNamingText, type NamingText } from './text-with-ids.js';
+import { aimArc } from '../arc/choose.js';
 import { seeded, seedOf } from '../random.js';
 import { Channel } from '../arc/Channel.js';
 import { withDefs, type Def } from '../arc/arc-defs.js';
@@ -911,7 +912,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 			return rest;
 		}
 		const choices:{ [choice:string]:Arc } = { keep: was, new: now, both: [...was, ...now], new_first: [...now, ...was] };
-		const name = await systemOne('Merge your new plan into the one you are running: keep the old steps, take the new, or both in either order', choices).catch(() => 'new');
+		const { name } = await systemOne('Merge your new plan into the one you are running: keep the old steps, take the new, or both in either order', choices).catch(() => ({ name: 'new' }));
 		return [...choices[name] ?? now, ...rest.slice(rest.length - tail)];
 	}
 
@@ -1239,8 +1240,8 @@ export abstract class ArcRunner<TEntity = unknown> {
 		const read = Object.fromEntries(all.map((choice, i) => [names[i]!, Array.isArray(choice) ? choice : showNamingText(choice.help, name)]));
 		const stops = this._stops;
 		const programs = this._programs;
-		const answer = names.length > 1 ? await this._systemOne?.()?.(showNamingText(goal, name), read).catch(() => undefined) : names[0];
-		const named = answer === undefined ? -1 : names.indexOf(answer);
+		const answer = names.length > 1 ? await this._systemOne?.()?.(showNamingText(goal, name), read).catch(() => undefined) : { name: names[0]! };
+		const named = answer === undefined ? -1 : names.indexOf(answer.name);
 		const picked = named >= 0 ? named : Math.floor(seeded(seedOf(this.id, Math.floor(this.now * 1000)))() * names.length);
 		const choice = all[picked]!;
 		if (stops !== this._stops || (Array.isArray(choice) && programs !== this._programs)) {
@@ -1248,7 +1249,8 @@ export abstract class ArcRunner<TEntity = unknown> {
 		}
 		if (Array.isArray(choice)) {
 			// Its own copy: what a program adds to its steps is not added to the game's.
-			void this.enact(structuredClone(choice));
+			const picks = named >= 0 ? answer?.picks : undefined;
+			void this.enact(structuredClone(picks ? aimArc(choice, this.verbs, picks) : choice));
 		}
 		else {
 			choice.run?.();

@@ -34,10 +34,11 @@ export function pushLog(
 	host:GameHost,
 	name:string,
 	message:string,
-	extra:{ image?:string; error?:boolean; schema?:{ [key:string]:unknown } } = {},
+	extra:{ image?:string; error?:boolean; isQuestion?:boolean; schema?:{ [key:string]:unknown } } = {},
 ):void {
-	if (message.startsWith('choose')) {
-		return; // comment out for `choose` verb logs
+	// A System One's questions in full would crowd out every prompt in a fight; its decisions are rows of their own.
+	if (extra.isQuestion) {
+		return;
 	}
 	host.logSeq += 1;
 	const entry:HudAiLogEntry = { seq: host.logSeq, name, message };

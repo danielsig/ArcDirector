@@ -1,6 +1,6 @@
 import type { JsonSchema } from '../json.js';
 import { JOINS } from './arc-types.js';
-import { DEFAULT_MIN_CHOICES } from './choose.js';
+import { DEFAULT_MIN_CHOICES, type ChoiceCount } from './choose.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
 import { argBase, argKinds, CHOOSE_VERB, IF_VERB, isOptional, GROUP_VERB, partsIn, STOCK_VERB_DEFS, TEST_VERB, type VerbArgKind, type VerbDef, type VerbRegistry, type VerbSpec, WHILE_ARG } from './stock-verbs.js';
 import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, joinAnd, placesHelp } from './validate.js';
@@ -86,9 +86,9 @@ function variantsOf(spec:VerbSpec):Variant[] {
 /**
  * The steps of one verb written at `place`: `verb` is that verb's name and comes first, its args follow in the order
  * the verb lists them; one step for each way its deciding args may be written, each with its own arcs. A `choose`
- * holds at least `minChoices`, a list since servers count a list's items and not an object's keys.
+ * holds `choiceCount`'s fewest to its most, a list since servers count a list's items and not an object's keys.
  */
-function verbSteps(spec:VerbSpec, place:StepPlace, arcOf:ArcOf, minChoices:number):JsonSchema[] {
+function verbSteps(spec:VerbSpec, place:StepPlace, arcOf:ArcOf, choiceCount:ChoiceCount):JsonSchema[] {
 	if (spec.name === CHOOSE_VERB) {
 		return [{
 			type: 'object',
@@ -100,7 +100,8 @@ function verbSteps(spec:VerbSpec, place:StepPlace, arcOf:ArcOf, minChoices:numbe
 				goal: { type: 'string' },
 				choices: {
 					type: 'array',
-					minItems: Math.max(1, minChoices),
+					minItems: Math.max(1, Math.min(choiceCount.min, choiceCount.max ?? Infinity)),
+					...choiceCount.max === undefined ? {} : { maxItems: choiceCount.max },
 					items: {
 						type: 'object',
 						additionalProperties: false,
@@ -189,7 +190,7 @@ function toolReply(name:string, parameters:JsonSchema):JsonSchema {
  * (`MAX_ARC_DEPTH`) and what a narrowed arc's steps hold below it are the validator's to check, and how deep
  * `replyBreakdown`'s to stop as it is written.
  */
-export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:JsonSchema } = {}, explicitThinkAllowedInside = DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, minChoices = DEFAULT_MIN_CHOICES):JsonSchema {
+export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:JsonSchema } = {}, explicitThinkAllowedInside = DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, choiceCount:ChoiceCount = { min: DEFAULT_MIN_CHOICES }):JsonSchema {
 	const command = catalog.list().find((spec) => spec.name === 'command');
 	const places = new Map<ArgPath, ArgConstraint>();
 	for (const spec of catalog.list()) {
@@ -214,7 +215,7 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 		if (!think || !within(explicitThinkAllowedInside, here) || !allows(think, c)) {
 			return ref(base);
 		}
-		defs[`${base}_think`] ??= { type: 'array', minItems: 1, ...(c.maxSteps === undefined ? {} : { maxItems: c.maxSteps }), items: { anyOf: [ref(base.replace(/^arc/, 'step')), ...verbSteps(think, { at: path, verbs: catalog, chain: think.name }, arcOf, minChoices)] } };
+		defs[`${base}_think`] ??= { type: 'array', minItems: 1, ...(c.maxSteps === undefined ? {} : { maxItems: c.maxSteps }), items: { anyOf: [ref(base.replace(/^arc/, 'step')), ...verbSteps(think, { at: path, verbs: catalog, chain: think.name }, arcOf, choiceCount)] } };
 		return ref(`${base}_think`);
 	};
 	// The chain a part's own blocks are named by: the block it is a part of, then its name.
@@ -235,7 +236,7 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 				chains.set(part, `${chain}_${part.name}`);
 			}
 			const here:ArgPath = `${spec.name}.${key}`;
-			const items = listed.flatMap((verb) => inner.get(verb) ?? []).flatMap((one) => verbSteps(one, { at: here, verbs: inner, chain: chains.get(one) ?? one.name }, arcOf, minChoices));
+			const items = listed.flatMap((verb) => inner.get(verb) ?? []).flatMap((one) => verbSteps(one, { at: here, verbs: inner, chain: chains.get(one) ?? one.name }, arcOf, choiceCount));
 			defs[name] = { type: 'array', minItems: 1, ...(c.maxSteps === undefined ? {} : { maxItems: c.maxSteps }), items: { anyOf: items } };
 		}
 		return ref(name);
@@ -256,11 +257,11 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 	// A verb's steps are the same wherever it stands, unless it is an `if` or narrows there: written once, as a def of their own.
 	const stepsOf = (spec:VerbSpec, at?:ArgPath):JsonSchema[] => {
 		if (spec.name === IF_VERB || (at && narrowsAt([spec], at))) {
-			return verbSteps(spec, { at, verbs: catalog, chain: spec.name }, arcOf, minChoices);
+			return verbSteps(spec, { at, verbs: catalog, chain: spec.name }, arcOf, choiceCount);
 		}
 		const name = `verb_${spec.name}`;
 		if (!defs[name]) {
-			const own = verbSteps(spec, { verbs: catalog, chain: spec.name }, arcOf, minChoices);
+			const own = verbSteps(spec, { verbs: catalog, chain: spec.name }, arcOf, choiceCount);
 			defs[name] = own.length === 1 ? own[0] : { anyOf: own };
 		}
 		return [ref(name)];
@@ -272,7 +273,7 @@ export function replySchema(catalog:VerbRegistry, tools:{ [property:string]:Json
 			TEST_STEP,
 		],
 	});
-	const program:JsonSchema | undefined = command && { type: 'array', minItems: 1, items: { anyOf: [...verbSteps(command, { verbs: catalog, chain: command.name }, arcOf, minChoices), ref('step')] } };
+	const program:JsonSchema | undefined = command && { type: 'array', minItems: 1, items: { anyOf: [...verbSteps(command, { verbs: catalog, chain: command.name }, arcOf, choiceCount), ref('step')] } };
 	const steps:JsonSchema = {
 		type: 'object',
 		additionalProperties: false,

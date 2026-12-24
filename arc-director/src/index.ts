@@ -64,7 +64,7 @@ export { Character, type CharacterJSON, type CharacterOptions } from './characte
 export { Gamemaster, GAMEMASTER_PRECEDENCE, type GamemasterJSON, type GamemasterOptions } from './character/Gamemaster.js';
 export { goTo, goToPoint, isByCharacter } from './director/calls.js';
 export { GAMEMASTER_TOOLS, GAMEMASTER_VERBS, STOCK_GAMEMASTER_VERB_DEFS, type StockGamemasterVerb } from './character/gamemaster-verbs.js';
-export type { Choice, ChoicePrompt, CodeChoice } from './character/choice.js';
+export { DEFAULT_MAX_OPTIONS_PER_PICK, type Choice, type ChoicePrompt, type CodeChoice } from './character/choice.js';
 export { Mind, DEFAULT_TOOL_ROUNDS, type MindDeps, type MindJSON, type MindOwner, type MindSettings, type ThoughtCall } from './mind/mind.js';
 export { type WordMap } from './mind/ids.js';
 export {
@@ -77,10 +77,11 @@ export { type MapAsk, type MapLook, type MapSVGLook } from './mind/MapFeature.js
 export {
 	crowdKnowledge, type KnowledgeEntry, type KnowledgeSource, type CrowdKnowledgeSpec,
 } from './mind/knowledge.js';
-export { type ArcPick, type LastChoice, type Reaction } from './arc/run.js';
+export { type ArcPick, type LastChoice, type Picked, type Reaction } from './arc/run.js';
 export { runArc } from './arc/arc-machine.js';
 export { DEFAULT_MIN_CHOICES, MAX_CHOICES } from './arc/choose.js';
-export { ChatSystemOne, Jev, JevSystemOne, ModelSystemOne, type DecidingModel, type JevConfig, type JevOpts } from './inference/system-one.js';
+export { PICK_FUNCTION } from './expr/expr-types.js';
+export { ChatSystemOne, Jev, JevSystemOne, ModelSystemOne, type DecidingModel, type JevConfig, type JevOpts, type PickChat, type PickTurn } from './inference/system-one.js';
 export { DEFAULT_REASONING_INSTRUCTIONS, DEFAULT_VERB_INSTRUCTIONS, DEFAULT_COLLECTIVE_INSTRUCTIONS, showArc, type ReasoningInstructions } from './mind/prompt.js';
 export {
 	DEFAULT_TALK_CONFIG, EchoHandling, SAY_TONES, secondsToSay, SayTone, TalkInstructions, type TalkStyle, type SayResult, type SayTo, type SayToneDef, type SpeechUtterance, type TalkConfig, type Repeats, type Echoes,
@@ -99,7 +100,7 @@ export {
 	type CollectiveOptions, type StockCollectiveVerb, MessengersFeature, type CarriedOrder, type MessengerAsk, type MessengerEvent, type MessengersOptions,
 } from './collective/index.js';
 export { DEFAULT_MAX_LAWS, lawGroup, type Law } from './arc/laws.js';
-export { ArcDirector, type DirectorJSON, type ChooseAsk, type ChooseOptions } from './director/ArcDirector.js';
+export { ArcDirector, type DirectorJSON, type ChooseAsk, type ChooseOptions, type PickAsk, type PickCandidate, type PickSorter } from './director/ArcDirector.js';
 export { Ticker } from './director/Ticker.js';
 export { type Rejected } from './arc/compile.js';
 export { Feature, type Change, type FeatureTick, type HeldReply, type PromptPart, type WatchKernels } from './director/Feature.js';

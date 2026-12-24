@@ -654,7 +654,7 @@ describe('choose', () => {
 			now: ticking,
 			pick: async (goal, choices) => {
 				asked.push({ goal, names: Object.keys(choices) });
-				return 'chase';
+				return { name: 'chase' };
 			},
 		});
 		const result = await runArc(parseArcText('choose("hold", stand=wait(), chase=follow(Raider))', verbs), async (step) => {
@@ -673,7 +673,7 @@ describe('choose', () => {
 			now: ticking,
 			pick: async (goal, choices) => {
 				asked.push(Object.keys(choices));
-				return 'wait';
+				return { name: 'wait' };
 			},
 		});
 		const result = await runArc(parseArcText('choose("hold", stand=go_to(Keep))', verbs), async (step) => {
@@ -687,7 +687,7 @@ describe('choose', () => {
 
 	it('fails on a name that is not among the choices', async () => {
 		const ran:string[] = [];
-		const session = createArcSession({ now: ticking, pick: async () => 'flee' });
+		const session = createArcSession({ now: ticking, pick: async () => ({ name: 'flee' }) });
 		const result = await runArc(parseArcText('choose("hold", stand=wait())', verbs), async (step) => {
 			ran.push(step.verb);
 			return { status: 'ok', verb: step.verb };
@@ -709,7 +709,7 @@ describe('choose', () => {
 			now: ticking,
 			pick: async (goal, choices, last) => {
 				lasts.push(last);
-				return 'stand';
+				return { name: 'stand' };
 			},
 		});
 		await runArc(parseArcText('loop(times=2, arc=choose("hold", stand=wait()))', verbs), async (step) => ({ status: 'ok', verb: step.verb, reason: 'done' }), { session });
@@ -726,7 +726,7 @@ describe('choose', () => {
 			now: () => now,
 			pick: async () => {
 				picks += 1;
-				return 'stand';
+				return { name: 'stand' };
 			},
 		});
 		const run = runArc(parseArcText('loop(times=2, arc=choose("hold", stand=wait()))', verbs), async (step) => ({ status: 'ok', verb: step.verb }), { session });
@@ -744,7 +744,7 @@ describe('choose', () => {
 			pick: async () => {
 				session.token += 1;
 				session.pending = { kind: 'abort' };
-				return 'stand';
+				return { name: 'stand' };
 			},
 		});
 		const result = await runArc(parseArcText('choose("hold", stand=wait())', verbs), async (step) => {
@@ -1216,7 +1216,7 @@ describe('a running program saved', () => {
 		let here = false;
 		let ducked = !opts.duck;
 		const { session } = stage([]);
-		session.pick = async () => 'talk';
+		session.pick = async () => ({ name: 'talk' });
 		const execute = (step:Step, signal?:AbortSignal):Promise<ArcResult> => {
 			here ||= step.args.text === 'here';
 			if (step.verb === 'wait' && !ducked) {

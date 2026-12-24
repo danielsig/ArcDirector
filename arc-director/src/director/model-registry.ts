@@ -1,6 +1,7 @@
 import { loggedProvider } from '../inference/chat-log.js';
 import type { InferenceProvider } from '../inference/provider.js';
-import { ModelSystemOne } from '../inference/system-one.js';
+import { MAX_CHAT_OPTIONS, ModelSystemOne, type PickChat, type PickTurn } from '../inference/system-one.js';
+import { DEFAULT_MAX_OPTIONS_PER_PICK } from '../character/choice.js';
 import { emptyInferClock, type DirectorLog, type InferClock } from './director-types.js';
 import type { ModelProvider, ProvidedModel } from './ModelProvider.js';
 import { URGENT, type ModelChat, type ModelRun } from './ModelSlots.js';
@@ -12,6 +13,16 @@ const SYSTEM_ONE_REST_MS = 30_000;
 
 /** A model as a director thinks with it: as its provider answered it, with leases on its slots (`ModelSlots.on`) logged here. */
 export type LiveModel = ProvidedModel & { chat:ModelChat; run:ModelRun };
+
+/** What a System One answered: the choice it named, if one did, by whom, and why each before it did not. */
+export interface PickAnswer {
+	name?:string;
+	by?:string;
+	misses:string[];
+}
+
+/** Asks one question of a decision ({@link ModelRegistry.decide}). */
+export type PickAsker = (state:string, goal:string, criteria:{ [criterion:string]:string })=>Promise<PickAnswer>;
 
 /** A provider on this director: its transport timed and logged here, and how to stop hearing its roles. */
 type Held = { provider:ModelProvider; logged:InferenceProvider; unwatch:()=>void };
@@ -107,22 +118,59 @@ export class ModelRegistry {
 		return own !== undefined ? this.exact(own) : this.roles.map((name) => this.exact(name)).find((model) => model && !model.decision && !model.embedding);
 	}
 
+	/** The most options System One `role` is shown at once (`ModelSpec.maxOptionsPerPick`). */
+	public limitOf(role:string):number {
+		const model = this.exact(role);
+		const limit = model?.maxOptionsPerPick ?? DEFAULT_MAX_OPTIONS_PER_PICK;
+		return model && !model.decision && !this.held(role).provider.systemOne ? Math.min(limit, MAX_CHAT_OPTIONS) : limit;
+	}
+
 	/**
-	 * Which of `criteria`'s choices serves `goal` given `state`: System One `own` answers first; when it fails or names
-	 * no choice, every other decision model not resting in turn, then chat model `chat`. One that failed rests a while.
-	 * Undefined `name` when none named a choice; `misses` says why each did not.
+	 * One decision of System One `own`: `work` asks its questions, each answered by {@link pick}'s order, each handed the
+	 * questions answered before it (`thread` keys them), so a chat model goes on with them as one conversation. `own`
+	 * holds one slot of its model for the whole decision, so the server slot that holds the conversation's start answers
+	 * its next question.
 	 */
-	public async pick(own:string, state:string, goal:string, criteria:{ [criterion:string]:string }, chat?:string):Promise<{ name?:string; by?:string; misses:string[] }> {
+	public async decide<T>(own:string, thread:string, chat:string | undefined, work:(ask:PickAsker)=>Promise<T>):Promise<T> {
+		const turns:PickTurn[] = [];
+		const leased = this.has(own) && !this.held(own).provider.systemOne ? this.exact(own) : undefined;
+		const ask:PickAsker = async (state, goal, criteria) => {
+			const answer = await this.askEach(own, state, goal, criteria, { thread, turns: [...turns] }, chat, leased && own);
+			if (answer.name !== undefined) {
+				turns.push({ criteria, picked: answer.name });
+			}
+			return answer;
+		};
+		return leased ? leased.run(URGENT, () => work(ask)) : work(ask);
+	}
+
+	/**
+	 * Which of `criteria`'s choices serves `goal` given `state`, asked on its own: System One `own` answers first; when it
+	 * fails or names no choice, every other decision model not resting in turn, then chat model `chat`. One shown more
+	 * options than it takes is passed over, and one that failed rests a while. Undefined `name` when none named a choice;
+	 * `misses` says why each did not.
+	 */
+	public pick(own:string, state:string, goal:string, criteria:{ [criterion:string]:string }, chat?:string):Promise<PickAnswer> {
+		return this.askEach(own, state, goal, criteria, undefined, chat);
+	}
+
+	/** {@link pick}, each handed `said`, the decision's questions before; `held`: the role whose slot the caller holds already. */
+	private async askEach(own:string, state:string, goal:string, criteria:{ [criterion:string]:string }, said:PickChat | undefined, chat?:string, held?:string):Promise<PickAnswer> {
 		const now = performance.now();
 		const others = this.roles.filter((role) => this.exact(role)?.decision && (this._systemOneRest.get(role) ?? 0) <= now);
 		const asked = compact(uniq([own, ...others, this.live(chat)?.name]));
 		const misses:string[] = [];
+		const rows = Object.keys(criteria).length;
 		for (const by of asked) {
+			if (rows > this.limitOf(by)) {
+				misses.push(`${by} takes ${this.limitOf(by)} options, not ${rows}`);
+				continue;
+			}
 			try {
 				const systemOne = this.held(by).provider.systemOne;
-				const ask = ():Promise<string> => (systemOne ?? new ModelSystemOne(() => ({ ...this.need(by), provider: this.held(by).logged }))).pick(state, goal, criteria);
+				const ask = ():Promise<string> => (systemOne ?? new ModelSystemOne(() => ({ ...this.need(by), provider: this.held(by).logged }))).pick(state, goal, criteria, said);
 				// A model's pick takes one of its slots, ahead of every thought.
-				const name = await (systemOne ? ask() : this.need(by).run(URGENT, ask));
+				const name = await (systemOne || by === held ? ask() : this.need(by).run(URGENT, ask));
 				if (Object.hasOwn(criteria, name)) {
 					return { name, by, misses };
 				}

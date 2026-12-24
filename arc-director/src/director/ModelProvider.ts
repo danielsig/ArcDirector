@@ -1,4 +1,5 @@
 import type { ModelSettings, ReasoningEffort } from '../inference/http.js';
+import { DEFAULT_MAX_OPTIONS_PER_PICK } from '../character/choice.js';
 import type { ArcDirector } from './ArcDirector.js';
 import { findModel, isDecisionModel, isVisionModel, recommendedSampling, trainedOnArcDirector, type ModelInfo } from '../inference/models.js';
 import { contextPerSlot } from '../inference/load-config.js';
@@ -40,6 +41,11 @@ export type ModelSpec = {
 	batchWait?:number;
 	/** Default `full`; always `compact` for a model trained on ArcDirector's prompts ({@link trainedOnArcDirector}). */
 	prompt?:PromptStyle;
+	/**
+	 * The most options it is shown at once as a System One: the choices of a `choose`, or those a list it picks from is
+	 * cut to. Default {@link DEFAULT_MAX_OPTIONS_PER_PICK}; a chat model takes at most 26, one letter each.
+	 */
+	maxOptionsPerPick?:number;
 };
 
 /** What every provider's `add*` takes: its name (default its kind), and its models by role, an id or a spec. */
@@ -49,7 +55,7 @@ export const DEFAULT_MAX_PARALLEL = 4;
 export const DEFAULT_BATCH_WAIT = 20;
 
 /** A model once its provider answered, as every director sharing the provider sees it. `name` is its role. */
-export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'reasoning' | 'prompt' | 'sampling' | 'embedding'>> & {
+export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'reasoning' | 'prompt' | 'sampling' | 'embedding' | 'maxOptionsPerPick'>> & {
 	name:string;
 	vision:boolean;
 	contextLength?:number;
@@ -110,7 +116,7 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 
 	/** Its models from `config` from now on: each added again, and roles it leaves out dropped. */
 	public configure({ models = {} }:ProviderConfig = {}):this {
-		const listed = this.systemOne ? { [this.name]: {} } : models;
+		const listed = this.systemOne ? { [this.name]: models[this.name] ?? {} } : models;
 		this.roles.filter((role) => !Object.hasOwn(listed, role)).forEach((role) => this.removeModel(role));
 		Object.entries(listed).forEach(([role, model]) => this.addModel(role, model));
 		return this;
@@ -218,6 +224,7 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 			embedding: spec.embedding === true,
 			systemOneURL,
 			slots,
+			maxOptionsPerPick: spec.maxOptionsPerPick ?? DEFAULT_MAX_OPTIONS_PER_PICK,
 		};
 		// A spec set anew meanwhile has its own lookup. Its first request loads it, so a model nobody uses takes no VRAM.
 		if (this._specs.get(role) === own) {

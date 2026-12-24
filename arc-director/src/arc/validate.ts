@@ -241,11 +241,11 @@ function validateStep(step:Step, registry:VerbRegistry, at:Place):void {
 function validateChoose(step:Step, registry:VerbRegistry, inside:Place):void {
 	const goal = step.args.goal;
 	if (typeof goal !== 'string' || !goal.trim()) {
-		throw new ArcError('choose needs a goal: choose("what to settle", name=arc, …)');
+		throw new ArcError('choose needs a goal: what the choice settles, in words');
 	}
 	const names = Object.keys(step.args).filter((key) => key !== 'goal');
 	if (names.length === 0) {
-		throw new ArcError('choose needs at least one name=arc choice');
+		throw new ArcError('choose needs at least one choice: a name and its steps');
 	}
 	if (names.length > MAX_CHOICES) {
 		throw new ArcError(`choose takes at most ${MAX_CHOICES} choices`);

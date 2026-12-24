@@ -1,5 +1,5 @@
 import type { GameObject } from '@arc-director/kindling';
-import { Character, DEFAULT_VERB_INSTRUCTIONS, ThoughtReason, type CharacterSpec, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type Routine } from 'arc-director';
+import { Character, DEFAULT_VERB_INSTRUCTIONS, ThoughtReason, type CharacterSpec, type ChooseOptions, type PickCandidate, type Collective, type CollectiveSpec, type Kit, type LawSpec, type MemoryDraft, type Routine } from 'arc-director';
 import { mapValues } from 'arc-director/utils';
 import { CharacterMotor } from '../../characters/CharacterMotor';
 import { Celebrating, Vitals, idOf } from '../../engine/components';
@@ -8,7 +8,7 @@ import type { SceneGoals } from '../../director/game-types';
 import type { GameHost } from '../../director/adapter';
 import { doRank, fightVerbs, markSides } from '../../director/fight-verbs';
 import { SIGHT, lookWorld } from '../../director/perception';
-import { ATTACKS, BACK_STANDOFF, BLOCK, FIGHT_WALK, SPELL_RANGE, formatFightRules, seenInFight } from '../../director/fight';
+import { ATTACKS, BACK_STANDOFF, BLOCK, FIGHT_WALK, SPELL_RANGE, fightRole, formatFightRules, seenInFight } from '../../director/fight';
 import { findObject, isLiving } from '../../director/names';
 import { COMBAT_PLACES, COMBAT_PLACES_ABOUT } from './combat-places';
 import { COMBAT_CHUNKS } from './combat-map';
@@ -91,21 +91,41 @@ function roleRoutine(role:'Knight' | 'Blade' | 'Archer' | 'Witch'):Routine {
 	return { arc: role === 'Knight' || role === 'Blade' ? `block(${CLOSE_ENEMY})` : 'rank()' };
 }
 
+/** How much of its health `body` has left, from 0 to 1; NaN for one with none, which comes last. */
+function healthShare(body:GameObject | undefined):number {
+	const vitals = body?.getComponent(Vitals);
+	return vitals ? vitals.hp / vitals.maxHP : NaN;
+}
+
+/**
+ * The order a unit's System One reads whom it may pick, the first first: for a blow, their Healer, then the weakest;
+ * for `protect`, the most hurt ally; for `block`, the nearest.
+ */
+function focusFirst(host:GameHost):NonNullable<ChooseOptions<GameObject>['sortBy']> {
+	const focus = { target: (c:PickCandidate<GameObject>):number => (c.body && fightRole(host, c.body) === 'Healer' ? -1 : healthShare(c.body)) };
+	return {
+		...Object.fromEntries(['attack', ...Object.keys(ATTACKS)].map((verb) => [verb, focus])),
+		protect: { target: (c) => healthShare(c.body) },
+		block: { target: (c) => c.distance ?? NaN },
+	};
+}
+
 /** Every hurt enemy: a law's trigger for focusing the weakest. */
 const HURT_ENEMIES = 'others.filter(u => u is "enemy" && isHurt(u))';
 
 /**
  * A change of tactics in the units' own idiom, laid out as blocks: one program for the whole squad now (`attack` is
- * each unit's own blow), with the three choices `choose` asks for, each target picked by its tag or by hp or distance,
- * and a law for the next likely turn. Small models copy this word for word, holes in a goal too; keep it short and plain.
+ * each unit's own blow), with the three choices `choose` asks for, each target a list its unit's System One picks from
+ * as the goal says, in the scene's order ({@link focusFirst}), and a law for the next likely turn. Small models copy
+ * this word for word, holes in a goal too; keep it short and plain.
  */
 const FIGHT_EXAMPLE = `
 command(who=units, group=Vanguard) {
 	loop(until=!some(others.filter("enemy"))) {
-		choose("Kill their Healer first, else the weakest enemy, else the nearest") {
-			healer: attack(others.filter("enemy").filter("Healer"))
-			finish: attack(others.filter("enemy").minBy(u => u.hp))
-			nearest: attack(others.filter("enemy").minBy(u => distance(me, u)))
+		choose("Kill their Healer first, else the weakest. Guard a hurt ally") {
+			kill: attack(others.filter("enemy"))
+			guard: protect(allUnits.filter(u => isHurt(u)))
+			block: block(others.filter("enemy").nearby(${BLOCK.near}))
 		}
 	}
 }
@@ -119,7 +139,7 @@ law(who=units.filter("Blade"), watch=count(${HURT_ENEMIES}) > 1, name=blade_fini
 const FIGHT_DOCTRINE = [
 	'This fight is fast and to the death: an idle unit bleeds your side. Decide and command. Orders that still fit keep running without you: when nothing needs to change, reply pass().',
 	'Your units never move on the enemy or attack unless you order it: on their own they only stand, block, and keep the back line back. Order all four units to attack at once, and keep them attacking: all on their Healer or their weakest, or a Knight to protect a hurt ally. attack is each unit\'s own blow (Knight cleave, Blade stab, Archer shoot, Witch hex), so one command(who=units) orders the whole squad; split them only where their programs differ. You already heal and keep back by your own laws.',
-	'Always read the roster: order a unit that is idle or keeps failing, and leave one that works, never re-issuing it. Give a program as loop { choose(…) { … } } like the Example, so it runs until the enemy is gone; a fast model re-picks each swing from live hp and distance.',
+	'Always read the roster: order a unit that is idle or keeps failing, and leave one that works, never re-issuing it. Give a program as loop { choose(…) { … } } like the Example, so it runs until the enemy is gone; a fast model re-picks each swing from live hp and distance. In a choice, give the whole list as the target, like attack(others.filter("enemy")), and say in the goal whom first: the fast model picks whom.',
 	'Be relentlessly aggressive and play ahead, never behind: give each unit a state machine. Its command is what it does now; add a law for its next likely turn, before it happens: an enemy falls (count(others.filter("enemy")) drops), one of yours falls (count(allUnits) drops), or two or more enemies are hurt (finish the weakest first). Laws fire on their own; once a law\'s turn has come, unlaw it and lay the next.',
 	'Inside an issued arc, me is that unit, never you. Units have only attack and their own attacks, block and protect (Knight and Blade), go_to, loop and choose: never command wait or flee.',
 	'Arrows and smite need a clear shot; hex and heal are weaker through cover. A unit with no shot: go_to an ally who has one.',
@@ -438,6 +458,7 @@ If a captain dies, someone else in the squad takes over. It ends when one squad 
 			verbInstructions: `${DEFAULT_VERB_INSTRUCTIONS} ${FIGHT_DOCTRINE}`,
 			arcExample: FIGHT_EXAMPLE,
 		})
+		.withChoose({ sortBy: focusFirst(host) })
 		// Characters run the programs their commander issues them: their role's attack among them.
 		.withDefaultKit({ verbs: [...FIGHT.verbs, 'protect', 'block', ...Object.keys(ATTACKS)], tools: [] })
 		.addCollective(DAWN.id, DAWN.spec)

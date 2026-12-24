@@ -3,7 +3,8 @@ import { isOptional, MIND_ONLY_VERBS, STOCK_ARC_VERBS, type VerbRegistry } from 
 import { parseArcText } from '../arc/arc-parse.js';
 import { formatArcBlocks } from '../arc/arc-format.js';
 import { arcJSONBlocks } from '../arc/wire.js';
-import { DEFAULT_MIN_CHOICES } from '../arc/choose.js';
+import { DEFAULT_MIN_CHOICES, type ChoiceCount } from '../arc/choose.js';
+import { PICK_FUNCTION } from '../expr/expr-types.js';
 import { blockOf, DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, placesHelp } from '../arc/validate.js';
 import type { ArgPath } from '../arc/constraints.js';
 
@@ -65,6 +66,8 @@ export type StablePrefixOpts = {
 	hasLookups?:boolean;
 	/** The fewest choices a `choose` should have. Default {@link DEFAULT_MIN_CHOICES}. */
 	minChoices?:number;
+	/** The most choices a `choose` may have: what its System One is shown at once. None: no limit is told. */
+	maxChoices?:number;
 	/** The arcs an explicit `think` may be written directly in. Default {@link DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE}. */
 	explicitThinkAllowedInside?:readonly ArgPath[];
 	/** Default `full`. */
@@ -106,7 +109,7 @@ export function stablePrefix(
 			verbs: opts.verbInstructions ?? defaultVerbInstructions(verbs),
 			example: opts.arcExample,
 			currency: opts.currency,
-			minChoices: opts.minChoices ?? DEFAULT_MIN_CHOICES,
+			choiceCount: { min: opts.minChoices ?? DEFAULT_MIN_CHOICES, max: opts.maxChoices },
 			explicitThinkAllowedInside: opts.explicitThinkAllowedInside ?? DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE,
 			recallKnows: opts.canRecallKnowledge,
 			hasUnits: !!opts.hasUnits,
@@ -278,7 +281,7 @@ function arcInstructions(
 	verbs:VerbRegistry,
 	format:ArcFormat,
 	tools:readonly ToolDef[] = [],
-	lines:{ verbs:string; example?:string; currency?:string; minChoices:number; explicitThinkAllowedInside:readonly ArgPath[]; recallKnows?:boolean; hasLookups:boolean; hasUnits:boolean },
+	lines:{ verbs:string; example?:string; currency?:string; choiceCount:ChoiceCount; explicitThinkAllowedInside:readonly ArgPath[]; recallKnows?:boolean; hasLookups:boolean; hasUnits:boolean },
 ):string {
 	const toolNames = tools.map((tool) => tool.name);
 	const has = (name:string):boolean => verbs.has(name);
@@ -299,10 +302,10 @@ function arcInstructions(
 		unnamedPlace(verbs),
 		afterWander(verbs),
 		has('wander') && 'wander(until) is one step: more steps may follow it.',
-		has('choose') && !has('command') && chooseSentence(verbs, format, '', lines.minChoices),
+		has('choose') && !has('command') && chooseSentence(verbs, format, '', lines.choiceCount),
 		'If the order says then, after, or and then, put those steps in one chain now.',
 		spokenGo(verbs, toolNames.includes('see_map')),
-		collectiveInstructions(verbs, format, lines.minChoices, lines.hasUnits),
+		collectiveInstructions(verbs, format, lines.choiceCount, lines.hasUnits),
 		has('use') && 'use(item=TheItem, target=TheThing) on the name it operates.',
 		has('express') && 'When something moves you, show it: express(feeling).',
 		moneySentence(verbs, format, lines.currency),
@@ -508,11 +511,30 @@ function spokenGo(verbs:VerbRegistry, map = false):string {
 }
 
 /**
+ * How many choices to give a `choose`: the fewest to two more, never past the most, which wins over the fewest; nothing
+ * where one is enough.
+ */
+function choiceCountSentence({ min, max = Infinity }:ChoiceCount):string {
+	const least = Math.min(min, max);
+	const most = Math.min(least + 2, max);
+	if (least <= 1 && most <= 1) {
+		return '';
+	}
+	return ` Give it ${least < most ? `${least} to ${most}` : most} choices, one for each way things may go.`;
+}
+
+/**
+ * How a choice's lists are read: one where its verb takes one is picked from for it; one where its verb takes several
+ * means all of them, unless marked to pick from. It names no order, which is the game's (`withChoose({ sortBy })`).
+ */
+const CHOICE_LISTS_SENTENCE = ` In a choice, a list where the verb takes one is picked from for you; where it takes several it means them all, and ${PICK_FUNCTION}(list) picks one.`;
+
+/**
  * How to write `choose`, with an example made of verbs the kit really grants (then the catalog's), so a model that
  * copies it still writes a valid arc. `wrap` opens what the loop goes in (`command(who=units, arc=`), closed after it.
  */
-function chooseSentence(verbs:VerbRegistry, format:ArcFormat, wrap:string, minChoices:number):string {
-	const count = minChoices > 1 ? ` Give it ${minChoices} to ${minChoices + 2} choices, one for each way things may go.` : '';
+function chooseSentence(verbs:VerbRegistry, format:ArcFormat, wrap:string, choiceCount:ChoiceCount):string {
+	const count = `${choiceCountSentence(choiceCount)}${CHOICE_LISTS_SENTENCE}`;
 	const pool = [...verbs.list(), ...verbs.nested().list().filter((spec) => !verbs.has(spec.name))];
 	const bare = pool
 		.filter((spec) => spec.name !== 'choose' && !STOCK_ARC_VERBS_SET.has(spec.name) && !MIND_ONLY_VERBS.includes(spec.name)
@@ -550,7 +572,7 @@ const APPEND_SENTENCE = 'To queue orders after what units are doing now, add app
  * How a mind's own steps reach others and outlast its thought: `when`, `command`, `loop`, `choose` and laws. The
  * `command` help is told in words, naming no unit, and says so when it has none.
  */
-function collectiveInstructions(verbs:VerbRegistry, format:ArcFormat, minChoices:number, hasUnits:boolean):string {
+function collectiveInstructions(verbs:VerbRegistry, format:ArcFormat, choiceCount:ChoiceCount, hasUnits:boolean):string {
 	const parts:string[] = [];
 	if (verbs.has('when')) {
 		parts.push(
@@ -573,7 +595,7 @@ function collectiveInstructions(verbs:VerbRegistry, format:ArcFormat, minChoices
 		parts.push('loop(arc) repeats until a round fails. through= / until= / times=. ');
 	}
 	if (verbs.has('command') && verbs.has('choose')) {
-		parts.push(`${chooseSentence(verbs, format, 'command(who=units, arc=', minChoices)} `);
+		parts.push(`${chooseSentence(verbs, format, 'command(who=units, arc=', choiceCount)} `);
 	}
 	if (verbs.has('law')) {
 		const until = verbs.has('unlaw') ? ' until unlaw(name)' : '';

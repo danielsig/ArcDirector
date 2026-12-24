@@ -1,16 +1,32 @@
 import type { ArcDirector } from '../director/ArcDirector.js';
-import { ModelProvider, providerShortcuts } from '../director/ModelProvider.js';
+import { ModelProvider, providerShortcuts, type ModelSpec } from '../director/ModelProvider.js';
 import { isRecord } from '../json.js';
-import type { InferenceProvider } from './provider.js';
+import type { ChatMessage, InferenceProvider } from './provider.js';
 import { maxBy } from '../utils/collections.js';
+
+/** A question of a decision answered already: its options, and the one picked. */
+export interface PickTurn {
+	criteria:{ readonly [key:string]:string };
+	picked:string;
+}
+
+/**
+ * The questions a decision answered before this one (a `choose`'s choice, before whom it is aimed at), for a System One
+ * that goes on with them as one conversation; `thread` keys it, as a mind's requests are keyed.
+ */
+export interface PickChat {
+	thread:string;
+	turns:readonly PickTurn[];
+}
 
 /**
  * A fast model that picks one name from a set of criteria: the System One behind `choose`.
- * `criteria` maps each choice name to what it does; the answer is one of those names.
+ * `criteria` maps each choice name to what it does; the answer is one of those names. `chat`: the questions this
+ * decision answered before, which one that keeps no conversation leaves aside.
  */
-export type SystemOne = {
-	pick(state:string, goal:string, criteria:{ [key:string]:string }):Promise<string>;
-};
+export interface SystemOne {
+	pick(state:string, goal:string, criteria:{ [key:string]:string }, chat?:PickChat):Promise<string>;
+}
 
 export type JevOpts = {
 	/**
@@ -92,20 +108,31 @@ export class ModelSystemOne implements SystemOne {
 		this._chat = new ChatSystemOne(() => model().provider, () => model().id);
 	}
 
-	public async pick(state:string, goal:string, criteria:{ [key:string]:string }):Promise<string> {
+	public async pick(state:string, goal:string, criteria:{ [key:string]:string }, chat?:PickChat):Promise<string> {
 		const { provider, id, systemOneURL } = this._model();
 		const one = systemOneURL ? new JevSystemOne({ baseURL: systemOneURL, model: id }) : await provider.systemOne?.(id);
-		return (one ?? this._chat).pick(state, goal, criteria);
+		return (one ?? this._chat).pick(state, goal, criteria, chat);
 	}
 }
 
 /** Option labels: a pick reads the first answer token's log probabilities over these. */
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
+/** The most options a chat model is shown at once: one letter each. */
+export const MAX_CHAT_OPTIONS = LETTERS.length;
+
+/** `criteria` as lettered options, a line each. */
+function optionLines(criteria:{ readonly [key:string]:string }):string {
+	return Object.values(criteria).map((line, i) => `${LETTERS[i]}. ${line}`).join('\n');
+}
+
 /**
  * A chat model as a System One. The choices are lettered options, the answer is one token with reasoning off, and
  * the declared letter the model scores highest wins, so no schema, reasoning or chatty reply gets in the way.
- * A server that returns no log probabilities is read by the letter it answered.
+ * A server that returns no log probabilities is read by the letter it answered. A decision's later questions go on
+ * with its earlier ones as one conversation (`chat`): each earlier question a user turn and the letter picked the
+ * assistant's, the new one only its options, so the state and goal are not sent again and the server's cache serves
+ * the start.
  */
 export class ChatSystemOne implements SystemOne {
 	private readonly _provider:()=>InferenceProvider;
@@ -117,19 +144,21 @@ export class ChatSystemOne implements SystemOne {
 		this._model = model;
 	}
 
-	public async pick(state:string, goal:string, criteria:{ [key:string]:string }):Promise<string> {
+	public async pick(state:string, goal:string, criteria:{ [key:string]:string }, chat?:PickChat):Promise<string> {
 		const names = Object.keys(criteria);
 		if (names.length > LETTERS.length) {
 			throw new Error(`System One takes at most ${LETTERS.length} choices`);
 		}
 		const letters = [...LETTERS.slice(0, names.length)];
-		const options = names.map((name, i) => `${letters[i]}. ${criteria[name]}`).join('\n');
+		const asked = [...chat?.turns ?? [], { criteria }];
+		const turns = asked.flatMap((turn, i):ChatMessage[] => [
+			{ role: 'user', content: i === 0 ? `${state}\n\nGoal: ${goal}\nOptions:\n${optionLines(turn.criteria)}` : `Options:\n${optionLines(turn.criteria)}` },
+			...'picked' in turn ? [{ role: 'assistant' as const, content: LETTERS[Object.keys(turn.criteria).indexOf(turn.picked)] ?? '' }] : [],
+		]);
 		const res = await this._provider().chat({
 			model: this._model(),
-			messages: [
-				{ role: 'system', content: 'Pick the option that best serves the goal. Answer with its letter only.' },
-				{ role: 'user', content: `${state}\n\nGoal: ${goal}\nOptions:\n${options}` },
-			],
+			messages: [{ role: 'system', content: 'Pick the option that best serves the goal. Answer with its letter only.' }, ...turns],
+			...chat ? { thread: chat.thread } : {},
 			sampling: { temperature: 0 },
 			maxTokens: 1,
 			enableReasoning: false,
@@ -145,13 +174,18 @@ export class ChatSystemOne implements SystemOne {
 	}
 }
 
-/** What `addJev` takes: its name (default `jev`), and where Jev answers ({@link JevOpts}). */
-export type JevConfig = Partial<JevOpts> & { name?:string };
+/** What `addJev` takes: its name (default `jev`), where Jev answers ({@link JevOpts}), and the most options it is shown at once. */
+export type JevConfig = Partial<JevOpts> & Pick<ModelSpec, 'maxOptionsPerPick'> & { name?:string };
 
 /** TypeSafe's Jev as a provider (`addJev`): a System One and nothing else, under its one role, its name. */
 export class Jev extends ModelProvider {
 	constructor({ name = 'jev', ...opts }:JevConfig = {}) {
 		super(name, { chat: () => Promise.reject(new Error('Jev only picks')) }, opts, new JevSystemOne(opts));
+	}
+
+	/** Its one role, its name, showing at most `maxOptionsPerPick` options at once. */
+	public override configure({ maxOptionsPerPick }:JevConfig = {}):this {
+		return super.configure({ models: { [this.name]: { maxOptionsPerPick } } });
 	}
 }
 

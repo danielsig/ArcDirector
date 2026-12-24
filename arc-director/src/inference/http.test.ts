@@ -1625,6 +1625,27 @@ describe('System One', () => {
 		assert.ok(seen[0].topLogprobs);
 	});
 
+	it('goes on with a decision\'s earlier questions as one conversation, the new one only its options, under the decision\'s thread', async () => {
+		const seen:ChatRequest[] = [];
+		const chat = new ChatSystemOne(() => ({
+			chat: async (req) => {
+				seen.push(req);
+				return { content: 'A', toolCalls: [] };
+			},
+		}), () => 'gemma');
+		const first = { attack: 'slash(others.filter("enemy")) — 2 to pick from', hold: 'wait()' };
+		assert.equal(await chat.pick('state', 'win', { Orc: 'slash(Orc)', Imp: 'slash(Imp)' }, { thread: 'Ash choose', turns: [{ criteria: first, picked: 'attack' }] }), 'Orc');
+		assert.deepEqual(seen[0].messages.slice(1).map((m) => [m.role, m.content]), [
+			['user', 'state\n\nGoal: win\nOptions:\nA. slash(others.filter("enemy")) — 2 to pick from\nB. wait()'],
+			['assistant', 'A'],
+			['user', 'Options:\nA. slash(Orc)\nB. slash(Imp)'],
+		]);
+		assert.equal(seen[0].thread, 'Ash choose');
+		await chat.pick('state', 'win', first);
+		assert.equal(seen[1].messages.length, 2, 'a question on its own is one turn');
+		assert.equal(seen[1].thread, undefined);
+	});
+
 	it('reads the letter a chat model answered where the server returns no log probabilities', async () => {
 		const chat = new ChatSystemOne(() => ({ chat: async () => ({ content: ' B', toolCalls: [] }) }), () => 'm');
 		assert.equal(await chat.pick('state', 'hold the gate', { hold: 'wait()', slash: 'slash(Raider)' }), 'slash');

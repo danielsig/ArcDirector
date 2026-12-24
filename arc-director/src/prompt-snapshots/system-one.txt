@@ -8,6 +8,7 @@
 
 # request 1
 model: "fake"
+thread: "Sentry choose"
 sampling: {
 	"temperature": 0
 }

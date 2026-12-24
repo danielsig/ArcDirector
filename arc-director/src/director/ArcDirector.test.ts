@@ -21,7 +21,7 @@ import { Bearing } from '../perception/perception-types.js';
 import { formatSight } from '../perception/sight.js';
 import { formatInventory } from '../perception/carrying.js';
 import { parseArc } from '../arc/wire.js';
-import { ArcDirector } from './ArcDirector.js';
+import { ArcDirector, type DirectorJSON } from './ArcDirector.js';
 import { Meet } from '../character/arc-runner.js';
 import { ModelRole } from './ModelRole.js';
 import './shortcuts.js';
@@ -3226,7 +3226,7 @@ describe('choose', () => {
 		director.withChoose({ state: false, add: { bell: () => 'The alarm bell rings', quiet: () => undefined } });
 		const asked = director.choiceQuestion('Guard', { hold: 'go_to(EastGate)', flee: 'go_to(Keep)' });
 		assert.equal(asked!.state, 'bell: The alarm bell rings');
-		director.withChoose({ replace: (ask, defaults) => [`Picking among ${Object.keys(ask.criteria).join(', ')}`, defaults.state] });
+		director.withChoose({ state: true, add: undefined, replace: (ask, defaults) => [`Picking among ${Object.keys(ask.criteria).join(', ')}`, defaults.state] });
 		assert.match(director.choiceQuestion('Guard', { hold: 'go_to(EastGate)', flee: 'go_to(Keep)' })!.state, /^Picking among hold, flee\nYou are Guard\./);
 		director.dispose();
 	});
@@ -3493,6 +3493,124 @@ describe('choose', () => {
 		assert.equal(await code, 'smile', 'the game\'s own code is no program: it is called still');
 		assert.deepEqual([called, ran], [['smile'], ['go_to(EastGate)', 'go_to(EastGate)']]);
 		director.dispose();
+	});
+
+	/** Ash among foes at `at` (each tagged `enemy`), choosing with a System One that answers by `answer`; `ran` lists her steps. */
+	async function amongFoes(at:{ [id:string]:number[] }, answer:(keys:string[], n:number)=>string, spec:Partial<ModelSpec> = {}, opts:{ hold?:Promise<void>; saved?:DirectorJSON; chat?:(req:ChatRequest)=>ChatResponse; chatLimit?:number } = {}):Promise<{ director:ArcDirector<string>; ash:Character<string>; ran:string[]; asked:{ [key:string]:string }[]; logs:string[] }> {
+		const ran:string[] = [];
+		const asked:{ [key:string]:string }[] = [];
+		const logs:string[] = [];
+		const director = new ArcDirector<string>()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.onVerb(async (call) => {
+				ran.push(`${call.verb}(${String(call.args.target ?? '')})`);
+				if (call.verb === 'go_to') {
+					await opts.hold;
+				}
+				return { status: 'ok', verb: call.verb };
+			})
+			.onLog((entry) => logs.push(entry.message))
+			.withWorld({ find: (id) => id, geometry: { axes: Axes.Plane, getPose: (id) => (at[id] ? { point: at[id] } : undefined) }, getTags: (id) => (id === 'Ash' ? [] : ['enemy']) })
+			.addCharacter('Ash')
+			.addFake({ chat: opts.chat, models: { fake: { maxOptionsPerPick: opts.chatLimit } } })
+			.addFake({ name: 'picker', models: { picker: { maxOptionsPerPick: spec.maxOptionsPerPick } }, pick: async (state, goal, criteria) => {
+				asked.push(criteria);
+				return answer(Object.keys(criteria), asked.length - 1);
+			} });
+		Object.keys(at).filter((id) => id !== 'Ash').forEach((id) => director.addCharacter(id));
+		director.models.withDefaultSystemOne('picker');
+		if (opts.saved) {
+			director.load(opts.saved);
+		}
+		await director.connect();
+		return { director, ash: director.character('Ash')!, ran, asked, logs };
+	}
+
+	const FOES = { Ash: [0, 0], Orc: [2, 0], Goblin: [8, 0], Troll: [3, 0], Imp: [5, 0] };
+
+	it('asks the choice, then whom its list comes to, and runs it on the one picked, not the nearest', async () => {
+		const { director, ash, ran, asked } = await amongFoes(FOES, (keys, n) => (n === 0 ? 'attack' : 'Goblin'));
+		assert.equal(await ash.choose('Fight', { attack: 'follow(others.filter("enemy"))', rest: 'wait()' }), 'attack');
+		await waitFor(() => ran.length > 0);
+		assert.deepEqual([asked.length, Object.keys(asked[1]!)], [2, ['Orc', 'Troll', 'Imp', 'Goblin']], 'nearest first');
+		assert.deepEqual(ran, ['follow(Goblin)']);
+		director.dispose();
+	});
+
+	it('logs each decision in one line: the choice, and whom its list came to among how many', async () => {
+		const { director, ash, logs } = await amongFoes(FOES, (keys, n) => (n === 0 ? 'attack' : 'Goblin'));
+		await ash.choose('Fight', { attack: 'follow(others.filter("enemy"))', rest: 'wait()' });
+		assert.deepEqual(logs.filter((line) => line.startsWith('choose') && !line.includes('\n')), ['choose "Fight": attack → Goblin (of 4)']);
+		director.dispose();
+	});
+
+	it('orders a list by the game\'s sorter, the lowest first, ties as the library has them and NaN last; one that throws is logged and passed over', async () => {
+		const threat:{ [id:string]:number } = { Orc: 1, Goblin: 1, Troll: NaN, Imp: 0 };
+		const { director, ash, asked, logs } = await amongFoes(FOES, (keys, n) => (n % 2 === 0 ? 'attack' : keys[0]!));
+		director.withChoose({ sortBy: { follow: { target: (c, ask) => (ask.verb === 'follow' && ask.arg === 'target' ? threat[c.id]! : 0) } } });
+		await ash.choose('Fight', { attack: 'follow(others.filter("enemy"))', rest: 'wait()' });
+		assert.deepEqual(Object.keys(asked[1]!), ['Imp', 'Orc', 'Goblin', 'Troll']);
+		director.withChoose({ sortBy: { follow: { target: () => {
+			throw new Error('no threat table');
+		} } } });
+		await ash.choose('Fight', { attack: 'follow(others.filter("enemy"))', rest: 'wait()' });
+		assert.deepEqual(Object.keys(asked[3]!), ['Orc', 'Troll', 'Imp', 'Goblin']);
+		assert.ok(logs.some((line) => /sortBy follow\.target: no threat table/.test(line)));
+		director.dispose();
+	});
+
+	it('shows no more of a list than its System One takes, and fails a game\'s choose of more choices than that, unasked', async () => {
+		const { director, ash, asked } = await amongFoes(FOES, (keys, n) => (n === 0 ? 'attack' : keys[0]!), { maxOptionsPerPick: 2 });
+		await ash.choose('Fight', { attack: 'follow(others.filter("enemy"))', rest: 'wait()' });
+		assert.deepEqual(Object.keys(asked[1]!), ['Orc', 'Troll']);
+		const before = asked.length;
+		const result = await ash.enact(parseArc('choose("Fight", a=wait(), b=wait(2), c=wait(3))', ash.verbs));
+		assert.deepEqual([result.status, showNamingText(result.reason ?? ''), asked.length], ['failed', 'System One: 3 choices, picker takes 2', before]);
+		director.dispose();
+	});
+
+	it('hands a model that takes over mid-decision the questions answered so far, and passes over one shown more options than it takes', async () => {
+		const chats:ChatRequest[] = [];
+		const chat = (req:ChatRequest):ChatResponse => {
+			chats.push(req);
+			return { content: 'B', toolCalls: [] };
+		};
+		const failing = (keys:string[], n:number):string => {
+			if (n > 0) {
+				throw new Error('down');
+			}
+			return 'attack';
+		};
+		const taken = await amongFoes(FOES, failing, {}, { chat });
+		await taken.ash.choose('Fight', { attack: 'follow(others.filter("enemy"))', rest: 'wait()' });
+		await waitFor(() => taken.ran.length > 0);
+		assert.deepEqual(taken.ran, ['follow(Troll)']);
+		assert.deepEqual(chats[0]!.messages.slice(1).map((m) => m.role), ['user', 'assistant', 'user'], 'the choice already picked, then whom');
+		taken.director.dispose();
+		const narrow = await amongFoes(FOES, failing, {}, { chat, chatLimit: 3 });
+		await narrow.ash.choose('Fight', { attack: 'follow(others.filter("enemy"))', rest: 'wait()' });
+		assert.equal(chats.length, 1, 'four to pick from, and the chat model takes three');
+		assert.ok(narrow.logs.some((line) => line.includes('fake takes 3 options, not 4')));
+		narrow.director.dispose();
+	});
+
+	it('keeps whom a list came to in a save, and goes on with it once loaded, unasked', async () => {
+		const hold = gate();
+		const first = await amongFoes(FOES, (keys, n) => (n === 0 ? 'attack' : 'Imp'), {}, { hold: hold.wait });
+		void first.ash.enact(parseArc('choose("Fight", attack=go_to(others.filter("enemy")) && follow(others.filter("enemy")), rest=wait())', first.ash.verbs));
+		await waitFor(() => first.ran.length > 0);
+		assert.deepEqual([first.ran, first.asked.length], [['go_to(Imp)'], 2], 'one list written twice is one pick');
+		const saved = JSON.parse(JSON.stringify(first.director.toJSON())) as DirectorJSON;
+		first.director.dispose();
+		const next = await amongFoes(FOES, () => 'rest', {}, { saved });
+		await waitFor(() => {
+			next.director.tick(0.1);
+			return next.ran.includes('follow(Imp)');
+		});
+		assert.deepEqual([next.ran, next.asked.length], [['go_to(Imp)', 'follow(Imp)'], 0]);
+		next.director.dispose();
+		hold.open();
 	});
 
 	it('asks its System One how a new plan meets the one running, the same way', async () => {

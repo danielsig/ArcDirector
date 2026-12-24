@@ -2,7 +2,7 @@ import { channelOf, CHOOSE_VERB, IF_VERB, takenChannels, TEST_VERB, WHILE_ARG } 
 import { Channel } from './Channel.js';
 import { uniq } from '../utils/collections.js';
 import { neverEnds } from './validate.js';
-import { choicesOf, withLoneWait } from './choose.js';
+import { aimArc, choicesOf, withLoneWait } from './choose.js';
 import type { ArgPath } from './constraints.js';
 import { firstStep, groupArc, isArc, resultFromJSON, resultToJSON, type Arc, type ArcResult, type ArcResultJSON, type Join, type Step, type StepArg } from './arc-types.js';
 import { namedText, namingText, readTextWithIDs } from '../character/text-with-ids.js';
@@ -31,6 +31,7 @@ import {
 	triggerIsTrue,
 	type ArcHandler,
 	type ArcSession,
+	type Picked,
 	type Race,
 	type ReactionProgress,
 	type StepExecutor,
@@ -892,11 +893,15 @@ class IfFrame extends Frame {
 	}
 }
 
-/** Ask `session.pick` for a name, then run the choice under it. A pick a reaction ran through is stale: it is asked again. */
+/**
+ * Ask `session.pick` for a name, then run the choice under it, each list it picks from given what it came to. A pick a
+ * reaction ran through is stale: it is asked again.
+ */
 class ChooseFrame extends Frame {
-	private _pick:Task<string> | undefined;
+	private _pick:Task<Picked> | undefined;
 	private _token = 0;
 	private _name:string | undefined;
+	private _picks:Picked['picks'];
 	private _choices:{ [choice:string]:Arc } | undefined;
 
 	constructor(m:ArcMachine, depth:number, private readonly _step:Step) {
@@ -905,20 +910,20 @@ class ChooseFrame extends Frame {
 
 	public static load(json:FrameJSON<'choose'>, m:ArcMachine, refs:Refs):ChooseFrame {
 		const frame = new ChooseFrame(m, json.depth, refs.step(json.step));
-		({ token: frame._token, name: frame._name } = json);
+		({ token: frame._token, name: frame._name, picks: frame._picks } = json);
 		return frame;
 	}
 
 	/** A pick under way is not saved: loaded, it asks again. */
 	public toJSON(refs:Refs):FrameJSON<'choose'> {
-		return { kind: 'choose', ...this.head(), step: refs.path(this._step), token: this._token, name: this._name };
+		return { kind: 'choose', ...this.head(), step: refs.path(this._step), token: this._token, name: this._name, ...this._picks ? { picks: this._picks } : {} };
 	}
 
 	protected resume(child?:ArcResult):Turn {
 		const s = this.m.session;
 		const fail = (reason:string):Turn => ({ done: { status: 'failed', verb: CHOOSE_VERB, reason } });
 		if (this._name !== undefined) {
-			s.lastChoice = { name: this._name, result: child! };
+			s.lastChoice = { name: this._name, ...this._picks ? { picks: this._picks } : {}, result: child! };
 			return { done: child! };
 		}
 		if (!s.pick) {
@@ -933,7 +938,7 @@ class ChooseFrame extends Frame {
 			}
 			s.lastPickAt = s.now();
 			this._token = s.token;
-			this._pick = task(s.pick(typeof this._step.args.goal === 'string' ? this._step.args.goal : '', this._choices, s.lastChoice));
+			this._pick = task(s.pick(typeof this._step.args.goal === 'string' ? this._step.args.goal : '', this._choices, s.lastChoice, s.bindings));
 		}
 		const picking = this._pick;
 		if (!picking.settled) {
@@ -950,12 +955,14 @@ class ChooseFrame extends Frame {
 			this._pick = undefined;
 			return this.resume();
 		}
-		const name = picking.value!;
+		const { name, picks } = picking.value!;
 		if (!Object.hasOwn(this._choices, name)) {
 			return fail(`unknown choice '${name}'`);
 		}
 		this._name = name;
-		return { push: new ChainFrame(this.m, this.depth + 1, this._choices[name], `${CHOOSE_VERB}.arc`) };
+		this._picks = picks && Object.keys(picks).length > 0 ? picks : undefined;
+		const arc = this._picks && s.verbs ? aimArc(this._choices[name], s.verbs, this._picks) : this._choices[name];
+		return { push: new ChainFrame(this.m, this.depth + 1, arc, `${CHOOSE_VERB}.arc`) };
 	}
 }
 
@@ -1297,7 +1304,7 @@ export class ArcMachine {
 		const frames = this._stack.map((frame) => frame.toJSON(refs));
 		const session:SessionJSON = {
 			token: s.token, fail: failToJSON(s.fail), shields: s.shields, parked: s.parked, lastPickAt: s.lastPickAt, lastStartAt: s.lastStartAt, from: s.from,
-			lastChoice: s.lastChoice && { name: s.lastChoice.name, result: resultToJSON(s.lastChoice.result) },
+			lastChoice: s.lastChoice && { ...s.lastChoice, result: resultToJSON(s.lastChoice.result) },
 			running: s.running.map((handler) => refs.handlerAt(handler)), bindings: [...s.bindings],
 			passes: [...s.passes].map(([step, n]) => [refs.path(step), n]), whens: [...s.whens].map(([step, progress]) => [refs.path(step), { ...progress }]),
 		};
@@ -1404,7 +1411,7 @@ type FrameStates = {
 	exec:{ step:StepPath; alone:boolean; rounds:number; race?:number; above:number; running:boolean };
 	host:{ step:StepPath; race?:number; token:number; result?:ArcResultJSON; since?:number };
 	if:{ step:StepPath; phase?:'cond' | 'branch' | 'else'; outerFail?:FailJSON };
-	choose:{ step:StepPath; token:number; name?:string };
+	choose:{ step:StepPath; token:number; name?:string; picks?:Picked['picks'] };
 	loop:{ step:StepPath; started:boolean; round:number; missed:number; since:number; clock:number; hold:boolean; last:ArcResultJSON; items?:ExprVal[]; name:string };
 	park:{ handlers:number[]; asked?:number; rounds:number };
 };
@@ -1425,7 +1432,7 @@ function loadFrame<K extends keyof FrameStates>(json:FrameJSON<K>, m:ArcMachine,
 /** A session's state as its save holds it: who runs by place in `handlers`, a loop's passes and a `when`'s runs by step. */
 type SessionJSON = Pick<ArcSession, 'token' | 'shields' | 'parked' | 'lastPickAt' | 'lastStartAt' | 'from'> & {
 	fail?:FailJSON;
-	lastChoice?:{ name:string; result:ArcResultJSON };
+	lastChoice?:Picked & { result:ArcResultJSON };
 	running:number[];
 	bindings:[string, ExprVal][];
 	passes:[StepPath, number][];
@@ -1537,7 +1544,7 @@ export function restoreArc(json:ArcMachineJSON, program:Program, execute:StepExe
 	})));
 	Object.assign(session, {
 		token: s.token, fail: failFromJSON(s.fail), shields: s.shields, parked: s.parked, lastPickAt: s.lastPickAt, lastStartAt: s.lastStartAt, from: s.from,
-		lastChoice: s.lastChoice && { name: s.lastChoice.name, result: resultFromJSON(s.lastChoice.result) },
+		lastChoice: s.lastChoice && { ...s.lastChoice, result: resultFromJSON(s.lastChoice.result) },
 		running: s.running.map((at) => refs.handlers[at]), bindings: new Map(s.bindings), whens,
 		passes: new Map(s.passes.map(([path, n]):[Step, number] => [refs.step(path), n])),
 		frames: [], races: [], signal: undefined,

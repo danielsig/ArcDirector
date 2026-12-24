@@ -49,7 +49,8 @@ export type { PromptStyle } from './mind/prompt.js';
 export type {
 	ChatRequest, ChatResponse, InferenceProvider, JsonSchemaResponseFormat, ToolDef,
 } from './inference/provider.js';
-export type { SystemOne } from './inference/system-one.js';
+export type { PickChat, PickTurn, SystemOne } from './inference/system-one.js';
+export type { PickAsk, PickCandidate, PickSorter } from './director/ArcDirector.js';
 
 // Genre hosts.
 export type { RTSHost } from './rts/rts-types.js';

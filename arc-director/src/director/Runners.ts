@@ -702,7 +702,7 @@ export class Runners<TEntity> {
 	private runnerDeps(id:string, spec:{ laws?:LawSpec[]; maxLaws?:number; cooldown?:number }, kit:KitSource<TEntity>, runner:()=>ArcRunner<TEntity>):RunnerOptions<TEntity> {
 		const director = this._director;
 		const { dispatcher, watches, worldVerbs, pick, systemOneOf } = internalsOf(director);
-		const systemOne:ArcPick = (goal, choices, last) => pick(runner(), goal, choices, last);
+		const systemOne:ArcPick = (goal, choices, last, names) => pick(runner(), goal, choices, last, names);
 		return {
 			id,
 			verbs: director.verbs,
@@ -747,6 +747,10 @@ export class Runners<TEntity> {
 				};
 			},
 			defaults: director.mindDefaults,
+			maxChoices: () => {
+				const own = internalsOf(director).systemOneOf(owner);
+				return own === undefined ? undefined : director.models.limitOf(own);
+			},
 			senses: director.senses.all,
 			tools: director.tools.all,
 			autoEnact: true,

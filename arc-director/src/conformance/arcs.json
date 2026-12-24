@@ -1111,11 +1111,11 @@
 		},
 		{
 			"text": "choose(a=wait())",
-			"error": "choose needs a goal: choose(\"what to settle\", name=arc, …)"
+			"error": "choose needs a goal: what the choice settles, in words"
 		},
 		{
 			"text": "choose(\"hold\")",
-			"error": "choose needs at least one name=arc choice"
+			"error": "choose needs at least one choice: a name and its steps"
 		},
 		{
 			"text": "choose(\"hold\", until=wait())",

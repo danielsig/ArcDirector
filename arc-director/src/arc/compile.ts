@@ -86,6 +86,8 @@ export type ReplyContext = {
 	ids:WordMap;
 	/** Fewest choices a `choose` is worth asking about. */
 	minChoices:number;
+	/** Most choices a `choose` may have: what its System One is shown at once. None: no limit. */
+	maxChoices?:number;
 	/** The arcs an explicit `think` may be written directly in (`if.arc`). */
 	explicitThinkAllowedInside:readonly ArgPath[];
 	/** Whether a bad reply goes back to be written again; without, it runs as written and its verbs say what went wrong. */
@@ -225,17 +227,24 @@ export class ReplyReader {
 		return endlessProblem(program, verbs) ?? misplacedThink(program, this._ctx.explicitThinkAllowedInside) ?? (this._ctx.repairs ? this.fewChoices(arc) ?? this._ctx.problem?.(arc, stood) : undefined);
 	}
 
-	/** Why a `choose` in `arc` has too few choices to be worth asking about, if one has. */
+	/**
+	 * Why a `choose` in `arc` has too few choices to be worth asking about, or more than its System One is shown at once,
+	 * if one has. The most wins over the fewest.
+	 */
 	private fewChoices(arc:Arc):ArcError | undefined {
-		const least = this._ctx.minChoices;
-		let found:number | undefined;
+		const most = this._ctx.maxChoices ?? Infinity;
+		const least = Math.min(this._ctx.minChoices, most);
+		let found:ArcError | undefined;
 		eachStep(arc, this._ctx.verbs, (step) => {
 			const count = Object.keys(choicesOf(step)).length;
 			if (step.verb === CHOOSE_VERB && count < least) {
-				found ??= count;
+				found ??= new ArcError(`choose needs at least ${least} choices, one for each way things may go: this one has ${count}`);
+			}
+			if (step.verb === CHOOSE_VERB && count > most) {
+				found ??= new ArcError(`choose takes at most ${most} choices: this one has ${count}`);
 			}
 		});
-		return found === undefined ? undefined : new ArcError(`choose needs at least ${least} choices, one for each way things may go: this one has ${found}`);
+		return found;
 	}
 
 	/**
