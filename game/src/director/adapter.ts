@@ -116,7 +116,7 @@ export function addXAIReasoning<TEntity>(director:ArcDirector<TEntity>, id:strin
 /** Each room as regions: its `memory` for everyone in it, and each of its `memories` for that one character. */
 function roomRegions(rooms:RoomDef[]):{ [region:string]:RegionSpec<GameObject> } {
 	return Object.fromEntries(rooms.flatMap((room):[string, RegionSpec<GameObject>][] => {
-		const theirs = Object.entries(room.memories ?? {}).map(([id, memory]):[string, RegionSpec<GameObject>] => [`${room.name}:${id}`, { on: room.name, who: (body) => idOf(body) === id, memory }]);
+		const theirs = Object.entries(room.memories ?? {}).map(([id, memory]):[string, RegionSpec<GameObject>] => [`${room.name}:${id}`, { on: room.name, who: (body, runner) => runner.id === id, memory }]);
 		return room.memory ? [[room.name, { on: room.name, memory: room.memory }], ...theirs] : theirs;
 	}));
 }

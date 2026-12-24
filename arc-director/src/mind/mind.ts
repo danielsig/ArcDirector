@@ -27,7 +27,7 @@ import type { FeelingLevels, Mood } from '../character/feeling.js';
 import { idsIn, joinTextWithIDs, namedText, namingText, personOf, readTextWithIDs, showNamingText, showTextWithIDs, type NamingText, type TextWithIDs } from '../character/text-with-ids.js';
 import { RESERVED_TAGS } from '../world/world-types.js';
 import type { Persona } from '../character/Persona.js';
-import type { Goal, Watches } from '../character/character-types.js';
+import type { PersonaGoal, Watches } from '../character/character-types.js';
 import { Meet, type ArcRunner, type Holder } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import { lawGroup, type Law } from '../arc/laws.js';
@@ -2489,7 +2489,7 @@ export class Mind<TEntity = unknown> {
 	}
 
 	/** `goal` is reached: it stops being a goal, and whoever listens hears. */
-	public finishGoal(goal:Goal<never>):void {
+	public finishGoal(goal:PersonaGoal):void {
 		this.persona.finishGoal(goal, this._now, this.ownKnowers(), this.thinkThread());
 		(this._deps.features ?? []).forEach((feature) => feature.goalReached(this, goal));
 	}
@@ -2511,7 +2511,7 @@ export class Mind<TEntity = unknown> {
 	}
 
 	/** The goals that carry `mark`, or only the one reading `text` when it is named. */
-	private goalsMarked(mark:string, text:string | undefined):Goal<never>[] {
+	private goalsMarked(mark:string, text:string | undefined):PersonaGoal[] {
 		return this.persona.goals.filter((g) => (text ? sameWords(g.text, mark + text) : g.text.startsWith(mark)));
 	}
 

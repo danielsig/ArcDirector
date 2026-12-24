@@ -98,6 +98,8 @@ export type RunnerDeps<TEntity = unknown> = {
 	 * runner of that id gave it reads it (`command`), with what that one keeps under what this one does.
 	 */
 	catalog?:(from?:string)=>Catalog | undefined;
+	/** The game's answer where a watch is exactly the name of one of its watches (`addWatches`), asked of this runner; none for any other watch. */
+	gameAnswer?:(watch:string)=>boolean | undefined;
 	/** What it may use. Object or callback, fetched every tick, so the host can mutate it in place. */
 	kit:KitSource<TEntity>;
 	/** Its System One now, or undefined while it has none: the one way it is asked, by the `choose` verb, a merge and {@link ArcRunner.choose}. Without one, the verb is withheld. */
@@ -214,6 +216,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 	private readonly _walkToGroup:RunnerDeps['walkToGroup'];
 	private readonly _getRequiredChannels:RunnerDeps['getRequiredChannels'];
 	private readonly _isThingValue:RunnerDeps['isThingValue'];
+	private readonly _gameAnswer:RunnerDeps['gameAnswer'];
 	private readonly _featuresLetCommand:RunnerDeps<TEntity>['featuresLetCommand'];
 	public catalog?:(from?:string)=>Catalog | undefined;
 	/** Object or callback. Assign a new one any time. Fetched every tick. */
@@ -315,6 +318,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 		this._walkToGroup = opts.walkToGroup;
 		this._getRequiredChannels = opts.getRequiredChannels;
 		this._isThingValue = opts.isThingValue;
+		this._gameAnswer = opts.gameAnswer;
 		this._featuresLetCommand = opts.featuresLetCommand;
 		this.catalog = opts.catalog;
 		this.kit = opts.kit;
@@ -1067,6 +1071,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 			watchedAt: () => this.watchedAt,
 			nextTime: () => this.nextTime(),
 			catalog: () => this.catalog?.(session.from),
+			gameAnswer: this._gameAnswer,
 			extraChannels: (step, channel) => this.extraChannels(step, channel),
 			nameOf: (id) => this.mind?.nameOf(id) ?? id,
 			keep: (id, field, value) => this.keep(id, field, value),

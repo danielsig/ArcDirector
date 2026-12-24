@@ -349,7 +349,8 @@ export class Dispatcher<TEntity> {
 	 */
 	public call(runner:ArcRunner<TEntity>, step:Step, body:TEntity | undefined, signal:AbortSignal):RunnerCall<TEntity> | ArcResult {
 		const fail = (reason:string):ArcResult => ({ status: 'failed', verb: step.verb, reason });
-		const catalogAt = (point?:Vec):Catalog | undefined => internalsOf(this._director).watches.catalog(runner, body, point && new SampleCache(), point);
+		const { watches } = internalsOf(this._director);
+		const catalogAt = (point?:Vec):Catalog | undefined => watches.catalog(runner, body, point && new SampleCache(), point);
 		const spec = this._director.verbs.get(step.verb);
 		const args:{ [arg:string]:unknown } = { ...step.args };
 		for (const [key, value] of Object.entries(args)) {
@@ -371,14 +372,19 @@ export class Dispatcher<TEntity> {
 				}
 				args[key] = picked.id;
 			}
-			const broken = kind === 'watch' ? watchProblem(value, catalogAt()) : undefined;
+			const broken = kind === 'watch' && !watches.gameWatches.has(value.trim()) ? watchProblem(value, catalogAt()) : undefined;
 			if (broken) {
 				return fail(`${key}: ${broken}`);
 			}
 		}
-		// What watch arg `arg` comes to, here or as if at `point`. No catalog, or an expression that does not evaluate: absent.
+		// What watch arg `arg` comes to, here or as if at `point`: the game's answer where it names one of the game's watches,
+		// wherever the runner stands. No catalog, or an expression that does not evaluate: absent.
 		const valueOf = (arg:string, point?:Vec):ExprVal => {
 			const expr = args[arg];
+			const game = typeof expr === 'string' ? watches.getGameAnswer(runner, expr.trim(), body) : undefined;
+			if (game !== undefined) {
+				return { kind: 'bool', value: game };
+			}
 			const catalog = typeof expr === 'string' && expr.trim() ? catalogAt(point) : undefined;
 			const r = catalog && evaluate(expr as string, catalog);
 			return r && !r.error ? r.value : ABSENT;
@@ -454,7 +460,7 @@ export class Dispatcher<TEntity> {
 	 */
 	public async runInPlace(runner:ArcRunner<TEntity>, verb:string, arc:Arc, granted:boolean, own:{ signals?:WeakSet<AbortSignal>; session?:(session:ArcSession)=>void } = {}):Promise<ArcResult> {
 		const director = this._director;
-		const session = createArcSession({ verbs: director.verbs, catalog: () => runner.catalog?.(), now: () => director.time, watchedAt: internalsOf(runner).watchedAt, nextTime: () => runner.nextTime(), reaction: runner.arcSession?.running.at(-1) });
+		const session = createArcSession({ verbs: director.verbs, catalog: () => runner.catalog?.(), gameAnswer: (watch) => internalsOf(director).watches.getGameAnswer(runner, watch), now: () => director.time, watchedAt: internalsOf(runner).watchedAt, nextTime: () => runner.nextTime(), reaction: runner.arcSession?.running.at(-1) });
 		own.session?.(session);
 		const result = await runArc(arc, (inner, signal) => {
 			if (signal && own.signals) {

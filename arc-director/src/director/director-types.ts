@@ -86,10 +86,17 @@ export interface CharacterSpec<TEntity = unknown> extends RunnerSpec<TEntity> {
 }
 
 /**
- * A test of a character or collective: a watch, as it sees the world (`'isCarrying(me, "Axe")'`), or the game's own
- * test of its body. `director.isMet(id, condition)` asks one.
+ * The game's own yes or no for a runner, in code: handed its body (none for a runner with none, a gamemaster) and the
+ * runner. A watch of the game's by name (`addWatches({ night: () => sky.isNight })`), or a {@link Condition}'s test
+ * (`who: (body) => idOf(body) === 'Bram'`).
  */
-export type Condition<TEntity = unknown> = string | ((body:TEntity)=>boolean);
+export type GameWatch<TEntity = unknown> = (body:TEntity | undefined, runner:ArcRunner<TEntity>)=>boolean;
+
+/**
+ * A test of a character or collective: a watch, as it sees the world (`'isCarrying(me, "Axe")'`) or by the name of one
+ * of the game's (`'night'`), or the game's own test. `director.isMet(id, condition)` asks one.
+ */
+export type Condition<TEntity = unknown> = string | GameWatch<TEntity>;
 
 /**
  * What doing `verb` needs of whoever does it: other fields are its args, matched by id or tag; `condition` a watch on

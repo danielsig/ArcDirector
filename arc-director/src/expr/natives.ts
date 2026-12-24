@@ -27,7 +27,7 @@ const BADLY_HURT = 0.35;
 /**
  * What an expression catalog is built from ({@link buildCatalog}): the world's things and queries as a character
  * reads them (who and what is there, health, carried things), the geometry the director measures from `withWorld`, the host's own
- * functions and how numbers are written (`withFunctions`, `withStringifiers`), each feature's, and the director's cache and
+ * functions and how numbers are written (`addFunctions`, `withStringifiers`), each feature's, and the director's cache and
  * memory of the last thought. Internal: hosts give its parts through those builder methods.
  */
 export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
@@ -49,7 +49,7 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	/** Whether `who` may `verb` now, its cooldown over; undefined (ready) for a verb with none. A `choose` leaves out a choice whose first verb is not ready. */
 	isReady?:(who:ExprEntity, verb:string)=>boolean | undefined;
 	cache:SampleCache;
-	/** Functions of the host's own (`withFunctions`) and of features (`feeling(u)`), over the built-in ones. */
+	/** Functions of the host's own (`addFunctions`) and of features (`feeling(u)`), over the built-in ones. */
 	functions?:{ [name:string]:NativeFn };
 	distance?:(a:ExprEntity, b:ExprEntity)=>number | undefined;
 	/** Length of the route a character would take; undefined = no way there. */

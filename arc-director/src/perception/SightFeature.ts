@@ -6,7 +6,6 @@ import { Collective } from '../collective/Collective.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import type { Condition } from '../director/director-types.js';
 import { Feature, type WatchKernels } from '../director/Feature.js';
-import { isConditionMet } from '../director/Watches.js';
 import type { Catalog } from '../expr/expr-types.js';
 import { buildCatalog, dummyEntity } from '../expr/natives.js';
 import { evaluate } from '../expr/eval.js';
@@ -247,11 +246,12 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 		const notice = this._options.notice ?? {};
 		const isNoticed = (tag:string):boolean => Object.hasOwn(notice, tag);
 		const runner = internalsOf(this.director).runners.rows.get(snap.self.id)?.runner;
+		const { watches } = internalsOf(this.director);
 		let view:Catalog | undefined;
-		const viewOnce = ():Catalog | undefined => (view ??= runner && internalsOf(this.director).watches.catalog(runner, body));
+		const viewOnce = ():Catalog | undefined => (view ??= runner && watches.catalog(runner, body));
 		// Each watch's answer, asked once a look.
 		const held = new Map<string, boolean>();
-		const holds = ({ when }:NoticeRule<TEntity>, thing:SeenObject):boolean => (typeof when === 'string' ? getOrAdd(held, when, () => isConditionMet(when, body, viewOnce)) : body !== undefined && when(body, thing));
+		const holds = ({ when }:NoticeRule<TEntity>, thing:SeenObject):boolean => (typeof when === 'string' ? getOrAdd(held, when, () => watches.isMet(runner, when, body, viewOnce)) : body !== undefined && when(body, thing));
 		// Each noticed tag's first rule that holds for `thing`, nothing where none does.
 		const ruleOf = (tag:string, thing:SeenObject):NoticeRule<TEntity> | undefined => {
 			const rules = notice[tag];

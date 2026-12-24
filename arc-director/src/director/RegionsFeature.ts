@@ -9,7 +9,7 @@ import { poseOf } from '../world/lookup.js';
 import { isInside } from '../world/placement.js';
 import { internalsOf } from '../internals.js';
 import type { ArcDirector } from './ArcDirector.js';
-import type { Condition, RunnerCall } from './director-types.js';
+import type { Condition, GameWatch, RunnerCall } from './director-types.js';
 import { Feature, type FeatureTick } from './Feature.js';
 import { compact, isEqual, sortBy } from '../utils/collections.js';
 import { evaluate } from '../expr/eval.js';
@@ -178,7 +178,7 @@ export class RegionsFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * Whether a body is one of those `who` picks (an id, or an expression over a list, `units.filter("TagA")`) as
 	 * `call`'s runner sees the world, read once a tick.
 	 */
-	private pickedBy(call:RunnerCall<TEntity>, who:string):(body:TEntity)=>boolean {
+	private pickedBy(call:RunnerCall<TEntity>, who:string):GameWatch<TEntity> {
 		const { runner } = call;
 		let read:{ at:number; bodies:ReadonlySet<TEntity> } | undefined;
 		return (body) => {
@@ -189,7 +189,7 @@ export class RegionsFeature<TEntity = unknown> extends Feature<TEntity> {
 				const ids = value === undefined ? [who] : value.error ? [] : idsInVal(value.value);
 				read = { at: now, bodies: new Set(compact(ids.map((id) => this.director.character(id)?.body))) };
 			}
-			return read.bodies.has(body);
+			return body !== undefined && read.bodies.has(body);
 		};
 	}
 

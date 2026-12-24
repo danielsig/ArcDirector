@@ -9,7 +9,7 @@ import type { Collective } from '../collective/Collective.js';
 import type { Mind } from '../mind/mind.js';
 import type { ArcFormat, Manner, MindEvent } from '../mind/mind-types.js';
 import type { ExprVal, NativeFn } from '../expr/expr-types.js';
-import type { Goal, KitSource } from '../character/character-types.js';
+import type { KitSource, PersonaGoal } from '../character/character-types.js';
 import type { JsonValue } from '../json.js';
 import type { SeenObject } from '../perception/perception-types.js';
 import { writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
@@ -330,7 +330,7 @@ export abstract class Feature<TEntity = unknown> {
 	}
 
 	/** `mind` reached `goal`, by its `until` or its own word: it is a goal no more. */
-	public goalReached(mind:Mind<TEntity>, goal:Goal<never>):void {}
+	public goalReached(mind:Mind<TEntity>, goal:PersonaGoal):void {}
 
 	/** A Verifier ruled on the criteria it held `runner` to (`addVerifier`): met, or let go once its rounds ran out. */
 	public criteriaVerified(runner:ArcRunner<TEntity>, verdict:CriteriaVerdict):void {}

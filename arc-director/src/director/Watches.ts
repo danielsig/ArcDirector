@@ -23,7 +23,7 @@ import { rowsOf, type Inventory } from '../perception/carrying.js';
 import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Runners.js';
 import type { WatchKernels } from './Feature.js';
-import type { Condition, SeenName } from './director-types.js';
+import type { Condition, GameWatch, SeenName } from './director-types.js';
 import type { JsonValue } from '../json.js';
 import { compact, getOrAdd, uniq } from '../utils/collections.js';
 
@@ -33,19 +33,6 @@ export function fit(value:ExprVal):number {
 		return value.value.length > 0 ? 1 : 0;
 	}
 	return value.kind === 'entity' ? 1 : watchScore(value).score;
-}
-
-/**
- * Whether `condition` is met for one with the body `body`: the game's test of that body, or a watch that evaluates and
- * fits over `view`, its watch-language view, built only for a watch. False with no body or view to ask.
- */
-export function isConditionMet<TEntity>(condition:Condition<TEntity>, body:TEntity | undefined, view:()=>Catalog | undefined):boolean {
-	if (typeof condition !== 'string') {
-		return body !== undefined && condition(body);
-	}
-	const catalog = view();
-	const r = catalog && evaluate(condition, catalog);
-	return !!r && !r.error && fit(r.value) > 0;
 }
 
 /** Why a watch expression can never be true (bad syntax, leftover English, a function there is none of), as opposed to false right now. */
@@ -70,8 +57,10 @@ export function watchProblem(expr:string, catalog:Catalog | undefined):string | 
 export class Watches<TEntity> {
 	/** The host's naming policy (`withNames`). */
 	public names:SeenName<TEntity> | undefined;
-	/** The host's own watch functions (`withFunctions`), over every feature's. */
+	/** The host's own watch functions (`addFunctions`), over every feature's. */
 	public functions:{ [name:string]:NativeFn } = {};
+	/** The game's own watches by name (`addWatches`). */
+	public readonly gameWatches = new Map<string, GameWatch<TEntity>>();
 	/** How the game has the library word its things (`withStringifiers`). */
 	public stringifiers:Stringifiers = {};
 
@@ -81,6 +70,61 @@ export class Watches<TEntity> {
 	private _named = { time: NaN, byMind: new WeakMap<Mind<TEntity>, WeakMap<ExprEntity, ExprEntity>>() };
 
 	constructor(private readonly _director:ArcDirector<TEntity>) {}
+
+	/**
+	 * The game's answer for `runner` from `body`, where `watch` is exactly the name of one of its watches (`addWatches`):
+	 * its function, called as it is, with nothing parsed and no view built. None for any other watch, and none for a
+	 * runner with no view of the world (a character with no body), which is not asked.
+	 */
+	public getGameAnswer(runner:ArcRunner<TEntity>, watch:string, body = runner.body):boolean | undefined {
+		const test = this.gameWatches.get(watch);
+		return test && this.hasView(runner, body) ? this.ask(test, `watch ${watch}`, body, runner) : undefined;
+	}
+
+	/**
+	 * Whether `condition` holds for `runner` from `body` now: the game's test, or the game's watch it names, asked as it
+	 * is; any other watch evaluated and fitted over `view`, built only for one. False with no runner or view to ask.
+	 */
+	public isMet(runner:ArcRunner<TEntity> | undefined, condition:Condition<TEntity>, body:TEntity | undefined, view:()=>Catalog | undefined):boolean {
+		if (typeof condition !== 'string') {
+			return !!runner && this.hasView(runner, body) && this.ask(condition, 'condition', body, runner);
+		}
+		const game = runner && this.getGameAnswer(runner, condition, body);
+		if (game !== undefined) {
+			return game;
+		}
+		const catalog = view();
+		const r = catalog && evaluate(condition, catalog);
+		return !!r && !r.error && fit(r.value) > 0;
+	}
+
+	/**
+	 * Whether `runner` sees the world from `body`: any runner with a body, a collective with a character in the scene, and
+	 * any other runner but a character from nowhere.
+	 */
+	private hasView(runner:ArcRunner<TEntity>, body:TEntity | undefined):boolean {
+		if (body !== undefined) {
+			return true;
+		}
+		return runner instanceof Collective ? this.present(runner) !== undefined : !(runner instanceof Character);
+	}
+
+	/** What `test` answers for `runner` from `body`: false where it throws, which is logged as `what`'s. */
+	private ask(test:GameWatch<TEntity>, what:string, body:TEntity | undefined, runner:ArcRunner<TEntity>):boolean {
+		try {
+			return test(body, runner);
+		}
+		catch (err) {
+			this._director.log({ name: runner.id, message: `${what}: ${err instanceof Error ? err.message : String(err)}`, error: true });
+			return false;
+		}
+	}
+
+	/** The game's watch `name` as a value in `runner`'s view from `body`: none where the game has no watch of that name. */
+	private gameValue(runner:ArcRunner<TEntity>, body:TEntity | undefined, name:string):ExprVal | undefined {
+		const test = this.gameWatches.get(name);
+		return test && { kind: 'bool', value: this.ask(test, `watch ${name}`, body, runner) };
+	}
 
 	/**
 	 * The watch-language view `runner` has from `body` (its voice's, unless given), its collective's roster (`units`) too;
@@ -236,8 +280,8 @@ export class Watches<TEntity> {
 			canSee: blocksLines(world) ? (a, b) => inLineOfSight(world, a.id, b.id, sight?.mediumOf(director.bodyOf(a.id)))
 				: sight && ((a, b) => sight.sees(a.id, b.id) ?? true),
 			bindings: this.bind(runner, parts).bound,
-			// A name no binding gives, found when a watch first reads it: the world's own word, `events`, then each feature's.
-			lookup: (name) => ownWord?.(name) ?? (name === 'events' ? events() : lookups.reduce<ExprVal | undefined>((found, find) => found ?? find(name), undefined)),
+			// A name no binding gives, found when a watch first reads it: the game's watch, the world's own word, `events`, then each feature's.
+			lookup: (name) => this.gameValue(runner, body, name) ?? ownWord?.(name) ?? (name === 'events' ? events() : lookups.reduce<ExprVal | undefined>((found, find) => found ?? find(name), undefined)),
 			// Ready once its cooldown is over: the library's count (`VerbDef.cooldown`, a kit's `cooldowns`) and the host's.
 			isReady: (who, verb) => (director.character(who.id)?.readyIn(verb) ?? 0) <= 0 && (kernels.isReady?.(who, verb) ?? true),
 			// Every feature's natives (`feeling(u)`), the host's own over them.
@@ -269,12 +313,13 @@ export class Watches<TEntity> {
 	}
 
 	/**
-	 * Throws on a name two of `runner`'s watch parts bind (a feature's and a dial's), or one its mind's watches has, as one
-	 * would hide the other: the director asks it of each runner once they are wired. A clash that comes later (a type
+	 * Throws on a name two of `runner`'s watch parts bind (a feature's and a dial's), or one its mind's watches or the
+	 * game's watches (`addWatches`) have, as one would hide the other: the director asks it of each runner once they are wired. A clash that comes later (a type
 	 * picked up that a dial shares a name with) does not throw: its watches read the first of them.
 	 */
 	public checkBindings(runner:ArcRunner<TEntity>):void {
-		const [clash] = this.bind(runner, this.partsOf(runner)).clashes;
+		const pinned = Object.keys(listenerOf(runner)?.persona.watchList() ?? {}).find((name) => this.gameWatches.has(name));
+		const [clash] = [...this.bind(runner, this.partsOf(runner)).clashes, ...pinned === undefined ? [] : [`'${pinned}', a watch and the game's watch`]];
 		if (clash) {
 			throw new Error(`ArcDirector: ${runner.id}'s watches read two things called ${clash}: rename one`);
 		}
@@ -290,7 +335,7 @@ export class Watches<TEntity> {
 		parts.forEach((part, i) => {
 			const by = `${features[i]?.constructor.name ?? runner.id}'s`;
 			for (const [name, value] of Object.entries(part?.bindings ?? {})) {
-				const had = from.get(name) ?? (Object.hasOwn(watches, name) ? 'a watch' : undefined);
+				const had = from.get(name) ?? (this.gameWatches.has(name) ? "the game's watch" : Object.hasOwn(watches, name) ? 'a watch' : undefined);
 				if (had !== undefined) {
 					clashes.push(`'${name}', ${had} and ${by}`);
 					continue;
@@ -488,6 +533,8 @@ export class Watches<TEntity> {
 		return {
 			...sample,
 			...(world ? geometryKernels(internalsOf(this._director).ground(world), first.character.id, poses) : {}),
+			// The game's watches are asked of the collective, not of the character it looks through.
+			lookup: (name) => this.gameValue(collective, undefined, name) ?? sample.lookup?.(name),
 			me: dummyEntity(collective.id, { tags: [RESERVED_TAGS.character] }),
 			inventory: undefined,
 		};

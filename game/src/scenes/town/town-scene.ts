@@ -12,7 +12,7 @@ import { createMountains } from '../../kit/land/mountains';
 import { TOWN_DAY, TOWN_LOOK } from '../../render/look';
 import { MORRIGAN, VALERIUS, type PartyHero } from '../party-heroes';
 import { STAFF, SWORD, SWORD_KEYS, type Scene, type SceneCharacter } from '../scene';
-import { addTownsfolk, TOWN_VERBS, TOWNSFOLK_CHARACTERS } from './town-hive';
+import { addTownsfolk, isEvening, TOWN_VERBS, TOWNSFOLK_CHARACTERS } from './town-hive';
 import { addTownControls } from './town-controls';
 import { TOWN_KNOWLEDGE } from './town-knowledge';
 import { TOWN_CHUNKS } from './town-map';
@@ -28,7 +28,7 @@ const HERO_VERBS = [...TOWN_VERBS, 'attack', 'block', 'protect'];
  * `hero` in town, standing as `body` says: what brought them here (`arrived`), what they want tonight, and the `laws`
  * they fight wolves by. Each knows the other's voice.
  */
-function guest(hero:PartyHero, body:SceneCharacter['body'], arrived:string, goals:Goal[], laws:LawSpec[]):SceneCharacter {
+function guest(hero:PartyHero, body:SceneCharacter['body'], arrived:string, goals:Goal<GameObject>[], laws:LawSpec[]):SceneCharacter {
 	const memories = [...hero.memories ?? [], { text: arrived, tags: ['backstory', 'Brackenford'], pinned: true }];
 	return { ...hero, body, mind: {}, kit: { verbs: HERO_VERBS }, memories, goals, laws, knows: { [VALERIUS.id]: true, [MORRIGAN.id]: true } };
 }
@@ -143,8 +143,8 @@ export const TOWN:Scene = {
 		// What the heroes lived stirs as they see each other.
 		.withFeelings()
 		.withDials((dials) => dials.add('weather', weatherDial(host.world)).add('wolf_pack', wolfPackDial(host)))
-		// The hour the sky shows, for the days kept by it: the tavern's evening crowd.
-		.withFunctions({ hour: () => ({ kind: 'number', value: hourAt(TOWN_DAY, host.world.time) }) })
+		// Evening by the hour the sky shows, for the days kept by it: the tavern's evening crowd.
+		.addWatches({ evening: () => isEvening(hourAt(TOWN_DAY, host.world.time)) })
 		// The watch stays on her feet.
 		.configureFeature(SitDownFeature, () => new SitDownFeature(host), (sitting) => sitting.configure({ when: (call) => isAtLeisure(host, call) && !ON_WATCH.includes(call.runner.id) }))
 		// Whoever a hero speaks to, trades with, gives to, uses something on or strikes answers with a mind of its own,

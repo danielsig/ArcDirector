@@ -75,11 +75,13 @@ interface Townsman {
 	dye?:{ [part:string]:number };
 }
 
-/** Evening at Brackenford, as its sky turns (`hour`): from five in the afternoon to one in the morning. */
-const EVENING = 'hour() >= 17 || hour() < 1';
+/** Whether `hour` is evening at Brackenford: from five in the afternoon to one in the morning. */
+export function isEvening(hour:number):boolean {
+	return hour >= 17 || hour < 1;
+}
 
-/** A day's first step for one who goes to the tavern only of an evening: waiting for it, wherever the day left them. */
-const TILL_EVENING = `wait(seconds=600, until=${EVENING})`;
+/** A day's first step for one who goes to the tavern only of an evening: waiting for it (the game's watch `evening`), wherever the day left them. */
+const TILL_EVENING = 'wait(seconds=600, until=evening)';
 
 /** Everyone who lives in Brackenford, house by house, each with the day they keep. */
 export const TOWNSFOLK:readonly Townsman[] = [

@@ -21,9 +21,10 @@ import { sectionsOf, type PromptSections } from './prompt-sections.js';
 import { ABSENT, ExprError, SampleCache, type Catalog, type NativeFn } from '../expr/expr-types.js';
 import type { Stringifiers } from '../perception/stringifiers.js';
 import { evaluateWho, lawMatches } from '../collective/who.js';
+import { BOUND_NAMES } from '../arc/validate.js';
 import { createArcSession, DEFAULT_REARM, firstStartable, pollArcSession, reactionOf, watchIsTrue, type ArcHandler, type ArcSession, type LastChoice } from '../arc/run.js';
 import { PriorityMindQueue, type MindQueue, ThoughtReason, type ThoughtRow } from '../think/queue.js';
-import { callEach, type ArcRunnerSpec, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GamemasterSpec, type SeenName, type RunnerCall, type VerbHandler } from './director-types.js';
+import { callEach, type ArcRunnerSpec, type CharacterSpec, type CollectiveSpec, type Condition, type DirectorLog, type GameWatch, type GamemasterSpec, type SeenName, type RunnerCall, type VerbHandler } from './director-types.js';
 import { ModelRegistry, type LiveModel } from './model-registry.js';
 import { ModelRole } from './ModelRole.js';
 import type { ModelProvider } from './ModelProvider.js';
@@ -49,7 +50,7 @@ import { Verbs } from './Verbs.js';
 import { WorldVerbsFeature } from '../world/WorldVerbsFeature.js';
 import { Runners, collectiveOf, ownMindOf } from './Runners.js';
 import { Dispatcher } from './Dispatcher.js';
-import { isConditionMet, Watches } from './Watches.js';
+import { Watches } from './Watches.js';
 import { compact, defined, mapValues, uniq } from '../utils/collections.js';
 
 /** What `choose` is asking, and of whom: what `withChoose`'s sections read. */
@@ -596,8 +597,9 @@ export class ArcDirector<TEntity = unknown> {
 		if (!routine || character.arcSession || this._time < routine.restUntil) {
 			return;
 		}
-		const catalog = routine.until ? character.catalog?.() : undefined;
-		if (routine.until && catalog && watchIsTrue(routine.until, catalog)) {
+		const game = routine.until ? this._watches.getGameAnswer(character, routine.until) : undefined;
+		const catalog = routine.until && game === undefined ? character.catalog?.() : undefined;
+		if (game || (routine.until && catalog && watchIsTrue(routine.until, catalog))) {
 			internalsOf(character).forgetRoutinePlace();
 			return;
 		}
@@ -865,7 +867,8 @@ export class ArcDirector<TEntity = unknown> {
 	 * not evaluate; a test of its body, false without one.
 	 */
 	public isMet(id:string, condition:Condition<TEntity>):boolean {
-		return isConditionMet(condition, this.bodyOf(id), () => this.viewOf(id));
+		const runner = this.character(id) ?? this.collective(id)?.voice ?? this._runners.rows.get(id)?.runner;
+		return this._watches.isMet(runner, condition, runner?.body, () => this.viewOf(id));
 	}
 
 	/** The watch-language view runner `id` has now, as {@link evaluate} reads it. */
@@ -880,12 +883,42 @@ export class ArcDirector<TEntity = unknown> {
 	}
 
 	/**
-	 * The game's own functions in the watch language, by name (`isLit(Torch)`), over the built-in and features'
+	 * Adds the game's own functions in the watch language, by name (`isLit(Torch)`), over the built-in and features'
 	 * ones. Each gets its args and the catalog it runs in: `me`, and `point(who)` to measure where someone is (as if
-	 * `me` stood where a verb asks). A second call replaces the first.
+	 * `me` stood where a verb asks). A name given again replaces that function.
 	 */
-	public withFunctions(functions:{ [name:string]:NativeFn }):this {
-		this._watches.functions = functions;
+	public addFunctions(functions:{ [name:string]:NativeFn }):this {
+		this._watches.functions = { ...this._watches.functions, ...functions };
+		return this;
+	}
+
+	/** Drops the game's functions of these names (`addFunctions`). */
+	public removeFunctions(...names:string[]):this {
+		this._watches.functions = Object.fromEntries(Object.entries(this._watches.functions).filter(([name]) => !names.includes(name)));
+		return this;
+	}
+
+	/**
+	 * Adds the game's own watches, by name: `addWatches({ night: () => sky.isNight, onDuty: (body, runner) =>
+	 * roster.isOnDuty(runner.id) })`. A watch that is exactly one's name (a law's `watch: 'night'`, `wait(until=night)`,
+	 * a goal's `until`, a requirement's `condition`) is answered by calling it, handed the body and runner it is asked
+	 * of, with nothing parsed and no view of the world built; inside an expression (`night && count(Wolf) > 2`) the name
+	 * reads as its answer. Each is quick, has no side effects and may be asked several times a tick; one that throws is
+	 * logged and false, and a character with no body is not asked. Minds are not told the names. A name given again
+	 * replaces that watch. Throws for a name that is no word, or one every watch reads already (`me`, `events`).
+	 */
+	public addWatches(watches:{ readonly [name:string]:GameWatch<TEntity> }):this {
+		const taken = Object.keys(watches).find((name) => !/^[A-Za-z_]\w*$/.test(name) || BOUND_NAMES.has(name) || name === 'hasHeard');
+		if (taken !== undefined) {
+			throw new Error(`ArcDirector: no watch of the game's may be called '${taken}': a watch's name is a new word`);
+		}
+		Object.entries(watches).forEach(([name, watch]) => this._watches.gameWatches.set(name, watch));
+		return this;
+	}
+
+	/** Drops the game's watches of these names (`addWatches`): a watch that names one is false from then on. */
+	public removeWatches(...names:string[]):this {
+		names.forEach((name) => this._watches.gameWatches.delete(name));
 		return this;
 	}
 
@@ -1364,7 +1397,7 @@ export class ArcDirector<TEntity = unknown> {
 	 */
 	private pollRunner(runner:ArcRunner<TEntity>, lawHandlers:()=>ArcHandler[], catalog:ArcSession['catalog']):void {
 		const session = runner.arcSession;
-		const opts = { catalog: catalog ?? session?.catalog, now: () => this._time, rearm: this._rearm, extraHandlers: lawHandlers, abortHost: () => this.abortArc(runner.id) };
+		const opts = { catalog: catalog ?? session?.catalog, gameAnswer: (watch:string) => this._watches.getGameAnswer(runner, watch), now: () => this._time, rearm: this._rearm, extraHandlers: lawHandlers, abortHost: () => this.abortArc(runner.id) };
 		if (session) {
 			pollArcSession(Object.assign(session, opts));
 			return;

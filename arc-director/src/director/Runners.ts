@@ -716,6 +716,7 @@ export class Runners<TEntity> {
 			getRequiredChannels: (step) => internalsOf(director).features.flatMap((feature) => feature.getRequiredChannels(runner(), step)),
 			talk: () => director.getFeature(TalkFeature<TEntity>),
 			catalog: (from) => watches.catalogFrom(runner(), from),
+			gameAnswer: (watch) => watches.getGameAnswer(runner(), watch),
 			systemOne: () => (systemOneOf(runner()) ? systemOne : undefined),
 			stepStarts: (step) => internalsOf(director).features.forEach((feature) => feature.stepStarts(runner(), step)),
 			stepEnded: (step, result) => internalsOf(director).features.forEach((feature) => feature.stepEnded(runner(), step, result)),

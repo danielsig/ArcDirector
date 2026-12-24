@@ -135,6 +135,11 @@ export type ArcSession = {
 	/** Who gave this program, by id, when another did (`command`): what it keeps, its steps read too. */
 	from?:string;
 	catalog?:()=>Catalog | undefined;
+	/**
+	 * The game's answer where a watch is exactly the name of one of its watches (`addWatches`), asked of its runner; none
+	 * for any other watch, or a runner with no view of the world. None: every watch is read in {@link catalog}.
+	 */
+	gameAnswer?:(watch:string)=>boolean | undefined;
 	now:()=>number;
 	/** Resolves once `now` moves on. Without it, a loop of instant iterations yields a turn of the event loop instead. */
 	nextTime?:()=>Promise<void>;
@@ -177,7 +182,7 @@ export type LastChoice = { name:string; result:ArcResult };
 export type ArcPick = (goal:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice)=>Promise<string>;
 
 /** What a new session is given: its hooks into the world and clock. */
-export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraChannels' | 'nameOf' | 'keep' | 'from'>> & {
+export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'gameAnswer' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraChannels' | 'nameOf' | 'keep' | 'from'>> & {
 	/** The reaction this session's arc runs within (an alias's arc in a law): its loops and endless verbs follow its trigger. */
 	reaction?:ArcHandler;
 };
@@ -232,6 +237,34 @@ export function watchIsTrue(watch:string, catalog:Catalog):boolean {
 	return watchScore(r.value).score > 0;
 }
 
+/**
+ * How `session`'s runner answers watches now: a name its program gave (`let`) read in its view; else the game's own
+ * watch of that name, asked as it is; else the watch evaluated in its view, built the first time one needs it. None
+ * where it has no view of the world.
+ */
+export function watchAsker(session:ArcSession):(watch:string)=>boolean | undefined {
+	let built = false;
+	let view:Catalog | undefined;
+	const answers = new Map<string, boolean | undefined>();
+	const answer = (watch:string):boolean | undefined => {
+		const game = session.bindings.has(watch) ? undefined : session.gameAnswer?.(watch);
+		if (game !== undefined) {
+			return game;
+		}
+		if (!built) {
+			view = liveCatalog(session);
+			built = true;
+		}
+		return view && watchIsTrue(watch, view);
+	};
+	return (watch) => {
+		if (!answers.has(watch)) {
+			answers.set(watch, answer(watch));
+		}
+		return answers.get(watch);
+	};
+}
+
 function allHandlers(session:ArcSession):ArcHandler[] {
 	const extras = session.extraHandlers?.() ?? [];
 	const inner:ArcHandler[] = [];
@@ -245,12 +278,12 @@ function allHandlers(session:ArcSession):ArcHandler[] {
  * Notes how each of `handlers` stands now, and returns those that may start: unfinished, armed, and watch true. An
  * `until` that is met finishes its reaction for good; a watch false for a reaction's `rearm` arms it again.
  */
-function startable(session:ArcSession, handlers:ArcHandler[], catalog:Catalog):ArcHandler[] {
+function startable(session:ArcSession, handlers:ArcHandler[], holds:(watch:string)=>boolean | undefined):ArcHandler[] {
 	return handlers.filter((h) => {
-		if (h.until && h.progress && !h.progress.ended && watchIsTrue(h.until, catalog)) {
+		if (h.until && h.progress && !h.progress.ended && holds(h.until)) {
 			h.progress.ended = true;
 		}
-		return !handlerFinished(h) && noteTrigger(session, h, watchIsTrue(h.watch, catalog)) && !h.arm.fired;
+		return !handlerFinished(h) && noteTrigger(session, h, !!holds(h.watch)) && !h.arm.fired;
 	});
 }
 
@@ -281,9 +314,9 @@ export function startRunning(session:ArcSession, handler:ArcHandler):void {
 /** The reaction on top has ended. Its watch is asked now too: one that ended as its watch went false may re-arm at once. */
 export function stopRunning(session:ArcSession):void {
 	const ended = session.running.pop();
-	const catalog = ended && liveCatalog(session);
-	if (ended && catalog) {
-		noteTrigger(session, ended, watchIsTrue(ended.watch, catalog));
+	const isTrue = ended && watchAsker(session)(ended.watch);
+	if (ended && isTrue !== undefined) {
+		noteTrigger(session, ended, isTrue);
 	}
 	session.onReactionEnd?.();
 }
@@ -295,16 +328,18 @@ export function stopRunning(session:ArcSession):void {
 export function pollArcSession(session:ArcSession):void {
 	const candidates = allHandlers(session);
 	// Nothing to watch: no view to build.
-	if (candidates.length === 0 && session.running.length === 0) {
+	if ((candidates.length === 0 && session.running.length === 0) || session.pending) {
 		return;
 	}
-	const catalog = liveCatalog(session);
-	if (!catalog || session.pending) {
-		return;
-	}
-	const ready = startable(session, candidates, catalog);
+	const holds = watchAsker(session);
 	const top = session.running.at(-1);
-	if (top?.until && top.progress && !top.progress.ended && watchIsTrue(top.until, catalog)) {
+	// With no view of the world (its character down), nothing is asked and nothing re-arms.
+	const first = candidates[0]?.watch ?? top?.until;
+	if (first !== undefined && holds(first) === undefined) {
+		return;
+	}
+	const ready = startable(session, candidates, holds);
+	if (top?.until && top.progress && !top.progress.ended && holds(top.until)) {
 		top.progress.ended = true;
 	}
 	const next = top?.progress?.ended || session.lastStartAt === session.now() ? undefined : ready.find((h) => !top || h.rank < top.rank);
@@ -324,8 +359,8 @@ export function interruptArc(session:ArcSession, pending:ArcPending):void {
 /** The reaction that may start first, with no program running: for a runner that is idle. */
 export function firstStartable(session:ArcSession):ArcHandler | undefined {
 	const candidates = allHandlers(session);
-	const catalog = candidates.length > 0 ? liveCatalog(session) : undefined;
-	return catalog && startable(session, candidates, catalog)[0];
+	const holds = watchAsker(session);
+	return candidates.length > 0 && holds(candidates[0].watch) !== undefined ? startable(session, candidates, holds)[0] : undefined;
 }
 
 /**
@@ -552,11 +587,8 @@ export function raceOver(race:Race, session:ArcSession):boolean {
 	if (race.reaction && session.shields === 0 && session.now() >= race.holdUntil && !triggerIsTrue(race.reaction, session)) {
 		race.cause = 'trigger';
 	}
-	if (!race.cause && race.until) {
-		const catalog = liveCatalog(session);
-		if (catalog && watchIsTrue(race.until, catalog)) {
-			race.cause = 'until';
-		}
+	if (!race.cause && race.until && watchAsker(session)(race.until)) {
+		race.cause = 'until';
 	}
 	return !!race.cause;
 }
@@ -610,6 +642,5 @@ export function runTest(step:Step, session:ArcSession):ArcResult {
  * longer true.
  */
 export function triggerIsTrue(reaction:ArcHandler, session:ArcSession):boolean {
-	const catalog = liveCatalog(session);
-	return !catalog || watchIsTrue(reaction.watch, catalog);
+	return watchAsker(session)(reaction.watch) ?? true;
 }

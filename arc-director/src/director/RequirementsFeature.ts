@@ -1,6 +1,5 @@
 import { Channel } from '../arc/Channel.js';
 import type { ArcResult } from '../arc/arc-types.js';
-import { watchIsTrue } from '../arc/run.js';
 import { argKind, type VerbDef } from '../arc/stock-verbs.js';
 import type { Character } from '../character/Character.js';
 import { namingText, parseTextWithIDs, readTextWithIDs, showNamingText, showTextWithIDs, type NameOf, type NamingText, type TextWithIDs } from '../character/text-with-ids.js';
@@ -112,10 +111,15 @@ export class RequirementsFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** The first rule of the verb whose args all name what the step does, by id or tag, unmet: its reason in the doer's names. */
 	public override refuses(call:RunnerCall<TEntity>):ArcResult | undefined {
 		const rules = this.all().filter((r):r is VerbRequirement => isOnVerb(r) && r.verb === call.verb);
-		const catalog = rules.length ? internalsOf(this.director).watches.catalog(call.runner, call.body) : undefined;
-		const named = (key:string, want:unknown):boolean => call.args[key] === want
-			|| (!!catalog && catalogEntities(catalog).some((e) => e.id === call.args[key] && needleMatch(e, String(want))));
-		const rule = rules.find((r) => Object.entries(r).every(([key, want]) => FIELDS.has(key) || named(key, want)) && !(catalog && watchIsTrue(r.condition, catalog)));
+		const { watches } = internalsOf(this.director);
+		// The doer's view, built the first time a rule needs it.
+		let catalog:Catalog | undefined;
+		const view = ():Catalog | undefined => (catalog ??= watches.catalog(call.runner, call.body));
+		const named = (key:string, want:unknown):boolean => {
+			const seen = call.args[key] === want ? undefined : view();
+			return call.args[key] === want || (!!seen && catalogEntities(seen).some((e) => e.id === call.args[key] && needleMatch(e, String(want))));
+		};
+		const rule = rules.find((r) => Object.entries(r).every(([key, want]) => FIELDS.has(key) || named(key, want)) && !watches.isMet(call.runner, r.condition, call.body, view));
 		return rule && { status: 'failed', verb: call.verb, reason: this.reasonOf(rule) };
 	}
 

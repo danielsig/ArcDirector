@@ -1518,7 +1518,7 @@ describe('stock world verbs', () => {
 			const grid = new Grid().place('Ann', [0, 0]).place('Mushroom', [0, 100]);
 			// A spot is scored as if Ann stood there: `spots()` counts each look from where she is not.
 			const counted = (d:ArcDirector<string>):void => {
-				d.withWorld({ ...d.world!, getThings: () => ['Mushroom'], geometry: { ...d.world!.geometry!, nearRadius: 4 } }).withFunctions({ spots: (args, ctx) => {
+				d.withWorld({ ...d.world!, getThings: () => ['Mushroom'], geometry: { ...d.world!.geometry!, nearRadius: 4 } }).addFunctions({ spots: (args, ctx) => {
 					const at = ctx.catalog.point?.(ctx.catalog.me);
 					views += at && distance([...at], grid.point.get('Ann')!) > 1e-6 ? 1 : 0;
 					return { kind: 'number', value: 0 };

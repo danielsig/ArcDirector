@@ -2,7 +2,7 @@ import type { ArcDirector } from '../director/ArcDirector.js';
 import { callEach } from '../director/director-types.js';
 import { Feature, type FeatureTick } from '../director/Feature.js';
 import type { Mind } from '../mind/mind.js';
-import type { Goal } from './character-types.js';
+import type { Goal, PersonaGoal } from './character-types.js';
 
 /** What `withGoals` takes. */
 export type GoalsOptions<TEntity = unknown> = {
@@ -26,7 +26,7 @@ export class GoalsFeature<TEntity = unknown> extends Feature<TEntity> {
 		return this;
 	}
 
-	public override goalReached(mind:Mind<TEntity>, goal:Goal<never>):void {
+	public override goalReached(mind:Mind<TEntity>, goal:PersonaGoal):void {
 		callEach('onReached', this._onReached, [mind.id, goal as Goal<TEntity>], (entry) => this.director.log(entry));
 	}
 

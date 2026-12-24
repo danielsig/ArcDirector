@@ -23,8 +23,9 @@ export { MapForm, MapLabel } from './mind/map.js';
 export type { DrawMap, Landmark, MapDrawing, MapOptions, MapView, ServerCanvas } from './mind/map.js';
 export type { TalkSense } from './mind/talk.js';
 
-// The watch language: the values a world's queries and the game's own functions (`withFunctions`) hand it.
+// The watch language: the values a world's queries and the game's own functions (`addFunctions`) hand it, and the game's own watches (`addWatches`).
 export type { ExprEntity, ExprVal, NativeFn } from './expr/index.js';
+export type { GameWatch } from './director/director-types.js';
 
 // Specs: who the characters are, and what they may do.
 export type { CharacterSpec, CollectiveSpec, GamemasterSpec, ItemRequirement, Requirement, Routine, RunnerSpec, VerbRequirement } from './director/director-types.js';

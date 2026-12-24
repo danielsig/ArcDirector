@@ -22,6 +22,9 @@ export type Goal<TEntity = unknown> = {
 	until?:Condition<TEntity>;
 };
 
+/** A goal of any game's, as a persona keeps it: its `until` is the director's to ask (`ArcDirector.isMet`). */
+export type PersonaGoal = Omit<Goal, 'until'> & { until?:string | ((...args:never[])=>boolean) };
+
 /** Thoughts a reached goal stays pinned, as long as the thoughts that keep a mentioned article or a tool's result from repeating. */
 export const GOAL_PINNED_THOUGHTS = 5;
 

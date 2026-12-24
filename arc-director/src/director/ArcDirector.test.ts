@@ -14,7 +14,7 @@ import { SampleCache, type NativeFn } from '../expr/expr-types.js';
 import { stringifyVal } from '../expr/stringify.js';
 import * as lib from '../index.js';
 import { FOLLOW_UP_SUMMARY_ASK, beforeNowLine } from '../mind/prompt.js';
-// @ts-expect-error The catalog's inputs are internal: a host gives withWorld, withFunctions and withStringifiers.
+// @ts-expect-error The catalog's inputs are internal: a host gives withWorld, addFunctions and withStringifiers.
 import type { CatalogInputs as Internal } from '../index.js';
 import type { ChatRequest, ChatResponse } from '../inference/provider.js';
 import { Bearing } from '../perception/perception-types.js';
@@ -2677,7 +2677,7 @@ describe('regions', () => {
 			from: [-1, -1],
 			to: [1, 1],
 			memory: 'This is our lair.',
-			who: (id) => cursed.has(id),
+			who: (id) => id !== undefined && cursed.has(id),
 			onEnter: (id) => calls.push(`enter ${id}`),
 			onExit: (id) => calls.push(`exit ${id}`),
 		} }).connect();
@@ -4399,7 +4399,7 @@ describe('reaching goals', () => {
 	const goalsOf = (d:ArcDirector<GoalBody>):string[] => d.character('Baker')!.persona.goals.map((g) => g.text);
 	const pinnedOf = (d:ArcDirector<GoalBody>):string[] => d.character('Baker')!.persona.memory.pinned().map((m) => m.text);
 
-	for (const [how, until] of [['a watch', 'hasLoaf'], ['a predicate', (body:GoalBody) => body.done]] as const) {
+	for (const [how, until] of [['a watch', 'hasLoaf'], ['a predicate', (body:GoalBody | undefined) => !!body?.done]] as const) {
 		it(`ends a goal when ${how} holds, pins it for a few thoughts, and tells whoever listens`, async () => {
 			const state = { done: false };
 			const heard:string[] = [];
@@ -4497,7 +4497,7 @@ describe('reaching goals', () => {
 
 	it('takes a saved goal\'s test from the spec again; a reached one stays reached', async () => {
 		const state = { done: false };
-		const goals:CharacterSpec<GoalBody>['goals'] = [{ text: 'Buy a Loaf', until: (body) => body.done }, { text: 'Sell a Pie', until: 'hasLoaf' }];
+		const goals:CharacterSpec<GoalBody>['goals'] = [{ text: 'Buy a Loaf', until: (body) => !!body?.done }, { text: 'Sell a Pie', until: 'hasLoaf' }];
 		const first = await goalDirector(goals, state).connect();
 		const saved = JSON.parse(JSON.stringify(first.toJSON()));
 		first.dispose();
@@ -4517,24 +4517,171 @@ describe('reaching goals', () => {
 	});
 });
 
+describe('the game\'s own watches', () => {
+	/**
+	 * Guard, with `spec`, in a world where `night` is a watch of the game's, which notes each runner it is asked of
+	 * (`asked`), and `views` counts each view of the world built for Guard (its own values, read once a view).
+	 * Every verb runs at once and is noted in `ran`; the world finds a body for a capitalized name, but none for `Ghost` or a gamemaster.
+	 */
+	async function watchman(spec:CharacterSpec<Body> = {}, more:(d:ArcDirector<Body>)=>ArcDirector<Body> = (d) => d) {
+		const flags = { night: false, views: 0 };
+		const asked:string[] = [];
+		const ran:string[] = [];
+		const director = await more(new ArcDirector<Body>()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit(KIT)
+			.onVerb((call) => {
+				ran.push(`${call.verb} ${String(call.args.target ?? '')}`);
+				return { status: 'ok', verb: call.verb };
+			})
+			.withWorld({
+				find: (id) => (/^[A-Z]/.test(id) && id !== 'Ghost' && id !== 'Narrator' ? { paragraph: scene(), id } : undefined),
+				getFields: (body, viewer) => {
+					if (body === viewer && body.id === 'Guard') {
+						flags.views += 1;
+					}
+					return undefined;
+				},
+			})
+			.addWatches({ night: (body, runner) => {
+				asked.push(runner.id);
+				return flags.night;
+			} })
+			.addCharacter('Guard', spec)
+			.addCharacter('Ghost'))
+			.connect();
+		flags.views = 0;
+		const tick = async (n:number):Promise<void> => {
+			for (let i = 0; i < n; i++) {
+				director.tick(1);
+				await sleep(5);
+			}
+		};
+		return { director, flags, asked, ran, tick };
+	}
+
+	it('starts a law on its watch\'s name and builds no view of the world to ask it, until another law asks an expression', async () => {
+		const { director, flags, ran, tick } = await watchman({ laws: [{ name: 'bed', watch: 'night', arc: 'go_to(Bed)' }] });
+		await tick(3);
+		assert.deepEqual([ran, flags.views], [[], 0], 'asked every tick, and no view built for it');
+		flags.night = true;
+		await tick(2);
+		assert.deepEqual(ran, ['go_to Bed']);
+		director.dispose();
+		const mixed = await watchman({ laws: [{ name: 'bed', watch: 'night', arc: 'go_to(Bed)' }, { name: 'hurt', watch: 'isHurt(me)', arc: 'go_to(Well)' }] });
+		await mixed.tick(2);
+		assert.ok(mixed.flags.views > 0, 'an expression builds the view');
+		mixed.director.dispose();
+	});
+
+	it('ends a wait and a routine on its name', async () => {
+		const { director, flags, ran, tick } = await watchman({ routine: { arc: 'wait(seconds=600, until=night)\ngo_to(Tavern)' } });
+		await tick(3);
+		assert.deepEqual(ran, []);
+		flags.night = true;
+		await tick(2);
+		assert.equal(ran[0], 'go_to Tavern', 'the wait ends');
+		assert.equal(flags.views, 0);
+		director.dispose();
+		const day = await watchman({ routine: { arc: 'go_to(Square)\nwait(seconds=1)', until: 'night' } });
+		await day.tick(3);
+		assert.ok(day.ran.includes('go_to Square'));
+		day.flags.night = true;
+		await day.tick(1);
+		day.ran.length = 0;
+		await day.tick(3);
+		assert.deepEqual(day.ran, [], 'the routine stops while its until holds');
+		day.director.dispose();
+	});
+
+	it('reads as its answer by name, in an expression too, and asks no character with no body', async () => {
+		const { director, flags, asked } = await watchman({}, (d) => d.addFake().addGamemaster('Narrator'));
+		assert.deepEqual(['night', '!night', 'night && true'].map((watch) => director.isMet('Guard', watch)), [false, true, false]);
+		flags.night = true;
+		assert.deepEqual(['night', '!night', 'night && true'].map((watch) => director.isMet('Guard', watch)), [true, false, true]);
+		asked.length = 0;
+		assert.equal(director.isMet('Ghost', 'night'), false);
+		assert.deepEqual(asked, [], 'a character with no body is not asked');
+		assert.equal(director.isMet('Narrator', 'night'), true);
+		assert.equal(director.isMet('Guard', (body, runner) => body?.id === 'Guard' && runner.id === 'Guard'), true, 'a condition is handed the body and the runner');
+		assert.equal(director.isMet('Narrator', (body, runner) => body === undefined && runner.id === 'Narrator'), true, 'a runner with no body is handed none');
+		director.dispose();
+	});
+
+	it('refuses a step whose requirement names it while it is false', async () => {
+		const { director, flags } = await watchman({}, (d) => d.withRequirements([{ verb: 'go_to', condition: 'night', reason: 'only by night' }]));
+		const guard = director.character('Guard')!;
+		const refused = await guard.enact(parseArcText('go_to(Bed)', guard.activeVerbs()));
+		assert.deepEqual([refused.status, showNamingText(refused.reason ?? '', (id) => id)], ['failed', 'only by night']);
+		flags.night = true;
+		assert.equal((await guard.enact(parseArcText('go_to(Bed)', guard.activeVerbs()))).status, 'ok');
+		director.dispose();
+	});
+
+	it('adds call by call, drops by name, and is false where it throws, which is logged', async () => {
+		const logged:string[] = [];
+		let days = 0;
+		const { director } = await watchman({}, (d) => d.addWatches({ day: () => ++days > 0, broken: () => {
+			throw new Error('no sky');
+		} }).onLog((entry) => logged.push(entry.message)));
+		assert.deepEqual(['night', 'day', 'broken'].map((watch) => director.isMet('Guard', watch)), [false, true, false], 'a second call keeps the first');
+		assert.deepEqual(logged, ['watch broken: no sky']);
+		director.removeWatches('day').isMet('Guard', 'day');
+		assert.equal(days, 1, 'one dropped is not asked');
+		assert.throws(() => director.addWatches({ me: () => true }), /'me'/);
+		assert.throws(() => director.addWatches({ 'night falls': () => true }), /'night falls'/);
+		director.dispose();
+	});
+
+	it('hands each unit a collective\'s law reaches', async () => {
+		const { director, asked, tick } = await watchman({}, (d) => d.addFake().addCollective('Patrol', { kit: KIT, characters: { Ash: { kit: KIT }, Nyx: { kit: KIT } }, laws: [{ name: 'bed', watch: 'night', arc: 'go_to(Bed)' }] }));
+		await tick(2);
+		assert.deepEqual(['Ash', 'Nyx'].map((id) => asked.includes(id)), [true, true]);
+		director.dispose();
+	});
+
+	it('goes by a saved law on its name, and never starts one whose name the game no longer has', async () => {
+		const law = { laws: [{ name: 'bed', watch: 'night', arc: 'go_to(Bed)' }] };
+		const before = await watchman(law);
+		const saved = before.director.toJSON();
+		before.director.dispose();
+		const after = await watchman();
+		after.director.load(saved);
+		after.flags.night = true;
+		await after.tick(2);
+		assert.deepEqual(after.ran, ['go_to Bed']);
+		after.director.dispose();
+		const gone = await watchman();
+		gone.director.removeWatches('night').load(saved);
+		await gone.tick(2);
+		assert.deepEqual(gone.ran, []);
+		gone.director.dispose();
+	});
+
+	it('throws at wiring for a name a dial also has', async () => {
+		await assert.rejects(watchman({ kit: { ...KIT, dials: ['night'] } }, (d) => d.withDials((dials) => dials.add('night', { get: () => 1 }))), /two things called 'night', the game's watch and DialsFeature's/);
+	});
+});
+
 describe('the host\'s own watch functions and stringifiers', () => {
-	it('takes one set of functions per director, over the built-in ones, numbers to the decimals it sets, and keeps what it builds catalogs from to itself', () => {
+	it('adds functions call by call and drops them by name, over the built-in ones, numbers to the decimals it sets, and keeps what it builds catalogs from to itself', () => {
 		const times = (k:number):NativeFn => ([n]) => ({ kind: 'number', value: (n?.kind === 'number' ? n.value : 0) * k });
 		const director = new ArcDirector<{ id:string }>()
 			.withVerbs((v) => v.addStock())
 			.withWorld({ find: (id) => ({ id }) })
-			.withFunctions({ double: times(2) })
-			.withFunctions({ triple: times(3), count: times(10) })
+			.addFunctions({ double: times(2) })
+			.addFunctions({ triple: times(3), count: times(10) })
 			.withStringifiers({ decimals: 2 })
 			.withDefaultKit({ verbs: ['wait'] })
 			.addCharacter('Ann');
 		const tripled = director.evaluate('Ann', 'triple(2)');
 		assert.deepEqual(tripled.value, { kind: 'number', value: 6 });
-		assert.ok(director.evaluate('Ann', 'double(2)').error, 'a second call replaces the first');
+		assert.deepEqual(director.evaluate('Ann', 'double(2)').value, { kind: 'number', value: 4 }, 'a second call keeps the first');
 		assert.deepEqual(director.evaluate('Ann', 'count(4)').value, { kind: 'number', value: 40 }, 'over a built-in of the same name');
 		const ann = director.character('Ann')!;
 		assert.equal(stringifyVal(tripled.value, director.catalogOf(ann)), '6', 'a whole number bare');
 		assert.equal(stringifyVal(director.evaluate('Ann', 'triple(0.25)').value, director.catalogOf(ann)), '0.75');
+		assert.ok(director.removeFunctions('double').evaluate('Ann', 'double(2)').error, 'one removed is gone');
 		assert.ok(!('buildCatalog' in lib), 'the catalog and what it is built from are internal');
 		director.dispose();
 	});

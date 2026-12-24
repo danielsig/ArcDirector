@@ -5,7 +5,7 @@ import { MemoryStore, nameTags, type MemoryDraft } from '../memory/store.js';
 import { NameBook, type Knows, type NameBookJSON } from './NameBook.js';
 import type { SightField } from '../perception/sight.js';
 import type { FeelingLevels } from './feeling.js';
-import { GOAL_PINNED_THOUGHTS, type Identity, type Goal, type Watches } from './character-types.js';
+import { GOAL_PINNED_THOUGHTS, type Identity, type PersonaGoal, type Watches } from './character-types.js';
 import {
 	applyWatchOps,
 	asWatches,
@@ -34,7 +34,7 @@ import { seenTag } from '../mind/MindMemory.js';
 export interface PersonaSpec {
 	identity?:Identity;
 	/** Each `until` test takes the body of whoever owns the persona, which the persona itself never needs to know. */
-	goals?:Goal<never>[];
+	goals?:PersonaGoal[];
 	maxGoals?:number;
 	/** Pinned ones are kept up to date from the spec, matched by their first two tags. */
 	memories?:MemoryDraft[];
@@ -70,7 +70,7 @@ export interface PersonaSpec {
 export type PersonaJSON = {
 	identity:Identity;
 	/** Their `until` tests are not saved: a load takes them from the host's spec again, by the goal's text. */
-	goals:Goal<never>[];
+	goals:PersonaGoal[];
 	maxGoals:number;
 	names?:NameBookJSON;
 	watches?:Watches;
@@ -90,7 +90,7 @@ export type PersonaJSON = {
  */
 export class Persona {
 	public identity:Identity;
-	public goals:Goal<never>[];
+	public goals:PersonaGoal[];
 	public maxGoals:number;
 	public readonly memory:MemoryStore;
 	/** Names for other characters. Saved, because memories quote them. */
@@ -292,7 +292,7 @@ export class Persona {
 	}
 
 	/** It is reached: no longer a goal, pinned for a few thoughts, and after that only `recall` finds it. Known by `knownBy`, by default the owner. */
-	public finishGoal(goal:Goal<never>, now:number, knownBy?:string[], writer = this.memory.owner):void {
+	public finishGoal(goal:PersonaGoal, now:number, knownBy?:string[], writer = this.memory.owner):void {
 		this.goals = this.goals.filter((g) => g !== goal);
 		internalsOf(this.memory).add({
 			// The goal is in its mind's words, a note of its writer's: kept by id, as every memory.
@@ -310,7 +310,7 @@ export class Persona {
 		if (!Array.isArray(raw)) {
 			return;
 		}
-		const goals:Goal<never>[] = [];
+		const goals:PersonaGoal[] = [];
 		for (const g of raw) {
 			if (isRecord(g) && typeof g.text === 'string' && g.text.trim()) {
 				const text = g.text.trim();
@@ -374,7 +374,7 @@ export class Persona {
 	 * and sight limit win when set.
 	 */
 	public static fromJSON(json:PersonaJSON, host:PersonaSpec, memory:MemoryStore):Persona {
-		const test = (goal:Goal<never>):Goal<never>['until'] => goal.until ?? host.goals?.find((g) => g.text === goal.text)?.until;
+		const test = (goal:PersonaGoal):PersonaGoal['until'] => goal.until ?? host.goals?.find((g) => g.text === goal.text)?.until;
 		const goals = json.goals.map((goal) => {
 			const until = test(goal);
 			return until ? { ...goal, until } : goal;

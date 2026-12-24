@@ -48,7 +48,7 @@ async function glen(flags = new Set<string>(), gold:{ [id:string]:number } = { M
 				},
 			},
 		})
-		.withFunctions({ flag: (args) => ({ kind: 'bool', value: args[0]?.kind === 'string' && flags.has(args[0].value) }) })
+		.addFunctions({ flag: (args) => ({ kind: 'bool', value: args[0]?.kind === 'string' && flags.has(args[0].value) }) })
 		.addCharacter('Mira', { mind: {} })
 		.addCharacter('Bram', { mind: {} })
 		.addCharacter('Player')

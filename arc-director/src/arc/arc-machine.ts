@@ -608,7 +608,7 @@ function channelsOf(s:ArcSession, step:Step):string[] | undefined {
 
 /** The session B of `A while B` runs on: `s`'s world, clock, channels and names, shared with it. */
 function partSession(s:ArcSession):ArcSession {
-	const part = createArcSession({ verbs: s.verbs, catalog: s.catalog, now: s.now, watchedAt: s.watchedAt, nextTime: s.nextTime, pick: s.pick, onStepRun: s.onStepRun });
+	const part = createArcSession({ verbs: s.verbs, catalog: s.catalog, gameAnswer: s.gameAnswer, now: s.now, watchedAt: s.watchedAt, nextTime: s.nextTime, pick: s.pick, onStepRun: s.onStepRun });
 	// A part's failure is its program's, unless a reaction runs over it.
 	part.onStepFailed = (result, step) => {
 		if (s.running.length === 0) {

@@ -8,7 +8,7 @@ import { formatArc } from './arc-format.js';
 import { VerbRegistry, STOCK_VERB_DEFS } from './stock-verbs.js';
 import { dummyEntity, buildCatalog } from '../expr/natives.js';
 import { SampleCache } from '../expr/expr-types.js';
-import { createArcSession, firstStartable, handlerFinished, interruptArc, pollArcSession, reactionArm, type ArcHandler, type LastChoice } from './run.js';
+import { createArcSession, watchAsker, firstStartable, handlerFinished, interruptArc, pollArcSession, reactionArm, type ArcHandler, type LastChoice } from './run.js';
 import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, misplacedThink, placesHelp } from './validate.js';
 import { drive, restoreArc, runArc, startArc, type ArcMachine, type ArcMachineJSON } from './arc-machine.js';
 import { lawFinished, lawFromSpec, lawHandler, upsertLaw, type Law } from './laws.js';
@@ -202,6 +202,20 @@ describe('groups, fail, loop, when(watch)', () => {
 			return { status: failAt.length < 2 ? 'ok' : 'failed', verb: step.verb };
 		});
 		assert.equal(failAt.length, 2);
+	});
+
+	it('answers a watch by the game\'s name without a view, and reads a name its program gave in its view', () => {
+		let views = 0;
+		const session = createArcSession({
+			gameAnswer: (watch) => (watch === 'night' ? true : undefined),
+			catalog: () => {
+				views += 1;
+				return buildCatalog({ me: dummyEntity('Mira'), others: [], items: [], cache: new SampleCache() });
+			},
+		});
+		assert.deepEqual([watchAsker(session)('night'), views], [true, 0]);
+		session.bindings.set('night', { kind: 'bool', value: false });
+		assert.deepEqual([watchAsker(session)('night'), views], [false, 1], 'a let of that name wins');
 	});
 
 	it('loop through=x in expr binds x', async () => {

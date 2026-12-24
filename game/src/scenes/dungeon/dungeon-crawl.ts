@@ -279,7 +279,7 @@ const HELP_LAW = `law(name=help, watch=some(others.filter("enemy").nearby(9)) &&
 }`;
 
 /** How `id` meets danger: a choose law of its own, and one for being caught alone, set before it comes. */
-function dangerGoal(id:string):Goal {
+function dangerGoal(id:string):Goal<GameObject> {
 	const shield = id === KNIGHT.id ? ' Draw their fire and shield the others: protect the weakest, block, strike.' : '';
 	return {
 		text: `Set two laws for danger before it comes, and keep them; your laws act on their own. One to fight it, a choose law.${shield} Like:\n${DANGER_LAWS[id]}\nAnd one for when you see monsters but none of your allies: scream for help and run to the nearest ally. Like:\n${HELP_LAW}`,
@@ -291,7 +291,7 @@ function dangerGoal(id:string):Goal {
 const TALK:TalkStyle = { instructions: TalkInstructions.Banter, avoid: ['the crown', 'the treasure', 'the quest'] };
 
 /** The healer keeps within heal reach of the leader, and heals the lowest first whenever someone near is hurt. */
-function healGoal(leader:string):Goal {
+function healGoal(leader:string):Goal<GameObject> {
 	const keep = HEAL.range - 2;
 	return {
 		text: `Always heal whoever has the lowest health first, yourself included, but do not heal anyone who already has full health like 50/50. Right before you heal, stay within heal reach (${HEAL.range}m): follow with a distance, and let a when heal from there. Like:\nwhen(isHurt(me) || some(${ALLIES}.filter(u => isHurt(u)).nearby(${HEAL.range}))) {\n\theal(target=${LOWEST})\n}\nfollow(${leader}, distance=${keep})`,
@@ -303,7 +303,7 @@ function healGoal(leader:string):Goal {
  * How the party works as one: each room cleared, its puzzles talked over, and a friend in danger warned with a shout,
  * which wakes whoever hears it, and acted on at once.
  */
-function teamworkGoal(id:string):Goal {
+function teamworkGoal(id:string):Goal<GameObject> {
 	const friend = PARTY.find((other) => other !== id);
 	return {
 		text: `Clear every room of its monsters before you go on, and solve its puzzles together: for a hard one, say what you notice and what you think the answer is, and build on what the others say. The moment you see a friend in danger, shout a warning to them at once. Like: say(text="Behind you!", to=${friend}, as=shout) When a friend shouts a warning at you, act on it at once, before anything else.`,
@@ -312,7 +312,7 @@ function teamworkGoal(id:string):Goal {
 }
 
 /** Every mistake becomes a law, so it is never made twice. */
-const LEARN:Goal = {
+const LEARN:Goal<GameObject> = {
 	text: 'You MUST learn from every mistake: each failed step, each time you were caught alone or out of place, set one law at once so it never happens again; a wound in a fight is no mistake. At most one new law each time you think, and none for what a law of yours already covers. When one of your laws turns out bad (it fails, or makes things worse), unlaw it at once. Never make the same mistake twice.',
 	priority: 3,
 };
@@ -346,7 +346,7 @@ const QUESTS = {
  * works out how by itself until it has `stalled`, when everyone is told. The leader alone carries the quest, above the
  * step.
  */
-function roleGoals(id:string, leader:string, step:Step, stalled:boolean, quest:keyof typeof QUESTS):Goal[] {
+function roleGoals(id:string, leader:string, step:Step, stalled:boolean, quest:keyof typeof QUESTS):Goal<GameObject>[] {
 	const how = stalled && step.how ? `: ${step.how}` : '';
 	const anyone = step.how ? ' Any of you may do it, once there: whoever sees how does it, and asks for what they lack.' : '';
 	const now = `Now, all together, ${step.text}${how}. ${wayThere(id, leader, step)}${anyone}`;
@@ -572,7 +572,7 @@ function lairRegions(host:GameHost):{ [region:string]:RegionSpec<GameObject> } {
 		const living = ():typeof lair => lair.filter(({ id }) => isLiving(findObject(host.world, id)));
 		regions[`${room.name}Lair`] = {
 			on: room.name,
-			who: (body) => PARTY.includes(idOf(body)),
+			who: (body, runner) => PARTY.includes(runner.id),
 			memory: () => {
 				// By kind, never by name: "2 ghouls, who hit hard up close".
 				const kinds = new Map<string, { count:number; threat:string }>();
@@ -821,14 +821,14 @@ export function directDungeon(host:GameHost, director:ArcDirector<GameObject>):A
 			Setout: {
 				center: [7, 40.6],
 				radius: 1.5,
-				who: (body) => idOf(body) === LEADERS[0],
+				who: (body, runner) => runner.id === LEADERS[0],
 				memory: 'We are about to set off: time for my one short pep talk to the party, naming no task.',
 			},
 			// The foot of the stairs: a companion on its way out who reaches it climbs out of the crypt.
 			Exit: {
 				center: [EXIT_AT.x, EXIT_AT.z],
 				radius: EXIT_REACH,
-				who: (body) => !!host.sceneState<Crawl>().leaving?.ids.includes(idOf(body)),
+				who: (body, runner) => !!host.sceneState<Crawl>().leaving?.ids.includes(runner.id),
 				onEnter: (body) => climbOut(host, body),
 			},
 			...lairRegions(host),
