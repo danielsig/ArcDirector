@@ -1,4 +1,5 @@
 export { Collective, type CollectiveJSON, type CollectiveOptions } from './Collective.js';
+export { MessengersFeature, type CarriedOrder, type MessengerAsk, type MessengerEvent, type MessengersOptions } from './MessengersFeature.js';
 export { OwnMindFeature, type OwnMindCase, type OwnMindOptions } from './OwnMindFeature.js';
 export {
 	STOCK_COLLECTIVE_VERBS,

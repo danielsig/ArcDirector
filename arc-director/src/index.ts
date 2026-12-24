@@ -96,7 +96,7 @@ export {
 } from './think/queue.js';
 export {
 	Collective, STOCK_COLLECTIVE_VERBS, STOCK_COLLECTIVE_VERB_DEFS, STOCK_FORMATION_VERBS, shortTag, OwnMindFeature, type OwnMindCase, type OwnMindOptions, type CollectiveJSON,
-	type CollectiveOptions, type StockCollectiveVerb,
+	type CollectiveOptions, type StockCollectiveVerb, MessengersFeature, type CarriedOrder, type MessengerAsk, type MessengerEvent, type MessengersOptions,
 } from './collective/index.js';
 export { DEFAULT_MAX_LAWS, lawGroup, type Law } from './arc/laws.js';
 export { ArcDirector, type DirectorJSON, type ChooseAsk, type ChooseOptions } from './director/ArcDirector.js';

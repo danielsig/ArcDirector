@@ -66,11 +66,43 @@
 		},
 		{
 			"text": "wander(until=some(landmarks.filter(\"waterfall\").nearby()))",
-			"error": "wander(until=some(landmarks.filter(\"waterfall\").nearby())): its JSON reads back as itself\n+ actual - expected\n\n  [\n    {\n      args: {\n+       until: \"some(landmarks.filter('waterfall').nearby())\"\n-       until: 'some(landmarks.filter(\"waterfall\").nearby())'\n      },\n      verb: 'wander'\n    }\n  ]\n"
+			"arc": [
+				{
+					"verb": "wander",
+					"args": {
+						"until": "some(landmarks.filter(\"waterfall\").nearby())"
+					}
+				}
+			],
+			"back": "wander(until=some(landmarks.filter(\"waterfall\").nearby()))",
+			"json": "{\"steps\":[{\"verb\":\"wander\",\"until\":\"some(landmarks.filter('waterfall').nearby())\"}]}"
 		},
 		{
 			"text": "command(who=units.filter(\"Guard\"), arc=go_to(Keep) && wait(seconds=1))",
-			"error": "command(who=units.filter(\"Guard\"), arc=go_to(Keep) && wait(seconds=1)): its JSON reads back as itself\n+ actual - expected\n... Skipped lines\n\n  [\n    {\n      args: {\n        arc: [\n          {\n...\n        ],\n+       who: \"units.filter('Guard')\"\n-       who: 'units.filter(\"Guard\")'\n      },\n      verb: 'command'\n    }\n  ]\n"
+			"arc": [
+				{
+					"verb": "command",
+					"args": {
+						"who": "units.filter(\"Guard\")",
+						"arc": [
+							{
+								"verb": "go_to",
+								"args": {
+									"target": "Keep"
+								}
+							},
+							{
+								"verb": "wait",
+								"args": {
+									"seconds": 1
+								}
+							}
+						]
+					}
+				}
+			],
+			"back": "command(units.filter(\"Guard\")) { go_to(Keep) && wait(1) }",
+			"json": "{\"steps\":[{\"verb\":\"command\",\"who\":\"units.filter('Guard')\",\"arc\":[{\"verb\":\"go_to\",\"target\":\"Keep\"},{\"verb\":\"wait\",\"seconds\":1}]}]}"
 		},
 		{
 			"text": "when(who=units.filter(\"Guard\"), arc=go_to(Keep))",
@@ -149,7 +181,16 @@
 		},
 		{
 			"text": "wander(until='some(items.filter(\"FireMushroom\").nearby())')",
-			"error": "wander(until='some(items.filter(\"FireMushroom\").nearby())'): its JSON reads back as itself\n+ actual - expected\n\n  [\n    {\n      args: {\n+       until: \"some(items.filter('FireMushroom').nearby())\"\n-       until: 'some(items.filter(\"FireMushroom\").nearby())'\n      },\n      verb: 'wander'\n    }\n  ]\n"
+			"arc": [
+				{
+					"verb": "wander",
+					"args": {
+						"until": "some(items.filter(\"FireMushroom\").nearby())"
+					}
+				}
+			],
+			"back": "wander(until=some(items.filter(\"FireMushroom\").nearby()))",
+			"json": "{\"steps\":[{\"verb\":\"wander\",\"until\":\"some(items.filter('FireMushroom').nearby())\"}]}"
 		},
 		{
 			"text": "dial(code=007) ; say(text=42)",
@@ -1734,7 +1775,23 @@
 		},
 		{
 			"text": "wander(until=some(items.filter(\"Lantern\").nearby())) ; say(\"A \\\"fine\\\" day\")",
-			"error": "wander(until=some(items.filter(\"Lantern\").nearby())) ; say(\"A \\\"fine\\\" day\"): its JSON reads back as itself\n+ actual - expected\n\n  [\n    {\n      args: {\n+       until: \"some(items.filter('Lantern').nearby())\"\n-       until: 'some(items.filter(\"Lantern\").nearby())'\n      },\n      then: 'always',\n      verb: 'wander'\n    },\n    {\n"
+			"arc": [
+				{
+					"verb": "wander",
+					"args": {
+						"until": "some(items.filter(\"Lantern\").nearby())"
+					},
+					"then": "always"
+				},
+				{
+					"verb": "say",
+					"args": {
+						"text": "A \"fine\" day"
+					}
+				}
+			],
+			"back": "wander(until=some(items.filter(\"Lantern\").nearby())) ; say(\"A \\\"fine\\\" day\")",
+			"json": "{\"steps\":[{\"verb\":\"wander\",\"until\":\"some(items.filter('Lantern').nearby())\",\"then\":\"always\"},{\"verb\":\"say\",\"text\":\"A \\\"fine\\\" day\"}]}"
 		},
 		{
 			"text": "command(who=units, arc=loop(wait())) ; command(who=allUnits, arc=wait())",

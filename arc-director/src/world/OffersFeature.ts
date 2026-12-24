@@ -4,9 +4,8 @@ import { Collective } from '../collective/Collective.js';
 import { Feature, type PromptPart } from '../director/Feature.js';
 import { isRecord, type JsonValue } from '../json.js';
 import type { Mind } from '../mind/mind.js';
-import { SightFeature } from '../perception/SightFeature.js';
+import { makesOut } from '../perception/earshot.js';
 import { internalsOf } from '../internals.js';
-import { inLineOfSight } from './lookup.js';
 import { isEmpty, lots, offerText, sameGoods, times, type Offer, type OfferMatch } from './offers.js';
 
 /**
@@ -84,26 +83,13 @@ export class OffersFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * Whether character `fromID` may make an offer to `toID`: the host's `canOffer` where it answers; else, a deal being
-	 * spoken, `toID` makes out its words, in talk's range (`withTalk`) or by hearing's measure (`withHearing`); else it
-	 * is in its sight, else in its line of sight, else yes.
+	 * spoken, whether `toID` makes out its words ({@link makesOut}).
 	 */
 	public canOffer(fromID:string, toID:string):boolean {
-		const director = this.director;
-		const world = director.world;
+		const world = this.director.world;
 		const [from, to] = [world?.find(fromID), world?.find(toID)];
 		const said = from === undefined || to === undefined ? undefined : world?.transfers?.canOffer?.(from, to);
-		if (said !== undefined) {
-			return said;
-		}
-		const talk = director.getTalk();
-		if (talk) {
-			return talk.sense.inRange(fromID, toID) && talk.clear(fromID, toID);
-		}
-		const hearing = director.getHearing();
-		if (hearing) {
-			return hearing.speech(fromID, toID) === 'words';
-		}
-		return director.getFeature(SightFeature)?.sees(fromID, toID) ?? inLineOfSight(world, fromID, toID);
+		return said ?? makesOut(this.director, fromID, toID);
 	}
 
 	/** Why an offer to `name` cannot be made where {@link canOffer} says no: out of earshot where words decide it, else out of sight. */

@@ -544,7 +544,6 @@ interface Thing<TEntity> {
 	entity:ExprEntity;
 }
 
-/** `tags`, with `character` among them for one of the director's characters. */
 /** What `seenFrom` hands on: `others` and `items` made when asked, so a watch that reads neither never lists the cast. */
 type SeenView = Pick<CatalogInputs, 'me' | 'find' | 'nearRadius' | 'inventory' | 'hp' | 'isOpen' | 'isReady'> & {
 	others:()=>ExprEntity[];
@@ -568,6 +567,7 @@ function withRoster(fields:Omit<CatalogInputs, 'others' | 'items'>, others:()=>E
 	};
 }
 
+/** `tags`, with `character` among them for one of the director's characters. */
 function withCharacterTag(tags:readonly string[], isCharacter:boolean):string[] {
 	return isCharacter && !tags.includes(RESERVED_TAGS.character) ? [...tags, RESERVED_TAGS.character] : [...tags];
 }

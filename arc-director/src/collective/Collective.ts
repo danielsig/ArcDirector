@@ -301,7 +301,7 @@ export class Collective<TEntity = unknown> extends ArcRunner<TEntity> {
 
 	private lawHandlersFor(member:Character<TEntity>, matches:(law:Law)=>boolean):ArcHandler[] {
 		const out:ArcHandler[] = [];
-		this.laws
+		internalsOf(this._director).features.reduce<readonly Law[]>((laws, feature) => feature.getLawsFor(this, member, laws), this.laws)
 			.filter((law) => [ '', member.id ].includes(lawGroup(law.name)))
 			.forEach((law, rank) => {
 				if (lawGroup(law.name) !== '' || matches(law)) {
@@ -487,8 +487,10 @@ export class Collective<TEntity = unknown> extends ArcRunner<TEntity> {
 			parts.push(laws);
 		}
 		// Its laws above hold for all its characters; the programs here and below are its orders', which one thinking for
-		// itself does not take. One on its routine shows only in its roster row, as what it is doing.
-		const ordered = (character:Character<TEntity>):boolean => this.takesOrders(character) && !character.isOnRoutine;
+		// itself does not take. One on its routine, or on a program the library granted it (a messenger's), shows only in
+		// its roster row, as what it is doing.
+		const ordered = (character:Character<TEntity>):boolean => this.takesOrders(character) && !character.isOnRoutine
+			&& !character.programState()?.arc.every((step) => step.granted);
 		const records = this.standing
 			.filter((character) => ordered(character) && character.busy && character.arc && !character.record.empty)
 			.map((character) => `- ${mind.nameOf(character.id)}: ${character.record.toString((id) => mind.nameOf(id))}`);
@@ -586,12 +588,15 @@ export class Collective<TEntity = unknown> extends ArcRunner<TEntity> {
 		});
 	}
 
-	/** What one of its characters is at now, for its roster row: its step in that verb's words (`protecting Dawn`), waiting, or idle. */
+	/**
+	 * What one of its characters is at now, for its roster row: its step in that verb's words (`protecting Dawn`), waiting,
+	 * or idle; then what features add (`Feature.rosterDoing`: an order on its way to it).
+	 */
 	private activityOf(character:Character<TEntity>, mind:Mind<TEntity>):string {
-		if (character.verb && character.lastStep) {
-			return character.verb === 'wait' ? 'waiting' : stepDoing(character.lastStep, this.verbs, (id) => mind.nameOf(id) || id);
-		}
-		return character.busy ? 'waiting' : 'idle';
+		const now = character.verb && character.lastStep
+			? character.verb === 'wait' ? 'waiting' : stepDoing(character.lastStep, this.verbs, (id) => mind.nameOf(id) || id)
+			: character.busy ? 'waiting' : 'idle';
+		return [now, ...compact(internalsOf(this._director).features.map((feature) => feature.rosterDoing(this, character, mind)))].join('; ');
 	}
 
 	/**

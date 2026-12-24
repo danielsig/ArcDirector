@@ -34,7 +34,7 @@ import { distance } from '../world/vec.js';
 import type { HostWorld, Vec } from '../world/world-types.js';
 import type { ArcDirector } from './ArcDirector.js';
 import { collectiveOf } from './Runners.js';
-import type { RunnerCall, VerbHandler } from './director-types.js';
+import type { CommandOrder, Order, RunnerCall, VerbHandler } from './director-types.js';
 import { fit, watchProblem } from './Watches.js';
 import { uniq } from '../utils/collections.js';
 
@@ -42,7 +42,7 @@ import { uniq } from '../utils/collections.js';
 type Wait = { runnerID:string; verb:string; end:number; seconds:number; met?:()=>boolean; unmet?:string; done:(result:ArcResult)=>void };
 
 /** Verbs the core runs as a runner's own laws: `script` is a law that loops for good. */
-const LAW_VERBS:ReadonlySet<string> = new Set(['law', 'unlaw', 'script', 'unscript']);
+export const LAW_VERBS:ReadonlySet<string> = new Set(['law', 'unlaw', 'script', 'unscript']);
 
 /** Verbs a program runs whatever its unit's kit: what steps them, and doing nothing. */
 const STEPPED_VERBS:ReadonlySet<string> = new Set([IF_VERB, TEST_VERB, PASS_VERB, 'when', 'loop']);
@@ -590,11 +590,10 @@ export class Dispatcher<TEntity> {
 	}
 
 	/**
-	 * `call`'s `command` as it would be given, not given yet ({@link issue} gives it): its arc and whom it reaches, with
-	 * what `some` of them cannot do; else why it may not be given: no arc, no one it may order, too many, or no kit there
-	 * that has what it orders.
+	 * `call`'s `command` as it would be given, not given yet ({@link issue} gives it): the order and whom it reaches; else
+	 * why it may not be given: no arc, no one it may order, too many, or no kit there that has what it orders.
 	 */
-	public checkOrder(call:RunnerCall<TEntity>):{ arc:Arc; troops:Character<TEntity>[]; some?:(show:(id:string)=>string)=>string } | ArcResult {
+	public checkOrder(call:RunnerCall<TEntity>):{ order:CommandOrder; troops:Character<TEntity>[] } | ArcResult {
 		const arc = arcArg(call.args.arc, this._director.verbs);
 		if (!arc) {
 			return { status: 'failed', verb: 'command', reason: 'command needs who and arc' };
@@ -608,27 +607,43 @@ export class Dispatcher<TEntity> {
 		if (maxUnits !== undefined && troops.length > maxUnits) {
 			return { status: 'failed', verb: 'command', reason: `that is ${troops.length} units; a command names ${maxUnits === 1 ? 'one' : `at most ${maxUnits}`}` };
 		}
-		const { none, some } = this.lackedBy(troops, arc);
-		return none ? { status: 'failed', verb: 'command', reason: none } : { arc, troops, some };
+		const { none } = this.lackedBy(troops, arc);
+		const group = typeof call.args.group === 'string' && call.args.group.trim() ? call.args.group.trim() : undefined;
+		return none ? { status: 'failed', verb: 'command', reason: none } : { order: { verb: 'command', arc, ...group ? { group } : {}, append: call.args.append === true }, troops };
 	}
 
 	/** `command`: whom `who` picks takes `arc` as its program, from a collective's voice, a gamemaster or a thing at work. */
 	private issue(call:RunnerCall<TEntity>):ArcResult {
-		const verbs = this._director.verbs;
 		const order = this.checkOrder(call);
-		if ('status' in order) {
-			return order;
-		}
-		const { arc, troops, some } = order;
+		return 'status' in order ? order : this.give(call, order.order, order.troops);
+	}
+
+	/** `order` given by `call` to `troops`: when a feature carries it ({@link Feature.carriesOrder}), else landed on all now. */
+	private give(call:RunnerCall<TEntity>, order:Order, troops:readonly Character<TEntity>[]):ArcResult {
 		const authority = authorityOf(call);
-		const group = typeof call.args.group === 'string' ? call.args.group : undefined;
+		const carried = internalsOf(this._director).features.reduce<ArcResult | undefined>((out, feature) => out ?? feature.carriesOrder(call, authority, order, troops), undefined);
+		return carried ?? this.land(authority, order, troops);
+	}
+
+	/**
+	 * `order` from `authority` lands on `troops`: a command's arc becomes their program, a tell's text a major event
+	 * their minds hear. How it went, as the order's result.
+	 */
+	public land(authority:ArcRunner<TEntity>, order:Order, troops:readonly Character<TEntity>[]):ArcResult {
+		if (order.verb === 'tell') {
+			this._director.pushEvent({ kind: 'Told', text: order.text, knownBy: troops.map((c) => c.id), major: true, remember: true });
+			return { status: 'ok', verb: 'tell' };
+		}
+		const verbs = this._director.verbs;
+		const { arc, group, append } = order;
+		const { some } = this.lackedBy(troops, arc);
 		const taking = troops.filter((c) => !c.runs(arc));
-		const name = authority.command(troops, arc, group, call.args.append === true);
+		const name = authority.command(troops, arc, group, append);
 		if (taking.length > 0) {
-			internalsOf(this._director).tell('onThought', { kind: 'command', who: call.runner.voice.id, to: taking.map((c) => c.id), arc, text: formatArc(arc, verbs) });
+			internalsOf(this._director).tell('onThought', { kind: 'command', who: authority.voice.id, to: taking.map((c) => c.id), arc, text: formatArc(arc, verbs) });
 		}
 		// A group ordered without its name gets one, and is told it.
-		const called = name && !group?.trim() ? `no group= given: called them ${name}` : undefined;
+		const called = name && !group ? `no group= given: called them ${name}` : undefined;
 		return { status: 'ok', verb: 'command', reason: some ? (show) => [called, some(show)].filter(Boolean).join('; ') : called };
 	}
 
@@ -672,8 +687,7 @@ export class Dispatcher<TEntity> {
 		}
 		const book = call.runner.mind?.persona.names;
 		const line = book ? parseTextWithIDs(text, (word) => book.idOf(word)) : [text];
-		this._director.pushEvent({ kind: 'Told', text: namingText(line), knownBy: minded.map((c) => c.id), major: true, remember: true });
-		return { status: 'ok', verb: 'tell' };
+		return this.give(call, { verb: 'tell', text: namingText(line) }, minded);
 	}
 
 	/**

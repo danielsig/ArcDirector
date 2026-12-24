@@ -2,6 +2,7 @@ import { withAcquaintance, AcquaintanceFeature } from '../character/Acquaintance
 import { withEmotes, EmotesFeature } from '../character/EmotesFeature.js';
 import { withFeelings, FeelingFeature } from '../character/FeelingFeature.js';
 import { withGoals, GoalsFeature } from '../character/GoalsFeature.js';
+import { withMessengers, MessengersFeature } from '../collective/MessengersFeature.js';
 import { withOwnMind, OwnMindFeature } from '../collective/OwnMindFeature.js';
 import { withMOBA, withRPG, GenreFeature } from '../genre/genre.js';
 import { addWllama, getWllama } from '../inference/browser.js';
@@ -51,6 +52,8 @@ Object.assign(ArcDirector.prototype, {
 	getGoals: featureGetter(GoalsFeature),
 	withOwnMind,
 	getOwnMind: featureGetter(OwnMindFeature),
+	withMessengers,
+	getMessengers: featureGetter(MessengersFeature),
 	withWorldVerbs,
 	getWorldVerbs: featureGetter(WorldVerbsFeature),
 	withStealing,

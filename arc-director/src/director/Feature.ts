@@ -1,6 +1,7 @@
 import type { Channel } from '../arc/Channel.js';
 import { hand, internalsOf } from '../internals.js';
 import type { Arc, ArcResult, Step } from '../arc/arc-types.js';
+import type { Law } from '../arc/laws.js';
 import type { Rejected } from '../arc/compile.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
@@ -20,7 +21,7 @@ import type { BuildStep, Made } from '../world/worldbuilding-types.js';
 import type { CriteriaVerdict } from '../judge/judge-types.js';
 import type { ArcDirector } from './ArcDirector.js';
 import type { ItemRow, ItemWords } from '../perception/carrying.js';
-import type { RunnerCall } from './director-types.js';
+import type { Order, RunnerCall } from './director-types.js';
 import type { ModelChat } from './ModelSlots.js';
 
 /** What a feature's constructor hands the director that adds it: the one way to set its director. */
@@ -154,6 +155,11 @@ export abstract class Feature<TEntity = unknown> {
 		}
 		features.forEach((feature) => feature.changeMade(call, { ...change, undo: made.undo }));
 		return { status: 'ok', verb: call.verb, ...made.note === undefined ? {} : { reason: made.note } };
+	}
+
+	/** `order` from `authority` lands on `troops` now, as one it carried ({@link carriesOrder}): its result. */
+	protected landOrder(authority:ArcRunner<TEntity>, order:Order, troops:readonly Character<TEntity>[]):ArcResult {
+		return internalsOf(this.director).dispatcher.land(authority, order, troops);
 	}
 
 	/** Tells every feature that the changes it made under `sets` ended by themselves ({@link changeEnded}). */
@@ -359,9 +365,31 @@ export abstract class Feature<TEntity = unknown> {
 		return false;
 	}
 
+	/**
+	 * When `order`, which `call` gives for `authority`, lands on each of `troops`: a feature that answers lands it now
+	 * on those it reaches ({@link landOrder}), carries it to the rest, and its answer is the step's result (a messenger).
+	 * Undefined: it lands on them all at once. The first feature that answers decides.
+	 */
+	public carriesOrder(call:RunnerCall<TEntity>, authority:ArcRunner<TEntity>, order:Order, troops:readonly Character<TEntity>[]):ArcResult | undefined {
+		return undefined;
+	}
+
+	/**
+	 * The laws of `collective` that may reach `member`, from `laws` as the features before this one left them: as word
+	 * of them has reached it, where laws are carried by messenger. Each feature is handed what the one before it gave.
+	 */
+	public getLawsFor(collective:Collective<TEntity>, member:Character<TEntity>, laws:readonly Law[]):readonly Law[] {
+		return laws;
+	}
+
 	/** The channels `step` must have to itself besides its verb's own (`VerbDef.channels`): the body, for a gesture that walks up to someone first. */
 	public getRequiredChannels(runner:ArcRunner<TEntity>, step:Step):readonly Channel[] {
 		return [];
+	}
+
+	/** What `collective`'s roster adds to what its `character` is doing, in `mind`'s names: an order on its way to it. */
+	public rosterDoing(collective:Collective<TEntity>, character:Character<TEntity>, mind:Mind<TEntity>):string | undefined {
+		return undefined;
 	}
 
 	/** What character `id` is seen doing besides the verb it runs (a pose it holds), each id it names as `name` calls it. */

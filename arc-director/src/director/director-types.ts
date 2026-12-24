@@ -211,6 +211,23 @@ export type StockVerbName = keyof StockDefs;
 /** Arg map of a stock verb. */
 export type StockVerbArgs<TVerb extends StockVerbName> = StockDefs[TVerb] extends { args:infer TArgMap extends VerbArgMap } ? TArgMap : Record<never, never>;
 
+/** A `command` as it lands: the arc its units take as their program, the group it names them, and whether it goes after what they do. */
+export interface CommandOrder {
+	verb:'command';
+	arc:Arc;
+	group?:string;
+	append:boolean;
+}
+
+/** A `tell` as it lands: words its minds hear, each in its own names. */
+export interface TellOrder {
+	verb:'tell';
+	text:NamingText;
+}
+
+/** An order as it lands on those it reaches (`Feature.carriesOrder`, `Feature.landOrder`). */
+export type Order = CommandOrder | TellOrder;
+
 /**
  * A step as a runner runs it, with a body or none (a gamemaster, a collective with no commander): what the handler of a
  * verb is given, `TRunner` the class it was added for (`runner`), and what requirements and features see of every step.

@@ -110,7 +110,8 @@ describe('conformance corpus', () => {
 			try {
 				const arc = parseArcText(text, registry);
 				const json = arcJSONText(arc, registry);
-				assert.deepEqual(parseArc(json, registry), arc, `${text}: its JSON reads back as itself`);
+				// Read back and written again, its JSON is the same: an expression's quotes are single there, either way.
+				assert.equal(arcJSONText(parseArc(json, registry), registry), json, `${text}: its JSON reads back as itself`);
 				return { arc, back: formatArc(arc, registry), json };
 			}
 			catch (err) {
