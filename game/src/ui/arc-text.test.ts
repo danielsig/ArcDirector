@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { arcLines, rootVerbs, type ArcLine } from './arc-text.ts';
+import { arcLines, rootVerbs, type ArcLine } from './arc-text';
 
 /** Each piece that is not blank, as `kind:text` (a bracket with its level), the thin spaces it may wrap at left out. */
 function kinds(line:ArcLine):string[] {

@@ -1,7 +1,7 @@
 import { captureWorld, GameObject, restoreWorld, Rigidbody, saveWorld, type WorldSave } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ArcDirector, showNamingText, TransferKind, type ArcResult, type Transfer } from 'arc-director';
+import { ArcDirector, Deal, showNamingText, TransferKind, type ArcResult, type Transfer, type WorldTransfers } from 'arc-director';
 import { CharacterMotor } from '../characters/CharacterMotor';
 import { PlayerInput } from '../characters/PlayerInput';
 import { PlayerPilot } from '../characters/PlayerPilot';
@@ -16,6 +16,11 @@ import type { GameHost } from './adapter';
 import { Interior } from '../kit/houses/interior';
 import { gameWorld } from './game-world';
 import { doTransfer, setItemState, transferRefusal } from './items';
+
+/** Why `transfers` refuse `move` made alone, by ids; nothing when they allow it. */
+function refusal(transfers:WorldTransfers<GameObject> | undefined, move:Transfer<GameObject>):string | undefined {
+	return transfers!.validateTransfer!(move, (id) => id, new Deal([move], 0, false));
+}
 
 function body(world:DemoWorld, id:string, x:number):GameObject {
 	const go = new GameObject(id, 'Person');
@@ -60,7 +65,7 @@ test('a thief steals what it sees in reach on someone, by the library\'s default
 		director.tick(0.05);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	}
-	assert.equal(done?.status, 'ok', done?.reason);
+	assert.equal(done?.status, 'ok', showNamingText(done?.reason ?? ''));
 	assert.ok(listCarried(thief).some((it) => itemMatchesName(it, 'Apple')));
 	// As the adapter wires it: the thief knows Bram carries the key; Bram, not the thief.
 	world.canSeeInventoryOf = (viewer, holder) => !!director.getWorldVerbs()?.canSeeInventoryOf(idOf(viewer), idOf(holder));
@@ -174,22 +179,22 @@ test('a thing takes in what its controls use up, a press uses that stock first, 
 	host.arc = director;
 	director.tick(0);
 	const drop:Transfer<GameObject> = { verb: 'drop', thing: 'Apple', quantity: 2, from: bram, to: cage };
-	assert.equal(transfers.validateTransfer!(drop, (id) => id), 'Cage cannot hold things', 'nothing it uses up yet');
+	assert.equal(refusal(transfers, drop), 'Cage cannot hold things', 'nothing it uses up yet');
 	director.getControls()!.addPanel({ on: 'Cage', rows: [{ kind: 'button', name: 'Send', arc: [], uses: { Apple: 1 } }] });
-	assert.equal(transfers.validateTransfer!(drop, (id) => id), undefined);
+	assert.equal(refusal(transfers, drop), undefined);
 	transfers.transfer(drop);
 	assert.deepEqual([apples(cage), apples(bram)], [2, 1]);
 	assert.equal((await director.getControls()!.press('Cage', 'Send', 'Bram')).status, 'ok');
 	assert.deepEqual([apples(cage), apples(bram)], [1, 1], 'its stock first');
 	const take:Transfer<GameObject> = { verb: 'pick_up', thing: 'Apple', from: cage, to: bram };
 	transfers.transfer({ verb: 'drop', thing: 'Apple', from: bram, to: cage });
-	assert.equal(transfers.validateTransfer!(take, (id) => id), undefined, 'anyone takes stock out');
+	assert.equal(refusal(transfers, take), undefined, 'anyone takes stock out');
 	transfers.transfer(take);
 	assert.deepEqual([apples(cage), apples(bram)], [1, 1]);
 	const bell = new GameObject('Bell', 'Bell');
 	bell.addComponent(Named, { id: 'Bell' });
 	world.add(bell);
-	assert.equal(transfers.validateTransfer!({ ...take, from: bell }, (id) => id), 'Bell is not loot');
+	assert.equal(refusal(transfers, { ...take, from: bell }), 'Bell is not loot');
 	const save = saveWorld(world, fresh);
 	director.dispose();
 	const again = stage();
@@ -229,18 +234,18 @@ test('a drop or give by kind with a quantity counts and moves every stack of it'
 		assert.equal(tryInsert(pell, instantiateDef(getDef('bone_shard'))), true);
 	}
 	const give:Transfer<GameObject> = { verb: 'give', thing: 'BoneShard', quantity: 2, from: pell, to: mira };
-	assert.equal(transfers.validateTransfer!(give, (id) => id), undefined);
+	assert.equal(refusal(transfers, give), undefined);
 	const undo = transfers.transfer(give);
 	assert.deepEqual([countIn(pell, 'BoneShard'), countIn(mira, 'BoneShard')], [1, 2]);
 	undo();
 	assert.deepEqual([countIn(pell, 'BoneShard'), countIn(mira, 'BoneShard')], [3, 0], 'its undo takes every one back');
 	const drop:Transfer<GameObject> = { verb: 'drop', thing: 'BoneShard', quantity: 3, from: pell, to: cage };
-	assert.equal(transfers.validateTransfer!(drop, (id) => id), undefined);
+	assert.equal(refusal(transfers, drop), undefined);
 	transfers.transfer(drop);
 	assert.deepEqual([countIn(pell, 'BoneShard'), countIn(cage, 'BoneShard')], [0, 3]);
-	assert.equal(transfers.validateTransfer!({ ...give, from: mira, to: pell }, (id) => id), 'Mira has no BoneShard');
+	assert.equal(refusal(transfers, { ...give, from: mira, to: pell }), 'Mira has no BoneShard');
 	transfers.transfer({ verb: 'give', thing: 'BoneShard', from: cage, to: mira });
-	assert.equal(transfers.validateTransfer!({ ...drop, from: cage, to: pell, verb: 'give', quantity: 3 }, (id) => id), 'Cage has only 2 BoneShard');
+	assert.equal(refusal(transfers, { ...drop, from: cage, to: pell, verb: 'give', quantity: 3 }), 'Cage has only 2 BoneShard');
 	director.dispose();
 });
 
@@ -283,7 +288,7 @@ test('a press counts and takes what its presser carries loose or in a pack, and 
 	assert.equal(pressed.status, 'ok', showNamingText(pressed.reason ?? ''));
 	assert.equal(listCarried(pell).filter((it) => itemMatchesName(it, 'Apple')).length + pack.Container!.contents.length, 0);
 	tryInsert(pell, instantiateDef(getDef('apple')));
-	assert.equal(geography.transfers!.validateTransfer!({ verb: 'drop', thing: 'Apple', from: pell, to: basket }, (id) => id), undefined, 'its panel is found whatever it was put up under');
+	assert.equal(refusal(geography.transfers, { verb: 'drop', thing: 'Apple', from: pell, to: basket }), undefined, 'its panel is found whatever it was put up under');
 	director.dispose();
 });
 

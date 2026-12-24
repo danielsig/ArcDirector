@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { separate, type Box } from './separate.ts';
+import { separate, type Box } from './separate';
 
 const ROOM = { left: 0, top: 0, right: 1000, bottom: 800 };
 

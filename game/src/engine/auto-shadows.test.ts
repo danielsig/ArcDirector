@@ -18,6 +18,6 @@ describe('autoShadowTier', () => {
 	});
 
 	it('picks Low when the browser hides the GPU', () => {
-		assert.equal(autoShadowTier(null), 'low');
+		assert.equal(autoShadowTier(), 'low');
 	});
 });

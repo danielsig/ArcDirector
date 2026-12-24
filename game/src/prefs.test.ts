@@ -14,7 +14,7 @@ import {
 	sliderAt,
 	sliderVolume,
 	watchPrefs,
-} from './prefs.ts';
+} from './prefs';
 
 const store = new Map<string, string>();
 

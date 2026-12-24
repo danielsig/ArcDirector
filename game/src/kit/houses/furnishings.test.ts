@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DemoWorld } from '../../engine/demo-world';
+import { PlacePart } from 'arc-director';
 import { minBy, range, uniq } from 'arc-director/utils';
 import { GLEN_CHUNKS } from '../../scenes/glen/glen-map';
 import { TOWN_CHUNKS } from '../../scenes/town/town-map';
@@ -37,7 +38,7 @@ test('a house is furnished anew as a whole, inside or outside, or cleared but fo
 	const keys = ():string[] => roomProps(terrain).map(propKey).sort();
 	const before = keys();
 	const beds = before.filter((key) => key.startsWith('bed_'));
-	const undoYard = refurnish(terrain, 'Cottage', 99, 'outside')!;
+	const undoYard = refurnish(terrain, 'Cottage', 99, PlacePart.Outside)!;
 	assert.notDeepEqual(keys(), before);
 	assert.deepEqual(keys().filter((key) => key.startsWith('bed_')), beds, 'the room stands as it did');
 	undoYard();
@@ -95,7 +96,7 @@ test('however its rooms are furnished, no open flame stands or hangs under a dra
 	// As the map has them, then laid out anew by other seeds.
 	for (const seed of [0, 1, 2, 3, 4, 5, 6]) {
 		if (seed > 0) {
-			terrain.batch(() => houses.forEach((house, i) => refurnish(terrain, house, seed * 100 + i, 'inside')));
+			terrain.batch(() => houses.forEach((house, i) => refurnish(terrain, house, seed * 100 + i, PlacePart.Inside)));
 		}
 		const { props } = terrain.plan;
 		const drapes = props.filter((p) => DRAPES[p.prop] !== undefined);

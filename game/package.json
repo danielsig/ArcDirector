@@ -9,7 +9,7 @@
 		"build": "vue-tsc -b && vite build",
 		"preview": "vite preview",
 		"backdrops": "node scripts/shoot-backdrops.mjs",
-		"typecheck": "vue-tsc -b",
+		"typecheck": "vue-tsc -b && vue-tsc -p tsconfig.test.json",
 		"test": "node scripts/vite-test.mjs"
 	},
 	"dependencies": {

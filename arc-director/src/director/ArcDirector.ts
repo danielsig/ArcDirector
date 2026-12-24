@@ -545,7 +545,7 @@ export class ArcDirector<TEntity = unknown> {
 	 * program end is followed up, whatever its status. Only while its system prompt is unchanged and the conversation, the
 	 * turn and the reply to come fit the model's context. A follow-up that would not fit starts its thought fresh, after the
 	 * mind asks its model, on the old conversation as it stands, to keep it as one memory (Goal, Did, Learned, Next), which
-	 * the new thought opens with as its own answer to "what have you been doing". `sumUp` answers before each such ask;
+	 * opens the new thought's prompt ("Before now, in your own words:"). `sumUp` answers before each such ask;
 	 * without it, every one sums up, and an ask that fails (no reply, unreadable, empty) starts the thought fresh as it is.
 	 * `withFollowUps({ when: () => false })` starts every thought fresh. A second call replaces the options it gives.
 	 */

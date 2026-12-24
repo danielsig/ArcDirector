@@ -19,7 +19,7 @@ import { ShownAnswer } from './ShownAnswer.js';
 import { DEFAULT_YOU_SYMBOL } from './map.js';
 import type { Feature, PromptPart } from '../director/Feature.js';
 import { jsonToolCall, toolFirstArgs, writtenToolCalls } from './tool-text.js';
-import { sensesBlocks, arcRepairHint, BESIDE_VERBS, LOOKUP_FACTS_ASK, NAMES_OVER_NUMBERS, LOOKUP_FACTS_FORMAT, lookupFactsLine, failedPart, failedStepHint, faultLine, followUpHead, followUpTurn, FOLLOW_UP_SUMMARY_ASK, FOLLOW_UP_SUMMARY_QUESTION, LAST_RESULT_HEAD, heardMidThoughtHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, RunState, spanText, thinkOnHint, reasoningCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, reasoningLine, volatileBlock, type PromptStyle, type ReasoningInstructions } from './prompt.js';
+import { sensesBlocks, arcRepairHint, BESIDE_VERBS, LOOKUP_FACTS_ASK, NAMES_OVER_NUMBERS, LOOKUP_FACTS_FORMAT, lookupFactsLine, failedPart, failedStepHint, faultLine, followUpHead, followUpTurn, FOLLOW_UP_SUMMARY_ASK, beforeNowLine, LAST_RESULT_HEAD, heardMidThoughtHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, RunState, spanText, thinkOnHint, reasoningCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, reasoningLine, volatileBlock, type PromptStyle, type ReasoningInstructions } from './prompt.js';
 import type { SightClause } from '../perception/perception-types.js';
 import { idsOf, mapArc, mapExpr, mapLawName, namesOf } from './ids.js';
 import type { NameTarget } from '../character/NameBook.js';
@@ -1804,11 +1804,12 @@ export class Mind<TEntity = unknown> {
 		}
 		this._lastPrompt = asked;
 		if (thread && typeof followed === 'string' && this._deps.followUps?.sumUp?.(this) !== false) {
-			// The conversation that no longer fits, asked as it stands, keeps itself as one memory that opens the new one.
-			// Without one, it starts anew.
+			// The conversation that no longer fits, asked as it stands, keeps itself as one memory that opens the new prompt.
+			// Without one, it starts anew. It opens the prompt rather than standing as an earlier answer, which the next
+			// reply would copy in place of an Arc.
 			const summary = await this.askText(chat, [...thread.messages, { role: 'user', content: `${followed}\n\n${FOLLOW_UP_SUMMARY_ASK}` }]);
 			if (summary) {
-				messages.splice(1, 0, { role: 'user', content: FOLLOW_UP_SUMMARY_QUESTION }, { role: 'assistant', content: summary });
+				messages[1] = { role: 'user', content: beforeNowLine(summary) + user };
 			}
 		}
 		let toolsLeft = offered.length > 0 ? this.setting('toolRounds') : 0;

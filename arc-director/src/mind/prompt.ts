@@ -1065,8 +1065,10 @@ Next: what to do or avoid next
 Say what you did and found out about the world, never how you wrote a step (no arg syntax, no formats).
 Reply with only that, as {"text": "…"}.`;
 
-/** The question a thought that starts anew puts to its summary, which stands as its own answer. */
-export const FOLLOW_UP_SUMMARY_QUESTION = 'Before now: what have you been doing, and why?';
+/** What the prompt of a thought that starts anew opens with: `summary`, the memory its conversation before was kept as. */
+export function beforeNowLine(summary:string):string {
+	return `Before now, in your own words:\n${summary}\n\n`;
+}
 
 /** What a thought's prompt ends with once its lookups are kept as the facts `facts` they found. */
 export function lookupFactsLine(facts:readonly string[]):string {

@@ -64,7 +64,7 @@ test('once the crown is won, a fallen companion holds the party until each survi
 	world.findByID('HollowKing')!.getComponent(Vitals)!.hp = 0;
 	world.findByID('Valerius')!.getComponent(Vitals)!.hp = 0;
 	tryInsert(world.findByID('Seraphine')!, instantiateDef(getDef('sun_crown')));
-	const goals = ():string[] => DUNGEON.hooks!.goals!(host).left!.goals.filter((goal) => goal.progress < 1).map((goal) => goal.name);
+	const goals = ():string[] => DUNGEON.hooks!.goals!(host)!.left!.goals.filter((goal) => goal.progress < 1).map((goal) => goal.name);
 	const speak = (speakerID:string):void => DUNGEON.hooks!.onSpoke!(host, { speakerID, text: 'Farewell, old friend.' } as SpeechUtterance);
 	const body = world.findByID('Valerius')!.transform.position;
 	DUNGEON.hooks!.tick!(host);

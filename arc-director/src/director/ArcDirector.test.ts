@@ -13,7 +13,7 @@ import { VerbRegistry, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import { SampleCache, type NativeFn } from '../expr/expr-types.js';
 import { stringifyVal } from '../expr/stringify.js';
 import * as lib from '../index.js';
-import { FOLLOW_UP_SUMMARY_ASK, FOLLOW_UP_SUMMARY_QUESTION } from '../mind/prompt.js';
+import { FOLLOW_UP_SUMMARY_ASK, beforeNowLine } from '../mind/prompt.js';
 // @ts-expect-error The catalog's inputs are internal: a host gives withWorld, withFunctions and withStringifiers.
 import type { CatalogInputs as Internal } from '../index.js';
 import type { ChatRequest, ChatResponse } from '../inference/provider.js';
@@ -1200,11 +1200,11 @@ describe('ArcDirector', () => {
 		assert.deepEqual(ask.messages.slice(0, 3), [...old.messages, { role: 'assistant', content: 'go_to(EastGate)' }], 'a follow-up that does not fit asks the old conversation as it stands');
 		assert.equal(ask.messages.length, 4);
 		assert.equal(ask.messages[3].content, `In your Arc, go_to failed — no way to EastGate\n\n${FOLLOW_UP_SUMMARY_ASK}`);
-		assert.deepEqual(fresh.messages.map((m) => m.role), ['system', 'user', 'assistant', 'user']);
-		assert.deepEqual(fresh.messages.slice(1, 3), [{ role: 'user', content: FOLLOW_UP_SUMMARY_QUESTION }, { role: 'assistant', content: 'I walked.' }], 'its summary stands as its own answer');
-		assert.match(String(fresh.messages[3].content), /A dry stone hall/);
+		assert.deepEqual(fresh.messages.map((m) => m.role), ['system', 'user']);
+		assert.ok(String(fresh.messages[1].content).startsWith(beforeNowLine('I walked.')), 'its summary opens the prompt');
+		assert.match(String(fresh.messages[1].content), /A dry stone hall/);
 		const bad = await play({ contextLength: 1500, sumsUp: true, summary: false, requests: 3 });
-		assert.equal(bad[2].messages.length, 2, 'a summary that cannot be read: a fresh thought');
+		assert.doesNotMatch(String(bad[2].messages[1].content), /^Before now/, 'a summary that cannot be read: a fresh thought');
 		assert.equal((await play({ contextLength: 1500, requests: 3 })).length, 2, 'withFollowUps({ sumUp: () => false }): no ask');
 		assert.equal((await play({ sumsUp: true, reidentify: true, requests: 3 })).length, 2, 'a changed system prompt starts fresh with no ask');
 	});

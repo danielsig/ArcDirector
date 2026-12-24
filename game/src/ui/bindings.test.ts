@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { backquoteGlyph } from './bindings.ts';
+import { backquoteGlyph } from './bindings';
 
 describe('backquoteGlyph', () => {
 	it('names the US key by its tilde', () => {

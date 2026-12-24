@@ -1,7 +1,7 @@
 import { GameObject, gridKey, inBounds, SIDE_OFFSETS, type TileCoord } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ArcDirector, Border, LandPlan, parseArcText, Registry, showNamingText, type ArcResult, type Dial, type LandLot, type LandSurveyOptions, type Made, type StepArg } from 'arc-director';
+import { ArcDirector, LandPlan, parseArcText, Registry, showNamingText, type ArcResult, type Dial, type LandLot, type LandSurveyOptions, type Made, type StepArg } from 'arc-director';
 import { range, round, uniq } from 'arc-director/utils';
 import { Bodiless, Named } from '../engine/components';
 import { heldMesh } from '../characters/HeldProps';
@@ -264,7 +264,7 @@ describe('DemoWorldbuilding', () => {
 		const points = [north, east, south, west].map((id) => plan.getSite(id).point);
 		const all = { min: [0, 1].map((k) => Math.min(...points.map((point) => point[k]!))), max: [0, 1].map((k) => Math.max(...points.map((point) => point[k]!))) };
 		assert.equal(craft.land(all, plan).ok, true);
-		const defs = new Set(tilesIn(all).map((at) => world.terrain.tileAt(at)?.def));
+		const defs = new Set<string | undefined>(tilesIn(all).map((at) => world.terrain.tileAt(at)?.def));
 		assert.ok(['water', 'bridge', PAVING.def].every((def) => defs.has(def)), [...defs].join(', '));
 	});
 
@@ -365,7 +365,7 @@ describe('DemoWorldbuilding', () => {
 	it('digs open ground where it asks, past the map\'s edge too, as a place by its name', () => {
 		const { world, craft } = meadow();
 		// The meadow is one chunk, 16 by 16: a wall along its north edge. This clears the wall and runs 4 cells past the west edge.
-		const made = craft.dig({ id: 'Yard', width: 8, depth: 4, at: { point: [0, 1], asked: {} }, asked: {} });
+		const made = craft.dig({ id: 'Yard', width: 8, depth: 4, at: { point: [0, 1], asked: {} } });
 		assert.equal(made.ok, true);
 		assert.equal(world.terrain.tileAtWorld(-3.5, 0.5)?.def, 'grass', 'new ground past the edge');
 		assert.equal(world.terrain.tileAtWorld(1.5, 0.5)?.def, 'grass', 'the wall cleared');
@@ -373,14 +373,14 @@ describe('DemoWorldbuilding', () => {
 		made.undo!();
 		assert.equal(world.terrain.tileAtWorld(1.5, 0.5)?.def, 'wall');
 		// Dug apart from the map, the wall between is opened as wide as it, and only there.
-		const apart = craft.dig({ id: 'Field', width: 4, depth: 4, at: { point: [6, -6], asked: {} }, asked: {} });
+		const apart = craft.dig({ id: 'Field', width: 4, depth: 4, at: { point: [6, -6], asked: {} } });
 		assert.deepEqual([3.5, 4.5, 7.5, 8.5].map((x) => world.terrain.tileAtWorld(x, 0.5)?.def), ['wall', 'grass', 'grass', 'wall']);
 		assert.equal(world.terrain.tileAtWorld(5.5, 1.5)?.def, 'grass');
 		assert.equal(world.terrain.tileAtWorld(12.5, -6)?.def, 'wall', 'past the edge, the land goes on as the edge was');
 		apart.undo!();
 		assert.equal(world.terrain.tileAtWorld(5.5, 0.5)?.def, 'wall');
 		// Off the map's corner, the map grows to a rectangle again: no square left without ground.
-		craft.dig({ id: 'Corner', width: 2, depth: 2, at: { point: [-8, -8], asked: {} }, asked: {} });
+		craft.dig({ id: 'Corner', width: 2, depth: 2, at: { point: [-8, -8], asked: {} } });
 		assert.deepEqual(world.terrain.chunks.map((c) => `${c.origin.cx},${c.origin.cz}`).sort(), ['-1,-1', '-1,0', '0,-1', '0,0']);
 	});
 
@@ -390,11 +390,11 @@ describe('DemoWorldbuilding', () => {
 		craft.addDials(dials);
 		const north = dials.get('beyond_north')!;
 		assert.equal(north.get('Gamemaster'), 'meadow', 'the edge row is a wall: none of the lands, so a meadow');
-		const field = craft.dig({ id: 'Field', width: 4, depth: 4, at: { point: [6, -6], asked: {} }, asked: {} });
+		const field = craft.dig({ id: 'Field', width: 4, depth: 4, at: { point: [6, -6], asked: {} } });
 		assert.equal(world.terrain.tileAtWorld(12.5, -6)?.def, 'wall', 'as the edge goes on');
-		const sea = north.set('water', 'Gamemaster');
+		const sea = north.set!('water', 'Gamemaster');
 		assert.deepEqual([world.terrain.tileAtWorld(12.5, -6)?.def, world.terrain.tileAtWorld(5.5, -6)?.def], ['water', 'grass'], 'the dug ground stays');
-		const sea2 = dials.get('beyond_east')!.set('water', 'Gamemaster');
+		const sea2 = dials.get('beyond_east')!.set!('water', 'Gamemaster');
 		const east = planOutskirts(world.terrain, 'meadow').land.filter((rect) => rect.out.x > 0 && rect.out.z === 0);
 		assert.deepEqual(uniq(east.map((rect) => `${rect.surface} ${rect.height}`)), ['water 0'], 'water past the wall\'s end lies at the ground\'s height, not the wall\'s top');
 		sea2.undo!();
@@ -486,7 +486,7 @@ describe('DemoWorldbuilding', () => {
 		assert.deepEqual([2.5, 6.5, 7.5].map((x) => world.terrain.tileAtWorld(x, 11.5)?.def), ['wall', 'wall', 'grass']);
 		craft.spawn('Gate', 'Gate1', { point: [4.5, 11.5], asked: {} });
 		assert.ok(findObject(world, 'Gate1') && world.terrain.tileAtWorld(4.5, 11.5)?.def === 'floor', 'a way through the wall');
-		const dug = craft.dig({ id: 'Court', width: 4, depth: 4, at: { point: [6, 11], asked: {} }, asked: {} });
+		const dug = craft.dig({ id: 'Court', width: 4, depth: 4, at: { point: [6, 11], asked: {} } });
 		assert.deepEqual([dug.ok, showNamingText(dug.reason ?? ''), world.terrain.tileAtWorld(6.5, 11.5)?.def], [false, 'that spot is taken by Wall1: build beside it or round its end, never across it', 'wall'], 'no dig takes a wall down');
 		assert.equal(showNamingText(craft.spawn('QuestBoard', 'Board1', { point: [3.5, 4.5], asked: {} }).reason ?? ''), 'it hangs on a wall: put it against one');
 		craft.spawn('QuestBoard', 'Board2', { point: [6.5, 10.5], asked: {} });
@@ -865,7 +865,7 @@ describe('DemoWorldbuilding', () => {
 		const { world, craft } = meadow();
 		const plan = new LandPlan(DEMO_LAND);
 		const [site] = plan.nearestSites([40, 40], 1);
-		const area = plan.areaOf(plan.zone({ name: 'Oakham', kind: 'town', size: 'small', at: site!.id, border: Border.Wall }));
+		const area = plan.areaOf(plan.zone({ name: 'Oakham', kind: 'town', size: 'small', at: site!.id, border: 'wall' }));
 		const walls = ():number => tilesIn(area).filter((at) => world.terrain.tileAt(at)?.def === 'wall').length;
 		craft.land(area, plan);
 		const first = walls();
