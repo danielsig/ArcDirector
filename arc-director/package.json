@@ -59,7 +59,7 @@
 		"prepublishOnly": "pnpm build"
 	},
 	"peerDependencies": {
-		"@wllama/wllama": "^3.8.1"
+		"@wllama/wllama": "^4.1.0"
 	},
 	"peerDependenciesMeta": {
 		"@wllama/wllama": {
@@ -68,7 +68,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "^20.19.43",
-		"@wllama/wllama": "3.8.1",
+		"@wllama/wllama": "4.1.0",
 		"typescript": "^6.0.3"
 	},
 	"homepage": "https://arcdirector.com",

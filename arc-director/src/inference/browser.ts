@@ -70,7 +70,7 @@ export type WllamaEngine = {
 	};
 	loadModel(parts:Blob[], params:LoadParams):Promise<void>;
 	// eslint-disable-next-line no-restricted-syntax -- wllama's own name
-	loadModelFromUrl(url:string, params:LoadParams & { useCache?:boolean; progressCallback?:(p:{ loaded:number; total:number })=>void; signal?:AbortSignal }):Promise<void>;
+	loadModelFromUrl(url:string, params:LoadParams & { progressCallback?:(p:{ loaded:number; total:number })=>void; signal?:AbortSignal }):Promise<void>;
 	createChatCompletion(params:{ [key:string]:unknown }):Promise<unknown>;
 	createSystemOne(params:{ [key:string]:unknown }):Promise<unknown>;
 	getModelMetadata():{ meta:{ [key:string]:string } };
@@ -125,9 +125,8 @@ export type BrowserProviderOptions = {
 
 /**
  * Models that run in the page, on the GPU through WebGPU, with wllama: llama.cpp's server compiled to WebAssembly,
- * answering several thoughts at once. A model is the URL of a GGUF, or of its first part when split
- * (`…-00001-of-00004.gguf`); a browser holds no file over 2 GB, so bigger models must be split
- * (`llama-gguf-split --split-max-size 1G`). Requests go through {@link HttpProvider}, as to any OpenAI-style server,
+ * answering several thoughts at once. A model is the URL of a GGUF of any size, or of its first part when split with
+ * `llama-gguf-split` (`…-00001-of-00004.gguf`). Requests go through {@link HttpProvider}, as to any OpenAI-style server,
  * so the schema, sampling, thinking and its budget work as they do with LM Studio. It holds one model at a time, so
  * loading another unloads it, and the browser keeps every download, so a second load reads from disk. {@link shared}
  * is the page's one, so a loaded model outlives each director; the host sets it once, saying where it serves the
@@ -189,8 +188,8 @@ export class BrowserProvider implements InferenceProvider {
 
 	/**
 	 * Why models cannot run well in this browser, and how the player can fix it, or undefined when they can: a short first
-	 * line, then what to do. Ask before offering a download. Without JSPI and 64-bit memory wllama turns WebGPU off
-	 * and the model crawls on the CPU (Firefox by default; Safari has wllama's slower compat build instead). With them
+	 * line, then what to do. Ask before offering a download. Without JSPI and relaxed SIMD wllama runs its slower compat
+	 * build (Safari), or on a Firefox without JSPI turns WebGPU off and the model crawls on the CPU. With them
 	 * but no GPU, the browser has turned it off, most often after the GPU crashed, until the browser restarts. Either
 	 * way the second line names what to try instead (see `tryOtherBrowser`).
 	 */
@@ -415,13 +414,10 @@ export class BrowserProvider implements InferenceProvider {
 				await wllama.loadModel(await openParts(wllama, stored), params);
 			}
 			else {
-				// Not `useCache`: wllama's lookup throws while any split model in the store is half downloaded (one
-				// engine's download beside another's load). Without it, the parts already stored are kept, and only the
-				// rest download.
+				// The parts already stored are kept, and only the rest download.
 				// eslint-disable-next-line no-restricted-syntax -- wllama's own name
 				await wllama.loadModelFromUrl(model, {
 					...params,
-					useCache: false,
 					// A canceled download stops fetching; the load fails, and the next asks again.
 					signal,
 					progressCallback: ({ loaded, total }) => report?.({
@@ -660,7 +656,7 @@ export function contextToLoad(contextLength:number, parallel:number, cap?:number
  * The most tokens a model's cache may hold, all its thoughts together, from its GGUF metadata, or undefined when it does not
  * say: past it, moving a reused cached chunk re-ropes the whole cache, every thought's share, in one ggml-webgpu dispatch
  * of more workgroups than WebGPU allows (`Dispatch workgroup count X (65536) exceeds max compute workgroups per
- * dimension (65535)`), which kills the engine. ggml-webgpu does not split that dispatch (wllama 3.8.1). A whole number
+ * dimension (65535)`), which kills the engine. ggml-webgpu does not split that dispatch. A whole number
  * of reuse chunks: 16 128 for the default browser model.
  */
 export function contextCap(meta:ReadonlyMap<string, string | number>):number | undefined {
@@ -700,8 +696,8 @@ function modelParts(model:string):string[] {
 
 /**
  * The store's files as models, by URL (a split model's first part), each whole only when all of its parts are. A file
- * still downloading names no URL yet, so it belongs to none. wllama's own list throws on a split model with a part
- * missing instead, so one model half downloaded would hide every other.
+ * still downloading names no URL yet, so it belongs to none. A model with a part missing is listed too, so its parts
+ * can be deleted.
  */
 export function storedModels(files:readonly StoredFile[]):Map<string, StoredModel> {
 	const models = new Map<string, StoredModel>();
@@ -774,24 +770,20 @@ function tryOtherBrowser():string {
 	return /Chrome\//.test(agent) ? 'Try Firefox.' : 'Try Chrome or Firefox.';
 }
 
-/** Whether wllama can run its WebGPU build here: it needs JSPI (`WebAssembly.Suspending`) and 64-bit memory. */
+/**
+ * A WebAssembly module of one relaxed SIMD instruction (`i8x16.relaxed_swizzle`), valid only where the browser has
+ * relaxed SIMD.
+ */
+const RELAXED_SIMD = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 0, 253, 15, 65, 0, 253, 15, 253, 128, 2, 11]);
+
+/** Whether wllama can run its main build on WebGPU here: it needs JSPI (`WebAssembly.Suspending`) and relaxed SIMD. */
 function fastWasm():boolean {
-	const wasm = (globalThis as { WebAssembly?:{ Suspending?:unknown; Memory:new (descriptor:object)=>unknown } }).WebAssembly;
-	if (!wasm?.Suspending) {
-		return false;
-	}
-	try {
-		new wasm.Memory({ address: 'i64', initial: BigInt(1) });
-		return true;
-	}
-	catch {
-		return false;
-	}
+	const wasm = (globalThis as { WebAssembly?:{ Suspending?:unknown; validate(bytes:Uint8Array):boolean } }).WebAssembly;
+	return !!wasm?.Suspending && wasm.validate(RELAXED_SIMD);
 }
 
 function importWllama():Promise<WllamaModule> {
-	// Its package names no entry point that exists, so the built module is named outright.
-	return (import('@wllama/wllama/esm/index.js' as string) as Promise<WllamaModule>).catch(() => {
-		throw new Error('BrowserProvider needs @wllama/wllama installed');
+	return (import('@wllama/wllama' as string) as Promise<WllamaModule>).catch((cause:unknown) => {
+		throw new Error(`BrowserProvider needs @wllama/wllama installed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
 	});
 }

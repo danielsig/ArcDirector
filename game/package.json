@@ -15,7 +15,7 @@
 	"dependencies": {
 		"@arc-director/control": "workspace:*",
 		"@arc-director/kindling": "workspace:*",
-		"@wllama/wllama": "3.8.1",
+		"@wllama/wllama": "4.1.0",
 		"arc-director": "workspace:*",
 		"three": "^0.185.1",
 		"vue": "^3.5.41"

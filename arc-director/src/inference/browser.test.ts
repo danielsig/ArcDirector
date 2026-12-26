@@ -201,9 +201,9 @@ function fakeNode(tag:string):FakeNode {
 }
 
 describe('BrowserProvider.unsupported', () => {
-	/** Calls `unsupported` as if the page's browser were `userAgent`, with WebGPU only given `gpu` and JSPI and 64-bit memory only when `fast`. */
+	/** Calls `unsupported` as if the page's browser were `userAgent`, with WebGPU only given `gpu` and JSPI and relaxed SIMD only when `fast`. */
 	async function unsupportedAs(userAgent:string, { gpu, fast = false }:{ gpu?:unknown; fast?:boolean } = {}):Promise<string | undefined> {
-		const stubs = { navigator: { userAgent, gpu }, WebAssembly: fast ? { Suspending: class {}, Memory: class {} } : {} };
+		const stubs = { navigator: { userAgent, gpu }, WebAssembly: fast ? { Suspending: class {}, validate: () => true } : {} };
 		const previous = Object.keys(stubs).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
 		for (const [name, value] of Object.entries(stubs)) {
 			Object.defineProperty(globalThis, name, { configurable: true, value });

@@ -42,8 +42,8 @@ importers:
         specifier: ^20.19.43
         version: 20.19.43
       '@wllama/wllama':
-        specifier: 3.8.1
-        version: 3.8.1
+        specifier: 4.1.0
+        version: 4.1.0
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -73,8 +73,8 @@ importers:
         specifier: workspace:*
         version: link:../kindling
       '@wllama/wllama':
-        specifier: 3.8.1
-        version: 3.8.1
+        specifier: 4.1.0
+        version: 4.1.0
       arc-director:
         specifier: workspace:*
         version: link:../arc-director
@@ -705,8 +705,8 @@ packages:
   '@vue/shared@3.5.41':
     resolution: {integrity: sha512-IOnwSCma8j+9xJT6b8H0dEYidC80NsYmNMlZxRsukYcSoGaDBohog5hDxzeUXdFeGWFA++vWvxqOmrr96VlqMA==}
 
-  '@wllama/wllama@3.8.1':
-    resolution: {integrity: sha512-Pl7BEJhPU8OHnV/yhn3DFZYhLLOdSHh+4TND79WCftHnlUAdQPAsyc/CfIOY+4mVxvf5VW3Xw3Uf7BBfotS1gw==}
+  '@wllama/wllama@4.1.0':
+    resolution: {integrity: sha512-xth8DsL5/pxqZXf48TiY7Y+kRz/mmpxe8DMwuxeid8Mbzj5NoymuLVk4NpAlHxg2R8eD3bcFJv/IIVqGlF8HxQ==}
 
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
@@ -2397,7 +2397,7 @@ snapshots:
 
   '@vue/shared@3.5.41': {}
 
-  '@wllama/wllama@3.8.1': {}
+  '@wllama/wllama@4.1.0': {}
 
   accepts@2.0.0:
     dependencies:
