@@ -1,9 +1,10 @@
 import { loggedProvider } from '../inference/chat-log.js';
-import type { InferenceProvider } from '../inference/provider.js';
+import type { InferenceProvider, SpeakRequest, TranscribeRequest } from '../inference/provider.js';
+import type { SpeechAudio } from '../inference/speech-audio.js';
 import { MAX_CHAT_OPTIONS, ModelSystemOne, type PickChat, type PickTurn } from '../inference/system-one.js';
 import { DEFAULT_MAX_OPTIONS_PER_PICK } from '../character/choice.js';
 import { emptyInferClock, type DirectorLog, type InferClock } from './director-types.js';
-import type { ModelProvider, ProvidedModel } from './ModelProvider.js';
+import { isChatModel, type ModelProvider, type ProvidedModel } from './ModelProvider.js';
 import { URGENT, type ModelChat, type ModelRun } from './ModelSlots.js';
 import { compact, uniq } from '../utils/collections.js';
 import { ModelRole } from './ModelRole.js';
@@ -115,7 +116,7 @@ export class ModelRegistry {
 	/** `role`'s model, or the default's when `role` is omitted or gone. Undefined until its provider answered. */
 	public live(role?:string):LiveModel | undefined {
 		const own = [role, this._default].find((name):name is string => name !== undefined && this.has(name));
-		return own !== undefined ? this.exact(own) : this.roles.map((name) => this.exact(name)).find((model) => model && !model.decision && !model.embedding);
+		return own !== undefined ? this.exact(own) : this.roles.map((name) => this.exact(name)).find((model) => model && !model.decision && isChatModel(model));
 	}
 
 	/** The most options System One `role` is shown at once (`ModelSpec.maxOptionsPerPick`). */
@@ -214,7 +215,47 @@ export class ModelRegistry {
 	}
 
 	private embedder():LiveModel | undefined {
-		return this.roles.map((role) => this.exact(role)).find((live) => live?.embedding);
+		return this.flagged('embedding');
+	}
+
+	/** The model flagged `flag` (`ModelSpec`), once its provider answered. */
+	private flagged(flag:'embedding' | 'transcription' | 'speech'):LiveModel | undefined {
+		return this.roles.map((role) => this.exact(role)).find((live) => live?.[flag]);
+	}
+
+	/** Whether a model flagged `transcription` is there, on a provider that hears. */
+	public canTranscribe():boolean {
+		const model = this.flagged('transcription');
+		return !!model && !!this.held(model.name).logged.transcribe;
+	}
+
+	/** Whether a model flagged `speech` is there, on a provider that speaks. */
+	public canSpeak():boolean {
+		const model = this.flagged('speech');
+		return !!model && !!this.held(model.name).logged.speak;
+	}
+
+	/**
+	 * What was said in `req.audio`, by the model flagged `transcription`, on one of its slots ahead of every thought: someone
+	 * waits for their words. Rejects without one.
+	 */
+	public transcribe(req:Omit<TranscribeRequest, 'model'>):Promise<string> {
+		const model = this.flagged('transcription');
+		const transcribe = model && this.held(model.name).logged.transcribe;
+		if (!model || !transcribe) {
+			return Promise.reject(new Error('ArcDirector: no transcription model'));
+		}
+		return model.run(URGENT, () => transcribe({ ...req, model: model.id }), req.signal);
+	}
+
+	/** `req.text` said aloud by the model flagged `speech`, on one of its slots ahead of every thought. Rejects without one. */
+	public speak(req:Omit<SpeakRequest, 'model'>):Promise<SpeechAudio> {
+		const model = this.flagged('speech');
+		const speak = model && this.held(model.name).logged.speak;
+		if (!model || !speak) {
+			return Promise.reject(new Error('ArcDirector: no speech model'));
+		}
+		return model.run(URGENT, () => speak({ ...req, model: model.id }), req.signal);
 	}
 
 	/**
@@ -230,19 +271,22 @@ export class ModelRegistry {
 	}
 
 	/**
-	 * Look up every role; with none on any chat provider, the first takes its own pick, named after it. Rejects when one
-	 * cannot be looked up, or two models embed.
+	 * Look up every role; with no chat role ({@link isChatModel}) on any chat provider, the first with no roles at all takes
+	 * its own pick, named after it. Rejects when one cannot be looked up, or two models embed, transcribe or speak.
 	 */
 	public async start():Promise<void> {
 		const chat = this.providers.filter((provider) => !provider.systemOne);
-		if (chat[0] && chat.every((provider) => provider.roles.length === 0)) {
-			chat[0].addModel(chat[0].name, {});
+		const first = chat.find((provider) => provider.roles.length === 0);
+		if (first && chat.every((provider) => provider.chatRoles.length === 0)) {
+			first.addModel(first.name, {});
 		}
 		this._started = true;
 		await Promise.all(this.roles.filter((role) => !this.exact(role)).map((role) => this.resolve(role)));
-		const embedding = this.roles.filter((role) => this.exact(role)?.embedding);
-		if (embedding.length > 1) {
-			throw new Error(`ArcDirector: one model embeds, not ${embedding.join(' and ')}`);
+		for (const [flag, does] of [['embedding', 'embeds'], ['transcription', 'transcribes'], ['speech', 'speaks']] as const) {
+			const flagged = this.roles.filter((role) => this.exact(role)?.[flag]);
+			if (flagged.length > 1) {
+				throw new Error(`ArcDirector: one model ${does}, not ${flagged.join(' and ')}`);
+			}
 		}
 	}
 

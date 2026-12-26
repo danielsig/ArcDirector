@@ -1,10 +1,13 @@
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { ModelProvider, providerShortcuts, type ProviderConfig } from '../director/ModelProvider.js';
-import { chatContentText, type ChatRequest, type ChatResponse, type InferenceProvider } from './provider.js';
+import { chatContentText, type ChatRequest, type ChatResponse, type InferenceProvider, type SpeakRequest, type TranscribeRequest } from './provider.js';
+import type { SpeechAudio } from './speech-audio.js';
 import type { SystemOne } from './system-one.js';
 
 export type FakeChatFn = (req:ChatRequest)=>ChatResponse | Promise<ChatResponse>;
 export type FakeEmbedFn = (texts:string[], model?:string)=>number[][] | Promise<number[][]>;
+export type FakeTranscribeFn = (req:TranscribeRequest)=>string | Promise<string>;
+export type FakeSpeakFn = (req:SpeakRequest)=>SpeechAudio | Promise<SpeechAudio>;
 
 function abortError():Error {
 	const err = new Error('aborted');
@@ -16,6 +19,7 @@ export class FakeProvider implements InferenceProvider {
 	constructor(
 		private readonly _chatFn:FakeChatFn,
 		private readonly _embedFn?:FakeEmbedFn,
+		private readonly _speech:{ transcribe?:FakeTranscribeFn; speak?:FakeSpeakFn } = {},
 	) {}
 
 	public chat(req:ChatRequest):Promise<ChatResponse> {
@@ -40,6 +44,16 @@ export class FakeProvider implements InferenceProvider {
 			return Promise.reject(new Error('FakeProvider has no embeddings'));
 		}
 		return Promise.resolve(this._embedFn(texts, model));
+	}
+
+	public transcribe(req:TranscribeRequest):Promise<string> {
+		const transcribe = this._speech.transcribe;
+		return transcribe ? Promise.resolve(transcribe(req)) : Promise.reject(new Error('FakeProvider does not hear'));
+	}
+
+	public speak(req:SpeakRequest):Promise<SpeechAudio> {
+		const speak = this._speech.speak;
+		return speak ? Promise.resolve(speak(req)) : Promise.reject(new Error('FakeProvider does not speak'));
 	}
 }
 
@@ -71,15 +85,15 @@ export function hashEmbed(text:string, dims = 8):number[] {
 }
 
 /**
- * What `addFake` takes: canned replies (default {@link goToNamedInteractable}), vectors, whether its models see, and
+ * What `addFake` takes: canned replies (default {@link goToNamedInteractable}), vectors, transcripts, voiced lines, whether its models see, and
  * `pick`, with which it is a System One instead, under its one role, its name.
  */
-export type FakeConfig = ProviderConfig & { chat?:FakeChatFn; embed?:FakeEmbedFn; pick?:SystemOne['pick']; vision?:boolean };
+export type FakeConfig = ProviderConfig & { chat?:FakeChatFn; embed?:FakeEmbedFn; transcribe?:FakeTranscribeFn; speak?:FakeSpeakFn; pick?:SystemOne['pick']; vision?:boolean };
 
 /** Canned replies for tests (`addFake`): each model's id is `fake` unless its spec says. */
 export class Fake extends ModelProvider {
 	constructor(private readonly _config:FakeConfig = {}) {
-		super(_config.name ?? 'fake', new FakeProvider(_config.chat ?? goToNamedInteractable(), _config.embed), _config, _config.pick && { pick: _config.pick });
+		super(_config.name ?? 'fake', new FakeProvider(_config.chat ?? goToNamedInteractable(), _config.embed, _config), _config, _config.pick && { pick: _config.pick });
 	}
 
 	protected override defaultID():string {

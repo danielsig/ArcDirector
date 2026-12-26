@@ -16,6 +16,15 @@ export type ModelSpec = {
 	id?:string;
 	/** The one model every memory is embedded with. */
 	embedding?:boolean;
+	/** The one model that writes down what is said into a microphone (`withSTT`). */
+	transcription?:boolean;
+	/** The one model that says lines aloud (`withTTS`). */
+	speech?:boolean;
+	/**
+	 * Where its projector file is (`mmproj-….gguf`), for a model in the page that hears, speaks or sees: it loads beside the
+	 * model. A server loads its own. Default: none, and the model loads without it.
+	 */
+	mmproj?:string;
 	/** Default: the server's `load.contextLength`, else what it is loaded with ({@link InferenceProvider.loadedAs}). */
 	contextLength?:number;
 	/** Default: the server's `enableReasoning`. */
@@ -52,10 +61,15 @@ export type ModelSpec = {
 export type ProviderConfig = { name?:string; models?:{ readonly [name:string]:string | ModelSpec } };
 
 export const DEFAULT_MAX_PARALLEL = 4;
+
+/** Whether a model thinks: it is not the one that embeds, writes down speech or speaks. */
+export function isChatModel(model:Pick<ModelSpec, 'embedding' | 'transcription' | 'speech'>):boolean {
+	return !model.embedding && !model.transcription && !model.speech;
+}
 export const DEFAULT_BATCH_WAIT = 20;
 
 /** A model once its provider answered, as every director sharing the provider sees it. `name` is its role. */
-export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'reasoning' | 'prompt' | 'sampling' | 'embedding' | 'maxOptionsPerPick'>> & {
+export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'reasoning' | 'prompt' | 'sampling' | 'embedding' | 'transcription' | 'speech' | 'maxOptionsPerPick'>> & {
 	name:string;
 	vision:boolean;
 	contextLength?:number;
@@ -101,6 +115,16 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 
 	public has(role:string):boolean {
 		return this._specs.has(role);
+	}
+
+	/** Its roles that think ({@link isChatModel}), as their specs say, before the server answered. */
+	public get chatRoles():string[] {
+		return this.roles.filter((role) => isChatModel(this._specs.get(role)!));
+	}
+
+	/** Role `role`'s spec, as it was added. */
+	protected specOf(role:string):Readonly<ModelSpec> | undefined {
+		return this._specs.get(role);
 	}
 
 	/** Model `role` as the provider answered it; undefined until it did. */
@@ -204,7 +228,8 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 		const sampling = { ...recommendedSampling(id, reasoning), ...spec.sampling };
 		// A decision model on its server's System One endpoint is loaded by it.
 		const systemOneURL = decision ? this.systemOneURL : undefined;
-		if (!systemOneURL && !spec.embedding) {
+		// Chat settings mean nothing to a model that only embeds, hears or speaks; one sharing a chat role's id runs as that role says.
+		if (!systemOneURL && isChatModel(spec)) {
 			this.transport.configureModel?.(id, { contextLength: spec.contextLength, enableReasoning: spec.reasoning, reasoningEffort: spec.reasoningEffort, reasoningBudget: spec.reasoningBudget, reasoningWrapUpAt: spec.reasoningWrapUpAt, reasoningFloor: spec.reasoningFloor, answerRoom: spec.answerRoom, sampling, maxParallel: spec.maxParallel, load: spec.load });
 		}
 		const loaded = ():LoadedAs | undefined => this.transport.loadedAs?.(id);
@@ -222,6 +247,8 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 			slotContext: () => loaded()?.slotContext ?? (spec.contextLength && contextPerSlot(spec.contextLength, slots.maxParallel)),
 			decision,
 			embedding: spec.embedding === true,
+			transcription: spec.transcription === true,
+			speech: spec.speech === true,
 			systemOneURL,
 			slots,
 			maxOptionsPerPick: spec.maxOptionsPerPick ?? DEFAULT_MAX_OPTIONS_PER_PICK,

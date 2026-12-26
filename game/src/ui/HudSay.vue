@@ -372,6 +372,23 @@ function press(e:KeyboardEvent):boolean {
 			<template v-else-if="hud.sayPeers.length">To {{ hud.sayPeers.join(', ') }}</template>
 			<template v-else>No one in earshot</template>
 			<span class="hint">Enter send · Tab complete · / commands · @Name</span>
+			<button
+				v-if="hud.micReady"
+				type="button"
+				tabindex="-1"
+				class="mic"
+				:class="{ on: hud.micOn }"
+				aria-label="hold to speak"
+				title="Hold to speak aloud (or hold M outside the box)"
+				@pointerdown.prevent="session?.startTalking()"
+				@pointerup="session?.stopTalking()"
+				@pointerleave="hud.micOn && session?.stopTalking()"
+			>
+				<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+					<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+					<path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="currentColor" stroke-width="2" fill="none" />
+				</svg>
+			</button>
 		</label>
 		<div class="field">
 			<ul
@@ -865,6 +882,22 @@ input::placeholder {
 
 .agent input::placeholder {
 	color: var(--glass-text);
+}
+
+.mic {
+	margin-left: 8px;
+	padding: 2px 6px;
+	color: inherit;
+	background: none;
+	border: 1px solid currentColor;
+	border-radius: 10px;
+	opacity: 0.7;
+	cursor: pointer;
+}
+
+.mic.on {
+	color: #ff6a5a;
+	opacity: 1;
 }
 
 .send {

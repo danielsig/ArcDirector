@@ -19,6 +19,9 @@ function fakeWllama(chunks:{ reasoning_content?:string; content?:string }[]):{ w
 		loadModelFromUrl: async () => undefined,
 		exit: async () => undefined,
 		getModelMetadata: () => ({ meta: {} }),
+		getLoadedContextInfo: () => ({ has_chat: true }),
+		createTranscription: async () => ({ text: '' }),
+		createSpeech: async () => ({ audio: new ArrayBuffer(0) }),
 		// A decision model's answer: the likeliest choice, as Laya's head picks it.
 		createSystemOne: async (params) => {
 			asked.push(params);

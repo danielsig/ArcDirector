@@ -52,12 +52,14 @@ import { getDef } from '../items/defs';
 import { itemID } from '../items/instance';
 import { draughtBehaviors } from '../items/potion';
 import { toolHelp } from '../kit/deposits/deposits';
-import { SKALDIC_LAYA, menuLMStudio, menuModels, queuesOrders, showDownload, thinksInBrowser, type SamplingSource } from './inference';
+import { BROWSER_SPEECH, SKALDIC_LAYA, SPEECH_SERVER, menuLMStudio, menuModels, queuesOrders, showDownload, thinksInBrowser, type SamplingSource } from './inference';
 import { HOSTED, defaultSystemOne } from './hosted';
 import { isRival } from './fight';
 import { weatherSense } from './weather';
 import {
+	addressedLine,
 	inTalkRange,
+	markRequest,
 	talkOthers,
 	talkNames,
 	onSpoke,
@@ -81,10 +83,11 @@ export function addModels<TEntity>(director:ArcDirector<TEntity>, p:Prefs = pref
 		d => {
 			// A loading bar over the game while it downloads (with Cancel), as well as the picker's.
 			showDownload(p.browserModel, BrowserProvider.shared.download(p.browserModel));
-			d.addWllama({ models });
+			d.addWllama({ models: { ...models, ...BROWSER_SPEECH } });
 		},
 		d => d
 			.addProvider(menuLMStudio(p, sampling))
+			.addHttp(SPEECH_SERVER)
 			// Skaldic Laya scores in the browser beside LM Studio.
 			.if(models.local.id === SKALDIC_LAYA.model, (l) => l.addWllama({ models: { local: models.local } }))
 	).withMind({ offerAppendedCommands: queuesOrders(models.main.id) });
@@ -249,6 +252,17 @@ export class GameHost {
 				// A routine's street cry said again to the same ears is left unsaid without failing, so its loop goes on.
 				echoes: (speakerID) => (this.arc?.character(speakerID)?.isOnRoutine ? EchoHandling.Skip : EchoHandling.Repair),
 			})
+			// A line the player speaks is addressed as a typed one is, and heard as English, the demo's one language.
+			.withSTT({
+				language: 'en',
+				transcribed: (line) => {
+					const { text, to } = addressedLine(this, line.speakerID, line.text);
+					markRequest(this, to);
+					return { ...line, text, ...to === undefined ? {} : { to } };
+				},
+			})
+			// Characters in hearing of the player's body speak in their own voices while the menu says so; the rest babble.
+			.withTTS({ voice: (line, own) => (prefs().voices === 'spoken' && !!this.world.player && inTalkRange(this.world, idOf(this.world.player), line.speakerID) ? own : undefined) })
 			.withEmotes(emoteHost(this))
 			// Whoever waits by a free seat sits on it.
 			.addFeature(new SitDownFeature(this))

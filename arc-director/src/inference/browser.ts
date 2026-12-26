@@ -2,13 +2,14 @@ import { HttpProvider, type ModelSettings } from './http.js';
 import { ModelDownload, type DownloadProgress } from './download.js';
 import { ggufMetadata } from './gguf.js';
 import { contextPerSlot } from './load-config.js';
-import type { ChatRequest, ChatResponse, InferenceProvider, LoadedAs } from './provider.js';
+import type { ChatRequest, ChatResponse, InferenceProvider, LoadedAs, SpeakRequest, TranscribeRequest } from './provider.js';
+import { fromWav, toWav, type SpeechAudio } from './speech-audio.js';
 import { JevSystemOne } from './system-one.js';
 import { showLoadingBar, type LoadingBarOptions } from './loading-bar.js';
 import type { ModelInfo } from './models.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
-import { ModelProvider, providerShortcuts, type ModelSpec, type ProviderConfig } from '../director/ModelProvider.js';
-import { range, uniq } from '../utils/collections.js';
+import { isChatModel, ModelProvider, providerShortcuts, type ModelSpec, type ProviderConfig } from '../director/ModelProvider.js';
+import { getOrAdd, range, uniq } from '../utils/collections.js';
 import { clamp } from '../utils/numbers.js';
 
 /**
@@ -70,10 +71,13 @@ export type WllamaEngine = {
 	};
 	loadModel(parts:Blob[], params:LoadParams):Promise<void>;
 	// eslint-disable-next-line no-restricted-syntax -- wllama's own name
-	loadModelFromUrl(url:string, params:LoadParams & { progressCallback?:(p:{ loaded:number; total:number })=>void; signal?:AbortSignal }):Promise<void>;
+	loadModelFromUrl(source:string | { url:string; mmprojUrl:string }, params:LoadParams & { progressCallback?:(p:{ loaded:number; total:number })=>void; signal?:AbortSignal }):Promise<void>;
 	createChatCompletion(params:{ [key:string]:unknown }):Promise<unknown>;
 	createSystemOne(params:{ [key:string]:unknown }):Promise<unknown>;
+	createTranscription(params:{ file:ArrayBuffer; language?:string; abortSignal?:AbortSignal }):Promise<{ text:string }>;
+	createSpeech(params:{ input:string; voice?:string; lang?:string; speed?:number; response_format:'wav'; abortSignal?:AbortSignal }):Promise<{ audio:ArrayBuffer }>;
 	getModelMetadata():{ meta:{ [key:string]:string } };
+	getLoadedContextInfo():{ has_chat:boolean };
 	exit():Promise<void>;
 };
 
@@ -157,6 +161,9 @@ export class BrowserProvider implements InferenceProvider {
 	private readonly _fetch:typeof fetch;
 	/** Whether each model loaded so far has a decision head, read from its GGUF. */
 	private readonly _decides = new Map<string, boolean>();
+	/** Each model's projector file, by model, for those that have one. */
+	private readonly _projectors = new Map<string, string>();
+	private static readonly _speechEngines = new Map<string, BrowserProvider>();
 
 	constructor(opts:BrowserProviderOptions) {
 		this._wasm = opts.wasm;
@@ -184,6 +191,14 @@ export class BrowserProvider implements InferenceProvider {
 	public static get decisions():BrowserProvider {
 		BrowserProvider._decisions ??= new BrowserProvider({ wasm: BrowserProvider.shared._wasm });
 		return BrowserProvider._decisions;
+	}
+
+	/**
+	 * The page's engine for `model`, a model that only hears or speaks: one of its own for each such model, so it loads
+	 * beside the chat model instead of unloading it. Made on first use, from where {@link shared} serves the engine.
+	 */
+	public static speechEngine(model:string):BrowserProvider {
+		return getOrAdd(BrowserProvider._speechEngines, model, () => new BrowserProvider({ wasm: BrowserProvider.shared._wasm }));
 	}
 
 	/**
@@ -295,6 +310,30 @@ export class BrowserProvider implements InferenceProvider {
 		this._http.forgetModel(model);
 	}
 
+	/** Load `model` with the projector file at `url` from now on (`ModelSpec.mmproj`), or without one. */
+	public configureProjector(model:string, url:string | undefined):void {
+		if (url === undefined) {
+			this._projectors.delete(model);
+		}
+		else {
+			this._projectors.set(model, url);
+		}
+	}
+
+	/** What was said in `req.audio`, by `req.model` loaded first with its projector. */
+	public async transcribe(req:TranscribeRequest):Promise<string> {
+		const wllama = await this.load(req.model);
+		const { text } = await wllama.createTranscription({ file: toWav(req.audio), language: req.language, abortSignal: req.signal });
+		return text.trim();
+	}
+
+	/** `req.text` said aloud by `req.model`, loaded first with its projector. */
+	public async speak(req:SpeakRequest):Promise<SpeechAudio> {
+		const wllama = await this.load(req.model);
+		const { audio } = await wllama.createSpeech({ input: req.text, voice: req.voice, lang: req.language, speed: req.speed, response_format: 'wav', abortSignal: req.signal });
+		return fromWav(audio);
+	}
+
 	/**
 	 * Loads `req.model` first: a download can take longer than a request may wait. An engine that crashed is dropped,
 	 * so the next thought starts a new one and loads the model again, from disk.
@@ -333,7 +372,7 @@ export class BrowserProvider implements InferenceProvider {
 	 * parallel thoughts share its `contextLength` ({@link contextToLoad}).
 	 */
 	private load(model:string, report?:(progress:DownloadProgress)=>void, signal?:AbortSignal):Promise<WllamaEngine> {
-		const key = JSON.stringify(this.params(model));
+		const key = this.keyOf(model);
 		if (this._current?.model === model && this._current.key === key) {
 			return this._current.ready;
 		}
@@ -351,13 +390,13 @@ export class BrowserProvider implements InferenceProvider {
 			// so it loads again if the cap cuts its context.
 			await this.readCap(model);
 			const downloading = !this._caps.has(model);
-			current.key = JSON.stringify(this.params(model));
+			current.key = this.keyOf(model);
 			await this.start(wllama, model, report, signal);
 			if (downloading) {
 				await this.readCap(model);
-				if (JSON.stringify(this.params(model)) !== current.key) {
+				if (this.keyOf(model) !== current.key) {
 					await wllama.exit();
-					current.key = JSON.stringify(this.params(model));
+					current.key = this.keyOf(model);
 					await this.start(wllama, model, report);
 				}
 			}
@@ -379,6 +418,11 @@ export class BrowserProvider implements InferenceProvider {
 	public loadedAs(model:string):LoadedAs {
 		const { n_ctx, n_parallel } = this.params(model);
 		return { slots: n_parallel, slotContext: n_ctx / n_parallel };
+	}
+
+	/** What `model` loads with, its projector too: a load with other settings is another load. */
+	private keyOf(model:string):string {
+		return JSON.stringify([this.params(model), this._projectors.get(model)]);
 	}
 
 	/** What `model` loads with, as its settings and its {@link contextCap} say. */
@@ -406,17 +450,19 @@ export class BrowserProvider implements InferenceProvider {
 	/** Loads `model` as {@link params} says, from the store or the network, failing a load that left no model. */
 	private async start(wllama:WllamaEngine, model:string, report?:(progress:DownloadProgress)=>void, signal?:AbortSignal):Promise<void> {
 		const params = this.params(model);
-		const stored = (await this.stored()).get(model);
+		const projector = this._projectors.get(model);
+		const store = await this.stored();
+		const stored = [store.get(model), ...projector ? [store.get(projector)] : []];
 		this._loadLines = [];
 		try {
-			if (stored?.complete) {
+			if (stored.every((files) => files?.complete)) {
 				report?.({ progress: 1, text: 'Loading on the GPU' });
-				await wllama.loadModel(await openParts(wllama, stored), params);
+				await wllama.loadModel((await Promise.all(stored.map((files) => openParts(wllama, files!)))).flat(), params);
 			}
 			else {
 				// The parts already stored are kept, and only the rest download.
 				// eslint-disable-next-line no-restricted-syntax -- wllama's own name
-				await wllama.loadModelFromUrl(model, {
+				await wllama.loadModelFromUrl(projector ? { url: model, mmprojUrl: projector } : model, {
 					...params,
 					// A canceled download stops fetching; the load fails, and the next asks again.
 					signal,
@@ -426,12 +472,15 @@ export class BrowserProvider implements InferenceProvider {
 					}),
 				});
 			}
-			const failure = loadFailure(this._loadLines);
+			const decides = hasDecisionHead(wllama);
+			const chats = !decides && wllama.getLoadedContextInfo().has_chat;
+			// A model that only hears or speaks may run on the CPU, where a model that thinks or decides is far too slow.
+			const failure = loadFailure(decides || chats ? this._loadLines : this._loadLines.filter((line) => !OFFLOADED.test(line)));
 			if (failure) {
 				throw new ModelLoadError(failure);
 			}
 			// A decision model answers in one step; a chat model that writes too slowly never finishes a thought.
-			if (!hasDecisionHead(wllama)) {
+			if (chats) {
 				report?.({ progress: 1, text: 'Checking its speed' });
 				const perSecond = await tokensPerSecond(wllama);
 				if (perSecond < MIN_TOKENS_PER_SECOND) {
@@ -443,7 +492,7 @@ export class BrowserProvider implements InferenceProvider {
 			// A failed load leaves the engine started, and a started engine loads nothing more.
 			await wllama.exit().catch(() => undefined);
 			if (err instanceof ModelLoadError) {
-				this._failed.set(model, { key: JSON.stringify(params), error: err });
+				this._failed.set(model, { key: this.keyOf(model), error: err });
 			}
 			throw err;
 		}
@@ -481,21 +530,33 @@ export class BrowserProvider implements InferenceProvider {
 /** What `addWllama` takes: with `loadingBar`, a plain bar in the page for each model it downloads ({@link showLoadingBar}). */
 export type WllamaConfig = ProviderConfig & { loadingBar?:LoadingBarOptions };
 
-/** The page's engine for `model`: a decision model's own, so it decides beside the chat model instead of unloading it. */
+/** The models added that only hear or speak, by URL: no chat role of their provider runs them. */
+const SPEECH_MODELS = new Set<string>();
+
+/**
+ * The page's engine for `model`: a decision model's own, and one of its own for a model that only hears or speaks, so
+ * each loads beside the chat model instead of unloading it.
+ */
 function engineFor(model:string):BrowserProvider {
-	return BROWSER_DECISION_MODELS.includes(model) ? BrowserProvider.decisions : BrowserProvider.shared;
+	if (BROWSER_DECISION_MODELS.includes(model)) {
+		return BrowserProvider.decisions;
+	}
+	return SPEECH_MODELS.has(model) ? BrowserProvider.speechEngine(model) : BrowserProvider.shared;
 }
 
 /**
  * Models in the page through wllama (`addWllama`): a model's id is one of ArcDirector's own ({@link Skaldic}) or a
  * GGUF's URL, Skaldic Gemma 4 E4B without one. Chat models run on {@link BrowserProvider.shared}, decision models
- * (Skaldic Laya) on {@link BrowserProvider.decisions}. Each starts downloading as it is added.
+ * (Skaldic Laya) on {@link BrowserProvider.decisions}, a model that only hears or speaks on one of its own
+ * ({@link BrowserProvider.speechEngine}), with its projector (`mmproj`). Each starts downloading as it is added.
  */
 export class Wllama extends ModelProvider {
 	constructor(private readonly _config:WllamaConfig = {}) {
 		super(_config.name ?? 'wllama', {
 			chat: (req) => engineFor(req.model).chat(req),
 			systemOne: (model) => engineFor(model).systemOne(model),
+			transcribe: (req) => engineFor(req.model).transcribe(req),
+			speak: (req) => engineFor(req.model).speak(req),
 			configureModel: (model, settings) => engineFor(model).configureModel(model, settings),
 			loadModel: async (model) => {
 				await engineFor(model).download(model).done;
@@ -509,6 +570,16 @@ export class Wllama extends ModelProvider {
 		const spec = typeof model === 'string' ? { id: model } : model;
 		const id = browserModelURL(spec.id ?? DEFAULT_BROWSER_MODEL);
 		super.addModel(role, { ...spec, id });
+		const isSpeechOnly = !this.roles.some((each) => this.specOf(each)!.id === id && isChatModel(this.specOf(each)!));
+		if (isSpeechOnly && (spec.transcription || spec.speech)) {
+			SPEECH_MODELS.add(id);
+		}
+		else {
+			SPEECH_MODELS.delete(id);
+		}
+		if (spec.mmproj !== undefined) {
+			engineFor(id).configureProjector(id, spec.mmproj);
+		}
 		// It downloads now, set up as it will run.
 		void this.resolve(role).then(() => {
 			const download = engineFor(id).download(id);

@@ -15,6 +15,8 @@ import { withMap, MapFeature } from '../mind/MapFeature.js';
 import { withScreenshot, ScreenshotFeature } from '../mind/ScreenshotFeature.js';
 import { withSvgPerception, SvgPerceptionFeature } from '../mind/SvgPerceptionFeature.js';
 import { withTalk, TalkFeature } from '../mind/TalkFeature.js';
+import { withSTT, STTFeature } from '../speech/STTFeature.js';
+import { withTTS, TTSFeature } from '../speech/TTSFeature.js';
 import { InventoryFeature } from '../perception/carrying.js';
 import { withHearing, HearingFeature } from '../perception/HearingFeature.js';
 import { withSight, SightFeature } from '../perception/SightFeature.js';
@@ -100,6 +102,10 @@ Object.assign(ArcDirector.prototype, {
 	getHearing: featureGetter(HearingFeature),
 	withTalk,
 	getTalk: featureGetter(TalkFeature),
+	withSTT,
+	getSTT: featureGetter(STTFeature),
+	withTTS,
+	getTTS: featureGetter(TTSFeature),
 	withEmotes,
 	getEmotes: featureGetter(EmotesFeature),
 	withFeelings,

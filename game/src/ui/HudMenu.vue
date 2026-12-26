@@ -24,6 +24,7 @@ const session = inject(sessionKey);
 const live = usePrefs();
 const player = usePref('player');
 const shadows = usePref('shadows');
+const voices = usePref('voices');
 
 /** Where NPCs think, picked over the menu at the init screen's size. */
 const pickerOpen = ref(false);
@@ -352,7 +353,11 @@ function pct(n:number):string {
 							</label>
 							<div class="set" :class="{ dim: live.muted }">
 								<span class="name">Voices</span>
-								<HudSwitch :on="live.voices" @toggle="setPrefs({ voices: !live.voices })" />
+								<select v-model="voices" aria-label="Voices" title="Spoken: each character in its own voice where it has one, babble where not. Babble: a murmur in each character's pitch.">
+									<option value="off">Off</option>
+									<option value="babble">Babble</option>
+									<option value="spoken">Spoken</option>
+								</select>
 							</div>
 						</template>
 						<template v-else-if="hud.menuPage === 'stats'">

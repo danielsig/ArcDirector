@@ -1,6 +1,6 @@
 import { Component } from '../core/Component.js';
 import type { LoopSrc } from './Audio.js';
-import type { SfxHandle, SfxOpts, SfxPatch } from './audio-types.js';
+import type { AudioClip, SfxHandle, SfxOpts, SfxPatch } from './audio-types.js';
 
 let next = 0;
 
@@ -28,6 +28,15 @@ export class AudioSource extends Component {
 			...extra,
 			gain: this.gain * (extra?.gain ?? 1),
 		});
+	}
+
+	/** `clip` once at this transform, as it was recorded (a voiced line). Returns a handle to stop it early. */
+	public playClip(clip:AudioClip):SfxHandle | undefined {
+		const audio = this.gameObject.world?.audio;
+		if (!audio || !this.enabled) {
+			return undefined;
+		}
+		return audio.playClip(clip, { ...this.pose(), hear: this.hear, falloff: this.falloff, gain: this.gain });
 	}
 
 	/** Looping patch or score. Follows the transform until set to `undefined`. */

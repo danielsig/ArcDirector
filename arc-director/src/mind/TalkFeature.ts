@@ -44,7 +44,8 @@ import {
 	type TalkConfig,
 	type TalkSense,
 } from './talk.js';
-import { compact, getOrAdd, pickBy, sortBy, toMap, uniq } from '../utils/collections.js';
+import { compact, defined, getOrAdd, pickBy, sortBy, toMap, uniq } from '../utils/collections.js';
+import { secondsOf, type SpeechAudio } from '../inference/speech-audio.js';
 
 /** Lines kept to tell a repeat from something new. */
 const SAID_CAP = 6;
@@ -150,6 +151,8 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _minds = new WeakMap<Mind<TEntity>, Spoken>();
 	/** What {@link recentWays} found, by speaker and listener, and when. */
 	private readonly _recentWays = new Map<string, { at:number; why:NamingText | undefined }>();
+	/** The line {@link spoke} is saying, by its speaker: the `say` that says it marks it `isSpoken`, as a step carries no mark. */
+	private readonly _spokenAloud = new Map<string, string>();
 	private readonly _onSpoke:((utterance:SpeechUtterance)=>void)[] = [];
 	private readonly _onHeard:NonNullable<TalkOptions['onHeard']>[] = [];
 	private _labelAloud:NonNullable<TalkOptions['labelAloud']> = labelAloud;
@@ -456,6 +459,8 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (parrot) {
 			return { status: 'failed', verb: 'say', reason: parrot };
 		}
+		const isSpoken = this._spokenAloud.get(speakerID) === spoken;
+		this._spokenAloud.delete(speakerID);
 		const targets = addressees(to ?? this.addressee(speakerID, timestamp));
 		const heardBy = this.hearers(speakerID, targets, as);
 		// Asked before anyone turns to anyone for this line.
@@ -469,8 +474,14 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		const line = book ? parseTextWithIDs(this.aloud(speakerID, spoken, book, targets), (word) => [book.idOf(word)].find((id) => id === undefined || personOf(id) === id)) : [spoken];
 		const display = (id:string):string => book?.display(id) ?? id;
 		const utterance:SpeechUtterance = {
-			speakerID, text: showTextWithIDs(line, display), segments: () => textSegments(line, display), to: targets.length > 1 ? targets : targets[0], heardBy, timestamp, ...how,
+			speakerID, text: showTextWithIDs(line, display), segments: () => textSegments(line, display), to: targets.length > 1 ? targets : targets[0], heardBy, timestamp, ...how, ...isSpoken ? { isSpoken } : {},
 		};
+		// Voiced once, before anyone is told of it: every listener shares the one clip.
+		const tts = this.attached ? this.director.getTTS() : undefined;
+		const audio = tts && internalsOf(tts).voice(utterance, this.mannerOf(how));
+		if (audio) {
+			utterance.audio = audio;
+		}
 		this.attend(utterance);
 		const clearness = toMap(heardBy, (id) => id, (id) => this.clear(speakerID, id, as));
 		// Whom the line introduces, its speaker or others it points out: whoever makes out the words learns their names.
@@ -530,7 +541,44 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 			const said = targets.length > 0 ? `to ${names(targets)}` : clearly.length > 0 ? `heard by ${names(clearly)}` : check.isUnheard ? 'no one in earshot heard it' : 'no one made out the words';
 			return muffled.length > 0 ? `${said}; too far for ${names(muffled)} to make out the words: get closer` : said;
 		};
-		return { status: 'ok', verb: 'say', reason, heard: clearly, to: targets, lasts: this._lasts(utterance) };
+		// A voiced line lasts as long as its clip, from when it is made; one already said into a microphone, no time.
+		const lasts = audio ? audio.then((clip) => (clip ? secondsOf(clip) : this._lasts(utterance))) : isSpoken ? 0 : this._lasts(utterance);
+		return { status: 'ok', verb: 'say', reason, heard: clearly, to: targets, lasts };
+	}
+
+	/**
+	 * A line `speakerID` spoke into a microphone (`audio`), written down by `withSTT` and said as that character's `say`
+	 * step, as a typed line is: to whom `to` names, else as talk addresses a line to no one in particular. Its result, or
+	 * why it could not be said: no words made out, or none at all. Ends at once, with nothing said, when the game takes the
+	 * line (`STTOptions.transcribed`). Throws without `withSTT`, or for a speaker the director does not have.
+	 */
+	public async spoke(speakerID:string, audio:SpeechAudio, { to, as }:{ to?:SayTo; as?:SayTone } = {}):Promise<SayResult> {
+		const stt = this.attached ? this.director.getSTT() : undefined;
+		if (!stt) {
+			throw new Error('ArcDirector: spoke needs withSTT');
+		}
+		const text = await stt.transcribe(audio, speakerID);
+		if (text === undefined) {
+			return { status: 'failed', verb: 'say', reason: 'your words could not be made out' };
+		}
+		const line = text ? internalsOf(stt).transcribed({ speakerID, text, ...defined({ to, as }) }) : undefined;
+		if (!text || !line) {
+			return text ? { status: 'stopped', verb: 'say', reason: 'the game took the line' } : { status: 'failed', verb: 'say', reason: 'nothing to say' };
+		}
+		const runner = internalsOf(this.director).runners.rows.get(line.speakerID)?.runner;
+		if (!runner) {
+			throw new Error(`ArcDirector: no character '${line.speakerID}'`);
+		}
+		const said = line.text.trim();
+		this._spokenAloud.set(line.speakerID, said);
+		try {
+			return await runner.perform({ verb: 'say', args: { text: said, ...defined({ to: line.to, as: line.as }) } }, runner.body, true);
+		}
+		finally {
+			if (this._spokenAloud.get(line.speakerID) === said) {
+				this._spokenAloud.delete(line.speakerID);
+			}
+		}
 	}
 
 	/**

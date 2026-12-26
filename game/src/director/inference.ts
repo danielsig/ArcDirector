@@ -15,6 +15,7 @@ import {
 	recommendedSampling,
 	type ModelDownload,
 	type ModelInfo,
+	type HttpConfig,
 	type ModelSpec,
 } from 'arc-director';
 import { LM_STUDIO_ROOT } from './lm-studio-root';
@@ -43,6 +44,31 @@ export const BROWSER_MODELS:BrowserModel[] = [
  * LM Studio's is found by its id; the browser's is the library's own (`Skaldic.Laya`), on its own engine.
  */
 export const SKALDIC_LAYA = { match: /skaldic-laya/i, label: 'Skaldic Laya', sizeGB: 0.45, model: SKALDIC_BROWSER_MODELS[Skaldic.Laya] };
+
+const KOKORO = 'https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/ed4a98eab16351c7d803ff011e88267a5b036666/';
+const QWEN3_ASR = 'https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/b98bf4381df3b400b929dcaff0dc83b6dafe221b/';
+
+/**
+ * The speech models in the browser, each pinned to the commit checked: `ears` writes down what the player says into the
+ * microphone, `mouth` says the characters' lines aloud. Each runs on an engine of its own, beside the chat model.
+ */
+export const BROWSER_SPEECH:{ readonly [role:string]:ModelSpec } = {
+	ears: { id: `${QWEN3_ASR}Qwen3-ASR-0.6B-Q8_0.gguf`, mmproj: `${QWEN3_ASR}mmproj-Qwen3-ASR-0.6B-Q8_0.gguf`, transcription: true },
+	mouth: { id: `${KOKORO}Kokoro-82M-F32.gguf`, mmproj: `${KOKORO}mmproj-Kokoro-82M-F16.gguf`, speech: true },
+};
+
+/**
+ * The same speech models beside LM Studio, which has no audio API: a llama-server in router mode, whose models folder
+ * holds each model's GGUF and its `mmproj` in a folder named as the id, behind the dev server's `/speech` proxy.
+ */
+export const SPEECH_SERVER = {
+	name: 'speech',
+	baseURL: '/speech/v1',
+	models: { ears: { id: 'Qwen3-ASR-0.6B-Q8_0', transcription: true }, mouth: { id: 'Kokoro-82M-F32', speech: true } },
+} satisfies HttpConfig;
+
+/** Every file the browser keeps of the speech models, so clearing out models the game no longer offers keeps them. */
+const SPEECH_FILES = Object.values(BROWSER_SPEECH).flatMap(({ id, mmproj }) => [id!, mmproj!]);
 
 // The engine runs from the game's own copy of wllama, not a CDN.
 BrowserProvider.shared = new BrowserProvider({ wasm: wllamaWasm });
@@ -301,7 +327,7 @@ watchPrefs((next) => {
 void (async () => {
 	inferenceSetup.unsupported = await BrowserProvider.unsupported() ?? '';
 	// Models the game no longer offers would fill the browser's storage for good, and a full store fails a download.
-	await BrowserProvider.shared.keepOnly([...BROWSER_MODELS.map((m) => m.model), SKALDIC_LAYA.model]).catch(() => undefined);
+	await BrowserProvider.shared.keepOnly([...BROWSER_MODELS.map((m) => m.model), SKALDIC_LAYA.model, ...SPEECH_FILES]).catch(() => undefined);
 	// Downloads stay deletable even when models cannot run here.
 	for (const m of [...BROWSER_MODELS.map((b) => b.model), SKALDIC_LAYA.model]) {
 		await checkCached(m);

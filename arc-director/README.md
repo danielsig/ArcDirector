@@ -1175,6 +1175,30 @@ On each thought, the prompt lists who is within talking range. `say(to)` first w
 
 **Voices.** A mind knows a voice once it has seen its speaker speak, or where its spec's `knows` says so. A line from a speaker it does not make out by sight, whose voice it does not know, comes from a voice with a name of its own in that mind (`VoiceA says to you: "Help!"`), apart from any name it has for their face: hearing someone behind you tells you nothing of who they are. It can answer that voice and walk to it (`say(to=VoiceA)`, `go_to(VoiceA)`), and earshot lists it so. The moment it sees them speak, the voice is theirs for good, and every line it heard from it, kept or waiting, reads under their name. Text keeps a voice as an id of its own, so a host's segments give the person's id with `voice: true` (`TextSegment`).
 
+### Speech in and out
+
+Talk deals in text; `withSTT` and `withTTS` add the two edges where sound comes in and goes out. Flag one model of each on any provider: llama-server (`/v1/audio/transcriptions`, `/v1/audio/speech`), any OpenAI-style server, or the page through wllama, where a model that hears or speaks needs its projector file (`mmproj`) and runs on an engine of its own beside the chat model.
+
+```ts
+director
+	.addHttp({ name: 'speech', baseURL: 'http://127.0.0.1:8080/v1', models: {
+		ears: { id: 'Qwen3-ASR-0.6B-Q8_0', transcription: true },
+		mouth: { id: 'Kokoro-82M-F32', speech: true },
+	} })
+	.withTalk({ inRange, others, onSpoke: show })
+	.withSTT()
+	.withTTS();
+
+director.addCharacter('Bram', { backstory: 'Keeps the bridge.', speechVoice: 'bm_george' });
+
+// The microphone: the line is said by Player as a typed one would be.
+mic.onClip = (audio) => director.getTalk()!.spoke('Player', audio);
+```
+
+**Out.** Each line a character with a `speechVoice` says is made once, as `SpeechUtterance.audio`: a promise of the samples (`SpeechAudio`), the same one on `onSpoke` and every `onHeard`, set only for a line being voiced. Its `say` lasts as long as the clip, from when the clip is made; minds hear the line as it is said, not when its voice is ready. A character with no `speechVoice` is never voiced, and neither is a line spoken into a microphone, unless `withTTS({ voice: (line, own) => … })` says otherwise. A line stays text, lasting as before, when there is no speech model, when `maxPending` lines (default 4) wait for their voices, when synthesis fails or takes over 15 s, and for 30 s after a failure. `getTTS()!.speak(text, voice)` voices a game's own text.
+
+**In.** `TalkFeature.spoke(id, audio, { to?, as? })` writes the clip down and says it as that character's `say` step, so everything a typed line gets it gets (`withOwnMind`, walking up, muffling, the result). `withSTT({ transcribed: (line) => … })` sees the line first: return it changed (whom it is `to`) or nothing, to show it before sending it. A clip under 0.3 s is `nothing to say`; one that cannot be made out fails with a reason; past 30 s only its start is heard. `getSTT()!.isAvailable` says whether to show a microphone.
+
 ---
 
 ## Map

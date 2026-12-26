@@ -1,4 +1,4 @@
-import { CameraRig, ChunkStreamer, Component } from '@arc-director/kindling';
+import { CameraRig, ChunkStreamer, Component, Microphone } from '@arc-director/kindling';
 import type { ControlView, JsonValue } from 'arc-director';
 import { clamp } from 'arc-director/utils';
 import { cueAtPoint } from '../audio/cue';
@@ -12,7 +12,7 @@ import { stanceOf } from '../characters/moves/pose-body';
 import { PlayerPilot } from '../characters/PlayerPilot';
 import type { Scene } from '../scenes/scene';
 import { GameHost, addModels } from '../director/adapter';
-import { playerSay, playerSayCatalog } from '../director/player-talk';
+import { playerSay, playerSayCatalog, playerSpoke } from '../director/player-talk';
 import { playAs } from '../director/play-as';
 import { dumpLookMaps } from '../director/ai-log-sink';
 import type { HudUI } from '../ui/hud-model';
@@ -51,6 +51,7 @@ export class Session extends Component {
 	private _screenKey = '';
 	/** Which of the scene's heroes the player plays, or plays next out of camera mode. */
 	private _hero = 0;
+	private readonly _microphone = new Microphone();
 
 	public override awake():void {
 		this.gameObject.world?.renderer?.canvas.addEventListener('click', this._onClick);
@@ -215,6 +216,7 @@ export class Session extends Component {
 			world.input.releaseLock();
 		}
 		world.sayOpen = this.hud.sayOpen || guiding;
+		this.hud.micReady = Microphone.isSupported && !!this.director.arc?.getSTT()?.isAvailable;
 		this.syncControls(world);
 		this.syncScreen(world);
 		this.hudKeys();
@@ -246,6 +248,31 @@ export class Session extends Component {
 			setPrefs({ player: 'participant' });
 		}
 		playerSay(this.director, spoken);
+	}
+
+	/** Starts recording the player, where the scene writes down speech; says why not when the browser cannot record. */
+	public async startTalking():Promise<void> {
+		if (!this.hud.micReady || this.hud.micOn) {
+			return;
+		}
+		this.hud.micOn = true;
+		await this._microphone.start().catch((err:unknown) => {
+			this.hud.micOn = false;
+			this.gameObject.world?.setMessage(`The microphone did not start: ${err instanceof Error ? err.message : String(err)}`);
+		});
+	}
+
+	/** Stops recording, and says what the player said as a typed line is said. */
+	public async stopTalking():Promise<void> {
+		this.hud.micOn = false;
+		const clip = await this._microphone.stop();
+		if (!clip) {
+			return;
+		}
+		if (!this.scene.player?.mode) {
+			setPrefs({ player: 'participant' });
+		}
+		playerSpoke(this.director, clip);
 	}
 
 	/** Has the gamemaster of the scene's `agentChat` stop: its thought, and what it was doing. */
@@ -343,6 +370,13 @@ export class Session extends Component {
 		}
 		if (!this.hud.sayOpen && world.input.pressed('Tab') && this.scene.heroes) {
 			this.playNextHero();
+		}
+		// Held, the microphone records; let go, what was said is said.
+		if (!this.hud.sayOpen && world.input.pressed('KeyM')) {
+			void this.startTalking();
+		}
+		if (world.input.released('KeyM')) {
+			void this.stopTalking();
 		}
 		if (!this.hud.sayOpen && world.input.pressed('KeyV')) {
 			// Where the player is one of the scene's heroes, an observer is no one: V steps between a hero and the camera.

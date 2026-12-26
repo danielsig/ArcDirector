@@ -2,6 +2,7 @@ import { sameWords } from '../text.js';
 import { sumBy } from '../utils/collections.js';
 import type { ArcResult } from '../arc/arc-types.js';
 import type { Feeling } from '../character/feeling.js';
+import type { SpeechAudio } from '../inference/speech-audio.js';
 import { SPEAKING, type Sound } from '../perception/hearing.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import { joinTextWithIDs, listIDs, showTextWithIDs, type TextSegment, type TextWithIDs } from '../character/text-with-ids.js';
@@ -159,6 +160,13 @@ export type SpeechUtterance = {
 	as?:SayTone;
 	/** The feeling its speaker showed as it was said (`withFeelings`), so a voice and a gesture carry it with the tone. */
 	feeling?:Feeling;
+	/**
+	 * Its voice (`withTTS`) as it is made: the samples, or nothing if that failed. Set only for a line being voiced, so a
+	 * host can tell at once whether to wait for it; the same promise for every listener.
+	 */
+	audio?:Promise<SpeechAudio | undefined>;
+	/** It was spoken into a microphone (`TalkFeature.spoke`), so it already had a voice. */
+	isSpoken?:boolean;
 };
 
 /**

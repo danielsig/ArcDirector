@@ -485,6 +485,8 @@ const fire:SfxPatch = {
 
 **Speech.** `speech(text, voice, seconds?)` builds an Animal Crossing–style babble patch from a spoken line. It plays one `bee` or `boo` per syllable on a pentatonic scale, with sentence intonation, and fits the line to exactly `seconds` when you pass it. Rounded vowels get a "boo" and the rest a "bee", read by ten English spelling rules (silent e, vowel teams, r-colored vowels, …). A `SpeechVoice` sets the `pitch`, `rate` and `range` (how much the intonation moves), and `voiceFor(seed, [lowHz, highHz])` makes a varied one. The `Speaker` component (an `AudioSource`) builds a line in its own voice with `line(text, seconds?)` and plays it at its transform with `say(line)`. Any `voice` fields you leave unset come from `voiceFor(id)`.
 
+**Clips and the microphone.** `AudioSource.playClip(clip)` plays an `AudioClip` (mono samples and their rate, such as a voiced line) once at its transform, posed as a sound effect is (`world.audio.playClip(clip, { x, z })` without a component). `Microphone` records the player: `start()` while a key is held, `stop()` answers what was said as one `AudioClip`. The browser asks the player first, on a secure page only.
+
 **Position.** Sound effects played at a position use HRTF; music is centered. Volume stays full up to 1 m away, drops steeply, then fades slowly, and is muted beyond `hear`. `falloff` scales both slopes.
 
 ---

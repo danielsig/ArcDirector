@@ -306,6 +306,10 @@ export type HudUI = {
 	nextHero:string;
 	aiLogOpen:boolean;
 	sayOpen:boolean;
+	/** The player can speak into the microphone: the scene writes down speech, and the browser records. */
+	micReady:boolean;
+	/** The microphone is recording the player now. */
+	micOn:boolean;
 	sayPeers:string[];
 	sayItems:string[];
 	/** What each person offers the player, by lowercase name. */
@@ -420,6 +424,8 @@ export function emptyHud():HudModel {
 		nextHero: '',
 		aiLogOpen: false,
 		sayOpen: false,
+		micReady: false,
+		micOn: false,
 		sayPeers: [],
 		sayItems: [],
 		sayOffers: {},

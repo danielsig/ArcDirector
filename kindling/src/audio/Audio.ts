@@ -5,7 +5,7 @@ import { playVoiceNote } from './instruments.js';
 import { disconnectSoon, makeNoise, patchSeconds, pitched, playLayer, startLoopLayers, varied, type LoopNodes } from './synth.js';
 import { Recording, loopBounds, placePlayhead } from './Recording.js';
 import { clamp } from '../core/math.js';
-import type { ListenerPose, Score, SfxHandle, SfxOpts, SfxPatch, Sporadic, Track } from './audio-types.js';
+import type { AudioClip, ListenerPose, Score, SfxHandle, SfxOpts, SfxPatch, Sporadic, Track } from './audio-types.js';
 
 function audioCtor():(new (opts?:AudioContextOptions)=>AudioContext) | undefined {
 	const g = globalThis as typeof globalThis & {
@@ -517,6 +517,35 @@ export class Audio {
 			return undefined;
 		}
 		return this.emitSfx(ctx, bus, noise, patch, opts);
+	}
+
+	/**
+	 * `clip` once, as it was recorded, posed as `playSfx` poses a sound (`x`, `z`, `hear`, `gain`, `falloff`); nothing out of
+	 * earshot or before the player has made a sound. Returns a handle to stop it early.
+	 */
+	public playClip(clip:AudioClip, opts:SfxOpts = {}):SfxHandle | undefined {
+		const ctx = this.ensure();
+		const bus = this._sfxGain;
+		if (!ctx || !bus || ctx.state !== 'running' || clip.samples.length === 0) {
+			return undefined;
+		}
+		const when = ctx.currentTime + 0.01;
+		const seconds = clip.samples.length / clip.sampleRate;
+		const placed = this.spatialize(ctx, bus, opts, when, seconds);
+		if (!placed) {
+			return undefined;
+		}
+		const buffer = ctx.createBuffer(1, clip.samples.length, clip.sampleRate);
+		buffer.copyToChannel(Float32Array.from(clip.samples), 0);
+		const source = ctx.createBufferSource();
+		source.buffer = buffer;
+		const fade = ctx.createGain();
+		fade.gain.value = opts.gain ?? 1;
+		source.connect(fade);
+		fade.connect(placed);
+		source.start(when);
+		disconnectSoon([source, fade], when, ctx, seconds + 1);
+		return { stop: (fadeOut = 0.1) => fade.gain.setTargetAtTime(0, ctx.currentTime, Math.max(0.005, fadeOut / 3)) };
 	}
 
 	private flushPendingSfx():void {

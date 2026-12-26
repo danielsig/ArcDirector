@@ -68,6 +68,7 @@ export { useWangTiles, wangAtlas, type WangAtlas, type WangColor, type WangColor
 
 export { Audio, type LoopSrc } from './audio/Audio.js';
 export { AudioSource } from './audio/AudioSource.js';
+export { Microphone } from './audio/Microphone.js';
 export { Speaker } from './audio/Speaker.js';
 export { overdrive, reverb } from './audio/filters.js';
 export { scoreProblems } from './audio/midi.js';
@@ -76,6 +77,7 @@ export { distanceGain } from './audio/spatial.js';
 export { registerInstrument, type InstrumentEnvelope, type InstrumentPlay } from './audio/instruments.js';
 export { speech, voiceFor, type SpeechVoice } from './audio/speech.js';
 export type {
+	AudioClip,
 	ListenerPose,
 	Note,
 	Score,

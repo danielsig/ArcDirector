@@ -35,6 +35,7 @@ function ate(defID:string):GameWatch<GameObject> {
 
 const FORAGER:SceneCharacter = {
 	id: 'Forager',
+	speechVoice: 'af_sky',
 	body: {
 		meshID: 'Scout',
 		// Just out of the woods: where the trail from the north meets the road to the bridge.
@@ -103,6 +104,7 @@ const FORAGER:SceneCharacter = {
 
 const BRIDGE_KEEPER:SceneCharacter = {
 	id: 'BridgeKeeper',
+	speechVoice: 'bm_george',
 	body: {
 		meshID: 'Robe',
 		cell: [24, 9],
@@ -163,6 +165,7 @@ const BRIDGE_KEEPER:SceneCharacter = {
 
 const ANGLER:SceneCharacter = {
 	id: 'Angler',
+	speechVoice: 'am_adam',
 	body: {
 		meshID: 'VillagerMale',
 		// On the chair on the bank, fishing.

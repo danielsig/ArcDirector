@@ -37,6 +37,8 @@ export interface RunnerSpec<TEntity = unknown> extends PersonaSpec {
 	 * grant `choose`.
 	 */
 	systemOne?:ModelRole;
+	/** The voice its lines are said in (`withTTS`), one the speech model knows by name (`am_michael`). None: its lines stay text. */
+	speechVoice?:string;
 	/**
 	 * Settings for its mind (`{}` for the defaults). A collective and a gamemaster always have one; omit it for a character
 	 * the host drives. In a collective a character thinks with the collective's mind, and gets its own when it leaves.

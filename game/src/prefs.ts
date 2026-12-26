@@ -47,6 +47,10 @@ export type SystemOneKind = (typeof SYSTEM_ONE_KINDS)[number];
  * Shadows: picked for this machine's speed (never Off), none, still-scene maps with soft capsule shadows standing in
  * for characters, or realtime at 256 or 512 per side.
  */
+/** How characters sound as they speak: not at all, a babble in their pitch, or their own voice where the speech model has one (babble where not). */
+export const VOICE_KINDS = ['off', 'babble', 'spoken'] as const;
+export type VoiceKind = (typeof VOICE_KINDS)[number];
+
 export const SHADOW_QUALITIES = ['auto', 'off', 'simple', 'low', 'high'] as const;
 export type ShadowQuality = (typeof SHADOW_QUALITIES)[number];
 /** A quality the renderer runs: anything but `auto`. */
@@ -113,8 +117,8 @@ const DEFAULT = {
 	music: MUSIC_ON_VOLUME,
 	/** Sound effects volume, as `SFX_SLIDER` sets it. */
 	sfx: SFX_SLIDER.middle,
-	/** Characters babble when they speak. */
-	voices: true,
+	/** How characters sound as they speak (`VOICE_KINDS`). */
+	voices: 'spoken' as VoiceKind,
 	muted: false,
 	/** Music off in the scene picker and in scenes alike; its volume is kept. */
 	musicMuted: false,
@@ -172,7 +176,7 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 	simulationView: bool,
 	music: volume(MUSIC_SLIDER),
 	sfx: volume(SFX_SLIDER),
-	voices: bool,
+	voices: (v, fallback) => VOICE_KINDS.find((kind) => kind === v) ?? fallback,
 	muted: bool,
 	musicMuted: bool,
 	musicPlayerOpen: bool,

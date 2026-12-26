@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MODEL_TIERS, ReasoningOff } from './models.js';
+import { fromWav, secondsOf, toWav } from './speech-audio.js';
 import { HttpProvider, loadConfigFits, parseChatTimings, type ModelSettings } from './http.js';
 import { lmStudioConfig } from './presets.js';
 import { cleanReasoning, loops, stripTemplateTokens } from './wire-formats.js';
@@ -2125,5 +2126,39 @@ describe('loops', () => {
 		assert.equal(loops(`${arc}${'\t'.repeat(12)}`), false);
 		assert.equal(loops(`${arc}]]]`), false);
 		assert.equal(loops('thought\n'.repeat(7)), false, 'seven times is not yet a loop');
+	});
+});
+
+describe('HttpProvider speech', () => {
+	it('sends a clip to the transcription API as a 16 kHz WAV, and reads its text', async () => {
+		let sent:FormData | undefined;
+		const provider = new HttpProvider({
+			baseURL: 'http://127.0.0.1:8080/v1',
+			fetch: async (input, init) => {
+				assert.equal(String(input), 'http://127.0.0.1:8080/v1/audio/transcriptions');
+				sent = init?.body as FormData;
+				return new Response(JSON.stringify({ text: ' Open the gate. ' }), { status: 200 });
+			},
+		});
+		const text = await provider.transcribe({ model: 'qwen3-asr', audio: { samples: new Float32Array(24000), sampleRate: 24000 }, language: 'en' });
+		assert.equal(text, 'Open the gate.');
+		assert.deepEqual([sent?.get('model'), sent?.get('language')], ['qwen3-asr', 'en']);
+		const wav = fromWav(await (sent?.get('file') as Blob).arrayBuffer());
+		assert.deepEqual([wav.sampleRate, wav.samples.length], [16000, 16000]);
+	});
+
+	it('asks the speech API for a WAV in a voice, and reads its samples', async () => {
+		let body:{ [key:string]:unknown } = {};
+		const provider = new HttpProvider({
+			baseURL: 'http://127.0.0.1:8080/v1',
+			fetch: async (input, init) => {
+				assert.equal(String(input), 'http://127.0.0.1:8080/v1/audio/speech');
+				body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
+				return new Response(toWav({ samples: new Float32Array(2400), sampleRate: 24000 }, 24000), { status: 200, headers: { 'content-type': 'audio/wav' } });
+			},
+		});
+		const audio = await provider.speak({ model: 'kokoro', text: 'Pay the toll first.', voice: 'am_michael' });
+		assert.deepEqual(body, { model: 'kokoro', input: 'Pay the toll first.', response_format: 'wav', voice: 'am_michael' });
+		assert.equal(secondsOf(audio), 0.1);
 	});
 });

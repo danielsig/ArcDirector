@@ -42,6 +42,7 @@ export function universalKeys(consoleKey:string):SceneKey[] {
 		{ key: 'Shift (Camera Mode)', action: 'Move Faster' },
 		{ key: 'Enter', action: 'Toggle Prompt' },
 		{ key: 'C', action: 'Toggle Chat' },
+		{ key: 'M (hold)', action: 'Speak Aloud' },
 		{ key: consoleKey, action: 'Toggle AI Log' },
 		{ key: 'P', action: 'Toggle Music Player' },
 		{ key: 'O', action: 'Restart Scene' },

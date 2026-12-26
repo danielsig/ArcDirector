@@ -24,7 +24,10 @@ import {
 	type InferenceProvider,
 	type Sampling,
 	type LoadedAs,
+	type SpeakRequest,
+	type TranscribeRequest,
 } from './provider.js';
+import { fromWav, toWav, type SpeechAudio } from './speech-audio.js';
 import {
 	resolveAssistantPrefill,
 	withAssistantPrefill,
@@ -36,7 +39,7 @@ import {
 	type ThreadSnapshot,
 } from './thread-cache.js';
 import { sleep } from '../turn.js';
-import { compact } from '../utils/collections.js';
+import { compact, defined } from '../utils/collections.js';
 import { LMStudioLoader } from './LMStudioLoader.js';
 import { withoutUnsupported, type HttpLoadConfig } from './load-config.js';
 import { TokenRatio } from './TokenRatio.js';
@@ -665,6 +668,49 @@ export class HttpProvider implements InferenceProvider {
 			return Promise.reject(new Error('embed: no model id (refusing to load a second embedding model)'));
 		}
 		return this.whileLoaded(model, () => true, () => this.embedReady(texts, model));
+	}
+
+	/** OpenAI's transcription API (`/audio/transcriptions`): the clip as a 16 kHz WAV, the text back. */
+	public async transcribe(req:TranscribeRequest):Promise<string> {
+		const form = new FormData();
+		form.append('file', new Blob([toWav(req.audio)], { type: 'audio/wav' }), 'speech.wav');
+		form.append('model', req.model);
+		if (req.language) {
+			form.append('language', req.language);
+		}
+		const json = parseJsonRecord(await (await this.postAudio('audio/transcriptions', form, req.signal)).text(), 'audio/transcriptions', 200);
+		if (typeof json.text !== 'string') {
+			throw new Error('transcription: no text in the reply');
+		}
+		return json.text.trim();
+	}
+
+	/** OpenAI's speech API (`/audio/speech`): a WAV back, at the model's own rate. */
+	public async speak(req:SpeakRequest):Promise<SpeechAudio> {
+		const body = JSON.stringify({
+			model: req.model,
+			input: req.text,
+			response_format: 'wav',
+			...defined({ voice: req.voice, speed: req.speed, lang: req.language, instructions: req.instructions }),
+		});
+		return fromWav(await (await this.postAudio('audio/speech', body, req.signal)).arrayBuffer());
+	}
+
+	/** Posts `body` (JSON text, or a form, which sets its own content type) to `path`; rejects unless the server says ok. */
+	private async postAudio(path:string, body:string | FormData, signal?:AbortSignal):Promise<Response> {
+		const url = joinURL(this.baseURL, path);
+		const { 'content-type': json, ...headers } = this.headers();
+		const timeout = AbortSignal.timeout(this._timeoutMs);
+		const res = await this._fetchImpl(url, {
+			method: 'POST',
+			headers: typeof body === 'string' ? { ...headers, 'content-type': json } : headers,
+			body,
+			signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+		});
+		if (!res.ok) {
+			throw new Error(`inference ${url} ${res.status}: ${errorText(await res.text())}`);
+		}
+		return res;
 	}
 
 	/**

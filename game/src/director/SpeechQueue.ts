@@ -1,5 +1,5 @@
-import { Speaker, distanceXZ, type GameObject } from '@arc-director/kindling';
-import { secondsToSay } from 'arc-director';
+import { Speaker, distanceXZ, type AudioClip, type GameObject } from '@arc-director/kindling';
+import { secondsOf, secondsToSay } from 'arc-director';
 import { clamp } from 'arc-director/utils';
 import { SpeechBubble } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
@@ -14,13 +14,14 @@ const MAX_SECONDS = 8;
 /** A bubble stays up this many times as long as its line takes to say, so it can still be read once the voice is done. */
 const BUBBLE_LINGER = 3;
 
-type Line = { go:GameObject; text:string };
+type Line = { go:GameObject; text:string; clip?:AudioClip };
 
 /**
  * People in earshot of each other speak in turn. A line waits while anyone within
  * `HEAR_RANGE` is still speaking, or still waiting ahead of it; then its speaker's bubble shows
- * it for as long as it takes to read, and with voices on its babble is fitted to last exactly
- * as long. Only presentation waits: the line was already said (heard, logged, chatted).
+ * it for as long as it takes to read, and its voice plays: its own clip where it was voiced, for as long as the clip,
+ * else a babble fitted to last as long as the line takes to say. Only presentation waits: the line was already said
+ * (heard, logged, chatted).
  */
 export class SpeechQueue {
 	private readonly _world:DemoWorld;
@@ -31,13 +32,13 @@ export class SpeechQueue {
 		this._world = world;
 	}
 
-	/** Queue a line. The player never waits: their line starts now, and people in earshot wait for it. */
-	public enqueue(go:GameObject, text:string):void {
+	/** Queue a line, voiced as `clip` if it was. The player never waits: their line starts now, and people in earshot wait for it. */
+	public enqueue(go:GameObject, text:string, clip?:AudioClip):void {
 		if (go === this._world.player) {
-			this.start({ go, text }, this._world.time);
+			this.start({ go, text, clip }, this._world.time);
 			return;
 		}
-		this._waiting.push({ go, text });
+		this._waiting.push({ go, text, clip });
 		this.update();
 	}
 
@@ -65,14 +66,17 @@ export class SpeechQueue {
 		return clamp(secondsToSay(text), MIN_SECONDS, MAX_SECONDS);
 	}
 
-	private start({ go, text }:Line, now:number):void {
-		const seconds = SpeechQueue.secondsFor(text);
+	private start({ go, text, clip }:Line, now:number):void {
+		const seconds = clip ? secondsOf(clip) : SpeechQueue.secondsFor(text);
 		const bubble = go.getOrAddComponent(SpeechBubble);
 		bubble.text = text;
 		bubble.timestamp = now;
 		bubble.until = now + seconds * BUBBLE_LINGER;
-		if (prefs().voices) {
-			const speaker = go.getComponent(Speaker);
+		const speaker = go.getComponent(Speaker);
+		if (clip && prefs().voices === 'spoken') {
+			speaker?.playClip(clip);
+		}
+		else if (prefs().voices !== 'off') {
 			speaker?.say(speaker.line(text, seconds));
 		}
 		this._speaking.push({ go, until: now + seconds });

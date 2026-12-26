@@ -201,7 +201,7 @@ Unity-shaped, not Unity. `@arc-director/kindling` owns the canvas, `Renderer`, R
 | `CameraRig` / `ShoulderCamera` | What carries the view behind what it follows (`targetID`, `yaw` easing to `orbitYaw`, `pitch`, `distance`, `snap`); game code asks for the base. `ShoulderCamera` looks past its target's shoulder, tilts with the pointer and comes in short of what stands between; `follow(id, yaw)` glides it to another. The game's `FollowCamera` is the other rig. |
 | `Renderer` | WebGL, fog/hemi/fill/sun look (`sun.from`, a `sky` dome), `backdrop` (far scenery that moves with the camera, shrunk to stay within its `far`), resize, `snapshot` (a picture from any camera). `undefined` when headless. |
 | `exportPreview` / `ScenePreview` | A light copy of a scene as GLB models with toon recipes, its look, lamps and orbit, and the `Game` that circles it with no simulation: the main menu's preview behind a hovered card, exported by `game/scripts/shoot-backdrops.mjs` (from the game's `Showcase`) into `game/public/menu/preview/<id>/`, which then shoots the menu's stills and cards from that preview. |
-| `Audio` | Procedural mixer on `world.audio`. Scores + HRTF stereo SFX, no sample files. Silent when headless. |
+| `Audio` | Procedural mixer on `world.audio`. Scores + HRTF stereo SFX, and recorded clips (`playClip`, a voiced line); `Microphone` records the player. Silent when headless. |
 | `captureWorld` / `saveWorld` / `restoreWorld` | Saves: fields listed in `static saved`, diffed against the freshly built scene, each chunk against its own first load. Objects the scene lacks rebuild from `GameObject.recipe`. |
 
 ### Hierarchy

@@ -1,5 +1,6 @@
 import type { DirectorLog, InferClock } from '../director/director-types.js';
 import type { ChatRequest, ChatResponse, InferenceProvider } from './provider.js';
+import { secondsOf, type SpeechAudio } from './speech-audio.js';
 import { isRecord } from '../json.js';
 
 function contentText(content:unknown):string {
@@ -141,10 +142,12 @@ function whoFromMessages(req:ChatRequest):string {
 
 /**
  * `inner` timed into `clock` and logged: the prompt (the body as sent, when the server sends one), then the reply with
- * its timings, or why it failed. A stopped thought ends its request.
+ * its timings, or why it failed. A stopped thought ends its request. A transcript and a voiced line are one line each.
  */
 export function loggedProvider(inner:InferenceProvider, clock:InferClock, log:(entry:DirectorLog)=>void):InferenceProvider {
 	const embed = inner.embed?.bind(inner);
+	const transcribe = inner.transcribe?.bind(inner);
+	const speak = inner.speak?.bind(inner);
 	return {
 		chat: async (req:ChatRequest):Promise<ChatResponse> => {
 			if (isPick(req)) {
@@ -209,7 +212,29 @@ export function loggedProvider(inner:InferenceProvider, clock:InferClock, log:(e
 		},
 		embed: embed ? (texts, model) => embed(texts, model) : undefined,
 		systemOne: inner.systemOne?.bind(inner),
+		transcribe: transcribe && ((req) => timed(log, req.speakerID, () => transcribe(req), (text) => `heard ${clipSeconds(req.audio)}: ${text}`)),
+		speak: speak && ((req) => timed(log, req.speakerID, () => speak(req), (audio) => `voiced ${clipSeconds(audio)}${req.voice ? ` as ${req.voice}` : ''}: ${req.text}`)),
 	};
+}
+
+/** `run`, logged under `speakerID` with how long it took: what it made, or why it failed. */
+async function timed<T>(log:(entry:DirectorLog)=>void, speakerID:string | undefined, run:()=>Promise<T>, made:(value:T)=>string):Promise<T> {
+	const name = speakerID ?? 'ArcDirector';
+	const t0 = performance.now();
+	try {
+		const value = await run();
+		log({ name, message: `${Math.round(performance.now() - t0)}ms ${made(value)}` });
+		return value;
+	}
+	catch (err:unknown) {
+		log({ name, message: `${Math.round(performance.now() - t0)}ms ${err instanceof Error ? err.message : String(err)}`, error: true });
+		throw err;
+	}
+}
+
+/** A clip's length as a log shows it: `2.4 s`. */
+function clipSeconds(audio:SpeechAudio):string {
+	return `${secondsOf(audio).toFixed(1)} s`;
 }
 
 /** One request's time into `clock`: wall time, and the context and generation time where the server says. */

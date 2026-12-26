@@ -152,6 +152,12 @@ export interface Sporadic {
 /** A one-shot playing: `stop(fade)` fades it out over about `fade` s (default 0.1), however long it was meant to run. */
 export type SfxHandle = { stop:(fade?:number)=>void };
 
+/** Recorded or made sound to play as it is: mono samples from -1 to 1, so many a second (a voiced line, a microphone's clip). */
+export interface AudioClip {
+	samples:Float32Array;
+	sampleRate:number;
+}
+
 export type SfxOpts = {
 	x?:number;
 	y?:number;

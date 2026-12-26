@@ -1,5 +1,6 @@
 import type { JsonSchema } from '../json.js';
 import type { ModelSettings } from './http.js';
+import type { SpeechAudio } from './speech-audio.js';
 import type { SystemOne } from './system-one.js';
 import type { TokenRatio } from './TokenRatio.js';
 
@@ -169,9 +170,41 @@ export interface LoadedAs {
 	slotContext:number;
 }
 
+/** A clip to write down as text. */
+export interface TranscribeRequest {
+	model:string;
+	audio:SpeechAudio;
+	/** The language it is spoken in (`en`), where the model takes one. Default: the model makes it out. */
+	language?:string;
+	signal?:AbortSignal;
+	/** Who spoke it, for the log. */
+	speakerID?:string;
+}
+
+/** A line to say aloud. */
+export interface SpeakRequest {
+	model:string;
+	text:string;
+	/** One of the model's own voices (`af_heart`). Default: the model's first. */
+	voice?:string;
+	/** How fast, 1 the model's own pace. */
+	speed?:number;
+	/** The language it is said in, where the model takes one. */
+	language?:string;
+	/** How it is said, in words (`shouts angrily`), for a server that takes it; others leave it out. */
+	instructions?:string;
+	signal?:AbortSignal;
+	/** Who says it, for the log. */
+	speakerID?:string;
+}
+
 export type InferenceProvider = {
 	chat(req:ChatRequest):Promise<ChatResponse>;
 	embed?(texts:string[], model?:string):Promise<number[][]>;
+	/** What was said in `req.audio`, by a model that hears. */
+	transcribe?(req:TranscribeRequest):Promise<string>;
+	/** `req.text` said aloud, by a model that speaks. */
+	speak?(req:SpeakRequest):Promise<SpeechAudio>;
 	/**
 	 * `model` as a System One, when this provider serves it as a decision model (a GGUF with a decision head, such as
 	 * Laya, in the page); undefined for a chat model, which is scored instead.

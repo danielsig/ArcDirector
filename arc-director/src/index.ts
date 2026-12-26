@@ -8,7 +8,7 @@ export { pascalCase, sameWords, wordKey, wordsOf } from './text.js';
 export { seeded, seedOf } from './random.js';
 
 export type {
-	ChatContent, ChatContentPart, ChatImagePart, ChatMessage, ChatRole, ChatTextPart, ToolCall, ToolChoice,
+	ChatContent, ChatContentPart, ChatImagePart, ChatMessage, ChatRole, ChatTextPart, SpeakRequest, ToolCall, ToolChoice, TranscribeRequest,
 } from './inference/provider.js';
 export { chatContentText, DEFAULT_SAMPLING, type LoadedAs, type Sampling } from './inference/provider.js';
 export { showLoadingBar, type LoadingBarOptions } from './inference/loading-bar.js';
@@ -154,6 +154,9 @@ export { RTSFeature } from './rts/RTSFeature.js';
 export { KnowledgeFeature, DEFAULT_MENTION_CAP, type KnowledgeOptions } from './mind/KnowledgeFeature.js';
 export { SkillsFeature, type Skill } from './mind/SkillsFeature.js';
 export { TalkFeature, type SpokenLabel, type TalkOptions } from './mind/TalkFeature.js';
+export { STTFeature, type SpokenLine, type STTOptions } from './speech/STTFeature.js';
+export { DEFAULT_MAX_PENDING, TTSFeature, type TTSOptions } from './speech/TTSFeature.js';
+export { fromWav, secondsOf, toWav, type SpeechAudio } from './inference/speech-audio.js';
 export { OffersFeature } from './world/OffersFeature.js';
 export { WorldVerbsFeature, type WorldVerbsOptions } from './world/WorldVerbsFeature.js';
 export { StealingFeature, STEAL_VERB_DEF, type StealingOptions } from './world/StealingFeature.js';

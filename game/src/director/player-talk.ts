@@ -1,5 +1,5 @@
 import { distanceXZ, yawToForward, type GameObject } from '@arc-director/kindling';
-import { showNamingText, type ArcResult, type SpeechUtterance, type RunnerCall, sameWords, type Character } from 'arc-director';
+import { showNamingText, type ArcResult, type SpeechAudio, type SpeechUtterance, type RunnerCall, sameWords, type Character } from 'arc-director';
 import { sortBy, upperFirst } from 'arc-director/utils';
 import { HumanBody, Named, Vitals, idOf } from '../engine/components';
 import type { DemoWorld } from '../engine/demo-world';
@@ -154,22 +154,45 @@ export function playerSay(host:GameHost, text:string):void {
 	if (!player) {
 		return;
 	}
-	const me = idOf(player);
-	// A gamemaster is said to by name from anywhere: `Gamemaster, …` or `@Gamemaster …`.
-	const directed = parseDirectedLine(spoken, [...talkOthers(host.world, me), ...host.arc?.gamemasters().map((g) => g.id) ?? []]);
-	// A name after an `@` amid the line is said as the name.
-	const line = (directed?.text ?? spoken).replace(/(?<=^|\s)@(?=\w)/g, '');
-	// Said to no one by name: in a gamemaster's chat, to the gamemaster, whoever stands in front (a person it made took every
-	// request after); else to the one in front who can answer (the rest only overhear it), else to no one.
-	const answers = nearbyTalkPeers(host.world, me).filter((id) => !!host.arc?.character(id)?.mind);
-	const to = directed?.to ?? host.scene.agentChat ?? facedPeer(host.world, me, answers);
-	if (to !== undefined && host.arc?.gamemaster(to)) {
-		// A request: what is made for it can be taken back as one.
-		host.arc.getWorldbuilding()?.markUndo();
-	}
+	const { text: line, to } = addressedLine(host, idOf(player), spoken);
+	markRequest(host, to);
 	// A step, as a slash command is: a character of a crowd it names thinks for itself to answer (`withOwnMind`).
 	host.enactPlayer([{ verb: 'say', args: { text: line, ...to === undefined ? {} : { to } } }]).then(
 		(result) => result.status !== 'ok' && host.world.setMessage(showNamingText(result.reason ?? 'no one heard')),
+		(err:unknown) => host.world.setMessage(err instanceof Error ? err.message : String(err)),
+	);
+}
+
+/**
+ * The player's line `spoken`, typed or spoken aloud, and whom it is to: a gamemaster by name from anywhere (`Gamemaster, …`
+ * or `@Gamemaster …`), anyone in earshot by name; said to no one by name, in a gamemaster's chat to the gamemaster,
+ * whoever stands in front (a person it made took every request after); else to the one in front who can answer (the
+ * rest only overhear it), else to no one. A name after an `@` amid the line is said as the name.
+ */
+export function addressedLine(host:GameHost, me:string, spoken:string):{ text:string; to?:string } {
+	const directed = parseDirectedLine(spoken, [...talkOthers(host.world, me), ...host.arc?.gamemasters().map((g) => g.id) ?? []]);
+	const text = (directed?.text ?? spoken).replace(/(?<=^|\s)@(?=\w)/g, '');
+	const answers = nearbyTalkPeers(host.world, me).filter((id) => !!host.arc?.character(id)?.mind);
+	const to = directed?.to ?? host.scene.agentChat ?? facedPeer(host.world, me, answers);
+	return { text, ...to === undefined ? {} : { to } };
+}
+
+/** A line to a gamemaster is a request: what is made for it can be taken back as one. */
+export function markRequest(host:GameHost, to:string | undefined):void {
+	if (to !== undefined && host.arc?.gamemaster(to)) {
+		host.arc.getWorldbuilding()?.markUndo();
+	}
+}
+
+/** A line the player spoke into the microphone: said as a typed one is once written down, or why it was not. */
+export function playerSpoke(host:GameHost, audio:SpeechAudio):void {
+	const player = host.world.player;
+	const talk = host.arc?.getTalk();
+	if (!player || !talk) {
+		return;
+	}
+	talk.spoke(idOf(player), audio).then(
+		(result) => result.status === 'failed' && host.world.setMessage(showNamingText(result.reason ?? 'no one heard')),
 		(err:unknown) => host.world.setMessage(err instanceof Error ? err.message : String(err)),
 	);
 }
@@ -256,20 +279,24 @@ function actText(verb:string, args:{ [key:string]:unknown }, reason?:string):str
 	return `${title}: ${qty}×${item}`;
 }
 
-/** The chat log gets the line now; bubble and voice take their turn in `host.speech`. */
-function showSpeech(host:GameHost, character:GameObject, text:string, to?:string):void {
-	const spoken = text.trim();
+/** The chat log gets the line now; bubble and voice take their turn in `host.speech`, a voiced line once its voice is made. */
+function showSpeech(host:GameHost, character:GameObject, utterance:SpeechUtterance):void {
+	const spoken = utterance.text.trim();
 	if (!spoken) {
 		return;
 	}
-	host.speech.enqueue(character, spoken);
-	pushChat(host, idOf(character), spoken, to);
+	pushChat(host, idOf(character), spoken, chatTo(utterance.to));
+	if (!utterance.audio) {
+		host.speech.enqueue(character, spoken);
+		return;
+	}
+	void utterance.audio.then((clip) => host.speech.enqueue(character, spoken, clip));
 }
 
 export function onSpoke(host:GameHost, utterance:SpeechUtterance):void {
 	const character = findObject(host.world, utterance.speakerID);
 	if (character) {
-		showSpeech(host, character, utterance.text, chatTo(utterance.to));
+		showSpeech(host, character, utterance);
 	}
 	// A gamemaster has no head to speak over: its lines go to the chat and the screen's message line.
 	else if (host.arc?.gamemaster(utterance.speakerID) && utterance.text.trim()) {
