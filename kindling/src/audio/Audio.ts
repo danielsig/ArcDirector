@@ -26,6 +26,9 @@ export function noteIsDue(t:number, now:number, lookahead = LOOKAHEAD):boolean {
 	return t >= now + AHEAD && t <= now + lookahead;
 }
 
+/** Time constant of {@link Audio.snapVolumes}, in seconds: as good as at once, short of a click. */
+const SNAP = 0.004;
+
 /** Meters past its `hear` a patch loop's layers keep running, so one at the edge of hearing does not stop and start. */
 const HEAR_MARGIN = 2;
 /** Most sporadic one-shots sounding at once, across every loop. */
@@ -133,18 +136,20 @@ type LoopVoice = {
  * Hosts may still call `update()`; it is safe extra times.
  */
 export class Audio {
-	public musicVolume = 0.52;
-	public sfxVolume = 0.78;
-	public muted = false;
 	/** `console.warn` once per drop reason (`sfx before resume`, `late music note`). */
 	public warnDropped = true;
 	/** Told of each sound effect asked of it, muted or not: what a host watching its sounds reads. */
 	public onPlay:((patch:SfxPatch)=>void) | undefined;
 
+	private _musicVolume = 0.52;
+	private _sfxVolume = 0.78;
+	private _voiceVolume = 0.78;
+	private _muted = false;
 	private _ctx:AudioContext | undefined;
 	private _master:GainNode | undefined;
 	private _musicGain:GainNode | undefined;
 	private _sfxGain:GainNode | undefined;
+	private _voiceGain:GainNode | undefined;
 	private _musicBus:GainNode | undefined;
 	/** Where score notes connect. Filter input when the score lists filters, else the bus. */
 	private _noteDest:AudioNode | undefined;
@@ -178,6 +183,46 @@ export class Audio {
 	private readonly _loops = new Map<string, LoopVoice>();
 	private readonly _pendingLoops = new Map<string, { src:LoopSrc; opts:SfxOpts }>();
 	private readonly _dropped = new Set<string>();
+
+	/** Loudness of the music output. A change glides in over about a tenth of a second, so it does not click. */
+	public get musicVolume():number {
+		return this._musicVolume;
+	}
+
+	public set musicVolume(volume:number) {
+		this._musicVolume = volume;
+		this.applyMix(false);
+	}
+
+	/** Loudness of sound effects and loops. A change glides in over about a tenth of a second. */
+	public get sfxVolume():number {
+		return this._sfxVolume;
+	}
+
+	public set sfxVolume(volume:number) {
+		this._sfxVolume = volume;
+		this.applyMix(false);
+	}
+
+	/** Loudness of the voice output, where clips play (`playClip`). A change glides in over about a tenth of a second. */
+	public get voiceVolume():number {
+		return this._voiceVolume;
+	}
+
+	public set voiceVolume(volume:number) {
+		this._voiceVolume = volume;
+		this.applyMix(false);
+	}
+
+	/** Silences every output. */
+	public get muted():boolean {
+		return this._muted;
+	}
+
+	public set muted(muted:boolean) {
+		this._muted = muted;
+		this.applyMix(false);
+	}
 
 	public get ready():boolean {
 		return !!this._ctx;
@@ -520,12 +565,12 @@ export class Audio {
 	}
 
 	/**
-	 * `clip` once, as it was recorded, posed as `playSfx` poses a sound (`x`, `z`, `hear`, `gain`, `falloff`); nothing out of
-	 * earshot or before the player has made a sound. Returns a handle to stop it early.
+	 * `clip` once on the voice output (`voiceVolume`), as it was recorded, posed as `playSfx` poses a sound (`x`, `z`,
+	 * `hear`, `gain`, `falloff`); nothing out of earshot or before the player has made a sound. Returns a handle to stop it early.
 	 */
 	public playClip(clip:AudioClip, opts:SfxOpts = {}):SfxHandle | undefined {
 		const ctx = this.ensure();
-		const bus = this._sfxGain;
+		const bus = this._voiceGain;
 		if (!ctx || !bus || ctx.state !== 'running' || clip.samples.length === 0) {
 			return undefined;
 		}
@@ -909,6 +954,7 @@ export class Audio {
 		this._master = undefined;
 		this._musicGain = undefined;
 		this._sfxGain = undefined;
+		this._voiceGain = undefined;
 		this._musicBus = undefined;
 		this._musicDry = undefined;
 		this._musicWetIn = undefined;
@@ -941,10 +987,12 @@ export class Audio {
 		const master = ctx.createGain();
 		const musicGain = ctx.createGain();
 		const sfxGain = ctx.createGain();
+		const voiceGain = ctx.createGain();
 		// Made at the levels the mix glides to after, so nothing sounds at full while a muted one fades its mute in.
 		master.gain.value = this.muted ? 0.0001 : 1;
 		musicGain.gain.value = 0.0001;
 		sfxGain.gain.value = Math.max(0.0001, this.sfxVolume);
+		voiceGain.gain.value = Math.max(0.0001, this.voiceVolume);
 		const musicBus = ctx.createGain();
 		musicBus.gain.value = 1;
 		const dry = ctx.createGain();
@@ -958,10 +1006,12 @@ export class Audio {
 		this._musicWetIn = wet.in;
 		musicGain.connect(master);
 		sfxGain.connect(master);
+		voiceGain.connect(master);
 		master.connect(ctx.destination);
 		this._master = master;
 		this._musicGain = musicGain;
 		this._sfxGain = sfxGain;
+		this._voiceGain = voiceGain;
 		this._musicBus = musicBus;
 		this.applyMix(true);
 		this.armPendingLoops();
@@ -973,24 +1023,34 @@ export class Audio {
 		return { in: send.in, out: send.out };
 	}
 
-	private applyMix(force:boolean):void {
-		const key = `${this.muted ? 1 : 0}:${this.musicVolume}:${this.sfxVolume}:${this._playing ? 1 : 0}:${this._recording?.sounding ? 1 : 0}:${this._recording?.gain}`;
+	/**
+	 * Sets every output to the volumes and mute set, at once: where a setter glides, this cuts (a game lowering the others
+	 * the moment the player speaks). Set the volumes first.
+	 */
+	public snapVolumes():void {
+		this.applyMix(true, SNAP);
+	}
+
+	/** Glides each output to its volume, `glide` the glide's time constant in seconds (each output's own when not given). */
+	private applyMix(force:boolean, glide?:number):void {
+		const key = `${this.muted ? 1 : 0}:${this.musicVolume}:${this.sfxVolume}:${this.voiceVolume}:${this._playing ? 1 : 0}:${this._recording?.sounding ? 1 : 0}:${this._recording?.gain}`;
 		if (!force && key === this._lastMix) {
 			return;
 		}
 		this._lastMix = key;
 		const ctx = this._ctx;
-		if (!ctx || !this._master || !this._musicGain || !this._sfxGain) {
+		if (!ctx || !this._master || !this._musicGain || !this._sfxGain || !this._voiceGain) {
 			return;
 		}
 		const now = ctx.currentTime;
-		this._master.gain.setTargetAtTime(this.muted ? 0.0001 : 1, now, 0.04);
+		this._master.gain.setTargetAtTime(this.muted ? 0.0001 : 1, now, glide ?? 0.04);
 		const sounding = this._recording?.sounding ? this._recording : null;
 		const musicOn = !!this._playing || !!sounding;
 		const gain = this._playing?.gain ?? sounding?.gain ?? 1;
 		const music = musicOn ? this.musicVolume * gain : 0.0001;
-		this._musicGain.gain.setTargetAtTime(Math.max(0.0001, music), now, 0.08);
-		this._sfxGain.gain.setTargetAtTime(Math.max(0.0001, this.sfxVolume), now, 0.04);
+		this._musicGain.gain.setTargetAtTime(Math.max(0.0001, music), now, glide ?? 0.08);
+		this._sfxGain.gain.setTargetAtTime(Math.max(0.0001, this.sfxVolume), now, glide ?? 0.04);
+		this._voiceGain.gain.setTargetAtTime(Math.max(0.0001, this.voiceVolume), now, glide ?? 0.04);
 	}
 
 	private drop(reason:string):void {

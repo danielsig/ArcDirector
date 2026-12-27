@@ -14,31 +14,45 @@ const MAX_SECONDS = 8;
 /** A bubble stays up this many times as long as its line takes to say, so it can still be read once the voice is done. */
 const BUBBLE_LINGER = 3;
 
-type Line = { go:GameObject; text:string; clip?:AudioClip };
+/** How a line sounds: its voice where it was voiced, and whether it was said into a microphone. */
+interface LineSound {
+	clip?:AudioClip;
+	isSpoken?:boolean;
+}
+
+interface Line extends LineSound {
+	go:GameObject;
+	text:string;
+}
 
 /**
  * People in earshot of each other speak in turn. A line waits while anyone within
  * `HEAR_RANGE` is still speaking, or still waiting ahead of it; then its speaker's bubble shows
- * it for as long as it takes to read, and its voice plays: its own clip where it was voiced, for as long as the clip,
- * else a babble fitted to last as long as the line takes to say. Only presentation waits: the line was already said
- * (heard, logged, chatted).
+ * it for as long as it takes to read, and its voice plays as the menu's Voices say: spoken, its own clip where it was
+ * voiced, for as long as the clip, and nothing where not (out of the player's hearing, or no voice made in time), or a
+ * babble with no speech model at all; babble,
+ * a murmur fitted to last as long as the line takes to say. A line said into a microphone plays nothing: whoever said
+ * it already did. Only presentation waits: the line was already said (heard, logged, chatted).
  */
 export class SpeechQueue {
 	private readonly _world:DemoWorld;
+	/** Whether there is a speech model to voice lines; without one, Spoken babbles as Babble does. */
+	private readonly _canSpeak:()=>boolean;
 	private readonly _waiting:Line[] = [];
 	private _speaking:{ go:GameObject; until:number }[] = [];
 
-	constructor(world:DemoWorld) {
+	constructor(world:DemoWorld, canSpeak:()=>boolean) {
 		this._world = world;
+		this._canSpeak = canSpeak;
 	}
 
-	/** Queue a line, voiced as `clip` if it was. The player never waits: their line starts now, and people in earshot wait for it. */
-	public enqueue(go:GameObject, text:string, clip?:AudioClip):void {
+	/** Queue a line, sounding as `sound` says. The player never waits: their line starts now, and people in earshot wait for it. */
+	public enqueue(go:GameObject, text:string, sound:LineSound = {}):void {
 		if (go === this._world.player) {
-			this.start({ go, text, clip }, this._world.time);
+			this.start({ go, text, ...sound }, this._world.time);
 			return;
 		}
-		this._waiting.push({ go, text, clip });
+		this._waiting.push({ go, text, ...sound });
 		this.update();
 	}
 
@@ -66,7 +80,7 @@ export class SpeechQueue {
 		return clamp(secondsToSay(text), MIN_SECONDS, MAX_SECONDS);
 	}
 
-	private start({ go, text, clip }:Line, now:number):void {
+	private start({ go, text, clip, isSpoken }:Line, now:number):void {
 		const seconds = clip ? secondsOf(clip) : SpeechQueue.secondsFor(text);
 		const bubble = go.getOrAddComponent(SpeechBubble);
 		bubble.text = text;
@@ -76,7 +90,7 @@ export class SpeechQueue {
 		if (clip && prefs().voices === 'spoken') {
 			speaker?.playClip(clip);
 		}
-		else if (prefs().voices !== 'off') {
+		else if ((prefs().voices === 'babble' || (prefs().voices === 'spoken' && !this._canSpeak())) && !isSpoken) {
 			speaker?.say(speaker.line(text, seconds));
 		}
 		this._speaking.push({ go, until: now + seconds });

@@ -50,9 +50,9 @@ function fire(share:number):SfxPatch {
 	return {
 		gain: 0.16,
 		layers: [
-			{ kind: 'noise', dur: 1, cutoff: 380, q: 0.6, gain: 0.55 },
-			{ kind: 'noise', dur: 1, cutoff: 760, q: 0.4, gain: 0.22 },
-			{ kind: 'crackle', dur: 1, rate: Math.round(6 + 34 * share), cutoff: 3800, q: 0.6, gain: 0.35 + 0.55 * share },
+			// The roar rolls and fades as the flames breathe: a steady bed of noise sounds like running water.
+			{ kind: 'rumble', dur: 1, rate: 3, cutoff: 300, q: 0.6, gain: 0.3 },
+			{ kind: 'crackle', dur: 1, rate: Math.round(6 + 34 * share), cutoff: 3800, q: 0.6, gain: 0.45 + 0.6 * share },
 		],
 		sporadic: [
 			{ patch: FLARE, every: 6 },

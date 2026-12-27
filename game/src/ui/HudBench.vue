@@ -64,7 +64,7 @@ const candidates = computed(() => [
 	...lmStudio.models.filter((m) => props.kind === 'decision' || !m.decision).map((m) => ({ id: m.id, label: modelLabel(m) })),
 	...(inferenceSetup.unsupported ? [] : BROWSER_MODELS.map((m) => ({ id: m.model, label: `${m.label} · in your browser${browserDownload(m)}` }))),
 	...(props.kind === 'decision' && !inferenceSetup.unsupported
-		? [{ id: SKALDIC_LAYA.model, label: `${SKALDIC_LAYA.label} · in your browser${inferenceSetup.laya.cached ? '' : ` · ${SKALDIC_LAYA.sizeGB} GB to download`}` }]
+		? [{ id: SKALDIC_LAYA.model, label: `${SKALDIC_LAYA.label} · in your browser${inferenceSetup.models[SKALDIC_LAYA.model].cached ? '' : ` · ${SKALDIC_LAYA.sizeGB} GB to download`}` }]
 		: []),
 	...xai.value,
 ]);

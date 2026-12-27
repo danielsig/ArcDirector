@@ -170,39 +170,81 @@ export interface LoadedAs {
 	slotContext:number;
 }
 
+/** How a character sounds as its lines are said aloud: what speech models take alike, and `extra` for what only one takes. */
+export interface SpeechVoice {
+	/** One of the speech model's own voices, by its name or id (`af_heart`). */
+	voice?:string;
+	/** How fast, 1 the model's own pace. */
+	speed?:number;
+	/** The language it is said in (`en`, `en-US`), where the model takes one. */
+	language?:string;
+	/** How it is said, in words (`soft, tired`), for a model that takes it; others leave it out. */
+	instructions?:string;
+	/** Fields of one engine's own (a seed, a sample to clone from), handed to it as they are: the library never reads them. */
+	extra?:{ readonly [field:string]:unknown };
+}
+
+/** A line as it is to be voiced: the words the speech model reads, and how. */
+export interface VoicedLine extends SpeechVoice {
+	text:string;
+}
+
+/** A line to say aloud; with no `voice`, in the model's first. */
+export interface SpeakRequest extends VoicedLine {
+	model:string;
+	signal?:AbortSignal;
+	/** Who says it, for the log. */
+	speakerID?:string;
+}
+
 /** A clip to write down as text. */
 export interface TranscribeRequest {
 	model:string;
 	audio:SpeechAudio;
 	/** The language it is spoken in (`en`), where the model takes one. Default: the model makes it out. */
 	language?:string;
+	/** Words it may hear and would not know (names), likeliest first. */
+	vocabulary?:string[];
+	/** Fields of one engine's own (a temperature, a prompt), handed to it as they are: the library never reads them. */
+	extra?:{ readonly [field:string]:unknown };
 	signal?:AbortSignal;
 	/** Who spoke it, for the log. */
 	speakerID?:string;
 }
 
-/** A line to say aloud. */
-export interface SpeakRequest {
-	model:string;
+/** What a model made out of a clip, and whatever else it answered, as it answered it. */
+export interface Transcript {
 	text:string;
-	/** One of the model's own voices (`af_heart`). Default: the model's first. */
-	voice?:string;
-	/** How fast, 1 the model's own pace. */
-	speed?:number;
-	/** The language it is said in, where the model takes one. */
-	language?:string;
-	/** How it is said, in words (`shouts angrily`), for a server that takes it; others leave it out. */
-	instructions?:string;
-	signal?:AbortSignal;
-	/** Who says it, for the log. */
-	speakerID?:string;
+	extra?:{ readonly [field:string]:unknown };
+}
+
+/** The 4xx that are no refusal: a key the server does not take, a path or model it lacks, a timeout, too many requests. */
+const NOT_REFUSALS = [401, 403, 404, 408, 429];
+
+/**
+ * A speech or transcription request its engine answered and turned down as wrong (an unknown voice, a 400): the engine
+ * itself is fine, so it is asked again at once for the next line. A game's own engine throws it for the same.
+ */
+export class RefusedRequestError extends Error {
+	constructor(message:string, public readonly status:number) {
+		super(message);
+	}
+
+	/**
+	 * Whether a server that answered `status` turned this one request down as wrong (a clip it cannot read, an unknown
+	 * voice) and would take another: any 4xx but those it answers whatever it is asked (a key it does not take, a path or
+	 * model it lacks) and those that say it is busy.
+	 */
+	public static isRefusal(status:number):boolean {
+		return status >= 400 && status < 500 && !NOT_REFUSALS.includes(status);
+	}
 }
 
 export type InferenceProvider = {
 	chat(req:ChatRequest):Promise<ChatResponse>;
 	embed?(texts:string[], model?:string):Promise<number[][]>;
 	/** What was said in `req.audio`, by a model that hears. */
-	transcribe?(req:TranscribeRequest):Promise<string>;
+	transcribe?(req:TranscribeRequest):Promise<Transcript>;
 	/** `req.text` said aloud, by a model that speaks. */
 	speak?(req:SpeakRequest):Promise<SpeechAudio>;
 	/**

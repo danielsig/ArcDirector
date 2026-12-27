@@ -57,7 +57,15 @@ export type ModelInfo = {
 	isMixtureOfExperts?:boolean;
 	/** The settings of its loaded copy (the first, with more), from the native catalog. */
 	loadedConfig?:HttpLoadConfig;
+	/** What it takes in and gives out (`text`, `image`, `audio`), from the catalog's `architecture` where it says. */
+	modalities?:ModelModalities;
 };
+
+/** What a model takes in and gives out: `text`, `image`, `audio`. */
+export interface ModelModalities {
+	input:readonly string[];
+	output:readonly string[];
+}
 
 export function isVisionModel(model:ModelInfo | string):boolean {
 	if (typeof model === 'string') {
@@ -282,14 +290,35 @@ function asChatCompletionsList(payload:unknown):ModelInfo[] {
 		}
 		out.push({
 			id: row.id,
-			state: typeof row.state === 'string' ? row.state : undefined,
+			state: rowState(row),
 			type: typeof row.type === 'string' ? row.type : undefined,
 			loaded: typeof row.loaded === 'boolean' ? row.loaded : undefined,
 			vision: rowVision(row),
 			reasoning: rowReasoning(row),
+			modalities: rowModalities(row),
 		});
 	}
 	return out;
+}
+
+/** A row's `architecture.input_modalities` and `output_modalities`, when it lists both. */
+function rowModalities(row:{ [key:string]:unknown }):ModelModalities | undefined {
+	const arch = row.architecture;
+	if (!isRecord(arch) || !Array.isArray(arch.input_modalities) || !Array.isArray(arch.output_modalities)) {
+		return undefined;
+	}
+	return { input: arch.input_modalities.filter((m) => typeof m === 'string'), output: arch.output_modalities.filter((m) => typeof m === 'string') };
+}
+
+/** A row's load state: its `state`, or the `status.value` a llama.cpp server in router mode lists, `failed` where its last load failed. */
+function rowState(row:{ [key:string]:unknown }):string | undefined {
+	if (typeof row.state === 'string') {
+		return row.state;
+	}
+	if (!isRecord(row.status)) {
+		return undefined;
+	}
+	return row.status.failed === true ? 'failed' : typeof row.status.value === 'string' ? row.status.value : undefined;
 }
 
 function asNativeList(payload:unknown):ModelInfo[] {

@@ -8,6 +8,7 @@ import type { Gamemaster, GamemasterOptions } from '../character/Gamemaster.js';
 import type { Collective, CollectiveOptions } from '../collective/Collective.js';
 import type { NamingText } from '../character/text-with-ids.js';
 import type { NameTarget } from '../character/NameBook.js';
+import type { SpeechVoice } from '../inference/provider.js';
 import type { PersonaSpec } from '../character/Persona.js';
 import type { FeelingLevels } from '../character/feeling.js';
 import type { SightField } from '../perception/sight.js';
@@ -37,8 +38,11 @@ export interface RunnerSpec<TEntity = unknown> extends PersonaSpec {
 	 * grant `choose`.
 	 */
 	systemOne?:ModelRole;
-	/** The voice its lines are said in (`withTTS`), one the speech model knows by name (`am_michael`). None: its lines stay text. */
-	speechVoice?:string;
+	/**
+	 * How its lines are said aloud (`withTTS`): one of the speech model's voices by name (`am_michael`), or that with how it
+	 * speaks (`{ voice: 'af_sky', speed: 0.85, instructions: 'soft, tired' }`). None: its lines stay text.
+	 */
+	speechVoice?:string | SpeechVoice;
 	/**
 	 * Settings for its mind (`{}` for the defaults). A collective and a gamemaster always have one; omit it for a character
 	 * the host drives. In a collective a character thinks with the collective's mind, and gets its own when it leaves.

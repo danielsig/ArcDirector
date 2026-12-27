@@ -5,8 +5,10 @@ import type { HudModel } from './hud-model';
 import { gapped, isChip, parseSlash, replaceWord, sayPieces, saySlots, slotAt, slotOptions, steppedAmount, suggestSay, ungapped, type SayChoice, type SaySlot } from './say-commands';
 import { clearSayHistory, readSayHistory, rememberSaid } from './say-history';
 import { setPrefs } from '../prefs';
+import { TALK_KEY, isTalkKey } from './bindings';
 import { sessionKey } from './session-key';
 import { usePrefs } from './use-prefs';
+import LanguageSelect from './LanguageSelect.vue';
 
 const props = defineProps<{
 	hud:HudModel;
@@ -149,6 +151,61 @@ function apply(row:SayChoice):void {
 }
 
 /** Follow every caret move in the field: typing, arrows, clicks. */
+function onFieldKeyUp():void {
+	syncCaret();
+}
+
+/**
+ * The talk key while the box is open, wherever the focus is: held down with nothing typed it speaks, and what a tap
+ * does waits for it to come up; else it does what Enter does at once.
+ */
+function onTalkKeyDown(e:KeyboardEvent):void {
+	if (!props.hud.sayOpen || !isTalkKey(e.code) || e.isComposing) {
+		return;
+	}
+	e.preventDefault();
+	e.stopPropagation();
+	field.value?.focus();
+	// Held down, the key repeats: it does its work once.
+	if (e.repeat) {
+		return;
+	}
+	if (!draft.value.trim() && props.hud.micReady && session?.value) {
+		holding.value = true;
+		session.value.pressTalkKey();
+		return;
+	}
+	enter();
+}
+
+/** The talk key coming up after it was held to speak: a tap after all does what Enter does. */
+function onTalkKeyUp(e:KeyboardEvent):void {
+	if (!isTalkKey(e.code) || !holding.value) {
+		return;
+	}
+	holding.value = false;
+	if (session?.value?.releaseTalkKey() === 'tap') {
+		enter();
+	}
+}
+
+/**
+ * The talk key let go of with no key-up to tell (the window lost focus while it was held, or the box closed): what was
+ * said is said, and a tap does nothing.
+ */
+function letGoUnseen():void {
+	if (holding.value) {
+		holding.value = false;
+		session?.value?.releaseTalkKey();
+	}
+}
+
+/** The talk key held down in the box with nothing typed, to speak. */
+const holding = ref(false);
+
+/** What the microphone button says on hover: the key held to speak. */
+const talkHint = `Hold ${TALK_KEY.name} to speak`;
+
 function syncCaret():void {
 	const el = field.value;
 	if (!el || document.activeElement !== el) {
@@ -220,12 +277,19 @@ onMounted(() => {
 	document.addEventListener('pointerdown', closeOnPress, true);
 	document.addEventListener('pointerup', doneReading);
 	document.addEventListener('keydown', typeOn, true);
+	document.addEventListener('keydown', onTalkKeyDown, true);
+	document.addEventListener('keyup', onTalkKeyUp, true);
+	window.addEventListener('blur', letGoUnseen);
 });
 onUnmounted(() => {
 	document.removeEventListener('selectionchange', syncCaret);
 	document.removeEventListener('pointerdown', closeOnPress, true);
 	document.removeEventListener('pointerup', doneReading);
 	document.removeEventListener('keydown', typeOn, true);
+	document.removeEventListener('keydown', onTalkKeyDown, true);
+	document.removeEventListener('keyup', onTalkKeyUp, true);
+	window.removeEventListener('blur', letGoUnseen);
+	letGoUnseen();
 });
 
 watch(
@@ -269,7 +333,8 @@ function cancel():void {
 
 /** But for the talk's buttons, when the focus goes `to` one. */
 function keepFocus(to?:EventTarget | null):void {
-	if (!props.hud.sayOpen || isReading || !document.hasFocus() || (to instanceof Element && to.closest(TALK))) {
+	// A control of this window's own, the language list, keeps the focus it was given.
+	if (!props.hud.sayOpen || isReading || !document.hasFocus() || (to instanceof Element && (to.closest(TALK) || root.value?.contains(to)))) {
 		return;
 	}
 	void nextTick(() => {
@@ -303,6 +368,17 @@ function onFieldKey(e:KeyboardEvent):void {
 	if (!e.isComposing && press(e)) {
 		e.preventDefault();
 		e.stopPropagation();
+	}
+}
+
+/** What Enter does: picks the suggestion in hand, else sends the line. */
+function enter():void {
+	const row = rows.value[pick.value] ?? rows.value[0];
+	if (row && (drop.value || !parseSlash(draft.value)?.ok)) {
+		apply(row);
+	}
+	else {
+		send();
 	}
 }
 
@@ -342,15 +418,6 @@ function press(e:KeyboardEvent):boolean {
 				apply(row);
 			}
 			return !!row;
-		case 'Enter':
-		case 'NumpadEnter':
-			if (row && (drop.value || !parseSlash(draft.value)?.ok)) {
-				apply(row);
-			}
-			else {
-				send();
-			}
-			return true;
 		case 'Escape':
 			if (drop.value) {
 				drop.value = null;
@@ -366,30 +433,14 @@ function press(e:KeyboardEvent):boolean {
 </script>
 
 <template>
-	<div v-if="hud.sayOpen" ref="root" class="hud-say" :class="{ agent: hud.agent }" aria-label="say">
+	<div v-if="hud.sayOpen" ref="root" class="hud-say" :class="{ agent: hud.agent, speaks: hud.micReady }" aria-label="say">
 		<label class="who" for="hud-say-input">
 			<template v-if="hud.agent" />
 			<template v-else-if="hud.sayPeers.length">To {{ hud.sayPeers.join(', ') }}</template>
 			<template v-else>No one in earshot</template>
 			<span class="hint">Enter send · Tab complete · / commands · @Name</span>
-			<button
-				v-if="hud.micReady"
-				type="button"
-				tabindex="-1"
-				class="mic"
-				:class="{ on: hud.micOn }"
-				aria-label="hold to speak"
-				title="Hold to speak aloud (or hold M outside the box)"
-				@pointerdown.prevent="session?.startTalking()"
-				@pointerup="session?.stopTalking()"
-				@pointerleave="hud.micOn && session?.stopTalking()"
-			>
-				<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-					<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
-					<path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="currentColor" stroke-width="2" fill="none" />
-				</svg>
-			</button>
 		</label>
+		<LanguageSelect v-if="!hud.agent" class="lang" @change="field?.focus()" />
 		<div class="field">
 			<ul
 				v-if="rows.length > 0"
@@ -429,7 +480,7 @@ function press(e:KeyboardEvent):boolean {
 				@input="onInput"
 				@compositionend="onInput"
 				@keydown="onFieldKey"
-				@keyup="syncCaret"
+				@keyup="onFieldKeyUp"
 				@click="syncCaret"
 				@scroll="scrolled = field!.scrollLeft"
 				@blur="caret = -1; keepFocus($event.relatedTarget)"
@@ -479,6 +530,23 @@ function press(e:KeyboardEvent):boolean {
 					</template>
 				</svg>
 			</button>
+			<button
+				v-if="hud.micReady"
+				type="button"
+				tabindex="-1"
+				class="mic"
+				:class="{ on: hud.micOn }"
+				:aria-label="talkHint"
+				:title="talkHint"
+				@pointerdown.prevent="session?.startTalking()"
+				@pointerup="session?.stopTalking()"
+				@pointerleave="hud.micOn && session?.stopTalking()"
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true">
+					<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+					<path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="currentColor" stroke-width="2" fill="none" />
+				</svg>
+			</button>
 			<button v-if="hud.agent && hud.agentThinking && !draft.trim()" type="button" tabindex="-1" class="send stop" aria-label="stop" @mousedown.prevent="session?.stopAgent()">■</button>
 			<button v-else-if="hud.agent" type="button" tabindex="-1" class="send" aria-label="send" :disabled="!draft.trim()" @mousedown.prevent="send()">↑</button>
 		</div>
@@ -524,8 +592,25 @@ function press(e:KeyboardEvent):boolean {
 	white-space: normal;
 }
 
+/* The language list, small, at the right end of the line over the field. */
+.lang {
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: 96px;
+	padding: 1px 6px;
+	font: inherit;
+	font-size: 12px;
+	color: var(--ink);
+	background: var(--parchment);
+	border: var(--line-thin) solid var(--ink);
+	border-radius: var(--radius-small);
+	cursor: pointer;
+}
+
 .hint {
 	float: right;
+	margin-right: 104px;
 	margin-top: 2px;
 	font-size: 12px;
 	font-weight: 400;
@@ -884,20 +969,52 @@ input::placeholder {
 	color: var(--glass-text);
 }
 
+/* Hold to speak: on the field's right, left of send where there is one; red while it records. */
 .mic {
-	margin-left: 8px;
-	padding: 2px 6px;
+	position: absolute;
+	top: 50%;
+	right: 10px;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	display: grid;
+	place-items: center;
+	transform: translateY(-50%);
 	color: inherit;
 	background: none;
-	border: 1px solid currentColor;
-	border-radius: 10px;
+	border: 0;
+	border-radius: 50%;
 	opacity: 0.7;
 	cursor: pointer;
+	transition: opacity var(--quick), background var(--quick);
+}
+
+.mic svg {
+	width: 18px;
+	height: 18px;
+}
+
+.mic:hover {
+	opacity: 1;
+	background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .mic.on {
 	color: #ff6a5a;
 	opacity: 1;
+}
+
+.speaks {
+	--pad-right: 52px;
+}
+
+.agent .mic {
+	right: 50px;
+	color: var(--glass-text);
+}
+
+.agent.speaks {
+	--pad-right: 96px;
 }
 
 .send {

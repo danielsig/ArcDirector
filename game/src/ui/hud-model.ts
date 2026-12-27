@@ -1,4 +1,4 @@
-import { emptyInferClock, type HttpLoadConfig, type InferClock, type PanelView, type ReasoningOption } from 'arc-director';
+import { emptyInferClock, type HttpLoadConfig, type InferClock, type ModelModalities, type PanelView, type ReasoningOption } from 'arc-director';
 import { prefs, type LoadPref, type Prefs } from '../prefs';
 import { characterOptions, resolvePlayerKind } from '../render/character-models';
 import type { RenderStats } from '@arc-director/kindling';
@@ -92,10 +92,14 @@ export type HudModelOption = {
 	maxContextLength?:number;
 	/** The settings of its loaded copy. */
 	loadedConfig?:HttpLoadConfig;
+	/** What it takes in and gives out, where its server says. */
+	modalities?:ModelModalities;
+	/** Its server failed to load it when last asked, and says so in its list. */
+	failed?:boolean;
 };
 
-/** Load settings changed in the menu and not applied yet. */
-export type LoadDraft = { [loadPref in LoadPref]?:Prefs[loadPref] };
+/** The settings of the minds' models changed in the model picker and not applied yet: how they reason and load, and the language. */
+export type SettingsDraft = Partial<Pick<Prefs, LoadPref | 'reasoningBudget' | 'reasoningEffort' | 'temperature' | 'arcFormat' | 'batchThoughts' | 'language'>>;
 
 /** Bytes as KB or MB; `—` for none. */
 export function fmtMem(bytes:number):string {
@@ -310,6 +314,10 @@ export type HudUI = {
 	micReady:boolean;
 	/** The microphone is recording the player now. */
 	micOn:boolean;
+	/** Where speaking aloud is: the microphone opening, listening, or the line being written down; empty while not speaking. */
+	micPhase:'' | 'opening' | 'listening' | 'hearing';
+	/** How loud the microphone hears the player while it listens (0 to 1). */
+	micLevel:number;
 	sayPeers:string[];
 	sayItems:string[];
 	/** What each person offers the player, by lowercase name. */
@@ -426,6 +434,8 @@ export function emptyHud():HudModel {
 		sayOpen: false,
 		micReady: false,
 		micOn: false,
+		micPhase: '',
+		micLevel: 0,
 		sayPeers: [],
 		sayItems: [],
 		sayOffers: {},

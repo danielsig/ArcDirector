@@ -25,6 +25,16 @@
 	/* Ink for good and bad counts (bench scores) */
 	--ink-good: #3d7a26;
 	--ink-bad: #b3361f;
+	/* A model, as it stands (job medallions, the ready bar): ready in green, downloading in blue; each an ink, a line and a face */
+	--ready-ink: #2f7a3a;
+	--ready-line: #3e9a4b;
+	--fetch-ink: #24569c;
+	--fetch-line: #3e7fd6;
+	/* ... nothing loaded yet: a dashed line and its ink; and the face and track a model getting ready is drawn on */
+	--model-idle-line: #a8987a;
+	--model-idle-ink: #6b5640;
+	--model-face: #f2e8cc;
+	--model-track: #cdbf9c;
 	/* What a word of the say box names (its chip): on parchment, and on glass */
 	--person: #2f63c8;
 	--item: var(--ink-good);

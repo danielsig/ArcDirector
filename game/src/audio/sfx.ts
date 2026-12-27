@@ -82,6 +82,14 @@ export const SFX = {
 			{ kind: 'click', dur: 0.015, freq: 320, cutoff: 1400, gain: 0.15 },
 		],
 	},
+	/** The microphone is listening: two quick rising tones, soft, so the player knows to speak. */
+	listening: {
+		gain: 0.5,
+		layers: [
+			{ kind: 'chirp', dur: 0.05, freq: 880, freqTo: 1100, gain: 0.4 },
+			{ kind: 'chirp', dur: 0.06, when: 0.07, freq: 1320, freqTo: 1600, gain: 0.35 },
+		],
+	},
 	unlock: {
 		gain: 0.8,
 		layers: [

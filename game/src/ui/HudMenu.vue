@@ -5,9 +5,9 @@ import { fmtMem, type HudModel, type MenuPage } from './hud-model';
 import { sessionKey } from './session-key';
 import AutoReset from './AutoReset.vue';
 import HudBench from './HudBench.vue';
-import HudDialog from './HudDialog.vue';
 import HudSwitch from './HudSwitch.vue';
-import InferencePicker from './InferencePicker.vue';
+import LanguageSelect from './LanguageSelect.vue';
+import TabRail from './TabRail.vue';
 import MindMenu from './MindMenu.vue';
 import { usePref, usePrefs } from './use-prefs';
 import { MUSIC_SLIDER, setMusicMuted, setMusicVolume, setPrefs, SFX_SLIDER, sliderAt, sliderVolume } from '../prefs';
@@ -25,9 +25,6 @@ const live = usePrefs();
 const player = usePref('player');
 const shadows = usePref('shadows');
 const voices = usePref('voices');
-
-/** Where NPCs think, picked over the menu at the init screen's size. */
-const pickerOpen = ref(false);
 
 const PAGES:{ id:MenuPage; label:string }[] = [
 	{ id: 'testing', label: 'Arc Director' },
@@ -55,10 +52,6 @@ function toggle():void {
 
 function resume():void {
 	props.hud.menuOpen = false;
-}
-
-function go(page:MenuPage):void {
-	props.hud.menuPage = page;
 }
 
 function reset():void {
@@ -186,16 +179,7 @@ function pct(n:number):string {
 					<button type="button" class="resume" @click.stop="resume">Resume</button>
 				</header>
 				<div class="body">
-					<nav class="rail" aria-label="Menu pages">
-						<button
-							v-for="page in PAGES"
-							:key="page.id"
-							type="button"
-							:class="{ on: hud.menuPage === page.id }"
-							@click.stop="go(page.id)"
-						>
-							{{ page.label }}
-						</button>
+					<TabRail v-model="hud.menuPage" :tabs="PAGES" label="Menu pages">
 						<button
 							type="button"
 							class="scenes"
@@ -203,7 +187,7 @@ function pct(n:number):string {
 						>
 							Main Menu
 						</button>
-					</nav>
+					</TabRail>
 					<div class="page">
 						<template v-if="hud.menuPage === 'game'">
 							<label class="set">
@@ -238,6 +222,10 @@ function pct(n:number):string {
 									<option value="observer">Observer</option>
 									<option value="camera">Camera</option>
 								</select>
+							</label>
+							<label class="set">
+								<span class="name">Language</span>
+								<LanguageSelect />
 							</label>
 							<div class="page-actions">
 								<button type="button" @click.stop="reset">Reset location</button>
@@ -353,7 +341,7 @@ function pct(n:number):string {
 							</label>
 							<div class="set" :class="{ dim: live.muted }">
 								<span class="name">Voices</span>
-								<select v-model="voices" aria-label="Voices" title="Spoken: each character in its own voice where it has one, babble where not. Babble: a murmur in each character's pitch.">
+								<select v-model="voices" aria-label="Voices" title="Spoken: each character in its own voice, near you; babble only with no speaking model. Babble: a murmur in each character's pitch.">
 									<option value="off">Off</option>
 									<option value="babble">Babble</option>
 									<option value="spoken">Spoken</option>
@@ -421,7 +409,7 @@ function pct(n:number):string {
 								<span class="name">Arc Director</span>
 								<HudSwitch :on="live.ai" @toggle="setPrefs({ ai: !live.ai })" />
 							</div>
-							<MindMenu :active="hud.activeModel" @change="pickerOpen = true" />
+							<MindMenu :active="hud.activeModel" />
 							<h3>Benchmarks</h3>
 							<div class="set">
 								<span class="name">ArcDirector Bench</span>
@@ -448,9 +436,6 @@ function pct(n:number):string {
 				<p v-if="hud.menuNotice" class="notice">{{ hud.menuNotice }}</p>
 			</div>
 			<HudBench v-if="hud.bench" :hud="hud" :kind="hud.bench" />
-			<HudDialog :open="pickerOpen" title="Where should NPCs think?" close-label="Done" @close="pickerOpen = false">
-				<InferencePicker @chosen="pickerOpen = false" />
-			</HudDialog>
 		</div>
 	</div>
 </template>
@@ -578,35 +563,6 @@ h2 {
 	padding: 0 24px 20px;
 }
 
-.rail {
-	flex: 0 0 200px;
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	padding: 8px 16px 4px 0;
-}
-
-/* Plain text tabs; the open page is a gold pad. */
-.rail button:not(.scenes) {
-	text-align: left;
-	padding: 8px 12px;
-	font-size: 21px;
-	font-weight: 700;
-	background: none;
-	border: 0;
-	border-radius: var(--radius-small);
-	transition: background var(--quick) var(--ease-out);
-}
-
-.rail button:not(.scenes):hover {
-	background: var(--ink-soft);
-}
-
-.rail button.on,
-.rail button.on:hover {
-	background: var(--gold);
-}
-
 .rail .scenes {
 	margin-top: auto;
 	align-self: flex-start;
@@ -704,18 +660,6 @@ h3:first-child {
 	.body {
 		flex-direction: column;
 		padding: 0 12px 12px;
-	}
-
-	.rail {
-		flex: 0 0 auto;
-		flex-direction: row;
-		flex-wrap: wrap;
-		padding: 0 0 8px;
-	}
-
-	.rail button:not(.scenes) {
-		font-size: 16px;
-		padding: 6px 10px;
 	}
 
 	.rail .scenes {

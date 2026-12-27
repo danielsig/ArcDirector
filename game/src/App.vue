@@ -49,6 +49,8 @@ const SETUP_WIDTH = 700;
 const SETUP_MIN_WIDTH_SCALE = 0.85;
 /** The least a short room scales it to; shorter, it scrolls. */
 const SETUP_MIN_HEIGHT_SCALE = 0.5;
+/** How much more room it takes to scale the init screen up again (back to full size it always goes). */
+const SETUP_GROW_STEP = 0.03;
 const setupPanel = ref<HTMLElement | null>(null);
 const column = ref<HTMLElement | null>(null);
 const title = ref<HTMLElement | null>(null);
@@ -69,8 +71,13 @@ function fitSetup():void {
 	const naturalH = panel.getBoundingClientRect().height / scale;
 	const byWidth = Math.max(SETUP_MIN_WIDTH_SCALE, roomW / SETUP_WIDTH);
 	const next = Math.max(SETUP_MIN_HEIGHT_SCALE, Math.min(1, byWidth, roomH / naturalH));
-	const nextWidth = Math.min(SETUP_WIDTH, roomW / next);
-	if (Math.abs(next - scale) > 0.005 || Math.abs(nextWidth - width) > 1) {
+	// Laid out for the width alone: widened to fill the room a smaller scale leaves, its text would wrap into fewer lines,
+	// and the shorter panel would allow a larger scale again, back and forth every frame.
+	const nextWidth = Math.min(SETUP_WIDTH, roomW / Math.min(1, byWidth));
+	// It shrinks at once to fit, but grows back only for clearly more room, so two nearly equal fits never take turns.
+	const isShrinking = next < scale - 0.005;
+	const isGrowing = next > scale + SETUP_GROW_STEP || (next === 1 && scale < 1);
+	if (isShrinking || isGrowing || Math.abs(nextWidth - width) > 1) {
 		setupFit.value = { scale: next, width: nextWidth };
 	}
 }
@@ -232,7 +239,7 @@ function leave():void {
 					aria-labelledby="setup-title"
 				>
 					<h2 id="setup-title">Where should NPCs think?</h2>
-					<p>In LM Studio, or right here in your browser.</p>
+					<p>On your own model server, or right here in your browser.</p>
 					<InferencePicker @chosen="setupDone = true" />
 				</section>
 				<template v-else>
@@ -265,7 +272,7 @@ function leave():void {
 							</span>
 						</a>
 					</div>
-					<MindMenu @change="setupDone = false" />
+					<MindMenu />
 				</template>
 			</div>
 		</div>

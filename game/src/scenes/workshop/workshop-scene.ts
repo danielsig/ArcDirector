@@ -7,7 +7,7 @@ import { DEMO_LAND } from '../../director/land-kinds';
 import { fightVerbs } from '../../director/fight-verbs';
 import { addHomeVerbs, BODY_VERBS, GAME_VERBS, restVerbs } from '../../director/game-verbs';
 import type { GameHost } from '../../director/adapter';
-import { LM_STUDIO_ROOT } from '../../director/lm-studio-root';
+import { LM_STUDIO_ROOT } from '../../director/server-roots';
 import { playerDial } from '../../director/player-dial';
 import { defOfType } from '../../items/instance';
 import { LIFT_KINDS } from '../../kit/lift/lift';

@@ -212,9 +212,18 @@ export function loggedProvider(inner:InferenceProvider, clock:InferClock, log:(e
 		},
 		embed: embed ? (texts, model) => embed(texts, model) : undefined,
 		systemOne: inner.systemOne?.bind(inner),
-		transcribe: transcribe && ((req) => timed(log, req.speakerID, () => transcribe(req), (text) => `heard ${clipSeconds(req.audio)}: ${text}`)),
-		speak: speak && ((req) => timed(log, req.speakerID, () => speak(req), (audio) => `voiced ${clipSeconds(audio)}${req.voice ? ` as ${req.voice}` : ''}: ${req.text}`)),
+		transcribe: transcribe && ((req) => timed(log, req.speakerID, () => transcribe(req), ({ text }) => `heard ${clipSeconds(req.audio)}${sent(req.language && `in ${req.language}`, req.vocabulary?.length && `${req.vocabulary.length} words`, req.extra)}: ${text}`)),
+		speak: speak && ((req) => timed(log, req.speakerID, () => speak(req), (audio) => `voiced ${clipSeconds(audio)}${sent(req.voice && `as ${req.voice}`, req.speed !== undefined && `speed ${req.speed}`, req.language && `in ${req.language}`, req.instructions && `"${req.instructions}"`, req.extra)}: ${req.text}`)),
 	};
+}
+
+/**
+ * What a speech request carried besides its text and sound, as the log shows it (`as bm_george, speed 0.85, extra seed`):
+ * no server says when it ignored a field, so the log shows what was sent.
+ */
+function sent(...parts:(string | number | false | undefined | { readonly [field:string]:unknown })[]):string {
+	const words = parts.map((part) => (typeof part === 'object' ? `extra ${Object.keys(part).join(' ')}` : part)).filter(Boolean);
+	return words.length > 0 ? ` ${words.join(', ')}` : '';
 }
 
 /** `run`, logged under `speakerID` with how long it took: what it made, or why it failed. */

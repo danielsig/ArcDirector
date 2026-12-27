@@ -6,7 +6,7 @@ import { HttpProvider, loadConfigFits, parseChatTimings, type ModelSettings } fr
 import { lmStudioConfig } from './presets.js';
 import { cleanReasoning, loops, stripTemplateTokens } from './wire-formats.js';
 import { ChatSystemOne, JevSystemOne, ModelSystemOne } from './system-one.js';
-import type { ChatDelta, ChatRequest, ChatResponse } from './provider.js';
+import { RefusedRequestError, type ChatDelta, type ChatRequest, type ChatResponse } from './provider.js';
 import { PREFILL_MARKER, clearAssistantReasoningCache } from './assistant-reasoning.js';
 import { range } from '../utils/collections.js';
 import { sleep } from '../turn.js';
@@ -2130,19 +2130,19 @@ describe('loops', () => {
 });
 
 describe('HttpProvider speech', () => {
-	it('sends a clip to the transcription API as a 16 kHz WAV, and reads its text', async () => {
+	it('sends a clip to the transcription API as a 16 kHz WAV with its vocabulary and extra, and reads its text and the rest', async () => {
 		let sent:FormData | undefined;
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:8080/v1',
 			fetch: async (input, init) => {
 				assert.equal(String(input), 'http://127.0.0.1:8080/v1/audio/transcriptions');
 				sent = init?.body as FormData;
-				return new Response(JSON.stringify({ text: ' Open the gate. ' }), { status: 200 });
+				return new Response(JSON.stringify({ text: ' Open the gate. ', language: 'english' }), { status: 200 });
 			},
 		});
-		const text = await provider.transcribe({ model: 'qwen3-asr', audio: { samples: new Float32Array(24000), sampleRate: 24000 }, language: 'en' });
-		assert.equal(text, 'Open the gate.');
-		assert.deepEqual([sent?.get('model'), sent?.get('language')], ['qwen3-asr', 'en']);
+		const transcript = await provider.transcribe({ model: 'qwen3-asr', audio: { samples: new Float32Array(24000), sampleRate: 24000 }, language: 'en', vocabulary: ['Bram', 'Eldermoor'], extra: { temperature: 0, keywords: ['toll', 'gate'] } });
+		assert.deepEqual(transcript, { text: 'Open the gate.', extra: { language: 'english' } });
+		assert.deepEqual([sent?.get('model'), sent?.get('language'), sent?.get('prompt'), sent?.get('temperature'), sent?.getAll('keywords[]')], ['qwen3-asr', 'en', 'Bram, Eldermoor', '0', ['toll', 'gate']]);
 		const wav = fromWav(await (sent?.get('file') as Blob).arrayBuffer());
 		assert.deepEqual([wav.sampleRate, wav.samples.length], [16000, 16000]);
 	});
@@ -2157,8 +2157,18 @@ describe('HttpProvider speech', () => {
 				return new Response(toWav({ samples: new Float32Array(2400), sampleRate: 24000 }, 24000), { status: 200, headers: { 'content-type': 'audio/wav' } });
 			},
 		});
-		const audio = await provider.speak({ model: 'kokoro', text: 'Pay the toll first.', voice: 'am_michael' });
-		assert.deepEqual(body, { model: 'kokoro', input: 'Pay the toll first.', response_format: 'wav', voice: 'am_michael' });
+		const audio = await provider.speak({ model: 'kokoro', text: 'Pay the toll first.', voice: 'am_michael', extra: { seed: 7, voice: { id: 'bram' } } });
+		assert.deepEqual(body, { model: 'kokoro', input: 'Pay the toll first.', response_format: 'wav', voice: { id: 'bram' }, seed: 7 });
 		assert.equal(secondsOf(audio), 0.1);
+	});
+
+	it('turns a request the server refused as wrong into a RefusedRequestError, and a server error or a missing model or key into a plain one', async () => {
+		let status = 400;
+		const provider = new HttpProvider({ baseURL: 'http://127.0.0.1:8080/v1', fetch: async () => new Response('{"error":{"message":"unknown voice"}}', { status }) });
+		await assert.rejects(provider.speak({ model: 'kokoro', text: 'Hi.', voice: 'nobody' }), (err) => err instanceof RefusedRequestError && err.status === 400);
+		for (const failed of [503, 404, 401]) {
+			status = failed;
+			await assert.rejects(provider.speak({ model: 'kokoro', text: 'Hi.' }), (err) => !(err instanceof RefusedRequestError));
+		}
 	});
 });

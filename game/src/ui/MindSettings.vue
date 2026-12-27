@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import type { HttpLoadConfig } from 'arc-director';
-import { BROWSER_AUTO, lmStudio, loadMenuModel } from '../director/inference';
+import { BROWSER_AUTO } from '../director/inference';
 import {
 	AUTO,
 	LOAD_PREFS,
@@ -11,39 +11,56 @@ import {
 	loadLabel,
 	nudgeLoad,
 	nudgeReasoningBudget,
-	setPrefs,
 	reasoningLabel,
+	type InferenceKind,
 	type LoadPref,
+	type Prefs,
 	type ReasoningPref,
 } from '../prefs';
 import AutoReset from './AutoReset.vue';
-import type { HudModelOption, LoadDraft } from './hud-model';
+import type { HudModelOption, SettingsDraft } from './hud-model';
 import HudSwitch from './HudSwitch.vue';
-import { usePref, usePrefs } from './use-prefs';
+import { usePrefs } from './use-prefs';
 
-/** The settings of the model NPCs think with: how it reasons, applied at once, or how it is loaded, applied together. */
+/**
+ * The settings of the model NPCs think with: how it reasons, or how it is loaded. A change is a draft, marked gold,
+ * until the picker's button applies it.
+ */
 const props = defineProps<{
 	page:'reasoning' | 'loading';
+	/** Where NPCs think, as picked. */
+	inference:InferenceKind;
 	/** The model NPCs think with, as LM Studio lists it; undefined in the browser, or until it has. */
 	model?:HudModelOption;
 }>();
 
-/** Load settings changed here and not applied yet. */
-const draft = defineModel<LoadDraft>('draft', { required: true });
+/** Settings changed here and not applied yet. */
+const draft = defineModel<SettingsDraft>('draft', { required: true });
 
 const live = usePrefs();
-const arcFormat = usePref('arcFormat');
-const onLMStudio = computed(() => live.inference === 'lmstudio');
+const onLMStudio = computed(() => props.inference === 'lmstudio');
 
-/** The temperature while its slider is held: it applies on release, since a change re-adds the models. */
-const temperatureDraft = ref<number | null>(null);
+type Drafted = keyof SettingsDraft;
+
+/** A setting as it will be: changed here, else as the menu has it. */
+function value<K extends Drafted>(key:K):Prefs[K] {
+	return (draft.value[key] ?? live[key]) as Prefs[K];
+}
+
+function set<K extends Drafted>(key:K, n:Prefs[K]):void {
+	draft.value = { ...draft.value, [key]: n };
+}
+
+function isChanged(key:Drafted):boolean {
+	return value(key) !== live[key];
+}
 
 /** The levels its model has: every one until LM Studio says. */
 const efforts = computed(() => REASONING_PREFS.filter((effort) => effort && (!props.model || props.model.reasoning?.includes(effort))));
 /** Reasoning cannot be turned off: the model would reason as it does by default, and be cut short. */
 const isAlwaysReasoning = computed(() => !!props.model?.reasoning && !props.model.reasoning.includes('off'));
 /** The level picked, where the model has it; it reasons on Auto without. */
-const effort = computed(() => (efforts.value.includes(live.reasoningEffort) ? live.reasoningEffort : ''));
+const effort = computed(() => (efforts.value.includes(value('reasoningEffort')) ? value('reasoningEffort') : ''));
 
 const EFFORT_LABELS:{ readonly [effort in ReasoningPref]:string } = { '': 'Auto', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
 
@@ -69,12 +86,6 @@ const rows = computed(() => LOAD_PREFS.filter((key) => {
 	return onLMStudio.value && props.model?.isLlamaCpp !== false && (key !== 'numExperts' || !!props.model?.isMixtureOfExperts);
 }));
 
-const isDirty = computed(() => LOAD_PREFS.some((key) => value(key) !== live[key]));
-
-function value(key:LoadPref):number {
-	return draft.value[key] ?? live[key];
-}
-
 /** What a setting on Auto is loaded as, when that is known. */
 function loadedValue(key:LoadPref):number | undefined {
 	const n = onLMStudio.value ? props.model?.loadedConfig?.[ROWS[key].loaded] : BROWSER_AUTO[key];
@@ -89,26 +100,12 @@ function label(key:LoadPref):string {
 
 function most(key:LoadPref):number {
 	return key === 'contextLength' ? props.model?.maxContextLength ?? Infinity
-		: key === 'maxParallel' ? MAX_PARALLEL_THINKERS[live.inference] : Infinity;
-}
-
-function set(key:LoadPref, n:number):void {
-	draft.value = { ...draft.value, [key]: n };
+		: key === 'maxParallel' ? MAX_PARALLEL_THINKERS[props.inference] ?? MAX_PARALLEL_THINKERS.llama ?? Infinity : Infinity;
 }
 
 /** What it is a step up or down; from Auto, a step from what it is loaded as. */
 function stepped(key:LoadPref, up:boolean):number {
 	return nudgeLoad(key, value(key) || loadedValue(key) || ROWS[key].start, up, most(key));
-}
-
-function apply():void {
-	setPrefs(draft.value);
-	draft.value = {};
-	loadMenuModel();
-}
-
-function setEffort(ev:Event):void {
-	setPrefs({ reasoningEffort: (ev.target as HTMLSelectElement).value as ReasoningPref });
 }
 
 function onRange(ev:Event):number {
@@ -122,83 +119,79 @@ function onRange(ev:Event):number {
 			<div class="set">
 				<span class="name" title="How many tokens an NPC may reason before it must answer from its reasoning so far">Reasoning budget</span>
 				<div class="stepper">
-					<button type="button" aria-label="Less" :disabled="live.reasoningBudget === REASONING_BUDGETS[0]" @click="setPrefs({ reasoningBudget: nudgeReasoningBudget(live.reasoningBudget, -1) })">−</button>
-					<span>{{ reasoningLabel(live.reasoningBudget) }}</span>
-					<button type="button" aria-label="More" :disabled="live.reasoningBudget === REASONING_BUDGETS[REASONING_BUDGETS.length - 1]" @click="setPrefs({ reasoningBudget: nudgeReasoningBudget(live.reasoningBudget, 1) })">+</button>
+					<button type="button" aria-label="Less" :disabled="value('reasoningBudget') === REASONING_BUDGETS[0]" @click="set('reasoningBudget', nudgeReasoningBudget(value('reasoningBudget'), -1))">−</button>
+					<span :class="{ changed: isChanged('reasoningBudget') }">{{ reasoningLabel(value('reasoningBudget')) }}</span>
+					<button type="button" aria-label="More" :disabled="value('reasoningBudget') === REASONING_BUDGETS[REASONING_BUDGETS.length - 1]" @click="set('reasoningBudget', nudgeReasoningBudget(value('reasoningBudget'), 1))">+</button>
 				</div>
 			</div>
-			<p v-if="live.reasoningBudget === 0 && isAlwaysReasoning" class="tip">This model cannot turn its reasoning off. Give it a small budget instead.</p>
-			<p v-else-if="onLMStudio && live.reasoningBudget !== 0" class="tip">
-				Set LM Studio's own <i>Reasoning Budget</i> too (the model's settings, <i>Inference</i>), so its reasoning ends on its own instead of being cut off.
-			</p>
-			<div v-if="onLMStudio" class="set" :class="{ dim: !efforts.length || live.reasoningBudget === 0 }">
+			<p v-if="value('reasoningBudget') === 0 && isAlwaysReasoning" class="tip">This model cannot turn its reasoning off. Give it a small budget instead.</p>
+			<div v-if="onLMStudio" class="set" :class="{ dim: !efforts.length || value('reasoningBudget') === 0 }">
 				<span class="name" title="How hard the model reasons. Auto is low, where it has that">Reasoning level</span>
-				<AutoReset v-if="efforts.length" :auto="!effort || live.reasoningBudget === 0" @reset="setPrefs({ reasoningEffort: '' })" />
-				<select v-if="efforts.length" aria-label="Reasoning level" :value="effort" :disabled="live.reasoningBudget === 0" @change="setEffort">
+				<AutoReset v-if="efforts.length" :auto="!effort || value('reasoningBudget') === 0" @reset="set('reasoningEffort', '')" />
+				<select
+					v-if="efforts.length"
+					aria-label="Reasoning level"
+					:class="{ changed: isChanged('reasoningEffort') }"
+					:value="effort"
+					:disabled="value('reasoningBudget') === 0"
+					@change="set('reasoningEffort', ($event.target as HTMLSelectElement).value as ReasoningPref)"
+				>
 					<option v-for="level in (['', ...efforts] as const)" :key="level" :value="level">{{ EFFORT_LABELS[level] }}</option>
 				</select>
 				<span v-else class="readout">This model has no levels</span>
 			</div>
-			<label class="set stack">
-				<span class="name" title="How freely NPCs pick each word. 0 always takes the likeliest, which can repeat itself forever. Gemma is made for 1 and Qwen for 0.6; past 1, replies get wild.">
-					Temperature
-					<span class="readout">{{ (temperatureDraft ?? live.temperature).toFixed(2) }}</span>
-				</span>
-				<input
-					:value="temperatureDraft ?? live.temperature"
-					type="range"
-					min="0"
-					max="2"
-					step="0.05"
-					@input="temperatureDraft = onRange($event)"
-					@change="setPrefs({ temperature: onRange($event) }); temperatureDraft = null"
-				>
+			<label class="set">
+				<span class="name" title="How freely NPCs pick each word. 0 always takes the likeliest, which can repeat itself forever. Gemma is made for 1 and Qwen for 0.6; past 1, replies get wild.">Temperature</span>
+				<input :value="value('temperature')" type="range" min="0" max="2" step="0.05" @input="set('temperature', onRange($event))">
+				<span class="readout" :class="{ changed: isChanged('temperature') }">{{ value('temperature').toFixed(2) }}</span>
 			</label>
 			<label class="set">
 				<span class="name">Arc format</span>
-				<select v-model="arcFormat" title="How NPCs write their Arc: text, JSON, or JSON the server must follow (schema)">
+				<select
+					:value="value('arcFormat')"
+					:class="{ changed: isChanged('arcFormat') }"
+					title="How NPCs write their Arc: text, JSON, or JSON the server must follow (schema)"
+					@change="set('arcFormat', ($event.target as HTMLSelectElement).value as Prefs['arcFormat'])"
+				>
 					<option value="text">Text</option>
 					<option value="json">JSON</option>
 					<option value="schema">Schema</option>
 				</select>
 			</label>
-			<p v-if="live.arcFormat !== 'schema'" class="tip">
+			<p v-if="value('arcFormat') !== 'schema'" class="tip">
 				&ldquo;Schema&rdquo; is the recommended Arc format. It keeps NPCs from writing plans the game can't read, so they don't waste time correcting their mistakes.
 			</p>
-			<div class="set" :class="{ dim: live.maxParallel === 1 }">
-				<span class="name" :title="live.maxParallel === 1 ? 'Only matters with more than one parallel thinker' : 'Start NPCs’ thoughts together once the model is free'">Wait for idle</span>
-				<HudSwitch :on="live.batchThoughts" :disabled="live.maxParallel === 1" @toggle="setPrefs({ batchThoughts: !live.batchThoughts })" />
+			<div class="set" :class="{ dim: value('maxParallel') === 1 }">
+				<span class="name" :title="value('maxParallel') === 1 ? 'Only matters with more than one parallel thinker' : 'Start NPCs’ thoughts together once the model is free'">Wait for idle</span>
+				<HudSwitch :on="value('batchThoughts')" :disabled="value('maxParallel') === 1" @toggle="set('batchThoughts', !value('batchThoughts'))" />
 			</div>
-			<p v-if="!live.batchThoughts && live.maxParallel !== 1" class="tip">
+			<p v-if="!value('batchThoughts') && value('maxParallel') !== 1" class="tip">
 				We recommend keeping this on. When it's off, NPCs pause their thinking every time a new NPC starts thinking.
+			</p>
+			<p v-else-if="onLMStudio && value('reasoningBudget') !== 0" class="tip boxed">
+				Set LM Studio's own <i>Reasoning Budget</i> too (the model's settings, <i>Inference</i>), so its reasoning ends on its own instead of being cut off.
 			</p>
 		</template>
 		<template v-else>
-			<p v-if="onLMStudio" class="tip intro">Auto keeps a model as it is loaded, or loads it as its settings are saved in LM Studio.</p>
-			<div class="rows">
-				<div v-for="key in rows" :key="key" class="cell">
-					<div class="set">
-						<span class="name" :title="ROWS[key].title">{{ ROWS[key].name }}</span>
-						<AutoReset :auto="value(key) === AUTO" @reset="set(key, AUTO)" />
-						<div class="stepper">
-							<button type="button" aria-label="Less" :disabled="stepped(key, false) === value(key)" @click="set(key, stepped(key, false))">−</button>
-							<span :class="{ changed: value(key) !== live[key] }">{{ label(key) }}</span>
-							<button type="button" aria-label="More" :disabled="stepped(key, true) === value(key)" @click="set(key, stepped(key, true))">+</button>
-						</div>
+			<div v-for="key in rows" :key="key" class="cell">
+				<div class="set">
+					<span class="name" :title="ROWS[key].title">{{ ROWS[key].name }}</span>
+					<AutoReset :auto="value(key) === AUTO" @reset="set(key, AUTO)" />
+					<div class="stepper">
+						<button type="button" aria-label="Less" :disabled="stepped(key, false) === value(key)" @click="set(key, stepped(key, false))">−</button>
+						<span :class="{ changed: isChanged(key) }">{{ label(key) }}</span>
+						<button type="button" aria-label="More" :disabled="stepped(key, true) === value(key)" @click="set(key, stepped(key, true))">+</button>
 					</div>
-					<p v-if="key === 'maxParallel' && value(key) > 1" class="tip explained">
-						<span>Parallel thinkers share the context window limit.</span>
-						<button type="button" class="why" aria-label="What sharing it means" aria-describedby="shared-context">?</button>
-						<span id="shared-context" class="bubble" role="tooltip">{{ onLMStudio ? SHARED_POOL : SHARED_EVENLY }}</span>
-					</p>
 				</div>
+				<p v-if="key === 'maxParallel' && value(key) > 1" class="tip explained">
+					<span>Parallel thinkers share the context window.</span>
+					<button type="button" class="why" aria-label="What sharing it means" aria-describedby="shared-context">?</button>
+					<span id="shared-context" class="bubble" role="tooltip">{{ onLMStudio ? SHARED_POOL : SHARED_EVENLY }}</span>
+				</p>
 			</div>
-			<div class="apply">
-				<span v-if="lmStudio.loading" class="readout">Loading…</span>
-				<span v-else-if="onLMStudio && lmStudio.error" class="readout failed" :title="lmStudio.error">{{ lmStudio.error }}</span>
-				<button v-if="isDirty" type="button" @click="draft = {}">Undo</button>
-				<button type="button" class="go" :disabled="!isDirty" @click="apply">{{ !onLMStudio ? 'Apply' : model?.loaded ? 'Apply and reload' : 'Apply and load' }}</button>
-			</div>
+			<p class="tip boxed">
+				{{ onLMStudio ? 'Auto keeps a model as it is loaded, or loads it as its settings are saved in LM Studio. ' : '' }}Applying a change here reloads the model.
+			</p>
 		</template>
 	</div>
 </template>
@@ -206,27 +199,49 @@ function onRange(ev:Event):number {
 <style scoped src="./settings.css"></style>
 
 <style scoped>
-.mind-settings {
-	container-type: inline-size;
-	padding: 0 8px;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ink-soft) transparent;
+.set {
+	min-height: var(--row-height, 44px);
+	padding: 2px 0;
+	gap: 12px;
 }
 
-.set:has(+ .tip) {
+.name {
+	font-size: var(--row-font, 16px);
+	white-space: nowrap;
+}
+
+.set:has(+ .tip:not(.boxed)) {
 	border-bottom: 0;
 }
 
 /* Advice under a row: small, and part of it. */
 .tip {
 	margin: -2px 0 0;
-	padding: 0 0 10px;
-	font-size: 13px;
+	padding: 0 0 8px;
+	font-size: 12.5px;
 	line-height: 1.35;
 	opacity: 0.75;
 	border-bottom: 1px solid var(--ink-soft);
+}
+
+/* Advice for the whole page: a parchment box at its foot. */
+.tip.boxed {
+	margin: 12px 0 0;
+	padding: 8px 12px;
+	opacity: 1;
+	border: 0;
+	border-radius: var(--radius-small);
+	background: var(--parchment-deep);
+}
+
+.stepper {
+	flex: 0 0 auto;
+	height: 34px;
+}
+
+.stepper button {
+	min-width: 34px;
+	padding: 0 10px;
 }
 
 .stepper button:first-child {
@@ -234,7 +249,7 @@ function onRange(ev:Event):number {
 }
 
 .stepper span {
-	min-width: 6.4em;
+	min-width: 5.6em;
 	padding: 0 8px;
 	white-space: nowrap;
 	display: flex;
@@ -245,22 +260,36 @@ function onRange(ev:Event):number {
 	font-variant-numeric: tabular-nums;
 }
 
+.set select {
+	padding: 4px 10px;
+	border-radius: var(--radius-small);
+}
+
+/* A slider between its name and its value. */
+.set input[type="range"] {
+	flex: 1 1 auto;
+	min-width: 60px;
+	width: auto;
+}
+
+.set .readout {
+	flex: 0 0 auto;
+	min-width: 2.6em;
+	text-align: right;
+}
+
 /* Changed, and not applied yet. */
-.changed {
+.changed,
+select.changed {
 	background: var(--gold);
+	opacity: 1;
 }
 
-/* Two settings a line where the panel is wide enough. */
-@container (min-width: 720px) {
-	.rows {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		column-gap: 32px;
+/* Short of room, the advice for the whole page goes. */
+@container inspector (max-height: 480px) {
+	.tip.boxed {
+		display: none;
 	}
-}
-
-.rows .set {
-	gap: 8px;
 }
 
 /* A setting with what is said of it, over one line, however tall its neighbor is. */
@@ -270,11 +299,6 @@ function onRange(ev:Event):number {
 
 .cell > * {
 	border-bottom: 0;
-}
-
-.tip.intro {
-	margin-top: 0;
-	padding-top: 4px;
 }
 
 /* A tip with a button whose bubble, over what is under it, says more. */
@@ -317,47 +341,5 @@ function onRange(ev:Event):number {
 .why:hover + .bubble,
 .why:focus + .bubble {
 	visibility: visible;
-}
-
-.stepper {
-	flex: 0 0 auto;
-}
-
-.apply {
-	position: sticky;
-	bottom: 0;
-	display: flex;
-	align-items: center;
-	justify-content: flex-end;
-	gap: 10px;
-	padding: 10px 0 4px;
-	background: var(--parchment);
-}
-
-.apply .readout {
-	flex: 1 1 auto;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.apply .failed {
-	color: var(--ink-bad);
-	opacity: 1;
-}
-
-.apply button {
-	padding: 6px 18px;
-	font-size: 16px;
-	font-weight: 700;
-	background: var(--parchment);
-	border: var(--line-thin) solid var(--ink);
-	border-radius: var(--radius-small);
-	box-shadow: var(--shadow);
-}
-
-.apply .go:not(:disabled) {
-	background: var(--gold);
 }
 </style>

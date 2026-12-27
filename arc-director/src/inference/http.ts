@@ -15,6 +15,7 @@ import {
 } from './models.js';
 import {
 	DEFAULT_WRAP_UP_LINE,
+	RefusedRequestError,
 	samplingOf,
 	type ChatContent,
 	type ChatContentPart,
@@ -26,6 +27,7 @@ import {
 	type LoadedAs,
 	type SpeakRequest,
 	type TranscribeRequest,
+	type Transcript,
 } from './provider.js';
 import { fromWav, toWav, type SpeechAudio } from './speech-audio.js';
 import {
@@ -257,6 +259,11 @@ function shrinkForOverflow(body:{ [key:string]:unknown }):boolean {
 		changed = true;
 	}
 	return changed;
+}
+
+/** A value of a request's `extra` as a form field: text as it is, anything else as JSON. */
+function formValue(value:unknown):string {
+	return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
 function shouldRetry(status:number, body:string):boolean {
@@ -670,33 +677,52 @@ export class HttpProvider implements InferenceProvider {
 		return this.whileLoaded(model, () => true, () => this.embedReady(texts, model));
 	}
 
-	/** OpenAI's transcription API (`/audio/transcriptions`): the clip as a 16 kHz WAV, the text back. */
-	public async transcribe(req:TranscribeRequest):Promise<string> {
+	/**
+	 * OpenAI's transcription API (`/audio/transcriptions`): the clip as a 16 kHz WAV, its vocabulary as the `prompt` (words
+	 * joined by commas), and `extra` last, each field a form field of its own (a list as repeated `name[]`, an object as
+	 * JSON). The text back, and every other field of the reply as the transcript's `extra`.
+	 */
+	public async transcribe(req:TranscribeRequest):Promise<Transcript> {
 		const form = new FormData();
 		form.append('file', new Blob([toWav(req.audio)], { type: 'audio/wav' }), 'speech.wav');
-		form.append('model', req.model);
-		if (req.language) {
-			form.append('language', req.language);
+		const fields = { model: req.model, ...defined({ language: req.language, prompt: req.vocabulary?.join(', ') || undefined }), ...req.extra };
+		for (const [name, value] of Object.entries(fields)) {
+			if (Array.isArray(value)) {
+				value.forEach((each) => form.append(`${name}[]`, formValue(each)));
+			}
+			else if (value !== undefined) {
+				form.append(name, formValue(value));
+			}
 		}
-		const json = parseJsonRecord(await (await this.postAudio('audio/transcriptions', form, req.signal)).text(), 'audio/transcriptions', 200);
-		if (typeof json.text !== 'string') {
+		const { text, ...extra } = parseJsonRecord(await (await this.postAudio('audio/transcriptions', form, req.signal)).text(), 'audio/transcriptions', 200);
+		if (typeof text !== 'string') {
 			throw new Error('transcription: no text in the reply');
 		}
-		return json.text.trim();
+		return { text: text.trim(), ...Object.keys(extra).length > 0 ? { extra } : {} };
 	}
 
-	/** OpenAI's speech API (`/audio/speech`): a WAV back, at the model's own rate. */
+	/** OpenAI's speech API (`/audio/speech`), with `extra` last, so it wins: a WAV back, at the model's own rate. */
 	public async speak(req:SpeakRequest):Promise<SpeechAudio> {
 		const body = JSON.stringify({
 			model: req.model,
 			input: req.text,
 			response_format: 'wav',
 			...defined({ voice: req.voice, speed: req.speed, lang: req.language, instructions: req.instructions }),
+			...req.extra,
 		});
-		return fromWav(await (await this.postAudio('audio/speech', body, req.signal)).arrayBuffer());
+		const bytes = await (await this.postAudio('audio/speech', body, req.signal)).arrayBuffer();
+		try {
+			return fromWav(bytes);
+		}
+		catch (err:unknown) {
+			throw new Error(`speech: ${err instanceof Error ? err.message : String(err)}; the library reads only WAV, so leave response_format to it`);
+		}
 	}
 
-	/** Posts `body` (JSON text, or a form, which sets its own content type) to `path`; rejects unless the server says ok. */
+	/**
+	 * Posts `body` (JSON text, or a form, which sets its own content type) to `path`; rejects unless the server says ok,
+	 * with a {@link RefusedRequestError} where it turned the request down as wrong.
+	 */
 	private async postAudio(path:string, body:string | FormData, signal?:AbortSignal):Promise<Response> {
 		const url = joinURL(this.baseURL, path);
 		const { 'content-type': json, ...headers } = this.headers();
@@ -708,7 +734,8 @@ export class HttpProvider implements InferenceProvider {
 			signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
 		});
 		if (!res.ok) {
-			throw new Error(`inference ${url} ${res.status}: ${errorText(await res.text())}`);
+			const message = `inference ${url} ${res.status}: ${errorText(await res.text())}`;
+			throw RefusedRequestError.isRefusal(res.status) ? new RefusedRequestError(message, res.status) : new Error(message);
 		}
 		return res;
 	}

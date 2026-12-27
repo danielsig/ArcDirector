@@ -46,6 +46,8 @@ import {
 } from './talk.js';
 import { compact, defined, getOrAdd, pickBy, sortBy, toMap, uniq } from '../utils/collections.js';
 import { secondsOf, type SpeechAudio } from '../inference/speech-audio.js';
+import type { TranscriptionOptions } from '../speech/STTFeature.js';
+import { languageLine } from './language.js';
 
 /** Lines kept to tell a repeat from something new. */
 const SAID_CAP = 6;
@@ -547,23 +549,26 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * A line `speakerID` spoke into a microphone (`audio`), written down by `withSTT` and said as that character's `say`
-	 * step, as a typed line is: to whom `to` names, else as talk addresses a line to no one in particular. Its result, or
-	 * why it could not be said: no words made out, or none at all. Ends at once, with nothing said, when the game takes the
-	 * line (`STTOptions.transcribed`). Throws without `withSTT`, or for a speaker the director does not have.
+	 * A line `speakerID` spoke aloud, said as that character's `say` step, as a typed line is: to whom `to` names, else as
+	 * talk addresses a line to no one in particular. `audio` is written down by `withSTT` as `options` say over its own;
+	 * words the game already has (a platform's dictation) skip that. Its result, or why it could not be said: no words made
+	 * out, or none at all. Ends at once, with nothing said, when the game takes the line (`STTOptions.transcribed`). Throws
+	 * without `withSTT` for a clip, or for a speaker the director does not have.
 	 */
-	public async spoke(speakerID:string, audio:SpeechAudio, { to, as }:{ to?:SayTo; as?:SayTone } = {}):Promise<SayResult> {
+	public async spoke(speakerID:string, audio:SpeechAudio | string, { to, as, ...options }:TranscriptionOptions & { to?:SayTo; as?:SayTone } = {}):Promise<SayResult> {
 		const stt = this.attached ? this.director.getSTT() : undefined;
-		if (!stt) {
+		if (!stt && typeof audio !== 'string') {
 			throw new Error('ArcDirector: spoke needs withSTT');
 		}
-		const text = await stt.transcribe(audio, speakerID);
-		if (text === undefined) {
+		const transcript = typeof audio === 'string' ? { text: audio } : await stt!.transcribe(audio, speakerID, options);
+		if (transcript === undefined) {
 			return { status: 'failed', verb: 'say', reason: 'your words could not be made out' };
 		}
-		const line = text ? internalsOf(stt).transcribed({ speakerID, text, ...defined({ to, as }) }) : undefined;
-		if (!text || !line) {
-			return text ? { status: 'stopped', verb: 'say', reason: 'the game took the line' } : { status: 'failed', verb: 'say', reason: 'nothing to say' };
+		const { text } = transcript;
+		const heard = { speakerID, text, ...defined({ to, as }) };
+		const line = text.trim() ? (stt ? internalsOf(stt).transcribed(heard, transcript) : heard) : undefined;
+		if (!text.trim() || !line) {
+			return text.trim() ? { status: 'stopped', verb: 'say', reason: 'the game took the line' } : { status: 'failed', verb: 'say', reason: typeof audio === 'string' ? 'nothing to say' : 'no words were heard' };
 		}
 		const runner = internalsOf(this.director).runners.rows.get(line.speakerID)?.runner;
 		if (!runner) {
@@ -769,8 +774,8 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	// ---- Each mind's half ----
 
-	/** Who a mind's voice can talk to now. Never news: what is said comes as events, and the rest is how to talk. */
-	public readonly earshot:Sense<TEntity> = (body, mind) => (mind.voice.embodied ? new SenseReading([this.earshotText(mind), this.talkOf(mind)].filter(Boolean).join('\n'), []) : undefined);
+	/** Who a mind's voice can talk to now. Never news: what is said comes as events, and the rest is how to talk and in what language. */
+	public readonly earshot:Sense<TEntity> = (body, mind) => (mind.voice.embodied ? new SenseReading([this.earshotText(mind), this.talkOf(mind), languageLine(mind.setting('language'))].filter(Boolean).join('\n'), []) : undefined);
 
 	/** How its voice talks unasked: its own {@link TalkStyle}, else the director's instructions; none without either. */
 	private talkOf(mind:Mind<TEntity>):string | undefined {

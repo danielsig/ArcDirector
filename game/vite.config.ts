@@ -64,11 +64,11 @@ export default defineConfig({
 				changeOrigin: true,
 				rewrite: (path) => path.replace(/^\/inference/, ''),
 			},
-			// The speech models beside LM Studio: a llama-server in router mode.
-			'/speech': {
-				target: 'http://127.0.0.1:8080',
+			// A llama.cpp server for thinking and decisions: `llama serve`, on its own port.
+			'/llama': {
+				target: 'http://127.0.0.1:9931',
 				changeOrigin: true,
-				rewrite: (path) => path.replace(/^\/speech/, ''),
+				rewrite: (path) => path.replace(/^\/llama/, ''),
 			},
 			'/systemone': {
 				target: 'https://api.typesafe.ai',

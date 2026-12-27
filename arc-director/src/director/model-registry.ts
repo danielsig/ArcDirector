@@ -1,5 +1,5 @@
 import { loggedProvider } from '../inference/chat-log.js';
-import type { InferenceProvider, SpeakRequest, TranscribeRequest } from '../inference/provider.js';
+import type { InferenceProvider, SpeakRequest, TranscribeRequest, Transcript } from '../inference/provider.js';
 import type { SpeechAudio } from '../inference/speech-audio.js';
 import { MAX_CHAT_OPTIONS, ModelSystemOne, type PickChat, type PickTurn } from '../inference/system-one.js';
 import { DEFAULT_MAX_OPTIONS_PER_PICK } from '../character/choice.js';
@@ -239,7 +239,7 @@ export class ModelRegistry {
 	 * What was said in `req.audio`, by the model flagged `transcription`, on one of its slots ahead of every thought: someone
 	 * waits for their words. Rejects without one.
 	 */
-	public transcribe(req:Omit<TranscribeRequest, 'model'>):Promise<string> {
+	public transcribe(req:Omit<TranscribeRequest, 'model'>):Promise<Transcript> {
 		const model = this.flagged('transcription');
 		const transcribe = model && this.held(model.name).logged.transcribe;
 		if (!model || !transcribe) {

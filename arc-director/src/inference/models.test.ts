@@ -130,6 +130,23 @@ describe('isVisionModel', () => {
 		assert.equal(list[2]?.vision, true);
 	});
 
+	it('reads the load state a llama.cpp router lists as status', () => {
+		const list = asModelList({ data: [{ id: 'a', status: { value: 'loaded' } }, { id: 'b', status: { value: 'unloaded' } }] });
+		assert.equal(list[0]?.state, 'loaded');
+		assert.equal(list[1]?.state, 'unloaded');
+	});
+
+	it('reads what a model takes in and gives out from its architecture', () => {
+		const [ears, mouth, plain] = asModelList({ data: [
+			{ id: 'ears', architecture: { input_modalities: ['text', 'audio'], output_modalities: ['text'] } },
+			{ id: 'mouth', architecture: { input_modalities: ['text'], output_modalities: ['audio'] } },
+			{ id: 'plain' },
+		] });
+		assert.deepEqual(ears?.modalities, { input: ['text', 'audio'], output: ['text'] });
+		assert.deepEqual(mouth?.modalities?.output, ['audio']);
+		assert.equal(plain?.modalities, undefined);
+	});
+
 	it('reads reasoning allowed_options from the native catalog', () => {
 		const list = asModelList({
 			models: [

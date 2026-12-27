@@ -134,8 +134,11 @@ export class Runners<TEntity> {
 		return home && (runner === home || home.sharing === MemorySharing.Shared) ? [home.id, ...home.characters.map((c) => c.id)] : [id];
 	}
 
-	/** Setting `key` of holder `id`'s mind: its own mind's, else its spec's `mind`, else the director's; unset in all, none. */
-	private settingOf<K extends 'maxEpisodic' | 'forgetfulness'>(id:string, key:K):MindSettings[K] {
+	/**
+	 * Setting `key` of character or collective `id`, which may have no mind of its own: its own mind's, else its spec's
+	 * `mind`, else the director's; unset in all, none.
+	 */
+	public settingOf<K extends keyof MindSettings>(id:string, key:K):MindSettings[K] {
 		const runner = this.rows.get(id)?.runner;
 		return runner?.mind?.settings[key] ?? (runner instanceof Character ? runner.mindSettings?.[key] : undefined) ?? this._director.mindDefaults[key];
 	}

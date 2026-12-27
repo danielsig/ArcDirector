@@ -184,17 +184,22 @@ export function markRequest(host:GameHost, to:string | undefined):void {
 	}
 }
 
-/** A line the player spoke into the microphone: said as a typed one is once written down, or why it was not. */
-export function playerSpoke(host:GameHost, audio:SpeechAudio):void {
+/** A line the player spoke into the microphone: said as a typed one is once written down, or why it was not; settles once it is. */
+export async function playerSpoke(host:GameHost, audio:SpeechAudio):Promise<void> {
 	const player = host.world.player;
 	const talk = host.arc?.getTalk();
 	if (!player || !talk) {
 		return;
 	}
-	talk.spoke(idOf(player), audio).then(
-		(result) => result.status === 'failed' && host.world.setMessage(showNamingText(result.reason ?? 'no one heard')),
-		(err:unknown) => host.world.setMessage(err instanceof Error ? err.message : String(err)),
-	);
+	try {
+		const result = await talk.spoke(idOf(player), audio);
+		if (result.status === 'failed') {
+			host.world.setMessage(showNamingText(result.reason ?? 'no one heard'));
+		}
+	}
+	catch (err:unknown) {
+		host.world.setMessage(err instanceof Error ? err.message : String(err));
+	}
 }
 
 export function playerSlash(host:GameHost, slash:ParsedSlash):void {
@@ -286,11 +291,12 @@ function showSpeech(host:GameHost, character:GameObject, utterance:SpeechUtteran
 		return;
 	}
 	pushChat(host, idOf(character), spoken, chatTo(utterance.to));
+	const isSpoken = utterance.isSpoken === true;
 	if (!utterance.audio) {
-		host.speech.enqueue(character, spoken);
+		host.speech.enqueue(character, spoken, { isSpoken });
 		return;
 	}
-	void utterance.audio.then((clip) => host.speech.enqueue(character, spoken, clip));
+	void utterance.audio.then((clip) => host.speech.enqueue(character, spoken, { clip, isSpoken }));
 }
 
 export function onSpoke(host:GameHost, utterance:SpeechUtterance):void {

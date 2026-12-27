@@ -8,9 +8,10 @@ export { pascalCase, sameWords, wordKey, wordsOf } from './text.js';
 export { seeded, seedOf } from './random.js';
 
 export type {
-	ChatContent, ChatContentPart, ChatImagePart, ChatMessage, ChatRole, ChatTextPart, SpeakRequest, ToolCall, ToolChoice, TranscribeRequest,
+	ChatContent, ChatContentPart, ChatImagePart, ChatMessage, ChatRole, ChatTextPart, SpeakRequest, SpeechVoice, ToolCall, ToolChoice, TranscribeRequest, Transcript, VoicedLine,
 } from './inference/provider.js';
-export { chatContentText, DEFAULT_SAMPLING, type LoadedAs, type Sampling } from './inference/provider.js';
+export { chatContentText, DEFAULT_SAMPLING, RefusedRequestError, type LoadedAs, type Sampling } from './inference/provider.js';
+export { SpeechEngine, type SpeechEngineConfig } from './inference/SpeechEngine.js';
 export { showLoadingBar, type LoadingBarOptions } from './inference/loading-bar.js';
 export { BROWSER_DECISION_MODELS, browserModelURL, BrowserProvider, DEFAULT_BROWSER_MODEL, Skaldic, SKALDIC_BROWSER_MODELS, inPageFetch, Wllama, type BrowserProviderOptions, type WllamaConfig } from './inference/browser.js';
 export { fittingModel, gpuMemory, memoryOf, type GPUMemory } from './inference/device.js';
@@ -22,7 +23,7 @@ export {
 export {
 	PREFERRED_MODELS, MODEL_TIERS, asModelList, fetchModelCatalog, isEmbeddingModel, isLoadedModel, isReasoningModel,
 	isVisionModel, reasoningOffMode, pickReasoningOption, modelGrade, isDecisionModel, isEncoderModel, findModel,
-	pickSingleChatModel, modelIDsMatch, recommendedSampling, trainedOnArcDirector, type ModelInfo, type ModelTier,
+	pickSingleChatModel, modelIDsMatch, recommendedSampling, trainedOnArcDirector, type ModelInfo, type ModelModalities, type ModelTier,
 	ReasoningOff, type ReasoningOption, REASONING_OPTIONS,
 } from './inference/models.js';
 export {
@@ -86,6 +87,7 @@ export { DEFAULT_REASONING_INSTRUCTIONS, DEFAULT_VERB_INSTRUCTIONS, DEFAULT_COLL
 export {
 	DEFAULT_TALK_CONFIG, EchoHandling, SAY_TONES, secondsToSay, SayTone, TalkInstructions, type TalkStyle, type SayResult, type SayTo, type SayToneDef, type SpeechUtterance, type TalkConfig, type Repeats, type Echoes,
 } from './mind/talk.js';
+export { Language, languageCode } from './mind/language.js';
 
 export {
 	evaluate, parse, dummyEntity, watchScore, ExprError, ScoldReason, DEFAULT_TRUE_SCORE, type Catalog, type EvalResult,
@@ -154,7 +156,7 @@ export { RTSFeature } from './rts/RTSFeature.js';
 export { KnowledgeFeature, DEFAULT_MENTION_CAP, type KnowledgeOptions } from './mind/KnowledgeFeature.js';
 export { SkillsFeature, type Skill } from './mind/SkillsFeature.js';
 export { TalkFeature, type SpokenLabel, type TalkOptions } from './mind/TalkFeature.js';
-export { STTFeature, type SpokenLine, type STTOptions } from './speech/STTFeature.js';
+export { DEFAULT_MAX_VOCABULARY, DEFAULT_MIN_SPEECH, DEFAULT_SILENCE, STTFeature, type SpokenLine, type STTOptions, type TranscriptionOptions } from './speech/STTFeature.js';
 export { DEFAULT_MAX_PENDING, TTSFeature, type TTSOptions } from './speech/TTSFeature.js';
 export { fromWav, secondsOf, toWav, type SpeechAudio } from './inference/speech-audio.js';
 export { OffersFeature } from './world/OffersFeature.js';

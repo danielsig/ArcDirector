@@ -41,6 +41,7 @@ import { hasWatch, watchCount } from '../character/watch.js';
 import { asFocusList } from '../character/focus.js';
 import { hand, internalsOf } from '../internals.js';
 import { partLabel, partsText, RejectedParts, replyUnits, ReplyReader, restOfReply, type Rejected } from '../arc/compile.js';
+import { Language } from './language.js';
 import { MindMemory, takeOut, type KeptLineJSON, type Sighted } from './MindMemory.js';
 import { showInPerson } from '../character/person.js';
 import { URGENT, type ModelChat, type ModelRun } from '../director/ModelSlots.js';
@@ -118,6 +119,11 @@ export type MindSettings = {
 	 * it, and handing it over is remembered as paying. Without one, nothing is said about money.
 	 */
 	currency?:string;
+	/**
+	 * The language its lines are said in, by its English name ({@link Language}): `English` (default), `Multilingual`
+	 * (each answered in theirs), or any the game names (`Spanish`). Speech to text and text to speech follow it.
+	 */
+	language?:Language;
 	/**
 	 * The game's unit of time, as minds read how long things took and how long ago (`withClock`): `second` (default) reads
 	 * `12s` and `20 minutes ago`, `turn` reads `3 turns` and `3 turns ago`. Game time counts in it.
@@ -292,6 +298,7 @@ export const MIND_DEFAULTS = {
 	recallK: 5,
 	hideObserve: false,
 	offerAppendedCommands: false,
+	language: Language.English,
 } as const satisfies MindSettings;
 
 /** Setting `K` as a mind reads it: never unset where the library has a default. */

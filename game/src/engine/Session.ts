@@ -2,7 +2,7 @@ import { CameraRig, ChunkStreamer, Component, Microphone } from '@arc-director/k
 import type { ControlView, JsonValue } from 'arc-director';
 import { clamp } from 'arc-director/utils';
 import { cueAtPoint } from '../audio/cue';
-import type { SfxName } from '../audio/sfx';
+import { SFX, type SfxName } from '../audio/sfx';
 import { bodyArrives, bodyLeaves } from '../render/body-fx';
 import { Appearance, Bodiless } from './components';
 import { DemoMeshRenderer } from './demo-mesh-renderer';
@@ -12,10 +12,12 @@ import { stanceOf } from '../characters/moves/pose-body';
 import { PlayerPilot } from '../characters/PlayerPilot';
 import type { Scene } from '../scenes/scene';
 import { GameHost, addModels } from '../director/adapter';
+import { isSwitchingMinds, watchSpeech } from '../director/inference';
 import { playerSay, playerSayCatalog, playerSpoke } from '../director/player-talk';
 import { playAs } from '../director/play-as';
 import { dumpLookMaps } from '../director/ai-log-sink';
 import type { HudUI } from '../ui/hud-model';
+import { TALK_KEY, isTalkKey } from '../ui/bindings';
 import { flagsFromURL, LOAD_PREFS, PLAYER_MODES, prefs, setPrefs, watchPrefs, type PlayerMode, type Prefs } from '../prefs';
 import { defaultSystemOne } from '../director/hosted';
 import { quickBenchRunning } from '../director/quick-bench';
@@ -35,6 +37,11 @@ function shownOf(views:readonly ControlView[]):unknown[] {
 	return views.map(({ control, value, shown, isReadOnly, rows, slot }) => [control.kind, control.name, value, shown, isReadOnly, slot, rows && shownOf(rows)]);
 }
 
+/** Milliseconds the talk key is held before the page asks for a microphone it was not yet let use: a long press, never a tap. */
+const LONG_PRESS_MS = 500;
+/** What the player is told of a talk the browser could not read as sound, in the words the library uses for a clip with no speech. */
+const NO_WORDS = 'no words were heard';
+
 export class Session extends Component {
 	public hud!:HudUI;
 	public director!:GameHost;
@@ -45,6 +52,7 @@ export class Session extends Component {
 	public scrub:number | null = null;
 	private _unbindControl = ():void => undefined;
 	private _unwatchPrefs = ():void => undefined;
+	private _unwatchSpeech = ():void => undefined;
 	/** Whether a bench ran last frame: one sets the shared model up its own way, so play's settings come back after. */
 	private _benching = false;
 	/** What the screen's panels showed when last drawn ({@link shownOf}), so they are handed to the HUD only once they change. */
@@ -52,12 +60,16 @@ export class Session extends Component {
 	/** Which of the scene's heroes the player plays, or plays next out of camera mode. */
 	private _hero = 0;
 	private readonly _microphone = new Microphone();
+	/** The talk key held with nothing typed: since when, and the wait before the microphone is asked for. */
+	private _talkKey:{ since:number; timer:number } | undefined;
 
 	public override awake():void {
 		this.gameObject.world?.renderer?.canvas.addEventListener('click', this._onClick);
 		this._unwatchPrefs = watchPrefs((next, prev) => {
 			this.applyPrefs(next, prev);
 		});
+		// A speech model downloaded, or the Llama app's server answering with one, is taken up at once.
+		this._unwatchSpeech = watchSpeech(() => this.director.arc && addModels(this.director.arc, prefs()));
 		this._unbindControl = bindArcControl(this);
 	}
 
@@ -67,7 +79,12 @@ export class Session extends Component {
 		// The next game knows only the game's own items.
 		forgetMadeDefs();
 		this._unwatchPrefs();
+		this._unwatchSpeech();
 		this._unbindControl();
+		// A scene left mid-talk leaves no microphone open and no talk waiting to start.
+		window.clearTimeout(this._talkKey?.timer);
+		this._talkKey = undefined;
+		void this.dropTalking();
 	}
 
 	/** Starts the scene built: prefs from the URL, then the save (Load), the last pose or the spawn, then the URL's `view` and `zoom`. */
@@ -195,9 +212,9 @@ export class Session extends Component {
 		if (!world) {
 			return;
 		}
-		// A bench holds the model while it runs, so NPCs stop thinking until it is done; the `ai` setting is untouched.
+		// A bench holds the model while it runs, and a model picked anew is not ready yet: NPCs hold until it is. The `ai` setting is untouched.
 		const benching = this.hud.benchRunning || quickBenchRunning();
-		world.arcDirectorOn = prefs().ai && !benching;
+		world.arcDirectorOn = prefs().ai && !benching && !isSwitchingMinds();
 		if (this._benching && !benching && this.director.arc) {
 			addModels(this.director.arc, prefs());
 		}
@@ -208,8 +225,22 @@ export class Session extends Component {
 		else if (this.hud.sayOpen) {
 			this.patchSayCatalog();
 		}
-		else if (!this.hud.guideOpen && (world.input.pressed('Enter') || world.input.pressed('NumpadEnter'))) {
-			this.openSay();
+		else if (!this.hud.guideOpen && TALK_KEY.codes.some((code) => world.input.pressed(code))) {
+			// With speech, the box opens as the key comes up, a tap; held, the player speaks instead.
+			if (this.hud.micReady) {
+				this.pressTalkKey();
+			}
+			else {
+				this.openSay();
+			}
+		}
+		// Pressed outside the box, the key is let go of once none is held: on its key-up, or unseen as the window lost focus,
+		// which does not open the box. In the box, the box sees it go (`HudSay`).
+		if (this._talkKey && !this.hud.sayOpen && !TALK_KEY.codes.some((code) => world.input.key(code))) {
+			const isKeyUp = TALK_KEY.codes.some((code) => world.input.released(code));
+			if (this.releaseTalkKey() === 'tap' && isKeyUp) {
+				this.openSay();
+			}
 		}
 		const guiding = (this.hud.guideOpen || !!this.hud.board) && !this.hud.menuOpen;
 		if (guiding) {
@@ -217,6 +248,7 @@ export class Session extends Component {
 		}
 		world.sayOpen = this.hud.sayOpen || guiding;
 		this.hud.micReady = Microphone.isSupported && !!this.director.arc?.getSTT()?.isAvailable;
+		this.hud.micLevel = this.hud.micPhase === 'listening' ? this._microphone.level : 0;
 		this.syncControls(world);
 		this.syncScreen(world);
 		this.hudKeys();
@@ -250,29 +282,106 @@ export class Session extends Component {
 		playerSay(this.director, spoken);
 	}
 
-	/** Starts recording the player, where the scene writes down speech; says why not when the browser cannot record. */
+	/** Whether the player is speaking aloud, or may be: from the moment the microphone is asked to open until it stops recording. */
+	public get isTalking():boolean {
+		return this.hud.micOn;
+	}
+
+	/**
+	 * Starts recording the player, where the scene writes down speech, with a tick the moment it listens, since the
+	 * microphone takes a moment to open and words said before then are not heard; says why not when the browser cannot record.
+	 */
 	public async startTalking():Promise<void> {
 		if (!this.hud.micReady || this.hud.micOn) {
 			return;
 		}
 		this.hud.micOn = true;
-		await this._microphone.start().catch((err:unknown) => {
-			this.hud.micOn = false;
-			this.gameObject.world?.setMessage(`The microphone did not start: ${err instanceof Error ? err.message : String(err)}`);
+		this.hud.micPhase = 'opening';
+		await this._microphone.start().then(
+			() => {
+				if (this.hud.micOn) {
+					this.hud.micPhase = 'listening';
+					this.gameObject.world?.audio.playSfx(SFX.listening);
+				}
+			},
+			(err:unknown) => {
+				this.hud.micOn = false;
+				this.hud.micPhase = '';
+				this.gameObject.world?.setMessage(`The microphone did not start: ${err instanceof Error ? err.message : String(err)}`);
+			},
+		);
+	}
+
+	/**
+	 * The talk key went down with nothing typed: where the player already let the page use the microphone it records at
+	 * once, so no first word is lost; where the browser would ask, it asks only once the key was held {@link LONG_PRESS_MS},
+	 * so a tap never brings up the browser's question.
+	 */
+	public pressTalkKey():void {
+		if (this._talkKey) {
+			return;
+		}
+		const held = { since: performance.now(), timer: 0 };
+		this._talkKey = held;
+		void Microphone.isAllowed().then((allowed) => {
+			if (this._talkKey !== held) {
+				return;
+			}
+			if (allowed) {
+				void this.startTalking();
+				return;
+			}
+			held.timer = window.setTimeout(() => this._talkKey === held && void this.startTalking(), LONG_PRESS_MS);
 		});
 	}
 
-	/** Stops recording, and says what the player said as a typed line is said. */
+	/**
+	 * The talk key came up: held, what was said is said; tapped, or let go before recording began, the clip is dropped and
+	 * the key does what a tap does, which the caller does on `tap`.
+	 */
+	public releaseTalkKey():'tap' | 'spoke' {
+		const held = this._talkKey;
+		this._talkKey = undefined;
+		window.clearTimeout(held?.timer);
+		if (!held || !this.hud.micOn || performance.now() - held.since < TALK_KEY.tapMs) {
+			void this.dropTalking();
+			return 'tap';
+		}
+		void this.stopTalking();
+		return 'spoke';
+	}
+
+	/** Stops recording and drops what was recorded. */
+	private async dropTalking():Promise<void> {
+		this.hud.micOn = false;
+		this.hud.micPhase = '';
+		await this._microphone.stop().catch(() => undefined);
+	}
+
+	/** Stops recording, and says what the player said as a typed line is said, showing it is being written down meanwhile. */
 	public async stopTalking():Promise<void> {
 		this.hud.micOn = false;
-		const clip = await this._microphone.stop();
-		if (!clip) {
-			return;
+		this.hud.micPhase = 'hearing';
+		try {
+			const clip = await this._microphone.stop().then((recorded) => ({ recorded }), () => undefined);
+			if (!clip) {
+				// A clip too short to read as sound is no words, as one too short to write down is.
+				this.gameObject.world?.setMessage(NO_WORDS);
+				return;
+			}
+			if (!clip.recorded) {
+				return;
+			}
+			if (!this.scene.player?.mode) {
+				setPrefs({ player: 'participant' });
+			}
+			await playerSpoke(this.director, clip.recorded);
 		}
-		if (!this.scene.player?.mode) {
-			setPrefs({ player: 'participant' });
+		finally {
+			if (this.hud.micPhase === 'hearing') {
+				this.hud.micPhase = '';
+			}
 		}
-		playerSpoke(this.director, clip);
 	}
 
 	/** Has the gamemaster of the scene's `agentChat` stop: its thought, and what it was doing. */
@@ -324,8 +433,9 @@ export class Session extends Component {
 	private applyPrefs(next:Prefs, prev?:Prefs):void {
 		const changed = (key:keyof Prefs):boolean => !prev || prev[key] !== next[key];
 		this.director.arc
-			?.if(([...LOAD_PREFS, 'inference', 'model', 'browserModel', 'batchThoughts', 'reasoningBudget', 'reasoningEffort', 'temperature', 'decisionModel'] as const).some((key) => changed(key)), (d) => addModels(d, next))
+			?.if(([...LOAD_PREFS, 'inference', 'model', 'browserModel', 'batchThoughts', 'reasoningBudget', 'reasoningEffort', 'temperature', 'decisionModel', 'hears', 'speaks', 'hearsModel', 'speaksModel', 'customServers'] as const).some((key) => changed(key)), (d) => addModels(d, next))
 			.if(changed('arcFormat'), (d) => d.withMind({ arcFormat: next.arcFormat }))
+			.if(changed('language'), (d) => d.withMind({ language: next.language }))
 			.if(changed('systemOne'), (d) => d.models.withDefaultSystemOne(defaultSystemOne(next.systemOne)));
 		if (prev && next.ai && changed('ai')) {
 			this.director.connect();
@@ -370,13 +480,6 @@ export class Session extends Component {
 		}
 		if (!this.hud.sayOpen && world.input.pressed('Tab') && this.scene.heroes) {
 			this.playNextHero();
-		}
-		// Held, the microphone records; let go, what was said is said.
-		if (!this.hud.sayOpen && world.input.pressed('KeyM')) {
-			void this.startTalking();
-		}
-		if (world.input.released('KeyM')) {
-			void this.stopTalking();
 		}
 		if (!this.hud.sayOpen && world.input.pressed('KeyV')) {
 			// Where the player is one of the scene's heroes, an observer is no one: V steps between a hero and the camera.

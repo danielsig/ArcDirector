@@ -7,8 +7,8 @@
 
 /** A model setting left to LM Studio: its saved settings, or whatever is loaded already. */
 export const AUTO = 0;
-/** Most thoughts at once each runs: LM Studio's Max Concurrent Predictions, and llama.cpp's `LLAMA_MAX_SEQ` in the browser. */
-export const MAX_PARALLEL_THINKERS:Record<InferenceKind, number> = { lmstudio: 1023, browser: 256 };
+/** Most thoughts at once each runs: LM Studio's Max Concurrent Predictions, and llama.cpp's `LLAMA_MAX_SEQ` on its server and in the browser; a server the player added, as llama.cpp. */
+export const MAX_PARALLEL_THINKERS:{ readonly [kind in InferenceKind]?:number } = { lmstudio: 1023, llama: 256, browser: 256 };
 
 const BATCH_SIZES = [64, 128, 256, 512, 1024, 2048, 4096, 8192];
 
@@ -35,22 +35,49 @@ export type ReasoningPref = (typeof REASONING_PREFS)[number];
 export const PLAYER_MODES = ['participant', 'observer', 'camera'] as const;
 export type PlayerMode = (typeof PLAYER_MODES)[number];
 
-/** Where NPC minds think: LM Studio (on this machine or another), or a model WebLLM runs in the page. */
-export const INFERENCE_KINDS = ['lmstudio', 'browser'] as const;
-export type InferenceKind = (typeof INFERENCE_KINDS)[number];
+/** A server the player added, by the id prefs and the menus know it by. */
+export type CustomServerID = `custom:${string}`;
+
+/** Where NPC minds think: LM Studio (on this machine or another), a llama.cpp server, a model wllama runs in the page, or a server the player added. */
+export const INFERENCE_KINDS = ['lmstudio', 'llama', 'browser'] as const;
+export type InferenceKind = (typeof INFERENCE_KINDS)[number] | CustomServerID;
+
+/** How a server the player added is spoken to: OpenAI's API (llama-server, vLLM and most others), LM Studio's, or Ollama's. */
+export const SERVER_PROTOCOLS = ['openai', 'lmstudio', 'ollama'] as const;
+export type ServerProtocol = (typeof SERVER_PROTOCOLS)[number];
+
+/** A server the player added: what it is called, how it is spoken to, and where it answers (`http://host:port`). */
+export interface CustomServer {
+	id:CustomServerID;
+	name:string;
+	protocol:ServerProtocol;
+	url:string;
+}
+
+/** Whether `v` names a server the player added. */
+export function isCustomServerID(v:unknown):v is CustomServerID {
+	return typeof v === 'string' && v.startsWith('custom:');
+}
 
 /** The System One behind `choose`: none, TypeSafe's Jev, or the local chat model scoring the choices. */
 export const SYSTEM_ONE_KINDS = ['off', 'jev', 'local'] as const;
 export type SystemOneKind = (typeof SYSTEM_ONE_KINDS)[number];
 
+/** How characters sound as they speak: not at all, a babble in their pitch, or their own voice from the speech model (silent where none is made; babble with no speech model). */
+export const VOICE_KINDS = ['off', 'babble', 'spoken'] as const;
+export type VoiceKind = (typeof VOICE_KINDS)[number];
+
+/**
+ * Where the player's speech is written down, or characters' lines said aloud: on the Llama app's server while it
+ * answers with the model, else in the browser (`auto`); in the browser; on the Llama app's server; or nowhere.
+ */
+export const SPEECH_SOURCES = ['auto', 'browser', 'server', 'off'] as const;
+export type SpeechSource = (typeof SPEECH_SOURCES)[number];
+
 /**
  * Shadows: picked for this machine's speed (never Off), none, still-scene maps with soft capsule shadows standing in
  * for characters, or realtime at 256 or 512 per side.
  */
-/** How characters sound as they speak: not at all, a babble in their pitch, or their own voice where the speech model has one (babble where not). */
-export const VOICE_KINDS = ['off', 'babble', 'spoken'] as const;
-export type VoiceKind = (typeof VOICE_KINDS)[number];
-
 export const SHADOW_QUALITIES = ['auto', 'off', 'simple', 'low', 'high'] as const;
 export type ShadowQuality = (typeof SHADOW_QUALITIES)[number];
 /** A quality the renderer runs: anything but `auto`. */
@@ -117,6 +144,8 @@ const DEFAULT = {
 	music: MUSIC_ON_VOLUME,
 	/** Sound effects volume, as `SFX_SLIDER` sets it. */
 	sfx: SFX_SLIDER.middle,
+	/** The language characters speak and the player is heard in: English, Multilingual, or a language's English name. */
+	language: 'English',
 	/** How characters sound as they speak (`VOICE_KINDS`). */
 	voices: 'spoken' as VoiceKind,
 	muted: false,
@@ -124,9 +153,9 @@ const DEFAULT = {
 	musicMuted: false,
 	musicPlayerOpen: false,
 	inference: 'lmstudio' as InferenceKind,
-	/** LM Studio's model id. Empty: the server's pick. */
+	/** The model id on the server NPCs think on (LM Studio or llama.cpp). Empty: the server's pick. */
 	model: '',
-	/** The WebLLM model id when `inference` is `browser`. */
+	/** The browser model's file when `inference` is `browser`. */
 	browserModel: '',
 	playerKind: '',
 	maxParallel: AUTO as number,
@@ -148,6 +177,18 @@ const DEFAULT = {
 	systemOne: 'local' as SystemOneKind,
 	/** The local System One's model id: a chat model scored, or a decision model. Empty: the main model. */
 	decisionModel: '',
+	/** Where the player's speech is written down (`SPEECH_SOURCES`). */
+	hears: 'auto' as SpeechSource,
+	/** Where characters' lines are said aloud (`SPEECH_SOURCES`). */
+	speaks: 'auto' as SpeechSource,
+	/** The Llama app's model that writes down speech. Empty: the game's own pick. */
+	hearsModel: '',
+	/** The Llama app's model that says lines aloud. Empty: the game's own pick. */
+	speaksModel: '',
+	/** The models above were picked and started with once, so the init screen offers them as they are. */
+	hasChosenModels: false,
+	/** The servers the player added. */
+	customServers: [] as readonly CustomServer[],
 	aiLogSource: '',
 	/** The AI log shows every prompt and reply, not only what the slates show. */
 	aiLogFull: false,
@@ -176,11 +217,12 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 	simulationView: bool,
 	music: volume(MUSIC_SLIDER),
 	sfx: volume(SFX_SLIDER),
+	language: (v, fallback) => (typeof v === 'string' && v.trim() ? v.trim() : fallback),
 	voices: (v, fallback) => VOICE_KINDS.find((kind) => kind === v) ?? fallback,
 	muted: bool,
 	musicMuted: bool,
 	musicPlayerOpen: bool,
-	inference: (v, fallback) => INFERENCE_KINDS.find((kind) => kind === v) ?? fallback,
+	inference: (v, fallback) => INFERENCE_KINDS.find((kind) => kind === v) ?? (isCustomServerID(v) ? v : fallback),
 	model: str,
 	// A GGUF's URL; the game runs nothing else in the browser.
 	browserModel: (v, fallback) => (typeof v === 'string' && /\.gguf$/.test(v) ? v : fallback),
@@ -198,6 +240,12 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 	arcFormat: (v, fallback) => ARC_FORMATS.find((format) => format === v) ?? fallback,
 	systemOne: (v, fallback) => SYSTEM_ONE_KINDS.find((kind) => kind === v) ?? fallback,
 	decisionModel: str,
+	hears: (v, fallback) => SPEECH_SOURCES.find((source) => source === v) ?? fallback,
+	speaks: (v, fallback) => SPEECH_SOURCES.find((source) => source === v) ?? fallback,
+	hearsModel: str,
+	speaksModel: str,
+	hasChosenModels: bool,
+	customServers: (v, fallback) => (Array.isArray(v) ? v.filter(isCustomServer) : fallback),
 	aiLogSource: str,
 	aiLogFull: bool,
 };
@@ -373,6 +421,14 @@ function volume(slider:VolumeSlider):(n:unknown, fallback:number)=>number {
 		}
 		return Math.max(0, Math.min(slider.max, v));
 	};
+}
+
+function isCustomServer(v:unknown):v is CustomServer {
+	if (typeof v !== 'object' || v === null) {
+		return false;
+	}
+	const s = v as Partial<CustomServer>;
+	return isCustomServerID(s.id) && typeof s.name === 'string' && typeof s.url === 'string' && SERVER_PROTOCOLS.some((p) => p === s.protocol);
 }
 
 function bool(v:unknown, fallback:boolean):boolean {

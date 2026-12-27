@@ -391,6 +391,8 @@ world.audio.playLoop('radio', score, { x, z, hear: 12 });
 world.audio.setListener(x, y, z, yaw); // HRTF stereo; yaw 0 faces Kindling −Z
 world.audio.musicVolume = 0.5;
 world.audio.sfxVolume = 0.8;
+world.audio.voiceVolume = 0.8; // clips (`playClip`)
+world.audio.snapVolumes(); // the volumes set take hold at once, not gliding
 world.audio.muted = false;
 world.audio.warnDropped = true; // one console.warn per drop reason
 world.audio.pauseMusic();
@@ -485,7 +487,7 @@ const fire:SfxPatch = {
 
 **Speech.** `speech(text, voice, seconds?)` builds an Animal Crossing–style babble patch from a spoken line. It plays one `bee` or `boo` per syllable on a pentatonic scale, with sentence intonation, and fits the line to exactly `seconds` when you pass it. Rounded vowels get a "boo" and the rest a "bee", read by ten English spelling rules (silent e, vowel teams, r-colored vowels, …). A `SpeechVoice` sets the `pitch`, `rate` and `range` (how much the intonation moves), and `voiceFor(seed, [lowHz, highHz])` makes a varied one. The `Speaker` component (an `AudioSource`) builds a line in its own voice with `line(text, seconds?)` and plays it at its transform with `say(line)`. Any `voice` fields you leave unset come from `voiceFor(id)`.
 
-**Clips and the microphone.** `AudioSource.playClip(clip)` plays an `AudioClip` (mono samples and their rate, such as a voiced line) once at its transform, posed as a sound effect is (`world.audio.playClip(clip, { x, z })` without a component). `Microphone` records the player: `start()` while a key is held, `stop()` answers what was said as one `AudioClip`. The browser asks the player first, on a secure page only.
+**Clips and the microphone.** `AudioSource.playClip(clip)` plays an `AudioClip` (mono samples and their rate, such as a voiced line) once at its transform, posed as a sound effect is (`world.audio.playClip(clip, { x, z })` without a component), on the voice output: `voiceVolume` sets its loudness apart from the music's and the sound effects'. A volume set glides in over about a tenth of a second, without a click; `snapVolumes()` after setting them makes them take hold at once instead, so a game can cut the others the moment the player speaks and glide them back after. `Microphone` records the player: `start()` while a key is held, `stop()` answers what was said as one `AudioClip`. While it records, `level` is how loud it hears the player (0 to 1), for a meter that shows it listens. It takes the voice as it is said: noise suppression and gain control are off, since they mute parts of words. The browser asks the player first, on a secure page only; `Microphone.isAllowed()` says whether it already let the page, so a game can wait for a long press before asking.
 
 **Position.** Sound effects played at a position use HRTF; music is centered. Volume stays full up to 1 m away, drops steeply, then fades slowly, and is muted beyond `hear`. `falloff` scales both slopes.
 

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
 import type { HudModel } from './hud-model';
-import HudDialog from './HudDialog.vue';
-import InferencePicker from './InferencePicker.vue';
 import MindMenu from './MindMenu.vue';
 import { usePrefs } from './use-prefs';
 
@@ -10,18 +7,13 @@ defineProps<{
 	hud:HudModel;
 }>();
 
-/** Where NPCs think, picked over the game at the init screen's size. */
-const pickerOpen = ref(false);
 const live = usePrefs();
 </script>
 
 <template>
 	<div v-if="live.ai" class="hud-model-name">
-		<MindMenu compact :active="hud.activeModel" @change="pickerOpen = true" />
+		<MindMenu compact :active="hud.activeModel" />
 	</div>
-	<HudDialog :open="pickerOpen" title="Where should NPCs think?" close-label="Done" @close="pickerOpen = false">
-		<InferencePicker @chosen="pickerOpen = false" />
-	</HudDialog>
 </template>
 
 <style scoped>

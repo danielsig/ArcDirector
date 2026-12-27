@@ -19,6 +19,7 @@ import HudSlates from './HudSlates.vue';
 import HudAgent from './HudAgent.vue';
 import HudChat from './HudChat.vue';
 import HudAiLog from './HudAiLog.vue';
+import HudMic from './HudMic.vue';
 import HudSay from './HudSay.vue';
 import HudMenu from './HudMenu.vue';
 import HudQuick from './HudQuick.vue';
@@ -71,6 +72,7 @@ function furniture():Element[] {
 		<HudModelName :hud="hud" />
 		<!-- Before the invitation and the talk, whose buttons Tab reaches from its field. -->
 		<HudSay ref="say" :hud="hud" />
+		<HudMic :hud="hud" />
 		<HudInvitation v-if="hud.sayOpen && hud.starters.length > 0 && !hud.menuOpen" :hud="hud" />
 		<HudScreen v-if="!hud.menuOpen" :hud="hud" :furniture="furniture" />
 		<HudInspect :hud="hud" />

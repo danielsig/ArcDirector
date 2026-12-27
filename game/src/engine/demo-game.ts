@@ -21,6 +21,10 @@ import { ChatWindow } from './ChatWindow';
 
 /** Seconds per step a scrub runs the game to its moment in. */
 const SCRUB_STEP = 1 / 60;
+/** How loud the characters' voices are while the player speaks aloud, so the player is heard over them. */
+const TALKING_VOICES = 0.25;
+/** How loud music, sound effects and babble are while the player speaks aloud. */
+const TALKING_OTHERS = 0.5;
 /** Keys the game uses, so the browser does not also scroll, move focus or open Quick Find. */
 const GAME_KEYS = new Set([
 	'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyF', 'KeyG', 'KeyH', 'KeyX',
@@ -52,6 +56,8 @@ export class DemoGame extends Game<DemoWorld> {
 	public readonly session:Session;
 	private readonly _hud:HudModel;
 	private readonly _scene:Scene;
+	/** Whether the player was talking at the last frame, so the volumes cut only as talking begins. */
+	private _wasTalking = false;
 	/** The tier of this GPU: what `auto` shadows run as, and how many pixels it is asked to fill. */
 	private readonly _autoShadows = autoShadowTier(gpuMemory());
 
@@ -160,10 +166,19 @@ export class DemoGame extends Game<DemoWorld> {
 
 	private syncAudio():void {
 		const sound = prefs();
-		this.world.audio.musicVolume = sound.musicMuted ? 0 : sound.music;
-		// The menu quiets the world, not its music.
-		this.world.audio.sfxVolume = this._hud.menuOpen ? sound.sfx * 0.2 : sound.sfx;
+		// The menu quiets the world, not its music; the player speaking quiets every voice, and the rest less.
+		const menu = this._hud.menuOpen ? 0.2 : 1;
+		const talking = this.session.isTalking && !this._hud.menuOpen;
+		const others = talking ? TALKING_OTHERS : 1;
+		this.world.audio.musicVolume = (sound.musicMuted ? 0 : sound.music) * others;
+		this.world.audio.sfxVolume = sound.sfx * menu * others;
+		this.world.audio.voiceVolume = sound.sfx * menu * (talking ? TALKING_VOICES : 1);
 		this.world.audio.muted = sound.muted;
+		// Down at once as the microphone opens, so the player's first word is heard; back up by gliding.
+		if (talking && !this._wasTalking) {
+			this.world.audio.snapVolumes();
+		}
+		this._wasTalking = talking;
 		const player = this.world.player;
 		if (!player) {
 			return;

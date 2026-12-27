@@ -16,6 +16,7 @@ import { TalkFeature } from './TalkFeature.js';
 import { Approach } from '../world/world-types.js';
 import { EchoHandling, secondsToSay, TalkInstructions, type SpeechUtterance } from './talk.js';
 import { sleep } from '../turn.js';
+import { Language, languageLine } from './language.js';
 
 /** A character listening through `talk`, whose mind never thinks: what it was told, as its mind reads it. */
 function listener(talk:TalkFeature, id:string):{ readonly events:(MindEvent & { text:string })[] } {
@@ -702,22 +703,25 @@ describe('talk instructions', () => {
 	const QUIET = { rethinkingThreshold: 0, skipStrategic: true };
 	/**
 	 * The earshot sense each one reads, the director talking by `instructions`: Ann has no style of its own, Bo talks
-	 * by a stock one, Cy by the game's own text and topics it avoids, and Dee only avoids one.
+	 * by a stock one, Cy by the game's own text and topics it avoids, and Dee only avoids one; minds speak `language`,
+	 * but Eve's speaks every language.
 	 */
-	async function earshot(instructions?:string):Promise<{ [key:string]:string }> {
+	async function earshot(instructions?:string, language?:string):Promise<{ [key:string]:string }> {
 		const director = await new ArcDirector<{ id:string }>()
 			.addFake({ chat: () => ({ content: JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say', 'wait'] })
 			.withWorld({ find: (id) => ({ id }) })
 			.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bo'].filter((o) => o !== id), ...instructions === undefined ? {} : { instructions } })
+			.withMind({ language })
 			.addCharacter('Ann', { mind: QUIET })
 			.addCharacter('Bo', { mind: QUIET, talk: { instructions: TalkInstructions.Quiet } })
 			.addCharacter('Cy', { mind: QUIET, talk: { instructions: 'Hum while you work.', avoid: ['the crown', 'the treasure', 'the quest'] } })
 			.addCharacter('Dee', { mind: QUIET, talk: { avoid: ['the quest'] } })
+			.addCharacter('Eve', { mind: { ...QUIET, language: Language.Multilingual } })
 			.connect();
 		const talk = director.getTalk()!;
-		const sensed = Object.fromEntries(['Ann', 'Bo', 'Cy', 'Dee'].map((id) => [id, String(talk.earshot({ id }, director.character(id)!.mind!))]));
+		const sensed = Object.fromEntries(['Ann', 'Bo', 'Cy', 'Dee', 'Eve'].map((id) => [id, String(talk.earshot({ id }, director.character(id)!.mind!))]));
 		director.dispose();
 		return sensed;
 	}
@@ -735,5 +739,13 @@ describe('talk instructions', () => {
 		assert.equal(sensed.Ann, 'In talking range: Bo. say(to) walks up to them first. Far-off speech is muffled.');
 		assert.equal(sensed.Dee.split('\n').length, 1);
 		assert.equal(sensed.Bo.split('\n')[1], TalkInstructions.Quiet);
+	});
+
+	it('tells each character the language its lines are in, its own mind\'s over the director\'s, and nothing of English', async () => {
+		const spanish = await earshot(TalkInstructions.Quiet, 'Spanish');
+		assert.equal(spanish.Ann.split('\n')[2], languageLine('Spanish'));
+		assert.equal(spanish.Eve.split('\n')[2], languageLine(Language.Multilingual));
+		const english = await earshot(TalkInstructions.Quiet);
+		assert.equal(english.Ann.split('\n').length, 2);
 	});
 });

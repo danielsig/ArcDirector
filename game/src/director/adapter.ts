@@ -1,4 +1,4 @@
-import type { GameObject } from '@arc-director/kindling';
+import { MeshRenderer, type GameObject } from '@arc-director/kindling';
 import { SpeechQueue } from './SpeechQueue';
 import { ThoughtShow } from './ThoughtShow';
 import type { StageView } from './ArenaSim';
@@ -12,11 +12,15 @@ import {
 	type ArcResult,
 	type Character,
 	type Collective,
+	type HttpConfig,
 	type JsonValue,
 	type Mind,
 	type ModelSpec,
 	type RegionSpec,
+	type SpeechUtterance,
+	type VoicedLine,
 } from 'arc-director';
+import { characterModel } from '../render/character-models';
 import { uniq } from 'arc-director/utils';
 import { PlayerPilot } from '../characters/PlayerPilot';
 import { Reading } from '../characters/Reading';
@@ -33,7 +37,9 @@ import type { DemoWorld } from '../engine/demo-world';
 import { mindsOf, type Scene } from '../scenes/scene';
 import type { HudAiLogEntry, HudChatLine } from '../ui/hud-model';
 import type { AiLogRun } from '@arc-director/control';
-import { prefs, setPrefs, type Prefs } from '../prefs';
+import { prefs, setPrefs, type Prefs, type ServerProtocol } from '../prefs';
+import { PLAYER_VOICE, stockVoice, voiceIn } from './speech-voices';
+import { HEARING, serverHearing } from './server-hearing';
 import { aiLogRun, pushLog } from './ai-log-sink';
 import { talkFace, SPEECH_LIFE } from './talk-attend';
 import { drawMap, landSize, type BuiltLand } from './map-view';
@@ -52,7 +58,7 @@ import { getDef } from '../items/defs';
 import { itemID } from '../items/instance';
 import { draughtBehaviors } from '../items/potion';
 import { toolHelp } from '../kit/deposits/deposits';
-import { BROWSER_SPEECH, SKALDIC_LAYA, SPEECH_SERVER, menuLMStudio, menuModels, queuesOrders, showDownload, thinksInBrowser, type SamplingSource } from './inference';
+import { SKALDIC_LAYA, menuCustomServers, menuLMStudio, menuLlama, menuModels, menuSpeech, queuesOrders, showDownload, thinksInBrowser, type SamplingSource } from './inference';
 import { HOSTED, defaultSystemOne } from './hosted';
 import { isRival } from './fight';
 import { weatherSense } from './weather';
@@ -69,28 +75,54 @@ import {
 export type { SceneHooks };
 
 const ARC_RETRY_CAP = 1;
+
+/** How a server the player added joins a director, by the protocol it speaks. */
+const ADD_SERVER:{ readonly [protocol in ServerProtocol]:<T>(director:ArcDirector<T>, config:HttpConfig)=>ArcDirector<T> } = {
+	openai: (director, config) => director.addHttp(config),
+	lmstudio: (director, config) => director.addLMStudio(config),
+	ollama: (director, config) => director.addOllama(config),
+};
 const HUNGRY = 'hungry';
 const FULL = 'full';
 
 /**
- * The menu's models ({@link menuModels}), again on each change, as its roles move between LM Studio and the browser. In
- * the browser, the one model on the GPU answers as many thoughts at once as parallel thinkers allows, and adding it starts
- * its download. Minds are offered queued orders when the model is big enough.
+ * The menu's models ({@link menuModels}) and speech models ({@link menuSpeech}), again on each change, as their roles
+ * move between LM Studio, a llama.cpp server and the browser. In the browser, the one model on the GPU answers as many
+ * thoughts at once as parallel thinkers allows, and adding it starts its download. Minds are offered queued orders when
+ * the model is big enough.
  */
 export function addModels<TEntity>(director:ArcDirector<TEntity>, p:Prefs = prefs(), sampling:SamplingSource = 'menu'):ArcDirector<TEntity> {
 	const models = menuModels(p, sampling);
-	return director.if(thinksInBrowser(p),
+	const speech = menuSpeech(p);
+	const llama = menuLlama(p, sampling);
+	const besideServer = { ...models.local.id === SKALDIC_LAYA.model ? { local: models.local } : {}, ...speech.browser };
+	director.if(thinksInBrowser(p),
 		d => {
 			// A loading bar over the game while it downloads (with Cancel), as well as the picker's.
 			showDownload(p.browserModel, BrowserProvider.shared.download(p.browserModel));
-			d.addWllama({ models: { ...models, ...BROWSER_SPEECH } });
+			d.addWllama({ models: { ...models, ...speech.browser } });
 		},
 		d => d
-			.addProvider(menuLMStudio(p, sampling))
-			.addHttp(SPEECH_SERVER)
-			// Skaldic Laya scores in the browser beside LM Studio.
-			.if(models.local.id === SKALDIC_LAYA.model, (l) => l.addWllama({ models: { local: models.local } }))
-	).withMind({ offerAppendedCommands: queuesOrders(models.main.id) });
+			.if(p.inference === 'lmstudio', (l) => l.addProvider(menuLMStudio(p, sampling)))
+			// Skaldic Laya and the speech models run in the browser beside the server.
+			.if(Object.keys(besideServer).length > 0 || !!d.getWllama(), (l) => l.addWllama({ models: besideServer }))
+	)
+		// The Llama app's server holds the minds' roles while they think on it, and none once they no longer do; it speaks
+		// wherever they think, and hears on an engine of its own ({@link serverHearing}).
+		.if(Object.keys(llama.models ?? {}).length > 0 || !!director.getHttp(llama.name), (d) => d.addHttp(llama))
+		.if(!!speech.hearing || !!director.getSpeechEngine(HEARING), (d) => d.addSpeechEngine(serverHearing(llama.baseURL!, speech.hearing)))
+		.withMind({ offerAppendedCommands: queuesOrders(models.main.id) });
+	// Each server the player added is its own provider, holding the minds' roles while they think on it.
+	for (const { protocol, config } of menuCustomServers(p, sampling)) {
+		if (Object.keys(config.models ?? {}).length > 0 || director.getProvider(config.name!)) {
+			ADD_SERVER[protocol](director, config);
+		}
+	}
+	// The speech models are on disk: they load now, and their tabs in the menu show it.
+	for (const { id } of Object.values(speech.browser)) {
+		showDownload(id!, BrowserProvider.speechEngine(id!).download(id!));
+	}
+	return director;
 }
 
 /**
@@ -180,7 +212,7 @@ export class GameHost {
 			return { ...result, reason: result.reason && showNamingText(result.reason) };
 		};
 		this.chat = chat;
-		this.speech = new SpeechQueue(world);
+		this.speech = new SpeechQueue(world, () => !!this.arc?.models.canSpeak());
 		this.thoughts = new ThoughtShow(world, () => this.hooks.goals?.(this), (id) => this.arc?.collective(id)?.characters, (id) => !!this.arc?.gamemaster(id));
 		this.log = log;
 		this.scene = scene;
@@ -252,17 +284,16 @@ export class GameHost {
 				// A routine's street cry said again to the same ears is left unsaid without failing, so its loop goes on.
 				echoes: (speakerID) => (this.arc?.character(speakerID)?.isOnRoutine ? EchoHandling.Skip : EchoHandling.Repair),
 			})
-			// A line the player speaks is addressed as a typed one is, and heard as English, the demo's one language.
+			// A line the player speaks is addressed as a typed one is, and heard in the language the menu picked (the minds').
 			.withSTT({
-				language: 'en',
 				transcribed: (line) => {
 					const { text, to } = addressedLine(this, line.speakerID, line.text);
 					markRequest(this, to);
 					return { ...line, text, ...to === undefined ? {} : { to } };
 				},
 			})
-			// Characters in hearing of the player's body speak in their own voices while the menu says so; the rest babble.
-			.withTTS({ voice: (line, own) => (prefs().voices === 'spoken' && !!this.world.player && inTalkRange(this.world, idOf(this.world.player), line.speakerID) ? own : undefined) })
+			// A group says a dozen lines at once, and each waits its turn to be heard anyway: every one gets its voice.
+			.withTTS({ voice: (line, voiced) => this.voiceOf(line, voiced), maxPending: 24 })
 			.withEmotes(emoteHost(this))
 			// Whoever waits by a free seat sits on it.
 			.addFeature(new SitDownFeature(this))
@@ -287,7 +318,7 @@ export class GameHost {
 
 	/** Run on `director`, its scene's verbs registered: the player joins, for `enactPlayer`. No mind: its verbs reach no prompt, so it has the same in every scene, however few its minds are given. */
 	public bind(director:ArcDirector<GameObject>):void {
-		this.arc = director.addCharacter('Player', { tags: this.scene.player?.tags ?? [], kit: playerKit(director) });
+		this.arc = director.addCharacter('Player', { tags: this.scene.player?.tags ?? [], kit: playerKit(director), speechVoice: PLAYER_VOICE });
 		// A button the player pressed whose block fails once it runs: they are told why, as for a press refused at once.
 		director.getControls()?.onBlockFailed(({ who, result }) => {
 			if (this.world.player && who === idOf(this.world.player)) {
@@ -440,6 +471,26 @@ export class GameHost {
 	private rivals(aID:string, bID:string):boolean {
 		const [a, b] = [aID, bID].map((id) => findObject(this.world, id));
 		return !!a && !!b && isRival(this, a, b);
+	}
+
+	/**
+	 * The voice `line` is said in: the player and characters in hearing of the player's body speak while the menu says so,
+	 * in their own voice or else a stock one for their model, as one of the language's; the rest, and beasts, babble. A
+	 * line said into the microphone is never said again.
+	 */
+	private voiceOf(line:SpeechUtterance, voiced:VoicedLine):VoicedLine | undefined {
+		if (prefs().voices !== 'spoken' || line.isSpoken || !this.hearsPlayer(line.speakerID)) {
+			return undefined;
+		}
+		const model = characterModel(findObject(this.world, line.speakerID)?.getComponent(MeshRenderer)?.meshID ?? '');
+		const voice = voiced.voice ?? (model && !model.beast ? stockVoice(line.speakerID, !!model.feminine) : undefined);
+		return voice === undefined ? undefined : { ...voiced, voice: voiceIn(voice, prefs().language) };
+	}
+
+	/** Whether the player hears `speakerID` speak: their own lines, and those in talking range of the player's body. */
+	private hearsPlayer(speakerID:string):boolean {
+		const player = this.world.player;
+		return !!player && (speakerID === idOf(player) || inTalkRange(this.world, idOf(player), speakerID));
 	}
 
 	private mayHear(speakerID:string, listenerID:string):boolean {

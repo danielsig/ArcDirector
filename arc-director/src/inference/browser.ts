@@ -2,7 +2,7 @@ import { HttpProvider, type ModelSettings } from './http.js';
 import { ModelDownload, type DownloadProgress } from './download.js';
 import { ggufMetadata } from './gguf.js';
 import { contextPerSlot } from './load-config.js';
-import type { ChatRequest, ChatResponse, InferenceProvider, LoadedAs, SpeakRequest, TranscribeRequest } from './provider.js';
+import type { ChatRequest, ChatResponse, InferenceProvider, LoadedAs, SpeakRequest, TranscribeRequest, Transcript } from './provider.js';
 import { fromWav, toWav, type SpeechAudio } from './speech-audio.js';
 import { JevSystemOne } from './system-one.js';
 import { showLoadingBar, type LoadingBarOptions } from './loading-bar.js';
@@ -74,8 +74,8 @@ export type WllamaEngine = {
 	loadModelFromUrl(source:string | { url:string; mmprojUrl:string }, params:LoadParams & { progressCallback?:(p:{ loaded:number; total:number })=>void; signal?:AbortSignal }):Promise<void>;
 	createChatCompletion(params:{ [key:string]:unknown }):Promise<unknown>;
 	createSystemOne(params:{ [key:string]:unknown }):Promise<unknown>;
-	createTranscription(params:{ file:ArrayBuffer; language?:string; abortSignal?:AbortSignal }):Promise<{ text:string }>;
-	createSpeech(params:{ input:string; voice?:string; lang?:string; speed?:number; response_format:'wav'; abortSignal?:AbortSignal }):Promise<{ audio:ArrayBuffer }>;
+	createTranscription(params:{ file:ArrayBuffer; language?:string; prompt?:string; abortSignal?:AbortSignal; [field:string]:unknown }):Promise<{ text:string }>;
+	createSpeech(params:{ input:string; voice?:string; lang?:string; speed?:number; response_format:'wav'; abortSignal?:AbortSignal; [field:string]:unknown }):Promise<{ audio:ArrayBuffer }>;
 	getModelMetadata():{ meta:{ [key:string]:string } };
 	getLoadedContextInfo():{ has_chat:boolean };
 	exit():Promise<void>;
@@ -320,17 +320,17 @@ export class BrowserProvider implements InferenceProvider {
 		}
 	}
 
-	/** What was said in `req.audio`, by `req.model` loaded first with its projector. */
-	public async transcribe(req:TranscribeRequest):Promise<string> {
+	/** What was said in `req.audio`, by `req.model` loaded first with its projector: its vocabulary as the `prompt`, `extra` last. */
+	public async transcribe(req:TranscribeRequest):Promise<Transcript> {
 		const wllama = await this.load(req.model);
-		const { text } = await wllama.createTranscription({ file: toWav(req.audio), language: req.language, abortSignal: req.signal });
-		return text.trim();
+		const { text } = await wllama.createTranscription({ file: toWav(req.audio), language: req.language, prompt: req.vocabulary?.join(', ') || undefined, abortSignal: req.signal, ...req.extra });
+		return { text: text.trim() };
 	}
 
-	/** `req.text` said aloud by `req.model`, loaded first with its projector. */
+	/** `req.text` said aloud by `req.model`, loaded first with its projector, `extra` last (`speaker_ref`); `instructions` are not taken. */
 	public async speak(req:SpeakRequest):Promise<SpeechAudio> {
 		const wllama = await this.load(req.model);
-		const { audio } = await wllama.createSpeech({ input: req.text, voice: req.voice, lang: req.language, speed: req.speed, response_format: 'wav', abortSignal: req.signal });
+		const { audio } = await wllama.createSpeech({ input: req.text, voice: req.voice, lang: req.language, speed: req.speed, response_format: 'wav', abortSignal: req.signal, ...req.extra });
 		return fromWav(audio);
 	}
 
