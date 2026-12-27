@@ -10,6 +10,9 @@ import type { Mind, MindSettings } from '../mind/mind.js';
 import { defined } from '../utils/collections.js';
 import { ThoughtReason } from '../think/scheduler.js';
 
+/** The priority of the goal `think_for_yourself` gives: above any the game gives. */
+const GOAL_PRIORITY = 100;
+
 /** What `withOwnMind`'s `when` is asked, as `by` starts `verb` on `character`, one of a collective's characters. */
 export interface OwnMindCase<TEntity = unknown> {
 	by:ArcRunner<TEntity>;
@@ -93,14 +96,15 @@ export class OwnMindFeature<TEntity = unknown> extends Feature<TEntity> {
 		const own = this.director.characters().filter((character) => character.collective && character.thinksForItself);
 		// Its reply to whoever named it may wait for a model slot: it stays for that.
 		const thinking = (id:string):boolean => this.director.queue.isThinking(id) || internalsOf(this.director).thoughtDue(id, ThoughtReason.Rethink);
-		const named = new Map(own.map((character) => [character.id, this._steps.has(character.id) ? now : this._named.get(character.id) ?? now]));
+		const named = new Map(this._named);
 		this._named.clear();
 		for (const character of own) {
-			if (now - named.get(character.id)! >= this._options.quiet && !thinking(character.id)) {
+			const at = this._steps.has(character.id) ? now : named.get(character.id) ?? now;
+			if (now - at >= this._options.quiet && !thinking(character.id)) {
 				internalsOf(this.director).runners.takeOwnMind(character);
 			}
 			else {
-				this._named.set(character.id, named.get(character.id)!);
+				this._named.set(character.id, at);
 			}
 		}
 	}
@@ -155,9 +159,6 @@ export class OwnMindFeature<TEntity = unknown> extends Feature<TEntity> {
 		this._named.set(character.id, this.director.time);
 	}
 }
-
-/** The priority of the goal `think_for_yourself` gives: above any the game gives. */
-const GOAL_PRIORITY = 100;
 
 declare module '../director/ArcDirector.js' {
 	interface ArcDirector<TEntity> {

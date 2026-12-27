@@ -21,7 +21,7 @@ import type { Look } from './SightFeature.js';
 import type { Vec } from '../world/world-types.js';
 import type { Made } from '../world/worldbuilding-types.js';
 import { distance } from '../world/vec.js';
-import { defined, getOrAdd, groupBy, sortBy, uniq, uniqBy } from '../utils/collections.js';
+import { defined, getOrAdd, groupBy, partition, sortBy, uniq, uniqBy } from '../utils/collections.js';
 
 /**
  * A thing or a character that takes in what is said where it stands and gives it out where the other relays on its feed
@@ -210,13 +210,11 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	private written(id:string, spec:RelaySpec | undefined):Made {
 		const before = this._relays.get(id);
 		const put = (to:RelaySpec | undefined):void => {
+			this.remove(id);
+			this._written.delete(id);
 			if (to) {
 				this.add(id, to);
 				this._written.add(id);
-			}
-			else {
-				this.remove(id);
-				this._written.delete(id);
 			}
 		};
 		put(spec);
@@ -245,10 +243,9 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 		return [...this._relays.values()].some((spec) => spec.shows !== undefined);
 	}
 
-	/** How character `toID` makes out what `fromID` says to it now over the relays, by the clearest way: its `words`, `muffled`, or not at all. */
-	public carries(fromID:string, toID:string):'words' | 'muffled' | undefined {
-		const route = this.routes(this.intake(fromID, [toID])).get(toID);
-		return route === undefined ? undefined : route.clarity >= 1 ? 'words' : 'muffled';
+	/** Whether character `toID` makes out the words `fromID` says to it now over the relays, by the clearest way. */
+	public makesOutOver(fromID:string, toID:string):boolean {
+		return (this.routes(this.intake(fromID, [toID])).get(toID)?.clarity ?? 0) >= 1;
 	}
 
 	/** What relay `id` kept of what it took in (`keeps`), as it stands; none before it took anything in. */
@@ -496,7 +493,7 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 			this.record(id, { kind: CueKind.Said, who: line.speakerID, ...to.length > 0 ? { to } : {}, text: line.said, ...taken < 1 ? { isMuffled: true } : {} });
 		}
 		const hearers = [...this.routes(intake)].filter(([id]) => id !== line.speakerID);
-		const [due, later] = [hearers.filter(([, route]) => route.delay <= 0), hearers.filter(([, route]) => route.delay > 0)];
+		const [due, later] = partition(hearers, ([, route]) => route.delay <= 0);
 		for (const [delay, group] of groupBy(later, ([, route]) => route.delay)) {
 			const at = line.timestamp + delay;
 			this._lagging.push({ at, line, hearers: group.map(([id, route]) => this.hearer(id, route)), utterance });
@@ -520,7 +517,7 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	private hearer(listenerID:string, { via, clarity }:Route):RelayHearer {
-		return { listenerID, via, over: namedText(this.told(via)), clear: clarity >= 1 };
+		return { listenerID, via, over: namedText(this.told(via)), isClear: clarity >= 1 };
 	}
 
 	/** How what comes over relay `id` is told. */
@@ -579,7 +576,7 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** See {@link RelaysFields.relaysOf}. */
-	private relaysOf(speakerID:string):{ via:string; ids:string[]; takesIn:boolean; isPushToTalk:boolean }[] {
+	private relaysOf(speakerID:string):ReturnType<RelaysFields<TEntity>['relaysOf']> {
 		const heard = [...this._heard.get(speakerID) ?? []];
 		return [...this._relays].flatMap(([via, spec]) => {
 			const ids = heard.filter(([, relay]) => relay === via).map(([id]) => id);

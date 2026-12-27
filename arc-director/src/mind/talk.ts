@@ -215,7 +215,7 @@ export interface RelayHearer {
 	listenerID:string;
 	via:string;
 	over:TextWithIDs;
-	clear:boolean;
+	isClear:boolean;
 }
 
 export function addressees(to?:SayTo):string[] {

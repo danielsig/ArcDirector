@@ -99,7 +99,7 @@ export function stablePrefix(
 		'The role is default work, not a cage. Harm, theft, and threats outrank it now — act.',
 	];
 	if (opts.includeWatches) {
-		lines.push(watchCheatSheet(opts.watchesWritable === true, opts.canObserve === true, verbs.has('go_to'), opts.canReadOwners === true, opts.canReadHeard === true && verbs.has('say'), opts.canReadScreens === true));
+		lines.push(watchCheatSheet({ edit: opts.watchesWritable === true, observe: opts.canObserve === true, goTo: verbs.has('go_to'), owners: opts.canReadOwners === true, heard: opts.canReadHeard === true && verbs.has('say'), screens: opts.canReadScreens === true }));
 	}
 	if (opts.canRecallKnowledge) {
 		lines.push(knowledgeHint(verbs, opts.canObserve === true));
@@ -195,11 +195,19 @@ function compactArcInstructions(verbs:VerbRegistry, opts:StablePrefixOpts):strin
 }
 
 /**
- * `edit` names the standing-watch verbs. `observe` names the tool, only when it is offered. `goTo` names that verb in the
- * crowd example. `owners`: the ownership functions, only where its world says who owns what. `say`: what was just heard.
- * `screens`: what a screen shows.
+ * What the watch cheat sheet names, each only where it is so: the standing-watch verbs (`edit`), the observe tool, `go_to` in
+ * the crowd example, the ownership functions (its world says who owns what), what was just heard, what a screen shows.
  */
-function watchCheatSheet(edit:boolean, observe:boolean, goTo = false, owners = false, say = false, screens = false):string {
+interface WatchSheetParts {
+	edit:boolean;
+	observe:boolean;
+	goTo:boolean;
+	owners:boolean;
+	heard:boolean;
+	screens:boolean;
+}
+
+function watchCheatSheet({ edit, observe, goTo, owners, heard, screens }:WatchSheetParts):string {
 	return [
 		'Watches are Arc expressions. Bindings: me, others, items, units (your roster, not others), landmarks, events, prev (when you last thought: prev.me, prev.secondsAgo, prev.verbs).',
 		edit && 'Standing: watch(name, expr) / unwatch(name).',
@@ -207,7 +215,7 @@ function watchCheatSheet(edit:boolean, observe:boolean, goTo = false, owners = f
 		WATCH_RELATIONS,
 		owners && 'Ownership: owner(ThingA), me owns ThingB.',
 		goTo && 'Crowd: doing(u, "go_to").',
-		say && 'Heard just now: heard(PersonA, "word").',
+		heard && 'Heard just now: heard(PersonA, "word").',
 		screens && 'On a screen: others.shown(ThingA).',
 	].filter(Boolean).join(' ');
 }

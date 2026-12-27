@@ -12,7 +12,8 @@ import type { ExprVal, NativeFn } from '../expr/expr-types.js';
 import type { KitSource, PersonaGoal } from '../character/character-types.js';
 import type { JsonValue } from '../json.js';
 import type { SeenObject } from '../perception/perception-types.js';
-import { writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
+import { showNamingText, writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
+import { compact } from '../utils/collections.js';
 import type { Deal } from '../world/deal.js';
 import type { Transfer } from '../world/world-types.js';
 import type { Offer } from '../world/offers.js';
@@ -98,6 +99,11 @@ export interface Change {
 	 * a space (`wolf_hp Gamemaster` for `wolf_hp Gamemaster Mira`), so a save need not keep those.
 	 */
 	sets?:string;
+}
+
+/** How `turn` was said in every one of `features`' words ({@link Feature.manner}), in order, each name as `name` calls it: `shouts angrily`; empty said plainly. */
+export function mannerText<TEntity>(features:readonly Feature<TEntity>[], turn:Manner, name?:NameOf):string {
+	return compact(features.map((feature) => feature.manner(turn))).map((words) => showNamingText(words, name)).filter(Boolean).join(' ');
 }
 
 /**

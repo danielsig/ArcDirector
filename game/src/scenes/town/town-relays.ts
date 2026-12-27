@@ -25,7 +25,7 @@ function holderOf(host:GameHost, director:ArcDirector<GameObject>, item:string):
 
 /**
  * The watch's pair of echo charms, a handset each on the feed `watch`: whoever holds one says into it what the other's
- * holder hears, wherever they stand. A line the hero played hears over one shows on the screen's message line. And the
+ * holder hears, wherever they stand. A line the player's character hears over one shows on the message line. And the
  * raven on the bridge, an eye on the feed `bridge`, which the reeve's scrying bowl shows whoever holds it and those beside them.
  */
 export function addTownRelays(host:GameHost, director:ArcDirector<GameObject>):ArcDirector<GameObject> {

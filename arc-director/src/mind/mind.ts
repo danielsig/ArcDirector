@@ -17,7 +17,7 @@ import { mergeTags, restsOnFact, type RestsOn } from '../memory/store.js';
 import type { ArcFormat, ConversationTurn, FollowUpOptions, HeldEvent, HeldEventJSON, LookupRound, MindEvent, Saved, Sense, StepFailure, ThoughtEvent, ToolSpec } from './mind-types.js';
 import { ShownAnswer } from './ShownAnswer.js';
 import { DEFAULT_YOU_SYMBOL } from './map.js';
-import type { Feature, PromptPart } from '../director/Feature.js';
+import { mannerText, type Feature, type PromptPart } from '../director/Feature.js';
 import { jsonToolCall, toolFirstArgs, writtenToolCalls } from './tool-text.js';
 import { sensesBlocks, arcRepairHint, BESIDE_VERBS, LOOKUP_FACTS_ASK, NAMES_OVER_NUMBERS, LOOKUP_FACTS_FORMAT, lookupFactsLine, failedPart, failedStepHint, faultLine, followUpHead, followUpTurn, FOLLOW_UP_SUMMARY_ASK, beforeNowLine, LAST_RESULT_HEAD, heardMidThoughtHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, RunState, spanText, thinkOnHint, reasoningCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, reasoningLine, volatileBlock, type PromptStyle, type ReasoningInstructions } from './prompt.js';
 import type { SightClause } from '../perception/perception-types.js';
@@ -668,7 +668,7 @@ export class Mind<TEntity = unknown> {
 		this.settings = { ...settings };
 		this.memory = new MindMemory(this, { events: () => this._pendingEvents, isSelf: (id) => this.isSelf(id), ownKnowers: () => this.ownKnowers(), group: () => this.group(), controls: (id) => this.controls(id), embed: () => this._deps.embed, vectors: () => this._deps.vectors?.() ?? new Map(), moodOf: (id) => this._deps.moodOf?.(id), stir: (id, levels) => this._deps.stir?.(id, levels),
 			hasFallen: (id) => this._deps.hasFallen?.(id) ?? false,
-			manner: (turn) => compact((this._deps.features ?? []).map((feature) => feature.manner(turn))).map((words) => showNamingText(words, (id) => this.nameOf(id))).filter(Boolean).join(' ') });
+			manner: (turn) => mannerText(this._deps.features ?? [], turn, (id) => this.nameOf(id)) });
 		hand(this, {
 			attach: (owner, deps) => {
 				this._owner = owner;

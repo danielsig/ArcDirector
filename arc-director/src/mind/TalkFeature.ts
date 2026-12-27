@@ -4,7 +4,7 @@ import { argBase, groupTargets } from '../arc/stock-verbs.js';
 import { sayToOf, type ArcRunner } from '../character/arc-runner.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { callEach } from '../director/director-types.js';
-import { Feature, type FeatureFields, type FeatureTick, type WatchKernels } from '../director/Feature.js';
+import { Feature, mannerText, type FeatureFields, type FeatureTick, type WatchKernels } from '../director/Feature.js';
 import { textOf } from '../expr/eval.js';
 import type { ExprVal } from '../expr/expr-types.js';
 import type { Feeling } from '../character/feeling.js';
@@ -247,7 +247,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	 */
 	private mannerOf({ as, feeling }:Manner):string | undefined {
 		const how = defined({ as, feeling });
-		return compact((this.attached ? internalsOf(this.director).features : [this]).map((feature) => feature.manner(how))).map((words) => showNamingText(words)).filter(Boolean).join(' ') || undefined;
+		return mannerText(this.attached ? internalsOf(this.director).features : [this], how) || undefined;
 	}
 
 	/** A line said in a tone, said so: `Wolf (growls, to you): …`. */
@@ -704,7 +704,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * `onHeard` for character `id`, if the library knows it: `utterance` as it made it out, in its names, `line` (what
 	 * was `spoken`, by id) told as it heard it, clearly or not, as its mind is told; `over` a relay, how it came.
 	 */
-	private tellHeard(id:string, { heardBy, ...said }:Omit<SpeechUtterance, 'heardBy'> & Partial<Pick<SpeechUtterance, 'heardBy'>>, line:TextWithIDs, spoken:string, clear:boolean, over?:TextWithIDs):void {
+	private tellHeard(id:string, { heardBy, ...said }:SpeechUtterance, line:TextWithIDs, spoken:string, clear:boolean, over?:TextWithIDs):void {
 		const runner = this.attached ? this.director.character(id) : this._listeners.get(id);
 		if (!runner) {
 			return;
@@ -845,7 +845,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		const skipsMind = (listener:ArcRunner<TEntity>, clear:boolean):boolean => line.heardBy.some((id) => this.listenerFor(id) === listener && skips(id, clear));
 		const clearly:string[] = [];
 		const reached = new Set<ArcRunner<TEntity>>();
-		for (const { listenerID: id, via, clear, over } of sortBy(hearers, (hearer) => Number(hearer.clear), 'desc')) {
+		for (const { listenerID: id, via, isClear: clear, over } of sortBy(hearers, (hearer) => Number(hearer.isClear), 'desc')) {
 			if (id === speakerID || skips(id, clear)) {
 				continue;
 			}
@@ -870,7 +870,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 			}
 			const heard = this.saidTo(listener, said, book);
 			const text = heardLine(voiceOf(speakerID), heard, addressed, targets, clear, mentioned, this.mannerOf(how), over);
-			const knownBy = hearers.filter((other) => other.clear === clear && this.listenerFor(other.listenerID) === listener && !skips(other.listenerID, clear)).map((other) => other.listenerID);
+			const knownBy = hearers.filter((other) => other.isClear === clear && this.listenerFor(other.listenerID) === listener && !skips(other.listenerID, clear)).map((other) => other.listenerID);
 			const tells = this.place(speakerID, [id], () => clear, introduced);
 			this.hear(listener, knownBy, speakerID, targets, text, this.wakes(listener, meant, targets, clear, timestamp), timestamp, clear ? { speakerID, to: targets, text: heard, ...how, via } : undefined, meant ? undefined : this.overheardKey(listener, limit));
 			tells.forEach((tell) => tell());

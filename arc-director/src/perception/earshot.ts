@@ -4,7 +4,7 @@ import { SightFeature } from './SightFeature.js';
 
 /** Whether character `toID` makes out what `fromID` says, as they stand now: where they stand ({@link makesOutHere}), or over a relay (`addRelays`). */
 export function makesOut<TEntity>(director:ArcDirector<TEntity>, fromID:string, toID:string):boolean {
-	return director.getRelays()?.carries(fromID, toID) === 'words' || makesOutHere(director, fromID, toID);
+	return !!director.getRelays()?.makesOutOver(fromID, toID) || makesOutHere(director, fromID, toID);
 }
 
 /**

@@ -180,14 +180,14 @@ describe('RelaysFeature', () => {
 		const world:HostWorld<string> = { ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] }) } };
 		const relays = new ArcDirector<string>().withWorld(world).withHearing({}).withTalk({ inRange: () => false, others: () => Object.keys(points) })
 			.addRelays({ Mic: { feed: 'f', hears: 8 }, Horn: { feed: 'f', plays: 16 } }).getRelays()!;
-		assert.equal(relays.carries('Wynne', 'Kell'), 'words');
+		assert.equal(relays.makesOutOver('Wynne', 'Kell'), true);
 		points.Wynne = [6, 0];
-		assert.equal(relays.carries('Wynne', 'Kell'), 'muffled', 'past about half the mic\'s reach');
+		assert.equal(relays.makesOutOver('Wynne', 'Kell'), false, 'past about half the mic\'s reach');
 		points.Wynne = [3, 0];
 		points.Kell = [112, 0];
-		assert.equal(relays.carries('Wynne', 'Kell'), 'muffled', 'past about half the far relay\'s');
+		assert.equal(relays.makesOutOver('Wynne', 'Kell'), false, 'past about half the far relay\'s');
 		points.Wynne = [9, 0];
-		assert.equal(relays.carries('Wynne', 'Kell'), undefined, 'out of the mic\'s reach');
+		assert.equal(relays.makesOutOver('Wynne', 'Kell'), false, 'out of the mic\'s reach');
 	});
 
 	it('plays a line as loud as its mic took it in times the far relay\'s amp', () => {
@@ -196,12 +196,12 @@ describe('RelaysFeature', () => {
 		const carries = (wynne:number, amp?:number) => {
 			points.Wynne = [wynne, 0];
 			return new ArcDirector<string>().withWorld(world).withHearing({}).withTalk({ inRange: () => false, others: () => Object.keys(points) })
-				.addRelays({ Mic: { feed: 'f', hears: 8 }, Horn: { feed: 'f', plays: 16, amp } }).getRelays()!.carries('Wynne', 'Kell');
+				.addRelays({ Mic: { feed: 'f', hears: 8 }, Horn: { feed: 'f', plays: 16, amp } }).getRelays()!.makesOutOver('Wynne', 'Kell');
 		};
-		assert.deepEqual([carries(3), carries(6)], ['words', 'muffled']);
-		assert.deepEqual([carries(3, 1), carries(6, 1)], ['words', 'muffled'], 'the default');
-		assert.equal(carries(6, 2), 'words', 'a faint line made clear');
-		assert.equal(carries(3, 0.5), 'muffled', 'a clear line made faint');
+		assert.deepEqual([carries(3), carries(6)], [true, false]);
+		assert.deepEqual([carries(3, 1), carries(6, 1)], [true, false], 'the default');
+		assert.equal(carries(6, 2), true, 'a faint line made clear');
+		assert.equal(carries(3, 0.5), false, 'a clear line made faint');
 	});
 
 	it('plays a sound heard near a relay\'s mic at the other relays on its feed, as a sound there, never back over its own feed nor past hops', () => {
@@ -390,11 +390,11 @@ describe('RelaysFeature', () => {
 		const { director, run, relays } = await built();
 		assert.equal(await run('relay(DoorA, hall, hears=3, plays=3)'), 'ok');
 		assert.equal(await run('relay(DoorB, hall, hears=3, plays=3)'), 'ok');
-		assert.equal(relays.carries('Bram', 'Kell'), 'words');
+		assert.equal(relays.makesOutOver('Bram', 'Kell'), true);
 		assert.equal(await run('relay(Charm1, hall)'), 'Charm1 is a relay the game keeps');
 		const saved = JSON.parse(JSON.stringify(director.toJSON()));
 		director.values.declare('DoorB', 'on', { type: 'switch', start: false });
-		assert.equal(relays.carries('Bram', 'Kell'), undefined, 'a control named on cuts it');
+		assert.equal(relays.makesOutOver('Bram', 'Kell'), false, 'a control named on cuts it');
 		assert.equal(await run('unrelay(DoorA)'), 'ok');
 		assert.equal(relays.getRelay('DoorA'), undefined);
 		assert.equal(await run('unrelay(DoorA)'), 'no relay DoorA');
@@ -406,7 +406,7 @@ describe('RelaysFeature', () => {
 		director.dispose();
 		const again = await built();
 		again.director.load(saved);
-		assert.equal(again.relays.carries('Bram', 'Kell'), 'words');
+		assert.equal(again.relays.makesOutOver('Bram', 'Kell'), true);
 		again.director.dispose();
 	});
 });
