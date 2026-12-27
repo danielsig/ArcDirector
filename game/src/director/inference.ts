@@ -199,9 +199,13 @@ function serverRoles(p:Prefs, sampling:SamplingSource):{ [role:string]:ModelSpec
 	return local.id === SKALDIC_LAYA.model ? chat : { ...chat, local };
 }
 
-/** Each server the player added, for the provider its protocol takes: running the menu's models while NPCs think on it, and none otherwise. */
+/**
+ * Each server the player added, for the provider its protocol takes: running the menu's models while NPCs think on it,
+ * and the speech models the menu runs on it ({@link menuSpeech}), through OpenAI's speech and transcription routes.
+ */
 export function menuCustomServers(p:Prefs, sampling:SamplingSource = 'menu'):{ protocol:ServerProtocol; config:HttpConfig }[] {
-	return p.customServers.map((s) => ({ protocol: s.protocol, config: { name: s.id, baseURL: `${s.url}/v1`, models: p.inference === s.id ? serverRoles(p, sampling) : {} } }));
+	const speech = menuSpeech(p).servers;
+	return p.customServers.map((s) => ({ protocol: s.protocol, config: { name: s.id, baseURL: `${s.url}/v1`, models: { ...p.inference === s.id ? serverRoles(p, sampling) : {}, ...speech[s.id] } } }));
 }
 
 /**
@@ -209,7 +213,7 @@ export function menuCustomServers(p:Prefs, sampling:SamplingSource = 'menu'):{ p
  * it ({@link menuSpeech}).
  */
 export function menuLlama(p:Prefs, sampling:SamplingSource = 'menu'):HttpConfig {
-	return { name: 'llama', baseURL: `${LLAMA_ROOT}/v1`, fetch: llamaFetch, models: { ...p.inference === 'llama' ? serverRoles(p, sampling) : {}, ...menuSpeech(p).server } };
+	return { name: 'llama', baseURL: `${LLAMA_ROOT}/v1`, fetch: llamaFetch, models: { ...p.inference === 'llama' ? serverRoles(p, sampling) : {}, ...menuSpeech(p).servers.llama } };
 }
 
 /**
@@ -305,9 +309,18 @@ export function addCustomServer(server:Omit<CustomServer, 'id'>):void {
 	void askCustomServer(id);
 }
 
-/** Removes server `id` the player added; NPCs thinking on it go back to LM Studio. */
+/** Removes server `id` the player added; what ran on it is unpicked ({@link unpickServer}). */
 export function removeCustomServer(id:CustomServerID):void {
-	setPrefs({ customServers: prefs().customServers.filter((s) => s.id !== id), ...prefs().inference === id ? { inference: 'lmstudio', model: '' } : {} });
+	setPrefs({ customServers: prefs().customServers.filter((s) => s.id !== id), ...unpickServer(prefs(), id) });
+}
+
+/** The prefs of `p` that pick server `id`, put back: NPCs thinking on it go back to LM Studio, and speech to where it can run. */
+function unpickServer(p:Prefs, id:CustomServerID):Partial<Prefs> {
+	return {
+		...p.inference === id ? { inference: 'lmstudio', model: '' } : {},
+		...p.hears === id ? { hears: 'auto', hearsModel: '' } : {},
+		...p.speaks === id ? { speaks: 'auto', speaksModel: '' } : {},
+	};
 }
 
 /** Each server in `list` in {@link MODEL_SERVERS}, named as the player named it, else by its address. */
@@ -323,7 +336,16 @@ function syncCustomServers(list:readonly CustomServer[]):void {
 async function askCustomServer(id:CustomServerID):Promise<void> {
 	const entry = prefs().customServers.find((s) => s.id === id);
 	if (entry) {
-		await listServer(MODEL_SERVERS[id], entry.url);
+		await listingSpeech(() => listServer(MODEL_SERVERS[id], entry.url));
+	}
+}
+
+/** Runs `list`, a server asked for its models, and tells {@link watchSpeech} when that changed where speech can run. */
+async function listingSpeech(list:()=>Promise<void>):Promise<void> {
+	const before = JSON.stringify(menuSpeech(prefs()));
+	await list();
+	if (JSON.stringify(menuSpeech(prefs())) !== before) {
+		speechChanged();
 	}
 }
 
@@ -378,15 +400,13 @@ export async function askLlamaServer():Promise<void> {
 	if (llamaServer.listing) {
 		return;
 	}
-	const before = speechOnLlama();
-	await listServer(llamaServer, LLAMA_ROOT);
-	for (const { model } of LLAMA_MODELS) {
-		const state = inferenceSetup.models[model];
-		state.cached = state.loaded = llamaHas(model);
-	}
-	if (speechOnLlama() !== before) {
-		speechChanged();
-	}
+	await listingSpeech(async () => {
+		await listServer(llamaServer, LLAMA_ROOT);
+		for (const { model } of LLAMA_MODELS) {
+			const state = inferenceSetup.models[model];
+			state.cached = state.loaded = llamaHas(model);
+		}
+	});
 }
 
 /** `fetch` for the Llama app's server: an answer that a model failed to load has its models asked again, so the picker shows it at once. */
@@ -401,11 +421,6 @@ export const llamaFetch:typeof fetch = async (input, init) => {
 	}
 	return res;
 };
-
-/** Which of the menu's speech models the Llama app's server has, as one word. */
-function speechOnLlama():string {
-	return SPEECH_ROWS.map(([, row]) => isOnLlama(prefs(), row)).join();
-}
 
 /** Whether the Llama app's server answers and lists `row`'s model as `choice` names it. */
 function isOnLlama(choice:Pick<Prefs, SpeechJobRow['modelPref']>, row:SpeechJobRow):boolean {
@@ -562,14 +577,13 @@ if (asksLlamaServer(prefs())) {
 	void askLlamaServer();
 }
 syncCustomServers(prefs().customServers);
-const pickedServer = prefs().inference;
-if (isCustomServerID(pickedServer)) {
-	// A server removed while another page had it picked is no longer one NPCs can think on.
-	if (prefs().customServers.some((server) => server.id === pickedServer)) {
-		void askServer(pickedServer);
+for (const picked of new Set([prefs().inference, prefs().hears, prefs().speaks].filter(isCustomServerID))) {
+	// A server removed while another page had it picked is no longer one to run models on.
+	if (prefs().customServers.some((server) => server.id === picked)) {
+		void askServer(picked);
 	}
 	else {
-		setPrefs({ inference: 'lmstudio', model: '' });
+		setPrefs(unpickServer(prefs(), picked));
 	}
 }
 
@@ -579,7 +593,7 @@ if (isCustomServerID(pickedServer)) {
  * run on it.
  */
 export function asksLlamaServer(choice:Pick<Prefs, 'inference' | SpeechJob>):boolean {
-	return LLAMA_ROOT.startsWith('/') || choice.inference === 'llama' || SPEECH_ROWS.some(([job]) => choice[job] === 'auto' || choice[job] === 'server');
+	return LLAMA_ROOT.startsWith('/') || choice.inference === 'llama' || SPEECH_ROWS.some(([job]) => choice[job] === 'auto' || choice[job] === 'llama');
 }
 
 /**
@@ -733,6 +747,11 @@ async function useBrowserModel(model:string):Promise<boolean> {
 
 /** Readies `model`, downloaded into the Llama app or loaded in the browser as `choice` will run it; rejects when that fails. */
 function readyModel(model:string, choice:Prefs):Promise<void> {
+	// A download already under way, from a tile or a scene, is joined rather than started again.
+	const running = underWay.get(model);
+	if (running) {
+		return running.done;
+	}
 	if (!llamaModelOf(model)) {
 		return loadBrowserModel(model, choice);
 	}
@@ -859,40 +878,60 @@ export function speechSourceOf(choice:Pick<Prefs, SpeechJob | SpeechJobRow['mode
 	if (source !== 'auto') {
 		return source;
 	}
-	return isOnLlama(choice, SPEECH_JOBS[job]) ? 'server' : 'browser';
+	return isOnLlama(choice, SPEECH_JOBS[job]) ? 'llama' : 'browser';
+}
+
+/**
+ * The model speech `job` runs on where `choice` puts it on a server: the one picked, else on the Llama app the game's
+ * own, and on a server the player added the first it lists that says it can; empty where there is none.
+ */
+export function speechModelOf(choice:Pick<Prefs, SpeechJob | SpeechJobRow['modelPref']>, job:SpeechJob):string {
+	const row = SPEECH_JOBS[job];
+	const source = speechSourceOf(choice, job);
+	if (source === 'llama') {
+		return choice[row.modelPref] || row.serverModel;
+	}
+	if (!isCustomServerID(source)) {
+		return '';
+	}
+	return choice[row.modelPref] || (MODEL_SERVERS[source]?.models.find((m) => m.modalities && canDo(m, job))?.id ?? '');
 }
 
 /** What {@link menuSpeech} gives. */
 export interface MenuSpeech {
 	browser:{ [role:string]:ModelSpec };
-	/** The models that speak on the Llama app's server, by role. */
-	server:{ [role:string]:ModelSpec };
+	/** The speech models on each server, by its kind, then by role. */
+	servers:{ [server:string]:{ [role:string]:ModelSpec } };
 	/** The model that hears on the Llama app's server, on an engine of its own (`serverHearing`). */
 	hearing?:ModelSpec;
 }
 
 /**
  * The speech models the menu picked that can run now, by where: the browser's once downloaded (nothing downloads while
- * a scene runs), the Llama app's while its server answers with them.
+ * a scene runs), a server's while it answers with them.
  */
 export function menuSpeech(p:Prefs):MenuSpeech {
-	const speech:MenuSpeech = { browser: {}, server: {} };
+	const speech:MenuSpeech = { browser: {}, servers: {} };
 	for (const [job, row] of SPEECH_ROWS) {
 		const source = speechSourceOf(p, job);
+		const id = speechModelOf(p, job);
 		if (source === 'browser' && inferenceSetup.models[row.browser.model].cached && !inferenceSetup.unsupported) {
 			speech.browser[row.role] = { id: row.browser.model, mmproj: row.browser.mmproj, [row.flag]: true };
 		}
-		else if (source === 'server' && isOnLlama(p, row)) {
-			const model = { id: p[row.modelPref] || row.serverModel, [row.flag]: true };
-			if (job === 'hears') {
-				speech.hearing = model;
-			}
-			else {
-				speech.server[row.role] = model;
-			}
+		else if (source === 'llama' && job === 'hears' && isOnLlama(p, row)) {
+			// The Llama app hears through its chat route, which takes the clip's language.
+			speech.hearing = { id, [row.flag]: true };
+		}
+		else if ((source === 'llama' && isOnLlama(p, row)) || (isCustomServerID(source) && isServing(MODEL_SERVERS[source], id))) {
+			(speech.servers[source] ??= {})[row.role] = { id, [row.flag]: true };
 		}
 	}
 	return speech;
+}
+
+/** Whether `server` answers and lists model `id`. */
+function isServing(server:ModelServer | undefined, id:string):boolean {
+	return !!server?.answering && server.models.some((m) => m.id === id);
 }
 
 /** The prefs that say which model does each job, and where. */
@@ -918,7 +957,7 @@ function jobModel(choice:ModelChoice, job:ModelJob):string {
 	switch (job) {
 		case 'thinks': return `${choice.inference}:${choice.inference === 'browser' ? choice.browserModel : choice.model}`;
 		case 'decides': return `${choice.systemOne}:${decisionModelOf(choice)}`;
-		default: return `${choice[job]}:${choice[job] === 'server' ? choice[SPEECH_JOBS[job].modelPref] : ''}`;
+		default: return `${choice[job]}:${choice[job] === 'llama' || isCustomServerID(choice[job]) ? choice[SPEECH_JOBS[job].modelPref] : ''}`;
 	}
 }
 
@@ -928,9 +967,8 @@ function jobDownload(choice:ModelChoice, job:ModelJob):string | undefined {
 		case 'thinks': return choice.inference === 'browser' ? browserModel(choice)?.model : llamaOffer(choice.inference === 'llama' ? choice.model : '')?.model;
 		case 'decides': return decisionModelOf(choice) === SKALDIC_LAYA.model ? SKALDIC_LAYA.model : undefined;
 	}
-	const row = SPEECH_JOBS[job];
 	const source = speechSourceOf(choice, job);
-	return source === 'browser' ? row.browser.model : llamaOffer(source === 'server' ? choice[row.modelPref] || row.serverModel : '')?.model;
+	return source === 'browser' ? SPEECH_JOBS[job].browser.model : llamaOffer(source === 'llama' ? speechModelOf(choice, job) : '')?.model;
 }
 
 /** The models `choice` runs on that are readied ahead of their first use, in the order they are: the main model, Skaldic Laya, the speech models. */
@@ -1034,7 +1072,7 @@ export interface JobState {
 	status:JobStatus;
 	/** 0 to 1 while it downloads. */
 	progress:number;
-	/** Gigabytes still to download, for a browser model the browser lacks. */
+	/** Gigabytes to download, for a model the browser or the Llama app lacks, until it has it. */
 	downloadGB:number;
 	/** Why it failed, is off or waits, in a few words. */
 	note:string;
@@ -1061,7 +1099,7 @@ function downloadJob(label:string, model:string, downloadGB:number):JobState {
 	const base = { label, progress: 0, downloadGB: 0, note: '' };
 	if (state.progress !== null) {
 		// Past the last byte it loads; a model read from disk loads from the start.
-		return state.cached || state.progress >= 1 ? { ...base, status: 'loading' } : { ...base, status: 'downloading', progress: state.progress };
+		return state.cached || state.progress >= 1 ? { ...base, status: 'loading' } : { ...base, status: 'downloading', progress: state.progress, downloadGB };
 	}
 	if (state.error) {
 		return { ...base, status: 'failed', note: state.error.split(/(?<=\.)\s/)[0] };
@@ -1091,6 +1129,9 @@ function serverJob(server:ModelServer, label:string, id:string):JobState {
 		return { ...base, status: 'failed', note: `${upperFirst(server.inSentence)} has no models` };
 	}
 	const listed = server.models.find((m) => (id ? m.id === id : m.loaded && !m.decision));
+	if (id && !listed && server.listed && !server.listing) {
+		return { ...base, status: 'failed', note: `Not in ${server.inSentence}` };
+	}
 	if (listed?.failed) {
 		return { ...base, status: 'failed', note: failedToLoad(server) };
 	}
@@ -1169,7 +1210,11 @@ export function jobState(choice:ModelChoice, job:ModelJob):JobState {
 	if (source === 'browser') {
 		return browserJob(row.browser.label, row.browser.model, row.browser.downloadGB);
 	}
-	const id = choice[row.modelPref] || row.serverModel;
+	const id = speechModelOf(choice, job);
+	if (isCustomServerID(source)) {
+		const server = MODEL_SERVERS[source];
+		return id ? serverJob(server, modelName(id), id) : { ...off, label: 'No model', status: 'failed', note: `${upperFirst(server.inSentence)} lists no model that ${job === 'hears' ? 'hears' : 'speaks'}` };
+	}
 	if (!llamaServer.answering) {
 		return { ...off, label: modelName(id), status: 'failed', note: `${upperFirst(llamaServer.inSentence)} is not answering` };
 	}

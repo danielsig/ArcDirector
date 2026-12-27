@@ -69,10 +69,11 @@ export type VoiceKind = (typeof VOICE_KINDS)[number];
 
 /**
  * Where the player's speech is written down, or characters' lines said aloud: on the Llama app's server while it
- * answers with the model, else in the browser (`auto`); in the browser; on the Llama app's server; or nowhere.
+ * answers with the model, else in the browser (`auto`); in the browser; on the Llama app's server; on a server the
+ * player added; or nowhere.
  */
-export const SPEECH_SOURCES = ['auto', 'browser', 'server', 'off'] as const;
-export type SpeechSource = (typeof SPEECH_SOURCES)[number];
+export const SPEECH_SOURCES = ['auto', 'browser', 'llama', 'off'] as const;
+export type SpeechSource = (typeof SPEECH_SOURCES)[number] | CustomServerID;
 
 /**
  * Shadows: picked for this machine's speed (never Off), none, still-scene maps with soft capsule shadows standing in
@@ -181,9 +182,9 @@ const DEFAULT = {
 	hears: 'auto' as SpeechSource,
 	/** Where characters' lines are said aloud (`SPEECH_SOURCES`). */
 	speaks: 'auto' as SpeechSource,
-	/** The Llama app's model that writes down speech. Empty: the game's own pick. */
+	/** The model that writes down speech on the server `hears` names. Empty: the game's own pick. */
 	hearsModel: '',
-	/** The Llama app's model that says lines aloud. Empty: the game's own pick. */
+	/** The model that says lines aloud on the server `speaks` names. Empty: the game's own pick. */
 	speaksModel: '',
 	/** The models above were picked and started with once, so the init screen offers them as they are. */
 	hasChosenModels: false,
@@ -240,8 +241,8 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 	arcFormat: (v, fallback) => ARC_FORMATS.find((format) => format === v) ?? fallback,
 	systemOne: (v, fallback) => SYSTEM_ONE_KINDS.find((kind) => kind === v) ?? fallback,
 	decisionModel: str,
-	hears: (v, fallback) => SPEECH_SOURCES.find((source) => source === v) ?? fallback,
-	speaks: (v, fallback) => SPEECH_SOURCES.find((source) => source === v) ?? fallback,
+	hears: (v, fallback) => SPEECH_SOURCES.find((source) => source === v) ?? (isCustomServerID(v) ? v : fallback),
+	speaks: (v, fallback) => SPEECH_SOURCES.find((source) => source === v) ?? (isCustomServerID(v) ? v : fallback),
 	hearsModel: str,
 	speaksModel: str,
 	hasChosenModels: bool,

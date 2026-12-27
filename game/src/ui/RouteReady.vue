@@ -118,8 +118,8 @@ const isFetching = computed(() => props.picks.isBusy || props.picks.downloading.
 		</div>
 
 		<p v-if="picks.blocker && !isFetching && !isWaiting" class="blocker">{{ picks.blocker }}</p>
-		<button type="button" class="primary" :disabled="isFetching || picks.isBlocked || isWaiting" @click="go">
-			{{ isFetching ? 'Getting ready…' : picks.toDownloadGB ? 'Download and play ▶' : 'Play ▶' }}
+		<button type="button" class="primary" :disabled="picks.isBusy || picks.isBlocked || isWaiting" @click="go">
+			{{ picks.isBusy ? 'Getting ready…' : picks.toDownloadGB ? 'Download and play ▶' : 'Play ▶' }}
 		</button>
 	</div>
 </template>

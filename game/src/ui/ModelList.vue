@@ -9,6 +9,7 @@ import {
 	deleteBrowserModel,
 	inferenceSetup,
 	askServer,
+	MODEL_SERVERS,
 	llamaModelOf,
 	llamaServer,
 	speechSourceOf,
@@ -42,7 +43,13 @@ const emit = defineEmits<{
 /** A list longer than this gets a box to find a model in. */
 const FILTER_PAST = 6;
 
-const SPEECH_SOURCES:{ id:Exclude<SpeechSource, 'auto'>; label:string }[] = [{ id: 'server', label: llamaServer.name }, { id: 'browser', label: 'In this browser' }, { id: 'off', label: 'Off' }];
+/** Where speech may run, as the switch offers it: the Llama app, each server the player added, this browser, nowhere. */
+const speechSources = computed(():{ id:Exclude<SpeechSource, 'auto'>; label:string }[] => [
+	{ id: 'llama', label: llamaServer.name },
+	...inferenceSetup.customServers.map((s) => ({ id: s.id, label: MODEL_SERVERS[s.id].name })),
+	{ id: 'browser', label: 'In this browser' },
+	{ id: 'off', label: 'Off' },
+]);
 
 /** What the job is when off, and the two ways to turn it on. */
 const OFF:{ readonly [job in ModelJob]?:{ title:string; says:string } } = {
@@ -64,7 +71,7 @@ const shown = computed(() => {
 
 const speechJob = computed(():SpeechJob | undefined => (props.job === 'hears' || props.job === 'speaks' ? props.job : undefined));
 
-/** The server the job's models are on: the one the minds think on, or the Llama app's for speech run there. */
+/** The server the job's models are on: the one the minds think on, or the one speech runs on. */
 const server = computed(() => {
 	if (props.job === 'decides') {
 		return props.picks.decideSource === 'server' ? props.picks.thinkServer : undefined;
@@ -72,7 +79,8 @@ const server = computed(() => {
 	if (!speechJob.value) {
 		return props.picks.thinkServer;
 	}
-	return speechSourceOf(props.picks.draft, speechJob.value) === 'server' ? llamaServer : undefined;
+	const source = speechSourceOf(props.picks.draft, speechJob.value);
+	return source === 'llama' || isCustomServerID(source) ? MODEL_SERVERS[source] : undefined;
 });
 
 /** What the job is when off, if it is. */
@@ -165,7 +173,9 @@ const decideSources = computed(():{ id:DecideSource; label:string }[] => [
 ]);
 
 function setSpeech(job:SpeechJob, source:Exclude<SpeechSource, 'auto'>):void {
-	props.picks.pick({ [job]: source } as { [speechJob in SpeechJob]?:SpeechSource });
+	// A model picked on one server is not one of another's.
+	const model = speechSourceOf(props.picks.draft, job) === source ? {} : { [SPEECH_JOBS[job].modelPref]: '' };
+	props.picks.pick({ [job]: source, ...model } as { [speechJob in SpeechJob]?:SpeechSource });
 }
 </script>
 
@@ -212,7 +222,7 @@ function setSpeech(job:SpeechJob, source:Exclude<SpeechSource, 'auto'>):void {
 			</div>
 			<div v-else-if="speechJob" class="seg" role="radiogroup" :aria-label="job === 'hears' ? 'Where you are heard' : 'Where lines are said'">
 				<button
-					v-for="source in SPEECH_SOURCES"
+					v-for="source in speechSources"
 					:key="source.id"
 					type="button"
 					role="radio"
@@ -260,7 +270,7 @@ function setSpeech(job:SpeechJob, source:Exclude<SpeechSource, 'auto'>):void {
 						{{ SPEECH_JOBS[speechJob].browser.label }} · {{ inferenceSetup.models[SPEECH_JOBS[speechJob].browser.model].cached ? 'downloaded' : `${SPEECH_JOBS[speechJob].browser.downloadGB} GB to download` }}
 					</span>
 				</button>
-				<button type="button" @click="setSpeech(speechJob, 'server')">
+				<button type="button" @click="setSpeech(speechJob, 'llama')">
 					<b>In {{ llamaServer.inSentence }}</b>
 					<span>
 						<svg v-if="llamaServer.answering" class="stored" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 12.4l2.8 2.8 5.2-5.6" /></svg>

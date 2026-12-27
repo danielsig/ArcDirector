@@ -44,7 +44,7 @@ function columnOf(job:ModelJob):InferenceKind | undefined {
 		case 'decides': return d.systemOne !== 'local' ? undefined : decisionModelOf(d) === SKALDIC_LAYA.model ? 'browser' : d.inference;
 	}
 	const source = speechSourceOf(d, job);
-	return source === 'off' ? undefined : source === 'server' ? 'llama' : 'browser';
+	return source === 'off' ? undefined : source;
 }
 
 /**

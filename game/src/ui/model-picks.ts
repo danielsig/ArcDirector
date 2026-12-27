@@ -27,6 +27,7 @@ import {
 	picksAnew,
 	quantOf,
 	prepareModels,
+	speechModelOf,
 	speechSourceOf,
 	switchModel,
 	type JobState,
@@ -38,7 +39,7 @@ import {
 	type SpeechJob,
 } from '../director/inference';
 import { quickBench } from '../director/quick-bench';
-import { LOAD_PREFS, prefs, setPrefs, type InferenceKind } from '../prefs';
+import { LOAD_PREFS, isCustomServerID, prefs, setPrefs, type InferenceKind } from '../prefs';
 import type { HudModelOption, SettingsDraft } from './hud-model';
 
 /** What the picker's button does once every model is ready: start the game, or apply to the scene running. */
@@ -188,8 +189,12 @@ export function useModelPicks(action:PickerAction, active:()=>string) {
 		if (job === 'decides') {
 			return draft.inference === 'llama' ? undefined : (lmStudioLaya() ?? (inferenceSetup.unsupported ? undefined : SKALDIC_LAYA.model));
 		}
+		const source = speechSourceOf(draft, job);
+		if (isCustomServerID(source)) {
+			return undefined;
+		}
 		const row = SPEECH_JOBS[job];
-		return speechSourceOf(draft, job) === 'server' ? row.serverModel : row.browser.model;
+		return source === 'llama' ? row.serverModel : row.browser.model;
 	}
 
 	/** The model `job` holds now in the draft, as {@link recommendedFor} names it. */
@@ -200,9 +205,7 @@ export function useModelPicks(action:PickerAction, active:()=>string) {
 		if (job === 'decides') {
 			return draft.systemOne === 'local' ? decisionModelOf(draft) : draft.systemOne;
 		}
-		const row = SPEECH_JOBS[job];
-		const source = speechSourceOf(draft, job);
-		return source === 'server' ? draft[row.modelPref] || row.serverModel : source === 'browser' ? row.browser.model : '';
+		return speechSourceOf(draft, job) === 'browser' ? SPEECH_JOBS[job].browser.model : speechModelOf(draft, job);
 	}
 
 	const holdsRecommended = computed(() => MODEL_JOBS.every((job) => recommendedFor(job) === undefined || heldFor(job) === recommendedFor(job)));
@@ -253,8 +256,8 @@ export function useModelPicks(action:PickerAction, active:()=>string) {
 			browserModel: kind === 'browser' ? browserPick.value.model : draft.browserModel,
 			systemOne: 'local',
 			decisionModel: kind === 'llama' || inferenceSetup.unsupported ? '' : SKALDIC_LAYA.model,
-			hears: kind === 'llama' ? 'server' : inBrowser,
-			speaks: kind === 'llama' ? 'server' : inBrowser,
+			hears: kind === 'llama' ? 'llama' : inBrowser,
+			speaks: kind === 'llama' ? 'llama' : inBrowser,
 			hearsModel: '',
 			speaksModel: '',
 		} satisfies ModelChoice);
@@ -419,10 +422,15 @@ export function useModelPicks(action:PickerAction, active:()=>string) {
 		if (source === 'browser') {
 			return [browserRow(row.browser.model, row.browser.label, row.browser.downloadGB, true, () => undefined, { recommended: true })];
 		}
-		if (source !== 'server') {
+		const held = speechModelOf(draft, job);
+		if (isCustomServerID(source)) {
+			// What the server lists that may do the job (one that says nothing of what it takes may), and the one picked.
+			const listed = MODEL_SERVERS[source].models.filter((m) => canDo(m, job));
+			return withPicked(listed, draft[row.modelPref]).map((m) => serverRow(m, m.id === held, undefined, () => pick({ [row.modelPref]: m.id })));
+		}
+		if (source !== 'llama') {
 			return [];
 		}
-		const held = draft[row.modelPref] || row.serverModel;
 		const offer = llamaOffer(row.serverModel);
 		const offered = offer ? [offerRow(offer, held === offer.model, () => pick({ [row.modelPref]: '' }))] : [];
 		return [...offered, ...llamaServer.models.filter((m) => canDo(m, job)).map(({ id }) => ({
